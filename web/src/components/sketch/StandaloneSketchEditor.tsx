@@ -112,6 +112,11 @@ interface StandaloneSketchEditorProps {
    * or undo the hidden document.
    */
   suspendKeyboardShortcuts?: boolean;
+  /**
+   * Saves nothing, for a person who may only view the document. The canvas
+   * still takes edits: they stay on this page.
+   */
+  readOnly?: boolean;
 }
 
 /**
@@ -147,7 +152,8 @@ const StandaloneSketchEditorBody: React.FC<StandaloneSketchEditorProps> = memo(
     modeInMenu = false,
     overlay,
     active = true,
-    suspendKeyboardShortcuts = false
+    suspendKeyboardShortcuts = false,
+    readOnly = false
   }) {
     const theme = useTheme();
     const { t } = useTranslation();
@@ -189,7 +195,8 @@ const StandaloneSketchEditorBody: React.FC<StandaloneSketchEditorProps> = memo(
 
     const initialEditorState = useStandaloneSketchDocument(
       documentQuery.data,
-      !!documentId
+      !!documentId,
+      readOnly
     );
     useCloudWindowSketchDrafts(documentId);
 
@@ -214,8 +221,10 @@ const StandaloneSketchEditorBody: React.FC<StandaloneSketchEditorProps> = memo(
     }, [tabTitle, sessionStore]);
 
     const handleSave = useCallback(() => {
-      void save();
-    }, [save]);
+      if (!readOnly) {
+        void save();
+      }
+    }, [readOnly, save]);
 
     // allowInInputs: Cmd/Ctrl+S must save from anywhere in the editor, including
     // its name field — the old capture-phase listener had no focus check.

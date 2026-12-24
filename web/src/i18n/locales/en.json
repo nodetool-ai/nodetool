@@ -19934,6 +19934,29 @@
     "signIn": "Then sign in and refresh models. Models your Copilot plan does not include do not appear.",
     "refreshModels": "Refresh models"
   },
+  "dreamina": {
+    "install": "Install Dreamina CLI",
+    "installing": "Installing Dreamina CLI…",
+    "installed": "Installed",
+    "notInstalled": "Not installed",
+    "connected": "Connected",
+    "checking": "Checking installation…",
+    "description": "Generate images, video, and Seed Audio on your Dreamina account through the official CLI. No API key needed.",
+    "installDescription": "Downloads the verified dreamina-canvas executable into NodeTool’s application data.",
+    "signInDescription": "Sign in once in your browser to link your Dreamina account.",
+    "signIn": "Sign in to Dreamina",
+    "startingSignIn": "Starting sign-in…",
+    "waitingForApproval": "Waiting for approval…",
+    "approveInstructions": "Approve access in the Dreamina page that opened. NodeTool connects automatically once you approve.",
+    "verificationCode": "Verification code",
+    "openSignIn": "Open Dreamina sign-in",
+    "cancel": "Cancel",
+    "refresh": "Refresh",
+    "signOut": "Sign out",
+    "balance": "{{amount}} available",
+    "statusUnavailable": "Status unavailable",
+    "setupFailed": "Dreamina setup failed"
+  },
   "batch2_29": {
     "storyboardPanel": {
       "hint": "Drag a shot onto a video track, or press Enter to place it at the playhead.",
@@ -20029,7 +20052,27 @@
       "sourceViewLink": "view link",
       "sourceEditLink": "edit link",
       "sourceDisabled": "{{source}} (disabled)"
-    }
+    },
+    "guest": {
+      "links": "Guest links",
+      "description": "A guest link opens the document without an account. People enter a name to join, and appear in the list below. Revoke the link to stop new guests.",
+      "copyViewLink": "Copy guest view link",
+      "copyEditLink": "Copy guest edit link",
+      "thisComputerOnly": "This link works on this computer only. Set NODETOOL_PUBLIC_URL on the server to the address other people use.",
+      "chip": "Guest",
+      "joinTitle": "Join {{name}}",
+      "joinDescription": "Enter a name. Other people in this document see it.",
+      "nameLabel": "Your name",
+      "join": "Join",
+      "signedInAs": "{{name}} (guest)",
+      "leave": "Leave",
+      "unavailable": "This guest link is invalid or has been revoked. Ask the person who sent it for a new one.",
+      "removed": "You no longer have access to this document. Ask the person who sent you the link.",
+      "full": "This link has reached its guest limit. Ask the person who sent it for a new one.",
+      "failed": "Could not join. Check your connection and try again.",
+      "viewOnlyImage": "You can only view this image. Changes you make here are not saved."
+    },
+    "ownerOnly": "Could not load who has access. Only the owner of this document can share it."
   },
   "timelineAutomation": {
     "groups": {

@@ -19934,6 +19934,29 @@
     "signIn": "Logg deretter inn og oppdater modellene. Modeller som Copilot-abonnementet ditt ikke inkluderer, vises ikke.",
     "refreshModels": "Oppdater modeller"
   },
+  "dreamina": {
+    "install": "Installer Dreamina CLI",
+    "installing": "Installerer Dreamina CLI…",
+    "installed": "Installert",
+    "notInstalled": "Ikke installert",
+    "connected": "Tilkoblet",
+    "checking": "Kontrollerer installasjon…",
+    "description": "Generer bilder, video og Seed Audio på Dreamina-kontoen din via den offisielle CLI-en. Ingen API-nøkkel nødvendig.",
+    "installDescription": "Laster ned den verifiserte dreamina-canvas-filen til NodeTools programdata.",
+    "signInDescription": "Logg inn én gang i nettleseren for å koble til Dreamina-kontoen din.",
+    "signIn": "Logg inn på Dreamina",
+    "startingSignIn": "Starter innlogging…",
+    "waitingForApproval": "Venter på godkjenning…",
+    "approveInstructions": "Godkjenn tilgang på Dreamina-siden som åpnet seg. NodeTool kobler til automatisk etter godkjenning.",
+    "verificationCode": "Bekreftelseskode",
+    "openSignIn": "Åpne Dreamina-innlogging",
+    "cancel": "Avbryt",
+    "refresh": "Oppdater",
+    "signOut": "Logg ut",
+    "balance": "{{amount}} tilgjengelig",
+    "statusUnavailable": "Status utilgjengelig",
+    "setupFailed": "Oppsett av Dreamina mislyktes"
+  },
   "batch2_29": {
     "storyboardPanel": {
       "hint": "Dra et skudd til et videospor, eller trykk på Enter for å plassere det ved spillehodet.",
@@ -20029,7 +20052,27 @@
       "sourceViewLink": "visningslenke",
       "sourceEditLink": "redigeringslenke",
       "sourceDisabled": "{{source}} (deaktivert)"
-    }
+    },
+    "guest": {
+      "links": "Gjestelenker",
+      "description": "En gjestelenke åpner dokumentet uten konto. Personer skriver inn et navn for å bli med og vises i listen nedenfor. Trekk tilbake lenken for å stoppe nye gjester.",
+      "copyViewLink": "Kopier gjestelenke for visning",
+      "copyEditLink": "Kopier gjestelenke for redigering",
+      "thisComputerOnly": "Denne lenken virker bare på denne datamaskinen. Sett NODETOOL_PUBLIC_URL på serveren til adressen andre bruker.",
+      "chip": "Gjest",
+      "joinTitle": "Bli med i {{name}}",
+      "joinDescription": "Skriv inn et navn. Andre i dette dokumentet ser det.",
+      "nameLabel": "Navnet ditt",
+      "join": "Bli med",
+      "signedInAs": "{{name}} (gjest)",
+      "leave": "Forlat",
+      "unavailable": "Denne gjestelenken er ugyldig eller trukket tilbake. Be den som sendte den om en ny.",
+      "removed": "Du har ikke lenger tilgang til dette dokumentet. Kontakt den som sendte deg lenken.",
+      "full": "Denne lenken har nådd grensen for gjester. Be den som sendte den om en ny.",
+      "failed": "Kunne ikke bli med. Sjekk tilkoblingen og prøv igjen.",
+      "viewOnlyImage": "Du kan bare se dette bildet. Endringer du gjør her, lagres ikke."
+    },
+    "ownerOnly": "Kunne ikke laste inn hvem som har tilgang. Bare eieren kan dele dette dokumentet."
   },
   "timelineAutomation": {
     "groups": {

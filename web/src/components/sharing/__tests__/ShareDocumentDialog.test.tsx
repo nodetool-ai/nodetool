@@ -16,6 +16,7 @@ const mutation = () => ({
 const mockSharing = {
   query: { data: undefined as unknown, isLoading: false },
   createLink: mutation(),
+  createGuestLink: mutation(),
   revokeLink: mutation(),
   setRole: mutation(),
   removeCollaborator: mutation(),
@@ -28,6 +29,11 @@ const mockSharing = {
 jest.mock("../../../serverState/useDocumentSharing", () => ({
   useDocumentSharing: () => mockSharing,
   hasReviewLink: (type: string) => type === "storyboard",
+  hasGuestLink: (type: string) => type === "timeline",
+  guestLinkUrl: jest.requireActual("../../../serverState/useDocumentSharing")
+    .guestLinkUrl,
+  isLoopbackUrl: jest.requireActual("../../../serverState/useDocumentSharing")
+    .isLoopbackUrl,
   documentShareUrlForToken: (token: string, role = "viewer") =>
     role === "public"
       ? `https://host/review/${token}`
@@ -100,18 +106,17 @@ const grace = {
   }
 };
 
-const renderDialog = (
-  target: React.ComponentProps<typeof ShareDocumentDialog>["target"] = {
-    type: "timeline",
-    id: "t1",
-    name: "Cut"
-  }
-) =>
-  render(
-    <ThemeProvider theme={mockTheme}>
-      <ShareDocumentDialog open onClose={jest.fn()} target={target} />
-    </ThemeProvider>
-  );
+type Target = React.ComponentProps<typeof ShareDocumentDialog>["target"];
+
+const dialog = (
+  target: Target = { type: "timeline", id: "t1", name: "Cut" }
+) => (
+  <ThemeProvider theme={mockTheme}>
+    <ShareDocumentDialog open onClose={jest.fn()} target={target} />
+  </ThemeProvider>
+);
+
+const renderDialog = (target?: Target) => render(dialog(target));
 
 describe("ShareDocumentDialog options", () => {
   beforeEach(() => {
@@ -248,5 +253,97 @@ describe("ShareDocumentDialog review link", () => {
     expect(
       screen.queryByRole("button", { name: "Copy review link" })
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("ShareDocumentDialog guest links", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockSharing.query = {
+      data: { shares: [], collaborators: [], people: [grace] },
+      isLoading: false
+    };
+  });
+
+  const guestLink = (public_origin: string | null) =>
+    mockSharing.createGuestLink.mutateAsync.mockResolvedValue({
+      share: viewLink,
+      guest_token: "tok~sig",
+      public_origin
+    });
+
+  it("makes a guest link at the server's public address", async () => {
+    guestLink("https://studio.example.com");
+    renderDialog();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Copy guest edit link" })
+    );
+    expect(mockSharing.createGuestLink.mutateAsync).toHaveBeenCalledWith({
+      type: "timeline",
+      role: "editor"
+    });
+    expect(
+      await screen.findByText("https://studio.example.com/guest/tok~sig")
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/works on this computer only/)).toBeNull();
+  });
+
+  it("warns when the link reaches the owner's own computer only", async () => {
+    guestLink(null);
+    renderDialog();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Copy guest view link" })
+    );
+    expect(
+      await screen.findByText("http://localhost/guest/tok~sig")
+    ).toBeInTheDocument();
+    expect(screen.getByText(/works on this computer only/)).toBeInTheDocument();
+  });
+
+  it("takes the address away when the link is revoked", async () => {
+    guestLink("https://studio.example.com");
+    const { rerender } = renderDialog();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Copy guest view link" })
+    );
+    const address = "https://studio.example.com/guest/tok~sig";
+    expect(await screen.findByText(address)).toBeInTheDocument();
+    mockSharing.query = {
+      data: {
+        shares: [{ ...viewLink, revoked_at: "2026-12-23T00:00:00Z" }],
+        collaborators: [],
+        people: [grace]
+      },
+      isLoading: false
+    };
+    rerender(dialog());
+    expect(screen.queryByText(address)).toBeNull();
+  });
+
+  it("offers none for a kind that runs code, and marks the guests", () => {
+    mockSharing.query = {
+      data: {
+        shares: [],
+        collaborators: [],
+        people: [grace, { ...grace, user_id: "g1", display_name: "Ana", email: null, is_guest: true }]
+      },
+      isLoading: false
+    };
+    renderDialog({ type: "application", id: "a1", name: "App" });
+    expect(screen.queryByRole("button", { name: /guest/ })).toBeNull();
+    expect(screen.getAllByText("Guest")).toHaveLength(1);
+  });
+});
+
+describe("ShareDocumentDialog for a collaborator", () => {
+  it("says that only the owner can share, and lists nobody", () => {
+    mockSharing.query = {
+      data: undefined,
+      isLoading: false,
+      isError: true
+    } as typeof mockSharing.query;
+    renderDialog();
+    expect(screen.getByText(/Only the owner/)).toBeInTheDocument();
+    expect(screen.queryByText("No collaborators yet")).toBeNull();
   });
 });

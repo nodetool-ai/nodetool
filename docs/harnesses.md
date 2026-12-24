@@ -3274,6 +3274,21 @@ The registry lists browser journeys as manual checks. Instance tabs retain the
 application and instance IDs separately. Selecting a historical run is inspection
 state and does not replace working variables or invoke an operation.
 
+## Guest access walk
+
+Run the guest sign-in checks from the repository root:
+
+```bash
+npm run test --workspace=packages/websocket -- guest-
+```
+
+A guest holds an `ntg_` session token with their own user id. The suite boots the
+real server in Local mode with the loopback trust bypass on, joins through a guest
+link, and walks every route the live Fastify instance registered. A guest must
+reach only `/ws`, `/trpc/*` and `GET /api/storage/*`, and no request may resolve to
+the local owner. It also checks the tRPC and WebSocket limits, removal and disabled
+guests, and repeats sign-in and media reads on a server in SSO and in Supabase mode.
+
 ## Deployed app session walk
 
 Run the deployed-app session check from the repository root:

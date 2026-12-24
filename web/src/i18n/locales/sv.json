@@ -19934,6 +19934,29 @@
     "signIn": "Logga sedan in och uppdatera modellerna. Modeller som din Copilot-plan inte innehåller visas inte.",
     "refreshModels": "Uppdatera modeller"
   },
+  "dreamina": {
+    "install": "Installera Dreamina CLI",
+    "installing": "Installerar Dreamina CLI…",
+    "installed": "Installerad",
+    "notInstalled": "Inte installerad",
+    "connected": "Ansluten",
+    "checking": "Kontrollerar installation…",
+    "description": "Generera bilder, video och Seed Audio på ditt Dreamina-konto via den officiella CLI:n. Ingen API-nyckel behövs.",
+    "installDescription": "Hämtar den verifierade dreamina-canvas-filen till NodeTools programdata.",
+    "signInDescription": "Logga in en gång i webbläsaren för att koppla ditt Dreamina-konto.",
+    "signIn": "Logga in på Dreamina",
+    "startingSignIn": "Startar inloggning…",
+    "waitingForApproval": "Väntar på godkännande…",
+    "approveInstructions": "Godkänn åtkomst på Dreamina-sidan som öppnades. NodeTool ansluter automatiskt när du godkänner.",
+    "verificationCode": "Verifieringskod",
+    "openSignIn": "Öppna Dreamina-inloggning",
+    "cancel": "Avbryt",
+    "refresh": "Uppdatera",
+    "signOut": "Logga ut",
+    "balance": "{{amount}} tillgängliga",
+    "statusUnavailable": "Status otillgänglig",
+    "setupFailed": "Dreamina-konfiguration misslyckades"
+  },
   "batch2_29": {
     "storyboardPanel": {
       "hint": "Dra en bild till ett videospår eller tryck på Enter för att placera den vid uppspelningshuvudet.",
@@ -20029,7 +20052,27 @@
       "sourceViewLink": "visningslänk",
       "sourceEditLink": "redigeringslänk",
       "sourceDisabled": "{{source}} (inaktiverad)"
-    }
+    },
+    "guest": {
+      "links": "Gästlänkar",
+      "description": "En gästlänk öppnar dokumentet utan konto. Personer anger ett namn för att gå med och visas i listan nedan. Återkalla länken för att stoppa nya gäster.",
+      "copyViewLink": "Kopiera gästlänk för visning",
+      "copyEditLink": "Kopiera gästlänk för redigering",
+      "thisComputerOnly": "Länken fungerar bara på den här datorn. Ange NODETOOL_PUBLIC_URL på servern till adressen som andra använder.",
+      "chip": "Gäst",
+      "joinTitle": "Gå med i {{name}}",
+      "joinDescription": "Ange ett namn. Andra i dokumentet ser det.",
+      "nameLabel": "Ditt namn",
+      "join": "Gå med",
+      "signedInAs": "{{name}} (gäst)",
+      "leave": "Lämna",
+      "unavailable": "Gästlänken är ogiltig eller har återkallats. Be personen som skickade den om en ny.",
+      "removed": "Du har inte längre åtkomst till dokumentet. Kontakta personen som skickade länken.",
+      "full": "Länken har nått sin gräns för gäster. Be personen som skickade den om en ny.",
+      "failed": "Det gick inte att gå med. Kontrollera anslutningen och försök igen.",
+      "viewOnlyImage": "Du kan bara visa bilden. Ändringar du gör här sparas inte."
+    },
+    "ownerOnly": "Det gick inte att läsa in vilka som har åtkomst. Bara ägaren kan dela dokumentet."
   },
   "timelineAutomation": {
     "groups": {

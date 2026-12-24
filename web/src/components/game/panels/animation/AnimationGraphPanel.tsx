@@ -11,7 +11,7 @@ import type { GameAnimationGraph3D, GameDiagnostic, GameDocument3D, GameEntity3D
 import type { GameDocumentOp3D } from "@nodetool-ai/game-runtime";
 
 import DockPanelHeader from "../../../dock/DockPanelHeader";
-import { AlertBanner, Box, Caption, Divider, EditorButton, EmptyState, FlexColumn, FlexRow, InspectorSelect, Label, ScrollArea, SPACING, ToolbarIconButton } from "../../../ui_primitives";
+import { AlertBanner, Box, Caption, ToolbarDivider, EditorButton, EmptyState, FlexColumn, FlexRow, InspectorSelect, Label, ScrollArea, SPACING, ToolbarIconButton } from "../../../ui_primitives";
 import ErrorBanner from "../../../support/ErrorBanner";
 import { useIsDarkMode } from "../../../../hooks/useIsDarkMode";
 import AnimationStateNode from "./AnimationStateNode";
@@ -277,7 +277,7 @@ export default function AnimationGraphPanel({ document, diagnostics: documentDia
       </Box>
       <ToolbarIconButton icon={<AddIcon />} tooltip={t("i18n-cont-game-06.animation.newGraph")} ariaLabel={t("i18n-cont-game-06.animation.newGraphAria")} onClick={newGraph} />
       <ToolbarIconButton icon={<DeleteOutlineIcon />} tooltip={t("i18n-cont-game-06.animation.removeGraph")} ariaLabel={t("i18n-cont-game-06.animation.removeGraphAria")} onClick={removeGraph} />
-      <Divider orientation="vertical" flexItem sx={{ mx: SPACING.xs, my: SPACING.xs }} />
+      <ToolbarDivider />
       {graph.layers.length > 1 && <Box sx={{ minWidth: 0 }}>
         <InspectorSelect label={t("i18n-cont-game-06.animation.layerLabel")} value={String(layerIndex)} options={graph.layers.map((entry, index) => ({ value: String(index), label: entry.id }))}
           onChange={(value) => { setLayerChoice(Number(value)); setSelection(null); }} />

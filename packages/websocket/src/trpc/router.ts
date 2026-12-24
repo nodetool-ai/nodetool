@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { router, publicProcedure } from "./index.js";
 import { antigravityRouter } from "./routers/antigravity.js";
+import { dreaminaRouter } from "./routers/dreamina.js";
 import { assetsRouter } from "./routers/assets.js";
 import { cloudLocalRouter } from "./routers/cloud-local.js";
 import { cloudTransferRouter } from "./routers/cloud-transfer.js";
@@ -64,6 +65,7 @@ const healthzProcedure = publicProcedure.output(z.object({ ok: z.literal(true) }
 type AppRouterRecord = {
   healthz: typeof healthzProcedure;
   antigravity: typeof antigravityRouter;
+  dreamina: typeof dreaminaRouter;
   assets: typeof assetsRouter;
   codeGen: typeof codeGenRouter;
   segmentation: typeof segmentationRouter;
@@ -127,6 +129,7 @@ type AppRouterRecord = {
 export const appRouter: ReturnType<typeof router<AppRouterRecord>> = router({
   healthz: healthzProcedure,
   antigravity: antigravityRouter,
+  dreamina: dreaminaRouter,
   assets: assetsRouter,
   codeGen: codeGenRouter,
   segmentation: segmentationRouter,

@@ -147,6 +147,7 @@ const websocketPlugin: FastifyPluginAsync<WebSocketPluginOptions> = async (
       // is the app's owner in that case, so this is the only thing telling
       // the runner it is not talking to them.
       appSession: req.appSession,
+      guest: req.authKind === "guest",
       beforeRunJob: async (graph) => {
         const missing = await findMissingPacks(graph, registry, { loadWorkflow: (id) => Workflow.find(req.userId ?? "1", id) });
         if (missing) { throw new MissingPackError(missing); }
@@ -232,8 +233,9 @@ const websocketPlugin: FastifyPluginAsync<WebSocketPluginOptions> = async (
       apiOptions,
       frontendRendererRegistry
     });
-    // An app visitor's socket is not an SDK execution target for its owner.
-    const runnerTargetId = req.appSession
+    // An app visitor's socket is not an SDK execution target for its owner,
+    // and a guest runs nothing.
+    const runnerTargetId = req.appSession || req.authKind === "guest"
       ? undefined
       : sdkLiveRunnerRegistry?.register(req.userId ?? "1", runner.jobs);
     if (runnerTargetId) {

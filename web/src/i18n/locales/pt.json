@@ -20254,6 +20254,29 @@
     "signIn": "Depois entre na conta e atualize os modelos. Os modelos que seu plano do Copilot não inclui não aparecem.",
     "refreshModels": "Atualizar modelos"
   },
+  "dreamina": {
+    "install": "Instalar Dreamina CLI",
+    "installing": "Instalando Dreamina CLI…",
+    "installed": "Instalado",
+    "notInstalled": "Não instalado",
+    "connected": "Conectado",
+    "checking": "Verificando instalação…",
+    "description": "Gere imagens, vídeo e Seed Audio na sua conta Dreamina pela CLI oficial. Não precisa de chave API.",
+    "installDescription": "Baixa o executável verificado dreamina-canvas nos dados do aplicativo NodeTool.",
+    "signInDescription": "Entre uma vez no navegador para vincular sua conta Dreamina.",
+    "signIn": "Entrar na Dreamina",
+    "startingSignIn": "Iniciando login…",
+    "waitingForApproval": "Aguardando aprovação…",
+    "approveInstructions": "Aprove o acesso na página da Dreamina que foi aberta. O NodeTool conecta automaticamente após a aprovação.",
+    "verificationCode": "Código de verificação",
+    "openSignIn": "Abrir login da Dreamina",
+    "cancel": "Cancelar",
+    "refresh": "Atualizar",
+    "signOut": "Sair",
+    "balance": "{{amount}} disponíveis",
+    "statusUnavailable": "Status indisponível",
+    "setupFailed": "Falha na configuração da Dreamina"
+  },
   "batch2_29": {
     "storyboardPanel": {
       "hint": "Arraste uma cena para uma trilha de vídeo ou pressione Enter para colocá-la no indicador de reprodução.",
@@ -20349,7 +20372,27 @@
       "sourceViewLink": "link de visualização",
       "sourceEditLink": "link de edição",
       "sourceDisabled": "{{source}} (desativado)"
-    }
+    },
+    "guest": {
+      "links": "Links de convidado",
+      "description": "Um link de convidado abre o documento sem uma conta. As pessoas digitam um nome para entrar e aparecem na lista abaixo. Revogue o link para impedir novos convidados.",
+      "copyViewLink": "Copiar link de convidado para ver",
+      "copyEditLink": "Copiar link de convidado para editar",
+      "thisComputerOnly": "Este link funciona apenas neste computador. Defina NODETOOL_PUBLIC_URL no servidor com o endereço que outras pessoas usam.",
+      "chip": "Convidado",
+      "joinTitle": "Entrar em {{name}}",
+      "joinDescription": "Digite um nome. As outras pessoas neste documento o veem.",
+      "nameLabel": "Seu nome",
+      "join": "Entrar",
+      "signedInAs": "{{name}} (convidado)",
+      "leave": "Sair",
+      "unavailable": "Este link de convidado é inválido ou foi revogado. Peça um novo a quem o enviou.",
+      "removed": "Você não tem mais acesso a este documento. Fale com quem enviou o link.",
+      "full": "Este link atingiu o limite de convidados. Peça um novo a quem o enviou.",
+      "failed": "Não foi possível entrar. Verifique sua conexão e tente novamente.",
+      "viewOnlyImage": "Você só pode ver esta imagem. As alterações feitas aqui não são salvas."
+    },
+    "ownerOnly": "Não foi possível carregar quem tem acesso. Só o proprietário pode compartilhar este documento."
   },
   "timelineAutomation": {
     "groups": {

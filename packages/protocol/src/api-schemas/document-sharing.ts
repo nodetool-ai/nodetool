@@ -46,6 +46,8 @@ export const documentCollaboratorItem = z.object({
   email: z.string().nullable().optional(),
   /** The link this grant came from, null for an invitation. */
   share_id: z.string().nullable().optional(),
+  /** True for a guest, whose name is self-chosen and proves nothing. */
+  is_guest: z.boolean().optional(),
   /** An invitation's own options. A link grant reads its link's. */
   options: shareOptionsSchema.optional()
 });
@@ -83,6 +85,37 @@ export const REVIEW_LINK_DOCUMENT_TYPES = ["storyboard"] as const;
 
 export const documentSharingCreateLinkInput = documentRefInput.extend({
   role: shareRoleSchema
+});
+
+/**
+ * Document kinds a guest link can be made for. An app or a JS script runs
+ * code on the owner's account, so those two need a signed-in collaborator.
+ */
+export const GUEST_LINK_DOCUMENT_TYPES = [
+  "storyboard",
+  "script",
+  "timeline",
+  "sketch"
+] as const;
+export const guestLinkDocumentTypeSchema = z.enum(GUEST_LINK_DOCUMENT_TYPES);
+export type GuestLinkDocumentType = z.infer<typeof guestLinkDocumentTypeSchema>;
+
+export const documentSharingCreateGuestLinkInput = z.object({
+  type: guestLinkDocumentTypeSchema,
+  id: z.string().min(1),
+  role: collaboratorRoleSchema
+});
+
+export const documentSharingCreateGuestLinkOutput = z.object({
+  /** The link that carries the role and the options. Revoking it ends both. */
+  share: documentShareItem,
+  /** The token of the `/guest/<token>` URL. */
+  guest_token: z.string(),
+  /**
+   * The origin other people reach this server at (`NODETOOL_PUBLIC_URL`), or
+   * null when it is not set and the owner's own address is the best guess.
+   */
+  public_origin: z.string().nullable()
 });
 
 export const documentSharingRevokeLinkInput = documentRefInput.extend({
@@ -183,3 +216,48 @@ export const publicSharedStoryboard = z.object({
   shots: z.array(publicSharedStoryboardShot)
 });
 export type PublicSharedStoryboard = z.infer<typeof publicSharedStoryboard>;
+
+// ── Guest sign-in (`/api/guest/*`, no account) ────────────────────────────
+
+/** The longest name a guest can give. */
+export const GUEST_NAME_MAX_LENGTH = 60;
+
+/** The document a guest link opens, shown before the guest gives a name. */
+export const guestLinkDocument = z.object({
+  type: guestLinkDocumentTypeSchema,
+  id: z.string(),
+  name: z.string(),
+  role: collaboratorRoleSchema
+});
+export type GuestLinkDocument = z.infer<typeof guestLinkDocument>;
+
+export const guestLinkOutput = z.object({ document: guestLinkDocument });
+export type GuestLinkOutput = z.infer<typeof guestLinkOutput>;
+
+/**
+ * Join through a guest link. `name` is required for a new guest and ignored
+ * for one who sends their guest session token along.
+ */
+export const guestSessionInput = z.object({
+  link: z.string().min(1).max(256),
+  name: z.string().max(400).optional()
+});
+export type GuestSessionInput = z.infer<typeof guestSessionInput>;
+
+export const guestSessionOutput = z.object({
+  token: z.string(),
+  expires_at: z.string(),
+  user: z.object({ id: z.string(), name: z.string() }),
+  document: guestLinkDocument
+});
+export type GuestSessionOutput = z.infer<typeof guestSessionOutput>;
+
+/** Why a guest request was refused, in the `error` field. */
+export const guestErrorCode = z.enum([
+  "guest_link_unavailable",
+  "guest_name_required",
+  "guest_access_removed",
+  "guest_limit_reached",
+  "invalid_request"
+]);
+export type GuestErrorCode = z.infer<typeof guestErrorCode>;

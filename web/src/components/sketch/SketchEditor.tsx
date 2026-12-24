@@ -97,6 +97,7 @@ import { sketchPanelRegistrations } from "./dock/sketchPanels";
 import { useSketchDockLayoutStore } from "../../stores/sketch/useSketchDockLayoutStore";
 import type { SketchPanelId } from "../../stores/sketch/SketchDockLayout";
 import { useSketchAgentBridge } from "../../hooks/sketch/useSketchAgentBridge";
+import { isGuestPage } from "../../lib/guestSession";
 import { useSketchCanvasRefStore } from "../../stores/sketch/SketchCanvasRefStore";
 import { useSketchSessionStore } from "../../stores/sketch/SketchSessionStore";
 import { useSketchWorkflowFreshnessCheck } from "../../hooks/sketch/useSketchWorkflowFreshnessCheck";
@@ -255,7 +256,11 @@ function SketchEditor({
   // the canvas grow into the freed space.
   const panelsHidden = useSketchStore((s) => s.panelsHidden);
   const togglePanelsHidden = useSketchStore((s) => s.togglePanelsHidden);
-  const assistantPanelOpen = useSketchStore((s) => s.assistantPanelOpen);
+  // A guest runs no agent, so the panel never opens on a guest page.
+  const assistantAvailable = !isGuestPage();
+  const assistantPanelOpen = useSketchStore(
+    (s) => assistantAvailable && s.assistantPanelOpen
+  );
   // Measure the editor itself, including when embedded in a workspace pane.
   const containerRef = useRef<HTMLDivElement>(null);
   const isMobile = useSketchIsMobile(containerRef);
@@ -821,7 +826,7 @@ function SketchEditor({
           <SketchAgentPanel />
         </FlexColumn>
       ),
-      visible: sidePanelsShown
+      visible: sidePanelsShown && assistantAvailable
     }
   ];
   const shownDockViews = dockViews.filter((view) => view.visible !== false);

@@ -24,22 +24,22 @@ inline constexpr std::array<std::string_view, 2> kEnum9{"true", "false"};
 inline constexpr std::array<std::string_view, 2> kEnum16{"true", "false"};
 inline constexpr std::array<std::string_view, 3> kEnum28{"cloud", "server", "worker"};
 inline constexpr std::array<std::string_view, 5> kEnum37{"auto", "metal", "cuda", "vulkan", "cpu"};
-inline constexpr std::array<std::string_view, 5> kEnum42{"auto", "metal", "cuda", "vulkan", "cpu"};
-inline constexpr std::array<std::string_view, 2> kEnum48{"true", "false"};
-inline constexpr std::array<std::string_view, 2> kEnum54{"true", "false"};
-inline constexpr std::array<std::string_view, 2> kEnum57{"true", "false"};
-inline constexpr std::array<std::string_view, 2> kEnum58{"on", "off"};
-inline constexpr std::array<std::string_view, 9> kEnum66{"serpapi", "dataforseo", "brave", "apify", "openai", "gemini", "antigravity", "codex", "claude"};
-inline constexpr std::array<std::string_view, 2> kEnum67{"international", "china"};
-inline constexpr std::array<std::string_view, 2> kEnum68{"international", "china"};
+inline constexpr std::array<std::string_view, 5> kEnum44{"auto", "metal", "cuda", "vulkan", "cpu"};
+inline constexpr std::array<std::string_view, 2> kEnum50{"true", "false"};
+inline constexpr std::array<std::string_view, 2> kEnum56{"true", "false"};
+inline constexpr std::array<std::string_view, 2> kEnum59{"true", "false"};
+inline constexpr std::array<std::string_view, 2> kEnum60{"on", "off"};
+inline constexpr std::array<std::string_view, 9> kEnum68{"serpapi", "dataforseo", "brave", "apify", "openai", "gemini", "antigravity", "codex", "claude"};
 inline constexpr std::array<std::string_view, 2> kEnum69{"international", "china"};
 inline constexpr std::array<std::string_view, 2> kEnum70{"international", "china"};
 inline constexpr std::array<std::string_view, 2> kEnum71{"international", "china"};
+inline constexpr std::array<std::string_view, 2> kEnum72{"international", "china"};
 inline constexpr std::array<std::string_view, 2> kEnum73{"international", "china"};
-inline constexpr std::array<std::string_view, 2> kEnum74{"true", "false"};
+inline constexpr std::array<std::string_view, 2> kEnum75{"international", "china"};
+inline constexpr std::array<std::string_view, 2> kEnum76{"true", "false"};
 
 // Every entry, in the order of settingCatalog().
-inline constexpr std::array<Definition, 172> kCatalog{{
+inline constexpr std::array<Definition, 174> kCatalog{{
     {"nodetool", "FONT_PATH", "Folders", "Location of font folder used by image processing nodes like RenderText. If not specified, the system will use default fonts.", {}, false, false},
     {"nodetool", "BLENDER_PATH", "Folders", "Path to the Blender executable used by the nodetool.blender nodes. If not specified, the nodes look for blender on PATH and in the well-known install locations.", {}, false, false},
     {"nodetool", "MODEL_FOLDERS", "Folders", "Extra folders the llama.cpp local and stable-diffusion.cpp providers search for models, subfolders included, such as a ComfyUI models folder. Separate several folders with ; (semicolon). llama.cpp lists every GGUF language model. stable-diffusion.cpp lists single-file .safetensors checkpoints that include their VAE and text encoders, as in ComfyUI's checkpoints folder.", {}, false, false},
@@ -81,24 +81,26 @@ inline constexpr std::array<Definition, 172> kCatalog{{
     {"nodetool", "LMSTUDIO_API_URL", "LMStudio", "Base URL for the LM Studio OpenAI-compatible server (e.g., http://localhost:1234)", {}, false, false},
     {"nodetool", "LMSTUDIO_API_KEY", "LMStudio", "API key for an LM Studio server that requires authentication. Leave empty for a default LM Studio install.", {}, false, true},
     {"nodetool", "CLAUDE_CLI_PATH", "ClaudeAgent", "Path to the Claude Code CLI (claude) the Claude Agent provider runs. Leave empty to find it on PATH or in the usual install locations (~/.local/bin, ~/.claude/local, Homebrew, npm).", {}, false, false},
+    {"nodetool", "DREAMINA_CLI_PATH", "Dreamina", "Path to the official Dreamina CLI (dreamina-canvas) the Dreamina provider runs. Leave empty to find it on PATH or in ~/.local/bin and ~/bin.", {}, false, false},
+    {"nodetool", "DREAMINA_CREDIT_LIMIT", "Dreamina", "Most Dreamina credits one generation may cost. A generation above the limit stops before anything is spent, and the error names its price. Leave empty for 500.", {}, false, false},
     {"nodetool", "WHISPER_CPP_MODELS_DIR", "WhisperCpp", "Additional directory containing local ggml whisper.cpp and VAD model files. The Hugging Face hub cache is always scanned.", {}, false, false},
-    {"nodetool", "WHISPER_CPP_GPU_BACKEND", "WhisperCpp", "Backend for in-process whisper.cpp inference. 'auto' uses Metal on macOS, and on Windows and Linux tries the CUDA build, then the Vulkan build, then the default CPU build. Restart the backend after changing this setting.", kEnum42, true, false},
+    {"nodetool", "WHISPER_CPP_GPU_BACKEND", "WhisperCpp", "Backend for in-process whisper.cpp inference. 'auto' uses Metal on macOS, and on Windows and Linux tries the CUDA build, then the Vulkan build, then the default CPU build. Restart the backend after changing this setting.", kEnum44, true, false},
     {"nodetool", "WAN2GP_MCP_URL", "Wan2GP", "MCP endpoint of a Wan2GP server you run, for the lib.wan2gp nodes and the wangp provider. Leave empty to use the Wan2GP installed in the Package Manager, then http://127.0.0.1:7866/mcp. A node's own server URL field overrides it.", {}, false, false},
     {"nodetool", "WAN2GP_MCP_TOKEN", "Wan2GP", "Bearer token for a Wan2GP server behind an authenticating proxy, such as the nodetool-wan2gp combined image. Leave empty for a server on your own machine.", {}, false, true},
     {"nodetool", "ACESTEP_SERVER_PATH", "AceStep", "Path to an ace-server binary from acestep.cpp for music mode. Unset, the acestep provider uses the ace-server the ACE-Step package installs, then PATH.", {}, false, false},
     {"nodetool", "ACESTEP_MODELS_DIR", "AceStep", "Folder of ACE-Step GGUF model files that the local ace-server loads. Unset, the provider uses the folder the ACE-Step package downloads models to.", {}, false, false},
     {"nodetool", "ACESTEP_SERVER_URL", "AceStep", "Address of an ace-server you run on another machine, such as http://192.168.1.20:8080. When set, music mode uses it in place of the local ace-server.", {}, false, false},
-    {"nodetool", "ACESTEP_KEEP_LOADED", "AceStep", "Keep every ACE-Step model in memory between generations. Faster, and needs memory for the language model, both DiT models and the VAE at once.", kEnum48, true, false},
+    {"nodetool", "ACESTEP_KEEP_LOADED", "AceStep", "Keep every ACE-Step model in memory between generations. Faster, and needs memory for the language model, both DiT models and the VAE at once.", kEnum50, true, false},
     {"nodetool", "NODETOOL_TORCH_DEVICE", "PythonNodes", "Device the Python worker runs PyTorch models on: cuda, cuda:N for a specific GPU, mps, or cpu. Unset, the worker picks MPS, then CUDA, then CPU. Restart the backend after changing this setting, because the Python worker reads it at start.", {}, false, false},
     {"nodetool", "WHISPER_CPP_SERVER_URL", "WhisperCppServer", "Base URL for a user-run whisper.cpp server (e.g., http://127.0.0.1:8080).", {}, false, false},
     {"nodetool", "NODE_SUPABASE_URL", "NodeSupabase", "Supabase project URL used by user-provided nodes (separate from core SUPABASE_URL)", {}, false, false},
     {"nodetool", "NODE_SUPABASE_SCHEMA", "NodeSupabase", "Optional schema for user/node Supabase tables (defaults to public when unset)", {}, false, false},
     {"nodetool", "NODE_SUPABASE_TABLE_PREFIX", "NodeSupabase", "Optional prefix applied to user/node Supabase tables to avoid clashes with core tables", {}, false, false},
-    {"nodetool", "TRACELOOP_ENABLED", "Observability", "Enable Traceloop OpenLLMetry tracing", kEnum54, true, false},
+    {"nodetool", "TRACELOOP_ENABLED", "Observability", "Enable Traceloop OpenLLMetry tracing", kEnum56, true, false},
     {"nodetool", "TRACELOOP_APP_NAME", "Observability", "Override the OpenLLMetry application name (defaults to service name)", {}, false, false},
     {"nodetool", "TRACELOOP_BASE_URL", "Observability", "Override the Traceloop OTLP base URL", {}, false, false},
-    {"nodetool", "TRACELOOP_DISABLE_BATCH", "Observability", "Disable Traceloop batch span processing for local development", kEnum57, true, false},
-    {"nodetool", "NODETOOL_SEARCH_SEMANTIC", "Library Search", "Search the library by meaning as well as by words. Needs an embedding model.", kEnum58, true, false},
+    {"nodetool", "TRACELOOP_DISABLE_BATCH", "Observability", "Disable Traceloop batch span processing for local development", kEnum59, true, false},
+    {"nodetool", "NODETOOL_SEARCH_SEMANTIC", "Library Search", "Search the library by meaning as well as by words. Needs an embedding model.", kEnum60, true, false},
     {"nodetool", "NODETOOL_SEARCH_EMBEDDING_PROVIDER", "Library Search", "Provider of the embedding model for library search, such as transformers_js for the local model or openai.", {}, false, false},
     {"nodetool", "NODETOOL_SEARCH_EMBEDDING_MODEL", "Library Search", "Embedding model for library search, such as Xenova/all-MiniLM-L6-v2. Changing it rebuilds the index in the background.", {}, false, false},
     {"nodetool", "NODETOOL_SEARCH_EXCLUDED_PROJECTS", "Library Search", "Comma-separated project ids whose text is never sent to an embedding model. Their items stay findable by words.", {}, false, false},
@@ -106,15 +108,15 @@ inline constexpr std::array<Definition, 172> kCatalog{{
     {"nodetool", "NODETOOL_SEARCH_CAPTION_MODEL", "Library Search", "Model that describes images without a prompt so library search finds them by what they show, as provider:model, such as openai:gpt-4o-mini. Empty turns captions off.", {}, false, false},
     {"nodetool", "NODETOOL_SEARCH_TRANSCRIPT_MODEL", "Library Search", "Speech-to-text model that transcribes audio and video for library search, as provider:model, such as openai:whisper-1. Empty turns transcripts off.", {}, false, false},
     {"nodetool", "NODETOOL_SEARCH_IMAGE_EMBEDDING_MODEL", "Library Search", "Model that embeds the images themselves, so a text search and similar items match what a picture shows without a caption. It must embed text into the same space, as provider:model: transformers_js:Xenova/clip-vit-base-patch32 runs locally; jina:jina-clip-v2, voyage:voyage-multimodal-3 and cohere:embed-v4.0 send image files to the provider. Empty turns image vectors off.", {}, false, false},
-    {"nodetool", "SERP_PROVIDER", "Search", "Select which search provider to use for web search operations.", kEnum66, true, false},
-    {"nodetool", "MINIMAX_REGION", "MiniMax", "MiniMax API host: international (api.minimax.io, the default) or china (api.minimax.cn, for keys from platform.minimaxi.com). Applies to chat, image, video, speech and music. Keys are not shared between the two", kEnum67, true, false},
-    {"nodetool", "MINIMAX_IMAGE_REGION", "MiniMax", "API region for MiniMax H3 image generation. Leave empty to follow MINIMAX_REGION", kEnum68, true, false},
-    {"nodetool", "KIMI_REGION", "Kimi", "Kimi (Moonshot) API host: international (api.moonshot.ai, the default) or china (api.moonshot.cn). Keys are not shared between the two", kEnum69, true, false},
-    {"nodetool", "KLING_REGION", "Kling AI", "Kling AI API host: international (api-singapore.klingai.com, the default) or china (api-beijing.klingai.com). Keys are not shared between the two", kEnum70, true, false},
-    {"nodetool", "DASHSCOPE_REGION", "Alibaba Cloud", "Alibaba Cloud Model Studio region: international (dashscope-intl.aliyuncs.com, Singapore, the default) or china (dashscope.aliyuncs.com, Beijing). Keys are not shared between regions. DASHSCOPE_BASE_URL, when set, takes precedence", kEnum71, true, false},
+    {"nodetool", "SERP_PROVIDER", "Search", "Select which search provider to use for web search operations.", kEnum68, true, false},
+    {"nodetool", "MINIMAX_REGION", "MiniMax", "MiniMax API host: international (api.minimax.io, the default) or china (api.minimax.cn, for keys from platform.minimaxi.com). Applies to chat, image, video, speech and music. Keys are not shared between the two", kEnum69, true, false},
+    {"nodetool", "MINIMAX_IMAGE_REGION", "MiniMax", "API region for MiniMax H3 image generation. Leave empty to follow MINIMAX_REGION", kEnum70, true, false},
+    {"nodetool", "KIMI_REGION", "Kimi", "Kimi (Moonshot) API host: international (api.moonshot.ai, the default) or china (api.moonshot.cn). Keys are not shared between the two", kEnum71, true, false},
+    {"nodetool", "KLING_REGION", "Kling AI", "Kling AI API host: international (api-singapore.klingai.com, the default) or china (api-beijing.klingai.com). Keys are not shared between the two", kEnum72, true, false},
+    {"nodetool", "DASHSCOPE_REGION", "Alibaba Cloud", "Alibaba Cloud Model Studio region: international (dashscope-intl.aliyuncs.com, Singapore, the default) or china (dashscope.aliyuncs.com, Beijing). Keys are not shared between regions. DASHSCOPE_BASE_URL, when set, takes precedence", kEnum73, true, false},
     {"nodetool", "HF_ENDPOINT", "HF", "Hugging Face Hub host for model downloads and Hub searches (default: https://huggingface.co). Set a mirror such as https://hf-mirror.com where huggingface.co is unreachable. Your HF token is sent to this host. Python node downloads read it when the worker starts, so restart the backend after changing it", {}, false, false},
-    {"nodetool", "ZAI_REGION", "ZAI", "Z.ai API host: international (api.z.ai, the default) or china (open.bigmodel.cn). Keys are not shared between the two", kEnum73, true, false},
-    {"nodetool", "ZAI_USE_CODING_PLAN", "ZAI", "Use Z.AI coding plan endpoint instead of normal endpoint", kEnum74, true, false},
+    {"nodetool", "ZAI_REGION", "ZAI", "Z.ai API host: international (api.z.ai, the default) or china (open.bigmodel.cn). Keys are not shared between the two", kEnum75, true, false},
+    {"nodetool", "ZAI_USE_CODING_PLAN", "ZAI", "Use Z.AI coding plan endpoint instead of normal endpoint", kEnum76, true, false},
     {"nodetool", "OPENAI_API_KEY", "OpenAI", "OpenAI API key for accessing GPT models, GPT-Image, and other OpenAI services. Get yours at https://platform.openai.com/api-keys", {}, false, true},
     {"nodetool", "OPENROUTER_API_KEY", "OpenRouter", "OpenRouter API key for accessing multiple AI models through a unified API. Get yours at https://openrouter.ai/settings/keys", {}, false, true},
     {"nodetool", "OPENROUTER_VIDEO_MAX_RESOLUTION", "OpenRouter", "Highest resolution the OpenRouter provider requests for a video clip: 360p, 480p, 540p, 720p, 768p, 1080p, 2K or 4K (1440p and 2160p are read as 2K and 4K). Leave empty to send the requested resolution unchanged", {}, false, false},

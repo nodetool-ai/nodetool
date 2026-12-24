@@ -19934,6 +19934,29 @@
     "signIn": "Meld je daarna aan en ververs de modellen. Modellen die je Copilot-abonnement niet bevat, verschijnen niet.",
     "refreshModels": "Modellen verversen"
   },
+  "dreamina": {
+    "install": "Dreamina CLI installeren",
+    "installing": "Dreamina CLI installeren…",
+    "installed": "Geïnstalleerd",
+    "notInstalled": "Niet geïnstalleerd",
+    "connected": "Verbonden",
+    "checking": "Installatie controleren…",
+    "description": "Genereer afbeeldingen, video en Seed Audio op je Dreamina-account via de officiële CLI. Geen API-sleutel nodig.",
+    "installDescription": "Downloadt het geverifieerde dreamina-canvas-bestand naar de app-gegevens van NodeTool.",
+    "signInDescription": "Log eenmaal in via je browser om je Dreamina-account te koppelen.",
+    "signIn": "Inloggen bij Dreamina",
+    "startingSignIn": "Inloggen starten…",
+    "waitingForApproval": "Wachten op goedkeuring…",
+    "approveInstructions": "Keur de toegang goed op de geopende Dreamina-pagina. NodeTool maakt daarna automatisch verbinding.",
+    "verificationCode": "Verificatiecode",
+    "openSignIn": "Dreamina-aanmelding openen",
+    "cancel": "Annuleren",
+    "refresh": "Vernieuwen",
+    "signOut": "Uitloggen",
+    "balance": "{{amount}} beschikbaar",
+    "statusUnavailable": "Status niet beschikbaar",
+    "setupFailed": "Dreamina-configuratie mislukt"
+  },
   "batch2_29": {
     "storyboardPanel": {
       "hint": "Sleep een opname naar een videotrack of druk op Enter om deze op de afspeelkop te plaatsen.",
@@ -20029,7 +20052,27 @@
       "sourceViewLink": "bekijklink",
       "sourceEditLink": "bewerklink",
       "sourceDisabled": "{{source}} (uitgeschakeld)"
-    }
+    },
+    "guest": {
+      "links": "Gastlinks",
+      "description": "Een gastlink opent het document zonder account. Mensen voeren een naam in om deel te nemen en verschijnen in de lijst hieronder. Trek de link in om nieuwe gasten te weren.",
+      "copyViewLink": "Gastlink om te bekijken kopiëren",
+      "copyEditLink": "Gastlink om te bewerken kopiëren",
+      "thisComputerOnly": "Deze link werkt alleen op deze computer. Stel NODETOOL_PUBLIC_URL op de server in op het adres dat anderen gebruiken.",
+      "chip": "Gast",
+      "joinTitle": "Deelnemen aan {{name}}",
+      "joinDescription": "Voer een naam in. Anderen in dit document zien deze.",
+      "nameLabel": "Je naam",
+      "join": "Deelnemen",
+      "signedInAs": "{{name}} (gast)",
+      "leave": "Verlaten",
+      "unavailable": "Deze gastlink is ongeldig of ingetrokken. Vraag de afzender om een nieuwe.",
+      "removed": "Je hebt geen toegang meer tot dit document. Neem contact op met de afzender van de link.",
+      "full": "Deze link heeft het maximale aantal gasten bereikt. Vraag de afzender om een nieuwe.",
+      "failed": "Deelnemen is mislukt. Controleer je verbinding en probeer het opnieuw.",
+      "viewOnlyImage": "Je kunt deze afbeelding alleen bekijken. Wijzigingen worden niet opgeslagen."
+    },
+    "ownerOnly": "Kan niet laden wie toegang heeft. Alleen de eigenaar kan dit document delen."
   },
   "timelineAutomation": {
     "groups": {

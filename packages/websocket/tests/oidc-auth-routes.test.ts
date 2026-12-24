@@ -24,9 +24,9 @@ import {
 import oidcAuthRoutes, {
   OIDC_LOGIN_COOKIE,
   SSO_ERROR_FRAGMENT,
-  SSO_TOKEN_FRAGMENT,
-  readCookie
+  SSO_TOKEN_FRAGMENT
 } from "../src/routes/oidc-auth.js";
+import { readCookie } from "../src/lib/read-cookie.js";
 
 const ISSUER = "https://idp.example.com";
 const CLIENT_ID = "nodetool";

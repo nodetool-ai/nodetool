@@ -33,6 +33,7 @@ import {
   type OidcClient
 } from "@nodetool-ai/auth";
 
+import { readCookie } from "../lib/read-cookie.js";
 import { forgetAccountStatus } from "../lib/user-directory.js";
 
 const log = createLogger("nodetool.websocket.oidc");
@@ -52,22 +53,6 @@ export interface OidcAuthRouteOptions {
   /** HMAC key for the session tokens the auth hook verifies. */
   sessionKey: () => Buffer | string;
   now?: () => number;
-}
-
-/** Read one cookie from a `Cookie` header. */
-export function readCookie(
-  header: string | undefined,
-  name: string
-): string | undefined {
-  if (!header) return undefined;
-  for (const part of header.split(";")) {
-    const separator = part.indexOf("=");
-    if (separator < 0) continue;
-    if (part.slice(0, separator).trim() === name) {
-      return part.slice(separator + 1).trim();
-    }
-  }
-  return undefined;
 }
 
 function loginCookie(value: string, maxAge: number, secure: boolean): string {

@@ -20254,6 +20254,29 @@
     "signIn": "Connectez-vous ensuite et actualisez les modèles. Les modèles que votre offre Copilot n’inclut pas n’apparaissent pas.",
     "refreshModels": "Actualiser les modèles"
   },
+  "dreamina": {
+    "install": "Installer Dreamina CLI",
+    "installing": "Installation de Dreamina CLI…",
+    "installed": "Installé",
+    "notInstalled": "Non installé",
+    "connected": "Connecté",
+    "checking": "Vérification de l’installation…",
+    "description": "Générez des images, des vidéos et Seed Audio sur votre compte Dreamina via la CLI officielle. Aucune clé API requise.",
+    "installDescription": "Télécharge l’exécutable vérifié dreamina-canvas dans les données d’application de NodeTool.",
+    "signInDescription": "Connectez-vous une fois dans votre navigateur pour associer votre compte Dreamina.",
+    "signIn": "Se connecter à Dreamina",
+    "startingSignIn": "Démarrage de la connexion…",
+    "waitingForApproval": "En attente d’approbation…",
+    "approveInstructions": "Approuvez l’accès sur la page Dreamina qui vient de s’ouvrir. NodeTool se connecte automatiquement ensuite.",
+    "verificationCode": "Code de vérification",
+    "openSignIn": "Ouvrir la connexion Dreamina",
+    "cancel": "Annuler",
+    "refresh": "Actualiser",
+    "signOut": "Se déconnecter",
+    "balance": "{{amount}} disponibles",
+    "statusUnavailable": "Statut indisponible",
+    "setupFailed": "La configuration de Dreamina a échoué"
+  },
   "batch2_29": {
     "storyboardPanel": {
       "hint": "Faites glisser une prise de vue sur une piste vidéo ou appuyez sur Entrée pour la placer sur la tête de lecture.",
@@ -20349,7 +20372,27 @@
       "sourceViewLink": "lien de lecture",
       "sourceEditLink": "lien de modification",
       "sourceDisabled": "{{source}} (désactivé)"
-    }
+    },
+    "guest": {
+      "links": "Liens invité",
+      "description": "Un lien invité ouvre le document sans compte. Les personnes saisissent un nom pour rejoindre et apparaissent dans la liste ci-dessous. Révoquez le lien pour bloquer les nouveaux invités.",
+      "copyViewLink": "Copier le lien invité de lecture",
+      "copyEditLink": "Copier le lien invité de modification",
+      "thisComputerOnly": "Ce lien ne fonctionne que sur cet ordinateur. Définissez NODETOOL_PUBLIC_URL sur le serveur avec l’adresse que les autres utilisent.",
+      "chip": "Invité",
+      "joinTitle": "Rejoindre {{name}}",
+      "joinDescription": "Saisissez un nom. Les autres personnes de ce document le voient.",
+      "nameLabel": "Votre nom",
+      "join": "Rejoindre",
+      "signedInAs": "{{name}} (invité)",
+      "leave": "Quitter",
+      "unavailable": "Ce lien invité n’est pas valide ou a été révoqué. Demandez-en un nouveau à la personne qui l’a envoyé.",
+      "removed": "Vous n’avez plus accès à ce document. Contactez la personne qui vous a envoyé le lien.",
+      "full": "Ce lien a atteint sa limite d’invités. Demandez-en un nouveau à la personne qui l’a envoyé.",
+      "failed": "Impossible de rejoindre. Vérifiez votre connexion et réessayez.",
+      "viewOnlyImage": "Vous pouvez seulement voir cette image. Vos modifications ne sont pas enregistrées."
+    },
+    "ownerOnly": "Impossible de charger la liste des accès. Seul le propriétaire peut partager ce document."
   },
   "timelineAutomation": {
     "groups": {

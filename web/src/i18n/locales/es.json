@@ -20254,6 +20254,29 @@
     "signIn": "Después inicia sesión y actualiza los modelos. Los modelos que tu plan de Copilot no incluye no aparecen.",
     "refreshModels": "Actualizar modelos"
   },
+  "dreamina": {
+    "install": "Instalar Dreamina CLI",
+    "installing": "Instalando Dreamina CLI…",
+    "installed": "Instalado",
+    "notInstalled": "No instalado",
+    "connected": "Conectado",
+    "checking": "Comprobando instalación…",
+    "description": "Genera imágenes, vídeo y Seed Audio en tu cuenta de Dreamina mediante la CLI oficial. No requiere clave API.",
+    "installDescription": "Descarga el ejecutable verificado dreamina-canvas en los datos de aplicación de NodeTool.",
+    "signInDescription": "Inicia sesión una vez en tu navegador para vincular tu cuenta de Dreamina.",
+    "signIn": "Iniciar sesión en Dreamina",
+    "startingSignIn": "Iniciando sesión…",
+    "waitingForApproval": "Esperando aprobación…",
+    "approveInstructions": "Aprueba el acceso en la página de Dreamina que se abrió. NodeTool se conectará automáticamente al aprobarlo.",
+    "verificationCode": "Código de verificación",
+    "openSignIn": "Abrir inicio de sesión de Dreamina",
+    "cancel": "Cancelar",
+    "refresh": "Actualizar",
+    "signOut": "Cerrar sesión",
+    "balance": "{{amount}} disponibles",
+    "statusUnavailable": "Estado no disponible",
+    "setupFailed": "Error en la configuración de Dreamina"
+  },
   "batch2_29": {
     "storyboardPanel": {
       "hint": "Arrastre una toma a una pista de video o presione Entrar para colocarla en el cabezal de reproducción.",
@@ -20349,7 +20372,27 @@
       "sourceViewLink": "enlace de lectura",
       "sourceEditLink": "enlace de edición",
       "sourceDisabled": "{{source}} (desactivado)"
-    }
+    },
+    "guest": {
+      "links": "Enlaces de invitado",
+      "description": "Un enlace de invitado abre el documento sin una cuenta. Las personas escriben un nombre para unirse y aparecen en la lista de abajo. Revoca el enlace para impedir nuevos invitados.",
+      "copyViewLink": "Copiar enlace de invitado para ver",
+      "copyEditLink": "Copiar enlace de invitado para editar",
+      "thisComputerOnly": "Este enlace solo funciona en este equipo. Define NODETOOL_PUBLIC_URL en el servidor con la dirección que usan otras personas.",
+      "chip": "Invitado",
+      "joinTitle": "Unirse a {{name}}",
+      "joinDescription": "Escribe un nombre. Las demás personas de este documento lo verán.",
+      "nameLabel": "Tu nombre",
+      "join": "Unirse",
+      "signedInAs": "{{name}} (invitado)",
+      "leave": "Salir",
+      "unavailable": "Este enlace de invitado no es válido o se ha revocado. Pide uno nuevo a quien te lo envió.",
+      "removed": "Ya no tienes acceso a este documento. Consulta a quien te envió el enlace.",
+      "full": "Este enlace ha alcanzado su límite de invitados. Pide uno nuevo a quien te lo envió.",
+      "failed": "No se pudo entrar. Comprueba tu conexión e inténtalo de nuevo.",
+      "viewOnlyImage": "Solo puedes ver esta imagen. Los cambios que hagas aquí no se guardan."
+    },
+    "ownerOnly": "No se pudo cargar quién tiene acceso. Solo el propietario puede compartir este documento."
   },
   "timelineAutomation": {
     "groups": {

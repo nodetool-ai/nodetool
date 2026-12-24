@@ -529,6 +529,19 @@ export const HARNESSES: HarnessEntry[] = [
     }
   },
   {
+    id: "guest-access-walk",
+    title: "Guest sign-in and route walk on the live server, in every auth mode",
+    command: "npm run test --workspace=packages/websocket -- guest-",
+    kind: "execution",
+    capabilities: [],
+    docs: "docs/harnesses.md § Guest access walk",
+    selfcheck: {
+      command: "npm run test --workspace=packages/websocket -- guest-",
+      cost: "cheap",
+      suiteOnly: true
+    }
+  },
+  {
     id: "app-session-route-walk",
     title: "Deployed app session token route walk on the live server",
     command: "npm run test --workspace=packages/websocket -- app-session-route-walk",
@@ -3239,6 +3252,18 @@ export const SURFACES: SurfaceEntry[] = [
       "Dockerfile",
       "docker-compose.yml",
       "scripts/docker-smoke.mjs"
+    ]
+  },
+  {
+    id: "guest-access",
+    title: "Guest sign-in to shared documents",
+    harnesses: ["guest-access-walk"],
+    paths: [
+      "packages/auth/src/providers/guest-session-token-provider.ts",
+      "packages/websocket/src/lib/guest-access.ts",
+      "packages/websocket/src/lib/guest-links.ts",
+      "packages/websocket/src/lib/guest-session-service.ts",
+      "packages/websocket/src/routes/guest-access.ts"
     ]
   },
   {

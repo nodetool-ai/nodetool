@@ -206,6 +206,13 @@ export class CommandRouter {
       : undefined;
     log.debug("Command", { command });
 
+    // A guest edits over tRPC and listens here. Every command runs, generates
+    // or reads a library, and a guest has none of the three.
+    if (session.guest) {
+      log.warn("Command refused for a guest", { command });
+      return { error: "This command is not available to a guest" };
+    }
+
     // A deployed app's visitor reaches this runner as the app's owner, so the
     // dispatch below would answer them the way it answers the owner. It is an
     // allowlist rather than a denylist so that a command added later is

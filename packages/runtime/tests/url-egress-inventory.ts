@@ -152,6 +152,18 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     note: "Fixed Google manifest endpoint; downloads require the official storage.googleapis.com bucket path, reject redirects, and verify the manifest SHA-512."
   },
   {
+    file: "packages/runtime/src/providers/dreamina-cli-install.ts",
+    owner: "Dreamina CLI installer",
+    inputSource: "provider-response",
+    schemes: ["https"],
+    authScope: "none",
+    redirects: "manual-checked",
+    dnsRebinding: "deployment-egress",
+    policy: "fixed-host",
+    guardedBy: [],
+    note: "Fixed Dreamina CDN installer metadata endpoint on dreamina.capcut.com; downloads require the official /canvas-cli/install/ release path, manually validate every redirect hop to dreamina.capcut.com or *.capcutstatic.com over HTTPS, and verify the published payload.sha256 digest."
+  },
+  {
     file: "packages/config/src/package-media.ts",
     owner: "Package media downloads",
     inputSource: "fixed",
@@ -936,8 +948,8 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
 
   // ---------------------------------------------------------- browser-side only
   {
-    file: "packages/runtime/src/providers/dreamina-provider.ts",
-    owner: "Dreamina browser generation and media downloads",
+    file: "packages/runtime/src/providers/dreamina-web.ts",
+    owner: "Dreamina browser recreate/music generation and media downloads",
     inputSource: "provider-response",
     schemes: ["https"],
     authScope: "the browser tab's Dreamina cookies; none on result downloads",
@@ -945,7 +957,7 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     dnsRebinding: "deployment-egress",
     policy: "browser",
     guardedBy: ["fetchExternalMedia"],
-    note: "API and upload fetches execute in the user's Dreamina tab. Server-side result downloads delegate to fetchExternalMedia, which checks each redirect hop."
+    note: "Video recreate and music API/upload fetches execute in the user's Dreamina tab (image, video, and Seed Audio use the local dreamina-canvas CLI). Server-side result downloads delegate to fetchExternalMedia, which checks each redirect hop."
   },
   {
     file: "packages/runtime/src/providers/chatgpt-provider.ts",

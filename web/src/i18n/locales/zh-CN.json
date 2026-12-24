@@ -19934,6 +19934,29 @@
     "signIn": "然后登录并刷新模型。你的 Copilot 套餐未包含的模型不会显示。",
     "refreshModels": "刷新模型"
   },
+  "dreamina": {
+    "install": "安装 Dreamina CLI",
+    "installing": "正在安装 Dreamina CLI…",
+    "installed": "已安装",
+    "notInstalled": "未安装",
+    "connected": "已连接",
+    "checking": "正在检查安装…",
+    "description": "通过官方 CLI 使用您的 Dreamina 账号生成图像、视频与 Seed Audio。无需 API 密钥。",
+    "installDescription": "将经过校验的 dreamina-canvas 可执行文件下载到 NodeTool 应用数据目录。",
+    "signInDescription": "在浏览器中登录一次即可绑定您的 Dreamina 账号。",
+    "signIn": "登录 Dreamina",
+    "startingSignIn": "正在启动登录…",
+    "waitingForApproval": "等待授权确认…",
+    "approveInstructions": "请在打开的 Dreamina 页面中确认授权。确认后 NodeTool 会自动连接。",
+    "verificationCode": "验证码",
+    "openSignIn": "打开 Dreamina 登录页",
+    "cancel": "取消",
+    "refresh": "刷新",
+    "signOut": "退出登录",
+    "balance": "可用 {{amount}}",
+    "statusUnavailable": "状态不可用",
+    "setupFailed": "Dreamina 设置失败"
+  },
   "batch2_29": {
     "storyboardPanel": {
       "hint": "将镜头拖到视频轨道上，或按 Enter 将其放在播放头处。",
@@ -20029,7 +20052,27 @@
       "sourceViewLink": "查看链接",
       "sourceEditLink": "编辑链接",
       "sourceDisabled": "{{source}}（已停用）"
-    }
+    },
+    "guest": {
+      "links": "访客链接",
+      "description": "访客链接无需账号即可打开文档。访客输入名称后加入，并显示在下方列表中。撤销链接可阻止新访客加入。",
+      "copyViewLink": "复制访客查看链接",
+      "copyEditLink": "复制访客编辑链接",
+      "thisComputerOnly": "此链接仅在这台电脑上有效。请在服务器上将 NODETOOL_PUBLIC_URL 设为其他人使用的地址。",
+      "chip": "访客",
+      "joinTitle": "加入 {{name}}",
+      "joinDescription": "请输入名称。此文档中的其他人会看到它。",
+      "nameLabel": "你的名称",
+      "join": "加入",
+      "signedInAs": "{{name}}（访客）",
+      "leave": "离开",
+      "unavailable": "此访客链接无效或已被撤销。请向发送者索取新链接。",
+      "removed": "你已无法访问此文档。请联系发送链接的人。",
+      "full": "此链接的访客人数已达上限。请向发送者索取新链接。",
+      "failed": "无法加入。请检查网络连接后重试。",
+      "viewOnlyImage": "你只能查看此图片。在这里所做的更改不会保存。"
+    },
+    "ownerOnly": "无法加载访问列表。只有所有者可以分享此文档。"
   },
   "timelineAutomation": {
     "groups": {

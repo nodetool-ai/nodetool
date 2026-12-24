@@ -202,6 +202,33 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "Local CLI install state for the Settings card; nothing a headless " +
       "run acts on."
   },
+  "dreamina.cancelLogin": {
+    withheld:
+      "Cancels a user's in-progress Dreamina CLI device authorization in " +
+      "Settings, denial of service against the user's sign-in flow."
+  },
+  "dreamina.install": {
+    withheld:
+      "Downloads an executable from a third party into the app data " +
+      "directory. Host setup the user asks for in the app, never something " +
+      "sandboxed code may do."
+  },
+  "dreamina.logout": {
+    withheld:
+      "Clears the user's local Dreamina CLI sign-in credentials, denial of " +
+      "service against the user's own tooling."
+  },
+  "dreamina.startLogin": {
+    withheld:
+      "Starts device authorization against the user's personal Dreamina " +
+      "account. Account sign-in requires explicit user action in Settings, " +
+      "never sandboxed code."
+  },
+  "dreamina.status": {
+    gap:
+      "Local Dreamina CLI install and sign-in state for the Settings card; " +
+      "nothing a headless run acts on."
+  },
   "appInstances.create": {
     gap: "Instance management is served to the owner UI in phase 1. No sandbox instance capability is exposed yet."
   },
@@ -514,6 +541,12 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "Sharing grants named people and link holders access to a " +
       "document. Handing access to a *particular* account is the " +
       "user's decision, as it is for `workflows.sharing`."
+  },
+  "documentSharing.createGuestLink": {
+    withheld:
+      "A guest link lets people without an account into a document. " +
+      "Opening a document to them is the user's decision, as it is for " +
+      "`documentSharing.createLink`."
   },
   "documentSharing.get": {
     withheld:

@@ -3457,7 +3457,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "image",
-    "total": 1142,
+    "total": 1136,
     "providers": [
       {
         "provider": "fal_ai",
@@ -6662,67 +6662,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
-        "provider": "dreamina",
-        "models": [
-          {
-            "id": "dreamina_gpt_image_2_5_flare",
-            "name": "GPT Image 2.5 Flare"
-          },
-          {
-            "id": "dreamina_gpt_image_2_5_sunburst",
-            "name": "GPT Image 2.5 Sunburst"
-          },
-          {
-            "id": "external_model_gemini_flash_image_v25",
-            "name": "Nano Banana"
-          },
-          {
-            "id": "gemini_3_image_pro",
-            "name": "Nano Banana Pro"
-          },
-          {
-            "id": "gpt_image_2",
-            "name": "GPT Image 2"
-          },
-          {
-            "id": "high_aes_general_v30l:general_v3.0_18b",
-            "name": "Seedream 3.0"
-          },
-          {
-            "id": "high_aes_general_v30l_art:general_v3.0_18b",
-            "name": "Seedream 3.1"
-          },
-          {
-            "id": "high_aes_general_v40",
-            "name": "Seedream 4.0"
-          },
-          {
-            "id": "high_aes_general_v40l",
-            "name": "Seedream 4.5"
-          },
-          {
-            "id": "high_aes_general_v41",
-            "name": "Seedream 4.1"
-          },
-          {
-            "id": "high_aes_general_v42",
-            "name": "Seedream 4.6"
-          },
-          {
-            "id": "high_aes_general_v43",
-            "name": "Seedream 4.7"
-          },
-          {
-            "id": "high_aes_general_v50",
-            "name": "Seedream 5.0 Lite"
-          },
-          {
-            "id": "high_aes_general_v50p_large",
-            "name": "Seedream 5.0 Pro"
-          }
-        ]
-      },
-      {
         "provider": "higgsfield",
         "models": [
           {
@@ -6984,6 +6923,43 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
+        "provider": "dreamina",
+        "models": [
+          {
+            "id": "dreamina_gpt_image_2_5_flare",
+            "name": "GPT Image 2.5 Flare"
+          },
+          {
+            "id": "dreamina_gpt_image_2_5_sunburst",
+            "name": "GPT Image 2.5 Sunburst"
+          },
+          {
+            "id": "gemini_3_image_pro",
+            "name": "Nano Banana Pro"
+          },
+          {
+            "id": "gpt_image_2",
+            "name": "GPT Image 2"
+          },
+          {
+            "id": "high_aes_general_v40l",
+            "name": "Seedream 4.5"
+          },
+          {
+            "id": "high_aes_general_v43",
+            "name": "Seedream 4.7"
+          },
+          {
+            "id": "high_aes_general_v50",
+            "name": "Seedream 5.0 Lite"
+          },
+          {
+            "id": "high_aes_general_v50p_large",
+            "name": "Seedream 5.0 Pro"
+          }
+        ]
+      },
+      {
         "provider": "codex",
         "models": [
           {
@@ -7210,7 +7186,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "video",
-    "total": 1167,
+    "total": 1165,
     "providers": [
       {
         "provider": "fal_ai",
@@ -10875,14 +10851,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           {
             "id": "dreamina_ic_generate_video_model_vgfm_3.0_fast",
             "name": "Dreamina Seedance 1.0 Fast"
-          },
-          {
-            "id": "dreamina_ic_generate_video_model_vgfm_3.0_pro",
-            "name": "Dreamina Seedance 1.0"
-          },
-          {
-            "id": "dreamina_ic_generate_video_model_vgfm_3.5_pro",
-            "name": "Dreamina Seedance 1.5 Pro"
           },
           {
             "id": "dreamina_seedance_40",

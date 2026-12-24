@@ -19934,6 +19934,29 @@
     "signIn": "Kirjaudu sen jälkeen sisään ja päivitä mallit. Mallit, joita Copilot-tilauksesi ei sisällä, eivät näy.",
     "refreshModels": "Päivitä mallit"
   },
+  "dreamina": {
+    "install": "Asenna Dreamina CLI",
+    "installing": "Asennetaan Dreamina CLI:tä…",
+    "installed": "Asennettu",
+    "notInstalled": "Ei asennettu",
+    "connected": "Yhdistetty",
+    "checking": "Tarkistetaan asennusta…",
+    "description": "Luo kuvia, videota ja Seed Audiota Dreamina-tililläsi virallisen CLI:n kautta. API-avainta ei tarvita.",
+    "installDescription": "Lataa tarkistetun dreamina-canvas-suoritettavan tiedoston NodeToolin sovellustietoihin.",
+    "signInDescription": "Kirjaudu kerran selaimessa yhdistääksesi Dreamina-tilisi.",
+    "signIn": "Kirjaudu Dreaminaan",
+    "startingSignIn": "Aloitetaan kirjautumista…",
+    "waitingForApproval": "Odotetaan hyväksyntää…",
+    "approveInstructions": "Hyväksy käyttö avautuneella Dreamina-sivulla. NodeTool yhdistää automaattisesti hyväksynnän jälkeen.",
+    "verificationCode": "Vahvistuskoodi",
+    "openSignIn": "Avaa Dreamina-kirjautuminen",
+    "cancel": "Peruuta",
+    "refresh": "Päivitä",
+    "signOut": "Kirjaudu ulos",
+    "balance": "{{amount}} käytettävissä",
+    "statusUnavailable": "Tila ei saatavilla",
+    "setupFailed": "Dreamina-määritys epäonnistui"
+  },
   "batch2_29": {
     "storyboardPanel": {
       "hint": "Vedä otos videoraidalle tai paina Enter sijoittaaksesi sen toistopisteeseen.",
@@ -20029,7 +20052,27 @@
       "sourceViewLink": "katselulinkki",
       "sourceEditLink": "muokkauslinkki",
       "sourceDisabled": "{{source}} (poistettu käytöstä)"
-    }
+    },
+    "guest": {
+      "links": "Vieraslinkit",
+      "description": "Vieraslinkki avaa dokumentin ilman tiliä. Käyttäjät liittyvät antamalla nimen ja näkyvät alla olevassa luettelossa. Peru linkki, jos et halua uusia vieraita.",
+      "copyViewLink": "Kopioi vieraslinkki katseluun",
+      "copyEditLink": "Kopioi vieraslinkki muokkaukseen",
+      "thisComputerOnly": "Tämä linkki toimii vain tällä tietokoneella. Aseta palvelimen NODETOOL_PUBLIC_URL osoitteeseen, jota muut käyttävät.",
+      "chip": "Vieras",
+      "joinTitle": "Liity: {{name}}",
+      "joinDescription": "Anna nimi. Muut tämän dokumentin käyttäjät näkevät sen.",
+      "nameLabel": "Nimesi",
+      "join": "Liity",
+      "signedInAs": "{{name}} (vieras)",
+      "leave": "Poistu",
+      "unavailable": "Tämä vieraslinkki on virheellinen tai peruttu. Pyydä lähettäjältä uusi.",
+      "removed": "Sinulla ei ole enää pääsyä tähän dokumenttiin. Ota yhteyttä linkin lähettäjään.",
+      "full": "Tämän linkin vierasraja on täynnä. Pyydä lähettäjältä uusi.",
+      "failed": "Liittyminen ei onnistunut. Tarkista yhteys ja yritä uudelleen.",
+      "viewOnlyImage": "Voit vain katsella tätä kuvaa. Tekemiäsi muutoksia ei tallenneta."
+    },
+    "ownerOnly": "Käyttöoikeuksia ei voitu ladata. Vain omistaja voi jakaa tämän dokumentin."
   },
   "timelineAutomation": {
     "groups": {

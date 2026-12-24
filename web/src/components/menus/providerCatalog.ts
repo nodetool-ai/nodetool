@@ -515,6 +515,18 @@ export const PROVIDER_META: ProviderMeta[] = [
     icon: voyageColorIcon
   },
   {
+    key: "DREAMINA_CLI",
+    providerId: PROVIDER_IDS.DREAMINA,
+    name: "Dreamina",
+    description:
+      "Generate images, video, and Seed Audio on your Dreamina account through the official CLI. No API key needed.",
+    section: "media",
+    makes: ["pictures", "video", "voice", "music"],
+    docsUrl: "https://dreamina.capcut.com/",
+    localOnly: true,
+    aliases: ["seedance", "seedream", "capcut", "dreamina-canvas"]
+  },
+  {
     key: "FAL_API_KEY",
     providerId: PROVIDER_IDS.FAL_AI,
     name: "FAL",
