@@ -150,7 +150,7 @@ jobs:
             leptonica icu4c libarchive
 
           # 1. Qt 6 Core/Network for timeline-document-service
-          pipx run aqtinstall==3.3.0 install-qt mac desktop "$QT_VERSION" clang_64 -O "$RUNNER_TEMP/qt"
+          pipx run --spec aqtinstall==3.3.0 aqt install-qt mac desktop "$QT_VERSION" clang_64 -O "$RUNNER_TEMP/qt"
           echo "QT_PREFIX=$RUNNER_TEMP/qt/$QT_VERSION/macos" >> "$GITHUB_ENV"
 
           # 2. LGPL FFmpeg (enforces zero --enable-gpl / --enable-nonfree; D5 macOS 15.0)
@@ -241,7 +241,7 @@ jobs:
 
           # Qt 6 Core/Network for timeline-document-service (use aqtinstall's py7zr
           # extractor rather than EPEL 7z 26.06, which rejects chained Qt symlinks)
-          pipx run aqtinstall==3.3.0 install-qt linux desktop "$QT_VERSION" linux_gcc_64 -O "$RUNNER_TEMP/qt"
+          pipx run --spec aqtinstall==3.3.0 aqt install-qt linux desktop "$QT_VERSION" linux_gcc_64 -O "$RUNNER_TEMP/qt"
           echo "QT_PREFIX=$RUNNER_TEMP/qt/$QT_VERSION/gcc_64" >> "$GITHUB_ENV"
 
           # LGPL FFmpeg (headless service build disables VAAPI and excludes openh264)
