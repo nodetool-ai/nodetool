@@ -1,0 +1,268 @@
+import { execFile } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
+import { describe, expect, it } from "vitest";
+import {
+  documentServiceBinary,
+  graphRunnerBinary,
+  graphRunnerGuestBundle,
+  isSupportedNativeRuntimePlatform,
+  nativeRuntimePlatformPackageName,
+  SUPPORTED_NATIVE_RUNTIME_PLATFORMS
+} from "../src/index.js";
+
+const execFileAsync = promisify(execFile);
+const PACKAGE_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+
+describe("native-runtime binary and guest locators", () => {
+  it("formats platform package names and checks supported targets", () => {
+    expect(nativeRuntimePlatformPackageName("darwin", "arm64")).toBe("@nodetool-ai/native-runtime-darwin-arm64");
+    expect(nativeRuntimePlatformPackageName("linux", "x64")).toBe("@nodetool-ai/native-runtime-linux-x64");
+    expect(nativeRuntimePlatformPackageName("win32", "x64")).toBe("@nodetool-ai/native-runtime-win32-x64");
+    expect(isSupportedNativeRuntimePlatform("darwin", "arm64")).toBe(true);
+    expect(isSupportedNativeRuntimePlatform("linux", "ia32")).toBe(false);
+  });
+
+  it("prefers explicit paths and environment overrides", () => {
+    expect(graphRunnerBinary("/custom/runner", { env: { NODETOOL_GRAPH_RUNNER_PATH: "/env/runner" } })).toBe("/custom/runner");
+    expect(graphRunnerBinary(undefined, { env: { NODETOOL_GRAPH_RUNNER_PATH: "/env/runner" } })).toBe("/env/runner");
+    expect(graphRunnerBinary(undefined, { env: { NODETOOL_GRAPH_RUNNER_PATH: "  ", NODETOOL_GRAPH_RUNNER: "/env/legacy" } })).toBe("/env/legacy");
+    expect(graphRunnerBinary(undefined, { env: { NODETOOL_GRAPH_RUNNER: "/env/legacy" } })).toBe("/env/legacy");
+    expect(graphRunnerGuestBundle("/custom/guest.js")).toBe("/custom/guest.js");
+    expect(graphRunnerGuestBundle(undefined, { env: { NODETOOL_GUEST_BUNDLE: "/env/guest.js" } })).toBe("/env/guest.js");
+    expect(documentServiceBinary(undefined, { env: { NODETOOL_DOCUMENT_SERVICE_PATH: "/env/doc" } })).toBe("/env/doc");
+  });
+
+  it("falls back to guest.bin or guest.js beside runnerPath when package bundle is absent", () => {
+    const files = new Set(["/build/guest.bin", "/build/guest.js"]);
+    expect(
+      graphRunnerGuestBundle(undefined, {
+        platform: "linux",
+        arch: "x64",
+        env: {},
+        execPath: "/usr/bin/node",
+        packageRoot: "/missing-host",
+        runnerPath: "/build/nodetool-graph-runner",
+        exists: (p) => files.has(p),
+        resolvePackageDir: () => null
+      })
+    ).toBe("/build/guest.bin");
+
+    files.delete("/build/guest.bin");
+    expect(
+      graphRunnerGuestBundle(undefined, {
+        platform: "linux",
+        arch: "x64",
+        env: {},
+        execPath: "/usr/bin/node",
+        packageRoot: "/missing-host",
+        runnerPath: "/build/nodetool-graph-runner",
+        exists: (p) => files.has(p),
+        resolvePackageDir: () => null
+      })
+    ).toBe("/build/guest.js");
+  });
+
+  it("resolves graph-runner and document-service from @nodetool-ai/native-runtime-<target> and guest.js from host package", () => {
+    const pkgDir = "/app/node_modules/@nodetool-ai/native-runtime-linux-x64";
+    const runner = `${pkgDir}/bin/nodetool-graph-runner`;
+    const docSvc = `${pkgDir}/bin/timeline-document-service`;
+    const manifest = `${pkgDir}/package.json`;
+    const hostRoot = "/app/node_modules/@nodetool-ai/native-runtime";
+    const guest = `${hostRoot}/modules/guest.js`;
+    const files = new Set([runner, docSvc, manifest, guest]);
+
+    expect(
+      graphRunnerBinary(undefined, {
+        platform: "linux",
+        arch: "x64",
+        env: {},
+        execPath: "/usr/bin/node",
+        exists: (p) => files.has(p),
+        resolvePackageDir: (name) => (name === "@nodetool-ai/native-runtime-linux-x64" ? pkgDir : null)
+      })
+    ).toBe(runner);
+
+    expect(
+      graphRunnerGuestBundle(undefined, {
+        platform: "linux",
+        arch: "x64",
+        env: {},
+        execPath: "/usr/bin/node",
+        packageRoot: hostRoot,
+        exists: (p) => files.has(p),
+        resolvePackageDir: () => null
+      })
+    ).toBe(guest);
+
+    expect(
+      documentServiceBinary(undefined, {
+        platform: "linux",
+        arch: "x64",
+        env: {},
+        expectedVersion: "0.8.21",
+        exists: (p) => files.has(p),
+        readFile: () => JSON.stringify({ name: "@nodetool-ai/native-runtime-linux-x64", version: "0.8.21", protocolVersion: 2 }),
+        resolvePackageDir: (name) => (name === "@nodetool-ai/native-runtime-linux-x64" ? pkgDir : null)
+      })
+    ).toBe(docSvc);
+  });
+
+  it("rejects incompatible document-service protocolVersion or version", () => {
+    const pkgDir = "/app/node_modules/@nodetool-ai/native-runtime-darwin-arm64";
+    expect(() =>
+      documentServiceBinary(undefined, {
+        platform: "darwin",
+        arch: "arm64",
+        env: {},
+        expectedVersion: "0.8.21",
+        exists: () => true,
+        readFile: () => JSON.stringify({ name: "@nodetool-ai/native-runtime-darwin-arm64", version: "0.8.21", protocolVersion: 1 }),
+        resolvePackageDir: () => pkgDir
+      })
+    ).toThrow("Incompatible document service package");
+  });
+
+  it("uses .exe suffix on win32", () => {
+    const pkgDir = "C:\\app\\node_modules\\@nodetool-ai\\native-runtime-win32-x64";
+    const runner = `${pkgDir}\\bin\\nodetool-graph-runner.exe`;
+    expect(
+      graphRunnerBinary(undefined, {
+        platform: "win32",
+        arch: "x64",
+        env: {},
+        execPath: "C:\\Program Files\\nodejs\\node.exe",
+        exists: (p) => p === runner,
+        resolvePackageDir: (name) => (name === "@nodetool-ai/native-runtime-win32-x64" ? pkgDir : null)
+      })
+    ).toBe(runner);
+  });
+
+  it("CA2-12/OP2-16/CB2-19: prefers guest.bin over guest.js and checks custom runnerPath adjacency before host package", () => {
+    const hostRoot = "/app/node_modules/@nodetool-ai/native-runtime";
+    const pkgDir = "/app/node_modules/@nodetool-ai/native-runtime-linux-x64";
+    const hostGuestBin = `${hostRoot}/modules/guest.bin`;
+    const hostGuestJs = `${hostRoot}/modules/guest.js`;
+    const pkgRunner = `${pkgDir}/bin/nodetool-graph-runner`;
+    const pkgGuestBin = `${pkgDir}/bin/guest.bin`;
+    const pkgGuestJs = `${pkgDir}/bin/guest.js`;
+
+    // 1. Host package prefers guest.bin before guest.js
+    const hostFiles = new Set([hostGuestBin, hostGuestJs]);
+    expect(
+      graphRunnerGuestBundle(undefined, {
+        platform: "linux",
+        arch: "x64",
+        env: {},
+        execPath: "/usr/bin/node",
+        packageRoot: hostRoot,
+        exists: (p) => hostFiles.has(p),
+        resolvePackageDir: () => null
+      })
+    ).toBe(hostGuestBin);
+
+    // 2. Platform package prefers guest.bin before guest.js
+    const pkgFiles = new Set([pkgRunner, pkgGuestBin, pkgGuestJs]);
+    expect(
+      graphRunnerGuestBundle(undefined, {
+        platform: "linux",
+        arch: "x64",
+        env: {},
+        execPath: "/usr/bin/node",
+        packageRoot: "/missing-host",
+        exists: (p) => pkgFiles.has(p),
+        resolvePackageDir: (name) => (name === "@nodetool-ai/native-runtime-linux-x64" ? pkgDir : null)
+      })
+    ).toBe(pkgGuestBin);
+
+    // 3. Explicit/custom runner outside the npm platform package checks adjacent guest.bin/guest.js/modules before host package
+    const customRunner = "/custom/build/nodetool-graph-runner";
+    const customGuestBin = "/custom/build/guest.bin";
+    const customGuestJs = "/custom/build/guest.js";
+    const customModulesBin = "/custom/build/modules/guest.bin";
+    const mixedFiles = new Set([
+      customRunner,
+      customGuestBin,
+      customGuestJs,
+      customModulesBin,
+      hostGuestBin,
+      hostGuestJs,
+      pkgRunner
+    ]);
+    const mixedOptions = {
+      platform: "linux" as const,
+      arch: "x64",
+      env: {},
+      execPath: "/usr/bin/node",
+      packageRoot: hostRoot,
+      runnerPath: customRunner,
+      exists: (p: string) => mixedFiles.has(p),
+      resolvePackageDir: (name: string) => (name === "@nodetool-ai/native-runtime-linux-x64" ? pkgDir : null)
+    };
+    expect(graphRunnerGuestBundle(undefined, mixedOptions)).toBe(customGuestBin);
+
+    mixedFiles.delete(customGuestBin);
+    expect(graphRunnerGuestBundle(undefined, mixedOptions)).toBe(customGuestJs);
+
+    mixedFiles.delete(customGuestJs);
+    expect(graphRunnerGuestBundle(undefined, mixedOptions)).toBe(customModulesBin);
+
+    // 4. Custom runner with no adjacent guest still falls back to host package guest.bin
+    mixedFiles.delete(customModulesBin);
+    expect(graphRunnerGuestBundle(undefined, mixedOptions)).toBe(hostGuestBin);
+
+    // 5. Runner inside the npm platform package still prefers host package modules/guest.*
+    const npmPkgFiles = new Set([pkgRunner, `${pkgDir}/bin/guest.js`, hostGuestBin, hostGuestJs]);
+    expect(
+      graphRunnerGuestBundle(undefined, {
+        platform: "linux",
+        arch: "x64",
+        env: {},
+        execPath: "/usr/bin/node",
+        packageRoot: hostRoot,
+        runnerPath: pkgRunner,
+        exists: (p) => npmPkgFiles.has(p),
+        resolvePackageDir: (name) => (name === "@nodetool-ai/native-runtime-linux-x64" ? pkgDir : null)
+      })
+    ).toBe(hostGuestBin);
+  });
+
+  it("CA5: keeps SUPPORTED_NATIVE_RUNTIME_PLATFORMS in sync with platforms.json and bundles without reading platforms.json", async () => {
+    const manifestPlatforms = JSON.parse(
+      readFileSync(join(PACKAGE_ROOT, "platforms.json"), "utf8")
+    ) as string[];
+    expect(SUPPORTED_NATIVE_RUNTIME_PLATFORMS).toEqual(manifestPlatforms);
+
+    const esbuild = await import("esbuild");
+    const bundled = await esbuild.build({
+      entryPoints: [join(PACKAGE_ROOT, "src", "index.ts")],
+      bundle: true,
+      format: "esm",
+      platform: "node",
+      write: false
+    });
+    const code = bundled.outputFiles[0].text;
+    expect(code).not.toMatch(/readFileSync\([^)]*platforms\.json/);
+
+    const tempDir = await mkdtemp(join(tmpdir(), "native-runtime-bundle-"));
+    try {
+      const bundlePath = join(tempDir, "server.mjs");
+      await writeFile(bundlePath, code, "utf8");
+      const { stdout } = await execFileAsync(process.execPath, [
+        "--input-type=module",
+        "-e",
+        `const mod = await import(${JSON.stringify(pathToFileURL(bundlePath).href)}); console.log(JSON.stringify({ platforms: mod.SUPPORTED_NATIVE_RUNTIME_PLATFORMS, ok: mod.isSupportedNativeRuntimePlatform("linux", "x64") }));`
+      ]);
+      expect(JSON.parse(stdout.trim())).toEqual({
+        platforms: manifestPlatforms,
+        ok: true
+      });
+    } finally {
+      await rm(tempDir, { recursive: true, force: true });
+    }
+  });
+});

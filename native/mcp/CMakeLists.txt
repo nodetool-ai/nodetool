@@ -1,7 +1,40 @@
 # The MCP server of a native app: the protocol core, the execute_code runner
-# on gr_js, and the local endpoint with its stdio relay. Qt-free. A host app
-# adds this directory after the graph runner's base libraries and the daemon
-# client, so gr_js, nlohmann_json and nodetool_daemon_client are targets.
+# on gr_js, and the local endpoint with its stdio relay. Qt-free. Can be built
+# standalone (configuring nodetool_core, nodetool_daemon_client_core, optional
+# nodetool_net, and gr_js without image libraries) or added as a subdirectory
+# of a host app after the graph runner's base libraries and the daemon client.
+cmake_minimum_required(VERSION 3.28)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    project(NodeToolMcp VERSION 0.1.0 LANGUAGES C CXX)
+    set(CMAKE_CXX_STANDARD 20)
+    set(CMAKE_CXX_STANDARD_REQUIRED ON)
+    if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+        set(CMAKE_BUILD_TYPE Release)
+    endif()
+    include(CTest)
+    find_package(Threads REQUIRED)
+    set(GR_BASE_LIBS_NO_IMAGE ON CACHE BOOL "" FORCE)
+    set(_mcp_saved_build_testing "${BUILD_TESTING}")
+    set(BUILD_TESTING OFF)
+    if(NOT TARGET nodetool_core)
+        add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../core ${CMAKE_CURRENT_BINARY_DIR}/core EXCLUDE_FROM_ALL)
+    endif()
+    if(NOT TARGET nodetool_daemon_wire)
+        include(${CMAKE_CURRENT_LIST_DIR}/../graph-runner/cmake/base-libs.cmake)
+        add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../daemon/wire ${CMAKE_CURRENT_BINARY_DIR}/daemon-wire EXCLUDE_FROM_ALL)
+    endif()
+    if(NOT TARGET nodetool_daemon_client_core)
+        add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../daemon/client ${CMAKE_CURRENT_BINARY_DIR}/daemon-client EXCLUDE_FROM_ALL)
+    endif()
+    option(NODETOOL_MCP_ENABLE_SIDECAR "Link nodetool_net for local provider sidecar fallback" ON)
+    if(NODETOOL_MCP_ENABLE_SIDECAR AND NOT TARGET nodetool_net)
+        find_package(CURL QUIET)
+        if(CURL_FOUND)
+            add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../net ${CMAKE_CURRENT_BINARY_DIR}/net EXCLUDE_FROM_ALL)
+        endif()
+    endif()
+    set(BUILD_TESTING "${_mcp_saved_build_testing}")
+endif()
 if(TARGET nodetool_mcp)
     return()
 endif()
@@ -22,13 +55,19 @@ target_link_libraries(nodetool_mcp_code PUBLIC nodetool_mcp PRIVATE gr_js Thread
 
 # The same-user endpoints, the app records and the stdio relay, on the
 # daemon's transport, and nodetool-mcp-relay, the helper an MCP client starts.
-if(TARGET nodetool_daemon_client)
+set(_mcp_daemon_client_target "")
+if(TARGET nodetool_daemon_client_core)
+    set(_mcp_daemon_client_target nodetool_daemon_client_core)
+elseif(TARGET nodetool_daemon_client)
+    set(_mcp_daemon_client_target nodetool_daemon_client)
+endif()
+if(_mcp_daemon_client_target)
     set(_mcp_local_sources src/local.cpp src/relay.cpp)
     if(TARGET nodetool_net)
         list(APPEND _mcp_local_sources src/sidecar.cpp)
     endif()
     add_library(nodetool_mcp_local STATIC ${_mcp_local_sources})
-    target_link_libraries(nodetool_mcp_local PUBLIC nodetool_mcp nodetool_daemon_client PRIVATE Threads::Threads)
+    target_link_libraries(nodetool_mcp_local PUBLIC nodetool_mcp ${_mcp_daemon_client_target} PRIVATE Threads::Threads)
     if(TARGET nodetool_net)
         target_link_libraries(nodetool_mcp_local PRIVATE nodetool_net)
         target_compile_definitions(nodetool_mcp_local PUBLIC NODETOOL_MCP_HAS_SIDECAR=1)

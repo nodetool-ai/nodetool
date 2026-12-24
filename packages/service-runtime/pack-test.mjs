@@ -18,13 +18,15 @@ try {
   const pkg=JSON.parse(readFileSync(new URL("./package.json",import.meta.url)));
   writeFileSync(join(root,"platform","package.json"),JSON.stringify({name:binaryName(),version:pkg.version,private:true,os:[process.platform],cpu:[process.arch],protocolVersion:2}));
   writeFileSync(join(root,"package.json"),'{"private":true}');
-  const archives=[pack(import.meta.dirname),pack(join(root,"platform"))];
+  const nativeRuntimeDir=resolve(import.meta.dirname,"../native-runtime");
+  const archives=[pack(import.meta.dirname),pack(nativeRuntimeDir),pack(join(root,"platform"))];
   npm("install","--offline","--ignore-scripts",...archives);
   const api=await import(pathToFileURL(join(root,"node_modules",pkg.name,"index.js")));
   assert.deepEqual(readFileSync(api.documentBinary()),readFileSync(bin));
-  for(const name of Object.keys(pkg.optionalDependencies)){
-    const [platform,arch]=name.split("-").slice(-2);
-    assert.equal(api.binaryName(platform,arch),name);
+  const platforms=JSON.parse(readFileSync(join(nativeRuntimeDir,"platforms.json"),"utf8"));
+  for(const target of platforms){
+    const [platform,arch]=target.split("-");
+    assert.equal(api.binaryName(platform,arch),`@nodetool-ai/native-runtime-${target}`);
   }
   assert.throws(()=>api.binaryName("win32","ia32"));
   const file=join(root,"doc.json");

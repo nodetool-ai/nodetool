@@ -1,70 +1,1075 @@
-import {test} from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import {draftRegistration,verifyEndpoint,binaryName} from "./index.js";
-test("draft updates stay ordered even when one fails",async()=>{
- const events=[];
- const daemon={welcome:{},async call(method,params,payload,options){
-   assert.deepEqual(options.requireCapabilities,["documents.draft-assets.v1"]);
-   assert.equal(params.draftId,"one");
-   if(method==="documents.draft.release"){events.push("released");return}
-   assert.equal(method,"documents.draft.register");
-   const value=JSON.parse(payload).ref;
-   if(value===1)await new Promise(r=>setTimeout(r,10));
-   events.push(value);
-   if(value===2)throw Error("NOT_FOUND");
- }};
- const draft=draftRegistration(daemon,"one","storyboard");
- const doc={ref:1};
- const one=draft.register(doc);doc.ref=2;
- const two=assert.rejects(draft.register(doc),/NOT_FOUND/);
- const three=draft.register({ref:3}),end=draft.release();
- await assert.rejects(draft.register({}),/closed/);
- await Promise.all([one,two,three,end]);
- assert.deepEqual(events,[1,2,3,"released"]);
-});
-test("reject unknown packages and malformed endpoints",()=>{
- assert.throws(()=>binaryName("linux","x86"));
- const valid={service:"nodetool-document-service",protocolVersion:2,port:1122,token:"test",kind:"timeline"};
- for(const change of [{kind:"script"},{service:"other"},{port:0},{protocolVersion:9},{token:""}]){
-   assert.throws(()=>verifyEndpoint({...valid,...change},"timeline"));
- }
-});
-test("an old draft cannot delete its replacement on reconnect",async()=>{
- const daemon={welcome:{},async call(method,params,payload,options){
-   options.assertWelcome(this.welcome);
- }};
- const original=draftRegistration(daemon,"one","storyboard");
- await original.register({shots:[]});
- daemon.welcome={};
- const current=draftRegistration(daemon,"one","storyboard");
- await current.register({shots:[]});
- await assert.rejects(original.release(),/reconnected/);
- await current.release();
+import { spawn } from "node:child_process";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { connect, createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { build as esbuild } from "esbuild";
+import {
+  binaryName,
+  connectDaemon,
+  documentBinary,
+  draftRegistration,
+  findDocumentBinary,
+  openAssetDraft,
+  openDocument,
+  openSharedDocument,
+  saveToProject,
+  subscribe,
+  verifyEndpoint
+} from "./index.js";
+
+async function startMockDocumentServer(handler) {
+  const sockets = new Set();
+  const server = createServer((socket) => {
+    sockets.add(socket);
+    socket.on("close", () => sockets.delete(socket));
+    const lines = createInterface({ input: socket });
+    lines.on("line", (raw) => {
+      const req = JSON.parse(raw);
+      handler(req, (frame) => {
+        if (!socket.destroyed) socket.write(JSON.stringify(frame) + "\n");
+      }, socket);
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  return {
+    port,
+    close: async () => {
+      for (const socket of sockets) socket.destroy();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  };
+}
+
+test("draft updates stay ordered even when one fails", async () => {
+  const events = [];
+  const daemon = {
+    welcome: {},
+    async call(method, params, payload, options) {
+      assert.deepEqual(options.requireCapabilities, ["documents.draft-assets.v1"]);
+      assert.equal(params.draftId, "one");
+      if (method === "documents.draft.release") {
+        events.push("released");
+        return;
+      }
+      assert.equal(method, "documents.draft.register");
+      const value = JSON.parse(payload).ref;
+      if (value === 1) await new Promise((r) => setTimeout(r, 10));
+      events.push(value);
+      if (value === 2) throw Error("NOT_FOUND");
+    }
+  };
+  const draft = draftRegistration(daemon, "one", "storyboard");
+  const doc = { ref: 1 };
+  const one = draft.register(doc);
+  doc.ref = 2;
+  const two = assert.rejects(draft.register(doc), /NOT_FOUND/);
+  const three = draft.register({ ref: 3 });
+  const end = draft.release();
+  await assert.rejects(draft.register({}), /closed/);
+  await Promise.all([one, two, three, end]);
+  assert.deepEqual(events, [1, 2, 3, "released"]);
 });
 
-test("a reconnect restores the last accepted draft and release stops recovery",async()=>{
- const {openAssetDraft}=await import("./index.js");
- let notify;
- const seen=[];
- const errors=[];
- const daemon={welcome:{},onReconnect(fn){notify=fn;return ()=>{notify=null}},
-   async call(method,params,payload,options){
-     options.assertWelcome(this.welcome);
-     if(!payload){seen.push("release");return}
-     const id=JSON.parse(payload).id;
-     if(id==="missing")throw Error("missing");
-     seen.push(id);
-   }};
- const draft=await openAssetDraft({daemon,draftId:"a",kind:"timeline",document:{id:1},onError:e=>errors.push(e)});
- await draft.update({id:2});
- await assert.rejects(draft.update({id:"missing"}),/missing/);
- daemon.welcome={};
- assert.equal(draft.protected,false);
- notify();
- await draft.update({id:3});
- assert.equal(draft.protected,true);
- await draft.release();
- assert.equal(notify,null);
- assert.deepEqual(errors,[]);
- assert.deepEqual(seen,[1,2,2,3,"release"]);
+test("draftRegistration validates draftId, kind, and active daemon welcome", () => {
+  const daemon = { welcome: {}, async call() {} };
+  assert.throws(() => draftRegistration(daemon, "", "timeline"), /Invalid draft/);
+  assert.throws(() => draftRegistration(daemon, "   ", "timeline"), /Invalid draft/);
+  assert.throws(() => draftRegistration(daemon, "d1", ""), /Invalid draft/);
+  assert.throws(() => draftRegistration({ welcome: null, async call() {} }, "d1", "timeline"), /No active daemon connection/);
+});
+
+test("reject unknown packages and malformed endpoints", () => {
+  assert.equal(binaryName("darwin", "arm64"), "@nodetool-ai/native-runtime-darwin-arm64");
+  assert.equal(binaryName("linux", "x64"), "@nodetool-ai/native-runtime-linux-x64");
+  assert.equal(binaryName("win32", "x64"), "@nodetool-ai/native-runtime-win32-x64");
+  assert.throws(() => binaryName("linux", "x86"), /Unsupported platform/);
+  const valid = {
+    service: "nodetool-document-service",
+    protocolVersion: 2,
+    port: 1122,
+    token: "test",
+    kind: "timeline"
+  };
+  assert.equal(verifyEndpoint(valid, "timeline"), valid);
+  for (const kind of ["timeline", "storyboard", "script"]) {
+    assert.equal(verifyEndpoint({ ...valid, kind, persistent: true }, kind).kind, kind);
+  }
+  for (const change of [
+    { kind: "script" },
+    { service: "other" },
+    { port: 0 },
+    { port: 65536 },
+    { port: 1.5 },
+    { protocolVersion: 9 },
+    { token: "" }
+  ]) {
+    assert.throws(() => verifyEndpoint({ ...valid, ...change }, "timeline"), /Incompatible document service endpoint/);
+  }
+  assert.throws(() => verifyEndpoint(null, "timeline"), /Incompatible document service endpoint/);
+});
+
+test("documentBinary and findDocumentBinary respect env override and degrade cleanly when absent", () => {
+  const prev = process.env.NODETOOL_DOCUMENT_SERVICE_PATH;
+  const dir = mkdtempSync(join(tmpdir(), "nt-sr-bin-"));
+  const existing = join(dir, "fake-doc-service");
+  writeFileSync(existing, "");
+  try {
+    process.env.NODETOOL_DOCUMENT_SERVICE_PATH = `  ${existing}  `;
+    assert.equal(documentBinary(), existing);
+    assert.equal(findDocumentBinary(), existing);
+
+    const missing = join(dir, "does-not-exist");
+    process.env.NODETOOL_DOCUMENT_SERVICE_PATH = missing;
+    assert.equal(documentBinary(), missing);
+    assert.equal(findDocumentBinary(), null);
+
+    delete process.env.NODETOOL_DOCUMENT_SERVICE_PATH;
+    const found = findDocumentBinary();
+    if (found === null) {
+      assert.throws(() => documentBinary(), /Incompatible document service package|Unsupported platform/);
+    } else {
+      assert.equal(documentBinary(), found);
+    }
+  } finally {
+    if (prev === undefined) delete process.env.NODETOOL_DOCUMENT_SERVICE_PATH;
+    else process.env.NODETOOL_DOCUMENT_SERVICE_PATH = prev;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("an old draft cannot delete its replacement on reconnect", async () => {
+  const daemon = {
+    welcome: {},
+    async call(method, params, payload, options) {
+      options.assertWelcome(this.welcome);
+    }
+  };
+  const original = draftRegistration(daemon, "one", "storyboard");
+  await original.register({ shots: [] });
+  daemon.welcome = {};
+  const current = draftRegistration(daemon, "one", "storyboard");
+  await current.register({ shots: [] });
+  await assert.rejects(original.release(), /reconnected/);
+  await current.release();
+});
+
+test("a reconnect restores the last accepted draft and release stops recovery", async () => {
+  let notify;
+  const seen = [];
+  const errors = [];
+  const daemon = {
+    welcome: {},
+    connected: true,
+    onReconnect(fn) {
+      notify = fn;
+      return () => {
+        notify = null;
+      };
+    },
+    async call(method, params, payload, options) {
+      options.assertWelcome(this.welcome);
+      if (!payload) {
+        seen.push("release");
+        return;
+      }
+      const id = JSON.parse(payload).id;
+      if (id === "missing") throw Error("missing");
+      seen.push(id);
+    }
+  };
+  await assert.rejects(
+    openAssetDraft({ daemon, draftId: "a", kind: "timeline", document: { id: 1 } }),
+    /error handler/
+  );
+  const draft = await openAssetDraft({
+    daemon,
+    draftId: "a",
+    kind: "timeline",
+    document: { id: 1 },
+    onError: (e) => errors.push(e)
+  });
+  await draft.update({ id: 2 });
+  await assert.rejects(draft.update({ id: "missing" }), /missing/);
+  daemon.welcome = {};
+  assert.equal(draft.protected, false);
+  notify();
+  await draft.update({ id: 3 });
+  assert.equal(draft.protected, true);
+  await draft.release();
+  await draft.release();
+  await assert.rejects(draft.update({ id: 4 }), /closed/);
+  assert.equal(notify, null);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(seen, [1, 2, 2, 3, "release"]);
+});
+
+test("openAssetDraft unsubscribes reconnect handler if initial register fails", async () => {
+  let unsubscribed = false;
+  const daemon = {
+    welcome: {},
+    connected: true,
+    onReconnect() {
+      return () => {
+        unsubscribed = true;
+      };
+    },
+    async call() {
+      throw Error("MISSING_CAPABILITY");
+    }
+  };
+  await assert.rejects(
+    openAssetDraft({
+      daemon,
+      draftId: "b",
+      kind: "script",
+      document: { sections: [] },
+      onError: () => {}
+    }),
+    /MISSING_CAPABILITY/
+  );
+  assert.equal(unsubscribed, true);
+});
+
+test("subscribe handles handshake, messages, oversized sends, and disconnect", async () => {
+  const srv = await startMockDocumentServer((req, send, socket) => {
+    if (req.op === "open") {
+      if (req.token !== "secret") {
+        socket.destroy();
+        return;
+      }
+      send({
+        type: "snapshot",
+        kind: "storyboard",
+        revision: 0,
+        savedRevision: 0,
+        history: { canUndo: false, canRedo: false, undoText: "", redoText: "" },
+        document: { shots: [] }
+      });
+      return;
+    }
+    if (req.op === "read") {
+      send({
+        type: "snapshot",
+        kind: "storyboard",
+        revision: 1,
+        savedRevision: 0,
+        history: { canUndo: true, canRedo: false, undoText: "moveShot", redoText: "" },
+        document: { shots: [{ id: "s1" }] }
+      });
+      socket.end();
+    }
+  });
+  try {
+    const endpoint = {
+      service: "nodetool-document-service",
+      protocolVersion: 2,
+      kind: "storyboard",
+      port: srv.port,
+      token: "secret",
+      persistent: true
+    };
+    const attached = await openDocument({ endpoint, kind: "storyboard" });
+    assert.deepEqual(attached.endpoint, endpoint);
+    await attached.release();
+
+    const sub = await subscribe(endpoint, "storyboard");
+    assert.equal(sub.snapshot.type, "snapshot");
+    assert.equal(sub.snapshot.revision, 0);
+    assert.throws(
+      () => sub.send({ op: "edit", name: "x", payload: { big: "a".repeat(1048576) }, expectedRevision: 0, mutationId: "m" }),
+      /oversized/
+    );
+    sub.send({ op: "read" });
+    const nextMsg = await sub.next();
+    assert.equal(nextMsg.type, "snapshot");
+    assert.equal(nextMsg.revision, 1);
+    await assert.rejects(sub.next(), /disconnected/);
+    sub.close();
+    assert.throws(() => sub.send({ op: "read" }), /Closed connection/);
+
+    await assert.rejects(
+      subscribe({ ...endpoint, token: "wrong" }, "storyboard"),
+      /disconnected/
+    );
+  } finally {
+    await srv.close();
+  }
+});
+
+test("saveToProject validates args, skips broadcast frames, unwraps script/storyboard envelopes, and confirms row write", async () => {
+  let currentDoc = { tracks: [], clips: [], markers: [] };
+  let currentKind = "timeline";
+  let currentSavedRevision = 2;
+  let extraEvents = [];
+  const srv = await startMockDocumentServer((req, send) => {
+    if (req.op === "open") {
+      send({
+        type: "snapshot",
+        ...(currentKind === "timeline" ? {} : { kind: currentKind }),
+        revision: currentSavedRevision,
+        savedRevision: currentSavedRevision,
+        history: { canUndo: false, canRedo: false, undoText: "", redoText: "" },
+        document: currentDoc
+      });
+      return;
+    }
+    if (req.op === "read_saved") {
+      for (const ev of extraEvents) send(ev);
+      send({ type: "saved_snapshot", revision: currentSavedRevision, document: currentDoc });
+    }
+  });
+  try {
+    const mkEndpoint = (kind, persistent = true) => ({
+      service: "nodetool-document-service",
+      protocolVersion: 2,
+      kind,
+      port: srv.port,
+      token: "tok",
+      persistent
+    });
+
+    await assert.rejects(
+      saveToProject({
+        endpoint: mkEndpoint("timeline", false),
+        kind: "timeline",
+        userId: "1",
+        id: "tl-1",
+        baseUpdatedAt: "2026-12-23T00:00:00Z",
+        revision: 2,
+        models: { async updateTimelineSequence() { return { id: "tl-1" }; } }
+      }),
+      /Invalid project save/
+    );
+
+    extraEvents = [
+      { type: "changed", op: "edit", mutationId: "m1", baseRevision: 1, revision: 2, history: { canUndo: true, canRedo: false, undoText: "x", redoText: "" } },
+      { type: "saved", revision: 2, savedRevision: 2, mutationId: "s1" }
+    ];
+    const timelineCalls = [];
+    const savedTimeline = await saveToProject({
+      endpoint: mkEndpoint("timeline"),
+      kind: "timeline",
+      userId: "1",
+      id: "tl-1",
+      baseUpdatedAt: "2026-12-23T00:00:00Z",
+      revision: 2,
+      models: {
+        async updateTimelineSequence(args) {
+          timelineCalls.push(args);
+          return { id: args.id, updatedAt: "2026-12-23T00:01:00Z" };
+        }
+      }
+    });
+    assert.equal(savedTimeline.revision, 2);
+    assert.equal(savedTimeline.row.id, "tl-1");
+    assert.deepEqual(timelineCalls, [
+      {
+        userId: "1",
+        id: "tl-1",
+        baseUpdatedAt: "2026-12-23T00:00:00Z",
+        sequence: { document: currentDoc }
+      }
+    ]);
+
+    extraEvents = [];
+    await assert.rejects(
+      saveToProject({
+        endpoint: mkEndpoint("timeline"),
+        kind: "timeline",
+        userId: "1",
+        id: "tl-1",
+        baseUpdatedAt: "2026-12-23T00:00:00Z",
+        revision: 1,
+        models: { async updateTimelineSequence() { return { id: "tl-1" }; } }
+      }),
+      /Stale or invalid checkpoint/
+    );
+
+    currentKind = "script";
+    currentDoc = { id: "sc-1", document: { sections: [{ id: "sec1", lines: [] }] } };
+    const scriptCalls = [];
+    const savedScript = await saveToProject({
+      endpoint: mkEndpoint("script"),
+      kind: "script",
+      userId: "1",
+      id: "sc-1",
+      baseUpdatedAt: "2026-12-23T00:00:00Z",
+      revision: 2,
+      models: {
+        async updateScript(args) {
+          scriptCalls.push(args);
+          return { id: args.id };
+        }
+      }
+    });
+    assert.equal(savedScript.row.id, "sc-1");
+    assert.deepEqual(scriptCalls[0].document, { sections: [{ id: "sec1", lines: [] }] });
+
+    await assert.rejects(
+      saveToProject({
+        endpoint: mkEndpoint("script"),
+        kind: "script",
+        userId: "1",
+        id: "other-script",
+        baseUpdatedAt: "2026-12-23T00:00:00Z",
+        revision: 2,
+        models: { async updateScript() { return { id: "other-script" }; } }
+      }),
+      /another project row/
+    );
+
+    currentKind = "storyboard";
+    currentDoc = { shots: [{ id: "shot-1" }] };
+    await assert.rejects(
+      saveToProject({
+        endpoint: mkEndpoint("storyboard"),
+        kind: "storyboard",
+        userId: "1",
+        id: "sb-1",
+        baseUpdatedAt: "2026-12-23T00:00:00Z",
+        revision: 2,
+        models: { async updateStoryboard() { return null; } }
+      }),
+      /Project write not confirmed/
+    );
+  } finally {
+    await srv.close();
+  }
+});
+
+test("openDocument and openSharedDocument validate arguments and pool sessions", async () => {
+  await assert.rejects(openDocument({ file: "x.json", kind: "invalid" }), /Unknown document kind/);
+  await assert.rejects(
+    openDocument({
+      file: "x.json",
+      endpoint: {
+        service: "nodetool-document-service",
+        protocolVersion: 2,
+        kind: "timeline",
+        port: 1234,
+        token: "t"
+      }
+    }),
+    /Attach using endpoint only/
+  );
+  await assert.rejects(openSharedDocument({ file: "x.json", kind: "timeline" }), /Persistent session required/);
+  await assert.rejects(
+    openSharedDocument({ file: "x.json", kind: "invalid", state: "x.state" }),
+    /Persistent session required/
+  );
+
+  const dir = mkdtempSync(join(tmpdir(), "nt-sr-open-"));
+  const seed = join(dir, "seed.json");
+  writeFileSync(seed, JSON.stringify({ tracks: [], clips: [] }));
+  try {
+    await assert.rejects(openDocument({ file: seed, state: seed }), /separate checkpoint/);
+    await assert.rejects(openSharedDocument({ file: seed, state: seed }), /separate checkpoint/);
+
+    if (process.platform !== "win32") {
+      const fakeBin = join(dir, "fake-service.mjs");
+      writeFileSync(
+        fakeBin,
+        `#!${process.execPath}
+import { createServer } from "node:net";
+import { createInterface } from "node:readline";
+const args = process.argv.slice(2);
+const persistent = args.includes("--state");
+const kind = args.includes("--storyboard") ? "storyboard" : args.includes("--script") ? "script" : "timeline";
+const token = "mock-token-" + process.pid;
+const server = createServer((socket) => {
+  const lines = createInterface({ input: socket });
+  if (persistent) {
+    socket.on("close", () => server.close(() => process.exit(0)));
+  }
+  lines.on("line", (raw) => {
+    const req = JSON.parse(raw);
+    if (req.op === "open" && req.token === token) {
+      socket.write(JSON.stringify({
+        type: "snapshot",
+        ...(kind === "timeline" ? {} : { kind }),
+        revision: 0,
+        ...(persistent ? { savedRevision: 0 } : {}),
+        history: { canUndo: false, canRedo: false, undoText: "", redoText: "" },
+        document: kind === "script" ? { sections: [] } : kind === "storyboard" ? { shots: [] } : { tracks: [], clips: [] }
+      }) + "\\n");
+    }
+  });
+});
+server.listen(0, "127.0.0.1", () => {
+  const { port } = server.address();
+  process.stdout.write(JSON.stringify({
+    service: "nodetool-document-service",
+    protocolVersion: 2,
+    kind,
+    port,
+    token,
+    persistent
+  }) + "\\n");
+});
+if (args.includes("--exit-on-stdin-close")) {
+  process.stdin.resume();
+  process.stdin.once("end", () => server.close(() => process.exit(0)));
+}
+process.on("SIGTERM", () => server.close(() => process.exit(0)));
+`,
+        "utf8"
+      );
+      chmodSync(fakeBin, 0o755);
+
+      const state = join(dir, "doc.state");
+      const [h1, h2] = await Promise.all([
+        openDocument({ file: seed, kind: "timeline", binary: fakeBin }),
+        openDocument({ file: seed, kind: "timeline", binary: fakeBin })
+      ]);
+      assert.equal(h1.endpoint.port, h2.endpoint.port);
+      assert.equal(h1.endpoint.persistent, false);
+      await assert.rejects(
+        openDocument({ file: seed, kind: "script", binary: fakeBin }),
+        /Incompatible active session/
+      );
+      await h1.release();
+      await h2.release();
+
+      const shared = await openSharedDocument({ file: seed, kind: "script", state, binary: fakeBin });
+      assert.equal(shared.endpoint.persistent, true);
+      assert.equal(shared.endpoint.kind, "script");
+      await shared.release();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("CB2-5: openDocument with state and shared:false launches owned --state child and awaits exit on release", async () => {
+  if (process.platform === "win32") return;
+  const dir = mkdtempSync(join(tmpdir(), "nt-sr-nonshared-"));
+  const seed = join(dir, "seed.json");
+  const state = join(dir, "checkpoint");
+  const metaPath = join(dir, "meta.json");
+  const fakeBin = join(dir, "fake-nonshared.mjs");
+  writeFileSync(seed, JSON.stringify({ tracks: [], clips: [] }));
+  writeFileSync(
+    fakeBin,
+    `#!${process.execPath}
+import { writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { createInterface } from "node:readline";
+const args = process.argv.slice(2);
+const persistent = args.includes("--state");
+const shared = args.includes("--shared");
+writeFileSync(${JSON.stringify(metaPath)}, JSON.stringify({ pid: process.pid, args, shared, persistent }));
+const token = "tok-" + process.pid;
+const server = createServer((socket) => {
+  const lines = createInterface({ input: socket });
+  if (shared) {
+    socket.on("close", () => setTimeout(() => server.close(() => process.exit(0)), 3000));
+  }
+  lines.on("line", (raw) => {
+    const req = JSON.parse(raw);
+    if (req.op === "open" && req.token === token) {
+      socket.write(JSON.stringify({
+        type: "snapshot",
+        revision: 0,
+        savedRevision: 0,
+        history: { canUndo: false, canRedo: false, undoText: "", redoText: "" },
+        document: { tracks: [], clips: [] }
+      }) + "\\n");
+    }
+  });
+});
+server.listen(0, "127.0.0.1", () => {
+  const { port } = server.address();
+  process.stdout.write(JSON.stringify({
+    service: "nodetool-document-service",
+    protocolVersion: 2,
+    kind: "timeline",
+    port,
+    token,
+    persistent
+  }) + "\\n");
+});
+if (args.includes("--exit-on-stdin-close")) {
+  process.stdin.resume();
+  process.stdin.once("end", () => server.close(() => process.exit(0)));
+}
+process.on("SIGTERM", () => server.close(() => process.exit(0)));
+`,
+    "utf8"
+  );
+  chmodSync(fakeBin, 0o755);
+
+  let handle;
+  let handle2;
+  let pidToKill = null;
+  try {
+    handle = await openDocument({
+      file: seed,
+      kind: "timeline",
+      state,
+      shared: false,
+      binary: fakeBin
+    });
+    const meta = JSON.parse(readFileSync(metaPath, "utf8"));
+    pidToKill = meta.pid;
+    assert.equal(handle.endpoint.persistent, true);
+    assert.ok(handle.disconnected instanceof Promise, "expected disconnected promise for owned child");
+
+    assert.equal(meta.persistent, true);
+    assert.equal(meta.shared, false);
+    assert.ok(meta.args.includes("--state"));
+    assert.ok(!meta.args.includes("--shared"));
+    assert.ok(meta.args.includes("--exit-on-stdin-close"), "non-shared child must receive --exit-on-stdin-close");
+
+    await handle.release();
+    handle = null;
+    assert.throws(() => process.kill(meta.pid, 0), /ESRCH/);
+    pidToKill = null;
+
+    // Verify unexpected child exit resolves disconnected promise in non-shared mode.
+    handle2 = await openDocument({
+      file: seed,
+      kind: "timeline",
+      state,
+      shared: false,
+      binary: fakeBin
+    });
+    const meta2 = JSON.parse(readFileSync(metaPath, "utf8"));
+    pidToKill = meta2.pid;
+    process.kill(meta2.pid, "SIGTERM");
+    await handle2.disconnected;
+    await handle2.release();
+    handle2 = null;
+    pidToKill = null;
+  } finally {
+    await handle?.release().catch(() => {});
+    await handle2?.release().catch(() => {});
+    if (pidToKill !== null) {
+      try { process.kill(pidToKill, "SIGKILL"); } catch {}
+    }
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("OP-ARCH-13: private child exits cleanly on stdin close without premature kill", async (t) => {
+  if (process.platform === "win32") {
+    t.skip("POSIX shebang mock binary test runs on non-Windows hosts");
+    return;
+  }
+  const dir = mkdtempSync(join(tmpdir(), "nt-sr-grace-clean-"));
+  const seed = join(dir, "seed.json");
+  const state = join(dir, "checkpoint");
+  const eventsPath = join(dir, "events.ndjson");
+  const pidPath = join(dir, "pid.txt");
+  const fakeBin = join(dir, "fake-grace-clean.mjs");
+  writeFileSync(seed, JSON.stringify({ tracks: [], clips: [] }));
+  writeFileSync(
+    fakeBin,
+    `#!${process.execPath}
+import { appendFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+const args = process.argv.slice(2);
+writeFileSync(${JSON.stringify(pidPath)}, String(process.pid));
+const record = (event) => appendFileSync(${JSON.stringify(eventsPath)}, JSON.stringify({ event, at: Date.now() }) + "\\n");
+const server = createServer(() => {});
+server.listen(0, "127.0.0.1", () => {
+  const { port } = server.address();
+  process.stdout.write(JSON.stringify({
+    service: "nodetool-document-service",
+    protocolVersion: 2,
+    kind: "timeline",
+    port,
+    token: "tok-" + process.pid,
+    persistent: args.includes("--state")
+  }) + "\\n");
+});
+process.stdin.resume();
+process.stdin.once("end", () => {
+  record("stdin-end");
+  // Delay slightly so an immediate child.kill() after stdin.end() would beat clean shutdown.
+  setTimeout(() => {
+    record("clean-exit");
+    server.close(() => process.exit(0));
+  }, 150);
+});
+process.on("SIGTERM", () => {
+  record("sigterm");
+  server.close(() => process.exit(143));
+});
+`,
+    "utf8"
+  );
+  chmodSync(fakeBin, 0o755);
+
+  let handle = null;
+  let childPid = null;
+  try {
+    handle = await openDocument({
+      file: seed,
+      kind: "timeline",
+      state,
+      shared: false,
+      binary: fakeBin
+    });
+    childPid = Number(readFileSync(pidPath, "utf8").trim());
+    const startedAt = Date.now();
+    await handle.release();
+    const elapsedMs = Date.now() - startedAt;
+    const exitInfo = await handle.disconnected;
+    handle = null;
+
+    const events = readFileSync(eventsPath, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.deepEqual(
+      events.map((e) => e.event),
+      ["stdin-end", "clean-exit"],
+      "expected child to exit cleanly from stdin close without receiving SIGTERM"
+    );
+    assert.deepEqual(exitInfo, { code: 0, signal: null });
+    assert.ok(elapsedMs < 4000, `expected prompt clean exit, took ${elapsedMs}ms`);
+    assert.throws(() => process.kill(childPid, 0), /ESRCH/);
+    childPid = null;
+  } finally {
+    await handle?.release().catch(() => {});
+    if (childPid !== null) {
+      try { process.kill(childPid, "SIGKILL"); } catch {}
+    }
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("OP-ARCH-13: private child that ignores stdin close is terminated after the grace window", async (t) => {
+  if (process.platform === "win32") {
+    t.skip("POSIX shebang mock binary test runs on non-Windows hosts");
+    return;
+  }
+  const dir = mkdtempSync(join(tmpdir(), "nt-sr-grace-kill-"));
+  const seed = join(dir, "seed.json");
+  const state = join(dir, "checkpoint");
+  const eventsPath = join(dir, "events.ndjson");
+  const pidPath = join(dir, "pid.txt");
+  const fakeBin = join(dir, "fake-grace-ignore.mjs");
+  writeFileSync(seed, JSON.stringify({ tracks: [], clips: [] }));
+  writeFileSync(
+    fakeBin,
+    `#!${process.execPath}
+import { appendFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+const args = process.argv.slice(2);
+writeFileSync(${JSON.stringify(pidPath)}, String(process.pid));
+const record = (event) => appendFileSync(${JSON.stringify(eventsPath)}, JSON.stringify({ event, at: Date.now() }) + "\\n");
+const server = createServer(() => {});
+server.listen(0, "127.0.0.1", () => {
+  const { port } = server.address();
+  process.stdout.write(JSON.stringify({
+    service: "nodetool-document-service",
+    protocolVersion: 2,
+    kind: "timeline",
+    port,
+    token: "tok-" + process.pid,
+    persistent: args.includes("--state")
+  }) + "\\n");
+});
+process.stdin.resume();
+process.stdin.once("end", () => {
+  record("stdin-end");
+  // Intentionally ignore stdin close so terminateChild must escalate after its grace window.
+});
+process.on("SIGTERM", () => {
+  record("sigterm");
+  server.close(() => process.exit(0));
+});
+`,
+    "utf8"
+  );
+  chmodSync(fakeBin, 0o755);
+
+  let handle = null;
+  let childPid = null;
+  try {
+    handle = await openDocument({
+      file: seed,
+      kind: "timeline",
+      state,
+      shared: false,
+      binary: fakeBin
+    });
+    childPid = Number(readFileSync(pidPath, "utf8").trim());
+    const startedAt = Date.now();
+    await handle.release();
+    const elapsedMs = Date.now() - startedAt;
+    const exitInfo = await handle.disconnected;
+    handle = null;
+
+    const events = readFileSync(eventsPath, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.deepEqual(events.map((e) => e.event), ["stdin-end", "sigterm"]);
+    const graceObservedMs = events[1].at - events[0].at;
+    assert.ok(
+      graceObservedMs >= 800,
+      `expected SIGTERM only after stdin-close grace window, observed ${graceObservedMs}ms`
+    );
+    assert.ok(elapsedMs < 4000, `expected bounded termination after grace window, took ${elapsedMs}ms`);
+    assert.deepEqual(exitInfo, { code: 0, signal: null });
+    assert.throws(() => process.kill(childPid, 0), /ESRCH/);
+    childPid = null;
+  } finally {
+    await handle?.release().catch(() => {});
+    if (childPid !== null) {
+      try { process.kill(childPid, "SIGKILL"); } catch {}
+    }
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function resolveRealDocumentBinary() {
+  const override = process.env.NODETOOL_DOCUMENT_SERVICE_PATH?.trim();
+  if (override) {
+    return existsSync(override) ? override : null;
+  }
+  const fromPackage = findDocumentBinary();
+  if (fromPackage && existsSync(fromPackage)) {
+    return fromPackage;
+  }
+  const exe = process.platform === "win32"
+    ? "timeline-document-service.exe"
+    : "timeline-document-service";
+  const localBinary = resolve(
+    fileURLToPath(new URL(`../../native/timeline/build-document-service/${exe}`, import.meta.url))
+  );
+  return existsSync(localBinary) ? localBinary : null;
+}
+
+test("OP56-4: real timeline-document-service exits automatically on stdin close and on hard SIGKILL of Node parent", async (t) => {
+  if (process.platform === "win32") {
+    t.skip("POSIX SIGKILL parent-death check runs on non-Windows hosts");
+    return;
+  }
+  const localBinary = resolveRealDocumentBinary();
+  if (!localBinary) {
+    t.skip("timeline-document-service binary is not built or installed on this checkout");
+    return;
+  }
+  const dir = mkdtempSync(join(tmpdir(), "nt-sr-stdin-close-"));
+  const seed = join(dir, "seed.json");
+  const checkpoint = join(dir, "doc.state");
+  writeFileSync(seed, JSON.stringify({ tracks: [], clips: [], markers: [] }));
+
+  const canConnect = (port) =>
+    new Promise((resolveConnect) => {
+      const sock = connect({ host: "127.0.0.1", port });
+      sock.once("connect", () => {
+        sock.destroy();
+        resolveConnect(true);
+      });
+      sock.once("error", () => {
+        sock.destroy();
+        resolveConnect(false);
+      });
+    });
+
+  const waitPortClosed = async (port, timeoutMs = 4000) => {
+    const deadlineAt = Date.now() + timeoutMs;
+    while (Date.now() < deadlineAt) {
+      if (!(await canConnect(port))) return true;
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    return false;
+  };
+
+  let directChild = null;
+  let parentProc = null;
+  try {
+    // 1. --shared + --exit-on-stdin-close is rejected cleanly (exit 2).
+    const invalidProc = spawn(
+      localBinary,
+      ["--shared", "--exit-on-stdin-close", seed, "--state", checkpoint],
+      { stdio: ["pipe", "pipe", "pipe"] }
+    );
+    const invalidExit = await new Promise((res) => invalidProc.once("exit", (code) => res(code)));
+    assert.equal(invalidExit, 2, "expected --shared + --exit-on-stdin-close to exit 2");
+
+    // 2. Direct spawn with --exit-on-stdin-close exits cleanly with code 0 when stdin closes.
+    directChild = spawn(
+      localBinary,
+      [seed, "--state", checkpoint, "--exit-on-stdin-close"],
+      { stdio: ["pipe", "pipe", "pipe"] }
+    );
+    const directStdout = createInterface({ input: directChild.stdout });
+    const directExited = new Promise((res) => directChild.once("exit", (code, signal) => res({ code, signal })));
+    const directLine = await Promise.race([
+      new Promise((res) => directStdout.once("line", res)),
+      directExited.then((e) => {
+        throw new Error(`document-service exited prematurely: ${JSON.stringify(e)}`);
+      })
+    ]);
+    directStdout.close();
+    const directEp = verifyEndpoint(JSON.parse(directLine), "timeline");
+    assert.equal(directEp.persistent, true);
+    assert.equal(await canConnect(directEp.port), true);
+
+    directChild.stdin.end();
+    const exitInfo = await Promise.race([
+      directExited,
+      new Promise((_, rej) => setTimeout(() => rej(new Error("document-service did not exit on stdin close")), 4000))
+    ]);
+    assert.equal(exitInfo.code, 0);
+    assert.equal(exitInfo.signal, null);
+    directChild = null;
+
+    // 3. Intermediate Node parent using openDocument({ shared: false }) gets hard-killed (SIGKILL);
+    // the grandchild timeline-document-service must see stdin close, exit automatically, and release its checkpoint lock.
+    const runtimeEntry = fileURLToPath(new URL("./index.js", import.meta.url));
+    const parentScript = `
+      import { openDocument } from ${JSON.stringify(pathToFileURL(runtimeEntry).href)};
+      const handle = await openDocument({
+        file: ${JSON.stringify(seed)},
+        kind: "timeline",
+        state: ${JSON.stringify(checkpoint)},
+        shared: false,
+        binary: ${JSON.stringify(localBinary)}
+      });
+      process.stdout.write(JSON.stringify(handle.endpoint) + "\\n");
+      setInterval(() => {}, 10000);
+    `;
+    parentProc = spawn(process.execPath, ["--input-type=module", "-e", parentScript], {
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+    const parentStdout = createInterface({ input: parentProc.stdout });
+    const parentStderr = [];
+    parentProc.stderr.on("data", (chunk) => parentStderr.push(chunk.toString("utf8")));
+    const parentLine = await Promise.race([
+      new Promise((res) => parentStdout.once("line", res)),
+      new Promise((_, rej) =>
+        parentProc.once("exit", (code, sig) =>
+          rej(new Error(`parent exited early (${code}/${sig}): ${parentStderr.join("")}`))
+        )
+      )
+    ]);
+    parentStdout.close();
+    const childEndpoint = verifyEndpoint(JSON.parse(parentLine), "timeline");
+    assert.equal(await canConnect(childEndpoint.port), true);
+
+    // Hard-kill the intermediate Node parent (no chance to run JS release() or SIGTERM handlers).
+    const parentDead = new Promise((res) => parentProc.once("exit", res));
+    parentProc.kill("SIGKILL");
+    await parentDead;
+    parentProc = null;
+
+    const closed = await waitPortClosed(childEndpoint.port, 4000);
+    assert.equal(closed, true, "grandchild timeline-document-service survived parent SIGKILL");
+
+    // Checkpoint lock must be released so a fresh non-shared session can immediately open the same state file,
+    // and releasing it must allow clean exit via stdin close without premature SIGTERM.
+    const recovered = await openDocument({
+      file: seed,
+      kind: "timeline",
+      state: checkpoint,
+      shared: false,
+      binary: localBinary
+    });
+    assert.equal(recovered.endpoint.persistent, true);
+    await recovered.release();
+    assert.deepEqual(await recovered.disconnected, { code: 0, signal: null });
+  } finally {
+    if (directChild && directChild.exitCode === null) {
+      try { directChild.kill("SIGKILL"); } catch {}
+    }
+    if (parentProc && parentProc.exitCode === null) {
+      try { parentProc.kill("SIGKILL"); } catch {}
+    }
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("connectDaemon delegates to the @nodetool-ai/daemon-client peer", async () => {
+  await assert.rejects(
+    connectDaemon({ identity: { kind: "trusted", name: "" } }),
+    /identity/i
+  );
+});
+
+test("single-file esbuild bundle initializes without package.json beside the bundle", async () => {
+  const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
+  const result = await esbuild({
+    entryPoints: [fileURLToPath(new URL("./index.js", import.meta.url))],
+    bundle: true,
+    write: false,
+    platform: "node",
+    format: "esm",
+    // Keep external packages isolated so this test verifies service-runtime itself.
+    external: ["@nodetool-ai/daemon-client", "@nodetool-ai/native-runtime"]
+  });
+  const code = result.outputFiles[0].text;
+  assert.doesNotMatch(code, /readFileSync\s*\(\s*new URL\s*\(\s*["']\.\/package\.json["']/);
+  assert.match(code, new RegExp(pkg.version.replaceAll(".", "\\.")));
+
+  const dir = mkdtempSync(join(tmpdir(), "nt-sr-bundle-"));
+  const fakeBin = join(dir, "doc-service-override");
+  const bundlePath = join(dir, "server.mjs");
+  const seenExpectedVersions = [];
+  const prevOverride = process.env.NODETOOL_DOCUMENT_SERVICE_PATH;
+  const prevHook = globalThis.__ntExpectedVersionHook;
+  globalThis.__ntExpectedVersionHook = (opts) => {
+    seenExpectedVersions.push(opts?.expectedVersion);
+    return null;
+  };
+  writeFileSync(fakeBin, "");
+  const stubUrl =
+    "data:text/javascript," +
+    encodeURIComponent(
+      'export const documentServiceBinary = (_p, opts) => globalThis.__ntExpectedVersionHook(opts); export const isSupportedNativeRuntimePlatform = () => true; export const nativeRuntimePlatformPackageName = (p, a) => "@nodetool-ai/native-runtime-" + p + "-" + a;'
+    );
+  writeFileSync(
+    bundlePath,
+    code.replace('from "@nodetool-ai/native-runtime"', `from ${JSON.stringify(stubUrl)}`),
+    "utf8"
+  );
+  try {
+    delete process.env.NODETOOL_DOCUMENT_SERVICE_PATH;
+    const bundled = await import(pathToFileURL(bundlePath).href);
+    assert.equal(bundled.findDocumentBinary(), null);
+    assert.deepEqual(seenExpectedVersions, [pkg.version]);
+
+    process.env.NODETOOL_DOCUMENT_SERVICE_PATH = fakeBin;
+    assert.equal(bundled.findDocumentBinary(), fakeBin);
+    assert.equal(bundled.documentBinary(), fakeBin);
+
+    const calls = [];
+    const daemon = {
+      welcome: { capabilities: ["documents.draft-assets.v1"] },
+      connected: true,
+      onReconnect: () => () => {},
+      async call(method, _params, _payload, options) {
+        options?.assertWelcome?.(this.welcome);
+        calls.push(method);
+        return { result: { ok: true } };
+      }
+    };
+    const draft = await bundled.openAssetDraft({
+      daemon,
+      draftId: "bundle-draft",
+      kind: "storyboard",
+      document: { shots: [] },
+      onError: () => {}
+    });
+    assert.equal(draft.protected, true);
+    await draft.release();
+    assert.deepEqual(calls, ["documents.draft.register", "documents.draft.release"]);
+  } finally {
+    if (prevOverride === undefined) delete process.env.NODETOOL_DOCUMENT_SERVICE_PATH;
+    else process.env.NODETOOL_DOCUMENT_SERVICE_PATH = prevOverride;
+    if (prevHook === undefined) delete globalThis.__ntExpectedVersionHook;
+    else globalThis.__ntExpectedVersionHook = prevHook;
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

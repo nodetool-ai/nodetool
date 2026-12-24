@@ -1,0 +1,395 @@
+name: Native runtime packages
+
+# Builds the consolidated `@nodetool-ai/native-runtime-<platform>-<arch>` npm
+# platform packages (nodetool-graph-runner + timeline-document-service sharing
+# one `lib/` directory), enforces LGPL FFmpeg compliance, writes fail-closed
+# THIRD_PARTY_NOTICES.txt, installs the packed host + platform packages into an
+# isolated project, and runs live protocol smoke checks.
+#
+# Platform-independent `modules/guest.js` is built once inside publish.yaml into
+# `@nodetool-ai/native-runtime` rather than duplicated in each OS tarball.
+on:
+  workflow_call:
+    inputs:
+      targets:
+        description: Optional JSON array of platform-arch targets from packages/native-runtime/platforms.json
+        type: string
+        default: ""
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: Optional JSON array of platform-arch targets
+        type: string
+        default: ""
+  pull_request:
+    paths:
+      - ".github/workflows/native-service-packages.yml"
+      - ".github/actions/graph-runner-deps/**"
+      - "electron/scripts/stage-daemon.mjs"
+      - "scripts/release/commands.mjs"
+      - "scripts/release/daemon-notices.mjs"
+      - "scripts/release/native-services.mjs"
+      - "scripts/release/native-service-notices.mjs"
+      - "scripts/release/stage-native-service.mjs"
+      - "scripts/release/smoke-native-service-package.mjs"
+      - "packages/native-runtime/**"
+      - "packages/service-runtime/package.json"
+      - "packages/service-runtime/index.js"
+      - "native/core/**"
+      - "native/daemon/**"
+      - "native/timeline/CMakeLists.txt"
+      - "native/timeline/scripts/build-ffmpeg-lgpl.sh"
+      - "native/timeline/scripts/fetch-qt.py"
+      - "native/timeline/src/**"
+      - "native/document-client/**"
+      - "native/timeline-player/**"
+      - "native/script/**"
+      - "native/storyboard/src/**"
+      - "native/net/**"
+      - "native/cmake/**"
+      - "native/graph-runner/**"
+
+permissions:
+  contents: read
+
+env:
+  QT_VERSION: "6.12.0"
+  VIPS_VERSION: "8.18.7"
+  VIPS_SHA256: "5baaead3b0bb20ffdb9e9ff09aa9fda08620923df77b63b436654cb5e0b3bf94"
+  WEBP_VERSION: "1.6.0"
+  WEBP_SHA256: "e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564"
+  TESSERACT_VERSION: "5.5.3"
+  TESSERACT_SHA256: "9218e62793116d42a9f6d14cd9348518b27f382096eea3d0f2d1a24616bb5884"
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ".nvmrc"
+          package-manager-cache: false
+      - name: Expand platform matrix
+        id: plan
+        env:
+          INPUT_TARGETS: ${{ inputs.targets }}
+        run: |
+          node --input-type=module -e '
+          import { appendFileSync } from "node:fs";
+          import { supportedTargets } from "./scripts/release/native-services.mjs";
+          const RUNNERS = {
+            "darwin-arm64": { os: "macos-15" },
+            "darwin-x64": { os: "macos-15-intel" },
+            // AlmaLinux 9 (manylinux_2_34, glibc 2.34, GLIBCXX_3.4.29) matches Qt 6.12
+            // RHEL 9.6 binaries and provides leptonica 1.80, cairo 1.17, pango 1.48,
+            // p7zip-plugins, and dbus-devel. daemon-linux-x64 stays on manylinux_2_28.
+            "linux-x64": {
+              os: "ubuntu-24.04",
+              image: "quay.io/pypa/manylinux_2_34_x86_64@sha256:18b899fa6d093da1b5b8dc25ff7b006b5c8a3042adccbdfee7bf025e378f0546"
+            },
+            "win32-x64": { os: "windows-2022" }
+          };
+          const filter = process.env.INPUT_TARGETS ? new Set(JSON.parse(process.env.INPUT_TARGETS)) : null;
+          const include = supportedTargets("native-runtime")
+            .filter(target => !filter || filter.has(target))
+            .map(target => {
+              const runner = RUNNERS[target];
+              if (!runner) { throw new Error("No runner for target: " + target); }
+              return { target, os: runner.os, image: runner.image ?? "" };
+            });
+          if (include.length === 0) { throw new Error("Empty native-runtime build matrix"); }
+          appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify({ include })}\n`);
+          '
+
+  build:
+    name: native-runtime / ${{ matrix.target }}
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    # An empty image runs the job on the runner itself (macOS, Windows).
+    container: ${{ matrix.image }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ".nvmrc"
+          # The result is published, so no shared cache reaches this job.
+          package-manager-cache: false
+
+      - name: Select the newest Xcode (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          clang++ --version
+
+      # macOS builds LGPL FFmpeg and minimal vips/webp/tesseract from SHA-256
+      # pinned sources instead of Homebrew bottles (which ship GPL libx264/x265
+      # and ~50 MB of unused X11/HDF5/CFITSIO/OpenEXR/librsvg dylibs).
+      - name: Install and build LGPL native-runtime deps (macOS)
+        if: runner.os == 'macOS'
+        run: | # zizmor: ignore[github-env]
+          set -euo pipefail
+          brew install ninja meson pkgconf nasm lame opus libvpx \
+            harfbuzz freetype fontconfig cairo pango glib expat jpeg-turbo libpng \
+            leptonica icu4c libarchive
+
+          # 1. Qt 6 Core/Network for timeline-document-service
+          pipx run aqtinstall==3.3.0 install-qt mac desktop "$QT_VERSION" clang_64 -O "$RUNNER_TEMP/qt"
+          echo "QT_PREFIX=$RUNNER_TEMP/qt/$QT_VERSION/macos" >> "$GITHUB_ENV"
+
+          # 2. LGPL FFmpeg (enforces zero --enable-gpl / --enable-nonfree; D5 macOS 15.0)
+          export MACOSX_DEPLOYMENT_TARGET=15.0
+          bash native/timeline/scripts/build-ffmpeg-lgpl.sh
+          ffmpeg_prefix="$PWD/native/timeline/build-ffmpeg-lgpl/install"
+          echo "FFMPEG_LGPL_PREFIX=$ffmpeg_prefix" >> "$GITHUB_ENV"
+
+          # 3. Minimal pinned libwebp, libvips (no X11/HDF5/CFITSIO/OpenEXR/librsvg), and tesseract
+          deps_prefix="$RUNNER_TEMP/nt-graph-runner-deps"
+          src="$RUNNER_TEMP/deps-src"
+          mkdir -p "$deps_prefix" "$src"
+          cd "$src"
+          fetch() { curl -sfL --retry 5 -o "$2" "$1" && echo "$3  $2" | shasum -a 256 -c -; }
+          export PKG_CONFIG_PATH="$deps_prefix/lib/pkgconfig:$ffmpeg_prefix/lib/pkgconfig:$(brew --prefix libarchive)/lib/pkgconfig:$(brew --prefix icu4c)/lib/pkgconfig"
+
+          fetch "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-$WEBP_VERSION.tar.gz" webp.tar.gz "$WEBP_SHA256"
+          tar -xzf webp.tar.gz
+          cmake -S "libwebp-$WEBP_VERSION" -B webp-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DCMAKE_INSTALL_PREFIX="$deps_prefix" \
+            -DBUILD_SHARED_LIBS=ON -DWEBP_BUILD_ANIM_UTILS=OFF -DWEBP_BUILD_CWEBP=OFF \
+            -DWEBP_BUILD_DWEBP=OFF -DWEBP_BUILD_GIF2WEBP=OFF -DWEBP_BUILD_IMG2WEBP=OFF \
+            -DWEBP_BUILD_VWEBP=OFF -DWEBP_BUILD_WEBPINFO=OFF -DWEBP_BUILD_WEBPMUX=OFF -DWEBP_BUILD_EXTRAS=OFF
+          cmake --build webp-build && cmake --install webp-build
+
+          fetch "https://github.com/libvips/libvips/releases/download/v$VIPS_VERSION/vips-$VIPS_VERSION.tar.xz" vips.tar.xz "$VIPS_SHA256"
+          tar -xJf vips.tar.xz
+          meson setup vips-build "vips-$VIPS_VERSION" \
+            --prefix="$deps_prefix" --libdir=lib --buildtype=release \
+            -Dc_args=-mmacosx-version-min=15.0 -Dcpp_args=-mmacosx-version-min=15.0 \
+            -Dc_link_args=-mmacosx-version-min=15.0 -Dcpp_link_args=-mmacosx-version-min=15.0 \
+            -Dintrospection=disabled -Dmodules=disabled -Dexamples=false \
+            -Dcfitsio=disabled -Dexif=disabled -Dfftw=disabled -Dheif=disabled \
+            -Dhighway=disabled -Dimagequant=disabled -Djpeg-xl=disabled -Dlcms=disabled \
+            -Dmagick=disabled -Dmatio=disabled -Dnifti=disabled -Dopenexr=disabled \
+            -Dopenjpeg=disabled -Dopenslide=disabled -Dpdfium=disabled -Dpoppler=disabled \
+            -Draw=disabled -Drsvg=disabled -Dspng=disabled -Dtiff=disabled -Duhdr=disabled
+          meson install -C vips-build
+
+          fetch "https://github.com/tesseract-ocr/tesseract/archive/refs/tags/$TESSERACT_VERSION.tar.gz" tesseract.tar.gz "$TESSERACT_SHA256"
+          tar -xzf tesseract.tar.gz
+          cmake -S "tesseract-$TESSERACT_VERSION" -B tess-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DCMAKE_INSTALL_PREFIX="$deps_prefix" \
+            -DBUILD_SHARED_LIBS=ON -DBUILD_TRAINING_TOOLS=OFF \
+            -DDISABLE_CURL=ON -DDISABLE_ARCHIVE=ON -DGRAPHICS_DISABLED=ON -DOPENMP_BUILD=OFF
+          cmake --build tess-build && cmake --install tess-build
+
+          echo "DEPS_PREFIX=$deps_prefix" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=$deps_prefix/lib/pkgconfig:$ffmpeg_prefix/lib/pkgconfig:$(brew --prefix libarchive)/lib/pkgconfig:$(brew --prefix icu4c)/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "CMAKE_PREFIX_PATH=$deps_prefix:$ffmpeg_prefix:$(brew --prefix)" >> "$GITHUB_ENV"
+
+      - name: Install native-runtime dependencies (Linux)
+        if: runner.os == 'Linux'
+        env:
+          DEPS_PREFIX: /opt/nt-graph-runner-deps
+          CURL_VERSION: "8.16.0"
+          CURL_SHA256: 40c8cddbcb6cc6251c03dea423a472a6cea4037be654ba5cf5dec6eb2d22ff1d
+        run: | # zizmor: ignore[github-env]
+          set -euo pipefail
+          dnf install -y epel-release
+          dnf config-manager --set-enabled crb
+          dnf install -y pkgconfig nasm p7zip p7zip-plugins dbus-devel openssl-devel zlib-devel \
+            libicu-devel glib2-devel expat-devel libjpeg-turbo-devel libpng-devel \
+            leptonica-devel lame-devel opus-devel libvpx-devel harfbuzz-devel \
+            freetype-devel fontconfig-devel cairo-devel pango-devel \
+            vulkan-headers vulkan-loader-devel libarchive-devel
+          pipx install ninja==1.13.0
+          pipx install meson==1.10.1
+          # Match daemon-packages.yml: build pinned static libcurl for native/net.
+          curl_build="$(mktemp -d)"
+          curl -sfL --retry 5 -o "$curl_build/curl.tar.xz" "https://github.com/curl/curl/releases/download/curl-${CURL_VERSION//./_}/curl-$CURL_VERSION.tar.xz"
+          echo "$CURL_SHA256  $curl_build/curl.tar.xz" | sha256sum -c -
+          tar -xJf "$curl_build/curl.tar.xz" -C "$curl_build"
+          cmake -S "$curl_build/curl-$CURL_VERSION" -B "$curl_build/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/opt/nodetool-curl -DBUILD_SHARED_LIBS=OFF -DBUILD_CURL_EXE=OFF \
+            -DBUILD_LIBCURL_DOCS=OFF -DBUILD_MISC_DOCS=OFF -DENABLE_CURL_MANUAL=OFF -DBUILD_TESTING=OFF \
+            -DHTTP_ONLY=ON -DCURL_USE_OPENSSL=ON -DCURL_USE_LIBPSL=OFF -DCURL_USE_LIBSSH2=OFF \
+            -DUSE_NGHTTP2=OFF -DUSE_LIBIDN2=OFF -DCURL_BROTLI=OFF -DCURL_ZSTD=OFF
+          cmake --build "$curl_build/build" && cmake --install "$curl_build/build"
+          install -D -m 644 "$curl_build/curl-$CURL_VERSION/COPYING" /opt/nodetool-curl/share/curl/copyright
+          echo "LDFLAGS=-Wl,--as-needed" >> "$GITHUB_ENV"
+          # Match daemon-packages.yml: patchelf 0.18+ pads ELF segment alignment.
+          pipx install --suffix=-0.17.2 patchelf==0.17.2.4
+          mkdir -p /opt/nodetool-bin
+          ln -sf "$(command -v patchelf-0.17.2)" /opt/nodetool-bin/patchelf
+          /opt/nodetool-bin/patchelf --version | grep -Fx "patchelf 0.17.2"
+          echo "/opt/nodetool-bin" >> "$GITHUB_PATH"
+
+          # Qt 6 Core/Network for timeline-document-service
+          qtv="${QT_VERSION//./}"
+          python3 native/timeline/scripts/fetch-qt.py \
+            "https://download.qt.io/online/qtsdkrepository/linux_x64/desktop/qt6_${qtv}/qt6_${qtv}" \
+            "$RUNNER_TEMP/qt/$QT_VERSION/gcc_64" \
+            "qt.qt6.${qtv}.linux_gcc_64"
+          echo "QT_PREFIX=$RUNNER_TEMP/qt/$QT_VERSION/gcc_64" >> "$GITHUB_ENV"
+
+          # LGPL FFmpeg (headless service build disables VAAPI and excludes openh264)
+          NT_JOBS="$(nproc)" FFMPEG_DISABLE_VAAPI=1 bash native/timeline/scripts/build-ffmpeg-lgpl.sh
+          ffmpeg_prefix="$PWD/native/timeline/build-ffmpeg-lgpl/install"
+          echo "DEPS_PREFIX=$DEPS_PREFIX" >> "$GITHUB_ENV"
+          echo "FFMPEG_LGPL_PREFIX=$ffmpeg_prefix" >> "$GITHUB_ENV"
+          echo "CMAKE_PREFIX_PATH=/opt/nodetool-curl:$ffmpeg_prefix" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=$ffmpeg_prefix/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$ffmpeg_prefix/lib" >> "$GITHUB_ENV"
+
+      - name: Build pinned graph-runner deps (Linux)
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/graph-runner-deps
+        with:
+          use-cache: "false"
+
+      - name: Set up MSVC (Windows)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+
+      - name: Install and build LGPL native-runtime dependencies (Windows)
+        if: runner.os == 'Windows'
+        run: | # zizmor: ignore[github-env]
+          set -euo pipefail
+          pipx install ninja==1.13.0
+          choco install -y pkgconfiglite nasm
+          export PATH="/c/Program Files/NASM:$PATH"
+          echo 'C:\Program Files\NASM' >> "$GITHUB_PATH"
+          vcpkg_root="$VCPKG_INSTALLATION_ROOT/installed/x64-windows"
+          vcpkg install curl "libvips[cplusplus,jpeg,png,webp]" libwebp tesseract icu mp3lame opus libvpx --triplet x64-windows
+          echo "CMAKE_PREFIX_PATH=$vcpkg_root" >> "$GITHUB_ENV"
+          echo "$vcpkg_root/bin" >> "$GITHUB_PATH"
+
+          qtv="${QT_VERSION//./}"
+          python native/timeline/scripts/fetch-qt.py \
+            "https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_${qtv}/qt6_${qtv}_msvc2022_64" \
+            "$RUNNER_TEMP/qt/$QT_VERSION/msvc2022_64" \
+            "qt.qt6.${qtv}.win64_msvc2022_64"
+          echo "QT_PREFIX=$RUNNER_TEMP/qt/$QT_VERSION/msvc2022_64" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/qt/$QT_VERSION/msvc2022_64/bin" >> "$GITHUB_PATH"
+
+          wasmtime=wasmtime-v29.0.1-x86_64-windows-c-api
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/$wasmtime.zip" \
+            "https://github.com/bytecodealliance/wasmtime/releases/download/v29.0.1/$wasmtime.zip"
+          echo "c5d85f7d912f8d2ab80a0d875398e3601de0e4e32c0d5370e2a67dc89fb0625f  $RUNNER_TEMP/$wasmtime.zip" | sha256sum -c -
+          7z x -y -o"$RUNNER_TEMP" "$RUNNER_TEMP/$wasmtime.zip" > /dev/null
+          echo "WASMTIME_ROOT=$(cygpath -m "$RUNNER_TEMP/$wasmtime")" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/$wasmtime/lib" >> "$GITHUB_PATH"
+
+          # Build LGPL-2.1 FFmpeg 8.0 from upstream source (matching macOS and Linux)
+          # with MSVC against vcpkg's mp3lame, opus, and libvpx. Append MSYS2 /usr/bin
+          # at the end of PATH for make/diffutils while FFmpeg's MSVC toolchain wrapper
+          # invokes MSVC link.exe.
+          /c/msys64/usr/bin/pacman.exe -Sy --noconfirm --needed make diffutils
+          NT_JOBS="$(nproc)" \
+            FFMPEG_VCPKG_ROOT="$vcpkg_root" \
+            PKG_CONFIG_PATH="$(cygpath -w "$vcpkg_root/lib/pkgconfig")" \
+            PATH="/c/Program Files/NASM:$PATH:/c/msys64/usr/bin" \
+            bash native/timeline/scripts/build-ffmpeg-lgpl.sh
+          ffmpeg_prefix="$PWD/native/timeline/build-ffmpeg-lgpl/install"
+          echo "PKG_CONFIG_PATH=$(cygpath -w "$ffmpeg_prefix/lib/pkgconfig");$(cygpath -w "$vcpkg_root/lib/pkgconfig")" >> "$GITHUB_ENV"
+          echo "FFMPEG_LGPL_PREFIX=$ffmpeg_prefix" >> "$GITHUB_ENV"
+          echo "FFMPEG_LGPL_BIN=$ffmpeg_prefix/bin" >> "$GITHUB_ENV"
+          echo "$ffmpeg_prefix/bin" >> "$GITHUB_PATH"
+
+      - name: Upload FFmpeg build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ffmpeg-build-logs-${{ matrix.target }}
+          path: |
+            native/timeline/build-ffmpeg-lgpl/configure.log
+            native/timeline/build-ffmpeg-lgpl/make.log
+            native/timeline/build-ffmpeg-lgpl/install.log
+            native/timeline/build-ffmpeg-lgpl/obj/ffbuild/config.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Build native-runtime host packages
+        run: npx turbo run build --filter=@nodetool-ai/native-runtime --filter=@nodetool-ai/service-runtime
+
+      - name: Build, stage, and verify native-runtime bundle
+        env:
+          TARGET: ${{ matrix.target }}
+          # D5: native-runtime-darwin-* targets macOS 15.0 across CMake, deps,
+          # stage-native-service.mjs, and verifyMacMinOs (matching macos-15 runners).
+          NT_MACOS_MAX_MINOS: ${{ runner.os == 'macOS' && '15.0' || '' }}
+        run: |
+          node scripts/release/stage-native-service.mjs \
+            --service native-runtime \
+            --arch "${TARGET#*-}" \
+            --verify \
+            --out "$PWD/.native-service-bundles/nodetool-native-runtime-$TARGET"
+
+      - name: Write third-party notices
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          node scripts/release/native-service-notices.mjs \
+            --service native-runtime \
+            --target "$TARGET" \
+            --bundle ".native-service-bundles/nodetool-native-runtime-$TARGET" \
+            --ffmpeg-configure-log "$PWD/native/timeline/build-ffmpeg-lgpl/configure.log"
+
+      - name: Prepare FFmpeg corresponding-source compliance artifact
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          out="$PWD/.ffmpeg-source-$TARGET"
+          rm -rf "$out"
+          mkdir -p "$out"
+          cp native/timeline/build-ffmpeg-lgpl/ffmpeg-*.tar.xz "$out/"
+          cp native/timeline/build-ffmpeg-lgpl/configure.log "$out/configure.log"
+          cp native/timeline/licenses/LGPL-2.1.txt "$out/LGPL-2.1.txt"
+
+      - name: Upload FFmpeg corresponding-source artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ffmpeg-source-${{ matrix.target }}
+          path: .ffmpeg-source-${{ matrix.target }}
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Write the npm platform package
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          node scripts/release/native-services.mjs \
+            --bundles .native-service-bundles \
+            --service native-runtime \
+            --only "$TARGET"
+
+      - name: Install and smoke-test the packed native-runtime packages
+        run: node scripts/release/smoke-native-service-package.mjs --service native-runtime
+
+      - name: Upload native-runtime bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nodetool-native-runtime-${{ matrix.target }}
+          path: .native-service-bundles/nodetool-native-runtime-${{ matrix.target }}
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 1

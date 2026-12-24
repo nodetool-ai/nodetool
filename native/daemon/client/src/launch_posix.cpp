@@ -4,11 +4,19 @@
 
 #include <array>
 #include <cerrno>
+#include <string_view>
 
+#if defined(__APPLE__)
+#include <crt_externs.h>
+#endif
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+#if !defined(__APPLE__)
+extern char** environ;
+#endif
 
 namespace nodetool::daemon::detail {
 namespace fs = std::filesystem;
@@ -16,6 +24,37 @@ using Clock = std::chrono::steady_clock;
 using Json = nlohmann::json;
 
 namespace {
+
+constexpr std::array<std::string_view, 2> kStrippedDaemonEnvVars{
+    "NODETOOL_SIDECAR_TOKEN",
+    "NODETOOL_SIDECAR_URL",
+};
+
+bool isStrippedDaemonEnvEntry(std::string_view entry) noexcept {
+    const std::size_t eq = entry.find('=');
+    const std::string_view key = eq == std::string_view::npos ? entry : entry.substr(0, eq);
+    for (const std::string_view name : kStrippedDaemonEnvVars) {
+        if (key == name) return true;
+    }
+    return false;
+}
+
+std::vector<std::string> buildDaemonEnvironment() {
+    std::vector<std::string> out;
+#if defined(__APPLE__)
+    char* const* env = *_NSGetEnviron();
+#else
+    char* const* env = environ;
+#endif
+    if (env == nullptr) return out;
+    for (char* const* p = env; *p != nullptr; ++p) {
+        const std::string_view entry(*p);
+        if (!isStrippedDaemonEnvEntry(entry)) {
+            out.emplace_back(entry);
+        }
+    }
+    return out;
+}
 
 // The read end of the inherited status pipe. One owning thread.
 class PipeStatusChannel final : public StatusChannel {
@@ -69,6 +108,11 @@ Result<std::unique_ptr<StatusChannel>> spawnDetached(const fs::path& binary, con
     argv.reserve(args.size() + 1);
     for (auto& arg : args) argv.push_back(arg.data());
     argv.push_back(nullptr);
+    std::vector<std::string> envStrings = buildDaemonEnvironment();
+    std::vector<char*> envp;
+    envp.reserve(envStrings.size() + 1);
+    for (auto& entry : envStrings) envp.push_back(entry.data());
+    envp.push_back(nullptr);
     const int statusFd = writeEnd.get();
     long maxFd = ::sysconf(_SC_OPEN_MAX);
     if (maxFd < 0 || maxFd > 65536) maxFd = 65536;
@@ -88,7 +132,7 @@ Result<std::unique_ptr<StatusChannel>> spawnDetached(const fs::path& binary, con
         for (int fd = 3; fd < maxFd; ++fd) {
             if (fd != statusFd) (void)::close(fd);
         }
-        ::execv(argv[0], argv.data());
+        ::execve(argv[0], argv.data(), envp.data());
         ::_exit(127);
     }
     int status = 0;

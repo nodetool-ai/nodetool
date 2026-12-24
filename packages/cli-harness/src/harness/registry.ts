@@ -1260,12 +1260,12 @@ export const HARNESSES: HarnessEntry[] = [
   {
     id: "release-pins",
     title: "Release catalog integrity, install measurement and packing order",
-    command: "node scripts/run-vitest.mjs run --config vitest.config.ts scripts/__tests__/pin-catalog.test.mjs scripts/__tests__/publish-packages.test.mjs scripts/__tests__/install-pins.test.mjs scripts/__tests__/staging-release.test.mjs scripts/__tests__/publish-tarballs.test.mjs scripts/__tests__/daemon-packages.test.mjs",
+    command: "node scripts/run-vitest.mjs run --config vitest.config.ts scripts/__tests__/pin-catalog.test.mjs scripts/__tests__/publish-packages.test.mjs scripts/__tests__/install-pins.test.mjs scripts/__tests__/staging-release.test.mjs scripts/__tests__/publish-tarballs.test.mjs scripts/__tests__/daemon-packages.test.mjs scripts/__tests__/daemon-notices.test.mjs scripts/__tests__/native-services.test.mjs scripts/__tests__/native-service-notices.test.mjs scripts/__tests__/guest-notices.test.mjs",
     kind: "meta",
     capabilities: ["gated:pr"],
     docs: "docs/harnesses.md § Release catalog pins",
     selfcheck: {
-      command: "node scripts/run-vitest.mjs run --config vitest.config.ts scripts/__tests__/pin-catalog.test.mjs scripts/__tests__/publish-packages.test.mjs scripts/__tests__/install-pins.test.mjs scripts/__tests__/staging-release.test.mjs scripts/__tests__/publish-tarballs.test.mjs scripts/__tests__/daemon-packages.test.mjs",
+      command: "node scripts/run-vitest.mjs run --config vitest.config.ts scripts/__tests__/pin-catalog.test.mjs scripts/__tests__/publish-packages.test.mjs scripts/__tests__/install-pins.test.mjs scripts/__tests__/staging-release.test.mjs scripts/__tests__/publish-tarballs.test.mjs scripts/__tests__/daemon-packages.test.mjs scripts/__tests__/daemon-notices.test.mjs scripts/__tests__/native-services.test.mjs scripts/__tests__/native-service-notices.test.mjs scripts/__tests__/guest-notices.test.mjs",
       cost: "cheap"
     }
   },
@@ -1968,6 +1968,22 @@ export const HARNESSES: HarnessEntry[] = [
     kind: "execution",
     capabilities: [],
     docs: "docs/harnesses.md § Native graph runner"
+  },
+  {
+    id: "native-runtime",
+    title: "Native runtime locator, graph-runner client, and document-service runtime client",
+    command:
+      "npm run test --workspace=packages/native-runtime && " +
+      "npm run test --workspace=packages/service-runtime",
+    kind: "execution",
+    capabilities: ["no-db"],
+    docs: "packages/native-runtime/README.md",
+    selfcheck: {
+      command:
+        "npm run test --workspace=packages/native-runtime && " +
+        "npm run test --workspace=packages/service-runtime",
+      cost: "cheap"
+    }
   },
   {
     id: "native-host",
@@ -3166,7 +3182,12 @@ export const SURFACES: SurfaceEntry[] = [
       "scripts/__tests__/staging-release.test.mjs",
       "scripts/__tests__/publish-tarballs.test.mjs",
       "scripts/__tests__/daemon-packages.test.mjs",
-      ".github/workflows/daemon-packages.yml"
+      "scripts/__tests__/daemon-notices.test.mjs",
+      "scripts/__tests__/native-services.test.mjs",
+      "scripts/__tests__/native-service-notices.test.mjs",
+      "scripts/__tests__/guest-notices.test.mjs",
+      ".github/workflows/daemon-packages.yml",
+      ".github/workflows/native-service-packages.yml"
     ]
   },
   {
@@ -3660,6 +3681,12 @@ export const SURFACES: SurfaceEntry[] = [
       "The check needs CMake, clang and libvips 8.18.7, libwebp 1.6.0 and Tesseract 5.5.3 built from " +
       "pinned sources. The dedicated native-graph-runner workflow provides them, while the root gate " +
       "lists the check as manual work."
+  },
+  {
+    id: "native-runtime",
+    title: "Native runtime package wrapper, graph-runner client, and document-service runtime",
+    harnesses: ["native-runtime"],
+    paths: ["packages/native-runtime/", "packages/service-runtime/"]
   },
   {
     id: "native-guest-contract",

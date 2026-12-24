@@ -113,10 +113,16 @@ packages/fal-nodes/src/generated/*
 !packages/fal-nodes/src/generated/fal-node-type-pricing.json
 !packages/fal-nodes/src/generated/fal-unit-pricing.json
 packages/replicate-nodes/src/generated/
-# Written by scripts/release/daemon-packages.mjs for a release
+# Written by scripts/release/native-services.mjs (and daemon-packages.mjs) for a release
+.daemon-bundles/
+.native-service-bundles/
 packages/daemon-darwin-*/
 packages/daemon-linux-*/
 packages/daemon-win32-*/
+packages/native-runtime-darwin-*/
+packages/native-runtime-linux-*/
+packages/native-runtime-win32-*/
+packages/native-runtime/modules/
 .codegpt
 __plans__
 .memory

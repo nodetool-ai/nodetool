@@ -21,7 +21,8 @@ const platformPackage = daemonPackageName(target);
 
 const PROBE = `
 import assert from "node:assert/strict";
-import { DaemonClient, daemonBinary } from ${JSON.stringify(CLIENT)};
+import { spawnSync } from "node:child_process";
+import { DaemonClient, daemonBinary, daemonBundledBinary } from ${JSON.stringify(CLIENT)};
 const binary = daemonBinary();
 assert.ok(binary?.includes(${JSON.stringify(join("node_modules", platformPackage, "bin"))}), "unexpected daemon: " + binary);
 const client = await DaemonClient.connect({
@@ -31,7 +32,16 @@ const client = await DaemonClient.connect({
 });
 const { result } = await client.call("secrets.list", {});
 await client.close();
-console.log("ok  " + binary + " answered secrets.list with " + JSON.stringify(result));
+const realtime = daemonBundledBinary("nodetool-realtime");
+assert.ok(realtime?.includes(${JSON.stringify(join("node_modules", platformPackage, "bin"))}), "unexpected realtime: " + realtime);
+const rtRes = spawnSync(realtime, [], { encoding: "utf8" });
+assert.ok((rtRes.stdout + rtRes.stderr).includes("Usage:"));
+const relay = daemonBundledBinary("nodetool-mcp-relay");
+assert.ok(relay?.includes(${JSON.stringify(join("node_modules", platformPackage, "bin"))}), "unexpected mcp-relay: " + relay);
+const relayRes = spawnSync(relay, ["--help"], { encoding: "utf8" });
+assert.equal(relayRes.status, 0, relayRes.stderr);
+assert.ok(relayRes.stdout.includes("nodetool-mcp-relay"));
+console.log("ok  " + binary + " (+ realtime, mcp-relay) answered secrets.list with " + JSON.stringify(result));
 `;
 
 const work = mkdtempSync(join(tmpdir(), "nodetool-daemon-package-"));
@@ -55,4 +65,6 @@ writeFileSync(join(app, "package.json"), JSON.stringify({
 runReleaseCommand("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: app });
 const env = { ...process.env };
 delete env.NODETOOL_DAEMON_PATH;
+delete env.NODETOOL_REALTIME_PATH;
+delete env.NODETOOL_MCP_RELAY_PATH;
 console.log(runReleaseCommand(process.execPath, ["--input-type=module", "-e", PROBE, data], { cwd: app, env }).trim());

@@ -1,0 +1,1190 @@
+import { existsSync } from "node:fs";
+import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  benchGraphRunnerLoad,
+  buildGraphRunnerRunArgs,
+  compileGuestBundle,
+  GraphRunnerError,
+  isGraphRunnerAvailable,
+  parseGraphRunnerLine,
+  parseGraphRunnerOutput,
+  resolveGraphRunnerRuntime,
+  runGraph,
+  startGraphRun,
+  type GraphRunnerMessage
+} from "../src/index.js";
+
+const tempDirs: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(
+    tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true }))
+  );
+});
+
+async function makeTempDir(prefix: string): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+async function createNodeStubRunner(body: string): Promise<{ dir: string; runner: string; guest: string }> {
+  const dir = await makeTempDir("native-runtime-stub-");
+  const runner = join(dir, "nodetool-graph-runner");
+  const guest = join(dir, "guest.js");
+  await writeFile(guest, "// stub guest bundle\n", "utf8");
+  const script = `#!${process.execPath}\n${body}\n`;
+  await writeFile(runner, script, { encoding: "utf8", mode: 0o755 });
+  await chmod(runner, 0o755);
+  return { dir, runner, guest };
+}
+
+describe("graph-runner argument builder and parsers", () => {
+  it("builds full CLI arguments matching native/graph-runner/src/main.cpp", () => {
+    const args = buildGraphRunnerRunArgs({
+      guestBundle: "/opt/modules/guest.js",
+      graphPath: "/work/graph.json",
+      params: { prompt: "hello", count: 2 },
+      triggerEvent: { node_id: "trigger-1", payload: { ok: true } },
+      jobId: "job-42",
+      workflowId: "wf-9",
+      projectId: "proj-3",
+      repeat: 2,
+      jobSummary: true,
+      userId: "1",
+      noDaemon: true,
+      sqliteDir: "/work/sqlite",
+      modelsDb: "models.sqlite3",
+      sidecarUrl: "http://127.0.0.1:9999",
+      sidecarToken: "tok",
+      workspaceDir: "/work/ws",
+      readRoots: ["/data/a", "/data/b"],
+      assetDir: "/work/assets",
+      packageAssetsDir: "/work/pkg-assets",
+      secretsPath: "/work/secrets.json",
+      allowHttp: true,
+      media: false,
+      mediaEncoders: ["libx264", "aac"],
+      fakeProviders: true,
+      hostThreads: 4,
+      gpu: false,
+      gpuReadbackIntermediate: true
+    });
+
+    expect(args).toEqual([
+      "run",
+      "--bundle",
+      "/opt/modules/guest.js",
+      "--graph",
+      "/work/graph.json",
+      "--params",
+      '{"prompt":"hello","count":2}',
+      "--trigger-event",
+      '{"node_id":"trigger-1","payload":{"ok":true}}',
+      "--job-id",
+      "job-42",
+      "--workflow-id",
+      "wf-9",
+      "--project-id",
+      "proj-3",
+      "--repeat",
+      "2",
+      "--job-summary",
+      "--user",
+      "1",
+      "--no-daemon",
+      "--sqlite-dir",
+      "/work/sqlite",
+      "--models-db",
+      "models.sqlite3",
+      "--sidecar-url",
+      "http://127.0.0.1:9999",
+      "--workspace",
+      "/work/ws",
+      "--read-root",
+      "/data/a",
+      "--read-root",
+      "/data/b",
+      "--asset-dir",
+      "/work/assets",
+      "--package-assets",
+      "/work/pkg-assets",
+      "--secrets",
+      "/work/secrets.json",
+      "--allow-http",
+      "--no-media",
+      "--media-encoder",
+      "libx264",
+      "--media-encoder",
+      "aac",
+      "--fake-providers",
+      "--host-threads",
+      "4",
+      "--no-gpu",
+      "--gpu-readback-intermediate"
+    ]);
+    expect(args).not.toContain("--sidecar-token");
+    expect(args).not.toContain("tok");
+  });
+
+  it("includes --job-summary by default and omits it when jobSummary is false", () => {
+    expect(buildGraphRunnerRunArgs({ graphPath: "/g.json" })).toContain("--job-summary");
+    expect(buildGraphRunnerRunArgs({ graphPath: "/g.json", jobSummary: false })).not.toContain("--job-summary");
+    expect(buildGraphRunnerRunArgs({ graphPath: "/g.json", media: true })).toContain("--allow-media");
+  });
+
+  it("rejects mutually exclusive and out-of-range CLI options before spawning", () => {
+    expect(() => buildGraphRunnerRunArgs({ graphPath: "   " })).toThrow(GraphRunnerError);
+    expect(() =>
+      buildGraphRunnerRunArgs({ graphPath: "/g.json", dataDir: "/d", noDaemon: true })
+    ).toThrow(/dataDir and noDaemon/);
+    expect(() =>
+      buildGraphRunnerRunArgs({ graphPath: "/g.json", dataDir: "/d", sqliteDir: "/s", modelsDb: "m.db" })
+    ).toThrow(/dataDir and modelsDb/);
+    expect(() =>
+      buildGraphRunnerRunArgs({ graphPath: "/g.json", modelsDb: "m.db" })
+    ).toThrow(/modelsDb requires sqliteDir/);
+    expect(() =>
+      buildGraphRunnerRunArgs({ graphPath: "/g.json", hostThreads: -1 })
+    ).toThrow(/hostThreads/);
+    expect(() =>
+      buildGraphRunnerRunArgs({ graphPath: "/g.json", hostThreads: 257 })
+    ).toThrow(/hostThreads/);
+    expect(() =>
+      buildGraphRunnerRunArgs({ graphPath: "/g.json", repeat: 0 })
+    ).toThrow(/repeat/);
+  });
+
+  it("parses NDJSON processing messages and extracts summary outputs and errors", () => {
+    expect(parseGraphRunnerLine("")).toBeNull();
+    expect(parseGraphRunnerLine("INFO | diagnostic text")).toBeNull();
+    expect(parseGraphRunnerLine("{not valid json")).toBeNull();
+    expect(parseGraphRunnerLine('{"notAType":1}')).toBeNull();
+    expect(parseGraphRunnerLine('{"type":"job_update","status":"running"}')).toEqual({
+      type: "job_update",
+      status: "running"
+    });
+
+    const okOut = parseGraphRunnerOutput(
+      [
+        '{"type":"job_update","status":"running","job_id":"j1"}',
+        '{"type":"node_update","node_id":"n1","status":"completed"}',
+        "stray non-json line",
+        '{"type":"job_update","status":"completed","job_id":"j1"}',
+        '{"type":"job_update","status":"completed","job_id":"j1","result":{"outputs":{"out":["hello"]}}}'
+      ].join("\n"),
+      "",
+      0,
+      null
+    );
+    expect(okOut.status).toBe("completed");
+    expect(okOut.error).toBeNull();
+    expect(okOut.outputs).toEqual({ out: ["hello"] });
+    expect(okOut.messages).toHaveLength(4);
+
+    const failedOut = parseGraphRunnerOutput(
+      [
+        '{"type":"node_update","node_id":"n1","status":"error","error":"division by zero"}',
+        '{"type":"job_update","status":"failed","error":"division by zero"}'
+      ].join("\n"),
+      "stderr noise",
+      1,
+      null
+    );
+    expect(failedOut.status).toBe("failed");
+    expect(failedOut.error).toBe("division by zero");
+
+    const crashOut = parseGraphRunnerOutput("", "bundle load failed: missing export", 1, null);
+    expect(crashOut.status).toBe("failed");
+    expect(crashOut.error).toBe("bundle load failed: missing export");
+
+    const signalOut = parseGraphRunnerOutput("", "", null, "SIGKILL");
+    expect(signalOut.status).toBe("failed");
+    expect(signalOut.error).toContain("SIGKILL");
+  });
+
+  it("resolves runner and guest bundle together via resolveGraphRunnerRuntime", () => {
+    const pkgDir = "/app/node_modules/@nodetool-ai/native-runtime-linux-x64";
+    const hostDir = "/app/node_modules/@nodetool-ai/native-runtime";
+    const runner = `${pkgDir}/bin/nodetool-graph-runner`;
+    const guest = `${hostDir}/modules/guest.js`;
+    const files = new Set([runner, guest]);
+
+    const locatorOptions = {
+      platform: "linux" as const,
+      arch: "x64",
+      env: {},
+      execPath: "/usr/bin/node",
+      packageRoot: hostDir,
+      exists: (p: string) => files.has(p),
+      resolvePackageDir: (name: string) =>
+        name === "@nodetool-ai/native-runtime-linux-x64" ? pkgDir : null
+    };
+
+    expect(resolveGraphRunnerRuntime({ locatorOptions })).toEqual({
+      binary: runner,
+      guestBundle: guest
+    });
+    expect(isGraphRunnerAvailable({ locatorOptions })).toBe(true);
+
+    files.delete(guest);
+    expect(isGraphRunnerAvailable({ locatorOptions })).toBe(false);
+  });
+
+  it("rejects with typed errors when binary or guest bundle cannot be located", async () => {
+    const emptyLocator = {
+      platform: "linux" as const,
+      arch: "x64",
+      env: {},
+      execPath: "/usr/bin/node",
+      packageRoot: "/missing",
+      exists: () => false,
+      resolvePackageDir: () => null
+    };
+
+    await expect(
+      runGraph({ graph: { nodes: [], edges: [] }, locatorOptions: emptyLocator })
+    ).rejects.toMatchObject({ code: "binary_not_found" });
+
+    await expect(
+      runGraph({
+        binary: "/custom/nodetool-graph-runner",
+        graph: { nodes: [], edges: [] },
+        locatorOptions: emptyLocator
+      })
+    ).rejects.toMatchObject({ code: "guest_bundle_not_found" });
+
+    await expect(
+      runGraph({ binary: "/r", guestBundle: "/g.js" })
+    ).rejects.toMatchObject({ code: "invalid_options" });
+
+    await expect(
+      runGraph({
+        binary: "/r",
+        guestBundle: "/g.js",
+        graph: { nodes: [], edges: [] },
+        graphPath: "/already.json"
+      })
+    ).rejects.toMatchObject({ code: "invalid_options" });
+
+    await expect(
+      runGraph({
+        binary: "/r",
+        guestBundle: "/g.js",
+        graph: { nodes: [], edges: [] },
+        secrets: { A: "1" },
+        secretsPath: "/s.json"
+      })
+    ).rejects.toMatchObject({ code: "invalid_options" });
+  });
+});
+
+describe.skipIf(process.platform === "win32")("graph-runner subprocess execution", () => {
+  it("stages inline graph and secrets, streams NDJSON messages, and cleans up temp files", async () => {
+    const captureDir = await makeTempDir("native-runtime-capture-");
+    const captureFile = join(captureDir, "captured.json");
+    const { runner, guest } = await createNodeStubRunner(`
+      const fs = require("node:fs");
+      const args = process.argv.slice(2);
+      const flag = (name) => {
+        const idx = args.indexOf(name);
+        return idx >= 0 ? args[idx + 1] : null;
+      };
+      const graphPath = flag("--graph");
+      const secretsPath = flag("--secrets");
+      const secretsMode = secretsPath ? (fs.statSync(secretsPath).mode & 0o777) : null;
+      fs.writeFileSync(${JSON.stringify(captureFile)}, JSON.stringify({
+        args,
+        graphPath,
+        secretsPath,
+        secretsMode,
+        graph: JSON.parse(fs.readFileSync(graphPath, "utf8")),
+        secrets: JSON.parse(fs.readFileSync(secretsPath, "utf8")),
+        envGuest: process.env.NODETOOL_GUEST_BUNDLE
+      }));
+      process.stderr.write("INFO | graph-runner | run 1 completed in 1.2 ms\\n");
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "running", job_id: "job-1" }) + "\\n");
+      process.stdout.write('{"type":"output_update","node_id":"o1","output_name":"greeting",');
+      setTimeout(() => {
+        process.stdout.write('"value":"hi","output_type":"str","metadata":{}}\\n');
+        process.stdout.write(JSON.stringify({ type: "job_update", status: "completed", job_id: "job-1" }) + "\\n");
+        process.stdout.write(JSON.stringify({
+          type: "job_update",
+          status: "completed",
+          job_id: "job-1",
+          result: { outputs: { greeting: ["hi"] } }
+        }) + "\\n");
+      }, 15);
+    `);
+
+    const streamed: GraphRunnerMessage[] = [];
+    const stderrLines: string[] = [];
+    const result = await runGraph({
+      binary: runner,
+      graph: { nodes: [{ id: "o1", type: "nodetool.output.StringOutput" }], edges: [] },
+      params: { name: "world" },
+      triggerEvent: { node_id: "t1", payload: { x: 1 } },
+      jobId: "job-1",
+      workflowId: "wf-1",
+      noDaemon: true,
+      env: { PATH: process.env.PATH },
+      secrets: { OPENAI_API_KEY: "sk-test-secret" },
+      onMessage: (msg) => streamed.push(msg),
+      onStderrLine: (line) => stderrLines.push(line)
+    });
+
+    expect(result.status).toBe("completed");
+    expect(result.exitCode).toBe(0);
+    expect(result.error).toBeNull();
+    expect(result.outputs).toEqual({ greeting: ["hi"] });
+    expect(result.binary).toBe(runner);
+    expect(result.guestBundle).toBe(guest);
+    expect(streamed.map((m) => m.type)).toEqual([
+      "job_update",
+      "output_update",
+      "job_update",
+      "job_update"
+    ]);
+    expect(stderrLines).toEqual(["INFO | graph-runner | run 1 completed in 1.2 ms"]);
+
+    const captured = JSON.parse(await readFile(captureFile, "utf8")) as {
+      args: string[];
+      graphPath: string;
+      secretsPath: string;
+      secretsMode: number;
+      graph: Record<string, unknown>;
+      secrets: Record<string, string>;
+      envGuest: string;
+    };
+    expect(captured.graph).toEqual({
+      nodes: [{ id: "o1", type: "nodetool.output.StringOutput" }],
+      edges: []
+    });
+    expect(captured.secrets).toEqual({ OPENAI_API_KEY: "sk-test-secret" });
+    expect(captured.secretsMode).toBe(0o600);
+    expect(captured.args[captured.args.indexOf("--bundle") + 1]).toBe(guest);
+    expect(captured.envGuest).toBeUndefined();
+    expect(captured.args).toContain("--no-daemon");
+    expect(captured.args).toContain("--job-summary");
+
+    // Staged temp directory must be removed after completion.
+    expect(existsSync(captured.graphPath)).toBe(false);
+    expect(existsSync(captured.secretsPath)).toBe(false);
+    expect(existsSync(dirname(captured.graphPath))).toBe(false);
+  });
+
+  it("resolves workflow failures (exit 1) and rejects usage errors (exit 2)", async () => {
+    const failing = await createNodeStubRunner(`
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "failed", error: "bad input" }) + "\\n");
+      process.exit(1);
+    `);
+    const failedResult = await runGraph({
+      binary: failing.runner,
+      graph: { nodes: [], edges: [] }
+    });
+    expect(failedResult.status).toBe("failed");
+    expect(failedResult.exitCode).toBe(1);
+    expect(failedResult.error).toBe("bad input");
+
+    const usageErr = await createNodeStubRunner(`
+      process.stderr.write("error: unknown flag --bogus\\n");
+      process.exit(2);
+    `);
+    await expect(
+      runGraph({ binary: usageErr.runner, graph: { nodes: [], edges: [] } })
+    ).rejects.toMatchObject({
+      code: "usage_error",
+      exitCode: 2
+    });
+  });
+
+  it("supports AbortSignal cancellation, handle.cancel(), and timeoutMs with cleanup", async () => {
+    const markerDir = await makeTempDir("native-runtime-cancel-");
+    const pathLog = join(markerDir, "graph-path.txt");
+    const sleeper = await createNodeStubRunner(`
+      const fs = require("node:fs");
+      const idx = process.argv.indexOf("--graph");
+      if (idx >= 0) fs.writeFileSync(${JSON.stringify(pathLog)}, process.argv[idx + 1]);
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "running" }) + "\\n");
+      setInterval(() => {}, 1000);
+    `);
+
+    // 1. AbortSignal cancellation
+    const controller = new AbortController();
+    const abortRun = runGraph({
+      binary: sleeper.runner,
+      graph: { nodes: [], edges: [] },
+      signal: controller.signal,
+      onMessage: () => controller.abort()
+    });
+    await expect(abortRun).rejects.toMatchObject({ code: "cancelled" });
+    const stagedPath = (await readFile(pathLog, "utf8")).trim();
+    expect(existsSync(stagedPath)).toBe(false);
+
+    // 2. Explicit handle.cancel() resolves with status "cancelled"
+    let handleRef: Awaited<ReturnType<typeof startGraphRun>> | null = null;
+    handleRef = await startGraphRun({
+      binary: sleeper.runner,
+      graph: { nodes: [], edges: [] },
+      onMessage: () => {
+        void handleRef?.cancel();
+      }
+    });
+    const cancelledResult = await handleRef.result;
+    expect(cancelledResult.status).toBe("cancelled");
+
+    // 3. Timeout rejects with code "timeout"
+    await expect(
+      runGraph({
+        binary: sleeper.runner,
+        graph: { nodes: [], edges: [] },
+        timeoutMs: 80
+      })
+    ).rejects.toMatchObject({ code: "timeout" });
+  });
+
+  it("compiles guest bundles and benchmarks bundle load memory", async () => {
+    const outDir = await makeTempDir("native-runtime-compile-");
+    const outFile = join(outDir, "guest.bin");
+    const stub = await createNodeStubRunner(`
+      const fs = require("node:fs");
+      const cmd = process.argv[2];
+      if (cmd === "compile") {
+        const outIdx = process.argv.indexOf("--out");
+        const bundleIdx = process.argv.indexOf("--bundle");
+        const src = fs.readFileSync(process.argv[bundleIdx + 1], "utf8");
+        fs.writeFileSync(process.argv[outIdx + 1], "BYTECODE:" + src);
+        process.stderr.write("wrote bytecode\\n");
+        process.exit(0);
+      }
+      if (cmd === "run" && process.argv.includes("--bench-load")) {
+        process.stdout.write(JSON.stringify({ resident_bytes: 12345678, peak_resident_bytes: 23456789 }) + "\\n");
+        process.exit(0);
+      }
+      process.exit(2);
+    `);
+
+    const compiled = await compileGuestBundle({
+      binary: stub.runner,
+      outPath: outFile
+    });
+    expect(compiled.binary).toBe(stub.runner);
+    expect(compiled.bundlePath).toBe(stub.guest);
+    expect(compiled.outPath).toBe(outFile);
+    expect(compiled.stderr).toContain("wrote bytecode");
+    expect((await stat(outFile)).size).toBeGreaterThan(0);
+
+    const bench = await benchGraphRunnerLoad({
+      binary: stub.runner,
+      gpu: false
+    });
+    expect(bench).toMatchObject({
+      residentBytes: 12345678,
+      peakResidentBytes: 23456789,
+      binary: stub.runner,
+      guestBundle: stub.guest
+    });
+  });
+
+  it("rejects compile_failed and malformed bench-load output", async () => {
+    const badStub = await createNodeStubRunner(`
+      const cmd = process.argv[2];
+      if (cmd === "compile") {
+        process.stderr.write("compile failed: syntax error\\n");
+        process.exit(1);
+      }
+      process.stdout.write('{"unexpected":true}\\n');
+      process.exit(0);
+    `);
+
+    await expect(
+      compileGuestBundle({ binary: badStub.runner, outPath: "/tmp/out.bin" })
+    ).rejects.toMatchObject({ code: "compile_failed", exitCode: 1 });
+
+    await expect(
+      benchGraphRunnerLoad({ binary: badStub.runner })
+    ).rejects.toMatchObject({ code: "protocol_error" });
+  });
+
+  it("CA3/OP4: passes sidecarToken via NODETOOL_SIDECAR_TOKEN env and excludes it from argv and handle.args", async () => {
+    const captureDir = await makeTempDir("native-runtime-sidecar-");
+    const captureFile = join(captureDir, "captured.json");
+    const stub = await createNodeStubRunner(`
+      const fs = require("node:fs");
+      fs.writeFileSync(${JSON.stringify(captureFile)}, JSON.stringify({
+        args: process.argv.slice(2),
+        token: process.env.NODETOOL_SIDECAR_TOKEN ?? null
+      }));
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "completed" }) + "\\n");
+    `);
+
+    const handle = await startGraphRun({
+      binary: stub.runner,
+      graph: { nodes: [], edges: [] },
+      sidecarUrl: "http://127.0.0.1:9999",
+      sidecarToken: "super-secret-sidecar-token",
+      noDaemon: true,
+      env: { PATH: process.env.PATH }
+    });
+    expect(handle.args).not.toContain("--sidecar-token");
+    expect(handle.args).not.toContain("super-secret-sidecar-token");
+    await handle.result;
+
+    const captured = JSON.parse(await readFile(captureFile, "utf8")) as {
+      args: string[];
+      token: string | null;
+    };
+    expect(captured.args).not.toContain("--sidecar-token");
+    expect(captured.args).not.toContain("super-secret-sidecar-token");
+    expect(captured.token).toBe("super-secret-sidecar-token");
+  });
+
+  it("CA6: discovers NODETOOL_DAEMON_PATH in default daemon mode, preserves explicit env override, and omits when noDaemon", async () => {
+    const captureDir = await makeTempDir("native-runtime-daemon-env-");
+    const captureFile = join(captureDir, "captured.json");
+    const stub = await createNodeStubRunner(`
+      const fs = require("node:fs");
+      fs.writeFileSync(${JSON.stringify(captureFile)}, JSON.stringify({
+        daemonPath: process.env.NODETOOL_DAEMON_PATH ?? null
+      }));
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "completed" }) + "\\n");
+    `);
+
+    const daemonPkgDir = `/opt/@nodetool-ai/daemon-${process.platform}-${process.arch}`;
+    const daemonExe = process.platform === "win32" ? "nodetool-daemon.exe" : "nodetool-daemon";
+    const daemonBin = join(daemonPkgDir, "bin", daemonExe);
+    const locatorOptions = {
+      platform: process.platform,
+      arch: process.arch,
+      execPath: "/usr/bin/node",
+      exists: (p: string) => p === daemonBin || p === stub.guest,
+      resolvePackageDir: (name: string) =>
+        name === `@nodetool-ai/daemon-${process.platform}-${process.arch}` ? daemonPkgDir : null
+    };
+
+    // 1. Default daemon mode injects discovered NODETOOL_DAEMON_PATH
+    await runGraph({
+      binary: stub.runner,
+      graph: { nodes: [], edges: [] },
+      env: { PATH: process.env.PATH },
+      locatorOptions
+    });
+    expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({ daemonPath: daemonBin });
+
+    // 2. Explicit env NODETOOL_DAEMON_PATH is preserved
+    await runGraph({
+      binary: stub.runner,
+      graph: { nodes: [], edges: [] },
+      env: { PATH: process.env.PATH, NODETOOL_DAEMON_PATH: "/explicit/nodetool-daemon" },
+      locatorOptions
+    });
+    expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({
+      daemonPath: "/explicit/nodetool-daemon"
+    });
+
+    // 3. noDaemon omits NODETOOL_DAEMON_PATH injection
+    await runGraph({
+      binary: stub.runner,
+      graph: { nodes: [], edges: [] },
+      noDaemon: true,
+      env: { PATH: process.env.PATH },
+      locatorOptions
+    });
+    expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({ daemonPath: null });
+
+    // 4. Co-located daemon beside the runner is left to native discovery
+    const colocatedDaemon = join(dirname(stub.runner), daemonExe);
+    await runGraph({
+      binary: stub.runner,
+      graph: { nodes: [], edges: [] },
+      env: { PATH: process.env.PATH },
+      locatorOptions: {
+        ...locatorOptions,
+        exists: (p: string) => p === daemonBin || p === colocatedDaemon || p === stub.guest
+      }
+    });
+    expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({ daemonPath: null });
+
+    // 5. modelsDb and NODETOOL_DAEMON=0 omit NODETOOL_DAEMON_PATH injection
+    await runGraph({
+      binary: stub.runner,
+      graph: { nodes: [], edges: [] },
+      sqliteDir: "/tmp/sqlite",
+      modelsDb: "models.sqlite3",
+      env: { PATH: process.env.PATH },
+      locatorOptions
+    });
+    expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({ daemonPath: null });
+
+    await runGraph({
+      binary: stub.runner,
+      graph: { nodes: [], edges: [] },
+      env: { PATH: process.env.PATH, NODETOOL_DAEMON: "0" },
+      locatorOptions
+    });
+    expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({ daemonPath: null });
+  });
+
+  it("CA14: catches throwing onStderrLine in compileGuestBundle and benchGraphRunnerLoad for terminated and unterminated lines", async () => {
+    const lineStub = await createNodeStubRunner(`
+      const mode = process.env.TEST_STDERR_MODE;
+      if (mode === "terminated") {
+        process.stderr.write("first line\\n");
+        setInterval(() => {}, 1000);
+      } else {
+        process.stderr.write("unterminated final line");
+        process.exit(0);
+      }
+    `);
+
+    const outDir = await makeTempDir("native-runtime-ca14-");
+    const outFile = join(outDir, "guest.bin");
+
+    for (const mode of ["terminated", "unterminated"] as const) {
+      await expect(
+        compileGuestBundle({
+          binary: lineStub.runner,
+          outPath: outFile,
+          env: { ...process.env, TEST_STDERR_MODE: mode },
+          timeoutMs: 2_000,
+          killGraceMs: 100,
+          onStderrLine: (line) => {
+            throw new Error(`boom:${mode}:${line}`);
+          }
+        })
+      ).rejects.toMatchObject({
+        code: "protocol_error",
+        message: expect.stringContaining(`boom:${mode}:`)
+      });
+
+      await expect(
+        benchGraphRunnerLoad({
+          binary: lineStub.runner,
+          env: { ...process.env, TEST_STDERR_MODE: mode },
+          timeoutMs: 2_000,
+          killGraceMs: 100,
+          onStderrLine: (line) => {
+            throw new Error(`bench-boom:${mode}:${line}`);
+          }
+        })
+      ).rejects.toMatchObject({
+        code: "protocol_error",
+        message: expect.stringContaining(`bench-boom:${mode}:`)
+      });
+    }
+  });
+
+  it("OP20: caps retained stderr to the tail and skips retaining messages when retainMessages is false", async () => {
+    const stub = await createNodeStubRunner(`
+      process.stderr.write("HEAD-" + "x".repeat(200) + "-TAIL");
+      for (let i = 0; i < 5; i++) {
+        process.stdout.write(JSON.stringify({ type: "node_progress", node_id: "n1", progress: i, total: 5 }) + "\\n");
+      }
+      process.stdout.write(JSON.stringify({
+        type: "job_update",
+        status: "completed",
+        result: { outputs: { out: ["ok"] } }
+      }) + "\\n");
+    `);
+
+    const seen: GraphRunnerMessage[] = [];
+    const result = await runGraph({
+      binary: stub.runner,
+      graph: { nodes: [], edges: [] },
+      noDaemon: true,
+      maxStderrBytes: 64,
+      retainMessages: false,
+      onMessage: (msg) => seen.push(msg)
+    });
+
+    expect(Buffer.byteLength(result.stderr, "utf8")).toBeLessThanOrEqual(64);
+    expect(result.stderr.endsWith("-TAIL")).toBe(true);
+    expect(result.stderr).not.toContain("HEAD-");
+    expect(result.messages).toEqual([]);
+    expect(seen).toHaveLength(6);
+    expect(result.status).toBe("completed");
+    expect(result.outputs).toEqual({ out: ["ok"] });
+
+    // Invalid negative maxStderrBytes fails fast
+    await expect(
+      runGraph({
+        binary: stub.runner,
+        graph: { nodes: [], edges: [] },
+        noDaemon: true,
+        maxStderrBytes: -1
+      })
+    ).rejects.toMatchObject({ code: "invalid_options" });
+  });
+
+  it("CA2-7: injects NODETOOL_GRAPH_RUNNER_PATH in default daemon mode when no co-located daemon sits beside runner", async () => {
+    const captureDir = await makeTempDir("native-runtime-ca2-7-");
+    const captureFile = join(captureDir, "captured.json");
+    const stub = await createNodeStubRunner(`
+      const fs = require("node:fs");
+      fs.writeFileSync(${JSON.stringify(captureFile)}, JSON.stringify({
+        daemonPath: process.env.NODETOOL_DAEMON_PATH ?? null,
+        runnerPath: process.env.NODETOOL_GRAPH_RUNNER_PATH ?? null,
+        guestBundle: process.env.NODETOOL_GUEST_BUNDLE ?? null
+      }));
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "completed" }) + "\\n");
+    `);
+
+    const hostPkgDir = "/opt/@nodetool-ai/native-runtime";
+    const hostGuest = join(hostPkgDir, "modules", "guest.js");
+    const daemonPkgDir = `/opt/@nodetool-ai/daemon-${process.platform}-${process.arch}`;
+    const daemonExe = process.platform === "win32" ? "nodetool-daemon.exe" : "nodetool-daemon";
+    const daemonBin = join(daemonPkgDir, "bin", daemonExe);
+    const locatorOptions = {
+      platform: process.platform,
+      arch: process.arch,
+      execPath: "/usr/bin/node",
+      packageRoot: hostPkgDir,
+      exists: (p: string) => p === daemonBin || p === stub.runner || p === hostGuest,
+      resolvePackageDir: (name: string) => {
+        if (name === `@nodetool-ai/daemon-${process.platform}-${process.arch}`) {
+          return daemonPkgDir;
+        }
+        if (name === `@nodetool-ai/native-runtime-${process.platform}-${process.arch}`) {
+          return stub.dir;
+        }
+        return null;
+      }
+    };
+
+    // 1. Default daemon mode injects package-discovered NODETOOL_GRAPH_RUNNER_PATH alongside NODETOOL_DAEMON_PATH
+    await runGraph({
+      graph: { nodes: [], edges: [] },
+      env: { PATH: process.env.PATH },
+      locatorOptions
+    });
+    expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({
+      daemonPath: daemonBin,
+      runnerPath: stub.runner,
+      guestBundle: hostGuest
+    });
+
+    // 2. Preserves explicit NODETOOL_GRAPH_RUNNER_PATH in child env
+    await runGraph({
+      binary: stub.runner,
+      graph: { nodes: [], edges: [] },
+      env: { PATH: process.env.PATH, NODETOOL_GRAPH_RUNNER_PATH: "/explicit/runner" },
+      locatorOptions
+    });
+    expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({
+      daemonPath: daemonBin,
+      runnerPath: "/explicit/runner",
+      guestBundle: hostGuest
+    });
+
+    // 3. Co-located daemon beside the runner skips NODETOOL_GRAPH_RUNNER_PATH injection
+    const colocatedDaemon = join(dirname(stub.runner), daemonExe);
+    await runGraph({
+      graph: { nodes: [], edges: [] },
+      env: { PATH: process.env.PATH },
+      locatorOptions: {
+        ...locatorOptions,
+        exists: (p: string) =>
+          p === daemonBin || p === colocatedDaemon || p === stub.runner || p === hostGuest
+      }
+    });
+    expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({
+      daemonPath: null,
+      runnerPath: null,
+      guestBundle: hostGuest
+    });
+
+    // 4. noDaemon skips NODETOOL_GRAPH_RUNNER_PATH injection
+    await runGraph({
+      graph: { nodes: [], edges: [] },
+      noDaemon: true,
+      env: { PATH: process.env.PATH },
+      locatorOptions
+    });
+    expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({
+      daemonPath: null,
+      runnerPath: null,
+      guestBundle: hostGuest
+    });
+  });
+
+  it("CA2-11: uses one effective environment across argv, childEnv, and handle metadata when parent and options.env conflict", async () => {
+    const captureDir = await makeTempDir("native-runtime-ca2-11-");
+    const captureFile = join(captureDir, "captured.json");
+    const stub = await createNodeStubRunner(`
+      const fs = require("node:fs");
+      const args = process.argv.slice(2);
+      const bundleIdx = args.indexOf("--bundle");
+      fs.writeFileSync(${JSON.stringify(captureFile)}, JSON.stringify({
+        bundleArg: bundleIdx >= 0 ? args[bundleIdx + 1] : null,
+        envGuest: process.env.NODETOOL_GUEST_BUNDLE ?? null
+      }));
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "completed" }) + "\\n");
+    `);
+
+    const parentGuest = join(captureDir, "parent-guest.js");
+    const callerGuest = join(captureDir, "caller-guest.js");
+    const locatorGuest = join(captureDir, "locator-guest.js");
+    await writeFile(parentGuest, "// parent\n", "utf8");
+    await writeFile(callerGuest, "// caller\n", "utf8");
+    await writeFile(locatorGuest, "// locator\n", "utf8");
+
+    const prevGuestEnv = process.env.NODETOOL_GUEST_BUNDLE;
+    process.env.NODETOOL_GUEST_BUNDLE = parentGuest;
+    try {
+      // 1. Conflicting parent process.env vs options.env: options.env wins everywhere
+      const handle1 = await startGraphRun({
+        binary: stub.runner,
+        graph: { nodes: [], edges: [] },
+        noDaemon: true,
+        env: { PATH: process.env.PATH, NODETOOL_GUEST_BUNDLE: callerGuest }
+      });
+      const res1 = await handle1.result;
+      const cap1 = JSON.parse(await readFile(captureFile, "utf8")) as {
+        bundleArg: string | null;
+        envGuest: string | null;
+      };
+      expect(handle1.guestBundle).toBe(callerGuest);
+      expect(res1.guestBundle).toBe(callerGuest);
+      expect(cap1.bundleArg).toBe(callerGuest);
+      expect(cap1.envGuest).toBe(callerGuest);
+
+      // 2. Explicit locatorOptions.env takes precedence over options.env and parent env everywhere
+      const handle2 = await startGraphRun({
+        binary: stub.runner,
+        graph: { nodes: [], edges: [] },
+        noDaemon: true,
+        env: { PATH: process.env.PATH, NODETOOL_GUEST_BUNDLE: callerGuest },
+        locatorOptions: { env: { NODETOOL_GUEST_BUNDLE: locatorGuest } }
+      });
+      const res2 = await handle2.result;
+      const cap2 = JSON.parse(await readFile(captureFile, "utf8")) as {
+        bundleArg: string | null;
+        envGuest: string | null;
+      };
+      expect(handle2.guestBundle).toBe(locatorGuest);
+      expect(res2.guestBundle).toBe(locatorGuest);
+      expect(cap2.bundleArg).toBe(locatorGuest);
+      expect(cap2.envGuest).toBe(locatorGuest);
+
+      // 3. NODETOOL_GUEST_BUNDLE supplied solely via options.env succeeds when no default bundle exists
+      delete process.env.NODETOOL_GUEST_BUNDLE;
+      const bareDir = await makeTempDir("native-runtime-ca2-11-bare-");
+      const bareRunner = join(bareDir, "nodetool-graph-runner");
+      await writeFile(
+        bareRunner,
+        `#!${process.execPath}\nconst fs = require("node:fs");\nconst args = process.argv.slice(2);\nconst i = args.indexOf("--bundle");\nfs.writeFileSync(${JSON.stringify(captureFile)}, JSON.stringify({ bundleArg: i >= 0 ? args[i + 1] : null, envGuest: process.env.NODETOOL_GUEST_BUNDLE ?? null }));\nprocess.stdout.write(JSON.stringify({ type: "job_update", status: "completed" }) + "\\n");\n`,
+        { encoding: "utf8", mode: 0o755 }
+      );
+      await chmod(bareRunner, 0o755);
+
+      const handle3 = await startGraphRun({
+        binary: bareRunner,
+        graph: { nodes: [], edges: [] },
+        noDaemon: true,
+        env: { PATH: process.env.PATH, NODETOOL_GUEST_BUNDLE: callerGuest },
+        locatorOptions: {
+          packageRoot: "/missing-host",
+          execPath: "/missing-node/node",
+          resolvePackageDir: () => null
+        }
+      });
+      const res3 = await handle3.result;
+      const cap3 = JSON.parse(await readFile(captureFile, "utf8")) as {
+        bundleArg: string | null;
+        envGuest: string | null;
+      };
+      expect(handle3.guestBundle).toBe(callerGuest);
+      expect(res3.guestBundle).toBe(callerGuest);
+      expect(cap3.bundleArg).toBe(callerGuest);
+      expect(cap3.envGuest).toBe(callerGuest);
+    } finally {
+      if (prevGuestEnv === undefined) {
+        delete process.env.NODETOOL_GUEST_BUNDLE;
+      } else {
+        process.env.NODETOOL_GUEST_BUNDLE = prevGuestEnv;
+      }
+    }
+  });
+
+  it("SOL2-5: handles large unterminated stderr without callback and bounds unterminated stderr lines with callback", async () => {
+    const noCbStub = await createNodeStubRunner(`
+      const chunk = "a".repeat(32 * 1024);
+      for (let i = 0; i < 32; i++) {
+        process.stderr.write(chunk);
+      }
+      process.stderr.write("-END");
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "completed" }) + "\\n");
+    `);
+
+    const noCbResult = await runGraph({
+      binary: noCbStub.runner,
+      graph: { nodes: [], edges: [] },
+      noDaemon: true,
+      maxStderrBytes: 64
+    });
+    expect(noCbResult.status).toBe("completed");
+    expect(Buffer.byteLength(noCbResult.stderr, "utf8")).toBeLessThanOrEqual(64);
+    expect(noCbResult.stderr.endsWith("-END")).toBe(true);
+
+    const cbStub = await createNodeStubRunner(`
+      process.stderr.write("FIRST-" + "z".repeat(4096) + "\\n");
+      process.stderr.write("short-after\\n");
+      process.stderr.write("UNTERM-" + "q".repeat(4096));
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "completed" }) + "\\n");
+    `);
+
+    const lines: string[] = [];
+    const cbResult = await runGraph({
+      binary: cbStub.runner,
+      graph: { nodes: [], edges: [] },
+      noDaemon: true,
+      maxStderrBytes: 64,
+      onStderrLine: (line) => lines.push(line)
+    });
+    expect(cbResult.status).toBe("completed");
+    expect(lines).toHaveLength(3);
+    expect(Buffer.byteLength(lines[0], "utf8")).toBeLessThanOrEqual(64);
+    expect(lines[0].startsWith("FIRST-")).toBe(true);
+    expect(lines[1]).toBe("short-after");
+    expect(Buffer.byteLength(lines[2], "utf8")).toBeLessThanOrEqual(64);
+    expect(lines[2].startsWith("UNTERM-")).toBe(true);
+  });
+
+  it("SOL2-10: handles throw null and throw Object.create(null) in stream callbacks without losing or crashing on close", async () => {
+    const stub = await createNodeStubRunner(`
+      process.stderr.write("stderr-line\\n");
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "completed" }) + "\\n");
+    `);
+
+    // 1. runGraph onMessage: throw null
+    await expect(
+      runGraph({
+        binary: stub.runner,
+        graph: { nodes: [], edges: [] },
+        noDaemon: true,
+        timeoutMs: 2_000,
+        killGraceMs: 100,
+        onMessage: () => {
+          throw null;
+        }
+      })
+    ).rejects.toMatchObject({
+      code: "protocol_error",
+      message: expect.stringContaining("null")
+    });
+
+    // 2. runGraph onStderrLine: throw Object.create(null)
+    await expect(
+      runGraph({
+        binary: stub.runner,
+        graph: { nodes: [], edges: [] },
+        noDaemon: true,
+        timeoutMs: 2_000,
+        killGraceMs: 100,
+        onStderrLine: () => {
+          throw Object.create(null);
+        }
+      })
+    ).rejects.toMatchObject({
+      code: "protocol_error",
+      message: expect.stringContaining("Stream callback failed:")
+    });
+
+    // 3. compileGuestBundle (runSimpleCommand) onStderrLine: throw null and throw Object.create(null)
+    const outDir = await makeTempDir("native-runtime-sol2-10-");
+    const outFile = join(outDir, "guest.bin");
+    await expect(
+      compileGuestBundle({
+        binary: stub.runner,
+        outPath: outFile,
+        timeoutMs: 2_000,
+        killGraceMs: 100,
+        onStderrLine: () => {
+          throw null;
+        }
+      })
+    ).rejects.toMatchObject({
+      code: "protocol_error",
+      message: expect.stringContaining("null")
+    });
+
+    await expect(
+      compileGuestBundle({
+        binary: stub.runner,
+        outPath: outFile,
+        timeoutMs: 2_000,
+        killGraceMs: 100,
+        onStderrLine: () => {
+          throw Object.create(null);
+        }
+      })
+    ).rejects.toMatchObject({
+      code: "protocol_error",
+      message: expect.stringContaining("Stream callback failed:")
+    });
+
+    // 4. benchGraphRunnerLoad onStderrLine: throw null and throw hostile Symbol.toPrimitive
+    await expect(
+      benchGraphRunnerLoad({
+        binary: stub.runner,
+        timeoutMs: 2_000,
+        killGraceMs: 100,
+        onStderrLine: () => {
+          throw null;
+        }
+      })
+    ).rejects.toMatchObject({
+      code: "protocol_error",
+      message: expect.stringContaining("null")
+    });
+
+    await expect(
+      benchGraphRunnerLoad({
+        binary: stub.runner,
+        timeoutMs: 2_000,
+        killGraceMs: 100,
+        onStderrLine: () => {
+          throw {
+            [Symbol.toPrimitive]() {
+              throw new Error("cannot stringify");
+            }
+          };
+        }
+      })
+    ).rejects.toMatchObject({
+      code: "protocol_error",
+      message: expect.stringContaining("Stream callback failed:")
+    });
+  });
+
+  it("OP56-16: does not leak one-shot custom binary or guestBundle into daemon child env while preserving --bundle and defaults", async () => {
+    const captureDir = await makeTempDir("native-runtime-op56-16-");
+    const captureFile = join(captureDir, "captured.json");
+    const stub = await createNodeStubRunner(`
+      const fs = require("node:fs");
+      const args = process.argv.slice(2);
+      const bundleIdx = args.indexOf("--bundle");
+      fs.writeFileSync(${JSON.stringify(captureFile)}, JSON.stringify({
+        bundleArg: bundleIdx >= 0 ? args[bundleIdx + 1] : null,
+        daemonPath: process.env.NODETOOL_DAEMON_PATH ?? null,
+        runnerPath: process.env.NODETOOL_GRAPH_RUNNER_PATH ?? null,
+        guestBundle: process.env.NODETOOL_GUEST_BUNDLE ?? null
+      }));
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "completed" }) + "\\n");
+    `);
+
+    const customGuest = join(captureDir, "one-shot-guest.js");
+    await writeFile(customGuest, "// one-shot custom guest\n", "utf8");
+
+    const daemonPkgDir = `/opt/@nodetool-ai/daemon-${process.platform}-${process.arch}`;
+    const daemonExe = process.platform === "win32" ? "nodetool-daemon.exe" : "nodetool-daemon";
+    const daemonBin = join(daemonPkgDir, "bin", daemonExe);
+    const runtimePkgDir = `/opt/@nodetool-ai/native-runtime-${process.platform}-${process.arch}`;
+    const runnerExe = process.platform === "win32" ? "nodetool-graph-runner.exe" : "nodetool-graph-runner";
+    const defaultRunnerBin = join(runtimePkgDir, "bin", runnerExe);
+    const defaultHostDir = "/opt/@nodetool-ai/native-runtime";
+    const defaultGuest = join(defaultHostDir, "modules", "guest.js");
+
+    const noDefaultsLocator = {
+      platform: process.platform,
+      arch: process.arch,
+      execPath: "/missing-node/node",
+      packageRoot: "/missing-host",
+      exists: (p: string) => p === daemonBin || p === stub.guest || p === customGuest,
+      resolvePackageDir: (name: string) =>
+        name === `@nodetool-ai/daemon-${process.platform}-${process.arch}` ? daemonPkgDir : null
+    };
+
+    // 1. Custom binary + custom guestBundle with no installed defaults: --bundle passed, env not polluted
+    const handle1 = await startGraphRun({
+      binary: stub.runner,
+      guestBundle: customGuest,
+      graph: { nodes: [], edges: [] },
+      env: { PATH: process.env.PATH },
+      locatorOptions: noDefaultsLocator
+    });
+    expect(handle1.binary).toBe(stub.runner);
+    expect(handle1.guestBundle).toBe(customGuest);
+    await handle1.result;
+    expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({
+      bundleArg: customGuest,
+      daemonPath: daemonBin,
+      runnerPath: null,
+      guestBundle: null
+    });
+
+    // 2. Custom binary only (adjacent guest.js): neither custom binary nor adjacent guest leaks into daemon env
+    await runGraph({
+      binary: stub.runner,
+      graph: { nodes: [], edges: [] },
+      env: { PATH: process.env.PATH },
+      locatorOptions: noDefaultsLocator
+    });
+    expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({
+      bundleArg: stub.guest,
+      daemonPath: daemonBin,
+      runnerPath: null,
+      guestBundle: null
+    });
+
+    // 3. Custom binary + custom guestBundle when standard installed package defaults exist:
+    // argv gets custom guest, daemon env gets standard installed defaults (never custom overrides)
+    const withDefaultsLocator = {
+      platform: process.platform,
+      arch: process.arch,
+      execPath: "/missing-node/node",
+      packageRoot: defaultHostDir,
+      exists: (p: string) =>
+        p === daemonBin ||
+        p === defaultRunnerBin ||
+        p === defaultGuest ||
+        p === stub.guest ||
+        p === customGuest,
+      resolvePackageDir: (name: string) => {
+        if (name === `@nodetool-ai/daemon-${process.platform}-${process.arch}`) {
+          return daemonPkgDir;
+        }
+        if (name === `@nodetool-ai/native-runtime-${process.platform}-${process.arch}`) {
+          return runtimePkgDir;
+        }
+        return null;
+      }
+    };
+    await runGraph({
+      binary: stub.runner,
+      guestBundle: customGuest,
+      graph: { nodes: [], edges: [] },
+      env: { PATH: process.env.PATH },
+      locatorOptions: withDefaultsLocator
+    });
+    expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({
+      bundleArg: customGuest,
+      daemonPath: daemonBin,
+      runnerPath: defaultRunnerBin,
+      guestBundle: defaultGuest
+    });
+
+    // 4. Custom binary + custom guestBundle with explicit options.env overrides:
+    // argv gets custom guest, child env preserves explicit options.env values
+    await runGraph({
+      binary: stub.runner,
+      guestBundle: customGuest,
+      graph: { nodes: [], edges: [] },
+      env: {
+        PATH: process.env.PATH,
+        NODETOOL_GRAPH_RUNNER_PATH: "/explicit/env-runner",
+        NODETOOL_GUEST_BUNDLE: "/explicit/env-guest.js"
+      },
+      locatorOptions: noDefaultsLocator
+    });
+    expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({
+      bundleArg: customGuest,
+      daemonPath: daemonBin,
+      runnerPath: "/explicit/env-runner",
+      guestBundle: "/explicit/env-guest.js"
+    });
+  });
+});

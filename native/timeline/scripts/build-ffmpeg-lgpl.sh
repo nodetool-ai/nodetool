@@ -18,25 +18,46 @@ sha256=b2751fccb6cc4c77708113cd78b561059b6fa904b24162fa0be2d60273d27b8e
 root=build-ffmpeg-lgpl
 prefix="$PWD/$root/install"
 [[ "${1:-}" == "--force" ]] && rm -rf "$root"
+macos_target="${MACOSX_DEPLOYMENT_TARGET:-14.0}"
 export_codecs_configured() {
+    [[ -f "$root/configure.log" ]] || return 1
     local codec
-    for codec in libmp3lame libopenh264 libopus libvpx; do
+    for codec in libmp3lame libopus libvpx; do
         grep -qw "$codec" "$root/configure.log" || return 1
     done
+    ! grep -qw libopenh264 "$root/configure.log" || return 1
+    ! grep -qE -- '--enable-(gpl|nonfree|libopenh264)' "$root/configure.log" || return 1
+    if [[ "$(uname -s)" == "Darwin" ]]; then
+        grep -qE -- "-mmacosx-version-min=${macos_target//./\\.}([[:space:]]|\$)" "$root/configure.log" || return 1
+    fi
 }
-if [[ -f "$prefix/lib/pkgconfig/libavcodec.pc" && -x "$prefix/bin/ffmpeg" ]] && export_codecs_configured; then
+print_failure_logs() {
+    if [[ -f "$root/obj/ffbuild/config.log" ]]; then
+        echo "--- tail of $root/obj/ffbuild/config.log ---" >&2
+        tail -n 100 "$root/obj/ffbuild/config.log" >&2 || true
+    fi
+    if [[ -f "$root/make.log" ]]; then
+        echo "--- tail of $root/make.log ---" >&2
+        tail -n 100 "$root/make.log" >&2 || true
+    fi
+}
+if [[ -f "$prefix/lib/pkgconfig/libavcodec.pc" && ( -x "$prefix/bin/ffmpeg" || -x "$prefix/bin/ffmpeg.exe" ) ]] && export_codecs_configured; then
     echo "kept $prefix"
     exit 0
 fi
 mkdir -p "$root/src" "$root/obj"
-pkg-config --exists lame openh264 opus vpx || {
-    echo "error: export needs LAME, OpenH264, Opus and libvpx development packages" >&2
+pkg-config --exists opus vpx || {
+    echo "error: export needs Opus and libvpx development packages" >&2
     exit 1
 }
-# LAME's pkg-config flags name include/lame, while FFmpeg includes lame/lame.h.
-# Its parent is not a default compiler include directory on Homebrew.
-codec_cflags="$(pkg-config --cflags lame openh264 opus vpx) -I$(pkg-config --variable=includedir lame)"
-codec_ldflags=$(pkg-config --libs-only-L lame openh264 opus vpx)
+codec_cflags="$(pkg-config --cflags opus vpx)"
+codec_ldflags="$(pkg-config --libs-only-L opus vpx)"
+if pkg-config --exists lame; then
+    # LAME's pkg-config flags name include/lame, while FFmpeg includes lame/lame.h.
+    # Its parent is not a default compiler include directory on Homebrew.
+    codec_cflags="$codec_cflags $(pkg-config --cflags lame) -I$(pkg-config --variable=includedir lame)"
+    codec_ldflags="$codec_ldflags $(pkg-config --libs-only-L lame)"
+fi
 tarball="$root/ffmpeg-$version.tar.xz"
 # ffmpeg.org goes down at times. The checksum below holds for either source.
 sources=(
@@ -54,27 +75,116 @@ if [[ ! -f "$tarball" ]]; then
     done
     [[ -f "$tarball" ]] || { echo "error: no FFmpeg source could be downloaded" >&2; exit 1; }
 fi
-echo "$sha256  $tarball" | shasum -a 256 -c -
+if command -v sha256sum >/dev/null 2>&1; then
+    echo "$sha256  $tarball" | sha256sum -c -
+else
+    echo "$sha256  $tarball" | shasum -a 256 -c -
+fi
 tar xf "$tarball" -C "$root/src"
+prefix_arg="$prefix"
 case "$(uname -s)" in
-    Darwin) platform=(--enable-videotoolbox --enable-audiotoolbox --install-name-dir=@rpath) ;;
-    Linux) platform=(--enable-vaapi) ;;  # the app imports VAAPI frames itself (VulkanInterop)
+    Darwin)
+        export MACOSX_DEPLOYMENT_TARGET="$macos_target"
+        codec_cflags="$codec_cflags -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
+        codec_ldflags="$codec_ldflags -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
+        platform=(
+            --enable-videotoolbox --enable-audiotoolbox --install-name-dir=@rpath
+            --disable-xlib --disable-libxcb --disable-sdl2
+            "--extra-objcflags=-mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
+        )
+        ;;
+    Linux)
+        if [[ "${FFMPEG_DISABLE_VAAPI:-0}" == "1" ]]; then
+            platform=(--disable-vaapi)
+        else
+            platform=(--enable-vaapi)  # the app imports VAAPI frames itself (VulkanInterop)
+        fi
+        ;;
+    MINGW*|MSYS*|CYGWIN*)
+        command -v cl >/dev/null 2>&1 || {
+            echo "error: MSVC cl not found on PATH" >&2
+            exit 1
+        }
+        prefix_arg="$(cygpath -m "$prefix")"
+        if [[ -n "${FFMPEG_VCPKG_ROOT:-}" ]]; then
+            vcpkg_unix="$(cygpath -u "$FFMPEG_VCPKG_ROOT")"
+            vcpkg_win="$(cygpath -m "$FFMPEG_VCPKG_ROOT")"
+            codec_cflags="$codec_cflags -I$vcpkg_win/include"
+            codec_ldflags="$codec_ldflags -LIBPATH:$vcpkg_win/lib"
+            # FFmpeg maps -lmp3lame to mp3lame.lib under MSVC, while vcpkg installs
+            # libmp3lame.lib (import library for libmp3lame.dll).
+            if [[ -f "$vcpkg_unix/lib/libmp3lame.lib" && ! -f "$vcpkg_unix/lib/mp3lame.lib" ]]; then
+                mkdir -p "$root/win-libs"
+                cp -f "$vcpkg_unix/lib/libmp3lame.lib" "$root/win-libs/mp3lame.lib"
+                codec_ldflags="$codec_ldflags -LIBPATH:$(cygpath -m "$PWD/$root/win-libs")"
+            fi
+        fi
+        codec_cflags="$codec_cflags -MD -DHAVE_UNISTD_H=0"
+        platform=(--toolchain=msvc --disable-d3d12va)
+        ;;
     *) platform=() ;;
 esac
+command -v nasm >/dev/null 2>&1 || {
+    echo "error: nasm not found on PATH" >&2
+    exit 1
+}
+rm -f "$root/make.log" "$root/install.log"
 (
     cd "$root/obj"
-    "../src/ffmpeg-$version/configure" --prefix="$prefix" --enable-shared --disable-static --disable-ffplay --disable-ffprobe \
-        --enable-libmp3lame --enable-libopenh264 --enable-libopus --enable-libvpx \
-        --disable-doc --disable-avdevice --disable-network --extra-cflags="$codec_cflags" --extra-ldflags="$codec_ldflags" "${platform[@]}" | tee ../configure.log
-)
+    configure_args=(
+        --prefix="$prefix_arg" --enable-shared --disable-static --disable-ffplay --disable-ffprobe
+        --enable-libmp3lame --enable-libopus --enable-libvpx
+        --disable-doc --disable-avdevice --disable-network
+        --extra-cflags="$codec_cflags" --extra-ldflags="$codec_ldflags"
+        "${platform[@]}"
+    )
+    {
+        printf '%s\n' "${configure_args[*]}"
+        "../src/ffmpeg-$version/configure" "${configure_args[@]}"
+    } | tee ../configure.log
+) || {
+    print_failure_logs
+    exit 1
+}
 grep -q "^License: LGPL version 2.1 or later" "$root/configure.log" || {
     echo "error: the FFmpeg configuration is not LGPL" >&2
     exit 1
 }
+! grep -qE -- '--enable-(gpl|nonfree|libopenh264)' "$root/configure.log" || {
+    echo "error: disallowed FFmpeg configure option present" >&2
+    exit 1
+}
 # Few jobs at low priority: other builds share the machine (NT_JOBS overrides).
-nice -n 10 make -C "$root/obj" -j"${NT_JOBS:-3}" > "$root/make.log"
-make -C "$root/obj" install > "$root/install.log"
-[[ -x "$prefix/bin/ffmpeg" ]] || {
+if command -v nice >/dev/null 2>&1; then
+    nice -n 10 make -C "$root/obj" -j"${NT_JOBS:-3}" > "$root/make.log" 2>&1
+else
+    make -C "$root/obj" -j"${NT_JOBS:-3}" > "$root/make.log" 2>&1
+fi || {
+    print_failure_logs
+    exit 1
+}
+make -C "$root/obj" install > "$root/install.log" 2>&1 || {
+    print_failure_logs
+    exit 1
+}
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+        # FFmpeg MSVC puts import .lib files in bin/; move them into lib/ to match
+        # libdir in the generated .pc files and normalize MSVC linker syntax for CMake.
+        mkdir -p "$prefix/lib"
+        for libfile in "$prefix"/bin/*.lib; do
+            [[ -f "$libfile" ]] && mv -f "$libfile" "$prefix/lib/"
+        done
+        for pcfile in "$prefix"/lib/pkgconfig/*.pc; do
+            [[ -f "$pcfile" ]] || continue
+            sed -i -E \
+                -e '/^Libs(\.private)?:/ s/-libpath:/-L/g' \
+                -e '/^Libs(\.private)?:/ s/ ([A-Za-z0-9_.-]+)\.lib/ -l\1/g' \
+                "$pcfile"
+        done
+        ;;
+esac
+[[ -x "$prefix/bin/ffmpeg" || -x "$prefix/bin/ffmpeg.exe" ]] || {
     echo "error: the FFmpeg install has no bin/ffmpeg helper" >&2
     exit 1
 }

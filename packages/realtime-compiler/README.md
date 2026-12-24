@@ -122,8 +122,14 @@ Build and test with `npm run build --workspace=packages/realtime-compiler` and
 `npm run test --workspace=packages/realtime-compiler`. Both prepare the schema
 asset from its canonical native source. The generated module is bundled for
 browser/QuickJS hosts and ships in the package, with no runtime filesystem import.
-Run `npm run test:native --workspace=packages/realtime-compiler -- <executable>`
-for snapshot-to-native-loader/render and WAV checks with a configured software GPU.
+Node callers can import `@nodetool-ai/realtime-compiler/native` for
+`realtimeBinary`, `runRealtimeOffline`, `checkRealtimePlan`, and
+`runRealtimeBench` without affecting the browser-safe root or `./browser-audio`
+entry points.
+Run `npm run test:native --workspace=packages/realtime-compiler -- [<executable>]`
+for snapshot-to-native-loader/render and WAV checks (resolving `<executable>`,
+`NODETOOL_REALTIME_PATH`, or `@nodetool-ai/daemon-<target>` via `realtimeBinary()`;
+pass `--audio-only` for non-GPU builds).
 
 A plan with one render output and audio outputs compiles each region on its own and
 merges the results. Following RT-F47, an analytic control that both regions read is

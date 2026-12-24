@@ -1,8 +1,9 @@
 name: Daemon packages
 
-# Builds the native nodetool-daemon for the npm packages
-# @nodetool-ai/daemon-<platform>-<arch> and starts each one through an
-# installed @nodetool-ai/daemon-client. publish.yaml publishes the artifacts.
+# Builds the native daemon bundle (`nodetool-daemon`, `nodetool-scheduler`,
+# `nodetool-migrate`, `nodetool-realtime`, and `nodetool-mcp-relay`) for the
+# npm packages @nodetool-ai/daemon-<platform>-<arch> and verifies them through
+# an installed @nodetool-ai/daemon-client. publish.yaml publishes the artifacts.
 #
 # Linux builds in the manylinux_2_28 image, so the daemon needs glibc 2.28, the
 # version the official Node.js builds need. A build on the runner itself would
@@ -23,10 +24,17 @@ on:
       - "packages/daemon-client/package.json"
       - "packages/daemon-client/platforms.json"
       - "packages/daemon-client/src/launch.ts"
+      - "packages/realtime-compiler/src/native.ts"
+      - "packages/cli-mcp/src/commands/timeline-relay.ts"
       - "native/daemon/licenses/**"
       - "native/datastore/migrate/build.mjs"
+      - "native/realtime/CMakeLists.txt"
+      - "native/mcp/CMakeLists.txt"
       - "scripts/release/daemon-notices.mjs"
       - "scripts/release/daemon-packages.mjs"
+      - "scripts/release/native-services.mjs"
+      - "scripts/release/native-service-notices.mjs"
+      - "scripts/release/stage-native-service.mjs"
       - "scripts/release/smoke-daemon-package.mjs"
 
 permissions:
@@ -143,15 +151,15 @@ jobs:
       - name: Build the TypeScript inputs
         run: npx turbo run build --filter=@nodetool-ai/models... --filter=@nodetool-ai/daemon-client
 
-      - name: Build, bundle and verify the daemon
+      - name: Build, bundle and verify the daemon family
         env:
           TARGET: ${{ matrix.target }}
-        run: node electron/scripts/build-daemon.mjs --arch "${TARGET#*-}" --verify --out "$PWD/.daemon-bundles/nodetool-daemon-$TARGET"
+        run: node scripts/release/stage-native-service.mjs --service daemon --arch "${TARGET#*-}" --verify --out "$PWD/.daemon-bundles/nodetool-daemon-$TARGET"
 
       - name: Write the third-party notices
         env:
           TARGET: ${{ matrix.target }}
-        run: node scripts/release/daemon-notices.mjs --target "$TARGET" --bundle ".daemon-bundles/nodetool-daemon-$TARGET"
+        run: node scripts/release/native-service-notices.mjs --service daemon --target "$TARGET" --bundle ".daemon-bundles/nodetool-daemon-$TARGET"
 
       - name: Write the npm package
         env:

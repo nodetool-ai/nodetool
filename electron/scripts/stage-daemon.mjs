@@ -22,12 +22,15 @@
  */
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ELECTRON_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const REPO_ROOT = path.dirname(ELECTRON_DIR);
 const DEFAULT_STAGE_DIR = path.join(ELECTRON_DIR, "daemon");
+export const STAGE_MARKER_FILE = ".nodetool-staged";
+const TRANSIENT_RENAME_ERRORS = new Set(["EPERM", "EBUSY", "EACCES"]);
 
 function exeName(base, platform) {
   return platform === "win32" ? `${base}.exe` : base;
@@ -126,20 +129,29 @@ export function isLinuxSystemLib(soname) {
 
 const WINDOWS_SYSTEM_DLLS = new Set([
   "advapi32.dll",
+  "authz.dll",
+  "avrt.dll",
   "bcrypt.dll",
   "bcryptprimitives.dll",
   "cfgmgr32.dll",
+  "combase.dll",
   "comctl32.dll",
   "comdlg32.dll",
   "crypt32.dll",
+  "d3d11.dll",
+  "d3d12.dll",
+  "d3dcompiler_47.dll",
   "dbghelp.dll",
   "dnsapi.dll",
   "dwmapi.dll",
+  "dxgi.dll",
+  "dxva2.dll",
   "gdi32.dll",
   "imm32.dll",
   "iphlpapi.dll",
   "kernel32.dll",
   "kernelbase.dll",
+  "mfplat.dll",
   "mpr.dll",
   "msvcrt.dll",
   "ncrypt.dll",
@@ -148,7 +160,9 @@ const WINDOWS_SYSTEM_DLLS = new Set([
   "ntdll.dll",
   "ole32.dll",
   "oleaut32.dll",
+  "opengl32.dll",
   "powrprof.dll",
+  "propsys.dll",
   "psapi.dll",
   "rpcrt4.dll",
   "sechost.dll",
@@ -190,6 +204,137 @@ export function parseOtoolDependencies(output, selfId = null) {
     deps.push(dep);
   }
   return deps;
+}
+
+/** Parse the maximum `LC_BUILD_VERSION` `minos` (or legacy `LC_VERSION_MIN_MACOSX` `version`) across all slices in `otool -l`. */
+export function parseOtoolBuildVersionMinos(output) {
+  const lines = output.split(/\r?\n/);
+  let section = null;
+  let maxMinos = null;
+  for (const line of lines) {
+    if (line.includes("cmd LC_BUILD_VERSION")) {
+      section = "build_version";
+      continue;
+    }
+    if (line.includes("cmd LC_VERSION_MIN_MACOSX")) {
+      section = "version_min";
+      continue;
+    }
+    if (section && (line.includes("cmd ") || /^\s*Load command\b/.test(line))) {
+      section = null;
+    }
+    if (section === "build_version") {
+      const match = /^\s+minos\s+(\d+(?:\.\d+)*)\s*$/.exec(line);
+      if (match) {
+        if (!maxMinos || compareMacVersion(match[1], maxMinos) > 0) {
+          maxMinos = match[1];
+        }
+        section = null;
+      }
+    } else if (section === "version_min") {
+      const match = /^\s+version\s+(\d+(?:\.\d+)*)\s*$/.exec(line);
+      if (match) {
+        if (!maxMinos || compareMacVersion(match[1], maxMinos) > 0) {
+          maxMinos = match[1];
+        }
+        section = null;
+      }
+    }
+  }
+  return maxMinos;
+}
+
+function compareDottedVersion(a, b) {
+  const pa = a.split(".").map(Number);
+  const pb = b.split(".").map(Number);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i += 1) {
+    const da = pa[i] ?? 0;
+    const db = pb[i] ?? 0;
+    if (da !== db) return da - db;
+  }
+  return 0;
+}
+
+function compareMacVersion(a, b) {
+  return compareDottedVersion(a, b);
+}
+
+/**
+ * Parse `.gnu.version_r` ("Version needs section") from `readelf -W -V`
+ * output and return sorted `GLIBC` / `GLIBCXX` versions plus their maxima.
+ */
+export function parseReadelfVersionNeeds(output) {
+  const glibc = new Set();
+  const glibcxx = new Set();
+  let inVersionNeeds = false;
+  for (const line of output.split(/\r?\n/)) {
+    if (/^Version needs section\b/.test(line)) {
+      inVersionNeeds = true;
+      continue;
+    }
+    if (inVersionNeeds && /^\S/.test(line)) {
+      inVersionNeeds = false;
+      continue;
+    }
+    if (!inVersionNeeds) continue;
+    const match = /\bName:\s+(GLIBC|GLIBCXX)_(\d+(?:\.\d+)*)\b/.exec(line);
+    if (!match) continue;
+    if (match[1] === "GLIBC") {
+      glibc.add(match[2]);
+    } else {
+      glibcxx.add(match[2]);
+    }
+  }
+  const sortedGlibc = [...glibc].sort(compareDottedVersion);
+  const sortedGlibcxx = [...glibcxx].sort(compareDottedVersion);
+  return {
+    glibc: sortedGlibc,
+    glibcxx: sortedGlibcxx,
+    maxGlibc: sortedGlibc.at(-1) ?? null,
+    maxGlibcxx: sortedGlibcxx.at(-1) ?? null,
+  };
+}
+
+/**
+ * Fail if an ELF binary's `.gnu.version_r` requires a `GLIBC_` or `GLIBCXX_`
+ * symbol version newer than the configured ceiling.
+ */
+export function verifyLinuxSymbolCeilings(
+  file,
+  { maxGlibc = null, maxGlibcxx = null } = {},
+  readelfOutput
+) {
+  if (!maxGlibc && !maxGlibcxx) return null;
+  const needs = parseReadelfVersionNeeds(readelfOutput);
+  if (maxGlibc && needs.maxGlibc && compareDottedVersion(needs.maxGlibc, maxGlibc) > 0) {
+    throw new Error(
+      `Linux GLIBC symbol ceiling exceeded for ${file}: found GLIBC_${needs.maxGlibc}, maximum allowed is GLIBC_${maxGlibc}`
+    );
+  }
+  if (maxGlibcxx && needs.maxGlibcxx && compareDottedVersion(needs.maxGlibcxx, maxGlibcxx) > 0) {
+    throw new Error(
+      `Linux GLIBCXX symbol ceiling exceeded for ${file}: found GLIBCXX_${needs.maxGlibcxx}, maximum allowed is GLIBCXX_${maxGlibcxx}`
+    );
+  }
+  return needs;
+}
+
+/** Fail if a Mach-O binary lacks a deployment version or requires macOS newer than `maxMinOs`. */
+export function verifyMacMinOs(file, maxMinOs, otoolOutput) {
+  if (!maxMinOs) return null;
+  const minos = parseOtoolBuildVersionMinos(otoolOutput);
+  if (!minos) {
+    throw new Error(
+      `macOS deployment target missing for ${file}: no LC_BUILD_VERSION or LC_VERSION_MIN_MACOSX load command found`
+    );
+  }
+  if (compareMacVersion(minos, maxMinOs) > 0) {
+    throw new Error(
+      `macOS deployment target exceeded for ${file}: found minos ${minos}, maximum allowed is ${maxMinOs}`
+    );
+  }
+  return minos;
 }
 
 /** Parse `LC_RPATH` entries from `otool -l` output. */
@@ -382,7 +527,7 @@ function resolveMacDylibPath(dep, originFile, rpaths, searchDirs) {
   return null;
 }
 
-function bundleMacRuntimeLibs({
+export function bundleMacRuntimeLibs({
   stageDir,
   sourceDir,
   stagedBinaries,
@@ -476,7 +621,7 @@ function bundleMacRuntimeLibs({
   return [...copiedLibs.keys()].sort().map((name) => path.join("lib", name));
 }
 
-function bundleLinuxRuntimeLibs({
+export function bundleLinuxRuntimeLibs({
   stageDir,
   sourceDir,
   stagedBinaries,
@@ -553,7 +698,7 @@ function findWindowsDll(dllName, searchDirs) {
   return null;
 }
 
-function bundleWindowsRuntimeLibs({
+export function bundleWindowsRuntimeLibs({
   stageDir,
   sourceDir,
   stagedBinaries,
@@ -622,7 +767,7 @@ function bundleWindowsRuntimeLibs({
 // Clean-env dynamic-dependency + smoke-boot verification
 // ---------------------------------------------------------------------------
 
-function cleanSmokeEnv(platform, env = process.env) {
+export function cleanSmokeEnv(platform, env = process.env) {
   if (platform === "win32") {
     const systemRoot = env.SystemRoot || "C:\\Windows";
     return {
@@ -642,26 +787,25 @@ function cleanSmokeEnv(platform, env = process.env) {
 
 /**
  * Verify that every staged executable and bundled library in `stageDir` is
- * self-contained (zero external non-system runtime library references), matches
- * `expectedArch` when provided, and executes `main()` under a clean environment.
+ * self-contained (zero external non-system runtime library references) and
+ * matches `expectedArch` when provided.
  */
-export function verifyStagedDaemon({
-  stageDir = DEFAULT_STAGE_DIR,
+export function verifyStagedExecutables({
+  stageDir,
+  executables,
   platform = process.platform,
   env = process.env,
-  skipSmoke = false,
   expectedArch = null,
-} = {}) {
+  maxMinOs = null,
+  maxGlibc = null,
+  maxGlibcxx = null,
+}) {
   const normArch = normalizeExpectedArch(expectedArch);
-  const daemonExe = exeName("nodetool-daemon", platform);
-  const candidateExes = [
-    daemonExe,
-    exeName("nodetool-scheduler", platform),
-    exeName("nodetool-migrate", platform),
-  ].filter((name) => fs.existsSync(path.join(stageDir, name)));
-
-  if (!candidateExes.includes(daemonExe)) {
-    throw new Error(`Staged daemon binary missing: ${path.join(stageDir, daemonExe)}`);
+  for (const exe of executables) {
+    const exePath = path.join(stageDir, exe);
+    if (!fs.existsSync(exePath)) {
+      throw new Error(`Staged binary missing: ${exePath}`);
+    }
   }
 
   const libDir = path.join(stageDir, "lib");
@@ -674,7 +818,7 @@ export function verifyStagedDaemon({
 
   if (platform === "darwin") {
     const allMacho = [
-      ...candidateExes.map((e) => ({ file: path.join(stageDir, e), isExe: true })),
+      ...executables.map((e) => ({ file: path.join(stageDir, e), isExe: true })),
       ...bundledLibs.map((f) => ({ file: f, isExe: false })),
     ];
     for (const { file, isExe } of allMacho) {
@@ -689,11 +833,12 @@ export function verifyStagedDaemon({
           );
         }
       }
+      const archArgs = normArch ? ["-arch", normArch] : [];
       const idOut = !isExe
-        ? runTool("otool", ["-D", file], { env }).stdout.split(/\r?\n/)[1]?.trim() ?? null
+        ? runTool("otool", [...archArgs, "-D", file], { env }).stdout.split(/\r?\n/)[1]?.trim() ?? null
         : null;
       const deps = parseOtoolDependencies(
-        runTool("otool", ["-L", file], { env }).stdout,
+        runTool("otool", [...archArgs, "-L", file], { env }).stdout,
         idOut
       );
       for (const dep of deps) {
@@ -709,11 +854,15 @@ export function verifyStagedDaemon({
           throw new Error(`Missing bundled macOS dylib ${resolved} referenced by ${file}`);
         }
       }
+      if (maxMinOs) {
+        const loadCmds = runTool("otool", [...archArgs, "-l", file], { env }).stdout;
+        verifyMacMinOs(file, maxMinOs, loadCmds);
+      }
     }
   } else if (platform === "linux") {
     const cleanEnv = cleanSmokeEnv("linux", env);
     const allElf = [
-      ...candidateExes.map((e) => path.join(stageDir, e)),
+      ...executables.map((e) => path.join(stageDir, e)),
       ...bundledLibs,
     ];
     const realLibDir = fs.existsSync(libDir) ? fs.realpathSync(libDir) : null;
@@ -734,6 +883,10 @@ export function verifyStagedDaemon({
           );
         }
       }
+      if (maxGlibc || maxGlibcxx) {
+        const readelfOut = runTool("readelf", ["-W", "-V", file], { env }).stdout;
+        verifyLinuxSymbolCeilings(file, { maxGlibc, maxGlibcxx }, readelfOut);
+      }
     }
   } else if (platform === "win32") {
     const stagedDlls = new Set(
@@ -743,7 +896,7 @@ export function verifyStagedDaemon({
         .map((f) => f.toLowerCase())
     );
     const allPe = [
-      ...candidateExes.map((e) => path.join(stageDir, e)),
+      ...executables.map((e) => path.join(stageDir, e)),
       ...fs
         .readdirSync(stageDir)
         .filter((f) => f.toLowerCase().endsWith(".dll"))
@@ -761,6 +914,47 @@ export function verifyStagedDaemon({
       }
     }
   }
+
+  return {
+    executables,
+    bundledLibs: bundledLibs.map((f) => path.relative(stageDir, f)),
+  };
+}
+
+/**
+ * Verify that every staged executable and bundled library in `stageDir` is
+ * self-contained (zero external non-system runtime library references), matches
+ * `expectedArch` when provided, and executes `main()` under a clean environment.
+ */
+export function verifyStagedDaemon({
+  stageDir = DEFAULT_STAGE_DIR,
+  platform = process.platform,
+  env = process.env,
+  skipSmoke = false,
+  expectedArch = null,
+  maxGlibc = env.NT_LINUX_MAX_GLIBC || null,
+  maxGlibcxx = env.NT_LINUX_MAX_GLIBCXX || null,
+} = {}) {
+  const daemonExe = exeName("nodetool-daemon", platform);
+  const candidateExes = [
+    daemonExe,
+    exeName("nodetool-scheduler", platform),
+    exeName("nodetool-migrate", platform),
+  ].filter((name) => fs.existsSync(path.join(stageDir, name)));
+
+  if (!candidateExes.includes(daemonExe)) {
+    throw new Error(`Staged daemon binary missing: ${path.join(stageDir, daemonExe)}`);
+  }
+
+  const { bundledLibs } = verifyStagedExecutables({
+    stageDir,
+    executables: candidateExes,
+    platform,
+    env,
+    expectedArch,
+    maxGlibc,
+    maxGlibcxx,
+  });
 
   if (!skipSmoke) {
     const smokeEnv = cleanSmokeEnv(platform, env);
@@ -787,9 +981,198 @@ export function verifyStagedDaemon({
   return {
     verified: true,
     executables: candidateExes,
-    bundledLibs: bundledLibs.map((f) => path.relative(stageDir, f)),
+    bundledLibs,
     smoked: !skipSmoke,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Safe staging destination checks and shared directory swap
+// ---------------------------------------------------------------------------
+
+function canonicalPath(targetPath) {
+  const resolved = path.resolve(targetPath);
+  const missing = [];
+  let cursor = resolved;
+  while (!fs.existsSync(cursor)) {
+    const parent = path.dirname(cursor);
+    if (parent === cursor) break;
+    missing.unshift(path.basename(cursor));
+    cursor = parent;
+  }
+  const base = fs.existsSync(cursor) ? fs.realpathSync(cursor) : cursor;
+  return missing.length > 0 ? path.join(base, ...missing) : base;
+}
+
+function isSameOrDescendant(child, parent) {
+  const rel = path.relative(parent, child);
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+function sleepSync(ms) {
+  if (ms <= 0) return;
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function renameWithRetry(
+  src,
+  dst,
+  { maxRetries = 5, retryDelayMs = 100, renameFn = fs.renameSync, sleepFn = sleepSync } = {}
+) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      renameFn(src, dst);
+      return;
+    } catch (error) {
+      const code = error && typeof error === "object" ? error.code : null;
+      if (!TRANSIENT_RENAME_ERRORS.has(code) || attempt >= maxRetries) {
+        throw error;
+      }
+      sleepFn(retryDelayMs * (attempt + 1));
+    }
+  }
+}
+
+/**
+ * Reject unsafe `--out` staging destinations before building or deleting
+ * anything: filesystem root, `.git`, home, repoRoot, cwd, their ancestors,
+ * overlaps with `prebuiltDir` or CMake build directories, non-directories /
+ * symlinks, or any existing non-empty directory that lacks the `.nodetool-staged`
+ * marker file.
+ */
+export function validateStageDir({
+  stageDir,
+  repoRoot = REPO_ROOT,
+  prebuiltDir,
+  buildDirs = [],
+  cwd = process.cwd(),
+  homeDir = os.homedir(),
+}) {
+  if (!stageDir || typeof stageDir !== "string") {
+    throw new Error("Unsafe --out stageDir: path is required");
+  }
+  const canonStage = canonicalPath(stageDir);
+  if (path.parse(canonStage).root === canonStage) {
+    throw new Error(`Unsafe --out stageDir: cannot use filesystem root (${canonStage})`);
+  }
+  if (canonStage.split(path.sep).includes(".git")) {
+    throw new Error(`Unsafe --out stageDir (${canonStage}): cannot stage into a .git directory`);
+  }
+  const protectedDirs = [
+    ["home directory", homeDir],
+    ["repoRoot", repoRoot],
+    ["working directory", cwd],
+  ];
+  for (const [label, dir] of protectedDirs) {
+    if (!dir) continue;
+    const canonProtected = canonicalPath(dir);
+    if (isSameOrDescendant(canonProtected, canonStage)) {
+      throw new Error(
+        `Unsafe --out stageDir (${canonStage}): cannot be ${label} or an ancestor of ${canonProtected}`
+      );
+    }
+  }
+  if (prebuiltDir) {
+    const canonPrebuilt = canonicalPath(prebuiltDir);
+    if (
+      isSameOrDescendant(canonStage, canonPrebuilt) ||
+      isSameOrDescendant(canonPrebuilt, canonStage)
+    ) {
+      throw new Error(
+        `Unsafe --out stageDir (${canonStage}): overlaps prebuiltDir (${canonPrebuilt})`
+      );
+    }
+  }
+  for (const dir of buildDirs) {
+    if (!dir) continue;
+    const canonBuild = canonicalPath(dir);
+    if (isSameOrDescendant(canonStage, canonBuild) || isSameOrDescendant(canonBuild, canonStage)) {
+      throw new Error(
+        `Unsafe --out stageDir (${canonStage}): overlaps build directory (${canonBuild})`
+      );
+    }
+  }
+  const resolvedStage = path.resolve(stageDir);
+  let stat = null;
+  try {
+    stat = fs.lstatSync(resolvedStage);
+  } catch (error) {
+    if (error?.code !== "ENOENT") {
+      throw error;
+    }
+  }
+  if (stat) {
+    if (stat.isSymbolicLink() || !stat.isDirectory()) {
+      throw new Error(
+        `Unsafe --out stageDir (${canonStage}): existing path must be a directory, not a file or symlink`
+      );
+    }
+    const entries = fs.readdirSync(canonStage);
+    if (entries.length > 0) {
+      const markerPath = path.join(canonStage, STAGE_MARKER_FILE);
+      let hasMarker = false;
+      try {
+        hasMarker = fs.lstatSync(markerPath).isFile();
+      } catch {
+        hasMarker = false;
+      }
+      if (!hasMarker) {
+        throw new Error(
+          `Unsafe --out stageDir (${canonStage}): existing directory is not empty and lacks ${STAGE_MARKER_FILE} marker`
+        );
+      }
+    }
+  }
+  return canonStage;
+}
+
+/** Write the staging ownership marker inside a staged bundle directory. */
+export function writeStageMarker(stageDir, metadata = {}) {
+  const payload = { stagedBy: "nodetool", ...metadata };
+  fs.writeFileSync(path.join(stageDir, STAGE_MARKER_FILE), `${JSON.stringify(payload, null, 2)}\n`);
+}
+
+/**
+ * Replace `finalStage` with `tmpStage` by moving any existing directory aside
+ * first, renaming `tmpStage` into place, and removing the backup after the
+ * swap succeeds.
+ *
+ * Neither POSIX `rename(2)` nor Windows `MoveFileExW` can atomically replace a
+ * non-empty directory in one syscall, so `finalStage` is briefly absent
+ * between the two renames. If the second rename fails, the backup is restored.
+ * Transient Windows `EPERM`/`EBUSY`/`EACCES` rename errors are retried with
+ * bounded linear backoff.
+ */
+export function swapStagedDirectory(tmpStage, finalStage, options = {}) {
+  const {
+    existsFn = fs.existsSync,
+    renameFn = fs.renameSync,
+    rmFn = fs.rmSync,
+    maxRetries = 5,
+    retryDelayMs = 100,
+    sleepFn = sleepSync,
+  } = options;
+  const retryOpts = { maxRetries, retryDelayMs, renameFn, sleepFn };
+  let backup = null;
+  if (existsFn(finalStage)) {
+    backup = `${finalStage}.prev-${process.pid}-${Date.now()}`;
+    renameWithRetry(finalStage, backup, retryOpts);
+  }
+  try {
+    renameWithRetry(tmpStage, finalStage, retryOpts);
+  } catch (error) {
+    if (backup && existsFn(backup) && !existsFn(finalStage)) {
+      try {
+        renameWithRetry(backup, finalStage, retryOpts);
+      } catch {
+        // Preserve the original swap error if rollback also fails.
+      }
+    }
+    throw error;
+  }
+  if (backup) {
+    rmFn(backup, { recursive: true, force: true, maxRetries, retryDelay: retryDelayMs });
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -855,6 +1238,8 @@ export function stageDaemon({
   skipSmoke = false,
   expectedArch = null,
   libSearchDirs = [],
+  maxGlibc = env.NT_LINUX_MAX_GLIBC || null,
+  maxGlibcxx = env.NT_LINUX_MAX_GLIBCXX || null,
 } = {}) {
   const resolvedSource = resolveDaemonSourceDir({
     sourceDir,
@@ -869,9 +1254,15 @@ export function stageDaemon({
     );
   }
 
-  if (path.resolve(resolvedSource) === path.resolve(stageDir)) {
+  const resolvedStageDir = path.resolve(stageDir);
+  if (path.resolve(resolvedSource) === resolvedStageDir) {
     throw new Error(`stageDir cannot equal sourceDir (${stageDir})`);
   }
+  validateStageDir({
+    stageDir: resolvedStageDir,
+    repoRoot,
+    prebuiltDir: resolvedSource,
+  });
 
   const daemonExe = exeName("nodetool-daemon", platform);
   const requiredFiles = [
@@ -884,82 +1275,95 @@ export function stageDaemon({
     exeName("nodetool-migrate", platform),
   ];
 
-  fs.rmSync(stageDir, { recursive: true, force: true });
-  fs.mkdirSync(path.join(stageDir, "modules"), { recursive: true });
-
+  fs.mkdirSync(path.dirname(resolvedStageDir), { recursive: true });
+  const tmpStage = fs.mkdtempSync(
+    path.join(path.dirname(resolvedStageDir), `.${path.basename(resolvedStageDir)}.tmp-`)
+  );
   const staged = [];
   const stagedBinaries = [];
-  for (const [relPath, executable] of requiredFiles) {
-    const src = path.join(resolvedSource, relPath);
-    if (!fs.existsSync(src)) {
-      throw new Error(`Required daemon asset missing: ${src}`);
-    }
-    const dst = path.join(stageDir, relPath);
-    fs.mkdirSync(path.dirname(dst), { recursive: true });
-    fs.copyFileSync(src, dst);
-    if (executable && platform !== "win32") {
-      fs.chmodSync(dst, 0o755);
-    }
-    staged.push(relPath);
-    if (executable) stagedBinaries.push(relPath);
-  }
-
-  for (const bin of optionalExecutables) {
-    const src = path.join(resolvedSource, bin);
-    if (!fs.existsSync(src)) continue;
-    const dst = path.join(stageDir, bin);
-    fs.copyFileSync(src, dst);
-    if (platform !== "win32") {
-      fs.chmodSync(dst, 0o755);
-    }
-    staged.push(bin);
-    stagedBinaries.push(bin);
-  }
-
   let bundledLibs = [];
-  if (bundleLibs) {
-    if (platform === "darwin") {
-      bundledLibs = bundleMacRuntimeLibs({
-        stageDir,
-        sourceDir: resolvedSource,
-        stagedBinaries,
+  try {
+    fs.mkdirSync(path.join(tmpStage, "modules"), { recursive: true });
+
+    for (const [relPath, executable] of requiredFiles) {
+      const src = path.join(resolvedSource, relPath);
+      if (!fs.existsSync(src)) {
+        throw new Error(`Required daemon asset missing: ${src}`);
+      }
+      const dst = path.join(tmpStage, relPath);
+      fs.mkdirSync(path.dirname(dst), { recursive: true });
+      fs.copyFileSync(src, dst);
+      if (executable && platform !== "win32") {
+        fs.chmodSync(dst, 0o755);
+      }
+      staged.push(relPath);
+      if (executable) stagedBinaries.push(relPath);
+    }
+
+    for (const bin of optionalExecutables) {
+      const src = path.join(resolvedSource, bin);
+      if (!fs.existsSync(src)) continue;
+      const dst = path.join(tmpStage, bin);
+      fs.copyFileSync(src, dst);
+      if (platform !== "win32") {
+        fs.chmodSync(dst, 0o755);
+      }
+      staged.push(bin);
+      stagedBinaries.push(bin);
+    }
+
+    if (bundleLibs) {
+      if (platform === "darwin") {
+        bundledLibs = bundleMacRuntimeLibs({
+          stageDir: tmpStage,
+          sourceDir: resolvedSource,
+          stagedBinaries,
+          env,
+          libSearchDirs,
+        });
+      } else if (platform === "linux") {
+        bundledLibs = bundleLinuxRuntimeLibs({
+          stageDir: tmpStage,
+          sourceDir: resolvedSource,
+          stagedBinaries,
+          env,
+          libSearchDirs,
+        });
+      } else if (platform === "win32") {
+        bundledLibs = bundleWindowsRuntimeLibs({
+          stageDir: tmpStage,
+          sourceDir: resolvedSource,
+          stagedBinaries,
+          env,
+          libSearchDirs,
+        });
+      }
+    }
+    staged.push(...bundledLibs);
+    writeStageMarker(tmpStage, { service: "daemon" });
+
+    if (verify) {
+      verifyStagedDaemon({
+        stageDir: tmpStage,
+        platform,
         env,
-        libSearchDirs,
-      });
-    } else if (platform === "linux") {
-      bundledLibs = bundleLinuxRuntimeLibs({
-        stageDir,
-        sourceDir: resolvedSource,
-        stagedBinaries,
-        env,
-        libSearchDirs,
-      });
-    } else if (platform === "win32") {
-      bundledLibs = bundleWindowsRuntimeLibs({
-        stageDir,
-        sourceDir: resolvedSource,
-        stagedBinaries,
-        env,
-        libSearchDirs,
+        skipSmoke,
+        expectedArch,
+        maxGlibc,
+        maxGlibcxx,
       });
     }
-  }
-  staged.push(...bundledLibs);
 
-  if (verify) {
-    verifyStagedDaemon({
-      stageDir,
-      platform,
-      env,
-      skipSmoke,
-      expectedArch,
-    });
+    swapStagedDirectory(tmpStage, resolvedStageDir);
+  } catch (error) {
+    fs.rmSync(tmpStage, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    throw error;
   }
 
   return {
     sourceDir: resolvedSource,
-    stageDir,
-    daemonPath: path.join(stageDir, daemonExe),
+    stageDir: resolvedStageDir,
+    daemonPath: path.join(resolvedStageDir, daemonExe),
     staged,
     bundledLibs,
   };

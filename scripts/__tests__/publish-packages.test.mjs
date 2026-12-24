@@ -15,6 +15,7 @@ import { RELEASE_REPOSITORY } from "../release/verify-staging.mjs";
 
 import {
   classifyPublishResult,
+  isRateLimitError,
   packRelease,
   publishInDependencyOrder,
   publishOrder,
@@ -57,6 +58,13 @@ describe("classifyPublishResult", () => {
     expect(classifyPublishResult(1, "npm error 404 version 1.2.3 not found")).toBe(
       "failed"
     );
+  });
+
+  it("matches only real rate-limit errors and ignores unrelated 429 counts", () => {
+    expect(isRateLimitError("npm notice total files: 429")).toBe(false);
+    expect(isRateLimitError("npm error code E429")).toBe(true);
+    expect(isRateLimitError("npm error 429 Too Many Requests")).toBe(true);
+    expect(isRateLimitError("rate limit exceeded")).toBe(true);
   });
 });
 
