@@ -17,6 +17,7 @@ import {
   type ResolvedSidecarNode,
   type ResolveSidecarNodeOptions
 } from "@nodetool-ai/native-services/locator";
+import type { CleanupFailureTarget } from "@nodetool-ai/native-services/process";
 import {
   applySyntheticPlatformManifest,
   graphRunnerGuestBundle,
@@ -25,6 +26,8 @@ import {
   type ResolvedService,
   type ResolveNativeRuntimeServiceOptions
 } from "./locator.js";
+
+export type { CleanupFailureTarget };
 
 export type GraphRunnerErrorCode =
   | "binary_not_found"
@@ -38,12 +41,20 @@ export type GraphRunnerErrorCode =
   | "protocol_error"
   | "cleanup_failed";
 
+/** Sanitized cleanup metadata exposed on `cleanup_failed` errors (`ASTRA2-11`). */
+export interface GraphRunnerCleanupFailureDetails {
+  readonly code: string | undefined;
+  readonly attempts: number;
+  readonly failedTargets: readonly CleanupFailureTarget[];
+}
+
 export interface GraphRunnerErrorDetails {
   readonly exitCode?: number | null;
   readonly signal?: NodeJS.Signals | null;
   readonly stderr?: string;
   readonly cause?: unknown;
   readonly cleanupError?: GraphRunnerError;
+  readonly cleanupDetails?: GraphRunnerCleanupFailureDetails;
 }
 
 /** Structured error thrown by the `nodetool-graph-runner` TypeScript client. */
@@ -53,19 +64,30 @@ export class GraphRunnerError extends Error {
   readonly signal: NodeJS.Signals | null | undefined;
   readonly stderr: string | undefined;
   readonly cleanupError: GraphRunnerError | undefined;
+  readonly cleanupDetails: GraphRunnerCleanupFailureDetails | undefined;
 
   constructor(
     code: GraphRunnerErrorCode,
     message: string,
     details: GraphRunnerErrorDetails = {}
   ) {
-    super(message, details.cause !== undefined ? { cause: details.cause } : undefined);
+    // Never retain raw causes on cleanup_failed errors (`ASTRA2-11`).
+    const safeCause = code === "cleanup_failed" ? undefined : details.cause;
+    super(message, safeCause !== undefined ? { cause: safeCause } : undefined);
     this.name = "GraphRunnerError";
     this.code = code;
     this.exitCode = details.exitCode;
     this.signal = details.signal;
     this.stderr = details.stderr;
     this.cleanupError = details.cleanupError;
+    this.cleanupDetails =
+      details.cleanupDetails !== undefined
+        ? Object.freeze({
+            code: details.cleanupDetails.code,
+            attempts: details.cleanupDetails.attempts,
+            failedTargets: Object.freeze([...details.cleanupDetails.failedTargets])
+          })
+        : undefined;
   }
 }
 
@@ -1004,6 +1026,13 @@ function getErrnoCode(error: unknown): string | undefined {
   return undefined;
 }
 
+function sanitizeErrnoCode(code: string | undefined): string | undefined {
+  if (code === undefined) {
+    return undefined;
+  }
+  return /^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? code : undefined;
+}
+
 function defaultCleanupSleep(ms: number): Promise<void> {
   return new Promise<void>((resolvePromise) => {
     // Keep retry timers referenced until cleanup finishes or retries exhaust so
@@ -1121,7 +1150,7 @@ async function assertNoSymlinkParents(
     if (error instanceof GraphRunnerError) {
       throw error;
     }
-    const code = getErrnoCode(error);
+    const code = sanitizeErrnoCode(getErrnoCode(error));
     if (code === "ENOENT") {
       return;
     }
@@ -1152,7 +1181,7 @@ async function assertNoSymlinkParents(
       if (error instanceof GraphRunnerError) {
         throw error;
       }
-      const code = getErrnoCode(error);
+      const code = sanitizeErrnoCode(getErrnoCode(error));
       if (code === "ENOENT") {
         return;
       }
@@ -1179,7 +1208,11 @@ async function removeWithRetry(
       if (error instanceof GraphRunnerError) {
         throw error;
       }
-      const code = getErrnoCode(error);
+      const rawCode = getErrnoCode(error);
+      if (rawCode === "ENOENT") {
+        return { ok: true, code: undefined, attempts: attempt };
+      }
+      const code = sanitizeErrnoCode(rawCode);
       if (
         attempt >= maxAttempts ||
         code === undefined ||
@@ -1284,7 +1317,12 @@ function createRedactedCleanupError(
   hadStagedSecrets: boolean,
   details?: Pick<GraphRunnerErrorDetails, "exitCode" | "signal" | "stderr">
 ): GraphRunnerError {
-  const codePart = outcome.code ? ` (${outcome.code})` : "";
+  const safeCode = sanitizeErrnoCode(outcome.code);
+  const codePart = safeCode !== undefined ? ` (${safeCode})` : "";
+  const failedTargets: CleanupFailureTarget[] =
+    outcome.priorityFilesRemaining > 0
+      ? ["priority_file", "staging_dir"]
+      : ["staging_dir"];
   const targetDesc =
     hadStagedSecrets && outcome.priorityFilesRemaining > 0
       ? "staged secrets and temporary staging directory"
@@ -1292,7 +1330,16 @@ function createRedactedCleanupError(
   return new GraphRunnerError(
     "cleanup_failed",
     `Failed to remove ${targetDesc} after ${outcome.attempts} attempt(s)${codePart}`,
-    details
+    {
+      exitCode: details?.exitCode,
+      signal: details?.signal,
+      stderr: details?.stderr,
+      cleanupDetails: {
+        code: safeCode,
+        attempts: outcome.attempts,
+        failedTargets
+      }
+    }
   );
 }
 
@@ -1308,7 +1355,8 @@ function attachCleanupFailureToGraphRunnerError(
       signal: primary.signal,
       stderr: primary.stderr,
       cause: primary.cause,
-      cleanupError
+      cleanupError,
+      cleanupDetails: cleanupError.cleanupDetails
     }
   );
 }
@@ -1328,7 +1376,7 @@ function attachCleanupFailureToPrimaryError(
   return new GraphRunnerError(
     "cleanup_failed",
     `${formatUnknownError(primary)}; ${cleanupError.message}`,
-    { cause: primary, cleanupError }
+    { cleanupError, cleanupDetails: cleanupError.cleanupDetails }
   );
 }
 
@@ -1703,14 +1751,19 @@ export async function startGraphRun(
         ...options.cleanupOptions,
         priorityFiles
       });
-    } catch (error) {
+    } catch (unexpectedError: unknown) {
       if (secretFile !== null) {
         await cleanupTempDirDetailed(dir, {
           ...options.cleanupOptions,
           priorityFiles: [secretFile]
         }).catch(() => undefined);
       }
-      throw error;
+      return {
+        ok: false,
+        code: sanitizeErrnoCode(getErrnoCode(unexpectedError)),
+        attempts: 1,
+        priorityFilesRemaining: secretFile !== null ? 1 : 0
+      };
     }
   };
 
@@ -1944,16 +1997,25 @@ export async function startGraphRun(
           }
         })
         .catch((unexpectedError: unknown) => {
+          const safeCode = sanitizeErrnoCode(getErrnoCode(unexpectedError));
+          const codePart = safeCode !== undefined ? ` (${safeCode})` : "";
+          const failedTargets: CleanupFailureTarget[] = hadStagedSecrets
+            ? ["priority_file", "staging_dir"]
+            : ["staging_dir"];
           const cleanupError = new GraphRunnerError(
             "cleanup_failed",
             hadStagedSecrets
-              ? "Failed to remove staged secrets and temporary staging directory"
-              : "Failed to remove temporary staging directory",
+              ? `Failed to remove staged secrets and temporary staging directory${codePart}`
+              : `Failed to remove temporary staging directory${codePart}`,
             {
               exitCode: outcome.exitCode,
               signal: outcome.signal,
               stderr: outcome.stderr,
-              cause: unexpectedError
+              cleanupDetails: {
+                code: safeCode,
+                attempts: 1,
+                failedTargets
+              }
             }
           );
           settleWithCleanupError(cleanupError);

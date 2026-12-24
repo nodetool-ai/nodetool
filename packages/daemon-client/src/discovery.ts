@@ -70,6 +70,8 @@ export interface DiscoveryInput {
   retireTimeoutMs?: number;
   /** close() of the client: discovery stops, starts no daemon and rejects with `closed`. */
   signal?: AbortSignal;
+  /** Optional immutable environment snapshot for daemon discovery and cold-start launch (`ASTRA2-3`). */
+  env?: Readonly<NodeJS.ProcessEnv>;
   /** Optional single-handle Windows pipe connector override (primarily for tests). */
   connectWindowsPipe?: WindowsPipeConnector;
 }
@@ -495,9 +497,16 @@ export async function discover(input: DiscoveryInput): Promise<Connected> {
   let last = new DaemonError(ClientErrorCode.noDaemon, `no NodeTool daemon serves ${input.endpoint.database}`, undefined, true);
   const successorVersion = input.hello.client.daemonVersion;
   const retireTimeoutMs = input.retireTimeoutMs ?? DRAIN_WAIT_MS;
+  const launchEnv: Readonly<NodeJS.ProcessEnv> | undefined =
+    input.env !== undefined ? Object.freeze({ ...input.env }) : undefined;
 
   const resolveSuccessor = (): ResolvedService =>
-    resolveDaemonService(input.daemonPath, { requireCompanionAssets: true });
+    resolveDaemonService(
+      input.daemonPath,
+      launchEnv !== undefined
+        ? { requireCompanionAssets: true, env: launchEnv }
+        : { requireCompanionAssets: true }
+    );
 
   const tryRetireOlder = async (): Promise<boolean> => {
     if (!input.start || !successorVersion || retireAttempts >= MAX_RETIRE_ATTEMPTS) {
@@ -597,7 +606,8 @@ export async function discover(input: DiscoveryInput): Promise<Connected> {
         input.endpoint.database,
         input.daemonArgs,
         deadline,
-        signal
+        signal,
+        launchEnv !== undefined ? { env: launchEnv } : undefined
       );
     } catch (error) {
       if (!(error instanceof DaemonError) || error.code !== ClientErrorCode.startFailed) {

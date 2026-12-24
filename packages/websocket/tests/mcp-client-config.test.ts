@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  MANAGED_MCP_ENV_KEYS,
   codexHome,
   hasNodetoolCli,
   isMcpClientPresent,
@@ -396,5 +397,577 @@ describe("a second server name", () => {
     await expect(probeMcpLaunch(envProbeLaunch, 10_000)).rejects.toThrow(
       `NODETOOL_NODE=${process.execPath};PATH=`
     );
+  });
+});
+
+describe("ASTRA2-12: config preservation across all four MCP clients", () => {
+  it("defines managed runtime env keys explicitly", () => {
+    expect(MANAGED_MCP_ENV_KEYS).toContain("NODETOOL_NODE");
+    expect(MANAGED_MCP_ENV_KEYS).toContain("ELECTRON_RUN_AS_NODE");
+  });
+
+  it("preserves user-defined settings and env keys across repeated updates in Claude, OpenCode, Antigravity, and Codex", () => {
+    const serverName = "nodetool-timeline";
+    const claudePath = join(home, ".claude.json");
+    const opencodePath = join(home, ".config", "opencode", "opencode.json");
+    const antigravityPath = join(home, ".gemini", "config", "mcp_config.json");
+    const codexPath = join(home, ".codex", "config.toml");
+
+    mkdirSync(join(home, ".config", "opencode"), { recursive: true });
+    mkdirSync(join(home, ".gemini", "config"), { recursive: true });
+    mkdirSync(join(home, ".codex"), { recursive: true });
+
+    writeFileSync(
+      claudePath,
+      JSON.stringify({
+        mcpServers: {
+          [serverName]: {
+            type: "stdio",
+            command: "/old/relay",
+            args: ["--old"],
+            timeout: 45000,
+            disabled: true,
+            customMeta: { owner: "user" },
+            env: {
+              MY_CUSTOM_FLAG: "keep-claude",
+              NODETOOL_NODE: "/old/node",
+              ELECTRON_RUN_AS_NODE: "1"
+            }
+          }
+        }
+      })
+    );
+
+    writeFileSync(
+      opencodePath,
+      JSON.stringify({
+        mcp: {
+          [serverName]: {
+            type: "local",
+            command: ["/old/relay", "--old"],
+            enabled: false,
+            timeout: 30000,
+            disabled: true,
+            customMeta: "keep-opencode",
+            environment: {
+              MY_CUSTOM_FLAG: "keep-opencode",
+              NODETOOL_NODE: "/old/node",
+              ELECTRON_RUN_AS_NODE: "1"
+            }
+          }
+        }
+      })
+    );
+
+    writeFileSync(
+      antigravityPath,
+      JSON.stringify({
+        mcpServers: {
+          [serverName]: {
+            command: "/old/relay",
+            args: ["--old"],
+            timeoutSeconds: 60,
+            disabled: true,
+            customAnnotation: "keep-antigravity",
+            env: {
+              MY_CUSTOM_FLAG: "keep-antigravity",
+              NODETOOL_NODE: "/old/node",
+              ELECTRON_RUN_AS_NODE: "1"
+            }
+          }
+        }
+      })
+    );
+
+    writeFileSync(
+      codexPath,
+      [
+        'model = "o4"',
+        "",
+        `# BEGIN NODETOOL MCP ${serverName}`,
+        `[mcp_servers.${serverName}]`,
+        "# user note",
+        'command = "/old/relay"',
+        'args = ["--old"]',
+        "startup_timeout_sec = 45",
+        "tool_timeout_sec = 300",
+        "disabled = true",
+        'custom_note = "keep-codex"',
+        `[mcp_servers.${serverName}.env]`,
+        "# user env comment",
+        'MY_CUSTOM_FLAG = "keep-codex"',
+        'NODETOOL_NODE = "/old/node"',
+        'ELECTRON_RUN_AS_NODE = "1"',
+        `# END NODETOOL MCP ${serverName}`,
+        ""
+      ].join("\n")
+    );
+
+    // Update 1: replace command/args/NODETOOL_NODE and drop obsolete ELECTRON_RUN_AS_NODE.
+    const updateWithNode: McpLaunch = {
+      transport: "stdio",
+      command: "/new/relay",
+      args: ["--app", "timeline"],
+      env: { NODETOOL_NODE: "/usr/local/bin/node" }
+    };
+    for (const client of ["claude", "opencode", "antigravity", "codex"] as const) {
+      writeMcpClientEntry(client, updateWithNode, home, serverName);
+    }
+
+    expect(readJsonFile(claudePath).mcpServers[serverName]).toEqual({
+      type: "stdio",
+      command: "/new/relay",
+      args: ["--app", "timeline"],
+      timeout: 45000,
+      disabled: true,
+      customMeta: { owner: "user" },
+      env: {
+        MY_CUSTOM_FLAG: "keep-claude",
+        NODETOOL_NODE: "/usr/local/bin/node"
+      }
+    });
+
+    expect(readJsonFile(opencodePath).mcp[serverName]).toEqual({
+      type: "local",
+      command: ["/new/relay", "--app", "timeline"],
+      enabled: false,
+      timeout: 30000,
+      disabled: true,
+      customMeta: "keep-opencode",
+      environment: {
+        MY_CUSTOM_FLAG: "keep-opencode",
+        NODETOOL_NODE: "/usr/local/bin/node"
+      }
+    });
+
+    expect(readJsonFile(antigravityPath).mcpServers[serverName]).toEqual({
+      command: "/new/relay",
+      args: ["--app", "timeline"],
+      timeoutSeconds: 60,
+      disabled: true,
+      customAnnotation: "keep-antigravity",
+      env: {
+        MY_CUSTOM_FLAG: "keep-antigravity",
+        NODETOOL_NODE: "/usr/local/bin/node"
+      }
+    });
+
+    const codexAfterFirst = readFileSync(codexPath, "utf8");
+    expect(codexAfterFirst).toContain("# user note");
+    expect(codexAfterFirst).toContain("startup_timeout_sec = 45");
+    expect(codexAfterFirst).toContain("tool_timeout_sec = 300");
+    expect(codexAfterFirst).toContain("disabled = true");
+    expect(codexAfterFirst).toContain('custom_note = "keep-codex"');
+    expect(codexAfterFirst).toContain("# user env comment");
+    expect(codexAfterFirst).not.toContain("ELECTRON_RUN_AS_NODE");
+    expect(readMcpClientEntry("codex", home, serverName)).toEqual({
+      transport: "stdio",
+      command: "/new/relay",
+      args: ["--app", "timeline"],
+      env: {
+        MY_CUSTOM_FLAG: "keep-codex",
+        NODETOOL_NODE: "/usr/local/bin/node"
+      }
+    });
+
+    // Update 2: omit NODETOOL_NODE; obsolete managed key is cleared while user keys survive.
+    const updateWithoutEnv: McpLaunch = {
+      transport: "stdio",
+      command: "/newer/relay",
+      args: ["--app", "timeline", "--v2"]
+    };
+    for (const client of ["claude", "opencode", "antigravity", "codex"] as const) {
+      writeMcpClientEntry(client, updateWithoutEnv, home, serverName);
+    }
+
+    expect(readJsonFile(claudePath).mcpServers[serverName]).toEqual({
+      type: "stdio",
+      command: "/newer/relay",
+      args: ["--app", "timeline", "--v2"],
+      timeout: 45000,
+      disabled: true,
+      customMeta: { owner: "user" },
+      env: { MY_CUSTOM_FLAG: "keep-claude" }
+    });
+    expect(readJsonFile(opencodePath).mcp[serverName]).toEqual({
+      type: "local",
+      command: ["/newer/relay", "--app", "timeline", "--v2"],
+      enabled: false,
+      timeout: 30000,
+      disabled: true,
+      customMeta: "keep-opencode",
+      environment: { MY_CUSTOM_FLAG: "keep-opencode" }
+    });
+    expect(readJsonFile(antigravityPath).mcpServers[serverName]).toEqual({
+      command: "/newer/relay",
+      args: ["--app", "timeline", "--v2"],
+      timeoutSeconds: 60,
+      disabled: true,
+      customAnnotation: "keep-antigravity",
+      env: { MY_CUSTOM_FLAG: "keep-antigravity" }
+    });
+    const codexAfterSecond = readFileSync(codexPath, "utf8");
+    expect(codexAfterSecond).not.toContain("NODETOOL_NODE");
+    expect(codexAfterSecond).toContain("startup_timeout_sec = 45");
+    expect(codexAfterSecond).toContain("disabled = true");
+    expect(readMcpClientEntry("codex", home, serverName)).toEqual({
+      transport: "stdio",
+      command: "/newer/relay",
+      args: ["--app", "timeline", "--v2"],
+      env: { MY_CUSTOM_FLAG: "keep-codex" }
+    });
+
+    // Update 3: transport switch stdio -> http -> stdio preserves unrelated user settings.
+    for (const client of ["claude", "opencode", "antigravity", "codex"] as const) {
+      writeMcpClientEntry(client, HTTP, home, serverName);
+      expect(readMcpClientEntry(client, home, serverName)).toEqual(HTTP);
+    }
+    expect(readJsonFile(claudePath).mcpServers[serverName]).toEqual({
+      type: "http",
+      url: HTTP.url,
+      timeout: 45000,
+      disabled: true,
+      customMeta: { owner: "user" }
+    });
+    expect(readJsonFile(opencodePath).mcp[serverName]).toEqual({
+      type: "remote",
+      url: HTTP.url,
+      enabled: false,
+      timeout: 30000,
+      disabled: true,
+      customMeta: "keep-opencode"
+    });
+    expect(readJsonFile(antigravityPath).mcpServers[serverName]).toEqual({
+      serverUrl: HTTP.url,
+      timeoutSeconds: 60,
+      disabled: true,
+      customAnnotation: "keep-antigravity"
+    });
+    const codexAfterHttp = readFileSync(codexPath, "utf8");
+    expect(codexAfterHttp).toContain("startup_timeout_sec = 45");
+    expect(codexAfterHttp).toContain("disabled = true");
+    expect(codexAfterHttp).not.toContain(`[mcp_servers.${serverName}.env]`);
+    expect(codexAfterHttp).not.toMatch(/^command\s*=/m);
+  });
+
+  it("omits empty env/environment tables cleanly when only obsolete managed keys existed", () => {
+    const withManagedOnly: McpLaunch = {
+      transport: "stdio",
+      command: "/opt/nt/nodetool-mcp-relay",
+      args: ["--app", "timeline"],
+      env: { NODETOOL_NODE: "/usr/local/bin/node", ELECTRON_RUN_AS_NODE: "1" }
+    };
+    const withoutEnv: McpLaunch = {
+      transport: "stdio",
+      command: "/opt/nt/nodetool-mcp-relay",
+      args: ["--app", "timeline"]
+    };
+
+    for (const client of ["claude", "opencode", "antigravity", "codex"] as const) {
+      writeMcpClientEntry(client, withManagedOnly, home, "nodetool-timeline");
+      writeMcpClientEntry(client, withoutEnv, home, "nodetool-timeline");
+      expect(readMcpClientEntry(client, home, "nodetool-timeline")).toEqual(withoutEnv);
+    }
+
+    const claudeEntry = readJsonFile(join(home, ".claude.json")).mcpServers["nodetool-timeline"];
+    expect(claudeEntry.env).toEqual({});
+
+    const opencodeEntry = readJsonFile(
+      join(home, ".config", "opencode", "opencode.json")
+    ).mcp["nodetool-timeline"];
+    expect("environment" in opencodeEntry).toBe(false);
+
+    const antigravityEntry = readJsonFile(
+      join(home, ".gemini", "config", "mcp_config.json")
+    ).mcpServers["nodetool-timeline"];
+    expect("env" in antigravityEntry).toBe(false);
+
+    const codexToml = readFileSync(join(home, ".codex", "config.toml"), "utf8");
+    expect(codexToml).not.toContain("[mcp_servers.nodetool-timeline.env]");
+    expect(codexToml).not.toContain("NODETOOL_NODE");
+    expect(codexToml).not.toContain("ELECTRON_RUN_AS_NODE");
+  });
+
+  it("migrates Codex inline env tables without creating duplicate env keys", () => {
+    const codexPath = join(home, ".codex", "config.toml");
+    mkdirSync(join(home, ".codex"), { recursive: true });
+    writeFileSync(
+      codexPath,
+      [
+        "[mcp_servers.nodetool-timeline]",
+        'command = "/old/relay"',
+        'args = ["--app", "timeline"]',
+        "startup_timeout_sec = 40",
+        'env = { MY_CUSTOM_FLAG = "from-inline", NODETOOL_NODE = "/old/node" }',
+        ""
+      ].join("\n")
+    );
+
+    writeMcpClientEntry(
+      "codex",
+      {
+        transport: "stdio",
+        command: "/new/relay",
+        args: ["--app", "timeline"],
+        env: { NODETOOL_NODE: "/new/node" }
+      },
+      home,
+      "nodetool-timeline"
+    );
+
+    const content = readFileSync(codexPath, "utf8");
+    expect(content).not.toMatch(/^env\s*=/m);
+    expect(content).toContain("startup_timeout_sec = 40");
+    expect(content).toContain("[mcp_servers.nodetool-timeline.env]");
+    expect(readMcpClientEntry("codex", home, "nodetool-timeline")).toEqual({
+      transport: "stdio",
+      command: "/new/relay",
+      args: ["--app", "timeline"],
+      env: {
+        MY_CUSTOM_FLAG: "from-inline",
+        NODETOOL_NODE: "/new/node"
+      }
+    });
+  });
+});
+
+describe("ASTRA2-13: Codex TOML replacement-token safety, exact section matching, and quoted keys", () => {
+  it("preserves literal $, $&, $1, $', $`, and $$ in executable paths, args, URLs, and env across updates", () => {
+    const codexPath = join(home, ".codex", "config.toml");
+    const firstLaunch: McpLaunch = {
+      transport: "stdio",
+      command: "/opt/nt/$&/$1/$'/$`/$$/nodetool-mcp-relay",
+      args: ["--app", "timeline", "--dir", "/tmp/$&/$1/$$"],
+      env: { NODETOOL_NODE: "/opt/node/$&/$1/$'/$`/$$/node" }
+    };
+    const secondLaunch: McpLaunch = {
+      transport: "stdio",
+      command: "C:\\Program Files\\$&\\$1\\$'\\$`\\$$\\nodetool-mcp-relay.exe",
+      args: ["--app", "timeline", "--tag", "$&-$1-$$"],
+      env: { NODETOOL_NODE: "C:\\Program Files\\$&\\$1\\$$\\node.exe" }
+    };
+
+    writeMcpClientEntry("codex", firstLaunch, home, "nodetool-timeline");
+    expect(readMcpClientEntry("codex", home, "nodetool-timeline")).toEqual(firstLaunch);
+
+    // Updating an existing entry must NEVER interpret $&, $1, $', $`, or $$ as replacement tokens.
+    writeMcpClientEntry("codex", secondLaunch, home, "nodetool-timeline");
+    expect(readMcpClientEntry("codex", home, "nodetool-timeline")).toEqual(secondLaunch);
+    const contentAfterSecond = readFileSync(codexPath, "utf8");
+    expect(contentAfterSecond.match(/# BEGIN NODETOOL MCP nodetool-timeline/g)).toHaveLength(1);
+    expect(contentAfterSecond.match(/\[mcp_servers\.nodetool-timeline\]/g)).toHaveLength(1);
+
+    // Also cover replacing a legacy marker block (without a table header) using a callback.
+    writeFileSync(
+      codexPath,
+      [
+        'model = "o4"',
+        "",
+        "# BEGIN NODETOOL MCP",
+        'url = "http://127.0.0.1:7777/mcp"',
+        "# END NODETOOL MCP",
+        ""
+      ].join("\n")
+    );
+    writeMcpClientEntry("codex", firstLaunch, home);
+    expect(readMcpClientEntry("codex", home)).toEqual(firstLaunch);
+    const legacyReplaced = readFileSync(codexPath, "utf8");
+    expect(legacyReplaced.match(/# BEGIN NODETOOL MCP$/gm)).toHaveLength(1);
+    expect(legacyReplaced).toContain('model = "o4"');
+
+    // HTTP URL with replacement tokens also round-trips cleanly across updates.
+    const dollarHttp: McpLaunch = {
+      transport: "http",
+      url: "http://127.0.0.1:7777/mcp?a=$&&b=$1&c=$$"
+    };
+    writeMcpClientEntry("codex", dollarHttp, home);
+    expect(readMcpClientEntry("codex", home)).toEqual(dollarHttp);
+  });
+
+  it("matches only the exact server and .env section and ignores unrelated sibling [mcp_servers.other.env]", () => {
+    const codexPath = join(home, ".codex", "config.toml");
+    mkdirSync(join(home, ".codex"), { recursive: true });
+    writeFileSync(
+      codexPath,
+      [
+        'model = "o4"',
+        "",
+        "# BEGIN NODETOOL MCP",
+        "[mcp_servers.nodetool]",
+        'command = "/opt/nt/nodetool-mcp"',
+        'args = ["serve"]',
+        "startup_timeout_sec = 55",
+        "[mcp_servers.other.env]",
+        'OTHER_SECRET = "must-not-leak"',
+        "# END NODETOOL MCP",
+        "",
+        "[mcp_servers.other]",
+        'command = "/usr/bin/other-mcp"',
+        ""
+      ].join("\n")
+    );
+
+    // Reading nodetool must NEVER pick up [mcp_servers.other.env].
+    expect(readMcpClientEntry("codex", home, "nodetool")).toEqual({
+      transport: "stdio",
+      command: "/opt/nt/nodetool-mcp",
+      args: ["serve"]
+    });
+
+    // Updating nodetool adds [mcp_servers.nodetool.env] without clobbering [mcp_servers.other.env].
+    writeMcpClientEntry(
+      "codex",
+      {
+        transport: "stdio",
+        command: "/opt/nt/$&/nodetool-mcp",
+        args: ["serve"],
+        env: { NODETOOL_NODE: "/opt/node/bin/node" }
+      },
+      home,
+      "nodetool"
+    );
+    expect(readMcpClientEntry("codex", home, "nodetool")).toEqual({
+      transport: "stdio",
+      command: "/opt/nt/$&/nodetool-mcp",
+      args: ["serve"],
+      env: { NODETOOL_NODE: "/opt/node/bin/node" }
+    });
+    expect(readMcpClientEntry("codex", home, "other")).toEqual({
+      transport: "stdio",
+      command: "/usr/bin/other-mcp",
+      args: [],
+      env: { OTHER_SECRET: "must-not-leak" }
+    });
+
+    // Removing nodetool removes only nodetool sections and preserves [mcp_servers.other] + [mcp_servers.other.env].
+    expect(removeMcpClientEntry("codex", home, "nodetool")).toBe(true);
+    expect(readMcpClientEntry("codex", home, "nodetool")).toBeNull();
+    expect(readMcpClientEntry("codex", home, "other")).toEqual({
+      transport: "stdio",
+      command: "/usr/bin/other-mcp",
+      args: [],
+      env: { OTHER_SECRET: "must-not-leak" }
+    });
+    const afterRemove = readFileSync(codexPath, "utf8");
+    expect(afterRemove).not.toContain("[mcp_servers.nodetool]");
+    expect(afterRemove).not.toContain("[mcp_servers.nodetool.env]");
+    expect(afterRemove).toContain("[mcp_servers.other.env]");
+    expect(afterRemove).toContain('OTHER_SECRET = "must-not-leak"');
+  });
+
+  it("handles TOML-quoted server names, dotted names, and unmarked preconfigured tables cleanly", () => {
+    const codexPath = join(home, ".codex", "config.toml");
+    mkdirSync(join(home, ".codex"), { recursive: true });
+    writeFileSync(
+      codexPath,
+      [
+        'notes = """',
+        '[mcp_servers."my.server"]',
+        'command = "decoy-inside-multiline"',
+        '"""',
+        "",
+        '[mcp_servers."myXserver"]',
+        'command = "/opt/myXserver"',
+        'args = ["run"]',
+        "",
+        '[mcp_servers."myXserver".env]',
+        'SIBLING_KEY = "stay-untouched"',
+        "",
+        '[mcp_servers."my.server"]',
+        'command = "/old/my-server"',
+        'args = ["--old"]',
+        "startup_timeout_sec = 33",
+        "disabled = false",
+        "",
+        '[mcp_servers."my.server".env]',
+        'USER_FLAG = "keep-quoted"',
+        'NODETOOL_NODE = "/old/node"',
+        "",
+        '[mcp_servers."other.server".env]',
+        'OTHER_FLAG = "unrelated"',
+        ""
+      ].join("\n")
+    );
+
+    expect(readMcpClientEntry("codex", home, "my.server")).toEqual({
+      transport: "stdio",
+      command: "/old/my-server",
+      args: ["--old"],
+      env: {
+        USER_FLAG: "keep-quoted",
+        NODETOOL_NODE: "/old/node"
+      }
+    });
+
+    // Update unmarked quoted server with $& / $1 / $$ path while keeping user settings and sibling sections.
+    const updated: McpLaunch = {
+      transport: "stdio",
+      command: "/opt/$&/$1/$$/my-server",
+      args: ["--serve"],
+      env: { NODETOOL_NODE: "/opt/$&/node" }
+    };
+    writeMcpClientEntry("codex", updated, home, "my.server");
+    expect(readMcpClientEntry("codex", home, "my.server")).toEqual({
+      transport: "stdio",
+      command: "/opt/$&/$1/$$/my-server",
+      args: ["--serve"],
+      env: {
+        USER_FLAG: "keep-quoted",
+        NODETOOL_NODE: "/opt/$&/node"
+      }
+    });
+
+    // Sibling myXserver, decoy multiline string, and other.server.env are completely untouched,
+    // and no duplicate real my.server table was created (1 inside notes="""...""" + 1 real table).
+    const afterUpdate = readFileSync(codexPath, "utf8");
+    expect(afterUpdate).toContain('command = "decoy-inside-multiline"');
+    expect(afterUpdate.match(/^\[mcp_servers\."my\.server"\]$/gm)).toHaveLength(2);
+    expect(afterUpdate.match(/^\[mcp_servers\."my\.server"\.env\]$/gm)).toHaveLength(1);
+    expect(afterUpdate).toContain("startup_timeout_sec = 33");
+    expect(afterUpdate).toContain("disabled = false");
+    expect(afterUpdate).toContain('OTHER_FLAG = "unrelated"');
+    expect(readMcpClientEntry("codex", home, "myXserver")).toEqual({
+      transport: "stdio",
+      command: "/opt/myXserver",
+      args: ["run"],
+      env: { SIBLING_KEY: "stay-untouched" }
+    });
+
+    // Clear obsolete NODETOOL_NODE while keeping USER_FLAG.
+    writeMcpClientEntry(
+      "codex",
+      { transport: "stdio", command: "/opt/final/my-server", args: ["--serve"] },
+      home,
+      "my.server"
+    );
+    expect(readMcpClientEntry("codex", home, "my.server")).toEqual({
+      transport: "stdio",
+      command: "/opt/final/my-server",
+      args: ["--serve"],
+      env: { USER_FLAG: "keep-quoted" }
+    });
+
+    // Remove my.server cleanly without touching the multiline decoy, myXserver, or other.server.env.
+    expect(removeMcpClientEntry("codex", home, "my.server")).toBe(true);
+    expect(readMcpClientEntry("codex", home, "my.server")).toBeNull();
+    expect(removeMcpClientEntry("codex", home, "my.server")).toBe(false);
+    expect(readFileSync(codexPath, "utf8")).toContain('command = "decoy-inside-multiline"');
+    expect(readFileSync(codexPath, "utf8").match(/^\[mcp_servers\."my\.server"\]$/gm)).toHaveLength(1);
+    expect(readMcpClientEntry("codex", home, "myXserver")).toEqual({
+      transport: "stdio",
+      command: "/opt/myXserver",
+      args: ["run"],
+      env: { SIBLING_KEY: "stay-untouched" }
+    });
+    expect(readFileSync(codexPath, "utf8")).toContain('OTHER_FLAG = "unrelated"');
+
+    // Fresh round-trip of a dotted quoted server name creates TOML-quoted headers.
+    writeMcpClientEntry("codex", updated, home, "corp.nodetool");
+    const freshToml = readFileSync(codexPath, "utf8");
+    expect(freshToml).toContain('[mcp_servers."corp.nodetool"]');
+    expect(freshToml).toContain('[mcp_servers."corp.nodetool".env]');
+    expect(readMcpClientEntry("codex", home, "corp.nodetool")).toEqual(updated);
+    expect(removeMcpClientEntry("codex", home, "corp.nodetool")).toBe(true);
+    expect(readMcpClientEntry("codex", home, "corp.nodetool")).toBeNull();
   });
 });

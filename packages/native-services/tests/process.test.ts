@@ -1,14 +1,15 @@
 import { existsSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   BoundedUtf8Buffer,
   buildChildToDaemonEnv,
   buildDaemonColdStartEnv,
   buildOneShotServiceEnv,
+  buildWindowsDaemonWmiEnv,
   clampTimeoutMs,
   CleanupDirectoryError,
   cleanupDirectoryWithRetry,
@@ -434,7 +435,7 @@ describe("runOneShotProcess / startOneShotProcess fake-child matrix", () => {
       // Perform multi-turn async filesystem cleanup BEFORE awaiting proc.result.
       await new Promise<void>((resolveWait) => setTimeout(resolveWait, 25));
       const cleanup = await cleanupDirectoryWithRetry(tempDir, {
-        priorityFiles: [secretsFile]
+        priorityFiles: ["secrets.json"]
       });
       expect(cleanup.removed).toBe(true);
       expect(existsSync(tempDir)).toBe(false);
@@ -528,15 +529,15 @@ describe("cleanupDirectoryWithRetry", () => {
       }
     });
 
-    expect(result).toEqual({ removed: true, failedFiles: [], attempts: 4 });
+    expect(result).toEqual({ removed: true, failedTargets: [], attempts: 4 });
     expect(calls).toBe(4);
     expect(delays).toEqual([10, 20, 25]);
   });
 
-  it("unlinks priorityFiles before recursive deletion and returns or throws redacted failures without leaking full paths (F11)", async () => {
+  it("unlinks contained relative priorityFiles before recursive deletion and returns or throws sanitized failures (F11 / ASTRA2-11)", async () => {
     const order: string[] = [];
     const okResult = await cleanupDirectoryWithRetry("/tmp/secret-stage-dir", {
-      priorityFiles: ["/tmp/secret-stage-dir/secrets.json", "nested/token.json"],
+      priorityFiles: ["secrets.json", "nested/token.json"],
       rmFileFn: async (target) => {
         order.push(`file:${target}`);
       },
@@ -544,65 +545,279 @@ describe("cleanupDirectoryWithRetry", () => {
         order.push(`dir:${target}`);
       }
     });
-    expect(okResult).toEqual({ removed: true, failedFiles: [], attempts: 1 });
+    expect(okResult).toEqual({ removed: true, failedTargets: [], attempts: 1 });
     expect(order).toEqual([
-      "file:/tmp/secret-stage-dir/secrets.json",
-      `file:${join("/tmp/secret-stage-dir", "nested/token.json")}`,
+      `file:${join("/tmp/secret-stage-dir", "secrets.json")}`,
+      `file:${join("/tmp/secret-stage-dir", "nested", "token.json")}`,
       "dir:/tmp/secret-stage-dir"
     ]);
 
-    // Persistent EBUSY reports structured redacted failure by default (never leaks full dirPath)
-    const secretPath = "/Users/alice/private-tenant/stage-99/secrets.json";
-    const failedResult = await cleanupDirectoryWithRetry("/Users/alice/private-tenant/stage-99", {
+    const stagingCanary = "/Users/alice/private-tenant/stage-99";
+    const secretFileCanary = "tenant-secret-canary-42.json";
+    const nestedRawCauseCanary = "RAW_CAUSE_SECRET_TOKEN_XYZ";
+
+    const makeLeakyFsError = (code: string, targetDesc: string): NodeJS.ErrnoException => {
+      const innerCause = new Error(
+        `nested raw cause for ${stagingCanary}/${secretFileCanary} (${nestedRawCauseCanary})`
+      );
+      const err = new Error(
+        `${code}: unlink '${targetDesc}' (${nestedRawCauseCanary})`,
+        { cause: innerCause }
+      ) as NodeJS.ErrnoException & { extraDetail?: string };
+      err.code = code;
+      err.path = targetDesc;
+      err.syscall = "unlink";
+      err.extraDetail = `${stagingCanary}/${secretFileCanary}`;
+      return err;
+    };
+
+    const collectStringsRecursively = (root: unknown): string[] => {
+      const seen = new Set<unknown>();
+      const collected: string[] = [];
+      const visit = (value: unknown): void => {
+        if (typeof value === "string") {
+          collected.push(value);
+          return;
+        }
+        if (value === null || (typeof value !== "object" && typeof value !== "function")) {
+          return;
+        }
+        if (seen.has(value)) {
+          return;
+        }
+        seen.add(value);
+        if (Array.isArray(value)) {
+          for (const item of value) {
+            visit(item);
+          }
+          return;
+        }
+        for (const val of Object.values(value)) {
+          visit(val);
+        }
+        for (const key of Reflect.ownKeys(value)) {
+          if (typeof key === "string") {
+            collected.push(key);
+          }
+          const desc = Object.getOwnPropertyDescriptor(value, key);
+          if (desc && "value" in desc) {
+            visit(desc.value);
+          }
+        }
+      };
+      visit(root);
+      return collected;
+    };
+
+    const assertNoCanaryLeak = (target: unknown, errObj: CleanupDirectoryError): void => {
+      expect(errObj.cause).toBeUndefined();
+      expect("cause" in errObj).toBe(false);
+      expect(Object.keys(errObj).sort()).toEqual(["attempts", "code", "failedTargets", "name"]);
+
+      const allStrings = [
+        errObj.message,
+        JSON.stringify(errObj),
+        JSON.stringify(target),
+        ...Object.values(errObj).map((v) => JSON.stringify(v)),
+        ...collectStringsRecursively(target)
+      ].join("\n");
+
+      for (const forbidden of [
+        stagingCanary,
+        "/Users/alice",
+        "private-tenant",
+        "stage-99",
+        secretFileCanary,
+        nestedRawCauseCanary
+      ]) {
+        expect(allStrings).not.toContain(forbidden);
+      }
+    };
+
+    // Persistent EBUSY reports sanitized fields only (never leaks dirPath, secret filename, or raw causes)
+    const failedResult = await cleanupDirectoryWithRetry(stagingCanary, {
       maxAttempts: 2,
-      priorityFiles: [secretPath],
+      priorityFiles: [secretFileCanary],
       sleepFn: async () => {},
       rmFileFn: async () => {
-        const err = new Error(`EBUSY: ${secretPath}`) as NodeJS.ErrnoException;
-        err.code = "EBUSY";
-        throw err;
+        throw makeLeakyFsError("EBUSY", `${stagingCanary}/${secretFileCanary}`);
       },
       rmFn: async () => {
-        const err = new Error("EBUSY: /Users/alice/private-tenant/stage-99") as NodeJS.ErrnoException;
-        err.code = "EBUSY";
-        throw err;
+        throw makeLeakyFsError("EBUSY", stagingCanary);
       }
     });
     expect(failedResult.removed).toBe(false);
-    expect(failedResult.failedFiles).toEqual(["secrets.json"]);
+    expect(failedResult.failedTargets).toEqual(["priority_file", "staging_dir"]);
+    expect(failedResult.attempts).toBe(2);
     expect(failedResult.code).toBe("EBUSY");
     expect(failedResult.error).toBeInstanceOf(CleanupDirectoryError);
-    expect(failedResult.error?.message).toContain("secrets.json");
+    expect(failedResult.error?.code).toBe("EBUSY");
+    expect(failedResult.error?.attempts).toBe(2);
+    expect(failedResult.error?.failedTargets).toEqual(["priority_file", "staging_dir"]);
     expect(failedResult.error?.message).toContain("EBUSY");
-    expect(failedResult.error?.message).not.toContain("/Users/alice");
-    expect(failedResult.error?.message).not.toContain("private-tenant");
+    assertNoCanaryLeak(failedResult, failedResult.error!);
 
-    // throwOnFailure: true throws the redacted CleanupDirectoryError cleanly
-    await expect(
-      cleanupDirectoryWithRetry("/Users/alice/private-tenant/stage-99", {
+    // throwOnFailure: true throws sanitized CleanupDirectoryError with no raw cause chain
+    let thrownError: unknown = null;
+    try {
+      await cleanupDirectoryWithRetry(stagingCanary, {
         maxAttempts: 2,
-        priorityFiles: [secretPath],
+        priorityFiles: [secretFileCanary],
         throwOnFailure: true,
         sleepFn: async () => {},
         rmFileFn: async () => {
-          const err = new Error("EPERM") as NodeJS.ErrnoException;
-          err.code = "EPERM";
-          throw err;
+          throw makeLeakyFsError("EPERM", `${stagingCanary}/${secretFileCanary}`);
         },
         rmFn: async () => {
-          const err = new Error("EPERM") as NodeJS.ErrnoException;
-          err.code = "EPERM";
-          throw err;
+          throw makeLeakyFsError("EPERM", stagingCanary);
         }
-      })
-    ).rejects.toSatisfy((error: unknown) => {
-      expect(error).toBeInstanceOf(CleanupDirectoryError);
-      const msg = (error as Error).message;
-      expect(msg).toContain("secrets.json");
-      expect(msg).toContain("EPERM");
-      expect(msg).not.toContain("/Users/alice");
-      return true;
+      });
+    } catch (error) {
+      thrownError = error;
+    }
+    expect(thrownError).toBeInstanceOf(CleanupDirectoryError);
+    const cleanupErr = thrownError as CleanupDirectoryError;
+    expect(cleanupErr.code).toBe("EPERM");
+    expect(cleanupErr.attempts).toBe(2);
+    expect(cleanupErr.failedTargets).toEqual(["priority_file", "staging_dir"]);
+    expect(cleanupErr.message).toContain("EPERM");
+    assertNoCanaryLeak(cleanupErr, cleanupErr);
+
+    // When only directory removal fails (no priority file failure), failedTargets is ["staging_dir"]
+    const dirOnlyFail = await cleanupDirectoryWithRetry(stagingCanary, {
+      maxAttempts: 1,
+      rmFn: async () => {
+        throw makeLeakyFsError("/Users/alice/bad-code-leak", stagingCanary);
+      }
     });
+    expect(dirOnlyFail.removed).toBe(false);
+    expect(dirOnlyFail.failedTargets).toEqual(["staging_dir"]);
+    expect(dirOnlyFail.code).toBeUndefined();
+    expect(dirOnlyFail.error).toBeInstanceOf(CleanupDirectoryError);
+    expect(dirOnlyFail.error?.code).toBeUndefined();
+    assertNoCanaryLeak(dirOnlyFail, dirOnlyFail.error!);
+  });
+
+  it("ASTRA2-10: restricts priorityFiles to contained relative paths and rejects absolute, traversal, and symlinked parent paths", async () => {
+    const outer = await mkdtemp(join(tmpdir(), "native-services-priority-outer-"));
+    tempDirs.push(outer);
+    const stagingDir = join(outer, "staging");
+    const outsideDir = join(outer, "outside");
+    await mkdir(stagingDir, { recursive: true });
+    await mkdir(outsideDir, { recursive: true });
+
+    const outsideAbsTarget = join(outsideDir, "abs-target.txt");
+    const outsideRelTarget = join(outer, "escape-target.txt");
+    const outsideSymlinkTarget = join(outsideDir, "symlink-target.txt");
+    await writeFile(outsideAbsTarget, "keep-abs", "utf8");
+    await writeFile(outsideRelTarget, "keep-rel", "utf8");
+    await writeFile(outsideSymlinkTarget, "keep-symlink", "utf8");
+    await writeFile(join(stagingDir, "inside.txt"), "inside", "utf8");
+
+    const rmFileSpy = vi.fn(async () => {});
+    const rmDirSpy = vi.fn(async () => {});
+
+    // 1. Absolute paths (outside or inside staging dir), drive-relative, UNC, empty, NUL, and '.' rejected
+    for (const invalidPath of [
+      outsideAbsTarget,
+      join(stagingDir, "inside.txt"),
+      "/etc/passwd",
+      "C:\\Windows\\secret.json",
+      "C:/Windows/secret.json",
+      "C:relative.json",
+      "\\\\server\\share\\secret.json",
+      "",
+      "   ",
+      "secrets\0.json",
+      ".",
+      "./inside.txt",
+      "nested/",
+      "nested//file.txt"
+    ]) {
+      await expect(
+        cleanupDirectoryWithRetry(stagingDir, {
+          priorityFiles: [invalidPath],
+          rmFileFn: rmFileSpy,
+          rmFn: rmDirSpy
+        })
+      ).rejects.toThrow(RangeError);
+    }
+    expect(rmFileSpy).not.toHaveBeenCalled();
+    expect(rmDirSpy).not.toHaveBeenCalled();
+    expect(existsSync(outsideAbsTarget)).toBe(true);
+    expect(await readFile(outsideAbsTarget, "utf8")).toBe("keep-abs");
+
+    // 2. Parent traversal escaping staging dir rejected without touching external targets
+    for (const traversalPath of [
+      "../escape-target.txt",
+      "..\\escape-target.txt",
+      "sub/../../escape-target.txt",
+      "sub/../inside.txt",
+      ".."
+    ]) {
+      await expect(
+        cleanupDirectoryWithRetry(stagingDir, {
+          priorityFiles: [traversalPath],
+          rmFileFn: rmFileSpy,
+          rmFn: rmDirSpy
+        })
+      ).rejects.toThrow(RangeError);
+    }
+    expect(rmFileSpy).not.toHaveBeenCalled();
+    expect(rmDirSpy).not.toHaveBeenCalled();
+    expect(existsSync(outsideRelTarget)).toBe(true);
+    expect(await readFile(outsideRelTarget, "utf8")).toBe("keep-rel");
+
+    // 3. Intermediate symlinked parent directories and symlinked staging directory rejected before unlinking
+    if (process.platform !== "win32") {
+      const linkedParent = join(stagingDir, "linked-parent");
+      await symlink(outsideDir, linkedParent);
+
+      await expect(
+        cleanupDirectoryWithRetry(stagingDir, {
+          priorityFiles: ["linked-parent/symlink-target.txt"]
+        })
+      ).rejects.toThrow(RangeError);
+      expect(existsSync(outsideSymlinkTarget)).toBe(true);
+      expect(await readFile(outsideSymlinkTarget, "utf8")).toBe("keep-symlink");
+
+      const realSub = join(stagingDir, "real-sub");
+      await mkdir(realSub, { recursive: true });
+      await symlink(outsideDir, join(realSub, "nested-link"));
+      await expect(
+        cleanupDirectoryWithRetry(stagingDir, {
+          priorityFiles: ["real-sub/nested-link/symlink-target.txt"]
+        })
+      ).rejects.toThrow(RangeError);
+      expect(existsSync(outsideSymlinkTarget)).toBe(true);
+      expect(await readFile(outsideSymlinkTarget, "utf8")).toBe("keep-symlink");
+
+      const symlinkStaging = join(outer, "symlink-staging");
+      await symlink(outsideDir, symlinkStaging);
+      await expect(
+        cleanupDirectoryWithRetry(`${symlinkStaging}/`, {
+          priorityFiles: ["symlink-target.txt"]
+        })
+      ).rejects.toThrow(RangeError);
+      expect(existsSync(outsideSymlinkTarget)).toBe(true);
+      expect(await readFile(outsideSymlinkTarget, "utf8")).toBe("keep-symlink");
+    }
+
+    // 4. Valid relative paths strictly contained inside a real staging dir succeed
+    const validStaging = join(outer, "valid-staging");
+    const nestedReal = join(validStaging, "nested");
+    await mkdir(nestedReal, { recursive: true });
+    await writeFile(join(validStaging, "secrets.json"), '{"k":"v"}', "utf8");
+    await writeFile(join(nestedReal, "extra.json"), "extra", "utf8");
+
+    const realOk = await cleanupDirectoryWithRetry(validStaging, {
+      priorityFiles: ["secrets.json", "nested/extra.json"]
+    });
+    expect(realOk).toEqual({ removed: true, failedTargets: [], attempts: 1 });
+    expect(existsSync(validStaging)).toBe(false);
+    expect(existsSync(outsideAbsTarget)).toBe(true);
+    expect(existsSync(outsideRelTarget)).toBe(true);
+    expect(existsSync(outsideSymlinkTarget)).toBe(true);
   });
 
   it("keeps cleanup retry timers referenced so short-lived CLI processes complete transient retries before exiting (F10)", async () => {
@@ -650,7 +865,7 @@ describe("cleanupDirectoryWithRetry", () => {
         throw err;
       }
     });
-    expect(enoentRes).toEqual({ removed: true, failedFiles: [], attempts: 1 });
+    expect(enoentRes).toEqual({ removed: true, failedTargets: [], attempts: 1 });
     expect(enoentCalls).toBe(1);
 
     let fatalCalls = 0;
@@ -687,12 +902,12 @@ describe("cleanupDirectoryWithRetry", () => {
     expect(bestEffortRes.removed).toBe(false);
     expect(bestEffortRes.code).toBe("EBUSY");
 
-    // Real filesystem cleanup with priorityFiles
+    // Real filesystem cleanup with relative priorityFiles
     const dir = await mkdtemp(join(tmpdir(), "native-services-cleanup-"));
     const stagedSecret = join(dir, "secrets.json");
     await writeFile(stagedSecret, '{"api_key":"secret"}', "utf8");
     await writeFile(join(dir, "file.txt"), "data", "utf8");
-    const realRes = await cleanupDirectoryWithRetry(dir, { priorityFiles: [stagedSecret] });
+    const realRes = await cleanupDirectoryWithRetry(dir, { priorityFiles: ["secrets.json"] });
     expect(realRes.removed).toBe(true);
     expect(existsSync(dir)).toBe(false);
   });
@@ -923,5 +1138,103 @@ describe("per-service environment allowlist builders", () => {
     expect(devEnv["NODETOOL_GRAPH_RUNNER_PATH"]).toBeUndefined();
     expect(devEnv["NODETOOL_SIDECAR_TOKEN"]).toBeUndefined();
     expect(devEnv["OPENAI_API_KEY"]).toBeUndefined();
+  });
+
+  it("ASTRA2-18: rejects leading and trailing whitespace consistently across POSIX, Windows, and WMI absolute path env overrides", () => {
+    // Direct validator rejects surrounding whitespace while keeping interior spaces valid
+    expect(isValidAbsoluteEnvPath(" /opt/bin/nodetool-scheduler", "linux")).toBe(false);
+    expect(isValidAbsoluteEnvPath("/opt/bin/nodetool-scheduler ", "linux")).toBe(false);
+    expect(isValidAbsoluteEnvPath("\t/opt/bin/nodetool-graph-runner", "linux")).toBe(false);
+    expect(isValidAbsoluteEnvPath("/opt/bin/guest.js\n", "linux")).toBe(false);
+    expect(isValidAbsoluteEnvPath("/opt/My Apps/nodetool-scheduler", "linux")).toBe(true);
+
+    expect(isValidAbsoluteEnvPath(" C:\\nodetool\\nodetool-scheduler.exe", "win32")).toBe(false);
+    expect(isValidAbsoluteEnvPath("C:\\nodetool\\nodetool-graph-runner.exe ", "win32")).toBe(false);
+    expect(isValidAbsoluteEnvPath("\tC:\\nodetool\\guest.js\r\n", "win32")).toBe(false);
+    expect(isValidAbsoluteEnvPath("C:\\Program Files\\NodeTool\\nodetool-scheduler.exe", "win32")).toBe(true);
+
+    // POSIX direct cold-start env drops whitespace-padded paths from both baseEnv and overrides
+    const posixWhitespaceEnv = buildDaemonColdStartEnv({
+      platform: "linux",
+      baseEnv: {
+        PATH: "/usr/bin:/bin",
+        NODETOOL_SCHEDULER_PATH: " /opt/bin/nodetool-scheduler",
+        NODETOOL_GRAPH_RUNNER_PATH: "/opt/bin/nodetool-graph-runner ",
+        NODETOOL_GUEST_BUNDLE: "\t/opt/bin/guest.js\n",
+        NODETOOL_DAEMON_PATH: "/opt/bin/nodetool-daemon"
+      },
+      overrides: {
+        NODETOOL_DAEMON_PATH: " /opt/bin/nodetool-daemon"
+      }
+    });
+    expect(posixWhitespaceEnv["NODETOOL_SCHEDULER_PATH"]).toBeUndefined();
+    expect(posixWhitespaceEnv["NODETOOL_GRAPH_RUNNER_PATH"]).toBeUndefined();
+    expect(posixWhitespaceEnv["NODETOOL_GUEST_BUNDLE"]).toBeUndefined();
+    expect(posixWhitespaceEnv["NODETOOL_DAEMON_PATH"]).toBeUndefined();
+
+    // Windows direct cold-start env AND WMI helper agree identically on surrounding whitespace vs valid paths
+    const winInput: Record<string, string> = {
+      PATH: "C:\\Windows\\System32",
+      SYSTEMROOT: "C:\\Windows",
+      SECRETS_MASTER_KEY: "win-secret-key",
+      NODETOOL_SCHEDULER_PATH: " C:\\NodeTool\\nodetool-scheduler.exe",
+      NODETOOL_GRAPH_RUNNER_PATH: "C:\\NodeTool\\nodetool-graph-runner.exe ",
+      NODETOOL_GUEST_BUNDLE: "\tC:\\NodeTool\\guest.js\t"
+    };
+    const winDirect = buildDaemonColdStartEnv({ baseEnv: winInput, platform: "win32" });
+    const winWmi = buildWindowsDaemonWmiEnv(winInput);
+
+    expect(winDirect["NODETOOL_SCHEDULER_PATH"]).toBeUndefined();
+    expect(winDirect["NODETOOL_GRAPH_RUNNER_PATH"]).toBeUndefined();
+    expect(winDirect["NODETOOL_GUEST_BUNDLE"]).toBeUndefined();
+    expect(winWmi).toEqual([
+      "PATH=C:\\Windows\\System32",
+      "SYSTEMROOT=C:\\Windows",
+      "SECRETS_MASTER_KEY=win-secret-key"
+    ]);
+
+    // Valid Windows paths with interior spaces pass both direct and WMI identically
+    const winValidInput: Record<string, string> = {
+      PATH: "C:\\Windows\\System32",
+      NODETOOL_SCHEDULER_PATH: "C:\\Program Files\\NodeTool\\nodetool-scheduler.exe",
+      NODETOOL_GRAPH_RUNNER_PATH: "C:\\Program Files\\NodeTool\\nodetool-graph-runner.exe",
+      NODETOOL_GUEST_BUNDLE: "C:\\Program Files\\NodeTool\\guest.js"
+    };
+    const winValidDirect = buildDaemonColdStartEnv({ baseEnv: winValidInput, platform: "win32" });
+    const winValidWmi = buildWindowsDaemonWmiEnv(winValidInput);
+    expect(winValidDirect["NODETOOL_SCHEDULER_PATH"]).toBe(
+      "C:\\Program Files\\NodeTool\\nodetool-scheduler.exe"
+    );
+    expect(winValidDirect["NODETOOL_GRAPH_RUNNER_PATH"]).toBe(
+      "C:\\Program Files\\NodeTool\\nodetool-graph-runner.exe"
+    );
+    expect(winValidDirect["NODETOOL_GUEST_BUNDLE"]).toBe(
+      "C:\\Program Files\\NodeTool\\guest.js"
+    );
+    expect(winValidWmi).toEqual([
+      "PATH=C:\\Windows\\System32",
+      "NODETOOL_SCHEDULER_PATH=C:\\Program Files\\NodeTool\\nodetool-scheduler.exe",
+      "NODETOOL_GRAPH_RUNNER_PATH=C:\\Program Files\\NodeTool\\nodetool-graph-runner.exe",
+      "NODETOOL_GUEST_BUNDLE=C:\\Program Files\\NodeTool\\guest.js"
+    ]);
+
+    // One-shot and child-to-daemon builders also reject whitespace-padded path arguments
+    const oneShot = buildOneShotServiceEnv({
+      platform: "linux",
+      baseEnv: { PATH: "/usr/bin", NODETOOL_GUEST_BUNDLE: " /opt/guest.js" },
+      nodeBinary: "/usr/local/bin/node "
+    });
+    expect(oneShot["NODETOOL_GUEST_BUNDLE"]).toBeUndefined();
+    expect(oneShot["NODETOOL_NODE"]).toBeUndefined();
+
+    const childToDaemon = buildChildToDaemonEnv({
+      platform: "linux",
+      baseEnv: { PATH: "/usr/bin", NODETOOL_SCHEDULER_PATH: " /opt/scheduler" },
+      daemonPath: " /opt/nodetool-daemon",
+      nodeBinary: "\t/usr/local/bin/node"
+    });
+    expect(childToDaemon["NODETOOL_SCHEDULER_PATH"]).toBeUndefined();
+    expect(childToDaemon["NODETOOL_DAEMON_PATH"]).toBeUndefined();
+    expect(childToDaemon["NODETOOL_NODE"]).toBeUndefined();
   });
 });

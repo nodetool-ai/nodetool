@@ -437,4 +437,159 @@ describe("@nodetool-ai/native-services/backend-selection", () => {
       reason: "triggers_disabled_by_env"
     });
   });
+
+  it("ASTRA2-14: reports unknown instead of falsely claiming daemon mode when configuredUsersStatus is unknown", () => {
+    // selectServerDatabaseBackend: unknown users prevents claiming single-user daemon mode
+    expect(
+      selectServerDatabaseBackend(
+        makeServerInput({
+          hasDaemonBinary: true,
+          configuredUsersStatus: "unknown"
+        })
+      )
+    ).toEqual({ backend: "unknown", reason: "configured_users_unknown" });
+
+    expect(
+      selectServerDatabaseBackend(
+        makeServerInput({
+          daemonEnv: "1",
+          hasDaemonBinary: true,
+          configuredUsersStatus: "unknown"
+        })
+      )
+    ).toEqual({ backend: "unknown", reason: "configured_users_unknown" });
+
+    // Higher-precedence non-daemon reasons still take precedence over unknown configured users
+    expect(
+      selectServerDatabaseBackend(
+        makeServerInput({
+          postgresDatabaseUrl: "postgres://localhost/nodetool",
+          hasDaemonBinary: true,
+          configuredUsersStatus: "unknown"
+        })
+      )
+    ).toEqual({ backend: "postgres", reason: "postgres_configured" });
+
+    expect(
+      selectServerDatabaseBackend(
+        makeServerInput({
+          sqliteTransient: true,
+          hasDaemonBinary: true,
+          configuredUsersStatus: "unknown"
+        })
+      )
+    ).toEqual({ backend: "sqlite", reason: "transient_sqlite" });
+
+    expect(
+      selectServerDatabaseBackend(
+        makeServerInput({
+          enforceAuth: true,
+          hasDaemonBinary: true,
+          configuredUsersStatus: "unknown"
+        })
+      )
+    ).toEqual({ backend: "sqlite", reason: "multi_tenant_auth_enforced" });
+
+    expect(
+      selectServerDatabaseBackend(
+        makeServerInput({
+          daemonEnv: "0",
+          hasDaemonBinary: true,
+          configuredUsersStatus: "unknown"
+        })
+      )
+    ).toEqual({ backend: "sqlite", reason: "daemon_disabled_by_env" });
+
+    // evaluateBackendSelection propagates configured_users_unknown to both eligibility and observed views
+    const unknownUsersReport = evaluateBackendSelection({
+      postgresDatabaseUrl: null,
+      sqliteTransient: false,
+      apiUserIds: [],
+      configuredUsersStatus: "unknown",
+      daemonEnv: undefined,
+      hasDaemonBinary: true,
+      hasGraphRunnerWithGuest: true,
+      liveDaemon: {
+        inspected: true,
+        running: true,
+        capabilities: [DAEMON_SQL_CAPABILITY, DAEMON_SECRETS_CAPABILITY, DAEMON_TRIGGERS_CAPABILITY]
+      }
+    });
+    expect(unknownUsersReport.installedEligibility).toEqual({
+      database: { backend: "unknown", reason: "configured_users_unknown" },
+      secrets: { backend: "unknown", useDaemon: false, reason: "configured_users_unknown" },
+      triggers: { backend: "unknown", reason: "configured_users_unknown" }
+    });
+    expect(unknownUsersReport.observedLiveOwnership).toEqual({
+      liveDaemonState: "connected",
+      database: { backend: "unknown", observed: false, reason: "configured_users_unknown" },
+      secrets: { backend: "unknown", observed: false, reason: "configured_users_unknown" },
+      triggers: { backend: "unknown", observed: false, reason: "configured_users_unknown" }
+    });
+
+    // NODETOOL_DISABLE_TRIGGERS=1 still marks triggers disabled even when configuredUsersStatus is unknown
+    const unknownUsersDisabledTriggers = evaluateBackendSelection({
+      postgresDatabaseUrl: null,
+      sqliteTransient: false,
+      configuredUsersStatus: "unknown",
+      daemonEnv: undefined,
+      disableTriggersEnv: "1",
+      hasDaemonBinary: true,
+      hasGraphRunnerWithGuest: true
+    });
+    expect(unknownUsersDisabledTriggers.installedEligibility.database).toEqual({
+      backend: "unknown",
+      reason: "configured_users_unknown"
+    });
+    expect(unknownUsersDisabledTriggers.installedEligibility.triggers).toEqual({
+      backend: "disabled",
+      reason: "triggers_disabled_by_env"
+    });
+    expect(unknownUsersDisabledTriggers.observedLiveOwnership.triggers).toEqual({
+      backend: "disabled",
+      observed: true,
+      reason: "triggers_disabled_by_env"
+    });
+
+    // Known configured users: 0 users and sole local owner "1" allow daemon; non-"1" or 2+ users select sqlite
+    expect(
+      selectServerDatabaseBackend(
+        makeServerInput({
+          configuredUsersStatus: "known",
+          apiUserIds: [],
+          hasDaemonBinary: true
+        })
+      )
+    ).toEqual({ backend: "daemon", reason: "daemon_binary_available" });
+
+    expect(
+      selectServerDatabaseBackend(
+        makeServerInput({
+          configuredUsersStatus: "known",
+          apiUserIds: ["1"],
+          hasDaemonBinary: true
+        })
+      )
+    ).toEqual({ backend: "daemon", reason: "daemon_binary_available" });
+
+    expect(
+      selectServerDatabaseBackend(
+        makeServerInput({
+          configuredUsersStatus: "known",
+          apiUserIds: ["user_alice_1a2b3c4d"],
+          hasDaemonBinary: true
+        })
+      )
+    ).toEqual({ backend: "sqlite", reason: "multi_tenant_api_users" });
+
+    expect(
+      selectServerDatabaseBackend(
+        makeServerInput({
+          configuredUsersStatus: "known",
+          apiUserIds: ["1", "user_bob_9f8e7d6c"],
+          hasDaemonBinary: true
+        })
+      )
+    ).toEqual({ backend: "sqlite", reason: "multi_tenant_api_users" });
+  });
 });

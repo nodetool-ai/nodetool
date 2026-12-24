@@ -1,10 +1,14 @@
+import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { evaluateBackendSelection, selectServerDatabaseBackend } from "../src/backend-selection.js";
 import {
   isEphemeralAppImagePath,
   isEphemeralCachePath,
+  readConfiguredUserIdsReadOnly,
+  resolveConfiguredUsersFilePath,
   resolveHostAnchorMetadata,
   resolveHostPackageVersion,
   resolvePackageDirFrom,
@@ -1214,6 +1218,278 @@ describe("resolveSidecarNode", () => {
       status: "invalid",
       source: "managed-host",
       reason: "invalid_override"
+    });
+  });
+});
+
+describe("ASTRA2-14: readConfiguredUserIdsReadOnly", () => {
+  it("matches FileUserManager path precedence for configDir, usersFile, USERS_FILE, POSIX, and Windows defaults", () => {
+    expect(resolveConfiguredUsersFilePath("/srv/nodetool-config")).toBe(
+      join("/srv/nodetool-config", "users.json")
+    );
+    expect(resolveConfiguredUsersFilePath("")).toBeNull();
+    expect(resolveConfiguredUsersFilePath("   ")).toBeNull();
+    expect(resolveConfiguredUsersFilePath("/srv/bad\0dir")).toBeNull();
+
+    expect(
+      resolveConfiguredUsersFilePath({
+        usersFile: "/custom/explicit-users.json",
+        configDir: "/ignored/config",
+        env: { USERS_FILE: "/ignored/env-users.json" }
+      })
+    ).toBe("/custom/explicit-users.json");
+
+    expect(
+      resolveConfiguredUsersFilePath({
+        env: { USERS_FILE: "/data/users.json" },
+        platform: "linux",
+        home: "/home/alice"
+      })
+    ).toBe("/data/users.json");
+
+    expect(
+      resolveConfiguredUsersFilePath({
+        env: {},
+        platform: "darwin",
+        home: "/Users/alice"
+      })
+    ).toBe("/Users/alice/.config/nodetool/users.json");
+
+    expect(
+      resolveConfiguredUsersFilePath({
+        env: { APPDATA: "C:\\Users\\alice\\AppData\\Roaming" },
+        platform: "win32",
+        home: "C:\\Users\\alice"
+      })
+    ).toBe("C:\\Users\\alice\\AppData\\Roaming\\nodetool\\users.json");
+
+    expect(
+      resolveConfiguredUsersFilePath({
+        env: {},
+        platform: "win32",
+        home: "C:\\Users\\alice"
+      })
+    ).toBe("C:\\Users\\alice\\AppData\\Roaming\\nodetool\\users.json");
+  });
+
+  it("reads 0, 1, and 2+ users without creating directories or files and pairs with backend selection", async () => {
+    const workRoot = await mkdtemp(join(tmpdir(), "native-services-users-"));
+    tempDirs.push(workRoot);
+
+    // 1. Missing directory / missing users.json -> known [] and NEVER creates the directory
+    const nonexistentConfigDir = join(workRoot, "missing-config-dir");
+    const missingResult = readConfiguredUserIdsReadOnly(nonexistentConfigDir);
+    expect(missingResult).toEqual({ status: "known", userIds: [] });
+    expect(existsSync(nonexistentConfigDir)).toBe(false);
+
+    // 2. Existing users.json with 0 users
+    const zeroDir = join(workRoot, "zero-users");
+    await mkdir(zeroDir, { recursive: true });
+    await writeFile(
+      join(zeroDir, "users.json"),
+      JSON.stringify({ version: "1.0", users: {} }, null, 2),
+      "utf8"
+    );
+    const zeroResult = readConfiguredUserIdsReadOnly(zeroDir);
+    expect(zeroResult).toEqual({ status: "known", userIds: [] });
+    expect(
+      selectServerDatabaseBackend({
+        postgresDatabaseUrl: null,
+        sqliteTransient: false,
+        supabaseMode: false,
+        oidcMode: false,
+        enforceAuth: false,
+        apiUserIds: zeroResult.status === "known" ? zeroResult.userIds : [],
+        configuredUsersStatus: zeroResult.status,
+        daemonEnv: undefined,
+        hasDaemonBinary: true
+      })
+    ).toEqual({ backend: "daemon", reason: "daemon_binary_available" });
+
+    // 3a. 1 user matching local owner "1" -> single-user daemon eligible
+    const oneLocalDir = join(workRoot, "one-local-user");
+    await mkdir(oneLocalDir, { recursive: true });
+    await writeFile(
+      join(oneLocalDir, "users.json"),
+      JSON.stringify({
+        version: "1.0",
+        users: {
+          local: {
+            id: "1",
+            username: "local",
+            role: "admin",
+            tokenHash: "a".repeat(64),
+            createdAt: "2026-01-01T00:00:00.000Z"
+          }
+        }
+      }),
+      "utf8"
+    );
+    const oneLocalResult = readConfiguredUserIdsReadOnly(oneLocalDir);
+    expect(oneLocalResult).toEqual({ status: "known", userIds: ["1"] });
+    expect(
+      selectServerDatabaseBackend({
+        postgresDatabaseUrl: null,
+        sqliteTransient: false,
+        supabaseMode: false,
+        oidcMode: false,
+        enforceAuth: false,
+        apiUserIds: oneLocalResult.status === "known" ? oneLocalResult.userIds : [],
+        configuredUsersStatus: oneLocalResult.status,
+        daemonEnv: undefined,
+        hasDaemonBinary: true
+      })
+    ).toEqual({ backend: "daemon", reason: "daemon_binary_available" });
+
+    // 3b. 1 non-local API user (FileUserManager format) -> multi_tenant_api_users -> sqlite
+    const oneApiDir = join(workRoot, "one-api-user");
+    await mkdir(oneApiDir, { recursive: true });
+    await writeFile(
+      join(oneApiDir, "users.json"),
+      JSON.stringify({
+        version: "1.0",
+        users: {
+          alice: {
+            id: "user_alice_deadbeef",
+            username: "alice",
+            role: "user",
+            tokenHash: "b".repeat(64),
+            createdAt: "2026-01-01T00:00:00.000Z"
+          }
+        }
+      }),
+      "utf8"
+    );
+    const oneApiResult = readConfiguredUserIdsReadOnly(oneApiDir);
+    expect(oneApiResult).toEqual({ status: "known", userIds: ["user_alice_deadbeef"] });
+    expect(
+      selectServerDatabaseBackend({
+        postgresDatabaseUrl: null,
+        sqliteTransient: false,
+        supabaseMode: false,
+        oidcMode: false,
+        enforceAuth: false,
+        apiUserIds: oneApiResult.status === "known" ? oneApiResult.userIds : [],
+        configuredUsersStatus: oneApiResult.status,
+        daemonEnv: undefined,
+        hasDaemonBinary: true
+      })
+    ).toEqual({ backend: "sqlite", reason: "multi_tenant_api_users" });
+
+    // 4. 2+ users in users.json -> multi_tenant_api_users -> sqlite even when daemon is installed
+    const multiDir = join(workRoot, "multi-users");
+    await mkdir(multiDir, { recursive: true });
+    await writeFile(
+      join(multiDir, "users.json"),
+      JSON.stringify({
+        version: "1.0",
+        users: {
+          alice: {
+            id: "user_alice_11111111",
+            username: "alice",
+            role: "admin",
+            tokenHash: "c".repeat(64),
+            createdAt: "2026-01-01T00:00:00.000Z"
+          },
+          bob: {
+            id: "user_bob_22222222",
+            username: "bob",
+            role: "user",
+            tokenHash: "d".repeat(64),
+            createdAt: "2026-01-02T00:00:00.000Z"
+          }
+        }
+      }),
+      "utf8"
+    );
+    const multiResult = readConfiguredUserIdsReadOnly(multiDir);
+    expect(multiResult).toEqual({
+      status: "known",
+      userIds: ["user_alice_11111111", "user_bob_22222222"]
+    });
+    const multiEval = evaluateBackendSelection({
+      postgresDatabaseUrl: null,
+      sqliteTransient: false,
+      apiUserIds: multiResult.status === "known" ? multiResult.userIds : [],
+      configuredUsersStatus: multiResult.status,
+      daemonEnv: undefined,
+      hasDaemonBinary: true,
+      hasGraphRunnerWithGuest: true
+    });
+    expect(multiEval.installedEligibility.database).toEqual({
+      backend: "sqlite",
+      reason: "multi_tenant_api_users"
+    });
+  });
+
+  it("returns unknown on unreadable, malformed JSON, or invalid schema users.json", async () => {
+    const workRoot = await mkdtemp(join(tmpdir(), "native-services-users-bad-"));
+    tempDirs.push(workRoot);
+
+    // 1. Malformed JSON -> unknown (invalid_json)
+    const badJsonDir = join(workRoot, "bad-json");
+    await mkdir(badJsonDir, { recursive: true });
+    await writeFile(join(badJsonDir, "users.json"), "{not-valid-json", "utf8");
+    const badJsonResult = readConfiguredUserIdsReadOnly(badJsonDir);
+    expect(badJsonResult).toEqual({ status: "unknown", reason: "invalid_json" });
+
+    // Pair unknown read result with evaluateBackendSelection -> never falsely claims daemon
+    const evalUnknown = evaluateBackendSelection({
+      postgresDatabaseUrl: null,
+      sqliteTransient: false,
+      apiUserIds: [],
+      configuredUsersStatus: badJsonResult.status,
+      daemonEnv: undefined,
+      hasDaemonBinary: true,
+      hasGraphRunnerWithGuest: true
+    });
+    expect(evalUnknown.installedEligibility.database).toEqual({
+      backend: "unknown",
+      reason: "configured_users_unknown"
+    });
+
+    // 2. Invalid schema shapes -> unknown (invalid_schema)
+    for (const badSchemaText of [
+      "null",
+      "[]",
+      "{}",
+      JSON.stringify({ version: "1.0", users: [] }),
+      JSON.stringify({ version: "1.0", users: null }),
+      JSON.stringify({ version: "1.0", users: { alice: null } }),
+      JSON.stringify({ version: "1.0", users: { alice: {} } }),
+      JSON.stringify({ version: "1.0", users: { alice: { id: "" } } }),
+      JSON.stringify({ version: "1.0", users: { alice: { id: 42 } } })
+    ]) {
+      const schemaResult = readConfiguredUserIdsReadOnly({
+        configDir: "/virtual/config",
+        readFile: () => badSchemaText
+      });
+      expect(schemaResult).toEqual({ status: "unknown", reason: "invalid_schema" });
+    }
+
+    // 3. Unreadable users.json (directory at users.json path -> EISDIR, and simulated EACCES)
+    const dirAsFileRoot = join(workRoot, "dir-as-users-json");
+    await mkdir(join(dirAsFileRoot, "users.json"), { recursive: true });
+    expect(readConfiguredUserIdsReadOnly(dirAsFileRoot)).toEqual({
+      status: "unknown",
+      reason: "unreadable"
+    });
+
+    expect(
+      readConfiguredUserIdsReadOnly({
+        configDir: "/virtual/config",
+        readFile: () => {
+          const err = new Error("EACCES: permission denied") as NodeJS.ErrnoException;
+          err.code = "EACCES";
+          throw err;
+        }
+      })
+    ).toEqual({ status: "unknown", reason: "unreadable" });
+
+    // 4. Invalid path -> unknown (invalid_path)
+    expect(readConfiguredUserIdsReadOnly("")).toEqual({
+      status: "unknown",
+      reason: "invalid_path"
     });
   });
 });

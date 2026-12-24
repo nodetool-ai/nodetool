@@ -317,9 +317,22 @@ describe("optional @nodetool-ai/native-runtime daemon launch discovery", () => {
     const runner = `${platformDir}/bin/nodetool-graph-runner`;
     const guest = `${hostDir}/modules/guest.js`;
     const guestAssets = `${hostDir}/modules/guest.assets`;
-    const files = new Set([runner, guest]);
-    const dirs = new Set([guestAssets]);
-    const executables = new Set([runner]);
+    const customGuest = "/custom-guest/guest.bin";
+    const customGuestAssets = "/custom-guest/guest.assets";
+    const customCompleteRunner = "/custom-complete/nodetool-graph-runner";
+    const customCompleteGuest = "/custom-complete/guest.bin";
+    const customCompleteAssets = "/custom-complete/guest.assets";
+    const customBareRunner = "/custom/bare-runner";
+    const files = new Set([
+      runner,
+      guest,
+      customGuest,
+      customCompleteRunner,
+      customCompleteGuest,
+      customBareRunner
+    ]);
+    const dirs = new Set([guestAssets, customGuestAssets, customCompleteAssets]);
+    const executables = new Set([runner, customCompleteRunner, customBareRunner]);
     const opts = makeNativeRuntimeFs({
       platform: "darwin",
       arch: "arm64",
@@ -337,28 +350,61 @@ describe("optional @nodetool-ai/native-runtime daemon launch discovery", () => {
       NODETOOL_GUEST_BUNDLE: guest
     });
 
-    // 2. Preserves explicit NODETOOL_GUEST_BUNDLE while still discovering runner
+    // 2. Preserves explicit validated NODETOOL_GUEST_BUNDLE (with sibling .assets/) while still discovering runner
     expect(
-      daemonLaunchEnv([], { ...opts, env: { NODETOOL_GUEST_BUNDLE: "/custom/guest.bin" } })
+      daemonLaunchEnv([], { ...opts, env: { NODETOOL_GUEST_BUNDLE: customGuest } })
     ).toEqual({
       NODETOOL_GRAPH_RUNNER_PATH: runner,
-      NODETOOL_GUEST_BUNDLE: "/custom/guest.bin"
+      NODETOOL_GUEST_BUNDLE: customGuest
     });
 
-    // 3. Bridges legacy NODETOOL_GRAPH_RUNNER to NODETOOL_GRAPH_RUNNER_PATH without injecting unrelated guest.js
+    // 2b. Rejects explicit NODETOOL_GUEST_BUNDLE when missing its file or sibling .assets/ directory
     expect(
-      daemonLaunchEnv([], { ...opts, env: { NODETOOL_GRAPH_RUNNER: "/custom/bare-runner" } })
+      daemonLaunchEnv([], { ...opts, env: { NODETOOL_GUEST_BUNDLE: "/missing/guest.bin" } })
+    ).toEqual({});
+    dirs.delete(customGuestAssets);
+    expect(
+      daemonLaunchEnv([], { ...opts, env: { NODETOOL_GUEST_BUNDLE: customGuest } })
+    ).toEqual({});
+    dirs.add(customGuestAssets);
+
+    // 3. ASTRA2-7: Incomplete legacy NODETOOL_GRAPH_RUNNER or NODETOOL_GRAPH_RUNNER_PATH without adjacent guest is NOT forwarded
+    expect(
+      daemonLaunchEnv([], { ...opts, env: { NODETOOL_GRAPH_RUNNER: customBareRunner } })
+    ).toEqual({});
+    expect(
+      daemonLaunchEnv([], { ...opts, env: { NODETOOL_GRAPH_RUNNER_PATH: customBareRunner } })
+    ).toEqual({});
+
+    // 3b. Complete custom runner (adjacent guest + guest.assets/) IS validated and forwarded
+    expect(
+      daemonLaunchEnv([], { ...opts, env: { NODETOOL_GRAPH_RUNNER: customCompleteRunner } })
     ).toEqual({
-      NODETOOL_GRAPH_RUNNER: "/custom/bare-runner",
-      NODETOOL_GRAPH_RUNNER_PATH: "/custom/bare-runner"
+      NODETOOL_GRAPH_RUNNER_PATH: customCompleteRunner,
+      NODETOOL_GUEST_BUNDLE: customCompleteGuest
+    });
+    expect(
+      daemonLaunchEnv([], { ...opts, env: { NODETOOL_GRAPH_RUNNER_PATH: customCompleteRunner } })
+    ).toEqual({
+      NODETOOL_GRAPH_RUNNER_PATH: customCompleteRunner,
+      NODETOOL_GUEST_BUNDLE: customCompleteGuest
     });
 
-    // 4. Pairs explicit NODETOOL_GRAPH_RUNNER_PATH with discovered guest.js ONLY when pointing to the discovered package runner
+    // 3c. Bare custom runner paired with an explicit validated NODETOOL_GUEST_BUNDLE (+ .assets/) IS allowed
     expect(
-      daemonLaunchEnv([], { ...opts, env: { NODETOOL_GRAPH_RUNNER_PATH: "/custom/bare-runner" } })
+      daemonLaunchEnv([], {
+        ...opts,
+        env: {
+          NODETOOL_GRAPH_RUNNER_PATH: customBareRunner,
+          NODETOOL_GUEST_BUNDLE: customGuest
+        }
+      })
     ).toEqual({
-      NODETOOL_GRAPH_RUNNER_PATH: "/custom/bare-runner"
+      NODETOOL_GRAPH_RUNNER_PATH: customBareRunner,
+      NODETOOL_GUEST_BUNDLE: customGuest
     });
+
+    // 4. Pairs explicit NODETOOL_GRAPH_RUNNER_PATH with discovered guest.js when pointing to the discovered npm package runner
     expect(
       daemonLaunchEnv([], { ...opts, env: { NODETOOL_GRAPH_RUNNER_PATH: runner } })
     ).toEqual({
@@ -382,6 +428,272 @@ describe("optional @nodetool-ai/native-runtime daemon launch discovery", () => {
     executables.delete(runner);
     expect(daemonLaunchEnv([], { ...opts, env: {} })).toEqual({});
   });
+
+  it("ASTRA2-7: rejects incomplete explicit or adjacent graph-runner units missing adjacent guest or guest.assets/ and allows independent guest only via validated NODETOOL_GUEST_BUNDLE", () => {
+    const hostDir = "/app/node_modules/@nodetool-ai/native-runtime";
+    const platformDir = "/app/node_modules/@nodetool-ai/native-runtime-linux-x64";
+    const npmRunner = `${platformDir}/bin/nodetool-graph-runner`;
+    const npmGuest = `${hostDir}/modules/guest.bin`;
+    const npmAssets = `${hostDir}/modules/guest.assets`;
+
+    const adjacentDaemon = "/opt/custom/nodetool-daemon";
+    const adjacentRunner = "/opt/custom/nodetool-graph-runner";
+    const adjacentGuest = "/opt/custom/guest.js";
+    const adjacentAssets = "/opt/custom/guest.assets";
+    const overrideGuest = "/opt/override/custom.bin";
+    const overrideAssets = "/opt/override/custom.assets";
+
+    const files = new Set([npmRunner, npmGuest, adjacentDaemon, adjacentRunner, overrideGuest]);
+    const dirs = new Set([npmAssets, overrideAssets]);
+    const executables = new Set([npmRunner, adjacentDaemon, adjacentRunner]);
+    const baseFs = makeNativeRuntimeFs({
+      platform: "linux",
+      arch: "x64",
+      hostDir,
+      platformDir,
+      files,
+      dirs,
+      executables
+    });
+
+    // 1. Adjacent runner without adjacent guest -> neither adjacent nor npm runner forwarded
+    expect(
+      daemonLaunchEnv([], {
+        ...baseFs,
+        daemonPath: adjacentDaemon,
+        env: { PATH: "/usr/bin" }
+      })
+    ).toEqual({ PATH: "/usr/bin" });
+
+    // 2. Adjacent runner with adjacent guest.js MISSING guest.assets/ -> not forwarded
+    files.add(adjacentGuest);
+    expect(
+      daemonLaunchEnv([], {
+        ...baseFs,
+        daemonPath: adjacentDaemon,
+        env: { PATH: "/usr/bin" }
+      })
+    ).toEqual({ PATH: "/usr/bin" });
+    expect(
+      daemonLaunchEnv([], {
+        ...baseFs,
+        env: { PATH: "/usr/bin", NODETOOL_GRAPH_RUNNER_PATH: adjacentRunner }
+      })
+    ).toEqual({ PATH: "/usr/bin" });
+
+    // 3. Adjacent runner with adjacent guest.js AND guest.assets/ -> complete unit validated & forwarded
+    dirs.add(adjacentAssets);
+    expect(
+      daemonLaunchEnv([], {
+        ...baseFs,
+        daemonPath: adjacentDaemon,
+        env: { PATH: "/usr/bin" }
+      })
+    ).toEqual({
+      PATH: "/usr/bin",
+      NODETOOL_GRAPH_RUNNER_PATH: adjacentRunner,
+      NODETOOL_GUEST_BUNDLE: adjacentGuest
+    });
+
+    // 4. Independent guest without adjacent guest works ONLY with explicit validated NODETOOL_GUEST_BUNDLE (+ .assets/)
+    files.delete(adjacentGuest);
+    dirs.delete(adjacentAssets);
+    expect(
+      daemonLaunchEnv([], {
+        ...baseFs,
+        daemonPath: adjacentDaemon,
+        env: { PATH: "/usr/bin", NODETOOL_GUEST_BUNDLE: overrideGuest }
+      })
+    ).toEqual({
+      PATH: "/usr/bin",
+      NODETOOL_GRAPH_RUNNER_PATH: adjacentRunner,
+      NODETOOL_GUEST_BUNDLE: overrideGuest
+    });
+
+    // Removing override's .assets/ directory makes the independent guest invalid -> fails closed
+    dirs.delete(overrideAssets);
+    expect(
+      daemonLaunchEnv([], {
+        ...baseFs,
+        daemonPath: adjacentDaemon,
+        env: { PATH: "/usr/bin", NODETOOL_GUEST_BUNDLE: overrideGuest }
+      })
+    ).toEqual({ PATH: "/usr/bin" });
+  });
+
+  it("ASTRA2-18: rejects leading/trailing whitespace consistently on runtime path overrides", () => {
+    const hostDir = "/app/node_modules/@nodetool-ai/native-runtime";
+    const platformDir = "/app/node_modules/@nodetool-ai/native-runtime-linux-x64";
+    const npmRunner = `${platformDir}/bin/nodetool-graph-runner`;
+    const npmGuest = `${hostDir}/modules/guest.bin`;
+    const npmAssets = `${hostDir}/modules/guest.assets`;
+    const customRunner = "/opt/custom/nodetool-graph-runner";
+    const customGuest = "/opt/custom/guest.bin";
+    const customAssets = "/opt/custom/guest.assets";
+    const daemonExe = "/opt/custom/nodetool-daemon";
+    const migrateExe = "/opt/custom/nodetool-migrate";
+    const files = new Set([
+      npmRunner,
+      npmGuest,
+      customRunner,
+      customGuest,
+      daemonExe,
+      migrateExe,
+      "/opt/custom/modules/descriptors.json",
+      "/opt/custom/modules/migrate.bin"
+    ]);
+    const dirs = new Set([npmAssets, customAssets]);
+    const executables = new Set([npmRunner, customRunner, daemonExe, migrateExe]);
+    const fsOpts = makeNativeRuntimeFs({
+      platform: "linux",
+      arch: "x64",
+      hostDir,
+      platformDir,
+      files,
+      dirs,
+      executables
+    });
+
+    // Leading/trailing whitespace on NODETOOL_SCHEDULER_PATH and NODETOOL_DAEMON_PATH stripped from launch env
+    expect(
+      daemonLaunchEnv(["--disable-triggers"], {
+        ...fsOpts,
+        env: {
+          PATH: "/usr/bin",
+          NODETOOL_SCHEDULER_PATH: " /opt/custom/nodetool-scheduler",
+          NODETOOL_DAEMON_PATH: `${daemonExe} `,
+          NODETOOL_GRAPH_RUNNER_PATH: ` ${customRunner} `,
+          NODETOOL_GUEST_BUNDLE: `\t${customGuest}`
+        }
+      })
+    ).toEqual({ PATH: "/usr/bin" });
+
+    // Whitespace-padded NODETOOL_GRAPH_RUNNER_PATH fails closed (not forwarded and no npm fallback)
+    expect(
+      daemonLaunchEnv([], {
+        ...fsOpts,
+        env: { PATH: "/usr/bin", NODETOOL_GRAPH_RUNNER_PATH: ` ${customRunner}` }
+      })
+    ).toEqual({ PATH: "/usr/bin" });
+    expect(
+      daemonLaunchEnv([], {
+        ...fsOpts,
+        env: { PATH: "/usr/bin", NODETOOL_GRAPH_RUNNER_PATH: `${customRunner} ` }
+      })
+    ).toEqual({ PATH: "/usr/bin" });
+
+    // Whitespace-padded NODETOOL_GUEST_BUNDLE fails closed
+    expect(
+      daemonLaunchEnv([], {
+        ...fsOpts,
+        env: { PATH: "/usr/bin", NODETOOL_GUEST_BUNDLE: ` ${customGuest} ` }
+      })
+    ).toEqual({ PATH: "/usr/bin" });
+
+    // Whitespace-padded NODETOOL_DAEMON_PATH / explicit daemonPath rejected by resolveDaemonService and daemonBinary
+    expect(
+      resolveDaemonService(` ${daemonExe}`, {
+        platform: "linux",
+        arch: "x64",
+        env: {},
+        isFile: (p) => files.has(p),
+        isExecutable: (p) => executables.has(p)
+      })
+    ).toMatchObject({ status: "invalid", source: "explicit", reason: "invalid_override" });
+    expect(
+      resolveDaemonService(undefined, {
+        platform: "linux",
+        arch: "x64",
+        env: { NODETOOL_DAEMON_PATH: `${daemonExe} ` },
+        isFile: (p) => files.has(p),
+        isExecutable: (p) => executables.has(p)
+      })
+    ).toMatchObject({ status: "invalid", source: "env", reason: "invalid_override" });
+    expect(
+      daemonBinary(` ${daemonExe}`, {
+        platform: "linux",
+        arch: "x64",
+        env: {},
+        exists: (p) => files.has(p)
+      })
+    ).toBeNull();
+    expect(
+      daemonBinary(undefined, {
+        platform: "linux",
+        arch: "x64",
+        env: { NODETOOL_DAEMON_PATH: ` ${daemonExe} ` },
+        exists: (p) => files.has(p)
+      })
+    ).toBeNull();
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "ASTRA2-3: threads custom env to launchDaemon and resolveDaemonService without mutating process.env",
+    async () => {
+      const dir = await mkdtemp(join(tmpdir(), "daemon-launch-custom-env-"));
+      tempDirs.push(dir);
+      const fakeDaemon = join(dir, "nodetool-daemon");
+      const fakeMigrate = join(dir, "nodetool-migrate");
+      await mkdir(join(dir, "modules"), { recursive: true });
+      await writeFile(join(dir, "modules", "descriptors.json"), "{}", "utf8");
+      await writeFile(join(dir, "modules", "migrate.bin"), "", "utf8");
+      await writeFile(fakeMigrate, "#!/bin/sh\nexit 0\n", { encoding: "utf8", mode: 0o755 });
+      await chmod(fakeMigrate, 0o755);
+      await writeFile(
+        fakeDaemon,
+        [
+          `#!${process.execPath}`,
+          'const fs = require("node:fs");',
+          'const payload = JSON.stringify({',
+          '  result: "serving",',
+          '  masterKey: process.env.SECRETS_MASTER_KEY ?? null,',
+          '  customTag: process.env.NODETOOL_TEST_CALLER_TAG ?? null,',
+          '  daemonPath: process.env.NODETOOL_DAEMON_PATH ?? null',
+          "});",
+          'fs.writeSync(3, payload + "\\n");'
+        ].join("\n"),
+        { encoding: "utf8", mode: 0o755 }
+      );
+      await chmod(fakeDaemon, 0o755);
+
+      const prevMasterKey = process.env.SECRETS_MASTER_KEY;
+      const prevDaemonPath = process.env.NODETOOL_DAEMON_PATH;
+      const prevCustomTag = process.env.NODETOOL_TEST_CALLER_TAG;
+      const customEnv: NodeJS.ProcessEnv = {
+        PATH: process.env.PATH,
+        SECRETS_MASTER_KEY: "isolated-per-call-master-key",
+        NODETOOL_DAEMON_PATH: fakeDaemon,
+        NODETOOL_TEST_CALLER_TAG: "caller-A"
+      };
+
+      const resolved = resolveDaemonService(undefined, { env: customEnv });
+      expect(resolved).toMatchObject({
+        status: "found",
+        source: "env",
+        executable: fakeDaemon
+      });
+
+      const launchResult = await launchDaemon(
+        fakeDaemon,
+        join(dir, "nodetool.sqlite3"),
+        ["--disable-triggers"],
+        performance.now() + 5_000,
+        undefined,
+        { env: customEnv }
+      );
+      expect(launchResult).toEqual({
+        result: "serving",
+        masterKey: "isolated-per-call-master-key",
+        customTag: "caller-A",
+        daemonPath: fakeDaemon
+      });
+
+      // Global process.env must remain completely untouched.
+      expect(process.env.SECRETS_MASTER_KEY).toBe(prevMasterKey);
+      expect(process.env.NODETOOL_DAEMON_PATH).toBe(prevDaemonPath);
+      expect(process.env.NODETOOL_TEST_CALLER_TAG).toBe(prevCustomTag);
+    }
+  );
 
   it.skipIf(process.platform === "win32")(
     "passes discovered native-runtime env vars to spawned nodetool-daemon",

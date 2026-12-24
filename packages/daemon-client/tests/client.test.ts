@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import fs, { existsSync, readFileSync } from "node:fs";
 import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import type { Socket } from "node:net";
 import { dirname, join } from "node:path";
@@ -438,6 +438,47 @@ describe("DaemonClient against a fake daemon", () => {
     dirs.push(dataDir);
     const error = await failure(DaemonClient.connect({ dataDir, identity: { kind: "trusted", name: "sidecar" }, start: false }));
     expect(error.code).toBe("no_daemon");
+  });
+
+  it("ASTRA2-16: DaemonClient.connect({ start: false }) never calls mkdirSync or creates missing directories (including after deletion)", async () => {
+    const root = await makeDataDir("daemon-client-readonly-nocreate");
+    dirs.push(root);
+    const missingParent = join(root, "never-created-parent");
+    const missingDataDir = join(missingParent, "data");
+    const mkdirSyncSpy = vi.spyOn(fs, "mkdirSync");
+    try {
+      const error = await failure(
+        DaemonClient.connect({
+          dataDir: missingDataDir,
+          identity: { kind: "trusted", name: "diagnostics" },
+          start: false
+        })
+      );
+      expect(error.code).toBe("no_daemon");
+      expect(mkdirSyncSpy).not.toHaveBeenCalled();
+      expect(existsSync(missingParent)).toBe(false);
+      expect(existsSync(missingDataDir)).toBe(false);
+
+      // TOCTOU race: directory exists during a preliminary check, then disappears before connect({ start: false }).
+      const vanishedDir = join(root, "vanished-data");
+      await mkdir(vanishedDir, { recursive: true });
+      expect(existsSync(vanishedDir)).toBe(true);
+      await rm(vanishedDir, { recursive: true, force: true });
+      expect(existsSync(vanishedDir)).toBe(false);
+
+      const raceError = await failure(
+        DaemonClient.connect({
+          dataDir: vanishedDir,
+          identity: { kind: "trusted", name: "diagnostics" },
+          start: false
+        })
+      );
+      expect(raceError.code).toBe("no_daemon");
+      expect(mkdirSyncSpy).not.toHaveBeenCalled();
+      expect(existsSync(vanishedDir)).toBe(false);
+    } finally {
+      mkdirSyncSpy.mockRestore();
+    }
   });
 
   it("repeats a read after a lost connection and fails a write with outcome_unknown", async () => {

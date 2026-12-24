@@ -280,6 +280,55 @@ export interface DocumentSubscriber<
   close(): void;
 }
 
+/** Failure reason when `resolveDocumentBinary` rejects an authoritative or broken candidate. */
+export type DocumentBinaryInvalidReason =
+  | "invalid_override"
+  | "not_executable"
+  | "missing_asset"
+  | "version_mismatch"
+  | "protocol_mismatch";
+
+/** Failure reason when `resolveDocumentBinary` finds no compatible installation. */
+export type DocumentBinaryUnavailableReason =
+  | "unsupported_target"
+  | "not_installed"
+  | "incompatible_platform"
+  | "ephemeral_cache_excluded";
+
+/** Options accepted by {@link resolveDocumentBinary}. */
+export interface ResolveDocumentBinaryOptions {
+  readonly binary?: string;
+  readonly invocationDir?: string;
+}
+
+/** Discriminated resolution result returned by {@link resolveDocumentBinary}. */
+export type ResolvedDocumentBinary =
+  | {
+      readonly status: "found";
+      readonly service: string;
+      readonly source: string;
+      readonly executable: string;
+      readonly installationRoot: string;
+      readonly version?: string;
+      readonly protocolVersion?: number;
+      readonly assets: Readonly<Record<string, string>>;
+    }
+  | {
+      readonly status: "invalid";
+      readonly service: string;
+      readonly source: string;
+      readonly executable?: string;
+      readonly assets: Readonly<Record<string, string>>;
+      readonly reason: DocumentBinaryInvalidReason;
+      readonly detail: string;
+    }
+  | {
+      readonly status: "unavailable";
+      readonly service: string;
+      readonly reason: DocumentBinaryUnavailableReason;
+      readonly detail: string;
+    };
+
 /** Options for opening a cross-process shared persistent document session. */
 export interface OpenSharedDocumentOptions<
   K extends DocumentServiceKind = "timeline"
@@ -288,6 +337,7 @@ export interface OpenSharedDocumentOptions<
   readonly kind?: K;
   readonly state: string;
   readonly binary?: string;
+  readonly invocationDir?: string;
 }
 
 /** Handle to an independent shared persistent document session. */
@@ -312,6 +362,7 @@ export interface OpenDocumentLocalOptions<
    */
   readonly shared?: boolean;
   readonly binary?: string;
+  readonly invocationDir?: string;
   readonly endpoint?: undefined;
 }
 
@@ -326,6 +377,7 @@ export type OpenDocumentAttachOptions<
       readonly state?: undefined;
       readonly shared?: undefined;
       readonly binary?: undefined;
+      readonly invocationDir?: undefined;
     }
   : {
       readonly endpoint: DocumentServiceEndpoint<K>;
@@ -334,6 +386,7 @@ export type OpenDocumentAttachOptions<
       readonly state?: undefined;
       readonly shared?: undefined;
       readonly binary?: undefined;
+      readonly invocationDir?: undefined;
     };
 
 /** Options accepted by {@link openDocument}. */
@@ -478,6 +531,7 @@ export interface DaemonConnectOptions {
   readonly start?: boolean;
   readonly daemonArgs?: string[];
   readonly daemonVersion?: string;
+  readonly env?: Readonly<NodeJS.ProcessEnv>;
   readonly unrefWhenIdle?: boolean;
 }
 
@@ -592,14 +646,30 @@ export function connectDaemon(
 export function binaryName(platform?: NodeJS.Platform, arch?: string): string;
 
 /**
- * Locate `timeline-document-service` without throwing when the host platform is
- * unsupported or the optional platform package is not installed. Throws if an
- * installed platform package fails version or protocol verification.
+ * Strictly resolve `timeline-document-service` (explicit `binary`,
+ * `NODETOOL_DOCUMENT_SERVICE_PATH`, or installed platform package) through
+ * `resolveDocumentService()`.
  */
-export function findDocumentBinary(): string | null;
+export function resolveDocumentBinary(
+  options?: ResolveDocumentBinaryOptions
+): ResolvedDocumentBinary;
 
-/** Locate `timeline-document-service`, throwing when unavailable or incompatible. */
-export function documentBinary(): string;
+/**
+ * Locate `timeline-document-service` without throwing when the host platform is
+ * unsupported, an override is invalid, or the optional platform package is not
+ * installed. Throws if an installed platform package fails version or protocol
+ * verification.
+ */
+export function findDocumentBinary(
+  binary?: string,
+  options?: { readonly invocationDir?: string }
+): string | null;
+
+/** Locate `timeline-document-service`, throwing when unavailable, invalid, or incompatible. */
+export function documentBinary(
+  binary?: string,
+  options?: { readonly invocationDir?: string }
+): string;
 
 /** Validate a protocol v2 `timeline-document-service` endpoint for `kind`. */
 export function verifyEndpoint<K extends DocumentServiceKind>(
