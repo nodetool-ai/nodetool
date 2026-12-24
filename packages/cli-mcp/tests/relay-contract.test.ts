@@ -589,24 +589,51 @@ describe("resolveRelay and mcpRelayBinary contract", () => {
     ).toEqual({ path: explicitExe, source: "explicit" });
   });
 
-  it("mcpRelayBinary returns trimmed explicit or env override without existence check and falls back to bundled package", () => {
+  it("mcpRelayBinary resolves existing explicit or env override and falls back to bundled package", () => {
+    const existing = new Set([
+      "/existing/explicit",
+      "/existing/env",
+      "/pkg/nodetool-mcp-relay"
+    ]);
     const opts = {
       platform: "linux" as const,
       arch: "x64",
       env: {},
-      exists: (candidate: string) => candidate === "/pkg/nodetool-mcp-relay",
+      exists: (candidate: string) => existing.has(candidate),
       resolvePackageDir: (name: string) =>
         name === "@nodetool-ai/daemon-linux-x64" ? "/pkg" : null
     };
 
-    expect(mcpRelayBinary(" /missing/explicit ", opts)).toBe("/missing/explicit");
+    expect(mcpRelayBinary(" /existing/explicit ", opts)).toBe("/existing/explicit");
     expect(
       mcpRelayBinary("   ", {
         ...opts,
-        env: { NODETOOL_MCP_RELAY_PATH: " /missing/env " }
+        env: { NODETOOL_MCP_RELAY_PATH: " /existing/env " }
       })
-    ).toBe("/missing/env");
+    ).toBe("/existing/env");
     expect(mcpRelayBinary(undefined, opts)).toBe("/pkg/nodetool-mcp-relay");
     expect(mcpRelayBinary(undefined, { ...opts, exists: () => false })).toBeNull();
+  });
+
+  // Legacy unchecked-override baseline: PR2 replaces ONLY this describe block with strict fail-closed validation.
+  describe("legacy PR1 override behavior (superseded by strict locator in PR2)", () => {
+    it("mcpRelayBinary returns trimmed explicit or env override without existence check", () => {
+      const opts = {
+        platform: "linux" as const,
+        arch: "x64",
+        env: {},
+        exists: (candidate: string) => candidate === "/pkg/nodetool-mcp-relay",
+        resolvePackageDir: (name: string) =>
+          name === "@nodetool-ai/daemon-linux-x64" ? "/pkg" : null
+      };
+
+      expect(mcpRelayBinary(" /missing/explicit ", opts)).toBe("/missing/explicit");
+      expect(
+        mcpRelayBinary("   ", {
+          ...opts,
+          env: { NODETOOL_MCP_RELAY_PATH: " /missing/env " }
+        })
+      ).toBe("/missing/env");
+    });
   });
 });

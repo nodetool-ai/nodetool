@@ -100,7 +100,7 @@ describe("native-runtime locator contract fixture", () => {
       expected: string | null;
     }>([
       {
-        name: "explicit path beats env and installed binaries without exists check",
+        name: "existing explicit path beats env and installed binaries",
         explicitPath: "  /explicit/nodetool-graph-runner  ",
         platform: "linux",
         arch: "x64",
@@ -109,12 +109,17 @@ describe("native-runtime locator contract fixture", () => {
           NODETOOL_GRAPH_RUNNER_PATH: "/env/primary",
           NODETOOL_GRAPH_RUNNER: "/env/legacy"
         },
-        files: [`${pkgLinuxX64}/bin/nodetool-graph-runner`],
+        files: [
+          "/explicit/nodetool-graph-runner",
+          "/env/primary",
+          "/env/legacy",
+          `${pkgLinuxX64}/bin/nodetool-graph-runner`
+        ],
         packages: { "@nodetool-ai/native-runtime-linux-x64": pkgLinuxX64 },
         expected: "/explicit/nodetool-graph-runner"
       },
       {
-        name: "NODETOOL_GRAPH_RUNNER_PATH beats legacy NODETOOL_GRAPH_RUNNER",
+        name: "existing NODETOOL_GRAPH_RUNNER_PATH beats legacy NODETOOL_GRAPH_RUNNER",
         explicitPath: "   ",
         platform: "linux",
         arch: "x64",
@@ -123,11 +128,11 @@ describe("native-runtime locator contract fixture", () => {
           NODETOOL_GRAPH_RUNNER_PATH: " /env/primary ",
           NODETOOL_GRAPH_RUNNER: "/env/legacy"
         },
-        files: [],
+        files: ["/env/primary", "/env/legacy"],
         expected: "/env/primary"
       },
       {
-        name: "falls back to legacy NODETOOL_GRAPH_RUNNER when primary env is blank",
+        name: "falls back to existing legacy NODETOOL_GRAPH_RUNNER when primary env is blank",
         platform: "linux",
         arch: "x64",
         execPath: "/usr/bin/node",
@@ -135,7 +140,7 @@ describe("native-runtime locator contract fixture", () => {
           NODETOOL_GRAPH_RUNNER_PATH: "   ",
           NODETOOL_GRAPH_RUNNER: " /env/legacy "
         },
-        files: [],
+        files: ["/env/legacy"],
         expected: "/env/legacy"
       },
       {
@@ -202,12 +207,12 @@ describe("native-runtime locator contract fixture", () => {
         expected: null
       },
       {
-        name: "still honors env override on unsupported linux-arm64",
+        name: "still honors existing env override on unsupported linux-arm64",
         platform: "linux",
         arch: "arm64",
         execPath: "/usr/bin/node",
         env: { NODETOOL_GRAPH_RUNNER_PATH: "/custom/arm64/nodetool-graph-runner" },
-        files: [],
+        files: ["/custom/arm64/nodetool-graph-runner"],
         expected: "/custom/arm64/nodetool-graph-runner"
       }
     ])("$name", ({ explicitPath, platform, arch, execPath, env, files, packages, expected }) => {
@@ -242,18 +247,18 @@ describe("native-runtime locator contract fixture", () => {
       expected: string | null;
     }>([
       {
-        name: "explicit guest path beats NODETOOL_GUEST_BUNDLE and host package",
+        name: "existing explicit guest path beats NODETOOL_GUEST_BUNDLE and host package",
         explicitPath: " /explicit/guest.bin ",
         platform: "linux",
         arch: "x64",
         execPath: "/usr/bin/node",
         packageRoot: hostRoot,
         env: { NODETOOL_GUEST_BUNDLE: "/env/guest.js" },
-        files: [`${hostRoot}/modules/guest.bin`],
+        files: ["/explicit/guest.bin", "/env/guest.js", `${hostRoot}/modules/guest.bin`],
         expected: "/explicit/guest.bin"
       },
       {
-        name: "NODETOOL_GUEST_BUNDLE beats adjacent and host package assets",
+        name: "existing NODETOOL_GUEST_BUNDLE beats adjacent and host package assets",
         explicitPath: "  ",
         platform: "linux",
         arch: "x64",
@@ -261,7 +266,7 @@ describe("native-runtime locator contract fixture", () => {
         packageRoot: hostRoot,
         runnerPath: "/custom/nodetool-graph-runner",
         env: { NODETOOL_GUEST_BUNDLE: " /env/guest.js " },
-        files: ["/custom/guest.bin", `${hostRoot}/modules/guest.bin`],
+        files: ["/env/guest.js", "/custom/guest.bin", `${hostRoot}/modules/guest.bin`],
         expected: "/env/guest.js"
       },
       {
@@ -412,24 +417,24 @@ describe("native-runtime locator contract fixture", () => {
       throws?: RegExp;
     }>([
       {
-        name: "explicit path bypasses env and manifest validation",
+        name: "existing explicit path bypasses env and manifest validation",
         explicitPath: "/explicit/timeline-document-service",
         platform: "linux",
         arch: "x64",
         env: { NODETOOL_DOCUMENT_SERVICE_PATH: "/env/doc" },
         expectedVersion: "0.8.21",
         pkgDir: pkgLinuxX64,
-        files: [],
+        files: ["/explicit/timeline-document-service", "/env/doc"],
         expected: "/explicit/timeline-document-service"
       },
       {
-        name: "NODETOOL_DOCUMENT_SERVICE_PATH trims and bypasses package manifest checks",
+        name: "existing NODETOOL_DOCUMENT_SERVICE_PATH trims and bypasses package manifest checks",
         platform: "linux",
         arch: "arm64",
         env: { NODETOOL_DOCUMENT_SERVICE_PATH: " /env/custom-doc-service " },
         expectedVersion: "0.8.21",
         pkgDir: null,
-        files: [],
+        files: ["/env/custom-doc-service"],
         expected: "/env/custom-doc-service"
       },
       {
@@ -629,5 +634,118 @@ describe("native-runtime locator contract fixture", () => {
         }
       }
     );
+  });
+
+  // Legacy unchecked-override baseline: PR2 replaces ONLY this describe block with strict fail-closed validation.
+  describe("legacy PR1 override behavior (superseded by strict locator in PR2)", () => {
+    const hostRoot = "/nm/@nodetool-ai/native-runtime";
+    const pkgLinuxX64 = "/nm/@nodetool-ai/native-runtime-linux-x64";
+
+    it("graphRunnerBinary() accepts nonexistent explicit and env overrides without exists check", () => {
+      const baseOptions: NativeRuntimeBinaryOptions = {
+        platform: "linux",
+        arch: "x64",
+        execPath: "/usr/bin/node",
+        env: {},
+        exists: (p) => p === `${pkgLinuxX64}/bin/nodetool-graph-runner`,
+        resolvePackageDir: (name) =>
+          name === "@nodetool-ai/native-runtime-linux-x64" ? pkgLinuxX64 : null
+      };
+
+      expect(
+        graphRunnerBinary("  /explicit/nodetool-graph-runner  ", {
+          ...baseOptions,
+          env: {
+            NODETOOL_GRAPH_RUNNER_PATH: "/env/primary",
+            NODETOOL_GRAPH_RUNNER: "/env/legacy"
+          }
+        })
+      ).toBe("/explicit/nodetool-graph-runner");
+
+      expect(
+        graphRunnerBinary("   ", {
+          ...baseOptions,
+          exists: () => false,
+          env: {
+            NODETOOL_GRAPH_RUNNER_PATH: " /env/primary ",
+            NODETOOL_GRAPH_RUNNER: "/env/legacy"
+          }
+        })
+      ).toBe("/env/primary");
+
+      expect(
+        graphRunnerBinary(undefined, {
+          ...baseOptions,
+          exists: () => false,
+          env: {
+            NODETOOL_GRAPH_RUNNER_PATH: "   ",
+            NODETOOL_GRAPH_RUNNER: " /env/legacy "
+          }
+        })
+      ).toBe("/env/legacy");
+
+      expect(
+        graphRunnerBinary(undefined, {
+          ...baseOptions,
+          arch: "arm64",
+          exists: () => false,
+          resolvePackageDir: () => null,
+          env: { NODETOOL_GRAPH_RUNNER_PATH: "/custom/arm64/nodetool-graph-runner" }
+        })
+      ).toBe("/custom/arm64/nodetool-graph-runner");
+    });
+
+    it("graphRunnerGuestBundle() accepts nonexistent explicit and env overrides without exists check", () => {
+      expect(
+        graphRunnerGuestBundle(" /explicit/guest.bin ", {
+          platform: "linux",
+          arch: "x64",
+          execPath: "/usr/bin/node",
+          packageRoot: hostRoot,
+          env: { NODETOOL_GUEST_BUNDLE: "/env/guest.js" },
+          exists: (p) => p === `${hostRoot}/modules/guest.bin`,
+          resolvePackageDir: () => null
+        })
+      ).toBe("/explicit/guest.bin");
+
+      expect(
+        graphRunnerGuestBundle("  ", {
+          platform: "linux",
+          arch: "x64",
+          execPath: "/usr/bin/node",
+          packageRoot: hostRoot,
+          runnerPath: "/custom/nodetool-graph-runner",
+          env: { NODETOOL_GUEST_BUNDLE: " /env/guest.js " },
+          exists: (p) => p === "/custom/guest.bin" || p === `${hostRoot}/modules/guest.bin`,
+          resolvePackageDir: () => null
+        })
+      ).toBe("/env/guest.js");
+    });
+
+    it("documentServiceBinary() accepts nonexistent explicit and env overrides without exists check", () => {
+      expect(
+        documentServiceBinary("/explicit/timeline-document-service", {
+          platform: "linux",
+          arch: "x64",
+          env: { NODETOOL_DOCUMENT_SERVICE_PATH: "/env/doc" },
+          expectedVersion: "0.8.21",
+          exists: () => false,
+          readFile: () => "{}",
+          resolvePackageDir: () => pkgLinuxX64
+        })
+      ).toBe("/explicit/timeline-document-service");
+
+      expect(
+        documentServiceBinary(undefined, {
+          platform: "linux",
+          arch: "arm64",
+          env: { NODETOOL_DOCUMENT_SERVICE_PATH: " /env/custom-doc-service " },
+          expectedVersion: "0.8.21",
+          exists: () => false,
+          readFile: () => "{}",
+          resolvePackageDir: () => null
+        })
+      ).toBe("/env/custom-doc-service");
+    });
   });
 });

@@ -4,7 +4,6 @@ import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, posix as posixPath, win32 as win32Path } from "node:path";
-import { StringDecoder } from "node:string_decoder";
 import {
   graphRunnerBinary,
   graphRunnerGuestBundle,
@@ -20,13 +19,15 @@ export type GraphRunnerErrorCode =
   | "cancelled"
   | "timeout"
   | "compile_failed"
-  | "protocol_error";
+  | "protocol_error"
+  | "cleanup_failed";
 
 export interface GraphRunnerErrorDetails {
   readonly exitCode?: number | null;
   readonly signal?: NodeJS.Signals | null;
   readonly stderr?: string;
   readonly cause?: unknown;
+  readonly cleanupError?: GraphRunnerError;
 }
 
 /** Structured error thrown by the `nodetool-graph-runner` TypeScript client. */
@@ -35,6 +36,7 @@ export class GraphRunnerError extends Error {
   readonly exitCode: number | null | undefined;
   readonly signal: NodeJS.Signals | null | undefined;
   readonly stderr: string | undefined;
+  readonly cleanupError: GraphRunnerError | undefined;
 
   constructor(
     code: GraphRunnerErrorCode,
@@ -47,6 +49,7 @@ export class GraphRunnerError extends Error {
     this.exitCode = details.exitCode;
     this.signal = details.signal;
     this.stderr = details.stderr;
+    this.cleanupError = details.cleanupError;
   }
 }
 
@@ -255,8 +258,16 @@ export interface GraphRunnerRunOptions
   readonly onStderrLine?: (line: string) => void;
   /** Maximum stderr bytes retained in `result.stderr` (default 64 KiB, keeping the tail). */
   readonly maxStderrBytes?: number;
+  /**
+   * Maximum byte length of a single stdout NDJSON record (default 16 MiB).
+   * Exceeding this limit records a `protocol_error`, terminates the child,
+   * and discards remaining bytes while draining stdout.
+   */
+  readonly maxLineBytes?: number;
   /** Retain parsed stdout messages in `result.messages` (default `true`). */
   readonly retainMessages?: boolean;
+  /** Options forwarded when removing temporary staged files and directory. */
+  readonly cleanupOptions?: CleanupTempDirOptions;
 }
 
 export interface GraphRunnerRunResult {
@@ -265,6 +276,7 @@ export interface GraphRunnerRunResult {
   readonly signal: NodeJS.Signals | null;
   readonly outputs: Record<string, unknown[]>;
   readonly error: string | null;
+  readonly cleanupError?: GraphRunnerError;
   readonly messages: readonly GraphRunnerMessage[];
   readonly stderr: string;
   readonly binary: string;
@@ -320,7 +332,10 @@ export interface BenchGraphRunnerLoadOptions extends GraphRunnerLocatorOptions {
 export interface CleanupTempDirOptions {
   readonly maxAttempts?: number;
   readonly baseDelayMs?: number;
+  /** Files inside `dir` to remove explicitly before recursive directory removal. */
+  readonly priorityFiles?: readonly string[];
   readonly remove?: (path: string) => Promise<void>;
+  readonly removeFile?: (path: string) => Promise<void>;
   readonly sleep?: (ms: number) => Promise<void>;
 }
 
@@ -335,6 +350,7 @@ export interface GraphRunnerBenchLoadResult {
 const DEFAULT_KILL_GRACE_MS = 3_000;
 const DEFAULT_PIPE_CLOSE_GRACE_MS = 2_000;
 const DEFAULT_MAX_STDERR_BYTES = 64 * 1024;
+const DEFAULT_MAX_STDOUT_LINE_BYTES = 16 * 1024 * 1024;
 const DEFAULT_MAX_SIMPLE_STDOUT_BYTES = 256 * 1024;
 const MAX_TIMEOUT_MS = 2_147_483_647;
 const DEFAULT_CLEANUP_MAX_ATTEMPTS = 5;
@@ -834,6 +850,21 @@ function normalizeByteLimit(
   return resolved;
 }
 
+function normalizePositiveByteLimit(
+  value: number | undefined,
+  fallback: number,
+  name: string
+): number {
+  const resolved = value ?? fallback;
+  if (!Number.isInteger(resolved) || resolved < 1) {
+    throw new GraphRunnerError(
+      "invalid_options",
+      `${name} must be a positive integer`
+    );
+  }
+  return resolved;
+}
+
 function getErrnoCode(error: unknown): string | undefined {
   if (isRecord(error) && typeof error["code"] === "string") {
     return error["code"];
@@ -843,9 +874,105 @@ function getErrnoCode(error: unknown): string | undefined {
 
 function defaultCleanupSleep(ms: number): Promise<void> {
   return new Promise<void>((resolvePromise) => {
-    const timer = setTimeout(resolvePromise, ms);
-    timer.unref();
+    // Keep retry timers referenced until cleanup finishes or retries exhaust so
+    // short-lived CLI processes do not exit while staged files remain on disk.
+    setTimeout(resolvePromise, ms);
   });
+}
+
+interface RemoveWithRetryOutcome {
+  readonly ok: boolean;
+  readonly code: string | undefined;
+  readonly attempts: number;
+}
+
+interface CleanupTempDirOutcome {
+  readonly ok: boolean;
+  readonly code: string | undefined;
+  readonly attempts: number;
+  readonly priorityFilesRemaining: number;
+}
+
+async function removeWithRetry(
+  target: string,
+  remove: (path: string) => Promise<void>,
+  sleep: (ms: number) => Promise<void>,
+  maxAttempts: number,
+  baseDelayMs: number
+): Promise<RemoveWithRetryOutcome> {
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      await remove(target);
+      return { ok: true, code: undefined, attempts: attempt };
+    } catch (error) {
+      const code = getErrnoCode(error);
+      if (
+        attempt >= maxAttempts ||
+        code === undefined ||
+        !RETRYABLE_CLEANUP_ERROR_CODES.has(code)
+      ) {
+        return { ok: false, code, attempts: attempt };
+      }
+      const delayMs = Math.min(baseDelayMs * 2 ** (attempt - 1), MAX_TIMEOUT_MS);
+      if (delayMs > 0) {
+        await sleep(delayMs);
+      }
+    }
+  }
+  return { ok: false, code: undefined, attempts: maxAttempts };
+}
+
+async function cleanupTempDirDetailed(
+  dir: string,
+  options: CleanupTempDirOptions = {}
+): Promise<CleanupTempDirOutcome> {
+  const maxAttempts = Math.max(
+    1,
+    Math.floor(options.maxAttempts ?? DEFAULT_CLEANUP_MAX_ATTEMPTS)
+  );
+  const baseDelayMs = Math.max(0, options.baseDelayMs ?? DEFAULT_CLEANUP_BASE_DELAY_MS);
+  const removeDir =
+    options.remove ??
+    ((target: string): Promise<void> => rm(target, { recursive: true, force: true }));
+  const removeFile =
+    options.removeFile ??
+    options.remove ??
+    ((target: string): Promise<void> => rm(target, { force: true }));
+  const sleep = options.sleep ?? defaultCleanupSleep;
+
+  let priorityFilesFailed = 0;
+  let firstPriorityCode: string | undefined;
+  if (options.priorityFiles !== undefined) {
+    for (const filePath of options.priorityFiles) {
+      const fileResult = await removeWithRetry(
+        filePath,
+        removeFile,
+        sleep,
+        maxAttempts,
+        baseDelayMs
+      );
+      if (!fileResult.ok) {
+        priorityFilesFailed += 1;
+        firstPriorityCode ??= fileResult.code;
+      }
+    }
+  }
+
+  const dirResult = await removeWithRetry(dir, removeDir, sleep, maxAttempts, baseDelayMs);
+  if (dirResult.ok) {
+    return {
+      ok: true,
+      code: undefined,
+      attempts: dirResult.attempts,
+      priorityFilesRemaining: 0
+    };
+  }
+  return {
+    ok: false,
+    code: dirResult.code ?? firstPriorityCode,
+    attempts: dirResult.attempts,
+    priorityFilesRemaining: priorityFilesFailed
+  };
 }
 
 /**
@@ -856,36 +983,61 @@ export async function cleanupTempDir(
   dir: string,
   options: CleanupTempDirOptions = {}
 ): Promise<boolean> {
-  const maxAttempts = Math.max(
-    1,
-    Math.floor(options.maxAttempts ?? DEFAULT_CLEANUP_MAX_ATTEMPTS)
-  );
-  const baseDelayMs = Math.max(0, options.baseDelayMs ?? DEFAULT_CLEANUP_BASE_DELAY_MS);
-  const remove =
-    options.remove ??
-    ((target: string): Promise<void> => rm(target, { recursive: true, force: true }));
-  const sleep = options.sleep ?? defaultCleanupSleep;
+  const outcome = await cleanupTempDirDetailed(dir, options);
+  return outcome.ok;
+}
 
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    try {
-      await remove(dir);
-      return true;
-    } catch (error) {
-      const code = getErrnoCode(error);
-      if (
-        attempt >= maxAttempts ||
-        code === undefined ||
-        !RETRYABLE_CLEANUP_ERROR_CODES.has(code)
-      ) {
-        return false;
-      }
-      const delayMs = Math.min(baseDelayMs * 2 ** (attempt - 1), MAX_TIMEOUT_MS);
-      if (delayMs > 0) {
-        await sleep(delayMs);
-      }
+function createRedactedCleanupError(
+  outcome: CleanupTempDirOutcome,
+  hadStagedSecrets: boolean,
+  details?: Pick<GraphRunnerErrorDetails, "exitCode" | "signal" | "stderr">
+): GraphRunnerError {
+  const codePart = outcome.code ? ` (${outcome.code})` : "";
+  const targetDesc =
+    hadStagedSecrets && outcome.priorityFilesRemaining > 0
+      ? "staged secrets and temporary staging directory"
+      : "temporary staging directory";
+  return new GraphRunnerError(
+    "cleanup_failed",
+    `Failed to remove ${targetDesc} after ${outcome.attempts} attempt(s)${codePart}`,
+    details
+  );
+}
+
+function attachCleanupFailureToGraphRunnerError(
+  primary: GraphRunnerError,
+  cleanupError: GraphRunnerError
+): GraphRunnerError {
+  return new GraphRunnerError(
+    primary.code,
+    `${primary.message}; ${cleanupError.message}`,
+    {
+      exitCode: primary.exitCode,
+      signal: primary.signal,
+      stderr: primary.stderr,
+      cause: primary.cause,
+      cleanupError
     }
+  );
+}
+
+function attachCleanupFailureToPrimaryError(
+  primary: unknown,
+  cleanupError: GraphRunnerError
+): Error {
+  if (primary instanceof GraphRunnerError) {
+    return attachCleanupFailureToGraphRunnerError(primary, cleanupError);
   }
-  return false;
+  if (primary instanceof Error) {
+    primary.message = `${primary.message}; ${cleanupError.message}`;
+    Object.assign(primary, { cleanupError });
+    return primary;
+  }
+  return new GraphRunnerError(
+    "cleanup_failed",
+    `${formatUnknownError(primary)}; ${cleanupError.message}`,
+    { cause: primary, cleanupError }
+  );
 }
 
 function destroyChildStdio(child: ChildProcess): void {
@@ -1058,42 +1210,24 @@ function trimTrailingIncompleteUtf8(buf: Buffer): Buffer {
 
 function createLinePump(
   onLine: (line: string) => void,
-  maxLineBytes?: number
+  maxLineBytes: number,
+  onOverflow?: (limitBytes: number) => void
 ): {
   push(chunk: Buffer): void;
   flush(): void;
 } {
-  if (maxLineBytes === undefined) {
-    const decoder = new StringDecoder("utf8");
-    let buffered = "";
-    return {
-      push(chunk: Buffer): void {
-        const searchStart = buffered.length;
-        buffered += decoder.write(chunk);
-        let idx = buffered.indexOf("\n", searchStart);
-        while (idx !== -1) {
-          const line = buffered.slice(0, idx).replace(/\r$/, "");
-          buffered = buffered.slice(idx + 1);
-          onLine(line);
-          idx = buffered.indexOf("\n");
-        }
-      },
-      flush(): void {
-        buffered += decoder.end();
-        if (buffered.length > 0) {
-          onLine(buffered.replace(/\r$/, ""));
-          buffered = "";
-        }
-      }
-    };
-  }
-
   const limit = Math.max(0, maxLineBytes);
   const lineChunks: Buffer[] = [];
   let lineBytes = 0;
   let truncated = false;
 
   const emitLine = (): void => {
+    if (truncated && onOverflow !== undefined) {
+      lineChunks.length = 0;
+      lineBytes = 0;
+      truncated = false;
+      return;
+    }
     let combined =
       lineChunks.length === 0
         ? Buffer.alloc(0)
@@ -1119,15 +1253,32 @@ function createLinePump(
         const nl = chunk.indexOf(0x0a, offset);
         const segEnd = nl === -1 ? chunk.length : nl;
         if (!truncated && segEnd > offset) {
-          const segLen = segEnd - offset;
-          const remaining = limit - lineBytes;
-          if (remaining > 0) {
-            const take = Math.min(segLen, remaining);
-            lineChunks.push(Buffer.from(chunk.subarray(offset, offset + take)));
-            lineBytes += take;
-          }
-          if (segLen > remaining) {
-            truncated = true;
+          if (onOverflow !== undefined) {
+            let effectiveEnd = segEnd;
+            if (nl !== -1 && chunk[segEnd - 1] === 0x0d) {
+              effectiveEnd = segEnd - 1;
+            }
+            const segLen = effectiveEnd - offset;
+            if (lineBytes + segLen > limit) {
+              lineChunks.length = 0;
+              lineBytes = 0;
+              truncated = true;
+              onOverflow(limit);
+            } else if (segLen > 0) {
+              lineChunks.push(Buffer.from(chunk.subarray(offset, effectiveEnd)));
+              lineBytes += segLen;
+            }
+          } else {
+            const segLen = segEnd - offset;
+            const remaining = limit - lineBytes;
+            if (remaining > 0) {
+              const take = Math.min(segLen, remaining);
+              lineChunks.push(Buffer.from(chunk.subarray(offset, offset + take)));
+              lineBytes += take;
+            }
+            if (segLen > remaining) {
+              truncated = true;
+            }
           }
         }
         if (nl !== -1) {
@@ -1204,6 +1355,11 @@ export async function startGraphRun(
     DEFAULT_MAX_STDERR_BYTES,
     "maxStderrBytes"
   );
+  const maxLineBytes = normalizePositiveByteLimit(
+    options.maxLineBytes,
+    DEFAULT_MAX_STDOUT_LINE_BYTES,
+    "maxLineBytes"
+  );
   const pipeCloseGraceMs = normalizePipeCloseGraceMs(options.pipeCloseGraceMs);
   const effectiveTimeoutMs = normalizeTimeoutMs(options.timeoutMs);
   const retainMessages = options.retainMessages !== false;
@@ -1217,14 +1373,28 @@ export async function startGraphRun(
   let tempDir: string | null = null;
   let effectiveGraphPath = options.graphPath ?? "";
   let effectiveSecretsPath = options.secretsPath;
+  let stagedSecretsPath: string | null = null;
+  const hadStagedSecrets = options.secrets !== undefined;
 
-  const removeStagedTempDir = async (): Promise<void> => {
+  const removeStagedTempDir = async (): Promise<CleanupTempDirOutcome | null> => {
     if (tempDir === null) {
-      return;
+      return null;
     }
     const dir = tempDir;
+    const secretFile = stagedSecretsPath;
     tempDir = null;
-    await cleanupTempDir(dir);
+    stagedSecretsPath = null;
+    const existingPriority = options.cleanupOptions?.priorityFiles;
+    const priorityFiles =
+      secretFile !== null
+        ? existingPriority !== undefined
+          ? [secretFile, ...existingPriority]
+          : [secretFile]
+        : existingPriority;
+    return cleanupTempDirDetailed(dir, {
+      ...options.cleanupOptions,
+      priorityFiles
+    });
   };
 
   let args: string[];
@@ -1244,6 +1414,7 @@ export async function startGraphRun(
       }
       if (options.secrets !== undefined) {
         effectiveSecretsPath = join(tempDir, "secrets.json");
+        stagedSecretsPath = effectiveSecretsPath;
         await writeFile(
           effectiveSecretsPath,
           JSON.stringify(options.secrets),
@@ -1258,13 +1429,22 @@ export async function startGraphRun(
       secretsPath: effectiveSecretsPath
     });
   } catch (error) {
-    await removeStagedTempDir();
+    const cleanupOutcome = await removeStagedTempDir();
+    if (cleanupOutcome !== null && !cleanupOutcome.ok) {
+      const cleanupError = createRedactedCleanupError(cleanupOutcome, hadStagedSecrets);
+      throw attachCleanupFailureToPrimaryError(error, cleanupError);
+    }
     throw error;
   }
 
   if (options.signal?.aborted) {
-    await removeStagedTempDir();
-    throw new GraphRunnerError("cancelled", "Graph runner execution was cancelled");
+    const primary = new GraphRunnerError("cancelled", "Graph runner execution was cancelled");
+    const cleanupOutcome = await removeStagedTempDir();
+    if (cleanupOutcome !== null && !cleanupOutcome.ok) {
+      const cleanupError = createRedactedCleanupError(cleanupOutcome, hadStagedSecrets);
+      throw attachCleanupFailureToGraphRunnerError(primary, cleanupError);
+    }
+    throw primary;
   }
 
   const hasCustomBinary = Boolean(options.binary?.trim());
@@ -1340,14 +1520,19 @@ export async function startGraphRun(
       windowsHide: true
     });
   } catch (error) {
-    await removeStagedTempDir();
     const errno = error as NodeJS.ErrnoException;
     const missing = errno.code === "ENOENT" || errno.code === "EACCES";
-    throw new GraphRunnerError(
+    const primary = new GraphRunnerError(
       missing ? "binary_not_found" : "spawn_failed",
       `Failed to spawn ${binary}: ${errno.message}`,
       { cause: error }
     );
+    const cleanupOutcome = await removeStagedTempDir();
+    if (cleanupOutcome !== null && !cleanupOutcome.ok) {
+      const cleanupError = createRedactedCleanupError(cleanupOutcome, hadStagedSecrets);
+      throw attachCleanupFailureToGraphRunnerError(primary, cleanupError);
+    }
+    throw primary;
   }
 
   const killGraceMs = options.killGraceMs ?? DEFAULT_KILL_GRACE_MS;
@@ -1359,6 +1544,8 @@ export async function startGraphRun(
   let timedOut = false;
   let hasCallbackError = false;
   let callbackError: unknown = undefined;
+  let lineOverflowed = false;
+  let lineOverflowMessage: string | null = null;
   let killTimer: NodeJS.Timeout | undefined;
   let timeoutTimer: NodeJS.Timeout | undefined;
   let pipeCloseTimer: NodeJS.Timeout | undefined;
@@ -1391,31 +1578,91 @@ export async function startGraphRun(
         pipeCloseTimer = undefined;
       }
       options.signal?.removeEventListener("abort", onAbort);
-      void removeStagedTempDir().finally(() => {
+      const settleWithCleanupError = (cleanupError: GraphRunnerError): void => {
         if (outcome instanceof GraphRunnerError) {
-          rejectPromise(outcome);
-        } else {
-          resolvePromise(outcome);
+          rejectPromise(attachCleanupFailureToGraphRunnerError(outcome, cleanupError));
+          return;
         }
-      });
+        if (outcome.status === "failed") {
+          resolvePromise({
+            ...outcome,
+            error: outcome.error
+              ? `${outcome.error}; ${cleanupError.message}`
+              : cleanupError.message,
+            cleanupError
+          });
+          return;
+        }
+        rejectPromise(cleanupError);
+      };
+
+      void removeStagedTempDir()
+        .then((cleanupOutcome) => {
+          if (cleanupOutcome !== null && !cleanupOutcome.ok) {
+            const cleanupError = createRedactedCleanupError(
+              cleanupOutcome,
+              hadStagedSecrets,
+              {
+                exitCode: outcome.exitCode,
+                signal: outcome.signal,
+                stderr: outcome.stderr
+              }
+            );
+            settleWithCleanupError(cleanupError);
+            return;
+          }
+          if (outcome instanceof GraphRunnerError) {
+            rejectPromise(outcome);
+          } else {
+            resolvePromise(outcome);
+          }
+        })
+        .catch((unexpectedError: unknown) => {
+          const cleanupError = new GraphRunnerError(
+            "cleanup_failed",
+            hadStagedSecrets
+              ? "Failed to remove staged secrets and temporary staging directory"
+              : "Failed to remove temporary staging directory",
+            {
+              exitCode: outcome.exitCode,
+              signal: outcome.signal,
+              stderr: outcome.stderr,
+              cause: unexpectedError
+            }
+          );
+          settleWithCleanupError(cleanupError);
+        });
     };
 
-    const stdoutPump = createLinePump((line) => {
-      const parsed = parseGraphRunnerLine(line);
-      if (parsed === null) {
-        return;
-      }
-      summaryAccumulator.push(parsed);
-      if (options.onMessage && !hasCallbackError) {
-        try {
-          options.onMessage(parsed);
-        } catch (err) {
-          hasCallbackError = true;
-          callbackError = err;
+    const stdoutPump = createLinePump(
+      (line) => {
+        if (lineOverflowed) {
+          return;
+        }
+        const parsed = parseGraphRunnerLine(line);
+        if (parsed === null) {
+          return;
+        }
+        summaryAccumulator.push(parsed);
+        if (options.onMessage && !hasCallbackError) {
+          try {
+            options.onMessage(parsed);
+          } catch (err) {
+            hasCallbackError = true;
+            callbackError = err;
+            stopChild(killGraceMs);
+          }
+        }
+      },
+      maxLineBytes,
+      (limit) => {
+        if (!lineOverflowed && !hasCallbackError && !timedOut && !abortedBySignal) {
+          lineOverflowed = true;
+          lineOverflowMessage = `nodetool-graph-runner stdout line exceeded maxLineBytes (${limit} bytes)`;
           stopChild(killGraceMs);
         }
       }
-    });
+    );
 
     const maxStderrLineBytes = maxStderrBytes > 0 ? maxStderrBytes : DEFAULT_MAX_STDERR_BYTES;
     const stderrPump = options.onStderrLine
@@ -1436,7 +1683,9 @@ export async function startGraphRun(
       if (settled) {
         return;
       }
-      stdoutPump.flush();
+      if (!lineOverflowed && !hasCallbackError) {
+        stdoutPump.flush();
+      }
       if (!hasCallbackError) {
         stderrPump?.flush();
       }
@@ -1451,6 +1700,17 @@ export async function startGraphRun(
             stderr,
             cause: callbackError
           })
+        );
+        return;
+      }
+      if (lineOverflowed) {
+        finish(
+          new GraphRunnerError(
+            "protocol_error",
+            lineOverflowMessage ??
+              `nodetool-graph-runner stdout line exceeded maxLineBytes (${maxLineBytes} bytes)`,
+            { exitCode, signal, stderr }
+          )
         );
         return;
       }
@@ -1538,7 +1798,7 @@ export async function startGraphRun(
     }
 
     child.stdout?.on("data", (chunk: Buffer) => {
-      if (!settled) {
+      if (!settled && !lineOverflowed) {
         stdoutPump.push(chunk);
       }
     });

@@ -50,28 +50,31 @@ describe("PR1 daemon-client locator contract fixture", () => {
 
     const cases: readonly BinaryContractCase[] = [
       {
-        name: "explicit daemonPath wins without checking existence (PR1 baseline before PR2 validation)",
-        daemonPath: "/explicit/nonexistent/nodetool-daemon",
+        name: "existing explicit daemonPath wins over env, sibling, Helpers, npm, and installed app",
+        daemonPath: "/explicit/nodetool-daemon",
         platform: "darwin",
         arch: "arm64",
         execPath: "/app/Contents/MacOS/node",
         env: { NODETOOL_DAEMON_PATH: "/env/nodetool-daemon", HOME: "/Users/alice" },
         existingFiles: [
+          "/explicit/nodetool-daemon",
+          "/env/nodetool-daemon",
           "/app/Contents/MacOS/nodetool-daemon",
           "/app/Contents/Helpers/nodetool-daemon",
           "/nm/@nodetool-ai/daemon-darwin-arm64/bin/nodetool-daemon",
           "/Applications/Nodetool.app/Contents/Resources/daemon/nodetool-daemon"
         ],
         packageDirs: { "@nodetool-ai/daemon-darwin-arm64": "/nm/@nodetool-ai/daemon-darwin-arm64" },
-        expected: "/explicit/nonexistent/nodetool-daemon"
+        expected: "/explicit/nodetool-daemon"
       },
       {
-        name: "NODETOOL_DAEMON_PATH env override wins over sibling, Helpers, npm, and installed app without existence check",
+        name: "existing NODETOOL_DAEMON_PATH env override wins over sibling, Helpers, npm, and installed app",
         platform: "darwin",
         arch: "arm64",
         execPath: "/app/Contents/MacOS/node",
         env: { NODETOOL_DAEMON_PATH: "/env/custom-daemon", HOME: "/Users/alice" },
         existingFiles: [
+          "/env/custom-daemon",
           "/app/Contents/MacOS/nodetool-daemon",
           "/nm/@nodetool-ai/daemon-darwin-arm64/bin/nodetool-daemon",
           "/Applications/Nodetool.app/Contents/Resources/daemon/nodetool-daemon"
@@ -245,6 +248,55 @@ describe("PR1 daemon-client locator contract fixture", () => {
         resolvePackageDir: (name) => tc.packageDirs?.[name] ?? null
       };
       expect(daemonBinary(tc.daemonPath, opts)).toBe(tc.expected);
+    });
+
+    // Legacy unchecked-override baseline: PR2 replaces ONLY this describe block with strict fail-closed validation.
+    describe("legacy PR1 override behavior (superseded by strict locator in PR2)", () => {
+      const legacyCases: readonly BinaryContractCase[] = [
+        {
+          name: "explicit daemonPath wins without checking existence",
+          daemonPath: "/explicit/nonexistent/nodetool-daemon",
+          platform: "darwin",
+          arch: "arm64",
+          execPath: "/app/Contents/MacOS/node",
+          env: { NODETOOL_DAEMON_PATH: "/env/nodetool-daemon", HOME: "/Users/alice" },
+          existingFiles: [
+            "/app/Contents/MacOS/nodetool-daemon",
+            "/app/Contents/Helpers/nodetool-daemon",
+            "/nm/@nodetool-ai/daemon-darwin-arm64/bin/nodetool-daemon",
+            "/Applications/Nodetool.app/Contents/Resources/daemon/nodetool-daemon"
+          ],
+          packageDirs: { "@nodetool-ai/daemon-darwin-arm64": "/nm/@nodetool-ai/daemon-darwin-arm64" },
+          expected: "/explicit/nonexistent/nodetool-daemon"
+        },
+        {
+          name: "NODETOOL_DAEMON_PATH env override wins over sibling, Helpers, npm, and installed app without existence check",
+          platform: "darwin",
+          arch: "arm64",
+          execPath: "/app/Contents/MacOS/node",
+          env: { NODETOOL_DAEMON_PATH: "/env/custom-daemon", HOME: "/Users/alice" },
+          existingFiles: [
+            "/app/Contents/MacOS/nodetool-daemon",
+            "/nm/@nodetool-ai/daemon-darwin-arm64/bin/nodetool-daemon",
+            "/Applications/Nodetool.app/Contents/Resources/daemon/nodetool-daemon"
+          ],
+          packageDirs: { "@nodetool-ai/daemon-darwin-arm64": "/nm/@nodetool-ai/daemon-darwin-arm64" },
+          expected: "/env/custom-daemon"
+        }
+      ];
+
+      it.each(legacyCases)("$name", (tc) => {
+        const files = new Set(tc.existingFiles);
+        const opts: DaemonBinaryOptions = {
+          platform: tc.platform,
+          arch: tc.arch,
+          execPath: tc.execPath,
+          env: tc.env,
+          exists: (path) => files.has(path),
+          resolvePackageDir: (name) => tc.packageDirs?.[name] ?? null
+        };
+        expect(daemonBinary(tc.daemonPath, opts)).toBe(tc.expected);
+      });
     });
   });
 
