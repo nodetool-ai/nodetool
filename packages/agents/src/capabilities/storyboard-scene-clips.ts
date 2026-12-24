@@ -14,7 +14,9 @@ import {
   sceneClipReferenceChosen,
   sceneClipReferenceSource,
   sceneClipRun,
+  sceneClipShotAllowed,
   sceneClipStatus,
+  sceneForShot,
   takeNotesOf,
   withTakeDirection,
   SCENE_CLIP_NO_IMAGE_BLOCKER
@@ -49,6 +51,26 @@ const CAS_ATTEMPTS = 5;
 
 type ToolError = { error: string };
 
+export interface TimelineSourceWindow {
+  startSeconds: number;
+  endSeconds: number;
+}
+
+export type SceneClipTimelineOutcome = ShotRenderOutcome & {
+  sourceWindow?: TimelineSourceWindow;
+};
+
+export interface SceneClipTimelineSyncGroup {
+  outcomes: readonly SceneClipTimelineOutcome[];
+  uncoveredShotIds: readonly string[];
+}
+
+export interface SceneClipTimelineSyncResult {
+  syncedShotIds: string[];
+  reassemblyNeeded: boolean;
+  reassemblyShotIds: string[];
+}
+
 export interface SceneClipCapabilityHost {
   loadBoard: (
     run: CapabilityRun,
@@ -73,11 +95,11 @@ export interface SceneClipCapabilityHost {
     row: Storyboard,
     doc: StoryboardDocument
   ) => Promise<Map<string, ScriptLine>>;
-  syncRenderedClipsToTimeline: (
+  syncSceneClipsToTimeline: (
     context: ProcessingContext,
     row: { id: string; timeline_id: string | null },
-    outcomes: readonly ShotRenderOutcome[]
-  ) => Promise<string[]>;
+    groups: readonly SceneClipTimelineSyncGroup[]
+  ) => Promise<SceneClipTimelineSyncResult>;
 }
 
 /** The document fields the models-layer type does not name yet. */
@@ -85,6 +107,25 @@ type BoardDoc = StoryboardDocument & {
   one_take?: OneTakeDirection;
   scene_clips?: SceneClipDirection[];
 };
+
+interface ShotLandingSnapshot {
+  id: string;
+  durationSeconds: number | null;
+  scriptLineIds: string[];
+  clipAssetId: string | null;
+  coveredByKey: string | null;
+  inputsKey: string;
+}
+
+interface PlanLandingExpectation {
+  sceneId: string | null;
+  sceneLighting: string;
+  style: string;
+  referenceSourceChoice: string | null;
+  savedClipSettingsKey: string | null;
+  referencedStillAssets: ReadonlyArray<{ shotId: string; assetId: string }>;
+  shots: readonly ShotLandingSnapshot[];
+}
 
 interface PlannedClip {
   group: SceneClipGroup;
@@ -95,8 +136,18 @@ interface PlannedClip {
   model: string;
   aspectRatio: string;
   resolution: string;
+  landing: PlanLandingExpectation;
   /** Set when this is a new take, which waits beside the clip in the film. */
   take?: ClipTakeOrigin;
+}
+
+interface RenderClipResult {
+  assetId: string;
+  generationId: string;
+  active: boolean;
+  staleReason?: string;
+  timelineId: string | null;
+  syncGroup?: SceneClipTimelineSyncGroup;
 }
 
 /**
@@ -130,6 +181,208 @@ const isError = (value: unknown): value is ToolError =>
   typeof (value as ToolError).error === "string";
 
 const seconds = (value: number): string => `${Math.round(value * 10) / 10}s`;
+
+const coverageKey = (shot: Shot): string | null =>
+  shot.covered_by
+    ? `${shot.covered_by.shot_id}:${shot.covered_by.start_seconds ?? ""}:${shot.covered_by.end_seconds ?? ""}`
+    : null;
+
+const shotInputsKey = (shot: Shot): string =>
+  JSON.stringify({
+    action: shot.action?.trim() ?? "",
+    motion: shot.motion?.trim() ?? "",
+    end_state: shot.end_state?.trim() ?? "",
+    camera: {
+      framing: shot.camera?.framing?.trim() ?? "",
+      angle: shot.camera?.angle?.trim() ?? "",
+      lens: shot.camera?.lens?.trim() ?? "",
+      movement: shot.camera?.movement?.trim() ?? "",
+      equipment: shot.camera?.equipment?.trim() ?? ""
+    },
+    sound: shot.sound?.trim() ?? "",
+    dialogue: shot.dialogue?.trim() ?? "",
+    narration: shot.narration?.trim() ?? ""
+  });
+
+const savedClipSettingsKey = (clip: SceneClipDirection): string =>
+  JSON.stringify({
+    duration_seconds: clip.duration_seconds ?? null,
+    aspect_ratio: clip.aspect_ratio ?? null,
+    resolution: clip.resolution ?? null,
+    reference_source: clip.reference_source ?? null,
+    reference_shot_ids: clip.reference_shot_ids ?? null,
+    reference_entity_ids: clip.reference_entity_ids ?? null,
+    model: clip.model
+      ? { provider: clip.model.provider, id: clip.model.id }
+      : null
+  });
+
+const buildLandingExpectation = (
+  doc: BoardDoc,
+  group: SceneClipGroup,
+  compiled: CompiledOneTake
+): PlanLandingExpectation => {
+  const byId = new Map(doc.shots.map((shot) => [shot.id, shot]));
+  const runShots = group.shot_ids
+    .map((id) => byId.get(id))
+    .filter((shot): shot is Shot => shot !== undefined);
+  const first = runShots[0];
+  return {
+    sceneId: first?.scene_id ?? null,
+    sceneLighting: first
+      ? (sceneForShot(first, doc.screenplay?.scenes)?.lighting?.trim() ?? "")
+      : "",
+    style: doc.style?.trim() ?? "",
+    referenceSourceChoice:
+      group.clip?.reference_source ?? doc.one_take?.reference_source ?? null,
+    savedClipSettingsKey: group.clip ? savedClipSettingsKey(group.clip) : null,
+    referencedStillAssets: compiled.references
+      .filter(
+        (ref): ref is { shot_id: string; asset_id: string; label: string } =>
+          typeof ref.shot_id === "string"
+      )
+      .map((ref) => ({ shotId: ref.shot_id, assetId: ref.asset_id })),
+    shots: runShots.map((shot) => ({
+      id: shot.id,
+      durationSeconds: shot.duration_seconds ?? null,
+      scriptLineIds: [...(shot.script_line_ids ?? [])],
+      clipAssetId: shot.clip?.asset_id ?? null,
+      coveredByKey: coverageKey(shot),
+      inputsKey: shotInputsKey(shot)
+    }))
+  };
+};
+
+/**
+ * Validate that the board's group membership, shot ordering, scene membership,
+ * and render inputs still match `planned` before writing coverage or
+ * `scene_clips`. Returns a reason string when stale, or null when safe to land
+ * as the active clip.
+ */
+function stalePlanReason(doc: BoardDoc, planned: PlannedClip): string | null {
+  const plannedIds = planned.group.shot_ids;
+  const plannedIdSet = new Set(plannedIds);
+
+  const run = sceneClipRun(doc.shots, plannedIds);
+  if (run.issue) {
+    return run.issue;
+  }
+
+  // `sceneClipRun` sorts matched board positions, so verify exact order too.
+  if (
+    run.shots.length !== plannedIds.length ||
+    run.shots.some((shot, index) => shot.id !== plannedIds[index])
+  ) {
+    return "The shots in this scene clip were reordered while rendering.";
+  }
+
+  const { landing } = planned;
+  if (run.shots.some((shot) => (shot.scene_id ?? null) !== landing.sceneId)) {
+    return "The shots in this scene clip moved to another scene while rendering.";
+  }
+
+  const savedClips = doc.scene_clips ?? [];
+  const overlapping = savedClips.filter((entry) =>
+    entry.shot_ids.some((id) => plannedIdSet.has(id))
+  );
+  let currentSavedClip: SceneClipDirection | undefined;
+  if (planned.group.clip) {
+    const candidate = overlapping.length === 1 ? overlapping[0] : undefined;
+    const sameMembers =
+      candidate !== undefined &&
+      candidate.id === planned.group.clip.id &&
+      candidate.shot_ids.length === plannedIds.length &&
+      new Set(candidate.shot_ids).size === plannedIds.length &&
+      candidate.shot_ids.every((id) => plannedIdSet.has(id));
+    if (!sameMembers) {
+      return "The scene clip group changed while rendering.";
+    }
+    if (
+      landing.savedClipSettingsKey !== null &&
+      savedClipSettingsKey(candidate) !== landing.savedClipSettingsKey
+    ) {
+      return "The scene clip settings changed while rendering.";
+    }
+    currentSavedClip = candidate;
+  } else {
+    if (overlapping.length > 0) {
+      return "The scene clip group changed while rendering.";
+    }
+    if (
+      run.shots.some(
+        (shot) =>
+          shot.render_mode === "direct" || shot.render_mode === "keyframe"
+      )
+    ) {
+      return "A shot in this scene clip changed render mode while rendering.";
+    }
+  }
+
+  if (!run.shots.every(sceneClipShotAllowed)) {
+    return "A shot in this scene clip no longer allows reference video generation.";
+  }
+  if ((doc.style?.trim() ?? "") !== landing.style) {
+    return "The storyboard style changed while rendering.";
+  }
+  const currentReferenceSourceChoice =
+    currentSavedClip?.reference_source ?? doc.one_take?.reference_source ?? null;
+  if (currentReferenceSourceChoice !== landing.referenceSourceChoice) {
+    return "The reference source changed while rendering.";
+  }
+  const currentAspectRatio =
+    currentSavedClip?.aspect_ratio ??
+    doc.one_take?.aspect_ratio ??
+    (doc.aspectRatio || "16:9");
+  if (currentAspectRatio !== planned.aspectRatio) {
+    return "The aspect ratio changed while rendering.";
+  }
+  const currentLighting =
+    sceneForShot(run.shots[0], doc.screenplay?.scenes)?.lighting?.trim() ?? "";
+  if (currentLighting !== landing.sceneLighting) {
+    return "The scene lighting changed while rendering.";
+  }
+
+  const currentById = new Map(run.shots.map((shot) => [shot.id, shot]));
+  for (const ref of landing.referencedStillAssets) {
+    const shot = currentById.get(ref.shotId);
+    if (!shot || shot.keyframe?.asset_id !== ref.assetId) {
+      return "A referenced still changed while rendering.";
+    }
+  }
+
+  for (const expected of landing.shots) {
+    const current = currentById.get(expected.id);
+    if (!current) {
+      return "A shot in this scene clip was deleted.";
+    }
+    if ((current.duration_seconds ?? null) !== expected.durationSeconds) {
+      return "A shot duration changed while rendering.";
+    }
+    const currentLines = current.script_line_ids ?? [];
+    if (
+      currentLines.length !== expected.scriptLineIds.length ||
+      currentLines.some((id, index) => id !== expected.scriptLineIds[index])
+    ) {
+      return "A shot's linked script lines changed while rendering.";
+    }
+    if (shotInputsKey(current) !== expected.inputsKey) {
+      return "A shot's direction changed while rendering.";
+    }
+    const currentClipId = current.clip?.asset_id ?? null;
+    if (currentClipId !== null && currentClipId !== expected.clipAssetId) {
+      return "A shot received a newer clip while rendering.";
+    }
+    const currentCoverage = coverageKey(current);
+    if (
+      currentCoverage !== null &&
+      currentCoverage !== expected.coveredByKey
+    ) {
+      return "A shot received newer coverage while rendering.";
+    }
+  }
+
+  return null;
+}
 
 /** The saved entries with `clip` in place, keeping each shot in one of them. */
 const withSceneClip = (
@@ -167,7 +420,7 @@ async function renderClip(
   context: ProcessingContext,
   storyboardId: string,
   planned: PlannedClip
-): Promise<{ assetId: string; generationId: string } | ToolError> {
+): Promise<RenderClipResult | ToolError> {
   const { loadMediaRefBytes, mp4DurationSeconds, rasterizeSvgInput } =
     await import("@nodetool-ai/runtime");
   const { randomUUID } = await import("node:crypto");
@@ -217,7 +470,8 @@ async function renderClip(
     }
   });
   const asset = result.assets[0];
-  if (!asset?.asset_id) {
+  const assetId = asset?.asset_id;
+  if (!asset || !assetId) {
     return {
       error:
         "The render succeeded but could not be saved as an asset, so it cannot be attached to the shots."
@@ -225,14 +479,17 @@ async function renderClip(
   }
   const clip: ClipVersion = {
     type: "video",
-    asset_id: asset.asset_id,
+    asset_id: assetId,
     uri: asset.uri,
     covers: planned.compiled.steps,
     ...(planned.take && { take: planned.take })
   };
+  let clipDuration: number | null = null;
   if (result.output instanceof Uint8Array) {
-    const length = mp4DurationSeconds(result.output);
-    if (length !== null) clip.duration = length;
+    clipDuration = mp4DurationSeconds(result.output);
+    if (clipDuration !== null) {
+      clip.duration = clipDuration;
+    }
   }
 
   const { Storyboard: Boards } = await import("@nodetool-ai/models");
@@ -242,23 +499,74 @@ async function renderClip(
     const doc = row.toDocument() as BoardDoc;
     const owner = doc.shots.find((shot) => shot.id === planned.ownerShotId);
     if (!owner) break;
-    // A new take waits until someone picks it, so the clip in the film and the
-    // shots that play from it stay as they are.
-    const waits = Boolean(planned.take && owner.clip);
-    const patches = new Map<string, Partial<Shot>>(
-      waits
-        ? []
-        : clipCoveragePatches(
-            doc.shots,
-            planned.ownerShotId,
-            planned.compiled.steps
-          ).map(({ shotId, patch }) => [shotId, patch])
+
+    // A new take always waits for an explicit pick, even if owner.clip was
+    // cleared or owner became covered while rendering. A regular scene clip
+    // also stays inactive if the board's group, ordering, scene, or render
+    // inputs changed while rendering.
+    const staleReason = planned.take ? null : stalePlanReason(doc, planned);
+    const inactive = Boolean(planned.take) || staleReason !== null;
+
+    if (inactive) {
+      const existingVersions =
+        owner.clip_versions ?? (owner.clip ? [owner.clip] : []);
+      const landed: Shot = {
+        ...owner,
+        clip_versions: [...existingVersions, clip]
+      };
+      const shots = doc.shots.map((shot): Shot =>
+        shot.id === owner.id ? landed : shot
+      );
+      const saved = await Boards.updateFieldsIfUnchanged(
+        storyboardId,
+        row.updated_at,
+        {
+          document: JSON.stringify({
+            ...doc,
+            shots,
+            ...(doc.screenplay && {
+              screenplay: { ...doc.screenplay, shots }
+            })
+          })
+        },
+        {
+          ops: [{ tool: "update_shot", input: { id: owner.id } }]
+        }
+      );
+      if (saved) {
+        return {
+          assetId,
+          generationId,
+          active: false,
+          timelineId: saved.timeline_id,
+          ...(staleReason && { staleReason })
+        };
+      }
+      continue;
+    }
+
+    const coveragePatches = clipCoveragePatches(
+      doc.shots,
+      planned.ownerShotId,
+      planned.compiled.steps
     );
+    const patches = new Map<string, Partial<Shot>>(
+      coveragePatches.map(({ shotId, patch }) => [shotId, patch])
+    );
+    const stepShotIds = new Set(
+      planned.compiled.steps.map((step) => step.shot_id)
+    );
+    const uncoveredShotIds = coveragePatches
+      .filter(
+        ({ shotId, patch }) =>
+          !stepShotIds.has(shotId) && patch.covered_by === null
+      )
+      .map(({ shotId }) => shotId);
     const { failure_reason: _cleared, ...rest } = owner;
     const landed: Shot = {
       ...rest,
       ...patches.get(owner.id),
-      clip: waits ? owner.clip : clip,
+      clip,
       clip_versions: [
         ...(owner.clip_versions ?? (owner.clip ? [owner.clip] : [])),
         clip
@@ -297,10 +605,42 @@ async function renderClip(
         ]
       }
     );
-    if (saved) return { assetId: asset.asset_id, generationId };
+    if (saved) {
+      const indexById = new Map(shots.map((shot, idx) => [shot.id, idx]));
+      const outcomes: SceneClipTimelineOutcome[] = planned.compiled.steps.map(
+        (step) => {
+          const endSeconds =
+            clipDuration !== null && clipDuration < step.end_seconds
+              ? Math.max(step.start_seconds, clipDuration)
+              : step.end_seconds;
+          return {
+            shotId: step.shot_id,
+            index: indexById.get(step.shot_id) ?? -1,
+            kind: "clip",
+            mode: "reference",
+            ok: true,
+            assetId,
+            sourceWindow: {
+              startSeconds: step.start_seconds,
+              endSeconds
+            }
+          };
+        }
+      );
+      return {
+        assetId,
+        generationId,
+        active: true,
+        timelineId: saved.timeline_id,
+        syncGroup: {
+          outcomes,
+          uncoveredShotIds
+        }
+      };
+    }
   }
   return {
-    error: `The clip was rendered as asset ${asset.asset_id} but the board could not be saved. Put it on shot ${planned.ownerShotId} instead of rendering again.`
+    error: `The clip was rendered as asset ${assetId} but the board could not be saved. Put it on shot ${planned.ownerShotId} instead of rendering again.`
   };
 }
 
@@ -557,7 +897,8 @@ export function createRenderStoryboardSceneClips(
             stored ??
             (offered.length === 0 || offered.includes(PREFERRED_RESOLUTION)
               ? PREFERRED_RESOLUTION
-              : offered[0])
+              : offered[0]),
+          landing: buildLandingExpectation(doc, group, compiled)
         });
       }
 
@@ -585,7 +926,8 @@ export function createRenderStoryboardSceneClips(
       }
 
       const results = new Array<Record<string, unknown>>(plans.length);
-      const outcomes: ShotRenderOutcome[] = [];
+      const syncGroups: SceneClipTimelineSyncGroup[] = [];
+      let timelineId: string | null = row.timeline_id;
       let next = 0;
       let rendered = 0;
       const worker = async (): Promise<void> => {
@@ -605,25 +947,27 @@ export function createRenderStoryboardSceneClips(
             };
             continue;
           }
+          if (result.timelineId) {
+            timelineId = result.timelineId;
+          }
           results[index] = {
             shot_ids: plan.group.shot_ids,
             ok: true,
             asset_id: result.assetId,
-            ...(plan.take && { waits_for_pick: true }),
+            ...(!result.active && { waits_for_pick: true }),
+            ...(result.staleReason && {
+              stale: true,
+              stale_reason: result.staleReason
+            }),
             generation_id: result.generationId,
             duration_seconds: plan.compiled.duration_seconds
           };
           rendered++;
-          // A take that waits does not reach the timeline.
-          if (plan.take) continue;
-          outcomes.push({
-            shotId: plan.ownerShotId,
-            index: doc.shots.findIndex((shot) => shot.id === plan.ownerShotId),
-            kind: "clip",
-            mode: "reference",
-            ok: true,
-            assetId: result.assetId
-          });
+          // An inactive take or stale candidate does not reach the timeline.
+          if (!result.active || !result.syncGroup) {
+            continue;
+          }
+          syncGroups.push(result.syncGroup);
         }
       };
       await Promise.all(
@@ -637,19 +981,25 @@ export function createRenderStoryboardSceneClips(
           worker
         )
       );
-      const synced = await host.syncRenderedClipsToTimeline(
+      const sync = await host.syncSceneClipsToTimeline(
         context,
-        row,
-        outcomes
+        { id: row.id, timeline_id: timelineId },
+        syncGroups
       );
       return {
         ...summary,
         rendered,
         failed: plans.length - rendered,
         results,
-        ...(synced.length > 0 && {
-          timeline_id: row.timeline_id,
-          timeline_synced_shot_ids: synced
+        ...((sync.syncedShotIds.length > 0 || sync.reassemblyNeeded) && {
+          timeline_id: timelineId
+        }),
+        ...(sync.syncedShotIds.length > 0 && {
+          timeline_synced_shot_ids: sync.syncedShotIds
+        }),
+        ...(sync.reassemblyNeeded && {
+          timeline_reassembly_needed: true,
+          timeline_reassembly_shot_ids: sync.reassemblyShotIds
         })
       };
     }

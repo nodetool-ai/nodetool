@@ -69,7 +69,7 @@ import {
   linkBeatsToShots,
   productionRequirement
 } from "@nodetool-ai/protocol";
-import type { ScriptAssemblyInput } from "@nodetool-ai/timeline";
+import type { ScriptAssemblyInput, TimelineClip } from "@nodetool-ai/timeline";
 import { createLogger } from "@nodetool-ai/config";
 import type {
   RenderShotsOptions,
@@ -84,7 +84,13 @@ import type {
   CapabilityRun
 } from "./types.js";
 import { modelFromRecord } from "./model-args.js";
-import { createRenderStoryboardSceneClips } from "./storyboard-scene-clips.js";
+import {
+  createRenderStoryboardSceneClips,
+  type SceneClipTimelineOutcome,
+  type SceneClipTimelineSyncGroup,
+  type SceneClipTimelineSyncResult,
+  type TimelineSourceWindow
+} from "./storyboard-scene-clips.js";
 import { stampScriptStoryboardId } from "./script-link.js";
 import {
   listStoryboardsSpec,
@@ -893,6 +899,66 @@ function renderHost(context: ProcessingContext): StoryboardRenderHost {
   };
 }
 
+const SHOT_SOURCE_ELEMENT_IDS = new Set<string | undefined>([
+  undefined,
+  "$source",
+  "$source-audio"
+]);
+
+interface RetargetShotTarget {
+  boardId: string;
+  shotId: string;
+  assetId: string;
+  sourceWindow?: TimelineSourceWindow;
+}
+
+const isShotSourceTimelineClip = (
+  clip: TimelineClip,
+  boardId: string,
+  shotId: string
+): boolean =>
+  clip.storyboardShotId === shotId &&
+  clip.storyboardBoardId === boardId &&
+  !clip.scriptLineId &&
+  SHOT_SOURCE_ELEMENT_IDS.has(clip.storyboardElementId) &&
+  (clip.mediaType === "video" || clip.mediaType === "audio");
+
+const clipMatchesSourceWindow = (
+  clip: TimelineClip,
+  sourceWindow: TimelineSourceWindow
+): boolean => {
+  const startMs = Math.max(0, Math.round(sourceWindow.startSeconds * 1000));
+  const endMs = Math.max(startMs, Math.round(sourceWindow.endSeconds * 1000));
+  const expectedDurationMs = endMs - startMs;
+  const actualInMs = clip.inPointMs ?? 0;
+  const actualOutMs = clip.outPointMs ?? actualInMs + clip.durationMs;
+  return (
+    clip.durationMs === expectedDurationMs &&
+    actualInMs === startMs &&
+    actualOutMs === endMs
+  );
+};
+
+const retargetOutcomeClips = (
+  retarget: (
+    clips: readonly TimelineClip[],
+    target: RetargetShotTarget
+  ) => TimelineClip[],
+  clips: TimelineClip[],
+  boardId: string,
+  outcome: SceneClipTimelineOutcome & { assetId: string }
+): TimelineClip[] => {
+  const target: RetargetShotTarget = {
+    boardId,
+    shotId: outcome.shotId,
+    assetId: outcome.assetId
+  };
+  if (outcome.sourceWindow) {
+    target.sourceWindow = outcome.sourceWindow;
+  }
+  return retarget(clips, target);
+};
+
 /**
  * Point the board's assembled cut at the clips a render just landed, the way
  * the editor does when its own render lands. Returns the shots whose timeline
@@ -902,10 +968,10 @@ function renderHost(context: ProcessingContext): StoryboardRenderHost {
 async function syncRenderedClipsToTimeline(
   context: ProcessingContext,
   row: { id: string; timeline_id: string | null },
-  outcomes: readonly ShotRenderOutcome[]
+  outcomes: readonly SceneClipTimelineOutcome[]
 ): Promise<string[]> {
   const landed = outcomes.filter(
-    (outcome): outcome is ShotRenderOutcome & { assetId: string } =>
+    (outcome): outcome is SceneClipTimelineOutcome & { assetId: string } =>
       outcome.ok && outcome.kind === "clip" && outcome.assetId !== undefined
   );
   if (!row.timeline_id || landed.length === 0) return [];
@@ -919,11 +985,12 @@ async function syncRenderedClipsToTimeline(
       const synced: string[] = [];
       let clips = document.clips;
       for (const outcome of landed) {
-        const next = retargetShotSourceClips(clips, {
-          boardId: row.id,
-          shotId: outcome.shotId,
-          assetId: outcome.assetId
-        });
+        const next = retargetOutcomeClips(
+          retargetShotSourceClips,
+          clips,
+          row.id,
+          outcome
+        );
         if (next !== clips) synced.push(outcome.shotId);
         clips = next;
       }
@@ -947,6 +1014,137 @@ async function syncRenderedClipsToTimeline(
     });
   }
   return [];
+}
+
+/**
+ * Synchronize landed scene clips onto the board's assembled timeline as atomic
+ * per-group updates so covered shots never stay pointed at stale footage while
+ * their owner updates. Groups whose timeline layout changed (missing shot,
+ * dropped follower still on the timeline, duration mismatch, or unapplied
+ * source window) are left untouched and reported as needing reassembly.
+ */
+async function syncSceneClipsToTimeline(
+  context: ProcessingContext,
+  row: { id: string; timeline_id: string | null },
+  groups: readonly SceneClipTimelineSyncGroup[]
+): Promise<SceneClipTimelineSyncResult> {
+  const empty: SceneClipTimelineSyncResult = {
+    syncedShotIds: [],
+    reassemblyNeeded: false,
+    reassemblyShotIds: []
+  };
+  const activeGroups = groups
+    .map((group) => ({
+      outcomes: group.outcomes.filter(
+        (outcome): outcome is SceneClipTimelineOutcome & { assetId: string } =>
+          outcome.ok && outcome.kind === "clip" && outcome.assetId !== undefined
+      ),
+      uncoveredShotIds: group.uncoveredShotIds
+    }))
+    .filter((group) => group.outcomes.length > 0);
+  if (!row.timeline_id || activeGroups.length === 0) {
+    return empty;
+  }
+  const { TimelineSequence } = await import("@nodetool-ai/models");
+  const { retargetShotSourceClips } = await import("@nodetool-ai/timeline");
+  try {
+    for (let attempt = 0; attempt < TIMELINE_SYNC_ATTEMPTS; attempt++) {
+      const sequence = await TimelineSequence.findById(row.timeline_id);
+      if (!sequence || sequence.user_id !== context.userId) {
+        return empty;
+      }
+      const document = sequence.toDocument();
+      let clips = document.clips;
+      const synced: string[] = [];
+      const reassemblyShotIds = new Set<string>();
+
+      for (const group of activeGroups) {
+        const uncoveredOnTimeline = group.uncoveredShotIds.filter((shotId) =>
+          clips.some((clip) => isShotSourceTimelineClip(clip, row.id, shotId))
+        );
+        const groupShotIds = group.outcomes.map((outcome) => outcome.shotId);
+        const missingShot = group.outcomes.some(
+          (outcome) =>
+            !clips.some((clip) =>
+              isShotSourceTimelineClip(clip, row.id, outcome.shotId)
+            )
+        );
+        if (uncoveredOnTimeline.length > 0 || missingShot) {
+          for (const id of [...groupShotIds, ...uncoveredOnTimeline]) {
+            reassemblyShotIds.add(id);
+          }
+          continue;
+        }
+
+        let candidateClips = clips;
+        const groupSynced: string[] = [];
+        for (const outcome of group.outcomes) {
+          const next = retargetOutcomeClips(
+            retargetShotSourceClips,
+            candidateClips,
+            row.id,
+            outcome
+          );
+          if (next !== candidateClips) {
+            groupSynced.push(outcome.shotId);
+          }
+          candidateClips = next;
+        }
+
+        const layoutValid = group.outcomes.every((outcome) => {
+          const matching = candidateClips.filter((clip) =>
+            isShotSourceTimelineClip(clip, row.id, outcome.shotId)
+          );
+          return (
+            matching.length > 0 &&
+            matching.every(
+              (clip) =>
+                clip.currentAssetId === outcome.assetId &&
+                (!outcome.sourceWindow ||
+                  clipMatchesSourceWindow(clip, outcome.sourceWindow))
+            )
+          );
+        });
+        if (!layoutValid) {
+          for (const id of groupShotIds) {
+            reassemblyShotIds.add(id);
+          }
+          continue;
+        }
+
+        clips = candidateClips;
+        synced.push(...groupSynced);
+      }
+
+      const result: SceneClipTimelineSyncResult = {
+        syncedShotIds: synced,
+        reassemblyNeeded: reassemblyShotIds.size > 0,
+        reassemblyShotIds: [...reassemblyShotIds]
+      };
+      if (synced.length === 0) {
+        return result;
+      }
+      const saved = await TimelineSequence.updateDocumentIfUnchanged(
+        sequence.id,
+        sequence.updated_at,
+        { ...document, clips }
+      );
+      if (saved) {
+        return result;
+      }
+    }
+    log.warn("Storyboard scene-clip timeline sync lost every write attempt", {
+      storyboardId: row.id,
+      timelineId: row.timeline_id
+    });
+  } catch (error) {
+    log.warn("Storyboard scene-clip timeline sync failed", {
+      storyboardId: row.id,
+      timelineId: row.timeline_id,
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
+  return empty;
 }
 
 /** The per-shot result row a render capability answers with. */
@@ -1398,7 +1596,7 @@ const renderStoryboardSceneClips = createRenderStoryboardSceneClips({
     );
     return scriptLinesById(script?.sections ?? []);
   },
-  syncRenderedClipsToTimeline
+  syncSceneClipsToTimeline
 });
 
 const reviseStoryboardClip: CapabilityExport = {
