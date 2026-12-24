@@ -60,12 +60,22 @@ export type SceneClipTimelineOutcome = ShotRenderOutcome & {
   sourceWindow?: TimelineSourceWindow;
 };
 
+export interface SceneClipFollowerExpectation {
+  shotId: string;
+  startSeconds: number;
+  endSeconds: number;
+}
+
 export interface SceneClipTimelineSyncGroup {
+  ownerShotId?: string;
+  timelineId?: string | null;
   outcomes: readonly SceneClipTimelineOutcome[];
+  expectedFollowers?: readonly SceneClipFollowerExpectation[];
   uncoveredShotIds: readonly string[];
 }
 
 export interface SceneClipTimelineSyncResult {
+  timelineId?: string | null;
   syncedShotIds: string[];
   reassemblyNeeded: boolean;
   reassemblyShotIds: string[];
@@ -112,7 +122,7 @@ interface ShotLandingSnapshot {
   id: string;
   durationSeconds: number | null;
   scriptLineIds: string[];
-  clipAssetId: string | null;
+  clipKey: string | null;
   coveredByKey: string | null;
   inputsKey: string;
 }
@@ -182,9 +192,21 @@ const isError = (value: unknown): value is ToolError =>
 
 const seconds = (value: number): string => `${Math.round(value * 10) / 10}s`;
 
+const clipIdentityKey = (shot: Shot): string | null => {
+  if (!shot.clip) return null;
+  if (shot.clip.asset_id) return `asset:${shot.clip.asset_id}`;
+  if (shot.clip.uri) return `uri:${shot.clip.uri}`;
+  if (shot.clip.temp_id) return `temp:${shot.clip.temp_id}`;
+  return "present";
+};
+
 const coverageKey = (shot: Shot): string | null =>
   shot.covered_by
-    ? `${shot.covered_by.shot_id}:${shot.covered_by.start_seconds ?? ""}:${shot.covered_by.end_seconds ?? ""}`
+    ? JSON.stringify({
+        shot_id: shot.covered_by.shot_id,
+        start_seconds: shot.covered_by.start_seconds ?? null,
+        end_seconds: shot.covered_by.end_seconds ?? null
+      })
     : null;
 
 const shotInputsKey = (shot: Shot): string =>
@@ -246,7 +268,7 @@ const buildLandingExpectation = (
       id: shot.id,
       durationSeconds: shot.duration_seconds ?? null,
       scriptLineIds: [...(shot.script_line_ids ?? [])],
-      clipAssetId: shot.clip?.asset_id ?? null,
+      clipKey: clipIdentityKey(shot),
       coveredByKey: coverageKey(shot),
       inputsKey: shotInputsKey(shot)
     }))
@@ -368,16 +390,17 @@ function stalePlanReason(doc: BoardDoc, planned: PlannedClip): string | null {
     if (shotInputsKey(current) !== expected.inputsKey) {
       return "A shot's direction changed while rendering.";
     }
-    const currentClipId = current.clip?.asset_id ?? null;
-    if (currentClipId !== null && currentClipId !== expected.clipAssetId) {
-      return "A shot received a newer clip while rendering.";
+    const currentClipKey = clipIdentityKey(current);
+    if (currentClipKey !== expected.clipKey) {
+      return currentClipKey === null
+        ? "A shot's active clip was cleared while rendering."
+        : "A shot received a newer clip while rendering.";
     }
     const currentCoverage = coverageKey(current);
-    if (
-      currentCoverage !== null &&
-      currentCoverage !== expected.coveredByKey
-    ) {
-      return "A shot received newer coverage while rendering.";
+    if (currentCoverage !== expected.coveredByKey) {
+      return currentCoverage === null
+        ? "A shot's coverage was cleared while rendering."
+        : "A shot received newer coverage while rendering.";
     }
   }
 
@@ -510,9 +533,13 @@ async function renderClip(
     if (inactive) {
       const existingVersions =
         owner.clip_versions ?? (owner.clip ? [owner.clip] : []);
+      const inactiveClip: ClipVersion = {
+        ...clip,
+        waits_for_pick: true
+      };
       const landed: Shot = {
         ...owner,
-        clip_versions: [...existingVersions, clip]
+        clip_versions: [...existingVersions, inactiveClip]
       };
       const shots = doc.shots.map((shot): Shot =>
         shot.id === owner.id ? landed : shot
@@ -627,13 +654,24 @@ async function renderClip(
           };
         }
       );
+      const expectedFollowers: SceneClipFollowerExpectation[] =
+        planned.compiled.steps
+          .filter((step) => step.shot_id !== planned.ownerShotId)
+          .map((step) => ({
+            shotId: step.shot_id,
+            startSeconds: step.start_seconds,
+            endSeconds: step.end_seconds
+          }));
       return {
         assetId,
         generationId,
         active: true,
         timelineId: saved.timeline_id,
         syncGroup: {
+          ownerShotId: planned.ownerShotId,
+          timelineId: saved.timeline_id,
           outcomes,
+          expectedFollowers,
           uncoveredShotIds
         }
       };
@@ -986,13 +1024,14 @@ export function createRenderStoryboardSceneClips(
         { id: row.id, timeline_id: timelineId },
         syncGroups
       );
+      const syncedTimelineId = sync.timelineId ?? timelineId;
       return {
         ...summary,
         rendered,
         failed: plans.length - rendered,
         results,
         ...((sync.syncedShotIds.length > 0 || sync.reassemblyNeeded) && {
-          timeline_id: timelineId
+          timeline_id: syncedTimelineId
         }),
         ...(sync.syncedShotIds.length > 0 && {
           timeline_synced_shot_ids: sync.syncedShotIds

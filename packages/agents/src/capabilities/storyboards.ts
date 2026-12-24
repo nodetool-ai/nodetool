@@ -86,6 +86,7 @@ import type {
 import { modelFromRecord } from "./model-args.js";
 import {
   createRenderStoryboardSceneClips,
+  type SceneClipFollowerExpectation,
   type SceneClipTimelineOutcome,
   type SceneClipTimelineSyncGroup,
   type SceneClipTimelineSyncResult,
@@ -1016,12 +1017,146 @@ async function syncRenderedClipsToTimeline(
   return [];
 }
 
+const WINDOW_EPSILON_SECONDS = 1e-6;
+
+const approxEqualSeconds = (
+  a: number | null | undefined,
+  b: number
+): boolean =>
+  typeof a === "number" &&
+  Number.isFinite(a) &&
+  Math.abs(a - b) <= WINDOW_EPSILON_SECONDS;
+
+interface ActiveSceneClipSyncGroup {
+  ownerShotId?: string;
+  timelineId?: string | null;
+  outcomes: readonly (SceneClipTimelineOutcome & { assetId: string })[];
+  expectedFollowers?: readonly SceneClipFollowerExpectation[];
+  uncoveredShotIds: readonly string[];
+}
+
+function sceneClipSyncGroupMatchesBoard(
+  doc: StoryboardDocument,
+  group: ActiveSceneClipSyncGroup
+): boolean {
+  const ownerShotId = group.ownerShotId ?? group.outcomes[0]?.shotId;
+  const expectedAssetId = group.outcomes[0]?.assetId;
+  if (!ownerShotId || !expectedAssetId) {
+    return false;
+  }
+  if (group.outcomes.some((outcome) => outcome.assetId !== expectedAssetId)) {
+    return false;
+  }
+
+  const shotById = new Map(doc.shots.map((shot) => [shot.id, shot]));
+  const owner = shotById.get(ownerShotId);
+  if (
+    !owner ||
+    owner.covered_by != null ||
+    owner.clip?.asset_id !== expectedAssetId
+  ) {
+    return false;
+  }
+
+  const outcomeShotIds = new Set(group.outcomes.map((outcome) => outcome.shotId));
+  if (!outcomeShotIds.has(ownerShotId)) {
+    return false;
+  }
+
+  const expectedFollowerById = new Map(
+    (group.expectedFollowers ?? []).map((follower) => [
+      follower.shotId,
+      follower
+    ])
+  );
+
+  for (const outcome of group.outcomes) {
+    if (outcome.shotId === ownerShotId) {
+      if (owner.clip.covers && outcome.sourceWindow) {
+        const ownerCover = owner.clip.covers.find(
+          (step) => step.shot_id === ownerShotId
+        );
+        if (
+          !ownerCover ||
+          !approxEqualSeconds(
+            ownerCover.start_seconds,
+            outcome.sourceWindow.startSeconds
+          )
+        ) {
+          return false;
+        }
+        const expectedCoverEnd =
+          typeof owner.clip.duration === "number" &&
+          owner.clip.duration < ownerCover.end_seconds
+            ? Math.max(ownerCover.start_seconds, owner.clip.duration)
+            : ownerCover.end_seconds;
+        if (
+          !approxEqualSeconds(expectedCoverEnd, outcome.sourceWindow.endSeconds)
+        ) {
+          return false;
+        }
+      }
+      continue;
+    }
+
+    const follower = shotById.get(outcome.shotId);
+    if (!follower || follower.clip != null || !follower.covered_by) {
+      return false;
+    }
+    if (follower.covered_by.shot_id !== ownerShotId) {
+      return false;
+    }
+    const expectedFollower = expectedFollowerById.get(outcome.shotId);
+    if (expectedFollower) {
+      if (
+        !approxEqualSeconds(
+          follower.covered_by.start_seconds,
+          expectedFollower.startSeconds
+        ) ||
+        !approxEqualSeconds(
+          follower.covered_by.end_seconds,
+          expectedFollower.endSeconds
+        )
+      ) {
+        return false;
+      }
+    } else if (outcome.sourceWindow) {
+      if (
+        !approxEqualSeconds(
+          follower.covered_by.start_seconds,
+          outcome.sourceWindow.startSeconds
+        ) ||
+        !approxEqualSeconds(
+          follower.covered_by.end_seconds,
+          outcome.sourceWindow.endSeconds
+        )
+      ) {
+        return false;
+      }
+    }
+  }
+
+  const hasUnexpectedFollower = doc.shots.some(
+    (shot) =>
+      !outcomeShotIds.has(shot.id) &&
+      shot.clip == null &&
+      shot.covered_by?.shot_id === ownerShotId
+  );
+  if (hasUnexpectedFollower) {
+    return false;
+  }
+
+  return true;
+}
+
 /**
  * Synchronize landed scene clips onto the board's assembled timeline as atomic
  * per-group updates so covered shots never stay pointed at stale footage while
- * their owner updates. Groups whose timeline layout changed (missing shot,
- * dropped follower still on the timeline, duration mismatch, or unapplied
- * source window) are left untouched and reported as needing reassembly.
+ * their owner updates. Before each attempt (attempt 0 and retries), re-read
+ * the storyboard so superseded group outcomes never overwrite newer selections.
+ * Groups whose timeline layout changed (missing shot, dropped follower still on
+ * the timeline, duration mismatch, or unapplied source window) are left
+ * untouched and reported as needing reassembly.
  */
 async function syncSceneClipsToTimeline(
   context: ProcessingContext,
@@ -1033,32 +1168,87 @@ async function syncSceneClipsToTimeline(
     reassemblyNeeded: false,
     reassemblyShotIds: []
   };
-  const activeGroups = groups
+  const activeGroups: ActiveSceneClipSyncGroup[] = groups
     .map((group) => ({
+      ownerShotId: group.ownerShotId,
+      timelineId: group.timelineId,
       outcomes: group.outcomes.filter(
         (outcome): outcome is SceneClipTimelineOutcome & { assetId: string } =>
           outcome.ok && outcome.kind === "clip" && outcome.assetId !== undefined
       ),
+      expectedFollowers: group.expectedFollowers,
       uncoveredShotIds: group.uncoveredShotIds
     }))
     .filter((group) => group.outcomes.length > 0);
-  if (!row.timeline_id || activeGroups.length === 0) {
+  const hasAnyTimeline =
+    Boolean(row.timeline_id) ||
+    activeGroups.some((group) => Boolean(group.timelineId));
+  if (!hasAnyTimeline || activeGroups.length === 0) {
     return empty;
   }
-  const { TimelineSequence } = await import("@nodetool-ai/models");
+  const { Storyboard: Boards, TimelineSequence } = await import(
+    "@nodetool-ai/models"
+  );
   const { retargetShotSourceClips } = await import("@nodetool-ai/timeline");
   try {
     for (let attempt = 0; attempt < TIMELINE_SYNC_ATTEMPTS; attempt++) {
-      const sequence = await TimelineSequence.findById(row.timeline_id);
+      const initialBoard = await Boards.findById(row.id);
+      if (
+        !initialBoard ||
+        initialBoard.user_id !== context.userId ||
+        !initialBoard.timeline_id
+      ) {
+        return empty;
+      }
+      const hasTimelineMatch = activeGroups.some((group) => {
+        const expectedTimelineId =
+          group.timelineId !== undefined ? group.timelineId : row.timeline_id;
+        return expectedTimelineId === initialBoard.timeline_id;
+      });
+      if (!hasTimelineMatch) {
+        return empty;
+      }
+
+      const sequence = await TimelineSequence.findById(
+        initialBoard.timeline_id
+      );
       if (!sequence || sequence.user_id !== context.userId) {
         return empty;
       }
+
+      // Re-read the storyboard after loading the timeline sequence so any
+      // storyboard-then-timeline selection change that committed before
+      // `sequence` was loaded is seen here instead of slipping past CAS.
+      const board = await Boards.findById(row.id);
+      if (
+        !board ||
+        board.user_id !== context.userId ||
+        !board.timeline_id
+      ) {
+        return empty;
+      }
+      if (board.timeline_id !== sequence.id) {
+        continue;
+      }
+      const boardDoc = board.toDocument();
+      const currentGroups = activeGroups.filter((group) => {
+        const expectedTimelineId =
+          group.timelineId !== undefined ? group.timelineId : row.timeline_id;
+        if (expectedTimelineId !== board.timeline_id) {
+          return false;
+        }
+        return sceneClipSyncGroupMatchesBoard(boardDoc, group);
+      });
+      if (currentGroups.length === 0) {
+        return empty;
+      }
+
       const document = sequence.toDocument();
       let clips = document.clips;
       const synced: string[] = [];
       const reassemblyShotIds = new Set<string>();
 
-      for (const group of activeGroups) {
+      for (const group of currentGroups) {
         const uncoveredOnTimeline = group.uncoveredShotIds.filter((shotId) =>
           clips.some((clip) => isShotSourceTimelineClip(clip, row.id, shotId))
         );
@@ -1117,6 +1307,7 @@ async function syncSceneClipsToTimeline(
       }
 
       const result: SceneClipTimelineSyncResult = {
+        timelineId: board.timeline_id,
         syncedShotIds: synced,
         reassemblyNeeded: reassemblyShotIds.size > 0,
         reassemblyShotIds: [...reassemblyShotIds]

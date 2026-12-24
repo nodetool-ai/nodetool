@@ -156,6 +156,21 @@ const sameCompositionInputs = (
       entry.end_seconds === b[index].end_seconds
   );
 
+const clipEditInputFingerprint = (candidate: ClipEdit): string =>
+  JSON.stringify({
+    base_asset_id: candidate.base_asset_id,
+    start_seconds: candidate.start_seconds,
+    end_seconds: candidate.end_seconds,
+    comment: candidate.comment,
+    instruction: candidate.instruction ?? null,
+    marks: candidate.marks,
+    frame_asset_id: candidate.frame_asset_id ?? null,
+    send_frame: candidate.send_frame ?? null,
+    model: candidate.model
+      ? { provider: candidate.model.provider, id: candidate.model.id }
+      : null
+  });
+
 async function videoBytes(
   context: ProcessingContext,
   assetId: string
@@ -1163,6 +1178,12 @@ export const editClipRangeCapability = (
       }
       const prompt = clipEditPrompt(edit);
       if (!prompt) return { error: "The edit does not say what to change." };
+      const observedStatus = edit.status;
+      const observedResultAssetId = edit.result_asset_id ?? null;
+      const observedRequestId = edit.run?.request_id ?? null;
+      const observedRawAssetId = edit.run?.raw_asset_id ?? null;
+      const observedFailureReason = edit.failure_reason ?? null;
+      const observedInputs = clipEditInputFingerprint(edit);
       const model = await videoEditModel(
         context,
         text(params["provider"]) ||
@@ -1234,6 +1255,32 @@ export const editClipRangeCapability = (
             apply: false,
             detail:
               "An earlier paid result awaits fitting. Retry 'run' to fit it at no cost, or pass render_again: true."
+          };
+        }
+        const latestResultAssetId = latest.result_asset_id ?? null;
+        if (
+          latest.status === "ready" &&
+          (observedStatus !== "ready" ||
+            latestResultAssetId !== observedResultAssetId)
+        ) {
+          return {
+            apply: false,
+            detail:
+              "Another run already completed this edit while preparing to render. Inspect the ready result or call 'run' again to rerender."
+          };
+        }
+        if (
+          latest.status !== observedStatus ||
+          latestResultAssetId !== observedResultAssetId ||
+          (latest.run?.request_id ?? null) !== observedRequestId ||
+          (latest.run?.raw_asset_id ?? null) !== observedRawAssetId ||
+          (latest.failure_reason ?? null) !== observedFailureReason ||
+          clipEditInputFingerprint(latest) !== observedInputs
+        ) {
+          return {
+            apply: false,
+            detail:
+              "The edit changed concurrently while preparing to render. Reload and retry 'run'."
           };
         }
         const latestPrompt = clipEditPrompt(latest);

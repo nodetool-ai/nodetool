@@ -389,6 +389,135 @@ describe("edit_storyboard_clip_range", () => {
     );
   });
 
+  it("rejects a stalled concurrent run from open after another run completes to ready, while intentional rerenders still succeed (F3)", async () => {
+    const context = ctx();
+    const added = await invoke(context, { action: "add", comment: "fix cup" });
+    const editId = added["edit_id"] as string;
+
+    const bothObserved = deferred();
+    const releaseStalled = deferred();
+    let lookups = 0;
+    context.getProvider.mockImplementation(async () => ({
+      getAvailableVideoModels: async () => {
+        lookups += 1;
+        if (lookups === 1) {
+          await bothObserved.promise;
+        } else if (lookups === 2) {
+          bothObserved.resolve();
+          await releaseStalled.promise;
+        }
+        return [
+          {
+            id: "edit-1",
+            name: "Edit",
+            provider: "fake",
+            supportedTasks: ["video_to_video", "video_to_video_reference"]
+          }
+        ];
+      }
+    }));
+
+    const firstPromise = invoke(context, { action: "run", edit_id: editId });
+    const secondPromise = invoke(context, { action: "run", edit_id: editId });
+
+    // Let Request A finish all the way to `ready` before Request B reaches acquisition.
+    const first = await firstPromise;
+    expect(first).toMatchObject({
+      ok: true,
+      attached: true,
+      status: "ready",
+      result_asset_id: expect.any(String)
+    });
+    expect((await owner()).clip_edits?.[0]).toMatchObject({
+      status: "ready",
+      result_asset_id: first["result_asset_id"]
+    });
+
+    releaseStalled.resolve();
+    const second = await secondPromise;
+
+    expect(second["ok"]).not.toBe(true);
+    expect(second["error"]).toContain("already completed");
+    expect(context.runProviderPrediction).toHaveBeenCalledTimes(1);
+    expect((await owner()).clip_edits?.[0]).toMatchObject({
+      status: "ready",
+      result_asset_id: first["result_asset_id"]
+    });
+
+    // An intentional rerender that observes the ready edit still succeeds.
+    const rerendered = await invoke(context, {
+      action: "run",
+      edit_id: editId
+    });
+    expect(rerendered).toMatchObject({
+      ok: true,
+      attached: true,
+      status: "ready",
+      result_asset_id: expect.any(String)
+    });
+    expect(rerendered["result_asset_id"]).not.toBe(first["result_asset_id"]);
+    expect(context.runProviderPrediction).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects a stalled concurrent rerender from ready when another rerender finishes first (F3)", async () => {
+    const context = ctx();
+    const initial = await ran(context);
+    const initialResultId = (await owner()).clip_edits?.[0]?.result_asset_id;
+    expect(initialResultId).toBeTruthy();
+    context.runProviderPrediction.mockClear();
+
+    const bothObserved = deferred();
+    const releaseStalled = deferred();
+    let lookups = 0;
+    context.getProvider.mockImplementation(async () => ({
+      getAvailableVideoModels: async () => {
+        lookups += 1;
+        if (lookups === 1) {
+          await bothObserved.promise;
+        } else if (lookups === 2) {
+          bothObserved.resolve();
+          await releaseStalled.promise;
+        }
+        return [
+          {
+            id: "edit-1",
+            name: "Edit",
+            provider: "fake",
+            supportedTasks: ["video_to_video", "video_to_video_reference"]
+          }
+        ];
+      }
+    }));
+
+    const firstPromise = invoke(context, {
+      action: "run",
+      edit_id: initial.editId
+    });
+    const secondPromise = invoke(context, {
+      action: "run",
+      edit_id: initial.editId
+    });
+
+    const first = await firstPromise;
+    expect(first).toMatchObject({
+      ok: true,
+      attached: true,
+      status: "ready",
+      result_asset_id: expect.any(String)
+    });
+    expect(first["result_asset_id"]).not.toBe(initialResultId);
+
+    releaseStalled.resolve();
+    const second = await secondPromise;
+
+    expect(second["ok"]).not.toBe(true);
+    expect(second["error"]).toContain("already completed");
+    expect(context.runProviderPrediction).toHaveBeenCalledTimes(1);
+    expect((await owner()).clip_edits?.[0]?.result_asset_id).toBe(
+      first["result_asset_id"]
+    );
+  });
+
   it("aborts before trimming, reference prep, and renderMedia when stopped during source composition (F4)", async () => {
     const context = ctx();
     const frameAsset = await Asset.create<Asset>({
