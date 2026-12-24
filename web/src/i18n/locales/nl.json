@@ -1259,7 +1259,6 @@
       "deleteStop": "Stop verwijderen"
     }
   },
-  "batch2_19": {},
   "batch2_2": {
     "layout": {
       "changeError": "Kan de opgeslagen lay-out niet wijzigen.",
@@ -1801,7 +1800,6 @@
       "billingAndSecurity": "API-gebruik wordt rechtstreeks door je provider gefactureerd. Sleutels zijn versleuteld en worden beheerd in Instellingen."
     }
   },
-  "batch2_8": {},
   "batch2_9": {
     "versionHistory": {
       "title": "Versies",
@@ -6563,7 +6561,6 @@
         "moreStarters_one": "{{count}} meer",
         "moreStarters_other": "{{count}} meer",
         "pickSkillOrDescribe": "Kies een vaardigheid om mee te beginnen, of beschrijf gewoon wat je wilt.",
-        "guidedFlowsRegion": "Begin met een begeleide stroom",
         "newProject": "Nieuw project",
         "newProjectHint": "Start dit in een nieuw project, genoemd naar uw prompt",
         "newProjectError": "Kon het project niet aanmaken: {{error}}",
@@ -6631,10 +6628,6 @@
             "title": "Voeg een effect toe aan een foto",
             "description": "Verander één foto in een korte effectclip"
           }
-        },
-        "allTypes": {
-          "title": "Meer manieren om te beginnen",
-          "description": "Kant-en-klare voorbeelden, lege documenten, 3D, games, scripts, voorlezen, skills en studio's"
         },
         "recentProjects": {
           "heading": "Recente projecten",
@@ -6920,68 +6913,6 @@
     },
     "workflowFormModal": {
       "title": "Workflow-instellingen"
-    }
-  },
-  "pass3_38": {
-    "workflowList": {
-      "duplicateError": "Kan werkstroom niet dupliceren: {{error}}",
-      "renameError": "Kan de naam \"{{name}}\" niet wijzigen.",
-      "searchPlaceholder": "Zoekwerkstromen",
-      "loading": "Werkstromen laden",
-      "loadErrorTitle": "Kan werkstromen niet laden",
-      "loadErrorDescription": "Probeer het later opnieuw.",
-      "retry": "Opnieuw proberen",
-      "emptyFavoritesTitle": "Geen favoriete workflows",
-      "emptyFavoritesDescription": "Klik op het sterpictogram in een workflow om deze aan uw favorieten toe te voegen.",
-      "noMatchesTitle": "Geen overeenkomende workflows",
-      "adjustSearchAndTags": "Probeer uw zoekterm- of tagfilters aan te passen.",
-      "adjustSearch": "Probeer een andere zoekterm.",
-      "adjustTags": "Probeer enkele tagfilters te verwijderen.",
-      "noFilterMatches": "Er zijn geen workflows die overeenkomen met de huidige filters.",
-      "emptyTitle": "Nog geen werkstromen",
-      "emptyDescription": "Creëer uw eerste workflow met de + knop hierboven."
-    },
-    "workflowListItem": {
-      "selectWorkflow": "Selecteer werkstroom {{name}}",
-      "openWorkflow": "Werkstroom openen {{name}}",
-      "workflowName": "Naam van de workflow",
-      "renameTooltip": "Dubbelklik om de naam te wijzigen",
-      "addFavorite": "Toevoegen aan favorieten",
-      "removeFavorite": "Verwijderen uit favorieten"
-    },
-    "workflowListView": {
-      "today": "Vandaag",
-      "yesterday": "Gisteren",
-      "workflowsLabel": "Werkstromen"
-    }
-  },
-  "pass3_39": {
-    "workflowToolbar": {
-      "filterByTags": "Filter op tags",
-      "deleteSelected_one": "Verwijder {{count}} geselecteerde workflow",
-      "deleteSelected_other": "Verwijder {{count}} geselecteerde workflows",
-      "showSelectionCheckboxes": "Selectievakjes tonen",
-      "hideSelectionCheckboxes": "Selectievakjes verbergen",
-      "showAllWorkflows": "Toon alle werkstromen",
-      "showFavoritesOnly": "Toon alleen favorieten",
-      "showGraphPreview": "Grafiekvoorbeeld weergeven",
-      "hideGraphPreview": "Grafiekvoorbeeld verbergen",
-      "sortBy": "Sorteren op {{field}}",
-      "date": "datum",
-      "name": "naam",
-      "sortByDate": "Sorteer op datum",
-      "sortByName": "Sorteer op naam",
-      "clearTagFilters": "Wis alle tagfilters"
-    },
-    "workflowTriggerIndicator": {
-      "disabledAfterFailures": "Trigger uitgeschakeld na {{count}} opeenvolgende fouten.",
-      "disabledExpired": "Trigger uitgeschakeld omdat de vervaldatum is verstreken.",
-      "disabledRunLimit": "Trigger uitgeschakeld omdat de runlimiet is bereikt.",
-      "disabled": "Trigger uitgeschakeld.",
-      "lastRunFailed": "Trigger ingeschakeld, maar de laatste run mislukt: {{error}}",
-      "armed": "Trigger gewapend",
-      "armedCount_one": "{{count}} activeert gewapend",
-      "armedCount_other": "{{count}} activeert gewapend"
     }
   },
   "pass3_4": {
@@ -14786,26 +14717,8 @@
       }
     },
     "documents": {
-      "title": "Documenten",
-      "subtitle": "Open documenten in het huidige project.",
-      "search": "Documenten zoeken",
-      "loading": "Documenten laden…",
-      "loadFailureTitle": "Kan documenten niet laden",
-      "loadFailureSummary": "Projectdocumenten kunnen niet worden geladen",
-      "tryAgainLater": "Probeer het later opnieuw.",
-      "cloudLoadFailure": "Clouddocumenten konden niet worden weergegeven: {{error}}",
-      "cloudLoadFailureSummary": "Cloud documents failed to list in the desktop app",
       "cloudWindowStarting": "NodeTool wordt nog gestart. Open het clouddocument zo opnieuw.",
       "cloudWindowSignedOut": "Meld je aan bij NodeTool Cloud om dit document te openen.",
-      "noMatching": "Geen overeenkomende documenten",
-      "noMatchingDescription": "Hiermee worden alleen documenten doorzocht. Gesprekken vinden plaats in Chats en uploads staan ​​in de bibliotheek.",
-      "noDocuments": "Nog geen documenten",
-      "emptyDescription": "Workflows, tekstbestanden en andere documenten die in dit project zijn gemaakt, verschijnen hier. Uploads staan ​​in de bibliotheek.",
-      "treeLabel": "Projectdocumenten",
-      "rename": "Hernoem {{name}}",
-      "duplicate": "Dupliceer {{name}}",
-      "delete": "Verwijder {{name}}",
-      "renameAction": "Hernoemen",
       "collapseGroup": "Samenvouwen {{group}}",
       "expandGroup": "Vouw {{group}} uit",
       "group": {
@@ -14831,15 +14744,10 @@
         "game": "Spel",
         "text": "Tekstbestand"
       },
-      "duplicateFailure": "Kon {{name}} niet dupliceren: {{error}}",
-      "deleteFailure": "Kon {{name}} niet verwijderen: {{error}}",
-      "unknownError": "Onbekende fout",
       "deleteConfirmTitle": "{{type}} verwijderen?",
       "deleteEntityDescription": "\"{{name}}\" is dan geen referentie meer. Het asset blijft bewaard.",
-      "deleteDescription": "\"{{name}}\" wordt permanent verwijderd.",
       "deleteAction": "Verwijderen",
-      "cancel": "Annuleer",
-      "document": "documenteren"
+      "cancel": "Annuleer"
     },
     "logs": {
       "title": "Logboeken",
@@ -17958,27 +17866,6 @@
   },
   "i18n-next65": {
     "timeline": {
-      "listPanel": {
-        "untitled": "Naamloze video",
-        "nameLabel": "Naam van de tijdlijn",
-        "copyName": "{{name}} (kopie)",
-        "createError": "maak de tijdlijn",
-        "importError": "importeer de tijdlijn",
-        "duplicateError": "dupliceer de tijdlijn",
-        "newTimeline": "Nieuwe tijdlijn",
-        "importTimeline": "Tijdlijn importeren (.zip)",
-        "importTimelineTooltip": "Tijdlijn importeren (.zip, of een Premiere XML gecomprimeerd met de bijbehorende media)",
-        "importTimelineArchive": "Tijdlijnarchief importeren",
-        "imported": "Geïmporteerd {{name}}",
-        "missingAssets_one": "1 asset stond niet in het archief",
-        "missingAssets_other": "{{count}} elementen stonden niet in het archief",
-        "missingClips_one": "Eén clip is weggelaten omdat de media niet in de zip zaten",
-        "missingClips_other": "{{count}} clips zijn weggelaten omdat de media niet in de zip zaten",
-        "notCarriedOver": "Niet overgedragen van première: {{warnings}}",
-        "singular": "tijdlijn",
-        "plural": "tijdlijnen",
-        "emptyDescription": "Maak een nieuwe videotijdlijn met de + knop hierboven."
-      },
       "player": {
         "loading": "Laadvolgorde",
         "notFoundTitle": "Volgorde niet gevonden",
@@ -20006,7 +19893,6 @@
   "shareDocument": {
     "description": "Iedereen die is aangemeld bij deze server en een link opent om deze te bekijken of te bewerken, krijgt de rol die aan die link is toegewezen. Kijkers kunnen het document openen. Bewerkers kunnen ook wijzigingen opslaan. Alleen jij kunt het verwijderen of wijzigen wie er toegang heeft. Als u een link intrekt, kunnen nieuwe mensen zich niet meer aanmelden. Mensen die al lid zijn, blijven hieronder vermeld.",
     "shareAction": "Deel…",
-    "shareNamed": "Deel {{name}}",
     "review": {
       "role": "Reviewlink",
       "copyLink": "Reviewlink kopiëren",
@@ -21050,9 +20936,6 @@
     "saveFailed": "Je e-mailvoorkeur is niet opgeslagen. Probeer het opnieuw."
   },
   "firstRun": {
-    "ariaLabel": "Begin met een resultaat",
-    "heading": "Maak iets in minder dan een minuut",
-    "subline": "Alles is al ingevuld. Probeer er een en pas hem daarna aan je eigen idee aan.",
     "firstTask": {
       "prompt": "Geef me drie ideeën voor een video van 30 seconden over een vos in de eerste sneeuw, elk in één regel.",
       "actionConnect": "Model verbinden en versturen"
@@ -21062,17 +20945,12 @@
       "description": "Een vos zoekt de laatste eikel. Opent bij het ontwerp, één klik schrijft het."
     },
     "storyboard": {
-      "title": "Maak een storyboard voor een korte film",
-      "description": "Een vuurtorenwachter en een gestrande robot. Opent bij het script, één klik schrijft het.",
-      "brief": "Een vuurtorenwachter vindt na een storm een kleine aangespoelde robot en leert hem het licht brandend te houden."
+      "description": "Een vuurtorenwachter en een gestrande robot. Opent bij het script, één klik schrijft het."
     },
     "template": {
       "title": "Voer een sjabloon uit",
-      "description": "Advertentietekst in drie tonen, met het product al ingevuld. Druk op Uitvoeren.",
-      "descriptionConnect": "Advertentietekst in drie tonen, met het product al ingevuld. Werkt zodra een model is verbonden."
-    },
-    "opening": "Openen…",
-    "startFailed": "Kan de starter niet openen: {{error}}"
+      "description": "Advertentietekst in drie tonen, met het product al ingevuld. Druk op Uitvoeren."
+    }
   },
   "localAgents": {
     "ariaLabel": "Je codeeragents",

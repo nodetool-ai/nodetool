@@ -1259,7 +1259,6 @@
       "deleteStop": "Stopp löschen"
     }
   },
-  "batch2_19": {},
   "batch2_2": {
     "layout": {
       "changeError": "Das gespeicherte Layout konnte nicht geändert werden.",
@@ -1801,7 +1800,6 @@
       "billingAndSecurity": "Die API-Nutzung wird direkt über deinen Anbieter abgerechnet. Schlüssel sind verschlüsselt und werden in den Einstellungen verwaltet."
     }
   },
-  "batch2_8": {},
   "batch2_9": {
     "versionHistory": {
       "title": "Versionen",
@@ -6563,7 +6561,6 @@
         "moreStarters_one": "{{count}} weitere",
         "moreStarters_other": "{{count}} weitere",
         "pickSkillOrDescribe": "Wähle einen Skill für den Einstieg oder beschreibe einfach, was du möchtest.",
-        "guidedFlowsRegion": "Mit einem geführten Ablauf starten",
         "newProject": "Neues Projekt",
         "newProjectHint": "In einem neuen Projekt starten, benannt nach deinem Prompt",
         "newProjectError": "Das Projekt konnte nicht erstellt werden: {{error}}",
@@ -6631,10 +6628,6 @@
             "title": "Foto mit Effekt versehen",
             "description": "Aus einem Bild einen kurzen Effektclip machen"
           }
-        },
-        "allTypes": {
-          "title": "Weitere Möglichkeiten zum Starten",
-          "description": "Fertige Beispiele, leere Dokumente, 3D, Spiele, Skripte, Vorlesen, Skills und Studios"
         },
         "recentProjects": {
           "heading": "Zuletzt bearbeitete Projekte",
@@ -6920,68 +6913,6 @@
     },
     "workflowFormModal": {
       "title": "Workflow-Einstellungen"
-    }
-  },
-  "pass3_38": {
-    "workflowList": {
-      "duplicateError": "Workflow konnte nicht dupliziert werden: {{error}}",
-      "renameError": "„{{name}}“ konnte nicht umbenannt werden.",
-      "searchPlaceholder": "Workflows durchsuchen",
-      "loading": "Workflows werden geladen",
-      "loadErrorTitle": "Workflows konnten nicht geladen werden",
-      "loadErrorDescription": "Versuche es später erneut.",
-      "retry": "Erneut versuchen",
-      "emptyFavoritesTitle": "Keine Lieblings-Workflows",
-      "emptyFavoritesDescription": "Klicke auf das Sternsymbol eines Workflows, um ihn zu deinen Favoriten hinzuzufügen.",
-      "noMatchesTitle": "Keine passenden Workflows",
-      "adjustSearchAndTags": "Passe deinen Suchbegriff oder die Tag-Filter an.",
-      "adjustSearch": "Versuch es mit einem anderen Suchbegriff.",
-      "adjustTags": "Entferne einige Tag-Filter.",
-      "noFilterMatches": "Keine Workflows entsprechen den aktuellen Filtern.",
-      "emptyTitle": "Noch keine Workflows",
-      "emptyDescription": "Erstelle deinen ersten Workflow mit der Schaltfläche + oben."
-    },
-    "workflowListItem": {
-      "selectWorkflow": "Workflow {{name}} auswählen",
-      "openWorkflow": "Workflow {{name}} öffnen",
-      "workflowName": "Workflow-Name",
-      "renameTooltip": "Zum Umbenennen doppelklicken",
-      "addFavorite": "Zu Favoriten hinzufügen",
-      "removeFavorite": "Aus Favoriten entfernen"
-    },
-    "workflowListView": {
-      "today": "Heute",
-      "yesterday": "Gestern",
-      "workflowsLabel": "Workflows"
-    }
-  },
-  "pass3_39": {
-    "workflowToolbar": {
-      "filterByTags": "Nach Tags filtern",
-      "deleteSelected_one": "{{count}} ausgewählten Workflow löschen",
-      "deleteSelected_other": "{{count}} ausgewählte Workflows löschen",
-      "showSelectionCheckboxes": "Auswahlkästchen anzeigen",
-      "hideSelectionCheckboxes": "Auswahlkästchen ausblenden",
-      "showAllWorkflows": "Alle Workflows anzeigen",
-      "showFavoritesOnly": "Nur Favoriten anzeigen",
-      "showGraphPreview": "Graphvorschau anzeigen",
-      "hideGraphPreview": "Graphvorschau ausblenden",
-      "sortBy": "Nach {{field}} sortieren",
-      "date": "Datum",
-      "name": "Name",
-      "sortByDate": "Nach Datum sortieren",
-      "sortByName": "Nach Name sortieren",
-      "clearTagFilters": "Alle Tag-Filter löschen"
-    },
-    "workflowTriggerIndicator": {
-      "disabledAfterFailures": "Auslöser nach {{count}} aufeinanderfolgenden Fehlern deaktiviert.",
-      "disabledExpired": "Auslöser deaktiviert, da seine Gültigkeit abgelaufen ist.",
-      "disabledRunLimit": "Auslöser deaktiviert, da er sein Ausführungslimit erreicht hat.",
-      "disabled": "Auslöser deaktiviert.",
-      "lastRunFailed": "Auslöser aktiviert, aber die letzte Ausführung ist fehlgeschlagen: {{error}}",
-      "armed": "Auslöser aktiviert",
-      "armedCount_one": "{{count}} Auslöser aktiviert",
-      "armedCount_other": "{{count}} Auslöser aktiviert"
     }
   },
   "pass3_4": {
@@ -14786,26 +14717,8 @@
       }
     },
     "documents": {
-      "title": "Dokumente",
-      "subtitle": "Dokumente im aktuellen Projekt öffnen.",
-      "search": "Dokumente durchsuchen",
-      "loading": "Dokumente werden geladen…",
-      "loadFailureTitle": "Dokumente konnten nicht geladen werden",
-      "loadFailureSummary": "Projekt-Dokumente konnten nicht geladen werden",
-      "tryAgainLater": "Versuche es später erneut.",
-      "cloudLoadFailure": "Cloud-Dokumente konnten nicht aufgelistet werden: {{error}}",
-      "cloudLoadFailureSummary": "Cloud documents failed to list in the desktop app",
       "cloudWindowStarting": "NodeTool startet noch. Öffnen Sie das Cloud-Dokument gleich noch einmal.",
       "cloudWindowSignedOut": "Melden Sie sich bei NodeTool Cloud an, um dieses Dokument zu öffnen.",
-      "noMatching": "Keine passenden Dokumente",
-      "noMatchingDescription": "Hier werden nur Dokumente durchsucht. Unter Chats findest du Unterhaltungen und in der Bibliothek hochgeladene Dateien.",
-      "noDocuments": "Noch keine Dokumente",
-      "emptyDescription": "Workflows, Textdateien und andere in diesem Projekt erstellte Dokumente erscheinen hier. Hochgeladene Dateien findest du in der Bibliothek.",
-      "treeLabel": "Projektdokumente",
-      "rename": "{{name}} umbenennen",
-      "duplicate": "{{name}} duplizieren",
-      "delete": "{{name}} löschen",
-      "renameAction": "Umbenennen",
       "collapseGroup": "{{group}} einklappen",
       "expandGroup": "{{group}} ausklappen",
       "group": {
@@ -14831,15 +14744,10 @@
         "game": "Spiel",
         "text": "Textdatei"
       },
-      "duplicateFailure": "{{name}} konnte nicht dupliziert werden: {{error}}",
-      "deleteFailure": "{{name}} konnte nicht gelöscht werden: {{error}}",
-      "unknownError": "Unbekannter Fehler",
       "deleteConfirmTitle": "{{type}} löschen?",
       "deleteEntityDescription": "„{{name}}“ ist dann keine Referenz mehr. Das Asset bleibt erhalten.",
-      "deleteDescription": "„{{name}}“ wird dauerhaft gelöscht.",
       "deleteAction": "Löschen",
-      "cancel": "Abbrechen",
-      "document": "Dokument"
+      "cancel": "Abbrechen"
     },
     "logs": {
       "title": "Protokolle",
@@ -17958,27 +17866,6 @@
   },
   "i18n-next65": {
     "timeline": {
-      "listPanel": {
-        "untitled": "Unbenanntes Video",
-        "nameLabel": "Timeline-Name",
-        "copyName": "{{name}} (Kopie)",
-        "createError": "Timeline erstellen",
-        "importError": "Timeline importieren",
-        "duplicateError": "Timeline duplizieren",
-        "newTimeline": "Neue Timeline",
-        "importTimeline": "Timeline importieren (.zip)",
-        "importTimelineTooltip": "Timeline importieren (.zip oder eine Premiere-XML-Datei mit komprimierten Medien)",
-        "importTimelineArchive": "Timeline-Archiv importieren",
-        "imported": "{{name}} importiert",
-        "missingAssets_one": "1 Asset war nicht im Archiv enthalten",
-        "missingAssets_other": "{{count}} Assets waren nicht im Archiv enthalten",
-        "missingClips_one": "1 Clip wurde ausgelassen, weil sein Medium nicht in der ZIP-Datei enthalten war",
-        "missingClips_other": "{{count}} Clips wurden ausgelassen, weil ihre Medien nicht in der ZIP-Datei enthalten waren",
-        "notCarriedOver": "Nicht aus Premiere übernommen: {{warnings}}",
-        "singular": "Timeline",
-        "plural": "Timelines",
-        "emptyDescription": "Erstelle mit der Schaltfläche + oben eine neue Video-Timeline."
-      },
       "player": {
         "loading": "Sequenz wird geladen",
         "notFoundTitle": "Sequenz nicht gefunden",
@@ -20006,7 +19893,6 @@
   "shareDocument": {
     "description": "Wer auf diesem Server angemeldet ist und einen Ansichts- oder Bearbeitungslink öffnet, erhält die Rolle dieses Links. Betrachter können das Dokument öffnen. Bearbeiter können außerdem Änderungen speichern. Nur Sie können es löschen oder ändern, wer Zugriff hat. Wenn Sie einen Link widerrufen, kann niemand Neues mehr beitreten. Personen, die bereits beigetreten sind, bleiben unten aufgeführt.",
     "shareAction": "Teilen…",
-    "shareNamed": "{{name}} teilen",
     "review": {
       "role": "Review-Link",
       "copyLink": "Review-Link kopieren",
@@ -21050,9 +20936,6 @@
     "saveFailed": "Deine E-Mail-Einstellung wurde nicht gespeichert. Versuch es noch einmal."
   },
   "firstRun": {
-    "ariaLabel": "Mit einem Ergebnis beginnen",
-    "heading": "In unter einer Minute etwas erstellen",
-    "subline": "Alles ist schon ausgefüllt. Probiere eins aus und ändere es dann nach deiner Idee.",
     "firstTask": {
       "prompt": "Nenne mir drei Ideen für ein 30-sekündiges Video über einen Fuchs im ersten Schnee, je eine Zeile.",
       "actionConnect": "Modell verbinden und senden"
@@ -21062,17 +20945,12 @@
       "description": "Ein Fuchs sucht die letzte Eichel. Öffnet beim Design, ein Klick schreibt es."
     },
     "storyboard": {
-      "title": "Einen Kurzfilm storyboarden",
-      "description": "Ein Leuchtturmwärter und ein gestrandeter Roboter. Öffnet beim Drehbuch, ein Klick schreibt es.",
-      "brief": "Ein Leuchtturmwärter findet nach einem Sturm einen kleinen angespülten Roboter und bringt ihm bei, das Licht am Brennen zu halten."
+      "description": "Ein Leuchtturmwärter und ein gestrandeter Roboter. Öffnet beim Drehbuch, ein Klick schreibt es."
     },
     "template": {
       "title": "Eine Vorlage ausführen",
-      "description": "Werbetext in drei Tonlagen, das Produkt ist schon eingetragen. Drücke Ausführen.",
-      "descriptionConnect": "Werbetext in drei Tonlagen, das Produkt ist schon eingetragen. Läuft, sobald ein Modell verbunden ist."
-    },
-    "opening": "Wird geöffnet…",
-    "startFailed": "Der Einstieg konnte nicht geöffnet werden: {{error}}"
+      "description": "Werbetext in drei Tonlagen, das Produkt ist schon eingetragen. Drücke Ausführen."
+    }
   },
   "localAgents": {
     "ariaLabel": "Deine Coding-Agenten",

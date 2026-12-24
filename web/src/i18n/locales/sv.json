@@ -1259,7 +1259,6 @@
       "deleteStop": "Ta bort stopp"
     }
   },
-  "batch2_19": {},
   "batch2_2": {
     "layout": {
       "changeError": "Det går inte att ändra den sparade layouten.",
@@ -1801,7 +1800,6 @@
       "billingAndSecurity": "API-användning faktureras direkt av din leverantör. Nycklar krypteras och hanteras i Inställningar."
     }
   },
-  "batch2_8": {},
   "batch2_9": {
     "versionHistory": {
       "title": "Versioner",
@@ -6563,7 +6561,6 @@
         "moreStarters_one": "{{count}} mer",
         "moreStarters_other": "{{count}} mer",
         "pickSkillOrDescribe": "Välj en färdighet att utgå från, eller beskriv bara vad du vill ha.",
-        "guidedFlowsRegion": "Börja med ett guidat flöde",
         "newProject": "Nytt projekt",
         "newProjectHint": "Starta detta i ett nytt projekt, döpt efter din prompt",
         "newProjectError": "Kunde inte skapa projektet: {{error}}",
@@ -6631,10 +6628,6 @@
             "title": "Lägg till en effekt på ett foto",
             "description": "Förvandla en bild till ett kort effektklipp"
           }
-        },
-        "allTypes": {
-          "title": "Fler sätt att börja",
-          "description": "Färdiga exempel, tomma dokument, 3D, spel, manus, uppläsning, färdigheter och studior"
         },
         "recentProjects": {
           "heading": "Senaste projekten",
@@ -6920,68 +6913,6 @@
     },
     "workflowFormModal": {
       "title": "Arbetsflödesinställningar"
-    }
-  },
-  "pass3_38": {
-    "workflowList": {
-      "duplicateError": "Kunde inte duplicera arbetsflödet: {{error}}",
-      "renameError": "Det gick inte att byta namn på \"{{name}}\".",
-      "searchPlaceholder": "Sök arbetsflöden",
-      "loading": "Laddar arbetsflöden",
-      "loadErrorTitle": "Det gick inte att ladda arbetsflöden",
-      "loadErrorDescription": "Försök igen senare.",
-      "retry": "Försök igen",
-      "emptyFavoritesTitle": "Inga favoritarbetsflöden",
-      "emptyFavoritesDescription": "Klicka på stjärnikonen i ett arbetsflöde för att lägga till det i dina favoriter.",
-      "noMatchesTitle": "Inga matchande arbetsflöden",
-      "adjustSearchAndTags": "Prova att justera söktermen eller taggfiltren.",
-      "adjustSearch": "Prova en annan sökterm.",
-      "adjustTags": "Testa att ta bort några taggfilter.",
-      "noFilterMatches": "Inga arbetsflöden matchar de aktuella filtren.",
-      "emptyTitle": "Inga arbetsflöden ännu",
-      "emptyDescription": "Skapa ditt första arbetsflöde med +-knappen ovan."
-    },
-    "workflowListItem": {
-      "selectWorkflow": "Välj arbetsflöde {{name}}",
-      "openWorkflow": "Öppna arbetsflöde {{name}}",
-      "workflowName": "Arbetsflödesnamn",
-      "renameTooltip": "Dubbelklicka för att byta namn",
-      "addFavorite": "Lägg till i favoriter",
-      "removeFavorite": "Ta bort från favoriter"
-    },
-    "workflowListView": {
-      "today": "Idag",
-      "yesterday": "Igår",
-      "workflowsLabel": "Arbetsflöden"
-    }
-  },
-  "pass3_39": {
-    "workflowToolbar": {
-      "filterByTags": "Filtrera efter taggar",
-      "deleteSelected_one": "Ta bort {{count}} valt arbetsflöde",
-      "deleteSelected_other": "Ta bort {{count}} valda arbetsflöden",
-      "showSelectionCheckboxes": "Visa kryssrutor för urval",
-      "hideSelectionCheckboxes": "Dölj kryssrutor för urval",
-      "showAllWorkflows": "Visa alla arbetsflöden",
-      "showFavoritesOnly": "Visa endast favoriter",
-      "showGraphPreview": "Visa grafförhandsgranskning",
-      "hideGraphPreview": "Dölj grafförhandsgranskning",
-      "sortBy": "Sortera efter {{field}}",
-      "date": "datum",
-      "name": "namn",
-      "sortByDate": "Sortera efter datum",
-      "sortByName": "Sortera efter namn",
-      "clearTagFilters": "Rensa alla taggfilter"
-    },
-    "workflowTriggerIndicator": {
-      "disabledAfterFailures": "Trigger inaktiverad efter {{count}} på varandra följande fel.",
-      "disabledExpired": "Utlösaren inaktiverad eftersom dess utgång har passerat.",
-      "disabledRunLimit": "Utlösaren inaktiverad eftersom den nådde sin körningsgräns.",
-      "disabled": "Utlösaren inaktiverad.",
-      "lastRunFailed": "Avtryckaren är aktiverad, men den senaste körningen misslyckades: {{error}}",
-      "armed": "Avtryckaren är beväpnad",
-      "armedCount_one": "{{count}} utlöser tillkopplad",
-      "armedCount_other": "{{count}} utlöser tillkopplad"
     }
   },
   "pass3_4": {
@@ -14786,26 +14717,8 @@
       }
     },
     "documents": {
-      "title": "Dokument",
-      "subtitle": "Öppna dokument i det aktuella projektet.",
-      "search": "Sök i dokument",
-      "loading": "Laddar dokument...",
-      "loadFailureTitle": "Det gick inte att ladda dokument",
-      "loadFailureSummary": "Det gick inte att läsa in projektdokument",
-      "tryAgainLater": "Försök igen senare.",
-      "cloudLoadFailure": "Det gick inte att lista dokumenten i molnet: {{error}}",
-      "cloudLoadFailureSummary": "Cloud documents failed to list in the desktop app",
       "cloudWindowStarting": "NodeTool startar fortfarande. Öppna molndokumentet igen om en stund.",
       "cloudWindowSignedOut": "Logga in på NodeTool Cloud för att öppna det här dokumentet.",
-      "noMatching": "Inga matchande dokument",
-      "noMatchingDescription": "Detta söker endast i dokument. Konversationer finns i Chats och uppladdningar finns i biblioteket.",
-      "noDocuments": "Inga dokument ännu",
-      "emptyDescription": "Arbetsflöden, textfiler och andra dokument som skapats i detta projekt kommer att visas här. Uppladdningar finns i biblioteket.",
-      "treeLabel": "Projektdokument",
-      "rename": "Byt namn på {{name}}",
-      "duplicate": "Duplicera {{name}}",
-      "delete": "Ta bort {{name}}",
-      "renameAction": "Byt namn",
       "collapseGroup": "Komprimera {{group}}",
       "expandGroup": "Expandera {{group}}",
       "group": {
@@ -14831,15 +14744,10 @@
         "game": "Spel",
         "text": "Textfil"
       },
-      "duplicateFailure": "Kunde inte duplicera {{name}}: {{error}}",
-      "deleteFailure": "Kunde inte ta bort {{name}}: {{error}}",
-      "unknownError": "Okänt fel",
       "deleteConfirmTitle": "Ta bort {{type}}?",
       "deleteEntityDescription": "”{{name}}” är inte längre en referens. Tillgången behålls.",
-      "deleteDescription": "\"{{name}}\" kommer att raderas permanent.",
       "deleteAction": "Ta bort",
-      "cancel": "Avbryt",
-      "document": "dokument"
+      "cancel": "Avbryt"
     },
     "logs": {
       "title": "Loggar",
@@ -17958,27 +17866,6 @@
   },
   "i18n-next65": {
     "timeline": {
-      "listPanel": {
-        "untitled": "Namnlös video",
-        "nameLabel": "Tidslinjens namn",
-        "copyName": "{{name}} (kopia)",
-        "createError": "skapa tidslinjen",
-        "importError": "importera tidslinjen",
-        "duplicateError": "duplicera tidslinjen",
-        "newTimeline": "Ny tidslinje",
-        "importTimeline": "Importera tidslinje (.zip)",
-        "importTimelineTooltip": "Importera tidslinje (.zip eller en Premiere XML zippad med dess media)",
-        "importTimelineArchive": "Importera tidslinjearkiv",
-        "imported": "Importerade {{name}}",
-        "missingAssets_one": "1 tillgång fanns inte i arkivet",
-        "missingAssets_other": "{{count}} tillgångar fanns inte i arkivet",
-        "missingClips_one": "1 klipp utelämnades eftersom dess media inte fanns i blixtlåset",
-        "missingClips_other": "{{count}} klipp utelämnades eftersom deras media inte var i zip",
-        "notCarriedOver": "Ej överfört från premiären: {{warnings}}",
-        "singular": "tidslinjen",
-        "plural": "tidslinjer",
-        "emptyDescription": "Skapa en ny videotidslinje med +-knappen ovan."
-      },
       "player": {
         "loading": "Laddar sekvens",
         "notFoundTitle": "Sekvensen hittades inte",
@@ -20006,7 +19893,6 @@
   "shareDocument": {
     "description": "Alla som är inloggade på den här servern och som öppnar en vy eller redigera länk får rollen som tilldelas den länken. Tittare kan öppna dokumentet. Redaktörer kan också spara ändringar. Bara du kan ta bort den eller ändra vem som har åtkomst. Att återkalla en länk hindrar nya personer från att gå med. Personer som redan gått med är listade nedan.",
     "shareAction": "Dela...",
-    "shareNamed": "Dela {{name}}",
     "review": {
       "role": "Granskningslänk",
       "copyLink": "Kopiera granskningslänk",
@@ -21050,9 +20936,6 @@
     "saveFailed": "Mejlinställningen sparades inte. Försök igen."
   },
   "firstRun": {
-    "ariaLabel": "Börja med ett resultat",
-    "heading": "Skapa något på under en minut",
-    "subline": "Allt är redan ifyllt. Prova ett och ändra det sedan till din egen idé.",
     "firstTask": {
       "prompt": "Ge mig tre idéer till en 30-sekunders video om en räv i den första snön, en rad var.",
       "actionConnect": "Anslut en modell och skicka"
@@ -21062,17 +20945,12 @@
       "description": "En räv letar efter det sista ekollonet. Öppnas på designen, ett klick skriver den."
     },
     "storyboard": {
-      "title": "Gör storyboard till en kortfilm",
-      "description": "En fyrvaktare och en strandsatt robot. Öppnas på manuset, ett klick skriver det.",
-      "brief": "Efter en storm hittar en fyrvaktare en liten robot som spolats i land och lär den att hålla ljuset brinnande."
+      "description": "En fyrvaktare och en strandsatt robot. Öppnas på manuset, ett klick skriver det."
     },
     "template": {
       "title": "Kör en mall",
-      "description": "Reklamtext i tre tonlägen, med produkten redan ifylld. Tryck på Kör.",
-      "descriptionConnect": "Reklamtext i tre tonlägen, med produkten redan ifylld. Körs när en modell är ansluten."
-    },
-    "opening": "Öppnar…",
-    "startFailed": "Det gick inte att öppna startern: {{error}}"
+      "description": "Reklamtext i tre tonlägen, med produkten redan ifylld. Tryck på Kör."
+    }
   },
   "localAgents": {
     "ariaLabel": "Dina kodagenter",
