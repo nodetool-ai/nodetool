@@ -823,7 +823,7 @@ export function createProgram(options: CliOptions = {}): Command {
       daemonSecretNames = inspected.secretNames;
     }
 
-    let packSnapshot: Awaited<ReturnType<typeof loadCliPackSnapshot>> | null = null;
+    let packSnapshot: Awaited<ReturnType<typeof loadCliPackSnapshot>> | null;
     try {
       packSnapshot = await loadCliPackSnapshot();
     } catch {
