@@ -20250,6 +20250,29 @@
     "signIn": "Poi accedi e aggiorna i modelli. I modelli non inclusi nel tuo piano Copilot non compaiono.",
     "refreshModels": "Aggiorna modelli"
   },
+  "dreamina": {
+    "install": "Installa Dreamina CLI",
+    "installing": "Installazione di Dreamina CLI…",
+    "installed": "Installato",
+    "notInstalled": "Non installato",
+    "connected": "Connesso",
+    "checking": "Controllo installazione…",
+    "description": "Genera immagini, video e Seed Audio sul tuo account Dreamina tramite la CLI ufficiale. Nessuna chiave API richiesta.",
+    "installDescription": "Scarica l’eseguibile verificato dreamina-canvas nei dati dell’applicazione NodeTool.",
+    "signInDescription": "Accedi una volta nel browser per collegare il tuo account Dreamina.",
+    "signIn": "Accedi a Dreamina",
+    "startingSignIn": "Avvio accesso…",
+    "waitingForApproval": "In attesa di approvazione…",
+    "approveInstructions": "Approva l’accesso nella pagina Dreamina aperta. NodeTool si connette automaticamente dopo l’approvazione.",
+    "verificationCode": "Codice di verifica",
+    "openSignIn": "Apri accesso Dreamina",
+    "cancel": "Annulla",
+    "refresh": "Aggiorna",
+    "signOut": "Disconnetti",
+    "balance": "{{amount}} disponibili",
+    "statusUnavailable": "Stato non disponibile",
+    "setupFailed": "Configurazione di Dreamina non riuscita"
+  },
   "batch2_29": {
     "storyboardPanel": {
       "hint": "Trascina una ripresa su una traccia video o premi Invio per posizionarla sulla testina di riproduzione.",

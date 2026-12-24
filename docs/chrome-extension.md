@@ -71,20 +71,15 @@ Sites such as Midjourney, Sora, Runway, and ElevenLabs often block headless Chro
 2. **Sign in** to the target site (e.g. Midjourney) in a normal Chrome tab.
 3. **Pair once** with a running local server: click **Connect to Chrome** in the app (onboarding or **Settings → Integrations → Browser extension**), then reload the extension in `chrome://extensions` if the popup asks for it. The popup shows *Connected to NodeTool* when it works.
 4. **Open the extension popup** on the signed-in tab and click **Attach current tab**. Chrome shows its standard "Nodetool is debugging this browser" banner while attached.
-5. **Ask the agent**, run a workflow, or call a provider such as `nodetool generate dreamina …`. The `browser_*` tools drive the attached tab — `browser_status` first to confirm the extension is connected, then `browser_restart` with `transport: "extension"` if the process is still on its headless Chrome (or set `NODETOOL_BROWSER_TRANSPORT=extension` before starting it — see [Transport selection](#transport-selection)).
+5. **Ask the agent**, run a workflow, or call an extension-backed provider such as `nodetool generate google_flow …`. The `browser_*` tools drive the attached tab — `browser_status` first to confirm the extension is connected, then `browser_restart` with `transport: "extension"` if the process is still on its headless Chrome (or set `NODETOOL_BROWSER_TRANSPORT=extension` before starting it — see [Transport selection](#transport-selection)).
 6. **Run it**. The action loop drives your attached tab: it types the prompt, submits the form, waits for the result, and captures a screenshot or the generated asset into your library.
 7. **Detach** from the popup (or just close the tab) when you're done — an attachment lasts only for the current browser session.
 
-### Example: the Dreamina provider
+### Example: Dreamina video recreate and music
 
-The `dreamina` provider generates images, videos and music through your own logged-in Dreamina tab, so it needs no API key and exists on local installs only. Keep a signed-in `dreamina.capcut.com` tab open and the extension connected (the popup shows *Connected to NodeTool*). The provider asks the extension for that tab by URL, so the active tab does not matter.
+The `dreamina` provider runs images, video, and Seed Audio through Dreamina's official `dreamina-canvas` CLI (see [Dreamina](providers.md#dreamina)). Video recreate (`videoToVideo`) and music (`textToMusic`) are not in the CLI yet, so those two still run through a signed-in `dreamina.capcut.com` tab with the extension connected (the popup shows *Connected to NodeTool*). The provider asks the extension for that tab by URL, so the active tab does not matter.
 
-```bash
-nodetool generate dreamina --list-models
-nodetool generate dreamina high_aes_general_v50p_large "a red apple" --aspect-ratio 16:9 -o apple.png
-```
-
-Images go through `textToImage` and `imageToImage`. Image-to-image uses the site's blend mode, takes up to nine source images and a `strength` from 0 to 1, and works on models that list `byte_edit`. Video goes through the provider API: `textToVideo` for every model Dreamina lists, `imageToVideo` for models that list `first_frame` (the image is the first frame, and `endImage` is the last frame on models that list `end_frame`), and `referenceToVideo` for the Seedance 2.x models (up to nine reference images, three reference videos and three reference audios, placed in the prompt with `[Image N]`, `[Video N]` and `[Audio N]` markers). A reference audio needs an image or video beside it. Multiframes, smart edit and long video are not supported. Music goes through `textToMusic`. The `instrumental` model needs no model key and returns a WAV track (44.1 kHz stereo) of the length you ask for in whole seconds, 10 seconds by default. Vocal models, with optional lyrics, appear in `getAvailableMusicModels` only when your Dreamina account lists them. The calls spend your Dreamina credits.
+Music goes through `textToMusic`. The `instrumental` model needs no model key and returns a WAV track (44.1 kHz stereo) of the length you ask for in whole seconds, 10 seconds by default. Vocal models (`minimax_music_3`, `mureka_music_8`, and their `:instrumental` modes) check your account's live config at generation time. Video recreate runs on `dreamina_seedance_45_pro_recast` and `dreamina_wan_30_recast`. Both paths use your own Dreamina account balance.
 
 
 ### How it works

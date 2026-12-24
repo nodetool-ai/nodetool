@@ -19930,6 +19930,29 @@
     "signIn": "Kirjaudu sen jälkeen sisään ja päivitä mallit. Mallit, joita Copilot-tilauksesi ei sisällä, eivät näy.",
     "refreshModels": "Päivitä mallit"
   },
+  "dreamina": {
+    "install": "Asenna Dreamina CLI",
+    "installing": "Asennetaan Dreamina CLI:tä…",
+    "installed": "Asennettu",
+    "notInstalled": "Ei asennettu",
+    "connected": "Yhdistetty",
+    "checking": "Tarkistetaan asennusta…",
+    "description": "Luo kuvia, videota ja Seed Audiota Dreamina-tililläsi virallisen CLI:n kautta. API-avainta ei tarvita.",
+    "installDescription": "Lataa tarkistetun dreamina-canvas-suoritettavan tiedoston NodeToolin sovellustietoihin.",
+    "signInDescription": "Kirjaudu kerran selaimessa yhdistääksesi Dreamina-tilisi.",
+    "signIn": "Kirjaudu Dreaminaan",
+    "startingSignIn": "Aloitetaan kirjautumista…",
+    "waitingForApproval": "Odotetaan hyväksyntää…",
+    "approveInstructions": "Hyväksy käyttö avautuneella Dreamina-sivulla. NodeTool yhdistää automaattisesti hyväksynnän jälkeen.",
+    "verificationCode": "Vahvistuskoodi",
+    "openSignIn": "Avaa Dreamina-kirjautuminen",
+    "cancel": "Peruuta",
+    "refresh": "Päivitä",
+    "signOut": "Kirjaudu ulos",
+    "balance": "{{amount}} käytettävissä",
+    "statusUnavailable": "Tila ei saatavilla",
+    "setupFailed": "Dreamina-määritys epäonnistui"
+  },
   "batch2_29": {
     "storyboardPanel": {
       "hint": "Vedä otos videoraidalle tai paina Enter sijoittaaksesi sen toistopisteeseen.",

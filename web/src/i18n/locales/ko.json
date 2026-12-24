@@ -19930,6 +19930,29 @@
     "signIn": "그런 다음 로그인하고 모델을 새로 고치세요. Copilot 요금제에 포함되지 않은 모델은 표시되지 않습니다.",
     "refreshModels": "모델 새로 고침"
   },
+  "dreamina": {
+    "install": "Dreamina CLI 설치",
+    "installing": "Dreamina CLI 설치 중…",
+    "installed": "설치됨",
+    "notInstalled": "설치되지 않음",
+    "connected": "연결됨",
+    "checking": "설치 확인 중…",
+    "description": "공식 CLI를 통해 Dreamina 계정으로 이미지, 비디오, Seed Audio를 생성합니다. API 키가 필요하지 않습니다.",
+    "installDescription": "검증된 dreamina-canvas 실행 파일을 NodeTool 앱 데이터에 다운로드합니다.",
+    "signInDescription": "브라우저에서 한 번 로그인하여 Dreamina 계정을 연결하세요.",
+    "signIn": "Dreamina에 로그인",
+    "startingSignIn": "로그인 시작 중…",
+    "waitingForApproval": "승인 대기 중…",
+    "approveInstructions": "열린 Dreamina 페이지에서 액세스를 승인하세요. 승인하면 NodeTool이 자동으로 연결됩니다.",
+    "verificationCode": "인증 코드",
+    "openSignIn": "Dreamina 로그인 열기",
+    "cancel": "취소",
+    "refresh": "새로고침",
+    "signOut": "로그아웃",
+    "balance": "{{amount}} 사용 가능",
+    "statusUnavailable": "상태를 확인할 수 없음",
+    "setupFailed": "Dreamina 설정 실패"
+  },
   "batch2_29": {
     "storyboardPanel": {
       "hint": "샷을 비디오 트랙으로 드래그하거나 Enter를 눌러 재생 헤드에 배치합니다.",

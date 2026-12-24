@@ -19930,6 +19930,29 @@
     "signIn": "Melde dich danach an und aktualisiere die Modelle. Modelle, die dein Copilot-Tarif nicht enthält, erscheinen nicht.",
     "refreshModels": "Modelle aktualisieren"
   },
+  "dreamina": {
+    "install": "Dreamina-CLI installieren",
+    "installing": "Dreamina-CLI wird installiert…",
+    "installed": "Installiert",
+    "notInstalled": "Nicht installiert",
+    "connected": "Verbunden",
+    "checking": "Installation wird geprüft…",
+    "description": "Erzeuge Bilder, Videos und Seed Audio über dein Dreamina-Konto mit der offiziellen CLI. Kein API-Schlüssel nötig.",
+    "installDescription": "Lädt die geprüfte dreamina-canvas-Datei in die Anwendungsdaten von NodeTool herunter.",
+    "signInDescription": "Melde dich einmal im Browser an, um dein Dreamina-Konto zu verbinden.",
+    "signIn": "Bei Dreamina anmelden",
+    "startingSignIn": "Anmeldung wird gestartet…",
+    "waitingForApproval": "Wartet auf Freigabe…",
+    "approveInstructions": "Bestätige den Zugriff auf der geöffneten Dreamina-Seite. NodeTool verbindet sich danach automatisch.",
+    "verificationCode": "Bestätigungscode",
+    "openSignIn": "Dreamina-Anmeldung öffnen",
+    "cancel": "Abbrechen",
+    "refresh": "Aktualisieren",
+    "signOut": "Abmelden",
+    "balance": "{{amount}} verfügbar",
+    "statusUnavailable": "Status nicht verfügbar",
+    "setupFailed": "Dreamina-Einrichtung fehlgeschlagen"
+  },
   "batch2_29": {
     "storyboardPanel": {
       "hint": "Ziehen Sie eine Einstellung auf eine Videospur oder drücken Sie Enter, um sie am Abspielkopf einzufügen.",

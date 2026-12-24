@@ -20570,6 +20570,29 @@
     "signIn": "Następnie zaloguj się i odśwież modele. Modele, których nie obejmuje Twój plan Copilot, się nie pojawią.",
     "refreshModels": "Odśwież modele"
   },
+  "dreamina": {
+    "install": "Zainstaluj Dreamina CLI",
+    "installing": "Instalowanie Dreamina CLI…",
+    "installed": "Zainstalowano",
+    "notInstalled": "Nie zainstalowano",
+    "connected": "Połączono",
+    "checking": "Sprawdzanie instalacji…",
+    "description": "Generuj obrazy, wideo i Seed Audio na swoim koncie Dreamina przez oficjalne CLI. Klucz API nie jest wymagany.",
+    "installDescription": "Pobiera zweryfikowany plik wykonywalny dreamina-canvas do danych aplikacji NodeTool.",
+    "signInDescription": "Zaloguj się raz w przeglądarce, aby połączyć konto Dreamina.",
+    "signIn": "Zaloguj się do Dreamina",
+    "startingSignIn": "Rozpoczynanie logowania…",
+    "waitingForApproval": "Oczekiwanie na zatwierdzenie…",
+    "approveInstructions": "Zatwierdź dostęp na otwartej stronie Dreamina. NodeTool połączy się automatycznie po zatwierdzeniu.",
+    "verificationCode": "Kod weryfikacyjny",
+    "openSignIn": "Otwórz logowanie Dreamina",
+    "cancel": "Anuluj",
+    "refresh": "Odśwież",
+    "signOut": "Wyloguj się",
+    "balance": "{{amount}} dostępnych",
+    "statusUnavailable": "Status niedostępny",
+    "setupFailed": "Konfiguracja Dreamina nie powiodła się"
+  },
   "batch2_29": {
     "storyboardPanel": {
       "hint": "Przeciągnij ujęcie na ścieżkę wideo lub naciśnij klawisz Enter, aby umieścić je na głowicy odtwarzania.",

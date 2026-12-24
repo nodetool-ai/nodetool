@@ -39,6 +39,7 @@ import {
 import { ConfirmDialog } from "../ui_primitives";
 import AntigravityCard from "./AntigravityCard";
 import CopilotCard from "./CopilotCard";
+import DreaminaCard from "./DreaminaCard";
 import GoogleWorkspaceCard from "./GoogleWorkspaceCard";
 import LocalComfyConnect from "../comfy/LocalComfyConnect";
 import DefaultModelsMenu from "./DefaultModelsMenu";
@@ -117,6 +118,8 @@ export const ProviderCard = (props: ProviderCardProps) =>
     <AntigravityCard />
   ) : props.meta.providerId === "copilot" ? (
     <CopilotCard />
+  ) : props.meta.providerId === "dreamina" ? (
+    <DreaminaCard />
   ) : (
     <ApiKeyProviderCard {...props} />
   );
@@ -529,8 +532,7 @@ const BROWSER_EXTENSION_KEYWORDS = [
   "chatgpt",
   "gemini",
   "google flow",
-  "suno",
-  "dreamina"
+  "suno"
 ];
 const SECTION_TITLE_KEYS = {
   popular: "popular",
