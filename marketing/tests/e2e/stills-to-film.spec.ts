@@ -26,23 +26,25 @@ test.describe("homepage stills-to-film scroll", () => {
     const stills = page.locator(`${section} dd`).nth(0);
     const clips = page.locator(`${section} dd`).nth(1);
 
-    await scrollTo(page, 0);
-    await expect(stills).toHaveText("$0.00");
-    await expect(clips).toHaveText("$0.00");
-
-    await scrollTo(page, 0.4);
-    await expect(stills).not.toHaveText("$0.00");
-    await expect(clips).toHaveText("$0.00");
-    const stillTotal = await stills.textContent();
-
+    // The finished board: every still and clip on the bill, the film shown.
     await scrollTo(page, 1);
-    await expect(stills).toHaveText(stillTotal ?? "");
-    await expect(clips).not.toHaveText("$0.00");
     await expect
       .poll(() =>
         page.locator(`${section} ol`).evaluate((el) => getComputedStyle(el).opacity)
       )
       .toBe("0");
+    await expect(clips).not.toHaveText("$0.00");
+    const stillTotal = (await stills.textContent()) ?? "";
+    expect(stillTotal).not.toBe("$0.00");
+
+    await scrollTo(page, 0);
+    await expect(stills).toHaveText("$0.00");
+    await expect(clips).toHaveText("$0.00");
+
+    // Every still is paid for before the first clip.
+    await scrollTo(page, 0.4);
+    await expect(stills).toHaveText(stillTotal);
+    await expect(clips).toHaveText("$0.00");
   });
 
   test("reduced motion shows the priced board without scroll pinning", async ({ page }) => {
