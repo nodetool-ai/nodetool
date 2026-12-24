@@ -52,6 +52,7 @@ describe("cli settings and provider helpers", () => {
       "MORSE_API_KEY",
       "ATLARA_API_KEY",
       "BF16_API_KEY",
+      "AIGROW_API_KEY",
       "HF_TOKEN",
       "REPLICATE_API_TOKEN",
       "KIE_API_KEY",

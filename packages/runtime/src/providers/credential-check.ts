@@ -178,6 +178,12 @@ const PROBES: Record<string, CredentialProbe> = {
     url: () => "https://api.bf16.ai/v1/me",
     headers: (v) => ({ Authorization: `Bearer ${v}` })
   },
+  // /v1/models is public without a key on AIGROW, but answers 401 to a wrong one.
+  AIGROW_API_KEY: {
+    label: "AIGROW",
+    url: () => "https://aigrow.gg/v1/models",
+    headers: (v) => ({ Authorization: `Bearer ${v}` })
+  },
   DEEPSEEK_API_KEY: {
     label: "DeepSeek",
     url: () => "https://api.deepseek.com/v1/models",

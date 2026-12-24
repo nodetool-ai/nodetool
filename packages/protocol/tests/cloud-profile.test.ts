@@ -231,6 +231,7 @@ describe("cloud provider + pack allowlists", () => {
       "morse",
       "atlara",
       "bf16",
+      "aigrow",
       "fal_ai",
       "kie",
       "replicate",
