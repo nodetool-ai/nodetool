@@ -1,7 +1,9 @@
+import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanupTempDir } from "../src/graph-runner.js";
 import {
@@ -1454,6 +1456,246 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
       benchGraphRunnerLoad({ binary: stub.runner, maxStdoutBytes: 1.5 })
     ).rejects.toMatchObject({ code: "invalid_options" });
   });
+
+  it("F11/SOL-8: explicitly removes staged secrets before recursive cleanup and surfaces exhausted cleanup errors while preserving primary failures", async () => {
+    const secretValue = "sk-super-secret-value-do-not-leak";
+    const createdTempDirs: string[] = [];
+    const okStub = await createNodeStubRunner(`
+      process.stdout.write(JSON.stringify({
+        type: "job_update",
+        status: "completed",
+        result: { outputs: { out: ["done"] } }
+      }) + "\\n");
+    `);
+    const jobFailStub = await createNodeStubRunner(`
+      process.stdout.write(JSON.stringify({
+        type: "job_update",
+        status: "failed",
+        error: "division by zero"
+      }) + "\\n");
+      process.exit(1);
+    `);
+    const usageFailStub = await createNodeStubRunner(`
+      process.stderr.write("error: invalid flag\\n");
+      process.exit(2);
+    `);
+
+    try {
+      // 1. Succeeding job + persistent EBUSY lock on cleanup:
+      //    - attempts explicit removal of staged secrets.json BEFORE recursive tempDir removal
+      //    - rejects with redacted cleanup_failed instead of returning success with secrets on disk
+      const okRemovedTargets: string[] = [];
+      let okErr: unknown = null;
+      try {
+        await runGraph({
+          binary: okStub.runner,
+          graph: { nodes: [], edges: [] },
+          secrets: { API_KEY: secretValue },
+          noDaemon: true,
+          cleanupOptions: {
+            maxAttempts: 2,
+            baseDelayMs: 1,
+            remove: async (target) => {
+              okRemovedTargets.push(target);
+              if (!target.endsWith("secrets.json")) {
+                createdTempDirs.push(target);
+              }
+              const err = new Error(`locked ${target}`) as NodeJS.ErrnoException;
+              err.code = "EBUSY";
+              throw err;
+            }
+          }
+        });
+      } catch (err) {
+        okErr = err;
+      }
+
+      expect(okErr).toBeInstanceOf(GraphRunnerError);
+      const cleanupErr = okErr as GraphRunnerError;
+      expect(cleanupErr.code).toBe("cleanup_failed");
+      expect(cleanupErr.message).toMatch(/staged secrets/i);
+      expect(cleanupErr.message).toContain("EBUSY");
+      expect(cleanupErr.message).not.toContain(secretValue);
+      expect(okRemovedTargets.length).toBe(4);
+      expect(okRemovedTargets[0]?.endsWith("secrets.json")).toBe(true);
+      expect(okRemovedTargets[1]?.endsWith("secrets.json")).toBe(true);
+      expect(okRemovedTargets[2]).toBe(dirname(okRemovedTargets[0]!));
+      expect(okRemovedTargets[3]).toBe(dirname(okRemovedTargets[0]!));
+      expect(cleanupErr.message).not.toContain(okRemovedTargets[0]!);
+      expect(cleanupErr.message).not.toContain(okRemovedTargets[2]!);
+
+      // 2. Workflow exit-1 failure + persistent EPERM lock:
+      //    preserves primary job failure while surfacing redacted cleanup failure
+      const failRemovedTargets: string[] = [];
+      const failedRes = await runGraph({
+        binary: jobFailStub.runner,
+        graph: { nodes: [], edges: [] },
+        secrets: { API_KEY: secretValue },
+        noDaemon: true,
+        cleanupOptions: {
+          maxAttempts: 2,
+          baseDelayMs: 1,
+          remove: async (target) => {
+            failRemovedTargets.push(target);
+            if (!target.endsWith("secrets.json")) {
+              createdTempDirs.push(target);
+            }
+            const err = new Error(`denied ${target}`) as NodeJS.ErrnoException;
+            err.code = "EPERM";
+            throw err;
+          }
+        }
+      });
+
+      expect(failedRes.status).toBe("failed");
+      expect(failedRes.error).toContain("division by zero");
+      expect(failedRes.error).toMatch(/staged secrets/i);
+      expect(failedRes.error).toContain("EPERM");
+      expect(failedRes.error).not.toContain(secretValue);
+      expect(failedRes.error).not.toContain(failRemovedTargets[0]!);
+      expect(failedRes.cleanupError).toBeInstanceOf(GraphRunnerError);
+      expect(failedRes.cleanupError?.code).toBe("cleanup_failed");
+      expect(failRemovedTargets[0]?.endsWith("secrets.json")).toBe(true);
+
+      // 3. Thrown primary GraphRunnerError (usage_error exit 2) + persistent EPERM lock:
+      //    preserves primary error code/message and attaches redacted cleanupError
+      const usageRemovedTargets: string[] = [];
+      let usageErr: unknown = null;
+      try {
+        await runGraph({
+          binary: usageFailStub.runner,
+          graph: { nodes: [], edges: [] },
+          secrets: { API_KEY: secretValue },
+          noDaemon: true,
+          cleanupOptions: {
+            maxAttempts: 2,
+            baseDelayMs: 1,
+            remove: async (target) => {
+              usageRemovedTargets.push(target);
+              if (!target.endsWith("secrets.json")) {
+                createdTempDirs.push(target);
+              }
+              const err = new Error(`denied ${target}`) as NodeJS.ErrnoException;
+              err.code = "EPERM";
+              throw err;
+            }
+          }
+        });
+      } catch (err) {
+        usageErr = err;
+      }
+
+      expect(usageErr).toBeInstanceOf(GraphRunnerError);
+      const typedUsageErr = usageErr as GraphRunnerError;
+      expect(typedUsageErr.code).toBe("usage_error");
+      expect(typedUsageErr.exitCode).toBe(2);
+      expect(typedUsageErr.message).toContain("invalid flag");
+      expect(typedUsageErr.message).toMatch(/staged secrets/i);
+      expect(typedUsageErr.message).not.toContain(secretValue);
+      expect(typedUsageErr.message).not.toContain(usageRemovedTargets[0]!);
+      expect(typedUsageErr.cleanupError).toBeInstanceOf(GraphRunnerError);
+      expect(typedUsageErr.cleanupError?.code).toBe("cleanup_failed");
+      expect(usageRemovedTargets[0]?.endsWith("secrets.json")).toBe(true);
+    } finally {
+      await Promise.all(
+        [...new Set(createdTempDirs)].map((dir) => rm(dir, { recursive: true, force: true }))
+      );
+    }
+  });
+
+  it("F14/SOL-11: bounds single stdout NDJSON lines with maxLineBytes, terminates on unterminated overflow, and allows valid multi-chunk records", async () => {
+    const pidDir = await makeTempDir("native-runtime-line-cap-");
+    const overflowPidFile = join(pidDir, "overflow.pid");
+    const overflowStub = await createNodeStubRunner(`
+      const fs = require("node:fs");
+      fs.writeFileSync(${JSON.stringify(overflowPidFile)}, String(process.pid), "utf8");
+      const chunk = "a".repeat(128);
+      process.stdout.write('{"type":"output_update","value":"');
+      const timer = setInterval(() => {
+        if (!process.stdout.destroyed) {
+          process.stdout.write(chunk);
+        }
+      }, 5);
+      process.on("SIGTERM", () => {
+        clearInterval(timer);
+        process.exit(0);
+      });
+    `);
+
+    await expect(
+      runGraph({
+        binary: overflowStub.runner,
+        graph: { nodes: [], edges: [] },
+        noDaemon: true,
+        retainMessages: false,
+        maxLineBytes: 512,
+        killGraceMs: 250,
+        timeoutMs: 5_000
+      })
+    ).rejects.toMatchObject({
+      code: "protocol_error",
+      message: expect.stringContaining("maxLineBytes (512 bytes)")
+    });
+
+    const overflowPid = Number((await readFile(overflowPidFile, "utf8")).trim());
+    expect(() => process.kill(overflowPid, 0)).toThrow(/ESRCH/);
+
+    // Valid multi-chunk record under maxLineBytes (including split multi-byte UTF-8) succeeds
+    const validMultiChunkStub = await createNodeStubRunner(`
+      const record = Buffer.from(
+        JSON.stringify({
+          type: "job_update",
+          status: "completed",
+          result: { outputs: { text: ["hello-" + "😀".repeat(20) + "-world"] } }
+        }) + "\\n",
+        "utf8"
+      );
+      let offset = 0;
+      const sendNext = () => {
+        if (offset >= record.length) {
+          return;
+        }
+        // Slice at 17-byte increments to intentionally split 4-byte UTF-8 emojis across chunks.
+        const next = Math.min(offset + 17, record.length);
+        process.stdout.write(record.subarray(offset, next));
+        offset = next;
+        setTimeout(sendNext, 2);
+      };
+      sendNext();
+    `);
+
+    const seen: GraphRunnerMessage[] = [];
+    const validRes = await runGraph({
+      binary: validMultiChunkStub.runner,
+      graph: { nodes: [], edges: [] },
+      noDaemon: true,
+      retainMessages: false,
+      maxLineBytes: 512,
+      onMessage: (msg) => seen.push(msg)
+    });
+    expect(validRes.status).toBe("completed");
+    expect(validRes.messages).toEqual([]);
+    expect(seen).toHaveLength(1);
+    expect(validRes.outputs).toEqual({ text: ["hello-" + "😀".repeat(20) + "-world"] });
+
+    // Invalid maxLineBytes values reject fast
+    await expect(
+      runGraph({
+        binary: validMultiChunkStub.runner,
+        graph: { nodes: [], edges: [] },
+        noDaemon: true,
+        maxLineBytes: 0
+      })
+    ).rejects.toMatchObject({ code: "invalid_options" });
+    await expect(
+      runGraph({
+        binary: validMultiChunkStub.runner,
+        graph: { nodes: [], edges: [] },
+        noDaemon: true,
+        maxLineBytes: -10
+      })
+    ).rejects.toMatchObject({ code: "invalid_options" });
+  });
 });
 
 describe("OP-ARCH-16: cleanupTempDir transient retry with backoff", () => {
@@ -1530,5 +1772,59 @@ describe("OP-ARCH-16: cleanupTempDir transient retry with backoff", () => {
     const ok = await cleanupTempDir(dir);
     expect(ok).toBe(true);
     expect(existsSync(dir)).toBe(false);
+  });
+
+  it("F10/ASTRA-7: keeps retry sleep timers referenced in an isolated Node process until transient EBUSY retry deletes the dir", async () => {
+    const targetDir = await mkdtemp(join(tmpdir(), "native-runtime-ref-cleanup-"));
+    tempDirs.push(targetDir);
+    await writeFile(join(targetDir, "secrets.json"), JSON.stringify({ TOKEN: "secret" }), "utf8");
+
+    const graphRunnerUrl = pathToFileURL(
+      fileURLToPath(new URL("../src/graph-runner.ts", import.meta.url))
+    ).href;
+    const childScript = `
+      import { rm } from "node:fs/promises";
+      import { cleanupTempDir } from ${JSON.stringify(graphRunnerUrl)};
+      let attempts = 0;
+      const ok = await cleanupTempDir(${JSON.stringify(targetDir)}, {
+        maxAttempts: 3,
+        baseDelayMs: 60,
+        remove: async (target) => {
+          attempts += 1;
+          if (attempts === 1) {
+            const err = new Error("transient lock");
+            err.code = "EBUSY";
+            throw err;
+          }
+          await rm(target, { recursive: true, force: true });
+        }
+      });
+      process.stdout.write(JSON.stringify({ ok, attempts }) + "\\n");
+    `;
+
+    const child = spawn(
+      process.execPath,
+      ["--import", "tsx", "--input-type=module", "-e", childScript],
+      { stdio: ["ignore", "pipe", "pipe"] }
+    );
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk: Buffer) => {
+      stdout += chunk.toString("utf8");
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString("utf8");
+    });
+
+    const exitResult = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
+      (resolvePromise, rejectPromise) => {
+        child.once("error", rejectPromise);
+        child.once("close", (code, signal) => resolvePromise({ code, signal }));
+      }
+    );
+
+    expect(exitResult, `stderr: ${stderr}`).toEqual({ code: 0, signal: null });
+    expect(JSON.parse(stdout.trim())).toEqual({ ok: true, attempts: 2 });
+    expect(existsSync(targetDir)).toBe(false);
   });
 });

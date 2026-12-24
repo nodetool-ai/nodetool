@@ -54,17 +54,41 @@ function terminateChild(child,{waitForStdinClose=false,stdinCloseGraceMs=STDIN_C
     return Promise.resolve();
   }
   const exited=once(child,"exit");
+  exited.catch(()=>{});
   let graceTimer;
   let escalateTimer;
+  let killCheckTimer;
+  let rejectKill;
+  const killFailed=new Promise((_,reject)=>{rejectKill=reject});
+  const tryKill=(sig)=>{
+    try {
+      const ok=sig===undefined?child.kill():child.kill(sig);
+      if(ok===false && child.exitCode===null && child.signalCode===null) {
+        return Error(`Failed to send ${sig??"SIGTERM"} to document service child`);
+      }
+      return null;
+    } catch(err) {
+      if(err?.code==="ESRCH") return null;
+      return err instanceof Error?err:Error(String(err));
+    }
+  };
+  const sendSigkill=()=>{
+    if(child.exitCode!==null || child.signalCode!==null) return;
+    const killErr=tryKill("SIGKILL");
+    if(killErr) {
+      killCheckTimer=setTimeout(()=>{
+        if(child.exitCode===null && child.signalCode===null) rejectKill(killErr);
+      },25);
+    }
+  };
   const sendKill=()=>{
     if(child.exitCode!==null || child.signalCode!==null) return;
-    try{child.kill()}catch{}
-    escalateTimer=setTimeout(()=>{
-      if(child.exitCode===null && child.signalCode===null) {
-        try{child.kill("SIGKILL")}catch{}
-      }
-    },sigkillGraceMs);
-    escalateTimer.unref?.();
+    const termErr=tryKill();
+    if(termErr) {
+      sendSigkill();
+      return;
+    }
+    escalateTimer=setTimeout(sendSigkill,sigkillGraceMs);
   };
   let closedStdin=false;
   if(child.stdin && !child.stdin.destroyed && !child.stdin.writableEnded) {
@@ -76,15 +100,15 @@ function terminateChild(child,{waitForStdinClose=false,stdinCloseGraceMs=STDIN_C
   if(child.exitCode===null && child.signalCode===null) {
     if(waitForStdinClose && closedStdin && stdinCloseGraceMs>0) {
       graceTimer=setTimeout(sendKill,stdinCloseGraceMs);
-      graceTimer.unref?.();
     } else {
       sendKill();
     }
   }
   const timeoutMs=Math.max(10000,(waitForStdinClose?stdinCloseGraceMs:0)+sigkillGraceMs+5000);
-  return deadline(exited,timeoutMs).finally(()=>{
+  return deadline(Promise.race([exited,killFailed]),timeoutMs).finally(()=>{
     clearTimeout(graceTimer);
     clearTimeout(escalateTimer);
+    clearTimeout(killCheckTimer);
     child.stdin?.destroy();
     child.stdout?.destroy();
     child.stderr?.destroy();
@@ -121,7 +145,25 @@ async function launch(binary,args,kind,onExit) {
     stdout.close();
     child.stdout?.destroy();
     child.stderr?.destroy();
-    await terminateChild(child).catch(()=>{});
+    let terminationError;
+    try {
+      await terminateChild(child,{waitForStdinClose:exitOnStdinClose});
+      if(child.pid!==undefined && child.exitCode===null && child.signalCode===null) {
+        terminationError=Error("Document service child exit was not confirmed");
+      }
+    } catch(err) {
+      terminationError=err instanceof Error?err:Error(String(err));
+    }
+    if(terminationError) {
+      const startupMsg=error instanceof Error?error.message:String(error);
+      const combined=Error(
+        `${startupMsg} (child termination unconfirmed: ${terminationError.message})`,
+        {cause:error}
+      );
+      combined.terminationError=terminationError;
+      combined.startupError=error;
+      throw combined;
+    }
     throw error;
   }
   finally {stdout.close()}
@@ -184,7 +226,10 @@ export async function openDocument({file,kind="timeline",state,binary,endpoint,s
     item.ready=start.then(active=>{
       if(active.disconnected)void active.disconnected.then(remove);
       return active;
-    }).catch(err=>{remove();throw err});
+    }).catch(err=>{
+      if(useShared || !err?.terminationError)remove();
+      throw err;
+    });
   }
   item.refs++;
   const active=await item.ready;
@@ -198,7 +243,7 @@ export async function openDocument({file,kind="timeline",state,binary,endpoint,s
       await item.closing;
       return;
     }
-    item.closing=terminateChild(active.child,{waitForStdinClose:active.exitOnStdinClose}).finally(remove);
+    item.closing=terminateChild(active.child,{waitForStdinClose:active.exitOnStdinClose}).then(remove);
     await item.closing;
   }};
 }

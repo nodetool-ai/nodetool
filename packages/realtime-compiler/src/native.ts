@@ -128,6 +128,7 @@ const DEFAULT_OFFLINE_TIMEOUT_MS = 60_000;
 const DEFAULT_PIPE_CLOSE_GRACE_MS = 2_000;
 const DEFAULT_MAX_STDOUT_BYTES = 1024 * 1024;
 const DEFAULT_MAX_STDERR_BYTES = 256 * 1024;
+const DEFAULT_MAX_BENCH_PROTOCOL_STDOUT_BYTES = 4 * 1024 * 1024;
 const MAX_TIMEOUT_MS = 2_147_483_647;
 const BENCH_PROFILES = new Set<RealtimeBenchProfile>([
   "idle",
@@ -792,6 +793,8 @@ interface ExecResult {
   readonly signal: NodeJS.Signals | null;
   readonly stdout: string;
   readonly stderr: string;
+  readonly protocolStdout?: string;
+  readonly protocolStdoutTruncated?: boolean;
 }
 
 function createAbortError(): Error {
@@ -942,6 +945,44 @@ function createUtf8TailBuffer(maxBytes: number): {
   };
 }
 
+function createBoundedUtf8HeadBuffer(maxBytes: number): {
+  push(chunk: Buffer | string): void;
+  toResult(): { readonly text: string; readonly truncated: boolean };
+} {
+  const chunks: Buffer[] = [];
+  let totalBytes = 0;
+  let truncated = false;
+  return {
+    push(chunk: Buffer | string): void {
+      if (truncated || chunk.length === 0) {
+        return;
+      }
+      const buf = Buffer.isBuffer(chunk)
+        ? Buffer.from(chunk)
+        : Buffer.from(chunk, "utf8");
+      if (buf.length === 0) {
+        return;
+      }
+      if (totalBytes + buf.length > maxBytes) {
+        chunks.length = 0;
+        totalBytes = 0;
+        truncated = true;
+        return;
+      }
+      chunks.push(buf);
+      totalBytes += buf.length;
+    },
+    toResult(): { readonly text: string; readonly truncated: boolean } {
+      if (truncated || chunks.length === 0) {
+        return { text: "", truncated };
+      }
+      const combined =
+        chunks.length === 1 ? chunks[0]! : Buffer.concat(chunks, totalBytes);
+      return { text: combined.toString("utf8"), truncated: false };
+    }
+  };
+}
+
 function execRealtime(
   binaryPath: string,
   args: readonly string[],
@@ -954,7 +995,9 @@ function execRealtime(
     | "maxStdoutBytes"
     | "maxStderrBytes"
     | "pipeCloseGraceMs"
-  >
+  > & {
+    readonly maxProtocolStdoutBytes?: number;
+  }
 ): Promise<ExecResult> {
   const maxStdoutBytes = normalizeMaxOutputBytes(
     options.maxStdoutBytes,
@@ -983,6 +1026,10 @@ function execRealtime(
 
     const stdoutBuffer = createUtf8TailBuffer(maxStdoutBytes);
     const stderrBuffer = createUtf8TailBuffer(maxStderrBytes);
+    const protocolStdoutBuffer =
+      options.maxProtocolStdoutBytes !== undefined
+        ? createBoundedUtf8HeadBuffer(options.maxProtocolStdoutBytes)
+        : null;
     let settled = false;
     let pendingError: Error | null = null;
     let killTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1053,11 +1100,14 @@ function execRealtime(
       if (pendingError !== null) {
         finishReject(pendingError);
       } else {
+        const protocolResult = protocolStdoutBuffer?.toResult();
         finishResolve({
           exitCode,
           signal: termSignal,
           stdout: stdoutBuffer.toString(),
-          stderr: stderrBuffer.toString()
+          stderr: stderrBuffer.toString(),
+          protocolStdout: protocolResult?.text,
+          protocolStdoutTruncated: protocolResult?.truncated
         });
       }
     };
@@ -1096,6 +1146,7 @@ function execRealtime(
     child.stdout.on("data", (chunk: Buffer | string) => {
       if (!settled) {
         stdoutBuffer.push(chunk);
+        protocolStdoutBuffer?.push(chunk);
       }
     });
     child.stdout.once("close", () => {
@@ -1485,14 +1536,20 @@ export async function runRealtimeBench(
     const exec = await execRealtime(binaryPath, args, {
       ...options,
       cwd: baseDir,
-      timeoutMs
+      timeoutMs,
+      maxProtocolStdoutBytes: DEFAULT_MAX_BENCH_PROTOCOL_STDOUT_BYTES
     });
-    const report = parseBenchReport(exec.stdout);
+    const report = exec.protocolStdoutTruncated
+      ? null
+      : parseBenchReport(exec.protocolStdout ?? exec.stdout);
 
     if (exec.exitCode === 0) {
       if (!report) {
+        const detail = exec.protocolStdoutTruncated
+          ? `stdout exceeded protocol report limit (${DEFAULT_MAX_BENCH_PROTOCOL_STDOUT_BYTES} bytes)`
+          : exec.stdout;
         throw new Error(
-          `nodetool-realtime live bench exited 0 without a valid JSON report:\n${exec.stdout}`
+          `nodetool-realtime live bench exited 0 without a valid JSON report:\n${detail}`
         );
       }
       return {

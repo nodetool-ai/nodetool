@@ -1208,6 +1208,98 @@ describe("nodetool-realtime execution helpers", () => {
     ).rejects.toThrow(RangeError);
   });
 
+  it("F13/SOL-10: runRealtimeBench parses exit 0 and exit 1 JSON reports even when maxStdoutBytes is 0 or smaller than the report", async () => {
+    const { binaryPath } = createFakeRealtimePackage();
+    const compiled = compileRealtimeGraph(audioFixture());
+    expect(compiled.status).toBe("ok");
+    if (compiled.status !== "ok") {
+      return;
+    }
+
+    // 1. Exit 0 with maxStdoutBytes: 0 parses full report while returning empty diagnostic stdout
+    const zeroPass = await runRealtimeBench({
+      binaryPath,
+      plan: compiled.plan,
+      profile: "idle",
+      seconds: 0.5,
+      nullAudio: true,
+      nullGpu: true,
+      budget: { audio: { meanRenderMs: 1.5 } },
+      maxStdoutBytes: 0
+    });
+    expect(zeroPass.ok).toBe(true);
+    if (zeroPass.ok) {
+      expect(zeroPass.exitCode).toBe(0);
+      expect(zeroPass.budgetPassed).toBe(true);
+      expect(zeroPass.report.profile).toBe("idle");
+      expect(zeroPass.report.audio.renderedQuanta).toBe(10);
+      expect(zeroPass.stdout).toBe("");
+    }
+
+    // 2. Exit 0 with small maxStdoutBytes (smaller than JSON report) parses full report while capping stdout
+    const smallPass = await runRealtimeBench({
+      binaryPath,
+      plan: compiled.plan,
+      profile: "idle",
+      seconds: 0.5,
+      nullAudio: true,
+      nullGpu: true,
+      budget: { audio: { meanRenderMs: 1.5 } },
+      maxStdoutBytes: 32
+    });
+    expect(smallPass.ok).toBe(true);
+    if (smallPass.ok) {
+      expect(smallPass.exitCode).toBe(0);
+      expect(smallPass.report.profile).toBe("idle");
+      expect(smallPass.report.frames.framesRendered).toBe(6);
+      expect(Buffer.byteLength(smallPass.stdout, "utf8")).toBeLessThanOrEqual(32);
+      expect(smallPass.stdout.length).toBeGreaterThan(0);
+    }
+
+    // 3. Exit 1 (budget miss) with maxStdoutBytes: 0 and maxStderrBytes: 0 preserves report and budgetMisses
+    const zeroMiss = await runRealtimeBench({
+      binaryPath,
+      plan: compiled.plan,
+      profile: "idle",
+      seconds: 0.5,
+      nullAudio: true,
+      nullGpu: true,
+      budget: { audio: { meanRenderMs: 0.01 } },
+      maxStdoutBytes: 0,
+      maxStderrBytes: 0
+    });
+    expect(zeroMiss.ok).toBe(false);
+    if (!zeroMiss.ok) {
+      expect(zeroMiss.exitCode).toBe(1);
+      expect(zeroMiss.budgetPassed).toBe(false);
+      expect(zeroMiss.report?.profile).toBe("idle");
+      expect(zeroMiss.budgetMisses).toEqual(["mean render time 0.1 ms > 0.01 ms"]);
+      expect(zeroMiss.stdout).toBe("");
+      expect(zeroMiss.stderr).toBe("");
+    }
+
+    // 4. Exit 1 (budget miss) with small maxStdoutBytes preserves full report while capping diagnostic stdout
+    const smallMiss = await runRealtimeBench({
+      binaryPath,
+      plan: compiled.plan,
+      profile: "idle",
+      seconds: 0.5,
+      nullAudio: true,
+      nullGpu: true,
+      budget: { audio: { meanRenderMs: 0.01 } },
+      maxStdoutBytes: 32
+    });
+    expect(smallMiss.ok).toBe(false);
+    if (!smallMiss.ok) {
+      expect(smallMiss.exitCode).toBe(1);
+      expect(smallMiss.budgetPassed).toBe(false);
+      expect(smallMiss.report?.profile).toBe("idle");
+      expect(smallMiss.budgetMisses).toEqual(["mean render time 0.1 ms > 0.01 ms"]);
+      expect(Buffer.byteLength(smallMiss.stdout, "utf8")).toBeLessThanOrEqual(32);
+      expect(smallMiss.stdout.length).toBeGreaterThan(0);
+    }
+  });
+
   it("OP-ARCH-12: settles within pipeCloseGraceMs when a grandchild holds stdout/stderr open and preserves bench 0/1/2 and diagnostic parsing", async () => {
     const { binaryPath } = createFakeRealtimePackage();
     const compiled = compileRealtimeGraph(audioFixture());
