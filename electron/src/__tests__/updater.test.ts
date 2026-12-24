@@ -937,6 +937,8 @@ describe("Auto-updater Module", () => {
         platform: "win32",
         isPackaged: true,
         resourcesPath: "C:\\Users\\alice\\AppData\\Local\\Programs\\NodeTool\\resources",
+        env: { SystemRoot: "C:\\Windows" },
+        existsSync: () => false,
         execFile: fakeExecFile as never,
       });
       expect(survivingResult.ok).toBe(false);
@@ -956,6 +958,8 @@ describe("Auto-updater Module", () => {
         platform: "win32",
         isPackaged: true,
         resourcesPath: "C:\\Users\\alice\\AppData\\Local\\Programs\\NodeTool\\resources",
+        env: { SystemRoot: "C:\\Windows" },
+        existsSync: () => false,
         execFile: fakeExecFile as never,
       });
       expect(errorResult.ok).toBe(false);
@@ -972,11 +976,1087 @@ describe("Auto-updater Module", () => {
           platform: "win32",
           isPackaged: true,
           resourcesPath: "C:\\Users\\alice\\AppData\\Local\\Programs\\NodeTool\\resources",
+          env: { SystemRoot: "C:\\Windows" },
+          existsSync: () => false,
           execFile: fakeExecFile as never,
         });
         expect(malformedResult.ok).toBe(false);
         expect(malformedResult.remainingPids).toEqual([]);
         expect(malformedResult.error).toMatch(/no structured status/i);
+      }
+    });
+
+    it("F1/SOL-1/ASTRA2-1: binds daemon.stop to expected instanceId + pid and waits for verified owned daemon PID to exit during SQL drain", async () => {
+      jest.useFakeTimers();
+      try {
+        let updater: typeof import("../updater") | undefined;
+        jest.isolateModules(() => {
+          jest.doMock("electron", () => ({
+            app: { isPackaged: true, getVersion: jest.fn().mockReturnValue("0.8.21") },
+          }));
+          jest.doMock("../settings", () => ({
+            readSettings: mockReadSettings,
+            readSettingsAsync: mockReadSettingsAsync,
+            getUpdateChannel: mockGetUpdateChannel,
+            getDefaultUpdateChannel: mockGetDefaultUpdateChannel,
+          }));
+          updater = require("../updater");
+        });
+
+        const resourcesDir = "C:\\Users\\alice\\AppData\\Local\\Programs\\NodeTool\\resources";
+        const bundledExe = `${resourcesDir}\\daemon\\nodetool-daemon.exe`;
+        const defaultDb = "C:\\Users\\alice\\AppData\\Local\\nodetool\\nodetool.sqlite3";
+
+        let listenerClosed = false;
+        let inspectCalls = 0;
+        let forcedSweepStarted = false;
+        const events: string[] = [];
+        let capturedStopArgs: readonly string[] = [];
+
+        const execFileMock = jest.fn(
+          (
+            file: string,
+            args: readonly string[],
+            opts: { env?: NodeJS.ProcessEnv },
+            cb: (err: Error | null, stdout?: string, stderr?: string) => void
+          ) => {
+            if (file === bundledExe && args[0] === "status") {
+              events.push(`cli:status:${args[2]}`);
+              if (listenerClosed) {
+                cb(new Error("no daemon"), "", "nodetool-daemon: no daemon (no_daemon)");
+              } else {
+                cb(null, JSON.stringify({ pid: 7777, instanceId: "inst-owned", draining: false }), "");
+              }
+            } else if (file === bundledExe && args[0] === "stop") {
+              capturedStopArgs = args;
+              events.push(`cli:stop:${args[2]}`);
+              // daemon.stop closes the listener immediately BEFORE active SQL writes finish!
+              listenerClosed = true;
+              cb(null, "{}", "");
+            } else if (opts.env?.NODETOOL_INSPECT_PID) {
+              inspectCalls += 1;
+              events.push(`inspect:${opts.env.NODETOOL_INSPECT_PID}#${inspectCalls}`);
+              expect(opts.env.PSModulePath).toBe("");
+              if (inspectCalls <= 3) {
+                // Call 1 = pre-stop ownership check; Calls 2-3 = still alive draining SQL!
+                cb(
+                  null,
+                  JSON.stringify({
+                    state: "running",
+                    exists: true,
+                    pid: 7777,
+                    executablePath: bundledExe,
+                    creationDate: "2026-12-24T12:00:00.0000000Z",
+                  }),
+                  ""
+                );
+              } else {
+                // Call 4 = serving PID actually exited after SQL drain finished!
+                cb(null, JSON.stringify({ state: "exited", exists: false, pid: 7777 }), "");
+              }
+            } else {
+              forcedSweepStarted = true;
+              events.push("forced-sweep");
+              cb(null, JSON.stringify({ remainingPids: [], errors: [] }), "");
+            }
+            return { kill: jest.fn() };
+          }
+        );
+
+        let done = false;
+        const pending = updater!.stopBundledInstallProcessesForUpdate({
+          platform: "win32",
+          isPackaged: true,
+          resourcesPath: resourcesDir,
+          env: {
+            SystemRoot: "C:\\Windows",
+            LOCALAPPDATA: "C:\\Users\\alice\\AppData\\Local",
+          },
+          daemonStopTimeoutMs: 3000,
+          daemonPollIntervalMs: 150,
+          existsSync: (p) => p === bundledExe,
+          readFileSync: () => {
+            throw new Error("ENOENT");
+          },
+          execFile: execFileMock as never,
+        }).then((res) => {
+          done = true;
+          return res;
+        });
+
+        // After stop + 1st drain poll (t=0): listener is already closed, yet PID 7777 is
+        // still alive draining SQL -> updater MUST still be waiting and NOT run forced sweep.
+        await jest.advanceTimersByTimeAsync(100);
+        expect(done).toBe(false);
+        expect(forcedSweepStarted).toBe(false);
+
+        // At t=250ms (after 2nd drain poll): PID 7777 is STILL alive draining SQL.
+        await jest.advanceTimersByTimeAsync(150);
+        expect(done).toBe(false);
+        expect(forcedSweepStarted).toBe(false);
+
+        // At t=400ms (after 3rd drain poll): PID 7777 has exited -> forced sweep runs cleanly.
+        await jest.advanceTimersByTimeAsync(150);
+        const result = await pending;
+        expect(result).toEqual({ ok: true, remainingPids: [] });
+        expect(forcedSweepStarted).toBe(true);
+        expect(capturedStopArgs).toEqual([
+          "stop",
+          "--database",
+          defaultDb,
+          "--expected-instance-id",
+          "inst-owned",
+          "--expected-pid",
+          "7777",
+        ]);
+        expect(events).toEqual([
+          `cli:status:${defaultDb}`,
+          "inspect:7777#1",
+          `cli:stop:${defaultDb}`,
+          "inspect:7777#2",
+          "inspect:7777#3",
+          "inspect:7777#4",
+          "forced-sweep",
+        ]);
+        // Never passes --start and never polls `status` again after `stop`
+        for (const call of execFileMock.mock.calls) {
+          expect(call[1]).not.toContain("--start");
+        }
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("ASTRA2-1: does not stop a replacement daemon when the endpoint is replaced between status and stop", async () => {
+      let updater: typeof import("../updater") | undefined;
+      jest.isolateModules(() => {
+        jest.doMock("electron", () => ({
+          app: { isPackaged: true, getVersion: jest.fn().mockReturnValue("0.8.21") },
+        }));
+        jest.doMock("../settings", () => ({
+          readSettings: mockReadSettings,
+          readSettingsAsync: mockReadSettingsAsync,
+          getUpdateChannel: mockGetUpdateChannel,
+          getDefaultUpdateChannel: mockGetDefaultUpdateChannel,
+        }));
+        updater = require("../updater");
+      });
+
+      const resourcesDir = "C:\\Users\\alice\\AppData\\Local\\Programs\\NodeTool\\resources";
+      const bundledExe = `${resourcesDir}\\daemon\\nodetool-daemon.exe`;
+      const defaultDb = "C:\\Users\\alice\\AppData\\Local\\nodetool\\nodetool.sqlite3";
+
+      // Simulate live endpoint state: initially owned daemon (pid 7001, inst-old-owned).
+      // Between `status` and `stop`, old daemon exits and a foreign replacement daemon
+      // (pid 8002, inst-new-foreign) acquires the database endpoint!
+      let activeEndpoint = { pid: 7001, instanceId: "inst-old-owned" };
+      let replacementWasStopped = false;
+      let inspectCount = 0;
+
+      const execFileMock = jest.fn(
+        (
+          file: string,
+          args: readonly string[],
+          _opts: Record<string, unknown>,
+          cb: (err: Error | null, stdout?: string, stderr?: string) => void
+        ) => {
+          if (file === bundledExe && args[0] === "status") {
+            cb(null, JSON.stringify({ pid: activeEndpoint.pid, instanceId: activeEndpoint.instanceId, draining: false }), "");
+          } else if (file === bundledExe && args[0] === "stop") {
+            // Simulate daemon.cpp ASTRA2-1 server check on the live replacement daemon!
+            const expectedIdIdx = args.indexOf("--expected-instance-id");
+            const expectedPidIdx = args.indexOf("--expected-pid");
+            const expectedId = expectedIdIdx >= 0 ? args[expectedIdIdx + 1] : undefined;
+            const expectedPid = expectedPidIdx >= 0 ? Number(args[expectedPidIdx + 1]) : undefined;
+            if (
+              expectedId === undefined ||
+              expectedPid === undefined ||
+              (expectedId === activeEndpoint.instanceId && expectedPid === activeEndpoint.pid)
+            ) {
+              replacementWasStopped = activeEndpoint.instanceId === "inst-new-foreign";
+              cb(null, "{}", "");
+            } else {
+              cb(
+                new Error("conflict"),
+                "",
+                `nodetool-daemon: daemon.stop refused: expectedInstanceId ${expectedId} does not match running instance ${activeEndpoint.instanceId}`
+              );
+            }
+          } else {
+            cb(null, JSON.stringify({ remainingPids: [], errors: [] }), "");
+          }
+          return { kill: jest.fn() };
+        }
+      );
+
+      const res = await updater!.stopBundledInstallProcessesForUpdate({
+        platform: "win32",
+        isPackaged: true,
+        resourcesPath: resourcesDir,
+        env: { SystemRoot: "C:\\Windows", LOCALAPPDATA: "C:\\Users\\alice\\AppData\\Local" },
+        existsSync: (p) => p === bundledExe,
+        inspectProcess: async (pid) => {
+          inspectCount += 1;
+          if (inspectCount === 1) {
+            // Ownership check passes for old owned daemon; immediately afterward it exits
+            // and the foreign replacement takes over the endpoint before `stop` runs!
+            activeEndpoint = { pid: 8002, instanceId: "inst-new-foreign" };
+            return {
+              state: "running",
+              exists: true,
+              pid,
+              executablePath: bundledExe,
+              creationDate: "2026-12-24T12:00:00Z",
+            };
+          }
+          // Subsequent drain check on OLD pid 7001 confirms old daemon exited cleanly.
+          expect(pid).toBe(7001);
+          return { state: "exited", exists: false, pid };
+        },
+        execFile: execFileMock as never,
+      });
+
+      expect(res).toEqual({ ok: true, remainingPids: [] });
+      expect(replacementWasStopped).toBe(false);
+      const stopCall = execFileMock.mock.calls.find((c) => c[0] === bundledExe && c[1][0] === "stop");
+      expect(stopCall?.[1]).toEqual([
+        "stop",
+        "--database",
+        defaultDb,
+        "--expected-instance-id",
+        "inst-old-owned",
+        "--expected-pid",
+        "7001",
+      ]);
+
+      // Status omitting instanceId for an owned daemon must refuse unbound stop and abort unsafe force kill
+      let forceSweepRan = false;
+      const missingIdExec = jest.fn(
+        (
+          file: string,
+          args: readonly string[],
+          _opts: Record<string, unknown>,
+          cb: (err: Error | null, stdout?: string, stderr?: string) => void
+        ) => {
+          if (file === bundledExe && args[0] === "status") {
+            cb(null, JSON.stringify({ pid: 7010 }), "");
+          } else if (file === bundledExe && args[0] === "stop") {
+            throw new Error("must not issue unbound stop when instanceId is missing");
+          } else {
+            forceSweepRan = true;
+            cb(null, JSON.stringify({ remainingPids: [], errors: [] }), "");
+          }
+          return { kill: jest.fn() };
+        }
+      );
+      const missingIdRes = await updater!.stopBundledInstallProcessesForUpdate({
+        platform: "win32",
+        isPackaged: true,
+        resourcesPath: resourcesDir,
+        env: { SystemRoot: "C:\\Windows", LOCALAPPDATA: "C:\\Users\\alice\\AppData\\Local" },
+        existsSync: (p) => p === bundledExe,
+        inspectProcess: async (pid) => ({
+          state: "running",
+          exists: true,
+          pid,
+          executablePath: bundledExe,
+          creationDate: "2026-12-24T12:00:00Z",
+        }),
+        execFile: missingIdExec as never,
+      });
+      expect(missingIdRes.ok).toBe(false);
+      expect(missingIdRes.remainingPids).toEqual([7010]);
+      expect(forceSweepRan).toBe(false);
+    });
+
+    it("ASTRA2-2: failed stop (non-no_daemon) still waits on draining PID until confirmed exit or deadline before force phase", async () => {
+      jest.useFakeTimers();
+      try {
+        let updater: typeof import("../updater") | undefined;
+        jest.isolateModules(() => {
+          jest.doMock("electron", () => ({
+            app: { isPackaged: true, getVersion: jest.fn().mockReturnValue("0.8.21") },
+          }));
+          jest.doMock("../settings", () => ({
+            readSettings: mockReadSettings,
+            readSettingsAsync: mockReadSettingsAsync,
+            getUpdateChannel: mockGetUpdateChannel,
+            getDefaultUpdateChannel: mockGetDefaultUpdateChannel,
+          }));
+          updater = require("../updater");
+        });
+
+        const resourcesDir = "C:\\Users\\alice\\AppData\\Local\\Programs\\NodeTool\\resources";
+        const bundledExe = `${resourcesDir}\\daemon\\nodetool-daemon.exe`;
+
+        // 1. Non-no_daemon stop error while daemon is still draining -> MUST wait for PID exit before force sweep!
+        let drainPolls = 0;
+        let forcedSweepRan = false;
+        const failedStopExec = jest.fn(
+          (
+            file: string,
+            args: readonly string[],
+            _opts: Record<string, unknown>,
+            cb: (err: Error | null, stdout?: string, stderr?: string) => void
+          ) => {
+            if (file === bundledExe && args[0] === "status") {
+              cb(null, JSON.stringify({ pid: 7300, instanceId: "inst-draining" }), "");
+            } else if (file === bundledExe && args[0] === "stop") {
+              // Non-no_daemon failure (e.g. daemon dropped connection mid-drain / shutting_down)
+              cb(new Error("stop failed"), "", "nodetool-daemon: the daemon is shutting down (shutting_down)");
+            } else {
+              forcedSweepRan = true;
+              cb(null, JSON.stringify({ remainingPids: [], errors: [] }), "");
+            }
+            return { kill: jest.fn() };
+          }
+        );
+
+        let done = false;
+        const pending = updater!.stopBundledInstallProcessesForUpdate({
+          platform: "win32",
+          isPackaged: true,
+          resourcesPath: resourcesDir,
+          env: { SystemRoot: "C:\\Windows", LOCALAPPDATA: "C:\\Users\\alice\\AppData\\Local" },
+          daemonStopTimeoutMs: 2000,
+          daemonPollIntervalMs: 100,
+          existsSync: (p) => p === bundledExe,
+          inspectProcess: async (pid) => {
+            drainPolls += 1;
+            if (drainPolls <= 3) {
+              // Poll 1 = ownership check; Polls 2-3 = still draining after failed stop!
+              return {
+                state: "running",
+                exists: true,
+                pid,
+                executablePath: bundledExe,
+                creationDate: "2026-12-24T12:00:00Z",
+              };
+            }
+            return { state: "exited", exists: false, pid };
+          },
+          execFile: failedStopExec as never,
+        }).then((r) => {
+          done = true;
+          return r;
+        });
+
+        await jest.advanceTimersByTimeAsync(150);
+        expect(done).toBe(false);
+        expect(forcedSweepRan).toBe(false);
+
+        await jest.advanceTimersByTimeAsync(200);
+        await expect(pending).resolves.toEqual({ ok: true, remainingPids: [] });
+        expect(drainPolls).toBe(4);
+        expect(forcedSweepRan).toBe(true);
+
+        // 2. Non-no_daemon status inspection failure aborts forced termination cleanly (never kills blindly)
+        let statusFailForceRan = false;
+        const statusFailExec = jest.fn(
+          (
+            file: string,
+            args: readonly string[],
+            _opts: Record<string, unknown>,
+            cb: (err: Error | null, stdout?: string, stderr?: string) => void
+          ) => {
+            if (file === bundledExe && args[0] === "status") {
+              cb(new Error("access denied"), "", "nodetool-daemon: permission denied");
+            } else {
+              statusFailForceRan = true;
+              cb(null, JSON.stringify({ remainingPids: [], errors: [] }), "");
+            }
+            return { kill: jest.fn() };
+          }
+        );
+        const statusFailRes = await updater!.stopBundledInstallProcessesForUpdate({
+          platform: "win32",
+          isPackaged: true,
+          resourcesPath: resourcesDir,
+          env: { SystemRoot: "C:\\Windows", LOCALAPPDATA: "C:\\Users\\alice\\AppData\\Local" },
+          existsSync: (p) => p === bundledExe,
+          readFileSync: () => {
+            throw new Error("ENOENT");
+          },
+          execFile: statusFailExec as never,
+        });
+        expect(statusFailRes.ok).toBe(false);
+        expect(statusFailForceRan).toBe(false);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("ASTRA2-2: CIM lookup_error is distinct from exited and aborts unsafe force kill cleanly", async () => {
+      jest.useFakeTimers();
+      try {
+        let updater: typeof import("../updater") | undefined;
+        jest.isolateModules(() => {
+          jest.doMock("electron", () => ({
+            app: { isPackaged: true, getVersion: jest.fn().mockReturnValue("0.8.21") },
+          }));
+          jest.doMock("../settings", () => ({
+            readSettings: mockReadSettings,
+            readSettingsAsync: mockReadSettingsAsync,
+            getUpdateChannel: mockGetUpdateChannel,
+            getDefaultUpdateChannel: mockGetDefaultUpdateChannel,
+          }));
+          updater = require("../updater");
+        });
+
+        const inspectScript = updater!.buildInspectWindowsProcessScript();
+        expect(inspectScript).toContain("-ErrorAction Stop");
+        expect(inspectScript).not.toContain("-ErrorAction SilentlyContinue");
+        expect(inspectScript).toContain("state = 'lookup_error'");
+        expect(inspectScript).toContain("state = 'exited'");
+        expect(inspectScript).toContain("state = 'running'");
+
+        const resourcesDir = "C:\\Users\\alice\\AppData\\Local\\Programs\\NodeTool\\resources";
+        const bundledExe = `${resourcesDir}\\daemon\\nodetool-daemon.exe`;
+
+        // 1. CIM lookup_error emitted by PowerShell during ownership check -> NOT treated as exited, aborts force kill!
+        let forceSweepOnOwnerErr = false;
+        let stopCalledOnOwnerErr = false;
+        const ownerLookupErrExec = jest.fn(
+          (
+            file: string,
+            args: readonly string[],
+            opts: { env?: NodeJS.ProcessEnv },
+            cb: (err: Error | null, stdout?: string, stderr?: string) => void
+          ) => {
+            if (file === bundledExe && args[0] === "status") {
+              cb(null, JSON.stringify({ pid: 7401, instanceId: "inst-cim-owner" }), "");
+            } else if (file === bundledExe && args[0] === "stop") {
+              stopCalledOnOwnerErr = true;
+              cb(null, "{}", "");
+            } else if (opts.env?.NODETOOL_INSPECT_PID) {
+              cb(
+                null,
+                JSON.stringify({
+                  state: "lookup_error",
+                  exists: false,
+                  pid: 7401,
+                  error: "WMI repository unavailable",
+                }),
+                ""
+              );
+            } else {
+              forceSweepOnOwnerErr = true;
+              cb(null, JSON.stringify({ remainingPids: [], errors: [] }), "");
+            }
+            return { kill: jest.fn() };
+          }
+        );
+
+        const ownerErrRes = await updater!.stopBundledInstallProcessesForUpdate({
+          platform: "win32",
+          isPackaged: true,
+          resourcesPath: resourcesDir,
+          env: { SystemRoot: "C:\\Windows", LOCALAPPDATA: "C:\\Users\\alice\\AppData\\Local" },
+          existsSync: (p) => p === bundledExe,
+          execFile: ownerLookupErrExec as never,
+        });
+        expect(ownerErrRes.ok).toBe(false);
+        expect(ownerErrRes.remainingPids).toEqual([7401]);
+        expect(ownerErrRes.error).toMatch(/WMI repository unavailable|lookup_error/i);
+        expect(stopCalledOnOwnerErr).toBe(false);
+        expect(forceSweepOnOwnerErr).toBe(false);
+
+        // 2. CIM lookup_error during PID drain wait -> NOT treated as exited; keeps waiting until deadline and ABORTS unsafe force kill!
+        let forceSweepOnDrainErr = false;
+        let drainInspectCalls = 0;
+        const drainLookupErrExec = jest.fn(
+          (
+            file: string,
+            args: readonly string[],
+            opts: { env?: NodeJS.ProcessEnv },
+            cb: (err: Error | null, stdout?: string, stderr?: string) => void
+          ) => {
+            if (file === bundledExe && args[0] === "status") {
+              cb(null, JSON.stringify({ pid: 7402, instanceId: "inst-cim-drain" }), "");
+            } else if (file === bundledExe && args[0] === "stop") {
+              cb(null, "{}", "");
+            } else if (opts.env?.NODETOOL_INSPECT_PID) {
+              drainInspectCalls += 1;
+              if (drainInspectCalls === 1) {
+                cb(
+                  null,
+                  JSON.stringify({
+                    state: "running",
+                    exists: true,
+                    pid: 7402,
+                    executablePath: bundledExe,
+                    creationDate: "2026-12-24T12:00:00Z",
+                  }),
+                  ""
+                );
+              } else {
+                cb(
+                  null,
+                  JSON.stringify({
+                    state: "lookup_error",
+                    exists: false,
+                    pid: 7402,
+                    error: "CIM RPC server unavailable",
+                  }),
+                  ""
+                );
+              }
+            } else {
+              forceSweepOnDrainErr = true;
+              cb(null, JSON.stringify({ remainingPids: [], errors: [] }), "");
+            }
+            return { kill: jest.fn() };
+          }
+        );
+
+        let drainDone = false;
+        const drainErrPending = updater!.stopBundledInstallProcessesForUpdate({
+          platform: "win32",
+          isPackaged: true,
+          resourcesPath: resourcesDir,
+          env: { SystemRoot: "C:\\Windows", LOCALAPPDATA: "C:\\Users\\alice\\AppData\\Local" },
+          daemonStopTimeoutMs: 320,
+          daemonPollIntervalMs: 100,
+          existsSync: (p) => p === bundledExe,
+          execFile: drainLookupErrExec as never,
+        }).then((r) => {
+          drainDone = true;
+          return r;
+        });
+
+        // Must NOT treat lookup_error as exited at t=150ms!
+        await jest.advanceTimersByTimeAsync(150);
+        expect(drainDone).toBe(false);
+        expect(forceSweepOnDrainErr).toBe(false);
+
+        // At deadline expiry, final revalidation also gets lookup_error -> ABORTS forced kill cleanly!
+        await jest.advanceTimersByTimeAsync(250);
+        const drainErrRes = await drainErrPending;
+        expect(drainErrRes.ok).toBe(false);
+        expect(drainErrRes.remainingPids).toEqual([7402]);
+        expect(drainErrRes.error).toMatch(/CIM RPC server unavailable|lookup_error/i);
+        expect(drainInspectCalls).toBeGreaterThanOrEqual(3);
+        expect(forceSweepOnDrainErr).toBe(false);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("F1/SOL-1: waits for an already-draining owned daemon discovered via writer.lock when listener already closed", async () => {
+      jest.useFakeTimers();
+      try {
+        let updater: typeof import("../updater") | undefined;
+        jest.isolateModules(() => {
+          jest.doMock("electron", () => ({
+            app: { isPackaged: true, getVersion: jest.fn().mockReturnValue("0.8.21") },
+          }));
+          jest.doMock("../settings", () => ({
+            readSettings: mockReadSettings,
+            readSettingsAsync: mockReadSettingsAsync,
+            getUpdateChannel: mockGetUpdateChannel,
+            getDefaultUpdateChannel: mockGetDefaultUpdateChannel,
+          }));
+          updater = require("../updater");
+        });
+
+        const resourcesDir = "C:\\Users\\alice\\AppData\\Local\\Programs\\NodeTool\\resources";
+        const bundledExe = `${resourcesDir}\\daemon\\nodetool-daemon.exe`;
+        const stopCalls: string[] = [];
+        let polls = 0;
+        let forcedSweepRan = false;
+
+        const execFileMock = jest.fn(
+          (
+            file: string,
+            args: readonly string[],
+            _opts: Record<string, unknown>,
+            cb: (err: Error | null, stdout?: string, stderr?: string) => void
+          ) => {
+            if (file === bundledExe && args[0] === "status") {
+              cb(new Error("offline"), "", "nodetool-daemon: no daemon (no_daemon)");
+            } else if (file === bundledExe && args[0] === "stop") {
+              stopCalls.push(args[2]);
+              cb(null, "{}", "");
+            } else {
+              forcedSweepRan = true;
+              cb(null, JSON.stringify({ remainingPids: [], errors: [] }), "");
+            }
+            return { kill: jest.fn() };
+          }
+        );
+
+        const pending = updater!.stopBundledInstallProcessesForUpdate({
+          platform: "win32",
+          isPackaged: true,
+          resourcesPath: resourcesDir,
+          env: { SystemRoot: "C:\\Windows", LOCALAPPDATA: "C:\\Users\\alice\\AppData\\Local" },
+          daemonStopTimeoutMs: 2000,
+          daemonPollIntervalMs: 100,
+          existsSync: (p) => p === bundledExe,
+          readFileSync: (filePath) => {
+            if (filePath.endsWith("writer.lock")) {
+              return JSON.stringify({ pid: 8888, instanceId: "draining-inst", draining: true });
+            }
+            throw new Error("ENOENT");
+          },
+          inspectProcess: async (pid) => {
+            polls += 1;
+            if (polls <= 2) {
+              return {
+                state: "running",
+                exists: true,
+                pid,
+                executablePath: bundledExe,
+                creationDate: "2026-12-24T12:00:00Z",
+              };
+            }
+            return { state: "exited", exists: false, pid };
+          },
+          execFile: execFileMock as never,
+        });
+
+        await jest.advanceTimersByTimeAsync(50);
+        expect(forcedSweepRan).toBe(false);
+        await jest.advanceTimersByTimeAsync(150);
+        await expect(pending).resolves.toEqual({ ok: true, remainingPids: [] });
+        expect(stopCalls).toEqual([]);
+        expect(polls).toBe(3);
+        expect(forcedSweepRan).toBe(true);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("F2/ASTRA-4/SOL-12: skips daemon.stop for external npm daemon, external NODETOOL_DAEMON_PATH, sibling resources dir, and path traversal", async () => {
+      let updater: typeof import("../updater") | undefined;
+      jest.isolateModules(() => {
+        jest.doMock("electron", () => ({
+          app: { isPackaged: true, getVersion: jest.fn().mockReturnValue("0.8.21") },
+        }));
+        jest.doMock("../settings", () => ({
+          readSettings: mockReadSettings,
+          readSettingsAsync: mockReadSettingsAsync,
+          getUpdateChannel: mockGetUpdateChannel,
+          getDefaultUpdateChannel: mockGetDefaultUpdateChannel,
+        }));
+        updater = require("../updater");
+      });
+
+      const resourcesDir = "C:\\Users\\alice\\AppData\\Local\\Programs\\NodeTool\\resources";
+      const bundledExe = `${resourcesDir}\\daemon\\nodetool-daemon.exe`;
+      const foreignExecutables = [
+        "C:\\Users\\alice\\AppData\\Roaming\\npm\\node_modules\\@nodetool-ai\\daemon-win32-x64\\bin\\nodetool-daemon.exe",
+        "D:\\CustomDaemon\\nodetool-daemon.exe",
+        "C:\\Program Files\\NodeTool-Beta\\resources\\daemon\\nodetool-daemon.exe",
+        "C:\\Users\\alice\\AppData\\Local\\Programs\\NodeTool\\resources-other\\daemon\\nodetool-daemon.exe",
+        "C:\\Users\\alice\\AppData\\Local\\Programs\\NodeTool\\resources\\..\\other\\daemon\\nodetool-daemon.exe",
+      ];
+
+      for (const foreignExe of foreignExecutables) {
+        const stopCalls: string[] = [];
+        const statusCalls: string[] = [];
+        const execFileMock = jest.fn(
+          (
+            file: string,
+            args: readonly string[],
+            _opts: Record<string, unknown>,
+            cb: (err: Error | null, stdout?: string, stderr?: string) => void
+          ) => {
+            if (file === bundledExe && args[0] === "status") {
+              statusCalls.push(args[2]);
+              cb(null, JSON.stringify({ pid: 6100, instanceId: "foreign-inst" }), "");
+            } else if (file === bundledExe && args[0] === "stop") {
+              stopCalls.push(args[2]);
+              cb(null, "{}", "");
+            } else {
+              cb(null, JSON.stringify({ remainingPids: [], errors: [] }), "");
+            }
+            return { kill: jest.fn() };
+          }
+        );
+
+        const res = await updater!.stopBundledInstallProcessesForUpdate({
+          platform: "win32",
+          isPackaged: true,
+          resourcesPath: resourcesDir,
+          env: {
+            SystemRoot: "C:\\Windows",
+            LOCALAPPDATA: "C:\\Users\\alice\\AppData\\Local",
+            NODETOOL_DAEMON_PATH: foreignExe,
+          },
+          existsSync: (p) => p === bundledExe,
+          inspectProcess: async (pid) => ({
+            state: "running",
+            exists: true,
+            pid,
+            executablePath: foreignExe,
+            creationDate: "2026-12-24T12:00:00Z",
+          }),
+          execFile: execFileMock as never,
+        });
+
+        expect(res).toEqual({ ok: true, remainingPids: [] });
+        expect(statusCalls).toHaveLength(1);
+        expect(stopCalls).toEqual([]);
+      }
+    });
+
+    it("F2/ASTRA-4: stops only owned bundled vault daemons while skipping foreign daemons across multiple configured vaults", async () => {
+      jest.useFakeTimers();
+      try {
+        const vaultOwnedDb = "C:\\Users\\alice\\VaultOwned\\nodetool.sqlite3";
+        const vaultForeignDb = "C:\\Users\\alice\\VaultForeign\\nodetool.sqlite3";
+        mockReadSettings.mockReturnValue({
+          vaults: [{ dbPath: vaultOwnedDb }, { dbPath: vaultForeignDb }],
+        });
+
+        let updater: typeof import("../updater") | undefined;
+        jest.isolateModules(() => {
+          jest.doMock("electron", () => ({
+            app: { isPackaged: true, getVersion: jest.fn().mockReturnValue("0.8.21") },
+          }));
+          jest.doMock("../settings", () => ({
+            readSettings: mockReadSettings,
+            readSettingsAsync: mockReadSettingsAsync,
+            getUpdateChannel: mockGetUpdateChannel,
+            getDefaultUpdateChannel: mockGetDefaultUpdateChannel,
+          }));
+          updater = require("../updater");
+        });
+
+        const resourcesDir = "C:\\Users\\alice\\AppData\\Local\\Programs\\NodeTool\\resources";
+        const bundledExe = `${resourcesDir}\\daemon\\nodetool-daemon.exe`;
+        const externalNpmExe =
+          "C:\\Users\\alice\\AppData\\Roaming\\npm\\node_modules\\@nodetool-ai\\daemon-win32-x64\\bin\\nodetool-daemon.exe";
+        const stopCalls: string[] = [];
+        let ownedPolls = 0;
+
+        const execFileMock = jest.fn(
+          (
+            file: string,
+            args: readonly string[],
+            _opts: Record<string, unknown>,
+            cb: (err: Error | null, stdout?: string, stderr?: string) => void
+          ) => {
+            if (file === bundledExe && args[0] === "status") {
+              if (args[2] === vaultOwnedDb) {
+                cb(null, JSON.stringify({ pid: 4100, instanceId: "owned" }), "");
+              } else if (args[2] === vaultForeignDb) {
+                cb(null, JSON.stringify({ pid: 4200, instanceId: "foreign" }), "");
+              } else {
+                cb(new Error("offline"), "", "(no_daemon)");
+              }
+            } else if (file === bundledExe && args[0] === "stop") {
+              stopCalls.push(args[2]);
+              cb(null, "{}", "");
+            } else {
+              cb(null, JSON.stringify({ remainingPids: [], errors: [] }), "");
+            }
+            return { kill: jest.fn() };
+          }
+        );
+
+        const pending = updater!.stopBundledInstallProcessesForUpdate({
+          platform: "win32",
+          isPackaged: true,
+          resourcesPath: resourcesDir,
+          env: { SystemRoot: "C:\\Windows", LOCALAPPDATA: "C:\\Users\\alice\\AppData\\Local" },
+          daemonPollIntervalMs: 100,
+          existsSync: (p) => p === bundledExe,
+          readFileSync: () => {
+            throw new Error("ENOENT");
+          },
+          inspectProcess: async (pid) => {
+            if (pid === 4100) {
+              ownedPolls += 1;
+              if (ownedPolls === 1) {
+                return { state: "running", exists: true, pid, executablePath: bundledExe, creationDate: "2026-12-24T12:00:00Z" };
+              }
+              return { state: "exited", exists: false, pid };
+            }
+            return { state: "running", exists: true, pid, executablePath: externalNpmExe, creationDate: "2026-12-24T11:00:00Z" };
+          },
+          execFile: execFileMock as never,
+        });
+
+        await jest.advanceTimersByTimeAsync(200);
+        await expect(pending).resolves.toEqual({ ok: true, remainingPids: [] });
+        expect(stopCalls).toEqual([vaultOwnedDb]);
+      } finally {
+        mockReadSettings.mockReset();
+        jest.useRealTimers();
+      }
+    });
+
+    it("F1/F2: revalidates PID identity on timeout fallback, handles PID reuse, respects NODETOOL_DAEMON=0/DATABASE_URL, and bounds custom hooks", async () => {
+      jest.useFakeTimers();
+      try {
+        let updater: typeof import("../updater") | undefined;
+        jest.isolateModules(() => {
+          jest.doMock("electron", () => ({
+            app: { isPackaged: true, getVersion: jest.fn().mockReturnValue("0.8.21") },
+          }));
+          jest.doMock("../settings", () => ({
+            readSettings: mockReadSettings,
+            readSettingsAsync: mockReadSettingsAsync,
+            getUpdateChannel: mockGetUpdateChannel,
+            getDefaultUpdateChannel: mockGetDefaultUpdateChannel,
+          }));
+          updater = require("../updater");
+        });
+
+        const resourcesDir = "C:\\Users\\alice\\AppData\\Local\\Programs\\NodeTool\\resources";
+        const bundledExe = `${resourcesDir}\\daemon\\nodetool-daemon.exe`;
+
+        // 1. Owned daemon hangs past deadline -> revalidates PID+path identity and falls back to forced kill
+        mockLogMessage.mockClear();
+        const hungCalls: string[] = [];
+        let revalidationCount = 0;
+        const hungDrainExecFile = jest.fn(
+          (
+            file: string,
+            args: readonly string[],
+            _opts: Record<string, unknown>,
+            cb: (err: Error | null, stdout?: string, stderr?: string) => void
+          ) => {
+            hungCalls.push(`${file}:${args[0]}`);
+            if (file === bundledExe && args[0] === "status") {
+              cb(null, JSON.stringify({ pid: 9100, instanceId: "inst-9100" }), "");
+            } else if (file === bundledExe && args[0] === "stop") {
+              cb(null, "{}", "");
+            } else {
+              cb(null, JSON.stringify({ remainingPids: [], errors: [] }), "");
+            }
+            return { kill: jest.fn() };
+          }
+        );
+
+        let hungSettled = false;
+        const hungPending = updater!.stopBundledInstallProcessesForUpdate({
+          platform: "win32",
+          isPackaged: true,
+          resourcesPath: resourcesDir,
+          env: { SystemRoot: "C:\\Windows", LOCALAPPDATA: "C:\\Users\\alice\\AppData\\Local" },
+          daemonStopTimeoutMs: 320,
+          daemonPollIntervalMs: 100,
+          existsSync: (p) => p === bundledExe,
+          inspectProcess: async (pid) => {
+            revalidationCount += 1;
+            return {
+              state: "running",
+              exists: true,
+              pid,
+              executablePath: bundledExe,
+              creationDate: "2026-12-24T12:00:00Z",
+            };
+          },
+          execFile: hungDrainExecFile as never,
+        }).then((res) => {
+          hungSettled = true;
+          return res;
+        });
+
+        await jest.advanceTimersByTimeAsync(200);
+        expect(hungSettled).toBe(false);
+        await jest.advanceTimersByTimeAsync(200);
+        await expect(hungPending).resolves.toEqual({ ok: true, remainingPids: [] });
+        expect(revalidationCount).toBeGreaterThanOrEqual(3);
+        expect(hungCalls).toEqual([
+          `${bundledExe}:status`,
+          `${bundledExe}:stop`,
+          "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe:-NoProfile",
+        ]);
+        expect(mockLogMessage).toHaveBeenCalledWith(
+          expect.stringMatching(/Graceful daemon drain timed out.*PID 9100 still alive.*falling back to forced process termination/i),
+          "warn"
+        );
+
+        // 2. PID reused by unrelated process mid-drain -> treated as exited immediately (never misidentified)
+        mockLogMessage.mockClear();
+        let reusePolls = 0;
+        const reusePending = updater!.stopBundledInstallProcessesForUpdate({
+          platform: "win32",
+          isPackaged: true,
+          resourcesPath: resourcesDir,
+          env: { SystemRoot: "C:\\Windows", LOCALAPPDATA: "C:\\Users\\alice\\AppData\\Local" },
+          daemonStopTimeoutMs: 2000,
+          daemonPollIntervalMs: 100,
+          existsSync: (p) => p === bundledExe,
+          inspectProcess: async (pid) => {
+            reusePolls += 1;
+            if (reusePolls === 1) {
+              return { state: "running", exists: true, pid, executablePath: bundledExe, creationDate: "2026-12-24T12:00:00Z" };
+            }
+            return {
+              state: "running",
+              exists: true,
+              pid,
+              executablePath: "C:\\Windows\\System32\\notepad.exe",
+              creationDate: "2026-12-24T12:00:05Z",
+            };
+          },
+          execFile: hungDrainExecFile as never,
+        });
+        await expect(reusePending).resolves.toEqual({ ok: true, remainingPids: [] });
+        expect(reusePolls).toBe(2);
+        expect(mockLogMessage).not.toHaveBeenCalledWith(
+          expect.stringMatching(/timed out/i),
+          "warn"
+        );
+
+        // 3. Hung daemon stop CLI kills helper at deadline, revalidates PID, and runs forced sweep
+        mockLogMessage.mockClear();
+        const hungStopKill = jest.fn(() => true);
+        const hungStopCalls: string[] = [];
+        const hungStopExecFile = jest.fn(
+          (
+            file: string,
+            args: readonly string[],
+            _opts: Record<string, unknown>,
+            cb: (err: Error | null, stdout?: string, stderr?: string) => void
+          ) => {
+            hungStopCalls.push(`${file}:${args[0]}`);
+            if (file === bundledExe && args[0] === "status") {
+              cb(null, JSON.stringify({ pid: 9200, instanceId: "inst-9200" }), "");
+              return { kill: jest.fn() };
+            }
+            if (file === bundledExe && args[0] === "stop") {
+              return { kill: hungStopKill };
+            }
+            cb(null, JSON.stringify({ remainingPids: [], errors: [] }), "");
+            return { kill: jest.fn() };
+          }
+        );
+        const hungStopPending = updater!.stopBundledInstallProcessesForUpdate({
+          platform: "win32",
+          isPackaged: true,
+          resourcesPath: resourcesDir,
+          env: { SystemRoot: "C:\\Windows", LOCALAPPDATA: "C:\\Users\\alice\\AppData\\Local" },
+          daemonStopTimeoutMs: 300,
+          existsSync: (p) => p === bundledExe,
+          inspectProcess: async (pid) => ({
+            state: "running",
+            exists: true,
+            pid,
+            executablePath: bundledExe,
+            creationDate: "2026-12-24T12:00:00Z",
+          }),
+          execFile: hungStopExecFile as never,
+        });
+        await jest.advanceTimersByTimeAsync(350);
+        await expect(hungStopPending).resolves.toEqual({ ok: true, remainingPids: [] });
+        expect(hungStopKill).toHaveBeenCalled();
+        expect(hungStopCalls).toEqual([
+          `${bundledExe}:status`,
+          `${bundledExe}:stop`,
+          "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe:-NoProfile",
+        ]);
+        expect(mockLogMessage).toHaveBeenCalledWith(
+          expect.stringMatching(/Graceful daemon stop timed out.*PID 9200 still alive/i),
+          "warn"
+        );
+
+        // 4. NODETOOL_DAEMON=0, DATABASE_URL, and no running daemon skip daemon stop cleanly
+        const skipCalls: string[] = [];
+        const skipExecFile = jest.fn(
+          (
+            file: string,
+            args: readonly string[],
+            _opts: Record<string, unknown>,
+            cb: (err: Error | null, stdout?: string, stderr?: string) => void
+          ) => {
+            skipCalls.push(`${file}:${args[0]}`);
+            if (file === bundledExe) {
+              cb(new Error("offline"), "", "(no_daemon)");
+            } else {
+              cb(null, JSON.stringify({ remainingPids: [], errors: [] }), "");
+            }
+            return { kill: jest.fn() };
+          }
+        );
+
+        await updater!.stopBundledInstallProcessesForUpdate({
+          platform: "win32",
+          isPackaged: true,
+          resourcesPath: resourcesDir,
+          env: { SystemRoot: "C:\\Windows", LOCALAPPDATA: "C:\\Users\\alice\\AppData\\Local", NODETOOL_DAEMON: "0" },
+          existsSync: () => true,
+          execFile: skipExecFile as never,
+        });
+        expect(skipCalls).toEqual([
+          "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe:-NoProfile",
+        ]);
+
+        skipCalls.length = 0;
+        await updater!.stopBundledInstallProcessesForUpdate({
+          platform: "win32",
+          isPackaged: true,
+          resourcesPath: resourcesDir,
+          env: {
+            SystemRoot: "C:\\Windows",
+            LOCALAPPDATA: "C:\\Users\\alice\\AppData\\Local",
+            DATABASE_URL: "postgres://user:pass@localhost/db",
+          },
+          existsSync: () => true,
+          execFile: skipExecFile as never,
+        });
+        expect(skipCalls).toEqual([
+          "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe:-NoProfile",
+        ]);
+
+        skipCalls.length = 0;
+        await updater!.stopBundledInstallProcessesForUpdate({
+          platform: "win32",
+          isPackaged: true,
+          resourcesPath: resourcesDir,
+          env: { SystemRoot: "C:\\Windows", LOCALAPPDATA: "C:\\Users\\alice\\AppData\\Local" },
+          existsSync: () => true,
+          readFileSync: () => {
+            throw new Error("ENOENT");
+          },
+          execFile: skipExecFile as never,
+        });
+        expect(skipCalls).toEqual([
+          `${bundledExe}:status`,
+          "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe:-NoProfile",
+        ]);
+
+        // 5. Custom requestGracefulDaemonStop hook is bounded by daemonStopTimeoutMs
+        mockLogMessage.mockClear();
+        const hookOrder: string[] = [];
+        const hookExecFile = jest.fn(
+          (
+            _file: string,
+            _args: readonly string[],
+            _opts: Record<string, unknown>,
+            cb: (err: Error | null, stdout?: string, stderr?: string) => void
+          ) => {
+            hookOrder.push("forced-sweep");
+            cb(null, JSON.stringify({ remainingPids: [], errors: [] }), "");
+            return { kill: jest.fn() };
+          }
+        );
+        const hungHookPending = updater!.stopBundledInstallProcessesForUpdate({
+          platform: "win32",
+          isPackaged: true,
+          resourcesPath: resourcesDir,
+          env: { SystemRoot: "C:\\Windows" },
+          daemonStopTimeoutMs: 200,
+          requestGracefulDaemonStop: async () => {
+            hookOrder.push("graceful-start");
+            await new Promise<void>(() => undefined);
+          },
+          execFile: hookExecFile as never,
+        });
+        await jest.advanceTimersByTimeAsync(250);
+        await expect(hungHookPending).resolves.toEqual({ ok: true, remainingPids: [] });
+        expect(hookOrder).toEqual(["graceful-start", "forced-sweep"]);
+        expect(mockLogMessage).toHaveBeenCalledWith(
+          expect.stringMatching(/Graceful daemon stop timed out after 200ms/i),
+          "warn"
+        );
+      } finally {
+        jest.useRealTimers();
       }
     });
 
@@ -1053,6 +2133,8 @@ describe("Auto-updater Module", () => {
           platform: "win32",
           isPackaged: true,
           resourcesPath: "C:\\Users\\alice\\AppData\\Local\\Programs\\NodeTool\\resources",
+          env: { SystemRoot: "C:\\Windows" },
+          existsSync: () => false,
           timeoutMs: 100,
           killGraceMs: 200,
           execFile: stuckExecFile as never,
@@ -1080,39 +2162,44 @@ describe("Auto-updater Module", () => {
         updater = require("../updater");
       });
 
-      const script = updater!.buildStopBundledInstallProcessesScript();
-      expect(script.length).toBeGreaterThan(100);
+      const scripts = [
+        updater!.buildStopBundledInstallProcessesScript(),
+        updater!.buildInspectWindowsProcessScript(),
+      ];
+      for (const script of scripts) {
+        expect(script.length).toBeGreaterThan(100);
 
-      // Structural balance check on all platforms (braces, parens, quotes)
-      let braceDepth = 0;
-      let parenDepth = 0;
-      let inSingle = false;
-      let inDouble = false;
-      for (let i = 0; i < script.length; i += 1) {
-        const ch = script[i];
-        const prev = i > 0 ? script[i - 1] : "";
-        if (ch === "'" && !inDouble) {
-          inSingle = !inSingle;
-          continue;
+        // Structural balance check on all platforms (braces, parens, quotes)
+        let braceDepth = 0;
+        let parenDepth = 0;
+        let inSingle = false;
+        let inDouble = false;
+        for (let i = 0; i < script.length; i += 1) {
+          const ch = script[i];
+          const prev = i > 0 ? script[i - 1] : "";
+          if (ch === "'" && !inDouble) {
+            inSingle = !inSingle;
+            continue;
+          }
+          if (ch === '"' && !inSingle && prev !== "`") {
+            inDouble = !inDouble;
+            continue;
+          }
+          if (inSingle || inDouble) {
+            continue;
+          }
+          if (ch === "{") braceDepth += 1;
+          else if (ch === "}") braceDepth -= 1;
+          else if (ch === "(") parenDepth += 1;
+          else if (ch === ")") parenDepth -= 1;
+          expect(braceDepth).toBeGreaterThanOrEqual(0);
+          expect(parenDepth).toBeGreaterThanOrEqual(0);
         }
-        if (ch === '"' && !inSingle && prev !== "`") {
-          inDouble = !inDouble;
-          continue;
-        }
-        if (inSingle || inDouble) {
-          continue;
-        }
-        if (ch === "{") braceDepth += 1;
-        else if (ch === "}") braceDepth -= 1;
-        else if (ch === "(") parenDepth += 1;
-        else if (ch === ")") parenDepth -= 1;
-        expect(braceDepth).toBeGreaterThanOrEqual(0);
-        expect(parenDepth).toBeGreaterThanOrEqual(0);
+        expect(inSingle).toBe(false);
+        expect(inDouble).toBe(false);
+        expect(braceDepth).toBe(0);
+        expect(parenDepth).toBe(0);
       }
-      expect(inSingle).toBe(false);
-      expect(inDouble).toBe(false);
-      expect(braceDepth).toBe(0);
-      expect(parenDepth).toBe(0);
 
       // When powershell.exe (win32) or pwsh (PATH) is available, parse AST with PowerShell's real Parser
       const { spawnSync } = jest.requireActual("child_process") as typeof import("child_process");
@@ -1131,21 +2218,23 @@ describe("Auto-updater Module", () => {
         if (probe.error || probe.status !== 0) {
           continue;
         }
-        const astCheck = spawnSync(
-          candidate,
-          [
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "$errors = $null; [void][System.Management.Automation.Language.Parser]::ParseInput($env:NODETOOL_PS_SCRIPT, [ref]$null, [ref]$errors); if ($errors.Count -gt 0) { $errors | ForEach-Object { $_.Message } | Write-Error; exit 1 }",
-          ],
-          {
-            env: { ...process.env, NODETOOL_PS_SCRIPT: script },
-            encoding: "utf8",
-            timeout: 10_000,
-          }
-        );
-        expect(astCheck.status).toBe(0);
+        for (const script of scripts) {
+          const astCheck = spawnSync(
+            candidate,
+            [
+              "-NoProfile",
+              "-NonInteractive",
+              "-Command",
+              "$errors = $null; [void][System.Management.Automation.Language.Parser]::ParseInput($env:NODETOOL_PS_SCRIPT, [ref]$null, [ref]$errors); if ($errors.Count -gt 0) { $errors | ForEach-Object { $_.Message } | Write-Error; exit 1 }",
+            ],
+            {
+              env: { ...process.env, NODETOOL_PS_SCRIPT: script },
+              encoding: "utf8",
+              timeout: 10_000,
+            }
+          );
+          expect(astCheck.status).toBe(0);
+        }
         break;
       }
     });

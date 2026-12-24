@@ -322,6 +322,13 @@ function text(result: Record<string, unknown>, key: string): string {
   return typeof value === "string" ? value : "";
 }
 
+function readDaemonVersionDetail(details: unknown): string {
+  if (typeof details !== "object" || details === null || Array.isArray(details) || !("daemonVersion" in details)) {
+    return "";
+  }
+  return typeof details.daemonVersion === "string" ? details.daemonVersion : "";
+}
+
 type RetireOutcome =
   | { outcome: "retired" }
   | { outcome: "refused"; error: DaemonError }
@@ -438,7 +445,10 @@ export async function requestRetire(
           if (frame.type === FrameType.goodbye) {
             try {
               const bye = parseGoodbye(frame.header);
-              if (bye.error) {
+              // Only `incompatible` refuses retirement; `shutting_down` or plain
+              // `goodbye` indicates an in-progress drain, so keep waiting for EOF
+              // (matching `waitRetire` in native/daemon/client/src/discovery.cpp).
+              if (bye.error && bye.error.code === "incompatible") {
                 finish({ outcome: "refused", error: goodbyeError(bye.error, bye.reason) });
                 return;
               }
@@ -532,7 +542,12 @@ export async function discover(input: DiscoveryInput): Promise<Connected> {
       return { action: "return", connected: session };
     }
     if (session.code === "incompatible") {
-      if (await tryRetireOlder()) {
+      const runningVersion = readDaemonVersionDetail(session.details);
+      const runningKnownOlder =
+        runningVersion.length > 0 &&
+        Boolean(successorVersion) &&
+        isVersionNewer(successorVersion, runningVersion);
+      if (runningKnownOlder && (await tryRetireOlder())) {
         return { action: "continue" };
       }
       throw session;

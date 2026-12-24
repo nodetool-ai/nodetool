@@ -1,0 +1,594 @@
+{
+  "about": "Cross-language retirement, drain-race, strict SemVer 2.0.0 ordering, and cold-start daemon environment parity fixtures shared between packages/daemon-client (Vitest) and native/daemon (CTest) per D3, D4, F16, F17, ASTRA2-17, and ASTRA2-18.",
+  "maxRetireAttempts": 2,
+  "versionOrdering": [
+    { "name": "patch-newer", "candidate": "0.2.1", "current": "0.2.0", "expectedNewer": true },
+    { "name": "minor-newer", "candidate": "0.3.0", "current": "0.2.1", "expectedNewer": true },
+    { "name": "major-newer", "candidate": "1.0.0", "current": "0.9.9", "expectedNewer": true },
+    { "name": "release-newer-than-prerelease", "candidate": "0.2.1", "current": "0.2.1-alpha.1", "expectedNewer": true },
+    { "name": "prerelease-lex-newer", "candidate": "0.2.1-beta.1", "current": "0.2.1-alpha.1", "expectedNewer": true },
+    { "name": "prerelease-numeric-10-newer-than-2", "candidate": "1.2.3-rc.10", "current": "1.2.3-rc.2", "expectedNewer": true },
+    { "name": "prerelease-numeric-2-not-newer-than-10", "candidate": "1.2.3-rc.2", "current": "1.2.3-rc.10", "expectedNewer": false },
+    { "name": "prerelease-numeric-11-newer-than-2", "candidate": "1.0.0-beta.11", "current": "1.0.0-beta.2", "expectedNewer": true },
+    { "name": "prerelease-numeric-2-not-newer-than-11", "candidate": "1.0.0-beta.2", "current": "1.0.0-beta.11", "expectedNewer": false },
+    { "name": "prerelease-alphanum-newer-than-numeric", "candidate": "1.2.3-alpha.beta", "current": "1.2.3-alpha.1", "expectedNewer": true },
+    { "name": "prerelease-numeric-not-newer-than-alphanum", "candidate": "1.2.3-alpha.1", "current": "1.2.3-alpha.beta", "expectedNewer": false },
+    { "name": "prerelease-alphanum-leading-zero-valid-newer-than-numeric", "candidate": "1.2.3-0a", "current": "1.2.3-1", "expectedNewer": true },
+    { "name": "prerelease-longer-prefix-newer", "candidate": "1.2.3-alpha.1", "current": "1.2.3-alpha", "expectedNewer": true },
+    { "name": "prerelease-shorter-prefix-not-newer", "candidate": "1.2.3-alpha", "current": "1.2.3-alpha.1", "expectedNewer": false },
+    { "name": "build-metadata-ignored-when-newer", "candidate": "0.2.1+build.2", "current": "0.2.0+build.1", "expectedNewer": true },
+    { "name": "prerelease-with-build-metadata-numeric-newer", "candidate": "1.2.3-rc.10+build.1", "current": "1.2.3-rc.2+build.99", "expectedNewer": true },
+    { "name": "equal-never-retires", "candidate": "0.2.1", "current": "0.2.1", "expectedNewer": false },
+    { "name": "equal-with-build-metadata-never-retires", "candidate": "0.2.1+a", "current": "0.2.1+b", "expectedNewer": false },
+    { "name": "equal-prerelease-never-retires", "candidate": "0.2.1-rc.1", "current": "0.2.1-rc.1", "expectedNewer": false },
+    { "name": "equal-prerelease-with-build-metadata-never-retires", "candidate": "1.2.3-rc.2+build.99", "current": "1.2.3-rc.2+build.1", "expectedNewer": false },
+    { "name": "older-patch-never-retires", "candidate": "0.2.0", "current": "0.2.1", "expectedNewer": false },
+    { "name": "older-minor-never-retires", "candidate": "0.1.9", "current": "0.2.0", "expectedNewer": false },
+    { "name": "prerelease-older-than-release", "candidate": "0.2.1-alpha.1", "current": "0.2.1", "expectedNewer": false },
+    { "name": "prerelease-lex-older", "candidate": "0.2.1-alpha.1", "current": "0.2.1-beta.1", "expectedNewer": false },
+    { "name": "incomplete-two-part-candidate-rejected", "candidate": "1.2", "current": "1.1.0", "expectedNewer": false },
+    { "name": "incomplete-two-part-current-rejected", "candidate": "1.3.0", "current": "1.2", "expectedNewer": false },
+    { "name": "incomplete-one-part-candidate-rejected", "candidate": "1", "current": "0.9.0", "expectedNewer": false },
+    { "name": "incomplete-one-part-current-rejected", "candidate": "2.0.0", "current": "1", "expectedNewer": false },
+    { "name": "four-part-core-rejected", "candidate": "1.2.3.4", "current": "1.2.2", "expectedNewer": false },
+    { "name": "leading-zero-major-rejected", "candidate": "01.2.3", "current": "0.2.3", "expectedNewer": false },
+    { "name": "leading-zero-minor-rejected", "candidate": "1.02.3", "current": "1.1.0", "expectedNewer": false },
+    { "name": "leading-zero-patch-rejected", "candidate": "1.2.03", "current": "1.2.2", "expectedNewer": false },
+    { "name": "leading-zero-numeric-prerelease-rejected", "candidate": "1.2.3-rc.02", "current": "1.2.3-rc.1", "expectedNewer": false },
+    { "name": "empty-prerelease-rejected", "candidate": "1.2.3-", "current": "1.2.2", "expectedNewer": false },
+    { "name": "empty-build-metadata-rejected", "candidate": "1.2.3+", "current": "1.2.2", "expectedNewer": false },
+    { "name": "leading-whitespace-candidate-rejected", "candidate": " 1.2.3", "current": "1.2.2", "expectedNewer": false },
+    { "name": "trailing-whitespace-candidate-rejected", "candidate": "1.2.3 ", "current": "1.2.2", "expectedNewer": false },
+    { "name": "empty-candidate-invalid", "candidate": "", "current": "0.2.1", "expectedNewer": false },
+    { "name": "empty-current-invalid", "candidate": "0.2.1", "current": "", "expectedNewer": false },
+    { "name": "non-numeric-candidate-invalid", "candidate": "dev", "current": "0.2.1", "expectedNewer": false }
+  ],
+  "retireHandoff": [
+    {
+      "name": "compatible-strictly-newer-retires",
+      "clientDaemonVersion": "0.2.1",
+      "startOnDemand": true,
+      "running": {
+        "mode": "compatible",
+        "daemonVersion": "0.2.0",
+        "instanceId": "11111111111111111111111111111111"
+      },
+      "retireBehavior": "accept_and_replace",
+      "replacement": {
+        "daemonVersion": "0.2.1",
+        "instanceId": "22222222222222222222222222222222"
+      },
+      "expected": {
+        "retireCount": 1,
+        "cppRetireConnection": "same_open_connection",
+        "tsRetireConnection": "new_connection",
+        "outcome": "connected",
+        "finalDaemonVersion": "0.2.1"
+      }
+    },
+    {
+      "name": "compatible-equal-never-retires",
+      "clientDaemonVersion": "0.2.1",
+      "startOnDemand": true,
+      "running": {
+        "mode": "compatible",
+        "daemonVersion": "0.2.1",
+        "instanceId": "33333333333333333333333333333333"
+      },
+      "retireBehavior": "none",
+      "expected": {
+        "retireCount": 0,
+        "cppRetireConnection": "none",
+        "tsRetireConnection": "none",
+        "outcome": "connected",
+        "finalDaemonVersion": "0.2.1",
+        "finalInstanceId": "33333333333333333333333333333333"
+      }
+    },
+    {
+      "name": "compatible-older-client-never-retires",
+      "clientDaemonVersion": "0.2.0",
+      "startOnDemand": true,
+      "running": {
+        "mode": "compatible",
+        "daemonVersion": "0.2.1",
+        "instanceId": "44444444444444444444444444444444"
+      },
+      "retireBehavior": "none",
+      "expected": {
+        "retireCount": 0,
+        "cppRetireConnection": "none",
+        "tsRetireConnection": "none",
+        "outcome": "connected",
+        "finalDaemonVersion": "0.2.1",
+        "finalInstanceId": "44444444444444444444444444444444"
+      }
+    },
+    {
+      "name": "compatible-older-prerelease-rc2-never-retires-rc10",
+      "clientDaemonVersion": "1.2.3-rc.2",
+      "startOnDemand": true,
+      "running": {
+        "mode": "compatible",
+        "daemonVersion": "1.2.3-rc.10",
+        "instanceId": "45454545454545454545454545454545"
+      },
+      "retireBehavior": "none",
+      "expected": {
+        "retireCount": 0,
+        "cppRetireConnection": "none",
+        "tsRetireConnection": "none",
+        "outcome": "connected",
+        "finalDaemonVersion": "1.2.3-rc.10",
+        "finalInstanceId": "45454545454545454545454545454545"
+      }
+    },
+    {
+      "name": "compatible-two-attempt-cap-falls-back",
+      "clientDaemonVersion": "0.3.0",
+      "startOnDemand": true,
+      "running": {
+        "mode": "compatible",
+        "daemonVersion": "0.2.0",
+        "instanceId": "55555555555555555555555555555555"
+      },
+      "retireBehavior": "accept_repeating_old",
+      "expected": {
+        "retireCount": 2,
+        "cppRetireConnection": "same_open_connection",
+        "tsRetireConnection": "new_connection",
+        "outcome": "connected",
+        "finalDaemonVersion": "0.2.0",
+        "finalInstanceId": "55555555555555555555555555555555"
+      }
+    },
+    {
+      "name": "incompatible-older-retires-and-upgrades",
+      "clientDaemonVersion": "0.2.1",
+      "startOnDemand": true,
+      "running": {
+        "mode": "incompatible",
+        "daemonVersion": "0.1.0",
+        "daemonProtocol": { "min": 1, "max": 1 },
+        "message": "daemon supports protocol 1..1"
+      },
+      "retireBehavior": "accept_and_replace",
+      "replacement": {
+        "daemonVersion": "0.2.1",
+        "instanceId": "66666666666666666666666666666666"
+      },
+      "expected": {
+        "retireCount": 1,
+        "cppRetireConnection": "new_connection",
+        "tsRetireConnection": "new_connection",
+        "outcome": "connected",
+        "finalDaemonVersion": "0.2.1"
+      }
+    },
+    {
+      "name": "incompatible-known-newer-never-retires",
+      "clientDaemonVersion": "0.2.1",
+      "startOnDemand": true,
+      "running": {
+        "mode": "incompatible",
+        "daemonVersion": "0.9.0",
+        "daemonProtocol": { "min": 3, "max": 3 },
+        "message": "daemon requires protocol 3..3"
+      },
+      "retireBehavior": "none",
+      "expected": {
+        "retireCount": 0,
+        "cppRetireConnection": "none",
+        "tsRetireConnection": "none",
+        "outcome": "incompatible"
+      }
+    },
+    {
+      "name": "incompatible-known-equal-never-retires",
+      "clientDaemonVersion": "0.2.1",
+      "startOnDemand": true,
+      "running": {
+        "mode": "incompatible",
+        "daemonVersion": "0.2.1",
+        "daemonProtocol": { "min": 3, "max": 3 },
+        "message": "daemon protocol range does not overlap"
+      },
+      "retireBehavior": "none",
+      "expected": {
+        "retireCount": 0,
+        "cppRetireConnection": "none",
+        "tsRetireConnection": "none",
+        "outcome": "incompatible"
+      }
+    },
+    {
+      "name": "incompatible-unknown-version-never-retires",
+      "clientDaemonVersion": "0.2.1",
+      "startOnDemand": true,
+      "running": {
+        "mode": "incompatible",
+        "daemonProtocol": { "min": 3, "max": 3 },
+        "message": "no common protocol version"
+      },
+      "retireBehavior": "none",
+      "expected": {
+        "retireCount": 0,
+        "cppRetireConnection": "none",
+        "tsRetireConnection": "none",
+        "outcome": "incompatible"
+      }
+    },
+    {
+      "name": "incompatible-empty-version-never-retires",
+      "clientDaemonVersion": "0.2.1",
+      "startOnDemand": true,
+      "running": {
+        "mode": "incompatible",
+        "daemonVersion": "",
+        "daemonProtocol": { "min": 3, "max": 3 },
+        "message": "no common protocol version"
+      },
+      "retireBehavior": "none",
+      "expected": {
+        "retireCount": 0,
+        "cppRetireConnection": "none",
+        "tsRetireConnection": "none",
+        "outcome": "incompatible"
+      }
+    },
+    {
+      "name": "incompatible-incomplete-core-version-never-retires",
+      "clientDaemonVersion": "0.2.1",
+      "startOnDemand": true,
+      "running": {
+        "mode": "incompatible",
+        "daemonVersion": "0.1",
+        "daemonProtocol": { "min": 1, "max": 1 },
+        "message": "no common protocol version"
+      },
+      "retireBehavior": "none",
+      "expected": {
+        "retireCount": 0,
+        "cppRetireConnection": "none",
+        "tsRetireConnection": "none",
+        "outcome": "incompatible"
+      }
+    },
+    {
+      "name": "incompatible-older-refused-once",
+      "clientDaemonVersion": "0.2.1",
+      "startOnDemand": true,
+      "running": {
+        "mode": "incompatible",
+        "daemonVersion": "0.1.0",
+        "daemonProtocol": { "min": 1, "max": 1 },
+        "message": "no common protocol version"
+      },
+      "retireBehavior": "refuse_incompatible",
+      "expected": {
+        "retireCount": 1,
+        "cppRetireConnection": "new_connection",
+        "tsRetireConnection": "new_connection",
+        "outcome": "incompatible"
+      }
+    },
+    {
+      "name": "incompatible-two-attempt-cap-fails",
+      "clientDaemonVersion": "0.2.1",
+      "startOnDemand": true,
+      "running": {
+        "mode": "incompatible",
+        "daemonVersion": "0.1.0",
+        "daemonProtocol": { "min": 1, "max": 1 },
+        "message": "daemon supports protocol 1..1"
+      },
+      "retireBehavior": "accept_repeating_old",
+      "expected": {
+        "retireCount": 2,
+        "cppRetireConnection": "new_connection",
+        "tsRetireConnection": "new_connection",
+        "outcome": "incompatible"
+      }
+    },
+    {
+      "name": "incompatible-start-disabled-never-retires",
+      "clientDaemonVersion": "0.2.1",
+      "startOnDemand": false,
+      "running": {
+        "mode": "incompatible",
+        "daemonVersion": "0.1.0",
+        "daemonProtocol": { "min": 1, "max": 1 },
+        "message": "daemon supports protocol 1..1"
+      },
+      "retireBehavior": "none",
+      "expected": {
+        "retireCount": 0,
+        "cppRetireConnection": "none",
+        "tsRetireConnection": "none",
+        "outcome": "incompatible"
+      }
+    },
+    {
+      "name": "retire-during-existing-drain-shutting-down",
+      "clientDaemonVersion": "0.2.1",
+      "startOnDemand": true,
+      "running": {
+        "mode": "compatible",
+        "daemonVersion": "0.2.0",
+        "instanceId": "77777777777777777777777777777777"
+      },
+      "retireBehavior": "shutting_down_then_eof",
+      "replacement": {
+        "daemonVersion": "0.2.1",
+        "instanceId": "88888888888888888888888888888888"
+      },
+      "expected": {
+        "retireCount": 1,
+        "cppRetireConnection": "same_open_connection",
+        "tsRetireConnection": "new_connection",
+        "outcome": "connected",
+        "finalDaemonVersion": "0.2.1"
+      }
+    }
+  ],
+  "drainRaces": {
+    "lostRaceDraining": {
+      "holderInstanceId": "holder-draining-fixture-1",
+      "startTimeoutMs": 300,
+      "releaseLockAfterMs": 550,
+      "maxLaunches": 1,
+      "firstLaunchLine": {
+        "result": "lost_race",
+        "draining": true,
+        "instanceId": "holder-draining-fixture-1"
+      },
+      "secondLaunchLine": {
+        "result": "busy",
+        "holder": "other-app",
+        "pid": 42
+      },
+      "expectedTsErrorCode": "writer_locked",
+      "expectedCppErrorSubject": "writer_locked"
+    }
+  },
+  "coldStartEnv": {
+    "devModeEnvVar": "NODETOOL_DAEMON_ALLOW_DEV_ENV",
+    "windowsWmiAllowlist": [
+      "PATH",
+      "SYSTEMROOT",
+      "TEMP",
+      "TMP",
+      "SECRETS_MASTER_KEY",
+      "PROJECTS_DIR",
+      "VECTORSTORE_DB_PATH",
+      "NODETOOL_DISABLE_TRIGGERS",
+      "NODETOOL_WORKSPACES_DIR",
+      "NODETOOL_SCHEDULER_PATH",
+      "NODETOOL_GRAPH_RUNNER_PATH",
+      "NODETOOL_GUEST_BUNDLE"
+    ],
+    "sampleEnv": {
+      "PATH": "/usr/local/bin:/usr/bin:/bin",
+      "HOME": "/tmp/nodetool-home",
+      "LANG": "en_US.UTF-8",
+      "LC_ALL": "en_US.UTF-8",
+      "SECRETS_MASTER_KEY": "fixture-master-key-preserved",
+      "NODETOOL_DISABLE_TRIGGERS": "1",
+      "PROJECTS_DIR": "/tmp/nodetool-projects",
+      "VECTORSTORE_DB_PATH": "/tmp/nodetool/vectorstore.db",
+      "NODETOOL_WORKSPACES_DIR": "/tmp/nodetool-workspaces",
+      "NODETOOL_GRAPH_RUNNER_PATH": "/opt/nodetool/nodetool-graph-runner",
+      "NODETOOL_GUEST_BUNDLE": "/opt/nodetool/guest.bin",
+      "NODETOOL_SCHEDULER_PATH": "./relative-scheduler",
+      "NODETOOL_DAEMON_PATH": "nodetool-daemon",
+      "NODETOOL_NODE": "relative/bin/node",
+      "NODETOOL_FFMPEG_PATH": " /opt/nodetool/ffmpeg",
+      "NT_SIDECAR_SCRIPT": "/opt/nodetool/sidecar.mjs ",
+      "NT_BUNDLED_BACKEND_DIR": "\t/opt/nodetool/backend\t",
+      "LD_LIBRARY_PATH": "/tmp/dev-libs",
+      "DYLD_LIBRARY_PATH": "/tmp/dev-dylibs",
+      "DYLD_FALLBACK_LIBRARY_PATH": "/tmp/dev-fallback-dylibs",
+      "ASAN_OPTIONS": "detect_leaks=0",
+      "UBSAN_OPTIONS": "print_stacktrace=1",
+      "LSAN_OPTIONS": "exitcode=0",
+      "TSAN_OPTIONS": "halt_on_error=0",
+      "NODETOOL_DAEMON_TEST_KEY_STORE": "none",
+      "NODETOOL_DAEMON_TEST_CUSTOM": "dev-hook-value",
+      "NODETOOL_DAEMON_CRASH_RECOVERY_MARKER": "/tmp/crash-marker",
+      "NODETOOL_SIDECAR_TOKEN": "super-secret-sidecar-bearer-token-0123456789",
+      "NODETOOL_SIDECAR_URL": "http://127.0.0.1:41234",
+      "NODETOOL_SIDECAR_FAL_ORIGIN": "http://127.0.0.1:41235",
+      "NODETOOL_SIDECAR_CUSTOM_SECRET": "never-enter-daemon",
+      "nodetool_sidecar_lower": "never-enter-daemon-lower",
+      "OPENAI_API_KEY": "sk-never-enter-daemon",
+      "ANTHROPIC_API_KEY": "sk-ant-never-enter-daemon"
+    },
+    "expectedPreserved": [
+      "PATH",
+      "HOME",
+      "LANG",
+      "LC_ALL",
+      "SECRETS_MASTER_KEY",
+      "NODETOOL_DISABLE_TRIGGERS",
+      "PROJECTS_DIR",
+      "VECTORSTORE_DB_PATH",
+      "NODETOOL_WORKSPACES_DIR",
+      "NODETOOL_GRAPH_RUNNER_PATH",
+      "NODETOOL_GUEST_BUNDLE"
+    ],
+    "expectedStripped": [
+      "NODETOOL_SCHEDULER_PATH",
+      "NODETOOL_DAEMON_PATH",
+      "NODETOOL_NODE",
+      "NODETOOL_FFMPEG_PATH",
+      "NT_SIDECAR_SCRIPT",
+      "NT_BUNDLED_BACKEND_DIR",
+      "LD_LIBRARY_PATH",
+      "DYLD_LIBRARY_PATH",
+      "DYLD_FALLBACK_LIBRARY_PATH",
+      "ASAN_OPTIONS",
+      "UBSAN_OPTIONS",
+      "LSAN_OPTIONS",
+      "TSAN_OPTIONS",
+      "NODETOOL_DAEMON_TEST_KEY_STORE",
+      "NODETOOL_DAEMON_TEST_CUSTOM",
+      "NODETOOL_DAEMON_CRASH_RECOVERY_MARKER",
+      "NODETOOL_SIDECAR_TOKEN",
+      "NODETOOL_SIDECAR_URL",
+      "NODETOOL_SIDECAR_FAL_ORIGIN",
+      "NODETOOL_SIDECAR_CUSTOM_SECRET",
+      "nodetool_sidecar_lower",
+      "OPENAI_API_KEY",
+      "ANTHROPIC_API_KEY"
+    ],
+    "devModeExpectedPreserved": [
+      "PATH",
+      "HOME",
+      "LANG",
+      "LC_ALL",
+      "SECRETS_MASTER_KEY",
+      "NODETOOL_DISABLE_TRIGGERS",
+      "PROJECTS_DIR",
+      "VECTORSTORE_DB_PATH",
+      "NODETOOL_WORKSPACES_DIR",
+      "NODETOOL_GRAPH_RUNNER_PATH",
+      "NODETOOL_GUEST_BUNDLE",
+      "LD_LIBRARY_PATH",
+      "DYLD_LIBRARY_PATH",
+      "DYLD_FALLBACK_LIBRARY_PATH",
+      "ASAN_OPTIONS",
+      "UBSAN_OPTIONS",
+      "LSAN_OPTIONS",
+      "TSAN_OPTIONS",
+      "NODETOOL_DAEMON_TEST_KEY_STORE",
+      "NODETOOL_DAEMON_TEST_CUSTOM",
+      "NODETOOL_DAEMON_CRASH_RECOVERY_MARKER"
+    ],
+    "devModeExpectedStripped": [
+      "NODETOOL_SCHEDULER_PATH",
+      "NODETOOL_DAEMON_PATH",
+      "NODETOOL_NODE",
+      "NODETOOL_FFMPEG_PATH",
+      "NT_SIDECAR_SCRIPT",
+      "NT_BUNDLED_BACKEND_DIR",
+      "NODETOOL_SIDECAR_TOKEN",
+      "NODETOOL_SIDECAR_URL",
+      "NODETOOL_SIDECAR_FAL_ORIGIN",
+      "NODETOOL_SIDECAR_CUSTOM_SECRET",
+      "nodetool_sidecar_lower",
+      "OPENAI_API_KEY",
+      "ANTHROPIC_API_KEY"
+    ],
+    "windowsSampleEnv": {
+      "Path": "C:\\Windows\\System32",
+      "SystemRoot": "C:\\Windows",
+      "TEMP": "C:\\Temp",
+      "TMP": "C:\\Tmp",
+      "LOCALAPPDATA": "C:\\Users\\alice\\AppData\\Local",
+      "SECRETS_MASTER_KEY": "win-fixture-master-key",
+      "NODETOOL_DISABLE_TRIGGERS": "1",
+      "PROJECTS_DIR": "C:\\Users\\alice\\Projects",
+      "VECTORSTORE_DB_PATH": "C:\\Users\\alice\\Data\\vectorstore.db",
+      "NODETOOL_WORKSPACES_DIR": "C:\\Users\\alice\\Workspaces",
+      "NODETOOL_GRAPH_RUNNER_PATH": "C:\\Opt\\NodeTool\\nodetool-graph-runner.exe",
+      "NODETOOL_GUEST_BUNDLE": "\\\\server\\share\\guest.bin",
+      "NODETOOL_SCHEDULER_PATH": ".\\relative-scheduler.exe",
+      "NODETOOL_DAEMON_PATH": "C:drive-relative-daemon.exe",
+      "NODETOOL_NODE": "\\root-relative-node.exe",
+      "NODETOOL_FFMPEG_PATH": " C:\\Opt\\NodeTool\\ffmpeg.exe",
+      "NT_SIDECAR_SCRIPT": "C:\\Opt\\NodeTool\\sidecar.mjs ",
+      "NT_BUNDLED_BACKEND_DIR": "\tC:\\Opt\\NodeTool\\backend\t",
+      "LD_LIBRARY_PATH": "C:\\dev\\libs",
+      "ASAN_OPTIONS": "detect_leaks=0",
+      "UBSAN_OPTIONS": "print_stacktrace=1",
+      "NODETOOL_DAEMON_TEST_KEY_STORE": "none",
+      "Nodetool_Sidecar_Token": "win-sidecar-secret",
+      "NODETOOL_SIDECAR_URL": "http://127.0.0.1:41234",
+      "OPENAI_API_KEY": "sk-win-never-enter-daemon"
+    },
+    "windowsExpectedPreserved": [
+      "Path",
+      "SystemRoot",
+      "TEMP",
+      "TMP",
+      "LOCALAPPDATA",
+      "SECRETS_MASTER_KEY",
+      "NODETOOL_DISABLE_TRIGGERS",
+      "PROJECTS_DIR",
+      "VECTORSTORE_DB_PATH",
+      "NODETOOL_WORKSPACES_DIR",
+      "NODETOOL_GRAPH_RUNNER_PATH",
+      "NODETOOL_GUEST_BUNDLE"
+    ],
+    "windowsExpectedStripped": [
+      "NODETOOL_SCHEDULER_PATH",
+      "NODETOOL_DAEMON_PATH",
+      "NODETOOL_NODE",
+      "NODETOOL_FFMPEG_PATH",
+      "NT_SIDECAR_SCRIPT",
+      "NT_BUNDLED_BACKEND_DIR",
+      "LD_LIBRARY_PATH",
+      "ASAN_OPTIONS",
+      "UBSAN_OPTIONS",
+      "NODETOOL_DAEMON_TEST_KEY_STORE",
+      "Nodetool_Sidecar_Token",
+      "NODETOOL_SIDECAR_URL",
+      "OPENAI_API_KEY"
+    ],
+    "windowsDevModeExpectedPreserved": [
+      "Path",
+      "SystemRoot",
+      "TEMP",
+      "TMP",
+      "LOCALAPPDATA",
+      "SECRETS_MASTER_KEY",
+      "NODETOOL_DISABLE_TRIGGERS",
+      "PROJECTS_DIR",
+      "VECTORSTORE_DB_PATH",
+      "NODETOOL_WORKSPACES_DIR",
+      "NODETOOL_GRAPH_RUNNER_PATH",
+      "NODETOOL_GUEST_BUNDLE",
+      "LD_LIBRARY_PATH",
+      "ASAN_OPTIONS",
+      "UBSAN_OPTIONS",
+      "NODETOOL_DAEMON_TEST_KEY_STORE"
+    ],
+    "windowsDevModeExpectedStripped": [
+      "NODETOOL_SCHEDULER_PATH",
+      "NODETOOL_DAEMON_PATH",
+      "NODETOOL_NODE",
+      "NODETOOL_FFMPEG_PATH",
+      "NT_SIDECAR_SCRIPT",
+      "NT_BUNDLED_BACKEND_DIR",
+      "Nodetool_Sidecar_Token",
+      "NODETOOL_SIDECAR_URL",
+      "OPENAI_API_KEY"
+    ],
+    "windowsWmiExpected": [
+      "PATH=C:\\Windows\\System32",
+      "SYSTEMROOT=C:\\Windows",
+      "TEMP=C:\\Temp",
+      "TMP=C:\\Tmp",
+      "SECRETS_MASTER_KEY=win-fixture-master-key",
+      "PROJECTS_DIR=C:\\Users\\alice\\Projects",
+      "VECTORSTORE_DB_PATH=C:\\Users\\alice\\Data\\vectorstore.db",
+      "NODETOOL_DISABLE_TRIGGERS=1",
+      "NODETOOL_WORKSPACES_DIR=C:\\Users\\alice\\Workspaces",
+      "NODETOOL_GRAPH_RUNNER_PATH=C:\\Opt\\NodeTool\\nodetool-graph-runner.exe",
+      "NODETOOL_GUEST_BUNDLE=\\\\server\\share\\guest.bin"
+    ],
+    "windowsWmiWhitespaceSampleEnv": {
+      "Path": "C:\\Windows\\System32",
+      "SystemRoot": "C:\\Windows",
+      "SECRETS_MASTER_KEY": "win-wmi-ws-key",
+      "NODETOOL_SCHEDULER_PATH": " C:\\Opt\\NodeTool\\nodetool-scheduler.exe",
+      "NODETOOL_GRAPH_RUNNER_PATH": "C:\\Opt\\NodeTool\\nodetool-graph-runner.exe ",
+      "NODETOOL_GUEST_BUNDLE": "\t\\\\server\\share\\guest.bin"
+    },
+    "windowsWmiWhitespaceExpected": [
+      "PATH=C:\\Windows\\System32",
+      "SYSTEMROOT=C:\\Windows",
+      "SECRETS_MASTER_KEY=win-wmi-ws-key"
+    ]
+  }
+}

@@ -716,6 +716,10 @@ void decodeTypeScriptFrames(const json& file) {
             auto parsed = parseGoodbye(frame.header);
             require(parsed.has_value(), name + ": parseGoodbye");
             again = toJson(parsed.value());
+        } else if (message == "retire") {
+            auto parsed = parseRetire(frame.header);
+            require(parsed.has_value(), name + ": parseRetire");
+            again = toJson(parsed.value());
         } else {
             throw std::runtime_error(name + ": unknown message " + message);
         }
@@ -737,6 +741,53 @@ void fixtures(bool write) {
     require(readJsonFile(dir / "cpp-frames.json") == cpp,
             "cpp-frames.json is not the output of this codec. Regenerate it with: tst_daemon_wire write-fixtures");
     decodeTypeScriptFrames(readJsonFile(dir / "ts-frames.json"));
+
+    // Validate shared cross-language retirement/drain/cold-start-env fixture file structure and wire headers.
+    const json parity = readJsonFile(dir / "retirement-drain-cases.json");
+    require(parity.at("maxRetireAttempts").get<int>() == 2, "shared fixture maxRetireAttempts == 2");
+    require(parity.at("versionOrdering").is_array() && parity.at("versionOrdering").size() >= 25,
+            "shared fixture carries strict SemVer 2.0.0 versionOrdering cases");
+    bool sawNumericPrerelease = false;
+    bool sawIncompleteCore = false;
+    for (const auto& vc : parity.at("versionOrdering")) {
+        const std::string vname = vc.at("name").get<std::string>();
+        if (vname == "prerelease-numeric-10-newer-than-2") {
+            require(vc.at("expectedNewer").get<bool>(), "1.2.3-rc.10 > 1.2.3-rc.2 must be true (ASTRA2-17)");
+            sawNumericPrerelease = true;
+        }
+        if (vname == "incomplete-two-part-candidate-rejected") {
+            require(!vc.at("expectedNewer").get<bool>(), "incomplete core 1.2 must be rejected (ASTRA2-17)");
+            sawIncompleteCore = true;
+        }
+    }
+    require(sawNumericPrerelease && sawIncompleteCore,
+            "shared fixture covers numeric prerelease ordering and incomplete core rejection");
+    require(parity.at("retireHandoff").is_array() && parity.at("retireHandoff").size() >= 10,
+            "shared fixture carries retireHandoff cases");
+    bool sawUnknownVersionZeroRetire = false;
+    for (const auto& tc : parity.at("retireHandoff")) {
+        const std::string name = tc.at("name").get<std::string>();
+        const std::string ver = tc.at("clientDaemonVersion").get<std::string>();
+        const auto parsedRetire = parseRetire(toJson(Retire{"upgrade", ver}));
+        require(parsedRetire.has_value() && parsedRetire.value().successorVersion == ver,
+                "fixture retire frame round-trips for " + name);
+        if (name == "incompatible-unknown-version-never-retires") {
+            require(tc.at("expected").at("retireCount").get<int>() == 0,
+                    "unknown-version incompatible fixture must expect 0 retire requests (F17 / SOL-13)");
+            sawUnknownVersionZeroRetire = true;
+        }
+    }
+    require(sawUnknownVersionZeroRetire, "shared fixture includes incompatible-unknown-version-never-retires");
+    const auto& coldEnv = parity.at("coldStartEnv");
+    const auto& wmi = coldEnv.at("windowsWmiAllowlist");
+    require(wmi.is_array() && wmi.size() == 12, "shared fixture defines exact 12-var Windows WMI allowlist");
+    require(coldEnv.at("devModeEnvVar").get<std::string>() == "NODETOOL_DAEMON_ALLOW_DEV_ENV",
+            "shared fixture names NODETOOL_DAEMON_ALLOW_DEV_ENV");
+    require(coldEnv.at("devModeExpectedPreserved").is_array() && coldEnv.at("devModeExpectedStripped").is_array(),
+            "shared fixture carries both production and dev-loader env matrices");
+    require(coldEnv.at("windowsWmiWhitespaceSampleEnv").is_object() &&
+                coldEnv.at("windowsWmiWhitespaceExpected").is_array(),
+            "shared fixture carries Windows WMI whitespace rejection matrix (ASTRA2-18)");
 }
 
 } // namespace

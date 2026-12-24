@@ -11,12 +11,12 @@
 // this process inherited without FD_CLOEXEC from its parent reaches the
 // daemon. The host that starts a sidecar must not pass it such a descriptor.
 
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcessByStdio } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { accessSync, constants, existsSync, readFileSync, realpathSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { dirname, join, posix as posixPath, win32 as win32Path } from "node:path";
-import type { Readable } from "node:stream";
+import type { Readable, Writable } from "node:stream";
 import {
   binaryFilename,
   platformPackageName
@@ -27,11 +27,19 @@ import {
   type ResolvedService
 } from "@nodetool-ai/native-services/locator";
 import {
-  isDaemonAbsolutePathEnvKey,
+  buildDaemonColdStartEnv,
+  buildWindowsDaemonWmiEnv,
+  DAEMON_COLD_START_ENV_KEYS,
+  DAEMON_COLD_START_ENV_PREFIXES,
+  DAEMON_DEV_LOADER_ENV_KEYS,
+  DAEMON_DEV_LOADER_ENV_PREFIXES,
+  isDevLoaderEnvKey,
   isSidecarCredentialEnvKey,
-  isValidAbsoluteEnvPath
+  isValidAbsoluteEnvPath,
+  WINDOWS_DAEMON_WMI_ENV_KEYS
 } from "@nodetool-ai/native-services/process";
 
+import { windowsSystem32Binary } from "./endpoint.js";
 import { ClientErrorCode, DaemonError } from "./errors.js";
 
 export type { ResolvedService };
@@ -40,8 +48,72 @@ export const DAEMON_EXECUTABLE_NAME = binaryFilename("nodetool-daemon", process.
 export const STATUS_PIPE_PREFIX = "\\\\.\\pipe\\nodetool-daemon-status-";
 const WINDOWS_EXIT_ACCEPT_GRACE_MS = 250;
 
+/** Explicit dev opt-in environment variable unlocking gated loader/sanitizer/test vars. */
+export const DAEMON_ALLOW_DEV_ENV_VAR = "NODETOOL_DAEMON_ALLOW_DEV_ENV";
+
+/**
+ * Exact 12-variable WMI allowlist from `@nodetool-ai/native-services/process`,
+ * matching `kDaemonVariables` in `native/daemon/client/src/launch_win.cpp` (`OP-ARCH-14`).
+ */
+export const WINDOWS_WMI_DAEMON_ENV_ALLOWLIST = WINDOWS_DAEMON_WMI_ENV_KEYS;
+
+const COLD_START_DAEMON_ENV_EXACT = new Set<string>(DAEMON_COLD_START_ENV_KEYS);
+const COLD_START_DAEMON_ENV_UPPER = new Set<string>(
+  DAEMON_COLD_START_ENV_KEYS.map((name) => name.toUpperCase())
+);
+const DEV_LOADER_DAEMON_ENV_EXACT = new Set<string>(DAEMON_DEV_LOADER_ENV_KEYS);
+const DEV_LOADER_DAEMON_ENV_UPPER = new Set<string>(
+  DAEMON_DEV_LOADER_ENV_KEYS.map((name) => name.toUpperCase())
+);
+
+const WINDOWS_HELPER_ENV_KEYS = new Set<string>([
+  "SYSTEMROOT",
+  "WINDIR",
+  "PATH",
+  "TEMP",
+  "TMP",
+  "COMSPEC",
+  "PATHEXT"
+]);
+
 /** One launch result: `{result: "serving" | "lost_race" | ..., ...}`. */
 export type LaunchResult = Record<string, unknown>;
+
+export interface DaemonColdStartFilterOptions {
+  /**
+   * Permit dev/loader/sanitizer/test variables (`LD_LIBRARY_PATH`, `DYLD_*`,
+   * `ASAN_OPTIONS`, `UBSAN_OPTIONS`, `LSAN_OPTIONS`, `TSAN_OPTIONS`,
+   * `NODETOOL_DAEMON_TEST_*`, `NODETOOL_DAEMON_CRASH_RECOVERY_MARKER`).
+   * Defaults to `false` in production unless `NODETOOL_DAEMON_ALLOW_DEV_ENV=1`
+   * is explicitly set in the base environment.
+   */
+  readonly allowDevLoaderEnv?: boolean;
+}
+
+export interface WindowsDaemonLaunchRequest {
+  readonly binary: string;
+  readonly commandLine: string;
+  readonly env: Readonly<Record<string, string>>;
+  readonly wmiEnv: readonly string[];
+}
+
+export interface WindowsDaemonLaunchResult {
+  readonly ok: boolean;
+  readonly method: "breakaway" | "wmi";
+  readonly pid?: number;
+  readonly errorCode?: number;
+  readonly message?: string;
+}
+
+export type WindowsDaemonLauncher = (
+  request: WindowsDaemonLaunchRequest,
+  signal?: AbortSignal
+) => Promise<WindowsDaemonLaunchResult>;
+
+export type WindowsLaunchHelperProcess = Pick<
+  ChildProcessByStdio<Writable, Readable, Readable>,
+  "stdin" | "stdout" | "stderr" | "kill" | "once" | "removeListener"
+>;
 
 export interface DaemonBinaryOptions {
   platform?: NodeJS.Platform;
@@ -77,10 +149,22 @@ export type DiscoverOptionalNativeRuntimeOptions = Pick<
   readonly guestBundle?: string;
 };
 
-/** Options accepted by `daemonLaunchEnv()` and `launchDaemon()`. */
+/** Options accepted by `daemonLaunchEnv()`. */
 export interface DaemonLaunchEnvOptions extends DiscoverOptionalNativeRuntimeOptions {
   readonly env?: Readonly<NodeJS.ProcessEnv>;
   readonly daemonPath?: string;
+  /** Override dev/loader/sanitizer/test env forwarding (default `false` unless `NODETOOL_DAEMON_ALLOW_DEV_ENV=1`). */
+  readonly allowDevLoaderEnv?: boolean;
+}
+
+/** Options accepted by `launchDaemon()`. */
+export interface DaemonLaunchOptions extends DaemonLaunchEnvOptions {
+  /** Override Windows breakaway/WMI process creator (primarily for unit tests). */
+  readonly launchWindows?: WindowsDaemonLauncher;
+  /** Override named-pipe prefix on Windows (primarily for cross-platform unit tests). */
+  readonly statusPipePrefix?: string;
+  /** Override liveness check for a launched Windows daemon PID (primarily for unit tests). */
+  readonly isProcessGone?: (pid: number) => boolean;
 }
 
 /** Paths discovered from an optionally installed `@nodetool-ai/native-runtime` package. */
@@ -395,10 +479,127 @@ function isExecutableOnDisk(filePath: string, platform: NodeJS.Platform): boolea
   }
 }
 
+function resolveAllowDevLoaderEnv(
+  baseEnv: Readonly<NodeJS.ProcessEnv>,
+  platform: NodeJS.Platform,
+  explicitAllow: boolean | undefined
+): boolean {
+  if (explicitAllow !== undefined) {
+    return explicitAllow;
+  }
+  return readEnvValue(baseEnv, DAEMON_ALLOW_DEV_ENV_VAR, platform)?.trim() === "1";
+}
+
 /**
- * Build the environment for spawning `nodetool-daemon`. Strips sidecar
- * credentials and rejects runtime path overrides with surrounding whitespace
- * or non-absolute paths (`ASTRA2-18`). When triggers are enabled and
+ * True when an environment variable name is permitted in a cold-started
+ * daemon's environment under the unified `@nodetool-ai/native-services/process`
+ * contract (`D3` / `F16` / `ASTRA-10`). Always rejects `NODETOOL_SIDECAR_*`
+ * (case-insensitively) and gates dynamic loader, sanitizer, and test variables
+ * behind `allowDevLoaderEnv: true` (default `false` in production).
+ */
+export function isAllowedDaemonColdStartEnvVar(
+  name: string,
+  platform: NodeJS.Platform = process.platform,
+  options?: DaemonColdStartFilterOptions
+): boolean {
+  if (!name || isSidecarCredentialEnvKey(name)) {
+    return false;
+  }
+  const allowDevLoader = options?.allowDevLoaderEnv === true;
+  if (!allowDevLoader && isDevLoaderEnvKey(name)) {
+    return false;
+  }
+  if (platform === "win32") {
+    const upper = name.toUpperCase();
+    if (
+      COLD_START_DAEMON_ENV_UPPER.has(upper) ||
+      DAEMON_COLD_START_ENV_PREFIXES.some((prefix) => upper.startsWith(prefix.toUpperCase()))
+    ) {
+      return true;
+    }
+    if (!allowDevLoader) {
+      return false;
+    }
+    return (
+      DEV_LOADER_DAEMON_ENV_UPPER.has(upper) ||
+      DAEMON_DEV_LOADER_ENV_PREFIXES.some((prefix) => upper.startsWith(prefix.toUpperCase()))
+    );
+  }
+  if (
+    COLD_START_DAEMON_ENV_EXACT.has(name) ||
+    DAEMON_COLD_START_ENV_PREFIXES.some((prefix) => name.startsWith(prefix))
+  ) {
+    return true;
+  }
+  if (!allowDevLoader) {
+    return false;
+  }
+  return (
+    DEV_LOADER_DAEMON_ENV_EXACT.has(name) ||
+    DAEMON_DEV_LOADER_ENV_PREFIXES.some((prefix) => name.startsWith(prefix))
+  );
+}
+
+/**
+ * Filter a parent environment down to the unified cold-start daemon contract
+ * via `buildDaemonColdStartEnv()` from `@nodetool-ai/native-services/process`.
+ */
+export function filterDaemonColdStartEnv(
+  baseEnv: Readonly<NodeJS.ProcessEnv>,
+  platform: NodeJS.Platform = process.platform,
+  options?: DaemonColdStartFilterOptions
+): NodeJS.ProcessEnv {
+  return buildDaemonColdStartEnv({
+    baseEnv,
+    platform,
+    allowDevLoaderEnv: resolveAllowDevLoaderEnv(baseEnv, platform, options?.allowDevLoaderEnv)
+  });
+}
+
+/**
+ * Extract the exact 12-variable `NAME=value` list passed to
+ * `Win32_ProcessStartup.EnvironmentVariables` on the Windows WMI fallback path,
+ * reusing `buildWindowsDaemonWmiEnv()` from `@nodetool-ai/native-services/process`
+ * so direct Windows launches and WMI fallback launches enforce identical
+ * absolute-path and whitespace validation (`ASTRA2-18`).
+ */
+export function buildWindowsWmiDaemonEnv(env: Readonly<NodeJS.ProcessEnv>): string[] {
+  return [...buildWindowsDaemonWmiEnv(env)];
+}
+
+/**
+ * Quote one Windows CreateProcessW command-line argument, matching
+ * `transport::win::quoteArgument` in `native/daemon/client/src/transport_win.cpp`.
+ */
+export function quoteWindowsArgument(text: string): string {
+  if (text.length > 0 && !/[ \t\n\v"]/.test(text)) {
+    return text;
+  }
+  let out = '"';
+  let backslashes = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === "\\") {
+      backslashes += 1;
+      continue;
+    }
+    out += "\\".repeat(ch === '"' ? backslashes * 2 + 1 : backslashes);
+    out += ch;
+    backslashes = 0;
+  }
+  out += "\\".repeat(backslashes * 2);
+  out += '"';
+  return out;
+}
+
+/**
+ * Build the environment for spawning `nodetool-daemon`. Filters the parent
+ * environment through `buildDaemonColdStartEnv()` from
+ * `@nodetool-ai/native-services/process` (preserving `SECRETS_MASTER_KEY`,
+ * `NODETOOL_DISABLE_TRIGGERS`, validated absolute runtime path overrides, and
+ * required OS/user/locale vars while stripping `NODETOOL_SIDECAR_*`, unrelated
+ * provider keys, relative or whitespace-padded path overrides, and gated
+ * dev/loader vars; `F16` / `ASTRA2-18`). When triggers are enabled and
  * `--graph-runner` is not passed, validates the complete runner + guest +
  * `<stem>.assets/` compatibility unit through `discoverOptionalNativeRuntime()`
  * before forwarding `NODETOOL_GRAPH_RUNNER_PATH` and `NODETOOL_GUEST_BUNDLE`,
@@ -411,17 +612,11 @@ export function daemonLaunchEnv(
 ): NodeJS.ProcessEnv {
   const baseEnv = options?.env ?? process.env;
   const platform = options?.platform ?? process.platform;
-  const env: NodeJS.ProcessEnv = {};
-
-  for (const [key, value] of Object.entries(baseEnv)) {
-    if (value === undefined || isSidecarCredentialEnvKey(key)) {
-      continue;
-    }
-    if (isDaemonAbsolutePathEnvKey(key) && !isValidAbsoluteEnvPath(value, platform)) {
-      continue;
-    }
-    env[key] = value;
-  }
+  const env: NodeJS.ProcessEnv = buildDaemonColdStartEnv({
+    baseEnv,
+    platform,
+    allowDevLoaderEnv: resolveAllowDevLoaderEnv(baseEnv, platform, options?.allowDevLoaderEnv)
+  });
 
   if (
     extra.includes("--disable-triggers") ||
@@ -745,13 +940,35 @@ export function parseLaunchLine(text: string): LaunchResult | null {
   }
 }
 
-function validateLaunchBinaryPath(binary: string): DaemonError | null {
-  if (!isValidAbsoluteEnvPath(binary, process.platform)) {
+function validateLaunchBinaryPath(
+  binary: string,
+  platform: NodeJS.Platform = process.platform,
+  options?: Pick<DaemonLaunchOptions, "exists" | "isExecutable" | "launchWindows">
+): DaemonError | null {
+  if (!isValidAbsoluteEnvPath(binary, platform)) {
     return new DaemonError(
       ClientErrorCode.daemonNotFound,
       `the nodetool-daemon executable path must be absolute without surrounding whitespace: ${binary}`,
       { subject: "invalid_override", reason: "invalid_override", executable: binary }
     );
+  }
+  if (options?.launchWindows !== undefined) {
+    const checkExists = options.exists ?? existsSync;
+    if (!checkExists(binary)) {
+      return new DaemonError(
+        ClientErrorCode.daemonNotFound,
+        `the nodetool-daemon executable ${binary} does not exist`,
+        { subject: "invalid_override", reason: "invalid_override", executable: binary }
+      );
+    }
+    if (options.isExecutable !== undefined && !options.isExecutable(binary)) {
+      return new DaemonError(
+        ClientErrorCode.daemonNotFound,
+        `the nodetool-daemon executable ${binary} is not executable`,
+        { subject: "not_executable", reason: "not_executable", executable: binary }
+      );
+    }
+    return null;
   }
   if (!existsSync(binary)) {
     return new DaemonError(
@@ -760,7 +977,7 @@ function validateLaunchBinaryPath(binary: string): DaemonError | null {
       { subject: "invalid_override", reason: "invalid_override", executable: binary }
     );
   }
-  if (!isExecutableOnDisk(binary, process.platform)) {
+  if (!isExecutableOnDisk(binary, platform)) {
     return new DaemonError(
       ClientErrorCode.daemonNotFound,
       `the nodetool-daemon executable ${binary} is not executable`,
@@ -770,34 +987,418 @@ function validateLaunchBinaryPath(binary: string): DaemonError | null {
   return null;
 }
 
+/**
+ * @internal Windows PowerShell/.NET launcher matching `native/daemon/client/src/launch_win.cpp`:
+ * tries `CreateProcessW` with `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP |
+ * CREATE_BREAKAWAY_FROM_JOB | CREATE_UNICODE_ENVIRONMENT` and the filtered cold-start
+ * environment block, and on `ERROR_ACCESS_DENIED` (5) falls back to WMI
+ * `Win32_Process.Create` with `ShowWindow = 0` (`SW_HIDE`) and the 12-variable
+ * `WINDOWS_WMI_DAEMON_ENV_ALLOWLIST`. Payload arrives as UTF-8 JSON on stdin
+ * (via `[Console]::OpenStandardInput()` so headless/no-console sessions never
+ * fail on `SetConsoleCP`) and secrets never appear on a command line.
+ */
+export const WINDOWS_BREAKAWAY_LAUNCH_PS = String.raw`
+$utf8 = [System.Text.UTF8Encoding]::new($false)
+$reader = [System.IO.StreamReader]::new([Console]::OpenStandardInput(), $utf8)
+$rawInput = $reader.ReadToEnd()
+$reader.Dispose()
+function Write-JsonOut($obj) {
+  $json = ($obj | ConvertTo-Json -Compress) + [char]10
+  $bytes = $utf8.GetBytes($json)
+  $stdout = [Console]::OpenStandardOutput()
+  $stdout.Write($bytes, 0, $bytes.Length)
+  $stdout.Flush()
+}
+$payload = $rawInput | ConvertFrom-Json
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class NodetoolBreakawayLauncher {
+  const uint DETACHED_PROCESS = 0x00000008;
+  const uint CREATE_NEW_PROCESS_GROUP = 0x00000200;
+  const uint CREATE_UNICODE_ENVIRONMENT = 0x00000400;
+  const uint CREATE_BREAKAWAY_FROM_JOB = 0x01000000;
+
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct STARTUPINFOW {
+    public int cb;
+    public string lpReserved;
+    public string lpDesktop;
+    public string lpTitle;
+    public int dwX;
+    public int dwY;
+    public int dwXSize;
+    public int dwYSize;
+    public int dwXCountChars;
+    public int dwYCountChars;
+    public int dwFillAttribute;
+    public int dwFlags;
+    public short wShowWindow;
+    public short cbReserved2;
+    public IntPtr lpReserved2;
+    public IntPtr hStdInput;
+    public IntPtr hStdOutput;
+    public IntPtr hStdError;
+  }
+
+  [StructLayout(LayoutKind.Sequential)]
+  struct PROCESS_INFORMATION {
+    public IntPtr hProcess;
+    public IntPtr hThread;
+    public int dwProcessId;
+    public int dwThreadId;
+  }
+
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern bool CreateProcessW(
+    string lpApplicationName,
+    StringBuilder lpCommandLine,
+    IntPtr lpProcessAttributes,
+    IntPtr lpThreadAttributes,
+    bool bInheritHandles,
+    uint dwCreationFlags,
+    IntPtr lpEnvironment,
+    string lpCurrentDirectory,
+    ref STARTUPINFOW lpStartupInfo,
+    out PROCESS_INFORMATION lpProcessInformation
+  );
+
+  [DllImport("kernel32.dll", SetLastError = true)]
+  static extern bool CloseHandle(IntPtr hObject);
+
+  public static int[] Launch(string binary, string commandLine, string[] envEntries) {
+    Array.Sort(envEntries, (a, b) => {
+      int ia = a.IndexOf('=');
+      int ib = b.IndexOf('=');
+      string ka = ia >= 0 ? a.Substring(0, ia) : a;
+      string kb = ib >= 0 ? b.Substring(0, ib) : b;
+      return StringComparer.OrdinalIgnoreCase.Compare(ka, kb);
+    });
+    var sb = new StringBuilder();
+    foreach (string entry in envEntries) {
+      if (!string.IsNullOrEmpty(entry)) {
+        sb.Append(entry);
+        sb.Append('\0');
+      }
+    }
+    if (sb.Length == 0) {
+      sb.Append('\0');
+    }
+    sb.Append('\0');
+    byte[] envBytes = Encoding.Unicode.GetBytes(sb.ToString());
+    IntPtr envPtr = Marshal.AllocHGlobal(envBytes.Length);
+    try {
+      Marshal.Copy(envBytes, 0, envPtr, envBytes.Length);
+      var si = new STARTUPINFOW();
+      si.cb = Marshal.SizeOf(typeof(STARTUPINFOW));
+      PROCESS_INFORMATION pi;
+      var cmd = new StringBuilder(commandLine, commandLine.Length + 16);
+      uint flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB | CREATE_UNICODE_ENVIRONMENT;
+      bool ok = CreateProcessW(binary, cmd, IntPtr.Zero, IntPtr.Zero, false, flags, envPtr, null, ref si, out pi);
+      if (!ok) {
+        return new int[] { 0, Marshal.GetLastWin32Error() };
+      }
+      if (pi.hThread != IntPtr.Zero) CloseHandle(pi.hThread);
+      if (pi.hProcess != IntPtr.Zero) CloseHandle(pi.hProcess);
+      return new int[] { 1, pi.dwProcessId };
+    } finally {
+      Marshal.FreeHGlobal(envPtr);
+    }
+  }
+}
+'@
+$envEntries = [string[]]@($payload.envEntries | Where-Object { $_ -ne $null -and $_ -ne '' })
+$launch = [NodetoolBreakawayLauncher]::Launch([string]$payload.binary, [string]$payload.commandLine, $envEntries)
+if ($launch[0] -eq 1) {
+  Write-JsonOut ([PSCustomObject]@{ ok = $true; method = "breakaway"; pid = [int]$launch[1] })
+  exit 0
+}
+$winErr = [int]$launch[1]
+if ($winErr -ne 5) {
+  Write-JsonOut ([PSCustomObject]@{ ok = $false; method = "breakaway"; errorCode = $winErr; message = "CreateProcessW failed with Win32 error $winErr" })
+  exit 1
+}
+try {
+  $startup = ([wmiclass]"\\.\root\cimv2:Win32_ProcessStartup").CreateInstance()
+  $startup.ShowWindow = 0
+  $wmiEnv = [string[]]@($payload.wmiEnv | Where-Object { $_ -ne $null -and $_ -ne '' })
+  if ($wmiEnv.Count -gt 0) {
+    $startup.EnvironmentVariables = $wmiEnv
+  }
+  $procClass = [wmiclass]"\\.\root\cimv2:Win32_Process"
+  $res = $procClass.Create([string]$payload.commandLine, $null, $startup)
+  if ([int]$res.ReturnValue -eq 0) {
+    Write-JsonOut ([PSCustomObject]@{ ok = $true; method = "wmi"; pid = [int]$res.ProcessId })
+    exit 0
+  }
+  Write-JsonOut ([PSCustomObject]@{ ok = $false; method = "wmi"; errorCode = [int]$res.ReturnValue; message = "Win32_Process.Create returned $($res.ReturnValue)" })
+  exit 1
+} catch {
+  Write-JsonOut ([PSCustomObject]@{ ok = $false; method = "wmi"; errorCode = -1; message = "Win32_Process.Create failed: $($_.Exception.Message)" })
+  exit 1
+}
+`.trim();
+
+function buildWindowsHelperEnv(baseEnv: Readonly<NodeJS.ProcessEnv>): NodeJS.ProcessEnv {
+  const helperEnv: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(baseEnv)) {
+    if (value !== undefined && WINDOWS_HELPER_ENV_KEYS.has(key.toUpperCase())) {
+      helperEnv[key] = value;
+    }
+  }
+  helperEnv.PSModulePath = "";
+  return helperEnv;
+}
+
+function parseWindowsLaunchHelperOutput(stdout: string): WindowsDaemonLaunchResult | null {
+  const cleaned = stdout.replace(/^\uFEFF/, "").trim();
+  if (!cleaned) {
+    return null;
+  }
+  const lines = cleaned
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const candidates = lines.length > 1 ? [cleaned, lines[lines.length - 1]] : [cleaned];
+  for (const candidate of candidates) {
+    try {
+      const parsed: unknown = JSON.parse(candidate);
+      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+        continue;
+      }
+      if (!("ok" in parsed) || typeof parsed.ok !== "boolean") {
+        continue;
+      }
+      if (!("method" in parsed) || (parsed.method !== "breakaway" && parsed.method !== "wmi")) {
+        continue;
+      }
+      const pid = "pid" in parsed && typeof parsed.pid === "number" && Number.isInteger(parsed.pid) ? parsed.pid : undefined;
+      const errorCode =
+        "errorCode" in parsed && typeof parsed.errorCode === "number" && Number.isInteger(parsed.errorCode)
+          ? parsed.errorCode
+          : undefined;
+      const message = "message" in parsed && typeof parsed.message === "string" ? parsed.message : undefined;
+      const result: {
+        ok: boolean;
+        method: "breakaway" | "wmi";
+        pid?: number;
+        errorCode?: number;
+        message?: string;
+      } = {
+        ok: parsed.ok,
+        method: parsed.method
+      };
+      if (pid !== undefined) {
+        result.pid = pid;
+      }
+      if (errorCode !== undefined) {
+        result.errorCode = errorCode;
+      }
+      if (message !== undefined) {
+        result.message = message;
+      }
+      return result;
+    } catch {
+      // Try next line.
+    }
+  }
+  return null;
+}
+
+/**
+ * Execute the Windows `CREATE_BREAKAWAY_FROM_JOB` + WMI fallback launcher helper.
+ * Exported for deterministic unit testing with an injectable `spawnHelper`.
+ */
+export function executeWindowsBreakawayLaunch(
+  request: WindowsDaemonLaunchRequest,
+  options?: {
+    readonly signal?: AbortSignal;
+    readonly baseEnv?: Readonly<NodeJS.ProcessEnv>;
+    readonly spawnHelper?: (
+      command: string,
+      args: readonly string[],
+      env: NodeJS.ProcessEnv
+    ) => WindowsLaunchHelperProcess;
+  }
+): Promise<WindowsDaemonLaunchResult> {
+  return new Promise<WindowsDaemonLaunchResult>((resolvePromise, rejectPromise) => {
+    if (options?.signal?.aborted) {
+      rejectPromise(stopped());
+      return;
+    }
+    const baseEnv = options?.baseEnv ?? process.env;
+    const powershell = windowsSystem32Binary(win32Path.join("WindowsPowerShell", "v1.0", "powershell.exe"), baseEnv);
+    const encodedCommand = Buffer.from(WINDOWS_BREAKAWAY_LAUNCH_PS, "utf16le").toString("base64");
+    const args = ["-NoProfile", "-NonInteractive", "-EncodedCommand", encodedCommand];
+    const helperEnv = buildWindowsHelperEnv(baseEnv);
+    let helper: WindowsLaunchHelperProcess;
+    try {
+      helper = options?.spawnHelper
+        ? options.spawnHelper(powershell, args, helperEnv)
+        : spawn(powershell, args, {
+            windowsHide: true,
+            stdio: ["pipe", "pipe", "pipe"],
+            env: helperEnv
+          });
+    } catch (error) {
+      rejectPromise(
+        new DaemonError(
+          ClientErrorCode.startFailed,
+          `cannot start Windows breakaway launcher: ${(error as Error).message}`
+        )
+      );
+      return;
+    }
+
+    let settled = false;
+    let stdout = "";
+    let stderr = "";
+
+    const cleanup = (): void => {
+      options?.signal?.removeEventListener("abort", onAbort);
+      helper.removeListener("error", onError);
+      helper.removeListener("close", onClose);
+    };
+
+    const finish = (outcome: WindowsDaemonLaunchResult | DaemonError): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      if (outcome instanceof DaemonError) {
+        try {
+          helper.kill();
+        } catch {
+          // Helper already exited.
+        }
+        rejectPromise(outcome);
+      } else {
+        resolvePromise(outcome);
+      }
+    };
+
+    const onAbort = (): void => finish(stopped());
+    options?.signal?.addEventListener("abort", onAbort, { once: true });
+
+    const onError = (error: NodeJS.ErrnoException): void => {
+      finish(
+        new DaemonError(
+          ClientErrorCode.startFailed,
+          `cannot start Windows breakaway launcher: ${error.message}`
+        )
+      );
+    };
+
+    const onClose = (): void => {
+      const parsed = parseWindowsLaunchHelperOutput(stdout);
+      if (parsed !== null) {
+        finish(parsed);
+        return;
+      }
+      const detail = stderr.trim() || stdout.trim() || "no structured launcher output";
+      finish(
+        new DaemonError(
+          ClientErrorCode.startFailed,
+          `Windows breakaway launcher failed for ${request.binary}: ${detail}`
+        )
+      );
+    };
+
+    helper.stdout.setEncoding("utf8");
+    helper.stdout.on("data", (chunk: string) => {
+      stdout += chunk;
+    });
+    helper.stderr.setEncoding("utf8");
+    helper.stderr.on("data", (chunk: string) => {
+      stderr += chunk;
+    });
+    helper.stdin.on("error", () => undefined);
+    helper.once("error", onError);
+    helper.once("close", onClose);
+
+    const envEntries = Object.entries(request.env).map(([key, value]) => `${key}=${value}`);
+    const payload = JSON.stringify({
+      binary: request.binary,
+      commandLine: request.commandLine,
+      envEntries,
+      wmiEnv: request.wmiEnv
+    });
+    helper.stdin.end(payload, "utf8");
+  });
+}
+
+function buildWindowsCommandLine(
+  binary: string,
+  database: string,
+  token: string,
+  extra: readonly string[]
+): string {
+  const parts = [
+    quoteWindowsArgument(binary),
+    "serve",
+    "--database",
+    quoteWindowsArgument(database),
+    "--status",
+    token,
+    ...extra.map((arg) => quoteWindowsArgument(arg))
+  ];
+  return parts.join(" ");
+}
+
+function toStringRecord(env: Readonly<NodeJS.ProcessEnv>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(env)) {
+    if (value !== undefined) {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
+function isWindowsNotFoundResult(result: WindowsDaemonLaunchResult): boolean {
+  if (result.method === "breakaway") {
+    return result.errorCode === 2 || result.errorCode === 3;
+  }
+  return result.errorCode === 9;
+}
+
 function launchDaemonWindows(
   binary: string,
   database: string,
   extra: readonly string[],
   deadline: number,
   signal?: AbortSignal,
-  options?: Omit<DaemonLaunchEnvOptions, "daemonPath">
+  options?: Omit<DaemonLaunchOptions, "daemonPath">
 ): Promise<LaunchResult | null> {
   return new Promise((resolvePromise, rejectPromise) => {
     if (signal?.aborted) {
       rejectPromise(stopped());
       return;
     }
-    const pathProblem = validateLaunchBinaryPath(binary);
+    const pathProblem = validateLaunchBinaryPath(binary, "win32", options);
     if (pathProblem !== null) {
       rejectPromise(pathProblem);
       return;
     }
-    const childEnv = daemonLaunchEnv(extra, { ...options, daemonPath: binary });
+    const baseEnv = options?.env ?? process.env;
+    const childEnv = daemonLaunchEnv(extra, { ...options, env: baseEnv, platform: "win32", daemonPath: binary });
+    const filteredRecord = toStringRecord(childEnv);
+    const wmiEnv = buildWindowsWmiDaemonEnv(childEnv);
     const token = randomBytes(16).toString("hex");
-    const pipePath = `${STATUS_PIPE_PREFIX}${token}`;
+    const pipePath = `${options?.statusPipePrefix ?? STATUS_PIPE_PREFIX}${token}`;
+    const commandLine = buildWindowsCommandLine(binary, database, token, extra);
+    const checkGone = options?.isProcessGone ?? processGone;
     let text = "";
     let settled = false;
     let connected = false;
     let statusSocket: Socket | null = null;
-    let childProcess: ReturnType<typeof spawn> | null = null;
     let server: Server | null = null;
     let exitTimer: NodeJS.Timeout | undefined;
+    let pidWatchTimer: NodeJS.Timeout | undefined;
+    const launcherAbort = new AbortController();
 
     const timer = setTimeout(
       () => finish(new DaemonError(ClientErrorCode.startFailed, "the daemon did not report its start in time", { subject: "start_timeout" }, true)),
@@ -813,10 +1414,13 @@ function launchDaemonWindows(
       settled = true;
       clearTimeout(timer);
       clearTimeout(exitTimer);
+      if (pidWatchTimer !== undefined) {
+        clearInterval(pidWatchTimer);
+      }
       signal?.removeEventListener("abort", onAbort);
+      launcherAbort.abort();
       statusSocket?.destroy();
       server?.close();
-      childProcess?.unref();
       if (outcome instanceof DaemonError) {
         rejectPromise(outcome);
       } else {
@@ -832,6 +1436,10 @@ function launchDaemonWindows(
       connected = true;
       clearTimeout(exitTimer);
       exitTimer = undefined;
+      if (pidWatchTimer !== undefined) {
+        clearInterval(pidWatchTimer);
+        pidWatchTimer = undefined;
+      }
       statusSocket = socket;
       socket.setEncoding("utf8");
       socket.on("data", (chunk: string) => {
@@ -856,31 +1464,68 @@ function launchDaemonWindows(
       if (settled) {
         return;
       }
-      childProcess = spawn(binary, ["serve", "--database", database, "--status", token, ...extra], {
-        detached: true,
-        windowsHide: true,
-        env: childEnv,
-        stdio: "ignore"
-      });
-      childProcess.once("error", (error: NodeJS.ErrnoException) => {
-        const missing = error.code === "ENOENT" || error.code === "EACCES";
-        finish(
-          new DaemonError(
-            missing ? ClientErrorCode.daemonNotFound : ClientErrorCode.startFailed,
-            `cannot start ${binary}: ${error.message}`
-          )
-        );
-      });
-      childProcess.once("exit", () => {
-        if (!connected && !settled) {
-          const graceMs = Math.min(WINDOWS_EXIT_ACCEPT_GRACE_MS, Math.max(0, deadline - performance.now()));
-          exitTimer = setTimeout(() => {
-            if (!connected && !settled) {
-              finish(parseLaunchLine(text));
-            }
-          }, graceMs);
+      const launchImpl: WindowsDaemonLauncher =
+        options?.launchWindows ??
+        ((req, sig) => executeWindowsBreakawayLaunch(req, { signal: sig, baseEnv }));
+
+      void launchImpl(
+        {
+          binary,
+          commandLine,
+          env: filteredRecord,
+          wmiEnv
+        },
+        launcherAbort.signal
+      ).then(
+        (launchOutcome) => {
+          if (settled) {
+            return;
+          }
+          if (!launchOutcome.ok) {
+            finish(
+              new DaemonError(
+                isWindowsNotFoundResult(launchOutcome) ? ClientErrorCode.daemonNotFound : ClientErrorCode.startFailed,
+                `cannot start ${binary}: ${launchOutcome.message ?? `error ${String(launchOutcome.errorCode ?? "unknown")}`}`
+              )
+            );
+            return;
+          }
+          const pid = launchOutcome.pid ?? 0;
+          if (!connected && pid > 0) {
+            pidWatchTimer = setInterval(() => {
+              if (!connected && !settled && checkGone(pid)) {
+                if (pidWatchTimer !== undefined) {
+                  clearInterval(pidWatchTimer);
+                  pidWatchTimer = undefined;
+                }
+                const graceMs = Math.min(WINDOWS_EXIT_ACCEPT_GRACE_MS, Math.max(0, deadline - performance.now()));
+                exitTimer = setTimeout(() => {
+                  if (!connected && !settled) {
+                    finish(parseLaunchLine(text));
+                  }
+                }, graceMs);
+                exitTimer.unref?.();
+              }
+            }, 100);
+            pidWatchTimer.unref?.();
+          }
+        },
+        (error: unknown) => {
+          if (settled) {
+            return;
+          }
+          if (error instanceof DaemonError) {
+            finish(error);
+            return;
+          }
+          finish(
+            new DaemonError(
+              ClientErrorCode.startFailed,
+              `cannot start ${binary}: ${error instanceof Error ? error.message : String(error)}`
+            )
+          );
         }
-      });
+      );
     });
   });
 }
@@ -898,9 +1543,10 @@ export function launchDaemon(
   extra: readonly string[],
   deadline: number,
   signal?: AbortSignal,
-  options?: Omit<DaemonLaunchEnvOptions, "daemonPath">
+  options?: Omit<DaemonLaunchOptions, "daemonPath">
 ): Promise<LaunchResult | null> {
-  if (process.platform === "win32") {
+  const platform = options?.platform ?? process.platform;
+  if (platform === "win32") {
     return launchDaemonWindows(binary, database, extra, deadline, signal, options);
   }
   return new Promise((resolvePromise, rejectPromise) => {
@@ -908,7 +1554,7 @@ export function launchDaemon(
       rejectPromise(stopped());
       return;
     }
-    const pathProblem = validateLaunchBinaryPath(binary);
+    const pathProblem = validateLaunchBinaryPath(binary, platform, options);
     if (pathProblem !== null) {
       rejectPromise(pathProblem);
       return;

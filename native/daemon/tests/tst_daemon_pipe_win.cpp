@@ -6,6 +6,9 @@
 #include "start.h"
 
 #include <aclapi.h>
+#include <algorithm>
+#include <cctype>
+#include <cwchar>
 
 using namespace dt;
 using transport::win::Win;
@@ -322,9 +325,237 @@ void projectFileSave() {
     finish(f);
 }
 
+// Fake daemon binary entrypoint for Windows env probe: writes process environment
+// to the JSON file path passed via `--env-out <path>` and replies `busy` on status pipe.
+int envProbeDaemonMain(const std::vector<std::string>& args) {
+    fs::path outPath;
+    std::string token;
+    for (std::size_t i = 0; i + 1 < args.size(); ++i) {
+        if (args[i] == "--env-out") outPath = wire::pathFromUtf8(args[i + 1]);
+        else if (args[i] == "--status") token = args[i + 1];
+    }
+    if (!outPath.empty()) {
+        Json observed = Json::object();
+        const LPWCH raw = GetEnvironmentStringsW();
+        if (raw != nullptr) {
+            for (const wchar_t* cur = raw; *cur != L'\0'; cur += std::wcslen(cur) + 1) {
+                const std::wstring_view entry(cur);
+                const std::size_t eq = entry.find(L'=');
+                if (eq == std::wstring_view::npos || eq == 0) continue;
+                std::string key = wire::pathUtf8(fs::path(std::wstring(entry.substr(0, eq))));
+                std::transform(key.begin(), key.end(), key.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+                observed[key] = wire::pathUtf8(fs::path(std::wstring(entry.substr(eq + 1))));
+            }
+            (void)FreeEnvironmentStringsW(raw);
+        }
+        std::ofstream out(outPath, std::ios::binary | std::ios::trunc);
+        out << observed.dump();
+    }
+    if (!token.empty()) {
+        const std::wstring pipeName = fs::path(R"(\\.\pipe\nodetool-daemon-status-)" + token).wstring();
+        const Win pipe(CreateFileW(pipeName.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr));
+        if (pipe.valid()) {
+            const std::string line = R"({"result":"busy","holder":"win-env-probe","pid":1})" "\n";
+            DWORD written = 0;
+            (void)WriteFile(pipe.get(), line.data(), static_cast<DWORD>(line.size()), &written, nullptr);
+        }
+    }
+    return 0;
+}
+
+fs::path stageWindowsEnvProbeBinary(const fs::path& probeDir) {
+    fs::create_directories(probeDir / "modules");
+    const fs::path probeExe = probeDir / "nodetool-daemon.exe";
+    fs::copy_file(transport::selfExecutable(), probeExe, fs::copy_options::overwrite_existing);
+    {
+        std::ofstream(probeDir / "modules" / "descriptors.json", std::ios::binary | std::ios::trunc) << "{}";
+        std::ofstream(probeDir / "modules" / "migrate.bin", std::ios::binary | std::ios::trunc) << "";
+        std::ofstream(probeDir / "nodetool-migrate.exe", std::ios::binary | std::ios::trunc) << "@exit /b 0\r\n";
+    }
+    return probeExe;
+}
+
+// Verifies unified production + dev-loader cold-start daemon environment filtering
+// (D3 / F16 / OP-ARCH-14 / ASTRA-10 / ASTRA2-18) on BOTH Windows launch paths: direct
+// CREATE_BREAKAWAY_FROM_JOB and WMI Win32_Process.Create fallback inside a
+// kill-on-close Job Object.
+void coldStartEnvFiltering() {
+    const fs::path dir = freshDir("pipe-cold-env");
+    const fs::path db = dir / "nodetool.sqlite3";
+    const fs::path probeExe = stageWindowsEnvProbeBinary(dir / "probe-install");
+
+    struct EnvGuard {
+        std::vector<std::pair<std::string, std::optional<std::string>>> saved;
+        ~EnvGuard() {
+            for (auto it = saved.rbegin(); it != saved.rend(); ++it) {
+                if (it->second.has_value()) setEnv(it->first.c_str(), *it->second);
+                else unsetEnv(it->first.c_str());
+            }
+        }
+        void record(const char* name) {
+            const char* prev = std::getenv(name);  // NOLINT(concurrency-mt-unsafe): test thread
+            saved.emplace_back(name, prev != nullptr ? std::optional<std::string>(prev) : std::nullopt);
+        }
+        void put(const char* name, const std::string& val) {
+            record(name);
+            setEnv(name, val);
+        }
+        void clear(const char* name) {
+            record(name);
+            unsetEnv(name);
+        }
+    };
+
+    const auto runDirectProbe = [&](const std::string& label, bool allowDevEnv) -> Json {
+        EnvGuard guard;
+        if (allowDevEnv) guard.put("NODETOOL_DAEMON_ALLOW_DEV_ENV", "1");
+        else guard.clear("NODETOOL_DAEMON_ALLOW_DEV_ENV");
+        guard.put("SECRETS_MASTER_KEY", "win-preserved-master-key");
+        guard.put("PROJECTS_DIR", "C:\\nodetool-test-projects");
+        guard.put("NODETOOL_DISABLE_TRIGGERS", "1");
+        guard.put("NODETOOL_GRAPH_RUNNER_PATH", "C:\\Opt\\NodeTool\\nodetool-graph-runner.exe");
+        guard.put("NODETOOL_GUEST_BUNDLE", "\\\\server\\share\\guest.bin");
+        guard.put("NODETOOL_SCHEDULER_PATH", ".\\relative-scheduler.exe");
+        guard.put("NODETOOL_FFMPEG_PATH", " C:\\Opt\\NodeTool\\ffmpeg.exe");
+        guard.put("NT_SIDECAR_SCRIPT", "C:\\Opt\\NodeTool\\sidecar.mjs ");
+        guard.put("LD_LIBRARY_PATH", "C:\\dev\\libs");
+        guard.put("ASAN_OPTIONS", "detect_leaks=0");
+        guard.put("NODETOOL_DAEMON_TEST_CUSTOM", "win-dev-hook");
+        guard.put("NODETOOL_SIDECAR_TOKEN", "win-stripped-sidecar-token");
+        guard.put("NODETOOL_SIDECAR_URL", "http://127.0.0.1:41234");
+        guard.put("NODETOOL_SIDECAR_EXTRA", "win-stripped-sidecar-extra");
+        guard.put("OPENAI_API_KEY", "sk-win-stripped-openai");
+
+        const fs::path envOut = dir / ("direct-" + label + "-env.json");
+        ConnectOptions o = options(db);
+        o.startOnDemand = true;
+        o.daemonPath = probeExe;
+        o.daemonArgs = {"--env-probe-daemon", "--env-out", wire::pathUtf8(envOut)};
+        o.maxLaunches = 1;
+        (void)Client::connect(o);
+        return Json::parse(readFile(envOut));
+    };
+
+    // 1. Direct CREATE_BREAKAWAY_FROM_JOB path in default production mode
+    {
+        const Json observed = runDirectProbe("prod", false);
+        require(observed.value("SECRETS_MASTER_KEY", std::string()) == "win-preserved-master-key",
+                "Windows direct breakaway (prod) must preserve SECRETS_MASTER_KEY");
+        require(observed.value("PROJECTS_DIR", std::string()) == "C:\\nodetool-test-projects",
+                "Windows direct breakaway (prod) must preserve PROJECTS_DIR");
+        require(observed.value("NODETOOL_DISABLE_TRIGGERS", std::string()) == "1",
+                "Windows direct breakaway (prod) must preserve NODETOOL_DISABLE_TRIGGERS");
+        require(observed.value("NODETOOL_GRAPH_RUNNER_PATH", std::string()) ==
+                    "C:\\Opt\\NodeTool\\nodetool-graph-runner.exe",
+                "Windows direct breakaway (prod) must preserve absolute NODETOOL_GRAPH_RUNNER_PATH");
+        require(observed.value("NODETOOL_GUEST_BUNDLE", std::string()) == "\\\\server\\share\\guest.bin",
+                "Windows direct breakaway (prod) must preserve UNC NODETOOL_GUEST_BUNDLE");
+        require(!observed.contains("NODETOOL_SCHEDULER_PATH"),
+                "Windows direct breakaway (prod) must drop relative NODETOOL_SCHEDULER_PATH");
+        require(!observed.contains("NODETOOL_FFMPEG_PATH") && !observed.contains("NT_SIDECAR_SCRIPT"),
+                "Windows direct breakaway (prod) must drop whitespace-padded runtime path overrides (ASTRA2-18)");
+        require(!observed.contains("LD_LIBRARY_PATH") && !observed.contains("ASAN_OPTIONS") &&
+                    !observed.contains("NODETOOL_DAEMON_TEST_CUSTOM"),
+                "Windows direct breakaway (prod) must gate dev/loader/sanitizer/test vars");
+        require(!observed.contains("NODETOOL_SIDECAR_TOKEN") && !observed.contains("NODETOOL_SIDECAR_URL") &&
+                    !observed.contains("NODETOOL_SIDECAR_EXTRA") && !observed.contains("OPENAI_API_KEY"),
+                "Windows direct breakaway (prod) must strip NODETOOL_SIDECAR_* and OPENAI_API_KEY");
+    }
+
+    // 2. Direct CREATE_BREAKAWAY_FROM_JOB path in explicit dev-loader mode
+    {
+        const Json observed = runDirectProbe("dev", true);
+        require(observed.value("LD_LIBRARY_PATH", std::string()) == "C:\\dev\\libs" &&
+                    observed.value("ASAN_OPTIONS", std::string()) == "detect_leaks=0" &&
+                    observed.value("NODETOOL_DAEMON_TEST_CUSTOM", std::string()) == "win-dev-hook",
+                "Windows direct breakaway (dev) must forward gated dev/loader/sanitizer/test vars");
+        require(!observed.contains("NODETOOL_SCHEDULER_PATH") && !observed.contains("NODETOOL_FFMPEG_PATH") &&
+                    !observed.contains("NT_SIDECAR_SCRIPT"),
+                "Windows direct breakaway (dev) must still drop relative and whitespace-padded path overrides");
+        require(!observed.contains("NODETOOL_SIDECAR_TOKEN") && !observed.contains("OPENAI_API_KEY"),
+                "Windows direct breakaway (dev) must still strip NODETOOL_SIDECAR_* and OPENAI_API_KEY");
+    }
+
+    // 3. WMI fallback path inside a kill-on-close Job Object that forbids breakaway
+    {
+        EnvGuard guard;
+        guard.clear("NODETOOL_DAEMON_ALLOW_DEV_ENV");
+        guard.put("SECRETS_MASTER_KEY", "win-preserved-master-key");
+        guard.put("PROJECTS_DIR", "C:\\nodetool-test-projects");
+        guard.put("NODETOOL_GRAPH_RUNNER_PATH", "C:\\Opt\\NodeTool\\nodetool-graph-runner.exe");
+        guard.put("NODETOOL_SCHEDULER_PATH", " C:\\Opt\\NodeTool\\nodetool-scheduler.exe");
+        guard.put("NODETOOL_GUEST_BUNDLE", "\\\\server\\share\\guest.bin ");
+        guard.put("ASAN_OPTIONS", "detect_leaks=0");
+        guard.put("NODETOOL_SIDECAR_TOKEN", "win-stripped-sidecar-token");
+        guard.put("NODETOOL_SIDECAR_URL", "http://127.0.0.1:41234");
+        guard.put("NODETOOL_SIDECAR_EXTRA", "win-stripped-sidecar-extra");
+        guard.put("OPENAI_API_KEY", "sk-win-stripped-openai");
+
+        const fs::path envOut = dir / "wmi-env.json";
+        Win job(CreateJobObjectW(nullptr, nullptr));
+        require(job.valid(), "CreateJobObjectW");
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        require(SetInformationJobObject(job.get(), JobObjectExtendedLimitInformation, &limits, sizeof(limits)) != 0,
+                "SetInformationJobObject");
+
+        STARTUPINFOW startup{};
+        startup.cb = sizeof(startup);
+        std::wstring cmd = transport::win::quoteArgument(transport::selfExecutable().wstring()) +
+                           L" --env-probe-launcher " + transport::win::quoteArgument(db.wstring()) + L" " +
+                           transport::win::quoteArgument(envOut.wstring()) + L" " +
+                           transport::win::quoteArgument(probeExe.wstring());
+        PROCESS_INFORMATION started{};
+        require(CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_SUSPENDED, nullptr, nullptr,
+                               &startup, &started) != 0,
+                "start WMI env probe launcher");
+        const Win launcher(started.hProcess);
+        const Win thread(started.hThread);
+        require(AssignProcessToJobObject(job.get(), launcher.get()) != 0, "assign launcher to job");
+        (void)ResumeThread(thread.get());
+        require(WaitForSingleObject(launcher.get(), 30000) == WAIT_OBJECT_0, "WMI env probe launcher exited");
+        const Json observed = Json::parse(readFile(envOut));
+        require(observed.value("SECRETS_MASTER_KEY", std::string()) == "win-preserved-master-key",
+                "Windows WMI fallback must preserve SECRETS_MASTER_KEY");
+        require(observed.value("PROJECTS_DIR", std::string()) == "C:\\nodetool-test-projects",
+                "Windows WMI fallback must preserve PROJECTS_DIR");
+        require(observed.value("NODETOOL_GRAPH_RUNNER_PATH", std::string()) ==
+                    "C:\\Opt\\NodeTool\\nodetool-graph-runner.exe",
+                "Windows WMI fallback must preserve absolute NODETOOL_GRAPH_RUNNER_PATH");
+        require(!observed.contains("NODETOOL_SCHEDULER_PATH") && !observed.contains("NODETOOL_GUEST_BUNDLE"),
+                "Windows WMI fallback must drop whitespace-padded runtime overrides (ASTRA2-18)");
+        require(!observed.contains("ASAN_OPTIONS"),
+                "Windows WMI fallback must not forward ASAN_OPTIONS");
+        require(!observed.contains("NODETOOL_SIDECAR_TOKEN") && !observed.contains("NODETOOL_SIDECAR_URL") &&
+                    !observed.contains("NODETOOL_SIDECAR_EXTRA") && !observed.contains("OPENAI_API_KEY"),
+                "Windows WMI fallback must strip NODETOOL_SIDECAR_* and OPENAI_API_KEY");
+    }
+
+    fs::remove_all(dir);
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
+    if (argc >= 2 && std::string(argv[1]) == "serve") {
+        transport::useUtf8Paths();
+        const auto all = transport::utf8Arguments(argc, argv);
+        if (std::find(all.begin(), all.end(), "--env-probe-daemon") != all.end()) {
+            return envProbeDaemonMain(all);
+        }
+    }
+    if (argc == 5 && std::string(argv[1]) == "--env-probe-launcher") {
+        transport::useUtf8Paths();
+        const auto all = transport::utf8Arguments(argc, argv);
+        ConnectOptions o = options(wire::pathFromUtf8(all.at(2)));
+        o.startOnDemand = true;
+        o.daemonPath = wire::pathFromUtf8(all.at(4));
+        o.daemonArgs = {"--env-probe-daemon", "--env-out", all.at(3)};
+        o.maxLaunches = 1;
+        (void)Client::connect(o);
+        return 0;
+    }
     if (argc == 3 && std::string(argv[1]) == "--launcher") {
         transport::useUtf8Paths();
         const auto all = transport::utf8Arguments(argc, argv);
@@ -334,7 +565,8 @@ int main(int argc, char** argv) try {
                                  {"remote-client-rejected", remoteClientRejected}, {"other-owner-refused", otherOwnerRefused},
                                  {"pipe-busy-waits", pipeBusyWaits}, {"record-replaced-under-reader", recordReplacedUnderReader},
                                  {"job-survives", jobSurvives}, {"disconnect-during-transfer", disconnectDuringTransfer},
-                                 {"two-spellings", twoSpellings}, {"project-file-save", projectFileSave}});
+                                 {"two-spellings", twoSpellings}, {"project-file-save", projectFileSave},
+                                 {"cold-start-env-filtering", coldStartEnvFiltering}});
 } catch (...) {
     return EXIT_FAILURE;
 }

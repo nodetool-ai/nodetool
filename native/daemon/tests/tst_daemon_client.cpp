@@ -17,9 +17,16 @@
 #include <future>
 
 #if !defined(_WIN32)
+#if defined(__APPLE__)
+#include <crt_externs.h>
+#endif
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
+#include <unistd.h>
+#if !defined(__APPLE__)
+extern char** environ;
+#endif
 #endif
 
 using namespace dt;
@@ -4088,23 +4095,51 @@ void wave4Pass2Fixes() {
         finish(f);
     }
 
-    // 3. T13-1 (C): Newer incompatible daemon rejects `retire` with `Goodbye(Incompatible)` ->
-    //    client returns `Errc::Unsupported` without launching.
+    // 3. T13-1 (C): Incompatible daemon handling (F17 / SOL-13):
+    //    (C1) Unknown-version or newer incompatible daemon sends zero `retire` frames -> `Errc::Unsupported`.
+    //    (C2) Known-older incompatible daemon that refuses `retire` with `Goodbye(Incompatible)` -> `Errc::Unsupported`.
     {
+        for (const Json& data : {Json(nullptr), Json{{"daemonVersion", "0.9.0"}}}) {
+            const fs::path dir = freshDir("client-t13-1-no-retire");
+            const fs::path db = dir / "nodetool.sqlite3";
+            FakeDaemon fake(db, {
+                                    [data](FakeSession& session) {
+                                        (void)need(session.read(), "T13-1(C1) hello");
+                                        const wire::Goodbye bye{
+                                            std::nullopt,
+                                            wire::WireError::make(wire::ErrorCode::Incompatible, "requires wire v3",
+                                                                  data)};
+                                        session.sendBytes(
+                                            FakeSession::encode(wire::FrameType::Goodbye, wire::toJson(bye)));
+                                        session.close();
+                                    },
+                                });
+            ConnectOptions o = options(db);
+            o.startOnDemand = true;
+            o.daemonVersion = "0.2.1";
+            const auto refused = Client::connect(o);
+            require(!refused && refused.error().code == Errc::Unsupported,
+                    "T13-1(C1) unknown/newer incompatible fails with Unsupported without retire");
+            const FakeOutcome fakeOut = fake.finish();
+            require(fakeOut.failure.empty(), "T13-1(C1) fake daemon failed: " + fakeOut.failure);
+            fs::remove_all(dir);
+        }
+
         const fs::path dir = freshDir("client-t13-1-reject");
         const fs::path db = dir / "nodetool.sqlite3";
         FakeDaemon fake(db, {
                                 [](FakeSession& session) {
-                                    (void)need(session.read(), "T13-1(C) hello");
-                                    const wire::Goodbye bye{std::nullopt,
-                                                            wire::WireError::make(wire::ErrorCode::Incompatible,
-                                                                                  "requires wire v3")};
+                                    (void)need(session.read(), "T13-1(C2) hello");
+                                    const wire::Goodbye bye{
+                                        std::nullopt,
+                                        wire::WireError::make(wire::ErrorCode::Incompatible, "requires wire v1",
+                                                              {{"daemonVersion", "0.1.0"}})};
                                     session.sendBytes(FakeSession::encode(wire::FrameType::Goodbye, wire::toJson(bye)));
                                     session.close();
                                 },
                                 [](FakeSession& session) {
-                                    const wire::Frame frame = need(session.read(), "T13-1(C) retire");
-                                    require(frame.type == wire::FrameType::Retire, "T13-1(C) expects retire");
+                                    const wire::Frame frame = need(session.read(), "T13-1(C2) retire");
+                                    require(frame.type == wire::FrameType::Retire, "T13-1(C2) expects retire");
                                     const wire::Goodbye reject{std::nullopt,
                                                                wire::WireError::make(wire::ErrorCode::Incompatible,
                                                                                      "successorVersion is not newer",
@@ -4119,9 +4154,9 @@ void wave4Pass2Fixes() {
         o.daemonVersion = "0.2.1";
         const auto refused = Client::connect(o);
         require(!refused && refused.error().code == Errc::Unsupported,
-                "T13-1(C) rejected retire fails with Unsupported");
+                "T13-1(C2) rejected retire fails with Unsupported");
         const FakeOutcome fakeOut = fake.finish();
-        require(fakeOut.failure.empty(), "T13-1(C) fake daemon failed: " + fakeOut.failure);
+        require(fakeOut.failure.empty(), "T13-1(C2) fake daemon failed: " + fakeOut.failure);
         fs::remove_all(dir);
     }
 
@@ -4270,6 +4305,15 @@ void wave4Pass2Fixes() {
         }
         fs::permissions(wrapper, fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec |
                                      fs::perms::others_read | fs::perms::others_exec);
+        fs::create_directories(workDir / "modules");
+        {
+            std::ofstream(workDir / "modules" / "descriptors.json", std::ios::binary | std::ios::trunc) << "{}";
+            std::ofstream(workDir / "modules" / "migrate.bin", std::ios::binary | std::ios::trunc) << "";
+            std::ofstream(workDir / "nodetool-migrate", std::ios::binary | std::ios::trunc) << "#!/bin/sh\nexit 0\n";
+        }
+        fs::permissions(workDir / "nodetool-migrate",
+                        fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec |
+                            fs::perms::others_read | fs::perms::others_exec);
 
         std::atomic<bool> sawRetire{false};
         std::atomic<bool> abortWatch{false};
@@ -5019,9 +5063,746 @@ void messageCreateGateHardening() {
     finish(f);
 }
 
+void stageFakeDaemonCompanions(const fs::path& binaryPath) {
+    const fs::path dir = binaryPath.parent_path();
+    fs::create_directories(dir / "modules");
+    {
+        std::ofstream(dir / "modules" / "descriptors.json", std::ios::binary | std::ios::trunc) << "{}";
+        std::ofstream(dir / "modules" / "migrate.bin", std::ios::binary | std::ios::trunc) << "";
+    }
+#if defined(_WIN32)
+    const fs::path migrateExe = dir / "nodetool-migrate.exe";
+    {
+        std::ofstream(migrateExe, std::ios::binary | std::ios::trunc) << "@exit /b 0\r\n";
+    }
+#else
+    const fs::path migrateExe = dir / "nodetool-migrate";
+    {
+        std::ofstream(migrateExe, std::ios::binary | std::ios::trunc) << "#!/bin/sh\nexit 0\n";
+    }
+    fs::permissions(migrateExe, fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec |
+                                    fs::perms::others_read | fs::perms::others_exec);
+#endif
+}
+
+#if !defined(_WIN32)
+// Self-exec probe daemon entrypoint for POSIX cold-start env parity tests.
+// Avoids /bin/sh so macOS SIP cannot strip DYLD_* variables between execve
+// and reading the child's inherited environment.
+int envProbeDaemonMain(int argc, char** argv) {
+    fs::path outPath;
+    int statusFd = -1;
+    for (int i = 1; i + 1 < argc; ++i) {
+        const std::string arg(argv[i]);
+        if (arg == "--env-out") outPath = fs::path(argv[i + 1]);
+        else if (arg == "--status") statusFd = std::atoi(argv[i + 1]);
+    }
+    if (!outPath.empty()) {
+        Json observed = Json::object();
+#if defined(__APPLE__)
+        char* const* env = *_NSGetEnviron();
+#else
+        char* const* env = environ;
+#endif
+        if (env != nullptr) {
+            for (char* const* p = env; *p != nullptr; ++p) {
+                const std::string_view entry(*p);
+                const std::size_t eq = entry.find('=');
+                if (eq == std::string_view::npos || eq == 0) continue;
+                observed[std::string(entry.substr(0, eq))] = std::string(entry.substr(eq + 1));
+            }
+        }
+        std::ofstream out(outPath, std::ios::binary | std::ios::trunc);
+        out << observed.dump();
+    }
+    if (statusFd >= 0) {
+        const std::string line = R"({"result":"busy","holder":"env-probe","pid":1})" "\n";
+        (void)::write(statusFd, line.data(), line.size());
+    }
+    return 0;
+}
+#endif
+
+// ASTRA2-6: Native C++ successor validation before retirement and launch.
+// Verifies that missing binaries, directories, non-executable files, missing
+// migration companion assets, relative overrides (even with CWD decoy), and
+// whitespace-padded overrides send 0 `retire` frames on BOTH compatible-older
+// and incompatible-older daemons and fail closed on cold start.
+void nativeSuccessorValidation() {
+    const fs::path root = freshDir("client-astra2-6-successor");
+
+    // Create a complete valid successor installation for decoy & partial-asset tests.
+    const fs::path validDir = root / "valid";
+    fs::create_directories(validDir);
+#if defined(_WIN32)
+    const std::string exeName = "nodetool-daemon.exe";
+#else
+    const std::string exeName = "nodetool-daemon";
+#endif
+    const fs::path validBin = validDir / exeName;
+    {
+        std::ofstream(validBin, std::ios::binary | std::ios::trunc) << "#!/bin/sh\nexit 0\n";
+    }
+#if !defined(_WIN32)
+    fs::permissions(validBin, fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec |
+                                  fs::perms::others_read | fs::perms::others_exec);
+#endif
+    stageFakeDaemonCompanions(validBin);
+
+    const auto makeIncompleteDir = [&](const std::string& tag, bool createBinary, bool execBinary,
+                                       bool createDescriptors, bool createMigrateBin, bool createMigrateExe,
+                                       bool execMigrateExe) -> fs::path {
+        const fs::path sub = root / tag;
+        fs::create_directories(sub / "modules");
+        const fs::path bin = sub / exeName;
+        if (createBinary) {
+            std::ofstream(bin, std::ios::binary | std::ios::trunc) << "#!/bin/sh\nexit 0\n";
+#if !defined(_WIN32)
+            fs::permissions(bin, execBinary
+                                     ? (fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec)
+                                     : (fs::perms::owner_read | fs::perms::owner_write));
+#else
+            (void)execBinary;
+#endif
+        }
+        if (createDescriptors) {
+            std::ofstream(sub / "modules" / "descriptors.json", std::ios::binary | std::ios::trunc) << "{}";
+        }
+        if (createMigrateBin) {
+            std::ofstream(sub / "modules" / "migrate.bin", std::ios::binary | std::ios::trunc) << "";
+        }
+        if (createMigrateExe) {
+#if defined(_WIN32)
+            const fs::path mig = sub / "nodetool-migrate.exe";
+            std::ofstream(mig, std::ios::binary | std::ios::trunc) << "@exit /b 0\r\n";
+            (void)execMigrateExe;
+#else
+            const fs::path mig = sub / "nodetool-migrate";
+            std::ofstream(mig, std::ios::binary | std::ios::trunc) << "#!/bin/sh\nexit 0\n";
+            fs::permissions(mig, execMigrateExe
+                                     ? (fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec)
+                                     : (fs::perms::owner_read | fs::perms::owner_write));
+#endif
+        }
+        return bin;
+    };
+
+    const fs::path dirTarget = root / "directory-as-binary";
+    fs::create_directories(dirTarget);
+
+    struct BadSuccessorCase {
+        std::string label;
+        fs::path path;
+        bool useEnv = false;
+    };
+
+    std::vector<BadSuccessorCase> cases{
+        {"missing-binary", root / "does-not-exist" / exeName, false},
+        {"directory-path", dirTarget, false},
+        {"missing-descriptors", makeIncompleteDir("no-desc", true, true, false, true, true, true), false},
+        {"missing-migrate-bin", makeIncompleteDir("no-mig-bin", true, true, true, false, true, true), false},
+        {"missing-migrate-exe", makeIncompleteDir("no-mig-exe", true, true, true, true, false, false), false},
+        {"relative-dot-slash", fs::path("./" + exeName), false},
+        {"relative-bare", fs::path(exeName), false},
+        {"leading-whitespace", wire::pathFromUtf8(" " + wire::pathUtf8(validBin)), false},
+        {"trailing-whitespace", wire::pathFromUtf8(wire::pathUtf8(validBin) + " "), false},
+        {"env-relative-override", fs::path("./" + exeName), true},
+        {"env-missing-migrate-bin", makeIncompleteDir("env-no-mig", true, true, true, false, true, true), true},
+        {"env-whitespace-override", wire::pathFromUtf8(" " + wire::pathUtf8(validBin)), true},
+    };
+#if !defined(_WIN32)
+    cases.push_back({"non-executable-daemon", makeIncompleteDir("nonexec-daemon", true, false, true, true, true, true), false});
+    cases.push_back({"non-executable-migrate", makeIncompleteDir("nonexec-mig", true, true, true, true, true, false), false});
+#endif
+
+    // chdir into validDir so relative paths ("./nodetool-daemon", "nodetool-daemon") WOULD exist in CWD!
+    struct CwdGuard {
+        fs::path prev = fs::current_path();
+        ~CwdGuard() {
+            std::error_code ec;
+            fs::current_path(prev, ec);
+        }
+    } cwdGuard;
+    fs::current_path(validDir);
+
+    struct EnvRestore {
+        std::optional<std::string> prev;
+        EnvRestore() {
+            const char* raw = std::getenv("NODETOOL_DAEMON_PATH");  // NOLINT(concurrency-mt-unsafe): test thread
+            if (raw != nullptr) prev = raw;
+        }
+        ~EnvRestore() {
+            if (prev.has_value()) setEnv("NODETOOL_DAEMON_PATH", *prev);
+            else unsetEnv("NODETOOL_DAEMON_PATH");
+        }
+    } envRestore;
+
+    for (const auto& tc : cases) {
+        if (tc.useEnv) setEnv("NODETOOL_DAEMON_PATH", wire::pathUtf8(tc.path));
+        else unsetEnv("NODETOOL_DAEMON_PATH");
+
+        // 1. Compatible older running daemon (0.2.0 vs client 0.9.0) -> MUST keep using it with 0 retire frames.
+        {
+            const fs::path dir = freshDir("client-astra2-6-compat");
+            const fs::path db = dir / "nodetool.sqlite3";
+            std::atomic<int> retires{0};
+            FakeDaemon fake(db, {[&](FakeSession& session) {
+                session.welcome([](wire::Welcome& w) { w.daemon.version = "0.2.0"; });
+                while (auto frame = session.read(milliseconds(1500))) {
+                    if (frame->type == wire::FrameType::Retire) {
+                        retires.fetch_add(1);
+                        break;
+                    }
+                    if (frame->type == wire::FrameType::Goodbye) break;
+                }
+                session.close();
+            }});
+            ConnectOptions o = options(db);
+            o.startOnDemand = true;
+            o.daemonVersion = "0.9.0";
+            o.daemonPath = tc.useEnv ? fs::path() : tc.path;
+            auto client = okValue(Client::connect(o), "ASTRA2-6 compat (" + tc.label + ") should stay connected");
+            require(client->welcome().daemon.version == "0.2.0", "ASTRA2-6 compat (" + tc.label + ") stayed on 0.2.0");
+            close(client);
+            const FakeOutcome out = fake.finish();
+            require(out.failure.empty(), "ASTRA2-6 compat (" + tc.label + ") fake failed: " + out.failure);
+            require(retires.load() == 0, "ASTRA2-6 compat (" + tc.label + ") must send 0 retire frames");
+            fs::remove_all(dir);
+        }
+
+        // 2. Incompatible older running daemon (0.1.0 vs client 0.9.0) -> MUST fail Unsupported with 0 retire frames.
+        {
+            const fs::path dir = freshDir("client-astra2-6-incompat");
+            const fs::path db = dir / "nodetool.sqlite3";
+            FakeDaemon fake(db, {[](FakeSession& session) {
+                (void)need(session.read(), "ASTRA2-6 incompat hello");
+                const wire::Goodbye bye{
+                    std::nullopt,
+                    wire::WireError::make(wire::ErrorCode::Incompatible, "wire v1", {{"daemonVersion", "0.1.0"}})};
+                session.sendBytes(FakeSession::encode(wire::FrameType::Goodbye, wire::toJson(bye)));
+                session.close();
+            }});
+            ConnectOptions o = options(db);
+            o.startOnDemand = true;
+            o.daemonVersion = "0.9.0";
+            o.daemonPath = tc.useEnv ? fs::path() : tc.path;
+            const auto res = Client::connect(o);
+            require(!res && res.error().code == Errc::Unsupported,
+                    "ASTRA2-6 incompat (" + tc.label + ") must fail Unsupported without retiring");
+            const FakeOutcome out = fake.finish();
+            require(out.failure.empty(), "ASTRA2-6 incompat (" + tc.label + ") fake failed: " + out.failure);
+            fs::remove_all(dir);
+        }
+
+        // 3. Cold-start launch with no daemon running -> fails closed with Errc::NotFound without spawning.
+        {
+            const fs::path dir = freshDir("client-astra2-6-launch");
+            const fs::path db = dir / "nodetool.sqlite3";
+            ConnectOptions o = options(db);
+            o.startOnDemand = true;
+            o.maxLaunches = 1;
+            o.daemonPath = tc.useEnv ? fs::path() : tc.path;
+            const auto res = Client::connect(o);
+            require(!res && res.error().code == Errc::NotFound,
+                    "ASTRA2-6 launch (" + tc.label + ") must fail closed with NotFound, got: " +
+                        (res ? std::string("connected") : describe(res.error())));
+            fs::remove_all(dir);
+        }
+    }
+
+#if defined(__APPLE__)
+    // 4. macOS bundle layout: Contents/Helpers/nodetool-daemon + Contents/Helpers/nodetool-migrate +
+    //    Contents/Resources/modules/{descriptors.json,migrate.bin} IS accepted as a valid successor.
+    {
+        unsetEnv("NODETOOL_DAEMON_PATH");
+        const fs::path bundleContents = root / "Nodetool.app" / "Contents";
+        const fs::path helpersDir = bundleContents / "Helpers";
+        const fs::path resModDir = bundleContents / "Resources" / "modules";
+        fs::create_directories(helpersDir);
+        fs::create_directories(resModDir);
+        const fs::path macDaemon = helpersDir / "nodetool-daemon";
+        const fs::path macMigrate = helpersDir / "nodetool-migrate";
+        {
+            std::ofstream(macDaemon, std::ios::binary | std::ios::trunc) << "#!/bin/sh\nexit 0\n";
+            std::ofstream(macMigrate, std::ios::binary | std::ios::trunc) << "#!/bin/sh\nexit 0\n";
+            std::ofstream(resModDir / "descriptors.json", std::ios::binary | std::ios::trunc) << "{}";
+            std::ofstream(resModDir / "migrate.bin", std::ios::binary | std::ios::trunc) << "";
+        }
+        fs::permissions(macDaemon, fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec);
+        fs::permissions(macMigrate, fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec);
+
+        const fs::path dir = freshDir("client-astra2-6-macos-bundle");
+        const fs::path db = dir / "nodetool.sqlite3";
+        std::atomic<int> retires{0};
+        FakeDaemon fake(db, {
+                                [&](FakeSession& session) {
+                                    session.welcome([](wire::Welcome& w) { w.daemon.version = "0.2.0"; });
+                                    const wire::Frame frame = need(session.read(), "macOS bundle successor sends retire");
+                                    require(frame.type == wire::FrameType::Retire, "expected retire frame");
+                                    retires.fetch_add(1);
+                                    const wire::Goodbye reject{
+                                        std::nullopt,
+                                        wire::WireError::make(wire::ErrorCode::Incompatible, "probe done")};
+                                    session.sendBytes(FakeSession::encode(wire::FrameType::Goodbye, wire::toJson(reject)));
+                                    session.close();
+                                },
+                                [](FakeSession& session) {
+                                    session.welcome([](wire::Welcome& w) { w.daemon.version = "0.2.0"; });
+                                    session.waitClosed();
+                                },
+                            });
+        ConnectOptions o = options(db);
+        o.startOnDemand = true;
+        o.daemonVersion = "0.9.0";
+        o.daemonPath = macDaemon;
+        auto client = okValue(Client::connect(o), "macOS bundle layout validated for retirement");
+        close(client);
+        const FakeOutcome out = fake.finish();
+        require(out.failure.empty(), "macOS bundle layout fake failed: " + out.failure);
+        require(retires.load() == 1, "macOS bundle layout must pass validateDaemonSuccessor and send retire");
+        fs::remove_all(dir);
+    }
+#endif
+
+    fs::remove_all(root);
+}
+
+// PR4 cross-language JSON fixtures (D3, D4, F16, F17, ASTRA2-17, ASTRA2-18):
+// executes the shared native/daemon/tests/fixtures/wire/retirement-drain-cases.json
+// cases directly against C++ discovery, retirement handoff, real server
+// incompatible greetings, drain-race handling, and POSIX cold-start env filtering.
+void retirementDrainAndEnvFixtures() {
+    fs::path source(__FILE__);
+    if (source.is_relative()) source = fs::current_path() / source;
+    const fs::path fixturePath = source.parent_path() / "fixtures" / "wire" / "retirement-drain-cases.json";
+    const Json fixture = Json::parse(readFile(fixturePath));
+    require(fixture.at("maxRetireAttempts").get<int>() == 2, "fixture maxRetireAttempts == 2");
+
+    // 1. Strictly-newer-only SemVer 2.0.0 version ordering via real C++ discovery::discover() path.
+    for (const auto& tc : fixture.at("versionOrdering")) {
+        const std::string name = tc.at("name").get<std::string>();
+        const std::string candidate = tc.at("candidate").get<std::string>();
+        const std::string current = tc.at("current").get<std::string>();
+        const bool expectedNewer = tc.at("expectedNewer").get<bool>();
+        // C++ treats empty daemonVersion as default ("0.2.1"), so skip empty-candidate here
+        // (empty-candidate default behavior is covered separately); test all non-empty candidates.
+        if (candidate.empty()) continue;
+
+        const fs::path dir = freshDir("client-ver-order");
+        const fs::path db = dir / "nodetool.sqlite3";
+        std::atomic<int> retireCount{0};
+        std::vector<FakeDaemon::Script> scripts;
+        if (expectedNewer) {
+            scripts.push_back([current, candidate, &retireCount](FakeSession& session) {
+                session.welcome([&](wire::Welcome& w) { w.daemon.version = current; });
+                const wire::Frame frame = need(session.read(), "expected retire on strictly newer candidate");
+                require(frame.type == wire::FrameType::Retire, "frame must be retire");
+                const wire::Retire parsed = okValue(wire::parseRetire(frame.header), "parse retire");
+                require(parsed.successorVersion == candidate, "retire carries candidate version");
+                retireCount.fetch_add(1);
+                const wire::Goodbye reject{
+                    std::nullopt,
+                    wire::WireError::make(wire::ErrorCode::Incompatible, "abort retire for ordering probe")};
+                session.sendBytes(FakeSession::encode(wire::FrameType::Goodbye, wire::toJson(reject)));
+                session.close();
+            });
+            scripts.push_back([current](FakeSession& session) {
+                session.welcome([&](wire::Welcome& w) { w.daemon.version = current; });
+                session.waitClosed();
+            });
+        } else {
+            scripts.push_back([current](FakeSession& session) {
+                session.welcome([&](wire::Welcome& w) { w.daemon.version = current; });
+                session.waitClosed();
+            });
+        }
+
+        FakeDaemon fake(db, std::move(scripts));
+        ConnectOptions o = options(db);
+        o.startOnDemand = true;
+        o.daemonVersion = candidate;
+        auto client = okValue(Client::connect(o), "versionOrdering " + name);
+        close(client);
+        const FakeOutcome out = fake.finish();
+        require(out.failure.empty(), "versionOrdering " + name + " fake failed: " + out.failure);
+        require(retireCount.load() == (expectedNewer ? 1 : 0),
+                "versionOrdering " + name + ": expected retireCount " + std::to_string(expectedNewer ? 1 : 0) +
+                    ", got " + std::to_string(retireCount.load()));
+        fs::remove_all(dir);
+    }
+
+    // 2. Shared cross-language retireHandoff scenarios (OP-ARCH-3, F17 / SOL-13, ASTRA2-17).
+    for (const auto& tc : fixture.at("retireHandoff")) {
+        const std::string name = tc.at("name").get<std::string>();
+        const std::string clientVersion = tc.at("clientDaemonVersion").get<std::string>();
+        const bool startOnDemand = tc.at("startOnDemand").get<bool>();
+        const Json& running = tc.at("running");
+        const std::string runningMode = running.at("mode").get<std::string>();
+        const std::string retireBehavior = tc.at("retireBehavior").get<std::string>();
+        const Json& expected = tc.at("expected");
+        const int expectedRetireCount = expected.at("retireCount").get<int>();
+        const std::string expectedCppConn = expected.at("cppRetireConnection").get<std::string>();
+        const std::string expectedOutcome = expected.at("outcome").get<std::string>();
+
+        const bool launchesRealReplacement =
+            retireBehavior == "accept_and_replace" || retireBehavior == "shutting_down_then_eof";
+        std::optional<Fixture> liveFixture;
+        fs::path dir;
+        fs::path db;
+        if (launchesRealReplacement) {
+            liveFixture.emplace(makeFixture("client-retire-fx-" + name, 0));
+            dir = liveFixture->dir;
+            db = liveFixture->database;
+        } else {
+            dir = freshDir("client-retire-fx");
+            db = dir / "nodetool.sqlite3";
+        }
+
+        std::atomic<int> retireCount{0};
+        std::atomic<bool> sawSameConnRetire{false};
+        std::atomic<bool> sawNewConnRetire{false};
+
+        auto makeIncompatGoodbye = [&]() -> wire::Goodbye {
+            Json data = Json::object();
+            if (running.contains("daemonVersion") && running.at("daemonVersion").is_string()) {
+                data["daemonVersion"] = running.at("daemonVersion");
+            }
+            if (running.contains("daemonProtocol")) {
+                data["daemon"] = running.at("daemonProtocol");
+            }
+            return wire::Goodbye{
+                std::nullopt,
+                wire::WireError::make(wire::ErrorCode::Incompatible,
+                                      running.value("message", std::string("no common protocol version")),
+                                      std::move(data))};
+        };
+
+        std::vector<FakeDaemon::Script> scripts;
+        const std::string runningVer = running.value("daemonVersion", std::string("0.2.0"));
+        const std::string runningInst = running.value("instanceId", hex32());
+
+        auto pushCompatibleRetireScript = [&](bool sendShuttingDownFirst) {
+            scripts.push_back([runningVer, runningInst, clientVersion, sendShuttingDownFirst, &retireCount,
+                               &sawSameConnRetire](FakeSession& session) {
+                session.welcome([&](wire::Welcome& w) {
+                    w.daemon.version = runningVer;
+                    w.daemon.instanceId = runningInst;
+                });
+                const wire::Frame frame = need(session.read(), "compatible retire on open connection");
+                require(frame.type == wire::FrameType::Retire, "expected retire on open welcomed connection");
+                const wire::Retire r = okValue(wire::parseRetire(frame.header), "parse retire");
+                require(r.reason == "upgrade" && r.successorVersion == clientVersion, "retire header mismatch");
+                retireCount.fetch_add(1);
+                sawSameConnRetire.store(true);
+                if (sendShuttingDownFirst) {
+                    const wire::Goodbye draining{
+                        std::nullopt,
+                        wire::WireError::make(wire::ErrorCode::ShuttingDown, "the daemon is shutting down",
+                                              {{"reason", "upgrade"}})};
+                    session.sendBytes(FakeSession::encode(wire::FrameType::Goodbye, wire::toJson(draining)));
+                }
+                session.close();
+            });
+        };
+
+        auto pushIncompatibleAndRetireScripts = [&](bool refuseRetire) {
+            scripts.push_back([bye = makeIncompatGoodbye()](FakeSession& session) {
+                const wire::Frame first = need(session.read(), "hello before incompatible goodbye");
+                require(first.type == wire::FrameType::Hello, "expected hello");
+                session.sendBytes(FakeSession::encode(wire::FrameType::Goodbye, wire::toJson(bye)));
+                session.close();
+            });
+            scripts.push_back([clientVersion, refuseRetire, &retireCount, &sawNewConnRetire](FakeSession& session) {
+                const wire::Frame frame = need(session.read(), "retire on new connection");
+                require(frame.type == wire::FrameType::Retire, "expected retire on new connection");
+                const wire::Retire r = okValue(wire::parseRetire(frame.header), "parse retire");
+                require(r.reason == "upgrade" && r.successorVersion == clientVersion, "retire header mismatch");
+                retireCount.fetch_add(1);
+                sawNewConnRetire.store(true);
+                if (refuseRetire) {
+                    const wire::Goodbye reject{
+                        std::nullopt,
+                        wire::WireError::make(wire::ErrorCode::Incompatible, "successorVersion is not newer",
+                                              {{"daemonVersion", "0.9.0"}})};
+                    session.sendBytes(FakeSession::encode(wire::FrameType::Goodbye, wire::toJson(reject)));
+                }
+                session.close();
+            });
+        };
+
+        if (retireBehavior == "none") {
+            if (runningMode == "compatible") {
+                scripts.push_back([runningVer, runningInst](FakeSession& session) {
+                    session.welcome([&](wire::Welcome& w) {
+                        w.daemon.version = runningVer;
+                        w.daemon.instanceId = runningInst;
+                    });
+                    session.waitClosed();
+                });
+            } else {
+                scripts.push_back([bye = makeIncompatGoodbye()](FakeSession& session) {
+                    const wire::Frame first = need(session.read(), "hello");
+                    require(first.type == wire::FrameType::Hello, "expected hello");
+                    session.sendBytes(FakeSession::encode(wire::FrameType::Goodbye, wire::toJson(bye)));
+                    session.close();
+                });
+            }
+        } else if (retireBehavior == "accept_and_replace" || retireBehavior == "shutting_down_then_eof") {
+            if (runningMode == "compatible") {
+                pushCompatibleRetireScript(retireBehavior == "shutting_down_then_eof");
+            } else {
+                pushIncompatibleAndRetireScripts(false);
+            }
+        } else if (retireBehavior == "refuse_incompatible") {
+            pushIncompatibleAndRetireScripts(true);
+        } else if (retireBehavior == "accept_repeating_old") {
+            if (runningMode == "compatible") {
+                for (int i = 0; i < expectedRetireCount; ++i) {
+                    pushCompatibleRetireScript(false);
+                }
+                scripts.push_back([runningVer, runningInst](FakeSession& session) {
+                    session.welcome([&](wire::Welcome& w) {
+                        w.daemon.version = runningVer;
+                        w.daemon.instanceId = runningInst;
+                    });
+                    session.waitClosed();
+                });
+            } else {
+                for (int i = 0; i < expectedRetireCount; ++i) {
+                    pushIncompatibleAndRetireScripts(false);
+                }
+                scripts.push_back([bye = makeIncompatGoodbye()](FakeSession& session) {
+                    const wire::Frame first = need(session.read(), "final hello after cap");
+                    require(first.type == wire::FrameType::Hello, "expected hello");
+                    session.sendBytes(FakeSession::encode(wire::FrameType::Goodbye, wire::toJson(bye)));
+                    session.close();
+                });
+            }
+        }
+
+        FakeDaemon fake(db, std::move(scripts), /*releaseListenerOnLastAccept=*/launchesRealReplacement);
+        ConnectOptions o = options(db);
+        o.startOnDemand = startOnDemand;
+        o.daemonVersion = clientVersion;
+
+        auto result = Client::connect(o);
+        if (expectedOutcome == "connected") {
+            auto connected = okValue(std::move(result), "retireHandoff " + name);
+            if (expected.contains("finalDaemonVersion")) {
+                require(connected->welcome().daemon.version == expected.at("finalDaemonVersion").get<std::string>(),
+                        "retireHandoff " + name + " final version mismatch: " + connected->welcome().daemon.version);
+            }
+            if (expected.contains("finalInstanceId")) {
+                require(connected->welcome().daemon.instanceId == expected.at("finalInstanceId").get<std::string>(),
+                        "retireHandoff " + name + " final instanceId mismatch");
+            }
+            close(connected);
+        } else {
+            require(!result && result.error().code == Errc::Unsupported,
+                    "retireHandoff " + name + " expected Unsupported, got: " +
+                        (result ? std::string("connected") : describe(result.error())));
+        }
+
+        const FakeOutcome out = fake.finish();
+        require(out.failure.empty(), "retireHandoff " + name + " fake failed: " + out.failure);
+        require(retireCount.load() == expectedRetireCount,
+                "retireHandoff " + name + " retireCount expected " + std::to_string(expectedRetireCount) + ", got " +
+                    std::to_string(retireCount.load()));
+        if (expectedCppConn == "same_open_connection") {
+            require(sawSameConnRetire.load() && !sawNewConnRetire.load(),
+                    "retireHandoff " + name + " must retire on open welcomed connection in C++");
+        } else if (expectedCppConn == "new_connection") {
+            require(sawNewConnRetire.load() && !sawSameConnRetire.load(),
+                    "retireHandoff " + name + " must retire on new connection in C++");
+        } else {
+            require(!sawSameConnRetire.load() && !sawNewConnRetire.load(),
+                    "retireHandoff " + name + " must never send retire");
+        }
+
+        if (liveFixture.has_value()) {
+            finish(*liveFixture);
+        } else {
+            fs::remove_all(dir);
+        }
+    }
+
+    // 2b. Live real-server incompatible protocol test (F17 / D4 / SOL-13):
+    //     verifies the REAL nodetool-daemon's `incompatible` goodbye includes `daemonVersion`
+    //     alongside `daemon.{min,max}`, and keeps serving after refusing incompatible clients.
+    {
+        const Fixture f = makeFixture("client-live-incompat-ver", 0);
+        auto live = connect(f.database);
+        const std::string liveVersion = live->welcome().daemon.version;
+        const std::string liveInstance = live->welcome().daemon.instanceId;
+        require(!liveVersion.empty(), "live daemon welcome carries non-empty daemon version");
+
+        for (const std::uint32_t badProto : {1U, 99U}) {
+            wire::Hello badHello;
+            badHello.protocol = {badProto, badProto};
+            badHello.client = {"incompat-probe", "0.0.1", static_cast<std::int64_t>(transport::selfPid()), "0.0.1"};
+            badHello.database = wire::pathUtf8(f.database);
+            badHello.instance = hex32();
+            badHello.userId = "1";
+            badHello.app.name = "incompat-probe";
+            auto [raw, first] = Raw::openWith(f.database, badHello);
+            require(first.type == wire::FrameType::Goodbye,
+                    "live server answers incompatible hello with goodbye: " + first.header.dump());
+            const auto bye = okValue(wire::parseGoodbye(first.header), "parse live incompatible goodbye");
+            require(bye.error.has_value() && bye.error->code == wire::ErrorCode::Incompatible,
+                    "live goodbye error code is incompatible: " + first.header.dump());
+            require(bye.error->data.is_object(), "live incompatible goodbye carries data object");
+            require(bye.error->data.at("daemon").at("min") == wire::kWireVersion &&
+                        bye.error->data.at("daemon").at("max") == wire::kWireVersion,
+                    "live incompatible goodbye carries daemon protocol bounds");
+            require(bye.error->data.value("daemonVersion", std::string()) == liveVersion,
+                    "live incompatible goodbye must include running daemonVersion (" + liveVersion + "), got: " +
+                        bye.error->data.dump());
+            while (raw.read(milliseconds(2000))) {}
+            require(raw.closed(), "live server closed incompatible connection");
+        }
+
+        const auto statusReply = okValue(live->call("daemon.status").wait(), "daemon.status after incompatible probes");
+        require(statusReply.result.at("instanceId") == liveInstance,
+                "live daemon stayed alive after incompatible probes");
+        close(live);
+        finish(f);
+    }
+
+#if !defined(_WIN32)
+    // 3. Shared drain-race fixture: lost_race draining does not consume maxLaunches or startTimeoutMs.
+    {
+        const Json& race = fixture.at("drainRaces").at("lostRaceDraining");
+        const fs::path dir = freshDir("client-drain-race-fx");
+        const fs::path db = dir / "nodetool.sqlite3";
+        const fs::path launchedMarker = dir / "launched";
+        const fs::path wrapper = dir / "fake-drain-daemon.sh";
+        {
+            std::ofstream sh(wrapper, std::ios::binary | std::ios::trunc);
+            sh << "#!/bin/sh\n"
+               << "fd=\"\"; prev=\"\"\n"
+               << "for a in \"$@\"; do\n"
+               << "  if [ \"$prev\" = \"--status\" ]; then fd=\"$a\"; break; fi\n"
+               << "  prev=\"$a\"\n"
+               << "done\n"
+               << "if [ -e \"" << launchedMarker.string() << "\" ]; then\n"
+               << "  printf '%s\\n' '" << race.at("secondLaunchLine").dump() << "' >&\"$fd\"\n"
+               << "else\n"
+               << "  touch \"" << launchedMarker.string() << "\"\n"
+               << "  printf '%s\\n' '" << race.at("firstLaunchLine").dump() << "' >&\"$fd\"\n"
+               << "fi\n";
+        }
+        fs::permissions(wrapper, fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec |
+                                     fs::perms::others_read | fs::perms::others_exec);
+        stageFakeDaemonCompanions(wrapper);
+        const fs::path lockPath = dir / "writer.lock";
+        {
+            std::ofstream lockFile(lockPath, std::ios::binary | std::ios::trunc);
+            lockFile << Json{{"pid", transport::selfPid()}, {"instanceId", race.at("holderInstanceId")}}.dump();
+        }
+        const int releaseMs = race.at("releaseLockAfterMs").get<int>();
+        std::thread releaser([lockPath, releaseMs] {
+            std::this_thread::sleep_for(milliseconds(releaseMs));
+            std::error_code ec;
+            fs::remove(lockPath, ec);
+        });
+
+        ConnectOptions o = options(db);
+        o.startOnDemand = true;
+        o.daemonPath = wrapper;
+        o.startTimeout = milliseconds(race.at("startTimeoutMs").get<int>());
+        o.maxLaunches = race.at("maxLaunches").get<int>();
+        const auto res = Client::connect(o);
+        releaser.join();
+        require(!res && res.error().code == Errc::Busy &&
+                    res.error().subject == race.at("expectedCppErrorSubject").get<std::string>(),
+                "lostRaceDraining expected Busy/writer_locked, got: " +
+                    (res ? std::string("connected") : describe(res.error())));
+        fs::remove_all(dir);
+    }
+
+    // 4. Shared cold-start daemon env filtering matrix on POSIX (D3 / F16 / ASTRA-10 / ASTRA2-18):
+    //    exercises BOTH default production mode (NODETOOL_DAEMON_ALLOW_DEV_ENV unset:
+    //    strips LD_LIBRARY_PATH, DYLD_*, sanitizers, NODETOOL_DAEMON_TEST_*, relative/bare/
+    //    whitespace-padded runtime overrides, NODETOOL_SIDECAR_*, provider keys) AND explicit
+    //    dev-loader opt-in mode (NODETOOL_DAEMON_ALLOW_DEV_ENV=1).
+    {
+        const Json& envFx = fixture.at("coldStartEnv");
+        const std::string devModeVar = envFx.at("devModeEnvVar").get<std::string>();
+        const fs::path dir = freshDir("client-cold-env-fx");
+        const fs::path db = dir / "nodetool.sqlite3";
+        const fs::path probeDir = dir / "probe-install";
+        fs::create_directories(probeDir);
+        const fs::path probeBinary = probeDir / "nodetool-daemon";
+        fs::create_symlink(transport::selfExecutable(), probeBinary);
+        stageFakeDaemonCompanions(probeBinary);
+
+        const auto runEnvMode = [&](const std::string& label, bool enableDevMode, const Json& expectedPreserved,
+                                    const Json& expectedStripped) {
+            const fs::path envDump = dir / ("daemon-env-" + label + ".json");
+            struct EnvGuard {
+                std::vector<std::pair<std::string, std::optional<std::string>>> saved;
+                ~EnvGuard() {
+                    for (auto it = saved.rbegin(); it != saved.rend(); ++it) {
+                        if (it->second.has_value()) setEnv(it->first.c_str(), *it->second);
+                        else unsetEnv(it->first.c_str());
+                    }
+                }
+                void record(const std::string& k) {
+                    const char* prev = std::getenv(k.c_str());  // NOLINT(concurrency-mt-unsafe): test thread
+                    saved.emplace_back(k, prev != nullptr ? std::optional<std::string>(prev) : std::nullopt);
+                }
+            } guard;
+
+            guard.record(devModeVar);
+            if (enableDevMode) setEnv(devModeVar.c_str(), "1");
+            else unsetEnv(devModeVar.c_str());
+
+            for (const auto& [k, v] : envFx.at("sampleEnv").items()) {
+                guard.record(k);
+                setEnv(k.c_str(), v.get<std::string>());
+            }
+
+            ConnectOptions o = options(db);
+            o.startOnDemand = true;
+            o.daemonPath = probeBinary;
+            o.daemonArgs = {"--env-probe-daemon", "--env-out", envDump.string()};
+            o.maxLaunches = 1;
+            const auto res = Client::connect(o);
+            require(!res && res.error().subject == "writer_locked",
+                    "POSIX env probe (" + label + ") completed");
+
+            const Json observed = Json::parse(readFile(envDump));
+            for (const auto& keyJson : expectedPreserved) {
+                const std::string key = keyJson.get<std::string>();
+                require(observed.contains(key) && observed.at(key) == envFx.at("sampleEnv").at(key),
+                        "POSIX cold-start env (" + label + ") must preserve " + key);
+            }
+            for (const auto& keyJson : expectedStripped) {
+                const std::string key = keyJson.get<std::string>();
+                require(!observed.contains(key),
+                        "POSIX cold-start env (" + label + ") must strip " + key);
+            }
+        };
+
+        runEnvMode("production", false, envFx.at("expectedPreserved"), envFx.at("expectedStripped"));
+        runEnvMode("dev-loader", true, envFx.at("devModeExpectedPreserved"), envFx.at("devModeExpectedStripped"));
+        fs::remove_all(dir);
+    }
+#endif
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
+#if !defined(_WIN32)
+    if (argc >= 2 && std::string(argv[1]) == "serve") {
+        for (int i = 2; i < argc; ++i) {
+            if (std::string(argv[i]) == "--env-probe-daemon") {
+                return envProbeDaemonMain(argc, argv);
+            }
+        }
+    }
+#endif
     return runTests(argc, argv, {{"callback-calls-client", callbackCallsClient}, {"shutdown-from-io-callback", shutdownFromIoCallback},
                                  {"last-reference-released-in-callback", lastReferenceReleasedInCallback}, {"deadlines", deadlines},
                                  {"last-client-leaves-during-write", lastClientLeavesDuringWrite}, {"many-threads", manyThreads},
@@ -5042,6 +5823,8 @@ int main(int argc, char** argv) try {
                                  {"wave4-pass2-fixes", wave4Pass2Fixes},
                                  {"fs17-to-20-client-hardening", fs17To20ClientHardening},
                                  {"message-create-gate-hardening", messageCreateGateHardening},
+                                 {"native-successor-validation", nativeSuccessorValidation},
+                                 {"retirement-drain-and-env-fixtures", retirementDrainAndEnvFixtures},
 #if !defined(_WIN32)
                                  {"runtime-folder-rules", runtimeFolderRules},
 #endif
