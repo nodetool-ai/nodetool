@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import type { Shot } from "@nodetool-ai/protocol";
+import type { Shot, TakeNote } from "@nodetool-ai/protocol";
 
 import { createCreativeCanvasStore, emptyDocument } from "../CreativeCanvasStore";
 import { placeInShot } from "../placeInShot";
@@ -583,6 +583,181 @@ describe("placeInShot", () => {
         notify: false
       });
       expect(server.shots[0].keyframe?.asset_id).toBe(newAssetId);
+    });
+
+    it("rolls back only placement fields on non-CAS error so concurrent clip results and take notes survive (F23)", async () => {
+      const initialShots = [makeShot("shot-1", 0), makeShot("shot-2", 1)];
+      useStoryboardStore.getState().loadBoard(boardId, {
+        ...blankStoryboardFields(),
+        title: "Laundry",
+        shots: initialShots
+      });
+      useStoryboardStore.getState().setServerRevision(boardId, "rev-1");
+
+      const concurrentClip = {
+        type: "video" as const,
+        uri: `asset://${hex("8")}`,
+        asset_id: hex("8")
+      };
+      const concurrentNote: TakeNote = {
+        id: "note-1",
+        take_asset_id: hex("8"),
+        seconds: 1.5,
+        text: "Great camera pan",
+        marks: [],
+        created_by: "user"
+      };
+
+      updateMutate.mockImplementationOnce(async () => {
+        // While placement save is in flight, a clip render lands on shot-1,
+        // a take note is added on shot-1, and shot-2's action is edited.
+        const sb = useStoryboardStore.getState();
+        sb.setShotClip(boardId, "shot-1", concurrentClip);
+        sb.setShotStatus(boardId, "shot-1", "rendered");
+        sb.setShotTakeNotes(boardId, "shot-1", () => [concurrentNote]);
+        sb.updateShot(boardId, "shot-2", { action: "Concurrent local shot-2 edit" });
+        throw new Error("Temporary network failure");
+      });
+
+      await expect(
+        placeInShot({
+          storyboardId: boardId,
+          shotId: "shot-1",
+          source: { kind: "asset", assetId: newAssetId },
+          notify: false
+        })
+      ).rejects.toThrow("Temporary network failure");
+
+      const board = useStoryboardStore.getState().getBoard(boardId)!;
+      const shot1 = board.shots.find((s) => s.id === "shot-1")!;
+      const shot2 = board.shots.find((s) => s.id === "shot-2")!;
+
+      // Placement fields on shot-1 were rolled back cleanly.
+      expect(shot1.keyframe).toBeUndefined();
+      expect(shot1.keyframe_versions ?? []).toHaveLength(0);
+      // Concurrent clip result, take note, and shot-2 edit ALL survived!
+      expect(shot1.clip?.asset_id).toBe(hex("8"));
+      expect(shot1.status).toBe("rendered");
+      expect(shot1.take_notes).toEqual([concurrentNote]);
+      expect(shot2.action).toBe("Concurrent local shot-2 edit");
+    });
+
+    it("preserves concurrent local generation results and take notes across CAS conflict retry (F23)", async () => {
+      const initialShots = [makeShot("shot-1", 0), makeShot("shot-2", 1)];
+      const { server, wireMocks } = createCasServer(initialShots);
+      const concurrentClip = {
+        type: "video" as const,
+        uri: `asset://${hex("7")}`,
+        asset_id: hex("7")
+      };
+      const concurrentNote: TakeNote = {
+        id: "note-cas",
+        take_asset_id: hex("7"),
+        seconds: 2.0,
+        text: "Keep this take",
+        marks: [],
+        created_by: "user"
+      };
+
+      // Server has an external edit on shot-1.
+      server.revision = 2;
+      server.shots = [
+        makeShot("shot-1", 0, { action: "Agent revised shot 1" }),
+        makeShot("shot-2", 1)
+      ];
+
+      wireMocks((callIndex) => {
+        if (callIndex === 1) {
+          // While attempt 1 is in flight (which will CAS-conflict), a clip render
+          // and take note land locally on shot-2!
+          const sb = useStoryboardStore.getState();
+          sb.setShotClip(boardId, "shot-2", concurrentClip);
+          sb.setShotTakeNotes(boardId, "shot-2", () => [concurrentNote]);
+        }
+      });
+
+      useStoryboardStore.getState().loadBoard(boardId, {
+        ...blankStoryboardFields(),
+        title: "Laundry",
+        shots: initialShots
+      });
+      useStoryboardStore.getState().setServerRevision(boardId, "rev-1");
+
+      await placeInShot({
+        storyboardId: boardId,
+        shotId: "shot-2",
+        source: { kind: "asset", assetId: newAssetId },
+        notify: false
+      });
+
+      const board = useStoryboardStore.getState().getBoard(boardId)!;
+      const shot1 = board.shots.find((s) => s.id === "shot-1")!;
+      const shot2 = board.shots.find((s) => s.id === "shot-2")!;
+
+      // Server external edit survived.
+      expect(shot1.action).toBe("Agent revised shot 1");
+      // Placement succeeded on shot-2.
+      expect(shot2.keyframe?.asset_id).toBe(newAssetId);
+      // Concurrent local clip render & take note ALSO survived!
+      expect(shot2.clip?.asset_id).toBe(hex("7"));
+      expect(shot2.take_notes).toEqual([concurrentNote]);
+      // And were saved to the server too!
+      expect(server.shots.find((s) => s.id === "shot-2")?.clip?.asset_id).toBe(
+        hex("7")
+      );
+      expect(server.shots.find((s) => s.id === "shot-2")?.take_notes).toEqual([
+        concurrentNote
+      ]);
+    });
+
+    it("preserves concurrent local edits when CAS retries are exhausted (F23)", async () => {
+      const initialShots = [makeShot("shot-1", 0), makeShot("shot-2", 1)];
+      const { server, wireMocks } = createCasServer(initialShots);
+      wireMocks();
+
+      const concurrentNote: TakeNote = {
+        id: "note-exhausted",
+        take_asset_id: hex("6"),
+        seconds: 0.5,
+        text: "Do not drop this note on conflict exhaustion",
+        marks: [],
+        created_by: "user"
+      };
+      let calls = 0;
+      const baseUpdateImpl = updateMutate.getMockImplementation();
+      updateMutate.mockImplementation(async (input) => {
+        calls += 1;
+        if (calls === 1) {
+          useStoryboardStore
+            .getState()
+            .setShotTakeNotes(boardId, "shot-1", () => [concurrentNote]);
+        }
+        server.revision += 1;
+        return baseUpdateImpl!(input);
+      });
+
+      useStoryboardStore.getState().loadBoard(boardId, {
+        ...blankStoryboardFields(),
+        title: "Laundry",
+        shots: initialShots
+      });
+      useStoryboardStore.getState().setServerRevision(boardId, "rev-1");
+
+      await expect(
+        placeInShot({
+          storyboardId: boardId,
+          shotId: "shot-1",
+          source: { kind: "asset", assetId: newAssetId },
+          notify: false
+        })
+      ).rejects.toThrow("modified since last read");
+
+      const shot1 = useStoryboardStore
+        .getState()
+        .getBoard(boardId)
+        ?.shots.find((s) => s.id === "shot-1");
+      expect(shot1?.keyframe).toBeUndefined();
+      expect(shot1?.take_notes).toEqual([concurrentNote]);
     });
   });
 });

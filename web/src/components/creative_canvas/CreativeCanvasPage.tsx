@@ -3,7 +3,7 @@
  * `/canvas/new` creates a server-backed board and redirects to its id.
  */
 
-import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ReactFlowProvider } from "@xyflow/react";
 import { useTheme } from "@mui/material/styles";
@@ -14,17 +14,24 @@ import {
   createCreativeCanvasStore,
   serializeDocument,
   useCreativeCanvas,
+  useCreativeCanvasStoreApi,
   type CreativeCanvasState
 } from "./CreativeCanvasStore";
 import {
   createServerCanvas,
+  isCanvasConflictError,
   loadServerCanvas,
-  saveServerCanvas
+  saveServerCanvas,
+  saveServerCanvasCopy
 } from "./canvasPersistence";
 import { CreativeCanvas } from "./CreativeCanvas";
+import { useNotificationStore } from "../../stores/NotificationStore";
+import { getErrorMessage } from "../../utils/errorHandling";
 import {
+  AlertBanner,
   BORDER_RADIUS,
   Box,
+  Button,
   FlexRow,
   LoadingSpinner,
   SPACING,
@@ -38,6 +45,11 @@ const CanvasAgentPanel = lazy(() => import("./CanvasAgentPanel"));
 const SAVE_DELAY_MS = 400;
 const AGENT_PANEL_WIDTH = 380;
 const EDGE = getSpacingPx(SPACING.xl);
+
+interface LoadedSession {
+  store: StoreApi<CreativeCanvasState>;
+  serverUpdatedAt: string | null;
+}
 
 const AgentDock = (): React.ReactElement => {
   const theme = useTheme();
@@ -69,6 +81,82 @@ const AgentDock = (): React.ReactElement => {
   );
 };
 
+const CanvasConflictBanner = ({
+  projectId,
+  onReload
+}: {
+  projectId?: string;
+  onReload: () => void;
+}): React.ReactElement | null => {
+  const store = useCreativeCanvasStoreApi();
+  const saveStatus = useCreativeCanvas((state) => state.saveStatus);
+  const [copying, setCopying] = useState(false);
+
+  const handleSaveCopy = useCallback(async () => {
+    setCopying(true);
+    try {
+      const saved = await saveServerCanvasCopy(
+        serializeDocument(store.getState()),
+        projectId
+      );
+      useNotificationStore.getState().addNotification({
+        type: "success",
+        alert: true,
+        dismissable: true,
+        content: `Saved your changes as "${saved.title}".`
+      });
+    } catch (error) {
+      useNotificationStore.getState().addNotification({
+        type: "error",
+        alert: true,
+        dismissable: true,
+        content: getErrorMessage(error, "Could not save canvas copy")
+      });
+    } finally {
+      setCopying(false);
+    }
+  }, [store, projectId]);
+
+  if (saveStatus !== "conflict") {
+    return null;
+  }
+
+  return (
+    <Box
+      sx={{
+        position: "absolute",
+        top: 56,
+        left: "50%",
+        transform: "translateX(-50%)",
+        zIndex: Z_INDEX.sticky,
+        maxWidth: "min(640px, calc(100% - 32px))"
+      }}
+    >
+      <AlertBanner
+        severity="warning"
+        compact
+        action={
+          <FlexRow sx={{ gap: SPACING.xs, alignItems: "center" }}>
+            <Button
+              size="small"
+              variant="outlined"
+              disabled={copying}
+              onClick={() => void handleSaveCopy()}
+            >
+              {copying ? "Saving copy…" : "Save as copy"}
+            </Button>
+            <Button size="small" variant="contained" onClick={onReload}>
+              Reload latest
+            </Button>
+          </FlexRow>
+        }
+      >
+        This canvas changed in another tab. Autosave paused so neither set of edits is overwritten.
+      </AlertBanner>
+    </Box>
+  );
+};
+
 export interface CanvasDocumentHostProps {
   canvasId: string;
   /** Project this canvas belongs to, when opened inside a workspace tab. */
@@ -88,19 +176,21 @@ export const CanvasDocumentHost = ({
   initialTitle,
   onTitleChange
 }: CanvasDocumentHostProps): React.ReactElement => {
-  const [store, setStore] = useState<StoreApi<CreativeCanvasState> | null>(null);
+  const [session, setSession] = useState<LoadedSession | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const serverUpdatedAtRef = useRef<string | null>(null);
-  const dirtyRef = useRef(false);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const initialTitleRef = useRef(initialTitle);
   const onTitleChangeRef = useRef(onTitleChange);
   onTitleChangeRef.current = onTitleChange;
 
+  const handleReloadLatest = useCallback(() => {
+    setReloadNonce((count) => count + 1);
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
-    setStore(null);
+    setSession(null);
     setLoadError(null);
-    dirtyRef.current = false;
 
     void loadServerCanvas(canvasId, projectId)
       .then((loaded) => {
@@ -115,8 +205,10 @@ export const CanvasDocumentHost = ({
         ) {
           doc.title = initialTitleRef.current;
         }
-        serverUpdatedAtRef.current = loaded.serverUpdatedAt;
-        setStore(createCreativeCanvasStore(doc));
+        setSession({
+          store: createCreativeCanvasStore(doc),
+          serverUpdatedAt: loaded.serverUpdatedAt
+        });
       })
       .catch((error: unknown) => {
         if (cancelled) {
@@ -130,45 +222,69 @@ export const CanvasDocumentHost = ({
     return () => {
       cancelled = true;
     };
-  }, [canvasId, projectId]);
+  }, [canvasId, projectId, reloadNonce]);
 
   useEffect(() => {
-    if (!store) {
+    if (!session) {
       return;
     }
+    const { store } = session;
+    let serverUpdatedAt = session.serverUpdatedAt;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let saving = false;
     let pendingFlush = false;
+    let dirty = false;
     let disposed = false;
+    let conflicted = false;
 
     const flushSave = async (): Promise<void> => {
+      if (conflicted) {
+        return;
+      }
       if (saving) {
         pendingFlush = true;
         return;
       }
       saving = true;
-      dirtyRef.current = false;
+      dirty = false;
       if (!disposed) {
         store.getState().setSaveStatus("saving");
       }
       try {
         const nextUpdatedAt = await saveServerCanvas(
           serializeDocument(store.getState()),
-          serverUpdatedAtRef.current
+          serverUpdatedAt
         );
-        serverUpdatedAtRef.current = nextUpdatedAt;
-        if (!disposed) {
+        serverUpdatedAt = nextUpdatedAt;
+        if (!disposed && !pendingFlush && !dirty) {
           store.getState().setSaveStatus("saved");
         }
       } catch (error) {
-        console.error("Canvas save failed", error);
-        dirtyRef.current = true;
-        if (!disposed) {
-          store.getState().setSaveStatus("error");
+        dirty = true;
+        if (isCanvasConflictError(error)) {
+          conflicted = true;
+          pendingFlush = false;
+          if (!disposed) {
+            store.getState().setSaveStatus("conflict");
+            useNotificationStore.getState().addNotification({
+              type: "warning",
+              alert: true,
+              dismissable: true,
+              content:
+                "Canvas changed in another tab. Save as a copy or reload the latest version."
+            });
+          }
+        } else {
+          console.error("Canvas save failed", error);
+          if (!disposed) {
+            store.getState().setSaveStatus("error");
+          }
         }
       } finally {
         saving = false;
-        if (pendingFlush && !disposed) {
+        // Keep the serialized queue alive past unmount until the final dirty
+        // revision settles so an in-flight write can never commit after a newer one.
+        if (pendingFlush && !conflicted) {
           pendingFlush = false;
           void flushSave();
         }
@@ -182,7 +298,10 @@ export const CanvasDocumentHost = ({
       if (state.revision === previous.revision && state.viewport === previous.viewport) {
         return;
       }
-      dirtyRef.current = true;
+      dirty = true;
+      if (conflicted) {
+        return;
+      }
       clearTimeout(timer);
       timer = setTimeout(() => {
         void flushSave();
@@ -193,16 +312,11 @@ export const CanvasDocumentHost = ({
       disposed = true;
       clearTimeout(timer);
       unsubscribe();
-      if (dirtyRef.current) {
-        void saveServerCanvas(
-          serializeDocument(store.getState()),
-          serverUpdatedAtRef.current
-        ).catch((error) => {
-          console.error("Canvas flush on unmount failed", error);
-        });
+      if ((dirty || pendingFlush) && !conflicted) {
+        void flushSave();
       }
     };
-  }, [store]);
+  }, [session]);
 
   if (loadError) {
     return (
@@ -219,7 +333,7 @@ export const CanvasDocumentHost = ({
     );
   }
 
-  if (!store) {
+  if (!session) {
     return (
       <FlexRow
         sx={{
@@ -235,10 +349,11 @@ export const CanvasDocumentHost = ({
   }
 
   return (
-    <CreativeCanvasStoreContext.Provider value={store}>
+    <CreativeCanvasStoreContext.Provider value={session.store}>
       <ReactFlowProvider>
         <FlexRow sx={{ position: "relative", width: "100%", height: "100%", minHeight: 0 }}>
           <CreativeCanvas active={active} />
+          <CanvasConflictBanner projectId={projectId} onReload={handleReloadLatest} />
           <AgentDock />
         </FlexRow>
       </ReactFlowProvider>

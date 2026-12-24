@@ -14,7 +14,6 @@ import type { CreativeCanvasState } from "./CreativeCanvasStore";
 import { collectRemarks, remarkLines } from "./canvasRemarks";
 import { containingFrame } from "./commands";
 import {
-  CAPTION_SPACE,
   absoluteRect,
   boundsOf,
   fitSize,
@@ -184,7 +183,12 @@ const resolveVisualInputs = async (
         if (item.type === "image") {
           const uploadedId = uploadedAssetByItemId.get(item.id);
           if (uploadedId && !item.assetId) {
-            return { ...item, assetId: uploadedId };
+            return {
+              ...item,
+              assetId: uploadedId,
+              uploadStatus: undefined,
+              uploadError: undefined
+            };
           }
         }
         return item;
@@ -295,6 +299,34 @@ const invalidateAssetQueries = (): void => {
   });
 };
 
+/** Locate a pending slot in the live board or undo/redo history. */
+const findSlotAcrossHistory = (
+  state: CreativeCanvasState,
+  slotId: string
+): SlotItem | undefined => {
+  const live = state.itemsById[slotId];
+  if (live?.type === "slot") {
+    return live;
+  }
+  for (const snap of state.future) {
+    const found = snap.items.find(
+      (item): item is SlotItem => item.id === slotId && item.type === "slot"
+    );
+    if (found) {
+      return found;
+    }
+  }
+  for (let i = state.past.length - 1; i >= 0; i -= 1) {
+    const found = state.past[i].items.find(
+      (item): item is SlotItem => item.id === slotId && item.type === "slot"
+    );
+    if (found) {
+      return found;
+    }
+  }
+  return undefined;
+};
+
 const fillSlotWithMedia = async (
   store: StoreApi<CreativeCanvasState>,
   request: GenerationRequest,
@@ -304,11 +336,14 @@ const fillSlotWithMedia = async (
 ): Promise<void> => {
   const model = request.model;
   if (!model) {
-    store.getState().updateItem(
-      slotId,
-      { error: "No image model was recorded for this request." } as Partial<SlotItem>,
-      false
-    );
+    store
+      .getState()
+      .failSlot(slotId, "No image model was recorded for this request.", request.id);
+    return;
+  }
+
+  const initialSlot = findSlotAcrossHistory(store.getState(), slotId);
+  if (!initialSlot) {
     return;
   }
 
@@ -325,8 +360,8 @@ const fillSlotWithMedia = async (
     }
 
     const state = store.getState();
-    const slot = state.items.find((item) => item.id === slotId);
-    if (!slot || slot.type !== "slot") {
+    const slot = findSlotAcrossHistory(state, slotId);
+    if (!slot) {
       return;
     }
 
@@ -384,18 +419,18 @@ const fillSlotWithMedia = async (
       throw new Error("The provider returned no image.");
     }
 
+    // Paid asset now exists on the server regardless of local undo state.
+    invalidateAssetQueries();
+
     const natural = await measureGeneratedAsset(assetId, { width, height });
     const size = fitSize(natural.width, natural.height, CELL_EDGE);
-    const current = store.getState().items.find((item) => item.id === slotId);
-    if (!current || current.type !== "slot") {
-      return;
-    }
+    const anchor = findSlotAcrossHistory(store.getState(), slotId) ?? initialSlot;
 
     const image: ImageItem = {
       id: slotId,
       type: "image",
-      x: current.x,
-      y: current.y,
+      x: anchor.x,
+      y: anchor.y,
       width: size.width,
       height: size.height,
       createdBy: "user",
@@ -404,19 +439,15 @@ const fillSlotWithMedia = async (
       status: "candidate",
       requestId: request.id
     };
+    if (anchor.parentId) {
+      image.parentId = anchor.parentId;
+    }
     store.getState().fillSlot(slotId, image);
-    invalidateAssetQueries();
   } catch (error: unknown) {
     if (controller.signal.aborted || isAbortError(error)) {
       return;
     }
-    const current = store.getState().items.find((item) => item.id === slotId);
-    if (!current || current.type !== "slot") {
-      return;
-    }
-    store
-      .getState()
-      .updateItem(slotId, { error: sanitizeError(error) } as Partial<SlotItem>, false);
+    store.getState().failSlot(slotId, sanitizeError(error), request.id);
   } finally {
     if (activeSlotControllers.get(slotId) === controller) {
       activeSlotControllers.delete(slotId);
@@ -560,25 +591,25 @@ const fillOneSimulated = async (
   slotId: string,
   index: number
 ): Promise<void> => {
+  const initialSlot = findSlotAcrossHistory(store.getState(), slotId);
+  if (!initialSlot) {
+    return;
+  }
   await new Promise((resolve) => setTimeout(resolve, mockLatency()));
   const state = store.getState();
-  const slot = state.items.find((item) => item.id === slotId);
-  if (!slot || slot.type !== "slot") {
+  if (!findSlotAcrossHistory(state, slotId)) {
     return;
   }
   try {
     const resolved = resolveMockInputs(request.inputs, state.items);
     const result = await renderMockResult(request.prompt, resolved, index, newId());
     const size = fitSize(result.width, result.height, CELL_EDGE);
-    const current = store.getState().items.find((item) => item.id === slotId);
-    if (!current || current.type !== "slot") {
-      return;
-    }
+    const anchor = findSlotAcrossHistory(store.getState(), slotId) ?? initialSlot;
     const image: ImageItem = {
       id: slotId,
       type: "image",
-      x: current.x,
-      y: current.y,
+      x: anchor.x,
+      y: anchor.y,
       width: size.width,
       height: size.height,
       createdBy: "agent",
@@ -587,10 +618,13 @@ const fillOneSimulated = async (
       status: "candidate",
       requestId: request.id
     };
+    if (anchor.parentId) {
+      image.parentId = anchor.parentId;
+    }
     store.getState().fillSlot(slotId, image);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    store.getState().updateItem(slotId, { error: message } as Partial<SlotItem>, false);
+    store.getState().failSlot(slotId, message, request.id);
   }
 };
 
@@ -633,6 +667,7 @@ export const retrySlot = (store: StoreApi<CreativeCanvasState>, slotId: string):
   if (!request) {
     return;
   }
+  state.clearSlotCompletion(slotId);
   state.updateItem(slotId, { error: undefined } as Partial<SlotItem>, false);
   if (request.kind === "image" && request.model) {
     void fillSlotWithMedia(store, request, slotId, randomSeed());

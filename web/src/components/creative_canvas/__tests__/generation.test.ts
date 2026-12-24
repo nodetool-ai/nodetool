@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import type { Shot } from "@nodetool-ai/protocol";
 
-import { createCreativeCanvasStore, emptyDocument } from "../CreativeCanvasStore";
+import {
+  createCreativeCanvasStore,
+  emptyDocument,
+  serializeDocument
+} from "../CreativeCanvasStore";
 import {
   buildCanvasGenerationPrompt,
   cancelSlotGeneration,
@@ -497,5 +501,156 @@ describe("canvas direct image generation", () => {
       [{ role: "subject" }]
     );
     expect(prompt).toBe("Generate an image");
+  });
+
+  describe("F17: paid slot completions survive undo/redo", () => {
+    it("reconciles a paid completion into redo history when the request was undone while running", async () => {
+      const invalidateSpy = jest
+        .spyOn(queryClient, "invalidateQueries")
+        .mockResolvedValue(undefined);
+      const paidAssetId = hex("d");
+      let resolveRpc!: (value: { asset_ids: string[] }) => void;
+
+      rpcRequestMock.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveRpc = resolve;
+          })
+      );
+
+      const store = createCreativeCanvasStore(emptyDocument("board-undo-paid"));
+      const request = runImageGeneration(store, {
+        prompt: "Neon diner in rain",
+        inputs: [],
+        count: 1,
+        model: defaultModel,
+        aspectRatio: "16:9",
+        resolution: "1K"
+      });
+      const slotId = request.slotIds[0];
+
+      await flushAsync(2);
+
+      // User undoes the generation request while provider is still rendering.
+      store.getState().undo();
+      expect(store.getState().itemsById[slotId]).toBeUndefined();
+      expect(store.getState().future).toHaveLength(1);
+
+      // Paid generation completes while undone.
+      resolveRpc({ asset_ids: [paidAssetId] });
+      await flushAsync(8);
+
+      expect(invalidateSpy).toHaveBeenCalled();
+
+      // User redoes: must restore the finished ImageItem, not an orphaned pending SlotItem!
+      store.getState().redo();
+      const restored = store.getState().itemsById[slotId];
+      expect(restored?.type).toBe("image");
+      expect((restored as ImageItem).assetId).toBe(paidAssetId);
+      expect((restored as ImageItem).requestId).toBe(request.id);
+      expect(store.getState().items.find((item) => item.id === slotId)).toBe(restored);
+
+      invalidateSpy.mockRestore();
+    });
+
+    it("reconciles slot failure into redo history so redoing shows retryable error instead of hanging", async () => {
+      let rejectRpc!: (err: Error) => void;
+      rpcRequestMock.mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            rejectRpc = reject;
+          })
+      );
+
+      const store = createCreativeCanvasStore(emptyDocument("board-undo-err"));
+      const request = runImageGeneration(store, {
+        prompt: "Stormy harbor",
+        inputs: [],
+        count: 1,
+        model: defaultModel,
+        aspectRatio: "16:9",
+        resolution: "1K"
+      });
+      const slotId = request.slotIds[0];
+
+      await flushAsync(2);
+      store.getState().undo();
+
+      rejectRpc(new Error("Provider overloaded"));
+      await flushAsync(8);
+
+      store.getState().redo();
+      const restored = store.getState().itemsById[slotId] as SlotItem;
+      expect(restored?.type).toBe("slot");
+      expect(restored?.error).toMatch(/overloaded/i);
+
+      // Retrying clears the recorded completion error and fills cleanly.
+      rpcRequestMock.mockResolvedValueOnce({ asset_ids: [hex("e")] });
+      retrySlot(store, slotId);
+      expect(store.getState().completedSlots[slotId]).toBeUndefined();
+      await flushAsync(8);
+      const filled = store.getState().itemsById[slotId] as ImageItem;
+      expect(filled.type).toBe("image");
+      expect(filled.assetId).toBe(hex("e"));
+    });
+
+    it("retains paid completions in completedSlots even if future history was cleared and excludes them from serialized docs", async () => {
+      const paidAssetId = hex("c");
+      let resolveRpc!: (value: { asset_ids: string[] }) => void;
+      rpcRequestMock.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveRpc = resolve;
+          })
+      );
+
+      const store = createCreativeCanvasStore(emptyDocument("board-undo-branch"));
+      const request = runImageGeneration(store, {
+        prompt: "Desert highway",
+        inputs: [],
+        count: 1,
+        model: defaultModel,
+        aspectRatio: "16:9",
+        resolution: "1K"
+      });
+      const slotId = request.slotIds[0];
+
+      await flushAsync(2);
+      store.getState().undo();
+      // Branching with a new edit clears `future`, removing the slot from history.
+      store.getState().addItems([
+        {
+          id: "note-new",
+          type: "text",
+          x: 0,
+          y: 0,
+          width: 120,
+          height: 30,
+          content: "New direction",
+          createdBy: "user"
+        }
+      ]);
+      expect(store.getState().future).toHaveLength(0);
+
+      const svBefore = store.getState().structureVersion;
+      const itemsBefore = store.getState().items;
+      resolveRpc({ asset_ids: [paidAssetId] });
+      await flushAsync(8);
+
+      // Paid asset is preserved in completedSlots without churning unrelated items/structureVersion.
+      const recorded = store.getState().completedSlots[slotId];
+      expect(recorded?.kind).toBe("image");
+      if (recorded?.kind === "image") {
+        expect((recorded.result as ImageItem).assetId).toBe(paidAssetId);
+      }
+      expect(store.getState().structureVersion).toBe(svBefore);
+      expect(store.getState().items).toBe(itemsBefore);
+
+      const serialized = serializeDocument(store.getState()) as unknown as Record<
+        string,
+        unknown
+      >;
+      expect(serialized.completedSlots).toBeUndefined();
+    });
   });
 });

@@ -58,16 +58,55 @@ export const CanvasToolbar = ({
   const canRedo = useCreativeCanvas((state) => state.future.length > 0);
   const agentOpen = useCreativeCanvas((state) => state.agentOpen);
   const saveStatus = useCreativeCanvas((state) => state.saveStatus);
+  const mediaSyncState = useCreativeCanvas((state) => {
+    let hasPending = false;
+    let hasLocalOnly = false;
+    for (const item of state.items) {
+      if (item.type !== "image" || item.assetId) {
+        continue;
+      }
+      if (item.uploadStatus === "failed") {
+        return "failed" as const;
+      }
+      if (item.uploadStatus === "pending") {
+        hasPending = true;
+      } else if (item.mediaKey) {
+        hasLocalOnly = true;
+      }
+    }
+    if (hasPending) {
+      return "pending" as const;
+    }
+    if (hasLocalOnly) {
+      return "local-only" as const;
+    }
+    return "synced" as const;
+  });
   const { fitView } = useReactFlow();
   const fileRef = useRef<HTMLInputElement>(null);
   const [editingTitle, setEditingTitle] = useState(false);
 
   const statusLabel =
-    saveStatus === "saving"
-      ? "Saving…"
-      : saveStatus === "error"
-        ? "Save failed"
-        : "Saved";
+    saveStatus === "conflict"
+      ? "Sync conflict"
+      : saveStatus === "saving"
+        ? "Saving…"
+        : saveStatus === "error"
+          ? "Save failed"
+          : mediaSyncState === "failed"
+            ? "Local only · upload failed"
+            : mediaSyncState === "pending"
+              ? "Uploading media…"
+              : mediaSyncState === "local-only"
+                ? "Local media only"
+                : "Saved";
+
+  const statusColor =
+    saveStatus === "conflict" ||
+    saveStatus === "error" ||
+    mediaSyncState === "failed"
+      ? "error"
+      : "secondary";
 
   return (
     <>
@@ -82,7 +121,7 @@ export const CanvasToolbar = ({
           ariaLabel="Canvas title"
           stopPropagation
         />
-        <Text size="smaller" color={saveStatus === "error" ? "error" : "secondary"}>
+        <Text size="smaller" color={statusColor}>
           {statusLabel}
         </Text>
       </FlexRow>

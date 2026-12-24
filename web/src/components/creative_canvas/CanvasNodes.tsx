@@ -12,9 +12,10 @@ import CloseIcon from "@mui/icons-material/CloseOutlined";
 import RefreshIcon from "@mui/icons-material/Refresh";
 
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
+import { retryImageUpload } from "./commands";
 import { cancelSlotGeneration, retrySlot } from "./generation";
 import { WORDS_GAP, WORDS_HEIGHT, pinLine, strokeWordsBox, type WordsSide } from "./layout";
-import { useMediaUrl } from "./mediaStore";
+import { isImageUnsynced, useMediaUrl } from "./mediaStore";
 import { useCanvasBoard } from "./useCanvasBoard";
 import { LinkedNodeView } from "./LinkedNodeView";
 import { SvgNodeView } from "./SvgNodeView";
@@ -40,6 +41,7 @@ import {
   MOTION,
   ResponsiveImage,
   SPACING,
+  StatusPill,
   Text,
   ToolbarIconButton,
   reducedMotion
@@ -121,12 +123,16 @@ const ShotChoiceBadge = ({
 const ImageNodeView = ({ data, selected }: NodeProps<CanvasNode>): React.ReactElement => {
   const item = data.item as ImageItem;
   const theme = useTheme();
+  const store = useCreativeCanvasStoreApi();
   const url = useMediaUrl(item.mediaKey);
   const { onResizeStart } = useResizeCommands();
   const setAside = item.status === "set_aside";
   const picked = item.status === "picked";
   // An image chosen for a shot says so in its own badge.
   const approved = item.status === "approved" && !item.usedInShot;
+  const unsynced = isImageUnsynced(item);
+  const uploadStatus = item.assetId ? undefined : item.uploadStatus;
+  const showRetry = unsynced && uploadStatus !== "pending";
 
   return (
     <Box sx={{ position: "relative", width: "100%", height: "100%" }}>
@@ -172,9 +178,67 @@ const ImageNodeView = ({ data, selected }: NodeProps<CanvasNode>): React.ReactEl
             sx={{ width: "100%", height: "100%", pointerEvents: "none" }}
           />
         ) : (
-          <Box sx={{ width: "100%", height: "100%", bgcolor: theme.vars.palette.background.paper }} />
+          <FlexColumn
+            sx={{
+              width: "100%",
+              height: "100%",
+              alignItems: "center",
+              justifyContent: "center",
+              p: SPACING.md,
+              bgcolor: theme.vars.palette.background.paper
+            }}
+          >
+            <Text size="small" color="secondary" sx={{ textAlign: "center" }}>
+              Local image unavailable
+            </Text>
+          </FlexColumn>
         )}
       </Box>
+      {unsynced && (
+        <FlexRow
+          className="nodrag nopan"
+          sx={{
+            position: "absolute",
+            bottom: SPACING.md,
+            left: SPACING.md,
+            alignItems: "center",
+            gap: SPACING.xs
+          }}
+        >
+          <StatusPill
+            tone={
+              uploadStatus === "failed"
+                ? "failed"
+                : uploadStatus === "pending"
+                  ? "rendering"
+                  : "warning"
+            }
+          >
+            {uploadStatus === "failed"
+              ? "Upload failed"
+              : uploadStatus === "pending"
+                ? "Uploading…"
+                : "Local only"}
+          </StatusPill>
+          {showRetry && (
+            <ToolbarIconButton
+              icon={<RefreshIcon />}
+              tooltip={
+                item.uploadError
+                  ? `Retry image upload (${item.uploadError})`
+                  : "Retry image upload"
+              }
+              ariaLabel="Retry image upload"
+              size="small"
+              nodrag
+              onClick={(event) => {
+                event.stopPropagation();
+                void retryImageUpload(store, item.id);
+              }}
+            />
+          )}
+        </FlexRow>
+      )}
       {(picked || approved || setAside) && (
         <Box
           sx={{

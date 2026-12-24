@@ -19,7 +19,7 @@ import {
   placeItemBeside,
   placePinnedNote
 } from "./layout";
-import { loadImage, putMediaWithUrl } from "./mediaStore";
+import { getMediaFile, loadImage, putMediaWithUrl } from "./mediaStore";
 import { createStoryboardStripItem } from "./openStoryboardCanvas";
 import { ensureImageAssetId, invalidateStoryboardQueries } from "./placeInShot";
 import { computeStripLayout, storyboardShotNodeId } from "./StoryboardStripNode";
@@ -34,6 +34,7 @@ import {
 } from "../../stores/storyboard/StoryboardStore";
 import { creationProjectId } from "../../stores/WorkspaceTabsStore";
 import { trpcClient } from "../../trpc/client";
+import { getErrorMessage } from "../../utils/errorHandling";
 import { assetLocator } from "../../utils/mediaRef";
 import type {
   CanvasItem,
@@ -234,26 +235,111 @@ const SAMPLE_STILLS = [
   { file: "04-spill", caption: "Shot 04 · the spill" }
 ];
 
-/** Best-effort upload to the project asset store so canvas images sync across browsers. */
+type ImageUploadResult =
+  | { ok: true; assetId: string }
+  | { ok: false; error: string };
+
+/** Upload a canvas image to the project asset store so it syncs across browsers. */
 const uploadCanvasImage = async (
   file: File,
   projectId: string | undefined
-): Promise<string | undefined> => {
+): Promise<ImageUploadResult> => {
   try {
     const asset = await useAssetStore
       .getState()
       .createAsset(file, undefined, undefined, undefined, "file", projectId);
-    return asset.id;
+    return { ok: true, assetId: asset.id };
   } catch (error) {
+    const message = getErrorMessage(error, "Image upload failed");
     console.warn("Canvas image upload failed; keeping local copy only", error);
-    return undefined;
+    return { ok: false, error: message };
   }
+};
+
+const notifyImageUploadFailure = (count: number, reason: string): void => {
+  useNotificationStore.getState().addNotification({
+    type: "warning",
+    alert: true,
+    dismissable: true,
+    content:
+      count === 1
+        ? `Image kept locally only (${reason}). Click retry on the image to sync it.`
+        : `${count} images kept locally only (${reason}). Click retry on each image to sync.`
+  });
+};
+
+/** Retry uploading a local-only canvas image from IndexedDB to the project asset store. */
+export const retryImageUpload = async (
+  store: Store,
+  itemId: string
+): Promise<boolean> => {
+  const state = store.getState();
+  const item = state.itemsById[itemId];
+  if (!item || item.type !== "image" || item.assetId || item.uploadStatus === "pending") {
+    return false;
+  }
+
+  state.updateItem(
+    itemId,
+    { uploadStatus: "pending", uploadError: undefined } as Partial<ImageItem>,
+    false
+  );
+
+  const file = await getMediaFile(
+    item.mediaKey,
+    item.caption || `canvas-image-${item.id}`
+  );
+  if (!file) {
+    const missingMessage = "Local image data is unavailable on this device.";
+    store.getState().updateItem(
+      itemId,
+      { uploadStatus: "failed", uploadError: missingMessage } as Partial<ImageItem>,
+      false
+    );
+    useNotificationStore.getState().addNotification({
+      type: "error",
+      alert: true,
+      dismissable: true,
+      content: missingMessage
+    });
+    return false;
+  }
+
+  const result = await uploadCanvasImage(file, store.getState().projectId);
+  if (result.ok) {
+    store.getState().updateItem(
+      itemId,
+      {
+        assetId: result.assetId,
+        uploadStatus: undefined,
+        uploadError: undefined
+      } as Partial<ImageItem>,
+      false
+    );
+    useNotificationStore.getState().addNotification({
+      type: "success",
+      alert: true,
+      dismissable: true,
+      content: "Image uploaded and synced."
+    });
+    return true;
+  }
+
+  store.getState().updateItem(
+    itemId,
+    { uploadStatus: "failed", uploadError: result.error } as Partial<ImageItem>,
+    false
+  );
+  notifyImageUploadFailure(1, result.error);
+  return false;
 };
 
 /** A small Midnight Laundry board with cached stills for trying the loop. */
 export const loadSampleBoard = async (store: Store): Promise<void> => {
   const projectId = store.getState().projectId;
   const images: ImageItem[] = [];
+  let failedCount = 0;
+  let lastUploadError = "";
   let x = 0;
   for (const still of SAMPLE_STILLS) {
     const response = await fetch(`/examples/canvas/midnight-laundry/${still.file}.jpg`);
@@ -263,7 +349,11 @@ export const loadSampleBoard = async (store: Store): Promise<void> => {
     const img = await loadImage(url);
     const size = fitSize(img.width, img.height, 320);
     const file = new File([blob], `${still.file}.jpg`, { type: blob.type || "image/jpeg" });
-    const assetId = await uploadCanvasImage(file, projectId);
+    const upload = await uploadCanvasImage(file, projectId);
+    if (!upload.ok) {
+      failedCount += 1;
+      lastUploadError = upload.error;
+    }
     images.push({
       id: newId(),
       type: "image",
@@ -272,7 +362,9 @@ export const loadSampleBoard = async (store: Store): Promise<void> => {
       width: size.width,
       height: size.height,
       mediaKey,
-      assetId,
+      ...(upload.ok
+        ? { assetId: upload.assetId }
+        : { uploadStatus: "failed" as const, uploadError: upload.error }),
       caption: still.caption,
       createdBy: "user"
     });
@@ -307,6 +399,9 @@ export const loadSampleBoard = async (store: Store): Promise<void> => {
     label: "fix this"
   };
   store.getState().addItems([heading, ...images, note], [arrow]);
+  if (failedCount > 0) {
+    notifyImageUploadFailure(failedCount, lastUploadError);
+  }
 };
 
 export const addImageFiles = async (
@@ -315,7 +410,7 @@ export const addImageFiles = async (
   at: { x: number; y: number }
 ): Promise<string[]> => {
   const projectId = store.getState().projectId;
-  const created: ImageItem[] = [];
+  const pendingEntries: Array<{ item: ImageItem; file: File }> = [];
   let offsetX = 0;
   for (const file of files) {
     if (!file.type.startsWith("image/")) {
@@ -325,8 +420,7 @@ export const addImageFiles = async (
     const url = await putMediaWithUrl(mediaKey, file);
     const img = await loadImage(url);
     const size = fitSize(img.width, img.height, 360);
-    const assetId = await uploadCanvasImage(file, projectId);
-    created.push({
+    const item: ImageItem = {
       id: newId(),
       type: "image",
       x: at.x + offsetX,
@@ -334,15 +428,53 @@ export const addImageFiles = async (
       width: size.width,
       height: size.height,
       mediaKey,
-      assetId,
+      uploadStatus: "pending",
       caption: file.name.replace(/\.[^.]+$/, ""),
       createdBy: "user"
-    });
+    };
+    pendingEntries.push({ item, file });
     offsetX += size.width + GRID_GAP;
   }
-  if (created.length > 0) {
-    store.getState().addItems(created);
-    store.getState().setSelection(created.map((item) => item.id));
+  if (pendingEntries.length === 0) {
+    return [];
+  }
+
+  const created = pendingEntries.map((entry) => entry.item);
+  store.getState().addItems(created);
+  store.getState().setSelection(created.map((item) => item.id));
+
+  let failedCount = 0;
+  let lastError = "";
+  await Promise.all(
+    pendingEntries.map(async ({ item, file }) => {
+      const upload = await uploadCanvasImage(file, projectId);
+      if (upload.ok) {
+        store.getState().updateItem(
+          item.id,
+          {
+            assetId: upload.assetId,
+            uploadStatus: undefined,
+            uploadError: undefined
+          } as Partial<ImageItem>,
+          false
+        );
+      } else {
+        failedCount += 1;
+        lastError = upload.error;
+        store.getState().updateItem(
+          item.id,
+          {
+            uploadStatus: "failed",
+            uploadError: upload.error
+          } as Partial<ImageItem>,
+          false
+        );
+      }
+    })
+  );
+
+  if (failedCount > 0) {
+    notifyImageUploadFailure(failedCount, lastError);
   }
   return created.map((item) => item.id);
 };
@@ -526,7 +658,12 @@ export const makeStoryboardFromSelection = async (
         if (item.type === "image") {
           const uploadedAssetId = newlyUploadedAssetByItemId.get(item.id);
           if (uploadedAssetId && !item.assetId) {
-            return { ...item, assetId: uploadedAssetId };
+            return {
+              ...item,
+              assetId: uploadedAssetId,
+              uploadStatus: undefined,
+              uploadError: undefined
+            };
           }
         }
         return item;

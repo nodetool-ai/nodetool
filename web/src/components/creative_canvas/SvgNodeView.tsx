@@ -7,12 +7,14 @@
  */
 
 import { memo, useCallback, useMemo } from "react";
+import DOMPurify from "dompurify";
 import { Handle, NodeResizer, Position, type NodeProps } from "@xyflow/react";
 import { useTheme } from "@mui/material/styles";
 
 import { useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
 import type { CanvasNode } from "./CanvasNodes";
 import type { SvgItem } from "./types";
+import { looksLikeSvg } from "../../utils/sanitizeSvg";
 import {
   BORDER_RADIUS,
   Box,
@@ -24,46 +26,33 @@ import {
   reducedMotion
 } from "../ui_primitives";
 
-const BLOCKED_TAGS = new Set([
-  "script",
-  "foreignobject",
-  "iframe",
-  "object",
-  "embed",
-  "link",
-  "meta",
-  "base"
-]);
-
-const URL_ATTRS = new Set(["href", "xlink:href", "src", "action", "formaction"]);
-
-const stripControlAndSpace = (value: string): string => {
-  let out = "";
-  for (let i = 0; i < value.length; i++) {
-    if (value.charCodeAt(i) > 32) {
-      out += value[i];
-    }
-  }
-  return out.toLowerCase();
-};
-
-const isUnsafeUrl = (value: string): boolean => {
-  const normalized = stripControlAndSpace(value);
-  return (
-    normalized.startsWith("javascript:") ||
-    normalized.startsWith("vbscript:") ||
-    normalized.startsWith("data:text/html")
-  );
-};
-
-const isUnsafeStyle = (value: string): boolean => {
-  const normalized = stripControlAndSpace(value);
-  return (
-    normalized.includes("javascript:") ||
-    normalized.includes("vbscript:") ||
-    normalized.includes("expression(") ||
-    normalized.includes("data:text/html")
-  );
+const SVG_PURIFY_CONFIG = {
+  USE_PROFILES: { svg: true, svgFilters: true },
+  FORBID_TAGS: [
+    "style",
+    "script",
+    "foreignObject",
+    "iframe",
+    "object",
+    "embed",
+    "link",
+    "meta",
+    "base",
+    "animate",
+    "animateMotion",
+    "animateTransform",
+    "set"
+  ],
+  FORBID_ATTR: [
+    "onload",
+    "onerror",
+    "onclick",
+    "onmouseover",
+    "onfocus",
+    "onbegin",
+    "onend",
+    "onrepeat"
+  ]
 };
 
 const parseSvgLength = (value: string | null): number | null => {
@@ -79,55 +68,42 @@ const parseSvgLength = (value: string | null): number | null => {
 };
 
 /**
- * Strictly sanitize SVG markup on the client using DOMParser (`image/svg+xml`).
- * Strips active/embedded elements, `on*` event attributes, and dangerous URLs,
- * and normalizes the root `<svg>` to responsive `width="100%"` / `height="100%"`
- * while preserving or inferring `viewBox`.
+ * Sanitize SVG markup using DOMPurify with an SVG-only profile that strips
+ * `<style>`, `<foreignObject>`, scripts, SMIL animation injectors, and event
+ * handlers, then normalizes the root `<svg>` to responsive dimensions while
+ * preserving or inferring `viewBox`.
  */
 export const sanitizeSvg = (raw: string): string => {
   const trimmed = raw.trim();
-  if (!trimmed) {
+  if (!trimmed || !looksLikeSvg(trimmed)) {
     return "";
   }
   const parser = new DOMParser();
-  const doc = parser.parseFromString(trimmed, "image/svg+xml");
-  if (doc.querySelector("parsererror")) {
+  const initialDoc = parser.parseFromString(trimmed, "image/svg+xml");
+  if (initialDoc.querySelector("parsererror")) {
     return "";
   }
-  const root = doc.documentElement;
+  const initialRoot = initialDoc.documentElement;
+  if (!initialRoot || initialRoot.localName.toLowerCase() !== "svg") {
+    return "";
+  }
+
+  const purified = DOMPurify.sanitize(trimmed, SVG_PURIFY_CONFIG).trim();
+  if (!purified) {
+    return "";
+  }
+
+  const parsedDoc = parser.parseFromString(purified, "image/svg+xml");
+  let root: Element | null = parsedDoc.querySelector("parsererror")
+    ? null
+    : parsedDoc.documentElement;
   if (!root || root.localName.toLowerCase() !== "svg") {
-    return "";
-  }
-
-  // Remove blocked elements first (collect into a static list before mutating).
-  const toRemove: Element[] = [];
-  const allElements = [root, ...Array.from(root.querySelectorAll("*"))];
-  for (const el of allElements) {
-    if (el !== root && BLOCKED_TAGS.has(el.localName.toLowerCase())) {
-      toRemove.push(el);
+    const htmlDoc = parser.parseFromString(purified, "text/html");
+    const svgEl = htmlDoc.body.querySelector("svg");
+    if (!svgEl) {
+      return "";
     }
-  }
-  for (const el of toRemove) {
-    el.parentNode?.removeChild(el);
-  }
-
-  // Strip event handler attributes and unsafe URLs/styles from remaining nodes.
-  const remaining = [root, ...Array.from(root.querySelectorAll("*"))];
-  for (const el of remaining) {
-    for (const attr of Array.from(el.attributes)) {
-      const name = attr.name.toLowerCase();
-      if (name.startsWith("on")) {
-        el.removeAttribute(attr.name);
-        continue;
-      }
-      if (URL_ATTRS.has(name) && isUnsafeUrl(attr.value)) {
-        el.removeAttribute(attr.name);
-        continue;
-      }
-      if (name === "style" && isUnsafeStyle(attr.value)) {
-        el.removeAttribute(attr.name);
-      }
-    }
+    root = svgEl;
   }
 
   if (!root.hasAttribute("xmlns")) {

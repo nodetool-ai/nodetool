@@ -34,6 +34,8 @@ export type CreatedBy = "user" | "agent";
 
 export type DecisionStatus = "candidate" | "picked" | "set_aside" | "approved";
 
+export type ImageUploadStatus = "pending" | "failed";
+
 interface CanvasItemBase {
   id: string;
   type: CanvasItemType;
@@ -59,6 +61,13 @@ export interface ImageItem extends CanvasItemBase {
    * exported for the agent or was placed from an asset.
    */
   assetId?: string;
+  /**
+   * Upload state for local IndexedDB images not yet synced to the server
+   * asset store. Cleared once `assetId` is recorded.
+   */
+  uploadStatus?: ImageUploadStatus;
+  /** Reason the last image upload attempt failed. */
+  uploadError?: string;
   /**
    * The shot this image was chosen for. It stays when another image is chosen
    * later, so the canvas keeps the choice.

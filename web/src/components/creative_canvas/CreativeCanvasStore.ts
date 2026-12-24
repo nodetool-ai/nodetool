@@ -26,7 +26,12 @@ interface Snapshot {
   requests: GenerationRequest[];
 }
 
-export type CanvasSaveStatus = "idle" | "saving" | "saved" | "error";
+export type CanvasSaveStatus = "idle" | "saving" | "saved" | "error" | "conflict";
+
+/** Completed or failed slot outcome kept apart from visible items so undo never drops paid results. */
+export type SlotCompletion =
+  | { kind: "image"; requestId?: string; result: CanvasItem }
+  | { kind: "error"; requestId?: string; error: string };
 
 /** One request to the agent, tracked locally from the keypress on. */
 export interface AgentTurn {
@@ -95,6 +100,12 @@ export interface CreativeCanvasState extends CanvasDocument {
    * 60fps drag frames.
    */
   structureVersion: number;
+  /**
+   * Completed or failed slot results keyed by slot id (never persisted).
+   * Preserves paid results across undo/redo even if the request was undone
+   * before the provider finished.
+   */
+  completedSlots: Readonly<Record<string, SlotCompletion>>;
   past: Snapshot[];
   future: Snapshot[];
 
@@ -118,8 +129,12 @@ export interface CreativeCanvasState extends CanvasDocument {
     items: CanvasItem[],
     relationships: CanvasRelationship[]
   ) => void;
-  /** Replace a slot with its result without creating an undo step. */
+  /** Replace a slot with its result without creating an undo step, across current view and history. */
   fillSlot: (slotId: string, result: CanvasItem) => void;
+  /** Record a slot failure across current view, undo/redo history, and pending completions. */
+  failSlot: (slotId: string, error: string, requestId?: string) => void;
+  /** Forget a recorded slot completion before retrying a failed slot. */
+  clearSlotCompletion: (slotId: string) => void;
   /**
    * Reconcile the `storyboard-shot` child items owned by a strip without
    * pushing an undo snapshot. Preserves existing decision metadata, selection
@@ -207,6 +222,80 @@ const indexItems = (items: readonly CanvasItem[]): Record<string, CanvasItem> =>
     byId[item.id] = item;
   }
   return byId;
+};
+
+const positionSlotResult = (slot: CanvasItem, result: CanvasItem): CanvasItem => {
+  if (
+    slot.x === result.x &&
+    slot.y === result.y &&
+    slot.parentId === result.parentId
+  ) {
+    return result;
+  }
+  return {
+    ...result,
+    x: slot.x,
+    y: slot.y,
+    parentId: slot.parentId
+  };
+};
+
+const applySlotCompletionToItems = (
+  items: CanvasItem[],
+  slotId: string,
+  completion: SlotCompletion
+): { items: CanvasItem[]; changed: boolean; updatedItem?: CanvasItem } => {
+  let changed = false;
+  let updatedItem: CanvasItem | undefined;
+  const next = items.map((item) => {
+    if (item.id !== slotId || item.type !== "slot") {
+      return item;
+    }
+    if (completion.requestId && item.requestId !== completion.requestId) {
+      return item;
+    }
+    if (completion.kind === "image") {
+      changed = true;
+      updatedItem = positionSlotResult(item, completion.result);
+      return updatedItem;
+    }
+    if (item.error === completion.error) {
+      return item;
+    }
+    changed = true;
+    updatedItem = { ...item, error: completion.error };
+    return updatedItem;
+  });
+  return { items: changed ? next : items, changed, updatedItem };
+};
+
+const reconcileCompletedSlots = (
+  items: CanvasItem[],
+  completedSlots: Readonly<Record<string, SlotCompletion>>
+): CanvasItem[] => {
+  let changed = false;
+  const next = items.map((item) => {
+    if (item.type !== "slot") {
+      return item;
+    }
+    const completion = completedSlots[item.id];
+    if (!completion) {
+      return item;
+    }
+    if (completion.requestId && item.requestId !== completion.requestId) {
+      return item;
+    }
+    if (completion.kind === "image") {
+      changed = true;
+      return positionSlotResult(item, completion.result);
+    }
+    if (item.error === completion.error) {
+      return item;
+    }
+    changed = true;
+    return { ...item, error: completion.error };
+  });
+  return changed ? next : items;
 };
 
 /** Give a number to every item and arrow that has none. Null when none do. */
@@ -307,6 +396,7 @@ export const createCreativeCanvasStore = (
       hoveredId: null,
       itemsById: indexItems(doc.items),
       structureVersion: 0,
+      completedSlots: {},
       past: [],
       future: [],
 
@@ -445,18 +535,82 @@ export const createCreativeCanvasStore = (
         }),
 
       fillSlot: (slotId, result) => {
-        const replace = (items: CanvasItem[]): CanvasItem[] =>
-          items.map((item) => (item.id === slotId ? result : item));
+        const requestId = result.type === "image" ? result.requestId : undefined;
+        const completion: SlotCompletion = { kind: "image", requestId, result };
         set((state) => {
-          const items = replace(state.items);
-          return {
-            revision: state.revision + 1,
-            items,
-            itemsById: indexItems(items),
-            structureVersion: state.structureVersion + 1,
-            past: state.past.map((s) => ({ ...s, items: replace(s.items) })),
-            future: state.future.map((s) => ({ ...s, items: replace(s.items) }))
+          const currentApplied = applySlotCompletionToItems(
+            state.items,
+            slotId,
+            completion
+          );
+          const nextPast = state.past.map((snap) => {
+            const applied = applySlotCompletionToItems(snap.items, slotId, completion);
+            return applied.changed ? { ...snap, items: applied.items } : snap;
+          });
+          const nextFuture = state.future.map((snap) => {
+            const applied = applySlotCompletionToItems(snap.items, slotId, completion);
+            return applied.changed ? { ...snap, items: applied.items } : snap;
+          });
+          const patch: Partial<CreativeCanvasState> = {
+            completedSlots: { ...state.completedSlots, [slotId]: completion },
+            past: nextPast,
+            future: nextFuture
           };
+          if (currentApplied.changed && currentApplied.updatedItem) {
+            patch.items = currentApplied.items;
+            patch.itemsById = {
+              ...state.itemsById,
+              [slotId]: currentApplied.updatedItem
+            };
+            patch.structureVersion = state.structureVersion + 1;
+            patch.revision = state.revision + 1;
+          }
+          return patch;
+        });
+      },
+
+      failSlot: (slotId, error, requestId) => {
+        const completion: SlotCompletion = { kind: "error", requestId, error };
+        set((state) => {
+          const currentApplied = applySlotCompletionToItems(
+            state.items,
+            slotId,
+            completion
+          );
+          const nextPast = state.past.map((snap) => {
+            const applied = applySlotCompletionToItems(snap.items, slotId, completion);
+            return applied.changed ? { ...snap, items: applied.items } : snap;
+          });
+          const nextFuture = state.future.map((snap) => {
+            const applied = applySlotCompletionToItems(snap.items, slotId, completion);
+            return applied.changed ? { ...snap, items: applied.items } : snap;
+          });
+          const patch: Partial<CreativeCanvasState> = {
+            completedSlots: { ...state.completedSlots, [slotId]: completion },
+            past: nextPast,
+            future: nextFuture
+          };
+          if (currentApplied.changed && currentApplied.updatedItem) {
+            patch.items = currentApplied.items;
+            patch.itemsById = {
+              ...state.itemsById,
+              [slotId]: currentApplied.updatedItem
+            };
+            patch.structureVersion = state.structureVersion + 1;
+            patch.revision = state.revision + 1;
+          }
+          return patch;
+        });
+      },
+
+      clearSlotCompletion: (slotId) => {
+        set((state) => {
+          if (!(slotId in state.completedSlots)) {
+            return state;
+          }
+          const nextCompleted = { ...state.completedSlots };
+          delete nextCompleted[slotId];
+          return { completedSlots: nextCompleted };
         });
       },
 
@@ -678,30 +832,38 @@ export const createCreativeCanvasStore = (
         if (!previous) {
           return;
         }
-        set((state) => ({
-          ...previous,
-          itemsById: indexItems(previous.items),
-          structureVersion: state.structureVersion + 1,
-          past: past.slice(0, -1),
-          future: [snapshot(), ...state.future],
-          revision: state.revision + 1,
-          editingId: null
-        }));
+        set((state) => {
+          const items = reconcileCompletedSlots(previous.items, state.completedSlots);
+          return {
+            ...previous,
+            items,
+            itemsById: indexItems(items),
+            structureVersion: state.structureVersion + 1,
+            past: past.slice(0, -1),
+            future: [snapshot(), ...state.future],
+            revision: state.revision + 1,
+            editingId: null
+          };
+        });
       },
       redo: () => {
         const [next, ...rest] = get().future;
         if (!next) {
           return;
         }
-        set((state) => ({
-          ...next,
-          itemsById: indexItems(next.items),
-          structureVersion: state.structureVersion + 1,
-          past: [...state.past, snapshot()],
-          future: rest,
-          revision: state.revision + 1,
-          editingId: null
-        }));
+        set((state) => {
+          const items = reconcileCompletedSlots(next.items, state.completedSlots);
+          return {
+            ...next,
+            items,
+            itemsById: indexItems(items),
+            structureVersion: state.structureVersion + 1,
+            past: [...state.past, snapshot()],
+            future: rest,
+            revision: state.revision + 1,
+            editingId: null
+          };
+        });
       }
     };
   });
