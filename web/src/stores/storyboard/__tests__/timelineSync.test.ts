@@ -413,6 +413,162 @@ describe("syncShotClipToTimeline", () => {
     expect(invalidateSpy).not.toHaveBeenCalled();
     invalidateSpy.mockRestore();
   });
+
+  it("updates source in/out windows for owner and covered shots when coverage shifts (F21)", async () => {
+    seedBoard("tl-1");
+    const store = useStoryboardStore.getState();
+    store.upsertShot("board-1", {
+      type: "shot",
+      id: "own",
+      index: 0,
+      action: "owner",
+      status: "rendered",
+      clip: {
+        type: "video",
+        asset_id: "take-2",
+        duration: 10,
+        covers: [
+          { shot_id: "own", start_seconds: 0, end_seconds: 5 },
+          { shot_id: "follower", start_seconds: 5, end_seconds: 10 }
+        ]
+      }
+    });
+    store.upsertShot("board-1", {
+      type: "shot",
+      id: "follower",
+      index: 1,
+      action: "follower",
+      status: "rendered",
+      covered_by: { shot_id: "own", start_seconds: 5, end_seconds: 10 }
+    });
+    let currentClips: TimelineClip[] = [
+      shotClip({
+        id: "own-v",
+        storyboardShotId: "own",
+        currentAssetId: "take-1",
+        inPointMs: 0,
+        outPointMs: 3000,
+        startMs: 0,
+        durationMs: 3000
+      }),
+      shotClip({
+        id: "follower-v",
+        storyboardShotId: "follower",
+        currentAssetId: "take-1",
+        inPointMs: 3000,
+        outPointMs: 8000,
+        startMs: 3000,
+        durationMs: 5000
+      })
+    ];
+    getQuery.mockImplementation(async () => ({
+      id: "tl-1",
+      updatedAt: "rev-1",
+      tracks: [track],
+      clips: currentClips,
+      markers: []
+    }));
+    updateMutate.mockImplementation(
+      async (input: { document: { clips: TimelineClip[] } }) => {
+        currentClips = input.document.clips;
+        return {};
+      }
+    );
+
+    expect(await syncShotClipToTimeline("board-1", "own", "take-2")).toBe(true);
+    expect(await syncShotClipToTimeline("board-1", "follower", "take-2")).toBe(
+      true
+    );
+
+    expect(currentClips[0]).toMatchObject({
+      currentAssetId: "take-2",
+      inPointMs: 0,
+      outPointMs: 5000
+    });
+    expect(currentClips[1]).toMatchObject({
+      currentAssetId: "take-2",
+      inPointMs: 5000,
+      outPointMs: 10000
+    });
+  });
+
+  it("checks the current storyboard selection on the first attempt without needing a CAS conflict (F22)", async () => {
+    seedBoard("tl-1");
+    useStoryboardStore
+      .getState()
+      .upsertShot("board-1", renderedShot("shot-1", 0, []));
+    useStoryboardStore.getState().setShotClip("board-1", "shot-1", {
+      type: "video",
+      asset_id: "take-B"
+    });
+    getQuery.mockResolvedValue({
+      id: "tl-1",
+      updatedAt: "rev-1",
+      tracks: [track],
+      clips: [shotClip({ currentAssetId: "old-clip" })],
+      markers: []
+    });
+    updateMutate.mockResolvedValue({});
+
+    expect(await syncShotClipToTimeline("board-1", "shot-1", "take-A")).toBe(
+      true
+    );
+    expect(updateMutate).toHaveBeenCalledTimes(1);
+    expect(writtenClips()[0].currentAssetId).toBe("take-B");
+  });
+
+  it("serializes concurrent board syncs so stale pick A cannot overwrite pick B without CAS conflict (F22)", async () => {
+    seedBoard("tl-1");
+    useStoryboardStore
+      .getState()
+      .upsertShot("board-1", renderedShot("shot-1", 0, []));
+    useStoryboardStore.getState().setShotClip("board-1", "shot-1", {
+      type: "video",
+      asset_id: "take-A"
+    });
+
+    let rev = 1;
+    let currentClips = [shotClip({ currentAssetId: "old-clip" })];
+    let releaseFirstGet: () => void = () => {};
+    let getCount = 0;
+
+    getQuery.mockImplementation(async () => {
+      getCount += 1;
+      if (getCount === 1) {
+        await new Promise<void>((resolve) => {
+          releaseFirstGet = resolve;
+        });
+      }
+      return {
+        id: "tl-1",
+        updatedAt: `rev-${rev}`,
+        tracks: [track],
+        clips: currentClips,
+        markers: []
+      };
+    });
+    updateMutate.mockImplementation(
+      async (input: { document: { clips: TimelineClip[] } }) => {
+        rev += 1;
+        currentClips = input.document.clips;
+        return {};
+      }
+    );
+
+    const syncA = syncShotClipToTimeline("board-1", "shot-1", "take-A");
+    // Wait a microtask so syncA enters getQuery, then user picks B.
+    await Promise.resolve();
+    useStoryboardStore.getState().setShotClip("board-1", "shot-1", {
+      type: "video",
+      asset_id: "take-B"
+    });
+    const syncB = syncShotClipToTimeline("board-1", "shot-1", "take-B");
+
+    releaseFirstGet();
+    await Promise.all([syncA, syncB]);
+
+    expect(currentClips[0].currentAssetId).toBe("take-B");
+  });
 });
 
 // ── Joint assembly: both back-sync paths against one sequence ────────────────

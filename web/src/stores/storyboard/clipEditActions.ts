@@ -41,6 +41,7 @@ import {
 
 import { trpcClient } from "../../trpc/client";
 import { rpcRequest } from "../../lib/websocket/rpcRequest";
+import { flushStoryboardSave } from "../../hooks/storyboard/storyboardSaveRegistry";
 import useGlobalChatStore from "../GlobalChatStore";
 import { useStoryboardStore } from "./StoryboardStore";
 import { syncShotClipToTimeline } from "./timelineSync";
@@ -244,13 +245,19 @@ export const proposeClipEditFrame = async (
   assertProductionGenerationAllowed(shot.production, "image_to_image");
   const edit = editOf(target, editId);
   const board = useStoryboardStore.getState().getBoard(target.boardId);
+  const saved = await flushStoryboardSave(target.boardId);
+  if (!saved.ok) {
+    throw new Error(saved.error || "Could not save storyboard before rendering.");
+  }
   await startClipEditJob(
     {
       requestId: crypto.randomUUID(),
       boardId: target.boardId,
       shotId: target.shotId,
       editId,
-      step: "frame"
+      step: "frame",
+      editSnapshot: edit,
+      boardSaved: saved.updatedAt !== null
     },
     {
       mode: "image_edit",
@@ -314,16 +321,37 @@ const videoVersion = (
     (version) => version.asset_id === assetId
   );
 
+const sameKeptEdits = (
+  left: readonly ClipEdit[],
+  right: readonly ClipEdit[],
+  baseAssetId: string
+): boolean => {
+  const a = keptClipEdits(left, baseAssetId);
+  const b = keptClipEdits(right, baseAssetId);
+  return (
+    a.length === b.length &&
+    a.every(
+      (edit, index) =>
+        edit.id === b[index].id &&
+        edit.result_asset_id === b[index].result_asset_id &&
+        edit.start_seconds === b[index].start_seconds &&
+        edit.end_seconds === b[index].end_seconds
+    )
+  );
+};
+
 /**
  * Select the clip that holds `edits`: the base when none is kept, otherwise a
- * new composed version. Does nothing when a new render replaced the base.
+ * new composed version. Does nothing when a new render replaced the base or
+ * when the kept-edit inputs changed while composing.
  * Returns whether the clip now matches.
  */
 const selectComposedClip = async (
   target: ClipEditTarget,
   edits: readonly ClipEdit[],
   baseAssetId: string,
-  clipSeconds: number
+  clipSeconds: number,
+  updateEdits?: (currentEdits: readonly ClipEdit[]) => ClipEdit[]
 ): Promise<boolean> => {
   const hasKept = keptClipEdits(edits, baseAssetId).length > 0;
   const assetId = hasKept
@@ -331,6 +359,12 @@ const selectComposedClip = async (
     : baseAssetId;
   const shot = shotOf(target);
   if (clipBaseAssetId(shot.clip) !== baseAssetId) {
+    return false;
+  }
+  const latestNext = updateEdits
+    ? updateEdits(shot.clip_edits ?? [])
+    : (shot.clip_edits ?? []);
+  if (!sameKeptEdits(edits, latestNext, baseAssetId)) {
     return false;
   }
   const base = videoVersion(shot, baseAssetId);
@@ -341,6 +375,7 @@ const selectComposedClip = async (
         asset_id: assetId,
         duration: clipSeconds,
         ...(base?.render_inputs && { render_inputs: base.render_inputs }),
+        ...(base?.covers && { covers: base.covers }),
         composed_from: clipCompositionOf(edits, baseAssetId)
       }
     : (base ?? {
@@ -349,9 +384,15 @@ const selectComposedClip = async (
         asset_id: assetId,
         duration: clipSeconds
       });
-  useStoryboardStore
-    .getState()
-    .setShotClip(target.boardId, target.shotId, clip);
+  if (updateEdits) {
+    useStoryboardStore
+      .getState()
+      .setShotClipWithEdits(target.boardId, target.shotId, clip, updateEdits);
+  } else {
+    useStoryboardStore
+      .getState()
+      .setShotClip(target.boardId, target.shotId, clip);
+  }
   // An assembled cut follows the owner and every shot that plays a window of
   // its clip.
   const shots =
@@ -396,11 +437,13 @@ export const keepClipEdit = (
       throw new Error("A new clip replaced the one this edit was made on.");
     }
     const next = keepInList(shotOf(target).clip_edits ?? [], editId);
-    if (
-      await selectComposedClip(target, next, edit.base_asset_id, clipSeconds)
-    ) {
-      writeEdits(target, (edits) => keepInList(edits, editId));
-    }
+    await selectComposedClip(
+      target,
+      next,
+      edit.base_asset_id,
+      clipSeconds,
+      (edits) => keepInList(edits, editId)
+    );
   });
 
 export const discardClipEdit = (
@@ -414,12 +457,16 @@ export const discardClipEdit = (
     clearClipEditFrame(editId);
     if (edit.status === "kept" && clipEditIsCurrent(shotOf(target), edit)) {
       const rest = removeClipEdit(shotOf(target).clip_edits ?? [], editId);
-      await selectComposedClip(
+      const applied = await selectComposedClip(
         target,
         rest,
         edit.base_asset_id,
-        clipSeconds
+        clipSeconds,
+        (edits) => removeClipEdit(edits, editId)
       );
+      if (applied) {
+        return;
+      }
     }
     writeEdits(target, (edits) => removeClipEdit(edits, editId));
   });
@@ -504,6 +551,8 @@ export const runClipEdit = async (
     offset_seconds: slice.offsetSeconds,
     range_seconds: edit.end_seconds - edit.start_seconds
   };
+  const priorResultAssetId = edit.result_asset_id ?? null;
+  const priorFailureReason = edit.failure_reason;
   // The earlier result stays until this run lands.
   writeEdits(target, (edits) =>
     patchClipEdit(edits, editId, {
@@ -567,18 +616,46 @@ export const runClipEdit = async (
     if (!awaited()) {
       return;
     }
+    const runWithSource: ClipEditRun = {
+      ...run,
+      source_asset_id: sourceAssetId
+    };
     writeEdits(target, (list) =>
       patchClipEdit(list, editId, {
-        run: { ...run, source_asset_id: sourceAssetId }
+        run: runWithSource
       })
     );
+    // Flush the board before spending credits so the run identity reaches
+    // persistent storage, while also saving full recovery metadata in the job.
+    const saved = await flushStoryboardSave(target.boardId);
+    if (!saved.ok) {
+      throw new Error(
+        saved.error || "Could not save storyboard before rendering."
+      );
+    }
+    if (!awaited()) {
+      return;
+    }
+    const latestEdit = shotOf(target).clip_edits?.find((e) => e.id === editId);
     await startClipEditJob(
       {
         requestId,
         boardId: target.boardId,
         shotId: target.shotId,
         editId,
-        step: "video"
+        step: "video",
+        run: runWithSource,
+        model: modelRef,
+        sendFrame,
+        baseAssetId: edit.base_asset_id,
+        range: {
+          startSeconds: edit.start_seconds,
+          endSeconds: edit.end_seconds
+        },
+        priorResultAssetId,
+        priorFailureReason,
+        ...(latestEdit && { editSnapshot: latestEdit }),
+        boardSaved: saved.updatedAt !== null
       },
       data
     );

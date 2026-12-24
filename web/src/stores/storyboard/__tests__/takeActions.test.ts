@@ -118,6 +118,99 @@ describe("pickTake", () => {
     expect(
       (syncShotClipToTimeline as jest.Mock).mock.calls.map((call) => call[1])
     ).toEqual(["own", "next"]);
+    expect(syncShotClipToTimeline).toHaveBeenNthCalledWith(
+      1,
+      BOARD,
+      "own",
+      "t2",
+      { sourceWindow: { startSeconds: 0, endSeconds: 5 } }
+    );
+    expect(syncShotClipToTimeline).toHaveBeenNthCalledWith(
+      2,
+      BOARD,
+      "next",
+      "t2",
+      { sourceWindow: { startSeconds: 5, endSeconds: 10 } }
+    );
+  });
+
+  it("clears follower coverage and skips former followers when picking a standalone clip (F20)", async () => {
+    const store = useStoryboardStore.getState();
+    store.appendShotClipVersion(BOARD, "own", {
+      type: "video",
+      uri: "asset://solo",
+      asset_id: "solo",
+      duration: 6
+    });
+
+    await pickTake(target, "solo");
+
+    expect(shots()[0].clip?.asset_id).toBe("solo");
+    expect(shots()[1].covered_by).toBeNull();
+    expect(
+      (syncShotClipToTimeline as jest.Mock).mock.calls.map((call) => call[1])
+    ).toEqual(["own"]);
+  });
+
+  it("serializes rapid take picks so stale take A cannot overwrite take B on followers (F22)", async () => {
+    const syncMock = syncShotClipToTimeline as jest.Mock;
+    let releaseFirstOwner: () => void = () => {};
+    const synced: Array<{ shotId: string; assetId: string }> = [];
+    syncMock.mockImplementation(
+      (_boardId: string, shotId: string, assetId: string) => {
+        synced.push({ shotId, assetId });
+        if (synced.length === 1) {
+          return new Promise<boolean>((resolve) => {
+            releaseFirstOwner = () => resolve(true);
+          });
+        }
+        return Promise.resolve(true);
+      }
+    );
+
+    const pickA = pickTake(target, "t2");
+    // While t2's owner sync is still pending, user switches back to t1.
+    const pickB = pickTake(target, "t1");
+    releaseFirstOwner();
+    await Promise.all([pickA, pickB]);
+
+    // t2 must never touch "next" after t1 superseded it, and t1 must sync both
+    // shots in order after the in-flight call settles.
+    expect(synced).toEqual([
+      { shotId: "own", assetId: "t2" },
+      { shotId: "own", assetId: "t1" },
+      { shotId: "next", assetId: "t1" }
+    ]);
+  });
+
+  it("drops an intermediate queued pick entirely when superseded before its turn (F22)", async () => {
+    const syncMock = syncShotClipToTimeline as jest.Mock;
+    let releaseFirstOwner: () => void = () => {};
+    const synced: Array<{ shotId: string; assetId: string }> = [];
+    syncMock.mockImplementation(
+      (_boardId: string, shotId: string, assetId: string) => {
+        synced.push({ shotId, assetId });
+        if (synced.length === 1) {
+          return new Promise<boolean>((resolve) => {
+            releaseFirstOwner = () => resolve(true);
+          });
+        }
+        return Promise.resolve(true);
+      }
+    );
+
+    const pickA = pickTake(target, "t2");
+    const pickB = pickTake(target, "t1");
+    const pickC = pickTake(target, "t2");
+    releaseFirstOwner();
+    await Promise.all([pickA, pickB, pickC]);
+
+    // Intermediate pickB ("t1") never runs at all; final pickC ("t2") wins.
+    expect(synced).toEqual([
+      { shotId: "own", assetId: "t2" },
+      { shotId: "own", assetId: "t2" },
+      { shotId: "next", assetId: "t2" }
+    ]);
   });
 });
 

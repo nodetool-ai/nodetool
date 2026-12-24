@@ -52,13 +52,16 @@ jest.mock("../../../trpc/client", () => ({
 import {
   CLIP_EDIT_STOPPED,
   clipEditOverlapConflict,
+  clipHoldsKeptEdits,
   type ClipEdit,
   type Shot
 } from "@nodetool-ai/protocol";
+import { registerStoryboardSaver } from "../../../hooks/storyboard/storyboardSaveRegistry";
 import { useStoryboardStore } from "../StoryboardStore";
 import {
   __resetClipEditJobsForTests,
   reattachClipEditJobs,
+  settleClipEditJob,
   useClipEditJobStore
 } from "../ClipEditJobStore";
 import {
@@ -552,4 +555,233 @@ it("warns when a result would hide or still shows another kept edit", async () =
   expect(conflict(c)).toBeNull();
   await discardClipEdit(target, a, 10);
   expect(conflict(c)).toEqual({ covers: [], removed: [a] });
+});
+
+it("recovers and fits a completed range-edit job when reload lost unsaved run metadata (F18)", async () => {
+  const id = add(2, 4);
+  const preDispatchBoard = structuredClone(
+    useStoryboardStore.getState().getBoard(BOARD)!
+  );
+
+  await run(id);
+  const { request_id } = sent()[0];
+  const persisted = useClipEditJobStore.getState().jobs;
+
+  // Simulate reloading before board autosave persisted the run: the edit on
+  // disk is still open with no run metadata, while ClipEditJobStore kept the job.
+  __resetClipEditJobsForTests();
+  handlers.clear();
+  useClipEditJobStore.setState({ jobs: persisted });
+  useStoryboardStore.setState({
+    boards: { [BOARD]: preDispatchBoard },
+    history: {}
+  });
+  mockLookup.mockResolvedValue(
+    new Map([[request_id, { status: "completed", assetIds: ["raw-unsaved"] }]])
+  );
+
+  await reattachClipEditJobs(BOARD);
+
+  expect(mockFit).toHaveBeenCalledWith({
+    storyboardId: BOARD,
+    assetId: "raw-unsaved",
+    sliceSeconds: 2,
+    offsetSeconds: 0,
+    durationSeconds: 2
+  });
+  expect(edit(id)).toMatchObject({
+    status: "ready",
+    result_asset_id: "fitted-raw-unsaved"
+  });
+  expect(useClipEditJobStore.getState().jobs).toEqual({});
+});
+
+it("flushes storyboard save before dispatching paid generation and aborts on save failure (F18)", async () => {
+  const order: string[] = [];
+  let sawRunWithSourceDuringSave = false;
+  const flushSuccess = jest.fn(async () => {
+    order.push("save");
+    sawRunWithSourceDuringSave = Boolean(
+      shot().clip_edits?.[0]?.run?.source_asset_id
+    );
+    return { ok: true as const, updatedAt: "rev-saved" };
+  });
+  send.mockImplementation(async (message: { command?: string }) => {
+    if (message.command === "generate_media") {
+      order.push("send");
+    }
+  });
+  registerStoryboardSaver(BOARD, flushSuccess);
+  try {
+    const id = add(2, 4);
+    await run(id);
+    expect(flushSuccess).toHaveBeenCalledTimes(1);
+    expect(sawRunWithSourceDuringSave).toBe(true);
+    expect(order).toEqual(["save", "send"]);
+
+    const failingFlush = jest.fn(async () => ({
+      ok: false as const,
+      error: "Save failed"
+    }));
+    registerStoryboardSaver(BOARD, failingFlush);
+    const second = add(5, 7);
+    await expect(run(second)).rejects.toThrow(/Save failed/);
+    expect(sent()).toHaveLength(1);
+    expect(edit(second)).toMatchObject({
+      status: "failed",
+      failure_reason: "Save failed"
+    });
+  } finally {
+    registerStoryboardSaver(BOARD, null);
+  }
+});
+
+it("retains a completed paid job when fitClipEditRun cannot record or prove intentional discard (F18)", async () => {
+  const id = add(2, 4);
+  const requestId = "legacy-unsaved-req";
+  useClipEditJobStore.setState({
+    jobs: {
+      [requestId]: {
+        requestId,
+        boardId: BOARD,
+        shotId: SHOT,
+        editId: id,
+        step: "video"
+      }
+    }
+  });
+
+  await settleClipEditJob(requestId, {
+    assetIds: ["raw-paid"],
+    errorMessage: ""
+  });
+
+  expect(useClipEditJobStore.getState().jobs[requestId]).toBeDefined();
+});
+
+it("recovers an unsaved edit and run on reload, while honoring intentional discards of saved edits (F18)", async () => {
+  // 1. No saver registered (boardSaved = false): even if reload loses the new
+  // edit itself before autosave, ClipEditJobStore restores it and lands the fit.
+  const preEditBoard = structuredClone(
+    useStoryboardStore.getState().getBoard(BOARD)!
+  );
+  const unsavedId = add(2, 4);
+  await run(unsavedId);
+  const unsavedReqId = sent()[0].request_id;
+  const persistedUnsaved = useClipEditJobStore.getState().jobs;
+
+  __resetClipEditJobsForTests();
+  handlers.clear();
+  useClipEditJobStore.setState({ jobs: persistedUnsaved });
+  useStoryboardStore.setState({
+    boards: { [BOARD]: preEditBoard },
+    history: {}
+  });
+  mockLookup.mockResolvedValue(
+    new Map([
+      [unsavedReqId, { status: "completed", assetIds: ["raw-from-unsaved-edit"] }]
+    ])
+  );
+
+  await reattachClipEditJobs(BOARD);
+
+  expect(edit(unsavedId)).toMatchObject({
+    status: "ready",
+    result_asset_id: "fitted-raw-from-unsaved-edit"
+  });
+  expect(useClipEditJobStore.getState().jobs).toEqual({});
+
+  // 2. Saver confirmed persisting the board (boardSaved = true): if the edit is
+  // absent on reload it was intentionally discarded elsewhere, so drop the job.
+  const flushSaved = jest.fn(async () => ({
+    ok: true as const,
+    updatedAt: "rev-saved-2"
+  }));
+  registerStoryboardSaver(BOARD, flushSaved);
+  try {
+    const savedId = add(5, 7);
+    await run(savedId);
+    const savedReqId = sent()[1].request_id;
+    const persistedSaved = useClipEditJobStore.getState().jobs;
+
+    __resetClipEditJobsForTests();
+    handlers.clear();
+    useClipEditJobStore.setState({ jobs: persistedSaved });
+    useStoryboardStore.getState().setShotClipEdits(BOARD, SHOT, () => []);
+    mockLookup.mockResolvedValue(
+      new Map([[savedReqId, { status: "completed", assetIds: ["raw-discarded"] }]])
+    );
+
+    await reattachClipEditJobs(BOARD);
+
+    expect(shot().clip_edits).toEqual([]);
+    expect(useClipEditJobStore.getState().jobs).toEqual({});
+  } finally {
+    registerStoryboardSaver(BOARD, null);
+  }
+});
+
+it("keeps clip selection and edit kept status atomic across undo/redo while preserving paid candidates (F19)", async () => {
+  const first = add(2, 4);
+  await ready(first, 0);
+  await keepClipEdit(target, first, 10);
+
+  // A second paid repair arrives while the first is kept.
+  const second = add(6, 8);
+  await ready(second, 1);
+
+  expect(shot().clip?.asset_id).toBe("composed-1");
+  expect(edit(first).status).toBe("kept");
+
+  useStoryboardStore.getState().undo(BOARD);
+
+  expect(shot().clip?.asset_id).toBe("base");
+  expect(edit(first)).toMatchObject({
+    status: "ready",
+    result_asset_id: "fitted-raw-0"
+  });
+  expect(edit(second)).toMatchObject({
+    status: "ready",
+    result_asset_id: "fitted-raw-1"
+  });
+  expect(shot().clip_versions?.map((v) => v.asset_id)).toEqual([
+    "base",
+    "composed-1"
+  ]);
+  expect(clipHoldsKeptEdits(shot().clip, shot().clip_edits ?? [])).toBe(true);
+
+  useStoryboardStore.getState().redo(BOARD);
+
+  expect(shot().clip?.asset_id).toBe("composed-1");
+  expect(edit(first).status).toBe("kept");
+  expect(edit(second)).toMatchObject({
+    status: "ready",
+    result_asset_id: "fitted-raw-1"
+  });
+  expect(clipHoldsKeptEdits(shot().clip, shot().clip_edits ?? [])).toBe(true);
+});
+
+it("keeps discard of a kept repair atomic across undo and redo (F19)", async () => {
+  const first = add(2, 4);
+  await ready(first, 0);
+  await keepClipEdit(target, first, 10);
+  await discardClipEdit(target, first, 10);
+
+  expect(shot().clip?.asset_id).toBe("base");
+  expect(shot().clip_edits).toEqual([]);
+
+  useStoryboardStore.getState().undo(BOARD);
+
+  expect(shot().clip?.asset_id).toBe("composed-1");
+  expect(edit(first)).toMatchObject({
+    status: "kept",
+    result_asset_id: "fitted-raw-0"
+  });
+  expect(clipHoldsKeptEdits(shot().clip, shot().clip_edits ?? [])).toBe(true);
+
+  useStoryboardStore.getState().redo(BOARD);
+
+  expect(shot().clip?.asset_id).toBe("base");
+  expect(shot().clip_edits).toEqual([]);
+  expect(clipHoldsKeptEdits(shot().clip, shot().clip_edits ?? [])).toBe(true);
 });

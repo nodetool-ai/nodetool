@@ -341,6 +341,144 @@ describe("a new take of a clip", () => {
     expect(owner().status).toBe("rendered");
     expect(owner().clip_versions).toHaveLength(1);
   });
+
+  it("keeps a new take inactive when the existing clip disappeared while rendering (F9)", () => {
+    useStoryboardStore.getState().upsertShot(BOARD, {
+      ...owner(),
+      keyframe: { type: "image", uri: "asset://still-own", asset_id: "still-own" },
+      clip: null,
+      clip_versions: [],
+      status: "clip_generating"
+    } as Shot);
+    useStoryboardStore.getState().upsertShot(BOARD, {
+      type: "shot",
+      id: "next",
+      index: 1,
+      action: "follower",
+      status: "planned"
+    });
+
+    __handleShotJobMessageForTests("req-take", takeContext, {
+      type: "rpc_response",
+      request_id: "req-take",
+      result: { asset_ids: ["clip-2"] }
+    } as never);
+
+    expect(owner().clip ?? null).toBeNull();
+    expect(owner().status).toBe("keyframe_ready");
+    expect(owner().clip_versions?.map((version) => version.asset_id)).toEqual([
+      "clip-2"
+    ]);
+    expect(owner().clip_versions?.[0]).toMatchObject({ take, covers: steps });
+    const follower = useStoryboardStore
+      .getState()
+      .getBoard(BOARD)
+      ?.shots.find((shot) => shot.id === "next");
+    expect(follower?.covered_by ?? null).toBeNull();
+    expect(syncShotClipToTimeline).not.toHaveBeenCalled();
+  });
+
+  it("keeps a new take inactive when the owner became covered while rendering (F9)", () => {
+    useStoryboardStore.getState().upsertShot(BOARD, {
+      ...owner(),
+      clip: null,
+      clip_versions: [first],
+      covered_by: { shot_id: "other", start_seconds: 2, end_seconds: 6 },
+      status: "clip_generating"
+    } as Shot);
+
+    __handleShotJobMessageForTests("req-take", takeContext, {
+      type: "rpc_response",
+      request_id: "req-take",
+      result: { asset_ids: ["clip-2"] }
+    } as never);
+
+    expect(owner().clip ?? null).toBeNull();
+    expect(owner().covered_by).toEqual({
+      shot_id: "other",
+      start_seconds: 2,
+      end_seconds: 6
+    });
+    expect(owner().status).toBe("rendered");
+    expect(owner().clip_versions?.map((version) => version.asset_id)).toEqual([
+      "clip-1",
+      "clip-2"
+    ]);
+    expect(syncShotClipToTimeline).not.toHaveBeenCalled();
+  });
+
+  it("keeps a production-candidate new take inactive when the clip disappeared while rendering (F9)", () => {
+    const shotId = "prod-take-own";
+    seedShot(shotId);
+    const production = compileProductionCandidates({
+      batchId: "batch-take",
+      destinationId: shotId,
+      destinationKind: "storyboard_shot",
+      operation: "initial_generation",
+      prompt: "re-take",
+      requirement: {
+        schema_version: 1,
+        speech_mode: "none",
+        requested_take_count: 1
+      },
+      routeSupport: {
+        referenceToVideo: true,
+        audioDrivenPerformance: false
+      }
+    })[0];
+    if (!production) throw new Error("Expected production candidate.");
+    useStoryboardStore.getState().upsertShot(BOARD, {
+      type: "shot",
+      id: shotId,
+      index: 0,
+      action: "test shot",
+      status: "keyframe_ready",
+      keyframe: { type: "image", uri: "asset://still-prod", asset_id: "still-prod" },
+      clip: null
+    });
+    useStoryboardGenerationStore
+      .getState()
+      .registerJob(
+        shotId,
+        BOARD,
+        production.identity.requestId,
+        "clip",
+        undefined,
+        undefined,
+        "rendered",
+        production,
+        { data: {}, take }
+      );
+
+    __handleShotJobMessageForTests(
+      production.identity.requestId,
+      {
+        shotId,
+        boardId: BOARD,
+        kind: "clip",
+        acceptedShotStatus: "rendered",
+        production,
+        take
+      },
+      {
+        type: "rpc_response",
+        request_id: production.identity.requestId,
+        result: { asset_ids: ["clip-prod-take"] }
+      }
+    );
+
+    const landed = useStoryboardStore
+      .getState()
+      .getBoard(BOARD)
+      ?.shots.find((shot) => shot.id === shotId);
+    expect(landed?.clip ?? null).toBeNull();
+    expect(landed?.status).toBe("keyframe_ready");
+    expect(landed?.clip_versions?.map((version) => version.asset_id)).toEqual([
+      "clip-prod-take"
+    ]);
+    expect(landed?.clip_versions?.[0]?.take).toEqual(take);
+    expect(syncShotClipToTimeline).not.toHaveBeenCalled();
+  });
 });
 
 describe("production candidate responses", () => {

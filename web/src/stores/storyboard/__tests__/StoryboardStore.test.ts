@@ -8,6 +8,7 @@
  */
 
 import type {
+  ClipVersion,
   Entity,
   ImageRef,
   OneTakeDirection,
@@ -15,6 +16,7 @@ import type {
   Shot,
   VideoRef
 } from "@nodetool-ai/protocol";
+import { shotSources } from "@nodetool-ai/timeline";
 import {
   sceneOrder,
   scenesAreContiguous
@@ -1451,4 +1453,204 @@ it("stores board looks in undo history without changing shot overrides", () => {
   expect(
     useStoryboardStore.getState().boards["look-board"].shots[0].look_preset_ids
   ).toEqual(["look.bleach-bypass"]);
+});
+
+describe("acceptClipVersion coverage cleanup and legacy migration (F20)", () => {
+  it("clears obsolete covered_by on former followers when selecting a standalone clip", () => {
+    const store = useStoryboardStore.getState();
+    const standalone: ClipVersion = {
+      type: "video",
+      uri: "asset://standalone-a",
+      asset_id: "standalone-a",
+      duration: 4
+    };
+    const scene: ClipVersion = {
+      type: "video",
+      uri: "asset://scene-ab",
+      asset_id: "scene-ab",
+      duration: 9,
+      covers: [
+        { shot_id: "owner", start_seconds: 0, end_seconds: 4 },
+        { shot_id: "follower", start_seconds: 4, end_seconds: 9 }
+      ]
+    };
+    store.ensureBoard(BOARD);
+    store.upsertShot(BOARD, {
+      type: "shot",
+      id: "owner",
+      index: 0,
+      action: "owner",
+      status: "rendered",
+      clip: scene,
+      clip_versions: [standalone, scene]
+    });
+    store.upsertShot(BOARD, {
+      type: "shot",
+      id: "follower",
+      index: 1,
+      action: "follower",
+      status: "rendered",
+      keyframe: image(1),
+      covered_by: { shot_id: "owner", start_seconds: 4, end_seconds: 9 }
+    });
+
+    store.acceptClipVersion(BOARD, "owner", 0);
+
+    const shots = useStoryboardStore.getState().boards[BOARD]?.shots ?? [];
+    expect(shots.find((s) => s.id === "owner")?.clip?.asset_id).toBe(
+      "standalone-a"
+    );
+    const follower = shots.find((s) => s.id === "follower");
+    expect(follower?.covered_by).toBeNull();
+    expect(follower?.status).toBe("keyframe_ready");
+
+    // Switching back to the scene clip restores follower coverage and readiness.
+    store.acceptClipVersion(BOARD, "owner", 1);
+    const restoredFollower = useStoryboardStore
+      .getState()
+      .boards[BOARD]?.shots.find((s) => s.id === "follower");
+    expect(restoredFollower?.covered_by).toEqual({
+      shot_id: "owner",
+      start_seconds: 4,
+      end_seconds: 9
+    });
+    expect(restoredFollower?.status).toBe("rendered");
+  });
+
+  it("migrates and preserves a legacy scene version without covers metadata when switching takes", () => {
+    const store = useStoryboardStore.getState();
+    const legacyScene: ClipVersion = {
+      type: "video",
+      uri: "asset://legacy-scene",
+      asset_id: "legacy-scene",
+      duration: 9
+    };
+    const modernTake: ClipVersion = {
+      type: "video",
+      uri: "asset://modern-take",
+      asset_id: "modern-take",
+      duration: 10,
+      covers: [
+        { shot_id: "owner", start_seconds: 0, end_seconds: 5 },
+        { shot_id: "follower", start_seconds: 5, end_seconds: 10 }
+      ]
+    };
+    store.ensureBoard(BOARD);
+    store.upsertShot(BOARD, {
+      type: "shot",
+      id: "owner",
+      index: 0,
+      action: "owner",
+      status: "rendered",
+      clip: legacyScene,
+      clip_versions: [legacyScene, modernTake]
+    });
+    store.upsertShot(BOARD, {
+      type: "shot",
+      id: "follower",
+      index: 1,
+      action: "follower",
+      status: "rendered",
+      covered_by: { shot_id: "owner", start_seconds: 4, end_seconds: 9 }
+    });
+
+    // Switch away to the modern take, then switch back to the legacy scene version.
+    store.acceptClipVersion(BOARD, "owner", 1);
+    expect(
+      useStoryboardStore
+        .getState()
+        .boards[BOARD]?.shots.find((s) => s.id === "follower")?.covered_by
+    ).toEqual({ shot_id: "owner", start_seconds: 5, end_seconds: 10 });
+
+    store.acceptClipVersion(BOARD, "owner", 0);
+    const followerAfterBack = useStoryboardStore
+      .getState()
+      .boards[BOARD]?.shots.find((s) => s.id === "follower");
+    expect(followerAfterBack?.covered_by).toEqual({
+      shot_id: "owner",
+      start_seconds: 4,
+      end_seconds: 9
+    });
+  });
+});
+
+describe("loadBoard covered shot sole-clip guard (F26)", () => {
+  it("does not reactivate an archived standalone clip on a covered shot across save and reload", () => {
+    const store = useStoryboardStore.getState();
+    const sceneClip: ClipVersion = {
+      type: "video",
+      uri: "asset://scene-ab",
+      asset_id: "scene-ab",
+      duration: 9,
+      covers: [
+        { shot_id: "owner", start_seconds: 0, end_seconds: 4 },
+        { shot_id: "follower", start_seconds: 4, end_seconds: 9 }
+      ]
+    };
+    const archivedStandalone = video(2);
+
+    store.ensureBoard(BOARD);
+    store.upsertShot(BOARD, {
+      type: "shot",
+      id: "owner",
+      index: 0,
+      action: "owner",
+      status: "rendered",
+      clip: video(1),
+      clip_versions: [video(1), sceneClip]
+    });
+    store.upsertShot(BOARD, {
+      type: "shot",
+      id: "follower",
+      index: 1,
+      action: "follower",
+      status: "rendered",
+      clip: archivedStandalone,
+      clip_versions: [archivedStandalone]
+    });
+
+    // Scene render takes over follower: clip becomes null, prior clip stays in clip_versions.
+    store.acceptClipVersion(BOARD, "owner", 1);
+    const beforeSave = useStoryboardStore.getState().getBoard(BOARD);
+    if (!beforeSave) {
+      throw new Error("Expected board before save");
+    }
+    const followerBeforeSave = beforeSave.shots.find(
+      (s) => s.id === "follower"
+    );
+    expect(followerBeforeSave?.clip).toBeNull();
+    expect(followerBeforeSave?.clip_versions).toEqual([archivedStandalone]);
+    expect(followerBeforeSave?.covered_by).toEqual({
+      shot_id: "owner",
+      start_seconds: 4,
+      end_seconds: 9
+    });
+
+    // Simulate save + reload through JSON serialization.
+    const persisted = JSON.parse(JSON.stringify(beforeSave)) as typeof beforeSave;
+    const { id: _id, updatedAt: _updatedAt, ...reloadedFields } = persisted;
+    store.removeBoard(BOARD);
+    store.loadBoard(BOARD, reloadedFields);
+
+    const reloadedBoard = useStoryboardStore.getState().getBoard(BOARD);
+    const reloadedFollower = reloadedBoard?.shots.find(
+      (s) => s.id === "follower"
+    );
+    expect(reloadedFollower?.clip).toBeNull();
+    expect(reloadedFollower?.clip_versions).toEqual([archivedStandalone]);
+    expect(reloadedFollower?.covered_by).toEqual({
+      shot_id: "owner",
+      start_seconds: 4,
+      end_seconds: 9
+    });
+    // Playback/assembly must still resolve the scene clip coverage window, not the archive.
+    expect(shotSources(reloadedBoard?.shots ?? []).get("follower")).toMatchObject(
+      {
+        assetId: "scene-ab",
+        sourceShotId: "owner",
+        inPointMs: 4000,
+        availableMs: 5000
+      }
+    );
+  });
 });

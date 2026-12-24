@@ -17,7 +17,9 @@ import {
   endedClipEditRun,
   landedClipEditRun,
   patchClipEdit,
-  type ClipEdit
+  type ClipEdit,
+  type ClipEditRun,
+  type ShotModelRef
 } from "@nodetool-ai/protocol";
 
 import {
@@ -42,6 +44,18 @@ export interface ClipEditJob {
   editId: string;
   /** `frame` fixes the paused frame, `video` edits the range. */
   step: "frame" | "video";
+  /** Run metadata persisted so reloads before autosave can still fit and land. */
+  run?: ClipEditRun;
+  model?: ShotModelRef;
+  sendFrame?: boolean;
+  baseAssetId?: string;
+  range?: { startSeconds: number; endSeconds: number };
+  priorResultAssetId?: string | null;
+  priorFailureReason?: string;
+  /** Snapshot of the edit at dispatch, used only when the board was unsaved. */
+  editSnapshot?: ClipEdit;
+  /** True when a storyboard saver confirmed persisting the board before dispatch. */
+  boardSaved?: boolean;
 }
 
 interface ClipEditJobState {
@@ -195,19 +209,108 @@ const failJob = (job: ClipEditJob, reason: string): void => {
   report(job.editId, reason);
 };
 
+type JobEditResolution = "ready" | "discarded" | "unresolved";
+
+/**
+ * Reconcile a persisted job against the loaded board before fitting or
+ * settling. Recovers unsaved runs from the job's recovery metadata when a
+ * reload beat autosave, and distinguishes proven discards/stops/supersessions
+ * from states where dropping the job would orphan a paid result.
+ */
+const reconcileJobEdit = (job: ClipEditJob): JobEditResolution => {
+  const board = useStoryboardStore.getState().getBoard(job.boardId);
+  if (!board) {
+    return "unresolved";
+  }
+  const shot = board.shots.find((candidate) => candidate.id === job.shotId);
+  if (!shot) {
+    return "discarded";
+  }
+  const edit = shot.clip_edits?.find((candidate) => candidate.id === job.editId);
+  if (!edit) {
+    if (job.boardSaved) {
+      return "discarded";
+    }
+    if (job.editSnapshot) {
+      const restored: ClipEdit =
+        job.step === "video" && job.run
+          ? {
+              ...job.editSnapshot,
+              status: "rendering",
+              run: job.run,
+              failure_reason: undefined
+            }
+          : job.editSnapshot;
+      useStoryboardStore
+        .getState()
+        .setShotClipEdits(job.boardId, job.shotId, (edits) =>
+          edits.some((candidate) => candidate.id === job.editId)
+            ? [...edits]
+            : [...edits, restored]
+        );
+      return "ready";
+    }
+    return job.step === "frame" ? "discarded" : "unresolved";
+  }
+  if (job.step === "frame") {
+    return "ready";
+  }
+  if (awaitsClipEditRun(edit, job.requestId)) {
+    return "ready";
+  }
+  if (
+    edit.status === "kept" ||
+    (edit.run && edit.run.request_id !== job.requestId) ||
+    (job.baseAssetId && edit.base_asset_id !== job.baseAssetId) ||
+    (job.range &&
+      (edit.start_seconds !== job.range.startSeconds ||
+        edit.end_seconds !== job.range.endSeconds)) ||
+    (job.priorResultAssetId !== undefined &&
+      (edit.result_asset_id ?? null) !== job.priorResultAssetId) ||
+    (edit.failure_reason === CLIP_EDIT_STOPPED &&
+      (job.boardSaved || job.priorFailureReason !== CLIP_EDIT_STOPPED))
+  ) {
+    return "discarded";
+  }
+  if (job.run) {
+    const patch: Partial<ClipEdit> = {
+      status: "rendering",
+      run: job.run,
+      failure_reason: undefined
+    };
+    if (job.model) {
+      patch.model = job.model;
+    }
+    if (job.sendFrame !== undefined) {
+      patch.send_frame = job.sendFrame;
+    }
+    patchEdit(job, patch);
+    return "ready";
+  }
+  return "unresolved";
+};
+
 /**
  * Fit the model's answer to the range and make it the edit's result. The
  * answer is recorded on the edit first, so a failed fit can be repeated
- * without paying for another run.
+ * without paying for another run. Returns true once the result (or raw paid
+ * asset) is recorded or the run is proven intentionally discarded/superseded.
  */
 export const fitClipEditRun = async (
   address: EditAddress,
   requestId: string,
   rawAssetId: string
-): Promise<void> => {
+): Promise<boolean> => {
   const edit = findEdit(address);
   if (!edit?.run || !awaitsClipEditRun(edit, requestId)) {
-    return;
+    if (!edit) {
+      return false;
+    }
+    return Boolean(
+      edit.status === "kept" ||
+        (edit.run && edit.run.request_id !== requestId) ||
+        edit.failure_reason === CLIP_EDIT_STOPPED
+    );
   }
   const run = { ...edit.run, raw_asset_id: rawAssetId };
   patchEdit(address, { run });
@@ -224,12 +327,14 @@ export const fitClipEditRun = async (
     if (awaitsClipEditRun(findEdit(address), requestId)) {
       patchEdit(address, landedClipEditRun(run, fitted.assetId));
     }
+    return true;
   } catch (error) {
     failRun(
       address,
       requestId,
       getErrorMessage(error, "The result could not be prepared.")
     );
+    return true;
   }
 };
 
@@ -247,23 +352,33 @@ export const settleClipEditJob = async (
     return;
   }
   settling.add(requestId);
+  let shouldDrop = false;
   try {
-    if (!findEdit(job)) {
+    const resolution = reconcileJobEdit(job);
+    if (resolution === "unresolved") {
+      return;
+    }
+    if (resolution === "discarded") {
+      shouldDrop = true;
       return;
     }
     const assetId = outcome.assetIds[0];
     if (!assetId || outcome.errorMessage) {
       failJob(job, outcome.errorMessage || "The model returned no file.");
+      shouldDrop = true;
     } else if (job.step === "frame") {
       useClipEditJobStore.setState((state) => ({
         proposals: { ...state.proposals, [job.editId]: assetId }
       }));
+      shouldDrop = true;
     } else {
-      await fitClipEditRun(job, requestId, assetId);
+      shouldDrop = await fitClipEditRun(job, requestId, assetId);
     }
   } finally {
     settling.delete(requestId);
-    dropJob(requestId);
+    if (shouldDrop) {
+      dropJob(requestId);
+    }
   }
 };
 
@@ -382,9 +497,18 @@ const adoptClipEditRuns = (boardId: string): void => {
  */
 export const reattachClipEditJobs = async (boardId: string): Promise<void> => {
   adoptClipEditRuns(boardId);
-  const jobs = Object.values(useClipEditJobStore.getState().jobs).filter(
+  const initialJobs = Object.values(useClipEditJobStore.getState().jobs).filter(
     (job) => job.boardId === boardId
   );
+  const jobs: ClipEditJob[] = [];
+  for (const job of initialJobs) {
+    const resolution = reconcileJobEdit(job);
+    if (resolution === "discarded") {
+      dropJob(job.requestId);
+    } else {
+      jobs.push(job);
+    }
+  }
   if (jobs.length === 0) {
     return;
   }
@@ -407,7 +531,8 @@ export const reattachClipEditJobs = async (boardId: string): Promise<void> => {
         return;
       }
       if (!outcome && answered && job.step === "video") {
-        const startedAt = findEdit(job)?.run?.started_at;
+        const startedAt =
+          findEdit(job)?.run?.started_at ?? job.run?.started_at;
         const age = startedAt ? Date.now() - Date.parse(startedAt) : Infinity;
         if (!(age < LOST_AFTER_MS)) {
           failRun(job, job.requestId, CLIP_EDIT_STOPPED);

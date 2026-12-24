@@ -15,13 +15,21 @@ import { trpcClient } from "../../trpc/client";
 import { queryClient } from "../../queryClient";
 import { useStoryboardStore } from "./StoryboardStore";
 import {
+  layoutShot,
   retargetShotSourceClips,
-  type TimelineClip
+  shotSources,
+  type RetargetShotSourceWindow,
+  type ShotSource
 } from "@nodetool-ai/timeline";
+import type { Shot } from "@nodetool-ai/protocol";
 import {
   ApiErrorCode,
   isTRPCErrorWithCode
 } from "@nodetool-ai/protocol/api-schemas";
+
+export interface SyncShotClipOptions {
+  sourceWindow?: RetargetShotSourceWindow;
+}
 
 /**
  * Invalidate the cached `timeline.get` query for one sequence. Writes here go
@@ -49,74 +57,170 @@ export function invalidateTimelineGetQuery(id: string): void {
   });
 }
 
+function sourceWindowFromResolved(
+  shot: Shot,
+  source: ShotSource
+): RetargetShotSourceWindow | undefined {
+  if (source.windowMs !== null) {
+    if (source.availableMs !== null && source.availableMs > 0) {
+      return {
+        startSeconds: source.inPointMs / 1000,
+        endSeconds: (source.inPointMs + source.availableMs) / 1000
+      };
+    }
+  }
+  if (shot.covered_by) {
+    const layout = layoutShot(shot, source);
+    if (
+      layout.inPointMs !== undefined &&
+      layout.outPointMs !== undefined &&
+      layout.outPointMs > layout.inPointMs
+    ) {
+      return {
+        startSeconds: layout.inPointMs / 1000,
+        endSeconds: layout.outPointMs / 1000
+      };
+    }
+  }
+  if (source.availableMs !== null && source.availableMs > 0) {
+    return {
+      startSeconds: source.inPointMs / 1000,
+      endSeconds: (source.inPointMs + source.availableMs) / 1000
+    };
+  }
+  return undefined;
+}
+
 /**
- * The asset a shot plays now. A covered shot holds no clip of its own and
- * plays a window of its owner's. `fallback` stands for a shot the store does
- * not hold.
+ * The asset and source window a shot plays now. A covered shot holds no clip
+ * of its own and plays a window of its owner's. `fallbackAssetId` stands for a
+ * shot the store does not hold.
  */
-function selectedClipAsset(
+function selectedShotTarget(
   boardId: string,
   shotId: string,
-  fallback: string
-): string | null | undefined {
+  fallbackAssetId: string,
+  fallbackWindow?: RetargetShotSourceWindow
+): { assetId: string; sourceWindow?: RetargetShotSourceWindow } | null {
   const shots = useStoryboardStore.getState().getBoard(boardId)?.shots;
   const shot = shots?.find((candidate) => candidate.id === shotId);
-  if (!shot) return fallback;
-  if (shot.clip) return shot.clip.asset_id;
-  const ownerId = shot.covered_by?.shot_id;
-  return shots?.find((candidate) => candidate.id === ownerId)?.clip?.asset_id;
+  if (!shots || !shot) {
+    return fallbackWindow
+      ? { assetId: fallbackAssetId, sourceWindow: fallbackWindow }
+      : { assetId: fallbackAssetId };
+  }
+  const source = shotSources(shots).get(shotId) ?? null;
+  if (!source) {
+    return null;
+  }
+  const resolvedWindow =
+    sourceWindowFromResolved(shot, source) ??
+    (source.assetId === fallbackAssetId ? fallbackWindow : undefined);
+  return resolvedWindow
+    ? { assetId: source.assetId, sourceWindow: resolvedWindow }
+    : { assetId: source.assetId };
 }
+
+/** Serialize timeline mutations per board so rapid selections never interleave. */
+const boardSyncQueues = new Map<string, Promise<unknown>>();
 
 export async function syncShotClipToTimeline(
   boardId: string,
   shotId: string,
-  assetId: string
+  assetId: string,
+  options?: SyncShotClipOptions
 ): Promise<boolean> {
-  const board = useStoryboardStore.getState().getBoard(boardId);
-  const timelineId = board?.timelineId;
-  if (!timelineId) {
+  const initialBoard = useStoryboardStore.getState().getBoard(boardId);
+  if (!initialBoard?.timelineId) {
     return false;
   }
-  for (let attempt = 0; attempt < 3; attempt++) {
-    // After a lost revision race the selection may have moved on again.
-    const activeAssetId =
-      attempt > 0 ? selectedClipAsset(boardId, shotId, assetId) : assetId;
-    if (!activeAssetId) return false;
-    try {
-      const sequence = await trpcClient.timeline.get.query({ id: timelineId });
-      const clips = sequence.clips;
-      const next = retargetShotSourceClips(clips, {
-        boardId,
-        shotId,
-        assetId: activeAssetId
-      });
-      if (next === clips) {
+
+  const run = async (): Promise<boolean> => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const timelineId = useStoryboardStore
+        .getState()
+        .getBoard(boardId)?.timelineId;
+      if (!timelineId) {
         return false;
       }
-      await trpcClient.timeline.update.mutate({
-        id: timelineId,
-        baseUpdatedAt: sequence.updatedAt,
-        document: {
-          tracks: sequence.tracks,
-          clips: next,
-          markers: sequence.markers ?? []
-        }
-      });
-      invalidateTimelineGetQuery(timelineId);
-      return true;
-    } catch (err) {
-      if (
-        attempt < 2 &&
-        isTRPCErrorWithCode(err, ApiErrorCode.ALREADY_EXISTS)
-      ) {
-        continue;
-      }
-      console.warn(
-        `storyboard→timeline sync failed for shot ${shotId}:`,
-        err instanceof Error ? err.message : err
+      // Always read the latest selection, including on the first attempt, so a
+      // queued stale sync cannot commit an earlier pick over a newer one.
+      const target = selectedShotTarget(
+        boardId,
+        shotId,
+        assetId,
+        options?.sourceWindow
       );
-      return false;
+      if (!target) {
+        return false;
+      }
+      try {
+        const sequence = await trpcClient.timeline.get.query({
+          id: timelineId
+        });
+        const freshTarget = selectedShotTarget(
+          boardId,
+          shotId,
+          assetId,
+          options?.sourceWindow
+        );
+        if (!freshTarget) {
+          return false;
+        }
+        const clips = sequence.clips;
+        const retargetInput: {
+          boardId: string;
+          shotId: string;
+          assetId: string;
+          sourceWindow?: RetargetShotSourceWindow;
+        } = {
+          boardId,
+          shotId,
+          assetId: freshTarget.assetId
+        };
+        if (freshTarget.sourceWindow) {
+          retargetInput.sourceWindow = freshTarget.sourceWindow;
+        }
+        const next = retargetShotSourceClips(clips, retargetInput);
+        if (next === clips) {
+          return false;
+        }
+        await trpcClient.timeline.update.mutate({
+          id: timelineId,
+          baseUpdatedAt: sequence.updatedAt,
+          document: {
+            tracks: sequence.tracks,
+            clips: next,
+            markers: sequence.markers ?? []
+          }
+        });
+        invalidateTimelineGetQuery(timelineId);
+        return true;
+      } catch (err) {
+        if (
+          attempt < 2 &&
+          isTRPCErrorWithCode(err, ApiErrorCode.ALREADY_EXISTS)
+        ) {
+          continue;
+        }
+        console.warn(
+          `storyboard→timeline sync failed for shot ${shotId}:`,
+          err instanceof Error ? err.message : err
+        );
+        return false;
+      }
     }
-  }
-  return false;
+    return false;
+  };
+
+  const previous = boardSyncQueues.get(boardId);
+  const current = previous ? previous.then(run, run) : run();
+  const cleanup = (): void => {
+    if (boardSyncQueues.get(boardId) === tail) {
+      boardSyncQueues.delete(boardId);
+    }
+  };
+  const tail = current.then(cleanup, cleanup);
+  boardSyncQueues.set(boardId, tail);
+  return current;
 }

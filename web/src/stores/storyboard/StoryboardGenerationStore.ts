@@ -1339,11 +1339,13 @@ const settleShotAsset = (
     if (!shot) return;
     // A new render's first finished take becomes the shot's clip. Further
     // variations from the same batch remain takes until the creator chooses,
-    // and so does a new take of the clip the creator watched.
-    if (
-      candidate.asset_id &&
-      (!shot.clip || (!batchHasTake && !context.take))
-    ) {
+    // and a render requested as a new take always stays inactive until picked
+    // (T5), even when the existing clip disappeared while rendering.
+    const shouldSelect =
+      Boolean(candidate.asset_id) &&
+      !context.take &&
+      (!shot.clip || !batchHasTake);
+    if (shouldSelect && candidate.asset_id) {
       storyboard.setShotClip(context.boardId, context.shotId, candidate);
       void syncShotClipToTimeline(
         context.boardId,
@@ -1362,12 +1364,18 @@ const settleShotAsset = (
           : Number.MAX_SAFE_INTEGER;
       return leftIndex - rightIndex;
     });
+    const hasSelectedClip = Boolean(shot.clip) || shouldSelect;
     storyboard.updateShot(context.boardId, context.shotId, {
       clip_versions: versions,
-      status: shot.clip || candidate.asset_id
-        ? "rendered"
-        : context.acceptedShotStatus ??
-          (shot.keyframe ? "keyframe_ready" : "planned")
+      status:
+        hasSelectedClip || shot.covered_by
+          ? "rendered"
+          : context.take
+            ? shot.keyframe
+              ? "keyframe_ready"
+              : "planned"
+            : context.acceptedShotStatus ??
+              (shot.keyframe ? "keyframe_ready" : "planned")
     });
     return;
   }
@@ -1446,9 +1454,20 @@ const settleShotAsset = (
   const shot = storyboard
     .getBoard(context.boardId)
     ?.shots.find((item) => item.id === context.shotId);
-  if (shot?.clip && context.take) {
-    // The new take waits beside the clip until the creator picks it.
-    storyboard.setShotStatus(context.boardId, context.shotId, "rendered");
+  if (context.take) {
+    // A new take waits as an inactive candidate until explicitly picked (T5),
+    // even if the shot's previous clip disappeared while rendering.
+    if (shot) {
+      storyboard.setShotStatus(
+        context.boardId,
+        context.shotId,
+        shot.clip || shot.covered_by
+          ? "rendered"
+          : shot.keyframe
+            ? "keyframe_ready"
+            : "planned"
+      );
+    }
     return;
   }
   if (shot) {

@@ -735,19 +735,46 @@ export function buildStoryboardPreviewTimeline(
  */
 const SHOT_SOURCE_ELEMENT_IDS = new Set([undefined, "$source", "$source-audio"]);
 
+export interface RetargetShotSourceWindow {
+  startSeconds: number;
+  endSeconds: number;
+}
+
 /**
  * Point an assembled cut at a shot's current clip.
  *
  * The clips that play the shot's render (the video clip and the audio twin
- * that carries its sound) take `assetId`. A jointly assembled cut stamps the
+ * that carries its sound) take `assetId` and, when supplied, the updated
+ * source in/out window from `sourceWindow`. A jointly assembled cut stamps the
  * shot keys onto the voiceover clips too, and those play the script's takes,
  * so a clip that carries a line is left alone. Returns the same array when no
  * clip changed, so a caller can skip the write.
  */
 export function retargetShotSourceClips(
   clips: readonly TimelineClip[],
-  target: { boardId: string; shotId: string; assetId: string }
+  target: {
+    boardId: string;
+    shotId: string;
+    assetId: string;
+    sourceWindow?: RetargetShotSourceWindow;
+  }
 ): TimelineClip[] {
+  const nextWindow =
+    target.sourceWindow &&
+    Number.isFinite(target.sourceWindow.startSeconds) &&
+    Number.isFinite(target.sourceWindow.endSeconds) &&
+    target.sourceWindow.endSeconds > target.sourceWindow.startSeconds
+      ? {
+          inPointMs: Math.max(
+            0,
+            Math.round(target.sourceWindow.startSeconds * 1000)
+          ),
+          outPointMs: Math.max(
+            0,
+            Math.round(target.sourceWindow.endSeconds * 1000)
+          )
+        }
+      : null;
   let changed = false;
   const next = clips.map((clip) => {
     if (
@@ -755,13 +782,29 @@ export function retargetShotSourceClips(
       clip.storyboardBoardId !== target.boardId ||
       clip.scriptLineId ||
       !SHOT_SOURCE_ELEMENT_IDS.has(clip.storyboardElementId) ||
-      (clip.mediaType !== "video" && clip.mediaType !== "audio") ||
-      clip.currentAssetId === target.assetId
+      (clip.mediaType !== "video" && clip.mediaType !== "audio")
     ) {
       return clip;
     }
+    const assetMatches = clip.currentAssetId === target.assetId;
+    const windowMatches =
+      !nextWindow ||
+      (clip.inPointMs === nextWindow.inPointMs &&
+        clip.outPointMs === nextWindow.outPointMs);
+    if (assetMatches && windowMatches) {
+      return clip;
+    }
     changed = true;
-    return { ...clip, currentAssetId: target.assetId, status: "generated" as const };
+    const updated: TimelineClip = {
+      ...clip,
+      currentAssetId: target.assetId,
+      status: "generated"
+    };
+    if (nextWindow) {
+      updated.inPointMs = nextWindow.inPointMs;
+      updated.outPointMs = nextWindow.outPointMs;
+    }
+    return updated;
   });
   return changed ? next : (clips as TimelineClip[]);
 }

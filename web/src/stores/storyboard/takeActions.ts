@@ -17,6 +17,12 @@ import {
   type TakeNote
 } from "@nodetool-ai/protocol";
 
+import {
+  layoutShot,
+  shotSources,
+  type RetargetShotSourceWindow,
+  type ShotSource
+} from "@nodetool-ai/timeline";
 import { rpcRequest } from "../../lib/websocket/rpcRequest";
 import useGlobalChatStore from "../GlobalChatStore";
 import { useStoryboardStore } from "./StoryboardStore";
@@ -97,9 +103,49 @@ export const changeTakeNote = (
 export const removeTakeNote = (target: TakeTarget, noteId: string): void =>
   writeNotes(target, (notes) => notes.filter((note) => note.id !== noteId));
 
+const pickGenerations = new Map<string, number>();
+const pickQueues = new Map<string, Promise<unknown>>();
+
+const windowForShot = (
+  shot: Shot,
+  source: ShotSource | null
+): RetargetShotSourceWindow | undefined => {
+  if (!source) {
+    return undefined;
+  }
+  if (source.windowMs !== null && source.availableMs !== null && source.availableMs > 0) {
+    return {
+      startSeconds: source.inPointMs / 1000,
+      endSeconds: (source.inPointMs + source.availableMs) / 1000
+    };
+  }
+  if (shot.covered_by) {
+    const layout = layoutShot(shot, source);
+    if (
+      layout.inPointMs !== undefined &&
+      layout.outPointMs !== undefined &&
+      layout.outPointMs > layout.inPointMs
+    ) {
+      return {
+        startSeconds: layout.inPointMs / 1000,
+        endSeconds: layout.outPointMs / 1000
+      };
+    }
+  }
+  if (source.availableMs !== null && source.availableMs > 0) {
+    return {
+      startSeconds: source.inPointMs / 1000,
+      endSeconds: (source.inPointMs + source.availableMs) / 1000
+    };
+  }
+  return undefined;
+};
+
 /**
  * Put a take into the film: it becomes the shot's clip, and the timeline clips
- * of every shot that plays from it follow.
+ * of every shot that plays from it follow. Serialized per board with a
+ * monotonic selection generation so rapid picks never commit a stale take onto
+ * the timeline.
  */
 export const pickTake = async (
   { boardId, shotId }: TakeTarget,
@@ -112,13 +158,44 @@ export const pickTake = async (
     throw new Error("This take no longer exists.");
   }
   useStoryboardStore.getState().acceptClipVersion(boardId, shotId, index);
-  const playing = shotsOf(boardId).filter(
-    (shot) => shot.id === shotId || shot.covered_by?.shot_id === shotId
-  );
-  // One after the other: each one reads and writes the same timeline.
-  for (const shot of playing) {
-    await syncShotClipToTimeline(boardId, shot.id, takeAssetId);
-  }
+  const generation = (pickGenerations.get(boardId) ?? 0) + 1;
+  pickGenerations.set(boardId, generation);
+
+  const run = async (): Promise<void> => {
+    if (pickGenerations.get(boardId) !== generation) {
+      return;
+    }
+    const shots = shotsOf(boardId);
+    const playing = shots.filter(
+      (shot) => shot.id === shotId || shot.covered_by?.shot_id === shotId
+    );
+    const sources = shotSources(shots);
+    // One after the other: each one reads and writes the same timeline.
+    for (const shot of playing) {
+      if (pickGenerations.get(boardId) !== generation) {
+        return;
+      }
+      const sourceWindow = windowForShot(shot, sources.get(shot.id) ?? null);
+      if (sourceWindow) {
+        await syncShotClipToTimeline(boardId, shot.id, takeAssetId, {
+          sourceWindow
+        });
+      } else {
+        await syncShotClipToTimeline(boardId, shot.id, takeAssetId);
+      }
+    }
+  };
+
+  const previous = pickQueues.get(boardId);
+  const current = previous ? previous.then(run, run) : run();
+  const cleanup = (): void => {
+    if (pickQueues.get(boardId) === tail) {
+      pickQueues.delete(boardId);
+    }
+  };
+  const tail = current.then(cleanup, cleanup);
+  pickQueues.set(boardId, tail);
+  return current;
 };
 
 // ── The direction of the next take ───────────────────────────────────────────

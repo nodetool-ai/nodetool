@@ -24,6 +24,7 @@ import type {
   Entity,
   ImageRef,
   OneTakeDirection,
+  OneTakeStep,
   SceneClipDirection,
   Scene,
   Screenplay,
@@ -35,6 +36,7 @@ import type {
 } from "@nodetool-ai/protocol";
 import {
   boardEntityIdsWithShots,
+  clipBaseAssetId,
   clipCoveragePatches,
   SCENE_CLIP_MIN_SHOTS
 } from "@nodetool-ai/protocol";
@@ -347,6 +349,17 @@ interface StoryboardStoreState {
     update: (notes: readonly TakeNote[]) => TakeNote[]
   ) => void;
   setShotClip: (boardId: string, shotId: string, clip: VideoRef) => void;
+  /**
+   * Select a clip and update `clip_edits` in one tracked undo step so keeping
+   * or discarding a repair never separates the selected video from the kept
+   * edit list across undo and redo.
+   */
+  setShotClipWithEdits: (
+    boardId: string,
+    shotId: string,
+    clip: ClipVersion,
+    updateEdits: (edits: readonly ClipEdit[]) => ClipEdit[]
+  ) => void;
   /** Append an inactive still candidate without changing the current still. */
   appendShotKeyframeVersion: (
     boardId: string,
@@ -551,6 +564,138 @@ const withBoard = (
 };
 
 /**
+ * Keep paid clip versions added after a checkpoint when stepping backward so
+ * undo never orphans generated or composed assets, while leaving redo free to
+ * reapply explicit removals.
+ */
+const preserveLiveClipVersions = (
+  restored: Shot,
+  live: Shot
+): ClipVersion[] | undefined => {
+  const liveVersions = live.clip_versions;
+  if (!liveVersions || liveVersions.length === 0) {
+    return restored.clip_versions;
+  }
+  const baseVersions =
+    restored.clip_versions ?? (restored.clip ? [restored.clip] : []);
+  const extras = liveVersions.filter(
+    (candidate) =>
+      !baseVersions.some((existing) => sameMediaRef(existing, candidate))
+  );
+  if (extras.length === 0) {
+    return restored.clip_versions;
+  }
+  return [...baseVersions, ...extras];
+};
+
+/**
+ * Reconcile range edits across undo/redo: preserve paid candidate edits that
+ * landed outside history while keeping every edit's `kept` state and layer
+ * order consistent with `restored.clip`.
+ */
+const reconcileClipEditsOnRestore = (
+  restored: Shot,
+  live: Shot,
+  direction: "undo" | "redo"
+): ClipEdit[] | undefined => {
+  const restoredEdits = restored.clip_edits;
+  const liveEdits = live.clip_edits;
+  if (!restoredEdits?.length && !liveEdits?.length) {
+    return liveEdits ?? restoredEdits;
+  }
+  const base = clipBaseAssetId(restored.clip);
+  const heldIds =
+    base && restored.clip?.composed_from?.base_asset_id === base
+      ? restored.clip.composed_from.edit_ids
+      : [];
+  const heldSet = new Set(heldIds);
+  const restoredById = new Map((restoredEdits ?? []).map((e) => [e.id, e]));
+  const liveById = new Map((liveEdits ?? []).map((e) => [e.id, e]));
+
+  const nonHeld: ClipEdit[] = [];
+  for (const edit of liveEdits ?? []) {
+    if (base && edit.base_asset_id === base && heldSet.has(edit.id)) {
+      continue;
+    }
+    if (base && edit.base_asset_id === base && edit.status === "kept") {
+      const prior = restoredById.get(edit.id);
+      if (direction === "redo" && !prior) {
+        // Redoing a discard of a kept repair removes the edit again.
+        continue;
+      }
+      const nextStatus =
+        prior && prior.status !== "kept"
+          ? prior.status
+          : edit.result_asset_id
+            ? "ready"
+            : "open";
+      nonHeld.push({ ...edit, status: nextStatus });
+    } else {
+      nonHeld.push(edit);
+    }
+  }
+
+  const held: ClipEdit[] = [];
+  for (const id of heldIds) {
+    const candidate = liveById.get(id) ?? restoredById.get(id);
+    if (!candidate) {
+      continue;
+    }
+    held.push(
+      candidate.status === "kept"
+        ? candidate
+        : { ...candidate, status: "kept" }
+    );
+  }
+
+  return [...nonHeld, ...held];
+};
+
+/**
+ * Reconstruct `covers` metadata for a legacy scene clip whose active followers
+ * still carry `covered_by` pointing at `ownerShot`.
+ */
+const inferLegacyCovers = (
+  shots: readonly Shot[],
+  ownerShot: Shot
+): OneTakeStep[] | undefined => {
+  const followers = shots
+    .filter(
+      (shot) =>
+        shot.id !== ownerShot.id && shot.covered_by?.shot_id === ownerShot.id
+    )
+    .map((shot) => ({
+      shot_id: shot.id,
+      start_seconds: Math.max(0, shot.covered_by?.start_seconds ?? 0),
+      end_seconds: shot.covered_by?.end_seconds
+    }))
+    .sort((a, b) => a.start_seconds - b.start_seconds);
+  if (followers.length === 0) {
+    return undefined;
+  }
+  const ownerEnd = followers[0].start_seconds;
+  const clipDuration = ownerShot.clip?.duration;
+  const steps: OneTakeStep[] = [
+    { shot_id: ownerShot.id, start_seconds: 0, end_seconds: ownerEnd }
+  ];
+  followers.forEach((follower, index) => {
+    const nextStart = followers[index + 1]?.start_seconds;
+    const followerShot = shots.find((s) => s.id === follower.shot_id);
+    const fallbackEnd =
+      clipDuration && clipDuration > follower.start_seconds
+        ? clipDuration
+        : follower.start_seconds + (followerShot?.duration_seconds ?? 4);
+    const end = follower.end_seconds ?? nextStart ?? fallbackEnd;
+    steps.push({
+      shot_id: follower.shot_id,
+      start_seconds: follower.start_seconds,
+      end_seconds: Math.max(follower.start_seconds, end)
+    });
+  });
+  return steps;
+};
+
+/**
  * Restore a checkpoint while keeping the live selection and per-shot generation
  * status, so undo/redo never resurrects a stale spinner or jumps the active
  * shot. Content (screenplay, shot media, order, prompts) comes from the
@@ -558,7 +703,8 @@ const withBoard = (
  */
 const withLiveTransient = (
   restored: StoryboardBoard,
-  current: StoryboardBoard
+  current: StoryboardBoard,
+  direction: "undo" | "redo"
 ): StoryboardBoard => ({
   ...restored,
   // Keep the live selection, but only if that shot survives in the checkpoint;
@@ -572,15 +718,29 @@ const withLiveTransient = (
     if (!live) {
       return s;
     }
-    const status = live.status !== s.status ? { status: live.status } : null;
-    // Range edits are run results, not authoring history.
-    const edits =
-      live.clip_edits !== s.clip_edits ? { clip_edits: live.clip_edits } : null;
-    const notes =
-      live.take_notes !== s.take_notes ? { take_notes: live.take_notes } : null;
-    return status || edits || notes
-      ? { ...s, ...status, ...edits, ...notes }
-      : s;
+    const next: Shot = { ...s };
+    let changed = false;
+    if (live.status !== s.status) {
+      next.status = live.status;
+      changed = true;
+    }
+    if (direction === "undo") {
+      const mergedVersions = preserveLiveClipVersions(s, live);
+      if (mergedVersions !== s.clip_versions) {
+        next.clip_versions = mergedVersions;
+        changed = true;
+      }
+    }
+    const mergedEdits = reconcileClipEditsOnRestore(s, live, direction);
+    if (mergedEdits !== s.clip_edits) {
+      next.clip_edits = mergedEdits;
+      changed = true;
+    }
+    if (live.take_notes !== s.take_notes) {
+      next.take_notes = live.take_notes;
+      changed = true;
+    }
+    return changed ? next : s;
   })
 });
 
@@ -941,7 +1101,7 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
       return {
         boards: {
           ...state.boards,
-          [boardId]: withLiveTransient(result.restored, current)
+          [boardId]: withLiveTransient(result.restored, current, "undo")
         },
         history: result.history
       };
@@ -956,7 +1116,7 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
       return {
         boards: {
           ...state.boards,
-          [boardId]: withLiveTransient(result.restored, current)
+          [boardId]: withLiveTransient(result.restored, current, "redo")
         },
         history: result.history
       };
@@ -987,46 +1147,71 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
         // write shots one at a time and forget the board. Widen the cast on
         // load so the chips, the pickers and the prompts agree.
         entityIds: [...boardEntityIdsWithShots(merged.entityIds, merged.shots)],
-        shots: board.shots.map((s) => {
-          // Older boards stored the first completed still only as a take.
-          // A sole take on a finished board has an unambiguous shot match.
-          const firstStill =
-            merged.setupStage === "done" &&
-            !s.keyframe &&
-            s.keyframe_versions?.length === 1
-              ? s.keyframe_versions[0]
-              : undefined;
-          // Older boards also left a sole finished clip unselected.
-          const firstClip =
-            merged.setupStage === "done" &&
-            !s.clip &&
-            s.clip_versions?.length === 1 &&
-            s.clip_versions[0]?.asset_id
-              ? s.clip_versions[0]
-              : undefined;
-          const restored: Shot = {
-            ...s,
-            status:
-              firstClip
-                ? ("rendered" as const)
-                : s.status === "keyframe_generating"
-                  ? firstStill
-                    ? ("keyframe_ready" as const)
-                    : ("planned" as const)
-                  : s.status === "clip_generating"
-                    ? ("keyframe_ready" as const)
-                    : firstStill && s.status === "planned"
+        shots: (() => {
+          const restoredShots = board.shots.map((s) => {
+            // Older boards stored the first completed still only as a take.
+            // A sole take on a finished board has an unambiguous shot match.
+            const firstStill =
+              merged.setupStage === "done" &&
+              !s.keyframe &&
+              s.keyframe_versions?.length === 1
+                ? s.keyframe_versions[0]
+                : undefined;
+            // Older boards also left a sole finished clip unselected. Exclude
+            // covered shots, which deliberately clear `clip` while keeping
+            // prior standalone takes archived in `clip_versions`.
+            const firstClip =
+              merged.setupStage === "done" &&
+              !s.clip &&
+              !s.covered_by?.shot_id &&
+              s.clip_versions?.length === 1 &&
+              s.clip_versions[0]?.asset_id
+                ? s.clip_versions[0]
+                : undefined;
+            const restored: Shot = {
+              ...s,
+              status:
+                firstClip
+                  ? ("rendered" as const)
+                  : s.status === "keyframe_generating"
+                    ? firstStill
                       ? ("keyframe_ready" as const)
-                      : s.status
-          };
-          if (firstStill) {
-            restored.keyframe = firstStill;
-          }
-          if (firstClip) {
-            restored.clip = firstClip;
-          }
-          return sanitizeShotModelRefs(restored);
-        }),
+                      : ("planned" as const)
+                    : s.status === "clip_generating"
+                      ? ("keyframe_ready" as const)
+                      : firstStill && s.status === "planned"
+                        ? ("keyframe_ready" as const)
+                        : s.status
+            };
+            if (firstStill) {
+              restored.keyframe = firstStill;
+            }
+            if (firstClip) {
+              restored.clip = firstClip;
+            }
+            return sanitizeShotModelRefs(restored);
+          });
+          // Backfill `covers` on active legacy scene clips that predate the
+          // field so later take switches can restore their coverage windows.
+          return restoredShots.map((s) => {
+            if (!s.clip || s.clip.covers) {
+              return s;
+            }
+            const inferred = inferLegacyCovers(restoredShots, s);
+            if (!inferred) {
+              return s;
+            }
+            const migratedClip: ClipVersion = { ...s.clip, covers: inferred };
+            const versions = s.clip_versions?.map((version) =>
+              !version.covers && sameMediaRef(version, migratedClip)
+                ? { ...version, covers: inferred }
+                : version
+            );
+            return versions
+              ? { ...s, clip: migratedClip, clip_versions: versions }
+              : { ...s, clip: migratedClip };
+          });
+        })(),
         updatedAt: Date.now()
       };
       if (merged.oneTake) {
@@ -1838,6 +2023,24 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
       })
     ),
 
+  setShotClipWithEdits: (boardId, shotId, clip, updateEdits) =>
+    set((state) =>
+      withBoard(state, boardId, (b) => {
+        const target = b.shots.find((s) => s.id === shotId);
+        if (!target) {
+          return b;
+        }
+        const versions =
+          target.clip_versions ?? (target.clip ? [target.clip] : []);
+        const exists = versions.some((v) => sameMediaRef(v, clip));
+        return patchShot(b, shotId, {
+          clip,
+          clip_versions: exists ? versions : [...versions, clip],
+          clip_edits: updateEdits(target.clip_edits ?? [])
+        });
+      })
+    ),
+
   appendShotKeyframeVersion: (boardId, shotId, keyframe) =>
     set((state) =>
       withBoard(state, boardId, (b) => {
@@ -1985,13 +2188,104 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
           ) {
             return null;
           }
-          // A take rendered for several shots brings their windows back.
-          const patches = clip.covers
-            ? clipCoveragePatches(b.shots, shotId, clip.covers)
-            : [];
+          // Before leaving an active legacy scene clip that lacks `covers`,
+          // backfill its windows from live followers so switching back later
+          // restores them cleanly.
+          let nextVersions = versions;
+          let migratedLegacy = false;
+          if (
+            target.clip &&
+            !target.clip.covers &&
+            !sameMediaRef(clip, target.clip)
+          ) {
+            const inferred = inferLegacyCovers(b.shots, target);
+            if (inferred) {
+              nextVersions = versions.map((version) =>
+                !version.covers &&
+                target.clip &&
+                sameMediaRef(version, target.clip)
+                  ? { ...version, covers: inferred }
+                  : version
+              );
+              migratedLegacy = true;
+            }
+          }
+          // Resolve coverage from the clip itself, or from its base/origin
+          // version for composed edits and legacy scene takes.
+          const effectiveCovers =
+            clip.covers && clip.covers.length > 0
+              ? clip.covers
+              : clip.composed_from?.base_asset_id
+                ? nextVersions.find(
+                    (version) =>
+                      version.asset_id === clip.composed_from?.base_asset_id
+                  )?.covers
+                : clip.take?.from_asset_id
+                  ? nextVersions.find(
+                      (version) =>
+                        version.asset_id === clip.take?.from_asset_id
+                    )?.covers
+                  : undefined;
+
+          const ownerPatch: Partial<Shot> = { clip, status: "rendered" };
+          if (migratedLegacy) {
+            ownerPatch.clip_versions = nextVersions;
+          }
+          if (target.covered_by) {
+            ownerPatch.covered_by = null;
+          }
+
+          const patches: Array<{ shotId: string; patch: Partial<Shot> }> = [];
+          if (effectiveCovers && effectiveCovers.length > 0) {
+            for (const entry of clipCoveragePatches(
+              b.shots,
+              shotId,
+              effectiveCovers
+            )) {
+              if (entry.shotId === shotId) {
+                continue;
+              }
+              const candidate = b.shots.find((s) => s.id === entry.shotId);
+              if (!candidate) {
+                continue;
+              }
+              const followerPatch: Partial<Shot> = { ...entry.patch };
+              if (followerPatch.covered_by) {
+                followerPatch.status = "rendered";
+              } else if (
+                followerPatch.covered_by === null &&
+                candidate.status === "rendered" &&
+                !candidate.clip &&
+                !followerPatch.clip
+              ) {
+                followerPatch.status = candidate.keyframe
+                  ? "keyframe_ready"
+                  : "planned";
+              }
+              patches.push({ shotId: entry.shotId, patch: followerPatch });
+            }
+          } else {
+            // Standalone clip: clear obsolete coverage on former followers.
+            for (const candidate of b.shots) {
+              if (
+                candidate.id === shotId ||
+                candidate.covered_by?.shot_id !== shotId
+              ) {
+                continue;
+              }
+              const followerPatch: Partial<Shot> = { covered_by: null };
+              if (candidate.status === "rendered" && !candidate.clip) {
+                followerPatch.status = candidate.keyframe
+                  ? "keyframe_ready"
+                  : "planned";
+              }
+              patches.push({ shotId: candidate.id, patch: followerPatch });
+            }
+          }
+
           return patches.reduce(
             (next, { shotId: id, patch }) => patchShot(next, id, patch),
-            patchShot(b, shotId, { clip, status: "rendered" })
+            patchShot(b, shotId, ownerPatch)
           );
         },
         false
