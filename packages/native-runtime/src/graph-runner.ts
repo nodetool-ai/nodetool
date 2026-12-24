@@ -9,7 +9,7 @@ import {
   graphRunnerBinary,
   graphRunnerGuestBundle,
   type NativeRuntimeBinaryOptions
-} from "./index.js";
+} from "./locator.js";
 
 export type GraphRunnerErrorCode =
   | "binary_not_found"

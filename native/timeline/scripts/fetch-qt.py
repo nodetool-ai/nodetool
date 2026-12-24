@@ -68,7 +68,11 @@ def main() -> int:
                 return 1
             path = out / archive
             path.write_bytes(data)
-            subprocess.run(["7z", "x", "-y", f"-o{out}", str(path)], check=True, stdout=subprocess.DEVNULL)
+            cmd = ["7z", "x", "-y"]
+            if sys.platform != "win32":
+                cmd.append("-snld")
+            cmd.extend([f"-o{out}", str(path)])
+            subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL)
             path.unlink()
             print(f"fetch-qt: {name}: {archive}")
     return 0

@@ -154,16 +154,24 @@ grep -q "^License: LGPL version 2.1 or later" "$root/configure.log" || {
     echo "error: disallowed FFmpeg configure option present" >&2
     exit 1
 }
+MAKE_BIN="${MAKE:-make}"
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+        if [[ -z "${MAKE:-}" && -x /c/msys64/usr/bin/make ]]; then
+            MAKE_BIN=/c/msys64/usr/bin/make
+        fi
+        ;;
+esac
 # Few jobs at low priority: other builds share the machine (NT_JOBS overrides).
 if command -v nice >/dev/null 2>&1; then
-    nice -n 10 make -C "$root/obj" -j"${NT_JOBS:-3}" > "$root/make.log" 2>&1
+    nice -n 10 "$MAKE_BIN" MAKE="$MAKE_BIN" -C "$root/obj" -j"${NT_JOBS:-3}" > "$root/make.log" 2>&1
 else
-    make -C "$root/obj" -j"${NT_JOBS:-3}" > "$root/make.log" 2>&1
+    "$MAKE_BIN" MAKE="$MAKE_BIN" -C "$root/obj" -j"${NT_JOBS:-3}" > "$root/make.log" 2>&1
 fi || {
     print_failure_logs
     exit 1
 }
-make -C "$root/obj" install > "$root/install.log" 2>&1 || {
+"$MAKE_BIN" MAKE="$MAKE_BIN" -C "$root/obj" install > "$root/install.log" 2>&1 || {
     print_failure_logs
     exit 1
 }
