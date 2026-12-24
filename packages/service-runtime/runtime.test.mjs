@@ -309,14 +309,17 @@ test("saveToProject validates args, skips broadcast frames, unwraps script/story
   let extraEvents = [];
   const srv = await startMockDocumentServer((req, send) => {
     if (req.op === "open") {
-      send({
+      const snapshot = {
         type: "snapshot",
-        ...(currentKind === "timeline" ? {} : { kind: currentKind }),
         revision: currentSavedRevision,
         savedRevision: currentSavedRevision,
         history: { canUndo: false, canRedo: false, undoText: "", redoText: "" },
         document: currentDoc
-      });
+      };
+      if (currentKind !== "timeline") {
+        snapshot.kind = currentKind;
+      }
+      send(snapshot);
       return;
     }
     if (req.op === "read_saved") {
@@ -826,6 +829,102 @@ process.on("SIGTERM", () => {
     await handle?.release().catch(() => {});
     if (childPid !== null) {
       try { process.kill(childPid, "SIGKILL"); } catch {}
+    }
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("CA-ARCH-14: launch() startup failure awaits owned child termination before rejecting", async (t) => {
+  if (process.platform === "win32") {
+    t.skip("POSIX shebang mock binary test runs on non-Windows hosts");
+    return;
+  }
+  const dir = mkdtempSync(join(tmpdir(), "nt-sr-startup-fail-"));
+  const seed = join(dir, "seed.json");
+  const state = join(dir, "checkpoint");
+  const pidPath = join(dir, "pid.txt");
+  const exitMarkerPath = join(dir, "exited.txt");
+  const delayedBin = join(dir, "fake-bad-endpoint.mjs");
+  const stubbornBin = join(dir, "fake-stubborn-bad-json.mjs");
+  writeFileSync(seed, JSON.stringify({ tracks: [], clips: [] }));
+  writeFileSync(
+    delayedBin,
+    `#!${process.execPath}
+import { writeFileSync } from "node:fs";
+writeFileSync(${JSON.stringify(pidPath)}, String(process.pid));
+process.on("SIGTERM", () => {
+  // Delay exit so launch() returning before awaiting termination leaves the child alive.
+  setTimeout(() => {
+    writeFileSync(${JSON.stringify(exitMarkerPath)}, "exited");
+    process.exit(0);
+  }, 200);
+});
+process.stdout.write(JSON.stringify({
+  service: "nodetool-document-service",
+  protocolVersion: 1,
+  kind: "timeline",
+  port: 4321,
+  token: "bad-proto",
+  persistent: true
+}) + "\\n");
+setInterval(() => {}, 10_000);
+`,
+    "utf8"
+  );
+  chmodSync(delayedBin, 0o755);
+
+  writeFileSync(
+    stubbornBin,
+    `#!${process.execPath}
+import { writeFileSync } from "node:fs";
+writeFileSync(${JSON.stringify(pidPath)}, String(process.pid));
+process.on("SIGTERM", () => {
+  // Ignore SIGTERM so launch() must escalate to SIGKILL and wait for exit.
+});
+process.stdout.write("not-valid-json\\n");
+setInterval(() => {}, 10_000);
+`,
+    "utf8"
+  );
+  chmodSync(stubbornBin, 0o755);
+
+  const pidsToKill = [];
+  try {
+    // 1. Incompatible endpoint: launch() must wait for delayed SIGTERM exit before rejecting.
+    await assert.rejects(
+      openDocument({
+        file: seed,
+        kind: "timeline",
+        state,
+        shared: false,
+        binary: delayedBin
+      }),
+      /Incompatible document service endpoint/
+    );
+    const delayedPid = Number(readFileSync(pidPath, "utf8").trim());
+    pidsToKill.push(delayedPid);
+    assert.equal(existsSync(exitMarkerPath), true, "expected child exit marker before openDocument rejected");
+    assert.throws(() => process.kill(delayedPid, 0), /ESRCH/, "expected owned child to be exited before rejection");
+
+    // 2. Malformed JSON + ignored SIGTERM: launch() must escalate to SIGKILL and await exit before rejecting.
+    await assert.rejects(
+      openDocument({
+        file: seed,
+        kind: "timeline",
+        state,
+        shared: false,
+        binary: stubbornBin
+      }),
+      SyntaxError
+    );
+    const stubbornPid = Number(readFileSync(pidPath, "utf8").trim());
+    pidsToKill.push(stubbornPid);
+    assert.throws(() => process.kill(stubbornPid, 0), /ESRCH/, "expected stubborn child to be SIGKILLed before rejection");
+  } finally {
+    for (const pid of pidsToKill) {
+      if (Number.isInteger(pid) && pid > 0) {
+        try { process.kill(pid, "SIGKILL"); } catch {}
+      }
     }
     rmSync(dir, { recursive: true, force: true });
   }

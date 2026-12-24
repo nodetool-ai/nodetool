@@ -333,8 +333,22 @@ function createFakeRealtimePackage(): { pkgDir: string; binaryPath: string } {
     binDir,
     process.platform === "win32" ? "nodetool-realtime.exe" : "nodetool-realtime"
   );
-  const script = `import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+  const script = `import { spawn } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+
+if (process.env.FAKE_RT_LEAK_GRANDCHILD_MS) {
+  const leakMs = Number(process.env.FAKE_RT_LEAK_GRANDCHILD_MS);
+  const sleeper = spawn(process.execPath, ["-e", "setTimeout(() => {}, " + leakMs + ")"], {
+    stdio: ["ignore", 1, 2],
+    detached: process.platform !== "win32",
+    windowsHide: true
+  });
+  if (process.env.FAKE_RT_GRANDCHILD_PID_FILE && sleeper.pid !== undefined) {
+    writeFileSync(process.env.FAKE_RT_GRANDCHILD_PID_FILE, String(sleeper.pid), "utf8");
+  }
+  sleeper.unref();
+}
 
 const args = process.argv.slice(2);
 if (process.env.FAKE_RT_MODE === "ignore-sigterm") {
@@ -878,10 +892,11 @@ describe("nodetool-realtime execution helpers", () => {
       const infiniteTimeoutResult = await checkRealtimePlan({
         binaryPath,
         plan: compiled.plan,
-        timeoutMs: Number.POSITIVE_INFINITY
+        timeoutMs: Number.POSITIVE_INFINITY,
+        pipeCloseGraceMs: 2_345
       });
       expect(infiniteTimeoutResult.ok).toBe(true);
-      expect(observedDelays).toEqual([]);
+      expect(observedDelays.filter((ms) => ms !== 2_345)).toEqual([]);
 
       observedDelays.length = 0;
       const explicitOverflowResult = await checkRealtimePlan({
@@ -1191,5 +1206,147 @@ describe("nodetool-realtime execution helpers", () => {
         maxStderrBytes: 1.5
       })
     ).rejects.toThrow(RangeError);
+  });
+
+  it("OP-ARCH-12: settles within pipeCloseGraceMs when a grandchild holds stdout/stderr open and preserves bench 0/1/2 and diagnostic parsing", async () => {
+    const { binaryPath } = createFakeRealtimePackage();
+    const compiled = compileRealtimeGraph(audioFixture());
+    expect(compiled.status).toBe("ok");
+    if (compiled.status !== "ok") {
+      return;
+    }
+    const work = makeTempDir("nodetool-rt-pipe-cap-");
+    const grandchildPids: number[] = [];
+    const leakEnv = (name: string, extra: Record<string, string> = {}): NodeJS.ProcessEnv => ({
+      ...process.env,
+      ...extra,
+      FAKE_RT_LEAK_GRANDCHILD_MS: "3000",
+      FAKE_RT_GRANDCHILD_PID_FILE: join(work, `${name}.pid`)
+    });
+    const recordGrandchildPid = (name: string): void => {
+      const pidPath = join(work, `${name}.pid`);
+      if (existsSync(pidPath)) {
+        const pid = Number(readFileSync(pidPath, "utf8").trim());
+        if (Number.isInteger(pid) && pid > 0) {
+          grandchildPids.push(pid);
+        }
+      }
+    };
+
+    try {
+      // 1. live bench exit 0 (budget pass)
+      const passStart = Date.now();
+      const passRes = await runRealtimeBench({
+        binaryPath,
+        plan: compiled.plan,
+        profile: "idle",
+        seconds: 0.5,
+        nullAudio: true,
+        nullGpu: true,
+        budget: { audio: { meanRenderMs: 1.5 } },
+        pipeCloseGraceMs: 150,
+        env: leakEnv("bench-pass")
+      });
+      const passElapsed = Date.now() - passStart;
+      recordGrandchildPid("bench-pass");
+      expect(passRes.ok).toBe(true);
+      if (passRes.ok) {
+        expect(passRes.exitCode).toBe(0);
+        expect(passRes.budgetPassed).toBe(true);
+        expect(passRes.report.profile).toBe("idle");
+      }
+      expect(passElapsed).toBeLessThan(1_500);
+
+      // 2. live bench exit 1 (budget miss with valid JSON report)
+      const missStart = Date.now();
+      const missRes = await runRealtimeBench({
+        binaryPath,
+        plan: compiled.plan,
+        profile: "idle",
+        seconds: 0.5,
+        nullAudio: true,
+        nullGpu: true,
+        budget: { audio: { meanRenderMs: 0.01 } },
+        pipeCloseGraceMs: 150,
+        env: leakEnv("bench-miss")
+      });
+      const missElapsed = Date.now() - missStart;
+      recordGrandchildPid("bench-miss");
+      expect(missRes.ok).toBe(false);
+      if (!missRes.ok) {
+        expect(missRes.exitCode).toBe(1);
+        expect(missRes.budgetPassed).toBe(false);
+        expect(missRes.report?.profile).toBe("idle");
+        expect(missRes.budgetMisses).toEqual(["mean render time 0.1 ms > 0.01 ms"]);
+      }
+      expect(missElapsed).toBeLessThan(1_500);
+
+      // 3. live bench exit 2 (CLI/runtime error)
+      const errStart = Date.now();
+      const errRes = await runRealtimeBench({
+        binaryPath,
+        plan: compiled.plan,
+        profile: "gpu",
+        seconds: 0.5,
+        pipeCloseGraceMs: 150,
+        env: leakEnv("bench-err", { FAKE_RT_MODE: "bench-error" })
+      });
+      const errElapsed = Date.now() - errStart;
+      recordGrandchildPid("bench-err");
+      expect(errRes.ok).toBe(false);
+      if (!errRes.ok) {
+        expect(errRes.exitCode).toBe(2);
+        expect(errRes.report).toBeNull();
+        expect(errRes.stderr).toContain("GPU-enabled build");
+      }
+      expect(errElapsed).toBeLessThan(1_500);
+
+      // 4. offline diagnostic parsing preserved when grandchild holds stderr open
+      const diagStart = Date.now();
+      const diagRes = await checkRealtimePlan({
+        binaryPath,
+        plan: compiled.plan,
+        pipeCloseGraceMs: 150,
+        env: leakEnv("offline-diag", { FAKE_RT_MODE: "diag" })
+      });
+      const diagElapsed = Date.now() - diagStart;
+      recordGrandchildPid("offline-diag");
+      expect(diagRes.ok).toBe(false);
+      if (!diagRes.ok) {
+        expect(diagRes.exitCode).toBe(1);
+        expect(diagRes.diagnostic).toEqual({
+          node: "gain",
+          reason: "register",
+          detail: "audio control register missing"
+        });
+      }
+      expect(diagElapsed).toBeLessThan(1_500);
+
+      // 5. Invalid pipeCloseGraceMs rejects with RangeError
+      await expect(
+        checkRealtimePlan({
+          binaryPath,
+          plan: compiled.plan,
+          pipeCloseGraceMs: -1
+        })
+      ).rejects.toThrow(RangeError);
+      await expect(
+        runRealtimeBench({
+          binaryPath,
+          plan: compiled.plan,
+          profile: "idle",
+          seconds: 0.5,
+          pipeCloseGraceMs: Number.POSITIVE_INFINITY
+        })
+      ).rejects.toThrow(RangeError);
+    } finally {
+      for (const pid of grandchildPids) {
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {
+          // Ignore if already exited.
+        }
+      }
+    }
   });
 });

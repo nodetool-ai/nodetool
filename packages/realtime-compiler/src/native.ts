@@ -125,6 +125,7 @@ export const REALTIME_EXECUTABLE_NAME =
   process.platform === "win32" ? "nodetool-realtime.exe" : "nodetool-realtime";
 
 const DEFAULT_OFFLINE_TIMEOUT_MS = 60_000;
+const DEFAULT_PIPE_CLOSE_GRACE_MS = 2_000;
 const DEFAULT_MAX_STDOUT_BYTES = 1024 * 1024;
 const DEFAULT_MAX_STDERR_BYTES = 256 * 1024;
 const MAX_TIMEOUT_MS = 2_147_483_647;
@@ -179,6 +180,8 @@ export interface RealtimeProcessOptions {
   readonly maxStdoutBytes?: number;
   /** Maximum stderr bytes retained in the returned result (default 256 KiB, keeping the tail). */
   readonly maxStderrBytes?: number;
+  /** Maximum time to wait for stdio pipes to close after child exit (default 2000 ms). */
+  readonly pipeCloseGraceMs?: number;
 }
 
 export interface RealtimeOfflineCliOptions {
@@ -876,6 +879,16 @@ function normalizeMaxOutputBytes(
   return value;
 }
 
+function normalizePipeCloseGraceMs(value: number | undefined): number {
+  if (value === undefined) {
+    return DEFAULT_PIPE_CLOSE_GRACE_MS;
+  }
+  if (!Number.isFinite(value) || value < 0) {
+    throw new RangeError("pipeCloseGraceMs must be a finite non-negative number");
+  }
+  return Math.min(value, MAX_TIMEOUT_MS);
+}
+
 function createUtf8TailBuffer(maxBytes: number): {
   push(chunk: Buffer | string): void;
   toString(): string;
@@ -934,7 +947,13 @@ function execRealtime(
   args: readonly string[],
   options: Pick<
     RealtimeProcessOptions,
-    "timeoutMs" | "signal" | "env" | "cwd" | "maxStdoutBytes" | "maxStderrBytes"
+    | "timeoutMs"
+    | "signal"
+    | "env"
+    | "cwd"
+    | "maxStdoutBytes"
+    | "maxStderrBytes"
+    | "pipeCloseGraceMs"
   >
 ): Promise<ExecResult> {
   const maxStdoutBytes = normalizeMaxOutputBytes(
@@ -947,6 +966,7 @@ function execRealtime(
     DEFAULT_MAX_STDERR_BYTES,
     "maxStderrBytes"
   );
+  const pipeCloseGraceMs = normalizePipeCloseGraceMs(options.pipeCloseGraceMs);
   return new Promise((resolvePromise, rejectPromise) => {
     const signal = options.signal;
     if (signal?.aborted) {
@@ -966,6 +986,9 @@ function execRealtime(
     let settled = false;
     let pendingError: Error | null = null;
     let killTimer: ReturnType<typeof setTimeout> | undefined;
+    let pipeCloseTimer: ReturnType<typeof setTimeout> | undefined;
+    let stdoutClosed = child.stdout === null;
+    let stderrClosed = child.stderr === null;
 
     const cleanup = (): void => {
       if (timeoutTimer !== undefined) {
@@ -974,7 +997,20 @@ function execRealtime(
       if (killTimer !== undefined) {
         clearTimeout(killTimer);
       }
+      if (pipeCloseTimer !== undefined) {
+        clearTimeout(pipeCloseTimer);
+        pipeCloseTimer = undefined;
+      }
       signal?.removeEventListener("abort", onAbort);
+    };
+
+    const destroyStdio = (): void => {
+      if (child.stdout && !child.stdout.destroyed) {
+        child.stdout.destroy();
+      }
+      if (child.stderr && !child.stderr.destroyed) {
+        child.stderr.destroy();
+      }
     };
 
     const killChild = (): void => {
@@ -990,18 +1026,6 @@ function execRealtime(
           }
         }, 1_000);
       }
-    };
-
-    const cancelWith = (error: Error): void => {
-      if (settled || pendingError !== null) {
-        return;
-      }
-      pendingError = error;
-      if (timeoutTimer !== undefined) {
-        clearTimeout(timeoutTimer);
-      }
-      signal?.removeEventListener("abort", onAbort);
-      killChild();
     };
 
     const finishResolve = (result: ExecResult): void => {
@@ -1022,6 +1046,39 @@ function execRealtime(
       rejectPromise(error);
     };
 
+    const finalize = (
+      exitCode: number | null,
+      termSignal: NodeJS.Signals | null
+    ): void => {
+      if (pendingError !== null) {
+        finishReject(pendingError);
+      } else {
+        finishResolve({
+          exitCode,
+          signal: termSignal,
+          stdout: stdoutBuffer.toString(),
+          stderr: stderrBuffer.toString()
+        });
+      }
+    };
+
+    const cancelWith = (error: Error): void => {
+      if (settled || pendingError !== null) {
+        return;
+      }
+      pendingError = error;
+      if (timeoutTimer !== undefined) {
+        clearTimeout(timeoutTimer);
+      }
+      signal?.removeEventListener("abort", onAbort);
+      if (child.exitCode !== null || child.signalCode !== null) {
+        destroyStdio();
+        finishReject(error);
+        return;
+      }
+      killChild();
+    };
+
     const onAbort = (): void => {
       cancelWith(createAbortError());
     };
@@ -1037,27 +1094,46 @@ function execRealtime(
         : undefined;
 
     child.stdout.on("data", (chunk: Buffer | string) => {
-      stdoutBuffer.push(chunk);
+      if (!settled) {
+        stdoutBuffer.push(chunk);
+      }
+    });
+    child.stdout.once("close", () => {
+      stdoutClosed = true;
     });
     child.stderr.on("data", (chunk: Buffer | string) => {
-      stderrBuffer.push(chunk);
+      if (!settled) {
+        stderrBuffer.push(chunk);
+      }
+    });
+    child.stderr.once("close", () => {
+      stderrClosed = true;
     });
     child.once("error", (error: Error) => {
       if (child.pid === undefined || pendingError === null) {
         finishReject(pendingError ?? error);
       }
     });
-    child.once("close", (exitCode, termSignal) => {
-      if (pendingError !== null) {
-        finishReject(pendingError);
-      } else {
-        finishResolve({
-          exitCode,
-          signal: termSignal,
-          stdout: stdoutBuffer.toString(),
-          stderr: stderrBuffer.toString()
-        });
+    child.once("exit", (exitCode, termSignal) => {
+      if (settled) {
+        return;
       }
+      if (timeoutTimer !== undefined) {
+        clearTimeout(timeoutTimer);
+      }
+      if (killTimer !== undefined) {
+        clearTimeout(killTimer);
+      }
+      if (!stdoutClosed || !stderrClosed) {
+        pipeCloseTimer = setTimeout(() => {
+          pipeCloseTimer = undefined;
+          destroyStdio();
+          finalize(exitCode, termSignal);
+        }, pipeCloseGraceMs);
+      }
+    });
+    child.once("close", (exitCode, termSignal) => {
+      finalize(exitCode, termSignal);
     });
   });
 }
@@ -1301,6 +1377,7 @@ export async function checkRealtimePlan(
       cwd: options.cwd,
       maxStdoutBytes: options.maxStdoutBytes,
       maxStderrBytes: options.maxStderrBytes,
+      pipeCloseGraceMs: options.pipeCloseGraceMs,
       duration: options.duration ?? "0.01",
       fps: options.fps ?? "60",
       nullAudio: options.nullAudio ?? true,

@@ -2,7 +2,8 @@ import { existsSync } from "node:fs";
 import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanupTempDir } from "../src/graph-runner.js";
 import {
   benchGraphRunnerLoad,
   buildGraphRunnerRunArgs,
@@ -1186,5 +1187,348 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
       runnerPath: "/explicit/env-runner",
       guestBundle: "/explicit/env-guest.js"
     });
+  });
+
+  it("OP-ARCH-16: clamps oversized finite timeoutMs to 2^31-1 ms and preserves disabled timeouts", async () => {
+    const stub = await createNodeStubRunner(`
+      const cmd = process.argv[2];
+      setTimeout(() => {
+        if (cmd === "compile") {
+          const fs = require("node:fs");
+          const outIdx = process.argv.indexOf("--out");
+          fs.writeFileSync(process.argv[outIdx + 1], "BC");
+          process.exit(0);
+        }
+        process.stdout.write(JSON.stringify({ type: "job_update", status: "completed" }) + "\\n");
+        process.exit(0);
+      }, 25);
+    `);
+    const outDir = await makeTempDir("native-runtime-timeout-clamp-");
+    const outFile = join(outDir, "guest.bin");
+
+    const observedDelays: number[] = [];
+    const realSetTimeout = globalThis.setTimeout;
+    const spy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((
+      fn: (...args: unknown[]) => void,
+      ms?: number,
+      ...args: unknown[]
+    ) => {
+      if (typeof ms === "number") {
+        observedDelays.push(ms);
+      }
+      return realSetTimeout(fn, ms, ...args);
+    }) as typeof setTimeout);
+
+    try {
+      // 1. Oversized finite timeout in runGraph is clamped to 2^31 - 1 and does not overflow to 1 ms
+      const runRes = await runGraph({
+        binary: stub.runner,
+        graph: { nodes: [], edges: [] },
+        noDaemon: true,
+        timeoutMs: 3_000_000_000
+      });
+      expect(runRes.status).toBe("completed");
+      expect(observedDelays).toContain(2_147_483_647);
+      expect(Math.max(...observedDelays)).toBeLessThanOrEqual(2_147_483_647);
+
+      // 2. Oversized finite timeout in runSimpleCommand (compileGuestBundle) is clamped to 2^31 - 1
+      observedDelays.length = 0;
+      const compileRes = await compileGuestBundle({
+        binary: stub.runner,
+        outPath: outFile,
+        timeoutMs: 3_000_000_000
+      });
+      expect(compileRes.outPath).toBe(outFile);
+      expect(observedDelays).toContain(2_147_483_647);
+      expect(Math.max(...observedDelays)).toBeLessThanOrEqual(2_147_483_647);
+
+      // 3. Explicit disabled/zero/Infinity timeouts schedule no execution timeout timer
+      for (const disabledTimeout of [0, -5, Number.POSITIVE_INFINITY]) {
+        observedDelays.length = 0;
+        const disabledRun = await runGraph({
+          binary: stub.runner,
+          graph: { nodes: [], edges: [] },
+          noDaemon: true,
+          timeoutMs: disabledTimeout,
+          pipeCloseGraceMs: 2_345
+        });
+        expect(disabledRun.status).toBe("completed");
+        expect(observedDelays.filter((ms) => ms !== 2_345)).toEqual([]);
+
+        observedDelays.length = 0;
+        await compileGuestBundle({
+          binary: stub.runner,
+          outPath: outFile,
+          timeoutMs: disabledTimeout,
+          pipeCloseGraceMs: 2_345
+        });
+        expect(observedDelays.filter((ms) => ms !== 2_345)).toEqual([]);
+      }
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("OP-ARCH-12: settles within pipeCloseGraceMs when a grandchild holds stdout/stderr open after parent exits", async () => {
+    const pidDir = await makeTempDir("native-runtime-pipe-cap-");
+    const runGrandchildPidFile = join(pidDir, "run-grandchild.pid");
+    const benchGrandchildPidFile = join(pidDir, "bench-grandchild.pid");
+    const leakMs = 3_000;
+    const stub = await createNodeStubRunner(`
+      const { spawn } = require("node:child_process");
+      const fs = require("node:fs");
+      const pidFile = process.env.TEST_GRANDCHILD_PID_FILE;
+      const sleeper = spawn(process.execPath, ["-e", "setTimeout(() => {}, ${leakMs})"], {
+        stdio: ["ignore", 1, 2],
+        detached: true
+      });
+      if (pidFile) {
+        fs.writeFileSync(pidFile, String(sleeper.pid), "utf8");
+      }
+      sleeper.unref();
+      if (process.argv.includes("--bench-load")) {
+        process.stderr.write("bench-diag\\n");
+        process.stdout.write(JSON.stringify({ resident_bytes: 1000, peak_resident_bytes: 2000 }) + "\\n");
+      } else {
+        process.stderr.write("run-diag\\n");
+        process.stdout.write(JSON.stringify({
+          type: "job_update",
+          status: "completed",
+          result: { outputs: { out: ["from-parent"] } }
+        }) + "\\n");
+      }
+      process.exit(0);
+    `);
+
+    const grandchildPids: number[] = [];
+    try {
+      // 1. startGraphRun / runGraph settles within pipeCloseGraceMs with full outputs
+      const runStart = Date.now();
+      const runResult = await runGraph({
+        binary: stub.runner,
+        graph: { nodes: [], edges: [] },
+        noDaemon: true,
+        pipeCloseGraceMs: 150,
+        env: { ...process.env, TEST_GRANDCHILD_PID_FILE: runGrandchildPidFile }
+      });
+      const runElapsed = Date.now() - runStart;
+      grandchildPids.push(Number((await readFile(runGrandchildPidFile, "utf8")).trim()));
+      expect(runResult.status).toBe("completed");
+      expect(runResult.exitCode).toBe(0);
+      expect(runResult.outputs).toEqual({ out: ["from-parent"] });
+      expect(runResult.stderr).toContain("run-diag");
+      expect(runElapsed).toBeLessThan(1_500);
+
+      // 2. runSimpleCommand (benchGraphRunnerLoad) settles within pipeCloseGraceMs with parsed JSON
+      const benchStart = Date.now();
+      const benchResult = await benchGraphRunnerLoad({
+        binary: stub.runner,
+        pipeCloseGraceMs: 150,
+        env: { ...process.env, TEST_GRANDCHILD_PID_FILE: benchGrandchildPidFile }
+      });
+      const benchElapsed = Date.now() - benchStart;
+      grandchildPids.push(Number((await readFile(benchGrandchildPidFile, "utf8")).trim()));
+      expect(benchResult.residentBytes).toBe(1000);
+      expect(benchResult.peakResidentBytes).toBe(2000);
+      expect(benchResult.stderr).toContain("bench-diag");
+      expect(benchElapsed).toBeLessThan(1_500);
+
+      // 3. Reject invalid pipeCloseGraceMs
+      await expect(
+        runGraph({
+          binary: stub.runner,
+          graph: { nodes: [], edges: [] },
+          noDaemon: true,
+          pipeCloseGraceMs: -1
+        })
+      ).rejects.toMatchObject({ code: "invalid_options" });
+      await expect(
+        benchGraphRunnerLoad({
+          binary: stub.runner,
+          pipeCloseGraceMs: Number.NaN
+        })
+      ).rejects.toMatchObject({ code: "invalid_options" });
+    } finally {
+      for (const pid of grandchildPids) {
+        if (Number.isInteger(pid) && pid > 0) {
+          try {
+            process.kill(pid, "SIGKILL");
+          } catch {
+            // Ignore if already exited.
+          }
+        }
+      }
+    }
+  });
+
+  it("OP-ARCH-16: bounds stdout and stderr in runSimpleCommand with UTF-8-safe byte caps", async () => {
+    const outDir = await makeTempDir("native-runtime-simple-cap-");
+    const outFile = join(outDir, "guest.bin");
+    const stub = await createNodeStubRunner(`
+      const fs = require("node:fs");
+      const cmd = process.argv[2];
+      const outRepeat = Number(process.env.TEST_OUT_REPEAT ?? "1200");
+      const errRepeat = Number(process.env.TEST_ERR_REPEAT ?? "1200");
+      const finish = (code) => {
+        process.exitCode = code;
+      };
+      if (cmd === "compile") {
+        const outIdx = process.argv.indexOf("--out");
+        fs.writeFileSync(process.argv[outIdx + 1], "BC");
+        process.stderr.end("HEAD-ERR-" + "é".repeat(errRepeat) + "-TAIL-ERR", () => finish(0));
+      } else if (process.env.TEST_SINGLE_BIG_JSON === "1") {
+        const payload = JSON.stringify({
+          pad: "😀".repeat(outRepeat),
+          resident_bytes: 42,
+          peak_resident_bytes: 84
+        }) + "\\n";
+        process.stdout.end(payload, () => finish(0));
+      } else {
+        const outPayload =
+          "HEAD-OUT-" +
+          "😀".repeat(outRepeat) +
+          "\\n" +
+          JSON.stringify({ resident_bytes: 42, peak_resident_bytes: 84 }) +
+          "\\n";
+        const errPayload = "HEAD-BENCH-" + "😀".repeat(errRepeat) + "-TAIL-BENCH";
+        process.stdout.end(outPayload, () => {
+          process.stderr.end(errPayload, () => finish(0));
+        });
+      }
+    `);
+
+    // 1. Small custom byte caps preserve valid UTF-8 tails without replacement characters
+    const compiled = await compileGuestBundle({
+      binary: stub.runner,
+      outPath: outFile,
+      maxStderrBytes: 47
+    });
+    expect(Buffer.byteLength(compiled.stderr, "utf8")).toBeLessThanOrEqual(47);
+    expect(compiled.stderr.endsWith("-TAIL-ERR")).toBe(true);
+    expect(compiled.stderr).not.toContain("HEAD-ERR-");
+    expect(compiled.stderr).not.toContain("\uFFFD");
+
+    // 93 bytes keeps the 47-byte JSON tail plus a mid-emoji cut in the preceding line
+    const benched = await benchGraphRunnerLoad({
+      binary: stub.runner,
+      maxStdoutBytes: 93,
+      maxStderrBytes: 63
+    });
+    expect(benched.residentBytes).toBe(42);
+    expect(benched.peakResidentBytes).toBe(84);
+    expect(Buffer.byteLength(benched.stderr, "utf8")).toBeLessThanOrEqual(63);
+    expect(benched.stderr.endsWith("-TAIL-BENCH")).toBe(true);
+    expect(benched.stderr).not.toContain("HEAD-BENCH-");
+    expect(benched.stderr).not.toContain("\uFFFD");
+
+    // Verify stdout is genuinely truncated when a single JSON line exceeds maxStdoutBytes
+    await expect(
+      benchGraphRunnerLoad({
+        binary: stub.runner,
+        maxStdoutBytes: 64,
+        env: { ...process.env, TEST_SINGLE_BIG_JSON: "1", TEST_OUT_REPEAT: "100" }
+      })
+    ).rejects.toMatchObject({ code: "protocol_error" });
+
+    // 2. Default byte caps bound large (> 256 KiB stdout / > 64 KiB stderr) multi-byte output cleanly
+    const defaultBenched = await benchGraphRunnerLoad({
+      binary: stub.runner,
+      env: {
+        ...process.env,
+        TEST_OUT_REPEAT: String(80_000),
+        TEST_ERR_REPEAT: String(25_000)
+      }
+    });
+    expect(defaultBenched.residentBytes).toBe(42);
+    expect(defaultBenched.peakResidentBytes).toBe(84);
+    expect(Buffer.byteLength(defaultBenched.stderr, "utf8")).toBeLessThanOrEqual(64 * 1024);
+    expect(defaultBenched.stderr.endsWith("-TAIL-BENCH")).toBe(true);
+    expect(defaultBenched.stderr).not.toContain("HEAD-BENCH-");
+    expect(defaultBenched.stderr).not.toContain("\uFFFD");
+
+    // 3. Invalid byte caps reject with invalid_options
+    await expect(
+      compileGuestBundle({ binary: stub.runner, outPath: outFile, maxStderrBytes: -1 })
+    ).rejects.toMatchObject({ code: "invalid_options" });
+    await expect(
+      benchGraphRunnerLoad({ binary: stub.runner, maxStdoutBytes: 1.5 })
+    ).rejects.toMatchObject({ code: "invalid_options" });
+  });
+});
+
+describe("OP-ARCH-16: cleanupTempDir transient retry with backoff", () => {
+  it("retries transient EBUSY, EPERM, and EACCES errors with exponential backoff until removal succeeds", async () => {
+    const delays: number[] = [];
+    const transientCodes = ["EBUSY", "EPERM", "EACCES"] as const;
+    let attempts = 0;
+
+    const ok = await cleanupTempDir("/fake/temp-dir", {
+      maxAttempts: 5,
+      baseDelayMs: 10,
+      remove: async () => {
+        const code = transientCodes[attempts];
+        attempts += 1;
+        if (code !== undefined) {
+          const err = new Error(`transient ${code}`) as NodeJS.ErrnoException;
+          err.code = code;
+          throw err;
+        }
+      },
+      sleep: async (ms) => {
+        delays.push(ms);
+      }
+    });
+
+    expect(ok).toBe(true);
+    expect(attempts).toBe(4);
+    expect(delays).toEqual([10, 20, 40]);
+  });
+
+  it("stops after bounded maxAttempts on persistent transient errors and does not retry non-retryable errors", async () => {
+    const persistentDelays: number[] = [];
+    let persistentAttempts = 0;
+    const persistentOk = await cleanupTempDir("/fake/locked-dir", {
+      maxAttempts: 3,
+      baseDelayMs: 5,
+      remove: async () => {
+        persistentAttempts += 1;
+        const err = new Error("still busy") as NodeJS.ErrnoException;
+        err.code = "EBUSY";
+        throw err;
+      },
+      sleep: async (ms) => {
+        persistentDelays.push(ms);
+      }
+    });
+    expect(persistentOk).toBe(false);
+    expect(persistentAttempts).toBe(3);
+    expect(persistentDelays).toEqual([5, 10]);
+
+    const nonRetryableDelays: number[] = [];
+    let nonRetryableAttempts = 0;
+    const nonRetryableOk = await cleanupTempDir("/fake/io-dir", {
+      maxAttempts: 4,
+      baseDelayMs: 5,
+      remove: async () => {
+        nonRetryableAttempts += 1;
+        const err = new Error("i/o error") as NodeJS.ErrnoException;
+        err.code = "EIO";
+        throw err;
+      },
+      sleep: async (ms) => {
+        nonRetryableDelays.push(ms);
+      }
+    });
+    expect(nonRetryableOk).toBe(false);
+    expect(nonRetryableAttempts).toBe(1);
+    expect(nonRetryableDelays).toEqual([]);
+  });
+
+  it("removes a real temporary directory on disk", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "native-runtime-cleanup-"));
+    await writeFile(join(dir, "file.txt"), "hello", "utf8");
+    const ok = await cleanupTempDir(dir);
+    expect(ok).toBe(true);
+    expect(existsSync(dir)).toBe(false);
   });
 });

@@ -47,7 +47,7 @@ function deadline(promise,ms=10000) {
   return Promise.race([promise,new Promise((_,fail)=>{timer=setTimeout(()=>fail(Error("Service timeout")),ms)})]).finally(()=>clearTimeout(timer));
 }
 function terminateChild(child,{waitForStdinClose=false,stdinCloseGraceMs=STDIN_CLOSE_GRACE_MS,sigkillGraceMs=SIGKILL_ESCALATE_MS}={}) {
-  if(child.exitCode!==null || child.signalCode!==null) {
+  if(child.pid===undefined || child.exitCode!==null || child.signalCode!==null) {
     child.stdin?.destroy();
     child.stdout?.destroy();
     child.stderr?.destroy();
@@ -118,10 +118,10 @@ async function launch(binary,args,kind,onExit) {
     else{child.stdout.resume()}
     return {child,endpoint,disconnected,exitOnStdinClose};
   } catch(error) {
-    child.stdin?.destroy();
+    stdout.close();
     child.stdout?.destroy();
     child.stderr?.destroy();
-    child.kill();
+    await terminateChild(child).catch(()=>{});
     throw error;
   }
   finally {stdout.close()}

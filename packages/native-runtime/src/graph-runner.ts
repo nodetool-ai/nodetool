@@ -247,6 +247,8 @@ export interface GraphRunnerRunOptions
   readonly signal?: AbortSignal;
   /** Grace period before escalating `SIGTERM` to `SIGKILL` (default 3000 ms). */
   readonly killGraceMs?: number;
+  /** Maximum time to wait for stdio pipes to close after child exit (default 2000 ms). */
+  readonly pipeCloseGraceMs?: number;
   /** Callback invoked for each parsed `ProcessingMessage` line on stdout. */
   readonly onMessage?: (message: GraphRunnerMessage) => void;
   /** Callback invoked for each diagnostic line on stderr. */
@@ -289,6 +291,9 @@ export interface CompileGuestBundleOptions extends GraphRunnerLocatorOptions {
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
   readonly killGraceMs?: number;
+  readonly pipeCloseGraceMs?: number;
+  readonly maxStdoutBytes?: number;
+  readonly maxStderrBytes?: number;
   readonly onStderrLine?: (line: string) => void;
 }
 
@@ -306,7 +311,17 @@ export interface BenchGraphRunnerLoadOptions extends GraphRunnerLocatorOptions {
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
   readonly killGraceMs?: number;
+  readonly pipeCloseGraceMs?: number;
+  readonly maxStdoutBytes?: number;
+  readonly maxStderrBytes?: number;
   readonly onStderrLine?: (line: string) => void;
+}
+
+export interface CleanupTempDirOptions {
+  readonly maxAttempts?: number;
+  readonly baseDelayMs?: number;
+  readonly remove?: (path: string) => Promise<void>;
+  readonly sleep?: (ms: number) => Promise<void>;
 }
 
 export interface GraphRunnerBenchLoadResult {
@@ -318,7 +333,13 @@ export interface GraphRunnerBenchLoadResult {
 }
 
 const DEFAULT_KILL_GRACE_MS = 3_000;
+const DEFAULT_PIPE_CLOSE_GRACE_MS = 2_000;
 const DEFAULT_MAX_STDERR_BYTES = 64 * 1024;
+const DEFAULT_MAX_SIMPLE_STDOUT_BYTES = 256 * 1024;
+const MAX_TIMEOUT_MS = 2_147_483_647;
+const DEFAULT_CLEANUP_MAX_ATTEMPTS = 5;
+const DEFAULT_CLEANUP_BASE_DELAY_MS = 25;
+const RETRYABLE_CLEANUP_ERROR_CODES = new Set<string>(["EPERM", "EBUSY", "EACCES"]);
 const TERMINAL_JOB_STATUSES = new Set<GraphRunnerJobStatus>([
   "completed",
   "failed",
@@ -732,7 +753,7 @@ function requireResolvedRuntime(
   return { binary: resolved.binary, guestBundle: resolved.guestBundle };
 }
 
-function createStderrTailBuffer(maxBytes: number): {
+function createUtf8TailBuffer(maxBytes: number): {
   push(chunk: Buffer): void;
   toString(): string;
 } {
@@ -776,6 +797,104 @@ function createStderrTailBuffer(maxBytes: number): {
       return combined.subarray(start).toString("utf8");
     }
   };
+}
+
+function normalizeTimeoutMs(timeoutMs: number | undefined): number | undefined {
+  if (timeoutMs === undefined || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    return undefined;
+  }
+  return Math.min(timeoutMs, MAX_TIMEOUT_MS);
+}
+
+function normalizePipeCloseGraceMs(pipeCloseGraceMs: number | undefined): number {
+  if (pipeCloseGraceMs === undefined) {
+    return DEFAULT_PIPE_CLOSE_GRACE_MS;
+  }
+  if (!Number.isFinite(pipeCloseGraceMs) || pipeCloseGraceMs < 0) {
+    throw new GraphRunnerError(
+      "invalid_options",
+      "pipeCloseGraceMs must be a finite non-negative number"
+    );
+  }
+  return Math.min(pipeCloseGraceMs, MAX_TIMEOUT_MS);
+}
+
+function normalizeByteLimit(
+  value: number | undefined,
+  fallback: number,
+  name: string
+): number {
+  const resolved = value ?? fallback;
+  if (!Number.isInteger(resolved) || resolved < 0) {
+    throw new GraphRunnerError(
+      "invalid_options",
+      `${name} must be a non-negative integer`
+    );
+  }
+  return resolved;
+}
+
+function getErrnoCode(error: unknown): string | undefined {
+  if (isRecord(error) && typeof error["code"] === "string") {
+    return error["code"];
+  }
+  return undefined;
+}
+
+function defaultCleanupSleep(ms: number): Promise<void> {
+  return new Promise<void>((resolvePromise) => {
+    const timer = setTimeout(resolvePromise, ms);
+    timer.unref();
+  });
+}
+
+/**
+ * Remove a temporary directory, retrying transient filesystem lock errors
+ * (`EPERM`, `EBUSY`, `EACCES`) with bounded exponential backoff.
+ */
+export async function cleanupTempDir(
+  dir: string,
+  options: CleanupTempDirOptions = {}
+): Promise<boolean> {
+  const maxAttempts = Math.max(
+    1,
+    Math.floor(options.maxAttempts ?? DEFAULT_CLEANUP_MAX_ATTEMPTS)
+  );
+  const baseDelayMs = Math.max(0, options.baseDelayMs ?? DEFAULT_CLEANUP_BASE_DELAY_MS);
+  const remove =
+    options.remove ??
+    ((target: string): Promise<void> => rm(target, { recursive: true, force: true }));
+  const sleep = options.sleep ?? defaultCleanupSleep;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      await remove(dir);
+      return true;
+    } catch (error) {
+      const code = getErrnoCode(error);
+      if (
+        attempt >= maxAttempts ||
+        code === undefined ||
+        !RETRYABLE_CLEANUP_ERROR_CODES.has(code)
+      ) {
+        return false;
+      }
+      const delayMs = Math.min(baseDelayMs * 2 ** (attempt - 1), MAX_TIMEOUT_MS);
+      if (delayMs > 0) {
+        await sleep(delayMs);
+      }
+    }
+  }
+  return false;
+}
+
+function destroyChildStdio(child: ChildProcess): void {
+  if (child.stdout && !child.stdout.destroyed) {
+    child.stdout.destroy();
+  }
+  if (child.stderr && !child.stderr.destroyed) {
+    child.stderr.destroy();
+  }
 }
 
 function findPackageRootFor(entryPath: string, packageName: string): string | null {
@@ -1040,6 +1159,9 @@ function terminateChild(
     // Child already exited between the status check and kill().
     return undefined;
   }
+  const safeGraceMs = Number.isFinite(graceMs)
+    ? Math.min(Math.max(0, graceMs), MAX_TIMEOUT_MS)
+    : DEFAULT_KILL_GRACE_MS;
   const timer = setTimeout(() => {
     if (child.exitCode === null && child.signalCode === null) {
       try {
@@ -1048,7 +1170,7 @@ function terminateChild(
         // Ignore if child exited before SIGKILL fired.
       }
     }
-  }, Math.max(0, graceMs));
+  }, safeGraceMs);
   timer.unref();
   return timer;
 }
@@ -1077,13 +1199,13 @@ export async function startGraphRun(
       "Provide at most one of secrets or secretsPath"
     );
   }
-  const maxStderrBytes = options.maxStderrBytes ?? DEFAULT_MAX_STDERR_BYTES;
-  if (!Number.isInteger(maxStderrBytes) || maxStderrBytes < 0) {
-    throw new GraphRunnerError(
-      "invalid_options",
-      "maxStderrBytes must be a non-negative integer"
-    );
-  }
+  const maxStderrBytes = normalizeByteLimit(
+    options.maxStderrBytes,
+    DEFAULT_MAX_STDERR_BYTES,
+    "maxStderrBytes"
+  );
+  const pipeCloseGraceMs = normalizePipeCloseGraceMs(options.pipeCloseGraceMs);
+  const effectiveTimeoutMs = normalizeTimeoutMs(options.timeoutMs);
   const retainMessages = options.retainMessages !== false;
   const { baseEnv, locatorEnv, locatorOptions } = deriveEffectiveRuntimeEnvs(options);
   const { binary, guestBundle } = requireResolvedRuntime({
@@ -1096,15 +1218,13 @@ export async function startGraphRun(
   let effectiveGraphPath = options.graphPath ?? "";
   let effectiveSecretsPath = options.secretsPath;
 
-  const cleanupTempDir = async (): Promise<void> => {
+  const removeStagedTempDir = async (): Promise<void> => {
     if (tempDir === null) {
       return;
     }
     const dir = tempDir;
     tempDir = null;
-    await rm(dir, { recursive: true, force: true }).catch(() => {
-      // Best-effort temporary directory cleanup on exit/failure.
-    });
+    await cleanupTempDir(dir);
   };
 
   let args: string[];
@@ -1138,12 +1258,12 @@ export async function startGraphRun(
       secretsPath: effectiveSecretsPath
     });
   } catch (error) {
-    await cleanupTempDir();
+    await removeStagedTempDir();
     throw error;
   }
 
   if (options.signal?.aborted) {
-    await cleanupTempDir();
+    await removeStagedTempDir();
     throw new GraphRunnerError("cancelled", "Graph runner execution was cancelled");
   }
 
@@ -1220,7 +1340,7 @@ export async function startGraphRun(
       windowsHide: true
     });
   } catch (error) {
-    await cleanupTempDir();
+    await removeStagedTempDir();
     const errno = error as NodeJS.ErrnoException;
     const missing = errno.code === "ENOENT" || errno.code === "EACCES";
     throw new GraphRunnerError(
@@ -1232,7 +1352,7 @@ export async function startGraphRun(
 
   const killGraceMs = options.killGraceMs ?? DEFAULT_KILL_GRACE_MS;
   const summaryAccumulator = createMessageSummaryAccumulator(retainMessages);
-  const stderrBuffer = createStderrTailBuffer(maxStderrBytes);
+  const stderrBuffer = createUtf8TailBuffer(maxStderrBytes);
   let settled = false;
   let abortedBySignal = false;
   let cancelledByCaller = false;
@@ -1241,6 +1361,10 @@ export async function startGraphRun(
   let callbackError: unknown = undefined;
   let killTimer: NodeJS.Timeout | undefined;
   let timeoutTimer: NodeJS.Timeout | undefined;
+  let pipeCloseTimer: NodeJS.Timeout | undefined;
+  let stdoutClosed = child.stdout === null;
+  let stderrClosed = child.stderr === null;
+  let finalizeFromCancel: (() => void) | undefined;
 
   const stopChild = (graceMs: number): void => {
     if (killTimer === undefined) {
@@ -1262,8 +1386,12 @@ export async function startGraphRun(
         clearTimeout(killTimer);
         killTimer = undefined;
       }
+      if (pipeCloseTimer !== undefined) {
+        clearTimeout(pipeCloseTimer);
+        pipeCloseTimer = undefined;
+      }
       options.signal?.removeEventListener("abort", onAbort);
-      void cleanupTempDir().finally(() => {
+      void removeStagedTempDir().finally(() => {
         if (outcome instanceof GraphRunnerError) {
           rejectPromise(outcome);
         } else {
@@ -1271,26 +1399,6 @@ export async function startGraphRun(
         }
       });
     };
-
-    const onAbort = (): void => {
-      if (settled) {
-        return;
-      }
-      abortedBySignal = true;
-      stopChild(killGraceMs);
-    };
-    options.signal?.addEventListener("abort", onAbort, { once: true });
-
-    if (options.timeoutMs !== undefined && options.timeoutMs > 0) {
-      timeoutTimer = setTimeout(() => {
-        if (settled) {
-          return;
-        }
-        timedOut = true;
-        stopChild(killGraceMs);
-      }, options.timeoutMs);
-      timeoutTimer.unref();
-    }
 
     const stdoutPump = createLinePump((line) => {
       const parsed = parseGraphRunnerLine(line);
@@ -1324,28 +1432,10 @@ export async function startGraphRun(
         }, maxStderrLineBytes)
       : null;
 
-    child.stdout?.on("data", (chunk: Buffer) => {
-      stdoutPump.push(chunk);
-    });
-    child.stderr?.on("data", (chunk: Buffer) => {
-      stderrBuffer.push(chunk);
-      if (stderrPump !== null && !hasCallbackError) {
-        stderrPump.push(chunk);
+    const finalize = (exitCode: number | null, signal: NodeJS.Signals | null): void => {
+      if (settled) {
+        return;
       }
-    });
-
-    child.once("error", (error: NodeJS.ErrnoException) => {
-      const missing = error.code === "ENOENT" || error.code === "EACCES";
-      finish(
-        new GraphRunnerError(
-          missing ? "binary_not_found" : "spawn_failed",
-          `Failed to start ${binary}: ${error.message}`,
-          { cause: error }
-        )
-      );
-    });
-
-    child.once("close", (exitCode, signal) => {
       stdoutPump.flush();
       if (!hasCallbackError) {
         stderrPump?.flush();
@@ -1368,7 +1458,7 @@ export async function startGraphRun(
         finish(
           new GraphRunnerError(
             "timeout",
-            `nodetool-graph-runner timed out after ${options.timeoutMs} ms`,
+            `nodetool-graph-runner timed out after ${effectiveTimeoutMs} ms`,
             { exitCode, signal, stderr }
           )
         );
@@ -1415,13 +1505,104 @@ export async function startGraphRun(
         binary,
         guestBundle
       });
+    };
+
+    finalizeFromCancel = (): void => {
+      destroyChildStdio(child);
+      finalize(child.exitCode, child.signalCode);
+    };
+
+    const onAbort = (): void => {
+      if (settled) {
+        return;
+      }
+      abortedBySignal = true;
+      if (child.exitCode !== null || child.signalCode !== null) {
+        destroyChildStdio(child);
+        finalize(child.exitCode, child.signalCode);
+        return;
+      }
+      stopChild(killGraceMs);
+    };
+    options.signal?.addEventListener("abort", onAbort, { once: true });
+
+    if (effectiveTimeoutMs !== undefined) {
+      timeoutTimer = setTimeout(() => {
+        if (settled) {
+          return;
+        }
+        timedOut = true;
+        stopChild(killGraceMs);
+      }, effectiveTimeoutMs);
+      timeoutTimer.unref();
+    }
+
+    child.stdout?.on("data", (chunk: Buffer) => {
+      if (!settled) {
+        stdoutPump.push(chunk);
+      }
+    });
+    child.stdout?.once("close", () => {
+      stdoutClosed = true;
+    });
+    child.stderr?.on("data", (chunk: Buffer) => {
+      if (!settled) {
+        stderrBuffer.push(chunk);
+        if (stderrPump !== null && !hasCallbackError) {
+          stderrPump.push(chunk);
+        }
+      }
+    });
+    child.stderr?.once("close", () => {
+      stderrClosed = true;
+    });
+
+    child.once("error", (error: NodeJS.ErrnoException) => {
+      const missing = error.code === "ENOENT" || error.code === "EACCES";
+      finish(
+        new GraphRunnerError(
+          missing ? "binary_not_found" : "spawn_failed",
+          `Failed to start ${binary}: ${error.message}`,
+          { cause: error }
+        )
+      );
+    });
+
+    child.once("exit", (exitCode, signal) => {
+      if (settled) {
+        return;
+      }
+      if (timeoutTimer !== undefined) {
+        clearTimeout(timeoutTimer);
+        timeoutTimer = undefined;
+      }
+      if (killTimer !== undefined) {
+        clearTimeout(killTimer);
+        killTimer = undefined;
+      }
+      if (!stdoutClosed || !stderrClosed) {
+        pipeCloseTimer = setTimeout(() => {
+          pipeCloseTimer = undefined;
+          destroyChildStdio(child);
+          finalize(exitCode, signal);
+        }, pipeCloseGraceMs);
+      }
+    });
+
+    child.once("close", (exitCode, signal) => {
+      finalize(exitCode, signal);
     });
   });
 
   const cancel = async (graceMs: number = killGraceMs): Promise<void> => {
-    if (!settled && child.exitCode === null && child.signalCode === null) {
-      cancelledByCaller = true;
-      stopChild(graceMs);
+    if (!settled) {
+      if (child.exitCode === null && child.signalCode === null) {
+        cancelledByCaller = true;
+        stopChild(graceMs);
+      } else if (pipeCloseTimer !== undefined) {
+        cancelledByCaller = true;
+        finalizeFromCancel?.();
+      }
     }
     await result.catch(() => {
       // Wait for process exit and cleanup without rethrowing from cancel().
@@ -1462,6 +1643,9 @@ function runSimpleCommand(
     readonly timeoutMs?: number;
     readonly signal?: AbortSignal;
     readonly killGraceMs?: number;
+    readonly pipeCloseGraceMs?: number;
+    readonly maxStdoutBytes?: number;
+    readonly maxStderrBytes?: number;
     readonly onStderrLine?: (line: string) => void;
   }
 ): Promise<SimpleCommandResult> {
@@ -1470,6 +1654,26 @@ function runSimpleCommand(
       new GraphRunnerError("cancelled", "Graph runner command was cancelled")
     );
   }
+  let maxStdoutBytes: number;
+  let maxStderrBytes: number;
+  let pipeCloseGraceMs: number;
+  try {
+    maxStdoutBytes = normalizeByteLimit(
+      options.maxStdoutBytes,
+      DEFAULT_MAX_SIMPLE_STDOUT_BYTES,
+      "maxStdoutBytes"
+    );
+    maxStderrBytes = normalizeByteLimit(
+      options.maxStderrBytes,
+      DEFAULT_MAX_STDERR_BYTES,
+      "maxStderrBytes"
+    );
+    pipeCloseGraceMs = normalizePipeCloseGraceMs(options.pipeCloseGraceMs);
+  } catch (error) {
+    return Promise.reject(error);
+  }
+  const effectiveTimeoutMs = normalizeTimeoutMs(options.timeoutMs);
+
   return new Promise<SimpleCommandResult>((resolvePromise, rejectPromise) => {
     let child: ChildProcess;
     try {
@@ -1493,10 +1697,8 @@ function runSimpleCommand(
     }
 
     const killGraceMs = options.killGraceMs ?? DEFAULT_KILL_GRACE_MS;
-    const stdoutChunks: string[] = [];
-    const stderrChunks: string[] = [];
-    const stdoutDecoder = new StringDecoder("utf8");
-    const stderrDecoder = new StringDecoder("utf8");
+    const stdoutBuffer = createUtf8TailBuffer(maxStdoutBytes);
+    const stderrBuffer = createUtf8TailBuffer(maxStderrBytes);
     let settled = false;
     let aborted = false;
     let timedOut = false;
@@ -1504,6 +1706,9 @@ function runSimpleCommand(
     let callbackError: unknown = undefined;
     let killTimer: NodeJS.Timeout | undefined;
     let timeoutTimer: NodeJS.Timeout | undefined;
+    let pipeCloseTimer: NodeJS.Timeout | undefined;
+    let stdoutClosed = child.stdout === null;
+    let stderrClosed = child.stderr === null;
 
     const stopChild = (): void => {
       if (killTimer === undefined) {
@@ -1524,6 +1729,10 @@ function runSimpleCommand(
         clearTimeout(killTimer);
         killTimer = undefined;
       }
+      if (pipeCloseTimer !== undefined) {
+        clearTimeout(pipeCloseTimer);
+        pipeCloseTimer = undefined;
+      }
       options.signal?.removeEventListener("abort", onAbort);
       if (outcome instanceof GraphRunnerError) {
         rejectPromise(outcome);
@@ -1532,20 +1741,7 @@ function runSimpleCommand(
       }
     };
 
-    const onAbort = (): void => {
-      aborted = true;
-      stopChild();
-    };
-    options.signal?.addEventListener("abort", onAbort, { once: true });
-
-    if (options.timeoutMs !== undefined && options.timeoutMs > 0) {
-      timeoutTimer = setTimeout(() => {
-        timedOut = true;
-        stopChild();
-      }, options.timeoutMs);
-      timeoutTimer.unref();
-    }
-
+    const maxStderrLineBytes = maxStderrBytes > 0 ? maxStderrBytes : DEFAULT_MAX_STDERR_BYTES;
     const stderrPump = options.onStderrLine
       ? createLinePump((line) => {
           if (options.onStderrLine && !hasCallbackError) {
@@ -1557,40 +1753,18 @@ function runSimpleCommand(
               stopChild();
             }
           }
-        }, DEFAULT_MAX_STDERR_BYTES)
+        }, maxStderrLineBytes)
       : null;
-    child.stdout?.on("data", (chunk: Buffer) => {
-      stdoutChunks.push(stdoutDecoder.write(chunk));
-    });
-    child.stderr?.on("data", (chunk: Buffer) => {
-      stderrChunks.push(stderrDecoder.write(chunk));
-      if (stderrPump !== null && !hasCallbackError) {
-        stderrPump.push(chunk);
+
+    const finalize = (exitCode: number | null, signal: NodeJS.Signals | null): void => {
+      if (settled) {
+        return;
       }
-    });
-    child.once("error", (error: NodeJS.ErrnoException) => {
-      const missing = error.code === "ENOENT" || error.code === "EACCES";
-      finish(
-        new GraphRunnerError(
-          missing ? "binary_not_found" : "spawn_failed",
-          `Failed to start ${binary}: ${error.message}`,
-          { cause: error }
-        )
-      );
-    });
-    child.once("close", (exitCode, signal) => {
       if (!hasCallbackError) {
         stderrPump?.flush();
       }
-      const stdoutTail = stdoutDecoder.end();
-      if (stdoutTail.length > 0) {
-        stdoutChunks.push(stdoutTail);
-      }
-      const stderrTail = stderrDecoder.end();
-      if (stderrTail.length > 0) {
-        stderrChunks.push(stderrTail);
-      }
-      const stderr = stderrChunks.join("");
+      const stdout = stdoutBuffer.toString();
+      const stderr = stderrBuffer.toString();
       if (hasCallbackError) {
         const message = formatUnknownError(callbackError);
         finish(
@@ -1607,7 +1781,7 @@ function runSimpleCommand(
         finish(
           new GraphRunnerError(
             "timeout",
-            `nodetool-graph-runner timed out after ${options.timeoutMs} ms`,
+            `nodetool-graph-runner timed out after ${effectiveTimeoutMs} ms`,
             { exitCode, signal, stderr }
           )
         );
@@ -1623,7 +1797,85 @@ function runSimpleCommand(
         );
         return;
       }
-      finish({ stdout: stdoutChunks.join(""), stderr, exitCode, signal });
+      finish({ stdout, stderr, exitCode, signal });
+    };
+
+    const onAbort = (): void => {
+      if (settled) {
+        return;
+      }
+      aborted = true;
+      if (child.exitCode !== null || child.signalCode !== null) {
+        destroyChildStdio(child);
+        finalize(child.exitCode, child.signalCode);
+        return;
+      }
+      stopChild();
+    };
+    options.signal?.addEventListener("abort", onAbort, { once: true });
+
+    if (effectiveTimeoutMs !== undefined) {
+      timeoutTimer = setTimeout(() => {
+        if (settled) {
+          return;
+        }
+        timedOut = true;
+        stopChild();
+      }, effectiveTimeoutMs);
+      timeoutTimer.unref();
+    }
+
+    child.stdout?.on("data", (chunk: Buffer) => {
+      if (!settled) {
+        stdoutBuffer.push(chunk);
+      }
+    });
+    child.stdout?.once("close", () => {
+      stdoutClosed = true;
+    });
+    child.stderr?.on("data", (chunk: Buffer) => {
+      if (!settled) {
+        stderrBuffer.push(chunk);
+        if (stderrPump !== null && !hasCallbackError) {
+          stderrPump.push(chunk);
+        }
+      }
+    });
+    child.stderr?.once("close", () => {
+      stderrClosed = true;
+    });
+    child.once("error", (error: NodeJS.ErrnoException) => {
+      const missing = error.code === "ENOENT" || error.code === "EACCES";
+      finish(
+        new GraphRunnerError(
+          missing ? "binary_not_found" : "spawn_failed",
+          `Failed to start ${binary}: ${error.message}`,
+          { cause: error }
+        )
+      );
+    });
+    child.once("exit", (exitCode, signal) => {
+      if (settled) {
+        return;
+      }
+      if (timeoutTimer !== undefined) {
+        clearTimeout(timeoutTimer);
+        timeoutTimer = undefined;
+      }
+      if (killTimer !== undefined) {
+        clearTimeout(killTimer);
+        killTimer = undefined;
+      }
+      if (!stdoutClosed || !stderrClosed) {
+        pipeCloseTimer = setTimeout(() => {
+          pipeCloseTimer = undefined;
+          destroyChildStdio(child);
+          finalize(exitCode, signal);
+        }, pipeCloseGraceMs);
+      }
+    });
+    child.once("close", (exitCode, signal) => {
+      finalize(exitCode, signal);
     });
   });
 }
