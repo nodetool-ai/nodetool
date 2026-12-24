@@ -55,8 +55,41 @@ const client = await DaemonClient.connect({
   identity: { kind: "trusted", name: "package-smoke" },
   want: ["sql.v1", "rows.read.v1", "secrets.v1"]
 });
-const { result } = await client.call("secrets.list", {});
-await client.close();
+let result;
+let daemonPid = null;
+try {
+  const { result: status } = await client.call("daemon.status", {});
+  if (
+    status &&
+    typeof status === "object" &&
+    typeof status.pid === "number" &&
+    Number.isInteger(status.pid) &&
+    status.pid > 0
+  ) {
+    daemonPid = status.pid;
+  }
+  ({ result } = await client.call("secrets.list", {}));
+} finally {
+  try {
+    await client.call("daemon.stop", {});
+  } finally {
+    await client.close();
+  }
+  if (daemonPid !== null) {
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      try {
+        process.kill(daemonPid, 0);
+      } catch (error) {
+        if (error && typeof error === "object" && error.code === "ESRCH") {
+          break;
+        }
+        throw error;
+      }
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 50));
+    }
+  }
+}
 
 const realtime = daemonBundledBinary("nodetool-realtime");
 assert.ok(realtime?.includes(${JSON.stringify(expectedFragment)}), "unexpected realtime: " + realtime);

@@ -1128,8 +1128,11 @@ function pathForLstat(dirPath: string): string {
   if (/^[a-zA-Z]:[\\/]+$/.test(dirPath)) {
     return dirPath;
   }
-  const trimmed = dirPath.replace(/[\\/]+$/, "");
-  return trimmed.length > 0 ? trimmed : dirPath;
+  let end = dirPath.length;
+  while (end > 0 && (dirPath[end - 1] === "/" || dirPath[end - 1] === "\\")) {
+    end -= 1;
+  }
+  return end > 0 ? dirPath.slice(0, end) : dirPath;
 }
 
 async function assertNoSymlinkParents(
