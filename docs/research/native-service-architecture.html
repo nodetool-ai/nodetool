@@ -1,0 +1,3744 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>NodeTool O2 Native Services — Architecture Visualization</title>
+<style>
+  :root,
+  [data-theme="dark"] {
+    --void: #0b0c0e;
+    --panel: #111317;
+    --surface: #181b21;
+    --surface-hover: #1f232b;
+    --surface-elev: #232832;
+    --border: #2a2f39;
+    --border-strong: #3c4352;
+    --specular: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+    --shadow-lg: 0 20px 56px rgba(0, 0, 0, 0.5);
+
+    --ink: #eef0f4;
+    --ink-2: #aeb6c4;
+    --ink-3: #7d8696;
+
+    --daemon: #ff8755;
+    --daemon-soft: rgba(255, 135, 85, 0.13);
+    --daemon-ring: rgba(255, 135, 85, 0.45);
+
+    --runtime: #66d9e8;
+    --runtime-soft: rgba(102, 217, 232, 0.12);
+    --runtime-ring: rgba(102, 217, 232, 0.45);
+
+    --ok: #4dd688;
+    --ok-soft: rgba(77, 214, 136, 0.13);
+    --ok-ring: rgba(77, 214, 136, 0.4);
+
+    --opt: #b197fc;
+    --opt-soft: rgba(177, 151, 252, 0.13);
+    --opt-ring: rgba(177, 151, 252, 0.45);
+
+    --danger: #ff6b7a;
+    --danger-soft: rgba(255, 107, 122, 0.12);
+    --danger-ring: rgba(255, 107, 122, 0.45);
+
+    --warn: #f5c451;
+    --warn-soft: rgba(245, 196, 81, 0.13);
+    --meter-ink: #0b0c0e;
+
+    --grid-dot: rgba(255, 255, 255, 0.045);
+    --col-bg: rgba(255, 255, 255, 0.02);
+    --node-bg: #15181e;
+    --node-bg-hover: #1b1f27;
+    --edge-muted: #39404f;
+    --topbar-bg: rgba(11, 12, 14, 0.92);
+  }
+
+  [data-theme="light"] {
+    --void: #f4f6f9;
+    --panel: #ffffff;
+    --surface: #f0f2f6;
+    --surface-hover: #e5e9f0;
+    --surface-elev: #e9edf4;
+    --border: #d5dbe5;
+    --border-strong: #aeb8c9;
+    --specular: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    --shadow-lg: 0 14px 36px rgba(17, 24, 39, 0.08);
+
+    --ink: #131720;
+    --ink-2: #465063;
+    --ink-3: #687387;
+
+    --daemon: #c94e1b;
+    --daemon-soft: rgba(201, 78, 27, 0.1);
+    --daemon-ring: rgba(201, 78, 27, 0.42);
+
+    --runtime: #0b7a8c;
+    --runtime-soft: rgba(11, 122, 140, 0.1);
+    --runtime-ring: rgba(11, 122, 140, 0.42);
+
+    --ok: #157f4b;
+    --ok-soft: rgba(21, 127, 75, 0.1);
+    --ok-ring: rgba(21, 127, 75, 0.38);
+
+    --opt: #6741d9;
+    --opt-soft: rgba(103, 65, 217, 0.1);
+    --opt-ring: rgba(103, 65, 217, 0.4);
+
+    --danger: #c92a3e;
+    --danger-soft: rgba(201, 42, 62, 0.09);
+    --danger-ring: rgba(201, 42, 62, 0.4);
+
+    --warn: #a66c00;
+    --warn-soft: rgba(166, 108, 0, 0.1);
+    --meter-ink: #ffffff;
+
+    --grid-dot: rgba(19, 23, 32, 0.06);
+    --col-bg: rgba(19, 23, 32, 0.025);
+    --node-bg: #ffffff;
+    --node-bg-hover: #f7f9fc;
+    --edge-muted: #b7c0cf;
+    --topbar-bg: rgba(244, 246, 249, 0.93);
+  }
+
+  :root {
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+    --ease: cubic-bezier(0.16, 1, 0.3, 1);
+    --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Display", "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html,
+  body {
+    min-height: 100%;
+    background: var(--void);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 13.5px;
+    line-height: 1.48;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button,
+  input {
+    font: inherit;
+    color: inherit;
+  }
+
+  button {
+    cursor: pointer;
+    background: none;
+    border: none;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--runtime);
+    outline-offset: 2px;
+  }
+
+  .mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Topbar */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 10px 20px;
+    background: var(--topbar-bg);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+
+  .brand-mark {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    display: grid;
+    place-items: center;
+    box-shadow: var(--specular);
+  }
+
+  .brand-title {
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  .brand-sub {
+    font-size: 11px;
+    color: var(--ink-3);
+    font-family: var(--font-mono);
+  }
+
+  .nav-tabs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    background: var(--panel);
+    padding: 3px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    overflow-x: auto;
+  }
+
+  .nav-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ink-2);
+    white-space: nowrap;
+    transition: background 160ms var(--ease), color 160ms var(--ease);
+  }
+
+  .nav-tab:hover {
+    color: var(--ink);
+    background: var(--surface);
+  }
+
+  .nav-tab.active {
+    background: var(--surface-hover);
+    color: var(--ink);
+    box-shadow: var(--specular);
+  }
+
+  .nav-tab .num {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--ink-3);
+  }
+
+  .nav-tab.active .num {
+    color: var(--daemon);
+  }
+
+  .topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .search-wrap {
+    position: relative;
+    width: 210px;
+  }
+
+  .search-input {
+    width: 100%;
+    height: 30px;
+    padding: 0 28px 0 10px;
+    border-radius: 6px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--ink);
+  }
+
+  .search-input::placeholder {
+    color: var(--ink-3);
+  }
+
+  .search-kbd {
+    position: absolute;
+    right: 7px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--ink-3);
+    pointer-events: none;
+  }
+
+  .search-results {
+    position: absolute;
+    top: calc(100% + 5px);
+    left: 0;
+    right: 0;
+    max-height: 290px;
+    overflow-y: auto;
+    background: var(--panel);
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    box-shadow: var(--shadow-lg);
+    z-index: 80;
+    display: none;
+  }
+
+  .search-results.open {
+    display: block;
+  }
+
+  .search-item {
+    width: 100%;
+    text-align: left;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .search-item:last-child {
+    border-bottom: none;
+  }
+
+  .search-item:hover {
+    background: var(--surface);
+  }
+
+  .search-item-title {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .search-item-meta {
+    font-size: 11px;
+    color: var(--ink-3);
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 10px;
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    font-weight: 500;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--ink);
+    box-shadow: var(--specular);
+    transition: background 150ms var(--ease), border-color 150ms var(--ease);
+  }
+
+  .btn:hover {
+    background: var(--surface-hover);
+    border-color: var(--border-strong);
+  }
+
+  .kbd {
+    display: inline-grid;
+    place-items: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    border-radius: 4px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    color: var(--ink-3);
+    font-family: var(--font-mono);
+    font-size: 10px;
+  }
+
+  /* Shell Grid */
+  .shell {
+    max-width: 1620px;
+    margin: 0 auto;
+    padding: 18px 20px 48px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 360px;
+    gap: 18px;
+    align-items: start;
+  }
+
+  @media (max-width: 1160px) {
+    .shell {
+      grid-template-columns: 1fr;
+    }
+    .inspector {
+      position: static !important;
+      max-height: none !important;
+    }
+  }
+
+  @media (max-width: 820px) {
+    .topbar {
+      flex-wrap: wrap;
+    }
+    .search-wrap {
+      width: 160px;
+    }
+  }
+
+  .view {
+    display: none;
+    animation: fadeIn 180ms var(--ease);
+  }
+
+  .view.active {
+    display: block;
+  }
+
+  @keyframes fadeIn {
+    from {
+      opacity: 0;
+      transform: translateY(3px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .view-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+
+  .view-header h1 {
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+  }
+
+  .view-header p {
+    color: var(--ink-2);
+    font-size: 13px;
+    margin-top: 4px;
+    max-width: 78ch;
+  }
+
+  /* Filter Chips */
+  .filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 500;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    color: var(--ink-2);
+    transition: all 140ms var(--ease);
+  }
+
+  .chip:hover {
+    color: var(--ink);
+    border-color: var(--border-strong);
+  }
+
+  .chip.active {
+    background: var(--surface-hover);
+    color: var(--ink);
+    border-color: var(--border-strong);
+    box-shadow: var(--specular);
+  }
+
+  .chip.active[data-tone="daemon"] {
+    background: var(--daemon-soft);
+    border-color: var(--daemon-ring);
+    color: var(--daemon);
+  }
+
+  .chip.active[data-tone="runtime"] {
+    background: var(--runtime-soft);
+    border-color: var(--runtime-ring);
+    color: var(--runtime);
+  }
+
+  .chip.active[data-tone="opt"] {
+    background: var(--opt-soft);
+    border-color: var(--opt-ring);
+    color: var(--opt);
+  }
+
+  .chip.active[data-tone="ok"] {
+    background: var(--ok-soft);
+    border-color: var(--ok-ring);
+    color: var(--ok);
+  }
+
+  .swatch {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  /* Diagram Surface */
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--specular);
+    overflow: hidden;
+  }
+
+  .card-pad {
+    padding: 16px;
+  }
+
+  .card-hdr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 11px 16px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  .card-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .card-sub {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--ink-3);
+  }
+
+  .canvas-stage {
+    position: relative;
+    padding: 12px;
+    background-color: var(--panel);
+    background-image: radial-gradient(var(--grid-dot) 1px, transparent 1px);
+    background-size: 18px 18px;
+    overflow-x: auto;
+  }
+
+  .canvas-stage svg {
+    width: 100%;
+    min-width: 960px;
+    height: auto;
+    display: block;
+    user-select: none;
+  }
+
+  .legend-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 16px;
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+    font-size: 11.5px;
+    color: var(--ink-2);
+  }
+
+  .legend-items {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+  }
+
+  .line-sample {
+    width: 20px;
+    height: 2px;
+    border-radius: 1px;
+  }
+
+  .line-sample.dashed {
+    background: repeating-linear-gradient(
+      to right,
+      var(--opt) 0 5px,
+      transparent 5px 8px
+    );
+  }
+
+  .filter-note {
+    padding: 10px 14px;
+    margin-bottom: 12px;
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    font-size: 12.5px;
+    color: var(--ink-2);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .filter-note strong {
+    color: var(--ink);
+  }
+
+  /* SVG Interactive Elements */
+  .svg-node {
+    cursor: pointer;
+    transition: opacity 160ms var(--ease);
+  }
+
+  .svg-node .node-box {
+    fill: var(--node-bg);
+    stroke: var(--border-strong);
+    stroke-width: 1.2;
+    transition: fill 140ms var(--ease), stroke 140ms var(--ease), stroke-width 140ms var(--ease);
+  }
+
+  .svg-node:hover .node-box {
+    fill: var(--node-bg-hover);
+  }
+
+  .svg-node[data-tone="daemon"] .node-accent {
+    fill: var(--daemon);
+  }
+
+  .svg-node[data-tone="runtime"] .node-accent {
+    fill: var(--runtime);
+  }
+
+  .svg-node[data-tone="ok"] .node-accent {
+    fill: var(--ok);
+  }
+
+  .svg-node[data-tone="opt"] .node-accent {
+    fill: var(--opt);
+  }
+
+  .svg-node[data-tone="danger"] .node-accent {
+    fill: var(--danger);
+  }
+
+  .svg-node[data-tone="neutral"] .node-accent {
+    fill: var(--ink-3);
+  }
+
+  .svg-node.selected .node-box {
+    stroke-width: 2.2;
+  }
+
+  .svg-node.selected[data-tone="daemon"] .node-box {
+    stroke: var(--daemon);
+    fill: var(--daemon-soft);
+  }
+
+  .svg-node.selected[data-tone="runtime"] .node-box {
+    stroke: var(--runtime);
+    fill: var(--runtime-soft);
+  }
+
+  .svg-node.selected[data-tone="ok"] .node-box {
+    stroke: var(--ok);
+    fill: var(--ok-soft);
+  }
+
+  .svg-node.selected[data-tone="opt"] .node-box {
+    stroke: var(--opt);
+    fill: var(--opt-soft);
+  }
+
+  .svg-node.selected[data-tone="danger"] .node-box {
+    stroke: var(--danger);
+    fill: var(--danger-soft);
+  }
+
+  .svg-node.selected[data-tone="neutral"] .node-box {
+    stroke: var(--ink);
+  }
+
+  .svg-node.dimmed {
+    opacity: 0.22;
+  }
+
+  .svg-edge {
+    fill: none;
+    stroke-width: 1.6;
+    transition: opacity 160ms var(--ease), stroke-width 160ms var(--ease);
+    pointer-events: none;
+  }
+
+  .svg-edge.interactive {
+    pointer-events: stroke;
+    cursor: pointer;
+  }
+
+  .svg-edge.dimmed {
+    opacity: 0.1;
+  }
+
+  .svg-edge.highlighted {
+    stroke-width: 2.4;
+    opacity: 1;
+  }
+
+  .svg-label {
+    fill: var(--ink);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  .svg-sub {
+    fill: var(--ink-2);
+    font-family: var(--font-sans);
+    font-size: 10.2px;
+  }
+
+  .svg-meta {
+    fill: var(--ink-3);
+    font-family: var(--font-mono);
+    font-size: 9px;
+  }
+
+  .svg-col-title {
+    fill: var(--ink-3);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+  }
+
+  .svg-col-bg {
+    fill: var(--col-bg);
+    stroke: var(--border);
+    stroke-width: 1;
+  }
+
+  .svg-pill-bg {
+    fill: var(--surface);
+    stroke: var(--border);
+    stroke-width: 0.9;
+  }
+
+  /* Inspector Sidebar */
+  .inspector {
+    position: sticky;
+    top: 66px;
+    max-height: calc(100vh - 84px);
+    overflow-y: auto;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--specular);
+    display: flex;
+    flex-direction: column;
+  }
+
+  .insp-hdr {
+    padding: 13px 15px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .insp-badges {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 500;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    color: var(--ink-2);
+  }
+
+  .badge.daemon {
+    background: var(--daemon-soft);
+    border-color: var(--daemon-ring);
+    color: var(--daemon);
+  }
+
+  .badge.runtime {
+    background: var(--runtime-soft);
+    border-color: var(--runtime-ring);
+    color: var(--runtime);
+  }
+
+  .badge.ok {
+    background: var(--ok-soft);
+    border-color: var(--ok-ring);
+    color: var(--ok);
+  }
+
+  .badge.opt {
+    background: var(--opt-soft);
+    border-color: var(--opt-ring);
+    color: var(--opt);
+  }
+
+  .badge.danger {
+    background: var(--danger-soft);
+    border-color: var(--danger-ring);
+    color: var(--danger);
+  }
+
+  .badge.warn {
+    background: var(--warn-soft);
+    border-color: var(--warn);
+    color: var(--warn);
+  }
+
+  .insp-title {
+    font-family: var(--font-mono);
+    font-size: 14px;
+    font-weight: 600;
+    word-break: break-word;
+  }
+
+  .insp-summary {
+    font-size: 12.5px;
+    color: var(--ink-2);
+    line-height: 1.45;
+  }
+
+  .insp-body {
+    padding: 14px 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .insp-sec-title {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--ink-3);
+    margin-bottom: 6px;
+  }
+
+  .code-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .code-row {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    padding: 5px 8px;
+    border-radius: 5px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
+
+  .tag-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+
+  .tag {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    padding: 3px 7px;
+    border-radius: 5px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--ink-2);
+  }
+
+  .tag-btn {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    padding: 3px 8px;
+    border-radius: 5px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--ink);
+    transition: border-color 140ms var(--ease), background 140ms var(--ease);
+  }
+
+  .tag-btn:hover {
+    background: var(--surface-hover);
+    border-color: var(--runtime);
+  }
+
+  .fact-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .fact-list li {
+    font-size: 12px;
+    color: var(--ink-2);
+    padding-left: 12px;
+    position: relative;
+  }
+
+  .fact-list li::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 7px;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--ink-3);
+  }
+
+  .fact-list code,
+  .inline-code {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--ink);
+  }
+
+  /* View 2: Boundaries Grid */
+  .b-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  @media (max-width: 920px) {
+    .b-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .meter-track {
+    position: relative;
+    height: 26px;
+    border-radius: 7px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    overflow: hidden;
+    margin: 12px 0 8px;
+  }
+
+  .meter-fill {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    display: flex;
+    align-items: center;
+    padding-left: 8px;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--meter-ink);
+    white-space: nowrap;
+  }
+
+  .meter-cap {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: 0;
+    width: 2px;
+    background: var(--danger);
+  }
+
+  .mini-metrics {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 10px;
+  }
+
+  .mini-metric {
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    border: 1px solid var(--border);
+  }
+
+  .mini-k {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--ink-3);
+    text-transform: uppercase;
+  }
+
+  .mini-v {
+    font-family: var(--font-mono);
+    font-size: 14px;
+    font-weight: 600;
+    margin-top: 2px;
+  }
+
+  .segmented {
+    display: inline-flex;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 2px;
+    gap: 2px;
+  }
+
+  .segmented button {
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 5px;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--ink-2);
+  }
+
+  .segmented button.active {
+    background: var(--surface-hover);
+    color: var(--ink);
+    box-shadow: var(--specular);
+  }
+
+  .sim-output {
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .sim-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    border-bottom: 1px dashed var(--border);
+    padding-bottom: 4px;
+  }
+
+  .sim-row:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+
+  .sim-k {
+    color: var(--ink-3);
+  }
+
+  .drop-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .drop-item {
+    width: 100%;
+    text-align: left;
+    padding: 11px 12px;
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    transition: border-color 140ms var(--ease), background 140ms var(--ease);
+  }
+
+  .drop-item:hover,
+  .drop-item.selected {
+    border-color: var(--danger-ring);
+    background: var(--surface-hover);
+  }
+
+  .drop-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 4px;
+  }
+
+  .drop-name {
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+
+  .drop-desc {
+    font-size: 12px;
+    color: var(--ink-2);
+  }
+
+  .split-box {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 10px;
+  }
+
+  @media (max-width: 620px) {
+    .split-box {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .zone-card {
+    padding: 11px 12px;
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    cursor: pointer;
+    text-align: left;
+    transition: border-color 140ms var(--ease);
+  }
+
+  .zone-card:hover {
+    border-color: var(--border-strong);
+  }
+
+  .zone-card.safe {
+    border-left: 3px solid var(--ok);
+  }
+
+  .zone-card.node-only {
+    border-left: 3px solid var(--daemon);
+  }
+
+  .zone-card.runtime-only {
+    border-left: 3px solid var(--runtime);
+  }
+
+  .zone-card.guard {
+    border-left: 3px solid var(--opt);
+  }
+
+  .zone-title {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    font-weight: 600;
+    margin-bottom: 4px;
+  }
+
+  .zone-body {
+    font-size: 11.5px;
+    color: var(--ink-2);
+  }
+
+  /* View 3: Packaging, Size & Release */
+  .kpi-row {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+
+  @media (max-width: 900px) {
+    .kpi-row {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  .kpi {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 12px 14px;
+    box-shadow: var(--specular);
+  }
+
+  .kpi-label {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--ink-3);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .kpi-val {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-top: 5px;
+    font-family: var(--font-mono);
+  }
+
+  .kpi-old {
+    font-size: 13px;
+    color: var(--ink-3);
+    text-decoration: line-through;
+  }
+
+  .kpi-new {
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .kpi-delta {
+    font-size: 11px;
+    color: var(--ok);
+    font-weight: 600;
+  }
+
+  .kpi-sub {
+    font-size: 11.5px;
+    color: var(--ink-2);
+    margin-top: 4px;
+  }
+
+  .bar-table {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .bar-row {
+    display: grid;
+    grid-template-columns: 270px 1fr 158px;
+    align-items: center;
+    gap: 12px;
+    padding: 6px 8px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: background 140ms var(--ease), border-color 140ms var(--ease);
+  }
+
+  .bar-row:hover {
+    background: var(--surface);
+    border-color: var(--border);
+  }
+
+  @media (max-width: 720px) {
+    .bar-row {
+      grid-template-columns: 1fr;
+      gap: 4px;
+    }
+  }
+
+  .bar-name {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .bar-track {
+    height: 16px;
+    border-radius: 4px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    overflow: hidden;
+    position: relative;
+  }
+
+  .bar-fill {
+    height: 100%;
+    border-radius: 3px;
+    transition: width 320ms var(--ease);
+  }
+
+  .bar-val {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    text-align: right;
+    color: var(--ink-2);
+  }
+
+  .stack-section {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .pipe-stage-wrap {
+    padding: 14px;
+    overflow-x: auto;
+    background-image: radial-gradient(var(--grid-dot) 1px, transparent 1px);
+    background-size: 18px 18px;
+  }
+
+  .pipe-stage-wrap svg {
+    width: 100%;
+    min-width: 860px;
+    height: auto;
+    display: block;
+  }
+
+  .data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+
+  .data-table th,
+  .data-table td {
+    text-align: left;
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+
+  .data-table th {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--ink-3);
+    background: var(--surface);
+  }
+
+  .data-table tr:last-child td {
+    border-bottom: none;
+  }
+
+  .data-table tr.clickable:hover td {
+    background: var(--surface);
+    cursor: pointer;
+  }
+
+  .boundary-svg {
+    width: 100%;
+    height: auto;
+    display: block;
+    margin-top: 10px;
+  }
+
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    padding: 2px 7px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+
+  .status-pill.ok {
+    background: var(--ok-soft);
+    border-color: var(--ok-ring);
+    color: var(--ok);
+  }
+
+  .status-pill.danger {
+    background: var(--danger-soft);
+    border-color: var(--danger-ring);
+    color: var(--danger);
+  }
+
+  .status-pill.warn {
+    background: var(--warn-soft);
+    border-color: var(--warn);
+    color: var(--warn);
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+        <rect x="1.5" y="1.5" width="5" height="5" rx="1.2" stroke="var(--daemon)" stroke-width="1.4" />
+        <rect x="9.5" y="1.5" width="5" height="5" rx="1.2" stroke="var(--runtime)" stroke-width="1.4" />
+        <rect x="1.5" y="9.5" width="5" height="5" rx="1.2" stroke="var(--ink-2)" stroke-width="1.4" />
+        <rect x="9.5" y="9.5" width="5" height="5" rx="1.2" stroke="var(--ok)" stroke-width="1.4" />
+        <path d="M6.5 4h3M4 6.5v3M12 6.5v3" stroke="var(--ink-3)" stroke-width="1.1" />
+      </svg>
+    </div>
+    <div>
+      <div class="brand-title">NodeTool O2 Native Services</div>
+      <div class="brand-sub">2 npm families &middot; 9 platform pkgs &middot; 7 binaries</div>
+    </div>
+  </div>
+
+  <nav class="nav-tabs" role="tablist" aria-label="Architecture views">
+    <button class="nav-tab active" role="tab" aria-selected="true" data-view="system">
+      <span class="num">01</span> System Map
+    </button>
+    <button class="nav-tab" role="tab" aria-selected="false" data-view="boundaries">
+      <span class="num">02</span> Boundaries &amp; Isolation
+    </button>
+    <button class="nav-tab" role="tab" aria-selected="false" data-view="packaging">
+      <span class="num">03</span> Packaging, Size &amp; Release
+    </button>
+  </nav>
+
+  <div class="topbar-right">
+    <div class="search-wrap">
+      <input id="nodeSearch" class="search-input" type="search" placeholder="Jump to package, binary, env..." autocomplete="off" aria-label="Search architecture nodes" />
+      <span class="search-kbd">/</span>
+      <div id="searchResults" class="search-results" role="listbox"></div>
+    </div>
+    <button id="themeToggle" class="btn" title="Switch dark and light theme (T)">
+      <span id="themeLabel">Light</span>
+      <span class="kbd">T</span>
+    </button>
+  </div>
+</header>
+
+<main class="shell">
+  <section class="main-col">
+
+    <!-- ==================== VIEW 1: SYSTEM MAP ==================== -->
+    <div id="view-system" class="view active" role="tabpanel">
+      <div class="view-header">
+        <div>
+          <h1>End-to-End Native Services &amp; TypeScript Integration</h1>
+          <p>Layered runtime flow from NodeTool consumers to the two O2 platform package families, their 7 native binaries, and IPC transports. Click any node to inspect paths, exports, env overrides, and connected flows.</p>
+        </div>
+        <div class="mono" style="font-size:11px;color:var(--ink-3);">
+          Keys: <span class="kbd">1</span> <span class="kbd">2</span> <span class="kbd">3</span> switch tabs &middot; <span class="kbd">Esc</span> reset highlight
+        </div>
+      </div>
+
+      <div class="filter-bar" role="group" aria-label="Filter diagram flows">
+        <button class="chip active" data-filter="all">All flows</button>
+        <button class="chip" data-filter="daemon" data-tone="daemon">
+          <span class="swatch" style="background:var(--daemon)"></span>Daemon family (5 targets)
+        </button>
+        <button class="chip" data-filter="runtime" data-tone="runtime">
+          <span class="swatch" style="background:var(--runtime)"></span>Native-runtime family (4 targets)
+        </button>
+        <button class="chip" data-filter="optional" data-tone="opt">
+          <span class="swatch" style="background:var(--opt)"></span>Optional discovery &amp; triggers.v1
+        </button>
+        <button class="chip" data-filter="docs" data-tone="runtime">
+          <span class="swatch" style="background:var(--runtime)"></span>Document sessions (protocol v2)
+        </button>
+        <button class="chip" data-filter="browser" data-tone="ok">
+          <span class="swatch" style="background:var(--ok)"></span>Browser-safe boundary
+        </button>
+      </div>
+
+      <div id="filterNote" class="filter-note">
+        <span><strong>All flows:</strong> 6 consumers, 3 host packages, 2 O2 platform package families (9 platform packages total), and 7 native binaries.</span>
+        <button id="clearSelectionBtn" class="btn" style="height:26px;font-size:11px;">Reset focus</button>
+      </div>
+
+      <div class="card">
+        <div class="card-hdr">
+          <div class="card-title">O2 System Topology</div>
+          <div class="card-sub">scripts/release/native-services.mjs &middot; click any node to trace upstream &amp; downstream edges</div>
+        </div>
+        <div class="canvas-stage">
+          <svg id="systemSvg" viewBox="0 0 1260 676" role="img" aria-label="NodeTool O2 native services system architecture diagram">
+            <defs>
+              <marker id="arr-daemon" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--daemon)" />
+              </marker>
+              <marker id="arr-runtime" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--runtime)" />
+              </marker>
+              <marker id="arr-opt" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--opt)" />
+              </marker>
+              <marker id="arr-ok" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--ok)" />
+              </marker>
+              <marker id="arr-muted" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--ink-3)" />
+              </marker>
+            </defs>
+
+            <!-- Layer Column Backdrops -->
+            <rect class="svg-col-bg" x="24" y="38" width="244" height="622" rx="10" />
+            <text class="svg-col-title" x="36" y="26">01 &middot; CONSUMERS</text>
+
+            <rect class="svg-col-bg" x="316" y="38" width="256" height="622" rx="10" />
+            <text class="svg-col-title" x="328" y="26">02 &middot; HOST PACKAGES (TS / NODE)</text>
+
+            <rect class="svg-col-bg" x="626" y="38" width="252" height="622" rx="10" />
+            <text class="svg-col-title" x="638" y="26">03 &middot; O2 PLATFORM PACKAGES</text>
+
+            <rect class="svg-col-bg" x="934" y="38" width="302" height="622" rx="10" />
+            <text class="svg-col-title" x="946" y="26">04 &middot; NATIVE BINARIES &amp; IPC</text>
+
+            <!-- Edges Layer (drawn under nodes) -->
+            <g id="systemEdges">
+              <!-- web -> realtime-compiler (browser-safe root) -->
+              <path class="svg-edge" data-edge="web-rt" data-from="c-web" data-to="c-rt" data-groups="all,browser"
+                d="M 36 100 C 12 100, 12 388, 36 388" stroke="var(--ok)" stroke-dasharray="4 3" marker-end="url(#arr-ok)" />
+              <!-- web -> websocket (HTTP/tRPC/WS) -->
+              <path class="svg-edge" data-edge="web-ws" data-from="c-web" data-to="c-ws" data-groups="all,browser,docs"
+                d="M 36 112 C 4 156, 4 486, 36 486" stroke="var(--ok)" stroke-dasharray="4 3" marker-end="url(#arr-ok)" />
+
+              <!-- cli -> daemon-client (ONLY native dep) -->
+              <path class="svg-edge" data-edge="cli-daemon" data-from="c-cli" data-to="h-daemon" data-groups="all,daemon"
+                d="M 256 192 C 292 192, 292 174, 328 174" stroke="var(--daemon)" marker-end="url(#arr-daemon)" />
+
+              <!-- cli-mcp -> daemon-client -->
+              <path class="svg-edge" data-edge="mcp-daemon" data-from="c-mcp" data-to="h-daemon" data-groups="all,daemon"
+                d="M 256 286 C 294 286, 294 214, 328 214" stroke="var(--daemon)" marker-end="url(#arr-daemon)" />
+
+              <!-- realtime-compiler/native -> daemon-client -->
+              <path class="svg-edge" data-edge="rt-daemon" data-from="c-rt" data-to="h-daemon" data-groups="all,daemon,browser"
+                d="M 256 382 C 298 382, 290 246, 328 246" stroke="var(--daemon)" marker-end="url(#arr-daemon)" />
+
+              <!-- websocket -> daemon-client (single-user local daemon mode) -->
+              <path class="svg-edge" data-edge="ws-daemon" data-from="c-ws" data-to="h-daemon" data-groups="all,daemon,optional"
+                d="M 256 468 C 304 468, 290 274, 328 274" stroke="var(--daemon)" marker-end="url(#arr-daemon)" />
+
+              <!-- websocket -> document-services/native-session (lazy dynamic import) -->
+              <path class="svg-edge" data-edge="ws-docs" data-from="c-ws" data-to="c-docs" data-groups="all,runtime,docs,optional"
+                d="M 146 522 L 146 552" stroke="var(--opt)" stroke-dasharray="4 3" marker-end="url(#arr-opt)" />
+
+              <!-- document-services -> service-runtime -->
+              <path class="svg-edge" data-edge="docs-service" data-from="c-docs" data-to="h-service" data-groups="all,runtime,docs"
+                d="M 256 594 L 328 594" stroke="var(--runtime)" marker-end="url(#arr-runtime)" />
+
+              <!-- service-runtime -> native-runtime (direct dependency) -->
+              <path class="svg-edge" data-edge="service-native" data-from="h-service" data-to="h-native" data-groups="all,runtime,docs"
+                d="M 444 538 L 444 496" stroke="var(--runtime)" marker-end="url(#arr-runtime)" />
+
+              <!-- service-runtime -> daemon-client (optional peer draft-assets) -->
+              <path class="svg-edge" data-edge="service-daemon" data-from="h-service" data-to="h-daemon" data-groups="all,docs,optional"
+                d="M 560 584 C 584 584, 584 278, 560 278" stroke="var(--opt)" stroke-dasharray="4 3" marker-end="url(#arr-opt)" />
+
+              <!-- daemon-client -> native-runtime (zero-manifest discoverOptionalNativeRuntime) -->
+              <path class="svg-edge" data-edge="daemon-discover-native" data-from="h-daemon" data-to="h-native" data-groups="all,optional"
+                d="M 444 296 L 444 348" stroke="var(--opt)" stroke-dasharray="5 3" marker-end="url(#arr-opt)" />
+
+              <!-- daemon-client -> daemon-<target> -->
+              <path class="svg-edge" data-edge="host-p-daemon" data-from="h-daemon" data-to="p-daemon" data-groups="all,daemon"
+                d="M 560 210 L 638 210" stroke="var(--daemon)" marker-end="url(#arr-daemon)" />
+
+              <!-- native-runtime -> native-runtime-<target> -->
+              <path class="svg-edge" data-edge="host-p-native" data-from="h-native" data-to="p-native" data-groups="all,runtime,docs,optional"
+                d="M 560 426 C 600 426, 600 472, 638 472" stroke="var(--runtime)" marker-end="url(#arr-runtime)" />
+
+              <!-- daemon-<target> -> 5 binaries -->
+              <path class="svg-edge" data-edge="p-b-daemon" data-from="p-daemon" data-to="b-daemon" data-groups="all,daemon,optional"
+                d="M 866 150 C 906 150, 906 84, 946 84" stroke="var(--daemon)" marker-end="url(#arr-daemon)" />
+              <path class="svg-edge" data-edge="p-b-sched" data-from="p-daemon" data-to="b-sched" data-groups="all,daemon,optional"
+                d="M 866 182 C 906 182, 906 152, 946 152" stroke="var(--daemon)" marker-end="url(#arr-daemon)" />
+              <path class="svg-edge" data-edge="p-b-migrate" data-from="p-daemon" data-to="b-migrate" data-groups="all,daemon"
+                d="M 866 214 C 906 214, 906 218, 946 218" stroke="var(--daemon)" marker-end="url(#arr-daemon)" />
+              <path class="svg-edge" data-edge="p-b-realtime" data-from="p-daemon" data-to="b-realtime" data-groups="all,daemon,browser"
+                d="M 866 246 C 906 246, 906 284, 946 284" stroke="var(--daemon)" marker-end="url(#arr-daemon)" />
+              <path class="svg-edge" data-edge="p-b-relay" data-from="p-daemon" data-to="b-relay" data-groups="all,daemon"
+                d="M 866 278 C 906 278, 906 350, 946 350" stroke="var(--daemon)" marker-end="url(#arr-daemon)" />
+
+              <!-- native-runtime-<target> -> 2 binaries -->
+              <path class="svg-edge" data-edge="p-b-graph" data-from="p-native" data-to="b-graph" data-groups="all,runtime,optional"
+                d="M 866 462 C 906 462, 906 456, 946 456" stroke="var(--runtime)" marker-end="url(#arr-runtime)" />
+              <path class="svg-edge" data-edge="p-b-doc" data-from="p-native" data-to="b-doc" data-groups="all,runtime,docs"
+                d="M 866 532 C 906 532, 906 554, 946 554" stroke="var(--runtime)" marker-end="url(#arr-runtime)" />
+
+              <!-- scheduler -> graph-runner (triggers.v1 child spawn) -->
+              <path class="svg-edge" data-edge="sched-graph" data-from="b-sched" data-to="b-graph" data-groups="all,optional"
+                d="M 1224 152 C 1250 152, 1250 452, 1224 452" stroke="var(--opt)" stroke-dasharray="4 3" marker-end="url(#arr-opt)" />
+            </g>
+
+            <!-- Edge Callout Pills -->
+            <g pointer-events="none">
+              <rect class="svg-pill-bg" x="346" y="311" width="196" height="22" rx="11" />
+              <text class="svg-meta" x="444" y="325" text-anchor="middle" fill="var(--opt)">discoverOptionalNativeRuntime()</text>
+
+              <rect class="svg-pill-bg" x="574" y="196" width="52" height="18" rx="9" />
+              <text class="svg-meta" x="600" y="208" text-anchor="middle">optDep</text>
+
+              <rect class="svg-pill-bg" x="580" y="422" width="52" height="18" rx="9" />
+              <text class="svg-meta" x="606" y="434" text-anchor="middle">optDep</text>
+
+              <rect class="svg-pill-bg" x="92" y="527" width="108" height="18" rx="9" />
+              <text class="svg-meta" x="146" y="539" text-anchor="middle">lazy import()</text>
+            </g>
+
+            <!-- ========== COL 1: CONSUMERS ========== -->
+            <g class="svg-node" data-id="c-web" data-tone="ok" data-groups="all,browser" tabindex="0" role="button">
+              <rect class="node-box" x="36" y="58" width="220" height="76" rx="8" />
+              <rect class="node-accent" x="36" y="58" width="4" height="76" rx="2" />
+              <text class="svg-label" x="50" y="80">web/</text>
+              <text class="svg-sub" x="50" y="98">Browser React UI (Vite)</text>
+              <text class="svg-meta" x="50" y="118">0 native imports &middot; tRPC/WS + root IR</text>
+            </g>
+
+            <g class="svg-node" data-id="c-cli" data-tone="daemon" data-groups="all,daemon" tabindex="0" role="button">
+              <rect class="node-box" x="36" y="154" width="220" height="76" rx="8" />
+              <rect class="node-accent" x="36" y="154" width="4" height="76" rx="2" />
+              <text class="svg-label" x="50" y="176">@nodetool-ai/cli</text>
+              <text class="svg-sub" x="50" y="194">Lean core CLI &middot; 70.0 MiB</text>
+              <text class="svg-meta" x="50" y="214">daemon-client only (&lt;= 200 MiB)</text>
+            </g>
+
+            <g class="svg-node" data-id="c-mcp" data-tone="daemon" data-groups="all,daemon" tabindex="0" role="button">
+              <rect class="node-box" x="36" y="248" width="220" height="76" rx="8" />
+              <rect class="node-accent" x="36" y="248" width="4" height="76" rx="2" />
+              <text class="svg-label" x="50" y="270">@nodetool-ai/cli-mcp</text>
+              <text class="svg-sub" x="50" y="288">timeline-relay.ts &middot; mcp.ts</text>
+              <text class="svg-meta" x="50" y="308">stdio MCP relay for agent CLIs</text>
+            </g>
+
+            <g class="svg-node" data-id="c-rt" data-tone="daemon" data-groups="all,daemon,browser" tabindex="0" role="button">
+              <rect class="node-box" x="36" y="344" width="220" height="76" rx="8" />
+              <rect class="node-accent" x="36" y="344" width="4" height="76" rx="2" />
+              <text class="svg-label" x="50" y="366">realtime-compiler</text>
+              <text class="svg-sub" x="50" y="384">root (browser) vs ./native (Node)</text>
+              <text class="svg-meta" x="50" y="404">offline render, check, bench, WAV</text>
+            </g>
+
+            <g class="svg-node" data-id="c-ws" data-tone="daemon" data-groups="all,daemon,runtime,docs,optional,browser" tabindex="0" role="button">
+              <rect class="node-box" x="36" y="446" width="220" height="76" rx="8" />
+              <rect class="node-accent" x="36" y="446" width="4" height="76" rx="2" />
+              <text class="svg-label" x="50" y="468">packages/websocket</text>
+              <text class="svg-sub" x="50" y="486">native-document-sessions.ts</text>
+              <text class="svg-meta" x="50" y="506">local daemon + 0o700 doc sessions</text>
+            </g>
+
+            <g class="svg-node" data-id="c-docs" data-tone="runtime" data-groups="all,runtime,docs" tabindex="0" role="button">
+              <rect class="node-box" x="36" y="556" width="220" height="76" rx="8" />
+              <rect class="node-accent" x="36" y="556" width="4" height="76" rx="2" />
+              <text class="svg-label" x="50" y="578">document-services</text>
+              <text class="svg-sub" x="50" y="596">./native-session (Node-only)</text>
+              <text class="svg-meta" x="50" y="616">CAS saveDocument + asset drafts</text>
+            </g>
+
+            <!-- ========== COL 2: HOST PACKAGES ========== -->
+            <g class="svg-node" data-id="h-daemon" data-tone="daemon" data-groups="all,daemon,optional,docs,browser" tabindex="0" role="button">
+              <rect class="node-box" x="328" y="132" width="232" height="164" rx="8" />
+              <rect class="node-accent" x="328" y="132" width="4" height="164" rx="2" />
+              <text class="svg-label" x="342" y="156">@nodetool-ai/daemon-client</text>
+              <text class="svg-sub" x="342" y="175">Zero 3rd-party deps (Node built-ins)</text>
+              <text class="svg-meta" x="342" y="196">DaemonClient &middot; launchDaemon()</text>
+              <text class="svg-meta" x="342" y="212">daemonBinary &middot; daemonBundledBinary</text>
+              <text class="svg-meta" x="342" y="228">daemonLaunchEnv() &middot; 384 KB unpacked</text>
+              <rect class="svg-pill-bg" x="342" y="244" width="204" height="38" rx="6" />
+              <text class="svg-meta" x="351" y="260" fill="var(--opt)">Zero-manifest opt discovery:</text>
+              <text class="svg-meta" x="351" y="274">injects GRAPH_RUNNER + GUEST</text>
+            </g>
+
+            <g class="svg-node" data-id="h-native" data-tone="runtime" data-groups="all,runtime,optional,docs" tabindex="0" role="button">
+              <rect class="node-box" x="328" y="352" width="232" height="144" rx="8" />
+              <rect class="node-accent" x="328" y="352" width="4" height="144" rx="2" />
+              <text class="svg-label" x="342" y="376">@nodetool-ai/native-runtime</text>
+              <text class="svg-sub" x="342" y="395">Host + typed graph-runner client</text>
+              <text class="svg-meta" x="342" y="415">graphRunnerBinary() &middot; runGraph()</text>
+              <text class="svg-meta" x="342" y="431">documentServiceBinary() (proto v2)</text>
+              <rect class="svg-pill-bg" x="342" y="445" width="204" height="38" rx="6" />
+              <text class="svg-meta" x="351" y="461" fill="var(--runtime)">Single shared modules/guest.js</text>
+              <text class="svg-meta" x="351" y="475">30.5 MB JS once (40.9 MiB pkg)</text>
+            </g>
+
+            <g class="svg-node" data-id="h-service" data-tone="runtime" data-groups="all,runtime,docs" tabindex="0" role="button">
+              <rect class="node-box" x="328" y="538" width="232" height="106" rx="8" />
+              <rect class="node-accent" x="328" y="538" width="4" height="106" rx="2" />
+              <text class="svg-label" x="342" y="561">@nodetool-ai/service-runtime</text>
+              <text class="svg-sub" x="342" y="579">index.js + index.d.ts (37.6 KB)</text>
+              <text class="svg-meta" x="342" y="599">openDocument &middot; openSharedDocument</text>
+              <text class="svg-meta" x="342" y="615">subscribe() &middot; saveToProject()</text>
+              <text class="svg-meta" x="342" y="631">openAssetDraft() (draft-assets.v1)</text>
+            </g>
+
+            <!-- ========== COL 3: O2 PLATFORM PACKAGES ========== -->
+            <g class="svg-node" data-id="p-daemon" data-tone="daemon" data-groups="all,daemon,optional,browser" tabindex="0" role="button">
+              <rect class="node-box" x="638" y="108" width="228" height="206" rx="8" />
+              <rect class="node-accent" x="638" y="108" width="4" height="206" rx="2" />
+              <text class="svg-label" x="652" y="132">@nodetool-ai/daemon-*</text>
+              <text class="svg-sub" x="652" y="150">5 platform targets &middot; 15.85 MiB</text>
+              <text class="svg-meta" x="652" y="172">darwin-arm64 &middot; darwin-x64</text>
+              <text class="svg-meta" x="652" y="187">linux-arm64 &middot; linux-x64 (glibc)</text>
+              <text class="svg-meta" x="652" y="202">win32-x64</text>
+              <rect class="svg-pill-bg" x="652" y="218" width="200" height="82" rx="6" />
+              <text class="svg-meta" x="661" y="235" fill="var(--daemon)">bin/ contents (0 macOS dylibs):</text>
+              <text class="svg-meta" x="661" y="251">5 stripped executables</text>
+              <text class="svg-meta" x="661" y="266">modules/descriptors.json</text>
+              <text class="svg-meta" x="661" y="281">modules/migrate.bin (1.24 MB)</text>
+              <text class="svg-meta" x="661" y="294">THIRD_PARTY_NOTICES.txt</text>
+            </g>
+
+            <g class="svg-node" data-id="p-native" data-tone="runtime" data-groups="all,runtime,docs,optional" tabindex="0" role="button">
+              <rect class="node-box" x="638" y="376" width="228" height="224" rx="8" />
+              <rect class="node-accent" x="638" y="376" width="4" height="224" rx="2" />
+              <text class="svg-label" x="652" y="400">@nodetool-ai/native-runtime-*</text>
+              <text class="svg-sub" x="652" y="418">4 platform targets &middot; proto v2</text>
+              <text class="svg-meta" x="652" y="440">darwin-arm64 &middot; darwin-x64</text>
+              <text class="svg-meta" x="652" y="455">linux-x64 (glibc) &middot; win32-x64</text>
+              <rect class="svg-pill-bg" x="652" y="471" width="200" height="114" rx="6" />
+              <text class="svg-meta" x="661" y="488" fill="var(--runtime)">Shared bin/lib/ (LGPL guard):</text>
+              <text class="svg-meta" x="661" y="504">LGPL FFmpeg 8.0 (0 GPL)</text>
+              <text class="svg-meta" x="661" y="519">Pinned vips 8.18.7 / webp / tess</text>
+              <text class="svg-meta" x="661" y="534">Qt 6.12 Core/Net &middot; Wasmtime</text>
+              <text class="svg-meta" x="661" y="549">ICU + OpenSSL shared once</text>
+              <text class="svg-meta" x="661" y="564">188.2 MiB local / ~141 MiB CI</text>
+              <text class="svg-meta" x="661" y="578">THIRD_PARTY_NOTICES.txt</text>
+            </g>
+
+            <!-- ========== COL 4: NATIVE BINARIES & IPC ========== -->
+            <g class="svg-node" data-id="b-daemon" data-tone="daemon" data-groups="all,daemon,optional" tabindex="0" role="button">
+              <rect class="node-box" x="946" y="56" width="278" height="58" rx="7" />
+              <rect class="node-accent" x="946" y="56" width="4" height="58" rx="2" />
+              <text class="svg-label" x="959" y="75">nodetool-daemon</text>
+              <text class="svg-meta" x="1212" y="75" text-anchor="end">8.53 MiB</text>
+              <text class="svg-sub" x="959" y="92">Unix sock / Win pipe &middot; wire v1 (v2 frame)</text>
+              <text class="svg-meta" x="959" y="106">sql.v1 &middot; rows &middot; secrets &middot; draft-assets.v1</text>
+            </g>
+
+            <g class="svg-node" data-id="b-sched" data-tone="daemon" data-groups="all,daemon,optional" tabindex="0" role="button">
+              <rect class="node-box" x="946" y="124" width="278" height="56" rx="7" />
+              <rect class="node-accent" x="946" y="124" width="4" height="56" rx="2" />
+              <text class="svg-label" x="959" y="143">nodetool-scheduler</text>
+              <text class="svg-meta" x="1212" y="143" text-anchor="end">1.05 MiB</text>
+              <text class="svg-sub" x="959" y="160">Supervised by daemon &middot; triggers.v1</text>
+              <text class="svg-meta" x="959" y="173">spawns nodetool-graph-runner on wake</text>
+            </g>
+
+            <g class="svg-node" data-id="b-migrate" data-tone="daemon" data-groups="all,daemon" tabindex="0" role="button">
+              <rect class="node-box" x="946" y="190" width="278" height="56" rx="7" />
+              <rect class="node-accent" x="946" y="190" width="4" height="56" rx="2" />
+              <text class="svg-label" x="959" y="209">nodetool-migrate</text>
+              <text class="svg-meta" x="1212" y="209" text-anchor="end">2.97 MiB</text>
+              <text class="svg-sub" x="959" y="226">SQLite schema migrations + migrate.bin</text>
+              <text class="svg-meta" x="959" y="239">bundled QuickJS bytecode (1.18 MiB)</text>
+            </g>
+
+            <g class="svg-node" data-id="b-realtime" data-tone="daemon" data-groups="all,daemon,browser" tabindex="0" role="button">
+              <rect class="node-box" x="946" y="256" width="278" height="56" rx="7" />
+              <rect class="node-accent" x="946" y="256" width="4" height="56" rx="2" />
+              <text class="svg-label" x="959" y="275">nodetool-realtime</text>
+              <text class="svg-meta" x="1212" y="275" text-anchor="end">1.09 MiB</text>
+              <text class="svg-sub" x="959" y="292">CLI subprocess &middot; miniaudio + JSON</text>
+              <text class="svg-meta" x="959" y="305">live plan -&gt; WAV float32 / bench JSON</text>
+            </g>
+
+            <g class="svg-node" data-id="b-relay" data-tone="daemon" data-groups="all,daemon" tabindex="0" role="button">
+              <rect class="node-box" x="946" y="322" width="278" height="56" rx="7" />
+              <rect class="node-accent" x="946" y="322" width="4" height="56" rx="2" />
+              <text class="svg-label" x="959" y="341">nodetool-mcp-relay</text>
+              <text class="svg-meta" x="1212" y="341" text-anchor="end">1.27 MB</text>
+              <text class="svg-sub" x="959" y="358">stdio MCP (JSON-RPC) -&gt; native apps</text>
+              <text class="svg-meta" x="959" y="371">--app timeline | --app node-editor</text>
+            </g>
+
+            <g class="svg-node" data-id="b-graph" data-tone="runtime" data-groups="all,runtime,optional" tabindex="0" role="button">
+              <rect class="node-box" x="946" y="408" width="278" height="86" rx="7" />
+              <rect class="node-accent" x="946" y="408" width="4" height="86" rx="2" />
+              <text class="svg-label" x="959" y="428">nodetool-graph-runner</text>
+              <text class="svg-meta" x="1212" y="428" text-anchor="end">29.56 MiB</text>
+              <text class="svg-sub" x="959" y="446">NDJSON stdout (ProcessingMessage)</text>
+              <text class="svg-meta" x="959" y="462">Wasmtime &middot; wgpu &middot; LGPL FFmpeg &middot; vips</text>
+              <text class="svg-meta" x="959" y="478">loads host modules/guest.js &middot; exit 0/1/2</text>
+            </g>
+
+            <g class="svg-node" data-id="b-doc" data-tone="runtime" data-groups="all,runtime,docs" tabindex="0" role="button">
+              <rect class="node-box" x="946" y="508" width="278" height="86" rx="7" />
+              <rect class="node-accent" x="946" y="508" width="4" height="86" rx="2" />
+              <text class="svg-label" x="959" y="528">timeline-document-service</text>
+              <text class="svg-meta" x="1212" y="528" text-anchor="end">8.20 MiB</text>
+              <text class="svg-sub" x="959" y="546">TCP JSONL 127.0.0.1 &middot; protocol v2</text>
+              <text class="svg-meta" x="959" y="562">Qt6 Core/Net &middot; Immer &middot; Yoga &middot; token auth</text>
+              <text class="svg-meta" x="959" y="578">timeline / storyboard / script (--shared)</text>
+            </g>
+
+            <g class="svg-node" data-id="b-sharedlib" data-tone="runtime" data-groups="all,runtime,docs" tabindex="0" role="button">
+              <rect class="node-box" x="946" y="606" width="278" height="40" rx="7" />
+              <rect class="node-accent" x="946" y="606" width="4" height="40" rx="2" />
+              <text class="svg-label" x="959" y="623">Shared bin/lib/ Directory</text>
+              <text class="svg-meta" x="959" y="637">Relocated libs &middot; 1 ICU + 1 OpenSSL in CI</text>
+            </g>
+          </svg>
+        </div>
+
+        <div class="legend-strip">
+          <div class="legend-items">
+            <span class="legend-item"><span class="line-sample" style="background:var(--daemon)"></span>Daemon family edge</span>
+            <span class="legend-item"><span class="line-sample" style="background:var(--runtime)"></span>Native-runtime edge</span>
+            <span class="legend-item"><span class="line-sample dashed"></span>Zero-manifest / lazy / optional peer</span>
+            <span class="legend-item"><span class="line-sample" style="background:var(--ok)"></span>Browser-safe boundary</span>
+          </div>
+          <span class="mono" style="font-size:11px;">Measured sizes: darwin-arm64 stripped</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== VIEW 2: BOUNDARIES & ISOLATION ==================== -->
+    <div id="view-boundaries" class="view" role="tabpanel">
+      <div class="view-header">
+        <div>
+          <h1>Boundaries, Isolation &amp; Excluded Services</h1>
+          <p>Hard structural invariants enforced by CI guards, AST module walks, subpath exports, and runtime discovery. Click any panel item to inspect its enforcement file and exact check.</p>
+        </div>
+      </div>
+
+      <div class="b-grid">
+        <!-- Boundary 1: Core CLI 200 MiB -->
+        <article class="card">
+          <div class="card-hdr">
+            <div class="card-title">
+              <span class="badge ok">ENFORCED</span>
+              Core CLI 200 MiB Boundary
+            </div>
+            <span class="card-sub">smoke-packed-cli.mjs &middot; minimal-dependency-guard.mjs</span>
+          </div>
+          <div class="card-pad">
+            <p style="font-size:12.5px;color:var(--ink-2);">
+              <span class="inline-code">@nodetool-ai/cli</span> installs only <span class="inline-code">@nodetool-ai/daemon-client</span> from the native host layer. Heavy runtime packages stay isolated outside the core closure.
+            </p>
+
+            <div class="meter-track" aria-label="Core CLI install size against 200 MiB ceiling">
+              <div class="meter-fill" style="width:35%;background:var(--ok);">70.0 MiB baseline</div>
+              <div class="meter-fill" style="left:35%;width:7.9%;background:var(--daemon);" title="+15.85 MiB daemon-darwin-arm64">+15.9</div>
+              <div class="meter-cap" title="200 MiB hard ceiling"></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:10.5px;color:var(--ink-3);">
+              <span>0 MiB</span>
+              <span style="color:var(--ok);">85.9 MiB w/ daemon</span>
+              <span style="color:var(--danger);">200 MiB ceiling (204,800 KiB)</span>
+            </div>
+
+            <div class="mini-metrics">
+              <div class="mini-metric">
+                <div class="mini-k">Baseline Size</div>
+                <div class="mini-v" style="color:var(--ok);">70.01 MiB</div>
+              </div>
+              <div class="mini-metric">
+                <div class="mini-k">External Pkgs</div>
+                <div class="mini-v">79 / 250</div>
+              </div>
+              <div class="mini-metric">
+                <div class="mini-k">Workspaces</div>
+                <div class="mini-v">18 pkgs</div>
+              </div>
+            </div>
+
+            <svg class="boundary-svg" viewBox="0 0 564 162" role="img" aria-label="Core CLI isolation firewall diagram">
+              <g class="svg-node" data-id="b-cli-core" data-tone="ok" tabindex="0" role="button">
+                <rect class="node-box" x="6" y="10" width="246" height="142" rx="8" />
+                <rect class="node-accent" x="6" y="10" width="4" height="142" rx="2" />
+                <text class="svg-label" x="20" y="30">@nodetool-ai/cli Closure</text>
+                <text class="svg-meta" x="20" y="48">18 workspaces &middot; 3,014 files checked</text>
+                <text class="svg-meta" x="20" y="68" fill="var(--daemon)">+ @nodetool-ai/daemon-client</text>
+                <text class="svg-meta" x="20" y="84" fill="var(--daemon)">+ @nodetool-ai/daemon-&lt;target&gt;</text>
+                <text class="svg-meta" x="20" y="104">server-minimal (67.2 MiB, 14 pkgs)</text>
+                <text class="svg-meta" x="20" y="120">nodes-core &middot; runtime-core &middot; pack-mgr</text>
+                <text class="svg-meta" x="20" y="138" fill="var(--ok)">0 forbidden imports in AST walk</text>
+              </g>
+
+              <line x1="282" y1="8" x2="282" y2="154" stroke="var(--danger)" stroke-width="2" stroke-dasharray="5 4" />
+              <rect x="261" y="64" width="42" height="26" rx="5" fill="var(--danger-soft)" stroke="var(--danger-ring)" />
+              <text class="svg-meta" x="282" y="80" text-anchor="middle" fill="var(--danger)" font-weight="600">ZERO</text>
+
+              <g class="svg-node" data-id="h-native" data-tone="danger" tabindex="0" role="button">
+                <rect class="node-box" x="312" y="10" width="246" height="42" rx="7" />
+                <rect class="node-accent" x="312" y="10" width="4" height="42" rx="2" />
+                <text class="svg-label" x="326" y="28">@nodetool-ai/native-runtime</text>
+                <text class="svg-meta" x="326" y="43">Blocked from CLI &middot; 40.9 + 188 MiB</text>
+              </g>
+
+              <g class="svg-node" data-id="h-service" data-tone="danger" tabindex="0" role="button">
+                <rect class="node-box" x="312" y="60" width="246" height="42" rx="7" />
+                <rect class="node-accent" x="312" y="60" width="4" height="42" rx="2" />
+                <text class="svg-label" x="326" y="78">@nodetool-ai/service-runtime</text>
+                <text class="svg-meta" x="326" y="93">Blocked from CLI &middot; native-runtime dep</text>
+              </g>
+
+              <g class="svg-node" data-id="c-docs" data-tone="danger" tabindex="0" role="button">
+                <rect class="node-box" x="312" y="110" width="246" height="42" rx="7" />
+                <rect class="node-accent" x="312" y="110" width="4" height="42" rx="2" />
+                <text class="svg-label" x="326" y="128">@nodetool-ai/document-services</text>
+                <text class="svg-meta" x="326" y="143">In FORBIDDEN_PACKAGES guard list</text>
+              </g>
+            </svg>
+          </div>
+        </article>
+
+        <!-- Boundary 2: Optional Runtime Discovery -->
+        <article class="card">
+          <div class="card-hdr">
+            <div class="card-title">
+              <span class="badge opt">ZERO MANIFEST EDGE</span>
+              Optional Runtime Discovery
+            </div>
+            <div class="segmented" role="group" aria-label="Simulate native-runtime presence">
+              <button id="simInstalledBtn" class="active" data-sim="installed">Installed</button>
+              <button id="simAbsentBtn" data-sim="absent">Absent (Core CLI)</button>
+            </div>
+          </div>
+          <div class="card-pad">
+            <p style="font-size:12.5px;color:var(--ink-2);">
+              <span class="inline-code">launch.ts</span> discovers <span class="inline-code">@nodetool-ai/native-runtime</span> at daemon spawn via <span class="inline-code">createRequire.resolve</span> without any <span class="inline-code">package.json</span> dependency or literal <span class="inline-code">import</span>.
+            </p>
+
+            <svg class="boundary-svg" viewBox="0 0 540 128" role="img" aria-label="Optional runtime discovery sequence">
+              <defs>
+                <marker id="arr-b-opt" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--opt)" />
+                </marker>
+              </defs>
+              <g class="svg-node" data-id="b-opt-discovery" data-tone="opt" tabindex="0" role="button">
+                <rect class="node-box" x="6" y="14" width="164" height="98" rx="7" />
+                <rect class="node-accent" x="6" y="14" width="4" height="98" rx="2" />
+                <text class="svg-label" x="18" y="34">daemonLaunchEnv()</text>
+                <text class="svg-meta" x="18" y="51">daemon-client/launch.ts</text>
+                <text class="svg-meta" x="18" y="69">createRequire.resolve</text>
+                <text class="svg-meta" x="18" y="84">never injects orphan</text>
+                <text class="svg-meta" x="18" y="99">guest.js without runner</text>
+              </g>
+
+              <line x1="170" y1="63" x2="202" y2="63" stroke="var(--opt)" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arr-b-opt)" />
+
+              <g class="svg-node" data-id="b-daemon" data-tone="daemon" tabindex="0" role="button">
+                <rect class="node-box" x="206" y="14" width="144" height="98" rx="7" />
+                <rect class="node-accent" x="206" y="14" width="4" height="98" rx="2" />
+                <text class="svg-label" x="218" y="34">nodetool-daemon</text>
+                <text class="svg-meta" x="218" y="51">-&gt; nodetool-scheduler</text>
+                <text class="svg-meta" x="218" y="70">checks runner + guest</text>
+                <text id="simCapSvg" class="svg-meta" x="218" y="92" fill="var(--ok)">advertises triggers.v1</text>
+              </g>
+
+              <line x1="350" y1="63" x2="382" y2="63" stroke="var(--opt)" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arr-b-opt)" />
+
+              <g class="svg-node" data-id="c-ws" data-tone="runtime" tabindex="0" role="button">
+                <rect class="node-box" x="386" y="14" width="148" height="98" rx="7" />
+                <rect class="node-accent" x="386" y="14" width="4" height="98" rx="2" />
+                <text class="svg-label" x="398" y="34">Trigger Ownership</text>
+                <text class="svg-meta" x="398" y="51">local-daemon-mode.ts</text>
+                <text id="simOwnerSvg1" class="svg-meta" x="398" y="74" fill="var(--runtime)">daemonOwnsLocal: true</text>
+                <text id="simOwnerSvg2" class="svg-meta" x="398" y="92">Node scheduler: off</text>
+              </g>
+            </svg>
+
+            <div id="simOutput" class="sim-output" aria-live="polite"></div>
+          </div>
+        </article>
+
+        <!-- Boundary 3: Browser-Safety, Guest & Multi-Tenant -->
+        <article class="card">
+          <div class="card-hdr">
+            <div class="card-title">
+              <span class="badge ok">SUBPATH SPLIT</span>
+              Browser-Safe, Guest &amp; Multi-Tenant Guards
+            </div>
+            <span class="card-sub">realtime-compiler &middot; document-services &middot; websocket</span>
+          </div>
+          <div class="card-pad">
+            <p style="font-size:12.5px;color:var(--ink-2);">
+              Browser bundles (<span class="inline-code">web/</span>) and QuickJS guest modules never import <span class="inline-code">node:*</span> or native binary hosts. Native bindings sit behind explicit Node subpaths and lazy dynamic imports.
+            </p>
+
+            <div class="split-box">
+              <button class="zone-card safe" data-inspect="b-browser-boundary">
+                <div class="zone-title" style="color:var(--ok);">Browser-Safe &amp; Guest Subpaths</div>
+                <div class="zone-body">
+                  <span class="inline-code">realtime-compiler</span> (<span class="inline-code">.</span>, <span class="inline-code">./browser-audio</span>)<br />
+                  <span class="inline-code">document-services</span> (<span class="inline-code">./module</span>, <span class="inline-code">./reads</span>, <span class="inline-code">./save</span>)<br />
+                  Verified: <span class="mono">web/dist</span> 0 leaks &middot; <span class="mono">check-guest-exports</span> 20/20
+                </div>
+              </button>
+
+              <button class="zone-card node-only" data-inspect="c-rt">
+                <div class="zone-title" style="color:var(--daemon);">Node-Only Native Subpaths</div>
+                <div class="zone-body">
+                  <span class="inline-code">realtime-compiler/native</span> -> <span class="inline-code">daemon-client</span><br />
+                  <span class="inline-code">document-services/native-session</span> -> <span class="inline-code">service-runtime</span><br />
+                  Never re-exported from package root barrels.
+                </div>
+              </button>
+
+              <button class="zone-card guard" data-inspect="c-ws">
+                <div class="zone-title" style="color:var(--opt);">Graceful Fallback (Cloud / Docker)</div>
+                <div class="zone-body">
+                  <span class="inline-code">native-document-sessions.ts</span> lazy-imports <span class="inline-code">./native-session</span>. Returns <span class="inline-code">{ mode: "fallback" }</span> and no-op asset drafts when optional native binaries are absent.
+                </div>
+              </button>
+
+              <button class="zone-card runtime-only" data-inspect="b-multitenant">
+                <div class="zone-title" style="color:var(--runtime);">Single-User Daemon Guard (R8)</div>
+                <div class="zone-body">
+                  <span class="inline-code">selectServerDatabaseBackend()</span> enables daemon mode only for local SQLite owner <span class="inline-code">"1"</span>. Postgres, Supabase, OIDC, or multi-user servers stay on direct DB and reject non-owner requests with 403.
+                </div>
+              </button>
+            </div>
+          </div>
+        </article>
+
+        <!-- Boundary 4: Dropped Services -->
+        <article class="card">
+          <div class="card-hdr">
+            <div class="card-title">
+              <span class="badge danger">EXCLUDED FROM NPM</span>
+              Dropped Services (3 of 8 Original Families)
+            </div>
+            <span class="card-sub">docs/research/native-service-distribution-architecture.md</span>
+          </div>
+          <div class="card-pad">
+            <div class="drop-list">
+              <button class="drop-item" data-inspect="d-account">
+                <div class="drop-top">
+                  <span class="drop-name">account-helper</span>
+                  <span class="badge danger">0.80 MB &middot; 0 npm callers</span>
+                </div>
+                <div class="drop-desc">
+                  <span class="inline-code">electron/src/cloudAccount.ts</span> refuses to load <span class="inline-code">nodetool-account-helper</span> outside the signed desktop app bundle because it handles cloud tokens and OS keychains. Stays inside desktop app builds.
+                </div>
+              </button>
+
+              <button class="drop-item" data-inspect="d-vst">
+                <div class="drop-top">
+                  <span class="drop-name">vst-host</span>
+                  <span class="badge danger">9.61 MB &middot; AGPLv3 / JUCE 8</span>
+                </div>
+                <div class="drop-desc">
+                  Links JUCE 8 (dual AGPLv3 / commercial EULA), incompatible with blanket <span class="inline-code">"license": "MIT"</span> npm packages. Stays staged in desktop builds via <span class="inline-code">electron/src/vstHost.ts</span>.
+                </div>
+              </button>
+
+              <button class="drop-item" data-inspect="d-game">
+                <div class="drop-top">
+                  <span class="drop-name">game-worker</span>
+                  <span class="badge warn">10.75 MB &middot; Kept out of O2 release</span>
+                </div>
+                <div class="drop-desc">
+                  Jolt Physics + Luau + EnTT + miniaudio worker. Managed directly by <span class="inline-code">@nodetool-ai/game-runtime</span> via <span class="inline-code">stage:native</span> and <span class="inline-code">NODETOOL_NATIVE_GAME_WORKER</span> without adding 5 extra npm packages to every release.
+                </div>
+              </button>
+            </div>
+          </div>
+        </article>
+      </div>
+    </div>
+
+    <!-- ==================== VIEW 3: PACKAGING, SIZE & RELEASE ==================== -->
+    <div id="view-packaging" class="view" role="tabpanel">
+      <div class="view-header">
+        <div>
+          <h1>Packaging, Size Comparison &amp; Release Pipeline</h1>
+          <p>Measured O1 (8 uniform families) vs O2 (2 consolidated families) footprint, duplication removal, LGPL FFmpeg compliance, and staging publish flow in <span class="inline-code">.github/workflows/publish.yaml</span>.</p>
+        </div>
+      </div>
+
+      <div class="kpi-row">
+        <div class="kpi">
+          <div class="kpi-label">Service Families</div>
+          <div class="kpi-val">
+            <span class="kpi-old">8</span>
+            <span class="kpi-new">2</span>
+            <span class="kpi-delta">-75%</span>
+          </div>
+          <div class="kpi-sub">daemon + native-runtime</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Platform npm Packages</div>
+          <div class="kpi-val">
+            <span class="kpi-old">39</span>
+            <span class="kpi-new">9</span>
+            <span class="kpi-delta">-77%</span>
+          </div>
+          <div class="kpi-sub">5 daemon + 4 native-runtime</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Native CI Build Jobs</div>
+          <div class="kpi-val">
+            <span class="kpi-old">34</span>
+            <span class="kpi-new">9</span>
+            <span class="kpi-delta">-74%</span>
+          </div>
+          <div class="kpi-sub">5 daemon-packages + 4 native-service</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Heavy Payload (darwin-arm64)</div>
+          <div class="kpi-val">
+            <span class="kpi-old">287.5 MB</span>
+            <span class="kpi-new">~141 MiB</span>
+            <span class="kpi-delta">CI proj</span>
+          </div>
+          <div class="kpi-sub">188.2 MiB local LGPL (0 GPL, -91.5 MB dup JS)</div>
+        </div>
+      </div>
+
+      <div class="stack-section">
+        <!-- Interactive Size Comparison -->
+        <article class="card">
+          <div class="card-hdr">
+            <div class="card-title">Interactive Size Breakdown (darwin-arm64 Unpacked)</div>
+            <div class="segmented" role="group" aria-label="Size breakdown view">
+              <button class="active" data-size-mode="compare">Before vs O2</button>
+              <button data-size-mode="before">Before (O1: 8 Families)</button>
+              <button data-size-mode="o2">O2 Breakdown (9 Pkgs)</button>
+            </div>
+          </div>
+          <div class="card-pad">
+            <div id="sizeCaption" style="font-size:12.5px;color:var(--ink-2);margin-bottom:12px;"></div>
+            <div id="sizeBars" class="bar-table"></div>
+          </div>
+        </article>
+
+        <!-- Release Pipeline SVG -->
+        <article class="card">
+          <div class="card-hdr">
+            <div class="card-title">Release &amp; Hardening Pipeline</div>
+            <div class="card-sub">.github/workflows/publish.yaml &middot; click any stage to inspect scripts &amp; invariants</div>
+          </div>
+          <div class="pipe-stage-wrap">
+            <svg viewBox="0 0 1120 198" role="img" aria-label="O2 native service release pipeline">
+              <defs>
+                <marker id="arr-pipe" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+                  <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--ink-3)" />
+                </marker>
+              </defs>
+
+              <!-- Arrows -->
+              <line x1="210" y1="98" x2="234" y2="98" stroke="var(--ink-3)" stroke-width="1.6" marker-end="url(#arr-pipe)" />
+              <line x1="434" y1="98" x2="458" y2="98" stroke="var(--ink-3)" stroke-width="1.6" marker-end="url(#arr-pipe)" />
+              <line x1="658" y1="98" x2="682" y2="98" stroke="var(--ink-3)" stroke-width="1.6" marker-end="url(#arr-pipe)" />
+              <line x1="882" y1="98" x2="906" y2="98" stroke="var(--ink-3)" stroke-width="1.6" marker-end="url(#arr-pipe)" />
+
+              <!-- Stage 1 -->
+              <g class="svg-node" data-id="r-ci" data-tone="daemon" tabindex="0" role="button">
+                <rect class="node-box" x="10" y="18" width="200" height="160" rx="8" />
+                <rect class="node-accent" x="10" y="18" width="200" height="4" rx="2" />
+                <text class="svg-meta" x="22" y="38">STAGE 01</text>
+                <text class="svg-label" x="22" y="56">9 Native CI Jobs</text>
+                <text class="svg-sub" x="22" y="76">daemon-packages.yml (5)</text>
+                <text class="svg-meta" x="22" y="92">manylinux_2_28 &middot; patchelf 0.17.2</text>
+                <text class="svg-sub" x="22" y="114">native-service-packages (4)</text>
+                <text class="svg-meta" x="22" y="130">LGPL FFmpeg 8.0 &middot; Qt 6.12</text>
+                <text class="svg-meta" x="22" y="145">Pinned vips 8.18.7 / webp / tess</text>
+                <text class="svg-meta" x="22" y="160">MACOSX_DEPLOYMENT=14.0</text>
+              </g>
+
+              <!-- Stage 2 -->
+              <g class="svg-node" data-id="r-stage" data-tone="runtime" tabindex="0" role="button">
+                <rect class="node-box" x="234" y="18" width="200" height="160" rx="8" />
+                <rect class="node-accent" x="234" y="18" width="200" height="4" rx="2" />
+                <text class="svg-meta" x="246" y="38">STAGE 02</text>
+                <text class="svg-label" x="246" y="56">Stage, Strip &amp; Guards</text>
+                <text class="svg-sub" x="246" y="76">stage-native-service.mjs</text>
+                <text class="svg-meta" x="246" y="94">strip -x / --strip-unneeded</text>
+                <text class="svg-meta" x="246" y="110">Relocate shared bin/lib/</text>
+                <text class="svg-meta" x="246" y="126" fill="var(--ok)">assertLgplFfmpegBundle()</text>
+                <text class="svg-meta" x="246" y="142">native-service-notices.mjs</text>
+                <text class="svg-meta" x="246" y="158">smoke-native-service-package</text>
+              </g>
+
+              <!-- Stage 3 -->
+              <g class="svg-node" data-id="r-assemble" data-tone="opt" tabindex="0" role="button">
+                <rect class="node-box" x="458" y="18" width="200" height="160" rx="8" />
+                <rect class="node-accent" x="458" y="18" width="200" height="4" rx="2" />
+                <text class="svg-meta" x="470" y="38">STAGE 03</text>
+                <text class="svg-label" x="470" y="56">Host &amp; Manifest Gen</text>
+                <text class="svg-sub" x="470" y="76">publish.yaml (ubuntu-latest)</text>
+                <text class="svg-meta" x="470" y="94">--build-guest (1x guest.js)</text>
+                <text class="svg-meta" x="470" y="110">native-services.mjs --bundles</text>
+                <text class="svg-meta" x="470" y="126">Injects optionalDependencies</text>
+                <text class="svg-meta" x="470" y="142">chmod 0755 bin/ &amp; bin/lib/</text>
+                <text class="svg-meta" x="470" y="158">prepare-publish.mjs pins "*"</text>
+              </g>
+
+              <!-- Stage 4 -->
+              <g class="svg-node" data-id="r-publish" data-tone="daemon" tabindex="0" role="button">
+                <rect class="node-box" x="682" y="18" width="200" height="160" rx="8" />
+                <rect class="node-accent" x="682" y="18" width="200" height="4" rx="2" />
+                <text class="svg-meta" x="694" y="38">STAGE 04</text>
+                <text class="svg-label" x="694" y="56">Pack, Smoke &amp; Stage</text>
+                <text class="svg-sub" x="694" y="76">publish-packages.mjs</text>
+                <text class="svg-meta" x="694" y="94">--pack-only (catalog SHA-512)</text>
+                <text class="svg-meta" x="694" y="110">smoke-packed-cli --core-only</text>
+                <text class="svg-meta" x="694" y="126">--tag staging --provenance</text>
+                <text class="svg-meta" x="694" y="142">--ignore-scripts &middot; dep-order</text>
+                <text class="svg-meta" x="694" y="158" fill="var(--daemon)">E429 retry (4x + Retry-After)</text>
+              </g>
+
+              <!-- Stage 5 -->
+              <g class="svg-node" data-id="r-promote" data-tone="ok" tabindex="0" role="button">
+                <rect class="node-box" x="906" y="18" width="204" height="160" rx="8" />
+                <rect class="node-accent" x="906" y="18" width="204" height="4" rx="2" />
+                <text class="svg-meta" x="918" y="38">STAGE 05</text>
+                <text class="svg-label" x="918" y="56">Verify &amp; Promote</text>
+                <text class="svg-sub" x="918" y="76">promote-staging.mjs</text>
+                <text class="svg-meta" x="918" y="94">SLSA v1 provenance verify</text>
+                <text class="svg-meta" x="918" y="110">recover-staging.mjs on resume</text>
+                <text class="svg-meta" x="918" y="126">@nodetool-ai/cli promoted last</text>
+                <text class="svg-meta" x="918" y="142">Post-publish npm install smoke</text>
+                <text class="svg-meta" x="918" y="158">Verifies --version &amp; commands</text>
+              </g>
+            </svg>
+          </div>
+        </article>
+
+        <!-- Hardening Controls Table -->
+        <article class="card">
+          <div class="card-hdr">
+            <div class="card-title">O2 Defect Fixes &amp; Packaging Controls</div>
+            <span class="card-sub">Click any row to inspect implementation</span>
+          </div>
+          <div style="overflow-x:auto;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Control</th>
+                  <th>Before (O1 Defect)</th>
+                  <th>O2 Implementation</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="clickable" data-inspect="r-stage">
+                  <td class="mono">LGPL FFmpeg guard</td>
+                  <td>Homebrew FFmpeg pulled GPL <span class="inline-code">libx264</span> / <span class="inline-code">libx265</span> under MIT label</td>
+                  <td><span class="inline-code">build-ffmpeg-lgpl.sh</span> + fail-closed <span class="inline-code">assertLgplFfmpegBundle()</span></td>
+                  <td><span class="status-pill ok">Verified</span></td>
+                </tr>
+                <tr class="clickable" data-inspect="h-native">
+                  <td class="mono">Deduplicated guest.js</td>
+                  <td>30.5 MB JS packed in 4 OS tarballs (91.5 MB wasted upload)</td>
+                  <td>Built once via <span class="inline-code">--build-guest</span> into <span class="inline-code">@nodetool-ai/native-runtime/modules/</span></td>
+                  <td><span class="status-pill ok">Verified</span></td>
+                </tr>
+                <tr class="clickable" data-inspect="p-native">
+                  <td class="mono">Shared bin/lib/</td>
+                  <td><span class="inline-code">document-service</span> + <span class="inline-code">graph-runner</span> duplicated 76.6 MB ICU + OpenSSL</td>
+                  <td>Single <span class="inline-code">@nodetool-ai/native-runtime-&lt;target&gt;/bin/lib/</span> + pinned minimal vips</td>
+                  <td><span class="status-pill ok">Verified</span></td>
+                </tr>
+                <tr class="clickable" data-inspect="r-stage">
+                  <td class="mono">Binary stripping</td>
+                  <td>Unstripped debug symbols inflated daemon and runtime tarballs</td>
+                  <td><span class="inline-code">stripStagedBinaries()</span> (<span class="inline-code">-x</span> macOS, <span class="inline-code">--strip-unneeded</span> Linux)</td>
+                  <td><span class="status-pill ok">Verified</span></td>
+                </tr>
+                <tr class="clickable" data-inspect="r-publish">
+                  <td class="mono">Registry E429 retry</td>
+                  <td><span class="inline-code">PUBLISH_CONCURRENCY=6</span> with zero retry/backoff failed bulk runs</td>
+                  <td><span class="inline-code">isRateLimitError()</span> + 4 retries honoring <span class="inline-code">Retry-After</span> (max 60s) + <span class="inline-code">NODETOOL_PUBLISH_DELAY_MS</span></td>
+                  <td><span class="status-pill ok">Verified</span></td>
+                </tr>
+                <tr class="clickable" data-inspect="r-stage">
+                  <td class="mono">Fail-closed notices</td>
+                  <td>Manual attribution risked missing bundled shared library licenses</td>
+                  <td><span class="inline-code">native-service-notices.mjs</span> fails build if any CMake dep or dylib/SO/DLL lacks license text</td>
+                  <td><span class="status-pill ok">Verified</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+      </div>
+    </div>
+
+  </section>
+
+  <!-- ==================== PERSISTENT INSPECTOR SIDEBAR ==================== -->
+  <aside class="inspector" aria-label="Selected component details">
+    <div class="insp-hdr">
+      <div id="inspBadges" class="insp-badges"></div>
+      <div id="inspTitle" class="insp-title"></div>
+      <div id="inspSummary" class="insp-summary"></div>
+    </div>
+    <div id="inspBody" class="insp-body"></div>
+  </aside>
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  const CATALOG = {
+    "c-web": {
+      id: "c-web",
+      view: "system",
+      title: "web/",
+      kind: "Consumer",
+      tone: "ok",
+      summary: "Browser React + Vite frontend. Never imports native binary hosts, Node built-ins, or ./native subpaths.",
+      paths: [
+        "web/package.json",
+        "web/src/"
+      ],
+      exports: [
+        "Imports @nodetool-ai/realtime-compiler (root . and ./browser-audio only)",
+        "Connects to packages/websocket over HTTP, tRPC, and MsgPack WebSocket"
+      ],
+      env: [],
+      platforms: ["Browser (ES2022 / Vite production bundle)"],
+      facts: [
+        "Production build check verified zero leaks of @nodetool-ai/native-runtime, @nodetool-ai/service-runtime, or @nodetool-ai/realtime-compiler/native in web/dist.",
+        "Receives live document and resource updates through packages/websocket rather than touching loopback native sockets directly."
+      ],
+      links: ["c-rt", "c-ws", "b-browser-boundary"]
+    },
+
+    "c-cli": {
+      id: "c-cli",
+      view: "system",
+      title: "@nodetool-ai/cli",
+      kind: "Consumer",
+      tone: "daemon",
+      summary: "Lean core command-line client and minimal execution server. Pulls only @nodetool-ai/daemon-client from the native layer.",
+      paths: [
+        "packages/cli/package.json",
+        "scripts/smoke-packed-cli.mjs",
+        "scripts/minimal-packed-consumer.mjs",
+        "scripts/minimal-dependency-guard.mjs"
+      ],
+      exports: [
+        "bin: nodetool (dist/nodetool.js), nodetool-chat (dist/chat.js)",
+        "Core commands: info, run, validate, workflows, jobs, assets, secrets, text, serve, packs, models, providers"
+      ],
+      env: [
+        "NODETOOL_DAEMON_PATH",
+        "NODETOOL_DAEMON=0|1",
+        "NODETOOL_DATA_DIR"
+      ],
+      platforms: ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64", "win32-x64"],
+      facts: [
+        "Measured baseline install: 73,413,751 bytes (70.01 MiB) logicalBytes, 79 external instances (cap 250), 18 workspace packages.",
+        "Hard CI ceiling: 200 MiB (CORE_INSTALL_BUDGET_KIB = 204,800 KiB).",
+        "Zero leakage of @nodetool-ai/native-runtime, @nodetool-ai/service-runtime, or @nodetool-ai/document-services verified across 3,014 files / 95 packages."
+      ],
+      links: ["h-daemon", "p-daemon", "b-cli-core"]
+    },
+
+    "c-mcp": {
+      id: "c-mcp",
+      view: "system",
+      title: "@nodetool-ai/cli-mcp",
+      kind: "Consumer",
+      tone: "daemon",
+      summary: "Independent CLI command feature for MCP server hosting and registering nodetool-mcp-relay in Claude Code, Codex, OpenCode, and Antigravity.",
+      paths: [
+        "packages/cli-mcp/src/commands/timeline-relay.ts",
+        "packages/cli-mcp/src/commands/mcp.ts",
+        "packages/cli-mcp/package.json"
+      ],
+      exports: [
+        "mcpRelayBinary(explicitPath?, options?)",
+        "mcpRelayPlatformPackageName(platform?, arch?)",
+        "relayCandidates(options) / findRelay(options)",
+        "relayLaunch(command, target)",
+        "writeNativeRelayEntry / readNativeRelayEntry / removeNativeRelayEntry",
+        "NATIVE_RELAY_TARGETS (timeline, node-editor)"
+      ],
+      env: [
+        "NODETOOL_MCP_RELAY_PATH",
+        "--relay <path> CLI flag"
+      ],
+      platforms: ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64", "win32-x64"],
+      facts: [
+        "Search order: --relay -> NODETOOL_MCP_RELAY_PATH -> @nodetool-ai/daemon-<target>/bin/nodetool-mcp-relay -> installed desktop app bundle -> local CMake dev builds (native/<app> and native/mcp).",
+        "Registers entries nodetool-timeline (--app timeline) and nodetool-node-editor (--app node-editor --title \"NodeTool Node Editor\")."
+      ],
+      links: ["h-daemon", "b-relay"]
+    },
+
+    "c-rt": {
+      id: "c-rt",
+      view: "system",
+      title: "@nodetool-ai/realtime-compiler",
+      kind: "Consumer",
+      tone: "daemon",
+      summary: "Descriptor-driven workflow-to-realtime-plan compiler with strict browser/Node subpath split: root and ./browser-audio are browser-safe; ./native drives nodetool-realtime.",
+      paths: [
+        "packages/realtime-compiler/src/index.ts",
+        "packages/realtime-compiler/src/native.ts",
+        "packages/realtime-compiler/package.json"
+      ],
+      exports: [
+        ". (browser-safe): compileRealtimeGraph, PLAN_SCHEMA, wrapCustomFragmentWgsl, browser/index",
+        "./native (Node-only): realtimeBinary, requireRealtimeBinary, realtimePlatformPackageName",
+        "./native: runRealtimeOffline, checkRealtimePlan, runRealtimeBench",
+        "./native: buildRealtimeOfflineArgs, buildRealtimeBenchArgs, parseRealtimeDiagnostic, parseRealtimeWav, encodePlanarFloat32Pcm"
+      ],
+      env: [
+        "NODETOOL_REALTIME_PATH"
+      ],
+      platforms: ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64", "win32-x64"],
+      facts: [
+        "Resolves nodetool-realtime via explicit path -> NODETOOL_REALTIME_PATH -> beside execPath -> macOS ../Helpers -> daemonBundledBinary(\"nodetool-realtime\").",
+        "Stages inline plan JSON, planar float32 PCM slots, and bench budget JSON into temporary directories and removes them in finally blocks.",
+        "Root src/index.ts and ./browser-audio contain zero node:*, daemon-client, or ./native imports."
+      ],
+      links: ["h-daemon", "b-realtime", "c-web", "b-browser-boundary"]
+    },
+
+    "c-ws": {
+      id: "c-ws",
+      view: "system",
+      title: "@nodetool-ai/websocket",
+      kind: "Consumer",
+      tone: "daemon",
+      summary: "Fastify + tRPC + WebSocket backend server. Runs single-user local daemon mode and server-managed native document sessions with lazy loading and graceful fallback.",
+      paths: [
+        "packages/websocket/src/lib/native-document-sessions.ts",
+        "packages/websocket/src/lib/local-daemon-mode.ts",
+        "packages/websocket/src/server.ts"
+      ],
+      exports: [
+        "createNativeDocumentSessionManager(options)",
+        "selectServerDatabaseBackend(input) / enforceDaemonSingleUserOwner()",
+        "startDaemonChangeFeedBridge() / startDaemonModelFlushBridge()",
+        "resolveDaemonTriggerOwnership(client) / shouldUseDaemonVectorStore()"
+      ],
+      env: [
+        "NODETOOL_DAEMON=0|1",
+        "NODETOOL_DOCUMENT_SERVICE_PATH"
+      ],
+      platforms: ["Node >= 22 (Linux, macOS, Windows)"],
+      facts: [
+        "Lazy-imports @nodetool-ai/document-services/native-session so Docker/cloud/Electron bundles never fail at startup when optional native binaries are missing.",
+        "Binds every session server-side to authenticated userId, editor role check, and canonical 32-hex row ID. Never accepts raw loopback endpoints or tokens from callers.",
+        "Writes immutable seed JSON (0o600) and separate checkpoint inside a private 0o700 temp directory deleted on close() / closeAll()."
+      ],
+      links: ["h-daemon", "c-docs", "b-multitenant", "b-opt-discovery"]
+    },
+
+    "c-docs": {
+      id: "c-docs",
+      view: "system",
+      title: "@nodetool-ai/document-services",
+      kind: "Consumer",
+      tone: "runtime",
+      summary: "Shared document persistence and read services. Isolates Node native session integration in ./native-session so guest-bundled subpaths stay pure JS.",
+      paths: [
+        "packages/document-services/src/native-session.ts",
+        "packages/document-services/package.json"
+      ],
+      exports: [
+        "./native-session: probeNativeDocumentService(options?)",
+        "./native-session: openNativeDocumentSession(options)",
+        "./native-session: createDocumentServiceSaveModels(options?)",
+        "./native-session: openNativeAssetDraft(options)",
+        "./native-session: DRAFT_ASSETS_CAPABILITY (\"documents.draft-assets.v1\")"
+      ],
+      env: [
+        "NODETOOL_DOCUMENT_SERVICE_PATH (via service-runtime)"
+      ],
+      platforms: ["darwin-arm64", "darwin-x64", "linux-x64", "win32-x64"],
+      facts: [
+        "Adapts canonical saveDocument (@nodetool-ai/document-services/save) to saveToProject() for timeline, storyboard, and script rows with CAS baseUpdatedAt.",
+        "Returns { available: false, reason } instead of throwing when the native binary is absent or the host platform is unsupported.",
+        "Guest-safe subpaths (./module, ./settings-module, ./reads) pass scripts/check-guest-exports.mjs (20/20)."
+      ],
+      links: ["h-service", "c-ws", "b-browser-boundary"]
+    },
+
+    "h-daemon": {
+      id: "h-daemon",
+      view: "system",
+      title: "@nodetool-ai/daemon-client",
+      kind: "Host Package",
+      tone: "daemon",
+      summary: "Zero-dependency Node client for nodetool-daemon and host package for @nodetool-ai/daemon-<target>. Performs zero-manifest discovery of optional @nodetool-ai/native-runtime.",
+      paths: [
+        "packages/daemon-client/src/index.ts",
+        "packages/daemon-client/src/launch.ts",
+        "packages/daemon-client/src/client.ts",
+        "packages/daemon-client/src/messages.ts",
+        "packages/daemon-client/src/frame.ts",
+        "packages/daemon-client/platforms.json"
+      ],
+      exports: [
+        "DaemonClient, LOCAL_USER_ID, DaemonError, ClientErrorCode",
+        "daemonBinary(), daemonBundledBinary(), daemonPackageDir(), daemonPlatformPackageName()",
+        "discoverOptionalNativeRuntime(), daemonLaunchEnv(), launchDaemon()",
+        "WIRE_VERSION (2), SHIPPED_DAEMON_VERSION (\"0.2.1\"), DaemonCapability"
+      ],
+      env: [
+        "NODETOOL_DAEMON_PATH",
+        "NODETOOL_DISABLE_TRIGGERS=1",
+        "NODETOOL_GRAPH_RUNNER_PATH (populated or preserved)",
+        "NODETOOL_GRAPH_RUNNER (legacy fallback)",
+        "NODETOOL_GUEST_BUNDLE (populated or preserved)"
+      ],
+      platforms: ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64", "win32-x64"],
+      facts: [
+        "Unpacks to 384,507 bytes (~375 KiB) with zero third-party npm dependencies (Node built-ins only).",
+        "Checks 0o700 ownership of runtime and endpoint directories before connecting to <runtime>/nodetool-daemon/<key>.sock (or verified Windows named pipe).",
+        "Checked-in package.json omits optionalDependencies; scripts/release/native-services.mjs attaches all 5 platform packages at release time."
+      ],
+      links: ["p-daemon", "h-native", "c-cli", "c-ws", "c-rt", "c-mcp", "b-opt-discovery"]
+    },
+
+    "h-native": {
+      id: "h-native",
+      view: "system",
+      title: "@nodetool-ai/native-runtime",
+      kind: "Host Package",
+      tone: "runtime",
+      summary: "Host package for @nodetool-ai/native-runtime-<target>, single carrier of platform-independent modules/guest.js, and typed execution client for nodetool-graph-runner.",
+      paths: [
+        "packages/native-runtime/src/index.ts",
+        "packages/native-runtime/src/graph-runner.ts",
+        "packages/native-runtime/platforms.json",
+        "packages/native-runtime/modules/guest.js (built at release)"
+      ],
+      exports: [
+        "graphRunnerBinary(), graphRunnerGuestBundle(), documentServiceBinary()",
+        "nativeRuntimePackageDir(), nativeRuntimePlatformPackageName(), isSupportedNativeRuntimePlatform()",
+        "resolveGraphRunnerRuntime(), isGraphRunnerAvailable(), DOCUMENT_SERVICE_PROTOCOL_VERSION (2)",
+        "runGraph(), startGraphRun(), compileGuestBundle(), benchGraphRunnerLoad()",
+        "buildGraphRunnerRunArgs(), parseGraphRunnerLine(), parseGraphRunnerOutput(), GraphRunnerError"
+      ],
+      env: [
+        "NODETOOL_GRAPH_RUNNER_PATH",
+        "NODETOOL_GRAPH_RUNNER (legacy)",
+        "NODETOOL_GUEST_BUNDLE",
+        "NODETOOL_DOCUMENT_SERVICE_PATH"
+      ],
+      platforms: ["darwin-arm64", "darwin-x64", "linux-x64", "win32-x64"],
+      facts: [
+        "Ships modules/guest.js (30,540,944 B) + 26 guest.assets files (12.3 MB) ONCE inside this host package (42,926,945 B / 40.94 MiB unpacked) instead of duplicating 91.5 MB across 4 OS tarballs.",
+        "documentServiceBinary() verifies manifest name, protocolVersion === 2, and expectedVersion before returning the binary path.",
+        "runGraph() stages inline graph JSON and 0o600 secrets JSON into 0o700 temp directories and streams NDJSON stdout via StringDecoder."
+      ],
+      links: ["p-native", "h-service", "h-daemon", "b-graph"]
+    },
+
+    "h-service": {
+      id: "h-service",
+      view: "system",
+      title: "@nodetool-ai/service-runtime",
+      kind: "Host Package",
+      tone: "runtime",
+      summary: "Lightweight Node client (index.js + index.d.ts, no tsconfig.json) managing protocol v2 timeline-document-service sessions, checkpoints, and daemon asset drafts.",
+      paths: [
+        "packages/service-runtime/index.js",
+        "packages/service-runtime/index.d.ts",
+        "packages/service-runtime/package.json",
+        "packages/service-runtime/README.md"
+      ],
+      exports: [
+        "openDocument(options), openSharedDocument(options), subscribe(endpoint, kind)",
+        "saveToProject(options), draftRegistration(daemon, draftId, kind), openAssetDraft(options)",
+        "documentBinary(), findDocumentBinary(), binaryName(), verifyEndpoint(), connectDaemon()"
+      ],
+      env: [
+        "NODETOOL_DOCUMENT_SERVICE_PATH"
+      ],
+      platforms: ["darwin-arm64", "darwin-x64", "linux-x64", "win32-x64"],
+      facts: [
+        "Unpacks to 37,643 bytes (including 20,992 B index.d.ts). Declares @nodetool-ai/native-runtime as dependency and @nodetool-ai/daemon-client as optional peerDependency.",
+        "Pools local sessions by canonical realpathSync(file) and opens dedicated 127.0.0.1 TCP JSONL subscribers (1 MiB max request frame).",
+        "openAssetDraft() automatically re-registers the active document snapshot across daemon reconnects on capability documents.draft-assets.v1."
+      ],
+      links: ["h-native", "h-daemon", "c-docs", "b-doc"]
+    },
+
+    "p-daemon": {
+      id: "p-daemon",
+      view: "system",
+      title: "@nodetool-ai/daemon-<target>",
+      kind: "O2 Platform Package",
+      tone: "daemon",
+      summary: "Release-generated npm optionalDependency family bundling 5 lightweight native binaries across 5 OS/arch targets with zero macOS runtime dylibs.",
+      paths: [
+        "scripts/release/native-services.mjs",
+        "packages/daemon-client/platforms.json",
+        ".github/workflows/daemon-packages.yml"
+      ],
+      exports: [
+        "bin/nodetool-daemon(.exe)",
+        "bin/nodetool-scheduler(.exe)",
+        "bin/nodetool-migrate(.exe)",
+        "bin/nodetool-realtime(.exe)",
+        "bin/nodetool-mcp-relay(.exe)",
+        "bin/modules/{descriptors.json,migrate.bin} + bin/THIRD_PARTY_NOTICES.txt"
+      ],
+      env: [],
+      platforms: [
+        "darwin-arm64 (macos-15)",
+        "darwin-x64 (macos-15-intel)",
+        "linux-arm64 (manylinux_2_28_aarch64, libc: glibc)",
+        "linux-x64 (manylinux_2_28_x86_64, libc: glibc)",
+        "win32-x64 (windows-2022)"
+      ],
+      facts: [
+        "Measured darwin-arm64 unpacked size: 16,621,638 bytes (15.85 MiB), 7 files, 0 bundled runtime dylibs, 7 notice components.",
+        "Linux builds in manylinux_2_28 with static libcurl 8.16.0 and pinned patchelf 0.17.2 (avoids 2 MiB segment padding bloat from patchelf 0.18+).",
+        "Never checked into git workspaces; generated at release time so npm ci works offline on any checkout."
+      ],
+      links: ["h-daemon", "b-daemon", "b-sched", "b-migrate", "b-realtime", "b-relay"]
+    },
+
+    "p-native": {
+      id: "p-native",
+      view: "system",
+      title: "@nodetool-ai/native-runtime-<target>",
+      kind: "O2 Platform Package",
+      tone: "runtime",
+      summary: "Release-generated npm optionalDependency family bundling nodetool-graph-runner and timeline-document-service around one shared bin/lib/ directory across 4 targets.",
+      paths: [
+        "scripts/release/native-services.mjs",
+        "packages/native-runtime/platforms.json",
+        ".github/workflows/native-service-packages.yml"
+      ],
+      exports: [
+        "bin/nodetool-graph-runner(.exe)",
+        "bin/timeline-document-service(.exe)",
+        "bin/lib/* (shared relocated LGPL FFmpeg, vips, Qt6, Wasmtime, ICU, OpenSSL)",
+        "bin/THIRD_PARTY_NOTICES.txt",
+        "package.json manifest extra: protocolVersion: 2"
+      ],
+      env: [],
+      platforms: [
+        "darwin-arm64 (macos-15, minos=14.0)",
+        "darwin-x64 (macos-15-intel, minos=14.0)",
+        "linux-x64 (ubuntu-24.04, libc: glibc)",
+        "win32-x64 (windows-2022)"
+      ],
+      facts: [
+        "Local macOS arm64 LGPL stage: 197,335,024 B (188.19 MiB), 76 dylibs, 58 notices (down from 210.80 MiB / 99 dylibs Homebrew baseline).",
+        "Clean macOS CI projection using aqtinstall Qt 6.12.0 (eliminating duplicate local Homebrew icu4c@78 + openssl@4): ~141 MiB / ~63 dylibs.",
+        "Linux builds pinned minimal libwebp 1.6.0, libvips 8.18.7, and tesseract 5.5.3; macOS uses the same SHA-256 pinned sources plus build-ffmpeg-lgpl.sh."
+      ],
+      links: ["h-native", "b-graph", "b-doc", "b-sharedlib", "r-stage"]
+    },
+
+    "b-daemon": {
+      id: "b-daemon",
+      view: "system",
+      title: "nodetool-daemon",
+      kind: "Native Binary",
+      tone: "daemon",
+      summary: "Local single-user SQLite, secrets, asset, change-feed, and trigger supervisor daemon.",
+      paths: [
+        "native/daemon/",
+        "packages/daemon-client/src/frame.ts",
+        "packages/daemon-client/src/messages.ts"
+      ],
+      exports: [
+        "IPC: Unix socket <runtime>/nodetool-daemon/<key>.sock or Windows pipe \\\\.\\pipe\\nodetool-daemon-<key>",
+        "Frame: u32 LE frameLen | u8 type | u8 flags | u16 reserved | u32 LE headerLen | JSON | payload",
+        "Launch status: POSIX fd 3 pipe / Windows \\\\.\\pipe\\nodetool-daemon-status-<token>",
+        "Wire spec v1 (daemon.md §4) / WIRE_VERSION = 2 handshake; capabilities sql.v1, rows.read.v1, secrets.v1, changes.v1, triggers.v1, documents.draft-assets.v1"
+      ],
+      env: [
+        "NODETOOL_DAEMON_PATH",
+        "NODETOOL_DAEMON=0|1",
+        "NODETOOL_DISABLE_TRIGGERS=1"
+      ],
+      platforms: ["darwin-arm64 (8.53 MiB stripped)", "darwin-x64", "linux-arm64", "linux-x64", "win32-x64"],
+      facts: [
+        "Compiled statically with SQLite, sqlite-vec, QuickJS-ng, and libcurl (0 bundled dylibs on macOS).",
+        "Started detached via setsid (`nodetool-daemon serve --database <path> --status <fd|token>`) with 10s start deadline and up to 5 launch attempts."
+      ],
+      links: ["p-daemon", "h-daemon", "b-sched", "b-migrate"]
+    },
+
+    "b-sched": {
+      id: "b-sched",
+      view: "system",
+      title: "nodetool-scheduler",
+      kind: "Native Binary",
+      tone: "daemon",
+      summary: "Trigger and cron scheduler helper supervised by nodetool-daemon. Executes workflow triggers through nodetool-graph-runner when discovered.",
+      paths: [
+        "native/daemon/server/scheduler_supervisor.cpp",
+        "native/daemon/scheduler/scheduler_service.cpp"
+      ],
+      exports: [
+        "Enables triggers.v1 capability on nodetool-daemon when paired with nodetool-graph-runner + guest bundle",
+        "Forwards inherited NODETOOL_GRAPH_RUNNER_PATH and NODETOOL_GUEST_BUNDLE to spawned graph runs"
+      ],
+      env: [
+        "NODETOOL_GRAPH_RUNNER_PATH",
+        "NODETOOL_GUEST_BUNDLE",
+        "NODETOOL_DISABLE_TRIGGERS=1"
+      ],
+      platforms: ["darwin-arm64 (1.05 MiB stripped)", "darwin-x64", "linux-arm64", "linux-x64", "win32-x64"],
+      facts: [
+        "Shipped beside nodetool-daemon inside @nodetool-ai/daemon-<target>/bin/.",
+        "When triggers.v1 is absent, packages/websocket keeps Node's local scheduler and file-watch adapters active."
+      ],
+      links: ["p-daemon", "b-daemon", "b-graph", "b-opt-discovery"]
+    },
+
+    "b-migrate": {
+      id: "b-migrate",
+      view: "system",
+      title: "nodetool-migrate",
+      kind: "Native Binary",
+      tone: "daemon",
+      summary: "Native SQLite schema migration helper executing bundled QuickJS migration bytecode (modules/migrate.bin).",
+      paths: [
+        "native/datastore/migrate/build.mjs",
+        "native/daemon/"
+      ],
+      exports: [
+        "Companion files: modules/migrate.bin (1.24 MB), modules/descriptors.json",
+        "Runs database schema migrations from @nodetool-ai/models without requiring a Node runtime"
+      ],
+      env: [],
+      platforms: ["darwin-arm64 (2.97 MiB stripped)", "darwin-x64", "linux-arm64", "linux-x64", "win32-x64"],
+      facts: [
+        "Built during daemon-packages.yml after turbo builds @nodetool-ai/models so migrate.bin stays synchronized with schema versions."
+      ],
+      links: ["p-daemon", "b-daemon"]
+    },
+
+    "b-realtime": {
+      id: "b-realtime",
+      view: "system",
+      title: "nodetool-realtime",
+      kind: "Native Binary",
+      tone: "daemon",
+      summary: "Headless realtime audio/control plan executor and benchmark runner linking miniaudio and nlohmann_json with zero runtime dylibs.",
+      paths: [
+        "native/realtime/",
+        "packages/realtime-compiler/src/native.ts"
+      ],
+      exports: [
+        "CLI: nodetool-realtime live <plan.json> --duration <d> --fps <f> --out <dir> [--null-audio] [--slot ID=FILE]",
+        "CLI: nodetool-realtime live bench <plan.json> --profile <idle|busy|stall|gpu|swap> --seconds <s> [--budget <file>]",
+        "IPC: JSON plan + planar float32 PCM files in -> manifest.json, IEEE float32 WAV, bench JSON stdout, <node>/<reason>: <detail> stderr"
+      ],
+      env: [
+        "NODETOOL_REALTIME_PATH"
+      ],
+      platforms: ["darwin-arm64 (1.09 MiB stripped)", "darwin-x64", "linux-arm64", "linux-x64", "win32-x64"],
+      facts: [
+        "Folded into @nodetool-ai/daemon-<target>/bin/ (+1.09 MiB instead of maintaining 5 separate npm packages).",
+        "Exit codes on live bench: 0 passed, 1 budget missed (parsed JSON report returned), 2 CLI or runtime error."
+      ],
+      links: ["p-daemon", "c-rt"]
+    },
+
+    "b-relay": {
+      id: "b-relay",
+      view: "system",
+      title: "nodetool-mcp-relay",
+      kind: "Native Binary",
+      tone: "daemon",
+      summary: "Lightweight stdio MCP JSON-RPC relay connecting local agent harnesses to running native NodeTool Timeline or Node Editor desktop apps.",
+      paths: [
+        "native/mcp/",
+        "packages/cli-mcp/src/commands/timeline-relay.ts"
+      ],
+      exports: [
+        "IPC: newline-delimited JSON-RPC over stdin/stdout (stdio MCP transport)",
+        "CLI: nodetool-mcp-relay --app timeline | --app node-editor [--title <title>]"
+      ],
+      env: [
+        "NODETOOL_MCP_RELAY_PATH"
+      ],
+      platforms: ["darwin-arm64 (~1.27 MB)", "darwin-x64", "linux-arm64", "linux-x64", "win32-x64"],
+      facts: [
+        "Bundled inside @nodetool-ai/daemon-<target>/bin/ rather than shipping 5 standalone platform packages.",
+        "Links nodetool_daemon_client_core and libcurl with 0 bundled macOS dylibs."
+      ],
+      links: ["p-daemon", "c-mcp"]
+    },
+
+    "b-graph": {
+      id: "b-graph",
+      view: "system",
+      title: "nodetool-graph-runner",
+      kind: "Native Binary",
+      tone: "runtime",
+      summary: "Native workflow execution engine running Wasmtime, wgpu-native, LGPL FFmpeg 8.0, minimal libvips, Tesseract, QuickJS-ng, and SQLite.",
+      paths: [
+        "native/graph-runner/src/main.cpp",
+        "packages/native-runtime/src/graph-runner.ts"
+      ],
+      exports: [
+        "CLI: run --bundle <guest.js> --graph <file> [--job-summary] [--params <json>] [--trigger-event <json>] [--data-dir | --no-daemon]",
+        "CLI: compile (QuickJS bytecode .bin) and run --bench-load (resident memory stats)",
+        "IPC: NDJSON stdout ProcessingMessage stream (job_update, node_update, node_progress, output_update, edge_update, generation_complete)",
+        "Exit codes: 0 completed, 1 failed/cancelled, 2 usage error"
+      ],
+      env: [
+        "NODETOOL_GRAPH_RUNNER_PATH",
+        "NODETOOL_GRAPH_RUNNER (legacy)",
+        "NODETOOL_GUEST_BUNDLE"
+      ],
+      platforms: ["darwin-arm64 (29.56 MiB stripped)", "darwin-x64", "linux-x64", "win32-x64"],
+      facts: [
+        "Shares bin/lib/ with timeline-document-service inside @nodetool-ai/native-runtime-<target>.",
+        "Loads platform-independent modules/guest.js from host package @nodetool-ai/native-runtime."
+      ],
+      links: ["p-native", "h-native", "b-sched", "b-sharedlib"]
+    },
+
+    "b-doc": {
+      id: "b-doc",
+      view: "system",
+      title: "timeline-document-service",
+      kind: "Native Binary",
+      tone: "runtime",
+      summary: "Authoritative C++ document service (Qt6 Core/Network, Immer, Yoga) serving timeline, storyboard, and script editing over loopback TCP JSONL protocol v2.",
+      paths: [
+        "native/timeline/CMakeLists.txt (NT_TIMELINE_DOCUMENT_SERVICE_ONLY=ON)",
+        "packages/service-runtime/index.js",
+        "packages/service-runtime/index.d.ts"
+      ],
+      exports: [
+        "Launch stdout: single JSON endpoint line { service: \"nodetool-document-service\", protocolVersion: 2, kind, port, token, persistent }",
+        "IPC: 127.0.0.1 TCP newline-delimited JSON (protocol v2, max 1 MiB request frame)",
+        "Ops: open, read, read_saved, commands, edit, edit_batch, split_clip, undo, redo, save",
+        "Flags: [--shared] [--storyboard | --script] <seed.json> [--state <checkpoint>]"
+      ],
+      env: [
+        "NODETOOL_DOCUMENT_SERVICE_PATH"
+      ],
+      platforms: ["darwin-arm64 (8.20 MiB stripped)", "darwin-x64", "linux-x64", "win32-x64"],
+      facts: [
+        "Persistent --shared sessions arbitrate concurrent edits across Qt desktop apps and Node processes via one private per-user endpoint.",
+        "A save receipt advances checkpoint savedRevision; saveToProject() reads saved_snapshot on a separate subscriber before committing to SQLite/Postgres with optimistic baseUpdatedAt."
+      ],
+      links: ["p-native", "h-service", "c-docs", "b-sharedlib"]
+    },
+
+    "b-sharedlib": {
+      id: "b-sharedlib",
+      view: "system",
+      title: "Shared bin/lib/ Directory",
+      kind: "Runtime Libraries",
+      tone: "runtime",
+      summary: "Relocated dynamic libraries shared by nodetool-graph-runner and timeline-document-service inside @nodetool-ai/native-runtime-<target>.",
+      paths: [
+        "scripts/release/stage-native-service.mjs",
+        "electron/scripts/stage-daemon.mjs (bundleMacRuntimeLibs / bundleLinuxRuntimeLibs / bundleWindowsRuntimeLibs)",
+        "scripts/release/native-service-notices.mjs"
+      ],
+      exports: [
+        "LGPL FFmpeg 8.0 (libavcodec, libavformat, libavutil, libavfilter, libswscale, libswresample)",
+        "Pinned minimal libvips 8.18.7, libwebp 1.6.0, tesseract 5.5.3",
+        "Qt 6.12 Core & Network, Wasmtime v29.0.1, ICU, OpenSSL"
+      ],
+      env: [
+        "QT_PREFIX",
+        "WASMTIME_ROOT",
+        "FFMPEG_LGPL_PREFIX / FFMPEG_LGPL_BIN",
+        "DEPS_PREFIX"
+      ],
+      platforms: ["darwin-arm64", "darwin-x64", "linux-x64", "win32-x64"],
+      facts: [
+        "Replaces 91 Homebrew dylibs (including X11, HDF5, CFITSIO, OpenEXR, librsvg, libx264, libx265) with SHA-256 pinned minimal builds.",
+        "Clean-env smoke test runs with DYLD/LD library paths stripped to confirm every binary loads strictly from its relocated @loader_path/lib or $ORIGIN/lib."
+      ],
+      links: ["p-native", "b-graph", "b-doc", "r-stage"]
+    },
+
+    "b-cli-core": {
+      id: "b-cli-core",
+      view: "boundaries",
+      title: "Core CLI 200 MiB Isolation Wall",
+      kind: "Boundary",
+      tone: "ok",
+      summary: "Ensures `npm install @nodetool-ai/cli` stays lean, fast, and free of media, Qt, browser, or multi-hundred-MB native runtimes.",
+      paths: [
+        "scripts/smoke-packed-cli.mjs",
+        "scripts/minimal-packed-consumer.mjs",
+        "scripts/minimal-dependency-guard.mjs",
+        ".github/workflows/packed-core-cli.yml"
+      ],
+      exports: [
+        "CORE_INSTALL_BUDGET_KIB = 200 * 1024 (204,800 KiB)",
+        "assertCoreOnlyInstall() + assertCoreInstallSize()",
+        "inspectMinimalTree() AST import/require/export resolver"
+      ],
+      env: [],
+      platforms: ["Enforced on linux-x64 in packed-core-cli.yml and publish.yaml"],
+      facts: [
+        "Measured @nodetool-ai/cli baseline: 73,413,751 B (70.01 MiB), 79 external instances (cap 250), 18 workspace packages.",
+        "Measured @nodetool-ai/server-minimal baseline: 70,489,573 B (67.22 MiB), 78 external instances, 14 workspace packages.",
+        "minimal-dependency-guard.mjs explicitly bans @nodetool-ai/document-services, @nodetool-ai/runtime, @nodetool-ai/models, tesseract, quickjs, webgpu, sharp, and 35+ heavy external packages."
+      ],
+      links: ["c-cli", "h-daemon", "b-opt-discovery"]
+    },
+
+    "b-opt-discovery": {
+      id: "b-opt-discovery",
+      view: "boundaries",
+      title: "discoverOptionalNativeRuntime()",
+      kind: "Boundary",
+      tone: "opt",
+      summary: "Bridges @nodetool-ai/daemon-client to @nodetool-ai/native-runtime at launch time without adding any package.json dependency edge.",
+      paths: [
+        "packages/daemon-client/src/launch.ts",
+        "packages/daemon-client/tests/launch.test.ts",
+        "packages/websocket/src/lib/local-daemon-mode.ts"
+      ],
+      exports: [
+        "discoverOptionalNativeRuntime(options?) -> { graphRunner, guestBundle }",
+        "daemonLaunchEnv(extra?, options?) -> NodeJS.ProcessEnv"
+      ],
+      env: [
+        "NODETOOL_GRAPH_RUNNER_PATH",
+        "NODETOOL_GRAPH_RUNNER (bridged to *_PATH)",
+        "NODETOOL_GUEST_BUNDLE",
+        "NODETOOL_DISABLE_TRIGGERS=1"
+      ],
+      platforms: ["POSIX (macOS, Linux) and Windows (launchDaemonWindows)"],
+      facts: [
+        "Why no optionalPeerDependency? scripts/minimal-packed-consumer.mjs walks dependencies, optionalDependencies, and peerDependencies when packing @nodetool-ai/cli.",
+        "Why no literal import(\"@nodetool-ai/native-runtime\")? scripts/check-workspace-deps.mjs rejects undeclared literal imports of @nodetool-ai/* packages.",
+        "Skipped cleanly when --disable-triggers, NODETOOL_DISABLE_TRIGGERS=1, or explicit --graph-runner is passed. Never injects guest.js without a matching graphRunner binary."
+      ],
+      links: ["h-daemon", "h-native", "b-sched", "b-graph"]
+    },
+
+    "b-browser-boundary": {
+      id: "b-browser-boundary",
+      view: "boundaries",
+      title: "Browser-Safety & Guest-Export Boundary",
+      kind: "Boundary",
+      tone: "ok",
+      summary: "Separates pure browser/QuickJS TypeScript exports from Node child_process and socket modules using explicit package.json subpaths.",
+      paths: [
+        "packages/realtime-compiler/package.json",
+        "packages/document-services/package.json",
+        "scripts/check-guest-exports.mjs"
+      ],
+      exports: [
+        "Browser-safe: @nodetool-ai/realtime-compiler (., ./browser-audio)",
+        "Node-only: @nodetool-ai/realtime-compiler/native",
+        "Guest-safe: @nodetool-ai/document-services (./module, ./settings-module, ./reads, ./save)",
+        "Node-only: @nodetool-ai/document-services/native-session"
+      ],
+      env: [],
+      platforms: ["Vite browser bundle (web/) & QuickJS guest bundle (modules/guest.js)"],
+      facts: [
+        "web/ typecheck, lint, and Vite production build confirmed zero references to native-runtime, service-runtime, or realtime-compiler/native.",
+        "scripts/check-guest-exports.mjs verified 20/20 guest exports stay free of Node host APIs."
+      ],
+      links: ["c-web", "c-rt", "c-docs"]
+    },
+
+    "b-multitenant": {
+      id: "b-multitenant",
+      view: "boundaries",
+      title: "Single-User Local Daemon Guard (R8)",
+      kind: "Boundary",
+      tone: "runtime",
+      summary: "Prevents multi-tenant or cloud servers from ever spawning or connecting to the single-user local nodetool-daemon.",
+      paths: [
+        "packages/websocket/src/lib/local-daemon-mode.ts",
+        "packages/websocket/src/lib/native-document-sessions.ts"
+      ],
+      exports: [
+        "LOCAL_DAEMON_OWNER_ID = \"1\"",
+        "selectServerDatabaseBackend(input) -> { backend: \"postgres\" | \"daemon\" | \"sqlite\", reason }",
+        "enforceDaemonSingleUserOwner(req, reply) -> 403 daemon_single_user_only"
+      ],
+      env: [
+        "NODETOOL_DAEMON=0|1",
+        "SUPABASE_URL / OIDC_ISSUER / USERS_FILE"
+      ],
+      platforms: ["All server deployments"],
+      facts: [
+        "Daemon mode activates ONLY when Postgres is unset, SQLite is non-transient, Supabase/OIDC/enforceAuth are off, and all API users resolve solely to owner \"1\".",
+        "In daemon mode, onRequest guard clears auth context and returns HTTP 403 for any authenticated request whose userId !== \"1\"."
+      ],
+      links: ["c-ws", "h-daemon", "b-daemon"]
+    },
+
+    "d-account": {
+      id: "d-account",
+      view: "boundaries",
+      title: "account-helper (Dropped from npm)",
+      kind: "Dropped Service",
+      tone: "danger",
+      summary: "Native cloud sign-in and OS keychain helper (0.80 MB, 0 dylibs). Excluded from npm distribution for security and lack of standalone callers.",
+      paths: [
+        "electron/src/cloudAccount.ts",
+        "native/account/"
+      ],
+      exports: [
+        "JSON lines over stdin/stdout inside signed Electron / native desktop app bundles only"
+      ],
+      env: [
+        "NODETOOL_CLOUD_SERVER"
+      ],
+      platforms: ["Desktop app bundles only (macOS signed bundle / Windows installer)"],
+      facts: [
+        "electron/src/cloudAccount.ts intentionally refuses to load nodetool-account-helper from outside the signed desktop app bundle.",
+        "Zero packages under packages/ invoke account-helper; publishing 5 npm platform packages would add maintenance and OIDC overhead with zero npm consumers."
+      ],
+      links: ["p-daemon"]
+    },
+
+    "d-vst": {
+      id: "d-vst",
+      view: "boundaries",
+      title: "vst-host (Dropped from npm)",
+      kind: "Dropped Service",
+      tone: "danger",
+      summary: "Out-of-process VST3 plugin host (9.61 MB, 0 dylibs) built on JUCE 8. Excluded from MIT npm packages due to AGPLv3 / commercial license mismatch.",
+      paths: [
+        "electron/src/vstHost.ts",
+        "native/vst-host/build/_deps/juce-src/LICENSE.md"
+      ],
+      exports: [
+        "NodeToolVstHost JSON-lines IPC on stdin/stdout, staged via electron/scripts/build-vst-host.mjs"
+      ],
+      env: [],
+      platforms: ["Desktop builds only (Electron / native timeline)"],
+      facts: [
+        "JUCE 8 modules are dual-licensed under AGPLv3 and the commercial JUCE 8 EULA; shipping binaries under \"license\": \"MIT\" on npm is a compliance defect.",
+        "Desktop plugin hosting remains isolated in Electron and native desktop releases."
+      ],
+      links: ["p-native"]
+    },
+
+    "d-game": {
+      id: "d-game",
+      view: "boundaries",
+      title: "game-worker (Excluded from O2 npm Families)",
+      kind: "Dropped Service",
+      tone: "opt",
+      summary: "Headless native game simulation worker (10.75 MB, 0 dylibs: Jolt Physics, Luau, EnTT, miniaudio). Kept outside the O2 release matrix.",
+      paths: [
+        "packages/game-runtime/package.json",
+        "packages/game-runtime/src/native.ts",
+        "packages/game-runtime/scripts/stage-native-runtime.mjs"
+      ],
+      exports: [
+        "@nodetool-ai/game-runtime/native: nativeCppExecutable(\"worker\" | \"player\")",
+        "npm script: stage:native"
+      ],
+      env: [
+        "NODETOOL_NATIVE_GAME_WORKER",
+        "NODETOOL_NATIVE_GAME_PLAYER",
+        "NODETOOL_NATIVE_GAME_RUNTIME_DIR"
+      ],
+      platforms: ["Staged via @nodetool-ai/game-runtime rather than O2 publish.yaml"],
+      facts: [
+        "Keeping game-worker out of O2 publish.yaml avoids adding 5 more platform packages and 5 more C++ build jobs to every TypeScript release."
+      ],
+      links: ["r-ci"]
+    },
+
+    "r-ci": {
+      id: "r-ci",
+      view: "packaging",
+      title: "Stage 01: 9 Native CI Build Jobs",
+      kind: "Release Pipeline",
+      tone: "daemon",
+      summary: "Two reusable GitHub Actions workflows replace 34 uniform O1 jobs with 9 focused native matrix jobs.",
+      paths: [
+        ".github/workflows/daemon-packages.yml",
+        ".github/workflows/native-service-packages.yml"
+      ],
+      exports: [
+        "daemon-packages.yml: 5 jobs (macos-15, macos-15-intel, ubuntu-24.04-arm manylinux_2_28, ubuntu-24.04 manylinux_2_28, windows-2022)",
+        "native-service-packages.yml: 4 jobs (macos-15, macos-15-intel, ubuntu-24.04, windows-2022)"
+      ],
+      env: [
+        "QT_VERSION=6.12.0",
+        "VIPS_VERSION=8.18.7 / WEBP_VERSION=1.6.0 / TESSERACT_VERSION=5.5.3",
+        "MACOSX_DEPLOYMENT_TARGET=14.0",
+        "CURL_VERSION=8.16.0 (Linux static)"
+      ],
+      platforms: ["5 daemon targets + 4 native-runtime targets"],
+      facts: [
+        "macOS native-runtime builds LGPL FFmpeg 8.0 (--disable-xlib --disable-libxcb --disable-sdl2) and SHA-256 pinned minimal libwebp, libvips (no X11/HDF5/CFITSIO/OpenEXR/librsvg/raw/exif/lcms/highway), and tesseract.",
+        "Linux daemon builds inside quay.io/pypa/manylinux_2_28 containers (glibc 2.28 compatibility matching official Node.js) with pinned patchelf 0.17.2."
+      ],
+      links: ["r-stage", "p-daemon", "p-native"]
+    },
+
+    "r-stage": {
+      id: "r-stage",
+      view: "packaging",
+      title: "Stage 02: Stage, Strip, Relocate & LGPL Guard",
+      kind: "Release Pipeline",
+      tone: "runtime",
+      summary: "Builds, strips debug symbols, relocates shared libraries into one bin/lib/, enforces LGPL FFmpeg compliance, writes third-party notices, and runs clean-env smokes.",
+      paths: [
+        "scripts/release/stage-native-service.mjs",
+        "scripts/release/native-service-notices.mjs",
+        "scripts/release/smoke-native-service-package.mjs"
+      ],
+      exports: [
+        "stripStagedBinaries() (-x Darwin / --strip-unneeded Linux)",
+        "assertLgplFfmpegBundle() (rejects libx264/libx265 and --enable-gpl/--enable-nonfree)",
+        "nativeServiceNotices() (fail-closed license scan for CMake _deps + RPM/dpkg/Homebrew/vcpkg)",
+        "smokeNativeServicePackage() (offline npm install + live protocol probes with all NODETOOL_* env vars cleared)"
+      ],
+      env: [
+        "--allow-local-gpl-ffmpeg (local dev only; omitted in CI)"
+      ],
+      platforms: ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64", "win32-x64"],
+      facts: [
+        "Verified LGPL guard fails closed with exit 1 when Homebrew GPL libx264/libx265 or --enable-gpl libav* dylibs are present.",
+        "Clean-env smoke runs live secrets.list against nodetool-daemon and live split_clip revision 0 -> 1 against timeline-document-service."
+      ],
+      links: ["r-ci", "r-assemble", "b-sharedlib"]
+    },
+
+    "r-assemble": {
+      id: "r-assemble",
+      view: "packaging",
+      title: "Stage 03: Host Guest Bundle & Manifest Generation",
+      kind: "Release Pipeline",
+      tone: "opt",
+      summary: "Assembles the single shared guest.js bundle and writes the 9 npm platform packages on the ubuntu-latest release runner.",
+      paths: [
+        ".github/workflows/publish.yaml",
+        "scripts/release/native-services.mjs",
+        "scripts/prepare-publish.mjs"
+      ],
+      exports: [
+        "stage-native-service.mjs --build-guest -> packages/native-runtime/modules/guest.js",
+        "native-services.mjs --bundles .native-service-bundles",
+        "prepare-publish.mjs (resolves \"*\" workspace deps to exact release version)"
+      ],
+      env: [],
+      platforms: ["ubuntu-latest release coordinator"],
+      facts: [
+        "Restores 0o755 executable permissions on POSIX bin/ executables and bin/lib/* because GitHub Actions artifacts drop execute bits.",
+        "Attaches the 5 @nodetool-ai/daemon-* packages to @nodetool-ai/daemon-client and 4 @nodetool-ai/native-runtime-* packages to @nodetool-ai/native-runtime as optionalDependencies."
+      ],
+      links: ["r-stage", "r-publish", "h-native"]
+    },
+
+    "r-publish": {
+      id: "r-publish",
+      view: "packaging",
+      title: "Stage 04: Pack, Core CLI Smoke & Staging Publish",
+      kind: "Release Pipeline",
+      tone: "daemon",
+      summary: "Packs release tarballs once, runs full and --core-only CLI smokes before upload, then publishes to npm staging tag in dependency order with SLSA v1 provenance and E429 backoff.",
+      paths: [
+        "scripts/publish-packages.mjs",
+        "scripts/smoke-packed-cli.mjs"
+      ],
+      exports: [
+        "publish-packages.mjs --pack-only --tarballs-dir .release-tarballs",
+        "smoke-packed-cli.mjs --core-only (checks 200 MiB cap + minimal-dependency-guard)",
+        "publish-packages.mjs --tag staging (--access public --ignore-scripts --provenance)",
+        "isRateLimitError() / rateLimitRetryDelayMs() (MAX_RATE_LIMIT_RETRIES = 4, Retry-After <= 60s)"
+      ],
+      env: [
+        "NODETOOL_PUBLISH_DELAY_MS (optional inter-publish throttle)"
+      ],
+      platforms: ["npm registry (OIDC Trusted Publishing, npm@11.21.0)"],
+      facts: [
+        "PUBLISH_CONCURRENCY = 6 with topological dependency ordering so no package publishes before its workspace dependencies.",
+        "Idempotent re-runs skip EPUBLISHCONFLICT and restage already-published versions; dependent packages are held back if a dependency fails."
+      ],
+      links: ["r-assemble", "r-promote", "b-cli-core"]
+    },
+
+    "r-promote": {
+      id: "r-promote",
+      view: "packaging",
+      title: "Stage 05: Verify Staging & Promote Final Tags",
+      kind: "Release Pipeline",
+      tone: "ok",
+      summary: "Verifies SLSA v1 provenance on every staged tarball, promotes final npm dist-tags with @nodetool-ai/cli last, and runs a post-publish registry install smoke.",
+      paths: [
+        "scripts/release/promote-staging.mjs",
+        "scripts/release/recover-staging.mjs",
+        "scripts/release/verify-staging.mjs",
+        ".github/workflows/publish.yaml"
+      ],
+      exports: [
+        "promote-staging.mjs --tarballs-dir .release-tarballs --catalog <path> --tag <npm-tag>",
+        "recover-staging.mjs --original-run-id <id> --version <semver>",
+        "Post-publish smoke job: npm install @nodetool-ai/cli@<ver>, verifies --version & commands"
+      ],
+      env: [
+        "RESUME_ORIGINAL_RUN_ID"
+      ],
+      platforms: ["npm registry"],
+      facts: [
+        "Requires SLSA provenance v1 (https://slsa.dev/provenance/v1) bound to .github/workflows/publish.yaml before moving final tags.",
+        "Promotes @nodetool-ai/cli last so users never install a CLI version pointing at unpromoted transitive or platform packages."
+      ],
+      links: ["r-publish", "c-cli"]
+    }
+  };
+
+  const FILTER_DESCRIPTIONS = {
+    all: "<strong>All flows:</strong> 6 consumers, 3 host packages, 2 O2 platform package families (9 platform packages total), and 7 native binaries.",
+    daemon: "<strong>Daemon family (5 targets):</strong> @nodetool-ai/daemon-client hosts 5 targets (15.85 MiB darwin-arm64, 0 macOS dylibs) carrying daemon, scheduler, migrate, realtime, and mcp-relay.",
+    runtime: "<strong>Native-runtime family (4 targets):</strong> @nodetool-ai/native-runtime ships modules/guest.js once (30.5 MB) and hosts 4 platform targets sharing one bin/lib/ for graph-runner and document-service.",
+    optional: "<strong>Optional discovery &amp; triggers.v1:</strong> daemon-client resolves @nodetool-ai/native-runtime via createRequire.resolve with zero package.json dependency edge, enabling triggers.v1 when installed.",
+    docs: "<strong>Document sessions (protocol v2):</strong> packages/websocket lazy-imports document-services/native-session -> service-runtime -> timeline-document-service (127.0.0.1 TCP JSONL) + daemon draft protection.",
+    browser: "<strong>Browser-safe boundary:</strong> web/ uses only realtime-compiler root / ./browser-audio and HTTP/tRPC/WS. Zero native host or ./native imports reach the browser bundle."
+  };
+
+  const SIZE_MODES = {
+    compare: {
+      caption: "Direct comparison of unpacked darwin-arm64 footprints and release duplication. Click any bar to inspect the package.",
+      maxVal: 340,
+      rows: [
+        { label: "O1 Total (8 families, 1 target)", val: 328.15, unit: "328.2 MB", color: "var(--danger)", inspect: "r-ci" },
+        { label: "O1 graph-runner (Homebrew GPL)", val: 216.94, unit: "216.9 MB (91 dylibs)", color: "var(--danger)", inspect: "b-graph" },
+        { label: "O2 native-runtime (local LGPL)", val: 188.19, unit: "188.2 MiB (76 dylibs)", color: "var(--runtime)", inspect: "p-native" },
+        { label: "O2 native-runtime (CI aqt Qt)", val: 141.0, unit: "~141 MiB (~63 dylibs)", color: "var(--ok)", inspect: "p-native" },
+        { label: "O1 duplicate guest.js (x3 extra)", val: 91.5, unit: "91.5 MB eliminated", color: "var(--warn)", inspect: "h-native" },
+        { label: "O1 duplicate ICU + OpenSSL", val: 76.6, unit: "76.6 MB merged", color: "var(--warn)", inspect: "b-sharedlib" },
+        { label: "O2 @nodetool-ai/native-runtime", val: 40.94, unit: "40.9 MiB (1x guest.js)", color: "var(--opt)", inspect: "h-native" },
+        { label: "O2 @nodetool-ai/daemon-darwin-arm64", val: 15.85, unit: "15.85 MiB (5 bins)", color: "var(--daemon)", inspect: "p-daemon" }
+      ]
+    },
+    before: {
+      caption: "Measured O1 baseline across all 8 standalone services on darwin-arm64 (39 platform packages, 34 CI jobs, 328.15 MB unpacked total).",
+      maxVal: 225,
+      rows: [
+        { label: "graph-runner (91 dylibs, GPL)", val: 216.94, unit: "216.94 MB (4 pkgs)", color: "var(--danger)", inspect: "b-graph" },
+        { label: "document-service (17 dylibs)", val: 70.59, unit: "70.59 MB (5 pkgs)", color: "var(--warn)", inspect: "b-doc" },
+        { label: "daemon (0 macOS dylibs)", val: 16.77, unit: "16.77 MB (5 pkgs)", color: "var(--daemon)", inspect: "b-daemon" },
+        { label: "game-worker (dropped O2)", val: 10.75, unit: "10.75 MB (5 pkgs)", color: "var(--ink-3)", inspect: "d-game" },
+        { label: "vst-host (AGPLv3, dropped)", val: 9.61, unit: "9.61 MB (5 pkgs)", color: "var(--danger)", inspect: "d-vst" },
+        { label: "realtime (folded -> daemon)", val: 1.42, unit: "1.42 MB (5 pkgs)", color: "var(--daemon)", inspect: "b-realtime" },
+        { label: "mcp-relay (folded -> daemon)", val: 1.27, unit: "1.27 MB (5 pkgs)", color: "var(--daemon)", inspect: "b-relay" },
+        { label: "account-helper (dropped)", val: 0.80, unit: "0.80 MB (5 pkgs)", color: "var(--danger)", inspect: "d-account" }
+      ]
+    },
+    o2: {
+      caption: "Measured O2 darwin-arm64 file breakdown across the 2 platform families and 3 host packages (0 GPL libraries, stripped binaries).",
+      maxVal: 195,
+      rows: [
+        { label: "native-runtime-darwin-arm64 (local)", val: 188.19, unit: "188.19 MiB (76 libs)", color: "var(--runtime)", inspect: "p-native" },
+        { label: "  - bin/lib/ (shared LGPL libs)", val: 149.67, unit: "149.67 MiB (local)", color: "var(--runtime)", inspect: "b-sharedlib" },
+        { label: "  - bin/nodetool-graph-runner", val: 29.56, unit: "29.56 MiB stripped", color: "var(--runtime)", inspect: "b-graph" },
+        { label: "  - bin/timeline-document-service", val: 8.20, unit: "8.20 MiB stripped", color: "var(--runtime)", inspect: "b-doc" },
+        { label: "@nodetool-ai/native-runtime (host)", val: 40.94, unit: "40.94 MiB (1x JS)", color: "var(--opt)", inspect: "h-native" },
+        { label: "daemon-darwin-arm64 (5 bins)", val: 15.85, unit: "15.85 MiB (0 libs)", color: "var(--daemon)", inspect: "p-daemon" },
+        { label: "  - bin/nodetool-daemon", val: 8.53, unit: "8.53 MiB stripped", color: "var(--daemon)", inspect: "b-daemon" },
+        { label: "  - migrate + realtime + sched + relay", val: 7.32, unit: "7.32 MiB combined", color: "var(--daemon)", inspect: "p-daemon" },
+        { label: "@nodetool-ai/daemon-client (host)", val: 0.37, unit: "384.5 KB", color: "var(--ok)", inspect: "h-daemon" },
+        { label: "@nodetool-ai/service-runtime (host)", val: 0.04, unit: "37.6 KB (+ .d.ts)", color: "var(--ok)", inspect: "h-service" }
+      ]
+    }
+  };
+
+  let activeView = "system";
+  let activeFilter = "all";
+  let selectedId = "h-daemon";
+  let focusActive = false;
+  let sizeMode = "compare";
+  let simState = "installed";
+
+  const viewButtons = Array.from(document.querySelectorAll(".nav-tab"));
+  const views = {
+    system: document.getElementById("view-system"),
+    boundaries: document.getElementById("view-boundaries"),
+    packaging: document.getElementById("view-packaging")
+  };
+  const filterChips = Array.from(document.querySelectorAll(".chip[data-filter]"));
+  const filterNote = document.getElementById("filterNote");
+  const systemNodes = Array.from(document.querySelectorAll("#systemSvg .svg-node"));
+  const systemEdges = Array.from(document.querySelectorAll("#systemEdges .svg-edge"));
+  const allSvgNodes = Array.from(document.querySelectorAll(".svg-node"));
+
+  const inspBadges = document.getElementById("inspBadges");
+  const inspTitle = document.getElementById("inspTitle");
+  const inspSummary = document.getElementById("inspSummary");
+  const inspBody = document.getElementById("inspBody");
+
+  function setView(viewName) {
+    if (!views[viewName]) {
+      return;
+    }
+    activeView = viewName;
+    for (const btn of viewButtons) {
+      const isMatch = btn.dataset.view === viewName;
+      btn.classList.toggle("active", isMatch);
+      btn.setAttribute("aria-selected", String(isMatch));
+    }
+    for (const [key, el] of Object.entries(views)) {
+      el.classList.toggle("active", key === viewName);
+    }
+  }
+
+  function createEl(tag, className, text) {
+    const el = document.createElement(tag);
+    if (className) {
+      el.className = className;
+    }
+    if (text !== undefined) {
+      el.textContent = text;
+    }
+    return el;
+  }
+
+  function renderSection(title, contentEl) {
+    const sec = createEl("div");
+    sec.appendChild(createEl("div", "insp-sec-title", title));
+    sec.appendChild(contentEl);
+    return sec;
+  }
+
+  function renderInspector(id) {
+    const item = CATALOG[id];
+    if (!item) {
+      return;
+    }
+    selectedId = id;
+
+    inspBadges.textContent = "";
+    inspBadges.appendChild(createEl("span", "badge " + item.tone, item.kind));
+    inspBadges.appendChild(createEl("span", "badge", item.id));
+
+    inspTitle.textContent = item.title;
+    inspSummary.textContent = item.summary;
+    inspBody.textContent = "";
+
+    if (item.paths && item.paths.length > 0) {
+      const list = createEl("div", "code-list");
+      for (const p of item.paths) {
+        list.appendChild(createEl("div", "code-row", p));
+      }
+      inspBody.appendChild(renderSection("Repository Paths", list));
+    }
+
+    if (item.exports && item.exports.length > 0) {
+      const list = createEl("div", "code-list");
+      for (const ex of item.exports) {
+        list.appendChild(createEl("div", "code-row", ex));
+      }
+      inspBody.appendChild(renderSection("Exports, Subpaths & IPC", list));
+    }
+
+    if (item.env && item.env.length > 0) {
+      const wrap = createEl("div", "tag-wrap");
+      for (const envVar of item.env) {
+        wrap.appendChild(createEl("span", "tag", envVar));
+      }
+      inspBody.appendChild(renderSection("Env Overrides & Flags", wrap));
+    }
+
+    if (item.platforms && item.platforms.length > 0) {
+      const wrap = createEl("div", "tag-wrap");
+      for (const plat of item.platforms) {
+        wrap.appendChild(createEl("span", "tag", plat));
+      }
+      inspBody.appendChild(renderSection("Platforms & Targets", wrap));
+    }
+
+    if (item.facts && item.facts.length > 0) {
+      const ul = createEl("ul", "fact-list");
+      for (const f of item.facts) {
+        ul.appendChild(createEl("li", "", f));
+      }
+      inspBody.appendChild(renderSection("Verified Behavior & Sizes", ul));
+    }
+
+    if (item.links && item.links.length > 0) {
+      const wrap = createEl("div", "tag-wrap");
+      for (const targetId of item.links) {
+        const target = CATALOG[targetId];
+        if (!target) {
+          continue;
+        }
+        const btn = createEl("button", "tag-btn", target.title);
+        btn.type = "button";
+        btn.addEventListener("click", function () {
+          focusNode(targetId, true);
+        });
+        wrap.appendChild(btn);
+      }
+      inspBody.appendChild(renderSection("Related Components", wrap));
+    }
+
+    for (const node of allSvgNodes) {
+      node.classList.toggle("selected", node.dataset.id === id);
+    }
+    for (const dropBtn of document.querySelectorAll(".drop-item")) {
+      dropBtn.classList.toggle("selected", dropBtn.dataset.inspect === id);
+    }
+
+    applySystemHighlights();
+  }
+
+  function applySystemHighlights() {
+    const filter = activeFilter;
+    const isSystemNodeSelected = systemNodes.some(function (n) {
+      return n.dataset.id === selectedId;
+    });
+
+    if (filter !== "all") {
+      for (const node of systemNodes) {
+        const groups = (node.dataset.groups || "").split(",");
+        node.classList.toggle("dimmed", !groups.includes(filter));
+      }
+      for (const edge of systemEdges) {
+        const groups = (edge.dataset.groups || "").split(",");
+        const match = groups.includes(filter);
+        edge.classList.toggle("dimmed", !match);
+        edge.classList.toggle("highlighted", match);
+      }
+      return;
+    }
+
+    if (!focusActive || !isSystemNodeSelected) {
+      for (const node of systemNodes) {
+        node.classList.remove("dimmed");
+      }
+      for (const edge of systemEdges) {
+        edge.classList.remove("dimmed", "highlighted");
+      }
+      return;
+    }
+
+    const connected = new Set([selectedId]);
+    for (const edge of systemEdges) {
+      const from = edge.dataset.from;
+      const to = edge.dataset.to;
+      if (from === selectedId || to === selectedId) {
+        connected.add(from);
+        connected.add(to);
+      }
+    }
+
+    for (const node of systemNodes) {
+      node.classList.toggle("dimmed", !connected.has(node.dataset.id));
+    }
+    for (const edge of systemEdges) {
+      const hit = edge.dataset.from === selectedId || edge.dataset.to === selectedId;
+      edge.classList.toggle("dimmed", !hit);
+      edge.classList.toggle("highlighted", hit);
+    }
+  }
+
+  function setFilter(nextFilter) {
+    activeFilter = nextFilter;
+    for (const chip of filterChips) {
+      chip.classList.toggle("active", chip.dataset.filter === nextFilter);
+    }
+    const span = filterNote.querySelector("span");
+    if (span) {
+      span.innerHTML = FILTER_DESCRIPTIONS[nextFilter] || FILTER_DESCRIPTIONS.all;
+    }
+    applySystemHighlights();
+  }
+
+  function focusNode(id, switchViewIfNeeded) {
+    const item = CATALOG[id];
+    if (!item) {
+      return;
+    }
+    if (switchViewIfNeeded && item.view && item.view !== activeView) {
+      setView(item.view);
+    }
+    if (item.view === "system" && activeFilter !== "all") {
+      const nodeEl = document.querySelector('#systemSvg .svg-node[data-id="' + id + '"]');
+      if (nodeEl) {
+        const groups = (nodeEl.dataset.groups || "").split(",");
+        if (!groups.includes(activeFilter)) {
+          setFilter("all");
+        }
+      }
+    }
+    focusActive = true;
+    renderInspector(id);
+  }
+
+  function renderSimulation() {
+    const out = document.getElementById("simOutput");
+    const capSvg = document.getElementById("simCapSvg");
+    const owner1 = document.getElementById("simOwnerSvg1");
+    const owner2 = document.getElementById("simOwnerSvg2");
+
+    document.getElementById("simInstalledBtn").classList.toggle("active", simState === "installed");
+    document.getElementById("simAbsentBtn").classList.toggle("active", simState === "absent");
+
+    const rows = simState === "installed"
+      ? [
+          ["discoverOptionalNativeRuntime()", "graphRunner + guest.js resolved", "var(--ok)"],
+          ["Child env: NODETOOL_GRAPH_RUNNER_PATH", ".../native-runtime-<target>/bin/nodetool-graph-runner", "var(--runtime)"],
+          ["Child env: NODETOOL_GUEST_BUNDLE", ".../native-runtime/modules/guest.js", "var(--runtime)"],
+          ["nodetool-daemon capability", "triggers.v1 advertised", "var(--ok)"],
+          ["packages/websocket scheduler", "daemonOwnsLocalTriggers = true (Node off)", "var(--opt)"],
+          ["@nodetool-ai/cli manifest edge", "NONE (0 bytes added to core CLI)", "var(--ok)"]
+        ]
+      : [
+          ["discoverOptionalNativeRuntime()", "{ graphRunner: null, guestBundle: null }", "var(--ink-2)"],
+          ["Child env: NODETOOL_GRAPH_RUNNER_PATH", "unset (no orphan guest.js injected)", "var(--ink-3)"],
+          ["Child env: NODETOOL_GUEST_BUNDLE", "unset", "var(--ink-3)"],
+          ["nodetool-daemon capability", "triggers.v1 omitted", "var(--warn)"],
+          ["packages/websocket scheduler", "daemonOwnsLocalTriggers = false (Node local active)", "var(--daemon)"],
+          ["@nodetool-ai/cli install size", "70.01 MiB baseline (<= 200 MiB)", "var(--ok)"]
+        ];
+
+    if (capSvg) {
+      capSvg.textContent = simState === "installed" ? "advertises triggers.v1" : "omits triggers.v1";
+      capSvg.setAttribute("fill", simState === "installed" ? "var(--ok)" : "var(--warn)");
+    }
+    if (owner1) {
+      owner1.textContent = simState === "installed" ? "daemonOwnsLocal: true" : "daemonOwnsLocal: false";
+      owner1.setAttribute("fill", simState === "installed" ? "var(--runtime)" : "var(--daemon)");
+    }
+    if (owner2) {
+      owner2.textContent = simState === "installed" ? "Node scheduler: off" : "Node scheduler: active";
+    }
+
+    out.textContent = "";
+    for (const [k, v, color] of rows) {
+      const row = createEl("div", "sim-row");
+      row.appendChild(createEl("span", "sim-k", k));
+      const val = createEl("span", "", v);
+      val.style.color = color;
+      val.style.textAlign = "right";
+      row.appendChild(val);
+      out.appendChild(row);
+    }
+  }
+
+  function renderSizeBars(mode) {
+    const spec = SIZE_MODES[mode];
+    if (!spec) {
+      return;
+    }
+    sizeMode = mode;
+    for (const btn of document.querySelectorAll("[data-size-mode]")) {
+      btn.classList.toggle("active", btn.dataset.sizeMode === mode);
+    }
+    const caption = document.getElementById("sizeCaption");
+    const container = document.getElementById("sizeBars");
+    caption.textContent = spec.caption;
+    container.textContent = "";
+
+    for (const r of spec.rows) {
+      const row = createEl("div", "bar-row");
+      row.setAttribute("role", "button");
+      row.setAttribute("tabindex", "0");
+      row.appendChild(createEl("div", "bar-name", r.label));
+
+      const track = createEl("div", "bar-track");
+      const fill = createEl("div", "bar-fill");
+      const pct = Math.max(1.5, Math.min(100, (r.val / spec.maxVal) * 100));
+      fill.style.width = pct.toFixed(1) + "%";
+      fill.style.background = r.color;
+      track.appendChild(fill);
+      row.appendChild(track);
+
+      row.appendChild(createEl("div", "bar-val", r.unit));
+      row.addEventListener("click", function () {
+        renderInspector(r.inspect);
+      });
+      row.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          renderInspector(r.inspect);
+        }
+      });
+      container.appendChild(row);
+    }
+  }
+
+  function toggleTheme() {
+    const root = document.documentElement;
+    const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    root.setAttribute("data-theme", next);
+    document.getElementById("themeLabel").textContent = next === "dark" ? "Light" : "Dark";
+  }
+
+  // Bind topbar tabs
+  for (const btn of viewButtons) {
+    btn.addEventListener("click", function () {
+      setView(btn.dataset.view);
+    });
+  }
+
+  // Bind system map filter chips
+  for (const chip of filterChips) {
+    chip.addEventListener("click", function () {
+      setFilter(chip.dataset.filter);
+    });
+  }
+
+  document.getElementById("clearSelectionBtn").addEventListener("click", function () {
+    focusActive = false;
+    setFilter("all");
+    for (const node of systemNodes) {
+      node.classList.remove("dimmed", "selected");
+    }
+    for (const edge of systemEdges) {
+      edge.classList.remove("dimmed", "highlighted");
+    }
+  });
+
+  // Bind SVG node clicks & keyboard activation
+  for (const node of allSvgNodes) {
+    node.addEventListener("click", function () {
+      if (node.dataset.id) {
+        focusActive = true;
+        renderInspector(node.dataset.id);
+      }
+    });
+    node.addEventListener("keydown", function (ev) {
+      if ((ev.key === "Enter" || ev.key === " ") && node.dataset.id) {
+        ev.preventDefault();
+        focusActive = true;
+        renderInspector(node.dataset.id);
+      }
+    });
+  }
+
+  // Bind HTML inspectable elements (cards, dropped items, table rows)
+  for (const el of document.querySelectorAll("[data-inspect]")) {
+    el.addEventListener("click", function () {
+      renderInspector(el.dataset.inspect);
+    });
+  }
+
+  // Bind simulation toggle
+  document.getElementById("simInstalledBtn").addEventListener("click", function () {
+    simState = "installed";
+    renderSimulation();
+    renderInspector("b-opt-discovery");
+  });
+  document.getElementById("simAbsentBtn").addEventListener("click", function () {
+    simState = "absent";
+    renderSimulation();
+    renderInspector("b-opt-discovery");
+  });
+
+  // Bind size breakdown toggles
+  for (const btn of document.querySelectorAll("[data-size-mode]")) {
+    btn.addEventListener("click", function () {
+      renderSizeBars(btn.dataset.sizeMode);
+    });
+  }
+
+  // Theme toggle
+  document.getElementById("themeToggle").addEventListener("click", toggleTheme);
+
+  // Quick search across catalog
+  const searchInput = document.getElementById("nodeSearch");
+  const searchResults = document.getElementById("searchResults");
+
+  function updateSearch() {
+    const q = searchInput.value.trim().toLowerCase();
+    searchResults.textContent = "";
+    if (!q) {
+      searchResults.classList.remove("open");
+      return;
+    }
+    const entries = Object.values(CATALOG).filter(function (item) {
+      const blob = [
+        item.title,
+        item.kind,
+        item.summary,
+        (item.paths || []).join(" "),
+        (item.exports || []).join(" "),
+        (item.env || []).join(" ")
+      ].join(" ").toLowerCase();
+      return blob.includes(q);
+    });
+
+    if (entries.length === 0) {
+      const empty = createEl("div", "search-item");
+      empty.appendChild(createEl("div", "search-item-meta", "No matching component or env var"));
+      searchResults.appendChild(empty);
+      searchResults.classList.add("open");
+      return;
+    }
+
+    for (const item of entries.slice(0, 10)) {
+      const btn = createEl("button", "search-item");
+      btn.type = "button";
+      btn.appendChild(createEl("div", "search-item-title", item.title));
+      btn.appendChild(createEl("div", "search-item-meta", item.kind + " · " + item.summary.slice(0, 62)));
+      btn.addEventListener("click", function () {
+        focusNode(item.id, true);
+        searchInput.value = "";
+        searchResults.classList.remove("open");
+      });
+      searchResults.appendChild(btn);
+    }
+    searchResults.classList.add("open");
+  }
+
+  searchInput.addEventListener("input", updateSearch);
+  searchInput.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape") {
+      searchInput.value = "";
+      searchResults.classList.remove("open");
+      searchInput.blur();
+    }
+  });
+  document.addEventListener("click", function (ev) {
+    if (!ev.target.closest(".search-wrap")) {
+      searchResults.classList.remove("open");
+    }
+  });
+
+  // Global keyboard shortcuts
+  document.addEventListener("keydown", function (ev) {
+    const tag = document.activeElement ? document.activeElement.tagName : "";
+    if (tag === "INPUT" || tag === "TEXTAREA") {
+      return;
+    }
+    if (ev.key === "1") {
+      setView("system");
+    } else if (ev.key === "2") {
+      setView("boundaries");
+    } else if (ev.key === "3") {
+      setView("packaging");
+    } else if (ev.key === "t" || ev.key === "T") {
+      toggleTheme();
+    } else if (ev.key === "/") {
+      ev.preventDefault();
+      searchInput.focus();
+    } else if (ev.key === "Escape") {
+      focusActive = false;
+      setFilter("all");
+      for (const node of systemNodes) {
+        node.classList.remove("dimmed");
+      }
+      for (const edge of systemEdges) {
+        edge.classList.remove("dimmed", "highlighted");
+      }
+    }
+  });
+
+  // Initial render
+  renderSimulation();
+  renderSizeBars(sizeMode);
+  renderInspector(selectedId);
+})();
+</script>
+</body>
+</html>
