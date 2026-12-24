@@ -186,6 +186,30 @@ QVariantMap StoryWorkspace::scriptTextDrafts() const {
     }
     return values;
 }
+QStringList StoryWorkspace::orphanScriptDraftIds() const {
+    if (m_scriptTextDrafts.isEmpty()) { return {}; }
+    QSet<QString> lineIds;
+    const auto active = m_service ? m_serviceResource : (m_drafts.contains(key()) ? m_drafts.value(key()).edited : current());
+    for (const auto& section : active.value(u"document").toObject().value(u"sections").toArray()) {
+        for (const auto& item : section.toObject().value(u"lines").toArray()) {
+            const auto id = item.toObject().value(u"id").toString();
+            if (!id.isEmpty()) { lineIds.insert(id); }
+        }
+    }
+    QStringList orphans;
+    for (auto it = m_scriptTextDrafts.cbegin(); it != m_scriptTextDrafts.cend(); ++it) {
+        if (!lineIds.contains(it.key())) { orphans.append(it.key()); }
+    }
+    orphans.sort();
+    return orphans;
+}
+bool StoryWorkspace::hasScriptTextDraft(const QString& lineId) const {
+    return m_scriptTextDrafts.contains(lineId);
+}
+QString StoryWorkspace::scriptTextDraft(const QString& lineId) const {
+    const auto it = m_scriptTextDrafts.constFind(lineId);
+    return it == m_scriptTextDrafts.cend() ? QString{} : it->text;
+}
 void StoryWorkspace::stageScriptText(const QString& lineId, const QString& text) {
     if (!m_service) { return; }
     const auto current = scriptLineText(m_serviceResource, lineId);
@@ -196,6 +220,7 @@ void StoryWorkspace::stageScriptText(const QString& lineId, const QString& text)
     } else {
         existing->text = text;
     }
+    ++m_scriptTextDraftRevision;
     emit changed();
 }
 bool StoryWorkspace::submitScriptText(const QString& lineId) {
@@ -216,7 +241,10 @@ bool StoryWorkspace::submitScriptText(const QString& lineId) {
         });
 }
 void StoryWorkspace::discardScriptText(const QString& lineId) {
-    if (m_scriptTextDrafts.remove(lineId)) { emit changed(); }
+    if (m_scriptTextDrafts.remove(lineId)) {
+        ++m_scriptTextDraftRevision;
+        emit changed();
+    }
 }
 bool StoryWorkspace::serviceAvailable() const { return m_service && m_service->ready(); }
 bool StoryWorkspace::serviceCanEdit() const {

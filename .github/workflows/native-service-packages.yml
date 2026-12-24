@@ -116,7 +116,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     # An empty image runs the job on the runner itself (macOS, Windows).
     container: ${{ matrix.image }}
-    timeout-minutes: 90
+    timeout-minutes: 180
     defaults:
       run:
         shell: bash
@@ -301,6 +301,7 @@ jobs:
           # invokes MSVC link.exe.
           /c/msys64/usr/bin/pacman.exe -Sy --noconfirm --needed make diffutils
           NT_JOBS="$(nproc)" \
+            MAKE=/c/msys64/usr/bin/make \
             FFMPEG_VCPKG_ROOT="$vcpkg_root" \
             PKG_CONFIG_PATH="$(cygpath -w "$vcpkg_root/lib/pkgconfig")" \
             PATH="/c/Program Files/NASM:$PATH:/c/msys64/usr/bin" \
@@ -328,7 +329,7 @@ jobs:
         run: npm ci --ignore-scripts
 
       - name: Build native-runtime host packages
-        run: npx turbo run build --filter=@nodetool-ai/native-runtime --filter=@nodetool-ai/service-runtime
+        run: npx turbo run build --filter=@nodetool-ai/native-runtime --filter=@nodetool-ai/service-runtime --filter=@nodetool-ai/gpu
 
       - name: Build, stage, and verify native-runtime bundle
         env:

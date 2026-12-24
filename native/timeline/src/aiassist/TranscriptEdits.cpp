@@ -476,8 +476,8 @@ EditResult applyTranscription(const schema::Root& root, const QJsonObject& paylo
     const auto at = doc.clipIndex(id);
     if (!at) { return {}; }
     auto clip = doc.clipAt(*at);
-    if (payload.contains(u"expectedClip") && clip.toJson() != payload.value(u"expectedClip").toObject()) {
-        return {}; // json-boundary: compare the async request's observed clip.
+    if (payload.contains(u"expectedClip") && clip.toJson() != payload.value(u"expectedClip").toObject()) { // json-boundary: compare the async request's observed clip.
+        return {};
     }
     nt::edit::setClipCaption(clip, schema::ClipCaption().withWords(std::move(words)));
     nt::edit::ClipChanges changes(doc);

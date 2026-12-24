@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -20,8 +22,6 @@ Ui.Surface {
     }
     readonly property var resource: editor.workspace.resource || ({})
     readonly property var rows: resource.document && resource.document.sections ? ScriptLines.rows(resource) : []
-    readonly property var orphanDraftIds: Object.keys(workspace.scriptTextDrafts).filter(
-        id => !rows.some(row => row.kind === "line" && row.id === id))
     StoryWorkspace { id: drafts; objectName: "scriptDrafts"; controller: editor.suppliedWorkspace ? null : editor.controller }
     ColumnLayout {
         anchors.fill: parent
@@ -48,7 +48,7 @@ Ui.Surface {
                 variant: Ui.EditorButton.Primary
                 visible: !editor.workspace.serviceMode || editor.workspace.projectSaveEnabled
                 enabled: editor.workspace.dirty && !editor.controller.busy && (!editor.workspace.serviceMode ||
-                    (editor.workspace.serviceCanEdit && Object.keys(editor.workspace.scriptTextDrafts).length === 0))
+                    (editor.workspace.serviceCanEdit && !editor.workspace.hasScriptTextDrafts))
                 onClicked: editor.workspace.save()
             }
             Ui.EditorButton {
@@ -100,7 +100,10 @@ Ui.Surface {
                 required property var modelData
                 width: lines.width
                 spacing: Ui.Metrics.xs
-                readonly property bool hasSharedDraft: editor.workspace.serviceMode && editor.workspace.scriptTextDrafts[modelData.id] !== undefined
+                readonly property bool hasSharedDraft: editor.workspace.serviceMode
+                    && row.modelData.kind === "line"
+                    && editor.workspace.scriptTextDraftRevision >= 0
+                    && editor.workspace.hasScriptTextDraft(row.modelData.id || "")
                 Ui.Text {
                     visible: row.modelData.kind === "section" || !!row.modelData.showSpeaker
                     text: row.modelData.kind === "section" ? row.modelData.title : row.modelData.speakerName
@@ -109,8 +112,10 @@ Ui.Surface {
                 }
                 Ui.TextArea {
                     visible: row.modelData.kind === "line"
-                    width: parent.width
-                    value: row.hasSharedDraft ? editor.workspace.scriptTextDrafts[row.modelData.id] : row.modelData.text || ""
+                    width: row.width
+                    value: row.hasSharedDraft
+                        ? (editor.workspace.scriptTextDraftRevision >= 0 ? editor.workspace.scriptTextDraft(row.modelData.id || "") : "")
+                        : (row.modelData.text || "")
                     accessibleName: "Line text"
                     enabled: editor.workspace.serviceMode ? editor.workspace.serviceCanEdit || editing : !editor.controller.busy
                     onValuePreviewed: next => {
@@ -137,7 +142,7 @@ Ui.Surface {
             }
         }
         Repeater {
-            model: editor.orphanDraftIds
+            model: editor.workspace.orphanScriptDraftIds
             delegate: RowLayout {
                 id: orphan
                 required property string modelData
@@ -146,7 +151,8 @@ Ui.Surface {
                     Layout.fillWidth: true
                     readOnly: true
                     accessibleName: "Draft text from a removed line"
-                    value: editor.workspace.scriptTextDrafts[orphan.modelData] || ""
+                    value: editor.workspace.scriptTextDraftRevision >= 0
+                        ? editor.workspace.scriptTextDraft(orphan.modelData) : ""
                 }
                 Ui.EditorButton {
                     text: "Discard line draft"

@@ -2786,7 +2786,7 @@ private slots:
         } else if (editName == "splitClipAtTime") {
             QCOMPARE(payload.value("atMs"), QJsonValue(1900));
         } else if (editName == "nudge") {
-            QCOMPARE(payload.value("deltaMs"), QJsonValue(33));
+            QCOMPARE(payload.value("frames"), QJsonValue(1));
         } else if (editName.contains("Trim") || editName.startsWith("trim") || editName == "rollClipEdge" ||
                    editName == "moveClip" || editName == "moveSelectedClips" || editName == "slideClip") {
             QCOMPARE(payload.value("deltaMs"), QJsonValue(part == "start" && editName != "rollClipEdge" ? -300 : 300));

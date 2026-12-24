@@ -31,7 +31,9 @@ class StoryWorkspace : public QObject {
     Q_PROPERTY(bool serviceMode READ serviceMode NOTIFY changed)
     Q_PROPERTY(bool serviceAvailable READ serviceAvailable NOTIFY changed)
     Q_PROPERTY(bool serviceCanEdit READ serviceCanEdit NOTIFY changed)
-    Q_PROPERTY(QVariantMap scriptTextDrafts READ scriptTextDrafts NOTIFY changed)
+    Q_PROPERTY(bool hasScriptTextDrafts READ hasScriptTextDrafts NOTIFY changed)
+    Q_PROPERTY(QStringList orphanScriptDraftIds READ orphanScriptDraftIds NOTIFY changed)
+    Q_PROPERTY(int scriptTextDraftRevision READ scriptTextDraftRevision NOTIFY changed)
     Q_PROPERTY(bool serviceEditsRetained READ serviceEditsRetained NOTIFY changed)
     Q_PROPERTY(bool projectSaveEnabled READ projectSaveEnabled NOTIFY changed)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY changed)
@@ -52,6 +54,11 @@ public:
     Q_INVOKABLE bool reconnectDocumentService();
     Q_INVOKABLE bool editScript(const QString& operation, const QJsonObject& payload);
     QVariantMap scriptTextDrafts() const;
+    bool hasScriptTextDrafts() const { return !m_scriptTextDrafts.isEmpty(); }
+    QStringList orphanScriptDraftIds() const;
+    int scriptTextDraftRevision() const { return m_scriptTextDraftRevision; }
+    Q_INVOKABLE bool hasScriptTextDraft(const QString& lineId) const;
+    Q_INVOKABLE QString scriptTextDraft(const QString& lineId) const;
     Q_INVOKABLE void stageScriptText(const QString& lineId, const QString& text);
     Q_INVOKABLE bool submitScriptText(const QString& lineId);
     Q_INVOKABLE void discardScriptText(const QString& lineId);
@@ -134,6 +141,7 @@ private:
     QHash<QString, Draft> m_drafts;
     struct ScriptTextDraft { QString base; QString text; };
     QHash<QString, ScriptTextDraft> m_scriptTextDrafts;
+    int m_scriptTextDraftRevision = 0;
     struct JsonDraft { QString text; QString error; };
     QHash<QString, QHash<QString, JsonDraft>> m_jsonDrafts;
     QString m_submitting;
