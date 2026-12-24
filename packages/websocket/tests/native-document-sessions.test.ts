@@ -1866,6 +1866,142 @@ process.on("SIGTERM", () => server.close(() => process.exit(0)));
     }
   });
 
+  it("OPUS-4: closeAll() completes within the bounded temp-dir cleanup timeout when a child never confirms exit", async () => {
+    vi.resetModules();
+    const sessionRoot = makeTempDir("nt-ws-opus4-");
+    const warnCalls: Array<{ msg: string; meta: unknown }> = [];
+    let confirmExit!: () => void;
+    const exitConfirmed = new Promise<void>((resolve) => {
+      confirmExit = resolve;
+    });
+
+    try {
+      vi.doMock("@nodetool-ai/config", async (importOriginal) => {
+        const actual = await importOriginal<typeof import("@nodetool-ai/config")>();
+        return {
+          ...actual,
+          createLogger: (name: string) => {
+            const inner = actual.createLogger(name);
+            return {
+              ...inner,
+              warn: (msg: string, meta?: unknown) => {
+                warnCalls.push({ msg, meta });
+              }
+            };
+          }
+        };
+      });
+      vi.doMock("@nodetool-ai/document-services/native-session", () => ({
+        probeNativeDocumentService: () => ({
+          available: true,
+          binaryPath: process.execPath,
+          reason: "available"
+        }),
+        openNativeDocumentSession: async ({ kind }: { kind: DocumentServiceKind }) =>
+          ({
+            available: true,
+            binaryPath: process.execPath,
+            kind,
+            endpoint: {
+              service: "nodetool-document-service",
+              protocolVersion: 2,
+              kind,
+              port: 12355,
+              token: "tok",
+              persistent: true
+            },
+            handle: {} as ActiveNativeDocumentSession["handle"],
+            subscribe: async () => {
+              throw new Error("unused");
+            },
+            saveToProject: async () => {
+              throw new Error("unused");
+            },
+            async release() {
+              throw Object.assign(new Error("release failed (child termination unconfirmed)"), {
+                terminationUnconfirmed: true as const,
+                exitConfirmed
+              });
+            }
+          }) satisfies ActiveNativeDocumentSession,
+        openNativeAssetDraft: async () => ({
+          active: false,
+          reason: "no_daemon",
+          get protected() {
+            return false;
+          },
+          async update() {},
+          async release() {}
+        })
+      }));
+
+      const freshMod = await import("../src/lib/native-document-sessions.js");
+      const freshModels = await import("@nodetool-ai/models");
+      freshModels.initTestDb();
+      const seq = await freshModels.TimelineSequence.create<TimelineSequence>({
+        user_id: "u1",
+        project_id: "default",
+        name: "Hung Child Cleanup",
+        document: JSON.stringify({ tracks: [], clips: [], markers: [] })
+      });
+
+      const manager = freshMod.createNativeDocumentSessionManager({
+        binary: process.execPath,
+        sessionRootDir: sessionRoot
+      });
+
+      const opened = await manager.open({
+        userId: "u1",
+        kind: "timeline",
+        documentId: seq.id
+      });
+      expect(opened.mode).toBe("native");
+      if (opened.mode !== "native") return;
+
+      const stagingEntries = readdirSync(sessionRoot);
+      expect(stagingEntries).toHaveLength(1);
+      const sessionTempDir = join(sessionRoot, stagingEntries[0]!);
+
+      // Child never confirms exit during shutdown; closeAll() must finish within the bounded wait.
+      const startedAt = Date.now();
+      await Promise.race([
+        manager.closeAll({ drainSaves: false, tempDirCleanupTimeoutMs: 50 }),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error("closeAll() hung on unconfirmed temp-dir cleanup")), 1_000)
+        )
+      ]);
+      expect(Date.now() - startedAt).toBeLessThan(1_000);
+
+      // Staging dir stays intact while exit is unconfirmed and the timeout warning records it.
+      expect(existsSync(sessionTempDir)).toBe(true);
+      expect(manager.activeCount).toBe(1);
+      expect(
+        warnCalls.some(
+          (w) =>
+            /timed out waiting for deferred temporary document session directory cleanups/i.test(w.msg) &&
+            typeof w.meta === "object" &&
+            w.meta !== null &&
+            (w.meta as { pendingCount?: number }).pendingCount === 1 &&
+            (w.meta as { timeoutMs?: number }).timeoutMs === 50 &&
+            Array.isArray((w.meta as { tempDirs?: unknown }).tempDirs) &&
+            ((w.meta as { tempDirs: string[] }).tempDirs).includes(sessionTempDir)
+        )
+      ).toBe(true);
+
+      // Once the child later confirms exit, the deferred cleanup still finishes cleanly.
+      confirmExit();
+      await new Promise((r) => setTimeout(r, 25));
+      expect(existsSync(sessionTempDir)).toBe(false);
+      expect(readdirSync(sessionRoot)).toEqual([]);
+      expect(manager.activeCount).toBe(0);
+    } finally {
+      confirmExit();
+      vi.doUnmock("@nodetool-ai/config");
+      vi.doUnmock("@nodetool-ai/document-services/native-session");
+      vi.resetModules();
+    }
+  });
+
   describe.skipIf(!HAS_LOCAL_BINARY)("with native timeline-document-service binary", () => {
     it("opens, isolates per-user sessions, tracks daemon drafts, commits saves, and cleans up temp files", async () => {
       const seq = await TimelineSequence.create<TimelineSequence>({
