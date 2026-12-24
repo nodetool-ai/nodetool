@@ -34,8 +34,15 @@ const mediaRef = z
   })
   .passthrough();
 
+// Mirrors `ClipComposition` in `clip-edits.ts`: what a composed clip was built from.
+export const clipComposition = z.object({
+  base_asset_id: z.string().min(1),
+  edit_ids: z.array(z.string().min(1))
+});
+
 // Mirrors `ClipVersion`: a rendered clip that can say which take it came from.
 const clipVersionRef = mediaRef.extend({
+  composed_from: clipComposition.optional(),
   take: z
     .object({
       id: z.string(),
@@ -901,44 +908,109 @@ export type InstallExampleStoryboardInput = z.infer<
   typeof installExampleStoryboardInput
 >;
 
+/** Practical upper bound (seconds) on clip-edit media processing procedures. */
+export const CLIP_EDIT_MAX_DURATION_SECONDS = 300;
+
+/** Tolerance (seconds) for floating-point slice/range edge comparisons. */
+const CLIP_EDIT_WINDOW_EPSILON_SECONDS = 0.001;
+
 /** A range edit's video as `composeClip` takes it. */
-export const composeClipInput = z.object({
-  storyboardId: z.string().min(1),
-  baseAssetId: z.string().min(1),
-  /** `clipEditSegments` of the base clip and the kept edits. */
-  segments: z
-    .array(
-      z.object({
-        asset_id: z.string().min(1),
-        in_seconds: z.number().min(0),
-        duration_seconds: z.number().positive(),
-        edit_id: z.string().nullable()
-      })
-    )
-    .min(1)
-    .max(200),
-  /** The video of every edit the segments name, with its range's length. */
-  results: z
-    .array(
-      z.object({
-        asset_id: z.string().min(1),
-        range_seconds: z.number().positive()
-      })
-    )
-    .max(100)
-});
+export const composeClipInput = z
+  .object({
+    storyboardId: z.string().min(1),
+    baseAssetId: z.string().min(1),
+    /** `clipEditSegments` of the base clip and the kept edits. */
+    segments: z
+      .array(
+        z
+          .object({
+            asset_id: z.string().min(1),
+            in_seconds: z.number().min(0).max(CLIP_EDIT_MAX_DURATION_SECONDS),
+            duration_seconds: z
+              .number()
+              .positive()
+              .max(CLIP_EDIT_MAX_DURATION_SECONDS),
+            edit_id: z.string().nullable()
+          })
+          .refine(
+            (segment) =>
+              segment.in_seconds + segment.duration_seconds <=
+              CLIP_EDIT_MAX_DURATION_SECONDS,
+            {
+              message: `Segment window exceeds maximum duration of ${CLIP_EDIT_MAX_DURATION_SECONDS} seconds.`
+            }
+          )
+      )
+      .min(1)
+      .max(200),
+    /** The video of every edit the segments name, with its range's length. */
+    results: z
+      .array(
+        z.object({
+          asset_id: z.string().min(1),
+          range_seconds: z
+            .number()
+            .positive()
+            .max(CLIP_EDIT_MAX_DURATION_SECONDS)
+        })
+      )
+      .max(100)
+  })
+  .superRefine((input, context) => {
+    const total = input.segments.reduce(
+      (sum, segment) => sum + segment.duration_seconds,
+      0
+    );
+    if (total > CLIP_EDIT_MAX_DURATION_SECONDS) {
+      context.addIssue({
+        code: "custom",
+        path: ["segments"],
+        message: `Total composed duration exceeds maximum of ${CLIP_EDIT_MAX_DURATION_SECONDS} seconds.`
+      });
+    }
+    const ranges = new Map(
+      input.results.map((result) => [result.asset_id, result.range_seconds])
+    );
+    input.segments.forEach((segment, index) => {
+      if (!segment.edit_id) {
+        return;
+      }
+      const range = ranges.get(segment.asset_id);
+      if (
+        range !== undefined &&
+        (segment.in_seconds >= range ||
+          segment.in_seconds + segment.duration_seconds > range + 0.01)
+      ) {
+        context.addIssue({
+          code: "custom",
+          path: ["segments", index],
+          message: "Edit segment window exceeds its result range."
+        });
+      }
+    });
+  });
 export type ComposeClipInput = z.infer<typeof composeClipInput>;
 
-export const fitClipEditInput = z.object({
-  storyboardId: z.string().min(1),
-  /** The video the model returned. */
-  assetId: z.string().min(1),
-  /** How long the slice sent to the model was. */
-  sliceSeconds: z.number().positive(),
-  /** Where the edited range starts inside the slice. */
-  offsetSeconds: z.number().min(0),
-  durationSeconds: z.number().positive()
-});
+export const fitClipEditInput = z
+  .object({
+    storyboardId: z.string().min(1),
+    /** The video the model returned. */
+    assetId: z.string().min(1),
+    /** How long the slice sent to the model was. */
+    sliceSeconds: z.number().positive().max(CLIP_EDIT_MAX_DURATION_SECONDS),
+    /** Where the edited range starts inside the slice. */
+    offsetSeconds: z.number().min(0).max(CLIP_EDIT_MAX_DURATION_SECONDS),
+    durationSeconds: z.number().positive().max(CLIP_EDIT_MAX_DURATION_SECONDS)
+  })
+  .refine(
+    (input) =>
+      input.offsetSeconds + input.durationSeconds <=
+      input.sliceSeconds + CLIP_EDIT_WINDOW_EPSILON_SECONDS,
+    {
+      path: ["durationSeconds"],
+      message: "The range does not lie inside the slice."
+    }
+  );
 export type FitClipEditInput = z.infer<typeof fitClipEditInput>;
 
 export const clipMediaOutput = z.object({
