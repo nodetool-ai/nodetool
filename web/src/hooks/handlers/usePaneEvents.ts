@@ -46,6 +46,7 @@ export function usePaneEvents({ pendingNodeType, placementLabel: _placementLabel
 
   const handleDoubleClick = useCallback(
     (e: React.MouseEvent) => {
+      // SAFETY: a pane double-click targets a DOM element, so classList exists.
       const clickedElement = e.target as HTMLElement;
       if (clickedElement.classList.contains("react-flow__pane")) {
         if (isMenuOpen) {

@@ -122,6 +122,7 @@ export function useFileDrop(props: FileDropProps): FileDropResult {
           return;
         }
         props.onChangeAsset?.(asset);
+        // SAFETY: acceptsAsset only returns assets that carry a download URL.
         props.onChange?.(asset.get_url as string);
         return;
       }

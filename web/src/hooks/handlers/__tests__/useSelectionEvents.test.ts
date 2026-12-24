@@ -418,10 +418,10 @@ describe("useSelectionEvents", () => {
         })
       );
 
-      const event = {} as ReactMouseEvent;
+      const event = stub<ReactMouseEvent>({});
       const nodes: Node<NodeData>[] = [
-        { id: "node-1", position: { x: 0, y: 0 }, data: {} as NodeData },
-        { id: "node-2", position: { x: 0, y: 0 }, data: {} as NodeData }
+        { id: "node-1", position: { x: 0, y: 0 }, data: stub<NodeData>({}) },
+        { id: "node-2", position: { x: 0, y: 0 }, data: stub<NodeData>({}) }
       ];
 
       result.current.handleSelectionDragStart(event, nodes);
@@ -443,9 +443,9 @@ describe("useSelectionEvents", () => {
         })
       );
 
-      const event = {} as ReactMouseEvent;
+      const event = stub<ReactMouseEvent>({});
       const nodes: Node<NodeData>[] = [
-        { id: "node-1", position: { x: 0, y: 0 }, data: {} as NodeData }
+        { id: "node-1", position: { x: 0, y: 0 }, data: stub<NodeData>({}) }
       ];
 
       result.current.handleSelectionDragStop(event, nodes);

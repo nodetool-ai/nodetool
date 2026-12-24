@@ -1,5 +1,5 @@
 import { renderHook, act } from "@testing-library/react";
-import { asMock } from "../../../test-utils/doubles";
+import { asMock, stub } from "../../../test-utils/doubles";
 import type { Node } from "@xyflow/react";
 import { useCopyPaste } from "../useCopyPaste";
 import { useNodeStoreRef } from "../../../contexts/NodeContext";
@@ -26,13 +26,13 @@ const makeNode = (
   id: string,
   overrides: Partial<Node<NodeData>> = {}
 ): Node<NodeData> =>
-  ({
+  stub<Node<NodeData>>({
     id,
     type: "test",
     position: { x: 0, y: 0 },
     data: { properties: {}, dynamic_properties: {}, workflow_id: "w1" },
     ...overrides
-  }) as Node<NodeData>;
+  });
 
 describe("useCopyPaste handleCut", () => {
   const deleteNodes = jest.fn();
@@ -93,9 +93,9 @@ describe("useCopyPaste handleCut", () => {
     });
 
     expect(deleteNodes).toHaveBeenCalledWith(["group-1", "child-1"]);
-    const copied = JSON.parse(
+    const copied: { nodes: Node<NodeData>[] } = JSON.parse(
       jest.mocked(navigator.clipboard.writeText).mock.calls[0][0]
-    ) as { nodes: Node<NodeData>[] };
+    );
     expect(copied.nodes.map((node) => node.id)).toEqual(["group-1", "child-1"]);
     // deleteNodes, not a raw setNodes/setEdges filter, so the cut is one
     // undo step and clears the nodes' errors.

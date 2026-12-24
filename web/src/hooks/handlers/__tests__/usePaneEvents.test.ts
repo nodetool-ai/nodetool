@@ -63,9 +63,9 @@ jest.mock("../../../stores/NodeMenuStore", () => {
 
 describe("usePaneEvents", () => {
   const mockScreenToFlowPosition = jest.fn().mockReturnValue({ x: 100, y: 200 });
-  const mockReactFlowInstance = {
+  const mockReactFlowInstance = stub<ReturnType<typeof useReactFlow>>({
     screenToFlowPosition: mockScreenToFlowPosition
-  };
+  });
 
   const mockedUseNodePlacementStore = asMock(useNodePlacementStore);
   const mockedUseContextMenu = asMock(useContextMenu);
@@ -111,7 +111,7 @@ describe("usePaneEvents", () => {
       usePaneEvents({
         pendingNodeType: null,
         placementLabel: null,
-        reactFlowInstance: mockReactFlowInstance as any
+        reactFlowInstance: mockReactFlowInstance
       })
     );
     expect(result.current.handleDoubleClick).toBeDefined();
@@ -126,7 +126,7 @@ describe("usePaneEvents", () => {
         usePaneEvents({
           pendingNodeType: null,
           placementLabel: null,
-          reactFlowInstance: mockReactFlowInstance as any
+          reactFlowInstance: mockReactFlowInstance
         })
       );
 
@@ -147,7 +147,7 @@ describe("usePaneEvents", () => {
         usePaneEvents({
           pendingNodeType: null,
           placementLabel: null,
-          reactFlowInstance: mockReactFlowInstance as any
+          reactFlowInstance: mockReactFlowInstance
         })
       );
 
@@ -168,7 +168,7 @@ describe("usePaneEvents", () => {
         usePaneEvents({
           pendingNodeType: null,
           placementLabel: null,
-          reactFlowInstance: mockReactFlowInstance as any
+          reactFlowInstance: mockReactFlowInstance
         })
       );
 
@@ -191,7 +191,7 @@ describe("usePaneEvents", () => {
         usePaneEvents({
           pendingNodeType: "nodetool.test.Node",
           placementLabel: "Test Node",
-          reactFlowInstance: mockReactFlowInstance as any
+          reactFlowInstance: mockReactFlowInstance
         })
       );
 
@@ -218,7 +218,7 @@ describe("usePaneEvents", () => {
         usePaneEvents({
           pendingNodeType: "nodetool.test.MissingNode",
           placementLabel: "Missing Node",
-          reactFlowInstance: mockReactFlowInstance as any
+          reactFlowInstance: mockReactFlowInstance
         })
       );
 
@@ -244,7 +244,7 @@ describe("usePaneEvents", () => {
         usePaneEvents({
           pendingNodeType: null,
           placementLabel: null,
-          reactFlowInstance: mockReactFlowInstance as any
+          reactFlowInstance: mockReactFlowInstance
         })
       );
 
@@ -267,16 +267,16 @@ describe("usePaneEvents", () => {
         usePaneEvents({
           pendingNodeType: null,
           placementLabel: null,
-          reactFlowInstance: mockReactFlowInstance as any
+          reactFlowInstance: mockReactFlowInstance
         })
       );
 
-      const mockEvent = {
+      const mockEvent = stub<ReactMouseEvent>({
         preventDefault: jest.fn(),
         stopPropagation: jest.fn(),
         clientX: 300,
         clientY: 400
-      } as any;
+      });
 
       result.current.handlePaneContextMenu(mockEvent);
 

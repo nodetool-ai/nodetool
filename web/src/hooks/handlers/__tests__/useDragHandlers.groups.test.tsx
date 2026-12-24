@@ -6,7 +6,7 @@ import { GROUP_NODE_TYPE } from "../../../constants/nodeTypes";
 import { createNodeStore } from "../../../stores/NodeStore";
 import { useKeyPressedStore } from "../../../stores/KeyPressedStore";
 import type { NodeData } from "../../../stores/NodeData";
-import { asMock } from "../../../test-utils/doubles";
+import { asMock, stub } from "../../../test-utils/doubles";
 import useDragHandlers from "../useDragHandlers";
 
 const makeNode = (id: string, parentId?: string): Node<NodeData> => ({
@@ -36,7 +36,12 @@ describe("group drag modifiers", () => {
     });
     const event = new MouseEvent("mousemove", { altKey: true, clientX: 120, clientY: 230 });
     // Selection callbacks receive the React wrapper around the same mouse event.
-    const selectionEvent = event as unknown as React.MouseEvent;
+    const selectionEvent = stub<React.MouseEvent>({
+      nativeEvent: event,
+      altKey: event.altKey,
+      clientX: event.clientX,
+      clientY: event.clientY
+    });
     const child = (): Node<NodeData> => store.getState().nodes[1];
     act(() => {
       if (kind === "node") {
