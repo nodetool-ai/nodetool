@@ -18,6 +18,12 @@ import {
   packetTimes,
   probeMedia
 } from "../src/media/index.js";
+import {
+  resolveAudioEncoder,
+  resolveVideoEncoder,
+  runFfmpeg,
+  videoEncoderCliArgs
+} from "../src/media/ffmpeg.js";
 import { generateMedia } from "../src/media/testing.js";
 
 const FPS = 24;
@@ -108,6 +114,78 @@ const kept = (
   result_asset_id: asset,
   created_by: "user"
 });
+
+async function makeHeldFinalFrameVfrClip(name: string): Promise<Uint8Array> {
+  // 2 s of red VFR frames (30 fps lattice dropping 1 of every 5 frames, keeping
+  // frame 59 so segment 1 ends at 2.0 s) followed by 1 green frame held for 3 s
+  // (video track ends at 5.0 s), paired with 5 s of AAC audio.
+  const seg1 = path.join(dir, `${name}-seg1.mp4`);
+  const seg2 = path.join(dir, `${name}-seg2.mp4`);
+  const listFile = path.join(dir, `${name}-concat.txt`);
+  const outPath = path.join(dir, name);
+  const videoEncoder = await resolveVideoEncoder("libx264", undefined);
+  const audioCodec = await resolveAudioEncoder("aac");
+
+  await runFfmpeg([
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-y",
+    "-f",
+    "lavfi",
+    "-i",
+    "color=c=red:size=128x72:rate=30:duration=2",
+    "-fps_mode",
+    "passthrough",
+    "-vf",
+    "select='not(eq(mod(n\\,5)\\,2))'",
+    "-video_track_timescale",
+    "30000",
+    ...videoEncoderCliArgs(videoEncoder, "yuv420p"),
+    seg1
+  ]);
+  await runFfmpeg([
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-y",
+    "-f",
+    "lavfi",
+    "-i",
+    "color=c=green:size=128x72:rate=1/3:duration=3",
+    "-video_track_timescale",
+    "30000",
+    ...videoEncoderCliArgs(videoEncoder, "yuv420p"),
+    seg2
+  ]);
+  await writeFile(listFile, `file '${seg1}'\nfile '${seg2}'\n`);
+  await runFfmpeg([
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-y",
+    "-f",
+    "concat",
+    "-safe",
+    "0",
+    "-i",
+    listFile,
+    "-f",
+    "lavfi",
+    "-i",
+    "sine=frequency=440:duration=5",
+    "-map",
+    "0:v:0",
+    "-c:v",
+    "copy",
+    "-map",
+    "1:a:0",
+    "-c:a",
+    audioCodec,
+    outPath
+  ]);
+  return new Uint8Array(await readFile(outPath));
+}
 
 describe("composeClipEdits", () => {
   it("changes the picture only inside the range and keeps the sound", async () => {
@@ -241,6 +319,72 @@ describe("composeClipEdits", () => {
     );
   });
 
+  it("preserves a VFR clip with audio whose final frame is intentionally held", async () => {
+    const heldBase = await makeHeldFinalFrameVfrClip("vfr-held-base.mp4");
+    const heldProbe = await probeMedia(heldBase, { frameRatePackets: Infinity });
+    const heldTimes = await packetTimes(heldBase);
+    expect(heldProbe.video?.constantFrameRate).toBe(false);
+    expect(heldProbe.audio).not.toBeNull();
+    expect(heldTimes?.length).toBe(49);
+
+    const blueEdit = await make(
+      "blue-held-edit.mp4",
+      "color=c=blue:size=128x72:rate=24:duration=1"
+    );
+    const segments = clipEditSegments("base", 5, [
+      kept("held-edit", 3, 4, "blue-edit")
+    ]);
+    const out = await composeClipEdits({
+      base: heldBase,
+      segments,
+      results: new Map([["blue-edit", { bytes: blueEdit, rangeSeconds: 1 }]])
+    });
+
+    const outProbe = await probeMedia(out);
+    const outFps = outProbe.video?.nominalFps ?? outProbe.video?.averageFps ?? 0;
+    expect(Math.abs((outProbe.durationSec ?? 0) - 5)).toBeLessThanOrEqual(0.15);
+
+    const frameColors = await colors(out);
+    const total = frameColors.length;
+    expect(Math.abs(total - Math.round(5 * outFps))).toBeLessThanOrEqual(1);
+    const redEnd = Math.round(2 * outFps);
+    const blueStart = Math.round(3 * outFps);
+    const blueEnd = Math.round(4 * outFps);
+    expect(frameColors.slice(0, redEnd)).toBe("r".repeat(redEnd));
+    expect(frameColors.slice(redEnd, blueStart)).toBe(
+      "g".repeat(blueStart - redEnd)
+    );
+    expect(frameColors.slice(blueStart, blueEnd)).toBe(
+      "b".repeat(blueEnd - blueStart)
+    );
+    expect(frameColors.slice(blueEnd)).toBe("g".repeat(total - blueEnd));
+  });
+
+  it("ignores excess audio duration beyond the video track when measuring clip length", async () => {
+    const shortVideoLongAudio = await make(
+      "short-video-long-audio.mp4",
+      `color=c=blue:size=128x72:rate=${FPS}:duration=2`,
+      "sine=frequency=440:duration=5"
+    );
+    await expect(
+      composeClipEdits({
+        base: shortVideoLongAudio,
+        segments: clipEditSegments("base", 5, []),
+        results: new Map()
+      })
+    ).rejects.toThrow(/length/i);
+
+    const out = await composeClipEdits({
+      base: shortVideoLongAudio,
+      segments: clipEditSegments("base", 2, []),
+      results: new Map()
+    });
+    const outProbe = await probeMedia(out);
+    expect(Math.abs((outProbe.durationSec ?? 0) - 2)).toBeLessThanOrEqual(
+      1 / FPS
+    );
+  });
+
   it("rejects a base segment whose source window extends past probed base duration", async () => {
     await expect(
       composeClipEdits({
@@ -260,6 +404,32 @@ describe("composeClipEdits", () => {
         results: new Map([["green", { bytes: green, rangeSeconds: 0.5 }]])
       })
     ).rejects.toThrow(/source window|bounds|duration|media/i);
+  });
+
+  it("rejects a base segment ending past baseDuration even within total composition tolerance", async () => {
+    // base is 4.0 s; total covered duration 4.2 s is within LENGTH_TOLERANCE_SECONDS (0.25 s),
+    // yet the base segment asks for 0..4.2 s past the probed 4.0 s source media.
+    await expect(
+      composeClipEdits({
+        base,
+        segments: [
+          { asset_id: "base", in_seconds: 0, duration_seconds: 4.2, edit_id: null }
+        ],
+        results: new Map()
+      })
+    ).rejects.toThrow(/source window|probed media duration/i);
+
+    await expect(
+      composeClipEdits({
+        base,
+        segments: [
+          { asset_id: "base", in_seconds: 0, duration_seconds: 1, edit_id: null },
+          { asset_id: "red", in_seconds: 0, duration_seconds: 1, edit_id: "a" },
+          { asset_id: "base", in_seconds: 2, duration_seconds: 2.2, edit_id: null }
+        ],
+        results: new Map([["red", { bytes: red, rangeSeconds: 1 }]])
+      })
+    ).rejects.toThrow(/source window|probed media duration/i);
   });
 
   it("rejects an edit segment whose source window extends past its result range", async () => {
@@ -342,6 +512,25 @@ describe("fitClipEditResult", () => {
     expect(Math.abs((outProbe.durationSec ?? 0) - 1)).toBeLessThanOrEqual(0.05);
     const frameColors = await colors(out);
     expect(frameColors.length).toBeGreaterThanOrEqual(20);
+    expect(frameColors).toBe("g".repeat(frameColors.length));
+  });
+
+  it("retimes a VFR model answer with audio and an intentionally held final frame accurately", async () => {
+    // 5 s clip: red for 0..2 s (VFR), green final frame held for 2..5 s, with 5 s audio.
+    // Retiming to a 2.5 s slice (0.5x) maps red to 0..1 s and green to 1..2.5 s;
+    // cutting [1.5, 2.5] must yield all green frames.
+    const heldResult = await makeHeldFinalFrameVfrClip("vfr-held-fit.mp4");
+    const out = await fitClipEditResult({
+      result: heldResult,
+      sliceSeconds: 2.5,
+      offsetSeconds: 1.5,
+      durationSeconds: 1
+    });
+    const outProbe = await probeMedia(out);
+    expect(outProbe.audio).toBeNull();
+    expect(Math.abs((outProbe.durationSec ?? 0) - 1)).toBeLessThanOrEqual(0.1);
+    const frameColors = await colors(out);
+    expect(frameColors.length).toBeGreaterThanOrEqual(8);
     expect(frameColors).toBe("g".repeat(frameColors.length));
   });
 

@@ -12,7 +12,7 @@
 import { Buffer } from "node:buffer";
 import { realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute, relative, sep } from "node:path";
-import { AmbiguousResourceIdError, Asset, Project, moveTargetOf } from "@nodetool-ai/models";
+import { AmbiguousResourceIdError, Asset, Project } from "@nodetool-ai/models";
 import type { Asset as AssetModel } from "@nodetool-ai/models";
 import { createLogger } from "@nodetool-ai/config";
 import { searchAssets, type AssetSearchOptions } from "@nodetool-ai/search-services";
@@ -81,12 +81,12 @@ import {
   uploadDirectory,
   withLockedAssetRow,
   withProjectFolderLock,
+  type FolderLockHold,
   type ProjectAssetFileChange,
   type ProjectAssetRelinkSource
 } from "@nodetool-ai/asset-services/project-asset";
 import {
   ProjectFolderUnavailableError,
-  WORKSPACE_MOVE_KEYS,
   WORKSPACE_SERVER_KEYS,
   keepFingerprint,
   requireProjectAssetFile,
@@ -799,16 +799,14 @@ function removePendingUpload(
   });
 }
 
-/**
- * Whether the move of legacy asset bytes can still write the row of `asset`:
- * it has no file in a project folder yet, or the move that named one has not
- * finished. The move never touches an external asset.
- */
-function mayMoveIntoFolder(asset: AssetModel): boolean {
-  return (
-    !asset.external_path &&
-    (!asset.workspace_path || moveTargetOf(asset) !== null)
-  );
+/** Strictly advance `updated_at` past `previous` so same-ms saves still trip CAS. */
+function nextUpdatedAtAfter(previous: string): string {
+  const now = Date.now();
+  const previousMs = Date.parse(previous);
+  if (Number.isFinite(previousMs) && now <= previousMs) {
+    return new Date(previousMs + 1).toISOString();
+  }
+  return new Date(now).toISOString();
 }
 
 /** The bytes an update sends, or null when it sends none. */
@@ -832,13 +830,10 @@ async function applyUpdateFields(
   input: UpdateInput
 ): Promise<string | null> {
   const isExternal = Boolean(asset.external_path);
-  if (input.data != null) {
-    // New bytes are a new version: the compare-and-swap of a document
-    // editor's autosave and the versioned `get_url` both read `updated_at`.
-    const previous = Date.parse(asset.updated_at);
-    asset.updated_at = new Date(
-      Number.isFinite(previous) ? Math.max(Date.now(), previous + 1) : Date.now()
-    ).toISOString();
+  if (input.data != null || input.expected_updated_at !== undefined) {
+    // New bytes (or a CAS write) are a new version: the compare-and-swap of a
+    // document editor's autosave and the versioned `get_url` both read `updated_at`.
+    asset.updated_at = nextUpdatedAtAfter(asset.updated_at);
   }
   // The asset is a file in its project folder: a rename renames the
   // file and new data is written to it.
@@ -927,17 +922,44 @@ async function applyUpdateFields(
 /** Save `asset`, conditional on its metadata when the update asks for that. */
 async function saveUpdatedRow(
   asset: AssetModel,
-  input: UpdateInput
+  input: UpdateInput,
+  previousUpdatedAt: string
 ): Promise<void> {
-  if (input.expected_metadata === undefined) {
-    await asset.save();
-    return;
+  const nextUpdatedAt = nextUpdatedAtAfter(previousUpdatedAt);
+  // Asset.prototype.beforeSave() assigns `new Date().toISOString()`, which can
+  // repeat `previousUpdatedAt` when two writes land within the same ms. Keep
+  // the persisted timestamp strictly increasing so concurrent CAS checks always
+  // observe the write.
+  const hasBeforeSave = typeof asset.beforeSave === "function";
+  const hadOwnBeforeSave = Object.prototype.hasOwnProperty.call(
+    asset,
+    "beforeSave"
+  );
+  const previousBeforeSave = hadOwnBeforeSave ? asset.beforeSave : undefined;
+  if (hasBeforeSave) {
+    asset.beforeSave = () => {
+      asset.updated_at = nextUpdatedAt;
+    };
   }
-  if (!(await asset.saveIfMetadataMatches(input.expected_metadata))) {
-    throwApiError(
-      ApiErrorCode.ALREADY_EXISTS,
-      "Asset metadata changed. Reload it and try again."
-    );
+  try {
+    if (input.expected_metadata === undefined) {
+      await asset.save();
+      return;
+    }
+    if (!(await asset.saveIfMetadataMatches(input.expected_metadata))) {
+      throwApiError(
+        ApiErrorCode.ALREADY_EXISTS,
+        "Asset metadata changed. Reload it and try again."
+      );
+    }
+  } finally {
+    if (hasBeforeSave) {
+      if (hadOwnBeforeSave && previousBeforeSave) {
+        asset.beforeSave = previousBeforeSave;
+      } else {
+        Reflect.deleteProperty(asset, "beforeSave");
+      }
+    }
   }
 }
 
@@ -952,7 +974,9 @@ function assertUnchangedSince(
   if (expectedUpdatedAt !== undefined && asset.updated_at !== expectedUpdatedAt) {
     throwApiError(
       ApiErrorCode.ALREADY_EXISTS,
-      "Asset was modified since last read (optimistic concurrency conflict)"
+      "Asset was modified since last read (optimistic concurrency conflict)",
+      undefined,
+      { currentUpdatedAt: asset.updated_at }
     );
   }
 }
@@ -970,6 +994,7 @@ async function updateAssetWithoutFile(
   asset: AssetModel,
   input: UpdateInput
 ): Promise<Uint8Array | null> {
+  const previousUpdatedAt = asset.updated_at;
   await applyUpdateFields(userId, asset, input);
   const bytes = updateBytes(input);
   if (bytes) {
@@ -997,30 +1022,30 @@ async function updateAssetWithoutFile(
       throw error;
     }
   }
-  await saveUpdatedRow(asset, input);
+  await saveUpdatedRow(asset, input, previousUpdatedAt);
   return bytes;
 }
 
 /**
  * Update an asset that is a file in its project folder, or an external
- * asset. A rename renames the file, a move to a directory moves it, and new
- * bytes are written to it.
- *
- * A row on which a move of legacy bytes is still recorded is saved under the
- * project folder lock, with the move's record taken from the row as it is
- * then, so a record the move removed meanwhile does not come back.
+ * asset. Runs under the project folder lock (`hold`) against a fresh row read
+ * so optimistic concurrency (`expected_updated_at`), file replacement/rename/
+ * move, and DB persistence execute atomically. Returns the written bytes so
+ * thumbnail generation runs after the lock is released.
  */
 async function updateFolderAsset(
   userId: string,
   asset: AssetModel,
-  input: UpdateInput
-): Promise<AssetModel> {
+  input: UpdateInput,
+  hold: FolderLockHold
+): Promise<{ asset: AssetModel; stored: Uint8Array | null }> {
+  const previousUpdatedAt = asset.updated_at;
   const targetDirectory = await applyUpdateFields(userId, asset, input);
   // File changes wait for the row. Each is undone when the row is not
   // saved, and what it replaced is removed only after the save.
   const fileChanges: ProjectAssetFileChange[] = [];
+  const bytes = updateBytes(input);
   try {
-    const bytes = updateBytes(input);
     if (bytes) {
       log.info("asset upload (update)", {
         assetId: asset.id,
@@ -1028,42 +1053,35 @@ async function updateFolderAsset(
         contentType: asset.content_type,
         bytes: bytes.byteLength
       });
-      const replaced = await replaceProjectAssetBytes(asset, bytes);
+      const replaced = await replaceProjectAssetBytes(asset, bytes, {
+        under: hold,
+        thumbnail: false
+      });
       if (!replaced) {
         throw new Error(`Asset ${asset.id} has no file to write its bytes to`);
       }
       fileChanges.push(replaced);
     }
     if (targetDirectory !== null && asset.workspace_path) {
-      const moved = await moveProjectAssetToDirectory(asset, targetDirectory);
+      const moved = await moveProjectAssetToDirectory(asset, targetDirectory, {
+        under: hold
+      });
       if (moved) fileChanges.push(moved);
     }
     if (input.name !== undefined) {
-      const renamed = await renameProjectAssetFile(asset, input.name);
+      const renamed = await renameProjectAssetFile(asset, input.name, {
+        under: hold
+      });
       if (renamed) fileChanges.push(renamed);
     }
 
-    if (moveTargetOf(asset) === null) {
-      await saveUpdatedRow(asset, input);
-    } else {
-      await withLockedAssetRow(asset, async (current) => {
-        if (!current) {
-          throwApiError(ApiErrorCode.NOT_FOUND, "Asset not found");
-        }
-        asset.metadata = keepFingerprint(
-          asset.metadata ?? {},
-          current.metadata,
-          WORKSPACE_MOVE_KEYS
-        );
-        await saveUpdatedRow(asset, input);
-      });
-    }
+    await saveUpdatedRow(asset, input, previousUpdatedAt);
   } catch (error) {
     for (const change of fileChanges.reverse()) await change.undo();
     rethrowFolderError(error);
   }
   for (const change of fileChanges) await change.commit();
-  return asset;
+  return { asset, stored: bytes };
 }
 
 /** The thumbnail is stored as `<id>_thumb.jpg` (asset-services thumbnail.ts). */
@@ -1772,47 +1790,34 @@ export const assetsRouter = router({
           "Conditional metadata updates cannot replace asset data"
         );
       }
-      if (!mayMoveIntoFolder(loaded)) {
-        if (input.data != null) await cancelThumbnailRepair(loaded.id);
-        return toAssetResponse(await updateFolderAsset(ctx.userId, loaded, input));
-      }
-      // The move of legacy asset bytes writes the row under the project
-      // folder lock. The row is read again under that lock, so this update
-      // never saves over what the move wrote.
-      const locked = await withLockedAssetRow(loaded, async (current) => {
+      // Serialize reads, optimistic concurrency checks, file/byte writes, and
+      // row persistence under the project folder lock so concurrent updates and
+      // legacy asset moves cannot race each other.
+      const updated = await withLockedAssetRow(loaded, async (current, hold) => {
         if (!current) {
           throwApiError(ApiErrorCode.NOT_FOUND, "Asset not found");
         }
         assertWritable(current);
         assertUnchangedSince(current, input.expected_updated_at);
-        if (!mayMoveIntoFolder(current) || current.workspace_path) {
-          return { asset: current, saved: false, stored: null };
+        if (!current.workspace_path && !current.external_path) {
+          return {
+            asset: current,
+            stored: await updateAssetWithoutFile(ctx.userId, current, input)
+          };
         }
-        return {
-          asset: current,
-          saved: true,
-          stored: await updateAssetWithoutFile(ctx.userId, current, input)
-        };
+        return updateFolderAsset(ctx.userId, current, input, hold);
       });
-      if (!locked.saved) {
-        // The move named a file on the row while this request waited. Its
-        // file changes take the folder lock themselves.
-        if (input.data != null) await cancelThumbnailRepair(locked.asset.id);
-        return toAssetResponse(
-          await updateFolderAsset(ctx.userId, locked.asset, input)
-        );
-      }
-      if (locked.stored) {
-        await cancelThumbnailRepair(locked.asset.id);
+      if (updated.stored) {
+        await cancelThumbnailRepair(updated.asset.id);
         // Made after the lock, so a slow thumbnail holds up no other save.
         await storeAssetThumbnail(
-          locked.asset.user_id,
-          locked.asset.id,
-          locked.asset.content_type,
-          { bytes: locked.stored }
+          updated.asset.user_id,
+          updated.asset.id,
+          updated.asset.content_type,
+          { bytes: updated.stored }
         );
       }
-      return toAssetResponse(locked.asset);
+      return toAssetResponse(updated.asset);
     }),
 
   /**

@@ -13,6 +13,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import type { ClipEditSegment } from "@nodetool-ai/protocol";
+import {
+  ALL_FORMATS,
+  BufferSource,
+  EncodedPacketSink,
+  Input,
+  IsobmffInputFormat
+} from "mediabunny";
 
 import type { MediaProbe, VideoStreamInfo } from "./media/probe.js";
 import { loadMediaModule } from "./media-loader.js";
@@ -60,10 +67,96 @@ interface Picture {
   audioCodec: string | null;
 }
 
+interface VideoPacketTiming {
+  sortedTimes: number[];
+  /** Greatest finite `timestamp + duration` across packets carrying positive duration. */
+  maxPacketEnd: number | null;
+  /** Maximum positive duration on packets at the final presentation timestamp. */
+  lastPacketDuration: number;
+  /** Video-track metadata end timestamp when the container stores per-track duration. */
+  trackMetadataEnd: number | null;
+}
+
+async function readVideoPacketTiming(
+  bytes: Uint8Array,
+  signal: AbortSignal | undefined
+): Promise<VideoPacketTiming | null> {
+  signal?.throwIfAborted();
+  const input = new Input({
+    source: new BufferSource(bytes),
+    formats: ALL_FORMATS
+  });
+  try {
+    const [format, track] = await Promise.all([
+      input.getFormat(),
+      input.getPrimaryVideoTrack()
+    ]);
+    signal?.throwIfAborted();
+    if (!track) {
+      return null;
+    }
+    let trackMetadataEnd: number | null = null;
+    if (format instanceof IsobmffInputFormat) {
+      const metaDuration = await track.getDurationFromMetadata();
+      signal?.throwIfAborted();
+      if (metaDuration !== null && Number.isFinite(metaDuration)) {
+        trackMetadataEnd = metaDuration;
+      }
+    }
+    const times: number[] = [];
+    let seenPackets = 0;
+    let maxPts = Number.NEGATIVE_INFINITY;
+    let maxPacketEnd: number | null = null;
+    let lastPacketDuration = 0;
+    const sink = new EncodedPacketSink(track);
+    for await (const packet of sink.packets(undefined, undefined, {
+      metadataOnly: true
+    })) {
+      signal?.throwIfAborted();
+      if (seenPackets >= MAX_CLIP_EDIT_FRAMES) {
+        return null;
+      }
+      seenPackets += 1;
+      const pts = packet.timestamp;
+      if (!Number.isFinite(pts)) {
+        continue;
+      }
+      times.push(pts);
+      const duration =
+        Number.isFinite(packet.duration) && packet.duration > 0
+          ? packet.duration
+          : 0;
+      if (pts > maxPts) {
+        maxPts = pts;
+        lastPacketDuration = duration;
+      } else if (pts === maxPts && duration > lastPacketDuration) {
+        lastPacketDuration = duration;
+      }
+      if (duration > 0) {
+        const end = pts + duration;
+        if (maxPacketEnd === null || end > maxPacketEnd) {
+          maxPacketEnd = end;
+        }
+      }
+    }
+    times.sort((a, b) => a - b);
+    return {
+      sortedTimes: times,
+      maxPacketEnd,
+      lastPacketDuration,
+      trackMetadataEnd
+    };
+  } finally {
+    input.dispose();
+  }
+}
+
 function measureDurationSeconds(
   probe: MediaProbe,
-  sortedTimes: readonly number[]
+  timing: VideoPacketTiming
 ): number {
+  const { sortedTimes, maxPacketEnd, lastPacketDuration, trackMetadataEnd } =
+    timing;
   const video = probe.video;
   if (!video || sortedTimes.length === 0) {
     return 0;
@@ -72,8 +165,24 @@ function measureDurationSeconds(
   const maxPts = sortedTimes[sortedTimes.length - 1] ?? minPts;
   const ptsSpan = Math.max(0, maxPts - minPts);
 
-  // Constant-frame-rate video has an exact frame period; deriving duration
-  // from PTS span plus one frame avoids container audio-padding drift (e.g. AAC).
+  // Measure directly from video packet presentation end (`pts + duration`) when
+  // packet durations are present. This preserves legitimately held final frames
+  // on both CFR and VFR tracks while ignoring excess audio-track length.
+  if (
+    lastPacketDuration > 0 &&
+    maxPacketEnd !== null &&
+    maxPacketEnd > maxPts
+  ) {
+    return maxPacketEnd - minPts;
+  }
+
+  // When packet durations are absent, prefer video-track-specific metadata
+  // (such as ISOBMFF mdhd duration) over container-level duration.
+  if (trackMetadataEnd !== null && trackMetadataEnd > maxPts) {
+    return trackMetadataEnd - minPts;
+  }
+
+  let estimatedDuration = ptsSpan;
   if (
     video.constantFrameRate &&
     video.nominalFps !== null &&
@@ -82,25 +191,18 @@ function measureDurationSeconds(
     sortedTimes.length >= 2 &&
     ptsSpan > 0
   ) {
-    return ptsSpan + 1 / video.nominalFps;
-  }
-
-  let ptsDuration = 0;
-  let maxGap = 0;
-  let avgGap = 0;
-  if (sortedTimes.length >= 2 && ptsSpan > 0) {
+    estimatedDuration = ptsSpan + 1 / video.nominalFps;
+  } else if (sortedTimes.length >= 2 && ptsSpan > 0) {
     let positiveGaps = 0;
     for (let i = 1; i < sortedTimes.length; i += 1) {
       const gap = (sortedTimes[i] ?? 0) - (sortedTimes[i - 1] ?? 0);
       if (gap > 0) {
         positiveGaps += 1;
-        if (gap > maxGap) {
-          maxGap = gap;
-        }
       }
     }
-    avgGap = positiveGaps > 0 ? ptsSpan / positiveGaps : 0;
-    ptsDuration = ptsSpan + avgGap;
+    if (positiveGaps > 0) {
+      estimatedDuration = ptsSpan + ptsSpan / positiveGaps;
+    }
   }
 
   const probeRelative =
@@ -111,26 +213,16 @@ function measureDurationSeconds(
       : null;
 
   if (probeRelative !== null) {
-    if (ptsDuration === 0) {
+    if (estimatedDuration === 0) {
       return probeRelative;
     }
-    if (probeRelative < ptsSpan) {
-      return ptsDuration;
+    if (probe.audio === null) {
+      return probeRelative >= ptsSpan ? probeRelative : estimatedDuration;
     }
-    if (probe.audio !== null) {
-      const maxLastFrameHold = Math.max(
-        maxGap * 2,
-        avgGap * 2,
-        LENGTH_TOLERANCE_SECONDS
-      );
-      if (probeRelative > ptsSpan + maxLastFrameHold) {
-        return ptsDuration;
-      }
-    }
-    return probeRelative;
+    return estimatedDuration;
   }
 
-  return ptsDuration;
+  return estimatedDuration;
 }
 
 function chooseOutputFps(
@@ -167,29 +259,29 @@ async function pictureOf(
   signal: AbortSignal | undefined
 ): Promise<Picture> {
   const media = await loadMediaModule();
-  const [probe, times] = await Promise.all([
+  const [probe, timing] = await Promise.all([
     media.probeMedia(bytes, {
       signal,
       frameRatePackets: MAX_CLIP_EDIT_FRAMES + 1
     }),
-    media.packetTimes(bytes, {
-      signal,
-      maxPackets: MAX_CLIP_EDIT_FRAMES + 1
-    })
+    readVideoPacketTiming(bytes, signal)
   ]);
   const video = probe.video;
   if (!video) {
     throw new Error("The clip has no readable video stream.");
   }
-  if (times === null || times.length > MAX_CLIP_EDIT_FRAMES) {
+  if (timing === null || timing.sortedTimes.length > MAX_CLIP_EDIT_FRAMES) {
     throw new Error("The clip exceeds the maximum allowed frame budget.");
   }
-  if (times.length === 0) {
+  if (timing.sortedTimes.length === 0) {
     throw new Error("The clip has no readable video stream.");
   }
-  const sortedTimes = [...times].sort((a, b) => a - b);
-  const durationSeconds = measureDurationSeconds(probe, sortedTimes);
-  const outputFps = chooseOutputFps(video, sortedTimes.length, durationSeconds);
+  const durationSeconds = measureDurationSeconds(probe, timing);
+  const outputFps = chooseOutputFps(
+    video,
+    timing.sortedTimes.length,
+    durationSeconds
+  );
   const width = video.displayWidth - (video.displayWidth % 2);
   const height = video.displayHeight - (video.displayHeight % 2);
   if (!(durationSeconds > 0) || !(outputFps > 0) || width < 2 || height < 2) {
@@ -368,8 +460,7 @@ export async function composeClipEdits(input: {
           );
         }
 
-        const baseWindowLimit =
-          Math.max(baseDuration, covered) + WINDOW_TOLERANCE_SECONDS;
+        const baseWindowLimit = baseDuration + WINDOW_TOLERANCE_SECONDS;
         for (const segment of segments) {
           if (!segment.edit_id) {
             if (
@@ -407,7 +498,10 @@ export async function composeClipEdits(input: {
         }
 
         const baseFile = path.join(dir, "base");
-        const files = new Map<string, { file: string; retime: number }>();
+        const files = new Map<
+          string,
+          { file: string; retime: number; durationSeconds: number }
+        >();
         for (const [assetId, result] of results) {
           if (!segments.some((s) => s.edit_id && s.asset_id === assetId)) {
             continue;
@@ -442,7 +536,32 @@ export async function composeClipEdits(input: {
           }
           const file = path.join(dir, `result-${files.size}`);
           await writeFile(file, result.bytes);
-          files.set(assetId, { file, retime });
+          files.set(assetId, {
+            file,
+            retime,
+            durationSeconds: own.durationSeconds
+          });
+        }
+
+        for (const segment of segments) {
+          if (!segment.edit_id) {
+            continue;
+          }
+          const entry = files.get(segment.asset_id);
+          if (!entry) {
+            throw new Error("A kept edit has no result video.");
+          }
+          const sourceIn = segment.in_seconds / entry.retime;
+          const sourceEnd =
+            (segment.in_seconds + segment.duration_seconds) / entry.retime;
+          if (
+            sourceIn >= entry.durationSeconds ||
+            sourceEnd > entry.durationSeconds + WINDOW_TOLERANCE_SECONDS
+          ) {
+            throw new Error(
+              "An edit segment source window extends past the probed media duration."
+            );
+          }
         }
 
         // Rounding the running total, not each piece, keeps the length exact.
