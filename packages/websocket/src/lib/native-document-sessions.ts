@@ -66,6 +66,8 @@ const TEMP_DIR_RM_OPTIONS = {
   retryDelay: 100
 } as const;
 
+const DEFAULT_PENDING_TEMP_DIR_CLEANUP_TIMEOUT_MS = 5_000;
+
 type NativeSessionModule = typeof import("@nodetool-ai/document-services/native-session");
 
 let nativeSessionModulePromise: Promise<NativeSessionModule | null> | null = null;
@@ -152,6 +154,12 @@ export interface NativeDocumentSessionManagerOptions {
 export interface CloseAllNativeDocumentSessionsOptions {
   /** Wait for in-flight `save()` commits before tearing down sessions. Defaults to `true`. */
   readonly drainSaves?: boolean;
+  /**
+   * Maximum milliseconds to wait after session teardown for deferred temporary
+   * directory cleanups whose child process has not yet confirmed exit.
+   * Defaults to `5000`.
+   */
+  readonly tempDirCleanupTimeoutMs?: number;
 }
 
 export interface OpenServerDocumentSessionRequest<
@@ -472,7 +480,7 @@ export function createNativeDocumentSessionManager(
   const pendingDraftOpens = new Set<Promise<void>>();
   const pendingSaves = new Set<Promise<void>>();
   const pendingSubscribes = new Set<Promise<void>>();
-  const pendingTempDirCleanups = new Set<Promise<void>>();
+  const pendingTempDirCleanups = new Map<Promise<void>, string>();
   let closing = false;
   let closingAllPromise: Promise<void> | null = null;
   let drainSavesAborted = false;
@@ -547,7 +555,7 @@ export function createNativeDocumentSessionManager(
       .finally(() => {
         pendingTempDirCleanups.delete(cleanupPromise);
       });
-    pendingTempDirCleanups.add(cleanupPromise);
+    pendingTempDirCleanups.set(cleanupPromise, tempDir);
   };
 
   const requireOwnedSession = (sessionId: string, userId: string): InternalSession => {
@@ -1124,6 +1132,11 @@ export function createNativeDocumentSessionManager(
         return closingAllPromise;
       }
       closing = true;
+      const requestedCleanupTimeoutMs = closeOptions?.tempDirCleanupTimeoutMs;
+      const cleanupTimeoutMs =
+        typeof requestedCleanupTimeoutMs === "number" && Number.isFinite(requestedCleanupTimeoutMs)
+          ? Math.max(0, requestedCleanupTimeoutMs)
+          : DEFAULT_PENDING_TEMP_DIR_CLEANUP_TIMEOUT_MS;
       closingAllPromise = (async () => {
         while (
           pendingOpens.size > 0 ||
@@ -1133,8 +1146,7 @@ export function createNativeDocumentSessionManager(
           sessions.size > 0 ||
           destroyingSessions.size > 0 ||
           standaloneDrafts.size > 0 ||
-          releasingDrafts.size > 0 ||
-          pendingTempDirCleanups.size > 0
+          releasingDrafts.size > 0
         ) {
           const activeSessions = [...sessions.values()];
           const activeDrafts = [...standaloneDrafts];
@@ -1145,8 +1157,7 @@ export function createNativeDocumentSessionManager(
             ...releasingDrafts,
             ...pendingOpens,
             ...pendingDraftOpens,
-            ...pendingSubscribes,
-            ...pendingTempDirCleanups
+            ...pendingSubscribes
           ];
           if (!drainSavesAborted && pendingSaves.size > 0) {
             waitTasks.push(
@@ -1157,6 +1168,33 @@ export function createNativeDocumentSessionManager(
             );
           }
           await Promise.allSettled(waitTasks);
+        }
+        if (pendingTempDirCleanups.size > 0) {
+          let cleanupTimer: ReturnType<typeof setTimeout> | undefined;
+          try {
+            await Promise.race([
+              Promise.allSettled([...pendingTempDirCleanups.keys()]),
+              new Promise<void>((resolve) => {
+                cleanupTimer = setTimeout(resolve, cleanupTimeoutMs);
+                cleanupTimer.unref?.();
+              })
+            ]);
+          } finally {
+            if (cleanupTimer !== undefined) {
+              clearTimeout(cleanupTimer);
+            }
+          }
+          if (pendingTempDirCleanups.size > 0) {
+            const remainingTempDirs = [...pendingTempDirCleanups.values()];
+            log.warn(
+              "Timed out waiting for deferred temporary document session directory cleanups during shutdown",
+              {
+                pendingCount: remainingTempDirs.length,
+                timeoutMs: cleanupTimeoutMs,
+                tempDirs: remainingTempDirs
+              }
+            );
+          }
         }
       })();
       return closingAllPromise;
