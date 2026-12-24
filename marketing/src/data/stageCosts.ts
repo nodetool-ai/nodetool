@@ -25,13 +25,15 @@ const clip = find("video", "kie:seedance-2:video");
 export const CLIP_SECONDS = 5;
 
 /** Half-cent rounds up; the epsilon keeps 1.025 from reading as 1.02. */
-const usd = (n: number) => `$${(Math.round((n + 1e-9) * 100) / 100).toFixed(2)}`;
+export const usd = (n: number) => `$${(Math.round((n + 1e-9) * 100) / 100).toFixed(2)}`;
 
 export const STAGE_COSTS = {
   stillModel: still.name,
   stillPrice: usd(still.unitPrice),
+  stillUnitPrice: still.unitPrice,
   clipModel: clip.name,
   clipPrice: usd(clip.unitPrice * CLIP_SECONDS),
+  clipPricePerSecond: clip.unitPrice,
   /** Five clips, the length of the /node-based-workflows example. */
   fiveClipPrice: usd(clip.unitPrice * CLIP_SECONDS * 5),
   attribution: `Kie.ai list prices. ${PRICING_ATTRIBUTION}.`,
