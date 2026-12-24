@@ -40,6 +40,7 @@ export const KEYED_PROVIDERS: readonly ProviderCredential[] = [
   { id: "useapi", name: "useapi.net", credentials: ["USEAPI_API_TOKEN"] },
   { id: "vgenv", name: "VGenV", credentials: ["VGENV_API_KEY"] },
   { id: "toapis", name: "ToAPIs", credentials: ["TOAPIS_API_KEY"] },
+  { id: "studiorouter", name: "Studio Router", credentials: ["STUDIOROUTER_API_KEY"] },
   { id: "kling", name: "Kling AI", credentials: ["KLING_API_KEY"] },
   { id: "bfl", name: "Black Forest Labs", credentials: ["BFL_API_KEY"] },
   { id: "giky", name: "Giky", credentials: ["GIKY_API_KEY"] },

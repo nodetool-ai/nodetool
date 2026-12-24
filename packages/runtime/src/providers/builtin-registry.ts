@@ -274,6 +274,11 @@ registerBuiltinProvider(
   { TOAPIS_API_KEY: "" }
 );
 registerBuiltinProvider(
+  PROVIDER_IDS.STUDIOROUTER,
+  () => import("./studiorouter-provider.js").then((m) => m.StudioRouterProvider),
+  { STUDIOROUTER_API_KEY: "" }
+);
+registerBuiltinProvider(
   PROVIDER_IDS.KLING,
   () => import("./kling-provider.js").then((m) => m.KlingProvider),
   { KLING_API_KEY: "" },

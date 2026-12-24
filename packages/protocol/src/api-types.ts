@@ -1317,6 +1317,7 @@ export const PROVIDER_IDS = {
   USEAPI: "useapi",
   VGENV: "vgenv",
   TOAPIS: "toapis",
+  STUDIOROUTER: "studiorouter",
   KLING: "kling",
   BFL: "bfl",
   GIKY: "giky",

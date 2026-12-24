@@ -575,6 +575,12 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "Task outputs URLs are screened; uploads, task creation, polls and cancel use gikyapi.com."
   ),
   guardedSafeFetch(
+    "packages/runtime/src/providers/studiorouter-provider.ts",
+    "Studio Router image and video result downloads",
+    "provider-response",
+    "Job output URLs are screened; the model list, uploads, job creation and polls use api.studiorouter.com."
+  ),
+  guardedSafeFetch(
     "packages/runtime/src/providers/byteplus-provider.ts",
     "BytePlus Seedance video result downloads",
     "provider-response",

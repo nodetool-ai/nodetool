@@ -635,6 +635,15 @@ export const PROVIDER_META: ProviderMeta[] = [
     docsUrl: "https://docs.toapis.com/"
   },
   {
+    key: "STUDIOROUTER_API_KEY",
+    providerId: PROVIDER_IDS.STUDIOROUTER,
+    name: "Studio Router",
+    description: "Image and video models from multiple providers, including Seedance, Kling, Nano Banana, Muse, and GPT Image.",
+    section: "media",
+    makes: ["pictures", "video"],
+    docsUrl: "https://studiorouter.com/docs"
+  },
+  {
     key: "KLING_API_KEY",
     providerId: PROVIDER_IDS.KLING,
     name: "Kling AI",
