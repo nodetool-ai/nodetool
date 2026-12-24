@@ -61,7 +61,8 @@ const clipVersionRef = mediaRef.extend({
         end_seconds: z.number()
       })
     )
-    .optional()
+    .optional(),
+  waits_for_pick: z.boolean().optional()
 });
 
 const shotModelRef = z.object({

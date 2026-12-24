@@ -474,6 +474,11 @@ export type ClipVersion = VersionRef<VideoRef> & {
    * again puts these windows back on the shots.
    */
   covers?: OneTakeStep[];
+  /**
+   * Set when this version was stored as an inactive candidate (such as a new
+   * take or stale render) that must not be auto-selected on reload.
+   */
+  waits_for_pick?: boolean;
 };
 
 /** A render model remembered on one shot for fast re-renders. */
