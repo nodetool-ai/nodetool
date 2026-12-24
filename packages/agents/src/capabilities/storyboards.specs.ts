@@ -267,7 +267,7 @@ export const EDIT_CLIP_RANGE_SCHEMA: JsonSchema = {
     model: {
       type: "string",
       description:
-        "run: a model with the video_to_video task (from find_model). " +
+        "run/add/list: a model with the video_to_video task (from find_model). " +
         "Defaults to the edit's or the board's video model."
     },
     render_again: {
@@ -284,11 +284,15 @@ export const editStoryboardClipRangeSpec: CapabilitySpec = {
   name: "edit_storyboard_clip_range",
   description:
     "Fix part of a shot's rendered clip and keep the rest. 'add' records a " +
-    "range and what to change, 'run' sends only that range to a video editing " +
-    "model (this spends money), 'stop' ends a running edit, 'keep' composes the result into the clip as a " +
-    "new version with the original sound and length, 'discard' drops the edit " +
-    "and takes a kept one out again. 'list' shows the edits and each shot's " +
-    "window. The original clip is never lost.",
+    "range and what to change. 'run' sends that range to a video editing " +
+    "model, expanding short selections around the range up to the model's " +
+    "minimum clip duration (clamped to the clip) before fitting the result " +
+    "back to the selected range (this spends money), and returns the actual " +
+    "submitted_range. 'stop' ends a running edit, 'keep' composes the result " +
+    "into the clip as a new version with the original sound and length, " +
+    "'discard' drops the edit and takes a kept one out again. 'list' shows " +
+    "the edits, each shot's window, and each edit's projected submitted_range " +
+    "for the active video model. The original clip is never lost.",
   inputSchema: EDIT_CLIP_RANGE_SCHEMA,
   category: "write",
   userMessage: (params) =>
