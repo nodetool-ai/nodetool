@@ -235,6 +235,20 @@ export interface GenerationRequest {
   resolution?: string;
 }
 
+/** A finished generation whose slot is no longer on the board, kept recoverable for the user. */
+export interface RecoverableCompletion {
+  slotId: string;
+  requestId?: string;
+  assetId?: string;
+  mediaKey: string;
+  kind?: GenerationRequest["kind"];
+  prompt?: string;
+  caption?: string;
+  width: number;
+  height: number;
+  completedAt: number;
+}
+
 export interface CanvasDocument {
   id: string;
   title: string;
@@ -252,6 +266,8 @@ export interface CanvasDocument {
   tags: Record<string, number>;
   nextTag: number;
   viewport: { x: number; y: number; zoom: number };
+  /** Paid or completed generations that finished after their slot was undone or branched away. */
+  recoverableCompletions?: RecoverableCompletion[];
 }
 
 export type CanvasTool = "select" | "hand" | "text" | "note" | "pen" | "arrow";

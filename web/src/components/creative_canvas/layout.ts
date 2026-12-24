@@ -23,8 +23,13 @@ export const CAPTION_SPACE = 40;
 export const absoluteRect = (item: CanvasItem, items: readonly CanvasItem[]): Rect => {
   let x = item.x;
   let y = item.y;
+  const visited = new Set<string>([item.id]);
   let parentId = item.parentId;
   while (parentId) {
+    if (visited.has(parentId)) {
+      break;
+    }
+    visited.add(parentId);
     const parent = items.find((candidate) => candidate.id === parentId);
     if (!parent) {
       break;

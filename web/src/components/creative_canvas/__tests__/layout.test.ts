@@ -2,6 +2,7 @@ import { describe, expect, it } from "@jest/globals";
 
 import {
   GRID_GAP,
+  absoluteRect,
   estimateTextHeight,
   intersects,
   placeItemBeside,
@@ -106,6 +107,55 @@ describe("creative canvas layout", () => {
   it("enforces minimum heights in estimateTextHeight", () => {
     expect(estimateTextHeight("", 360, "text")).toBeGreaterThanOrEqual(48);
     expect(estimateTextHeight("Short", 260, "note")).toBeGreaterThanOrEqual(120);
+  });
+
+  it("terminates cleanly in absoluteRect when handed cyclic parentId items (F13)", () => {
+    const selfParent: FrameItem = {
+      id: "self",
+      type: "frame",
+      title: "Self",
+      x: 30,
+      y: 40,
+      width: 100,
+      height: 80,
+      parentId: "self",
+      createdBy: "user"
+    };
+    expect(absoluteRect(selfParent, [selfParent])).toEqual({
+      x: 30,
+      y: 40,
+      width: 100,
+      height: 80
+    });
+
+    const nodeA: FrameItem = {
+      id: "a",
+      type: "frame",
+      title: "A",
+      x: 10,
+      y: 20,
+      width: 120,
+      height: 90,
+      parentId: "b",
+      createdBy: "user"
+    };
+    const nodeB: FrameItem = {
+      id: "b",
+      type: "frame",
+      title: "B",
+      x: 50,
+      y: 60,
+      width: 120,
+      height: 90,
+      parentId: "a",
+      createdBy: "user"
+    };
+    expect(absoluteRect(nodeA, [nodeA, nodeB])).toEqual({
+      x: 60,
+      y: 80,
+      width: 120,
+      height: 90
+    });
   });
 });
 

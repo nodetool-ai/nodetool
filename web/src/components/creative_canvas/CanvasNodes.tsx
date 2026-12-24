@@ -14,6 +14,7 @@ import RefreshIcon from "@mui/icons-material/Refresh";
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
 import { retryImageUpload } from "./commands";
 import { cancelSlotGeneration, retrySlot } from "./generation";
+import { isImageUploadActive } from "./imageUploadState";
 import { WORDS_GAP, WORDS_HEIGHT, pinLine, strokeWordsBox, type WordsSide } from "./layout";
 import { isImageUnsynced, useMediaUrl } from "./mediaStore";
 import { useCanvasBoard } from "./useCanvasBoard";
@@ -131,8 +132,14 @@ const ImageNodeView = ({ data, selected }: NodeProps<CanvasNode>): React.ReactEl
   // An image chosen for a shot says so in its own badge.
   const approved = item.status === "approved" && !item.usedInShot;
   const unsynced = isImageUnsynced(item);
-  const uploadStatus = item.assetId ? undefined : item.uploadStatus;
-  const showRetry = unsynced && uploadStatus !== "pending";
+  const rawUploadStatus = item.assetId ? undefined : item.uploadStatus;
+  const isActivelyUploading =
+    rawUploadStatus === "pending" && isImageUploadActive(item.id, item.mediaKey);
+  const uploadStatus =
+    rawUploadStatus === "pending" && !isActivelyUploading
+      ? "failed"
+      : rawUploadStatus;
+  const showRetry = unsynced && !isActivelyUploading;
 
   return (
     <Box sx={{ position: "relative", width: "100%", height: "100%" }}>

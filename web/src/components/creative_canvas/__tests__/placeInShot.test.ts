@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import type { Shot, TakeNote } from "@nodetool-ai/protocol";
+import type { ClipEdit, Shot, TakeNote } from "@nodetool-ai/protocol";
 
 import { createCreativeCanvasStore, emptyDocument } from "../CreativeCanvasStore";
-import { placeInShot } from "../placeInShot";
+import { resetImageUploadState } from "../imageUploadState";
+import { placeInShot, StoryboardReconcileConflictError } from "../placeInShot";
 import type { ImageItem, StoryboardShotItem, StoryboardStripItem } from "../types";
 import { getMedia } from "../mediaStore";
 import { trpcClient } from "../../../trpc/client";
@@ -67,6 +68,7 @@ describe("placeInShot", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    resetImageUploadState();
     useStoryboardStore.setState({ boards: {}, serverRevisions: {}, history: {} });
     useNotificationStore.setState({ notifications: [] });
     registerStoryboardSaver(boardId, null);
@@ -758,6 +760,365 @@ describe("placeInShot", () => {
         ?.shots.find((s) => s.id === "shot-1");
       expect(shot1?.keyframe).toBeUndefined();
       expect(shot1?.take_notes).toEqual([concurrentNote]);
+    });
+
+    it("preserves local edits to existing take_notes and clip_edits across a server conflict (F23)", async () => {
+      const baseNote: TakeNote = {
+        id: "note-1",
+        take_asset_id: hex("5"),
+        seconds: 1.0,
+        text: "Original note",
+        marks: [],
+        created_by: "user"
+      };
+      const baseEdit: ClipEdit = {
+        id: "edit-1",
+        base_asset_id: hex("5"),
+        start_seconds: 0,
+        end_seconds: 2,
+        frame_seconds: 1,
+        comment: "Original comment",
+        marks: [],
+        instruction: "Original edit",
+        status: "open",
+        created_by: "user"
+      };
+      const serverAddedNote: TakeNote = {
+        id: "note-server",
+        take_asset_id: hex("5"),
+        seconds: 3.0,
+        text: "Agent note",
+        marks: [],
+        created_by: "agent"
+      };
+
+      const initialShots = [
+        makeShot("shot-1", 0, {
+          take_notes: [baseNote],
+          clip_edits: [baseEdit]
+        }),
+        makeShot("shot-2", 1)
+      ];
+      const { server, wireMocks } = createCasServer(initialShots);
+
+      // Server adds a second take note on shot-1 while leaving note-1 and edit-1 unchanged.
+      server.revision = 2;
+      server.shots = [
+        makeShot("shot-1", 0, {
+          take_notes: [baseNote, serverAddedNote],
+          clip_edits: [baseEdit]
+        }),
+        makeShot("shot-2", 1)
+      ];
+
+      const editedNote: TakeNote = { ...baseNote, text: "User refined note" };
+      const editedClipEdit: ClipEdit = {
+        ...baseEdit,
+        instruction: "User refined clip edit"
+      };
+
+      wireMocks((callIndex) => {
+        if (callIndex === 1) {
+          const sb = useStoryboardStore.getState();
+          sb.setShotTakeNotes(boardId, "shot-1", () => [editedNote]);
+          sb.updateShot(boardId, "shot-1", { clip_edits: [editedClipEdit] });
+        }
+      });
+
+      useStoryboardStore.getState().loadBoard(boardId, {
+        ...blankStoryboardFields(),
+        title: "Laundry",
+        shots: initialShots
+      });
+      useStoryboardStore.getState().setServerRevision(boardId, "rev-1");
+
+      await placeInShot({
+        storyboardId: boardId,
+        shotId: "shot-2",
+        source: { kind: "asset", assetId: newAssetId },
+        notify: false
+      });
+
+      const mergedShot1 = server.shots.find((s) => s.id === "shot-1")!;
+      expect(mergedShot1.take_notes).toEqual([editedNote, serverAddedNote]);
+      expect(mergedShot1.clip_edits).toEqual([editedClipEdit]);
+      expect(server.shots.find((s) => s.id === "shot-2")?.keyframe?.asset_id).toBe(
+        newAssetId
+      );
+    });
+
+    it("preserves local shot deletion when the server did not modify the deleted shot (F23)", async () => {
+      const initialShots = [
+        makeShot("shot-1", 0),
+        makeShot("shot-2", 1),
+        makeShot("shot-3", 2, { action: "Remove me" })
+      ];
+      const { server, wireMocks } = createCasServer(initialShots);
+
+      // Server modifies shot-1 only; shot-3 is untouched.
+      server.revision = 2;
+      server.shots = [
+        makeShot("shot-1", 0, { action: "Server refined shot 1" }),
+        makeShot("shot-2", 1),
+        makeShot("shot-3", 2, { action: "Remove me" })
+      ];
+
+      wireMocks((callIndex) => {
+        if (callIndex === 1) {
+          useStoryboardStore.getState().removeShot(boardId, "shot-3");
+        }
+      });
+
+      useStoryboardStore.getState().loadBoard(boardId, {
+        ...blankStoryboardFields(),
+        title: "Laundry",
+        shots: initialShots
+      });
+      useStoryboardStore.getState().setServerRevision(boardId, "rev-1");
+
+      await placeInShot({
+        storyboardId: boardId,
+        shotId: "shot-2",
+        source: { kind: "asset", assetId: newAssetId },
+        notify: false
+      });
+
+      expect(server.shots.map((s) => s.id)).toEqual(["shot-1", "shot-2"]);
+      expect(server.shots[0].action).toBe("Server refined shot 1");
+      expect(server.shots[1].keyframe?.asset_id).toBe(newAssetId);
+      expect(
+        useStoryboardStore.getState().getBoard(boardId)?.shots.map((s) => s.id)
+      ).toEqual(["shot-1", "shot-2"]);
+    });
+
+    it("preserves local shot reorder when the server did not reorder shots (F23)", async () => {
+      const initialShots = [
+        makeShot("shot-1", 0),
+        makeShot("shot-2", 1),
+        makeShot("shot-3", 2)
+      ];
+      const { server, wireMocks } = createCasServer(initialShots);
+
+      // Server updates shot-1 action and appends shot-4 without reordering existing shots.
+      server.revision = 2;
+      server.shots = [
+        makeShot("shot-1", 0, { action: "Server edited shot 1" }),
+        makeShot("shot-2", 1),
+        makeShot("shot-3", 2),
+        makeShot("shot-4", 3, { action: "Server appended shot 4" })
+      ];
+
+      wireMocks((callIndex) => {
+        if (callIndex === 1) {
+          useStoryboardStore
+            .getState()
+            .reorderShots(boardId, ["shot-3", "shot-1", "shot-2"]);
+        }
+      });
+
+      useStoryboardStore.getState().loadBoard(boardId, {
+        ...blankStoryboardFields(),
+        title: "Laundry",
+        shots: initialShots
+      });
+      useStoryboardStore.getState().setServerRevision(boardId, "rev-1");
+
+      await placeInShot({
+        storyboardId: boardId,
+        shotId: "shot-2",
+        source: { kind: "asset", assetId: newAssetId },
+        notify: false
+      });
+
+      expect(server.shots.map((s) => s.id)).toEqual([
+        "shot-3",
+        "shot-1",
+        "shot-2",
+        "shot-4"
+      ]);
+      expect(server.shots.map((s) => s.index)).toEqual([0, 1, 2, 3]);
+      expect(server.shots[1].action).toBe("Server edited shot 1");
+      expect(server.shots[2].keyframe?.asset_id).toBe(newAssetId);
+    });
+
+    it("reports an explicit conflict when both local and server edit the same take_note or clip_edit (F23)", async () => {
+      const baseNote: TakeNote = {
+        id: "note-shared",
+        take_asset_id: hex("5"),
+        seconds: 1.0,
+        text: "Base text",
+        marks: [],
+        created_by: "user"
+      };
+      const baseEdit: ClipEdit = {
+        id: "edit-shared",
+        base_asset_id: hex("5"),
+        start_seconds: 0,
+        end_seconds: 2,
+        frame_seconds: 1,
+        comment: "Base comment",
+        marks: [],
+        instruction: "Base instruction",
+        status: "open",
+        created_by: "user"
+      };
+      const initialShots = [
+        makeShot("shot-1", 0, {
+          take_notes: [baseNote],
+          clip_edits: [baseEdit]
+        }),
+        makeShot("shot-2", 1)
+      ];
+      const { server, wireMocks } = createCasServer(initialShots);
+
+      // Server edits BOTH note-shared and edit-shared.
+      server.revision = 2;
+      server.shots = [
+        makeShot("shot-1", 0, {
+          take_notes: [{ ...baseNote, text: "Server text" }],
+          clip_edits: [{ ...baseEdit, instruction: "Server instruction" }]
+        }),
+        makeShot("shot-2", 1)
+      ];
+
+      wireMocks((callIndex) => {
+        if (callIndex === 1) {
+          const sb = useStoryboardStore.getState();
+          sb.setShotTakeNotes(boardId, "shot-1", () => [
+            { ...baseNote, text: "Local conflicting text" }
+          ]);
+          sb.updateShot(boardId, "shot-1", {
+            clip_edits: [{ ...baseEdit, instruction: "Local conflicting instruction" }]
+          });
+        }
+      });
+
+      useStoryboardStore.getState().loadBoard(boardId, {
+        ...blankStoryboardFields(),
+        title: "Laundry",
+        shots: initialShots
+      });
+      useStoryboardStore.getState().setServerRevision(boardId, "rev-1");
+
+      let caught: unknown;
+      try {
+        await placeInShot({
+          storyboardId: boardId,
+          shotId: "shot-2",
+          source: { kind: "asset", assetId: newAssetId },
+          notify: false
+        });
+      } catch (error) {
+        caught = error;
+      }
+
+      expect(caught).toBeInstanceOf(StoryboardReconcileConflictError);
+      const conflictError = caught as StoryboardReconcileConflictError;
+      expect(conflictError.conflicts).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ kind: "take_note", id: "note-shared" }),
+          expect.objectContaining({ kind: "clip_edit", id: "edit-shared" })
+        ])
+      );
+
+      // Local edits were NOT silently overwritten, and the failed placement was rolled back.
+      const board = useStoryboardStore.getState().getBoard(boardId)!;
+      expect(board.shots[0].take_notes?.[0].text).toBe("Local conflicting text");
+      expect(board.shots[0].clip_edits?.[0].instruction).toBe(
+        "Local conflicting instruction"
+      );
+      expect(board.shots[1].keyframe).toBeUndefined();
+      // Server was NOT overwritten with a conflicting retry.
+      expect(server.shots[0].take_notes?.[0].text).toBe("Server text");
+    });
+
+    it("reports an explicit conflict on server-delete vs local-edit and incompatible shot reorders (F23)", async () => {
+      const initialShots = [
+        makeShot("shot-1", 0),
+        makeShot("shot-2", 1),
+        makeShot("shot-3", 2)
+      ];
+      const { server, wireMocks } = createCasServer(initialShots);
+
+      // Server deletes shot-3 while local edits shot-3.
+      server.revision = 2;
+      server.shots = [makeShot("shot-1", 0), makeShot("shot-2", 1)];
+
+      wireMocks((callIndex) => {
+        if (callIndex === 1) {
+          useStoryboardStore
+            .getState()
+            .updateShot(boardId, "shot-3", { action: "Local edit on deleted shot" });
+        }
+      });
+
+      useStoryboardStore.getState().loadBoard(boardId, {
+        ...blankStoryboardFields(),
+        title: "Laundry",
+        shots: initialShots
+      });
+      useStoryboardStore.getState().setServerRevision(boardId, "rev-1");
+
+      await expect(
+        placeInShot({
+          storyboardId: boardId,
+          shotId: "shot-2",
+          source: { kind: "asset", assetId: newAssetId },
+          notify: false
+        })
+      ).rejects.toThrow(StoryboardReconcileConflictError);
+      expect(
+        useStoryboardStore
+          .getState()
+          .getBoard(boardId)
+          ?.shots.find((s) => s.id === "shot-3")?.action
+      ).toBe("Local edit on deleted shot");
+
+      // Now test incompatible shot reorders on both sides.
+      const reorderShots = [
+        makeShot("shot-1", 0),
+        makeShot("shot-2", 1),
+        makeShot("shot-3", 2)
+      ];
+      const reorderServer = createCasServer(reorderShots);
+      reorderServer.server.revision = 2;
+      reorderServer.server.shots = [
+        makeShot("shot-2", 0),
+        makeShot("shot-3", 1),
+        makeShot("shot-1", 2)
+      ];
+      reorderServer.wireMocks((callIndex) => {
+        if (callIndex === 1) {
+          useStoryboardStore
+            .getState()
+            .reorderShots(boardId, ["shot-3", "shot-1", "shot-2"]);
+        }
+      });
+
+      useStoryboardStore.getState().loadBoard(boardId, {
+        ...blankStoryboardFields(),
+        title: "Laundry",
+        shots: reorderShots
+      });
+      useStoryboardStore.getState().setServerRevision(boardId, "rev-1");
+
+      let caught: unknown;
+      try {
+        await placeInShot({
+          storyboardId: boardId,
+          shotId: "shot-2",
+          source: { kind: "asset", assetId: newAssetId },
+          notify: false
+        });
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(StoryboardReconcileConflictError);
+      expect((caught as StoryboardReconcileConflictError).conflicts).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ kind: "shot_order" })
+        ])
+      );
     });
   });
 });

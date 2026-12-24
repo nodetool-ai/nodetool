@@ -12,6 +12,7 @@ import type { StoreApi } from "zustand";
 import type { ClipEdit, ClipVersion, ImageRef, Shot, TakeNote } from "@nodetool-ai/protocol";
 
 import type { CreativeCanvasState } from "./CreativeCanvasStore";
+import { completeImageUploadRecord } from "./imageUploadState";
 import { newId } from "./layout";
 import { getMedia } from "./mediaStore";
 import type { CanvasItem, CanvasRelationship, ImageItem } from "./types";
@@ -55,6 +56,25 @@ export interface PlaceInShotOptions {
 export interface PlaceInShotResult {
   assetId: string;
   shot: Shot;
+}
+
+export interface StoryboardMergeConflict {
+  kind: "shot" | "shot_order" | "take_note" | "clip_edit" | "board_field";
+  id: string;
+  field?: string;
+  message: string;
+}
+
+/** Raised when 3-way reconciliation detects incompatible local and server edits. */
+export class StoryboardReconcileConflictError extends Error {
+  readonly conflicts: readonly StoryboardMergeConflict[];
+
+  constructor(conflicts: readonly StoryboardMergeConflict[]) {
+    const summary = conflicts.map((conflict) => conflict.message).join("; ");
+    super(`Storyboard merge conflict: ${summary}`);
+    this.name = "StoryboardReconcileConflictError";
+    this.conflicts = conflicts;
+  }
 }
 
 const MAX_CAS_ATTEMPTS = 3;
@@ -131,6 +151,7 @@ export const ensureImageAssetId = async (
   const asset = await useAssetStore
     .getState()
     .createAsset(file, undefined, undefined, undefined, "file", projectId);
+  completeImageUploadRecord(image.id, image.mediaKey, asset.id);
   return asset.id;
 };
 
@@ -294,80 +315,518 @@ const rollbackShotPlacementInStore = (
   }
 };
 
-const mergeMediaVersions = <T extends ImageRef | ClipVersion>(
+const withoutShotIndex = (shot: Shot): Omit<Shot, "index"> => {
+  const { index: _ignored, ...rest } = shot;
+  return rest;
+};
+
+const shotContentEqual = (a: Shot, b: Shot): boolean =>
+  isEqual(withoutShotIndex(a), withoutShotIndex(b));
+
+const reconcileMediaVersions = <T extends ImageRef | ClipVersion>(
+  baseVersions: readonly T[] | undefined,
+  localVersions: readonly T[] | undefined,
   serverVersions: readonly T[] | undefined,
-  localVersions: readonly T[] | undefined
+  shotId: string,
+  field: "clip_versions" | "keyframe_versions",
+  conflicts: StoryboardMergeConflict[]
 ): T[] | undefined => {
-  if (!localVersions) {
+  if (isEqual(localVersions, serverVersions)) {
+    return localVersions ? [...localVersions] : undefined;
+  }
+  if (isEqual(localVersions, baseVersions)) {
     return serverVersions ? [...serverVersions] : undefined;
   }
-  const merged: T[] = serverVersions ? [...serverVersions] : [];
-  for (const version of localVersions) {
-    if (!merged.some((existing) => sameMediaRef(existing, version))) {
-      merged.push(version);
+  if (isEqual(serverVersions, baseVersions)) {
+    return localVersions ? [...localVersions] : undefined;
+  }
+
+  const baseList = baseVersions ?? [];
+  const localList = localVersions ?? [];
+  const serverList = serverVersions ?? [];
+  const findSame = (list: readonly T[], ref: T): T | undefined =>
+    list.find((candidate) => sameMediaRef(candidate, ref));
+
+  const merged: T[] = [];
+  for (const serverItem of serverList) {
+    const baseItem = findSame(baseList, serverItem);
+    const localItem = findSame(localList, serverItem);
+    if (localItem) {
+      if (isEqual(localItem, serverItem)) {
+        merged.push(localItem);
+      } else if (baseItem && isEqual(localItem, baseItem)) {
+        merged.push(serverItem);
+      } else if (baseItem && isEqual(serverItem, baseItem)) {
+        merged.push(localItem);
+      } else {
+        conflicts.push({
+          kind: "shot",
+          id: shotId,
+          field,
+          message: `Conflicting edits to ${field} on shot "${shotId}"`
+        });
+        merged.push(localItem);
+      }
+    } else if (!baseItem) {
+      merged.push(serverItem);
+    } else if (!isEqual(serverItem, baseItem)) {
+      conflicts.push({
+        kind: "shot",
+        id: shotId,
+        field,
+        message: `Local deletion of ${field} entry on shot "${shotId}" conflicts with server edit`
+      });
+    }
+  }
+  for (const localItem of localList) {
+    if (merged.some((existing) => sameMediaRef(existing, localItem))) {
+      continue;
+    }
+    const baseItem = findSame(baseList, localItem);
+    if (!baseItem) {
+      merged.push(localItem);
+    } else if (!isEqual(localItem, baseItem)) {
+      conflicts.push({
+        kind: "shot",
+        id: shotId,
+        field,
+        message: `Server deletion of ${field} entry on shot "${shotId}" conflicts with local edit`
+      });
+      merged.push(localItem);
     }
   }
   return merged;
 };
 
-const mergeById = <T extends { id: string }>(
+const reconcileById = <T extends { id: string }>(
+  baseItems: readonly T[] | undefined,
+  localItems: readonly T[] | undefined,
   serverItems: readonly T[] | undefined,
-  localItems: readonly T[] | undefined
+  kind: "take_note" | "clip_edit",
+  shotId: string,
+  conflicts: StoryboardMergeConflict[]
 ): T[] | undefined => {
-  if (!localItems) {
+  if (isEqual(localItems, serverItems)) {
+    return localItems ? [...localItems] : undefined;
+  }
+  if (isEqual(localItems, baseItems)) {
     return serverItems ? [...serverItems] : undefined;
   }
-  const merged: T[] = serverItems ? [...serverItems] : [];
-  const seen = new Set(merged.map((entry) => entry.id));
-  for (const entry of localItems) {
-    if (!seen.has(entry.id)) {
-      merged.push(entry);
-      seen.add(entry.id);
+  if (isEqual(serverItems, baseItems)) {
+    return localItems ? [...localItems] : undefined;
+  }
+
+  const baseList = baseItems ?? [];
+  const localList = localItems ?? [];
+  const serverList = serverItems ?? [];
+  const baseById = new Map(baseList.map((entry) => [entry.id, entry]));
+  const localById = new Map(localList.map((entry) => [entry.id, entry]));
+  const serverById = new Map(serverList.map((entry) => [entry.id, entry]));
+
+  const resolvedById = new Map<string, T>();
+  const serverAddedIds = new Set<string>();
+
+  for (const serverEntry of serverList) {
+    const id = serverEntry.id;
+    const baseEntry = baseById.get(id);
+    const localEntry = localById.get(id);
+    if (localEntry) {
+      if (isEqual(localEntry, serverEntry)) {
+        resolvedById.set(id, localEntry);
+      } else if (baseEntry && isEqual(localEntry, baseEntry)) {
+        resolvedById.set(id, serverEntry);
+      } else if (baseEntry && isEqual(serverEntry, baseEntry)) {
+        resolvedById.set(id, localEntry);
+      } else {
+        conflicts.push({
+          kind,
+          id,
+          message: `Conflicting edits to ${kind} "${id}" on shot "${shotId}"`
+        });
+        resolvedById.set(id, localEntry);
+      }
+    } else if (!baseEntry) {
+      resolvedById.set(id, serverEntry);
+      serverAddedIds.add(id);
+    } else if (!isEqual(serverEntry, baseEntry)) {
+      conflicts.push({
+        kind,
+        id,
+        message: `Local deletion of ${kind} "${id}" on shot "${shotId}" conflicts with server edit`
+      });
     }
   }
-  return merged;
+
+  for (const localEntry of localList) {
+    const id = localEntry.id;
+    if (serverById.has(id)) {
+      continue;
+    }
+    const baseEntry = baseById.get(id);
+    if (!baseEntry) {
+      resolvedById.set(id, localEntry);
+    } else if (!isEqual(localEntry, baseEntry)) {
+      conflicts.push({
+        kind,
+        id,
+        message: `Server deletion of ${kind} "${id}" on shot "${shotId}" conflicts with local edit`
+      });
+      resolvedById.set(id, localEntry);
+    }
+  }
+
+  const ordered: T[] = [];
+  for (const localEntry of localList) {
+    const resolved = resolvedById.get(localEntry.id);
+    if (resolved) {
+      ordered.push(resolved);
+    }
+  }
+  for (const serverEntry of serverList) {
+    if (serverAddedIds.has(serverEntry.id)) {
+      const resolved = resolvedById.get(serverEntry.id);
+      if (resolved) {
+        ordered.push(resolved);
+      }
+    }
+  }
+  return ordered;
 };
 
-const mergeShotWithConcurrentLocal = (
-  serverShot: Shot,
+const reconcileShot = (
   baseShot: Shot | undefined,
-  liveShot: Shot | undefined
+  localShot: Shot,
+  serverShot: Shot,
+  conflicts: StoryboardMergeConflict[]
 ): Shot => {
-  if (!liveShot || isEqual(baseShot, liveShot)) {
+  if (shotContentEqual(localShot, serverShot)) {
+    return localShot;
+  }
+  if (baseShot && shotContentEqual(localShot, baseShot)) {
     return serverShot;
   }
-  const merged = { ...serverShot } as Record<string, unknown>;
-  const liveRecord = liveShot as unknown as Record<string, unknown>;
-  const baseRecord = (baseShot ?? {}) as Record<string, unknown>;
-  const keys = new Set([...Object.keys(liveRecord), ...Object.keys(baseRecord)]);
+  if (baseShot && shotContentEqual(serverShot, baseShot)) {
+    return localShot;
+  }
+
+  const baseRecord: Record<string, unknown> = baseShot ? { ...baseShot } : {};
+  const localRecord: Record<string, unknown> = { ...localShot };
+  const serverRecord: Record<string, unknown> = { ...serverShot };
+  const merged: Record<string, unknown> = { ...serverShot };
+
+  const keys = new Set([
+    ...Object.keys(baseRecord),
+    ...Object.keys(localRecord),
+    ...Object.keys(serverRecord)
+  ]);
+
   for (const key of keys) {
     if (key === "index") {
       continue;
     }
-    if (isEqual(liveRecord[key], baseRecord[key])) {
+    if (key === "take_notes") {
+      const next = reconcileById<TakeNote>(
+        baseShot?.take_notes,
+        localShot.take_notes,
+        serverShot.take_notes,
+        "take_note",
+        serverShot.id,
+        conflicts
+      );
+      if (next === undefined) {
+        delete merged[key];
+      } else {
+        merged[key] = next;
+      }
+      continue;
+    }
+    if (key === "clip_edits") {
+      const next = reconcileById<ClipEdit>(
+        baseShot?.clip_edits,
+        localShot.clip_edits,
+        serverShot.clip_edits,
+        "clip_edit",
+        serverShot.id,
+        conflicts
+      );
+      if (next === undefined) {
+        delete merged[key];
+      } else {
+        merged[key] = next;
+      }
       continue;
     }
     if (key === "clip_versions") {
-      merged[key] = mergeMediaVersions(
+      const next = reconcileMediaVersions(
+        baseShot?.clip_versions,
+        localShot.clip_versions,
         serverShot.clip_versions,
-        liveShot.clip_versions
+        serverShot.id,
+        "clip_versions",
+        conflicts
       );
-    } else if (key === "keyframe_versions") {
-      merged[key] = mergeMediaVersions(
+      if (next === undefined) {
+        delete merged[key];
+      } else {
+        merged[key] = next;
+      }
+      continue;
+    }
+    if (key === "keyframe_versions") {
+      const next = reconcileMediaVersions(
+        baseShot?.keyframe_versions,
+        localShot.keyframe_versions,
         serverShot.keyframe_versions,
-        liveShot.keyframe_versions
+        serverShot.id,
+        "keyframe_versions",
+        conflicts
       );
-    } else if (key === "take_notes") {
-      merged[key] = mergeById<TakeNote>(serverShot.take_notes, liveShot.take_notes);
-    } else if (key === "clip_edits") {
-      merged[key] = mergeById<ClipEdit>(serverShot.clip_edits, liveShot.clip_edits);
-    } else if (liveRecord[key] === undefined) {
-      delete merged[key];
+      if (next === undefined) {
+        delete merged[key];
+      } else {
+        merged[key] = next;
+      }
+      continue;
+    }
+
+    const baseVal = baseRecord[key];
+    const localVal = localRecord[key];
+    const serverVal = serverRecord[key];
+    if (isEqual(localVal, serverVal)) {
+      continue;
+    }
+    if (baseShot !== undefined && isEqual(localVal, baseVal)) {
+      continue;
+    }
+    if (baseShot !== undefined && isEqual(serverVal, baseVal)) {
+      if (localVal === undefined) {
+        delete merged[key];
+      } else {
+        merged[key] = localVal;
+      }
+      continue;
+    }
+    conflicts.push({
+      kind: "shot",
+      id: serverShot.id,
+      field: key,
+      message: `Conflicting edits to shot "${serverShot.id}" field "${key}"`
+    });
+  }
+
+  return merged as unknown as Shot;
+};
+
+const orderShotsWithAdditions = (
+  spineIds: readonly string[],
+  otherShots: readonly Shot[],
+  otherAddedIds: ReadonlySet<string>
+): string[] => {
+  const spineSet = new Set(spineIds);
+  const nextAnchor: Array<string | null> = Array(otherShots.length).fill(null);
+  let anchor: string | null = null;
+  for (let i = otherShots.length - 1; i >= 0; i -= 1) {
+    const id = otherShots[i].id;
+    if (spineSet.has(id)) {
+      anchor = id;
+    }
+    nextAnchor[i] = anchor;
+  }
+
+  const beforeAnchor = new Map<string, string[]>();
+  const atEnd: string[] = [];
+  for (let i = 0; i < otherShots.length; i += 1) {
+    const id = otherShots[i].id;
+    if (!otherAddedIds.has(id)) {
+      continue;
+    }
+    const target = nextAnchor[i];
+    if (target) {
+      const list = beforeAnchor.get(target) ?? [];
+      list.push(id);
+      beforeAnchor.set(target, list);
     } else {
-      merged[key] = liveRecord[key];
+      atEnd.push(id);
     }
   }
-  return merged as unknown as Shot;
+
+  const result: string[] = [];
+  for (const id of spineIds) {
+    const pending = beforeAnchor.get(id);
+    if (pending) {
+      result.push(...pending);
+    }
+    result.push(id);
+  }
+  result.push(...atEnd);
+  return result;
+};
+
+const reconcileBoardScalar = <K extends (typeof BOARD_SCALAR_KEYS)[number]>(
+  key: K,
+  baseBoard: StoryboardBoard,
+  localBoard: StoryboardBoard,
+  target: StoryboardBoard,
+  conflicts: StoryboardMergeConflict[]
+): void => {
+  const baseVal = baseBoard[key];
+  const localVal = localBoard[key];
+  const serverVal = target[key];
+  if (isEqual(localVal, serverVal) || isEqual(localVal, baseVal)) {
+    return;
+  }
+  if (isEqual(serverVal, baseVal)) {
+    target[key] = localVal;
+    return;
+  }
+  conflicts.push({
+    kind: "board_field",
+    id: key,
+    field: key,
+    message: `Conflicting edits to storyboard field "${key}"`
+  });
+};
+
+export interface BoardReconcileResult {
+  board: StoryboardBoard;
+  conflicts: StoryboardMergeConflict[];
+}
+
+/**
+ * Three-way reconciliation of `(baseBoard, localBoard, serverBoard)`:
+ * preserves local additions, deletions, reorders, and edits to existing
+ * `take_notes`/`clip_edits` when server didn't incompatibly modify them, and
+ * reports explicit conflicts instead of silently overwriting local edits.
+ */
+export const reconcileStoryboardBoards = (
+  storyboardId: string,
+  baseBoard: StoryboardBoard,
+  localBoard: StoryboardBoard,
+  serverBoard: Omit<StoryboardBoard, "id" | "updatedAt">
+): BoardReconcileResult => {
+  const conflicts: StoryboardMergeConflict[] = [];
+  const baseShotsById = new Map(baseBoard.shots.map((shot) => [shot.id, shot]));
+  const localShotsById = new Map(localBoard.shots.map((shot) => [shot.id, shot]));
+  const serverShotsById = new Map(serverBoard.shots.map((shot) => [shot.id, shot]));
+
+  const mergedById = new Map<string, Shot>();
+  const serverAddedIds = new Set<string>();
+  const localAddedIds = new Set<string>();
+
+  for (const serverShot of serverBoard.shots) {
+    const id = serverShot.id;
+    const baseShot = baseShotsById.get(id);
+    const localShot = localShotsById.get(id);
+    if (localShot) {
+      mergedById.set(id, reconcileShot(baseShot, localShot, serverShot, conflicts));
+    } else if (!baseShot) {
+      mergedById.set(id, serverShot);
+      serverAddedIds.add(id);
+    } else if (!shotContentEqual(serverShot, baseShot)) {
+      conflicts.push({
+        kind: "shot",
+        id,
+        message: `Local deletion of shot "${id}" conflicts with server edits`
+      });
+    }
+  }
+
+  for (const localShot of localBoard.shots) {
+    const id = localShot.id;
+    if (serverShotsById.has(id)) {
+      continue;
+    }
+    const baseShot = baseShotsById.get(id);
+    if (!baseShot) {
+      mergedById.set(id, localShot);
+      localAddedIds.add(id);
+    } else if (!shotContentEqual(localShot, baseShot)) {
+      conflicts.push({
+        kind: "shot",
+        id,
+        message: `Server deletion of shot "${id}" conflicts with local edits`
+      });
+      mergedById.set(id, localShot);
+    }
+  }
+
+  const commonBaseIds = new Set<string>();
+  for (const baseShot of baseBoard.shots) {
+    if (localShotsById.has(baseShot.id) && serverShotsById.has(baseShot.id)) {
+      commonBaseIds.add(baseShot.id);
+    }
+  }
+
+  const baseCommonOrder = baseBoard.shots
+    .map((shot) => shot.id)
+    .filter((id) => commonBaseIds.has(id));
+  const localCommonOrder = localBoard.shots
+    .map((shot) => shot.id)
+    .filter((id) => commonBaseIds.has(id));
+  const serverCommonOrder = serverBoard.shots
+    .map((shot) => shot.id)
+    .filter((id) => commonBaseIds.has(id));
+
+  const localReordered = !isEqual(localCommonOrder, baseCommonOrder);
+  const serverReordered = !isEqual(serverCommonOrder, baseCommonOrder);
+  if (
+    localReordered &&
+    serverReordered &&
+    !isEqual(localCommonOrder, serverCommonOrder)
+  ) {
+    conflicts.push({
+      kind: "shot_order",
+      id: "shots",
+      message: "Both local and server reordered shots differently"
+    });
+  }
+
+  const orderedIds =
+    serverReordered && !localReordered
+      ? orderShotsWithAdditions(
+          serverBoard.shots
+            .map((shot) => shot.id)
+            .filter((id) => mergedById.has(id)),
+          localBoard.shots,
+          localAddedIds
+        )
+      : orderShotsWithAdditions(
+          localBoard.shots
+            .map((shot) => shot.id)
+            .filter((id) => mergedById.has(id)),
+          serverBoard.shots,
+          serverAddedIds
+        );
+
+  const mergedShots: Shot[] = [];
+  for (const id of orderedIds) {
+    const shot = mergedById.get(id);
+    if (!shot) {
+      continue;
+    }
+    const nextIndex = mergedShots.length;
+    mergedShots.push(shot.index === nextIndex ? shot : { ...shot, index: nextIndex });
+  }
+
+  const reconciled: StoryboardBoard = {
+    ...serverBoard,
+    id: storyboardId,
+    activeShotId: localBoard.activeShotId,
+    shots: mergedShots,
+    updatedAt: Date.now()
+  };
+
+  for (const key of BOARD_SCALAR_KEYS) {
+    reconcileBoardScalar(
+      key,
+      baseBoard,
+      localBoard,
+      reconciled,
+      conflicts
+    );
+  }
+
+  return { board: reconciled, conflicts };
 };
 
 /**
@@ -383,43 +842,9 @@ const reconcileServerBoardOnConflict = (
   shotId: string,
   keyframeRef: ImageRef,
   snapshot: PlacementSnapshot
-): StoryboardBoard => {
+): BoardReconcileResult => {
   const liveClean = rollbackBoardPlacement(liveBoard, shotId, keyframeRef, snapshot);
-  const baseShotsById = new Map(baseBoard.shots.map((shot) => [shot.id, shot]));
-  const liveShotsById = new Map(liveClean.shots.map((shot) => [shot.id, shot]));
-  const serverShotIds = new Set(serverBoard.shots.map((shot) => shot.id));
-
-  const mergedShots: Shot[] = serverBoard.shots.map((serverShot) =>
-    mergeShotWithConcurrentLocal(
-      serverShot,
-      baseShotsById.get(serverShot.id),
-      liveShotsById.get(serverShot.id)
-    )
-  );
-  for (const liveShot of liveClean.shots) {
-    if (!serverShotIds.has(liveShot.id) && !baseShotsById.has(liveShot.id)) {
-      mergedShots.push(liveShot);
-    }
-  }
-
-  const reconciled: StoryboardBoard = {
-    ...serverBoard,
-    id: storyboardId,
-    activeShotId: liveBoard.activeShotId,
-    shots: mergedShots,
-    updatedAt: Date.now()
-  };
-
-  const reconciledRecord = reconciled as unknown as Record<string, unknown>;
-  const liveRecord = liveClean as unknown as Record<string, unknown>;
-  const baseRecord = baseBoard as unknown as Record<string, unknown>;
-  for (const key of BOARD_SCALAR_KEYS) {
-    if (!isEqual(liveRecord[key], baseRecord[key])) {
-      reconciledRecord[key] = liveRecord[key];
-    }
-  }
-
-  return reconciled;
+  return reconcileStoryboardBoards(storyboardId, baseBoard, liveClean, serverBoard);
 };
 
 const applyKeyframeToShot = (
@@ -666,7 +1091,11 @@ export const placeInShot = async (
                 keyframeRef,
                 snapshot
               );
-              sb.applyMerged(storyboardId, reconciled);
+              if (reconciled.conflicts.length > 0) {
+                rollbackShotPlacementInStore(storyboardId, shotId, keyframeRef, snapshot);
+                throw new StoryboardReconcileConflictError(reconciled.conflicts);
+              }
+              sb.applyMerged(storyboardId, reconciled.board);
             } else {
               sb.loadBoard(storyboardId, serverBoard);
             }

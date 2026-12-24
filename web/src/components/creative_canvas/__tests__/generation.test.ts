@@ -652,5 +652,139 @@ describe("canvas direct image generation", () => {
       >;
       expect(serialized.completedSlots).toBeUndefined();
     });
+
+    it("exposes orphaned paid completions for user recovery, places on canvas undoably, and supports dismiss", async () => {
+      const paidAssetA = hex("a");
+      const paidAssetB = hex("b");
+      const resolvers: Array<(value: { asset_ids: string[] }) => void> = [];
+      rpcRequestMock.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolvers.push(resolve);
+          })
+      );
+
+      const store = createCreativeCanvasStore(emptyDocument("board-recover"));
+      const request = runImageGeneration(store, {
+        prompt: "Midnight diner in rain",
+        inputs: [],
+        count: 2,
+        model: defaultModel,
+        aspectRatio: "16:9",
+        resolution: "1K"
+      });
+      const [slotA, slotB] = request.slotIds;
+
+      await flushAsync(2);
+      // Undo generation and branch with an unrelated edit, clearing `future`.
+      store.getState().undo();
+      store.getState().addItems([
+        {
+          id: "unrelated-text",
+          type: "text",
+          x: 20,
+          y: 20,
+          width: 200,
+          height: 32,
+          content: "Different direction",
+          createdBy: "user"
+        }
+      ]);
+      expect(store.getState().future).toHaveLength(0);
+
+      // Both paid completions arrive after the branch cleared `future`.
+      resolvers[0]({ asset_ids: [paidAssetA] });
+      resolvers[1]({ asset_ids: [paidAssetB] });
+      await flushAsync(8);
+
+      // Must NOT force undone items back onto the canvas automatically.
+      expect(store.getState().itemsById[slotA]).toBeUndefined();
+      expect(store.getState().itemsById[slotB]).toBeUndefined();
+
+      // Both paid results are exposed in recoverableCompletions with metadata.
+      const recoverable = store.getState().recoverableCompletions;
+      expect(recoverable).toHaveLength(2);
+      expect(recoverable[0]).toMatchObject({
+        slotId: slotA,
+        requestId: request.id,
+        assetId: paidAssetA,
+        mediaKey: "",
+        kind: "image",
+        prompt: "Midnight diner in rain"
+      });
+      expect(recoverable[0].width).toBeGreaterThan(0);
+      expect(recoverable[0].height).toBeGreaterThan(0);
+      expect(typeof recoverable[0].completedAt).toBe("number");
+
+      // Serialized document carries recoverableCompletions so reload preserves recovery.
+      const serialized = serializeDocument(store.getState());
+      expect(serialized.recoverableCompletions).toHaveLength(2);
+
+      // User places the first completion onto the canvas in a clean undoable step.
+      const placed = store.getState().placeRecoverableCompletion(slotA);
+      expect(placed).not.toBeNull();
+      expect(placed?.assetId).toBe(paidAssetA);
+      expect(store.getState().itemsById[placed!.id]).toEqual(placed);
+      expect(store.getState().recoverableCompletions.map((c) => c.slotId)).toEqual([
+        slotB
+      ]);
+
+      // Placing is cleanly undoable and redoable.
+      store.getState().undo();
+      expect(store.getState().itemsById[placed!.id]).toBeUndefined();
+      store.getState().redo();
+      expect(store.getState().itemsById[placed!.id]).toEqual(placed);
+
+      // User dismisses the second completion; notice clears without touching canvas items.
+      const itemCountBeforeDismiss = store.getState().items.length;
+      store.getState().dismissRecoverableCompletion(slotB);
+      expect(store.getState().recoverableCompletions).toHaveLength(0);
+      expect(store.getState().items).toHaveLength(itemCountBeforeDismiss);
+      expect(serializeDocument(store.getState()).recoverableCompletions).toBeUndefined();
+    });
+
+    it("promotes a completion to recoverableCompletions if it arrived on canvas, was undone, and future was cleared", async () => {
+      const paidAsset = hex("8");
+      rpcRequestMock.mockResolvedValueOnce({ asset_ids: [paidAsset] });
+
+      const store = createCreativeCanvasStore(emptyDocument("board-undo-after-fill"));
+      const request = runImageGeneration(store, {
+        prompt: "Foggy pier",
+        inputs: [],
+        count: 1,
+        model: defaultModel,
+        aspectRatio: "16:9",
+        resolution: "1K"
+      });
+      const slotId = request.slotIds[0];
+
+      await flushAsync(8);
+      expect(store.getState().itemsById[slotId]?.type).toBe("image");
+      expect(store.getState().recoverableCompletions).toHaveLength(0);
+
+      // Undo removes it to `future` (still reachable by redo).
+      store.getState().undo();
+      expect(store.getState().recoverableCompletions).toHaveLength(0);
+
+      // Branching clears `future` -> paid completion becomes recoverable.
+      store.getState().addItems([
+        {
+          id: "branch-note",
+          type: "note",
+          x: 0,
+          y: 0,
+          width: 180,
+          height: 80,
+          content: "New branch",
+          createdBy: "user"
+        }
+      ]);
+      expect(store.getState().recoverableCompletions).toHaveLength(1);
+      expect(store.getState().recoverableCompletions[0]).toMatchObject({
+        slotId,
+        assetId: paidAsset,
+        prompt: "Foggy pier"
+      });
+    });
   });
 });

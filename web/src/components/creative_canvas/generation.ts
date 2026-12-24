@@ -13,6 +13,7 @@ import type { StoreApi } from "zustand";
 import type { CreativeCanvasState } from "./CreativeCanvasStore";
 import { collectRemarks, remarkLines } from "./canvasRemarks";
 import { containingFrame } from "./commands";
+import { completeImageUploadRecord } from "./imageUploadState";
 import {
   absoluteRect,
   boundsOf,
@@ -157,6 +158,7 @@ const resolveVisualInputs = async (
       assetId = await ensureImageAssetId(item, projectId);
       if (!hadAsset) {
         uploadedAssetByItemId.set(item.id, assetId);
+        completeImageUploadRecord(item.id, item.mediaKey, assetId);
       }
     } else if (item.type === "storyboard-shot") {
       assetId = shotKeyframeAssetId(item.storyboardId, item.shotId);
@@ -442,7 +444,10 @@ const fillSlotWithMedia = async (
     if (anchor.parentId) {
       image.parentId = anchor.parentId;
     }
-    store.getState().fillSlot(slotId, image);
+    store.getState().fillSlot(slotId, image, {
+      prompt: request.prompt,
+      kind: request.kind
+    });
   } catch (error: unknown) {
     if (controller.signal.aborted || isAbortError(error)) {
       return;
@@ -621,7 +626,10 @@ const fillOneSimulated = async (
     if (anchor.parentId) {
       image.parentId = anchor.parentId;
     }
-    store.getState().fillSlot(slotId, image);
+    store.getState().fillSlot(slotId, image, {
+      prompt: request.prompt,
+      kind: request.kind
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     store.getState().failSlot(slotId, message, request.id);

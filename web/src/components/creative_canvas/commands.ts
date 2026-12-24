@@ -8,6 +8,14 @@ import type { ImageRef, Scene, Screenplay, Shot, StoryboardBeat } from "@nodetoo
 import type { CreativeCanvasState } from "./CreativeCanvasStore";
 import { beatsToShots } from "./beatsToShots";
 import {
+  beginImageUpload,
+  completeImageUploadRecord,
+  endImageUpload,
+  failImageUploadRecord,
+  getCompletedImageUpload,
+  isImageUploadActive
+} from "./imageUploadState";
+import {
   FRAME_HEADER,
   FRAME_PADDING,
   GRID_GAP,
@@ -275,63 +283,92 @@ export const retryImageUpload = async (
 ): Promise<boolean> => {
   const state = store.getState();
   const item = state.itemsById[itemId];
-  if (!item || item.type !== "image" || item.assetId || item.uploadStatus === "pending") {
+  if (
+    !item ||
+    item.type !== "image" ||
+    item.assetId ||
+    (item.uploadStatus === "pending" && isImageUploadActive(item.id, item.mediaKey))
+  ) {
     return false;
   }
 
+  const alreadyUploaded = item.mediaKey
+    ? getCompletedImageUpload(item.mediaKey)
+    : undefined;
+  if (alreadyUploaded) {
+    state.updateItem(
+      itemId,
+      {
+        assetId: alreadyUploaded.assetId,
+        uploadStatus: undefined,
+        uploadError: undefined
+      } as Partial<ImageItem>,
+      false
+    );
+    return true;
+  }
+
+  beginImageUpload(itemId, item.mediaKey);
   state.updateItem(
     itemId,
     { uploadStatus: "pending", uploadError: undefined } as Partial<ImageItem>,
     false
   );
 
-  const file = await getMediaFile(
-    item.mediaKey,
-    item.caption || `canvas-image-${item.id}`
-  );
-  if (!file) {
-    const missingMessage = "Local image data is unavailable on this device.";
+  try {
+    const file = await getMediaFile(
+      item.mediaKey,
+      item.caption || `canvas-image-${item.id}`
+    );
+    if (!file) {
+      const missingMessage = "Local image data is unavailable on this device.";
+      failImageUploadRecord(itemId, item.mediaKey, missingMessage);
+      store.getState().updateItem(
+        itemId,
+        { uploadStatus: "failed", uploadError: missingMessage } as Partial<ImageItem>,
+        false
+      );
+      useNotificationStore.getState().addNotification({
+        type: "error",
+        alert: true,
+        dismissable: true,
+        content: missingMessage
+      });
+      return false;
+    }
+
+    const result = await uploadCanvasImage(file, store.getState().projectId);
+    if (result.ok) {
+      completeImageUploadRecord(itemId, item.mediaKey, result.assetId);
+      store.getState().updateItem(
+        itemId,
+        {
+          assetId: result.assetId,
+          uploadStatus: undefined,
+          uploadError: undefined
+        } as Partial<ImageItem>,
+        false
+      );
+      useNotificationStore.getState().addNotification({
+        type: "success",
+        alert: true,
+        dismissable: true,
+        content: "Image uploaded and synced."
+      });
+      return true;
+    }
+
+    failImageUploadRecord(itemId, item.mediaKey, result.error);
     store.getState().updateItem(
       itemId,
-      { uploadStatus: "failed", uploadError: missingMessage } as Partial<ImageItem>,
+      { uploadStatus: "failed", uploadError: result.error } as Partial<ImageItem>,
       false
     );
-    useNotificationStore.getState().addNotification({
-      type: "error",
-      alert: true,
-      dismissable: true,
-      content: missingMessage
-    });
+    notifyImageUploadFailure(1, result.error);
     return false;
+  } finally {
+    endImageUpload(itemId, item.mediaKey);
   }
-
-  const result = await uploadCanvasImage(file, store.getState().projectId);
-  if (result.ok) {
-    store.getState().updateItem(
-      itemId,
-      {
-        assetId: result.assetId,
-        uploadStatus: undefined,
-        uploadError: undefined
-      } as Partial<ImageItem>,
-      false
-    );
-    useNotificationStore.getState().addNotification({
-      type: "success",
-      alert: true,
-      dismissable: true,
-      content: "Image uploaded and synced."
-    });
-    return true;
-  }
-
-  store.getState().updateItem(
-    itemId,
-    { uploadStatus: "failed", uploadError: result.error } as Partial<ImageItem>,
-    false
-  );
-  notifyImageUploadFailure(1, result.error);
-  return false;
 };
 
 /** A small Midnight Laundry board with cached stills for trying the loop. */
@@ -440,6 +477,9 @@ export const addImageFiles = async (
   }
 
   const created = pendingEntries.map((entry) => entry.item);
+  for (const item of created) {
+    beginImageUpload(item.id, item.mediaKey);
+  }
   store.getState().addItems(created);
   store.getState().setSelection(created.map((item) => item.id));
 
@@ -447,28 +487,34 @@ export const addImageFiles = async (
   let lastError = "";
   await Promise.all(
     pendingEntries.map(async ({ item, file }) => {
-      const upload = await uploadCanvasImage(file, projectId);
-      if (upload.ok) {
-        store.getState().updateItem(
-          item.id,
-          {
-            assetId: upload.assetId,
-            uploadStatus: undefined,
-            uploadError: undefined
-          } as Partial<ImageItem>,
-          false
-        );
-      } else {
-        failedCount += 1;
-        lastError = upload.error;
-        store.getState().updateItem(
-          item.id,
-          {
-            uploadStatus: "failed",
-            uploadError: upload.error
-          } as Partial<ImageItem>,
-          false
-        );
+      try {
+        const upload = await uploadCanvasImage(file, projectId);
+        if (upload.ok) {
+          completeImageUploadRecord(item.id, item.mediaKey, upload.assetId);
+          store.getState().updateItem(
+            item.id,
+            {
+              assetId: upload.assetId,
+              uploadStatus: undefined,
+              uploadError: undefined
+            } as Partial<ImageItem>,
+            false
+          );
+        } else {
+          failedCount += 1;
+          lastError = upload.error;
+          failImageUploadRecord(item.id, item.mediaKey, upload.error);
+          store.getState().updateItem(
+            item.id,
+            {
+              uploadStatus: "failed",
+              uploadError: upload.error
+            } as Partial<ImageItem>,
+            false
+          );
+        }
+      } finally {
+        endImageUpload(item.id, item.mediaKey);
       }
     })
   );
@@ -522,6 +568,7 @@ export const makeStoryboardFromSelection = async (
       resolvedAssetByItemId.set(still.id, assetId);
       if (!hadAsset) {
         newlyUploadedAssetByItemId.set(still.id, assetId);
+        completeImageUploadRecord(still.id, still.mediaKey, assetId);
       }
     } else {
       resolvedAssetByItemId.set(still.id, still.refId);

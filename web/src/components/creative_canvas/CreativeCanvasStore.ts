@@ -16,9 +16,12 @@ import type {
   CanvasRelationship,
   CanvasTool,
   GenerationRequest,
+  ImageItem,
+  RecoverableCompletion,
   StoryboardShotItem
 } from "./types";
-import { newId } from "./layout";
+import { reconcileImageUploadItems } from "./imageUploadState";
+import { newId, placeItemBeside } from "./layout";
 
 interface Snapshot {
   items: CanvasItem[];
@@ -28,9 +31,23 @@ interface Snapshot {
 
 export type CanvasSaveStatus = "idle" | "saving" | "saved" | "error" | "conflict";
 
+/** Optional generation metadata attached when recording a completed slot. */
+export interface SlotCompletionMeta {
+  prompt?: string;
+  kind?: GenerationRequest["kind"];
+  completedAt?: number;
+}
+
 /** Completed or failed slot outcome kept apart from visible items so undo never drops paid results. */
 export type SlotCompletion =
-  | { kind: "image"; requestId?: string; result: CanvasItem }
+  | {
+      kind: "image";
+      requestId?: string;
+      result: CanvasItem;
+      prompt?: string;
+      generationKind?: GenerationRequest["kind"];
+      completedAt: number;
+    }
   | { kind: "error"; requestId?: string; error: string };
 
 /** One request to the agent, tracked locally from the keypress on. */
@@ -106,6 +123,12 @@ export interface CreativeCanvasState extends CanvasDocument {
    * before the provider finished.
    */
   completedSlots: Readonly<Record<string, SlotCompletion>>;
+  /**
+   * Paid or completed generations that finished for a slot not present on the
+   * current board (or orphaned when branching cleared `future`). Exposed in
+   * the UI so the user can choose to place or dismiss each result.
+   */
+  recoverableCompletions: RecoverableCompletion[];
   past: Snapshot[];
   future: Snapshot[];
 
@@ -130,11 +153,15 @@ export interface CreativeCanvasState extends CanvasDocument {
     relationships: CanvasRelationship[]
   ) => void;
   /** Replace a slot with its result without creating an undo step, across current view and history. */
-  fillSlot: (slotId: string, result: CanvasItem) => void;
+  fillSlot: (slotId: string, result: CanvasItem, meta?: SlotCompletionMeta) => void;
   /** Record a slot failure across current view, undo/redo history, and pending completions. */
   failSlot: (slotId: string, error: string, requestId?: string) => void;
   /** Forget a recorded slot completion before retrying a failed slot. */
   clearSlotCompletion: (slotId: string) => void;
+  /** Place a recoverable completed generation onto the canvas in a clean undoable step. */
+  placeRecoverableCompletion: (slotId: string) => ImageItem | null;
+  /** Dismiss a recoverable completed generation notice without deleting any server asset. */
+  dismissRecoverableCompletion: (slotId: string) => void;
   /**
    * Reconcile the `storyboard-shot` child items owned by a strip without
    * pushing an undo snapshot. Preserves existing decision metadata, selection
@@ -201,19 +228,25 @@ export const emptyDocument = (id: string, projectId?: string): CanvasDocument =>
   viewport: { x: 0, y: 0, zoom: 1 }
 });
 
-export const serializeDocument = (state: CreativeCanvasState): CanvasDocument => ({
-  id: state.id,
-  title: state.title,
-  revision: state.revision,
-  projectId: state.projectId,
-  updatedAt: new Date().toISOString(),
-  items: state.items,
-  relationships: state.relationships,
-  requests: state.requests,
-  tags: state.tags,
-  nextTag: state.nextTag,
-  viewport: state.viewport
-});
+export const serializeDocument = (state: CreativeCanvasState): CanvasDocument => {
+  const doc: CanvasDocument = {
+    id: state.id,
+    title: state.title,
+    revision: state.revision,
+    projectId: state.projectId,
+    updatedAt: new Date().toISOString(),
+    items: state.items,
+    relationships: state.relationships,
+    requests: state.requests,
+    tags: state.tags,
+    nextTag: state.nextTag,
+    viewport: state.viewport
+  };
+  if (state.recoverableCompletions.length > 0) {
+    doc.recoverableCompletions = state.recoverableCompletions;
+  }
+  return doc;
+};
 
 /** Index items by id for O(1) lookups in node/overlay selectors. */
 const indexItems = (items: readonly CanvasItem[]): Record<string, CanvasItem> => {
@@ -267,6 +300,74 @@ const applySlotCompletionToItems = (
     return updatedItem;
   });
   return { items: changed ? next : items, changed, updatedItem };
+};
+
+const buildRecoverableCompletion = (
+  slotId: string,
+  completion: Extract<SlotCompletion, { kind: "image" }>
+): RecoverableCompletion | null => {
+  if (completion.result.type !== "image") {
+    return null;
+  }
+  const image = completion.result;
+  if (!image.assetId && !image.mediaKey) {
+    return null;
+  }
+  const entry: RecoverableCompletion = {
+    slotId,
+    mediaKey: image.mediaKey,
+    width: image.width,
+    height: image.height,
+    completedAt: completion.completedAt
+  };
+  const requestId = completion.requestId ?? image.requestId;
+  if (requestId) {
+    entry.requestId = requestId;
+  }
+  if (image.assetId) {
+    entry.assetId = image.assetId;
+  }
+  if (completion.generationKind) {
+    entry.kind = completion.generationKind;
+  }
+  if (completion.prompt) {
+    entry.prompt = completion.prompt;
+  }
+  if (image.caption) {
+    entry.caption = image.caption;
+  }
+  return entry;
+};
+
+const upsertRecoverableCompletion = (
+  list: readonly RecoverableCompletion[],
+  entry: RecoverableCompletion
+): RecoverableCompletion[] => {
+  const filtered = list.filter((existing) => existing.slotId !== entry.slotId);
+  return [...filtered, entry];
+};
+
+const findRequestMetaInState = (
+  state: Pick<CreativeCanvasState, "requests" | "past" | "future">,
+  requestId: string
+): { prompt?: string; kind?: GenerationRequest["kind"] } | undefined => {
+  const live = state.requests.find((req) => req.id === requestId);
+  if (live) {
+    return { prompt: live.prompt, kind: live.kind };
+  }
+  for (const snap of state.future) {
+    const found = snap.requests.find((req) => req.id === requestId);
+    if (found) {
+      return { prompt: found.prompt, kind: found.kind };
+    }
+  }
+  for (let i = state.past.length - 1; i >= 0; i -= 1) {
+    const found = state.past[i].requests.find((req) => req.id === requestId);
+    if (found) {
+      return { prompt: found.prompt, kind: found.kind };
+    }
+  }
+  return undefined;
 };
 
 const reconcileCompletedSlots = (
@@ -338,6 +439,58 @@ const withAttached = (items: CanvasItem[], ids: string[]): Set<string> => {
 export const createCreativeCanvasStore = (
   doc: CanvasDocument
 ): StoreApi<CreativeCanvasState> => {
+  const initialItems = reconcileImageUploadItems(doc.items);
+  const initialItemIds = new Set(initialItems.map((item) => item.id));
+  const initialRecoverable = (doc.recoverableCompletions ?? []).filter(
+    (entry) => !initialItemIds.has(entry.slotId)
+  );
+  const initialDoc: CanvasDocument =
+    initialItems === doc.items ? doc : { ...doc, items: initialItems };
+  const requestMetaById = new Map<
+    string,
+    { prompt?: string; kind?: GenerationRequest["kind"] }
+  >();
+  for (const req of doc.requests) {
+    requestMetaById.set(req.id, { prompt: req.prompt, kind: req.kind });
+  }
+  const resolvedRecoverableSlotIds = new Set<string>();
+
+  const promoteOrphanedCompletions = (
+    state: CreativeCanvasState,
+    nextItems: readonly CanvasItem[],
+    nextPast: readonly Snapshot[],
+    baseRecoverable: readonly RecoverableCompletion[]
+  ): RecoverableCompletion[] => {
+    if (state.future.length === 0) {
+      return baseRecoverable as RecoverableCompletion[];
+    }
+    const reachableIds = new Set<string>();
+    for (const item of nextItems) {
+      reachableIds.add(item.id);
+    }
+    for (const snap of nextPast) {
+      for (const item of snap.items) {
+        reachableIds.add(item.id);
+      }
+    }
+    let next = baseRecoverable as RecoverableCompletion[];
+    for (const [slotId, completion] of Object.entries(state.completedSlots)) {
+      if (
+        completion.kind !== "image" ||
+        reachableIds.has(slotId) ||
+        resolvedRecoverableSlotIds.has(slotId) ||
+        next.some((entry) => entry.slotId === slotId)
+      ) {
+        continue;
+      }
+      const recoverable = buildRecoverableCompletion(slotId, completion);
+      if (recoverable) {
+        next = [...next, recoverable];
+      }
+    }
+    return next;
+  };
+
   // True only during live geometry writes (`setPositions`, `setSize`,
   // `setMeasuredHeight`), which never add/remove items or change tags.
   let inGeometryUpdate = false;
@@ -356,12 +509,25 @@ export const createCreativeCanvasStore = (
     };
     const commit = (patch: Partial<CreativeCanvasState>): void => {
       set((state) => {
+        const nextPast = [...state.past, snapshot()].slice(-HISTORY_LIMIT);
+        const nextItems = patch.items ?? state.items;
+        const baseRecoverable =
+          patch.recoverableCompletions ?? state.recoverableCompletions;
+        const nextRecoverable = promoteOrphanedCompletions(
+          state,
+          nextItems,
+          nextPast,
+          baseRecoverable
+        );
         const next: Partial<CreativeCanvasState> = {
-          past: [...state.past, snapshot()].slice(-HISTORY_LIMIT),
+          past: nextPast,
           future: [],
           revision: state.revision + 1,
           ...patch
         };
+        if (nextRecoverable !== state.recoverableCompletions) {
+          next.recoverableCompletions = nextRecoverable;
+        }
         if (patch.items) {
           next.itemsById = indexItems(patch.items);
           next.structureVersion = state.structureVersion + 1;
@@ -371,8 +537,8 @@ export const createCreativeCanvasStore = (
     };
 
     return {
-      ...doc,
-      ...assignTags(doc),
+      ...initialDoc,
+      ...assignTags(initialDoc),
       selectedIds: [],
       tool: "select",
       editingId: null,
@@ -394,17 +560,35 @@ export const createCreativeCanvasStore = (
       lastSeen: null,
       dropTargetShotId: null,
       hoveredId: null,
-      itemsById: indexItems(doc.items),
+      itemsById: indexItems(initialItems),
       structureVersion: 0,
       completedSlots: {},
+      recoverableCompletions: initialRecoverable,
       past: [],
       future: [],
 
       checkpoint: () =>
-        set((state) => ({
-          past: [...state.past, snapshot()].slice(-HISTORY_LIMIT),
-          future: []
-        })),
+        set((state) => {
+          const nextPast = [...state.past, snapshot()].slice(-HISTORY_LIMIT);
+          const nextRecoverable = promoteOrphanedCompletions(
+            state,
+            state.items,
+            nextPast,
+            state.recoverableCompletions
+          );
+          if (nextRecoverable !== state.recoverableCompletions) {
+            return {
+              past: nextPast,
+              future: [],
+              recoverableCompletions: nextRecoverable,
+              revision: state.revision + 1
+            };
+          }
+          return {
+            past: nextPast,
+            future: []
+          };
+        }),
 
       revertDrag: (positions) =>
         set((state) => {
@@ -527,17 +711,33 @@ export const createCreativeCanvasStore = (
           relationships: get().relationships.filter((rel) => !ids.includes(rel.id))
         }),
 
-      addRequest: (request, items, relationships) =>
+      addRequest: (request, items, relationships) => {
+        requestMetaById.set(request.id, {
+          prompt: request.prompt,
+          kind: request.kind
+        });
         commit({
           requests: [...get().requests, request],
           items: [...get().items, ...items],
           relationships: [...get().relationships, ...relationships]
-        }),
+        });
+      },
 
-      fillSlot: (slotId, result) => {
+      fillSlot: (slotId, result, meta) => {
         const requestId = result.type === "image" ? result.requestId : undefined;
-        const completion: SlotCompletion = { kind: "image", requestId, result };
         set((state) => {
+          const fallbackMeta = requestId
+            ? (requestMetaById.get(requestId) ??
+              findRequestMetaInState(state, requestId))
+            : undefined;
+          const completion: Extract<SlotCompletion, { kind: "image" }> = {
+            kind: "image",
+            requestId,
+            result,
+            prompt: meta?.prompt ?? fallbackMeta?.prompt,
+            generationKind: meta?.kind ?? fallbackMeta?.kind,
+            completedAt: meta?.completedAt ?? Date.now()
+          };
           const currentApplied = applySlotCompletionToItems(
             state.items,
             slotId,
@@ -564,6 +764,23 @@ export const createCreativeCanvasStore = (
             };
             patch.structureVersion = state.structureVersion + 1;
             patch.revision = state.revision + 1;
+            if (state.recoverableCompletions.some((entry) => entry.slotId === slotId)) {
+              patch.recoverableCompletions = state.recoverableCompletions.filter(
+                (entry) => entry.slotId !== slotId
+              );
+            }
+          } else if (
+            !state.itemsById[slotId] &&
+            !resolvedRecoverableSlotIds.has(slotId)
+          ) {
+            const recoverable = buildRecoverableCompletion(slotId, completion);
+            if (recoverable) {
+              patch.recoverableCompletions = upsertRecoverableCompletion(
+                state.recoverableCompletions,
+                recoverable
+              );
+              patch.revision = state.revision + 1;
+            }
           }
           return patch;
         });
@@ -604,13 +821,101 @@ export const createCreativeCanvasStore = (
       },
 
       clearSlotCompletion: (slotId) => {
+        resolvedRecoverableSlotIds.delete(slotId);
         set((state) => {
-          if (!(slotId in state.completedSlots)) {
+          const hasCompleted = slotId in state.completedSlots;
+          const hasRecoverable = state.recoverableCompletions.some(
+            (entry) => entry.slotId === slotId
+          );
+          if (!hasCompleted && !hasRecoverable) {
             return state;
           }
-          const nextCompleted = { ...state.completedSlots };
-          delete nextCompleted[slotId];
-          return { completedSlots: nextCompleted };
+          const patch: Partial<CreativeCanvasState> = {};
+          if (hasCompleted) {
+            const nextCompleted = { ...state.completedSlots };
+            delete nextCompleted[slotId];
+            patch.completedSlots = nextCompleted;
+          }
+          if (hasRecoverable) {
+            patch.recoverableCompletions = state.recoverableCompletions.filter(
+              (entry) => entry.slotId !== slotId
+            );
+          }
+          return patch;
+        });
+      },
+
+      placeRecoverableCompletion: (slotId) => {
+        const state = get();
+        const entry = state.recoverableCompletions.find(
+          (candidate) => candidate.slotId === slotId
+        );
+        if (!entry) {
+          return null;
+        }
+        const width = entry.width > 0 ? entry.width : 260;
+        const height = entry.height > 0 ? entry.height : 180;
+        const zoom = state.viewport.zoom > 0 ? state.viewport.zoom : 1;
+        const anchorX =
+          state.frame.width > 0
+            ? (-state.viewport.x + state.frame.width / 2) / zoom - width / 2
+            : -state.viewport.x / zoom + 80;
+        const anchorY =
+          state.frame.height > 0
+            ? (-state.viewport.y + state.frame.height / 2) / zoom - height / 2
+            : -state.viewport.y / zoom + 80;
+        const rect = placeItemBeside(
+          { x: anchorX, y: anchorY, width: 0, height: 0 },
+          { width, height },
+          state.items,
+          "right"
+        );
+        const placedId = state.itemsById[entry.slotId] ? newId() : entry.slotId;
+        const placed: ImageItem = {
+          id: placedId,
+          type: "image",
+          x: rect.x,
+          y: rect.y,
+          width: rect.width,
+          height: rect.height,
+          mediaKey: entry.mediaKey,
+          createdBy: "user",
+          status: "candidate"
+        };
+        if (entry.assetId) {
+          placed.assetId = entry.assetId;
+        }
+        if (entry.requestId) {
+          placed.requestId = entry.requestId;
+        }
+        if (entry.caption) {
+          placed.caption = entry.caption;
+        } else if (entry.prompt) {
+          placed.caption = entry.prompt;
+        }
+        resolvedRecoverableSlotIds.add(slotId);
+        commit({
+          items: [...state.items, placed],
+          selectedIds: [placed.id],
+          recoverableCompletions: state.recoverableCompletions.filter(
+            (candidate) => candidate.slotId !== slotId
+          )
+        });
+        return placed;
+      },
+
+      dismissRecoverableCompletion: (slotId) => {
+        resolvedRecoverableSlotIds.add(slotId);
+        set((state) => {
+          if (!state.recoverableCompletions.some((entry) => entry.slotId === slotId)) {
+            return state;
+          }
+          return {
+            recoverableCompletions: state.recoverableCompletions.filter(
+              (entry) => entry.slotId !== slotId
+            ),
+            revision: state.revision + 1
+          };
         });
       },
 
@@ -833,11 +1138,18 @@ export const createCreativeCanvasStore = (
           return;
         }
         set((state) => {
-          const items = reconcileCompletedSlots(previous.items, state.completedSlots);
+          const items = reconcileImageUploadItems(
+            reconcileCompletedSlots(previous.items, state.completedSlots)
+          );
+          const restoredIds = new Set(items.map((item) => item.id));
+          const recoverableCompletions = state.recoverableCompletions.filter(
+            (entry) => !restoredIds.has(entry.slotId)
+          );
           return {
             ...previous,
             items,
             itemsById: indexItems(items),
+            recoverableCompletions,
             structureVersion: state.structureVersion + 1,
             past: past.slice(0, -1),
             future: [snapshot(), ...state.future],
@@ -852,11 +1164,18 @@ export const createCreativeCanvasStore = (
           return;
         }
         set((state) => {
-          const items = reconcileCompletedSlots(next.items, state.completedSlots);
+          const items = reconcileImageUploadItems(
+            reconcileCompletedSlots(next.items, state.completedSlots)
+          );
+          const restoredIds = new Set(items.map((item) => item.id));
+          const recoverableCompletions = state.recoverableCompletions.filter(
+            (entry) => !restoredIds.has(entry.slotId)
+          );
           return {
             ...next,
             items,
             itemsById: indexItems(items),
+            recoverableCompletions,
             structureVersion: state.structureVersion + 1,
             past: [...state.past, snapshot()],
             future: rest,

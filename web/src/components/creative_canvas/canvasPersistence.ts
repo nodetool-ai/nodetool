@@ -8,6 +8,7 @@
 import { z } from "zod";
 
 import { emptyDocument } from "./CreativeCanvasStore";
+import { reconcileImageUploadItems } from "./imageUploadState";
 import { REFERENCE_ROLES, type CanvasDocument } from "./types";
 import { trpcClient } from "../../trpc/client";
 import { useAssetStore } from "../../stores/AssetStore";
@@ -247,6 +248,21 @@ export const canvasViewportSchema = z
   })
   .strict();
 
+export const recoverableCompletionSchema = z
+  .object({
+    slotId: z.string().min(1),
+    requestId: z.string().min(1).optional(),
+    assetId: z.string().min(1).optional(),
+    mediaKey: z.string(),
+    kind: z.enum(["image", "simulate"]).optional(),
+    prompt: z.string().optional(),
+    caption: z.string().optional(),
+    width: nonNegativeNumber,
+    height: nonNegativeNumber,
+    completedAt: finiteNumber
+  })
+  .strict();
+
 export const canvasDocumentSchema = z
   .object({
     id: z.string().optional(),
@@ -259,9 +275,63 @@ export const canvasDocumentSchema = z
     requests: z.array(generationRequestSchema).default([]),
     tags: z.record(z.string(), z.number().int().positive()).default({}),
     nextTag: z.number().int().positive().default(1),
-    viewport: canvasViewportSchema.default({ x: 0, y: 0, zoom: 1 })
+    viewport: canvasViewportSchema.default({ x: 0, y: 0, zoom: 1 }),
+    recoverableCompletions: z.array(recoverableCompletionSchema).optional()
   })
-  .strict();
+  .strict()
+  .superRefine((doc, ctx) => {
+    const itemById = new Map<string, (typeof doc.items)[number]>();
+    for (let i = 0; i < doc.items.length; i += 1) {
+      const item = doc.items[i];
+      if (itemById.has(item.id)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["items", i, "id"],
+          message: `Duplicate item id "${item.id}"`
+        });
+        continue;
+      }
+      itemById.set(item.id, item);
+    }
+
+    const verified = new Set<string>();
+    for (let i = 0; i < doc.items.length; i += 1) {
+      const item = doc.items[i];
+      if (!item.parentId || verified.has(item.id)) {
+        verified.add(item.id);
+        continue;
+      }
+      const visiting = new Set<string>([item.id]);
+      let parentId: string | undefined = item.parentId;
+      let cyclic = false;
+      while (parentId) {
+        if (visiting.has(parentId)) {
+          cyclic = true;
+          break;
+        }
+        if (verified.has(parentId)) {
+          break;
+        }
+        const parent = itemById.get(parentId);
+        if (!parent) {
+          break;
+        }
+        visiting.add(parentId);
+        parentId = parent.parentId;
+      }
+      if (cyclic) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["items", i, "parentId"],
+          message: `Cyclic parentId reference involving item "${item.id}"`
+        });
+      } else {
+        for (const id of visiting) {
+          verified.add(id);
+        }
+      }
+    }
+  });
 
 export type ParsedCanvasDocument = z.infer<typeof canvasDocumentSchema>;
 
@@ -296,7 +366,14 @@ export const parseCanvasDocument = (raw: unknown): ParsedCanvasDocument => {
     const reason = firstIssue?.message ?? "schema validation failed";
     throw new Error(`Invalid canvas document (${path}): ${reason}`);
   }
-  return result.data;
+  const reconciledItems = reconcileImageUploadItems(result.data.items);
+  if (reconciledItems === result.data.items) {
+    return result.data;
+  }
+  return {
+    ...result.data,
+    items: reconciledItems
+  };
 };
 
 export const canvasFileName = (title: string): string => {
@@ -393,6 +470,11 @@ export const loadServerCanvas = async (
   );
   const resolvedProjectId = asset.project_id ?? projectId;
 
+  const itemIds = new Set(parsed.items.map((item) => item.id));
+  const recoverableCompletions = parsed.recoverableCompletions?.filter(
+    (entry) => !itemIds.has(entry.slotId)
+  );
+
   const doc: CanvasDocument = {
     id: asset.id,
     title: canvasDisplayTitle(parsed.title || asset.name),
@@ -406,6 +488,9 @@ export const loadServerCanvas = async (
     nextTag: Math.max(parsed.nextTag, maxTag + 1),
     viewport: parsed.viewport
   };
+  if (recoverableCompletions && recoverableCompletions.length > 0) {
+    doc.recoverableCompletions = recoverableCompletions;
+  }
   return {
     doc,
     serverUpdatedAt: asset.updated_at ?? asset.created_at ?? null

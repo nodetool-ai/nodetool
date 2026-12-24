@@ -16,6 +16,8 @@ import FitScreenOutlinedIcon from "@mui/icons-material/FitScreenOutlined";
 import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
 
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
+import { isImageUploadActive } from "./imageUploadState";
+import { RecoverableCompletionsControl } from "./RecoverableCompletionsControl";
 import type { CanvasTool } from "./types";
 import {
   Box,
@@ -65,7 +67,11 @@ export const CanvasToolbar = ({
       if (item.type !== "image" || item.assetId) {
         continue;
       }
-      if (item.uploadStatus === "failed") {
+      if (
+        item.uploadStatus === "failed" ||
+        (item.uploadStatus === "pending" &&
+          !isImageUploadActive(item.id, item.mediaKey))
+      ) {
         return "failed" as const;
       }
       if (item.uploadStatus === "pending") {
@@ -178,6 +184,7 @@ export const CanvasToolbar = ({
       </FloatingToolbar>
 
       <FloatingToolbar sx={{ position: "absolute", top: EDGE, right: EDGE, zIndex: Z_INDEX.sticky }}>
+        <RecoverableCompletionsControl />
         <UndoRedoButtons
           canUndo={canUndo}
           canRedo={canRedo}

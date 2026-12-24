@@ -3,10 +3,12 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import {
   CANVAS_MIME_TYPE,
   loadServerCanvas,
+  parseCanvasDocument,
   saveServerCanvas
 } from "../canvasPersistence";
 import { emptyDocument } from "../CreativeCanvasStore";
-import type { CanvasDocument } from "../types";
+import { resetImageUploadState } from "../imageUploadState";
+import type { CanvasDocument, ImageItem } from "../types";
 import { trpcClient } from "../../../trpc/client";
 import { queryClient } from "../../../queryClient";
 import { resolveMediaUri } from "../../../utils/resolveMediaUri";
@@ -37,6 +39,7 @@ describe("canvasPersistence", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    resetImageUploadState();
     resolveMediaUriMock.mockResolvedValue("https://assets.example/canvas.json");
   });
 
@@ -449,6 +452,223 @@ describe("canvasPersistence", () => {
         unexpectedField: true
       });
       await expect(loadServerCanvas(hex("c"))).rejects.toThrow(/invalid canvas/i);
+    });
+
+    it("rejects duplicate item IDs on parse and load", async () => {
+      const duplicatePayload = {
+        items: [
+          {
+            id: "dup-1",
+            type: "text",
+            x: 0,
+            y: 0,
+            width: 100,
+            height: 40,
+            content: "First",
+            createdBy: "user"
+          },
+          {
+            id: "dup-1",
+            type: "text",
+            x: 120,
+            y: 0,
+            width: 100,
+            height: 40,
+            content: "Second",
+            createdBy: "user"
+          }
+        ]
+      };
+
+      expect(() => parseCanvasDocument(duplicatePayload)).toThrow(
+        /duplicate item id/i
+      );
+      mockAssetResponse(duplicatePayload);
+      await expect(loadServerCanvas(hex("c"))).rejects.toThrow(
+        /duplicate item id/i
+      );
+    });
+
+    it("rejects self-parent and multi-node cyclic parentId chains", async () => {
+      const selfCycle = {
+        items: [
+          {
+            id: "a",
+            type: "frame",
+            x: 0,
+            y: 0,
+            width: 200,
+            height: 200,
+            parentId: "a",
+            title: "Self",
+            createdBy: "user"
+          }
+        ]
+      };
+      expect(() => parseCanvasDocument(selfCycle)).toThrow(/cyclic parentId/i);
+
+      const twoCycle = {
+        items: [
+          {
+            id: "a",
+            type: "frame",
+            x: 0,
+            y: 0,
+            width: 200,
+            height: 200,
+            parentId: "b",
+            title: "A",
+            createdBy: "user"
+          },
+          {
+            id: "b",
+            type: "frame",
+            x: 10,
+            y: 10,
+            width: 100,
+            height: 100,
+            parentId: "a",
+            title: "B",
+            createdBy: "user"
+          }
+        ]
+      };
+      expect(() => parseCanvasDocument(twoCycle)).toThrow(/cyclic parentId/i);
+      mockAssetResponse(twoCycle);
+      await expect(loadServerCanvas(hex("c"))).rejects.toThrow(
+        /cyclic parentId/i
+      );
+
+      const threeCycleWithTail = {
+        items: [
+          {
+            id: "d",
+            type: "note",
+            x: 5,
+            y: 5,
+            width: 80,
+            height: 40,
+            parentId: "a",
+            content: "Tail into cycle",
+            createdBy: "user"
+          },
+          {
+            id: "a",
+            type: "frame",
+            x: 0,
+            y: 0,
+            width: 200,
+            height: 200,
+            parentId: "b",
+            title: "A",
+            createdBy: "user"
+          },
+          {
+            id: "b",
+            type: "frame",
+            x: 0,
+            y: 0,
+            width: 200,
+            height: 200,
+            parentId: "c",
+            title: "B",
+            createdBy: "user"
+          },
+          {
+            id: "c",
+            type: "frame",
+            x: 0,
+            y: 0,
+            width: 200,
+            height: 200,
+            parentId: "a",
+            title: "C",
+            createdBy: "user"
+          }
+        ]
+      };
+      expect(() => parseCanvasDocument(threeCycleWithTail)).toThrow(
+        /cyclic parentId/i
+      );
+    });
+
+    it("transitions persisted pending image uploads without active uploads to retryable failed on load (F29)", async () => {
+      mockAssetResponse({
+        items: [
+          {
+            id: "img-pending",
+            type: "image",
+            x: 10,
+            y: 20,
+            width: 200,
+            height: 150,
+            mediaKey: "k-reloaded",
+            uploadStatus: "pending",
+            createdBy: "user"
+          }
+        ]
+      });
+
+      const loaded = await loadServerCanvas(hex("c"));
+      const img = loaded.doc.items[0] as ImageItem;
+      expect(img.uploadStatus).toBe("failed");
+      expect(img.uploadError).toMatch(/interrupted|retry/i);
+    });
+
+    it("round-trips recoverableCompletions and drops entries already placed on the canvas (F17)", async () => {
+      mockAssetResponse({
+        items: [
+          {
+            id: "slot-on-board",
+            type: "image",
+            x: 0,
+            y: 0,
+            width: 200,
+            height: 120,
+            mediaKey: "",
+            assetId: hex("1"),
+            createdBy: "user"
+          }
+        ],
+        recoverableCompletions: [
+          {
+            slotId: "slot-on-board",
+            assetId: hex("1"),
+            mediaKey: "",
+            kind: "image",
+            prompt: "Already present",
+            width: 200,
+            height: 120,
+            completedAt: 1700000000000
+          },
+          {
+            slotId: "slot-orphaned",
+            requestId: "req-9",
+            assetId: hex("2"),
+            mediaKey: "",
+            kind: "image",
+            prompt: "Neon storefront",
+            width: 260,
+            height: 146,
+            completedAt: 1700000001000
+          }
+        ]
+      });
+
+      const loaded = await loadServerCanvas(hex("c"));
+      expect(loaded.doc.recoverableCompletions).toEqual([
+        {
+          slotId: "slot-orphaned",
+          requestId: "req-9",
+          assetId: hex("2"),
+          mediaKey: "",
+          kind: "image",
+          prompt: "Neon storefront",
+          width: 260,
+          height: 146,
+          completedAt: 1700000001000
+        }
+      ]);
     });
   });
 });
