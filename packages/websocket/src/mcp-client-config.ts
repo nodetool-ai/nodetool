@@ -27,7 +27,12 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 export type McpClientId = "claude" | "codex" | "opencode" | "antigravity";
 
 export type McpLaunch =
-  | { transport: "stdio"; command: string; args: string[] }
+  | {
+      transport: "stdio";
+      command: string;
+      args: string[];
+      env?: Record<string, string>;
+    }
   | { transport: "http"; url: string };
 
 export const MCP_CLIENT_IDS: readonly McpClientId[] = [
@@ -139,10 +144,16 @@ export function describeLaunch(launch: McpLaunch): string {
 
 /** The `mcpServers` JSON block most MCP clients accept. */
 export function mcpServersSnippet(launch: McpLaunch): string {
-  const server =
-    launch.transport === "stdio"
-      ? { command: launch.command, args: launch.args }
-      : { type: "http", url: launch.url };
+  let server: JsonObject;
+  if (launch.transport === "stdio") {
+    server = { command: launch.command, args: launch.args };
+    const env = normalizeEnv(launch.env);
+    if (env) {
+      server["env"] = env;
+    }
+  } else {
+    server = { type: "http", url: launch.url };
+  }
   return JSON.stringify({ mcpServers: { [SERVER_NAME]: server } }, null, 2);
 }
 
@@ -225,6 +236,42 @@ function stringArray(value: unknown): string[] {
     : [];
 }
 
+function normalizeEnv(
+  env: Readonly<Record<string, string>> | undefined
+): Record<string, string> | undefined {
+  if (!env) {
+    return undefined;
+  }
+  const out: Record<string, string> = {};
+  let count = 0;
+  for (const [key, value] of Object.entries(env)) {
+    if (key.length > 0 && typeof value === "string") {
+      out[key] = value;
+      count += 1;
+    }
+  }
+  return count > 0 ? out : undefined;
+}
+
+function stringRecord(value: unknown): Record<string, string> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const out: Record<string, string> = {};
+  let count = 0;
+  for (const [key, entryValue] of Object.entries(value as JsonObject)) {
+    if (key.length > 0 && typeof entryValue === "string") {
+      out[key] = entryValue;
+      count += 1;
+    }
+  }
+  return count > 0 ? out : undefined;
+}
+
+function formatTomlKey(key: string): string {
+  return /^[A-Za-z0-9_-]+$/.test(key) ? key : JSON.stringify(key);
+}
+
 /**
  * Earlier installers wrote the Claude Code entry under `projects[<home>]`. That
  * is the local scope of the home directory, so the server appeared only in
@@ -244,48 +291,79 @@ function removeLegacyClaudeEntry(config: JsonObject, home: string): boolean {
 }
 
 function claudeEntry(launch: McpLaunch): JsonObject {
-  return launch.transport === "stdio"
-    ? { type: "stdio", command: launch.command, args: launch.args, env: {} }
-    : { type: "http", url: launch.url };
+  if (launch.transport === "http") {
+    return { type: "http", url: launch.url };
+  }
+  return {
+    type: "stdio",
+    command: launch.command,
+    args: launch.args,
+    env: normalizeEnv(launch.env) ?? {}
+  };
 }
 
 function opencodeEntry(launch: McpLaunch): JsonObject {
   const timeout = STARTUP_TIMEOUT_SEC * 1000;
-  return launch.transport === "stdio"
-    ? {
-        type: "local",
-        command: [launch.command, ...launch.args],
-        enabled: true,
-        timeout
-      }
-    : { type: "remote", url: launch.url, enabled: true, timeout };
+  if (launch.transport === "http") {
+    return { type: "remote", url: launch.url, enabled: true, timeout };
+  }
+  const env = normalizeEnv(launch.env);
+  const entry: JsonObject = {
+    type: "local",
+    command: [launch.command, ...launch.args],
+    enabled: true,
+    timeout
+  };
+  if (env) {
+    entry["environment"] = env;
+  }
+  return entry;
 }
 
 /** TOML basic strings accept JSON string escaping, so quotes cannot break out. */
 /** Antigravity names the Streamable HTTP endpoint `serverUrl`. */
 function antigravityEntry(launch: McpLaunch): JsonObject {
-  return launch.transport === "stdio"
-    ? { command: launch.command, args: launch.args, timeoutSeconds: TOOL_TIMEOUT_SEC }
-    : { serverUrl: launch.url, timeoutSeconds: TOOL_TIMEOUT_SEC };
+  if (launch.transport === "http") {
+    return { serverUrl: launch.url, timeoutSeconds: TOOL_TIMEOUT_SEC };
+  }
+  const env = normalizeEnv(launch.env);
+  const entry: JsonObject = {
+    command: launch.command,
+    args: launch.args,
+    timeoutSeconds: TOOL_TIMEOUT_SEC
+  };
+  if (env) {
+    entry["env"] = env;
+  }
+  return entry;
 }
 
 function codexBlock(launch: McpLaunch, name: string): string {
   const { begin, end } = codexMarkers(name);
-  const location =
-    launch.transport === "stdio"
-      ? [
-          `command = ${JSON.stringify(launch.command)}`,
-          `args = ${JSON.stringify(launch.args)}`
-        ]
-      : [`url = ${JSON.stringify(launch.url)}`];
-  return [
-    begin,
-    `[mcp_servers.${name}]`,
-    ...location,
+  const lines = [begin, `[mcp_servers.${name}]`];
+  if (launch.transport === "stdio") {
+    lines.push(
+      `command = ${JSON.stringify(launch.command)}`,
+      `args = ${JSON.stringify(launch.args)}`
+    );
+  } else {
+    lines.push(`url = ${JSON.stringify(launch.url)}`);
+  }
+  lines.push(
     `startup_timeout_sec = ${STARTUP_TIMEOUT_SEC}`,
-    `tool_timeout_sec = ${TOOL_TIMEOUT_SEC}`,
-    end
-  ].join("\n");
+    `tool_timeout_sec = ${TOOL_TIMEOUT_SEC}`
+  );
+  if (launch.transport === "stdio") {
+    const env = normalizeEnv(launch.env);
+    if (env) {
+      lines.push(`[mcp_servers.${name}.env]`);
+      for (const [key, value] of Object.entries(env)) {
+        lines.push(`${formatTomlKey(key)} = ${JSON.stringify(value)}`);
+      }
+    }
+  }
+  lines.push(end);
+  return lines.join("\n");
 }
 
 function launchFromEntry(entry: JsonObject): McpLaunch | null {
@@ -293,26 +371,84 @@ function launchFromEntry(entry: JsonObject): McpLaunch | null {
   if (typeof url === "string") {
     return { transport: "http", url };
   }
+  const env = stringRecord(entry["env"]) ?? stringRecord(entry["environment"]);
   const command = entry["command"];
   if (typeof command === "string") {
-    return { transport: "stdio", command, args: stringArray(entry["args"]) };
+    const launch: McpLaunch = {
+      transport: "stdio",
+      command,
+      args: stringArray(entry["args"])
+    };
+    if (env) {
+      launch.env = env;
+    }
+    return launch;
   }
   // OpenCode stores the command and its arguments as one array.
   const [head, ...rest] = stringArray(command);
-  return head ? { transport: "stdio", command: head, args: rest } : null;
+  if (!head) {
+    return null;
+  }
+  const launch: McpLaunch = { transport: "stdio", command: head, args: rest };
+  if (env) {
+    launch.env = env;
+  }
+  return launch;
+}
+
+function parseCodexEnvSection(envSection: string): Record<string, string> | undefined {
+  const out: Record<string, string> = {};
+  let count = 0;
+  for (const rawLine of envSection.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) {
+      continue;
+    }
+    if (line.startsWith("[")) {
+      break;
+    }
+    const match =
+      /^([A-Za-z0-9_-]+|"(?:[^"\\]|\\.)*")\s*=\s*("(?:[^"\\]|\\.)*")\s*$/.exec(
+        line
+      );
+    if (!match) {
+      continue;
+    }
+    const rawKey = match[1]!;
+    const rawValue = match[2]!;
+    const key = rawKey.startsWith('"') ? (JSON.parse(rawKey) as string) : rawKey;
+    const value = JSON.parse(rawValue) as string;
+    if (key.length > 0) {
+      out[key] = value;
+      count += 1;
+    }
+  }
+  return count > 0 ? out : undefined;
 }
 
 function parseCodexLaunch(block: string): McpLaunch | null {
-  const url = /^url\s*=\s*(".*")\s*$/m.exec(block)?.[1];
+  const envHeaderMatch = /^\[mcp_servers\.[^\]]+\.env\]\s*$/m.exec(block);
+  const mainSection = envHeaderMatch
+    ? block.slice(0, envHeaderMatch.index)
+    : block;
+  const envSection = envHeaderMatch
+    ? block.slice(envHeaderMatch.index + envHeaderMatch[0].length)
+    : "";
+  const url = /^url\s*=\s*(".*")\s*$/m.exec(mainSection)?.[1];
   if (url) return { transport: "http", url: JSON.parse(url) as string };
-  const command = /^command\s*=\s*(".*")\s*$/m.exec(block)?.[1];
+  const command = /^command\s*=\s*(".*")\s*$/m.exec(mainSection)?.[1];
   if (!command) return null;
-  const args = /^args\s*=\s*(\[.*\])\s*$/m.exec(block)?.[1];
-  return {
+  const args = /^args\s*=\s*(\[.*\])\s*$/m.exec(mainSection)?.[1];
+  const launch: McpLaunch = {
     transport: "stdio",
     command: JSON.parse(command) as string,
     args: args ? stringArray(JSON.parse(args)) : []
   };
+  const env = envSection ? parseCodexEnvSection(envSection) : undefined;
+  if (env) {
+    launch.env = env;
+  }
+  return launch;
 }
 
 /** The NodeTool entry the client has now, or null. Throws on unreadable config. */
@@ -480,11 +616,21 @@ export async function probeMcpLaunch(
   let transport: Transport;
   let httpTransport: StreamableHTTPClientTransport | undefined;
   if (launch.transport === "stdio") {
-    const stdio = new StdioClientTransport({
-      command: launch.command,
-      args: launch.args,
-      stderr: "pipe"
-    });
+    const env = normalizeEnv(launch.env);
+    const stdio = new StdioClientTransport(
+      env
+        ? {
+            command: launch.command,
+            args: launch.args,
+            env,
+            stderr: "pipe"
+          }
+        : {
+            command: launch.command,
+            args: launch.args,
+            stderr: "pipe"
+          }
+    );
     stdio.stderr?.on("data", (chunk: Buffer) => {
       stderr = (stderr + chunk.toString()).slice(-2000);
     });

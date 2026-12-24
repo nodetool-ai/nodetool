@@ -1,85 +1,19 @@
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import {
-  join,
-  posix as posixPath,
-  resolve,
-  win32 as win32Path
-} from "node:path";
+import { join, resolve } from "node:path";
 import {
   binaryFilename,
   platformPackageName
 } from "@nodetool-ai/native-services/catalog";
 import {
   resolveService,
-  type ResolvedService
+  type ResolvedService,
+  type ResolvedServiceInvalid
 } from "@nodetool-ai/native-services/locator";
 import type { Diagnostic, RealtimePlan } from "./Types.js";
 
 export type { ResolvedService };
-
-type DaemonClientModule = Pick<
-  typeof import("@nodetool-ai/daemon-client"),
-  "daemonBundledBinary" | "daemonPlatformPackageName"
->;
-
-let cachedRequireFromHere: NodeRequire | undefined;
-let cachedDaemonClient: DaemonClientModule | undefined;
-
-function getRequireFromHere(): NodeRequire {
-  cachedRequireFromHere ??= createRequire(import.meta.url);
-  return cachedRequireFromHere;
-}
-
-function getErrorCode(error: unknown): string | undefined {
-  if (typeof error !== "object" || error === null || !("code" in error)) {
-    return undefined;
-  }
-  return typeof error.code === "string" ? error.code : undefined;
-}
-
-function isModuleNotFoundError(error: unknown): boolean {
-  const code = getErrorCode(error);
-  return code === "MODULE_NOT_FOUND" || code === "ERR_MODULE_NOT_FOUND";
-}
-
-function isDaemonClientModule(value: unknown): value is DaemonClientModule {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "daemonBundledBinary" in value &&
-    typeof value.daemonBundledBinary === "function" &&
-    "daemonPlatformPackageName" in value &&
-    typeof value.daemonPlatformPackageName === "function"
-  );
-}
-
-function loadDaemonClient(): DaemonClientModule | null {
-  if (cachedDaemonClient !== undefined) {
-    return cachedDaemonClient;
-  }
-  const req = getRequireFromHere();
-  let resolvedPath: string;
-  try {
-    resolvedPath = req.resolve("@nodetool-ai/daemon-client");
-  } catch (error) {
-    if (isModuleNotFoundError(error)) {
-      return null;
-    }
-    throw error;
-  }
-  const loaded: unknown = req(resolvedPath);
-  if (!isDaemonClientModule(loaded)) {
-    throw new TypeError(
-      "@nodetool-ai/daemon-client did not export daemonBundledBinary and daemonPlatformPackageName"
-    );
-  }
-  cachedDaemonClient = loaded;
-  return loaded;
-}
 
 export const REALTIME_EXECUTABLE_NAME = binaryFilename(
   "nodetool-realtime",
@@ -106,7 +40,14 @@ export interface RealtimeBinaryOptions {
   arch?: string;
   execPath?: string;
   env?: NodeJS.ProcessEnv;
+  invocationDir?: string;
+  managedHostRoot?: string;
+  managedHostExecutable?: string;
+  expectedVersion?: string;
   exists?: (path: string) => boolean;
+  isFile?: (path: string) => boolean;
+  isExecutable?: (path: string) => boolean;
+  readFile?: (path: string) => string;
   resolvePackageDir?: (packageName: string) => string | null;
 }
 
@@ -125,6 +66,23 @@ export class RealtimeBinaryNotFoundError extends Error {
     );
     this.name = "RealtimeBinaryNotFoundError";
     this.packageName = packageName;
+  }
+}
+
+export class RealtimeBinaryInvalidError extends Error {
+  readonly code = "EINVAL";
+  readonly reason: ResolvedServiceInvalid["reason"];
+  readonly source: ResolvedServiceInvalid["source"];
+  readonly executable?: string;
+
+  constructor(resolved: ResolvedServiceInvalid) {
+    super(`Invalid nodetool-realtime binary (${resolved.reason}): ${resolved.detail}`);
+    this.name = "RealtimeBinaryInvalidError";
+    this.reason = resolved.reason;
+    this.source = resolved.source;
+    if (resolved.executable !== undefined) {
+      this.executable = resolved.executable;
+    }
   }
 }
 
@@ -370,15 +328,7 @@ export interface RealtimeWavData {
 }
 
 /** Options accepted by the strict typed `resolveRealtimeService()` adapter. */
-export interface ResolveRealtimeServiceOptions extends RealtimeBinaryOptions {
-  readonly invocationDir?: string;
-  readonly managedHostRoot?: string;
-  readonly managedHostExecutable?: string;
-  readonly expectedVersion?: string;
-  readonly isFile?: (path: string) => boolean;
-  readonly isExecutable?: (path: string) => boolean;
-  readonly readFile?: (path: string) => string;
-}
+export type ResolveRealtimeServiceOptions = RealtimeBinaryOptions;
 
 /** Optional npm package name holding the prebuilt daemon/realtime bundle for one platform/arch pair. */
 export function realtimePlatformPackageName(
@@ -420,108 +370,41 @@ export function resolveRealtimeService(
 }
 
 /**
- * Locate the `nodetool-realtime` binary: explicit path,
- * `NODETOOL_REALTIME_PATH`, beside the current executable, macOS bundle
- * `../Helpers`, then the optional platform package
- * `@nodetool-ai/daemon-<platform>-<arch>`. Returns null when absent.
+ * Locate the validated `nodetool-realtime` binary through strict
+ * `resolveRealtimeService()`: explicit path, `NODETOOL_REALTIME_PATH`, beside
+ * the current executable, macOS bundle `../Helpers`, then the optional
+ * platform package `@nodetool-ai/daemon-<platform>-<arch>`. Returns null when
+ * absent or invalid (never returning relative, bare, missing, or
+ * non-executable overrides).
  */
 export function realtimeBinary(
   explicitPath?: string,
   options?: RealtimeBinaryOptions
 ): string | null {
-  const trimmedExplicit = explicitPath?.trim();
-  if (trimmedExplicit) {
-    return trimmedExplicit;
-  }
-  const env = options?.env ?? process.env;
-  const fromEnv = env.NODETOOL_REALTIME_PATH?.trim();
-  if (fromEnv) {
-    return fromEnv;
-  }
-  const platform = options?.platform ?? process.platform;
-  const arch = options?.arch ?? process.arch;
-  const exists = options?.exists ?? existsSync;
-
-  const localResolved = resolveService("nodetool-realtime", {
-    platform,
-    arch,
-    execPath: options?.execPath ?? process.execPath,
-    env: {},
-    resolvePackageDir: () => null,
-    isFile: exists,
-    isExecutable: exists
-  });
-  if (localResolved.status === "found") {
-    return localResolved.executable;
-  }
-
-  const daemonClient = loadDaemonClient();
-  if (daemonClient) {
-    const fromDaemonClient = daemonClient.daemonBundledBinary("nodetool-realtime", {
-      platform,
-      arch,
-      exists,
-      resolvePackageDir: options?.resolvePackageDir
-    });
-    if (fromDaemonClient !== null || options?.resolvePackageDir !== undefined) {
-      return fromDaemonClient;
-    }
-  }
-
-  const pkgName = realtimePlatformPackageName(platform, arch);
-  const pathOps =
-    platform === "win32"
-      ? win32Path
-      : platform === process.platform
-        ? { join }
-        : posixPath;
-  const useLegacyCompat =
-    options?.exists !== undefined || options?.resolvePackageDir !== undefined;
-  let syntheticManifestPath: string | null = null;
-  const compatResolvePackageDir = options?.resolvePackageDir
-    ? (packageName: string): string | null => {
-        const dir = options.resolvePackageDir?.(packageName) ?? null;
-        if (dir !== null && useLegacyCompat) {
-          const manifestPath = pathOps.join(dir, "package.json");
-          if (!exists(manifestPath)) {
-            syntheticManifestPath = manifestPath;
-          }
-        }
-        return dir;
-      }
-    : undefined;
-
-  const pkgResolved = resolveService("nodetool-realtime", {
-    platform,
-    arch,
-    execPath: "",
-    env: {},
-    resolveFrom: import.meta.url,
-    resolvePackageDir: compatResolvePackageDir,
-    isFile: (filePath: string): boolean =>
-      filePath === syntheticManifestPath || exists(filePath),
-    isExecutable: (filePath: string): boolean => exists(filePath),
-    readFile: (filePath: string): string =>
-      filePath === syntheticManifestPath
-        ? JSON.stringify({ name: pkgName })
-        : readFileSync(filePath, "utf8")
-  });
-  return pkgResolved.status === "found" ? pkgResolved.executable : null;
+  const resolved = resolveRealtimeService(explicitPath, options);
+  return resolved.status === "found" ? resolved.executable : null;
 }
 
-/** Resolve `nodetool-realtime` or throw `RealtimeBinaryNotFoundError`. */
+/**
+ * Resolve `nodetool-realtime` through strict `resolveRealtimeService()`,
+ * throwing `RealtimeBinaryInvalidError` on invalid overrides/installations or
+ * `RealtimeBinaryNotFoundError` when unavailable.
+ */
 export function requireRealtimeBinary(
   explicitPath?: string,
   options?: RealtimeBinaryOptions
 ): string {
-  const binary = realtimeBinary(explicitPath, options);
-  if (!binary) {
-    throw new RealtimeBinaryNotFoundError(
-      options?.platform ?? process.platform,
-      options?.arch ?? process.arch
-    );
+  const resolved = resolveRealtimeService(explicitPath, options);
+  if (resolved.status === "found") {
+    return resolved.executable;
   }
-  return binary;
+  if (resolved.status === "invalid") {
+    throw new RealtimeBinaryInvalidError(resolved);
+  }
+  throw new RealtimeBinaryNotFoundError(
+    options?.platform ?? process.platform,
+    options?.arch ?? process.arch
+  );
 }
 
 function formatClockParam(
@@ -1329,10 +1212,11 @@ function extractBudgetMisses(
 export async function runRealtimeOffline(
   options: RunRealtimeOfflineOptions
 ): Promise<RealtimeOfflineResult> {
-  const binaryPath = requireRealtimeBinary(
-    options.binaryPath,
-    options.binaryOptions
-  );
+  const binaryOptions: RealtimeBinaryOptions | undefined =
+    options.binaryOptions?.env !== undefined || options.env === undefined
+      ? options.binaryOptions
+      : { ...options.binaryOptions, env: options.env };
+  const binaryPath = requireRealtimeBinary(options.binaryPath, binaryOptions);
   let stagingDir: string | undefined;
   const ensureStagingDir = async (): Promise<string> => {
     if (!stagingDir) {
@@ -1496,10 +1380,11 @@ export async function checkRealtimePlan(
 export async function runRealtimeBench(
   options: RunRealtimeBenchOptions
 ): Promise<RealtimeBenchResult> {
-  const binaryPath = requireRealtimeBinary(
-    options.binaryPath,
-    options.binaryOptions
-  );
+  const binaryOptions: RealtimeBinaryOptions | undefined =
+    options.binaryOptions?.env !== undefined || options.env === undefined
+      ? options.binaryOptions
+      : { ...options.binaryOptions, env: options.env };
+  const binaryPath = requireRealtimeBinary(options.binaryPath, binaryOptions);
   let stagingDir: string | undefined;
   const ensureStagingDir = async (): Promise<string> => {
     if (!stagingDir) {

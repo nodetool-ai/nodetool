@@ -190,6 +190,9 @@
     },
     {
       "path": "../daemon-store"
+    },
+    {
+      "path": "../native-services"
     }
   ]
 }

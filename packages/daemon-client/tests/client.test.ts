@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { chmod, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import type { Socket } from "node:net";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -879,6 +879,14 @@ describe("DaemonClient start on demand", () => {
     const binary = join(dataDir, "fake-daemon.sh");
     await writeFile(binary, `#!/bin/sh\n${script}\n`);
     await chmod(binary, 0o755);
+    const migrateExe = process.platform === "win32" ? "nodetool-migrate.exe" : "nodetool-migrate";
+    await mkdir(join(dataDir, "modules"), { recursive: true });
+    await writeFile(join(dataDir, "modules", "descriptors.json"), "{}");
+    await writeFile(join(dataDir, "modules", "migrate.bin"), "");
+    await writeFile(join(dataDir, migrateExe), "#!/bin/sh\nexit 0\n");
+    if (process.platform !== "win32") {
+      await chmod(join(dataDir, migrateExe), 0o755);
+    }
     return { dataDir: join(dataDir, "data"), binary };
   }
 

@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   isEphemeralAppImagePath,
   isEphemeralCachePath,
+  resolveHostAnchorMetadata,
+  resolveHostPackageVersion,
   resolvePackageDirFrom,
   resolveService,
   resolveSidecarNode
@@ -289,6 +291,44 @@ describe("resolveService — per-service order, companion units, and failure sem
     ).toMatchObject({
       status: "invalid",
       source: "explicit",
+      reason: "invalid_override"
+    });
+
+    // Bare command name in env override -> invalid_override (no PATH or CWD fallback)
+    expect(
+      resolveService("nodetool-daemon", {
+        ...base,
+        env: { NODETOOL_DAEMON_PATH: "nodetool-daemon" }
+      })
+    ).toMatchObject({
+      status: "invalid",
+      source: "env",
+      reason: "invalid_override"
+    });
+
+    // Relative invocationDir with relative explicit override -> invalid_override
+    expect(
+      resolveService("nodetool-daemon", {
+        ...base,
+        explicitPath: "./nodetool-daemon",
+        invocationDir: "./relative-dir",
+        env: {}
+      })
+    ).toMatchObject({
+      status: "invalid",
+      source: "explicit",
+      reason: "invalid_override"
+    });
+
+    // NUL byte in env override -> invalid_override
+    expect(
+      resolveService("nodetool-daemon", {
+        ...base,
+        env: { NODETOOL_DAEMON_PATH: "/opt/nodetool\0daemon" }
+      })
+    ).toMatchObject({
+      status: "invalid",
+      source: "env",
       reason: "invalid_override"
     });
 
@@ -916,6 +956,45 @@ describe("resolveService — per-service order, companion units, and failure sem
       expect(resolved.version).toBe("0.8.21");
     }
 
+    // Also test resolveHostPackageVersion and resolveHostAnchorMetadata across nested installs (F18)
+    expect(resolveHostPackageVersion(join(hostPkg, "package.json"))).toBe("0.8.21");
+    expect(
+      resolveHostPackageVersion(join(root, "package.json"), {
+        packageName: "@nodetool-ai/daemon-client"
+      })
+    ).toBe("0.8.21");
+
+    const hostMeta = resolveHostAnchorMetadata("daemon", {
+      resolveFrom: join(root, "package.json")
+    });
+    expect(hostMeta.family).toBe("daemon");
+    expect(hostMeta.hostPackage).toBe("@nodetool-ai/daemon-client");
+    expect(hostMeta.expectedVersion).toBe("0.8.21");
+    expect(hostMeta.hostPackageDir).not.toBeNull();
+    if (hostMeta.hostPackageDir !== null) {
+      expect(await realpath(hostMeta.hostPackageDir)).toBe(await realpath(hostPkg));
+    }
+
+    // Without explicit expectedVersion, resolveService derives expectedVersion from owning host manifest
+    await writeFile(
+      join(targetPkg, "package.json"),
+      JSON.stringify({
+        name: `@nodetool-ai/daemon-${process.platform}-${process.arch}`,
+        version: "0.8.20"
+      }),
+      "utf8"
+    );
+    expect(
+      resolveService("nodetool-realtime", {
+        resolveFrom: join(root, "package.json"),
+        env: {}
+      })
+    ).toMatchObject({
+      status: "invalid",
+      source: "npm-package",
+      reason: "version_mismatch"
+    });
+
     // Also test ERR_PACKAGE_PATH_NOT_EXPORTED fallback walking up from entry
     const strictPkg = join(root, "node_modules", "@nodetool-ai", "strict-exports-pkg");
     await mkdir(join(strictPkg, "dist"), { recursive: true });
@@ -1080,19 +1159,61 @@ describe("resolveSidecarNode", () => {
       status: "unavailable",
       reason: "not_installed"
     });
+    // 8. Rejects Electron executables passed via NODETOOL_NODE or explicitPath without ELECTRON_RUN_AS_NODE=1
     expect(
       resolveSidecarNode({
         ...common,
-        allowPathFallback: true,
-        env: { PATH: "/path/bin" },
-        execPath: "/missing/node",
+        env: { NODETOOL_NODE: "/Applications/Nodetool.app/Contents/MacOS/Electron" },
+        execPath: "/usr/local/bin/node",
+        versions: { node: "24.22.1" }
+      })
+    ).toMatchObject({
+      status: "invalid",
+      source: "env",
+      reason: "invalid_override"
+    });
+    expect(
+      resolveSidecarNode({
+        ...common,
+        explicitPath: "/Applications/Nodetool.app/Contents/MacOS/Electron",
+        env: {},
+        execPath: "/usr/local/bin/node",
+        versions: { node: "24.22.1" }
+      })
+    ).toMatchObject({
+      status: "invalid",
+      source: "explicit",
+      reason: "invalid_override"
+    });
+    expect(
+      resolveSidecarNode({
+        ...common,
+        env: {
+          NODETOOL_NODE: "/Applications/Nodetool.app/Contents/MacOS/Electron",
+          ELECTRON_RUN_AS_NODE: "1"
+        },
+        execPath: "/usr/local/bin/node",
         versions: { node: "24.22.1" }
       })
     ).toEqual({
       status: "found",
-      source: "dev-path",
-      executable: "/path/bin/node",
-      requiresRunAsNode: false
+      source: "env",
+      executable: "/Applications/Nodetool.app/Contents/MacOS/Electron",
+      requiresRunAsNode: true
+    });
+
+    // 9. Rejects relative NT_BUNDLED_BACKEND_DIR
+    expect(
+      resolveSidecarNode({
+        ...common,
+        env: { NT_BUNDLED_BACKEND_DIR: "./relative-bundle" },
+        execPath: "/usr/local/bin/node",
+        versions: { node: "24.22.1" }
+      })
+    ).toMatchObject({
+      status: "invalid",
+      source: "managed-host",
+      reason: "invalid_override"
     });
   });
 });

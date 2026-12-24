@@ -123,6 +123,7 @@ export interface NativeServiceSpec {
   readonly disableEnvVar?: string;
   readonly guestBundleEnvVar?: string;
   readonly protocolVersion?: number;
+  readonly wireProtocolVersion?: number;
   readonly candidateOrder: readonly CandidateKind[];
   readonly excludeEphemeralCaches: boolean;
   readonly companionAssets: Readonly<Record<string, CompanionAssetSpec>>;
@@ -302,4 +303,34 @@ export function familyExecutablesForTarget(
 ): readonly string[] {
   const platform = target.split("-")[0] ?? "";
   return getFamilySpec(familyId).executables.map((name) => binaryFilename(name, platform));
+}
+
+/**
+ * Return the protocol version recorded in staging metadata for a single service,
+ * reading either npm manifest `protocolVersion` or daemon `wireProtocolVersion`.
+ */
+export function serviceStageProtocolVersion(serviceId: ServiceId): number | undefined {
+  const service = getServiceSpec(serviceId);
+  return service.protocolVersion ?? service.wireProtocolVersion;
+}
+
+/** Protocol versions recorded in `.nodetool-staged` metadata keyed by service ID. */
+export type StageProtocolVersionsMap = Readonly<Record<string, number>>;
+
+/**
+ * Collect the map of `{ [serviceId]: protocolVersion }` recorded in `.nodetool-staged`
+ * metadata for a family, combining both `protocolVersion` and `wireProtocolVersion`
+ * without altering npm platform package `manifestExtras`.
+ */
+export function familyStageProtocolVersions(
+  familyId: NativeServiceFamilyId
+): StageProtocolVersionsMap {
+  const entries = new Map<ServiceId, number>();
+  for (const service of listServices(familyId)) {
+    const version = service.protocolVersion ?? service.wireProtocolVersion;
+    if (version !== undefined) {
+      entries.set(service.id, version);
+    }
+  }
+  return Object.fromEntries(entries);
 }

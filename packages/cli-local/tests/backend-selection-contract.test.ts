@@ -130,19 +130,18 @@ const DECISION_MATRIX_CASES: readonly DecisionMatrixCase[] = [
     expectDaemonBinaryCalled: true
   },
   {
-    name: "unset NODETOOL_DAEMON with NODETOOL_DAEMON_PATH selects daemon without existence check (F1)",
+    name: "unset NODETOOL_DAEMON with nonexistent NODETOOL_DAEMON_PATH fails closed to direct SQLite (F1/PR2 strict)",
     env: { NODETOOL_DAEMON_PATH: "/nonexistent/custom/nodetool-daemon" },
     bundledBinaryPresent: false,
-    expectedMode: "daemon",
+    expectedMode: "sqlite-disk",
     expectDaemonBinaryCalled: true
   },
   {
-    name: "unset NODETOOL_DAEMON with explicit options.daemonPath selects daemon and forwards daemonPath",
+    name: "unset NODETOOL_DAEMON with nonexistent explicit options.daemonPath fails closed to direct SQLite (F1/PR2 strict)",
     env: {},
     daemonPath: "/explicit/nodetool-daemon",
     bundledBinaryPresent: false,
-    expectedMode: "daemon",
-    expectedDaemonPathArg: "/explicit/nodetool-daemon",
+    expectedMode: "sqlite-disk",
     expectDaemonBinaryCalled: true
   },
   {

@@ -15,15 +15,18 @@ import {
   posix as posixPath,
   win32 as win32Path
 } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   binaryFilename,
   getFamilySpec,
   getServiceSpec,
+  isFamilyId,
   isSupportedTargetForFamily,
   NATIVE_SERVICES_CATALOG,
   platformKey,
   platformPackageName,
   type CandidateKind,
+  type NativeServiceFamilyId,
   type NativeServiceFamilySpec,
   type NativeServiceSpec,
   type ResolutionFailureReason,
@@ -145,6 +148,58 @@ export interface ResolveServiceOptions {
   readonly readFile?: (filePath: string) => string;
 }
 
+/** Options accepted by `resolveHostPackageVersion`. */
+export interface ResolveHostPackageVersionOptions {
+  /** Optional package name to resolve from `resolveFrom` before reading its manifest version. */
+  readonly packageName?: string;
+  /** Target platform for path handling (defaults to `process.platform`). */
+  readonly platform?: NodeJS.Platform;
+  /** Custom package directory resolver for tests or host wrappers. */
+  readonly resolvePackageDir?: (packageName: string) => string | null;
+  /** Optional existence check override. */
+  readonly exists?: (filePath: string) => boolean;
+  /** Optional regular-file predicate override. */
+  readonly isFile?: (filePath: string) => boolean;
+  /** Optional directory predicate override. */
+  readonly isDirectory?: (filePath: string) => boolean;
+  /** Optional UTF-8 file reader override. */
+  readonly readFile?: (filePath: string) => string;
+}
+
+/** Options accepted by `resolveHostAnchorMetadata`. */
+export interface ResolveHostAnchorOptions {
+  /** Primary resolution anchor (file path, directory, or `file://` URL). */
+  readonly resolveFrom?: string | URL;
+  /** Additional candidate anchors searched in order for nested non-hoisted installs. */
+  readonly additionalResolveFrom?: readonly (string | URL)[];
+  /** Explicit owning host package root directory (bypasses discovery when supplied). */
+  readonly hostPackageDir?: string;
+  /** Custom package directory resolver for tests or host wrappers. */
+  readonly resolvePackageDir?: (packageName: string) => string | null;
+  /** Target platform for path handling (defaults to `process.platform`). */
+  readonly platform?: NodeJS.Platform;
+  /** Optional existence check override. */
+  readonly exists?: (filePath: string) => boolean;
+  /** Optional regular-file predicate override. */
+  readonly isFile?: (filePath: string) => boolean;
+  /** Optional directory predicate override. */
+  readonly isDirectory?: (filePath: string) => boolean;
+  /** Optional UTF-8 file reader override. */
+  readonly readFile?: (filePath: string) => string;
+}
+
+/** Shared owning host-package anchor and manifest version derived for a native service family. */
+export interface HostAnchorMetadata {
+  readonly family: NativeServiceFamilyId;
+  readonly hostPackage: string;
+  readonly hostPackageDir: string | null;
+  readonly manifestPath: string | null;
+  /** Anchor suitable for `createRequire(...)` / `resolvePackageDirFrom(...)`. */
+  readonly resolveFrom: string | URL | undefined;
+  /** Version declared in the owning host package's `package.json`, when readable. */
+  readonly expectedVersion: string | undefined;
+}
+
 /** Provenance source for a resolved Node.js runtime used by the provider sidecar. */
 export type SidecarNodeSource = "explicit" | "env" | "managed-host" | "process" | "dev-path";
 
@@ -260,6 +315,9 @@ function pathOpsFor(platform: NodeJS.Platform): PathOps {
 }
 
 function isAbsoluteForPlatform(candidate: string, platform: NodeJS.Platform): boolean {
+  if (candidate.length === 0 || candidate.includes("\0")) {
+    return false;
+  }
   if (platform === "win32") {
     return (
       win32Path.isAbsolute(candidate) &&
@@ -267,6 +325,70 @@ function isAbsoluteForPlatform(candidate: string, platform: NodeJS.Platform): bo
     );
   }
   return posixPath.isAbsolute(candidate);
+}
+
+function resolveExplicitPathInput(
+  raw: string,
+  invocationDir: string | undefined,
+  platform: NodeJS.Platform,
+  pathOps: PathOps
+): { readonly ok: true; readonly resolvedPath: string } | { readonly ok: false } {
+  if (raw.length === 0 || raw.includes("\0")) {
+    return { ok: false };
+  }
+  if (isAbsoluteForPlatform(raw, platform)) {
+    return { ok: true, resolvedPath: raw };
+  }
+  const trimmedInvDir = invocationDir?.trim();
+  if (!trimmedInvDir || !isAbsoluteForPlatform(trimmedInvDir, platform)) {
+    return { ok: false };
+  }
+  return { ok: true, resolvedPath: pathOps.resolve(trimmedInvDir, raw) };
+}
+
+function isUrlInstance(value: string | URL): value is URL {
+  return value instanceof URL;
+}
+
+function normalizeAnchorPath(anchor: string | URL): string {
+  if (isUrlInstance(anchor)) {
+    return fileURLToPath(anchor);
+  }
+  if (anchor.startsWith("file://")) {
+    return fileURLToPath(anchor);
+  }
+  return anchor;
+}
+
+function findEnclosingPackageManifest(
+  startPath: string,
+  expectedPackageName: string | undefined,
+  pathOps: PathOps,
+  fsOps: FsOps
+): {
+  readonly dir: string;
+  readonly manifestPath: string;
+  readonly manifest: ParsedPackageManifest;
+} | null {
+  let dir = fsOps.isDirectory(startPath) ? startPath : pathOps.dirname(startPath);
+  for (;;) {
+    const manifestPath = pathOps.join(dir, "package.json");
+    const manifest = readPackageManifest(manifestPath, fsOps);
+    if (manifest !== null) {
+      if (expectedPackageName !== undefined) {
+        if (manifest.name === expectedPackageName) {
+          return { dir, manifestPath, manifest };
+        }
+      } else if (manifest.version !== undefined || manifest.name !== undefined) {
+        return { dir, manifestPath, manifest };
+      }
+    }
+    const parent = pathOps.dirname(dir);
+    if (parent === dir || dir === pathOps.parse(dir).root) {
+      return null;
+    }
+    dir = parent;
+  }
 }
 
 function defaultIsFile(filePath: string): boolean {
@@ -500,32 +622,146 @@ export function resolvePackageDirFrom(anchor: string | URL, packageName: string)
   }
 }
 
+/**
+ * Resolve the owning package version from a module anchor (`import.meta.url`,
+ * file path, directory, or `file://` URL).
+ *
+ * When `options.packageName` is specified, locates that package directory from
+ * `resolveFrom` (or detects when `resolveFrom` already resides inside it) and
+ * reads its `package.json` `version`. Otherwise reads the nearest enclosing
+ * package manifest's `version`.
+ */
+export function resolveHostPackageVersion(
+  resolveFrom: string | URL,
+  options: ResolveHostPackageVersionOptions = {}
+): string | undefined {
+  const platform = options.platform ?? process.platform;
+  const pathOps = pathOpsFor(platform);
+  const fsOps = createFsOps(platform, options);
+  const anchorPath = normalizeAnchorPath(resolveFrom);
+
+  if (options.packageName !== undefined) {
+    const enclosing = findEnclosingPackageManifest(
+      anchorPath,
+      options.packageName,
+      pathOps,
+      fsOps
+    );
+    if (enclosing !== null) {
+      return enclosing.manifest.version;
+    }
+    const pkgDir =
+      options.resolvePackageDir !== undefined
+        ? options.resolvePackageDir(options.packageName)
+        : resolvePackageDirFrom(resolveFrom, options.packageName);
+    if (pkgDir === null) {
+      return undefined;
+    }
+    return readPackageManifest(pathOps.join(pkgDir, "package.json"), fsOps)?.version;
+  }
+
+  return findEnclosingPackageManifest(anchorPath, undefined, pathOps, fsOps)?.manifest.version;
+}
+
+/**
+ * Derive the owning host package directory, `createRequire` resolution anchor,
+ * and manifest `expectedVersion` for a native service family or service ID
+ * (`F18` / `ASTRA-11` / `SOL-15`).
+ *
+ * Both runtime adapters and diagnostics call this helper so nested non-hoisted
+ * installs and host-vs-platform version checks share one exact anchor and
+ * expected version.
+ */
+export function resolveHostAnchorMetadata(
+  familyOrServiceId: NativeServiceFamilyId | ServiceId,
+  options: ResolveHostAnchorOptions = {}
+): HostAnchorMetadata {
+  const family = isFamilyId(familyOrServiceId)
+    ? getFamilySpec(familyOrServiceId)
+    : getFamilySpec(getServiceSpec(familyOrServiceId).family);
+  const platform = options.platform ?? process.platform;
+  const pathOps = pathOpsFor(platform);
+  const fsOps = createFsOps(platform, options);
+
+  let hostPackageDir: string | null = null;
+  if (options.hostPackageDir !== undefined) {
+    hostPackageDir = options.hostPackageDir;
+  } else if (options.resolvePackageDir !== undefined) {
+    hostPackageDir = options.resolvePackageDir(family.hostPackage);
+  } else {
+    const anchors: Array<string | URL> = [];
+    if (options.resolveFrom !== undefined) {
+      anchors.push(options.resolveFrom);
+    }
+    if (options.additionalResolveFrom !== undefined) {
+      anchors.push(...options.additionalResolveFrom);
+    }
+    for (const anchor of anchors) {
+      const enclosing = findEnclosingPackageManifest(
+        normalizeAnchorPath(anchor),
+        family.hostPackage,
+        pathOps,
+        fsOps
+      );
+      if (enclosing !== null) {
+        hostPackageDir = enclosing.dir;
+        break;
+      }
+      const resolved = resolvePackageDirFrom(anchor, family.hostPackage);
+      if (resolved !== null) {
+        hostPackageDir = resolved;
+        break;
+      }
+    }
+    if (hostPackageDir === null) {
+      hostPackageDir = resolvePackageDirFrom(import.meta.url, family.hostPackage);
+    }
+  }
+
+  if (hostPackageDir === null) {
+    return {
+      family: family.id,
+      hostPackage: family.hostPackage,
+      hostPackageDir: null,
+      manifestPath: null,
+      resolveFrom: options.resolveFrom,
+      expectedVersion: undefined
+    };
+  }
+
+  const manifestPath = pathOps.join(hostPackageDir, "package.json");
+  const manifest = readPackageManifest(manifestPath, fsOps);
+  const versionMatchesHost =
+    manifest !== null &&
+    (manifest.name === undefined || manifest.name === family.hostPackage);
+  return {
+    family: family.id,
+    hostPackage: family.hostPackage,
+    hostPackageDir,
+    manifestPath,
+    resolveFrom: manifestPath,
+    expectedVersion: versionMatchesHost ? manifest.version : undefined
+  };
+}
+
 function resolveAnchoredPackageDir(
   packageName: string,
-  family: NativeServiceFamilySpec,
-  options: ResolveServiceOptions,
-  pathOps: PathOps
+  hostAnchor: HostAnchorMetadata,
+  options: ResolveServiceOptions
 ): string | null {
   if (options.resolvePackageDir !== undefined) {
     return options.resolvePackageDir(packageName);
   }
-  if (options.resolveFrom !== undefined) {
-    return resolvePackageDirFrom(options.resolveFrom, packageName);
-  }
-  if (options.hostPackageDir !== undefined) {
-    const fromHost = resolvePackageDirFrom(
-      pathOps.join(options.hostPackageDir, "package.json"),
-      packageName
-    );
+  if (hostAnchor.hostPackageDir !== null && hostAnchor.manifestPath !== null) {
+    const fromHost = resolvePackageDirFrom(hostAnchor.manifestPath, packageName);
     if (fromHost !== null) {
       return fromHost;
     }
   }
-  const hostDir = resolvePackageDirFrom(import.meta.url, family.hostPackage);
-  if (hostDir !== null) {
-    const fromHost = resolvePackageDirFrom(join(hostDir, "package.json"), packageName);
-    if (fromHost !== null) {
-      return fromHost;
+  if (options.resolveFrom !== undefined) {
+    const fromCaller = resolvePackageDirFrom(options.resolveFrom, packageName);
+    if (fromCaller !== null) {
+      return fromCaller;
     }
   }
   return resolvePackageDirFrom(import.meta.url, packageName);
@@ -533,18 +769,19 @@ function resolveAnchoredPackageDir(
 
 function resolveHostPackageDir(
   family: NativeServiceFamilySpec,
-  options: ResolveServiceOptions
+  options: ResolveServiceOptions,
+  platform: NodeJS.Platform
 ): string | null {
-  if (options.hostPackageDir !== undefined) {
-    return options.hostPackageDir;
-  }
-  if (options.resolvePackageDir !== undefined) {
-    return options.resolvePackageDir(family.hostPackage);
-  }
-  if (options.resolveFrom !== undefined) {
-    return resolvePackageDirFrom(options.resolveFrom, family.hostPackage);
-  }
-  return resolvePackageDirFrom(import.meta.url, family.hostPackage);
+  return resolveHostAnchorMetadata(family.id, {
+    resolveFrom: options.resolveFrom,
+    hostPackageDir: options.hostPackageDir,
+    resolvePackageDir: options.resolvePackageDir,
+    platform,
+    exists: options.exists,
+    isFile: options.isFile,
+    isDirectory: options.isDirectory,
+    readFile: options.readFile
+  }).hostPackageDir;
 }
 
 function inferInstallationRoot(
@@ -587,23 +824,25 @@ function resolveExplicitOrEnvGuestOverride(
   | { readonly kind: "invalid"; readonly detail: string } {
   const explicit = options.guestBundle?.trim();
   if (explicit) {
-    let resolvedPath = explicit;
-    if (!isAbsoluteForPlatform(explicit, platform)) {
-      if (!options.invocationDir) {
-        return {
-          kind: "invalid",
-          detail: `Explicit guestBundle override must be an absolute path or paired with invocationDir: ${explicit}`
-        };
-      }
-      resolvedPath = pathOps.resolve(options.invocationDir, explicit);
-    }
-    if (!fsOps.isFile(resolvedPath)) {
+    const resolved = resolveExplicitPathInput(
+      explicit,
+      options.invocationDir,
+      platform,
+      pathOps
+    );
+    if (!resolved.ok) {
       return {
         kind: "invalid",
-        detail: `Explicit guestBundle override does not exist or is not a file: ${resolvedPath}`
+        detail: `Explicit guestBundle override must be an absolute path or paired with an absolute invocationDir: ${explicit}`
       };
     }
-    return { kind: "found", bundlePath: resolvedPath };
+    if (!fsOps.isFile(resolved.resolvedPath)) {
+      return {
+        kind: "invalid",
+        detail: `Explicit guestBundle override does not exist or is not a file: ${resolved.resolvedPath}`
+      };
+    }
+    return { kind: "found", bundlePath: resolved.resolvedPath };
   }
   const envVarName = NATIVE_SERVICES_CATALOG.services["nodetool-graph-runner"].guestBundleEnvVar;
   const fromEnv = envVarName ? env[envVarName]?.trim() : undefined;
@@ -653,7 +892,7 @@ function validateGraphRunnerCompanions(
 ): CompanionValidationResult {
   const assets: Record<string, string> = {};
   const requireCompanions = options.requireCompanionAssets !== false;
-  const requireGuestAssets = requireCompanions && options.requireGuestAssets !== false;
+  const requireGuestAssets = options.requireGuestAssets ?? requireCompanions;
 
   const override = resolveExplicitOrEnvGuestOverride(options, env, platform, pathOps, fsOps);
   if (override.kind === "invalid") {
@@ -669,7 +908,7 @@ function validateGraphRunnerCompanions(
 
   if (guestBundlePath === null) {
     if (source === "npm-package") {
-      const hostDir = resolveHostPackageDir(family, options);
+      const hostDir = resolveHostPackageDir(family, options, platform);
       if (hostDir !== null) {
         const hostManifest = readPackageManifest(pathOps.join(hostDir, "package.json"), fsOps);
         const expectedVer = options.expectedVersion ?? npmVersion;
@@ -1130,21 +1369,19 @@ function resolveCandidateStep(
     if (!raw) {
       return null;
     }
-    let resolvedPath = raw;
-    if (!isAbsoluteForPlatform(raw, platform)) {
-      if (!options.invocationDir) {
-        return {
-          status: "invalid",
-          service: service.id,
-          source: "explicit",
-          executable: raw,
-          assets: {},
-          reason: "invalid_override",
-          detail: `Explicit ${service.id} path must be absolute or paired with invocationDir: ${raw}`
-        };
-      }
-      resolvedPath = pathOps.resolve(options.invocationDir, raw);
+    const resolved = resolveExplicitPathInput(raw, options.invocationDir, platform, pathOps);
+    if (!resolved.ok) {
+      return {
+        status: "invalid",
+        service: service.id,
+        source: "explicit",
+        executable: raw,
+        assets: {},
+        reason: "invalid_override",
+        detail: `Explicit ${service.id} path must be absolute or paired with an absolute invocationDir: ${raw}`
+      };
     }
+    const resolvedPath = resolved.resolvedPath;
     if (!fsOps.isFile(resolvedPath)) {
       return {
         status: "invalid",
@@ -1361,7 +1598,17 @@ function resolveCandidateStep(
       return null;
     }
     const expectedPkgName = platformPackageName(family.id, platform, arch);
-    const pkgDir = resolveAnchoredPackageDir(expectedPkgName, family, options, pathOps);
+    const hostAnchor = resolveHostAnchorMetadata(family.id, {
+      resolveFrom: options.resolveFrom,
+      hostPackageDir: options.hostPackageDir,
+      resolvePackageDir: options.resolvePackageDir,
+      platform,
+      exists: options.exists,
+      isFile: options.isFile,
+      isDirectory: options.isDirectory,
+      readFile: options.readFile
+    });
+    const pkgDir = resolveAnchoredPackageDir(expectedPkgName, hostAnchor, options);
     if (pkgDir === null) {
       return null;
     }
@@ -1403,14 +1650,15 @@ function resolveCandidateStep(
         detail: `${expectedPkgName} declares protocolVersion ${String(manifest.protocolVersion)}, expected ${expectedProtocol}`
       };
     }
-    if (options.expectedVersion !== undefined && manifest.version !== options.expectedVersion) {
+    const effectiveExpectedVersion = options.expectedVersion ?? hostAnchor.expectedVersion;
+    if (effectiveExpectedVersion !== undefined && manifest.version !== effectiveExpectedVersion) {
       return {
         status: "invalid",
         service: service.id,
         source: "npm-package",
         assets: {},
         reason: "version_mismatch",
-        detail: `${expectedPkgName} version ${manifest.version ?? "(missing)"} does not match expected ${options.expectedVersion}`
+        detail: `${expectedPkgName} version ${manifest.version ?? "(missing)"} does not match expected ${effectiveExpectedVersion}`
       };
     }
     const inBin = pathOps.join(pkgDir, "bin", exe);
@@ -1615,6 +1863,31 @@ function findNodeOnPath(
   return null;
 }
 
+function isElectronExecutablePath(
+  candidate: string,
+  execPath: string,
+  versions: Readonly<Record<string, string | undefined>>,
+  platform: NodeJS.Platform,
+  pathOps: PathOps
+): boolean {
+  const isElectronProcess = Boolean(versions["electron"]);
+  if (isElectronProcess && execPath.length > 0) {
+    const sameExec =
+      platform === "win32"
+        ? candidate.toLowerCase() === execPath.toLowerCase()
+        : candidate === execPath;
+    if (sameExec) {
+      return true;
+    }
+  }
+  const base = pathOps.basename(candidate).toLowerCase();
+  if (base === "electron" || base === "electron.exe") {
+    return true;
+  }
+  const normalized = candidate.replaceAll("\\", "/").toLowerCase();
+  return normalized.includes("/electron.app/contents/macos/");
+}
+
 /**
  * Resolve the Node.js executable passed via `NODETOOL_NODE` to native hosts
  * that launch `sidecar.mjs`.
@@ -1636,22 +1909,27 @@ export function resolveSidecarNode(
   const pathOps = pathOpsFor(platform);
   const fsOps = createFsOps(platform, options);
   const sidecarSpec = NATIVE_SERVICES_CATALOG.sidecar;
+  const isElectron = Boolean(versions["electron"]);
+  const hasRunAsNode = env["ELECTRON_RUN_AS_NODE"] === "1";
 
   const explicit = options.explicitPath?.trim();
   if (explicit) {
-    let resolvedPath = explicit;
-    if (!isAbsoluteForPlatform(explicit, platform)) {
-      if (!options.invocationDir) {
-        return {
-          status: "invalid",
-          source: "explicit",
-          executable: explicit,
-          reason: "invalid_override",
-          detail: `Explicit Node path must be absolute or paired with invocationDir: ${explicit}`
-        };
-      }
-      resolvedPath = pathOps.resolve(options.invocationDir, explicit);
+    const resolved = resolveExplicitPathInput(
+      explicit,
+      options.invocationDir,
+      platform,
+      pathOps
+    );
+    if (!resolved.ok) {
+      return {
+        status: "invalid",
+        source: "explicit",
+        executable: explicit,
+        reason: "invalid_override",
+        detail: `Explicit Node path must be absolute or paired with an absolute invocationDir: ${explicit}`
+      };
     }
+    const resolvedPath = resolved.resolvedPath;
     if (!fsOps.isFile(resolvedPath)) {
       return {
         status: "invalid",
@@ -1670,11 +1948,27 @@ export function resolveSidecarNode(
         detail: `Explicit Node path is not executable: ${resolvedPath}`
       };
     }
+    const candidateIsElectron = isElectronExecutablePath(
+      resolvedPath,
+      execPath,
+      versions,
+      platform,
+      pathOps
+    );
+    if (candidateIsElectron && !hasRunAsNode) {
+      return {
+        status: "invalid",
+        source: "explicit",
+        executable: resolvedPath,
+        reason: "invalid_override",
+        detail: `Refusing Electron executable without ELECTRON_RUN_AS_NODE=1: ${resolvedPath}`
+      };
+    }
     return {
       status: "found",
       source: "explicit",
       executable: resolvedPath,
-      requiresRunAsNode: false
+      requiresRunAsNode: candidateIsElectron && hasRunAsNode
     };
   }
 
@@ -1707,17 +2001,42 @@ export function resolveSidecarNode(
         detail: `${sidecarSpec.nodeEnvVar} is not executable: ${fromEnv}`
       };
     }
+    const candidateIsElectron = isElectronExecutablePath(
+      fromEnv,
+      execPath,
+      versions,
+      platform,
+      pathOps
+    );
+    if (candidateIsElectron && !hasRunAsNode) {
+      return {
+        status: "invalid",
+        source: "env",
+        executable: fromEnv,
+        reason: "invalid_override",
+        detail: `Refusing Electron executable in ${sidecarSpec.nodeEnvVar} without ELECTRON_RUN_AS_NODE=1: ${fromEnv}`
+      };
+    }
     return {
       status: "found",
       source: "env",
       executable: fromEnv,
-      requiresRunAsNode: false
+      requiresRunAsNode: candidateIsElectron && hasRunAsNode
     };
   }
 
   const backendDir =
     options.bundledBackendDir?.trim() || env[sidecarSpec.bundledBackendEnvVar]?.trim();
   if (backendDir) {
+    if (!isAbsoluteForPlatform(backendDir, platform)) {
+      return {
+        status: "invalid",
+        source: "managed-host",
+        executable: backendDir,
+        reason: "invalid_override",
+        detail: `Bundled backend directory must be an absolute path: ${backendDir}`
+      };
+    }
     const relNode =
       platform === "win32"
         ? sidecarSpec.bundledNodeRelativePaths.win32
@@ -1744,8 +2063,6 @@ export function resolveSidecarNode(
     }
   }
 
-  const isElectron = Boolean(versions["electron"]);
-  const hasRunAsNode = env["ELECTRON_RUN_AS_NODE"] === "1";
   const electronBlocked = isElectron && !hasRunAsNode;
 
   if (!electronBlocked && execPath && isAbsoluteForPlatform(execPath, platform)) {

@@ -636,12 +636,12 @@ describe("native-runtime locator contract fixture", () => {
     );
   });
 
-  // Legacy unchecked-override baseline: PR2 replaces ONLY this describe block with strict fail-closed validation.
+  // Strict fail-closed override validation (PR2 D1/F3/ASTRA-2/SOL-3).
   describe("legacy PR1 override behavior (superseded by strict locator in PR2)", () => {
     const hostRoot = "/nm/@nodetool-ai/native-runtime";
     const pkgLinuxX64 = "/nm/@nodetool-ai/native-runtime-linux-x64";
 
-    it("graphRunnerBinary() accepts nonexistent explicit and env overrides without exists check", () => {
+    it("graphRunnerBinary() fails closed on nonexistent, relative, bare, and non-executable overrides", () => {
       const baseOptions: NativeRuntimeBinaryOptions = {
         platform: "linux",
         arch: "x64",
@@ -653,36 +653,59 @@ describe("native-runtime locator contract fixture", () => {
       };
 
       expect(
-        graphRunnerBinary("  /explicit/nodetool-graph-runner  ", {
+        graphRunnerBinary("  /explicit/missing-runner  ", {
           ...baseOptions,
           env: {
             NODETOOL_GRAPH_RUNNER_PATH: "/env/primary",
             NODETOOL_GRAPH_RUNNER: "/env/legacy"
           }
         })
-      ).toBe("/explicit/nodetool-graph-runner");
+      ).toBeNull();
+
+      expect(
+        graphRunnerBinary("./relative-runner", {
+          ...baseOptions,
+          exists: () => true
+        })
+      ).toBeNull();
+
+      expect(
+        graphRunnerBinary("nodetool-graph-runner", {
+          ...baseOptions,
+          exists: () => true
+        })
+      ).toBeNull();
 
       expect(
         graphRunnerBinary("   ", {
           ...baseOptions,
-          exists: () => false,
           env: {
-            NODETOOL_GRAPH_RUNNER_PATH: " /env/primary ",
+            NODETOOL_GRAPH_RUNNER_PATH: " /env/missing-primary ",
             NODETOOL_GRAPH_RUNNER: "/env/legacy"
           }
         })
-      ).toBe("/env/primary");
+      ).toBeNull();
 
       expect(
         graphRunnerBinary(undefined, {
           ...baseOptions,
-          exists: () => false,
+          exists: (p) => p === "./decoy-runner" || p === `${pkgLinuxX64}/bin/nodetool-graph-runner`,
           env: {
-            NODETOOL_GRAPH_RUNNER_PATH: "   ",
-            NODETOOL_GRAPH_RUNNER: " /env/legacy "
+            NODETOOL_GRAPH_RUNNER_PATH: "./decoy-runner"
           }
         })
-      ).toBe("/env/legacy");
+      ).toBeNull();
+
+      expect(
+        graphRunnerBinary(undefined, {
+          ...baseOptions,
+          exists: (p) => p === "nodetool-graph-runner" || p === `${pkgLinuxX64}/bin/nodetool-graph-runner`,
+          env: {
+            NODETOOL_GRAPH_RUNNER_PATH: "   ",
+            NODETOOL_GRAPH_RUNNER: "nodetool-graph-runner"
+          }
+        })
+      ).toBeNull();
 
       expect(
         graphRunnerBinary(undefined, {
@@ -692,21 +715,32 @@ describe("native-runtime locator contract fixture", () => {
           resolvePackageDir: () => null,
           env: { NODETOOL_GRAPH_RUNNER_PATH: "/custom/arm64/nodetool-graph-runner" }
         })
-      ).toBe("/custom/arm64/nodetool-graph-runner");
+      ).toBeNull();
     });
 
-    it("graphRunnerGuestBundle() accepts nonexistent explicit and env overrides without exists check", () => {
+    it("graphRunnerGuestBundle() fails closed on nonexistent, relative, and bare overrides", () => {
       expect(
-        graphRunnerGuestBundle(" /explicit/guest.bin ", {
+        graphRunnerGuestBundle(" /explicit/missing-guest.bin ", {
           platform: "linux",
           arch: "x64",
           execPath: "/usr/bin/node",
           packageRoot: hostRoot,
           env: { NODETOOL_GUEST_BUNDLE: "/env/guest.js" },
-          exists: (p) => p === `${hostRoot}/modules/guest.bin`,
+          exists: (p) => p === "/env/guest.js" || p === `${hostRoot}/modules/guest.bin`,
           resolvePackageDir: () => null
         })
-      ).toBe("/explicit/guest.bin");
+      ).toBeNull();
+
+      expect(
+        graphRunnerGuestBundle("./relative-guest.js", {
+          platform: "linux",
+          arch: "x64",
+          execPath: "/usr/bin/node",
+          packageRoot: hostRoot,
+          exists: () => true,
+          resolvePackageDir: () => null
+        })
+      ).toBeNull();
 
       expect(
         graphRunnerGuestBundle("  ", {
@@ -715,37 +749,91 @@ describe("native-runtime locator contract fixture", () => {
           execPath: "/usr/bin/node",
           packageRoot: hostRoot,
           runnerPath: "/custom/nodetool-graph-runner",
-          env: { NODETOOL_GUEST_BUNDLE: " /env/guest.js " },
+          env: { NODETOOL_GUEST_BUNDLE: " /env/missing-guest.js " },
           exists: (p) => p === "/custom/guest.bin" || p === `${hostRoot}/modules/guest.bin`,
           resolvePackageDir: () => null
         })
-      ).toBe("/env/guest.js");
-    });
+      ).toBeNull();
 
-    it("documentServiceBinary() accepts nonexistent explicit and env overrides without exists check", () => {
       expect(
-        documentServiceBinary("/explicit/timeline-document-service", {
+        graphRunnerGuestBundle(undefined, {
           platform: "linux",
           arch: "x64",
-          env: { NODETOOL_DOCUMENT_SERVICE_PATH: "/env/doc" },
-          expectedVersion: "0.8.21",
-          exists: () => false,
-          readFile: () => "{}",
-          resolvePackageDir: () => pkgLinuxX64
+          execPath: "/usr/bin/node",
+          packageRoot: hostRoot,
+          env: { NODETOOL_GUEST_BUNDLE: "./relative-env-guest.js" },
+          exists: () => true,
+          resolvePackageDir: () => null
         })
-      ).toBe("/explicit/timeline-document-service");
+      ).toBeNull();
+
+      expect(
+        graphRunnerGuestBundle(undefined, {
+          platform: "linux",
+          arch: "x64",
+          execPath: "/usr/bin/node",
+          packageRoot: hostRoot,
+          env: { NODETOOL_GUEST_BUNDLE: "guest.js" },
+          exists: () => true,
+          resolvePackageDir: () => null
+        })
+      ).toBeNull();
+    });
+
+    it("documentServiceBinary() fails closed on nonexistent, relative, and bare overrides", () => {
+      const validPkgManifest = JSON.stringify({
+        name: "@nodetool-ai/native-runtime-linux-x64",
+        version: "0.8.21",
+        protocolVersion: 2
+      });
+      const baseOptions: NativeRuntimeBinaryOptions = {
+        platform: "linux",
+        arch: "x64",
+        expectedVersion: "0.8.21",
+        exists: (p) =>
+          p === `${pkgLinuxX64}/package.json` ||
+          p === `${pkgLinuxX64}/bin/timeline-document-service`,
+        readFile: () => validPkgManifest,
+        resolvePackageDir: (name) =>
+          name === "@nodetool-ai/native-runtime-linux-x64" ? pkgLinuxX64 : null
+      };
+
+      expect(
+        documentServiceBinary("/explicit/missing-doc-service", {
+          ...baseOptions,
+          env: { NODETOOL_DOCUMENT_SERVICE_PATH: "/env/doc" }
+        })
+      ).toBeNull();
+
+      expect(
+        documentServiceBinary("./relative-doc-service", {
+          ...baseOptions,
+          exists: () => true
+        })
+      ).toBeNull();
 
       expect(
         documentServiceBinary(undefined, {
-          platform: "linux",
-          arch: "arm64",
-          env: { NODETOOL_DOCUMENT_SERVICE_PATH: " /env/custom-doc-service " },
-          expectedVersion: "0.8.21",
-          exists: () => false,
-          readFile: () => "{}",
-          resolvePackageDir: () => null
+          ...baseOptions,
+          env: { NODETOOL_DOCUMENT_SERVICE_PATH: " /env/missing-doc-service " }
         })
-      ).toBe("/env/custom-doc-service");
+      ).toBeNull();
+
+      expect(
+        documentServiceBinary(undefined, {
+          ...baseOptions,
+          exists: () => true,
+          env: { NODETOOL_DOCUMENT_SERVICE_PATH: "./decoy-doc-service" }
+        })
+      ).toBeNull();
+
+      expect(
+        documentServiceBinary(undefined, {
+          ...baseOptions,
+          exists: () => true,
+          env: { NODETOOL_DOCUMENT_SERVICE_PATH: "timeline-document-service" }
+        })
+      ).toBeNull();
     });
   });
 });

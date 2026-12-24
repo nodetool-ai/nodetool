@@ -1,5 +1,5 @@
 import {spawn} from "node:child_process";
-import {existsSync,realpathSync} from "node:fs";
+import {accessSync,constants,realpathSync,statSync} from "node:fs";
 import {dirname,basename,join,resolve} from "node:path";
 import {once} from "node:events";
 import {connect} from "node:net";
@@ -20,15 +20,49 @@ export function binaryName(platform=process.platform,arch=process.arch) {
   if (!isSupportedNativeRuntimePlatform(platform,arch)) throw Error("Unsupported platform "+name);
   return name;
 }
+function isAbsoluteOverridePath(candidate) {
+  if(!candidate || candidate.includes("\0")) return false;
+  if(process.platform==="win32") {
+    return /^[a-zA-Z]:[\\/]/.test(candidate) || /^\\\\[^\\]+[\\/][^\\]+/.test(candidate);
+  }
+  return candidate.startsWith("/");
+}
+function validateDocumentServiceOverride(override) {
+  if(!isAbsoluteOverridePath(override)) {
+    return {ok:false,reason:"NODETOOL_DOCUMENT_SERVICE_PATH must be an absolute path"};
+  }
+  try {
+    if(!statSync(override).isFile()) {
+      return {ok:false,reason:"NODETOOL_DOCUMENT_SERVICE_PATH must point to a regular file"};
+    }
+  } catch {
+    return {ok:false,reason:"NODETOOL_DOCUMENT_SERVICE_PATH does not exist or is not accessible"};
+  }
+  if(process.platform!=="win32") {
+    try {
+      accessSync(override,constants.X_OK);
+    } catch {
+      return {ok:false,reason:"NODETOOL_DOCUMENT_SERVICE_PATH is not executable"};
+    }
+  }
+  return {ok:true,path:override};
+}
 export function findDocumentBinary() {
   const override=process.env.NODETOOL_DOCUMENT_SERVICE_PATH?.trim();
-  if(override) return existsSync(override)?override:null;
+  if(override) {
+    const validated=validateDocumentServiceOverride(override);
+    return validated.ok?validated.path:null;
+  }
   if(!isSupportedNativeRuntimePlatform()) return null;
   return documentServiceBinary(undefined,{expectedVersion:pkg.version});
 }
 export function documentBinary() {
   const override=process.env.NODETOOL_DOCUMENT_SERVICE_PATH?.trim();
-  if(override) return override;
+  if(override) {
+    const validated=validateDocumentServiceOverride(override);
+    if(!validated.ok) throw Error(`Invalid NODETOOL_DOCUMENT_SERVICE_PATH override: ${validated.reason}`);
+    return validated.path;
+  }
   binaryName();
   const resolved=documentServiceBinary(undefined,{expectedVersion:pkg.version});
   if(!resolved) throw Error("Incompatible document service package");

@@ -25,6 +25,15 @@ import {
   type WriteEvent
 } from "@nodetool-ai/daemon-client";
 import {
+  LOCAL_DAEMON_OWNER_ID,
+  evaluateDaemonTriggerOwnership,
+  selectServerDatabaseBackend,
+  type ServerDatabaseBackend,
+  type ServerDatabaseBackendDecision,
+  type ServerDatabaseBackendInput,
+  type ServerDatabaseBackendReason
+} from "@nodetool-ai/native-services/backend-selection";
+import {
   ModelChangeEvent,
   ModelObserver,
   consumeCommittedDaemonTxEvent,
@@ -48,8 +57,14 @@ import { denyWithStatus } from "./ws-upgrade.js";
 
 const log = createLogger("nodetool.websocket.local-daemon-mode");
 
-/** The sole owner ID served by a local single-user `nodetool-daemon`. */
-export const LOCAL_DAEMON_OWNER_ID = "1";
+export {
+  LOCAL_DAEMON_OWNER_ID,
+  selectServerDatabaseBackend,
+  type ServerDatabaseBackend,
+  type ServerDatabaseBackendDecision,
+  type ServerDatabaseBackendInput,
+  type ServerDatabaseBackendReason
+};
 
 /** Document and row kinds subscribed on `nodetool-daemon`'s `changes.subscribe` feed. */
 export const DAEMON_SUBSCRIBE_KINDS = [
@@ -100,98 +115,6 @@ const RESOURCE_TYPE_TO_DAEMON_KIND: Readonly<Record<string, string>> = {
   thread: "thread",
   message: "message"
 };
-
-export type ServerDatabaseBackend = "postgres" | "daemon" | "sqlite";
-
-export type ServerDatabaseBackendReason =
-  | "postgres_configured"
-  | "transient_sqlite"
-  | "multi_tenant_supabase"
-  | "multi_tenant_oidc"
-  | "multi_tenant_auth_enforced"
-  | "multi_tenant_api_users"
-  | "daemon_disabled_by_env"
-  | "daemon_enabled_by_env"
-  | "daemon_binary_available"
-  | "daemon_binary_unavailable";
-
-export interface ServerDatabaseBackendInput {
-  /** Configured PostgreSQL connection URL, or null/undefined/empty when unset. */
-  readonly postgresDatabaseUrl: string | null | undefined;
-  /** True for `:memory:` or `""` SQLite targets. */
-  readonly sqliteTransient: boolean;
-  /** True when Supabase Auth (`SUPABASE_URL` + `SUPABASE_KEY`) is configured. */
-  readonly supabaseMode: boolean;
-  /** True when OIDC SSO (`OIDC_ISSUER` + `OIDC_CLIENT_ID`) is configured. */
-  readonly oidcMode: boolean;
-  /** True when authentication is enforced across multiple users. */
-  readonly enforceAuth: boolean;
-  /**
-   * User IDs configured in `FileUserManager` (`USERS_FILE`), if any.
-   * Any non-`"1"` user ID or multiple users disable single-user daemon mode (R8).
-   */
-  readonly apiUserIds: readonly string[];
-  /** Raw `process.env.NODETOOL_DAEMON` value (`"0"`, `"1"`, or unset). */
-  readonly daemonEnv: string | undefined;
-  /** Whether a `nodetool-daemon` binary was discovered by `daemonBinary()`. */
-  readonly hasDaemonBinary: boolean;
-}
-
-export interface ServerDatabaseBackendDecision {
-  readonly backend: ServerDatabaseBackend;
-  readonly reason: ServerDatabaseBackendReason;
-}
-
-/**
- * Decide which database backend `packages/websocket` opens at startup.
- *
- * Per R8 and T12, `"daemon"` is selected ONLY for an explicitly single-user
- * local SQLite deployment where every authenticated request resolves to owner
- * `"1"`. Any PostgreSQL deployment, transient SQLite target, OIDC/Supabase
- * auth deployment, multi-user / non-`"1"` API-user configuration, or
- * `NODETOOL_DAEMON=0` override stays on its direct database adapter.
- */
-export function selectServerDatabaseBackend(
-  input: ServerDatabaseBackendInput
-): ServerDatabaseBackendDecision {
-  if (
-    typeof input.postgresDatabaseUrl === "string" &&
-    input.postgresDatabaseUrl.trim().length > 0
-  ) {
-    return { backend: "postgres", reason: "postgres_configured" };
-  }
-  if (input.sqliteTransient) {
-    return { backend: "sqlite", reason: "transient_sqlite" };
-  }
-  if (input.supabaseMode) {
-    return { backend: "sqlite", reason: "multi_tenant_supabase" };
-  }
-  if (input.oidcMode) {
-    return { backend: "sqlite", reason: "multi_tenant_oidc" };
-  }
-  if (input.enforceAuth) {
-    return { backend: "sqlite", reason: "multi_tenant_auth_enforced" };
-  }
-  const uniqueApiUsers = new Set(
-    input.apiUserIds.filter((id) => typeof id === "string" && id.length > 0)
-  );
-  if (
-    uniqueApiUsers.size > 1 ||
-    [...uniqueApiUsers].some((id) => id !== LOCAL_DAEMON_OWNER_ID)
-  ) {
-    return { backend: "sqlite", reason: "multi_tenant_api_users" };
-  }
-  if (input.daemonEnv === "0") {
-    return { backend: "sqlite", reason: "daemon_disabled_by_env" };
-  }
-  if (input.daemonEnv === "1") {
-    return { backend: "daemon", reason: "daemon_enabled_by_env" };
-  }
-  if (input.hasDaemonBinary) {
-    return { backend: "daemon", reason: "daemon_binary_available" };
-  }
-  return { backend: "sqlite", reason: "daemon_binary_unavailable" };
-}
 
 /**
  * Common `onRequest` auth boundary guard for single-user daemon mode (R8, T12).
@@ -622,15 +545,9 @@ export function getDaemonTriggersClient(): DaemonTriggersClient | null {
 export function resolveDaemonTriggerOwnership(
   client: (DaemonTriggersClient & { readonly capabilities: ReadonlySet<string> }) | null
 ): DaemonTriggerOwnership {
-  const daemonOwnsLocalTriggers =
-    client !== null && client.capabilities.has(DaemonCapability.triggers);
-  setDaemonTriggersClient(daemonOwnsLocalTriggers ? client : null);
-  return {
-    daemonOwnsLocalTriggers,
-    triggerServiceOptions: daemonOwnsLocalTriggers
-      ? { scheduler: false, fileWatch: false }
-      : {}
-  };
+  const decision = evaluateDaemonTriggerOwnership(client?.capabilities);
+  setDaemonTriggersClient(decision.daemonOwnsLocalTriggers ? client : null);
+  return decision;
 }
 
 export interface DaemonTriggerRpcErrorOptions {

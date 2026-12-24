@@ -250,27 +250,28 @@ describe("PR1 daemon-client locator contract fixture", () => {
       expect(daemonBinary(tc.daemonPath, opts)).toBe(tc.expected);
     });
 
-    // Legacy unchecked-override baseline: PR2 replaces ONLY this describe block with strict fail-closed validation.
-    describe("legacy PR1 override behavior (superseded by strict locator in PR2)", () => {
-      const legacyCases: readonly BinaryContractCase[] = [
+    // Strict PR2 override validation (supersedes legacy PR1 unchecked-override behavior).
+    describe("strict PR2 override behavior (fail-closed validation)", () => {
+      const strictRejectCases: readonly BinaryContractCase[] = [
         {
-          name: "explicit daemonPath wins without checking existence",
+          name: "nonexistent explicit daemonPath fails closed without falling through to env, sibling, Helpers, npm, or installed app",
           daemonPath: "/explicit/nonexistent/nodetool-daemon",
           platform: "darwin",
           arch: "arm64",
           execPath: "/app/Contents/MacOS/node",
           env: { NODETOOL_DAEMON_PATH: "/env/nodetool-daemon", HOME: "/Users/alice" },
           existingFiles: [
+            "/env/nodetool-daemon",
             "/app/Contents/MacOS/nodetool-daemon",
             "/app/Contents/Helpers/nodetool-daemon",
             "/nm/@nodetool-ai/daemon-darwin-arm64/bin/nodetool-daemon",
             "/Applications/Nodetool.app/Contents/Resources/daemon/nodetool-daemon"
           ],
           packageDirs: { "@nodetool-ai/daemon-darwin-arm64": "/nm/@nodetool-ai/daemon-darwin-arm64" },
-          expected: "/explicit/nonexistent/nodetool-daemon"
+          expected: null
         },
         {
-          name: "NODETOOL_DAEMON_PATH env override wins over sibling, Helpers, npm, and installed app without existence check",
+          name: "nonexistent NODETOOL_DAEMON_PATH fails closed without falling through to sibling, Helpers, npm, or installed app",
           platform: "darwin",
           arch: "arm64",
           execPath: "/app/Contents/MacOS/node",
@@ -281,11 +282,51 @@ describe("PR1 daemon-client locator contract fixture", () => {
             "/Applications/Nodetool.app/Contents/Resources/daemon/nodetool-daemon"
           ],
           packageDirs: { "@nodetool-ai/daemon-darwin-arm64": "/nm/@nodetool-ai/daemon-darwin-arm64" },
-          expected: "/env/custom-daemon"
+          expected: null
+        },
+        {
+          name: "relative NODETOOL_DAEMON_PATH fails closed without resolving against cwd or falling through",
+          platform: "linux",
+          arch: "x64",
+          execPath: "/usr/bin/node",
+          env: { NODETOOL_DAEMON_PATH: "./nodetool-daemon" },
+          existingFiles: [
+            "./nodetool-daemon",
+            "/nm/@nodetool-ai/daemon-linux-x64/bin/nodetool-daemon"
+          ],
+          packageDirs: { "@nodetool-ai/daemon-linux-x64": "/nm/@nodetool-ai/daemon-linux-x64" },
+          expected: null
+        },
+        {
+          name: "bare NODETOOL_DAEMON_PATH command name fails closed without PATH lookup or fallthrough",
+          platform: "linux",
+          arch: "x64",
+          execPath: "/usr/bin/node",
+          env: { NODETOOL_DAEMON_PATH: "nodetool-daemon" },
+          existingFiles: [
+            "nodetool-daemon",
+            "/nm/@nodetool-ai/daemon-linux-x64/bin/nodetool-daemon"
+          ],
+          packageDirs: { "@nodetool-ai/daemon-linux-x64": "/nm/@nodetool-ai/daemon-linux-x64" },
+          expected: null
+        },
+        {
+          name: "relative explicit daemonPath without invocationDir fails closed",
+          daemonPath: "./nodetool-daemon",
+          platform: "linux",
+          arch: "x64",
+          execPath: "/usr/bin/node",
+          env: {},
+          existingFiles: [
+            "./nodetool-daemon",
+            "/nm/@nodetool-ai/daemon-linux-x64/bin/nodetool-daemon"
+          ],
+          packageDirs: { "@nodetool-ai/daemon-linux-x64": "/nm/@nodetool-ai/daemon-linux-x64" },
+          expected: null
         }
       ];
 
-      it.each(legacyCases)("$name", (tc) => {
+      it.each(strictRejectCases)("$name", (tc) => {
         const files = new Set(tc.existingFiles);
         const opts: DaemonBinaryOptions = {
           platform: tc.platform,
@@ -335,11 +376,13 @@ describe("PR1 daemon-client locator contract fixture", () => {
     });
   });
 
-  describe("discoverOptionalNativeRuntime() companion assets and per-family linux-arm64 contract", () => {
-    it("prefers host modules/guest.bin -> host modules/guest.js -> platform bin/guest.{bin,js} -> platform bin/modules/guest.{bin,js}", () => {
+  describe("discoverOptionalNativeRuntime() strict compatibility-unit and per-family linux-arm64 contract", () => {
+    it("prefers host modules/guest.bin -> host modules/guest.js -> platform bin/guest.{bin,js} -> platform bin/modules/guest.{bin,js} and requires guest.assets/ + executable runner", () => {
       const hostDir = "/nm/@nodetool-ai/native-runtime";
       const platformDir = "/nm/@nodetool-ai/native-runtime-linux-x64";
       const runner = `${platformDir}/bin/nodetool-graph-runner`;
+      const hostManifest = `${hostDir}/package.json`;
+      const platformManifest = `${platformDir}/package.json`;
       const guestOrder = [
         `${hostDir}/modules/guest.bin`,
         `${hostDir}/modules/guest.js`,
@@ -348,55 +391,136 @@ describe("PR1 daemon-client locator contract fixture", () => {
         `${platformDir}/bin/modules/guest.bin`,
         `${platformDir}/bin/modules/guest.js`
       ];
-      const files = new Set([runner, ...guestOrder]);
+      const files = new Set([runner, hostManifest, platformManifest, ...guestOrder]);
+      const dirs = new Set([
+        `${hostDir}/modules/guest.assets`,
+        `${platformDir}/bin/guest.assets`,
+        `${platformDir}/bin/modules/guest.assets`
+      ]);
+      const executables = new Set([runner]);
+      const manifests: Record<string, string> = {
+        [hostManifest]: JSON.stringify({ name: "@nodetool-ai/native-runtime", version: "0.8.21" }),
+        [platformManifest]: JSON.stringify({
+          name: "@nodetool-ai/native-runtime-linux-x64",
+          version: "0.8.21",
+          protocolVersion: 2
+        })
+      };
       const resolvePackageDir = (name: string): string | null => {
         if (name === "@nodetool-ai/native-runtime") return hostDir;
         if (name === "@nodetool-ai/native-runtime-linux-x64") return platformDir;
         return null;
       };
+      const baseOpts = {
+        platform: "linux" as const,
+        arch: "x64",
+        isFile: (p: string) => files.has(p),
+        isDirectory: (p: string) => dirs.has(p),
+        isExecutable: (p: string) => executables.has(p),
+        readFile: (p: string) => {
+          const text = manifests[p];
+          if (text === undefined) throw new Error(`ENOENT: ${p}`);
+          return text;
+        },
+        resolvePackageDir
+      };
 
       for (const expectedGuest of guestOrder) {
-        expect(
-          discoverOptionalNativeRuntime({
-            platform: "linux",
-            arch: "x64",
-            exists: (p) => files.has(p),
-            resolvePackageDir
-          })
-        ).toEqual({ graphRunner: runner, guestBundle: expectedGuest });
+        expect(discoverOptionalNativeRuntime(baseOpts)).toEqual({
+          graphRunner: runner,
+          guestBundle: expectedGuest
+        });
         files.delete(expectedGuest);
       }
 
-      // Runner present without any companion guest bundle returns graphRunner + null guestBundle.
-      expect(
-        discoverOptionalNativeRuntime({
-          platform: "linux",
-          arch: "x64",
-          exists: (p) => files.has(p),
-          resolvePackageDir
-        })
-      ).toEqual({ graphRunner: runner, guestBundle: null });
+      // Runner present without any companion guest bundle fails closed as a compatibility unit.
+      expect(discoverOptionalNativeRuntime(baseOpts)).toEqual({
+        graphRunner: null,
+        guestBundle: null
+      });
+
+      // Runner + guest without guest.assets/ fails closed.
+      files.add(`${hostDir}/modules/guest.js`);
+      dirs.delete(`${hostDir}/modules/guest.assets`);
+      expect(discoverOptionalNativeRuntime(baseOpts)).toEqual({
+        graphRunner: null,
+        guestBundle: null
+      });
+
+      // Non-executable runner fails closed even when guest + guest.assets/ exist.
+      dirs.add(`${hostDir}/modules/guest.assets`);
+      executables.delete(runner);
+      expect(discoverOptionalNativeRuntime(baseOpts)).toEqual({
+        graphRunner: null,
+        guestBundle: null
+      });
     });
 
-    it("falls back to platform package root for nodetool-graph-runner when bin/ is absent", () => {
+    it("falls back to platform package root for nodetool-graph-runner only when companion guest and guest.assets/ validate", () => {
+      const hostDir = "/nm/@nodetool-ai/native-runtime";
       const platformDir = "/nm/@nodetool-ai/native-runtime-darwin-x64";
       const rootRunner = `${platformDir}/nodetool-graph-runner`;
+      const guest = `${hostDir}/modules/guest.js`;
+      const guestAssets = `${hostDir}/modules/guest.assets`;
+      const hostManifest = `${hostDir}/package.json`;
+      const platformManifest = `${platformDir}/package.json`;
+      const files = new Set([rootRunner, guest, hostManifest, platformManifest]);
+      const dirs = new Set([guestAssets]);
+      const resolvePackageDir = (name: string): string | null => {
+        if (name === "@nodetool-ai/native-runtime") return hostDir;
+        if (name === "@nodetool-ai/native-runtime-darwin-x64") return platformDir;
+        return null;
+      };
+      const readFile = (p: string): string => {
+        if (p === hostManifest) {
+          return JSON.stringify({ name: "@nodetool-ai/native-runtime", version: "0.8.21" });
+        }
+        if (p === platformManifest) {
+          return JSON.stringify({
+            name: "@nodetool-ai/native-runtime-darwin-x64",
+            version: "0.8.21",
+            protocolVersion: 2
+          });
+        }
+        throw new Error(`ENOENT: ${p}`);
+      };
+
       expect(
         discoverOptionalNativeRuntime({
           platform: "darwin",
           arch: "x64",
-          exists: (p) => p === rootRunner,
-          resolvePackageDir: (name) => (name === "@nodetool-ai/native-runtime-darwin-x64" ? platformDir : null)
+          isFile: (p) => files.has(p),
+          isDirectory: (p) => dirs.has(p),
+          isExecutable: (p) => p === rootRunner,
+          readFile,
+          resolvePackageDir
         })
-      ).toEqual({ graphRunner: rootRunner, guestBundle: null });
+      ).toEqual({ graphRunner: rootRunner, guestBundle: guest });
+
+      // Without guest bundle, strict unit validation rejects the orphan runner.
+      files.delete(guest);
+      expect(
+        discoverOptionalNativeRuntime({
+          platform: "darwin",
+          arch: "x64",
+          isFile: (p) => files.has(p),
+          isDirectory: (p) => dirs.has(p),
+          isExecutable: (p) => p === rootRunner,
+          readFile,
+          resolvePackageDir
+        })
+      ).toEqual({ graphRunner: null, guestBundle: null });
     });
 
-    it("on linux-arm64: daemon resolves while native-runtime runner is unavailable and daemonLaunchEnv injects no orphaned guest bundle", () => {
+    it("on linux-arm64: daemon resolves while native-runtime returns nulls (no orphan guest) and daemonLaunchEnv injects nothing", () => {
       const daemonPkgDir = "/nm/@nodetool-ai/daemon-linux-arm64";
       const daemonBin = `${daemonPkgDir}/bin/nodetool-daemon`;
       const hostNativeDir = "/nm/@nodetool-ai/native-runtime";
       const hostGuestJs = `${hostNativeDir}/modules/guest.js`;
-      const files = new Set([daemonBin, hostGuestJs]);
+      const hostGuestAssets = `${hostNativeDir}/modules/guest.assets`;
+      const hostManifest = `${hostNativeDir}/package.json`;
+      const files = new Set([daemonBin, hostGuestJs, hostManifest]);
+      const dirs = new Set([hostGuestAssets]);
       const resolvePackageDir = (name: string): string | null => {
         if (name === "@nodetool-ai/daemon-linux-arm64") return daemonPkgDir;
         if (name === "@nodetool-ai/native-runtime") return hostNativeDir;
@@ -419,10 +543,18 @@ describe("PR1 daemon-client locator contract fixture", () => {
         discoverOptionalNativeRuntime({
           platform: "linux",
           arch: "arm64",
-          exists: (p) => files.has(p),
+          isFile: (p) => files.has(p),
+          isDirectory: (p) => dirs.has(p),
+          isExecutable: () => false,
+          readFile: (p) => {
+            if (p === hostManifest) {
+              return JSON.stringify({ name: "@nodetool-ai/native-runtime", version: "0.8.21" });
+            }
+            throw new Error(`ENOENT: ${p}`);
+          },
           resolvePackageDir
         })
-      ).toEqual({ graphRunner: null, guestBundle: hostGuestJs });
+      ).toEqual({ graphRunner: null, guestBundle: null });
 
       // Never inject orphaned NODETOOL_GUEST_BUNDLE when platform graph-runner is absent.
       expect(
@@ -431,7 +563,15 @@ describe("PR1 daemon-client locator contract fixture", () => {
           arch: "arm64",
           daemonPath: daemonBin,
           env: { PATH: "/usr/bin" },
-          exists: (p) => files.has(p),
+          isFile: (p) => files.has(p),
+          isDirectory: (p) => dirs.has(p),
+          isExecutable: (p) => p === daemonBin,
+          readFile: (p) => {
+            if (p === hostManifest) {
+              return JSON.stringify({ name: "@nodetool-ai/native-runtime", version: "0.8.21" });
+            }
+            throw new Error(`ENOENT: ${p}`);
+          },
           resolvePackageDir
         })
       ).toEqual({ PATH: "/usr/bin" });

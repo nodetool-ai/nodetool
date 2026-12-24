@@ -371,12 +371,12 @@ const SERVER_COMPOSITION_CASES: readonly ServerCompositionCase[] = [
     expected: { backend: "sqlite", reason: "transient_sqlite" }
   },
   {
-    name: "F1: non-existent NODETOOL_DAEMON_PATH counts as hasDaemonBinary=true when NODETOOL_DAEMON is unset",
+    name: "F1/PR2 strict: non-existent NODETOOL_DAEMON_PATH fails closed to daemon_binary_unavailable when NODETOOL_DAEMON is unset",
     env: {
       NODETOOL_DAEMON_PATH: "/nonexistent/custom/nodetool-daemon"
     },
     bundledBinaryInstalled: false,
-    expected: { backend: "daemon", reason: "daemon_binary_available" }
+    expected: { backend: "sqlite", reason: "daemon_binary_unavailable" }
   },
   {
     name: "NODETOOL_DAEMON=0 beats NODETOOL_DAEMON_PATH and bundled binary",

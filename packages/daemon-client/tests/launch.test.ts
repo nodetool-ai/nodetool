@@ -30,6 +30,8 @@ describe("daemonBinary discovery", () => {
 
   it("prefers explicit daemonPath, then NODETOOL_DAEMON_PATH, then sibling, then Helpers, then platform package", () => {
     const existing = new Set<string>([
+      "/custom/nodetool-daemon",
+      "/env/daemon",
       "/app/Contents/MacOS/nodetool-daemon",
       "/app/Contents/Helpers/nodetool-daemon",
       "/node_modules/@nodetool-ai/daemon-darwin-arm64/bin/nodetool-daemon"
@@ -51,6 +53,13 @@ describe("daemonBinary discovery", () => {
 
     // 2. NODETOOL_DAEMON_PATH wins over sibling
     expect(daemonBinary(undefined, { ...baseOptions, env: { NODETOOL_DAEMON_PATH: "/env/daemon" } })).toBe("/env/daemon");
+
+    // 2b. Missing, relative, or bare overrides fail closed (null) without falling through
+    expect(daemonBinary("/missing/nodetool-daemon", baseOptions)).toBeNull();
+    expect(daemonBinary("./nodetool-daemon", baseOptions)).toBeNull();
+    expect(daemonBinary(undefined, { ...baseOptions, env: { NODETOOL_DAEMON_PATH: "/missing/daemon" } })).toBeNull();
+    expect(daemonBinary(undefined, { ...baseOptions, env: { NODETOOL_DAEMON_PATH: "./nodetool-daemon" } })).toBeNull();
+    expect(daemonBinary(undefined, { ...baseOptions, env: { NODETOOL_DAEMON_PATH: "nodetool-daemon" } })).toBeNull();
 
     // 3. Sibling of execPath wins over Helpers and platform package
     expect(daemonBinary(undefined, baseOptions)).toBe("/app/Contents/MacOS/nodetool-daemon");
@@ -106,77 +115,220 @@ describe("daemonBinary discovery", () => {
     expect(probed.some((p) => p.includes("Helpers"))).toBe(false);
     expect(probed).toContain("C:\\Program Files\\nodejs\\nodetool-daemon.exe");
   });
+  it("F3/SOL-3: rejects relative or bare daemon overrides even when a decoy executable exists in process.cwd()", async () => {
+    const decoyDir = await mkdtemp(join(tmpdir(), "daemon-decoy-cwd-"));
+    tempDirs.push(decoyDir);
+    const exeName = process.platform === "win32" ? "nodetool-daemon.exe" : "nodetool-daemon";
+    const decoyBin = join(decoyDir, exeName);
+    const migrateName = process.platform === "win32" ? "nodetool-migrate.exe" : "nodetool-migrate";
+    await mkdir(join(decoyDir, "modules"), { recursive: true });
+    await writeFile(decoyBin, "#!/bin/sh\nexit 0\n", "utf8");
+    await writeFile(join(decoyDir, migrateName), "#!/bin/sh\nexit 0\n", "utf8");
+    await writeFile(join(decoyDir, "modules", "descriptors.json"), "{}", "utf8");
+    await writeFile(join(decoyDir, "modules", "migrate.bin"), "", "utf8");
+    if (process.platform !== "win32") {
+      await chmod(decoyBin, 0o755);
+      await chmod(join(decoyDir, migrateName), 0o755);
+    }
+
+    const prevCwd = process.cwd();
+    process.chdir(decoyDir);
+    try {
+      expect(daemonBinary(`./${exeName}`, { env: {} })).toBeNull();
+      expect(daemonBinary(exeName, { env: {} })).toBeNull();
+      expect(daemonBinary(undefined, { env: { NODETOOL_DAEMON_PATH: `./${exeName}` } })).toBeNull();
+      expect(daemonBinary(undefined, { env: { NODETOOL_DAEMON_PATH: exeName } })).toBeNull();
+      // Valid absolute path with all companions resolves cleanly.
+      expect(daemonBinary(decoyBin, { env: {} })).toBe(decoyBin);
+      expect(daemonBinary(undefined, { env: { NODETOOL_DAEMON_PATH: decoyBin } })).toBe(decoyBin);
+      // Removing a required migration asset makes strict production daemonBinary fail closed.
+      await rm(join(decoyDir, "modules", "migrate.bin"));
+      expect(daemonBinary(decoyBin, { env: {} })).toBeNull();
+      expect(daemonBinary(undefined, { env: { NODETOOL_DAEMON_PATH: decoyBin } })).toBeNull();
+    } finally {
+      process.chdir(prevCwd);
+    }
+  });
 });
 
+function makeNativeRuntimeFs(opts: {
+  platform: NodeJS.Platform;
+  arch: string;
+  hostDir: string;
+  platformDir: string;
+  files: Set<string>;
+  dirs: Set<string>;
+  executables?: Set<string>;
+  version?: string;
+}) {
+  const sep = opts.platform === "win32" ? "\\" : "/";
+  const version = opts.version ?? "0.8.21";
+  const hostManifest = `${opts.hostDir}${sep}package.json`;
+  const platformPkgName = `@nodetool-ai/native-runtime-${opts.platform}-${opts.arch}`;
+  const platformManifest = `${opts.platformDir}${sep}package.json`;
+  opts.files.add(hostManifest);
+  opts.files.add(platformManifest);
+  const manifests: Record<string, string> = {
+    [hostManifest]: JSON.stringify({ name: "@nodetool-ai/native-runtime", version }),
+    [platformManifest]: JSON.stringify({ name: platformPkgName, version, protocolVersion: 2 })
+  };
+  return {
+    platform: opts.platform,
+    arch: opts.arch,
+    isFile: (p: string): boolean => opts.files.has(p),
+    isDirectory: (p: string): boolean => opts.dirs.has(p),
+    isExecutable: (p: string): boolean => (opts.executables ?? opts.files).has(p),
+    readFile: (p: string): string => {
+      const content = manifests[p];
+      if (content === undefined) {
+        throw new Error(`ENOENT: ${p}`);
+      }
+      return content;
+    },
+    resolvePackageDir: (name: string): string | null => {
+      if (name === "@nodetool-ai/native-runtime") return opts.hostDir;
+      if (name === platformPkgName) return opts.platformDir;
+      return null;
+    }
+  };
+}
+
 describe("optional @nodetool-ai/native-runtime daemon launch discovery", () => {
-  it("locates nodetool-graph-runner and modules/guest.js from installed native-runtime packages", () => {
+  it("locates nodetool-graph-runner, modules/guest.js, and modules/guest.assets/ as one strict compatibility unit", () => {
     const hostDir = "/app/node_modules/@nodetool-ai/native-runtime";
     const platformDir = "/app/node_modules/@nodetool-ai/native-runtime-linux-x64";
     const runner = `${platformDir}/bin/nodetool-graph-runner`;
     const guest = `${hostDir}/modules/guest.js`;
-    const existing = new Set([runner, guest]);
+    const guestAssets = `${hostDir}/modules/guest.assets`;
+    const linuxFs = makeNativeRuntimeFs({
+      platform: "linux",
+      arch: "x64",
+      hostDir,
+      platformDir,
+      files: new Set([runner, guest]),
+      dirs: new Set([guestAssets]),
+      executables: new Set([runner])
+    });
 
-    const resolvePackageDir = (name: string): string | null => {
-      if (name === "@nodetool-ai/native-runtime") return hostDir;
-      if (name === "@nodetool-ai/native-runtime-linux-x64") return platformDir;
-      return null;
-    };
+    expect(discoverOptionalNativeRuntime(linuxFs)).toEqual({
+      graphRunner: runner,
+      guestBundle: guest
+    });
 
+    // Missing guest.assets/ fails closed
     expect(
       discoverOptionalNativeRuntime({
-        platform: "linux",
-        arch: "x64",
-        exists: (p) => existing.has(p),
-        resolvePackageDir
+        ...linuxFs,
+        isDirectory: () => false
       })
-    ).toEqual({ graphRunner: runner, guestBundle: guest });
+    ).toEqual({ graphRunner: null, guestBundle: null });
+
+    // Non-executable runner fails closed (no existence-only predicate)
+    expect(
+      discoverOptionalNativeRuntime({
+        ...linuxFs,
+        isExecutable: () => false
+      })
+    ).toEqual({ graphRunner: null, guestBundle: null });
 
     // Windows uses .exe suffix
     const winPlatformDir = "C:\\app\\node_modules\\@nodetool-ai\\native-runtime-win32-x64";
     const winHostDir = "C:\\app\\node_modules\\@nodetool-ai\\native-runtime";
     const winRunner = `${winPlatformDir}\\bin\\nodetool-graph-runner.exe`;
     const winGuest = `${winHostDir}\\modules\\guest.js`;
-    expect(
-      discoverOptionalNativeRuntime({
-        platform: "win32",
-        arch: "x64",
-        exists: (p) => p === winRunner || p === winGuest,
-        resolvePackageDir: (name) =>
-          name === "@nodetool-ai/native-runtime"
-            ? winHostDir
-            : name === "@nodetool-ai/native-runtime-win32-x64"
-              ? winPlatformDir
-              : null
-      })
-    ).toEqual({ graphRunner: winRunner, guestBundle: winGuest });
+    const winAssets = `${winHostDir}\\modules\\guest.assets`;
+    const winFs = makeNativeRuntimeFs({
+      platform: "win32",
+      arch: "x64",
+      hostDir: winHostDir,
+      platformDir: winPlatformDir,
+      files: new Set([winRunner, winGuest]),
+      dirs: new Set([winAssets]),
+      executables: new Set([winRunner])
+    });
+    expect(discoverOptionalNativeRuntime(winFs)).toEqual({
+      graphRunner: winRunner,
+      guestBundle: winGuest
+    });
 
     // Absent native-runtime packages return nulls cleanly
     expect(
       discoverOptionalNativeRuntime({
         platform: "linux",
         arch: "x64",
-        exists: () => false,
+        isFile: () => false,
+        isDirectory: () => false,
+        isExecutable: () => false,
         resolvePackageDir: () => null
       })
     ).toEqual({ graphRunner: null, guestBundle: null });
   });
+
+  it.skipIf(process.platform === "win32")(
+    "F4/SOL-9: enforces real POSIX execute bits and guest.assets/ directory on disk in discoverOptionalNativeRuntime",
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), "daemon-native-rt-strict-"));
+      tempDirs.push(root);
+      const hostDir = join(root, "@nodetool-ai", "native-runtime");
+      const platformPkg = `@nodetool-ai/native-runtime-${process.platform}-${process.arch}`;
+      const platformDir = join(root, "@nodetool-ai", `native-runtime-${process.platform}-${process.arch}`);
+      const runner = join(platformDir, "bin", "nodetool-graph-runner");
+      const guest = join(hostDir, "modules", "guest.js");
+      const guestAssets = join(hostDir, "modules", "guest.assets");
+      await mkdir(join(platformDir, "bin"), { recursive: true });
+      await mkdir(guestAssets, { recursive: true });
+      await writeFile(join(hostDir, "package.json"), JSON.stringify({ name: "@nodetool-ai/native-runtime", version: "0.8.21" }), "utf8");
+      await writeFile(join(platformDir, "package.json"), JSON.stringify({ name: platformPkg, version: "0.8.21", protocolVersion: 2 }), "utf8");
+      await writeFile(guest, "export {};\n", "utf8");
+      await writeFile(runner, "#!/bin/sh\nexit 0\n", "utf8");
+      await chmod(runner, 0o644);
+
+      const resolvePackageDir = (name: string): string | null => {
+        if (name === "@nodetool-ai/native-runtime") return hostDir;
+        if (name === platformPkg) return platformDir;
+        return null;
+      };
+
+      // Non-executable runner fails closed on real disk
+      expect(discoverOptionalNativeRuntime({ resolvePackageDir })).toEqual({
+        graphRunner: null,
+        guestBundle: null
+      });
+
+      // Executable runner with guest + guest.assets/ succeeds
+      await chmod(runner, 0o755);
+      expect(discoverOptionalNativeRuntime({ resolvePackageDir })).toEqual({
+        graphRunner: runner,
+        guestBundle: guest
+      });
+
+      // Removing guest.assets/ fails closed
+      await rm(guestAssets, { recursive: true, force: true });
+      expect(discoverOptionalNativeRuntime({ resolvePackageDir })).toEqual({
+        graphRunner: null,
+        guestBundle: null
+      });
+    }
+  );
 
   it("populates NODETOOL_GRAPH_RUNNER_PATH and NODETOOL_GUEST_BUNDLE without overriding explicit caller configuration", () => {
     const hostDir = "/app/node_modules/@nodetool-ai/native-runtime";
     const platformDir = "/app/node_modules/@nodetool-ai/native-runtime-darwin-arm64";
     const runner = `${platformDir}/bin/nodetool-graph-runner`;
     const guest = `${hostDir}/modules/guest.js`;
+    const guestAssets = `${hostDir}/modules/guest.assets`;
     const files = new Set([runner, guest]);
-    const opts = {
-      platform: "darwin" as const,
+    const dirs = new Set([guestAssets]);
+    const executables = new Set([runner]);
+    const opts = makeNativeRuntimeFs({
+      platform: "darwin",
       arch: "arm64",
-      exists: (p: string) => files.has(p),
-      resolvePackageDir: (name: string) => {
-        if (name === "@nodetool-ai/native-runtime") return hostDir;
-        if (name === "@nodetool-ai/native-runtime-darwin-arm64") return platformDir;
-        return null;
-      }
-    };
+      hostDir,
+      platformDir,
+      files,
+      dirs,
+      executables
+    });
 
     // 1. Auto-discovers both runner and guest bundle when unset
     expect(daemonLaunchEnv([], { ...opts, env: { PATH: "/usr/bin" } })).toEqual({
@@ -227,6 +379,7 @@ describe("optional @nodetool-ai/native-runtime daemon launch discovery", () => {
 
     // 6. Never injects orphaned guest.js when platform runner binary is missing (--omit=optional)
     files.delete(runner);
+    executables.delete(runner);
     expect(daemonLaunchEnv([], { ...opts, env: {} })).toEqual({});
   });
 
@@ -253,6 +406,16 @@ describe("optional @nodetool-ai/native-runtime daemon launch discovery", () => {
       const platformDir = `/opt/@nodetool-ai/native-runtime-${process.platform}-${process.arch}`;
       const runner = `${platformDir}/bin/nodetool-graph-runner`;
       const guest = `${hostDir}/modules/guest.js`;
+      const guestAssets = `${hostDir}/modules/guest.assets`;
+      const fsOpts = makeNativeRuntimeFs({
+        platform: process.platform,
+        arch: process.arch,
+        hostDir,
+        platformDir,
+        files: new Set([runner, guest]),
+        dirs: new Set([guestAssets]),
+        executables: new Set([runner])
+      });
 
       const launchResult = await launchDaemon(
         fakeDaemon,
@@ -261,15 +424,8 @@ describe("optional @nodetool-ai/native-runtime daemon launch discovery", () => {
         performance.now() + 5_000,
         undefined,
         {
-          env: { PATH: process.env.PATH },
-          exists: (p) => p === runner || p === guest,
-          resolvePackageDir: (name) => {
-            if (name === "@nodetool-ai/native-runtime") return hostDir;
-            if (name === `@nodetool-ai/native-runtime-${process.platform}-${process.arch}`) {
-              return platformDir;
-            }
-            return null;
-          }
+          ...fsOpts,
+          env: { PATH: process.env.PATH }
         }
       );
 
@@ -281,13 +437,14 @@ describe("optional @nodetool-ai/native-runtime daemon launch discovery", () => {
     }
   );
 
-  it("resolves real @nodetool-ai/native-runtime without mocking resolvePackageDir", () => {
+  it("never returns an orphan guest bundle from real @nodetool-ai/native-runtime when platform runner is absent", () => {
     const guestSuffix = join("modules", "guest.js");
     const discovered = discoverOptionalNativeRuntime({
-      exists: (p) => p.endsWith(guestSuffix)
+      isFile: (p) => p.endsWith(guestSuffix) || p.endsWith("package.json"),
+      isDirectory: (p) => p.endsWith(join("modules", "guest.assets")),
+      isExecutable: () => false
     });
-    expect(discovered.guestBundle).not.toBeNull();
-    expect(discovered.guestBundle?.endsWith(join("native-runtime", "modules", "guest.js"))).toBe(true);
+    expect(discovered).toEqual({ graphRunner: null, guestBundle: null });
   });
 
   it("falls back to walking up from package main when exports omits ./package.json", async () => {
@@ -325,58 +482,65 @@ describe("optional @nodetool-ai/native-runtime daemon launch discovery", () => {
     const npmRunner = `${platformDir}/bin/nodetool-graph-runner`;
     const hostGuestJs = `${hostDir}/modules/guest.js`;
     const hostGuestBin = `${hostDir}/modules/guest.bin`;
-    const files = new Set([npmRunner, hostGuestJs, hostGuestBin]);
+    const hostGuestAssets = `${hostDir}/modules/guest.assets`;
+    const fsOpts = makeNativeRuntimeFs({
+      platform: "darwin",
+      arch: "arm64",
+      hostDir,
+      platformDir,
+      files: new Set([npmRunner, hostGuestJs, hostGuestBin]),
+      dirs: new Set([hostGuestAssets]),
+      executables: new Set([npmRunner])
+    });
 
-    const resolvePackageDir = (name: string): string | null => {
-      if (name === "@nodetool-ai/native-runtime") return hostDir;
-      if (name === "@nodetool-ai/native-runtime-darwin-arm64") return platformDir;
-      return null;
-    };
-
-    expect(
-      discoverOptionalNativeRuntime({
-        platform: "darwin",
-        arch: "arm64",
-        exists: (p) => files.has(p),
-        resolvePackageDir
-      })
-    ).toEqual({ graphRunner: npmRunner, guestBundle: hostGuestBin });
+    expect(discoverOptionalNativeRuntime(fsOpts)).toEqual({
+      graphRunner: npmRunner,
+      guestBundle: hostGuestBin
+    });
 
     // Platform package fallback also prefers guest.bin over guest.js
     const pkgGuestBin = `${platformDir}/bin/guest.bin`;
     const pkgGuestJs = `${platformDir}/bin/guest.js`;
-    const pkgFiles = new Set([npmRunner, pkgGuestBin, pkgGuestJs]);
-    expect(
-      discoverOptionalNativeRuntime({
-        platform: "darwin",
-        arch: "arm64",
-        exists: (p) => pkgFiles.has(p),
-        resolvePackageDir
-      })
-    ).toEqual({ graphRunner: npmRunner, guestBundle: pkgGuestBin });
+    const pkgGuestAssets = `${platformDir}/bin/guest.assets`;
+    const pkgFsOpts = makeNativeRuntimeFs({
+      platform: "darwin",
+      arch: "arm64",
+      hostDir,
+      platformDir,
+      files: new Set([npmRunner, pkgGuestBin, pkgGuestJs]),
+      dirs: new Set([pkgGuestAssets]),
+      executables: new Set([npmRunner])
+    });
+    expect(discoverOptionalNativeRuntime(pkgFsOpts)).toEqual({
+      graphRunner: npmRunner,
+      guestBundle: pkgGuestBin
+    });
 
     // App-bundled daemon must not receive npm NODETOOL_GRAPH_RUNNER_PATH
     expect(
       daemonLaunchEnv([], {
-        platform: "darwin",
-        arch: "arm64",
+        ...fsOpts,
         daemonPath: "/Applications/Nodetool.app/Contents/Resources/daemon/nodetool-daemon",
-        env: { PATH: "/usr/bin" },
-        exists: (p) => files.has(p),
-        resolvePackageDir
+        env: { PATH: "/usr/bin" }
       })
     ).toEqual({ PATH: "/usr/bin" });
 
     // Daemon with an adjacent nodetool-graph-runner must not receive npm NODETOOL_GRAPH_RUNNER_PATH
-    const adjacentFiles = new Set([...files, "/opt/custom/nodetool-graph-runner"]);
+    const adjacentFiles = new Set([npmRunner, hostGuestJs, hostGuestBin, "/opt/custom/nodetool-graph-runner"]);
+    const adjacentFsOpts = makeNativeRuntimeFs({
+      platform: "darwin",
+      arch: "arm64",
+      hostDir,
+      platformDir,
+      files: adjacentFiles,
+      dirs: new Set([hostGuestAssets]),
+      executables: new Set([npmRunner, "/opt/custom/nodetool-graph-runner"])
+    });
     expect(
       daemonLaunchEnv([], {
-        platform: "darwin",
-        arch: "arm64",
+        ...adjacentFsOpts,
         daemonPath: "/opt/custom/nodetool-daemon",
-        env: { PATH: "/usr/bin" },
-        exists: (p) => adjacentFiles.has(p),
-        resolvePackageDir
+        env: { PATH: "/usr/bin" }
       })
     ).toEqual({ PATH: "/usr/bin" });
   });
@@ -391,7 +555,9 @@ describe("optional @nodetool-ai/native-runtime daemon launch discovery", () => {
       platform: "linux",
       arch: "x64",
       env: baseEnv,
-      exists: () => false,
+      isFile: () => false,
+      isDirectory: () => false,
+      isExecutable: () => false,
       resolvePackageDir: () => null
     });
     expect(launched).toEqual({ PATH: "/usr/bin" });
@@ -400,7 +566,9 @@ describe("optional @nodetool-ai/native-runtime daemon launch discovery", () => {
         platform: "linux",
         arch: "x64",
         env: baseEnv,
-        exists: () => false,
+        isFile: () => false,
+        isDirectory: () => false,
+        isExecutable: () => false,
         resolvePackageDir: () => null
       })
     ).toEqual({ PATH: "/usr/bin" });
@@ -411,13 +579,7 @@ describe("optional @nodetool-ai/native-runtime daemon launch discovery", () => {
     const platformDir = `/app/node_modules/@nodetool-ai/native-runtime-${process.platform}-${process.arch}`;
     const npmRunner = `${platformDir}/bin/${process.platform === "win32" ? "nodetool-graph-runner.exe" : "nodetool-graph-runner"}`;
     const hostGuest = `${hostDir}/modules/guest.bin`;
-    const resolvePackageDir = (name: string): string | null => {
-      if (name === "@nodetool-ai/native-runtime") return hostDir;
-      if (name === `@nodetool-ai/native-runtime-${process.platform}-${process.arch}`) return platformDir;
-      if (name === "@nodetool-ai/native-runtime-linux-x64") return "/app/node_modules/@nodetool-ai/native-runtime-linux-x64";
-      if (name === "@nodetool-ai/native-runtime-win32-x64") return "C:\\app\\node_modules\\@nodetool-ai\\native-runtime-win32-x64";
-      return null;
-    };
+    const hostGuestAssets = `${hostDir}/modules/guest.assets`;
 
     // 1. Canonicalizes symlinked daemonPath via realpathSync before checking adjacency
     if (process.platform !== "win32") {
@@ -435,30 +597,41 @@ describe("optional @nodetool-ai/native-runtime daemon launch discovery", () => {
       await symlink(realDaemon, linkDaemon);
       const canonicalRunner = await realpath(realRunner);
 
+      const symlinkFs = makeNativeRuntimeFs({
+        platform: process.platform,
+        arch: process.arch,
+        hostDir,
+        platformDir,
+        files: new Set([npmRunner, hostGuest, canonicalRunner]),
+        dirs: new Set([hostGuestAssets]),
+        executables: new Set([npmRunner, canonicalRunner])
+      });
+
       expect(
         daemonLaunchEnv([], {
+          ...symlinkFs,
           daemonPath: linkDaemon,
-          env: { PATH: "/usr/bin" },
-          exists: (p) => p === npmRunner || p === hostGuest || p === canonicalRunner,
-          resolvePackageDir
+          env: { PATH: "/usr/bin" }
         })
       ).toEqual({ PATH: "/usr/bin" });
     }
 
     // 2. Falls back to baseEnv.NODETOOL_DAEMON_PATH when options.daemonPath is omitted
-    const linuxNpmRunner = "/app/node_modules/@nodetool-ai/native-runtime-linux-x64/bin/nodetool-graph-runner";
-    const envFallbackFiles = new Set([
-      linuxNpmRunner,
-      hostGuest,
-      "/opt/custom/nodetool-graph-runner"
-    ]);
+    const linuxPlatformDir = "/app/node_modules/@nodetool-ai/native-runtime-linux-x64";
+    const linuxNpmRunner = `${linuxPlatformDir}/bin/nodetool-graph-runner`;
+    const envFallbackFs = makeNativeRuntimeFs({
+      platform: "linux",
+      arch: "x64",
+      hostDir,
+      platformDir: linuxPlatformDir,
+      files: new Set([linuxNpmRunner, hostGuest, "/opt/custom/nodetool-graph-runner"]),
+      dirs: new Set([hostGuestAssets]),
+      executables: new Set([linuxNpmRunner, "/opt/custom/nodetool-graph-runner"])
+    });
     expect(
       daemonLaunchEnv([], {
-        platform: "linux",
-        arch: "x64",
-        env: { PATH: "/usr/bin", NODETOOL_DAEMON_PATH: "/opt/custom/nodetool-daemon" },
-        exists: (p) => envFallbackFiles.has(p),
-        resolvePackageDir
+        ...envFallbackFs,
+        env: { PATH: "/usr/bin", NODETOOL_DAEMON_PATH: "/opt/custom/nodetool-daemon" }
       })
     ).toEqual({ PATH: "/usr/bin", NODETOOL_DAEMON_PATH: "/opt/custom/nodetool-daemon" });
 
@@ -472,46 +645,61 @@ describe("optional @nodetool-ai/native-runtime daemon launch discovery", () => {
       ]
     ];
     for (const [devDaemon, devRunner] of devCases) {
-      const devFiles = new Set([linuxNpmRunner, hostGuest, devRunner]);
+      const devFs = makeNativeRuntimeFs({
+        platform: "linux",
+        arch: "x64",
+        hostDir,
+        platformDir: linuxPlatformDir,
+        files: new Set([linuxNpmRunner, hostGuest, devRunner]),
+        dirs: new Set([hostGuestAssets]),
+        executables: new Set([linuxNpmRunner, devRunner])
+      });
       expect(
         daemonLaunchEnv([], {
-          platform: "linux",
-          arch: "x64",
+          ...devFs,
           daemonPath: devDaemon,
-          env: { PATH: "/usr/bin" },
-          exists: (p) => devFiles.has(p),
-          resolvePackageDir
+          env: { PATH: "/usr/bin" }
         })
       ).toEqual({ PATH: "/usr/bin" });
     }
 
     // 4. Detects packaged Windows and Linux Electron resources/daemon/ layouts
+    const linuxElectronFs = makeNativeRuntimeFs({
+      platform: "linux",
+      arch: "x64",
+      hostDir,
+      platformDir: linuxPlatformDir,
+      files: new Set([linuxNpmRunner, hostGuest]),
+      dirs: new Set([hostGuestAssets]),
+      executables: new Set([linuxNpmRunner])
+    });
     expect(
       daemonLaunchEnv([], {
-        platform: "linux",
-        arch: "x64",
+        ...linuxElectronFs,
         daemonPath: "/opt/Nodetool/resources/daemon/nodetool-daemon",
-        env: { PATH: "/usr/bin" },
-        exists: (p) => p === linuxNpmRunner || p === hostGuest,
-        resolvePackageDir
+        env: { PATH: "/usr/bin" }
       })
     ).toEqual({ PATH: "/usr/bin" });
 
-    const winNpmRunner = "C:\\app\\node_modules\\@nodetool-ai\\native-runtime-win32-x64\\bin\\nodetool-graph-runner.exe";
-    const winHostGuest = "C:\\app\\node_modules\\@nodetool-ai\\native-runtime\\modules\\guest.bin";
+    const winHostDir = "C:\\app\\node_modules\\@nodetool-ai\\native-runtime";
+    const winPlatformDir = "C:\\app\\node_modules\\@nodetool-ai\\native-runtime-win32-x64";
+    const winNpmRunner = `${winPlatformDir}\\bin\\nodetool-graph-runner.exe`;
+    const winHostGuest = `${winHostDir}\\modules\\guest.bin`;
+    const winHostGuestAssets = `${winHostDir}\\modules\\guest.assets`;
+    const winElectronFs = makeNativeRuntimeFs({
+      platform: "win32",
+      arch: "x64",
+      hostDir: winHostDir,
+      platformDir: winPlatformDir,
+      files: new Set([winNpmRunner, winHostGuest]),
+      dirs: new Set([winHostGuestAssets]),
+      executables: new Set([winNpmRunner])
+    });
     expect(
       daemonLaunchEnv([], {
-        platform: "win32",
-        arch: "x64",
+        ...winElectronFs,
         daemonPath: "C:\\Program Files\\Nodetool\\resources\\daemon\\nodetool-daemon.exe",
-        env: { PATH: "C:\\Windows\\System32" },
-        exists: (p) => p === winNpmRunner || p === winHostGuest,
-        resolvePackageDir: (name) =>
-          name === "@nodetool-ai/native-runtime"
-            ? "C:\\app\\node_modules\\@nodetool-ai\\native-runtime"
-            : name === "@nodetool-ai/native-runtime-win32-x64"
-              ? "C:\\app\\node_modules\\@nodetool-ai\\native-runtime-win32-x64"
-              : null
+        env: { PATH: "C:\\Windows\\System32" }
       })
     ).toEqual({ PATH: "C:\\Windows\\System32" });
   });
