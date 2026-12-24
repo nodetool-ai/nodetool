@@ -188,10 +188,12 @@ no request. The guest bridge is `packages/agents/src/js-sandbox.ts`.
 ## Exemptions
 
 **Dreamina browser requests.**
-`packages/runtime/src/providers/dreamina-provider.ts` runs API and upload
-requests inside the user's logged-in Dreamina browser tab. Cookies stay in
-that tab. Server-side result downloads use `fetchExternalMedia`, which checks
-each redirect hop and sends no Dreamina credentials.
+`packages/runtime/src/providers/dreamina-web.ts` runs API and upload requests
+for video recreate and music inside the user's logged-in Dreamina browser tab
+(image, video, and Seed Audio use the local `dreamina-canvas` CLI instead).
+Cookies stay in that tab. Server-side result downloads use
+`fetchExternalMedia`, which checks each redirect hop and sends no Dreamina
+credentials.
 
 **ChatGPT browser requests.**
 `packages/runtime/src/providers/chatgpt-provider.ts` runs every chatgpt.com

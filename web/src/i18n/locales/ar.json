@@ -21210,6 +21210,29 @@
     "signIn": "ثم قم بتسجيل الدخول وتحديث النماذج. لا تظهر النماذج التي لا تتضمنها خطة Copilot الخاصة بك.",
     "refreshModels": "تحديث النماذج"
   },
+  "dreamina": {
+    "install": "تثبيت Dreamina CLI",
+    "installing": "جارٍ تثبيت Dreamina CLI…",
+    "installed": "مثبّت",
+    "notInstalled": "غير مثبّت",
+    "connected": "متصل",
+    "checking": "جارٍ التحقق من التثبيت…",
+    "description": "أنشئ الصور والفيديو وSeed Audio عبر حسابك في Dreamina باستخدام أداة CLI الرسمية. لا يلزم مفتاح API.",
+    "installDescription": "ينزّل الملف التنفيذي المتحقَّق منه dreamina-canvas في بيانات تطبيق NodeTool.",
+    "signInDescription": "سجّل الدخول مرة واحدة في المتصفح لربط حسابك في Dreamina.",
+    "signIn": "تسجيل الدخول إلى Dreamina",
+    "startingSignIn": "جارٍ بدء تسجيل الدخول…",
+    "waitingForApproval": "بانتظار الموافقة…",
+    "approveInstructions": "وافق على الوصول في صفحة Dreamina التي فُتحت. سيتصل NodeTool تلقائيًا بعد الموافقة.",
+    "verificationCode": "رمز التحقق",
+    "openSignIn": "فتح صفحة تسجيل دخول Dreamina",
+    "cancel": "إلغاء",
+    "refresh": "تحديث",
+    "signOut": "تسجيل الخروج",
+    "balance": "{{amount}} متاح",
+    "statusUnavailable": "الحالة غير متاحة",
+    "setupFailed": "فشل إعداد Dreamina"
+  },
   "batch2_29": {
     "storyboardPanel": {
       "hint": "اسحب لقطة إلى مسار فيديو، أو اضغط على Enter لوضعها في رأس التشغيل.",

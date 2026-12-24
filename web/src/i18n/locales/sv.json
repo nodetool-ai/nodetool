@@ -19930,6 +19930,29 @@
     "signIn": "Logga sedan in och uppdatera modellerna. Modeller som din Copilot-plan inte innehåller visas inte.",
     "refreshModels": "Uppdatera modeller"
   },
+  "dreamina": {
+    "install": "Installera Dreamina CLI",
+    "installing": "Installerar Dreamina CLI…",
+    "installed": "Installerad",
+    "notInstalled": "Inte installerad",
+    "connected": "Ansluten",
+    "checking": "Kontrollerar installation…",
+    "description": "Generera bilder, video och Seed Audio på ditt Dreamina-konto via den officiella CLI:n. Ingen API-nyckel behövs.",
+    "installDescription": "Hämtar den verifierade dreamina-canvas-filen till NodeTools programdata.",
+    "signInDescription": "Logga in en gång i webbläsaren för att koppla ditt Dreamina-konto.",
+    "signIn": "Logga in på Dreamina",
+    "startingSignIn": "Startar inloggning…",
+    "waitingForApproval": "Väntar på godkännande…",
+    "approveInstructions": "Godkänn åtkomst på Dreamina-sidan som öppnades. NodeTool ansluter automatiskt när du godkänner.",
+    "verificationCode": "Verifieringskod",
+    "openSignIn": "Öppna Dreamina-inloggning",
+    "cancel": "Avbryt",
+    "refresh": "Uppdatera",
+    "signOut": "Logga ut",
+    "balance": "{{amount}} tillgängliga",
+    "statusUnavailable": "Status otillgänglig",
+    "setupFailed": "Dreamina-konfiguration misslyckades"
+  },
   "batch2_29": {
     "storyboardPanel": {
       "hint": "Dra en bild till ett videospår eller tryck på Enter för att placera den vid uppspelningshuvudet.",

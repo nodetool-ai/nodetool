@@ -19930,6 +19930,29 @@
     "signIn": "Meld je daarna aan en ververs de modellen. Modellen die je Copilot-abonnement niet bevat, verschijnen niet.",
     "refreshModels": "Modellen verversen"
   },
+  "dreamina": {
+    "install": "Dreamina CLI installeren",
+    "installing": "Dreamina CLI installeren…",
+    "installed": "Geïnstalleerd",
+    "notInstalled": "Niet geïnstalleerd",
+    "connected": "Verbonden",
+    "checking": "Installatie controleren…",
+    "description": "Genereer afbeeldingen, video en Seed Audio op je Dreamina-account via de officiële CLI. Geen API-sleutel nodig.",
+    "installDescription": "Downloadt het geverifieerde dreamina-canvas-bestand naar de app-gegevens van NodeTool.",
+    "signInDescription": "Log eenmaal in via je browser om je Dreamina-account te koppelen.",
+    "signIn": "Inloggen bij Dreamina",
+    "startingSignIn": "Inloggen starten…",
+    "waitingForApproval": "Wachten op goedkeuring…",
+    "approveInstructions": "Keur de toegang goed op de geopende Dreamina-pagina. NodeTool maakt daarna automatisch verbinding.",
+    "verificationCode": "Verificatiecode",
+    "openSignIn": "Dreamina-aanmelding openen",
+    "cancel": "Annuleren",
+    "refresh": "Vernieuwen",
+    "signOut": "Uitloggen",
+    "balance": "{{amount}} beschikbaar",
+    "statusUnavailable": "Status niet beschikbaar",
+    "setupFailed": "Dreamina-configuratie mislukt"
+  },
   "batch2_29": {
     "storyboardPanel": {
       "hint": "Sleep een opname naar een videotrack of druk op Enter om deze op de afspeelkop te plaatsen.",

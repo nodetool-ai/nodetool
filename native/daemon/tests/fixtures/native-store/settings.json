@@ -382,6 +382,24 @@
                 },
                 {
                   "package_name": "nodetool",
+                  "env_var": "DREAMINA_CLI_PATH",
+                  "group": "Dreamina",
+                  "description": "Path to the official Dreamina CLI (dreamina-canvas) the Dreamina provider runs. Leave empty to find it on PATH or in ~/.local/bin and ~/bin.",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": false
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "DREAMINA_CREDIT_LIMIT",
+                  "group": "Dreamina",
+                  "description": "Most Dreamina credits one generation may cost. A generation above the limit stops before anything is spent, and the error names its price. Leave empty for 500.",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": false
+                },
+                {
+                  "package_name": "nodetool",
                   "env_var": "WHISPER_CPP_MODELS_DIR",
                   "group": "WhisperCpp",
                   "description": "Additional directory containing local ggml whisper.cpp and VAD model files. The Hugging Face hub cache is always scanned.",
@@ -2062,6 +2080,24 @@
                   "env_var": "CLAUDE_CLI_PATH",
                   "group": "ClaudeAgent",
                   "description": "Path to the Claude Code CLI (claude) the Claude Agent provider runs. Leave empty to find it on PATH or in the usual install locations (~/.local/bin, ~/.claude/local, Homebrew, npm).",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": false
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "DREAMINA_CLI_PATH",
+                  "group": "Dreamina",
+                  "description": "Path to the official Dreamina CLI (dreamina-canvas) the Dreamina provider runs. Leave empty to find it on PATH or in ~/.local/bin and ~/bin.",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": false
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "DREAMINA_CREDIT_LIMIT",
+                  "group": "Dreamina",
+                  "description": "Most Dreamina credits one generation may cost. A generation above the limit stops before anything is spent, and the error names its price. Leave empty for 500.",
                   "enum": null,
                   "value": null,
                   "is_secret": false
@@ -3830,6 +3866,24 @@
                   "env_var": "CLAUDE_CLI_PATH",
                   "group": "ClaudeAgent",
                   "description": "Path to the Claude Code CLI (claude) the Claude Agent provider runs. Leave empty to find it on PATH or in the usual install locations (~/.local/bin, ~/.claude/local, Homebrew, npm).",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": false
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "DREAMINA_CLI_PATH",
+                  "group": "Dreamina",
+                  "description": "Path to the official Dreamina CLI (dreamina-canvas) the Dreamina provider runs. Leave empty to find it on PATH or in ~/.local/bin and ~/bin.",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": false
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "DREAMINA_CREDIT_LIMIT",
+                  "group": "Dreamina",
+                  "description": "Most Dreamina credits one generation may cost. A generation above the limit stops before anything is spent, and the error names its price. Leave empty for 500.",
                   "enum": null,
                   "value": null,
                   "is_secret": false

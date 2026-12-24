@@ -314,6 +314,16 @@ s(
   "ClaudeAgent",
   "Path to the Claude Code CLI (claude) the Claude Agent provider runs. Leave empty to find it on PATH or in the usual install locations (~/.local/bin, ~/.claude/local, Homebrew, npm)."
 );
+s(
+  "DREAMINA_CLI_PATH",
+  "Dreamina",
+  "Path to the official Dreamina CLI (dreamina-canvas) the Dreamina provider runs. Leave empty to find it on PATH or in ~/.local/bin and ~/bin."
+);
+s(
+  "DREAMINA_CREDIT_LIMIT",
+  "Dreamina",
+  "Most Dreamina credits one generation may cost. A generation above the limit stops before anything is spent, and the error names its price. Leave empty for 500."
+);
 s("WHISPER_CPP_MODELS_DIR", "WhisperCpp", "Additional directory containing local ggml whisper.cpp and VAD model files. The Hugging Face hub cache is always scanned.");
 s("WHISPER_CPP_GPU_BACKEND", "WhisperCpp", "Backend for in-process whisper.cpp inference. 'auto' uses Metal on macOS, and on Windows and Linux tries the CUDA build, then the Vulkan build, then the default CPU build. Restart the backend after changing this setting.", ["auto", "metal", "cuda", "vulkan", "cpu"]);
 s(
@@ -944,7 +954,8 @@ sec(
 markHostPath("executable", [
   "BLENDER_PATH",
   "SD_CPP_SERVER_PATH",
-  "CLAUDE_CLI_PATH"
+  "CLAUDE_CLI_PATH",
+  "DREAMINA_CLI_PATH"
 ]);
 markHostPath("path", [
   "FONT_PATH",

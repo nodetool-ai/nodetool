@@ -305,6 +305,14 @@ Antigravity reaches the models in Google's Antigravity CLI, including Gemini, on
 
 GitHub Copilot reaches the models your Copilot account offers through the GitHub Copilot CLI. There is no API key. Install the CLI (`npm install -g @github/copilot`), then run `copilot login` once in a terminal. The model list comes from your account, and `auto` lets Copilot pick. Prompts must be text. Copilot does not generate images here. NodeTool blocks the CLI's shell, file, and URL tools, so the CLI reaches only the tools NodeTool offers.
 
+### Dreamina
+
+Dreamina generates images (Seedream 5.0 Pro, GPT Image 2.5, Nano Banana Pro), video (Seedance 2.5, 2.0, and 1.0), and Seed Audio (1.5 and 1.0) through Dreamina's official `dreamina-canvas` CLI on your own Dreamina account. There is no API key, and it is not available in NodeTool's hosted cloud.
+
+Install and sign in from **Settings → Models & Providers → Dreamina** (one-click checksum-verified CLI install into NodeTool's app data directory, followed by browser device sign-in), or from the command line with `nodetool auth dreamina install` and `nodetool auth dreamina login`. You can also install the CLI yourself (`curl -fsSL https://dreamina.capcut.com/canvas-cli/install.sh | bash` on macOS/Linux, or `irm https://dreamina.capcut.com/canvas-cli/install.ps1 | iex` in PowerShell on Windows) and run `dreamina-canvas auth login`. Set `DREAMINA_CLI_PATH` in Settings if the executable is not in NodeTool's data directory, on `PATH`, or in `~/.local/bin` or `~/bin`. Set `DREAMINA_CREDIT_LIMIT` to cap the maximum Dreamina credits one generation may cost (500 by default). Any run priced above the limit stops before spending anything and reports the price.
+
+Each generation saves as a node on a `NodeTool` canvas in your Dreamina account and tracks its submit id so retries pick up an unfinished job instead of paying twice. Reference-to-video places uploaded images, videos, and audio at `[Image N]`, `[Video N]`, and `[Audio N]` markers in the prompt. Seed, negative prompt, and image-to-image strength have no flags in `dreamina-canvas` and are ignored with a warning. Video recreate (`videoToVideo`) and music (`textToMusic`) are not offered by the CLI yet and still run through a signed-in `dreamina.capcut.com` tab via the [Chrome extension](chrome-extension.md#example-dreamina-video-recreate-and-music).
+
 ## Media specialists
 
 ### kie.ai

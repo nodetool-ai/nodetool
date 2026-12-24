@@ -1,6 +1,6 @@
 /**
  * Shared helpers for Chrome-extension-backed providers (`chatgpt`,
- * `gemini_web`, `google_flow`, `suno`, `dreamina`) and actionable error links
+ * `gemini_web`, `google_flow`, `suno`) and actionable error links
  * into Settings -> Integrations -> Browser extension.
  */
 
@@ -14,8 +14,7 @@ export const CHROME_EXTENSION_PROVIDERS: ReadonlySet<string> = new Set([
   PROVIDER_IDS.CHATGPT,
   PROVIDER_IDS.GEMINI_WEB,
   PROVIDER_IDS.GOOGLE_FLOW,
-  PROVIDER_IDS.SUNO,
-  PROVIDER_IDS.DREAMINA
+  PROVIDER_IDS.SUNO
 ]);
 
 /** True when `provider` runs through the NodeTool Chrome extension. */

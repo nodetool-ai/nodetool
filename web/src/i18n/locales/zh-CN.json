@@ -19930,6 +19930,29 @@
     "signIn": "然后登录并刷新模型。你的 Copilot 套餐未包含的模型不会显示。",
     "refreshModels": "刷新模型"
   },
+  "dreamina": {
+    "install": "安装 Dreamina CLI",
+    "installing": "正在安装 Dreamina CLI…",
+    "installed": "已安装",
+    "notInstalled": "未安装",
+    "connected": "已连接",
+    "checking": "正在检查安装…",
+    "description": "通过官方 CLI 使用您的 Dreamina 账号生成图像、视频与 Seed Audio。无需 API 密钥。",
+    "installDescription": "将经过校验的 dreamina-canvas 可执行文件下载到 NodeTool 应用数据目录。",
+    "signInDescription": "在浏览器中登录一次即可绑定您的 Dreamina 账号。",
+    "signIn": "登录 Dreamina",
+    "startingSignIn": "正在启动登录…",
+    "waitingForApproval": "等待授权确认…",
+    "approveInstructions": "请在打开的 Dreamina 页面中确认授权。确认后 NodeTool 会自动连接。",
+    "verificationCode": "验证码",
+    "openSignIn": "打开 Dreamina 登录页",
+    "cancel": "取消",
+    "refresh": "刷新",
+    "signOut": "退出登录",
+    "balance": "可用 {{amount}}",
+    "statusUnavailable": "状态不可用",
+    "setupFailed": "Dreamina 设置失败"
+  },
   "batch2_29": {
     "storyboardPanel": {
       "hint": "将镜头拖到视频轨道上，或按 Enter 将其放在播放头处。",
