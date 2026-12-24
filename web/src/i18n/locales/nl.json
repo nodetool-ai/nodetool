@@ -20025,7 +20025,27 @@
       "sourceViewLink": "bekijklink",
       "sourceEditLink": "bewerklink",
       "sourceDisabled": "{{source}} (uitgeschakeld)"
-    }
+    },
+    "guest": {
+      "links": "Gastlinks",
+      "description": "Een gastlink opent het document zonder account. Mensen voeren een naam in om deel te nemen en verschijnen in de lijst hieronder. Trek de link in om nieuwe gasten te weren.",
+      "copyViewLink": "Gastlink om te bekijken kopiëren",
+      "copyEditLink": "Gastlink om te bewerken kopiëren",
+      "thisComputerOnly": "Deze link werkt alleen op deze computer. Stel NODETOOL_PUBLIC_URL op de server in op het adres dat anderen gebruiken.",
+      "chip": "Gast",
+      "joinTitle": "Deelnemen aan {{name}}",
+      "joinDescription": "Voer een naam in. Anderen in dit document zien deze.",
+      "nameLabel": "Je naam",
+      "join": "Deelnemen",
+      "signedInAs": "{{name}} (gast)",
+      "leave": "Verlaten",
+      "unavailable": "Deze gastlink is ongeldig of ingetrokken. Vraag de afzender om een nieuwe.",
+      "removed": "Je hebt geen toegang meer tot dit document. Neem contact op met de afzender van de link.",
+      "full": "Deze link heeft het maximale aantal gasten bereikt. Vraag de afzender om een nieuwe.",
+      "failed": "Deelnemen is mislukt. Controleer je verbinding en probeer het opnieuw.",
+      "viewOnlyImage": "Je kunt deze afbeelding alleen bekijken. Wijzigingen worden niet opgeslagen."
+    },
+    "ownerOnly": "Kan niet laden wie toegang heeft. Alleen de eigenaar kan dit document delen."
   },
   "timelineAutomation": {
     "groups": {

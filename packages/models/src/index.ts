@@ -812,6 +812,7 @@ export { assertStoryboardClipGenerationAllowed } from "./storyboard-generation-p
 export {
   USER_ROLES,
   USER_STATUSES,
+  GUEST_AUTH_SOURCE,
   getUserAccount,
   getUserAccounts,
   isUserRole,

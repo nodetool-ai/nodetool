@@ -20345,7 +20345,27 @@
       "sourceViewLink": "lien de lecture",
       "sourceEditLink": "lien de modification",
       "sourceDisabled": "{{source}} (désactivé)"
-    }
+    },
+    "guest": {
+      "links": "Liens invité",
+      "description": "Un lien invité ouvre le document sans compte. Les personnes saisissent un nom pour rejoindre et apparaissent dans la liste ci-dessous. Révoquez le lien pour bloquer les nouveaux invités.",
+      "copyViewLink": "Copier le lien invité de lecture",
+      "copyEditLink": "Copier le lien invité de modification",
+      "thisComputerOnly": "Ce lien ne fonctionne que sur cet ordinateur. Définissez NODETOOL_PUBLIC_URL sur le serveur avec l’adresse que les autres utilisent.",
+      "chip": "Invité",
+      "joinTitle": "Rejoindre {{name}}",
+      "joinDescription": "Saisissez un nom. Les autres personnes de ce document le voient.",
+      "nameLabel": "Votre nom",
+      "join": "Rejoindre",
+      "signedInAs": "{{name}} (invité)",
+      "leave": "Quitter",
+      "unavailable": "Ce lien invité n’est pas valide ou a été révoqué. Demandez-en un nouveau à la personne qui l’a envoyé.",
+      "removed": "Vous n’avez plus accès à ce document. Contactez la personne qui vous a envoyé le lien.",
+      "full": "Ce lien a atteint sa limite d’invités. Demandez-en un nouveau à la personne qui l’a envoyé.",
+      "failed": "Impossible de rejoindre. Vérifiez votre connexion et réessayez.",
+      "viewOnlyImage": "Vous pouvez seulement voir cette image. Vos modifications ne sont pas enregistrées."
+    },
+    "ownerOnly": "Impossible de charger la liste des accès. Seul le propriétaire peut partager ce document."
   },
   "timelineAutomation": {
     "groups": {

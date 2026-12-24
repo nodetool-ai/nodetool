@@ -84,7 +84,7 @@ does not use is empty and takes no width.
 | History | Undo, Redo | Always here when the editor has history |
 | Mode | One `ModeSwitch` | At most one segmented control per bar |
 | View | Layout menu, panel toggles | Icon buttons with tooltips |
-| Actions | One primary button, then secondary buttons, then ⋮ | At most one filled button |
+| Actions | Share where the type can be shared, one primary button, then secondary buttons, then ⋮ | At most one filled button |
 
 - **D5.** The surface renders `DocumentBar` as the first row of its own
   content. It does not register into the header. This removes the

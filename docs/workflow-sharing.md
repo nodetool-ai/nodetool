@@ -5,14 +5,14 @@ permalink: /workflow-sharing
 description: "Share a workflow or document with collaborators through view, edit, or public links, and manage who has access."
 ---
 
-A share link carries a permission level, and opening it gives the visitor that level of access. Only the owner can create links or change access. Storyboards, scripts, timelines, sketches, apps, and JS scripts share the same way (see [Other documents](#other-documents)). Sharing depends on user accounts. See [Who can share](#who-can-share).
+A share link carries a permission level, and opening it gives the visitor that level of access. Only the owner can create links or change access. Storyboards, scripts, timelines, sketches, apps, and JS scripts share the same way (see [Other documents](#other-documents)). View and edit links need user accounts, and [guest links](#guest-links) do not. See [Who can share](#who-can-share).
 
 ## Who can share
 
-> Sharing requires a hosted or multi-user server where each person signs in with their own account. It is not useful on a single-user local install, where you are always the owner.
+> View and edit links require a hosted or multi-user server where each person signs in with their own account. On a single-user local install, use [guest links](#guest-links).
 {: .callout-note}
 
-Opening a share link requires being signed in to the server. The exceptions are a workflow's public link and a storyboard's review link, which anyone can open without an account. For setting up accounts, see [Authentication](authentication.md) and [Supabase Deployment](supabase-deployment.md).
+Opening a share link requires being signed in to the server. The exceptions are a workflow's public link, a storyboard's review link and a guest link, which anyone can open without an account. For setting up accounts, see [Authentication](authentication.md) and [Supabase Deployment](supabase-deployment.md).
 
 ## Permission levels
 
@@ -74,7 +74,7 @@ If the link has been revoked, the page shows "This workflow is not available".
 
 ## Other documents
 
-Storyboards, scripts, timelines, sketches, apps and JS scripts use the same view and edit links and the same **People with access** list. Open the share dialog from the share button on the document's row in the **Documents** panel, or from **Share…** in the row's right-click menu.
+Storyboards, scripts, timelines, sketches, apps and JS scripts use the same view and edit links and the same **People with access** list. Open the document and click **Share…** in the bar at the top.
 
 These differences apply:
 
@@ -84,6 +84,26 @@ These differences apply:
 - A collaborator can open the owner's images, video and audio that the document refers to directly, and nothing else in the owner's library.
 
 Deleting a document removes its links and everyone's access.
+
+## Guest links
+
+A guest link lets people without an account open a storyboard, script, timeline or sketch, and work on it with you. It works on a local install and on a server.
+
+1. Open the document, click **Share…**, then click **Copy guest view link** or **Copy guest edit link**.
+2. Send the copied `/guest/…` address.
+
+The guest types a name and the document opens. You see each other's saved changes while the document is open. The guest appears under **People with access** with a **Guest** label, where you change their role or remove them. The same browser returns to the document without the name question for 30 days, or until the guest clicks **Leave**.
+
+These limits apply:
+
+- A guest cannot use the assistant, generate media, upload files, browse your library, or open another document. Buttons for these actions are visible and fail with a message.
+- The image editor has no read-only mode. A guest with a view link can draw in a sketch, but nothing is saved.
+- A guest's changes to a sketch are saved up to a document size of 10 MB. Above that, the page shows a warning and does not save.
+- A role that you change, or a guest that you remove, takes effect on the server at once. The guest's page shows it within 30 seconds.
+- A guest link and the view or edit link of the same role are one link. **Revoke** stops both.
+- Apps, JS scripts and workflows have no guest link, because they run code on your account.
+
+If the dialog says that the link works on this computer only, other people cannot reach your server yet. See [Let guests reach a local server](authentication.md#let-guests-reach-a-local-server).
 
 ## Storyboard review links
 

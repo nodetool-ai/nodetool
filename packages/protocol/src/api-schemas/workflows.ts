@@ -760,6 +760,8 @@ export const sharingPersonItem = z.object({
   user_id: z.string(),
   display_name: z.string().nullable().optional(),
   email: z.string().nullable().optional(),
+  /** True for a guest, whose name is self-chosen and proves nothing. */
+  is_guest: z.boolean().optional(),
   access: effectiveAccessItem
 });
 export type SharingPersonItem = z.infer<typeof sharingPersonItem>;

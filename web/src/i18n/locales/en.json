@@ -20025,7 +20025,27 @@
       "sourceViewLink": "view link",
       "sourceEditLink": "edit link",
       "sourceDisabled": "{{source}} (disabled)"
-    }
+    },
+    "guest": {
+      "links": "Guest links",
+      "description": "A guest link opens the document without an account. People enter a name to join, and appear in the list below. Revoke the link to stop new guests.",
+      "copyViewLink": "Copy guest view link",
+      "copyEditLink": "Copy guest edit link",
+      "thisComputerOnly": "This link works on this computer only. Set NODETOOL_PUBLIC_URL on the server to the address other people use.",
+      "chip": "Guest",
+      "joinTitle": "Join {{name}}",
+      "joinDescription": "Enter a name. Other people in this document see it.",
+      "nameLabel": "Your name",
+      "join": "Join",
+      "signedInAs": "{{name}} (guest)",
+      "leave": "Leave",
+      "unavailable": "This guest link is invalid or has been revoked. Ask the person who sent it for a new one.",
+      "removed": "You no longer have access to this document. Ask the person who sent you the link.",
+      "full": "This link has reached its guest limit. Ask the person who sent it for a new one.",
+      "failed": "Could not join. Check your connection and try again.",
+      "viewOnlyImage": "You can only view this image. Changes you make here are not saved."
+    },
+    "ownerOnly": "Could not load who has access. Only the owner of this document can share it."
   },
   "timelineAutomation": {
     "groups": {

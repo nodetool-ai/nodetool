@@ -10,6 +10,8 @@
  *   get                (query)    — collaborators and links (owner)
  *   createLink         (mutation) — mint or reuse the active link for a role;
  *                                   "public" is a storyboard's review link
+ *   createGuestLink    (mutation) — the active link for a role, signed so that
+ *                                   it admits people without an account
  *   revokeLink         (mutation) — disable a link: it admits nobody new
  *   setLinkOptions     (mutation) — history, download, duplicate on a link
  *   dismissNotice      (mutation) — clear the owner notice on a link
@@ -41,6 +43,8 @@ import {
   documentSharingDismissNoticeInput,
   documentSharingSetInvitationOptionsInput,
   documentSharingSetLinkOptionsInput,
+  documentSharingCreateGuestLinkInput,
+  documentSharingCreateGuestLinkOutput,
   documentSharingCreateLinkInput,
   documentSharingGetOutput,
   documentSharingOkOutput,
@@ -60,6 +64,7 @@ import {
   peopleOn,
   type SharedDocumentRow
 } from "../../lib/document-access.js";
+import { guestLinkOrigin, guestLinkToken } from "../../lib/guest-links.js";
 import { invalidateSharedAssets } from "../../lib/shared-assets.js";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
@@ -199,6 +204,28 @@ export const documentSharingRouter = router({
         createdBy: ctx.userId
       });
       return toShareItem(share);
+    }),
+
+  // It lets in people the server cannot identify, as a review link does, so
+  // it needs both permissions.
+  createGuestLink: protectedProcedure
+    .input(documentSharingCreateGuestLinkInput)
+    .output(documentSharingCreateGuestLinkOutput)
+    .mutation(async ({ ctx, input }) => {
+      const document = await requireOwner(input.type, input.id, ctx.userId);
+      await requirePermission(ctx.userId, "share_links");
+      await requirePermission(ctx.userId, "share_public");
+      const share = await DocumentShare.ensure({
+        documentType: input.type,
+        documentId: document.id,
+        role: input.role,
+        createdBy: ctx.userId
+      });
+      return {
+        share: toShareItem(share),
+        guest_token: await guestLinkToken(share.token),
+        public_origin: guestLinkOrigin()
+      };
     }),
 
   // People who joined keep their access, and the link's options stay live

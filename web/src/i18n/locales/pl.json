@@ -20665,7 +20665,27 @@
       "sourceViewLink": "link do podglądu",
       "sourceEditLink": "link do edycji",
       "sourceDisabled": "{{source}} (wyłączony)"
-    }
+    },
+    "guest": {
+      "links": "Linki dla gości",
+      "description": "Link dla gości otwiera dokument bez konta. Goście podają imię, aby dołączyć, i pojawiają się na liście poniżej. Unieważnij link, aby nie wpuszczać nowych gości.",
+      "copyViewLink": "Kopiuj link gościa do podglądu",
+      "copyEditLink": "Kopiuj link gościa do edycji",
+      "thisComputerOnly": "Ten link działa tylko na tym komputerze. Ustaw NODETOOL_PUBLIC_URL na serwerze na adres, którego używają inni.",
+      "chip": "Gość",
+      "joinTitle": "Dołącz do {{name}}",
+      "joinDescription": "Podaj imię. Zobaczą je inne osoby w tym dokumencie.",
+      "nameLabel": "Twoje imię",
+      "join": "Dołącz",
+      "signedInAs": "{{name}} (gość)",
+      "leave": "Opuść",
+      "unavailable": "Ten link dla gości jest nieprawidłowy lub został unieważniony. Poproś nadawcę o nowy.",
+      "removed": "Nie masz już dostępu do tego dokumentu. Skontaktuj się z osobą, która wysłała link.",
+      "full": "Ten link osiągnął limit gości. Poproś nadawcę o nowy.",
+      "failed": "Nie udało się dołączyć. Sprawdź połączenie i spróbuj ponownie.",
+      "viewOnlyImage": "Możesz tylko oglądać ten obraz. Wprowadzone zmiany nie są zapisywane."
+    },
+    "ownerOnly": "Nie udało się wczytać listy osób z dostępem. Tylko właściciel może udostępnić ten dokument."
   },
   "timelineAutomation": {
     "groups": {

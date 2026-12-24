@@ -20025,7 +20025,27 @@
       "sourceViewLink": "visningslenke",
       "sourceEditLink": "redigeringslenke",
       "sourceDisabled": "{{source}} (deaktivert)"
-    }
+    },
+    "guest": {
+      "links": "Gjestelenker",
+      "description": "En gjestelenke åpner dokumentet uten konto. Personer skriver inn et navn for å bli med og vises i listen nedenfor. Trekk tilbake lenken for å stoppe nye gjester.",
+      "copyViewLink": "Kopier gjestelenke for visning",
+      "copyEditLink": "Kopier gjestelenke for redigering",
+      "thisComputerOnly": "Denne lenken virker bare på denne datamaskinen. Sett NODETOOL_PUBLIC_URL på serveren til adressen andre bruker.",
+      "chip": "Gjest",
+      "joinTitle": "Bli med i {{name}}",
+      "joinDescription": "Skriv inn et navn. Andre i dette dokumentet ser det.",
+      "nameLabel": "Navnet ditt",
+      "join": "Bli med",
+      "signedInAs": "{{name}} (gjest)",
+      "leave": "Forlat",
+      "unavailable": "Denne gjestelenken er ugyldig eller trukket tilbake. Be den som sendte den om en ny.",
+      "removed": "Du har ikke lenger tilgang til dette dokumentet. Kontakt den som sendte deg lenken.",
+      "full": "Denne lenken har nådd grensen for gjester. Be den som sendte den om en ny.",
+      "failed": "Kunne ikke bli med. Sjekk tilkoblingen og prøv igjen.",
+      "viewOnlyImage": "Du kan bare se dette bildet. Endringer du gjør her, lagres ikke."
+    },
+    "ownerOnly": "Kunne ikke laste inn hvem som har tilgang. Bare eieren kan dele dette dokumentet."
   },
   "timelineAutomation": {
     "groups": {

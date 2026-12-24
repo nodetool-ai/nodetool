@@ -20025,7 +20025,27 @@
       "sourceViewLink": "보기 링크",
       "sourceEditLink": "편집 링크",
       "sourceDisabled": "{{source}}(비활성화됨)"
-    }
+    },
+    "guest": {
+      "links": "게스트 링크",
+      "description": "게스트 링크는 계정 없이 문서를 엽니다. 참여자는 이름을 입력하고 아래 목록에 표시됩니다. 새 게스트를 막으려면 링크를 취소하세요.",
+      "copyViewLink": "보기용 게스트 링크 복사",
+      "copyEditLink": "편집용 게스트 링크 복사",
+      "thisComputerOnly": "이 링크는 이 컴퓨터에서만 작동합니다. 서버의 NODETOOL_PUBLIC_URL을 다른 사람이 사용하는 주소로 설정하세요.",
+      "chip": "게스트",
+      "joinTitle": "{{name}} 참여",
+      "joinDescription": "이름을 입력하세요. 이 문서의 다른 사람에게 표시됩니다.",
+      "nameLabel": "이름",
+      "join": "참여",
+      "signedInAs": "{{name}} (게스트)",
+      "leave": "나가기",
+      "unavailable": "이 게스트 링크가 잘못되었거나 취소되었습니다. 보낸 사람에게 새 링크를 요청하세요.",
+      "removed": "이 문서에 더 이상 접근할 수 없습니다. 링크를 보낸 사람에게 문의하세요.",
+      "full": "이 링크의 게스트 수가 한도에 도달했습니다. 보낸 사람에게 새 링크를 요청하세요.",
+      "failed": "참여하지 못했습니다. 연결을 확인하고 다시 시도하세요.",
+      "viewOnlyImage": "이 이미지는 보기만 할 수 있습니다. 여기서 변경한 내용은 저장되지 않습니다."
+    },
+    "ownerOnly": "접근 권한을 불러오지 못했습니다. 소유자만 이 문서를 공유할 수 있습니다."
   },
   "timelineAutomation": {
     "groups": {

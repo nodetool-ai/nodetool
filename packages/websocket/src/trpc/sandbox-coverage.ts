@@ -515,6 +515,12 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "document. Handing access to a *particular* account is the " +
       "user's decision, as it is for `workflows.sharing`."
   },
+  "documentSharing.createGuestLink": {
+    withheld:
+      "A guest link lets people without an account into a document. " +
+      "Opening a document to them is the user's decision, as it is for " +
+      "`documentSharing.createLink`."
+  },
   "documentSharing.get": {
     withheld:
       "Sharing grants named people and link holders access to a " +
