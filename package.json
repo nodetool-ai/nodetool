@@ -88,6 +88,7 @@
     "packages/security-core",
     "packages/daemon-client",
     "packages/service-runtime",
+    "packages/native-services",
     "packages/native-runtime",
     "packages/daemon-store",
     "packages/generation-services",
