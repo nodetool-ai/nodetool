@@ -55,6 +55,7 @@ One key reaches models from many companies.
 | [Morse](#morse) | ✅ | | | | | | |
 | [Atlara](#atlara) | ✅ | | | | | | |
 | [bf16.ai](#bf16ai) | ✅ | | | | | | |
+| [AIGROW](#aigrow) | ✅ | | | | | | |
 | [Evolink](#evolink) | ✅ | ✅ | ✅ | | | | |
 | [AKI](#aki) | ✅ | ✅ | | | | | |
 
@@ -254,6 +255,10 @@ Atlara is a local-first, OpenAI-compatible AI API. The Atlara desktop app runs o
 ### bf16.ai
 
 bf16.ai is an OpenAI-compatible API at `https://api.bf16.ai/v1` serving uncensored open-weight models (DeepSeek V4.1 Flash, GLM 5.3, Qwen4, Kimi K3.1 Pro) and `bf16/auto*` smart router aliases (`bf16/auto`, `bf16/auto:fast`, `bf16/auto:coding`, `bf16/auto:reasoning`). Text only. Cloud only, keyed by `BF16_API_KEY`. Get a key at [bf16.ai](https://bf16.ai/dashboard/keys). See the [bf16.ai docs](https://bf16.ai/docs).
+
+### AIGROW
+
+AIGROW is an OpenAI-compatible API at `https://aigrow.gg/v1` for Claude, GPT, Gemini, and other chat models on one key, for example `claude-haiku-5.5`. Text only here. Cloud only, keyed by `AIGROW_API_KEY`. Get a key at [AIGROW](https://aigrow.gg/dashboard/api). See the [AIGROW guide](https://aigrow.gg/ai-api/guide).
 
 ### Evolink
 

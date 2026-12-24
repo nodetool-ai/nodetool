@@ -10135,6 +10135,10 @@
           "button": "احصل على مفتاح bf16.ai API",
           "tooltip": "انتقل إلى صفحة مفاتيح bf16.ai API"
         },
+        "AIGROW_API_KEY": {
+          "button": "احصل على مفتاح AIGROW API",
+          "tooltip": "انتقل إلى صفحة مفاتيح AIGROW API"
+        },
         "HF_TOKEN": {
           "button": "احصل على Hugging Face token",
           "tooltip": "انتقل إلى صفحة Hugging Face tokens."

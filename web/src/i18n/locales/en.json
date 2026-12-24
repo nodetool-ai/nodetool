@@ -9563,6 +9563,10 @@
           "button": "Get bf16.ai API key",
           "tooltip": "Go to bf16.ai API keys page"
         },
+        "AIGROW_API_KEY": {
+          "button": "Get AIGROW API key",
+          "tooltip": "Go to AIGROW API keys page"
+        },
         "HF_TOKEN": {
           "button": "Get Hugging Face token",
           "tooltip": "Go to Hugging Face tokens page"

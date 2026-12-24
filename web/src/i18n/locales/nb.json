@@ -9559,6 +9559,10 @@
           "button": "Få bf16.ai API-nøkkel",
           "tooltip": "Gå til bf16.ai-plattformen for å få API-nøkkelen din"
         },
+        "AIGROW_API_KEY": {
+          "button": "Få AIGROW API-nøkkel",
+          "tooltip": "Gå til AIGROW-plattformen for å få API-nøkkelen din"
+        },
         "API_ROUTE_API_KEY": {
           "button": "Få API-rutenøkkel",
           "tooltip": "Gå til API Route API-nøkler-siden"
