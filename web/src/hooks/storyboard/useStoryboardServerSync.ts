@@ -213,11 +213,14 @@ export const useStoryboardServerSync = (
           : null
       });
       revisionRef.current = res.updatedAt;
-      store.getState().setServerRevision(boardId, res.updatedAt);
       const loaded = store.getState().boards[boardId] ?? null;
-      syncedRef.current = restoredClip && loaded
+      const syncedBoard = restoredClip && loaded
         ? { ...loaded, shots: serverShots }
         : loaded;
+      store
+        .getState()
+        .setServerRevision(boardId, res.updatedAt, syncedBoard ?? undefined);
+      syncedRef.current = syncedBoard;
       if (restoredClip) {
         controller?.markDirty();
       }
@@ -394,8 +397,9 @@ export const useStoryboardServerSync = (
       );
       store.getState().applyMerged(boardId, merged);
       revisionRef.current = res.updatedAt;
-      store.getState().setServerRevision(boardId, res.updatedAt);
-      syncedRef.current = { ...nextBase, id: boardId, updatedAt: Date.now() };
+      const syncedBase = { ...nextBase, id: boardId, updatedAt: Date.now() };
+      store.getState().setServerRevision(boardId, res.updatedAt, syncedBase);
+      syncedRef.current = syncedBase;
       if (disposed) return;
 
       const listed = conflicts.map((conflict) =>
@@ -467,7 +471,7 @@ export const useStoryboardServerSync = (
           timelineId: board.timelineId
         });
         revisionRef.current = updated.updatedAt;
-        store.getState().setServerRevision(boardId, updated.updatedAt);
+        store.getState().setServerRevision(boardId, updated.updatedAt, board);
         void utilsRef.current.storyboards.list.invalidate();
         const notices = pendingNotices.splice(0, pendingNotices.length);
         for (const notice of notices) {

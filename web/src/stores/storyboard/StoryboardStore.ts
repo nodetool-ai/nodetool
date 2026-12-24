@@ -181,9 +181,15 @@ interface StoryboardStoreState {
   boards: Record<string, StoryboardBoard>;
   /** Server `updated_at` token per board — the CAS base for the next save. */
   serverRevisions: Record<string, string>;
+  /** Last acknowledged server board snapshot matching `serverRevisions[boardId]`. */
+  serverSnapshots: Record<string, { revision: string; board: StoryboardBoard }>;
   /** Per-board undo/redo checkpoints of the {@link StoryboardBoard} document. */
   history: HistoryMap<StoryboardBoard>;
-  setServerRevision: (boardId: string, revision: string | null) => void;
+  setServerRevision: (
+    boardId: string,
+    revision: string | null,
+    snapshot?: StoryboardBoard
+  ) => void;
 
   /** Restore the previous document checkpoint for a board. */
   undo: (boardId: string) => void;
@@ -1227,6 +1233,7 @@ const patchShot = (
 export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
   boards: {},
   serverRevisions: {},
+  serverSnapshots: {},
   history: {},
 
   undo: (boardId) =>
@@ -1259,15 +1266,23 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
       };
     }),
 
-  setServerRevision: (boardId, revision) =>
+  setServerRevision: (boardId, revision, snapshot) =>
     set((state) => {
       const serverRevisions = { ...state.serverRevisions };
+      const serverSnapshots = { ...state.serverSnapshots };
       if (revision === null) {
         delete serverRevisions[boardId];
+        delete serverSnapshots[boardId];
       } else {
         serverRevisions[boardId] = revision;
+        const baseline = snapshot ?? state.boards[boardId];
+        if (baseline) {
+          serverSnapshots[boardId] = { revision, board: baseline };
+        } else {
+          delete serverSnapshots[boardId];
+        }
       }
-      return { serverRevisions };
+      return { serverRevisions, serverSnapshots };
     }),
 
   loadBoard: (id, board, options) =>
@@ -1419,6 +1434,7 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
       if (
         !(id in state.boards) &&
         !(id in state.serverRevisions) &&
+        !(id in state.serverSnapshots) &&
         !(id in state.history)
       ) {
         return state;
@@ -1429,9 +1445,12 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
       // stale revision (mirrors ScriptStore.removeScript).
       const serverRevisions = { ...state.serverRevisions };
       delete serverRevisions[id];
+      const serverSnapshots = { ...state.serverSnapshots };
+      delete serverSnapshots[id];
       return {
         boards,
         serverRevisions,
+        serverSnapshots,
         history: clearHistory(state.history, id)
       };
     }),

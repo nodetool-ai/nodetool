@@ -453,7 +453,12 @@ export const createCreativeCanvasStore = (
   for (const req of doc.requests) {
     requestMetaById.set(req.id, { prompt: req.prompt, kind: req.kind });
   }
-  const resolvedRecoverableSlotIds = new Set<string>();
+  const dismissedRecoverableSlotIds = new Set<string>();
+  const knownRecoverableBySlotId = new Map<string, RecoverableCompletion>();
+  for (const entry of initialRecoverable) {
+    knownRecoverableBySlotId.set(entry.slotId, entry);
+  }
+  const placedRecoverableSlotByItemId = new Map<string, string>();
 
   const promoteOrphanedCompletions = (
     state: CreativeCanvasState,
@@ -465,12 +470,19 @@ export const createCreativeCanvasStore = (
       return baseRecoverable as RecoverableCompletion[];
     }
     const reachableIds = new Set<string>();
+    const addReachable = (itemId: string): void => {
+      reachableIds.add(itemId);
+      const mappedSlotId = placedRecoverableSlotByItemId.get(itemId);
+      if (mappedSlotId) {
+        reachableIds.add(mappedSlotId);
+      }
+    };
     for (const item of nextItems) {
-      reachableIds.add(item.id);
+      addReachable(item.id);
     }
     for (const snap of nextPast) {
       for (const item of snap.items) {
-        reachableIds.add(item.id);
+        addReachable(item.id);
       }
     }
     let next = baseRecoverable as RecoverableCompletion[];
@@ -478,15 +490,28 @@ export const createCreativeCanvasStore = (
       if (
         completion.kind !== "image" ||
         reachableIds.has(slotId) ||
-        resolvedRecoverableSlotIds.has(slotId) ||
+        dismissedRecoverableSlotIds.has(slotId) ||
         next.some((entry) => entry.slotId === slotId)
       ) {
         continue;
       }
-      const recoverable = buildRecoverableCompletion(slotId, completion);
+      const recoverable =
+        knownRecoverableBySlotId.get(slotId) ??
+        buildRecoverableCompletion(slotId, completion);
       if (recoverable) {
+        knownRecoverableBySlotId.set(slotId, recoverable);
         next = [...next, recoverable];
       }
+    }
+    for (const [slotId, recoverable] of knownRecoverableBySlotId.entries()) {
+      if (
+        reachableIds.has(slotId) ||
+        dismissedRecoverableSlotIds.has(slotId) ||
+        next.some((entry) => entry.slotId === slotId)
+      ) {
+        continue;
+      }
+      next = [...next, recoverable];
     }
     return next;
   };
@@ -771,10 +796,11 @@ export const createCreativeCanvasStore = (
             }
           } else if (
             !state.itemsById[slotId] &&
-            !resolvedRecoverableSlotIds.has(slotId)
+            !dismissedRecoverableSlotIds.has(slotId)
           ) {
             const recoverable = buildRecoverableCompletion(slotId, completion);
             if (recoverable) {
+              knownRecoverableBySlotId.set(slotId, recoverable);
               patch.recoverableCompletions = upsertRecoverableCompletion(
                 state.recoverableCompletions,
                 recoverable
@@ -821,7 +847,8 @@ export const createCreativeCanvasStore = (
       },
 
       clearSlotCompletion: (slotId) => {
-        resolvedRecoverableSlotIds.delete(slotId);
+        dismissedRecoverableSlotIds.delete(slotId);
+        knownRecoverableBySlotId.delete(slotId);
         set((state) => {
           const hasCompleted = slotId in state.completedSlots;
           const hasRecoverable = state.recoverableCompletions.some(
@@ -893,7 +920,8 @@ export const createCreativeCanvasStore = (
         } else if (entry.prompt) {
           placed.caption = entry.prompt;
         }
-        resolvedRecoverableSlotIds.add(slotId);
+        knownRecoverableBySlotId.set(slotId, entry);
+        placedRecoverableSlotByItemId.set(placed.id, slotId);
         commit({
           items: [...state.items, placed],
           selectedIds: [placed.id],
@@ -905,7 +933,8 @@ export const createCreativeCanvasStore = (
       },
 
       dismissRecoverableCompletion: (slotId) => {
-        resolvedRecoverableSlotIds.add(slotId);
+        dismissedRecoverableSlotIds.add(slotId);
+        knownRecoverableBySlotId.delete(slotId);
         set((state) => {
           if (!state.recoverableCompletions.some((entry) => entry.slotId === slotId)) {
             return state;
@@ -1141,10 +1170,36 @@ export const createCreativeCanvasStore = (
           const items = reconcileImageUploadItems(
             reconcileCompletedSlots(previous.items, state.completedSlots)
           );
-          const restoredIds = new Set(items.map((item) => item.id));
-          const recoverableCompletions = state.recoverableCompletions.filter(
+          const restoredIds = new Set<string>();
+          for (const item of items) {
+            restoredIds.add(item.id);
+            const mapped = placedRecoverableSlotByItemId.get(item.id);
+            if (mapped) {
+              restoredIds.add(mapped);
+            }
+          }
+          let recoverableCompletions = state.recoverableCompletions.filter(
             (entry) => !restoredIds.has(entry.slotId)
           );
+          // Reversing a recovery placement restores the recovery affordance
+          // unless the user explicitly dismissed it.
+          for (const item of state.items) {
+            const mappedSlotId = placedRecoverableSlotByItemId.get(item.id);
+            if (
+              !mappedSlotId ||
+              restoredIds.has(mappedSlotId) ||
+              dismissedRecoverableSlotIds.has(mappedSlotId)
+            ) {
+              continue;
+            }
+            const known = knownRecoverableBySlotId.get(mappedSlotId);
+            if (known) {
+              recoverableCompletions = upsertRecoverableCompletion(
+                recoverableCompletions,
+                known
+              );
+            }
+          }
           return {
             ...previous,
             items,
@@ -1167,7 +1222,14 @@ export const createCreativeCanvasStore = (
           const items = reconcileImageUploadItems(
             reconcileCompletedSlots(next.items, state.completedSlots)
           );
-          const restoredIds = new Set(items.map((item) => item.id));
+          const restoredIds = new Set<string>();
+          for (const item of items) {
+            restoredIds.add(item.id);
+            const mapped = placedRecoverableSlotByItemId.get(item.id);
+            if (mapped) {
+              restoredIds.add(mapped);
+            }
+          }
           const recoverableCompletions = state.recoverableCompletions.filter(
             (entry) => !restoredIds.has(entry.slotId)
           );

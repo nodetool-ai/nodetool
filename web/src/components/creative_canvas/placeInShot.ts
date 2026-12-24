@@ -1034,10 +1034,18 @@ export const placeInShot = async (
         }
       }
     } else {
-      let serverBaseline = useStoryboardStore.getState().getBoard(storyboardId);
-      if (!serverBaseline) {
+      const initialStoreState = useStoryboardStore.getState();
+      if (!initialStoreState.getBoard(storyboardId)) {
         throw new Error("Storyboard is unavailable.");
       }
+      const initialRevision = initialStoreState.serverRevisions[storyboardId];
+      const initialSnapshot = initialStoreState.serverSnapshots[storyboardId];
+      let serverBaseline: StoryboardBoard | null =
+        initialRevision &&
+        initialSnapshot &&
+        initialSnapshot.revision === initialRevision
+          ? initialSnapshot.board
+          : null;
 
       for (let attempt = 0; attempt < MAX_CAS_ATTEMPTS; attempt++) {
         const currentBoard = useStoryboardStore.getState().getBoard(storyboardId);
@@ -1073,7 +1081,7 @@ export const placeInShot = async (
           const saved = await trpcClient.storyboards.update.mutate(updatePayload);
           useStoryboardStore
             .getState()
-            .setServerRevision(storyboardId, saved.updatedAt);
+            .setServerRevision(storyboardId, saved.updatedAt, updatedBoard);
           break;
         } catch (err: unknown) {
           if (isCasConflictError(err)) {
@@ -1082,6 +1090,23 @@ export const placeInShot = async (
             const sb = useStoryboardStore.getState();
             const liveBoard = sb.getBoard(storyboardId);
             if (liveBoard) {
+              if (!serverBaseline) {
+                rollbackShotPlacementInStore(
+                  storyboardId,
+                  shotId,
+                  keyframeRef,
+                  snapshot
+                );
+                throw new StoryboardReconcileConflictError([
+                  {
+                    kind: "board_field",
+                    id: storyboardId,
+                    field: "baseline",
+                    message:
+                      "Cannot reconcile storyboard conflict without an acknowledged server baseline"
+                  }
+                ]);
+              }
               const reconciled = reconcileServerBoardOnConflict(
                 storyboardId,
                 serverBaseline,
@@ -1104,7 +1129,7 @@ export const placeInShot = async (
               id: storyboardId,
               updatedAt: 0
             };
-            sb.setServerRevision(storyboardId, res.updatedAt);
+            sb.setServerRevision(storyboardId, res.updatedAt, serverBaseline);
             if (attempt + 1 < MAX_CAS_ATTEMPTS) {
               continue;
             }

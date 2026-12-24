@@ -294,41 +294,46 @@ export const canvasDocumentSchema = z
       itemById.set(item.id, item);
     }
 
-    const verified = new Set<string>();
+    // Three-state iterative traversal (unvisited / visiting=1 / done=2) detects
+    // cycles in O(n) time and reports each cyclic component once.
+    const visitState = new Map<string, 1 | 2>();
+    const reportedCycleMembers = new Set<string>();
     for (let i = 0; i < doc.items.length; i += 1) {
       const item = doc.items[i];
-      if (!item.parentId || verified.has(item.id)) {
-        verified.add(item.id);
+      if (!item.parentId || visitState.get(item.id) === 2) {
+        visitState.set(item.id, 2);
         continue;
       }
-      const visiting = new Set<string>([item.id]);
-      let parentId: string | undefined = item.parentId;
-      let cyclic = false;
-      while (parentId) {
-        if (visiting.has(parentId)) {
-          cyclic = true;
+      const path: string[] = [];
+      const pathIndex = new Map<string, number>();
+      let currentId: string | undefined = item.id;
+      while (currentId) {
+        const currentState = visitState.get(currentId);
+        if (currentState === 2) {
           break;
         }
-        if (verified.has(parentId)) {
+        if (currentState === 1) {
+          const cycleStart = pathIndex.get(currentId) ?? 0;
+          if (!reportedCycleMembers.has(currentId)) {
+            for (let k = cycleStart; k < path.length; k += 1) {
+              reportedCycleMembers.add(path[k]);
+            }
+            ctx.addIssue({
+              code: "custom",
+              path: ["items", i, "parentId"],
+              message: `Cyclic parentId reference involving item "${currentId}"`
+            });
+          }
           break;
         }
-        const parent = itemById.get(parentId);
-        if (!parent) {
-          break;
-        }
-        visiting.add(parentId);
-        parentId = parent.parentId;
+        visitState.set(currentId, 1);
+        pathIndex.set(currentId, path.length);
+        path.push(currentId);
+        const current = itemById.get(currentId);
+        currentId = current?.parentId;
       }
-      if (cyclic) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["items", i, "parentId"],
-          message: `Cyclic parentId reference involving item "${item.id}"`
-        });
-      } else {
-        for (const id of visiting) {
-          verified.add(id);
-        }
+      for (const id of path) {
+        visitState.set(id, 2);
       }
     }
   });

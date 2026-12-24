@@ -69,7 +69,12 @@ describe("placeInShot", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     resetImageUploadState();
-    useStoryboardStore.setState({ boards: {}, serverRevisions: {}, history: {} });
+    useStoryboardStore.setState({
+      boards: {},
+      serverRevisions: {},
+      serverSnapshots: {},
+      history: {}
+    });
     useNotificationStore.setState({ notifications: [] });
     registerStoryboardSaver(boardId, null);
 
@@ -1119,6 +1124,121 @@ describe("placeInShot", () => {
           expect.objectContaining({ kind: "shot_order" })
         ])
       );
+    });
+
+    it("preserves unsaved pre-placement local edits (order, note edit, shot deletion) using the acknowledged server baseline (F23)", async () => {
+      const baseNote: TakeNote = {
+        id: "note-pre",
+        take_asset_id: hex("5"),
+        seconds: 1.5,
+        text: "Original note",
+        marks: [],
+        created_by: "user"
+      };
+      const initialShots = [
+        makeShot("shot-1", 0, { take_notes: [baseNote] }),
+        makeShot("shot-2", 1),
+        makeShot("shot-3", 2)
+      ];
+      const { server, wireMocks } = createCasServer(initialShots);
+
+      // Server makes an unrelated edit (adds shot-4) while keeping shots 1-3 and baseNote.
+      server.revision = 2;
+      server.shots = [
+        makeShot("shot-1", 0, { take_notes: [baseNote] }),
+        makeShot("shot-2", 1),
+        makeShot("shot-3", 2),
+        makeShot("shot-4", 3, { action: "Server added shot 4" })
+      ];
+      wireMocks();
+
+      // Hydrate at rev-1 (recording the acknowledged server baseline), then make
+      // unsaved local edits BEFORE direct canvas placement starts.
+      const sb = useStoryboardStore.getState();
+      sb.loadBoard(boardId, {
+        ...blankStoryboardFields(),
+        title: "Laundry",
+        shots: initialShots
+      });
+      sb.setServerRevision(boardId, "rev-1");
+
+      sb.reorderShots(boardId, ["shot-2", "shot-1", "shot-3"]);
+      sb.removeShot(boardId, "shot-3");
+      sb.setShotTakeNotes(boardId, "shot-1", () => [
+        { ...baseNote, text: "Unsaved local note edit" }
+      ]);
+
+      await placeInShot({
+        storyboardId: boardId,
+        shotId: "shot-1",
+        source: { kind: "asset", assetId: newAssetId },
+        notify: false
+      });
+
+      expect(server.shots.map((s) => s.id)).toEqual([
+        "shot-2",
+        "shot-1",
+        "shot-4"
+      ]);
+      const savedShot1 = server.shots.find((s) => s.id === "shot-1");
+      expect(savedShot1?.take_notes).toEqual([
+        expect.objectContaining({ id: "note-pre", text: "Unsaved local note edit" })
+      ]);
+      expect(savedShot1?.keyframe?.asset_id).toBe(newAssetId);
+    });
+
+    it("surfaces a conflict and preserves dirty edits when no acknowledged server baseline is available (F23)", async () => {
+      const baseNote: TakeNote = {
+        id: "note-dirty",
+        take_asset_id: hex("5"),
+        seconds: 1.0,
+        text: "Original note",
+        marks: [],
+        created_by: "user"
+      };
+      const initialShots = [
+        makeShot("shot-1", 0, { take_notes: [baseNote] }),
+        makeShot("shot-2", 1)
+      ];
+      const { server, wireMocks } = createCasServer(initialShots);
+      server.revision = 2;
+      wireMocks();
+
+      // Populate dirty state and a server revision WITHOUT an acknowledged server snapshot.
+      const sb = useStoryboardStore.getState();
+      sb.loadBoard(boardId, {
+        ...blankStoryboardFields(),
+        title: "Laundry",
+        shots: [
+          makeShot("shot-2", 0),
+          makeShot("shot-1", 1, {
+            take_notes: [{ ...baseNote, text: "Unsaved local note" }]
+          })
+        ]
+      });
+      useStoryboardStore.setState({
+        serverRevisions: { [boardId]: "rev-1" },
+        serverSnapshots: {}
+      });
+
+      let caught: unknown;
+      try {
+        await placeInShot({
+          storyboardId: boardId,
+          shotId: "shot-1",
+          source: { kind: "asset", assetId: newAssetId },
+          notify: false
+        });
+      } catch (error) {
+        caught = error;
+      }
+
+      expect(caught).toBeInstanceOf(StoryboardReconcileConflictError);
+      const liveBoard = useStoryboardStore.getState().getBoard(boardId);
+      expect(liveBoard?.shots.map((s) => s.id)).toEqual(["shot-2", "shot-1"]);
+      const liveShot1 = liveBoard?.shots.find((s) => s.id === "shot-1");
+      expect(liveShot1?.take_notes?.[0]?.text).toBe("Unsaved local note");
+      expect(liveShot1?.keyframe?.asset_id).not.toBe(newAssetId);
     });
   });
 });

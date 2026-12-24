@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 
 import {
   CANVAS_MIME_TYPE,
+  canvasDocumentSchema,
   loadServerCanvas,
   parseCanvasDocument,
   saveServerCanvas
@@ -669,6 +670,48 @@ describe("canvasPersistence", () => {
           completedAt: 1700000001000
         }
       ]);
+    });
+
+    it("rejects large cyclic parentId chains in linear time with one issue per cycle (F32)", () => {
+      const cycleSize = 4000;
+      const items = Array.from({ length: cycleSize }, (_, index) => ({
+        id: `n-${index}`,
+        type: "frame" as const,
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 100,
+        title: `Frame ${index}`,
+        parentId: `n-${(index + 1) % cycleSize}`,
+        createdBy: "user" as const
+      }));
+
+      const parsed = canvasDocumentSchema.safeParse({ items });
+      expect(parsed.success).toBe(false);
+      if (!parsed.success) {
+        const cycleIssues = parsed.error.issues.filter((issue) =>
+          /cyclic parentId/i.test(issue.message)
+        );
+        expect(cycleIssues).toHaveLength(1);
+      }
+
+      // Two disjoint cycles report one issue per cycle, including tails pointing into them.
+      const twoCycles = canvasDocumentSchema.safeParse({
+        items: [
+          { id: "tail", type: "text", x: 0, y: 0, width: 50, height: 20, content: "t", parentId: "a1", createdBy: "user" },
+          { id: "a1", type: "frame", x: 0, y: 0, width: 100, height: 100, title: "A1", parentId: "a2", createdBy: "user" },
+          { id: "a2", type: "frame", x: 0, y: 0, width: 100, height: 100, title: "A2", parentId: "a1", createdBy: "user" },
+          { id: "b1", type: "frame", x: 0, y: 0, width: 100, height: 100, title: "B1", parentId: "b2", createdBy: "user" },
+          { id: "b2", type: "frame", x: 0, y: 0, width: 100, height: 100, title: "B2", parentId: "b1", createdBy: "user" }
+        ]
+      });
+      expect(twoCycles.success).toBe(false);
+      if (!twoCycles.success) {
+        const cycleIssues = twoCycles.error.issues.filter((issue) =>
+          /cyclic parentId/i.test(issue.message)
+        );
+        expect(cycleIssues).toHaveLength(2);
+      }
     });
   });
 });

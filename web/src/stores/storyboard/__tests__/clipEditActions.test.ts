@@ -929,3 +929,46 @@ it("aborts frame proposal without dispatching paid work when the edit is discard
     registerStoryboardSaver(BOARD, null);
   }
 });
+
+it("blocks frame proposal if production restrictions are added during save flush (F30)", async () => {
+  let resolveFlush: (value: { ok: true; updatedAt: string }) => void = () => {};
+  const deferredFlush = jest.fn(
+    () =>
+      new Promise<{ ok: true; updatedAt: string }>((resolve) => {
+        resolveFlush = resolve;
+      })
+  );
+  registerStoryboardSaver(BOARD, deferredFlush);
+  try {
+    const id = add(2, 4, "remove cup");
+    const pending = proposeClipEditFrame(target, id, {
+      cleanFrameAssetId: "clean-prod",
+      model: { id: "image-edit", provider: "fake" }
+    });
+
+    // While saving, attach a protected production input without modifying the edit.
+    useStoryboardStore.getState().updateShot(BOARD, SHOT, {
+      production: {
+        schema_version: 1,
+        media_strategy: "hybrid",
+        speech_mode: "none",
+        requested_take_count: 1,
+        protected_inputs: [
+          {
+            id: "logo-1",
+            kind: "logo",
+            asset_id: "asset-logo-1",
+            allowed_transformations: []
+          }
+        ]
+      }
+    });
+
+    resolveFlush({ ok: true, updatedAt: "rev-prod" });
+    await expect(pending).rejects.toThrow(/protected source fidelity/i);
+    expect(sent()).toHaveLength(0);
+    expect(useClipEditJobStore.getState().jobs).toEqual({});
+  } finally {
+    registerStoryboardSaver(BOARD, null);
+  }
+});

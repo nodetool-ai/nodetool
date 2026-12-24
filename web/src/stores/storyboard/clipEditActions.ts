@@ -277,6 +277,9 @@ export const proposeClipEditFrame = async (
   ) {
     return;
   }
+  // Re-verify production restrictions after the async save flush in case
+  // protected inputs were attached while the save was pending.
+  assertProductionGenerationAllowed(liveShot.production, "image_to_image");
   await startClipEditJob(
     {
       requestId: crypto.randomUUID(),
@@ -664,7 +667,9 @@ export const runClipEdit = async (
     if (!awaited()) {
       return;
     }
-    const latestEdit = shotOf(target).clip_edits?.find((e) => e.id === editId);
+    const latestShot = shotOf(target);
+    assertProductionGenerationAllowed(latestShot.production, "video_to_video");
+    const latestEdit = latestShot.clip_edits?.find((e) => e.id === editId);
     await startClipEditJob(
       {
         requestId,

@@ -175,4 +175,138 @@ describe("RecoverableCompletionsControl in CanvasToolbar (F17)", () => {
     expect(store.getState().items.filter((it) => it.type === "image")).toHaveLength(1);
     expect(screen.queryByRole("button", { name: /finished generation/i })).toBeNull();
   });
+
+  it("restores a recoverable completion when placement is undone and redo history is cleared (F31)", async () => {
+    const resolvers: Array<(value: { asset_ids: string[] }) => void> = [];
+    rpcRequestMock.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvers.push(resolve);
+        })
+    );
+
+    const assetA = hex("e");
+    const store = createCreativeCanvasStore(emptyDocument("board-f31"));
+
+    const request = runImageGeneration(store, {
+      prompt: "Golden rooftop",
+      inputs: [],
+      count: 1,
+      model: defaultModel,
+      aspectRatio: "16:9",
+      resolution: "1K"
+    });
+    await flushAsync(2);
+
+    // Undo and branch so the completion arrives orphaned.
+    store.getState().undo();
+    store.getState().addItems([
+      {
+        id: "n0",
+        type: "text",
+        x: 0,
+        y: 0,
+        width: 140,
+        height: 32,
+        content: "First branch",
+        createdBy: "user"
+      }
+    ]);
+    resolvers[0]({ asset_ids: [assetA] });
+    await flushAsync(8);
+
+    const slotId = request.slotIds[0];
+    expect(store.getState().recoverableCompletions.map((e) => e.slotId)).toEqual([
+      slotId
+    ]);
+
+    // Place the recovered completion onto the canvas.
+    const placed = store.getState().placeRecoverableCompletion(slotId);
+    expect(placed?.assetId).toBe(assetA);
+    expect(store.getState().recoverableCompletions).toHaveLength(0);
+
+    // Undo the placement -> recovery affordance is restored immediately.
+    store.getState().undo();
+    expect(store.getState().items.some((item) => item.id === slotId)).toBe(false);
+    expect(store.getState().recoverableCompletions.map((e) => e.slotId)).toEqual([
+      slotId
+    ]);
+
+    // Make an unrelated edit clearing redo history -> completion stays recoverable.
+    store.getState().addItems([
+      {
+        id: "n1",
+        type: "text",
+        x: 20,
+        y: 20,
+        width: 140,
+        height: 32,
+        content: "Second branch",
+        createdBy: "user"
+      }
+    ]);
+    expect(store.getState().future).toHaveLength(0);
+    expect(store.getState().recoverableCompletions.map((e) => e.slotId)).toEqual([
+      slotId
+    ]);
+
+    // User can place it again after the second undo+branch.
+    const placedAgain = store.getState().placeRecoverableCompletion(slotId);
+    expect(placedAgain?.assetId).toBe(assetA);
+    expect(store.getState().items.some((item) => item.id === placedAgain?.id)).toBe(
+      true
+    );
+    expect(store.getState().recoverableCompletions).toHaveLength(0);
+  });
+
+  it("keeps reload-seeded recoverable completions reversible on undo and explicit on dismiss (F31)", () => {
+    const seededAsset = hex("f");
+    const doc = emptyDocument("board-f31-reload");
+    doc.recoverableCompletions = [
+      {
+        slotId: "seeded-slot",
+        assetId: seededAsset,
+        mediaKey: "",
+        kind: "image",
+        prompt: "Reloaded render",
+        width: 260,
+        height: 160,
+        completedAt: 1700000000000
+      }
+    ];
+    const store = createCreativeCanvasStore(doc);
+
+    const placed = store.getState().placeRecoverableCompletion("seeded-slot");
+    expect(placed?.assetId).toBe(seededAsset);
+    expect(store.getState().recoverableCompletions).toHaveLength(0);
+
+    store.getState().undo();
+    expect(store.getState().recoverableCompletions.map((e) => e.slotId)).toEqual([
+      "seeded-slot"
+    ]);
+
+    // Redo puts the placed item back and hides the recovery notice again.
+    store.getState().redo();
+    expect(store.getState().items.some((item) => item.id === "seeded-slot")).toBe(
+      true
+    );
+    expect(store.getState().recoverableCompletions).toHaveLength(0);
+
+    // Undo then explicitly dismiss: stays dismissed even after branching.
+    store.getState().undo();
+    store.getState().dismissRecoverableCompletion("seeded-slot");
+    store.getState().addItems([
+      {
+        id: "n2",
+        type: "text",
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 30,
+        content: "After dismiss",
+        createdBy: "user"
+      }
+    ]);
+    expect(store.getState().recoverableCompletions).toHaveLength(0);
+  });
 });
