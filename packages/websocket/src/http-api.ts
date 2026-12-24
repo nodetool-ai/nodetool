@@ -1,5 +1,6 @@
 import type { NativeAssetService } from "@nodetool-ai/daemon-store/node";
 import { codeOf } from "@nodetool-ai/daemon-store";
+import type { NativeDocumentSessionManager } from "./lib/native-document-sessions.js";
 import { getUserId } from "./lib/http-user-id.js";
 import {
   createServer,
@@ -131,6 +132,8 @@ type JsonObject = Record<string, unknown>;
 export interface HttpApiOptions {
   /** Asset operations for the owner of the active daemon-backed database. */
   nativeAssets?: (userId: string) => NativeAssetService | Promise<NativeAssetService> | undefined;
+  /** Server-managed native document sessions (`timeline-document-service`) and draft asset protection. */
+  nativeDocumentSessions?: NativeDocumentSessionManager;
   metadataRoots?: string[];
   metadataMaxDepth?: number;
   userIdHeader?: string;

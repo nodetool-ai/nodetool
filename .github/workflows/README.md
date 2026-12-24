@@ -147,7 +147,8 @@ for supply-chain isolation.
 | `opencode.yml` | Interactive assistant on `/oc` comments | none/maintenance | Advisory |
 | `performance-optimization.yaml` | Weekly agent fixes React perf issues (memo, selectors) | none/maintenance | Advisory (`continue-on-error`) |
 | `publish.yaml` | Publish npm packages on a `v*` tag or manual dispatch, or resume a published release | none/maintenance | Required for its own job |
-| `daemon-packages.yml` | Build the native daemon for each npm platform package, install it and start it through `@nodetool-ai/daemon-client`. Called by `publish.yaml` and `packed-core-cli.yml`, and run on pull requests that change the daemon packaging | none/maintenance | Required for its own job |
+| `daemon-packages.yml` | Build the core native daemon family (`nodetool-daemon`, `nodetool-scheduler`, `nodetool-migrate`, `nodetool-realtime`, `nodetool-mcp-relay`) as `@nodetool-ai/daemon-<target>`, install it and smoke-test all bundled binaries through `@nodetool-ai/daemon-client`. Called by `publish.yaml` and `packed-core-cli.yml`, and run on pull requests that change daemon packaging | none/maintenance | Required for its own job |
+| `native-service-packages.yml` | Build the consolidated `@nodetool-ai/native-runtime-<target>` family (`nodetool-graph-runner` + `timeline-document-service` sharing one `lib/` directory, with LGPL FFmpeg and minimal `vips`), generate third-party notices, install the packed packages, and smoke-test both binaries. Called by `publish.yaml` | none/maintenance | Required for its own job |
 | `packed-core-cli.yml` | Install the core-only CLI tarballs and verify workflows, MCP, HTTP startup, codecs and dependency isolation. On pull requests that change a manifest, the lockfile or the packing scripts, and on every push to `main` that changes `packages/**` | 2 | Required for its own job |
 | `quality-assurance.yaml` | Daily agent fixes failing typecheck/lint/tests on `main` | none/maintenance | Advisory (`continue-on-error`) |
 | `quality-guard.yml` | Reusable pre/post quality-gate wrapper. No workflow calls it | none/maintenance | Unused |
@@ -530,16 +531,37 @@ gh workflow run user-journeys.yml
 
 npm accepts a trusted publisher only for a package that exists, so `publish.yaml`
 cannot create one. An npm organization owner publishes a placeholder once per
-name, before the first release that contains it. For the daemon packages, with
+name, before the first release that contains it. For every native service host
+and platform package (defined in `scripts/release/native-services.mjs`), with
 npm 11.15 or later:
 
 ```bash
 npm login
-for target in $(jq -r '.[]' packages/daemon-client/platforms.json); do
-  name="@nodetool-ai/daemon-$target"
-  dir=$(mktemp -d)
-  echo "{\"name\":\"$name\",\"version\":\"0.0.0\",\"license\":\"MIT\"}" > "$dir/package.json"
-  npm publish "$dir" --access public
+node --input-type=module -e '
+import { NATIVE_SERVICES, servicePackageName, supportedTargets } from "./scripts/release/native-services.mjs";
+const entries = [{ name: "@nodetool-ai/service-runtime", license: "MIT" }];
+for (const s of NATIVE_SERVICES) {
+  entries.push({ name: s.hostPackage, license: "MIT" });
+  for (const t of supportedTargets(s)) {
+    const [os, cpu] = t.split("-");
+    entries.push({
+      name: servicePackageName(s, t),
+      license: "AGPL-3.0-only",
+      os: [os],
+      cpu: [cpu],
+      ...(os === "linux" ? { libc: ["glibc"] } : {})
+    });
+  }
+}
+for (const entry of entries) console.log(JSON.stringify(entry));
+' | while read -r manifest; do
+  name=$(node -e 'console.log(JSON.parse(process.argv[1]).name)' "$manifest")
+  if ! npm view "$name" version >/dev/null 2>&1; then
+    dir=$(mktemp -d)
+    node -e 'const m = JSON.parse(process.argv[1]); console.log(JSON.stringify({ ...m, version: "0.0.0" }, null, 2));' "$manifest" > "$dir/package.json"
+    npm publish "$dir" --access public
+    rm -rf "$dir"
+  fi
   npm trust github "$name" --file publish.yaml --repo nodetool-ai/nodetool --allow-publish --yes
 done
 ```

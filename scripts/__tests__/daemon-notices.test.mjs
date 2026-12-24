@@ -66,6 +66,26 @@ describe("daemon third-party notices", () => {
     expect(() => linuxLibraryNotices(["libbare.so.1"], query)).toThrow("No license text for bare (LGPLv2+)");
   });
 
+  it("reads the Linux distribution PRETTY_NAME from os-release with fallback to Linux (OP56-13)", () => {
+    const root = tree({
+      "glib2/COPYING": "LGPL text",
+      "el9/os-release": 'NAME="AlmaLinux"\nPRETTY_NAME="AlmaLinux 9.5 (Teal Serval)"\n',
+      "no-pretty/os-release": 'NAME="Custom"\n'
+    });
+    const query = args => args[0] === "-ql"
+      ? join(root, "glib2/COPYING")
+      : "glib2\t2.68.4-14.el9\tLGPLv2+\tglib2-2.68.4-14.el9.src.rpm";
+    const [el9] = linuxLibraryNotices(["libglib-2.0.so.0"], query, { osReleasePath: join(root, "el9/os-release") });
+    expect(el9.note).toContain("Unmodified AlmaLinux 9.5 (Teal Serval) library");
+    expect(el9.note).not.toContain("AlmaLinux 8");
+
+    const [fallbackMissing] = linuxLibraryNotices(["libglib-2.0.so.0"], query, { osReleasePath: join(root, "missing/os-release") });
+    expect(fallbackMissing.note).toContain("Unmodified Linux library");
+
+    const [fallbackNoPretty] = linuxLibraryNotices(["libglib-2.0.so.0"], query, { osReleasePath: join(root, "no-pretty/os-release") });
+    expect(fallbackNoPretty.note).toContain("Unmodified Linux library");
+  });
+
   it("finds the vcpkg port of each Windows DLL and skips the Visual C++ runtime", () => {
     const root = tree({
       "vcpkg/info/curl_8.0_x64-windows.list": "x64-windows/\r\nx64-windows/bin/libcurl.dll\r\n",

@@ -31,6 +31,11 @@ await client.close();
   `nodetool-daemon serve --database <dataDir>/nodetool.sqlite3 --status 3` and
   reads its launch line, with the limits of the C++ client: a 10 s start
   deadline and 5 launches.
+- When launching `nodetool-daemon`, `launchDaemon` checks for an optionally
+  installed `@nodetool-ai/native-runtime` package (without declaring a
+  dependency on it) and passes `NODETOOL_GRAPH_RUNNER_PATH` and
+  `NODETOOL_GUEST_BUNDLE` in the child environment when not explicitly
+  overridden, enabling `triggers.v1` automatically.
 - The binary is `daemonPath`, then `NODETOOL_DAEMON_PATH`, then the folder of
   the Node executable, then the platform package, then an installed macOS
   `Nodetool.app`. In a sidecar that folder holds the Node runtime, so the

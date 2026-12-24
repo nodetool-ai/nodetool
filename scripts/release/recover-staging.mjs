@@ -6,7 +6,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 import { runReleaseCommand } from "./commands.mjs";
-import { daemonPackageName, PLATFORMS_FILE } from "./daemon-packages.mjs";
+import { NATIVE_SERVICES, servicePackageName } from "./native-services.mjs";
 import { hasReleaseProvenance, RELEASE_REPOSITORY, RELEASE_WORKFLOW, stagingPins } from "./verify-staging.mjs";
 import { loadRegistryDist, loadRegistryJson, loadRegistryResponse, REGISTRY_READINESS_MS } from "./registry.mjs";
 
@@ -55,10 +55,12 @@ export function sourcePackageNames(original, run = runReleaseCommand) {
     }
     names.add(manifest.name);
   }
-  // The daemon platform packages have no checked-in manifest. A release before them lacks the list.
-  if (tree.includes(PLATFORMS_FILE)) {
-    for (const target of JSON.parse(run("git", ["show", `${original.sha}:${PLATFORMS_FILE}`], {}))) {
-      names.add(daemonPackageName(target));
+  // Native service platform packages have no checked-in manifest. Earlier releases lack the lists.
+  for (const service of NATIVE_SERVICES) {
+    if (tree.includes(service.platformsFile)) {
+      for (const target of JSON.parse(run("git", ["show", `${original.sha}:${service.platformsFile}`], {}))) {
+        names.add(servicePackageName(service, target));
+      }
     }
   }
   if (!names.has("@nodetool-ai/cli") || !names.has("@nodetool-ai/node-catalog")) {

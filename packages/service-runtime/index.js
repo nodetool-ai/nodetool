@@ -1,28 +1,38 @@
 import {spawn} from "node:child_process";
-import {createRequire} from "node:module";
-import {realpathSync,readFileSync} from "node:fs";
+import {existsSync,realpathSync} from "node:fs";
 import {dirname,basename,join,resolve} from "node:path";
 import {once} from "node:events";
 import {connect} from "node:net";
 import {createInterface} from "node:readline";
-const pkg=JSON.parse(readFileSync(new URL("./package.json",import.meta.url)));
+import {
+  documentServiceBinary,
+  isSupportedNativeRuntimePlatform,
+  nativeRuntimePlatformPackageName
+} from "@nodetool-ai/native-runtime";
+import pkg from "./package.json" with { type: "json" };
 const sessions=new Map();
 export async function connectDaemon(options) {
   const {DaemonClient}=await import("@nodetool-ai/daemon-client");
   return DaemonClient.connect(options);
 }
 export function binaryName(platform=process.platform,arch=process.arch) {
-  const name="@nodetool-ai/document-service-"+platform+"-"+arch;
-  if (!Object.hasOwn(pkg.optionalDependencies,name)) throw Error("Unsupported platform "+name);
+  const name=nativeRuntimePlatformPackageName(platform,arch);
+  if (!isSupportedNativeRuntimePlatform(platform,arch)) throw Error("Unsupported platform "+name);
   return name;
 }
+export function findDocumentBinary() {
+  const override=process.env.NODETOOL_DOCUMENT_SERVICE_PATH?.trim();
+  if(override) return existsSync(override)?override:null;
+  if(!isSupportedNativeRuntimePlatform()) return null;
+  return documentServiceBinary(undefined,{expectedVersion:pkg.version});
+}
 export function documentBinary() {
-  const name=binaryName();
-  const file=createRequire(import.meta.url).resolve(name+"/package.json");
-  const metadata=JSON.parse(readFileSync(file));
-  if(metadata.name!==name || metadata.version!==pkg.version || metadata.protocolVersion!==2)
-    throw Error("Incompatible document service package");
-  return join(dirname(file),"bin","timeline-document-service"+(process.platform==="win32"?".exe":""));
+  const override=process.env.NODETOOL_DOCUMENT_SERVICE_PATH?.trim();
+  if(override) return override;
+  binaryName();
+  const resolved=documentServiceBinary(undefined,{expectedVersion:pkg.version});
+  if(!resolved) throw Error("Incompatible document service package");
+  return resolved;
 }
 export function verifyEndpoint(ep,kind) {
   if(ep?.service!=="nodetool-document-service" || ep.protocolVersion!==2 || ep.kind!==kind ||
@@ -30,22 +40,90 @@ export function verifyEndpoint(ep,kind) {
     throw Error("Incompatible document service endpoint");
   return ep;
 }
-function deadline(promise) {
+const STDIN_CLOSE_GRACE_MS=1000;
+const SIGKILL_ESCALATE_MS=2000;
+function deadline(promise,ms=10000) {
   let timer;
-  return Promise.race([promise,new Promise((_,fail)=>{timer=setTimeout(()=>fail(Error("Service timeout")),10000)})]).finally(()=>clearTimeout(timer));
+  return Promise.race([promise,new Promise((_,fail)=>{timer=setTimeout(()=>fail(Error("Service timeout")),ms)})]).finally(()=>clearTimeout(timer));
+}
+function terminateChild(child,{waitForStdinClose=false,stdinCloseGraceMs=STDIN_CLOSE_GRACE_MS,sigkillGraceMs=SIGKILL_ESCALATE_MS}={}) {
+  if(child.exitCode!==null || child.signalCode!==null) {
+    child.stdin?.destroy();
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+    return Promise.resolve();
+  }
+  const exited=once(child,"exit");
+  let graceTimer;
+  let escalateTimer;
+  const sendKill=()=>{
+    if(child.exitCode!==null || child.signalCode!==null) return;
+    try{child.kill()}catch{}
+    escalateTimer=setTimeout(()=>{
+      if(child.exitCode===null && child.signalCode===null) {
+        try{child.kill("SIGKILL")}catch{}
+      }
+    },sigkillGraceMs);
+    escalateTimer.unref?.();
+  };
+  let closedStdin=false;
+  if(child.stdin && !child.stdin.destroyed && !child.stdin.writableEnded) {
+    try{
+      child.stdin.end();
+      closedStdin=true;
+    }catch{}
+  }
+  if(child.exitCode===null && child.signalCode===null) {
+    if(waitForStdinClose && closedStdin && stdinCloseGraceMs>0) {
+      graceTimer=setTimeout(sendKill,stdinCloseGraceMs);
+      graceTimer.unref?.();
+    } else {
+      sendKill();
+    }
+  }
+  const timeoutMs=Math.max(10000,(waitForStdinClose?stdinCloseGraceMs:0)+sigkillGraceMs+5000);
+  return deadline(exited,timeoutMs).finally(()=>{
+    clearTimeout(graceTimer);
+    clearTimeout(escalateTimer);
+    child.stdin?.destroy();
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+  });
 }
 async function launch(binary,args,kind,onExit) {
   const shared=args.includes("--shared");
-  const child=spawn(binary,args,{stdio:["ignore","pipe",shared?"ignore":"inherit"],windowsHide:true,detached:shared});
-  child.once("exit",onExit);
+  const exitOnStdinClose=args.includes("--exit-on-stdin-close");
+  const child=spawn(binary,args,{
+    stdio:shared?["ignore","pipe","ignore"]:["pipe","pipe","pipe"],
+    windowsHide:true,
+    detached:shared
+  });
+  child.stdin?.on("error",()=>{});
+  child.stderr?.resume();
+  let resolveDisconnected;
+  const disconnected=shared?undefined:new Promise(resolve=>{resolveDisconnected=resolve});
+  child.once("exit",(code,signal)=>{
+    child.stdin?.destroy();
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+    onExit();
+    resolveDisconnected?.({code,signal});
+  });
   const stdout=createInterface({input:child.stdout});
   try {
     const [line]=await deadline(Promise.race([once(stdout,"line"),once(child,"close").then(()=>{throw Error("Service exited during launch")})]));
     const endpoint=verifyEndpoint(JSON.parse(line),kind);
     if(endpoint.persistent!==args.includes("--state")) throw Error("Unexpected persistence mode");
     if(shared){child.stdout.destroy();child.unref()}
-    return {child,endpoint};
-  } catch(error) {child.kill();throw error}
+    else{child.stdout.resume()}
+    return {child,endpoint,disconnected,exitOnStdinClose};
+  } catch(error) {
+    child.stdin?.destroy();
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+    child.kill();
+    throw error;
+  }
   finally {stdout.close()}
 }
 // The C++ owner publishes its endpoint only inside a private per-user directory.
@@ -72,27 +150,35 @@ export async function openSharedDocument({file,kind="timeline",state,binary}) {
   }};
 }
 
-// Pool handles locally. The C++ process arbitrates all persistent sessions across hosts.
-export async function openDocument({file,kind="timeline",state,binary,endpoint}) {
+// Pool handles locally. The C++ process arbitrates all persistent sessions across hosts
+// unless `shared: false` selects a process-owned `--state` child that terminates on release.
+export async function openDocument({file,kind="timeline",state,binary,endpoint,shared}) {
   if(!["timeline","storyboard","script"].includes(kind)) throw Error("Unknown document kind");
   if(endpoint) {
-    if(file||state||binary) throw Error("Attach using endpoint only");
+    if(file||state||binary||shared!==undefined) throw Error("Attach using endpoint only");
     return {endpoint:verifyEndpoint(endpoint,kind),release:async()=>{}};
   }
+  if(shared===true && !state) throw Error("Persistent session required");
   const input=realpathSync(file);
   const checkpoint=state?join(realpathSync(dirname(resolve(state))),basename(resolve(state))):null;
   if(input===checkpoint) throw Error("Use a separate checkpoint");
+  const useShared=Boolean(checkpoint) && shared!==false;
   const exe=realpathSync(binary??documentBinary());
   const key=input;
   let item=sessions.get(key);
-  if(item?.closing){await item.closing;return openDocument({file,kind,state,binary})}
-  if(item && (item.kind!==kind||item.exe!==exe||item.checkpoint!==checkpoint)) throw Error("Incompatible active session");
+  if(item?.closing){await item.closing;return openDocument({file,kind,state,binary,shared})}
+  if(item && (item.kind!==kind||item.exe!==exe||item.checkpoint!==checkpoint||item.shared!==useShared)) throw Error("Incompatible active session");
+  const remove=()=>{if(sessions.get(key)===item)sessions.delete(key)};
   if(!item){
-    item={refs:0,kind,exe,checkpoint};
+    item={refs:0,kind,exe,checkpoint,shared:useShared};
     sessions.set(key,item);
-    const remove=()=>{if(sessions.get(key)===item)sessions.delete(key)};
-    const args=[...(kind==="timeline"?[]:["--"+kind]),input];
-    const start=checkpoint
+    const args=[
+      ...(kind==="timeline"?[]:["--"+kind]),
+      input,
+      ...(checkpoint?["--state",checkpoint]:[]),
+      ...(useShared?[]:["--exit-on-stdin-close"])
+    ];
+    const start=useShared
       ?openSharedDocument({file:input,kind,state:checkpoint,binary:exe})
       :launch(exe,args,kind,remove);
     item.ready=start.then(active=>{
@@ -107,14 +193,12 @@ export async function openDocument({file,kind="timeline",state,binary,endpoint})
     if(released)return;
     released=true;
     if(--item.refs)return;
-    if(checkpoint){
-      item.closing=active.release();
+    if(useShared){
+      item.closing=active.release().finally(remove);
       await item.closing;
       return;
     }
-    if(active.child.exitCode!==null || active.child.signalCode!==null)return;
-    item.closing=deadline(once(active.child,"exit"));
-    active.child.kill();
+    item.closing=terminateChild(active.child,{waitForStdinClose:active.exitOnStdinClose}).finally(remove);
     await item.closing;
   }};
 }

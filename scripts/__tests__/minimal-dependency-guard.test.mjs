@@ -52,7 +52,7 @@ describe("minimal dependency guard", () => {
     writeFileSync(join(external, "index.js"), 'import "webgpu"; export const ready = true;');
     expect(() => inspectMinimalTree([root, external])).toThrow("Forbidden minimal dependency webgpu");
   });
-  it.each(["@hyzyla/pdfium", "@nodetool-ai/asset-services", "@nodetool-ai/document-services"])("rejects actual optional document processing edge %s", name => {
+  it.each(["@hyzyla/pdfium", "@nodetool-ai/asset-services", "@nodetool-ai/document-services", "@nodetool-ai/native-runtime", "@nodetool-ai/native-runtime-linux-x64", "@nodetool-ai/service-runtime"])("rejects actual optional or heavy runtime edge %s", name => {
     expect(() => inspectMinimalTree([fixture({ "index.d.ts": `export type Document = import("${name}").Document;` })])).toThrow(name);
   });
   it("checks declaration type reference directives", () => {

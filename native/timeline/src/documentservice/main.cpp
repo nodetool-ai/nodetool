@@ -14,8 +14,23 @@
 #include <QTimer>
 #include <QUuid>
 
+#include <array>
 #include <iostream>
 #include <memory>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <atomic>
+#include <thread>
+#else
+#include <QSocketNotifier>
+#include <cerrno>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 namespace {
 using nt::documentservice::Checkpoint;
@@ -222,6 +237,133 @@ private:
     QList<QPointer<QTcpSocket>> m_peers;
     const QString m_token = QUuid::createUuid().toString(QUuid::Id128);
 };
+
+#ifdef _WIN32
+// Thread-safe: worker thread reads stdin until EOF or CancelSynchronousIo();
+// shared State owns the stop/exit flags (no raw `this` capture), and quit is
+// marshalled to the main event loop via QMetaObject::invokeMethod.
+class StdinEofWatcher final {
+public:
+    explicit StdinEofWatcher(QCoreApplication& app)
+        : m_state(std::make_shared<State>()) {
+        const QPointer<QCoreApplication> appPtr(&app);
+        // Shared ownership lets the worker thread outlive any local scope cleanly
+        // until join() in ~StdinEofWatcher without capturing raw `this`.
+        const std::shared_ptr<State> state = m_state;
+        m_thread = std::thread([state, appPtr] {
+            const auto markExited = [&state] { state->exited.store(true, std::memory_order_release); };
+            const HANDLE handle = GetStdHandle(STD_INPUT_HANDLE);
+            if (handle == INVALID_HANDLE_VALUE || handle == nullptr) {
+                if (appPtr && !state->stopping.load(std::memory_order_acquire)) {
+                    QMetaObject::invokeMethod(appPtr, &QCoreApplication::quit, Qt::QueuedConnection);
+                }
+                markExited();
+                return;
+            }
+            std::array<char, 256> buffer{};
+            DWORD bytesRead = 0;
+            while (!state->stopping.load(std::memory_order_acquire)) {
+                const BOOL ok = ReadFile(handle, buffer.data(), static_cast<DWORD>(buffer.size()), &bytesRead, nullptr);
+                if (state->stopping.load(std::memory_order_acquire)) {
+                    markExited();
+                    return;
+                }
+                if (!ok || bytesRead == 0) {
+                    if (appPtr) {
+                        QMetaObject::invokeMethod(appPtr, &QCoreApplication::quit, Qt::QueuedConnection);
+                    }
+                    markExited();
+                    return;
+                }
+            }
+            markExited();
+        });
+    }
+
+    ~StdinEofWatcher() {
+        m_state->stopping.store(true, std::memory_order_release);
+        if (m_thread.joinable()) {
+            const HANDLE threadHandle = static_cast<HANDLE>(m_thread.native_handle());
+            while (!m_state->exited.load(std::memory_order_acquire)) {
+                CancelSynchronousIo(threadHandle);
+                WaitForSingleObject(threadHandle, 10);
+            }
+            m_thread.join();
+        }
+    }
+
+    StdinEofWatcher(const StdinEofWatcher&) = delete;
+    StdinEofWatcher& operator=(const StdinEofWatcher&) = delete;
+    StdinEofWatcher(StdinEofWatcher&&) = delete;
+    StdinEofWatcher& operator=(StdinEofWatcher&&) = delete;
+
+private:
+    struct State {
+        std::atomic<bool> stopping{false};
+        std::atomic<bool> exited{false};
+    };
+
+    std::shared_ptr<State> m_state;
+    std::thread m_thread;
+};
+#else
+// Main event loop only. Watches STDIN_FILENO via QSocketNotifier and quits cleanly at EOF.
+class StdinEofWatcher final : public QObject {
+public:
+    explicit StdinEofWatcher(QCoreApplication& app) : m_app(&app) {
+        struct stat st {};
+        if (::fstat(STDIN_FILENO, &st) != 0) {
+            scheduleQuit();
+            return;
+        }
+        if (!S_ISFIFO(st.st_mode) && !S_ISSOCK(st.st_mode) && ::isatty(STDIN_FILENO) == 0) {
+            // Regular files and /dev/null are not pollable with epoll; drain directly to EOF.
+            std::array<char, 256> buffer{};
+            for (;;) {
+                const ssize_t count = ::read(STDIN_FILENO, buffer.data(), buffer.size());
+                if (count < 0 && errno == EINTR) { continue; }
+                if (count <= 0) { break; }
+            }
+            scheduleQuit();
+            return;
+        }
+        m_notifier = std::make_unique<QSocketNotifier>(STDIN_FILENO, QSocketNotifier::Read);
+        const QPointer<StdinEofWatcher> self(this);
+        connect(m_notifier.get(), &QSocketNotifier::activated, this, [self] {
+            if (self) { self->onReadable(); }
+        });
+    }
+
+    ~StdinEofWatcher() override {
+        if (m_notifier) { m_notifier->setEnabled(false); }
+    }
+
+    StdinEofWatcher(const StdinEofWatcher&) = delete;
+    StdinEofWatcher& operator=(const StdinEofWatcher&) = delete;
+    StdinEofWatcher(StdinEofWatcher&&) = delete;
+    StdinEofWatcher& operator=(StdinEofWatcher&&) = delete;
+
+private:
+    void onReadable() {
+        std::array<char, 256> buffer{};
+        const ssize_t count = ::read(STDIN_FILENO, buffer.data(), buffer.size());
+        if (count > 0) { return; }
+        if (count < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) { return; }
+        if (m_notifier) { m_notifier->setEnabled(false); }
+        if (m_app) { m_app->quit(); }
+    }
+
+    void scheduleQuit() {
+        const QPointer<QCoreApplication> appPtr(m_app);
+        QTimer::singleShot(0, this, [appPtr] {
+            if (appPtr) { appPtr->quit(); }
+        });
+    }
+
+    QPointer<QCoreApplication> m_app;
+    std::unique_ptr<QSocketNotifier> m_notifier;
+};
+#endif
 } // namespace
 
 int main(int argc, char** argv) {
@@ -230,6 +372,8 @@ int main(int argc, char** argv) {
     parser.setApplicationDescription(QStringLiteral("Open one document for loopback editing"));
     parser.addHelpOption();
     parser.addOption({QStringLiteral("shared"), QStringLiteral("Join a persistent session by canonical seed path")});
+    parser.addOption({QStringLiteral("exit-on-stdin-close"),
+                      QStringLiteral("Exit cleanly when standard input closes (non-shared mode only)")});
     parser.addOption({QStringLiteral("storyboard"), QStringLiteral("Open a storyboard instead of a timeline")});
     parser.addOption({QStringLiteral("script"), QStringLiteral("Open a script instead of a timeline")});
     parser.addOption({QStringLiteral("state"), QStringLiteral("Use a recoverable session checkpoint"),
@@ -256,6 +400,11 @@ int main(int argc, char** argv) {
             return 2;
         }
         std::unique_ptr<nt::documentservice::SharedEndpoint> shared;
+        const bool exitOnStdinClose = parser.isSet(QStringLiteral("exit-on-stdin-close"));
+        if (exitOnStdinClose && parser.isSet(QStringLiteral("shared"))) {
+            qCritical("--exit-on-stdin-close is not supported with --shared");
+            return 2;
+        }
         if (parser.isSet(QStringLiteral("shared")) && !parser.isSet(QStringLiteral("state"))) { return 2; }
         std::unique_ptr<Checkpoint> checkpoint;
         if (parser.isSet(QStringLiteral("state"))) {
@@ -273,6 +422,10 @@ int main(int argc, char** argv) {
         }
         Server server(std::move(*initial), std::move(checkpoint));
         if (!server.listen(QHostAddress::LocalHost, 0)) { return 3; }
+        std::unique_ptr<StdinEofWatcher> stdinWatcher;
+        if (exitOnStdinClose) {
+            stdinWatcher = std::make_unique<StdinEofWatcher>(app);
+        }
         if (shared) {
             shared->publish(server.endpoint());
             server.quitWhenIdle();

@@ -28,9 +28,15 @@ jobs:
     if: ${{ !inputs.resume_original_run_id }}
     uses: ./.github/workflows/daemon-packages.yml
 
+  # The consolidated native runtime (graph-runner + document-service sharing one
+  # lib/ directory), published as optional dependencies of @nodetool-ai/native-runtime.
+  native-services:
+    if: ${{ !inputs.resume_original_run_id }}
+    uses: ./.github/workflows/native-service-packages.yml
+
   publish:
-    needs: daemon
-    if: ${{ !cancelled() && (needs.daemon.result == 'success' || needs.daemon.result == 'skipped') }}
+    needs: [daemon, native-services]
+    if: ${{ !cancelled() && (needs.daemon.result == 'success' || needs.daemon.result == 'skipped') && (needs.native-services.result == 'success' || needs.native-services.result == 'skipped') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -114,16 +120,26 @@ jobs:
           NODE_OPTIONS: "--max_old_space_size=4096"
         run: npm run build:packages
 
-      - name: Download the native daemon bundles
+      - name: Build shared graph-runner guest bundle
+        if: ${{ env.RESUME_ORIGINAL_RUN_ID == '' }}
+        run: node scripts/release/stage-native-service.mjs --build-guest
+
+      - name: Download the native service bundles
         if: ${{ env.RESUME_ORIGINAL_RUN_ID == '' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: nodetool-daemon-*
-          path: .daemon-bundles
+          pattern: nodetool-*
+          path: .native-service-bundles
 
-      - name: Write the native daemon packages
+      - name: Write the native service platform packages
         if: ${{ env.RESUME_ORIGINAL_RUN_ID == '' }}
-        run: node scripts/release/daemon-packages.mjs --bundles .daemon-bundles
+        run: node scripts/release/native-services.mjs --bundles .native-service-bundles
+
+      - name: Verify shared guest notices and packed native-runtime with guest
+        if: ${{ env.RESUME_ORIGINAL_RUN_ID == '' }}
+        run: |
+          test -s packages/native-runtime/modules/THIRD_PARTY_NOTICES.txt
+          node scripts/release/smoke-native-service-package.mjs --service native-runtime --require-guest
 
       - name: Resolve workspace "*" dependencies
         if: ${{ env.RESUME_ORIGINAL_RUN_ID == '' }}
@@ -218,3 +234,66 @@ jobs:
               exit 1
             fi
           done
+
+  # Attach FFmpeg LGPL corresponding-source bundles to a durable GitHub Release
+  # so source availability outlives the 90-day Actions artifact retention window.
+  # Never marked Latest so the desktop release updater stays on release.yaml.
+  ffmpeg-source-release:
+    needs: publish
+    if: ${{ !cancelled() && needs.publish.result == 'success' && !inputs.resume_original_run_id }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download FFmpeg corresponding-source artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ffmpeg-source-*
+          path: .ffmpeg-source
+
+      - name: Attach FFmpeg corresponding-source bundles to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.publish.outputs.version }}
+        run: |
+          set -euo pipefail
+          tag="ffmpeg-source-v${VERSION}"
+          mkdir -p .ffmpeg-source-archives
+          shopt -s nullglob
+          archives=()
+          for dir in .ffmpeg-source/ffmpeg-source-*; do
+            [[ -d "$dir" ]] || continue
+            name="$(basename "$dir")"
+            target="${name#ffmpeg-source-}"
+            archive=".ffmpeg-source-archives/ffmpeg-source-${VERSION}-${target}.tar.gz"
+            tar -czf "$archive" -C .ffmpeg-source "$name"
+            archives+=("$archive")
+          done
+          if (( ${#archives[@]} == 0 )); then
+            echo "::error::No ffmpeg-source-* artifacts found to archive" >&2
+            exit 1
+          fi
+          if ! gh release view "$tag" > /dev/null 2>&1; then
+            flags=(
+              --target "$GITHUB_SHA"
+              --latest=false
+              --title "FFmpeg LGPL corresponding source for v${VERSION}"
+              --notes "Corresponding FFmpeg LGPL-2.1 source tarballs, configure logs, and license texts for @nodetool-ai/native-runtime-${VERSION} platform packages."
+            )
+            if [[ "$VERSION" == *-* ]]; then
+              flags+=(--prerelease)
+            fi
+            gh release create "$tag" "${flags[@]}"
+          fi
+          uploaded="$(gh release view "$tag" --json assets --jq '.assets[] | select(.state == "uploaded") | .name')"
+          pending=()
+          for archive in "${archives[@]}"; do
+            asset="$(basename "$archive")"
+            if ! grep -Fxq -- "$asset" <<< "$uploaded"; then
+              pending+=("$archive")
+            fi
+          done
+          if (( ${#pending[@]} > 0 )); then
+            gh release upload "$tag" "${pending[@]}"
+          fi

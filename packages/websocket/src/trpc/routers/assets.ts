@@ -1212,14 +1212,25 @@ export const assetsRouter = router({
         };
       }
       if (input.search) {
-        const result = await searchAssets(ctx.userId, input.search, {
-          limit: input.page_size,
-          ...(input.project_id ? { projectId: input.project_id } : {}),
-          ...(input.content_type ? { contentType: input.content_type } : {}),
-          ...(input.workflow_id ? { workflowId: input.workflow_id } : {}),
-          ...(input.cursor ? { cursor: input.cursor } : {}),
-          ...(input.favorite !== undefined ? { filter: { favorite: input.favorite } } : {})
-        });
+        const searchOptions: AssetSearchOptions = {
+          limit: input.page_size
+        };
+        if (input.project_id) {
+          searchOptions.projectId = input.project_id;
+        }
+        if (input.content_type) {
+          searchOptions.contentType = input.content_type;
+        }
+        if (input.workflow_id) {
+          searchOptions.workflowId = input.workflow_id;
+        }
+        if (input.cursor) {
+          searchOptions.cursor = input.cursor;
+        }
+        if (input.favorite !== undefined) {
+          searchOptions.filter = { favorite: input.favorite };
+        }
+        const result = await searchAssets(ctx.userId, input.search, searchOptions);
         return { assets: await Promise.all(result.assets.map((asset) => toAssetResponse(asset, readResponseOptions(ctx)))),
           next: result.nextCursor };
       }

@@ -200,6 +200,15 @@ std::string envVar(const char* name) {
 #endif
 }
 
+void unsetEnvVar(const char* name) {
+#if defined(_WIN32)
+  (void)::_putenv_s(name, "");
+  (void)::SetEnvironmentVariableW(utf8ToWide(name).c_str(), nullptr);
+#else
+  (void)::unsetenv(name);
+#endif
+}
+
 std::filesystem::path selfExecutableDir() {
   std::error_code ec;
 #if defined(_WIN32)
@@ -645,6 +654,14 @@ std::string runOnce(gr::GraphRunner& runner, const std::string& jobId, const std
 }  // namespace
 
 int main(int argc, char** argv) {
+  // Capture sidecar config at startup and strip it from the process environment
+  // before connecting to or launching a detached daemon or spawning __host.exec
+  // child processes.
+  const std::string envSidecarUrl = envVar("NODETOOL_SIDECAR_URL");
+  const std::string envSidecarToken = envVar("NODETOOL_SIDECAR_TOKEN");
+  unsetEnvVar("NODETOOL_SIDECAR_TOKEN");
+  unsetEnvVar("NODETOOL_SIDECAR_URL");
+
   std::vector<std::string> cliArgs;
 #if defined(_WIN32)
   (void)argc;
@@ -1005,13 +1022,13 @@ int main(int argc, char** argv) {
       sidecarOpts.dataDir = dataDir;
       if (flags.count("sidecar-url")) {
         sidecarOpts.endpointUrl = flags["sidecar-url"];
-      } else if (const std::string envUrl = envVar("NODETOOL_SIDECAR_URL"); !envUrl.empty()) {
-        sidecarOpts.endpointUrl = envUrl;
+      } else if (!envSidecarUrl.empty()) {
+        sidecarOpts.endpointUrl = envSidecarUrl;
       }
       if (flags.count("sidecar-token")) {
         sidecarOpts.token = flags["sidecar-token"];
-      } else if (const std::string envTok = envVar("NODETOOL_SIDECAR_TOKEN"); !envTok.empty()) {
-        sidecarOpts.token = envTok;
+      } else if (!envSidecarToken.empty()) {
+        sidecarOpts.token = envSidecarToken;
       }
       sidecar = std::make_unique<gr::cli::SidecarSupervisor>(std::move(sidecarOpts));
       (void)gr::installSidecarProviderBridge(host, sidecar->resolver());
@@ -1021,9 +1038,9 @@ int main(int argc, char** argv) {
     if (explicitDataDir) return usage("--data-dir needs a build with NODETOOL_GRAPH_RUNNER_DAEMON");
 #endif
   } else if (!host.fakeProviders) {
-    const std::string url = flags.count("sidecar-url") ? flags["sidecar-url"] : envVar("NODETOOL_SIDECAR_URL");
+    const std::string url = flags.count("sidecar-url") ? flags["sidecar-url"] : envSidecarUrl;
     if (!url.empty()) {
-      const std::string token = flags.count("sidecar-token") ? flags["sidecar-token"] : envVar("NODETOOL_SIDECAR_TOKEN");
+      const std::string token = flags.count("sidecar-token") ? flags["sidecar-token"] : envSidecarToken;
       (void)gr::installSidecarProviderBridge(host, staticEndpointResolver(url, token));
     }
   }

@@ -73,8 +73,22 @@ function rpm(args) {
   return result.stdout.trim();
 }
 
+/** Read Linux distro PRETTY_NAME from `/etc/os-release`, falling back to `"Linux"`. */
+export function readLinuxDistroName(osReleasePath = "/etc/os-release") {
+  if (!osReleasePath || !existsSync(osReleasePath)) { return "Linux"; }
+  const content = readFileSync(osReleasePath, "utf8");
+  const match = /^\s*PRETTY_NAME=(.+)$/m.exec(content);
+  if (!match) { return "Linux"; }
+  let raw = match[1].trim();
+  if ((raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'"))) {
+    raw = raw.slice(1, -1).replaceAll('\\"', '"').replaceAll("\\\\", "\\");
+  }
+  return raw.trim() || "Linux";
+}
+
 /** Bundled Linux libraries, by the RPM that owns each one. */
-export function linuxLibraryNotices(libraries, query = rpm) {
+export function linuxLibraryNotices(libraries, query = rpm, { osReleasePath = "/etc/os-release", distroName } = {}) {
+  const distro = distroName ?? readLinuxDistroName(osReleasePath);
   const owners = new Map();
   for (const library of libraries) {
     const [name, version, license, source] = query(["-qf", "--qf", "%{NAME}\\t%{VERSION}-%{RELEASE}\\t%{LICENSE}\\t%{SOURCERPM}\\n", `/usr/lib64/${library}`]).split("\n")[0].split("\t");
@@ -88,7 +102,7 @@ export function linuxLibraryNotices(libraries, query = rpm) {
     const fallback = join(LICENSES, `${name}.txt`);
     if (files.length === 0 && existsSync(fallback)) { files.push(fallback); }
     if (files.length === 0) { missing.push(`${name} (${license})`); return []; }
-    return [entry(`${name} ${version}`, files, `${owned.join(", ")}\nLicense: ${license}\nUnmodified AlmaLinux 8 library, apart from its library search path. Source package: ${source}`)];
+    return [entry(`${name} ${version}`, files, `${owned.join(", ")}\nLicense: ${license}\nUnmodified ${distro} library, apart from its library search path. Source package: ${source}`)];
   });
   if (missing.length > 0) { throw new Error(`No license text for ${missing.join(", ")}`); }
   return notices;
