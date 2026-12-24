@@ -745,10 +745,13 @@ export interface RetargetShotSourceWindow {
  *
  * The clips that play the shot's render (the video clip and the audio twin
  * that carries its sound) take `assetId` and, when supplied, the updated
- * source in/out window from `sourceWindow`. A jointly assembled cut stamps the
- * shot keys onto the voiceover clips too, and those play the script's takes,
- * so a clip that carries a line is left alone. Returns the same array when no
- * clip changed, so a caller can skip the write.
+ * source in/out window from `sourceWindow`. Passing `sourceWindow: null`
+ * explicitly clears any stale bounded trim (resetting `inPointMs` to `0` and
+ * removing `outPointMs`) for a full standalone clip whose duration is unknown,
+ * while `undefined` leaves existing trims untouched. A jointly assembled cut
+ * stamps the shot keys onto the voiceover clips too, and those play the
+ * script's takes, so a clip that carries a line is left alone. Returns the
+ * same array when no clip changed, so a caller can skip the write.
  */
 export function retargetShotSourceClips(
   clips: readonly TimelineClip[],
@@ -756,10 +759,12 @@ export function retargetShotSourceClips(
     boardId: string;
     shotId: string;
     assetId: string;
-    sourceWindow?: RetargetShotSourceWindow;
+    sourceWindow?: RetargetShotSourceWindow | null;
   }
 ): TimelineClip[] {
+  const clearWindow = target.sourceWindow === null;
   const nextWindow =
+    !clearWindow &&
     target.sourceWindow &&
     Number.isFinite(target.sourceWindow.startSeconds) &&
     Number.isFinite(target.sourceWindow.endSeconds) &&
@@ -787,10 +792,13 @@ export function retargetShotSourceClips(
       return clip;
     }
     const assetMatches = clip.currentAssetId === target.assetId;
-    const windowMatches =
-      !nextWindow ||
-      (clip.inPointMs === nextWindow.inPointMs &&
-        clip.outPointMs === nextWindow.outPointMs);
+    const hasBoundedTrim =
+      (clip.inPointMs ?? 0) !== 0 || clip.outPointMs !== undefined;
+    const windowMatches = clearWindow
+      ? !hasBoundedTrim
+      : !nextWindow ||
+        (clip.inPointMs === nextWindow.inPointMs &&
+          clip.outPointMs === nextWindow.outPointMs);
     if (assetMatches && windowMatches) {
       return clip;
     }
@@ -800,7 +808,10 @@ export function retargetShotSourceClips(
       currentAssetId: target.assetId,
       status: "generated"
     };
-    if (nextWindow) {
+    if (clearWindow && hasBoundedTrim) {
+      updated.inPointMs = 0;
+      delete updated.outPointMs;
+    } else if (nextWindow) {
       updated.inPointMs = nextWindow.inPointMs;
       updated.outPointMs = nextWindow.outPointMs;
     }

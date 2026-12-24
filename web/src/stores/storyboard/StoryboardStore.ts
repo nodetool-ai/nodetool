@@ -348,7 +348,7 @@ interface StoryboardStoreState {
     shotId: string,
     update: (notes: readonly TakeNote[]) => TakeNote[]
   ) => void;
-  setShotClip: (boardId: string, shotId: string, clip: VideoRef) => void;
+  setShotClip: (boardId: string, shotId: string, clip: ClipVersion) => void;
   /**
    * Select a clip and update `clip_edits` in one tracked undo step so keeping
    * or discarding a repair never separates the selected video from the kept
@@ -588,6 +588,127 @@ const preserveLiveClipVersions = (
   return [...baseVersions, ...extras];
 };
 
+/** Whether two snapshots of a range edit match on every input that composes a clip. */
+const sameClipEditComposition = (a: ClipEdit, b: ClipEdit): boolean =>
+  a.base_asset_id === b.base_asset_id &&
+  a.start_seconds === b.start_seconds &&
+  a.end_seconds === b.end_seconds &&
+  a.frame_seconds === b.frame_seconds &&
+  Boolean(a.result_asset_id) &&
+  a.result_asset_id === b.result_asset_id &&
+  a.comment === b.comment &&
+  a.instruction === b.instruction &&
+  (a.frame_asset_id ?? null) === (b.frame_asset_id ?? null) &&
+  isEqual(a.marks, b.marks);
+
+/**
+ * Whether a redo checkpoint holds a composed clip whose kept edit inputs no
+ * longer match the live edits on `shotId`.
+ */
+const futureShotHoldsIncompatibleEdit = (
+  snapshot: StoryboardBoard,
+  shotId: string,
+  liveById: ReadonlyMap<string, ClipEdit>
+): boolean => {
+  const shot = snapshot.shots.find((candidate) => candidate.id === shotId);
+  const base = clipBaseAssetId(shot?.clip);
+  const heldIds =
+    base && shot?.clip?.composed_from?.base_asset_id === base
+      ? shot.clip.composed_from.edit_ids
+      : [];
+  if (heldIds.length === 0) {
+    return false;
+  }
+  const snapshotById = new Map(
+    (shot?.clip_edits ?? []).map((edit) => [edit.id, edit])
+  );
+  return heldIds.some((id) => {
+    const expected = snapshotById.get(id);
+    const live = liveById.get(id);
+    if (!expected) {
+      return !live || live.base_asset_id !== base || !live.result_asset_id;
+    }
+    return !live || !sameClipEditComposition(live, expected);
+  });
+};
+
+/**
+ * Drop redo checkpoints that depend on a composed clip whose constituent edit
+ * was mutated or removed after undoing, so redo can never restore a composed
+ * video beside an incompatible kept edit.
+ */
+const pruneIncompatibleClipEditFuture = (
+  history: HistoryMap<StoryboardBoard>,
+  boardId: string,
+  shotId: string,
+  liveEdits: readonly ClipEdit[]
+): HistoryMap<StoryboardBoard> => {
+  const entry = history[boardId];
+  if (!entry || entry.future.length === 0) {
+    return history;
+  }
+  const liveById = new Map(liveEdits.map((edit) => [edit.id, edit]));
+  let lastIncompatible = -1;
+  for (let i = 0; i < entry.future.length; i++) {
+    if (futureShotHoldsIncompatibleEdit(entry.future[i], shotId, liveById)) {
+      lastIncompatible = i;
+    }
+  }
+  if (lastIncompatible === -1) {
+    return history;
+  }
+  return {
+    ...history,
+    [boardId]: {
+      ...entry,
+      future: entry.future.slice(lastIncompatible + 1)
+    }
+  };
+};
+
+/**
+ * Strip `waits_for_pick` once a creator explicitly selects a clip version.
+ */
+const withoutWaitsForPick = <T extends ClipVersion>(clip: T): T => {
+  if (!clip.waits_for_pick) {
+    return clip;
+  }
+  const { waits_for_pick: _waits, ...picked } = clip;
+  return picked as T;
+};
+
+/** Clear `waits_for_pick` on any version matching `selected`, avoiding copies on no-op. */
+const clearWaitsForPickInVersions = (
+  versions: readonly ClipVersion[],
+  selected: ClipVersion
+): ClipVersion[] => {
+  let changed = false;
+  const next = versions.map((version) => {
+    if (sameMediaRef(version, selected) && version.waits_for_pick) {
+      changed = true;
+      return withoutWaitsForPick(version);
+    }
+    return version;
+  });
+  return changed ? next : (versions as ClipVersion[]);
+};
+
+/**
+ * Whether a sole unselected clip version is a genuine legacy record safe to
+ * restore on reload. Candidates carrying `waits_for_pick`, `take`, `covers`,
+ * `composed_from`, or `mediaEdit` were stored deliberately inactive or modern
+ * and must never be auto-selected.
+ */
+const isLegacyUnselectedClip = (version: ClipVersion | undefined): boolean =>
+  Boolean(
+    version?.asset_id &&
+      !version.waits_for_pick &&
+      !version.take &&
+      !version.covers &&
+      !version.composed_from &&
+      !version.mediaEdit
+  );
+
 /**
  * Reconcile range edits across undo/redo: preserve paid candidate edits that
  * landed outside history while keeping every edit's `kept` state and layer
@@ -637,7 +758,23 @@ const reconcileClipEditsOnRestore = (
 
   const held: ClipEdit[] = [];
   for (const id of heldIds) {
-    const candidate = liveById.get(id) ?? restoredById.get(id);
+    const restoredEdit = restoredById.get(id);
+    const liveEdit = liveById.get(id);
+    // Prefer the exact snapshot edit when live diverged (range, result, marks,
+    // instruction, or active retry run) so a composed clip never pairs with a
+    // mismatched kept edit.
+    const candidate =
+      liveEdit &&
+      restoredEdit &&
+      sameClipEditComposition(liveEdit, restoredEdit) &&
+      !liveEdit.run
+        ? liveEdit
+        : restoredEdit ??
+          (liveEdit &&
+          liveEdit.base_asset_id === base &&
+          Boolean(liveEdit.result_asset_id)
+            ? liveEdit
+            : undefined);
     if (!candidate) {
       continue;
     }
@@ -1157,15 +1294,16 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
               s.keyframe_versions?.length === 1
                 ? s.keyframe_versions[0]
                 : undefined;
-            // Older boards also left a sole finished clip unselected. Exclude
-            // covered shots, which deliberately clear `clip` while keeping
-            // prior standalone takes archived in `clip_versions`.
+            // Older boards also left a sole finished clip unselected. Restrict
+            // this fallback strictly to legacy records: never auto-select
+            // covered shots, inactive takes (`waits_for_pick` / `take`), scene
+            // candidates (`covers`), composed clips, or media-edit revisions.
             const firstClip =
               merged.setupStage === "done" &&
               !s.clip &&
               !s.covered_by?.shot_id &&
               s.clip_versions?.length === 1 &&
-              s.clip_versions[0]?.asset_id
+              isLegacyUnselectedClip(s.clip_versions[0])
                 ? s.clip_versions[0]
                 : undefined;
             const restored: Shot = {
@@ -1972,21 +2110,32 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
     ),
 
   setShotClipEdits: (boardId, shotId, update) =>
-    set((state) =>
-      withBoard(
-        state,
+    set((state) => {
+      const board = state.boards[boardId];
+      if (!board) {
+        return state;
+      }
+      const target = board.shots.find((s) => s.id === shotId);
+      if (!target) {
+        return state;
+      }
+      const nextEdits = update(target.clip_edits ?? []);
+      const nextBoard = patchShot(board, shotId, { clip_edits: nextEdits });
+      if (nextBoard === board) {
+        return state;
+      }
+      const now = Date.now();
+      const history = pruneIncompatibleClipEditFuture(
+        state.history,
         boardId,
-        (b) => {
-          const target = b.shots.find((s) => s.id === shotId);
-          return target
-            ? patchShot(b, shotId, {
-                clip_edits: update(target.clip_edits ?? [])
-              })
-            : null;
-        },
-        false
-      )
-    ),
+        shotId,
+        nextEdits
+      );
+      return {
+        boards: { ...state.boards, [boardId]: { ...nextBoard, updatedAt: now } },
+        ...(history !== state.history && { history })
+      };
+    }),
 
   setShotTakeNotes: (boardId, shotId, update) =>
     set((state) =>
@@ -2012,13 +2161,17 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
         if (!target) {
           return b;
         }
+        const selected = withoutWaitsForPick(clip);
         // Preserve every take; the new render becomes the selected clip.
         const versions =
           target.clip_versions ?? (target.clip ? [target.clip] : []);
-        const exists = versions.some((v) => sameMediaRef(v, clip));
+        const exists = versions.some((v) => sameMediaRef(v, selected));
+        const nextVersions = exists
+          ? clearWaitsForPickInVersions(versions, selected)
+          : [...versions, selected];
         return patchShot(b, shotId, {
-          clip,
-          clip_versions: exists ? versions : [...versions, clip]
+          clip: selected,
+          clip_versions: nextVersions
         });
       })
     ),
@@ -2030,12 +2183,16 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
         if (!target) {
           return b;
         }
+        const selected = withoutWaitsForPick(clip);
         const versions =
           target.clip_versions ?? (target.clip ? [target.clip] : []);
-        const exists = versions.some((v) => sameMediaRef(v, clip));
+        const exists = versions.some((v) => sameMediaRef(v, selected));
+        const nextVersions = exists
+          ? clearWaitsForPickInVersions(versions, selected)
+          : [...versions, selected];
         return patchShot(b, shotId, {
-          clip,
-          clip_versions: exists ? versions : [...versions, clip],
+          clip: selected,
+          clip_versions: nextVersions,
           clip_edits: updateEdits(target.clip_edits ?? [])
         });
       })
@@ -2177,22 +2334,26 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
           const target = b.shots.find((s) => s.id === shotId);
           const versions =
             target?.clip_versions ?? (target?.clip ? [target.clip] : []);
-          const clip = versions[versionIndex];
-          if (!clip || !target) {
+          const rawClip = versions[versionIndex];
+          if (!rawClip || !target) {
             return null;
           }
+          const clip = withoutWaitsForPick(rawClip);
+          const hadWaitsForPick = Boolean(rawClip.waits_for_pick);
           if (
             target.clip &&
             sameMediaRef(clip, target.clip) &&
-            target.status === "rendered"
+            target.status === "rendered" &&
+            !target.clip.waits_for_pick &&
+            !hadWaitsForPick
           ) {
             return null;
           }
           // Before leaving an active legacy scene clip that lacks `covers`,
           // backfill its windows from live followers so switching back later
           // restores them cleanly.
-          let nextVersions = versions;
-          let migratedLegacy = false;
+          let nextVersions = clearWaitsForPickInVersions(versions, clip);
+          let versionsUpdated = nextVersions !== versions;
           if (
             target.clip &&
             !target.clip.covers &&
@@ -2200,14 +2361,14 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
           ) {
             const inferred = inferLegacyCovers(b.shots, target);
             if (inferred) {
-              nextVersions = versions.map((version) =>
+              nextVersions = nextVersions.map((version) =>
                 !version.covers &&
                 target.clip &&
                 sameMediaRef(version, target.clip)
                   ? { ...version, covers: inferred }
                   : version
               );
-              migratedLegacy = true;
+              versionsUpdated = true;
             }
           }
           // Resolve coverage from the clip itself, or from its base/origin
@@ -2228,7 +2389,7 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
                   : undefined;
 
           const ownerPatch: Partial<Shot> = { clip, status: "rendered" };
-          if (migratedLegacy) {
+          if (versionsUpdated) {
             ownerPatch.clip_versions = nextVersions;
           }
           if (target.covered_by) {

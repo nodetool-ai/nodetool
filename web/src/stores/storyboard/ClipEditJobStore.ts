@@ -14,6 +14,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import {
   awaitsClipEditRun,
   CLIP_EDIT_STOPPED,
+  clipEditIsCurrent,
   endedClipEditRun,
   landedClipEditRun,
   patchClipEdit,
@@ -33,6 +34,7 @@ import {
 import { watchGeneration } from "../../lib/websocket/generationWatch";
 import { trpcClient } from "../../trpc/client";
 import { getErrorMessage } from "../../utils/errorHandling";
+import isEqual from "../../utils/isEqual";
 import { isString } from "../../utils/typePredicates";
 import { useNotificationStore } from "../NotificationStore";
 import { useStoryboardStore } from "./StoryboardStore";
@@ -97,6 +99,27 @@ export const clearClipEditFrame = (editId: string): void => {
 const subscriptions = new Map<string, () => void>();
 /** Requests whose result is being written, so a second reply is ignored. */
 const settling = new Set<string>();
+/** Monotonic generation per edit bumped on frame cancel/skip/re-propose. */
+const frameCancelEpochs = new Map<string, number>();
+
+export const currentFrameCancelEpoch = (editId: string): number =>
+  frameCancelEpochs.get(editId) ?? 0;
+
+export const bumpFrameCancelEpoch = (editId: string): number => {
+  const next = (frameCancelEpochs.get(editId) ?? 0) + 1;
+  frameCancelEpochs.set(editId, next);
+  return next;
+};
+
+/** Whether two snapshots of an edit carry the same frame-proposal inputs. */
+export const sameFrameProposalInputs = (a: ClipEdit, b: ClipEdit): boolean =>
+  a.base_asset_id === b.base_asset_id &&
+  a.start_seconds === b.start_seconds &&
+  a.end_seconds === b.end_seconds &&
+  a.frame_seconds === b.frame_seconds &&
+  a.comment === b.comment &&
+  a.instruction === b.instruction &&
+  isEqual(a.marks, b.marks);
 
 const stopListening = (requestId: string): void => {
   subscriptions.get(requestId)?.();
@@ -122,6 +145,9 @@ export const cancelClipEditJobs = (
   step?: ClipEditJob["step"],
   runId?: string
 ): void => {
+  if (!step || step === "frame") {
+    bumpFrameCancelEpoch(editId);
+  }
   const ids = Object.values(useClipEditJobStore.getState().jobs)
     .filter((job) => job.editId === editId && (!step || job.step === step))
     .map((job) => job.requestId);
@@ -253,6 +279,13 @@ const reconcileJobEdit = (job: ClipEditJob): JobEditResolution => {
     return job.step === "frame" ? "discarded" : "unresolved";
   }
   if (job.step === "frame") {
+    if (
+      edit.status === "kept" ||
+      !clipEditIsCurrent(shot, edit) ||
+      (job.editSnapshot && !sameFrameProposalInputs(edit, job.editSnapshot))
+    ) {
+      return "discarded";
+    }
     return "ready";
   }
   if (awaitsClipEditRun(edit, job.requestId)) {
@@ -556,5 +589,6 @@ export const __resetClipEditJobsForTests = (): void => {
   }
   subscriptions.clear();
   settling.clear();
+  frameCancelEpochs.clear();
   useClipEditJobStore.setState({ jobs: {}, proposals: {}, frameErrors: {} });
 };

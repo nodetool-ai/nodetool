@@ -73,9 +73,11 @@ import {
   keepClipEdit,
   proposeClipEditFrame,
   runClipEdit,
+  skipClipEditFrame,
   stopClipEdit,
   writeClipEditInstruction
 } from "../clipEditActions";
+import { canRedo } from "../../documentHistory";
 
 const BOARD = "board-clip-edit";
 const SHOT = "shot-1";
@@ -784,4 +786,146 @@ it("keeps discard of a kept repair atomic across undo and redo (F19)", async () 
   expect(shot().clip?.asset_id).toBe("base");
   expect(shot().clip_edits).toEqual([]);
   expect(clipHoldsKeptEdits(shot().clip, shot().clip_edits ?? [])).toBe(true);
+});
+
+it("invalidates redo of a composed clip when its undone edit range is mutated (F19)", async () => {
+  // 1. Keep a ready edit creating composed video C.
+  const id = add(1, 3);
+  await ready(id, 0);
+  await keepClipEdit(target, id, 10);
+  expect(shot().clip?.asset_id).toBe("composed-1");
+  expect(edit(id)).toMatchObject({
+    start_seconds: 1,
+    end_seconds: 3,
+    status: "kept",
+    result_asset_id: "fitted-raw-0"
+  });
+
+  // 2. Undo the keep.
+  useStoryboardStore.getState().undo(BOARD);
+  expect(shot().clip?.asset_id).toBe("base");
+  expect(edit(id).status).toBe("ready");
+  expect(canRedo(useStoryboardStore.getState().history, BOARD)).toBe(true);
+
+  // 3. Mutate the edit's range (clearing its result).
+  changeClipEdit(target, id, { end_seconds: 5 });
+  expect(edit(id)).toMatchObject({
+    start_seconds: 1,
+    end_seconds: 5,
+    status: "open",
+    result_asset_id: null
+  });
+  expect(canRedo(useStoryboardStore.getState().history, BOARD)).toBe(false);
+
+  // 4. Redo must not restore composed clip C with a mismatched/unrendered kept edit.
+  useStoryboardStore.getState().redo(BOARD);
+  expect(shot().clip?.asset_id).toBe("base");
+  expect(edit(id)).toMatchObject({
+    start_seconds: 1,
+    end_seconds: 5,
+    status: "open",
+    result_asset_id: null
+  });
+  expect(clipHoldsKeptEdits(shot().clip, shot().clip_edits ?? [])).toBe(true);
+});
+
+it("invalidates redo when an undone edit's marks or comment change, while unrelated edits keep redo intact (F19)", async () => {
+  const first = add(1, 3);
+  await ready(first, 0);
+  await keepClipEdit(target, first, 10);
+
+  useStoryboardStore.getState().undo(BOARD);
+  expect(canRedo(useStoryboardStore.getState().history, BOARD)).toBe(true);
+
+  // Adding an unrelated edit does not invalidate redo.
+  const unrelated = add(6, 8);
+  expect(canRedo(useStoryboardStore.getState().history, BOARD)).toBe(true);
+
+  // Changing marks on the kept edit invalidates the redo checkpoint holding it.
+  changeClipEdit(target, first, {
+    marks: [{ kind: "note", x: 0.4, y: 0.4, text: "different mark" }]
+  });
+  expect(canRedo(useStoryboardStore.getState().history, BOARD)).toBe(false);
+
+  useStoryboardStore.getState().redo(BOARD);
+  expect(shot().clip?.asset_id).toBe("base");
+  expect(edit(first).status).toBe("ready");
+  expect(edit(unrelated).status).toBe("open");
+});
+
+it("aborts frame proposal without dispatching paid work when the edit is discarded or mutated during save flush (F30)", async () => {
+  let resolveFlush: (value: { ok: true; updatedAt: string }) => void = () => {};
+  const deferredFlush = jest.fn(
+    () =>
+      new Promise<{ ok: true; updatedAt: string }>((resolve) => {
+        resolveFlush = resolve;
+      })
+  );
+  registerStoryboardSaver(BOARD, deferredFlush);
+  try {
+    // (a) Edit discarded while flushStoryboardSave is in flight.
+    const discardedId = add(2, 4, "remove cup");
+    const discardPending = proposeClipEditFrame(target, discardedId, {
+      cleanFrameAssetId: "clean-1",
+      model: { id: "image-edit", provider: "fake" }
+    });
+    await discardClipEdit(target, discardedId, 10);
+    resolveFlush({ ok: true, updatedAt: "rev-1" });
+    await discardPending;
+
+    expect(sent()).toHaveLength(0);
+    expect(useClipEditJobStore.getState().jobs).toEqual({});
+
+    // (b) Edit mutated (comment/marks changed) while flushStoryboardSave is in flight.
+    const mutatedId = add(2, 4, "remove cup");
+    const mutatePending = proposeClipEditFrame(target, mutatedId, {
+      cleanFrameAssetId: "clean-2",
+      model: { id: "image-edit", provider: "fake" }
+    });
+    changeClipEdit(target, mutatedId, {
+      comment: "remove bottle instead",
+      marks: [{ kind: "note", x: 0.5, y: 0.5, text: "bottle" }]
+    });
+    resolveFlush({ ok: true, updatedAt: "rev-2" });
+    await mutatePending;
+
+    expect(sent()).toHaveLength(0);
+    expect(useClipEditJobStore.getState().jobs).toEqual({});
+
+    // (c) Edit instruction changed while flushStoryboardSave is in flight.
+    const instructionId = add(2, 4, "remove cup");
+    const instructionPending = proposeClipEditFrame(target, instructionId, {
+      cleanFrameAssetId: "clean-3",
+      model: { id: "image-edit", provider: "fake" }
+    });
+    useStoryboardStore
+      .getState()
+      .setShotClipEdits(BOARD, SHOT, (edits) =>
+        edits.map((e) =>
+          e.id === instructionId
+            ? { ...e, instruction: "updated instruction" }
+            : e
+        )
+      );
+    resolveFlush({ ok: true, updatedAt: "rev-3" });
+    await instructionPending;
+
+    expect(sent()).toHaveLength(0);
+    expect(useClipEditJobStore.getState().jobs).toEqual({});
+
+    // (d) Frame skipped while flushStoryboardSave is in flight.
+    const skippedId = add(2, 4, "remove cup");
+    const skipPending = proposeClipEditFrame(target, skippedId, {
+      cleanFrameAssetId: "clean-4",
+      model: { id: "image-edit", provider: "fake" }
+    });
+    skipClipEditFrame(target, skippedId);
+    resolveFlush({ ok: true, updatedAt: "rev-4" });
+    await skipPending;
+
+    expect(sent()).toHaveLength(0);
+    expect(useClipEditJobStore.getState().jobs).toEqual({});
+  } finally {
+    registerStoryboardSaver(BOARD, null);
+  }
 });

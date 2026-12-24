@@ -212,6 +212,110 @@ describe("pickTake", () => {
       { shotId: "next", assetId: "t2" }
     ]);
   });
+
+  it("passes sourceWindow: null when picking a standalone take with unknown duration after a bounded scene clip (F21)", async () => {
+    const store = useStoryboardStore.getState();
+    store.appendShotClipVersion(BOARD, "own", {
+      type: "video",
+      uri: "asset://solo-no-duration",
+      asset_id: "solo-no-duration",
+      waits_for_pick: true
+    });
+
+    await pickTake(target, "solo-no-duration");
+
+    expect(shots()[0].clip?.asset_id).toBe("solo-no-duration");
+    expect(shots()[0].clip?.waits_for_pick).toBeUndefined();
+    expect(shots()[1].covered_by).toBeNull();
+    expect(syncShotClipToTimeline).toHaveBeenCalledTimes(1);
+    expect(syncShotClipToTimeline).toHaveBeenCalledWith(
+      BOARD,
+      "own",
+      "solo-no-duration",
+      { sourceWindow: null }
+    );
+  });
+
+  it("does not abort scene follower sync when picking a take on an unrelated shot (F28)", async () => {
+    const store = useStoryboardStore.getState();
+    store.upsertShot(BOARD, {
+      type: "shot",
+      id: "s5",
+      index: 2,
+      action: "unrelated shot",
+      status: "rendered",
+      clip: { type: "video", uri: "asset://s5-old", asset_id: "s5-old", duration: 4 },
+      clip_versions: [
+        { type: "video", uri: "asset://s5-old", asset_id: "s5-old", duration: 4 },
+        { type: "video", uri: "asset://s5-new", asset_id: "s5-new", duration: 4 }
+      ]
+    });
+
+    const syncMock = syncShotClipToTimeline as jest.Mock;
+    let releaseFirstOwner: () => void = () => {};
+    const synced: Array<{ shotId: string; assetId: string }> = [];
+    syncMock.mockImplementation(
+      (_boardId: string, shotId: string, assetId: string) => {
+        synced.push({ shotId, assetId });
+        if (synced.length === 1) {
+          return new Promise<boolean>((resolve) => {
+            releaseFirstOwner = () => resolve(true);
+          });
+        }
+        return Promise.resolve(true);
+      }
+    );
+
+    const pickScene = pickTake(target, "t2");
+    // While "own" sync for scene [own, next] is pending, pick a take on unrelated "s5".
+    const pickUnrelated = pickTake({ boardId: BOARD, shotId: "s5" }, "s5-new");
+    releaseFirstOwner();
+    await Promise.all([pickScene, pickUnrelated]);
+
+    expect(synced).toEqual([
+      { shotId: "own", assetId: "t2" },
+      { shotId: "next", assetId: "t2" },
+      { shotId: "s5", assetId: "s5-new" }
+    ]);
+  });
+
+  it("supersedes a follower shot when a newer pick directly targets that follower while its owner sync is pending (F28)", async () => {
+    const store = useStoryboardStore.getState();
+    store.appendShotClipVersion(BOARD, "next", {
+      type: "video",
+      uri: "asset://next-solo",
+      asset_id: "next-solo",
+      duration: 5
+    });
+
+    const syncMock = syncShotClipToTimeline as jest.Mock;
+    let releaseFirstOwner: () => void = () => {};
+    const synced: Array<{ shotId: string; assetId: string }> = [];
+    syncMock.mockImplementation(
+      (_boardId: string, shotId: string, assetId: string) => {
+        synced.push({ shotId, assetId });
+        if (synced.length === 1) {
+          return new Promise<boolean>((resolve) => {
+            releaseFirstOwner = () => resolve(true);
+          });
+        }
+        return Promise.resolve(true);
+      }
+    );
+
+    const pickScene = pickTake(target, "t2");
+    const pickFollowerOwn = pickTake(
+      { boardId: BOARD, shotId: "next" },
+      "next-solo"
+    );
+    releaseFirstOwner();
+    await Promise.all([pickScene, pickFollowerOwn]);
+
+    expect(synced).toEqual([
+      { shotId: "own", assetId: "t2" },
+      { shotId: "next", assetId: "next-solo" }
+    ]);
+  });
 });
 
 describe("writeTakeDirection", () => {

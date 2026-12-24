@@ -28,7 +28,7 @@ import {
 } from "@nodetool-ai/protocol/api-schemas";
 
 export interface SyncShotClipOptions {
-  sourceWindow?: RetargetShotSourceWindow;
+  sourceWindow?: RetargetShotSourceWindow | null;
 }
 
 /**
@@ -60,7 +60,7 @@ export function invalidateTimelineGetQuery(id: string): void {
 function sourceWindowFromResolved(
   shot: Shot,
   source: ShotSource
-): RetargetShotSourceWindow | undefined {
+): RetargetShotSourceWindow | null | undefined {
   if (source.windowMs !== null) {
     if (source.availableMs !== null && source.availableMs > 0) {
       return {
@@ -88,7 +88,13 @@ function sourceWindowFromResolved(
       endSeconds: (source.inPointMs + source.availableMs) / 1000
     };
   }
-  return undefined;
+  // Standalone clip with no known duration: explicitly clear any stale bounded
+  // window left from an earlier scene or coverage clip.
+  return source.sourceShotId === shot.id &&
+    source.windowMs === null &&
+    source.inPointMs === 0
+    ? null
+    : undefined;
 }
 
 /**
@@ -100,12 +106,12 @@ function selectedShotTarget(
   boardId: string,
   shotId: string,
   fallbackAssetId: string,
-  fallbackWindow?: RetargetShotSourceWindow
-): { assetId: string; sourceWindow?: RetargetShotSourceWindow } | null {
+  fallbackWindow?: RetargetShotSourceWindow | null
+): { assetId: string; sourceWindow?: RetargetShotSourceWindow | null } | null {
   const shots = useStoryboardStore.getState().getBoard(boardId)?.shots;
   const shot = shots?.find((candidate) => candidate.id === shotId);
   if (!shots || !shot) {
-    return fallbackWindow
+    return fallbackWindow !== undefined
       ? { assetId: fallbackAssetId, sourceWindow: fallbackWindow }
       : { assetId: fallbackAssetId };
   }
@@ -113,11 +119,15 @@ function selectedShotTarget(
   if (!source) {
     return null;
   }
-  const resolvedWindow =
-    sourceWindowFromResolved(shot, source) ??
-    (source.assetId === fallbackAssetId ? fallbackWindow : undefined);
-  return resolvedWindow
-    ? { assetId: source.assetId, sourceWindow: resolvedWindow }
+  const resolvedWindow = sourceWindowFromResolved(shot, source);
+  const sourceWindow =
+    resolvedWindow !== undefined
+      ? resolvedWindow
+      : source.assetId === fallbackAssetId
+        ? fallbackWindow
+        : undefined;
+  return sourceWindow !== undefined
+    ? { assetId: source.assetId, sourceWindow }
     : { assetId: source.assetId };
 }
 
@@ -172,13 +182,13 @@ export async function syncShotClipToTimeline(
           boardId: string;
           shotId: string;
           assetId: string;
-          sourceWindow?: RetargetShotSourceWindow;
+          sourceWindow?: RetargetShotSourceWindow | null;
         } = {
           boardId,
           shotId,
           assetId: freshTarget.assetId
         };
-        if (freshTarget.sourceWindow) {
+        if (freshTarget.sourceWindow !== undefined) {
           retargetInput.sourceWindow = freshTarget.sourceWindow;
         }
         const next = retargetShotSourceClips(clips, retargetInput);

@@ -1322,12 +1322,24 @@ const settleShotAsset = (
     if (context.take) {
       candidate.take = context.take;
     }
-    const batchHasTake = storyboard
+    const existingShot = storyboard
       .getBoard(context.boardId)
-      ?.shots.find((item) => item.id === context.shotId)
-      ?.clip_versions?.some(
+      ?.shots.find((item) => item.id === context.shotId);
+    const batchHasTake =
+      existingShot?.clip_versions?.some(
         (version) => "batchId" in version && version.batchId === candidate.batchId
       ) ?? false;
+    // A new render's first finished take becomes the shot's clip. Further
+    // variations from the same batch remain takes until the creator chooses,
+    // and a render requested as a new take always stays inactive until picked
+    // (T5), even when the existing clip disappeared while rendering.
+    const shouldSelect =
+      Boolean(candidate.asset_id) &&
+      !context.take &&
+      (!existingShot?.clip || !batchHasTake);
+    if (!shouldSelect) {
+      candidate.waits_for_pick = true;
+    }
     storyboard.appendShotClipVersion(
       context.boardId,
       context.shotId,
@@ -1337,14 +1349,6 @@ const settleShotAsset = (
       .getBoard(context.boardId)
       ?.shots.find((item) => item.id === context.shotId);
     if (!shot) return;
-    // A new render's first finished take becomes the shot's clip. Further
-    // variations from the same batch remain takes until the creator chooses,
-    // and a render requested as a new take always stays inactive until picked
-    // (T5), even when the existing clip disappeared while rendering.
-    const shouldSelect =
-      Boolean(candidate.asset_id) &&
-      !context.take &&
-      (!shot.clip || !batchHasTake);
     if (shouldSelect && candidate.asset_id) {
       storyboard.setShotClip(context.boardId, context.shotId, candidate);
       void syncShotClipToTimeline(
@@ -1388,7 +1392,8 @@ const settleShotAsset = (
       mediaEdit: mediaEditTakeMetadata(
         context.mediaEdit,
         requestId ?? context.mediaEdit.sourceContext.clipId
-      )
+      ),
+      waits_for_pick: true
     };
     const shot = storyboard
       .getBoard(context.boardId)
@@ -1449,6 +1454,7 @@ const settleShotAsset = (
   }
   if (context.take) {
     clip.take = context.take;
+    clip.waits_for_pick = true;
   }
   storyboard.appendShotClipVersion(context.boardId, context.shotId, clip);
   const shot = storyboard

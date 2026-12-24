@@ -8,6 +8,7 @@
  */
 
 import type {
+  ClipEdit,
   ClipVersion,
   Entity,
   ImageRef,
@@ -1651,6 +1652,281 @@ describe("loadBoard covered shot sole-clip guard (F26)", () => {
         inPointMs: 4000,
         availableMs: 5000
       }
+    );
+  });
+});
+
+describe("loadBoard legacy sole-clip fallback guard and waits_for_pick (F9)", () => {
+  const reloadShot = (shot: Shot): Shot | undefined => {
+    const store = useStoryboardStore.getState();
+    store.removeBoard(BOARD);
+    store.loadBoard(BOARD, {
+      screenplay: null,
+      shots: [shot],
+      title: "Board",
+      brief: "",
+      style: "",
+      entityIds: [],
+      aspectRatio: "16:9",
+      setupStage: "done",
+      genre: "",
+      directorModel: null,
+      imageModel: null,
+      videoModel: null,
+      activeShotId: null,
+      timelineId: null
+    });
+    return useStoryboardStore
+      .getState()
+      .getBoard(BOARD)
+      ?.shots.find((candidate) => candidate.id === shot.id);
+  };
+
+  it("never auto-selects a sole inactive take, scene candidate, composed clip, or waits_for_pick clip on reload", () => {
+    const inactiveTake = reloadShot({
+      type: "shot",
+      id: "shot-take",
+      index: 0,
+      action: "a",
+      status: "keyframe_ready",
+      keyframe: image(1),
+      clip: null,
+      clip_versions: [
+        {
+          type: "video",
+          uri: "asset://take-2",
+          asset_id: "take-2",
+          take: {
+            id: "t2",
+            from_asset_id: "take-1",
+            note_ids: [],
+            direction: "slower"
+          },
+          waits_for_pick: true
+        }
+      ]
+    });
+    expect(inactiveTake?.clip ?? null).toBeNull();
+    expect(inactiveTake?.status).toBe("keyframe_ready");
+
+    const takeWithoutFlag = reloadShot({
+      type: "shot",
+      id: "shot-take-meta",
+      index: 0,
+      action: "a",
+      status: "keyframe_ready",
+      keyframe: image(1),
+      clip: null,
+      clip_versions: [
+        {
+          type: "video",
+          uri: "asset://take-legacy-meta",
+          asset_id: "take-legacy-meta",
+          take: {
+            id: "t3",
+            from_asset_id: "take-1",
+            note_ids: [],
+            direction: "tighter"
+          }
+        }
+      ]
+    });
+    expect(takeWithoutFlag?.clip ?? null).toBeNull();
+    expect(takeWithoutFlag?.status).toBe("keyframe_ready");
+
+    const staleSceneCandidate = reloadShot({
+      type: "shot",
+      id: "shot-scene",
+      index: 0,
+      action: "a",
+      status: "keyframe_ready",
+      keyframe: image(1),
+      clip: null,
+      clip_versions: [
+        {
+          type: "video",
+          uri: "asset://scene-stale",
+          asset_id: "scene-stale",
+          covers: [
+            { shot_id: "shot-scene", start_seconds: 0, end_seconds: 4 },
+            { shot_id: "shot-next", start_seconds: 4, end_seconds: 8 }
+          ],
+          waits_for_pick: true
+        }
+      ]
+    });
+    expect(staleSceneCandidate?.clip ?? null).toBeNull();
+    expect(staleSceneCandidate?.status).toBe("keyframe_ready");
+
+    const composedCandidate = reloadShot({
+      type: "shot",
+      id: "shot-composed",
+      index: 0,
+      action: "a",
+      status: "keyframe_ready",
+      keyframe: image(1),
+      clip: null,
+      clip_versions: [
+        {
+          type: "video",
+          uri: "asset://composed-1",
+          asset_id: "composed-1",
+          composed_from: { base_asset_id: "base-1", edit_ids: ["e1"] }
+        }
+      ]
+    });
+    expect(composedCandidate?.clip ?? null).toBeNull();
+    expect(composedCandidate?.status).toBe("keyframe_ready");
+
+    const explicitWaitFlag = reloadShot({
+      type: "shot",
+      id: "shot-wait",
+      index: 0,
+      action: "a",
+      status: "planned",
+      clip: null,
+      clip_versions: [
+        {
+          type: "video",
+          uri: "asset://waiting-1",
+          asset_id: "waiting-1",
+          waits_for_pick: true
+        }
+      ]
+    });
+    expect(explicitWaitFlag?.clip ?? null).toBeNull();
+    expect(explicitWaitFlag?.status).toBe("planned");
+  });
+
+  it("still restores a genuine legacy sole clip with no take/covers/composed_from/waits_for_pick metadata", () => {
+    const restored = reloadShot({
+      type: "shot",
+      id: "shot-legacy",
+      index: 0,
+      action: "a",
+      status: "keyframe_ready",
+      keyframe: image(1),
+      clip: null,
+      clip_versions: [video(1)]
+    });
+    expect(restored?.clip?.asset_id).toBe("vid-1");
+    expect(restored?.status).toBe("rendered");
+  });
+
+  it("strips waits_for_pick when a clip is explicitly selected via acceptClipVersion or setShotClip", () => {
+    const store = useStoryboardStore.getState();
+    const waitingTake: ClipVersion = {
+      type: "video",
+      uri: "asset://waiting-take",
+      asset_id: "waiting-take",
+      waits_for_pick: true
+    };
+    store.ensureBoard(BOARD);
+    store.upsertShot(BOARD, {
+      type: "shot",
+      id: SHOT,
+      index: 0,
+      action: "test",
+      status: "keyframe_ready",
+      clip: null,
+      clip_versions: [waitingTake]
+    });
+
+    store.acceptClipVersion(BOARD, SHOT, 0);
+    expect(getShot()?.clip?.asset_id).toBe("waiting-take");
+    expect(getShot()?.clip?.waits_for_pick).toBeUndefined();
+    expect(getShot()?.clip_versions?.[0]?.waits_for_pick).toBeUndefined();
+
+    const waitingDirect: ClipVersion = {
+      type: "video",
+      uri: "asset://waiting-direct",
+      asset_id: "waiting-direct",
+      waits_for_pick: true
+    };
+    store.setShotClip(BOARD, SHOT, waitingDirect);
+    expect(getShot()?.clip?.asset_id).toBe("waiting-direct");
+    expect(getShot()?.clip?.waits_for_pick).toBeUndefined();
+    expect(
+      getShot()?.clip_versions?.find((v) => v.asset_id === "waiting-direct")
+        ?.waits_for_pick
+    ).toBeUndefined();
+  });
+});
+
+describe("withLiveTransient clip_edits reconciliation defense-in-depth (F19)", () => {
+  it("prefers the snapshot edit over a diverged live edit while preserving unrelated live edits", () => {
+    const store = useStoryboardStore.getState();
+    const keptEdit: ClipEdit = {
+      id: "edit-1",
+      base_asset_id: "base",
+      start_seconds: 1,
+      end_seconds: 3,
+      frame_seconds: 1.5,
+      comment: "remove cup",
+      marks: [],
+      status: "kept",
+      result_asset_id: "res-1",
+      created_by: "user"
+    };
+    const composedClip: ClipVersion = {
+      type: "video",
+      uri: "asset://composed-1",
+      asset_id: "composed-1",
+      duration: 10,
+      composed_from: { base_asset_id: "base", edit_ids: ["edit-1"] }
+    };
+    const baseClip: ClipVersion = {
+      type: "video",
+      uri: "asset://base",
+      asset_id: "base",
+      duration: 10
+    };
+    store.ensureBoard(BOARD);
+    store.upsertShot(BOARD, {
+      type: "shot",
+      id: SHOT,
+      index: 0,
+      action: "scene",
+      status: "rendered",
+      clip: composedClip,
+      clip_versions: [baseClip, composedClip],
+      clip_edits: [keptEdit]
+    });
+    // Tracked change pushes the composed clip checkpoint onto `past`.
+    store.setShotClip(BOARD, SHOT, baseClip);
+    // Simulate edit-1 diverging in live state (changed range, cleared result)
+    // alongside a brand-new unrelated live edit-2.
+    const unrelatedEdit: ClipEdit = {
+      id: "edit-2",
+      base_asset_id: "base",
+      start_seconds: 6,
+      end_seconds: 8,
+      frame_seconds: 6.5,
+      comment: "fix shadow",
+      marks: [],
+      status: "ready",
+      result_asset_id: "res-2",
+      created_by: "user"
+    };
+    store.setShotClipEdits(BOARD, SHOT, () => [
+      {
+        ...keptEdit,
+        end_seconds: 5,
+        status: "open",
+        result_asset_id: null
+      },
+      unrelatedEdit
+    ]);
+
+    store.undo(BOARD);
+
+    const restored = getShot();
+    expect(restored?.clip?.asset_id).toBe("composed-1");
+    expect(restored?.clip_edits?.find((e) => e.id === "edit-1")).toEqual(
+      keptEdit
+    );
+    expect(restored?.clip_edits?.find((e) => e.id === "edit-2")).toEqual(
+      unrelatedEdit
     );
   });
 });

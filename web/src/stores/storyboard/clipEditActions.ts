@@ -46,9 +46,12 @@ import useGlobalChatStore from "../GlobalChatStore";
 import { useStoryboardStore } from "./StoryboardStore";
 import { syncShotClipToTimeline } from "./timelineSync";
 import {
+  bumpFrameCancelEpoch,
   cancelClipEditJobs,
   clearClipEditFrame,
+  currentFrameCancelEpoch,
   fitClipEditRun,
+  sameFrameProposalInputs,
   startClipEditJob,
   useClipEditJobStore
 } from "./ClipEditJobStore";
@@ -244,10 +247,35 @@ export const proposeClipEditFrame = async (
   const shot = shotOf(target);
   assertProductionGenerationAllowed(shot.production, "image_to_image");
   const edit = editOf(target, editId);
-  const board = useStoryboardStore.getState().getBoard(target.boardId);
+  if (edit.status === "kept" || !clipEditIsCurrent(shot, edit)) {
+    return;
+  }
+  const proposalEpoch = bumpFrameCancelEpoch(editId);
   const saved = await flushStoryboardSave(target.boardId);
   if (!saved.ok) {
     throw new Error(saved.error || "Could not save storyboard before rendering.");
+  }
+  // Re-verify against live state after the async save flush so an edit
+  // discarded, skipped, superseded, or mutated while saving never dispatches
+  // paid frame generation.
+  if (currentFrameCancelEpoch(editId) !== proposalEpoch) {
+    return;
+  }
+  const liveBoard = useStoryboardStore.getState().getBoard(target.boardId);
+  const liveShot = liveBoard?.shots.find(
+    (candidate) => candidate.id === target.shotId
+  );
+  const liveEdit = liveShot?.clip_edits?.find(
+    (candidate) => candidate.id === editId
+  );
+  if (
+    !liveShot ||
+    !liveEdit ||
+    liveEdit.status === "kept" ||
+    !clipEditIsCurrent(liveShot, liveEdit) ||
+    !sameFrameProposalInputs(liveEdit, edit)
+  ) {
+    return;
   }
   await startClipEditJob(
     {
@@ -256,16 +284,16 @@ export const proposeClipEditFrame = async (
       shotId: target.shotId,
       editId,
       step: "frame",
-      editSnapshot: edit,
+      editSnapshot: liveEdit,
       boardSaved: saved.updatedAt !== null
     },
     {
       mode: "image_edit",
       provider: input.model.provider,
       model: input.model.id,
-      prompt: clipEditPrompt(edit),
+      prompt: clipEditPrompt(liveEdit),
       source_asset_id: input.cleanFrameAssetId,
-      aspect_ratio: board?.aspectRatio ?? "16:9",
+      aspect_ratio: liveBoard?.aspectRatio ?? "16:9",
       variations: 1
     }
   );

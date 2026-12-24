@@ -569,6 +569,79 @@ describe("syncShotClipToTimeline", () => {
 
     expect(currentClips[0].currentAssetId).toBe("take-B");
   });
+
+  it("clears obsolete bounded scene trims when syncing a standalone take with unknown duration (F21)", async () => {
+    seedBoard("tl-1");
+    const store = useStoryboardStore.getState();
+    store.upsertShot("board-1", {
+      type: "shot",
+      id: "follower",
+      index: 1,
+      action: "former follower now standalone",
+      status: "rendered",
+      covered_by: null,
+      clip: {
+        type: "video",
+        uri: "asset://solo-no-duration",
+        asset_id: "solo-no-duration"
+      }
+    });
+    let currentClips: TimelineClip[] = [
+      shotClip({
+        id: "follower-v",
+        storyboardShotId: "follower",
+        currentAssetId: "scene-take-1",
+        inPointMs: 5000,
+        outPointMs: 10000,
+        startMs: 5000,
+        durationMs: 5000
+      }),
+      shotClip({
+        id: "follower-a",
+        mediaType: "audio",
+        storyboardElementId: "$source-audio",
+        storyboardShotId: "follower",
+        currentAssetId: "scene-take-1",
+        inPointMs: 5000,
+        outPointMs: 10000,
+        startMs: 5000,
+        durationMs: 5000
+      })
+    ];
+    getQuery.mockImplementation(async () => ({
+      id: "tl-1",
+      updatedAt: "rev-1",
+      tracks: [track],
+      clips: currentClips,
+      markers: []
+    }));
+    updateMutate.mockImplementation(
+      async (input: { document: { clips: TimelineClip[] } }) => {
+        currentClips = input.document.clips;
+        return {};
+      }
+    );
+
+    expect(
+      await syncShotClipToTimeline(
+        "board-1",
+        "follower",
+        "solo-no-duration",
+        { sourceWindow: null }
+      )
+    ).toBe(true);
+
+    expect(currentClips[0]).toMatchObject({
+      currentAssetId: "solo-no-duration",
+      inPointMs: 0
+    });
+    expect(currentClips[0].outPointMs).toBeUndefined();
+    expect(currentClips[1]).toMatchObject({
+      currentAssetId: "solo-no-duration",
+      inPointMs: 0
+    });
+    expect(currentClips[1].outPointMs).toBeUndefined();
+  });
 });
 
 // ── Joint assembly: both back-sync paths against one sequence ────────────────

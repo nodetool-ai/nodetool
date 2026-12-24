@@ -369,13 +369,31 @@ describe("a new take of a clip", () => {
     expect(owner().clip_versions?.map((version) => version.asset_id)).toEqual([
       "clip-2"
     ]);
-    expect(owner().clip_versions?.[0]).toMatchObject({ take, covers: steps });
+    expect(owner().clip_versions?.[0]).toMatchObject({
+      take,
+      covers: steps,
+      waits_for_pick: true
+    });
     const follower = useStoryboardStore
       .getState()
       .getBoard(BOARD)
       ?.shots.find((shot) => shot.id === "next");
     expect(follower?.covered_by ?? null).toBeNull();
     expect(syncShotClipToTimeline).not.toHaveBeenCalled();
+
+    // Reloading the saved board must keep the inactive take unselected.
+    const boardBeforeReload = useStoryboardStore.getState().getBoard(BOARD);
+    if (!boardBeforeReload) {
+      throw new Error("Expected board before reload.");
+    }
+    const { id: _id, updatedAt: _updatedAt, ...reloaded } = structuredClone(
+      boardBeforeReload
+    );
+    useStoryboardStore.getState().removeBoard(BOARD);
+    useStoryboardStore.getState().loadBoard(BOARD, reloaded);
+    expect(owner().clip ?? null).toBeNull();
+    expect(owner().status).toBe("keyframe_ready");
+    expect(owner().clip_versions?.[0]?.waits_for_pick).toBe(true);
   });
 
   it("keeps a new take inactive when the owner became covered while rendering (F9)", () => {
@@ -477,6 +495,7 @@ describe("a new take of a clip", () => {
       "clip-prod-take"
     ]);
     expect(landed?.clip_versions?.[0]?.take).toEqual(take);
+    expect(landed?.clip_versions?.[0]?.waits_for_pick).toBe(true);
     expect(syncShotClipToTimeline).not.toHaveBeenCalled();
   });
 });

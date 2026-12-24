@@ -103,13 +103,16 @@ export const changeTakeNote = (
 export const removeTakeNote = (target: TakeTarget, noteId: string): void =>
   writeNotes(target, (notes) => notes.filter((note) => note.id !== noteId));
 
-const pickGenerations = new Map<string, number>();
+const pickShotGenerations = new Map<string, number>();
 const pickQueues = new Map<string, Promise<unknown>>();
+
+const shotGenKey = (boardId: string, shotId: string): string =>
+  `${boardId}:${shotId}`;
 
 const windowForShot = (
   shot: Shot,
   source: ShotSource | null
-): RetargetShotSourceWindow | undefined => {
+): RetargetShotSourceWindow | null | undefined => {
   if (!source) {
     return undefined;
   }
@@ -138,14 +141,21 @@ const windowForShot = (
       endSeconds: (source.inPointMs + source.availableMs) / 1000
     };
   }
-  return undefined;
+  // Standalone clip with no known duration: explicitly clear any obsolete
+  // scene-clip window left on the timeline clip.
+  return source.sourceShotId === shot.id &&
+    source.windowMs === null &&
+    source.inPointMs === 0
+    ? null
+    : undefined;
 };
 
 /**
  * Put a take into the film: it becomes the shot's clip, and the timeline clips
- * of every shot that plays from it follow. Serialized per board with a
- * monotonic selection generation so rapid picks never commit a stale take onto
- * the timeline.
+ * of every shot that plays from it follow. Timeline writes stay serialized per
+ * board while superseding generations are tracked per affected shot, so rapid
+ * picks on overlapping shots supersede cleanly without cancelling unrelated
+ * shots' follower syncs.
  */
 export const pickTake = async (
   { boardId, shotId }: TakeTarget,
@@ -157,26 +167,46 @@ export const pickTake = async (
   if (index < 0) {
     throw new Error("This take no longer exists.");
   }
+  const previousFollowerIds = shotsOf(boardId)
+    .filter((shot) => shot.covered_by?.shot_id === shotId)
+    .map((shot) => shot.id);
   useStoryboardStore.getState().acceptClipVersion(boardId, shotId, index);
-  const generation = (pickGenerations.get(boardId) ?? 0) + 1;
-  pickGenerations.set(boardId, generation);
+  const playingShotIds = shotsOf(boardId)
+    .filter((shot) => shot.id === shotId || shot.covered_by?.shot_id === shotId)
+    .map((shot) => shot.id);
+  const affectedShotIds = new Set<string>([
+    shotId,
+    ...previousFollowerIds,
+    ...playingShotIds
+  ]);
+  const expectedGenerations = new Map<string, number>();
+  for (const affectedId of affectedShotIds) {
+    const key = shotGenKey(boardId, affectedId);
+    const nextGen = (pickShotGenerations.get(key) ?? 0) + 1;
+    pickShotGenerations.set(key, nextGen);
+    expectedGenerations.set(affectedId, nextGen);
+  }
 
   const run = async (): Promise<void> => {
-    if (pickGenerations.get(boardId) !== generation) {
-      return;
-    }
-    const shots = shotsOf(boardId);
-    const playing = shots.filter(
-      (shot) => shot.id === shotId || shot.covered_by?.shot_id === shotId
-    );
-    const sources = shotSources(shots);
     // One after the other: each one reads and writes the same timeline.
-    for (const shot of playing) {
-      if (pickGenerations.get(boardId) !== generation) {
-        return;
+    for (const targetShotId of playingShotIds) {
+      if (
+        pickShotGenerations.get(shotGenKey(boardId, targetShotId)) !==
+        expectedGenerations.get(targetShotId)
+      ) {
+        continue;
       }
+      const shots = shotsOf(boardId);
+      const shot = shots.find((candidate) => candidate.id === targetShotId);
+      if (
+        !shot ||
+        (shot.id !== shotId && shot.covered_by?.shot_id !== shotId)
+      ) {
+        continue;
+      }
+      const sources = shotSources(shots);
       const sourceWindow = windowForShot(shot, sources.get(shot.id) ?? null);
-      if (sourceWindow) {
+      if (sourceWindow !== undefined) {
         await syncShotClipToTimeline(boardId, shot.id, takeAssetId, {
           sourceWindow
         });

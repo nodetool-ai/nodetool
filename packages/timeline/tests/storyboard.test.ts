@@ -1090,4 +1090,93 @@ describe("retargetShotSourceClips", () => {
       outPointMs: 10000
     });
   });
+
+  it("clears bounded source trims on video and audio clips when sourceWindow is null (F21)", () => {
+    const clips = [
+      stamped({
+        id: "v",
+        mediaType: "video",
+        currentAssetId: "scene-1",
+        inPointMs: 5000,
+        outPointMs: 10000
+      }),
+      stamped({
+        id: "a",
+        mediaType: "audio",
+        storyboardElementId: "$source-audio",
+        currentAssetId: "scene-1",
+        inPointMs: 5000,
+        outPointMs: 10000
+      })
+    ];
+
+    const next = retargetShotSourceClips(clips, {
+      boardId: "b1",
+      shotId: "s1",
+      assetId: "solo-unknown-duration",
+      sourceWindow: null
+    });
+
+    expect(next).not.toBe(clips);
+    expect(next[0]).toMatchObject({
+      currentAssetId: "solo-unknown-duration",
+      inPointMs: 0,
+      status: "generated"
+    });
+    expect(next[0].outPointMs).toBeUndefined();
+    expect("outPointMs" in next[0]).toBe(false);
+    expect(next[1]).toMatchObject({
+      currentAssetId: "solo-unknown-duration",
+      inPointMs: 0,
+      status: "generated"
+    });
+    expect(next[1].outPointMs).toBeUndefined();
+    expect("outPointMs" in next[1]).toBe(false);
+
+    // Repeating sourceWindow: null on the already-cleared clips is a no-op.
+    const repeat = retargetShotSourceClips(next, {
+      boardId: "b1",
+      shotId: "s1",
+      assetId: "solo-unknown-duration",
+      sourceWindow: null
+    });
+    expect(repeat).toBe(next);
+  });
+
+  it("clears an owner-head outPointMs when sourceWindow is null while leaving undefined sourceWindow untouched (F21)", () => {
+    const clips = [
+      stamped({
+        id: "v",
+        mediaType: "video",
+        currentAssetId: "scene-1",
+        inPointMs: 0,
+        outPointMs: 4000
+      })
+    ];
+
+    // Omitting sourceWindow preserves existing trim points.
+    const unchangedTrim = retargetShotSourceClips(clips, {
+      boardId: "b1",
+      shotId: "s1",
+      assetId: "other-asset"
+    });
+    expect(unchangedTrim[0]).toMatchObject({
+      currentAssetId: "other-asset",
+      inPointMs: 0,
+      outPointMs: 4000
+    });
+
+    // Explicitly passing null clears the obsolete outPointMs bound.
+    const cleared = retargetShotSourceClips(clips, {
+      boardId: "b1",
+      shotId: "s1",
+      assetId: "solo-unknown-duration",
+      sourceWindow: null
+    });
+    expect(cleared[0]).toMatchObject({
+      currentAssetId: "solo-unknown-duration",
+      inPointMs: 0
+    });
+    expect(cleared[0].outPointMs).toBeUndefined();
+  });
 });
