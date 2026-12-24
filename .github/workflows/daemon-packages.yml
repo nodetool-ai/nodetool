@@ -154,6 +154,7 @@ jobs:
       - name: Build, bundle and verify the daemon family
         env:
           TARGET: ${{ matrix.target }}
+          NT_MACOS_MAX_MINOS: ${{ runner.os == 'macOS' && '11.0' || '' }}
         run: node scripts/release/stage-native-service.mjs --service daemon --arch "${TARGET#*-}" --verify --out "$PWD/.daemon-bundles/nodetool-daemon-$TARGET"
 
       - name: Write the third-party notices

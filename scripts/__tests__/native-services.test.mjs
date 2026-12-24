@@ -790,6 +790,15 @@ describe("native services npm platform packages (O2)", () => {
     expect(publishWorkflow).toContain("ffmpeg-source-");
     expect(publishWorkflow).toContain("--latest=false");
 
+    // Invoke `aqt` executable explicitly so pipx uv backend does not look for `aqtinstall`
+    expect(workflow).toContain("pipx run --spec aqtinstall==3.3.0 aqt install-qt linux desktop");
+    expect(workflow).toContain("pipx run --spec aqtinstall==3.3.0 aqt install-qt mac desktop");
+    expect(workflow).not.toContain("pipx run aqtinstall==");
+
+    // OPUS-7: daemon-packages.yml enforces macOS 11.0 minimum-version verification
+    const daemonWorkflow = readFileSync(join(REPO, ".github/workflows/daemon-packages.yml"), "utf8");
+    expect(daemonWorkflow).toMatch(/NT_MACOS_MAX_MINOS:\s*\$\{\{\s*runner\.os == 'macOS' && '11\.0' \|\| ''\s*\}\}/);
+
     // CB2-18 broken LICENSE.md link fixed to LICENSE.txt
     expect(archDoc).not.toContain("(../../LICENSE.md)");
     expect(archDoc).toContain("[`LICENSE.txt`](../../LICENSE.txt)");
