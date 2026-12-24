@@ -1574,6 +1574,15 @@
                 },
                 {
                   "package_name": "nodetool",
+                  "env_var": "STUDIOROUTER_API_KEY",
+                  "group": "Studio Router",
+                  "description": "Studio Router API key for image and video generation. Get yours at https://studiorouter.com/",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
                   "env_var": "MESHY_API_KEY",
                   "group": "Meshy",
                   "description": "Meshy AI API key for 3D model generation. Get yours at https://app.meshy.ai/settings/api-keys",
@@ -3254,6 +3263,15 @@
                   "env_var": "TOAPIS_API_KEY",
                   "group": "ToAPIs",
                   "description": "ToAPIs API key for GPT Image and Seedance 2 generation. Get yours at https://toapis.com/",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "STUDIOROUTER_API_KEY",
+                  "group": "Studio Router",
+                  "description": "Studio Router API key for image and video generation. Get yours at https://studiorouter.com/",
                   "enum": null,
                   "value": null,
                   "is_secret": true
@@ -5022,6 +5040,15 @@
                   "env_var": "TOAPIS_API_KEY",
                   "group": "ToAPIs",
                   "description": "ToAPIs API key for GPT Image and Seedance 2 generation. Get yours at https://toapis.com/",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "STUDIOROUTER_API_KEY",
+                  "group": "Studio Router",
+                  "description": "Studio Router API key for image and video generation. Get yours at https://studiorouter.com/",
                   "enum": null,
                   "value": null,
                   "is_secret": true

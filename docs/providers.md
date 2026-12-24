@@ -102,6 +102,7 @@ Image, video, audio, 3D, and embedding services, including the aggregators that 
 | [UseAPI](#useapi) | | ✅ | ✅ | | | | |
 | [vgenv](#vgenv) | | | ✅ | | | | |
 | [ToAPIs](#toapis) | | ✅ | ✅ | | | | |
+| [Studio Router](#studio-router) | | ✅ | ✅ | | | | |
 | [Kling AI](#kling-ai) | | ✅ | ✅ | | | | |
 | [Black Forest Labs](#black-forest-labs) | | ✅ | ✅ | | | | |
 | [Giky](#giky) | | | ✅ | | | | |
@@ -359,6 +360,10 @@ vgenv is an independent API for MiniMax H3 video, not affiliated with MiniMax. I
 
 ToAPIs (toapis.com) is an independent gateway for third-party image and video models: GPT Image 2 and its variants at 1K, 2K, or 4K, and Seedance 2, Seedance 2 Fast, and Seedance 2 Mini for video. Video takes a first and optional last frame, or up to nine reference images, at 4 to 15 seconds. Results stay available for 24 hours. A stopped run stops waiting, but the task still finishes and is billed. No chat. Cloud only, keyed by `TOAPIS_API_KEY`.
 
+### Studio Router
+
+[Studio Router](https://studiorouter.com) runs third-party image and video models at multiple providers under one key, including Seedance, Kling, Wan, Muse, FLUX, GPT Image, Nano Banana, and Seedream. The model list comes from its public catalog, so a new model appears without a NodeTool update. It covers text-to-image, image editing, text-to-video, and image-to-video with a first and, on most models, an optional last frame. Each job runs at the cheapest provider that supports the request and is billed to your prepaid Studio Router balance. Failed jobs are free. A stopped run stops waiting, but the job still finishes and is billed. Input images are uploaded first, which needs a balance above zero. No chat. Cloud only, keyed by `STUDIOROUTER_API_KEY`. See the [API documentation](https://studiorouter.com/docs).
+
 ### Kling AI
 
 The `kling` provider calls Kling AI (Kuaishou) directly. Video covers Kling 4.0, 4.0 Flash, 3.0 Turbo, 3.0, 3.0 Omni, O1, and 2.6 for text-to-video and image-to-video. Kling 4.0, 4.0 Flash, 3.0 Omni, and O1 also run reference-to-video through Kling's omni endpoint, with up to 10 reference images on 4.0 and 4.0 Flash and 7 on 3.0 Omni and O1, cited in the prompt as `@image_1`, `@image_2`. Kling reads reference videos only from a public URL and offers no upload, so reference videos and Motion Control are not supported. Images cover Kling Image 4.0 (up to 8K, 10 references), Image 3.0, Image 3.0 Omni, and Image O1. Kling keeps results for 30 days. A stopped run stops waiting, but the task still finishes and is billed. No chat. Cloud only, keyed by `KLING_API_KEY`, an API key from the Kling AI console. Set `KLING_REGION` to `china` for a mainland key. The older Access Key and Secret Key pair is not supported. Kling models are also reachable through kie.ai and other gateways, which use their own keys.
@@ -535,7 +540,7 @@ The same records are readable from the terminal: `nodetool costs summary`, `cost
 
 The provider card in **Settings → Models & Providers** shows the credit left on the account, for providers whose API reports it to the key NodeTool already holds. Press **Test** on a card to read it again. Providers that report nothing show nothing, which means unknown, not unlimited.
 
-These providers report credit: OpenRouter, DeepSeek, Moonshot (Kimi), kie.ai, FAL, ElevenLabs, Meshy AI, Topaz, AtlasCloud, Evolink, Comfy Cloud, and Giky. OpenRouter reports only the spending cap left on a key, and FAL reports a balance only for a key with the billing permission.
+These providers report credit: OpenRouter, DeepSeek, Moonshot (Kimi), kie.ai, FAL, ElevenLabs, Meshy AI, Topaz, AtlasCloud, Evolink, Comfy Cloud, Giky, and Studio Router. OpenRouter reports only the spending cap left on a key, and FAL reports a balance only for a key with the billing permission.
 
 When a call fails because the account cannot pay, NodeTool marks that key out of credit for 15 minutes. A rate limit does not count. While a key is marked, the model finder skips the provider and says so. A balance read that shows credit again clears the mark.
 
