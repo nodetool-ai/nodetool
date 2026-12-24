@@ -8,14 +8,13 @@
  * shell installer and never modifies shell profiles or `~/.agents/skills`.
  */
 import { createHash } from "node:crypto";
-import { spawn } from "node:child_process";
 import { constants, createReadStream, createWriteStream } from "node:fs";
 import { access, chmod, mkdir, mkdtemp, rename, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as WebReadableStream } from "node:stream/web";
-import { createLogger } from "@nodetool-ai/config";
+import { createLogger, importNodeBuiltin } from "@nodetool-ai/config";
 import { dreaminaCliEnv, getDreaminaManagedBinaryPath } from "./dreamina-cli.js";
 
 export { getDreaminaManagedBinaryPath };
@@ -52,8 +51,8 @@ export interface InstallDreaminaCliOptions {
 
 /** Map Node's platform and architecture to Dreamina's published CLI artifact names. */
 export function getDreaminaPlatform(
-  platform: string = process.platform,
-  arch: string = process.arch
+  platform: string = typeof process !== "undefined" ? process.platform : "linux",
+  arch: string = typeof process !== "undefined" ? process.arch : "x64"
 ): DreaminaPlatformInfo {
   if (platform === "darwin" && (arch === "arm64" || arch === "x64")) {
     const platformKey = arch === "arm64" ? "darwin_arm64" : "darwin_amd64";
@@ -197,8 +196,12 @@ async function fetchOfficial(
 }
 
 async function readBinaryVersion(binaryPath: string, signal: AbortSignal): Promise<string | null> {
+  const cp = await importNodeBuiltin<typeof import("node:child_process")>("node:child_process");
+  if (!cp) {
+    throw new Error("Installing the Dreamina CLI requires Node.js");
+  }
   return new Promise((resolve, reject) => {
-    const child = spawn(binaryPath, ["version", "--non-interactive", "--format", "json"], {
+    const child = cp.spawn(binaryPath, ["version", "--non-interactive", "--format", "json"], {
       env: dreaminaCliEnv(),
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
@@ -299,7 +302,7 @@ export async function installDreaminaCli(
       throw new Error("Dreamina CLI SHA-256 checksum mismatch");
     }
 
-    if (process.platform !== "win32") {
+    if (typeof process === "undefined" || process.platform !== "win32") {
       await chmod(stagedBinary, 0o755);
     }
     const version = await verify(stagedBinary, signal);

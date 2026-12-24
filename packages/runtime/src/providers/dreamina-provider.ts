@@ -239,9 +239,13 @@ export class DreaminaProvider extends BaseProvider {
 
   constructor(secrets: Record<string, unknown> = {}) {
     super(PROVIDER_IDS.DREAMINA);
-    const setting = (name: string): string => String(secrets[name] || process.env[name] || "").trim();
-    this.cli = new DreaminaCli({ cliPath: setting(DREAMINA_CLI_PATH_SETTING) || undefined });
-    this.creditLimit = setting(DREAMINA_CREDIT_LIMIT_SETTING);
+    const env = typeof process !== "undefined" ? process.env : undefined;
+    const secretCliPath = typeof secrets[DREAMINA_CLI_PATH_SETTING] === "string" ? secrets[DREAMINA_CLI_PATH_SETTING].trim() : "";
+    const cliPath = secretCliPath || env?.[DREAMINA_CLI_PATH_SETTING]?.trim() || "";
+    const rawSecretLimit = secrets[DREAMINA_CREDIT_LIMIT_SETTING];
+    const secretLimit = rawSecretLimit === undefined || rawSecretLimit === null ? "" : String(rawSecretLimit).trim();
+    this.cli = new DreaminaCli({ cliPath: cliPath || undefined });
+    this.creditLimit = secretLimit || env?.[DREAMINA_CREDIT_LIMIT_SETTING]?.trim() || "";
   }
 
   async generateMessage(_args: Parameters<BaseProvider["generateMessage"]>[0]): Promise<Message> { throw new Error("dreamina does not support chat generation"); }

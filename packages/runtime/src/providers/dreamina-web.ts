@@ -133,9 +133,22 @@ interface HistoryRecord {
 }
 
 function region(): string {
-  const fromEnv = process.env.DREAMINA_REGION;
+  const fromEnv = typeof process !== "undefined" ? process.env.DREAMINA_REGION : undefined;
   if (fromEnv) return fromEnv.toUpperCase();
   return new Intl.DateTimeFormat().resolvedOptions().locale.split("-")[1]?.toUpperCase() ?? "US";
+}
+
+/**
+ * Serialize a value as a JS-safe literal for page evaluation, escaping HTML
+ * breakout characters and Unicode line separators.
+ */
+function serializeJsLiteral(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
 }
 
 /** The web app signs each call as md5 over the path tail, platform, version and clock. */
@@ -191,7 +204,7 @@ class DreaminaTabError extends Error {}
 /** The logged-in account's user id, read through the tab's own cookies. */
 async function accountUserId(timeoutMs = TAB_CALL_TIMEOUT_MS, signal?: AbortSignal): Promise<string> {
   const raw = await evaluateBounded(
-    `(async () => { const r = await fetch(${JSON.stringify(ACCOUNT_INFO_URL)}, { credentials: "include" }); return { status: r.status, text: await r.text() }; })()`,
+    `(async () => { const r = await fetch(${serializeJsLiteral(ACCOUNT_INFO_URL)}, { credentials: "include" }); return { status: r.status, text: await r.text() }; })()`,
     "the login check",
     timeoutMs,
     signal
@@ -264,7 +277,7 @@ async function callApi<T>(path: string, body: unknown, signal?: AbortSignal): Pr
 async function callApiOnce<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
   const query = new URLSearchParams({ aid: APP_ID, device_platform: "web", region: region(), da_version: DA_VERSION, web_version: WEB_VERSION, aigc_features: "app_lip_sync" });
   const request = { url: `${API_BASE}${path}?${query}`, headers: signedHeaders(path), body: JSON.stringify(body) };
-  const expression = `(() => { const a = ${JSON.stringify(request)};
+  const expression = `(() => { const a = ${serializeJsLiteral(request)};
     return new Promise((resolve, reject) => {
       const x = new XMLHttpRequest();
       x.open("POST", a.url);
@@ -407,7 +420,7 @@ interface PageFetchRequest {
 async function pageFetch(request: PageFetchRequest, signal?: AbortSignal): Promise<{ status: number; text: string }> {
   if (signal?.aborted) throw new Error("Dreamina generation aborted");
   const expression = `(async () => {
-    const a = ${JSON.stringify(request)};
+    const a = ${serializeJsLiteral(request)};
     let body;
     if (a.body && "staged" in a.body) {
       try {
@@ -438,7 +451,7 @@ async function pageFetch(request: PageFetchRequest, signal?: AbortSignal): Promi
 /** Remove a staged upload buffer from the page, ignoring cleanup errors. */
 async function clearStagedBytes(id: string): Promise<void> {
   await runner()
-    .evaluate(`(() => { window.__ntUp ??= {}; delete window.__ntUp[${JSON.stringify(id)}]; return true; })()`, TAB_CALL_TIMEOUT_MS)
+    .evaluate(`(() => { window.__ntUp ??= {}; delete window.__ntUp[${serializeJsLiteral(id)}]; return true; })()`, TAB_CALL_TIMEOUT_MS)
     .catch(() => undefined);
 }
 
@@ -451,14 +464,14 @@ async function stageBytes(bytes: Uint8Array, signal?: AbortSignal): Promise<stri
       if (signal?.aborted) throw new Error("Dreamina generation aborted");
       const piece = base64.slice(at, at + UPLOAD_PIECE_CHARS);
       await runner().evaluate(
-        `(() => { window.__ntUp ??= {}; window.__ntUp[${JSON.stringify(id)}] = (window.__ntUp[${JSON.stringify(id)}] ?? "") + ${JSON.stringify(piece)}; return true; })()`,
+        `(() => { window.__ntUp ??= {}; window.__ntUp[${serializeJsLiteral(id)}] = (window.__ntUp[${serializeJsLiteral(id)}] ?? "") + ${serializeJsLiteral(piece)}; return true; })()`,
         TAB_CALL_TIMEOUT_MS,
         signal
       );
     }
     if (signal?.aborted) throw new Error("Dreamina generation aborted");
     await runner().evaluate(
-      `(() => { window.__ntUp ??= {}; window.__ntUp[${JSON.stringify(id)}] ??= ""; return true; })()`,
+      `(() => { window.__ntUp ??= {}; window.__ntUp[${serializeJsLiteral(id)}] ??= ""; return true; })()`,
       TAB_CALL_TIMEOUT_MS,
       signal
     );
@@ -1135,7 +1148,7 @@ async function downloadOnce(url: string, signal?: AbortSignal): Promise<Uint8Arr
 /** Fetch `url` inside the Dreamina tab, which can always reach Dreamina's CDN. */
 async function downloadViaTab(url: string, signal?: AbortSignal): Promise<Uint8Array> {
   const expression = `(async () => {
-    const response = await fetch(${JSON.stringify(url)}, { credentials: "omit", signal: AbortSignal.timeout(${DOWNLOAD_TIMEOUT_MS}) });
+    const response = await fetch(${serializeJsLiteral(url)}, { credentials: "omit", signal: AbortSignal.timeout(${DOWNLOAD_TIMEOUT_MS}) });
     if (!response.ok) throw new Error("Dreamina download failed in the tab: HTTP " + response.status);
     const bytes = new Uint8Array(await response.arrayBuffer());
     let binary = "";

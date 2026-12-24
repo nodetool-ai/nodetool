@@ -10,17 +10,18 @@
  * The user installs the CLI and signs in once with `dreamina-canvas auth
  * login`. NodeTool never sees the credentials.
  */
-import { spawn } from "node:child_process";
 import { constants } from "node:fs";
 import { access, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { createLogger, getNodetoolDataDir, isSharedServer } from "@nodetool-ai/config";
+import { createLogger, getNodetoolDataDir, importNodeBuiltin, isSharedServer } from "@nodetool-ai/config";
 
 const log = createLogger("nodetool.runtime.providers.dreamina");
 
 /** Location of NodeTool's managed `dreamina-canvas` executable. */
-export function getDreaminaManagedBinaryPath(platform: string = process.platform): string {
+export function getDreaminaManagedBinaryPath(
+  platform: string = typeof process !== "undefined" ? process.platform : "linux"
+): string {
   const binaryName = platform === "win32" ? "dreamina-canvas.exe" : "dreamina-canvas";
   return join(getNodetoolDataDir(), "bin", "dreamina", binaryName);
 }
@@ -28,10 +29,11 @@ export function getDreaminaManagedBinaryPath(platform: string = process.platform
 /** The setting that names the executable when it is not on PATH. */
 export const DREAMINA_CLI_PATH_SETTING = "DREAMINA_CLI_PATH";
 
-const INSTALL_HINT =
-  process.platform === "win32"
+function installHint(): string {
+  return typeof process !== "undefined" && process.platform === "win32"
     ? "Install it in PowerShell with `irm https://dreamina.capcut.com/canvas-cli/install.ps1 | iex`"
     : "Install it with `curl -fsSL https://dreamina.capcut.com/canvas-cli/install.sh | bash`";
+}
 const LOGIN_HINT = "Run `dreamina-canvas auth login` in a terminal, approve the access in the browser and try again";
 
 /** The CLI's exit codes, from its published contract. */
@@ -149,23 +151,40 @@ interface CliEnvelope {
  */
 const FORWARDED_ENV = /^(?:PATH|HOME|USER|LOGNAME|SHELL|LANG|LC_.*|TZ|TMPDIR|TEMP|TMP|USERPROFILE|HOMEDRIVE|HOMEPATH|APPDATA|LOCALAPPDATA|PROGRAMDATA|SYSTEMROOT|WINDIR|COMSPEC|XDG_.*|DBUS_SESSION_BUS_ADDRESS|SSL_CERT_FILE|SSL_CERT_DIR|(?:HTTPS?|ALL|NO)_PROXY|DREAMINA_CANVAS_.*)$/i;
 
-export function dreaminaCliEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+export function dreaminaCliEnv(
+  env: NodeJS.ProcessEnv = typeof process !== "undefined" ? process.env : {}
+): NodeJS.ProcessEnv {
   return Object.fromEntries(Object.entries(env).filter(([name]) => FORWARDED_ENV.test(name)));
 }
 
 /** Where the CLI can be, in order: NodeTool's managed install, PATH, then the installer's own targets. */
 function cliCandidates(): string[] {
-  const name = process.platform === "win32" ? "dreamina-canvas.exe" : "dreamina-canvas";
+  const platform = typeof process !== "undefined" ? process.platform : "linux";
+  const pathEnv = typeof process !== "undefined" ? (process.env["PATH"] ?? "") : "";
+  const name = platform === "win32" ? "dreamina-canvas.exe" : "dreamina-canvas";
   const directories = [
-    ...(process.env["PATH"] ?? "").split(delimiter).filter(Boolean),
+    ...pathEnv.split(delimiter).filter(Boolean),
     // A desktop app started outside a shell often has a PATH without these.
     join(homedir(), ".local", "bin"),
     join(homedir(), "bin")
   ];
-  return [getDreaminaManagedBinaryPath(), ...directories.map((directory) => join(directory, name))];
+  return [getDreaminaManagedBinaryPath(platform), ...directories.map((directory) => join(directory, name))];
+}
+
+function hasControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
 }
 
 async function isExecutable(path: string): Promise<boolean> {
+  if (!path || hasControlChars(path)) {
+    return false;
+  }
   try {
     await access(path, constants.X_OK);
     return (await stat(path)).isFile();
@@ -187,6 +206,9 @@ export async function findDreaminaCliPath(configured?: string): Promise<string |
 }
 
 async function resolveCli(configured?: string): Promise<string> {
+  if (isSharedServer()) {
+    throw new DreaminaSetupError("Dreamina CLI is available only on a local NodeTool install, not on a shared server.");
+  }
   const pinned = configured?.trim();
   if (pinned) {
     if (await isExecutable(pinned)) return pinned;
@@ -194,14 +216,18 @@ async function resolveCli(configured?: string): Promise<string> {
   }
   const found = await findDreaminaCliPath();
   if (found) return found;
-  throw new DreaminaSetupError(`The Dreamina CLI (dreamina-canvas) is not installed. ${INSTALL_HINT}. Then sign in with \`dreamina-canvas auth login\``);
+  throw new DreaminaSetupError(`The Dreamina CLI (dreamina-canvas) is not installed. ${installHint()}. Then sign in with \`dreamina-canvas auth login\``);
 }
 
 const spawnCli: DreaminaCliRunner = async (args, { cliPath, timeoutMs, signal }) => {
   const command = await resolveCli(cliPath);
   signal?.throwIfAborted();
+  const cp = await importNodeBuiltin<typeof import("node:child_process")>("node:child_process");
+  if (!cp) {
+    throw new DreaminaSetupError("The Dreamina CLI requires Node.js.");
+  }
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { env: dreaminaCliEnv(), stdio: ["ignore", "pipe", "pipe"], windowsHide: true, timeout: timeoutMs, signal });
+    const child = cp.spawn(command, args, { env: dreaminaCliEnv(), stdio: ["ignore", "pipe", "pipe"], windowsHide: true, timeout: timeoutMs, signal });
     let stdout = "";
     let stderr = "";
     child.stdout.setEncoding("utf8");
