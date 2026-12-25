@@ -1003,5 +1003,29 @@
   ],
   "silent": [],
   "links": []
+ },
+ {
+  "id": "typed-dynamic-slots",
+  "models": [],
+  "providers": [],
+  "sites": [
+   {
+    "nodeId": "src",
+    "nodeType": "feat.Media",
+    "key": "FEAT_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "src",
+    "nodeType": "feat.Media",
+    "key": "OTHER_KEY",
+    "source": "required_setting"
+   }
+  ],
+  "missing": [
+   "Node \"src\" (feat.Media) needs \"FEAT_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs."
+  ],
+  "silent": [],
+  "links": []
  }
 ]
