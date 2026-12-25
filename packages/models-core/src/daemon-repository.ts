@@ -22,6 +22,7 @@ import {
   drizzleDaemon,
   normalizeDaemonSqlParams,
   type DaemonSqlClient,
+  type DaemonSqlValue,
   type DaemonSqlWriteEvent
 } from "./daemon-sqlite-driver.js";
 
@@ -52,15 +53,16 @@ const DAEMON_ROW_KINDS = {
 const GENERIC_FIXED_COLUMNS = new Set(["id", "user_id"]);
 const GENERIC_JSON_COLUMNS = {
   workflow: new Set(["tags", "graph", "settings", "app_doc"]),
-  asset: new Set(["metadata"])
-} satisfies Readonly<Record<GenericWriteKind, ReadonlySet<string>>>;
+  asset: new Set(["metadata"]),
+  job: new Set(["graph", "params", "logs", "metadata_json"])
+} satisfies Readonly<Record<DaemonRowKind, ReadonlySet<string>>>;
 const GENERIC_BOOLEAN_COLUMNS = {
   workflow: new Set(["receive_clipboard"]),
-  asset: new Set(["favorite"])
-} satisfies Readonly<Record<GenericWriteKind, ReadonlySet<string>>>;
+  asset: new Set(["favorite"]),
+  job: new Set<string>()
+} satisfies Readonly<Record<DaemonRowKind, ReadonlySet<string>>>;
 
 const STORE_GENERIC_CAPABILITY = "store.generic.v1";
-const ROWS_READ_CAPABILITY = "rows.read.v1";
 const GENERIC_PAGE_LIMIT = 1000;
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
@@ -80,16 +82,6 @@ interface RowsListDescriptorParams extends Record<string, unknown> {
   where: unknown[];
   limit: number;
   cursor?: string;
-}
-
-interface RowsListLegacyQuery {
-  limit: number;
-  cursor?: string;
-}
-
-interface RowsListLegacyParams extends Record<string, unknown> {
-  kind: DaemonRowKind;
-  query: RowsListLegacyQuery;
 }
 
 interface GenericRevisionExpectation {
@@ -257,9 +249,9 @@ function normalizeGenericRow(
   const table = sqlTables[kind];
   const columns = getTableColumns(table);
   const out = { ...raw };
-  const daemonKind = genericWriteKindFor(kind);
-  const jsonCols = daemonKind ? GENERIC_JSON_COLUMNS[daemonKind] : undefined;
-  const boolCols = daemonKind ? GENERIC_BOOLEAN_COLUMNS[daemonKind] : undefined;
+  const daemonKind = DAEMON_ROW_KINDS[kind];
+  const jsonCols = GENERIC_JSON_COLUMNS[daemonKind];
+  const boolCols = GENERIC_BOOLEAN_COLUMNS[daemonKind];
 
   for (const [key, column] of Object.entries(columns)) {
     const colName = column.name;
@@ -271,7 +263,7 @@ function normalizeGenericRow(
       out[key] = value ?? null;
       continue;
     }
-    if (jsonCols?.has(colName)) {
+    if (jsonCols.has(colName)) {
       if (isString(value)) {
         try {
           out[key] = JSON.parse(value);
@@ -283,7 +275,7 @@ function normalizeGenericRow(
       }
       continue;
     }
-    if (boolCols?.has(colName)) {
+    if (boolCols.has(colName)) {
       out[key] = isBoolean(value) ? value : Boolean(value);
       continue;
     }
@@ -495,8 +487,30 @@ export function createDaemonRepository(
   const localUserId = options?.secretUserId ?? "1";
 
   const hasGenericWrite = (): boolean => client.capabilities?.has(STORE_GENERIC_CAPABILITY) === true;
-  const hasRowsRead = (): boolean =>
-    client.capabilities?.has(ROWS_READ_CAPABILITY) === true || hasGenericWrite();
+
+  async function execLocalSqlWithEvent(
+    statement: string,
+    params: readonly DaemonSqlValue[],
+    event: DaemonSqlWriteEvent
+  ): Promise<number> {
+    const tx = await client.sqlTxBegin();
+    try {
+      const res = await client.sqlExec(statement, params, { txId: tx.txId });
+      if (res.changes === 0) {
+        await client.sqlTxRollback(tx.txId);
+      } else {
+        await client.sqlTxCommit(tx.txId, { events: [event] });
+      }
+      return res.changes;
+    } catch (error) {
+      try {
+        await client.sqlTxRollback(tx.txId);
+      } catch {
+        // Ignore secondary rollback failure if SQLite already closed the tx.
+      }
+      throw error;
+    }
+  }
 
   async function listSecretsRpc(userId: string): Promise<ResourceDocument[]> {
     if (userId !== localUserId) {
@@ -601,27 +615,16 @@ export function createDaemonRepository(
 
   async function listGenericRows(kind: NonSecretResourceKind): Promise<ResourceDocument[]> {
     const daemonKind = DAEMON_ROW_KINDS[kind];
-    const useDescriptorList = kind !== "jobs";
     const out: ResourceDocument[] = [];
     let cursor: string | null = null;
     do {
-      let params: RowsListDescriptorParams | RowsListLegacyParams;
-      if (useDescriptorList) {
-        const descriptorParams: RowsListDescriptorParams = {
-          kind: daemonKind,
-          where: [],
-          limit: GENERIC_PAGE_LIMIT
-        };
-        if (cursor) {
-          descriptorParams.cursor = cursor;
-        }
-        params = descriptorParams;
-      } else {
-        const query: RowsListLegacyQuery = { limit: GENERIC_PAGE_LIMIT };
-        if (cursor) {
-          query.cursor = cursor;
-        }
-        params = { kind: daemonKind, query };
+      const params: RowsListDescriptorParams = {
+        kind: daemonKind,
+        where: [],
+        limit: GENERIC_PAGE_LIMIT
+      };
+      if (cursor) {
+        params.cursor = cursor;
       }
       const reply = await client.call("rows.list", params);
       const body = decodeReplyBody(reply);
@@ -636,11 +639,14 @@ export function createDaemonRepository(
         if (Array.isArray(candidate)) {
           pageRows = candidate;
         }
-        const rawNext =
-          (isRecord(reply.result) ? reply.result.nextCursor : undefined) ??
-          body.next ??
-          body.next_cursor;
-        next = isString(rawNext) && rawNext.length > 0 ? rawNext : null;
+        const nextCandidates = [
+          isRecord(reply.result) ? reply.result.nextCursor : undefined,
+          body.next,
+          body.next_cursor,
+          body.next_start_key
+        ];
+        const rawNext = nextCandidates.find((v): v is string => isString(v) && v.length > 0);
+        next = rawNext ?? null;
       }
       for (const entry of pageRows) {
         if (isRecord(entry)) {
@@ -654,14 +660,11 @@ export function createDaemonRepository(
 
   async function getGenericRow(kind: NonSecretResourceKind, id: string): Promise<ResourceDocument | null> {
     const daemonKind = DAEMON_ROW_KINDS[kind];
-    const params: Record<string, unknown> =
-      kind === "jobs"
-        ? { kind: daemonKind, id }
-        : {
-            kind: daemonKind,
-            id,
-            columns: Object.values(getTableColumns(sqlTables[kind])).map((c) => c.name)
-          };
+    const params: Record<string, unknown> = {
+      kind: daemonKind,
+      id,
+      columns: Object.values(getTableColumns(sqlTables[kind])).map((c) => c.name)
+    };
     let reply: { result: unknown; payload?: Uint8Array };
     try {
       reply = await client.call("rows.get", params);
@@ -689,7 +692,7 @@ export function createDaemonRepository(
     if (kind === "secrets") {
       return listSecretsRpc(userId);
     }
-    if (userId === localUserId && (kind === "jobs" ? hasRowsRead() : hasGenericWrite())) {
+    if (userId === localUserId && hasGenericWrite()) {
       return listGenericRows(kind);
     }
     const table = sqlTables[kind];
@@ -701,7 +704,7 @@ export function createDaemonRepository(
       return getSecretRpc(userId, id);
     }
     if (!/^[0-9a-f]{12}$/.test(id)) {
-      if (userId === localUserId && (kind === "jobs" ? hasRowsRead() : hasGenericWrite())) {
+      if (userId === localUserId && hasGenericWrite()) {
         return getGenericRow(kind, id);
       }
       const table = sqlTables[kind];
@@ -748,9 +751,15 @@ export function createDaemonRepository(
       if (kind === "workflows" && callerUpdatedAt !== undefined && !existing) {
         throw new RepositoryNotFoundError("Workflow not found");
       }
+      const definedDocument: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(document)) {
+        if (value !== undefined) {
+          definedDocument[key] = value;
+        }
+      }
       const data: ResourceDocument = {
         ...existing,
-        ...document,
+        ...definedDocument,
         id,
         user_id: userId,
         created_at: existing?.created_at ?? now,
@@ -833,9 +842,12 @@ export function createDaemonRepository(
           continue;
         }
         const value = data[key];
+        if (value === undefined) {
+          continue;
+        }
         values.push({
           name: column.name,
-          value: value == null ? null : column.mapToDriverValue(value)
+          value: value === null ? null : column.mapToDriverValue(value)
         });
       }
       const tableName = getTableConfig(table).name;
@@ -869,24 +881,7 @@ export function createDaemonRepository(
             readProjectId(data),
             now
           );
-          const tx = await client.sqlTxBegin();
-          let updatedChanges: number;
-          try {
-            const res = await client.sqlExec(statement, params, { txId: tx.txId });
-            updatedChanges = res.changes;
-            if (updatedChanges === 0) {
-              await client.sqlTxRollback(tx.txId);
-            } else {
-              await client.sqlTxCommit(tx.txId, { events: [event] });
-            }
-          } catch (error) {
-            try {
-              await client.sqlTxRollback(tx.txId);
-            } catch {
-              // Ignore secondary rollback failure if SQLite already closed the tx.
-            }
-            throw error;
-          }
+          const updatedChanges = await execLocalSqlWithEvent(statement, params, event);
           if (updatedChanges === 0) {
             const current = await get(kind, userId, id);
             if (!current) {
@@ -912,7 +907,7 @@ export function createDaemonRepository(
             readProjectId(data),
             now
           );
-          await client.sqlExec(statement, params, { events: [event] });
+          await execLocalSqlWithEvent(statement, params, event);
         }
       } else if (isRevisionedSqlUpdate) {
         const updateCols = values.filter(
@@ -1010,28 +1005,11 @@ export function createDaemonRepository(
           readProjectId(existing)
         );
         if (isRevisionedSqlDelete) {
-          const tx = await client.sqlTxBegin();
-          let deletedChanges: number;
-          try {
-            const res = await client.sqlExec(
-              `DELETE FROM ${tableName} WHERE id = ? AND user_id = ? AND updated_at = ?`,
-              [existing.id, userId, existing.updated_at],
-              { txId: tx.txId }
-            );
-            deletedChanges = res.changes;
-            if (deletedChanges === 0) {
-              await client.sqlTxRollback(tx.txId);
-            } else {
-              await client.sqlTxCommit(tx.txId, { events: [event] });
-            }
-          } catch (error) {
-            try {
-              await client.sqlTxRollback(tx.txId);
-            } catch {
-              // Ignore secondary rollback failure if SQLite already closed the tx.
-            }
-            throw error;
-          }
+          const deletedChanges = await execLocalSqlWithEvent(
+            `DELETE FROM ${tableName} WHERE id = ? AND user_id = ? AND updated_at = ?`,
+            [existing.id, userId, existing.updated_at],
+            event
+          );
           if (deletedChanges === 0) {
             const current = await get(kind, userId, existing.id);
             if (current) {
@@ -1043,10 +1021,12 @@ export function createDaemonRepository(
           }
           return true;
         }
-        await client.sqlExec(`DELETE FROM ${tableName} WHERE id = ? AND user_id = ?`, [existing.id, userId], {
-          events: [event]
-        });
-        return true;
+        const deletedChanges = await execLocalSqlWithEvent(
+          `DELETE FROM ${tableName} WHERE id = ? AND user_id = ?`,
+          [existing.id, userId],
+          event
+        );
+        return deletedChanges > 0;
       }
       if (isRevisionedSqlDelete) {
         const tableName = getTableConfig(table).name;
@@ -1064,11 +1044,11 @@ export function createDaemonRepository(
         }
         return true;
       }
-      await db
+      const res = await db
         .delete(table)
         .where(and(eq(table.id, existing.id), eq(table.user_id, userId)))
         .run();
-      return true;
+      return res.changes > 0;
     },
     async close() {
       if (ownsClient) {

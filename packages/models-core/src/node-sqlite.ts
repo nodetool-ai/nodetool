@@ -25,7 +25,7 @@ import {
   type RelationalSchemaConfig,
   type TablesRelationalConfig
 } from "drizzle-orm/relations";
-import { fillPlaceholders, sql, type Query } from "drizzle-orm/sql/sql";
+import { fillPlaceholders, type Query } from "drizzle-orm/sql/sql";
 import { SQLiteTransaction } from "drizzle-orm/sqlite-core";
 import { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core/db";
 import { SQLiteSyncDialect } from "drizzle-orm/sqlite-core/dialect";
@@ -338,22 +338,12 @@ export class NodeSqliteTransaction<
   static override readonly [entityKind]: string = "NodeSqliteTransaction";
 
   private readonly txDialect: SQLiteSyncDialect;
-  private readonly txSession: SQLiteSession<
-    "sync",
-    StatementResultingChanges,
-    TFullSchema,
-    TSchema
-  >;
+  private readonly txSession: NodeSqliteSession<TFullSchema, TSchema>;
 
   constructor(
     resultType: "sync",
     dialect: SQLiteSyncDialect,
-    session: SQLiteSession<
-      "sync",
-      StatementResultingChanges,
-      TFullSchema,
-      TSchema
-    >,
+    session: NodeSqliteSession<TFullSchema, TSchema>,
     schema: RelationalSchemaConfig<TSchema> | undefined,
     nestedIndex?: number
   ) {
@@ -365,7 +355,6 @@ export class NodeSqliteTransaction<
   override transaction<T>(
     transaction: (tx: NodeSqliteTransaction<TFullSchema, TSchema>) => T
   ): T {
-    const savepointName = `sp${this.nestedIndex}`;
     const tx = new NodeSqliteTransaction<TFullSchema, TSchema>(
       "sync",
       this.txDialect,
@@ -373,15 +362,7 @@ export class NodeSqliteTransaction<
       this.schema,
       this.nestedIndex + 1
     );
-    this.txSession.run(sql.raw(`savepoint ${savepointName}`));
-    try {
-      const result = transaction(tx);
-      this.txSession.run(sql.raw(`release savepoint ${savepointName}`));
-      return result;
-    } catch (err) {
-      this.txSession.run(sql.raw(`rollback to savepoint ${savepointName}`));
-      throw err;
-    }
+    return this.txSession.runNestedTransaction(() => transaction(tx));
   }
 }
 
@@ -441,6 +422,11 @@ export class NodeSqliteSession<
       isResponseInArrayMode,
       customResultMapper
     );
+  }
+
+  /** @internal */
+  runNestedTransaction<T>(fn: () => T): T {
+    return runSqliteTransaction(this.client, fn);
   }
 
   override transaction<T>(
