@@ -98,6 +98,7 @@ Chat flags:
                          moonshot, minimax, zai, cerebras, meta, alibaba, together,
                          openrouter, requesty, opper, cheaperinference, api_route,
                          runcrate, standardcompute, uberllm, morse, atlara, bf16,
+                         aimlapi,
                          huggingface, replicate, kie, aki, ollama, lmstudio,
                          claude_agent_sdk, codex, gmi, mlx, node_llama_cpp
                          (any registry provider id also works, e.g. vllm, llama_cpp)

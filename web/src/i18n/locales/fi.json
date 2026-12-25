@@ -9490,6 +9490,10 @@
           "button": "Hanki bf16.ai API-avain",
           "tooltip": "Siirry bf16.ai:n API-avainsivulle"
         },
+        "AIMLAPI_API_KEY": {
+          "button": "Hanki AI/ML API API-avain",
+          "tooltip": "Siirry AI/ML API:n API-avainsivulle"
+        },
         "HF_TOKEN": {
           "button": "Hanki Hugging Face -tunnus",
           "tooltip": "Siirry Hugging Facen tunnussivulle"

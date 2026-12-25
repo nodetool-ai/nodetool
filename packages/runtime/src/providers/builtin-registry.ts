@@ -362,6 +362,11 @@ registerBuiltinProvider(
   { BF16_API_KEY: "" }
 );
 registerBuiltinProvider(
+  PROVIDER_IDS.AIMLAPI,
+  () => import("./aimlapi-provider.js").then((m) => m.AimlapiProvider),
+  { AIMLAPI_API_KEY: "" }
+);
+registerBuiltinProvider(
   PROVIDER_IDS.TOGETHER,
   () => import("./together-provider.js").then((m) => m.TogetherProvider),
   { TOGETHER_API_KEY: "" }

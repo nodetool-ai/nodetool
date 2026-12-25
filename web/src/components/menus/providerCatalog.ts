@@ -832,6 +832,15 @@ export const PROVIDER_META: ProviderMeta[] = [
     docsUrl: "https://bf16.ai/docs"
   },
   {
+    key: "AIMLAPI_API_KEY",
+    providerId: PROVIDER_IDS.AIMLAPI,
+    name: "AI/ML API",
+    description: "GPT, Claude, Gemini, DeepSeek, Qwen and other chat models through one OpenAI-compatible API.",
+    section: "gateways",
+    makes: ["chat"],
+    docsUrl: "https://docs.aimlapi.com"
+  },
+  {
     key: "SERPAPI_API_KEY",
     name: "SerpAPI",
     description: "Web search via SerpAPI.",

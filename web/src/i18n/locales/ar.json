@@ -10054,6 +10054,10 @@
           "button": "احصل على مفتاح bf16.ai API",
           "tooltip": "انتقل إلى صفحة مفاتيح bf16.ai API"
         },
+        "AIMLAPI_API_KEY": {
+          "button": "احصل على مفتاح AI/ML API API",
+          "tooltip": "انتقل إلى صفحة مفاتيح AI/ML API API"
+        },
         "HF_TOKEN": {
           "button": "احصل على Hugging Face token",
           "tooltip": "انتقل إلى صفحة Hugging Face tokens."

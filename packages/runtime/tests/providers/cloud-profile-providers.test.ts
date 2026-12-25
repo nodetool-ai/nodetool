@@ -20,6 +20,7 @@ const CLOUD = [
   "morse",
   "atlara",
   "bf16",
+  "aimlapi",
   "fal_ai",
   "kie",
   "replicate",

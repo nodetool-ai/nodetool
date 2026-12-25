@@ -55,6 +55,7 @@ One key reaches models from many companies.
 | [Morse](#morse) | ✅ | | | | | | |
 | [Atlara](#atlara) | ✅ | | | | | | |
 | [bf16.ai](#bf16ai) | ✅ | | | | | | |
+| [AI/ML API](#aiml-api) | ✅ | | | | | | |
 | [Evolink](#evolink) | ✅ | ✅ | ✅ | | | | |
 | [AKI](#aki) | ✅ | ✅ | | | | | |
 
@@ -254,6 +255,10 @@ Atlara is a local-first, OpenAI-compatible AI API. The Atlara desktop app runs o
 ### bf16.ai
 
 bf16.ai is an OpenAI-compatible API at `https://api.bf16.ai/v1` serving uncensored open-weight models (DeepSeek V4.1 Flash, GLM 5.3, Qwen4, Kimi K3.1 Pro) and `bf16/auto*` smart router aliases (`bf16/auto`, `bf16/auto:fast`, `bf16/auto:coding`, `bf16/auto:reasoning`). Text only. Cloud only, keyed by `BF16_API_KEY`. Get a key at [bf16.ai](https://bf16.ai/dashboard/keys). See the [bf16.ai docs](https://bf16.ai/docs).
+
+### AI/ML API
+
+AI/ML API is an OpenAI-compatible gateway at `https://api.aimlapi.com/v1` with chat models from OpenAI, Anthropic, Google, DeepSeek, Alibaba (Qwen), xAI, Mistral and others, paid per token from one balance. NodeTool lists the models served on `/chat/completions` and reads tool support and context length from the catalog. Text only here. Cloud only, keyed by `AIMLAPI_API_KEY`; the same key also enables the `aimlapi` web search backend. Get a key at [AI/ML API](https://aimlapi.com/app/keys). See the [AI/ML API docs](https://docs.aimlapi.com) and the [model list](https://aimlapi.com/models).
 
 ### Evolink
 

@@ -581,6 +581,11 @@ sec(
   "bf16.ai API key for uncensored open-weight chat models and smart routing through an OpenAI-compatible API. Get yours at https://bf16.ai/dashboard/keys"
 );
 sec(
+  "AIMLAPI_API_KEY",
+  "AI/ML API",
+  "AI/ML API key for GPT, Claude, Gemini, DeepSeek, Qwen and other chat models through one OpenAI-compatible API. Get yours at https://aimlapi.com/app/keys"
+);
+sec(
   "ANTHROPIC_API_KEY",
   "Anthropic",
   "Anthropic API key for accessing Claude models and other Anthropic services. Get yours at https://console.anthropic.com/settings/keys"

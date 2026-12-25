@@ -9486,6 +9486,10 @@
           "button": "Hämta bf16.ai API-nyckel",
           "tooltip": "Gå till bf16.ai-plattformen för att få din API-nyckel"
         },
+        "AIMLAPI_API_KEY": {
+          "button": "Hämta AI/ML API API-nyckel",
+          "tooltip": "Gå till AI/ML API-plattformen för att få din API-nyckel"
+        },
         "API_ROUTE_API_KEY": {
           "button": "Hämta API-ruttnyckel",
           "tooltip": "Gå till sidan för API Route API-nycklar"

@@ -178,6 +178,13 @@ const PROBES: Record<string, CredentialProbe> = {
     url: () => "https://api.bf16.ai/v1/me",
     headers: (v) => ({ Authorization: `Bearer ${v}` })
   },
+  // /v1/models is public without a key on AI/ML API; /v1/billing/balance
+  // answers 401 without a valid key.
+  AIMLAPI_API_KEY: {
+    label: "AI/ML API",
+    url: () => "https://api.aimlapi.com/v1/billing/balance",
+    headers: (v) => ({ Authorization: `Bearer ${v}` })
+  },
   DEEPSEEK_API_KEY: {
     label: "DeepSeek",
     url: () => "https://api.deepseek.com/v1/models",
