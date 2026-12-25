@@ -299,6 +299,26 @@ function readStoredSceneClipClaims(doc: StoryboardDocument): SceneClipClaim[] {
   return claims;
 }
 
+interface SyncedStoryboardShots {
+  shots: StoryboardShotLike[];
+  changed: boolean;
+}
+
+function syncGeneratingShotStatuses(
+  shots: readonly StoryboardShotLike[],
+  generatingShotIds: ReadonlySet<string>
+): SyncedStoryboardShots {
+  let changed = false;
+  const updated = shots.map((shot) => {
+    if (generatingShotIds.has(shot.id) && shot.status !== "clip_generating") {
+      changed = true;
+      return { ...shot, status: "clip_generating" };
+    }
+    return shot;
+  });
+  return { shots: updated, changed };
+}
+
 /**
  * The stored storyboard document with the fields an editor's save sent.
  *
@@ -354,30 +374,31 @@ export function mergedStoryboardDocument<T extends StoryboardDocumentLike>(
     return sent;
   }
 
-  let shotsChanged = false;
-  const shots = sent.shots.map((shot) => {
-    if (
-      preservedGeneratingShotIds.has(shot.id) &&
-      shot.status !== "clip_generating"
-    ) {
-      shotsChanged = true;
-      return { ...shot, status: "clip_generating" };
-    }
-    return shot;
-  });
+  const { shots, changed: shotsChanged } = syncGeneratingShotStatuses(
+    sent.shots,
+    preservedGeneratingShotIds
+  );
 
-  if (!shotsChanged) {
+  const syncedScreenplayShots = sent.screenplay?.shots
+    ? syncGeneratingShotStatuses(
+        sent.screenplay.shots,
+        preservedGeneratingShotIds
+      )
+    : null;
+  const screenplayShotsChanged = syncedScreenplayShots?.changed ?? false;
+
+  if (!shotsChanged && !screenplayShotsChanged) {
     return {
       ...sent,
       scene_clip_claims: preservedClaims
     };
   }
 
-  if (sent.screenplay) {
+  if (sent.screenplay && screenplayShotsChanged && syncedScreenplayShots) {
     return {
       ...sent,
-      shots,
-      screenplay: { ...sent.screenplay, shots },
+      shots: shotsChanged ? shots : sent.shots,
+      screenplay: { ...sent.screenplay, shots: syncedScreenplayShots.shots },
       scene_clip_claims: preservedClaims
     };
   }

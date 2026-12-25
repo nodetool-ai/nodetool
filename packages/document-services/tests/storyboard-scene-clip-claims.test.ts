@@ -386,4 +386,62 @@ describe("storyboard save preserves server-owned scene_clip_claims", () => {
       "keyframe_ready"
     ]);
   });
+
+  it("synchronizes screenplay.shots in raw persisted JSON when top-level shots already have clip_generating", async () => {
+    const now = Date.now();
+    const claim: SceneClipClaim = {
+      claim_id: "claim-screenplay-sync",
+      owner_shot_id: "s1",
+      shot_ids: ["s1", "s2"],
+      claimed_at: now - 10_000,
+      lease_until: now + 300_000
+    };
+    const board = await createBoardWithClaims(
+      [
+        makeShot("s1", 0, { status: "clip_generating" }),
+        makeShot("s2", 1, { status: "clip_generating" }),
+        makeShot("s3", 2, { status: "keyframe_ready" })
+      ],
+      [claim]
+    );
+
+    const topLevelShots = [
+      makeShot("s1", 0, { status: "clip_generating" }),
+      makeShot("s2", 1, { status: "clip_generating" }),
+      makeShot("s3", 2, { status: "keyframe_ready", action: "edited action" })
+    ];
+    const staleScreenplayShots = [
+      makeShot("s1", 0, { status: "keyframe_ready" }),
+      makeShot("s2", 1, { status: "keyframe_ready" }),
+      makeShot("s3", 2, { status: "keyframe_ready", action: "edited action" })
+    ];
+
+    await saveDocument({
+      kind: "storyboard",
+      id: board.id,
+      userId: USER_ID,
+      baseUpdatedAt: board.updated_at,
+      body: {
+        name: "Synced Board",
+        document: makeWireDocument(topLevelShots, {
+          screenplay: {
+            type: "screenplay",
+            id: "sp-1",
+            title: "Original",
+            shots: staleScreenplayShots
+          }
+        })
+      }
+    });
+
+    const reloaded = (await Storyboard.findById(board.id))!;
+    const raw = JSON.parse(reloaded.document) as StoryboardDocumentSchema;
+    expect(raw.scene_clip_claims).toEqual([claim]);
+    expect(raw.shots[0]?.status).toBe("clip_generating");
+    expect(raw.shots[1]?.status).toBe("clip_generating");
+    expect(raw.shots[2]?.status).toBe("keyframe_ready");
+    expect(raw.screenplay?.shots[0]?.status).toBe("clip_generating");
+    expect(raw.screenplay?.shots[1]?.status).toBe("clip_generating");
+    expect(raw.screenplay?.shots[2]?.status).toBe("keyframe_ready");
+  });
 });
