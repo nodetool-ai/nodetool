@@ -33,6 +33,7 @@ import type {
   SlotItem,
   TextItem
 } from "./types";
+import ErrorBanner from "../support/ErrorBanner";
 import {
   BORDER_RADIUS,
   Box,
@@ -618,7 +619,7 @@ const InkWordsActive = ({
     }
   };
   return (
-    <Box
+    <FlexRow
       className="nodrag nopan"
       onDoubleClick={(event: React.MouseEvent) => {
         event.stopPropagation();
@@ -628,7 +629,6 @@ const InkWordsActive = ({
         position: "absolute",
         ...WORDS_POSITION[side],
         height: WORDS_HEIGHT,
-        display: "flex",
         alignItems: "center",
         boxSizing: "border-box",
         px: SPACING.sm,
@@ -677,7 +677,7 @@ const InkWordsActive = ({
           {item.text}
         </Text>
       )}
-    </Box>
+    </FlexRow>
   );
 };
 
@@ -749,25 +749,33 @@ const SlotNodeView = ({ id, data }: NodeProps<CanvasNode>): React.ReactElement =
       <HiddenHandles />
       {item.error ? (
         <FlexColumn
-          sx={{ width: "100%", height: "100%", alignItems: "center", justifyContent: "center", gap: SPACING.md, p: SPACING.lg }}
+          className="nodrag nopan"
+          sx={{
+            width: "100%",
+            height: "100%",
+            alignItems: "center",
+            justifyContent: "center",
+            p: SPACING.sm,
+            boxSizing: "border-box"
+          }}
         >
-          <Text size="small" color="error" sx={{ textAlign: "center" }} lineClamp={4}>
+          <ErrorBanner
+            compact
+            report={{
+              source: "provider-call",
+              summary: "Canvas image generation failed",
+              errorText: item.error
+            }}
+            onRetry={(event) => {
+              event.stopPropagation();
+              retrySlot(store, id);
+            }}
+            retryLabel="Retry"
+            onDismiss={() => store.getState().removeItems([id])}
+            sx={{ width: "100%" }}
+          >
             {item.error}
-          </Text>
-          <FlexRow sx={{ gap: SPACING.xs }}>
-            <ToolbarIconButton
-              icon={<RefreshIcon />}
-              tooltip="Retry this one"
-              nodrag
-              onClick={() => retrySlot(store, id)}
-            />
-            <ToolbarIconButton
-              icon={<CloseIcon />}
-              tooltip="Remove"
-              nodrag
-              onClick={() => store.getState().removeItems([id])}
-            />
-          </FlexRow>
+          </ErrorBanner>
         </FlexColumn>
       ) : (
         <>

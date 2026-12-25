@@ -12,7 +12,12 @@ import type { StoreApi } from "zustand";
 import type { ClipEdit, ClipVersion, ImageRef, Shot, TakeNote } from "@nodetool-ai/protocol";
 
 import type { CreativeCanvasState } from "./CreativeCanvasStore";
-import { completeImageUploadRecord } from "./imageUploadState";
+import {
+  beginImageUpload,
+  completeImageUploadRecord,
+  endImageUpload,
+  getCompletedImageUpload
+} from "./imageUploadState";
 import { newId } from "./layout";
 import { getMedia } from "./mediaStore";
 import type { CanvasItem, CanvasRelationship, ImageItem } from "./types";
@@ -131,9 +136,40 @@ const extensionForMime = (mimeType: string): string => {
   return "png";
 };
 
+const inFlightUploadsByMediaKey = new Map<string, Promise<string>>();
+
 /**
- * Ensure a canvas `ImageItem` is backed by a library asset, uploading its
- * IndexedDB blob once if needed.
+ * Register an active upload promise for `mediaKey` so concurrent callers
+ * (such as placing an image into a shot while drop/retry upload is still
+ * running) await and reuse the same asset instead of uploading a duplicate.
+ */
+export const trackInFlightImageUpload = (
+  mediaKey: string,
+  upload: Promise<string>
+): Promise<string> => {
+  if (!mediaKey) {
+    return upload;
+  }
+  inFlightUploadsByMediaKey.set(mediaKey, upload);
+  const cleanup = (): void => {
+    if (inFlightUploadsByMediaKey.get(mediaKey) === upload) {
+      inFlightUploadsByMediaKey.delete(mediaKey);
+    }
+  };
+  void upload.then(cleanup, cleanup);
+  return upload;
+};
+
+/** Return the active upload promise for `mediaKey`, if one is currently in flight. */
+export const getInFlightImageUpload = (
+  mediaKey: string
+): Promise<string> | undefined =>
+  mediaKey ? inFlightUploadsByMediaKey.get(mediaKey) : undefined;
+
+/**
+ * Ensure a canvas `ImageItem` is backed by a library asset, reusing any
+ * completed or in-flight upload for `mediaKey` before uploading its IndexedDB
+ * blob once if needed.
  */
 export const ensureImageAssetId = async (
   image: ImageItem,
@@ -142,18 +178,36 @@ export const ensureImageAssetId = async (
   if (image.assetId) {
     return image.assetId;
   }
-  const blob = await getMedia(image.mediaKey);
-  if (!blob) {
-    throw new Error("Selected canvas image data is unavailable.");
+  if (image.mediaKey) {
+    const completed = getCompletedImageUpload(image.mediaKey);
+    if (completed) {
+      return completed.assetId;
+    }
+    const existing = inFlightUploadsByMediaKey.get(image.mediaKey);
+    if (existing) {
+      return existing;
+    }
   }
-  const type = blob.type || "image/png";
-  const ext = extensionForMime(type);
-  const file = new File([blob], `canvas-image-${image.id}.${ext}`, { type });
-  const asset = await useAssetStore
-    .getState()
-    .createAsset(file, undefined, undefined, undefined, "file", projectId);
-  completeImageUploadRecord(image.id, image.mediaKey, asset.id);
-  return asset.id;
+  const uploadPromise = (async (): Promise<string> => {
+    beginImageUpload(image.id, image.mediaKey);
+    try {
+      const blob = await getMedia(image.mediaKey);
+      if (!blob) {
+        throw new Error("Selected canvas image data is unavailable.");
+      }
+      const type = blob.type || "image/png";
+      const ext = extensionForMime(type);
+      const file = new File([blob], `canvas-image-${image.id}.${ext}`, { type });
+      const asset = await useAssetStore
+        .getState()
+        .createAsset(file, undefined, undefined, undefined, "file", projectId);
+      completeImageUploadRecord(image.id, image.mediaKey, asset.id);
+      return asset.id;
+    } finally {
+      endImageUpload(image.id, image.mediaKey);
+    }
+  })();
+  return trackInFlightImageUpload(image.mediaKey, uploadPromise);
 };
 
 /**

@@ -490,4 +490,82 @@ describe("canvas image upload failure tracking & retry (F24)", () => {
       createAssetSpy.mockRestore();
     });
   });
+
+  describe("O-FE-12: per-file error isolation and skip notifications in addImageFiles", () => {
+    it("imports valid images when a corrupt image and non-image file are in the same batch and notifies the user", async () => {
+      const uploadedAssetId = hex("5");
+      const createAssetSpy = jest
+        .spyOn(useAssetStore.getState(), "createAsset")
+        .mockResolvedValue({ id: uploadedAssetId } as Awaited<
+          ReturnType<ReturnType<typeof useAssetStore.getState>["createAsset"]>
+        >);
+
+      let decodeCall = 0;
+      loadImageMock.mockImplementation(async () => {
+        decodeCall += 1;
+        if (decodeCall === 1) {
+          throw new Error("Corrupt image bytes");
+        }
+        return { width: 640, height: 480 } as HTMLImageElement;
+      });
+
+      const store = createCreativeCanvasStore(
+        emptyDocument("board-batch-mixed", "proj-1")
+      );
+      const corruptFile = new File([new Uint8Array([0])], "broken.png", {
+        type: "image/png"
+      });
+      const textFile = new File(["hello"], "notes.txt", {
+        type: "text/plain"
+      });
+      const validFile = new File([new Uint8Array([1, 2, 3])], "good.png", {
+        type: "image/png"
+      });
+
+      const createdIds = await addImageFiles(
+        store,
+        [corruptFile, textFile, validFile],
+        { x: 10, y: 20 }
+      );
+
+      expect(createdIds).toHaveLength(1);
+      const createdItem = store.getState().itemsById[createdIds[0]] as ImageItem;
+      expect(createdItem.caption).toBe("good");
+      expect(createdItem.assetId).toBe(uploadedAssetId);
+
+      const notifications = useNotificationStore.getState().notifications;
+      const skipNotice = notifications.find((n) =>
+        String(n.content).includes("Skipped")
+      );
+      expect(skipNotice).toBeDefined();
+      expect(skipNotice?.type).toBe("warning");
+      expect(String(skipNotice?.content)).toMatch(/1 non-image file/i);
+      expect(String(skipNotice?.content)).toMatch(/1 unreadable image/i);
+
+      createAssetSpy.mockRestore();
+    });
+
+    it("surfaces an error notification and returns empty array when all dropped files are skipped", async () => {
+      loadImageMock.mockRejectedValue(new Error("Bad header"));
+      const store = createCreativeCanvasStore(
+        emptyDocument("board-batch-all-bad", "proj-1")
+      );
+      const corrupt = new File([new Uint8Array([0])], "corrupt.jpg", {
+        type: "image/jpeg"
+      });
+      const pdf = new File(["%PDF"], "script.pdf", {
+        type: "application/pdf"
+      });
+
+      const createdIds = await addImageFiles(store, [corrupt, pdf], { x: 0, y: 0 });
+      expect(createdIds).toEqual([]);
+      expect(store.getState().items).toHaveLength(0);
+
+      const notifications = useNotificationStore.getState().notifications;
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0].type).toBe("error");
+      expect(String(notifications[0].content)).toMatch(/1 non-image file/i);
+      expect(String(notifications[0].content)).toMatch(/1 unreadable image/i);
+    });
+  });
 });

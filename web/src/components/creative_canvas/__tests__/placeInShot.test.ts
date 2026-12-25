@@ -3,7 +3,12 @@ import type { ClipEdit, Shot, TakeNote } from "@nodetool-ai/protocol";
 
 import { createCreativeCanvasStore, emptyDocument } from "../CreativeCanvasStore";
 import { resetImageUploadState } from "../imageUploadState";
-import { placeInShot, StoryboardReconcileConflictError } from "../placeInShot";
+import {
+  ensureImageAssetId,
+  placeInShot,
+  StoryboardReconcileConflictError,
+  trackInFlightImageUpload
+} from "../placeInShot";
 import { persistStoryboard } from "../StoryboardStripNode";
 import type { ImageItem, StoryboardShotItem, StoryboardStripItem } from "../types";
 import { getMedia } from "../mediaStore";
@@ -1420,6 +1425,85 @@ describe("placeInShot", () => {
       ]);
       expect(server.shots[0].take_notes?.[0]?.text).toBe("dirty");
       expect(server.shots[1].keyframe?.asset_id).toBe(newAssetId);
+    });
+  });
+
+  describe("O-FE-16: deduplicate concurrent uploads for the same mediaKey", () => {
+    it("awaits an active in-flight upload for mediaKey instead of creating a duplicate asset", async () => {
+      const sharedAssetId = hex("7");
+      let resolveUpload!: (assetId: string) => void;
+      const inFlight = new Promise<string>((resolve) => {
+        resolveUpload = resolve;
+      });
+      trackInFlightImageUpload("shared-media-key", inFlight);
+
+      const createAssetSpy = jest
+        .spyOn(useAssetStore.getState(), "createAsset")
+        .mockResolvedValue({ id: hex("8") } as Awaited<
+          ReturnType<ReturnType<typeof useAssetStore.getState>["createAsset"]>
+        >);
+
+      const localImg: ImageItem = {
+        id: "img-in-flight",
+        type: "image",
+        x: 0,
+        y: 0,
+        width: 240,
+        height: 160,
+        mediaKey: "shared-media-key",
+        uploadStatus: "pending",
+        createdBy: "user"
+      };
+
+      const pendingEnsure = ensureImageAssetId(localImg, "proj-1");
+      resolveUpload(sharedAssetId);
+      const resolvedId = await pendingEnsure;
+
+      expect(resolvedId).toBe(sharedAssetId);
+      expect(createAssetSpy).not.toHaveBeenCalled();
+
+      createAssetSpy.mockRestore();
+    });
+
+    it("shares one upload across concurrent ensureImageAssetId calls for the same mediaKey", async () => {
+      const sharedAssetId = hex("6");
+      let resolveCreate!: (value: { id: string }) => void;
+      getMediaMock.mockResolvedValue(new Blob(["pixels"], { type: "image/png" }));
+      const createAssetSpy = jest
+        .spyOn(useAssetStore.getState(), "createAsset")
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveCreate = resolve as (value: { id: string }) => void;
+            }) as ReturnType<ReturnType<typeof useAssetStore.getState>["createAsset"]>
+        );
+
+      const imgA: ImageItem = {
+        id: "img-dup-a",
+        type: "image",
+        x: 0,
+        y: 0,
+        width: 200,
+        height: 150,
+        mediaKey: "concurrent-media-key",
+        createdBy: "user"
+      };
+      const imgB: ImageItem = { ...imgA, id: "img-dup-b" };
+
+      const p1 = ensureImageAssetId(imgA, "proj-1");
+      const p2 = ensureImageAssetId(imgB, "proj-1");
+
+      // Wait for getMedia microtask before resolving createAsset.
+      await Promise.resolve();
+      await Promise.resolve();
+      resolveCreate({ id: sharedAssetId });
+
+      const [id1, id2] = await Promise.all([p1, p2]);
+      expect(id1).toBe(sharedAssetId);
+      expect(id2).toBe(sharedAssetId);
+      expect(createAssetSpy).toHaveBeenCalledTimes(1);
+
+      createAssetSpy.mockRestore();
     });
   });
 });

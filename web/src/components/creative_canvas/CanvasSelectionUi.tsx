@@ -380,12 +380,19 @@ const ActiveSelectionBar = ({
     (item): item is ImageItem | StoryboardShotItem =>
       item.type === "image" || item.type === "storyboard-shot"
   );
+  const comparableItems = selected.filter(
+    (item): item is ImageItem => item.type === "image"
+  );
+  const deletableIds = selected
+    .filter((item) => item.type !== "storyboard-shot")
+    .map((item) => item.id);
   const decidable = selected.filter(
     (item): item is ImageItem | LinkedItem | SvgItem =>
       item.type === "image" || item.type === "linked" || item.type === "svg"
   );
   const texts = selected.filter((item) => item.type === "text" || item.type === "note");
   const allVisual = visualItems.length === selected.length;
+  const allComparable = comparableItems.length === selected.length;
   const allDecidable = decidable.length === selected.length;
   const picked =
     decidable.length > 0 && decidable.every((item) => item.status === "picked");
@@ -533,11 +540,13 @@ const ActiveSelectionBar = ({
               tooltip="Combine · 1 still"
               onClick={() => onOpenComposer({ prompt: "Combine these", count: 1 })}
             />
-            <ToolbarIconButton
-              icon={<CompareIcon />}
-              tooltip="Compare side by side"
-              onClick={() => compareSelection(store)}
-            />
+            {comparableItems.length >= 2 && allComparable && (
+              <ToolbarIconButton
+                icon={<CompareIcon />}
+                tooltip="Compare side by side"
+                onClick={() => compareSelection(store)}
+              />
+            )}
           </>
         )}
         {decidable.length > 0 && allDecidable && (
@@ -622,7 +631,9 @@ const ActiveSelectionBar = ({
             <ShowTakesButton item={single} />
           </>
         )}
-        <Divider orientation="vertical" flexItem />
+        {(canMakeStoryboard || selected.length > 1 || deletableIds.length > 0) && (
+          <Divider orientation="vertical" flexItem />
+        )}
         {canMakeStoryboard && (
           <ToolbarIconButton
             icon={<MovieOutlinedIcon />}
@@ -639,15 +650,17 @@ const ActiveSelectionBar = ({
             onClick={() => groupSelection(store)}
           />
         )}
-        <ToolbarIconButton
-          icon={<DeleteOutlineIcon />}
-          tooltip="Delete"
-          shortcut={["Delete"]}
-          onClick={() => {
-            cancelCanvasGenerations(selectedIds);
-            store.getState().removeItems(selectedIds);
-          }}
-        />
+        {deletableIds.length > 0 && (
+          <ToolbarIconButton
+            icon={<DeleteOutlineIcon />}
+            tooltip="Delete"
+            shortcut={["Delete"]}
+            onClick={() => {
+              cancelCanvasGenerations(deletableIds);
+              store.getState().removeItems(deletableIds);
+            }}
+          />
+        )}
       </FloatingToolbar>
       {(single?.type === "image" || single?.type === "svg") &&
         single.status === "picked" && <ReasonField item={single} />}

@@ -35,6 +35,7 @@ import {
 import { useStoryboardGenerationSubscriptions } from "../../stores/storyboard/StoryboardGenerationStore";
 import {
   boardToDocument,
+  responseToBoard,
   useStoryboardServerSync
 } from "../../hooks/storyboard/useStoryboardServerSync";
 import {
@@ -46,12 +47,15 @@ import { sceneOrder, type SceneGroup } from "../../lib/storyboard/sceneOrder";
 import { useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
 import { trpcClient } from "../../trpc/client";
 import { queryClient } from "../../queryClient";
+import { getErrorMessage } from "../../utils/errorHandling";
+import ErrorBanner from "../support/ErrorBanner";
 import {
   BORDER_RADIUS,
   Box,
   Caption,
   FlexColumn,
   FlexRow,
+  ICON_SIZE,
   InlineEditableText,
   LoadingSpinner,
   SPACING,
@@ -126,6 +130,8 @@ export interface StripLayout {
   height: number;
   scenes: StripSceneLayout[];
   shots: StoryboardShotItem[];
+  /** Deterministic node ids of shots belonging to currently collapsed scenes. */
+  collapsedShotIds: string[];
 }
 
 export const storyboardShotNodeId = (stripId: string, shotId: string): string =>
@@ -145,7 +151,8 @@ export const computeStripLayout = (
       width: Math.max(strip.width, MIN_STRIP_WIDTH),
       height: Math.max(strip.height, EMPTY_STRIP_HEIGHT),
       scenes: [],
-      shots: []
+      shots: [],
+      collapsedShotIds: []
     };
   }
 
@@ -159,6 +166,7 @@ export const computeStripLayout = (
   const collapsedSet = new Set(strip.collapsedSceneIds ?? []);
   const scenes: StripSceneLayout[] = [];
   const shots: StoryboardShotItem[] = [];
+  const collapsedShotIds: string[] = [];
 
   let maxCols = 1;
   let currentY = STRIP_HEADER_HEIGHT + STRIP_BODY_PADDING;
@@ -189,7 +197,11 @@ export const computeStripLayout = (
       shotCount: group.shots.length
     });
 
-    if (!collapsed) {
+    if (collapsed) {
+      for (const shot of group.shots) {
+        collapsedShotIds.push(storyboardShotNodeId(strip.id, shot.id));
+      }
+    } else {
       if (group.shots.length > maxCols) {
         maxCols = group.shots.length;
       }
@@ -224,7 +236,7 @@ export const computeStripLayout = (
       ? currentY - SCENE_GAP + STRIP_BODY_PADDING
       : EMPTY_STRIP_HEIGHT;
 
-  return { width, height, scenes, shots };
+  return { width, height, scenes, shots, collapsedShotIds };
 };
 
 /**
@@ -355,7 +367,7 @@ const SceneLaneHeader = memo(
                   color: theme.vars.palette.text.secondary
                 }}
               >
-                <WbSunnyOutlinedIcon sx={{ fontSize: 13, flexShrink: 0 }} />
+                <WbSunnyOutlinedIcon sx={{ fontSize: ICON_SIZE.xs, flexShrink: 0 }} />
                 <InlineEditableText
                   value={lighting}
                   editing={editingLighting}
@@ -476,6 +488,42 @@ const StoryboardStripNodeInner = ({
   const theme = useTheme();
   const canvasStore = useCreativeCanvasStoreApi();
   const { board, loading, loadError } = useCanvasBoard(item.storyboardId);
+  const [retryingLoad, setRetryingLoad] = useState(false);
+  const [retryError, setRetryError] = useState<string | null>(null);
+
+  const handleRetryLoad = useCallback(
+    (event: React.MouseEvent) => {
+      event.stopPropagation();
+      if (retryingLoad) {
+        return;
+      }
+      setRetryingLoad(true);
+      setRetryError(null);
+      void trpcClient.storyboards.get
+        .query({ id: item.storyboardId })
+        .then((res) => {
+          const sbStore = useStoryboardStore.getState();
+          const serverBoard = responseToBoard(res);
+          sbStore.loadBoard(item.storyboardId, serverBoard);
+          sbStore.setServerRevision(item.storyboardId, res.updatedAt, {
+            ...serverBoard,
+            id: item.storyboardId,
+            updatedAt: 0
+          });
+        })
+        .catch((error: unknown) => {
+          console.error("Failed to reload storyboard for canvas strip:", error);
+          setRetryError(getErrorMessage(error, "Storyboard unavailable"));
+        })
+        .finally(() => {
+          setRetryingLoad(false);
+        });
+    },
+    [item.storyboardId, retryingLoad]
+  );
+
+  const effectiveError = board ? null : (retryError ?? loadError);
+  const effectiveLoading = (loading || retryingLoad) && !board;
 
   const allGroups = useMemo(
     () => (board ? sceneOrder(board.shots, board.screenplay?.scenes) : []),
@@ -507,11 +555,24 @@ const StoryboardStripNodeInner = ({
     if (!board) {
       return;
     }
-    canvasStore.getState().syncStoryboardShots(id, layout.shots, {
-      width: layout.width,
-      height: layout.height
-    });
-  }, [board, canvasStore, id, layout.height, layout.shots, layout.width]);
+    canvasStore.getState().syncStoryboardShots(
+      id,
+      layout.shots,
+      {
+        width: layout.width,
+        height: layout.height
+      },
+      layout.collapsedShotIds
+    );
+  }, [
+    board,
+    canvasStore,
+    id,
+    layout.collapsedShotIds,
+    layout.height,
+    layout.shots,
+    layout.width
+  ]);
 
   const handleToggleCollapse = useCallback(
     (sceneKey: string) => {
@@ -601,7 +662,7 @@ const StoryboardStripNodeInner = ({
             boxSizing: "border-box"
           }}
         >
-          <MovieOutlinedIcon sx={{ fontSize: 16, color: theme.vars.palette.primary.main }} />
+          <MovieOutlinedIcon sx={{ fontSize: ICON_SIZE.sm, color: theme.vars.palette.primary.main }} />
           <Text size="normal" weight={600} lineClamp={1} sx={{ flex: 1 }}>
             {board?.title || "Storyboard"}
           </Text>
@@ -687,13 +748,33 @@ const StoryboardStripNodeInner = ({
             boxSizing: "border-box"
           }}
         >
-          {loading ? (
+          {effectiveLoading ? (
             <FlexRow sx={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
               <LoadingSpinner size="small" />
             </FlexRow>
-          ) : loadError ? (
-            <FlexRow sx={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-              <Caption color="secondary">{loadError}</Caption>
+          ) : effectiveError ? (
+            <FlexRow
+              className="nodrag nopan"
+              sx={{
+                flex: 1,
+                alignItems: "center",
+                justifyContent: "center",
+                p: SPACING.md,
+                pointerEvents: "auto"
+              }}
+            >
+              <ErrorBanner
+                compact
+                report={{
+                  source: "operation-failure",
+                  summary: "Failed to load storyboard on canvas",
+                  errorText: effectiveError
+                }}
+                onRetry={handleRetryLoad}
+                sx={{ maxWidth: "100%" }}
+              >
+                {effectiveError}
+              </ErrorBanner>
             </FlexRow>
           ) : layout.scenes.length === 0 ? (
             <FlexColumn

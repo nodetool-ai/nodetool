@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { FrontendToolRegistry } from "../frontendTools";
+import { docUrl } from "./resourceLinks";
 import {
   getCanvasAgentHandler,
   isReferenceRole
@@ -107,7 +108,7 @@ FrontendToolRegistry.register({
       derivedFrom: derived_from,
       placement: placement ?? (derived_from?.length ? { beside: derived_from.map((d) => d.item_id) } : undefined)
     });
-    return { ok: true, ...result };
+    return { ok: true, ...result, url: docUrl("asset", canvas_id) };
   }
 });
 
@@ -133,7 +134,7 @@ FrontendToolRegistry.register({
       height,
       placement
     });
-    return { ok: true, item_id: id };
+    return { ok: true, item_id: id, url: docUrl("asset", canvas_id) };
   }
 });
 
@@ -189,7 +190,7 @@ FrontendToolRegistry.register({
       color,
       label
     });
-    return { ok: true, ...result };
+    return { ok: true, ...result, url: docUrl("asset", canvas_id) };
   }
 });
 
@@ -222,7 +223,7 @@ FrontendToolRegistry.register({
       cardWidth: card_width,
       placement
     });
-    return { ok: true, ...result };
+    return { ok: true, ...result, url: docUrl("asset", canvas_id) };
   }
 });
 
@@ -238,7 +239,7 @@ FrontendToolRegistry.register({
   }),
   async execute({ canvas_id, content, kind, placement }) {
     const id = getCanvasAgentHandler(canvas_id).addText({ content, kind: kind ?? "note", placement });
-    return { ok: true, item_id: id };
+    return { ok: true, item_id: id, url: docUrl("asset", canvas_id) };
   }
 });
 
@@ -248,7 +249,11 @@ FrontendToolRegistry.register({
     "Put a short note next to one item with an arrow pointing at it: an explanation of a result, or a question about the user's mark. Keep it to one or two sentences.",
   parameters: z.object({ canvas_id: canvasIdParam, target: z.string(), text: z.string().min(1) }),
   async execute({ canvas_id, target, text }) {
-    return { ok: true, ...getCanvasAgentHandler(canvas_id).annotate({ target, text }) };
+    return {
+      ok: true,
+      ...getCanvasAgentHandler(canvas_id).annotate({ target, text }),
+      url: docUrl("asset", canvas_id)
+    };
   }
 });
 
@@ -262,7 +267,11 @@ FrontendToolRegistry.register({
     label: z.string().optional()
   }),
   async execute({ canvas_id, source, target, label }) {
-    return { ok: true, arrow_id: getCanvasAgentHandler(canvas_id).connect({ source, target, label }) };
+    return {
+      ok: true,
+      arrow_id: getCanvasAgentHandler(canvas_id).connect({ source, target, label }),
+      url: docUrl("asset", canvas_id)
+    };
   }
 });
 
@@ -278,7 +287,7 @@ FrontendToolRegistry.register({
   }),
   async execute({ canvas_id, item_ids, status, reason }) {
     const ids = getCanvasAgentHandler(canvas_id).setDecision({ itemIds: item_ids, status, reason });
-    return { ok: true, item_ids: ids, status };
+    return { ok: true, item_ids: ids, status, url: docUrl("asset", canvas_id) };
   }
 });
 
@@ -287,7 +296,11 @@ FrontendToolRegistry.register({
   description: "Wrap items in a titled frame.",
   parameters: z.object({ canvas_id: canvasIdParam, item_ids: itemIdsParam, title: z.string().optional() }),
   async execute({ canvas_id, item_ids, title }) {
-    return { ok: true, frame_id: getCanvasAgentHandler(canvas_id).group({ itemIds: item_ids, title }) };
+    return {
+      ok: true,
+      frame_id: getCanvasAgentHandler(canvas_id).group({ itemIds: item_ids, title }),
+      url: docUrl("asset", canvas_id)
+    };
   }
 });
 
@@ -312,7 +325,7 @@ FrontendToolRegistry.register({
       })),
       count: count ?? 3
     });
-    return { ok: true, ...result };
+    return { ok: true, ...result, url: docUrl("asset", canvas_id) };
   }
 });
 
@@ -332,6 +345,10 @@ FrontendToolRegistry.register({
     "Delete items or arrows from the canvas. An item takes its ink, pinned notes and arrows with it. Only when the user asked for removal; prefer ui_canvas_set_decision set_aside to keep alternatives.",
   parameters: z.object({ canvas_id: canvasIdParam, item_ids: itemIdsParam }),
   async execute({ canvas_id, item_ids }) {
-    return { ok: true, removed: getCanvasAgentHandler(canvas_id).removeItems(item_ids) };
+    return {
+      ok: true,
+      removed: getCanvasAgentHandler(canvas_id).removeItems(item_ids),
+      url: docUrl("asset", canvas_id)
+    };
   }
 });

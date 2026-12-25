@@ -10,7 +10,13 @@
 
 import type { StoreApi } from "zustand";
 
-import type { CreativeCanvasState } from "./CreativeCanvasStore";
+import {
+  INTERRUPTED_SLOT_ERROR,
+  beginSlotGeneration,
+  endSlotGeneration,
+  isSlotGenerationActive,
+  type CreativeCanvasState
+} from "./CreativeCanvasStore";
 import { collectRemarks, remarkLines } from "./canvasRemarks";
 import { containingFrame } from "./commands";
 import { completeImageUploadRecord } from "./imageUploadState";
@@ -75,22 +81,39 @@ const VISUAL_ROLE_PRIORITY: readonly ReferenceRole[] = [
   "lighting"
 ];
 
-/** Active `generate_media` AbortControllers keyed by canvas `SlotItem.id`. */
+/** Active `generate_media` / simulated AbortControllers keyed by canvas `SlotItem.id`. */
 const activeSlotControllers = new Map<string, AbortController>();
+
+export { INTERRUPTED_SLOT_ERROR, isSlotGenerationActive };
 
 /** Abort one in-flight slot generation and cancel it on the server. */
 export const cancelSlotGeneration = (slotId: string): void => {
   const controller = activeSlotControllers.get(slotId);
   if (controller) {
     activeSlotControllers.delete(slotId);
+    endSlotGeneration(slotId);
     controller.abort();
   }
 };
 
-/** Abort every in-flight slot generation in `slotIds`. */
-export const cancelCanvasGenerations = (slotIds: readonly string[]): void => {
+/**
+ * Abort every in-flight slot generation in `slotIds`.
+ * When `store` is supplied (canvas unmount), interrupted active slots are
+ * immediately marked retryable so they never persist or restore as dead spinners.
+ */
+export const cancelCanvasGenerations = (
+  slotIds: readonly string[],
+  store?: StoreApi<CreativeCanvasState>
+): void => {
   for (const slotId of slotIds) {
+    const wasActive = isSlotGenerationActive(slotId);
     cancelSlotGeneration(slotId);
+    if (wasActive && store) {
+      const slot = findSlotAcrossHistory(store.getState(), slotId);
+      if (slot && !slot.error) {
+        store.getState().failSlot(slotId, INTERRUPTED_SLOT_ERROR, slot.requestId);
+      }
+    }
   }
 };
 
@@ -351,6 +374,7 @@ const fillSlotWithMedia = async (
 
   const controller = new AbortController();
   activeSlotControllers.set(slotId, controller);
+  beginSlotGeneration(slotId);
 
   try {
     const visualRefs = preparedInputs
@@ -456,6 +480,7 @@ const fillSlotWithMedia = async (
   } finally {
     if (activeSlotControllers.get(slotId) === controller) {
       activeSlotControllers.delete(slotId);
+      endSlotGeneration(slotId);
     }
   }
 };
@@ -600,14 +625,33 @@ const fillOneSimulated = async (
   if (!initialSlot) {
     return;
   }
-  await new Promise((resolve) => setTimeout(resolve, mockLatency()));
-  const state = store.getState();
-  if (!findSlotAcrossHistory(state, slotId)) {
-    return;
-  }
+  const controller = new AbortController();
+  activeSlotControllers.set(slotId, controller);
+  beginSlotGeneration(slotId);
   try {
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, mockLatency());
+      controller.signal.addEventListener(
+        "abort",
+        () => {
+          clearTimeout(timer);
+          resolve();
+        },
+        { once: true }
+      );
+    });
+    if (controller.signal.aborted) {
+      return;
+    }
+    const state = store.getState();
+    if (!findSlotAcrossHistory(state, slotId)) {
+      return;
+    }
     const resolved = resolveMockInputs(request.inputs, state.items);
     const result = await renderMockResult(request.prompt, resolved, index, newId());
+    if (controller.signal.aborted) {
+      return;
+    }
     const size = fitSize(result.width, result.height, CELL_EDGE);
     const anchor = findSlotAcrossHistory(store.getState(), slotId) ?? initialSlot;
     const image: ImageItem = {
@@ -631,8 +675,16 @@ const fillOneSimulated = async (
       kind: request.kind
     });
   } catch (error) {
+    if (controller.signal.aborted || isAbortError(error)) {
+      return;
+    }
     const message = error instanceof Error ? error.message : String(error);
     store.getState().failSlot(slotId, message, request.id);
+  } finally {
+    if (activeSlotControllers.get(slotId) === controller) {
+      activeSlotControllers.delete(slotId);
+      endSlotGeneration(slotId);
+    }
   }
 };
 

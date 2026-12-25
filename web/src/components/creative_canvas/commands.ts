@@ -29,7 +29,11 @@ import {
 } from "./layout";
 import { getMediaFile, loadImage, putMediaWithUrl } from "./mediaStore";
 import { createStoryboardStripItem } from "./openStoryboardCanvas";
-import { ensureImageAssetId, invalidateStoryboardQueries } from "./placeInShot";
+import {
+  ensureImageAssetId,
+  invalidateStoryboardQueries,
+  trackInFlightImageUpload
+} from "./placeInShot";
 import { computeStripLayout, storyboardShotNodeId } from "./StoryboardStripNode";
 import { boardToDocument } from "../../hooks/storyboard/useStoryboardServerSync";
 import { newDocumentId } from "../../lib/newDocumentId";
@@ -51,9 +55,10 @@ import type {
   DecisionStatus,
   FrameItem,
   ImageItem,
+  LinkedItem,
   NoteItem,
-  StoryboardShotItem,
   StoryboardStripItem,
+  SvgItem,
   TextItem
 } from "./types";
 
@@ -135,14 +140,11 @@ export const groupSelection = (store: Store): void => {
   }
 };
 
-type ComparableItem = ImageItem | StoryboardShotItem;
-
-/** Lay the selected visual items out in one row at equal height, in a new frame. */
+/** Lay the selected images out in one row at equal height, in a new frame. */
 export const compareSelection = (store: Store): void => {
   const state = store.getState();
   const visualItems = topLevel(state, state.selectedIds).filter(
-    (item): item is ComparableItem =>
-      item.type === "image" || item.type === "storyboard-shot"
+    (item): item is ImageItem => item.type === "image"
   );
   if (visualItems.length < 2) {
     return;
@@ -203,20 +205,39 @@ export const compareSelection = (store: Store): void => {
   }));
 };
 
+const isDecidableItem = (
+  item: CanvasItem
+): item is ImageItem | LinkedItem | SvgItem =>
+  item.type === "image" || item.type === "linked" || item.type === "svg";
+
 export const setDecision = (store: Store, ids: string[], status: DecisionStatus): void => {
   const state = store.getState();
+  const idSet = new Set(ids);
+  const hasChange = state.items.some((item) => {
+    if (!idSet.has(item.id) || !isDecidableItem(item)) {
+      return false;
+    }
+    const nextStatus: DecisionStatus = item.status === status ? "candidate" : status;
+    const nextReason = item.status === status ? undefined : item.reason;
+    return item.status !== nextStatus || item.reason !== nextReason;
+  });
+  if (!hasChange) {
+    return;
+  }
   state.checkpoint();
   store.setState((s) => ({
     revision: s.revision + 1,
-    items: s.items.map((item) =>
-      ids.includes(item.id) && (item.type === "image" || item.type === "linked")
-        ? {
-            ...item,
-            status: item.status === status ? "candidate" : status,
-            reason: item.status === status ? undefined : item.reason
-          }
-        : item
-    )
+    items: s.items.map((item) => {
+      if (!idSet.has(item.id) || !isDecidableItem(item)) {
+        return item;
+      }
+      const nextStatus: DecisionStatus = item.status === status ? "candidate" : status;
+      return {
+        ...item,
+        status: nextStatus,
+        reason: item.status === status ? undefined : item.reason
+      };
+    })
   }));
 };
 
@@ -250,13 +271,19 @@ type ImageUploadResult =
 /** Upload a canvas image to the project asset store so it syncs across browsers. */
 const uploadCanvasImage = async (
   file: File,
-  projectId: string | undefined
+  projectId: string | undefined,
+  mediaKey?: string
 ): Promise<ImageUploadResult> => {
+  const assetPromise = useAssetStore
+    .getState()
+    .createAsset(file, undefined, undefined, undefined, "file", projectId)
+    .then((asset) => asset.id);
+  if (mediaKey && typeof trackInFlightImageUpload === "function") {
+    trackInFlightImageUpload(mediaKey, assetPromise);
+  }
   try {
-    const asset = await useAssetStore
-      .getState()
-      .createAsset(file, undefined, undefined, undefined, "file", projectId);
-    return { ok: true, assetId: asset.id };
+    const assetId = await assetPromise;
+    return { ok: true, assetId };
   } catch (error) {
     const message = getErrorMessage(error, "Image upload failed");
     console.warn("Canvas image upload failed; keeping local copy only", error);
@@ -337,7 +364,11 @@ export const retryImageUpload = async (
       return false;
     }
 
-    const result = await uploadCanvasImage(file, store.getState().projectId);
+    const result = await uploadCanvasImage(
+      file,
+      store.getState().projectId,
+      item.mediaKey
+    );
     if (result.ok) {
       completeImageUploadRecord(itemId, item.mediaKey, result.assetId);
       store.getState().updateItem(
@@ -448,29 +479,56 @@ export const addImageFiles = async (
 ): Promise<string[]> => {
   const projectId = store.getState().projectId;
   const pendingEntries: Array<{ item: ImageItem; file: File }> = [];
+  let skippedNonImageCount = 0;
+  let unreadableCount = 0;
   let offsetX = 0;
   for (const file of files) {
     if (!file.type.startsWith("image/")) {
+      skippedNonImageCount += 1;
       continue;
     }
-    const mediaKey = newId();
-    const url = await putMediaWithUrl(mediaKey, file);
-    const img = await loadImage(url);
-    const size = fitSize(img.width, img.height, 360);
-    const item: ImageItem = {
-      id: newId(),
-      type: "image",
-      x: at.x + offsetX,
-      y: at.y,
-      width: size.width,
-      height: size.height,
-      mediaKey,
-      uploadStatus: "pending",
-      caption: file.name.replace(/\.[^.]+$/, ""),
-      createdBy: "user"
-    };
-    pendingEntries.push({ item, file });
-    offsetX += size.width + GRID_GAP;
+    try {
+      const mediaKey = newId();
+      const url = await putMediaWithUrl(mediaKey, file);
+      const img = await loadImage(url);
+      const size = fitSize(img.width, img.height, 360);
+      const item: ImageItem = {
+        id: newId(),
+        type: "image",
+        x: at.x + offsetX,
+        y: at.y,
+        width: size.width,
+        height: size.height,
+        mediaKey,
+        uploadStatus: "pending",
+        caption: file.name.replace(/\.[^.]+$/, ""),
+        createdBy: "user"
+      };
+      pendingEntries.push({ item, file });
+      offsetX += size.width + GRID_GAP;
+    } catch (error) {
+      unreadableCount += 1;
+      console.warn(`Skipped unreadable image file "${file.name}"`, error);
+    }
+  }
+  if (skippedNonImageCount > 0 || unreadableCount > 0) {
+    const parts: string[] = [];
+    if (skippedNonImageCount > 0) {
+      parts.push(
+        `${skippedNonImageCount} non-image file${skippedNonImageCount === 1 ? "" : "s"}`
+      );
+    }
+    if (unreadableCount > 0) {
+      parts.push(
+        `${unreadableCount} unreadable image${unreadableCount === 1 ? "" : "s"}`
+      );
+    }
+    useNotificationStore.getState().addNotification({
+      type: pendingEntries.length === 0 ? "error" : "warning",
+      alert: true,
+      dismissable: true,
+      content: `Skipped ${parts.join(" and ")}.`
+    });
   }
   if (pendingEntries.length === 0) {
     return [];
@@ -488,7 +546,7 @@ export const addImageFiles = async (
   await Promise.all(
     pendingEntries.map(async ({ item, file }) => {
       try {
-        const upload = await uploadCanvasImage(file, projectId);
+        const upload = await uploadCanvasImage(file, projectId, item.mediaKey);
         if (upload.ok) {
           completeImageUploadRecord(item.id, item.mediaKey, upload.assetId);
           store.getState().updateItem(

@@ -8,7 +8,12 @@ import { memo, useRef } from "react";
 import { useReactFlow, useViewport } from "@xyflow/react";
 import { useTheme } from "@mui/material/styles";
 
-import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
+import {
+  isCanvasItemHidden,
+  useCreativeCanvas,
+  useCreativeCanvasStoreApi,
+  type CreativeCanvasState
+} from "./CreativeCanvasStore";
 import { INK_WIDTH, inkPath } from "./CanvasNodes";
 import { absoluteRect, newId, type Rect } from "./layout";
 import { persistStoryboard } from "./StoryboardStripNode";
@@ -29,7 +34,14 @@ const ARROW_ENDS: CanvasItem["type"][] = [...MARKABLE, "text", "frame"];
 const pointIn = (rect: Rect, x: number, y: number): boolean =>
   x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height;
 
-/** Smallest non-ink item under a flow point; frames only when nothing else. */
+const visibleItemsOf = (
+  state: Pick<CreativeCanvasState, "items" | "itemsById" | "hiddenParentIds">
+): CanvasItem[] =>
+  state.items.filter(
+    (item) => !isCanvasItemHidden(item, state.itemsById, state.hiddenParentIds)
+  );
+
+/** Smallest visible non-ink item under a flow point; frames only when nothing else. */
 const hitTest = (
   items: CanvasItem[],
   x: number,
@@ -90,7 +102,7 @@ const CanvasInkOverlay = ({ tool }: { tool: "pen" | "arrow" }): React.ReactEleme
       }
       return;
     }
-    const items = store.getState().items;
+    const items = visibleItemsOf(store.getState());
     const from = hitTest(items, point[0], point[1], ARROW_ENDS);
     if (from) {
       arrowRef.current = { from: from.id, start: point, end: point };
@@ -133,13 +145,14 @@ const CanvasInkOverlay = ({ tool }: { tool: "pen" | "arrow" }): React.ReactEleme
       return;
     }
     const state = store.getState();
+    const visibleItems = visibleItemsOf(state);
     const xs = points.map((p) => p[0]);
     const ys = points.map((p) => p[1]);
     const minX = Math.min(...xs);
     const minY = Math.min(...ys);
     const width = Math.max(1, Math.max(...xs) - minX);
     const height = Math.max(1, Math.max(...ys) - minY);
-    const take = hitTest(state.items, minX + width / 2, minY + height / 2, [...MARKABLE, "take"]);
+    const take = hitTest(visibleItems, minX + width / 2, minY + height / 2, [...MARKABLE, "take"]);
     if (take?.type === "take") {
       const noteId = strokeOnTake(
         take,
@@ -160,8 +173,8 @@ const CanvasInkOverlay = ({ tool }: { tool: "pen" | "arrow" }): React.ReactEleme
       // Loose ink would stay behind when the take moves or plays on.
       return;
     }
-    const parent = hitTest(state.items, minX + width / 2, minY + height / 2, MARKABLE);
-    const parentRect = parent ? absoluteRect(parent, state.items) : null;
+    const parent = hitTest(visibleItems, minX + width / 2, minY + height / 2, MARKABLE);
+    const parentRect = parent ? absoluteRect(parent, visibleItems) : null;
     const ink: InkItem = {
       id: newId(),
       type: "ink",
@@ -187,7 +200,7 @@ const CanvasInkOverlay = ({ tool }: { tool: "pen" | "arrow" }): React.ReactEleme
     if (Math.hypot(ex - current.start[0], ey - current.start[1]) < 12) {
       return;
     }
-    const target = hitTest(state.items, ex, ey, ARROW_ENDS);
+    const target = hitTest(visibleItemsOf(state), ex, ey, ARROW_ENDS);
     if (target && target.id !== current.from) {
       state.addRelationship({ id: newId(), source: current.from, target: target.id, type: "annotation" });
       return;

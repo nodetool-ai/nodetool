@@ -4,11 +4,15 @@ import type { Shot } from "@nodetool-ai/protocol";
 import {
   createCreativeCanvasStore,
   emptyDocument,
+  resetActiveSlotGenerations,
   serializeDocument
 } from "../CreativeCanvasStore";
 import {
+  INTERRUPTED_SLOT_ERROR,
   buildCanvasGenerationPrompt,
+  cancelCanvasGenerations,
   cancelSlotGeneration,
+  isSlotGenerationActive,
   isVisualGenerationInput,
   retrySlot,
   runImageGeneration
@@ -83,6 +87,7 @@ const defaultModel = {
 describe("canvas direct image generation", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    resetActiveSlotGenerations();
     useStoryboardStore.setState({ boards: {}, serverRevisions: {}, history: {} });
     resolveMediaUriMock.mockResolvedValue("https://assets.example/generated.png");
     loadImageMock.mockResolvedValue({ width: 1408, height: 768 } as HTMLImageElement);
@@ -785,6 +790,164 @@ describe("canvas direct image generation", () => {
         assetId: paidAsset,
         prompt: "Foggy pier"
       });
+    });
+  });
+
+  describe("O-FE-3: orphaned generating slots reconcile to retryable error", () => {
+    it("reconciles a persisted generating slot on reload so the user gets a Retry button", async () => {
+      const persistedSlot: SlotItem = {
+        id: "slot-reloaded",
+        type: "slot",
+        requestId: "req-reloaded",
+        index: 0,
+        x: 40,
+        y: 40,
+        width: 260,
+        height: 150,
+        createdBy: "user"
+      };
+      const store = createCreativeCanvasStore({
+        ...emptyDocument("board-reload-slot"),
+        items: [persistedSlot],
+        requests: [
+          {
+            id: "req-reloaded",
+            prompt: "Foggy pier",
+            inputs: [],
+            count: 1,
+            frameId: "frame-reloaded",
+            slotIds: [persistedSlot.id],
+            createdAt: 1700000000000,
+            kind: "image",
+            model: defaultModel,
+            aspectRatio: "16:9",
+            resolution: "1K"
+          }
+        ]
+      });
+
+      expect(isSlotGenerationActive(persistedSlot.id)).toBe(false);
+      const reloaded = store.getState().itemsById[persistedSlot.id] as SlotItem;
+      expect(reloaded.type).toBe("slot");
+      expect(reloaded.error).toBe(INTERRUPTED_SLOT_ERROR);
+
+      // Clicking Retry clears the error, tracks active state, and completes cleanly.
+      const retryAsset = hex("a");
+      rpcRequestMock.mockResolvedValueOnce({ asset_ids: [retryAsset] });
+      retrySlot(store, persistedSlot.id);
+      expect(isSlotGenerationActive(persistedSlot.id)).toBe(true);
+      await flushAsync(8);
+      expect(isSlotGenerationActive(persistedSlot.id)).toBe(false);
+
+      const filled = store.getState().itemsById[persistedSlot.id] as ImageItem;
+      expect(filled.type).toBe("image");
+      expect(filled.assetId).toBe(retryAsset);
+    });
+
+    it("marks active generating slots interrupted on unmount cancelCanvasGenerations", async () => {
+      let capturedSignal: AbortSignal | undefined;
+      rpcRequestMock.mockImplementationOnce(
+        (_command: string, _payload: unknown, _timeout?: number, signal?: AbortSignal) => {
+          capturedSignal = signal;
+          return new Promise((_resolve, reject) => {
+            signal?.addEventListener("abort", () => {
+              reject(new DOMException("Cancelled", "AbortError"));
+            });
+          });
+        }
+      );
+
+      const store = createCreativeCanvasStore(emptyDocument("board-unmount-slot"));
+      const request = runImageGeneration(store, {
+        prompt: "Mid-render tab close",
+        inputs: [],
+        count: 1,
+        model: defaultModel,
+        aspectRatio: "16:9",
+        resolution: "1K"
+      });
+      const slotId = request.slotIds[0];
+      expect(isSlotGenerationActive(slotId)).toBe(true);
+
+      await flushAsync(2);
+      cancelCanvasGenerations([slotId], store);
+
+      expect(capturedSignal?.aborted).toBe(true);
+      expect(isSlotGenerationActive(slotId)).toBe(false);
+      const slot = store.getState().itemsById[slotId] as SlotItem;
+      expect(slot.type).toBe("slot");
+      expect(slot.error).toBe(INTERRUPTED_SLOT_ERROR);
+    });
+
+    it("reconciles a cancelled and deleted slot to retryable error when restored by undo", async () => {
+      rpcRequestMock.mockImplementationOnce(
+        (_command: string, _payload: unknown, _timeout?: number, signal?: AbortSignal) =>
+          new Promise((_resolve, reject) => {
+            signal?.addEventListener("abort", () => {
+              reject(new DOMException("Cancelled", "AbortError"));
+            });
+          })
+      );
+
+      const store = createCreativeCanvasStore(emptyDocument("board-undo-cancel"));
+      const request = runImageGeneration(store, {
+        prompt: "Cancelled then undone",
+        inputs: [],
+        count: 1,
+        model: defaultModel,
+        aspectRatio: "16:9",
+        resolution: "1K"
+      });
+      const slotId = request.slotIds[0];
+      await flushAsync(2);
+
+      // User cancels and removes the slot.
+      cancelSlotGeneration(slotId);
+      store.getState().removeItems([slotId]);
+      await flushAsync(4);
+
+      expect(isSlotGenerationActive(slotId)).toBe(false);
+      expect(store.getState().itemsById[slotId]).toBeUndefined();
+
+      // Undoing restores the slot into a retryable error state instead of an eternal spinner.
+      store.getState().undo();
+      const restored = store.getState().itemsById[slotId] as SlotItem;
+      expect(restored?.type).toBe("slot");
+      expect(restored.error).toBe(INTERRUPTED_SLOT_ERROR);
+    });
+
+    it("preserves an actively generating slot across live undo and redo without false interruption", async () => {
+      let resolveRpc!: (value: { asset_ids: string[] }) => void;
+      rpcRequestMock.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveRpc = resolve;
+          })
+      );
+
+      const store = createCreativeCanvasStore(emptyDocument("board-live-undo-redo"));
+      const request = runImageGeneration(store, {
+        prompt: "Still running",
+        inputs: [],
+        count: 1,
+        model: defaultModel,
+        aspectRatio: "16:9",
+        resolution: "1K"
+      });
+      const slotId = request.slotIds[0];
+      await flushAsync(2);
+
+      store.getState().undo();
+      expect(isSlotGenerationActive(slotId)).toBe(true);
+      store.getState().redo();
+
+      const restored = store.getState().itemsById[slotId] as SlotItem;
+      expect(restored.type).toBe("slot");
+      expect(restored.error).toBeUndefined();
+
+      resolveRpc({ asset_ids: [hex("b")] });
+      await flushAsync(8);
+      expect((store.getState().itemsById[slotId] as ImageItem).assetId).toBe(hex("b"));
     });
   });
 });

@@ -553,7 +553,36 @@ export const createCanvasAgentHandler = (
 
   const loadIntoCanvas = async (image: string): Promise<{ mediaKey: string; width: number; height: number; assetId?: string }> => {
     const assetMatch = /^(?:asset:\/\/)?([0-9a-f]{32}|[0-9a-f]{12})(?:\.[a-z0-9]+)?$/i.exec(image);
-    const locator = assetMatch ? `asset://${assetMatch[1]}` : image;
+    let resolvedAssetId: string | undefined;
+    let locator = image;
+    if (assetMatch) {
+      const rawId = assetMatch[1].toLowerCase();
+      if (isShortResourceId(rawId)) {
+        let asset;
+        try {
+          asset = await useAssetStore.getState().get(rawId);
+        } catch (error) {
+          const detail = error instanceof Error ? error.message : String(error);
+          throw new Error(
+            `Could not resolve short asset id "${rawId}": ${detail}`
+          );
+        }
+        if (
+          !asset?.id ||
+          !isFullResourceId(asset.id) ||
+          shortResourceId(asset.id) !== rawId
+        ) {
+          throw new Error(
+            `Could not resolve short asset id "${rawId}" to a unique full asset id.`
+          );
+        }
+        resolvedAssetId = asset.id;
+        locator = `asset://${asset.id}`;
+      } else {
+        resolvedAssetId = rawId;
+        locator = `asset://${rawId}`;
+      }
+    }
     const url = await resolveMediaUri(locator);
     if (!url) {
       throw new Error(`Could not resolve image "${image}". Pass an asset id, asset:// locator or http(s) URL.`);
@@ -566,7 +595,7 @@ export const createCanvasAgentHandler = (
     const mediaKey = newId();
     const objectUrl = await putMediaWithUrl(mediaKey, blob);
     const img = await loadImage(objectUrl);
-    return { mediaKey, width: img.width, height: img.height, assetId: assetMatch?.[1] };
+    return { mediaKey, width: img.width, height: img.height, assetId: resolvedAssetId };
   };
 
   return {
@@ -1067,11 +1096,8 @@ export const createCanvasAgentHandler = (
           resolvedIds.push(requireItem(state, id).id);
         }
       }
-      if (resolvedIds.length > 0) {
-        state.removeItems(resolvedIds);
-      }
-      if (arrowIds.length > 0) {
-        state.removeRelationships(arrowIds);
+      if (resolvedIds.length > 0 || arrowIds.length > 0) {
+        state.removeItemsAndRelationships(resolvedIds, arrowIds);
       }
       return [...resolvedIds, ...arrowIds];
     }

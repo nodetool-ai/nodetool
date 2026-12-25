@@ -23,6 +23,59 @@ import type {
 import { reconcileImageUploadItems } from "./imageUploadState";
 import { newId, placeItemBeside } from "./layout";
 
+export const INTERRUPTED_SLOT_ERROR =
+  "Generation interrupted. Click Retry to run again.";
+
+/** Active in-flight slot generation ids for this session (real or simulated). */
+const activeGeneratingSlotIds = new Set<string>();
+
+/** Mark a slot generation as actively running in this session. */
+export const beginSlotGeneration = (slotId: string): void => {
+  activeGeneratingSlotIds.add(slotId);
+};
+
+/** Clear active tracking for a slot generation once it settles, aborts, or cancels. */
+export const endSlotGeneration = (slotId: string): void => {
+  activeGeneratingSlotIds.delete(slotId);
+};
+
+/** Whether a generation request is actively running for `slotId` in this session. */
+export const isSlotGenerationActive = (slotId: string): boolean =>
+  activeGeneratingSlotIds.has(slotId);
+
+/** Reset active slot tracking (used in tests). */
+export const resetActiveSlotGenerations = (): void => {
+  activeGeneratingSlotIds.clear();
+};
+
+/**
+ * Whether `item` is currently hidden because its parent (or an ancestor) is
+ * collapsed or absent from the active board (e.g. collapsed storyboard shot).
+ */
+export const isCanvasItemHidden = (
+  item: CanvasItem,
+  itemsById: Readonly<Record<string, CanvasItem>>,
+  hiddenParentIds: Readonly<Record<string, true>>
+): boolean => {
+  let parentId = item.parentId;
+  const visited = new Set<string>([item.id]);
+  while (parentId) {
+    if (visited.has(parentId)) {
+      return false;
+    }
+    visited.add(parentId);
+    if (hiddenParentIds[parentId]) {
+      return true;
+    }
+    const parent = itemsById[parentId];
+    if (!parent) {
+      return true;
+    }
+    parentId = parent.parentId;
+  }
+  return false;
+};
+
 interface Snapshot {
   items: CanvasItem[];
   relationships: CanvasRelationship[];
@@ -112,6 +165,11 @@ export interface CreativeCanvasState extends CanvasDocument {
   /** O(1) item lookup kept in sync with `items` (never persisted). */
   itemsById: Readonly<Record<string, CanvasItem>>;
   /**
+   * Collapsed storyboard shot node ids whose child annotations remain in
+   * `items` with their relative coordinates, hidden until expanded (never persisted).
+   */
+  hiddenParentIds: Readonly<Record<string, true>>;
+  /**
    * Increments when item membership or non-geometry metadata changes, but not
    * on live drag/resize geometry updates. Lets metadata-only subscribers skip
    * 60fps drag frames.
@@ -144,6 +202,8 @@ export interface CreativeCanvasState extends CanvasDocument {
   /** Sync measured DOM height for auto-sized items without history or revision bump. */
   setMeasuredHeight: (id: string, height: number) => void;
   removeItems: (ids: string[]) => void;
+  /** Atomically remove items and relationships in a single undo step. */
+  removeItemsAndRelationships: (itemIds: string[], relationshipIds: string[]) => void;
   addRelationship: (relationship: CanvasRelationship) => void;
   updateRelationship: (id: string, patch: Partial<CanvasRelationship>) => void;
   removeRelationships: (ids: string[]) => void;
@@ -170,7 +230,8 @@ export interface CreativeCanvasState extends CanvasDocument {
   syncStoryboardShots: (
     stripId: string,
     shots: StoryboardShotItem[],
-    stripSize?: { width: number; height: number }
+    stripSize?: { width: number; height: number },
+    collapsedShotIds?: readonly string[]
   ) => void;
   setSelection: (ids: string[]) => void;
   setTool: (tool: CanvasTool) => void;
@@ -399,6 +460,31 @@ const reconcileCompletedSlots = (
   return changed ? next : items;
 };
 
+/**
+ * Reconcile any generating `slot` item (no `error`) that has no recorded
+ * completion and no active generation controller into a retryable error state,
+ * preventing eternal spinners after tab reload or undo after cancellation.
+ */
+const reconcileOrphanedSlots = (
+  items: CanvasItem[],
+  completedSlots?: Readonly<Record<string, SlotCompletion>>
+): CanvasItem[] => {
+  let changed = false;
+  const next = items.map((item) => {
+    if (
+      item.type !== "slot" ||
+      item.error ||
+      (completedSlots && completedSlots[item.id] !== undefined) ||
+      isSlotGenerationActive(item.id)
+    ) {
+      return item;
+    }
+    changed = true;
+    return { ...item, error: INTERRUPTED_SLOT_ERROR };
+  });
+  return changed ? next : items;
+};
+
 /** Give a number to every item and arrow that has none. Null when none do. */
 const assignTags = (
   state: Pick<CanvasDocument, "items" | "relationships" | "tags" | "nextTag">
@@ -439,13 +525,23 @@ const withAttached = (items: CanvasItem[], ids: string[]): Set<string> => {
 export const createCreativeCanvasStore = (
   doc: CanvasDocument
 ): StoreApi<CreativeCanvasState> => {
-  const initialItems = reconcileImageUploadItems(doc.items);
+  const initialItems = reconcileOrphanedSlots(reconcileImageUploadItems(doc.items));
   const initialItemIds = new Set(initialItems.map((item) => item.id));
   const initialRecoverable = (doc.recoverableCompletions ?? []).filter(
     (entry) => !initialItemIds.has(entry.slotId)
   );
   const initialDoc: CanvasDocument =
     initialItems === doc.items ? doc : { ...doc, items: initialItems };
+  const collapsedShotIdsByStrip = new Map<string, string[]>();
+  const buildHiddenParentIds = (): Record<string, true> => {
+    const next: Record<string, true> = {};
+    for (const ids of collapsedShotIdsByStrip.values()) {
+      for (const shotId of ids) {
+        next[shotId] = true;
+      }
+    }
+    return next;
+  };
   const requestMetaById = new Map<
     string,
     { prompt?: string; kind?: GenerationRequest["kind"] }
@@ -586,6 +682,7 @@ export const createCreativeCanvasStore = (
       dropTargetShotId: null,
       hoveredId: null,
       itemsById: indexItems(initialItems),
+      hiddenParentIds: {},
       structureVersion: 0,
       completedSlots: {},
       recoverableCompletions: initialRecoverable,
@@ -711,13 +808,64 @@ export const createCreativeCanvasStore = (
       },
 
       removeItems: (ids) => {
-        const doomed = withAttached(get().items, ids);
+        get().removeItemsAndRelationships(ids, []);
+      },
+
+      removeItemsAndRelationships: (itemIds, relationshipIds) => {
+        const state = get();
+        // Storyboard shots are owned by their strip and cannot be deleted
+        // directly; deleting the strip itself removes all its shots via
+        // `withAttached` and cleans up any collapsed-shot children.
+        const rootItemIds = itemIds.filter((id) => {
+          const item = state.itemsById[id];
+          return item !== undefined && item.type !== "storyboard-shot";
+        });
+        const seeds = [...rootItemIds];
+        const removedStripIds: string[] = [];
+        for (const id of rootItemIds) {
+          const item = state.itemsById[id];
+          if (item?.type === "storyboard-strip") {
+            removedStripIds.push(id);
+            const collapsed = collapsedShotIdsByStrip.get(id);
+            if (collapsed) {
+              seeds.push(...collapsed);
+            }
+            const prefix = `sbshot:${id}:`;
+            for (const candidate of state.items) {
+              if (candidate.parentId?.startsWith(prefix)) {
+                seeds.push(candidate.id);
+              }
+            }
+          }
+        }
+        const doomed = withAttached(state.items, seeds);
+        const existingRelIds = new Set(state.relationships.map((rel) => rel.id));
+        const doomedRelIds = new Set(
+          relationshipIds.filter((id) => existingRelIds.has(id))
+        );
+        if (doomed.size === 0 && doomedRelIds.size === 0) {
+          return;
+        }
+        let hiddenParentIdsPatch: Record<string, true> | undefined;
+        if (removedStripIds.length > 0) {
+          for (const stripId of removedStripIds) {
+            collapsedShotIdsByStrip.delete(stripId);
+          }
+          hiddenParentIdsPatch = buildHiddenParentIds();
+        }
         commit({
-          items: get().items.filter((item) => !doomed.has(item.id)),
-          relationships: get().relationships.filter(
-            (rel) => !doomed.has(rel.source) && !doomed.has(rel.target)
+          items: state.items.filter((item) => !doomed.has(item.id)),
+          relationships: state.relationships.filter(
+            (rel) =>
+              !doomedRelIds.has(rel.id) &&
+              !doomed.has(rel.source) &&
+              !doomed.has(rel.target)
           ),
-          selectedIds: get().selectedIds.filter((id) => !doomed.has(id))
+          selectedIds: state.selectedIds.filter((id) => !doomed.has(id)),
+          ...(state.editingId && doomed.has(state.editingId)
+            ? { editingId: null }
+            : undefined),
+          ...(hiddenParentIdsPatch ? { hiddenParentIds: hiddenParentIdsPatch } : undefined)
         });
       },
 
@@ -731,10 +879,9 @@ export const createCreativeCanvasStore = (
           )
         }),
 
-      removeRelationships: (ids) =>
-        commit({
-          relationships: get().relationships.filter((rel) => !ids.includes(rel.id))
-        }),
+      removeRelationships: (ids) => {
+        get().removeItemsAndRelationships([], ids);
+      },
 
       addRequest: (request, items, relationships) => {
         requestMetaById.set(request.id, {
@@ -948,7 +1095,7 @@ export const createCreativeCanvasStore = (
         });
       },
 
-      syncStoryboardShots: (stripId, shots, stripSize) => {
+      syncStoryboardShots: (stripId, shots, stripSize, collapsedShotIds = []) => {
         const state = get();
         const existingShots: StoryboardShotItem[] = [];
         const existingById = new Map<string, StoryboardShotItem>();
@@ -974,6 +1121,49 @@ export const createCreativeCanvasStore = (
           };
         });
 
+        const nextShotIds = new Set(reconciled.map((s) => s.id));
+        const collapsedShotIdSet = new Set(collapsedShotIds);
+        const prevCollapsed = collapsedShotIdsByStrip.get(stripId) ?? [];
+        const collapsedChanged =
+          prevCollapsed.length !== collapsedShotIds.length ||
+          collapsedShotIds.some((id, idx) => prevCollapsed[idx] !== id);
+
+        // Identify shots that were truly deleted from the storyboard (neither
+        // visible nor currently collapsed) so their orphaned children can be
+        // removed cleanly without disturbing annotations on collapsed shots.
+        const stripShotPrefix = `sbshot:${stripId}:`;
+        const trulyDeletedShotIds = new Set<string>();
+        for (const prevShot of existingShots) {
+          if (!nextShotIds.has(prevShot.id) && !collapsedShotIdSet.has(prevShot.id)) {
+            trulyDeletedShotIds.add(prevShot.id);
+          }
+        }
+        for (const item of state.items) {
+          if (
+            item.parentId &&
+            item.parentId.startsWith(stripShotPrefix) &&
+            !nextShotIds.has(item.parentId) &&
+            !collapsedShotIdSet.has(item.parentId)
+          ) {
+            trulyDeletedShotIds.add(item.parentId);
+          }
+        }
+        const orphanedFromDeletedShots =
+          trulyDeletedShotIds.size > 0
+            ? withAttached(state.items, [...trulyDeletedShotIds])
+            : new Set<string>();
+        const hasOrphanedChildren = state.items.some(
+          (item) =>
+            item.type !== "storyboard-shot" && orphanedFromDeletedShots.has(item.id)
+        );
+        const hasOrphanedRels =
+          orphanedFromDeletedShots.size > 0 &&
+          state.relationships.some(
+            (rel) =>
+              orphanedFromDeletedShots.has(rel.source) ||
+              orphanedFromDeletedShots.has(rel.target)
+          );
+
         const sizeChanged =
           stripSize !== undefined &&
           (Math.abs(stripItem.width - stripSize.width) > 0.5 ||
@@ -997,18 +1187,29 @@ export const createCreativeCanvasStore = (
             );
           });
 
-        if (!sizeChanged && !shotsChanged) {
+        if (
+          !sizeChanged &&
+          !shotsChanged &&
+          !collapsedChanged &&
+          !hasOrphanedChildren &&
+          !hasOrphanedRels
+        ) {
           return;
         }
 
-        const nextShotIds = new Set(reconciled.map((s) => s.id));
-        const removedShotIds = new Set(
-          existingShots.filter((s) => !nextShotIds.has(s.id)).map((s) => s.id)
-        );
+        if (collapsedShotIds.length > 0) {
+          collapsedShotIdsByStrip.set(stripId, [...collapsedShotIds]);
+        } else {
+          collapsedShotIdsByStrip.delete(stripId);
+        }
+        const nextHiddenParentIds = buildHiddenParentIds();
 
         const nextItems: CanvasItem[] = [];
         for (const item of state.items) {
           if (item.type === "storyboard-shot" && item.stripId === stripId) {
+            continue;
+          }
+          if (orphanedFromDeletedShots.has(item.id)) {
             continue;
           }
           if (item.id === stripId && stripSize) {
@@ -1018,17 +1219,38 @@ export const createCreativeCanvasStore = (
           }
         }
         nextItems.push(...reconciled);
+        const nextById = indexItems(nextItems);
 
-        const nextSelectedIds =
-          removedShotIds.size > 0
-            ? state.selectedIds.filter((id) => !removedShotIds.has(id))
-            : state.selectedIds;
+        const nextRelationships = hasOrphanedRels
+          ? state.relationships.filter(
+              (rel) =>
+                !orphanedFromDeletedShots.has(rel.source) &&
+                !orphanedFromDeletedShots.has(rel.target)
+            )
+          : state.relationships;
+
+        const nextSelectedIds = state.selectedIds.filter((id) => {
+          const item = nextById[id];
+          if (!item) {
+            return false;
+          }
+          return !isCanvasItemHidden(item, nextById, nextHiddenParentIds);
+        });
+        const nextEditingId =
+          state.editingId &&
+          (!nextById[state.editingId] ||
+            isCanvasItemHidden(nextById[state.editingId], nextById, nextHiddenParentIds))
+            ? null
+            : state.editingId;
 
         set((current) => ({
           items: nextItems,
-          itemsById: indexItems(nextItems),
+          itemsById: nextById,
+          hiddenParentIds: nextHiddenParentIds,
+          relationships: nextRelationships,
           structureVersion: current.structureVersion + 1,
-          selectedIds: nextSelectedIds
+          selectedIds: nextSelectedIds,
+          editingId: nextEditingId
         }));
       },
 
@@ -1168,7 +1390,10 @@ export const createCreativeCanvasStore = (
         }
         set((state) => {
           const items = reconcileImageUploadItems(
-            reconcileCompletedSlots(previous.items, state.completedSlots)
+            reconcileOrphanedSlots(
+              reconcileCompletedSlots(previous.items, state.completedSlots),
+              state.completedSlots
+            )
           );
           const restoredIds = new Set<string>();
           for (const item of items) {
@@ -1220,7 +1445,10 @@ export const createCreativeCanvasStore = (
         }
         set((state) => {
           const items = reconcileImageUploadItems(
-            reconcileCompletedSlots(next.items, state.completedSlots)
+            reconcileOrphanedSlots(
+              reconcileCompletedSlots(next.items, state.completedSlots),
+              state.completedSlots
+            )
           );
           const restoredIds = new Set<string>();
           for (const item of items) {

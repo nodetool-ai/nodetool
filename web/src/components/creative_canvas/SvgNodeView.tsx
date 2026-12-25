@@ -199,15 +199,14 @@ const SvgNodeViewComponent = ({ data, selected }: NodeProps<CanvasNode>): React.
             </Text>
           </FlexRow>
         )}
-        <Box
+        <FlexRow
+          align="center"
+          justify="center"
           sx={{
             flex: 1,
             minHeight: 0,
             width: "100%",
             p: SPACING.md,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
             overflow: "hidden",
             boxSizing: "border-box",
             pointerEvents: "none"

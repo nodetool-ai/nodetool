@@ -8,12 +8,9 @@ import { memo, useMemo } from "react";
 import { ViewportPortal, useViewport } from "@xyflow/react";
 import { useTheme } from "@mui/material/styles";
 
-import { useCreativeCanvas } from "./CreativeCanvasStore";
-import { TAG_HEIGHT, tagAnchors } from "./canvasCapture";
-import { BORDER_RADIUS, Box, SPACING, Text } from "../ui_primitives";
-
-/** React Flow raises a selected node by 1000 inside the viewport. */
-const TAG_Z = 2000;
+import { isCanvasItemHidden, useCreativeCanvas } from "./CreativeCanvasStore";
+import { TAG_HEIGHT, tagAnchors, type TagAnchor } from "./canvasCapture";
+import { BORDER_RADIUS, FlexRow, SPACING, Text, Z_INDEX } from "../ui_primitives";
 
 /**
  * Active overlay that subscribes to `useViewport()`. Mounted only while tags
@@ -31,6 +28,7 @@ const CanvasTagOverlay = ({
   const { x, y, zoom } = useViewport();
   const items = useCreativeCanvas((state) => state.items);
   const itemsById = useCreativeCanvas((state) => state.itemsById);
+  const hiddenParentIds = useCreativeCanvas((state) => state.hiddenParentIds);
   const relationships = useCreativeCanvas((state) => state.relationships);
   const tags = useCreativeCanvas((state) => state.tags);
   const selectedIds = useCreativeCanvas((state) => state.selectedIds);
@@ -46,10 +44,12 @@ const CanvasTagOverlay = ({
 
   // When only hovering a single item (not writing), compute only that item's
   // anchor rather than walking every item and relationship on the board.
-  let anchors;
+  let anchors: TagAnchor[];
   if (!writing && hoveredId) {
     const hoveredItem = itemsById[hoveredId];
-    if (hoveredItem) {
+    if (hoveredItem && isCanvasItemHidden(hoveredItem, itemsById, hiddenParentIds)) {
+      anchors = [];
+    } else if (hoveredItem) {
       const subset = hoveredItem.parentId && itemsById[hoveredItem.parentId]
         ? [itemsById[hoveredItem.parentId], hoveredItem]
         : [hoveredItem];
@@ -59,8 +59,11 @@ const CanvasTagOverlay = ({
         zoom
       ).filter((anchor) => anchor.id === hoveredId);
     } else {
+      const visibleItems = items.filter(
+        (item) => !isCanvasItemHidden(item, itemsById, hiddenParentIds)
+      );
       anchors = tagAnchors(
-        { items, relationships, tags, selectedIds },
+        { items: visibleItems, relationships, tags, selectedIds },
         region,
         zoom
       ).filter((anchor) => anchor.id === hoveredId);
@@ -68,14 +71,17 @@ const CanvasTagOverlay = ({
   } else {
     // Strokes and arrows show theirs only under the pointer: people name
     // pictures, and a number on every mark would hide the work.
+    const visibleItems = items.filter(
+      (item) => !isCanvasItemHidden(item, itemsById, hiddenParentIds)
+    );
     const named = new Set<string>();
-    for (const item of items) {
+    for (const item of visibleItems) {
       if (item.type !== "ink") {
         named.add(item.id);
       }
     }
     anchors = tagAnchors(
-      { items, relationships, tags, selectedIds },
+      { items: visibleItems, relationships, tags, selectedIds },
       region,
       zoom
     ).filter((anchor) => anchor.id === hoveredId || (writing && named.has(anchor.id)));
@@ -90,21 +96,21 @@ const CanvasTagOverlay = ({
   return (
     <ViewportPortal>
       {anchors.map((anchor) => (
-        <Box
+        <FlexRow
           key={anchor.id}
           aria-hidden
           data-testid={`canvas-tag-${anchor.tag}`}
+          align="center"
+          justify="center"
           sx={{
             position: "absolute",
             top: 0,
             left: 0,
             transform: `translate(${region.x + Math.max(anchor.x, 0) / zoom}px, ${region.y + Math.max(anchor.y - TAG_HEIGHT - 2, 0) / zoom}px) scale(${1 / zoom})`,
             transformOrigin: "0 0",
-            zIndex: TAG_Z,
+            zIndex: Z_INDEX.tooltip,
             pointerEvents: "none",
             height: TAG_HEIGHT,
-            display: "flex",
-            alignItems: "center",
             px: SPACING.xs,
             borderRadius: BORDER_RADIUS.xs,
             bgcolor: selected.has(anchor.id)
@@ -115,14 +121,13 @@ const CanvasTagOverlay = ({
               : theme.vars.palette.text.primary,
             border: `1px solid ${selected.has(anchor.id) ? theme.vars.palette.primary.main : theme.vars.palette.divider}`,
             boxSizing: "border-box",
-            minWidth: TAG_HEIGHT,
-            justifyContent: "center"
+            minWidth: TAG_HEIGHT
           }}
         >
           <Text size="smaller" weight={600} color="inherit">
             {anchor.tag}
           </Text>
-        </Box>
+        </FlexRow>
       ))}
     </ViewportPortal>
   );

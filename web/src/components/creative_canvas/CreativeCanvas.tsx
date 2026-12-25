@@ -19,7 +19,11 @@ import { useTheme } from "@mui/material/styles";
 import { AgentPresenceLayer } from "./AgentPresenceLayer";
 import { withAgentPresence } from "./agentPresence";
 import { createCanvasAgentHandler, setCanvasAgentHandler } from "./canvasAgentBridge";
-import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
+import {
+  isCanvasItemHidden,
+  useCreativeCanvas,
+  useCreativeCanvasStoreApi
+} from "./CreativeCanvasStore";
 import { canvasEdgeTypes, type CanvasEdge } from "./CanvasEdges";
 import { canvasNodeTypes, type CanvasNode } from "./CanvasNodes";
 import { CanvasInkLayer } from "./CanvasInkLayer";
@@ -56,8 +60,10 @@ import type {
   TextItem
 } from "./types";
 import { useIsDarkMode } from "../../hooks/useIsDarkMode";
+import { useGlobalCombo } from "../../stores/KeyPressedStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
+import { isEditableElement } from "../../utils/browser";
 import { getErrorMessage } from "../../utils/errorHandling";
 import { Box, FlexColumn, FlexRow, MOTION, SPACING, Text, Z_INDEX, reducedMotion } from "../ui_primitives";
 import { EditorButton } from "../editor_ui";
@@ -141,7 +147,9 @@ const toNode = (
     style,
     // Notes and text are edited in place, so a drag must not start on a click
     // inside an active editor; the textarea itself carries `nodrag`.
-    draggable: true
+    draggable: true,
+    // Storyboard shots belong to their strip and cannot be deleted independently.
+    deletable: item.type !== "storyboard-shot"
   };
 };
 
@@ -178,15 +186,35 @@ const dragClientPoint = (event: MouseEvent | TouchEvent): { x: number; y: number
   return touch ? { x: touch.clientX, y: touch.clientY } : null;
 };
 
+const INTERACTIVE_CONTROL_SELECTOR =
+  'button, a[href], select, summary, input, textarea, [contenteditable], [role="button"], [role="link"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="tab"], [role="checkbox"], [role="switch"], [role="radio"], [role="option"], [role="slider"], [role="combobox"], [role="dialog"], [role="menu"], [role="listbox"]';
+
+const isInteractiveElement = (node: EventTarget | null | undefined): boolean => {
+  if (!(node instanceof Element)) {
+    return false;
+  }
+  if (isEditableElement(node)) {
+    return true;
+  }
+  if (node.classList.contains("react-flow__node")) {
+    return false;
+  }
+  return node.closest(INTERACTIVE_CONTROL_SELECTOR) !== null;
+};
+
+const isInteractiveTarget = (target: EventTarget | null | undefined): boolean =>
+  isInteractiveElement(target) || isInteractiveElement(document.activeElement);
+
 const isEditableTarget = (target: EventTarget | null): boolean =>
-  target instanceof HTMLElement &&
-  (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
+  target instanceof Element && isEditableElement(target);
 
 export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.ReactElement => {
   const theme = useTheme();
   const isDarkMode = useIsDarkMode();
   const store = useCreativeCanvasStoreApi();
   const items = useCreativeCanvas((state) => state.items);
+  const itemsById = useCreativeCanvas((state) => state.itemsById);
+  const hiddenParentIds = useCreativeCanvas((state) => state.hiddenParentIds);
   const structureVersion = useCreativeCanvas((state) => state.structureVersion);
   const relationships = useCreativeCanvas((state) => state.relationships);
   const requests = useCreativeCanvas((state) => state.requests);
@@ -232,7 +260,10 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
     return ids;
   }, [structureVersion, store]);
   const nodes = useMemo(() => {
-    const ordered = [...items].sort((a, b) => {
+    const visible = items.filter(
+      (item) => !isCanvasItemHidden(item, itemsById, hiddenParentIds)
+    );
+    const ordered = [...visible].sort((a, b) => {
       // Parents must precede children for React Flow.
       if (a.parentId === b.id) {
         return 1;
@@ -265,7 +296,12 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
     });
     nodeCacheRef.current = nextCache;
     return result;
-  }, [items, selectedSet, freshItems, draggingPictureId, dropTargetShotId]);
+  }, [items, itemsById, hiddenParentIds, selectedSet, freshItems, draggingPictureId, dropTargetShotId]);
+
+  const visibleNodeIds = useMemo(
+    () => new Set(nodes.map((node) => node.id)),
+    [nodes]
+  );
 
   // A step always shows where it came from. A group of results gets one line
   // from each source, to its first result, until one of them is selected.
@@ -312,6 +348,9 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
     const nextCache = new Map<string, CachedCanvasEdge>();
     const result: CanvasEdge[] = [];
     for (const rel of relationships) {
+      if (!visibleNodeIds.has(rel.source) || !visibleNodeIds.has(rel.target)) {
+        continue;
+      }
       const visible =
         rel.type === "annotation" ||
         selectedSet.has(rel.source) ||
@@ -356,7 +395,15 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
     }
     edgeCacheRef.current = nextCache;
     return result;
-  }, [relationships, selectedSet, selectedEdgeSet, laterResults, annotationMarker, derivedMarker]);
+  }, [
+    relationships,
+    visibleNodeIds,
+    selectedSet,
+    selectedEdgeSet,
+    laterResults,
+    annotationMarker,
+    derivedMarker
+  ]);
 
   const onNodesChange = useCallback(
     (changes: NodeChange<CanvasNode>[]) => {
@@ -609,10 +656,15 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
         void persistStoryboard(draggedItem.storyboardId);
       } else {
         // Snap the shot cleanly back to its slot if it did not change slot.
-        state.syncStoryboardShots(strip.id, layout.shots, {
-          width: layout.width,
-          height: layout.height
-        });
+        state.syncStoryboardShots(
+          strip.id,
+          layout.shots,
+          {
+            width: layout.width,
+            height: layout.height
+          },
+          layout.collapsedShotIds
+        );
       }
     },
     [store, dragFlowPoint]
@@ -621,29 +673,49 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
   const onDelete = useCallback(
     ({ nodes: deletedNodes, edges: deletedEdges }: { nodes: CanvasNode[]; edges: CanvasEdge[] }) => {
       const state = store.getState();
-      if (deletedNodes.length > 0) {
-        for (const deletedNode of deletedNodes) {
-          if (deletedNode.data.item.type === "slot") {
-            cancelSlotGeneration(deletedNode.id);
-          }
+      const deletableNodes = deletedNodes.filter(
+        (node) => node.data.item.type !== "storyboard-shot"
+      );
+      for (const deletedNode of deletableNodes) {
+        if (deletedNode.data.item.type === "slot") {
+          cancelSlotGeneration(deletedNode.id);
         }
-        state.removeItems(deletedNodes.map((node) => node.id));
       }
-      if (deletedEdges.length > 0) {
-        state.removeRelationships(deletedEdges.map((edge) => edge.id));
+      const itemIds = deletableNodes.map((node) => node.id);
+      const relationshipIds = deletedEdges.map((edge) => edge.id);
+      if (itemIds.length > 0 || relationshipIds.length > 0) {
+        state.removeItemsAndRelationships(itemIds, relationshipIds);
       }
     },
     [store]
   );
 
-  // Abort any in-flight direct image generations when this canvas unmounts.
+  // Abort any in-flight image generations when this canvas unmounts and mark
+  // interrupted active slots retryable so reload never shows a dead spinner.
   useEffect(
     () => () => {
-      const slotIds = store
-        .getState()
-        .items.filter((item) => item.type === "slot")
-        .map((item) => item.id);
-      cancelCanvasGenerations(slotIds);
+      const state = store.getState();
+      const slotIds = new Set<string>();
+      for (const item of state.items) {
+        if (item.type === "slot") {
+          slotIds.add(item.id);
+        }
+      }
+      for (const snap of state.past) {
+        for (const item of snap.items) {
+          if (item.type === "slot") {
+            slotIds.add(item.id);
+          }
+        }
+      }
+      for (const snap of state.future) {
+        for (const item of snap.items) {
+          if (item.type === "slot") {
+            slotIds.add(item.id);
+          }
+        }
+      }
+      cancelCanvasGenerations([...slotIds], store);
     },
     [store]
   );
@@ -766,20 +838,29 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
       const position = screenToFlowPosition({ x: event.clientX, y: event.clientY });
       const dt = event.dataTransfer;
       void (async () => {
-        const handled = await dropNodeToolPayload(store, dt, position);
-        if (handled) {
-          return;
-        }
-        const files = Array.from(dt.files);
-        if (files.length > 0) {
-          await addImageFiles(store, files, position);
-          return;
-        }
-        const text = dt.getData("text/plain");
-        if (text) {
-          store.getState().addItems([
-            { id: newId(), type: "text", x: position.x, y: position.y, width: 320, height: 32, content: text, createdBy: "user" }
-          ]);
+        try {
+          const handled = await dropNodeToolPayload(store, dt, position);
+          if (handled) {
+            return;
+          }
+          const files = Array.from(dt.files);
+          if (files.length > 0) {
+            await addImageFiles(store, files, position);
+            return;
+          }
+          const text = dt.getData("text/plain");
+          if (text) {
+            store.getState().addItems([
+              { id: newId(), type: "text", x: position.x, y: position.y, width: 320, height: 32, content: text, createdBy: "user" }
+            ]);
+          }
+        } catch (error: unknown) {
+          useNotificationStore.getState().addNotification({
+            type: "error",
+            alert: true,
+            dismissable: true,
+            content: getErrorMessage(error, "Could not add dropped item to canvas")
+          });
         }
       })();
     },
@@ -829,10 +910,18 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
       if (isEditableTarget(event.target) || !event.clipboardData) {
         return;
       }
-      const files = Array.from(event.clipboardData.files).filter((file) => file.type.startsWith("image/"));
-      if (files.length > 0) {
+      const files = Array.from(event.clipboardData.files);
+      const hasImageFile = files.some((file) => file.type.startsWith("image/"));
+      if (hasImageFile) {
         event.preventDefault();
-        void addImageFiles(store, files, dropPoint());
+        void addImageFiles(store, files, dropPoint()).catch((error: unknown) => {
+          useNotificationStore.getState().addNotification({
+            type: "error",
+            alert: true,
+            dismissable: true,
+            content: getErrorMessage(error, "Could not paste image onto canvas")
+          });
+        });
         return;
       }
       const text = event.clipboardData.getData("text/plain");
@@ -842,104 +931,229 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
         const item: TextItem = { id: newId(), type: "text", x: at.x, y: at.y, width: 320, height: 32, content: text, createdBy: "user" };
         store.getState().addItems([item]);
         store.getState().setSelection([item.id]);
+        return;
+      }
+      if (files.length > 0) {
+        event.preventDefault();
+        void addImageFiles(store, files, dropPoint()).catch((error: unknown) => {
+          useNotificationStore.getState().addNotification({
+            type: "error",
+            alert: true,
+            dismissable: true,
+            content: getErrorMessage(error, "Could not paste files onto canvas")
+          });
+        });
       }
     };
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
   }, [active, store, dropPoint]);
 
-  // Keyboard: tools, undo, decisions, composer.
-  useEffect(() => {
-    if (!active) {
-      return;
-    }
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (isEditableTarget(event.target)) {
+  // Keyboard: registered through KeyPressedStore so focused buttons, links,
+  // menus, and inert background tabs are never hijacked.
+  const canvasTarget = useCallback(() => boxRef.current, []);
+  const canvasComboOptions = useMemo(
+    () => ({
+      active,
+      scope: "canvas" as const,
+      target: canvasTarget,
+      preventDefault: false
+    }),
+    [active, canvasTarget]
+  );
+
+  const canRunModifierShortcut = useCallback(
+    (event?: KeyboardEvent): boolean => {
+      const state = store.getState();
+      if (state.editingId) {
+        return false;
+      }
+      return !(
+        isEditableTarget(event?.target ?? null) ||
+        isEditableTarget(document.activeElement)
+      );
+    },
+    [store]
+  );
+
+  const canRunCanvasShortcut = useCallback(
+    (event?: KeyboardEvent): boolean => {
+      const state = store.getState();
+      if (state.editingId) {
+        return false;
+      }
+      return !isInteractiveTarget(event?.target ?? null);
+    },
+    [store]
+  );
+
+  const handleUndoShortcut = useCallback(
+    (event?: KeyboardEvent) => {
+      if (!canRunModifierShortcut(event)) {
+        return;
+      }
+      event?.preventDefault();
+      store.getState().undo();
+    },
+    [canRunModifierShortcut, store]
+  );
+
+  const handleRedoShortcut = useCallback(
+    (event?: KeyboardEvent) => {
+      if (!canRunModifierShortcut(event)) {
+        return;
+      }
+      event?.preventDefault();
+      store.getState().redo();
+    },
+    [canRunModifierShortcut, store]
+  );
+
+  const handleToggleAgentShortcut = useCallback(
+    (event?: KeyboardEvent) => {
+      if (!canRunModifierShortcut(event)) {
+        return;
+      }
+      event?.preventDefault();
+      const state = store.getState();
+      state.setAgentOpen(!state.agentOpen);
+    },
+    [canRunModifierShortcut, store]
+  );
+
+  const handleSelectAllShortcut = useCallback(
+    (event?: KeyboardEvent) => {
+      if (!canRunModifierShortcut(event)) {
+        return;
+      }
+      event?.preventDefault();
+      const state = store.getState();
+      state.setSelection(
+        state.items
+          .filter(
+            (item) =>
+              !item.parentId &&
+              !isCanvasItemHidden(item, state.itemsById, state.hiddenParentIds)
+          )
+          .map((item) => item.id)
+      );
+    },
+    [canRunModifierShortcut, store]
+  );
+
+  const handleEscapeShortcut = useCallback(
+    (event?: KeyboardEvent) => {
+      if (
+        isEditableTarget(event?.target ?? null) ||
+        isEditableTarget(document.activeElement)
+      ) {
         return;
       }
       const state = store.getState();
-      // A note that just opened may not have the keyboard yet; its first
-      // letters must not switch tools.
       if (state.editingId) {
-        if (event.key === "Escape") {
-          state.setEditing(null);
-        }
+        state.setEditing(null);
         return;
       }
-      const mod = event.metaKey || event.ctrlKey;
-      const key = event.key.toLowerCase();
-      if (mod && key === "z") {
-        event.preventDefault();
-        if (event.shiftKey) {
-          state.redo();
-        } else {
-          state.undo();
-        }
+      if (state.composerOpen) {
+        state.setComposerOpen(false);
+      } else if (state.tool !== "select") {
+        state.setTool("select");
+      } else {
+        state.setSelection([]);
+      }
+    },
+    [store]
+  );
+
+  const handleOpenComposerShortcut = useCallback(
+    (event?: KeyboardEvent) => {
+      if (!canRunCanvasShortcut(event)) {
         return;
       }
-      if (mod && key === "y") {
-        event.preventDefault();
-        state.redo();
+      event?.preventDefault();
+      openComposer();
+    },
+    [canRunCanvasShortcut, openComposer]
+  );
+
+  const handleToolShortcut = useCallback(
+    (nextTool: typeof tool) => (event?: KeyboardEvent) => {
+      if (!canRunCanvasShortcut(event)) {
         return;
       }
-      if (mod && key === "j") {
-        event.preventDefault();
-        state.setAgentOpen(!state.agentOpen);
+      store.getState().setTool(nextTool);
+    },
+    [canRunCanvasShortcut, store]
+  );
+
+  const handleDecisionShortcut = useCallback(
+    (decision: "picked" | "set_aside") => (event?: KeyboardEvent) => {
+      if (!canRunCanvasShortcut(event)) {
         return;
       }
-      if (mod && key === "a") {
-        event.preventDefault();
-        state.setSelection(state.items.filter((item) => !item.parentId).map((item) => item.id));
-        return;
-      }
-      if (mod) {
-        return;
-      }
-      if (event.key === "Escape") {
-        if (state.composerOpen) {
-          state.setComposerOpen(false);
-        } else if (state.tool !== "select") {
-          state.setTool("select");
-        } else {
-          state.setSelection([]);
-        }
-        return;
-      }
-      if (event.key === "Enter" || event.key === "/") {
-        event.preventDefault();
-        openComposer();
-        return;
-      }
-      const tools: Record<string, typeof state.tool> = {
-        v: "select",
-        h: "hand",
-        t: "text",
-        n: "note",
-        p: "pen",
-        a: "arrow"
-      };
-      if (tools[key]) {
-        state.setTool(tools[key]);
-        return;
-      }
+      const state = store.getState();
       const decidable = state.items.filter(
         (item) =>
           state.selectedIds.includes(item.id) &&
           (item.type === "image" || item.type === "linked" || item.type === "svg")
       );
-      if (key === "k" && decidable.length > 0) {
-        setDecision(store, decidable.map((item) => item.id), "picked");
-      } else if (key === "x" && decidable.length > 0) {
-        setDecision(store, decidable.map((item) => item.id), "set_aside");
-      } else if (key === "g" && state.selectedIds.length > 1) {
-        groupSelection(store);
-      } else if (key === "1" && event.shiftKey) {
-        void fitView({ duration: 300, padding: 0.15 });
+      if (decidable.length > 0) {
+        setDecision(
+          store,
+          decidable.map((item) => item.id),
+          decision
+        );
       }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [active, store, openComposer, fitView]);
+    },
+    [canRunCanvasShortcut, store]
+  );
+
+  const handleGroupShortcut = useCallback(
+    (event?: KeyboardEvent) => {
+      if (!canRunCanvasShortcut(event)) {
+        return;
+      }
+      if (store.getState().selectedIds.length > 1) {
+        groupSelection(store);
+      }
+    },
+    [canRunCanvasShortcut, store]
+  );
+
+  const handleFitViewShortcut = useCallback(
+    (event?: KeyboardEvent) => {
+      if (!canRunCanvasShortcut(event)) {
+        return;
+      }
+      void fitView({ duration: 300, padding: 0.15 });
+    },
+    [canRunCanvasShortcut, fitView]
+  );
+
+  useGlobalCombo("control+z", handleUndoShortcut, canvasComboOptions);
+  useGlobalCombo("meta+z", handleUndoShortcut, canvasComboOptions);
+  useGlobalCombo("control+shift+z", handleRedoShortcut, canvasComboOptions);
+  useGlobalCombo("meta+shift+z", handleRedoShortcut, canvasComboOptions);
+  useGlobalCombo("control+y", handleRedoShortcut, canvasComboOptions);
+  useGlobalCombo("meta+y", handleRedoShortcut, canvasComboOptions);
+  useGlobalCombo("control+j", handleToggleAgentShortcut, canvasComboOptions);
+  useGlobalCombo("j+meta", handleToggleAgentShortcut, canvasComboOptions);
+  useGlobalCombo("a+control", handleSelectAllShortcut, canvasComboOptions);
+  useGlobalCombo("a+meta", handleSelectAllShortcut, canvasComboOptions);
+  useGlobalCombo("escape", handleEscapeShortcut, canvasComboOptions);
+  useGlobalCombo("enter", handleOpenComposerShortcut, canvasComboOptions);
+  useGlobalCombo("/", handleOpenComposerShortcut, canvasComboOptions);
+  useGlobalCombo("v", handleToolShortcut("select"), canvasComboOptions);
+  useGlobalCombo("h", handleToolShortcut("hand"), canvasComboOptions);
+  useGlobalCombo("t", handleToolShortcut("text"), canvasComboOptions);
+  useGlobalCombo("n", handleToolShortcut("note"), canvasComboOptions);
+  useGlobalCombo("p", handleToolShortcut("pen"), canvasComboOptions);
+  useGlobalCombo("a", handleToolShortcut("arrow"), canvasComboOptions);
+  useGlobalCombo("k", handleDecisionShortcut("picked"), canvasComboOptions);
+  useGlobalCombo("x", handleDecisionShortcut("set_aside"), canvasComboOptions);
+  useGlobalCombo("g", handleGroupShortcut, canvasComboOptions);
+  useGlobalCombo("!+shift", handleFitViewShortcut, canvasComboOptions);
+  useGlobalCombo("1+shift", handleFitViewShortcut, canvasComboOptions);
 
   const sample = async (): Promise<void> => {
     setLoadingSample(true);
@@ -980,7 +1194,16 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
     [store]
   );
   const onAddImages = useCallback(
-    (files: File[]) => void addImageFiles(store, files, dropPoint()),
+    (files: File[]) => {
+      void addImageFiles(store, files, dropPoint()).catch((error: unknown) => {
+        useNotificationStore.getState().addNotification({
+          type: "error",
+          alert: true,
+          dismissable: true,
+          content: getErrorMessage(error, "Could not add images to canvas")
+        });
+      });
+    },
     [store, dropPoint]
   );
   const onGenerateImage = useCallback(() => openComposer(), [openComposer]);
