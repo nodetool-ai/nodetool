@@ -47,6 +47,7 @@ import type {
 import type { CapabilityExport, CapabilityRun } from "./types.js";
 import { renderStoryboardSceneClipsSpec } from "./storyboards.specs.js";
 import { clampConcurrency } from "./concurrency.js";
+import { type ToolError, isToolError } from "./tool-error.js";
 
 const TASK = "reference_to_video";
 /** The most reference images one request takes. */
@@ -228,8 +229,6 @@ const replaceClaimsForTakeover = (
   return retained;
 };
 
-type ToolError = { error: string };
-
 export interface TimelineSourceWindow {
   startSeconds: number;
   endSeconds: number;
@@ -402,11 +401,6 @@ const renderedRun = (
   }
   return { owner, shot_ids: [owner.id, ...covered] };
 };
-
-const isError = (value: unknown): value is ToolError =>
-  typeof value === "object" &&
-  value !== null &&
-  typeof (value as ToolError).error === "string";
 
 const isSkipped = (value: unknown): value is RenderClipSkipped =>
   typeof value === "object" &&
@@ -1443,11 +1437,11 @@ export function createRenderStoryboardSceneClips(
     impl: async (run, params) => {
       const context = run.context;
       const board = await host.loadBoard(run, params["storyboard_id"]);
-      if (isError(board)) return board;
+      if (isToolError(board)) return board;
       const { row } = board;
       const doc = board.doc as BoardDoc;
       const overrides = host.modelOverrides(params);
-      if (isError(overrides)) return overrides;
+      if (isToolError(overrides)) return overrides;
 
       const targeted =
         Array.isArray(params["targets"]) && params["targets"].length > 0;
@@ -1458,7 +1452,7 @@ export function createRenderStoryboardSceneClips(
           !host.shotHasPicture(shot, doc.shots) &&
           shot.production?.media_strategy !== "still_motion_graphics"
       );
-      if (isError(selected)) return selected;
+      if (isToolError(selected)) return selected;
       const words =
         typeof params["direction"] === "string"
           ? params["direction"].trim()
@@ -1466,7 +1460,7 @@ export function createRenderStoryboardSceneClips(
       const rerun = words
         ? renderedRun(doc.shots, targeted ? selected : [])
         : null;
-      if (rerun && isError(rerun)) return rerun;
+      if (rerun && isToolError(rerun)) return rerun;
       const filmClipId = rerun?.owner.clip?.asset_id ?? "";
       const take: ClipTakeOrigin | undefined = rerun
         ? {
@@ -1853,7 +1847,7 @@ export function createRenderStoryboardSceneClips(
             });
             continue;
           }
-          if (isError(result)) {
+          if (isToolError(result)) {
             failed++;
             results[index] = {
               shot_ids: plan.group.shot_ids,

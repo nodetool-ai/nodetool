@@ -132,9 +132,7 @@ import {
   setGameSetupSpec,
   designGameSpec,
   updateGameDesignSpec,
-  buildGameSpec,
-  DEFAULT_VERSION_LIMIT,
-  MAX_VERSION_LIMIT
+  buildGameSpec
 } from "./workflows.specs.js";
 import {
   isBoolean,
@@ -145,6 +143,8 @@ import {
 import { resolveProjectId } from "./project-scope.js";
 import { parseRename } from "./rename.js";
 import { requireCapabilityMethod } from "./store-port.js";
+import { isToolError } from "./tool-error.js";
+import { versionLimit, versionNumber } from "./document-versions.js";
 
 /** The run environment this run can execute a workflow in, or null. */
 function runEnvironmentOf(run: CapabilityRun) {
@@ -554,17 +554,6 @@ const deleteWorkflow: CapabilityExport = {
   }
 };
 
-function versionNumber(value: unknown): number | { error: string } {
-  const n = Number(value);
-  if (!Number.isInteger(n) || n < 1) {
-    return {
-      error:
-        "version must be a positive integer (use list_workflow_versions to see the available ones)."
-    };
-  }
-  return n;
-}
-
 function toVersionListItem(version: {
   id: string;
   version: number;
@@ -594,13 +583,7 @@ const listWorkflowVersions: CapabilityExport = {
     const id = existing.id;
 
     const { WorkflowVersion } = await import("@nodetool-ai/models");
-    const limit = Math.max(
-      1,
-      Math.min(
-        Number(params["limit"]) || DEFAULT_VERSION_LIMIT,
-        MAX_VERSION_LIMIT
-      )
-    );
+    const limit = versionLimit(params["limit"]);
     const versions = await WorkflowVersion.listForWorkflow(id, { limit });
     return {
       workflow_id: id,
@@ -620,7 +603,7 @@ const getWorkflowVersion: CapabilityExport = {
     // version row below keys on the full id.
     const id = existing.id;
 
-    const number = versionNumber(params["version"]);
+    const number = versionNumber(params["version"], "list_workflow_versions");
     if (typeof number !== "number") return number;
 
     const { WorkflowVersion } = await import("@nodetool-ai/models");
@@ -679,7 +662,7 @@ const restoreWorkflowVersion: CapabilityExport = {
     // version row below keys on the full id.
     const id = existing.id;
 
-    const number = versionNumber(params["version"]);
+    const number = versionNumber(params["version"], "list_workflow_versions");
     if (typeof number !== "number") return number;
 
     const { Workflow, WorkflowVersion } = await import("@nodetool-ai/models");
@@ -734,7 +717,7 @@ const deleteWorkflowVersion: CapabilityExport = {
     // version row below keys on the full id.
     const id = existing.id;
 
-    const number = versionNumber(params["version"]);
+    const number = versionNumber(params["version"], "list_workflow_versions");
     if (typeof number !== "number") return number;
 
     const { WorkflowVersion } = await import("@nodetool-ai/models");
@@ -1378,9 +1361,6 @@ async function loadOwned(
   return { row, setup: readWorkflowSetup(row.settings) };
 }
 
-const isError = (value: unknown): value is { error: string } =>
-  isObjectLike(value) && isString((value as { error?: unknown }).error);
-
 /** Write a setup patch back onto the row, leaving the rest of `settings` alone. */
 async function persistSetup(
   row: WorkflowRow,
@@ -1512,7 +1492,7 @@ const setWorkflowSetup: CapabilityExport = {
   impl: async (run, params) => {
     const id = String(params["workflow_id"]);
     const owned = await loadOwned(run, id);
-    if (isError(owned)) return owned;
+    if (isToolError(owned)) return owned;
 
     const patch: Partial<WorkflowSetup> = {};
     if (isString(params["brief"])) patch.brief = params["brief"];
@@ -1530,7 +1510,7 @@ const setWorkflowSetup: CapabilityExport = {
     }
 
     const saved = await persistSetup(owned.row, patch);
-    if (isError(saved)) return saved;
+    if (isToolError(saved)) return saved;
     return { workflow_id: id, setup: readWorkflowSetup(saved.settings) };
   }
 };
@@ -1587,7 +1567,7 @@ const planWorkflow: CapabilityExport = {
   impl: async (run, params) => {
     const id = String(params["workflow_id"]);
     const owned = await loadOwned(run, id);
-    if (isError(owned)) return owned;
+    if (isToolError(owned)) return owned;
 
     const brief = owned.setup?.brief?.trim() ?? "";
     const supplied = params["plan"];
@@ -1684,7 +1664,7 @@ const planWorkflow: CapabilityExport = {
 
     // Nothing below places a node — criterion 3. The plan is text on the row.
     const saved = await persistSetup(owned.row, { plan, stage: "review" });
-    if (isError(saved)) return saved;
+    if (isToolError(saved)) return saved;
     const resolved = await reviewPlan(run, plan);
     return {
       workflow_id: id,
@@ -1704,9 +1684,9 @@ const updateWorkflowPlanStep: CapabilityExport = {
   impl: async (run, params) => {
     const id = String(params["workflow_id"]);
     const owned = await loadOwned(run, id);
-    if (isError(owned)) return owned;
+    if (isToolError(owned)) return owned;
     const plan = requirePlan(owned.setup);
-    if (isError(plan)) return plan;
+    if (isToolError(plan)) return plan;
 
     const op = isString(params["op"]) ? params["op"] : "update";
     const stepId = isString(params["step_id"]) ? params["step_id"] : null;
@@ -1772,7 +1752,7 @@ const updateWorkflowPlanStep: CapabilityExport = {
 
     const next = workflowSetupPlan.parse({ ...plan, steps });
     const saved = await persistSetup(owned.row, { plan: next });
-    if (isError(saved)) return saved;
+    if (isToolError(saved)) return saved;
     const resolved = await reviewPlan(run, next);
     return { workflow_id: id, plan: next, review: reviewReport(resolved) };
   }
@@ -1785,9 +1765,9 @@ const buildWorkflowFromPlan: CapabilityExport = {
   impl: async (run, params) => {
     const id = String(params["workflow_id"]);
     const owned = await loadOwned(run, id);
-    if (isError(owned)) return owned;
+    if (isToolError(owned)) return owned;
     const plan = requirePlan(owned.setup);
-    if (isError(plan)) return plan;
+    if (isToolError(plan)) return plan;
 
     const registry = run.nodeRegistry;
     if (!registry) {
@@ -1852,7 +1832,7 @@ const buildWorkflowFromPlan: CapabilityExport = {
         { stage: "done" },
         { graph: graph as unknown as WorkflowRow["graph"] }
       );
-      if (isError(written)) return written;
+      if (isToolError(written)) return written;
       savedRow = written;
       // One version row per build, as the browser's build save adds. The
       // setup answers change no graph, so they add none.
@@ -2078,7 +2058,7 @@ const setGameSetup: CapabilityExport = {
   impl: async (run, params) => {
     const id = String(params["workflow_id"]);
     const owned = await loadOwnedGame(run, id);
-    if (isError(owned)) return owned;
+    if (isToolError(owned)) return owned;
 
     const patch: Record<string, unknown> = {};
     for (const field of SET_GAME_STRING_FIELDS) {
@@ -2092,7 +2072,7 @@ const setGameSetup: CapabilityExport = {
     }
 
     const saved = await persistGame(owned.row, patch as Partial<GameSetup>);
-    if (isError(saved)) return saved;
+    if (isToolError(saved)) return saved;
     return { workflow_id: id, game: readGameSetup(saved.settings) };
   }
 };
@@ -2104,9 +2084,9 @@ const designGame: CapabilityExport = {
   impl: async (run, params) => {
     const id = String(params["workflow_id"]);
     const owned = await loadOwnedGame(run, id);
-    if (isError(owned)) return owned;
+    if (isToolError(owned)) return owned;
     const template = await requireGameTemplate(owned.game);
-    if (isError(template)) return template;
+    if (isToolError(template)) return template;
 
     const brief = owned.game?.brief?.trim() ?? "";
     const supplied = params["design"];
@@ -2173,7 +2153,7 @@ const designGame: CapabilityExport = {
       design_source: designSourceOf(template.id, brief),
       stage: "review"
     });
-    if (isError(saved)) return saved;
+    if (isToolError(saved)) return saved;
     return {
       workflow_id: id,
       stage: "review",
@@ -2222,7 +2202,7 @@ const updateGameDesign: CapabilityExport = {
   impl: async (run, params) => {
     const id = String(params["workflow_id"]);
     const owned = await loadOwnedGame(run, id);
-    if (isError(owned)) return owned;
+    if (isToolError(owned)) return owned;
     const current = owned.game?.design;
     if (!current) {
       return {
@@ -2252,7 +2232,7 @@ const updateGameDesign: CapabilityExport = {
       };
     }
     const saved = await persistGame(owned.row, { design: parsed.data });
-    if (isError(saved)) return saved;
+    if (isToolError(saved)) return saved;
     return {
       workflow_id: id,
       design: parsed.data,
@@ -2268,9 +2248,9 @@ const buildGame: CapabilityExport = {
   impl: async (run, params) => {
     const id = String(params["workflow_id"]);
     const owned = await loadOwnedGame(run, id);
-    if (isError(owned)) return owned;
+    if (isToolError(owned)) return owned;
     const template = await requireGameTemplate(owned.game);
-    if (isError(template)) return template;
+    if (isToolError(template)) return template;
     const design = owned.game?.design;
     if (!design) {
       return {
@@ -2377,7 +2357,7 @@ const buildGame: CapabilityExport = {
           workspaceId: nativeGame.workspace_id
         }
       );
-      if (isError(written)) return written;
+      if (isToolError(written)) return written;
       savedRow = written;
     }
 

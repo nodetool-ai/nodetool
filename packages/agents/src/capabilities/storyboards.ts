@@ -123,6 +123,7 @@ import { resolveProjectId } from "./project-scope.js";
 import { requireCapabilityMethod } from "./store-port.js";
 import { localizeProjectAssets, withCopiedAssets } from "./project-asset-copies.js";
 import { editWithRename, parseRename, renameOwned } from "./rename.js";
+import { type ToolError, isToolError } from "./tool-error.js";
 /** Shots one call may render, so a stray `targets: "all"` cannot bankrupt a run. */
 const MAX_SHOTS_PER_CALL = 24;
 /** Attempts to land a document write: the first try plus one re-read-and-reapply (ADR 0001). */
@@ -147,13 +148,6 @@ interface BoardHandle {
   row: Storyboard;
   doc: StoryboardDocument;
 }
-
-type ToolError = { error: string };
-
-const isError = (value: unknown): value is ToolError =>
-  !!value &&
-  typeof value === "object" &&
-  typeof (value as ToolError).error === "string";
 
 async function loadBoard(
   run: CapabilityRun,
@@ -772,7 +766,7 @@ const getStoryboard: CapabilityExport = {
       };
     } else {
       const board = await loadBoard(run, params["storyboard_id"]);
-      if (isError(board)) return board;
+      if (isToolError(board)) return board;
       row = board.row;
       doc = board.doc;
     }
@@ -1672,7 +1666,7 @@ const renderStoryboardStills: CapabilityExport = {
   impl: async (run, params) => {
     const context = run.context;
     const board = await loadBoard(run, params["storyboard_id"]);
-    if (isError(board)) return board;
+    if (isToolError(board)) return board;
     const { row, doc } = board;
 
     const { shotRenderMode } = await import("@nodetool-ai/protocol");
@@ -1687,7 +1681,7 @@ const renderStoryboardStills: CapabilityExport = {
         shotRenderMode(s) !== "direct" &&
         !shotHasPicture(s, doc.shots)
     );
-    if (isError(selected)) return selected;
+    if (isToolError(selected)) return selected;
     const entities = await loadBoardEntities(context, doc);
     const fresh = await filterStale(
       selected,
@@ -1726,7 +1720,7 @@ const renderStoryboardStills: CapabilityExport = {
     // override is the point — a version rendered against something other than
     // the board's settings reads stale against the board, correctly.
     const planOptions = modelOverrides(params);
-    if (isError(planOptions)) return planOptions;
+    if (isToolError(planOptions)) return planOptions;
     if (isString(params["style"])) {
       planOptions.style = params["style"];
     }
@@ -1798,7 +1792,7 @@ const renderStoryboardClips: CapabilityExport = {
   impl: async (run, params) => {
     const context = run.context;
     const board = await loadBoard(run, params["storyboard_id"]);
-    if (isError(board)) return board;
+    if (isToolError(board)) return board;
     const { row, doc } = board;
 
     const override = params["mode"];
@@ -1817,14 +1811,14 @@ const renderStoryboardClips: CapabilityExport = {
         (params["stale_only"] === true ? !!shot.clip : !shotHasPicture(shot, doc.shots)) &&
         !shot.covered_by?.shot_id
     );
-    if (isError(candidates)) {
+    if (isToolError(candidates)) {
       return candidates;
     }
     const entities = await loadBoardEntities(context, doc);
     const { planShotRenders, renderShots } =
       await import("@nodetool-ai/storyboard");
     const readinessOptions = modelOverrides(params);
-    if (isError(readinessOptions)) return readinessOptions;
+    if (isToolError(readinessOptions)) return readinessOptions;
     if (override !== undefined) {
       readinessOptions.mode = override;
     }
@@ -1971,7 +1965,7 @@ const reviseStoryboardClip: CapabilityExport = {
   impl: async (run, params) => {
     const context = run.context;
     const board = await loadBoard(run, params["storyboard_id"]);
-    if (isError(board)) return board;
+    if (isToolError(board)) return board;
     const { row, doc } = board;
 
     const instruction = String(params["instruction"] ?? "").trim();
@@ -2003,7 +1997,7 @@ const reviseStoryboardClip: CapabilityExport = {
       "clip",
       "video_to_video"
     );
-    if (isError(model)) return model;
+    if (isToolError(model)) return model;
 
     const { loadMediaRefBytes } = await import("@nodetool-ai/runtime");
     try {
@@ -2015,7 +2009,7 @@ const reviseStoryboardClip: CapabilityExport = {
         };
       }
       const current = await loadBoard(run, row.id);
-      if (isError(current)) return current;
+      if (isToolError(current)) return current;
       const currentShot = current.doc.shots.find((value) => value.id === shot.id);
       if (!currentShot) return { error: `Shot ${shot.id} no longer exists.` };
       assertProductionGenerationAllowed(currentShot.production, "video_to_video");
@@ -2030,7 +2024,7 @@ const reviseStoryboardClip: CapabilityExport = {
         `shot-${shot.index + 1}-revision`,
         "video/mp4"
       );
-      if (isError(saved)) return saved;
+      if (isToolError(saved)) return saved;
 
       const clip = renderedVideoRef(saved);
       const updated = await patchShot(row.id, shot.id, (current) => {
@@ -2043,7 +2037,7 @@ const reviseStoryboardClip: CapabilityExport = {
           status: "rendered"
         };
       });
-      if (isError(updated)) return updated;
+      if (isToolError(updated)) return updated;
       return {
         ok: true,
         shot_id: shot.id,
@@ -2076,7 +2070,7 @@ const assembleStoryboardTimeline: CapabilityExport = {
   impl: async (run, params) => {
     const context = run.context;
     const board = await loadBoard(run, params["storyboard_id"]);
-    if (isError(board)) return board;
+    if (isToolError(board)) return board;
     const { row, doc } = board;
 
     const { Storyboard, TimelineSequence } =
@@ -3846,7 +3840,7 @@ const editStoryboard: CapabilityExport = {
   spec: editStoryboardSpec,
   impl: async (run, params) => {
     const name = parseRename(params["name"]);
-    if (isError(name)) return name;
+    if (isToolError(name)) return name;
     return editWithRename({
       ops: params["ops"],
       name,
@@ -3854,7 +3848,7 @@ const editStoryboard: CapabilityExport = {
       applyOps: () => applyStoryboardEdit(run, params),
       rename: async (next) => {
         const board = await loadBoard(run, params["storyboard_id"]);
-        if (isError(board)) return board;
+        if (isToolError(board)) return board;
         // With ops, the op script already checked expected_revision and bumped
         // the revision, so checking again here would refuse the call's own edit.
         const opsRan = params["ops"] !== undefined && params["ops"] !== null;
@@ -3887,14 +3881,14 @@ async function applyStoryboardEdit(
   params: Record<string, unknown>
 ): Promise<Record<string, unknown>> {
   const parsedOps = parseBoardOps(params["ops"]);
-  if (isError(parsedOps)) return parsedOps;
+  if (isToolError(parsedOps)) return parsedOps;
 
   const { Storyboard } = await import("@nodetool-ai/models");
 
   // Stills given as markup, a sketch or an edit become assets once, before
   // the CAS loop, so a retried write does not save them twice.
   const initial = await loadBoard(run, params["storyboard_id"]);
-  if (isError(initial)) return initial;
+  if (isToolError(initial)) return initial;
   if (params["expected_revision"] !== undefined && params["expected_revision"] !== initial.row.revision) {
     return boardRevisionConflict("expected_revision", params["expected_revision"], initial.row.revision);
   }
@@ -3906,7 +3900,7 @@ async function applyStoryboardEdit(
 
   for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
     const board = await loadBoard(run, params["storyboard_id"]);
-    if (isError(board)) return board;
+    if (isToolError(board)) return board;
     const { row, doc } = board;
     if (params["expected_revision"] !== undefined && params["expected_revision"] !== row.revision) {
       return boardRevisionConflict("expected_revision", params["expected_revision"], row.revision);
@@ -3998,7 +3992,7 @@ async function applyStoryboardEdit(
       ops: resolvedOps,
       records
     });
-    if (isError(local)) return local;
+    if (isToolError(local)) return local;
     const saved = await Storyboard.updateFieldsIfUnchanged(
       row.id,
       row.updated_at,
@@ -4113,7 +4107,7 @@ const deriveShotFromClip: CapabilityExport = {
       };
     }
     const board = await loadBoard(run, boardId);
-    if (isError(board)) return board;
+    if (isToolError(board)) return board;
     const sourceShot = board.doc.shots.find((shot) => shot.id === sourceShotId);
     if (!sourceShot) {
       return {
@@ -4175,7 +4169,7 @@ const deriveShotFromClip: CapabilityExport = {
     let shot: Shot | undefined;
     for (let attempt = 0; attempt < CAS_ATTEMPTS && !shot; attempt++) {
       const current = await loadBoard(run, boardId);
-      if (isError(current)) return current;
+      if (isToolError(current)) return current;
       const { row, doc } = current;
       let shotId: string;
       try {
@@ -4283,7 +4277,7 @@ const directStoryboard: CapabilityExport = {
   impl: async (run, params) => {
     const context = run.context;
     const board = await loadBoard(run, params["storyboard_id"]);
-    if (isError(board)) return board;
+    if (isToolError(board)) return board;
     const { row, doc } = board;
 
     const brief = doc.brief.trim();
@@ -4304,7 +4298,7 @@ const directStoryboard: CapabilityExport = {
       "director",
       "generate_text"
     );
-    if (isError(model)) return model;
+    if (isToolError(model)) return model;
 
     const {
       DIRECTOR_SYSTEM_PROMPT,
@@ -4394,7 +4388,7 @@ const directStoryboard: CapabilityExport = {
     const { Storyboard } = await import("@nodetool-ai/models");
     for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
       const current = await loadBoard(run, row.id);
-      if (isError(current)) return current;
+      if (isToolError(current)) return current;
       const next = current.doc;
       // A screenplay describes direction. Its media can predate renders made
       // while the Director ran, so a retained shot keeps its own.
@@ -4485,7 +4479,7 @@ const extractScriptFromStoryboard: CapabilityExport = {
   impl: async (run, params) => {
     const context = run.context;
     const board = await loadBoard(run, params["storyboard_id"]);
-    if (isError(board)) return board;
+    if (isToolError(board)) return board;
     const { row, doc } = board;
 
     const relink = params["relink"] === true;
@@ -4610,7 +4604,7 @@ const extractScriptFromStoryboard: CapabilityExport = {
         current.id,
         context.userId
       );
-      if (isError(stamped)) {
+      if (isToolError(stamped)) {
         return {
           error: `Storyboard ${current.id} links script ${scriptId}, but the script's back-pointer could not be written: ${stamped.error} The board is valid; the script reads as unlinked until this is retried with relink: true.`,
           storyboard_id: current.id,
@@ -4835,7 +4829,7 @@ const getStoryboardOneTake: CapabilityExport = {
   spec: getStoryboardOneTakeSpec,
   impl: async (run, params) => {
     const board = await loadBoard(run, params["storyboard_id"]);
-    if (isError(board)) return board;
+    if (isToolError(board)) return board;
     return oneTakeSummary(run.context, board.row, board.doc);
   }
 };
@@ -4874,7 +4868,7 @@ const updateStoryboardOneTake: CapabilityExport = {
 
     for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
       const board = await loadBoard(run, params["storyboard_id"]);
-      if (isError(board)) return board;
+      if (isToolError(board)) return board;
       const { row } = board;
       const doc: OneTakeDoc = board.doc;
       if (

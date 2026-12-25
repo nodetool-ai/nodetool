@@ -12,19 +12,7 @@ import type { CapabilitySpec } from "./types.js";
 import type { JsonSchema } from "@nodetool-ai/runtime";
 import { renameProperty } from "./rename.js";
 import { isString } from "../utils/type-guards.js";
-
-export const DEFAULT_VERSION_LIMIT = 20;
-
-export const MAX_VERSION_LIMIT = 100;
-
-export const SAVE_TYPE_PROPERTY = {
-  type: "string" as const,
-  enum: ["manual", "autosave", "restore"],
-  description:
-    "Only versions of this kind: 'manual' (a save someone asked for), " +
-    "'autosave' (taken on a document write), 'restore' (the pre-restore " +
-    "snapshot). Omit for all of them."
-};
+import { SAVE_TYPE_PROPERTY, VERSION_LIMIT_PROPERTY } from "./document-versions.js";
 
 export const LIST_TIMELINES_SCHEMA: JsonSchema = {
   type: "object",
@@ -60,10 +48,7 @@ export const LIST_TIMELINE_VERSIONS_SCHEMA: JsonSchema = {
       description: "Timeline sequence id."
     },
     save_type: SAVE_TYPE_PROPERTY,
-    limit: {
-      type: "number",
-      description: `Max versions to return (default ${DEFAULT_VERSION_LIMIT}, max ${MAX_VERSION_LIMIT}).`
-    }
+    limit: VERSION_LIMIT_PROPERTY
   },
   required: ["timeline_id"]
 };
