@@ -138,14 +138,18 @@ const renderedShot = (
   id: string,
   index: number,
   scriptLineIds?: string[]
-): Shot =>
-  shot({
+): Shot => {
+  const base: Partial<Shot> & { id: string; index: number } = {
     id,
     index,
     status: "rendered",
-    clip: { type: "video", asset_id: `clip-${id}` },
-    ...(scriptLineIds ? { script_line_ids: scriptLineIds } : {})
-  });
+    clip: { type: "video", asset_id: `clip-${id}` }
+  };
+  if (scriptLineIds) {
+    base.script_line_ids = scriptLineIds;
+  }
+  return shot(base);
+};
 
 /** Two voiced lines, 1200ms and 800ms of audio. */
 async function makeVoicedScript(): Promise<Script> {
@@ -967,6 +971,140 @@ describe("storyboards capability behaviour", () => {
     );
   });
 
+  it("clears obsolete scene-clip timeline trims when rendering a covered follower standalone (O-BE-2)", async () => {
+    const board = await makeBoard([
+      shot({
+        id: "s1",
+        index: 0,
+        duration_seconds: 3,
+        status: "rendered",
+        clip: {
+          type: "video",
+          asset_id: "scene-clip-asset",
+          uri: "asset://scene-clip-asset",
+          duration: 6,
+          covers: [
+            { shot_id: "s1", start_seconds: 0, end_seconds: 3 },
+            { shot_id: "s2", start_seconds: 3, end_seconds: 6 }
+          ]
+        }
+      }),
+      shot({
+        id: "s2",
+        index: 1,
+        duration_seconds: 3,
+        render_mode: "direct",
+        status: "rendered",
+        covered_by: { shot_id: "s1", start_seconds: 3, end_seconds: 6 }
+      })
+    ]);
+    const context = ctx();
+    context.runProviderPrediction.mockResolvedValue(mp4WithDuration(3000));
+    const assembled = (await run(context).invoke(
+      "assemble_storyboard_timeline",
+      { storyboard_id: board.id }
+    )) as { timeline_id: string };
+
+    const beforeS2 = (await sequenceOf(assembled.timeline_id))
+      .toDocument()
+      .clips.filter((item) => item.storyboardShotId === "s2");
+    expect(beforeS2.length).toBeGreaterThan(0);
+    expect(
+      beforeS2.every(
+        (item) =>
+          item.currentAssetId === "scene-clip-asset" &&
+          item.inPointMs === 3000 &&
+          item.outPointMs === 6000
+      )
+    ).toBe(true);
+
+    const rendered = (await run(context).invoke("render_storyboard_clips", {
+      storyboard_id: board.id,
+      targets: ["s2"]
+    })) as { rendered: number; timeline_synced_shot_ids?: string[] };
+
+    expect(rendered.rendered).toBe(1);
+    expect(rendered.timeline_synced_shot_ids).toEqual(["s2"]);
+    const savedDoc = (await Storyboard.findById(board.id))!.toDocument();
+    const s2 = savedDoc.shots[1];
+    expect(s2.clip?.asset_id).toBeTruthy();
+    expect(s2.covered_by).toBeNull();
+
+    const afterS2 = (await sequenceOf(assembled.timeline_id))
+      .toDocument()
+      .clips.filter((item) => item.storyboardShotId === "s2");
+    expect(afterS2.length).toBeGreaterThan(0);
+    expect(
+      afterS2.every(
+        (item) =>
+          item.currentAssetId === s2.clip?.asset_id &&
+          item.inPointMs === 0 &&
+          item.outPointMs === undefined
+      )
+    ).toBe(true);
+  });
+
+  it("clears followers' covered_by when rendering a scene-clip owner standalone (O-BE-2)", async () => {
+    const board = await makeBoard([
+      shot({
+        id: "s1",
+        index: 0,
+        duration_seconds: 3,
+        render_mode: "direct",
+        status: "rendered",
+        clip: {
+          type: "video",
+          asset_id: "scene-clip-asset",
+          uri: "asset://scene-clip-asset",
+          duration: 6,
+          covers: [
+            { shot_id: "s1", start_seconds: 0, end_seconds: 3 },
+            { shot_id: "s2", start_seconds: 3, end_seconds: 6 }
+          ]
+        }
+      }),
+      shot({
+        id: "s2",
+        index: 1,
+        duration_seconds: 3,
+        status: "rendered",
+        keyframe: { type: "image", asset_id: "still-s2", uri: "asset://still-s2" },
+        covered_by: { shot_id: "s1", start_seconds: 3, end_seconds: 6 }
+      })
+    ]);
+    const context = ctx();
+    context.runProviderPrediction.mockResolvedValue(mp4WithDuration(3000));
+    const assembled = (await run(context).invoke(
+      "assemble_storyboard_timeline",
+      { storyboard_id: board.id }
+    )) as { timeline_id: string };
+
+    const rendered = (await run(context).invoke("render_storyboard_clips", {
+      storyboard_id: board.id,
+      targets: ["s1"]
+    })) as { rendered: number; timeline_synced_shot_ids?: string[] };
+
+    expect(rendered.rendered).toBe(1);
+    expect(rendered.timeline_synced_shot_ids).toEqual(["s1"]);
+    const savedDoc = (await Storyboard.findById(board.id))!.toDocument();
+    expect(savedDoc.shots[0].clip?.asset_id).toBeTruthy();
+    expect(savedDoc.shots[1].covered_by).toBeNull();
+    expect(savedDoc.shots[1].status).toBe("keyframe_ready");
+
+    const afterS1 = (await sequenceOf(assembled.timeline_id))
+      .toDocument()
+      .clips.filter((item) => item.storyboardShotId === "s1");
+    expect(afterS1.length).toBeGreaterThan(0);
+    expect(
+      afterS1.every(
+        (item) =>
+          item.currentAssetId === savedDoc.shots[0].clip?.asset_id &&
+          item.inPointMs === 0 &&
+          item.outPointMs === undefined
+      )
+    ).toBe(true);
+  });
+
   it("names find_model when the board has no model and none is passed", async () => {
     const board = await makeBoard([shot({ id: "s1", index: 0 })], {
       imageModel: null
@@ -1742,7 +1880,7 @@ describe("storyboards capability behaviour", () => {
         throw new Error("not used");
       }
 
-      async *generateMessages(): AsyncGenerator<ProviderStreamItem> {
+      generateMessages(): AsyncGenerator<ProviderStreamItem> {
         throw new Error("not used");
       }
     }

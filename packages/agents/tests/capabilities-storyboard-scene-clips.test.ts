@@ -9,6 +9,11 @@ import {
   initTestDb
 } from "@nodetool-ai/models";
 import type { SceneClipDirection, Shot } from "@nodetool-ai/protocol";
+import {
+  ENTITY_METADATA_KEY,
+  SCENE_CLIP_PROTECTED_ISSUE,
+  productionRequirement
+} from "@nodetool-ai/protocol";
 import { withGenerationSeam } from "./_helpers/generation-seam.js";
 import { createCapabilityRun, UNGATED } from "../src/capabilities/invoke.js";
 import {
@@ -1272,7 +1277,10 @@ describe("render_storyboard_scene_clips", () => {
       .spyOn(Storyboard, "updateFieldsIfUnchanged")
       .mockImplementation(async (id, expected, fields, meta) => {
         const saved = await origBoardUpdate(id, expected, fields, meta);
-        if (saved && !boardSuperseded) {
+        const isLandingWrite = Boolean(
+          meta?.ops?.some((op) => op.tool === "set_board")
+        );
+        if (saved && isLandingWrite && !boardSuperseded) {
           boardSuperseded = true;
           boardSpy.mockImplementation(origBoardUpdate);
           await mutateBoard(board.id, (doc) => {
@@ -1440,7 +1448,10 @@ describe("render_storyboard_scene_clips", () => {
       .spyOn(Storyboard, "updateFieldsIfUnchanged")
       .mockImplementation(async (id, expected, fields, meta) => {
         const saved = await origBoardUpdate(id, expected, fields, meta);
-        if (saved && !unlinked) {
+        const isLandingWrite = Boolean(
+          meta?.ops?.some((op) => op.tool === "set_board")
+        );
+        if (saved && isLandingWrite && !unlinked) {
           unlinked = true;
           boardSpy.mockImplementation(origBoardUpdate);
           const unlinkedRow = await origBoardUpdate(
@@ -1476,6 +1487,284 @@ describe("render_storyboard_scene_clips", () => {
       ).toBe(true);
     } finally {
       boardSpy.mockRestore();
+    }
+  });
+
+  // ── O-BE-3: direction takes enforce production guards & keep owner ──────
+
+  it.each([
+    [
+      "still_motion_graphics",
+      productionRequirement.parse({ media_strategy: "still_motion_graphics" })
+    ],
+    [
+      "protected_inputs",
+      productionRequirement.parse({
+        protected_inputs: [
+          { id: "logo", kind: "logo", asset_id: "logo-asset" }
+        ]
+      })
+    ]
+  ])(
+    "O-BE-3: blocks a direction take when a shot has %s production guard",
+    async (_label, production) => {
+      const board = await makeBoard([shot("s1", 0), shot("s2", 1)]);
+      const context = ctx();
+      await render(context, { storyboard_id: board.id });
+      expect(context.runProviderPrediction).toHaveBeenCalledTimes(1);
+
+      await mutateBoard(board.id, (doc) => {
+        doc.shots[1] = { ...doc.shots[1], production };
+      });
+
+      const answer = await render(context, {
+        storyboard_id: board.id,
+        targets: ["s2"],
+        direction: "Push in slower."
+      });
+
+      expect(answer.rendered).toBe(0);
+      expect(answer.blocked).toEqual([
+        {
+          shot_ids: ["s1", "s2"],
+          blockers: [SCENE_CLIP_PROTECTED_ISSUE]
+        }
+      ]);
+      expect(context.runProviderPrediction).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it("O-BE-3: refuses a direction take if a follower was reordered in front of the owner", async () => {
+    const board = await makeBoard([shot("s1", 0), shot("s2", 1)]);
+    const context = ctx();
+    await render(context, { storyboard_id: board.id });
+    expect(context.runProviderPrediction).toHaveBeenCalledTimes(1);
+
+    await mutateBoard(board.id, (doc) => {
+      doc.shots = [
+        { ...doc.shots[1], index: 0 },
+        { ...doc.shots[0], index: 1 }
+      ];
+    });
+
+    const answer = await render(context, {
+      storyboard_id: board.id,
+      targets: ["s1"],
+      direction: "Warmer light."
+    });
+
+    expect(answer.rendered).toBe(0);
+    expect(answer.blocked).toHaveLength(1);
+    expect(answer.blocked[0]?.blockers[0]).toMatch(/owner|first|reorder/i);
+    expect(context.runProviderPrediction).toHaveBeenCalledTimes(1);
+    const doc = await read(board.id);
+    const follower = doc.shots.find((s) => s.id === "s2");
+    expect(follower?.clip_versions ?? []).toHaveLength(0);
+  });
+
+  // ── O-BE-4: pre-spend CAS claim prevents concurrent double-spend ────────
+
+  it("O-BE-4: claims owner with CAS so two concurrent calls make only one paid provider call, and restores status on failure", async () => {
+    const board = await makeBoard([shot("s1", 0), shot("s2", 1)]);
+    const context = ctx() as ProcessingContext & {
+      runProviderPrediction: ReturnType<typeof vi.fn>;
+      getProvider: ReturnType<typeof vi.fn>;
+    };
+
+    // Hold both concurrent calls in planning until both have read the clean
+    // board, so both plan ["s1", "s2"] and race into the pre-spend CAS claim.
+    let releasePlanning!: () => void;
+    const bothPlanned = new Promise<void>((resolve) => {
+      releasePlanning = resolve;
+    });
+    let planningCalls = 0;
+    context.getProvider = vi.fn(async () => ({
+      getAvailableVideoModels: async () => {
+        planningCalls += 1;
+        if (planningCalls === 2) {
+          releasePlanning();
+        }
+        await bothPlanned;
+        return [];
+      }
+    }));
+
+    let releaseProvider!: () => void;
+    const providerGate = new Promise<void>((resolve) => {
+      releaseProvider = resolve;
+    });
+    let statusDuringRender: string | undefined;
+
+    context.runProviderPrediction.mockImplementationOnce(async () => {
+      statusDuringRender = (await read(board.id)).shots[0]?.status;
+      await providerGate;
+      return MP4;
+    });
+
+    const first = render(context, { storyboard_id: board.id });
+    const second = render(context, { storyboard_id: board.id });
+
+    for (let i = 0; i < 30 && !statusDuringRender; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(statusDuringRender).toBe("clip_generating");
+    releaseProvider();
+
+    const [resA, resB] = await Promise.all([first, second]);
+    expect(context.runProviderPrediction).toHaveBeenCalledTimes(1);
+    const winner = resA.rendered === 1 ? resA : resB;
+    const loser = resA.rendered === 1 ? resB : resA;
+    expect(winner.rendered).toBe(1);
+    expect(loser.rendered).toBe(0);
+    expect(loser.failed).toBe(0);
+    expect(loser.skipped).toEqual([
+      { shot_ids: ["s1", "s2"], reason: "rendering" }
+    ]);
+
+    // Failure restores status from clip_generating so a retry can proceed.
+    const board2 = await makeBoard([shot("s1", 0), shot("s2", 1)]);
+    const ctx2 = ctx();
+    ctx2.runProviderPrediction.mockRejectedValueOnce(new Error("provider down"));
+
+    const failed = await render(ctx2, { storyboard_id: board2.id });
+    expect(failed.rendered).toBe(0);
+    expect(failed.failed).toBe(1);
+    expect((await read(board2.id)).shots[0]?.status).toBe("keyframe_ready");
+
+    const retried = await render(ctx2, { storyboard_id: board2.id });
+    expect(retried.rendered).toBe(1);
+    expect(retried.failed).toBe(0);
+    expect((await read(board2.id)).shots[0]?.status).toBe("rendered");
+  });
+
+  // ── O-BE-5: entity_ids / slug / entity reference recast detection ───────
+
+  it("O-BE-5: marks plan stale and lands inactive when shot entity_ids or entity references change mid-render", async () => {
+    const entityA = await Asset.create<Asset>({
+      user_id: "u1",
+      name: "Mara",
+      content_type: "image/png",
+      metadata: {
+        [ENTITY_METADATA_KEY]: {
+          kind: "character",
+          name: "Mara",
+          descriptor: "runner",
+          reference_asset_id: "still-entity-a"
+        }
+      }
+    });
+    const entityB = await Asset.create<Asset>({
+      user_id: "u1",
+      name: "Devon",
+      content_type: "image/png",
+      metadata: {
+        [ENTITY_METADATA_KEY]: {
+          kind: "character",
+          name: "Devon",
+          descriptor: "detective",
+          reference_asset_id: "still-entity-b"
+        }
+      }
+    });
+    const board = await makeBoard(
+      [
+        shot("s1", 0, { slug: "Mara enters", entity_ids: [entityA.id] }),
+        shot("s2", 1, { slug: "Mara runs", entity_ids: [entityA.id] })
+      ],
+      {
+        entityIds: [entityA.id, entityB.id],
+        one_take: { prompt: "", reference_source: "entities" }
+      }
+    );
+    const context = ctx();
+    context.runProviderPrediction.mockImplementationOnce(async () => {
+      await mutateBoard(board.id, (doc) => {
+        doc.shots[0] = { ...doc.shots[0], entity_ids: [entityB.id] };
+      });
+      return MP4;
+    });
+
+    const answer = await render(context, { storyboard_id: board.id });
+
+    expect(answer.rendered).toBe(1);
+    expect(answer.results?.[0]).toMatchObject({
+      ok: true,
+      waits_for_pick: true,
+      stale: true
+    });
+    const doc = await read(board.id);
+    expect(doc.shots[0].clip).toBeUndefined();
+    expect(doc.shots[0].status).toBe("keyframe_ready");
+    expect(doc.shots[0].clip_versions).toHaveLength(1);
+    expect(doc.shots[0].clip_versions?.[0]?.waits_for_pick).toBe(true);
+    expect(doc.shots[1].covered_by).toBeUndefined();
+
+    // Swapping an entity's reference image mid-render also marks the plan stale.
+    const board2 = await makeBoard(
+      [
+        shot("s1", 0, { entity_ids: [entityA.id] }),
+        shot("s2", 1, { entity_ids: [entityA.id] })
+      ],
+      {
+        entityIds: [entityA.id],
+        one_take: { prompt: "", reference_source: "entities" }
+      }
+    );
+    const ctx2 = ctx();
+    ctx2.runProviderPrediction.mockImplementationOnce(async () => {
+      const fresh = await Asset.find("u1", entityA.id);
+      fresh!.metadata = {
+        [ENTITY_METADATA_KEY]: {
+          kind: "character",
+          name: "Mara",
+          descriptor: "runner",
+          reference_asset_id: "still-entity-a-v2"
+        }
+      };
+      await fresh!.save();
+      return MP4;
+    });
+
+    const answer2 = await render(ctx2, { storyboard_id: board2.id });
+    expect(answer2.rendered).toBe(1);
+    expect(answer2.results?.[0]).toMatchObject({
+      ok: true,
+      waits_for_pick: true,
+      stale: true
+    });
+    expect(answer2.results?.[0]?.stale_reason).toMatch(/reference/i);
+    const doc2 = await read(board2.id);
+    expect(doc2.shots[0].clip).toBeUndefined();
+    expect(doc2.shots[0].clip_versions?.[0]?.waits_for_pick).toBe(true);
+  });
+
+  // ── O-BE-10: exhausted timeline CAS writes surface reassembly needed ────
+
+  it("O-BE-10: reports timeline_reassembly_needed when every timeline CAS write attempt fails", async () => {
+    const board = await makeBoard([shot("s1", 0), shot("s2", 1)]);
+    const context = ctx();
+    await render(context, { storyboard_id: board.id });
+    const assembled = await assemble(context, board.id);
+
+    const timelineSpy = vi
+      .spyOn(TimelineSequence, "updateDocumentIfUnchanged")
+      .mockResolvedValue(null);
+
+    try {
+      const answer = await render(context, {
+        storyboard_id: board.id,
+        targets: ["s1", "s2"]
+      });
+
+      expect(answer.rendered).toBe(1);
+      expect(answer.timeline_id).toBe(assembled.timeline_id);
+      expect(answer.timeline_synced_shot_ids).toBeUndefined();
+      expect(answer.timeline_reassembly_needed).toBe(true);
+      expect(answer.timeline_reassembly_shot_ids).toEqual(
+        expect.arrayContaining(["s1", "s2"])
+      );
+    } finally {
+      timelineSpy.mockRestore();
     }
   });
 });

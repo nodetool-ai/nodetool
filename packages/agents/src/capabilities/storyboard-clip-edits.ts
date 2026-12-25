@@ -459,6 +459,7 @@ export const editClipRangeCapability = (
       const versions =
         current.clip_versions ?? (current.clip ? [current.clip] : []);
       const original = versions.find((v) => v.asset_id === base);
+      const covers = original?.covers ?? current.clip?.covers;
       const version: ClipVersion = hasKept
         ? {
             type: "video",
@@ -468,6 +469,7 @@ export const editClipRangeCapability = (
             ...(original?.render_inputs && {
               render_inputs: original.render_inputs
             }),
+            ...(covers && { covers }),
             composed_from: clipCompositionOf(nextEdits, base)
           }
         : (original ?? {
@@ -1360,7 +1362,7 @@ export const editClipRangeCapability = (
         }
         const sent = { ...owned.run, source_asset_id: sourceAssetId };
         const noted = await writeRun(requestId, () => ({ run: sent }));
-        if (isError(noted)) return noted;
+        if (isError(noted)) return fail(requestId, noted.error);
         if (!noted.applied) return preSubmitAborted(noted.shot);
         const { trimVideoWindow } = await import(
           "@nodetool-ai/runtime/trim-video-window"
@@ -1392,7 +1394,7 @@ export const editClipRangeCapability = (
           };
         }
         const preflight = await freshOwnerOrError();
-        if (isError(preflight)) return preflight;
+        if (isError(preflight)) return fail(requestId, preflight.error);
         const preflightEdit = (preflight.clip_edits ?? []).find(
           (candidate) => candidate.id === editId
         );

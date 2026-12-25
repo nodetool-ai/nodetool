@@ -96,6 +96,8 @@ export interface StoryboardRenderHost {
     document: StoryboardDocument;
     baseUpdatedAt: string;
     shotId: string;
+    /** Additional shot ids modified in the same save (e.g. cleared followers). */
+    touchedShotIds?: string[];
   }): Promise<StoryboardSnapshot | null>;
   /** Read a stored still back as bytes — the seed a keyframe-mode clip animates. */
   loadMedia?(ref: KeyframeVersion | ImageRef): Promise<Uint8Array | null>;
@@ -207,7 +209,8 @@ async function patchShot(
   host: StoryboardRenderHost,
   storyboardId: string,
   shotId: string,
-  patch: (shot: Shot) => Shot
+  patch: (shot: Shot) => Shot,
+  options?: { clearFollowers?: boolean }
 ): Promise<Shot | PatchError> {
   for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
     const snapshot = await host.getStoryboard(storyboardId);
@@ -220,13 +223,33 @@ async function patchShot(
       return { error: `Shot ${shotId} is no longer on the board.` };
     }
     const updated = patch(document.shots[index]);
-    const shots = [...document.shots];
-    shots[index] = updated;
+    const touchedShotIds = [shotId];
+    const shots = document.shots.map((candidate, candidateIndex) => {
+      if (candidateIndex === index) {
+        return updated;
+      }
+      if (
+        options?.clearFollowers &&
+        candidate.covered_by?.shot_id === shotId
+      ) {
+        touchedShotIds.push(candidate.id);
+        const cleared: Shot = {
+          ...candidate,
+          covered_by: null
+        };
+        if (candidate.status === "rendered" && !candidate.clip) {
+          cleared.status = restingStatus(candidate);
+        }
+        return cleared;
+      }
+      return candidate;
+    });
     const saved = await host.updateStoryboard({
       id: storyboardId,
       document: { ...document, shots },
       baseUpdatedAt: updatedAt,
-      shotId
+      shotId,
+      ...(touchedShotIds.length > 1 && { touchedShotIds })
     });
     if (saved) return updated;
   }
@@ -274,8 +297,12 @@ export async function renderShots(
       ? options.batchScope.trim() || undefined
       : undefined;
   const serialize = serialQueue();
-  const writeShot = (shotId: string, patch: (shot: Shot) => Shot) =>
-    serialize(() => patchShot(host, ref.id, shotId, patch));
+  const writeShot = (
+    shotId: string,
+    patch: (shot: Shot) => Shot,
+    patchOptions?: { clearFollowers?: boolean }
+  ) =>
+    serialize(() => patchShot(host, ref.id, shotId, patch, patchOptions));
   return mapWithConcurrency(plans, options.concurrency ?? 1, async (plan) => {
     const base: ShotRenderOutcome = {
       shotId: plan.shotId,
@@ -503,11 +530,13 @@ export async function renderShots(
             const { failure_reason: _cleared, ...rest } = current;
             return {
               ...rest,
+              ...(current.covered_by && { covered_by: null }),
               clip,
               clip_versions: [...versions, clip],
               status: "rendered"
             };
-          }
+          },
+          plan.kind === "clip" ? { clearFollowers: true } : undefined
         );
         if (isError(updated)) return { ...base, error: updated.error };
         outcome = {

@@ -19,7 +19,8 @@ import {
   sceneForShot,
   takeNotesOf,
   withTakeDirection,
-  SCENE_CLIP_NO_IMAGE_BLOCKER
+  SCENE_CLIP_NO_IMAGE_BLOCKER,
+  SCENE_CLIP_PROTECTED_ISSUE
 } from "@nodetool-ai/protocol";
 import type {
   ClipTakeOrigin,
@@ -27,6 +28,7 @@ import type {
   CompiledOneTake,
   Entity,
   OneTakeDirection,
+  OneTakeReference,
   SceneClipDirection,
   SceneClipGroup,
   Shot,
@@ -57,7 +59,7 @@ export interface TimelineSourceWindow {
 }
 
 export type SceneClipTimelineOutcome = ShotRenderOutcome & {
-  sourceWindow?: TimelineSourceWindow;
+  sourceWindow?: TimelineSourceWindow | null;
 };
 
 export interface SceneClipFollowerExpectation {
@@ -127,13 +129,19 @@ interface ShotLandingSnapshot {
   inputsKey: string;
 }
 
+interface PlanLandingReference {
+  shotId: string | null;
+  entityId: string | null;
+  assetId: string;
+}
+
 interface PlanLandingExpectation {
   sceneId: string | null;
   sceneLighting: string;
   style: string;
   referenceSourceChoice: string | null;
   savedClipSettingsKey: string | null;
-  referencedStillAssets: ReadonlyArray<{ shotId: string; assetId: string }>;
+  references: readonly PlanLandingReference[];
   shots: readonly ShotLandingSnapshot[];
 }
 
@@ -160,6 +168,21 @@ interface RenderClipResult {
   syncGroup?: SceneClipTimelineSyncGroup;
 }
 
+interface RenderClipSkipped {
+  skipped: true;
+  reason: "rendering";
+}
+
+const OWNER_REORDERED_ISSUE =
+  "The clip's owner shot is no longer first in this scene clip.";
+
+const restingStatus = (shot: Shot): Shot["status"] =>
+  shot.clip || shot.covered_by
+    ? "rendered"
+    : shot.keyframe
+      ? "keyframe_ready"
+      : "planned";
+
 /**
  * The rendered scene clip the targets play from, for a new take of it. A take
  * covers the same shots as the clip, whatever the automatic groups are now.
@@ -173,7 +196,8 @@ const renderedRun = (
   );
   const [ownerId] = owners;
   const owner = shots.find((shot) => shot.id === ownerId);
-  const covered = shots
+  const covered = [...shots]
+    .sort((a, b) => a.index - b.index)
     .filter((shot) => shot.covered_by?.shot_id === ownerId)
     .map((shot) => shot.id);
   if (owners.size !== 1 || !owner?.clip || covered.length === 0) {
@@ -190,7 +214,33 @@ const isError = (value: unknown): value is ToolError =>
   value !== null &&
   typeof (value as ToolError).error === "string";
 
+const isSkipped = (value: unknown): value is RenderClipSkipped =>
+  typeof value === "object" &&
+  value !== null &&
+  (value as RenderClipSkipped).skipped === true;
+
 const seconds = (value: number): string => `${Math.round(value * 10) / 10}s`;
+
+const normalizeLandingReferences = (
+  references: readonly OneTakeReference[]
+): PlanLandingReference[] =>
+  references.map((ref) => ({
+    shotId: ref.shot_id ?? null,
+    entityId: ref.entity_id ?? null,
+    assetId: ref.asset_id
+  }));
+
+const sameLandingReferences = (
+  a: readonly PlanLandingReference[],
+  b: readonly PlanLandingReference[]
+): boolean =>
+  a.length === b.length &&
+  a.every(
+    (entry, index) =>
+      entry.shotId === b[index].shotId &&
+      entry.entityId === b[index].entityId &&
+      entry.assetId === b[index].assetId
+  );
 
 const clipIdentityKey = (shot: Shot): string | null => {
   if (!shot.clip) return null;
@@ -211,6 +261,8 @@ const coverageKey = (shot: Shot): string | null =>
 
 const shotInputsKey = (shot: Shot): string =>
   JSON.stringify({
+    slug: shot.slug?.trim() ?? "",
+    entity_ids: shot.entity_ids !== undefined ? [...shot.entity_ids] : null,
     action: shot.action?.trim() ?? "",
     motion: shot.motion?.trim() ?? "",
     end_state: shot.end_state?.trim() ?? "",
@@ -258,12 +310,7 @@ const buildLandingExpectation = (
     referenceSourceChoice:
       group.clip?.reference_source ?? doc.one_take?.reference_source ?? null,
     savedClipSettingsKey: group.clip ? savedClipSettingsKey(group.clip) : null,
-    referencedStillAssets: compiled.references
-      .filter(
-        (ref): ref is { shot_id: string; asset_id: string; label: string } =>
-          typeof ref.shot_id === "string"
-      )
-      .map((ref) => ({ shotId: ref.shot_id, assetId: ref.asset_id })),
+    references: normalizeLandingReferences(compiled.references),
     shots: runShots.map((shot) => ({
       id: shot.id,
       durationSeconds: shot.duration_seconds ?? null,
@@ -275,13 +322,43 @@ const buildLandingExpectation = (
   };
 };
 
+async function loadCastForClip(
+  host: SceneClipCapabilityHost,
+  context: ProcessingContext,
+  doc: BoardDoc,
+  clip: SceneClipDirection | undefined
+): Promise<Entity[]> {
+  const entities = await host.loadBoardEntities(context, doc);
+  const library = [...entities];
+  const extraIds = (clip?.reference_entity_ids ?? []).filter(
+    (id) => !library.some((entity) => entity.id === id)
+  );
+  if (extraIds.length > 0) {
+    library.push(
+      ...(await host.loadBoardEntities(context, {
+        ...doc,
+        entityIds: [...new Set(extraIds)]
+      }))
+    );
+  }
+  return library.filter(
+    (entity) =>
+      (doc.entityIds ?? []).includes(entity.id) ||
+      clip?.reference_entity_ids?.includes(entity.id)
+  );
+}
+
 /**
  * Validate that the board's group membership, shot ordering, scene membership,
  * and render inputs still match `planned` before writing coverage or
  * `scene_clips`. Returns a reason string when stale, or null when safe to land
  * as the active clip.
  */
-function stalePlanReason(doc: BoardDoc, planned: PlannedClip): string | null {
+function stalePlanReason(
+  doc: BoardDoc,
+  planned: PlannedClip,
+  currentCast: readonly Entity[]
+): string | null {
   const plannedIds = planned.group.shot_ids;
   const plannedIdSet = new Set(plannedIds);
 
@@ -365,13 +442,6 @@ function stalePlanReason(doc: BoardDoc, planned: PlannedClip): string | null {
   }
 
   const currentById = new Map(run.shots.map((shot) => [shot.id, shot]));
-  for (const ref of landing.referencedStillAssets) {
-    const shot = currentById.get(ref.shotId);
-    if (!shot || shot.keyframe?.asset_id !== ref.assetId) {
-      return "A referenced still changed while rendering.";
-    }
-  }
-
   for (const expected of landing.shots) {
     const current = currentById.get(expected.id);
     if (!current) {
@@ -388,7 +458,7 @@ function stalePlanReason(doc: BoardDoc, planned: PlannedClip): string | null {
       return "A shot's linked script lines changed while rendering.";
     }
     if (shotInputsKey(current) !== expected.inputsKey) {
-      return "A shot's direction changed while rendering.";
+      return "A shot's direction or cast changed while rendering.";
     }
     const currentClipKey = clipIdentityKey(current);
     if (currentClipKey !== expected.clipKey) {
@@ -402,6 +472,32 @@ function stalePlanReason(doc: BoardDoc, planned: PlannedClip): string | null {
         ? "A shot's coverage was cleared while rendering."
         : "A shot received newer coverage while rendering.";
     }
+  }
+
+  const currentChoice: SceneClipDirection = {
+    ...(currentSavedClip ?? {
+      id: planned.clip.id,
+      prompt: "",
+      shot_ids: plannedIds
+    }),
+    reference_source: currentReferenceSourceChoice
+  };
+  const currentDirection: SceneClipDirection = {
+    ...currentChoice,
+    reference_source: sceneClipReferenceSource(
+      run.shots,
+      currentChoice,
+      currentCast
+    )
+  };
+  const currentReferences = normalizeLandingReferences(
+    compileSceneClip(run.shots, currentDirection, currentCast, {
+      scenes: doc.screenplay?.scenes,
+      style: doc.style
+    }).references
+  );
+  if (!sameLandingReferences(currentReferences, landing.references)) {
+    return "The scene clip's reference images changed while rendering.";
   }
 
   return null;
@@ -438,177 +534,81 @@ async function videoModel(
   return (await models).find((entry) => entry.id === model);
 }
 
-/** Render one planned clip and put it on its shots. */
-async function renderClip(
+type ClaimResult =
+  | { ok: true }
+  | { ok: false; skipped: true; reason: "rendering" }
+  | { ok: false; skipped: false; error: string };
+
+/**
+ * Conditionally claim the owner shot (`status: "clip_generating"`) before
+ * calling a paid video provider, ensuring neither the owner nor any shot in
+ * the group is already actively rendering and production guards still hold.
+ */
+async function claimSceneClip(
+  host: SceneClipCapabilityHost,
   context: ProcessingContext,
   storyboardId: string,
   planned: PlannedClip
-): Promise<RenderClipResult | ToolError> {
-  const { loadMediaRefBytes, mp4DurationSeconds, rasterizeSvgInput } =
-    await import("@nodetool-ai/runtime");
-  const { randomUUID } = await import("node:crypto");
-
-  const images: Uint8Array[] = [];
-  for (const reference of planned.compiled.references) {
-    const bytes = await loadMediaRefBytes(
-      {
-        type: "image",
-        asset_id: reference.asset_id,
-        uri: `asset://${reference.asset_id}`
-      },
-      context
-    );
-    if (!bytes?.length) {
-      return {
-        error: `Reference image ${reference.asset_id} could not be read from storage.`
-      };
-    }
-    images.push(await rasterizeSvgInput(bytes));
-  }
-
-  const generationId = randomUUID();
-  const params = {
-    prompt: withTakeDirection(
-      planned.compiled.prompt,
-      planned.take?.direction ?? ""
-    ),
-    reference_images: images,
-    aspect_ratio: planned.aspectRatio,
-    resolution: planned.resolution,
-    duration_seconds: planned.compiled.duration_seconds
-  };
-  const result = await context.runGeneration({
-    id: generationId,
-    provider: planned.provider,
-    capability: TASK,
-    model: planned.model,
-    params,
-    origin: { surface: "capability" },
-    persist: { name: "scene-clip", mime: "video/mp4" },
-    destination: {
-      document_id: storyboardId,
-      target_type: "storyboard_clip",
-      target_id: planned.ownerShotId,
-      selected: !planned.take
-    }
-  });
-  const asset = result.assets[0];
-  const assetId = asset?.asset_id;
-  if (!asset || !assetId) {
-    return {
-      error:
-        "The render succeeded but could not be saved as an asset, so it cannot be attached to the shots."
-    };
-  }
-  const clip: ClipVersion = {
-    type: "video",
-    asset_id: assetId,
-    uri: asset.uri,
-    covers: planned.compiled.steps,
-    ...(planned.take && { take: planned.take })
-  };
-  let clipDuration: number | null = null;
-  if (result.output instanceof Uint8Array) {
-    clipDuration = mp4DurationSeconds(result.output);
-    if (clipDuration !== null) {
-      clip.duration = clipDuration;
-    }
-  }
-
+): Promise<ClaimResult> {
   const { Storyboard: Boards } = await import("@nodetool-ai/models");
   for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
     const row = await Boards.findById(storyboardId);
-    if (!row) break;
+    if (!row) {
+      return {
+        ok: false,
+        skipped: false,
+        error: `Storyboard ${storyboardId} was not found.`
+      };
+    }
     const doc = row.toDocument() as BoardDoc;
     const owner = doc.shots.find((shot) => shot.id === planned.ownerShotId);
-    if (!owner) break;
-
-    // A new take always waits for an explicit pick, even if owner.clip was
-    // cleared or owner became covered while rendering. A regular scene clip
-    // also stays inactive if the board's group, ordering, scene, or render
-    // inputs changed while rendering.
-    const staleReason = planned.take ? null : stalePlanReason(doc, planned);
-    const inactive = Boolean(planned.take) || staleReason !== null;
-
-    if (inactive) {
-      const existingVersions =
-        owner.clip_versions ?? (owner.clip ? [owner.clip] : []);
-      const inactiveClip: ClipVersion = {
-        ...clip,
-        waits_for_pick: true
+    if (!owner) {
+      return {
+        ok: false,
+        skipped: false,
+        error: `Shot ${planned.ownerShotId} is no longer on the board.`
       };
-      const landed: Shot = {
-        ...owner,
-        clip_versions: [...existingVersions, inactiveClip]
-      };
-      const shots = doc.shots.map((shot): Shot =>
-        shot.id === owner.id ? landed : shot
-      );
-      const saved = await Boards.updateFieldsIfUnchanged(
-        storyboardId,
-        row.updated_at,
-        {
-          document: JSON.stringify({
-            ...doc,
-            shots,
-            ...(doc.screenplay && {
-              screenplay: { ...doc.screenplay, shots }
-            })
-          })
-        },
-        {
-          ops: [{ tool: "update_shot", input: { id: owner.id } }]
-        }
-      );
-      if (saved) {
-        return {
-          assetId,
-          generationId,
-          active: false,
-          timelineId: saved.timeline_id,
-          ...(staleReason && { staleReason })
-        };
-      }
-      continue;
     }
-
-    const coveragePatches = clipCoveragePatches(
-      doc.shots,
-      planned.ownerShotId,
-      planned.compiled.steps
+    const groupShotIds = new Set([planned.ownerShotId, ...planned.group.shot_ids]);
+    const groupShots = doc.shots.filter((shot) => groupShotIds.has(shot.id));
+    if (groupShots.some((shot) => shot.status === "clip_generating")) {
+      return { ok: false, skipped: true, reason: "rendering" };
+    }
+    const run = sceneClipRun(doc.shots, planned.group.shot_ids);
+    if (run.issue) {
+      return { ok: false, skipped: false, error: run.issue };
+    }
+    if (!run.shots.every(sceneClipShotAllowed)) {
+      return {
+        ok: false,
+        skipped: false,
+        error: SCENE_CLIP_PROTECTED_ISSUE
+      };
+    }
+    if (planned.take) {
+      if (run.shots[0]?.id !== planned.ownerShotId) {
+        return { ok: false, skipped: false, error: OWNER_REORDERED_ISSUE };
+      }
+    } else {
+      const currentSavedClip = planned.group.clip
+        ? (doc.scene_clips ?? []).find(
+            (entry) => entry.id === planned.group.clip?.id
+          )
+        : undefined;
+      const currentCast = await loadCastForClip(
+        host,
+        context,
+        doc,
+        currentSavedClip
+      );
+      const preStale = stalePlanReason(doc, planned, currentCast);
+      if (preStale) {
+        return { ok: false, skipped: false, error: preStale };
+      }
+    }
+    const shots = doc.shots.map((shot): Shot =>
+      shot.id === owner.id ? { ...shot, status: "clip_generating" } : shot
     );
-    const patches = new Map<string, Partial<Shot>>(
-      coveragePatches.map(({ shotId, patch }) => [shotId, patch])
-    );
-    const stepShotIds = new Set(
-      planned.compiled.steps.map((step) => step.shot_id)
-    );
-    const uncoveredShotIds = coveragePatches
-      .filter(
-        ({ shotId, patch }) =>
-          !stepShotIds.has(shotId) && patch.covered_by === null
-      )
-      .map(({ shotId }) => shotId);
-    const { failure_reason: _cleared, ...rest } = owner;
-    const landed: Shot = {
-      ...rest,
-      ...patches.get(owner.id),
-      clip,
-      clip_versions: [
-        ...(owner.clip_versions ?? (owner.clip ? [owner.clip] : [])),
-        clip
-      ],
-      status: "rendered"
-    };
-    const touched = new Set([owner.id, ...patches.keys()]);
-    const shots = doc.shots.map((shot): Shot => {
-      if (shot.id === owner.id) return landed;
-      const patch = patches.get(shot.id);
-      if (!patch) return shot;
-      const next: Shot = { ...shot, ...patch };
-      return patch.covered_by ? { ...next, status: "rendered" } : next;
-    });
-    const sceneClips = withSceneClip(doc.scene_clips ?? [], planned.clip);
     const saved = await Boards.updateFieldsIfUnchanged(
       storyboardId,
       row.updated_at,
@@ -616,70 +616,339 @@ async function renderClip(
         document: JSON.stringify({
           ...doc,
           shots,
-          scene_clips: sceneClips,
           ...(doc.screenplay && {
             screenplay: { ...doc.screenplay, shots }
           })
         })
       },
       {
-        ops: [
-          { tool: "set_board", input: { scene_clips: sceneClips } },
-          ...[...touched].map((id) => ({
-            tool: "update_shot",
-            input: { id }
-          }))
-        ]
+        ops: [{ tool: "update_shot", input: { id: owner.id } }]
       }
     );
     if (saved) {
-      const indexById = new Map(shots.map((shot, idx) => [shot.id, idx]));
-      const outcomes: SceneClipTimelineOutcome[] = planned.compiled.steps.map(
-        (step) => {
-          const endSeconds =
-            clipDuration !== null && clipDuration < step.end_seconds
-              ? Math.max(step.start_seconds, clipDuration)
-              : step.end_seconds;
-          return {
-            shotId: step.shot_id,
-            index: indexById.get(step.shot_id) ?? -1,
-            kind: "clip",
-            mode: "reference",
-            ok: true,
-            assetId,
-            sourceWindow: {
-              startSeconds: step.start_seconds,
-              endSeconds
-            }
-          };
-        }
-      );
-      const expectedFollowers: SceneClipFollowerExpectation[] =
-        planned.compiled.steps
-          .filter((step) => step.shot_id !== planned.ownerShotId)
-          .map((step) => ({
-            shotId: step.shot_id,
-            startSeconds: step.start_seconds,
-            endSeconds: step.end_seconds
-          }));
-      return {
-        assetId,
-        generationId,
-        active: true,
-        timelineId: saved.timeline_id,
-        syncGroup: {
-          ownerShotId: planned.ownerShotId,
-          timelineId: saved.timeline_id,
-          outcomes,
-          expectedFollowers,
-          uncoveredShotIds
-        }
-      };
+      return { ok: true };
     }
   }
   return {
-    error: `The clip was rendered as asset ${assetId} but the board could not be saved. Put it on shot ${planned.ownerShotId} instead of rendering again.`
+    ok: false,
+    skipped: false,
+    error: `Storyboard ${storyboardId} is being modified concurrently; could not start the scene clip render. Retry the call.`
   };
+}
+
+/** Restore the owner shot's resting status if it is still marked generating. */
+async function releaseSceneClipClaim(
+  storyboardId: string,
+  ownerShotId: string
+): Promise<void> {
+  const { Storyboard: Boards } = await import("@nodetool-ai/models");
+  for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
+    const row = await Boards.findById(storyboardId);
+    if (!row) return;
+    const doc = row.toDocument() as BoardDoc;
+    const owner = doc.shots.find((shot) => shot.id === ownerShotId);
+    if (!owner || owner.status !== "clip_generating") return;
+    const shots = doc.shots.map((shot): Shot =>
+      shot.id === owner.id ? { ...shot, status: restingStatus(owner) } : shot
+    );
+    const saved = await Boards.updateFieldsIfUnchanged(
+      storyboardId,
+      row.updated_at,
+      {
+        document: JSON.stringify({
+          ...doc,
+          shots,
+          ...(doc.screenplay && {
+            screenplay: { ...doc.screenplay, shots }
+          })
+        })
+      },
+      {
+        ops: [{ tool: "update_shot", input: { id: owner.id } }]
+      }
+    );
+    if (saved) return;
+  }
+}
+
+/** Render one planned clip and put it on its shots. */
+async function renderClip(
+  host: SceneClipCapabilityHost,
+  context: ProcessingContext,
+  storyboardId: string,
+  planned: PlannedClip
+): Promise<RenderClipResult | RenderClipSkipped | ToolError> {
+  const claim = await claimSceneClip(host, context, storyboardId, planned);
+  if (!claim.ok) {
+    return claim.skipped
+      ? { skipped: true, reason: claim.reason }
+      : { error: claim.error };
+  }
+
+  let landed = false;
+  try {
+    const { loadMediaRefBytes, mp4DurationSeconds, rasterizeSvgInput } =
+      await import("@nodetool-ai/runtime");
+    const { randomUUID } = await import("node:crypto");
+
+    const images: Uint8Array[] = [];
+    for (const reference of planned.compiled.references) {
+      const bytes = await loadMediaRefBytes(
+        {
+          type: "image",
+          asset_id: reference.asset_id,
+          uri: `asset://${reference.asset_id}`
+        },
+        context
+      );
+      if (!bytes?.length) {
+        return {
+          error: `Reference image ${reference.asset_id} could not be read from storage.`
+        };
+      }
+      images.push(await rasterizeSvgInput(bytes));
+    }
+
+    const generationId = randomUUID();
+    const params = {
+      prompt: withTakeDirection(
+        planned.compiled.prompt,
+        planned.take?.direction ?? ""
+      ),
+      reference_images: images,
+      aspect_ratio: planned.aspectRatio,
+      resolution: planned.resolution,
+      duration_seconds: planned.compiled.duration_seconds
+    };
+    const result = await context.runGeneration({
+      id: generationId,
+      provider: planned.provider,
+      capability: TASK,
+      model: planned.model,
+      params,
+      origin: { surface: "capability" },
+      persist: { name: "scene-clip", mime: "video/mp4" },
+      destination: {
+        document_id: storyboardId,
+        target_type: "storyboard_clip",
+        target_id: planned.ownerShotId,
+        selected: !planned.take
+      }
+    });
+    const asset = result.assets[0];
+    const assetId = asset?.asset_id;
+    if (!asset || !assetId) {
+      return {
+        error:
+          "The render succeeded but could not be saved as an asset, so it cannot be attached to the shots."
+      };
+    }
+    const clip: ClipVersion = {
+      type: "video",
+      asset_id: assetId,
+      uri: asset.uri,
+      covers: planned.compiled.steps,
+      ...(planned.take && { take: planned.take })
+    };
+    let clipDuration: number | null = null;
+    if (result.output instanceof Uint8Array) {
+      clipDuration = mp4DurationSeconds(result.output);
+      if (clipDuration !== null) {
+        clip.duration = clipDuration;
+      }
+    }
+
+    const { Storyboard: Boards } = await import("@nodetool-ai/models");
+    for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
+      const row = await Boards.findById(storyboardId);
+      if (!row) break;
+      const doc = row.toDocument() as BoardDoc;
+      const owner = doc.shots.find((shot) => shot.id === planned.ownerShotId);
+      if (!owner) break;
+
+      // A new take always waits for an explicit pick, even if owner.clip was
+      // cleared or owner became covered while rendering. A regular scene clip
+      // also stays inactive if the board's group, ordering, scene, or render
+      // inputs changed while rendering.
+      let staleReason: string | null = null;
+      if (!planned.take) {
+        const currentSavedClip = planned.group.clip
+          ? (doc.scene_clips ?? []).find(
+              (entry) => entry.id === planned.group.clip?.id
+            )
+          : undefined;
+        const currentCast = await loadCastForClip(
+          host,
+          context,
+          doc,
+          currentSavedClip
+        );
+        staleReason = stalePlanReason(doc, planned, currentCast);
+      }
+      const inactive = Boolean(planned.take) || staleReason !== null;
+
+      if (inactive) {
+        const existingVersions =
+          owner.clip_versions ?? (owner.clip ? [owner.clip] : []);
+        const inactiveClip: ClipVersion = {
+          ...clip,
+          waits_for_pick: true
+        };
+        const landedShot: Shot = {
+          ...owner,
+          clip_versions: [...existingVersions, inactiveClip],
+          ...(owner.status === "clip_generating" && {
+            status: restingStatus(owner)
+          })
+        };
+        const shots = doc.shots.map((shot): Shot =>
+          shot.id === owner.id ? landedShot : shot
+        );
+        const saved = await Boards.updateFieldsIfUnchanged(
+          storyboardId,
+          row.updated_at,
+          {
+            document: JSON.stringify({
+              ...doc,
+              shots,
+              ...(doc.screenplay && {
+                screenplay: { ...doc.screenplay, shots }
+              })
+            })
+          },
+          {
+            ops: [{ tool: "update_shot", input: { id: owner.id } }]
+          }
+        );
+        if (saved) {
+          landed = true;
+          return {
+            assetId,
+            generationId,
+            active: false,
+            timelineId: saved.timeline_id,
+            ...(staleReason && { staleReason })
+          };
+        }
+        continue;
+      }
+
+      const coveragePatches = clipCoveragePatches(
+        doc.shots,
+        planned.ownerShotId,
+        planned.compiled.steps
+      );
+      const patches = new Map<string, Partial<Shot>>(
+        coveragePatches.map(({ shotId, patch }) => [shotId, patch])
+      );
+      const stepShotIds = new Set(
+        planned.compiled.steps.map((step) => step.shot_id)
+      );
+      const uncoveredShotIds = coveragePatches
+        .filter(
+          ({ shotId, patch }) =>
+            !stepShotIds.has(shotId) && patch.covered_by === null
+        )
+        .map(({ shotId }) => shotId);
+      const { failure_reason: _cleared, ...rest } = owner;
+      const landedShot: Shot = {
+        ...rest,
+        ...patches.get(owner.id),
+        clip,
+        clip_versions: [
+          ...(owner.clip_versions ?? (owner.clip ? [owner.clip] : [])),
+          clip
+        ],
+        status: "rendered"
+      };
+      const touched = new Set([owner.id, ...patches.keys()]);
+      const shots = doc.shots.map((shot): Shot => {
+        if (shot.id === owner.id) return landedShot;
+        const patch = patches.get(shot.id);
+        if (!patch) return shot;
+        const next: Shot = { ...shot, ...patch };
+        return patch.covered_by ? { ...next, status: "rendered" } : next;
+      });
+      const sceneClips = withSceneClip(doc.scene_clips ?? [], planned.clip);
+      const saved = await Boards.updateFieldsIfUnchanged(
+        storyboardId,
+        row.updated_at,
+        {
+          document: JSON.stringify({
+            ...doc,
+            shots,
+            scene_clips: sceneClips,
+            ...(doc.screenplay && {
+              screenplay: { ...doc.screenplay, shots }
+            })
+          })
+        },
+        {
+          ops: [
+            { tool: "set_board", input: { scene_clips: sceneClips } },
+            ...[...touched].map((id) => ({
+              tool: "update_shot",
+              input: { id }
+            }))
+          ]
+        }
+      );
+      if (saved) {
+        landed = true;
+        const indexById = new Map(shots.map((shot, idx) => [shot.id, idx]));
+        const outcomes: SceneClipTimelineOutcome[] = planned.compiled.steps.map(
+          (step) => {
+            const endSeconds =
+              clipDuration !== null && clipDuration < step.end_seconds
+                ? Math.max(step.start_seconds, clipDuration)
+                : step.end_seconds;
+            return {
+              shotId: step.shot_id,
+              index: indexById.get(step.shot_id) ?? -1,
+              kind: "clip",
+              mode: "reference",
+              ok: true,
+              assetId,
+              sourceWindow: {
+                startSeconds: step.start_seconds,
+                endSeconds
+              }
+            };
+          }
+        );
+        const expectedFollowers: SceneClipFollowerExpectation[] =
+          planned.compiled.steps
+            .filter((step) => step.shot_id !== planned.ownerShotId)
+            .map((step) => ({
+              shotId: step.shot_id,
+              startSeconds: step.start_seconds,
+              endSeconds: step.end_seconds
+            }));
+        return {
+          assetId,
+          generationId,
+          active: true,
+          timelineId: saved.timeline_id,
+          syncGroup: {
+            ownerShotId: planned.ownerShotId,
+            timelineId: saved.timeline_id,
+            outcomes,
+            expectedFollowers,
+            uncoveredShotIds
+          }
+        };
+      }
+    }
+    return {
+      error: `The clip was rendered as asset ${assetId} but the board could not be saved. Put it on shot ${planned.ownerShotId} instead of rendering again.`
+    };
+  } finally {
+    if (!landed) {
+      await releaseSceneClipClaim(storyboardId, planned.ownerShotId).catch(
+        () => undefined
+      );
+    }
+  }
 }
 
 export function createRenderStoryboardSceneClips(
@@ -776,18 +1045,31 @@ export function createRenderStoryboardSceneClips(
         await host.scriptLines(run, row, doc)
       );
 
+      const rerunGroup = (target: {
+        owner: Shot;
+        shot_ids: string[];
+      }): SceneClipGroup => {
+        const run = sceneClipRun(shots, target.shot_ids);
+        const issue =
+          run.issue ??
+          (run.shots[0]?.id !== target.owner.id
+            ? OWNER_REORDERED_ISSUE
+            : !run.shots.every(sceneClipShotAllowed)
+              ? SCENE_CLIP_PROTECTED_ISSUE
+              : null);
+        return {
+          id: target.owner.id,
+          shot_ids: target.shot_ids,
+          clip:
+            doc.scene_clips?.find(
+              (clip) => clip.shot_ids.join() === target.shot_ids.join()
+            ) ?? null,
+          issue
+        };
+      };
+
       const groups: SceneClipGroup[] = rerun
-        ? [
-            {
-              id: rerun.owner.id,
-              shot_ids: rerun.shot_ids,
-              clip:
-                doc.scene_clips?.find(
-                  (clip) => clip.shot_ids.join() === rerun.shot_ids.join()
-                ) ?? null,
-              issue: null
-            }
-          ]
+        ? [rerunGroup(rerun)]
         : sceneClipGroups(shots, doc.scene_clips, {
             maxSeconds,
             ...(targeted && {
@@ -802,10 +1084,16 @@ export function createRenderStoryboardSceneClips(
       const grouped = new Set<string>();
       for (const group of groups) {
         group.shot_ids.forEach((id) => grouped.add(id));
+        const groupShots = group.shot_ids
+          .map((id) => doc.shots.find((shot) => shot.id === id))
+          .filter((shot): shot is Shot => shot !== undefined);
         const status = group.clip
           ? sceneClipStatus(doc.shots, group.clip)
           : null;
-        if (status === "rendering") {
+        if (
+          status === "rendering" ||
+          groupShots.some((shot) => shot.status === "clip_generating")
+        ) {
           skipped.push({ shot_ids: group.shot_ids, reason: "rendering" });
           continue;
         }
@@ -906,7 +1194,10 @@ export function createRenderStoryboardSceneClips(
             `${chosen.model} does not offer a ${seconds(compiled.duration_seconds)} clip. It offers ${limits.durations.map(seconds).join(", ")}.`
           );
         }
-        const ownerShotId = compiled.steps[0]?.shot_id;
+        if (rerun && compiled.steps[0]?.shot_id !== rerun.owner.id) {
+          blockers.push(OWNER_REORDERED_ISSUE);
+        }
+        const ownerShotId = rerun ? rerun.owner.id : compiled.steps[0]?.shot_id;
         if (blockers.length > 0 || !ownerShotId) {
           blocked.push({ shot_ids: group.shot_ids, blockers });
           continue;
@@ -963,21 +1254,32 @@ export function createRenderStoryboardSceneClips(
         };
       }
 
-      const results = new Array<Record<string, unknown>>(plans.length);
+      const results = new Array<Record<string, unknown> | undefined>(
+        plans.length
+      );
       const syncGroups: SceneClipTimelineSyncGroup[] = [];
       let timelineId: string | null = row.timeline_id;
       let next = 0;
       let rendered = 0;
+      let failed = 0;
       const worker = async (): Promise<void> => {
         while (next < plans.length) {
           const index = next++;
           const plan = plans[index];
-          const result = await renderClip(context, row.id, plan).catch(
+          const result = await renderClip(host, context, row.id, plan).catch(
             (error: unknown): ToolError => ({
               error: error instanceof Error ? error.message : String(error)
             })
           );
+          if (isSkipped(result)) {
+            skipped.push({
+              shot_ids: plan.group.shot_ids,
+              reason: result.reason
+            });
+            continue;
+          }
           if (isError(result)) {
+            failed++;
             results[index] = {
               shot_ids: plan.group.shot_ids,
               ok: false,
@@ -1028,8 +1330,10 @@ export function createRenderStoryboardSceneClips(
       return {
         ...summary,
         rendered,
-        failed: plans.length - rendered,
-        results,
+        failed,
+        results: results.filter(
+          (entry): entry is Record<string, unknown> => entry !== undefined
+        ),
         ...((sync.syncedShotIds.length > 0 || sync.reassemblyNeeded) && {
           timeline_id: syncedTimelineId
         }),

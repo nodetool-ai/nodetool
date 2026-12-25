@@ -1082,4 +1082,70 @@ describe("edit_storyboard_clip_range", () => {
     };
     expect(await probeDurationSec(request.params.video)).toBeCloseTo(5, 1);
   });
+
+  it("preserves covers from the base clip version on composed scene clips (O-BE-12)", async () => {
+    const covers = [
+      { shot_id: "owner", start_seconds: 0, end_seconds: 3 },
+      { shot_id: "covered", start_seconds: 3, end_seconds: 6 }
+    ];
+    await mutateOwner((shot) => {
+      shot.clip = {
+        type: "video",
+        asset_id: "base-clip",
+        duration: 6,
+        covers
+      };
+      shot.clip_versions = [shot.clip];
+    });
+    const context = ctx();
+    const { editId } = await ran(context);
+
+    const kept = await invoke(context, { action: "keep", edit_id: editId });
+    expect(kept).toMatchObject({ ok: true });
+    const updated = await owner();
+    expect(updated.clip?.asset_id).not.toBe("base-clip");
+    expect(updated.clip?.covers).toEqual(covers);
+  });
+
+  it("releases rendering state via fail() when a pre-submission write or reload fails (O-BE-11)", async () => {
+    const context = ctx();
+    const added = await invoke(context, { action: "add", comment: "fix cup" });
+    const editId = added["edit_id"] as string;
+
+    // Make the preflight board reload fail once right before provider submission.
+    const origFindById = Storyboard.findById.bind(Storyboard);
+    let sawSourceWrite = false;
+    let failedPreflight = false;
+    const origUpdate = Storyboard.updateFieldsIfUnchanged.bind(Storyboard);
+    vi.spyOn(Storyboard, "updateFieldsIfUnchanged").mockImplementation(
+      async (id, expected, fields, meta) => {
+        const saved = await origUpdate(id, expected, fields, meta);
+        if (saved && fields.document) {
+          const doc = JSON.parse(fields.document) as { shots: Shot[] };
+          const targetEdit = doc.shots[0]?.clip_edits?.find(
+            (e) => e.id === editId
+          );
+          if (targetEdit?.run?.source_asset_id) {
+            sawSourceWrite = true;
+          }
+        }
+        return saved;
+      }
+    );
+    vi.spyOn(Storyboard, "findById").mockImplementation(async (id) => {
+      if (sawSourceWrite && !failedPreflight) {
+        failedPreflight = true;
+        return null;
+      }
+      return origFindById(id);
+    });
+
+    const result = await invoke(context, { action: "run", edit_id: editId });
+    expect(failedPreflight).toBe(true);
+    expect(result["error"]).toBeDefined();
+    expect(context.runProviderPrediction).not.toHaveBeenCalled();
+    expect((await owner()).clip_edits?.[0]).toMatchObject({
+      status: "failed"
+    });
+  });
 });

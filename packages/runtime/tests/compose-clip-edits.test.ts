@@ -12,6 +12,7 @@ import {
   composeClipEdits,
   fitClipEditResult
 } from "../src/compose-clip-edits.js";
+import { mp4DurationSeconds } from "../src/providers/video-duration.js";
 import {
   decodeAudioToPcm,
   openRgbaFrameReader,
@@ -426,6 +427,99 @@ describe("composeClipEdits", () => {
           { asset_id: "base", in_seconds: 0, duration_seconds: 1, edit_id: null },
           { asset_id: "red", in_seconds: 0, duration_seconds: 1, edit_id: "a" },
           { asset_id: "base", in_seconds: 2, duration_seconds: 2.2, edit_id: null }
+        ],
+        results: new Map([["red", { bytes: red, rangeSeconds: 1 }]])
+      })
+    ).rejects.toThrow(/source window|probed media duration/i);
+  });
+
+  it("accepts a trailing base segment matching a real AAC audio tail while still rejecting out-of-bounds base windows (O-BE-1 / F15)", async () => {
+    // 4.0 s video track with a 4.12 s audio track (120 ms AAC audio tail).
+    const baseWithTail = await make(
+      "base-audio-tail.mp4",
+      `color=c=blue:size=128x72:rate=${FPS}:duration=4`,
+      "sine=frequency=440:duration=4.12"
+    );
+    const containerDuration = mp4DurationSeconds(baseWithTail);
+    expect(containerDuration).not.toBeNull();
+    expect(containerDuration!).toBeGreaterThan(4.05);
+    expect(containerDuration!).toBeLessThanOrEqual(4.25);
+
+    // Caller lays out segments from mp4DurationSeconds (container duration)
+    // with an edit in the middle [1, 2], leaving trailing base [2, containerDuration].
+    const segments = clipEditSegments("base", containerDuration!, [
+      kept("mid", 1, 2, "red")
+    ]);
+    const out = await composeClipEdits({
+      base: baseWithTail,
+      segments,
+      results: new Map([["red", { bytes: red, rangeSeconds: 1 }]])
+    });
+
+    const outProbe = await probeMedia(out);
+    expect(Math.abs((outProbe.durationSec ?? 0) - 4)).toBeLessThanOrEqual(
+      1 / FPS
+    );
+    expect(await colors(out)).toBe(
+      "b".repeat(FPS) + "r".repeat(FPS) + "b".repeat(2 * FPS)
+    );
+    const before = await sound(baseWithTail);
+    const after = await sound(out);
+    expect(after.length).toBeGreaterThanOrEqual(4 * 8000 - 400);
+    // Exclude the final ~20 ms resampler EOF edge where the unclipped 4.12 s
+    // source still has future samples for the 8 kHz FIR filter.
+    const checkedSamples = 4 * 8000 - 400;
+    expect(after.subarray(0, checkedSamples)).toEqual(
+      before.subarray(0, checkedSamples)
+    );
+
+    // A non-trailing base segment extending into the audio tail must still be rejected.
+    await expect(
+      composeClipEdits({
+        base: baseWithTail,
+        segments: [
+          {
+            asset_id: "base",
+            in_seconds: 0.5,
+            duration_seconds: containerDuration! - 0.5,
+            edit_id: null
+          },
+          { asset_id: "green", in_seconds: 0, duration_seconds: 0.5, edit_id: "a" }
+        ],
+        results: new Map([["green", { bytes: green, rangeSeconds: 0.5 }]])
+      })
+    ).rejects.toThrow(/source window|probed media duration/i);
+
+    // A trailing base segment extending past containerDuration + tolerance must still be rejected.
+    await expect(
+      composeClipEdits({
+        base: baseWithTail,
+        segments: [
+          { asset_id: "base", in_seconds: 0, duration_seconds: 1, edit_id: null },
+          { asset_id: "red", in_seconds: 0, duration_seconds: 1, edit_id: "a" },
+          {
+            asset_id: "base",
+            in_seconds: 2,
+            duration_seconds: containerDuration! - 2 + 0.08,
+            edit_id: null
+          }
+        ],
+        results: new Map([["red", { bytes: red, rangeSeconds: 1 }]])
+      })
+    ).rejects.toThrow(/source window|probed media duration/i);
+
+    // Without an audio track / audio tail, extending past video duration is still rejected (F15).
+    const videoOnly = await make(
+      "video-only-4s.mp4",
+      `color=c=blue:size=128x72:rate=${FPS}:duration=4`
+    );
+    await expect(
+      composeClipEdits({
+        base: videoOnly,
+        segments: [
+          { asset_id: "base", in_seconds: 0, duration_seconds: 1, edit_id: null },
+          { asset_id: "red", in_seconds: 0, duration_seconds: 1, edit_id: "a" },
+          { asset_id: "base", in_seconds: 2, duration_seconds: 2.12, edit_id: null }
         ],
         results: new Map([["red", { bytes: red, rangeSeconds: 1 }]])
       })

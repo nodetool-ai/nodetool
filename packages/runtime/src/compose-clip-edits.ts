@@ -59,8 +59,25 @@ export const MAX_CLIP_EDIT_RETIME_FACTOR = 10;
 /** Maximum segments accepted in one clip-edit composition. */
 const MAX_CLIP_EDIT_SEGMENTS = 200;
 
+export type ClipEditInputErrorCode = "invalid_input" | "not_found";
+
+/** Expected client/media validation error during clip-edit processing. */
+export class ClipEditInputError extends Error {
+  readonly code: ClipEditInputErrorCode;
+
+  constructor(
+    message: string,
+    code: ClipEditInputErrorCode = "invalid_input"
+  ) {
+    super(message);
+    this.name = "ClipEditInputError";
+    this.code = code;
+  }
+}
+
 interface Picture {
   durationSeconds: number;
+  containerDurationSeconds: number | null;
   outputFps: number;
   width: number;
   height: number;
@@ -259,24 +276,42 @@ async function pictureOf(
   signal: AbortSignal | undefined
 ): Promise<Picture> {
   const media = await loadMediaModule();
-  const [probe, timing] = await Promise.all([
-    media.probeMedia(bytes, {
-      signal,
-      frameRatePackets: MAX_CLIP_EDIT_FRAMES + 1
-    }),
-    readVideoPacketTiming(bytes, signal)
-  ]);
+  let probe: MediaProbe;
+  let timing: VideoPacketTiming | null;
+  try {
+    [probe, timing] = await Promise.all([
+      media.probeMedia(bytes, {
+        signal,
+        frameRatePackets: MAX_CLIP_EDIT_FRAMES + 1
+      }),
+      readVideoPacketTiming(bytes, signal)
+    ]);
+  } catch (error) {
+    if (signal?.aborted) {
+      throw error;
+    }
+    throw new ClipEditInputError("The clip has no readable video stream.");
+  }
   const video = probe.video;
   if (!video) {
-    throw new Error("The clip has no readable video stream.");
+    throw new ClipEditInputError("The clip has no readable video stream.");
   }
   if (timing === null || timing.sortedTimes.length > MAX_CLIP_EDIT_FRAMES) {
-    throw new Error("The clip exceeds the maximum allowed frame budget.");
+    throw new ClipEditInputError(
+      "The clip exceeds the maximum allowed frame budget."
+    );
   }
   if (timing.sortedTimes.length === 0) {
-    throw new Error("The clip has no readable video stream.");
+    throw new ClipEditInputError("The clip has no readable video stream.");
   }
   const durationSeconds = measureDurationSeconds(probe, timing);
+  const minPts = timing.sortedTimes[0] ?? 0;
+  const containerDurationSeconds =
+    probe.durationSec !== null &&
+    Number.isFinite(probe.durationSec) &&
+    probe.durationSec > minPts
+      ? probe.durationSec - minPts
+      : null;
   const outputFps = chooseOutputFps(
     video,
     timing.sortedTimes.length,
@@ -285,13 +320,16 @@ async function pictureOf(
   const width = video.displayWidth - (video.displayWidth % 2);
   const height = video.displayHeight - (video.displayHeight % 2);
   if (!(durationSeconds > 0) || !(outputFps > 0) || width < 2 || height < 2) {
-    throw new Error("The clip has no readable video stream.");
+    throw new ClipEditInputError("The clip has no readable video stream.");
   }
   if (durationSeconds > MAX_CLIP_EDIT_DURATION_SECONDS) {
-    throw new Error("The clip exceeds the maximum allowed duration.");
+    throw new ClipEditInputError(
+      "The clip exceeds the maximum allowed duration."
+    );
   }
   return {
     durationSeconds,
+    containerDurationSeconds,
     outputFps,
     width,
     height,
@@ -408,10 +446,10 @@ export async function composeClipEdits(input: {
 }): Promise<Uint8Array> {
   const { base, segments, results, signal } = input;
   if (segments.length === 0) {
-    throw new Error("Nothing to compose.");
+    throw new ClipEditInputError("Nothing to compose.");
   }
   if (segments.length > MAX_CLIP_EDIT_SEGMENTS) {
-    throw new Error(
+    throw new ClipEditInputError(
       "The composition exceeds the maximum allowed segment count."
     );
   }
@@ -423,7 +461,7 @@ export async function composeClipEdits(input: {
       segment.in_seconds < 0 ||
       !(segment.duration_seconds > 0)
     ) {
-      throw new Error("A segment has an invalid source window.");
+      throw new ClipEditInputError("A segment has an invalid source window.");
     }
     if (
       segment.in_seconds > MAX_CLIP_EDIT_DURATION_SECONDS ||
@@ -431,12 +469,16 @@ export async function composeClipEdits(input: {
       segment.in_seconds + segment.duration_seconds >
         MAX_CLIP_EDIT_DURATION_SECONDS
     ) {
-      throw new Error("A segment exceeds the maximum allowed duration.");
+      throw new ClipEditInputError(
+        "A segment exceeds the maximum allowed duration."
+      );
     }
     covered += segment.duration_seconds;
   }
   if (!Number.isFinite(covered) || covered > MAX_CLIP_EDIT_DURATION_SECONDS) {
-    throw new Error("The composed clip exceeds the maximum allowed duration.");
+    throw new ClipEditInputError(
+      "The composed clip exceeds the maximum allowed duration."
+    );
   }
   signal?.throwIfAborted();
   return withTaskSpan(
@@ -449,39 +491,84 @@ export async function composeClipEdits(input: {
     () =>
       inTempDir(async (dir) => {
         const picture = await pictureOf(base, signal);
-        const { outputFps: fps, durationSeconds: baseDuration } = picture;
+        const {
+          outputFps: fps,
+          durationSeconds: baseDuration,
+          containerDurationSeconds
+        } = picture;
         if (Math.abs(covered - baseDuration) > LENGTH_TOLERANCE_SECONDS) {
-          throw new Error("The edits do not match the length of this clip.");
+          throw new ClipEditInputError(
+            "The edits do not match the length of this clip."
+          );
         }
         const totalFrames = Math.max(1, Math.round(baseDuration * fps));
         if (totalFrames > MAX_CLIP_EDIT_FRAMES) {
-          throw new Error(
+          throw new ClipEditInputError(
             "The composed clip exceeds the maximum allowed frame budget."
           );
         }
 
         const baseWindowLimit = baseDuration + WINDOW_TOLERANCE_SECONDS;
-        for (const segment of segments) {
+        const hasAudioTail =
+          picture.audioCodec !== null &&
+          containerDurationSeconds !== null &&
+          containerDurationSeconds > baseWindowLimit &&
+          containerDurationSeconds - baseDuration <= LENGTH_TOLERANCE_SECONDS;
+        const trailingBaseWindowLimit = hasAudioTail
+          ? Math.min(
+              containerDurationSeconds,
+              baseDuration + LENGTH_TOLERANCE_SECONDS
+            ) + WINDOW_TOLERANCE_SECONDS
+          : baseWindowLimit;
+
+        const normalizedSegments: ClipEditSegment[] = [];
+        let outputCursor = 0;
+        for (let index = 0; index < segments.length; index += 1) {
+          const segment = segments[index];
           if (!segment.edit_id) {
+            const isTrailingBase = index === segments.length - 1;
+            const allowAudioTail = isTrailingBase && hasAudioTail;
+            const endLimit = allowAudioTail
+              ? trailingBaseWindowLimit
+              : baseWindowLimit;
+            const segmentEnd = segment.in_seconds + segment.duration_seconds;
+            const startsInTrailingAudioTail =
+              allowAudioTail &&
+              outputCursor >= baseDuration &&
+              segment.in_seconds < trailingBaseWindowLimit;
             if (
-              segment.in_seconds >= baseDuration ||
-              segment.in_seconds + segment.duration_seconds > baseWindowLimit
+              (segment.in_seconds >= baseDuration &&
+                !startsInTrailingAudioTail) ||
+              segmentEnd > endLimit
             ) {
-              throw new Error(
+              throw new ClipEditInputError(
                 "A base segment source window extends past the probed media duration."
               );
+            }
+            if (allowAudioTail && segmentEnd > baseDuration) {
+              const clampedIn = Math.min(segment.in_seconds, baseDuration);
+              normalizedSegments.push({
+                ...segment,
+                in_seconds: clampedIn,
+                duration_seconds: Math.max(0, baseDuration - clampedIn)
+              });
+            } else {
+              normalizedSegments.push(segment);
             }
           } else {
             const result = results.get(segment.asset_id);
             if (!result) {
-              throw new Error("A kept edit has no result video.");
+              throw new ClipEditInputError(
+                "A kept edit has no result video.",
+                "not_found"
+              );
             }
             if (
               !Number.isFinite(result.rangeSeconds) ||
               !(result.rangeSeconds > 0) ||
               result.rangeSeconds > MAX_CLIP_EDIT_DURATION_SECONDS
             ) {
-              throw new Error(
+              throw new ClipEditInputError(
                 "An edit result exceeds the maximum allowed duration."
               );
             }
@@ -490,11 +577,13 @@ export async function composeClipEdits(input: {
               segment.in_seconds + segment.duration_seconds >
                 result.rangeSeconds + WINDOW_TOLERANCE_SECONDS
             ) {
-              throw new Error(
+              throw new ClipEditInputError(
                 "An edit segment source window extends past its result range."
               );
             }
+            normalizedSegments.push(segment);
           }
+          outputCursor += segment.duration_seconds;
         }
 
         const baseFile = path.join(dir, "base");
@@ -511,7 +600,7 @@ export async function composeClipEdits(input: {
             !(result.rangeSeconds > 0) ||
             result.rangeSeconds > MAX_CLIP_EDIT_DURATION_SECONDS
           ) {
-            throw new Error(
+            throw new ClipEditInputError(
               "An edit result exceeds the maximum allowed duration."
             );
           }
@@ -522,7 +611,7 @@ export async function composeClipEdits(input: {
             !(retime > 0) ||
             retime > MAX_CLIP_EDIT_RETIME_FACTOR
           ) {
-            throw new Error(
+            throw new ClipEditInputError(
               "An edit result retiming factor exceeds the allowed limit."
             );
           }
@@ -530,7 +619,7 @@ export async function composeClipEdits(input: {
             Math.max(1, Math.round(result.rangeSeconds * fps)) >
             MAX_CLIP_EDIT_FRAMES
           ) {
-            throw new Error(
+            throw new ClipEditInputError(
               "An edit result exceeds the maximum allowed frame budget."
             );
           }
@@ -543,13 +632,16 @@ export async function composeClipEdits(input: {
           });
         }
 
-        for (const segment of segments) {
+        for (const segment of normalizedSegments) {
           if (!segment.edit_id) {
             continue;
           }
           const entry = files.get(segment.asset_id);
           if (!entry) {
-            throw new Error("A kept edit has no result video.");
+            throw new ClipEditInputError(
+              "A kept edit has no result video.",
+              "not_found"
+            );
           }
           const sourceIn = segment.in_seconds / entry.retime;
           const sourceEnd =
@@ -558,7 +650,7 @@ export async function composeClipEdits(input: {
             sourceIn >= entry.durationSeconds ||
             sourceEnd > entry.durationSeconds + WINDOW_TOLERANCE_SECONDS
           ) {
-            throw new Error(
+            throw new ClipEditInputError(
               "An edit segment source window extends past the probed media duration."
             );
           }
@@ -568,10 +660,10 @@ export async function composeClipEdits(input: {
         let seconds = 0;
         let frame = 0;
         const pieces: Piece[] = [];
-        segments.forEach((segment, index) => {
+        normalizedSegments.forEach((segment, index) => {
           seconds += segment.duration_seconds;
           const end =
-            index === segments.length - 1
+            index === normalizedSegments.length - 1
               ? totalFrames
               : Math.min(Math.round(seconds * fps), totalFrames);
           const count = end - frame;
@@ -581,11 +673,14 @@ export async function composeClipEdits(input: {
           }
           const result = segment.edit_id ? files.get(segment.asset_id) : null;
           if (segment.edit_id && !result) {
-            throw new Error("A kept edit has no result video.");
+            throw new ClipEditInputError(
+              "A kept edit has no result video.",
+              "not_found"
+            );
           }
           const firstFrame = Math.round(segment.in_seconds * fps);
           if (firstFrame < 0 || firstFrame + count > MAX_CLIP_EDIT_FRAMES) {
-            throw new Error(
+            throw new ClipEditInputError(
               "A segment exceeds the maximum allowed frame budget."
             );
           }
@@ -641,14 +736,16 @@ export async function fitClipEditResult(input: {
     !(offsetSeconds >= 0) ||
     offsetSeconds + durationSeconds > sliceSeconds + SLICE_TOLERANCE_SECONDS
   ) {
-    throw new Error("The range does not lie inside the slice.");
+    throw new ClipEditInputError("The range does not lie inside the slice.");
   }
   if (
     sliceSeconds > MAX_CLIP_EDIT_DURATION_SECONDS ||
     offsetSeconds > MAX_CLIP_EDIT_DURATION_SECONDS ||
     durationSeconds > MAX_CLIP_EDIT_DURATION_SECONDS
   ) {
-    throw new Error("The clip edit exceeds the maximum allowed duration.");
+    throw new ClipEditInputError(
+      "The clip edit exceeds the maximum allowed duration."
+    );
   }
   signal?.throwIfAborted();
   return withTaskSpan(
@@ -665,7 +762,7 @@ export async function fitClipEditResult(input: {
           !(retime > 0) ||
           retime > MAX_CLIP_EDIT_RETIME_FACTOR
         ) {
-          throw new Error(
+          throw new ClipEditInputError(
             "The clip retiming factor exceeds the allowed limit."
           );
         }
@@ -677,7 +774,7 @@ export async function fitClipEditResult(input: {
           firstFrame + frames > MAX_CLIP_EDIT_FRAMES ||
           sliceFrames > MAX_CLIP_EDIT_FRAMES
         ) {
-          throw new Error(
+          throw new ClipEditInputError(
             "The clip edit exceeds the maximum allowed frame budget."
           );
         }

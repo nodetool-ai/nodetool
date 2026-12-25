@@ -4,6 +4,7 @@
  * result as a video in the board's project.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TRPCError } from "@trpc/server";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -27,9 +28,9 @@ vi.mock("@nodetool-ai/asset-services/storage", async (orig) => {
 import { setWorkspaceCloudStorage } from "@nodetool-ai/execution/service";
 import { saveProjectAsset } from "@nodetool-ai/asset-services/project-asset";
 import { lookupExternalAssetPath } from "@nodetool-ai/asset-services/external-asset-lookup";
-import { probeDurationSec } from "@nodetool-ai/runtime/media";
 import { generateMedia } from "@nodetool-ai/runtime/media/testing";
 import { appRouter } from "../src/trpc/router.js";
+import { ApiErrorCode } from "../src/error-codes.js";
 import { createCallerFactory } from "../src/trpc/index.js";
 import type { Context } from "../src/trpc/context.js";
 import {
@@ -205,5 +206,90 @@ describe("storyboards range edit media", () => {
         results: []
       })
     ).rejects.toThrow(/neither the base clip nor a result/);
+  });
+
+  it("maps clip-edit validation and budget errors to BAD_REQUEST / INVALID_INPUT instead of INTERNAL_SERVER_ERROR (O-BE-14)", async () => {
+    const { board, base, answer } = await setup();
+
+    // Length mismatch on composeClip
+    const lengthErr = await caller()
+      .storyboards.composeClip({
+        storyboardId: board.id,
+        baseAssetId: base.id,
+        segments: [
+          {
+            asset_id: base.id,
+            in_seconds: 0,
+            duration_seconds: 5,
+            edit_id: null
+          }
+        ],
+        results: []
+      })
+      .catch((error: unknown) => error);
+    expect(lengthErr).toBeInstanceOf(TRPCError);
+    expect((lengthErr as TRPCError).code).toBe("BAD_REQUEST");
+    expect(
+      ((lengthErr as TRPCError).cause as { apiCode?: string } | undefined)
+        ?.apiCode
+    ).toBe(ApiErrorCode.INVALID_INPUT);
+
+    // Out-of-bounds base window on composeClip (total 2 s matches base length,
+    // but window [1, 3] extends past 2 s media).
+    const boundsErr = await caller()
+      .storyboards.composeClip({
+        storyboardId: board.id,
+        baseAssetId: base.id,
+        segments: [
+          {
+            asset_id: base.id,
+            in_seconds: 1,
+            duration_seconds: 2,
+            edit_id: null
+          }
+        ],
+        results: []
+      })
+      .catch((error: unknown) => error);
+    expect(boundsErr).toBeInstanceOf(TRPCError);
+    expect((boundsErr as TRPCError).code).toBe("BAD_REQUEST");
+    expect(
+      ((boundsErr as TRPCError).cause as { apiCode?: string } | undefined)
+        ?.apiCode
+    ).toBe(ApiErrorCode.INVALID_INPUT);
+
+    // Retime factor exceeded on fitClipEdit (2 s clip stretched to 40 s = 20x > 10x limit).
+    const budgetErr = await caller()
+      .storyboards.fitClipEdit({
+        storyboardId: board.id,
+        assetId: answer.id,
+        sliceSeconds: 40,
+        offsetSeconds: 0,
+        durationSeconds: 10
+      })
+      .catch((error: unknown) => error);
+    expect(budgetErr).toBeInstanceOf(TRPCError);
+    expect((budgetErr as TRPCError).code).toBe("BAD_REQUEST");
+    expect(
+      ((budgetErr as TRPCError).cause as { apiCode?: string } | undefined)
+        ?.apiCode
+    ).toBe(ApiErrorCode.INVALID_INPUT);
+
+    // Missing asset maps to NOT_FOUND.
+    const missingErr = await caller()
+      .storyboards.fitClipEdit({
+        storyboardId: board.id,
+        assetId: "missing-asset-id",
+        sliceSeconds: 2,
+        offsetSeconds: 0,
+        durationSeconds: 1
+      })
+      .catch((error: unknown) => error);
+    expect(missingErr).toBeInstanceOf(TRPCError);
+    expect((missingErr as TRPCError).code).toBe("NOT_FOUND");
+    expect(
+      ((missingErr as TRPCError).cause as { apiCode?: string } | undefined)
+        ?.apiCode
+    ).toBe(ApiErrorCode.NOT_FOUND);
   });
 });

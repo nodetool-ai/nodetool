@@ -10,6 +10,7 @@ import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import { retrieveAssetBytes } from "@nodetool-ai/asset-services/asset-paths";
 import { saveProjectAsset } from "@nodetool-ai/asset-services/project-asset";
 import {
+  ClipEditInputError,
   composeClipEdits,
   fitClipEditResult
 } from "@nodetool-ai/runtime/compose-clip-edits";
@@ -76,6 +77,18 @@ async function storeClip(
   };
 }
 
+function mapClipEditError(error: unknown): never {
+  if (error instanceof ClipEditInputError) {
+    throwApiError(
+      error.code === "not_found"
+        ? ApiErrorCode.NOT_FOUND
+        : ApiErrorCode.INVALID_INPUT,
+      error.message
+    );
+  }
+  throw error;
+}
+
 export async function composeBoardClip(
   userId: string,
   input: ComposeClipInput,
@@ -104,12 +117,17 @@ export async function composeBoardClip(
       rangeSeconds
     });
   }
-  const composed = await composeClipEdits({
-    base,
-    segments: input.segments,
-    results,
-    signal
-  });
+  let composed: Uint8Array;
+  try {
+    composed = await composeClipEdits({
+      base,
+      segments: input.segments,
+      results,
+      signal
+    });
+  } catch (error) {
+    mapClipEditError(error);
+  }
   return storeClip(userId, board, "Edited clip", composed);
 }
 
@@ -119,12 +137,18 @@ export async function fitBoardClipEdit(
   signal?: AbortSignal
 ): Promise<ClipMediaOutput> {
   const board = await editableBoard(userId, input.storyboardId);
-  const fitted = await fitClipEditResult({
-    result: await ownedVideoBytes(userId, input.assetId),
-    sliceSeconds: input.sliceSeconds,
-    offsetSeconds: input.offsetSeconds,
-    durationSeconds: input.durationSeconds,
-    signal
-  });
+  const resultBytes = await ownedVideoBytes(userId, input.assetId);
+  let fitted: Uint8Array;
+  try {
+    fitted = await fitClipEditResult({
+      result: resultBytes,
+      sliceSeconds: input.sliceSeconds,
+      offsetSeconds: input.offsetSeconds,
+      durationSeconds: input.durationSeconds,
+      signal
+    });
+  } catch (error) {
+    mapClipEditError(error);
+  }
   return storeClip(userId, board, "Clip edit", fitted);
 }
