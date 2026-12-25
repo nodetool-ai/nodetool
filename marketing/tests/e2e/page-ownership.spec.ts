@@ -33,8 +33,8 @@ test("agents demonstrates the harness and leaves MCP setup to developers", async
 
 test("the still-versus-clip cost example lives on the homepage only", async ({ page }) => {
   await page.goto("/");
-  await expect(page.locator("#surface-panel-storyboard")).toContainText(
-    "before spending money on video"
+  await expect(page.locator("#stills-first")).toContainText(
+    "A rejected idea costs"
   );
 
   await page.goto("/studio");
