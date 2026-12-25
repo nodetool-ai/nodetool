@@ -526,6 +526,215 @@ describe("composeClipEdits", () => {
     ).rejects.toThrow(/source window|probed media duration/i);
   });
 
+  it("rejects trailing base overruns caused only by a longer secondary video track when primary audio has no tail (F36)", async () => {
+    const multiTrackPath = path.join(dir, "multi-track-secondary-video.mp4");
+    const videoEncoder = await resolveVideoEncoder("libx264", undefined);
+    const audioCodec = await resolveAudioEncoder("aac");
+    await runFfmpeg([
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-y",
+      "-f",
+      "lavfi",
+      "-i",
+      `color=c=blue:size=128x72:rate=${FPS}:duration=4`,
+      "-f",
+      "lavfi",
+      "-i",
+      `color=c=red:size=128x72:rate=${FPS}:duration=4.15`,
+      "-f",
+      "lavfi",
+      "-i",
+      "sine=frequency=440:duration=4",
+      "-map",
+      "0:v:0",
+      "-map",
+      "1:v:0",
+      "-map",
+      "2:a:0",
+      ...videoEncoderCliArgs(videoEncoder, "yuv420p"),
+      "-c:a",
+      audioCodec,
+      multiTrackPath
+    ]);
+    const multiTrack = new Uint8Array(await readFile(multiTrackPath));
+    const containerDuration = mp4DurationSeconds(multiTrack);
+    expect(containerDuration).not.toBeNull();
+    expect(containerDuration!).toBeGreaterThan(4.14);
+    expect(containerDuration!).toBeLessThanOrEqual(4.25);
+
+    // A trailing base segment extending to the 4.15+ s secondary video track
+    // must be rejected because primary video and primary audio are both 4.00 s.
+    await expect(
+      composeClipEdits({
+        base: multiTrack,
+        segments: clipEditSegments("base", containerDuration!, [
+          kept("mid", 1, 2, "red")
+        ]),
+        results: new Map([["red", { bytes: red, rangeSeconds: 1 }]])
+      })
+    ).rejects.toThrow(/source window|probed media duration/i);
+
+    await expect(
+      composeClipEdits({
+        base: multiTrack,
+        segments: [
+          {
+            asset_id: "base",
+            in_seconds: 0,
+            duration_seconds: containerDuration!,
+            edit_id: null
+          }
+        ],
+        results: new Map()
+      })
+    ).rejects.toThrow(/source window|probed media duration/i);
+
+    // Segments matching the primary 4.00 s video track still compose cleanly.
+    const out = await composeClipEdits({
+      base: multiTrack,
+      segments: clipEditSegments("base", 4, [kept("mid", 1, 2, "red")]),
+      results: new Map([["red", { bytes: red, rangeSeconds: 1 }]])
+    });
+    const outProbe = await probeMedia(out);
+    expect(Math.abs((outProbe.durationSec ?? 0) - 4)).toBeLessThanOrEqual(
+      1 / FPS
+    );
+    expect(await colors(out)).toBe(
+      "b".repeat(FPS) + "r".repeat(FPS) + "b".repeat(2 * FPS)
+    );
+  });
+
+  it("composes a late-starting video track whose trailing base segment ends at full container duration (O-BE-19)", async () => {
+    const videoEncoder = await resolveVideoEncoder("libx264", undefined);
+    const audioCodec = await resolveAudioEncoder("aac");
+
+    const lateVideoOnlyPath = path.join(dir, "late-video-only-80ms.mp4");
+    await runFfmpeg([
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-y",
+      "-itsoffset",
+      "0.08",
+      "-f",
+      "lavfi",
+      "-i",
+      `color=c=blue:size=128x72:rate=${FPS}:duration=4`,
+      "-map",
+      "0:v:0",
+      ...videoEncoderCliArgs(videoEncoder, "yuv420p"),
+      lateVideoOnlyPath
+    ]);
+    const lateVideoOnly = new Uint8Array(await readFile(lateVideoOnlyPath));
+    const videoOnlyContainerDuration = mp4DurationSeconds(lateVideoOnly);
+    expect(videoOnlyContainerDuration).not.toBeNull();
+    expect(videoOnlyContainerDuration!).toBeGreaterThan(4.05);
+    expect(videoOnlyContainerDuration!).toBeLessThanOrEqual(4.25);
+
+    const outVideoOnly = await composeClipEdits({
+      base: lateVideoOnly,
+      segments: clipEditSegments("base", videoOnlyContainerDuration!, [
+        kept("mid", 1, 2, "red")
+      ]),
+      results: new Map([["red", { bytes: red, rangeSeconds: 1 }]])
+    });
+    const outVideoOnlyProbe = await probeMedia(outVideoOnly);
+    expect(
+      Math.abs((outVideoOnlyProbe.durationSec ?? 0) - 4)
+    ).toBeLessThanOrEqual(1 / FPS);
+    expect(await colors(outVideoOnly)).toBe(
+      "b".repeat(FPS) + "r".repeat(FPS) + "b".repeat(2 * FPS)
+    );
+
+    // Late-starting video with audio also composes cleanly and preserves audio.
+    const lateWithAudioPath = path.join(dir, "late-video-with-audio-80ms.mp4");
+    await runFfmpeg([
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-y",
+      "-itsoffset",
+      "0.08",
+      "-f",
+      "lavfi",
+      "-i",
+      `color=c=blue:size=128x72:rate=${FPS}:duration=4`,
+      "-f",
+      "lavfi",
+      "-i",
+      "sine=frequency=440:duration=4.08",
+      "-map",
+      "0:v:0",
+      "-map",
+      "1:a:0",
+      ...videoEncoderCliArgs(videoEncoder, "yuv420p"),
+      "-c:a",
+      audioCodec,
+      lateWithAudioPath
+    ]);
+    const lateWithAudio = new Uint8Array(await readFile(lateWithAudioPath));
+    const audioContainerDuration = mp4DurationSeconds(lateWithAudio);
+    expect(audioContainerDuration).not.toBeNull();
+    expect(audioContainerDuration!).toBeGreaterThan(4.05);
+    expect(audioContainerDuration!).toBeLessThanOrEqual(4.25);
+
+    const outWithAudio = await composeClipEdits({
+      base: lateWithAudio,
+      segments: clipEditSegments("base", audioContainerDuration!, [
+        kept("mid", 1, 2, "red")
+      ]),
+      results: new Map([["red", { bytes: red, rangeSeconds: 1 }]])
+    });
+    const outWithAudioProbe = await probeMedia(outWithAudio);
+    expect(
+      Math.abs((outWithAudioProbe.durationSec ?? 0) - 4)
+    ).toBeLessThanOrEqual(1 / FPS);
+    expect(await colors(outWithAudio)).toBe(
+      "b".repeat(FPS) + "r".repeat(FPS) + "b".repeat(2 * FPS)
+    );
+
+    // Non-trailing overruns and overruns past container end + tolerance are still rejected.
+    await expect(
+      composeClipEdits({
+        base: lateVideoOnly,
+        segments: [
+          {
+            asset_id: "base",
+            in_seconds: 0.5,
+            duration_seconds: videoOnlyContainerDuration! - 0.5,
+            edit_id: null
+          },
+          {
+            asset_id: "green",
+            in_seconds: 0,
+            duration_seconds: 0.5,
+            edit_id: "a"
+          }
+        ],
+        results: new Map([["green", { bytes: green, rangeSeconds: 0.5 }]])
+      })
+    ).rejects.toThrow(/source window|probed media duration/i);
+
+    await expect(
+      composeClipEdits({
+        base: lateVideoOnly,
+        segments: [
+          { asset_id: "base", in_seconds: 0, duration_seconds: 1, edit_id: null },
+          { asset_id: "red", in_seconds: 0, duration_seconds: 1, edit_id: "a" },
+          {
+            asset_id: "base",
+            in_seconds: 2,
+            duration_seconds: videoOnlyContainerDuration! - 2 + 0.08,
+            edit_id: null
+          }
+        ],
+        results: new Map([["red", { bytes: red, rangeSeconds: 1 }]])
+      })
+    ).rejects.toThrow(/source window|probed media duration/i);
+  });
+
   it("rejects an edit segment whose source window extends past its result range", async () => {
     await expect(
       composeClipEdits({

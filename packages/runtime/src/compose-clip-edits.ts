@@ -77,7 +77,8 @@ export class ClipEditInputError extends Error {
 
 interface Picture {
   durationSeconds: number;
-  containerDurationSeconds: number | null;
+  firstVideoTimestampSeconds: number;
+  audioDurationSeconds: number | null;
   outputFps: number;
   width: number;
   height: number;
@@ -92,6 +93,8 @@ interface VideoPacketTiming {
   lastPacketDuration: number;
   /** Video-track metadata end timestamp when the container stores per-track duration. */
   trackMetadataEnd: number | null;
+  /** Primary audio track presentation end timestamp in seconds, when present. */
+  audioEndSeconds: number | null;
 }
 
 async function readVideoPacketTiming(
@@ -104,9 +107,10 @@ async function readVideoPacketTiming(
     formats: ALL_FORMATS
   });
   try {
-    const [format, track] = await Promise.all([
+    const [format, track, audioTrack] = await Promise.all([
       input.getFormat(),
-      input.getPrimaryVideoTrack()
+      input.getPrimaryVideoTrack(),
+      input.getPrimaryAudioTrack()
     ]);
     signal?.throwIfAborted();
     if (!track) {
@@ -118,6 +122,24 @@ async function readVideoPacketTiming(
       signal?.throwIfAborted();
       if (metaDuration !== null && Number.isFinite(metaDuration)) {
         trackMetadataEnd = metaDuration;
+      }
+    }
+    let audioEndSeconds: number | null = null;
+    if (audioTrack) {
+      const computedAudioEnd = await audioTrack.computeDuration();
+      signal?.throwIfAborted();
+      if (Number.isFinite(computedAudioEnd) && computedAudioEnd > 0) {
+        audioEndSeconds = computedAudioEnd;
+      } else if (format instanceof IsobmffInputFormat) {
+        const metaAudioEnd = await audioTrack.getDurationFromMetadata();
+        signal?.throwIfAborted();
+        if (
+          metaAudioEnd !== null &&
+          Number.isFinite(metaAudioEnd) &&
+          metaAudioEnd > 0
+        ) {
+          audioEndSeconds = metaAudioEnd;
+        }
       }
     }
     const times: number[] = [];
@@ -161,7 +183,8 @@ async function readVideoPacketTiming(
       sortedTimes: times,
       maxPacketEnd,
       lastPacketDuration,
-      trackMetadataEnd
+      trackMetadataEnd,
+      audioEndSeconds
     };
   } finally {
     input.dispose();
@@ -306,12 +329,7 @@ async function pictureOf(
   }
   const durationSeconds = measureDurationSeconds(probe, timing);
   const minPts = timing.sortedTimes[0] ?? 0;
-  const containerDurationSeconds =
-    probe.durationSec !== null &&
-    Number.isFinite(probe.durationSec) &&
-    probe.durationSec > minPts
-      ? probe.durationSec - minPts
-      : null;
+  const firstVideoTimestampSeconds = minPts > 0 ? minPts : 0;
   const outputFps = chooseOutputFps(
     video,
     timing.sortedTimes.length,
@@ -329,7 +347,8 @@ async function pictureOf(
   }
   return {
     durationSeconds,
-    containerDurationSeconds,
+    firstVideoTimestampSeconds,
+    audioDurationSeconds: timing.audioEndSeconds,
     outputFps,
     width,
     height,
@@ -494,7 +513,8 @@ export async function composeClipEdits(input: {
         const {
           outputFps: fps,
           durationSeconds: baseDuration,
-          containerDurationSeconds
+          firstVideoTimestampSeconds,
+          audioDurationSeconds
         } = picture;
         if (Math.abs(covered - baseDuration) > LENGTH_TOLERANCE_SECONDS) {
           throw new ClipEditInputError(
@@ -509,14 +529,25 @@ export async function composeClipEdits(input: {
         }
 
         const baseWindowLimit = baseDuration + WINDOW_TOLERANCE_SECONDS;
-        const hasAudioTail =
-          picture.audioCodec !== null &&
-          containerDurationSeconds !== null &&
-          containerDurationSeconds > baseWindowLimit &&
-          containerDurationSeconds - baseDuration <= LENGTH_TOLERANCE_SECONDS;
-        const trailingBaseWindowLimit = hasAudioTail
+        const confirmedAudioEnd =
+          audioDurationSeconds !== null &&
+          audioDurationSeconds > baseDuration &&
+          audioDurationSeconds - baseDuration <= LENGTH_TOLERANCE_SECONDS
+            ? audioDurationSeconds
+            : null;
+        const confirmedVideoOffsetEnd =
+          firstVideoTimestampSeconds > 0 &&
+          firstVideoTimestampSeconds <= LENGTH_TOLERANCE_SECONDS
+            ? baseDuration + firstVideoTimestampSeconds
+            : null;
+        const confirmedTrailingEnd =
+          confirmedAudioEnd !== null && confirmedVideoOffsetEnd !== null
+            ? Math.max(confirmedAudioEnd, confirmedVideoOffsetEnd)
+            : (confirmedAudioEnd ?? confirmedVideoOffsetEnd);
+        const hasTrailingOverhang = confirmedTrailingEnd !== null;
+        const trailingBaseWindowLimit = hasTrailingOverhang
           ? Math.min(
-              containerDurationSeconds,
+              confirmedTrailingEnd,
               baseDuration + LENGTH_TOLERANCE_SECONDS
             ) + WINDOW_TOLERANCE_SECONDS
           : baseWindowLimit;
@@ -527,25 +558,26 @@ export async function composeClipEdits(input: {
           const segment = segments[index];
           if (!segment.edit_id) {
             const isTrailingBase = index === segments.length - 1;
-            const allowAudioTail = isTrailingBase && hasAudioTail;
-            const endLimit = allowAudioTail
+            const allowTrailingOverhang =
+              isTrailingBase && hasTrailingOverhang;
+            const endLimit = allowTrailingOverhang
               ? trailingBaseWindowLimit
               : baseWindowLimit;
             const segmentEnd = segment.in_seconds + segment.duration_seconds;
-            const startsInTrailingAudioTail =
-              allowAudioTail &&
+            const startsInTrailingOverhang =
+              allowTrailingOverhang &&
               outputCursor >= baseDuration &&
               segment.in_seconds < trailingBaseWindowLimit;
             if (
               (segment.in_seconds >= baseDuration &&
-                !startsInTrailingAudioTail) ||
+                !startsInTrailingOverhang) ||
               segmentEnd > endLimit
             ) {
               throw new ClipEditInputError(
                 "A base segment source window extends past the probed media duration."
               );
             }
-            if (allowAudioTail && segmentEnd > baseDuration) {
+            if (allowTrailingOverhang && segmentEnd > baseDuration) {
               const clampedIn = Math.min(segment.in_seconds, baseDuration);
               normalizedSegments.push({
                 ...segment,

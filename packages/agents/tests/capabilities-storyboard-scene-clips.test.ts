@@ -1767,4 +1767,315 @@ describe("render_storyboard_scene_clips", () => {
       timelineSpy.mockRestore();
     }
   });
+
+  // ── O-BE-16 & O-BE-20: full-group claims, overlap protection, ownership ─
+
+  it("O-BE-16: claims all shots of a 3-shot scene so a concurrent default call skips [s1,s2,s3] with 0 spend and empty single_shot_ids", async () => {
+    const board = await makeBoard([
+      shot("s1", 0),
+      shot("s2", 1),
+      shot("s3", 2)
+    ]);
+    const context = ctx();
+    let releaseCall1!: () => void;
+    const call1Gate = new Promise<void>((resolve) => {
+      releaseCall1 = resolve;
+    });
+    let call1EnteredProvider!: () => void;
+    const call1Started = new Promise<void>((resolve) => {
+      call1EnteredProvider = resolve;
+    });
+    let statusesDuringCall1: string[] = [];
+
+    context.runProviderPrediction.mockImplementationOnce(async () => {
+      statusesDuringCall1 = (await read(board.id)).shots.map((s) => s.status);
+      call1EnteredProvider();
+      await call1Gate;
+      return MP4;
+    });
+
+    const call1 = render(context, { storyboard_id: board.id });
+    await call1Started;
+
+    // All 3 shots in the group must be marked clip_generating while Call 1 runs.
+    expect(statusesDuringCall1).toEqual([
+      "clip_generating",
+      "clip_generating",
+      "clip_generating"
+    ]);
+
+    // Call 2 starts after Call 1 has committed its claim to the board.
+    const call2 = await render(context, { storyboard_id: board.id });
+    expect(context.runProviderPrediction).toHaveBeenCalledTimes(1);
+    expect(call2.rendered).toBe(0);
+    expect(call2.failed).toBe(0);
+    expect(call2.skipped).toEqual([
+      { shot_ids: ["s1", "s2", "s3"], reason: "rendering" }
+    ]);
+    expect(call2.single_shot_ids).toEqual([]);
+
+    releaseCall1();
+    const res1 = await call1;
+    expect(res1.rendered).toBe(1);
+    expect(res1.failed).toBe(0);
+    expect((await read(board.id)).shots.map((s) => s.status)).toEqual([
+      "rendered",
+      "rendered",
+      "rendered"
+    ]);
+  });
+
+  it("O-BE-16: skips overlapping explicit targets [s1,s2] and [s2,s3] without double-spending", async () => {
+    // Case 1: Call 2 starts while Call 1 holds the committed claim on [s1, s2].
+    const board = await makeBoard([
+      shot("s1", 0),
+      shot("s2", 1),
+      shot("s3", 2)
+    ]);
+    const context = ctx();
+    let releaseCall1!: () => void;
+    const call1Gate = new Promise<void>((resolve) => {
+      releaseCall1 = resolve;
+    });
+    let call1EnteredProvider!: () => void;
+    const call1Started = new Promise<void>((resolve) => {
+      call1EnteredProvider = resolve;
+    });
+
+    context.runProviderPrediction.mockImplementationOnce(async () => {
+      call1EnteredProvider();
+      await call1Gate;
+      return MP4;
+    });
+
+    const call1 = render(context, {
+      storyboard_id: board.id,
+      targets: ["s1", "s2"]
+    });
+    await call1Started;
+
+    const call2 = await render(context, {
+      storyboard_id: board.id,
+      targets: ["s2", "s3"]
+    });
+    expect(context.runProviderPrediction).toHaveBeenCalledTimes(1);
+    expect(call2.rendered).toBe(0);
+    expect(call2.failed).toBe(0);
+    expect(call2.skipped).toEqual([
+      { shot_ids: ["s2", "s3"], reason: "rendering" }
+    ]);
+    expect(call2.single_shot_ids).toEqual([]);
+
+    releaseCall1();
+    const res1 = await call1;
+    expect(res1.rendered).toBe(1);
+
+    // Case 2: Both overlapping calls plan before either commits and race into claimSceneClip.
+    const board2 = await makeBoard([
+      shot("s1", 0),
+      shot("s2", 1),
+      shot("s3", 2)
+    ]);
+    const ctx2 = ctx() as ProcessingContext & {
+      runProviderPrediction: ReturnType<typeof vi.fn>;
+      getProvider: ReturnType<typeof vi.fn>;
+    };
+    let releasePlanning!: () => void;
+    const bothPlanned = new Promise<void>((resolve) => {
+      releasePlanning = resolve;
+    });
+    let planningCalls = 0;
+    ctx2.getProvider = vi.fn(async () => ({
+      getAvailableVideoModels: async () => {
+        planningCalls += 1;
+        if (planningCalls === 2) {
+          releasePlanning();
+        }
+        await bothPlanned;
+        return [];
+      }
+    }));
+
+    const [raceA, raceB] = await Promise.all([
+      render(ctx2, { storyboard_id: board2.id, targets: ["s1", "s2"] }),
+      render(ctx2, { storyboard_id: board2.id, targets: ["s2", "s3"] })
+    ]);
+    expect(ctx2.runProviderPrediction).toHaveBeenCalledTimes(1);
+    const winner = raceA.rendered === 1 ? raceA : raceB;
+    const loser = raceA.rendered === 1 ? raceB : raceA;
+    expect(winner.rendered).toBe(1);
+    expect(loser.rendered).toBe(0);
+    expect(loser.failed).toBe(0);
+    expect(loser.skipped).toHaveLength(1);
+    expect(loser.skipped[0]?.reason).toBe("rendering");
+    expect(loser.single_shot_ids).toEqual([]);
+  });
+
+  it("O-BE-16 & O-BE-20: restores all 3 shots' previous statuses on failure, and a delayed release never clears a newer claim after cancellation", async () => {
+    // Part 1: Failure restores every shot's previous status so a retry succeeds.
+    const board = await makeBoard([
+      shot("s1", 0, { status: "keyframe_ready" }),
+      shot("s2", 1, { status: "failed" }),
+      shot("s3", 2, { keyframe: null, status: "planned" })
+    ]);
+    const context = ctx();
+    context.runProviderPrediction.mockRejectedValueOnce(
+      new Error("provider outage")
+    );
+
+    const failed = await render(context, { storyboard_id: board.id });
+    expect(failed.rendered).toBe(0);
+    expect(failed.failed).toBe(1);
+    expect((await read(board.id)).shots.map((s) => s.status)).toEqual([
+      "keyframe_ready",
+      "failed",
+      "planned"
+    ]);
+
+    const retried = await render(context, { storyboard_id: board.id });
+    expect(retried.rendered).toBe(1);
+    expect(retried.failed).toBe(0);
+    expect((await read(board.id)).shots.map((s) => s.status)).toEqual([
+      "rendered",
+      "rendered",
+      "rendered"
+    ]);
+
+    // Part 2: Editor cancels Call 1 -> Call 2 starts and owns [s1, s2, s3] ->
+    // Call 1's delayed failure/release must NOT clear Call 2's clip_generating claim.
+    const board2 = await makeBoard([
+      shot("s1", 0),
+      shot("s2", 1),
+      shot("s3", 2)
+    ]);
+    const ctx2 = ctx();
+    let rejectCall1!: (error: Error) => void;
+    const call1Gate = new Promise<Uint8Array>((_resolve, reject) => {
+      rejectCall1 = reject;
+    });
+    let call1StartedResolve!: () => void;
+    const call1Started = new Promise<void>((resolve) => {
+      call1StartedResolve = resolve;
+    });
+    let resolveCall2!: (bytes: Uint8Array) => void;
+    const call2Gate = new Promise<Uint8Array>((resolve) => {
+      resolveCall2 = resolve;
+    });
+    let call2StartedResolve!: () => void;
+    const call2Started = new Promise<void>((resolve) => {
+      call2StartedResolve = resolve;
+    });
+
+    ctx2.runProviderPrediction
+      .mockImplementationOnce(async () => {
+        call1StartedResolve();
+        return call1Gate;
+      })
+      .mockImplementationOnce(async () => {
+        call2StartedResolve();
+        return call2Gate;
+      });
+
+    const call1Promise = render(ctx2, { storyboard_id: board2.id });
+    await call1Started;
+    expect((await read(board2.id)).shots.map((s) => s.status)).toEqual([
+      "clip_generating",
+      "clip_generating",
+      "clip_generating"
+    ]);
+
+    // Editor cancels Call 1 on the board while Call 1's provider call is still hanging.
+    await mutateBoard(board2.id, (doc) => {
+      doc.shots = doc.shots.map((s) => ({ ...s, status: "keyframe_ready" }));
+    });
+
+    // Call 2 takes over the board cleanly.
+    const call2Promise = render(ctx2, { storyboard_id: board2.id });
+    await call2Started;
+    expect((await read(board2.id)).shots.map((s) => s.status)).toEqual([
+      "clip_generating",
+      "clip_generating",
+      "clip_generating"
+    ]);
+
+    // Delayed failure + release of Call 1 must leave Call 2's claim intact.
+    rejectCall1(new Error("aborted after editor cancel"));
+    const call1Result = await call1Promise;
+    expect(call1Result.failed).toBe(1);
+    expect((await read(board2.id)).shots.map((s) => s.status)).toEqual([
+      "clip_generating",
+      "clip_generating",
+      "clip_generating"
+    ]);
+
+    // A third call arriving now must still see Call 2's active claim and skip without paying.
+    const call3Result = await render(ctx2, { storyboard_id: board2.id });
+    expect(call3Result.rendered).toBe(0);
+    expect(call3Result.skipped).toEqual([
+      { shot_ids: ["s1", "s2", "s3"], reason: "rendering" }
+    ]);
+    expect(call3Result.single_shot_ids).toEqual([]);
+    expect(ctx2.runProviderPrediction).toHaveBeenCalledTimes(2);
+
+    // Call 2 completes and lands normally.
+    resolveCall2(MP4);
+    const call2Result = await call2Promise;
+    expect(call2Result.rendered).toBe(1);
+    expect(call2Result.failed).toBe(0);
+    expect((await read(board2.id)).shots.map((s) => s.status)).toEqual([
+      "rendered",
+      "rendered",
+      "rendered"
+    ]);
+  });
+
+  it("O-BE-20: reports fresh persisted generating targets as skipped and recovers stale dead-process claims past TTL", async () => {
+    const board = await makeBoard([
+      shot("s1", 0, { status: "clip_generating" }),
+      shot("s2", 1, { status: "clip_generating" }),
+      shot("s3", 2, { status: "clip_generating" })
+    ]);
+    const context = ctx();
+
+    // Fresh persisted clip_generating (not in activeSceneClipClaims) skips cleanly.
+    const explicitPair = await render(context, {
+      storyboard_id: board.id,
+      targets: ["s1", "s2"]
+    });
+    expect(explicitPair.rendered).toBe(0);
+    expect(explicitPair.skipped).toEqual([
+      { shot_ids: ["s1", "s2"], reason: "rendering" }
+    ]);
+    expect(explicitPair.single_shot_ids).toEqual([]);
+
+    const explicitSingle = await render(context, {
+      storyboard_id: board.id,
+      targets: ["s1"]
+    });
+    expect(explicitSingle.rendered).toBe(0);
+    expect(explicitSingle.skipped).toEqual([
+      { shot_ids: ["s1"], reason: "rendering" }
+    ]);
+    expect(explicitSingle.single_shot_ids).toEqual([]);
+    expect(context.runProviderPrediction).not.toHaveBeenCalled();
+
+    // Past the 15-minute stale-claim TTL with no in-process owner, recovery proceeds.
+    const nowSpy = vi
+      .spyOn(Date, "now")
+      .mockReturnValue(Date.now() + 16 * 60 * 1000);
+    try {
+      const recovered = await render(context, { storyboard_id: board.id });
+      expect(recovered.rendered).toBe(1);
+      expect(recovered.failed).toBe(0);
+      expect(recovered.skipped).toEqual([]);
+      expect(context.runProviderPrediction).toHaveBeenCalledTimes(1);
+      expect((await read(board.id)).shots.map((s) => s.status)).toEqual([
+        "rendered",
+        "rendered",
+        "rendered"
+      ]);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
 });

@@ -636,6 +636,7 @@ describe("renderShots", () => {
     });
 
     expect(outcomes[0].ok).toBe(true);
+    expect(outcomes[0].clearedFollowerShotIds).toEqual(["s2", "s3"]);
     expect(inner.state.document.shots[0].clip?.asset_id).toBe("asset-1");
     expect(inner.state.document.shots[1].covered_by).toBeNull();
     expect(inner.state.document.shots[1].status).toBe("keyframe_ready");
@@ -650,7 +651,7 @@ describe("renderShots", () => {
     expect(touchedHistory.at(-1)).toEqual(["s1", "s2", "s3"]);
   });
 
-  it("clears covered_by on a covered follower when rendering it standalone without affecting still renders (O-BE-2)", async () => {
+  it("clears covered_by on a covered follower when rendering it standalone without affecting still renders (O-BE-2 / O-BE-18)", async () => {
     const doc = board([
       shot({
         id: "s1",
@@ -672,26 +673,28 @@ describe("renderShots", () => {
     ]);
     const { host, state } = fakeHost(doc);
 
-    // Still render must not clear coverage.
-    await renderShots(
+    // Still render must not clear coverage or report clearedFollowerShotIds.
+    const stillOutcomes = await renderShots(
       host,
       { id: "b1" },
       planShotRenders(doc, NO_ENTITIES, "keyframe", ["s2"]),
       { newId: ids() }
     );
+    expect(stillOutcomes[0].clearedFollowerShotIds).toBeUndefined();
     expect(state.document.shots[1].covered_by).toEqual({
       shot_id: "s1",
       start_seconds: 3,
       end_seconds: 6
     });
 
-    // Standalone clip render clears covered_by on s2.
-    await renderShots(
+    // Standalone clip render clears covered_by on s2 without reporting cleared followers.
+    const clipOutcomes = await renderShots(
       host,
       { id: "b1" },
       planShotRenders(state.document, NO_ENTITIES, "clip", ["s2"]),
       { newId: ids() }
     );
+    expect(clipOutcomes[0].clearedFollowerShotIds).toBeUndefined();
     expect(state.document.shots[1].clip?.asset_id).toBe("asset-2");
     expect(state.document.shots[1].covered_by).toBeNull();
   });

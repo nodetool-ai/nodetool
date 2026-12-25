@@ -975,19 +975,30 @@ const retargetOutcomeClips = (
 /**
  * Point the board's assembled cut at the clips a render just landed, the way
  * the editor does when its own render lands. Returns the shots whose timeline
- * clips moved. A miss is logged and never fails the render: the clips are on
- * the board, and a re-assemble picks them up.
+ * clips moved along with any cleared former followers that leave the linked
+ * timeline needing reassembly. A miss is logged and never fails the render:
+ * the clips are on the board, and a re-assemble picks them up.
  */
-async function syncRenderedClipsToTimeline(
+async function syncRenderedClipsToTimelineWithReassembly(
   context: ProcessingContext,
   row: { id: string; timeline_id: string | null },
   outcomes: readonly SceneClipTimelineOutcome[]
-): Promise<string[]> {
+): Promise<SceneClipTimelineSyncResult> {
+  const empty: SceneClipTimelineSyncResult = {
+    syncedShotIds: [],
+    reassemblyNeeded: false,
+    reassemblyShotIds: []
+  };
   const landed = outcomes.filter(
     (outcome): outcome is SceneClipTimelineOutcome & { assetId: string } =>
       outcome.ok && outcome.kind === "clip" && outcome.assetId !== undefined
   );
-  if (!row.timeline_id || landed.length === 0) return [];
+  if (!row.timeline_id || landed.length === 0) return empty;
+  const clearedFollowerShotIds = [
+    ...new Set(
+      landed.flatMap((outcome) => outcome.clearedFollowerShotIds ?? [])
+    )
+  ];
   const { Storyboard: Boards, TimelineSequence } = await import(
     "@nodetool-ai/models"
   );
@@ -1039,8 +1050,15 @@ async function syncRenderedClipsToTimeline(
   try {
     for (let attempt = 0; attempt < TIMELINE_SYNC_ATTEMPTS; attempt++) {
       const sequence = await TimelineSequence.findById(row.timeline_id);
-      if (!sequence || sequence.user_id !== context.userId) return [];
+      if (!sequence || sequence.user_id !== context.userId) return empty;
       const board = await Boards.findById(row.id);
+      if (
+        board &&
+        board.user_id === context.userId &&
+        board.timeline_id !== sequence.id
+      ) {
+        return empty;
+      }
       const boardShots =
         board && board.user_id === context.userId
           ? board.toDocument().shots
@@ -1072,13 +1090,31 @@ async function syncRenderedClipsToTimeline(
         if (next !== clips) synced.push(outcome.shotId);
         clips = next;
       }
-      if (synced.length === 0) return [];
+      const syncedSet = new Set(synced);
+      const reassemblyShotIds = clearedFollowerShotIds.filter(
+        (id) => !syncedSet.has(id)
+      );
+      if (synced.length === 0) {
+        return {
+          timelineId: sequence.id,
+          syncedShotIds: [],
+          reassemblyNeeded: reassemblyShotIds.length > 0,
+          reassemblyShotIds
+        };
+      }
       const saved = await TimelineSequence.updateDocumentIfUnchanged(
         sequence.id,
         sequence.updated_at,
         { ...document, clips }
       );
-      if (saved) return synced;
+      if (saved) {
+        return {
+          timelineId: sequence.id,
+          syncedShotIds: synced,
+          reassemblyNeeded: reassemblyShotIds.length > 0,
+          reassemblyShotIds
+        };
+      }
     }
     log.warn("Storyboard timeline sync lost every write attempt", {
       storyboardId: row.id,
@@ -1091,7 +1127,25 @@ async function syncRenderedClipsToTimeline(
       error: error instanceof Error ? error.message : String(error)
     });
   }
-  return [];
+  return {
+    timelineId: row.timeline_id,
+    syncedShotIds: [],
+    reassemblyNeeded: clearedFollowerShotIds.length > 0,
+    reassemblyShotIds: clearedFollowerShotIds
+  };
+}
+
+async function syncRenderedClipsToTimeline(
+  context: ProcessingContext,
+  row: { id: string; timeline_id: string | null },
+  outcomes: readonly SceneClipTimelineOutcome[]
+): Promise<string[]> {
+  const result = await syncRenderedClipsToTimelineWithReassembly(
+    context,
+    row,
+    outcomes
+  );
+  return result.syncedShotIds;
 }
 
 const WINDOW_EPSILON_SECONDS = 1e-6;
@@ -1859,7 +1913,7 @@ const renderStoryboardClips: CapabilityExport = {
       return rendered;
     });
     const results = outcomes.map((outcome) => outcomeRow(outcome, true));
-    const timelineSynced = await syncRenderedClipsToTimeline(
+    const timelineSync = await syncRenderedClipsToTimelineWithReassembly(
       context,
       row,
       outcomes
@@ -1871,9 +1925,16 @@ const renderStoryboardClips: CapabilityExport = {
       rendered: results.filter((r) => r.ok).length,
       failed: results.filter((r) => !r.ok).length,
       skipped,
-      ...(timelineSynced.length > 0 && {
-        timeline_id: row.timeline_id,
-        timeline_synced_shot_ids: timelineSynced
+      ...((timelineSync.syncedShotIds.length > 0 ||
+        timelineSync.reassemblyNeeded) && {
+        timeline_id: timelineSync.timelineId ?? row.timeline_id
+      }),
+      ...(timelineSync.syncedShotIds.length > 0 && {
+        timeline_synced_shot_ids: timelineSync.syncedShotIds
+      }),
+      ...(timelineSync.reassemblyNeeded && {
+        timeline_reassembly_needed: true,
+        timeline_reassembly_shot_ids: timelineSync.reassemblyShotIds
       }),
       results
     };

@@ -143,11 +143,18 @@ export interface ShotRenderOutcome {
   /** The ledger row for this render; `get_generation` reads its cost. */
   generationId?: string;
   status?: string;
+  /** Former follower shot IDs whose `covered_by` pointer was cleared by this render. */
+  clearedFollowerShotIds?: string[];
   error?: string;
 }
 
 interface PatchError {
   error: string;
+}
+
+interface PatchShotResult {
+  shot: Shot;
+  clearedFollowerShotIds: string[];
 }
 
 /**
@@ -211,7 +218,7 @@ async function patchShot(
   shotId: string,
   patch: (shot: Shot) => Shot,
   options?: { clearFollowers?: boolean }
-): Promise<Shot | PatchError> {
+): Promise<PatchShotResult | PatchError> {
   for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
     const snapshot = await host.getStoryboard(storyboardId);
     if (!snapshot) {
@@ -223,7 +230,7 @@ async function patchShot(
       return { error: `Shot ${shotId} is no longer on the board.` };
     }
     const updated = patch(document.shots[index]);
-    const touchedShotIds = [shotId];
+    const clearedFollowerShotIds: string[] = [];
     const shots = document.shots.map((candidate, candidateIndex) => {
       if (candidateIndex === index) {
         return updated;
@@ -232,7 +239,7 @@ async function patchShot(
         options?.clearFollowers &&
         candidate.covered_by?.shot_id === shotId
       ) {
-        touchedShotIds.push(candidate.id);
+        clearedFollowerShotIds.push(candidate.id);
         const cleared: Shot = {
           ...candidate,
           covered_by: null
@@ -244,6 +251,7 @@ async function patchShot(
       }
       return candidate;
     });
+    const touchedShotIds = [shotId, ...clearedFollowerShotIds];
     const saved = await host.updateStoryboard({
       id: storyboardId,
       document: { ...document, shots },
@@ -251,14 +259,14 @@ async function patchShot(
       shotId,
       ...(touchedShotIds.length > 1 && { touchedShotIds })
     });
-    if (saved) return updated;
+    if (saved) return { shot: updated, clearedFollowerShotIds };
   }
   return {
     error: `Storyboard ${storyboardId} is being modified concurrently; the render finished but could not be saved. Retry the call.`
   };
 }
 
-const isError = (value: Shot | PatchError): value is PatchError =>
+const isError = (value: PatchShotResult | PatchError): value is PatchError =>
   "error" in value;
 
 const hasReferenceImages = (plan: ShotRenderPlan): boolean =>
@@ -383,6 +391,7 @@ export async function renderShots(
       const candidates = plan.productionCandidates ?? [undefined];
       const batchId =
         plan.productionCandidates !== undefined ? newId() : undefined;
+      const clearedFollowerIds = new Set<string>();
       let outcome: ShotRenderOutcome = base;
       for (const candidate of candidates) {
         const generationId = newId();
@@ -539,13 +548,19 @@ export async function renderShots(
           plan.kind === "clip" ? { clearFollowers: true } : undefined
         );
         if (isError(updated)) return { ...base, error: updated.error };
+        for (const id of updated.clearedFollowerShotIds) {
+          clearedFollowerIds.add(id);
+        }
         outcome = {
           ...base,
           ok: true,
           assetId,
           assetUri,
           generationId,
-          status: updated.status
+          status: updated.shot.status,
+          ...(clearedFollowerIds.size > 0 && {
+            clearedFollowerShotIds: [...clearedFollowerIds]
+          })
         };
       }
       return outcome;
