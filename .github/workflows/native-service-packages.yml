@@ -54,6 +54,12 @@ permissions:
 
 env:
   QT_VERSION: "6.12.0"
+  FRIBIDI_VERSION: "1.0.16"
+  FRIBIDI_SHA256: "1b1cde5b235d40479e91be2f0e88a309e3214c8ab470ec8a2744d82a5a9ea05c"
+  PANGO_VERSION: "1.56.3"
+  PANGO_SHA256: "2606252bc25cd8d24e1b7f7e92c3a272b37acd6734347b73b47a482834ba2491"
+  LEPTONICA_VERSION: "1.85.0"
+  LEPTONICA_SHA256: "3745ae3bf271a6801a2292eead83ac926e3a9bc1bf622e9cd4dd0f3786e17205"
   VIPS_VERSION: "8.18.7"
   VIPS_SHA256: "5baaead3b0bb20ffdb9e9ff09aa9fda08620923df77b63b436654cb5e0b3bf94"
   WEBP_VERSION: "1.6.0"
@@ -138,16 +144,41 @@ jobs:
           sudo xcode-select -s "$xcode/Contents/Developer"
           clang++ --version
 
-      # macOS builds LGPL FFmpeg and minimal vips/webp/tesseract from SHA-256
-      # pinned sources instead of Homebrew bottles (which ship GPL libx264/x265
-      # and ~50 MB of unused X11/HDF5/CFITSIO/OpenEXR/librsvg dylibs).
+      # macOS builds LGPL FFmpeg and minimal fribidi/pango/webp/leptonica/vips/tesseract
+      # from SHA-256 pinned sources instead of Homebrew bottles (which ship GPL
+      # libx264/x265, ~50 MB of unused vips codecs, and on Intel macOS trigger
+      # source rebuilds of python@3.15/gobject-introspection/cmake).
       - name: Install and build LGPL native-runtime deps (macOS)
         if: runner.os == 'macOS'
         run: | # zizmor: ignore[github-env]
           set -euo pipefail
-          brew install ninja meson pkgconf nasm lame opus libvpx \
-            harfbuzz freetype fontconfig cairo pango glib expat jpeg-turbo libpng \
-            leptonica icu4c libarchive
+          # Keep preinstalled Homebrew formulae intact (critical on macos-15-intel
+          # where Homebrew no longer provides Tier-1/2 x86_64 bottles).
+          export HOMEBREW_NO_AUTO_UPDATE=1
+          export HOMEBREW_NO_INSTALL_UPGRADE=1
+          export HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
+          brew_needed=()
+          for formula in ninja pkgconf nasm lame opus libvpx harfbuzz freetype fontconfig cairo glib jpeg-turbo libpng; do
+            brew list --versions "$formula" >/dev/null 2>&1 || brew_needed+=("$formula")
+          done
+          if [[ "${#brew_needed[@]}" -gt 0 ]]; then
+            brew install "${brew_needed[@]}"
+          fi
+          brew_prefix="$(brew --prefix)"
+          icu_prefix=""
+          for candidate in "$brew_prefix/opt/icu4c" "$brew_prefix"/opt/icu4c@*; do
+            if [[ -f "$candidate/include/unicode/uversion.h" ]]; then
+              icu_prefix="$candidate"
+              break
+            fi
+          done
+          if [[ -z "$icu_prefix" ]]; then
+            brew install icu4c
+            icu_prefix="$(brew --prefix icu4c)"
+          fi
+          pipx install meson==1.10.1
+          export PATH="$(pipx environment --value PIPX_BIN_DIR):$PATH"
+          meson --version
 
           # 1. Qt 6 Core/Network for timeline-document-service
           pipx run --spec aqtinstall==3.3.0 aqt install-qt mac desktop "$QT_VERSION" clang_64 -O "$RUNNER_TEMP/qt"
@@ -159,13 +190,34 @@ jobs:
           ffmpeg_prefix="$PWD/native/timeline/build-ffmpeg-lgpl/install"
           echo "FFMPEG_LGPL_PREFIX=$ffmpeg_prefix" >> "$GITHUB_ENV"
 
-          # 3. Minimal pinned libwebp, libvips (no X11/HDF5/CFITSIO/OpenEXR/librsvg), and tesseract
+          # 3. Minimal pinned fribidi, pango (no gobject-introspection/libthai),
+          # libwebp, leptonica (no openjpeg/tiff/gif/fmt), libvips (no archive/X11/
+          # HDF5/CFITSIO/OpenEXR/librsvg), and tesseract.
           deps_prefix="$RUNNER_TEMP/nt-graph-runner-deps"
           src="$RUNNER_TEMP/deps-src"
           mkdir -p "$deps_prefix" "$src"
           cd "$src"
           fetch() { curl -sfL --retry 5 -o "$2" "$1" && echo "$3  $2" | shasum -a 256 -c -; }
-          export PKG_CONFIG_PATH="$deps_prefix/lib/pkgconfig:$ffmpeg_prefix/lib/pkgconfig:$(brew --prefix libarchive)/lib/pkgconfig:$(brew --prefix icu4c)/lib/pkgconfig"
+          export PKG_CONFIG_PATH="$deps_prefix/lib/pkgconfig:$ffmpeg_prefix/lib/pkgconfig:$icu_prefix/lib/pkgconfig"
+
+          fetch "https://github.com/fribidi/fribidi/releases/download/v$FRIBIDI_VERSION/fribidi-$FRIBIDI_VERSION.tar.xz" fribidi.tar.xz "$FRIBIDI_SHA256"
+          tar -xJf fribidi.tar.xz
+          meson setup fribidi-build "fribidi-$FRIBIDI_VERSION" \
+            --prefix="$deps_prefix" --libdir=lib --buildtype=release \
+            -Dc_args=-mmacosx-version-min=15.0 -Dc_link_args=-mmacosx-version-min=15.0 \
+            -Ddocs=false -Dbin=false -Dtests=false
+          meson install -C fribidi-build
+
+          pango_minor="${PANGO_VERSION%.*}"
+          fetch "https://download.gnome.org/sources/pango/$pango_minor/pango-$PANGO_VERSION.tar.xz" pango.tar.xz "$PANGO_SHA256"
+          tar -xJf pango.tar.xz
+          meson setup pango-build "pango-$PANGO_VERSION" \
+            --prefix="$deps_prefix" --libdir=lib --buildtype=release \
+            -Dc_args=-mmacosx-version-min=15.0 -Dc_link_args=-mmacosx-version-min=15.0 \
+            -Dintrospection=disabled -Dlibthai=disabled \
+            -Dfreetype=enabled -Dfontconfig=enabled -Dcairo=enabled \
+            -Ddocumentation=false -Dbuild-testsuite=false -Dbuild-examples=false -Dman-pages=false
+          meson install -C pango-build
 
           fetch "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-$WEBP_VERSION.tar.gz" webp.tar.gz "$WEBP_SHA256"
           tar -xzf webp.tar.gz
@@ -176,6 +228,19 @@ jobs:
             -DWEBP_BUILD_VWEBP=OFF -DWEBP_BUILD_WEBPINFO=OFF -DWEBP_BUILD_WEBPMUX=OFF -DWEBP_BUILD_EXTRAS=OFF
           cmake --build webp-build && cmake --install webp-build
 
+          fetch "https://github.com/DanBloomberg/leptonica/releases/download/$LEPTONICA_VERSION/leptonica-$LEPTONICA_VERSION.tar.gz" leptonica.tar.gz "$LEPTONICA_SHA256"
+          tar -xzf leptonica.tar.gz
+          cmake -S "leptonica-$LEPTONICA_VERSION" -B lept-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DCMAKE_INSTALL_PREFIX="$deps_prefix" \
+            -DCMAKE_PREFIX_PATH="$deps_prefix:$brew_prefix" \
+            -DBUILD_SHARED_LIBS=ON -DSW_BUILD=OFF -DBUILD_PROG=OFF \
+            -DENABLE_ZLIB=ON -DENABLE_PNG=ON -DENABLE_JPEG=ON -DENABLE_WEBP=OFF \
+            -DENABLE_GIF=OFF -DENABLE_TIFF=OFF -DENABLE_OPENJPEG=OFF
+          cmake --build lept-build && cmake --install lept-build
+          if [[ ! -f "$deps_prefix/lib/pkgconfig/lept.pc" && -f "$deps_prefix/lib/pkgconfig/lept_Release.pc" ]]; then
+            cp "$deps_prefix/lib/pkgconfig/lept_Release.pc" "$deps_prefix/lib/pkgconfig/lept.pc"
+          fi
+
           fetch "https://github.com/libvips/libvips/releases/download/v$VIPS_VERSION/vips-$VIPS_VERSION.tar.xz" vips.tar.xz "$VIPS_SHA256"
           tar -xJf vips.tar.xz
           meson setup vips-build "vips-$VIPS_VERSION" \
@@ -183,7 +248,7 @@ jobs:
             -Dc_args=-mmacosx-version-min=15.0 -Dcpp_args=-mmacosx-version-min=15.0 \
             -Dc_link_args=-mmacosx-version-min=15.0 -Dcpp_link_args=-mmacosx-version-min=15.0 \
             -Dintrospection=disabled -Dmodules=disabled -Dexamples=false \
-            -Dcfitsio=disabled -Dexif=disabled -Dfftw=disabled -Dheif=disabled \
+            -Darchive=disabled -Dcfitsio=disabled -Dexif=disabled -Dfftw=disabled -Dheif=disabled \
             -Dhighway=disabled -Dimagequant=disabled -Djpeg-xl=disabled -Dlcms=disabled \
             -Dmagick=disabled -Dmatio=disabled -Dnifti=disabled -Dopenexr=disabled \
             -Dopenjpeg=disabled -Dopenslide=disabled -Dpdfium=disabled -Dpoppler=disabled \
@@ -194,13 +259,15 @@ jobs:
           tar -xzf tesseract.tar.gz
           cmake -S "tesseract-$TESSERACT_VERSION" -B tess-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DCMAKE_INSTALL_PREFIX="$deps_prefix" \
+            -DCMAKE_PREFIX_PATH="$deps_prefix:$brew_prefix" \
             -DBUILD_SHARED_LIBS=ON -DBUILD_TRAINING_TOOLS=OFF \
             -DDISABLE_CURL=ON -DDISABLE_ARCHIVE=ON -DGRAPHICS_DISABLED=ON -DOPENMP_BUILD=OFF
           cmake --build tess-build && cmake --install tess-build
 
           echo "DEPS_PREFIX=$deps_prefix" >> "$GITHUB_ENV"
-          echo "PKG_CONFIG_PATH=$deps_prefix/lib/pkgconfig:$ffmpeg_prefix/lib/pkgconfig:$(brew --prefix libarchive)/lib/pkgconfig:$(brew --prefix icu4c)/lib/pkgconfig" >> "$GITHUB_ENV"
-          echo "CMAKE_PREFIX_PATH=$deps_prefix:$ffmpeg_prefix:$(brew --prefix)" >> "$GITHUB_ENV"
+          echo "ICU_ROOT=$icu_prefix" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=$deps_prefix/lib/pkgconfig:$ffmpeg_prefix/lib/pkgconfig:$icu_prefix/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "CMAKE_PREFIX_PATH=$deps_prefix:$ffmpeg_prefix:$icu_prefix:$brew_prefix" >> "$GITHUB_ENV"
 
       - name: Install native-runtime dependencies (Linux)
         if: runner.os == 'Linux'
@@ -210,13 +277,20 @@ jobs:
           CURL_SHA256: 40c8cddbcb6cc6251c03dea423a472a6cea4037be654ba5cf5dec6eb2d22ff1d
         run: | # zizmor: ignore[github-env]
           set -euo pipefail
-          dnf install -y epel-release
+          dnf install -y --setopt=tsflags= epel-release
           dnf config-manager --set-enabled crb
-          dnf install -y pkgconfig nasm p7zip p7zip-plugins dbus-devel openssl-devel zlib-devel \
+          # Clear manylinux_2_34's tsflags=nodocs so %doc license files are installed
+          # for third-party notice generation, and restore preinstalled base RPMs when available.
+          dnf install -y --setopt=tsflags= pkgconfig nasm p7zip p7zip-plugins dbus-devel openssl-devel zlib-devel \
             libicu-devel glib2-devel expat-devel libjpeg-turbo-devel libpng-devel \
             leptonica-devel lame-devel opus-devel libvpx-devel harfbuzz-devel \
             freetype-devel fontconfig-devel cairo-devel pango-devel \
             vulkan-headers vulkan-loader-devel libarchive-devel
+          for pkg in pcre2 lz4-libs libacl libdrm libX11 libXau libXext libXrender pixman libthai libxcb; do
+            if rpm -q "$pkg" >/dev/null 2>&1; then
+              dnf reinstall -y --setopt=tsflags= "$pkg" || true
+            fi
+          done
           pipx install ninja==1.13.0
           pipx install meson==1.10.1
           # Match daemon-packages.yml: build pinned static libcurl for native/net.
@@ -293,16 +367,62 @@ jobs:
           echo "$RUNNER_TEMP/$wasmtime/lib" >> "$GITHUB_PATH"
 
           # Build LGPL-2.1 FFmpeg 8.0 from upstream source (matching macOS and Linux)
-          # with MSVC against vcpkg's mp3lame, opus, and libvpx. Append MSYS2 /usr/bin
-          # at the end of PATH for make/diffutils while FFmpeg's MSVC toolchain wrapper
-          # invokes MSVC link.exe.
-          /c/msys64/usr/bin/pacman.exe -Sy --noconfirm --needed make diffutils
-          NT_JOBS="$(nproc)" \
-            MAKE=/c/msys64/usr/bin/make \
-            FFMPEG_VCPKG_ROOT="$vcpkg_root" \
-            PKG_CONFIG_PATH="$(cygpath -w "$vcpkg_root/lib/pkgconfig")" \
-            PATH="/c/Program Files/NASM:$PATH:/c/msys64/usr/bin" \
-            bash native/timeline/scripts/build-ffmpeg-lgpl.sh
+          # with MSVC against vcpkg's mp3lame, opus, and libvpx. Run pacman and the
+          # entire FFmpeg build inside one unified MSYS2 shell (avoiding mixed Git Bash
+          # + MSYS2 runtimes that double-unescape awk regexes and corrupt rc.exe includes).
+          env -u MSYSTEM \
+            PATH="/c/msys64/usr/bin:/c/Windows/system32:/c/Windows" \
+            /c/msys64/usr/bin/bash.exe -e -o pipefail -c \
+            'pacman.exe -Sy --noconfirm --needed make diffutils gawk tar xz curl'
+
+          vcpkg_win="$(cygpath -w "$vcpkg_root")"
+          vcpkg_pc_win="$(cygpath -w "$vcpkg_root/lib/pkgconfig")"
+          env -u MSYSTEM -u MAKE \
+            CHERE_INVOKING=1 \
+            MSYS2_PATH_TYPE=inherit \
+            MSYS2_ENV_CONV_EXCL="INCLUDE;LIB;LIBPATH;EXTERNAL_INCLUDE;PKG_CONFIG_PATH" \
+            NT_JOBS="$(nproc)" \
+            FFMPEG_VCPKG_ROOT="$vcpkg_win" \
+            PKG_CONFIG_PATH="$vcpkg_pc_win" \
+            /c/msys64/usr/bin/bash.exe -e -o pipefail -s <<'MSYS_FFMPEG'
+          set -euo pipefail
+          IFS=':' read -ra raw_path <<< "$PATH"
+          front_path=()
+          rest_path=()
+          for dir in "${raw_path[@]}"; do
+            case "$dir" in
+              ""|/usr/bin|/bin|/ucrt64/bin|/mingw64/bin|/c/msys64/*|*/[Gg]it/*|*/[Gg]it|/c/[Mm]ingw64/*|/c/[Ss]trawberry/*)
+                continue
+                ;;
+              "/c/Program Files/NASM"*|*"/Microsoft Visual Studio/"*|*"/Windows Kits/"*|*"/[Cc]hocolatey/bin"*)
+                front_path+=("$dir")
+                ;;
+              *)
+                rest_path+=("$dir")
+                ;;
+            esac
+          done
+          clean_path=("${front_path[@]}" "/usr/bin" "${rest_path[@]}")
+          export PATH="$(IFS=':'; printf '%s' "${clean_path[*]}")"
+          export INCLUDE="$(printf '%s' "$INCLUDE" | sed -E 's/([A-Za-z0-9)])\\\\/\1\\/g')"
+
+          echo "MSYS2 FFmpeg toolchain:"
+          for tool in cl link lib rc nasm pkg-config make awk sed diff; do
+            resolved="$(command -v "$tool")"
+            echo "  $tool -> $resolved"
+            case "$resolved" in
+              */[Gg]it/*) echo "error: $tool resolved inside Git runtime: $resolved" >&2; exit 1 ;;
+            esac
+          done
+          [[ -n "${INCLUDE:-}" ]] || { echo "error: INCLUDE is empty inside MSYS2" >&2; exit 1; }
+          awk 'BEGIN { s="a\\b"; gsub(/\\/, "/", s); if (s != "a/b") exit 1 }'
+          rc_check_dir="$(mktemp -d)"
+          printf '#include <windows.h>\n' > "$rc_check_dir/check.rc"
+          rc.exe -nologo -i. -fo "$(cygpath -m "$rc_check_dir/check.res")" "$(cygpath -m "$rc_check_dir/check.rc")"
+          rm -rf "$rc_check_dir"
+
+          bash native/timeline/scripts/build-ffmpeg-lgpl.sh
+          MSYS_FFMPEG
           ffmpeg_prefix="$PWD/native/timeline/build-ffmpeg-lgpl/install"
           echo "PKG_CONFIG_PATH=$(cygpath -w "$ffmpeg_prefix/lib/pkgconfig");$(cygpath -w "$vcpkg_root/lib/pkgconfig")" >> "$GITHUB_ENV"
           echo "FFMPEG_LGPL_PREFIX=$ffmpeg_prefix" >> "$GITHUB_ENV"
@@ -369,6 +489,7 @@ jobs:
           name: ffmpeg-source-${{ matrix.target }}
           path: .ffmpeg-source-${{ matrix.target }}
           if-no-files-found: error
+          include-hidden-files: true
           retention-days: 90
 
       - name: Write the npm platform package

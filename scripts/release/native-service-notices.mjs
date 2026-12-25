@@ -310,6 +310,29 @@ function matchKnownBundledLibrary(filename, {
     ["lib", "lib64", "lib/x86_64-linux-gnu"].some(sub => existsSync(join(depsPrefix, sub, filename)))
   );
   if (inDepsPrefix) {
+    if (/^libfribidi(\.|$)/i.test(lower)) {
+      return {
+        key: "fribidi",
+        name: "FriBidi",
+        files: [join(root, "native/graph-runner/licenses/fribidi.txt")],
+        note: "Pinned FriBidi shared library licensed under LGPL-2.1-or-later."
+      };
+    }
+    if (/^libpango(cairo|ft2)?-1\.0(\.|$)/i.test(lower)) {
+      return {
+        key: "pango",
+        name: "Pango",
+        files: [join(root, "native/graph-runner/licenses/pango.txt")],
+        note: "Pinned Pango shared libraries licensed under LGPL-2.0-or-later."
+      };
+    }
+    if (/^liblept(onica)?(\.|$)/i.test(lower)) {
+      return {
+        key: "leptonica",
+        name: "Leptonica",
+        files: [join(root, "native/graph-runner/licenses/leptonica.txt")]
+      };
+    }
     if (/^libvips(-cpp)?(\.|$)/i.test(lower)) {
       return {
         key: "libvips",

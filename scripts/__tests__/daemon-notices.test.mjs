@@ -63,6 +63,29 @@ describe("daemon third-party notices", () => {
     expect(glib.note).toContain("glib2-2.56.4.src.rpm");
     const blkid = linuxLibraryNotices(["libblkid.so.1"], args => args[0] === "-ql" ? "/none" : "libblkid\t2.32.1\tLGPLv2+\tutil-linux-2.32.1.src.rpm");
     expect(blkid[0].text).toContain("GNU LESSER GENERAL PUBLIC LICENSE");
+    const almaRpms = [
+      ["libX11.so.6", "libX11", "MIT AND X11"],
+      ["libXau.so.6", "libXau", "MIT"],
+      ["libXext.so.6", "libXext", "MIT"],
+      ["libXrender.so.1", "libXrender", "MIT"],
+      ["libacl.so.1", "libacl", "LGPLv2+"],
+      ["libdrm.so.2", "libdrm", "MIT"],
+      ["liblz4.so.1", "lz4-libs", "GPLv2+ and BSD"],
+      ["libpcre2-8.so.0", "pcre2", "BSD"],
+      ["libpixman-1.so.0", "pixman", "MIT"],
+      ["libthai.so.0", "libthai", "LGPLv2+"],
+      ["libxcb.so.1", "libxcb", "MIT"]
+    ];
+    const almaNotices = linuxLibraryNotices(
+      almaRpms.map(([so]) => so),
+      args => {
+        if (args[0] === "-ql") { return "/nonexistent"; }
+        const so = args.at(-1).split("/").at(-1);
+        const [, pkg, lic] = almaRpms.find(([lib]) => lib === so);
+        return `${pkg}\t1.0-1.el9\t${lic}\t${pkg}-1.0-1.el9.src.rpm`;
+      }
+    );
+    expect(almaNotices.map(n => n.name)).toEqual(almaRpms.map(([, pkg]) => `${pkg} 1.0-1.el9`));
     expect(() => linuxLibraryNotices(["libbare.so.1"], query)).toThrow("No license text for bare (LGPLv2+)");
   });
 

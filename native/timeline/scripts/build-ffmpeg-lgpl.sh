@@ -95,7 +95,7 @@ case "$(uname -s)" in
         ;;
     Linux)
         if [[ "${FFMPEG_DISABLE_VAAPI:-0}" == "1" ]]; then
-            platform=(--disable-vaapi)
+            platform=(--disable-vaapi --disable-xlib --disable-libxcb)
         else
             platform=(--enable-vaapi)  # the app imports VAAPI frames itself (VulkanInterop)
         fi
@@ -155,15 +155,18 @@ grep -q "^License: LGPL version 2.1 or later" "$root/configure.log" || {
     exit 1
 }
 MAKE_BIN="${MAKE:-make}"
+use_nice=1
 case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*)
-        if [[ -z "${MAKE:-}" && -x /c/msys64/usr/bin/make ]]; then
+        # Avoid spawning an extra MSYS wrapper around make on Windows.
+        use_nice=0
+        if [[ -z "${MAKE:-}" ]] && ! command -v make >/dev/null 2>&1 && [[ -x /c/msys64/usr/bin/make ]]; then
             MAKE_BIN=/c/msys64/usr/bin/make
         fi
         ;;
 esac
 # Few jobs at low priority: other builds share the machine (NT_JOBS overrides).
-if command -v nice >/dev/null 2>&1; then
+if [[ "$use_nice" == "1" ]] && command -v nice >/dev/null 2>&1; then
     nice -n 10 "$MAKE_BIN" MAKE="$MAKE_BIN" -C "$root/obj" -j"${NT_JOBS:-3}" > "$root/make.log" 2>&1
 else
     "$MAKE_BIN" MAKE="$MAKE_BIN" -C "$root/obj" -j"${NT_JOBS:-3}" > "$root/make.log" 2>&1

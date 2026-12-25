@@ -127,9 +127,19 @@ describe("native service third-party notices", () => {
       "build-gr/_deps/nlohmann_json-src/LICENSE.MIT": "nlohmann MIT",
       "deps/lib64/libtesseract.so.5": "",
       "deps/lib64/libwebp.so.7": "",
+      "deps/lib/libfribidi.0.dylib": "",
+      "deps/lib/libpango-1.0.0.dylib": "",
+      "deps/lib/libpangocairo-1.0.0.dylib": "",
+      "deps/lib/libpangoft2-1.0.0.dylib": "",
+      "deps/lib/libleptonica.6.dylib": "",
       "bundle/nodetool-graph-runner": "",
       "bundle/lib/libtesseract.so.5": "",
-      "bundle/lib/libwebp.so.7": ""
+      "bundle/lib/libwebp.so.7": "",
+      "bundle/lib/libfribidi.0.dylib": "",
+      "bundle/lib/libpango-1.0.0.dylib": "",
+      "bundle/lib/libpangocairo-1.0.0.dylib": "",
+      "bundle/lib/libpangoft2-1.0.0.dylib": "",
+      "bundle/lib/libleptonica.6.dylib": ""
     });
     const found = nativeServiceNotices({
       service: "native-runtime",
@@ -141,6 +151,9 @@ describe("native service third-party notices", () => {
     });
     expect(found.map(n => n.name)).toContain("Tesseract OCR");
     expect(found.map(n => n.name)).toContain("libwebp");
+    expect(found.map(n => n.name)).toContain("FriBidi");
+    expect(found.map(n => n.name)).toContain("Pango");
+    expect(found.map(n => n.name)).toContain("Leptonica");
   });
 
   it("splits colon-separated CMAKE_PREFIX_PATH for Linux static curl and fails closed when copyright is missing", () => {

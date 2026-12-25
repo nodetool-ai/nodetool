@@ -100,9 +100,12 @@ function(nt_midi_tests)
     add_test(NAME tst_jucedropout COMMAND tst_jucedropout)
     if(APPLE)
         set_tests_properties(tst_jucedropout PROPERTIES
+            RUN_SERIAL TRUE
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen;DYLD_INSERT_LIBRARIES=$<TARGET_FILE:nt_mutex_probe>")
     else()
-        set_tests_properties(tst_jucedropout PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        set_tests_properties(tst_jucedropout PROPERTIES
+            RUN_SERIAL TRUE
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     endif()
     nt_qt_test(tst_midinotes SOURCES src/midi/tst_midinotes.cpp LIBS timeline_core Qt6::Test)
     nt_qt_test(tst_patternops SOURCES src/midi/tst_patternops.cpp LIBS timeline_core Qt6::Test)
