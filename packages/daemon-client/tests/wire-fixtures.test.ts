@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import {
   buildDaemonColdStartEnv,
   buildWindowsDaemonWmiEnv,
+  DAEMON_COLD_START_ENV_KEYS,
   WINDOWS_DAEMON_WMI_ENV_KEYS
 } from "@nodetool-ai/native-services/process";
 import { afterEach, describe, expect, it } from "vitest";
@@ -417,6 +418,31 @@ describe("cross-language retirement, drain-race, strict SemVer, and cold-start e
     expect([...buildWindowsDaemonWmiEnv(envFx.windowsWmiWhitespaceSampleEnv)]).toEqual(
       envFx.windowsWmiWhitespaceExpected
     );
+
+    // 4. OPUS-6: Exact 1:1 parity between TS DAEMON_COLD_START_ENV_KEYS and C++
+    //    kAllowedDaemonEnvVars in both launch_posix.cpp and launch_win.cpp (including ELECTRON_RUN_AS_NODE).
+    const repoRoot = resolve(FIXTURES, "../../../../..");
+    const extractCppAllowlist = (relPath: string, literalPrefix: string): string[] => {
+      const source = readFileSync(resolve(repoRoot, relPath), "utf8");
+      const blockMatch = /kAllowedDaemonEnvVars\s*=\s*std::to_array<[^>]+>\(\{([\s\S]*?)\}\);/.exec(source);
+      expect(blockMatch, `kAllowedDaemonEnvVars block in ${relPath}`).not.toBeNull();
+      const pattern = new RegExp(`${literalPrefix}"([^"]+)"`, "g");
+      const keys: string[] = [];
+      let m: RegExpExecArray | null;
+      while ((m = pattern.exec(blockMatch![1])) !== null) {
+        keys.push(m[1]);
+      }
+      return keys;
+    };
+    const posixCppKeys = extractCppAllowlist("native/daemon/client/src/launch_posix.cpp", "");
+    const winCppKeys = extractCppAllowlist("native/daemon/client/src/launch_win.cpp", "L");
+    expect(DAEMON_COLD_START_ENV_KEYS).toContain("ELECTRON_RUN_AS_NODE");
+    expect(posixCppKeys).toContain("ELECTRON_RUN_AS_NODE");
+    expect(winCppKeys).toContain("ELECTRON_RUN_AS_NODE");
+    expect(new Set(posixCppKeys)).toEqual(new Set(DAEMON_COLD_START_ENV_KEYS));
+    expect(new Set(winCppKeys.map((k) => k.toUpperCase()))).toEqual(
+      new Set(DAEMON_COLD_START_ENV_KEYS.map((k) => k.toUpperCase()))
+    );
   });
 
   it.skipIf(process.platform === "win32").each(fixture.retireHandoff.map((tc) => [tc.name, tc] as const))(
@@ -499,11 +525,15 @@ describe("cross-language retirement, drain-race, strict SemVer, and cold-start e
                 FrameType.goodbye
               );
             }
+            if (tc.retireBehavior === "accept_repeating_old") {
+              // Simulate another older daemon already holding the endpoint after retire EOF
+              // (matching C++ tst_daemon_client.cpp, testing §6.5 two-attempt cap when an
+              // external older daemon wins the lock rather than our own relaunched binary).
+              conn.socket.end();
+              return;
+            }
             void daemon.stop().then(async () => {
-              if (tc.retireBehavior === "accept_repeating_old") {
-                const repeated = await startRunning();
-                activeFakes.push(repeated);
-              } else if (tc.replacement) {
+              if (tc.replacement) {
                 const replacement = await startFakeDaemon({
                   dataDir,
                   welcome: {

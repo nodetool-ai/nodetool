@@ -5791,9 +5791,302 @@ void retirementDrainAndEnvFixtures() {
 #endif
 }
 
+// OPUS-9: When a client retires an older daemon and relaunches its resolved
+// binary, if the relaunched daemon's version did not increase compared to the
+// retired daemon's version (for example NODETOOL_DAEMON_PATH points to an older
+// binary), accept the compatible session (or fail incompatible) immediately
+// without retiring a second time.
+void opus9RetireRelaunchNoVersionIncrease() {
+    // 1. Real nodetool-daemon binary (same version on relaunch): client claims
+    //    daemonVersion "9.9.9", retires once, relaunches once (stats.launches == 1),
+    //    and accepts the new instance immediately without a second retire/relaunch.
+    {
+        const Fixture f = makeFixture("client-opus9-real", 0);
+        auto first = connect(f.database);
+        const std::string firstInstance = first->welcome().daemon.instanceId;
+        const std::string liveVersion = first->welcome().daemon.version;
+        close(first);
+
+        ConnectOptions o = options(f.database);
+        o.daemonVersion = "9.9.9";
+        auto upgraded = okValue(Client::connect(o), "OPUS-9 real daemon retire+relaunch");
+        require(upgraded->welcome().daemon.instanceId != firstInstance,
+                "OPUS-9 real daemon must have retired first instance and started successor");
+        require(upgraded->welcome().daemon.version == liveVersion, "OPUS-9 real daemon version matches binary");
+        require(upgraded->stats().launches == 1,
+                "OPUS-9 real daemon must launch only once (not twice), got: " +
+                    std::to_string(upgraded->stats().launches));
+        close(upgraded);
+        finish(f);
+    }
+
+#if !defined(_WIN32)
+    // 2. Incompatible same-version relaunch: retires once and fails Unsupported
+    //    immediately without retiring a second time.
+    {
+        const fs::path dir = freshDir("client-opus9-incompat");
+        const fs::path db = dir / "nodetool.sqlite3";
+        const fs::path launchCountFile = dir / "launches.txt";
+        const fs::path reqFile = dir / "launch-req";
+        const fs::path readyFile = dir / "launch-ready";
+        const fs::path launcherBin = dir / "nodetool-daemon";
+        {
+            std::ofstream sh(launcherBin, std::ios::binary | std::ios::trunc);
+            sh << "#!/bin/sh\n"
+               << "fd=\"\"; prev=\"\"\n"
+               << "for a in \"$@\"; do\n"
+               << "  if [ \"$prev\" = \"--status\" ]; then fd=\"$a\"; break; fi\n"
+               << "  prev=\"$a\"\n"
+               << "done\n"
+               << "echo 1 >> \"" << launchCountFile.string() << "\"\n"
+               << "touch \"" << reqFile.string() << "\"\n"
+               << "i=0\n"
+               << "while [ ! -f \"" << readyFile.string() << "\" ] && [ \"$i\" -lt 250 ]; do\n"
+               << "  sleep 0.02\n"
+               << "  i=$((i + 1))\n"
+               << "done\n"
+               << "printf '{\"result\":\"serving\"}\\n' >&\"$fd\"\n";
+        }
+        fs::permissions(launcherBin, fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec);
+        stageFakeDaemonCompanions(launcherBin);
+
+        std::atomic<int> retireCount{0};
+        auto sendIncompatGoodbye = [](FakeSession& session) {
+            const wire::Frame first = need(session.read(), "OPUS-9 incompat hello");
+            require(first.type == wire::FrameType::Hello, "expected hello");
+            const wire::Goodbye bye{
+                std::nullopt,
+                wire::WireError::make(wire::ErrorCode::Incompatible, "daemon supports protocol 1..1",
+                                      {{"daemonVersion", "0.1.0"}, {"daemon", {{"min", 1}, {"max", 1}}}})};
+            session.sendBytes(FakeSession::encode(wire::FrameType::Goodbye, wire::toJson(bye)));
+            session.close();
+        };
+
+        FakeDaemon initial(
+            db,
+            {
+                sendIncompatGoodbye,
+                [&retireCount](FakeSession& session) {
+                    const wire::Frame frame = need(session.read(), "OPUS-9 incompat retire");
+                    require(frame.type == wire::FrameType::Retire, "expected retire frame");
+                    retireCount.fetch_add(1);
+                    session.close();
+                },
+            },
+            /*releaseListenerOnLastAccept=*/true);
+
+        std::unique_ptr<FakeDaemon> replacement;
+        std::atomic<bool> stopWatcher{false};
+        std::thread watcher([&] {
+            while (!stopWatcher.load()) {
+                if (fs::exists(reqFile)) {
+                    std::error_code ec;
+                    fs::remove(reqFile, ec);
+                    replacement = std::make_unique<FakeDaemon>(
+                        db,
+                        std::vector<FakeDaemon::Script>{
+                            sendIncompatGoodbye,
+                        },
+                        /*releaseListenerOnLastAccept=*/false);
+                    std::ofstream(readyFile, std::ios::binary | std::ios::trunc) << "ok";
+                    break;
+                }
+                std::this_thread::sleep_for(milliseconds(10));
+            }
+        });
+
+        ConnectOptions o = options(db);
+        o.startOnDemand = true;
+        o.daemonPath = launcherBin;
+        o.daemonVersion = "0.9.0";
+        const auto res = Client::connect(o);
+        stopWatcher.store(true);
+        watcher.join();
+
+        require(!res && res.error().code == Errc::Unsupported,
+                "OPUS-9 incompatible same-version relaunch must fail Unsupported, got: " +
+                    (res ? std::string("connected") : describe(res.error())));
+        const FakeOutcome initialOut = initial.finish();
+        require(initialOut.failure.empty(), "OPUS-9 initial fake failed: " + initialOut.failure);
+        require(replacement != nullptr, "OPUS-9 replacement fake was started");
+        const FakeOutcome repOut = replacement->finish();
+        require(repOut.failure.empty(), "OPUS-9 replacement fake failed: " + repOut.failure);
+        require(retireCount.load() == 1,
+                "OPUS-9 incompatible relaunch must retire once (not twice), got: " +
+                    std::to_string(retireCount.load()));
+        const std::string launchesText = readFile(launchCountFile);
+        const std::size_t launchCount =
+            static_cast<std::size_t>(std::count(launchesText.begin(), launchesText.end(), '\n'));
+        require(launchCount == 1,
+                "OPUS-9 incompatible relaunch must launch once (not twice), got: " + std::to_string(launchCount));
+        fs::remove_all(dir);
+    }
+#endif
+}
+
+// Helper entrypoint for OPUS-10 child probe: invokes Client::connect with no
+// explicit daemonPath and NODETOOL_DAEMON_PATH unset, recording the exact
+// Error code/subject/message returned by adjacent/Helpers discovery.
+int adjacentConnectProbeMain(const fs::path& dbPath, const fs::path& outPath) {
+    unsetEnv("NODETOOL_DAEMON_PATH");
+    ConnectOptions o;
+    o.database = dbPath;
+    o.userId = "1";
+    o.appName = "opus10-probe";
+    o.startOnDemand = true;
+    o.maxLaunches = 1;
+    o.startTimeout = milliseconds(5000);
+    const auto res = Client::connect(o);
+    Json report;
+    if (res) {
+        report["ok"] = true;
+        close(res.value());
+    } else {
+        report["ok"] = false;
+        report["code"] = static_cast<int>(res.error().code);
+        report["subject"] = res.error().subject;
+        report["message"] = res.error().message;
+    }
+    std::ofstream out(outPath, std::ios::binary | std::ios::trunc);
+    out << report.dump();
+    return 0;
+}
+
+// OPUS-10: When `nodetool-daemon` exists beside the executable (or in macOS
+// `../Helpers/`) as a regular file, daemonBinary() must return the exact
+// validateDaemonSuccessor() failure (`missing_asset` / `not_executable`)
+// directly instead of dropping it and falling through to "was not found".
+void opus10BrokenAdjacentDaemonError() {
+    const fs::path root = freshDir("client-opus10-adjacent");
+    const fs::path appContents = root / "Probe.app" / "Contents";
+    const fs::path macosDir = appContents / "MacOS";
+    const fs::path helpersDir = appContents / "Helpers";
+    fs::create_directories(macosDir);
+    const fs::path selfSrc = transport::selfExecutable();
+    require(!selfSrc.empty(), "OPUS-10 selfExecutable must be non-empty");
+    const fs::path copiedSelf = macosDir / selfSrc.filename();
+    fs::copy_file(selfSrc, copiedSelf, fs::copy_options::overwrite_existing);
+#if !defined(_WIN32)
+    fs::permissions(copiedSelf, fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec);
+    const std::string daemonExeName = "nodetool-daemon";
+#else
+    const std::string daemonExeName = "nodetool-daemon.exe";
+#endif
+
+    const auto runProbe = [&](const std::string& tag) -> Json {
+        const fs::path dbDir = root / ("db-" + tag);
+        fs::create_directories(dbDir);
+        const fs::path db = dbDir / "nodetool.sqlite3";
+        const fs::path out = root / ("probe-" + tag + ".json");
+        const int rc = runProcess({wire::pathUtf8(copiedSelf), "--probe-adjacent-connect", wire::pathUtf8(db),
+                                   wire::pathUtf8(out)});
+        require(rc == 0, "OPUS-10 probe (" + tag + ") exited with " + std::to_string(rc));
+        return Json::parse(readFile(out));
+    };
+
+    const fs::path beside = macosDir / daemonExeName;
+    const fs::path helper = helpersDir / daemonExeName;
+
+#if defined(__APPLE__)
+    // Stage a VALID ../Helpers/nodetool-daemon alongside a BROKEN beside file to
+    // prove broken `beside` returns its own error instead of falling through.
+    fs::create_directories(helpersDir);
+    fs::create_directories(appContents / "Resources" / "modules");
+    {
+        std::ofstream(helper, std::ios::binary | std::ios::trunc) << "#!/bin/sh\nexit 0\n";
+        std::ofstream(helpersDir / "nodetool-migrate", std::ios::binary | std::ios::trunc) << "#!/bin/sh\nexit 0\n";
+        std::ofstream(appContents / "Resources" / "modules" / "descriptors.json", std::ios::binary | std::ios::trunc)
+            << "{}";
+        std::ofstream(appContents / "Resources" / "modules" / "migrate.bin", std::ios::binary | std::ios::trunc) << "";
+    }
+    fs::permissions(helper, fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec);
+    fs::permissions(helpersDir / "nodetool-migrate",
+                    fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec);
+#endif
+
+    // 1. Broken `beside` regular file missing companion migrate.bin -> missing_asset (NOT "was not found")
+    {
+        {
+            std::ofstream(beside, std::ios::binary | std::ios::trunc) << "#!/bin/sh\nexit 0\n";
+        }
+#if !defined(_WIN32)
+        fs::permissions(beside, fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec);
+#endif
+        fs::create_directories(macosDir / "modules");
+        {
+            std::ofstream(macosDir / "modules" / "descriptors.json", std::ios::binary | std::ios::trunc) << "{}";
+        }
+        const Json report = runProbe("beside-missing-asset");
+        require(!report.at("ok").get<bool>(), "OPUS-10 beside-missing-asset must fail");
+        require(report.at("code").get<int>() == static_cast<int>(Errc::NotFound), "OPUS-10 code NotFound");
+        require(report.at("subject").get<std::string>() == "missing_asset",
+                "OPUS-10 broken beside must surface missing_asset, got: " + report.dump());
+        require(report.at("message").get<std::string>().find("was not found") == std::string::npos,
+                "OPUS-10 broken beside must not fall through to 'was not found': " + report.dump());
+    }
+
+#if !defined(_WIN32)
+    // 2. Non-executable `beside` regular file -> not_executable (NOT "was not found")
+    {
+        fs::permissions(beside, fs::perms::owner_read | fs::perms::owner_write);
+        const Json report = runProbe("beside-not-exec");
+        require(!report.at("ok").get<bool>(), "OPUS-10 beside-not-exec must fail");
+        require(report.at("code").get<int>() == static_cast<int>(Errc::NotFound), "OPUS-10 code NotFound");
+        require(report.at("subject").get<std::string>() == "not_executable",
+                "OPUS-10 non-executable beside must surface not_executable, got: " + report.dump());
+        require(report.at("message").get<std::string>().find("was not found") == std::string::npos,
+                "OPUS-10 non-executable beside must not fall through to 'was not found': " + report.dump());
+    }
+#endif
+
+    // Remove `beside` for remaining probes.
+    fs::remove(beside);
+    fs::remove_all(macosDir / "modules");
+
+#if defined(__APPLE__)
+    // 3. No `beside`, broken `../Helpers/nodetool-daemon` regular file (missing migrate.bin) -> missing_asset
+    {
+        fs::remove(appContents / "Resources" / "modules" / "migrate.bin");
+        const Json report = runProbe("helper-missing-asset");
+        require(!report.at("ok").get<bool>(), "OPUS-10 helper-missing-asset must fail");
+        require(report.at("code").get<int>() == static_cast<int>(Errc::NotFound), "OPUS-10 code NotFound");
+        require(report.at("subject").get<std::string>() == "missing_asset",
+                "OPUS-10 broken helper must surface missing_asset, got: " + report.dump());
+        require(report.at("message").get<std::string>().find("was not found") == std::string::npos,
+                "OPUS-10 broken helper must not fall through to 'was not found': " + report.dump());
+    }
+
+    // 4. Non-executable `../Helpers/nodetool-daemon` regular file -> not_executable
+    {
+        fs::permissions(helper, fs::perms::owner_read | fs::perms::owner_write);
+        const Json report = runProbe("helper-not-exec");
+        require(!report.at("ok").get<bool>(), "OPUS-10 helper-not-exec must fail");
+        require(report.at("subject").get<std::string>() == "not_executable",
+                "OPUS-10 non-executable helper must surface not_executable, got: " + report.dump());
+    }
+
+    fs::remove(helper);
+#endif
+
+    // 5. Neither `beside` nor `helper` exists -> standard "daemon_path" / "was not found"
+    {
+        const Json report = runProbe("absent");
+        require(!report.at("ok").get<bool>(), "OPUS-10 absent must fail");
+        require(report.at("subject").get<std::string>() == "daemon_path",
+                "OPUS-10 absent must report daemon_path, got: " + report.dump());
+        require(report.at("message").get<std::string>().find("was not found") != std::string::npos,
+                "OPUS-10 absent must report 'was not found': " + report.dump());
+    }
+
+    fs::remove_all(root);
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
+    if (argc == 4 && std::string(argv[1]) == "--probe-adjacent-connect") {
+        return adjacentConnectProbeMain(wire::pathFromUtf8(argv[2]), wire::pathFromUtf8(argv[3]));
+    }
 #if !defined(_WIN32)
     if (argc >= 2 && std::string(argv[1]) == "serve") {
         for (int i = 2; i < argc; ++i) {
@@ -5825,6 +6118,8 @@ int main(int argc, char** argv) try {
                                  {"message-create-gate-hardening", messageCreateGateHardening},
                                  {"native-successor-validation", nativeSuccessorValidation},
                                  {"retirement-drain-and-env-fixtures", retirementDrainAndEnvFixtures},
+                                 {"opus9-retire-relaunch-no-version-increase", opus9RetireRelaunchNoVersionIncrease},
+                                 {"opus10-broken-adjacent-daemon-error", opus10BrokenAdjacentDaemonError},
 #if !defined(_WIN32)
                                  {"runtime-folder-rules", runtimeFolderRules},
 #endif

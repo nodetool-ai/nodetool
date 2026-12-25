@@ -414,6 +414,7 @@ void coldStartEnvFiltering() {
         guard.put("SECRETS_MASTER_KEY", "win-preserved-master-key");
         guard.put("PROJECTS_DIR", "C:\\nodetool-test-projects");
         guard.put("NODETOOL_DISABLE_TRIGGERS", "1");
+        guard.put("ELECTRON_RUN_AS_NODE", "1");
         guard.put("NODETOOL_GRAPH_RUNNER_PATH", "C:\\Opt\\NodeTool\\nodetool-graph-runner.exe");
         guard.put("NODETOOL_GUEST_BUNDLE", "\\\\server\\share\\guest.bin");
         guard.put("NODETOOL_SCHEDULER_PATH", ".\\relative-scheduler.exe");
@@ -446,6 +447,8 @@ void coldStartEnvFiltering() {
                 "Windows direct breakaway (prod) must preserve PROJECTS_DIR");
         require(observed.value("NODETOOL_DISABLE_TRIGGERS", std::string()) == "1",
                 "Windows direct breakaway (prod) must preserve NODETOOL_DISABLE_TRIGGERS");
+        require(observed.value("ELECTRON_RUN_AS_NODE", std::string()) == "1",
+                "Windows direct breakaway (prod) must preserve ELECTRON_RUN_AS_NODE (OPUS-6)");
         require(observed.value("NODETOOL_GRAPH_RUNNER_PATH", std::string()) ==
                     "C:\\Opt\\NodeTool\\nodetool-graph-runner.exe",
                 "Windows direct breakaway (prod) must preserve absolute NODETOOL_GRAPH_RUNNER_PATH");

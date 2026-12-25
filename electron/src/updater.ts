@@ -29,7 +29,8 @@ const UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
 const RELEASES_URL = "https://github.com/nodetool-ai/nodetool/releases";
 const WINDOWS_STOP_RESOURCES_TIMEOUT_MS = 5000;
 const WINDOWS_KILL_GRACE_MS = 500;
-const WINDOWS_DAEMON_GRACEFUL_STOP_TIMEOUT_MS = 3000;
+const WINDOWS_DAEMON_GRACEFUL_STOP_TIMEOUT_MS = 15_000;
+const WINDOWS_DAEMON_PROCESS_REVALIDATE_TIMEOUT_MS = 5000;
 const WINDOWS_DAEMON_STATUS_POLL_INTERVAL_MS = 150;
 
 interface CancellableToken {
@@ -1805,7 +1806,12 @@ async function waitForVerifiedOwnedDaemonDrain(options: {
     if (remainingForPoll <= 0) {
       // Revalidate PID + executable path + creation date at deadline expiry;
       // if CIM lookup itself fails, abort forced termination rather than killing blindly (ASTRA2-2).
-      const revalidated = await inspectProcess(verifiedOwner.pid, 250);
+      // Use at least WINDOWS_DAEMON_PROCESS_REVALIDATE_TIMEOUT_MS (5000 ms) so a PowerShell/CIM
+      // cold start does not time out into lookup_error -> unsafe_abort (OPUS-2).
+      const revalidated = await inspectProcess(
+        verifiedOwner.pid,
+        WINDOWS_DAEMON_PROCESS_REVALIDATE_TIMEOUT_MS,
+      );
       const verdict = evaluateOwnedProcess(
         revalidated,
         verifiedOwner,
@@ -1897,7 +1903,6 @@ async function requestBundledDaemonGracefulStop(options: {
     canonicalizePath,
     inspectProcess,
   } = options;
-  const deadline = Date.now() + Math.max(1, timeoutMs);
   const entries: InstanceDrainEntry[] = [];
   const protectedPids = new Set<number>();
 
@@ -1912,13 +1917,11 @@ async function requestBundledDaemonGracefulStop(options: {
   };
 
   for (const dbPath of databasePaths) {
-    const remainingForInspect = deadline - Date.now();
-    if (remainingForInspect <= 0) {
-      const reason = `Graceful daemon drain deadline expired after ${timeoutMs}ms before inspecting ${dbPath}; aborting forced process termination`;
-      logMessage(reason, "warn");
-      entries.push({ dbPath, state: "unsafe_abort", reason });
-      return buildOutcome();
-    }
+    // Compute the stop/drain deadline per database path so one slow vault
+    // cannot starve or abort subsequent vaults (OPUS-2).
+    const perPathTimeoutMs = Math.max(1, timeoutMs);
+    const deadline = Date.now() + perPathTimeoutMs;
+    const remainingForInspect = Math.max(1, deadline - Date.now());
 
     // 1. Read-only live endpoint inspection (NEVER pass --start).
     const statusRes = await runBoundedDaemonCli(
@@ -1956,58 +1959,98 @@ async function requestBundledDaemonGracefulStop(options: {
       targetInstanceId = lockHolder.instanceId;
       alreadyDraining = true;
     } else {
-      // ASTRA2-2: Never silently skip past a status inspection failure or timeout into
-      // blind forced termination; protect any draining writer.lock holder first, then abort.
-      const lockHolder = readLockHolderSnapshot(dbPath, readFileSyncImpl);
-      if (lockHolder && lockHolder.pid !== currentPid) {
-        const remainingForLockInspect = deadline - Date.now();
-        if (remainingForLockInspect > 0) {
-          const lockInspected = await inspectProcess(lockHolder.pid, remainingForLockInspect);
-          if (
-            !isProcessLookupError(lockInspected) &&
-            !isProcessConfirmedExited(lockInspected) &&
-            isExecutableInsideResourcesDir(
-              lockInspected.executablePath,
-              canonicalResourcesDir,
-              canonicalizePath,
-            ) &&
-            lockInspected.executablePath
-          ) {
-            const drainEntry = await waitForVerifiedOwnedDaemonDrain({
-              dbPath,
-              verifiedOwner: {
-                pid: lockHolder.pid,
-                instanceId: lockHolder.instanceId,
-                executablePath: lockInspected.executablePath,
-                creationDate: lockInspected.creationDate,
-              },
-              deadline,
-              timeoutMs,
-              pollIntervalMs,
-              canonicalResourcesDir,
-              canonicalizePath,
-              inspectProcess,
-            });
-            if (drainEntry.state !== "exited") {
-              protectedPids.add(lockHolder.pid);
-            }
-          } else if (isProcessLookupError(lockInspected)) {
-            protectedPids.add(lockHolder.pid);
-          }
-        } else {
-          protectedPids.add(lockHolder.pid);
-        }
-      }
+      // OPUS-1: status inspection can fail for unreachable vaults (disconnected drive,
+      // dead share, denied folder) or a foreign daemon with an incompatible wire version.
+      // Inspect writer.lock and abort forced termination ONLY when the lock holder is
+      // owned by this installation and still alive, or when inspecting the holder fails
+      // (lookup_error). Otherwise treat as no_daemon so updates proceed.
       const detail = statusRes.timedOut
         ? `timed out after ${timeoutMs}ms`
         : statusRes.error ?? "unknown error";
-      const reason = `Live daemon status inspection failed for ${dbPath} (${detail}); aborting forced process termination`;
+      const lockHolder = readLockHolderSnapshot(dbPath, readFileSyncImpl);
+      if (!lockHolder || lockHolder.pid === currentPid) {
+        logMessage(
+          `Live daemon status inspection failed for ${dbPath} (${detail}) with no active writer.lock holder; skipping`,
+          "warn",
+        );
+        entries.push({ dbPath, state: "no_daemon" });
+        continue;
+      }
+
+      const inspectTimeoutMs = Math.max(
+        deadline - Date.now(),
+        WINDOWS_DAEMON_PROCESS_REVALIDATE_TIMEOUT_MS,
+      );
+      const lockInspected = await inspectProcess(lockHolder.pid, inspectTimeoutMs);
+      if (isProcessLookupError(lockInspected)) {
+        const reason = `Live daemon status inspection failed for ${dbPath} (${detail}) and writer.lock holder PID ${lockHolder.pid} could not be inspected (${lockInspected.error ?? "CIM lookup_error"}); aborting forced process termination`;
+        logMessage(reason, "warn");
+        protectedPids.add(lockHolder.pid);
+        entries.push({
+          dbPath,
+          state: "unsafe_abort",
+          pid: lockHolder.pid,
+          instanceId: lockHolder.instanceId,
+          reason,
+        });
+        return buildOutcome();
+      }
+      if (isProcessConfirmedExited(lockInspected)) {
+        logMessage(
+          `Live daemon status inspection failed for ${dbPath} (${detail}) and writer.lock holder PID ${lockHolder.pid} already exited; skipping`,
+          "info",
+        );
+        entries.push({ dbPath, state: "no_daemon" });
+        continue;
+      }
+      if (
+        !lockInspected.executablePath ||
+        !isExecutableInsideResourcesDir(
+          lockInspected.executablePath,
+          canonicalResourcesDir,
+          canonicalizePath,
+        )
+      ) {
+        logMessage(
+          `Skipping daemon stop for ${dbPath} after status failure (${detail}): writer.lock holder PID ${lockHolder.pid} (${lockInspected.executablePath ?? "unknown"}) is outside ${canonicalResourcesDir}`,
+          "info",
+        );
+        entries.push({ dbPath, state: "no_daemon" });
+        continue;
+      }
+
+      // Lock holder is owned by this installation and still alive. If it is already
+      // draining, wait bounded for exit; if it exits cleanly we can proceed.
+      if (lockHolder.draining) {
+        const drainEntry = await waitForVerifiedOwnedDaemonDrain({
+          dbPath,
+          verifiedOwner: {
+            pid: lockHolder.pid,
+            instanceId: lockHolder.instanceId,
+            executablePath: lockInspected.executablePath,
+            creationDate: lockInspected.creationDate,
+          },
+          deadline,
+          timeoutMs,
+          pollIntervalMs,
+          canonicalResourcesDir,
+          canonicalizePath,
+          inspectProcess,
+        });
+        if (drainEntry.state === "exited") {
+          entries.push({ dbPath, state: "no_daemon" });
+          continue;
+        }
+      }
+
+      protectedPids.add(lockHolder.pid);
+      const reason = `Live daemon status inspection failed for ${dbPath} (${detail}) while owned writer.lock holder PID ${lockHolder.pid} is still alive; aborting forced process termination`;
       logMessage(reason, "warn");
       entries.push({
         dbPath,
         state: "unsafe_abort",
-        pid: lockHolder?.pid,
-        instanceId: lockHolder?.instanceId,
+        pid: lockHolder.pid,
+        instanceId: lockHolder.instanceId,
         reason,
       });
       return buildOutcome();
@@ -2034,7 +2077,10 @@ async function requestBundledDaemonGracefulStop(options: {
       });
       return buildOutcome();
     }
-    const inspected = await inspectProcess(targetPid, remainingForOwnerCheck);
+    const inspected = await inspectProcess(
+      targetPid,
+      Math.max(remainingForOwnerCheck, WINDOWS_DAEMON_PROCESS_REVALIDATE_TIMEOUT_MS),
+    );
     if (isProcessLookupError(inspected)) {
       const reason = `Could not verify process ownership for PID ${targetPid} on ${dbPath} (${inspected.error ?? "CIM lookup_error"}); aborting forced process termination`;
       logMessage(reason, "warn");
@@ -2131,7 +2177,10 @@ async function requestBundledDaemonGracefulStop(options: {
         env,
       );
       if (stopRes.timedOut) {
-        const revalidated = await inspectProcess(verifiedOwner.pid, 250);
+        const revalidated = await inspectProcess(
+          verifiedOwner.pid,
+          WINDOWS_DAEMON_PROCESS_REVALIDATE_TIMEOUT_MS,
+        );
         const verdict = evaluateOwnedProcess(
           revalidated,
           verifiedOwner,
@@ -2884,6 +2933,7 @@ export {
   WINDOWS_STOP_RESOURCES_TIMEOUT_MS,
   WINDOWS_KILL_GRACE_MS,
   WINDOWS_DAEMON_GRACEFUL_STOP_TIMEOUT_MS,
+  WINDOWS_DAEMON_PROCESS_REVALIDATE_TIMEOUT_MS,
   setupAutoUpdater,
   checkForUpdatesManually,
   quitAndInstallUpdate,

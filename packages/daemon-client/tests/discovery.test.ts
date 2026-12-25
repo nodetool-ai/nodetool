@@ -645,4 +645,180 @@ describe("discovery", () => {
       expect(process.env.NODETOOL_DAEMON_PATH).toBe(prevDaemonPath);
     }
   );
+
+  it.skipIf(process.platform === "win32")(
+    "OPUS-9: retires once and accepts relaunched compatible session without a second retire when resolved binary is older than client constant",
+    async () => {
+      const root = await makeDataDir("daemon-client-opus9-compat");
+      dirs.push(root);
+      const dataDir = join(root, "data");
+      const launchCountFile = join(root, "launches.txt");
+      const reqFile = join(root, "launch-req");
+      const readyFile = join(root, "launch-ready");
+      const launcherBin = join(root, "nodetool-daemon");
+
+      await writeFile(
+        launcherBin,
+        [
+          "#!/bin/sh",
+          `echo 1 >> "${launchCountFile}"`,
+          `touch "${reqFile}"`,
+          "i=0",
+          `while [ ! -f "${readyFile}" ] && [ "$i" -lt 250 ]; do`,
+          "  sleep 0.02",
+          "  i=$((i + 1))",
+          "done",
+          'printf \'{"result":"serving"}\\n\' >&3'
+        ].join("\n"),
+        "utf8"
+      );
+      await chmod(launcherBin, 0o755);
+      await stageDaemonCompanions(launcherBin);
+
+      let retireCount = 0;
+      const initial = await startFakeDaemon({
+        dataDir,
+        welcome: {
+          daemon: { version: "0.2.0", pid: process.pid, instanceId: "11111111111111111111111111111111" }
+        },
+        onRetire: (_header, conn) => {
+          retireCount += 1;
+          void initial.stop().then(() => conn.socket.end());
+        }
+      });
+      fakes.push(initial);
+
+      let startingReplacement = false;
+      const watcher = setInterval(() => {
+        if (startingReplacement || !existsSync(reqFile)) {
+          return;
+        }
+        startingReplacement = true;
+        void rm(reqFile, { force: true })
+          .then(() =>
+            startFakeDaemon({
+              dataDir,
+              welcome: {
+                daemon: { version: "0.2.0", pid: process.pid, instanceId: "22222222222222222222222222222222" }
+              },
+              onRetire: (_header, conn) => {
+                retireCount += 1;
+                conn.socket.end();
+              }
+            })
+          )
+          .then(async (replacement) => {
+            fakes.push(replacement);
+            await writeFile(readyFile, "ok", "utf8");
+          });
+      }, 10);
+
+      try {
+        const client = await DaemonClient.connect({
+          dataDir,
+          identity: { kind: "trusted", name: "sidecar" },
+          daemonPath: launcherBin,
+          daemonVersion: "0.9.0"
+        });
+        try {
+          expect(client.welcome.daemon.version).toBe("0.2.0");
+          expect(client.welcome.daemon.instanceId).toBe("22222222222222222222222222222222");
+          expect(retireCount).toBe(1);
+          const launchLines = readFileSync(launchCountFile, "utf8").trim().split(/\r?\n/).filter(Boolean);
+          expect(launchLines).toHaveLength(1);
+        } finally {
+          await client.close();
+        }
+      } finally {
+        clearInterval(watcher);
+      }
+    }
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "OPUS-9: retires once and fails incompatible without a second retire when relaunched binary stays incompatible at the same version",
+    async () => {
+      const root = await makeDataDir("daemon-client-opus9-incompat");
+      dirs.push(root);
+      const dataDir = join(root, "data");
+      const launchCountFile = join(root, "launches.txt");
+      const reqFile = join(root, "launch-req");
+      const readyFile = join(root, "launch-ready");
+      const launcherBin = join(root, "nodetool-daemon");
+
+      await writeFile(
+        launcherBin,
+        [
+          "#!/bin/sh",
+          `echo 1 >> "${launchCountFile}"`,
+          `touch "${reqFile}"`,
+          "i=0",
+          `while [ ! -f "${readyFile}" ] && [ "$i" -lt 250 ]; do`,
+          "  sleep 0.02",
+          "  i=$((i + 1))",
+          "done",
+          'printf \'{"result":"serving"}\\n\' >&3'
+        ].join("\n"),
+        "utf8"
+      );
+      await chmod(launcherBin, 0o755);
+      await stageDaemonCompanions(launcherBin);
+
+      let retireCount = 0;
+      const incompatGoodbye = {
+        code: "incompatible",
+        message: "daemon supports protocol 1..1",
+        retryable: false,
+        data: { daemonVersion: "0.1.0", daemon: { min: 1, max: 1 } }
+      };
+      const initial = await startFakeDaemon({
+        dataDir,
+        goodbye: incompatGoodbye,
+        onRetire: (_header, conn) => {
+          retireCount += 1;
+          void initial.stop().then(() => conn.socket.end());
+        }
+      });
+      fakes.push(initial);
+
+      let startingReplacement = false;
+      const watcher = setInterval(() => {
+        if (startingReplacement || !existsSync(reqFile)) {
+          return;
+        }
+        startingReplacement = true;
+        void rm(reqFile, { force: true })
+          .then(() =>
+            startFakeDaemon({
+              dataDir,
+              goodbye: incompatGoodbye,
+              onRetire: (_header, conn) => {
+                retireCount += 1;
+                conn.socket.end();
+              }
+            })
+          )
+          .then(async (replacement) => {
+            fakes.push(replacement);
+            await writeFile(readyFile, "ok", "utf8");
+          });
+      }, 10);
+
+      try {
+        await expect(
+          DaemonClient.connect({
+            dataDir,
+            identity: { kind: "trusted", name: "sidecar" },
+            daemonPath: launcherBin,
+            daemonVersion: "0.9.0"
+          })
+        ).rejects.toMatchObject({ code: "incompatible" });
+        expect(retireCount).toBe(1);
+        const launchLines = readFileSync(launchCountFile, "utf8").trim().split(/\r?\n/).filter(Boolean);
+        expect(launchLines).toHaveLength(1);
+      } finally {
+        clearInterval(watcher);
+      }
+    }
+  );
 });

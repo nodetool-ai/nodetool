@@ -1393,6 +1393,14 @@ describe("unified production cold-start daemon environment contract (D3 / F16 / 
     expect(isAllowedDaemonColdStartEnvVar("ASAN_OPTIONS", "win32")).toBe(false);
     expect(isAllowedDaemonColdStartEnvVar("ASAN_OPTIONS", "win32", { allowDevLoaderEnv: true })).toBe(true);
     expect(isAllowedDaemonColdStartEnvVar("SECRETS_MASTER_KEY", "linux")).toBe(true);
+    expect(isAllowedDaemonColdStartEnvVar("ELECTRON_RUN_AS_NODE", "linux")).toBe(true);
+    expect(isAllowedDaemonColdStartEnvVar("ELECTRON_RUN_AS_NODE", "win32")).toBe(true);
+    expect(
+      filterDaemonColdStartEnv({ PATH: "/usr/bin", ELECTRON_RUN_AS_NODE: "1" }, "linux")
+    ).toEqual({ PATH: "/usr/bin", ELECTRON_RUN_AS_NODE: "1" });
+    expect(
+      filterDaemonColdStartEnv({ Path: "C:\\Windows\\System32", electron_run_as_node: "1" }, "win32")
+    ).toEqual({ Path: "C:\\Windows\\System32", electron_run_as_node: "1" });
   });
 
   it.skipIf(process.platform === "win32")(

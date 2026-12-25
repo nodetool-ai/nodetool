@@ -1350,7 +1350,7 @@ describe("Auto-updater Module", () => {
         expect(drainPolls).toBe(4);
         expect(forcedSweepRan).toBe(true);
 
-        // 2. Non-no_daemon status inspection failure aborts forced termination cleanly (never kills blindly)
+        // 2. Non-no_daemon status inspection failure aborts forced termination cleanly when an owned alive writer.lock holder is present
         let statusFailForceRan = false;
         const statusFailExec = jest.fn(
           (
@@ -1374,13 +1374,420 @@ describe("Auto-updater Module", () => {
           resourcesPath: resourcesDir,
           env: { SystemRoot: "C:\\Windows", LOCALAPPDATA: "C:\\Users\\alice\\AppData\\Local" },
           existsSync: (p) => p === bundledExe,
-          readFileSync: () => {
+          readFileSync: (filePath) => {
+            if (filePath.endsWith("writer.lock")) {
+              return JSON.stringify({ pid: 7350, instanceId: "inst-owned-alive" });
+            }
             throw new Error("ENOENT");
           },
+          inspectProcess: async (pid) => ({
+            state: "running",
+            exists: true,
+            pid,
+            executablePath: bundledExe,
+            creationDate: "2026-12-24T12:00:00Z",
+          }),
           execFile: statusFailExec as never,
         });
         expect(statusFailRes.ok).toBe(false);
+        expect(statusFailRes.remainingPids).toEqual([7350]);
         expect(statusFailForceRan).toBe(false);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("OPUS-1: status error skips as no_daemon when lock holder is absent, exited, or foreign, and aborts only for owned alive holder or lookup_error", async () => {
+      let updater: typeof import("../updater") | undefined;
+      jest.isolateModules(() => {
+        jest.doMock("electron", () => ({
+          app: { isPackaged: true, getVersion: jest.fn().mockReturnValue("0.8.21") },
+        }));
+        jest.doMock("../settings", () => ({
+          readSettings: mockReadSettings,
+          readSettingsAsync: mockReadSettingsAsync,
+          getUpdateChannel: mockGetUpdateChannel,
+          getDefaultUpdateChannel: mockGetDefaultUpdateChannel,
+        }));
+        updater = require("../updater");
+      });
+
+      const resourcesDir = "C:\\Users\\alice\\AppData\\Local\\Programs\\NodeTool\\resources";
+      const bundledExe = `${resourcesDir}\\daemon\\nodetool-daemon.exe`;
+      const externalNpmExe =
+        "C:\\Users\\alice\\AppData\\Roaming\\npm\\node_modules\\@nodetool-ai\\daemon-win32-x64\\bin\\nodetool-daemon.exe";
+
+      const makeStatusErrorExec = (stderrMsg: string) => {
+        let forcedSweepRan = false;
+        const stopCalls: string[] = [];
+        const execMock = jest.fn(
+          (
+            file: string,
+            args: readonly string[],
+            _opts: Record<string, unknown>,
+            cb: (err: Error | null, stdout?: string, stderr?: string) => void
+          ) => {
+            if (file === bundledExe && args[0] === "status") {
+              cb(new Error("status failed"), "", stderrMsg);
+            } else if (file === bundledExe && args[0] === "stop") {
+              stopCalls.push(args[2]);
+              cb(null, "{}", "");
+            } else {
+              forcedSweepRan = true;
+              cb(null, JSON.stringify({ remainingPids: [], errors: [] }), "");
+            }
+            return { kill: jest.fn() };
+          }
+        );
+        return {
+          execMock,
+          getForcedSweepRan: () => forcedSweepRan,
+          stopCalls,
+        };
+      };
+
+      // 1. status error, no lock holder (disconnected drive / dead share / denied dir) -> proceeds
+      const noHolder = makeStatusErrorExec("nodetool-daemon: invalid database path (invalid)");
+      const noHolderRes = await updater!.stopBundledInstallProcessesForUpdate({
+        platform: "win32",
+        isPackaged: true,
+        resourcesPath: resourcesDir,
+        env: { SystemRoot: "C:\\Windows", LOCALAPPDATA: "C:\\Users\\alice\\AppData\\Local" },
+        daemonDatabasePaths: ["Z:\\DisconnectedVault\\nodetool.sqlite3"],
+        existsSync: (p) => p === bundledExe,
+        readFileSync: () => {
+          throw new Error("ENOENT");
+        },
+        inspectProcess: jest.fn(),
+        execFile: noHolder.execMock as never,
+      });
+      expect(noHolderRes).toEqual({ ok: true, remainingPids: [] });
+      expect(noHolder.getForcedSweepRan()).toBe(true);
+      expect(noHolder.stopCalls).toEqual([]);
+
+      // 2. status error, exited lock holder -> proceeds
+      const exitedHolder = makeStatusErrorExec("nodetool-daemon: incompatible wire version");
+      const exitedRes = await updater!.stopBundledInstallProcessesForUpdate({
+        platform: "win32",
+        isPackaged: true,
+        resourcesPath: resourcesDir,
+        env: { SystemRoot: "C:\\Windows", LOCALAPPDATA: "C:\\Users\\alice\\AppData\\Local" },
+        existsSync: (p) => p === bundledExe,
+        readFileSync: (filePath) => {
+          if (filePath.endsWith("writer.lock")) {
+            return JSON.stringify({ pid: 7501, instanceId: "stale-holder" });
+          }
+          throw new Error("ENOENT");
+        },
+        inspectProcess: async (pid) => ({ state: "exited", exists: false, pid }),
+        execFile: exitedHolder.execMock as never,
+      });
+      expect(exitedRes).toEqual({ ok: true, remainingPids: [] });
+      expect(exitedHolder.getForcedSweepRan()).toBe(true);
+      expect(exitedHolder.stopCalls).toEqual([]);
+
+      // 3. status error, foreign holder (e.g. npm daemon with incompatible wire version) -> proceeds without stopping foreign daemon
+      const foreignHolder = makeStatusErrorExec("nodetool-daemon: incompatible wire version");
+      const foreignRes = await updater!.stopBundledInstallProcessesForUpdate({
+        platform: "win32",
+        isPackaged: true,
+        resourcesPath: resourcesDir,
+        env: { SystemRoot: "C:\\Windows", LOCALAPPDATA: "C:\\Users\\alice\\AppData\\Local" },
+        existsSync: (p) => p === bundledExe,
+        readFileSync: (filePath) => {
+          if (filePath.endsWith("writer.lock")) {
+            return JSON.stringify({ pid: 7502, instanceId: "foreign-npm" });
+          }
+          throw new Error("ENOENT");
+        },
+        inspectProcess: async (pid) => ({
+          state: "running",
+          exists: true,
+          pid,
+          executablePath: externalNpmExe,
+          creationDate: "2026-12-24T12:00:00Z",
+        }),
+        execFile: foreignHolder.execMock as never,
+      });
+      expect(foreignRes).toEqual({ ok: true, remainingPids: [] });
+      expect(foreignHolder.getForcedSweepRan()).toBe(true);
+      expect(foreignHolder.stopCalls).toEqual([]);
+
+      // 4. status error, owned alive holder -> aborts forced termination
+      const ownedAlive = makeStatusErrorExec("nodetool-daemon: permission denied");
+      const ownedAliveRes = await updater!.stopBundledInstallProcessesForUpdate({
+        platform: "win32",
+        isPackaged: true,
+        resourcesPath: resourcesDir,
+        env: { SystemRoot: "C:\\Windows", LOCALAPPDATA: "C:\\Users\\alice\\AppData\\Local" },
+        existsSync: (p) => p === bundledExe,
+        readFileSync: (filePath) => {
+          if (filePath.endsWith("writer.lock")) {
+            return JSON.stringify({ pid: 7503, instanceId: "owned-alive" });
+          }
+          throw new Error("ENOENT");
+        },
+        inspectProcess: async (pid) => ({
+          state: "running",
+          exists: true,
+          pid,
+          executablePath: bundledExe,
+          creationDate: "2026-12-24T12:00:00Z",
+        }),
+        execFile: ownedAlive.execMock as never,
+      });
+      expect(ownedAliveRes.ok).toBe(false);
+      expect(ownedAliveRes.remainingPids).toEqual([7503]);
+      expect(ownedAlive.getForcedSweepRan()).toBe(false);
+
+      // 5. status error, lock holder lookup_error -> aborts forced termination
+      const lookupErr = makeStatusErrorExec("nodetool-daemon: permission denied");
+      const lookupErrRes = await updater!.stopBundledInstallProcessesForUpdate({
+        platform: "win32",
+        isPackaged: true,
+        resourcesPath: resourcesDir,
+        env: { SystemRoot: "C:\\Windows", LOCALAPPDATA: "C:\\Users\\alice\\AppData\\Local" },
+        existsSync: (p) => p === bundledExe,
+        readFileSync: (filePath) => {
+          if (filePath.endsWith("writer.lock")) {
+            return JSON.stringify({ pid: 7504, instanceId: "unknown-holder" });
+          }
+          throw new Error("ENOENT");
+        },
+        inspectProcess: async (pid) => ({
+          state: "lookup_error",
+          exists: false,
+          pid,
+          lookupFailed: true,
+          error: "WMI unavailable",
+        }),
+        execFile: lookupErr.execMock as never,
+      });
+      expect(lookupErrRes.ok).toBe(false);
+      expect(lookupErrRes.remainingPids).toEqual([7504]);
+      expect(lookupErr.getForcedSweepRan()).toBe(false);
+    });
+
+    it("OPUS-2: delayed inspectProcess (> 250ms) reaches drain_timed_out cleanly with >= 5000ms revalidation and gives each vault its own deadline", async () => {
+      jest.useFakeTimers();
+      try {
+        let updater: typeof import("../updater") | undefined;
+        jest.isolateModules(() => {
+          jest.doMock("electron", () => ({
+            app: { isPackaged: true, getVersion: jest.fn().mockReturnValue("0.8.21") },
+          }));
+          jest.doMock("../settings", () => ({
+            readSettings: mockReadSettings,
+            readSettingsAsync: mockReadSettingsAsync,
+            getUpdateChannel: mockGetUpdateChannel,
+            getDefaultUpdateChannel: mockGetDefaultUpdateChannel,
+          }));
+          updater = require("../updater");
+        });
+
+        expect(updater!.WINDOWS_DAEMON_GRACEFUL_STOP_TIMEOUT_MS).toBeGreaterThanOrEqual(15_000);
+        expect(updater!.WINDOWS_DAEMON_PROCESS_REVALIDATE_TIMEOUT_MS).toBeGreaterThanOrEqual(5_000);
+
+        const resourcesDir = "C:\\Users\\alice\\AppData\\Local\\Programs\\NodeTool\\resources";
+        const bundledExe = `${resourcesDir}\\daemon\\nodetool-daemon.exe`;
+
+        // 1. Delayed inspectProcess (400 ms, failing with lookup_error whenever inspectTimeoutMs < 400)
+        //    must still reach drain_timed_out cleanly and proceed to forced sweep instead of unsafe_abort.
+        mockLogMessage.mockClear();
+        const observedTimeouts: number[] = [];
+        let forcedSweepRan = false;
+        const slowInspectExec = jest.fn(
+          (
+            file: string,
+            args: readonly string[],
+            _opts: Record<string, unknown>,
+            cb: (err: Error | null, stdout?: string, stderr?: string) => void
+          ) => {
+            if (file === bundledExe && args[0] === "status") {
+              cb(null, JSON.stringify({ pid: 9301, instanceId: "inst-slow-inspect" }), "");
+            } else if (file === bundledExe && args[0] === "stop") {
+              cb(null, "{}", "");
+            } else {
+              forcedSweepRan = true;
+              cb(null, JSON.stringify({ remainingPids: [], errors: [] }), "");
+            }
+            return { kill: jest.fn() };
+          }
+        );
+
+        const delayedInspect = async (pid: number, inspectTimeoutMs: number) => {
+          observedTimeouts.push(inspectTimeoutMs);
+          if (inspectTimeoutMs < 400) {
+            await new Promise<void>((resolve) => setTimeout(resolve, inspectTimeoutMs));
+            return {
+              state: "lookup_error" as const,
+              exists: false,
+              pid,
+              lookupFailed: true,
+              error: `Timed out inspecting PID ${pid} after ${inspectTimeoutMs}ms`,
+            };
+          }
+          await new Promise<void>((resolve) => setTimeout(resolve, 400));
+          return {
+            state: "running" as const,
+            exists: true,
+            pid,
+            executablePath: bundledExe,
+            creationDate: "2026-12-24T12:00:00Z",
+          };
+        };
+
+        const slowPending = updater!.stopBundledInstallProcessesForUpdate({
+          platform: "win32",
+          isPackaged: true,
+          resourcesPath: resourcesDir,
+          env: { SystemRoot: "C:\\Windows", LOCALAPPDATA: "C:\\Users\\alice\\AppData\\Local" },
+          daemonStopTimeoutMs: 650,
+          daemonPollIntervalMs: 100,
+          existsSync: (p) => p === bundledExe,
+          inspectProcess: delayedInspect,
+          execFile: slowInspectExec as never,
+        });
+
+        await jest.advanceTimersByTimeAsync(2_000);
+        await expect(slowPending).resolves.toEqual({ ok: true, remainingPids: [] });
+        expect(forcedSweepRan).toBe(true);
+        // Final revalidation at deadline must receive >= 5000ms (never 250ms)
+        expect(observedTimeouts[observedTimeouts.length - 1]).toBeGreaterThanOrEqual(5_000);
+        expect(mockLogMessage).toHaveBeenCalledWith(
+          expect.stringMatching(/Graceful daemon drain timed out.*PID 9301 still alive.*falling back to forced process termination/i),
+          "warn"
+        );
+
+        // 2. Delayed inspectProcess (> 250ms) on hung `stop` CLI also gets >= 5000ms revalidation
+        const stopTimeoutObserved: number[] = [];
+        let hungStopForcedSweepRan = false;
+        const hungStopExec = jest.fn(
+          (
+            file: string,
+            args: readonly string[],
+            _opts: Record<string, unknown>,
+            cb: (err: Error | null, stdout?: string, stderr?: string) => void
+          ) => {
+            if (file === bundledExe && args[0] === "status") {
+              cb(null, JSON.stringify({ pid: 9302, instanceId: "inst-hung-stop" }), "");
+              return { kill: jest.fn() };
+            }
+            if (file === bundledExe && args[0] === "stop") {
+              return { kill: jest.fn(() => true) };
+            }
+            hungStopForcedSweepRan = true;
+            cb(null, JSON.stringify({ remainingPids: [], errors: [] }), "");
+            return { kill: jest.fn() };
+          }
+        );
+
+        const hungStopPending = updater!.stopBundledInstallProcessesForUpdate({
+          platform: "win32",
+          isPackaged: true,
+          resourcesPath: resourcesDir,
+          env: { SystemRoot: "C:\\Windows", LOCALAPPDATA: "C:\\Users\\alice\\AppData\\Local" },
+          daemonStopTimeoutMs: 500,
+          existsSync: (p) => p === bundledExe,
+          inspectProcess: async (pid, inspectTimeoutMs) => {
+            stopTimeoutObserved.push(inspectTimeoutMs);
+            if (inspectTimeoutMs < 400) {
+              return {
+                state: "lookup_error",
+                exists: false,
+                pid,
+                lookupFailed: true,
+                error: "CIM timeout",
+              };
+            }
+            await new Promise<void>((resolve) => setTimeout(resolve, 400));
+            return {
+              state: "running",
+              exists: true,
+              pid,
+              executablePath: bundledExe,
+              creationDate: "2026-12-24T12:00:00Z",
+            };
+          },
+          execFile: hungStopExec as never,
+        });
+
+        await jest.advanceTimersByTimeAsync(2_000);
+        await expect(hungStopPending).resolves.toEqual({ ok: true, remainingPids: [] });
+        expect(hungStopForcedSweepRan).toBe(true);
+        expect(stopTimeoutObserved[stopTimeoutObserved.length - 1]).toBeGreaterThanOrEqual(5_000);
+
+        // 3. Per-path deadline: a slow first vault consuming its full budget never starves or aborts a second vault
+        const vault1Db = "C:\\Users\\alice\\Vault1\\nodetool.sqlite3";
+        const vault2Db = "C:\\Users\\alice\\Vault2\\nodetool.sqlite3";
+        const stoppedVaults: string[] = [];
+        let vault2Polls = 0;
+        let multiVaultForcedSweepRan = false;
+        const multiVaultExec = jest.fn(
+          (
+            file: string,
+            args: readonly string[],
+            _opts: Record<string, unknown>,
+            cb: (err: Error | null, stdout?: string, stderr?: string) => void
+          ) => {
+            if (file === bundledExe && args[0] === "status") {
+              if (args[2] === vault1Db) {
+                cb(null, JSON.stringify({ pid: 9401, instanceId: "inst-v1" }), "");
+              } else {
+                cb(null, JSON.stringify({ pid: 9402, instanceId: "inst-v2" }), "");
+              }
+            } else if (file === bundledExe && args[0] === "stop") {
+              stoppedVaults.push(args[2]);
+              cb(null, "{}", "");
+            } else {
+              multiVaultForcedSweepRan = true;
+              cb(null, JSON.stringify({ remainingPids: [], errors: [] }), "");
+            }
+            return { kill: jest.fn() };
+          }
+        );
+
+        const multiVaultPending = updater!.stopBundledInstallProcessesForUpdate({
+          platform: "win32",
+          isPackaged: true,
+          resourcesPath: resourcesDir,
+          env: { SystemRoot: "C:\\Windows", LOCALAPPDATA: "C:\\Users\\alice\\AppData\\Local" },
+          daemonDatabasePaths: [vault1Db, vault2Db],
+          daemonStopTimeoutMs: 400,
+          daemonPollIntervalMs: 100,
+          existsSync: (p) => p === bundledExe,
+          inspectProcess: async (pid) => {
+            if (pid === 9401) {
+              // Vault 1 never exits within its 400ms budget -> reaches drain_timed_out after >= 400ms
+              return {
+                state: "running",
+                exists: true,
+                pid,
+                executablePath: bundledExe,
+                creationDate: "2026-12-24T12:00:00Z",
+              };
+            }
+            // Vault 2 starts AFTER Vault 1 has already consumed > 400ms, yet gets its own 400ms budget and exits on poll 3!
+            vault2Polls += 1;
+            if (vault2Polls <= 2) {
+              return {
+                state: "running",
+                exists: true,
+                pid,
+                executablePath: bundledExe,
+                creationDate: "2026-12-24T12:00:00Z",
+              };
+            }
+            return { state: "exited", exists: false, pid };
+          },
+          execFile: multiVaultExec as never,
+        });
+
+        await jest.advanceTimersByTimeAsync(1_200);
+        await expect(multiVaultPending).resolves.toEqual({ ok: true, remainingPids: [] });
+        expect(stoppedVaults).toEqual([vault1Db, vault2Db]);
+        expect(vault2Polls).toBe(3);
+        expect(multiVaultForcedSweepRan).toBe(true);
       } finally {
         jest.useRealTimers();
       }
