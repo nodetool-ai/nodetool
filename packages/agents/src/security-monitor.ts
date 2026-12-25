@@ -42,6 +42,7 @@ import {
   isRecord,
   isString
 } from "./utils/type-guards.js";
+import { contentText } from "./utils/message-text.js";
 
 const log = createLogger("nodetool.agents.security-monitor");
 
@@ -137,25 +138,6 @@ function truncate(text: string, max: number): string {
 }
 
 /** Extract a plain string from a message's content (string | parts | other). */
-function extractText(content: Message["content"]): string {
-  if (content === null || content === undefined) return "";
-  if (isString(content)) return content;
-  if (Array.isArray(content)) {
-    const parts: string[] = [];
-    for (const part of content) {
-      if (
-        isObjectLike(part) &&
-        "text" in part &&
-        isString(part.text)
-      ) {
-        parts.push(part.text);
-      }
-    }
-    return parts.join("");
-  }
-  return "";
-}
-
 /** Coerce an unknown into a {@link SecuritySeverity}, defaulting to "low". */
 function coerceSeverity(value: unknown): SecuritySeverity {
   if (isString(value) && SEVERITIES.has(value)) {
@@ -346,7 +328,7 @@ export class SecurityMonitor {
       return unjudgedVerdict(action.category, `judge call failed: ${error}`);
     }
 
-    const verdict = parseVerdict(extractText(reply.content));
+    const verdict = parseVerdict(contentText(reply.content));
     if (!verdict) {
       log.warn("Security monitor verdict unparseable", {
         tool: action.name,

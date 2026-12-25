@@ -20,6 +20,7 @@ import type { BaseProvider, Message } from "@nodetool-ai/runtime";
 import type { GraphData } from "@nodetool-ai/protocol";
 import { parseJudgeVerdict } from "./goal-judge.js";
 import { isObjectLike, isString } from "../utils/type-guards.js";
+import { contentText } from "../utils/message-text.js";
 
 /** Problem categories the judge may tag. Kept short so reports can tally them. */
 export const GRAPH_ISSUE_CATEGORIES = [
@@ -151,14 +152,6 @@ function renderProp(value: unknown): string | null {
   return text.length > MAX_PROP_CHARS ? `${text.slice(0, MAX_PROP_CHARS)}…` : text;
 }
 
-function extractText(content: Message["content"]): string {
-  if (isString(content)) return content;
-  if (!Array.isArray(content)) return "";
-  return content
-    .map((part) => (isObjectLike(part) && "text" in part ? String(part.text ?? "") : ""))
-    .join("");
-}
-
 /** Pull the issue tags out of a judge answer; unknown tags are dropped. */
 export function parseGraphIssues(text: string): GraphIssueCategory[] {
   const start = text.indexOf("{");
@@ -214,7 +207,7 @@ export async function judgeGraph(opts: JudgeGraphOptions): Promise<GraphJudgeVer
       error: `graph judge call failed: ${err instanceof Error ? err.message : String(err)}`
     };
   }
-  const text = extractText(reply.content);
+  const text = contentText(reply.content);
   const verdict = parseJudgeVerdict(text);
   if (!verdict) {
     return {

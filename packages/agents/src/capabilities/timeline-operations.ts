@@ -55,8 +55,7 @@ import type { BakeCustomAnimationParams } from "../custom-animation-bake.js";
 import type { CapabilityRun } from "./types.js";
 import type { MediaEditRequest } from "@nodetool-ai/timeline";
 import { isFiniteNumber, isRecord, isString } from "../utils/type-guards.js";
-
-type ToolError = { error: string };
+import type { ToolError } from "./tool-error.js";
 
 /** Operations one call may apply, so a runaway script cannot rewrite a cut. */
 const MAX_OPS = 60;

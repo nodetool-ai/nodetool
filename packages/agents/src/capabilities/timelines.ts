@@ -68,8 +68,6 @@ import {
   PREVIEW_PASSES,
   type PreviewPass,
   MAX_PREVIEW_RANGE_COUNT,
-  DEFAULT_VERSION_LIMIT,
-  MAX_VERSION_LIMIT,
   trackObjectSpec,
   TRACK_OBJECT_DIRECTIONS,
   getTimelineCodeSpec,
@@ -123,13 +121,12 @@ import {
   type AssetReferenceCopy
 } from "./project-asset-copies.js";
 import { editWithRename, parseRename, renameOwned } from "./rename.js";
-
-type ToolError = { error: string };
-
-const isError = (value: unknown): value is ToolError =>
-  !!value &&
-  typeof value === "object" &&
-  typeof (value as ToolError).error === "string";
+import { type ToolError, isToolError } from "./tool-error.js";
+import {
+  parseVersionDocument,
+  versionLimit,
+  versionNumber
+} from "./document-versions.js";
 
 async function loadTimeline(
   run: CapabilityRun,
@@ -148,31 +145,6 @@ async function loadTimeline(
     return { error: `Timeline ${timelineId} was not found.` };
   }
   return seq;
-}
-
-/**
- * A snapshot's document is JSON text on SQLite and an object on Postgres, so
- * parse only when it is a string. A row that is neither is corrupt, and saying
- * so beats handing back a string the caller will treat as a document.
- */
-function parseVersionDocument(raw: unknown): unknown | ToolError {
-  if (!isString(raw)) return raw;
-  try {
-    return JSON.parse(raw) as unknown;
-  } catch {
-    return { error: "The stored version document is not valid JSON." };
-  }
-}
-
-function versionNumber(value: unknown): number | ToolError {
-  const n = Number(value);
-  if (!Number.isInteger(n) || n < 1) {
-    return {
-      error:
-        "version must be a positive integer (use list_timeline_versions to see the available ones)."
-    };
-  }
-  return n;
 }
 
 const listTimelines: CapabilityExport = {
@@ -252,11 +224,11 @@ const createTimeline: CapabilityExport = {
       return { error: "name is required and must be a non-empty string." };
     }
     const fps = sequenceSetting(params["fps"], 30, "fps");
-    if (isError(fps)) return fps;
+    if (isToolError(fps)) return fps;
     const width = sequenceSetting(params["width"], 1920, "width");
-    if (isError(width)) return width;
+    if (isToolError(width)) return width;
     const height = sequenceSetting(params["height"], 1080, "height");
-    if (isError(height)) return height;
+    if (isToolError(height)) return height;
     const projectId = resolveProjectId(run, params);
 
     if (run.store !== undefined) {
@@ -339,7 +311,7 @@ const getTimeline: CapabilityExport = {
       };
     }
     const seq = await loadTimeline(run, params["timeline_id"]);
-    if (isError(seq)) return seq;
+    if (isToolError(seq)) return seq;
     return { timeline: seq.toTimelineSequence(), revision: seq.revision };
   }
 };
@@ -408,15 +380,9 @@ const listTimelineVersions: CapabilityExport = {
       return { error: "list_timeline_versions is not available on this store." };
     }
     const seq = await loadOwnedTimelineHeader(run, params["timeline_id"]);
-    if (isError(seq)) return seq;
+    if (isToolError(seq)) return seq;
 
-    const limit = Math.max(
-      1,
-      Math.min(
-        Number(params["limit"]) || DEFAULT_VERSION_LIMIT,
-        MAX_VERSION_LIMIT
-      )
-    );
+    const limit = versionLimit(params["limit"]);
     const saveType = isString(params["save_type"])
       ? params["save_type"]
       : undefined;
@@ -445,10 +411,10 @@ const getTimelineVersion: CapabilityExport = {
       return { error: "get_timeline_version is not available on this store." };
     }
     const seq = await loadOwnedTimelineHeader(run, params["timeline_id"]);
-    if (isError(seq)) return seq;
+    if (isToolError(seq)) return seq;
 
-    const number = versionNumber(params["version"]);
-    if (isError(number)) return number;
+    const number = versionNumber(params["version"], "list_timeline_versions");
+    if (isToolError(number)) return number;
 
     const version = await getVersionFn({
       userId: seq.userId,
@@ -462,7 +428,7 @@ const getTimelineVersion: CapabilityExport = {
     }
 
     const document = parseVersionDocument(version.document);
-    if (isError(document)) return document;
+    if (isToolError(document)) return document;
 
     return {
       timeline_id: seq.id,
@@ -485,7 +451,7 @@ const createTimelineVersion: CapabilityExport = {
       };
     }
     const seq = await loadOwnedTimelineHeader(run, params["timeline_id"]);
-    if (isError(seq)) return seq;
+    if (isToolError(seq)) return seq;
 
     const name =
       isString(params["name"]) && params["name"] ? params["name"] : null;
@@ -521,10 +487,10 @@ const restoreTimelineVersion: CapabilityExport = {
       };
     }
     const seq = await loadOwnedTimelineHeader(run, params["timeline_id"]);
-    if (isError(seq)) return seq;
+    if (isToolError(seq)) return seq;
 
-    const number = versionNumber(params["version"]);
-    if (isError(number)) return number;
+    const number = versionNumber(params["version"], "list_timeline_versions");
+    if (isToolError(number)) return number;
 
     const version = await getVersionFn({
       userId: seq.userId,
@@ -537,7 +503,7 @@ const restoreTimelineVersion: CapabilityExport = {
       };
     }
     const document = parseVersionDocument(version.document);
-    if (isError(document)) return document;
+    if (isToolError(document)) return document;
 
     const restored = await restoreVersionFn({
       userId: seq.userId,
@@ -592,10 +558,10 @@ const deleteTimelineVersion: CapabilityExport = {
       };
     }
     const seq = await loadOwnedTimelineHeader(run, params["timeline_id"]);
-    if (isError(seq)) return seq;
+    if (isToolError(seq)) return seq;
 
-    const number = versionNumber(params["version"]);
-    if (isError(number)) return number;
+    const number = versionNumber(params["version"], "list_timeline_versions");
+    if (isToolError(number)) return number;
 
     const deleted = await deleteVersionFn({
       userId: seq.userId,
@@ -843,7 +809,7 @@ const editTimeline: CapabilityExport = {
       };
     }
     const name = parseRename(params["name"]);
-    if (isError(name)) return name;
+    if (isToolError(name)) return name;
     return editWithRename({
       ops: params["ops"],
       name,
@@ -916,7 +882,7 @@ export async function applyTimelineToolsToDocument(
   rawOps: unknown
 ): Promise<{ records: Awaited<ReturnType<typeof applyOps>>["records"]; document: TimelineDocument } | ToolError> {
   const ops = parseOps(rawOps);
-  if (isError(ops)) return ops;
+  if (isToolError(ops)) return ops;
   const { timelineMediaEditGenerator } = await import("./timeline-media-edit.js");
   const { records, state } = await applyOps(run, sequence, document, ops, {
     generateMediaEdit: timelineMediaEditGenerator(run),
@@ -928,7 +894,7 @@ export async function applyTimelineToolsToDocument(
     document: documentAfterOps(document, state),
     records
   });
-  if (isError(local)) return local;
+  if (isToolError(local)) return local;
   return { records: local.value.records, document: local.value.document };
 }
 
@@ -939,7 +905,7 @@ async function applyTimelineEdit(
   params: Record<string, unknown>
 ): Promise<Record<string, unknown>> {
   const ops = parseOps(params["ops"]);
-  if (isError(ops)) return ops;
+  if (isToolError(ops)) return ops;
   if (
     ops.length > 1 &&
     ops.some((entry) => entry.op === `${TOOL_PREFIX}retarget_format`)
@@ -1035,7 +1001,7 @@ async function applyTimelineEdit(
         )
       }))
     });
-    if (isError(local)) return local;
+    if (isToolError(local)) return local;
     const undo = appliedOps.some(({ parsed }) => parsed.op === `${TOOL_PREFIX}apply_take`)
       ? await TimelineSequenceVersion.snapshot(sequence, { saveType: "manual", name: "Before applying AI edit take" })
       : undefined;
@@ -1154,7 +1120,7 @@ const validateTimeline: CapabilityExport = {
         ? await loadRow(run.context, timelineId)
         : await (async () => {
             const seq = await loadTimeline(run, timelineId);
-            return isError(seq) ? null : seq;
+            return isToolError(seq) ? null : seq;
           })();
       if (!record) {
         return {
@@ -1238,7 +1204,7 @@ const setTimelineDocument: CapabilityExport = {
   spec: setTimelineDocumentSpec,
   impl: async (run, params) => {
     const sequence = await loadTimeline(run, params["timeline_id"]);
-    if (isError(sequence)) return sequence;
+    if (isToolError(sequence)) return sequence;
 
     const raw = params["document"];
     if (!isRecord(raw)) {
@@ -1284,7 +1250,7 @@ const setTimelineDocument: CapabilityExport = {
           sequence.project_id,
           canonical
         );
-        if (isError(local)) return local;
+        if (isToolError(local)) return local;
         copies = local.copies;
         return { document: local.value };
       }
@@ -1528,7 +1494,7 @@ const previewTimelineFrame: CapabilityExport = {
 
     if (document === undefined || document === null) {
       const seq = await loadTimeline(run, timelineId);
-      if (isError(seq)) return seq;
+      if (isToolError(seq)) return seq;
       const resolved = seq.toTimelineSequence();
       document = resolved;
       meta = { fps: resolved.fps, width: resolved.width, height: resolved.height };
@@ -1540,7 +1506,7 @@ const previewTimelineFrame: CapabilityExport = {
       // then an explicit parameter, wins over the row.
       if (typeof timelineId === "string" && timelineId) {
         const seq = await loadTimeline(run, timelineId);
-        if (!isError(seq)) {
+        if (!isToolError(seq)) {
           const resolved = seq.toTimelineSequence();
           meta = { fps: resolved.fps, width: resolved.width, height: resolved.height };
         }
@@ -1579,7 +1545,7 @@ const previewTimelineFrame: CapabilityExport = {
     }
 
     const times = requestedTimes(params, durationMs);
-    if (isError(times)) return times;
+    if (isToolError(times)) return times;
 
     const rawPass = params["pass"];
     if (
@@ -1751,7 +1717,7 @@ async function resolveCompareSide(
 
   if (side["timeline_id"] !== undefined && side["timeline_id"] !== null) {
     const seq = await loadTimeline(run, side["timeline_id"]);
-    if (isError(seq)) return seq;
+    if (isToolError(seq)) return seq;
 
     if (side["version"] === undefined || side["version"] === null) {
       const resolved = seq.toTimelineSequence();
@@ -1765,8 +1731,8 @@ async function resolveCompareSide(
       };
     }
 
-    const number = versionNumber(side["version"]);
-    if (isError(number)) return number;
+    const number = versionNumber(side["version"], "list_timeline_versions");
+    if (isToolError(number)) return number;
     const { TimelineSequenceVersion } = await import("@nodetool-ai/models");
     const version = await TimelineSequenceVersion.findByVersion(seq.id, number);
     if (!version) {
@@ -1775,7 +1741,7 @@ async function resolveCompareSide(
       };
     }
     const document = parseVersionDocument(version.document);
-    if (isError(document)) return document;
+    if (isToolError(document)) return document;
     if (!isRecord(document)) {
       return { error: `Version ${number} of timeline ${seq.id} is not a document.` };
     }
@@ -1818,16 +1784,16 @@ const compareTimelineFrames: CapabilityExport = {
   spec: compareTimelineFramesSpec,
   impl: async (run, params) => {
     const a = await resolveCompareSide(run, params["a"], "a");
-    if (isError(a)) return a;
+    if (isToolError(a)) return a;
     const b = await resolveCompareSide(run, params["b"], "b");
-    if (isError(b)) return b;
+    if (isToolError(b)) return b;
 
     const times = requestedTimes(
       params,
       Math.max(a.durationMs, b.durationMs),
       MAX_PREVIEW_RANGE_COUNT
     );
-    if (isError(times)) return times;
+    if (isToolError(times)) return times;
 
     const { renderTimelineFrames } = await import(
       "../timeline-preview/frames.js"
@@ -2191,7 +2157,7 @@ const renderTimeline: CapabilityExport = {
   spec: renderTimelineSpec,
   impl: async (run, params) => {
     const seq = await loadTimeline(run, params["timeline_id"]);
-    if (isError(seq)) return seq;
+    if (isToolError(seq)) return seq;
     const versionError = timelineColorSpaceError(seq.toDocument());
     if (versionError) {
       return { error: versionError };
@@ -2337,7 +2303,7 @@ const bakeAudioAnimation: CapabilityExport = {
       return { error: "property is required (scale, opacity, offsetX, offsetY)." };
     }
     const range = outputRange(params["output_range"]);
-    if (isError(range)) return range;
+    if (isToolError(range)) return range;
     const mode = params["mode"] === "beats" ? "beats" : "envelope";
     const attackMs = Math.max(0, numberOr(params["attack_ms"], DEFAULT_BAKE_ATTACK_MS));
     const releaseMs = Math.max(
@@ -2368,13 +2334,13 @@ const bakeAudioAnimation: CapabilityExport = {
     const document: TimelineDocument = sequence.toDocument();
 
     const audioClip = findClip(document.clips, params["audio_clip_id"], "audio_clip_id");
-    if (isError(audioClip)) return audioClip;
+    if (isToolError(audioClip)) return audioClip;
     const targetClip = findClip(
       document.clips,
       params["target_clip_id"],
       "target_clip_id"
     );
-    if (isError(targetClip)) return targetClip;
+    if (isToolError(targetClip)) return targetClip;
 
     // Both hops are affine only while neither clip's source position is a
     // curve. A remap makes "which source ms plays here" normalized over the
@@ -2594,7 +2560,7 @@ const isolateSubject: CapabilityExport = {
       params["model"],
       "matte_video"
     );
-    if (isError(selected)) return selected;
+    if (isToolError(selected)) return selected;
     const settings = {
       provider: selected.model.provider,
       model: selected.model.id
@@ -2607,7 +2573,7 @@ const isolateSubject: CapabilityExport = {
     }
     const document: TimelineDocument = sequence.toDocument();
     const clip = findClip(document.clips, params["clip_id"], "clip_id");
-    if (isError(clip)) return clip;
+    if (isToolError(clip)) return clip;
 
     // The asset row is the only statement of how long the source runs; a row
     // without one falls back to the clip's own window inside the state
@@ -2753,7 +2719,7 @@ const trackObject: CapabilityExport = {
     }
     const document: TimelineDocument = sequence.toDocument();
     const clip = findClip(document.clips, params["clip_id"], "clip_id");
-    if (isError(clip)) return clip;
+    if (isToolError(clip)) return clip;
 
     const { randomUUID } = await import("node:crypto");
     const trackId = isString(params["track_id"])
@@ -2888,7 +2854,7 @@ export async function writeTimelineCodeDocument(
     sequence.project_id,
     canonical.document
   );
-  if (isError(local)) {
+  if (isToolError(local)) {
     return { written: false, error: local.error, errors: [], warnings: [] };
   }
   const document = local.value;
@@ -3101,7 +3067,7 @@ const getTimelineCode: CapabilityExport = {
   spec: getTimelineCodeSpec,
   impl: async (run, params) => {
     const sequence = await loadTimeline(run, params["timeline_id"]);
-    if (isError(sequence)) return sequence;
+    if (isToolError(sequence)) return sequence;
     const doc = sequence.toDocument();
     const source = doc.source;
     if (!source) return { code: null, baked_at: null, scenes: [] };
@@ -3132,7 +3098,7 @@ const setTimelineCode: CapabilityExport = {
   spec: setTimelineCodeSpec,
   impl: async (run, params) => {
     const sequence = await loadTimeline(run, params["timeline_id"]);
-    if (isError(sequence)) return sequence;
+    if (isToolError(sequence)) return sequence;
     const code = params["code"];
     if (!isString(code) || !code.trim()) {
       return { error: "code is required and must be a non-empty script." };
@@ -3141,7 +3107,7 @@ const setTimelineCode: CapabilityExport = {
       return attachMatchingTimelineCode(run, sequence, code);
     }
     const force = normalizeForceOption(params["force"]);
-    if (isError(force)) return force;
+    if (isToolError(force)) return force;
     return bakeAndMergeTimelineCode(run, sequence, code, force);
   }
 };
@@ -3150,7 +3116,7 @@ const editTimelineCode: CapabilityExport = {
   spec: editTimelineCodeSpec,
   impl: async (run, params) => {
     const sequence = await loadTimeline(run, params["timeline_id"]);
-    if (isError(sequence)) return sequence;
+    if (isToolError(sequence)) return sequence;
     const source = sequence.toDocument().source;
     if (!source) {
       return {
@@ -3158,11 +3124,11 @@ const editTimelineCode: CapabilityExport = {
       };
     }
     const ops = parseJsScriptEditOps(params["edits"]);
-    if (isError(ops)) return ops;
+    if (isToolError(ops)) return ops;
     const applied = applyJsScriptEditOps(source.code, ops);
-    if (isError(applied)) return applied;
+    if (isToolError(applied)) return applied;
     const force = normalizeForceOption(params["force"]);
-    if (isError(force)) return force;
+    if (isToolError(force)) return force;
     return bakeAndMergeTimelineCode(
       run,
       sequence,
@@ -3176,13 +3142,13 @@ const rebakeTimelineCode: CapabilityExport = {
   spec: rebakeTimelineCodeSpec,
   impl: async (run, params) => {
     const sequence = await loadTimeline(run, params["timeline_id"]);
-    if (isError(sequence)) return sequence;
+    if (isToolError(sequence)) return sequence;
     const source = sequence.toDocument().source;
     if (!source) {
       return { error: `Timeline ${sequence.id} has no authoring code to rebake.` };
     }
     const force = normalizeForceOption(params["force"]);
-    if (isError(force)) return force;
+    if (isToolError(force)) return force;
     return bakeAndMergeTimelineCode(
       run,
       sequence,
@@ -3196,7 +3162,7 @@ const detachTimelineCode: CapabilityExport = {
   spec: detachTimelineCodeSpec,
   impl: async (run, params) => {
     const sequence = await loadTimeline(run, params["timeline_id"]);
-    if (isError(sequence)) return sequence;
+    if (isToolError(sequence)) return sequence;
     const current = sequence.toDocument();
     const source = current.source;
     if (!source) return { scenes: [] };
