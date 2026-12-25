@@ -5,6 +5,7 @@
 #include "account_helper.h"
 #include "data_dir.h"
 #include "pipe_transport.h"
+#include "stdio_io.h"
 
 #include "nodetool/account/account_session.h"
 #include "nodetool/account/accounts_index.h"
@@ -13,12 +14,22 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <csignal>
 #include <mutex>
+#include <stdexcept>
 #include <thread>
 #include <algorithm>
 #include <atomic>
 #include <optional>
 #include <vector>
+
+#ifndef _WIN32
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
 
 using namespace nodetool::account;
 using namespace nodetool::account_helper;
@@ -35,13 +46,19 @@ class Outbox {
 public:
   AccountHelper::Emit emit() {
     return [this](const nlohmann::json& message) {
+      if (failEmit.load(std::memory_order_acquire)) {
+        return false;
+      }
       {
         const std::lock_guard lock(mutex_);
         messages_.push_back(message);
       }
       changed_.notify_all();
+      return true;
     };
   }
+
+  std::atomic<bool> failEmit{false};
 
   // Waits until the last state message satisfies `predicate`.
   bool waitForState(const std::function<bool(const nlohmann::json&)>& predicate,
@@ -422,6 +439,7 @@ void pipeTransport(TestContext& t) {
   PipeTransport transport([&](const nlohmann::json& message) {
     const std::lock_guard lock(mutex);
     sent.push_back(message);
+    return true;
   });
   auto lastId = [&]() -> uint64_t {
     for (int i = 0; i < 200; ++i) {
@@ -521,7 +539,10 @@ class FakeMain {
 public:
   using Answer = std::function<std::optional<HttpResponse>(const nlohmann::json&)>;
   explicit FakeMain(Answer answer)
-      : answer_(std::move(answer)), pipe_([this](const nlohmann::json& message) { onMessage(message); }) {}
+      : answer_(std::move(answer)), pipe_([this](const nlohmann::json& message) {
+          onMessage(message);
+          return true;
+        }) {}
 
   PipeTransport& pipe() { return pipe_; }
 
@@ -1011,6 +1032,7 @@ void pipeTransportCancelIsImmediate(TestContext& t) {
       }
       sentCv.notify_all();
     }
+    return true;
   });
   int64_t totalMs = 0;
   constexpr int kTrials = 5;
@@ -1215,9 +1237,374 @@ void removedAccountsArePrunedFromSessionCache(TestContext& t) {
   CHECK(counter.u2Reads.load() == readsAfterPrune);
 }
 
+// ASTRA-R3-OTH-14: shutting down AccountHelper while sign-in is blocked in
+// AccountsIndex::upsert() must run compensating local sign-out with an
+// independent bounded timeout and never leave the cancelled sign-in persisted
+// as signed in.
+void shutdownDuringAccountsIndexUpsertDoesNotPersistSignedIn(TestContext& t) {
+#ifndef _WIN32
+  Computer pc;
+  pc.server.addCode("code-shutdown", "u1", "Ada");
+  auto heldAccountsLock = AccountLock::acquire(pc.data.path() / "accounts.lock", std::chrono::seconds(2));
+  CHECK(heldAccountsLock.has_value());
+
+  const auto browserCallback = [](uint16_t port, const std::string& target) {
+    const int s = ::socket(AF_INET, SOCK_STREAM, 0);
+    if (s < 0) {
+      return;
+    }
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(port);
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (::connect(s, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0) {
+      const std::string req = "GET " + target + " HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n";
+      (void)::send(s, req.data(), req.size(), 0);
+      char buf[256];
+      while (::recv(s, buf, sizeof(buf), 0) > 0) {
+      }
+    }
+    ::close(s);
+  };
+  const auto queryValue = [](const std::string& url, const std::string& key) {
+    const auto at = url.find("&" + key + "=");
+    if (at == std::string::npos) {
+      return std::string();
+    }
+    const auto start = at + key.size() + 2;
+    const auto end = url.find('&', start);
+    return urlDecode(url.substr(start, end == std::string::npos ? std::string::npos : end - start));
+  };
+
+  Outbox out;
+  HelperOptions opts = pc.helperOptions();
+  opts.lockTimeout = std::chrono::seconds(10);
+  {
+    AccountHelper helper(std::move(opts), out.emit());
+    CHECK(out.waitForState(signedOut));
+    helper.handle({{"type", "signIn"}});
+    const nlohmann::json openMsg = out.waitFor([](const auto& m) { return m["type"] == "openBrowser"; });
+    const std::string url = field(openMsg, "url").is_string() ? openMsg["url"].get<std::string>() : std::string();
+    CHECK(!url.empty());
+    const std::string state = queryValue(url, "state");
+    const std::string redirect = queryValue(url, "redirect_uri");
+    const uint16_t port = static_cast<uint16_t>(std::stoi(redirect.substr(17, redirect.find('/', 17) - 17)));
+
+    std::thread browser([&] { browserCallback(port, "/callback?code=code-shutdown&state=" + urlEncode(state)); });
+    const auto genPath = accountDir(pc.data.path(), kServer, "u1") / "session.gen";
+    bool sawSignedInGen = false;
+    for (int i = 0; i < 300; ++i) {
+      if (readGenerationFile(genPath).state == SessionState::SignedIn) {
+        sawSignedInGen = true;
+        break;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    CHECK(sawSignedInGen);
+    browser.join();
+    // Scope ends: ~AccountHelper() requests shutdownStop and cancels sign-in
+    // while recordSignIn() is blocked on accounts.lock.
+  }
+  heldAccountsLock.reset();
+
+  CHECK(readGenerationFile(accountDir(pc.data.path(), kServer, "u1") / "session.gen").state == SessionState::SignedOut);
+  CHECK(pc.record("u1").state == SessionState::SignedOut);
+  CHECK(pc.record("u1").accessToken.empty());
+  CHECK(pc.record("u1").refreshToken.empty());
+
+  // Subsequent launch discovers the account, stays signed out, and ends the
+  // pending server session.
+  Outbox restartedOut;
+  AccountHelper restarted(pc.helperOptions(), restartedOut.emit());
+  CHECK(restartedOut.waitForState([](const auto& s) { return signedOut(s) && s["serverEndPending"] == false; }));
+  CHECK(!pc.server.grantActive(1));
+#else
+  (void)t;
+#endif
+}
+
+// ASTRA-R3-OTH-18: PipeTransport fails immediately when emit returns false,
+// AccountHelper does not permanently drop state updates after a failed emit,
+// and StdoutWriter triggers broken teardown on queue overflow instead of
+// silently discarding protocol messages.
+void stdoutOverflowAndEmitFailureDoNotSilentlyDrop(TestContext& t) {
+  // 1. PipeTransport fails immediately when emit returns false.
+  {
+    PipeTransport transport([](const nlohmann::json&) { return false; });
+    HttpRequest req;
+    req.method = "GET";
+    req.url = kServer + "/fast-fail";
+    req.requiredOrigin = kServer;
+    req.timeout = std::chrono::seconds(10);
+    const auto start = std::chrono::steady_clock::now();
+    const HttpResponse resp = transport.send(req);
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    CHECK(resp.status == 0);
+    CHECK(elapsed < std::chrono::seconds(1));
+  }
+
+  // 2. AccountHelper does not record an undelivered state as lastState.
+  {
+    Computer pc;
+    pc.signInElsewhere();
+    Outbox out;
+    out.failEmit.store(true, std::memory_order_release);
+    AccountHelper helper(pc.helperOptions(), out.emit());
+    helper.runOnTaskThread([] {});
+    CHECK(out.all().empty());
+    out.failEmit.store(false, std::memory_order_release);
+    helper.handle({{"type", "reload"}});
+    CHECK(out.waitForState([](const auto& s) { return signedInAs(s, "Ada"); }));
+  }
+
+  // 3. StdoutWriter overflow marks broken and fires onBroken instead of
+  // silently dropping messages.
+#ifndef _WIN32
+  {
+    std::array<int, 2> fds{-1, -1};
+    CHECK(::pipe(fds.data()) == 0);
+    if (fds[0] >= 0) {
+      UniqueFd readEnd(fds[0]);
+      UniqueFd writeEnd(fds[1]);
+      // Pre-fill the OS pipe so the writer thread blocks in poll(POLLOUT).
+      const int wFlags = ::fcntl(writeEnd.get(), F_GETFL);
+      CHECK(wFlags >= 0 && ::fcntl(writeEnd.get(), F_SETFL, addFlag(wFlags, O_NONBLOCK)) == 0);
+      const std::string fill(4096, 'A');
+      while (::write(writeEnd.get(), fill.data(), fill.size()) > 0) {
+      }
+
+      std::atomic<int> brokenCalls{0};
+      StdoutWriter writer(writeEnd.get(), WakePipe::create(), 4, 4096, [&] { ++brokenCalls; });
+      bool sawFalse = false;
+      for (int i = 0; i < 32; ++i) {
+        if (!writer.emit({{"type", "response"}, {"id", i}, {"status", 200}, {"error", ""}})) {
+          sawFalse = true;
+          break;
+        }
+      }
+      CHECK(sawFalse);
+      CHECK(writer.broken());
+      CHECK(brokenCalls.load() == 1);
+      writer.stopAndDrain(std::chrono::milliseconds(200));
+    }
+  }
+#endif
+}
+
+// ASTRA-R3-OTH-30: WakePipe initialization is transactional (closes both fds
+// on fcntl failure) and invalid WakePipes fall back to bounded polling instead
+// of blocking indefinitely in StdoutWriter or readStdinLines.
+void wakePipeTransactionalAndBoundedPollingFallback(TestContext& t) {
+#ifndef _WIN32
+  // 1. Transactional failure closes both fds and returns invalid WakePipe.
+  {
+    int capturedRead = -1;
+    int capturedWrite = -1;
+    int calls = 0;
+    const WakePipe failed = WakePipe::createWithHooks(
+        [&](int* fds) {
+          const int rc = ::pipe(fds);
+          if (rc == 0) {
+            capturedRead = fds[0];
+            capturedWrite = fds[1];
+          }
+          return rc;
+        },
+        [&](int fd, int cmd, int arg) {
+          ++calls;
+          if (cmd == F_SETFL) {
+            errno = EINVAL;
+            return -1;
+          }
+          if (cmd == F_GETFD || cmd == F_GETFL) {
+            return ::fcntl(fd, cmd);
+          }
+          return ::fcntl(fd, cmd, arg);
+        });
+    CHECK(!failed.valid());
+    CHECK(failed.readFd() == -1);
+    CHECK(calls > 0);
+    CHECK(capturedRead >= 0 && ::fcntl(capturedRead, F_GETFD) == -1 && errno == EBADF);
+    CHECK(capturedWrite >= 0 && ::fcntl(capturedWrite, F_GETFD) == -1 && errno == EBADF);
+  }
+
+  // 2. StdoutWriter with an invalid WakePipe still respects stopAndDrain
+  // deadline via bounded polling when output pipe is full.
+  {
+    std::array<int, 2> outFds{-1, -1};
+    CHECK(::pipe(outFds.data()) == 0);
+    if (outFds[0] >= 0) {
+      UniqueFd outRead(outFds[0]);
+      UniqueFd outWrite(outFds[1]);
+      const int wFlags = ::fcntl(outWrite.get(), F_GETFL);
+      CHECK(wFlags >= 0 && ::fcntl(outWrite.get(), F_SETFL, addFlag(wFlags, O_NONBLOCK)) == 0);
+      const std::string fill(4096, 'B');
+      while (::write(outWrite.get(), fill.data(), fill.size()) > 0) {
+      }
+      StdoutWriter writer(outWrite.get(), WakePipe{}, 64, size_t{64} * 1024, [] {});
+      CHECK(writer.emit({{"type", "ready"}, {"protocol", 2}}));
+      std::this_thread::sleep_for(std::chrono::milliseconds(30));
+      const auto start = std::chrono::steady_clock::now();
+      writer.stopAndDrain(std::chrono::milliseconds(80));
+      const auto elapsed = std::chrono::steady_clock::now() - start;
+      CHECK(elapsed < std::chrono::seconds(2));
+    }
+  }
+
+  // 3. readStdinLines with an invalid WakePipe still exits promptly when
+  // writer becomes broken (without stdin EOF).
+  {
+    std::array<int, 2> inFds{-1, -1};
+    std::array<int, 2> outFds{-1, -1};
+    CHECK(::pipe(inFds.data()) == 0 && ::pipe(outFds.data()) == 0);
+    if (inFds[0] >= 0 && outFds[0] >= 0) {
+      UniqueFd inRead(inFds[0]);
+      UniqueFd inWrite(inFds[1]);
+      UniqueFd outRead(outFds[0]);
+      UniqueFd outWrite(outFds[1]);
+      StdoutWriter writer(outWrite.get(), WakePipe{}, 64, size_t{64} * 1024, [] {});
+      // Close read end of stdout so a write breaks stdout.
+      outRead.reset();
+      std::thread breaker([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(40));
+        (void)writer.emit({{"type", "ready"}, {"protocol", 2}});
+      });
+      const auto start = std::chrono::steady_clock::now();
+      const WakePipe invalidWake;
+      readStdinLines([](const std::string&) {}, invalidWake, writer, inRead.get());
+      const auto elapsed = std::chrono::steady_clock::now() - start;
+      breaker.join();
+      CHECK(writer.broken());
+      CHECK(elapsed < std::chrono::seconds(2));
+      writer.stopAndDrain(std::chrono::milliseconds(100));
+    }
+  }
+#else
+  (void)t;
+#endif
+}
+
+// ASTRA-R3-OTH-21: unexpected exceptions inside worker tasks must settle the
+// request cleanly, free its in-flight id, and keep the helper alive.
+void workerExceptionSettlesRequestAndStaysAlive(TestContext& t) {
+  // Thread affinity: thread-safe. `shouldThrow` is an atomic.
+  class ThrowingStore final : public SecretStore {
+  public:
+    explicit ThrowingStore(SecretStore& inner) : inner_(inner) {}
+    bool available() const override { return true; }
+    std::optional<std::string> read(std::string_view s, std::string_view a) override {
+      if (shouldThrow.load(std::memory_order_acquire)) {
+        throw std::runtime_error("injected store failure");
+      }
+      return inner_.read(s, a);
+    }
+    SecretReadResult readResult(std::string_view s, std::string_view a) override {
+      if (shouldThrow.load(std::memory_order_acquire)) {
+        throw std::runtime_error("injected store failure");
+      }
+      return inner_.readResult(s, a);
+    }
+    bool write(std::string_view s, std::string_view a, std::string_view v) override { return inner_.write(s, a, v); }
+    void remove(std::string_view s, std::string_view a) override { inner_.remove(s, a); }
+    std::atomic<bool> shouldThrow{false};
+
+  private:
+    SecretStore& inner_;
+  };
+
+  Computer pc;
+  pc.signInElsewhere();
+  ThrowingStore store(pc.keychain);
+  Outbox out;
+  HelperOptions opts = pc.helperOptions();
+  opts.store = &store;
+  AccountHelper helper(std::move(opts), out.emit());
+  CHECK(out.waitForState([](const auto& s) { return signedInAs(s, "Ada"); }));
+
+  // Force the socketToken worker to throw during session lookup/refresh.
+  store.shouldThrow.store(true, std::memory_order_release);
+  helper.handle({{"type", "reload"}});
+  helper.runOnTaskThread([] {});
+  helper.handle({{"type", "socketToken"}, {"id", 55}});
+  const nlohmann::json failed =
+      out.waitFor([](const auto& m) { return m["type"] == "socketTokenResult" && m["id"] == 55; });
+  CHECK(field(failed, "error") == "OFFLINE");
+
+  // Worker pool is still alive and id 55 is free for reuse.
+  store.shouldThrow.store(false, std::memory_order_release);
+  helper.handle({{"type", "socketToken"}, {"id", 55}});
+  const nlohmann::json recovered =
+      out.waitFor([](const auto& m) { return m["type"] == "socketTokenResult" && m["id"] == 55 && m.contains("token"); });
+  CHECK(field(recovered, "token") == pc.record().accessToken);
+}
+
+// Rule 16 lock hierarchy verification under TSan: concurrent send(), cancel(),
+// deliver(), and close() never nest PendingRequest::mutex with
+// PipeTransport::mutex_.
+void pipeTransportConcurrentCancelDeliverCloseStress(TestContext& t) {
+  for (int round = 0; round < 10; ++round) {
+    std::mutex sentMutex;
+    std::vector<uint64_t> sentIds;
+    PipeTransport transport([&](const nlohmann::json& message) {
+      if (message["type"] == "http") {
+        const std::lock_guard lock(sentMutex);
+        sentIds.push_back(message["id"].get<uint64_t>());
+      }
+      return true;
+    });
+    std::vector<std::shared_ptr<RequestCancel>> cancels;
+    std::vector<std::thread> senders;
+    for (int i = 0; i < 8; ++i) {
+      auto c = std::make_shared<RequestCancel>();
+      if (i % 3 == 0) {
+        c->cancel();
+      }
+      cancels.push_back(c);
+      senders.emplace_back([&, c] {
+        HttpRequest req;
+        req.method = "GET";
+        req.url = kServer + "/stress";
+        req.requiredOrigin = kServer;
+        req.timeout = std::chrono::milliseconds(500);
+        req.cancel = c;
+        (void)transport.send(req);
+      });
+    }
+    std::thread driver([&] {
+      for (int step = 0; step < 20; ++step) {
+        std::vector<uint64_t> ids;
+        {
+          const std::lock_guard lock(sentMutex);
+          ids = sentIds;
+        }
+        for (const uint64_t id : ids) {
+          if (id % 2 == 0) {
+            transport.deliver(id, {200, "ok"});
+          }
+        }
+        for (size_t i = 0; i < cancels.size(); ++i) {
+          if (i % 2 == 1) {
+            cancels[i]->cancel();
+          }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+      }
+      transport.close();
+    });
+    for (auto& s : senders) {
+      s.join();
+    }
+    driver.join();
+  }
+  CHECK(true);
+}
+
 } // namespace
 
 int main() {
+#ifndef _WIN32
+  std::signal(SIGPIPE, SIG_IGN);
+#endif
   return runTests({
       {"signInElsewhereThenSignOutHere", signInElsewhereThenSignOutHere},
       {"signOutElsewhereShowsHere", signOutElsewhereShowsHere},
@@ -1246,5 +1633,11 @@ int main() {
       {"requestCancelAndShutdownUnblockWhileAccountLockHeld", requestCancelAndShutdownUnblockWhileAccountLockHeld},
       {"transferDoesNotStarveSocketToken", transferDoesNotStarveSocketToken},
       {"removedAccountsArePrunedFromSessionCache", removedAccountsArePrunedFromSessionCache},
+      {"shutdownDuringAccountsIndexUpsertDoesNotPersistSignedIn",
+       shutdownDuringAccountsIndexUpsertDoesNotPersistSignedIn},
+      {"stdoutOverflowAndEmitFailureDoNotSilentlyDrop", stdoutOverflowAndEmitFailureDoNotSilentlyDrop},
+      {"wakePipeTransactionalAndBoundedPollingFallback", wakePipeTransactionalAndBoundedPollingFallback},
+      {"workerExceptionSettlesRequestAndStaysAlive", workerExceptionSettlesRequestAndStaysAlive},
+      {"pipeTransportConcurrentCancelDeliverCloseStress", pipeTransportConcurrentCancelDeliverCloseStress},
   });
 }

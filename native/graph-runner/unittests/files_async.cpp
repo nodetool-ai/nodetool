@@ -1506,20 +1506,25 @@ void atomicWriteSecurityAndPermissions(Suite& t) {
     writeText(probeB, "root-b");
     dyn->replace({extraDir.path("rootA")});
 
-    std::mutex mu;
-    std::condition_variable cv;
-    bool paused = false;
-    bool resumed = false;
-    std::atomic<int> hookHits{0};
+    // Thread affinity: thread-safe gate shared between the test thread and the
+    // I/O lane hook; synchronized by `mu`/`cv` and atomic `hookHits`.
+    struct WritePauseGate {
+      std::mutex mu;
+      std::condition_variable cv;
+      bool paused = false;
+      bool resumed = false;
+      std::atomic<int> hookHits{0};
+    };
+    auto gate = std::make_shared<WritePauseGate>();
 
     gr::host::FileJobHooks hooks;
-    hooks.at = [&](std::string_view point, uint64_t) {
+    hooks.at = [gate](std::string_view point, uint64_t) {
       if (point == "write:resolved") {
-        ++hookHits;
-        std::unique_lock lock(mu);
-        paused = true;
-        cv.notify_all();
-        cv.wait(lock, [&] { return resumed; });
+        ++gate->hookHits;
+        std::unique_lock lock(gate->mu);
+        gate->paused = true;
+        gate->cv.notify_all();
+        gate->cv.wait(lock, [&] { return gate->resumed; });
       }
     };
     Host h(std::move(hooks), dyn);
@@ -1528,8 +1533,8 @@ void atomicWriteSecurityAndPermissions(Suite& t) {
       h.eval("track('dynWrite', () => f.writeFileAsync(" + Host::quote(targetA) +
              ", enc('safe-after-refresh'), false, false));");
       {
-        std::unique_lock lock(mu);
-        CHECK(cv.wait_for(lock, std::chrono::seconds(10), [&] { return paused; }));
+        std::unique_lock lock(gate->mu);
+        CHECK(gate->cv.wait_for(lock, std::chrono::seconds(10), [&] { return gate->paused; }));
       }
       // Replace dynamic roots and run real host operations that force
       // RootCache::current() to observe the new generation and drop its own
@@ -1543,17 +1548,17 @@ void atomicWriteSecurityAndPermissions(Suite& t) {
       CHECK(step5::contains(deniedA, "EACCES"));
 
       {
-        std::lock_guard lock(mu);
-        resumed = true;
+        std::lock_guard lock(gate->mu);
+        gate->resumed = true;
       }
-      cv.notify_all();
+      gate->cv.notify_all();
 
       run.runUntil([&] { return h.settled({"dynWrite"}); });
       CHECK(h.result("dynWrite") == "ok:undefined");
       run.end();
       CHECK(run.tracker().waitIdle(Clock::now() + std::chrono::seconds(10)));
     }
-    CHECK(hookHits.load() == 1);
+    CHECK(gate->hookHits.load() == 1);
     CHECK(readText(targetA) == "safe-after-refresh");
     CHECK(temporaries(extraDir.path("rootA")) == 0);
   }

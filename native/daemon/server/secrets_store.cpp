@@ -144,7 +144,6 @@ struct SecretStore::State {
     std::map<std::string, secrets::DerivedKey> derived;      // by user id
     std::vector<sqlite3*> connections;                       // for sqlite3_interrupt, each owned by its thread
 
-    std::vector<std::jthread> workers;  // started by open, joined by shutdown or the destructor
     std::jthread loader;                // started by the first loadKey, under mutex
 
     // The key of `userId`, or the refusal for a job that needs it.
@@ -314,9 +313,12 @@ Result<std::unique_ptr<SecretStore>> SecretStore::open(SecretStoreOptions option
     auto state = std::make_shared<State>(std::move(options));
     std::vector<std::jthread> workers;
     workers.reserve(connections.size());
-    // Declared after `workers` so if spawning a worker throws, unwinding signals
-    // `stopping` and wakes already-started workers BEFORE `workers` joins them.
+    // Declared after `workers` so if spawning a worker or allocating SecretStore throws,
+    // unwinding signals `stopping` and wakes already-started workers BEFORE local `workers`
+    // joins them on the opening thread (ASTRA-R3-CORE-17).
+    // Thread affinity: opening thread only; signals worker threads via State::mutex and wake.
     struct StartGuard {
+        // Shared with spawned worker threads so unwind can signal stopping before joining them (Rule 1).
         std::shared_ptr<State> st;
         bool armed = true;
         StartGuard(std::shared_ptr<State> s, bool a) : st(std::move(s)), armed(a) {}
@@ -352,11 +354,16 @@ Result<std::unique_ptr<SecretStore>> SecretStore::open(SecretStoreOptions option
             throw;
         }
     }
-    {
-        const std::lock_guard lock(state->mutex);
-        state->workers = std::move(workers);
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
+    if (state->options.onBeforeCommitOpenForTest) {
+        state->options.onBeforeCommitOpenForTest();
     }
-    auto store = std::make_unique<SecretStore>(state);
+#endif
+    // Allocate the owner BEFORE moving `workers` out of the local vector so any allocation
+    // failure unwinds through `startGuard` and joins every worker strictly on this thread
+    // (ASTRA-R3-CORE-17). Worker threads never own `m_workers`.
+    auto store = std::make_unique<SecretStore>(std::move(state));
+    store->m_workers = std::move(workers);
     startGuard.armed = false;
     return store;
 }
@@ -470,9 +477,9 @@ ShutdownStatus SecretStore::shutdown(std::chrono::steady_clock::time_point deadl
     const auto ended = [&] { return m_state->running == 0; };
     if (deadline == std::chrono::steady_clock::time_point::max()) m_state->exited.wait(lock, ended);
     else if (!m_state->exited.wait_until(lock, deadline, ended)) return ShutdownStatus::TimedOut;
-    std::vector<std::jthread> workers = std::move(m_state->workers);
+    std::vector<std::jthread> workers = std::move(m_workers);
     std::jthread loader = std::move(m_state->loader);
-    m_state->workers.clear();
+    m_workers.clear();
     lock.unlock();
     // Every thread has left its loop: the joins return at once.
     workers.clear();

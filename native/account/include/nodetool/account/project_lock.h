@@ -14,12 +14,15 @@
 // because the two apps are separate processes.
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -94,21 +97,27 @@ ProjectLockResult takeOverProjectLock(const std::filesystem::path& projectFolder
 // over in the meantime stays.
 void releaseProjectLock(const std::filesystem::path& projectFolder, const ProjectLockHolder& self);
 
+// Default time acquire/release waits for `.nodetool/open.lock.guard`.
+inline constexpr std::chrono::milliseconds kDefaultProjectLockGuardTimeout{5000};
+
 // The project locks of one process, counted per folder and project, so two
 // windows of one app on one project remove the file only when the last one
 // lets go. Each app keeps one, owned by its main window or main(), and every
 // window borrows it.
 //
-// Thread affinity: thread-safe. `mutex_` guards `counts_`.
+// Thread affinity: thread-safe. `mutex_` guards `counts_`,
+// `pendingDiskRelease_`, and `keyEntries_`.
 //
 // Ownership: the object owns no file handle. Its destructor releases every
-// lock it still counts.
+// lock it still counts or has pending disk cleanup for.
 class ProjectLocks {
 public:
   explicit ProjectLocks(std::string app);
   // Test seam: `process` stands in for this process (its project id is
-  // ignored), and `startTimeOf` for the process table.
-  ProjectLocks(ProjectLockHolder process, ProcessStartTime startTimeOf);
+  // ignored), `startTimeOf` stands in for the process table, and
+  // `guardTimeout` bounds `.nodetool/open.lock.guard` waits.
+  ProjectLocks(ProjectLockHolder process, ProcessStartTime startTimeOf,
+               std::chrono::milliseconds guardTimeout = kDefaultProjectLockGuardTimeout);
   ~ProjectLocks();
   ProjectLocks(const ProjectLocks&) = delete;
   ProjectLocks& operator=(const ProjectLocks&) = delete;
@@ -125,9 +134,12 @@ public:
 
 private:
   using Key = std::pair<std::string, std::string>;
-  // Shared between `keyEntries_` and callers executing disk lock operations
-  // on a single key after releasing `mutex_`, so unrelated project folders do
-  // not serialize on each other and the per-key mutex outlives unlock/erase.
+  // Per-key serialization slot.
+  //
+  // Thread affinity: guarded by ProjectLocks::mutex_. `mutex` is shared
+  // between `keyEntries_` and callers executing disk lock operations on a
+  // single key after releasing `mutex_`, so unrelated project folders do not
+  // serialize on each other and the per-key mutex outlives unlock/erase.
   struct KeyEntry {
     std::shared_ptr<std::mutex> mutex;
     size_t active = 0;
@@ -138,8 +150,13 @@ private:
 
   const ProcessStartTime startTimeOf_;
   const ProjectLockHolder process_;
+  const std::chrono::milliseconds guardTimeout_;
   std::mutex mutex_;
   std::map<Key, int> counts_;
+  // Keys whose final logical reference was released while the on-disk lock
+  // removal failed; tracked separately from `counts_` so a later acquire
+  // never creates a phantom reference and destructor/retry still cleans disk.
+  std::set<Key> pendingDiskRelease_;
   std::map<Key, KeyEntry> keyEntries_;
 };
 

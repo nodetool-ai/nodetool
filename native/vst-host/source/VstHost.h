@@ -7,8 +7,10 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -18,6 +20,72 @@
 
 namespace vsthost {
 
+inline constexpr double kMinOfflineSampleRate = 8000.0;
+inline constexpr double kMaxOfflineSampleRate = 384000.0;
+inline constexpr juce::int64 kMaxOfflineDurationSeconds = juce::int64{60} * juce::int64{30};  // 30 minutes
+inline constexpr juce::int64 kMaxOfflineFramesUpperBound =
+    static_cast<juce::int64>(kMaxOfflineSampleRate) * kMaxOfflineDurationSeconds;
+
+// Validates sampleRate, frame count, 30-minute duration ceiling, and required stereo float32
+// byte count without overflow. Shared between RPC entry points, readPlanarF32, render, and process.
+bool validateOfflineAudioParams(double sampleRate, juce::int64 frames, const char* kindLabel,
+                                juce::int64& expectedStereoBytesOut, juce::String& error);
+
+// Cooperative cancellation token with optional JUCE MessageManager::Lock abort hooks so
+// background render/process workers blocked waiting for the message thread wake immediately
+// during Host::shutdown() without deadlocking.
+// Thread affinity: thread-safe; `cancelled_` is atomic and `waitersMutex_` guards `mmLockWaiters_`.
+class CancellationContext {
+public:
+    CancellationContext() = default;
+    ~CancellationContext() = default;
+    CancellationContext(const CancellationContext&) = delete;
+    CancellationContext& operator=(const CancellationContext&) = delete;
+
+    void cancel() noexcept {
+        std::vector<std::weak_ptr<juce::MessageManager::Lock>> toAbort;
+        {
+            std::lock_guard<std::mutex> lock(waitersMutex_);
+            cancelled_.store(true, std::memory_order_release);
+            toAbort.swap(mmLockWaiters_);
+        }
+        for (const auto& weakLock : toAbort) {
+            if (auto lk = weakLock.lock()) {
+                lk->abort();
+            }
+        }
+    }
+
+    [[nodiscard]] bool isCancelled() const noexcept {
+        return cancelled_.load(std::memory_order_acquire);
+    }
+
+    [[nodiscard]] const std::atomic<bool>& flag() const noexcept { return cancelled_; }
+
+    bool registerMessageLockWaiter(const std::shared_ptr<juce::MessageManager::Lock>& waiter) {
+        std::lock_guard<std::mutex> lock(waitersMutex_);
+        if (cancelled_.load(std::memory_order_acquire)) {
+            return false;
+        }
+        mmLockWaiters_.push_back(waiter);
+        return true;
+    }
+
+    void pruneMessageLockWaiters() {
+        std::lock_guard<std::mutex> lock(waitersMutex_);
+        mmLockWaiters_.erase(
+            std::remove_if(mmLockWaiters_.begin(), mmLockWaiters_.end(),
+                           [](const std::weak_ptr<juce::MessageManager::Lock>& w) { return w.expired(); }),
+            mmLockWaiters_.end());
+    }
+
+private:
+    std::atomic<bool> cancelled_{false};
+    std::mutex waitersMutex_;
+    std::vector<std::weak_ptr<juce::MessageManager::Lock>> mmLockWaiters_;
+};
+
+// Value type describing a discovered plug-in; produced on a scanner thread and immutable after return.
 struct PluginInfo {
     juce::String uid;       // PluginDescription::createIdentifierString()
     juce::String name, vendor, version, path;
@@ -25,6 +93,7 @@ struct PluginInfo {
     juce::String format = "vst3";
 };
 
+// Value type describing one MIDI note event; copied into render and recording tasks.
 struct NoteEvent {
     int pitch = 60;
     int velocity = 100;      // 1..127
@@ -33,6 +102,7 @@ struct NoteEvent {
 };
 
 // One VST3 note expression value, decoded from a kShmStatusNoteExpression event.
+// Thread affinity: stack-local value type on the live audio thread.
 // `typeId` is the Steinberg::Vst::NoteExpressionTypeIDs value (volume 0, pan 1,
 // tuning 2, brightness 5) and `value` the normalized 0..1 plain value.
 struct NoteExpressionValue {
@@ -126,11 +196,73 @@ struct LiveRenderState {
 // - render(), process(), processLiveBlock(): worker / real-time live audio threads.
 //   processLiveBlock() uses try_to_lock on `lock` so state save/load never stalls live audio;
 //   when contended it smoothly fades out/in instead of blocking.
-// - load(), getState(), tryGetState(), setState(), prepareLive(), preset/parameter/editor calls:
-//   message/control thread. `lock` guards exclusive plug-in access; `stateMutex_` guards
-//   base64 state strings outside `lock` (lock order when nested: `lock` then `stateMutex_`).
+// - load(), getState(), tryGetState(), setState(), prepareLive(), acquireLiveLease(),
+//   acquireRecordingLease(), processRecordingBlock(), preset/parameter/editor calls:
+//   message/control thread. `lock` guards exclusive plug-in access, `mode_`, and `paramIndex_`;
+//   `stateMutex_` guards base64 state strings outside `lock` (lock order when nested: `lock` then `stateMutex_`).
 class Instance {
 public:
+    enum class OperatingMode : std::uint8_t {
+        Idle = 0,
+        LiveReserved = 1,
+        RecordingActive = 2,
+    };
+
+    // Move-only RAII reservation of OperatingMode::LiveReserved across openLive setup
+    // (prepareLive -> MappedShm -> socket connect -> LiveSession lifetime).
+    // Thread affinity: created, moved, and released on the JUCE message thread.
+    class LiveModeLease {
+    public:
+        LiveModeLease() = default;
+        ~LiveModeLease() { release(); }
+        LiveModeLease(const LiveModeLease&) = delete;
+        LiveModeLease& operator=(const LiveModeLease&) = delete;
+        LiveModeLease(LiveModeLease&& other) noexcept : inst_(std::move(other.inst_)) {}
+        LiveModeLease& operator=(LiveModeLease&& other) noexcept {
+            if (this != &other) {
+                release();
+                inst_ = std::move(other.inst_);
+            }
+            return *this;
+        }
+        [[nodiscard]] bool active() const noexcept { return static_cast<bool>(inst_); }
+        void release() noexcept;
+
+    private:
+        friend class Instance;
+        explicit LiveModeLease(std::shared_ptr<Instance> inst) noexcept : inst_(std::move(inst)) {}
+        // Shared with Host::instances_ and LiveSession so lease release cannot dangle if
+        // the instance is disposed or unwound before the lease is destroyed (Rule 1).
+        std::shared_ptr<Instance> inst_;
+    };
+
+    // Move-only RAII reservation of OperatingMode::RecordingActive across multi-tick editor recordings.
+    // Thread affinity: created, moved, and released on the JUCE message thread.
+    class RecordingModeLease {
+    public:
+        RecordingModeLease() = default;
+        ~RecordingModeLease() { release(); }
+        RecordingModeLease(const RecordingModeLease&) = delete;
+        RecordingModeLease& operator=(const RecordingModeLease&) = delete;
+        RecordingModeLease(RecordingModeLease&& other) noexcept : inst_(std::move(other.inst_)) {}
+        RecordingModeLease& operator=(RecordingModeLease&& other) noexcept {
+            if (this != &other) {
+                release();
+                inst_ = std::move(other.inst_);
+            }
+            return *this;
+        }
+        [[nodiscard]] bool active() const noexcept { return static_cast<bool>(inst_); }
+        void release() noexcept;
+
+    private:
+        friend class Instance;
+        explicit RecordingModeLease(std::shared_ptr<Instance> inst) noexcept : inst_(std::move(inst)) {}
+        // Shared with Host::instances_ and Host::Recording so lease release cannot dangle
+        // across disposal or cancellation (Rule 1).
+        std::shared_ptr<Instance> inst_;
+    };
+
     Instance() = default;
     ~Instance();
     Instance(const Instance&) = delete;
@@ -144,6 +276,9 @@ public:
     // Test seam: optional deterministic checkpoint invoked in getState()/tryGetState()
     // after snapshot unlock (`lock` released) and before publishing `appliedState_`.
     void setGetStatePublishHookForTest(std::function<void()> hook);
+    // Test seam: optional deterministic checkpoint invoked in renderWithState()/processWithState()
+    // after decodeStateForApply() finishes and before acquiring `lock`.
+    void setPreApplyLockHookForTest(std::function<void()> hook);
     const juce::String& path() const { return path_; }
     const juce::String& uid() const { return uid_; }
     bool isInstrument() const { return isInstrument_; }
@@ -160,6 +295,21 @@ public:
     // by default (`includeMidiCc == false`) while preserving each parameter's real host index.
     juce::var getParameters(bool includeMidiCc = false);
     bool setParameters(const juce::var& changes, juce::String& error);
+
+    // Compound snapshot operations: optional initial state restoration, mutation, parameter/preset
+    // enumeration, and raw state capture execute under one `lock` acquisition so concurrent workers
+    // cannot tear values against serialized state (ASTRA-R3-OTH-23). Base64 and JSON build run off-lock.
+    bool listPresetsWithState(bool applyState, const juce::String& state,
+                              juce::var& outBody, juce::String& error);
+    bool selectPresetAndCapture(bool applyState, const juce::String& state,
+                                const juce::var& index, const juce::String& name,
+                                juce::var& outBody, juce::String& error);
+    bool getParametersWithState(bool applyState, const juce::String& state, bool includeMidiCc,
+                                juce::var& outBody, juce::String& error);
+    bool setParametersAndCapture(bool applyState, const juce::String& state,
+                                 const juce::var& changes, bool includeParameters, bool includeMidiCc,
+                                 juce::var& outBody, juce::String& error);
+
     // Applies base64 state unless it is what the instance already holds. Empty
     // state restores the sound the plug-in loaded with, so one instance can
     // render a track with saved state and then a track without.
@@ -169,14 +319,30 @@ public:
     // through Instance::prepare(), keeping cached preparation state in sync.
     bool prepareOffline(double sampleRate, int blockSize, juce::String& error);
 
-    // Marks whether a LiveSession currently owns real-time processing on this instance.
-    // While active, offline render/process/prepareOffline calls are rejected so live
-    // preparation state (`preparedNonRealtime_`) cannot be corrupted.
-    void setLiveSessionActive(bool active) noexcept {
-        liveSessionActive_.store(active, std::memory_order_release);
+    // Atomically checks OperatingMode::Idle, prepares live processing, and reserves LiveReserved
+    // under `lock` until `outLease` is released or destroyed (ASTRA-R3-OTH-24 / OTH-25).
+    static bool acquireLiveLease(std::shared_ptr<Instance> inst, double sampleRate, int maxBlockFrames,
+                                 LiveModeLease& outLease, juce::String& error);
+
+    // Atomically checks OperatingMode::Idle, prepares offline processing, and reserves RecordingActive
+    // under `lock` until `outLease` is released or destroyed (ASTRA-R3-OTH-25).
+    static bool acquireRecordingLease(std::shared_ptr<Instance> inst, double sampleRate, int blockSize,
+                                      RecordingModeLease& outLease, juce::String& error);
+
+    // Runs one offline editor-recording audio block under `lock`, verifying RecordingActive mode
+    // and prepared non-realtime block/channel bounds before invoking the plug-in.
+    bool processRecordingBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, juce::String& error);
+
+    // Test/legacy convenience toggling OperatingMode between LiveReserved and Idle under `lock`.
+    void setLiveSessionActive(bool active) noexcept;
+    [[nodiscard]] OperatingMode operatingMode() const noexcept {
+        return modeAtomic_.load(std::memory_order_acquire);
     }
     [[nodiscard]] bool isLiveSessionActive() const noexcept {
-        return liveSessionActive_.load(std::memory_order_acquire);
+        return operatingMode() == OperatingMode::LiveReserved;
+    }
+    [[nodiscard]] bool isRecordingActive() const noexcept {
+        return operatingMode() == OperatingMode::RecordingActive;
     }
 
     // Renders `frames` frames of stereo at `sampleRate`. The plug-in is reset
@@ -193,14 +359,36 @@ public:
                  juce::AudioBuffer<float>& out, juce::String& error,
                  const std::atomic<bool>* cancel = nullptr);
 
-    // Decodes `base64` outside `lock` into a prepared buffer for serialized offline apply.
+    // Prepared base64 state decoded outside `Instance::lock` for serialized apply.
+    // Thread affinity: value type owned by a single caller thread (worker or message thread);
+    // never accessed concurrently across threads.
     struct DecodedState {
         juce::String target;
         juce::MemoryBlock bytes;
-        bool alreadyApplied = false;
+        bool hasDecodedBytes = false;
+        bool isEmptyTarget = false;
     };
-    bool decodeStateForApply(const juce::String& base64, DecodedState& decoded, juce::String& error) const;
-    bool applyDecodedStateLocked(const DecodedState& decoded, juce::String& error);
+    bool decodeStateForApply(const juce::String& base64, DecodedState& decoded, juce::String& error,
+                             bool forceDecode = false) const;
+    bool applyDecodedStateLocked(DecodedState& decoded, juce::String& error);
+    // Revalidates target against `appliedState_` while holding `guard`; if another request
+    // mutated state since off-lock preparation, unlocks `guard` to decode off-lock, re-locks,
+    // re-checks cancellation and operating mode, and applies atomically (ASTRA-R3-OTH-22).
+    bool applyStateUnderLockWithRetry(const juce::String& base64, DecodedState& decoded,
+                                      std::unique_lock<std::recursive_mutex>& guard,
+                                      bool rejectBusyMode, const char* opName,
+                                      juce::String& error,
+                                      const std::atomic<bool>* cancel = nullptr);
+    // Acquires setup locks in strict global order (MessageManager::Lock -> Instance::lock when
+    // off the message thread on an external VST3/AU plug-in), applies optional state, prepares
+    // offline processing, and releases MessageManager::Lock while keeping `guard` locked.
+    bool acquireAndPrepareOfflineLocked(bool applyState, const juce::String& state, DecodedState& decoded,
+                                        double sampleRate, const char* opName,
+                                        std::unique_lock<std::recursive_mutex>& guard,
+                                        juce::String& error,
+                                        const std::atomic<bool>* cancel = nullptr,
+                                        CancellationContext* cancelCtx = nullptr);
+    void invokePreApplyLockHookForTest() const;
 
     // Prepares the plug-in for real-time shared-memory streaming at `sampleRate`.
     bool prepareLive(double sampleRate, int maxBlockFrames, juce::String& error);
@@ -262,6 +450,8 @@ private:
     }
 
     // Owned by Instance; attached to plugin_ in load() and detached before plugin_ destruction.
+    // Thread affinity: callbacks may fire from any plug-in audio or message thread; updates
+    // only lock-free atomics (packedLatency_, paramIndexDirty_, notification flags).
     struct PluginListener final : juce::AudioProcessorListener {
         explicit PluginListener(Instance& owner) : owner_(owner) {}
         void audioProcessorParameterChanged(juce::AudioProcessor* processor, int parameterIndex, float newValue) override;
@@ -271,12 +461,16 @@ private:
 
     // Owned by Instance; polls lock-free atomic latency state on the JUCE message thread
     // so audio and listener threads never post OS messages, allocate, or acquire locks.
+    // Thread affinity: JUCE message thread only.
     struct LatencyPoller final : juce::Timer {
         explicit LatencyPoller(Instance& owner) : owner_(owner) {}
         void timerCallback() override;
         Instance& owner_;
     };
 
+    // Cached parameter metadata entry borrowing a non-owning pointer from plugin_->getParameters().
+    // Thread affinity: guarded exclusively by Instance::lock; cleared before plugin_ reset/replacement
+    // and rebuilt whenever paramIndexDirty_ is set or parameter count changes.
     struct IndexedParameter {
         juce::AudioProcessorParameter* param = nullptr;
         int index = 0;
@@ -284,29 +478,45 @@ private:
         bool syntheticMidiCc = false;
     };
 
+    void releaseLiveReservation() noexcept;
+    void releaseRecordingReservation() noexcept;
+    bool checkOfflineModeAllowedLocked(const char* opName, juce::String& error) const;
     std::uint64_t recordLatencyUpdate(int newLatency, bool forceNotify) noexcept;
     void deliverLatencyNotification();
     void prepare(double sampleRate, bool nonRealtime = true, int blockSize = block_);
+    void clearParameterIndexLocked() noexcept;
+    void ensureParameterIndexLocked();
     void rebuildParameterIndexLocked();
+    juce::String encodeAndPublishState(const juce::MemoryBlock& mb, std::uint64_t capturedVersion);
 
     juce::AudioPluginFormatManager formats_;
     std::unique_ptr<juce::AudioPluginInstance> plugin_;
     std::atomic<bool> pluginLoaded_{false};
-    std::atomic<bool> liveSessionActive_{false};
-    // Guarded by `lock`: pre-indexed parameter table and O(1) id lookup rebuilt on load().
+    // Authoritative operating mode guarded by `lock`; mirrored in `modeAtomic_` for lock-free reads.
+    OperatingMode mode_ = OperatingMode::Idle;
+    std::atomic<OperatingMode> modeAtomic_{OperatingMode::Idle};
+    // Guarded by `lock`: pre-indexed parameter table and O(1) id lookup rebuilt on load()
+    // and whenever PluginListener marks `paramIndexDirty_` (ASTRA-R3-OTH-28).
     std::vector<IndexedParameter> paramIndex_;
     std::unordered_map<std::string, std::size_t> paramById_;
+    int paramCountCached_ = 0;
+    std::atomic<bool> paramIndexDirty_{false};
     PluginListener listener_{*this};
     LatencyPoller poller_{*this};
     juce::String path_, uid_;
-    // Guards appliedState_, defaultState_, stateVersion_, and getStatePublishHook_ so Base64
+    // Guards appliedState_, defaultState_, stateVersion_, and test hooks so Base64
     // encode/decode never holds `lock`. Lock order when nested: always `lock` then `stateMutex_`.
     mutable std::mutex stateMutex_;
     juce::String appliedState_, defaultState_;
     std::uint64_t stateVersion_ = 0;
     std::atomic<bool> hasGetStatePublishHook_{false};
     std::function<void()> getStatePublishHook_;
+    std::atomic<bool> hasPreApplyLockHook_{false};
+    std::function<void()> preApplyLockHook_;
     bool isInstrument_ = false;
+    // True for real external plug-ins loaded via load() whose JUCE VST3/AU state/prepare calls
+    // acquire MessageManagerLock; false for in-process C++ test fixtures in loadPluginForTest().
+    bool requiresMessageManagerForSetup_ = false;
     std::atomic<int> preparedChannels_{2};
     // Fallback live render state used only by processLiveBlock() when no external LiveRenderState is passed.
     // Never touched by prepareLive() or the message thread.
@@ -330,6 +540,8 @@ private:
                   "64-bit packed latency atomic must be lock-free");
     static_assert(std::atomic<bool>::is_always_lock_free,
                   "latency notification pending flag must be lock-free");
+    static_assert(std::atomic<OperatingMode>::is_always_lock_free,
+                  "operating mode atomic must be lock-free");
 };
 
 // Apply the requested state and render as one serialized operation.
@@ -337,17 +549,21 @@ private:
 bool renderWithState(Instance& inst, bool applyState, const juce::String& state,
                      double sampleRate, juce::int64 frames, const std::vector<NoteEvent>& events,
                      juce::AudioBuffer<float>& out, juce::String& error,
-                     const std::atomic<bool>* cancel = nullptr);
+                     const std::atomic<bool>* cancel = nullptr,
+                     CancellationContext* cancelCtx = nullptr);
 
 // Apply the requested state and process stereo audio as one serialized operation.
 // Base64 state decoding occurs before acquiring `inst.lock`.
 bool processWithState(Instance& inst, bool applyState, const juce::String& state,
                       double sampleRate, const juce::AudioBuffer<float>& input,
                       juce::AudioBuffer<float>& out, juce::String& error,
-                      const std::atomic<bool>* cancel = nullptr);
+                      const std::atomic<bool>* cancel = nullptr,
+                      CancellationContext* cancelCtx = nullptr);
 
 // Planar float32 little-endian: every left frame, then every right frame.
 bool writePlanarF32(const juce::AudioBuffer<float>& buffer, const juce::File& file);
 bool readPlanarF32(const juce::File& file, juce::AudioBuffer<float>& buffer, juce::int64 frames);
+bool readPlanarF32Validated(const juce::File& file, juce::AudioBuffer<float>& buffer,
+                            double sampleRate, juce::int64 frames, juce::String& error);
 
 } // namespace vsthost

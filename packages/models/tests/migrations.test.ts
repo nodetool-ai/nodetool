@@ -12,6 +12,8 @@ import {
   MIGRATION_LOCK_TABLE,
   detectDatabaseState,
   MigrationError,
+  ChecksumError,
+  LockError,
   BaselineError,
   RollbackError,
   migrations
@@ -21,10 +23,7 @@ import {
   getTableColumns,
   applySqliteBaseline
 } from "../src/migrations/sqlite-baseline.js";
-import type {
-  MigrationDef,
-  MigrationDBAdapter
-} from "../src/migrations/index.js";
+import type { MigrationDef } from "../src/migrations/index.js";
 
 function createInMemoryAdapter(): SQLiteMigrationAdapter {
   const db = new DatabaseSync(":memory:");
@@ -846,5 +845,505 @@ describe("SQLite atomic migration transactions, idempotent rebuilds, and fast pa
     expect(Object.keys(TABLE_COLUMNS).sort()).toEqual(
       Object.keys(getTableColumns()).sort()
     );
+  });
+
+  it("preserves caller transaction depth across full MigrationRunner execution on success and failure (ASTRA-R3-OTH-1)", async () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      db.exec("CREATE TABLE caller_notes (id TEXT PRIMARY KEY, body TEXT)");
+      const adapter = new SQLiteMigrationAdapter(db);
+
+      // 1. Success path: complete MigrationRunner.migrate() inside caller tx,
+      // then caller rolls back and unrelated caller writes must disappear too.
+      await adapter.beginTransaction();
+      await adapter.execute(
+        "INSERT INTO caller_notes (id, body) VALUES (?, ?)",
+        ["n1", "must-rollback-on-success"]
+      );
+      const runner = new MigrationRunner(adapter, testMigrations);
+      const applied = await runner.migrate();
+      expect(applied).toEqual(["001", "002", "003"]);
+      expect(db.isTransaction).toBe(true);
+
+      await adapter.rollback();
+      expect(db.isTransaction).toBe(false);
+      expect(
+        db.prepare("SELECT * FROM caller_notes").all()
+      ).toEqual([]);
+      expect(await adapter.tableExists("users")).toBe(false);
+
+      // 2. Failure path: a migration fails after acquireLock(); releaseLock()
+      // must also stay balanced so caller can roll back its earlier writes.
+      await adapter.beginTransaction();
+      await adapter.execute(
+        "INSERT INTO caller_notes (id, body) VALUES (?, ?)",
+        ["n2", "must-rollback-on-failure"]
+      );
+      const failingChain: MigrationDef[] = [
+        testMigrations[0]!,
+        {
+          version: "002",
+          name: "always_fail",
+          createsTables: [],
+          modifiesTables: [],
+          async up() {
+            throw new Error("boom");
+          },
+          async down() {}
+        }
+      ];
+      await expect(
+        new MigrationRunner(adapter, failingChain).migrate()
+      ).rejects.toThrow(MigrationError);
+      expect(db.isTransaction).toBe(true);
+
+      await adapter.rollback();
+      expect(db.isTransaction).toBe(false);
+      expect(db.prepare("SELECT * FROM caller_notes").all()).toEqual([]);
+      expect(await adapter.tableExists("users")).toBe(false);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("never replays OR ROLLBACK failures in autocommit and rejects lost transactions before recording migrations (ASTRA-R3-OTH-2)", async () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      db.exec("PRAGMA foreign_keys = ON");
+      db.exec("CREATE TABLE uniq_items (id TEXT PRIMARY KEY, label TEXT)");
+      const adapter = new SQLiteMigrationAdapter(db);
+
+      // Case 1: unswallowed INSERT OR ROLLBACK fails and rolls back the whole migration.
+      const rollbackMig: MigrationDef[] = [
+        {
+          version: "001",
+          name: "or_rollback_conflict",
+          createsTables: [],
+          modifiesTables: ["uniq_items"],
+          async up(a) {
+            await a.execute(
+              "INSERT INTO uniq_items (id, label) VALUES ('k1', 'first')"
+            );
+            await a.execute(
+              "INSERT OR ROLLBACK INTO uniq_items (id, label) VALUES ('k1', 'second')"
+            );
+          },
+          async down() {}
+        }
+      ];
+      await expect(
+        new MigrationRunner(adapter, rollbackMig).migrate()
+      ).rejects.toThrow(MigrationError);
+      expect(db.prepare("SELECT * FROM uniq_items").all()).toEqual([]);
+      expect(
+        db.prepare(`SELECT version FROM ${MIGRATION_TRACKING_TABLE}`).all()
+      ).toEqual([]);
+      expect(
+        (db.prepare("PRAGMA foreign_keys").get() as { foreign_keys: number })
+          .foreign_keys
+      ).toBe(1);
+
+      // Case 2: even if a migration swallows the OR ROLLBACK error, the runner
+      // must detect the lost transaction before writing the tracking row.
+      const swallowedRollbackMig: MigrationDef[] = [
+        {
+          version: "002",
+          name: "swallowed_or_rollback",
+          createsTables: [],
+          modifiesTables: ["uniq_items"],
+          async up(a) {
+            await a.execute(
+              "INSERT INTO uniq_items (id, label) VALUES ('k2', 'first')"
+            );
+            try {
+              await a.execute(
+                "INSERT OR ROLLBACK INTO uniq_items (id, label) VALUES ('k2', 'second')"
+              );
+            } catch {
+              // Intentionally swallowed to verify lost-tx guard.
+            }
+          },
+          async down() {}
+        }
+      ];
+      await expect(
+        new MigrationRunner(adapter, swallowedRollbackMig).migrate()
+      ).rejects.toThrow(MigrationError);
+      expect(db.prepare("SELECT * FROM uniq_items").all()).toEqual([]);
+      expect(
+        db.prepare(`SELECT version FROM ${MIGRATION_TRACKING_TABLE}`).all()
+      ).toEqual([]);
+      expect(
+        (db.prepare("PRAGMA foreign_keys").get() as { foreign_keys: number })
+          .foreign_keys
+      ).toBe(1);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("recovers interrupted 20261201_000001 rebuild when main table is missing and rejects missing/incomplete/ambiguous states (ASTRA-R3-OTH-3)", async () => {
+    const mig = migrations.find((m) => m.version === "20261201_000001")!;
+
+    // 1. Crash after DROP TABLE nodetool_workflow_versions and before RENAME:
+    //    only a validated nodetool_workflow_versions__new survives.
+    const crashDb = new DatabaseSync(":memory:");
+    try {
+      crashDb.exec(`
+        CREATE TABLE nodetool_workflow_versions__new (
+          id TEXT PRIMARY KEY,
+          workflow_id TEXT NOT NULL,
+          user_id TEXT NOT NULL,
+          name TEXT,
+          description TEXT,
+          graph TEXT NOT NULL,
+          version INTEGER NOT NULL DEFAULT 1,
+          save_type TEXT DEFAULT 'manual',
+          autosave_metadata TEXT DEFAULT '{}',
+          created_at TEXT NOT NULL
+        );
+        INSERT INTO nodetool_workflow_versions__new
+          (id, workflow_id, user_id, graph, version, save_type, created_at)
+        VALUES ('v1', 'wf1', 'u1', '{}', 1, 'manual', '2026-01-01');
+      `);
+      const adapter = new SQLiteMigrationAdapter(crashDb);
+      const runner = new MigrationRunner(adapter, [mig]);
+      expect(await runner.migrate()).toEqual(["20261201_000001"]);
+      expect(await adapter.tableExists("nodetool_workflow_versions")).toBe(true);
+      expect(await adapter.tableExists("nodetool_workflow_versions__new")).toBe(false);
+      expect(await adapter.indexExists("idx_wv_workflow_id")).toBe(true);
+      expect(
+        await adapter.indexExists(
+          "idx_nodetool_workflow_versions_workflow_id_save_type_created_at"
+        )
+      ).toBe(true);
+      crashDb
+        .prepare(
+          "INSERT INTO nodetool_workflow_versions (id, workflow_id, user_id, graph, version, save_type, created_at) VALUES ('v2', 'wf1', 'u1', '{}', 2, 'publish', '2026-01-02')"
+        )
+        .run();
+      expect(
+        crashDb.prepare("SELECT COUNT(*) AS n FROM nodetool_workflow_versions").get()
+      ).toEqual({ n: 2 });
+    } finally {
+      crashDb.close();
+    }
+
+    // 2. Crash after RENAME before index restoration: main table has no CHECK
+    //    and no indexes -> runner restores required indexes.
+    const postRenameDb = new DatabaseSync(":memory:");
+    try {
+      postRenameDb.exec(`
+        CREATE TABLE nodetool_workflow_versions (
+          id TEXT PRIMARY KEY,
+          workflow_id TEXT NOT NULL,
+          user_id TEXT NOT NULL,
+          graph TEXT NOT NULL,
+          version INTEGER NOT NULL DEFAULT 1,
+          save_type TEXT DEFAULT 'manual',
+          created_at TEXT NOT NULL
+        );
+      `);
+      const adapter = new SQLiteMigrationAdapter(postRenameDb);
+      const runner = new MigrationRunner(adapter, [mig]);
+      expect(await runner.migrate()).toEqual(["20261201_000001"]);
+      expect(await adapter.indexExists("idx_wv_workflow_id")).toBe(true);
+      expect(
+        await adapter.indexExists(
+          "idx_nodetool_workflow_versions_workflow_id_save_type_created_at"
+        )
+      ).toBe(true);
+    } finally {
+      postRenameDb.close();
+    }
+
+    // 3. Neither table exists -> must fail and NOT record migration as applied.
+    const missingDb = new DatabaseSync(":memory:");
+    try {
+      const adapter = new SQLiteMigrationAdapter(missingDb);
+      const runner = new MigrationRunner(adapter, [mig]);
+      await expect(runner.migrate()).rejects.toThrow(MigrationError);
+      expect(
+        missingDb.prepare(`SELECT version FROM ${MIGRATION_TRACKING_TABLE}`).all()
+      ).toEqual([]);
+    } finally {
+      missingDb.close();
+    }
+
+    // 4. Main table missing and __new is incomplete -> must fail and NOT record.
+    const incompleteDb = new DatabaseSync(":memory:");
+    try {
+      incompleteDb.exec("CREATE TABLE nodetool_workflow_versions__new (id TEXT PRIMARY KEY)");
+      const adapter = new SQLiteMigrationAdapter(incompleteDb);
+      const runner = new MigrationRunner(adapter, [mig]);
+      await expect(runner.migrate()).rejects.toThrow(MigrationError);
+      expect(
+        incompleteDb.prepare(`SELECT version FROM ${MIGRATION_TRACKING_TABLE}`).all()
+      ).toEqual([]);
+    } finally {
+      incompleteDb.close();
+    }
+
+    // 5. Ambiguous state: CHECK-free main table AND leftover __new -> must fail.
+    const ambiguousDb = new DatabaseSync(":memory:");
+    try {
+      ambiguousDb.exec(`
+        CREATE TABLE nodetool_workflow_versions (
+          id TEXT PRIMARY KEY,
+          workflow_id TEXT NOT NULL,
+          user_id TEXT NOT NULL,
+          graph TEXT NOT NULL,
+          version INTEGER NOT NULL DEFAULT 1,
+          save_type TEXT DEFAULT 'manual',
+          created_at TEXT NOT NULL
+        );
+        CREATE TABLE nodetool_workflow_versions__new (id TEXT PRIMARY KEY);
+      `);
+      const adapter = new SQLiteMigrationAdapter(ambiguousDb);
+      const runner = new MigrationRunner(adapter, [mig]);
+      await expect(runner.migrate()).rejects.toThrow(MigrationError);
+      expect(
+        ambiguousDb.prepare(`SELECT version FROM ${MIGRATION_TRACKING_TABLE}`).all()
+      ).toEqual([]);
+    } finally {
+      ambiguousDb.close();
+    }
+  });
+
+  it("propagates failed baselined alter migration repairs and preserves baselined=1 for retry (ASTRA-R3-OTH-4)", async () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      let shouldFail = true;
+      const custom: MigrationDef[] = [
+        {
+          version: "001",
+          name: "create_items",
+          createsTables: ["items"],
+          modifiesTables: [],
+          async up(a) {
+            await a.execute("CREATE TABLE IF NOT EXISTS items (id TEXT PRIMARY KEY)");
+          },
+          async down(a) {
+            await a.execute("DROP TABLE IF EXISTS items");
+          }
+        },
+        {
+          version: "002",
+          name: "alter_items_add_tag",
+          createsTables: [],
+          modifiesTables: ["items"],
+          async up(a) {
+            if (shouldFail) {
+              throw new Error("simulated repair failure");
+            }
+            if (!(await a.columnExists("items", "tag"))) {
+              await a.execute("ALTER TABLE items ADD COLUMN tag TEXT");
+            }
+          },
+          async down() {}
+        }
+      ];
+
+      const adapter = new SQLiteMigrationAdapter(db);
+      const runner = new MigrationRunner(adapter, custom);
+      await runner.migrate({ target: "001" });
+      // Seed migration 002 as baselined=1 without having run its ALTER.
+      await adapter.execute(
+        `INSERT INTO ${MIGRATION_TRACKING_TABLE}
+         (version, name, checksum, applied_at, execution_time_ms, baselined)
+         VALUES ('002', 'alter_items_add_tag', 'legacy', '2026-01-01', 0, 1)`
+      );
+
+      await expect(runner.migrate()).rejects.toThrow(MigrationError);
+      expect(await adapter.columnExists("items", "tag")).toBe(false);
+      const rowAfterFail = db
+        .prepare(
+          `SELECT baselined FROM ${MIGRATION_TRACKING_TABLE} WHERE version = '002'`
+        )
+        .get() as { baselined: number };
+      expect(rowAfterFail.baselined).toBe(1);
+
+      // Once the underlying failure is cleared, retry repairs and clears baselined.
+      shouldFail = false;
+      expect(await runner.migrate()).toEqual([]);
+      expect(await adapter.columnExists("items", "tag")).toBe(true);
+      const rowAfterSuccess = db
+        .prepare(
+          `SELECT baselined FROM ${MIGRATION_TRACKING_TABLE} WHERE version = '002'`
+        )
+        .get() as { baselined: number };
+      expect(rowAfterSuccess.baselined).toBe(0);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("scopes lock release to the acquired locked_by owner and supports lockOwnerPrefix (ASTRA-R3-OTH-5)", async () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      const adapter = new SQLiteMigrationAdapter(db);
+      let seenLockOwner = "";
+      const chain: MigrationDef[] = [
+        {
+          version: "001",
+          name: "inspect_and_hijack_lock",
+          createsTables: ["t1"],
+          modifiesTables: [],
+          async up(a) {
+            const row = await a.fetchone(
+              `SELECT locked_by FROM ${MIGRATION_LOCK_TABLE} WHERE id = 1`
+            );
+            seenLockOwner = String(row?.locked_by ?? "");
+            await a.execute("CREATE TABLE t1 (id TEXT PRIMARY KEY)");
+            // Simulate another owner taking over the lock row before release.
+            await a.execute(
+              `UPDATE ${MIGRATION_LOCK_TABLE} SET locked_by = 'other-live-runner' WHERE id = 1`
+            );
+          },
+          async down(a) {
+            await a.execute("DROP TABLE IF EXISTS t1");
+          }
+        }
+      ];
+
+      const runner = new MigrationRunner(adapter, chain, {
+        lockOwnerPrefix: "migrate-lock"
+      });
+      expect(await runner.migrate()).toEqual(["001"]);
+      expect(seenLockOwner.startsWith("migrate-lock:")).toBe(true);
+
+      // releaseLock must NOT clear another runner's lock row!
+      const lockRow = db
+        .prepare(`SELECT locked_at, locked_by FROM ${MIGRATION_LOCK_TABLE} WHERE id = 1`)
+        .get() as { locked_at: string | null; locked_by: string | null };
+      expect(lockRow.locked_at).not.toBeNull();
+      expect(lockRow.locked_by).toBe("other-live-runner");
+
+      // A contending runner cannot steal an active non-stale lock.
+      const contender = new MigrationRunner(adapter, chain, {
+        lockTimeoutMs: 60
+      });
+      await expect(contender.migrate()).rejects.toThrow(LockError);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("evaluates the read-only fast path inside a single consistent snapshot (ASTRA-R3-OTH-6)", async () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      const adapter = new SQLiteMigrationAdapter(db);
+      const runner = new MigrationRunner(adapter, testMigrations);
+      await runner.migrate();
+
+      let snapshotActiveDuringRead = false;
+      const fetchallSpy = vi.spyOn(adapter, "fetchall").mockImplementation(
+        async (sql, params) => {
+          snapshotActiveDuringRead = db.isTransaction;
+          return SQLiteMigrationAdapter.prototype.fetchall.call(
+            adapter,
+            sql,
+            params
+          );
+        }
+      );
+
+      const applied = await runner.migrate();
+      expect(applied).toEqual([]);
+      expect(fetchallSpy).toHaveBeenCalledTimes(1);
+      expect(snapshotActiveDuringRead).toBe(true);
+      expect(db.isTransaction).toBe(false);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("recomputes checksums when a MigrationDef object is mutated and honors migrate({ validateChecksums: true }) (ASTRA-R3-OTH-9)", async () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      const mutableDef: MigrationDef = {
+        version: "001",
+        name: "mutable_mig",
+        createsTables: ["m_items"],
+        modifiesTables: [],
+        async up(a) {
+          await a.execute("CREATE TABLE IF NOT EXISTS m_items (id TEXT PRIMARY KEY)");
+        },
+        async down(a) {
+          await a.execute("DROP TABLE IF EXISTS m_items");
+        }
+      };
+
+      const adapter = new SQLiteMigrationAdapter(db);
+      await new MigrationRunner(adapter, [mutableDef]).migrate();
+      expect(
+        await new MigrationRunner(adapter, [mutableDef]).validateChecksums()
+      ).toEqual([]);
+
+      // Mutate the same object instance in place.
+      mutableDef.up = async (a) => {
+        await a.execute(
+          "CREATE TABLE IF NOT EXISTS m_items (id TEXT PRIMARY KEY, extra TEXT)"
+        );
+      };
+
+      const runnerAfterMutation = new MigrationRunner(adapter, [mutableDef]);
+      expect(await runnerAfterMutation.validateChecksums()).toEqual(["001"]);
+
+      // Fast path (0 pending) MUST honor explicit validateChecksums: true.
+      await expect(
+        runnerAfterMutation.migrate({ validateChecksums: true })
+      ).rejects.toThrow(ChecksumError);
+
+      // Slow path (pending migration present) MUST also honor validateChecksums: true.
+      const withPending: MigrationDef[] = [
+        mutableDef,
+        {
+          version: "002",
+          name: "second_mig",
+          createsTables: ["m_other"],
+          modifiesTables: [],
+          async up(a) {
+            await a.execute("CREATE TABLE m_other (id TEXT PRIMARY KEY)");
+          },
+          async down(a) {
+            await a.execute("DROP TABLE IF EXISTS m_other");
+          }
+        }
+      ];
+      await expect(
+        new MigrationRunner(adapter, withPending).migrate({
+          validateChecksums: true
+        })
+      ).rejects.toThrow(ChecksumError);
+      expect(await adapter.tableExists("m_other")).toBe(false);
+
+      // Mutating createsTables metadata on the same object also invalidates cached checksum.
+      const mutableMeta: MigrationDef = {
+        version: "001",
+        name: "meta_mig",
+        createsTables: ["meta_t"],
+        modifiesTables: [],
+        async up(a) {
+          await a.execute("CREATE TABLE IF NOT EXISTS meta_t (id TEXT PRIMARY KEY)");
+        },
+        async down(a) {
+          await a.execute("DROP TABLE IF EXISTS meta_t");
+        }
+      };
+      const metaDb = new DatabaseSync(":memory:");
+      try {
+        const metaAdapter = new SQLiteMigrationAdapter(metaDb);
+        await new MigrationRunner(metaAdapter, [mutableMeta]).migrate();
+        mutableMeta.createsTables.push("extra_t");
+        expect(
+          await new MigrationRunner(metaAdapter, [mutableMeta]).validateChecksums()
+        ).toEqual(["001"]);
+      } finally {
+        metaDb.close();
+      }
+    } finally {
+      db.close();
+    }
   });
 });

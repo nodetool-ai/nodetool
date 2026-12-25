@@ -1158,10 +1158,12 @@ ClipList rippleDelete(const ClipList& clips, const IdSet& ids, const RippleOptio
             prefixShift[j + 1] = prefixShift[j] + (spans[j].endMs - spans[j].startMs);
         }
 
+        // Thread affinity: caller-thread only (local to one rippleDelete invocation).
         struct SpanRange {
             std::size_t lo = 0;
             std::size_t hi = 0;
         };
+        // Thread affinity: caller-thread only (local to one rippleDelete invocation).
         struct FrozenTrack {
             std::vector<SpanRange> ranges;
             std::vector<double> prefixWidth;
@@ -1361,6 +1363,7 @@ struct TrackOverwriteIndex {
             });
             const auto upper = static_cast<std::size_t>(upperIt - sorted.begin());
             if (upper > 0) {
+                // Thread affinity: caller-thread only (local traversal frame).
                 struct Frame {
                     std::size_t node;
                     std::size_t lo;
@@ -1748,11 +1751,13 @@ struct SlidePlan {
     double maxDeltaMs = std::numeric_limits<double>::infinity();
 };
 
+// Thread affinity: caller-thread only (local to slideClips).
 struct SlideTrackEntry {
     double timeMs = 0.0;
     std::size_t origIdx = 0;
 };
 
+// Thread affinity: caller-thread only (local to slideClips).
 struct SlideTrackIndex {
     std::vector<SlideTrackEntry> byStart;
     std::vector<SlideTrackEntry> byEnd;
@@ -1869,6 +1874,7 @@ std::vector<NeighbourEdit> neighbourEdits(const std::vector<SlidePlan>& plans) {
     return edits;
 }
 
+// Thread affinity: caller-thread only (local to slideClips).
 struct ComputedSlide {
     double delta = 0.0;
     std::vector<NeighbourEdit> edits;

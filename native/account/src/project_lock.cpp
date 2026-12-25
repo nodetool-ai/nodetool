@@ -36,7 +36,7 @@ namespace {
 // How long acquire waits for another process that is checking the same
 // folder. The check is a read and a write, so this is never reached unless
 // the guard file sits on a file system that does not answer.
-constexpr std::chrono::milliseconds kGuardTimeout{5000};
+constexpr std::chrono::milliseconds kGuardTimeout = kDefaultProjectLockGuardTimeout;
 
 std::filesystem::path guardPath(const std::filesystem::path& projectFolder) {
   return projectFolder / ".nodetool" / "open.lock.guard";
@@ -57,9 +57,10 @@ ProjectLockResult writeHolder(const std::filesystem::path& projectFolder, const 
   return {ProjectLockOutcome::Acquired, std::nullopt, {}};
 }
 
-#if !defined(_WIN32) && !defined(__APPLE__)
+#ifndef _WIN32
 // True when a process with this id exists, including one this user may not
-// signal.
+// signal (EPERM). False only when the id is invalid or confirmed absent
+// (ESRCH).
 bool processExists(int64_t pid) {
   if (pid <= 0 || pid > std::numeric_limits<pid_t>::max()) {
     return false;
@@ -68,8 +69,9 @@ bool processExists(int64_t pid) {
 }
 #endif
 
-bool releaseProjectLockImpl(const std::filesystem::path& projectFolder, const ProjectLockHolder& self) {
-  auto guard = AccountLock::acquire(guardPath(projectFolder), kGuardTimeout);
+bool releaseProjectLockImpl(const std::filesystem::path& projectFolder, const ProjectLockHolder& self,
+                            std::chrono::milliseconds guardTimeout = kGuardTimeout) {
+  auto guard = AccountLock::acquire(guardPath(projectFolder), guardTimeout);
   if (!guard) {
     return false;
   }
@@ -77,8 +79,47 @@ bool releaseProjectLockImpl(const std::filesystem::path& projectFolder, const Pr
   if (readHolder(path) == std::optional<ProjectLockHolder>(self)) {
     std::error_code ec;
     std::filesystem::remove(path, ec);
+    if (ec) {
+      return false;
+    }
   }
   return true;
+}
+
+ProjectLockResult acquireProjectLockImpl(const std::filesystem::path& projectFolder, const ProjectLockHolder& self,
+                                         const ProcessStartTime& startTimeOf,
+                                         std::chrono::milliseconds guardTimeout) {
+  auto guard = AccountLock::acquire(guardPath(projectFolder), guardTimeout);
+  if (!guard) {
+    return {ProjectLockOutcome::Failed, std::nullopt, "The project folder could not be locked."};
+  }
+  const auto holder = readHolder(projectLockPath(projectFolder));
+  // No file, a malformed file, or a copied folder's lock: replace it.
+  if (!holder || holder->projectId != self.projectId) {
+    return writeHolder(projectFolder, self);
+  }
+  if (holder->host == self.host && holder->pid == self.pid && holder->startTime == self.startTime) {
+    return {ProjectLockOutcome::Acquired, std::nullopt, {}};
+  }
+  if (holder->host != self.host) {
+    return {ProjectLockOutcome::HeldOnOtherHost, holder, {}};
+  }
+  const auto running = startTimeOf(holder->pid);
+  // An unreadable start time counts as the holder, so a lock is never
+  // replaced while its process may still be writing.
+  if (running && (running->empty() || *running == holder->startTime)) {
+    return {ProjectLockOutcome::HeldOnThisHost, holder, {}};
+  }
+  return writeHolder(projectFolder, self);
+}
+
+ProjectLockResult takeOverProjectLockImpl(const std::filesystem::path& projectFolder, const ProjectLockHolder& self,
+                                          std::chrono::milliseconds guardTimeout) {
+  auto guard = AccountLock::acquire(guardPath(projectFolder), guardTimeout);
+  if (!guard) {
+    return {ProjectLockOutcome::Failed, std::nullopt, "The project folder could not be locked."};
+  }
+  return writeHolder(projectFolder, self);
 }
 
 #if defined(__linux__)
@@ -170,24 +211,23 @@ std::optional<std::string> processStartTime(int64_t pid) {
     }
     return std::to_string(info.pbi_start_tvsec) + "." + std::to_string(info.pbi_start_tvusec);
   }
-  if (sysctlErr == ESRCH || ::kill(static_cast<pid_t>(pid), 0) != 0) {
+  if (sysctlErr == ESRCH || !processExists(pid)) {
     return std::nullopt;
   }
+  // Process exists (kill returned 0 or EPERM) but its start time could not be
+  // inspected; return the unknown-start-time sentinel so live holders are not
+  // classified as dead.
   return std::string();
 #elif defined(__linux__)
   if (!processExists(pid)) {
     return std::nullopt;
   }
-  errno = 0;
   std::ifstream in("/proc/" + std::to_string(pid) + "/stat");
   std::string line;
   if (!std::getline(in, line)) {
-    // Under hidepid or EPERM, another user's process cannot be inspected;
-    // avoid locking the folder permanently on cross-user PID reuse.
-    if (::kill(static_cast<pid_t>(pid), 0) != 0) {
-      return std::nullopt;
-    }
-    return std::string();
+    // Under hidepid or EPERM, another user's live process cannot be inspected;
+    // return nullopt only when the process is confirmed gone (ESRCH).
+    return processExists(pid) ? std::optional<std::string>(std::string()) : std::nullopt;
   }
   // The command name in parentheses may hold spaces, so fields are counted
   // from the last ')'. Field 3 is the state ('Z'/'X' are dead/zombie) and
@@ -249,59 +289,42 @@ std::filesystem::path projectLockPath(const std::filesystem::path& projectFolder
 
 ProjectLockResult acquireProjectLock(const std::filesystem::path& projectFolder, const ProjectLockHolder& self,
                                      const ProcessStartTime& startTimeOf) {
-  auto guard = AccountLock::acquire(guardPath(projectFolder), kGuardTimeout);
-  if (!guard) {
-    return {ProjectLockOutcome::Failed, std::nullopt, "The project folder could not be locked."};
-  }
-  const auto holder = readHolder(projectLockPath(projectFolder));
-  // No file, a malformed file, or a copied folder's lock: replace it.
-  if (!holder || holder->projectId != self.projectId) {
-    return writeHolder(projectFolder, self);
-  }
-  if (holder->host == self.host && holder->pid == self.pid && holder->startTime == self.startTime) {
-    return {ProjectLockOutcome::Acquired, std::nullopt, {}};
-  }
-  if (holder->host != self.host) {
-    return {ProjectLockOutcome::HeldOnOtherHost, holder, {}};
-  }
-  const auto running = startTimeOf(holder->pid);
-  // An unreadable start time counts as the holder, so a lock is never
-  // replaced while its process may still be writing.
-  if (running && (running->empty() || *running == holder->startTime)) {
-    return {ProjectLockOutcome::HeldOnThisHost, holder, {}};
-  }
-  return writeHolder(projectFolder, self);
+  return acquireProjectLockImpl(projectFolder, self, startTimeOf, kGuardTimeout);
 }
 
 ProjectLockResult takeOverProjectLock(const std::filesystem::path& projectFolder, const ProjectLockHolder& self) {
-  auto guard = AccountLock::acquire(guardPath(projectFolder), kGuardTimeout);
-  if (!guard) {
-    return {ProjectLockOutcome::Failed, std::nullopt, "The project folder could not be locked."};
-  }
-  return writeHolder(projectFolder, self);
+  return takeOverProjectLockImpl(projectFolder, self, kGuardTimeout);
 }
 
 void releaseProjectLock(const std::filesystem::path& projectFolder, const ProjectLockHolder& self) {
-  (void)releaseProjectLockImpl(projectFolder, self);
+  (void)releaseProjectLockImpl(projectFolder, self, kGuardTimeout);
 }
 
-ProjectLocks::ProjectLocks(std::string app) : ProjectLocks(currentProcessHolder(app, ""), processStartTime) {}
+ProjectLocks::ProjectLocks(std::string app)
+    : ProjectLocks(currentProcessHolder(app, ""), processStartTime, kDefaultProjectLockGuardTimeout) {}
 
-ProjectLocks::ProjectLocks(ProjectLockHolder process, ProcessStartTime startTimeOf)
-    : startTimeOf_(std::move(startTimeOf)), process_(std::move(process)) {}
+ProjectLocks::ProjectLocks(ProjectLockHolder process, ProcessStartTime startTimeOf,
+                           std::chrono::milliseconds guardTimeout)
+    : startTimeOf_(std::move(startTimeOf)), process_(std::move(process)), guardTimeout_(guardTimeout) {}
 
 ProjectLocks::~ProjectLocks() {
-  std::map<Key, int> snapshot;
+  std::set<Key> toRelease;
   {
     const std::lock_guard lock(mutex_);
-    snapshot = std::move(counts_);
+    for (const auto& [k, held] : counts_) {
+      if (held > 0) {
+        toRelease.insert(k);
+      }
+    }
+    for (const auto& k : pendingDiskRelease_) {
+      toRelease.insert(k);
+    }
     counts_.clear();
+    pendingDiskRelease_.clear();
     keyEntries_.clear();
   }
-  for (const auto& [k, held] : snapshot) {
-    if (held > 0) {
-      releaseProjectLock(k.first, self(k.second));
-    }
+  for (const auto& k : toRelease) {
+    (void)releaseProjectLockImpl(k.first, self(k.second), guardTimeout_);
   }
 }
 
@@ -336,7 +359,7 @@ void ProjectLocks::leaveKey(const Key& k) {
   if (it == keyEntries_.end()) {
     return;
   }
-  if (--it->second.active == 0 && !counts_.contains(k)) {
+  if (--it->second.active == 0) {
     keyEntries_.erase(it);
   }
 }
@@ -347,10 +370,14 @@ ProjectLockResult ProjectLocks::acquire(const std::filesystem::path& projectFold
   ProjectLockResult result;
   {
     const std::lock_guard keyLock(*keyMutex);
-    result = acquireProjectLock(k.first, self(projectId), startTimeOf_);
+    result = acquireProjectLockImpl(k.first, self(projectId), startTimeOf_, guardTimeout_);
+    const std::lock_guard lock(mutex_);
     if (result.outcome == ProjectLockOutcome::Acquired) {
-      const std::lock_guard lock(mutex_);
+      pendingDiskRelease_.erase(k);
       ++counts_[k];
+    } else if (result.outcome == ProjectLockOutcome::HeldOnThisHost ||
+               result.outcome == ProjectLockOutcome::HeldOnOtherHost) {
+      pendingDiskRelease_.erase(k);
     }
   }
   leaveKey(k);
@@ -363,9 +390,10 @@ ProjectLockResult ProjectLocks::takeOver(const std::filesystem::path& projectFol
   ProjectLockResult result;
   {
     const std::lock_guard keyLock(*keyMutex);
-    result = takeOverProjectLock(k.first, self(projectId));
+    result = takeOverProjectLockImpl(k.first, self(projectId), guardTimeout_);
     if (result.outcome == ProjectLockOutcome::Acquired) {
       const std::lock_guard lock(mutex_);
+      pendingDiskRelease_.erase(k);
       ++counts_[k];
     }
   }
@@ -382,20 +410,24 @@ void ProjectLocks::release(const std::filesystem::path& projectFolder, std::stri
     {
       const std::lock_guard lock(mutex_);
       const auto it = counts_.find(k);
-      if (it == counts_.end()) {
-        shouldUnlockDisk = false;
-      } else if (it->second > 1) {
-        --it->second;
-      } else {
+      if (it != counts_.end()) {
+        if (it->second > 1) {
+          --it->second;
+        } else {
+          // Consume the final logical reference immediately and record
+          // pending disk cleanup separately so a failed disk release never
+          // creates a phantom reference on a later acquire.
+          counts_.erase(it);
+          pendingDiskRelease_.insert(k);
+          shouldUnlockDisk = true;
+        }
+      } else if (pendingDiskRelease_.contains(k)) {
         shouldUnlockDisk = true;
       }
     }
-    if (shouldUnlockDisk && releaseProjectLockImpl(k.first, self(projectId))) {
+    if (shouldUnlockDisk && releaseProjectLockImpl(k.first, self(projectId), guardTimeout_)) {
       const std::lock_guard lock(mutex_);
-      const auto it = counts_.find(k);
-      if (it != counts_.end() && --it->second == 0) {
-        counts_.erase(it);
-      }
+      pendingDiskRelease_.erase(k);
     }
   }
   leaveKey(k);

@@ -7,11 +7,14 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdio>
 #include <deque>
+#include <exception>
 #include <map>
 #include <set>
 #include <stop_token>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
 namespace nodetool::account_helper {
@@ -48,6 +51,9 @@ constexpr size_t kMaxQueuedTransfers = 64;
 constexpr size_t kMaxQueuedSocketTokens = 256;
 constexpr std::chrono::milliseconds kDefaultRequestTimeout{30000};
 constexpr std::chrono::milliseconds kMaxRequestTimeout{120000};
+// Independent bounded lock wait for compensating local sign-out after a
+// cancelled sign-in persists or when helper shutdown interrupts sign-in.
+constexpr std::chrono::milliseconds kCompensatingLockTimeout{500};
 
 // The shape of a path the main process may ask for. The main process
 // applies the list of routes. This rules out what no route has: another
@@ -205,8 +211,15 @@ struct AccountHelper::Core : std::enable_shared_from_this<Core> {
   // False until the first read of the record, so the main process never
   // sees a signed-out state that only means "not read yet".
   bool stateKnown = false;
+  // One queued protocol-v2 operation (request, transfer, or socketToken) and
+  // its cancellation handle.
+  //
+  // Thread affinity: created on the stdin thread under Core::mutex, moved out
+  // and executed on a single worker-pool thread.
   struct QueuedWork {
+    uint64_t id = 0;
     std::function<void(std::shared_ptr<account::RequestCancel>)> fn;
+    std::function<void()> onException;
     std::shared_ptr<account::RequestCancel> cancel;
   };
   // Protocol version 2: isolated queues for cloud requests, long-running
@@ -228,15 +241,16 @@ struct AccountHelper::Core : std::enable_shared_from_this<Core> {
         .count();
   }
 
-  void post(std::function<void()> task) {
+  bool post(std::function<void()> task) {
     {
       const std::lock_guard lock(mutex);
       if (stopping) {
-        return;
+        return false;
       }
       tasks.push_back(std::move(task));
     }
     wake.notify_one();
+    return true;
   }
 
   void postNetwork(std::function<void()> task) {
@@ -262,12 +276,22 @@ struct AccountHelper::Core : std::enable_shared_from_this<Core> {
         task = std::move(networkTasks.front());
         networkTasks.pop_front();
       }
-      task();
+      try {
+        task();
+      } catch (const std::exception& e) {
+        std::fprintf(stderr, "nodetool-account-helper: network task failed: %s\n", e.what());
+        const std::lock_guard lock(mutex);
+        serverEndRunning = false;
+      } catch (...) {
+        std::fprintf(stderr, "nodetool-account-helper: network task failed with unknown exception\n");
+        const std::lock_guard lock(mutex);
+        serverEndRunning = false;
+      }
     }
   }
 
   void postRefresh() {
-    post([weak = weak_from_this()] {
+    (void)post([weak = weak_from_this()] {
       if (const auto core = weak.lock()) {
         core->refresh();
       }
@@ -286,7 +310,13 @@ struct AccountHelper::Core : std::enable_shared_from_this<Core> {
         task = std::move(tasks.front());
         tasks.pop_front();
       }
-      task();
+      try {
+        task();
+      } catch (const std::exception& e) {
+        std::fprintf(stderr, "nodetool-account-helper: task failed: %s\n", e.what());
+      } catch (...) {
+        std::fprintf(stderr, "nodetool-account-helper: task failed with unknown exception\n");
+      }
     }
   }
 
@@ -300,12 +330,17 @@ struct AccountHelper::Core : std::enable_shared_from_this<Core> {
       if (!tasks.empty()) {
         continue;
       }
-      tasks.push_back([weak = weak_from_this()] {
-        if (const auto core = weak.lock()) {
-          core->readPolicy();
-          core->refresh();
-        }
-      });
+      try {
+        tasks.push_back([weak = weak_from_this()] {
+          if (const auto core = weak.lock()) {
+            core->readPolicy();
+            core->refresh();
+          }
+        });
+      } catch (const std::exception& e) {
+        std::fprintf(stderr, "nodetool-account-helper: ticker enqueue failed: %s\n", e.what());
+        continue;
+      }
       lock.unlock();
       wake.notify_one();
       lock.lock();
@@ -333,14 +368,42 @@ struct AccountHelper::Core : std::enable_shared_from_this<Core> {
       return;
     }
     emittingState = true;
+    // Thread affinity: stack-scoped to the thread holding Core::mutex.
+    struct EmitGuard {
+      std::unique_lock<std::mutex>& heldLock;
+      bool& active;
+      EmitGuard(std::unique_lock<std::mutex>& l, bool& a) : heldLock(l), active(a) {}
+      EmitGuard(const EmitGuard&) = delete;
+      EmitGuard& operator=(const EmitGuard&) = delete;
+      ~EmitGuard() {
+        if (!heldLock.owns_lock()) {
+          heldLock.lock();
+        }
+        active = false;
+      }
+    } guard{lock, emittingState};
     while (!pendingStates.empty()) {
       nlohmann::json outgoing = std::move(pendingStates.front());
       pendingStates.pop_front();
       lock.unlock();
-      emit(outgoing);
+      bool sent = false;
+      try {
+        sent = emit(outgoing);
+      } catch (...) {
+        lock.lock();
+        lastState.reset();
+        pendingStates.clear();
+        throw;
+      }
       lock.lock();
+      if (!sent) {
+        // Transport failed or is shutting down: do not record this state as
+        // delivered.
+        lastState.reset();
+        pendingStates.clear();
+        break;
+      }
     }
-    emittingState = false;
   }
 
   // Reads the managed policy. Returns whether it allows the server.
@@ -397,6 +460,9 @@ struct AccountHelper::Core : std::enable_shared_from_this<Core> {
     return session;
   }
 
+  // Result of scanning `accounts.json` and entry files for the active session.
+  //
+  // Thread affinity: value type returned on the calling thread.
   struct IndexSelection {
     std::shared_ptr<AccountSession> session;
     AccountSession::Status status;
@@ -575,11 +641,26 @@ struct AccountHelper::Core : std::enable_shared_from_this<Core> {
         if (!core) {
           return;
         }
-        const bool stillPending =
-            current->endPendingSessions(core->shutdownStop.get_token()) == account::ServerEnd::Pending;
+        bool stillPending = true;
+        // Thread affinity: stack-scoped to networkThread_.
+        struct ServerEndResetGuard {
+          Core& target;
+          bool completed = false;
+          explicit ServerEndResetGuard(Core& c) : target(c) {}
+          ServerEndResetGuard(const ServerEndResetGuard&) = delete;
+          ServerEndResetGuard& operator=(const ServerEndResetGuard&) = delete;
+          ~ServerEndResetGuard() {
+            if (!completed) {
+              const std::lock_guard lock(target.mutex);
+              target.serverEndRunning = false;
+            }
+          }
+        } resetGuard{*core};
+        stillPending = current->endPendingSessions(core->shutdownStop.get_token()) == account::ServerEnd::Pending;
         {
           const std::lock_guard lock(core->mutex);
           core->serverEndRunning = false;
+          resetGuard.completed = true;
           if (core->serverEndAgain) {
             core->serverEndAgain = false;
             core->serverEndAttempt = 0;
@@ -599,73 +680,121 @@ struct AccountHelper::Core : std::enable_shared_from_this<Core> {
 
   // The sign-in thread.
   void runSignIn() {
-    account::SignInFlow flowOfAttempt(*options.store, *options.endpoint, sessionOptions({}));
-    const std::optional<std::string> url = flowOfAttempt.begin(options.app, options.deviceName);
-    if (!url) {
-      finishSignIn(false, {}, "The sign-in could not open a port on this computer for the browser to return to.");
-      return;
-    }
-    {
-      const std::lock_guard lock(mutex);
-      flow = &flowOfAttempt;
-      // A cancel that came before the flow was published.
-      if (attemptCancelled) {
-        flowOfAttempt.cancel();
+    try {
+      account::SignInFlow flowOfAttempt(*options.store, *options.endpoint, sessionOptions({}));
+      const std::optional<std::string> url = flowOfAttempt.begin(options.app, options.deviceName);
+      if (!url) {
+        finishSignIn(false, {}, "The sign-in could not open a port on this computer for the browser to return to.");
+        return;
       }
-    }
-    emit({{"type", "openBrowser"}, {"url", *url}});
-    const account::SignInResult result = flowOfAttempt.finish(options.signInTimeout);
-    bool cancelled = false;
-    {
-      const std::lock_guard lock(mutex);
-      flow = nullptr;
-      cancelled = attemptCancelled;
-    }
-    std::string text;
-    switch (result.status) {
-    case account::SignInStatus::SignedIn: {
-      auto signedIn =
-          std::make_shared<AccountSession>(*options.store, *options.endpoint, sessionOptions(result.userId));
-      bool publishCancelled = cancelled;
-      if (!publishCancelled) {
-        // Re-check attemptCancelled under the same lock that adopts the new
-        // session and leaves SigningIn, so a signOut arriving right after
-        // finish() is never clobbered by this sign-in.
-        std::unique_lock lock(mutex);
-        publishCancelled = attemptCancelled || stopping;
-        if (!publishCancelled) {
-          sessionsByUser[result.userId] = signedIn;
-          session = std::move(signedIn);
-          state = State::SignedIn;
-          displayName = result.displayName;
-          message.clear();
-          browserFailed = false;
-          emitStateLocked(lock);
-          lock.unlock();
-          postRefresh();
-          return;
+      // Thread affinity: stack-scoped to signInThread_.
+      struct FlowPublishGuard {
+        Core& target;
+        account::SignInFlow* published = nullptr;
+        explicit FlowPublishGuard(Core& c) : target(c) {}
+        FlowPublishGuard(const FlowPublishGuard&) = delete;
+        FlowPublishGuard& operator=(const FlowPublishGuard&) = delete;
+        ~FlowPublishGuard() {
+          if (published != nullptr) {
+            const std::lock_guard lock(target.mutex);
+            if (target.flow == published) {
+              target.flow = nullptr;
+            }
+          }
+        }
+      } flowGuard{*this};
+      {
+        const std::lock_guard lock(mutex);
+        flow = &flowOfAttempt;
+        flowGuard.published = &flowOfAttempt;
+        // A cancel that came before the flow was published.
+        if (attemptCancelled || stopping) {
+          flowOfAttempt.cancel();
         }
       }
-      // The cancel or sign-out came while the code was being exchanged. End
-      // the session the server just made rather than keeping it.
-      signedIn->signOut(shutdownStop.get_token());
-      finishSignIn(false, {}, {});
-      return;
+      if (!emit({{"type", "openBrowser"}, {"url", *url}})) {
+        {
+          const std::lock_guard lock(mutex);
+          flow = nullptr;
+          flowGuard.published = nullptr;
+        }
+        finishSignIn(false, {}, {});
+        return;
+      }
+      const account::SignInResult result =
+          flowOfAttempt.finish(options.signInTimeout, shutdownStop.get_token());
+      bool cancelled = false;
+      {
+        const std::lock_guard lock(mutex);
+        flow = nullptr;
+        flowGuard.published = nullptr;
+        cancelled = attemptCancelled || stopping;
+      }
+      std::string text;
+      switch (result.status) {
+      case account::SignInStatus::SignedIn: {
+        // Shared with Core::session / sessionsByUser and concurrent requests.
+        auto signedIn =
+            std::make_shared<AccountSession>(*options.store, *options.endpoint, sessionOptions(result.userId));
+        bool publishCancelled = cancelled;
+        if (!publishCancelled) {
+          // Re-check attemptCancelled under the same lock that adopts the new
+          // session and leaves SigningIn, so a signOut or shutdown arriving
+          // right after finish() is never clobbered by this sign-in.
+          std::unique_lock lock(mutex);
+          publishCancelled = attemptCancelled || stopping;
+          if (!publishCancelled) {
+            sessionsByUser[result.userId] = signedIn;
+            session = std::move(signedIn);
+            state = State::SignedIn;
+            displayName = result.displayName;
+            message.clear();
+            browserFailed = false;
+            emitStateLocked(lock);
+            lock.unlock();
+            postRefresh();
+            return;
+          }
+        }
+        // The cancel, sign-out, or helper shutdown arrived after persistence.
+        // Run compensating local sign-out with an independent bounded lock
+        // timeout (never using shutdownStop) so the cancelled sign-in is never
+        // left persisted as signed in, while keeping any server-end handle
+        // pending for retry if shutdown or offline prevents ending it now.
+        auto compensateOptions = sessionOptions(result.userId);
+        compensateOptions.lockTimeout = std::min(options.lockTimeout, kCompensatingLockTimeout);
+        AccountSession compensating(*options.store, *options.endpoint, std::move(compensateOptions));
+        (void)compensating.signOutLocally();
+        if (!shutdownStop.stop_requested()) {
+          (void)compensating.endPendingSessions(shutdownStop.get_token());
+        }
+        finishSignIn(false, {}, {});
+        return;
+      }
+      case account::SignInStatus::Denied:
+        text = result.message.empty() ? "The sign-in was declined." : "The sign-in was declined: " + result.message;
+        break;
+      case account::SignInStatus::TimedOut:
+        // A cancel ends the wait the same way. The person chose it.
+        break;
+      case account::SignInStatus::Failed:
+        text = result.message.empty() ? "The sign-in failed." : result.message;
+        break;
+      }
+      finishSignIn(false, {}, text);
+    } catch (const std::exception& e) {
+      std::fprintf(stderr, "nodetool-account-helper: sign-in failed: %s\n", e.what());
+      finishSignIn(false, {}, "The sign-in failed unexpectedly.");
+    } catch (...) {
+      std::fprintf(stderr, "nodetool-account-helper: sign-in failed with unknown exception\n");
+      finishSignIn(false, {}, "The sign-in failed unexpectedly.");
     }
-    case account::SignInStatus::Denied:
-      text = result.message.empty() ? "The sign-in was declined." : "The sign-in was declined: " + result.message;
-      break;
-    case account::SignInStatus::TimedOut:
-      // A cancel ends the wait the same way. The person chose it.
-      break;
-    case account::SignInStatus::Failed:
-      text = result.message.empty() ? "The sign-in failed." : result.message;
-      break;
-    }
-    finishSignIn(false, {}, text);
   }
 
   void finishSignIn(bool signedIn, const std::string& name, const std::string& text) {
+    if (!signedIn) {
+      invalidateStatusCaches();
+    }
     {
       std::unique_lock lock(mutex);
       state = signedIn ? State::SignedIn : State::SignedOut;
@@ -707,7 +836,33 @@ struct AccountHelper::Core : std::enable_shared_from_this<Core> {
         task = std::move(queue.front());
         queue.pop_front();
       }
-      task.fn(task.cancel);
+      try {
+        task.fn(task.cancel);
+      } catch (const std::exception& e) {
+        std::fprintf(stderr, "nodetool-account-helper: worker task %llu failed: %s\n",
+                     static_cast<unsigned long long>(task.id), e.what());
+        forget(task.id);
+        if (task.onException) {
+          try {
+            task.onException();
+          } catch (const std::exception& nested) {
+            std::fprintf(stderr, "nodetool-account-helper: error settlement failed: %s\n", nested.what());
+          } catch (...) {
+            std::fprintf(stderr, "nodetool-account-helper: error settlement failed with unknown exception\n");
+          }
+        }
+      } catch (...) {
+        std::fprintf(stderr, "nodetool-account-helper: worker task %llu failed with unknown exception\n",
+                     static_cast<unsigned long long>(task.id));
+        forget(task.id);
+        if (task.onException) {
+          try {
+            task.onException();
+          } catch (...) {
+            std::fprintf(stderr, "nodetool-account-helper: error settlement failed with unknown exception\n");
+          }
+        }
+      }
     }
   }
 
@@ -719,7 +874,10 @@ struct AccountHelper::Core : std::enable_shared_from_this<Core> {
   // Returns the error to answer at once: INVALID for an id already in flight,
   // BUSY when the queue is full, OFFLINE while the helper stops.
   std::string queueOnPool(uint64_t id, std::condition_variable& cv, std::deque<QueuedWork>& queue, size_t maxQueued,
-                          std::function<void(std::shared_ptr<account::RequestCancel>)> work) {
+                          std::function<void(std::shared_ptr<account::RequestCancel>)> work,
+                          std::function<void()> onException) {
+    // Shared between Core::inFlight (signalled by requestCancel or shutdown)
+    // and the worker-pool task / PipeTransport call.
     auto cancel = std::make_shared<account::RequestCancel>();
     {
       const std::lock_guard lock(mutex);
@@ -733,22 +891,26 @@ struct AccountHelper::Core : std::enable_shared_from_this<Core> {
         return "BUSY";
       }
       inFlight.emplace(id, cancel);
-      queue.push_back(QueuedWork{std::move(work), std::move(cancel)});
+      queue.push_back(QueuedWork{id, std::move(work), std::move(onException), std::move(cancel)});
     }
     cv.notify_one();
     return {};
   }
 
-  std::string queueRequest(uint64_t id, std::function<void(std::shared_ptr<account::RequestCancel>)> work) {
-    return queueOnPool(id, requestWake, requestTasks, kMaxQueuedRequests, std::move(work));
+  std::string queueRequest(uint64_t id, std::function<void(std::shared_ptr<account::RequestCancel>)> work,
+                           std::function<void()> onException) {
+    return queueOnPool(id, requestWake, requestTasks, kMaxQueuedRequests, std::move(work), std::move(onException));
   }
 
-  std::string queueTransfer(uint64_t id, std::function<void(std::shared_ptr<account::RequestCancel>)> work) {
-    return queueOnPool(id, transferWake, transferTasks, kMaxQueuedTransfers, std::move(work));
+  std::string queueTransfer(uint64_t id, std::function<void(std::shared_ptr<account::RequestCancel>)> work,
+                            std::function<void()> onException) {
+    return queueOnPool(id, transferWake, transferTasks, kMaxQueuedTransfers, std::move(work), std::move(onException));
   }
 
-  std::string queueSocketToken(uint64_t id, std::function<void(std::shared_ptr<account::RequestCancel>)> work) {
-    return queueOnPool(id, socketTokenWake, socketTokenTasks, kMaxQueuedSocketTokens, std::move(work));
+  std::string queueSocketToken(uint64_t id, std::function<void(std::shared_ptr<account::RequestCancel>)> work,
+                               std::function<void()> onException) {
+    return queueOnPool(id, socketTokenWake, socketTokenTasks, kMaxQueuedSocketTokens, std::move(work),
+                       std::move(onException));
   }
 
   void forget(uint64_t id) {
@@ -777,7 +939,7 @@ struct AccountHelper::Core : std::enable_shared_from_this<Core> {
 
   void answer(uint64_t id, int status, std::string_view error) {
     forget(id);
-    emit({{"type", "response"}, {"id", id}, {"status", status}, {"error", error}});
+    (void)emit({{"type", "response"}, {"id", id}, {"status", status}, {"error", error}});
   }
 
   // A request thread. One cloud request of the renderer: the request rule
@@ -859,7 +1021,8 @@ struct AccountHelper::Core : std::enable_shared_from_this<Core> {
                    const std::string& localOrigin, const std::shared_ptr<account::RequestCancel>& mine) {
     const auto finish = [&](std::string_view status, const std::string& reason, nlohmann::json data) {
       forget(id);
-      emit({{"type", "transferResult"}, {"id", id}, {"status", status}, {"reason", reason}, {"data", std::move(data)}});
+      (void)emit(
+          {{"type", "transferResult"}, {"id", id}, {"status", status}, {"reason", reason}, {"data", std::move(data)}});
     };
     const std::shared_ptr<AccountSession> current = signedInSession();
     if (!current || current->status().state != SessionState::SignedIn) {
@@ -894,7 +1057,7 @@ struct AccountHelper::Core : std::enable_shared_from_this<Core> {
       forget(id);
       fields["type"] = "socketTokenResult";
       fields["id"] = id;
-      emit(fields);
+      (void)emit(fields);
     };
     if (mine->cancelled()) {
       finish({{"error", "CANCELLED"}});
@@ -949,17 +1112,25 @@ struct AccountHelper::Core : std::enable_shared_from_this<Core> {
 
 AccountHelper::AccountHelper(HelperOptions options, Emit emit)
     : core_(std::make_shared<Core>(std::move(options), std::move(emit))) {
-  core_->readPolicy();
-  taskThread_ = std::thread([core = core_] { core->runTasks(); });
-  networkThread_ = std::thread([core = core_] { core->runNetwork(); });
-  tickerThread_ = std::thread([core = core_] { core->runTicker(); });
-  for (size_t i = 0; i < kRequestThreads; ++i) {
-    requestThreads_.emplace_back([core = core_] { core->runRequests(); });
+  try {
+    core_->readPolicy();
+    taskThread_ = std::thread([core = core_] { core->runTasks(); });
+    networkThread_ = std::thread([core = core_] { core->runNetwork(); });
+    tickerThread_ = std::thread([core = core_] { core->runTicker(); });
+    requestThreads_.reserve(kRequestThreads);
+    for (size_t i = 0; i < kRequestThreads; ++i) {
+      requestThreads_.emplace_back([core = core_] { core->runRequests(); });
+    }
+    core_->postRefresh();
+  } catch (...) {
+    shutdownAndJoinThreads();
+    throw;
   }
-  core_->postRefresh();
 }
 
-AccountHelper::~AccountHelper() {
+AccountHelper::~AccountHelper() { shutdownAndJoinThreads(); }
+
+void AccountHelper::shutdownAndJoinThreads() {
   (void)core_->shutdownStop.request_stop();
   {
     const std::lock_guard lock(core_->mutex);
@@ -980,20 +1151,32 @@ AccountHelper::~AccountHelper() {
   core_->transferWake.notify_all();
   core_->socketTokenWake.notify_all();
   for (std::thread& thread : requestThreads_) {
-    thread.join();
+    if (thread.joinable()) {
+      thread.join();
+    }
   }
   for (std::thread& thread : transferThreads_) {
-    thread.join();
+    if (thread.joinable()) {
+      thread.join();
+    }
   }
   for (std::thread& thread : socketTokenThreads_) {
-    thread.join();
+    if (thread.joinable()) {
+      thread.join();
+    }
   }
   if (signInThread_.joinable()) {
     signInThread_.join();
   }
-  tickerThread_.join();
-  taskThread_.join();
-  networkThread_.join();
+  if (tickerThread_.joinable()) {
+    tickerThread_.join();
+  }
+  if (taskThread_.joinable()) {
+    taskThread_.join();
+  }
+  if (networkThread_.joinable()) {
+    networkThread_.join();
+  }
   // Tasks that never started hold the Core. Dropping them ends the cycle.
   const std::lock_guard lock(core_->mutex);
   core_->tasks.clear();
@@ -1005,17 +1188,37 @@ AccountHelper::~AccountHelper() {
 }
 
 void AccountHelper::runOnTaskThread(const std::function<void()>& fn) {
-  std::mutex doneMutex;
-  std::condition_variable doneSignal;
-  bool done = false;
-  core_->post([&] {
-    fn();
-    const std::lock_guard lock(doneMutex);
-    done = true;
-    doneSignal.notify_all();
+  // Thread affinity: thread-safe. `mutex` guards `done` and `error`.
+  struct DoneState {
+    std::mutex mutex;
+    std::condition_variable signal;
+    bool done = false;
+    std::exception_ptr error;
+  };
+  // Shared between runOnTaskThread() and the task lambda posted to taskThread_
+  // so no stack references cross threads (Rule 12).
+  auto state = std::make_shared<DoneState>();
+  const bool queued = core_->post([state, fn] {
+    try {
+      fn();
+    } catch (...) {
+      const std::lock_guard lock(state->mutex);
+      state->error = std::current_exception();
+    }
+    {
+      const std::lock_guard lock(state->mutex);
+      state->done = true;
+    }
+    state->signal.notify_all();
   });
-  std::unique_lock lock(doneMutex);
-  doneSignal.wait(lock, [&] { return done; });
+  if (!queued) {
+    return;
+  }
+  std::unique_lock lock(state->mutex);
+  state->signal.wait(lock, [&state] { return state->done; });
+  if (state->error) {
+    std::rethrow_exception(state->error);
+  }
 }
 
 void AccountHelper::handle(const nlohmann::json& message) {
@@ -1038,7 +1241,7 @@ void AccountHelper::handle(const nlohmann::json& message) {
     }
   } else if (name == "signOut") {
     core_->cancelAttempt(false);
-    core_->post([core = core_] { core->signOut(); });
+    (void)core_->post([core = core_] { core->signOut(); });
   } else if (name == "request" || name == "transfer" || name == "socketToken") {
     handleRequest(name, message);
   } else if (name == "requestCancel") {
@@ -1046,7 +1249,7 @@ void AccountHelper::handle(const nlohmann::json& message) {
       core_->cancelRequest(*id);
     }
   } else if (name == "reload") {
-    core_->post([core = core_] {
+    (void)core_->post([core = core_] {
       core->readPolicy();
       core->invalidateStatusCaches();
       core->refresh();
@@ -1066,17 +1269,18 @@ void AccountHelper::handleRequest(const std::string& name, const nlohmann::json&
   };
   const auto refuse = [&](const std::string& error) {
     if (name == "transfer") {
-      core_->emit({{"type", "transferResult"}, {"id", id}, {"status", "refused"}, {"reason", error}, {"data", nullptr}});
+      (void)core_->emit(
+          {{"type", "transferResult"}, {"id", id}, {"status", "refused"}, {"reason", error}, {"data", nullptr}});
     } else if (name == "socketToken") {
-      core_->emit({{"type", "socketTokenResult"}, {"id", id}, {"error", error}});
+      (void)core_->emit({{"type", "socketTokenResult"}, {"id", id}, {"error", error}});
     } else {
-      core_->emit({{"type", "response"}, {"id", id}, {"status", 0}, {"error", error}});
+      (void)core_->emit({{"type", "response"}, {"id", id}, {"status", 0}, {"error", error}});
     }
   };
   std::string error;
   if (name == "request") {
-    const std::string method = text("method");
-    const std::string path = text("path");
+    std::string method = text("method");
+    std::string path = text("path");
     if (!cloudMethod(method) || !cloudPath(path)) {
       refuse("INVALID");
       return;
@@ -1086,9 +1290,12 @@ void AccountHelper::handleRequest(const std::string& name, const nlohmann::json&
       timeout = std::clamp(std::chrono::milliseconds(ms->get<int64_t>()), std::chrono::milliseconds(1000),
                            kMaxRequestTimeout);
     }
-    error = core_->queueRequest(id, [core = core_, id, method, path, timeout](auto cancel) {
-      core->runCloudRequest(id, method, path, timeout, cancel);
-    });
+    error = core_->queueRequest(
+        id,
+        [core = core_, id, method = std::move(method), path = std::move(path), timeout](auto cancel) {
+          core->runCloudRequest(id, method, path, timeout, cancel);
+        },
+        [core = core_, id] { core->answer(id, 0, "OFFLINE"); });
   } else if (name == "transfer") {
     std::string procedure = text("procedure");
     std::string localOrigin = text("localOrigin");
@@ -1099,39 +1306,67 @@ void AccountHelper::handleRequest(const std::string& name, const nlohmann::json&
       return;
     }
     std::string inputJson = input->dump();
-    ensureTransferThreads();
+    if (!ensureTransferThreads()) {
+      refuse("BUSY");
+      return;
+    }
     error = core_->queueTransfer(
-        id, [core = core_, id, procedure = std::move(procedure), inputJson = std::move(inputJson),
-             localOrigin = std::move(localOrigin)](auto cancel) {
+        id,
+        [core = core_, id, procedure = std::move(procedure), inputJson = std::move(inputJson),
+         localOrigin = std::move(localOrigin)](auto cancel) {
           core->runTransfer(id, procedure, inputJson, localOrigin, cancel);
+        },
+        [core = core_, id] {
+          (void)core->emit({{"type", "transferResult"},
+                            {"id", id},
+                            {"status", "localUnavailable"},
+                            {"reason", ""},
+                            {"data", nullptr}});
         });
   } else {
-    ensureSocketTokenThreads();
-    error = core_->queueSocketToken(id, [core = core_, id](auto cancel) { core->runSocketToken(id, cancel); });
+    if (!ensureSocketTokenThreads()) {
+      refuse("BUSY");
+      return;
+    }
+    error = core_->queueSocketToken(
+        id, [core = core_, id](auto cancel) { core->runSocketToken(id, cancel); },
+        [core = core_, id] { (void)core->emit({{"type", "socketTokenResult"}, {"id", id}, {"error", "OFFLINE"}}); });
   }
   if (!error.empty()) {
     refuse(error);
   }
 }
 
-void AccountHelper::ensureTransferThreads() {
+bool AccountHelper::ensureTransferThreads() {
   if (!transferThreads_.empty()) {
-    return;
+    return true;
   }
   transferThreads_.reserve(kTransferThreads);
   for (size_t i = 0; i < kTransferThreads; ++i) {
-    transferThreads_.emplace_back([core = core_] { core->runTransfers(); });
+    try {
+      transferThreads_.emplace_back([core = core_] { core->runTransfers(); });
+    } catch (const std::system_error& e) {
+      std::fprintf(stderr, "nodetool-account-helper: failed to start transfer worker %zu: %s\n", i, e.what());
+      break;
+    }
   }
+  return !transferThreads_.empty();
 }
 
-void AccountHelper::ensureSocketTokenThreads() {
+bool AccountHelper::ensureSocketTokenThreads() {
   if (!socketTokenThreads_.empty()) {
-    return;
+    return true;
   }
   socketTokenThreads_.reserve(kSocketTokenThreads);
   for (size_t i = 0; i < kSocketTokenThreads; ++i) {
-    socketTokenThreads_.emplace_back([core = core_] { core->runSocketTokens(); });
+    try {
+      socketTokenThreads_.emplace_back([core = core_] { core->runSocketTokens(); });
+    } catch (const std::system_error& e) {
+      std::fprintf(stderr, "nodetool-account-helper: failed to start socketToken worker %zu: %s\n", i, e.what());
+      break;
+    }
   }
+  return !socketTokenThreads_.empty();
 }
 
 void AccountHelper::signIn() {
@@ -1156,7 +1391,12 @@ void AccountHelper::signIn() {
     // The last sign-in posted its result, so its thread is ending.
     signInThread_.join();
   }
-  signInThread_ = std::thread([core = core_] { core->runSignIn(); });
+  try {
+    signInThread_ = std::thread([core = core_] { core->runSignIn(); });
+  } catch (const std::system_error& e) {
+    std::fprintf(stderr, "nodetool-account-helper: failed to start sign-in thread: %s\n", e.what());
+    core_->finishSignIn(false, {}, "The sign-in could not be started on this computer.");
+  }
 }
 
 } // namespace nodetool::account_helper

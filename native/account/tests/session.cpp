@@ -993,6 +993,204 @@ void signInFlowCancelAbortsExchangeCode(TestContext& t) {
 #endif
 }
 
+// ASTRA-R3-OTH-13: cancelling sign-in while recordSignIn() waits for
+// account.lock after a successful code exchange must not leak an untracked
+// server session. Online cancel revokes immediately; offline/shutdown cancel
+// persists a pending revocation handle in signed-out state for later retry.
+void signInCancelAfterExchangeCleansUpServerSession(TestContext& t) {
+#ifndef _WIN32
+  // Thread affinity: thread-safe; delegates to FakeTokenServer and signals
+  // `exchangedCv` under `exchangedMutex`.
+  class NotifyingEndpoint final : public TokenEndpoint {
+  public:
+    explicit NotifyingEndpoint(FakeTokenServer& inner) : inner_(inner) {}
+    TokenResult exchangeCode(const CodeExchange& ex) override { return exchangeCodeUntilStopped(ex, {}); }
+    TokenResult exchangeCodeUntilStopped(const CodeExchange& ex, std::stop_token) override {
+      const TokenResult r = inner_.exchangeCode(ex);
+      {
+        const std::lock_guard lock(mutex);
+        exchanged = true;
+      }
+      cv.notify_all();
+      return r;
+    }
+    TokenResult refresh(std::string_view token) override { return inner_.refresh(token); }
+    EndSessionStatus endSession(std::string_view handle) override { return inner_.endSession(handle); }
+
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool exchanged = false;
+
+  private:
+    FakeTokenServer& inner_;
+  };
+
+  // Case 1: Online cancel during account.lock wait revokes immediately.
+  {
+    Computer pc;
+    pc.server.addCode("c-online", "u1", "Ada");
+    NotifyingEndpoint endpoint(pc.server);
+    auto opts = pc.options();
+    opts.lockTimeout = std::chrono::seconds(10);
+    const auto lockPath = accountDir(pc.data.path(), kServer, "u1") / "account.lock";
+    auto heldLock = AccountLock::acquire(lockPath, std::chrono::seconds(2));
+    CHECK(heldLock.has_value());
+
+    SignInFlow flow(pc.keychain, endpoint, opts);
+    const auto url = flow.begin("desktop", "Box");
+    CHECK(url.has_value());
+    if (!url) {
+      return;
+    }
+    const std::string state = queryValue(*url, "state");
+    const std::string redirect = queryValue(*url, "redirect_uri");
+    const uint16_t port = static_cast<uint16_t>(std::stoi(redirect.substr(17, redirect.find('/', 17) - 17)));
+
+    std::thread browser([&] { browserCallback(port, "/callback?code=c-online&state=" + urlEncode(state)); });
+    std::thread canceller([&] {
+      std::unique_lock lock(endpoint.mutex);
+      if (endpoint.cv.wait_for(lock, std::chrono::seconds(3), [&] { return endpoint.exchanged; })) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        flow.cancel();
+      }
+    });
+    const auto start = std::chrono::steady_clock::now();
+    const SignInResult result = flow.finish(std::chrono::seconds(10));
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    browser.join();
+    canceller.join();
+    heldLock.reset();
+
+    CHECK(result.status == SignInStatus::TimedOut);
+    CHECK(elapsed < std::chrono::seconds(2));
+    CHECK(pc.server.endCalls.load() == 1);
+    CHECK(!pc.server.grantActive(1));
+    CHECK(pc.record().state == SessionState::SignedOut);
+  }
+
+  // Case 2: Cancel with shutdown cleanupStop (server cannot be reached)
+  // persists a signed-out pending revocation handle so a later launch ends it.
+  {
+    Computer pc;
+    pc.server.addCode("c-offline", "u1", "Ada");
+    NotifyingEndpoint endpoint(pc.server);
+    auto opts = pc.options();
+    opts.lockTimeout = std::chrono::seconds(10);
+    const auto lockPath = accountDir(pc.data.path(), kServer, "u1") / "account.lock";
+    auto heldLock = AccountLock::acquire(lockPath, std::chrono::seconds(2));
+    CHECK(heldLock.has_value());
+
+    SignInFlow flow(pc.keychain, endpoint, opts);
+    const auto url = flow.begin("desktop", "Box");
+    CHECK(url.has_value());
+    if (!url) {
+      return;
+    }
+    const std::string state = queryValue(*url, "state");
+    const std::string redirect = queryValue(*url, "redirect_uri");
+    const uint16_t port = static_cast<uint16_t>(std::stoi(redirect.substr(17, redirect.find('/', 17) - 17)));
+
+    std::stop_source shutdownStop;
+    std::thread browser([&] { browserCallback(port, "/callback?code=c-offline&state=" + urlEncode(state)); });
+    std::thread canceller([&] {
+      std::unique_lock lock(endpoint.mutex);
+      if (endpoint.cv.wait_for(lock, std::chrono::seconds(3), [&] { return endpoint.exchanged; })) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        (void)shutdownStop.request_stop();
+        flow.cancel();
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        heldLock.reset();
+      }
+    });
+    const SignInResult result = flow.finish(std::chrono::seconds(10), shutdownStop.get_token());
+    browser.join();
+    canceller.join();
+
+    CHECK(result.status == SignInStatus::TimedOut);
+    CHECK(pc.server.grantActive(1));
+    CHECK(pc.record().state == SessionState::SignedOut);
+    CHECK(pc.record().accessToken.empty());
+    CHECK(pc.record().refreshToken.empty());
+    CHECK(!pc.record().pendingHandles().empty());
+    CHECK(!AccountsIndex(pc.data.path()).list().empty());
+    AccountSession later(pc.keychain, pc.server, pc.options());
+    CHECK(later.status().state == SessionState::SignedOut);
+    CHECK(later.status().serverEndPending);
+    CHECK(later.endPendingSessions() == ServerEnd::Ended);
+    CHECK(!pc.server.grantActive(1));
+  }
+#else
+  (void)t;
+#endif
+}
+
+// ASTRA-R3-OTH-14: cancelling sign-in during accounts.json upsert (after the
+// session record and generation file were written) with an already-stopped
+// shutdown token must still write the local sign-out marker/record and keep
+// the revocation handle pending for retry.
+void signInCancelDuringIndexUpsertSignsOutLocally(TestContext& t) {
+#ifndef _WIN32
+  Computer pc;
+  pc.server.addCode("c-upsert", "u1", "Ada");
+  auto opts = pc.options();
+  opts.lockTimeout = std::chrono::seconds(10);
+  // Hold accounts.lock so recordSignIn() writes entry.json, session record,
+  // and session.gen, then blocks in AccountsIndex::upsert().
+  auto heldAccountsLock = AccountLock::acquire(pc.data.path() / "accounts.lock", std::chrono::seconds(2));
+  CHECK(heldAccountsLock.has_value());
+
+  SignInFlow flow(pc.keychain, pc.server, opts);
+  const auto url = flow.begin("desktop", "Box");
+  CHECK(url.has_value());
+  if (!url) {
+    return;
+  }
+  const std::string state = queryValue(*url, "state");
+  const std::string redirect = queryValue(*url, "redirect_uri");
+  const uint16_t port = static_cast<uint16_t>(std::stoi(redirect.substr(17, redirect.find('/', 17) - 17)));
+
+  std::stop_source shutdownStop;
+  std::thread browser([&] { browserCallback(port, "/callback?code=c-upsert&state=" + urlEncode(state)); });
+  std::thread canceller([&] {
+    // Wait until session.gen is written as SignedIn (meaning recordSignIn is
+    // now blocked on accounts.lock).
+    const auto genPath = pc.genPath("u1");
+    for (int i = 0; i < 200; ++i) {
+      if (readGenerationFile(genPath).state == SessionState::SignedIn) {
+        break;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    (void)shutdownStop.request_stop();
+    flow.cancel();
+  });
+  const auto start = std::chrono::steady_clock::now();
+  const SignInResult result = flow.finish(std::chrono::seconds(10), shutdownStop.get_token());
+  const auto elapsed = std::chrono::steady_clock::now() - start;
+  browser.join();
+  canceller.join();
+  heldAccountsLock.reset();
+
+  CHECK(result.status == SignInStatus::TimedOut);
+  CHECK(elapsed < std::chrono::seconds(2));
+  CHECK(readGenerationFile(pc.genPath("u1")).state == SessionState::SignedOut);
+  CHECK(readGenerationFile(accountDir(pc.data.path(), kServer, "u1") / "signout.gen").generation > 0);
+  CHECK(pc.record("u1").state == SessionState::SignedOut);
+  CHECK(pc.record("u1").accessToken.empty());
+  CHECK(pc.record("u1").refreshToken.empty());
+  CHECK(pc.record("u1").handlePending);
+
+  AccountSession restarted(pc.keychain, pc.server, pc.options("u1"));
+  CHECK(restarted.status().state == SessionState::SignedOut);
+  CHECK(restarted.status().serverEndPending);
+  CHECK(restarted.credentialForRequest().status == CredentialStatus::SignedOut);
+  CHECK(restarted.endPendingSessions() == ServerEnd::Ended);
+  CHECK(!pc.server.grantActive(1));
+#else
+  (void)t;
+#endif
+}
+
 } // namespace
 
 int main() {
@@ -1020,5 +1218,7 @@ int main() {
       {"deniedReadPreservesSessionAndCachesDenial", deniedReadPreservesSessionAndCachesDenial},
       {"signOutAndEndPendingStopPromptlyWhenLocked", signOutAndEndPendingStopPromptlyWhenLocked},
       {"signInFlowCancelAbortsExchangeCode", signInFlowCancelAbortsExchangeCode},
+      {"signInCancelAfterExchangeCleansUpServerSession", signInCancelAfterExchangeCleansUpServerSession},
+      {"signInCancelDuringIndexUpsertSignsOutLocally", signInCancelDuringIndexUpsertSignsOutLocally},
   });
 }

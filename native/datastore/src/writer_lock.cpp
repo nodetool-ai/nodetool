@@ -119,7 +119,8 @@ std::string trimDiagnostic(std::string text) {
 
 #ifndef _WIN32
 
-// RAII owner for one POSIX file descriptor during acquire(). Calling thread only.
+// Non-copyable, non-movable RAII owner for one POSIX file descriptor during
+// acquire(), readHolder(), and readActiveHolder(). Calling thread only.
 class ScopedFd {
 public:
     explicit ScopedFd(int fd = -1) noexcept : m_fd(fd) {}
@@ -128,6 +129,8 @@ public:
     }
     ScopedFd(const ScopedFd&) = delete;
     ScopedFd& operator=(const ScopedFd&) = delete;
+    ScopedFd(ScopedFd&&) = delete;
+    ScopedFd& operator=(ScopedFd&&) = delete;
 
     int get() const noexcept { return m_fd; }
     int release() noexcept { return std::exchange(m_fd, -1); }
@@ -168,7 +171,8 @@ bool writeLockMetadata(int fd, const std::string& text) noexcept {
 
 #else
 
-// RAII owner for one Win32 HANDLE during acquire(). Calling thread only.
+// Non-copyable, non-movable RAII owner for one Win32 HANDLE during
+// acquire(), readHolder(), and readActiveHolder(). Calling thread only.
 class ScopedHandle {
 public:
     explicit ScopedHandle(HANDLE handle = INVALID_HANDLE_VALUE) noexcept : m_handle(handle) {}
@@ -179,6 +183,8 @@ public:
     }
     ScopedHandle(const ScopedHandle&) = delete;
     ScopedHandle& operator=(const ScopedHandle&) = delete;
+    ScopedHandle(ScopedHandle&&) = delete;
+    ScopedHandle& operator=(ScopedHandle&&) = delete;
 
     HANDLE get() const noexcept { return m_handle; }
     HANDLE release() noexcept { return std::exchange(m_handle, INVALID_HANDLE_VALUE); }
@@ -186,6 +192,12 @@ public:
 private:
     HANDLE m_handle = INVALID_HANDLE_VALUE;
 };
+
+bool isWindowsNonRegularPath(const std::filesystem::path& path) noexcept {
+    const DWORD attrs = ::GetFileAttributesW(path.c_str());
+    return attrs != INVALID_FILE_ATTRIBUTES &&
+           (attrs & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) != 0;
+}
 
 // Agreed 1-byte lock sentinel outside the metadata bytes [0, 4096) so a losing
 // Windows process can still read holder metadata on ERROR_LOCK_VIOLATION.
@@ -328,13 +340,21 @@ Result<std::variant<WriterLock, LockHolder>> WriterLock::acquire(const std::file
 Result<LockHolder> WriterLock::readHolder(const std::filesystem::path& dataDir) {
     const std::filesystem::path lockPath = dataDir / kFileName;
 #ifdef _WIN32
+    // FILE_FLAG_BACKUP_SEMANTICS allows opening directory paths so their
+    // FILE_ATTRIBUTE_DIRECTORY bit is inspected and classified as Errc::Invalid
+    // rather than failing CreateFileW with ERROR_ACCESS_DENIED (ASTRA-R3-OTH-8).
     ScopedHandle handle(::CreateFileW(lockPath.c_str(), GENERIC_READ,
                                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
-                                      FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+                                      FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT |
+                                          FILE_FLAG_BACKUP_SEMANTICS,
+                                      nullptr));
     if (handle.get() == INVALID_HANDLE_VALUE || handle.get() == nullptr) {
         const DWORD err = ::GetLastError();
         if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) {
             return Error{Errc::NotFound, "no writer.lock in the data folder", "writer_locked"};
+        }
+        if (isWindowsNonRegularPath(lockPath)) {
+            return Error{Errc::Invalid, "writer.lock is not a regular file", "writer_locked"};
         }
         return Error{Errc::Internal,
                      "cannot open writer.lock: " + std::error_code(static_cast<int>(err), std::system_category()).message(),
@@ -359,6 +379,7 @@ Result<LockHolder> WriterLock::readHolder(const std::filesystem::path& dataDir) 
         const int err = errno;
         if (err == ENOENT) return Error{Errc::NotFound, "no writer.lock in the data folder", "writer_locked"};
         if (err == ELOOP) return Error{Errc::Invalid, "refusing to open writer.lock symlink", "writer_locked"};
+        if (err == EISDIR) return Error{Errc::Invalid, "writer.lock is not a regular file", "writer_locked"};
         return Error{Errc::Internal,
                      "cannot open writer.lock: " + std::error_code(err, std::generic_category()).message(),
                      "writer_locked"};
@@ -382,11 +403,16 @@ Result<std::optional<LockHolder>> WriterLock::readActiveHolder(const std::filesy
 #ifdef _WIN32
     ScopedHandle handle(::CreateFileW(lockPath.c_str(), GENERIC_READ,
                                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
-                                      FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+                                      FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT |
+                                          FILE_FLAG_BACKUP_SEMANTICS,
+                                      nullptr));
     if (handle.get() == INVALID_HANDLE_VALUE || handle.get() == nullptr) {
         const DWORD err = ::GetLastError();
         if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) {
             return Error{Errc::NotFound, "no writer.lock in the data folder", "writer_locked"};
+        }
+        if (isWindowsNonRegularPath(lockPath)) {
+            return Error{Errc::Invalid, "writer.lock is not a regular file", "writer_locked"};
         }
         return Error{Errc::Internal,
                      "cannot open writer.lock: " + std::error_code(static_cast<int>(err), std::system_category()).message(),
@@ -426,6 +452,7 @@ Result<std::optional<LockHolder>> WriterLock::readActiveHolder(const std::filesy
         const int err = errno;
         if (err == ENOENT) return Error{Errc::NotFound, "no writer.lock in the data folder", "writer_locked"};
         if (err == ELOOP) return Error{Errc::Invalid, "refusing to open writer.lock symlink", "writer_locked"};
+        if (err == EISDIR) return Error{Errc::Invalid, "writer.lock is not a regular file", "writer_locked"};
         return Error{Errc::Internal,
                      "cannot open writer.lock: " + std::error_code(err, std::generic_category()).message(),
                      "writer_locked"};
@@ -487,6 +514,10 @@ Result<WriterLock::Attempt> WriterLock::tryAcquire(const std::filesystem::path& 
                                       FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
     if (handle.get() == INVALID_HANDLE_VALUE || handle.get() == nullptr) {
         const DWORD err = ::GetLastError();
+        if (isWindowsNonRegularPath(lockPath)) {
+            return Error{Errc::Invalid, "refusing to open writer.lock symlink, reparse point, or non-regular file",
+                         "writer_locked"};
+        }
         return Error{Errc::Internal,
                      "cannot open writer.lock: " + std::error_code(static_cast<int>(err), std::system_category()).message(),
                      "writer_locked"};
@@ -529,6 +560,9 @@ Result<WriterLock::Attempt> WriterLock::tryAcquire(const std::filesystem::path& 
         const int err = errno;
         if (err == ELOOP) {
             return Error{Errc::Invalid, "refusing to open writer.lock symlink", "writer_locked"};
+        }
+        if (err == EISDIR) {
+            return Error{Errc::Invalid, "writer.lock is not a regular file", "writer_locked"};
         }
         return Error{Errc::Internal,
                      "cannot open writer.lock: " + std::error_code(err, std::generic_category()).message(),

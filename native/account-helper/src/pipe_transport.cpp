@@ -9,7 +9,7 @@ namespace nodetool::account_helper {
 // Per-request wait state.
 //
 // Thread affinity: thread-safe. `mutex` guards `response`, `cancelled`, and
-// `closed`.
+// `closed`, and is never nested with `PipeTransport::mutex_`.
 struct PipeTransport::PendingRequest {
   std::mutex mutex;
   std::condition_variable cv;
@@ -28,6 +28,9 @@ account::HttpResponse PipeTransport::send(const account::HttpRequest& request, c
   if (stopped()) {
     return {};
   }
+  // Shared between PipeTransport::waiting_, this send() stack frame, and any
+  // scoped stop_callback on this frame so deliver()/close()/cancel can wake
+  // the request without holding PipeTransport::mutex_.
   auto pending = std::make_shared<PendingRequest>();
   uint64_t id = 0;
   {
@@ -55,13 +58,15 @@ account::HttpResponse PipeTransport::send(const account::HttpRequest& request, c
     stopAlso.emplace(alsoCancel->stopToken(), onCancel);
   }
 
+  bool abortBeforeSend = false;
   {
     const std::lock_guard pendingLock(pending->mutex);
-    if (pending->cancelled || pending->closed) {
-      const std::lock_guard lock(mutex_);
-      waiting_.erase(id);
-      return {};
-    }
+    abortBeforeSend = pending->cancelled || pending->closed;
+  }
+  if (abortBeforeSend) {
+    const std::lock_guard lock(mutex_);
+    waiting_.erase(id);
+    return {};
   }
 
   nlohmann::json headers = nlohmann::json::array();
@@ -83,7 +88,11 @@ account::HttpResponse PipeTransport::send(const account::HttpRequest& request, c
       }
     }
   }
-  emit_(message);
+  if (!emit_(message)) {
+    const std::lock_guard lock(mutex_);
+    waiting_.erase(id);
+    return {};
+  }
 
   const auto clampedTimeout = std::max(request.timeout, std::chrono::milliseconds{0});
   const auto deadline = std::chrono::steady_clock::now() + clampedTimeout;
@@ -109,7 +118,7 @@ account::HttpResponse PipeTransport::send(const account::HttpRequest& request, c
     tellMain = !closed_ && !wasClosed;
   }
   if (tellMain) {
-    emit_({{"type", "httpCancel"}, {"id", id}});
+    (void)emit_({{"type", "httpCancel"}, {"id", id}});
   }
   return {};
 }

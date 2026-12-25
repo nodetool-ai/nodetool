@@ -959,6 +959,14 @@ void Daemon::acceptClients() {
         auto conn = std::make_unique<Connection>();
         conn->id = m_nextConnection++;
         conn->pid = transport::peerPid(fd.get());
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
+        // Test-only hook to exercise the peerPid == 0 fallback path on POSIX (ASTRA-R3-CORE-14).
+        // NOLINTNEXTLINE(concurrency-mt-unsafe): test-only env hook set before daemon startup
+        if (const char* zeroPid = std::getenv("NODETOOL_DAEMON_TEST_ZERO_PEER_PID");
+            zeroPid != nullptr && std::string_view(zeroPid) == "1") {
+            conn->pid = 0;
+        }
+#endif
         conn->fd = std::move(fd);
         m_idleSince.reset();
         m_connections.emplace(conn->id, std::move(conn));
@@ -1163,7 +1171,7 @@ void Daemon::handleHello(Connection& conn, const wire::Frame& frame) {
             if (other->hello.app.name != "nodetool-scheduler") continue;
             const bool sameProcess = (conn.pid > 0 && other->pid > 0)
                 ? (conn.pid == other->pid)
-                : (conn.hello.instance == other->hello.instance);
+                : (hello.value().instance == other->hello.instance);
             if (!sameProcess) {
                 goodbye(ErrorCode::Conflict, "another nodetool-scheduler process is already connected");
                 return;

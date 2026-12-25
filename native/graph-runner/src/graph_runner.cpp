@@ -746,6 +746,7 @@ void GraphRunner::Impl::load(bool asSpare) {
 
 void GraphRunner::Impl::dispatchOnePriorityTask() {
   std::function<void(js::Engine*, Guest*)> task;
+  bool stoppedBeforeStart = false;
   {
     std::lock_guard lock(mutex);
     if (priorityWork.empty()) {
@@ -755,9 +756,11 @@ void GraphRunner::Impl::dispatchOnePriorityTask() {
     task = std::move(priorityWork.front());
     priorityWork.pop_front();
     priorityWorkPending.store(!priorityWork.empty(), std::memory_order_release);
+    stoppedBeforeStart = stopping;
   }
   if (!task) return;
-  js::Engine* engine = (context && context->engine && context->guest) ? context->engine.get() : nullptr;
+  js::Engine* engine =
+      (!stoppedBeforeStart && context && context->engine && context->guest) ? context->engine.get() : nullptr;
   Guest* guest = engine ? context->guest.get() : nullptr;
   try {
     task(engine, guest);

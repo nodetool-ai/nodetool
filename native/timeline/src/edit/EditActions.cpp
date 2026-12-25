@@ -449,7 +449,13 @@ ClipList splitClipsLinkAware(const ClipList& clips, double atMs, const QStringLi
         const double period = clip.value("loopLengthMs").toDouble();
         if (toSplit.contains(clipId(clip)) && period > 0 && period < clipDurationMs(clip)) {
             // json-boundary: the JSON op layer unrolls the loop with the typed rule.
-            for (const auto& copy : mclip::unrollClip(schema::TimelineClip::fromJson(clip), bpm, gridOffsetMs)) {
+            std::vector<schema::TimelineClip> copies;
+            try {
+                copies = mclip::unrollClip(schema::TimelineClip::fromJson(clip), bpm, gridOffsetMs);
+            } catch (const OpError&) {
+                return clips;
+            }
+            for (const auto& copy : copies) {
                 prepared.push_back(copy.toJson());  // json-boundary: back to the JSON op layer
                 preparedTargets.append(copy.idOr());
             }
@@ -610,6 +616,7 @@ ClipList trimClipStart(const EditDoc& doc, const QString& id, double deltaMs, bo
                 std::vector<schema::TimelineClip> pieces =
                     (isLooped(member) || bakesQuantize) ? mclip::unrollClip(member, doc.bpm, doc.gridOffsetMs)
                                                         : std::vector<schema::TimelineClip>{member};
+                if (pieces.empty()) { throw OpError("unrollClip produced no clips"); }
                 pieces.front() = nt::edit::trimClip(pieces.front(), QStringLiteral("start"), effectiveDelta, std::nullopt);
                 if (pieces.size() == 1 && pieces.front() == member) {
                     next.push_back(clip);

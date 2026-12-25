@@ -405,3 +405,223 @@ test('VH-PERF-1: process RPC round-trips planar F32 gain cleanly', {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('ASTRA-R3-OTH-29: huge invalid process/render duration and sampleRate rejected before opening or allocating', {
+  timeout: 15000,
+}, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'vst-reg-oth29-'));
+  const host = startHost();
+  try {
+    assert.equal((await host.request('hello')).ok, true);
+    const missingIn = join(dir, 'does_not_exist.f32');
+    const outFile = join(dir, 'never_written.f32');
+
+    // Near INT_MAX frames (~16 GiB stereo) must be rejected by duration validation BEFORE opening input.
+    const rHugeProc = await host.request('process', {
+      instance: 'oth29-fx', path: gainPath, uid: '', state: '',
+      sampleRate: 48000, frames: 2000000000, in: missingIn, out: outFile,
+    });
+    assert.equal(rHugeProc.ok, false);
+    assert.match(rHugeProc.error, /30 minutes/i, `expected duration rejection before file open, got: ${rHugeProc.error}`);
+
+    // Just over 30 minutes at 48 kHz (86,400,001 frames).
+    const rOver30 = await host.request('process', {
+      instance: 'oth29-fx', path: gainPath, uid: '', state: '',
+      sampleRate: 48000, frames: 48000 * 60 * 30 + 1, in: missingIn, out: outFile,
+    });
+    assert.equal(rOver30.ok, false);
+    assert.match(rOver30.error, /30 minutes/i);
+
+    // Invalid sample rate rejected before opening input.
+    const rBadRate = await host.request('process', {
+      instance: 'oth29-fx', path: gainPath, uid: '', state: '',
+      sampleRate: 1000, frames: 512, in: missingIn, out: outFile,
+    });
+    assert.equal(rBadRate.ok, false);
+    assert.match(rBadRate.error, /sample rate/i);
+
+    // Negative / non-integer frames rejected before opening input.
+    const rNeg = await host.request('process', {
+      instance: 'oth29-fx', path: gainPath, uid: '', state: '',
+      sampleRate: 48000, frames: -10, in: missingIn, out: outFile,
+    });
+    assert.equal(rNeg.ok, false);
+    assert.match(rNeg.error, /frame/i);
+
+    // Render with huge duration rejected immediately at RPC entry.
+    const rHugeRender = await host.request('render', {
+      instance: 'oth29-inst', path: tonePath, uid: '', state: '',
+      sampleRate: 48000, frames: 2000000000, events: [], out: outFile,
+    });
+    assert.equal(rHugeRender.ok, false);
+    assert.match(rHugeRender.error, /30 minutes/i);
+
+    // Host stays healthy and never created output.
+    assert.equal((await host.request('hello')).ok, true);
+    const exit = await host.quit();
+    assert.equal(exit.code, 0);
+  } finally {
+    host.proc.kill('SIGKILL');
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('ASTRA-R3-OTH-24: failed openLive rolls back live reservation and active transition blocks offline renders', {
+  skip: process.platform === 'win32',
+  timeout: 20000,
+}, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'vst-reg-oth24-'));
+  const shmPath = join(dir, 'live.shm');
+  const sockPath = join(dir, 'live.sock');
+  const shmBuf = Buffer.alloc(16384);
+  shmBuf.writeUInt32LE(0x4E545653, 0);
+  shmBuf.writeUInt32LE(3, 4);
+  shmBuf.writeUInt32LE(512, 8);
+  await writeFile(shmPath, shmBuf);
+
+  const host = startHost({
+    NT_TONE_INJECT_DELAY_MS: '8',
+    NT_TONE_INJECT_DELAY_EVERY: '1',
+  });
+  const server = net.createServer();
+  let conn = null;
+  let fh = null;
+  try {
+    // 1) openLive fails at socket connect after prepareLive -> LiveModeLease MUST roll back so offline render works!
+    const failedOpen = await host.request('openLive', {
+      instance: 'rollback-inst', path: tonePath, uid: '', state: '',
+      sampleRate: 48000, maxBlockFrames: 256,
+      shmPath, sockPath: join(dir, 'missing.sock'),
+    });
+    assert.equal(failedOpen.ok, false, 'openLive with missing socket must fail');
+
+    const renderAfterRollback = await host.request('render', {
+      instance: 'rollback-inst', path: tonePath, uid: '', state: '',
+      sampleRate: 48000, frames: 512, events: [], out: join(dir, 'after_rollback.f32'),
+    });
+    assert.equal(renderAfterRollback.ok, true, `offline render after failed openLive rollback failed: ${renderAfterRollback.error}`);
+
+    // 2) Queue offline renders and immediately openLive -> live session must remain healthy (status === 0).
+    await new Promise(resolve => server.listen(sockPath, resolve));
+    const accepted = new Promise(resolve => server.once('connection', resolve));
+    fh = await open(shmPath, 'r+');
+
+    const queuedRenders = [];
+    for (let i = 0; i < 6; ++i) {
+      queuedRenders.push(host.request('render', {
+        instance: 'rollback-inst', path: tonePath, uid: '', state: '',
+        sampleRate: 48000, frames: 2048, events: [], out: join(dir, `race_${i}.f32`),
+      }));
+    }
+    const openPromise = host.request('openLive', {
+      instance: 'rollback-inst', path: tonePath, uid: '', state: '',
+      sampleRate: 48000, maxBlockFrames: 256, renderQuantumFrames: 256,
+      shmPath, sockPath,
+    });
+    conn = await accepted;
+    const openRep = await openPromise;
+    assert.equal(openRep.ok, true, openRep.error);
+
+    await Promise.all(queuedRenders);
+
+    // Run a live audio block right after queued renders drain: status MUST be 0 (not corrupted to non-realtime!).
+    const hdr = Buffer.alloc(32);
+    hdr.writeBigUInt64LE(1n, 0);
+    hdr.writeDoubleLE(48000.0, 8);
+    hdr.writeUInt32LE(256, 16);
+    hdr.writeUInt32LE(0, 20);
+    hdr.writeUInt32LE(0, 24);
+    hdr.writeUInt32LE(1, 28);
+    await fh.write(hdr, 0, hdr.length, 16);
+    const pong = new Promise(resolve => conn.once('data', resolve));
+    conn.write(Buffer.from([1]));
+    await pong;
+    const resp = Buffer.alloc(16);
+    await fh.read(resp, 0, resp.length, 48);
+    assert.equal(resp.readUInt32LE(12), 0, 'live block after queued-render vs openLive race must have status === 0');
+
+    await host.request('closeLive', { instance: 'rollback-inst' });
+    const exit = await host.quit();
+    assert.equal(exit.code, 0);
+  } finally {
+    conn?.destroy();
+    server.close();
+    await fh?.close();
+    host.proc.kill('SIGKILL');
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('ASTRA-R3-OTH-23 & OTH-26: atomic parameter/preset replies under concurrent renders and simultaneous broken-stdout quit', {
+  skip: process.platform === 'win32',
+  timeout: 20000,
+}, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'vst-reg-oth23-'));
+  const host = startHost();
+  try {
+    const pA = await host.request('setParameters', {
+      instance: 'snap-inst', path: tonePath, uid: '', state: '',
+      changes: [{ index: 0, value: 0.15 }],
+    });
+    assert.equal(pA.ok, true);
+    const pB = await host.request('setParameters', {
+      instance: 'snap-inst', path: tonePath, uid: '', state: '',
+      changes: [{ index: 0, value: 0.85 }],
+    });
+    assert.equal(pB.ok, true);
+
+    // Interleave offline renders using pA/pB with setParameters/selectPreset on the same instance.
+    const ops = [];
+    for (let i = 0; i < 10; ++i) {
+      ops.push(host.request('render', {
+        instance: 'snap-inst', path: tonePath, uid: '', state: i % 2 === 0 ? pA.state : pB.state,
+        sampleRate: 48000, frames: 1024, events: [], out: join(dir, `snap_${i}.f32`),
+      }));
+      const targetVal = i % 2 === 0 ? 0.25 : 0.75;
+      ops.push(host.request('setParameters', {
+        instance: 'snap-inst', path: tonePath, uid: '', state: '',
+        changes: [{ index: 0, value: targetVal }],
+      }).then(async rep => {
+        assert.equal(rep.ok, true);
+        // Verify returned parameters[0].value matches the returned serialized state!
+        const check = await host.request('getParameters', {
+          instance: 'verify-inst', path: tonePath, uid: '', state: rep.state,
+        });
+        assert.equal(check.ok, true);
+        assert.ok(Math.abs(check.parameters[0].value - rep.parameters[0].value) < 1e-4,
+          `torn setParameters snapshot: reply=${rep.parameters[0].value} vs state=${check.parameters[0].value}`);
+      }));
+    }
+    await Promise.all(ops);
+    const exit = await host.quit();
+    assert.equal(exit.code, 0);
+  } finally {
+    host.proc.kill('SIGKILL');
+    await rm(dir, { recursive: true, force: true });
+  }
+
+  // OTH-26: simultaneous broken stdout + quit/EOF across repeated trials must not race wake descriptors.
+  for (let trial = 0; trial < 6; ++trial) {
+    const proc = spawn(hostPath, [], {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...process.env, QT_QPA_PLATFORM: 'offscreen' },
+    });
+    const exited = new Promise(resolve => proc.once('exit', (code, signal) => resolve({ code, signal })));
+    try {
+      proc.stdin.on('error', () => {});
+      proc.stdout.destroy();
+      try {
+        proc.stdin.write(`${JSON.stringify({ id: 1, cmd: 'hello' })}\n`.repeat(16));
+        proc.stdin.end(`${JSON.stringify({ cmd: 'quit' })}\n`);
+      } catch {}
+      const res = await Promise.race([
+        exited,
+        new Promise((_, reject) => setTimeout(() => reject(new Error(`OTH-26 trial ${trial} hung`)), 3000)),
+      ]);
+      assert.equal(res.signal, null, `OTH-26 trial ${trial} crashed with signal=${res.signal}`);
+      assert.equal(res.code, 0);
+    } finally {
+      proc.kill('SIGKILL');
+    }
+  }
+});

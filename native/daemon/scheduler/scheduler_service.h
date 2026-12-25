@@ -22,6 +22,45 @@
 // Backed by SchedulerStore over nodetool::daemon::Client (no direct SQLite).
 namespace nodetool::daemon::scheduler {
 
+namespace detail {
+
+template <typename FileClock>
+concept HasFileClockToSys = requires(typename FileClock::time_point tp) { FileClock::to_sys(tp); };
+
+#if defined(__cpp_lib_chrono) && __cpp_lib_chrono >= 201907L
+template <typename FileClock>
+concept HasClockCastToSys = requires(typename FileClock::time_point tp) {
+    std::chrono::clock_cast<std::chrono::system_clock>(tp);
+};
+#else
+template <typename FileClock>
+concept HasClockCastToSys = false;
+#endif
+
+// Dependent-clock file-time conversion template (ASTRA-R3-CORE-1): keeps `FileClock::to_sys`
+// and `clock_cast` dependent inside `if constexpr` so MSVC (which lacks `file_clock::to_sys`)
+// discards the unavailable branch cleanly and compiles without error.
+template <typename FileClock>
+std::optional<std::int64_t> fileTimePointToSysEpochMs(typename FileClock::time_point ft) {
+    using namespace std::chrono;
+    if constexpr (HasFileClockToSys<FileClock>) {
+        const auto sysTp = time_point_cast<milliseconds>(FileClock::to_sys(ft));
+        return sysTp.time_since_epoch().count();
+    }
+#if defined(__cpp_lib_chrono) && __cpp_lib_chrono >= 201907L
+    else if constexpr (HasClockCastToSys<FileClock>) {
+        const auto sysTp = time_point_cast<milliseconds>(clock_cast<system_clock>(ft));
+        return sysTp.time_since_epoch().count();
+    }
+#endif
+    else {
+        (void)ft;
+        return std::nullopt;
+    }
+}
+
+} // namespace detail
+
 struct TriggerJobSpec {
     std::string jobId;
     std::string userId;
@@ -53,7 +92,9 @@ using JobRunnerFn = std::function<TriggerJobResult(const TriggerJobSpec&, const 
 class SchedulerService {
 public:
     struct Options {
-        Client* client = nullptr;
+        // Shared with SchedulerService::Impl so worker operations never touch a destroyed
+        // Client after a timed-out shutdown (Rule 1, ASTRA-R3-CORE-5).
+        std::shared_ptr<Client> client;
         std::function<std::shared_ptr<Client>(const std::string& userId)> clientForUser;
         std::filesystem::path dataDir;
         std::filesystem::path graphRunner;
@@ -106,8 +147,8 @@ public:
                      std::optional<std::string> idempotencyKey, std::function<void(TriggerRpcOutcome)> done);
     void cancelJob(std::string userId, std::string jobId, std::function<void(TriggerRpcOutcome)> done);
 
-    void runSweepNowForTest();
-    void waitForIdleForTest(std::chrono::milliseconds timeout = std::chrono::milliseconds(10000));
+    bool runSweepNowForTest(std::chrono::milliseconds timeout = std::chrono::milliseconds(15000));
+    bool waitForIdleForTest(std::chrono::milliseconds timeout = std::chrono::milliseconds(10000));
 
     ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline);
 

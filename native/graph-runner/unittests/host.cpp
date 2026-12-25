@@ -360,6 +360,19 @@ void filesRefuseTreesThatHoldReservedFolders() {
   CHECK(run(*e, "__host.files.rm('loose', true, false)") == "ok");
   CHECK(!fs::exists(t.path("ws/projects/Aaa")) && !fs::exists(t.path("ws/loose")));
   CHECK(fs::exists(t.path("ws/projects/Film/footage.mov")));
+
+  // ASTRA-R3-GR-13: __host.files.isNestedFolder answers whether a granted
+  // directory contains a `.nodetool` subdirectory without violating the
+  // reserved-directory policy on ordinary files or absent output paths.
+  writeText(t.path("ws/ordinary.txt"), "hello");
+  CHECK(run(*e, "String(__host.files.isNestedFolder('ordinary.txt'))") == "false");
+  CHECK(run(*e, "String(__host.files.isNestedFolder('absent-output.png'))") == "false");
+  CHECK(run(*e, "String(__host.files.isNestedFolder('absent-dir/out.png'))") == "false");
+  CHECK(run(*e, "String(__host.files.isNestedFolder('zzz'))") == "false");
+  CHECK(run(*e, "String(__host.files.isNestedFolder('projects/Film'))") == "true");
+  CHECK(run(*e, "String(__host.files.isNestedFolder('legacy/deep'))") == "true");
+  CHECK(refused(run(*e, "__host.files.isNestedFolder('projects/Film/.nodetool')")));
+  CHECK(startsWith(run(*e, "__host.files.isNestedFolder('../outside')"), "error: EACCES"));
 }
 
 void filesReadRootsAreReadOnly() {

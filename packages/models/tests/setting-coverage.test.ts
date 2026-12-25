@@ -292,5 +292,48 @@ describe("Setting model", () => {
     });
     expect(updated.id).toBe(results[0].id);
     expect(updated.value).toBe("pg-final");
+    expect(updated.created_at).toBe(results[0].created_at);
+
+    // ASTRA-R2-GR-31 PG coverage: verify description preservation on omitted
+    // description, explicit empty-string clearing, and created_at preservation.
+    const createdWithDesc = await Setting.upsert({
+      userId: "pg-user",
+      key: "pg_desc_key",
+      value: "v1",
+      description: "persisted description"
+    });
+    expect(createdWithDesc.description).toBe("persisted description");
+    const originalCreatedAt = createdWithDesc.created_at;
+
+    const preserved = await Setting.upsert({
+      userId: "pg-user",
+      key: "pg_desc_key",
+      value: "v2"
+    });
+    expect(preserved.id).toBe(createdWithDesc.id);
+    expect(preserved.value).toBe("v2");
+    expect(preserved.description).toBe("persisted description");
+    expect(preserved.created_at).toBe(originalCreatedAt);
+
+    const reloadedPreserved = await Setting.find("pg-user", "pg_desc_key");
+    expect(reloadedPreserved).not.toBeNull();
+    expect(reloadedPreserved!.description).toBe("persisted description");
+    expect(reloadedPreserved!.created_at).toBe(originalCreatedAt);
+
+    const cleared = await Setting.upsert({
+      userId: "pg-user",
+      key: "pg_desc_key",
+      value: "v3",
+      description: ""
+    });
+    expect(cleared.id).toBe(createdWithDesc.id);
+    expect(cleared.value).toBe("v3");
+    expect(cleared.description).toBe("");
+    expect(cleared.created_at).toBe(originalCreatedAt);
+
+    const reloadedCleared = await Setting.find("pg-user", "pg_desc_key");
+    expect(reloadedCleared).not.toBeNull();
+    expect(reloadedCleared!.description).toBe("");
+    expect(reloadedCleared!.created_at).toBe(originalCreatedAt);
   }, 60_000);
 });

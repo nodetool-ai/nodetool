@@ -19,9 +19,9 @@ from document_storyboard import fixture as storyboard_fixture
 
 
 @contextmanager
-def start(binary, seed, state, *options):
+def start(binary, seed, state, *options, env=None):
     with subprocess.Popen(
-        [binary, "--state", str(state), *options, str(seed)], stdout=subprocess.PIPE
+        [binary, "--state", str(state), *options, str(seed)], stdout=subprocess.PIPE, env=env
     ) as process:
         try:
             line = process.stdout.readline()
@@ -415,9 +415,15 @@ def test_sigterm_clean_cleanup(binary):
 
 
 def test_batched_commit_preserves_private_reply_order(binary):
-    """ASTRA-R2-SVC-15: batched commits deliver private errors in evaluation order before later broadcasts."""
+    """ASTRA-R2-SVC-15 / ASTRA-R3-CORE-23: deterministically hold commit #1 behind a test gate until
+    A, B, and C are all queued in one shared batch, prove batching occurred, and verify private
+    conflict reply B arrives strictly before later broadcast C."""
     with tempfile.TemporaryDirectory() as tmp:
-        seed, state = Path(tmp) / "batch.json", Path(tmp) / "checkpoint.json"
+        tmp_path = Path(tmp)
+        seed, state = tmp_path / "batch.json", tmp_path / "checkpoint.json"
+        gate_file = tmp_path / "checkpoint.gate"
+        entered_file = tmp_path / "checkpoint.entered"
+        batch_log = tmp_path / "batch.log"
         doc = {
             "id": "batch-order-test",
             "fps": 30,
@@ -429,62 +435,87 @@ def test_batched_commit_preserves_private_reply_order(binary):
                     "mediaType": "video",
                     "startMs": i * 5000,
                     "durationMs": 4000,
-                    "name": f"Clip {i:04d} " + ("x" * 512),
+                    "name": f"Clip {i:04d}",
                 }
-                for i in range(2500)
+                for i in range(8)
             ],
         }
         seed.write_text(json.dumps(doc), encoding="utf-8")
+        gate_file.write_text("hold\n", encoding="utf-8")
 
-        verified_batch = False
-        with start(binary, seed, state) as endpoint, ExitStack() as stack:
-            trigger = Client(stack, endpoint)
-            peer_a = Client(stack, endpoint)
-            peer_b = Client(stack, endpoint)
-            peer_c = Client(stack, endpoint)
+        env = os.environ.copy()
+        env["NODETOOL_DOCSERVICE_TEST_CHECKPOINT_GATE"] = str(gate_file)
+        env["NODETOOL_DOCSERVICE_TEST_CHECKPOINT_ENTERED"] = str(entered_file)
+        env["NODETOOL_DOCSERVICE_TEST_BATCH_LOG"] = str(batch_log)
 
-            for attempt in range(8):
-                base = trigger.revision
-                c0 = attempt * 4
-                # Exclusive split_clip on trigger starts an in-flight checkpoint write;
-                # A (valid rev+1), B (stale exclusive rev+1), and C (valid rev+2) queue into one batch.
+        def wait_for(predicate, description, timeout_s=5.0):
+            deadline = time.monotonic() + timeout_s
+            while time.monotonic() < deadline:
+                if predicate():
+                    return
+                time.sleep(0.005)
+            raise AssertionError(f"Timed out waiting for: {description}")
+
+        def read_log_lines():
+            if not batch_log.exists():
+                return []
+            return [line for line in batch_log.read_text(encoding="utf-8").splitlines() if line]
+
+        try:
+            with start(binary, seed, state, env=env) as endpoint, ExitStack() as stack:
+                trigger = Client(stack, endpoint)
+                peer_a = Client(stack, endpoint)
+                peer_b = Client(stack, endpoint)
+                peer_c = Client(stack, endpoint)
+
+                # Start checkpoint write #1 (trigger) and wait until Checkpoint::writerLoop
+                # deterministically parks on gate_file with m_commitInFlight == true.
                 trigger.send(
                     op="split_clip",
-                    clipId=f"c-{c0:04d}",
-                    atMs=c0 * 5000 + 2000,
-                    expectedRevision=base,
-                    mutationId=f"trig-{attempt}",
+                    clipId="c-0000",
+                    atMs=2000,
+                    expectedRevision=0,
+                    mutationId="trig-0",
                 )
-                time.sleep(0.002)
+                wait_for(entered_file.exists, "checkpoint #1 writer to enter test gate")
+
+                # Queue A (valid rev 1), B (stale rev 1 -> conflict), and C (valid rev 2) in
+                # deterministic order while commit #1 is held in flight.
                 peer_a.send(
                     op="split_clip",
-                    clipId=f"c-{c0 + 1:04d}",
-                    atMs=(c0 + 1) * 5000 + 2000,
-                    expectedRevision=base + 1,
-                    mutationId=f"a-{attempt}",
+                    clipId="c-0001",
+                    atMs=7000,
+                    expectedRevision=1,
+                    mutationId="a-0",
                 )
-                time.sleep(0.001)
+                wait_for(lambda: "queued a-0 1" in read_log_lines(), "mutation A queued at depth 1")
+
                 peer_b.send(
                     op="split_clip",
-                    clipId=f"c-{c0 + 2:04d}",
-                    atMs=(c0 + 2) * 5000 + 2000,
-                    expectedRevision=base + 1,
-                    mutationId=f"b-{attempt}",
+                    clipId="c-0002",
+                    atMs=12000,
+                    expectedRevision=1,
+                    mutationId="b-0",
                 )
-                time.sleep(0.001)
+                wait_for(lambda: "queued b-0 2" in read_log_lines(), "mutation B queued at depth 2")
+
                 peer_c.send(
                     op="split_clip",
-                    clipId=f"c-{c0 + 3:04d}",
-                    atMs=(c0 + 3) * 5000 + 2000,
-                    expectedRevision=base + 2,
-                    mutationId=f"c-{attempt}",
+                    clipId="c-0003",
+                    atMs=17000,
+                    expectedRevision=2,
+                    mutationId="c-0",
                 )
+                wait_for(lambda: "queued c-0 3" in read_log_lines(), "mutation C queued at depth 3")
 
-                # Drain messages on each client until its own mutation settles and revision catches up.
-                def drain_own(client, own_mut):
+                # Release commit #1; onCheckpointWritten(1, true) must evaluate [A, B, C] in
+                # one shared staged commit (generation 2, batch size 3, dirty count 2).
+                gate_file.unlink()
+
+                def drain_until_rev(client, own_mut, target_rev):
                     msgs = []
                     seen_own = False
-                    while not seen_own:
+                    while not seen_own or client.revision < target_rev:
                         m = client.receive()
                         if m.get("type") == "changed":
                             client.update(m)
@@ -493,38 +524,33 @@ def test_batched_commit_preserves_private_reply_order(binary):
                             seen_own = True
                     return msgs
 
-                tr_msgs = drain_own(trigger, f"trig-{attempt}")
-                a_msgs = drain_own(peer_a, f"a-{attempt}")
-                b_msgs = drain_own(peer_b, f"b-{attempt}")
-                c_msgs = drain_own(peer_c, f"c-{attempt}")
-                final_rev = max(trigger.revision, peer_a.revision, peer_b.revision, peer_c.revision)
-                for client, msgs in ((trigger, tr_msgs), (peer_a, a_msgs), (peer_b, b_msgs), (peer_c, c_msgs)):
-                    while client.revision < final_rev:
-                        m = client.receive()
-                        if m.get("type") == "changed":
-                            client.update(m)
-                        msgs.append(m)
+                _ = drain_until_rev(trigger, "trig-0", 3)
+                _ = drain_until_rev(peer_a, "a-0", 3)
+                b_msgs = drain_until_rev(peer_b, "b-0", 3)
+                c_msgs = drain_until_rev(peer_c, "c-0", 3)
 
-                c_succeeded = any(m.get("mutationId") == f"c-{attempt}" and m.get("type") == "changed" for m in c_msgs)
-                if not c_succeeded or final_rev != base + 3:
-                    continue
+                assert any(m.get("mutationId") == "c-0" and m.get("type") == "changed" for m in c_msgs), c_msgs
 
-                loser_msgs = b_msgs if any(m.get("code") == "revision_conflict" for m in b_msgs) else a_msgs
+                commits = [line for line in read_log_lines() if line.startswith("commit ")]
+                assert commits == ["commit 1 1 1", "commit 2 3 2"], (
+                    f"A, B, and C did not execute in one shared staged commit: {commits}"
+                )
+
                 after_trigger = [
                     (m.get("type"), m.get("code"), m.get("revision"))
-                    for m in loser_msgs
-                    if not (m.get("type") == "changed" and m.get("revision") == base + 1)
+                    for m in b_msgs
+                    if not (m.get("type") == "changed" and m.get("revision") == 1)
                 ]
                 assert after_trigger == [
-                    ("changed", None, base + 2),
-                    ("error", "revision_conflict", base + 2),
-                    ("changed", None, base + 3),
+                    ("changed", None, 2),
+                    ("error", "revision_conflict", 2),
+                    ("changed", None, 3),
                 ], f"private conflict reply reordered behind later broadcast: {after_trigger}"
-                verified_batch = True
-                break
+        finally:
+            if gate_file.exists():
+                gate_file.unlink()
 
-        assert verified_batch, "did not observe A/B/C conflict+commit sequence"
-        print("PASS: batched commit preserves private conflict reply before later broadcast")
+        print("PASS: batched commit deterministically batches A/B/C and preserves private conflict reply order")
 
 
 if __name__ == "__main__":

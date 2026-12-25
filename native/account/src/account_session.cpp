@@ -562,4 +562,60 @@ bool recordSignIn(SecretStore& store, const AccountSessionOptions& options, cons
   return true;
 }
 
+bool recordPendingRevocationHandle(SecretStore& store, const AccountSessionOptions& options, const TokenSet& tokens,
+                                   std::chrono::milliseconds lockTimeout) {
+  if (tokens.userId.empty() || tokens.revocationHandle.empty()) {
+    return false;
+  }
+  const auto dir = accountDir(options.dataDir, options.serverOrigin, tokens.userId);
+  const std::string account = keychainAccount(options.serverOrigin, tokens.userId);
+  const auto lock = AccountLock::acquire(dir / "account.lock", lockTimeout);
+  const SessionRecordRead earlierRead = readSessionRecordResult(store, account);
+  if (earlierRead.storeFailed()) {
+    return false;
+  }
+  if (!lock && earlierRead.record && earlierRead.record->state == SessionState::SignedIn) {
+    // Avoid racing with another process holding account.lock while refreshing
+    // an active signed-in record.
+    return false;
+  }
+  const GenerationStamp stamp = readGenerationFile(dir / "session.gen");
+  const uint64_t marker = readGenerationFile(dir / "signout.gen").generation;
+  if (!writeAccountEntry(dir, {options.serverOrigin, tokens.userId, tokens.displayName})) {
+    return false;
+  }
+  SessionRecord record;
+  bool keepSignedIn = false;
+  if (earlierRead.record) {
+    record = *earlierRead.record;
+    const bool effectivelySignedOut =
+        record.state == SessionState::SignedOut || record.generation <= marker ||
+        (stamp.generation > record.generation && stamp.state == SessionState::SignedOut);
+    if (effectivelySignedOut) {
+      const uint64_t next = std::max({stamp.generation, marker, record.generation}) + 1;
+      signOutRecord(record, next);
+    } else {
+      keepSignedIn = true;
+    }
+    const auto pending = record.pendingHandles();
+    if (std::find(pending.begin(), pending.end(), tokens.revocationHandle) == pending.end()) {
+      record.earlierPendingHandles.push_back(tokens.revocationHandle);
+    }
+  } else {
+    record.state = SessionState::SignedOut;
+    record.generation = std::max(stamp.generation, marker) + 1;
+    record.revocationHandle = tokens.revocationHandle;
+    record.handlePending = true;
+    record.userId = tokens.userId;
+    record.displayName = tokens.displayName;
+  }
+  if (!writeSessionRecord(store, account, record)) {
+    return false;
+  }
+  if (!keepSignedIn) {
+    (void)writeGenerationFile(dir / "session.gen", {record.generation, SessionState::SignedOut});
+  }
+  return true;
+}
+
 } // namespace nodetool::account

@@ -30,7 +30,11 @@ std::string SessionRecord::toJson() const {
 
 std::optional<SessionRecord> SessionRecord::fromJson(std::string_view json) {
   const auto j = nlohmann::json::parse(json, nullptr, false);
-  if (j.is_discarded() || !j.is_object() || j.value("version", 0) != kRecordVersion) {
+  if (j.is_discarded() || !j.is_object()) {
+    return std::nullopt;
+  }
+  const auto version = j.find("version");
+  if (version == j.end() || !version->is_number_integer() || version->get<int>() != kRecordVersion) {
     return std::nullopt;
   }
   try {

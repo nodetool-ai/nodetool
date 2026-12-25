@@ -437,3 +437,49 @@ test("AH-LOCK-4: signOut cancels an in-flight signIn instead of being clobbered"
   child.stdin.end();
   assert.equal(await exited, 0);
 });
+
+test("ASTRA-R3-OTH-18: stdout queue overflow tears down helper instead of silently dropping replies", async () => {
+  const pc = computer();
+  const child = spawn(BINARY, ["--server", SERVER, "--data-dir", pc.data], {
+    env: {
+      ...process.env,
+      NODETOOL_ACCOUNT_HELPER_TEST_STORE: pc.store,
+      NODETOOL_ACCOUNT_HELPER_TEST_TICK_MS: "100",
+      NODETOOL_ACCOUNT_HELPER_TEST_POLICY: path.join(pc.data, "no-policy.json"),
+    },
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  children.add(child);
+  child.on("exit", () => children.delete(child));
+  child.stdin.on("error", () => {});
+  const exited = new Promise((resolve) => child.on("exit", (code, sig) => resolve({ code, sig })));
+
+  // Keep stdin open and never consume stdout; flood more than kMaxQueuedStdoutMessages (4096)
+  // replies so the stdout queue overflows and triggers clean teardown.
+  const badReq = `${JSON.stringify({ type: "request", id: 1, method: "TRACE", path: "/bad" })}\n`;
+  const chunk = badReq.repeat(500);
+  let sent = 0;
+  const pump = setInterval(() => {
+    if (child.stdin.destroyed || sent >= 20) {
+      clearInterval(pump);
+      return;
+    }
+    child.stdin.write(chunk);
+    sent += 1;
+  }, 5);
+
+  try {
+    const result = await Promise.race([
+      exited,
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error("helper stayed alive after stdout queue overflow")), 4000),
+      ),
+    ]);
+    assert.equal(result.sig, null);
+    assert.equal(result.code, 0);
+  } finally {
+    clearInterval(pump);
+    child.stdin.end();
+    child.stdout.destroy();
+  }
+});

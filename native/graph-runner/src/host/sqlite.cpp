@@ -775,12 +775,34 @@ js::Value fnOpen(State& st, js::Engine& e, Args a) {
     if (sqlite3_exec(dbPtr, "PRAGMA query_only = ON", nullptr, nullptr, nullptr) != SQLITE_OK) dbError(dbPtr);
     sqlite3_set_authorizer(dbPtr, queryOnlyAuthorizer, nullptr);
   }
+  // Pre-allocate the map slot BEFORE publishing dbPtr to SqliteConnections, so
+  // rehash allocation failure cannot destroy UniqueDb while registered (ASTRA-R3-GR-4).
+  const int id = st.next;
+  auto [dbSlot, slotInserted] = st.dbs.try_emplace(id);
+  (void)slotInserted;
+  // Thread affinity: engine worker thread only (stack-scoped RAII guard).
+  struct DbSlotGuard {
+    State& state;
+    std::unordered_map<int, UniqueDb>::iterator it;
+    bool active = true;
+    DbSlotGuard(State& s, std::unordered_map<int, UniqueDb>::iterator i) noexcept : state(s), it(i) {}
+    DbSlotGuard(const DbSlotGuard&) = delete;
+    DbSlotGuard& operator=(const DbSlotGuard&) = delete;
+    DbSlotGuard(DbSlotGuard&&) = delete;
+    DbSlotGuard& operator=(DbSlotGuard&&) = delete;
+    ~DbSlotGuard() noexcept {
+      if (active) state.dbs.erase(it);
+    }
+  } dbSlotGuard(st, dbSlot);
   if (st.connections) {
     st.connections->add(dbPtr);
     connectionGuard.active = true;
   }
-  const int id = st.next++;
-  st.dbs.try_emplace(id, std::move(db));
+  // All mutations below are noexcept: UniqueDb move-assignment transfers ownership
+  // into the pre-allocated slot without allocating or throwing.
+  dbSlot->second = std::move(db);
+  ++st.next;
+  dbSlotGuard.active = false;
   connectionGuard.active = false;
   busyWaitGuard.active = false;
   return e.number(id);

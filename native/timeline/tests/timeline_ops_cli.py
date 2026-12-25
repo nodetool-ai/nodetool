@@ -52,6 +52,33 @@ def test_cli_flags_and_parse_errors(binary):
     body = json.loads(r.stdout)
     assert "error" in body, body
 
+    # ASTRA-R3-CORE-2: sub-epsilon looped clip in storeAction/trimClipStart must not crash or UB.
+    sub_eps_clip = {
+        "id": "sub-eps-loop",
+        "trackId": "v1",
+        "name": "sub-eps-loop",
+        "startMs": 10.0,
+        "durationMs": 0.000001,
+        "loopLengthMs": 0.0000005,
+        "mediaType": "video",
+        "sourceType": "imported",
+        "status": "generated",
+        "versions": [],
+    }
+    state = {
+        "clips": [sub_eps_clip],
+        "tracks": [{"id": "v1", "type": "video", "locked": False}],
+        "linkedSelection": False,
+    }
+    r = run_cli(
+        binary,
+        [],
+        json.dumps({"fn": "storeAction", "args": [state, "trimClipStart", "sub-eps-loop", -0.0000002]}).encode(),
+    )
+    assert r.returncode == 0, (r.returncode, r.stdout, r.stderr)
+    body = json.loads(r.stdout)
+    assert body == {"result": [sub_eps_clip]}, body
+
 
 def test_stdin_cap(binary):
     # TOPS-PERF-6: stdin byte limit is enforced cleanly with exit 2.

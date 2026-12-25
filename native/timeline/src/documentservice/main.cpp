@@ -420,6 +420,7 @@ private:
 
         StagedCommit staged{m_session, m_savedRevision, m_savedRoot, m_savedDeltaBytes, m_lastSave, false, {}};
         bool anyDirty = false;
+        std::size_t dirtyCount = 0;
 
         for (auto& item : batch) {
             const bool isSave = item.request.value(u"op").toString() == u"save";
@@ -438,6 +439,7 @@ private:
             const QByteArray bytes = frame(result);
             if (mutated) {
                 anyDirty = true;
+                ++dirtyCount;
                 staged.deliveries.push_back({true, std::move(item.peer), std::move(item.request), bytes});
             } else if (!anyDirty) {
                 if (item.peer) {
@@ -456,6 +458,11 @@ private:
         m_staged = std::make_unique<StagedCommit>(std::move(staged));
         m_commitInFlight = true;
         const quint64 generation = ++m_commitGeneration;
+        if (!m_testBatchLogPath.isEmpty()) {
+            appendTestBatchLog("commit " + QByteArray::number(generation) + ' ' +
+                               QByteArray::number(static_cast<qint64>(batch.size())) + ' ' +
+                               QByteArray::number(static_cast<qint64>(dirtyCount)) + '\n');
+        }
         const QPointer<Server> self(this);
         m_checkpoint->writeAsync(generation, std::move(payload), this, [self](quint64 gen, bool ok) {
             if (self) { self->onCheckpointWritten(gen, ok); }
@@ -760,6 +767,10 @@ private:
                     } else {
                         state->awaitingCommit = true;
                         m_queuedMutations.push_back({peerGuard, request});
+                        if (!m_testBatchLogPath.isEmpty()) {
+                            appendTestBatchLog("queued " + request.value(u"mutationId").toString().toUtf8() + ' ' +
+                                               QByteArray::number(static_cast<qint64>(m_queuedMutations.size())) + '\n');
+                        }
                         if (!m_commitInFlight) { startNextCommit(); }
                         return;
                     }
@@ -776,6 +787,15 @@ private:
 
     static qint64 requestLimit(const PeerState& state) {
         return state.open ? maxRequest : maxOpenRequest;
+    }
+
+    void appendTestBatchLog(const QByteArray& line) const {
+        if (m_testBatchLogPath.isEmpty()) { return; }
+        QFile logFile(m_testBatchLogPath);
+        if (logFile.open(QIODevice::WriteOnly | QIODevice::Append)) {
+            (void)logFile.write(line);
+            logFile.flush();
+        }
     }
 
     QTimer m_idle;
@@ -802,6 +822,7 @@ private:
     quint64 m_commitGeneration = 0;
     bool m_shuttingDown = false;
     const QString m_token = QUuid::createUuid().toString(QUuid::Id128);
+    const QString m_testBatchLogPath = qEnvironmentVariable("NODETOOL_DOCSERVICE_TEST_BATCH_LOG");
     // Declared last so it is destroyed first (joining the writer thread before
     // other members or QObject state are torn down).
     std::unique_ptr<Checkpoint> m_checkpoint;
@@ -867,6 +888,8 @@ public:
     StdinEofWatcher& operator=(StdinEofWatcher&&) = delete;
 
 private:
+    // Thread-safe (lock-free atomics): shared between StdinEofWatcher on the
+    // main thread and its joined Windows stdin reader thread (rules 1, 9, 12).
     struct State {
         std::atomic<bool> stopping{false};
         std::atomic<bool> exited{false};

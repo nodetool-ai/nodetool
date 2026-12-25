@@ -155,6 +155,9 @@ public:
     Result<bool> hasEnabledTriggers();
     Result<std::vector<std::string>> listActiveTriggerOwners();
     Result<std::vector<InterruptedJobRow>> listInterruptedSchedulerJobs();
+    Result<std::vector<std::pair<std::string, std::string>>> listEnabledTriggerKeysWithUnprocessedInputs();
+    Result<std::vector<TriggerInputRow>> findUnprocessedInputsForKeys(
+        const std::vector<std::pair<std::string, std::string>>& keys, int perKeyLimit);
 
     DeliverInputResult deliverTriggerInput(const std::string& workflowId, const std::string& nodeId, const std::string& inputId,
                                            const nlohmann::json& payload, std::int64_t nowMs = nowEpochMs());
@@ -173,6 +176,7 @@ public:
     bool updateRegistrationColumns(const std::string& id, const nlohmann::json& patch,
                                    const nlohmann::json& events = nlohmann::json::array());
 
+    Result<std::optional<TriggerWorkflowRow>> loadWorkflowResult(const std::string& userId, const std::string& workflowId);
     std::optional<TriggerWorkflowRow> loadWorkflow(const std::string& userId, const std::string& workflowId);
 
     bool createJobRow(const std::string& jobId, const std::string& userId, const std::string& workflowId, const std::string& projectId,

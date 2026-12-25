@@ -1,8 +1,8 @@
 {
  "counts": {
-  "parity": 339,
-  "mismatch": 12,
-  "native-unsupported": 3,
+  "parity": 352,
+  "mismatch": 2,
+  "native-unsupported": 0,
   "reference-unavailable": 83,
   "skipped": 40
  },
@@ -548,9 +548,9 @@
    "reason": "no case; run parity/generate-cases.mjs"
   },
   "lib.sqlite.GetDatabasePath": {
-   "status": "native-unsupported",
+   "status": "parity",
    "package": "@nodetool-ai/automation-nodes",
-   "reason": "EACCES: permission denied, stat '$WORKSPACE/memory.db/.nodetool' (NodeTool reserves .nodetool/ for its own files)"
+   "reason": "1 case(s) match"
   },
   "lib.stable_diffusion_cpp.GenerateImage": {
    "status": "skipped",
@@ -1288,19 +1288,19 @@
    "reason": "1 case(s) match"
   },
   "nodetool.document.ListDocuments": {
-   "status": "native-unsupported",
+   "status": "parity",
    "package": "@nodetool-ai/document-nodes",
-   "reason": "guest: ProcessingContext.findProjectAsset is unavailable in the native runner (not a NodeContext member)"
+   "reason": "2 case(s) match"
   },
   "nodetool.document.LoadDocumentFile": {
-   "status": "native-unsupported",
+   "status": "parity",
    "package": "@nodetool-ai/document-nodes",
-   "reason": "guest: ProcessingContext.findProjectAsset is unavailable in the native runner (not a NodeContext member)"
+   "reason": "2 case(s) match"
   },
   "nodetool.document.SaveDocument": {
-   "status": "mismatch",
+   "status": "parity",
    "package": "@nodetool-ai/document-nodes",
-   "reason": "first divergence: [edge e1] not in reference, runner emitted 2 message(s); first: {\"counter\":1,\"edge_id\":\"e1\",\"job_id\":\"job\",\"status\":\"active\",\"type\":\"edge_update\"}"
+   "reason": "2 case(s) match"
   },
   "nodetool.entity.CreateEntity": {
    "status": "parity",
@@ -2278,19 +2278,19 @@
    "reason": "1 case(s) match"
   },
   "vector.Count": {
-   "status": "mismatch",
+   "status": "parity",
    "package": "@nodetool-ai/core-nodes",
-   "reason": "first divergence: [edge e1] not in reference, runner emitted 2 message(s); first: {\"counter\":1,\"edge_id\":\"e1\",\"job_id\":\"job\",\"status\":\"active\",\"type\":\"edge_update\"}"
+   "reason": "2 case(s) match"
   },
   "vector.GetDocuments": {
-   "status": "mismatch",
+   "status": "parity",
    "package": "@nodetool-ai/core-nodes",
-   "reason": "first divergence: [edge e1] not in reference, runner emitted 2 message(s); first: {\"counter\":1,\"edge_id\":\"e1\",\"job_id\":\"job\",\"status\":\"active\",\"type\":\"edge_update\"}"
+   "reason": "3 case(s) match"
   },
   "vector.HybridSearch": {
-   "status": "mismatch",
+   "status": "parity",
    "package": "@nodetool-ai/core-nodes",
-   "reason": "first divergence: [edge e1] not in reference, runner emitted 2 message(s); first: {\"counter\":1,\"edge_id\":\"e1\",\"job_id\":\"job\",\"status\":\"active\",\"type\":\"edge_update\"}"
+   "reason": "2 case(s) match"
   },
   "vector.IndexAggregatedText": {
    "status": "parity",
@@ -2298,29 +2298,29 @@
    "reason": "1 case(s) match; every reference run failed, so only the error path is covered"
   },
   "vector.IndexEmbedding": {
-   "status": "mismatch",
+   "status": "parity",
    "package": "@nodetool-ai/core-nodes",
-   "reason": "first divergence: [edge e1] not in reference, runner emitted 2 message(s); first: {\"counter\":1,\"edge_id\":\"e1\",\"job_id\":\"job\",\"status\":\"active\",\"type\":\"edge_update\"}"
+   "reason": "3 case(s) match"
   },
   "vector.IndexImage": {
-   "status": "mismatch",
+   "status": "parity",
    "package": "@nodetool-ai/core-nodes",
-   "reason": "first divergence: [edge e1] not in reference, runner emitted 2 message(s); first: {\"counter\":1,\"edge_id\":\"e1\",\"job_id\":\"job\",\"status\":\"active\",\"type\":\"edge_update\"}"
+   "reason": "2 case(s) match"
   },
   "vector.IndexString": {
-   "status": "mismatch",
+   "status": "parity",
    "package": "@nodetool-ai/core-nodes",
-   "reason": "first divergence: [edge e1] not in reference, runner emitted 2 message(s); first: {\"counter\":1,\"edge_id\":\"e1\",\"job_id\":\"job\",\"status\":\"active\",\"type\":\"edge_update\"}"
+   "reason": "2 case(s) match"
   },
   "vector.IndexTextChunk": {
-   "status": "mismatch",
+   "status": "parity",
    "package": "@nodetool-ai/core-nodes",
-   "reason": "first divergence: [edge e1] not in reference, runner emitted 2 message(s); first: {\"counter\":1,\"edge_id\":\"e1\",\"job_id\":\"job\",\"status\":\"active\",\"type\":\"edge_update\"}"
+   "reason": "2 case(s) match"
   },
   "vector.Peek": {
-   "status": "mismatch",
+   "status": "parity",
    "package": "@nodetool-ai/core-nodes",
-   "reason": "first divergence: [edge e1] not in reference, runner emitted 2 message(s); first: {\"counter\":1,\"edge_id\":\"e1\",\"job_id\":\"job\",\"status\":\"active\",\"type\":\"edge_update\"}"
+   "reason": "2 case(s) match"
   },
   "vector.QueryImage": {
    "status": "parity",
@@ -2328,9 +2328,9 @@
    "reason": "1 case(s) match; every reference run failed, so only the error path is covered"
   },
   "vector.QueryText": {
-   "status": "mismatch",
+   "status": "parity",
    "package": "@nodetool-ai/core-nodes",
-   "reason": "first divergence: [edge e1] not in reference, runner emitted 2 message(s); first: {\"counter\":1,\"edge_id\":\"e1\",\"job_id\":\"job\",\"status\":\"active\",\"type\":\"edge_update\"}"
+   "reason": "2 case(s) match"
   },
   "vector.RemoveOverlap": {
    "status": "parity",

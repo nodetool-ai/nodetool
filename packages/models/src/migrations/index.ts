@@ -32,7 +32,12 @@ export {
 export type { MigrationDef } from "./versions.js";
 export { migrations } from "./versions.js";
 
-export type { Migration, AppliedMigration, MigrationStatus } from "./runner.js";
+export type {
+  Migration,
+  AppliedMigration,
+  MigrationStatus,
+  MigrationRunnerOptions
+} from "./runner.js";
 export { MigrationRunner } from "./runner.js";
 
 export {

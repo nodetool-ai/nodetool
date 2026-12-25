@@ -186,6 +186,12 @@ export class AbortableSQLiteMigrationAdapter extends SQLiteMigrationAdapter {
     return super.beginTransaction();
   }
 
+  override async withReadSnapshot<T>(fn: () => Promise<T>): Promise<T> {
+    await this.assertAliveAsync();
+    this.assertAliveSync();
+    return super.withReadSnapshot(fn);
+  }
+
   override async commit(): Promise<void> {
     await this.assertAliveAsync();
     this.assertAliveSync();

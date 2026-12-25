@@ -16,6 +16,7 @@ import { registerSqliteBaselineAliveGuard } from "nodetool-migrate:sqlite-baseli
 import { migrations as builtinMigrations } from "nodetool-migrate:versions";
 
 const host = globalThis.__host.migrate;
+const MIGRATE_LOCK_OWNER_PREFIX = "migrate-lock";
 
 const line = (level) => (...args) => host.log(level, args.map((arg) => String(arg)).join(" "));
 globalThis.console = { log: line("info"), info: line("info"), debug: line("debug"), warn: line("warn"), error: line("error") };
@@ -25,6 +26,9 @@ globalThis.setTimeout = (callback, ms, ...args) => host.setTimer(() => callback(
 // read-write: when the DB already exists in WAL mode, the lock row is clear,
 // and every built-in migration is applied with no baselined alter migration
 // pending repair, return 0 with zero WAL writes and zero SHA-256 hashing.
+// Reads the lock row and applied tracking rows inside one BEGIN DEFERRED
+// transaction and one UNION ALL statement so observations come from a single
+// consistent snapshot.
 function tryReadOnlyFastPath() {
   host.assertNotCancelled(true);
   let ro;
@@ -34,6 +38,7 @@ function tryReadOnlyFastPath() {
     return false;
   }
   try {
+    ro.exec("BEGIN DEFERRED");
     const modeRow = ro.prepare("PRAGMA journal_mode").get();
     const mode = modeRow ? String(Object.values(modeRow)[0] ?? "").toLowerCase() : "";
     if (mode !== "wal") return false;
@@ -48,18 +53,30 @@ function tryReadOnlyFastPath() {
       .get(MIGRATION_LOCK_TABLE);
     if (!hasLock) return false;
 
-    const lockRow = ro
-      .prepare(`SELECT locked_at FROM ${MIGRATION_LOCK_TABLE} WHERE id = 1`)
-      .get();
-    if (!lockRow || lockRow.locked_at !== null) return false;
-
-    const appliedRows = ro
-      .prepare(`SELECT version, baselined FROM ${MIGRATION_TRACKING_TABLE}`)
+    const rows = ro
+      .prepare(`
+        SELECT 0 AS row_kind, version, baselined, CAST(NULL AS TEXT) AS locked_at
+        FROM ${MIGRATION_TRACKING_TABLE}
+        UNION ALL
+        SELECT 1 AS row_kind, '' AS version, 0 AS baselined, locked_at
+        FROM ${MIGRATION_LOCK_TABLE}
+        WHERE id = 1
+      `)
       .all();
+
+    let lockRowFound = false;
+    let lockFree = false;
     const applied = new Map();
-    for (const row of appliedRows) {
-      applied.set(row.version, Boolean(row.baselined));
+    for (const row of rows) {
+      if (Number(row.row_kind) === 1) {
+        lockRowFound = true;
+        lockFree = row.locked_at === null;
+      } else {
+        applied.set(row.version, Boolean(row.baselined));
+      }
     }
+    if (!lockRowFound || !lockFree) return false;
+
     for (const def of builtinMigrations) {
       const baselined = applied.get(def.version);
       if (baselined === undefined) return false;
@@ -72,6 +89,11 @@ function tryReadOnlyFastPath() {
     return false;
   } finally {
     try {
+      if (ro.isOpen && ro.isTransaction) ro.exec("ROLLBACK");
+    } catch {
+      // ignore
+    }
+    try {
       if (ro.isOpen) ro.close();
     } catch {
       // ignore
@@ -80,19 +102,56 @@ function tryReadOnlyFastPath() {
 }
 
 // Called only while this helper holds `<dbDir>/migrate.lock` exclusively and
-// its parent holds `<dbDir>/writer.lock`. Any set lock row was therefore left
-// by a previous migrator that died abruptly (e.g. SIGKILL), so it is cleared
-// before MigrationRunner.acquireLock().
+// its parent holds `<dbDir>/writer.lock`. Only lock rows stamped with
+// `migrate-lock:` belong to a prior `migrate.lock` holder whose termination is
+// established by our exclusive OS lock; any other owner (e.g. a live TypeScript
+// MigrationRunner) is left intact so normal lock contention waiting applies.
 function takeOverLockRow(sqlite) {
-  const table = sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(MIGRATION_LOCK_TABLE);
-  if (!table) return;
-  const row = sqlite.prepare(`SELECT locked_at FROM ${MIGRATION_LOCK_TABLE} WHERE id = 1`).get();
-  if (!row || row.locked_at === null) return;
   host.assertNotCancelled(true);
-  const cleared = sqlite
-    .prepare(`UPDATE ${MIGRATION_LOCK_TABLE} SET locked_at = NULL, locked_by = NULL WHERE id = 1 AND locked_at IS NOT NULL`)
-    .run();
-  if (cleared.changes > 0) host.log("warn", "cleared the migration lock row of a migrator that died");
+  sqlite.exec("BEGIN IMMEDIATE");
+  try {
+    const table = sqlite
+      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+      .get(MIGRATION_LOCK_TABLE);
+    if (!table) {
+      sqlite.exec("COMMIT");
+      return;
+    }
+    const row = sqlite
+      .prepare(`SELECT locked_at, locked_by FROM ${MIGRATION_LOCK_TABLE} WHERE id = 1`)
+      .get();
+    if (!row || row.locked_at === null) {
+      sqlite.exec("COMMIT");
+      return;
+    }
+    const lockedBy = typeof row.locked_by === "string" ? row.locked_by : "";
+    if (!lockedBy.startsWith(`${MIGRATE_LOCK_OWNER_PREFIX}:`)) {
+      sqlite.exec("COMMIT");
+      host.log("warn", "migration lock row is held by a non-migrate.lock owner; waiting instead of clearing");
+      return;
+    }
+    host.assertNotCancelled(true);
+    const cleared = sqlite
+      .prepare(
+        `UPDATE ${MIGRATION_LOCK_TABLE}
+         SET locked_at = NULL, locked_by = NULL
+         WHERE id = 1 AND locked_at = ? AND locked_by = ?`
+      )
+      .run(row.locked_at, row.locked_by);
+    sqlite.exec("COMMIT");
+    if (cleared.changes > 0) {
+      host.log("warn", "cleared the migration lock row of a terminated migrate.lock holder");
+    }
+  } catch (err) {
+    if (sqlite.isOpen && sqlite.isTransaction) {
+      try {
+        sqlite.exec("ROLLBACK");
+      } catch {
+        // ignore
+      }
+    }
+    throw err;
+  }
 }
 
 // SQLiteMigrationAdapter subclass wired to the helper's synchronous
@@ -140,6 +199,11 @@ class HelperSQLiteMigrationAdapter extends SQLiteMigrationAdapter {
     return super.beginTransaction();
   }
 
+  async withReadSnapshot(fn) {
+    this.#checkActive(false);
+    return super.withReadSnapshot(fn);
+  }
+
   async execute(sql, params) {
     this.#checkActive(false);
     return super.execute(sql, params);
@@ -147,10 +211,22 @@ class HelperSQLiteMigrationAdapter extends SQLiteMigrationAdapter {
 
   async executeCleanup(sql, params) {
     // Runs on graceful SIGTERM to release `_nodetool_migration_lock` ONLY while
-    // the parent still actively holds `writer.lock`.
+    // the parent still actively holds `writer.lock`, inside a balanced
+    // transaction frame so outer transaction depth is preserved.
     this.#checkWriterLockOnly();
-    await super.execute(sql, params);
-    await super.commit();
+    await super.beginTransaction();
+    try {
+      await super.execute(sql, params);
+      this.#checkWriterLockOnly();
+      await super.commit();
+    } catch (err) {
+      try {
+        await super.rollback();
+      } catch {
+        // Preserve cleanup failure.
+      }
+      throw err;
+    }
   }
 
   async fetchone(sql, params) {
@@ -203,7 +279,9 @@ if (tryReadOnlyFastPath()) {
     takeOverLockRow(sqlite);
     const adapter = new HelperSQLiteMigrationAdapter(sqlite);
     registerSqliteBaselineAliveGuard(sqlite, () => adapter.assertAliveSync());
-    const applied = await new MigrationRunner(adapter).migrate();
+    const applied = await new MigrationRunner(adapter, undefined, {
+      lockOwnerPrefix: MIGRATE_LOCK_OWNER_PREFIX
+    }).migrate();
     globalThis.__migrated = applied.length;
   } finally {
     registerSqliteBaselineAliveGuard(sqlite, null);

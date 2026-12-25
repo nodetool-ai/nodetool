@@ -244,6 +244,7 @@ std::string readConcurrencyPolicy(const Json& config) {
     return "parallel";
 }
 
+// Value struct describing one scanned file-watch entry (worker thread only).
 struct ScannedEntry {
     std::int64_t mtimeMs = 0;
     std::uintmax_t size = 0;
@@ -251,12 +252,10 @@ struct ScannedEntry {
     bool hasSize = true;
 };
 
-template <typename FileClock>
-concept HasFileClockToSys = requires(typename FileClock::time_point tp) { FileClock::to_sys(tp); };
-
-// SCH-LOCK-10: compute file mtime in epoch ms without per-file dual-clock jitter.
-// Prefers compile-time constant file_clock::to_sys (Windows/Linux/modern libc++) or POSIX
-// stat() inode timestamps (macOS), falling back to a single per-sweep clock offset.
+// SCH-LOCK-10 / ASTRA-R3-CORE-1: compute file mtime in epoch ms without per-file dual-clock jitter.
+// Prefers dependent-template file_clock::to_sys / clock_cast<system_clock> (Linux/Windows/modern libc++)
+// or POSIX stat() inode timestamps (macOS), falling back to a single per-sweep clock offset.
+// Thread affinity: worker thread only (constructed per scan).
 struct FileTimeConverter {
     std::chrono::system_clock::time_point sysAnchor{};
     fs::file_time_type fileAnchor{};
@@ -267,12 +266,12 @@ struct FileTimeConverter {
     }
 
     std::int64_t toEpochMs(const fs::path& path, const fs::directory_entry* entry, std::error_code& ec) const {
-        using namespace std::chrono;
-        if constexpr (HasFileClockToSys<fs::file_time_type::clock>) {
+        using FileClock = fs::file_time_type::clock;
+        if constexpr (detail::HasFileClockToSys<FileClock> || detail::HasClockCastToSys<FileClock>) {
             const fs::file_time_type ft = entry ? entry->last_write_time(ec) : fs::last_write_time(path, ec);
             if (ec) return 0;
-            const auto sysTp = time_point_cast<milliseconds>(fs::file_time_type::clock::to_sys(ft));
-            return sysTp.time_since_epoch().count();
+            const auto ms = detail::fileTimePointToSysEpochMs<FileClock>(ft);
+            return ms.value_or(0);
         }
 #if !defined(_WIN32)
         struct stat st{};
@@ -289,6 +288,7 @@ struct FileTimeConverter {
         ec = std::error_code(errno, std::generic_category());
         return 0;
 #else
+        using namespace std::chrono;
         const fs::file_time_type ft = entry ? entry->last_write_time(ec) : fs::last_write_time(path, ec);
         if (ec) return 0;
         const auto sctp = time_point_cast<milliseconds>(ft - fileAnchor + sysAnchor);
@@ -297,14 +297,30 @@ struct FileTimeConverter {
     }
 };
 
+// Result of one directory scan (worker thread only).
 struct ScanResult {
     std::unordered_map<std::string, ScannedEntry> entries;
+    // Paths whose metadata failed to read during this scan (ASTRA-R3-CORE-10).
+    std::unordered_set<std::string> inaccessiblePaths;
+    // Trailing-slash prefixes of directories that could not be enumerated (e.g. EACCES).
+    std::vector<std::string> inaccessibleDirPrefixes;
     bool truncated = false;
     // True when an iterator error (e.g. concurrent subdir rmdir) or shutdown aborted the walk early
     // (SCH-LOCK-4): deletion detection is suppressed so unvisited files are never emitted as deleted.
     bool incomplete = false;
     std::optional<std::string> error;
 };
+
+bool isPathInaccessible(const ScanResult& scan, const std::string& pathStr) {
+    if (scan.inaccessiblePaths.contains(pathStr)) return true;
+    for (const auto& prefix : scan.inaccessibleDirPrefixes) {
+        if (pathStr.starts_with(prefix) ||
+            (prefix.size() == pathStr.size() + 1 && prefix.starts_with(pathStr))) {
+            return true;
+        }
+    }
+    return false;
+}
 
 ScanResult scanWatchDirectory(const fs::path& watchPath, bool recursive, const std::vector<std::string>& patterns,
                               const std::vector<std::string>& ignorePatterns,
@@ -319,10 +335,20 @@ ScanResult scanWatchDirectory(const fs::path& watchPath, bool recursive, const s
     }
     if (fs::is_regular_file(watchPath, ec) && !ec) {
         const std::int64_t mtimeMs = mtimeConv.toEpochMs(watchPath, nullptr, ec);
+        if (ec) {
+            out.inaccessiblePaths.insert(watchPath.generic_string());
+            out.incomplete = true;
+            return out;
+        }
         const auto sz = fs::file_size(watchPath, ec);
+        if (ec) {
+            out.inaccessiblePaths.insert(watchPath.generic_string());
+            out.incomplete = true;
+            return out;
+        }
         const std::string name = watchPath.filename().generic_string();
         if (matchesAnyPattern(patterns, name, name) && !matchesAnyPattern(ignorePatterns, name, name)) {
-            out.entries.emplace(watchPath.generic_string(), ScannedEntry{mtimeMs, ec ? 0 : sz, false, true});
+            out.entries.emplace(watchPath.generic_string(), ScannedEntry{mtimeMs, sz, false, true});
         }
         return out;
     }
@@ -338,13 +364,21 @@ ScanResult scanWatchDirectory(const fs::path& watchPath, bool recursive, const s
     const auto visitEntry = [&](const fs::directory_entry& entry, fs::recursive_directory_iterator* recIt) {
         std::error_code entryEc;
         const fs::path absPath = entry.path();
+        const std::string absStr = absPath.generic_string();
         // SCH-PERF-3: lexically_relative avoids extra stat/canonical syscalls per entry.
         const fs::path rel = absPath.lexically_relative(watchPath);
         const std::string relStr = rel.empty() ? absPath.filename().generic_string() : rel.generic_string();
         const std::string baseName = absPath.filename().generic_string();
 
         const bool isDir = entry.is_directory(entryEc);
-        if (entryEc) return;
+        if (entryEc) {
+            // ASTRA-R3-CORE-10: failed metadata observation must not silently produce a deletion.
+            out.inaccessiblePaths.insert(absStr);
+            if (entryEc != std::errc::no_such_file_or_directory) {
+                out.incomplete = true;
+            }
+            return;
+        }
 
         if (!ignorePatterns.empty()) {
             if (isDir && isIgnoredDirectory(ignorePatterns, relStr, baseName)) {
@@ -353,16 +387,44 @@ ScanResult scanWatchDirectory(const fs::path& watchPath, bool recursive, const s
             }
             if (!isDir && matchesAnyPattern(ignorePatterns, relStr, baseName)) return;
         }
+
+        if (isDir && recIt != nullptr) {
+            // ASTRA-R3-CORE-10: skip_permission_denied silently skips unreadable subdirectories
+            // without reporting an iterator error. Probe readability explicitly so previous
+            // entries underneath an inaccessible subtree are preserved instead of falsely deleted.
+            std::error_code probeEc;
+            fs::directory_iterator probe(absPath, probeEc);
+            (void)probe;
+            if (probeEc) {
+                out.inaccessibleDirPrefixes.push_back(absStr + "/");
+                out.inaccessiblePaths.insert(absStr);
+                recIt->disable_recursion_pending();
+                if (probeEc != std::errc::permission_denied) {
+                    out.incomplete = true;
+                }
+                return;
+            }
+        }
+
         if (!matchesAnyPattern(patterns, relStr, baseName)) return;
 
         const std::int64_t mtimeMs = mtimeConv.toEpochMs(absPath, &entry, entryEc);
-        if (entryEc) return;
+        if (entryEc) {
+            // ASTRA-R3-CORE-10: preserve entries whose metadata cannot be observed.
+            out.inaccessiblePaths.insert(absStr);
+            out.incomplete = true;
+            return;
+        }
         std::uintmax_t sz = 0;
         if (!isDir) {
             sz = entry.file_size(entryEc);
-            if (entryEc) sz = 0;
+            if (entryEc) {
+                out.inaccessiblePaths.insert(absStr);
+                out.incomplete = true;
+                return;
+            }
         }
-        out.entries.emplace(absPath.generic_string(), ScannedEntry{mtimeMs, sz, isDir, true});
+        out.entries.emplace(absStr, ScannedEntry{mtimeMs, sz, isDir, true});
     };
 
     std::size_t visited = 0;
@@ -567,6 +629,8 @@ std::wstring quoteWindowsArg(const std::wstring& arg) {
 }
 #endif
 
+// Move-only RAII owner of a spawned graph-runner subprocess and its pipes/handles.
+// Thread affinity: created on scheduler worker thread, then transferred uniquely to one job thread.
 struct SpawnedRunner {
     std::int64_t pid = 0;
     fs::path graphFile;
@@ -724,6 +788,7 @@ struct SpawnedRunner {
     }
 };
 
+// Value result of spawning a graph-runner subprocess (worker thread only).
 struct SpawnRunnerResult {
     std::optional<SpawnedRunner> runner;
     std::optional<std::string> error;
@@ -1234,15 +1299,32 @@ std::size_t computeEffectiveMaxConcurrentJobs(const SchedulerService::Options& o
 
 } // namespace
 
+// Thread-safe: `queueMutex` guards task/settlement queues, notify coalescing, and shutdown
+// lifecycle (`acceptingNewWork`, `shutdownFencePosted`, `shutdownFenceReached`, `workerExiting`,
+// `workerExited`, `workerJoining`, `workerJoined`, `abandonOnExit`, `workerThread`);
+// `jobsMutex` guards `jobs` and `joiningJobThreads`. `store`, `watches`, `scheduleTimingCache`,
+// `emailNodeCache`, `regStates`, `inflightInputs`, `queuedFireWaiters`, and `lastDispatchedRegId`
+// are accessed on `workerThread` only.
 struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::Impl> {
     using Clock = std::chrono::steady_clock;
 
+    // Value handoff item queued under `queueMutex` and executed on `workerThread`.
     struct QueuedTask {
         std::function<void()> run;
         std::function<void()> onShutdown;
     };
 
+    enum class EmailTriggerClassification : std::uint8_t {
+        Unknown,
+        NotEmail,
+        Email,
+    };
+
     Options options;
+    // Shared with callers/ClientPool and declared before `store` so `store` never outlives the
+    // primary daemon Client even if shutdown times out while `workerThread` is still unwinding
+    // (Rule 1, ASTRA-R3-CORE-5).
+    std::shared_ptr<Client> primaryClient;
     triggers::TimeZoneCache tzCache;
     SchedulerStore store;
     std::size_t maxConcurrentJobs = 32;
@@ -1253,15 +1335,22 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
     std::deque<QueuedTask> tasks;                     // guarded by queueMutex
     std::deque<std::function<void()>> settlementTasks; // guarded by queueMutex; drained during shutdown
     std::optional<Clock::time_point> pendingNotifySweepAt; // guarded by queueMutex (SCH-PERF-1 coalescing)
+    std::uint64_t notifyDeadlineGeneration = 0;       // guarded by queueMutex (ASTRA-R3-CORE-9)
     bool acceptingNewWork = true;                     // guarded by queueMutex
+    bool shutdownFencePosted = false;                 // guarded by queueMutex (ASTRA-R3-CORE-5)
+    bool shutdownFenceReached = false;                // guarded by queueMutex (ASTRA-R3-CORE-5)
     bool workerExiting = false;                       // guarded by queueMutex
     bool workerExited = false;                        // guarded by queueMutex
+    bool workerJoining = false;                       // guarded by queueMutex (ASTRA-R3-CORE-6)
+    bool workerJoined = false;                        // guarded by queueMutex (ASTRA-R3-CORE-6)
+    bool abandonOnExit = false;                       // guarded by queueMutex (ASTRA-R3-CORE-5)
 
     std::atomic<bool> stopRequested{false};
     std::atomic<bool> hasEnabledTriggers{false};
     std::atomic<int> activeJobCount{0};
     std::atomic<bool> lastReportedActive{false};
 
+    // Worker-thread-only file-watch debounce entry.
     struct PendingFileEvent {
         std::string eventType;
         bool isDir = false;
@@ -1271,6 +1360,7 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
         bool retryImmediate = false;
         std::string inputId;
     };
+    // Worker-thread-only file-watch state per enabled registration.
     struct WatchedRegistration {
         std::string userId;
         std::string configKey;
@@ -1281,6 +1371,7 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
         std::set<std::string> events;
         std::int64_t debounceMs = 0;
         bool catchUp = false;
+        std::uint64_t changeSeq = 0;
         std::unordered_map<std::string, ScannedEntry> snapshot;
         std::unordered_map<std::string, PendingFileEvent> pending;
     };
@@ -1297,18 +1388,22 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
     };
     std::unordered_map<std::string, CachedScheduleTiming> scheduleTimingCache;
 
+    // Worker-thread-only EmailTrigger classification cache entry (cached only on resolved lookup).
     struct CachedEmailNode {
         std::string updatedAt;
         bool isEmail = false;
     };
     std::unordered_map<std::string, CachedEmailNode> emailNodeCache;
 
+    // Worker-thread-only per-registration in-flight job counter.
     struct RegistrationRunState {
         int running = 0;
     };
     std::unordered_map<std::string, RegistrationRunState> regStates;
     std::unordered_set<std::string> inflightInputs;
+    std::string lastDispatchedRegId; // worker-thread-only round-robin dispatch cursor (ASTRA-R3-CORE-3)
 
+    // Worker-thread-only queued manual-fire RPC waiter.
     struct QueuedFireWaiter {
         std::string registrationId;
         std::string inputRowId;
@@ -1317,6 +1412,7 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
     };
     std::unordered_map<std::string, QueuedFireWaiter> queuedFireWaiters;
 
+    // Guarded by `jobsMutex`; atomic flags are shared with the owning job thread (Rule 1).
     struct ActiveJob {
         std::string jobId;
         // Shared with the runner thread so shutdown can cancel or outlive a timed-out runner safely.
@@ -1328,17 +1424,20 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
     std::mutex jobsMutex;
     std::condition_variable jobsCv;
     std::vector<std::unique_ptr<ActiveJob>> jobs;
+    std::size_t joiningJobThreads = 0; // guarded by jobsMutex (ASTRA-R3-CORE-6)
 
-    std::thread workerThread;
+    std::thread workerThread; // guarded by queueMutex during shutdown join election
 
     explicit Impl(Options opts)
         : options(std::move(opts)),
-          store(*options.client, &tzCache),
+          primaryClient(options.client),
+          store(*primaryClient, &tzCache),
           maxConcurrentJobs(computeEffectiveMaxConcurrentJobs(options)) {}
 
     ~Impl() {
         // Safety net if a timed-out shutdown left stuck threads: detach rather than std::terminate().
-        // Job threads only hold weak_ptr<Impl> and shared_ptr atomic flags.
+        // Job threads hold only weak_ptr<Impl> and shared_ptr atomic flags; workerThread may
+        // run this destructor on itself only after an abandoned timed-out shutdown exits.
         if (workerThread.joinable()) {
             workerThread.detach();
         }
@@ -1400,18 +1499,18 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
         return true;
     }
 
+    // Worker-thread-only per-call store binding keeping the daemon Client alive via shared_ptr.
     struct ScopedStore {
-        // Shared with ClientPool for per-user daemon clients whose lifetime spans multiple sweeps.
+        // Shared with ClientPool or Impl::primaryClient so the Client outlives this store (Rule 1).
         std::shared_ptr<Client> owned;
         SchedulerStore store;
-        ScopedStore(Client& raw, triggers::TimeZoneCache* cache) : store(raw, cache) {}
         ScopedStore(std::shared_ptr<Client> client, triggers::TimeZoneCache* cache)
             : owned(std::move(client)), store(*owned, cache) {}
     };
 
     std::optional<ScopedStore> tryStoreFor(const std::string& userId) {
         if (!options.clientForUser || userId.empty()) {
-            return ScopedStore(*options.client, &tzCache);
+            return ScopedStore(primaryClient, &tzCache);
         }
         auto client = options.clientForUser(userId);
         if (!client) return std::nullopt;
@@ -1577,10 +1676,14 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
         auto scoped = tryStoreFor(watched.userId);
         if (!scoped) return;
         Json entries = Json::object();
+        Json sizes = Json::object();
         for (const auto& [path, info] : watched.snapshot) {
             entries[path] = info.mtimeMs;
+            if (info.hasSize && !info.isDir) {
+                sizes[path] = info.size;
+            }
         }
-        Json snapshotJson{{"entries", std::move(entries)}};
+        Json snapshotJson{{"entries", std::move(entries)}, {"sizes", std::move(sizes)}};
         (void)scoped->store.updateRegistrationColumns(registrationId, Json{{"cursor", snapshotJson.dump()}});
     }
 
@@ -1605,19 +1708,25 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
         return inserted->second.timing;
     }
 
-    bool isEmailTriggerRegistration(SchedulerStore& ownerStore, const TriggerRegistrationRow& reg) {
+    EmailTriggerClassification classifyScheduleRegistration(SchedulerStore& ownerStore, const TriggerRegistrationRow& reg) {
         const auto it = emailNodeCache.find(reg.id);
         if (it != emailNodeCache.end() && it->second.updatedAt == reg.updatedAt) {
-            return it->second.isEmail;
+            return it->second.isEmail ? EmailTriggerClassification::Email
+                                      : EmailTriggerClassification::NotEmail;
         }
-        bool isEmail = false;
-        if (const auto wf = ownerStore.loadWorkflow(reg.userId, reg.workflowId)) {
-            if (const auto nodeType = findNodeTypeInGraph(wf->graphJson, reg.nodeId)) {
-                isEmail = (*nodeType == kEmailTriggerNodeType);
-            }
+        // ASTRA-R3-CORE-12: only cache resolved classifications; treat lookup errors or missing
+        // node types as Unknown so email triggers are never misclassified as ordinary schedules.
+        const auto wfRes = ownerStore.loadWorkflowResult(reg.userId, reg.workflowId);
+        if (!wfRes || !wfRes.value().has_value()) {
+            return EmailTriggerClassification::Unknown;
         }
+        const auto nodeType = findNodeTypeInGraph(wfRes.value()->graphJson, reg.nodeId);
+        if (!nodeType) {
+            return EmailTriggerClassification::Unknown;
+        }
+        const bool isEmail = (*nodeType == kEmailTriggerNodeType);
         emailNodeCache.insert_or_assign(reg.id, CachedEmailNode{reg.updatedAt, isEmail});
-        return isEmail;
+        return isEmail ? EmailTriggerClassification::Email : EmailTriggerClassification::NotEmail;
     }
 
     void runScheduleSweep(std::vector<TriggerRegistrationRow>& allRegs) {
@@ -1647,7 +1756,7 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
 
             auto scoped = tryStoreFor(reg.userId);
             if (!scoped) continue;
-            if (isEmailTriggerRegistration(scoped->store, reg)) continue;
+            if (classifyScheduleRegistration(scoped->store, reg) != EmailTriggerClassification::NotEmail) continue;
 
             const std::int64_t dueAt = timing->nextFireAtMs;
             const std::string stamp = triggers::isoFromMs(currentMs);
@@ -1747,7 +1856,10 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
                 if (prevJson.is_object() && prevJson.contains("entries") && prevJson["entries"].is_object()) {
                     usedCatchUp = true;
                     const auto& prevEntries = prevJson["entries"];
+                    const Json* prevSizes =
+                        (prevJson.contains("sizes") && prevJson["sizes"].is_object()) ? &prevJson["sizes"] : nullptr;
 
+                    // Worker-thread-only catch-up batch item.
                     struct CatchUpEvent {
                         std::string pathStr;
                         std::string eventType;
@@ -1761,9 +1873,16 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
 
                     for (const auto& [pathStr, cur] : scan.entries) {
                         const auto pit = prevEntries.find(pathStr);
+                        std::optional<std::uintmax_t> prevSize;
+                        if (prevSizes != nullptr) {
+                            if (const auto sit = prevSizes->find(pathStr); sit != prevSizes->end() && sit->is_number_unsigned()) {
+                                prevSize = sit->get<std::uintmax_t>();
+                            }
+                        }
                         if (pit == prevEntries.end() || !pit->is_number()) {
                             if (eventsSet.count("created") > 0) {
-                                const std::string inputId = reg.id + ":catchup:created:" + pathStr + ":" + std::to_string(cur.mtimeMs);
+                                const std::string inputId = reg.id + ":catchup:created:" + pathStr + ":" +
+                                                            std::to_string(cur.mtimeMs) + ":" + std::to_string(cur.size);
                                 batchItems.push_back(BatchDeliverInputItem{
                                     inputId,
                                     Json{{"event", "created"}, {"path", pathStr}, {"dest_path", ""}, {"is_directory", cur.isDir}, {"timestamp", stamp}},
@@ -1772,16 +1891,19 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
                             } else {
                                 state.snapshot[pathStr] = cur;
                             }
-                        } else if (pit->get<std::int64_t>() != cur.mtimeMs && !cur.isDir) {
+                        } else if (!cur.isDir &&
+                                   (pit->get<std::int64_t>() != cur.mtimeMs ||
+                                    (prevSize.has_value() && *prevSize != cur.size))) {
                             if (eventsSet.count("modified") > 0) {
-                                const std::string inputId = reg.id + ":catchup:modified:" + pathStr + ":" + std::to_string(cur.mtimeMs);
+                                const std::string inputId = reg.id + ":catchup:modified:" + pathStr + ":" +
+                                                            std::to_string(cur.mtimeMs) + ":" + std::to_string(cur.size);
                                 batchItems.push_back(BatchDeliverInputItem{
                                     inputId,
                                     Json{{"event", "modified"}, {"path", pathStr}, {"dest_path", ""}, {"is_directory", false}, {"timestamp", stamp}},
                                 });
                                 toDeliver.push_back(CatchUpEvent{
                                     pathStr, "modified", false, cur,
-                                    ScannedEntry{pit->get<std::int64_t>(), 0, false, false}, inputId});
+                                    ScannedEntry{pit->get<std::int64_t>(), prevSize.value_or(0), false, prevSize.has_value()}, inputId});
                             } else {
                                 state.snapshot[pathStr] = cur;
                             }
@@ -1792,9 +1914,16 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
                     for (const auto& [pathStr, val] : prevEntries.items()) {
                         if (scan.entries.find(pathStr) != scan.entries.end()) continue;
                         const std::int64_t prevMtime = val.is_number() ? val.get<std::int64_t>() : 0;
-                        if (suppressDeletes) {
-                            // FS-6 / SCH-LOCK-4: suppress deletion detection and preserve unvisited cursor entries.
-                            state.snapshot[pathStr] = ScannedEntry{prevMtime, 0, false, false};
+                        std::optional<std::uintmax_t> prevSize;
+                        if (prevSizes != nullptr) {
+                            if (const auto sit = prevSizes->find(pathStr); sit != prevSizes->end() && sit->is_number_unsigned()) {
+                                prevSize = sit->get<std::uintmax_t>();
+                            }
+                        }
+                        if (suppressDeletes || isPathInaccessible(scan, pathStr)) {
+                            // FS-6 / SCH-LOCK-4 / ASTRA-R3-CORE-10: suppress deletion detection and
+                            // preserve unvisited or inaccessible cursor entries.
+                            state.snapshot[pathStr] = ScannedEntry{prevMtime, prevSize.value_or(0), false, prevSize.has_value()};
                             continue;
                         }
                         if (eventsSet.count("deleted") > 0) {
@@ -1908,12 +2037,14 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
         if (!suppressDeletes) {
             std::vector<std::string> unsubscribedDeleted;
             for (const auto& [pathStr, prev] : state.snapshot) {
-                if (scan.entries.find(pathStr) == scan.entries.end()) {
-                    if (state.events.count("deleted") > 0) {
-                        queuePending(pathStr, "deleted", prev.isDir, currentMs, 0);
-                    } else {
-                        unsubscribedDeleted.push_back(pathStr);
-                    }
+                if (scan.entries.find(pathStr) != scan.entries.end()) continue;
+                // ASTRA-R3-CORE-10: preserve previous entries underneath inaccessible directories
+                // or whose metadata observation failed during this scan.
+                if (isPathInaccessible(scan, pathStr)) continue;
+                if (state.events.count("deleted") > 0) {
+                    queuePending(pathStr, "deleted", prev.isDir, currentMs, 0);
+                } else {
+                    unsubscribedDeleted.push_back(pathStr);
                 }
             }
             for (const auto& pathStr : unsubscribedDeleted) {
@@ -1921,16 +2052,25 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
             }
         }
 
-        // SCH-PERF-3: batch ready file-watch events into chunked rows.write calls and stamp
-        // last_fired_at once per watch sweep instead of 4 sequential IPCs per file.
+        // SCH-PERF-3 & ASTRA-R3-CORE-11: batch ready file-watch events into chunked rows.write
+        // calls with observed size and monotonic change sequence in the input identity (preserved
+        // across retries via ev.inputId) so distinct size changes at the same mtime are never dropped.
         std::vector<std::string> readyKeys;
         std::vector<BatchDeliverInputItem> batchItems;
         for (auto& [pathStr, ev] : state.pending) {
             if (ev.retryImmediate || (currentMs - ev.lastSeenMs >= state.debounceMs)) {
-                const std::string inputId = ev.inputId.empty()
-                    ? (reg.id + ":fw:" + ev.eventType + ":" + pathStr + ":" + std::to_string(ev.mtimeMs))
-                    : ev.inputId;
-                ev.inputId = inputId;
+                if (ev.inputId.empty()) {
+                    const std::uint64_t seq = ++state.changeSeq;
+                    if (ev.eventType == "modified" || ev.eventType == "created") {
+                        ev.inputId = reg.id + ":fw:" + ev.eventType + ":" + pathStr + ":" +
+                                     std::to_string(ev.mtimeMs) + ":" + std::to_string(ev.size) + ":" +
+                                     std::to_string(seq);
+                    } else {
+                        ev.inputId = reg.id + ":fw:" + ev.eventType + ":" + pathStr + ":" +
+                                     std::to_string(ev.mtimeMs) + ":" + std::to_string(seq);
+                    }
+                }
+                const std::string& inputId = ev.inputId;
                 readyKeys.push_back(pathStr);
                 batchItems.push_back(BatchDeliverInputItem{
                     inputId,
@@ -2067,6 +2207,7 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
         }
     }
 
+    // Worker-thread-only result of attempting to dispatch one trigger input.
     struct DispatchAttempt {
         std::optional<std::string> jobId;
         bool deferred = false;
@@ -2112,15 +2253,13 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
             }
         }
 
-        // SCH-LOCK-7: enforce max_runs accounting for already-running parallel jobs so a burst
-        // of unprocessed inputs cannot overshoot max_runs.
+        // SCH-LOCK-7 & ASTRA-R3-CORE-7: running parallel jobs reserve remaining max_runs slots
+        // without permanently disabling the trigger before those runs actually succeed. Defer
+        // additional inputs until in-flight runs settle; if a run succeeds and exhausts max_runs,
+        // settleTriggerOutcome disables the trigger and settles queued waiters, while if a run
+        // fails, its reservation is released and deferred inputs can proceed.
         if (reg.maxRuns && *reg.maxRuns > 0 && reg.runCount + rState.running >= *reg.maxRuns) {
-            (void)ownerStore.updateRegistrationColumns(reg.id, Json{{"enabled", 0}, {"disabled_reason", "max_runs"}});
-            (void)ownerStore.markInputProcessed(input.id, stamp);
-            const auto err = wire::WireError::make(ErrorCode::Validation, "Trigger disabled: max_runs");
-            settleQueuedWaitersForRegistration(reg.id, err, true, input.inputId);
-            refreshEnabledFlag();
-            return {{}, false, false, err};
+            return {{}, true, false, std::nullopt};
         }
 
         // SCH-LOCK-6: enforce global concurrency cap to prevent EMFILE FD exhaustion under burst fan-out.
@@ -2157,6 +2296,7 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
         const std::int64_t selfPid = static_cast<std::int64_t>(transport::selfPid());
         const std::string initialWorkerId = "scheduler:" + std::to_string(selfPid) + ":0";
 
+        // Shared between ActiveJob and its runner thread so cancellation is lock-free (Rule 1).
         auto cancelFlag = std::make_shared<std::atomic<bool>>(false);
         // Shared with the job thread so waitForSpawnedRunner takes ownership cleanly across the lambda capture.
         std::shared_ptr<SpawnedRunner> spawnedRunner;
@@ -2186,6 +2326,12 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
             if (options.onBeforeCommitLaunchForTest) {
                 options.onBeforeCommitLaunchForTest(spawned.runner->pid);
             }
+            // ASTRA-R3-CORE-5: never commit or release a launch fence after shutdown begins.
+            if (isStopping()) {
+                reapAbortedFencedRunner(std::move(*spawned.runner));
+                (void)ownerStore.finishJobRow(jobId, "cancelled", std::string("Cancelled by trigger scheduler shutdown"), stamp);
+                return {{}, false, false, wire::WireError::make(ErrorCode::ShuttingDown, "trigger scheduler is shutting down")};
+            }
             // W2-2, F1, FS-3 & FS-4: persist runner PID, claim trigger_input BEFORE releasing the launch
             // fence, verify releaseLaunchFence() succeeds, and release the claim if fence release fails.
             const bool markedRunning = ownerStore.markJobRunning(jobId, runningWorkerId, stamp);
@@ -2197,12 +2343,23 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
             if (options.onBeforeReleaseFenceForTest) {
                 options.onBeforeReleaseFenceForTest(spawned.runner->pid);
             }
+            if (isStopping()) {
+                reapAbortedFencedRunner(std::move(*spawned.runner));
+                (void)ownerStore.finishJobRow(jobId, "cancelled", std::string("Cancelled by trigger scheduler shutdown"), stamp);
+                return {{}, false, false, wire::WireError::make(ErrorCode::ShuttingDown, "trigger scheduler is shutting down")};
+            }
             if (!ownerStore.claimInputForLaunch(input.id, jobId, stamp)) {
                 reapAbortedFencedRunner(std::move(*spawned.runner));
                 const std::string err = "failed to claim trigger input before launch";
                 (void)ownerStore.finishJobRow(jobId, "failed", err, stamp);
                 (void)ownerStore.updateRegistrationColumns(reg.id, Json{{"last_error", err}});
                 return {{}, false, false, wire::WireError::make(ErrorCode::Internal, err)};
+            }
+            if (isStopping()) {
+                reapAbortedFencedRunner(std::move(*spawned.runner));
+                (void)ownerStore.releaseInputClaim(input.id, jobId);
+                (void)ownerStore.finishJobRow(jobId, "cancelled", std::string("Cancelled by trigger scheduler shutdown"), stamp);
+                return {{}, false, false, wire::WireError::make(ErrorCode::ShuttingDown, "trigger scheduler is shutting down")};
             }
             if (options.forceReleaseFenceFailureForTest) {
                 spawned.runner->abortLaunchFence();
@@ -2235,9 +2392,13 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
             }
         }
 
+        if (isStopping()) {
+            cancelFlag->store(true, std::memory_order_release);
+        }
+
         inflightInputs.insert(input.inputId);
         rState.running += 1;
-        activeJobCount.fetch_add(1, std::memory_order_relaxed);
+        activeJobCount.fetch_add(1, std::memory_order_acq_rel);
         notifyActiveChangedIfNeeded();
 
         const std::string regId = reg.id;
@@ -2296,9 +2457,20 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
         {
             const std::lock_guard lock(jobsMutex);
             finishedJobs = takeFinishedJobsLocked();
+            joiningJobThreads += finishedJobs.size();
+            if (isStopping()) {
+                cancelFlag->store(true, std::memory_order_release);
+            }
             jobs.push_back(std::move(activeJob));
         }
         joinJobs(finishedJobs);
+        if (!finishedJobs.empty()) {
+            {
+                const std::lock_guard lock(jobsMutex);
+                joiningJobThreads -= finishedJobs.size();
+            }
+            jobsCv.notify_all();
+        }
 
         return DispatchAttempt{jobId, false, false, std::nullopt};
     }
@@ -2310,10 +2482,12 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
         const std::string stamp = triggers::isoFromMs(currentMs);
 
         if (auto scoped = tryStoreFor(userId)) {
-            if (isStopping()) {
-                // SCH-LOCK-3: during shutdown, settle the job row cleanly in SQLite without
-                // penalizing the trigger's consecutive_failures counter.
-                const auto err = (result.status == "cancelled" && !result.error)
+            if (isStopping() && result.status == "cancelled") {
+                // SCH-LOCK-3 & ASTRA-R3-CORE-8: shutdown-induced cancellations settle the job
+                // row cleanly without penalizing consecutive_failures, while already-completed
+                // (or failed) jobs preserve full trigger accounting (run_count, last_fired_at,
+                // max_runs disablement) during shutdown.
+                const auto err = !result.error
                     ? std::optional<std::string>("Cancelled by trigger scheduler shutdown")
                     : result.error;
                 (void)scoped->store.finishJobRow(jobId, result.status, err, stamp);
@@ -2326,7 +2500,7 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
         if (auto it = regStates.find(regId); it != regStates.end() && it->second.running > 0) {
             it->second.running -= 1;
         }
-        activeJobCount.fetch_sub(1, std::memory_order_relaxed);
+        activeJobCount.fetch_sub(1, std::memory_order_acq_rel);
         if (!isStopping()) {
             refreshEnabledFlag();
         }
@@ -2335,8 +2509,13 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
         {
             const std::lock_guard lock(jobsMutex);
             finishedJobs = takeFinishedJobsLocked();
+            joiningJobThreads += finishedJobs.size();
         }
         joinJobs(finishedJobs);
+        if (!finishedJobs.empty()) {
+            const std::lock_guard lock(jobsMutex);
+            joiningJobThreads -= finishedJobs.size();
+        }
         jobsCv.notify_all();
 
         if (!isStopping()) {
@@ -2344,6 +2523,18 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
                 runDispatchPass(regs.value());
             }
         }
+    }
+
+    bool isLocallyDeferred(const TriggerRegistrationRow& reg) const {
+        const auto it = regStates.find(reg.id);
+        const int running = (it != regStates.end()) ? it->second.running : 0;
+        if (running <= 0) return false;
+        if (readConcurrencyPolicy(reg.configJson) == "queue") return true;
+        if (reg.maxRuns && *reg.maxRuns > 0 && reg.runCount < *reg.maxRuns &&
+            reg.runCount + running >= *reg.maxRuns) {
+            return true;
+        }
+        return false;
     }
 
     void runDispatchPass(const std::vector<TriggerRegistrationRow>& regs) {
@@ -2369,44 +2560,158 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
         }
 
         if (regs.empty()) return;
-        if (activeJobCount.load(std::memory_order_relaxed) >= static_cast<int>(maxConcurrentJobs)) return;
+        if (activeJobCount.load(std::memory_order_acquire) >= static_cast<int>(maxConcurrentJobs)) return;
 
-        // SCH-PERF-1: fetch all unprocessed trigger_inputs in ONE batched query instead of N per-trigger IPCs.
-        const int batchLimit = std::max(kDispatchBatchSize * 10, static_cast<int>(maxConcurrentJobs) * 16);
-        const auto allInputs = store.findAllUnprocessedInputs(batchLimit);
-        if (allInputs.empty()) return;
+        // ASTRA-R3-CORE-3: exclude locally deferred registrations (queued or max_runs-reserved)
+        // and select only enabled registrations that actually have unprocessed inputs, using
+        // per-registration bounded queries and round-robin rotation so neither stopped backlogs
+        // nor high-volume triggers can starve other eligible triggers.
+        std::vector<std::size_t> eligibleIndices;
+        eligibleIndices.reserve(regs.size());
+        for (std::size_t i = 0; i < regs.size(); ++i) {
+            if (!isLocallyDeferred(regs[i])) {
+                eligibleIndices.push_back(i);
+            }
+        }
+        if (eligibleIndices.empty()) return;
 
-        std::unordered_map<std::string, std::vector<TriggerInputRow>> byTriggerKey;
-        for (const auto& input : allInputs) {
-            byTriggerKey[input.runId + "\x1f" + input.nodeId].push_back(input);
+        auto pendingKeysRes = store.listEnabledTriggerKeysWithUnprocessedInputs();
+        const bool useSqlInputBatch = pendingKeysRes.has_value();
+        std::vector<std::size_t> readyIndices;
+        if (useSqlInputBatch) {
+            if (pendingKeysRes.value().empty()) return;
+            std::unordered_set<std::string> pendingKeySet;
+            pendingKeySet.reserve(pendingKeysRes.value().size());
+            for (const auto& [wfId, nodeId] : pendingKeysRes.value()) {
+                pendingKeySet.insert(wfId + "\x1f" + nodeId);
+            }
+            readyIndices.reserve(eligibleIndices.size());
+            for (const std::size_t regIdx : eligibleIndices) {
+                if (pendingKeySet.contains(regs[regIdx].workflowId + "\x1f" + regs[regIdx].nodeId)) {
+                    readyIndices.push_back(regIdx);
+                }
+            }
+        } else if (pendingKeysRes.error().code == Errc::Unsupported) {
+            readyIndices = std::move(eligibleIndices);
+        } else {
+            return;
+        }
+        if (readyIndices.empty()) return;
+
+        std::sort(readyIndices.begin(), readyIndices.end(),
+                  [&](std::size_t a, std::size_t b) { return regs[a].id < regs[b].id; });
+        if (!lastDispatchedRegId.empty()) {
+            const auto pivot = std::find_if(readyIndices.begin(), readyIndices.end(), [&](std::size_t idx) {
+                return regs[idx].id > lastDispatchedRegId;
+            });
+            if (pivot != readyIndices.end() && pivot != readyIndices.begin()) {
+                std::rotate(readyIndices.begin(), pivot, readyIndices.end());
+            }
         }
 
-        for (const auto& reg : regs) {
+        constexpr std::size_t kRegChunkSize = 32U;
+        for (std::size_t chunkStart = 0; chunkStart < readyIndices.size(); chunkStart += kRegChunkSize) {
             if (isStopping()) return;
-            const auto kit = byTriggerKey.find(reg.workflowId + "\x1f" + reg.nodeId);
-            if (kit == byTriggerKey.end()) continue;
-            int dispatchedForReg = 0;
-            for (const auto& input : kit->second) {
-                if (isStopping()) return;
-                if (dispatchedForReg >= kDispatchBatchSize) break;
-                const auto attempt = dispatchOneInput(reg, input);
-                if (attempt.globalCapDeferred) return;
-                if (attempt.deferred) break;
-                ++dispatchedForReg;
-                if (const auto waiterIt = queuedFireWaiters.find(input.inputId); waiterIt != queuedFireWaiters.end()) {
-                    auto cb = std::move(waiterIt->second.done);
-                    queuedFireWaiters.erase(waiterIt);
-                    if (cb) {
-                        TriggerRpcOutcome outcome;
-                        outcome.active = computeActive();
-                        if (attempt.jobId) {
-                            outcome.result = Json{{"job_id", *attempt.jobId}};
-                        } else if (attempt.refusal) {
-                            outcome.error = *attempt.refusal;
-                        } else {
-                            outcome.error = wire::WireError::make(ErrorCode::Internal, "Failed to dispatch queued trigger input");
+            if (activeJobCount.load(std::memory_order_acquire) >= static_cast<int>(maxConcurrentJobs)) return;
+
+            const std::size_t chunkEnd = std::min(readyIndices.size(), chunkStart + kRegChunkSize);
+            const std::size_t chunkCount = chunkEnd - chunkStart;
+            const int perKeyLimit = (chunkCount == 1U)
+                ? kDispatchBatchSize
+                : std::clamp(static_cast<int>((std::max<std::size_t>(maxConcurrentJobs, 16U) * 2U) / chunkCount), 2,
+                             kDispatchBatchSize);
+
+            std::unordered_map<std::string, std::vector<TriggerInputRow>> byTriggerKey;
+            if (useSqlInputBatch) {
+                std::vector<std::pair<std::string, std::string>> chunkKeys;
+                chunkKeys.reserve(chunkCount);
+                std::unordered_set<std::string> seenChunkKeys;
+                for (std::size_t i = chunkStart; i < chunkEnd; ++i) {
+                    const TriggerRegistrationRow& reg = regs[readyIndices[i]];
+                    const std::string k = reg.workflowId + "\x1f" + reg.nodeId;
+                    if (seenChunkKeys.insert(k).second) {
+                        chunkKeys.emplace_back(reg.workflowId, reg.nodeId);
+                    }
+                }
+                auto batchRes = store.findUnprocessedInputsForKeys(chunkKeys, perKeyLimit);
+                if (batchRes) {
+                    for (auto& input : batchRes.value()) {
+                        const std::string k = input.runId + "\x1f" + input.nodeId;
+                        byTriggerKey[k].push_back(std::move(input));
+                    }
+                } else if (batchRes.error().code == Errc::Unsupported) {
+                    for (std::size_t i = chunkStart; i < chunkEnd; ++i) {
+                        const TriggerRegistrationRow& reg = regs[readyIndices[i]];
+                        if (auto scoped = tryStoreFor(reg.userId)) {
+                            const std::string k = reg.workflowId + "\x1f" + reg.nodeId;
+                            if (!byTriggerKey.contains(k)) {
+                                byTriggerKey.emplace(
+                                    k, scoped->store.findUnprocessedInputs(reg.workflowId, reg.nodeId, perKeyLimit));
+                            }
                         }
-                        cb(std::move(outcome));
+                    }
+                } else {
+                    return;
+                }
+            } else {
+                for (std::size_t i = chunkStart; i < chunkEnd; ++i) {
+                    const TriggerRegistrationRow& reg = regs[readyIndices[i]];
+                    if (auto scoped = tryStoreFor(reg.userId)) {
+                        const std::string k = reg.workflowId + "\x1f" + reg.nodeId;
+                        if (!byTriggerKey.contains(k)) {
+                            byTriggerKey.emplace(
+                                k, scoped->store.findUnprocessedInputs(reg.workflowId, reg.nodeId, perKeyLimit));
+                        }
+                    }
+                }
+            }
+
+            std::vector<std::size_t> nextIdx(chunkCount, 0);
+            std::vector<int> dispatchedCount(chunkCount, 0);
+            std::vector<bool> regDone(chunkCount, false);
+            bool anyProgress = true;
+            while (anyProgress) {
+                anyProgress = false;
+                for (std::size_t localIdx = 0; localIdx < chunkCount; ++localIdx) {
+                    if (isStopping()) return;
+                    if (regDone[localIdx]) continue;
+                    const TriggerRegistrationRow& reg = regs[readyIndices[chunkStart + localIdx]];
+                    const auto kit = byTriggerKey.find(reg.workflowId + "\x1f" + reg.nodeId);
+                    if (kit == byTriggerKey.end() || nextIdx[localIdx] >= kit->second.size() ||
+                        dispatchedCount[localIdx] >= kDispatchBatchSize) {
+                        regDone[localIdx] = true;
+                        continue;
+                    }
+                    const TriggerInputRow& input = kit->second[nextIdx[localIdx]++];
+                    const auto attempt = dispatchOneInput(reg, input);
+                    if (attempt.globalCapDeferred) return;
+                    if (attempt.deferred) {
+                        regDone[localIdx] = true;
+                        continue;
+                    }
+                    if (!attempt.jobId && !attempt.refusal) {
+                        // Already in-flight input; continue to next input without settling waiters.
+                        anyProgress = true;
+                        continue;
+                    }
+                    lastDispatchedRegId = reg.id;
+                    ++dispatchedCount[localIdx];
+                    anyProgress = true;
+                    if (const auto waiterIt = queuedFireWaiters.find(input.inputId); waiterIt != queuedFireWaiters.end()) {
+                        auto cb = std::move(waiterIt->second.done);
+                        queuedFireWaiters.erase(waiterIt);
+                        if (cb) {
+                            TriggerRpcOutcome outcome;
+                            outcome.active = computeActive();
+                            if (attempt.jobId) {
+                                outcome.result = Json{{"job_id", *attempt.jobId}};
+                            } else if (attempt.refusal) {
+                                outcome.error = *attempt.refusal;
+                            } else {
+                                outcome.error = wire::WireError::make(ErrorCode::Internal, "Failed to dispatch queued trigger input");
+                            }
+                            cb(std::move(outcome));
+                        }
                     }
                 }
             }
@@ -2447,36 +2752,44 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
         for (;;) {
             std::deque<std::function<void()>> settlements;
             std::deque<QueuedTask> batch;
-            bool doSweep = false;
             bool shouldExit = false;
             {
                 std::unique_lock lock(queueMutex);
-                if (settlementTasks.empty() && tasks.empty() && !workerExiting) {
+                while (settlementTasks.empty() && tasks.empty() && !workerExiting) {
+                    // ASTRA-R3-CORE-5: if SchedulerService was destroyed after a timed-out
+                    // shutdown, once the fence has run and all active jobs have settled,
+                    // exit cleanly so Impl and its owned Clients are released instead of leaking.
+                    if (abandonOnExit && shutdownFenceReached &&
+                        activeJobCount.load(std::memory_order_acquire) == 0) {
+                        workerExiting = true;
+                        break;
+                    }
                     if (options.backgroundSweeps && !isStopping()) {
+                        const auto now = Clock::now();
                         auto wakeAt = nextSweep;
                         if (pendingNotifySweepAt && *pendingNotifySweepAt < wakeAt) {
                             wakeAt = *pendingNotifySweepAt;
                         }
+                        if (now >= wakeAt) break;
+                        // ASTRA-R3-CORE-9: wake whenever notify() shortens the deadline so we
+                        // recompute wakeAt under queueMutex instead of sleeping until nextSweep.
+                        const std::uint64_t genBeforeWait = notifyDeadlineGeneration;
                         queueCv.wait_until(lock, wakeAt, [&] {
                             return workerExiting || !settlementTasks.empty() || !tasks.empty() ||
-                                   (pendingNotifySweepAt && Clock::now() >= *pendingNotifySweepAt);
+                                   notifyDeadlineGeneration != genBeforeWait ||
+                                   (abandonOnExit && shutdownFenceReached &&
+                                    activeJobCount.load(std::memory_order_acquire) == 0);
                         });
                     } else {
-                        queueCv.wait(lock, [&] { return workerExiting || !settlementTasks.empty() || !tasks.empty(); });
+                        queueCv.wait(lock, [&] {
+                            return workerExiting || !settlementTasks.empty() || !tasks.empty() ||
+                                   (abandonOnExit && shutdownFenceReached &&
+                                    activeJobCount.load(std::memory_order_acquire) == 0);
+                        });
                     }
                 }
                 settlements.swap(settlementTasks);
                 batch.swap(tasks);
-                if (!isStopping() && options.backgroundSweeps) {
-                    const auto now = Clock::now();
-                    if (pendingNotifySweepAt && now >= *pendingNotifySweepAt) {
-                        pendingNotifySweepAt.reset();
-                        doSweep = true;
-                    }
-                    if (now >= nextSweep) {
-                        doSweep = true;
-                    }
-                }
                 if (workerExiting && settlements.empty() && batch.empty()) {
                     shouldExit = true;
                 }
@@ -2504,14 +2817,24 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
                 }
             }
 
-            if (doSweep && !isStopping()) {
-                // SCH-PERF-1: prioritize newly arrived RPCs/settlements ahead of periodic sweeps.
-                bool hasNewWork = false;
-                {
-                    const std::lock_guard lock(queueMutex);
-                    hasNewWork = !tasks.empty() || !settlementTasks.empty();
+            bool doSweep = false;
+            if (!isStopping() && options.backgroundSweeps) {
+                const std::lock_guard lock(queueMutex);
+                // SCH-PERF-1 & ASTRA-R3-CORE-9: prioritize newly arrived RPCs/settlements ahead
+                // of sweeps, and retain pendingNotifySweepAt until the sweep actually starts so
+                // coalesced notifications are never dropped when a task intervenes.
+                if (tasks.empty() && settlementTasks.empty()) {
+                    const auto now = Clock::now();
+                    if (pendingNotifySweepAt && now >= *pendingNotifySweepAt) {
+                        pendingNotifySweepAt.reset();
+                        doSweep = true;
+                    }
+                    if (now >= nextSweep) {
+                        doSweep = true;
+                    }
                 }
-                if (hasNewWork) continue;
+            }
+            if (doSweep && !isStopping()) {
                 try {
                     runSweepCycle();
                 } catch (...) {
@@ -2603,7 +2926,15 @@ SchedulerService::SchedulerService(std::shared_ptr<Impl> impl) : m_impl(std::mov
 
 SchedulerService::~SchedulerService() {
     if (m_impl) {
-        (void)shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(5));
+        if (shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(5)) != ShutdownStatus::Complete) {
+            // ASTRA-R3-CORE-5: let an abandoned surviving worker exit cleanly once its in-flight
+            // dispatch/jobs finish unwinding, while Impl keeps primaryClient alive until exit.
+            {
+                const std::lock_guard lock(m_impl->queueMutex);
+                m_impl->abandonOnExit = true;
+            }
+            m_impl->queueCv.notify_one();
+        }
     }
 }
 
@@ -2612,12 +2943,15 @@ void SchedulerService::notify() {
     {
         const std::lock_guard lock(m_impl->queueMutex);
         if (!m_impl->acceptingNewWork || !m_impl->options.backgroundSweeps) return;
-        // SCH-PERF-1: coalesce bursts of notify() pokes into one sweep after a short delay.
+        // SCH-PERF-1 & ASTRA-R3-CORE-9: coalesce bursts of notify() pokes into one sweep
+        // after a short delay, bumping notifyDeadlineGeneration so an idle wait_until
+        // recomputes its shorter deadline immediately.
         const auto rawDelay = std::max(std::chrono::milliseconds(0), m_impl->options.notifyCoalesceDelay);
         const auto delay = std::min(rawDelay, std::max(std::chrono::milliseconds(1), m_impl->options.sweepInterval / 2));
         const auto due = Impl::Clock::now() + delay;
         if (!m_impl->pendingNotifySweepAt || due < *m_impl->pendingNotifySweepAt) {
             m_impl->pendingNotifySweepAt = due;
+            ++m_impl->notifyDeadlineGeneration;
         }
     }
     m_impl->queueCv.notify_one();
@@ -2721,6 +3055,7 @@ void SchedulerService::listByWorkflow(std::string userId, std::string workflowId
 }
 
 void SchedulerService::listRunning(std::string userId, std::function<void(TriggerRpcOutcome)> done) {
+    // Shared between the normal task and onShutdown handler so exactly one invokes done (Rule 1).
     auto cb = std::make_shared<std::function<void(TriggerRpcOutcome)>>(std::move(done));
     (void)m_impl->postTask(
         [impl = m_impl, userId = std::move(userId), cb]() {
@@ -2742,6 +3077,7 @@ void SchedulerService::listRunning(std::string userId, std::function<void(Trigge
 }
 
 void SchedulerService::startTrigger(std::string userId, std::string id, std::function<void(TriggerRpcOutcome)> done) {
+    // Shared between the normal task and onShutdown handler so exactly one invokes done (Rule 1).
     auto cb = std::make_shared<std::function<void(TriggerRpcOutcome)>>(std::move(done));
     (void)m_impl->postTask(
         [impl = m_impl, userId = std::move(userId), id = std::move(id), cb]() {
@@ -2768,6 +3104,7 @@ void SchedulerService::startTrigger(std::string userId, std::string id, std::fun
 }
 
 void SchedulerService::stopTrigger(std::string userId, std::string id, std::function<void(TriggerRpcOutcome)> done) {
+    // Shared between the normal task and onShutdown handler so exactly one invokes done (Rule 1).
     auto cb = std::make_shared<std::function<void(TriggerRpcOutcome)>>(std::move(done));
     (void)m_impl->postTask(
         [impl = m_impl, userId = std::move(userId), id = std::move(id), cb]() {
@@ -2802,6 +3139,7 @@ void SchedulerService::stopTrigger(std::string userId, std::string id, std::func
 
 void SchedulerService::fireTrigger(std::string userId, std::string registrationId, Json payload,
                                    std::optional<std::string> idempotencyKey, std::function<void(TriggerRpcOutcome)> done) {
+    // Shared between the normal task and onShutdown handler so exactly one invokes done (Rule 1).
     auto cb = std::make_shared<std::function<void(TriggerRpcOutcome)>>(std::move(done));
     (void)m_impl->postTask(
         [impl = m_impl, userId = std::move(userId), registrationId = std::move(registrationId), payload = std::move(payload),
@@ -2853,6 +3191,7 @@ void SchedulerService::fireTrigger(std::string userId, std::string registrationI
 }
 
 void SchedulerService::cancelJob(std::string userId, std::string jobId, std::function<void(TriggerRpcOutcome)> done) {
+    // Shared between the normal task and onShutdown handler so exactly one invokes done (Rule 1).
     auto cb = std::make_shared<std::function<void(TriggerRpcOutcome)>>(std::move(done));
     (void)m_impl->postTask(
         [impl = m_impl, userId = std::move(userId), jobId = std::move(jobId), cb]() {
@@ -2877,13 +3216,15 @@ void SchedulerService::cancelJob(std::string userId, std::string jobId, std::fun
         });
 }
 
-void SchedulerService::runSweepNowForTest() {
-    // Shared between caller and worker callback so mutex/cv stay alive across concurrent shutdown (Rule 1).
+bool SchedulerService::runSweepNowForTest(std::chrono::milliseconds timeout) {
+    // Thread-safe: `m` guards `done` and `error` shared between caller and worker thread.
     struct WaitState {
         std::mutex m;
         std::condition_variable cv;
         bool done = false;
+        std::exception_ptr error;
     };
+    // Shared between caller and worker callback so mutex/cv stay alive across timeout/shutdown (Rule 1).
     auto st = std::make_shared<WaitState>();
     const auto signalDone = [st]() {
         const std::lock_guard lock(st->m);
@@ -2891,32 +3232,66 @@ void SchedulerService::runSweepNowForTest() {
         st->cv.notify_one();
     };
     (void)m_impl->postTask(
-        [impl = m_impl, signalDone]() {
-            impl->runSweepCycle();
-            signalDone();
+        [impl = m_impl, st]() {
+            // ASTRA-R3-CORE-22: scope guard always completes the wait and propagates exceptions.
+            // Thread affinity: worker thread only.
+            struct SweepGuard {
+                // Shared with caller waiting on WaitState::cv (Rule 1).
+                std::shared_ptr<WaitState> state;
+                std::exception_ptr err;
+                explicit SweepGuard(std::shared_ptr<WaitState> s) : state(std::move(s)) {}
+                SweepGuard(const SweepGuard&) = delete;
+                SweepGuard& operator=(const SweepGuard&) = delete;
+                SweepGuard(SweepGuard&&) = delete;
+                SweepGuard& operator=(SweepGuard&&) = delete;
+                ~SweepGuard() {
+                    const std::lock_guard lock(state->m);
+                    state->error = err;
+                    state->done = true;
+                    state->cv.notify_one();
+                }
+            } guard{st};
+            try {
+                impl->runSweepCycle();
+            } catch (...) {
+                guard.err = std::current_exception();
+            }
         },
         signalDone);
     std::unique_lock lock(st->m);
-    st->cv.wait(lock, [&] { return st->done; });
+    if (!st->cv.wait_for(lock, timeout, [&] { return st->done; })) {
+        return false;
+    }
+    if (st->error) {
+        std::rethrow_exception(st->error);
+    }
+    return true;
 }
 
-void SchedulerService::waitForIdleForTest(std::chrono::milliseconds timeout) {
+bool SchedulerService::waitForIdleForTest(std::chrono::milliseconds timeout) {
     const auto deadline = std::chrono::steady_clock::now() + timeout;
     for (;;) {
-        if (m_impl->isStopping()) return;
+        if (m_impl->isStopping()) {
+            const std::lock_guard lock(m_impl->jobsMutex);
+            return m_impl->jobs.empty() && m_impl->joiningJobThreads == 0 &&
+                   m_impl->activeJobCount.load(std::memory_order_acquire) == 0;
+        }
         {
             std::unique_lock lock(m_impl->jobsMutex);
             const auto allDone = [&] {
-                return std::all_of(m_impl->jobs.begin(), m_impl->jobs.end(),
+                return m_impl->joiningJobThreads == 0 &&
+                       std::all_of(m_impl->jobs.begin(), m_impl->jobs.end(),
                                    [](const auto& j) { return j->finished && j->finished->load(std::memory_order_acquire); });
             };
-            if (!m_impl->jobsCv.wait_until(lock, deadline, allDone)) return;
+            if (!m_impl->jobsCv.wait_until(lock, deadline, allDone)) return false;
         }
+        // Thread-safe: `m` guards `flushed` shared between caller and worker thread.
         struct FlushState {
             std::mutex m;
             std::condition_variable cv;
             bool flushed = false;
         };
+        // Shared between caller and worker callback so mutex/cv stay alive across timeout/shutdown (Rule 1).
         auto st = std::make_shared<FlushState>();
         const auto signalFlushed = [st]() {
             const std::lock_guard lock(st->m);
@@ -2926,24 +3301,46 @@ void SchedulerService::waitForIdleForTest(std::chrono::milliseconds timeout) {
         (void)m_impl->postTask(signalFlushed, signalFlushed);
         {
             std::unique_lock lock(st->m);
-            if (!st->cv.wait_until(lock, deadline, [&] { return st->flushed; })) return;
+            if (!st->cv.wait_until(lock, deadline, [&] { return st->flushed; })) return false;
         }
-        if (m_impl->activeJobCount.load(std::memory_order_relaxed) == 0) return;
-        if (std::chrono::steady_clock::now() >= deadline) return;
+        {
+            const std::lock_guard lock(m_impl->jobsMutex);
+            if (m_impl->jobs.empty() && m_impl->joiningJobThreads == 0 &&
+                m_impl->activeJobCount.load(std::memory_order_acquire) == 0) {
+                return true;
+            }
+        }
+        if (std::chrono::steady_clock::now() >= deadline) return false;
     }
 }
 
 ShutdownStatus SchedulerService::shutdown(std::chrono::steady_clock::time_point deadline) {
     if (!m_impl) return ShutdownStatus::Complete;
 
-    // SCH-LOCK-3 & FS-1: Two-phase shutdown:
-    // Phase 1: stop accepting new work and abort sweeps/scans immediately while keeping
-    // workerThread alive for settlementTasks so cancelled jobs persist terminal DB state.
+    // SCH-LOCK-3, FS-1, ASTRA-R3-CORE-5 & ASTRA-R3-CORE-6:
+    // Thread-safe, idempotent two-phase shutdown:
+    // Phase 1: stop accepting new work, abort sweeps/scans, cancel active jobs, and wait for a
+    // single worker fence settlement proving no further ActiveJob can be launched. If the fence
+    // times out, return TimedOut WITHOUT closing settlement admission so an in-flight dispatch
+    // can still unwind cleanly on a subsequent shutdown attempt.
     {
         const std::lock_guard lock(m_impl->queueMutex);
         m_impl->acceptingNewWork = false;
         m_impl->pendingNotifySweepAt.reset();
         m_impl->stopRequested.store(true, std::memory_order_release);
+        if (!m_impl->shutdownFencePosted && !m_impl->workerExited) {
+            m_impl->shutdownFencePosted = true;
+            std::weak_ptr<Impl> weakImpl = m_impl;
+            m_impl->settlementTasks.push_back([weakImpl]() {
+                if (auto impl = weakImpl.lock()) {
+                    {
+                        const std::lock_guard fenceLock(impl->queueMutex);
+                        impl->shutdownFenceReached = true;
+                    }
+                    impl->workerExitedCv.notify_all();
+                }
+            });
+        }
     }
     m_impl->queueCv.notify_one();
 
@@ -2951,72 +3348,101 @@ ShutdownStatus SchedulerService::shutdown(std::chrono::steady_clock::time_point 
     {
         const std::lock_guard lock(m_impl->jobsMutex);
         for (auto& job : m_impl->jobs) {
-            if (job->cancelFlag) job->cancelFlag->store(true, std::memory_order_relaxed);
+            if (job->cancelFlag) job->cancelFlag->store(true, std::memory_order_release);
         }
     }
 
-    // Fence workerThread: once this barrier runs on workerThread, any in-flight sweep or
-    // dispatchOneInput has returned and no further ActiveJob can be added to m_impl->jobs.
-    struct FenceState {
-        std::mutex m;
-        std::condition_variable cv;
-        bool reached = false;
-    };
-    auto fence = std::make_shared<FenceState>();
-    if (m_impl->postSettlement([fence]() {
-            const std::lock_guard lock(fence->m);
-            fence->reached = true;
-            fence->cv.notify_one();
-        })) {
-        std::unique_lock lock(fence->m);
-        (void)fence->cv.wait_until(lock, deadline, [&] { return fence->reached; });
-    }
-
-    // Cancel any job launched right before the fence and wait for active job threads to finish.
-    const auto now = std::chrono::steady_clock::now();
-    const auto remaining = deadline > now ? (deadline - now) : std::chrono::steady_clock::duration::zero();
-    const auto jobWaitDeadline =
-        remaining > std::chrono::milliseconds(600) ? (deadline - std::chrono::milliseconds(300)) : deadline;
-
-    std::vector<std::unique_ptr<Impl::ActiveJob>> finishedJobs;
-    bool anyUnjoined = false;
+    // Wait for the worker fence to confirm any in-flight sweep or dispatchOneInput has returned.
     {
-        std::unique_lock lock(m_impl->jobsMutex);
-        for (auto& job : m_impl->jobs) {
-            if (job->cancelFlag) job->cancelFlag->store(true, std::memory_order_relaxed);
+        std::unique_lock lock(m_impl->queueMutex);
+        const bool fenceOk = m_impl->workerExitedCv.wait_until(
+            lock, deadline, [&] { return m_impl->shutdownFenceReached || m_impl->workerExited; });
+        if (!fenceOk) {
+            return ShutdownStatus::TimedOut;
         }
-        const auto allDone = [&] {
-            return std::all_of(m_impl->jobs.begin(), m_impl->jobs.end(),
-                               [](const auto& j) { return j->finished && j->finished->load(std::memory_order_acquire); });
-        };
-        (void)m_impl->jobsCv.wait_until(lock, jobWaitDeadline, allDone);
-        finishedJobs = m_impl->takeFinishedJobsLocked();
-        anyUnjoined = !m_impl->jobs.empty();
     }
-    Impl::joinJobs(finishedJobs);
 
-    // Phase 2: tell workerThread to drain every remaining settlement task (finishJobRow for
-    // cancelled jobs), persist file-watch cursors, and exit within `deadline`.
+    // Cancel any job launched right before the fence and wait for all active job threads to finish
+    // and be joined (tracking joiningJobThreads so concurrent shutdown() callers wait too).
+    for (;;) {
+        std::vector<std::unique_ptr<Impl::ActiveJob>> finishedJobs;
+        bool allJobsReaped = false;
+        {
+            std::unique_lock lock(m_impl->jobsMutex);
+            for (auto& job : m_impl->jobs) {
+                if (job->cancelFlag) job->cancelFlag->store(true, std::memory_order_release);
+            }
+            const auto readyToReapOrDone = [&] {
+                if (m_impl->jobs.empty() && m_impl->joiningJobThreads == 0) return true;
+                return std::any_of(m_impl->jobs.begin(), m_impl->jobs.end(),
+                                   [](const auto& j) { return j->finished && j->finished->load(std::memory_order_acquire); });
+            };
+            const bool signaled = m_impl->jobsCv.wait_until(lock, deadline, readyToReapOrDone);
+            finishedJobs = m_impl->takeFinishedJobsLocked();
+            m_impl->joiningJobThreads += finishedJobs.size();
+            allJobsReaped = m_impl->jobs.empty() && m_impl->joiningJobThreads == 0;
+            if (!signaled && finishedJobs.empty() && !allJobsReaped) {
+                return ShutdownStatus::TimedOut;
+            }
+        }
+        if (!finishedJobs.empty()) {
+            Impl::joinJobs(finishedJobs);
+            {
+                const std::lock_guard lock(m_impl->jobsMutex);
+                m_impl->joiningJobThreads -= finishedJobs.size();
+                allJobsReaped = m_impl->jobs.empty() && m_impl->joiningJobThreads == 0;
+            }
+            m_impl->jobsCv.notify_all();
+        }
+        if (allJobsReaped) break;
+        if (std::chrono::steady_clock::now() >= deadline) {
+            const std::lock_guard lock(m_impl->jobsMutex);
+            if (!m_impl->jobs.empty() || m_impl->joiningJobThreads > 0) {
+                return ShutdownStatus::TimedOut;
+            }
+            break;
+        }
+    }
+
+    // Phase 2: all active jobs have posted their settlements and joined; tell workerThread to
+    // drain every remaining settlement task, persist file-watch cursors, and exit within deadline.
     {
         const std::lock_guard lock(m_impl->queueMutex);
         m_impl->workerExiting = true;
     }
     m_impl->queueCv.notify_one();
 
-    bool workerDone = false;
+    // ASTRA-R3-CORE-6: elect exactly one caller to move and join workerThread while concurrent
+    // shutdown() callers wait on workerExitedCv for `workerJoined`.
+    std::thread toJoin;
     {
         std::unique_lock lock(m_impl->queueMutex);
-        workerDone = m_impl->workerExitedCv.wait_until(lock, deadline, [&] { return m_impl->workerExited; });
-    }
-    if (workerDone) {
-        if (m_impl->workerThread.joinable()) {
-            m_impl->workerThread.join();
+        const bool workerDone = m_impl->workerExitedCv.wait_until(
+            lock, deadline, [&] { return m_impl->workerExited; });
+        if (!workerDone) {
+            return ShutdownStatus::TimedOut;
         }
-    } else {
-        anyUnjoined = true;
+        if (m_impl->workerJoined) {
+            return ShutdownStatus::Complete;
+        }
+        if (!m_impl->workerJoining) {
+            m_impl->workerJoining = true;
+            toJoin = std::move(m_impl->workerThread);
+        } else {
+            const bool joined = m_impl->workerExitedCv.wait_until(
+                lock, deadline, [&] { return m_impl->workerJoined; });
+            return joined ? ShutdownStatus::Complete : ShutdownStatus::TimedOut;
+        }
     }
-
-    return anyUnjoined ? ShutdownStatus::TimedOut : ShutdownStatus::Complete;
+    if (toJoin.joinable()) {
+        toJoin.join();
+    }
+    {
+        const std::lock_guard lock(m_impl->queueMutex);
+        m_impl->workerJoined = true;
+    }
+    m_impl->workerExitedCv.notify_all();
+    return ShutdownStatus::Complete;
 }
 
 } // namespace nodetool::daemon::scheduler

@@ -56,6 +56,7 @@ const char* kManifest = R"({"name":"probe","version":1,"hostApi":1,"concurrency"
   "extraFieldOk":{"shape":"call","effect":"read"},"missingValueOk":{"shape":"call","effect":"read"},
   "dupValueOk":{"shape":"call","effect":"read"},"nulTrailOk":{"shape":"call","effect":"read"},
   "overflowNumOk":{"shape":"call","effect":"read"},"reportSync":{"shape":"call","effect":"read"},
+  "endThenThrow":{"shape":"call","effect":"read"},"asyncB":{"shape":"call","effect":"read"},
   "later":{"shape":"call","effect":"read"},
   "laterDone":{"shape":"call","effect":"read"},"reports":{"shape":"call","effect":"read"},
   "stuck":{"shape":"call","effect":"read"}}})";
@@ -70,6 +71,7 @@ const manifest = {name:"probe",version:1,hostApi:1,concurrency:"serial",needs:{d
   extraFieldOk:{shape:"call",effect:"read"},missingValueOk:{shape:"call",effect:"read"},
   dupValueOk:{shape:"call",effect:"read"},nulTrailOk:{shape:"call",effect:"read"},
   overflowNumOk:{shape:"call",effect:"read"},reportSync:{shape:"call",effect:"read"},
+  endThenThrow:{shape:"call",effect:"read"},asyncB:{shape:"call",effect:"read"},
   later:{shape:"call",effect:"read"},
   laterDone:{shape:"call",effect:"read"},reports:{shape:"call",effect:"read"},
   stuck:{shape:"call",effect:"read"}}};
@@ -107,6 +109,16 @@ globalThis.__module = {
     if (name === "reportSync") {
       globalThis.__host.report(id, "sync", "docA", "report-for-A");
       return globalThis.__host.end(id, JSON.stringify({ok: true, value: "syncA"}));
+    }
+    if (name === "endThenThrow") {
+      globalThis.__host.end(id, JSON.stringify({ok: true, value: "fromA"}));
+      throw new Error("post-end boom from A");
+    }
+    if (name === "asyncB") {
+      globalThis.__host.timers.set(() => {
+        globalThis.__host.end(id, JSON.stringify({ok: true, value: "fromB"}));
+      }, 15);
+      return;
     }
     if (name === "later") {
       laterDone = false;
@@ -546,6 +558,21 @@ void passthrough(const std::vector<uint8_t>& bytecode, const fs::path& db) {
   const auto parsedBadErr = nlohmann::json::parse(badErrReply, nullptr, false);
   CHECK(parsedBadErr.is_object() && parsedBadErr["ok"] == false && parsedBadErr["code"] == "Internal");
 
+  // ASTRA-R3-GR-9: trailing comma followed by EOF, whitespace, or closing brace
+  // must be rejected as Internal for both ok and error envelopes.
+  const std::vector<std::string> trailingCommaEnvelopes = {
+      R"({"ok":true,"value":1,)",
+      R"({"ok":true,"value":1,   )",
+      R"({"ok":true,"value":1,})",
+      R"({"ok":false,"error":{"code":"NotFound","message":"missing"},)",
+      R"({"ok":false,"error":{"code":"NotFound","message":"missing"},   )",
+      R"({"ok":false,"error":{"code":"NotFound","message":"missing"},})",
+  };
+  for (const auto& badEnv : trailingCommaEnvelopes) {
+    const gr::ModuleEnd parsed = gr::json_fast::parseModuleEndEnvelope(badEnv);
+    CHECK(!parsed.ok && parsed.code == "Internal");
+  }
+
   // ASTRA-GR-15 / SOL-GR-19 / ASTRA-R2-GR-16: strict RFC 8259 differential
   // checks on parseModuleServeRequestFast, including 1e999 overflow and raw NUL.
   const std::vector<std::string> invalidLines = {
@@ -733,6 +760,32 @@ void reentrantStartFromOnEnd(const std::vector<uint8_t>& bytecode, const fs::pat
   CHECK(settledB.has_value() && settledB->settled && settledB->reports.empty());
   const std::vector<std::string> expected{"endA", "endB", "settledA", "settledB"};
   CHECK(events == expected);
+
+  // ASTRA-R3-GR-8: call A ends synchronously, its onEnd starts pending async
+  // call B, and call A then throws a JS exception. A's exception must NOT
+  // terminate B; B must later deliver its legitimate reply cleanly.
+  std::optional<gr::ModuleEnd> endThrowA;
+  std::optional<gr::ModuleEnd> endAsyncB;
+  std::optional<gr::ModuleSettled> settledAsyncB;
+  gr::ModuleCallId asyncBId = 0;
+  const auto throwAId = runtime->start(
+      "endThenThrow", {"user", ""}, "{}", {},
+      [&](gr::ModuleEnd eA) {
+        endThrowA = std::move(eA);
+        asyncBId = runtime->start(
+            "asyncB", {"user", ""}, "{}", {},
+            [&](gr::ModuleEnd eB) { endAsyncB = std::move(eB); },
+            [&](gr::ModuleSettled sB) { settledAsyncB = std::move(sB); });
+      });
+  CHECK(throwAId != 0);
+  CHECK(asyncBId != 0);
+  CHECK(endThrowA.has_value() && endThrowA->ok && endThrowA->json == "\"fromA\"");
+  // B is still pending — A's post-end exception must not have finished B.
+  CHECK(!endAsyncB.has_value());
+  CHECK(!settledAsyncB.has_value());
+  runtime->pump();
+  CHECK(endAsyncB.has_value() && endAsyncB->ok && endAsyncB->json == "\"fromB\"");
+  CHECK(settledAsyncB.has_value() && settledAsyncB->settled);
 }
 
 // ASTRA-R2-GR-3, ASTRA-R2-GR-16, ASTRA-R2-GR-18, ASTRA-R2-GR-19:

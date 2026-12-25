@@ -40,6 +40,7 @@ int main(int argc, char** argv) {
       throw std::runtime_error("Expected fixture bundle");
     }
     fs::create_directories(temp / "assets");
+    fs::create_directories(temp / "nested-proj" / ".nodetool");
 
     gr::HostOptions options;
     options.sqliteDirectory = temp.string();

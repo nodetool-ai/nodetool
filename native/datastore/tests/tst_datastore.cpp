@@ -451,29 +451,36 @@ void testWriterLockSymlink(const fs::path& dir) {
     std::error_code ec;
     fs::remove(lockPath, ec);
     fs::create_symlink(victim, lockPath, ec);
-    if (ec) {
+    if (!ec) {
+        auto refused = WriterLock::acquire(dir, "symlink-attacker");
+        CHECK(!refused.has_value());
+        CHECK(refused.error().code == Errc::Invalid);
+        CHECK(readText(victim) == sentinel);
+
+        fs::remove(lockPath, ec);
+        const fs::path dangling = dir / "dangling-target.txt";
+        fs::create_symlink(dangling, lockPath, ec);
+        CHECK(!ec);
+        auto danglingRefused = WriterLock::acquire(dir, "dangling");
+        CHECK(!danglingRefused.has_value() && danglingRefused.error().code == Errc::Invalid);
+        CHECK(!fs::exists(dangling));
+        fs::remove(lockPath, ec);
+    } else {
 #ifndef _WIN32
         CHECK(false);
 #endif
-        return;
     }
 
-    auto refused = WriterLock::acquire(dir, "symlink-attacker");
-    CHECK(!refused.has_value());
-    CHECK(readText(victim) == sentinel);
-
+    // Directory at writer.lock must always be classified as Errc::Invalid on
+    // every platform, independent of optional Windows symlink permissions (ASTRA-R3-OTH-8).
+    ec.clear();
     fs::remove(lockPath, ec);
-    const fs::path dangling = dir / "dangling-target.txt";
-    fs::create_symlink(dangling, lockPath, ec);
-    CHECK(!ec);
-    CHECK(!WriterLock::acquire(dir, "dangling").has_value());
-    CHECK(!fs::exists(dangling));
-    fs::remove(lockPath, ec);
-
+    ec.clear();
     fs::create_directory(lockPath, ec);
     CHECK(!ec);
-    CHECK(!WriterLock::acquire(dir, "dir").has_value());
     {
+        const auto dirAcquire = WriterLock::acquire(dir, "dir");
+        CHECK(!dirAcquire.has_value() && dirAcquire.error().code == Errc::Invalid);
         const auto dirHolder = WriterLock::readHolder(dir);
         CHECK(!dirHolder.has_value() && dirHolder.error().code == Errc::Invalid);
         const auto dirActive = WriterLock::readActiveHolder(dir);

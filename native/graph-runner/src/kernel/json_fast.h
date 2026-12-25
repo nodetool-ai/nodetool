@@ -365,6 +365,7 @@ inline gr::ModuleEnd parseModuleEndEnvelope(std::string_view text) {
   std::string_view valueSlice;
   std::string_view errorSlice;
 
+  bool closed = false;
   while (pos < text.size()) {
     detail::skipJsonWs(text, pos);
     const size_t keyStart = pos;
@@ -433,9 +434,13 @@ inline gr::ModuleEnd parseModuleEndEnvelope(std::string_view text) {
       if (pos != text.size()) {
         return {false, {}, "Internal", "the guest ended the call with bad JSON: trailing data"};
       }
+      closed = true;
       break;
     }
     return {false, {}, "Internal", "the guest ended the call with bad JSON: expected ',' or '}'"};
+  }
+  if (!closed) {
+    return {false, {}, "Internal", "the guest ended the call with bad JSON: unterminated object"};
   }
 
   if (okCount != 1) {

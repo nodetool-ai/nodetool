@@ -568,6 +568,8 @@ void busyTimeoutBeforeWalWaitsOutReader() {
     )JS")));
   }
 
+  // Stack-owned release/acquire flags shared between the test thread and the
+  // reader thread; `reader` is joined before function exit (ASTRA-R3-GR-20).
   std::atomic<bool> lockHeld{false};
   std::atomic<bool> releaseLock{false};
   std::thread reader([&] {
@@ -621,6 +623,84 @@ void busyTimeoutBeforeWalWaitsOutReader() {
   reader.join();
 }
 
+// ASTRA-R3-GR-12: a registered module connection opened with a 30s timeout uses
+// the interruptible busyWait handler (not PRAGMA busy_timeout), so interruptAll()
+// cancels an outstanding WAL transition promptly instead of waiting 30 seconds.
+void registeredConnectionWalCancelInterruptsPromptly() {
+  TempDir root;
+  gr::HostOptions seedOpts;
+  seedOpts.sqliteDirectory = root.path.string();
+  {
+    Guest seed(seedOpts);
+    CHECK(pass(seed.run(R"JS(
+      const db = S.open("wal_cancel.db", false, false, 0);
+      S.exec(db, "PRAGMA journal_mode = DELETE; CREATE TABLE p (x INT); INSERT INTO p VALUES (1);");
+      S.close(db);
+    )JS")));
+  }
+
+  // Stack-owned release/acquire flags shared between the test thread and the
+  // reader thread; `reader` is joined before function exit (ASTRA-R3-GR-20).
+  std::atomic<bool> lockHeld{false};
+  std::atomic<bool> releaseLock{false};
+  std::thread reader([&] {
+    Guest r(seedOpts);
+    const std::string res = r.run(R"JS(
+      const db = S.open("wal_cancel.db", false, true, 0);
+      S.exec(db, "BEGIN DEFERRED");
+      const q = S.prepare(db, "SELECT x FROM p", false);
+      S.query(q.id, [], "", false, 0);
+      S.finalize(q.id);
+      globalThis.__db = db;
+    )JS");
+    if (res != "ok") std::fprintf(stderr, "wal cancel reader setup failed: %s\n", res.c_str());
+    lockHeld.store(true, std::memory_order_release);
+    while (!releaseLock.load(std::memory_order_acquire)) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    (void)r.run("S.exec(globalThis.__db, 'ROLLBACK'); S.close(globalThis.__db);");
+  });
+
+  while (!lockHeld.load(std::memory_order_acquire)) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+
+  auto connections = std::make_shared<gr::SqliteConnections>();
+  gr::HostOptions modOpts;
+  modOpts.sqliteDirectory = root.path.string();
+  modOpts.sqliteConnections = connections;
+
+  // Canceller thread interrupts the registered connection after ~60ms; joined
+  // before `connections` or `waiting` leaves scope.
+  std::atomic<bool> startCancel{false};
+  std::thread canceller([&] {
+    while (!startCancel.load(std::memory_order_acquire)) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    connections->interruptAll();
+  });
+
+  const auto t0 = std::chrono::steady_clock::now();
+  {
+    Guest waiting(modOpts);
+    startCancel.store(true, std::memory_order_release);
+    CHECK(pass(waiting.run(R"JS(
+      const db = S.open("wal_cancel.db", false, true, 30000);
+      const err = thrown(() => S.exec(db, "PRAGMA journal_mode = WAL"));
+      expect(err.startsWith("SQLITE_INTERRUPT") || err.startsWith("SQLITE_BUSY"),
+             "WAL transition interrupted promptly: " + err);
+      S.close(db);
+    )JS")));
+  }
+  const auto elapsedMs =
+      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+  canceller.join();
+  releaseLock.store(true, std::memory_order_release);
+  reader.join();
+  CHECK(elapsedMs < 3000);
+}
+
 // The better-sqlite3 wrapper (guest/host/sqlite.mjs) and the sqlite-vec
 // module, bundled with their test script.
 void wrapper(const std::string& bundle) {
@@ -657,6 +737,7 @@ int main(int argc, char** argv) {
       {"managedDatabaseIsRefused", managedDatabaseIsRefused},
       {"sameDirectorySymlinkIsRefused", sameDirectorySymlinkIsRefused},
       {"busyTimeoutBeforeWalWaitsOutReader", busyTimeoutBeforeWalWaitsOutReader},
+      {"registeredConnectionWalCancelInterruptsPromptly", registeredConnectionWalCancelInterruptsPromptly},
       {"queryResetsStatementOnException", queryResetsStatementOnException},
   };
   if (argc > 1) tests.emplace_back("wrapper", [bundle = std::string(argv[1])] { wrapper(bundle); });

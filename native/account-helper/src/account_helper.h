@@ -78,7 +78,9 @@ struct HelperOptions {
 // the Core owns hold it weakly in their callbacks.
 class AccountHelper {
 public:
-  using Emit = std::function<void(const nlohmann::json&)>;
+  // Returns true when the output transport accepted the message, or false on
+  // broken pipe / overflow / shutdown.
+  using Emit = std::function<bool(const nlohmann::json&)>;
   AccountHelper(HelperOptions options, Emit emit);
   AccountHelper(const AccountHelper&) = delete;
   AccountHelper& operator=(const AccountHelper&) = delete;
@@ -96,10 +98,11 @@ public:
 
 private:
   struct Core;
+  void shutdownAndJoinThreads();
   void signIn();
   void handleRequest(const std::string& name, const nlohmann::json& message);
-  void ensureTransferThreads();
-  void ensureSocketTokenThreads();
+  bool ensureTransferThreads();
+  bool ensureSocketTokenThreads();
 
   // Shared with the queued tasks and worker threads, because each of them
   // runs on a thread of its own and must keep the state it uses alive until

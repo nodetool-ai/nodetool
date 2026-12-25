@@ -335,14 +335,70 @@ void zombieHolderIsReplaced(TestContext& t) {
 void crossUserPidWithWrongStartTimeIsReplaced(TestContext& t) {
 #ifndef _WIN32
   TempDir dir;
+  // ASTRA-R3-OTH-15: PID 1 is always alive on POSIX and must never be
+  // classified as dead (nullopt), even when cross-user inspection fails.
+  const auto pid1Start = processStartTime(1);
+  CHECK(pid1Start.has_value());
+
   const auto self = currentProcessHolder("timeline", kProject);
-  placeLock(dir, ProjectLockHolder{"other", 1, self.host, "wrong-start-time", kProject});
+  const ProjectLockHolder pid1Lock{"other", 1, self.host, "wrong-start-time", kProject};
+  placeLock(dir, pid1Lock);
   const auto acquired = acquireProjectLock(dir.path(), self);
-  CHECK(acquired.outcome == ProjectLockOutcome::Acquired);
-  CHECK(onDisk(dir) == std::optional<ProjectLockHolder>(self));
+  if (pid1Start && !pid1Start->empty()) {
+    // Confirmed different start time proves PID reuse -> replace lock.
+    CHECK(acquired.outcome == ProjectLockOutcome::Acquired);
+    CHECK(onDisk(dir) == std::optional<ProjectLockHolder>(self));
+  } else {
+    // Inaccessible live process (unknown-start-time sentinel) -> keep lock.
+    CHECK(acquired.outcome == ProjectLockOutcome::HeldOnThisHost);
+    CHECK(onDisk(dir) == std::optional<ProjectLockHolder>(pid1Lock));
+  }
 #else
   (void)t;
 #endif
+}
+
+// ASTRA-R3-OTH-17: a failed final project-lock release (for example guard
+// timeout) must consume the logical reference and track pending disk cleanup
+// separately, so a subsequent acquire + single release removes open.lock and
+// ~ProjectLocks() retries pending disk cleanup.
+void failedFinalReleaseDoesNotCreatePhantomReference(TestContext& t) {
+  {
+    TempDir dir;
+    const auto selfHolder = holder(10, "studio", "boot:100");
+    ProjectLocks locks(selfHolder, runningProcesses({{10, "boot:100"}}), std::chrono::milliseconds(50));
+    CHECK(locks.acquire(dir.path(), kProject).outcome == ProjectLockOutcome::Acquired);
+    CHECK(std::filesystem::exists(projectLockPath(dir.path())));
+
+    // Hold open.lock.guard so the final release times out on disk cleanup.
+    auto guard = AccountLock::acquire(dir.path() / ".nodetool" / "open.lock.guard", std::chrono::seconds(2));
+    CHECK(guard.has_value());
+    locks.release(dir.path(), kProject);
+    CHECK(std::filesystem::exists(projectLockPath(dir.path())));
+    guard.reset();
+
+    // A later acquire must yield logical count 1 (not 2), so one release
+    // removes the file cleanly.
+    CHECK(locks.acquire(dir.path(), kProject).outcome == ProjectLockOutcome::Acquired);
+    locks.release(dir.path(), kProject);
+    CHECK(!std::filesystem::exists(projectLockPath(dir.path())));
+  }
+  {
+    // If no subsequent acquire occurs, ~ProjectLocks() still cleans up the
+    // pending disk lock once the guard is free.
+    TempDir dir;
+    const auto selfHolder = holder(10, "studio", "boot:100");
+    auto locks = std::make_unique<ProjectLocks>(selfHolder, runningProcesses({{10, "boot:100"}}),
+                                                std::chrono::milliseconds(50));
+    CHECK(locks->acquire(dir.path(), kProject).outcome == ProjectLockOutcome::Acquired);
+    auto guard = AccountLock::acquire(dir.path() / ".nodetool" / "open.lock.guard", std::chrono::seconds(2));
+    CHECK(guard.has_value());
+    locks->release(dir.path(), kProject);
+    CHECK(std::filesystem::exists(projectLockPath(dir.path())));
+    guard.reset();
+    locks.reset();
+    CHECK(!std::filesystem::exists(projectLockPath(dir.path())));
+  }
 }
 
 void oversizedCorruptLockFileIsReplacedQuickly(TestContext& t) {
@@ -416,5 +472,6 @@ int main() {
       {"crossUserPidWithWrongStartTimeIsReplaced", crossUserPidWithWrongStartTimeIsReplaced},
       {"oversizedCorruptLockFileIsReplacedQuickly", oversizedCorruptLockFileIsReplacedQuickly},
       {"projectLocksDoesNotSerializeUnrelatedFolders", projectLocksDoesNotSerializeUnrelatedFolders},
+      {"failedFinalReleaseDoesNotCreatePhantomReference", failedFinalReleaseDoesNotCreatePhantomReference},
   });
 }

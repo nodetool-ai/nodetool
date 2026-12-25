@@ -283,7 +283,10 @@ SignalPipe openNonBlockingPipe() {
 }
 
 // Self-pipe written by the async-signal-safe SIGTERM/SIGINT handler.
-// Created once before handlers are installed and never modified or closed.
+// Process-lifetime immutable static object: initialized once before POSIX
+// sigaction installation and intentionally never closed or destroyed (ASTRA-R3-GR-20).
+// Thread affinity: read end polled by TerminationMonitor's watcher thread;
+// write end written only from the async-signal-safe POSIX signal handler.
 const SignalPipe& signalPipe() {
   static const SignalPipe pipe = openNonBlockingPipe();
   return pipe;

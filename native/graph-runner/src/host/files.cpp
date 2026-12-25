@@ -888,6 +888,34 @@ struct FileGrants {
             {"birthtimeMs", ms(ctimeOf(st))}};
   }
 
+  // Whether `path` names an existing directory inside a granted root that
+  // holds a `.nodetool` subdirectory (nested project folder). Confines `path`
+  // itself without granting access to entries inside `.nodetool/` (ASTRA-R3-GR-13).
+  bool isNestedFolder(const std::string& path) const {
+    std::string real;
+    try {
+      real = resolve(path, Access::Read, "stat").resolved.real;
+    } catch (const FsError& err) {
+      if (err.code == "ENOENT" || err.code == "ENOTDIR") return false;
+      throw;
+    }
+    auto dir = fsapi::opendir(real.c_str());
+    if (!dir) {
+      if (errno == ENOENT || errno == ENOTDIR) return false;
+      throwErrno(errno, "stat", path);
+    }
+    const int dfd = fsapi::dirfd(dir.get());
+    if (dfd < 0) throwErrno(errno, "stat", path);
+    while (fsapi::Entry* entry = fsapi::readdir(dir.get())) {
+      if (!reservedName(entry->d_name)) continue;
+      fsapi::FileStat st {};
+      if (fsapi::fstatat(dfd, entry->d_name, &st, 0) == 0 && S_ISDIR(st.st_mode)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   // `cap` bounds the JSON the listing may produce: the entries are counted
   // as they are read, so a larger directory fails before it is held.
   nlohmann::json readdir(const std::string& path, uint64_t cap = UINT64_MAX) const {
@@ -1432,6 +1460,9 @@ void installFiles(js::Engine& e, const js::Value& object, const HostOptions& opt
   }));
   e.set(object, "stat", e.function("stat", 2, [grants](js::Engine& en, Args a) {
     return en.string(grants->stat(stringArg(en, a, 0), flagArg(en, a, 1)).dump());
+  }));
+  e.set(object, "isNestedFolder", e.function("isNestedFolder", 1, [grants](js::Engine& en, Args a) {
+    return en.boolean(grants->isNestedFolder(stringArg(en, a, 0)));
   }));
   e.set(object, "readdir", e.function("readdir", 1, [grants](js::Engine& en, Args a) {
     return en.string(grants->readdir(stringArg(en, a, 0)).dump());
