@@ -63,6 +63,9 @@ inline constexpr int kFallbackPollTimeoutMs = 50;
 #ifdef _WIN32
 inline constexpr size_t kWinWriteChunkBytes = size_t{4} * 1024;
 inline constexpr std::chrono::milliseconds kWinCancelRetryInterval{5};
+// Hard terminal deadline after drainDeadline for Windows stdout cancellation
+// retries to unblock an outstanding synchronous WriteFile().
+inline constexpr std::chrono::milliseconds kWinStdoutCancelTimeout{500};
 
 // Move-only RAII owner for one Win32 HANDLE.
 //
@@ -99,24 +102,44 @@ private:
 };
 
 // Synchronized cancellation controller for blocking synchronous ReadFile() on
-// Windows stdin. Retries CancelIoEx/CancelSynchronousIo until the reader marks
-// exit so a cancel that arrives before ReadFile() starts is never lost.
+// Windows stdin. Establishes both the duplicated reader thread handle and the
+// parked retry worker thread at construction before any blocking read starts,
+// so requestCancel() never spawns a thread and never falls back to a one-shot
+// cancellation that could miss ReadFile().
 //
-// Thread affinity: thread-safe. callback()/requestCancel() may run on any
-// thread; construction, markReaderExited(), and destruction run on the stdin
-// reader thread.
+// Thread affinity: thread-safe. callback()/requestCancel()/cancelled() may run
+// on any thread; construction, ready(), markReaderExited(), and destruction
+// run on the stdin reader thread (main()).
 class WinStdinCanceller {
 public:
   WinStdinCanceller() : state_(std::make_shared<State>()) {
+    HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
+    if (in == nullptr || in == INVALID_HANDLE_VALUE) {
+      return;
+    }
     HANDLE dup = nullptr;
-    if (DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &dup,
-                        THREAD_TERMINATE | SYNCHRONIZE, FALSE, 0)) {
-      state_->readerThread.reset(dup);
+    if (!DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &dup,
+                         THREAD_TERMINATE | SYNCHRONIZE, FALSE, 0)) {
+      return;
+    }
+    state_->inHandle = in;
+    state_->readerThread.reset(dup);
+    try {
+      cancelThread_ = std::thread([state = state_] { runCancelLoop(state); });
+      ready_ = true;
+    } catch (...) {
+      state_->readerThread.reset();
+      ready_ = false;
     }
   }
   WinStdinCanceller(const WinStdinCanceller&) = delete;
   WinStdinCanceller& operator=(const WinStdinCanceller&) = delete;
   ~WinStdinCanceller() { markReaderExited(); }
+
+  // True iff both the stdin/reader handles and the cancellation retry thread
+  // initialized cleanly. Callers must not enter blocking ReadFile() unless
+  // ready() is true.
+  bool ready() const noexcept { return ready_; }
 
   // Non-blocking callback suitable for StdoutWriter's onBroken hook. Captures
   // state_ weakly so it never holds raw `this` across threads (Rule 12).
@@ -129,89 +152,82 @@ public:
     };
   }
 
-  void requestCancel() { requestCancel(state_); }
+  void requestCancel() noexcept { requestCancel(state_); }
 
   bool cancelled() const {
     const std::lock_guard lock(state_->mutex);
     return state_->cancelRequested;
   }
 
-  // Marks that the stdin reader loop has exited and joins any active cancel
-  // retry thread so no CancelSynchronousIo can land on later shutdown I/O.
-  void markReaderExited() {
-    std::thread toJoin;
+  // Marks that the stdin reader loop has exited and joins the pre-started
+  // cancel retry thread so no CancelSynchronousIo can land on later I/O.
+  void markReaderExited() noexcept {
     {
       const std::lock_guard lock(state_->mutex);
       state_->readerExited = true;
-      toJoin = std::move(state_->cancelThread);
     }
     state_->cv.notify_all();
-    if (toJoin.joinable()) {
-      toJoin.join();
+    if (cancelThread_.joinable()) {
+      cancelThread_.join();
     }
   }
 
 private:
-  // Thread affinity: thread-safe. `mutex` guards `cancelRequested`,
-  // `readerExited`, and `cancelThread`. `readerThread` is immutable after
-  // WinStdinCanceller construction and closed in ~State() after joining.
+  // Thread affinity: thread-safe. `mutex` guards `cancelRequested` and
+  // `readerExited`. `inHandle` and `readerThread` are immutable once
+  // `cancelThread_` starts and closed in ~State() after join.
   struct State {
     std::mutex mutex;
     std::condition_variable cv;
+    HANDLE inHandle = INVALID_HANDLE_VALUE;
     UniqueWinHandle readerThread;
     bool cancelRequested = false;
     bool readerExited = false;
-    std::thread cancelThread;
   };
 
-  static void cancelOnce(HANDLE readerThread) {
-    HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
-    if (in != nullptr && in != INVALID_HANDLE_VALUE) {
-      (void)CancelIoEx(in, nullptr);
+  static void cancelOnce(HANDLE inHandle, HANDLE readerThread) noexcept {
+    if (inHandle != nullptr && inHandle != INVALID_HANDLE_VALUE) {
+      (void)CancelIoEx(inHandle, nullptr);
     }
     if (readerThread != nullptr && readerThread != INVALID_HANDLE_VALUE) {
       (void)CancelSynchronousIo(readerThread);
     }
   }
 
-  static void runCancelLoop(const std::shared_ptr<State>& state) {
-    std::unique_lock lock(state->mutex);
-    while (!state->readerExited) {
-      HANDLE threadHandle = state->readerThread.get();
-      lock.unlock();
-      cancelOnce(threadHandle);
-      lock.lock();
-      state->cv.wait_for(lock, kWinCancelRetryInterval, [&state] { return state->readerExited; });
+  static void runCancelLoop(const std::shared_ptr<State>& state) noexcept {
+    try {
+      std::unique_lock lock(state->mutex);
+      state->cv.wait(lock, [&state] { return state->cancelRequested || state->readerExited; });
+      while (!state->readerExited) {
+        HANDLE inHandle = state->inHandle;
+        HANDLE threadHandle = state->readerThread.get();
+        lock.unlock();
+        cancelOnce(inHandle, threadHandle);
+        lock.lock();
+        state->cv.wait_for(lock, kWinCancelRetryInterval, [&state] { return state->readerExited; });
+      }
+    } catch (...) {
+      std::fputs("nodetool-account-helper: Windows stdin cancel loop failed\n", stderr);
     }
   }
 
-  static void requestCancel(const std::shared_ptr<State>& state) {
-    HANDLE fallbackHandle = nullptr;
-    {
-      const std::lock_guard lock(state->mutex);
-      state->cancelRequested = true;
-      if (state->readerExited) {
-        return;
+  static void requestCancel(const std::shared_ptr<State>& state) noexcept {
+    try {
+      {
+        const std::lock_guard lock(state->mutex);
+        state->cancelRequested = true;
       }
-      if (!state->cancelThread.joinable()) {
-        try {
-          state->cancelThread = std::thread([state] { runCancelLoop(state); });
-          return;
-        } catch (const std::system_error&) {
-          fallbackHandle = state->readerThread.get();
-        }
-      } else {
-        state->cv.notify_all();
-        return;
-      }
+      state->cv.notify_all();
+    } catch (...) {
+      std::fputs("nodetool-account-helper: Windows stdin cancel request failed\n", stderr);
     }
-    // Best-effort direct cancel if the OS refused to spawn a helper thread.
-    cancelOnce(fallbackHandle);
   }
 
   // Shared between WinStdinCanceller, weak onBroken callbacks, and the
-  // optional cancel retry thread so no raw `this` crosses threads (Rule 12).
+  // pre-started cancel retry thread so no raw `this` crosses threads (Rule 12).
   std::shared_ptr<State> state_;
+  std::thread cancelThread_;
+  bool ready_ = false;
 };
 #else
 constexpr int addFlag(int current, int flag) {
@@ -354,15 +370,32 @@ private:
 // orderly teardown instead of SIGPIPE or silent message loss, and shutdown is
 // bounded on both POSIX and Windows.
 //
-// Thread affinity: thread-safe. emit(), emitter(), and broken() may be called
-// from any thread. stopAndDrain() and the destructor run on the owning thread
-// (main()).
+// Setup is transactional:
+// - POSIX requires `fstat()` to succeed and pipes, sockets, and character
+//   devices to configure `O_NONBLOCK` successfully; otherwise `ready()` is
+//   false, `broken()` is true, and no blocking writer thread is started.
+// - Windows requires a valid stdout handle and a duplicated writer thread
+//   handle before `ready()` becomes true and writes are accepted. Shutdown
+//   enforces one absolute drain deadline across the queue plus one hard
+//   terminal cancellation deadline (`kWinStdoutCancelTimeout`); if the kernel
+//   still refuses to unblock `WriteFile()` past that terminal deadline, the
+//   writer thread is detached with its `shared_ptr<State>` and stack buffer
+//   kept alive until I/O finishes and `stopAndDrain()` returns false so main()
+//   can fast-exit instead of hanging indefinitely.
 //
-// Ownership: owns `writerThread_` (joined in stopAndDrain() / destructor) and
-// shares `state_` with `writerThread_` and weak `emitter()` callbacks so no
-// raw `this` pointer crosses threads (Rule 12).
+// Thread affinity: thread-safe. ready(), emit(), emitter(), and broken() may
+// be called from any thread. stopAndDrain() and the destructor run on the
+// owning thread (main()).
+//
+// Ownership: owns `writerThread_` (joined in stopAndDrain() / destructor
+// unless the Windows terminal cancellation deadline expires, in which case
+// `writerThread_` is detached and keeps its `shared_ptr<State>` alive until
+// completion) and shares `state_` with `writerThread_` and weak `emitter()`
+// callbacks so no raw `this` pointer crosses threads (Rule 12).
 class StdoutWriter {
 public:
+  struct HooksTag {};
+
   explicit StdoutWriter(std::function<void()> onBroken)
       : StdoutWriter(
 #ifndef _WIN32
@@ -373,31 +406,80 @@ public:
 
 #ifndef _WIN32
   StdoutWriter(int outFd, WakePipe stopPipe, size_t maxMessages, size_t maxBytes, std::function<void()> onBroken)
+      : StdoutWriter(
+            HooksTag{}, outFd, std::move(stopPipe), maxMessages, maxBytes, std::move(onBroken),
+            [](int fd, struct stat* st) { return ::fstat(fd, st); },
+            [](int fd, int cmd, int arg) {
+              if (cmd == F_GETFL) {
+                return ::fcntl(fd, cmd);
+              }
+              return ::fcntl(fd, cmd, arg);
+            }) {}
+
+  template <typename FstatFn, typename FcntlFn>
+  StdoutWriter(HooksTag, int outFd, WakePipe stopPipe, size_t maxMessages, size_t maxBytes,
+               std::function<void()> onBroken, FstatFn&& callFstat, FcntlFn&& callFcntl)
       : state_(std::make_shared<State>(outFd, std::move(stopPipe), maxMessages, maxBytes, std::move(onBroken))) {
-    struct stat st{};
-    if (::fstat(state_->outFd, &st) == 0 && (S_ISFIFO(st.st_mode) || S_ISSOCK(st.st_mode))) {
-      const int flags = ::fcntl(state_->outFd, F_GETFL);
-      if (flags >= 0 && ::fcntl(state_->outFd, F_SETFL, addFlag(flags, O_NONBLOCK)) == 0) {
-        state_->nonBlocking = true;
-      }
+    const OutputMode mode = configureOutputFd(state_->outFd, callFstat, callFcntl);
+    if (mode == OutputMode::Failed) {
+      state_->broken.store(true, std::memory_order_release);
+      state_->ready.store(false, std::memory_order_release);
+      return;
     }
-    writerThread_ = std::thread([state = state_] { run(state); });
+    state_->nonBlocking = (mode == OutputMode::NonBlockingStream);
+    try {
+      writerThread_ = std::thread([state = state_] { run(state); });
+      state_->ready.store(true, std::memory_order_release);
+    } catch (...) {
+      state_->broken.store(true, std::memory_order_release);
+      state_->ready.store(false, std::memory_order_release);
+    }
   }
 #else
   StdoutWriter(size_t maxMessages, size_t maxBytes, std::function<void()> onBroken)
       : state_(std::make_shared<State>(maxMessages, maxBytes, std::move(onBroken))) {
-    writerThread_ = std::thread([state = state_] { run(state); });
+    HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (out == nullptr || out == INVALID_HANDLE_VALUE) {
+      state_->broken.store(true, std::memory_order_release);
+      state_->ready.store(false, std::memory_order_release);
+      return;
+    }
+    state_->outHandle = out;
+    try {
+      writerThread_ = std::thread([state = state_] { run(state); });
+    } catch (...) {
+      state_->broken.store(true, std::memory_order_release);
+      state_->ready.store(false, std::memory_order_release);
+      return;
+    }
+    bool initOk = false;
+    {
+      std::unique_lock lock(state_->mutex);
+      state_->exitCv.wait(lock, [&state = *state_] { return state.initDone; });
+      initOk = state_->initSucceeded;
+    }
+    if (!initOk) {
+      if (writerThread_.joinable()) {
+        writerThread_.join();
+      }
+      state_->broken.store(true, std::memory_order_release);
+      state_->ready.store(false, std::memory_order_release);
+      return;
+    }
+    state_->ready.store(true, std::memory_order_release);
   }
 #endif
 
   StdoutWriter(const StdoutWriter&) = delete;
   StdoutWriter& operator=(const StdoutWriter&) = delete;
 
-  ~StdoutWriter() { stopAndDrain(kStdoutDrainTimeout); }
+  ~StdoutWriter() { (void)stopAndDrain(kStdoutDrainTimeout); }
 
-  // Enqueues one JSON line for output. Returns false on broken pipe, shutdown,
-  // or queue overflow. Queue overflow triggers broken-pipe teardown so no
-  // protocol reply is ever silently discarded.
+  bool ready() const noexcept { return state_->ready.load(std::memory_order_acquire); }
+
+  // Enqueues one JSON line for output. Returns false if not ready, on broken
+  // pipe, shutdown, or queue overflow. Queue overflow triggers broken-pipe
+  // teardown so no protocol reply is ever silently discarded.
   [[nodiscard]] bool emit(const nlohmann::json& message) const { return emitState(*state_, message); }
 
   // Returns an Emit callback holding a weak reference to `state_` so cross-
@@ -414,7 +496,25 @@ public:
 
   bool broken() const { return state_->broken.load(std::memory_order_acquire); }
 
-  void stopAndDrain(std::chrono::milliseconds timeout) {
+  // Stops accepting writes and drains up to `timeout` (one absolute deadline
+  // across the entire queue). Returns true when the writer thread exited and
+  // was joined; returns false only on Windows if an un-cancellable kernel
+  // WriteFile() still refused to return past the hard terminal cancel bound.
+  bool stopAndDrain(std::chrono::milliseconds timeout
+#ifdef _WIN32
+                    ,
+                    std::chrono::milliseconds cancelTimeout = kWinStdoutCancelTimeout
+#endif
+  ) {
+    if (stopped_) {
+      return !shutdownTimedOut_;
+    }
+    stopped_ = true;
+    if (!writerThread_.joinable()) {
+      const std::lock_guard lock(state_->mutex);
+      state_->stopping = true;
+      return true;
+    }
     const auto now = std::chrono::steady_clock::now();
     const bool alreadyBroken = state_->broken.load(std::memory_order_acquire);
 #ifdef _WIN32
@@ -431,26 +531,65 @@ public:
       deadline = state_->drainDeadline;
     }
     state_->cv.notify_all();
+    bool exitedCleanly = false;
     {
       std::unique_lock lock(state_->mutex);
-      if (!state_->exitCv.wait_until(lock, deadline, [this] { return state_->writerExited; })) {
+      exitedCleanly = state_->exitCv.wait_until(lock, deadline, [&state = *state_] { return state.writerExited; });
+      if (!exitedCleanly) {
         state_->abortWrite = true;
         state_->cv.notify_all();
-        HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+        const auto hardDeadline = std::chrono::steady_clock::now() + cancelTimeout;
+        HANDLE out = state_->outHandle;
         while (!state_->writerExited) {
+          const auto tickNow = std::chrono::steady_clock::now();
+          if (tickNow >= hardDeadline) {
+            break;
+          }
           HANDLE threadHandle = state_->writerThreadHandle.get();
           lock.unlock();
-          if (out != nullptr && out != INVALID_HANDLE_VALUE) {
-            (void)CancelIoEx(out, nullptr);
+          DWORD ioErr = ERROR_INVALID_HANDLE;
+          const bool ioOk = (out != nullptr && out != INVALID_HANDLE_VALUE) && CancelIoEx(out, nullptr) != FALSE;
+          if (!ioOk && out != nullptr && out != INVALID_HANDLE_VALUE) {
+            ioErr = GetLastError();
           }
-          if (threadHandle != nullptr && threadHandle != INVALID_HANDLE_VALUE) {
-            (void)CancelSynchronousIo(threadHandle);
+          DWORD syncErr = ERROR_INVALID_HANDLE;
+          const bool syncOk = (threadHandle != nullptr && threadHandle != INVALID_HANDLE_VALUE) &&
+                              CancelSynchronousIo(threadHandle) != FALSE;
+          if (!syncOk && threadHandle != nullptr && threadHandle != INVALID_HANDLE_VALUE) {
+            syncErr = GetLastError();
           }
+          const bool retryable = ioOk || syncOk || ioErr == ERROR_NOT_FOUND || syncErr == ERROR_NOT_FOUND;
           lock.lock();
-          state_->exitCv.wait_for(lock, kWinCancelRetryInterval, [this] { return state_->writerExited; });
+          if (state_->writerExited) {
+            break;
+          }
+          if (!retryable) {
+            std::fprintf(stderr,
+                         "nodetool-account-helper: stdout cancel failed (CancelIoEx=%lu, CancelSynchronousIo=%lu)\n",
+                         static_cast<unsigned long>(ioErr), static_cast<unsigned long>(syncErr));
+            const auto grace = std::min(std::chrono::steady_clock::now() + std::chrono::milliseconds(20), hardDeadline);
+            (void)state_->exitCv.wait_until(lock, grace, [&state = *state_] { return state.writerExited; });
+            break;
+          }
+          const auto nextTick = std::min(std::chrono::steady_clock::now() + kWinCancelRetryInterval, hardDeadline);
+          (void)state_->exitCv.wait_until(lock, nextTick, [&state = *state_] { return state.writerExited; });
         }
+        exitedCleanly = state_->writerExited;
       }
     }
+    if (exitedCleanly) {
+      writerThread_.join();
+      return true;
+    }
+    // Terminal deadline exceeded: detach writerThread_ rather than hanging in
+    // join() or unsafely terminating the thread while WriteFile() owns its
+    // stack buffer. writerThread_ retains shared_ptr<State> and its stack
+    // batch buffer until the kernel completes the operation, and stopping==true
+    // suppresses onBroken.
+    state_->broken.store(true, std::memory_order_release);
+    shutdownTimedOut_ = true;
+    writerThread_.detach();
+    return false;
 #else
     {
       const std::lock_guard lock(state_->mutex);
@@ -461,21 +600,48 @@ public:
     }
     state_->cv.notify_all();
     state_->stopPipe.signal();
+    writerThread_.join();
+    return true;
 #endif
-    if (writerThread_.joinable()) {
-      writerThread_.join();
-    }
   }
 
 private:
+#ifndef _WIN32
+  enum class OutputMode { Failed, NonBlockingStream, RegularFile };
+
+  template <typename FstatFn, typename FcntlFn>
+  static OutputMode configureOutputFd(int outFd, FstatFn&& callFstat, FcntlFn&& callFcntl) {
+    struct stat st{};
+    if (callFstat(outFd, &st) != 0) {
+      return OutputMode::Failed;
+    }
+    if (S_ISREG(st.st_mode)) {
+      return OutputMode::RegularFile;
+    }
+    if (S_ISFIFO(st.st_mode) || S_ISSOCK(st.st_mode) || S_ISCHR(st.st_mode)) {
+      const int flags = callFcntl(outFd, F_GETFL, 0);
+      if (flags < 0 || callFcntl(outFd, F_SETFL, addFlag(flags, O_NONBLOCK)) != 0) {
+        return OutputMode::Failed;
+      }
+      const int verified = callFcntl(outFd, F_GETFL, 0);
+      if (verified < 0 || (static_cast<unsigned int>(verified) & static_cast<unsigned int>(O_NONBLOCK)) == 0U) {
+        return OutputMode::Failed;
+      }
+      return OutputMode::NonBlockingStream;
+    }
+    return OutputMode::Failed;
+  }
+#endif
+
   // Shared state between StdoutWriter on main(), writerThread_, and weak
   // emitter() callbacks.
   //
   // Thread affinity: thread-safe. `mutex` guards `queue`, `queuedBytes`,
-  // `stopping`, `drainDeadline` (and on Windows: `abortWrite`, `writerExited`,
-  // `writerThreadHandle`). `broken` is an atomic. `onBroken`, `maxMessages`,
-  // `maxBytes`, `outFd`, `nonBlocking`, and `stopPipe` are immutable once
-  // `writerThread_` starts.
+  // `stopping`, `drainDeadline` (and on Windows: `abortWrite`, `initDone`,
+  // `initSucceeded`, `writerExited`, `writerThreadHandle`). `ready` and
+  // `broken` are atomics. `onBroken`, `maxMessages`, `maxBytes`, `outFd`/
+  // `outHandle`, `nonBlocking`, and `stopPipe` are immutable once
+  // `writerThread_` enters its write loop.
   struct State {
 #ifndef _WIN32
     State(int fd, WakePipe pipe, size_t maxMsgs, size_t maxB, std::function<void()> brokenCb)
@@ -488,11 +654,14 @@ private:
     const std::function<void()> onBroken;
     const size_t maxMessages = kMaxQueuedStdoutMessages;
     const size_t maxBytes = kMaxQueuedStdoutBytes;
+    std::atomic<bool> ready{false};
     std::atomic<bool> broken{false};
 #ifndef _WIN32
     int outFd = STDOUT_FILENO;
     bool nonBlocking = false;
     WakePipe stopPipe;
+#else
+    HANDLE outHandle = INVALID_HANDLE_VALUE;
 #endif
     std::mutex mutex;
     std::condition_variable cv;
@@ -503,13 +672,20 @@ private:
 #ifdef _WIN32
     std::condition_variable exitCv;
     UniqueWinHandle writerThreadHandle;
+    bool initDone = false;
+    bool initSucceeded = false;
     bool abortWrite = false;
     bool writerExited = false;
 #endif
   };
 
+  static bool drainDeadlineExpired(State& state) {
+    const std::lock_guard lock(state.mutex);
+    return state.stopping && std::chrono::steady_clock::now() >= state.drainDeadline;
+  }
+
   static bool emitState(State& state, const nlohmann::json& message) {
-    if (state.broken.load(std::memory_order_acquire)) {
+    if (!state.ready.load(std::memory_order_acquire) || state.broken.load(std::memory_order_acquire)) {
       return false;
     }
     std::string line = message.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
@@ -535,28 +711,34 @@ private:
     return true;
   }
 
-  static void markBroken(State& state) {
+  static void markBroken(State& state) noexcept {
     const bool first = !state.broken.exchange(true, std::memory_order_acq_rel);
-    {
-      const std::lock_guard lock(state.mutex);
-      state.queue.clear();
-      state.queuedBytes = 0;
+    bool invokeCallback = false;
+    try {
+      {
+        const std::lock_guard lock(state.mutex);
+        state.queue.clear();
+        state.queuedBytes = 0;
 #ifdef _WIN32
-      state.abortWrite = true;
+        state.abortWrite = true;
 #endif
-    }
-    state.cv.notify_all();
+        invokeCallback = first && !state.stopping;
+      }
+      state.cv.notify_all();
 #ifndef _WIN32
-    state.stopPipe.signal();
+      state.stopPipe.signal();
 #endif
-    if (first && state.onBroken) {
-      state.onBroken();
+      if (invokeCallback && state.onBroken) {
+        state.onBroken();
+      }
+    } catch (...) {
+      std::fputs("nodetool-account-helper: stdout markBroken handler threw\n", stderr);
     }
   }
 
   static bool writeBatch(State& state, std::string_view data) {
 #ifdef _WIN32
-    HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+    HANDLE out = state.outHandle;
     if (out == nullptr || out == INVALID_HANDLE_VALUE) {
       markBroken(state);
       return false;
@@ -591,7 +773,7 @@ private:
 #else
     size_t offset = 0;
     while (offset < data.size()) {
-      if (state.broken.load(std::memory_order_acquire)) {
+      if (state.broken.load(std::memory_order_acquire) || drainDeadlineExpired(state)) {
         return false;
       }
       const ssize_t n = ::write(state.outFd, data.data() + offset, data.size() - offset);
@@ -667,7 +849,7 @@ private:
 #endif
   }
 
-  static void run(const std::shared_ptr<State>& state) {
+  static void run(const std::shared_ptr<State>& state) noexcept {
 #ifdef _WIN32
     // Thread affinity: stack-scoped to writerThread_.
     struct ExitGuard {
@@ -678,18 +860,32 @@ private:
       ~ExitGuard() {
         {
           const std::lock_guard lock(s.mutex);
+          s.initDone = true;
           s.writerExited = true;
         }
         s.exitCv.notify_all();
       }
     } exitGuard{*state};
-    {
+    try {
       HANDLE dup = nullptr;
-      if (DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &dup,
-                          THREAD_TERMINATE | SYNCHRONIZE, FALSE, 0)) {
+      const bool duplicated = DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &dup,
+                                              THREAD_TERMINATE | SYNCHRONIZE, FALSE, 0) != FALSE;
+      {
         const std::lock_guard lock(state->mutex);
-        state->writerThreadHandle.reset(dup);
+        if (duplicated) {
+          state->writerThreadHandle.reset(dup);
+        }
+        state->initSucceeded = state->writerThreadHandle.valid();
+        state->initDone = true;
       }
+      state->exitCv.notify_all();
+      if (!duplicated) {
+        markBroken(*state);
+        return;
+      }
+    } catch (...) {
+      markBroken(*state);
+      return;
     }
 #endif
     try {
@@ -709,6 +905,9 @@ private:
             return;
           }
 #endif
+          if (state->stopping && std::chrono::steady_clock::now() >= state->drainDeadline) {
+            return;
+          }
           if (state->queue.empty()) {
             if (state->stopping) {
               return;
@@ -744,6 +943,8 @@ private:
   // emitter() callbacks so no raw `this` pointer crosses threads (Rule 12).
   std::shared_ptr<State> state_;
   std::thread writerThread_;
+  bool stopped_ = false;
+  bool shutdownTimedOut_ = false;
 };
 
 // Reads newline-delimited frames from stdin using a fixed chunk buffer. Any
@@ -772,6 +973,13 @@ inline void readStdinLines(const std::function<void(const std::string&)>& onLine
     ReaderExitGuard& operator=(const ReaderExitGuard&) = delete;
     ~ReaderExitGuard() { target.markReaderExited(); }
   } exitGuard{canceller};
+  if (!canceller.ready() || !writer.ready()) {
+    return;
+  }
+#else
+  if (!writer.ready()) {
+    return;
+  }
 #endif
 
   std::array<char, kStdinChunkBytes> chunk{};

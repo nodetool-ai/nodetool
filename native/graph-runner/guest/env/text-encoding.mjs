@@ -108,11 +108,17 @@ if (typeof NativeTextDecoder !== "function") {
       if (instance === null || (typeof instance !== "object" && typeof instance !== "function")) {
         return false;
       }
-      return (
-        Object.prototype.isPrototypeOf.call(TextDecoder.prototype, instance) ||
-        instance instanceof NativeTextDecoder ||
-        instance instanceof FallbackTextDecoder
-      );
+      // Restrict compatibility handling to the base TextDecoder constructor so
+      // ES subclasses keep ordinary receiver-specific instanceof semantics
+      // (ASTRA-R4-GR-10).
+      if (this === TextDecoder) {
+        return (
+          Object.prototype.isPrototypeOf.call(TextDecoder.prototype, instance) ||
+          instance instanceof NativeTextDecoder ||
+          instance instanceof FallbackTextDecoder
+        );
+      }
+      return Function.prototype[Symbol.hasInstance].call(this, instance);
     },
     configurable: true
   });

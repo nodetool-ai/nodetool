@@ -3,7 +3,7 @@ import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readdir, readFile, rm, cp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
@@ -26,7 +26,14 @@ test('host death during a scan leaves no IPC files', { timeout: 20000 }, async (
   let host;
   try {
     // Enough real plug-ins to keep discovery running through the parent-death check.
-    for (let i = 0; i < 40; ++i) await copyPluginBundle(plugin, join(directory, `Tone${i}.vst3`));
+    // Preserve the original bundle basename inside isolated subdirectories so Linux JUCE
+    // VST3 loading derives the matching internal .so name (ASTRA-R4-OTH-23).
+    const pluginBase = basename(plugin);
+    for (let i = 0; i < 40; ++i) {
+      const subDir = join(directory, `copy-${i}`);
+      await mkdir(subDir, { recursive: true });
+      await copyPluginBundle(plugin, join(subDir, pluginBase));
+    }
     host = spawn(executable, [], { env: { ...process.env, TMPDIR: directory }, stdio: ['pipe', 'pipe', 'inherit'] });
     const exited = new Promise(resolve => host.once('exit', resolve));
     host.stdin.write(`${JSON.stringify({ id: 1, cmd: 'scan', dirs: [directory], includeEffects: true })}\n`);
@@ -128,18 +135,20 @@ async function waitPidDead(pid, timeoutMs = 2000) {
   return !isPidAlive(pid);
 }
 
-test('ASTRA-R3-OTH-27: scan completes and teardown does not hang when plugin descendant holds stdout open', {
+test('ASTRA-R3-OTH-27 & ASTRA-R4-OTH-21/23: scan completes and teardown does not hang under silent or continuously flooding descendants', {
   skip: process.platform === 'win32',
-  timeout: 25000,
+  timeout: 35000,
 }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'vst-scan-desc-'));
   const pluginDir = join(dir, 'plugs');
   await mkdir(pluginDir, { recursive: true });
-  const copiedPlugin = join(pluginDir, 'ToneDesc.vst3');
+  // Preserve original bundle basename so Linux JUCE VST3 binary loading matches its internal .so (ASTRA-R4-OTH-23).
+  const copiedPlugin = join(pluginDir, basename(plugin));
   await copyPluginBundle(plugin, copiedPlugin);
   // Remove VST3 moduleinfo.json so JUCE loads the bundle binary and runs ToneInstrument()
   // during --scan, exercising a real plug-in spawning a stdout-inheriting descendant.
   await rm(join(copiedPlugin, 'Contents', 'Resources', 'moduleinfo.json'), { force: true });
+  await rm(join(copiedPlugin, 'Contents', 'moduleinfo.json'), { force: true });
   const spawnedPids = [];
 
   const readReply = (proc, expectedId, timeoutMs) => new Promise((resolve, reject) => {
@@ -240,7 +249,7 @@ test('ASTRA-R3-OTH-27: scan completes and teardown does not hang when plugin des
       env: {
         ...process.env,
         QT_QPA_PLATFORM: 'offscreen',
-        NT_VST_SCAN_TIMEOUT_MS: '500',
+        NT_VST_SCAN_TIMEOUT_MS: '1500',
         NT_TONE_SCAN_SPAWN_SLEEP_SEC: '30',
         NT_TONE_SCAN_HANG_MS: '15000',
         NT_TONE_SCAN_SPAWN_PID_FILE: pidFile3,
@@ -248,9 +257,9 @@ test('ASTRA-R3-OTH-27: scan completes and teardown does not hang when plugin des
     });
     const exited3 = once(host3, 'exit');
     try {
-      const scanPromise3 = readReply(host3, 1, 4000);
+      const scanPromise3 = readReply(host3, 1, 6000);
       host3.stdin.write(`${JSON.stringify({ id: 1, cmd: 'scan', dirs: [pluginDir], includeEffects: true })}\n`);
-      const descPid3 = await waitForPidFile(pidFile3, 3000);
+      const descPid3 = await waitForPidFile(pidFile3, 5000);
       assert.ok(descPid3 > 0, 'timeout scan fixture must have spawned a descendant');
       spawnedPids.push(descPid3);
       const reply3 = await scanPromise3;
@@ -266,6 +275,75 @@ test('ASTRA-R3-OTH-27: scan completes and teardown does not hang when plugin des
       assert.equal(sig3, null);
     } finally {
       host3.kill('SIGKILL');
+    }
+
+    // 4) ASTRA-R4-OTH-21: Host quit while scanner hangs AND descendant continuously floods stdout:
+    //    inner drain loop must check cancellation and bound teardown without hanging.
+    const pidFile4 = join(dir, 'desc4.pid');
+    const host4 = spawn(executable, [], {
+      stdio: ['pipe', 'pipe', 'inherit'],
+      env: {
+        ...process.env,
+        QT_QPA_PLATFORM: 'offscreen',
+        NT_TONE_SCAN_SPAWN_FLOOD_SEC: '30',
+        NT_TONE_SCAN_HANG_MS: '15000',
+        NT_TONE_SCAN_SPAWN_PID_FILE: pidFile4,
+      },
+    });
+    const exited4 = once(host4, 'exit');
+    try {
+      host4.stdin.write(`${JSON.stringify({ id: 1, cmd: 'scan', dirs: [pluginDir], includeEffects: true })}\n`);
+      const descPid4 = await waitForPidFile(pidFile4, 4000);
+      assert.ok(descPid4 > 0, 'flood-quit fixture must have spawned a continuously writing descendant');
+      spawnedPids.push(descPid4);
+      // Let descendant saturate stdout pipe before requesting quit.
+      await delay(100);
+      host4.stdin.end(`${JSON.stringify({ cmd: 'quit' })}\n`);
+      const [code4, sig4] = await Promise.race([
+        exited4,
+        delay(3500).then(() => { throw new Error('host hung on quit while scanner descendant continuously flooded stdout'); }),
+      ]);
+      assert.equal(code4, 0);
+      assert.equal(sig4, null);
+      assert.equal(await waitPidDead(descPid4, 2000), true, 'flooding descendant must be killed on host quit');
+    } finally {
+      host4.kill('SIGKILL');
+    }
+
+    // 5) ASTRA-R4-OTH-21: Scan timeout while scanner hangs AND descendant continuously floods stdout:
+    //    must enforce timeout without starvation, keep host alive, and kill flooding descendant.
+    const pidFile5 = join(dir, 'desc5.pid');
+    const host5 = spawn(executable, [], {
+      stdio: ['pipe', 'pipe', 'inherit'],
+      env: {
+        ...process.env,
+        QT_QPA_PLATFORM: 'offscreen',
+        NT_VST_SCAN_TIMEOUT_MS: '1500',
+        NT_TONE_SCAN_SPAWN_FLOOD_SEC: '30',
+        NT_TONE_SCAN_HANG_MS: '15000',
+        NT_TONE_SCAN_SPAWN_PID_FILE: pidFile5,
+      },
+    });
+    const exited5 = once(host5, 'exit');
+    try {
+      const scanPromise5 = readReply(host5, 1, 6000);
+      host5.stdin.write(`${JSON.stringify({ id: 1, cmd: 'scan', dirs: [pluginDir], includeEffects: true })}\n`);
+      const descPid5 = await waitForPidFile(pidFile5, 5000);
+      assert.ok(descPid5 > 0, 'flood-timeout fixture must have spawned a continuously writing descendant');
+      spawnedPids.push(descPid5);
+      const reply5 = await scanPromise5;
+      assert.equal(reply5.ok, false, 'flooding timed-out scan must return error');
+      assert.match(reply5.error, /timed out/i);
+      assert.equal(await waitPidDead(descPid5, 2000), true, 'flooding descendant must be killed on scan timeout');
+      const helloPromise5 = readReply(host5, 2, 2000);
+      host5.stdin.write(`${JSON.stringify({ id: 2, cmd: 'hello' })}\n`);
+      assert.equal((await helloPromise5).ok, true, 'host must stay responsive after flooding scan timeout');
+      host5.stdin.end(`${JSON.stringify({ cmd: 'quit' })}\n`);
+      const [code5, sig5] = await exited5;
+      assert.equal(code5, 0);
+      assert.equal(sig5, null);
+    } finally {
+      host5.kill('SIGKILL');
     }
   } finally {
     for (const pid of spawnedPids) {

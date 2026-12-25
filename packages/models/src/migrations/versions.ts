@@ -2078,29 +2078,45 @@ export const migrations: MigrationDef[] = [
     createsTables: [],
     modifiesTables: ["nodetool_workflow_versions"],
     async up(db) {
-      try {
+      if (!(await db.tableExists("nodetool_workflow_versions"))) {
+        throw new Error(
+          "Cannot apply 20260104_000001: table nodetool_workflow_versions does not exist."
+        );
+      }
+      if (!(await db.columnExists("nodetool_workflow_versions", "save_type"))) {
         await db.execute(`
           ALTER TABLE nodetool_workflow_versions
           ADD COLUMN save_type TEXT DEFAULT 'manual' CHECK(save_type IN ('autosave', 'manual', 'checkpoint', 'restore'))
         `);
-      } catch {
-        // column may already exist
       }
-      try {
+      if (
+        !(await db.columnExists(
+          "nodetool_workflow_versions",
+          "autosave_metadata"
+        ))
+      ) {
         await db.execute(`
           ALTER TABLE nodetool_workflow_versions
           ADD COLUMN autosave_metadata TEXT DEFAULT '{}'
         `);
-      } catch {
-        // column may already exist
       }
-      try {
+      if (!(await db.indexExists("idx_nodetool_workflow_versions_save_type"))) {
         await db.execute(`
           CREATE INDEX IF NOT EXISTS idx_nodetool_workflow_versions_save_type
           ON nodetool_workflow_versions (workflow_id, save_type, created_at)
         `);
-      } catch {
-        // index may already exist
+      }
+      if (
+        !(await db.columnExists("nodetool_workflow_versions", "save_type")) ||
+        !(await db.columnExists(
+          "nodetool_workflow_versions",
+          "autosave_metadata"
+        )) ||
+        !(await db.indexExists("idx_nodetool_workflow_versions_save_type"))
+      ) {
+        throw new Error(
+          "Migration 20260104_000001 did not establish required autosave columns and index on nodetool_workflow_versions."
+        );
       }
     },
     async down(db) {
@@ -2166,19 +2182,28 @@ export const migrations: MigrationDef[] = [
     createsTables: [],
     modifiesTables: ["nodetool_assets"],
     async up(db) {
-      try {
+      if (!(await db.tableExists("nodetool_assets"))) {
+        throw new Error(
+          "Cannot apply 20260124_000000: table nodetool_assets does not exist."
+        );
+      }
+      if (!(await db.columnExists("nodetool_assets", "node_id"))) {
         await db.execute(
           "ALTER TABLE nodetool_assets ADD COLUMN node_id TEXT DEFAULT NULL"
         );
-      } catch {
-        // column may already exist
       }
-      try {
+      if (!(await db.columnExists("nodetool_assets", "job_id"))) {
         await db.execute(
           "ALTER TABLE nodetool_assets ADD COLUMN job_id TEXT DEFAULT NULL"
         );
-      } catch {
-        // column may already exist
+      }
+      if (
+        !(await db.columnExists("nodetool_assets", "node_id")) ||
+        !(await db.columnExists("nodetool_assets", "job_id"))
+      ) {
+        throw new Error(
+          "Migration 20260124_000000 did not establish node_id and job_id on nodetool_assets."
+        );
       }
     },
     async down(db) {
@@ -6348,18 +6373,214 @@ async function dropHistoricalChangeLog(db: MigrationDBAdapter): Promise<void> {
   await db.execute("DROP TABLE IF EXISTS change_log");
 }
 
-const WORKFLOW_VERSIONS_REQUIRED_COLUMNS = [
-  "id",
+interface SqliteTableInfoColumn {
+  name: string;
+  type: string;
+  notnull: number;
+  dfltValue: string | null;
+  pk: number;
+}
+
+const WORKFLOW_VERSIONS_COLUMN_TYPES: Readonly<Record<string, "TEXT" | "INTEGER">> =
+  {
+    id: "TEXT",
+    workflow_id: "TEXT",
+    user_id: "TEXT",
+    name: "TEXT",
+    description: "TEXT",
+    graph: "TEXT",
+    version: "INTEGER",
+    save_type: "TEXT",
+    autosave_metadata: "TEXT",
+    created_at: "TEXT"
+  };
+
+const WORKFLOW_VERSIONS_NOT_NULL_ALWAYS = [
   "workflow_id",
   "user_id",
-  "graph",
   "version",
-  "save_type",
   "created_at"
 ] as const;
 
-async function ensureWorkflowVersionIndexes(
+const WORKFLOW_VERSIONS_NULLABLE_ALWAYS = [
+  "name",
+  "description",
+  "autosave_metadata"
+] as const;
+
+function normalizeSqliteDefaultLiteral(value: string | null): string | null {
+  if (value === null) return null;
+  const trimmed = value.trim();
+  const singleQuoted = /^'(.*)'$/s.exec(trimmed);
+  return singleQuoted ? singleQuoted[1]! : trimmed;
+}
+
+type WorkflowVersionsSchemaVariant = "legacy" | "baseline";
+
+async function readWorkflowVersionsTableInfo(
+  db: MigrationDBAdapter,
+  tableName: "nodetool_workflow_versions" | "nodetool_workflow_versions__new"
+): Promise<SqliteTableInfoColumn[]> {
+  const rows = await db.fetchall(`PRAGMA table_info("${tableName}")`);
+  return rows.map((row) => ({
+    name: String(row.name),
+    type: String(row.type ?? "").trim().toUpperCase(),
+    notnull: Number(row.notnull ?? 0),
+    dfltValue:
+      row.dflt_value === null || row.dflt_value === undefined
+        ? null
+        : String(row.dflt_value),
+    pk: Number(row.pk ?? 0)
+  }));
+}
+
+async function validateWorkflowVersionsSchema(
+  db: MigrationDBAdapter,
+  tableName: "nodetool_workflow_versions" | "nodetool_workflow_versions__new"
+): Promise<{ columns: string[]; variant: WorkflowVersionsSchemaVariant }> {
+  const info = await readWorkflowVersionsTableInfo(db, tableName);
+  const byName = new Map(info.map((col) => [col.name, col]));
+  const expectedNames = Object.keys(WORKFLOW_VERSIONS_COLUMN_TYPES);
+
+  const missing = expectedNames.filter((name) => !byName.has(name));
+  if (missing.length > 0) {
+    throw new Error(
+      `Cannot migrate ${tableName}: missing required columns (${missing.join(", ")}).`
+    );
+  }
+  const unexpected = info
+    .map((col) => col.name)
+    .filter((name) => !(name in WORKFLOW_VERSIONS_COLUMN_TYPES));
+  if (unexpected.length > 0) {
+    throw new Error(
+      `Cannot migrate ${tableName}: unexpected columns (${unexpected.join(", ")}).`
+    );
+  }
+
+  const pkCols = info.filter((col) => col.pk > 0);
+  if (pkCols.length !== 1 || pkCols[0]!.name !== "id" || pkCols[0]!.pk !== 1) {
+    throw new Error(
+      `Cannot migrate ${tableName}: primary key must be single column (id).`
+    );
+  }
+
+  for (const [colName, expectedType] of Object.entries(
+    WORKFLOW_VERSIONS_COLUMN_TYPES
+  )) {
+    const col = byName.get(colName)!;
+    if (col.type !== expectedType) {
+      throw new Error(
+        `Cannot migrate ${tableName}: column ${colName} has type "${col.type}", expected "${expectedType}".`
+      );
+    }
+  }
+
+  for (const colName of WORKFLOW_VERSIONS_NOT_NULL_ALWAYS) {
+    if (byName.get(colName)!.notnull !== 1) {
+      throw new Error(
+        `Cannot migrate ${tableName}: column ${colName} must be NOT NULL.`
+      );
+    }
+  }
+
+  for (const colName of WORKFLOW_VERSIONS_NULLABLE_ALWAYS) {
+    if (byName.get(colName)!.notnull !== 0) {
+      throw new Error(
+        `Cannot migrate ${tableName}: column ${colName} must be nullable.`
+      );
+    }
+  }
+
+  const versionDefault = normalizeSqliteDefaultLiteral(
+    byName.get("version")!.dfltValue
+  );
+  if (versionDefault !== "1") {
+    throw new Error(
+      `Cannot migrate ${tableName}: column version must default to 1.`
+    );
+  }
+
+  const saveTypeDefault = normalizeSqliteDefaultLiteral(
+    byName.get("save_type")!.dfltValue
+  );
+  if (saveTypeDefault !== "manual") {
+    throw new Error(
+      `Cannot migrate ${tableName}: column save_type must default to 'manual'.`
+    );
+  }
+
+  const idCol = byName.get("id")!;
+  const graphCol = byName.get("graph")!;
+  const saveTypeCol = byName.get("save_type")!;
+  const nameCol = byName.get("name")!;
+  const descCol = byName.get("description")!;
+  const metaCol = byName.get("autosave_metadata")!;
+
+  const isBaselineVariant =
+    idCol.notnull === 1 &&
+    graphCol.notnull === 1 &&
+    saveTypeCol.notnull === 1 &&
+    nameCol.dfltValue === null &&
+    descCol.dfltValue === null &&
+    graphCol.dfltValue === null &&
+    metaCol.dfltValue === null;
+
+  const isLegacyVariant = saveTypeCol.notnull === 0;
+
+  if (!isBaselineVariant && !isLegacyVariant) {
+    throw new Error(
+      `Cannot migrate ${tableName}: table constraints do not match the legacy or baseline nodetool_workflow_versions schema.`
+    );
+  }
+
+  return {
+    columns: info.map((col) => col.name),
+    variant: isBaselineVariant ? "baseline" : "legacy"
+  };
+}
+
+async function hasNonBaselinedLegacyWorkflowVersionsMigration(
   db: MigrationDBAdapter
+): Promise<boolean> {
+  if (!(await db.tableExists("_nodetool_migrations"))) {
+    return false;
+  }
+  const row = await db.fetchone(
+    "SELECT baselined FROM _nodetool_migrations WHERE version = ?",
+    ["20260102_000000"]
+  );
+  return row !== null && Number(row.baselined) === 0;
+}
+
+async function hasUniqueWorkflowVersionIndex(
+  db: MigrationDBAdapter
+): Promise<boolean> {
+  const indexes = await db.fetchall(
+    'PRAGMA index_list("nodetool_workflow_versions")'
+  );
+  for (const idx of indexes) {
+    if (Number(idx.unique) !== 1) continue;
+    const idxName = String(idx.name);
+    const cols = await db.fetchall(
+      `PRAGMA index_info("${idxName.replace(/"/g, '""')}")`
+    );
+    const colNames = cols
+      .sort((a, b) => Number(a.seqno) - Number(b.seqno))
+      .map((c) => String(c.name));
+    if (
+      colNames.length === 2 &&
+      colNames[0] === "workflow_id" &&
+      colNames[1] === "version"
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+async function ensureWorkflowVersionIndexes(
+  db: MigrationDBAdapter,
+  options: { legacy: boolean }
 ): Promise<void> {
   const existingIndexes = await db.fetchall(
     "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name=? AND sql IS NOT NULL",
@@ -6373,9 +6594,52 @@ async function ensureWorkflowVersionIndexes(
     names.has(
       "idx_nodetool_workflow_versions_workflow_id_save_type_created_at"
     ) || names.has("idx_nodetool_workflow_versions_save_type");
-  const hasLegacyIndexName =
-    names.has("idx_nodetool_workflow_versions_workflow_id") ||
-    names.has("idx_nodetool_workflow_versions_save_type");
+
+  if (options.legacy) {
+    if (!(await hasUniqueWorkflowVersionIndex(db))) {
+      await db.execute(
+        'CREATE UNIQUE INDEX IF NOT EXISTS "idx_nodetool_workflow_versions_workflow_version" ON "nodetool_workflow_versions" ("workflow_id", "version")'
+      );
+    }
+    if (!hasWorkflowIdIndex) {
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS "idx_nodetool_workflow_versions_workflow_id" ON "nodetool_workflow_versions" ("workflow_id")'
+      );
+    }
+    if (!hasSaveTypeIndex) {
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS "idx_nodetool_workflow_versions_save_type" ON "nodetool_workflow_versions" ("workflow_id", "save_type", "created_at")'
+      );
+    }
+    if (
+      (await db.tableExists("_nodetool_migrations")) &&
+      (await db.fetchone(
+        "SELECT 1 FROM _nodetool_migrations WHERE version = ?",
+        [SQLITE_BASELINE_VERSION]
+      )) !== null
+    ) {
+      if (!names.has("idx_wv_workflow_id")) {
+        await db.execute(
+          'CREATE INDEX IF NOT EXISTS "idx_wv_workflow_id" ON "nodetool_workflow_versions" ("workflow_id")'
+        );
+      }
+      if (!names.has("idx_wv_user_id")) {
+        await db.execute(
+          'CREATE INDEX IF NOT EXISTS "idx_wv_user_id" ON "nodetool_workflow_versions" ("user_id")'
+        );
+      }
+      if (
+        !names.has(
+          "idx_nodetool_workflow_versions_workflow_id_save_type_created_at"
+        )
+      ) {
+        await db.execute(
+          'CREATE INDEX IF NOT EXISTS "idx_nodetool_workflow_versions_workflow_id_save_type_created_at" ON "nodetool_workflow_versions" ("workflow_id", "save_type", "created_at")'
+        );
+      }
+    }
+    return;
+  }
 
   if (!hasWorkflowIdIndex) {
     await db.execute(
@@ -6387,35 +6651,19 @@ async function ensureWorkflowVersionIndexes(
       'CREATE INDEX IF NOT EXISTS "idx_nodetool_workflow_versions_workflow_id_save_type_created_at" ON "nodetool_workflow_versions" ("workflow_id", "save_type", "created_at")'
     );
   }
-  if (!names.has("idx_wv_user_id") && !hasLegacyIndexName) {
+  if (!names.has("idx_wv_user_id")) {
     await db.execute(
       'CREATE INDEX IF NOT EXISTS "idx_wv_user_id" ON "nodetool_workflow_versions" ("user_id")'
     );
   }
 }
 
-async function assertWorkflowVersionsColumns(
-  db: MigrationDBAdapter,
-  tableName: string
-): Promise<string[]> {
-  const columns = await db.getColumns(tableName);
-  const columnSet = new Set(columns);
-  const missing = WORKFLOW_VERSIONS_REQUIRED_COLUMNS.filter(
-    (col) => !columnSet.has(col)
-  );
-  if (missing.length > 0) {
-    throw new Error(
-      `Cannot migrate ${tableName}: missing required columns (${missing.join(", ")})`
-    );
-  }
-  return columns;
-}
-
 /**
  * SQLite cannot drop a column constraint, so rebuild the table from its own
  * stored definition minus the CHECK, then restore its indexes. Inspects both
  * the main table and any surviving `__new` table from an interrupted rebuild
- * before deciding to return so a missing main table is recovered or rejected.
+ * before deciding to return so a missing main table is validated and recovered
+ * (including legacy `(workflow_id, version)` uniqueness) or rejected.
  */
 async function dropSqliteSaveTypeCheck(db: MigrationDBAdapter): Promise<void> {
   const table = "nodetool_workflow_versions";
@@ -6444,9 +6692,14 @@ async function dropSqliteSaveTypeCheck(db: MigrationDBAdapter): Promise<void> {
         `Cannot recover ${table}: replacement table ${tempTable} still carries the obsolete save_type CHECK constraint.`
       );
     }
-    await assertWorkflowVersionsColumns(db, tempTable);
+    const validated = await validateWorkflowVersionsSchema(db, tempTable);
+    if (validated.variant !== "legacy") {
+      throw new Error(
+        `Cannot recover ${table}: replacement table ${tempTable} does not match the rebuilt legacy schema.`
+      );
+    }
     await db.execute(`ALTER TABLE ${tempTable} RENAME TO ${table}`);
-    await ensureWorkflowVersionIndexes(db);
+    await ensureWorkflowVersionIndexes(db, { legacy: true });
     return;
   }
 
@@ -6457,8 +6710,11 @@ async function dropSqliteSaveTypeCheck(db: MigrationDBAdapter): Promise<void> {
         `Ambiguous ${table} migration state: ${table} has no save_type CHECK constraint, but ${tempTable} also exists.`
       );
     }
-    await assertWorkflowVersionsColumns(db, table);
-    await ensureWorkflowVersionIndexes(db);
+    const validated = await validateWorkflowVersionsSchema(db, table);
+    const legacy =
+      validated.variant === "legacy" ||
+      (await hasNonBaselinedLegacyWorkflowVersionsMigration(db));
+    await ensureWorkflowVersionIndexes(db, { legacy });
     return;
   }
 
@@ -6466,8 +6722,8 @@ async function dropSqliteSaveTypeCheck(db: MigrationDBAdapter): Promise<void> {
     "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name=? AND sql IS NOT NULL",
     [table]
   );
-  const rawColumns = await assertWorkflowVersionsColumns(db, table);
-  const columns = rawColumns.map((name) => `"${name}"`).join(", ");
+  const validated = await validateWorkflowVersionsSchema(db, table);
+  const columns = validated.columns.map((name) => `"${name}"`).join(", ");
   const rebuilt = definition
     .replace(check, "")
     .replace(
@@ -6493,7 +6749,6 @@ async function dropSqliteSaveTypeCheck(db: MigrationDBAdapter): Promise<void> {
     );
     await db.execute(sql);
   }
-  await ensureWorkflowVersionIndexes(db);
 }
 
 /**

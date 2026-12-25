@@ -455,6 +455,10 @@ struct GraphRunner::Impl final : detail::LiveRunnerHost {
   // Guarded by `mutex`.
   std::deque<std::function<void(js::Engine*, Guest*)>> priorityWork;
   std::atomic<bool> priorityWorkPending{false};
+  // Test-only synchronization hook invoked on the worker thread at entry to
+  // dispatchOnePriorityTask(), strictly after Loop::run()'s final cancellation
+  // check and before dequeuing priorityWork. Guarded by `mutex`.
+  std::function<void()> beforePriorityDispatchHook;
   std::atomic<size_t> activeLiveSessions{0};
   std::atomic<uint64_t> nextLiveSessionId{1};
   struct RetiredThread {
@@ -745,6 +749,12 @@ void GraphRunner::Impl::load(bool asSpare) {
 }
 
 void GraphRunner::Impl::dispatchOnePriorityTask() {
+  std::function<void()> hook;
+  {
+    std::lock_guard lock(mutex);
+    hook = beforePriorityDispatchHook;
+  }
+  if (hook) hook();
   std::function<void(js::Engine*, Guest*)> task;
   bool stoppedBeforeStart = false;
   {
@@ -1608,6 +1618,17 @@ struct GraphRunnerAccess {
                                    std::function<void(js::Engine*, Guest*)> fn) {
     return runner.impl_->scheduleWorkerTask(std::move(fn));
   }
+
+  static void setBeforePriorityDispatchHook(GraphRunner& runner,
+                                            std::function<void()> hook) {
+    std::lock_guard lock(runner.impl_->mutex);
+    runner.impl_->beforePriorityDispatchHook = std::move(hook);
+  }
+
+  static bool isStopping(const GraphRunner& runner) {
+    std::lock_guard lock(runner.impl_->mutex);
+    return runner.impl_->stopping;
+  }
 };
 
 void stopAndDrain(GraphRunner& runner) {
@@ -1633,6 +1654,15 @@ void stopAndDrain(GraphRunner& runner) {
 bool schedulePriorityTaskForTest(GraphRunner& runner,
                                  std::function<void(js::Engine*, Guest*)> fn) {
   return GraphRunnerAccess::schedulePriorityTask(runner, std::move(fn));
+}
+
+void setBeforePriorityDispatchHookForTest(GraphRunner& runner,
+                                          std::function<void()> hook) {
+  GraphRunnerAccess::setBeforePriorityDispatchHook(runner, std::move(hook));
+}
+
+bool isStoppingForTest(const GraphRunner& runner) {
+  return GraphRunnerAccess::isStopping(runner);
 }
 }  // namespace detail
 

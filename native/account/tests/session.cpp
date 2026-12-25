@@ -931,6 +931,8 @@ void signOutAndEndPendingStopPromptlyWhenLocked(TestContext& t) {
 // SignInFlow::cancel() interrupts an in-flight token code exchange promptly.
 void signInFlowCancelAbortsExchangeCode(TestContext& t) {
 #ifndef _WIN32
+  // Thread affinity: thread-safe; `enteredMutex` guards `entered` and signals
+  // `enteredCv`.
   class BlockingExchangeEndpoint final : public TokenEndpoint {
   public:
     TokenResult exchangeCode(const CodeExchange&) override { return {}; }
@@ -1000,7 +1002,7 @@ void signInFlowCancelAbortsExchangeCode(TestContext& t) {
 void signInCancelAfterExchangeCleansUpServerSession(TestContext& t) {
 #ifndef _WIN32
   // Thread affinity: thread-safe; delegates to FakeTokenServer and signals
-  // `exchangedCv` under `exchangedMutex`.
+  // `cv` under `mutex`, which guards `exchanged`.
   class NotifyingEndpoint final : public TokenEndpoint {
   public:
     explicit NotifyingEndpoint(FakeTokenServer& inner) : inner_(inner) {}
@@ -1191,6 +1193,298 @@ void signInCancelDuringIndexUpsertSignsOutLocally(TestContext& t) {
 #endif
 }
 
+// ASTRA-R4-OTH-8: pending revocation persistence must never modify the shared
+// SessionRecord without account.lock, must survive concurrent account updates
+// via the independent per-handle spool without writing secrets to disk, and
+// SignInFlow::finish() must propagate failure if neither revocation nor
+// durable persistence succeeds.
+void pendingRevocationSpoolsWithoutLockAndPropagatesFailure(TestContext& t) {
+  // 1. Concurrent account.lock holder publishes a signed-in record while a
+  // cancelled sign-in persists its revocation handle without the lock.
+  {
+    Computer pc;
+    pc.server.addCode("c-cancelled", "u1", "Ada");
+    pc.server.addCode("c-winner", "u1", "Ada");
+    const TokenResult cancelledTok =
+        pc.server.exchangeCode({"c-cancelled", "v", "http://127.0.0.1/callback", kServer});
+    const TokenResult winnerTok = pc.server.exchangeCode({"c-winner", "v", "http://127.0.0.1/callback", kServer});
+
+    const auto dir = accountDir(pc.data.path(), kServer, "u1");
+    auto heldLock = AccountLock::acquire(dir / "account.lock", std::chrono::seconds(2));
+    CHECK(heldLock.has_value());
+
+    // Fails to acquire account.lock within 30ms -> persists to independent
+    // per-handle spool instead of racing on SessionRecord.
+    CHECK(recordPendingRevocationHandle(pc.keychain, pc.options("u1"), cancelledTok.tokens,
+                                        std::chrono::milliseconds(30)));
+    // Shared SessionRecord was untouched and no secret landed on disk (SR1).
+    CHECK(!readSessionRecord(pc.keychain, keychainAccount(kServer, "u1")).has_value());
+    const std::string files = allFiles(pc.data.path());
+    CHECK(files.find(cancelledTok.tokens.revocationHandle) == std::string::npos);
+
+    // Concurrent winner publishes its signed-in record while holding the lock.
+    SessionRecord winnerRec;
+    winnerRec.state = SessionState::SignedIn;
+    winnerRec.generation = 1;
+    winnerRec.refreshToken = winnerTok.tokens.refreshToken;
+    winnerRec.accessToken = winnerTok.tokens.accessToken;
+    winnerRec.accessExpiresAtMs = pc.clock.now() + winnerTok.tokens.expiresInSeconds * 1000;
+    winnerRec.revocationHandle = winnerTok.tokens.revocationHandle;
+    winnerRec.sessionId = winnerTok.tokens.sessionId;
+    winnerRec.userId = "u1";
+    winnerRec.displayName = "Ada";
+    CHECK(writeSessionRecord(pc.keychain, keychainAccount(kServer, "u1"), winnerRec));
+    CHECK(writeGenerationFile(dir / "session.gen", {1, SessionState::SignedIn}));
+    heldLock.reset();
+
+    // Winner remains SignedIn and status() immediately observes pending work.
+    AccountSession session(pc.keychain, pc.server, pc.options("u1"));
+    const AccountSession::Status st = session.status();
+    CHECK(st.state == SessionState::SignedIn);
+    CHECK(st.serverEndPending);
+    CHECK(session.credentialForRequest().accessToken == winnerTok.tokens.accessToken);
+
+    // endPendingSessions() merges the spooled handle under account.lock, ends
+    // grant 1 on the server, and leaves grant 2 (the winner) active.
+    CHECK(session.endPendingSessions() == ServerEnd::Ended);
+    CHECK(!pc.server.grantActive(1));
+    CHECK(pc.server.grantActive(2));
+    CHECK(session.status().state == SessionState::SignedIn);
+    CHECK(!session.status().serverEndPending);
+  }
+
+  // 2. When offline and the SecretStore refuses writes (so neither server
+  // revocation nor durable persistence succeeds), SignInFlow::finish() must
+  // return SignInStatus::Failed instead of silently returning TimedOut.
+#ifndef _WIN32
+  {
+    Computer pc;
+    pc.server.addCode("c-fail-cleanup", "u1", "Ada");
+    RefusingStore refusing(pc.keychain);
+    refusing.refuse = true;
+    auto opts = pc.options("u1");
+    opts.lockTimeout = std::chrono::milliseconds(50);
+
+    SignInFlow flow(refusing, pc.server, opts);
+    const auto url = flow.begin("desktop", "Box");
+    CHECK(url.has_value());
+    if (!url) {
+      return;
+    }
+    const std::string state = queryValue(*url, "state");
+    const std::string redirect = queryValue(*url, "redirect_uri");
+    const uint16_t port = static_cast<uint16_t>(std::stoi(redirect.substr(17, redirect.find('/', 17) - 17)));
+
+    std::stop_source shutdownStop;
+    (void)shutdownStop.request_stop();
+    std::thread browser([&] { browserCallback(port, "/callback?code=c-fail-cleanup&state=" + urlEncode(state)); });
+    const SignInResult result = flow.finish(std::chrono::seconds(5), shutdownStop.get_token());
+    browser.join();
+    CHECK(result.status == SignInStatus::Failed);
+    CHECK(!result.message.empty());
+  }
+#endif
+}
+
+// ASTRA-R4-OTH-9: cancelling an older sign-in must verify persisted session
+// identity under account.lock so it never signs out a newer successful session
+// and never runs lockless local sign-out when account.lock cannot be acquired.
+void cancelledOlderSignInDoesNotSignOutNewerSession(TestContext& t) {
+  // 1. Sign-in A persists, then Sign-in B persists a newer session for the
+  // same user before A runs compensation: B stays signed in locally and active
+  // on the server, while A's grant is revoked independently.
+  {
+    Computer pc;
+    pc.server.addCode("c-a", "u1", "Ada");
+    pc.server.addCode("c-b", "u1", "Ada");
+    const TokenResult tokA = pc.server.exchangeCode({"c-a", "v", "http://127.0.0.1/callback", kServer});
+    const TokenResult tokB = pc.server.exchangeCode({"c-b", "v", "http://127.0.0.1/callback", kServer});
+
+    const RecordSignInResult resA = recordSignInDetailed(pc.keychain, pc.options("u1"), tokA.tokens);
+    CHECK(resA.status == RecordSignInStatus::Recorded && resA.persisted.has_value());
+    const RecordSignInResult resB = recordSignInDetailed(pc.keychain, pc.options("u1"), tokB.tokens);
+    CHECK(resB.status == RecordSignInStatus::Recorded && resB.persisted.has_value());
+    if (!resA.persisted) {
+      return;
+    }
+
+    const CompensationOutcome comp =
+        compensateSignIn(pc.keychain, pc.server, pc.options("u1"), *resA.persisted, std::chrono::milliseconds(500));
+    CHECK(comp == CompensationOutcome::Completed);
+
+    // B's local session and server grant remain untouched and active.
+    CHECK(pc.record("u1").state == SessionState::SignedIn);
+    CHECK(pc.record("u1").sessionId == tokB.tokens.sessionId);
+    CHECK(pc.record("u1").accessToken == tokB.tokens.accessToken);
+    CHECK(readGenerationFile(accountDir(pc.data.path(), kServer, "u1") / "signout.gen").generation == 0);
+    AccountSession app(pc.keychain, pc.server, pc.options("u1"));
+    CHECK(app.credentialForRequest().status == CredentialStatus::Ready);
+    CHECK(app.credentialForRequest().accessToken == tokB.tokens.accessToken);
+    CHECK(!pc.server.grantActive(1));
+    CHECK(pc.server.grantActive(2));
+  }
+
+  // 2. When account.lock is held, compensateSignIn() must NOT write
+  // signout.gen or touch the shared record; it revokes A's handle and reports
+  // Failed so local state is never corrupted without the lock.
+  {
+    Computer pc;
+    pc.server.addCode("c-locked", "u1", "Ada");
+    const TokenResult tok = pc.server.exchangeCode({"c-locked", "v", "http://127.0.0.1/callback", kServer});
+    const RecordSignInResult res = recordSignInDetailed(pc.keychain, pc.options("u1"), tok.tokens);
+    CHECK(res.status == RecordSignInStatus::Recorded && res.persisted.has_value());
+    if (!res.persisted) {
+      return;
+    }
+
+    const auto dir = accountDir(pc.data.path(), kServer, "u1");
+    auto heldLock = AccountLock::acquire(dir / "account.lock", std::chrono::seconds(2));
+    CHECK(heldLock.has_value());
+    const CompensationOutcome comp =
+        compensateSignIn(pc.keychain, pc.server, pc.options("u1"), *res.persisted, std::chrono::milliseconds(40));
+    CHECK(comp == CompensationOutcome::Failed);
+    CHECK(readGenerationFile(dir / "signout.gen").generation == 0);
+    CHECK(!pc.server.grantActive(1));
+  }
+
+  // 3. End-to-end SignInFlow::finish(): Sign-in A persists gen 1 and blocks on
+  // accounts.lock, Sign-in B persists gen 2 for the same user, then Sign-in A
+  // is cancelled. Sign-in B stays signed in and A's grant is revoked.
+#ifndef _WIN32
+  {
+    Computer pc;
+    pc.server.addCode("c-flow-a", "u1", "Ada");
+    pc.server.addCode("c-flow-b", "u1", "Ada");
+    auto heldAccountsLock = AccountLock::acquire(pc.data.path() / "accounts.lock", std::chrono::seconds(2));
+    CHECK(heldAccountsLock.has_value());
+
+    auto opts = pc.options("u1");
+    opts.lockTimeout = std::chrono::seconds(10);
+    SignInFlow flowA(pc.keychain, pc.server, opts);
+    const auto url = flowA.begin("desktop", "Box");
+    CHECK(url.has_value());
+    if (!url) {
+      return;
+    }
+    const std::string state = queryValue(*url, "state");
+    const std::string redirect = queryValue(*url, "redirect_uri");
+    const uint16_t port = static_cast<uint16_t>(std::stoi(redirect.substr(17, redirect.find('/', 17) - 17)));
+
+    std::string tokenB;
+    std::thread browser([&] { browserCallback(port, "/callback?code=c-flow-a&state=" + urlEncode(state)); });
+    std::thread racer([&] {
+      const auto genPath = pc.genPath("u1");
+      for (int i = 0; i < 300; ++i) {
+        if (readGenerationFile(genPath).state == SessionState::SignedIn) {
+          break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      }
+      // Sign-in B persists directly to accountDir (with a short lock timeout
+      // so it does not block on accounts.lock).
+      auto optsB = pc.options("u1");
+      optsB.lockTimeout = std::chrono::milliseconds(50);
+      const TokenResult tokB = pc.server.exchangeCode({"c-flow-b", "v", "http://127.0.0.1/callback", kServer});
+      tokenB = tokB.tokens.accessToken;
+      (void)recordSignInDetailed(pc.keychain, optsB, tokB.tokens);
+      flowA.cancel();
+    });
+    const SignInResult resA = flowA.finish(std::chrono::seconds(10));
+    browser.join();
+    racer.join();
+    heldAccountsLock.reset();
+
+    CHECK(resA.status == SignInStatus::TimedOut);
+    CHECK(pc.record("u1").state == SessionState::SignedIn);
+    CHECK(pc.record("u1").accessToken == tokenB);
+    CHECK(readGenerationFile(accountDir(pc.data.path(), kServer, "u1") / "signout.gen").generation == 0);
+    CHECK(!pc.server.grantActive(1));
+    CHECK(pc.server.grantActive(2));
+  }
+#endif
+}
+
+// ASTRA-R4-OTH-10: a session.gen write failure after SecretStore write must
+// immediately roll back the record under account.lock so the failed sign-in is
+// never left locally active, while preserving its revocation handle for cleanup.
+void generationWriteFailureRollsBackFailedSignIn(TestContext& t) {
+  // 1. No prior session: block session.gen with a non-empty directory so
+  // atomic rename over session.gen fails deterministically.
+  {
+    Computer pc;
+    pc.server.addCode("c-genfail", "u1", "Ada");
+    const TokenResult tok = pc.server.exchangeCode({"c-genfail", "v", "http://127.0.0.1/callback", kServer});
+    const auto genPath = pc.genPath("u1");
+    std::filesystem::create_directories(genPath);
+    {
+      std::ofstream blocker(genPath / "keep", std::ios::binary);
+      blocker << "block-rename";
+    }
+
+    const RecordSignInResult res = recordSignInDetailed(pc.keychain, pc.options("u1"), tok.tokens);
+    CHECK(res.status == RecordSignInStatus::GenerationWriteFailedRolledBack);
+
+    // The rolled-back record is SignedOut with no access/refresh tokens and
+    // its revocation handle preserved as pending.
+    const SessionRecord rec = pc.record("u1");
+    CHECK(rec.state == SessionState::SignedOut);
+    CHECK(rec.accessToken.empty());
+    CHECK(rec.refreshToken.empty());
+    CHECK(rec.handlePending);
+    CHECK(rec.revocationHandle == tok.tokens.revocationHandle);
+
+    AccountSession app(pc.keychain, pc.server, pc.options("u1"));
+    CHECK(app.status().state == SessionState::SignedOut);
+    CHECK(app.status().serverEndPending);
+    CHECK(app.credentialForRequest().status == CredentialStatus::SignedOut);
+
+    // Once session.gen is writable again, repairLocked() / endPendingSessions()
+    // must keep it SignedOut and end the server grant.
+    std::filesystem::remove_all(genPath);
+    CHECK(app.endPendingSessions() == ServerEnd::Ended);
+    CHECK(app.status().state == SessionState::SignedOut);
+    CHECK(!app.status().serverEndPending);
+    CHECK(!pc.server.grantActive(1));
+  }
+
+  // 2. Prior active session exists: a replacement sign-in whose session.gen
+  // write fails restores the prior active session and queues the failed
+  // attempt's revocation handle in earlierPendingHandles.
+  {
+    Computer pc;
+    pc.signIn("u1");
+    const SessionRecord prior = pc.record("u1");
+    CHECK(prior.state == SessionState::SignedIn);
+
+    const auto genPath = pc.genPath("u1");
+    std::filesystem::remove(genPath);
+    std::filesystem::create_directories(genPath);
+    {
+      std::ofstream blocker(genPath / "keep", std::ios::binary);
+      blocker << "block-rename";
+    }
+
+    pc.server.addCode("c-genfail-2", "u1", "Ada");
+    const TokenResult tok2 = pc.server.exchangeCode({"c-genfail-2", "v", "http://127.0.0.1/callback", kServer});
+    const RecordSignInResult res = recordSignInDetailed(pc.keychain, pc.options("u1"), tok2.tokens);
+    CHECK(res.status == RecordSignInStatus::GenerationWriteFailedRolledBack);
+
+    const SessionRecord after = pc.record("u1");
+    CHECK(after.state == SessionState::SignedIn);
+    CHECK(after.accessToken == prior.accessToken);
+    CHECK(after.revocationHandle == prior.revocationHandle);
+    const auto pending = after.pendingHandles();
+    CHECK(std::find(pending.begin(), pending.end(), tok2.tokens.revocationHandle) != pending.end());
+
+    std::filesystem::remove_all(genPath);
+    AccountSession app(pc.keychain, pc.server, pc.options("u1"));
+    CHECK(app.endPendingSessions() == ServerEnd::Ended);
+    CHECK(pc.server.grantActive(1));
+    CHECK(!pc.server.grantActive(2));
+    CHECK(app.credentialForRequest().accessToken == prior.accessToken);
+  }
+}
+
 } // namespace
 
 int main() {
@@ -1220,5 +1514,9 @@ int main() {
       {"signInFlowCancelAbortsExchangeCode", signInFlowCancelAbortsExchangeCode},
       {"signInCancelAfterExchangeCleansUpServerSession", signInCancelAfterExchangeCleansUpServerSession},
       {"signInCancelDuringIndexUpsertSignsOutLocally", signInCancelDuringIndexUpsertSignsOutLocally},
+      {"pendingRevocationSpoolsWithoutLockAndPropagatesFailure",
+       pendingRevocationSpoolsWithoutLockAndPropagatesFailure},
+      {"cancelledOlderSignInDoesNotSignOutNewerSession", cancelledOlderSignInDoesNotSignOutNewerSession},
+      {"generationWriteFailureRollsBackFailedSignIn", generationWriteFailureRollsBackFailedSignIn},
   });
 }

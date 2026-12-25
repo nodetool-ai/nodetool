@@ -25,6 +25,7 @@
 #else
 #include <fcntl.h>
 #include <sys/file.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -168,7 +169,7 @@ void sweepStaleTempFiles(const std::filesystem::path& targetPath, int64_t selfPi
     if (!pid || !isHexToken(nonce)) {
       continue;
     }
-    if (*pid == selfPid || processStartTime(*pid).has_value()) {
+    if (*pid == selfPid || probeProcessIdentity(*pid).status != ProcessIdentityStatus::ConfirmedDead) {
       continue;
     }
     std::error_code removeEc;
@@ -415,38 +416,115 @@ bool writeFileAtomically(const std::filesystem::path& path, std::string_view byt
 #endif
 }
 
-std::optional<std::string> readWholeFile(const std::filesystem::path& path, size_t maxBytes) {
-  std::error_code ec;
-  const uintmax_t knownSize = std::filesystem::file_size(path, ec);
-  if (!ec && knownSize > maxBytes) {
-    return std::nullopt;
+FileReadResult readWholeFileResult(const std::filesystem::path& path, size_t maxBytes) {
+#ifdef _WIN32
+  HANDLE file = CreateFileW(path.wstring().c_str(), GENERIC_READ,
+                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                            FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (file == INVALID_HANDLE_VALUE) {
+    const DWORD err = GetLastError();
+    if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) {
+      return {FileReadStatus::NotFound, {}};
+    }
+    return {FileReadStatus::Error, {}};
   }
-  std::ifstream in(path, std::ios::binary);
-  if (!in) {
-    return std::nullopt;
+  // Thread affinity: stack-scoped RAII closer on the calling thread.
+  struct FileCloser {
+    HANDLE handle;
+    explicit FileCloser(HANDLE h) : handle(h) {}
+    ~FileCloser() { CloseHandle(handle); }
+    FileCloser(const FileCloser&) = delete;
+    FileCloser& operator=(const FileCloser&) = delete;
+  } closer{file};
+  LARGE_INTEGER knownSize{};
+  if (GetFileSizeEx(file, &knownSize) && knownSize.QuadPart > 0 &&
+      static_cast<uint64_t>(knownSize.QuadPart) > maxBytes) {
+    return {FileReadStatus::TooLarge, {}};
   }
   std::string out;
-  if (!ec && knownSize > 0) {
-    out.reserve(static_cast<size_t>(knownSize));
+  if (knownSize.QuadPart > 0) {
+    out.reserve(static_cast<size_t>(knownSize.QuadPart));
   }
   std::array<char, size_t{16} * 1024> chunk{};
-  while (in) {
+  for (;;) {
     const size_t remaining = maxBytes - out.size();
-    const size_t toRead = std::min(chunk.size(), remaining + 1);
-    in.read(chunk.data(), static_cast<std::streamsize>(toRead));
-    const std::streamsize got = in.gcount();
-    if (got <= 0) {
+    const DWORD toRead = static_cast<DWORD>(std::min(chunk.size(), remaining + 1));
+    DWORD got = 0;
+    if (!ReadFile(file, chunk.data(), toRead, &got, nullptr)) {
+      return {FileReadStatus::Error, {}};
+    }
+    if (got == 0) {
       break;
     }
     if (static_cast<size_t>(got) > remaining) {
-      return std::nullopt;
+      return {FileReadStatus::TooLarge, {}};
     }
     out.append(chunk.data(), static_cast<size_t>(got));
   }
-  if (in.bad()) {
+  return {FileReadStatus::Ok, std::move(out)};
+#else
+  int fd = -1;
+  for (;;) {
+    fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd >= 0) {
+      break;
+    }
+    if (errno == EINTR) {
+      continue;
+    }
+    if (errno == ENOENT || errno == ENOTDIR) {
+      return {FileReadStatus::NotFound, {}};
+    }
+    return {FileReadStatus::Error, {}};
+  }
+  // Thread affinity: stack-scoped RAII closer on the calling thread.
+  struct FdCloser {
+    int fd;
+    explicit FdCloser(int f) : fd(f) {}
+    ~FdCloser() { ::close(fd); }
+    FdCloser(const FdCloser&) = delete;
+    FdCloser& operator=(const FdCloser&) = delete;
+  } closer{fd};
+  struct stat st{};
+  if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+    return {FileReadStatus::Error, {}};
+  }
+  if (st.st_size > 0 && static_cast<uint64_t>(st.st_size) > maxBytes) {
+    return {FileReadStatus::TooLarge, {}};
+  }
+  std::string out;
+  if (st.st_size > 0) {
+    out.reserve(static_cast<size_t>(st.st_size));
+  }
+  std::array<char, size_t{16} * 1024> chunk{};
+  for (;;) {
+    const size_t remaining = maxBytes - out.size();
+    const size_t toRead = std::min(chunk.size(), remaining + 1);
+    const ssize_t got = ::read(fd, chunk.data(), toRead);
+    if (got < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
+      return {FileReadStatus::Error, {}};
+    }
+    if (got == 0) {
+      break;
+    }
+    if (static_cast<size_t>(got) > remaining) {
+      return {FileReadStatus::TooLarge, {}};
+    }
+    out.append(chunk.data(), static_cast<size_t>(got));
+  }
+  return {FileReadStatus::Ok, std::move(out)};
+#endif
+}
+
+std::optional<std::string> readWholeFile(const std::filesystem::path& path, size_t maxBytes) {
+  FileReadResult result = readWholeFileResult(path, maxBytes);
+  if (result.status != FileReadStatus::Ok) {
     return std::nullopt;
   }
-  return out;
+  return std::move(result.content);
 }
 
 GenerationStamp readGenerationFile(const std::filesystem::path& path) {

@@ -1,6 +1,9 @@
 // A minimal VST3 instrument for vst_host_test: one sine voice per note and a
 // level parameter that its state saves, so the test needs no third-party plug-in.
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <algorithm>
+#include <array>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -30,6 +33,32 @@ public:
             const pid_t child = ::fork();
             if (child == 0) {
                 ::execl("/bin/sleep", "sleep", secs.c_str(), static_cast<char*>(nullptr));
+                ::_exit(0);
+            }
+            if (child > 0) {
+                const auto pidFile = juce::SystemStats::getEnvironmentVariable("NT_TONE_SCAN_SPAWN_PID_FILE", {});
+                if (pidFile.isNotEmpty()) {
+                    juce::File(pidFile).replaceWithText(juce::String(static_cast<juce::int64>(child)) + "\n");
+                }
+            }
+        }
+        const int spawnFloodSec = juce::SystemStats::getEnvironmentVariable("NT_TONE_SCAN_SPAWN_FLOOD_SEC", "0").getIntValue();
+        if (spawnFloodSec > 0) {
+            // Test-only hook for continuous scanner stdout regression (ASTRA-R4-OTH-21):
+            // spawns a descendant that continuously floods stdout until killed or alarm expires.
+            const unsigned alarmSec = static_cast<unsigned>(std::clamp(spawnFloodSec, 1, 60));
+            const pid_t child = ::fork();
+            if (child == 0) {
+                ::alarm(alarmSec);
+                std::array<char, 4096> noise{};
+                noise.fill('X');
+                for (;;) {
+                    const ssize_t w = ::write(STDOUT_FILENO, noise.data(), noise.size());
+                    if (w <= 0) {
+                        if (w < 0 && errno == EINTR) continue;
+                        break;
+                    }
+                }
                 ::_exit(0);
             }
             if (child > 0) {

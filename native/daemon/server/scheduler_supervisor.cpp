@@ -100,6 +100,39 @@ constexpr std::array<int, 6> kBackoffMs{100, 200, 500, 1000, 2000, 5000};
 constexpr std::size_t kMaxStdinBufBytes = std::size_t{16} * 1024 * 1024;
 constexpr std::size_t kMaxStdoutBufBytes = std::size_t{16} * 1024 * 1024;
 
+#if !defined(_WIN32)
+bool setFdFlagsChecked(int fd, int getCmd, int setCmd, int flag) noexcept {
+    if (fd < 0) return false;
+    int flags = -1;
+    do {
+        flags = ::fcntl(fd, getCmd, 0);
+    } while (flags < 0 && errno == EINTR);
+    if (flags < 0) return false;
+    const int desired = static_cast<int>(static_cast<unsigned int>(flags) | static_cast<unsigned int>(flag));
+    if (desired != flags) {
+        int rc = -1;
+        do {
+            rc = ::fcntl(fd, setCmd, desired);
+        } while (rc < 0 && errno == EINTR);
+        if (rc < 0) return false;
+    }
+    int verified = -1;
+    do {
+        verified = ::fcntl(fd, getCmd, 0);
+    } while (verified < 0 && errno == EINTR);
+    return verified >= 0 &&
+           (static_cast<unsigned int>(verified) & static_cast<unsigned int>(flag)) == static_cast<unsigned int>(flag);
+}
+
+bool setNonBlockingChecked(int fd) noexcept {
+    return setFdFlagsChecked(fd, F_GETFL, F_SETFL, O_NONBLOCK);
+}
+
+bool setCloexecChecked(int fd) noexcept {
+    return setFdFlagsChecked(fd, F_GETFD, F_SETFD, FD_CLOEXEC);
+}
+#endif
+
 #if defined(_WIN32)
 std::wstring quoteWindowsArg(const std::wstring& arg) {
     if (!arg.empty() && arg.find_first_of(L" \t\n\v\"") == std::wstring::npos) {
@@ -170,6 +203,7 @@ struct SchedulerSupervisor::Impl {
     bool stopping = false;
     bool threadJoining = false;
     bool threadJoined = false;
+    std::thread::id threadId{}; // guarded by mutex (ASTRA-R4-CORE-6)
     Clock::time_point shutdownDeadline{};
 
     std::atomic<bool> activeWork{false};
@@ -262,7 +296,12 @@ struct SchedulerSupervisor::Impl {
 #if !defined(_WIN32)
         if (wakePipe[0] < 0) return;
         std::array<char, 64> buf{};
-        while (::read(wakePipe[0], buf.data(), buf.size()) > 0) {}
+        for (;;) {
+            const ssize_t r = ::read(wakePipe[0], buf.data(), buf.size());
+            if (r > 0) continue;
+            if (r < 0 && errno == EINTR) continue;
+            break;
+        }
 #else
         if (wakeEvent != nullptr) {
             (void)ResetEvent(wakeEvent);
@@ -604,10 +643,16 @@ struct SchedulerSupervisor::Impl {
             scheduleBackoff(consumeFailureRetryIntent(false));
             return false;
         }
-        (void)::fcntl(inPipe[0], F_SETFD, FD_CLOEXEC);
-        (void)::fcntl(inPipe[1], F_SETFD, FD_CLOEXEC);
-        (void)::fcntl(outPipe[0], F_SETFD, FD_CLOEXEC);
-        (void)::fcntl(outPipe[1], F_SETFD, FD_CLOEXEC);
+        if (!setCloexecChecked(inPipe[0]) || !setCloexecChecked(inPipe[1]) ||
+            !setCloexecChecked(outPipe[0]) || !setCloexecChecked(outPipe[1])) {
+            ::close(inPipe[0]);
+            ::close(inPipe[1]);
+            ::close(outPipe[0]);
+            ::close(outPipe[1]);
+            settleAllPending(WireError::make(ErrorCode::Internal, "failed to configure scheduler control pipes"));
+            scheduleBackoff(consumeFailureRetryIntent(false));
+            return false;
+        }
 
         // Prepare everything before fork so the child only calls async-signal-safe functions
         // and never inherits writer.lock, SQLite handles, listener sockets, or status channels.
@@ -641,9 +686,28 @@ struct SchedulerSupervisor::Impl {
         (void)::setpgid(pid, pid);
         ::close(inPipe[0]);
         ::close(outPipe[1]);
-        // W2-3: both control pipes are non-blocking so stdin writes never deadlock with stdout reads.
-        (void)::fcntl(inPipe[1], F_SETFL, O_NONBLOCK);
-        (void)::fcntl(outPipe[0], F_SETFL, O_NONBLOCK);
+        // W2-3 & ASTRA-R4-CORE-12: verify nonblocking setup on both control pipes so drain/write
+        // loops can never block on a still-blocking descriptor.
+        if (!setNonBlockingChecked(inPipe[1]) || !setNonBlockingChecked(outPipe[0])) {
+            ::close(inPipe[1]);
+            ::close(outPipe[0]);
+            if (::kill(-pid, SIGTERM) != 0) (void)::kill(pid, SIGTERM);
+            int status = 0;
+            const auto killAt = Clock::now() + std::chrono::milliseconds(500);
+            for (;;) {
+                const pid_t r = ::waitpid(pid, &status, WNOHANG);
+                if (r == pid || (r < 0 && errno != EINTR)) break;
+                if (Clock::now() >= killAt) {
+                    if (::kill(-pid, SIGKILL) != 0) (void)::kill(pid, SIGKILL);
+                    (void)::waitpid(pid, &status, 0);
+                    break;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+            settleAllPending(WireError::make(ErrorCode::Internal, "failed to configure nonblocking scheduler control pipes"));
+            scheduleBackoff(consumeFailureRetryIntent(false));
+            return false;
+        }
         childPid = pid;
         childStdinFd = inPipe[1];
         childStdoutFd = outPipe[0];
@@ -872,7 +936,10 @@ struct SchedulerSupervisor::Impl {
             childProcess = nullptr;
         }
 #endif
-        const bool wasClean = childCleanExit || exitedZero;
+        // ASTRA-R4-CORE-5: an active child that exits without sending `idle_exit` is unexpected
+        // even if its exit status happens to be 0; preserve restart intent rather than clearing it.
+        const bool wasClean =
+            childCleanExit || (exitedZero && !wantRunning && !activeWork.load(std::memory_order_relaxed));
         const auto livedFor = Clock::now() - childStartedAt;
         childRunning = false;
         childReady = false;
@@ -1087,6 +1154,10 @@ struct SchedulerSupervisor::Impl {
     }
 
     void loop() {
+        {
+            const std::lock_guard lock(mutex);
+            threadId = std::this_thread::get_id();
+        }
         for (;;) {
             bool doStop = false;
             Clock::time_point stopDeadline{};
@@ -1370,17 +1441,22 @@ Result<std::unique_ptr<SchedulerSupervisor>> SchedulerSupervisor::create(Options
     if (::pipe(impl->wakePipe) != 0) {
         return Error{Errc::Internal, "failed to create scheduler supervisor wake pipe", {}};
     }
-    (void)::fcntl(impl->wakePipe[0], F_SETFL, O_NONBLOCK);
-    (void)::fcntl(impl->wakePipe[1], F_SETFL, O_NONBLOCK);
-    (void)::fcntl(impl->wakePipe[0], F_SETFD, FD_CLOEXEC);
-    (void)::fcntl(impl->wakePipe[1], F_SETFD, FD_CLOEXEC);
+    if (!setNonBlockingChecked(impl->wakePipe[0]) || !setNonBlockingChecked(impl->wakePipe[1]) ||
+        !setCloexecChecked(impl->wakePipe[0]) || !setCloexecChecked(impl->wakePipe[1])) {
+        impl->closeWakeLocked();
+        return Error{Errc::Internal, "failed to configure scheduler supervisor wake pipe", {}};
+    }
 #else
     impl->wakeEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     if (impl->wakeEvent == nullptr) {
         return Error{Errc::Internal, "failed to create scheduler supervisor wake event", {}};
     }
 #endif
-    impl->thread = std::thread([ptr = impl.get()] { ptr->loop(); });
+    {
+        const std::lock_guard lock(impl->mutex);
+        impl->thread = std::thread([ptr = impl.get()] { ptr->loop(); });
+        impl->threadId = impl->thread.get_id();
+    }
     return std::make_unique<SchedulerSupervisor>(std::move(impl));
 }
 
@@ -1452,8 +1528,10 @@ void SchedulerSupervisor::beginDrain() {
 
 ShutdownStatus SchedulerSupervisor::shutdown(Clock::time_point deadline) {
     if (!m_impl) return ShutdownStatus::Complete;
-    // ASTRA-R3-CORE-6: serialize thread join via single-joiner election so concurrent
-    // shutdown() callers never concurrently access m_impl->thread or close wake handles.
+    // ASTRA-R3-CORE-6 & ASTRA-R4-CORE-6: serialize thread join via single-joiner election so
+    // concurrent shutdown() callers never concurrently access m_impl->thread or close wake
+    // handles, and detect reentrant calls from callbacks running on Impl::thread before join
+    // election so the supervisor thread never waits for or joins itself.
     std::thread toJoin;
     {
         std::unique_lock lock(m_impl->mutex);
@@ -1465,12 +1543,15 @@ ShutdownStatus SchedulerSupervisor::shutdown(Clock::time_point deadline) {
         if (m_impl->threadJoined) {
             return ShutdownStatus::Complete;
         }
+        if (m_impl->threadId != std::thread::id{} && std::this_thread::get_id() == m_impl->threadId) {
+            return ShutdownStatus::TimedOut;
+        }
         if (!m_impl->threadJoining) {
             m_impl->threadJoining = true;
             toJoin = std::move(m_impl->thread);
         } else {
-            m_impl->shutdownCv.wait(lock, [this] { return m_impl->threadJoined; });
-            return ShutdownStatus::Complete;
+            const bool joined = m_impl->shutdownCv.wait_until(lock, deadline, [this] { return m_impl->threadJoined; });
+            return joined ? ShutdownStatus::Complete : ShutdownStatus::TimedOut;
         }
     }
     if (toJoin.joinable()) {

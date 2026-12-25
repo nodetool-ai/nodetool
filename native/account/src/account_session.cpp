@@ -1,9 +1,15 @@
 #include "nodetool/account/account_session.h"
 
 #include "nodetool/account/accounts_index.h"
+#include "nodetool/account/crypto.h"
 #include "nodetool/account/origin.h"
 
+#include <nlohmann/json.hpp>
+
 #include <algorithm>
+#include <cctype>
+#include <map>
+#include <system_error>
 
 namespace nodetool::account {
 namespace {
@@ -28,6 +34,240 @@ void signOutRecord(SessionRecord& record, uint64_t generation) {
   if (!record.revocationHandle.empty()) {
     record.handlePending = true;
   }
+}
+
+std::filesystem::path pendingRevocationsDir(const std::filesystem::path& dir) { return dir / "pending-revocations"; }
+
+bool isSpooledKeyName(std::string_view name) {
+  if (name.size() != 32) {
+    return false;
+  }
+  return std::all_of(name.begin(), name.end(), [](unsigned char c) { return std::isxdigit(c) != 0; });
+}
+
+std::string pendingRevocationKey(std::string_view revocationHandle) {
+  const auto digest = sha256(revocationHandle);
+  return hexEncode(digest.data(), digest.size()).substr(0, 32);
+}
+
+std::string pendingRevocationKeychainAccount(std::string_view serverOrigin, std::string_view userId,
+                                             std::string_view key) {
+  return keychainAccount(serverOrigin, userId) + "#pending#" + std::string(key);
+}
+
+std::vector<std::string> listSpooledPendingKeys(const std::filesystem::path& dir) {
+  std::vector<std::string> keys;
+  const auto spoolDir = pendingRevocationsDir(dir);
+  std::error_code ec;
+  for (const auto& entry : std::filesystem::directory_iterator(spoolDir, ec)) {
+    if (ec) {
+      break;
+    }
+    std::error_code statusEc;
+    const auto st = entry.symlink_status(statusEc);
+    if (statusEc || !std::filesystem::is_regular_file(st)) {
+      continue;
+    }
+    const std::string name = entry.path().filename().string();
+    if (isSpooledKeyName(name)) {
+      keys.push_back(name);
+    }
+  }
+  std::sort(keys.begin(), keys.end());
+  return keys;
+}
+
+bool hasSpooledPendingRevocations(const std::filesystem::path& dir) { return !listSpooledPendingKeys(dir).empty(); }
+
+void removeSpooledMarker(const std::filesystem::path& dir, std::string_view key) {
+  const auto spoolDir = pendingRevocationsDir(dir);
+  std::error_code ec;
+  std::filesystem::remove(spoolDir / std::string(key), ec);
+  std::error_code dirEc;
+  std::filesystem::remove(spoolDir, dirEc);
+}
+
+void removeSpooledPendingRevocation(SecretStore& store, const std::filesystem::path& dir,
+                                    std::string_view serverOrigin, std::string_view userId, std::string_view key) {
+  // Remove the marker file first, then the SecretStore item, so a crash
+  // between the two never leaves a marker pointing to a missing secret.
+  removeSpooledMarker(dir, key);
+  store.remove(kKeychainService, pendingRevocationKeychainAccount(serverOrigin, userId, key));
+}
+
+bool writeSpooledPendingRevocation(SecretStore& store, const std::filesystem::path& dir, std::string_view serverOrigin,
+                                   std::string_view userId, std::string_view displayName,
+                                   std::string_view revocationHandle) {
+  if (userId.empty() || revocationHandle.empty()) {
+    return false;
+  }
+  const std::string key = pendingRevocationKey(revocationHandle);
+  const std::string itemAccount = pendingRevocationKeychainAccount(serverOrigin, userId, key);
+  // Write the SecretStore item first, then the non-secret marker file, so any
+  // reader that observes the marker can read the handle immediately.
+  if (!store.write(kKeychainService, itemAccount, revocationHandle)) {
+    return false;
+  }
+  const auto markerPath = pendingRevocationsDir(dir) / key;
+  if (!writeFileAtomically(markerPath, "{\"version\":1}\n")) {
+    store.remove(kKeychainService, itemAccount);
+    return false;
+  }
+  std::error_code ec;
+  if (!std::filesystem::exists(dir / "entry.json", ec)) {
+    if (!writeAccountEntry(dir, {std::string(serverOrigin), std::string(userId), std::string(displayName)})) {
+      removeSpooledPendingRevocation(store, dir, serverOrigin, userId, key);
+      return false;
+    }
+  }
+  return true;
+}
+
+struct SpooledPendingRead {
+  bool storeFailed = false;
+  std::vector<std::pair<std::string, std::string>> items;
+  std::vector<std::string> missingKeys;
+};
+
+SpooledPendingRead readSpooledPendingRevocations(SecretStore& store, const std::filesystem::path& dir,
+                                                 std::string_view serverOrigin, std::string_view userId) {
+  SpooledPendingRead out;
+  for (const std::string& key : listSpooledPendingKeys(dir)) {
+    const SecretReadResult raw =
+        store.readResult(kKeychainService, pendingRevocationKeychainAccount(serverOrigin, userId, key));
+    if (raw.status == SecretReadStatus::Ok) {
+      if (!raw.value.empty()) {
+        out.items.emplace_back(key, raw.value);
+      } else {
+        out.missingKeys.push_back(key);
+      }
+    } else if (raw.status == SecretReadStatus::NotFound) {
+      out.missingKeys.push_back(key);
+    } else {
+      out.storeFailed = true;
+    }
+  }
+  return out;
+}
+
+void appendUniquePendingHandle(SessionRecord& record, std::string_view handle) {
+  if (handle.empty()) {
+    return;
+  }
+  const auto existing = record.pendingHandles();
+  if (std::find(existing.begin(), existing.end(), handle) != existing.end()) {
+    return;
+  }
+  if (record.state == SessionState::SignedOut && record.revocationHandle.empty()) {
+    record.revocationHandle = std::string(handle);
+    record.handlePending = true;
+  } else {
+    record.earlierPendingHandles.emplace_back(handle);
+  }
+}
+
+std::string displayNameFromEntryFile(const std::filesystem::path& dir) {
+  const auto raw = readWholeFile(dir / "entry.json");
+  if (!raw) {
+    return {};
+  }
+  const auto j = nlohmann::json::parse(*raw, nullptr, false);
+  if (!j.is_object()) {
+    return {};
+  }
+  const auto it = j.find("display_name");
+  return it != j.end() && it->is_string() ? it->get<std::string>() : std::string();
+}
+
+// Merges any independent per-handle spooled revocations into `read.record`
+// while holding `account.lock`. Never promotes a signed-out account to signed
+// in and never overwrites an existing signed-in session's tokens.
+bool mergeSpooledIntoRecordLocked(SecretStore& store, const std::filesystem::path& dir, std::string_view serverOrigin,
+                                  std::string_view userId, std::string_view account, SessionRecordRead& read,
+                                  const GenerationStamp& stamp, uint64_t marker, bool& mutated) {
+  mutated = false;
+  if (read.storeFailed()) {
+    return false;
+  }
+  const SpooledPendingRead spooled = readSpooledPendingRevocations(store, dir, serverOrigin, userId);
+  for (const std::string& missingKey : spooled.missingKeys) {
+    removeSpooledMarker(dir, missingKey);
+  }
+  if (spooled.items.empty()) {
+    return !spooled.storeFailed;
+  }
+  SessionRecord updated;
+  bool keepSignedIn = false;
+  if (read.record) {
+    updated = *read.record;
+    const bool effectivelySignedOut =
+        updated.state == SessionState::SignedOut || updated.generation <= marker ||
+        (stamp.generation > updated.generation && stamp.state == SessionState::SignedOut);
+    if (effectivelySignedOut) {
+      const uint64_t next = std::max({stamp.generation, marker, updated.generation}) + 1;
+      signOutRecord(updated, next);
+    } else {
+      keepSignedIn = true;
+    }
+  } else {
+    updated.state = SessionState::SignedOut;
+    updated.generation = std::max(stamp.generation, marker) + 1;
+    updated.userId = std::string(userId);
+    updated.displayName = displayNameFromEntryFile(dir);
+  }
+  for (const auto& [key, handle] : spooled.items) {
+    appendUniquePendingHandle(updated, handle);
+  }
+  if (!writeSessionRecord(store, account, updated)) {
+    return false;
+  }
+  if (!keepSignedIn) {
+    (void)writeGenerationFile(dir / "session.gen", {updated.generation, SessionState::SignedOut});
+  }
+  for (const auto& [key, handle] : spooled.items) {
+    removeSpooledPendingRevocation(store, dir, serverOrigin, userId, key);
+  }
+  read.status = SecretReadStatus::Ok;
+  read.record = std::move(updated);
+  mutated = true;
+  return !spooled.storeFailed;
+}
+
+bool forgetHandleUnderLock(SecretStore& store, const std::filesystem::path& dir, std::string_view account,
+                           std::string_view handle, std::chrono::milliseconds lockTimeout, std::stop_token stop) {
+  const auto lock = AccountLock::acquire(dir / "account.lock", lockTimeout, std::move(stop));
+  if (!lock) {
+    return false;
+  }
+  const SessionRecordRead currentRead = readSessionRecordResult(store, account);
+  if (currentRead.storeFailed()) {
+    return false;
+  }
+  if (auto current = currentRead.record) {
+    const auto pending = current->pendingHandles();
+    if (std::find(pending.begin(), pending.end(), handle) != pending.end()) {
+      current->forgetHandle(handle);
+      if (current->state == SessionState::SignedOut && current->pendingHandles().empty()) {
+        store.remove(kKeychainService, account);
+      } else if (!writeSessionRecord(store, account, *current)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+bool matchesPersistedSignIn(const SessionRecord& record, const PersistedSignIn& target) {
+  if (record.state != SessionState::SignedIn) {
+    return false;
+  }
+  if (record.revocationHandle != target.revocationHandle) {
+    return false;
+  }
+  if (!target.sessionId.empty() && record.sessionId != target.sessionId) {
+    return false;
+  }
+  return record.generation >= target.generation;
 }
 
 } // namespace
@@ -126,13 +366,21 @@ bool AccountSession::publishSignOut(SessionRecord record, uint64_t atLeast) {
 
 SessionRecordRead AccountSession::repairLocked() {
   const GenerationStamp stamp = readGenerationFile(generationPath());
+  const uint64_t marker = signOutMarker();
   SessionRecordRead read = readSessionRecordResult(store_, keychainAccount_);
   if (read.storeFailed()) {
     // A denied or failed keychain read does not mean the record was deleted.
     // Leave session.gen untouched so other apps keep their session.
     return read;
   }
-  if (read.record && read.record->state == SessionState::SignedIn && read.record->generation <= signOutMarker()) {
+  bool mergedSpooled = false;
+  (void)mergeSpooledIntoRecordLocked(store_, dir_, options_.serverOrigin, options_.userId, keychainAccount_, read,
+                                     stamp, marker, mergedSpooled);
+  if (mergedSpooled) {
+    invalidateStatusCache();
+  }
+  const GenerationStamp currentStamp = mergedSpooled ? readGenerationFile(generationPath()) : stamp;
+  if (read.record && read.record->state == SessionState::SignedIn && read.record->generation <= marker) {
     // A refresh published after a sign-out that did not hold the lock. The
     // sign-out wins.
     publishSignOut(*read.record, 0);
@@ -142,16 +390,16 @@ SessionRecordRead AccountSession::repairLocked() {
   if (!read.record) {
     // No record: nothing to sign in with. A file that still says signed in
     // is set to signed out so the other app stops too.
-    if (stamp.state == SessionState::SignedIn) {
-      writeGenerationFile(generationPath(), {stamp.generation + 1, SessionState::SignedOut});
+    if (currentStamp.state == SessionState::SignedIn) {
+      writeGenerationFile(generationPath(), {currentStamp.generation + 1, SessionState::SignedOut});
       invalidateStatusCache();
     }
     return read;
   }
-  if (stamp.generation > read.record->generation) {
-    if (stamp.state == SessionState::SignedOut) {
+  if (currentStamp.generation > read.record->generation) {
+    if (currentStamp.state == SessionState::SignedOut) {
       // A sign-out stopped between its two writes. Complete it.
-      signOutRecord(*read.record, stamp.generation);
+      signOutRecord(*read.record, currentStamp.generation);
       writeSessionRecord(store_, keychainAccount_, *read.record);
       invalidateStatusCache();
     } else {
@@ -161,8 +409,8 @@ SessionRecordRead AccountSession::repairLocked() {
       writeGenerationFile(generationPath(), {read.record->generation, read.record->state});
       invalidateStatusCache();
     }
-  } else if (stamp.generation < read.record->generation ||
-             (stamp.generation == read.record->generation && stamp.state != read.record->state)) {
+  } else if (currentStamp.generation < read.record->generation ||
+             (currentStamp.generation == read.record->generation && currentStamp.state != read.record->state)) {
     // A sign-in stopped between its two writes, or the file was lost.
     writeGenerationFile(generationPath(), {read.record->generation, read.record->state});
     invalidateStatusCache();
@@ -358,6 +606,7 @@ ServerEnd AccountSession::endPendingSessions(std::stop_token stop) {
     return ServerEnd::Pending;
   }
   std::vector<std::string> handles;
+  std::map<std::string, std::string> spooledKeyByHandle;
   bool readFailed = false;
   {
     // Held for the local steps only: a sign-out never waits for a server
@@ -387,6 +636,15 @@ ServerEnd AccountSession::endPendingSessions(std::stop_token stop) {
     if (read.record) {
       handles = read.record->pendingHandles();
     }
+    const SpooledPendingRead spooled =
+        readSpooledPendingRevocations(store_, dir_, options_.serverOrigin, options_.userId);
+    readFailed = readFailed || spooled.storeFailed;
+    for (const auto& [key, handle] : spooled.items) {
+      spooledKeyByHandle[handle] = key;
+      if (std::find(handles.begin(), handles.end(), handle) == handles.end()) {
+        handles.push_back(handle);
+      }
+    }
   }
   {
     const std::lock_guard lock(mutex_);
@@ -413,12 +671,18 @@ ServerEnd AccountSession::endPendingSessions(std::stop_token stop) {
       const std::lock_guard lock(mutex_);
       std::erase(unsavedHandles_, handle);
     }
+    if (const auto spooledIt = spooledKeyByHandle.find(handle); spooledIt != spooledKeyByHandle.end()) {
+      removeSpooledPendingRevocation(store_, dir_, options_.serverOrigin, options_.userId, spooledIt->second);
+      invalidateStatusCache();
+    }
     // Ended or unknown: nothing on the server is left to end. Forget the
     // handle under the lock, re-reading the record another app may have
     // changed. Ended counts only once that is written.
     const auto lock = AccountLock::acquire(lockPath(), options_.lockTimeout, stop);
     if (!lock) {
-      allEnded = false;
+      if (!spooledKeyByHandle.contains(handle)) {
+        allEnded = false;
+      }
       if (stop.stop_requested()) {
         return ServerEnd::Pending;
       }
@@ -472,9 +736,11 @@ bool AccountSession::checkGenerationFile(std::stop_token stop) {
 AccountSession::Status AccountSession::status() {
   const GenerationStamp stamp = readGenerationFile(generationPath());
   const uint64_t marker = signOutMarker();
+  const bool hasSpooled = hasSpooledPendingRevocations(dir_);
   {
     const std::lock_guard lock(mutex_);
     if (cachedStatus_ && cachedStatus_->stamp == stamp && cachedStatus_->marker == marker &&
+        cachedStatus_->hasSpooled == hasSpooled &&
         (!cachedStatus_->status.serverEndPending || cachedStatus_->status.storeAccessDenied)) {
       return cachedStatus_->status;
     }
@@ -484,12 +750,13 @@ AccountSession::Status AccountSession::status() {
   if (read.storeFailed()) {
     out.storeAccessDenied = true;
     const std::lock_guard lock(mutex_);
-    cachedStatus_ = CachedStatus{stamp, marker, out};
+    cachedStatus_ = CachedStatus{stamp, marker, hasSpooled, out};
     return out;
   }
   if (!read.record) {
+    out.serverEndPending = hasSpooled;
     const std::lock_guard lock(mutex_);
-    cachedStatus_ = CachedStatus{stamp, marker, out};
+    cachedStatus_ = CachedStatus{stamp, marker, hasSpooled, out};
     return out;
   }
   const SessionRecord& record = *read.record;
@@ -497,33 +764,44 @@ AccountSession::Status AccountSession::status() {
                              (record.state == SessionState::SignedIn && record.generation <= marker);
   out.state = fileSignedOut ? SessionState::SignedOut : record.state;
   out.displayName = record.displayName;
-  out.serverEndPending = !record.pendingHandles().empty() || (fileSignedOut && !record.revocationHandle.empty());
+  out.serverEndPending =
+      hasSpooled || !record.pendingHandles().empty() || (fileSignedOut && !record.revocationHandle.empty());
   {
     const std::lock_guard lock(mutex_);
-    cachedStatus_ = CachedStatus{stamp, marker, out};
+    cachedStatus_ = CachedStatus{stamp, marker, hasSpooled, out};
   }
   return out;
 }
 
-bool recordSignIn(SecretStore& store, const AccountSessionOptions& options, const TokenSet& tokens,
-                  std::stop_token stop) {
+RecordSignInResult recordSignInDetailed(SecretStore& store, const AccountSessionOptions& options,
+                                        const TokenSet& tokens, std::stop_token stop) {
   if (stop.stop_requested()) {
-    return false;
+    return {RecordSignInStatus::NotRecorded, std::nullopt};
   }
   const auto dir = accountDir(options.dataDir, options.serverOrigin, tokens.userId);
   const std::string account = keychainAccount(options.serverOrigin, tokens.userId);
+  PersistedSignIn persisted;
   {
     const auto lock = AccountLock::acquire(dir / "account.lock", options.lockTimeout, stop);
     if (!lock || stop.stop_requested()) {
-      return false;
+      return {RecordSignInStatus::NotRecorded, std::nullopt};
     }
     const GenerationStamp stamp = readGenerationFile(dir / "session.gen");
     const uint64_t marker = readGenerationFile(dir / "signout.gen").generation;
-    const auto earlier = readSessionRecord(store, account);
+    const SessionRecordRead earlierRead = readSessionRecordResult(store, account);
+    if (earlierRead.storeFailed()) {
+      return {RecordSignInStatus::NotRecorded, std::nullopt};
+    }
+    const auto& earlier = earlierRead.record;
+    const SpooledPendingRead spooled =
+        readSpooledPendingRevocations(store, dir, options.serverOrigin, tokens.userId);
+    for (const std::string& missingKey : spooled.missingKeys) {
+      removeSpooledMarker(dir, missingKey);
+    }
     // The entry file first: an account whose record exists is always found,
     // even when `accounts.json` cannot be written below.
     if (!writeAccountEntry(dir, {options.serverOrigin, tokens.userId, tokens.displayName})) {
-      return false;
+      return {RecordSignInStatus::NotRecorded, std::nullopt};
     }
     SessionRecord record;
     // Above the sign-out marker, so the new session is not taken for one it
@@ -533,8 +811,11 @@ bool recordSignIn(SecretStore& store, const AccountSessionOptions& options, cons
       record.earlierPendingHandles = earlier->pendingHandles();
       if (earlier->state == SessionState::SignedIn && !earlier->revocationHandle.empty()) {
         // A second sign-in replaces a live session: end the earlier one too.
-        record.earlierPendingHandles.push_back(earlier->revocationHandle);
+        appendUniquePendingHandle(record, earlier->revocationHandle);
       }
+    }
+    for (const auto& [key, handle] : spooled.items) {
+      appendUniquePendingHandle(record, handle);
     }
     const int64_t now = options.nowMs ? options.nowMs() : systemNowMs();
     record.state = SessionState::SignedIn;
@@ -547,19 +828,142 @@ bool recordSignIn(SecretStore& store, const AccountSessionOptions& options, cons
     record.userId = tokens.userId;
     record.displayName = tokens.displayName;
     if (!writeSessionRecord(store, account, record)) {
-      return false;
+      return {RecordSignInStatus::NotRecorded, std::nullopt};
     }
+    persisted = PersistedSignIn{record.generation, record.sessionId, record.revocationHandle, record.userId,
+                                record.displayName};
     if (options.fault) {
       options.fault(FaultPoint::AfterRecordWrite);
     }
     if (!writeGenerationFile(dir / "session.gen", {record.generation, SessionState::SignedIn})) {
-      return false;
+      // Generation write failed after the signed-in record was persisted.
+      // Roll back the record immediately while still holding `account.lock`
+      // so the failed sign-in is never left locally active, while keeping its
+      // revocation handle pending until server cleanup completes.
+      const bool earlierWasActive =
+          earlier && earlier->state == SessionState::SignedIn && earlier->generation > marker &&
+          !(stamp.generation > earlier->generation && stamp.state == SessionState::SignedOut);
+      SessionRecord rollback;
+      if (earlierWasActive) {
+        rollback = *earlier;
+        for (const auto& [key, handle] : spooled.items) {
+          appendUniquePendingHandle(rollback, handle);
+        }
+        appendUniquePendingHandle(rollback, tokens.revocationHandle);
+      } else {
+        rollback = record;
+        signOutRecord(rollback, record.generation);
+      }
+      if (writeSessionRecord(store, account, rollback)) {
+        for (const auto& [key, handle] : spooled.items) {
+          removeSpooledPendingRevocation(store, dir, options.serverOrigin, tokens.userId, key);
+        }
+        if (!earlierWasActive) {
+          (void)writeGenerationFile(dir / "session.gen", {rollback.generation, SessionState::SignedOut});
+        }
+        return {RecordSignInStatus::GenerationWriteFailedRolledBack, std::move(persisted)};
+      }
+      if (!earlierWasActive) {
+        (void)writeGenerationFile(dir / "signout.gen", {record.generation, SessionState::SignedOut});
+      }
+      return {RecordSignInStatus::GenerationWriteFailedUnrolled, std::move(persisted)};
+    }
+    for (const auto& [key, handle] : spooled.items) {
+      removeSpooledPendingRevocation(store, dir, options.serverOrigin, tokens.userId, key);
     }
   }
   // Best effort: AccountsIndex::list also reads the entry file written above.
   AccountsIndex index(options.dataDir);
   index.upsert({options.serverOrigin, tokens.userId, tokens.displayName}, options.lockTimeout, std::move(stop));
-  return true;
+  return {RecordSignInStatus::Recorded, std::move(persisted)};
+}
+
+bool recordSignIn(SecretStore& store, const AccountSessionOptions& options, const TokenSet& tokens,
+                  std::stop_token stop) {
+  return recordSignInDetailed(store, options, tokens, std::move(stop)).status == RecordSignInStatus::Recorded;
+}
+
+CompensationOutcome compensateSignIn(SecretStore& store, TokenEndpoint& endpoint,
+                                     const AccountSessionOptions& options, const PersistedSignIn& target,
+                                     std::chrono::milliseconds lockTimeout, std::stop_token cleanupStop) {
+  if (target.userId.empty() || target.revocationHandle.empty()) {
+    return CompensationOutcome::Failed;
+  }
+  const auto dir = accountDir(options.dataDir, options.serverOrigin, target.userId);
+  const std::string account = keychainAccount(options.serverOrigin, target.userId);
+  TokenSet targetTokens;
+  targetTokens.userId = target.userId;
+  targetTokens.displayName = target.displayName;
+  targetTokens.revocationHandle = target.revocationHandle;
+  targetTokens.sessionId = target.sessionId;
+
+  const auto revokeOrPersistIndependently = [&]() -> bool {
+    EndSessionStatus endStatus = EndSessionStatus::Offline;
+    if (!cleanupStop.stop_requested()) {
+      endStatus = endpoint.endSessionUntilStopped(target.revocationHandle, cleanupStop);
+    }
+    if (endStatus != EndSessionStatus::Offline) {
+      (void)forgetHandleUnderLock(store, dir, account, target.revocationHandle, lockTimeout, cleanupStop);
+      return true;
+    }
+    return recordPendingRevocationHandle(store, options, targetTokens, lockTimeout);
+  };
+
+  bool matchedCurrent = false;
+  bool localCleared = false;
+  bool lockAcquired = false;
+  bool storeReadFailed = false;
+  {
+    const auto lock = AccountLock::acquire(dir / "account.lock", lockTimeout);
+    if (lock) {
+      lockAcquired = true;
+      const SessionRecordRead currentRead = readSessionRecordResult(store, account);
+      if (currentRead.storeFailed()) {
+        storeReadFailed = true;
+      } else if (currentRead.record && matchesPersistedSignIn(*currentRead.record, target)) {
+        matchedCurrent = true;
+        const GenerationStamp stamp = readGenerationFile(dir / "session.gen");
+        const uint64_t marker = readGenerationFile(dir / "signout.gen").generation;
+        const uint64_t next =
+            std::max({stamp.generation, currentRead.record->generation, marker, target.generation}) + 1;
+        bool filesSaved = writeGenerationFile(dir / "signout.gen", {next, SessionState::SignedOut});
+        filesSaved = writeGenerationFile(dir / "session.gen", {next, SessionState::SignedOut}) && filesSaved;
+        SessionRecord updated = *currentRead.record;
+        signOutRecord(updated, next);
+        const bool recordSaved = writeSessionRecord(store, account, updated);
+        localCleared = filesSaved && recordSaved;
+      }
+    }
+  }
+
+  if (!lockAcquired || storeReadFailed) {
+    // Never write signout.gen, session.gen, or SessionRecord without holding
+    // `account.lock` and confirming session identity; revoke or durably spool
+    // only this attempt's handle and report failure because local state could
+    // not be verified.
+    (void)revokeOrPersistIndependently();
+    return CompensationOutcome::Failed;
+  }
+
+  if (matchedCurrent) {
+    if (localCleared) {
+      if (!cleanupStop.stop_requested()) {
+        const EndSessionStatus endStatus = endpoint.endSessionUntilStopped(target.revocationHandle, cleanupStop);
+        if (endStatus != EndSessionStatus::Offline) {
+          (void)forgetHandleUnderLock(store, dir, account, target.revocationHandle, lockTimeout, cleanupStop);
+        }
+      }
+      return CompensationOutcome::Completed;
+    }
+    // Local write failed partially: still attempt immediate server revocation
+    // or independent spool persistence, and propagate failure.
+    (void)revokeOrPersistIndependently();
+    return CompensationOutcome::Failed;
+  }
+
+  // Current record is already signed out or belongs to a newer session:
+  // leave local session untouched and only end/persist this attempt's handle.
+  return revokeOrPersistIndependently() ? CompensationOutcome::Completed : CompensationOutcome::Failed;
 }
 
 bool recordPendingRevocationHandle(SecretStore& store, const AccountSessionOptions& options, const TokenSet& tokens,
@@ -569,53 +973,76 @@ bool recordPendingRevocationHandle(SecretStore& store, const AccountSessionOptio
   }
   const auto dir = accountDir(options.dataDir, options.serverOrigin, tokens.userId);
   const std::string account = keychainAccount(options.serverOrigin, tokens.userId);
-  const auto lock = AccountLock::acquire(dir / "account.lock", lockTimeout);
-  const SessionRecordRead earlierRead = readSessionRecordResult(store, account);
-  if (earlierRead.storeFailed()) {
-    return false;
-  }
-  if (!lock && earlierRead.record && earlierRead.record->state == SessionState::SignedIn) {
-    // Avoid racing with another process holding account.lock while refreshing
-    // an active signed-in record.
-    return false;
-  }
-  const GenerationStamp stamp = readGenerationFile(dir / "session.gen");
-  const uint64_t marker = readGenerationFile(dir / "signout.gen").generation;
-  if (!writeAccountEntry(dir, {options.serverOrigin, tokens.userId, tokens.displayName})) {
-    return false;
-  }
-  SessionRecord record;
-  bool keepSignedIn = false;
-  if (earlierRead.record) {
-    record = *earlierRead.record;
-    const bool effectivelySignedOut =
-        record.state == SessionState::SignedOut || record.generation <= marker ||
-        (stamp.generation > record.generation && stamp.state == SessionState::SignedOut);
-    if (effectivelySignedOut) {
-      const uint64_t next = std::max({stamp.generation, marker, record.generation}) + 1;
-      signOutRecord(record, next);
-    } else {
-      keepSignedIn = true;
+  if (const auto lock = AccountLock::acquire(dir / "account.lock", lockTimeout)) {
+    const SessionRecordRead earlierRead = readSessionRecordResult(store, account);
+    if (!earlierRead.storeFailed()) {
+      const GenerationStamp stamp = readGenerationFile(dir / "session.gen");
+      const uint64_t marker = readGenerationFile(dir / "signout.gen").generation;
+      const SpooledPendingRead spooled =
+          readSpooledPendingRevocations(store, dir, options.serverOrigin, tokens.userId);
+      for (const std::string& missingKey : spooled.missingKeys) {
+        removeSpooledMarker(dir, missingKey);
+      }
+      std::error_code ec;
+      if (!std::filesystem::exists(dir / "entry.json", ec) &&
+          !writeAccountEntry(dir, {options.serverOrigin, tokens.userId, tokens.displayName})) {
+        return false;
+      }
+      SessionRecord record;
+      bool keepSignedIn = false;
+      if (earlierRead.record) {
+        record = *earlierRead.record;
+        const bool effectivelySignedOut =
+            record.state == SessionState::SignedOut || record.generation <= marker ||
+            (stamp.generation > record.generation && stamp.state == SessionState::SignedOut);
+        if (effectivelySignedOut) {
+          const uint64_t next = std::max({stamp.generation, marker, record.generation}) + 1;
+          signOutRecord(record, next);
+        } else {
+          keepSignedIn = true;
+        }
+      } else {
+        record.state = SessionState::SignedOut;
+        record.generation = std::max(stamp.generation, marker) + 1;
+        record.userId = tokens.userId;
+        record.displayName = tokens.displayName;
+      }
+      for (const auto& [key, handle] : spooled.items) {
+        appendUniquePendingHandle(record, handle);
+      }
+      appendUniquePendingHandle(record, tokens.revocationHandle);
+      if (writeSessionRecord(store, account, record)) {
+        if (!keepSignedIn) {
+          (void)writeGenerationFile(dir / "session.gen", {record.generation, SessionState::SignedOut});
+        }
+        for (const auto& [key, handle] : spooled.items) {
+          removeSpooledPendingRevocation(store, dir, options.serverOrigin, tokens.userId, key);
+        }
+        return true;
+      }
     }
-    const auto pending = record.pendingHandles();
-    if (std::find(pending.begin(), pending.end(), tokens.revocationHandle) == pending.end()) {
-      record.earlierPendingHandles.push_back(tokens.revocationHandle);
+  }
+  // `account.lock` could not be acquired (or shared record update failed):
+  // never modify the shared SessionRecord without its lock. Persist this
+  // handle independently for merge under `account.lock` on the next operation.
+  return writeSpooledPendingRevocation(store, dir, options.serverOrigin, tokens.userId, tokens.displayName,
+                                       tokens.revocationHandle);
+}
+
+bool hasStoredAccountState(SecretStore& store, const std::filesystem::path& dataDir, std::string_view serverOrigin,
+                           std::string_view userId) {
+  if (readSessionRecord(store, keychainAccount(serverOrigin, userId)).has_value()) {
+    return true;
+  }
+  const auto dir = accountDir(dataDir, serverOrigin, userId);
+  for (const std::string& key : listSpooledPendingKeys(dir)) {
+    const SecretReadResult raw =
+        store.readResult(kKeychainService, pendingRevocationKeychainAccount(serverOrigin, userId, key));
+    if (raw.status == SecretReadStatus::Ok && !raw.value.empty()) {
+      return true;
     }
-  } else {
-    record.state = SessionState::SignedOut;
-    record.generation = std::max(stamp.generation, marker) + 1;
-    record.revocationHandle = tokens.revocationHandle;
-    record.handlePending = true;
-    record.userId = tokens.userId;
-    record.displayName = tokens.displayName;
   }
-  if (!writeSessionRecord(store, account, record)) {
-    return false;
-  }
-  if (!keepSignedIn) {
-    (void)writeGenerationFile(dir / "session.gen", {record.generation, SessionState::SignedOut});
-  }
-  return true;
+  return false;
 }
 
 } // namespace nodetool::account

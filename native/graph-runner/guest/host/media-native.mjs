@@ -874,21 +874,63 @@ async function resolveAudioOutputFormat(audioPlan, inputs, codec, signal) {
   const selectedAudio = probedStreamAt(probed, "audio", ref.ordinal);
   const sampleRate = selectedAudio?.sampleRate || 48000;
   const rawChannels = selectedAudio?.channels || 2;
-  const channels =
-    codec === "libmp3lame" || codec === "mp3" ? Math.min(rawChannels, 2) : rawChannels;
-  return { sampleRate, channels };
+  const mp3Downmix = codec === "libmp3lame" || codec === "mp3";
+  const channels = mp3Downmix ? Math.min(rawChannels, 2) : rawChannels;
+  const channelLayout =
+    mp3Downmix && rawChannels > 2
+      ? "stereo"
+      : typeof selectedAudio?.channelLayout === "string" &&
+          selectedAudio.channelLayout.length > 0
+        ? selectedAudio.channelLayout
+        : undefined;
+  return { sampleRate, channels, channelLayout };
 }
 
 async function resolveCopyStart(filePath, seekSec, signal) {
-  if (!(seekSec > 0)) return 0;
+  if (!(seekSec > 0)) return { startSec: 0, exact: null };
   const media = host();
-  if (typeof media.resolveCopyStart !== "function") return seekSec;
+  if (typeof media.resolveCopyStart !== "function") {
+    return { startSec: seekSec, exact: null };
+  }
   const resolved = await withHostCancel(signal, (cancelToken) =>
     cancelToken !== undefined
       ? media.resolveCopyStart(filePath, seekSec, 0, cancelToken)
       : media.resolveCopyStart(filePath, seekSec, 0)
   );
-  return typeof resolved === "number" && Number.isFinite(resolved) ? Math.max(0, resolved) : seekSec;
+  if (typeof resolved === "number" && Number.isFinite(resolved)) {
+    return { startSec: Math.max(0, resolved), exact: null };
+  }
+  if (
+    resolved &&
+    typeof resolved === "object" &&
+    Number.isFinite(resolved.startSec)
+  ) {
+    const exact =
+      Number.isSafeInteger(resolved.pts) &&
+      resolved.pts >= 0 &&
+      Number.isInteger(resolved.timeBaseNum) &&
+      resolved.timeBaseNum > 0 &&
+      Number.isInteger(resolved.timeBaseDen) &&
+      resolved.timeBaseDen > 0
+        ? {
+            pts: resolved.pts,
+            timeBaseNum: resolved.timeBaseNum,
+            timeBaseDen: resolved.timeBaseDen
+          }
+        : null;
+    return { startSec: Math.max(0, resolved.startSec), exact };
+  }
+  return { startSec: seekSec, exact: null };
+}
+
+function exactSeekFields(source) {
+  const ex = source?.seekExact;
+  if (!ex) return {};
+  return {
+    seekPts: ex.pts,
+    seekTimeBaseNum: ex.timeBaseNum,
+    seekTimeBaseDen: ex.timeBaseDen
+  };
 }
 
 // As transformMedia in @nodetool-ai/runtime/media/transform.ts, on the host's
@@ -917,27 +959,51 @@ export async function transformMedia(opts) {
   const isVideoCopy = Boolean(videoPlan && "copy" in videoPlan);
   const isAudioCopy = Boolean(audioPlan && "copy" in audioPlan);
   const shortest = opts.shortest ?? false;
+  const noReorder = opts._noReorder === true;
 
-  // Resolve the keyframe-aligned copy window ONCE up front and propagate the
-  // same resolved origin and duration through staging, B-frame fallback
-  // re-encoding, and companion audio filtering/copying (ASTRA-R3-GR-7).
+  // Resolve the keyframe-aligned copy window ONCE up front (preserving exact
+  // stream-timebase ticks, ASTRA-R4-GR-3) and carry the resolved output
+  // duration independently of `shortest` (ASTRA-R4-GR-4) across staging,
+  // B-frame recovery retries, and independent companion audio inputs.
+  let outputDurationSec =
+    typeof opts._outputDurationSec === "number" &&
+    Number.isFinite(opts._outputDurationSec)
+      ? Math.max(0, opts._outputDurationSec)
+      : null;
   let effectiveInputs = inputs;
   if (isVideoCopy) {
     const copyIdx = videoPlan.copy;
     const videoSrc = inputs[copyIdx];
-    if (videoSrc && videoSrc.seekSec > 0) {
-      const actualStart = await resolveCopyStart(videoSrc.filePath, videoSrc.seekSec, signal);
-      effectiveInputs = inputs.map((item, idx) => {
-        if (!item) return item;
-        if (
-          idx === copyIdx ||
-          (item.filePath === videoSrc.filePath &&
-            item.seekSec === videoSrc.seekSec)
-        ) {
-          return { ...item, seekSec: actualStart };
-        }
-        return item;
-      });
+    if (videoSrc) {
+      let actualStart = 0;
+      let actualExact = null;
+      if (videoSrc.seekSec > 0) {
+        const resolved = await resolveCopyStart(
+          videoSrc.filePath,
+          videoSrc.seekSec,
+          signal
+        );
+        actualStart = resolved.startSec;
+        actualExact = resolved.exact;
+        effectiveInputs = inputs.map((item, idx) => {
+          if (!item) return item;
+          if (
+            idx === copyIdx ||
+            (item.filePath === videoSrc.filePath &&
+              item.seekSec === videoSrc.seekSec)
+          ) {
+            return {
+              ...item,
+              seekSec: actualStart,
+              ...(actualExact ? { seekExact: actualExact } : {})
+            };
+          }
+          return item;
+        });
+      }
+      if (outputDurationSec === null && videoSrc.toSec !== undefined) {
+        outputDurationSec = Math.max(0, videoSrc.toSec - actualStart);
+      }
     }
   }
 
@@ -946,8 +1012,8 @@ export async function transformMedia(opts) {
   // honoring per-input seekSec/toSec keyframe-aligned copy windows). If an
   // exact video trim boundary requires an out-of-window B-frame reference that
   // the container cannot hide (ASTRA-R2-GR-6), fall back cleanly to a
-  // re-encoded video boundary using the already-resolved copy window
-  // (ASTRA-R3-GR-7) so no frame past toSec is presented.
+  // no-reorder video re-encode using the already-resolved copy window and
+  // duration (ASTRA-R3-GR-7, ASTRA-R4-GR-2, ASTRA-R4-GR-4).
   if ((!videoPlan || isVideoCopy) && (!audioPlan || isAudioCopy)) {
     const copyInputs = [];
     if (videoPlan) {
@@ -957,6 +1023,7 @@ export async function transformMedia(opts) {
         kind: "video",
         streamIndex: 0,
         ...(src.seekSec > 0 ? { seekSec: src.seekSec } : {}),
+        ...exactSeekFields(src),
         ...(src.toSec !== undefined ? { toSec: src.toSec } : {})
       });
     }
@@ -967,6 +1034,7 @@ export async function transformMedia(opts) {
         kind: "audio",
         streamIndex: 0,
         ...(src.seekSec > 0 ? { seekSec: src.seekSec } : {}),
+        ...exactSeekFields(src),
         ...(src.toSec !== undefined ? { toSec: src.toSec } : {})
       });
     }
@@ -978,6 +1046,7 @@ export async function transformMedia(opts) {
           sourceInputPaths: origInputPaths,
           ...(opts.format ? { format: opts.format } : {}),
           shortest,
+          ...(outputDurationSec !== null ? { maxDurationSec: outputDurationSec } : {}),
           ...(opts.muxerOptions ? { muxerOptions: opts.muxerOptions } : {}),
           ...(opts.maxOutputBytes !== undefined ? { maxOutputBytes: opts.maxOutputBytes } : {}),
           ...(cancelToken !== undefined ? { cancelToken } : {})
@@ -985,12 +1054,14 @@ export async function transformMedia(opts) {
       );
       return;
     } catch (error) {
-      if (!signal?.aborted && isVideoCopy && isBframeBoundaryError(error)) {
+      if (!signal?.aborted && isVideoCopy && !noReorder && isBframeBoundaryError(error)) {
         return transformMedia({
           ...opts,
           inputs: effectiveInputs,
           video: { filter: "null", input: videoPlan.copy },
-          audio: audioPlan
+          audio: audioPlan,
+          _noReorder: true,
+          ...(outputDurationSec !== null ? { _outputDurationSec: outputDurationSec } : {})
         });
       }
       throw error;
@@ -999,7 +1070,7 @@ export async function transformMedia(opts) {
 
   if (!videoPlan) {
     const codec = opts.audioCodec ?? "aac";
-    const { sampleRate, channels } = await resolveAudioOutputFormat(
+    const { sampleRate, channels, channelLayout } = await resolveAudioOutputFormat(
       audioPlan,
       effectiveInputs,
       codec,
@@ -1017,6 +1088,7 @@ export async function transformMedia(opts) {
         codec,
         sampleRate,
         channels,
+        ...(channelLayout ? { channelLayout } : {}),
         ...(opts.format ? { format: opts.format } : {}),
         ...(opts.maxOutputBytes !== undefined ? { maxOutputBytes: opts.maxOutputBytes } : {}),
         signal
@@ -1063,6 +1135,7 @@ export async function transformMedia(opts) {
                   kind: "video",
                   streamIndex: 0,
                   ...(source.seekSec > 0 ? { seekSec: source.seekSec } : {}),
+                  ...exactSeekFields(source),
                   ...(source.toSec !== undefined ? { toSec: source.toSec } : {})
                 }
               ],
@@ -1078,7 +1151,9 @@ export async function transformMedia(opts) {
               { filter: "null", input: videoPlan.copy },
               effectiveInputs,
               picturePath,
-              audioPlan ? { ...opts, format: undefined } : opts,
+              audioPlan
+                ? { ...opts, format: undefined, _noReorder: true }
+                : { ...opts, _noReorder: true },
               signal,
               undefined
             );
@@ -1103,36 +1178,52 @@ export async function transformMedia(opts) {
     if (!audioPlan) return;
     if (isAudioCopy) {
       const audioSource = effectiveInputs[audioPlan.copy];
-      await withHostCancel(signal, (cancelToken) =>
-        host().muxStreamCopy({
-          inputs: [
-            {
-              filePath: picturePath,
-              kind: "video",
-              streamIndex: 0,
-              ...(pictureOriginNormalized ? { originSec: 0 } : {})
-            },
-            {
-              filePath: audioSource.filePath,
-              kind: "audio",
-              streamIndex: 0,
-              ...(audioSource.seekSec > 0 ? { seekSec: audioSource.seekSec } : {}),
-              ...(audioSource.toSec !== undefined ? { toSec: audioSource.toSec } : {})
-            }
-          ],
-          outPath: opts.outPath,
-          sourceInputPaths: origInputPaths,
-          ...(opts.format ? { format: opts.format } : {}),
-          shortest,
-          ...(opts.muxerOptions ? { muxerOptions: opts.muxerOptions } : {}),
-          ...(opts.maxOutputBytes !== undefined ? { maxOutputBytes: opts.maxOutputBytes } : {}),
-          ...(cancelToken !== undefined ? { cancelToken } : {})
-        })
-      );
-      return;
+      try {
+        await withHostCancel(signal, (cancelToken) =>
+          host().muxStreamCopy({
+            inputs: [
+              {
+                filePath: picturePath,
+                kind: "video",
+                streamIndex: 0,
+                ...(pictureOriginNormalized ? { originSec: 0 } : {})
+              },
+              {
+                filePath: audioSource.filePath,
+                kind: "audio",
+                streamIndex: 0,
+                ...(audioSource.seekSec > 0 ? { seekSec: audioSource.seekSec } : {}),
+                ...exactSeekFields(audioSource),
+                ...(audioSource.toSec !== undefined ? { toSec: audioSource.toSec } : {})
+              }
+            ],
+            outPath: opts.outPath,
+            sourceInputPaths: origInputPaths,
+            ...(opts.format ? { format: opts.format } : {}),
+            shortest,
+            ...(outputDurationSec !== null ? { maxDurationSec: outputDurationSec } : {}),
+            ...(opts.muxerOptions ? { muxerOptions: opts.muxerOptions } : {}),
+            ...(opts.maxOutputBytes !== undefined ? { maxOutputBytes: opts.maxOutputBytes } : {}),
+            ...(cancelToken !== undefined ? { cancelToken } : {})
+          })
+        );
+        return;
+      } catch (error) {
+        if (!signal?.aborted && !noReorder && isBframeBoundaryError(error)) {
+          return transformMedia({
+            ...opts,
+            inputs: effectiveInputs,
+            video: isVideoCopy ? { filter: "null", input: videoPlan.copy } : videoPlan,
+            audio: audioPlan,
+            _noReorder: true,
+            ...(outputDurationSec !== null ? { _outputDurationSec: outputDurationSec } : {})
+          });
+        }
+        throw error;
+      }
     }
     const audioCodec = opts.audioCodec ?? "aac";
-    const { sampleRate, channels } = await resolveAudioOutputFormat(
+    const { sampleRate, channels, channelLayout } = await resolveAudioOutputFormat(
       audioPlan,
       effectiveInputs,
       audioCodec,
@@ -1152,21 +1243,25 @@ export async function transformMedia(opts) {
         codec: audioCodec,
         sampleRate,
         channels,
+        ...(channelLayout ? { channelLayout } : {}),
         ...(opts.format ? { format: opts.format } : {}),
         ...(opts.muxerOptions ? { muxerOptions: opts.muxerOptions } : {}),
         shortest,
+        ...(outputDurationSec !== null ? { maxDurationSec: outputDurationSec } : {}),
         ...(pictureOriginNormalized ? { videoOriginSec: 0 } : {}),
         ...(opts.maxOutputBytes !== undefined ? { maxOutputBytes: opts.maxOutputBytes } : {}),
         signal
       });
     } catch (error) {
-      if (!signal?.aborted && isVideoCopy && isBframeBoundaryError(error)) {
+      if (!signal?.aborted && !noReorder && isBframeBoundaryError(error)) {
         await audio.close();
         return transformMedia({
           ...opts,
           inputs: effectiveInputs,
-          video: { filter: "null", input: videoPlan.copy },
-          audio: audioPlan
+          video: isVideoCopy ? { filter: "null", input: videoPlan.copy } : videoPlan,
+          audio: audioPlan,
+          _noReorder: true,
+          ...(outputDurationSec !== null ? { _outputDurationSec: outputDurationSec } : {})
         });
       }
       throw error;
@@ -1201,6 +1296,7 @@ function planFilter(plan, kind, inputs, tail) {
           kind: k === "v" ? "video" : "audio",
           label,
           seekSec: source.seekSec ?? 0,
+          ...exactSeekFields(source),
           streamIndex
         });
       }
@@ -1224,7 +1320,16 @@ function planFilter(plan, kind, inputs, tail) {
     tail
   ].filter(Boolean).join(",") || (kind === "audio" ? "anull" : "null");
   return {
-    inputs: [{ filePath: source.filePath, kind, label: "in", seekSec, streamIndex: 0 }],
+    inputs: [
+      {
+        filePath: source.filePath,
+        kind,
+        label: "in",
+        seekSec,
+        ...exactSeekFields(source),
+        streamIndex: 0
+      }
+    ],
     graph: `[in]${chain}[out]`,
     output: "out",
     outputKind: kind
@@ -1256,6 +1361,7 @@ async function encodePicture(plan, inputs, outPath, opts, signal, sourceInputPat
         fps,
         spec: primarySpec,
         ...(fallbackSpecs.length > 0 ? { fallbackSpecs } : {}),
+        ...(opts._noReorder ? { noReorder: true } : {}),
         ...(opts.format ? { format: opts.format } : {}),
         ...(opts.muxerOptions ? { muxerOptions: opts.muxerOptions } : {}),
         ...(opts.maxOutputBytes !== undefined ? { maxOutputBytes: opts.maxOutputBytes } : {}),
@@ -1279,6 +1385,7 @@ async function encodePicture(plan, inputs, outPath, opts, signal, sourceInputPat
         height: frame.height,
         input: "rgba",
         spec: primarySpec,
+        ...(opts._noReorder ? { noReorder: true } : {}),
         muxerOptions: opts.muxerOptions,
         signal
       });

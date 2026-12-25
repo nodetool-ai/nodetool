@@ -3,20 +3,29 @@
 #include "nodetool/realtime/live_bench.h"
 #endif
 #include <atomic>
-#include <charconv>
 #include <cstdint>
-#include <cstdlib>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
-#include <string_view>
 #include <thread>
 #include <vector>
+#if !defined(_WIN32) && defined(NT_REALTIME_TEST_HOOKS)
+#include <algorithm>
+#include <charconv>
+#include <chrono>
+#include <cstdlib>
+#include <string_view>
+#endif
 #ifndef _WIN32
 #include <cerrno>
 #include <csignal>
 #include <signal.h>
 #include <unistd.h>
+#ifdef NT_REALTIME_TEST_HOOKS
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/stat.h>
+#endif
 #if defined(__APPLE__)
 #include <sys/event.h>
 #include <sys/time.h>
@@ -103,6 +112,9 @@ private:
     bool m_keepBlockedThroughExit = false;
 };
 
+#ifdef NT_REALTIME_TEST_HOOKS
+constexpr std::chrono::milliseconds kMaxTeardownGateTimeout{10'000};
+
 int parseOptionalEnvFd(const char* name) noexcept {
     const char* raw = std::getenv(name);
     if (raw == nullptr || *raw == '\0') { return -1; }
@@ -113,27 +125,109 @@ int parseOptionalEnvFd(const char* name) noexcept {
     return fd;
 }
 
-// Optional deterministic teardown barrier used only by offline_test to deliver
-// a real POSIX signal right after the watcher joins and FDs close, immediately
-// before ~ScopedSignalMask() executes (ASTRA-R3-CORE-20).
-void waitForTestTeardownGate() noexcept {
-    const int readyFd = parseOptionalEnvFd("NT_REALTIME_TEST_TEARDOWN_READY_FD");
-    const int gateFd = parseOptionalEnvFd("NT_REALTIME_TEST_TEARDOWN_GATE_FD");
-    if (readyFd >= 0) {
-        const char ready = 'R';
-        while (::write(readyFd, &ready, 1) < 0 && errno == EINTR) {}
-        (void)::close(readyFd);
+std::chrono::milliseconds readTeardownGateTimeout() noexcept {
+    const char* raw = std::getenv("NT_REALTIME_TEST_TEARDOWN_GATE_TIMEOUT_MS");
+    if (raw == nullptr || *raw == '\0') { return kMaxTeardownGateTimeout; }
+    const std::string_view sv(raw);
+    std::int64_t ms = 0;
+    const auto res = std::from_chars(sv.data(), sv.data() + sv.size(), ms);
+    if (res.ec != std::errc{} || res.ptr != sv.data() + sv.size() || ms <= 0) {
+        return kMaxTeardownGateTimeout;
     }
-    if (gateFd >= 0) {
-        char buf = 0;
+    return std::chrono::milliseconds(std::min<std::int64_t>(ms, kMaxTeardownGateTimeout.count()));
+}
+
+bool isPipeFdWithAccess(int fd, int forbiddenMode) noexcept {
+    if (fd <= STDERR_FILENO) { return false; }
+    struct stat st {};
+    if (::fstat(fd, &st) != 0 || !S_ISFIFO(st.st_mode)) { return false; }
+    const int flags = ::fcntl(fd, F_GETFL);
+    if (flags < 0) { return false; }
+    return (static_cast<unsigned int>(flags) & static_cast<unsigned int>(O_ACCMODE)) !=
+           static_cast<unsigned int>(forbiddenMode);
+}
+
+// Optional deterministic teardown barrier compiled ONLY into the test-enabled
+// executable (`nodetool-realtime-test`) so offline_test can deliver a real
+// POSIX signal right after the watcher joins and FDs close, immediately before
+// ~ScopedSignalMask() executes (ASTRA-R3-CORE-20, ASTRA-R4-CORE-15). Validates
+// that each FD is a distinct pipe/FIFO with matching access mode and bounds all
+// waits with an internal steady_clock deadline.
+void waitForTestTeardownGate() noexcept {
+    const int readyRaw = parseOptionalEnvFd("NT_REALTIME_TEST_TEARDOWN_READY_FD");
+    const int gateRaw = parseOptionalEnvFd("NT_REALTIME_TEST_TEARDOWN_GATE_FD");
+    if (readyRaw >= 0 && readyRaw == gateRaw) { return; }
+
+    ScopedFd ready(isPipeFdWithAccess(readyRaw, O_RDONLY) ? readyRaw : -1);
+    ScopedFd gate(isPipeFdWithAccess(gateRaw, O_WRONLY) ? gateRaw : -1);
+
+    if (ready) {
+        constexpr std::chrono::milliseconds kReadyWriteTimeout{1'000};
+        const auto started = std::chrono::steady_clock::now();
         for (;;) {
-            const ssize_t n = ::read(gateFd, &buf, 1);
-            if (n < 0 && errno == EINTR) { continue; }
-            if (n <= 0) { break; }
+            const auto elapsed = std::chrono::steady_clock::now() - started;
+            if (elapsed >= kReadyWriteTimeout) { break; }
+            const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+                kReadyWriteTimeout - elapsed);
+            const int pollMs = static_cast<int>(std::max<std::int64_t>(1, remaining.count()));
+            struct pollfd pfd {};
+            pfd.fd = ready.get();
+            pfd.events = POLLOUT;
+            const int pr = ::poll(&pfd, 1, pollMs);
+            if (pr < 0) {
+                if (errno == EINTR) { continue; }
+                break;
+            }
+            if (pr == 0) { continue; }
+            const unsigned revents = static_cast<unsigned>(pfd.revents);
+            if ((revents & (static_cast<unsigned>(POLLERR) | static_cast<unsigned>(POLLHUP) |
+                            static_cast<unsigned>(POLLNVAL))) != 0U) {
+                break;
+            }
+            if ((revents & static_cast<unsigned>(POLLOUT)) != 0U) {
+                const char byte = 'R';
+                const ssize_t n = ::write(ready.get(), &byte, 1);
+                if (n < 0 && errno == EINTR) { continue; }
+                break;
+            }
         }
-        (void)::close(gateFd);
+        ready.reset();
+    }
+
+    if (gate) {
+        const auto timeout = readTeardownGateTimeout();
+        const auto started = std::chrono::steady_clock::now();
+        for (;;) {
+            const auto elapsed = std::chrono::steady_clock::now() - started;
+            if (elapsed >= timeout) { break; }
+            const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+                timeout - elapsed);
+            const int pollMs = static_cast<int>(std::max<std::int64_t>(1, remaining.count()));
+            struct pollfd pfd {};
+            pfd.fd = gate.get();
+            pfd.events = POLLIN;
+            const int pr = ::poll(&pfd, 1, pollMs);
+            if (pr < 0) {
+                if (errno == EINTR) { continue; }
+                break;
+            }
+            if (pr == 0) { continue; }
+            const unsigned revents = static_cast<unsigned>(pfd.revents);
+            if ((revents & (static_cast<unsigned>(POLLERR) | static_cast<unsigned>(POLLNVAL))) != 0U) {
+                break;
+            }
+            if ((revents & static_cast<unsigned>(POLLIN)) != 0U) {
+                char buf = 0;
+                const ssize_t n = ::read(gate.get(), &buf, 1);
+                if (n < 0 && errno == EINTR) { continue; }
+                if (n <= 0) { break; }
+            } else if ((revents & static_cast<unsigned>(POLLHUP)) != 0U) {
+                break;
+            }
+        }
     }
 }
+#endif
 
 // Thread-safe (lock-free atomics): shared via std::shared_ptr between
 // ScopedOfflineSignalWatcher (main thread) and its internal signal-waiter
@@ -281,7 +375,9 @@ public:
 #else
         if (m_watcher.joinable()) { m_watcher.join(); }
 #endif
+#ifdef NT_REALTIME_TEST_HOOKS
         waitForTestTeardownGate();
+#endif
     }
 
     ScopedOfflineSignalWatcher(const ScopedOfflineSignalWatcher&) = delete;

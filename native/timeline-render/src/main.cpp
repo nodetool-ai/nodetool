@@ -1,5 +1,8 @@
-// Thread affinity: single-threaded CLI probe executable (main thread owns
-// QCoreApplication/QGuiApplication, QRhi, QPainter, and FFmpeg contexts).
+// Thread affinity: main thread owns QCoreApplication/QGuiApplication, QRhi,
+// QPainter, and FFmpeg contexts. On POSIX platforms, ScopedSignalWatcher runs
+// one background signal-watcher std::jthread that monitors blocked
+// SIGTERM/SIGINT and updates shared lock-free atomics in RenderCancelState;
+// Windows runs single-threaded on the main thread.
 
 #include <QtCore/QBuffer>
 #include <QtCore/QByteArray>
@@ -99,15 +102,20 @@ constexpr int kExitCancelled = 3;
 // Invocation-scoped POSIX cancellation watcher (ASTRA-R3-OTH-12, Rules 1, 9, 12, 13, 14)
 // ---------------------------------------------------------------------------
 
-// Thread-safe (lock-free atomics): shared via std::shared_ptr between
-// ScopedSignalWatcher (main thread) and its internal POSIX signal-waiter
-// thread so neither mutable global state nor a raw `this` capture is needed.
+// Thread-safe (lock-free atomics): owned by value in ScopedSignalWatcher on
+// Windows (single-threaded), and shared via std::shared_ptr between
+// ScopedSignalWatcher (main thread) and its POSIX signal-watcher std::jthread
+// so neither mutable global state nor a raw `this` capture is needed
+// (Rules 1, 9, 12, 14).
 struct RenderCancelState {
     std::atomic<bool> cancelRequested{false};
     std::atomic<int> receivedSignal{0};
     std::atomic<bool> stopping{false};
+    std::atomic<bool> watcherFailed{false};
+    std::atomic<int> watcherError{0};
 };
 static_assert(std::atomic<bool>::is_always_lock_free);
+static_assert(std::atomic<int>::is_always_lock_free);
 
 bool isCancelRequested(const std::atomic<bool>* cancelFlag) noexcept
 {
@@ -188,7 +196,9 @@ public:
         sigemptyset(&m_masked);
         sigaddset(&m_masked, SIGTERM);
         sigaddset(&m_masked, SIGINT);
-        m_installed = (::pthread_sigmask(SIG_BLOCK, &m_masked, &m_oldMask) == 0);
+        const int rc = ::pthread_sigmask(SIG_BLOCK, &m_masked, &m_oldMask);
+        m_installed = (rc == 0);
+        m_error = rc;
     }
 
     ~ScopedSignalMask() noexcept
@@ -213,172 +223,265 @@ public:
     ScopedSignalMask& operator=(ScopedSignalMask&&) = delete;
 
     [[nodiscard]] bool installed() const noexcept { return m_installed; }
+    [[nodiscard]] int errorCode() const noexcept { return m_error; }
     [[nodiscard]] const sigset_t& masked() const noexcept { return m_masked; }
 
 private:
     sigset_t m_masked {};
     sigset_t m_oldMask {};
     bool m_installed = false;
+    int m_error = 0;
 };
 
-// Thread affinity: main thread only. Owns invocation-scoped POSIX SIGTERM/SIGINT
-// monitoring with zero mutable global state (Rules 1, 6, 9, 12, 13, 14).
+#if defined(NODETOOL_TIMELINE_RENDER_USE_KQUEUE)
+void pollPendingBlockedSignals(const std::shared_ptr<RenderCancelState>& state)
+{
+    while (!state->stopping.load(std::memory_order_acquire)) {
+        for (const int sig : {SIGTERM, SIGINT}) {
+            sigset_t pending;
+            sigemptyset(&pending);
+            if (::sigpending(&pending) == 0 && sigismember(&pending, sig) == 1) {
+                int expected = 0;
+                (void)state->receivedSignal.compare_exchange_strong(
+                    expected, sig, std::memory_order_acq_rel);
+                state->cancelRequested.store(true, std::memory_order_release);
+                drainPendingBlockedSignal(sig);
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+}
+#else
+void pollSigtimedwaitBlockedSignals(sigset_t mask, const std::shared_ptr<RenderCancelState>& state)
+{
+    while (!state->stopping.load(std::memory_order_acquire)) {
+        struct timespec ts {0, 10'000'000};
+        const int sig = ::sigtimedwait(&mask, nullptr, &ts);
+        if (sig > 0) {
+            int expected = 0;
+            (void)state->receivedSignal.compare_exchange_strong(
+                expected, sig, std::memory_order_acq_rel);
+            state->cancelRequested.store(true, std::memory_order_release);
+        } else if (sig < 0 && errno != EAGAIN && errno != EINTR) {
+            const int err = errno;
+            int expectedErr = 0;
+            (void)state->watcherError.compare_exchange_strong(
+                expectedErr, err, std::memory_order_acq_rel);
+            state->watcherFailed.store(true, std::memory_order_release);
+            state->cancelRequested.store(true, std::memory_order_release);
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    }
+}
+#endif
+
+// Thread affinity: main thread owns construction/destruction and m_initError;
+// m_watcher runs one background POSIX signal-monitoring thread sharing
+// lock-free RenderCancelState atomics (Rules 1, 6, 9, 12, 13, 14).
 // Signals remain blocked until destructor completion so repeated termination
-// signals cannot bypass AtomicOutputFile / QTemporaryDir cleanup.
+// signals cannot bypass AtomicOutputFile / QTemporaryDir cleanup. Initialization
+// failures populate m_initError so main() aborts cleanly; permanent watcher
+// errors publish watcherFailed + cancelRequested and retain bounded fallback
+// polling so blocked signals never lose their consumer.
 class ScopedSignalWatcher final {
 public:
     ScopedSignalWatcher()
         : m_state(std::make_shared<RenderCancelState>())
     {
         if (!m_signalMask.installed()) {
+            const int err = m_signalMask.errorCode();
+            m_initError = "pthread_sigmask(SIG_BLOCK) failed (err=" + std::to_string(err) + ")";
+            m_state->watcherError.store(err, std::memory_order_release);
+            m_state->watcherFailed.store(true, std::memory_order_release);
+            m_state->cancelRequested.store(true, std::memory_order_release);
             return;
         }
+        try {
 #if defined(NODETOOL_TIMELINE_RENDER_USE_KQUEUE)
-        m_kq.reset(::kqueue());
-        if (m_kq.valid() && ::fcntl(m_kq.get(), F_SETFD, FD_CLOEXEC) != 0) {
-            m_kq.reset();
-        }
-        if (m_kq.valid()) {
-            std::array<struct kevent, 3> changes {};
-            EV_SET(&changes[0], SIGTERM, EVFILT_SIGNAL, EV_ADD | EV_ENABLE | EV_CLEAR, 0, 0, nullptr);
-            EV_SET(&changes[1], SIGINT, EVFILT_SIGNAL, EV_ADD | EV_ENABLE | EV_CLEAR, 0, 0, nullptr);
-            EV_SET(&changes[2], 1, EVFILT_USER, EV_ADD | EV_ENABLE | EV_CLEAR, 0, 0, nullptr);
-            if (::kevent(m_kq.get(), changes.data(), static_cast<int>(changes.size()), nullptr, 0, nullptr) != 0) {
+            m_kq.reset(::kqueue());
+            if (m_kq.valid() && ::fcntl(m_kq.get(), F_SETFD, FD_CLOEXEC) != 0) {
                 m_kq.reset();
             }
-        }
-        // Catch any signal that arrived between pthread_sigmask and kevent setup.
-        for (const int sig : {SIGTERM, SIGINT}) {
-            sigset_t pending;
-            sigemptyset(&pending);
-            if (::sigpending(&pending) == 0 && sigismember(&pending, sig) == 1) {
-                int expected = 0;
-                (void)m_state->receivedSignal.compare_exchange_strong(expected, sig, std::memory_order_acq_rel);
-                m_state->cancelRequested.store(true, std::memory_order_release);
-                drainPendingBlockedSignal(sig);
+            if (m_kq.valid()) {
+                std::array<struct kevent, 3> changes {};
+                EV_SET(&changes[0], SIGTERM, EVFILT_SIGNAL, EV_ADD | EV_ENABLE | EV_CLEAR, 0, 0, nullptr);
+                EV_SET(&changes[1], SIGINT, EVFILT_SIGNAL, EV_ADD | EV_ENABLE | EV_CLEAR, 0, 0, nullptr);
+                EV_SET(&changes[2], 1, EVFILT_USER, EV_ADD | EV_ENABLE | EV_CLEAR, 0, 0, nullptr);
+                if (::kevent(m_kq.get(), changes.data(), static_cast<int>(changes.size()), nullptr, 0, nullptr) != 0) {
+                    m_kq.reset();
+                }
             }
-        }
-        const int kqFd = m_kq.get();
-        auto state = m_state;
-        if (kqFd >= 0) {
-            m_watcher = std::jthread([kqFd, state = std::move(state)] {
-                while (!state->stopping.load(std::memory_order_acquire)) {
-                    struct kevent ev {};
-                    struct timespec timeout {0, 250'000'000};
-                    const int n = ::kevent(kqFd, nullptr, 0, &ev, 1, &timeout);
-                    if (n < 0) {
-                        if (errno == EINTR) {
+            // Catch any signal that arrived between pthread_sigmask and kevent setup.
+            for (const int sig : {SIGTERM, SIGINT}) {
+                sigset_t pending;
+                sigemptyset(&pending);
+                if (::sigpending(&pending) == 0 && sigismember(&pending, sig) == 1) {
+                    int expected = 0;
+                    (void)m_state->receivedSignal.compare_exchange_strong(expected, sig, std::memory_order_acq_rel);
+                    m_state->cancelRequested.store(true, std::memory_order_release);
+                    drainPendingBlockedSignal(sig);
+                }
+            }
+            const int kqFd = m_kq.get();
+            auto state = m_state;
+            if (kqFd >= 0) {
+                m_watcher = std::jthread([kqFd, state = std::move(state)]() {
+                    try {
+                        while (!state->stopping.load(std::memory_order_acquire)) {
+                            struct kevent ev {};
+                            struct timespec timeout {0, 250'000'000};
+                            const int n = ::kevent(kqFd, nullptr, 0, &ev, 1, &timeout);
+                            if (n < 0) {
+                                if (errno == EINTR) {
+                                    continue;
+                                }
+                                const int err = errno;
+                                int expectedErr = 0;
+                                (void)state->watcherError.compare_exchange_strong(
+                                    expectedErr, err, std::memory_order_acq_rel);
+                                state->watcherFailed.store(true, std::memory_order_release);
+                                state->cancelRequested.store(true, std::memory_order_release);
+                                pollPendingBlockedSignals(state);
+                                return;
+                            }
+                            if (n == 0) {
+                                continue;
+                            }
+                            if (ev.filter == EVFILT_USER) {
+                                if (state->stopping.load(std::memory_order_acquire)) {
+                                    return;
+                                }
+                                continue;
+                            }
+                            if (ev.filter == EVFILT_SIGNAL) {
+                                const int sig = static_cast<int>(ev.ident);
+                                int expected = 0;
+                                (void)state->receivedSignal.compare_exchange_strong(
+                                    expected, sig, std::memory_order_acq_rel);
+                                state->cancelRequested.store(true, std::memory_order_release);
+                                drainPendingBlockedSignal(sig);
+                            }
+                        }
+                    } catch (...) {
+                        state->watcherFailed.store(true, std::memory_order_release);
+                        state->cancelRequested.store(true, std::memory_order_release);
+                    }
+                });
+            } else {
+                // Bounded fallback if kqueue() failed so signals stay consumed and
+                // destructor join never blocks.
+                m_watcher = std::jthread([state = std::move(state)]() {
+                    try {
+                        pollPendingBlockedSignals(state);
+                    } catch (...) {
+                        state->watcherFailed.store(true, std::memory_order_release);
+                        state->cancelRequested.store(true, std::memory_order_release);
+                    }
+                });
+            }
+#elif defined(__linux__)
+            const sigset_t mask = m_signalMask.masked();
+            m_sigFd.reset(::signalfd(-1, &mask, SFD_NONBLOCK | SFD_CLOEXEC));
+            m_wakeFd.reset(::eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC));
+            if (!m_sigFd.valid() || !m_wakeFd.valid()) {
+                m_sigFd.reset();
+                m_wakeFd.reset();
+                auto state = m_state;
+                m_watcher = std::jthread([mask, state = std::move(state)]() {
+                    try {
+                        pollSigtimedwaitBlockedSignals(mask, state);
+                    } catch (...) {
+                        state->watcherFailed.store(true, std::memory_order_release);
+                        state->cancelRequested.store(true, std::memory_order_release);
+                    }
+                });
+                return;
+            }
+            const int sigFd = m_sigFd.get();
+            const int wakeFd = m_wakeFd.get();
+            auto state = m_state;
+            m_watcher = std::jthread([sigFd, wakeFd, mask, state = std::move(state)]() {
+                try {
+                    std::array<struct pollfd, 2> fds {};
+                    fds[0] = {sigFd, POLLIN, 0};
+                    fds[1] = {wakeFd, POLLIN, 0};
+                    while (!state->stopping.load(std::memory_order_acquire)) {
+                        const int n = ::poll(fds.data(), static_cast<nfds_t>(fds.size()), 250);
+                        if (n < 0) {
+                            if (errno == EINTR) {
+                                continue;
+                            }
+                            const int err = errno;
+                            int expectedErr = 0;
+                            (void)state->watcherError.compare_exchange_strong(
+                                expectedErr, err, std::memory_order_acq_rel);
+                            state->watcherFailed.store(true, std::memory_order_release);
+                            state->cancelRequested.store(true, std::memory_order_release);
+                            pollSigtimedwaitBlockedSignals(mask, state);
+                            return;
+                        }
+                        if (n == 0) {
                             continue;
                         }
-                        return;
-                    }
-                    if (n == 0) {
-                        continue;
-                    }
-                    if (ev.filter == EVFILT_USER) {
-                        return;
-                    }
-                    if (ev.filter == EVFILT_SIGNAL) {
-                        const int sig = static_cast<int>(ev.ident);
-                        int expected = 0;
-                        (void)state->receivedSignal.compare_exchange_strong(
-                            expected, sig, std::memory_order_acq_rel);
-                        state->cancelRequested.store(true, std::memory_order_release);
-                        drainPendingBlockedSignal(sig);
-                    }
-                }
-            });
-        } else {
-            // Bounded fallback if kqueue() failed so destructor join never blocks.
-            m_watcher = std::jthread([state = std::move(state)] {
-                while (!state->stopping.load(std::memory_order_acquire)) {
-                    for (const int sig : {SIGTERM, SIGINT}) {
-                        sigset_t pending;
-                        sigemptyset(&pending);
-                        if (::sigpending(&pending) == 0 && sigismember(&pending, sig) == 1) {
-                            int expected = 0;
-                            (void)state->receivedSignal.compare_exchange_strong(
-                                expected, sig, std::memory_order_acq_rel);
+                        const auto wakeRevents = static_cast<unsigned>(fds[1].revents);
+                        if ((wakeRevents & static_cast<unsigned>(POLLIN)) != 0u) {
+                            if (state->stopping.load(std::memory_order_acquire)) {
+                                return;
+                            }
+                        } else if ((wakeRevents & static_cast<unsigned>(POLLHUP | POLLERR | POLLNVAL)) != 0u) {
+                            if (state->stopping.load(std::memory_order_acquire)) {
+                                return;
+                            }
+                            int expectedErr = 0;
+                            (void)state->watcherError.compare_exchange_strong(
+                                expectedErr, EIO, std::memory_order_acq_rel);
+                            state->watcherFailed.store(true, std::memory_order_release);
                             state->cancelRequested.store(true, std::memory_order_release);
-                            drainPendingBlockedSignal(sig);
+                            pollSigtimedwaitBlockedSignals(mask, state);
+                            return;
+                        }
+                        const auto sigRevents = static_cast<unsigned>(fds[0].revents);
+                        if ((sigRevents & static_cast<unsigned>(POLLIN)) != 0u) {
+                            struct signalfd_siginfo si {};
+                            while (::read(sigFd, &si, sizeof(si)) == static_cast<ssize_t>(sizeof(si))) {
+                                const int sig = static_cast<int>(si.ssi_signo);
+                                int expected = 0;
+                                (void)state->receivedSignal.compare_exchange_strong(
+                                    expected, sig, std::memory_order_acq_rel);
+                                state->cancelRequested.store(true, std::memory_order_release);
+                            }
+                        } else if ((sigRevents & static_cast<unsigned>(POLLHUP | POLLERR | POLLNVAL)) != 0u) {
+                            int expectedErr = 0;
+                            (void)state->watcherError.compare_exchange_strong(
+                                expectedErr, EIO, std::memory_order_acq_rel);
+                            state->watcherFailed.store(true, std::memory_order_release);
+                            state->cancelRequested.store(true, std::memory_order_release);
+                            pollSigtimedwaitBlockedSignals(mask, state);
+                            return;
                         }
                     }
-                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-                }
-            });
-        }
-#elif defined(__linux__)
-        m_sigFd.reset(::signalfd(-1, &m_signalMask.masked(), SFD_NONBLOCK | SFD_CLOEXEC));
-        m_wakeFd.reset(::eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC));
-        if (!m_sigFd.valid() || !m_wakeFd.valid()) {
-            m_sigFd.reset();
-            m_wakeFd.reset();
-            const sigset_t mask = m_signalMask.masked();
-            auto state = m_state;
-            m_watcher = std::jthread([mask, state = std::move(state)] {
-                while (!state->stopping.load(std::memory_order_acquire)) {
-                    struct timespec ts {0, 10'000'000};
-                    const int sig = ::sigtimedwait(&mask, nullptr, &ts);
-                    if (sig > 0) {
-                        int expected = 0;
-                        (void)state->receivedSignal.compare_exchange_strong(
-                            expected, sig, std::memory_order_acq_rel);
-                        state->cancelRequested.store(true, std::memory_order_release);
-                    }
-                }
-            });
-            return;
-        }
-        const int sigFd = m_sigFd.get();
-        const int wakeFd = m_wakeFd.get();
-        auto state = m_state;
-        m_watcher = std::jthread([sigFd, wakeFd, state = std::move(state)] {
-            std::array<struct pollfd, 2> fds {};
-            fds[0] = {sigFd, POLLIN, 0};
-            fds[1] = {wakeFd, POLLIN, 0};
-            while (!state->stopping.load(std::memory_order_acquire)) {
-                const int n = ::poll(fds.data(), static_cast<nfds_t>(fds.size()), 250);
-                if (n < 0) {
-                    if (errno == EINTR) {
-                        continue;
-                    }
-                    return;
-                }
-                if (n == 0) {
-                    continue;
-                }
-                if ((static_cast<unsigned>(fds[1].revents) &
-                     static_cast<unsigned>(POLLIN | POLLHUP | POLLERR | POLLNVAL)) != 0u) {
-                    return;
-                }
-                if ((static_cast<unsigned>(fds[0].revents) & static_cast<unsigned>(POLLIN)) != 0u) {
-                    struct signalfd_siginfo si {};
-                    while (::read(sigFd, &si, sizeof(si)) == static_cast<ssize_t>(sizeof(si))) {
-                        const int sig = static_cast<int>(si.ssi_signo);
-                        int expected = 0;
-                        (void)state->receivedSignal.compare_exchange_strong(
-                            expected, sig, std::memory_order_acq_rel);
-                        state->cancelRequested.store(true, std::memory_order_release);
-                    }
-                }
-            }
-        });
-#else
-        const sigset_t mask = m_signalMask.masked();
-        auto state = m_state;
-        m_watcher = std::jthread([mask, state = std::move(state)] {
-            while (!state->stopping.load(std::memory_order_acquire)) {
-                struct timespec ts {0, 10'000'000};
-                const int sig = ::sigtimedwait(&mask, nullptr, &ts);
-                if (sig > 0) {
-                    int expected = 0;
-                    (void)state->receivedSignal.compare_exchange_strong(
-                        expected, sig, std::memory_order_acq_rel);
+                } catch (...) {
+                    state->watcherFailed.store(true, std::memory_order_release);
                     state->cancelRequested.store(true, std::memory_order_release);
                 }
-            }
-        });
+            });
+#else
+            const sigset_t mask = m_signalMask.masked();
+            auto state = m_state;
+            m_watcher = std::jthread([mask, state = std::move(state)]() {
+                try {
+                    pollSigtimedwaitBlockedSignals(mask, state);
+                } catch (...) {
+                    state->watcherFailed.store(true, std::memory_order_release);
+                    state->cancelRequested.store(true, std::memory_order_release);
+                }
+            });
 #endif
+        } catch (const std::exception& ex) {
+            m_initError = std::string("failed to start POSIX signal watcher thread: ") + ex.what();
+            m_state->watcherFailed.store(true, std::memory_order_release);
+            m_state->cancelRequested.store(true, std::memory_order_release);
+        }
     }
 
     ~ScopedSignalWatcher() noexcept
@@ -424,6 +527,11 @@ public:
     ScopedSignalWatcher(ScopedSignalWatcher&&) = delete;
     ScopedSignalWatcher& operator=(ScopedSignalWatcher&&) = delete;
 
+    [[nodiscard]] bool ok() const noexcept { return m_initError.empty(); }
+    [[nodiscard]] const std::string& initError() const noexcept { return m_initError; }
+    [[nodiscard]] bool watcherFailed() const noexcept { return m_state->watcherFailed.load(std::memory_order_acquire); }
+    [[nodiscard]] int watcherError() const noexcept { return m_state->watcherError.load(std::memory_order_acquire); }
+    [[nodiscard]] int receivedSignal() const noexcept { return m_state->receivedSignal.load(std::memory_order_acquire); }
     [[nodiscard]] std::atomic<bool>* cancelFlag() const noexcept { return &m_state->cancelRequested; }
 
 private:
@@ -438,27 +546,31 @@ private:
 #endif
     // Shared with m_watcher thread (Rules 1, 12).
     std::shared_ptr<RenderCancelState> m_state;
+    std::string m_initError;
     std::jthread m_watcher;
 };
 #else
 // Thread affinity: main thread only. Invocation-scoped cancellation holder on
-// Windows (no POSIX signals).
+// Windows (no POSIX signals; single-threaded value ownership, Rule 1).
 class ScopedSignalWatcher final {
 public:
-    ScopedSignalWatcher()
-        : m_state(std::make_shared<RenderCancelState>())
-    {
-    }
+    ScopedSignalWatcher() noexcept = default;
     ~ScopedSignalWatcher() noexcept = default;
     ScopedSignalWatcher(const ScopedSignalWatcher&) = delete;
     ScopedSignalWatcher& operator=(const ScopedSignalWatcher&) = delete;
     ScopedSignalWatcher(ScopedSignalWatcher&&) = delete;
     ScopedSignalWatcher& operator=(ScopedSignalWatcher&&) = delete;
 
-    [[nodiscard]] std::atomic<bool>* cancelFlag() const noexcept { return &m_state->cancelRequested; }
+    [[nodiscard]] bool ok() const noexcept { return true; }
+    [[nodiscard]] const std::string& initError() const noexcept { return m_initError; }
+    [[nodiscard]] bool watcherFailed() const noexcept { return false; }
+    [[nodiscard]] int watcherError() const noexcept { return 0; }
+    [[nodiscard]] int receivedSignal() const noexcept { return 0; }
+    [[nodiscard]] std::atomic<bool>* cancelFlag() noexcept { return &m_state.cancelRequested; }
 
 private:
-    std::shared_ptr<RenderCancelState> m_state;
+    RenderCancelState m_state;
+    std::string m_initError;
 };
 
 // Thread affinity: main thread only. Non-copyable, non-movable RAII wrapper for
@@ -500,6 +612,18 @@ private:
 int ffmpegInterruptCallback(void* opaque) noexcept
 {
     return isCancelRequested(static_cast<const std::atomic<bool>*>(opaque)) ? 1 : 0;
+}
+
+// FFmpeg's Windows file protocol decodes narrow filenames as UTF-8 via
+// MultiByteToWideChar(CP_UTF8), while POSIX syscalls use native filesystem
+// encoding (ASTRA-R4-OTH-24).
+QByteArray encodePathForFfmpeg(const QString& path)
+{
+#ifdef _WIN32
+    return path.toUtf8();
+#else
+    return QFile::encodeName(path);
+#endif
 }
 
 // Exclusively creates a unique temporary file in `dirPath` (O_CREAT | O_EXCL on
@@ -1287,11 +1411,11 @@ QJsonObject runVideoMuxProbe(const VideoProbeSpec& spec,
         result.insert(QStringLiteral("error"), err);
         return result;
     }
-    const QByteArray tmpPathUtf8 = QFile::encodeName(atomicOut.tempPath());
+    const QByteArray tmpPathFfmpeg = encodePathForFfmpeg(atomicOut.tempPath());
 
     AVFormatContext* rawFmt = nullptr;
     int rc = avformat_alloc_output_context2(
-        &rawFmt, nullptr, spec.container.toUtf8().constData(), tmpPathUtf8.constData());
+        &rawFmt, nullptr, spec.container.toUtf8().constData(), tmpPathFfmpeg.constData());
     FormatPtr fmt(rawFmt);
     if (rc < 0 || !fmt) {
         result.insert(QStringLiteral("error"), QStringLiteral("avformat_alloc_output_context2: %1").arg(avErrorString(rc)));
@@ -1397,7 +1521,7 @@ QJsonObject runVideoMuxProbe(const VideoProbeSpec& spec,
         return result;
     }
 
-    rc = avio_open2(&fmt->pb, tmpPathUtf8.constData(), AVIO_FLAG_WRITE, &fmt->interrupt_callback, nullptr);
+    rc = avio_open2(&fmt->pb, tmpPathFfmpeg.constData(), AVIO_FLAG_WRITE, &fmt->interrupt_callback, nullptr);
     if (rc < 0) {
         result.insert(QStringLiteral("error"), QStringLiteral("avio_open2: %1").arg(avErrorString(rc)));
         return result;
@@ -1568,11 +1692,11 @@ QJsonObject runAudioMuxProbe(const AudioProbeSpec& spec,
         result.insert(QStringLiteral("error"), err);
         return result;
     }
-    const QByteArray tmpPathUtf8 = QFile::encodeName(atomicOut.tempPath());
+    const QByteArray tmpPathFfmpeg = encodePathForFfmpeg(atomicOut.tempPath());
 
     AVFormatContext* rawFmt = nullptr;
     int rc = avformat_alloc_output_context2(
-        &rawFmt, nullptr, spec.container.toUtf8().constData(), tmpPathUtf8.constData());
+        &rawFmt, nullptr, spec.container.toUtf8().constData(), tmpPathFfmpeg.constData());
     FormatPtr fmt(rawFmt);
     if (rc < 0 || !fmt) {
         result.insert(QStringLiteral("error"), QStringLiteral("avformat_alloc_output_context2: %1").arg(avErrorString(rc)));
@@ -1620,7 +1744,7 @@ QJsonObject runAudioMuxProbe(const AudioProbeSpec& spec,
         return result;
     }
 
-    rc = avio_open2(&fmt->pb, tmpPathUtf8.constData(), AVIO_FLAG_WRITE, &fmt->interrupt_callback, nullptr);
+    rc = avio_open2(&fmt->pb, tmpPathFfmpeg.constData(), AVIO_FLAG_WRITE, &fmt->interrupt_callback, nullptr);
     if (rc < 0) {
         result.insert(QStringLiteral("error"), QStringLiteral("avio_open2: %1").arg(avErrorString(rc)));
         return result;
@@ -2822,18 +2946,30 @@ int main(int argc, char** argv)
         }
 
         ScopedSignalWatcher signalWatcher;
+        if (!signalWatcher.ok()) {
+            std::fprintf(stderr, "Signal watcher initialization failed: %s\n", signalWatcher.initError().c_str());
+            return kExitRuntimeError;
+        }
         int qtArgc = static_cast<int>(parsed.qtArgv.size());
         parsed.qtArgv.push_back(nullptr);
 
+        int rc = kExitUsageOrPolicyError;
         if (parsed.subcommand == Subcommand::Capabilities) {
-            return runCapabilitiesCommand(qtArgc, parsed.qtArgv.data(), parsed.keepOutputsDir, signalWatcher.cancelFlag());
-        }
-        if (parsed.subcommand == Subcommand::ProbeRhi) {
-            return runProbeRhiCommand(qtArgc, parsed.qtArgv.data(), parsed.fontsDir, signalWatcher.cancelFlag());
+            rc = runCapabilitiesCommand(qtArgc, parsed.qtArgv.data(), parsed.keepOutputsDir, signalWatcher.cancelFlag());
+        } else if (parsed.subcommand == Subcommand::ProbeRhi) {
+            rc = runProbeRhiCommand(qtArgc, parsed.qtArgv.data(), parsed.fontsDir, signalWatcher.cancelFlag());
+        } else {
+            printUsage();
+            return kExitUsageOrPolicyError;
         }
 
-        printUsage();
-        return kExitUsageOrPolicyError;
+        if (signalWatcher.watcherFailed() && signalWatcher.receivedSignal() == 0) {
+            std::fprintf(stderr,
+                         "Signal watcher failed during execution (errno=%d); aborted cleanly\n",
+                         signalWatcher.watcherError());
+            return kExitRuntimeError;
+        }
+        return rc;
     } catch (const std::exception& ex) {
         std::fprintf(stderr, "Unhandled exception: %s\n", ex.what());
         return kExitRuntimeError;

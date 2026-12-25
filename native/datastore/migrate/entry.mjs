@@ -2,10 +2,10 @@
 // section 8): the TypeScript MigrationRunner on the helper's SQLite, and
 // nothing else. The helper sets globalThis.__host before this module runs:
 //   __host.sqlite      the capability of graph-runner/src/host/sqlite.cpp
-//   __host.migrate     {database, hostname(), randomHex(count), setTimer(fn, ms),
-//                       log(level, text), acquireMigrateLock(),
-//                       assertNotCancelled(strict), assertWriterLock(),
-//                       isWriterLockLost()}
+//   __host.migrate     {database, hostname(), pid(), randomHex(count),
+//                       setTimer(fn, ms), log(level, text),
+//                       acquireMigrateLock(), assertNotCancelled(strict),
+//                       assertWriterLock(), isWriterLockLost()}
 // The module's promise is the result: it resolves when the schema is current
 // and globalThis.__migrated holds the count, and it rejects with the failure.
 import { DatabaseSync } from "node:sqlite";
@@ -16,7 +16,12 @@ import { registerSqliteBaselineAliveGuard } from "nodetool-migrate:sqlite-baseli
 import { migrations as builtinMigrations } from "nodetool-migrate:versions";
 
 const host = globalThis.__host.migrate;
-const MIGRATE_LOCK_OWNER_PREFIX = "migrate-lock";
+const MIGRATE_LOCK_OWNER_PREFIX = "helper-migrate-lock";
+// Structured owner ID emitted by MigrationRunner:
+//   `<kind>:<pid>:<16+ lowercase hex nonce>:<hostname>`
+// Default TypeScript runners always emit `ts-runner:<pid>:<nonce>:<hostname>`,
+// so no hostname can spoof `helper-migrate-lock:`.
+const MIGRATE_LOCK_OWNER_PATTERN = /^helper-migrate-lock:[0-9]+:[0-9a-f]{16,}:/;
 
 const line = (level) => (...args) => host.log(level, args.map((arg) => String(arg)).join(" "));
 globalThis.console = { log: line("info"), info: line("info"), debug: line("debug"), warn: line("warn"), error: line("error") };
@@ -102,10 +107,11 @@ function tryReadOnlyFastPath() {
 }
 
 // Called only while this helper holds `<dbDir>/migrate.lock` exclusively and
-// its parent holds `<dbDir>/writer.lock`. Only lock rows stamped with
-// `migrate-lock:` belong to a prior `migrate.lock` holder whose termination is
-// established by our exclusive OS lock; any other owner (e.g. a live TypeScript
-// MigrationRunner) is left intact so normal lock contention waiting applies.
+// its parent holds `<dbDir>/writer.lock`. Only lock rows matching the
+// structured `helper-migrate-lock:<pid>:<hex>:<host>` format belong to a prior
+// `migrate.lock` holder whose termination is established by our exclusive OS
+// lock; any other owner (e.g. a live TypeScript MigrationRunner stamped with
+// `ts-runner:...`) is left intact so normal lock contention waiting applies.
 function takeOverLockRow(sqlite) {
   host.assertNotCancelled(true);
   sqlite.exec("BEGIN IMMEDIATE");
@@ -125,9 +131,9 @@ function takeOverLockRow(sqlite) {
       return;
     }
     const lockedBy = typeof row.locked_by === "string" ? row.locked_by : "";
-    if (!lockedBy.startsWith(`${MIGRATE_LOCK_OWNER_PREFIX}:`)) {
+    if (!MIGRATE_LOCK_OWNER_PATTERN.test(lockedBy)) {
       sqlite.exec("COMMIT");
-      host.log("warn", "migration lock row is held by a non-migrate.lock owner; waiting instead of clearing");
+      host.log("warn", "migration lock row is held by a non-helper owner; waiting instead of clearing");
       return;
     }
     host.assertNotCancelled(true);
@@ -280,7 +286,8 @@ if (tryReadOnlyFastPath()) {
     const adapter = new HelperSQLiteMigrationAdapter(sqlite);
     registerSqliteBaselineAliveGuard(sqlite, () => adapter.assertAliveSync());
     const applied = await new MigrationRunner(adapter, undefined, {
-      lockOwnerPrefix: MIGRATE_LOCK_OWNER_PREFIX
+      lockOwnerPrefix: MIGRATE_LOCK_OWNER_PREFIX,
+      lockOwnerPid: host.pid()
     }).migrate();
     globalThis.__migrated = applied.length;
   } finally {

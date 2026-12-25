@@ -1671,6 +1671,43 @@ void atomicWriteSecurityAndPermissions(Suite& t) {
 #endif
 }
 
+// ASTRA-R4-GR-9: isNestedFolder propagates directory enumeration and marker
+// metadata errors instead of treating indeterminate filesystem states as false.
+void isNestedFolderPropagatesFilesystemErrors(Suite& t) {
+  {
+    gr::host::FileJobHooks hooks;
+    hooks.failErrno = [](std::string_view point) -> int {
+      return point == "isNestedFolder:readdir" ? EIO : 0;
+    };
+    Host h(std::move(hooks));
+    fs::create_directories(h.dir.path("ws/proj/.nodetool"));
+    const std::string err = h.str(
+        "(() => { try { return String(f.isNestedFolder('proj')); } catch (e) { return e.message; } })()");
+    CHECK(step5::contains(err, "EIO"));
+  }
+  {
+    gr::host::FileJobHooks hooks;
+    hooks.failErrno = [](std::string_view point) -> int {
+      return point == "isNestedFolder:fstatat" ? EIO : 0;
+    };
+    Host h(std::move(hooks));
+    fs::create_directories(h.dir.path("ws/proj/.nodetool"));
+    const std::string err = h.str(
+        "(() => { try { return String(f.isNestedFolder('proj')); } catch (e) { return e.message; } })()");
+    CHECK(step5::contains(err, "EIO"));
+  }
+  {
+    Host h;
+    fs::create_directories(h.dir.path("ws/proj/.nodetool"));
+    fs::create_directories(h.dir.path("ws/plain"));
+    writeText(h.dir.path("ws/file.txt"), "hello");
+    CHECK(h.str("String(f.isNestedFolder('proj'))") == "true");
+    CHECK(h.str("String(f.isNestedFolder('plain'))") == "false");
+    CHECK(h.str("String(f.isNestedFolder('file.txt'))") == "false");
+    CHECK(h.str("String(f.isNestedFolder('missing'))") == "false");
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1706,6 +1743,7 @@ int main(int argc, char** argv) {
       {"networkLaneIsExplicit", networkLaneIsExplicit},
 #endif
       {"failureDisposal", failureDisposal},
+      {"isNestedFolderPropagatesFilesystemErrors", isNestedFolderPropagatesFilesystemErrors},
   };
   const char* only = std::getenv("GR_FILES_ASYNC_ONLY");
   for (const auto& [name, fn] : tests) {

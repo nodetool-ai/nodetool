@@ -547,14 +547,16 @@ bool renderWithState(Instance& inst, bool applyState, const juce::String& state,
     if (applyState && !inst.decodeStateForApply(state, decoded, error)) {
         return false;
     }
-    inst.invokePreApplyLockHookForTest();
+    if (applyState) {
+        inst.invokePreApplyLockHookForTest();
+    }
     std::unique_lock<std::recursive_mutex> guard(inst.lock, std::defer_lock);
     if (!inst.acquireAndPrepareOfflineLocked(applyState, state, decoded, sampleRate, "offline render",
                                              guard, error, cancel, cancelCtx)) {
         return false;
     }
     const std::atomic<bool>* effectiveCancel = cancel ? cancel : (cancelCtx ? &cancelCtx->flag() : nullptr);
-    return inst.render(sampleRate, frames, events, out, error, effectiveCancel);
+    return inst.renderPreparedLocked(sampleRate, frames, events, out, error, effectiveCancel);
 }
 
 bool processWithState(Instance& inst, bool applyState, const juce::String& state,
@@ -584,14 +586,16 @@ bool processWithState(Instance& inst, bool applyState, const juce::String& state
     if (applyState && !inst.decodeStateForApply(state, decoded, error)) {
         return false;
     }
-    inst.invokePreApplyLockHookForTest();
+    if (applyState) {
+        inst.invokePreApplyLockHookForTest();
+    }
     std::unique_lock<std::recursive_mutex> guard(inst.lock, std::defer_lock);
     if (!inst.acquireAndPrepareOfflineLocked(applyState, state, decoded, sampleRate, "offline process",
                                              guard, error, cancel, cancelCtx)) {
         return false;
     }
     const std::atomic<bool>* effectiveCancel = cancel ? cancel : (cancelCtx ? &cancelCtx->flag() : nullptr);
-    return inst.process(sampleRate, input, out, error, effectiveCancel);
+    return inst.processPreparedLocked(sampleRate, input, out, error, effectiveCancel);
 }
 
 bool decodeNoteExpression(const ShmMidiEvent& event, NoteExpressionValue& out) {
@@ -892,11 +896,16 @@ juce::String Instance::encodeAndPublishState(const juce::MemoryBlock& mb, std::u
     return encoded;
 }
 
-juce::String Instance::getState() {
+juce::String Instance::getState(CancellationContext* cancelCtx) {
     juce::MemoryBlock mb;
     std::uint64_t capturedVersion = 0;
     {
-        std::lock_guard<std::recursive_mutex> guard(lock);
+        ScopedMmExit mmExit;
+        std::unique_lock<std::recursive_mutex> guard(lock, std::defer_lock);
+        juce::String lockErr;
+        if (!acquireOrderedLocks(mmExit, guard, lockErr, nullptr, cancelCtx)) {
+            return {};
+        }
         if (!plugin_) return {};
         {
             std::lock_guard<std::mutex> stateGuard(stateMutex_);
@@ -911,6 +920,17 @@ std::optional<juce::String> Instance::tryGetState() {
     juce::MemoryBlock mb;
     std::uint64_t capturedVersion = 0;
     {
+        ScopedMmExit mmExit;
+        auto* mm = juce::MessageManager::getInstanceWithoutCreating();
+        const bool needMmLock = requiresMessageManagerForSetup_ && mm != nullptr &&
+                                !mm->isThisTheMessageThread() && !mm->currentThreadHasLockedMessageManager();
+        if (needMmLock) {
+            mmExit.lock = std::make_shared<juce::MessageManager::Lock>();
+            if (!mmExit.lock->tryEnter()) {
+                return std::nullopt;
+            }
+            mmExit.acquired = true;
+        }
         std::unique_lock<std::recursive_mutex> guard(lock, std::try_to_lock);
         if (!guard.owns_lock()) return std::nullopt;
         if (!plugin_) return juce::String();
@@ -974,13 +994,82 @@ bool Instance::applyDecodedStateLocked(DecodedState& decoded, juce::String& erro
     return true;
 }
 
+bool Instance::acquireOrderedLocks(ScopedMmExit& mmExit,
+                                   std::unique_lock<std::recursive_mutex>& guard,
+                                   juce::String& error,
+                                   const std::atomic<bool>* cancel,
+                                   CancellationContext* cancelCtx) {
+    const auto isCancelled = [&] {
+        return (cancel && cancel->load(std::memory_order_acquire)) ||
+               (cancelCtx && cancelCtx->isCancelled());
+    };
+    auto* mm = juce::MessageManager::getInstanceWithoutCreating();
+    const bool needMmLock = requiresMessageManagerForSetup_ && mm != nullptr &&
+                            !mm->isThisTheMessageThread() && !mm->currentThreadHasLockedMessageManager();
+    if (!needMmLock) {
+        if (isCancelled()) { error = "Cancelled"; return false; }
+        guard.lock();
+        if (isCancelled()) {
+            guard.unlock();
+            error = "Cancelled";
+            return false;
+        }
+        return true;
+    }
+
+    // Strict global lock order: MessageManager::Lock -> Instance::lock (never inverted).
+    // While holding MessageManager::Lock, only try_lock() Instance::lock so the message thread
+    // is never stalled behind another worker's processBlock().
+    for (;;) {
+        if (isCancelled()) { error = "Cancelled"; return false; }
+        mmExit.release();
+        mmExit.cancelCtx = cancelCtx;
+        mmExit.lock = std::make_shared<juce::MessageManager::Lock>();
+        if (cancelCtx && !cancelCtx->registerMessageLockWaiter(mmExit.lock)) {
+            mmExit.release();
+            error = "Cancelled";
+            return false;
+        }
+        if (!mmExit.lock->tryEnter()) {
+            mmExit.release();
+            if (isCancelled()) { error = "Cancelled"; return false; }
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            continue;
+        }
+        mmExit.acquired = true;
+        if (isCancelled()) {
+            mmExit.release();
+            error = "Cancelled";
+            return false;
+        }
+        if (!guard.try_lock()) {
+            mmExit.release();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            continue;
+        }
+        if (isCancelled()) {
+            guard.unlock();
+            mmExit.release();
+            error = "Cancelled";
+            return false;
+        }
+        return true;
+    }
+}
+
 bool Instance::applyStateUnderLockWithRetry(const juce::String& base64, DecodedState& decoded,
+                                            ScopedMmExit& mmExit,
                                             std::unique_lock<std::recursive_mutex>& guard,
                                             bool rejectBusyMode, const char* opName,
                                             juce::String& error,
-                                            const std::atomic<bool>* cancel) {
+                                            const std::atomic<bool>* cancel,
+                                            CancellationContext* cancelCtx) {
+    const auto isCancelled = [&] {
+        return (cancel && cancel->load(std::memory_order_acquire)) ||
+               (cancelCtx && cancelCtx->isCancelled());
+    };
     for (;;) {
-        if (cancel && cancel->load(std::memory_order_acquire)) {
+        if (isCancelled()) {
             error = "Cancelled";
             return false;
         }
@@ -1011,18 +1100,21 @@ bool Instance::applyStateUnderLockWithRetry(const juce::String& base64, DecodedS
             return true;
         }
         if (!decoded.hasDecodedBytes) {
-            // Another request mutated appliedState_ since off-lock preparation; decode off-lock
-            // so live audio is never blocked by Base64 decoding, then revalidate under lock.
+            // Another request mutated appliedState_ since off-lock preparation; release BOTH
+            // locks so neither live audio nor the message thread is blocked by Base64 decoding,
+            // then re-acquire in strict global order (MessageManager::Lock -> Instance::lock).
             guard.unlock();
+            mmExit.release();
             decoded.bytes.reset();
             juce::MemoryOutputStream out(decoded.bytes, false);
             if (!juce::Base64::convertFromBase64(out, decoded.target)) {
-                guard.lock();
                 error = "Plug-in state is not valid base64";
                 return false;
             }
             decoded.hasDecodedBytes = true;
-            guard.lock();
+            if (!acquireOrderedLocks(mmExit, guard, error, cancel, cancelCtx)) {
+                return false;
+            }
             continue;
         }
         return applyDecodedStateLocked(decoded, error);
@@ -1035,134 +1127,39 @@ bool Instance::acquireAndPrepareOfflineLocked(bool applyState, const juce::Strin
                                               juce::String& error,
                                               const std::atomic<bool>* cancel,
                                               CancellationContext* cancelCtx) {
-    const auto isCancelled = [&] {
-        return (cancel && cancel->load(std::memory_order_acquire)) ||
-               (cancelCtx && cancelCtx->isCancelled());
-    };
-    auto* mm = juce::MessageManager::getInstanceWithoutCreating();
-    const bool needMmLock = requiresMessageManagerForSetup_ && mm != nullptr &&
-                            !mm->isThisTheMessageThread() && !mm->currentThreadHasLockedMessageManager();
-    if (!needMmLock) {
-        guard.lock();
-        if (isCancelled()) { error = "Cancelled"; return false; }
-        if (!plugin_) { error = "No plug-in loaded"; return false; }
-        if (!checkOfflineModeAllowedLocked(opName, error)) return false;
-        if (applyState) {
-            const std::atomic<bool>* effectiveCancel = cancel ? cancel : (cancelCtx ? &cancelCtx->flag() : nullptr);
-            if (!applyStateUnderLockWithRetry(state, decoded, guard, /*rejectBusyMode=*/true,
-                                              opName, error, effectiveCancel)) {
-                return false;
-            }
-        }
-        return true;
+    ScopedMmExit mmExit;
+    if (!acquireOrderedLocks(mmExit, guard, error, cancel, cancelCtx)) {
+        return false;
     }
-
-    // Stack-only RAII guard ensuring MessageManager::Lock::exit() runs on all exit paths.
-    // Thread affinity: worker thread only.
-    struct ScopedMmExit {
-        // Shared briefly via std::weak_ptr in CancellationContext so Host::shutdown() can abort
-        // pending MessageManager::Lock waits without raw pointers (Rules 1 and 12).
-        std::shared_ptr<juce::MessageManager::Lock> lock;
-        CancellationContext* cancelCtx = nullptr;
-        bool acquired = false;
-        ~ScopedMmExit() noexcept {
-            release();
-        }
-        void release() noexcept {
-            if (acquired && lock) {
-                lock->exit();
-                acquired = false;
-            }
-            lock.reset();
-            if (cancelCtx) {
-                cancelCtx->pruneMessageLockWaiters();
-            }
-        }
-        ScopedMmExit() = default;
-        ScopedMmExit(const ScopedMmExit&) = delete;
-        ScopedMmExit& operator=(const ScopedMmExit&) = delete;
-    };
-
-    // Strict global lock order: MessageManager::Lock -> Instance::lock (never inverted).
-    // While holding MessageManager::Lock, only try_lock() Instance::lock so the message thread
-    // is never stalled behind another worker's processBlock().
-    for (;;) {
-        if (isCancelled()) { error = "Cancelled"; return false; }
-        ScopedMmExit mmExit;
-        mmExit.cancelCtx = cancelCtx;
-        mmExit.lock = std::make_shared<juce::MessageManager::Lock>();
-        if (cancelCtx && !cancelCtx->registerMessageLockWaiter(mmExit.lock)) {
-            error = "Cancelled";
+    if (!plugin_) { error = "No plug-in loaded"; return false; }
+    if (!checkOfflineModeAllowedLocked(opName, error)) return false;
+    if (applyState) {
+        const std::atomic<bool>* effectiveCancel = cancel ? cancel : (cancelCtx ? &cancelCtx->flag() : nullptr);
+        if (!applyStateUnderLockWithRetry(state, decoded, mmExit, guard, /*rejectBusyMode=*/true,
+                                          opName, error, effectiveCancel, cancelCtx)) {
             return false;
         }
-        if (!mmExit.lock->tryEnter()) {
-            mmExit.release();
-            if (isCancelled()) { error = "Cancelled"; return false; }
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            continue;
-        }
-        mmExit.acquired = true;
-        if (isCancelled()) { error = "Cancelled"; return false; }
-
-        if (!guard.try_lock()) {
-            mmExit.release();
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            continue;
-        }
-
-        if (isCancelled()) { error = "Cancelled"; return false; }
-        if (!plugin_) { error = "No plug-in loaded"; return false; }
-        if (!checkOfflineModeAllowedLocked(opName, error)) return false;
-
-        if (applyState && !decoded.isEmptyTarget) {
-            bool alreadyMatches = false;
-            {
-                std::lock_guard<std::mutex> stateGuard(stateMutex_);
-                if (state.isEmpty() && decoded.target != defaultState_) {
-                    decoded.target = defaultState_;
-                    decoded.hasDecodedBytes = false;
-                    if (decoded.target.isEmpty()) {
-                        decoded.isEmptyTarget = true;
-                        alreadyMatches = true;
-                    }
-                }
-                if (!alreadyMatches) {
-                    alreadyMatches = (decoded.target == appliedState_);
-                }
-            }
-            if (!alreadyMatches && !decoded.hasDecodedBytes) {
-                // Release both locks before Base64 decoding off-lock, then re-acquire in order.
-                guard.unlock();
-                mmExit.release();
-                decoded.bytes.reset();
-                juce::MemoryOutputStream out(decoded.bytes, false);
-                if (!juce::Base64::convertFromBase64(out, decoded.target)) {
-                    error = "Plug-in state is not valid base64";
-                    return false;
-                }
-                decoded.hasDecodedBytes = true;
-                continue;
-            }
-            if (!alreadyMatches && !applyDecodedStateLocked(decoded, error)) {
-                return false;
-            }
-        }
-        // Prepare offline playback while holding MessageManager::Lock so JUCE VST3 prepareToPlay()
-        // satisfies MessageManagerLock immediately, then release MessageManager::Lock before
-        // running processBlock() under `guard` alone.
-        prepare(sampleRate, true, block_);
-        mmExit.release();
-        return true;
     }
+    // Prepare offline playback while holding MessageManager::Lock (when off message thread) so
+    // JUCE VST3 prepareToPlay() satisfies MessageManagerLock immediately, then release
+    // MessageManager::Lock before running processBlock() under `guard` alone.
+    prepare(sampleRate, true, block_);
+    mmExit.release();
+    return true;
 }
 
-bool Instance::setState(const juce::String& base64, juce::String& error) {
+bool Instance::setState(const juce::String& base64, juce::String& error,
+                        CancellationContext* cancelCtx) {
     DecodedState decoded;
     if (!decodeStateForApply(base64, decoded, error)) return false;
     invokePreApplyLockHookForTest();
-    std::unique_lock<std::recursive_mutex> guard(lock);
-    return applyStateUnderLockWithRetry(base64, decoded, guard, /*rejectBusyMode=*/false,
-                                        "setState", error, nullptr);
+    ScopedMmExit mmExit;
+    std::unique_lock<std::recursive_mutex> guard(lock, std::defer_lock);
+    if (!acquireOrderedLocks(mmExit, guard, error, nullptr, cancelCtx)) {
+        return false;
+    }
+    return applyStateUnderLockWithRetry(base64, decoded, mmExit, guard, /*rejectBusyMode=*/false,
+                                        "setState", error, nullptr, cancelCtx);
 }
 
 juce::var Instance::listPresets() {
@@ -1179,8 +1176,10 @@ bool Instance::listPresetsWithState(bool applyState, const juce::String& state,
     std::vector<juce::String> names;
     int currentProgram = 0;
     {
-        std::unique_lock<std::recursive_mutex> guard(lock);
-        if (applyState && !applyStateUnderLockWithRetry(state, decoded, guard, /*rejectBusyMode=*/false,
+        ScopedMmExit mmExit;
+        std::unique_lock<std::recursive_mutex> guard(lock, std::defer_lock);
+        if (!acquireOrderedLocks(mmExit, guard, error)) return false;
+        if (applyState && !applyStateUnderLockWithRetry(state, decoded, mmExit, guard, /*rejectBusyMode=*/false,
                                                         "listPresets", error)) {
             return false;
         }
@@ -1212,8 +1211,10 @@ bool Instance::selectPresetAndCapture(bool applyState, const juce::String& state
     juce::MemoryBlock stateBytes;
     std::uint64_t capturedVersion = 0;
     {
-        std::unique_lock<std::recursive_mutex> guard(lock);
-        if (applyState && !applyStateUnderLockWithRetry(state, decoded, guard, /*rejectBusyMode=*/false,
+        ScopedMmExit mmExit;
+        std::unique_lock<std::recursive_mutex> guard(lock, std::defer_lock);
+        if (!acquireOrderedLocks(mmExit, guard, error)) return false;
+        if (applyState && !applyStateUnderLockWithRetry(state, decoded, mmExit, guard, /*rejectBusyMode=*/false,
                                                         "selectPreset", error)) {
             return false;
         }
@@ -1272,8 +1273,10 @@ bool Instance::getParametersWithState(bool applyState, const juce::String& state
     if (applyState && !decodeStateForApply(state, decoded, error)) return false;
     std::vector<ParamSnapshot> snapshots;
     {
-        std::unique_lock<std::recursive_mutex> guard(lock);
-        if (applyState && !applyStateUnderLockWithRetry(state, decoded, guard, /*rejectBusyMode=*/false,
+        ScopedMmExit mmExit;
+        std::unique_lock<std::recursive_mutex> guard(lock, std::defer_lock);
+        if (!acquireOrderedLocks(mmExit, guard, error)) return false;
+        if (applyState && !applyStateUnderLockWithRetry(state, decoded, mmExit, guard, /*rejectBusyMode=*/false,
                                                         "getParameters", error)) {
             return false;
         }
@@ -1322,8 +1325,10 @@ bool Instance::setParametersAndCapture(bool applyState, const juce::String& stat
     juce::MemoryBlock stateBytes;
     std::uint64_t capturedVersion = 0;
     {
-        std::unique_lock<std::recursive_mutex> guard(lock);
-        if (applyState && !applyStateUnderLockWithRetry(state, decoded, guard, /*rejectBusyMode=*/false,
+        ScopedMmExit mmExit;
+        std::unique_lock<std::recursive_mutex> guard(lock, std::defer_lock);
+        if (!acquireOrderedLocks(mmExit, guard, error)) return false;
+        if (applyState && !applyStateUnderLockWithRetry(state, decoded, mmExit, guard, /*rejectBusyMode=*/false,
                                                         "setParameters", error)) {
             return false;
         }
@@ -1393,7 +1398,9 @@ bool Instance::setParametersAndCapture(bool applyState, const juce::String& stat
 }
 
 bool Instance::prepareOffline(double sampleRate, int blockSize, juce::String& error) {
-    std::lock_guard<std::recursive_mutex> guard(lock);
+    ScopedMmExit mmExit;
+    std::unique_lock<std::recursive_mutex> guard(lock, std::defer_lock);
+    if (!acquireOrderedLocks(mmExit, guard, error)) return false;
     if (!plugin_) { error = "No plug-in loaded"; return false; }
     if (!checkOfflineModeAllowedLocked("offline operation", error)) return false;
     if (!std::isfinite(sampleRate) || sampleRate < kMinOfflineSampleRate || sampleRate > kMaxOfflineSampleRate) {
@@ -1415,7 +1422,9 @@ bool Instance::acquireLiveLease(std::shared_ptr<Instance> inst, double sampleRat
     outLease.release();
     if (!inst) { error = "No plug-in loaded"; return false; }
     {
-        std::lock_guard<std::recursive_mutex> guard(inst->lock);
+        ScopedMmExit mmExit;
+        std::unique_lock<std::recursive_mutex> guard(inst->lock, std::defer_lock);
+        if (!inst->acquireOrderedLocks(mmExit, guard, error)) return false;
         if (!inst->plugin_) { error = "No plug-in loaded"; return false; }
         if (inst->mode_ == OperatingMode::RecordingActive) {
             error = "Cannot start live session while editor recording is active";
@@ -1445,7 +1454,9 @@ bool Instance::acquireRecordingLease(std::shared_ptr<Instance> inst, double samp
     outLease.release();
     if (!inst) { error = "No plug-in loaded"; return false; }
     {
-        std::lock_guard<std::recursive_mutex> guard(inst->lock);
+        ScopedMmExit mmExit;
+        std::unique_lock<std::recursive_mutex> guard(inst->lock, std::defer_lock);
+        if (!inst->acquireOrderedLocks(mmExit, guard, error)) return false;
         if (!inst->plugin_) { error = "No plug-in loaded"; return false; }
         if (inst->mode_ == OperatingMode::LiveReserved) {
             error = "Cannot record editor while live session is active";
@@ -1526,7 +1537,9 @@ void Instance::prepare(double sampleRate, bool nonRealtime, int blockSize) {
 }
 
 bool Instance::prepareLive(double sampleRate, int maxBlockFrames, juce::String& error) {
-    std::lock_guard<std::recursive_mutex> guard(lock);
+    ScopedMmExit mmExit;
+    std::unique_lock<std::recursive_mutex> guard(lock, std::defer_lock);
+    if (!acquireOrderedLocks(mmExit, guard, error)) return false;
     if (!plugin_) { error = "No plug-in loaded"; return false; }
     if (mode_ == OperatingMode::RecordingActive) {
         error = "Cannot prepare live session while editor recording is active";
@@ -1545,15 +1558,45 @@ bool Instance::prepareLive(double sampleRate, int maxBlockFrames, juce::String& 
 
 bool Instance::probeLiveLatency(double sampleRate, int maxBlockFrames, int& latencyOut, juce::String& error,
                                 std::uint64_t* latencyGenerationOut) {
-    std::lock_guard<std::recursive_mutex> guard(lock);
+    ScopedMmExit mmExit;
+    std::unique_lock<std::recursive_mutex> guard(lock, std::defer_lock);
+    if (!acquireOrderedLocks(mmExit, guard, error)) return false;
     if (!plugin_) { error = "No plug-in loaded"; return false; }
-    if (std::isfinite(sampleRate) && sampleRate >= kMinOfflineSampleRate && sampleRate <= kMaxOfflineSampleRate) {
+    if (!std::isfinite(sampleRate) || (sampleRate != 0.0 &&
+        (sampleRate < kMinOfflineSampleRate || sampleRate > kMaxOfflineSampleRate))) {
+        error = "Unsupported sample rate";
+        return false;
+    }
+    if (sampleRate > 0.0) {
         if (mode_ == OperatingMode::RecordingActive) {
             error = "Cannot prepare live latency while editor recording is active";
             return false;
         }
-        const int bs = juce::jlimit(64, static_cast<int>(kShmMaxFrames), maxBlockFrames);
-        prepare(sampleRate, false, bs);
+        if (mode_ == OperatingMode::LiveReserved) {
+            // While a live lease is active, NEVER call prepare() (which would reset or change
+            // sampleRate/blockSize under the running live audio worker). Answer compatible probes
+            // from the current live configuration and reject incompatible ones (ASTRA-R4-OTH-19).
+            const bool rateOk = !preparedNonRealtime_ && preparedRate_ > 0.0 &&
+                                juce::exactlyEqual(preparedRate_, sampleRate);
+            const int reqBs = maxBlockFrames > 0
+                ? juce::jlimit(64, static_cast<int>(kShmMaxFrames), maxBlockFrames)
+                : 0;
+            const bool blockOk = (reqBs <= 0) || (preparedBlockSize_ >= reqBs);
+            if (!rateOk || !blockOk) {
+                error = "Cannot probe latency for incompatible live configuration while live session is active";
+                return false;
+            }
+        } else {
+            const int bs = juce::jlimit(64, static_cast<int>(kShmMaxFrames),
+                                        maxBlockFrames > 0 ? maxBlockFrames : 512);
+            prepare(sampleRate, false, bs);
+        }
+    } else if (maxBlockFrames > 0 && mode_ == OperatingMode::LiveReserved) {
+        const int reqBs = juce::jlimit(64, static_cast<int>(kShmMaxFrames), maxBlockFrames);
+        if (preparedNonRealtime_ || preparedBlockSize_ < reqBs) {
+            error = "Cannot probe latency for incompatible live configuration while live session is active";
+            return false;
+        }
     }
     const std::uint64_t packed = recordLatencyUpdate(effectiveLatencyOf(plugin_.get()), false);
     latencyOut = unpackLatency(packed);
@@ -1766,15 +1809,34 @@ bool Instance::processLiveBlock(double sampleRate, int numFrames, bool reset,
 
 bool Instance::render(double sampleRate, juce::int64 frames, const std::vector<NoteEvent>& events,
                       juce::AudioBuffer<float>& out, juce::String& error,
-                      const std::atomic<bool>* cancel) {
+                      const std::atomic<bool>* cancel,
+                      CancellationContext* cancelCtx) {
+    return renderWithState(*this, /*applyState=*/false, {}, sampleRate, frames, events, out, error,
+                           cancel, cancelCtx);
+}
+
+bool Instance::process(double sampleRate, const juce::AudioBuffer<float>& input,
+                       juce::AudioBuffer<float>& out, juce::String& error,
+                       const std::atomic<bool>* cancel,
+                       CancellationContext* cancelCtx) {
+    return processWithState(*this, /*applyState=*/false, {}, sampleRate, input, out, error,
+                            cancel, cancelCtx);
+}
+
+bool Instance::renderPreparedLocked(double sampleRate, juce::int64 frames, const std::vector<NoteEvent>& events,
+                                    juce::AudioBuffer<float>& out, juce::String& error,
+                                    const std::atomic<bool>* cancel) {
     const ScopedDenormalGuard denormalGuard;
-    std::lock_guard<std::recursive_mutex> guard(lock);
     if (!plugin_) { error = "No plug-in loaded"; return false; }
     if (!checkOfflineModeAllowedLocked("offline render", error)) return false;
     if (cancel && cancel->load(std::memory_order_acquire)) { error = "Cancelled"; return false; }
     juce::int64 expectedBytes = 0;
     if (!validateOfflineAudioParams(sampleRate, frames, "Render", expectedBytes, error)) return false;
-    prepare(sampleRate);
+    jassert(preparedNonRealtime_ && juce::exactlyEqual(preparedRate_, sampleRate) && preparedBlockSize_ >= block_);
+    if (!preparedNonRealtime_ || !juce::exactlyEqual(preparedRate_, sampleRate) || preparedBlockSize_ < block_) {
+        error = "Plug-in is not prepared for offline render";
+        return false;
+    }
     plugin_->reset();
     const int latency = unpackLatency(recordLatencyUpdate(effectiveLatencyOf(plugin_.get()), false));
     const juce::int64 processFrames = frames + latency;
@@ -1834,18 +1896,21 @@ bool Instance::render(double sampleRate, juce::int64 frames, const std::vector<N
     return true;
 }
 
-bool Instance::process(double sampleRate, const juce::AudioBuffer<float>& input,
-                       juce::AudioBuffer<float>& out, juce::String& error,
-                       const std::atomic<bool>* cancel) {
+bool Instance::processPreparedLocked(double sampleRate, const juce::AudioBuffer<float>& input,
+                                     juce::AudioBuffer<float>& out, juce::String& error,
+                                     const std::atomic<bool>* cancel) {
     const ScopedDenormalGuard denormalGuard;
-    std::lock_guard<std::recursive_mutex> guard(lock);
     if (!plugin_) { error = "No plug-in loaded"; return false; }
     if (!checkOfflineModeAllowedLocked("offline process", error)) return false;
     if (cancel && cancel->load(std::memory_order_acquire)) { error = "Cancelled"; return false; }
     const juce::int64 frames = input.getNumSamples();
     juce::int64 expectedBytes = 0;
     if (!validateOfflineAudioParams(sampleRate, frames, "Process buffer", expectedBytes, error)) return false;
-    prepare(sampleRate);
+    jassert(preparedNonRealtime_ && juce::exactlyEqual(preparedRate_, sampleRate) && preparedBlockSize_ >= block_);
+    if (!preparedNonRealtime_ || !juce::exactlyEqual(preparedRate_, sampleRate) || preparedBlockSize_ < block_) {
+        error = "Plug-in is not prepared for offline process";
+        return false;
+    }
     plugin_->reset();
     const int latency = unpackLatency(recordLatencyUpdate(effectiveLatencyOf(plugin_.get()), false));
     const juce::int64 processFrames = frames + latency;

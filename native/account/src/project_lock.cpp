@@ -42,12 +42,35 @@ std::filesystem::path guardPath(const std::filesystem::path& projectFolder) {
   return projectFolder / ".nodetool" / "open.lock.guard";
 }
 
-std::optional<ProjectLockHolder> readHolder(const std::filesystem::path& path) {
-  const auto bytes = readWholeFile(path);
-  if (!bytes) {
-    return std::nullopt;
+enum class HolderReadStatus {
+  Valid,
+  NotFound,
+  Malformed,
+  ReadError,
+};
+
+struct HolderReadResult {
+  HolderReadStatus status = HolderReadStatus::ReadError;
+  std::optional<ProjectLockHolder> holder;
+};
+
+HolderReadResult readHolder(const std::filesystem::path& path) {
+  const FileReadResult raw = readWholeFileResult(path);
+  switch (raw.status) {
+  case FileReadStatus::NotFound:
+    return {HolderReadStatus::NotFound, std::nullopt};
+  case FileReadStatus::TooLarge:
+    return {HolderReadStatus::Malformed, std::nullopt};
+  case FileReadStatus::Error:
+    return {HolderReadStatus::ReadError, std::nullopt};
+  case FileReadStatus::Ok:
+    break;
   }
-  return parseProjectLock(*bytes);
+  auto parsed = parseProjectLock(raw.content);
+  if (!parsed) {
+    return {HolderReadStatus::Malformed, std::nullopt};
+  }
+  return {HolderReadStatus::Valid, std::move(parsed)};
 }
 
 ProjectLockResult writeHolder(const std::filesystem::path& projectFolder, const ProjectLockHolder& self) {
@@ -58,14 +81,22 @@ ProjectLockResult writeHolder(const std::filesystem::path& projectFolder, const 
 }
 
 #ifndef _WIN32
-// True when a process with this id exists, including one this user may not
-// signal (EPERM). False only when the id is invalid or confirmed absent
-// (ESRCH).
-bool processExists(int64_t pid) {
+enum class PidExistence {
+  ConfirmedDead,
+  Live,
+  Indeterminate,
+};
+
+// Probes whether a POSIX PID exists. Returns ConfirmedDead only for invalid
+// PIDs or ESRCH; EPERM or any unexpected error is Indeterminate.
+PidExistence probePidExistence(int64_t pid) {
   if (pid <= 0 || pid > std::numeric_limits<pid_t>::max()) {
-    return false;
+    return PidExistence::ConfirmedDead;
   }
-  return ::kill(static_cast<pid_t>(pid), 0) == 0 || errno == EPERM;
+  if (::kill(static_cast<pid_t>(pid), 0) == 0) {
+    return PidExistence::Live;
+  }
+  return errno == ESRCH ? PidExistence::ConfirmedDead : PidExistence::Indeterminate;
 }
 #endif
 
@@ -76,24 +107,46 @@ bool releaseProjectLockImpl(const std::filesystem::path& projectFolder, const Pr
     return false;
   }
   const auto path = projectLockPath(projectFolder);
-  if (readHolder(path) == std::optional<ProjectLockHolder>(self)) {
+  const HolderReadResult read = readHolder(path);
+  switch (read.status) {
+  case HolderReadStatus::NotFound:
+  case HolderReadStatus::Malformed:
+    return true;
+  case HolderReadStatus::ReadError:
+    // Cannot tell whether the unreadable file still names `self`; retain
+    // pending disk cleanup so a later release or destructor retries.
+    return false;
+  case HolderReadStatus::Valid:
+    break;
+  }
+  if (read.holder == std::optional<ProjectLockHolder>(self)) {
     std::error_code ec;
-    std::filesystem::remove(path, ec);
+    const bool removed = std::filesystem::remove(path, ec);
     if (ec) {
       return false;
+    }
+    if (!removed) {
+      std::error_code existsEc;
+      if (std::filesystem::exists(path, existsEc) || existsEc) {
+        return false;
+      }
     }
   }
   return true;
 }
 
 ProjectLockResult acquireProjectLockImpl(const std::filesystem::path& projectFolder, const ProjectLockHolder& self,
-                                         const ProcessStartTime& startTimeOf,
+                                         const ProcessIdentityFn& identityOf,
                                          std::chrono::milliseconds guardTimeout) {
   auto guard = AccountLock::acquire(guardPath(projectFolder), guardTimeout);
   if (!guard) {
     return {ProjectLockOutcome::Failed, std::nullopt, "The project folder could not be locked."};
   }
-  const auto holder = readHolder(projectLockPath(projectFolder));
+  const HolderReadResult read = readHolder(projectLockPath(projectFolder));
+  if (read.status == HolderReadStatus::ReadError) {
+    return {ProjectLockOutcome::Failed, std::nullopt, "The project lock file could not be read."};
+  }
+  const auto& holder = read.holder;
   // No file, a malformed file, or a copied folder's lock: replace it.
   if (!holder || holder->projectId != self.projectId) {
     return writeHolder(projectFolder, self);
@@ -104,13 +157,21 @@ ProjectLockResult acquireProjectLockImpl(const std::filesystem::path& projectFol
   if (holder->host != self.host) {
     return {ProjectLockOutcome::HeldOnOtherHost, holder, {}};
   }
-  const auto running = startTimeOf(holder->pid);
-  // An unreadable start time counts as the holder, so a lock is never
-  // replaced while its process may still be writing.
-  if (running && (running->empty() || *running == holder->startTime)) {
+  const ProcessIdentity running = identityOf(holder->pid);
+  switch (running.status) {
+  case ProcessIdentityStatus::ConfirmedDead:
+    return writeHolder(projectFolder, self);
+  case ProcessIdentityStatus::Indeterminate:
     return {ProjectLockOutcome::HeldOnThisHost, holder, {}};
+  case ProcessIdentityStatus::Alive:
+    // Missing start-time identity on either side is treated conservatively:
+    // only two non-empty, differing start times prove PID reuse.
+    if (holder->startTime.empty() || running.startTime.empty() || running.startTime == holder->startTime) {
+      return {ProjectLockOutcome::HeldOnThisHost, holder, {}};
+    }
+    return writeHolder(projectFolder, self);
   }
-  return writeHolder(projectFolder, self);
+  return {ProjectLockOutcome::HeldOnThisHost, holder, {}};
 }
 
 ProjectLockResult takeOverProjectLockImpl(const std::filesystem::path& projectFolder, const ProjectLockHolder& self,
@@ -126,7 +187,9 @@ ProjectLockResult takeOverProjectLockImpl(const std::filesystem::path& projectFo
 std::string bootId() {
   std::ifstream in("/proc/sys/kernel/random/boot_id");
   std::string id;
-  std::getline(in, id);
+  if (!std::getline(in, id) || in.bad()) {
+    return {};
+  }
   return id;
 }
 #endif
@@ -165,94 +228,118 @@ std::optional<ProjectLockHolder> parseProjectLock(std::string_view bytes) {
   return ProjectLockHolder{*app, pid->get<int64_t>(), *host, *startTime, *projectId};
 }
 
-std::optional<std::string> processStartTime(int64_t pid) {
+ProcessIdentity probeProcessIdentity(int64_t pid) {
 #ifdef _WIN32
-  if (pid <= 0) {
-    return std::nullopt;
+  if (pid <= 0 || pid > std::numeric_limits<DWORD>::max()) {
+    return {ProcessIdentityStatus::ConfirmedDead, {}};
   }
   HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(pid));
   if (process == nullptr) {
-    if (GetLastError() == ERROR_ACCESS_DENIED) {
-      return std::string();
+    const DWORD err = GetLastError();
+    // Only ERROR_INVALID_PARAMETER establishes that no process with this PID
+    // exists; ERROR_ACCESS_DENIED and transient resource errors are
+    // indeterminate and must never classify a live owner as dead.
+    if (err == ERROR_INVALID_PARAMETER) {
+      return {ProcessIdentityStatus::ConfirmedDead, {}};
     }
-    return std::nullopt;
+    return {ProcessIdentityStatus::Indeterminate, {}};
   }
   DWORD exitCode = 0;
   FILETIME created{}, exited{}, kernel{}, user{};
-  std::optional<std::string> result;
-  if (GetExitCodeProcess(process, &exitCode) && exitCode != STILL_ACTIVE) {
-    result = std::nullopt;
+  ProcessIdentity result{ProcessIdentityStatus::Indeterminate, {}};
+  if (!GetExitCodeProcess(process, &exitCode)) {
+    result = {ProcessIdentityStatus::Indeterminate, {}};
+  } else if (exitCode != STILL_ACTIVE) {
+    result = {ProcessIdentityStatus::ConfirmedDead, {}};
   } else if (GetProcessTimes(process, &created, &exited, &kernel, &user)) {
     const uint64_t ticks = (static_cast<uint64_t>(created.dwHighDateTime) << 32) | created.dwLowDateTime;
-    result = std::to_string(ticks);
+    result = {ProcessIdentityStatus::Alive, std::to_string(ticks)};
   } else {
-    result = std::string();
+    result = {ProcessIdentityStatus::Indeterminate, {}};
   }
   CloseHandle(process);
   return result;
 #elif defined(__APPLE__)
   if (pid <= 0 || pid > std::numeric_limits<pid_t>::max()) {
-    return std::nullopt;
+    return {ProcessIdentityStatus::ConfirmedDead, {}};
   }
   kinfo_proc kp{};
   std::array<int, 4> mib{CTL_KERN, KERN_PROC, KERN_PROC_PID, static_cast<int>(pid)};
   size_t size = sizeof(kp);
+  int sysctlErr = 0;
   if (::sysctl(mib.data(), static_cast<unsigned int>(mib.size()), &kp, &size, nullptr, 0) == 0) {
-    if (size < sizeof(kp) || kp.kp_proc.p_stat == SZOMB) {
-      return std::nullopt;
+    if (size == sizeof(kp)) {
+      if (kp.kp_proc.p_stat == SZOMB) {
+        return {ProcessIdentityStatus::ConfirmedDead, {}};
+      }
+      return {ProcessIdentityStatus::Alive,
+              std::to_string(kp.kp_proc.p_starttime.tv_sec) + "." + std::to_string(kp.kp_proc.p_starttime.tv_usec)};
     }
-    return std::to_string(kp.kp_proc.p_starttime.tv_sec) + "." + std::to_string(kp.kp_proc.p_starttime.tv_usec);
+    if (size == 0) {
+      return probePidExistence(pid) == PidExistence::ConfirmedDead
+                 ? ProcessIdentity{ProcessIdentityStatus::ConfirmedDead, {}}
+                 : ProcessIdentity{ProcessIdentityStatus::Indeterminate, {}};
+    }
+    // Truncated sysctl result: fall through to proc_pidinfo / conservative check.
+  } else {
+    sysctlErr = errno;
   }
-  const int sysctlErr = errno;
   proc_bsdinfo info{};
   if (::proc_pidinfo(static_cast<int>(pid), PROC_PIDTBSDINFO, 0, &info, sizeof(info)) == sizeof(info)) {
     if (info.pbi_status == SZOMB) {
-      return std::nullopt;
+      return {ProcessIdentityStatus::ConfirmedDead, {}};
     }
-    return std::to_string(info.pbi_start_tvsec) + "." + std::to_string(info.pbi_start_tvusec);
+    return {ProcessIdentityStatus::Alive,
+            std::to_string(info.pbi_start_tvsec) + "." + std::to_string(info.pbi_start_tvusec)};
   }
-  if (sysctlErr == ESRCH || !processExists(pid)) {
-    return std::nullopt;
+  if (sysctlErr == ESRCH || probePidExistence(pid) == PidExistence::ConfirmedDead) {
+    return {ProcessIdentityStatus::ConfirmedDead, {}};
   }
-  // Process exists (kill returned 0 or EPERM) but its start time could not be
-  // inspected; return the unknown-start-time sentinel so live holders are not
-  // classified as dead.
-  return std::string();
+  return {ProcessIdentityStatus::Indeterminate, {}};
 #elif defined(__linux__)
-  if (!processExists(pid)) {
-    return std::nullopt;
+  if (probePidExistence(pid) == PidExistence::ConfirmedDead) {
+    return {ProcessIdentityStatus::ConfirmedDead, {}};
   }
-  std::ifstream in("/proc/" + std::to_string(pid) + "/stat");
-  std::string line;
-  if (!std::getline(in, line)) {
-    // Under hidepid or EPERM, another user's live process cannot be inspected;
-    // return nullopt only when the process is confirmed gone (ESRCH).
-    return processExists(pid) ? std::optional<std::string>(std::string()) : std::nullopt;
+  const FileReadResult statFile = readWholeFileResult("/proc/" + std::to_string(pid) + "/stat", size_t{64} * 1024);
+  if (statFile.status == FileReadStatus::NotFound) {
+    return {ProcessIdentityStatus::ConfirmedDead, {}};
   }
+  if (statFile.status != FileReadStatus::Ok) {
+    return probePidExistence(pid) == PidExistence::ConfirmedDead
+               ? ProcessIdentity{ProcessIdentityStatus::ConfirmedDead, {}}
+               : ProcessIdentity{ProcessIdentityStatus::Indeterminate, {}};
+  }
+  const std::string& line = statFile.content;
   // The command name in parentheses may hold spaces, so fields are counted
   // from the last ')'. Field 3 is the state ('Z'/'X' are dead/zombie) and
   // field 22 (19 fields after state) is the start time.
   const auto close = line.rfind(')');
   if (close == std::string::npos) {
-    return std::string();
+    return {ProcessIdentityStatus::Indeterminate, {}};
   }
   std::istringstream fields(line.substr(close + 1));
   std::string state;
   if (!(fields >> state)) {
-    return std::string();
+    return {ProcessIdentityStatus::Indeterminate, {}};
   }
   if (state == "Z" || state == "X" || state == "x") {
-    return std::nullopt;
+    return {ProcessIdentityStatus::ConfirmedDead, {}};
   }
   std::string field;
   for (int i = 0; i < 19 && fields >> field; ++i) {
   }
-  if (!fields) {
-    return std::string();
+  if (!fields || field.empty()) {
+    return {ProcessIdentityStatus::Indeterminate, {}};
   }
-  return bootId() + ":" + field;
+  const std::string boot = bootId();
+  if (boot.empty()) {
+    return {ProcessIdentityStatus::Indeterminate, {}};
+  }
+  return {ProcessIdentityStatus::Alive, boot + ":" + field};
 #else
-  return processExists(pid) ? std::optional<std::string>(std::string()) : std::nullopt;
+  return probePidExistence(pid) == PidExistence::ConfirmedDead
+             ? ProcessIdentity{ProcessIdentityStatus::ConfirmedDead, {}}
+             : ProcessIdentity{ProcessIdentityStatus::Indeterminate, {}};
 #endif
 }
 
@@ -279,8 +366,9 @@ ProjectLockHolder currentProcessHolder(std::string_view app, std::string_view pr
 #else
   const int64_t pid = static_cast<int64_t>(::getpid());
 #endif
-  return ProjectLockHolder{std::string(app), pid, currentHostName(), processStartTime(pid).value_or(""),
-                           std::string(projectId)};
+  const ProcessIdentity id = probeProcessIdentity(pid);
+  const std::string startTime = id.status == ProcessIdentityStatus::Alive ? id.startTime : std::string();
+  return ProjectLockHolder{std::string(app), pid, currentHostName(), startTime, std::string(projectId)};
 }
 
 std::filesystem::path projectLockPath(const std::filesystem::path& projectFolder) {
@@ -288,8 +376,8 @@ std::filesystem::path projectLockPath(const std::filesystem::path& projectFolder
 }
 
 ProjectLockResult acquireProjectLock(const std::filesystem::path& projectFolder, const ProjectLockHolder& self,
-                                     const ProcessStartTime& startTimeOf) {
-  return acquireProjectLockImpl(projectFolder, self, startTimeOf, kGuardTimeout);
+                                     const ProcessIdentityFn& identityOf) {
+  return acquireProjectLockImpl(projectFolder, self, identityOf, kGuardTimeout);
 }
 
 ProjectLockResult takeOverProjectLock(const std::filesystem::path& projectFolder, const ProjectLockHolder& self) {
@@ -301,11 +389,11 @@ void releaseProjectLock(const std::filesystem::path& projectFolder, const Projec
 }
 
 ProjectLocks::ProjectLocks(std::string app)
-    : ProjectLocks(currentProcessHolder(app, ""), processStartTime, kDefaultProjectLockGuardTimeout) {}
+    : ProjectLocks(currentProcessHolder(app, ""), probeProcessIdentity, kDefaultProjectLockGuardTimeout) {}
 
-ProjectLocks::ProjectLocks(ProjectLockHolder process, ProcessStartTime startTimeOf,
+ProjectLocks::ProjectLocks(ProjectLockHolder process, ProcessIdentityFn identityOf,
                            std::chrono::milliseconds guardTimeout)
-    : startTimeOf_(std::move(startTimeOf)), process_(std::move(process)), guardTimeout_(guardTimeout) {}
+    : identityOf_(std::move(identityOf)), process_(std::move(process)), guardTimeout_(guardTimeout) {}
 
 ProjectLocks::~ProjectLocks() {
   std::set<Key> toRelease;
@@ -370,7 +458,7 @@ ProjectLockResult ProjectLocks::acquire(const std::filesystem::path& projectFold
   ProjectLockResult result;
   {
     const std::lock_guard keyLock(*keyMutex);
-    result = acquireProjectLockImpl(k.first, self(projectId), startTimeOf_, guardTimeout_);
+    result = acquireProjectLockImpl(k.first, self(projectId), identityOf_, guardTimeout_);
     const std::lock_guard lock(mutex_);
     if (result.outcome == ProjectLockOutcome::Acquired) {
       pendingDiskRelease_.erase(k);

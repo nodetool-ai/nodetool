@@ -117,31 +117,37 @@ private:
     };
 
     static void workerLoop(const std::shared_ptr<State>& state) noexcept {
-        for (;;) {
-            std::function<void()> task;
-            {
-                std::unique_lock<std::mutex> lock(state->mutex);
-                state->cv.wait(lock, [&state] {
-                    return state->shuttingDown.load(std::memory_order_acquire) || !state->queue.empty();
-                });
-                if (state->shuttingDown.load(std::memory_order_acquire)) {
-                    break;
+        try {
+            for (;;) {
+                std::function<void()> task;
+                {
+                    std::unique_lock<std::mutex> lock(state->mutex);
+                    state->cv.wait(lock, [&state] {
+                        return state->shuttingDown.load(std::memory_order_acquire) || !state->queue.empty();
+                    });
+                    if (state->shuttingDown.load(std::memory_order_acquire)) {
+                        break;
+                    }
+                    if (state->queue.empty()) {
+                        continue;
+                    }
+                    task = std::move(state->queue.front());
+                    state->queue.pop_front();
                 }
-                if (state->queue.empty()) {
-                    continue;
+                if (task) {
+                    try {
+                        task();
+                    } catch (const std::exception& e) {
+                        (void)std::fprintf(stderr, "NodeToolVstHost: unhandled render worker exception: %s\n", e.what());
+                    } catch (...) {
+                        (void)std::fprintf(stderr, "NodeToolVstHost: unhandled unknown render worker exception\n");
+                    }
                 }
-                task = std::move(state->queue.front());
-                state->queue.pop_front();
             }
-            if (task) {
-                try {
-                    task();
-                } catch (const std::exception& e) {
-                    (void)std::fprintf(stderr, "NodeToolVstHost: unhandled render worker exception: %s\n", e.what());
-                } catch (...) {
-                    (void)std::fprintf(stderr, "NodeToolVstHost: unhandled unknown render worker exception\n");
-                }
-            }
+        } catch (const std::exception& e) {
+            (void)std::fprintf(stderr, "NodeToolVstHost: fatal render worker loop exception: %s\n", e.what());
+        } catch (...) {
+            (void)std::fputs("NodeToolVstHost: fatal unknown render worker loop exception\n", stderr);
         }
     }
 

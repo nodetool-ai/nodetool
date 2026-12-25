@@ -126,6 +126,51 @@ describe("SQLiteMigrationAdapter (branches)", () => {
       ).foreign_keys
     ).toBe(1);
   });
+
+  it("propagates withReadSnapshot ROLLBACK cleanup failure and poisons the adapter (ASTRA-R4-OTH-5)", async () => {
+    const origExec = adapter.rawDatabase.exec.bind(adapter.rawDatabase);
+    vi.spyOn(adapter.rawDatabase, "exec").mockImplementation((sql: string) => {
+      if (sql === "ROLLBACK") {
+        throw new Error("simulated snapshot rollback failure");
+      }
+      return origExec(sql);
+    });
+
+    await expect(
+      adapter.withReadSnapshot(async () => "snapshot-ok")
+    ).rejects.toThrow(/simulated snapshot rollback failure/);
+
+    // Connection remained in an active transaction; subsequent operations MUST
+    // reject instead of treating the leaked transaction as caller-owned.
+    expect(adapter.rawDatabase.isTransaction).toBe(true);
+    await expect(adapter.beginTransaction()).rejects.toThrow(
+      /transaction state is invalid/i
+    );
+    await expect(adapter.execute("SELECT 1")).rejects.toThrow(
+      /transaction state is invalid/i
+    );
+  });
+
+  it("preserves primary error when withReadSnapshot ROLLBACK also fails and poisons the adapter (ASTRA-R4-OTH-5)", async () => {
+    const origExec = adapter.rawDatabase.exec.bind(adapter.rawDatabase);
+    vi.spyOn(adapter.rawDatabase, "exec").mockImplementation((sql: string) => {
+      if (sql === "ROLLBACK") {
+        throw new Error("secondary rollback error");
+      }
+      return origExec(sql);
+    });
+
+    await expect(
+      adapter.withReadSnapshot(async () => {
+        throw new Error("primary query error");
+      })
+    ).rejects.toThrow(/primary query error/);
+
+    expect(adapter.rawDatabase.isTransaction).toBe(true);
+    await expect(adapter.beginTransaction()).rejects.toThrow(
+      /transaction state is invalid/i
+    );
+  });
 });
 
 // ── PostgresMigrationAdapter (pg.Pool) with a mocked client ──────────

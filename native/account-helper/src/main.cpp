@@ -121,8 +121,16 @@ int main(int argc, char** argv) {
   });
 #else
   WinStdinCanceller stdinCanceller;
+  if (!stdinCanceller.ready()) {
+    std::fprintf(stderr, "nodetool-account-helper: failed to initialize Windows stdin cancellation\n");
+    return 2;
+  }
   StdoutWriter writer(stdinCanceller.callback());
 #endif
+  if (!writer.ready()) {
+    std::fprintf(stderr, "nodetool-account-helper: failed to initialize bounded stdout writer\n");
+    return 2;
+  }
 
   const auto emit = writer.emitter();
 
@@ -135,7 +143,11 @@ int main(int argc, char** argv) {
   }
   if (!dataDir) {
     (void)emit({{"type", "fatal"}, {"message", "The data folder of this user is unknown."}});
-    writer.stopAndDrain(kStdoutDrainTimeout);
+    if (!writer.stopAndDrain(kStdoutDrainTimeout)) {
+      std::fprintf(stderr, "nodetool-account-helper: stdout shutdown deadline exceeded\n");
+      std::fflush(stderr);
+      std::_Exit(1);
+    }
     return 2;
   }
 
@@ -217,6 +229,10 @@ int main(int argc, char** argv) {
     // requests end first, so the helper's threads can be joined.
     transport.close();
   }
-  writer.stopAndDrain(kStdoutDrainTimeout);
+  if (!writer.stopAndDrain(kStdoutDrainTimeout)) {
+    std::fprintf(stderr, "nodetool-account-helper: stdout shutdown deadline exceeded\n");
+    std::fflush(stderr);
+    std::_Exit(1);
+  }
   return 0;
 }

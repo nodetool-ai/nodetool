@@ -215,4 +215,5 @@ for (const test of [crud, blobsAndBigInts, transactions, pragmas, errors, files,
     problems.push(`${test.name} threw ${err?.name}: ${err?.message}`);
   }
 }
+globalThis.__DatabaseSync = DatabaseSync;
 globalThis.wrapperResult = problems.length === 0 ? "ok" : problems.join("; ");

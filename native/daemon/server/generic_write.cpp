@@ -139,6 +139,38 @@ Json rowJson(const TableDescriptor& desc, const Row& row) {
     return out;
 }
 
+Json rowJsonColumns(const TableDescriptor& desc, const Row& row, const std::vector<const ColumnDescriptor*>& cols) {
+    if (cols.empty()) return rowJson(desc, row);
+    Json out = Json::object();
+    for (const ColumnDescriptor* col : cols) {
+        out[col->name] = valueOf(*col, savesql::cellOf(row, col->name));
+    }
+    return out;
+}
+
+std::vector<const ColumnDescriptor*> parseReturnColumns(const TableDescriptor& desc, const Ordered& op, std::string_view where) {
+    std::vector<const ColumnDescriptor*> selected;
+    const auto it = op.find("columns");
+    if (it == op.end() || it->is_null()) return selected;
+    if (!it->is_array() || it->empty()) {
+        throw invalid(std::string(where) + ".columns must be a non-empty array");
+    }
+    selected.reserve(it->size());
+    for (const auto& item : *it) {
+        if (!item.is_string()) {
+            throw invalid(std::string(where) + ".columns entries must be strings");
+        }
+        const std::string& name = item.get_ref<const std::string&>();
+        const ColumnDescriptor* col = desc.findColumn(name);
+        if (col == nullptr) {
+            throw invalid(std::string(where) + ".columns names unknown column " + name,
+                          {{"unknownFields", Json::array({name})}});
+        }
+        selected.push_back(col);
+    }
+    return selected;
+}
+
 bool sameCell(const Cell& stored, const Cell& expected) {
     if (isNull(stored) || isNull(expected)) return isNull(stored) && isNull(expected);
     const auto* aStr = std::get_if<std::string>(&stored);
@@ -555,10 +587,11 @@ Json runPatch(const ExecCtx& ctx, const TableDescriptor& desc, const Ordered& op
         }
     }
 
+    const auto returnColumns = parseReturnColumns(desc, op, where);
     const auto stored = loadOwned(ctx, desc, id);
     if (!stored) throw store::refuse(ErrorCode::NotFound, desc.kind + " " + id + " not found");
     verifyExpect(desc, *stored, id, expected);
-    if (checkOnly) return rowJson(desc, *stored);
+    if (checkOnly) return rowJsonColumns(desc, *stored, returnColumns);
 
     // Schema version non-downgrade guard (section 3.4).
     if (desc.schemaVersion) {
@@ -659,7 +692,7 @@ Json runPatch(const ExecCtx& ctx, const TableDescriptor& desc, const Ordered& op
         }
     }
     maybeKeepWritten(ctx, desc, *updated, keepWritten);
-    return rowJson(desc, *updated);
+    return rowJsonColumns(desc, *updated, returnColumns);
 }
 
 Json runDelete(const ExecCtx& ctx, const TableDescriptor& desc, const Ordered& op, std::string_view where,

@@ -46,11 +46,25 @@ std::string serializeProjectLock(const ProjectLockHolder& holder);
 // Nullopt for a malformed file, which counts as no lock.
 std::optional<ProjectLockHolder> parseProjectLock(std::string_view bytes);
 
-// The start time of a running process on this host. Nullopt when no process
-// has that id. An empty string when the process runs but its start time
-// cannot be read, which counts as the holder still running.
-using ProcessStartTime = std::function<std::optional<std::string>(int64_t pid)>;
-std::optional<std::string> processStartTime(int64_t pid);
+// Classification of a local process probe. Distinguishes confirmed absence/
+// death from a live process with a verifiable start-time token and from an
+// indeterminate probe (e.g. EACCES, EPERM, truncated /proc read, or transient
+// OS error), which callers must treat conservatively as potentially live.
+enum class ProcessIdentityStatus {
+  ConfirmedDead,
+  Alive,
+  Indeterminate,
+};
+
+struct ProcessIdentity {
+  ProcessIdentityStatus status = ProcessIdentityStatus::Indeterminate;
+  // Non-empty iff status == ProcessIdentityStatus::Alive.
+  std::string startTime;
+  bool operator==(const ProcessIdentity&) const = default;
+};
+
+using ProcessIdentityFn = std::function<ProcessIdentity(int64_t pid)>;
+ProcessIdentity probeProcessIdentity(int64_t pid);
 
 // This process as a holder of `projectId`, for the app named `app`.
 ProjectLockHolder currentProcessHolder(std::string_view app, std::string_view projectId);
@@ -86,7 +100,7 @@ std::filesystem::path projectLockPath(const std::filesystem::path& projectFolder
 // the guard file.
 ProjectLockResult acquireProjectLock(const std::filesystem::path& projectFolder,
                                      const ProjectLockHolder& self,
-                                     const ProcessStartTime& startTimeOf = processStartTime);
+                                     const ProcessIdentityFn& identityOf = probeProcessIdentity);
 
 // Replaces any holder with `self`, after the person confirmed that the other
 // computer does not have the project open.
@@ -114,9 +128,9 @@ class ProjectLocks {
 public:
   explicit ProjectLocks(std::string app);
   // Test seam: `process` stands in for this process (its project id is
-  // ignored), `startTimeOf` stands in for the process table, and
+  // ignored), `identityOf` stands in for the process table, and
   // `guardTimeout` bounds `.nodetool/open.lock.guard` waits.
-  ProjectLocks(ProjectLockHolder process, ProcessStartTime startTimeOf,
+  ProjectLocks(ProjectLockHolder process, ProcessIdentityFn identityOf,
                std::chrono::milliseconds guardTimeout = kDefaultProjectLockGuardTimeout);
   ~ProjectLocks();
   ProjectLocks(const ProjectLocks&) = delete;
@@ -148,7 +162,7 @@ private:
   std::shared_ptr<std::mutex> enterKey(const Key& k);
   void leaveKey(const Key& k);
 
-  const ProcessStartTime startTimeOf_;
+  const ProcessIdentityFn identityOf_;
   const ProjectLockHolder process_;
   const std::chrono::milliseconds guardTimeout_;
   std::mutex mutex_;

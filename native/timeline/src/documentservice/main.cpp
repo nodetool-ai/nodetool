@@ -23,6 +23,9 @@
 #include <deque>
 #include <iostream>
 #include <memory>
+#ifdef NODETOOL_DOCSERVICE_TEST_HOOKS
+#include <string_view>
+#endif
 #include <utility>
 #include <vector>
 
@@ -420,7 +423,9 @@ private:
 
         StagedCommit staged{m_session, m_savedRevision, m_savedRoot, m_savedDeltaBytes, m_lastSave, false, {}};
         bool anyDirty = false;
+#ifdef NODETOOL_DOCSERVICE_TEST_HOOKS
         std::size_t dirtyCount = 0;
+#endif
 
         for (auto& item : batch) {
             const bool isSave = item.request.value(u"op").toString() == u"save";
@@ -439,7 +444,9 @@ private:
             const QByteArray bytes = frame(result);
             if (mutated) {
                 anyDirty = true;
+#ifdef NODETOOL_DOCSERVICE_TEST_HOOKS
                 ++dirtyCount;
+#endif
                 staged.deliveries.push_back({true, std::move(item.peer), std::move(item.request), bytes});
             } else if (!anyDirty) {
                 if (item.peer) {
@@ -458,11 +465,13 @@ private:
         m_staged = std::make_unique<StagedCommit>(std::move(staged));
         m_commitInFlight = true;
         const quint64 generation = ++m_commitGeneration;
+#ifdef NODETOOL_DOCSERVICE_TEST_HOOKS
         if (!m_testBatchLogPath.isEmpty()) {
             appendTestBatchLog("commit " + QByteArray::number(generation) + ' ' +
                                QByteArray::number(static_cast<qint64>(batch.size())) + ' ' +
                                QByteArray::number(static_cast<qint64>(dirtyCount)) + '\n');
         }
+#endif
         const QPointer<Server> self(this);
         m_checkpoint->writeAsync(generation, std::move(payload), this, [self](quint64 gen, bool ok) {
             if (self) { self->onCheckpointWritten(gen, ok); }
@@ -767,10 +776,12 @@ private:
                     } else {
                         state->awaitingCommit = true;
                         m_queuedMutations.push_back({peerGuard, request});
+#ifdef NODETOOL_DOCSERVICE_TEST_HOOKS
                         if (!m_testBatchLogPath.isEmpty()) {
                             appendTestBatchLog("queued " + request.value(u"mutationId").toString().toUtf8() + ' ' +
                                                QByteArray::number(static_cast<qint64>(m_queuedMutations.size())) + '\n');
                         }
+#endif
                         if (!m_commitInFlight) { startNextCommit(); }
                         return;
                     }
@@ -789,14 +800,128 @@ private:
         return state.open ? maxRequest : maxOpenRequest;
     }
 
+#ifdef NODETOOL_DOCSERVICE_TEST_HOOKS
+#ifdef _WIN32
+    // Main event loop only. Owns one Windows file handle (native rules 6, 9).
+    class ScopedTestLogHandle {
+    public:
+        explicit ScopedTestLogHandle(HANDLE handle) noexcept : m_handle(handle) {}
+        ~ScopedTestLogHandle() {
+            if (*this) { (void)::CloseHandle(m_handle); }
+        }
+        ScopedTestLogHandle(const ScopedTestLogHandle&) = delete;
+        ScopedTestLogHandle& operator=(const ScopedTestLogHandle&) = delete;
+        ScopedTestLogHandle(ScopedTestLogHandle&&) = delete;
+        ScopedTestLogHandle& operator=(ScopedTestLogHandle&&) = delete;
+
+        explicit operator bool() const noexcept {
+            return m_handle != INVALID_HANDLE_VALUE && m_handle != nullptr;
+        }
+        HANDLE get() const noexcept { return m_handle; }
+
+    private:
+        HANDLE m_handle = INVALID_HANDLE_VALUE;
+    };
+
     void appendTestBatchLog(const QByteArray& line) const {
-        if (m_testBatchLogPath.isEmpty()) { return; }
-        QFile logFile(m_testBatchLogPath);
-        if (logFile.open(QIODevice::WriteOnly | QIODevice::Append)) {
-            (void)logFile.write(line);
-            logFile.flush();
+        if (m_testBatchLogPath.isEmpty() || line.isEmpty()) { return; }
+        const std::wstring widePath = m_testBatchLogPath.toStdWString();
+        constexpr DWORD kRejectedAttrs =
+            static_cast<DWORD>(FILE_ATTRIBUTE_DIRECTORY) | static_cast<DWORD>(FILE_ATTRIBUTE_REPARSE_POINT);
+        const DWORD attrs = ::GetFileAttributesW(widePath.c_str());
+        if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & kRejectedAttrs) != 0U) {
+            return;
+        }
+        constexpr DWORD kShareFlags =
+            static_cast<DWORD>(FILE_SHARE_READ) | static_cast<DWORD>(FILE_SHARE_WRITE);
+        constexpr DWORD kCreateFlags =
+            static_cast<DWORD>(FILE_ATTRIBUTE_NORMAL) | static_cast<DWORD>(FILE_FLAG_OPEN_REPARSE_POINT);
+        const ScopedTestLogHandle handle(::CreateFileW(
+            widePath.c_str(),
+            FILE_APPEND_DATA,
+            kShareFlags,
+            nullptr,
+            OPEN_ALWAYS,
+            kCreateFlags,
+            nullptr));
+        if (!handle) { return; }
+        BY_HANDLE_FILE_INFORMATION info{};
+        if (::GetFileType(handle.get()) != FILE_TYPE_DISK ||
+            !::GetFileInformationByHandle(handle.get(), &info) ||
+            (info.dwFileAttributes & kRejectedAttrs) != 0U) {
+            return;
+        }
+        const std::string_view data(line.constData(), static_cast<std::size_t>(line.size()));
+        std::size_t written = 0;
+        while (written < data.size()) {
+            const auto remaining = data.substr(written);
+            DWORD chunk = 0;
+            if (!::WriteFile(handle.get(), remaining.data(), static_cast<DWORD>(remaining.size()),
+                             &chunk, nullptr) ||
+                chunk == 0) {
+                return;
+            }
+            written += static_cast<std::size_t>(chunk);
         }
     }
+#else
+    // Main event loop only. Owns one POSIX file descriptor (native rules 6, 9).
+    class ScopedTestLogFd {
+    public:
+        explicit ScopedTestLogFd(int fd) noexcept : m_fd(fd) {}
+        ~ScopedTestLogFd() {
+            if (m_fd >= 0) { (void)::close(m_fd); }
+        }
+        ScopedTestLogFd(const ScopedTestLogFd&) = delete;
+        ScopedTestLogFd& operator=(const ScopedTestLogFd&) = delete;
+        ScopedTestLogFd(ScopedTestLogFd&&) = delete;
+        ScopedTestLogFd& operator=(ScopedTestLogFd&&) = delete;
+
+        explicit operator bool() const noexcept { return m_fd >= 0; }
+        int get() const noexcept { return m_fd; }
+
+    private:
+        int m_fd = -1;
+    };
+
+    void appendTestBatchLog(const QByteArray& line) const {
+        if (m_testBatchLogPath.isEmpty() || line.isEmpty()) { return; }
+        const QByteArray nativePath = QFile::encodeName(m_testBatchLogPath);
+        struct stat lst {};
+        if (::lstat(nativePath.constData(), &lst) == 0) {
+            if (!S_ISREG(lst.st_mode) || lst.st_uid != ::geteuid()) { return; }
+        } else if (errno != ENOENT) {
+            return;
+        }
+        unsigned int flags = static_cast<unsigned int>(O_WRONLY) |
+                             static_cast<unsigned int>(O_CREAT) |
+                             static_cast<unsigned int>(O_APPEND) |
+                             static_cast<unsigned int>(O_NOFOLLOW) |
+                             static_cast<unsigned int>(O_NONBLOCK);
+#ifdef O_CLOEXEC
+        flags |= static_cast<unsigned int>(O_CLOEXEC);
+#endif
+        const ScopedTestLogFd fd(::open(nativePath.constData(), static_cast<int>(flags), mode_t{0600}));
+        if (!fd) { return; }
+        struct stat st {};
+        if (::fstat(fd.get(), &st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != ::geteuid()) {
+            return;
+        }
+        const std::string_view data(line.constData(), static_cast<std::size_t>(line.size()));
+        std::size_t written = 0;
+        while (written < data.size()) {
+            const auto remaining = data.substr(written);
+            const ssize_t n = ::write(fd.get(), remaining.data(), remaining.size());
+            if (n < 0) {
+                if (errno == EINTR) { continue; }
+                return;
+            }
+            if (n == 0) { return; }
+            written += static_cast<std::size_t>(n);
+        }
+    }
+#endif
+#endif
 
     QTimer m_idle;
     QTimer m_stallCheck;
@@ -822,7 +947,9 @@ private:
     quint64 m_commitGeneration = 0;
     bool m_shuttingDown = false;
     const QString m_token = QUuid::createUuid().toString(QUuid::Id128);
+#ifdef NODETOOL_DOCSERVICE_TEST_HOOKS
     const QString m_testBatchLogPath = qEnvironmentVariable("NODETOOL_DOCSERVICE_TEST_BATCH_LOG");
+#endif
     // Declared last so it is destroyed first (joining the writer thread before
     // other members or QObject state are torn down).
     std::unique_ptr<Checkpoint> m_checkpoint;

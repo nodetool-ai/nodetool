@@ -73,9 +73,10 @@ constexpr auto kAppConnectTimeout = std::chrono::milliseconds(1500);
 #if defined(_WIN32)
 constexpr std::size_t kWinWriteChunkBytes = 16384;
 // Maximum synchronous WriteFile size on a Windows pipe so even the first write
-// hitting a full pipe observes forward progress well inside kEofStdoutStallTimeout.
-constexpr std::size_t kWinPipeWriteChunkBytes = 256;
-constexpr std::size_t kWinMinPipeWriteChunkBytes = 64;
+// hitting a full pipe observes forward progress well inside kEofStdoutStallTimeout
+// (e.g., 16 B / 40 ms drains 64 B in 160 ms < 250 ms, then adapts down to 16 B).
+constexpr std::size_t kWinPipeWriteChunkBytes = 64;
+constexpr std::size_t kWinMinPipeWriteChunkBytes = 16;
 constexpr std::size_t kWinOutputBackpressureBytes = 65536;
 #else
 constexpr std::size_t kNoIndex = std::numeric_limits<std::size_t>::max();
@@ -116,6 +117,25 @@ int msUntil(Clock::time_point now, Clock::time_point deadline) noexcept {
     if (now >= deadline) return 0;
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
     return static_cast<int>(std::min<std::int64_t>(ms + 1, 60000));
+}
+
+// Overflow-safe stall comparison in milliseconds so arbitrarily large options
+// (including std::chrono::milliseconds::max()) never overflow steady_clock::duration
+// or time_point addition (ASTRA-R4-CORE-14).
+bool stallLimitReached(Clock::time_point now, Clock::time_point base, std::chrono::milliseconds limit) noexcept {
+    if (now <= base) return false;
+    return std::chrono::duration_cast<std::chrono::milliseconds>(now - base) >= limit;
+}
+
+int remainingFromLimitMs(Clock::time_point now, Clock::time_point base, std::chrono::milliseconds limit) noexcept {
+    if (now <= base) {
+        return static_cast<int>(std::min<std::int64_t>(limit.count(), 60000));
+    }
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - base);
+    if (elapsed >= limit) return 0;
+    const std::int64_t remaining = (limit - elapsed).count();
+    if (remaining >= 60000) return 60000;
+    return static_cast<int>(remaining + 1);
 }
 
 #if defined(_WIN32)
@@ -259,6 +279,10 @@ struct Inbox {
     // stdinFd by readLoop so shutdown always interrupts and joins the reader.
     transport::WakePipe readerCancel;
 #endif
+#if defined(NODETOOL_MCP_TEST_HOOKS)
+    // Immutable after setup on the relay thread before StdinReader starts.
+    std::function<void(std::size_t, std::size_t)> onInboxUpdated;
+#endif
 
     void post(std::function<void()> task) {
         {
@@ -390,6 +414,11 @@ void readLoop(const std::shared_ptr<Inbox>& inbox, int fd) {
         std::vector<LineEvent> events;
         if (n > 0) events = reader.feedEvents(std::string_view(buffer.data(), static_cast<std::size_t>(n)));
         bool woke = false;
+#if defined(NODETOOL_MCP_TEST_HOOKS)
+        std::size_t observedBytes = 0;
+        std::size_t observedLines = 0;
+        bool updatedInbox = false;
+#endif
         {
             const std::lock_guard lock(inbox->mutex);
             if (inbox->aborted) return;
@@ -397,12 +426,26 @@ void readLoop(const std::shared_ptr<Inbox>& inbox, int fd) {
                 inbox->queuedBytes += event.line.size();
                 inbox->lines.push_back(std::move(event));
                 woke = true;
+#if defined(NODETOOL_MCP_TEST_HOOKS)
+                updatedInbox = true;
+#endif
             }
+#if defined(NODETOOL_MCP_TEST_HOOKS)
+            if (updatedInbox) {
+                observedBytes = inbox->queuedBytes;
+                observedLines = inbox->lines.size();
+            }
+#endif
             if (n <= 0) {
                 inbox->ended = true;
                 woke = true;
             }
         }
+#if defined(NODETOOL_MCP_TEST_HOOKS)
+        if (updatedInbox && inbox->onInboxUpdated) {
+            inbox->onInboxUpdated(observedBytes, observedLines);
+        }
+#endif
         if (woke) transport::wake(inbox->wake.write.get());
         if (n <= 0) return;
     }
@@ -616,7 +659,7 @@ public:
                 base = std::max(m_state->eofObservedAt.value_or(now), m_state->lastProgress);
                 limit = m_eofStdoutStallTimeout;
             }
-            if (now > base && now - base >= limit) {
+            if (stallLimitReached(now, base, limit)) {
                 m_state->failed = true;
                 m_state->discarded = true;
                 m_state->stopping = true;
@@ -643,7 +686,7 @@ public:
             base = std::max(m_eofObservedAt.value_or(now), m_lastProgress);
             limit = m_eofStdoutStallTimeout;
         }
-        if (now > base && now - base >= limit) {
+        if (stallLimitReached(now, base, limit)) {
             m_failed = true;
             resetOutBuffer(m_out, m_sent);
             return true;
@@ -662,7 +705,7 @@ public:
             base = std::max(m_state->eofObservedAt.value_or(now), m_state->lastProgress);
             limit = m_eofStdoutStallTimeout;
         }
-        return msUntil(now, base + limit);
+        return remainingFromLimitMs(now, base, limit);
 #else
         if (!hasPending()) return -1;
         Clock::time_point base = m_lastProgress;
@@ -671,7 +714,7 @@ public:
             base = std::max(m_eofObservedAt.value_or(now), m_lastProgress);
             limit = m_eofStdoutStallTimeout;
         }
-        return msUntil(now, base + limit);
+        return remainingFromLimitMs(now, base, limit);
 #endif
     }
 
@@ -1317,7 +1360,11 @@ Json CachedTools::readResource(const std::string& uri) const {
     return cache["contents"][uri];
 }
 
-int runRelay(const RelayOptions& options) {
+#if defined(NODETOOL_MCP_TEST_HOOKS)
+int runRelayImpl(const RelayOptions& options, const RelayTestHooks* hooks) {
+#else
+int runRelayImpl(const RelayOptions& options) {
+#endif
 #if defined(_WIN32)
     (void)::_setmode(options.input, _O_BINARY);
     (void)::_setmode(options.output, _O_BINARY);
@@ -1334,6 +1381,11 @@ int runRelay(const RelayOptions& options) {
     inbox->wake = std::move(wake).value();
 #if !defined(_WIN32)
     inbox->readerCancel = std::move(readerCancel).value();
+#endif
+#if defined(NODETOOL_MCP_TEST_HOOKS)
+    if (hooks != nullptr && hooks->onInboxUpdated) {
+        inbox->onInboxUpdated = hooks->onInboxUpdated;
+    }
 #endif
     StdinReader reader(inbox, options.input);
 
@@ -1363,6 +1415,16 @@ int runRelay(const RelayOptions& options) {
 #endif
         bool inboxHasMore = false;
         bool notifySpace = false;
+#if defined(NODETOOL_MCP_TEST_HOOKS)
+        if (hooks != nullptr && hooks->beforePopInbox && !output.isBackpressured() && localLines.empty()) {
+            bool anyQueued = false;
+            {
+                const std::lock_guard lock(inbox->mutex);
+                anyQueued = !inbox->lines.empty();
+            }
+            if (anyQueued) hooks->beforePopInbox();
+        }
+#endif
         {
             const std::lock_guard lock(inbox->mutex);
             tasks.swap(inbox->tasks);
@@ -1531,6 +1593,20 @@ int runRelay(const RelayOptions& options) {
     reader.stop();
     return status;
 }
+
+int runRelay(const RelayOptions& options) {
+#if defined(NODETOOL_MCP_TEST_HOOKS)
+    return runRelayImpl(options, nullptr);
+#else
+    return runRelayImpl(options);
+#endif
+}
+
+#if defined(NODETOOL_MCP_TEST_HOOKS)
+int runRelayForTest(const RelayOptions& options, const RelayTestHooks* hooks) {
+    return runRelayImpl(options, hooks);
+}
+#endif
 
 }  // namespace nodetool::mcp
 

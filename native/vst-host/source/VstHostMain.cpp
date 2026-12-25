@@ -65,6 +65,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -119,12 +120,18 @@ constexpr int kStdoutShutdownDrainTimeoutMs = 250;
 constexpr int kFallbackPollTimeoutMs = 25;
 #if JUCE_WINDOWS
 constexpr int kWinCancelRetryIntervalMs = 5;
+constexpr int kStdoutShutdownCancelTimeoutMs = 500;
+constexpr int kStdinShutdownCancelTimeoutMs = 500;
 #else
 constexpr int kScanTermGraceMs = 50;
 #endif
 constexpr std::size_t kMaxScanOutputBytes = std::size_t{16} * 1024 * 1024;
+constexpr std::size_t kMaxScanDrainBytesPerTurn = std::size_t{256} * 1024;
+constexpr int kMaxScanDrainMsPerTurn = 10;
 constexpr int kScanPostExitDrainMs = 100;
 constexpr int kScanKillReapTimeoutMs = 1500;
+constexpr int kScanReaperPollIntervalMs = 50;
+constexpr int kScanReaperShutdownWaitMs = 500;
 constexpr double kDefaultScanTimeoutMs = 180000.0;
 
 // JUCE var retains the DynamicObject and releases it when the last var copy dies.
@@ -311,7 +318,7 @@ void drainWakePipe(const ScopedFd& readEnd) noexcept {
 class StdoutWriter {
 public:
     StdoutWriter() = default;
-    ~StdoutWriter() { shutdown(); }
+    ~StdoutWriter() { (void)shutdown(); }
     StdoutWriter(const StdoutWriter&) = delete;
     StdoutWriter& operator=(const StdoutWriter&) = delete;
     StdoutWriter(StdoutWriter&&) = delete;
@@ -322,101 +329,177 @@ public:
         state_->onError = std::move(callback);
     }
 
-    void start() {
-        std::lock_guard<std::mutex> lock(state_->mutex);
-        if (started_) return;
-        started_ = true;
+    // Transactionally validates and configures stdout cancellation/non-blocking resources before
+    // accepting any writes (ASTRA-R4-OTH-14, ASTRA-R4-OTH-16). Returns false on setup failure.
+    [[nodiscard]] bool start() {
+        {
+            std::lock_guard<std::mutex> lock(state_->mutex);
+            if (started_) return true;
+        }
 #if !JUCE_WINDOWS
+        struct stat st{};
+        if (::fstat(STDOUT_FILENO, &st) != 0) {
+            return false;
+        }
+        int origFlags = 0;
+        bool modifiedFlags = false;
+        if (S_ISFIFO(st.st_mode) || S_ISSOCK(st.st_mode)) {
+            const int flags = ::fcntl(STDOUT_FILENO, F_GETFL, 0);
+            if (flags < 0) {
+                return false;
+            }
+            if ((static_cast<unsigned>(flags) & static_cast<unsigned>(O_NONBLOCK)) == 0u) {
+                const int nonBlocking = static_cast<int>(
+                    static_cast<unsigned>(flags) | static_cast<unsigned>(O_NONBLOCK));
+                if (::fcntl(STDOUT_FILENO, F_SETFL, nonBlocking) != 0) {
+                    return false;
+                }
+                const int verified = ::fcntl(STDOUT_FILENO, F_GETFL, 0);
+                if (verified < 0 ||
+                    (static_cast<unsigned>(verified) & static_cast<unsigned>(O_NONBLOCK)) == 0u) {
+                    (void)::fcntl(STDOUT_FILENO, F_SETFL, flags);
+                    return false;
+                }
+                origFlags = flags;
+                modifiedFlags = true;
+            }
+        } else if (!S_ISREG(st.st_mode) && !S_ISCHR(st.st_mode)) {
+            return false;
+        }
+
         {
             std::lock_guard<std::mutex> wakeLock(state_->wakeMutex);
             (void)createWakePipe(state_->wakeRead, state_->wakeWrite);
         }
-        state_->stdoutNonBlocking = false;
-        struct stat st{};
-        if (::fstat(STDOUT_FILENO, &st) == 0 && (S_ISFIFO(st.st_mode) || S_ISSOCK(st.st_mode))) {
-            const int flags = ::fcntl(STDOUT_FILENO, F_GETFL, 0);
-            if (flags >= 0) {
-                if ((static_cast<unsigned>(flags) & static_cast<unsigned>(O_NONBLOCK)) != 0u) {
-                    state_->stdoutNonBlocking = true;
-                } else {
-                    const int nonBlocking = static_cast<int>(
-                        static_cast<unsigned>(flags) | static_cast<unsigned>(O_NONBLOCK));
-                    if (::fcntl(STDOUT_FILENO, F_SETFL, nonBlocking) == 0) {
-                        origStdoutFlags_ = flags;
-                        modifiedStdoutFlags_ = true;
-                        state_->stdoutNonBlocking = true;
-                    }
-                }
-            }
-        } else {
-            // Regular files/character devices do not stall on pipe capacity.
-            state_->stdoutNonBlocking = true;
-        }
-#else
-        {
-            std::lock_guard<std::mutex> winLock(state_->winMutex);
-            state_->winExited = false;
-            state_->winInWrite = false;
-            state_->winCancelRequested.store(false, std::memory_order_release);
-        }
-#endif
         try {
             std::shared_ptr<State> workerState = state_;
             writer_ = std::thread([state = std::move(workerState)] { run(state); });
         } catch (...) {
-            started_ = false;
-#if !JUCE_WINDOWS
-            if (modifiedStdoutFlags_) {
-                (void)::fcntl(STDOUT_FILENO, F_SETFL, origStdoutFlags_);
-                modifiedStdoutFlags_ = false;
+            if (modifiedFlags) {
+                (void)::fcntl(STDOUT_FILENO, F_SETFL, origFlags);
             }
             state_->wakeRead.reset();
             std::lock_guard<std::mutex> wakeLock(state_->wakeMutex);
             state_->wakeWrite.reset();
-#endif
-            throw;
+            return false;
         }
+        origStdoutFlags_ = origFlags;
+        modifiedStdoutFlags_ = modifiedFlags;
+        {
+            std::lock_guard<std::mutex> lock(state_->mutex);
+            started_ = true;
+            state_->accepting = true;
+        }
+        return true;
+#else
+        HANDLE stdoutHandle = ::GetStdHandle(STD_OUTPUT_HANDLE);
+        if (stdoutHandle == nullptr || stdoutHandle == INVALID_HANDLE_VALUE) {
+            return false;
+        }
+        {
+            std::lock_guard<std::mutex> winLock(state_->winMutex);
+            state_->winInitDone = false;
+            state_->winInitOk = false;
+            state_->winExited = false;
+            state_->winInWrite = false;
+            state_->winThreadHandle.reset();
+            state_->winStdoutHandle = stdoutHandle;
+            state_->winCancelRequested.store(false, std::memory_order_release);
+        }
+        try {
+            std::shared_ptr<State> workerState = state_;
+            writer_ = std::thread([state = std::move(workerState)] { run(state); });
+        } catch (...) {
+            return false;
+        }
+        bool initOk = false;
+        {
+            std::unique_lock<std::mutex> winLock(state_->winMutex);
+            state_->winCv.wait(winLock, [&] { return state_->winInitDone; });
+            initOk = state_->winInitOk;
+        }
+        if (!initOk) {
+            if (writer_.joinable()) {
+                writer_.join();
+            }
+            return false;
+        }
+        {
+            std::lock_guard<std::mutex> lock(state_->mutex);
+            started_ = true;
+            state_->accepting = true;
+        }
+        return true;
+#endif
     }
 
-    void shutdown() {
+    // Returns true when `writer_` exited and joined cleanly. On Windows, if cancellation fails to
+    // unblock a stuck WriteFile() within `drainDeadline + kStdoutShutdownCancelTimeoutMs`, detaches
+    // `writer_` (retaining `std::shared_ptr<State>` and its stack payload buffer with `onError`
+    // suppressed) and returns false so main() exits via std::_Exit(1) (ASTRA-R4-OTH-14).
+    [[nodiscard]] bool shutdown() noexcept {
         std::thread toJoin;
+        std::chrono::steady_clock::time_point drainDeadline{};
         {
             std::lock_guard<std::mutex> lock(state_->mutex);
             state_->onError = {};
-            if (!started_) return;
+            if (!started_) return true;
             started_ = false;
+            state_->accepting = false;
+            drainDeadline = std::chrono::steady_clock::now() +
+                            std::chrono::milliseconds(kStdoutShutdownDrainTimeoutMs);
+            state_->shutdownDeadline = drainDeadline;
+            state_->hasShutdownDeadline = true;
             state_->stopping.store(true, std::memory_order_release);
             toJoin = std::move(writer_);
         }
         state_->cv.notify_all();
 #if JUCE_WINDOWS
-        // Bounded drain grace followed by active cancellation retry loop until the writer exits
-        // so a stalled stdout pipe cannot hang shutdown indefinitely (ASTRA-R3-OTH-19).
+        bool exited = false;
         {
             std::unique_lock<std::mutex> winLock(state_->winMutex);
             if (!state_->winExited && !state_->failed.load(std::memory_order_acquire)) {
-                const auto deadline = std::chrono::steady_clock::now() +
-                                      std::chrono::milliseconds(kStdoutShutdownDrainTimeoutMs);
-                (void)state_->winCv.wait_until(winLock, deadline, [&] { return state_->winExited; });
+                (void)state_->winCv.wait_until(winLock, drainDeadline, [&] { return state_->winExited; });
             }
             if (!state_->winExited) {
                 state_->winCancelRequested.store(true, std::memory_order_release);
+                const auto terminalDeadline = std::chrono::steady_clock::now() +
+                                              std::chrono::milliseconds(kStdoutShutdownCancelTimeoutMs);
                 while (!state_->winExited) {
-                    if (state_->winInWrite && state_->winThreadHandle != nullptr) {
-                        (void)::CancelSynchronousIo(state_->winThreadHandle);
+                    const auto now = std::chrono::steady_clock::now();
+                    if (now >= terminalDeadline) {
+                        break;
+                    }
+                    if (state_->winInWrite && state_->winThreadHandle.valid()) {
+                        (void)::CancelSynchronousIo(state_->winThreadHandle.get());
                         if (state_->winStdoutHandle != nullptr &&
                             state_->winStdoutHandle != INVALID_HANDLE_VALUE) {
                             (void)::CancelIoEx(state_->winStdoutHandle, nullptr);
                         }
                     }
-                    (void)state_->winCv.wait_for(winLock, std::chrono::milliseconds(kWinCancelRetryIntervalMs),
-                                                 [&] { return state_->winExited; });
+                    const auto rem = std::chrono::duration_cast<std::chrono::milliseconds>(terminalDeadline - now);
+                    const auto waitStep = std::min(rem, std::chrono::milliseconds(kWinCancelRetryIntervalMs));
+                    (void)state_->winCv.wait_for(
+                        winLock, std::max(waitStep, std::chrono::milliseconds(1)),
+                        [&] { return state_->winExited; });
                 }
             }
+            exited = state_->winExited;
         }
+        if (exited) {
+            if (toJoin.joinable()) {
+                toJoin.join();
+            }
+            return true;
+        }
+        // Hard terminal timeout expired: suppress error callbacks (already cleared above),
+        // detach the writer thread (which retains `shared_ptr<State>` and its stack payload buffer),
+        // and signal main() to terminate via std::_Exit(1).
+        state_->failed.store(true, std::memory_order_release);
         if (toJoin.joinable()) {
-            toJoin.join();
+            toJoin.detach();
         }
+        return false;
 #else
         signalWake(state_);
         if (toJoin.joinable()) {
@@ -431,6 +514,7 @@ public:
             std::lock_guard<std::mutex> wakeLock(state_->wakeMutex);
             state_->wakeWrite.reset();
         }
+        return true;
 #endif
     }
 
@@ -479,24 +563,30 @@ public:
 
 private:
     // Synchronized state shared between StdoutWriter and its dedicated writer thread.
-    // Thread affinity: `mutex` guards queue/queuedBytes/onError; `wakeMutex` (POSIX) guards
-    // `wakeWrite`; `winMutex` (Windows) guards cancel handles and exit state; `wakeRead` is
-    // touched only by start(), writer_, and shutdown() strictly after writer_.join().
+    // Thread affinity: `mutex` guards queue/queuedBytes/onError/accepting/hasShutdownDeadline/
+    // shutdownDeadline; `wakeMutex` (POSIX) guards `wakeWrite`; `winMutex` (Windows) guards cancel
+    // handles and startup/exit flags; `wakeRead` is touched only by start(), writer_, and shutdown()
+    // strictly after writer_.join().
     // Shared via std::shared_ptr so `writer_` never captures raw `this` (Rules 1 and 12) and
-    // retains handles/buffers until cancellation completes.
+    // retains handles/state if detached on Windows terminal timeout.
     struct State {
         std::mutex mutex;
         std::condition_variable cv;
         std::deque<std::string> queue;
         std::size_t queuedBytes = 0;
         std::function<void()> onError;
+        bool accepting = false;
+        bool hasShutdownDeadline = false;
+        std::chrono::steady_clock::time_point shutdownDeadline{};
         std::atomic<bool> stopping{false};
         std::atomic<bool> failed{false};
 #if JUCE_WINDOWS
         std::mutex winMutex;
         std::condition_variable winCv;
-        HANDLE winThreadHandle = nullptr;
-        HANDLE winStdoutHandle = INVALID_HANDLE_VALUE;
+        ScopedWinHandle winThreadHandle;
+        HANDLE winStdoutHandle = INVALID_HANDLE_VALUE;  // Non-owning process stdout handle.
+        bool winInitDone = false;
+        bool winInitOk = false;
         bool winInWrite = false;
         bool winExited = false;
         std::atomic<bool> winCancelRequested{false};
@@ -504,7 +594,6 @@ private:
         std::mutex wakeMutex;
         ScopedFd wakeRead;
         ScopedFd wakeWrite;
-        bool stdoutNonBlocking = false;
 #endif
     };
 
@@ -515,11 +604,23 @@ private:
     }
 #endif
 
+    static void refreshShutdownDeadline(const std::shared_ptr<State>& state,
+                                        std::optional<std::chrono::steady_clock::time_point>& cachedDeadline) noexcept {
+        if (cachedDeadline.has_value() || !state->stopping.load(std::memory_order_acquire)) {
+            return;
+        }
+        std::lock_guard<std::mutex> lock(state->mutex);
+        if (state->hasShutdownDeadline) {
+            cachedDeadline = state->shutdownDeadline;
+        }
+    }
+
     bool enqueue(std::string payload) {
         std::function<void()> errorCb;
         {
             std::lock_guard<std::mutex> lock(state_->mutex);
-            if (state_->failed.load(std::memory_order_acquire) ||
+            if (!state_->accepting ||
+                state_->failed.load(std::memory_order_acquire) ||
                 state_->stopping.load(std::memory_order_acquire)) {
                 return false;
             }
@@ -540,11 +641,19 @@ private:
 #if !JUCE_WINDOWS
         signalWake(state_);
 #endif
-        if (errorCb) errorCb();
+        if (errorCb) {
+            try {
+                errorCb();
+            } catch (const std::exception& e) {
+                (void)std::fprintf(stderr, "NodeToolVstHost: stdout onError callback threw: %s\n", e.what());
+            } catch (...) {
+                (void)std::fputs("NodeToolVstHost: stdout onError callback threw unknown exception\n", stderr);
+            }
+        }
         return false;
     }
 
-    static void triggerFailure(const std::shared_ptr<State>& state) {
+    static void triggerFailure(const std::shared_ptr<State>& state) noexcept {
         std::function<void()> errorCb;
         {
             std::lock_guard<std::mutex> lock(state->mutex);
@@ -553,10 +662,19 @@ private:
             state->queuedBytes = 0;
             errorCb = std::move(state->onError);
         }
-        if (errorCb) errorCb();
+        if (errorCb) {
+            try {
+                errorCb();
+            } catch (const std::exception& e) {
+                (void)std::fprintf(stderr, "NodeToolVstHost: stdout onError callback threw: %s\n", e.what());
+            } catch (...) {
+                (void)std::fputs("NodeToolVstHost: stdout onError callback threw unknown exception\n", stderr);
+            }
+        }
     }
 
-    static bool writePayload(const std::shared_ptr<State>& state, const std::string& payload) noexcept {
+    static bool writePayload(const std::shared_ptr<State>& state, const std::string& payload,
+                             std::optional<std::chrono::steady_clock::time_point>& cachedDeadline) noexcept {
 #if JUCE_WINDOWS
         if (payload.empty()) return true;
         HANDLE stdoutHandle = INVALID_HANDLE_VALUE;
@@ -570,21 +688,14 @@ private:
         const char* data = payload.data();
         std::size_t remaining = payload.size();
         constexpr DWORD kWinWriteChunkBytes = 4096u;
-        std::chrono::steady_clock::time_point drainDeadline{};
-        bool hasDrainDeadline = false;
         while (remaining > 0) {
             if (state->failed.load(std::memory_order_acquire) ||
                 state->winCancelRequested.load(std::memory_order_acquire)) {
                 return false;
             }
-            if (state->stopping.load(std::memory_order_acquire)) {
-                const auto now = std::chrono::steady_clock::now();
-                if (!hasDrainDeadline) {
-                    drainDeadline = now + std::chrono::milliseconds(kStdoutShutdownDrainTimeoutMs);
-                    hasDrainDeadline = true;
-                } else if (now >= drainDeadline) {
-                    return false;
-                }
+            refreshShutdownDeadline(state, cachedDeadline);
+            if (cachedDeadline.has_value() && std::chrono::steady_clock::now() >= *cachedDeadline) {
+                return false;
             }
             const DWORD chunkBytes = static_cast<DWORD>(
                 std::min<std::size_t>(remaining, static_cast<std::size_t>(kWinWriteChunkBytes)));
@@ -611,41 +722,41 @@ private:
 #else
         const char* data = payload.data();
         std::size_t remaining = payload.size();
-        std::chrono::steady_clock::time_point drainDeadline{};
-        bool hasDrainDeadline = false;
         bool wakeUsable = state->wakeRead.valid();
         const auto waitForWritable = [&]() noexcept -> bool {
             for (;;) {
                 if (state->failed.load(std::memory_order_acquire)) {
                     return false;
                 }
+                refreshShutdownDeadline(state, cachedDeadline);
                 int timeoutMs = wakeUsable ? -1 : kFallbackPollTimeoutMs;
-                if (state->stopping.load(std::memory_order_acquire)) {
+                if (cachedDeadline.has_value()) {
                     const auto now = std::chrono::steady_clock::now();
-                    if (!hasDrainDeadline) {
-                        drainDeadline = now + std::chrono::milliseconds(kStdoutShutdownDrainTimeoutMs);
-                        hasDrainDeadline = true;
-                    }
-                    const auto rem = std::chrono::duration_cast<std::chrono::milliseconds>(drainDeadline - now).count();
-                    if (rem <= 0) {
+                    if (now >= *cachedDeadline) {
                         return false;
                     }
-                    timeoutMs = wakeUsable ? static_cast<int>(rem)
-                                           : static_cast<int>(std::min<long long>(rem, kFallbackPollTimeoutMs));
+                    const auto remMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                           *cachedDeadline - now)
+                                           .count();
+                    const long long bounded = std::max<long long>(1, remMs);
+                    timeoutMs = wakeUsable
+                        ? static_cast<int>(bounded)
+                        : static_cast<int>(std::min<long long>(bounded, kFallbackPollTimeoutMs));
                 }
                 pollfd pfds[2]{};
                 pfds[0].fd = STDOUT_FILENO;
                 pfds[0].events = POLLOUT;
                 pfds[1].fd = state->wakeRead.get();
                 pfds[1].events = POLLIN;
-                const nfds_t nfds = (!hasDrainDeadline && wakeUsable) ? 2u : 1u;
+                const nfds_t nfds = (!cachedDeadline.has_value() && wakeUsable) ? 2u : 1u;
                 const int ready = ::poll(pfds, nfds, timeoutMs);
                 if (ready < 0) {
                     if (errno == EINTR) continue;
                     return false;
                 }
                 if (ready == 0) {
-                    if (hasDrainDeadline && std::chrono::steady_clock::now() >= drainDeadline) {
+                    refreshShutdownDeadline(state, cachedDeadline);
+                    if (cachedDeadline.has_value() && std::chrono::steady_clock::now() >= *cachedDeadline) {
                         return false;
                     }
                     continue;
@@ -671,13 +782,12 @@ private:
             if (state->failed.load(std::memory_order_acquire)) {
                 return false;
             }
-            if (!state->stdoutNonBlocking && !waitForWritable()) {
+            refreshShutdownDeadline(state, cachedDeadline);
+            if (cachedDeadline.has_value() && std::chrono::steady_clock::now() >= *cachedDeadline) {
                 return false;
             }
-            const std::size_t toWrite = state->stdoutNonBlocking
-                ? remaining
-                : std::min<std::size_t>(remaining, 4096u);
-            const ssize_t n = ::write(STDOUT_FILENO, data, toWrite);
+            // Pipes and sockets are guaranteed O_NONBLOCK by start() (ASTRA-R4-OTH-16).
+            const ssize_t n = ::write(STDOUT_FILENO, data, remaining);
             if (n > 0) {
                 data += n;
                 remaining -= static_cast<std::size_t>(n);
@@ -698,63 +808,87 @@ private:
 #endif
     }
 
-    static void run(const std::shared_ptr<State>& state) {
+    static void run(const std::shared_ptr<State>& state) noexcept {
 #if JUCE_WINDOWS
-        // Stack-only RAII guard on writer_ thread ensuring winExited is published and handle closed.
+        // Stack-only RAII guard on writer_ thread ensuring winInitDone/winExited are published
+        // and the duplicated thread handle is closed outside winMutex.
         struct WinExitGuard {
             std::shared_ptr<State> st;
-            ~WinExitGuard() {
-                HANDLE h = nullptr;
+            ~WinExitGuard() noexcept {
+                ScopedWinHandle toClose;
                 {
                     std::lock_guard<std::mutex> lk(st->winMutex);
+                    st->winInitDone = true;
                     st->winInWrite = false;
                     st->winExited = true;
-                    h = st->winThreadHandle;
-                    st->winThreadHandle = nullptr;
+                    toClose = std::move(st->winThreadHandle);
                 }
                 st->winCv.notify_all();
-                if (h != nullptr) {
-                    ::CloseHandle(h);
-                }
             }
             WinExitGuard(const WinExitGuard&) = delete;
             WinExitGuard& operator=(const WinExitGuard&) = delete;
         } exitGuard{state};
-
-        HANDLE dupThread = nullptr;
-        if (!::DuplicateHandle(::GetCurrentProcess(), ::GetCurrentThread(),
-                               ::GetCurrentProcess(), &dupThread, 0, FALSE, DUPLICATE_SAME_ACCESS)) {
-            triggerFailure(state);
-            return;
-        }
-        {
-            std::lock_guard<std::mutex> lk(state->winMutex);
-            state->winThreadHandle = dupThread;
-            state->winStdoutHandle = ::GetStdHandle(STD_OUTPUT_HANDLE);
-        }
 #endif
-        for (;;) {
-            std::string next;
-            {
-                std::unique_lock<std::mutex> lock(state->mutex);
-                state->cv.wait(lock, [&state] {
-                    return !state->queue.empty() ||
-                           state->stopping.load(std::memory_order_acquire) ||
-                           state->failed.load(std::memory_order_acquire);
-                });
-                if (state->failed.load(std::memory_order_acquire)) break;
-                if (state->queue.empty()) {
-                    if (state->stopping.load(std::memory_order_acquire)) break;
-                    continue;
+        try {
+#if JUCE_WINDOWS
+            HANDLE dupThread = nullptr;
+            if (!::DuplicateHandle(::GetCurrentProcess(), ::GetCurrentThread(),
+                                   ::GetCurrentProcess(), &dupThread, 0, FALSE, DUPLICATE_SAME_ACCESS)) {
+                {
+                    std::lock_guard<std::mutex> lk(state->winMutex);
+                    state->winInitOk = false;
+                    state->winInitDone = true;
                 }
-                next = std::move(state->queue.front());
-                state->queue.pop_front();
-                state->queuedBytes -= next.size();
+                state->winCv.notify_all();
+                return;
             }
-            if (!writePayload(state, next)) {
-                triggerFailure(state);
-                break;
+            {
+                std::lock_guard<std::mutex> lk(state->winMutex);
+                state->winThreadHandle.reset(dupThread);
+                state->winInitOk = true;
+                state->winInitDone = true;
             }
+            state->winCv.notify_all();
+#endif
+            // One shared shutdown deadline across all queued payloads and write chunks (ASTRA-R4-OTH-16).
+            std::optional<std::chrono::steady_clock::time_point> cachedDeadline;
+            for (;;) {
+                std::string next;
+                {
+                    std::unique_lock<std::mutex> lock(state->mutex);
+                    state->cv.wait(lock, [&state] {
+                        return !state->queue.empty() ||
+                               state->stopping.load(std::memory_order_acquire) ||
+                               state->failed.load(std::memory_order_acquire);
+                    });
+                    if (state->failed.load(std::memory_order_acquire)) break;
+                    if (!cachedDeadline.has_value() && state->hasShutdownDeadline) {
+                        cachedDeadline = state->shutdownDeadline;
+                    }
+                    if (cachedDeadline.has_value() && std::chrono::steady_clock::now() >= *cachedDeadline) {
+                        state->queue.clear();
+                        state->queuedBytes = 0;
+                        break;
+                    }
+                    if (state->queue.empty()) {
+                        if (state->stopping.load(std::memory_order_acquire)) break;
+                        continue;
+                    }
+                    next = std::move(state->queue.front());
+                    state->queue.pop_front();
+                    state->queuedBytes -= next.size();
+                }
+                if (!writePayload(state, next, cachedDeadline)) {
+                    triggerFailure(state);
+                    break;
+                }
+            }
+        } catch (const std::exception& e) {
+            (void)std::fprintf(stderr, "NodeToolVstHost: unhandled stdout writer exception: %s\n", e.what());
+            triggerFailure(state);
+        } catch (...) {
+            (void)std::fputs("NodeToolVstHost: unhandled unknown stdout writer exception\n", stderr);
+            triggerFailure(state);
         }
     }
 
@@ -853,18 +987,22 @@ public:
         state_->parent = static_cast<pid_t>(parentId.getLargeIntValue());
 #endif
         const std::weak_ptr<State> weak = state_;
-        monitor_ = std::thread([weak] {
-            const auto state = weak.lock();
-            if (!state) { return; }
-            std::unique_lock<std::mutex> lock(state->mutex);
-            while (!state->finished) {
+        monitor_ = std::thread([weak]() noexcept {
+            try {
+                const auto state = weak.lock();
+                if (!state) { return; }
+                std::unique_lock<std::mutex> lock(state->mutex);
+                while (!state->finished) {
 #if JUCE_WINDOWS
-                const bool alive = state->parent && WaitForSingleObject(state->parent.get(), 0) == WAIT_TIMEOUT;
+                    const bool alive = state->parent && WaitForSingleObject(state->parent.get(), 0) == WAIT_TIMEOUT;
 #else
-                const bool alive = getppid() == state->parent;
+                    const bool alive = getppid() == state->parent;
 #endif
-                if (!alive) { std::_Exit(1); }
-                state->changed.wait_for(lock, std::chrono::milliseconds(20), [&state] { return state->finished; });
+                    if (!alive) { std::_Exit(1); }
+                    state->changed.wait_for(lock, std::chrono::milliseconds(20), [&state] { return state->finished; });
+                }
+            } catch (...) {
+                std::_Exit(1);
             }
         });
     }
@@ -1160,80 +1298,116 @@ private:
         }
     }
 
-    static void run(const std::shared_ptr<State>& state) {
-        const RtPolicyStatus startupPolicy =
-            applyHostAudioTimeConstraint(pthread_self(), state->startupSampleRate, state->startupQuantumFrames,
-                                         /*isCurrentThread=*/true);
-        if (!startupPolicy.rtPolicyOk || !startupPolicy.qosOk) {
-            (void)std::fprintf(stderr,
-                               "NodeToolVstHost: startup RT thread policy partial/failed (qosErr=%d, rtErr=%d, rate=%.1f, quantum=%d)\n",
-                               startupPolicy.qosErr, startupPolicy.rtErr, state->startupSampleRate,
-                               state->startupQuantumFrames);
-        }
-        {
-            std::lock_guard<std::mutex> lk(state->readyMutex);
-            state->startupPolicy = startupPolicy;
-            state->workerReady = true;
-        }
-        state->readyCv.notify_all();
-
-        auto* shm = state->shm.get();
-        while (!state->stop.load(std::memory_order_acquire)) {
-            std::uint8_t ping = 0;
-            ssize_t r = 0;
-            do { r = ::read(state->sock.get(), &ping, 1); } while (r < 0 && errno == EINTR);
-            if (r <= 0) break;
-
-            const std::uint64_t seq = shm->header.requestSeq.load(std::memory_order_acquire);
-            const std::uint32_t flags = shm->header.flags;
-            const std::uint8_t pong = 1;
-#ifdef MSG_NOSIGNAL
-            constexpr int kSendFlags = MSG_NOSIGNAL;
-#else
-            constexpr int kSendFlags = 0;
-#endif
-            if (flags & kShmFlagClose) {
-                shm->header.status = 2;
-                shm->header.responseSeq.store(seq, std::memory_order_release);
-                (void)::send(state->sock.get(), &pong, 1, kSendFlags);
-                break;
-            }
-            const int frames = static_cast<int>(std::min<std::uint32_t>(shm->header.numFrames, kShmMaxFrames));
-            const int numMidi = static_cast<int>(std::min<std::uint32_t>(shm->header.numMidiEvents, kShmMaxMidiEvents));
-            const bool resetFlag = (flags & kShmFlagReset) != 0;
-            int latency = 0;
-            std::uint64_t latencyGen = 0;
-            bool ok = false;
-            {
-                std::unique_lock<std::mutex> scratchGuard(state->scratchMutex, std::try_to_lock);
-                if (scratchGuard.owns_lock()) {
-                    if (state->reprepared.exchange(false, std::memory_order_acq_rel)) {
-                        state->liveState.paused = true;
+    static void run(const std::shared_ptr<State>& state) noexcept {
+        // Stack-only RAII guard ensuring constructor startup handshake never deadlocks on exception.
+        struct ReadyGuard {
+            std::shared_ptr<State> st;
+            bool published = false;
+            ~ReadyGuard() noexcept {
+                if (!published) {
+                    {
+                        std::lock_guard<std::mutex> lk(st->readyMutex);
+                        st->workerReady = true;
                     }
-                    // Re-assert FTZ/DAZ each block in case a plug-in alters FP control state.
-                    const ScopedDenormalGuard denormalGuard;
-                    ok = state->inst->processLiveBlock(
-                        shm->header.sampleRate, frames, resetFlag,
-                        shm->inLeft, shm->inRight, shm->outLeft, shm->outRight,
-                        shm->midi, numMidi, state->scratchBlock, state->scratchMidi,
-                        &latency, &latencyGen, &state->liveState);
-                } else {
-                    // D9 + D6: smooth fade-out and MIDI/reset capture while reprepare() holds scratchMutex.
-                    state->liveState.writeContendedBlock(frames, resetFlag, shm->midi, numMidi,
-                                                         shm->outLeft, shm->outRight);
-                    latency = state->inst->latencySamples();
-                    latencyGen = state->inst->latencyGeneration();
-                    ok = true;
+                    st->readyCv.notify_all();
                 }
             }
-            // Read under the instance lock inside processLiveBlock: a state load changes it.
-            shm->header.latencySamples = latency;
-            shm->header.latencyGeneration = latencyGen;
-            shm->header.status = ok ? 0u : 1u;
-            shm->header.responseSeq.store(seq, std::memory_order_release);
-            ssize_t w = 0;
-            do { w = ::send(state->sock.get(), &pong, 1, kSendFlags); } while (w < 0 && errno == EINTR);
-            if (w <= 0) break;
+            ReadyGuard(const ReadyGuard&) = delete;
+            ReadyGuard& operator=(const ReadyGuard&) = delete;
+        } readyGuard{state, false};
+
+        try {
+            const RtPolicyStatus startupPolicy =
+                applyHostAudioTimeConstraint(pthread_self(), state->startupSampleRate, state->startupQuantumFrames,
+                                             /*isCurrentThread=*/true);
+            if (!startupPolicy.rtPolicyOk || !startupPolicy.qosOk) {
+                (void)std::fprintf(stderr,
+                                   "NodeToolVstHost: startup RT thread policy partial/failed (qosErr=%d, rtErr=%d, rate=%.1f, quantum=%d)\n",
+                                   startupPolicy.qosErr, startupPolicy.rtErr, state->startupSampleRate,
+                                   state->startupQuantumFrames);
+            }
+            {
+                std::lock_guard<std::mutex> lk(state->readyMutex);
+                state->startupPolicy = startupPolicy;
+                state->workerReady = true;
+                readyGuard.published = true;
+            }
+            state->readyCv.notify_all();
+
+            auto* shm = state->shm.get();
+            while (!state->stop.load(std::memory_order_acquire)) {
+                std::uint8_t ping = 0;
+                ssize_t r = 0;
+                do { r = ::read(state->sock.get(), &ping, 1); } while (r < 0 && errno == EINTR);
+                if (r <= 0) break;
+
+                const std::uint64_t seq = shm->header.requestSeq.load(std::memory_order_acquire);
+                const std::uint32_t flags = shm->header.flags;
+                const std::uint8_t pong = 1;
+#ifdef MSG_NOSIGNAL
+                constexpr int kSendFlags = MSG_NOSIGNAL;
+#else
+                constexpr int kSendFlags = 0;
+#endif
+                if (flags & kShmFlagClose) {
+                    shm->header.status = 2;
+                    shm->header.responseSeq.store(seq, std::memory_order_release);
+                    (void)::send(state->sock.get(), &pong, 1, kSendFlags);
+                    break;
+                }
+                const int frames = static_cast<int>(std::min<std::uint32_t>(shm->header.numFrames, kShmMaxFrames));
+                const int numMidi = static_cast<int>(std::min<std::uint32_t>(shm->header.numMidiEvents, kShmMaxMidiEvents));
+                const bool resetFlag = (flags & kShmFlagReset) != 0;
+                int latency = 0;
+                std::uint64_t latencyGen = 0;
+                bool ok = false;
+                try {
+                    std::unique_lock<std::mutex> scratchGuard(state->scratchMutex, std::try_to_lock);
+                    if (scratchGuard.owns_lock()) {
+                        if (state->reprepared.exchange(false, std::memory_order_acq_rel)) {
+                            state->liveState.paused = true;
+                        }
+                        // Re-assert FTZ/DAZ each block in case a plug-in alters FP control state.
+                        const ScopedDenormalGuard denormalGuard;
+                        ok = state->inst->processLiveBlock(
+                            shm->header.sampleRate, frames, resetFlag,
+                            shm->inLeft, shm->inRight, shm->outLeft, shm->outRight,
+                            shm->midi, numMidi, state->scratchBlock, state->scratchMidi,
+                            &latency, &latencyGen, &state->liveState);
+                    } else {
+                        // D9 + D6: smooth fade-out and MIDI/reset capture while reprepare() holds scratchMutex.
+                        state->liveState.writeContendedBlock(frames, resetFlag, shm->midi, numMidi,
+                                                             shm->outLeft, shm->outRight);
+                        latency = state->inst->latencySamples();
+                        latencyGen = state->inst->latencyGeneration();
+                        ok = true;
+                    }
+                } catch (const std::exception& e) {
+                    (void)std::fprintf(stderr, "NodeToolVstHost: unhandled live block exception: %s\n", e.what());
+                    latency = state->inst ? state->inst->latencySamples() : 0;
+                    latencyGen = state->inst ? state->inst->latencyGeneration() : 0;
+                    ok = false;
+                } catch (...) {
+                    (void)std::fputs("NodeToolVstHost: unhandled unknown live block exception\n", stderr);
+                    latency = state->inst ? state->inst->latencySamples() : 0;
+                    latencyGen = state->inst ? state->inst->latencyGeneration() : 0;
+                    ok = false;
+                }
+                // Read under the instance lock inside processLiveBlock: a state load changes it.
+                shm->header.latencySamples = latency;
+                shm->header.latencyGeneration = latencyGen;
+                shm->header.status = ok ? 0u : 1u;
+                shm->header.responseSeq.store(seq, std::memory_order_release);
+                ssize_t w = 0;
+                do { w = ::send(state->sock.get(), &pong, 1, kSendFlags); } while (w < 0 && errno == EINTR);
+                if (w <= 0) break;
+            }
+        } catch (const std::exception& e) {
+            (void)std::fprintf(stderr, "NodeToolVstHost: unhandled live worker exception: %s\n", e.what());
+            state->stop.store(true, std::memory_order_release);
+        } catch (...) {
+            (void)std::fputs("NodeToolVstHost: unhandled unknown live worker exception\n", stderr);
+            state->stop.store(true, std::memory_order_release);
         }
     }
 
@@ -1300,7 +1474,16 @@ public:
         activeRecordings_.clear();
         renderCancel_->cancel();
         renderPool_.shutdown();
+        for (auto& job : scans_) {
+            if (job) signalScanCancel(job->state);
+        }
+        for (auto& job : scans_) {
+            if (!job) continue;
+            if (job->reader.joinable()) job->reader.join();
+            adoptUnreapedFromState(*job->state);
+        }
         scans_.clear();
+        scanReaper_.shutdown();
 #if !JUCE_WINDOWS
         liveSessions_.clear();
 #endif
@@ -1476,7 +1659,7 @@ public:
             std::uint64_t latencyGen = 0;
             String error;
             const double rate = req.hasProperty("sampleRate") ? static_cast<double>(req["sampleRate"]) : 0.0;
-            const int maxFrames = req.hasProperty("maxBlockFrames") ? (std::max)(64, static_cast<int>(req["maxBlockFrames"])) : 512;
+            const int maxFrames = req.hasProperty("maxBlockFrames") ? (std::max)(64, static_cast<int>(req["maxBlockFrames"])) : 0;
             if (!it->second->probeLiveLatency(rate, maxFrames, latency, error, &latencyGen)) { writer_->fail(id, error); return; }
             auto body = object();
             body.getDynamicObject()->setProperty("latencySamples", latency);
@@ -1650,38 +1833,55 @@ public:
     // Message thread only: called immediately on ScanJob reader completion and periodically for timeout enforcement.
     void reapScans() {
         if (shuttingDown_) return;
-        const double now = Time::getMillisecondCounterHiRes();
-        const double timeoutMs = configuredScanTimeoutMs();
+        const auto now = std::chrono::steady_clock::now();
         for (auto it = scans_.begin(); it != scans_.end();) {
             auto& job = **it;
-            bool finished = false;
-            bool reaped = false;
+            bool readerFinished = false;
+            bool processReaped = false;
+            bool timedOut = false;
             uint32 exitCode = 1u;
             String raw;
             {
                 std::lock_guard<std::mutex> lock(job.state->mutex);
-                finished = job.state->finished;
-                if (finished) {
-                    reaped = job.state->reaped;
+                readerFinished = job.state->readerFinished;
+                if (readerFinished) {
+                    processReaped = job.state->processReaped;
+                    timedOut = job.state->timedOut;
                     exitCode = job.state->exitCode;
                     raw = job.state->result;
                 }
             }
-            if (!finished && now - job.started < timeoutMs) {
+            if (!readerFinished) {
+                if (!job.replySent && now >= job.state->overallDeadline) {
+                    job.replySent = true;
+                    writer_->fail(job.id, "Plugin scanner timed out");
+                    signalScanCancel(job.state);
+                }
                 ++it;
                 continue;
             }
-            if (!finished) {
-                writer_->fail(job.id, "Plugin scanner timed out");
-            } else {
-                if (job.reader.joinable()) { job.reader.join(); }
-                const auto offset = raw.lastIndexOf(SCAN_RESULT_PREFIX);
-                const auto result = offset < 0 ? var() : JSON::parse(raw.substring(
-                    offset + static_cast<int>(std::strlen(SCAN_RESULT_PREFIX))));
-                if (!reaped || exitCode != 0u || !result.isObject() || !result["plugins"].isArray()) {
-                    writer_->fail(job.id, "Plugin scanner failed");
+            if (job.reader.joinable()) {
+                job.reader.join();
+            }
+            if (!processReaped) {
+                // Retain ownership of any child process not confirmed exited until async reaping succeeds (ASTRA-R4-OTH-22).
+                adoptUnreapedFromState(*job.state);
+            }
+            if (!job.replySent) {
+                job.replySent = true;
+                if (timedOut) {
+                    writer_->fail(job.id, "Plugin scanner timed out");
+                } else if (!processReaped) {
+                    writer_->fail(job.id, "Plugin scanner did not exit cleanly");
                 } else {
-                    writer_->reply(job.id, result);
+                    const auto offset = raw.lastIndexOf(SCAN_RESULT_PREFIX);
+                    const auto result = offset < 0 ? var() : JSON::parse(raw.substring(
+                        offset + static_cast<int>(std::strlen(SCAN_RESULT_PREFIX))));
+                    if (exitCode != 0u || !result.isObject() || !result["plugins"].isArray()) {
+                        writer_->fail(job.id, "Plugin scanner failed");
+                    } else {
+                        writer_->reply(job.id, result);
+                    }
                 }
             }
             it = scans_.erase(it);
@@ -1753,6 +1953,8 @@ private:
     void scanAsync(const var& id, const var& req) {
         auto job = std::make_unique<ScanJob>();
         job->id = id;
+        const auto timeoutMs = static_cast<long long>(std::llround(configuredScanTimeoutMs()));
+        job->state->overallDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
 #if JUCE_WINDOWS
         const auto parentId = String(static_cast<int64>(GetCurrentProcessId()));
 #else
@@ -1769,7 +1971,9 @@ private:
         try {
             job->reader = std::thread([state, weakHost] { runScanReader(state, weakHost); });
         } catch (...) {
-            // ~ScanJob() terminates and reaps the spawned process cleanly.
+            if (!killAndReapScanChild(*job->state)) {
+                adoptUnreapedFromState(*job->state);
+            }
             writer_->fail(id, "Cannot start plugin scanner reader");
             return;
         }
@@ -2005,10 +2209,12 @@ private:
         return false;
     }
 
-    void cancelRecordingsForKey(const String& key, const String& reason) {
+    void cancelRecordingsForKey(const String& key, const String& reason,
+                                std::optional<std::uint64_t> expectedEditorToken = std::nullopt) {
         std::vector<std::shared_ptr<Recording>> toCancel;
         for (auto it = activeRecordings_.begin(); it != activeRecordings_.end();) {
-            if (*it && (*it)->key == key) {
+            if (*it && (*it)->key == key &&
+                (!expectedEditorToken.has_value() || (*it)->editorToken == *expectedEditorToken)) {
                 toCancel.push_back(*it);
                 it = activeRecordings_.erase(it);
             } else {
@@ -2196,13 +2402,14 @@ private:
         Process::makeForegroundProcess();
         Editor e;
         e.token = ++nextEditorToken_;
+        const std::uint64_t editorToken = e.token;
         const std::weak_ptr<Host> weakHost = weak_from_this();
         e.window = std::make_unique<EditorWindow>(title.isNotEmpty() ? title : plugin->getName(), editor,
-            [weakHost, key] {
-                MessageManager::callAsync([weakHost, key] {
+            [weakHost, key, editorToken] {
+                MessageManager::callAsync([weakHost, key, editorToken] {
                     if (const auto self = weakHost.lock()) {
                         if (!self->shuttingDown_) {
-                            self->closeEditor(key, true);
+                            self->closeEditor(key, true, editorToken);
                         }
                     }
                 });
@@ -2212,10 +2419,21 @@ private:
         return true;
     }
 
-    void closeEditor(const String& key, bool announce) {
-        cancelRecordingsForKey(key, "The editor closed during the recording");
+    void closeEditor(const String& key, bool announce,
+                     std::optional<std::uint64_t> expectedToken = std::nullopt) {
         auto it = editors_.find(key);
-        if (it == editors_.end()) return;
+        if (it == editors_.end()) {
+            // A delayed close callback for an already-closed editor must never touch a replacement
+            // editor or recording; unconditional closeEditor/dispose still cancels any recording for key.
+            if (!expectedToken.has_value()) {
+                cancelRecordingsForKey(key, "The editor closed during the recording");
+            }
+            return;
+        }
+        if (expectedToken.has_value() && it->second.token != *expectedToken) {
+            return;
+        }
+        cancelRecordingsForKey(key, "The editor closed during the recording", it->second.token);
         it->second.window.reset();
         editors_.erase(it);
         if (announce && !shuttingDown_) {
@@ -2244,19 +2462,215 @@ private:
         }
     }
 
+    // Move-only owner of a scanner child process that did not reach confirmed exit within
+    // ScanJob's bounded kill/reap window (ASTRA-R4-OTH-22).
+    // Thread affinity: moved from ScanState on the message thread (after ScanJob::reader joins)
+    // into ScanProcessReaper under ReaperState::mutex, then polled on the reaper thread.
+    struct UnreapedScanProcess {
+#if JUCE_WINDOWS
+        ScopedWinHandle processHandle;
+        ScopedWinHandle jobHandle;
+#else
+        pid_t childPid = -1;
+#endif
+        [[nodiscard]] bool valid() const noexcept {
+#if JUCE_WINDOWS
+            return processHandle.valid() || jobHandle.valid();
+#else
+            return childPid > 0;
+#endif
+        }
+    };
+
+    // Asynchronous reaper retaining ownership of unreaped scanner child handles/PIDs until exit
+    // is confirmed by WaitForSingleObject/waitpid (or bounded Host::shutdown()) (ASTRA-R4-OTH-22).
+    // Thread affinity: adopt() and shutdown() run on the JUCE message thread; `reaperThread_`
+    // is lazily spawned on first adopt() and synchronized with ReaperState::mutex / cv.
+    class ScanProcessReaper {
+    public:
+        ScanProcessReaper() = default;
+        ~ScanProcessReaper() { shutdown(); }
+        ScanProcessReaper(const ScanProcessReaper&) = delete;
+        ScanProcessReaper& operator=(const ScanProcessReaper&) = delete;
+        ScanProcessReaper(ScanProcessReaper&&) = delete;
+        ScanProcessReaper& operator=(ScanProcessReaper&&) = delete;
+
+        void adopt(UnreapedScanProcess proc) {
+            if (!proc.valid()) return;
+            bool needSpawn = false;
+            {
+                std::lock_guard<std::mutex> lock(state_->mutex);
+                state_->pending.push_back(std::move(proc));
+                if (!state_->stopping && !started_) {
+                    started_ = true;
+                    needSpawn = true;
+                }
+            }
+            if (needSpawn) {
+                try {
+                    std::shared_ptr<ReaperState> workerState = state_;
+                    reaperThread_ = std::thread([state = std::move(workerState)] { run(state); });
+                } catch (...) {
+                    std::lock_guard<std::mutex> lock(state_->mutex);
+                    started_ = false;
+                    (void)std::fputs("NodeToolVstHost: failed to start scan process reaper thread\n", stderr);
+                }
+            }
+            state_->cv.notify_one();
+        }
+
+        void shutdown() noexcept {
+            std::thread toJoin;
+            {
+                std::lock_guard<std::mutex> lock(state_->mutex);
+                state_->stopping = true;
+                toJoin = std::move(reaperThread_);
+                started_ = false;
+            }
+            state_->cv.notify_all();
+            if (toJoin.joinable()) {
+                toJoin.join();
+            }
+            std::vector<UnreapedScanProcess> remaining;
+            {
+                std::lock_guard<std::mutex> lock(state_->mutex);
+                remaining.swap(state_->pending);
+            }
+            if (!remaining.empty()) {
+                reapBatchBounded(remaining, kScanReaperShutdownWaitMs);
+                if (!remaining.empty()) {
+                    (void)std::fprintf(stderr,
+                                       "NodeToolVstHost: %zu scan child process(es) remained unreaped at shutdown\n",
+                                       remaining.size());
+                }
+            }
+        }
+
+    private:
+        // Shared state between ScanProcessReaper (message thread) and `reaperThread_` (Rules 1 and 12).
+        struct ReaperState {
+            std::mutex mutex;
+            std::condition_variable cv;
+            bool stopping = false;
+            std::vector<UnreapedScanProcess> pending;
+        };
+
+        static bool tryReapOne(UnreapedScanProcess& proc) noexcept {
+#if JUCE_WINDOWS
+            if (!proc.processHandle.valid()) {
+                proc.jobHandle.reset();
+                return true;
+            }
+            if (proc.jobHandle.valid()) {
+                (void)::TerminateJobObject(proc.jobHandle.get(), 1u);
+            }
+            (void)::TerminateProcess(proc.processHandle.get(), 1u);
+            if (::WaitForSingleObject(proc.processHandle.get(), 0) == WAIT_OBJECT_0) {
+                proc.processHandle.reset();
+                proc.jobHandle.reset();
+                return true;
+            }
+            return false;
+#else
+            if (proc.childPid <= 0) return true;
+            (void)::kill(-proc.childPid, SIGKILL);
+            (void)::kill(proc.childPid, SIGKILL);
+            int status = 0;
+            pid_t wp = 0;
+            do {
+                wp = ::waitpid(proc.childPid, &status, WNOHANG);
+            } while (wp < 0 && errno == EINTR);
+            if (wp == proc.childPid || (wp < 0 && errno == ECHILD)) {
+                proc.childPid = -1;
+                return true;
+            }
+            return false;
+#endif
+        }
+
+        static void reapBatchOnce(std::vector<UnreapedScanProcess>& batch) noexcept {
+            batch.erase(
+                std::remove_if(batch.begin(), batch.end(),
+                               [](UnreapedScanProcess& proc) noexcept { return tryReapOne(proc); }),
+                batch.end());
+        }
+
+        static void reapBatchBounded(std::vector<UnreapedScanProcess>& batch, int maxMs) noexcept {
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(maxMs);
+            for (;;) {
+                reapBatchOnce(batch);
+                if (batch.empty() || std::chrono::steady_clock::now() >= deadline) {
+                    return;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+        }
+
+        static void run(const std::shared_ptr<ReaperState>& state) noexcept {
+            try {
+                for (;;) {
+                    std::vector<UnreapedScanProcess> batch;
+                    {
+                        std::unique_lock<std::mutex> lock(state->mutex);
+                        state->cv.wait(lock, [&state] {
+                            return !state->pending.empty() || state->stopping;
+                        });
+                        if (state->stopping) {
+                            // Leave any remaining entries in state->pending so shutdown() performs
+                            // one bounded final reap pass after joining reaperThread_.
+                            break;
+                        }
+                        if (state->pending.empty()) {
+                            continue;
+                        }
+                        batch.swap(state->pending);
+                    }
+                    reapBatchOnce(batch);
+                    std::unique_lock<std::mutex> lock(state->mutex);
+                    if (!batch.empty()) {
+                        for (auto& proc : batch) {
+                            state->pending.push_back(std::move(proc));
+                        }
+                    }
+                    if (state->stopping) {
+                        break;
+                    }
+                    if (!state->pending.empty()) {
+                        (void)state->cv.wait_for(lock, std::chrono::milliseconds(kScanReaperPollIntervalMs),
+                                                 [&state] { return state->stopping; });
+                    }
+                }
+            } catch (const std::exception& e) {
+                (void)std::fprintf(stderr, "NodeToolVstHost: unhandled scan reaper exception: %s\n", e.what());
+            } catch (...) {
+                (void)std::fputs("NodeToolVstHost: unhandled unknown scan reaper exception\n", stderr);
+            }
+        }
+
+        // Shared between ScanProcessReaper and `reaperThread_` (Rules 1 and 12).
+        std::shared_ptr<ReaperState> state_ = std::make_shared<ReaperState>();
+        bool started_ = false;
+        std::thread reaperThread_;
+    };
+
     // Synchronized state shared between ScanJob (message thread) and its cancellable reader thread.
-    // Thread affinity: process handles/fds are created by launchScanProcess() on the message thread
-    // before spawning `reader`, then owned and reaped exclusively by `reader` (or by ~ScanJob()
-    // strictly if `reader` was not started); `mutex` guards `result`/`exitCode`/`reaped`/`finished`;
-    // `wakeMutex` (POSIX) guards `wakeWrite` across cancellation and teardown; `cancelEvent` (Windows)
-    // is signaled on cancel and closed after `reader` joins.
+    // Thread affinity: process handles/fds and `overallDeadline` are initialized by launchScanProcess()/
+    // scanAsync() on the message thread before spawning `reader`, then owned by `reader` until it joins;
+    // any unreaped child handle/PID remaining after `reader.join()` is moved into Host::scanReaper_ on
+    // the message thread. `mutex` guards `result`/`exitCode`/`timedOut`/`processReaped`/`readerFinished`;
+    // `wakeMutex` (POSIX) guards `wakeWrite`; `cancelMutex` (Windows) guards `cancelEvent`.
     // Shared via std::shared_ptr so `reader` never captures raw `this` (Rules 1 and 12).
     struct ScanState {
         std::mutex mutex;
         String result;
         uint32 exitCode = 1u;
-        bool reaped = false;
-        bool finished = false;
+        bool timedOut = false;
+        // True ONLY when waitpid/WaitForSingleObject confirmed child exit (ASTRA-R4-OTH-22).
+        bool processReaped = false;
+        // True once `reader` has finished reading and bounded reap attempts.
+        bool readerFinished = false;
+        // Immutable after scanAsync() spawns `reader`.
+        std::chrono::steady_clock::time_point overallDeadline{};
         std::atomic<bool> cancelled{false};
 #if JUCE_WINDOWS
         ScopedWinHandle processHandle;
@@ -2272,6 +2686,22 @@ private:
         ScopedFd wakeWrite;
 #endif
     };
+
+    void adoptUnreapedFromState(ScanState& state) {
+        UnreapedScanProcess proc;
+#if JUCE_WINDOWS
+        proc.processHandle = std::move(state.processHandle);
+        proc.jobHandle = std::move(state.jobHandle);
+#else
+        if (state.childPid > 0) {
+            proc.childPid = state.childPid;
+            state.childPid = -1;
+        }
+#endif
+        if (proc.valid()) {
+            scanReaper_.adopt(std::move(proc));
+        }
+    }
 
     static void signalScanCancel(const std::shared_ptr<ScanState>& state) noexcept {
         state->cancelled.store(true, std::memory_order_release);
@@ -2416,10 +2846,14 @@ private:
         (void)::TerminateProcess(state.processHandle.get(), 1u);
         const DWORD waitRes = ::WaitForSingleObject(state.processHandle.get(),
                                                     static_cast<DWORD>(kScanKillReapTimeoutMs));
-        const bool reaped = (waitRes == WAIT_OBJECT_0);
-        state.processHandle.reset();
-        state.jobHandle.reset();
-        return reaped;
+        if (waitRes == WAIT_OBJECT_0) {
+            state.processHandle.reset();
+            state.jobHandle.reset();
+            return true;
+        }
+        // Keep processHandle and jobHandle intact on timeout so ScanProcessReaper retains
+        // ownership until exit is confirmed (ASTRA-R4-OTH-22).
+        return false;
 #else
         state.stdoutRead.reset();
         if (state.childPid <= 0) return true;
@@ -2461,263 +2895,344 @@ private:
 #endif
     }
 
-    static void runScanReader(const std::shared_ptr<ScanState>& state, const std::weak_ptr<Host>& weakHost) {
-        std::string rawOutput;
-        bool stdoutEof = false;
-        bool childExited = false;
-        bool childReaped = false;
-        uint32 exitCode = 1u;
+    static void runScanReader(const std::shared_ptr<ScanState>& state,
+                              const std::weak_ptr<Host>& weakHost) noexcept {
+        try {
+            std::string rawOutput;
+            bool stdoutEof = false;
+            bool childExited = false;
+            bool childReaped = false;
+            bool timedOut = false;
+            uint32 exitCode = 1u;
+            const auto overallDeadline = state->overallDeadline;
 
 #if JUCE_WINDOWS
-        bool hasPostExitDeadline = false;
-        std::chrono::steady_clock::time_point postExitDeadline{};
-        bool hasPostEofDeadline = false;
-        std::chrono::steady_clock::time_point postEofDeadline{};
-        std::array<char, 16384> buf{};
+            bool hasPostExitDeadline = false;
+            std::chrono::steady_clock::time_point postExitDeadline{};
+            bool hasPostEofDeadline = false;
+            std::chrono::steady_clock::time_point postEofDeadline{};
+            std::array<char, 16384> buf{};
 
-        const auto drainPipe = [&] {
-            while (state->stdoutRead.valid()) {
-                DWORD avail = 0;
-                if (!::PeekNamedPipe(state->stdoutRead.get(), nullptr, 0, nullptr, &avail, nullptr)) {
-                    stdoutEof = true;
-                    state->stdoutRead.reset();
-                    break;
-                }
-                if (avail == 0) break;
-                const DWORD toRead = static_cast<DWORD>(std::min<std::size_t>(avail, buf.size()));
-                DWORD got = 0;
-                if (!::ReadFile(state->stdoutRead.get(), buf.data(), toRead, &got, nullptr) || got == 0) {
-                    stdoutEof = true;
-                    state->stdoutRead.reset();
-                    break;
-                }
-                if (rawOutput.size() < kMaxScanOutputBytes) {
-                    const std::size_t take = std::min<std::size_t>(got, kMaxScanOutputBytes - rawOutput.size());
-                    rawOutput.append(buf.data(), take);
-                }
-            }
-        };
+            // Bounded per-turn drain so continuous scanner/descendant stdout can never starve
+            // cancellation or deadlines (ASTRA-R4-OTH-21).
+            const auto drainPipe = [&] {
+                std::size_t drainedThisTurn = 0;
+                const auto turnDeadline = std::chrono::steady_clock::now() +
+                                          std::chrono::milliseconds(kMaxScanDrainMsPerTurn);
+                while (state->stdoutRead.valid()) {
+                    if (state->cancelled.load(std::memory_order_acquire)) break;
+                    const auto now = std::chrono::steady_clock::now();
+                    if (!childExited && now >= overallDeadline) break;
+                    if (hasPostExitDeadline && now >= postExitDeadline) break;
+                    if (drainedThisTurn >= kMaxScanDrainBytesPerTurn || now >= turnDeadline) break;
 
-        for (;;) {
-            if (state->cancelled.load(std::memory_order_acquire)) {
-                childReaped = killAndReapScanChild(*state);
-                exitCode = 1u;
-                break;
-            }
-            drainPipe();
-            if (!childExited && state->processHandle.valid() &&
-                ::WaitForSingleObject(state->processHandle.get(), 0) == WAIT_OBJECT_0) {
-                childExited = true;
-                childReaped = true;
-                DWORD code = 1u;
-                if (::GetExitCodeProcess(state->processHandle.get(), &code)) {
-                    exitCode = static_cast<uint32>(code);
-                }
-                drainPipe();
-                if (!stdoutEof) {
-                    hasPostExitDeadline = true;
-                    postExitDeadline = std::chrono::steady_clock::now() +
-                                       std::chrono::milliseconds(kScanPostExitDrainMs);
-                }
-            }
-            if (childExited && stdoutEof) {
-                break;
-            }
-            if (childExited && hasPostExitDeadline && std::chrono::steady_clock::now() >= postExitDeadline) {
-                state->stdoutRead.reset();
-                if (state->jobHandle.valid()) {
-                    (void)::TerminateJobObject(state->jobHandle.get(), 1u);
-                }
-                break;
-            }
-            if (stdoutEof && !childExited) {
-                if (!hasPostEofDeadline) {
-                    hasPostEofDeadline = true;
-                    postEofDeadline = std::chrono::steady_clock::now() +
-                                      std::chrono::milliseconds(kScanKillReapTimeoutMs);
-                } else if (std::chrono::steady_clock::now() >= postEofDeadline) {
-                    childReaped = killAndReapScanChild(*state);
-                    exitCode = 1u;
-                    break;
-                }
-            }
-            HANDLE waitHandles[2]{};
-            DWORD waitCount = 0;
-            {
-                std::lock_guard<std::mutex> lock(state->cancelMutex);
-                if (state->cancelEvent.valid()) waitHandles[waitCount++] = state->cancelEvent.get();
-            }
-            if (!childExited && state->processHandle.valid()) {
-                waitHandles[waitCount++] = state->processHandle.get();
-            }
-            if (waitCount > 0) {
-                (void)::WaitForMultipleObjects(waitCount, waitHandles, FALSE,
-                                               static_cast<DWORD>(kFallbackPollTimeoutMs));
-            } else {
-                std::this_thread::sleep_for(std::chrono::milliseconds(10));
-            }
-        }
-        state->stdoutRead.reset();
-        state->processHandle.reset();
-        state->jobHandle.reset();
-#else
-        bool hasPostExitDeadline = false;
-        std::chrono::steady_clock::time_point postExitDeadline{};
-        bool hasPostEofDeadline = false;
-        std::chrono::steady_clock::time_point postEofDeadline{};
-        bool wakeUsable = state->wakeRead.valid();
-        std::array<char, 16384> buf{};
-
-        const auto drainStdoutNonBlocking = [&] {
-            while (state->stdoutRead.valid()) {
-                const ssize_t r = ::read(state->stdoutRead.get(), buf.data(), buf.size());
-                if (r > 0) {
+                    DWORD avail = 0;
+                    if (!::PeekNamedPipe(state->stdoutRead.get(), nullptr, 0, nullptr, &avail, nullptr)) {
+                        stdoutEof = true;
+                        state->stdoutRead.reset();
+                        break;
+                    }
+                    if (avail == 0) break;
+                    const DWORD toRead = static_cast<DWORD>(std::min<std::size_t>(avail, buf.size()));
+                    DWORD got = 0;
+                    if (!::ReadFile(state->stdoutRead.get(), buf.data(), toRead, &got, nullptr) || got == 0) {
+                        stdoutEof = true;
+                        state->stdoutRead.reset();
+                        break;
+                    }
+                    drainedThisTurn += static_cast<std::size_t>(got);
                     if (rawOutput.size() < kMaxScanOutputBytes) {
-                        const std::size_t take = std::min<std::size_t>(
-                            static_cast<std::size_t>(r), kMaxScanOutputBytes - rawOutput.size());
+                        const std::size_t take = std::min<std::size_t>(got, kMaxScanOutputBytes - rawOutput.size());
                         rawOutput.append(buf.data(), take);
                     }
-                    continue;
                 }
-                if (r == 0) {
-                    stdoutEof = true;
-                    state->stdoutRead.reset();
-                    break;
-                }
-                if (errno == EINTR) continue;
-                if (errno == EAGAIN || errno == EWOULDBLOCK) break;
-                stdoutEof = true;
-                state->stdoutRead.reset();
-                break;
-            }
-        };
+            };
 
-        for (;;) {
-            if (state->cancelled.load(std::memory_order_acquire)) {
-                childReaped = killAndReapScanChild(*state);
-                exitCode = 1u;
-                break;
-            }
-            if (!childExited && state->childPid > 0) {
-                siginfo_t si{};
-                si.si_pid = 0;
-                const int wr = ::waitid(P_PID, static_cast<id_t>(state->childPid), &si,
-                                        WEXITED | WNOHANG | WNOWAIT);
-                if ((wr == 0 && si.si_pid == state->childPid) || (wr < 0 && errno == ECHILD)) {
-                    childExited = true;
-                    if (!stdoutEof) drainStdoutNonBlocking();
-                    if (stdoutEof) break;
-                    hasPostExitDeadline = true;
-                    postExitDeadline = std::chrono::steady_clock::now() +
-                                       std::chrono::milliseconds(kScanPostExitDrainMs);
-                }
-            }
-            if (childExited && stdoutEof) {
-                break;
-            }
-            if (childExited && hasPostExitDeadline && std::chrono::steady_clock::now() >= postExitDeadline) {
-                // Scanner child exited, but a descendant kept stdout open; stop reading and
-                // kill lingering members of the scanner process group before reaping `childPid`.
-                state->stdoutRead.reset();
-                if (state->childPid > 0) {
-                    (void)::kill(-state->childPid, SIGKILL);
-                }
-                break;
-            }
-            if (stdoutEof && !childExited) {
-                if (!hasPostEofDeadline) {
-                    hasPostEofDeadline = true;
-                    postEofDeadline = std::chrono::steady_clock::now() +
-                                      std::chrono::milliseconds(kScanKillReapTimeoutMs);
-                } else if (std::chrono::steady_clock::now() >= postEofDeadline) {
+            for (;;) {
+                if (state->cancelled.load(std::memory_order_acquire)) {
                     childReaped = killAndReapScanChild(*state);
                     exitCode = 1u;
                     break;
                 }
-            }
-
-            pollfd pfds[2]{};
-            nfds_t nfds = 0;
-            int stdoutSlot = -1;
-            int wakeSlot = -1;
-            if (!stdoutEof && state->stdoutRead.valid()) {
-                stdoutSlot = static_cast<int>(nfds);
-                pfds[nfds].fd = state->stdoutRead.get();
-                pfds[nfds].events = POLLIN;
-                ++nfds;
-            }
-            if (wakeUsable && state->wakeRead.valid()) {
-                wakeSlot = static_cast<int>(nfds);
-                pfds[nfds].fd = state->wakeRead.get();
-                pfds[nfds].events = POLLIN;
-                ++nfds;
-            }
-            int timeoutMs = kFallbackPollTimeoutMs;
-            if (childExited && hasPostExitDeadline) {
-                const auto rem = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                     postExitDeadline - std::chrono::steady_clock::now())
-                                     .count();
-                timeoutMs = static_cast<int>(std::clamp<long long>(rem, 1, kFallbackPollTimeoutMs));
-            }
-            if (nfds == 0) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(10));
-                continue;
-            }
-            const int ready = ::poll(pfds, nfds, timeoutMs);
-            if (ready < 0) {
-                if (errno == EINTR) continue;
-                break;
-            }
-            if (ready > 0) {
-                if (wakeSlot >= 0) {
-                    if (hasAnyPollFlag(pfds[wakeSlot].revents, static_cast<unsigned>(POLLIN))) {
-                        drainWakePipe(state->wakeRead);
+                if (!childExited && std::chrono::steady_clock::now() >= overallDeadline) {
+                    timedOut = true;
+                    childReaped = killAndReapScanChild(*state);
+                    exitCode = 1u;
+                    break;
+                }
+                drainPipe();
+                if (state->cancelled.load(std::memory_order_acquire)) {
+                    childReaped = killAndReapScanChild(*state);
+                    exitCode = 1u;
+                    break;
+                }
+                if (!childExited && state->processHandle.valid() &&
+                    ::WaitForSingleObject(state->processHandle.get(), 0) == WAIT_OBJECT_0) {
+                    childExited = true;
+                    childReaped = true;
+                    DWORD code = 1u;
+                    if (::GetExitCodeProcess(state->processHandle.get(), &code)) {
+                        exitCode = static_cast<uint32>(code);
                     }
-                    if (hasAnyPollFlag(pfds[wakeSlot].revents, kPollErrorMask)) {
-                        wakeUsable = false;
+                    drainPipe();
+                    if (!stdoutEof) {
+                        hasPostExitDeadline = true;
+                        postExitDeadline = std::chrono::steady_clock::now() +
+                                           std::chrono::milliseconds(kScanPostExitDrainMs);
                     }
                 }
-                if (stdoutSlot >= 0 && hasAnyPollFlag(pfds[stdoutSlot].revents, kPollReadMask)) {
-                    drainStdoutNonBlocking();
+                if (childExited && stdoutEof) {
+                    break;
+                }
+                if (childExited && hasPostExitDeadline && std::chrono::steady_clock::now() >= postExitDeadline) {
+                    state->stdoutRead.reset();
+                    if (state->jobHandle.valid()) {
+                        (void)::TerminateJobObject(state->jobHandle.get(), 1u);
+                    }
+                    break;
+                }
+                if (stdoutEof && !childExited) {
+                    if (!hasPostEofDeadline) {
+                        hasPostEofDeadline = true;
+                        postEofDeadline = std::chrono::steady_clock::now() +
+                                          std::chrono::milliseconds(kScanKillReapTimeoutMs);
+                    } else if (std::chrono::steady_clock::now() >= postEofDeadline) {
+                        childReaped = killAndReapScanChild(*state);
+                        exitCode = 1u;
+                        break;
+                    }
+                }
+                HANDLE waitHandles[2]{};
+                DWORD waitCount = 0;
+                {
+                    std::lock_guard<std::mutex> lock(state->cancelMutex);
+                    if (state->cancelEvent.valid()) waitHandles[waitCount++] = state->cancelEvent.get();
+                }
+                if (!childExited && state->processHandle.valid()) {
+                    waitHandles[waitCount++] = state->processHandle.get();
+                }
+                if (waitCount > 0) {
+                    (void)::WaitForMultipleObjects(waitCount, waitHandles, FALSE,
+                                                   static_cast<DWORD>(kFallbackPollTimeoutMs));
+                } else {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
                 }
             }
-        }
-
-        if (!state->cancelled.load(std::memory_order_acquire) && childExited && !childReaped && state->childPid > 0) {
-            int status = 0;
-            pid_t wp = 0;
-            do {
-                wp = ::waitpid(state->childPid, &status, 0);
-            } while (wp < 0 && errno == EINTR);
-            if (wp == state->childPid) {
-                childReaped = true;
-                exitCode = WIFEXITED(status) ? static_cast<uint32>(WEXITSTATUS(status)) : 1u;
-                state->childPid = -1;
-            } else if (wp < 0 && errno == ECHILD) {
-                childReaped = true;
-                state->childPid = -1;
+            state->stdoutRead.reset();
+            if (childReaped) {
+                state->processHandle.reset();
+                state->jobHandle.reset();
             }
-        } else if (!childReaped && state->childPid > 0) {
-            childReaped = killAndReapScanChild(*state);
-            exitCode = 1u;
-        }
-        state->stdoutRead.reset();
+#else
+            bool hasPostExitDeadline = false;
+            std::chrono::steady_clock::time_point postExitDeadline{};
+            bool hasPostEofDeadline = false;
+            std::chrono::steady_clock::time_point postEofDeadline{};
+            bool wakeUsable = state->wakeRead.valid();
+            std::array<char, 16384> buf{};
+
+            // Bounded per-turn drain so continuous scanner/descendant stdout can never starve
+            // cancellation or deadlines (ASTRA-R4-OTH-21).
+            const auto drainStdoutNonBlocking = [&] {
+                std::size_t drainedThisTurn = 0;
+                const auto turnDeadline = std::chrono::steady_clock::now() +
+                                          std::chrono::milliseconds(kMaxScanDrainMsPerTurn);
+                while (state->stdoutRead.valid()) {
+                    if (state->cancelled.load(std::memory_order_acquire)) break;
+                    const auto now = std::chrono::steady_clock::now();
+                    if (!childExited && now >= overallDeadline) break;
+                    if (hasPostExitDeadline && now >= postExitDeadline) break;
+                    if (drainedThisTurn >= kMaxScanDrainBytesPerTurn || now >= turnDeadline) break;
+
+                    const ssize_t r = ::read(state->stdoutRead.get(), buf.data(), buf.size());
+                    if (r > 0) {
+                        drainedThisTurn += static_cast<std::size_t>(r);
+                        if (rawOutput.size() < kMaxScanOutputBytes) {
+                            const std::size_t take = std::min<std::size_t>(
+                                static_cast<std::size_t>(r), kMaxScanOutputBytes - rawOutput.size());
+                            rawOutput.append(buf.data(), take);
+                        }
+                        continue;
+                    }
+                    if (r == 0) {
+                        stdoutEof = true;
+                        state->stdoutRead.reset();
+                        break;
+                    }
+                    if (errno == EINTR) continue;
+                    if (errno == EAGAIN || errno == EWOULDBLOCK) break;
+                    stdoutEof = true;
+                    state->stdoutRead.reset();
+                    break;
+                }
+            };
+
+            for (;;) {
+                if (state->cancelled.load(std::memory_order_acquire)) {
+                    childReaped = killAndReapScanChild(*state);
+                    exitCode = 1u;
+                    break;
+                }
+                if (!childExited && std::chrono::steady_clock::now() >= overallDeadline) {
+                    timedOut = true;
+                    childReaped = killAndReapScanChild(*state);
+                    exitCode = 1u;
+                    break;
+                }
+                if (!childExited && state->childPid > 0) {
+                    siginfo_t si{};
+                    si.si_pid = 0;
+                    const int wr = ::waitid(P_PID, static_cast<id_t>(state->childPid), &si,
+                                            WEXITED | WNOHANG | WNOWAIT);
+                    if ((wr == 0 && si.si_pid == state->childPid) || (wr < 0 && errno == ECHILD)) {
+                        childExited = true;
+                        if (!stdoutEof) drainStdoutNonBlocking();
+                        if (stdoutEof) break;
+                        hasPostExitDeadline = true;
+                        postExitDeadline = std::chrono::steady_clock::now() +
+                                           std::chrono::milliseconds(kScanPostExitDrainMs);
+                    }
+                }
+                if (childExited && stdoutEof) {
+                    break;
+                }
+                if (childExited && hasPostExitDeadline && std::chrono::steady_clock::now() >= postExitDeadline) {
+                    // Scanner child exited, but a descendant kept stdout open; stop reading and
+                    // kill lingering members of the scanner process group before reaping `childPid`.
+                    state->stdoutRead.reset();
+                    if (state->childPid > 0) {
+                        (void)::kill(-state->childPid, SIGKILL);
+                    }
+                    break;
+                }
+                if (stdoutEof && !childExited) {
+                    if (!hasPostEofDeadline) {
+                        hasPostEofDeadline = true;
+                        postEofDeadline = std::chrono::steady_clock::now() +
+                                          std::chrono::milliseconds(kScanKillReapTimeoutMs);
+                    } else if (std::chrono::steady_clock::now() >= postEofDeadline) {
+                        childReaped = killAndReapScanChild(*state);
+                        exitCode = 1u;
+                        break;
+                    }
+                }
+
+                pollfd pfds[2]{};
+                nfds_t nfds = 0;
+                int stdoutSlot = -1;
+                int wakeSlot = -1;
+                if (!stdoutEof && state->stdoutRead.valid()) {
+                    stdoutSlot = static_cast<int>(nfds);
+                    pfds[nfds].fd = state->stdoutRead.get();
+                    pfds[nfds].events = POLLIN;
+                    ++nfds;
+                }
+                if (wakeUsable && state->wakeRead.valid()) {
+                    wakeSlot = static_cast<int>(nfds);
+                    pfds[nfds].fd = state->wakeRead.get();
+                    pfds[nfds].events = POLLIN;
+                    ++nfds;
+                }
+                int timeoutMs = kFallbackPollTimeoutMs;
+                if (childExited && hasPostExitDeadline) {
+                    const auto rem = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                         postExitDeadline - std::chrono::steady_clock::now())
+                                         .count();
+                    timeoutMs = static_cast<int>(std::clamp<long long>(rem, 1, kFallbackPollTimeoutMs));
+                } else if (!childExited) {
+                    const auto rem = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                         overallDeadline - std::chrono::steady_clock::now())
+                                         .count();
+                    timeoutMs = static_cast<int>(std::clamp<long long>(rem, 1, kFallbackPollTimeoutMs));
+                }
+                if (nfds == 0) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                    continue;
+                }
+                const int ready = ::poll(pfds, nfds, timeoutMs);
+                if (ready < 0) {
+                    if (errno == EINTR) continue;
+                    break;
+                }
+                if (ready > 0) {
+                    if (wakeSlot >= 0) {
+                        if (hasAnyPollFlag(pfds[wakeSlot].revents, static_cast<unsigned>(POLLIN))) {
+                            drainWakePipe(state->wakeRead);
+                        }
+                        if (hasAnyPollFlag(pfds[wakeSlot].revents, kPollErrorMask)) {
+                            wakeUsable = false;
+                        }
+                    }
+                    if (stdoutSlot >= 0 && hasAnyPollFlag(pfds[stdoutSlot].revents, kPollReadMask)) {
+                        drainStdoutNonBlocking();
+                    }
+                }
+            }
+
+            if (!state->cancelled.load(std::memory_order_acquire) && childExited && !childReaped &&
+                state->childPid > 0) {
+                int status = 0;
+                pid_t wp = 0;
+                do {
+                    wp = ::waitpid(state->childPid, &status, WNOHANG);
+                } while (wp < 0 && errno == EINTR);
+                if (wp == state->childPid) {
+                    childReaped = true;
+                    exitCode = WIFEXITED(status) ? static_cast<uint32>(WEXITSTATUS(status)) : 1u;
+                    state->childPid = -1;
+                } else if (wp < 0 && errno == ECHILD) {
+                    childReaped = true;
+                    state->childPid = -1;
+                } else {
+                    childReaped = killAndReapScanChild(*state);
+                    exitCode = 1u;
+                }
+            } else if (!childReaped && state->childPid > 0) {
+                childReaped = killAndReapScanChild(*state);
+                exitCode = 1u;
+            }
+            state->stdoutRead.reset();
 #endif
 
-        {
-            std::lock_guard<std::mutex> lock(state->mutex);
-            state->result = String::fromUTF8(rawOutput.data(), static_cast<int>(rawOutput.size()));
-            state->exitCode = exitCode;
-            state->reaped = childReaped;
-            state->finished = true;
+            {
+                std::lock_guard<std::mutex> lock(state->mutex);
+                state->result = String::fromUTF8(rawOutput.data(), static_cast<int>(rawOutput.size()));
+                state->exitCode = exitCode;
+                state->timedOut = timedOut;
+                state->processReaped = childReaped;
+                state->readerFinished = true;
+            }
+        } catch (const std::exception& e) {
+            (void)std::fprintf(stderr, "NodeToolVstHost: unhandled scan reader exception: %s\n", e.what());
+            const bool reapedOnErr = killAndReapScanChild(*state);
+            {
+                std::lock_guard<std::mutex> lock(state->mutex);
+                state->exitCode = 1u;
+                state->processReaped = reapedOnErr;
+                state->readerFinished = true;
+            }
+        } catch (...) {
+            (void)std::fputs("NodeToolVstHost: unhandled unknown scan reader exception\n", stderr);
+            const bool reapedOnErr = killAndReapScanChild(*state);
+            {
+                std::lock_guard<std::mutex> lock(state->mutex);
+                state->exitCode = 1u;
+                state->processReaped = reapedOnErr;
+                state->readerFinished = true;
+            }
         }
-        if (!state->cancelled.load(std::memory_order_acquire) &&
-            MessageManager::getInstanceWithoutCreating() != nullptr) {
-            MessageManager::callAsync([weakHost] {
-                if (const auto self = weakHost.lock()) {
-                    self->reapScans();
-                }
-            });
+
+        try {
+            if (MessageManager::getInstanceWithoutCreating() != nullptr) {
+                MessageManager::callAsync([weakHost] {
+                    if (const auto self = weakHost.lock()) {
+                        self->reapScans();
+                    }
+                });
+            }
+        } catch (...) {
+            // Host::timerCallback() periodically calls reapScans() if async wakeup allocation fails.
+            (void)std::fputs("NodeToolVstHost: failed to post scan completion wakeup\n", stderr);
         }
     }
 
@@ -2729,8 +3244,6 @@ private:
             signalScanCancel(state);
             if (reader.joinable()) {
                 reader.join();
-            } else {
-                (void)killAndReapScanChild(*state);
             }
 #if JUCE_WINDOWS
             std::lock_guard<std::mutex> lock(state->cancelMutex);
@@ -2750,7 +3263,7 @@ private:
         // Shared with `reader` thread so ScanState outlives cancellation/reap without raw `this` (Rules 1 and 12).
         std::shared_ptr<ScanState> state = std::make_shared<ScanState>();
         std::thread reader;
-        double started = Time::getMillisecondCounterHiRes();
+        bool replySent = false;
     };
 
     // Message thread only: tracks an open plugin editor window, monotonic identity token, and last polled state.
@@ -2767,6 +3280,7 @@ private:
     // without capturing raw pointers (Rules 1 and 12).
     std::shared_ptr<CancellationContext> renderCancel_ = std::make_shared<CancellationContext>();
     RenderPool renderPool_;
+    ScanProcessReaper scanReaper_;
     std::vector<std::unique_ptr<ScanJob>> scans_;
     std::vector<std::shared_ptr<Recording>> activeRecordings_;
     // Render workers and live sessions retain the same plugin while the host owns editors.
@@ -2793,47 +3307,73 @@ public:
         state_->writer = std::move(writer);
     }
 
-    ~StdinReader() { stopAndJoin(); }
+    ~StdinReader() { (void)stopAndJoin(); }
     StdinReader(const StdinReader&) = delete;
     StdinReader& operator=(const StdinReader&) = delete;
     StdinReader(StdinReader&&) = delete;
     StdinReader& operator=(StdinReader&&) = delete;
 
-    void start() {
-        if (started_) return;
-        started_ = true;
+    [[nodiscard]] bool start() {
+        if (started_) return true;
 #if !JUCE_WINDOWS
         {
             std::lock_guard<std::mutex> wakeLock(state_->wakeMutex);
             (void)createWakePipe(state_->wakeRead, state_->wakeWrite);
         }
-#else
-        {
-            std::lock_guard<std::mutex> winLock(state_->winMutex);
-            state_->winExited = false;
-            state_->winInRead = false;
-        }
-#endif
         try {
             std::shared_ptr<State> workerState = state_;
             thread_ = std::thread([state = std::move(workerState)] { run(state); });
         } catch (...) {
-            started_ = false;
-#if !JUCE_WINDOWS
             state_->wakeRead.reset();
             std::lock_guard<std::mutex> wakeLock(state_->wakeMutex);
             state_->wakeWrite.reset();
-#endif
-            throw;
+            return false;
         }
+        started_ = true;
+        return true;
+#else
+        HANDLE stdinHandle = ::GetStdHandle(STD_INPUT_HANDLE);
+        if (stdinHandle == nullptr || stdinHandle == INVALID_HANDLE_VALUE) {
+            return false;
+        }
+        {
+            std::lock_guard<std::mutex> winLock(state_->winMutex);
+            state_->winInitDone = false;
+            state_->winInitOk = false;
+            state_->winExited = false;
+            state_->winInRead = false;
+            state_->winThreadHandle.reset();
+            state_->winStdinHandle = stdinHandle;
+        }
+        try {
+            std::shared_ptr<State> workerState = state_;
+            thread_ = std::thread([state = std::move(workerState)] { run(state); });
+        } catch (...) {
+            return false;
+        }
+        bool initOk = false;
+        {
+            std::unique_lock<std::mutex> winLock(state_->winMutex);
+            state_->winCv.wait(winLock, [&] { return state_->winInitDone; });
+            initOk = state_->winInitOk;
+        }
+        if (!initOk) {
+            if (thread_.joinable()) {
+                thread_.join();
+            }
+            return false;
+        }
+        started_ = true;
+        return true;
+#endif
     }
 
     void requestStop() noexcept {
         state_->stop.store(true, std::memory_order_release);
 #if JUCE_WINDOWS
         std::lock_guard<std::mutex> lock(state_->winMutex);
-        if (state_->winInRead && state_->winThreadHandle != nullptr) {
-            (void)::CancelSynchronousIo(state_->winThreadHandle);
+        if (state_->winInRead && state_->winThreadHandle.valid()) {
+            (void)::CancelSynchronousIo(state_->winThreadHandle.get());
             if (state_->winStdinHandle != nullptr && state_->winStdinHandle != INVALID_HANDLE_VALUE) {
                 (void)::CancelIoEx(state_->winStdinHandle, nullptr);
             }
@@ -2844,28 +3384,47 @@ public:
 #endif
     }
 
-    void stopAndJoin() {
+    // Returns true when `thread_` exited and joined cleanly. On Windows, if cancellation fails to
+    // unblock ReadFile() within kStdinShutdownCancelTimeoutMs, detaches `thread_` (retaining
+    // `std::shared_ptr<State>` and its stack read buffer) and returns false so main() exits via std::_Exit(1).
+    [[nodiscard]] bool stopAndJoin() noexcept {
         requestStop();
 #if JUCE_WINDOWS
-        // Eliminate missed-cancellation window: loop CancelSynchronousIo/CancelIoEx while the
-        // reader is in ReadFile until `winExited` becomes true (ASTRA-R3-OTH-20).
+        bool exited = true;
         if (started_) {
+            const auto terminalDeadline = std::chrono::steady_clock::now() +
+                                          std::chrono::milliseconds(kStdinShutdownCancelTimeoutMs);
             std::unique_lock<std::mutex> winLock(state_->winMutex);
             while (!state_->winExited) {
-                if (state_->winInRead && state_->winThreadHandle != nullptr) {
-                    (void)::CancelSynchronousIo(state_->winThreadHandle);
+                const auto now = std::chrono::steady_clock::now();
+                if (now >= terminalDeadline) {
+                    break;
+                }
+                if (state_->winInRead && state_->winThreadHandle.valid()) {
+                    (void)::CancelSynchronousIo(state_->winThreadHandle.get());
                     if (state_->winStdinHandle != nullptr && state_->winStdinHandle != INVALID_HANDLE_VALUE) {
                         (void)::CancelIoEx(state_->winStdinHandle, nullptr);
                     }
                 }
-                (void)state_->winCv.wait_for(winLock, std::chrono::milliseconds(kWinCancelRetryIntervalMs),
-                                             [&] { return state_->winExited; });
+                const auto rem = std::chrono::duration_cast<std::chrono::milliseconds>(terminalDeadline - now);
+                const auto waitStep = std::min(rem, std::chrono::milliseconds(kWinCancelRetryIntervalMs));
+                (void)state_->winCv.wait_for(
+                    winLock, std::max(waitStep, std::chrono::milliseconds(1)),
+                    [&] { return state_->winExited; });
             }
-        }
-        if (thread_.joinable()) {
-            thread_.join();
+            exited = state_->winExited;
         }
         started_ = false;
+        if (exited) {
+            if (thread_.joinable()) {
+                thread_.join();
+            }
+            return true;
+        }
+        if (thread_.joinable()) {
+            thread_.detach();
+        }
+        return false;
 #else
         if (thread_.joinable()) {
             thread_.join();
@@ -2878,6 +3437,7 @@ public:
             std::lock_guard<std::mutex> wakeLock(state_->wakeMutex);
             state_->wakeWrite.reset();
         }
+        return true;
 #endif
     }
 
@@ -2885,7 +3445,7 @@ private:
     // Synchronized state shared between StdinReader and its reader thread.
     // Thread affinity: `wakeMutex` (POSIX) guards `wakeWrite`; `wakeRead` is touched only by
     // start(), `thread_`, and stopAndJoin() after `thread_.join()`; `winMutex`/`winCv` (Windows)
-    // guard cancel handles, `winInRead`, and `winExited`.
+    // guard cancel handles, startup/exit flags, and `winInRead`.
     // Shared via std::shared_ptr so `thread_` never captures raw `this` (Rules 1 and 12).
     struct State {
         std::weak_ptr<Host> host;
@@ -2895,8 +3455,10 @@ private:
 #if JUCE_WINDOWS
         std::mutex winMutex;
         std::condition_variable winCv;
-        HANDLE winThreadHandle = nullptr;
-        HANDLE winStdinHandle = INVALID_HANDLE_VALUE;
+        ScopedWinHandle winThreadHandle;
+        HANDLE winStdinHandle = INVALID_HANDLE_VALUE;  // Non-owning process stdin handle.
+        bool winInitDone = false;
+        bool winInitOk = false;
         bool winInRead = false;
         bool winExited = false;
 #else
@@ -2946,33 +3508,8 @@ private:
         return isQuit;
     }
 
-    static void run(const std::shared_ptr<State>& state) {
-        bool quitDispatched = false;
-#if JUCE_WINDOWS
-        // Stack-only RAII guard on reader thread ensuring winExited is published and handle closed.
-        struct WinExitGuard {
-            std::shared_ptr<State> st;
-            ~WinExitGuard() {
-                HANDLE h = nullptr;
-                {
-                    std::lock_guard<std::mutex> lock(st->winMutex);
-                    st->winInRead = false;
-                    st->winExited = true;
-                    h = st->winThreadHandle;
-                    st->winThreadHandle = nullptr;
-                }
-                st->winCv.notify_all();
-                if (h != nullptr) {
-                    ::CloseHandle(h);
-                }
-            }
-            WinExitGuard(const WinExitGuard&) = delete;
-            WinExitGuard& operator=(const WinExitGuard&) = delete;
-        } exitGuard{state};
-
-        HANDLE dupThread = nullptr;
-        if (!::DuplicateHandle(::GetCurrentProcess(), ::GetCurrentThread(),
-                               ::GetCurrentProcess(), &dupThread, 0, FALSE, DUPLICATE_SAME_ACCESS)) {
+    static void requestDispatchStopNoThrow() noexcept {
+        try {
             if (MessageManager::getInstanceWithoutCreating() != nullptr) {
                 MessageManager::callAsync([] {
                     if (auto* mm = MessageManager::getInstanceWithoutCreating()) {
@@ -2980,145 +3517,186 @@ private:
                     }
                 });
             }
-            return;
+        } catch (...) {
+            (void)std::fputs("NodeToolVstHost: failed to post dispatch loop stop from stdin reader\n", stderr);
         }
-        HANDLE stdinHandle = ::GetStdHandle(STD_INPUT_HANDLE);
-        {
-            std::lock_guard<std::mutex> lock(state->winMutex);
-            state->winThreadHandle = dupThread;
-            state->winStdinHandle = stdinHandle;
-        }
-#else
-        bool wakeUsable = state->wakeRead.valid();
-#endif
-        std::array<char, 65536> chunk{};
-        std::string line;
-        bool discardingOversized = false;
-        var oversizedId;
+    }
 
-        while (!state->stop.load(std::memory_order_acquire)) {
-            std::ptrdiff_t bytesRead = 0;
+    static void run(const std::shared_ptr<State>& state) noexcept {
+        bool quitDispatched = false;
 #if JUCE_WINDOWS
-            if (stdinHandle == INVALID_HANDLE_VALUE || stdinHandle == nullptr) {
-                break;
+        // Stack-only RAII guard on reader thread ensuring winInitDone/winExited are published
+        // and the duplicated thread handle is closed outside winMutex.
+        struct WinExitGuard {
+            std::shared_ptr<State> st;
+            ~WinExitGuard() noexcept {
+                ScopedWinHandle toClose;
+                {
+                    std::lock_guard<std::mutex> lock(st->winMutex);
+                    st->winInitDone = true;
+                    st->winInRead = false;
+                    st->winExited = true;
+                    toClose = std::move(st->winThreadHandle);
+                }
+                st->winCv.notify_all();
             }
+            WinExitGuard(const WinExitGuard&) = delete;
+            WinExitGuard& operator=(const WinExitGuard&) = delete;
+        } exitGuard{state};
+#endif
+        try {
+#if JUCE_WINDOWS
+            HANDLE dupThread = nullptr;
+            if (!::DuplicateHandle(::GetCurrentProcess(), ::GetCurrentThread(),
+                                   ::GetCurrentProcess(), &dupThread, 0, FALSE, DUPLICATE_SAME_ACCESS)) {
+                {
+                    std::lock_guard<std::mutex> lock(state->winMutex);
+                    state->winInitOk = false;
+                    state->winInitDone = true;
+                }
+                state->winCv.notify_all();
+                return;
+            }
+            HANDLE stdinHandle = INVALID_HANDLE_VALUE;
             {
                 std::lock_guard<std::mutex> lock(state->winMutex);
-                if (state->stop.load(std::memory_order_acquire)) break;
-                state->winInRead = true;
+                state->winThreadHandle.reset(dupThread);
+                stdinHandle = state->winStdinHandle;
+                state->winInitOk = true;
+                state->winInitDone = true;
             }
-            DWORD readCount = 0;
-            const BOOL ok = ::ReadFile(stdinHandle, chunk.data(), static_cast<DWORD>(chunk.size()), &readCount, nullptr);
-            const DWORD err = ok ? ERROR_SUCCESS : ::GetLastError();
-            {
-                std::lock_guard<std::mutex> lock(state->winMutex);
-                state->winInRead = false;
-            }
-            if (!ok) {
-                if (err == ERROR_BROKEN_PIPE || err == ERROR_HANDLE_EOF) {
-                    // Route normal Windows pipe closure through the same trailing-line EOF path as POSIX.
-                    bytesRead = 0;
-                } else {
+            state->winCv.notify_all();
+#else
+            bool wakeUsable = state->wakeRead.valid();
+#endif
+            std::array<char, 65536> chunk{};
+            std::string line;
+            bool discardingOversized = false;
+            var oversizedId;
+
+            while (!state->stop.load(std::memory_order_acquire)) {
+                std::ptrdiff_t bytesRead = 0;
+#if JUCE_WINDOWS
+                if (stdinHandle == INVALID_HANDLE_VALUE || stdinHandle == nullptr) {
                     break;
                 }
-            } else {
-                bytesRead = static_cast<std::ptrdiff_t>(readCount);
-            }
-#else
-            pollfd pfds[2]{};
-            pfds[0].fd = STDIN_FILENO;
-            pfds[0].events = POLLIN;
-            pfds[1].fd = state->wakeRead.get();
-            pfds[1].events = POLLIN;
-            const nfds_t nfds = wakeUsable ? 2u : 1u;
-            // Never wait indefinitely without a valid wake pipe (ASTRA-R3-OTH-30).
-            const int timeoutMs = wakeUsable ? -1 : kFallbackPollTimeoutMs;
-            const int ready = ::poll(pfds, nfds, timeoutMs);
-            if (ready < 0) {
-                if (errno == EINTR) continue;
-                break;
-            }
-            if (ready == 0) {
-                continue;
-            }
-            if (state->stop.load(std::memory_order_acquire)) {
-                break;
-            }
-            if (nfds == 2u) {
-                if (hasAnyPollFlag(pfds[1].revents, static_cast<unsigned>(POLLIN))) {
-                    drainWakePipe(state->wakeRead);
-                    if (state->stop.load(std::memory_order_acquire)) {
+                {
+                    std::lock_guard<std::mutex> lock(state->winMutex);
+                    if (state->stop.load(std::memory_order_acquire)) break;
+                    state->winInRead = true;
+                }
+                DWORD readCount = 0;
+                const BOOL ok = ::ReadFile(stdinHandle, chunk.data(), static_cast<DWORD>(chunk.size()), &readCount, nullptr);
+                const DWORD err = ok ? ERROR_SUCCESS : ::GetLastError();
+                {
+                    std::lock_guard<std::mutex> lock(state->winMutex);
+                    state->winInRead = false;
+                }
+                if (!ok) {
+                    if (err == ERROR_BROKEN_PIPE || err == ERROR_HANDLE_EOF) {
+                        // Route normal Windows pipe closure through the same trailing-line EOF path as POSIX.
+                        bytesRead = 0;
+                    } else {
                         break;
                     }
+                } else {
+                    bytesRead = static_cast<std::ptrdiff_t>(readCount);
                 }
-                if (hasAnyPollFlag(pfds[1].revents, kPollErrorMask)) {
-                    wakeUsable = false;
+#else
+                pollfd pfds[2]{};
+                pfds[0].fd = STDIN_FILENO;
+                pfds[0].events = POLLIN;
+                pfds[1].fd = state->wakeRead.get();
+                pfds[1].events = POLLIN;
+                const nfds_t nfds = wakeUsable ? 2u : 1u;
+                // Never wait indefinitely without a valid wake pipe (ASTRA-R3-OTH-30).
+                const int timeoutMs = wakeUsable ? -1 : kFallbackPollTimeoutMs;
+                const int ready = ::poll(pfds, nfds, timeoutMs);
+                if (ready < 0) {
+                    if (errno == EINTR) continue;
+                    break;
                 }
-            }
-            if (!hasAnyPollFlag(pfds[0].revents, kPollReadMask)) {
-                continue;
-            }
-            do {
-                bytesRead = static_cast<std::ptrdiff_t>(::read(STDIN_FILENO, chunk.data(), chunk.size()));
-            } while (bytesRead < 0 && errno == EINTR);
-            if (bytesRead < 0) break;
-#endif
-            if (bytesRead == 0) {
-                // EOF: process any trailing unterminated line before stopping dispatch loop.
-                if (discardingOversized) {
-                    state->writer->fail(oversizedId, "Request line exceeds maximum size");
-                } else if (!line.empty()) {
-                    quitDispatched = dispatchLine(state, line);
+                if (ready == 0) {
+                    continue;
                 }
-                break;
-            }
-
-            const char* ptr = chunk.data();
-            const char* const end = ptr + bytesRead;
-            while (ptr < end && !state->stop.load(std::memory_order_acquire)) {
-                const void* nlVoid = std::memchr(ptr, '\n', static_cast<std::size_t>(end - ptr));
-                const char* const segEnd = nlVoid != nullptr ? static_cast<const char*>(nlVoid) : end;
-                const std::size_t segLen = static_cast<std::size_t>(segEnd - ptr);
-
-                if (!discardingOversized) {
-                    if (line.size() + segLen >= kMaxStdinLineBytes) {
-                        // Extract any leading request id before releasing memory immediately.
-                        if (line.size() < 512u) {
-                            const std::size_t need = std::min<std::size_t>(segLen, 512u - line.size());
-                            line.append(ptr, need);
+                if (state->stop.load(std::memory_order_acquire)) {
+                    break;
+                }
+                if (nfds == 2u) {
+                    if (hasAnyPollFlag(pfds[1].revents, static_cast<unsigned>(POLLIN))) {
+                        drainWakePipe(state->wakeRead);
+                        if (state->stop.load(std::memory_order_acquire)) {
+                            break;
                         }
-                        oversizedId = extractLeadingRequestId(line);
-                        discardingOversized = true;
-                        shrinkIfLarge(line);
-                    } else {
-                        line.append(ptr, segLen);
+                    }
+                    if (hasAnyPollFlag(pfds[1].revents, kPollErrorMask)) {
+                        wakeUsable = false;
                     }
                 }
-
-                if (nlVoid != nullptr) {
+                if (!hasAnyPollFlag(pfds[0].revents, kPollReadMask)) {
+                    continue;
+                }
+                do {
+                    bytesRead = static_cast<std::ptrdiff_t>(::read(STDIN_FILENO, chunk.data(), chunk.size()));
+                } while (bytesRead < 0 && errno == EINTR);
+                if (bytesRead < 0) break;
+#endif
+                if (bytesRead == 0) {
+                    // EOF: process any trailing unterminated line before stopping dispatch loop.
                     if (discardingOversized) {
                         state->writer->fail(oversizedId, "Request line exceeds maximum size");
-                        discardingOversized = false;
-                        oversizedId = var();
-                    } else if (dispatchLine(state, line)) {
-                        quitDispatched = true;
-                        break;
+                    } else if (!line.empty()) {
+                        quitDispatched = dispatchLine(state, line);
                     }
-                    ptr = segEnd + 1;
-                } else {
-                    ptr = end;
+                    break;
                 }
+
+                const char* ptr = chunk.data();
+                const char* const end = ptr + bytesRead;
+                while (ptr < end && !state->stop.load(std::memory_order_acquire)) {
+                    const void* nlVoid = std::memchr(ptr, '\n', static_cast<std::size_t>(end - ptr));
+                    const char* const segEnd = nlVoid != nullptr ? static_cast<const char*>(nlVoid) : end;
+                    const std::size_t segLen = static_cast<std::size_t>(segEnd - ptr);
+
+                    if (!discardingOversized) {
+                        if (line.size() + segLen >= kMaxStdinLineBytes) {
+                            // Extract any leading request id before releasing memory immediately.
+                            if (line.size() < 512u) {
+                                const std::size_t need = std::min<std::size_t>(segLen, 512u - line.size());
+                                line.append(ptr, need);
+                            }
+                            oversizedId = extractLeadingRequestId(line);
+                            discardingOversized = true;
+                            shrinkIfLarge(line);
+                        } else {
+                            line.append(ptr, segLen);
+                        }
+                    }
+
+                    if (nlVoid != nullptr) {
+                        if (discardingOversized) {
+                            state->writer->fail(oversizedId, "Request line exceeds maximum size");
+                            discardingOversized = false;
+                            oversizedId = var();
+                        } else if (dispatchLine(state, line)) {
+                            quitDispatched = true;
+                            break;
+                        }
+                        ptr = segEnd + 1;
+                    } else {
+                        ptr = end;
+                    }
+                }
+                if (quitDispatched) break;
             }
-            if (quitDispatched) break;
+        } catch (const std::exception& e) {
+            (void)std::fprintf(stderr, "NodeToolVstHost: unhandled stdin reader exception: %s\n", e.what());
+        } catch (...) {
+            (void)std::fputs("NodeToolVstHost: unhandled unknown stdin reader exception\n", stderr);
         }
 
-        if (!quitDispatched && !state->stop.load(std::memory_order_acquire) &&
-            MessageManager::getInstanceWithoutCreating() != nullptr) {
-            MessageManager::callAsync([] {
-                if (auto* mm = MessageManager::getInstanceWithoutCreating()) {
-                    mm->stopDispatchLoop();
-                }
-            });
+        if (!quitDispatched && !state->stop.load(std::memory_order_acquire)) {
+            requestDispatchStopNoThrow();
         }
     }
 
@@ -3176,21 +3754,42 @@ int main(int argc, char** argv) {
         }
     });
 
-    writer->start();
-    reader->start();
+    if (!writer->start()) {
+        (void)std::fputs("NodeToolVstHost: failed to initialize stdout writer\n", stderr);
+        host->shutdown();
+        host.reset();
+        writer.reset();
+        reader.reset();
+        return 1;
+    }
+    if (!reader->start()) {
+        (void)std::fputs("NodeToolVstHost: failed to initialize stdin reader\n", stderr);
+        host->shutdown();
+        host.reset();
+        if (!writer->shutdown()) {
+            std::_Exit(1);
+        }
+        writer.reset();
+        reader.reset();
+        return 1;
+    }
     MessageManager::getInstance()->runDispatchLoop();
 
     // Ordered teardown while ScopedJuceInitialiser_GUI is still alive:
     // 1. Stop & join stdin reader so no more requests are posted.
     // 2. Shut down Host (cancels recordings, joins RenderPool workers & ScanJobs,
-    //    stops LiveSessions, destroys editors & plug-in instances on the message thread).
+    //    shuts down ScanProcessReaper, stops LiveSessions, destroys editors & plug-in instances).
     // 3. Destroy Host (all weak_ptr<Host> expire).
-    // 4. Flush (with stalled-pipe grace timeout) & join StdoutWriter.
-    // 5. Release writer & reader before ~ScopedJuceInitialiser_GUI runs with only the main thread alive.
-    reader->stopAndJoin();
+    // 4. Flush (with one shared drain deadline + Windows terminal cancel deadline) & join StdoutWriter.
+    // 5. If a blocked Windows synchronous I/O thread hit its terminal deadline and detached, exit
+    //    immediately via std::_Exit(1) while detached threads safely retain shared_ptr<State>.
+    const bool readerClean = reader->stopAndJoin();
     host->shutdown();
     host.reset();
-    writer->shutdown();
+    const bool writerClean = writer->shutdown();
+    if (!readerClean || !writerClean) {
+        std::_Exit(1);
+    }
     writer.reset();
     reader.reset();
     return 0;

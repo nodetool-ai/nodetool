@@ -22,6 +22,7 @@
 #include <functional>
 #include <future>
 #include <iostream>
+#include <limits>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
@@ -1062,6 +1063,246 @@ void eofDrainsSmallFrequentReadsWithoutFalseStall() {
             "96 KiB JSON response truncated or corrupted: size=" + std::to_string(body.size()));
 }
 
+// ASTRA-R4-CORE-13: verifies both sides of the documented minimum EOF drain rate
+// boundary (Windows: 16 B / 40 ms clears 64 B initial pipe chunk in 160 ms < 250 ms
+// before adapting down to 16 B; POSIX: 4 KiB / 100 ms exceeds PIPE_BUF within 250 ms)
+// and that stalling longer than eofStdoutStallTimeout fails with status 1.
+void eofDrainBoundaryRespectsMinimumRateAndStallTimeout() {
+    // Part 1: consumer draining near the documented minimum rate succeeds cleanly.
+    {
+#if defined(_WIN32)
+        constexpr std::size_t kPayloadBytes = std::size_t{2048};
+        constexpr std::size_t kReadChunk = 16;
+        constexpr auto kReadInterval = 40ms;
+#else
+        constexpr std::size_t kPayloadBytes = std::size_t{192} * 1024;
+        constexpr std::size_t kReadChunk = 4096;
+        constexpr auto kReadInterval = 80ms;
+#endif
+        const Place place;
+        LargeResourceTools local(kPayloadBytes);
+        int toRelay[2]{-1, -1};
+        int fromRelay[2]{-1, -1};
+        makePipe(toRelay);
+#if defined(_WIN32)
+        require(::_pipe(fromRelay, 4096, _O_BINARY) == 0, "small win pipe");
+#else
+        makePipe(fromRelay);
+#endif
+        mcp::RelayOptions options;
+        options.dir = place.dir;
+        options.app = place.app;
+        options.appTitle = "Test Timeline";
+        options.info = {"test-timeline", "1.0", {}};
+        options.local = &local;
+        options.input = toRelay[0];
+        options.output = fromRelay[1];
+        options.eofStdoutStallTimeout = 250ms;
+
+        int status = -1;
+        std::thread relay([&] {
+            status = mcp::runRelay(options);
+            closeOnce(fromRelay[1]);
+        });
+
+        mcp::LineReader lr;
+        std::vector<std::string> lines;
+        std::array<char, kReadChunk> buf{};
+        try {
+            const std::string readReq =
+                R"({"jsonrpc":"2.0","id":13,"method":"resources/read","params":{"uri":"test://large"}})"
+                "\n";
+            require(static_cast<bool>(transport::writeAllFile(toRelay[1], readReq)), "write boundary payload request");
+            closeOnce(toRelay[1]);
+            std::this_thread::sleep_for(25ms);
+            while (true) {
+                const std::ptrdiff_t n = readFd(fromRelay[0], buf.data(), buf.size());
+                if (n <= 0) break;
+                for (auto& line : lr.feed(std::string_view(buf.data(), static_cast<std::size_t>(n)))) {
+                    lines.push_back(std::move(line));
+                }
+                std::this_thread::sleep_for(kReadInterval);
+            }
+            relay.join();
+            closeOnce(fromRelay[0]);
+            closeOnce(toRelay[0]);
+        } catch (...) {
+            closeOnce(toRelay[1]);
+            closeOnce(fromRelay[0]);
+            if (relay.joinable()) relay.join();
+            closeOnce(toRelay[0]);
+            throw;
+        }
+        require(status == 0, "minimum-rate EOF consumer must succeed with status 0, got " + std::to_string(status));
+        require(lines.size() == 1, "expected 1 response line on boundary drain");
+        const Json reply = Json::parse(lines[0]);
+        require(reply["id"] == 13 &&
+                    reply["result"]["contents"][0]["text"].get<std::string>().size() == kPayloadBytes,
+                "boundary drain payload corrupted");
+    }
+
+    // Part 2: consumer that stops reading past eofStdoutStallTimeout must fail with status 1.
+    {
+        const Place place;
+        LargeResourceTools local(std::size_t{256} * 1024);
+        int toRelay[2]{-1, -1};
+        int fromRelay[2]{-1, -1};
+        makePipe(toRelay);
+        makePipe(fromRelay);
+        mcp::RelayOptions options;
+        options.dir = place.dir;
+        options.app = place.app;
+        options.appTitle = "Test Timeline";
+        options.info = {"test-timeline", "1.0", {}};
+        options.local = &local;
+        options.input = toRelay[0];
+        options.output = fromRelay[1];
+        options.eofStdoutStallTimeout = 150ms;
+
+        std::promise<int> rcPromise;
+        auto rcFuture = rcPromise.get_future();
+        std::thread relay([&] {
+            const int rc = mcp::runRelay(options);
+            closeOnce(fromRelay[1]);
+            rcPromise.set_value(rc);
+        });
+        try {
+            const std::string readReq =
+                R"({"jsonrpc":"2.0","id":14,"method":"resources/read","params":{"uri":"test://large"}})"
+                "\n";
+            require(static_cast<bool>(transport::writeAllFile(toRelay[1], readReq)), "write stall request");
+            closeOnce(toRelay[1]);
+            require(rcFuture.wait_for(3s) == std::future_status::ready, "stalled EOF drain must time out promptly");
+            const int rc = rcFuture.get();
+            relay.join();
+            closeOnce(fromRelay[0]);
+            closeOnce(toRelay[0]);
+            require(rc == 1, "stalled EOF drain beyond timeout must fail with status 1, got " + std::to_string(rc));
+        } catch (...) {
+            closeOnce(toRelay[1]);
+            closeOnce(fromRelay[0]);
+            if (relay.joinable()) relay.join();
+            closeOnce(toRelay[0]);
+            throw;
+        }
+    }
+}
+
+// ASTRA-R4-CORE-14: extreme stall timeout options (milliseconds::max(), 0 ms, negative)
+// must never overflow steady_clock::duration arithmetic or time_point addition.
+void maxStallTimeoutDoesNotOverflow() {
+    // Part 1: milliseconds::max() acts as effectively unlimited without signed overflow.
+    {
+        constexpr std::size_t kPayloadBytes = std::size_t{512} * 1024;
+        const Place place;
+        LargeResourceTools local(kPayloadBytes);
+        int toRelay[2]{-1, -1};
+        int fromRelay[2]{-1, -1};
+        makePipe(toRelay);
+        makePipe(fromRelay);
+        mcp::RelayOptions options;
+        options.dir = place.dir;
+        options.app = place.app;
+        options.appTitle = "Test Timeline";
+        options.info = {"test-timeline", "1.0", {}};
+        options.local = &local;
+        options.input = toRelay[0];
+        options.output = fromRelay[1];
+        options.stdoutStallTimeout = std::chrono::milliseconds::max();
+        options.eofStdoutStallTimeout = std::chrono::milliseconds::max();
+
+        int status = -1;
+        std::thread relay([&] {
+            status = mcp::runRelay(options);
+            closeOnce(fromRelay[1]);
+        });
+
+        mcp::LineReader lr;
+        std::vector<std::string> lines;
+        std::array<char, 16384> buf{};
+        try {
+            const std::string readReq =
+                R"({"jsonrpc":"2.0","id":41,"method":"resources/read","params":{"uri":"test://large"}})"
+                "\n";
+            require(static_cast<bool>(transport::writeAllFile(toRelay[1], readReq)), "write max-timeout request");
+            // Hold stdout backpressured both while stdin is open and after EOF so both
+            // checkStall() and remainingStallMs() execute with milliseconds::max().
+            std::this_thread::sleep_for(60ms);
+            closeOnce(toRelay[1]);
+            std::this_thread::sleep_for(60ms);
+            while (true) {
+                const std::ptrdiff_t n = readFd(fromRelay[0], buf.data(), buf.size());
+                if (n <= 0) break;
+                for (auto& line : lr.feed(std::string_view(buf.data(), static_cast<std::size_t>(n)))) {
+                    lines.push_back(std::move(line));
+                }
+            }
+            relay.join();
+            closeOnce(fromRelay[0]);
+            closeOnce(toRelay[0]);
+        } catch (...) {
+            closeOnce(toRelay[1]);
+            closeOnce(fromRelay[0]);
+            if (relay.joinable()) relay.join();
+            closeOnce(toRelay[0]);
+            throw;
+        }
+        require(status == 0, "milliseconds::max() stall timeout must succeed cleanly, got " + std::to_string(status));
+        require(lines.size() == 1, "expected 1 response line for max timeout");
+        const Json reply = Json::parse(lines[0]);
+        require(reply["id"] == 41 &&
+                    reply["result"]["contents"][0]["text"].get<std::string>().size() == kPayloadBytes,
+                "max-timeout response truncated or corrupted");
+    }
+
+    // Part 2: non-positive timeout clamps to 1 ms and fails promptly on stalled stdout.
+    {
+        const Place place;
+        LargeResourceTools local(std::size_t{512} * 1024);
+        int toRelay[2]{-1, -1};
+        int fromRelay[2]{-1, -1};
+        makePipe(toRelay);
+        makePipe(fromRelay);
+        mcp::RelayOptions options;
+        options.dir = place.dir;
+        options.app = place.app;
+        options.appTitle = "Test Timeline";
+        options.info = {"test-timeline", "1.0", {}};
+        options.local = &local;
+        options.input = toRelay[0];
+        options.output = fromRelay[1];
+        options.stdoutStallTimeout = std::chrono::milliseconds(-50);
+        options.eofStdoutStallTimeout = std::chrono::milliseconds(0);
+
+        std::promise<int> rcPromise;
+        auto rcFuture = rcPromise.get_future();
+        std::thread relay([&] {
+            const int rc = mcp::runRelay(options);
+            closeOnce(fromRelay[1]);
+            rcPromise.set_value(rc);
+        });
+        try {
+            const std::string readReq =
+                R"({"jsonrpc":"2.0","id":42,"method":"resources/read","params":{"uri":"test://large"}})"
+                "\n";
+            require(static_cast<bool>(transport::writeAllFile(toRelay[1], readReq)), "write clamped-timeout request");
+            require(rcFuture.wait_for(3s) == std::future_status::ready, "clamped non-positive timeout must fail promptly");
+            const int rc = rcFuture.get();
+            relay.join();
+            closeOnce(toRelay[1]);
+            closeOnce(fromRelay[0]);
+            closeOnce(toRelay[0]);
+            require(rc == 1, "clamped 1 ms stall timeout must fail with status 1, got " + std::to_string(rc));
+        } catch (...) {
+            closeOnce(toRelay[1]);
+            closeOnce(fromRelay[0]);
+            if (relay.joinable()) relay.join();
+            closeOnce(toRelay[0]);
+            throw;
+        }
+    }
+}
+
 #if !defined(_WIN32)
 // ASTRA-R2-SVC-2: shutdown via stopFd while unsent stdout response bytes are
 // still queued must return failure (status 1) instead of silently succeeding.
@@ -1126,10 +1367,12 @@ void shutdownDiscardingUnsentStdoutReturnsFailure() {
     }
 }
 
-// ASTRA-R2-SVC-7 / ASTRA-R3-CORE-24: sustained stdin notification traffic must
-// not starve a ready app socket response. Establishes genuine kernel-pipe +
-// 8 MiB Inbox backpressure (EAGAIN on nonblocking stdin writes) before releasing
-// the app reply, uses a cancellable nonblocking flooder, and retires every fd once.
+// ASTRA-R2-SVC-7 / ASTRA-R3-CORE-24 / ASTRA-R4-CORE-19: sustained valid JSON-RPC
+// stdin notification traffic must not starve a ready app socket response. Uses a
+// test-only relay Inbox observation/admission gate to establish genuine multi-MiB
+// Inbox saturation (not merely kernel pipe EAGAIN) with valid JSON notifications
+// before releasing the app reply, asserts zero parse-error replies, uses a
+// cancellable nonblocking flooder, and retires every fd once.
 void stdinFloodDoesNotStarveReadyAppResponse() {
     OwnerLoop loop;
     const Place place;
@@ -1151,9 +1394,35 @@ void stdinFloodDoesNotStarveReadyAppResponse() {
     options.input = toRelay[0];
     options.output = fromRelay[1];
 
+    // Thread-safe: `m` guards `holdPop`, `peakBytes`, and `peakLines` across
+    // the stdin reader thread, relay thread, and test thread (Rule 1).
+    struct InboxGate {
+        std::mutex m;
+        std::condition_variable cv;
+        bool holdPop = false;
+        std::size_t peakBytes = 0;
+        std::size_t peakLines = 0;
+    };
+    // Shared between the test thread and RelayTestHooks callbacks (Rule 1).
+    auto inboxGate = std::make_shared<InboxGate>();
+
+    mcp::RelayTestHooks hooks;
+    hooks.onInboxUpdated = [inboxGate](std::size_t queuedBytes, std::size_t queuedLines) {
+        {
+            const std::lock_guard lock(inboxGate->m);
+            if (queuedBytes > inboxGate->peakBytes) inboxGate->peakBytes = queuedBytes;
+            if (queuedLines > inboxGate->peakLines) inboxGate->peakLines = queuedLines;
+        }
+        inboxGate->cv.notify_all();
+    };
+    hooks.beforePopInbox = [inboxGate]() {
+        std::unique_lock lock(inboxGate->m);
+        (void)inboxGate->cv.wait_for(lock, 5s, [&] { return !inboxGate->holdPop; });
+    };
+
     int status = -1;
     std::thread relay([&] {
-        status = mcp::runRelay(options);
+        status = mcp::runRelayForTest(options, &hooks);
         closeOnce(fromRelay[1]);
     });
 
@@ -1176,12 +1445,15 @@ void stdinFloodDoesNotStarveReadyAppResponse() {
     });
 
     std::atomic<bool> stopFlood{false};
-    std::atomic<bool> backlogEstablished{false};
     std::atomic<bool> flooderExited{false};
-    std::atomic<std::size_t> backpressureHits{0};
     std::thread flooder;
 
-    auto stopFlooder = [&] {
+    auto releaseGateAndStopFlooder = [&] {
+        {
+            const std::lock_guard lock(inboxGate->m);
+            inboxGate->holdPop = false;
+        }
+        inboxGate->cv.notify_all();
         stopFlood.store(true, std::memory_order_release);
         if (floodCancel[1] >= 0) {
             const char wake = 1;
@@ -1197,20 +1469,32 @@ void stdinFloodDoesNotStarveReadyAppResponse() {
         require(static_cast<bool>(transport::writeAllFile(toRelay[1], callReq)), "write slow app call");
         require(loop.runUntil([&] { return !alpha.held.empty(); }, 5s), "slow command reached app");
 
-        // Switch toRelay[1] to O_NONBLOCK so the flooder can never deadlock on a
-        // stalled pipe and can detect true kernel-pipe + 8 MiB Inbox saturation via EAGAIN.
+        // Switch toRelay[1] to O_NONBLOCK so the flooder can never deadlock on a stalled pipe.
         const int origFlags = ::fcntl(toRelay[1], F_GETFL, 0);
         require(origFlags >= 0 &&
                     ::fcntl(toRelay[1], F_SETFL,
                             static_cast<int>(static_cast<unsigned>(origFlags) | static_cast<unsigned>(O_NONBLOCK))) == 0,
                 "set toRelay[1] nonblocking");
 
+        // ASTRA-R4-CORE-19: serialize a genuinely valid JSON-RPC 2.0 notification so every
+        // flooded line parses cleanly with zero parse-error replies.
         const std::string notif =
-            R"({"jsonrpc":"2.0","method":"notifications/progress","params":{"p":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16],"pad":")" +
-            std::string(384, 'p') + "\"}\n";
+            Json{{"jsonrpc", "2.0"},
+                 {"method", "notifications/progress"},
+                 {"params",
+                  {{"p", Json::array({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16})},
+                   {"pad", std::string(384, 'p')}}}}
+                .dump() +
+            "\n";
         std::string notifBatch;
         notifBatch.reserve(notif.size() * 128);
         for (int i = 0; i < 128; ++i) notifBatch += notif;
+
+        // Hold relay popping while readLoop fills the relay's independent 8 MiB Inbox.
+        {
+            const std::lock_guard lock(inboxGate->m);
+            inboxGate->holdPop = true;
+        }
 
         const int floodWriteFd = toRelay[1];
         const int cancelReadFd = floodCancel[0];
@@ -1225,10 +1509,6 @@ void stdinFloodDoesNotStarveReadyAppResponse() {
                 }
                 if (n < 0 && errno == EINTR) continue;
                 if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-                    // Kernel pipe and 8 MiB relay Inbox are both full: dozens of
-                    // consecutive 256-line batches are now continuously queued.
-                    backlogEstablished.store(true, std::memory_order_release);
-                    backpressureHits.fetch_add(1, std::memory_order_relaxed);
                     std::array<pollfd, 2> pfds{{
                         {cancelReadFd, POLLIN, 0},
                         {floodWriteFd, POLLOUT, 0},
@@ -1246,17 +1526,33 @@ void stdinFloodDoesNotStarveReadyAppResponse() {
             flooderExited.store(true, std::memory_order_release);
         });
 
-        // Establish genuine Inbox + pipe saturation BEFORE releasing the app reply.
-        const auto waitBacklog = std::chrono::steady_clock::now() + 3s;
-        while (!backlogEstablished.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < waitBacklog) {
-            std::this_thread::sleep_for(5ms);
+        // Wait until the relay's independent Inbox holds >= 2 MiB and >= 2,000 valid queued
+        // notifications (multiple 256-line / 256 KiB pop batches) BEFORE releasing the app reply.
+        constexpr std::size_t kTargetInboxBytes = std::size_t{2} * 1024 * 1024;
+        constexpr std::size_t kTargetInboxLines = 2000;
+        std::size_t observedBytes = 0;
+        std::size_t observedLines = 0;
+        {
+            std::unique_lock lock(inboxGate->m);
+            const bool saturated = inboxGate->cv.wait_for(lock, 5s, [&] {
+                return inboxGate->peakBytes >= kTargetInboxBytes && inboxGate->peakLines >= kTargetInboxLines;
+            });
+            observedBytes = inboxGate->peakBytes;
+            observedLines = inboxGate->peakLines;
+            require(saturated, "ASTRA-R4-CORE-19: relay Inbox did not reach multi-MiB backlog (bytes=" +
+                                   std::to_string(observedBytes) + ", lines=" + std::to_string(observedLines) + ")");
         }
-        require(backlogEstablished.load(std::memory_order_acquire) && backpressureHits.load(std::memory_order_relaxed) > 0,
-                "flooder did not saturate relay Inbox and stdin pipe before releasing app reply");
 
+        // Release the app reply first so it is ready on the app socket, then release Inbox popping
+        // while the flooder continues feeding notifications.
         auto replyCb = std::move(alpha.held.front());
         alpha.held.clear();
         replyCb(Json{{"ok", true}});
+        {
+            const std::lock_guard lock(inboxGate->m);
+            inboxGate->holdPop = false;
+        }
+        inboxGate->cv.notify_all();
 
         std::optional<Json> appAnswer;
         const bool arrivedDuringFlood = loop.runUntil(
@@ -1273,7 +1569,7 @@ void stdinFloodDoesNotStarveReadyAppResponse() {
             3s);
         const bool floodStillActiveAtDelivery = !flooderExited.load(std::memory_order_acquire);
 
-        stopFlooder();
+        releaseGateAndStopFlooder();
         closeOnce(toRelay[1]);
         relay.join();
         reader.join();
@@ -1282,13 +1578,21 @@ void stdinFloodDoesNotStarveReadyAppResponse() {
         closeOnce(floodCancel[0]);
         closeOnce(floodCancel[1]);
 
-        require(arrivedDuringFlood, "ready app response was starved during sustained saturated stdin backlog");
+        std::size_t totalAnswers = 0;
+        {
+            const std::lock_guard lock(answersMutex);
+            totalAnswers = answers.size();
+        }
+        require(arrivedDuringFlood, "ready app response was starved during sustained saturated Inbox backlog");
         require(floodStillActiveAtDelivery, "flooder exited unexpectedly before app response arrived");
+        require(totalAnswers == 1,
+                "ASTRA-R4-CORE-19: valid flooded notifications must produce 0 parse-error responses, got " +
+                    std::to_string(totalAnswers) + " total answers");
         require(appAnswer.has_value() && (*appAnswer)["result"].value("isError", true) == false && text(*appAnswer) == "\"fair\"",
                 "unexpected app answer during flood: " + (appAnswer.has_value() ? appAnswer->dump() : std::string("<none>")));
         require(status == 0, "relay must exit cleanly after flood test, got " + std::to_string(status));
     } catch (...) {
-        stopFlooder();
+        releaseGateAndStopFlooder();
         closeOnce(toRelay[1]);
         if (relay.joinable()) relay.join();
         if (reader.joinable()) reader.join();
@@ -2089,6 +2393,8 @@ int main() try {
         {"eofDrainsSlowProgressingLargeStdoutBeyondGrace", eofDrainsSlowProgressingLargeStdoutBeyondGrace},
         {"stalledStdoutWithOpenStdinTimesOutWithoutBlocking", stalledStdoutWithOpenStdinTimesOutWithoutBlocking},
         {"eofDrainsSmallFrequentReadsWithoutFalseStall", eofDrainsSmallFrequentReadsWithoutFalseStall},
+        {"eofDrainBoundaryRespectsMinimumRateAndStallTimeout", eofDrainBoundaryRespectsMinimumRateAndStallTimeout},
+        {"maxStallTimeoutDoesNotOverflow", maxStallTimeoutDoesNotOverflow},
 #if !defined(_WIN32)
         {"shutdownDiscardingUnsentStdoutReturnsFailure", shutdownDiscardingUnsentStdoutReturnsFailure},
         {"stdinFloodDoesNotStarveReadyAppResponse", stdinFloodDoesNotStarveReadyAppResponse},

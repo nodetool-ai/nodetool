@@ -800,9 +800,12 @@ describe("SQLite atomic migration transactions, idempotent rebuilds, and fast pa
           id TEXT PRIMARY KEY,
           workflow_id TEXT NOT NULL,
           user_id TEXT NOT NULL,
-          graph TEXT NOT NULL,
+          name TEXT DEFAULT '',
+          description TEXT DEFAULT '',
+          graph TEXT DEFAULT '{}',
           version INTEGER NOT NULL DEFAULT 1,
           save_type TEXT DEFAULT 'manual' CHECK(save_type IN ('autosave', 'manual', 'checkpoint', 'restore')),
+          autosave_metadata TEXT DEFAULT '{}',
           created_at TEXT NOT NULL
         );
         INSERT INTO nodetool_workflow_versions (id, workflow_id, user_id, graph, version, save_type, created_at)
@@ -982,11 +985,12 @@ describe("SQLite atomic migration transactions, idempotent rebuilds, and fast pa
     }
   });
 
-  it("recovers interrupted 20261201_000001 rebuild when main table is missing and rejects missing/incomplete/ambiguous states (ASTRA-R3-OTH-3)", async () => {
+  it("recovers interrupted 20261201_000001 rebuild with legacy uniqueness and rejects invalid replacement schemas (ASTRA-R3-OTH-3, ASTRA-R4-OTH-2, ASTRA-R4-OTH-3)", async () => {
     const mig = migrations.find((m) => m.version === "20261201_000001")!;
 
     // 1. Crash after DROP TABLE nodetool_workflow_versions and before RENAME:
-    //    only a validated nodetool_workflow_versions__new survives.
+    //    only a validated legacy nodetool_workflow_versions__new survives.
+    //    Must restore legacy UNIQUE (workflow_id, version) index and reject duplicates.
     const crashDb = new DatabaseSync(":memory:");
     try {
       crashDb.exec(`
@@ -994,9 +998,9 @@ describe("SQLite atomic migration transactions, idempotent rebuilds, and fast pa
           id TEXT PRIMARY KEY,
           workflow_id TEXT NOT NULL,
           user_id TEXT NOT NULL,
-          name TEXT,
-          description TEXT,
-          graph TEXT NOT NULL,
+          name TEXT DEFAULT '',
+          description TEXT DEFAULT '',
+          graph TEXT DEFAULT '{}',
           version INTEGER NOT NULL DEFAULT 1,
           save_type TEXT DEFAULT 'manual',
           autosave_metadata TEXT DEFAULT '{}',
@@ -1011,17 +1015,29 @@ describe("SQLite atomic migration transactions, idempotent rebuilds, and fast pa
       expect(await runner.migrate()).toEqual(["20261201_000001"]);
       expect(await adapter.tableExists("nodetool_workflow_versions")).toBe(true);
       expect(await adapter.tableExists("nodetool_workflow_versions__new")).toBe(false);
-      expect(await adapter.indexExists("idx_wv_workflow_id")).toBe(true);
       expect(
-        await adapter.indexExists(
-          "idx_nodetool_workflow_versions_workflow_id_save_type_created_at"
-        )
+        await adapter.indexExists("idx_nodetool_workflow_versions_workflow_version")
       ).toBe(true);
+      expect(
+        await adapter.indexExists("idx_nodetool_workflow_versions_workflow_id")
+      ).toBe(true);
+      expect(
+        await adapter.indexExists("idx_nodetool_workflow_versions_save_type")
+      ).toBe(true);
+
       crashDb
         .prepare(
           "INSERT INTO nodetool_workflow_versions (id, workflow_id, user_id, graph, version, save_type, created_at) VALUES ('v2', 'wf1', 'u1', '{}', 2, 'publish', '2026-01-02')"
         )
         .run();
+      // Legacy uniqueness contract must reject duplicate (workflow_id, version).
+      expect(() =>
+        crashDb
+          .prepare(
+            "INSERT INTO nodetool_workflow_versions (id, workflow_id, user_id, graph, version, save_type, created_at) VALUES ('v2-dup', 'wf1', 'u1', '{}', 2, 'manual', '2026-01-03')"
+          )
+          .run()
+      ).toThrow(/UNIQUE constraint failed/i);
       expect(
         crashDb.prepare("SELECT COUNT(*) AS n FROM nodetool_workflow_versions").get()
       ).toEqual({ n: 2 });
@@ -1029,8 +1045,8 @@ describe("SQLite atomic migration transactions, idempotent rebuilds, and fast pa
       crashDb.close();
     }
 
-    // 2. Crash after RENAME before index restoration: main table has no CHECK
-    //    and no indexes -> runner restores required indexes.
+    // 2. Crash after RENAME before index restoration on a legacy table:
+    //    main table has no CHECK and no indexes -> restores legacy UNIQUE index too.
     const postRenameDb = new DatabaseSync(":memory:");
     try {
       postRenameDb.exec(`
@@ -1038,23 +1054,68 @@ describe("SQLite atomic migration transactions, idempotent rebuilds, and fast pa
           id TEXT PRIMARY KEY,
           workflow_id TEXT NOT NULL,
           user_id TEXT NOT NULL,
-          graph TEXT NOT NULL,
+          name TEXT DEFAULT '',
+          description TEXT DEFAULT '',
+          graph TEXT DEFAULT '{}',
           version INTEGER NOT NULL DEFAULT 1,
           save_type TEXT DEFAULT 'manual',
+          autosave_metadata TEXT DEFAULT '{}',
           created_at TEXT NOT NULL
         );
+        INSERT INTO nodetool_workflow_versions
+          (id, workflow_id, user_id, graph, version, save_type, created_at)
+        VALUES ('v1', 'wf1', 'u1', '{}', 1, 'manual', '2026-01-01');
       `);
       const adapter = new SQLiteMigrationAdapter(postRenameDb);
       const runner = new MigrationRunner(adapter, [mig]);
       expect(await runner.migrate()).toEqual(["20261201_000001"]);
+      expect(
+        await adapter.indexExists("idx_nodetool_workflow_versions_workflow_version")
+      ).toBe(true);
+      expect(() =>
+        postRenameDb
+          .prepare(
+            "INSERT INTO nodetool_workflow_versions (id, workflow_id, user_id, graph, version, save_type, created_at) VALUES ('v1-dup', 'wf1', 'u1', '{}', 1, 'publish', '2026-01-02')"
+          )
+          .run()
+      ).toThrow(/UNIQUE constraint failed/i);
+    } finally {
+      postRenameDb.close();
+    }
+
+    // 2b. Fresh baseline schema (sqlite-baseline.ts) keeps baseline indexes
+    //     without imposing the legacy unique (workflow_id, version) index.
+    const baselineDb = new DatabaseSync(":memory:");
+    try {
+      baselineDb.exec(`
+        CREATE TABLE "nodetool_workflow_versions" (
+          "id" text PRIMARY KEY NOT NULL,
+          "workflow_id" text NOT NULL,
+          "user_id" text NOT NULL,
+          "name" text,
+          "description" text,
+          "graph" text NOT NULL,
+          "version" integer NOT NULL DEFAULT 1,
+          "save_type" text NOT NULL DEFAULT 'manual',
+          "autosave_metadata" text,
+          "created_at" text NOT NULL
+        );
+      `);
+      const adapter = new SQLiteMigrationAdapter(baselineDb);
+      const runner = new MigrationRunner(adapter, [mig]);
+      expect(await runner.migrate()).toEqual(["20261201_000001"]);
       expect(await adapter.indexExists("idx_wv_workflow_id")).toBe(true);
+      expect(await adapter.indexExists("idx_wv_user_id")).toBe(true);
       expect(
         await adapter.indexExists(
           "idx_nodetool_workflow_versions_workflow_id_save_type_created_at"
         )
       ).toBe(true);
+      expect(
+        await adapter.indexExists("idx_nodetool_workflow_versions_workflow_version")
+      ).toBe(false);
     } finally {
-      postRenameDb.close();
+      baselineDb.close();
     }
 
     // 3. Neither table exists -> must fail and NOT record migration as applied.
@@ -1070,18 +1131,133 @@ describe("SQLite atomic migration transactions, idempotent rebuilds, and fast pa
       missingDb.close();
     }
 
-    // 4. Main table missing and __new is incomplete -> must fail and NOT record.
-    const incompleteDb = new DatabaseSync(":memory:");
-    try {
-      incompleteDb.exec("CREATE TABLE nodetool_workflow_versions__new (id TEXT PRIMARY KEY)");
-      const adapter = new SQLiteMigrationAdapter(incompleteDb);
-      const runner = new MigrationRunner(adapter, [mig]);
-      await expect(runner.migrate()).rejects.toThrow(MigrationError);
-      expect(
-        incompleteDb.prepare(`SELECT version FROM ${MIGRATION_TRACKING_TABLE}`).all()
-      ).toEqual([]);
-    } finally {
-      incompleteDb.close();
+    // 4. Structurally invalid surviving __new tables MUST all be rejected before rename.
+    const invalidNewTables: Array<{ label: string; ddl: string }> = [
+      {
+        label: "missing required application columns (only 7 columns)",
+        ddl: `CREATE TABLE nodetool_workflow_versions__new (
+          id TEXT PRIMARY KEY,
+          workflow_id TEXT NOT NULL,
+          user_id TEXT NOT NULL,
+          graph TEXT NOT NULL,
+          version INTEGER NOT NULL DEFAULT 1,
+          save_type TEXT DEFAULT 'manual',
+          created_at TEXT NOT NULL
+        )`
+      },
+      {
+        label: "missing PRIMARY KEY on id",
+        ddl: `CREATE TABLE nodetool_workflow_versions__new (
+          id TEXT NOT NULL,
+          workflow_id TEXT NOT NULL,
+          user_id TEXT NOT NULL,
+          name TEXT DEFAULT '',
+          description TEXT DEFAULT '',
+          graph TEXT DEFAULT '{}',
+          version INTEGER NOT NULL DEFAULT 1,
+          save_type TEXT DEFAULT 'manual',
+          autosave_metadata TEXT DEFAULT '{}',
+          created_at TEXT NOT NULL
+        )`
+      },
+      {
+        label: "composite PRIMARY KEY instead of single id PK",
+        ddl: `CREATE TABLE nodetool_workflow_versions__new (
+          id TEXT NOT NULL,
+          workflow_id TEXT NOT NULL,
+          user_id TEXT NOT NULL,
+          name TEXT DEFAULT '',
+          description TEXT DEFAULT '',
+          graph TEXT DEFAULT '{}',
+          version INTEGER NOT NULL DEFAULT 1,
+          save_type TEXT DEFAULT 'manual',
+          autosave_metadata TEXT DEFAULT '{}',
+          created_at TEXT NOT NULL,
+          PRIMARY KEY (id, workflow_id)
+        )`
+      },
+      {
+        label: "wrong column type for version (TEXT instead of INTEGER)",
+        ddl: `CREATE TABLE nodetool_workflow_versions__new (
+          id TEXT PRIMARY KEY,
+          workflow_id TEXT NOT NULL,
+          user_id TEXT NOT NULL,
+          name TEXT DEFAULT '',
+          description TEXT DEFAULT '',
+          graph TEXT DEFAULT '{}',
+          version TEXT NOT NULL DEFAULT 1,
+          save_type TEXT DEFAULT 'manual',
+          autosave_metadata TEXT DEFAULT '{}',
+          created_at TEXT NOT NULL
+        )`
+      },
+      {
+        label: "missing NOT NULL on workflow_id",
+        ddl: `CREATE TABLE nodetool_workflow_versions__new (
+          id TEXT PRIMARY KEY,
+          workflow_id TEXT,
+          user_id TEXT NOT NULL,
+          name TEXT DEFAULT '',
+          description TEXT DEFAULT '',
+          graph TEXT DEFAULT '{}',
+          version INTEGER NOT NULL DEFAULT 1,
+          save_type TEXT DEFAULT 'manual',
+          autosave_metadata TEXT DEFAULT '{}',
+          created_at TEXT NOT NULL
+        )`
+      },
+      {
+        label: "unexpected extra column",
+        ddl: `CREATE TABLE nodetool_workflow_versions__new (
+          id TEXT PRIMARY KEY,
+          workflow_id TEXT NOT NULL,
+          user_id TEXT NOT NULL,
+          name TEXT DEFAULT '',
+          description TEXT DEFAULT '',
+          graph TEXT DEFAULT '{}',
+          version INTEGER NOT NULL DEFAULT 1,
+          save_type TEXT DEFAULT 'manual',
+          autosave_metadata TEXT DEFAULT '{}',
+          created_at TEXT NOT NULL,
+          extra_junk TEXT
+        )`
+      },
+      {
+        label: "still carries obsolete save_type CHECK constraint",
+        ddl: `CREATE TABLE nodetool_workflow_versions__new (
+          id TEXT PRIMARY KEY,
+          workflow_id TEXT NOT NULL,
+          user_id TEXT NOT NULL,
+          name TEXT DEFAULT '',
+          description TEXT DEFAULT '',
+          graph TEXT DEFAULT '{}',
+          version INTEGER NOT NULL DEFAULT 1,
+          save_type TEXT DEFAULT 'manual' CHECK(save_type IN ('autosave', 'manual', 'checkpoint', 'restore')),
+          autosave_metadata TEXT DEFAULT '{}',
+          created_at TEXT NOT NULL
+        )`
+      }
+    ];
+
+    for (const testCase of invalidNewTables) {
+      const invalidDb = new DatabaseSync(":memory:");
+      try {
+        invalidDb.exec(testCase.ddl);
+        const adapter = new SQLiteMigrationAdapter(invalidDb);
+        const runner = new MigrationRunner(adapter, [mig]);
+        await expect(
+          runner.migrate(),
+          `expected rejection for ${testCase.label}`
+        ).rejects.toThrow(MigrationError);
+        expect(await adapter.tableExists("nodetool_workflow_versions")).toBe(false);
+        expect(
+          invalidDb
+            .prepare(`SELECT version FROM ${MIGRATION_TRACKING_TABLE}`)
+            .all()
+        ).toEqual([]);
+      } finally {
+        invalidDb.close();
+      }
     }
 
     // 5. Ambiguous state: CHECK-free main table AND leftover __new -> must fail.
@@ -1092,9 +1268,12 @@ describe("SQLite atomic migration transactions, idempotent rebuilds, and fast pa
           id TEXT PRIMARY KEY,
           workflow_id TEXT NOT NULL,
           user_id TEXT NOT NULL,
-          graph TEXT NOT NULL,
+          name TEXT DEFAULT '',
+          description TEXT DEFAULT '',
+          graph TEXT DEFAULT '{}',
           version INTEGER NOT NULL DEFAULT 1,
           save_type TEXT DEFAULT 'manual',
+          autosave_metadata TEXT DEFAULT '{}',
           created_at TEXT NOT NULL
         );
         CREATE TABLE nodetool_workflow_versions__new (id TEXT PRIMARY KEY);
@@ -1107,6 +1286,139 @@ describe("SQLite atomic migration transactions, idempotent rebuilds, and fast pa
       ).toEqual([]);
     } finally {
       ambiguousDb.close();
+    }
+  });
+
+  it("propagates built-in 20260104_000001 and 20260124_000000 repair SQL errors and preserves baselined=1 (ASTRA-R4-OTH-4)", async () => {
+    const createWv = migrations.find((m) => m.version === "20260102_000000")!;
+    const autosaveMig = migrations.find((m) => m.version === "20260104_000001")!;
+
+    const db = new DatabaseSync(":memory:");
+    try {
+      const adapter = new SQLiteMigrationAdapter(db);
+      const runner = new MigrationRunner(adapter, [createWv, autosaveMig]);
+      await runner.migrate({ target: "20260102_000000" });
+      await adapter.execute(
+        `INSERT INTO ${MIGRATION_TRACKING_TABLE}
+         (version, name, checksum, applied_at, execution_time_ms, baselined)
+         VALUES ('20260104_000001', 'add_autosave_fields_to_workflow_versions_v2', 'legacy', '2026-01-01', 0, 1)`
+      );
+
+      // Fail ALTER TABLE during built-in 20260104_000001 repair.
+      let failAlter = true;
+      const origExecute = adapter.execute.bind(adapter);
+      vi.spyOn(adapter, "execute").mockImplementation(async (sql, params) => {
+        if (failAlter && /ALTER TABLE nodetool_workflow_versions/i.test(sql)) {
+          throw new Error("simulated SQLite ALTER failure");
+        }
+        return origExecute(sql, params);
+      });
+
+      await expect(runner.migrate()).rejects.toThrow(MigrationError);
+      expect(await adapter.columnExists("nodetool_workflow_versions", "save_type")).toBe(
+        false
+      );
+      expect(
+        db
+          .prepare(
+            `SELECT baselined FROM ${MIGRATION_TRACKING_TABLE} WHERE version = '20260104_000001'`
+          )
+          .get()
+      ).toEqual({ baselined: 1 });
+
+      // Clear ALTER failure and fail CREATE INDEX instead: must also propagate and roll back.
+      failAlter = false;
+      let failIndex = true;
+      vi.mocked(adapter.execute).mockImplementation(async (sql, params) => {
+        if (failIndex && /CREATE INDEX/i.test(sql)) {
+          throw new Error("simulated SQLite CREATE INDEX failure");
+        }
+        return origExecute(sql, params);
+      });
+
+      await expect(runner.migrate()).rejects.toThrow(MigrationError);
+      expect(await adapter.columnExists("nodetool_workflow_versions", "save_type")).toBe(
+        false
+      );
+      expect(
+        db
+          .prepare(
+            `SELECT baselined FROM ${MIGRATION_TRACKING_TABLE} WHERE version = '20260104_000001'`
+          )
+          .get()
+      ).toEqual({ baselined: 1 });
+
+      // Once healthy, retry succeeds and clears baselined.
+      failIndex = false;
+      expect(await runner.migrate()).toEqual([]);
+      expect(await adapter.columnExists("nodetool_workflow_versions", "save_type")).toBe(
+        true
+      );
+      expect(
+        await adapter.columnExists("nodetool_workflow_versions", "autosave_metadata")
+      ).toBe(true);
+      expect(
+        await adapter.indexExists("idx_nodetool_workflow_versions_save_type")
+      ).toBe(true);
+      expect(
+        db
+          .prepare(
+            `SELECT baselined FROM ${MIGRATION_TRACKING_TABLE} WHERE version = '20260104_000001'`
+          )
+          .get()
+      ).toEqual({ baselined: 0 });
+    } finally {
+      db.close();
+    }
+
+    // Built-in 20260124_000000 (nodetool_assets) also propagates real ALTER errors.
+    const assetMig = migrations.find((m) => m.version === "20260124_000000")!;
+    const assetDb = new DatabaseSync(":memory:");
+    try {
+      assetDb.exec("CREATE TABLE nodetool_assets (id TEXT PRIMARY KEY)");
+      const adapter = new SQLiteMigrationAdapter(assetDb);
+      const runner = new MigrationRunner(adapter, [assetMig]);
+      await runner.baseline();
+      // Force baselined=1 for 20260124_000000 without its columns present.
+      assetDb.exec(`DROP TABLE nodetool_assets; CREATE TABLE nodetool_assets (id TEXT PRIMARY KEY);`);
+      assetDb
+        .prepare(
+          `UPDATE ${MIGRATION_TRACKING_TABLE} SET baselined = 1 WHERE version = '20260124_000000'`
+        )
+        .run();
+
+      const origExec = adapter.execute.bind(adapter);
+      vi.spyOn(adapter, "execute").mockImplementationOnce(async (sql, params) => origExec(sql, params));
+      let failAssetAlter = true;
+      vi.spyOn(adapter, "execute").mockImplementation(async (sql, params) => {
+        if (failAssetAlter && /ALTER TABLE nodetool_assets/i.test(sql)) {
+          throw new Error("simulated asset ALTER failure");
+        }
+        return origExec(sql, params);
+      });
+
+      await expect(runner.migrate()).rejects.toThrow(MigrationError);
+      expect(
+        assetDb
+          .prepare(
+            `SELECT baselined FROM ${MIGRATION_TRACKING_TABLE} WHERE version = '20260124_000000'`
+          )
+          .get()
+      ).toEqual({ baselined: 1 });
+
+      failAssetAlter = false;
+      expect(await runner.migrate()).toEqual([]);
+      expect(await adapter.columnExists("nodetool_assets", "node_id")).toBe(true);
+      expect(await adapter.columnExists("nodetool_assets", "job_id")).toBe(true);
+      expect(
+        assetDb
+          .prepare(
+            `SELECT baselined FROM ${MIGRATION_TRACKING_TABLE} WHERE version = '20260124_000000'`
+          )
+          .get()
+      ).toEqual({ baselined: 0 });
+    } finally {
+      assetDb.close();
     }
   });
 
@@ -1178,54 +1490,260 @@ describe("SQLite atomic migration transactions, idempotent rebuilds, and fast pa
     }
   });
 
-  it("scopes lock release to the acquired locked_by owner and supports lockOwnerPrefix (ASTRA-R3-OTH-5)", async () => {
-    const db = new DatabaseSync(":memory:");
+  it("uses structured lock owner IDs, renews leases across migrations, and aborts on lock loss inside every transaction (ASTRA-R3-OTH-5, ASTRA-R4-OTH-1)", async () => {
+    // 1. Default runner emits `ts-runner:<pid>:<16hex>:<host>` and helper emits
+    //    `helper-migrate-lock:<pid>:<16hex>:<host>`, so no hostname can spoof helper prefix.
+    const fmtDb = new DatabaseSync(":memory:");
     try {
-      const adapter = new SQLiteMigrationAdapter(db);
-      let seenLockOwner = "";
-      const chain: MigrationDef[] = [
+      const adapter = new SQLiteMigrationAdapter(fmtDb);
+      let defaultOwner = "";
+      let helperOwner = "";
+      await new MigrationRunner(adapter, [
         {
           version: "001",
-          name: "inspect_and_hijack_lock",
-          createsTables: ["t1"],
+          name: "capture_default_owner",
+          createsTables: ["o1"],
           modifiesTables: [],
           async up(a) {
             const row = await a.fetchone(
               `SELECT locked_by FROM ${MIGRATION_LOCK_TABLE} WHERE id = 1`
             );
-            seenLockOwner = String(row?.locked_by ?? "");
-            await a.execute("CREATE TABLE t1 (id TEXT PRIMARY KEY)");
-            // Simulate another owner taking over the lock row before release.
-            await a.execute(
-              `UPDATE ${MIGRATION_LOCK_TABLE} SET locked_by = 'other-live-runner' WHERE id = 1`
-            );
+            defaultOwner = String(row?.locked_by ?? "");
+            await a.execute("CREATE TABLE o1 (id TEXT PRIMARY KEY)");
           },
-          async down(a) {
-            await a.execute("DROP TABLE IF EXISTS t1");
+          async down() {}
+        }
+      ]).migrate();
+      await new MigrationRunner(
+        adapter,
+        [
+          {
+            version: "001",
+            name: "capture_default_owner",
+            createsTables: ["o1"],
+            modifiesTables: [],
+            async up() {},
+            async down() {}
+          },
+          {
+            version: "002",
+            name: "capture_helper_owner",
+            createsTables: ["o2"],
+            modifiesTables: [],
+            async up(a) {
+              const row = await a.fetchone(
+                `SELECT locked_by FROM ${MIGRATION_LOCK_TABLE} WHERE id = 1`
+              );
+              helperOwner = String(row?.locked_by ?? "");
+              await a.execute("CREATE TABLE o2 (id TEXT PRIMARY KEY)");
+            },
+            async down() {}
           }
+        ],
+        { lockOwnerPrefix: "helper-migrate-lock", lockOwnerPid: 4242 }
+      ).migrate();
+
+      expect(defaultOwner).toMatch(/^ts-runner:[0-9]+:[0-9a-f]{16}:/);
+      expect(defaultOwner.startsWith("helper-migrate-lock:")).toBe(false);
+      expect(helperOwner).toMatch(/^helper-migrate-lock:4242:[0-9a-f]{16}:/);
+
+      expect(
+        () =>
+          new MigrationRunner(adapter, [], { lockOwnerPrefix: "bad:prefix" })
+      ).toThrow(LockError);
+      expect(
+        () =>
+          new MigrationRunner(adapter, [], { lockOwnerPrefix: "ts-runner" })
+      ).toThrow(LockError);
+    } finally {
+      fmtDb.close();
+    }
+
+    // 2. Lease renewal across a chain exceeding lockStaleMs prevents takeover.
+    const renewDb = new DatabaseSync(":memory:");
+    try {
+      const adapter = new SQLiteMigrationAdapter(renewDb);
+      const timestamps: string[] = [];
+      const slowChain: MigrationDef[] = [1, 2, 3, 4].map((idx) => ({
+        version: `00${idx}`,
+        name: `step_${idx}`,
+        createsTables: [`s${idx}`],
+        modifiesTables: [],
+        async up(a) {
+          await new Promise((resolve) => setTimeout(resolve, 35));
+          const row = await a.fetchone(
+            `SELECT locked_at FROM ${MIGRATION_LOCK_TABLE} WHERE id = 1`
+          );
+          timestamps.push(String(row?.locked_at ?? ""));
+          await a.execute(`CREATE TABLE s${idx} (id TEXT PRIMARY KEY)`);
+        },
+        async down() {}
+      }));
+
+      const runnerA = new MigrationRunner(adapter, slowChain, {
+        lockStaleMs: 80
+      });
+      expect(await runnerA.migrate()).toEqual(["001", "002", "003", "004"]);
+      expect(new Set(timestamps).size).toBe(4);
+      // Total runtime (> 140ms) exceeded lockStaleMs (80ms) while every step renewed locked_at.
+      for (let i = 1; i < timestamps.length; i++) {
+        expect(new Date(timestamps[i]!).getTime()).toBeGreaterThan(
+          new Date(timestamps[i - 1]!).getTime()
+        );
+      }
+    } finally {
+      renewDb.close();
+    }
+
+    // 3. If another owner takes over the lock row between migrations, the next
+    //    migration verifies ownership inside its transaction BEFORE running up(),
+    //    aborts with LockError, and releaseLock() leaves the new owner intact.
+    const hijackDb = new DatabaseSync(":memory:");
+    try {
+      const adapter = new SQLiteMigrationAdapter(hijackDb);
+      let mig2Ran = false;
+      const origCommit = adapter.commit.bind(adapter);
+      let commitsAfterFirst = 0;
+      vi.spyOn(adapter, "commit").mockImplementation(async () => {
+        await origCommit();
+        commitsAfterFirst += 1;
+        // Commit #1 = createTrackingTables, #2 = acquireLock, #3 = migration 001.
+        if (commitsAfterFirst === 3) {
+          hijackDb
+            .prepare(
+              `UPDATE ${MIGRATION_LOCK_TABLE}
+               SET locked_at = ?, locked_by = 'ts-runner:9999:abcdef0123456789:other'
+               WHERE id = 1`
+            )
+            .run(new Date().toISOString());
+        }
+      });
+
+      const chain: MigrationDef[] = [
+        {
+          version: "001",
+          name: "first_ok",
+          createsTables: ["t1"],
+          modifiesTables: [],
+          async up(a) {
+            await a.execute("CREATE TABLE t1 (id TEXT PRIMARY KEY)");
+          },
+          async down() {}
+        },
+        {
+          version: "002",
+          name: "must_not_run_after_lock_loss",
+          createsTables: ["t2"],
+          modifiesTables: [],
+          async up(a) {
+            mig2Ran = true;
+            await a.execute("CREATE TABLE t2 (id TEXT PRIMARY KEY)");
+          },
+          async down() {}
         }
       ];
 
       const runner = new MigrationRunner(adapter, chain, {
-        lockOwnerPrefix: "migrate-lock"
+        lockOwnerPrefix: "helper-migrate-lock",
+        lockOwnerPid: 111
       });
-      expect(await runner.migrate()).toEqual(["001"]);
-      expect(seenLockOwner.startsWith("migrate-lock:")).toBe(true);
+      await expect(runner.migrate()).rejects.toThrow(LockError);
+      expect(mig2Ran).toBe(false);
+      expect(await adapter.tableExists("t1")).toBe(true);
+      expect(await adapter.tableExists("t2")).toBe(false);
+      expect(
+        hijackDb.prepare(`SELECT version FROM ${MIGRATION_TRACKING_TABLE}`).all()
+      ).toEqual([{ version: "001" }]);
 
-      // releaseLock must NOT clear another runner's lock row!
-      const lockRow = db
-        .prepare(`SELECT locked_at, locked_by FROM ${MIGRATION_LOCK_TABLE} WHERE id = 1`)
+      // releaseLock() MUST leave the new owner's lock intact!
+      const lockRow = hijackDb
+        .prepare(
+          `SELECT locked_at, locked_by FROM ${MIGRATION_LOCK_TABLE} WHERE id = 1`
+        )
         .get() as { locked_at: string | null; locked_by: string | null };
       expect(lockRow.locked_at).not.toBeNull();
-      expect(lockRow.locked_by).toBe("other-live-runner");
+      expect(lockRow.locked_by).toBe("ts-runner:9999:abcdef0123456789:other");
 
-      // A contending runner cannot steal an active non-stale lock.
+      // A contending runner cannot steal the active non-stale lock.
       const contender = new MigrationRunner(adapter, chain, {
         lockTimeoutMs: 60
       });
       await expect(contender.migrate()).rejects.toThrow(LockError);
     } finally {
-      db.close();
+      hijackDb.close();
+    }
+
+    // 4. Ownership loss before repairBaselinedAlterMigrations() also aborts
+    //    before running repair up() and preserves baselined=1 and the new lock owner.
+    const repairHijackDb = new DatabaseSync(":memory:");
+    try {
+      const adapter = new SQLiteMigrationAdapter(repairHijackDb);
+      let repairRan = false;
+      const chain: MigrationDef[] = [
+        {
+          version: "001",
+          name: "create_items",
+          createsTables: ["r_items"],
+          modifiesTables: [],
+          async up(a) {
+            await a.execute("CREATE TABLE IF NOT EXISTS r_items (id TEXT PRIMARY KEY)");
+          },
+          async down() {}
+        },
+        {
+          version: "002",
+          name: "alter_items",
+          createsTables: [],
+          modifiesTables: ["r_items"],
+          async up(a) {
+            repairRan = true;
+            await a.execute("ALTER TABLE r_items ADD COLUMN note TEXT");
+          },
+          async down() {}
+        }
+      ];
+      await new MigrationRunner(adapter, chain).migrate({ target: "001" });
+      await adapter.execute(
+        `INSERT INTO ${MIGRATION_TRACKING_TABLE}
+         (version, name, checksum, applied_at, execution_time_ms, baselined)
+         VALUES ('002', 'alter_items', 'legacy', '2026-01-01', 0, 1)`
+      );
+
+      const origCommit = adapter.commit.bind(adapter);
+      let committedLock = false;
+      vi.spyOn(adapter, "commit").mockImplementation(async () => {
+        await origCommit();
+        if (!committedLock) {
+          committedLock = true;
+          repairHijackDb
+            .prepare(
+              `UPDATE ${MIGRATION_LOCK_TABLE}
+               SET locked_at = ?, locked_by = 'ts-runner:8888:fedcba9876543210:other'
+               WHERE id = 1`
+            )
+            .run(new Date().toISOString());
+        }
+      });
+
+      await expect(new MigrationRunner(adapter, chain).migrate()).rejects.toThrow(
+        LockError
+      );
+      expect(repairRan).toBe(false);
+      expect(await adapter.columnExists("r_items", "note")).toBe(false);
+      expect(
+        repairHijackDb
+          .prepare(
+            `SELECT baselined FROM ${MIGRATION_TRACKING_TABLE} WHERE version = '002'`
+          )
+          .get()
+      ).toEqual({ baselined: 1 });
+      expect(
+        repairHijackDb
+          .prepare(`SELECT locked_by FROM ${MIGRATION_LOCK_TABLE} WHERE id = 1`)
+          .get()
+      ).toEqual({ locked_by: "ts-runner:8888:fedcba9876543210:other" });
+    } finally {
+      repairHijackDb.close();
     }
   });
 
@@ -1258,15 +1776,17 @@ describe("SQLite atomic migration transactions, idempotent rebuilds, and fast pa
     }
   });
 
-  it("recomputes checksums when a MigrationDef object is mutated and honors migrate({ validateChecksums: true }) (ASTRA-R3-OTH-9)", async () => {
+  it("snapshots migration implementations with their checksums on the same runner and honors dryRun validateChecksums (ASTRA-R3-OTH-9, ASTRA-R4-OTH-6)", async () => {
     const db = new DatabaseSync(":memory:");
     try {
+      let ranVersion = "";
       const mutableDef: MigrationDef = {
         version: "001",
         name: "mutable_mig",
         createsTables: ["m_items"],
         modifiesTables: [],
         async up(a) {
+          ranVersion = "v1";
           await a.execute("CREATE TABLE IF NOT EXISTS m_items (id TEXT PRIMARY KEY)");
         },
         async down(a) {
@@ -1275,27 +1795,58 @@ describe("SQLite atomic migration transactions, idempotent rebuilds, and fast pa
       };
 
       const adapter = new SQLiteMigrationAdapter(db);
-      await new MigrationRunner(adapter, [mutableDef]).migrate();
-      expect(
-        await new MigrationRunner(adapter, [mutableDef]).validateChecksums()
-      ).toEqual([]);
+      const sameRunner = new MigrationRunner(adapter, [mutableDef]);
 
-      // Mutate the same object instance in place.
+      // 1. Discover first, then mutate def.up BEFORE migrating on the SAME runner.
+      //    The previously returned Migration keeps its own consistent snapshot,
+      //    while sameRunner.migrate() snapshots the new up AND records its matching checksum.
+      const beforeMutation = sameRunner.discoverMigrations();
+      const oldChecksum = beforeMutation[0]!.checksum;
+
       mutableDef.up = async (a) => {
+        ranVersion = "v2";
         await a.execute(
           "CREATE TABLE IF NOT EXISTS m_items (id TEXT PRIMARY KEY, extra TEXT)"
         );
       };
 
-      const runnerAfterMutation = new MigrationRunner(adapter, [mutableDef]);
-      expect(await runnerAfterMutation.validateChecksums()).toEqual(["001"]);
+      // The already-returned snapshot never disagrees with its own up function.
+      expect(beforeMutation[0]!.checksum).toBe(oldChecksum);
+
+      expect(await sameRunner.migrate()).toEqual(["001"]);
+      expect(ranVersion).toBe("v2");
+      expect(await adapter.columnExists("m_items", "extra")).toBe(true);
+      expect(await sameRunner.validateChecksums()).toEqual([]);
+
+      const recorded = db
+        .prepare(
+          `SELECT checksum FROM ${MIGRATION_TRACKING_TABLE} WHERE version = '001'`
+        )
+        .get() as { checksum: string };
+      expect(recorded.checksum).not.toBe(oldChecksum);
+      expect(recorded.checksum).toBe(sameRunner.discoverMigrations()[0]!.checksum);
+
+      // 2. Mutate def.up AGAIN on the SAME runner after migration 001 is applied.
+      mutableDef.up = async (a) => {
+        ranVersion = "v3";
+        await a.execute(
+          "CREATE TABLE IF NOT EXISTS m_items (id TEXT PRIMARY KEY, extra TEXT, third TEXT)"
+        );
+      };
+
+      expect(await sameRunner.validateChecksums()).toEqual(["001"]);
 
       // Fast path (0 pending) MUST honor explicit validateChecksums: true.
       await expect(
-        runnerAfterMutation.migrate({ validateChecksums: true })
+        sameRunner.migrate({ validateChecksums: true })
       ).rejects.toThrow(ChecksumError);
 
-      // Slow path (pending migration present) MUST also honor validateChecksums: true.
+      // Dry-run path (0 pending) MUST ALSO honor explicit validateChecksums: true!
+      await expect(
+        sameRunner.migrate({ dryRun: true, validateChecksums: true })
+      ).rejects.toThrow(ChecksumError);
+
+      // Slow path & dry-run path (with pending migration) MUST BOTH honor validateChecksums: true.
       const withPending: MigrationDef[] = [
         mutableDef,
         {
@@ -1311,14 +1862,16 @@ describe("SQLite atomic migration transactions, idempotent rebuilds, and fast pa
           }
         }
       ];
+      const pendingRunner = new MigrationRunner(adapter, withPending);
       await expect(
-        new MigrationRunner(adapter, withPending).migrate({
-          validateChecksums: true
-        })
+        pendingRunner.migrate({ dryRun: true, validateChecksums: true })
+      ).rejects.toThrow(ChecksumError);
+      await expect(
+        pendingRunner.migrate({ validateChecksums: true })
       ).rejects.toThrow(ChecksumError);
       expect(await adapter.tableExists("m_other")).toBe(false);
 
-      // Mutating createsTables metadata on the same object also invalidates cached checksum.
+      // Mutating createsTables metadata on the same runner also invalidates cached snapshot.
       const mutableMeta: MigrationDef = {
         version: "001",
         name: "meta_mig",
@@ -1334,11 +1887,13 @@ describe("SQLite atomic migration transactions, idempotent rebuilds, and fast pa
       const metaDb = new DatabaseSync(":memory:");
       try {
         const metaAdapter = new SQLiteMigrationAdapter(metaDb);
-        await new MigrationRunner(metaAdapter, [mutableMeta]).migrate();
+        const metaRunner = new MigrationRunner(metaAdapter, [mutableMeta]);
+        await metaRunner.migrate();
         mutableMeta.createsTables.push("extra_t");
-        expect(
-          await new MigrationRunner(metaAdapter, [mutableMeta]).validateChecksums()
-        ).toEqual(["001"]);
+        expect(await metaRunner.validateChecksums()).toEqual(["001"]);
+        await expect(
+          metaRunner.migrate({ dryRun: true, validateChecksums: true })
+        ).rejects.toThrow(ChecksumError);
       } finally {
         metaDb.close();
       }

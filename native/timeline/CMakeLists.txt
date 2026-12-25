@@ -112,8 +112,8 @@ if(NT_TIMELINE_DOCUMENT_SERVICE_ONLY)
     target_link_libraries(timeline_core PUBLIC nodetool_document_service_client nodetool_timeline_scene immer Qt6::Core Qt6::Network nodetool_script_authoring)
     target_compile_options(timeline_core PRIVATE ${NT_WARNINGS})
     include(src/documentservice/Registrars.cmake)
-    qt_add_executable(timeline-document-service ${NT_DOCUMENT_REGISTRARS}
-        src/documentservice/main.cpp src/documentservice/ApplyDelta.cpp src/documentservice/Session.h src/documentservice/Delta.h
+    add_library(timeline_document_service_objs OBJECT ${NT_DOCUMENT_REGISTRARS}
+        src/documentservice/ApplyDelta.cpp src/documentservice/Session.h src/documentservice/Delta.h
         src/documentservice/Storyboard.h ../storyboard/src/StoryDrafts.cpp
         ../timeline-player/src/audio/effects/fable/FableDsp.cpp
         ../timeline-player/src/audio/effects/fable/FableParametricEq.cpp
@@ -121,11 +121,25 @@ if(NT_TIMELINE_DOCUMENT_SERVICE_ONLY)
         ../timeline-player/src/audio/effects/fable/FableDynamicsEffects.cpp
         ../timeline-player/src/audio/effects/fable/FableColorTime.cpp
         ../timeline-player/src/audio/effects/fable/FableColorTimeEffects.cpp)
+    target_include_directories(timeline_document_service_objs PRIVATE ../storyboard/src)
+    target_compile_options(timeline_document_service_objs PRIVATE ${NT_WARNINGS})
+    target_link_libraries(timeline_document_service_objs PRIVATE timeline_core Qt6::Network)
+    qt_add_executable(timeline-document-service
+        src/documentservice/main.cpp src/documentservice/Checkpoint.h
+        $<TARGET_OBJECTS:timeline_document_service_objs>)
     target_include_directories(timeline-document-service PRIVATE ../storyboard/src)
     set_target_properties(timeline-document-service PROPERTIES MACOSX_BUNDLE FALSE WIN32_EXECUTABLE FALSE)
     target_compile_options(timeline-document-service PRIVATE ${NT_WARNINGS})
     target_link_libraries(timeline-document-service PRIVATE timeline_core Qt6::Network)
     if(BUILD_TESTING)
+        qt_add_executable(timeline-document-service-test
+            src/documentservice/main.cpp src/documentservice/Checkpoint.h
+            $<TARGET_OBJECTS:timeline_document_service_objs>)
+        target_include_directories(timeline-document-service-test PRIVATE ../storyboard/src)
+        set_target_properties(timeline-document-service-test PROPERTIES MACOSX_BUNDLE FALSE WIN32_EXECUTABLE FALSE)
+        target_compile_definitions(timeline-document-service-test PRIVATE NODETOOL_DOCSERVICE_TEST_HOOKS=1)
+        target_compile_options(timeline-document-service-test PRIVATE ${NT_WARNINGS})
+        target_link_libraries(timeline-document-service-test PRIVATE timeline_core Qt6::Network)
         find_package(Python3 REQUIRED COMPONENTS Interpreter)
         add_test(NAME tst_timeline_document_service COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/document_service.py $<TARGET_FILE:timeline-document-service>)
@@ -149,7 +163,9 @@ if(NT_TIMELINE_DOCUMENT_SERVICE_ONLY)
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/document_script.py $<TARGET_FILE:timeline-document-service>)
         set_tests_properties(tst_document_script PROPERTIES TIMEOUT 30)
         add_test(NAME tst_document_persistence COMMAND ${Python3_EXECUTABLE}
-            ${CMAKE_CURRENT_SOURCE_DIR}/tests/document_persistence.py $<TARGET_FILE:timeline-document-service>)
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/document_persistence.py
+            $<TARGET_FILE:timeline-document-service>
+            $<TARGET_FILE:timeline-document-service-test>)
         set_tests_properties(tst_document_persistence PROPERTIES TIMEOUT 30)
     endif()
     return()
@@ -648,14 +664,28 @@ target_link_libraries(timeline-ops PRIVATE timeline_edit_core)
 option(NT_TIMELINE_DOCUMENT_SERVICE "Build the experimental in-memory timeline service" OFF)
 if(NT_TIMELINE_DOCUMENT_SERVICE)
     include(src/documentservice/Registrars.cmake)
-    qt_add_executable(timeline-document-service ${NT_DOCUMENT_REGISTRARS}
-        src/documentservice/main.cpp src/documentservice/ApplyDelta.cpp src/documentservice/Session.h src/documentservice/Delta.h
+    add_library(timeline_document_service_objs OBJECT ${NT_DOCUMENT_REGISTRARS}
+        src/documentservice/ApplyDelta.cpp src/documentservice/Session.h src/documentservice/Delta.h
         src/documentservice/Storyboard.h ../storyboard/src/StoryDrafts.cpp)
+    target_include_directories(timeline_document_service_objs PRIVATE ../storyboard/src)
+    target_compile_options(timeline_document_service_objs PRIVATE ${NT_WARNINGS})
+    target_link_libraries(timeline_document_service_objs PRIVATE timeline_core nodetool_timeline_audio Qt6::Network)
+    qt_add_executable(timeline-document-service
+        src/documentservice/main.cpp src/documentservice/Checkpoint.h
+        $<TARGET_OBJECTS:timeline_document_service_objs>)
     target_include_directories(timeline-document-service PRIVATE ../storyboard/src)
     set_target_properties(timeline-document-service PROPERTIES MACOSX_BUNDLE FALSE WIN32_EXECUTABLE FALSE)
     target_compile_options(timeline-document-service PRIVATE ${NT_WARNINGS})
     target_link_libraries(timeline-document-service PRIVATE timeline_core nodetool_timeline_audio Qt6::Network)
     if(BUILD_TESTING)
+        qt_add_executable(timeline-document-service-test
+            src/documentservice/main.cpp src/documentservice/Checkpoint.h
+            $<TARGET_OBJECTS:timeline_document_service_objs>)
+        target_include_directories(timeline-document-service-test PRIVATE ../storyboard/src)
+        set_target_properties(timeline-document-service-test PROPERTIES MACOSX_BUNDLE FALSE WIN32_EXECUTABLE FALSE)
+        target_compile_definitions(timeline-document-service-test PRIVATE NODETOOL_DOCSERVICE_TEST_HOOKS=1)
+        target_compile_options(timeline-document-service-test PRIVATE ${NT_WARNINGS})
+        target_link_libraries(timeline-document-service-test PRIVATE timeline_core nodetool_timeline_audio Qt6::Network)
         find_package(Python3 REQUIRED COMPONENTS Interpreter)
         add_test(NAME tst_timeline_document_service COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/document_service.py $<TARGET_FILE:timeline-document-service>)
@@ -679,7 +709,9 @@ if(NT_TIMELINE_DOCUMENT_SERVICE)
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/document_script.py $<TARGET_FILE:timeline-document-service>)
         set_tests_properties(tst_document_script PROPERTIES TIMEOUT 30)
         add_test(NAME tst_document_persistence COMMAND ${Python3_EXECUTABLE}
-            ${CMAKE_CURRENT_SOURCE_DIR}/tests/document_persistence.py $<TARGET_FILE:timeline-document-service>)
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/document_persistence.py
+            $<TARGET_FILE:timeline-document-service>
+            $<TARGET_FILE:timeline-document-service-test>)
         set_tests_properties(tst_document_persistence PROPERTIES TIMEOUT 30)
     endif()
 endif()
