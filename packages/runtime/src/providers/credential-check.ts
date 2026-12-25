@@ -236,6 +236,13 @@ const PROBES: Record<string, CredentialProbe> = {
     url: () => "https://gikyapi.com/v1/balance",
     headers: (v) => ({ Authorization: `Bearer ${v}` })
   },
+  // GET /api/v1/credits reads the balance and needs a valid key
+  // (https://pixeldojo.ai/llm.txt).
+  PIXELDOJO_API_KEY: {
+    label: "PixelDojo",
+    url: () => "https://pixeldojo.ai/api/v1/credits",
+    headers: (v) => ({ Authorization: `Bearer ${v}` })
+  },
   BYTEPLUS_ARK_API_KEY: {
     label: "BytePlus",
     url: (_v, settings) => `${resolveBytePlusBaseURL(settings.BYTEPLUS_ARK_BASE_URL)}/models`,

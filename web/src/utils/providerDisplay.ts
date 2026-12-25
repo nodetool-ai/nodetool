@@ -114,6 +114,7 @@ const PROVIDER_ALIAS_NAMES: Record<string, string> = {
   xai: "xAI",
   bfl: "Black Forest Labs",
   giky: "Giky",
+  pixeldojo: "PixelDojo",
   kie: "Kie.ai",
   deepseek: "DeepSeek",
   together: "Together AI",
