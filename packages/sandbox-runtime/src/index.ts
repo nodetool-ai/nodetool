@@ -55,6 +55,24 @@ function nativeBytes(value: unknown): Uint8Array {
   throw new Error("Expected binary bytes");
 }
 
+function safeStringify(value: unknown): string {
+  if (typeof value === "bigint") {
+    return value.toString();
+  }
+  if (typeof value === "symbol") {
+    return String(value);
+  }
+  try {
+    return (
+      JSON.stringify(value, (_key, entry: unknown) =>
+        typeof entry === "bigint" ? entry.toString() : entry
+      ) ?? "null"
+    );
+  } catch {
+    return String(value);
+  }
+}
+
 /** Execute on the canonical isolated QuickJS worker, with explicitly supplied bridges. */
 export async function runInSandbox(
   options: SandboxOptions
@@ -84,8 +102,8 @@ export async function runInSandbox(
     if (typeof name !== "string" || !name) {
       throw new Error("Output names must be nonempty strings");
     }
-    const serialized = JSON.stringify(value);
-    outputBytes += Buffer.byteLength(serialized ?? "null");
+    const serialized = safeStringify(value);
+    outputBytes += Buffer.byteLength(serialized);
     if (outputBytes > limits.maxOutputSize) {
       throw new Error("Sandbox output size limit exceeded");
     }
@@ -109,7 +127,7 @@ export async function runInSandbox(
         }
         const text = args
           .map((value) =>
-            typeof value === "string" ? value : JSON.stringify(value)
+            typeof value === "string" ? value : safeStringify(value)
           )
           .join(" ")
           .slice(0, 4000);
@@ -322,9 +340,17 @@ export async function runInSandbox(
     }
   };
   const globals: Record<string, unknown> = {};
+  const dispatch: Record<string, unknown> = { ...bridges };
   for (const [name, value] of Object.entries(options.globals ?? {})) {
-    if (!Object.hasOwn(bridges, name) && /^[A-Za-z_$][\w$]*$/.test(name)) {
+    if (
+      name !== "__proto__" &&
+      !Object.hasOwn(bridges, name) &&
+      /^[A-Za-z_$][\w$]*$/.test(name)
+    ) {
       globals[name] = value;
+      if (typeof value === "function") {
+        dispatch[name] = value;
+      }
     }
   }
   const message = await runInWorker({
@@ -340,7 +366,7 @@ export async function runInSandbox(
       bridgeShape: deriveBridgeShape({ bridges, dispatchers: [], globals }),
       modules: options.modules
     },
-    dispatch: bridges,
+    dispatch,
     signal: options.signal,
     onLog: () => {},
     onProgress: () => {}
@@ -348,18 +374,46 @@ export async function runInSandbox(
   if (!message) {
     return { success: false, error: "QuickJS worker is unavailable", logs };
   }
-  for (const [name, value] of Object.entries(message.syncedGlobals ?? {})) {
-    const target = options.globals?.[name];
-    if (
-      target &&
-      typeof target === "object" &&
-      value &&
-      typeof value === "object"
-    ) {
-      for (const key of Object.keys(target)) {
-        Reflect.deleteProperty(target, key);
+  if (message.syncedGlobals && options.globals) {
+    for (const [name, value] of Object.entries(message.syncedGlobals)) {
+      if (
+        name === "__proto__" ||
+        !Object.hasOwn(globals, name) ||
+        !Object.hasOwn(options.globals, name)
+      ) {
+        continue;
       }
-      Object.assign(target, value);
+      const target = options.globals[name];
+      if (
+        target &&
+        typeof target === "object" &&
+        value &&
+        typeof value === "object"
+      ) {
+        if (Array.isArray(target)) {
+          target.length = 0;
+          if (Array.isArray(value)) {
+            for (let i = 0; i < value.length; i++) {
+              target[i] = value[i];
+            }
+          }
+        } else {
+          for (const key of Object.keys(target)) {
+            Reflect.deleteProperty(target, key);
+          }
+          for (const [key, entry] of Object.entries(value)) {
+            if (key === "__proto__") {
+              continue;
+            }
+            Object.defineProperty(target, key, {
+              value: entry,
+              writable: true,
+              enumerable: true,
+              configurable: true
+            });
+          }
+        }
+      }
     }
   }
   if (options.signal?.aborted || message.failure === "cancelled") {
@@ -372,10 +426,7 @@ export async function runInSandbox(
       logs
     };
   }
-  if (
-    Buffer.byteLength(JSON.stringify(message.data) ?? "null") >
-    limits.maxOutputSize
-  ) {
+  if (Buffer.byteLength(safeStringify(message.data)) > limits.maxOutputSize) {
     return {
       success: false,
       error: "Sandbox output size limit exceeded",
