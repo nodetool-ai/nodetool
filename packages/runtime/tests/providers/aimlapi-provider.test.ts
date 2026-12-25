@@ -291,9 +291,9 @@ describe("AimlapiProvider", () => {
     const servers: Server[] = [];
     afterEach(async () => {
       await Promise.all(
-        servers.splice(0).map(
-          (s) => new Promise<void>((resolve) => s.close(() => resolve()))
-        )
+        servers
+          .splice(0)
+          .map((s) => new Promise<void>((resolve) => s.close(() => resolve())))
       );
     });
 
