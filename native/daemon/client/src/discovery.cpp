@@ -273,11 +273,15 @@ Result<fs::path> daemonBinary(const ConnectOptions& options) {
         return Error{Errc::NotFound, "the nodetool-daemon executable was not found", "daemon_path"};
     }
     const fs::path beside = self.parent_path() / transport::kDaemonExecutableName;
-    if (auto valid = validateDaemonSuccessor(beside)) return valid;
+    if (isRegularFile(beside)) {
+        return validateDaemonSuccessor(beside);
+    }
 #if defined(__APPLE__)
     // <App>.app/Contents/MacOS/<exe> -> <App>.app/Contents/Helpers/nodetool-daemon
     const fs::path helper = self.parent_path().parent_path() / "Helpers" / transport::kDaemonExecutableName;
-    if (auto valid = validateDaemonSuccessor(helper)) return valid;
+    if (isRegularFile(helper)) {
+        return validateDaemonSuccessor(helper);
+    }
 #endif
     return Error{Errc::NotFound, "the nodetool-daemon executable was not found", "daemon_path"};
 }
@@ -506,6 +510,8 @@ Result<Connected> discover(const DiscoveryInput& input) {
     auto deadline = Clock::now() + input.options.startTimeout;
     int launches = 0;
     int retireAttempts = 0;
+    std::string retiredDaemonVersion;
+    bool relaunchedAfterRetire = false;
     std::string lastWinner;
     Error last{Errc::Offline, "no NodeTool daemon serves " + wire::pathUtf8(input.endpoint.database), "no_daemon", true};
     const bool allowStart = input.options.startOnDemand && !input.connectOnly;
@@ -517,11 +523,17 @@ Result<Connected> discover(const DiscoveryInput& input) {
         pendingOutcome.reset();
         if (attempt.connected) {
             Connected session = std::move(*attempt.connected);
-            const bool newerShipped = allowStart && !shippedVersion.empty() &&
+            // OPUS-9: After retiring once and launching our own resolved binary, do not
+            // retire again if the newly connected daemon's version did not increase.
+            const bool versionStalledAfterRelaunch =
+                relaunchedAfterRetire && !retiredDaemonVersion.empty() &&
+                !isVersionNewer(session.welcome.daemon.version, retiredDaemonVersion);
+            const bool newerShipped = !versionStalledAfterRelaunch && allowStart && !shippedVersion.empty() &&
                                       isVersionNewer(shippedVersion, session.welcome.daemon.version) &&
                                       daemonBinary(input.options).has_value();
             if (newerShipped && retireAttempts < kMaxRetireAttempts) {
                 ++retireAttempts;
+                const std::string previousVersion = session.welcome.daemon.version;
                 const auto drainStart = Clock::now();
                 const auto bounds = wire::FrameBounds::afterWelcome(session.welcome.limits.maxPayloadBytes);
                 const RetireOutcome retired = waitRetire(session.fd, session.decoder, shippedVersion, bounds, input.stop);
@@ -531,6 +543,9 @@ Result<Connected> discover(const DiscoveryInput& input) {
                 if (retired.status == RetireStatus::Rejected) {
                     // Running daemon refused retirement; re-handshake on next loop or use it once attempts cap.
                     retireAttempts = kMaxRetireAttempts;
+                } else if (retired.status == RetireStatus::Retired) {
+                    retiredDaemonVersion = previousVersion;
+                    relaunchedAfterRetire = false;
                 }
                 continue;
             }
@@ -538,10 +553,13 @@ Result<Connected> discover(const DiscoveryInput& input) {
         }
         const Error& failure = attempt.error;
         if (attempt.incompatible) {
+            const bool versionStalledAfterRelaunch =
+                relaunchedAfterRetire && !retiredDaemonVersion.empty() &&
+                !isVersionNewer(attempt.daemonVersion, retiredDaemonVersion);
             const bool runningKnownOlder =
                 !attempt.daemonVersion.empty() && isVersionNewer(shippedVersion, attempt.daemonVersion);
-            const bool canRetire =
-                allowStart && !shippedVersion.empty() && runningKnownOlder && daemonBinary(input.options).has_value();
+            const bool canRetire = !versionStalledAfterRelaunch && allowStart && !shippedVersion.empty() &&
+                                   runningKnownOlder && daemonBinary(input.options).has_value();
             if (!canRetire || retireAttempts >= kMaxRetireAttempts) {
                 return failure;
             }
@@ -551,6 +569,10 @@ Result<Connected> discover(const DiscoveryInput& input) {
             deadline += Clock::now() - drainStart;
             if (retired.status == RetireStatus::Cancelled) return cancelled();
             if (retired.status == RetireStatus::Rejected) return retired.error;
+            if (retired.status == RetireStatus::Retired || retired.status == RetireStatus::NotFound) {
+                retiredDaemonVersion = attempt.daemonVersion;
+                relaunchedAfterRetire = false;
+            }
             continue;
         }
         // Nothing listens, or EOF before welcome: start a daemon. Anything else is the answer.
@@ -579,7 +601,10 @@ Result<Connected> discover(const DiscoveryInput& input) {
         const std::string kind = text(result, "result");
         // The statistic counts the launches that could have become the daemon.
         if (!(kind == "lost_race" && result.value("draining", false))) input.launches.fetch_add(1);
-        if (kind == "serving") continue;
+        if (kind == "serving") {
+            if (retireAttempts > 0) relaunchedAfterRetire = true;
+            continue;
+        }
         if (kind == "lost_race") {
             const bool draining = result.value("draining", false);
             if (!draining) {

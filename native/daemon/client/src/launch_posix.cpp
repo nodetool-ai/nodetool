@@ -136,6 +136,7 @@ constexpr auto kAllowedDaemonEnvVars = std::to_array<std::string_view>({
     "STORAGE_PATH",
     "NODETOOL_DISABLE_TRIGGERS",
     "NODETOOL_LOG_LEVEL",
+    "ELECTRON_RUN_AS_NODE",
     // Validated absolute runtime path overrides (checked by kAbsolutePathDaemonEnvVars)
     "NODETOOL_SCHEDULER_PATH",
     "NODETOOL_GRAPH_RUNNER_PATH",
