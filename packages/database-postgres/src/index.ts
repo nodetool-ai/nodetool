@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import postgres from "postgres";
-import { and, eq, getTableColumns, like, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, isNotNull, isNull, like, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { getTableConfig, pgTable, pgSchema, text, type PgDatabase, type PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { postgresAssets, postgresJobs, postgresSecrets, postgresWorkflows, resolveResourceId, SQLITE_CORE_BASELINE_SQL, JOB_TRACE_MARKER_DDL, ASSET_FAVORITE_DDL, ASSET_WORKSPACE_PATH_DDL, ASSET_CONTENT_HASH_DDL, WORKFLOW_FILE_PATH_DDL, WORKFLOW_FILE_HASH_DDL, WORKFLOW_FILE_ERROR_DDL, WORKFLOW_LAST_WRITER_DDL, WORKFLOW_SCHEMA_VERSION_DDL, type Repository, type ResourceDocument, type ResourceKind } from "@nodetool-ai/models-core";
@@ -35,7 +35,26 @@ async function migrate<T extends PgQueryResultHKT>(database: PgDatabase<T>): Pro
       }
       for (const statement of statements.filter(value => value.startsWith("CREATE INDEX") || value.startsWith("CREATE UNIQUE INDEX"))) { await db.execute(sql.raw(statement)); }
       await db.execute(sql`UPDATE nodetool_assets SET updated_at = created_at WHERE updated_at IS NULL`);
-      await db.execute(sql`UPDATE nodetool_assets SET sketch_document_id = metadata::json->>'sketchDocumentId' WHERE sketch_document_id IS NULL AND metadata IS NOT NULL AND metadata::json->>'sketchDocumentId' IS NOT NULL`);
+      const assetRows = await db
+        .select({ id: postgresAssets.id, metadata: sql<string>`${postgresAssets.metadata}` })
+        .from(postgresAssets)
+        .where(and(isNull(postgresAssets.sketch_document_id), isNotNull(postgresAssets.metadata)));
+      for (const row of assetRows) {
+        let parsed: unknown = row.metadata;
+        if (typeof parsed === "string") {
+          try {
+            parsed = JSON.parse(parsed);
+          } catch {
+            // Skip historical rows whose metadata text is empty or not valid JSON.
+            continue;
+          }
+        }
+        if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) { continue; }
+        const sketchDocumentId = (parsed as Record<string, unknown>).sketchDocumentId;
+        if (typeof sketchDocumentId === "string") {
+          await db.update(postgresAssets).set({ sketch_document_id: sketchDocumentId }).where(eq(postgresAssets.id, row.id));
+        }
+      }
       await db.insert(tracking).values({ version: "20261001_000000", applied_at: new Date().toISOString() });
     }
     for (const [version, table, column, declaration] of [
@@ -76,38 +95,97 @@ export async function createPostgresRepositoryFromDatabase<T extends PgQueryResu
     const table = tables[kind];
     return db.select().from(table).where(eq(table.user_id, userId));
   }
-  async function get(kind: ResourceKind, userId: string, id: string): Promise<ResourceDocument | null> {
+  async function getFrom(
+    executor: PgDatabase<T>,
+    kind: ResourceKind,
+    userId: string,
+    id: string,
+    forUpdate = false
+  ): Promise<ResourceDocument | null> {
     const table = tables[kind];
-    if (/^[0-9a-f]{12}$/.test(id)) {
-      const matches = await db.select().from(table).where(and(eq(table.user_id, userId), like(table.id, `${id}%`))).limit(2);
-      return resolveResourceId(matches, id);
+    const exactQuery = executor.select().from(table).where(and(eq(table.user_id, userId), eq(table.id, id))).limit(1);
+    const exact = await (forUpdate ? exactQuery.for("update") : exactQuery);
+    if (exact[0]) {
+      return exact[0];
     }
-    const records = await db.select().from(table).where(and(eq(table.user_id, userId), eq(table.id, id))).limit(1);
-    return records[0] ?? null;
+    if (!/^[0-9a-f]{12}$/.test(id)) {
+      return null;
+    }
+    const prefixQuery = executor
+      .select()
+      .from(table)
+      .where(and(eq(table.user_id, userId), like(table.id, `${id}%`), sql`${table.id} ~ '^[0-9a-f]{32}$'`))
+      .limit(2);
+    const matches = await (forUpdate ? prefixQuery.for("update") : prefixQuery);
+    return resolveResourceId(matches, id);
+  }
+  async function get(kind: ResourceKind, userId: string, id: string): Promise<ResourceDocument | null> {
+    return getFrom(db, kind, userId, id);
   }
   return {
     get, list, close,
     async put(kind, userId, document) {
       if (!userId) { throw new Error("A resource owner is required"); }
-      const existing = document.id ? await get(kind, userId, document.id) : null;
-      const id = existing?.id ?? document.id ?? randomBytes(16).toString("hex");
-      const data: ResourceDocument = { ...existing, ...document, id, user_id: userId, created_at: existing?.created_at ?? new Date().toISOString(), updated_at: new Date().toISOString() };
-      const table = tables[kind];
-      const values = Object.entries(getTableColumns(table)).filter(([key]) => key in data).map(([key, column]) => ({ name: column.name, value: data[key] == null ? null : column.mapToDriverValue(data[key]) }));
-      const names = sql.join(values.map(({ name }) => sql.identifier(name)), sql`, `);
-      const parameters = sql.join(values.map(({ value }) => sql`${value}`), sql`, `);
-      const updates = sql.join(values.filter(({ name }) => name !== "id" && name !== "created_at").map(({ name }) => sql`${sql.identifier(name)} = excluded.${sql.identifier(name)}`), sql`, `);
-      await db.execute(sql`INSERT INTO ${sql.identifier(getTableConfig(table).name)} (${names}) VALUES (${parameters}) ON CONFLICT(id) DO UPDATE SET ${updates} WHERE ${sql.identifier(getTableConfig(table).name)}.user_id = ${userId}`);
-      const saved = await get(kind, userId, id);
-      if (!saved) { throw new Error("Resource ID is already owned by another user"); }
-      return saved;
+      return db.transaction(async tx => {
+        const existing = document.id ? await getFrom(tx, kind, userId, document.id, true) : null;
+        const id = existing?.id ?? (document.id || randomBytes(16).toString("hex"));
+        const now = new Date().toISOString();
+        const definedDocument: Record<string, unknown> = {};
+        for (const [key, value] of Object.entries(document)) {
+          if (value !== undefined) {
+            definedDocument[key] = value;
+          }
+        }
+        const data: ResourceDocument = {
+          ...existing,
+          ...definedDocument,
+          id,
+          user_id: userId,
+          created_at: existing?.created_at ?? now,
+          updated_at: now
+        };
+        const table = tables[kind];
+        const values = Object.entries(getTableColumns(table))
+          .filter(([key]) => data[key] !== undefined)
+          .map(([key, column]) => ({
+            name: column.name,
+            value: data[key] === null ? null : column.mapToDriverValue(data[key])
+          }));
+        const tableName = getTableConfig(table).name;
+        const names = sql.join(values.map(({ name }) => sql.identifier(name)), sql`, `);
+        const parameters = sql.join(values.map(({ value }) => sql`${value}`), sql`, `);
+        const updates = sql.join(
+          values
+            .filter(({ name }) => name !== "id" && name !== "created_at")
+            .map(({ name }) => sql`${sql.identifier(name)} = excluded.${sql.identifier(name)}`),
+          sql`, `
+        );
+        await tx.execute(
+          sql`INSERT INTO ${sql.identifier(tableName)} (${names}) VALUES (${parameters}) ON CONFLICT(id) DO UPDATE SET ${updates} WHERE ${sql.identifier(tableName)}.user_id = ${userId}`
+        );
+        const saved = await tx.select().from(table).where(and(eq(table.user_id, userId), eq(table.id, id))).limit(1);
+        if (!saved[0]) { throw new Error("Resource ID is already owned by another user"); }
+        return saved[0];
+      });
     },
     async delete(kind, userId, id) {
-      const existing = await get(kind, userId, id);
-      if (!existing) { return false; }
       const table = tables[kind];
-      await db.delete(table).where(and(eq(table.id, existing.id), eq(table.user_id, userId)));
-      return true;
+      if (!/^[0-9a-f]{12}$/.test(id)) {
+        const deleted = await db
+          .delete(table)
+          .where(and(eq(table.id, id), eq(table.user_id, userId)))
+          .returning({ id: table.id });
+        return deleted.length > 0;
+      }
+      return db.transaction(async tx => {
+        const existing = await getFrom(tx, kind, userId, id, true);
+        if (!existing) { return false; }
+        const deleted = await tx
+          .delete(table)
+          .where(and(eq(table.id, existing.id), eq(table.user_id, userId)))
+          .returning({ id: table.id });
+        return deleted.length > 0;
+      });
     }
   };
 }
