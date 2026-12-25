@@ -660,7 +660,7 @@ export function createDaemonRepository(
 
   async function getGenericRow(kind: NonSecretResourceKind, id: string): Promise<ResourceDocument | null> {
     const daemonKind = DAEMON_ROW_KINDS[kind];
-    const params: Record<string, unknown> = {
+    const params = {
       kind: daemonKind,
       id,
       columns: Object.values(getTableColumns(sqlTables[kind])).map((c) => c.name)
