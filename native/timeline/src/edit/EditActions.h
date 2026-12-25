@@ -21,7 +21,9 @@
 #include <QHash>
 #include <QStringList>
 
+#include <atomic>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <vector>
 
@@ -33,6 +35,9 @@ struct TrackInfo {
     bool locked = false;
 };
 
+// Thread affinity: safe for concurrent const reads (indexOf synchronizes lazy
+// index construction with LazyIndex::mutex + atomic fastPtr); mutations require
+// exclusive ownership on the caller's thread.
 struct EditDoc {
     double bpm = 120;
     double gridOffsetMs = 0;
@@ -41,12 +46,44 @@ struct EditDoc {
     std::vector<TrackInfo> tracks;
     // Clips that own a media track (`mediaTracks[].clipId`).
     IdSet clipsWithMediaTracks;
-    // Clip id to its index in `clips`, built on first use. A caller can set
-    // one it already has. A stale entry (edited `clips`) falls back to a scan.
-    // native-rules #1: shared_ptr without a comment on why unique ownership is impossible
-    mutable std::shared_ptr<const QHash<QString, int>> idIndex;
+    // Optional caller-supplied immutable clip-id index shared with a persistent
+    // controller cache (ClipGestureController::m_editIndex) to avoid copying the
+    // hash table per drag step; unique ownership is impossible because the
+    // controller retains the same immutable map across multiple EditDoc snapshots.
+    // A stale entry (edited `clips`) falls back to a scan.
+    std::shared_ptr<const QHash<QString, int>> idIndex;
 
     int indexOf(const QString& id) const;
+
+private:
+    // Thread-safe per-instance lazy index cache used when `idIndex` is null.
+    // Copies and moves start empty so instances never share mutable cache state.
+    struct LazyIndex {
+        LazyIndex() = default;
+        ~LazyIndex() = default;
+        LazyIndex(const LazyIndex&) {}
+        LazyIndex& operator=(const LazyIndex& other) {
+            if (this != &other) { reset(); }
+            return *this;
+        }
+        LazyIndex(LazyIndex&&) noexcept {}
+        LazyIndex& operator=(LazyIndex&& other) {
+            if (this != &other) { reset(); }
+            return *this;
+        }
+
+        void reset() {
+            std::scoped_lock lock(mutex);
+            fastPtr.store(nullptr, std::memory_order_relaxed);
+            map.reset();
+        }
+
+        mutable std::atomic<const QHash<QString, int>*> fastPtr{nullptr};
+        mutable std::mutex mutex;
+        mutable std::unique_ptr<QHash<QString, int>> map; // guarded by mutex
+    };
+
+    LazyIndex m_lazyIndex;
 };
 
 // TimelineStore.ts helpers.

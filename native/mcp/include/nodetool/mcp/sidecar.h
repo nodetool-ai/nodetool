@@ -3,9 +3,11 @@
 #include "nodetool/mcp/relay.h"
 
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <thread>
 
 namespace nodetool::mcp {
 
@@ -18,7 +20,7 @@ bool isSidecarProviderTool(std::string_view name) noexcept;
 // (when absolute) or ~/.local/share/nodetool on POSIX, %APPDATA%\nodetool on Windows.
 std::filesystem::path defaultDataDir();
 
-// Configuration for SidecarTools. Empty fields resolve from environment
+// Configuration for SidecarTools. Value. Empty fields resolve from environment
 // variables and standard paths beside the relay executable.
 struct SidecarConfig {
     std::filesystem::path dataDir;
@@ -29,6 +31,9 @@ struct SidecarConfig {
     // Optional pre-running endpoint (e.g. tests): skips child process launch.
     std::string endpointUrl;
     std::string token;
+    // Optional thread factory for ProcessReaper (e.g. tests injecting startup
+    // failures without global state). Empty: spawns a regular std::thread.
+    std::function<std::thread(std::function<void()>)> reaperThreadFactory;
 };
 
 // Serves the five provider tools through the local provider sidecar when no app

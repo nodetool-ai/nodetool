@@ -1,11 +1,18 @@
 #include "nodetool/account/storage.h"
 
 #include "nodetool/account/crypto.h"
+#include "nodetool/account/project_lock.h"
 
+#include <algorithm>
 #include <array>
+#include <cctype>
+#include <cerrno>
+#include <condition_variable>
 #include <cstdio>
 #include <fstream>
-#include <sstream>
+#include <functional>
+#include <mutex>
+#include <optional>
 #include <system_error>
 #include <thread>
 
@@ -37,6 +44,138 @@ std::string shortHash(std::string_view value) {
 }
 
 constexpr std::array<char, 3> kMagic = {'N', 'T', 'G'};
+constexpr std::chrono::microseconds kLockBackoffMin{100};
+constexpr std::chrono::microseconds kLockBackoffMax{5000};
+constexpr std::chrono::seconds kStaleTempFileAge{60};
+
+uint64_t nextRandom(uint64_t& state) {
+  state += 0x9e3779b97f4a7c15ull;
+  uint64_t z = state;
+  z = (z ^ (z >> 30U)) * 0xbf58476d1ce4e5b9ull;
+  z = (z ^ (z >> 27U)) * 0x94d049bb133111ebull;
+  return z ^ (z >> 31U);
+}
+
+std::chrono::microseconds jitteredBackoff(std::chrono::microseconds base, uint64_t& rng) {
+  const int64_t half = std::max<int64_t>(1, base.count() / 2);
+  const int64_t span = std::max<int64_t>(1, base.count() - half + 1);
+  return std::chrono::microseconds(half + static_cast<int64_t>(nextRandom(rng) % static_cast<uint64_t>(span)));
+}
+
+// Stack-only waiter that turns a std::stop_token into an immediate CV wakeup
+// when AccountLock::acquire() backs off under contention.
+//
+// Thread affinity: one thread owns the object and calls waitFor(). The stop
+// callback may run on any thread that triggers the stop source. `mutex_`
+// guards `stopped_`.
+class StopWaiter {
+public:
+  explicit StopWaiter(std::stop_token stop)
+      : callback_(std::move(stop), [this] {
+          {
+            const std::lock_guard lock(mutex_);
+            stopped_ = true;
+          }
+          cv_.notify_one();
+        }) {}
+  StopWaiter(const StopWaiter&) = delete;
+  StopWaiter& operator=(const StopWaiter&) = delete;
+  StopWaiter(StopWaiter&&) = delete;
+  StopWaiter& operator=(StopWaiter&&) = delete;
+  ~StopWaiter() = default;
+
+  bool waitFor(std::chrono::microseconds duration) {
+    std::unique_lock lock(mutex_);
+    return cv_.wait_for(lock, duration, [this] { return stopped_; });
+  }
+
+private:
+  std::mutex mutex_;
+  std::condition_variable cv_;
+  bool stopped_ = false;
+  std::stop_callback<std::function<void()>> callback_;
+};
+
+int64_t currentPid() {
+#ifdef _WIN32
+  return static_cast<int64_t>(GetCurrentProcessId());
+#else
+  return static_cast<int64_t>(::getpid());
+#endif
+}
+
+bool isHexToken(std::string_view value) {
+  if (value.size() != 12) {
+    return false;
+  }
+  return std::all_of(value.begin(), value.end(), [](unsigned char c) { return std::isxdigit(c) != 0; });
+}
+
+std::optional<int64_t> parsePositiveInt(std::string_view value) {
+  if (value.empty() || value.size() > 18) {
+    return std::nullopt;
+  }
+  int64_t out = 0;
+  for (const char c : value) {
+    if (c < '0' || c > '9') {
+      return std::nullopt;
+    }
+    out = out * 10 + (c - '0');
+  }
+  return out > 0 ? std::optional<int64_t>(out) : std::nullopt;
+}
+
+// Sweeps orphaned `*.tmp-<pid>-<12hex>` (and aged legacy `*.tmp-<12hex>`)
+// files in `dir` left behind when a writer crashed or was killed mid-write.
+// Never removes a temp file belonging to a live process unless it is older
+// than kStaleTempFileAge.
+void sweepStaleTempFiles(const std::filesystem::path& dir, int64_t selfPid) {
+  if (dir.empty()) {
+    return;
+  }
+  std::error_code ec;
+  const auto now = std::filesystem::file_time_type::clock::now();
+  for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+    if (ec) {
+      break;
+    }
+    std::error_code statusEc;
+    if (!entry.is_regular_file(statusEc) || statusEc) {
+      continue;
+    }
+    const std::string name = entry.path().filename().string();
+    const size_t marker = name.rfind(".tmp-");
+    if (marker == std::string::npos) {
+      continue;
+    }
+    const std::string_view suffix = std::string_view(name).substr(marker + 5);
+    const size_t dash = suffix.find('-');
+    bool stale = false;
+    if (dash != std::string_view::npos) {
+      const auto pid = parsePositiveInt(suffix.substr(0, dash));
+      const std::string_view nonce = suffix.substr(dash + 1);
+      if (!pid || !isHexToken(nonce)) {
+        continue;
+      }
+      if (*pid != selfPid && !processStartTime(*pid).has_value()) {
+        stale = true;
+      }
+    } else if (!isHexToken(suffix)) {
+      continue;
+    }
+    if (!stale) {
+      std::error_code timeEc;
+      const auto modified = entry.last_write_time(timeEc);
+      if (!timeEc && modified < now && (now - modified) >= kStaleTempFileAge) {
+        stale = true;
+      }
+    }
+    if (stale) {
+      std::error_code removeEc;
+      std::filesystem::remove(entry.path(), removeEc);
+    }
+  }
+}
 
 } // namespace
 
@@ -81,9 +220,41 @@ std::filesystem::path accountDir(const std::filesystem::path& dataDir, std::stri
 
 std::optional<AccountLock> AccountLock::acquire(const std::filesystem::path& path,
                                                 std::chrono::milliseconds timeout, std::stop_token stop) {
+  if (stop.stop_requested()) {
+    return std::nullopt;
+  }
   std::error_code ec;
   std::filesystem::create_directories(path.parent_path(), ec);
   const auto deadline = std::chrono::steady_clock::now() + timeout;
+  uint64_t rng = static_cast<uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count()) ^
+                 reinterpret_cast<uintptr_t>(&deadline);
+  std::chrono::microseconds backoff = kLockBackoffMin;
+  std::optional<StopWaiter> waiter;
+
+  const auto waitBackoff = [&]() -> bool {
+    const auto now = std::chrono::steady_clock::now();
+    if (stop.stop_requested() || now >= deadline) {
+      return false;
+    }
+    const auto remaining = std::chrono::duration_cast<std::chrono::microseconds>(deadline - now);
+    if (remaining.count() <= 0) {
+      return false;
+    }
+    const auto delay = std::min(jitteredBackoff(backoff, rng), remaining);
+    backoff = std::min(backoff * 2, kLockBackoffMax);
+    if (stop.stop_possible()) {
+      if (!waiter) {
+        waiter.emplace(stop);
+      }
+      if (waiter->waitFor(delay)) {
+        return false;
+      }
+    } else {
+      std::this_thread::sleep_for(delay);
+    }
+    return !stop.stop_requested();
+  };
+
 #ifdef _WIN32
   HANDLE file = CreateFileW(path.wstring().c_str(), GENERIC_READ | GENERIC_WRITE,
                             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_ALWAYS,
@@ -96,26 +267,47 @@ std::optional<AccountLock> AccountLock::acquire(const std::filesystem::path& pat
     if (LockFileEx(file, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &overlapped)) {
       return AccountLock(reinterpret_cast<intptr_t>(file));
     }
-    if (stop.stop_requested() || std::chrono::steady_clock::now() >= deadline) {
+    const DWORD err = GetLastError();
+    if (err != ERROR_LOCK_VIOLATION && err != ERROR_IO_PENDING) {
       CloseHandle(file);
       return std::nullopt;
     }
-    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    if (!waitBackoff()) {
+      CloseHandle(file);
+      return std::nullopt;
+    }
   }
 #else
-  const int fd = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
-  if (fd < 0) {
-    return std::nullopt;
+  int fd = -1;
+  for (;;) {
+    fd = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (fd >= 0) {
+      break;
+    }
+    if (errno != EINTR || stop.stop_requested()) {
+      return std::nullopt;
+    }
   }
   for (;;) {
     if (::flock(fd, LOCK_EX | LOCK_NB) == 0) {
       return AccountLock(fd);
     }
-    if (stop.stop_requested() || std::chrono::steady_clock::now() >= deadline) {
+    const int err = errno;
+    if (err == EINTR) {
+      if (stop.stop_requested() || std::chrono::steady_clock::now() >= deadline) {
+        ::close(fd);
+        return std::nullopt;
+      }
+      continue;
+    }
+    if (err != EWOULDBLOCK && err != EAGAIN) {
       ::close(fd);
       return std::nullopt;
     }
-    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    if (!waitBackoff()) {
+      ::close(fd);
+      return std::nullopt;
+    }
   }
 #endif
 }
@@ -143,8 +335,10 @@ void AccountLock::release() {
   UnlockFileEx(file, 0, 1, 0, &overlapped);
   CloseHandle(file);
 #else
-  ::flock(static_cast<int>(handle_), LOCK_UN);
-  ::close(static_cast<int>(handle_));
+  const int fd = static_cast<int>(handle_);
+  while (::flock(fd, LOCK_UN) != 0 && errno == EINTR) {
+  }
+  ::close(fd);
 #endif
   handle_ = -1;
 }
@@ -154,9 +348,10 @@ void AccountLock::release() {
 bool writeFileAtomically(const std::filesystem::path& path, std::string_view bytes) {
   std::error_code ec;
   std::filesystem::create_directories(path.parent_path(), ec);
+  const int64_t selfPid = currentPid();
   const auto nonce = randomBytes(6);
   std::filesystem::path temp = path;
-  temp += ".tmp-" + hexEncode(nonce.data(), nonce.size());
+  temp += ".tmp-" + std::to_string(selfPid) + "-" + hexEncode(nonce.data(), nonce.size());
 #ifdef _WIN32
   HANDLE file = CreateFileW(temp.wstring().c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
                             FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -172,40 +367,87 @@ bool writeFileAtomically(const std::filesystem::path& path, std::string_view byt
     DeleteFileW(temp.wstring().c_str());
     return false;
   }
+  sweepStaleTempFiles(path.parent_path(), selfPid);
   return true;
 #else
-  const int fd = ::open(temp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
-  if (fd < 0) {
-    return false;
+  int fd = -1;
+  for (;;) {
+    fd = ::open(temp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    if (fd >= 0) {
+      break;
+    }
+    if (errno != EINTR) {
+      return false;
+    }
   }
   size_t done = 0;
   bool ok = true;
   while (done < bytes.size()) {
     const ssize_t n = ::write(fd, bytes.data() + done, bytes.size() - done);
-    if (n <= 0) {
+    if (n < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
+      ok = false;
+      break;
+    }
+    if (n == 0) {
       ok = false;
       break;
     }
     done += static_cast<size_t>(n);
   }
-  ok = ok && ::fsync(fd) == 0;
+  while (ok) {
+    if (::fsync(fd) == 0) {
+      break;
+    }
+    if (errno == EINTR) {
+      continue;
+    }
+    ok = false;
+  }
   ::close(fd);
   if (!ok || ::rename(temp.c_str(), path.c_str()) != 0) {
     ::unlink(temp.c_str());
     return false;
   }
+  sweepStaleTempFiles(path.parent_path(), selfPid);
   return true;
 #endif
 }
 
-std::optional<std::string> readWholeFile(const std::filesystem::path& path) {
+std::optional<std::string> readWholeFile(const std::filesystem::path& path, size_t maxBytes) {
+  std::error_code ec;
+  const uintmax_t knownSize = std::filesystem::file_size(path, ec);
+  if (!ec && knownSize > maxBytes) {
+    return std::nullopt;
+  }
   std::ifstream in(path, std::ios::binary);
   if (!in) {
     return std::nullopt;
   }
-  std::ostringstream buffer;
-  buffer << in.rdbuf();
-  return buffer.str();
+  std::string out;
+  if (!ec && knownSize > 0) {
+    out.reserve(static_cast<size_t>(knownSize));
+  }
+  std::array<char, size_t{16} * 1024> chunk{};
+  while (in) {
+    const size_t remaining = maxBytes - out.size();
+    const size_t toRead = std::min(chunk.size(), remaining + 1);
+    in.read(chunk.data(), static_cast<std::streamsize>(toRead));
+    const std::streamsize got = in.gcount();
+    if (got <= 0) {
+      break;
+    }
+    if (static_cast<size_t>(got) > remaining) {
+      return std::nullopt;
+    }
+    out.append(chunk.data(), static_cast<size_t>(got));
+  }
+  if (in.bad()) {
+    return std::nullopt;
+  }
+  return out;
 }
 
 GenerationStamp readGenerationFile(const std::filesystem::path& path) {

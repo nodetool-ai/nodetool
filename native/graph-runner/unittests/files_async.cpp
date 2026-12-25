@@ -150,7 +150,7 @@ struct Host {
 
   explicit Host(gr::host::FileJobHooks hooks = {},
                 std::shared_ptr<gr::FolderRoots> dynamicWriteRoots = {}) {
-    if (hooks.at) gr::host::setFileJobHooks(*engine, std::move(hooks));
+    if (hooks.at || hooks.failErrno) gr::host::setFileJobHooks(*engine, std::move(hooks));
     fs::create_directories(dir.path("ws"));
     fs::create_directories(dir.path("assets"));
     gr::HostOptions options;
@@ -1492,29 +1492,67 @@ track('copyMissing', () => f.copyFileAsync('nope', 'copy'));
 void atomicWriteSecurityAndPermissions(Suite& t) {
   ThreadPoolExecutor io("io", 4);
 
-  // 1) ASTRA-GR-2 / SOL-GR-3: FolderRoots generation bump between resolve() and openWriteParent().
+  // 1) ASTRA-GR-2 / SOL-GR-3 / ASTRA-R2-GR-24: pause an asynchronous write at
+  //    write:resolved, replace dynamic roots, execute a real file operation on
+  //    the same host that forces RootCache::current() to drop the old vector,
+  //    then resume the write.
   {
     auto dyn = std::make_shared<gr::FolderRoots>();
     TempDir extraDir;
     fs::create_directories(extraDir.path("rootA"));
     fs::create_directories(extraDir.path("rootB"));
+    const std::string targetA = extraDir.path("rootA/dyn.txt");
+    const std::string probeB = extraDir.path("rootB/probe.txt");
+    writeText(probeB, "root-b");
     dyn->replace({extraDir.path("rootA")});
 
+    std::mutex mu;
+    std::condition_variable cv;
+    bool paused = false;
+    bool resumed = false;
     std::atomic<int> hookHits{0};
+
     gr::host::FileJobHooks hooks;
     hooks.at = [&](std::string_view point, uint64_t) {
       if (point == "write:resolved") {
         ++hookHits;
-        // Replace dynamic roots and force RootCache refresh in parallel so the
-        // old vector would be freed if writeFile() didn't hold the snapshot.
-        dyn->replace({extraDir.path("rootB")});
+        std::unique_lock lock(mu);
+        paused = true;
+        cv.notify_all();
+        cv.wait(lock, [&] { return resumed; });
       }
     };
     Host h(std::move(hooks), dyn);
-    const std::string targetA = extraDir.path("rootA/dyn.txt");
-    // Trigger an additional root cache refresh on another thread via realpath
-    // while write:resolved fires.
-    h.eval("f.writeFile(" + Host::quote(targetA) + ", enc('safe-after-refresh'), false, false);");
+    {
+      BoundRun run(*h.engine, io, nullptr, h.runner->openRun());
+      h.eval("track('dynWrite', () => f.writeFileAsync(" + Host::quote(targetA) +
+             ", enc('safe-after-refresh'), false, false));");
+      {
+        std::unique_lock lock(mu);
+        CHECK(cv.wait_for(lock, std::chrono::seconds(10), [&] { return paused; }));
+      }
+      // Replace dynamic roots and run real host operations that force
+      // RootCache::current() to observe the new generation and drop its own
+      // reference to the old roots vector before the paused write continues.
+      dyn->replace({extraDir.path("rootB")});
+      const std::string resolvedB = h.str("f.realpath(" + Host::quote(probeB) + ")");
+      CHECK(step5::contains(resolvedB, "probe.txt"));
+      const std::string deniedA = h.str(
+          "(() => { try { f.realpath(" + Host::quote(targetA) + "); return 'ok'; } "
+          "catch (e) { return String(e.message); } })()");
+      CHECK(step5::contains(deniedA, "EACCES"));
+
+      {
+        std::lock_guard lock(mu);
+        resumed = true;
+      }
+      cv.notify_all();
+
+      run.runUntil([&] { return h.settled({"dynWrite"}); });
+      CHECK(h.result("dynWrite") == "ok:undefined");
+      run.end();
+      CHECK(run.tracker().waitIdle(Clock::now() + std::chrono::seconds(10)));
+    }
     CHECK(hookHits.load() == 1);
     CHECK(readText(targetA) == "safe-after-refresh");
     CHECK(temporaries(extraDir.path("rootA")) == 0);
@@ -1584,29 +1622,45 @@ void atomicWriteSecurityAndPermissions(Suite& t) {
     CHECK(::stat(secretPath.c_str(), &st) == 0 && (static_cast<unsigned>(st.st_mode) & 0777U) == 0600U);
     CHECK(readText(secretPath) == "copied-bytes");
 
-    // Overwriting a 0444 read-only file fails with EACCES and leaves content intact
-    // (skip when running as root where POSIX DAC allows root writes).
-    if (::geteuid() != 0) {
-      const std::string roSyncErr = h.str(
-          "(() => { try { f.writeFile('readonly.txt', enc('clobber'), false, false); return 'ok'; } "
-          "catch (e) { return String(e.message); } })()");
-      CHECK(step5::contains(roSyncErr, "EACCES"));
-      CHECK(readText(roPath) == "immutable");
+    // ASTRA-R2-GR-22: overwriting a 0444 read-only file fails with EACCES and
+    // leaves content intact unconditionally (including under root).
+    const std::string roSyncErr = h.str(
+        "(() => { try { f.writeFile('readonly.txt', enc('clobber'), false, false); return 'ok'; } "
+        "catch (e) { return String(e.message); } })()");
+    CHECK(step5::contains(roSyncErr, "EACCES"));
+    CHECK(readText(roPath) == "immutable");
 
-      {
-        BoundRun run(*h.engine, io, nullptr, h.runner->openRun());
-        h.eval("track('roWrite', () => f.writeFileAsync('readonly.txt', enc('clobber'), false, false));");
-        h.eval("track('roCopy', () => f.copyFileAsync('src.txt', 'readonly.txt'));");
-        run.runUntil([&] { return h.settled({"roWrite", "roCopy"}); });
-        CHECK(step5::contains(h.result("roWrite"), "EACCES"));
-        CHECK(step5::contains(h.result("roCopy"), "EACCES"));
-        run.end();
-        CHECK(run.tracker().waitIdle(Clock::now() + std::chrono::seconds(10)));
-      }
-      CHECK(readText(roPath) == "immutable");
+    {
+      BoundRun run(*h.engine, io, nullptr, h.runner->openRun());
+      h.eval("track('roWrite', () => f.writeFileAsync('readonly.txt', enc('clobber'), false, false));");
+      h.eval("track('roCopy', () => f.copyFileAsync('src.txt', 'readonly.txt'));");
+      run.runUntil([&] { return h.settled({"roWrite", "roCopy"}); });
+      CHECK(step5::contains(h.result("roWrite"), "EACCES"));
+      CHECK(step5::contains(h.result("roCopy"), "EACCES"));
+      run.end();
+      CHECK(run.tracker().waitIdle(Clock::now() + std::chrono::seconds(10)));
     }
+    CHECK(readText(roPath) == "immutable");
     // Restore writable mode so TempDir cleanup succeeds cleanly.
     (void)::chmod(roPath.c_str(), 0644);
+    CHECK(temporaries(h.dir.path("ws")) == 0);
+  }
+
+  // 4) ASTRA-R2-GR-23: initial fstat() failure on staged directory or data file
+  //    still removes the newly created staging entries and preserves target.
+  for (const char* faultPoint : {"stage:fstat_dir", "stage:fstat_data"}) {
+    gr::host::FileJobHooks hooks;
+    hooks.failErrno = [target = std::string(faultPoint)](std::string_view point) -> int {
+      return point == target ? EIO : 0;
+    };
+    Host h(std::move(hooks));
+    const std::string keepPath = h.dir.path("ws/keep.txt");
+    writeText(keepPath, "original");
+    const std::string err = h.str(
+        "(() => { try { f.writeFile('keep.txt', enc('replacement'), false, false); return 'ok'; } "
+        "catch (e) { return String(e.message); } })()");
+    CHECK(step5::contains(err, "EIO"));
+    CHECK(readText(keepPath) == "original");
     CHECK(temporaries(h.dir.path("ws")) == 0);
   }
 #endif

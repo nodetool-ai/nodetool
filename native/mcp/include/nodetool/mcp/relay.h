@@ -57,11 +57,13 @@ struct RelayOptions {
     int stopFd = -1;
 };
 
-// Runs until the input ends, then returns 0. Returns 1 when the answers
-// cannot be written or the wait fails.
+// Runs until the input ends or stopFd triggers, then returns 0. Returns 1 when
+// answers cannot be written, unsent response bytes are discarded on shutdown,
+// or the wait fails.
 //
 // Runs on the calling thread, with one more thread that reads the input and
-// hands each line over through a queue and a wake pipe.
+// hands each line over through a queue and a wake pipe. The input thread is
+// always cancelled and joined before runRelay returns.
 int runRelay(const RelayOptions& options);
 
 }  // namespace nodetool::mcp

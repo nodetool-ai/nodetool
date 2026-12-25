@@ -44,8 +44,12 @@ public:
     struct Host {
         std::function<void(std::uint64_t connection, std::uint64_t requestId, nlohmann::json result)> respond;
         std::function<void(std::uint64_t connection, std::uint64_t requestId, wire::WireError error)> refuse;
-        // Hands a write to the scheduler (D12). False: the scheduler has stopped.
-        std::function<bool(WriteJob job)> enqueue;
+        // Hands a write to the scheduler (D12). Returns writeSeq, or 0 if stopped.
+        std::function<std::uint64_t(WriteJob job)> enqueue;
+        // Marks a reserved (ready=false) write ready once key load / derivation finishes.
+        std::function<bool(std::uint64_t writeSeq)> markWriteReady;
+        // Removes a reserved write from the scheduler on key/derivation failure.
+        std::function<bool(std::uint64_t writeSeq)> cancelWrite;
         // The write that startWrite began has its response queued: the token goes back.
         std::function<void()> writeSettled;
         // Thread-safe. Runs `fn` on the IO thread while the daemon's loop runs.
@@ -73,7 +77,7 @@ public:
     ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline) { return m_store->shutdown(deadline); }
 
 private:
-    // A request that needs the master key. A value: this service owns it while the key loads.
+    // A read that needs the master key. A value: this service owns it while the key loads.
     struct Waiting {
         std::uint64_t connection = 0;
         std::uint64_t requestId = 0;
@@ -81,14 +85,25 @@ private:
         std::string instance;
         SecretOp op;
     };
+    // Tracks a write already reserved (ready=false) in WriteScheduler while waiting on
+    // master-key loading or per-user PBKDF2 key derivation so same-key acceptance order
+    // is preserved against subsequent writes (ASTRA-R2-SVC-1) without occupying the write token.
+    struct PendingWrite {
+        std::uint64_t writeSeq = 0;
+        std::uint64_t connection = 0;
+        std::uint64_t requestId = 0;
+        std::string userId;
+    };
     enum class Key : std::uint8_t { NotStarted, Loading, Ready, Failed };
 
-    void withKey(Waiting waiting);
+    void withKeyRead(Waiting waiting);
+    void acceptSetWrite(Waiting waiting);
+    void ensureMasterKeyLoading();
+    void ensureUserKeyDeriving(const std::string& userId);
     void onKeyLoaded(Result<void> loaded);
     void onUserKeyReady(const std::string& userId, std::optional<wire::WireError> error);
-    void start(Waiting waiting);
     void startRead(std::uint64_t connection, std::uint64_t requestId, SecretOp op);
-    void enqueueWrite(Waiting waiting);
+    std::uint64_t enqueueWrite(Waiting waiting, bool ready);
     void finish(std::uint64_t connection, std::uint64_t requestId, SecretReply reply);
 
     const std::unique_ptr<SecretStore> m_store;
@@ -96,8 +111,9 @@ private:
     const std::vector<std::string> m_hostConfiguredKeys;
     Key m_key = Key::NotStarted;
     wire::WireError m_keyError;
-    std::vector<Waiting> m_waiting;
-    std::vector<Waiting> m_waitingDerivation;
+    std::vector<Waiting> m_waitingReads;
+    std::vector<PendingWrite> m_waitingKeyWrites;
+    std::vector<PendingWrite> m_waitingDerivationWrites;
     std::set<std::string> m_derivingUsers;
     std::size_t m_reads = 0;
 };

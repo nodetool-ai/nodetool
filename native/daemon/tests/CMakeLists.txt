@@ -101,10 +101,19 @@ daemon_test(generic_write)
 target_compile_definitions(tst_daemon_generic_write PRIVATE
     NODETOOL_DAEMON_DESCRIPTORS_JSON="${CMAKE_CURRENT_LIST_DIR}/../server/descriptors.json")
 
-# Regression suite covering all 10 stress-test findings (D-LOCK-1..5, D-PERF-1..5).
+# Regression suite covering all 10 stress-test findings (D-LOCK-1..5, D-PERF-1..5)
+# and Astra R2 daemon findings (ASTRA-R2-SVC-1, 4, 13, 17, 18, 19).
 daemon_test(stress_fixes nodetool_secret_crypto)
 target_compile_definitions(tst_daemon_stress_fixes PRIVATE
     NODETOOL_DAEMON_DESCRIPTORS_JSON="${CMAKE_CURRENT_LIST_DIR}/../server/descriptors.json")
+
+# Regression suite covering all 16 nodetool-scheduler stress findings (SCH-LOCK-1..10, SCH-PERF-1..6).
+daemon_test(scheduler_stress nodetool_scheduler_core)
+if(TARGET nodetool-scheduler)
+    add_dependencies(tst_daemon_scheduler_stress nodetool-scheduler)
+    target_compile_definitions(tst_daemon_scheduler_stress PRIVATE
+        NODETOOL_SCHEDULER_BIN="$<TARGET_FILE:nodetool-scheduler>")
+endif()
 
 # tst_daemon_two_editors, the S1 acceptance test, runs the real editor
 # executables, which this project does not build. Each cache entry names one.

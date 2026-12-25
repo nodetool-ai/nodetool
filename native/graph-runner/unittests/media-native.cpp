@@ -1,5 +1,6 @@
 #include "host/capabilities.h"
 #include "host/media.h"
+#include "host/sandbox_av_tracks.h"
 #include "js/engine.h"
 #include "kernel/async_jobs.h"
 #include "kernel/cancel_state.h"
@@ -47,8 +48,21 @@ int main(int argc, char **argv) {
     gr::host::MediaOptions grant;
     grant.enabled = true;
     grant.encoders = {"libx264", "aac", "libvpx-vp9", "prores_ks"};
+    // Install BOTH installMedia AND installSandboxAvTracks just like production
+    // capabilities.cpp so staging-binding collisions cannot slip through
+    // (ASTRA-R2-GR-11).
     gr::host::installMedia(*engine, media, options, grant);
+    gr::host::installSandboxAvTracks(*engine, media, options, grant);
     engine->set(engine->get(engine->global(), "__host"), "media", media);
+    // Asset-only composite production capability (no workspaceDir) for ASTRA-R2-GR-11.
+    gr::HostOptions assetOnlyOptions = options;
+    assetOnlyOptions.workspaceDir.clear();
+    auto assetOnlyMedia = engine->object();
+    gr::host::installMedia(*engine, assetOnlyMedia, assetOnlyOptions, grant);
+    gr::host::installSandboxAvTracks(*engine, assetOnlyMedia, assetOnlyOptions, grant);
+    engine->set(engine->global(), "__mediaAssetOnly", assetOnlyMedia);
+    engine->set(engine->global(), "__timelineAssetDir",
+                engine->string((root / "assets").string()));
     auto denied = engine->object();
     gr::host::installMedia(*engine, denied, options);
     engine->set(engine->global(), "__mediaDenied", denied);

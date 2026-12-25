@@ -8,6 +8,8 @@
 #include "host/capabilities.h"
 #include "js/engine.h"
 
+#include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -15,6 +17,7 @@
 #include <iterator>
 #include <string>
 #include <sys/wait.h>
+#include <thread>
 #include <unistd.h>
 #include <vector>
 
@@ -503,6 +506,121 @@ void queryResetsStatementOnException() {
   )JS")));
 }
 
+// MIG-LOCK-6: same-directory and intra-root symlinks must be refused with
+// SQLITE_CANTOPEN_SYMLINK before weakly_canonical() can dereference them.
+void sameDirectorySymlinkIsRefused() {
+  TempDir root;
+  fs::create_directories(root.path / "sub");
+  {
+    std::ofstream out(root.path / "real.db", std::ios::binary);
+    out << "untouched";
+  }
+  fs::create_symlink(root.path / "real.db", root.path / "same_dir_link.db");
+  fs::create_symlink("real.db", root.path / "rel_link.db");
+  fs::create_symlink(root.path / "sub", root.path / "sublink");
+  fs::create_symlink("nonexistent_target.db", root.path / "dangling.db");
+
+  gr::HostOptions options;
+  options.sqliteDirectory = root.path.string();
+  Guest g(options);
+  const std::string canonical = fs::canonical(root.path).string();
+  g.e->set(g.e->global(), "ROOT", g.e->string(canonical));
+  CHECK(pass(g.run(R"JS(
+    const refused = (name) => thrown(() => S.open(name, false, false, 0));
+    expect(refused("same_dir_link.db").startsWith("SQLITE_CANTOPEN_SYMLINK:"),
+           "same-dir abs symlink refused: " + refused("same_dir_link.db"));
+    expect(refused("rel_link.db").startsWith("SQLITE_CANTOPEN_SYMLINK:"),
+           "same-dir rel symlink refused: " + refused("rel_link.db"));
+    expect(refused(ROOT + "/same_dir_link.db").startsWith("SQLITE_CANTOPEN_SYMLINK:"),
+           "absolute same-dir symlink refused: " + refused(ROOT + "/same_dir_link.db"));
+    expect(refused("sublink/inner.db").startsWith("SQLITE_CANTOPEN_SYMLINK:"),
+           "intra-root dir symlink refused: " + refused("sublink/inner.db"));
+    expect(refused("sublink/../other.db").startsWith("SQLITE_CANTOPEN_SYMLINK:"),
+           "symlink with dot-dot refused: " + refused("sublink/../other.db"));
+    expect(refused("dangling.db").startsWith("SQLITE_CANTOPEN_SYMLINK:"),
+           "dangling intra-root symlink refused: " + refused("dangling.db"));
+  )JS")));
+
+  // Verify the real target file was never modified or overwritten.
+  std::ifstream in(root.path / "real.db", std::ios::binary);
+  const std::string contents((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  CHECK(contents == "untouched");
+  CHECK(!fs::exists(root.path / "sub" / "inner.db"));
+  CHECK(!fs::exists(root.path / "other.db"));
+  CHECK(!fs::exists(root.path / "nonexistent_target.db"));
+}
+
+// MIG-LOCK-2: opening with a positive busy timeout (or setting PRAGMA
+// busy_timeout BEFORE PRAGMA journal_mode = WAL) waits out a transient reader
+// on a rollback-journal database instead of failing immediately with SQLITE_BUSY.
+void busyTimeoutBeforeWalWaitsOutReader() {
+  TempDir root;
+  gr::HostOptions options;
+  options.sqliteDirectory = root.path.string();
+
+  // Seed a rollback-journal database.
+  {
+    Guest seed(options);
+    CHECK(pass(seed.run(R"JS(
+      const db = S.open("wal_test.db", false, false, 0);
+      S.exec(db, "PRAGMA journal_mode = DELETE; CREATE TABLE p (x INT); INSERT INTO p VALUES (1);");
+      S.close(db);
+    )JS")));
+  }
+
+  std::atomic<bool> lockHeld{false};
+  std::atomic<bool> releaseLock{false};
+  std::thread reader([&] {
+    Guest r(options);
+    const std::string res = r.run(R"JS(
+      const db = S.open("wal_test.db", false, true, 0);
+      S.exec(db, "BEGIN DEFERRED");
+      const q = S.prepare(db, "SELECT x FROM p", false);
+      S.query(q.id, [], "", false, 0);
+      S.finalize(q.id);
+      globalThis.__db = db;
+    )JS");
+    if (res != "ok") std::fprintf(stderr, "reader setup failed: %s\n", res.c_str());
+    lockHeld.store(true, std::memory_order_release);
+    while (!releaseLock.load(std::memory_order_acquire)) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    (void)r.run("S.exec(globalThis.__db, 'ROLLBACK'); S.close(globalThis.__db);");
+  });
+
+  while (!lockHeld.load(std::memory_order_acquire)) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+
+  // Zero timeout fails immediately on PRAGMA journal_mode = WAL.
+  {
+    Guest zero(options);
+    CHECK(pass(zero.run(R"JS(
+      const db = S.open("wal_test.db", false, true, 0);
+      const err = thrown(() => S.exec(db, "PRAGMA journal_mode = WAL"));
+      expect(err.startsWith("SQLITE_BUSY"), "zero timeout fails on locked rollback DB: " + err);
+      S.close(db);
+    )JS")));
+  }
+
+  // Trigger reader release in ~150 ms, then open with timeout=5000 and switch to WAL.
+  releaseLock.store(true, std::memory_order_release);
+  {
+    Guest waiting(options);
+    CHECK(pass(waiting.run(R"JS(
+      const db = S.open("wal_test.db", false, true, 5000);
+      S.exec(db, "PRAGMA journal_mode = WAL");
+      const q = S.prepare(db, "PRAGMA journal_mode", true);
+      const mode = S.query(q.id, [], "", false, 0)[0];
+      expect(String(mode).toLowerCase() === "wal", "switched to WAL after waiting: " + mode);
+      S.finalize(q.id);
+      S.close(db);
+    )JS")));
+  }
+  reader.join();
+}
+
 // The better-sqlite3 wrapper (guest/host/sqlite.mjs) and the sqlite-vec
 // module, bundled with their test script.
 void wrapper(const std::string& bundle) {
@@ -537,6 +655,8 @@ int main(int argc, char** argv) {
       {"pathsOutsideTheGrantAreRefused", pathsOutsideTheGrantAreRefused},
       {"grantNamedThroughASymlink", grantNamedThroughASymlink},
       {"managedDatabaseIsRefused", managedDatabaseIsRefused},
+      {"sameDirectorySymlinkIsRefused", sameDirectorySymlinkIsRefused},
+      {"busyTimeoutBeforeWalWaitsOutReader", busyTimeoutBeforeWalWaitsOutReader},
       {"queryResetsStatementOnException", queryResetsStatementOnException},
   };
   if (argc > 1) tests.emplace_back("wrapper", [bundle = std::string(argv[1])] { wrapper(bundle); });

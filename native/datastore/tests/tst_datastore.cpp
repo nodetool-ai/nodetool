@@ -37,6 +37,7 @@
 #include <cerrno>
 #include <csignal>
 #include <spawn.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 extern char** environ;
@@ -472,7 +473,57 @@ void testWriterLockSymlink(const fs::path& dir) {
     fs::create_directory(lockPath, ec);
     CHECK(!ec);
     CHECK(!WriterLock::acquire(dir, "dir").has_value());
+    {
+        const auto dirHolder = WriterLock::readHolder(dir);
+        CHECK(!dirHolder.has_value() && dirHolder.error().code == Errc::Invalid);
+        const auto dirActive = WriterLock::readActiveHolder(dir);
+        CHECK(!dirActive.has_value() && dirActive.error().code == Errc::Invalid);
+    }
     fs::remove(lockPath, ec);
+
+#ifndef _WIN32
+    // MIG-LOCK-4: FIFO at writer.lock must fail immediately with Errc::Invalid,
+    // never blocking in open(O_RDONLY) without O_NONBLOCK.
+    CHECK(::mkfifo(lockPath.c_str(), 0600) == 0);
+    {
+        const auto started = Clock::now();
+        const auto fifoHolder = WriterLock::readHolder(dir);
+        const auto elapsedMs =
+            std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - started).count();
+        CHECK(!fifoHolder.has_value() && fifoHolder.error().code == Errc::Invalid);
+        CHECK(elapsedMs < 500);
+
+        const auto fifoActive = WriterLock::readActiveHolder(dir);
+        CHECK(!fifoActive.has_value() && fifoActive.error().code == Errc::Invalid);
+
+        const auto fifoAcquire = WriterLock::acquire(dir, "fifo-contender");
+        CHECK(!fifoAcquire.has_value() && fifoAcquire.error().code == Errc::Invalid);
+    }
+    fs::remove(lockPath, ec);
+#endif
+
+    // Stale unlocked regular writer.lock: readHolder reads JSON, readActiveHolder reports nullopt.
+    writeFile(lockPath, "{\"pid\":12345,\"instanceId\":\"stale\"}\n");
+    {
+        const auto staleHolder = WriterLock::readHolder(dir);
+        CHECK(staleHolder.has_value() && staleHolder.value().pid == 12345 && staleHolder.value().instanceId == "stale");
+        const auto staleActive = WriterLock::readActiveHolder(dir);
+        CHECK(staleActive.has_value() && !staleActive.value().has_value());
+    }
+    fs::remove(lockPath, ec);
+
+    // Held writer.lock: readActiveHolder sees active holder metadata without disturbing the lock.
+    {
+        auto held = WriterLock::acquire(dir, LockRecord{"live-inst", "test-app", "nodetool.sqlite3", false});
+        CHECK(held.has_value() && std::holds_alternative<WriterLock>(held.value()));
+        const auto active = WriterLock::readActiveHolder(dir);
+        CHECK(active.has_value() && active.value().has_value());
+        if (active && active.value()) {
+            CHECK(active.value()->pid == currentPid());
+            CHECK(active.value()->instanceId == "live-inst");
+            CHECK(active.value()->database == "nodetool.sqlite3");
+        }
+    }
 }
 
 // ============================================================================
@@ -1374,12 +1425,52 @@ void testDatastoreSchema(const fs::path& dir) {
     if (!migrated) std::fprintf(stderr, "migrate error: %s\n", migrated.error().message.c_str());
     CHECK(migrated.has_value());
     CHECK(hasLocalWriteSchema(dbPath));
+    {
+        const auto checked = checkLocalWriteSchema(dbPath);
+        CHECK(checked.has_value() && checked.value());
+    }
+
+    // MIG-LOCK-7: checkLocalWriteSchema configures a 5 s busy_timeout so a
+    // transient exclusive writer on a rollback-mode DB succeeds instead of
+    // falsely reporting SchemaMismatch.
+    {
+        sqlite3* locker = nullptr;
+        CHECK(sqlite3_open(pathToUtf8(dbPath).c_str(), &locker) == SQLITE_OK);
+        CHECK(sqlite3_exec(locker, "PRAGMA journal_mode = DELETE", nullptr, nullptr, nullptr) == SQLITE_OK);
+        CHECK(sqlite3_exec(locker, "BEGIN EXCLUSIVE", nullptr, nullptr, nullptr) == SQLITE_OK);
+        std::thread releaser([locker] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(150));
+            (void)sqlite3_exec(locker, "ROLLBACK", nullptr, nullptr, nullptr);
+        });
+        const auto waited = checkLocalWriteSchema(dbPath);
+        releaser.join();
+        sqlite3_close(locker);
+        CHECK(waited.has_value() && waited.value());
+    }
+
+    // MIG-LOCK-7: corrupt non-SQLite file reports Errc::Corrupt rather than
+    // silently returning false / Errc::SchemaMismatch.
+    {
+        const fs::path corruptPath = utf8Dir / "corrupt.sqlite3";
+        writeFile(corruptPath, "definitely not a sqlite database file header");
+        const auto corruptCheck = checkLocalWriteSchema(corruptPath);
+        CHECK(!corruptCheck.has_value() && corruptCheck.error().code == Errc::Corrupt);
+
+        DatastoreOptions corruptOpts = opts;
+        corruptOpts.database = corruptPath;
+        const auto openedCorrupt = Datastore::open(corruptOpts);
+        CHECK(!openedCorrupt.has_value() && openedCorrupt.error().code == Errc::Corrupt);
+    }
 
     sqlite3* db = nullptr;
     CHECK(sqlite3_open(pathToUtf8(dbPath).c_str(), &db) == SQLITE_OK);
     CHECK(sqlite3_exec(db, "drop table document_mutations", nullptr, nullptr, nullptr) == SQLITE_OK);
     sqlite3_close(db);
     CHECK(!hasLocalWriteSchema(dbPath));
+    {
+        const auto missingSchema = checkLocalWriteSchema(dbPath);
+        CHECK(missingSchema.has_value() && !missingSchema.value());
+    }
 
     auto opened = Datastore::open(opts);
     CHECK(opened.has_value());

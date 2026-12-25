@@ -276,7 +276,7 @@ describe("Setting model", () => {
           userId: "pg-user",
           key: "pg_key",
           value: `pg-${i}`,
-          description: i === 0 ? "first" : undefined
+          ...(i === 0 ? { description: "first" } : {})
         })
       )
     );

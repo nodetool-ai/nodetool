@@ -2,8 +2,10 @@
 
 #include <nodetool/core/result.h>
 
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <variant>
 
@@ -43,6 +45,11 @@ struct LockHolder {
 class [[nodiscard]] WriterLock {
 public:
     static constexpr const char* kFileName = "writer.lock";
+    // How long a reader retries an empty/torn holder record while the lock is
+    // actively held (the holder writes its metadata right after locking or
+    // during rewriteRecord()).
+    static constexpr std::chrono::milliseconds kHolderReadWindow{250};
+    static constexpr std::chrono::milliseconds kHolderReadStep{10};
 
     WriterLock() noexcept = default;
     ~WriterLock();
@@ -66,10 +73,18 @@ public:
                                                                 const LockRecord& record);
 
     // Reads the holder record of `<dataDir>/writer.lock` without the lock.
-    // NotFound when the file is missing. A file with no readable record gives
-    // a holder with `pid` 0. The record of a crashed holder stays in the file,
-    // so this does not prove that the lock is held.
+    // NotFound when the file is missing; Invalid when it is a symlink, FIFO, or
+    // other non-regular file. A file with no readable record gives a holder
+    // with `pid` 0. The record of a crashed holder stays in the file, so this
+    // does not prove that the lock is held.
     static Result<LockHolder> readHolder(const std::filesystem::path& dataDir);
+
+    // Inspects `<dataDir>/writer.lock` without blocking, verifying it is a
+    // regular file and probing whether another open file description currently
+    // holds its exclusive advisory lock. Returns `std::nullopt` when no process
+    // holds the exclusive lock, or the parsed `LockHolder` when it is held
+    // (`pid == 0` if the holder is still writing its metadata).
+    static Result<std::optional<LockHolder>> readActiveHolder(const std::filesystem::path& dataDir);
 
     // Rewrites the record of the held lock in place, with the pid and the
     // acquire time it already has. Errc::Invalid when the lock is not held.

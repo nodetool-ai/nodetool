@@ -24,6 +24,13 @@
 #include <vector>
 
 #if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
 #include <fcntl.h>
 #include <io.h>
 #else
@@ -48,6 +55,7 @@ namespace {
 constexpr std::string_view kInitId = "relay-initialize";
 constexpr std::string_view kListChanged = "notifications/tools/list_changed";
 constexpr std::string_view kClosed = "The app closed before the call finished. Open it again, then retry.";
+constexpr std::string_view kOversizedReply = "The app sent a response that exceeds the maximum allowed size.";
 
 // Bounds unread input buffered between readLoop and the relay thread so a slow
 // consumer applies kernel pipe backpressure to stdin instead of growing RSS.
@@ -62,7 +70,12 @@ constexpr auto kEofStdoutStallTimeout = std::chrono::milliseconds(250);
 constexpr auto kEofDrainGrace = std::chrono::milliseconds(1500);
 constexpr auto kAppsCacheTtl = std::chrono::milliseconds(500);
 constexpr auto kAppConnectTimeout = std::chrono::milliseconds(1500);
+#if defined(_WIN32)
+constexpr std::size_t kWinWriteChunkBytes = 16384;
+constexpr std::size_t kWinOutputBackpressureBytes = 65536;
+#else
 constexpr std::size_t kNoIndex = std::numeric_limits<std::size_t>::max();
+#endif
 
 void reclaimLargeHeap() noexcept {
 #if defined(__APPLE__)
@@ -101,25 +114,64 @@ int msUntil(Clock::time_point now, Clock::time_point deadline) noexcept {
     return static_cast<int>(std::min<std::int64_t>(ms + 1, 60000));
 }
 
-std::ptrdiff_t readInput(int fd, std::span<char> buffer) {
 #if defined(_WIN32)
-    return ::_read(fd, buffer.data(), static_cast<unsigned>(buffer.size()));
+// Owns one Win32 HANDLE (rule 6). One owning thread.
+class WinHandle {
+public:
+    WinHandle() noexcept = default;
+    explicit WinHandle(HANDLE handle) noexcept : m_handle(handle) {}
+    ~WinHandle() { reset(); }
+    WinHandle(const WinHandle&) = delete;
+    WinHandle& operator=(const WinHandle&) = delete;
+    WinHandle(WinHandle&& other) noexcept : m_handle(std::exchange(other.m_handle, nullptr)) {}
+    WinHandle& operator=(WinHandle&& other) noexcept {
+        if (this != &other) reset(std::exchange(other.m_handle, nullptr));
+        return *this;
+    }
+    void reset(HANDLE handle = nullptr) noexcept {
+        if (valid()) (void)::CloseHandle(m_handle);
+        m_handle = handle;
+    }
+    HANDLE get() const noexcept { return m_handle; }
+    bool valid() const noexcept { return m_handle != nullptr && m_handle != INVALID_HANDLE_VALUE; }
+
+private:
+    HANDLE m_handle = nullptr;
+};
+
+HANDLE borrowedHandleForFd(int fd) noexcept {
+    if (fd < 0) return INVALID_HANDLE_VALUE;
+    const intptr_t raw = ::_get_osfhandle(fd);
+    if (raw == -1 || raw == 0) return INVALID_HANDLE_VALUE;
+    // NOLINTNEXTLINE(performance-no-int-to-ptr): _get_osfhandle returns a HANDLE as intptr_t
+    return reinterpret_cast<HANDLE>(raw);
+}
+
+WinHandle duplicateCurrentThreadHandle() noexcept {
+    HANDLE duplicated = nullptr;
+    if (::DuplicateHandle(::GetCurrentProcess(), ::GetCurrentThread(), ::GetCurrentProcess(), &duplicated, 0, FALSE,
+                          DUPLICATE_SAME_ACCESS) == 0) {
+        return {};
+    }
+    return WinHandle(duplicated);
+}
+
+bool inputPeerClosed(int fd) noexcept {
+    const HANDLE handle = borrowedHandleForFd(fd);
+    if (handle == INVALID_HANDLE_VALUE) return true;
+    if (::GetFileType(handle) != FILE_TYPE_PIPE) return false;
+    DWORD available = 0;
+    if (::PeekNamedPipe(handle, nullptr, 0, nullptr, &available, nullptr) != 0) return false;
+    const DWORD err = ::GetLastError();
+    return err == ERROR_BROKEN_PIPE || err == ERROR_PIPE_NOT_CONNECTED || err == ERROR_INVALID_HANDLE;
+}
 #else
+std::ptrdiff_t readInput(int fd, std::span<char> buffer) {
     while (true) {
         const ssize_t n = ::read(fd, buffer.data(), buffer.size());
         if (n < 0 && errno == EINTR) continue;
         return n;
     }
-#endif
-}
-
-#if !defined(_WIN32)
-bool fdReadable(int fd) noexcept {
-    if (fd < 0) return false;
-    pollfd pfd{fd, POLLIN, 0};
-    const int ready = ::poll(&pfd, 1, 0);
-    return ready > 0 &&
-           transport::pollHas(pfd.revents, transport::pollWith(transport::pollWith(transport::kPollIn, transport::kPollHup), transport::kPollErr));
 }
 
 void drainSignalFd(int fd) noexcept {
@@ -141,6 +193,7 @@ bool inputPeerClosed(int fd) noexcept {
 }
 #endif
 
+// Directory modification snapshot used to invalidate the app list cache. Value.
 struct DirStamp {
     std::int64_t mtimeSec = 0;
     std::int64_t mtimeNsec = 0;
@@ -178,10 +231,11 @@ DirStamp currentDirStamp(const std::filesystem::path& dir) {
 
 // The lines the input thread read and async callbacks from local providers
 // (such as SidecarTools workers). Thread-safe: `mutex` guards `lines`,
-// `queuedBytes`, `tasks`, `ended`, `aborted` and `exited`. Shared by the relay
-// loop, the input thread and async local completions, because the input thread
-// can still wait in read(2) when the loop leaves on a failure and async workers
-// can finish after exit.
+// `queuedBytes`, `tasks`, `ended`, `aborted`, `readerStarted`, `exited` and
+// `readerThread`. Shared by the relay loop, the joined input reader thread and
+// async local completions, because an async provider worker (such as
+// SidecarTools) can still invoke a completion callback during teardown after
+// runRelay exits.
 struct Inbox {
     std::mutex mutex;
     std::condition_variable spaceCv;
@@ -191,12 +245,21 @@ struct Inbox {
     std::deque<std::function<void()>> tasks;
     bool ended = false;
     bool aborted = false;
-    bool waitingForSpace = false;
     bool exited = false;
     // Set once on the relay thread before any worker starts.
     std::thread::id relayThread;
-    // Written by the input thread or async workers, read by the loop. Never replaced.
+    // Written by the input thread, Windows output worker or async providers;
+    // read by the relay loop. Never replaced.
     transport::WakePipe wake;
+#if defined(_WIN32)
+    bool readerStarted = false;
+    // Duplicated handle of the input reader thread for CancelSynchronousIo.
+    WinHandle readerThread;
+#else
+    // Written by StdinReader::stop() on the relay thread, polled alongside
+    // stdinFd by readLoop so shutdown always interrupts and joins the reader.
+    transport::WakePipe readerCancel;
+#endif
 
     void post(std::function<void()> task) {
         {
@@ -208,6 +271,7 @@ struct Inbox {
 };
 
 void readLoop(const std::shared_ptr<Inbox>& inbox, int fd) {
+    // Reader thread only.
     struct ExitGuard {
         const std::shared_ptr<Inbox>& target;
         explicit ExitGuard(const std::shared_ptr<Inbox>& in) : target(in) {}
@@ -223,19 +287,79 @@ void readLoop(const std::shared_ptr<Inbox>& inbox, int fd) {
     };
     const ExitGuard exitGuard(inbox);
 
+#if defined(_WIN32)
+    {
+        WinHandle selfThread = duplicateCurrentThreadHandle();
+        const std::lock_guard lock(inbox->mutex);
+        inbox->readerThread = std::move(selfThread);
+        inbox->readerStarted = true;
+    }
+    inbox->doneCv.notify_all();
+    const HANDLE inputHandle = borrowedHandleForFd(fd);
+    if (inputHandle == INVALID_HANDLE_VALUE) {
+        {
+            const std::lock_guard lock(inbox->mutex);
+            if (!inbox->aborted) inbox->ended = true;
+        }
+        transport::wake(inbox->wake.write.get());
+        return;
+    }
+#else
+    if (fd < 0) {
+        {
+            const std::lock_guard lock(inbox->mutex);
+            if (!inbox->aborted) inbox->ended = true;
+        }
+        transport::wake(inbox->wake.write.get());
+        return;
+    }
+#endif
+
     LineReader reader;
     std::array<char, 65536> buffer{};
     while (true) {
         {
             std::unique_lock lock(inbox->mutex);
             if (!inbox->aborted && inbox->queuedBytes >= kMaxInboxBytes) {
-                inbox->waitingForSpace = true;
                 inbox->spaceCv.wait(lock, [&] { return inbox->aborted || inbox->queuedBytes < kMaxInboxBytes; });
-                inbox->waitingForSpace = false;
             }
             if (inbox->aborted) return;
         }
-        const std::ptrdiff_t n = readInput(fd, buffer);
+
+        std::ptrdiff_t n = 0;
+#if defined(_WIN32)
+        DWORD bytesRead = 0;
+        if (::ReadFile(inputHandle, buffer.data(), static_cast<DWORD>(buffer.size()), &bytesRead, nullptr) != 0) {
+            n = static_cast<std::ptrdiff_t>(bytesRead);
+        } else {
+            const DWORD err = ::GetLastError();
+            if (err == ERROR_OPERATION_ABORTED) {
+                const std::lock_guard lock(inbox->mutex);
+                if (inbox->aborted) return;
+            }
+            n = 0;
+        }
+#else
+        std::array<pollfd, 2> pfds{{
+            {inbox->readerCancel.read.get(), POLLIN, 0},
+            {fd, POLLIN, 0},
+        }};
+        int ready = 0;
+        while (true) {
+            ready = ::poll(pfds.data(), pfds.size(), -1);
+            if (ready < 0 && errno == EINTR) continue;
+            break;
+        }
+        if (ready > 0 && pfds[0].revents != 0) return;
+        if (ready < 0) {
+            n = 0;
+        } else if (pfds[1].revents == 0) {
+            continue;
+        } else {
+            n = readInput(fd, buffer);
+        }
+#endif
+
         std::vector<LineEvent> events;
         if (n > 0) events = reader.feedEvents(std::string_view(buffer.data(), static_cast<std::size_t>(n)));
         bool woke = false;
@@ -257,13 +381,93 @@ void readLoop(const std::shared_ptr<Inbox>& inbox, int fd) {
     }
 }
 
-// The answers to the client. Relay thread only. On POSIX, uses O_NONBLOCK with
-// a bounded outbound buffer driven by kPollOut and write-stall deadlines so a
-// stalled stdout pipe never deadlocks the relay loop.
+// Owns the stdin reader thread and guarantees interruptible cancellation and
+// join before runRelay returns (rule 13). Relay thread constructs and destroys
+// StdinReader; internal thread executes readLoop.
+class StdinReader {
+public:
+    StdinReader(std::shared_ptr<Inbox> inbox, int fd)
+        : m_inbox(std::move(inbox))
+#if defined(_WIN32)
+          ,
+          m_fd(fd)
+#endif
+    {
+        std::shared_ptr<Inbox> target = m_inbox;
+        m_thread = std::thread([target = std::move(target), fd] { readLoop(target, fd); });
+    }
+    ~StdinReader() { stop(); }
+    StdinReader(const StdinReader&) = delete;
+    StdinReader& operator=(const StdinReader&) = delete;
+
+    void stop() noexcept {
+        if (!m_thread.joinable()) return;
+        try {
+            {
+                const std::lock_guard lock(m_inbox->mutex);
+                m_inbox->aborted = true;
+            }
+            m_inbox->spaceCv.notify_all();
+#if defined(_WIN32)
+            {
+                std::unique_lock lock(m_inbox->mutex);
+                m_inbox->doneCv.wait(lock, [this] { return m_inbox->readerStarted || m_inbox->exited; });
+                const HANDLE threadHandle = m_inbox->readerThread.get();
+                const HANDLE inputHandle = borrowedHandleForFd(m_fd);
+                while (!m_inbox->exited) {
+                    if (threadHandle != nullptr) {
+                        lock.unlock();
+                        (void)::CancelSynchronousIo(threadHandle);
+                        lock.lock();
+                    } else if (inputHandle != INVALID_HANDLE_VALUE) {
+                        lock.unlock();
+                        (void)::CancelIoEx(inputHandle, nullptr);
+                        lock.lock();
+                    }
+                    if (m_inbox->exited) break;
+                    (void)m_inbox->doneCv.wait_for(lock, std::chrono::milliseconds(5), [this] { return m_inbox->exited; });
+                }
+            }
+#else
+            transport::wake(m_inbox->readerCancel.write.get());
+#endif
+            m_thread.join();
+        } catch (...) {  // NOLINT(bugprone-empty-catch): stop/destructor must not throw
+        }
+    }
+
+private:
+    // Shared with readLoop and async local completions; outlives m_thread.
+    std::shared_ptr<Inbox> m_inbox;
+#if defined(_WIN32)
+    int m_fd = -1;
+#endif
+    std::thread m_thread;
+};
+
+// The answers to the client.
+// On POSIX: relay thread only; uses O_NONBLOCK with a bounded outbound buffer
+// driven by kPollOut and progress-based stall deadlines so a stalled stdout
+// pipe never deadlocks the relay loop.
+// On Windows: relay thread calls the public API while an owned worker thread
+// drains bounded chunks through WriteFile and supports CancelSynchronousIo
+// teardown; WinState::mutex guards queue, progress timestamps, failure and
+// stop flags.
 class OutputTransport : public Transport {
 public:
-    explicit OutputTransport(int fd) : m_fd(fd) {
-#if !defined(_WIN32)
+    OutputTransport(int fd, transport::Handle wakeWrite) : m_fd(fd) {
+#if defined(_WIN32)
+        m_state = std::make_shared<WinState>();
+        m_state->outputHandle = borrowedHandleForFd(fd);
+        m_state->wakeWrite = wakeWrite;
+        if (m_state->outputHandle == INVALID_HANDLE_VALUE) {
+            m_state->failed = true;
+            return;
+        }
+        std::shared_ptr<WinState> state = m_state;
+        m_worker = std::thread([state = std::move(state)] { writeLoopWin(state); });
+#else
+        (void)wakeWrite;
         if (m_fd >= 0) {
             const int flags = ::fcntl(m_fd, F_GETFL, 0);
             if (flags >= 0 && (static_cast<unsigned>(flags) & static_cast<unsigned>(O_NONBLOCK)) == 0U) {
@@ -276,6 +480,7 @@ public:
     }
 
     ~OutputTransport() override {
+        stop();
 #if !defined(_WIN32)
         if (m_savedFlags.has_value() && m_fd >= 0) {
             (void)::fcntl(m_fd, F_SETFL, *m_savedFlags);
@@ -287,22 +492,52 @@ public:
     OutputTransport& operator=(const OutputTransport&) = delete;
 
     void send(std::string message) override {
-        if (m_failed) return;
         message.push_back('\n');
 #if defined(_WIN32)
-        if (!transport::writeAllFile(m_fd, message)) m_failed = true;
+        bool overflowed = false;
+        {
+            const std::lock_guard lock(m_state->mutex);
+            if (m_state->failed || m_state->stopping) return;
+            const std::size_t pending = m_state->queuedBytes + m_state->inFlightBytes;
+            if (pending + message.size() > kMaxOutputQueuedBytes) {
+                m_state->failed = true;
+                m_state->discarded = true;
+                m_state->stopping = true;
+                m_state->queue.clear();
+                m_state->queuedBytes = 0;
+                overflowed = true;
+            } else {
+                if (pending == 0) {
+                    m_state->lastProgress = Clock::now();
+                    m_state->eofObservedAt = std::nullopt;
+                }
+                m_state->queuedBytes += message.size();
+                m_state->queue.push_back(std::move(message));
+            }
+        }
+        if (overflowed) {
+            stop();
+            return;
+        }
+        m_state->cv.notify_one();
 #else
+        if (m_failed) return;
         const std::size_t queued = m_out.size() - m_sent;
         if (queued + message.size() > kMaxOutputQueuedBytes) {
             m_failed = true;
             resetOutBuffer(m_out, m_sent);
             return;
         }
+        const bool wasEmpty = (queued == 0);
         if (m_out.empty()) {
             m_out = std::move(message);
             m_sent = 0;
         } else {
             m_out.append(message);
+        }
+        if (wasEmpty) {
+            m_lastProgress = Clock::now();
+            m_eofObservedAt = std::nullopt;
         }
         flush();
 #endif
@@ -317,47 +552,66 @@ public:
             const ssize_t n = ::write(m_fd, data, remaining);
             if (n > 0) {
                 m_sent += static_cast<std::size_t>(n);
-                m_stalledSince = std::nullopt;
-                m_eofStallSince = std::nullopt;
+                m_lastProgress = Clock::now();
                 compactOutBuffer(m_out, m_sent);
                 continue;
             }
             if (n < 0 && errno == EINTR) continue;
-            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-                if (!m_stalledSince.has_value()) m_stalledSince = Clock::now();
-                return;
-            }
+            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return;
             m_failed = true;
             resetOutBuffer(m_out, m_sent);
             return;
         }
         resetOutBuffer(m_out, m_sent);
-        m_stalledSince = std::nullopt;
-        m_eofStallSince = std::nullopt;
+        m_eofObservedAt = std::nullopt;
 #endif
     }
 
     bool checkStall(Clock::time_point now, bool stdinClosed) {
 #if defined(_WIN32)
-        (void)now;
-        (void)stdinClosed;
+        bool stalled = false;
+        {
+            const std::lock_guard lock(m_state->mutex);
+            if (m_state->failed) return true;
+            if (m_state->queuedBytes == 0 && m_state->inFlightBytes == 0) {
+                m_state->eofObservedAt = std::nullopt;
+                return false;
+            }
+            Clock::time_point base = m_state->lastProgress;
+            std::chrono::milliseconds limit = kStdoutStallTimeout;
+            if (stdinClosed) {
+                if (!m_state->eofObservedAt.has_value()) m_state->eofObservedAt = now;
+                base = std::max(m_state->eofObservedAt.value_or(now), m_state->lastProgress);
+                limit = kEofStdoutStallTimeout;
+            }
+            if (now > base && now - base >= limit) {
+                m_state->failed = true;
+                m_state->discarded = true;
+                m_state->stopping = true;
+                m_state->queue.clear();
+                m_state->queuedBytes = 0;
+                stalled = true;
+            }
+        }
+        if (stalled) {
+            stop();
+            return true;
+        }
         return false;
 #else
         if (m_failed) return true;
         if (!hasPending()) {
-            m_eofStallSince = std::nullopt;
+            m_eofObservedAt = std::nullopt;
             return false;
         }
+        Clock::time_point base = m_lastProgress;
+        std::chrono::milliseconds limit = kStdoutStallTimeout;
         if (stdinClosed) {
-            if (!m_eofStallSince.has_value()) m_eofStallSince = now;
-            if (now - *m_eofStallSince >= kEofStdoutStallTimeout) {
-                m_failed = true;
-                resetOutBuffer(m_out, m_sent);
-                return true;
-            }
-            return false;
+            if (!m_eofObservedAt.has_value()) m_eofObservedAt = now;
+            base = std::max(m_eofObservedAt.value_or(now), m_lastProgress);
+            limit = kEofStdoutStallTimeout;
         }
-        if (m_stalledSince.has_value() && now - *m_stalledSince >= kStdoutStallTimeout) {
+        if (now > base && now - base >= limit) {
             m_failed = true;
             resetOutBuffer(m_out, m_sent);
             return true;
@@ -366,39 +620,246 @@ public:
 #endif
     }
 
-    int remainingStallMs(Clock::time_point now, bool stdinClosed) const noexcept {
+    int remainingStallMs(Clock::time_point now, bool stdinClosed) const {
 #if defined(_WIN32)
-        (void)now;
-        (void)stdinClosed;
-        return -1;
+        const std::lock_guard lock(m_state->mutex);
+        if (m_state->failed || (m_state->queuedBytes == 0 && m_state->inFlightBytes == 0)) return -1;
+        Clock::time_point base = m_state->lastProgress;
+        std::chrono::milliseconds limit = kStdoutStallTimeout;
+        if (stdinClosed) {
+            base = std::max(m_state->eofObservedAt.value_or(now), m_state->lastProgress);
+            limit = kEofStdoutStallTimeout;
+        }
+        return msUntil(now, base + limit);
 #else
         if (!hasPending()) return -1;
-        const auto base = stdinClosed
-                              ? (m_eofStallSince.has_value() ? *m_eofStallSince : now)
-                              : (m_stalledSince.has_value() ? *m_stalledSince : now);
-        const auto limit = stdinClosed ? kEofStdoutStallTimeout : kStdoutStallTimeout;
+        Clock::time_point base = m_lastProgress;
+        std::chrono::milliseconds limit = kStdoutStallTimeout;
+        if (stdinClosed) {
+            base = std::max(m_eofObservedAt.value_or(now), m_lastProgress);
+            limit = kEofStdoutStallTimeout;
+        }
         return msUntil(now, base + limit);
 #endif
     }
 
     void fail() {
+#if defined(_WIN32)
+        {
+            const std::lock_guard lock(m_state->mutex);
+            m_state->failed = true;
+            m_state->discarded = true;
+            m_state->stopping = true;
+            m_state->queue.clear();
+            m_state->queuedBytes = 0;
+        }
+        stop();
+#else
         m_failed = true;
         resetOutBuffer(m_out, m_sent);
+#endif
+    }
+
+    void stop() noexcept {
+#if defined(_WIN32)
+        if (!m_worker.joinable()) return;
+        try {
+            {
+                const std::lock_guard lock(m_state->mutex);
+                if (m_state->queuedBytes > 0 || m_state->inFlightBytes > 0) m_state->discarded = true;
+                m_state->stopping = true;
+                m_state->queue.clear();
+                m_state->queuedBytes = 0;
+            }
+            m_state->cv.notify_all();
+            {
+                std::unique_lock lock(m_state->mutex);
+                m_state->doneCv.wait(lock, [this] { return m_state->workerStarted || m_state->workerExited; });
+                const HANDLE threadHandle = m_state->workerThread.get();
+                const HANDLE outputHandle = m_state->outputHandle;
+                while (!m_state->workerExited) {
+                    if (threadHandle != nullptr) {
+                        lock.unlock();
+                        (void)::CancelSynchronousIo(threadHandle);
+                        lock.lock();
+                    } else if (outputHandle != INVALID_HANDLE_VALUE) {
+                        lock.unlock();
+                        (void)::CancelIoEx(outputHandle, nullptr);
+                        lock.lock();
+                    }
+                    if (m_state->workerExited) break;
+                    (void)m_state->doneCv.wait_for(lock, std::chrono::milliseconds(5), [this] { return m_state->workerExited; });
+                }
+            }
+            m_worker.join();
+        } catch (...) {  // NOLINT(bugprone-empty-catch): stop/destructor must not throw
+        }
+#endif
     }
 
     int fd() const noexcept { return m_fd; }
-    bool hasPending() const noexcept { return !m_failed && m_sent < m_out.size(); }
-    bool failed() const noexcept { return m_failed; }
+    bool hasPending() const {
+#if defined(_WIN32)
+        const std::lock_guard lock(m_state->mutex);
+        return !m_state->failed && (m_state->queuedBytes > 0 || m_state->inFlightBytes > 0);
+#else
+        return !m_failed && m_sent < m_out.size();
+#endif
+    }
+    bool isBackpressured() const {
+#if defined(_WIN32)
+        const std::lock_guard lock(m_state->mutex);
+        return !m_state->failed && (m_state->queuedBytes + m_state->inFlightBytes >= kWinOutputBackpressureBytes);
+#else
+        return hasPending();
+#endif
+    }
+    bool failed() const {
+#if defined(_WIN32)
+        const std::lock_guard lock(m_state->mutex);
+        return m_state->failed || m_state->discarded;
+#else
+        return m_failed;
+#endif
+    }
 
 private:
+#if defined(_WIN32)
+    // Thread-safe: `mutex` guards queue, byte counts, progress timestamps,
+    // failure/discard/stop flags and `workerThread`. Shared between
+    // OutputTransport and its joined worker thread so the thread lambda
+    // captures no raw `this` (rule 12).
+    struct WinState {
+        std::mutex mutex;
+        std::condition_variable cv;
+        std::condition_variable doneCv;
+        HANDLE outputHandle = INVALID_HANDLE_VALUE;
+        transport::Handle wakeWrite = transport::kNoHandle;
+        std::deque<std::string> queue;
+        std::size_t queuedBytes = 0;
+        std::size_t inFlightBytes = 0;
+        Clock::time_point lastProgress{};
+        std::optional<Clock::time_point> eofObservedAt;
+        bool failed = false;
+        bool discarded = false;
+        bool stopping = false;
+        bool workerStarted = false;
+        bool workerExited = false;
+        WinHandle workerThread;
+    };
+
+    static void writeLoopWin(const std::shared_ptr<WinState>& state) {
+        // Windows output worker thread only.
+        struct ExitGuard {
+            const std::shared_ptr<WinState>& target;
+            explicit ExitGuard(const std::shared_ptr<WinState>& s) : target(s) {}
+            ~ExitGuard() {
+                try {
+                    {
+                        const std::lock_guard lock(target->mutex);
+                        target->workerExited = true;
+                    }
+                    target->doneCv.notify_all();
+                } catch (...) {  // NOLINT(bugprone-empty-catch): destructor must not throw
+                }
+            }
+            ExitGuard(const ExitGuard&) = delete;
+            ExitGuard& operator=(const ExitGuard&) = delete;
+        };
+        const ExitGuard exitGuard(state);
+        try {
+            {
+                WinHandle selfThread = duplicateCurrentThreadHandle();
+                const std::lock_guard lock(state->mutex);
+                state->workerThread = std::move(selfThread);
+                state->workerStarted = true;
+            }
+            state->doneCv.notify_all();
+            while (true) {
+                std::string chunk;
+                {
+                    std::unique_lock lock(state->mutex);
+                    state->cv.wait(lock, [&] { return state->stopping || state->failed || !state->queue.empty(); });
+                    if (state->stopping || state->failed) {
+                        if (!state->queue.empty()) state->discarded = true;
+                        state->queue.clear();
+                        state->queuedBytes = 0;
+                        return;
+                    }
+                    chunk = std::move(state->queue.front());
+                    state->queue.pop_front();
+                    state->queuedBytes = state->queuedBytes >= chunk.size() ? (state->queuedBytes - chunk.size()) : 0;
+                    state->inFlightBytes = chunk.size();
+                }
+                std::size_t offset = 0;
+                while (offset < chunk.size()) {
+                    const DWORD toWrite = static_cast<DWORD>(std::min<std::size_t>(chunk.size() - offset, kWinWriteChunkBytes));
+                    DWORD written = 0;
+                    const BOOL ok = ::WriteFile(state->outputHandle, chunk.data() + offset, toWrite, &written, nullptr);
+                    if (ok == 0 || written == 0) {
+                        const DWORD err = ok == 0 ? ::GetLastError() : ERROR_BROKEN_PIPE;
+                        {
+                            const std::lock_guard lock(state->mutex);
+                            state->inFlightBytes = 0;
+                            state->discarded = true;
+                            if (!(err == ERROR_OPERATION_ABORTED && state->stopping)) state->failed = true;
+                            state->queue.clear();
+                            state->queuedBytes = 0;
+                        }
+                        transport::wake(state->wakeWrite);
+                        return;
+                    }
+                    offset += static_cast<std::size_t>(written);
+                    bool shouldWake = false;
+                    bool stopNow = false;
+                    {
+                        const std::lock_guard lock(state->mutex);
+                        const std::size_t before = state->queuedBytes + state->inFlightBytes;
+                        state->inFlightBytes = chunk.size() - offset;
+                        const std::size_t after = state->queuedBytes + state->inFlightBytes;
+                        state->lastProgress = Clock::now();
+                        if (state->stopping || state->failed) {
+                            if (after > 0) state->discarded = true;
+                            state->inFlightBytes = 0;
+                            state->queue.clear();
+                            state->queuedBytes = 0;
+                            stopNow = true;
+                        } else if (after == 0) {
+                            state->eofObservedAt = std::nullopt;
+                            shouldWake = true;
+                        } else if (before >= kWinOutputBackpressureBytes && after < kWinOutputBackpressureBytes) {
+                            shouldWake = true;
+                        }
+                    }
+                    if (stopNow) return;
+                    if (shouldWake) transport::wake(state->wakeWrite);
+                }
+            }
+        } catch (...) {  // NOLINT(bugprone-empty-catch): worker thread must not terminate
+            {
+                const std::lock_guard lock(state->mutex);
+                state->failed = true;
+                state->discarded = true;
+                state->inFlightBytes = 0;
+                state->queue.clear();
+                state->queuedBytes = 0;
+            }
+            transport::wake(state->wakeWrite);
+        }
+    }
+
+    int m_fd;
+    // Shared between OutputTransport and its joined worker thread (rule 12).
+    std::shared_ptr<WinState> m_state;
+    std::thread m_worker;
+#else
     int m_fd;
     bool m_failed = false;
     std::string m_out;
     std::size_t m_sent = 0;
-#if !defined(_WIN32)
     std::optional<int> m_savedFlags;
-    std::optional<Clock::time_point> m_stalledSince;
-    std::optional<Clock::time_point> m_eofStallSince;
+    Clock::time_point m_lastProgress{};
+    std::optional<Clock::time_point> m_eofObservedAt;
 #endif
 };
 
@@ -686,18 +1147,37 @@ private:
             }
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): bytes as text
             const std::string_view bytes(reinterpret_cast<const char*>(buffer.data()), static_cast<std::size_t>(n));
-            for (const auto& line : link.reader.feed(bytes)) answer(link, line);
+            for (auto& event : link.reader.feedEvents(bytes)) {
+                if (event.oversized) {
+                    drop(link, RpcError{rpc::kInternalError, std::string(kOversizedReply)});
+                    return;
+                }
+                answer(link, event.line);
+                if (!link.fd.valid()) return;
+            }
+            if (link.reader.dropped() > 0) {
+                drop(link, RpcError{rpc::kInternalError, std::string(kOversizedReply)});
+                return;
+            }
         }
     }
 
-    // Closes a connection and ends each call that waits on it. prune() removes it.
-    void drop(Link& link) {
+    // Closes a connection and ends each call that waits on it. prune() removes
+    // it. When `protocolError` is set, every waiting request settles with that
+    // explicit JSON-RPC error instead of the app-closed fallback.
+    void drop(Link& link, std::optional<RpcError> protocolError = std::nullopt) {
         link.fd.reset();
         link.connecting = false;
         resetOutBuffer(link.out, link.sent);
         m_appsCacheValid = false;
         auto waiting = std::exchange(link.waiting, {});
-        for (auto& [id, waiter] : waiting) settle(std::move(waiter), nullptr);
+        for (auto& [id, waiter] : waiting) {
+            if (protocolError.has_value()) {
+                waiter.done(*protocolError);
+            } else {
+                settle(std::move(waiter), nullptr);
+            }
+        }
     }
 
     void prune() {
@@ -734,6 +1214,8 @@ private:
     // relay thread, while synchronous completions on the relay thread run inline.
     CallDone wrapDone(CallDone done) const {
         const std::shared_ptr<Inbox> inbox = m_inbox;
+        // std::function requires copyable callables; shared_ptr wraps the
+        // move-once callback and payload transferred onto the relay inbox.
         auto shared = std::make_shared<CallDone>(std::move(done));
         return [inbox, shared = std::move(shared)](std::variant<Json, RpcError> outcome) mutable {
             if (std::this_thread::get_id() == inbox->relayThread) {
@@ -795,12 +1277,19 @@ int runRelay(const RelayOptions& options) {
     transport::ignoreBrokenPipeSignal();
     auto wake = transport::makeWakePipe();
     if (!wake) return 1;
+#if !defined(_WIN32)
+    auto readerCancel = transport::makeWakePipe();
+    if (!readerCancel) return 1;
+#endif
     auto inbox = std::make_shared<Inbox>();
     inbox->relayThread = std::this_thread::get_id();
     inbox->wake = std::move(wake).value();
-    std::thread reader([inbox, fd = options.input] { readLoop(inbox, fd); });
+#if !defined(_WIN32)
+    inbox->readerCancel = std::move(readerCancel).value();
+#endif
+    StdinReader reader(inbox, options.input);
 
-    OutputTransport output(options.output);
+    OutputTransport output(options.output, inbox->wake.write.get());
     AppLinks apps(options, output, inbox);
     ServerInfo info = options.info;
     // AppLinks passes the app's notifications/tools/list_changed on.
@@ -809,7 +1298,9 @@ int runRelay(const RelayOptions& options) {
     int status = 0;
     std::vector<transport::PollItem> items;
     std::deque<LineEvent> localLines;
-    std::optional<Clock::time_point> eofDeadline;
+    std::optional<Clock::time_point> eofProviderDeadline;
+    bool providerGraceExpired = false;
+    bool sessionClosed = false;
 
     while (true) {
         output.flush();
@@ -825,7 +1316,7 @@ int runRelay(const RelayOptions& options) {
             const std::lock_guard lock(inbox->mutex);
             tasks.swap(inbox->tasks);
             ended = inbox->ended;
-            if (!output.hasPending() && localLines.empty() && !inbox->lines.empty()) {
+            if (!output.isBackpressured() && localLines.empty() && !inbox->lines.empty()) {
                 std::size_t poppedBytes = 0;
                 while (!inbox->lines.empty()) {
                     LineEvent ev = std::move(inbox->lines.front());
@@ -852,7 +1343,7 @@ int runRelay(const RelayOptions& options) {
         }
 
         bool reclaimAfterLargeFrame = false;
-        while (!localLines.empty() && !output.hasPending() && !output.failed()) {
+        while (!localLines.empty() && !output.isBackpressured() && !output.failed()) {
             std::size_t lineBytes = 0;
             bool wasOversized = false;
             {
@@ -874,38 +1365,45 @@ int runRelay(const RelayOptions& options) {
             break;
         }
 
-        if (!output.hasPending() && (inboxHasMore || !localLines.empty())) {
-#if !defined(_WIN32)
-            if (options.stopFd >= 0 && fdReadable(options.stopFd)) {
-                drainSignalFd(options.stopFd);
-                break;
-            }
-#endif
-            continue;
-        }
-
         const auto now = Clock::now();
         const bool allInputDispatched = ended && localLines.empty() && !inboxHasMore;
+        bool waitingProvider = false;
         if (allInputDispatched) {
-            if (session.pending() == 0 && !output.hasPending()) break;
-            if (!eofDeadline.has_value()) eofDeadline = now + kEofDrainGrace;
-            if (now >= *eofDeadline) break;
+            if (!providerGraceExpired && session.pending() > 0) {
+                if (!eofProviderDeadline.has_value()) eofProviderDeadline = now + kEofDrainGrace;
+                if (now >= *eofProviderDeadline) {
+                    session.close();
+                    sessionClosed = true;
+                    providerGraceExpired = true;
+                    eofProviderDeadline.reset();
+                } else {
+                    waitingProvider = true;
+                }
+            } else {
+                eofProviderDeadline.reset();
+                if (!sessionClosed) {
+                    session.close();
+                    sessionClosed = true;
+                }
+            }
+            if (!waitingProvider && !output.hasPending()) break;
         }
 
         bool stdinClosed = ended;
-#if !defined(_WIN32)
         if (!stdinClosed && output.hasPending()) stdinClosed = inputPeerClosed(options.input);
-#endif
         if (output.checkStall(now, stdinClosed)) {
             status = 1;
             break;
         }
 
+        const bool hasMoreInput = !output.isBackpressured() && (inboxHasMore || !localLines.empty());
+        const bool pollApps = !allInputDispatched || waitingProvider;
+
         items.clear();
         items.push_back({inbox->wake.read.get(), transport::kPollIn, 0});
+#if !defined(_WIN32)
         std::size_t stopIdx = kNoIndex;
         std::size_t outIdx = kNoIndex;
-#if !defined(_WIN32)
         if (options.stopFd >= 0) {
             stopIdx = items.size();
             items.push_back({options.stopFd, transport::kPollIn, 0});
@@ -916,17 +1414,21 @@ int runRelay(const RelayOptions& options) {
         }
 #endif
         const std::size_t appsFirst = items.size();
-        apps.pollItems(items);
+        if (pollApps) apps.pollItems(items);
 
         int timeoutMs = -1;
-        if (eofDeadline.has_value()) clampTimeoutMs(timeoutMs, msUntil(now, *eofDeadline));
+        if (hasMoreInput) clampTimeoutMs(timeoutMs, 0);
+        if (waitingProvider && eofProviderDeadline.has_value()) clampTimeoutMs(timeoutMs, msUntil(now, *eofProviderDeadline));
         if (output.hasPending()) {
             clampTimeoutMs(timeoutMs, output.remainingStallMs(now, stdinClosed));
-            // Wake periodically while stdout is stalled so stdin EOF (POLLHUP) is noticed promptly
-            // even while readLoop is paused on inbox->spaceCv.
-            clampTimeoutMs(timeoutMs, 100);
+            // Wake periodically while stdout is stalled and stdin has not reached EOF yet
+            // so peer close (POLLHUP / broken pipe) is noticed promptly even while readLoop
+            // is paused on inbox->spaceCv.
+            if (!stdinClosed) clampTimeoutMs(timeoutMs, 100);
         }
-        if (const int appTimeout = apps.nextTimeoutMs(now); appTimeout >= 0) clampTimeoutMs(timeoutMs, appTimeout);
+        if (pollApps) {
+            if (const int appTimeout = apps.nextTimeoutMs(now); appTimeout >= 0) clampTimeoutMs(timeoutMs, appTimeout);
+        }
 
         if (transport::pollStreams(items, timeoutMs) < 0) {
             status = 1;
@@ -952,35 +1454,21 @@ int runRelay(const RelayOptions& options) {
             }
         }
 #endif
-        apps.handle(items, appsFirst, Clock::now());
-        if (output.failed()) {
-            status = 1;
-            break;
+        if (pollApps) {
+            apps.handle(items, appsFirst, Clock::now());
+            if (output.failed()) {
+                status = 1;
+                break;
+            }
         }
     }
 
     session.close();
-    bool readerExited = false;
-    bool waitReader = false;
-    {
-        const std::lock_guard lock(inbox->mutex);
-        inbox->aborted = true;
-        readerExited = inbox->exited;
-        waitReader = !readerExited && (inbox->ended || inbox->waitingForSpace);
-    }
-    inbox->spaceCv.notify_all();
-    if (waitReader) {
-        std::unique_lock lock(inbox->mutex);
-        readerExited = inbox->doneCv.wait_for(lock, std::chrono::milliseconds(50), [&] { return inbox->exited; });
-    }
-    // At the end of the input (or when paused on spaceCv) the thread has returned.
-    // After a failure or stop signal while stdin is still open, it can still wait
-    // in read(2): it keeps its own share of the inbox and ends with the process.
-    if (readerExited) {
-        reader.join();
-    } else {
-        reader.detach();
-    }
+    output.flush();
+    if (output.failed() || output.hasPending()) status = 1;
+    output.stop();
+    if (output.failed()) status = 1;
+    reader.stop();
     return status;
 }
 

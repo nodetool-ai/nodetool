@@ -802,6 +802,18 @@ void guestTextEncodingPreservesNativeAndLegacy(LoadedGuest& g) {
            "true:\xC4\x84" "A");
   CHECK_EQ(g.errorName("new TextDecoder('no-such-encoding')"), "RangeError");
   CHECK_EQ(g.errorName("TextDecoder('utf-8')"), "TypeError");
+  // ASTRA-R2-GR-28: guest RangeError from options.fatal getter must propagate
+  // unchanged without being swallowed by fallback or invoking getter twice.
+  CHECK_EQ(g.eval("(() => { let calls = 0; const opts = { get fatal() { "
+                  "if (++calls === 1) throw new RangeError('getter-boom'); return false; } }; "
+                  "try { new TextDecoder('utf-8', opts); return 'unexpected:' + calls; } "
+                  "catch (e) { return e.name + ':' + e.message + ':' + calls; } })()"),
+           "RangeError:getter-boom:1");
+  CHECK_EQ(g.eval("(() => { let calls = 0; const opts = { get fatal() { "
+                  "if (++calls === 1) throw new RangeError('legacy-getter-boom'); return false; } }; "
+                  "try { new TextDecoder('iso-8859-2', opts); return 'unexpected:' + calls; } "
+                  "catch (e) { return e.name + ':' + e.message + ':' + calls; } })()"),
+           "RangeError:legacy-getter-boom:1");
 }
 
 void teardownDuringATimerWait() {

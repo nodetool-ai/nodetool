@@ -1184,7 +1184,38 @@ void wireTelemetryReportsLiveValuesWithZeroAudioAllocations() {
             "wire telemetry caused audio-thread allocations: " + std::to_string(probe.allocations.load()));
 }
 
-// SVC-LOCK-6: Rapid LiveSession::update() bursts coalesce superseded pending
+// Thread-safe (lock-free atomics only): shared via std::shared_ptr between the
+// test thread and queued prepare-thread callbacks because callbacks may still
+// execute or unwind during test failure and teardown, so unique stack ownership
+// is impossible (native rules 1, 9, 12).
+struct PrepareGateState {
+    std::atomic<bool> enteredGate{false};
+    std::atomic<bool> releaseGate{false};
+    std::atomic<bool> enteredMidBarrier{false};
+    std::atomic<bool> releaseMidBarrier{false};
+    std::atomic<bool> afterAllDone{false};
+};
+
+// Test thread only. Releases every gate in PrepareGateState on scope exit so
+// an assertion failure never stalls LiveSession teardown (native rules 9, 13).
+class ScopedGateRelease {
+public:
+    explicit ScopedGateRelease(std::shared_ptr<PrepareGateState> state) noexcept
+        : m_state(std::move(state)) {}
+    ~ScopedGateRelease() {
+        if (m_state) {
+            m_state->releaseGate.store(true, std::memory_order_release);
+            m_state->releaseMidBarrier.store(true, std::memory_order_release);
+        }
+    }
+    ScopedGateRelease(const ScopedGateRelease&) = delete;
+    ScopedGateRelease& operator=(const ScopedGateRelease&) = delete;
+
+private:
+    std::shared_ptr<PrepareGateState> m_state;
+};
+
+// SVC-LOCK-6: Rapid LiveSession::update() bursts coalesce consecutive pending
 // plans so prepareTasks stays bounded at O(1) while preserving FIFO ordering
 // with postPrepareWork / slot publications and always activating the latest plan.
 void sessionUpdateCoalescesSupersededPlans() {
@@ -1198,39 +1229,162 @@ void sessionUpdateCoalescesSupersededPlans() {
     session->update(tonePlan(1, 0.25));
     require(session->waitForRevision(1, 2s), "coalesce test rev 1 never activated");
 
-    // Hold the prepare thread on a gate while enqueueing 500 updates.
-    auto enteredGate = std::make_shared<std::atomic<bool>>(false);
-    auto releaseGate = std::make_shared<std::atomic<bool>>(false);
-    session->postPrepareWork([enteredGate, releaseGate]() {
-        enteredGate->store(true, std::memory_order_release);
+    // Hold the prepare thread on a gate while enqueueing 500 consecutive updates.
+    auto gate = std::make_shared<PrepareGateState>();
+    ScopedGateRelease releaseOnExit(gate);
+    session->postPrepareWork([gate]() {
+        gate->enteredGate.store(true, std::memory_order_release);
         const auto dl = std::chrono::steady_clock::now() + 5s;
-        while (!releaseGate->load(std::memory_order_acquire) && std::chrono::steady_clock::now() < dl) {
+        while (!gate->releaseGate.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < dl) {
             std::this_thread::sleep_for(1ms);
         }
     });
-    require(waitUntil([&] { return enteredGate->load(std::memory_order_acquire); }, 2s),
+    require(waitUntil([&] { return gate->enteredGate.load(std::memory_order_acquire); }, 2s),
             "prepare thread never entered coalesce test gate");
 
     for (std::uint64_t rev = 2; rev <= 501; ++rev) {
         session->update(tonePlan(rev, 0.25, 220.0 + static_cast<double>(rev)));
     }
-    // Enqueue a barrier AFTER the burst to prove FIFO ordering after the coalesced update.
-    auto afterUpdateObservedRev = std::make_shared<std::atomic<std::uint64_t>>(0);
-    session->postPrepareWork([afterUpdateObservedRev, rawSession = session.get()]() {
-        afterUpdateObservedRev->store(rawSession->stats().publishedPlans, std::memory_order_release);
+    // Enqueue a barrier AFTER the burst; holding the prepare thread inside it
+    // lets the test thread verify that the coalesced update published BEFORE the
+    // barrier ran without capturing any raw session pointer (native rule 12).
+    session->postPrepareWork([gate]() {
+        gate->enteredMidBarrier.store(true, std::memory_order_release);
+        const auto dl = std::chrono::steady_clock::now() + 5s;
+        while (!gate->releaseMidBarrier.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < dl) {
+            std::this_thread::sleep_for(1ms);
+        }
     });
 
-    releaseGate->store(true, std::memory_order_release);
-    require(session->waitForRevision(501, 5s), "coalesced rev 501 never activated");
-    require(waitUntil([&] { return afterUpdateObservedRev->load(std::memory_order_acquire) >= 2; }, 2s),
+    gate->releaseGate.store(true, std::memory_order_release);
+    require(waitUntil([&] { return gate->enteredMidBarrier.load(std::memory_order_acquire); }, 5s),
             "postPrepareWork barrier did not run after coalesced update");
+    require(session->stats().publishedPlans == 2,
+            "coalesced rev 501 did not publish before postPrepareWork barrier, got " +
+                std::to_string(session->stats().publishedPlans));
+    gate->releaseMidBarrier.store(true, std::memory_order_release);
 
+    require(session->waitForRevision(501, 5s), "coalesced rev 501 never activated");
     const auto st = session->stats();
     require(st.planRevision == 501, "expected final rev 501 after coalesced burst");
     require(st.coalescedPlans == 499,
             "expected 499 coalesced plans from 500-update burst, got " + std::to_string(st.coalescedPlans));
     require(st.publishedPlans == 2,
             "expected only 2 published plans (rev 1 + rev 501), got " + std::to_string(st.publishedPlans));
+}
+
+// ASTRA-R2-SVC-3: Plan coalescing must NOT cross intervening postPrepareWork
+// callbacks or slot publications. Verifies both:
+// 1. rev 2 (valid) -> postPrepareWork -> invalid rev 3 publishes rev 2 BEFORE
+//    the callback runs, then rejects invalid rev 3 while keeping rev 2 active.
+// 2. rev 4 -> publishBufferSlot -> rev 5 -> rev 6 preserves rev 4 across the
+//    slot publication boundary while still coalescing adjacent rev 5 -> rev 6.
+void sessionPlanCoalescingRespectsFifoBoundaries() {
+    LiveConfig cfg;
+    cfg.sampleRate = 48000;
+    cfg.requestRealtimeClass = false;
+    std::string err;
+    auto session = LiveSession::open(cfg, &err);
+    require(session != nullptr, "FIFO boundary test session open failed: " + err);
+
+    session->update(tonePlan(1, 0.25, 220.0));
+    require(session->waitForRevision(1, 2s), "FIFO boundary test rev 1 never activated");
+
+    // Part 1: rev 2 (valid) -> postPrepareWork -> invalid rev 3.
+    {
+        auto gate = std::make_shared<PrepareGateState>();
+        ScopedGateRelease releaseOnExit(gate);
+        session->postPrepareWork([gate]() {
+            gate->enteredGate.store(true, std::memory_order_release);
+            const auto dl = std::chrono::steady_clock::now() + 5s;
+            while (!gate->releaseGate.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < dl) {
+                std::this_thread::sleep_for(1ms);
+            }
+        });
+        require(waitUntil([&] { return gate->enteredGate.load(std::memory_order_acquire); }, 2s),
+                "prepare thread never entered FIFO boundary gate 1");
+
+        session->update(tonePlan(2, 0.25, 330.0));
+        session->postPrepareWork([gate]() {
+            gate->enteredMidBarrier.store(true, std::memory_order_release);
+            const auto dl = std::chrono::steady_clock::now() + 5s;
+            while (!gate->releaseMidBarrier.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < dl) {
+                std::this_thread::sleep_for(1ms);
+            }
+        });
+        // Invalid rev 3 (wrong sampleRate / invalid JSON structure) queued AFTER postPrepareWork.
+        session->update(R"({"schemaVersion":1,"revision":3,"session":{"sampleRate":99999}})");
+        session->postPrepareWork([gate]() {
+            gate->afterAllDone.store(true, std::memory_order_release);
+        });
+
+        gate->releaseGate.store(true, std::memory_order_release);
+        require(waitUntil([&] { return gate->enteredMidBarrier.load(std::memory_order_acquire); }, 5s),
+                "prepare thread never reached mid-barrier between rev 2 and invalid rev 3");
+
+        // While paused INSIDE the intervening postPrepareWork callback:
+        // rev 2 MUST already be published and invalid rev 3 MUST NOT have run yet.
+        const auto midStats = session->stats();
+        require(midStats.publishedPlans == 2,
+                "FIFO violation: rev 2 was skipped or coalesced across postPrepareWork (publishedPlans=" +
+                    std::to_string(midStats.publishedPlans) + ")");
+        require(midStats.rejectedPlans == 0,
+                "FIFO violation: invalid rev 3 ran before mid-barrier (rejectedPlans=" +
+                    std::to_string(midStats.rejectedPlans) + ")");
+        require(midStats.coalescedPlans == 0,
+                "FIFO violation: invalid rev 3 coalesced with rev 2 across postPrepareWork");
+        require(session->waitForRevision(2, 2s),
+                "FIFO violation: audio thread did not activate rev 2 before mid-barrier");
+
+        gate->releaseMidBarrier.store(true, std::memory_order_release);
+        require(waitUntil([&] { return gate->afterAllDone.load(std::memory_order_acquire); }, 5s),
+                "prepare thread did not finish after mid-barrier");
+
+        const auto endStats = session->stats();
+        require(endStats.publishedPlans == 2, "expected publishedPlans == 2 after invalid rev 3");
+        require(endStats.rejectedPlans == 1,
+                "expected invalid rev 3 to be rejected after mid-barrier, got " +
+                    std::to_string(endStats.rejectedPlans));
+        require(endStats.planRevision == 2,
+                "expected active rev 2 to survive invalid rev 3 rejection, got " +
+                    std::to_string(endStats.planRevision));
+        require(session->lastRejection().has_value(), "expected lastRejection diagnostic for invalid rev 3");
+    }
+
+    // Part 2: publishBufferSlot acts as a FIFO boundary while adjacent updates still coalesce.
+    {
+        auto gate = std::make_shared<PrepareGateState>();
+        ScopedGateRelease releaseOnExit(gate);
+        session->postPrepareWork([gate]() {
+            gate->enteredGate.store(true, std::memory_order_release);
+            const auto dl = std::chrono::steady_clock::now() + 5s;
+            while (!gate->releaseGate.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < dl) {
+                std::this_thread::sleep_for(1ms);
+            }
+        });
+        require(waitUntil([&] { return gate->enteredGate.load(std::memory_order_acquire); }, 2s),
+                "prepare thread never entered FIFO boundary gate 2");
+
+        session->update(tonePlan(4, 0.25, 440.0));
+        session->publishBufferSlot("pcm_boundary", 2, {0.0f, 0.0f, 0.0f, 0.0f});
+        session->update(tonePlan(5, 0.25, 550.0));
+        session->update(tonePlan(6, 0.25, 660.0));
+        session->postPrepareWork([gate]() {
+            gate->afterAllDone.store(true, std::memory_order_release);
+        });
+
+        gate->releaseGate.store(true, std::memory_order_release);
+        require(waitUntil([&] { return gate->afterAllDone.load(std::memory_order_acquire); }, 5s),
+                "prepare thread did not drain slot-boundary queue");
+        require(session->waitForRevision(6, 5s), "rev 6 did not activate after slot boundary");
+
+        const auto st = session->stats();
+        require(st.publishedPlans == 4,
+                "expected 4 published plans (rev 1, 2, 4, 6), got " + std::to_string(st.publishedPlans));
+        require(st.coalescedPlans == 1,
+                "expected only adjacent rev 5 -> rev 6 to coalesce (1), got " + std::to_string(st.coalescedPlans));
+        require(st.planRevision == 6, "expected active rev 6 after slot-boundary sequence");
+    }
 }
 
 int main() {
@@ -1243,6 +1397,7 @@ int main() {
         slotValueSharedByTwoDomains();
         sessionOnNullDevice();
         sessionUpdateCoalescesSupersededPlans();
+        sessionPlanCoalescingRespectsFifoBoundaries();
         sessionParamsAndEvents();
         sessionPredictAudioSecondsAndMissingDeviceName();
         sessionClockIgnoresUnderrunSilence();

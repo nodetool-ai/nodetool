@@ -21,6 +21,10 @@
 #include <nlohmann/json.hpp>
 #include <poll.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
+#ifdef __APPLE__
+#include <sys/sysctl.h>
+#endif
 
 #include <cerrno>
 #include <chrono>
@@ -667,6 +671,43 @@ void packageAssetsReadAndRefuseEscapes() {
   CHECK(startsWith(run(*e, "__host.packageAssets.read(" + lit(t.path("outside.txt")) + ")"), "error: Invalid storage key"));
   fs::create_symlink(t.path("outside.txt"), t.path("pkg/nodetool-base/link.wav"));
   CHECK(startsWith(run(*e, "__host.packageAssets.read('nodetool-base/link.wav')"), "error: EACCES"));
+}
+
+void packageAssetsMediaCacheFallback() {
+  TempDir t;
+  const std::string shaDirect = std::string(64, 'a');
+  const std::string shaCached = std::string(64, 'b');
+  const std::string shaWrongSize = std::string(64, 'c');
+  const std::string shaSymlink = std::string(64, 'd');
+  writeText(t.path("pkg/nodetool-base/direct.png"), "direct-bytes");
+  writeText(t.path("cache/" + shaDirect + ".png"), "stale-cache");
+  writeText(t.path("cache/" + shaCached + ".png"), "cached-png");
+  writeText(t.path("cache/" + shaWrongSize + ".png"), "short");
+  writeText(t.path("outside.txt"), "secret");
+  fs::create_symlink(t.path("outside.txt"), t.path("cache/" + shaSymlink + ".png"));
+  writeText(t.path("pkg/nodetool-base.media.json"),
+            "{\"version\":1,\"base\":\"https://media.nodetool.ai/base/\",\"files\":{"
+            "\"direct.png\":{\"sha256\":\"" + shaDirect + "\",\"size\":11},"
+            "\"sub/cached.PNG\":{\"sha256\":\"" + shaCached + "\",\"size\":10},"
+            "\"wrong-size.png\":{\"sha256\":\"" + shaWrongSize + "\",\"size\":99},"
+            "\"symlink.png\":{\"sha256\":\"" + shaSymlink + "\",\"size\":6},"
+            "\"bad-hash.png\":{\"sha256\":\"../outside\",\"size\":6}"
+            "}}");
+
+  gr::HostOptions o;
+  o.packageAssetsDir = t.path("pkg");
+  o.packageMediaCacheDir = t.path("cache");
+  auto e = engineWith(o);
+  CHECK(run(*e, "text(__host.packageAssets.read('nodetool-base/direct.png'))") == "direct-bytes");
+  CHECK(run(*e, "text(__host.packageAssets.read('nodetool-base/sub/cached.PNG'))") == "cached-png");
+  CHECK(run(*e, "__host.packageAssets.read('nodetool-base/wrong-size.png')") == "null");
+  CHECK(run(*e, "__host.packageAssets.read('nodetool-base/bad-hash.png')") == "null");
+  CHECK(run(*e, "__host.packageAssets.read('nodetool-base/absent.png')") == "null");
+  CHECK(startsWith(run(*e, "__host.packageAssets.read('nodetool-base/symlink.png')"), "error: EACCES"));
+
+  // A symlinked manifest itself must be refused by noSymlinks confinement.
+  fs::create_symlink(t.path("outside.txt"), t.path("pkg/evil.media.json"));
+  CHECK(startsWith(run(*e, "__host.packageAssets.read('evil/item.png')"), "error: EACCES"));
 }
 
 // --- bundle assets ----------------------------------------------------------
@@ -1728,16 +1769,53 @@ void execCancelKillsProcessGroup() {
     e->releaseRunResources();
   }
 
-  // 3) SOL-GR-16: a descendant that ignores SIGTERM (both when the leader
-  //    waits and when the leader exits immediately while the descendant holds
-  //    stdout open) must be escalated to SIGKILL and terminated completely.
+  // 3) SOL-GR-16 / ASTRA-R2-GR-25: a descendant that ignores SIGTERM (both
+  //    when the leader waits and when the leader exits immediately while the
+  //    descendant holds stdout open) must be escalated to SIGKILL and
+  //    terminated completely. The descendant publishes its PID only AFTER
+  //    installing its TERM handler, and process inspection distinguishes
+  //    zombies from still-running descendants while verifying leader reaping.
+  auto isProcessRunning = [](pid_t pid) -> bool {
+    if (pid <= 0) return false;
+#if defined(__APPLE__)
+    int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, pid};
+    struct kinfo_proc kp {};
+    size_t len = sizeof(kp);
+    if (::sysctl(mib, 4, &kp, &len, nullptr, 0) != 0 || len == 0) {
+      return false;
+    }
+    return kp.kp_proc.p_stat != SZOMB;
+#elif defined(__linux__)
+    std::ifstream statIn("/proc/" + std::to_string(pid) + "/stat");
+    if (!statIn) return false;
+    std::string line;
+    std::getline(statIn, line);
+    const auto rparen = line.rfind(')');
+    if (rparen == std::string::npos || rparen + 2 >= line.size()) return false;
+    const char state = line[rparen + 2];
+    return state != 'Z' && state != 'X';
+#else
+    return ::kill(pid, 0) == 0 || errno == EPERM;
+#endif
+  };
+
   for (int mode = 0; mode < 2; ++mode) {
     const std::string pidName = mode == 0 ? "term_ign_wait.pid" : "term_ign_exited_leader.pid";
+    const std::string leaderName = mode == 0 ? "term_ign_wait.leader" : "term_ign_exited_leader.leader";
     const std::string pidFile = t.path("ws/" + pidName);
+    const std::string leaderFile = t.path("ws/" + leaderName);
+    // Inner `sh -c` installs `trap "" TERM`, atomically publishes its own `$$`,
+    // then execs `sleep 30` preserving SIG_IGN on SIGTERM. Single-quote the
+    // inner script so the outer shell does not prematurely expand `$$` or `$1`.
+    const std::string descScript =
+        "trap \"\" TERM; printf \"%s\\n\" \"$$\" > \"$1.tmp\" && mv \"$1.tmp\" \"$1\"; exec sleep 30";
     const std::string cmd =
         mode == 0
-            ? "(trap '' TERM; exec sleep 30) & echo $! > " + pidName + "; wait"
-            : "(trap '' TERM; exec sleep 30) & echo $! > " + pidName + "; exit 0";
+            ? "printf '%s\\n' \"$$\" > " + leaderName + ".tmp && mv " + leaderName + ".tmp " + leaderName +
+                  "; sh -c '" + descScript + "' _ " + pidName + " & wait"
+            : "printf '%s\\n' \"$$\" > " + leaderName + ".tmp && mv " + leaderName + ".tmp " + leaderName +
+                  "; sh -c '" + descScript + "' _ " + pidName + " & while [ ! -f " + pidName +
+                  " ]; do sleep 0.01; done; exit 0";
     grtest::BoundRun bound(*e, io);
     e->evaluateScript(
         "globalThis.__ignDone = false;"
@@ -1748,24 +1826,36 @@ void execCancelKillsProcessGroup() {
         ");",
         "exec-term-ignore.js");
 
-    pid_t descPid = -1;
-    const auto waitStart = std::chrono::steady_clock::now();
-    while (std::chrono::steady_clock::now() - waitStart < std::chrono::milliseconds(5000 * scale)) {
-      if (fs::exists(pidFile)) {
-        const std::string content = readText(pidFile);
-        if (!content.empty() && content.find('\n') != std::string::npos) {
-          descPid = static_cast<pid_t>(std::strtol(content.c_str(), nullptr, 10));
-          if (descPid > 0) break;
+    auto waitForPidFile = [&](const std::string& file) -> pid_t {
+      const auto start = std::chrono::steady_clock::now();
+      while (std::chrono::steady_clock::now() - start < std::chrono::milliseconds(5000 * scale)) {
+        if (fs::exists(file)) {
+          const std::string content = readText(file);
+          if (!content.empty() && content.find('\n') != std::string::npos) {
+            const pid_t p = static_cast<pid_t>(std::strtol(content.c_str(), nullptr, 10));
+            if (p > 0) return p;
+          }
         }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
       }
-      std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
+      return -1;
+    };
+
+    const pid_t leaderPid = waitForPidFile(leaderFile);
+    const pid_t descPid = waitForPidFile(pidFile);
+    CHECK(leaderPid > 0);
     CHECK(descPid > 0);
     if (mode == 1) {
-      // Give the shell leader a moment to exit while the TERM-ignoring child holds stdout open.
-      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+      // Wait for the shell leader to exit (or become zombie) while the
+      // TERM-ignoring descendant still holds stdout open.
+      const auto exitStart = std::chrono::steady_clock::now();
+      while (isProcessRunning(leaderPid) &&
+             std::chrono::steady_clock::now() - exitStart < std::chrono::milliseconds(2000 * scale)) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      }
+      CHECK(!isProcessRunning(leaderPid));
     }
-    if (descPid > 0) CHECK(::kill(descPid, 0) == 0);
+    if (descPid > 0) CHECK(isProcessRunning(descPid));
 
     const auto cancelStart = std::chrono::steady_clock::now();
     bound.cancel(std::chrono::milliseconds(2500 * scale));
@@ -1777,20 +1867,33 @@ void execCancelKillsProcessGroup() {
     bound.end();
     e->releaseRunResources();
 
+    // Separate assertion: direct child leader was reaped (not even a zombie)
+    // once the cancelled I/O job finishes waitpid on the lane thread.
+    if (leaderPid > 0) {
+      const auto reapStart = std::chrono::steady_clock::now();
+      bool leaderReaped = false;
+      while (std::chrono::steady_clock::now() - reapStart < std::chrono::milliseconds(3000 * scale)) {
+        if (::kill(leaderPid, 0) != 0 && errno == ESRCH) {
+          leaderReaped = true;
+          break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      }
+      CHECK(leaderReaped);
+    }
+
+    // Descendant must no longer be running (dead or zombie awaiting PID 1/subreaper).
     const auto deadStart = std::chrono::steady_clock::now();
-    bool dead = false;
+    bool notRunning = false;
     while (descPid > 0 && std::chrono::steady_clock::now() - deadStart < std::chrono::milliseconds(3000 * scale)) {
-      // Reap if somehow a direct child (should not be), then check ESRCH.
-      int st = 0;
-      (void)::waitpid(descPid, &st, WNOHANG);
-      if (::kill(descPid, 0) != 0 && errno == ESRCH) {
-        dead = true;
+      if (!isProcessRunning(descPid)) {
+        notRunning = true;
         break;
       }
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
-    if (descPid > 0 && !dead) (void)::kill(descPid, SIGKILL);
-    CHECK(dead);
+    if (descPid > 0 && !notRunning) (void)::kill(descPid, SIGKILL);
+    CHECK(notRunning);
   }
 
   CHECK(io.shutdown(std::chrono::steady_clock::now() + std::chrono::milliseconds(5000 * scale)) ==
@@ -1816,6 +1919,7 @@ int main() {
       {"assetsFailedRenameCleansUp", assetsFailedRenameCleansUp},
       {"packageAssetsFailWithoutADirectory", packageAssetsFailWithoutADirectory},
       {"packageAssetsReadAndRefuseEscapes", packageAssetsReadAndRefuseEscapes},
+      {"packageAssetsMediaCacheFallback", packageAssetsMediaCacheFallback},
       {"fakeProvidersDropProviderGrants", fakeProvidersDropProviderGrants},
       {"contextCallRules", contextCallRules},
       {"contextRulesApplyToAnyTransport", contextRulesApplyToAnyTransport},

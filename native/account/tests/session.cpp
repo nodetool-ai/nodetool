@@ -878,6 +878,121 @@ void deniedReadPreservesSessionAndCachesDenial(TestContext& t) {
   CHECK(!recovered.storeAccessDenied);
 }
 
+// signOutLocally(), endPendingSessions(), and recordSignIn() honor a stop
+// token promptly instead of blocking for the full lock timeout.
+void signOutAndEndPendingStopPromptlyWhenLocked(TestContext& t) {
+  Computer pc;
+  const TokenSet tokens = pc.signIn();
+  AccountSession app(pc.keychain, pc.server, pc.options());
+  auto heldLock = AccountLock::acquire(app.lockPath(), std::chrono::seconds(2));
+  CHECK(heldLock.has_value());
+
+  {
+    std::stop_source stop;
+    std::thread stopper([&] {
+      std::this_thread::sleep_for(std::chrono::milliseconds(30));
+      (void)stop.request_stop();
+    });
+    const auto start = std::chrono::steady_clock::now();
+    const bool saved = app.signOutLocally(stop.get_token());
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    stopper.join();
+    CHECK(!saved);
+    CHECK(elapsed < std::chrono::milliseconds(1000));
+  }
+  {
+    std::stop_source stop;
+    std::thread stopper([&] {
+      std::this_thread::sleep_for(std::chrono::milliseconds(30));
+      (void)stop.request_stop();
+    });
+    const auto start = std::chrono::steady_clock::now();
+    const ServerEnd end = app.endPendingSessions(stop.get_token());
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    stopper.join();
+    CHECK(end == ServerEnd::Pending);
+    CHECK(elapsed < std::chrono::milliseconds(1000));
+  }
+  {
+    std::stop_source stop;
+    std::thread stopper([&] {
+      std::this_thread::sleep_for(std::chrono::milliseconds(30));
+      (void)stop.request_stop();
+    });
+    const auto start = std::chrono::steady_clock::now();
+    const bool recorded = recordSignIn(pc.keychain, pc.options(), tokens, stop.get_token());
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    stopper.join();
+    CHECK(!recorded);
+    CHECK(elapsed < std::chrono::milliseconds(1000));
+  }
+}
+
+// SignInFlow::cancel() interrupts an in-flight token code exchange promptly.
+void signInFlowCancelAbortsExchangeCode(TestContext& t) {
+#ifndef _WIN32
+  class BlockingExchangeEndpoint final : public TokenEndpoint {
+  public:
+    TokenResult exchangeCode(const CodeExchange&) override { return {}; }
+    TokenResult exchangeCodeUntilStopped(const CodeExchange&, std::stop_token stop) override {
+      std::mutex m;
+      std::condition_variable cv;
+      bool stopped = false;
+      std::stop_callback cb(stop, [&] {
+        {
+          const std::lock_guard lock(m);
+          stopped = true;
+        }
+        cv.notify_one();
+      });
+      {
+        const std::lock_guard lock(enteredMutex);
+        entered = true;
+      }
+      enteredCv.notify_all();
+      std::unique_lock lock(m);
+      cv.wait_for(lock, std::chrono::seconds(10), [&] { return stopped; });
+      return {TokenStatus::Offline, {}, {}};
+    }
+    TokenResult refresh(std::string_view) override { return {}; }
+    EndSessionStatus endSession(std::string_view) override { return EndSessionStatus::Ended; }
+
+    std::mutex enteredMutex;
+    std::condition_variable enteredCv;
+    bool entered = false;
+  };
+
+  Computer pc;
+  BlockingExchangeEndpoint endpoint;
+  SignInFlow flow(pc.keychain, endpoint, pc.options());
+  const auto url = flow.begin("desktop", "Box");
+  CHECK(url.has_value());
+  if (!url) {
+    return;
+  }
+  const std::string state = queryValue(*url, "state");
+  const std::string redirect = queryValue(*url, "redirect_uri");
+  const uint16_t port = static_cast<uint16_t>(std::stoi(redirect.substr(17, redirect.find('/', 17) - 17)));
+
+  std::thread browser([&] { browserCallback(port, "/callback?code=c1&state=" + urlEncode(state)); });
+  std::thread canceller([&] {
+    std::unique_lock lock(endpoint.enteredMutex);
+    if (endpoint.enteredCv.wait_for(lock, std::chrono::seconds(3), [&] { return endpoint.entered; })) {
+      flow.cancel();
+    }
+  });
+  const auto start = std::chrono::steady_clock::now();
+  const SignInResult result = flow.finish(std::chrono::seconds(10));
+  const auto elapsed = std::chrono::steady_clock::now() - start;
+  browser.join();
+  canceller.join();
+  CHECK(result.status == SignInStatus::TimedOut);
+  CHECK(elapsed < std::chrono::seconds(2));
+#else
+  (void)t;
+#endif
+}
+
 } // namespace
 
 int main() {
@@ -903,5 +1018,7 @@ int main() {
       {"retryDelays", retryDelays},
       {"statusCachesAndCleansKeychainOnSignOut", statusCachesAndCleansKeychainOnSignOut},
       {"deniedReadPreservesSessionAndCachesDenial", deniedReadPreservesSessionAndCachesDenial},
+      {"signOutAndEndPendingStopPromptlyWhenLocked", signOutAndEndPendingStopPromptlyWhenLocked},
+      {"signInFlowCancelAbortsExchangeCode", signInFlowCancelAbortsExchangeCode},
   });
 }

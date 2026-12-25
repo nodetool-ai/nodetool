@@ -125,13 +125,22 @@ public:
 
 private:
   using Key = std::pair<std::string, std::string>;
+  // Shared between `keyEntries_` and callers executing disk lock operations
+  // on a single key after releasing `mutex_`, so unrelated project folders do
+  // not serialize on each other and the per-key mutex outlives unlock/erase.
+  struct KeyEntry {
+    std::shared_ptr<std::mutex> mutex;
+    size_t active = 0;
+  };
   static Key key(const std::filesystem::path& projectFolder, std::string_view projectId);
-  ProjectLockResult count(const Key& key, ProjectLockResult result);
+  std::shared_ptr<std::mutex> enterKey(const Key& k);
+  void leaveKey(const Key& k);
 
   const ProcessStartTime startTimeOf_;
   const ProjectLockHolder process_;
   std::mutex mutex_;
   std::map<Key, int> counts_;
+  std::map<Key, KeyEntry> keyEntries_;
 };
 
 } // namespace nodetool::account

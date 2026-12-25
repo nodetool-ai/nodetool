@@ -9,9 +9,22 @@
 #include <vector>
 namespace nt::midi {
 namespace {
+constexpr double kSafeInt64Min = -9007199254740991.0;
+constexpr double kSafeInt64Max = 9007199254740991.0;
+
 double ticks(double ms, double bpm) { return ms * bpm * 960 / 60000; }
-std::int64_t rounded(double value) { return static_cast<std::int64_t>(std::floor(value + 0.5)); }
-int roundedClamp(double value, int lo, int hi) { return static_cast<int>(std::clamp(std::floor(value + 0.5), double(lo), double(hi))); }
+std::int64_t truncInt64(double value) noexcept {
+    if (!std::isfinite(value)) { return 0; }
+    return static_cast<std::int64_t>(std::clamp(std::trunc(value), kSafeInt64Min, kSafeInt64Max));
+}
+std::int64_t rounded(double value) noexcept {
+    if (!std::isfinite(value)) { return 0; }
+    return static_cast<std::int64_t>(std::clamp(std::floor(value + 0.5), kSafeInt64Min, kSafeInt64Max));
+}
+int roundedClamp(double value, int lo, int hi) noexcept {
+    if (!std::isfinite(value)) { return lo; }
+    return static_cast<int>(std::clamp(std::floor(value + 0.5), static_cast<double>(lo), static_cast<double>(hi)));
+}
 std::optional<double> quantizeDivisionTicks(const QString& grid) noexcept {
     if (grid == u"1/4") return static_cast<double>(960);
     if (grid == u"1/8") return static_cast<double>(960) / 2.0;
@@ -88,10 +101,10 @@ QJsonObject fitExpressionToDuration(QJsonObject note) {
 }
 
 bool notesOverlap(const QJsonObject& a, const QJsonObject& b) noexcept {
-    const std::int64_t a0 = static_cast<std::int64_t>(a.value(u"startTick").toDouble());
-    const std::int64_t a1 = a0 + static_cast<std::int64_t>(a.value(u"durationTick").toDouble());
-    const std::int64_t b0 = static_cast<std::int64_t>(b.value(u"startTick").toDouble());
-    const std::int64_t b1 = b0 + static_cast<std::int64_t>(b.value(u"durationTick").toDouble());
+    const std::int64_t a0 = truncInt64(a.value(u"startTick").toDouble());
+    const std::int64_t a1 = a0 + truncInt64(a.value(u"durationTick").toDouble());
+    const std::int64_t b0 = truncInt64(b.value(u"startTick").toDouble());
+    const std::int64_t b1 = b0 + truncInt64(b.value(u"durationTick").toDouble());
     return a0 < b1 && b0 < a1;
 }
 
@@ -116,24 +129,29 @@ QJsonArray applyMidiRegionParamsToExpandedNotes(const QJsonArray& rawNotes, cons
             std::vector<QJsonObject> raw = out;
             for (std::size_t i = 0; i < out.size(); ++i) {
                 const double rawStart = raw[i].value(u"startTick").toDouble();
-                const double k = rounded((rawStart - phase) / grid);
+                const double safeRawStart = std::isfinite(rawStart)
+                    ? std::clamp(rawStart, kSafeInt64Min, kSafeInt64Max)
+                    : 0.0;
+                const std::int64_t rawStartInt = truncInt64(safeRawStart);
+                const double k = static_cast<double>(rounded((safeRawStart - phase) / grid));
                 const double startTarget = phase + k * grid;
                 const std::int64_t qStart =
-                    std::max<std::int64_t>(0, rounded(rawStart + (startTarget - rawStart) * strength));
-                const bool wasShown = static_cast<std::int64_t>(rawStart) >= from &&
-                                      static_cast<std::int64_t>(rawStart) < to;
+                    std::max<std::int64_t>(0, rounded(safeRawStart + (startTarget - safeRawStart) * strength));
+                const bool wasShown = rawStartInt >= from && rawStartInt < to;
                 const bool isShown = qStart >= from && qStart < to;
                 out[i].insert(QStringLiteral("startTick"),
-                              static_cast<double>(wasShown && !isShown ? static_cast<std::int64_t>(rawStart) : qStart));
+                              static_cast<double>(wasShown && !isShown ? rawStartInt : qStart));
             }
 
             // Only overlaps introduced by quantize shorten notes. Stored overlaps keep their sound.
-            std::unordered_map<std::int64_t, std::vector<std::size_t>> groups;
+            std::unordered_map<std::uint64_t, std::vector<std::size_t>> groups;
             for (std::size_t i = 0; i < out.size(); ++i) {
                 if (out[i].value(u"muted").toBool(false)) continue;
                 const int ch = out[i].value(u"channel").toInt(0);
                 const int pitch = out[i].value(u"pitch").toInt(0);
-                groups[(static_cast<std::int64_t>(ch) << 8) | pitch].push_back(i);
+                const auto key = (static_cast<std::uint64_t>(static_cast<std::uint32_t>(ch)) << 32U) |
+                                 static_cast<std::uint32_t>(pitch);
+                groups[key].push_back(i);
             }
             std::vector<bool> dropped(out.size(), false);
             for (auto& [_, idxs] : groups) {
@@ -145,8 +163,8 @@ QJsonArray applyMidiRegionParamsToExpandedNotes(const QJsonArray& rawNotes, cons
                     const std::size_t a = idxs[k];
                     const std::size_t b = idxs[k + 1];
                     if (!notesOverlap(out[a], out[b]) || notesOverlap(raw[a], raw[b])) continue;
-                    const std::int64_t gap = static_cast<std::int64_t>(out[b].value(u"startTick").toDouble()) -
-                                             static_cast<std::int64_t>(out[a].value(u"startTick").toDouble());
+                    const std::int64_t gap = truncInt64(out[b].value(u"startTick").toDouble()) -
+                                             truncInt64(out[a].value(u"startTick").toDouble());
                     if (gap <= 0) {
                         dropped[a] = true;
                     } else {

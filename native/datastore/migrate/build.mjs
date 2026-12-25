@@ -21,6 +21,8 @@ const ALIASES = {
   "nodetool-migrate:runner": join(migrations, "runner.js"),
   "nodetool-migrate:db-adapter": join(migrations, "db-adapter.js"),
   "nodetool-migrate:state": join(migrations, "state.js"),
+  "nodetool-migrate:sqlite-baseline": join(migrations, "sqlite-baseline.js"),
+  "nodetool-migrate:versions": join(migrations, "versions.js"),
   "node:sqlite": join(guestHost, "node-sqlite.mjs"),
   "node:crypto": join(here, "crypto.mjs"),
   "node:os": join(here, "os.mjs")

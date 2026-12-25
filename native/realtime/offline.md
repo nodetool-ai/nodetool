@@ -44,9 +44,11 @@ The driver writes audio tracks to `.partial.wav` files and closes every WAV
 before writing `manifest.partial.json` and atomically renaming the WAVs and
 `manifest.json` into place. The manifest records sample, quantum and
 control-frame counts, sink files, image-frame counts and sanitized sample
-counts. Failures and `SIGTERM`/`SIGINT` cancellation close and remove partial
-files without publishing a success manifest. Existing output directories are
-rejected, including empty directories.
+counts. Failures and `SIGTERM`/`SIGINT` cancellation checked before the atomic
+`manifest.json` rename close and remove partial and renamed files without
+publishing a success manifest, exiting `128 + signal`. Once `manifest.json`
+commits, the export succeeds and a late signal preserves exit status `0`.
+Existing output directories are rejected, including empty directories.
 
 ## Prepared render command
 

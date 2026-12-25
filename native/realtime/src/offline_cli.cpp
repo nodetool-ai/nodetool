@@ -10,7 +10,8 @@ std::filesystem::path pathFromUtf8(const std::string& value) {
     return std::filesystem::path(std::u8string(value.begin(), value.end()));
 }
 }
-int offlineMain(std::span<const std::string> arguments, const std::atomic<bool>* cancel) {
+int offlineMain(std::span<const std::string> arguments, const std::atomic<bool>* cancel, bool* outCancelled) {
+    if (outCancelled) { *outCancelled = false; }
     try {
         if (arguments.empty()) {
             std::cerr << "Usage: <runner> live plan.json --duration SECONDS --fps RATE --out NEW_DIRECTORY [--null-audio] [--catalog FILE] [--slot ID=FILE]...\n";
@@ -41,6 +42,7 @@ int offlineMain(std::span<const std::string> arguments, const std::atomic<bool>*
         }
         if (options.output.empty()) { throw std::runtime_error("--out is required"); }
         if (cancel && cancel->load(std::memory_order_acquire)) {
+            if (outCancelled) { *outCancelled = true; }
             std::cerr << "$offline/cancelled: Offline export cancelled\n";
             return 1;
         }
@@ -54,6 +56,7 @@ int offlineMain(std::span<const std::string> arguments, const std::atomic<bool>*
         if (!stream || stream.peek() != std::char_traits<char>::eof()) { throw std::runtime_error("Plan changed or failed while reading"); }
         const auto result = runOffline(json, options);
         if (result.error) {
+            if (outCancelled) { *outCancelled = result.cancelled; }
             std::cerr << result.error->node << '/' << result.error->reason << ": " << result.error->detail << '\n';
             return 1;
         }

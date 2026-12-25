@@ -54,6 +54,7 @@ constexpr qint64 maxSingleFrame = qint64{24} * 1024 * 1024;
 constexpr int maxReadsPerTurn = 4;
 constexpr int maxMutationsPerTurn = 1;
 constexpr qint64 writeStallTimeoutMs = 5000;
+constexpr qint64 minStallProgressBytes = 65536;
 constexpr int stallCheckIntervalMs = 500;
 
 QByteArray frame(const QJsonObject& value) {
@@ -68,6 +69,8 @@ QByteArray jsonString(const QString& value) {
 #ifdef _WIN32
 void installTerminationSignalHandler(QCoreApplication&) {}
 #else
+// Thread affinity: immutable after one-time initialization before signal installation;
+// writeEnd is safe for async-signal-safe write(2) from the signal handler.
 struct QuitPipe {
     int readEnd = -1;
     int writeEnd = -1;
@@ -171,25 +174,36 @@ public:
     }
 
 private:
+    // Main event loop only.
     struct PeerState {
         QPointer<QTcpSocket> socket;
         bool open = false;
         bool awaitingCommit = false;
         bool drainScheduled = false;
         qint64 stallSinceMs = -1;
+        qint64 stallBytesDrained = 0;
+        // FIFO accounting for a single admitted frame larger than maxQueue:
+        // largeFrameSkip bytes queued ahead of it and largeFrameCredit bytes of
+        // the large frame itself still in Qt's write buffer.
+        qint64 largeFrameSkip = 0;
+        qint64 largeFrameCredit = 0;
     };
 
+    // Main event loop only.
     struct PendingMutation {
         QPointer<QTcpSocket> peer;
         QJsonObject request;
     };
 
-    struct DeferredPrivateReply {
+    // Main event loop only.
+    struct StagedDelivery {
+        bool broadcast = false;
         QPointer<QTcpSocket> peer;
         QJsonObject request;
         QByteArray bytes;
     };
 
+    // Main event loop only.
     struct StagedCommit {
         Session session;
         qint64 savedRevision = 0;
@@ -197,9 +211,7 @@ private:
         QByteArray savedDeltaBytes;
         QJsonObject lastSave;
         bool savedChanged = false;
-        std::vector<QByteArray> broadcasts;
-        std::vector<PendingMutation> dirtyRequests;
-        std::vector<DeferredPrivateReply> deferredPrivate;
+        std::vector<StagedDelivery> deliveries;
     };
 
     void beginShutdown() {
@@ -406,7 +418,7 @@ private:
         std::deque<PendingMutation> batch;
         batch.swap(m_queuedMutations);
 
-        StagedCommit staged{m_session, m_savedRevision, m_savedRoot, m_savedDeltaBytes, m_lastSave, false, {}, {}, {}};
+        StagedCommit staged{m_session, m_savedRevision, m_savedRoot, m_savedDeltaBytes, m_lastSave, false, {}};
         bool anyDirty = false;
 
         for (auto& item : batch) {
@@ -426,15 +438,14 @@ private:
             const QByteArray bytes = frame(result);
             if (mutated) {
                 anyDirty = true;
-                staged.broadcasts.push_back(bytes);
-                staged.dirtyRequests.push_back(std::move(item));
+                staged.deliveries.push_back({true, std::move(item.peer), std::move(item.request), bytes});
             } else if (!anyDirty) {
                 if (item.peer) {
                     sendFrame(*item.peer, bytes);
                     releasePeerAfterCommit(item.peer);
                 }
             } else {
-                staged.deferredPrivate.push_back({std::move(item.peer), std::move(item.request), bytes});
+                staged.deliveries.push_back({false, std::move(item.peer), std::move(item.request), bytes});
             }
         }
 
@@ -464,28 +475,28 @@ private:
             m_lastSave = std::move(staged->lastSave);
             invalidateSnapshotCache(staged->savedChanged);
 
-            for (const auto& bytes : staged->broadcasts) {
-                broadcast(bytes);
+            for (const auto& delivery : staged->deliveries) {
+                if (delivery.broadcast) {
+                    broadcast(delivery.bytes);
+                } else if (delivery.peer) {
+                    sendFrame(*delivery.peer, delivery.bytes);
+                }
             }
-            for (const auto& priv : staged->deferredPrivate) {
-                if (priv.peer) { sendFrame(*priv.peer, priv.bytes); }
-            }
-            for (const auto& req : staged->dirtyRequests) {
-                releasePeerAfterCommit(req.peer);
-            }
-            for (const auto& priv : staged->deferredPrivate) {
-                releasePeerAfterCommit(priv.peer);
+            for (const auto& delivery : staged->deliveries) {
+                releasePeerAfterCommit(delivery.peer);
             }
         } else {
-            for (const auto& req : staged->dirtyRequests) {
-                if (req.peer) {
-                    sendFrame(*req.peer, frame(error(req.request, "checkpoint_write_failed")));
+            for (const auto& delivery : staged->deliveries) {
+                if (delivery.broadcast) {
+                    if (delivery.peer) {
+                        sendFrame(*delivery.peer, frame(error(delivery.request, "checkpoint_write_failed")));
+                    }
+                    releasePeerAfterCommit(delivery.peer);
                 }
-                releasePeerAfterCommit(req.peer);
             }
-            // Re-evaluate requests that ran after the failed dirty mutation against the unchanged state.
-            for (auto it = staged->deferredPrivate.rbegin(); it != staged->deferredPrivate.rend(); ++it) {
-                if (it->peer) {
+            // Re-evaluate non-mutating requests that ran after a failed dirty mutation against the unchanged state.
+            for (auto it = staged->deliveries.rbegin(); it != staged->deliveries.rend(); ++it) {
+                if (!it->broadcast && it->peer) {
                     m_queuedMutations.push_front({std::move(it->peer), std::move(it->request)});
                 }
             }
@@ -530,17 +541,53 @@ private:
         peer.deleteLater();
     }
 
+    static void advanceLargeFrameDrain(PeerState& state, qint64 drained, qint64 remainingQueued) {
+        if (drained > 0) {
+            const qint64 skipUsed = std::min(state.largeFrameSkip, drained);
+            state.largeFrameSkip -= skipUsed;
+            const qint64 creditUsed = drained - skipUsed;
+            state.largeFrameCredit = std::max<qint64>(0, state.largeFrameCredit - creditUsed);
+        }
+        if (remainingQueued <= 0) {
+            state.largeFrameSkip = 0;
+            state.largeFrameCredit = 0;
+        } else {
+            state.largeFrameCredit = std::min(state.largeFrameCredit, remainingQueued);
+            state.largeFrameSkip = std::min(state.largeFrameSkip, remainingQueued - state.largeFrameCredit);
+        }
+    }
+
     void sendFrame(QTcpSocket& peer, const QByteArray& bytes) {
         PeerState* state = findPeer(&peer);
         if (!state) { return; }
         const qint64 queued = peer.bytesToWrite();
-        const bool overflow = queued == 0 ? (bytes.size() > maxSingleFrame) : (queued + bytes.size() > maxQueue);
+        advanceLargeFrameDrain(*state, 0, queued);
+        const qint64 backlog = queued - state->largeFrameCredit;
+        const bool isLarge = bytes.size() > maxQueue;
+        bool overflow = false;
+        if (bytes.size() > maxSingleFrame) {
+            overflow = true;
+        } else if (isLarge) {
+            // Allow at most one oversized frame in flight at a time, provided the
+            // non-large backlog ahead of it is within maxQueue.
+            overflow = state->largeFrameCredit > 0 || backlog > maxQueue;
+        } else {
+            overflow = backlog + bytes.size() > maxQueue;
+        }
         if (overflow || peer.write(bytes) != bytes.size()) {
             abortPeer(peer); // A lagging client reconnects for a snapshot.
             return;
         }
-        if (peer.bytesToWrite() > 0 && state->stallSinceMs < 0) {
+        const qint64 after = peer.bytesToWrite();
+        if (isLarge) {
+            state->largeFrameSkip = queued;
+            state->largeFrameCredit = bytes.size();
+            const qint64 flushed = std::max<qint64>(0, (queued + bytes.size()) - after);
+            advanceLargeFrameDrain(*state, flushed, after);
+        }
+        if (after > 0 && state->stallSinceMs < 0) {
             state->stallSinceMs = m_clock.elapsed();
+            state->stallBytesDrained = 0;
         }
     }
 
@@ -558,6 +605,8 @@ private:
         if (!state.socket) { return true; }
         const qint64 queued = state.socket->bytesToWrite();
         if (queued == 0) { return false; }
+        const qint64 largeRemaining = std::min(state.largeFrameCredit, queued);
+        if (largeRemaining > 0) { return true; }
         const qint64 headroom = std::max<qint64>(maxQueue / 2, m_lastSnapshotSize + 65536);
         return queued + headroom > maxQueue;
     }
@@ -565,10 +614,17 @@ private:
     void onBytesWritten(QTcpSocket& peer, qint64 written) {
         PeerState* state = findPeer(&peer);
         if (!state) { return; }
-        if (peer.bytesToWrite() == 0) {
+        const qint64 remaining = peer.bytesToWrite();
+        advanceLargeFrameDrain(*state, written, remaining);
+        if (remaining == 0) {
             state->stallSinceMs = -1;
+            state->stallBytesDrained = 0;
         } else if (written > 0) {
-            state->stallSinceMs = m_clock.elapsed();
+            state->stallBytesDrained += written;
+            if (state->stallBytesDrained >= minStallProgressBytes) {
+                state->stallSinceMs = m_clock.elapsed();
+                state->stallBytesDrained = 0;
+            }
         }
         if (!state->awaitingCommit && !shouldPauseReads(*state) &&
             (peer.canReadLine() || peer.bytesAvailable() > 0)) {
@@ -584,10 +640,12 @@ private:
             if (!entry.socket) { continue; }
             if (entry.socket->bytesToWrite() == 0) {
                 entry.stallSinceMs = -1;
+                entry.stallBytesDrained = 0;
                 continue;
             }
             if (entry.stallSinceMs < 0) {
                 entry.stallSinceMs = now;
+                entry.stallBytesDrained = 0;
             } else if (now - entry.stallSinceMs >= writeStallTimeoutMs) {
                 stalled.append(entry.socket);
             }
@@ -618,7 +676,7 @@ private:
         if (!peer) { return; }
         connect(peer, &QTcpSocket::disconnected, peer, &QObject::deleteLater);
         if (m_shuttingDown || m_peers.size() >= 16) { peer->abort(); return; }
-        m_peers.push_back({peer, false, false, false, -1});
+        m_peers.push_back({peer, false, false, false, -1, 0, 0, 0});
         if (m_idle.isActive()) { m_idle.stop(); }
         if (!m_stallCheck.isActive()) { m_stallCheck.start(); }
         peer->setReadBufferSize(maxOpenRequest + 1);

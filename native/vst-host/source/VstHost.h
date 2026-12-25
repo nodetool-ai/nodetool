@@ -11,6 +11,9 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <string>
+#include <unordered_map>
+#include <vector>
 #include "VstShmProtocol.h"
 
 namespace vsthost {
@@ -153,22 +156,51 @@ public:
     std::optional<juce::String> tryGetState();
     juce::var listPresets();
     bool selectPreset(const juce::var& index, const juce::String& name, juce::String& error);
-    juce::var getParameters();
+    // Enumerates plug-in parameters. Excludes JUCE's synthetic `MIDI CC <ch>|<cc>` parameters
+    // by default (`includeMidiCc == false`) while preserving each parameter's real host index.
+    juce::var getParameters(bool includeMidiCc = false);
     bool setParameters(const juce::var& changes, juce::String& error);
     // Applies base64 state unless it is what the instance already holds. Empty
     // state restores the sound the plug-in loaded with, so one instance can
     // render a track with saved state and then a track without.
     bool setState(const juce::String& base64, juce::String& error);
 
+    // Prepares the plug-in for offline (non-realtime) rendering or editor recording
+    // through Instance::prepare(), keeping cached preparation state in sync.
+    bool prepareOffline(double sampleRate, int blockSize, juce::String& error);
+
+    // Marks whether a LiveSession currently owns real-time processing on this instance.
+    // While active, offline render/process/prepareOffline calls are rejected so live
+    // preparation state (`preparedNonRealtime_`) cannot be corrupted.
+    void setLiveSessionActive(bool active) noexcept {
+        liveSessionActive_.store(active, std::memory_order_release);
+    }
+    [[nodiscard]] bool isLiveSessionActive() const noexcept {
+        return liveSessionActive_.load(std::memory_order_acquire);
+    }
+
     // Renders `frames` frames of stereo at `sampleRate`. The plug-in is reset
     // first, so a render depends only on its state and the events.
+    // When `cancel` becomes true, aborts between 512-sample blocks cleanly.
     bool render(double sampleRate, juce::int64 frames, const std::vector<NoteEvent>& events,
-                juce::AudioBuffer<float>& out, juce::String& error);
+                juce::AudioBuffer<float>& out, juce::String& error,
+                const std::atomic<bool>* cancel = nullptr);
 
     // Processes stereo `input` through an audio effect plug-in at `sampleRate`.
     // The plug-in is reset first and latency is compensated to match `input`'s length.
+    // When `cancel` becomes true, aborts between 512-sample blocks cleanly.
     bool process(double sampleRate, const juce::AudioBuffer<float>& input,
-                 juce::AudioBuffer<float>& out, juce::String& error);
+                 juce::AudioBuffer<float>& out, juce::String& error,
+                 const std::atomic<bool>* cancel = nullptr);
+
+    // Decodes `base64` outside `lock` into a prepared buffer for serialized offline apply.
+    struct DecodedState {
+        juce::String target;
+        juce::MemoryBlock bytes;
+        bool alreadyApplied = false;
+    };
+    bool decodeStateForApply(const juce::String& base64, DecodedState& decoded, juce::String& error) const;
+    bool applyDecodedStateLocked(const DecodedState& decoded, juce::String& error);
 
     // Prepares the plug-in for real-time shared-memory streaming at `sampleRate`.
     bool prepareLive(double sampleRate, int maxBlockFrames, juce::String& error);
@@ -245,13 +277,25 @@ private:
         Instance& owner_;
     };
 
+    struct IndexedParameter {
+        juce::AudioProcessorParameter* param = nullptr;
+        int index = 0;
+        juce::String id;
+        bool syntheticMidiCc = false;
+    };
+
     std::uint64_t recordLatencyUpdate(int newLatency, bool forceNotify) noexcept;
     void deliverLatencyNotification();
     void prepare(double sampleRate, bool nonRealtime = true, int blockSize = block_);
+    void rebuildParameterIndexLocked();
 
     juce::AudioPluginFormatManager formats_;
     std::unique_ptr<juce::AudioPluginInstance> plugin_;
     std::atomic<bool> pluginLoaded_{false};
+    std::atomic<bool> liveSessionActive_{false};
+    // Guarded by `lock`: pre-indexed parameter table and O(1) id lookup rebuilt on load().
+    std::vector<IndexedParameter> paramIndex_;
+    std::unordered_map<std::string, std::size_t> paramById_;
     PluginListener listener_{*this};
     LatencyPoller poller_{*this};
     juce::String path_, uid_;
@@ -289,14 +333,18 @@ private:
 };
 
 // Apply the requested state and render as one serialized operation.
+// Base64 state decoding occurs before acquiring `inst.lock`.
 bool renderWithState(Instance& inst, bool applyState, const juce::String& state,
                      double sampleRate, juce::int64 frames, const std::vector<NoteEvent>& events,
-                     juce::AudioBuffer<float>& out, juce::String& error);
+                     juce::AudioBuffer<float>& out, juce::String& error,
+                     const std::atomic<bool>* cancel = nullptr);
 
 // Apply the requested state and process stereo audio as one serialized operation.
+// Base64 state decoding occurs before acquiring `inst.lock`.
 bool processWithState(Instance& inst, bool applyState, const juce::String& state,
                       double sampleRate, const juce::AudioBuffer<float>& input,
-                      juce::AudioBuffer<float>& out, juce::String& error);
+                      juce::AudioBuffer<float>& out, juce::String& error,
+                      const std::atomic<bool>* cancel = nullptr);
 
 // Planar float32 little-endian: every left frame, then every right frame.
 bool writePlanarF32(const juce::AudioBuffer<float>& buffer, const juce::File& file);

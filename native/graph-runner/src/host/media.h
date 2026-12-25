@@ -31,6 +31,12 @@ struct MediaTestHooks {
   std::function<void(const Stopped& stopped)> checkpoint;
   // When a write reaches an encoder, before it touches the codec.
   std::function<void()> encoderWrite;
+  // Optional named fault injection point returning a non-zero errno (e.g.
+  // "stage:fstat_dir", "stage:fstat_data"). Empty in production.
+  std::function<int(std::string_view point)> failErrno;
+  // Optional named lifecycle hook point (e.g. "stage:before_publish").
+  // Empty in production.
+  std::function<void(std::string_view point)> at;
 };
 // An embedder must explicitly grant media and the codecs it will permit.
 struct MediaOptions {

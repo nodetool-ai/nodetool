@@ -450,6 +450,10 @@ bool checkOverwriteTarget(int parentFd, const std::string& leaf, const std::stri
     if (S_ISDIR(st.st_mode)) throw FsError("EISDIR", syscall, path);
     if (!S_ISREG(st.st_mode)) throw FsError("EACCES", syscall, path, "not a regular file");
     if (st.st_nlink > 1) throw FsError("EACCES", syscall, path, "hard-linked file");
+#ifndef _WIN32
+    // Reject explicitly read-only files even under root / CAP_DAC_OVERRIDE.
+    if ((st.st_mode & 0222u) == 0u) throw FsError("EACCES", syscall, path, "read-only file");
+#endif
   }
   if (outStat != nullptr) *outStat = st;
   return true;
@@ -539,12 +543,16 @@ WriteParent openWriteParent(const Resolved& resolved, const std::string& path, c
 class StagedFile {
 public:
   StagedFile(UniqueFd parent, std::string leaf, std::string path, uint64_t instanceTag,
-             std::atomic<uint64_t>& seq, bool targetExisted, const fsapi::FileStat& targetStat)
+             std::atomic<uint64_t>& seq, bool targetExisted, const fsapi::FileStat& targetStat,
+             const FileJobHooks* hooks = nullptr)
       : parent_(std::move(parent)),
         leaf_(std::move(leaf)),
         path_(std::move(path)),
         initialTargetExisted_(targetExisted),
         initialTargetMode_(targetExisted ? (targetStat.st_mode & 0777u) : 0u) {
+    auto injectedError = [hooks](std::string_view point) -> int {
+      return hooks && hooks->failErrno ? hooks->failErrno(point) : 0;
+    };
     for (int attempt = 0; !stageDir_; ++attempt) {
       std::string dirName = unpredictableTempName(instanceTag, seq);
       if (fsapi::mkdirat(parent_.get(), dirName.c_str(), 0700) == 0) {
@@ -553,15 +561,16 @@ public:
                                            O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
         if (!stageDir_) {
           const int err = errno;
-          (void)fsapi::unlinkat(parent_.get(), stageDirName_.c_str(), AT_REMOVEDIR);
-          stageDirName_.clear();
+          discard();
           throwErrno(err, "open", path_);
         }
-        if (fsapi::fstat(stageDir_.get(), &stageDirStat_) != 0) {
-          const int err = errno;
+        const int fstatDirErr = injectedError("stage:fstat_dir");
+        if (fstatDirErr != 0 || fsapi::fstat(stageDir_.get(), &stageDirStat_) != 0) {
+          const int err = fstatDirErr != 0 ? fstatDirErr : errno;
           discard();
           throwErrno(err, "fstat", path_);
         }
+        hasStageDirIdentity_ = true;
       } else if (errno != EEXIST || attempt >= 100) {
         throwErrno(errno, "open", path_);
       }
@@ -575,11 +584,13 @@ public:
       throwErrno(err, "open", path_);
     }
     hasData_ = true;
-    if (fsapi::fstat(file_.get(), &stagedStat_) != 0) {
-      const int err = errno;
+    const int fstatDataErr = injectedError("stage:fstat_data");
+    if (fstatDataErr != 0 || fsapi::fstat(file_.get(), &stagedStat_) != 0) {
+      const int err = fstatDataErr != 0 ? fstatDataErr : errno;
       discard();
       throwErrno(err, "fstat", path_);
     }
+    hasDataIdentity_ = true;
 #else
     // For a new target, open inside our private 0700 staging directory with
     // mode 0644 so the kernel computes `0644 & ~umask` race-free without
@@ -594,11 +605,13 @@ public:
       throwErrno(err, "open", path_);
     }
     hasData_ = true;
-    if (fsapi::fstat(file_.get(), &stagedStat_) != 0) {
-      const int err = errno;
+    const int fstatDataErr = injectedError("stage:fstat_data");
+    if (fstatDataErr != 0 || fsapi::fstat(file_.get(), &stagedStat_) != 0) {
+      const int err = fstatDataErr != 0 ? fstatDataErr : errno;
       discard();
       throwErrno(err, "fstat", path_);
     }
+    hasDataIdentity_ = true;
     if (!targetExisted) {
       defaultNewMode_ = stagedStat_.st_mode & 0777u;
       if (fsapi::fchmod(file_.get(), 0600) != 0) {
@@ -631,6 +644,7 @@ public:
       throwErrno(errno, "rename", path_);
     }
     hasData_ = false;
+    hasDataIdentity_ = false;
     if (const int err = file_.close(); err != 0) throwErrno(err, "close", path_);
     removeStageDirIfOwned();
 #else
@@ -646,21 +660,30 @@ public:
       throwErrno(errno, "rename", path_);
     }
     hasData_ = false;
+    hasDataIdentity_ = false;
     removeStageDirIfOwned();
 #endif
   }
 
   // Closes and removes only the staged file and staging directory owned by
-  // this instance (verified by dev/ino before every unlink).
+  // this instance. Once initial fstat() has captured dev/ino, identity is
+  // verified before every unlink; if creation succeeded exclusively but
+  // initial metadata capture failed before identity could be recorded, the
+  // newly created entry is still unlinked immediately.
   void discard() {
     file_.reset();
     if (hasData_ && stageDir_) {
-      fsapi::FileStat entryStat {};
-      if (fsapi::fstatat(stageDir_.get(), kDataName, &entryStat, AT_SYMLINK_NOFOLLOW) == 0 &&
-          sameFileIdentity(entryStat, stagedStat_)) {
+      if (hasDataIdentity_) {
+        fsapi::FileStat entryStat {};
+        if (fsapi::fstatat(stageDir_.get(), kDataName, &entryStat, AT_SYMLINK_NOFOLLOW) == 0 &&
+            sameFileIdentity(entryStat, stagedStat_)) {
+          (void)fsapi::unlinkat(stageDir_.get(), kDataName, 0);
+        }
+      } else {
         (void)fsapi::unlinkat(stageDir_.get(), kDataName, 0);
       }
       hasData_ = false;
+      hasDataIdentity_ = false;
     }
     removeStageDirIfOwned();
   }
@@ -669,6 +692,9 @@ private:
   static constexpr const char* kDataName = "data";
 
   void verifyStagedEntry(const char* syscall) const {
+    if (!hasDataIdentity_) {
+      throw FsError("EACCES", syscall, path_, "staged file identity unavailable");
+    }
     fsapi::FileStat entryStat {};
     if (fsapi::fstatat(stageDir_.get(), kDataName, &entryStat, AT_SYMLINK_NOFOLLOW) != 0 ||
         !sameFileIdentity(entryStat, stagedStat_)) {
@@ -679,12 +705,17 @@ private:
   void removeStageDirIfOwned() {
     stageDir_.reset();
     if (!stageDirName_.empty()) {
-      fsapi::FileStat dirStat {};
-      if (fsapi::fstatat(parent_.get(), stageDirName_.c_str(), &dirStat, AT_SYMLINK_NOFOLLOW) == 0 &&
-          sameFileIdentity(dirStat, stageDirStat_)) {
+      if (hasStageDirIdentity_) {
+        fsapi::FileStat dirStat {};
+        if (fsapi::fstatat(parent_.get(), stageDirName_.c_str(), &dirStat, AT_SYMLINK_NOFOLLOW) == 0 &&
+            sameFileIdentity(dirStat, stageDirStat_)) {
+          (void)fsapi::unlinkat(parent_.get(), stageDirName_.c_str(), AT_REMOVEDIR);
+        }
+      } else {
         (void)fsapi::unlinkat(parent_.get(), stageDirName_.c_str(), AT_REMOVEDIR);
       }
       stageDirName_.clear();
+      hasStageDirIdentity_ = false;
     }
   }
 
@@ -696,7 +727,9 @@ private:
   std::string stageDirName_;
   fsapi::FileStat stageDirStat_ {};
   fsapi::FileStat stagedStat_ {};
+  bool hasStageDirIdentity_ = false;
   bool hasData_ = false;
+  bool hasDataIdentity_ = false;
   bool initialTargetExisted_ = false;
   fsapi::Mode initialTargetMode_ = 0600;
   fsapi::Mode defaultNewMode_ = 0600;
@@ -800,7 +833,7 @@ struct FileGrants {
                                                      /*verifyWriteAccess=*/true);
       if (stop.stop_requested()) return false;
       StagedFile staged(std::move(parent.dir), std::move(parent.leaf), path, tempInstance, tempSeq,
-                        targetExists, existingStat);
+                        targetExists, existingStat, &hooks);
       size_t written = 0;
       while (written < data.size()) {
         if (stop.stop_requested()) return false;
@@ -1116,7 +1149,7 @@ struct FileGrants {
     if (targetExists && sameFileIdentity(in, out)) return true;
     if (stop.stop_requested()) return false;
     StagedFile staged(std::move(parent.dir), std::move(parent.leaf), to, tempInstance, tempSeq,
-                      targetExists, out);
+                      targetExists, out, &hooks);
     std::vector<uint8_t> chunk(kCopyChunk);
     uint64_t copied = 0;
     for (;;) {

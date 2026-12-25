@@ -117,6 +117,8 @@ public:
     }
 
 private:
+    // Thread affinity: created on the main event loop, transferred under
+    // WriterState::mutex, and consumed exclusively by the single checkpoint writer thread.
     struct WriteJob {
         quint64 generation = 0;
         QByteArray bytes;
@@ -124,6 +126,8 @@ private:
         std::function<void(quint64, bool)> onComplete;
     };
 
+    // Thread affinity: thread-safe shared handoff between the main event loop
+    // and the single checkpoint writer thread; all mutable fields are guarded by mutex.
     struct WriterState {
         explicit WriterState(QString targetPath) : path(std::move(targetPath)) {}
         const QString path;

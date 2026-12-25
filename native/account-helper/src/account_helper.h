@@ -66,16 +66,16 @@ struct HelperOptions {
 // stdin. Keychain reads, the local sign-out steps and the state run in order
 // on one task thread, the server ends on a network thread, the wait for the
 // browser on its own thread, and a ticker thread queues the periodic check.
-// The cloud requests, transfer calls and socket tokens of protocol version 2
-// run on a pool of request threads, which apply the request rule and renew
-// the access token through the session. The state they share is in Core,
-// under its mutex.
+// Cloud requests, long-running transfers, and fast socket token lookups of
+// protocol version 2 run on separate worker pools so long transfers never
+// starve short requests or socketToken calls. The state they share is in
+// Core, under its mutex.
 //
 // Ownership: the helper owns its threads and joins them in its destructor,
-// after cancelling a sign-in that waits for the browser and every request
-// in flight. It shares its Core with the tasks it queues, which the threads
-// run before they are joined. The sessions the Core owns hold it weakly in
-// their callbacks.
+// after cancelling a sign-in that waits for the browser, every request in
+// flight, and the helper shutdown stop source. It shares its Core with the
+// tasks it queues, which the threads run before they are joined. The sessions
+// the Core owns hold it weakly in their callbacks.
 class AccountHelper {
 public:
   using Emit = std::function<void(const nlohmann::json&)>;
@@ -98,10 +98,12 @@ private:
   struct Core;
   void signIn();
   void handleRequest(const std::string& name, const nlohmann::json& message);
+  void ensureTransferThreads();
+  void ensureSocketTokenThreads();
 
-  // Shared with the queued tasks and the sign-in thread, because each of
-  // them runs on a thread of its own and must keep the state it uses alive
-  // until it returns.
+  // Shared with the queued tasks and worker threads, because each of them
+  // runs on a thread of its own and must keep the state it uses alive until
+  // it returns.
   std::shared_ptr<Core> core_;
   // Started and joined on the thread that calls handle().
   std::thread signInThread_;
@@ -109,6 +111,8 @@ private:
   std::thread networkThread_;
   std::thread tickerThread_;
   std::vector<std::thread> requestThreads_;
+  std::vector<std::thread> transferThreads_;
+  std::vector<std::thread> socketTokenThreads_;
 };
 
 } // namespace nodetool::account_helper

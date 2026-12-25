@@ -9,7 +9,17 @@
 #include "test_support.h"
 
 #include <chrono>
+#include <fstream>
+#include <stop_token>
 #include <thread>
+
+#ifndef _WIN32
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -190,6 +200,104 @@ void memoryStoreIsScopedByItem(TestContext& t) {
   CHECK(keychainAccount("https://a.example", "u1") == "https://a.example#u1");
 }
 
+void lockStopTokenCancelsImmediately(TestContext& t) {
+  TempDir dir;
+  const auto path = dir.path() / "account.lock";
+  auto held = AccountLock::acquire(path, std::chrono::milliseconds(500));
+  CHECK(held.has_value());
+  std::stop_source stop;
+  std::thread canceller([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    (void)stop.request_stop();
+  });
+  const auto start = std::chrono::steady_clock::now();
+  auto waiter = AccountLock::acquire(path, std::chrono::seconds(15), stop.get_token());
+  const auto elapsed = std::chrono::steady_clock::now() - start;
+  canceller.join();
+  CHECK(!waiter.has_value());
+  CHECK(elapsed < std::chrono::seconds(2));
+}
+
+void readWholeFileCapsSize(TestContext& t) {
+  TempDir dir;
+  const auto path = dir.path() / "blob.bin";
+  const std::string payload(4096, 'Z');
+  CHECK(writeFileAtomically(path, payload));
+  CHECK(!readWholeFile(path, 2048).has_value());
+  const auto exact = readWholeFile(path, 4096);
+  CHECK(exact.has_value() && *exact == payload);
+}
+
+void writeFileAtomicallySweepsDeadPidTemps(TestContext& t) {
+#ifndef _WIN32
+  TempDir dir;
+  const pid_t child = ::fork();
+  if (child == 0) {
+    ::_exit(0);
+  }
+  CHECK(child > 0);
+  if (child <= 0) {
+    return;
+  }
+  int status = 0;
+  ::waitpid(child, &status, 0);
+
+  const auto target = dir.path() / "session.gen";
+  const auto deadTemp = dir.path() / ("session.gen.tmp-" + std::to_string(child) + "-a1b2c3d4e5f6");
+  const auto liveTemp = dir.path() / ("session.gen.tmp-" + std::to_string(::getpid()) + "-f6e5d4c3b2a1");
+  {
+    std::ofstream a(deadTemp, std::ios::binary);
+    a << "stale";
+    std::ofstream b(liveTemp, std::ios::binary);
+    b << "active";
+  }
+  CHECK(std::filesystem::exists(deadTemp));
+  CHECK(std::filesystem::exists(liveTemp));
+  CHECK(writeFileAtomically(target, "fresh"));
+  CHECK(!std::filesystem::exists(deadTemp));
+  CHECK(std::filesystem::exists(liveTemp));
+  CHECK(readWholeFile(target) == std::optional<std::string>("fresh"));
+#else
+  (void)t;
+#endif
+}
+
+void listenerCancelWakesSlowlorisClient(TestContext& t) {
+#ifndef _WIN32
+  auto listener = LoopbackListener::open();
+  CHECK(listener != nullptr);
+  if (!listener) {
+    return;
+  }
+  const int client = ::socket(AF_INET, SOCK_STREAM, 0);
+  CHECK(client >= 0);
+  if (client < 0) {
+    return;
+  }
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons(listener->port());
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  CHECK(::connect(client, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
+  const std::string partial = "GET /callback";
+  CHECK(::send(client, partial.data(), partial.size(), 0) == static_cast<ssize_t>(partial.size()));
+
+  std::thread canceller([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    listener->cancel();
+  });
+  const auto start = std::chrono::steady_clock::now();
+  const auto result = listener->waitForCallback("S", std::chrono::seconds(10));
+  const auto elapsed = std::chrono::steady_clock::now() - start;
+  canceller.join();
+  ::close(client);
+  CHECK(!result.has_value());
+  CHECK(elapsed < std::chrono::seconds(2));
+#else
+  (void)t;
+#endif
+}
+
 } // namespace
 
 int main() {
@@ -206,5 +314,9 @@ int main() {
       {"callbackParsing", callbackParsing},
       {"listenerCancelWakesTheWait", listenerCancelWakesTheWait},
       {"memoryStoreIsScopedByItem", memoryStoreIsScopedByItem},
+      {"lockStopTokenCancelsImmediately", lockStopTokenCancelsImmediately},
+      {"readWholeFileCapsSize", readWholeFileCapsSize},
+      {"writeFileAtomicallySweepsDeadPidTemps", writeFileAtomicallySweepsDeadPidTemps},
+      {"listenerCancelWakesSlowlorisClient", listenerCancelWakesSlowlorisClient},
   });
 }

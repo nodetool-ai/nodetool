@@ -4,16 +4,20 @@
 #include <array>
 #include <bitset>
 #include <cctype>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <memory>
 #include <mutex>
 #include <sstream>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace nodetool::daemon::server::triggers {
@@ -21,8 +25,23 @@ namespace {
 
 constexpr std::int64_t kMinuteMs = 60'000;
 constexpr std::int64_t kDayMs = std::int64_t{24} * 60 * kMinuteMs;
-constexpr int kMaxWalkMinutes = 4 * 366 * 24 * 60;  // 4 years covers leap years (Feb 29)
+// 8 years (2,928 days) covers non-leap century boundaries like 2096-02-29 -> 2104-02-29 (SCH-LOCK-9).
+constexpr std::int64_t kMaxWalkMinutes = std::int64_t{8} * 366 * 24 * 60;
 constexpr int kMaxSlotWalk = 100'000;
+constexpr std::size_t kMaxCachedZones = 512;
+constexpr std::size_t kMaxNegativeCachedZones = 128;
+
+std::optional<std::int64_t> checkedAddInt64(std::int64_t a, std::int64_t b) noexcept {
+    if (b > 0 && a > std::numeric_limits<std::int64_t>::max() - b) return std::nullopt;
+    if (b < 0 && a < std::numeric_limits<std::int64_t>::min() - b) return std::nullopt;
+    return a + b;
+}
+
+std::int64_t floorDivInt64(std::int64_t num, std::int64_t den) noexcept {
+    const std::int64_t q = num / den;
+    const std::int64_t r = num % den;
+    return (r < 0) ? (q - 1) : q;
+}
 
 std::string trim(std::string_view value) {
     std::size_t start = 0;
@@ -305,6 +324,10 @@ int posixOffsetAt(const PosixTz& tz, std::int64_t utcSec) {
 }
 
 struct TimeZoneData {
+#if defined(_WIN32)
+    // Non-owning pointer into the C++20 std::chrono::tzdb table on Windows.
+    const std::chrono::time_zone* winZone = nullptr;
+#endif
     std::vector<std::int64_t> transitions;
     std::vector<std::uint8_t> typeIndices;
     std::vector<int> offsetsSec;
@@ -312,6 +335,12 @@ struct TimeZoneData {
     PosixTz footer;
 
     int offsetSecAt(std::int64_t utcSec) const {
+#if defined(_WIN32)
+        if (winZone != nullptr) {
+            const auto tp = std::chrono::sys_seconds{std::chrono::seconds{utcSec}};
+            return static_cast<int>(winZone->get_info(tp).offset.count());
+        }
+#endif
         if (transitions.empty()) {
             if (footer.valid) return posixOffsetAt(footer, utcSec);
             return initialOffsetSec;
@@ -395,22 +424,27 @@ bool validZoneName(std::string_view name) {
     return true;
 }
 
-std::optional<TimeZoneData> loadTimeZone(std::string_view zoneName) {
-    const std::string name = trim(zoneName);
-    if (!validZoneName(name)) return std::nullopt;
+std::shared_ptr<const TimeZoneData> loadTimeZoneUncached(const std::string& name) {
     if (name == "UTC" || name == "Etc/UTC" || name == "GMT" || name == "Etc/GMT" || name == "Z") {
-        TimeZoneData utc;
-        utc.initialOffsetSec = 0;
+        // Shared immutable TimeZoneData avoids copying transition vectors across calls (SCH-PERF-2).
+        auto utc = std::make_shared<TimeZoneData>();
+        utc->initialOffsetSec = 0;
         return utc;
     }
-    static std::mutex cacheMutex;
-    static std::unordered_map<std::string, std::optional<TimeZoneData>> cache;
-    {
-        std::lock_guard lock(cacheMutex);
-        if (const auto it = cache.find(name); it != cache.end()) return it->second;
-    }
 
-    std::optional<TimeZoneData> loaded;
+#if defined(_WIN32)
+    try {
+        const std::chrono::time_zone* zone = std::chrono::locate_zone(name);
+        if (zone != nullptr) {
+            auto loaded = std::make_shared<TimeZoneData>();
+            loaded->winZone = zone;
+            return loaded;
+        }
+    } catch (...) {  // NOLINT(bugprone-empty-catch): invalid timezone name returns nullptr
+        return nullptr;
+    }
+    return nullptr;
+#else
     namespace fs = std::filesystem;
     for (const char* root : {"/usr/share/zoneinfo", "/var/db/timezone/zoneinfo", "/etc/zoneinfo"}) {
         std::error_code ec;
@@ -430,21 +464,77 @@ std::optional<TimeZoneData> loadTimeZone(std::string_view zoneName) {
             if (parseTzifBlock(bytes.data() + consumed1, bytes.size() - consumed1, true, consumed2, v2)) {
                 const std::size_t footerStart = consumed1 + consumed2;
                 if (footerStart < bytes.size()) {
+                    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): TZif footer is ASCII bytes
                     std::string footer(reinterpret_cast<const char*>(bytes.data() + footerStart), bytes.size() - footerStart);
                     const std::string trimmed = trim(footer);
                     if (!trimmed.empty()) v2.footer = parsePosixTz(trimmed);
                 }
-                loaded = std::move(v2);
-                break;
+                return std::make_shared<const TimeZoneData>(std::move(v2));
             }
         }
-        loaded = std::move(v1);
-        break;
+        return std::make_shared<const TimeZoneData>(std::move(v1));
     }
+    return nullptr;
+#endif
+}
 
-    std::lock_guard lock(cacheMutex);
-    cache.emplace(name, loaded);
-    return loaded;
+} // namespace
+
+// Thread-safe: `mutex` guards all cache containers. Shared immutable TimeZoneData
+// values are returned as shared_ptr<const TimeZoneData> so callers read transitions
+// without copying vectors or holding the mutex during cron walks (SCH-PERF-2, SCH-PERF-4).
+struct TimeZoneCache::Impl {
+    std::mutex mutex;
+    std::unordered_map<std::string, std::shared_ptr<const TimeZoneData>> zones;
+    std::deque<std::string> zoneOrder;
+    std::unordered_set<std::string> invalidZones;
+    std::deque<std::string> invalidOrder;
+
+    std::shared_ptr<const TimeZoneData> get(const std::string& name) {
+        {
+            const std::lock_guard lock(mutex);
+            if (const auto it = zones.find(name); it != zones.end()) return it->second;
+            if (invalidZones.contains(name)) return nullptr;
+        }
+        auto loaded = loadTimeZoneUncached(name);
+        const std::lock_guard lock(mutex);
+        if (loaded) {
+            auto [it, inserted] = zones.emplace(name, loaded);
+            if (inserted) {
+                zoneOrder.push_back(name);
+                while (zones.size() > kMaxCachedZones && !zoneOrder.empty()) {
+                    zones.erase(zoneOrder.front());
+                    zoneOrder.pop_front();
+                }
+            }
+            return it->second;
+        }
+        if (invalidZones.insert(name).second) {
+            invalidOrder.push_back(name);
+            while (invalidZones.size() > kMaxNegativeCachedZones && !invalidOrder.empty()) {
+                invalidZones.erase(invalidOrder.front());
+                invalidOrder.pop_front();
+            }
+        }
+        return nullptr;
+    }
+};
+
+TimeZoneCache::TimeZoneCache() : m_impl(std::make_unique<Impl>()) {}
+TimeZoneCache::~TimeZoneCache() = default;
+
+namespace {
+
+std::shared_ptr<const TimeZoneData> loadTimeZone(std::string_view zoneName, TimeZoneCache* tzCache) {
+    const std::string name = trim(zoneName);
+    if (!validZoneName(name)) return nullptr;
+    if (name == "UTC" || name == "Etc/UTC" || name == "GMT" || name == "Etc/GMT" || name == "Z") {
+        return loadTimeZoneUncached(name);
+    }
+    if (tzCache != nullptr) {
+        return tzCache->impl().get(name);
+    }
+    return loadTimeZoneUncached(name);
 }
 
 // --- 5-field Vixie cron parser ---
@@ -498,13 +588,12 @@ std::optional<int> parseFieldToken(std::string_view raw, int minVal, int maxVal,
         if (!std::isdigit(static_cast<unsigned char>(ch))) return std::nullopt;
     }
     int value = 0;
-    try {
-        value = std::stoi(token);
-    } catch (...) {
-        return std::nullopt;
-    }
-    if (isDow && value == 7) return 0;
-    if (value < minVal || value > maxVal) return std::nullopt;
+    const auto [end, ec] = std::from_chars(token.data(), token.data() + token.size(), value);
+    if (ec != std::errc() || end != token.data() + token.size()) return std::nullopt;
+    // Preserve 7 as distinct from 0 here so ranges like 0-7 and 5-7 expand cleanly before
+    // mapping 7 -> 0 in parseField (SCH-LOCK-9 TS croner parity).
+    const int upper = isDow ? 7 : maxVal;
+    if (value < minVal || value > upper) return std::nullopt;
     return value;
 }
 
@@ -513,6 +602,7 @@ std::optional<std::string> parseField(std::string_view field, int minVal, int ma
                                       std::bitset<N>& bits, bool* isWildcard = nullptr) {
     bits.reset();
     if (isWildcard) *isWildcard = (field == "*" || field.starts_with("*/"));
+    const std::int64_t maxSpan = static_cast<std::int64_t>((isDow ? 7 : maxVal) - minVal) + 1;
     std::size_t start = 0;
     while (start <= field.size()) {
         const std::size_t comma = field.find(',', start);
@@ -522,23 +612,22 @@ std::optional<std::string> parseField(std::string_view field, int minVal, int ma
 
         const std::size_t slash = part.find('/');
         const std::string_view rangePart = slash == std::string_view::npos ? part : part.substr(0, slash);
-        int step = 1;
+        std::int64_t step = 1;
         if (slash != std::string_view::npos) {
             const std::string_view stepStr = part.substr(slash + 1);
             if (stepStr.empty()) return "missing step value";
             for (const char ch : stepStr) {
                 if (!std::isdigit(static_cast<unsigned char>(ch))) return "invalid step value";
             }
-            try {
-                step = std::stoi(std::string(stepStr));
-            } catch (...) {
-                return "invalid step value";
-            }
+            const auto [end, ec] = std::from_chars(stepStr.data(), stepStr.data() + stepStr.size(), step);
+            if (ec != std::errc() || end != stepStr.data() + stepStr.size()) return "invalid step value";
             if (step <= 0) return "step must be positive";
+            // SCH-LOCK-1: clamp step to maxSpan so `v += step` cannot overflow or wrap.
+            if (step > maxSpan) step = maxSpan;
         }
 
-        int rangeStart = minVal;
-        int rangeEnd = maxVal;
+        std::int64_t rangeStart = minVal;
+        std::int64_t rangeEnd = maxVal;
         if (rangePart == "*") {
             rangeStart = minVal;
             rangeEnd = maxVal;
@@ -549,23 +638,20 @@ std::optional<std::string> parseField(std::string_view field, int minVal, int ma
             rangeStart = *a;
             rangeEnd = *b;
             if (isDow && rangeStart > rangeEnd && rangeEnd == 0) {
-                // Allow e.g. 5-7 (Fri-Sun) where 7 mapped to 0.
-                for (int v = rangeStart; v <= 6; v += step) bits.set(static_cast<std::size_t>(v));
-                if ((7 - rangeStart) % step == 0) bits.set(0);
-                if (comma == std::string_view::npos) break;
-                start = comma + 1;
-                continue;
+                // Allow wrap-around ranges ending at Sunday (e.g. FRI-SUN or 5-0).
+                rangeEnd = 7;
             }
             if (rangeStart > rangeEnd) return "range start exceeds end";
         } else {
             const auto single = parseFieldToken(rangePart, minVal, maxVal, isMonth, isDow);
             if (!single) return "invalid field value";
             rangeStart = *single;
-            rangeEnd = slash == std::string_view::npos ? *single : maxVal;
+            rangeEnd = (slash == std::string_view::npos) ? *single : std::max<std::int64_t>(*single, maxVal);
         }
 
-        for (int v = rangeStart; v <= rangeEnd; v += step) {
-            bits.set(static_cast<std::size_t>(isDow && v == 7 ? 0 : v));
+        for (std::int64_t v = rangeStart; v <= rangeEnd; v += step) {
+            const std::int64_t mapped = (isDow && v == 7) ? 0 : v;
+            bits.set(static_cast<std::size_t>(mapped));
         }
 
         if (comma == std::string_view::npos) break;
@@ -691,23 +777,26 @@ std::int64_t wallSlotInstantMs(const TimeZoneData& tz, std::int64_t wallMs) {
     return high;
 }
 
-double readNumber(const nlohmann::json& config, const char* key, double fallback) {
+std::optional<double> readStrictNumber(const nlohmann::json& config, const char* key, double fallback) {
     if (!config.is_object()) return fallback;
     const auto it = config.find(key);
     if (it == config.end() || it->is_null()) return fallback;
     if (it->is_number()) {
         const double v = it->get<double>();
-        return std::isfinite(v) ? v : fallback;
+        return std::isfinite(v) ? std::optional<double>(v) : std::nullopt;
     }
     if (it->is_string()) {
         try {
-            const double v = std::stod(it->get<std::string>());
-            return std::isfinite(v) ? v : fallback;
+            const std::string s = trim(it->get_ref<const std::string&>());
+            if (s.empty()) return std::nullopt;
+            std::size_t consumed = 0;
+            const double v = std::stod(s, &consumed);
+            return (consumed == s.size() && std::isfinite(v)) ? std::optional<double>(v) : std::nullopt;
         } catch (...) {
-            return fallback;
+            return std::nullopt;
         }
     }
-    return fallback;
+    return std::nullopt;
 }
 
 bool readBool(const nlohmann::json& config, const char* key, bool fallback) {
@@ -734,44 +823,81 @@ std::optional<std::string> cronExprError(std::string_view expr) {
     return std::nullopt;
 }
 
-std::optional<std::string> cronTimezoneError(std::string_view timezone) {
+std::optional<std::string> cronTimezoneError(std::string_view timezone, TimeZoneCache* tzCache) {
     const std::string zone = trim(timezone);
     if (zone.empty()) {
         return "Timezone is empty. Use an IANA name such as Europe/Berlin or " + std::string(kDefaultCronTz) + ".";
     }
-    if (!loadTimeZone(zone)) {
+    if (!loadTimeZone(zone, tzCache)) {
         return "Unknown timezone \"" + zone + "\". Use an IANA name such as Europe/Berlin or America/New_York.";
     }
     return std::nullopt;
 }
 
-std::optional<std::string> cronScheduleError(std::string_view expr, std::string_view timezone) {
+std::optional<std::string> cronScheduleError(std::string_view expr, std::string_view timezone, TimeZoneCache* tzCache) {
     if (auto err = cronExprError(expr)) return err;
-    return cronTimezoneError(timezone);
+    return cronTimezoneError(timezone, tzCache);
 }
 
-std::optional<std::int64_t> nextCronFireMs(std::string_view expr, std::string_view timezone, std::int64_t afterMs) {
+std::optional<std::string> intervalScheduleError(const nlohmann::json& config) {
+    const auto intervalSeconds = readStrictNumber(config, "interval_seconds", kDefaultIntervalSeconds);
+    if (!intervalSeconds || *intervalSeconds <= 0.0 || *intervalSeconds > kMaxIntervalSeconds) {
+        return "interval_seconds must be a positive number up to 315360000 seconds.";
+    }
+    const auto initialDelaySeconds = readStrictNumber(config, "initial_delay_seconds", 0.0);
+    if (!initialDelaySeconds || *initialDelaySeconds < 0.0 || *initialDelaySeconds > kMaxInitialDelaySeconds) {
+        return "initial_delay_seconds must be a non-negative number up to 315360000 seconds.";
+    }
+    return std::nullopt;
+}
+
+std::optional<std::int64_t> nextCronFireMs(std::string_view expr, std::string_view timezone, std::int64_t afterMs,
+                                           TimeZoneCache* tzCache) {
     CronPattern pattern;
     std::string error;
     if (!parseCron(expr, pattern, error)) return std::nullopt;
-    const auto tz = loadTimeZone(timezone);
+    const auto tz = loadTimeZone(timezone, tzCache);
     if (!tz) return std::nullopt;
 
     if (pattern.hourWildcard) {
-        // Wildcard hour fires in real time: walk real-time minutes after afterMs and check zone wall clock.
-        std::int64_t minuteEpoch = (afterMs >= 0 ? (afterMs / kMinuteMs) + 1 : -(((-afterMs) - 1) / kMinuteMs));
+        // Wildcard hour fires in real time: walk real-time instants after afterMs and check zone wall clock.
+        // SCH-PERF-2: jump non-matching dates directly via nextUtcSlotMs instead of stepping 201 iterations/day.
+        std::int64_t minuteEpoch = floorDivInt64(afterMs, kMinuteMs) + 1;
         const std::int64_t maxMinute = minuteEpoch + kMaxWalkMinutes;
         while (minuteEpoch <= maxMinute) {
             const std::int64_t instantMs = minuteEpoch * kMinuteMs;
-            const std::int64_t wallSec = (instantMs + zoneOffsetMs(*tz, instantMs)) / 1000;
+            const std::int64_t offsetMs = zoneOffsetMs(*tz, instantMs);
+            const std::int64_t wallMs = instantMs + offsetMs;
+            const std::int64_t wallSec = floorDivInt64(wallMs, 1000);
             const DateTime wall = utcDateTime(wallSec);
             if (pattern.matches(wall)) return instantMs;
-            // Fast-forward by hours/days when date doesn't match and no transition is nearby.
-            if (!pattern.matchesDate(wall.month, wall.day, wall.dow) && wall.hour < 21) {
-                minuteEpoch += 60;
-            } else {
-                ++minuteEpoch;
+
+            if (!pattern.matchesDate(wall.month, wall.day, wall.dow)) {
+                // Only jump across days when not within 3 hours of a potential midnight fall-back
+                // onto a previously matching day.
+                if (wall.hour >= 3 || zoneOffsetMs(*tz, instantMs + std::int64_t{3} * 60 * kMinuteMs) == offsetMs) {
+                    const auto nextWall = nextUtcSlotMs(pattern, wallMs);
+                    if (!nextWall) return std::nullopt;
+                    std::int64_t jumpInstantMs = 0;
+                    if (*nextWall - wallMs > 2 * kDayMs) {
+                        // Safe across all Earth timezone offsets ([-14h, +14h]).
+                        jumpInstantMs = *nextWall - kDayMs;
+                    } else {
+                        const std::int64_t maxNearOffset = std::max({
+                            zoneOffsetMs(*tz, *nextWall - kDayMs),
+                            zoneOffsetMs(*tz, *nextWall),
+                            zoneOffsetMs(*tz, *nextWall + kDayMs),
+                        });
+                        jumpInstantMs = *nextWall - maxNearOffset - std::int64_t{3} * 60 * kMinuteMs;
+                    }
+                    const std::int64_t jumpMinute = floorDivInt64(jumpInstantMs, kMinuteMs);
+                    if (jumpMinute > minuteEpoch) {
+                        minuteEpoch = jumpMinute;
+                        continue;
+                    }
+                }
             }
+            ++minuteEpoch;
         }
         return std::nullopt;
     }
@@ -808,13 +934,16 @@ std::optional<std::int64_t> parseIsoMs(std::string_view iso) {
         !parseDigits(s, 11, 2, hour) || !parseDigits(s, 14, 2, minute) || !parseDigits(s, 17, 2, second)) {
         return std::nullopt;
     }
-    if (month < 1 || month > 12 || day < 1 || day > 31 || hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 60) {
+    // SCH-LOCK-9: validate day against actual calendar month length (including leap years).
+    if (year < 1 || year > 9999 || month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month) ||
+        hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 60) {
         return std::nullopt;
     }
     std::size_t pos = 19;
     int ms = 0;
     if (pos < s.size() && s[pos] == '.') {
         ++pos;
+        const std::size_t fracStart = pos;
         int scale = 100;
         while (pos < s.size() && std::isdigit(static_cast<unsigned char>(s[pos]))) {
             if (scale > 0) {
@@ -823,19 +952,36 @@ std::optional<std::int64_t> parseIsoMs(std::string_view iso) {
             }
             ++pos;
         }
+        if (pos == fracStart) return std::nullopt;
     }
     int tzOffsetSec = 0;
-    if (pos < s.size() && (s[pos] == '+' || s[pos] == '-')) {
-        const int sign = s[pos] == '+' ? 1 : -1;
-        ++pos;
-        int tzh = 0, tzm = 0;
-        if (parseDigits(s, pos, 2, tzh)) {
-            if (pos + 2 < s.size() && s[pos + 2] == ':') {
-                (void)parseDigits(s, pos + 3, 2, tzm);
+    if (pos < s.size()) {
+        if (s[pos] == 'Z' || s[pos] == 'z') {
+            ++pos;
+        } else if (s[pos] == '+' || s[pos] == '-') {
+            const int sign = s[pos] == '+' ? 1 : -1;
+            ++pos;
+            int tzh = 0, tzm = 0;
+            if (!parseDigits(s, pos, 2, tzh)) return std::nullopt;
+            pos += 2;
+            if (pos < s.size()) {
+                if (s[pos] == ':') {
+                    ++pos;
+                    if (!parseDigits(s, pos, 2, tzm)) return std::nullopt;
+                    pos += 2;
+                } else {
+                    // Support compact ISO-8601 +HHMM / -HHMM offsets (SCH-LOCK-9).
+                    if (!parseDigits(s, pos, 2, tzm)) return std::nullopt;
+                    pos += 2;
+                }
             }
+            if (tzh > 23 || tzm > 59) return std::nullopt;
             tzOffsetSec = sign * (tzh * 3600 + tzm * 60);
+        } else {
+            return std::nullopt;
         }
     }
+    if (pos != s.size()) return std::nullopt;
     return (utcEpochSeconds(year, month, day, hour, minute, second) - tzOffsetSec) * 1000 + ms;
 }
 
@@ -864,7 +1010,7 @@ std::optional<CronSettings> scheduleCronSettings(const ScheduleRowView& row) {
     return CronSettings{it->get<std::string>(), std::move(tz)};
 }
 
-std::optional<ScheduleTiming> computeScheduleTiming(const ScheduleRowView& row) {
+std::optional<ScheduleTiming> computeScheduleTiming(const ScheduleRowView& row, TimeZoneCache* tzCache) {
     if (row.kind != kScheduleKind) return std::nullopt;
     if (const auto cron = scheduleCronSettings(row)) {
         std::optional<std::int64_t> anchor;
@@ -878,7 +1024,7 @@ std::optional<ScheduleTiming> computeScheduleTiming(const ScheduleRowView& row) 
         consider(row.cursor);
         consider(row.lastFiredAt);
         if (!anchor) return std::nullopt;
-        const auto next = nextCronFireMs(cron->expr, cron->timezone, *anchor);
+        const auto next = nextCronFireMs(cron->expr, cron->timezone, *anchor, tzCache);
         if (!next) return std::nullopt;
         ScheduleTiming out;
         out.mode = ScheduleTiming::Mode::Cron;
@@ -887,34 +1033,50 @@ std::optional<ScheduleTiming> computeScheduleTiming(const ScheduleRowView& row) 
         return out;
     }
 
-    const double intervalSeconds = readNumber(row.config, "interval_seconds", kDefaultIntervalSeconds);
-    const std::int64_t intervalMs = std::max<std::int64_t>(1, static_cast<std::int64_t>(std::llround(intervalSeconds * 1000.0)));
+    // SCH-LOCK-1: reject <= 0, non-finite, or out-of-range interval / initial delay values
+    // and use checked int64 addition so no UBSan overflow or negative timestamp wrap can occur.
+    const auto intervalSeconds = readStrictNumber(row.config, "interval_seconds", kDefaultIntervalSeconds);
+    if (!intervalSeconds || *intervalSeconds <= 0.0 || *intervalSeconds > kMaxIntervalSeconds) {
+        return std::nullopt;
+    }
+    const std::int64_t intervalMs =
+        std::max<std::int64_t>(1, static_cast<std::int64_t>(std::llround(*intervalSeconds * 1000.0)));
     if (row.lastFiredAt) {
         if (const auto lastMs = parseIsoMs(*row.lastFiredAt)) {
+            const auto nextMs = checkedAddInt64(*lastMs, intervalMs);
+            if (!nextMs) return std::nullopt;
             ScheduleTiming out;
             out.mode = ScheduleTiming::Mode::Interval;
-            out.intervalSeconds = intervalSeconds;
+            out.intervalSeconds = *intervalSeconds;
             out.intervalMs = intervalMs;
-            out.nextFireAtMs = *lastMs + intervalMs;
+            out.nextFireAtMs = *nextMs;
             return out;
         }
     }
     const auto createdMs = parseIsoMs(row.createdAt);
     if (!createdMs) return std::nullopt;
-    const double initialDelaySeconds = readNumber(row.config, "initial_delay_seconds", 0.0);
+    const auto initialDelaySeconds = readStrictNumber(row.config, "initial_delay_seconds", 0.0);
+    if (!initialDelaySeconds || *initialDelaySeconds < 0.0 || *initialDelaySeconds > kMaxInitialDelaySeconds) {
+        return std::nullopt;
+    }
+    const std::int64_t initialDelayMs =
+        std::max<std::int64_t>(0, static_cast<std::int64_t>(std::llround(*initialDelaySeconds * 1000.0)));
     const bool emitOnStart = readBool(row.config, "emit_on_start", true);
+    const auto withDelay = checkedAddInt64(*createdMs, initialDelayMs);
+    if (!withDelay) return std::nullopt;
+    const auto nextMs = checkedAddInt64(*withDelay, emitOnStart ? 0 : intervalMs);
+    if (!nextMs) return std::nullopt;
     ScheduleTiming out;
     out.mode = ScheduleTiming::Mode::Interval;
-    out.intervalSeconds = intervalSeconds;
+    out.intervalSeconds = *intervalSeconds;
     out.intervalMs = intervalMs;
-    out.nextFireAtMs = *createdMs + static_cast<std::int64_t>(std::llround(initialDelaySeconds * 1000.0)) +
-                       (emitOnStart ? 0 : intervalMs);
+    out.nextFireAtMs = *nextMs;
     return out;
 }
 
-std::optional<std::string> nextFireAtIso(const ScheduleRowView& row) {
+std::optional<std::string> nextFireAtIso(const ScheduleRowView& row, TimeZoneCache* tzCache) {
     if (row.kind != kScheduleKind || !row.enabled) return std::nullopt;
-    const auto timing = computeScheduleTiming(row);
+    const auto timing = computeScheduleTiming(row, tzCache);
     if (!timing) return std::nullopt;
     return isoFromMs(timing->nextFireAtMs);
 }
@@ -922,7 +1084,11 @@ std::optional<std::string> nextFireAtIso(const ScheduleRowView& row) {
 std::optional<double> scheduleIntervalSeconds(const ScheduleRowView& row) {
     if (row.kind != kScheduleKind) return std::nullopt;
     if (scheduleCronSettings(row)) return std::nullopt;
-    return readNumber(row.config, "interval_seconds", kDefaultIntervalSeconds);
+    const auto intervalSeconds = readStrictNumber(row.config, "interval_seconds", kDefaultIntervalSeconds);
+    if (!intervalSeconds || *intervalSeconds <= 0.0 || *intervalSeconds > kMaxIntervalSeconds) {
+        return std::nullopt;
+    }
+    return intervalSeconds;
 }
 
 } // namespace nodetool::daemon::server::triggers

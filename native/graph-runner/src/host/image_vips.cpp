@@ -364,9 +364,8 @@ VipsOutput vipsTransform(const std::vector<uint8_t>& bytes, const ImageSpec& spe
                          const std::vector<std::vector<uint8_t>>& overlays, uint64_t maxBytes) {
   requireVips();
   auto image = open(bytes, spec);
-  if (spec.extract && spec.extractBeforeResize) {
-    const auto& r = *spec.extract;
-    image = image.extract_area(r.left, r.top, r.width, r.height);
+  if (const auto pre = spec.preResizeExtract()) {
+    image = image.extract_area(pre->left, pre->top, pre->width, pre->height);
   }
   if (spec.greyscale) image = image.colourspace(VIPS_INTERPRETATION_B_W);
   if (spec.resize) {
@@ -376,13 +375,12 @@ VipsOutput vipsTransform(const std::vector<uint8_t>& bytes, const ImageSpec& spe
     auto scaleImage = [&](VImage img, double hscale, double vscale) -> VImage {
       const bool hasAlpha = img.has_alpha();
       const auto originalFormat = img.format();
-      const bool premul = hasAlpha && kernel != VIPS_KERNEL_NEAREST;
       // Match upstream sharp (`sharp/src/pipeline.cc`: `premultiply().cast(premultiplyFormat)`
-      // before resize and `unpremultiply().cast(premultiplyFormat)` after) so
-      // native sharp stays byte-for-byte identical to npm sharp on alpha images.
-      if (premul) img = img.premultiply().cast(originalFormat);
+      // before resize and `unpremultiply().cast(premultiplyFormat)` after) for every
+      // actual resize kernel including nearest, so alpha quantization matches npm sharp.
+      if (hasAlpha) img = img.premultiply().cast(originalFormat);
       img = img.resize(hscale, VImage::option()->set("vscale", vscale)->set("kernel", kernel));
-      if (premul) img = img.unpremultiply().cast(originalFormat);
+      if (hasAlpha) img = img.unpremultiply().cast(originalFormat);
       return img;
     };
     if (plan.needsScale) {
@@ -430,9 +428,8 @@ VipsOutput vipsTransform(const std::vector<uint8_t>& bytes, const ImageSpec& spe
       }
     }
   }
-  if (spec.extract && !spec.extractBeforeResize) {
-    const auto& r = *spec.extract;
-    image = image.extract_area(r.left, r.top, r.width, r.height);
+  if (const auto post = spec.postResizeExtract()) {
+    image = image.extract_area(post->left, post->top, post->width, post->height);
   }
   for (const auto& overlay : overlays) {
     auto top = alpha(open(overlay, ImageSpec{}).colourspace(VIPS_INTERPRETATION_sRGB));

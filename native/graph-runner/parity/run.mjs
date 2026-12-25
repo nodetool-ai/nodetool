@@ -92,10 +92,20 @@ function sandbox(work) {
     // Dawn sees only the software Vulkan driver, never the real GPU.
     ...(existsSync(lavapipe) ? { VK_ICD_FILENAMES: lavapipe, VK_DRIVER_FILES: lavapipe } : {})
   };
+  const macOfflineProfile =
+    '(version 1)(allow default)(deny network-outbound)(allow network-outbound (remote ip "localhost:*"))(allow network-outbound (remote unix-socket))';
   return {
     cwd,
     spawn(command, args, options = {}) {
-      return spawn("/usr/bin/env", ["-i", ...Object.entries(env).map(([k, v]) => `${k}=${v}`), "/usr/bin/unshare", "-rn", command, ...args], {
+      const pairs = Object.entries(env).map(([k, v]) => `${k}=${v}`);
+      if (process.platform === "darwin") {
+        return spawn("/usr/bin/sandbox-exec", ["-p", macOfflineProfile, "/usr/bin/env", "-i", ...pairs, command, ...args], {
+          cwd,
+          env: {},
+          ...options
+        });
+      }
+      return spawn("/usr/bin/env", ["-i", ...pairs, "/usr/bin/unshare", "-rn", command, ...args], {
         cwd,
         ...options
       });

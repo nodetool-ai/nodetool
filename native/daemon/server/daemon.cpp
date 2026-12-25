@@ -1039,7 +1039,7 @@ void Daemon::handleFrame(Connection& conn, wire::Frame frame) {
                 waited = true;
             }
         }
-        if (!waited && m_secrets) waited = m_secrets->cancelWaiting(conn.id, cancel.value().id);
+        if (m_secrets && m_secrets->cancelWaiting(conn.id, cancel.value().id)) waited = true;
         if (waited) refuse(conn.id, cancel.value().id, WireError::make(ErrorCode::Cancelled, "cancelled before it started"));
         break;
     }
@@ -1152,6 +1152,22 @@ void Daemon::handleHello(Connection& conn, const wire::Frame& frame) {
         if (std::find(sessionCapabilities.begin(), sessionCapabilities.end(), want) == sessionCapabilities.end()) {
             goodbye(ErrorCode::Unsupported, "this daemon lacks " + want, {{"capability", want}});
             return;
+        }
+    }
+    if (hello.value().app.name == "nodetool-scheduler") {
+        // SCH-LOCK-8: enforce a singleton nodetool-scheduler process lease inside the daemon
+        // even if scheduler.lock is unlinked externally, while still allowing multi-user
+        // ClientPool connections from the same scheduler process.
+        for (const auto& [otherId, other] : m_connections) {
+            if (otherId == conn.id || !other->welcomed || other->closing) continue;
+            if (other->hello.app.name != "nodetool-scheduler") continue;
+            const bool sameProcess = (conn.pid > 0 && other->pid > 0)
+                ? (conn.pid == other->pid)
+                : (conn.hello.instance == other->hello.instance);
+            if (!sameProcess) {
+                goodbye(ErrorCode::Conflict, "another nodetool-scheduler process is already connected");
+                return;
+            }
         }
     }
     conn.hello = std::move(hello).value();
@@ -2529,7 +2545,9 @@ void Daemon::startSecrets(std::unique_ptr<SecretStore> store) {
     SecretsService::Host host;
     host.respond = [this](std::uint64_t connection, std::uint64_t requestId, Json result) { respond(connection, requestId, std::move(result)); };
     host.refuse = [this](std::uint64_t connection, std::uint64_t requestId, WireError error) { refuse(connection, requestId, std::move(error)); };
-    host.enqueue = [this](WriteJob job) { return m_scheduler.enqueue(std::move(job)) != 0; };
+    host.enqueue = [this](WriteJob job) { return m_scheduler.enqueue(std::move(job)); };
+    host.markWriteReady = [this](std::uint64_t writeSeq) { return m_scheduler.markReady(writeSeq); };
+    host.cancelWrite = [this](std::uint64_t writeSeq) { return m_scheduler.remove(writeSeq).has_value(); };
     host.writeSettled = [this] {
         m_running.reset();
         m_scheduler.settled();

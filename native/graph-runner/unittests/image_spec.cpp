@@ -130,10 +130,13 @@ bool same(const ImageSpec& a, const ImageSpec& b) {
     return x.has_value() == y.has_value() &&
            (!x || (x->width == y->width && x->height == y->height && x->channels == y->channels));
   };
-  const bool extract = a.extract.has_value() == b.extract.has_value() &&
-                       (!a.extract || (a.extract->left == b.extract->left && a.extract->top == b.extract->top &&
-                                       a.extract->width == b.extract->width && a.extract->height == b.extract->height));
-  return sameSize(a.raw, b.raw) && sameSize(a.create, b.create) && sameSize(a.resize, b.resize) && extract &&
+  const auto sameRect = [](const std::optional<ImageSpec::Rect>& x, const std::optional<ImageSpec::Rect>& y) {
+    return x.has_value() == y.has_value() &&
+           (!x || (x->left == y->left && x->top == y->top && x->width == y->width && x->height == y->height));
+  };
+  return sameSize(a.raw, b.raw) && sameSize(a.create, b.create) && sameSize(a.resize, b.resize) &&
+         sameRect(a.extract, b.extract) && sameRect(a.extractBefore, b.extractBefore) &&
+         sameRect(a.extractAfter, b.extractAfter) &&
          a.background.r == b.background.r && a.background.g == b.background.g && a.background.b == b.background.b &&
          a.background.alpha == b.background.alpha && a.resizeFit == b.resizeFit &&
          a.resizeKernel == b.resizeKernel && a.resizePosition == b.resizePosition &&
@@ -385,6 +388,19 @@ void resizeAndFormatParity(Checks& t) {
     CHECK(flags.spec->jpegQuality == 92);
     CHECK(flags.spec->pngCompressionLevel == 9);
     CHECK(flags.spec->pngPalette);
+  }
+
+  // ASTRA-R2-GR-27: separate extractBefore and extractAfter rectangles both parse.
+  const Parsed dual = parse(
+      R"({"extractBefore":{"left":1,"top":2,"width":20,"height":10},)"
+      R"("resize":{"width":8,"height":8,"fit":"fill"},)"
+      R"("extractAfter":{"left":2,"top":3,"width":4,"height":4}})");
+  CHECK(dual.spec.has_value());
+  if (dual.spec) {
+    const auto pre = dual.spec->preResizeExtract();
+    const auto post = dual.spec->postResizeExtract();
+    CHECK(pre && pre->left == 1 && pre->top == 2 && pre->width == 20 && pre->height == 10);
+    CHECK(post && post->left == 2 && post->top == 3 && post->width == 4 && post->height == 4);
   }
 
   // planImageResize exact dimension parity with sharp.

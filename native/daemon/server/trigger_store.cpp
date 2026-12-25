@@ -200,6 +200,8 @@ bool syncWorkflowTriggers(sqlite3* db, const std::string& userId, const std::str
                     tz = tzIt->get<std::string>();
                 }
                 scheduleErr = cronScheduleError(exprIt->get<std::string>(), tz);
+            } else {
+                scheduleErr = intervalScheduleError(entry.props);
             }
         }
 

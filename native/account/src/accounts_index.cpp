@@ -82,8 +82,8 @@ bool AccountsIndex::write(const std::vector<AccountEntry>& entries) const {
   return writeFileAtomically(path(), j.dump(2));
 }
 
-bool AccountsIndex::upsert(const AccountEntry& entry, std::chrono::milliseconds lockTimeout) {
-  const auto lock = AccountLock::acquire(dataDir_ / "accounts.lock", lockTimeout);
+bool AccountsIndex::upsert(const AccountEntry& entry, std::chrono::milliseconds lockTimeout, std::stop_token stop) {
+  const auto lock = AccountLock::acquire(dataDir_ / "accounts.lock", lockTimeout, std::move(stop));
   if (!lock) {
     return false;
   }
@@ -100,8 +100,8 @@ bool AccountsIndex::upsert(const AccountEntry& entry, std::chrono::milliseconds 
 }
 
 bool AccountsIndex::remove(std::string_view serverOrigin, std::string_view userId,
-                           std::chrono::milliseconds lockTimeout) {
-  const auto lock = AccountLock::acquire(dataDir_ / "accounts.lock", lockTimeout);
+                           std::chrono::milliseconds lockTimeout, std::stop_token stop) {
+  const auto lock = AccountLock::acquire(dataDir_ / "accounts.lock", lockTimeout, std::move(stop));
   if (!lock) {
     return false;
   }

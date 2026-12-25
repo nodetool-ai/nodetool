@@ -873,7 +873,10 @@ void testLiveRenderSessionCustomShaderAndFeedback(const OfflineGpuOptions& gpuOp
     cfg.textureBudgetBytes = std::size_t{16} * 1024 * 1024;
 
     std::string err;
-    auto session = LiveRenderSession::create(
+    // Shared with concurrent readLastFrameRgba test threads via std::weak_ptr
+    // so cross-thread test lambdas never capture raw pointers (native rules 1, 12).
+    // Test thread destroys the last reference after all test threads join.
+    std::shared_ptr<LiveRenderSession> session = LiveRenderSession::create(
         cfg, params, applied, [](double) -> RenderClockView { return {0, 0, true}; }, &err);
     require(session != nullptr, "LiveRenderSession::create failed: " + err);
 
@@ -1081,6 +1084,104 @@ void testLiveRenderSessionCustomShaderAndFeedback(const OfflineGpuOptions& gpuOp
     }
     // Subsequent capture after timeout works cleanly (rev 2 accumulates 96 -> 112).
     expectRed(renderAndCaptureRed(true), 112, "Capture recovered cleanly after timeout");
+
+    // ASTRA-R2-SVC-11: Terminal Ready capture ownership & concurrent generation isolation.
+    // 1. Deterministic Ready-window anti-stealing: render + poll to completion inside
+    //    Caller A's wakeRender so state is Ready BEFORE Caller A enters its wait loop,
+    //    then have concurrent Caller B invoke readLastFrameRgba(). Caller B must be
+    //    rejected without stealing or cancelling Caller A's frame, and Caller A must
+    //    receive its own frame (rev 2 accumulates 112 -> 120).
+    {
+        // Thread-safe (lock-free atomics): shared via std::shared_ptr between
+        // the test thread and concurrent Caller B jthread so no raw stack
+        // pointers are captured across threads (native rules 1, 9, 12).
+        struct ConcurrentProbeResult {
+            std::atomic<bool> ok{true};
+            std::atomic<bool> done{false};
+        };
+        auto probeResult = std::make_shared<ConcurrentProbeResult>();
+        std::weak_ptr<LiveRenderSession> weakSession = session;
+        std::vector<std::uint8_t> rgbaA;
+        std::uint32_t wA = 0, hA = 0;
+        const bool okA = session->readLastFrameRgba(
+            rgbaA, wA, hA, std::chrono::milliseconds(500), [&] {
+                RenderFrameContext ctx;
+                ctx.streamSeconds = static_cast<double>(frameIdx) / 60.0;
+                ctx.dtSeconds = 1.0 / 60.0;
+                ctx.presentationSeconds = ctx.streamSeconds;
+                ctx.surfaceWidth = 4;
+                ctx.surfaceHeight = 4;
+                ctx.scaledWidth = 4;
+                ctx.scaledHeight = 4;
+                ctx.frameIndex = frameIdx++;
+                ctx.running = true;
+                require(session->renderFrame(bundle->device.get(), bundle->queue.get(), targetView.get(),
+                                             static_cast<std::uint32_t>(WGPUTextureFormat_RGBA8Unorm), ctx),
+                        "ASTRA-R2-SVC-11 anti-steal renderFrame failed");
+                // Drive the map callback to Ready synchronously before Caller A waits.
+                wgpuDevicePoll(bundle->device.get(), true, nullptr);
+                wgpuInstanceProcessEvents(bundle->instance.get());
+
+                // Caller B arrives while state == Ready still belongs to Caller A.
+                std::jthread callerB([weakSession, probeResult] {
+                    std::vector<std::uint8_t> rgbaB;
+                    std::uint32_t wB = 0, hB = 0;
+                    const auto locked = weakSession.lock();
+                    const bool bOk =
+                        locked ? locked->readLastFrameRgba(rgbaB, wB, hB, std::chrono::milliseconds(50)) : true;
+                    probeResult->ok.store(bOk, std::memory_order_release);
+                    probeResult->done.store(true, std::memory_order_release);
+                });
+                callerB.join();
+            });
+        require(probeResult->done.load(std::memory_order_acquire), "ASTRA-R2-SVC-11 Caller B did not finish");
+        require(!probeResult->ok.load(std::memory_order_acquire),
+                "ASTRA-R2-SVC-11: concurrent Caller B unexpectedly accepted during Caller A's Ready state");
+        require(okA && wA == 4 && hA == 4 && rgbaA.size() == 64,
+                "ASTRA-R2-SVC-11: Caller A failed to consume its Ready frame after concurrent Caller B");
+        expectRed(static_cast<int>(rgbaA[0]), 120, "ASTRA-R2-SVC-11 Caller A Ready frame");
+    }
+
+    // 2. Abandoned InFlight capture generation isolation: Caller A arms GPU capture
+    //    (Requested -> InFlight) and times out BEFORE WebGPU events are polled.
+    //    While the abandoned map callback is still in flight, Caller B must be
+    //    rejected; once polled, the late callback returns state directly to Idle
+    //    and a fresh Caller C capture succeeds with the next frame (124 -> 126).
+    {
+        std::vector<std::uint8_t> rgbaAbandon;
+        std::uint32_t wAb = 0, hAb = 0;
+        const bool okAbandon = session->readLastFrameRgba(
+            rgbaAbandon, wAb, hAb, std::chrono::milliseconds(15), [&] {
+                RenderFrameContext ctx;
+                ctx.streamSeconds = static_cast<double>(frameIdx) / 60.0;
+                ctx.dtSeconds = 1.0 / 60.0;
+                ctx.presentationSeconds = ctx.streamSeconds;
+                ctx.surfaceWidth = 4;
+                ctx.surfaceHeight = 4;
+                ctx.scaledWidth = 4;
+                ctx.scaledHeight = 4;
+                ctx.frameIndex = frameIdx++;
+                ctx.running = true;
+                require(session->renderFrame(bundle->device.get(), bundle->queue.get(), targetView.get(),
+                                             static_cast<std::uint32_t>(WGPUTextureFormat_RGBA8Unorm), ctx),
+                        "ASTRA-R2-SVC-11 abandoned capture renderFrame failed");
+                // Intentionally do NOT poll yet so wgpuBufferMapAsync stays InFlight.
+            });
+        require(!okAbandon, "ASTRA-R2-SVC-11: unpolled capture unexpectedly succeeded before poll");
+
+        // While abandoned capture is still InFlight, Caller B must be rejected.
+        std::vector<std::uint8_t> rgbaBusy;
+        std::uint32_t wBusy = 0, hBusy = 0;
+        require(!session->readLastFrameRgba(rgbaBusy, wBusy, hBusy, std::chrono::milliseconds(10)),
+                "ASTRA-R2-SVC-11: Caller B unexpectedly admitted while abandoned capture was InFlight");
+
+        // Now complete the abandoned map callback; it must unmap/release and return to Idle.
+        wgpuDevicePoll(bundle->device.get(), true, nullptr);
+        wgpuInstanceProcessEvents(bundle->instance.get());
+
+        // Subsequent fresh capture succeeds with the newly rendered frame (126).
+        expectRed(renderAndCaptureRed(true), 126, "ASTRA-R2-SVC-11 fresh capture after abandoned InFlight");
+    }
 
     // Resolution change (4x4 -> 8x6): double-buffered capture adjusts cleanly off the render thread.
     auto resizedPlan = makeFeedbackCustomPlan(4, accumWgsl);

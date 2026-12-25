@@ -1,6 +1,16 @@
 #include "VstHost.h"
 #include "DenormalGuard.h"
+#include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <limits>
+#if JUCE_WINDOWS
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace vsthost {
 namespace {
@@ -10,6 +20,42 @@ int effectiveLatencyOf(const juce::AudioProcessor* plugin) {
         return 0;
     }
     return std::clamp(plugin->getLatencySamples(), 0, kShmMaxLatencySamples);
+}
+
+// Identifies JUCE's synthetic VST3 MIDI CC parameters (`MIDI CC <ch>|<cc>`, non-automatable).
+bool isSyntheticMidiCcParameter(const juce::AudioProcessorParameter& parameter, const juce::String& name) {
+    if (parameter.isAutomatable()) return false;
+    if (!name.startsWith("MIDI CC ")) return false;
+    const juce::String rest = name.substring(8);
+    const int pipe = rest.indexOfChar('|');
+    if (pipe <= 0 || pipe >= rest.length() - 1) return false;
+    const auto allDigits = [](const juce::String& s) {
+        if (s.isEmpty()) return false;
+        for (int i = 0; i < s.length(); ++i) {
+            const auto c = s[i];
+            if (c < '0' || c > '9') return false;
+        }
+        return true;
+    };
+    return allDigits(rest.substring(0, pipe)) && allDigits(rest.substring(pipe + 1));
+}
+
+juce::String parameterId(juce::AudioProcessorParameter& parameter, int index) {
+    if (auto* hosted = dynamic_cast<juce::HostedAudioProcessorParameter*>(&parameter)) { return hosted->getParameterID(); }
+    if (auto* identified = dynamic_cast<juce::AudioProcessorParameterWithID*>(&parameter)) { return identified->paramID; }
+    return juce::String(index);
+}
+
+bool matchesFormatHint(const juce::AudioPluginFormat& format, const juce::String& path, const juce::String& uid) {
+    const juce::String formatName = format.getName();
+    if (formatName == "VST3") {
+        return path.endsWithIgnoreCase(".vst3") || uid.startsWithIgnoreCase("VST3-");
+    }
+    if (formatName == "AudioUnit") {
+        return path.startsWithIgnoreCase("AudioUnit:") || path.endsWithIgnoreCase(".component") ||
+               uid.startsWithIgnoreCase("AudioUnit-");
+    }
+    return false;
 }
 } // namespace
 
@@ -258,18 +304,48 @@ int Instance::refreshLatency(std::uint64_t* latencyGenerationOut) {
 
 bool renderWithState(Instance& inst, bool applyState, const juce::String& state,
                      double sampleRate, juce::int64 frames, const std::vector<NoteEvent>& events,
-                     juce::AudioBuffer<float>& out, juce::String& error) {
+                     juce::AudioBuffer<float>& out, juce::String& error,
+                     const std::atomic<bool>* cancel) {
+    if (cancel && cancel->load(std::memory_order_acquire)) { error = "Cancelled"; return false; }
+    if (inst.isLiveSessionActive()) {
+        error = "Cannot run offline render while live session is active";
+        return false;
+    }
+    Instance::DecodedState decoded;
+    if (applyState && !inst.decodeStateForApply(state, decoded, error)) {
+        return false;
+    }
     std::lock_guard<std::recursive_mutex> guard(inst.lock);
-    if (applyState && !inst.setState(state, error)) return false;
-    return inst.render(sampleRate, frames, events, out, error);
+    if (cancel && cancel->load(std::memory_order_acquire)) { error = "Cancelled"; return false; }
+    if (inst.isLiveSessionActive()) {
+        error = "Cannot run offline render while live session is active";
+        return false;
+    }
+    if (applyState && !inst.applyDecodedStateLocked(decoded, error)) return false;
+    return inst.render(sampleRate, frames, events, out, error, cancel);
 }
 
 bool processWithState(Instance& inst, bool applyState, const juce::String& state,
                       double sampleRate, const juce::AudioBuffer<float>& input,
-                      juce::AudioBuffer<float>& out, juce::String& error) {
+                      juce::AudioBuffer<float>& out, juce::String& error,
+                      const std::atomic<bool>* cancel) {
+    if (cancel && cancel->load(std::memory_order_acquire)) { error = "Cancelled"; return false; }
+    if (inst.isLiveSessionActive()) {
+        error = "Cannot run offline process while live session is active";
+        return false;
+    }
+    Instance::DecodedState decoded;
+    if (applyState && !inst.decodeStateForApply(state, decoded, error)) {
+        return false;
+    }
     std::lock_guard<std::recursive_mutex> guard(inst.lock);
-    if (applyState && !inst.setState(state, error)) return false;
-    return inst.process(sampleRate, input, out, error);
+    if (cancel && cancel->load(std::memory_order_acquire)) { error = "Cancelled"; return false; }
+    if (inst.isLiveSessionActive()) {
+        error = "Cannot run offline process while live session is active";
+        return false;
+    }
+    if (applyState && !inst.applyDecodedStateLocked(decoded, error)) return false;
+    return inst.process(sampleRate, input, out, error, cancel);
 }
 
 bool decodeNoteExpression(const ShmMidiEvent& event, NoteExpressionValue& out) {
@@ -326,24 +402,82 @@ std::vector<PluginInfo> scan(const juce::StringArray& extraDirs, bool instrument
     return out;
 }
 
+void Instance::rebuildParameterIndexLocked() {
+    paramIndex_.clear();
+    paramById_.clear();
+    if (!plugin_) return;
+    const auto& params = plugin_->getParameters();
+    const auto count = static_cast<std::size_t>(params.size());
+    paramIndex_.reserve(count);
+    paramById_.reserve(count);
+    int index = 0;
+    for (auto* parameter : params) {
+        if (!parameter) {
+            ++index;
+            continue;
+        }
+        const juce::String id = parameterId(*parameter, index);
+        const juce::String name = parameter->getName(256);
+        const bool isMidiCc = isSyntheticMidiCcParameter(*parameter, name);
+        const std::size_t slot = paramIndex_.size();
+        paramIndex_.push_back(IndexedParameter{parameter, index, id, isMidiCc});
+        paramById_[id.toStdString()] = slot;
+        ++index;
+    }
+}
+
 bool Instance::load(const juce::String& path, const juce::String& uid, juce::String& error) {
     if (formats_.getNumFormats() == 0) {
-        formats_.addFormat(std::make_unique<juce::VST3PluginFormat>().release());
+        formats_.addFormat(std::make_unique<juce::VST3PluginFormat>());
 #if JUCE_PLUGINHOST_AU
-        formats_.addFormat(std::make_unique<juce::AudioUnitPluginFormat>().release());
+        formats_.addFormat(std::make_unique<juce::AudioUnitPluginFormat>());
 #endif
     }
-    juce::OwnedArray<juce::PluginDescription> descs;
+    // Probe the format matching the bundle extension or identifier first, and stop as soon
+    // as a matching plugin description is found (avoiding unnecessary AU/VST3 dual probing).
+    std::vector<juce::AudioPluginFormat*> preferred;
+    std::vector<juce::AudioPluginFormat*> fallback;
     for (auto* format : formats_.getFormats()) {
-        format->findAllTypesForFile(descs, path);
+        if (matchesFormatHint(*format, path, uid)) {
+            preferred.push_back(format);
+        } else {
+            fallback.push_back(format);
+        }
     }
-    const juce::PluginDescription* pick = nullptr;
-    for (auto* d : descs)
-        if (d->createIdentifierString() == uid) pick = d;
-    if (!pick)
-        for (auto* d : descs)
+    juce::OwnedArray<juce::PluginDescription> descs;
+    const auto probeFormat = [&](juce::AudioPluginFormat* format) {
+        if (!format->fileMightContainThisPluginType(path)) return;
+        format->findAllTypesForFile(descs, path);
+    };
+    const auto findMatch = [&]() -> const juce::PluginDescription* {
+        if (uid.isNotEmpty()) {
+            for (auto* d : descs) {
+                if (d->createIdentifierString() == uid) return d;
+            }
+            return nullptr;
+        }
+        for (auto* d : descs) {
+            if (d->isInstrument) return d;
+        }
+        return descs.isEmpty() ? nullptr : descs[0];
+    };
+    for (auto* format : preferred) {
+        probeFormat(format);
+    }
+    const juce::PluginDescription* pick = findMatch();
+    if (!pick) {
+        for (auto* format : fallback) {
+            probeFormat(format);
+            pick = findMatch();
+            if (pick) break;
+        }
+    }
+    if (!pick && !descs.isEmpty()) {
+        for (auto* d : descs) {
             if (d->isInstrument) { pick = d; break; }
-    if (!pick && !descs.isEmpty()) pick = descs[0];
+        }
+        if (!pick) pick = descs[0];
+    }
     if (!pick) { error = "No VST3/AU plug-in found in " + path; return false; }
     double rate = 48000.0;
     {
@@ -362,6 +496,7 @@ bool Instance::load(const juce::String& path, const juce::String& uid, juce::Str
         plugin_ = std::move(plugin);
         pluginLoaded_.store(true, std::memory_order_release);
         plugin_->addListener(&listener_);
+        rebuildParameterIndexLocked();
         path_ = path;
         uid_ = pick->createIdentifierString();
         isInstrument_ = pick->isInstrument;
@@ -408,6 +543,7 @@ bool Instance::loadPluginForTest(std::unique_ptr<juce::AudioPluginInstance> plug
         plugin_ = std::move(plugin);
         pluginLoaded_.store(true, std::memory_order_release);
         plugin_->addListener(&listener_);
+        rebuildParameterIndexLocked();
         path_ = "test://in-process";
         uid_ = plugin_->getName();
         isInstrument_ = isInstrument;
@@ -513,59 +649,80 @@ std::optional<juce::String> Instance::tryGetState() {
     return encoded;
 }
 
-bool Instance::setState(const juce::String& base64, juce::String& error) {
+bool Instance::decodeStateForApply(const juce::String& base64, DecodedState& decoded, juce::String& error) const {
     if (!pluginLoaded_.load(std::memory_order_acquire)) { error = "No plug-in loaded"; return false; }
-    juce::String target;
     {
         std::lock_guard<std::mutex> stateGuard(stateMutex_);
-        target = base64.isEmpty() ? defaultState_ : base64;
-        if (target.isEmpty() || target == appliedState_) return true;
+        decoded.target = base64.isEmpty() ? defaultState_ : base64;
+        if (decoded.target.isEmpty() || decoded.target == appliedState_) {
+            decoded.alreadyApplied = true;
+            return true;
+        }
     }
-    // Decode base64 outside `lock` so live processing never contends with serialization work.
-    juce::MemoryOutputStream decoded;
-    if (!juce::Base64::convertFromBase64(decoded, target)) { error = "Plug-in state is not valid base64"; return false; }
-    {
-        std::lock_guard<std::recursive_mutex> guard(lock);
-        if (!plugin_) { error = "No plug-in loaded"; return false; }
-        {
-            std::lock_guard<std::mutex> stateGuard(stateMutex_);
-            if (target == appliedState_) return true;
-        }
-        plugin_->setStateInformation(decoded.getData(), (int)decoded.getDataSize());
-        (void)recordLatencyUpdate(effectiveLatencyOf(plugin_.get()), false);
-        {
-            std::lock_guard<std::mutex> stateGuard(stateMutex_);
-            ++stateVersion_;
-            appliedState_ = target;
-        }
+    decoded.alreadyApplied = false;
+    juce::MemoryOutputStream out(decoded.bytes, false);
+    if (!juce::Base64::convertFromBase64(out, decoded.target)) {
+        error = "Plug-in state is not valid base64";
+        return false;
     }
     return true;
+}
+
+bool Instance::applyDecodedStateLocked(const DecodedState& decoded, juce::String& error) {
+    if (!plugin_) { error = "No plug-in loaded"; return false; }
+    if (decoded.alreadyApplied) return true;
+    {
+        std::lock_guard<std::mutex> stateGuard(stateMutex_);
+        if (decoded.target == appliedState_) return true;
+    }
+    plugin_->setStateInformation(decoded.bytes.getData(), static_cast<int>(decoded.bytes.getSize()));
+    (void)recordLatencyUpdate(effectiveLatencyOf(plugin_.get()), false);
+    {
+        std::lock_guard<std::mutex> stateGuard(stateMutex_);
+        ++stateVersion_;
+        appliedState_ = decoded.target;
+    }
+    return true;
+}
+
+bool Instance::setState(const juce::String& base64, juce::String& error) {
+    DecodedState decoded;
+    if (!decodeStateForApply(base64, decoded, error)) return false;
+    if (decoded.alreadyApplied) return true;
+    std::lock_guard<std::recursive_mutex> guard(lock);
+    return applyDecodedStateLocked(decoded, error);
 }
 
 namespace {
 // JUCE var retains the DynamicObject and releases it when the last var copy dies.
 juce::var jsonObject() { return juce::var(std::make_unique<juce::DynamicObject>().release()); }
-juce::String parameterId(juce::AudioProcessorParameter& parameter, int index) {
-    if (auto* hosted = dynamic_cast<juce::HostedAudioProcessorParameter*>(&parameter)) { return hosted->getParameterID(); }
-    if (auto* identified = dynamic_cast<juce::AudioProcessorParameterWithID*>(&parameter)) { return identified->paramID; }
-    return juce::String(index);
-}
 }
 
 juce::var Instance::listPresets() {
-    std::lock_guard<std::recursive_mutex> guard(lock);
-    auto result = jsonObject();
-    juce::Array<juce::var> presets;
-    if (plugin_) {
-        for (int i = 0; i < plugin_->getNumPrograms(); ++i) {
-            auto preset = jsonObject();
-            preset.getDynamicObject()->setProperty("index", i);
-            preset.getDynamicObject()->setProperty("name", plugin_->getProgramName(i));
-            presets.add(preset);
+    std::vector<juce::String> names;
+    int currentProgram = 0;
+    {
+        std::lock_guard<std::recursive_mutex> guard(lock);
+        if (plugin_) {
+            const int count = plugin_->getNumPrograms();
+            names.reserve(static_cast<std::size_t>(std::max(0, count)));
+            for (int i = 0; i < count; ++i) {
+                names.push_back(plugin_->getProgramName(i));
+            }
+            currentProgram = plugin_->getCurrentProgram();
         }
     }
+    auto result = jsonObject();
+    juce::Array<juce::var> presets;
+    presets.ensureStorageAllocated(static_cast<int>(names.size()));
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        auto preset = jsonObject();
+        preset.getDynamicObject()->setProperty("index", static_cast<int>(i));
+        preset.getDynamicObject()->setProperty("name", names[i]);
+        presets.add(preset);
+    }
     result.getDynamicObject()->setProperty("presets", presets);
-    result.getDynamicObject()->setProperty("currentPresetIndex", plugin_ ? plugin_->getCurrentProgram() : 0);
+    result.getDynamicObject()->setProperty("currentPresetIndex", currentProgram);
     return result;
 }
 
@@ -596,69 +753,150 @@ bool Instance::selectPreset(const juce::var& requested, const juce::String& name
     return true;
 }
 
-juce::var Instance::getParameters() {
-    std::lock_guard<std::recursive_mutex> guard(lock);
+juce::var Instance::getParameters(bool includeMidiCc) {
+    struct ParamSnapshot {
+        juce::String id;
+        int index = 0;
+        juce::String name;
+        juce::String label;
+        float value = 0.0f;
+        juce::String displayValue;
+        float defaultValue = 0.0f;
+        int numSteps = 0;
+        bool isDiscrete = false;
+        bool isBoolean = false;
+        bool isAutomatable = false;
+    };
+    std::vector<ParamSnapshot> snapshots;
+    {
+        std::lock_guard<std::recursive_mutex> guard(lock);
+        if (plugin_) {
+            if (static_cast<int>(paramIndex_.size()) != plugin_->getParameters().size()) {
+                rebuildParameterIndexLocked();
+            }
+            snapshots.reserve(includeMidiCc ? paramIndex_.size() : std::min<std::size_t>(paramIndex_.size(), 64u));
+            for (const auto& entry : paramIndex_) {
+                if (!includeMidiCc && entry.syntheticMidiCc) continue;
+                auto* parameter = entry.param;
+                if (!parameter) continue;
+                snapshots.push_back(ParamSnapshot{
+                    entry.id,
+                    entry.index,
+                    parameter->getName(256),
+                    parameter->getLabel(),
+                    parameter->getValue(),
+                    parameter->getCurrentValueAsText(),
+                    parameter->getDefaultValue(),
+                    parameter->getNumSteps(),
+                    parameter->isDiscrete(),
+                    parameter->isBoolean(),
+                    parameter->isAutomatable(),
+                });
+            }
+        }
+    }
     auto result = jsonObject();
     juce::Array<juce::var> parameters;
-    if (plugin_) {
-        int index = 0;
-        for (auto* parameter : plugin_->getParameters()) {
-            auto entry = jsonObject();
-            auto& obj = *entry.getDynamicObject();
-            obj.setProperty("id", parameterId(*parameter, index));
-            obj.setProperty("index", index++);
-            obj.setProperty("name", parameter->getName(256));
-            obj.setProperty("label", parameter->getLabel());
-            obj.setProperty("value", parameter->getValue());
-            obj.setProperty("displayValue", parameter->getCurrentValueAsText());
-            obj.setProperty("defaultValue", parameter->getDefaultValue());
-            obj.setProperty("minValue", 0.0);
-            obj.setProperty("maxValue", 1.0);
-            obj.setProperty("numSteps", parameter->getNumSteps());
-            obj.setProperty("isDiscrete", parameter->isDiscrete());
-            obj.setProperty("isBoolean", parameter->isBoolean());
-            obj.setProperty("isAutomatable", parameter->isAutomatable());
-            parameters.add(entry);
-        }
+    parameters.ensureStorageAllocated(static_cast<int>(snapshots.size()));
+    for (const auto& snap : snapshots) {
+        auto entry = jsonObject();
+        auto& obj = *entry.getDynamicObject();
+        obj.setProperty("id", snap.id);
+        obj.setProperty("index", snap.index);
+        obj.setProperty("name", snap.name);
+        obj.setProperty("label", snap.label);
+        obj.setProperty("value", snap.value);
+        obj.setProperty("displayValue", snap.displayValue);
+        obj.setProperty("defaultValue", snap.defaultValue);
+        obj.setProperty("minValue", 0.0);
+        obj.setProperty("maxValue", 1.0);
+        obj.setProperty("numSteps", snap.numSteps);
+        obj.setProperty("isDiscrete", snap.isDiscrete);
+        obj.setProperty("isBoolean", snap.isBoolean);
+        obj.setProperty("isAutomatable", snap.isAutomatable);
+        parameters.add(entry);
     }
     result.getDynamicObject()->setProperty("parameters", parameters);
     return result;
 }
 
 bool Instance::setParameters(const juce::var& changes, juce::String& error) {
-    std::lock_guard<std::recursive_mutex> guard(lock);
-    if (!plugin_) { error = "No plug-in loaded"; return false; }
     const auto* entries = changes.getArray();
     if (!entries || entries->isEmpty() || entries->size() > 128) { error = "Expected 1 to 128 changes"; return false; }
-    std::vector<std::pair<juce::AudioProcessorParameter*, float>> updates;
+
+    struct ParsedChange {
+        bool byId = false;
+        std::string id;
+        int index = -1;
+        bool hasNumericValue = false;
+        double numericValue = 0.0;
+        juce::String displayValue;
+    };
+    std::vector<ParsedChange> parsed;
+    parsed.reserve(static_cast<std::size_t>(entries->size()));
     for (const auto& change : *entries) {
         auto* obj = change.getDynamicObject();
         if (!obj || obj->hasProperty("value") == obj->hasProperty("displayValue")) {
             error = "Expected exactly one of value or displayValue"; return false;
         }
-        if (obj->hasProperty("id") && (!change["id"].isString() || change["id"].toString().isEmpty())) {
-            error = "Parameter id must be nonempty text"; return false;
+        ParsedChange item;
+        if (obj->hasProperty("id")) {
+            if (!change["id"].isString() || change["id"].toString().isEmpty()) {
+                error = "Parameter id must be nonempty text"; return false;
+            }
+            item.byId = true;
+            item.id = change["id"].toString().toStdString();
+        } else if (obj->hasProperty("index")) {
+            const auto& idxVar = change["index"];
+            if (idxVar.isInt() || idxVar.isInt64() || idxVar.isDouble()) {
+                const double idxDouble = static_cast<double>(idxVar);
+                if (std::isfinite(idxDouble) && idxDouble >= 0.0 &&
+                    idxDouble <= static_cast<double>(std::numeric_limits<int>::max()) &&
+                    std::floor(idxDouble) == idxDouble) {
+                    item.index = static_cast<int>(idxDouble);
+                }
+            }
         }
+        if (obj->hasProperty("value")) {
+            if (!change["value"].isDouble() && !change["value"].isInt() && !change["value"].isInt64()) {
+                error = "Parameter value must be a number"; return false;
+            }
+            item.hasNumericValue = true;
+            item.numericValue = static_cast<double>(change["value"]);
+            if (!std::isfinite(item.numericValue) || item.numericValue < 0.0 || item.numericValue > 1.0) {
+                error = "Parameter value must be from 0 to 1"; return false;
+            }
+        } else {
+            if (!change["displayValue"].isString() || change["displayValue"].toString().isEmpty()) {
+                error = "displayValue must be nonempty text"; return false;
+            }
+            item.displayValue = change["displayValue"].toString();
+        }
+        parsed.push_back(std::move(item));
+    }
+
+    std::lock_guard<std::recursive_mutex> guard(lock);
+    if (!plugin_) { error = "No plug-in loaded"; return false; }
+    if (static_cast<int>(paramIndex_.size()) != plugin_->getParameters().size()) {
+        rebuildParameterIndexLocked();
+    }
+    std::vector<std::pair<juce::AudioProcessorParameter*, float>> updates;
+    updates.reserve(parsed.size());
+    for (const auto& item : parsed) {
         juce::AudioProcessorParameter* selected = nullptr;
-        int index = 0;
-        for (auto* parameter : plugin_->getParameters()) {
-            const bool matches = obj->hasProperty("id")
-                ? parameterId(*parameter, index) == change["id"].toString()
-                : obj->hasProperty("index") && (change["index"].isInt() || change["index"].isInt64() || change["index"].isDouble()) &&
-                  juce::exactlyEqual(static_cast<double>(change["index"]), static_cast<double>(index));
-            if (matches) { selected = parameter; }
-            ++index;
+        if (item.byId) {
+            if (const auto it = paramById_.find(item.id); it != paramById_.end()) {
+                selected = paramIndex_[it->second].param;
+            }
+        } else if (item.index >= 0 && static_cast<std::size_t>(item.index) < paramIndex_.size()) {
+            selected = paramIndex_[static_cast<std::size_t>(item.index)].param;
         }
         if (!selected) { error = "Unknown parameter"; return false; }
-        if (obj->hasProperty("value") && !change["value"].isDouble() && !change["value"].isInt() && !change["value"].isInt64()) {
-            error = "Parameter value must be a number"; return false;
+        const double value = item.hasNumericValue ? item.numericValue
+            : static_cast<double>(selected->getValueForText(item.displayValue));
+        if (!std::isfinite(value) || value < 0.0 || value > 1.0) {
+            error = "Parameter value must be from 0 to 1"; return false;
         }
-        if (obj->hasProperty("displayValue") && (!change["displayValue"].isString() || change["displayValue"].toString().isEmpty())) {
-            error = "displayValue must be nonempty text"; return false;
-        }
-        const double value = obj->hasProperty("value") ? static_cast<double>(change["value"])
-            : selected->getValueForText(change["displayValue"].toString());
-        if (!std::isfinite(value) || value < 0 || value > 1) { error = "Parameter value must be from 0 to 1"; return false; }
         updates.emplace_back(selected, static_cast<float>(value));
     }
     for (const auto& [parameter, value] : updates) {
@@ -671,6 +909,27 @@ bool Instance::setParameters(const juce::var& changes, juce::String& error) {
         ++stateVersion_;
         appliedState_.clear();
     }
+    return true;
+}
+
+bool Instance::prepareOffline(double sampleRate, int blockSize, juce::String& error) {
+    std::lock_guard<std::recursive_mutex> guard(lock);
+    if (!plugin_) { error = "No plug-in loaded"; return false; }
+    if (liveSessionActive_.load(std::memory_order_acquire)) {
+        error = "Cannot run offline operation while live session is active";
+        return false;
+    }
+    if (!std::isfinite(sampleRate) || sampleRate < 8000.0 || sampleRate > 384000.0) {
+        error = "Unsupported sample rate";
+        return false;
+    }
+    if (blockSize <= 0) {
+        error = "Invalid block size";
+        return false;
+    }
+    prepare(sampleRate, true, blockSize);
+    plugin_->reset();
+    (void)recordLatencyUpdate(effectiveLatencyOf(plugin_.get()), false);
     return true;
 }
 
@@ -929,11 +1188,17 @@ bool Instance::processLiveBlock(double sampleRate, int numFrames, bool reset,
 }
 
 bool Instance::render(double sampleRate, juce::int64 frames, const std::vector<NoteEvent>& events,
-                      juce::AudioBuffer<float>& out, juce::String& error) {
+                      juce::AudioBuffer<float>& out, juce::String& error,
+                      const std::atomic<bool>* cancel) {
     const ScopedDenormalGuard denormalGuard;
     std::lock_guard<std::recursive_mutex> guard(lock);
     if (!plugin_) { error = "No plug-in loaded"; return false; }
-    if (sampleRate < 8000 || sampleRate > 384000) { error = "Unsupported sample rate"; return false; }
+    if (liveSessionActive_.load(std::memory_order_acquire)) {
+        error = "Cannot run offline render while live session is active";
+        return false;
+    }
+    if (cancel && cancel->load(std::memory_order_acquire)) { error = "Cancelled"; return false; }
+    if (!std::isfinite(sampleRate) || sampleRate < 8000 || sampleRate > 384000) { error = "Unsupported sample rate"; return false; }
     if (frames < 0 || frames > (juce::int64)(sampleRate * 60 * 30)) { error = "Render is longer than 30 minutes"; return false; }
     prepare(sampleRate);
     plugin_->reset();
@@ -944,6 +1209,7 @@ bool Instance::render(double sampleRate, juce::int64 frames, const std::vector<N
     // repeated note retriggers instead of being cut by its predecessor's end.
     struct Ev { juce::int64 frame; bool on; int pitch, velocity; };
     std::vector<Ev> timeline;
+    timeline.reserve(events.size() * 2);
     for (auto& e : events) {
         const int pitch = juce::jlimit(0, 127, e.pitch);
         timeline.push_back({ std::max<juce::int64>(0, e.startFrame), true, pitch, juce::jlimit(1, 127, e.velocity) });
@@ -961,6 +1227,10 @@ bool Instance::render(double sampleRate, juce::int64 frames, const std::vector<N
     juce::MidiBuffer midi;
     size_t next = 0;
     for (juce::int64 pos = 0; pos < processFrames; pos += block_) {
+        if (cancel && cancel->load(std::memory_order_acquire)) {
+            error = "Cancelled";
+            return false;
+        }
         const int n = (int)std::min<juce::int64>(block_, processFrames - pos);
         block.setSize(channels, n, false, false, true);
         block.clear();
@@ -990,11 +1260,17 @@ bool Instance::render(double sampleRate, juce::int64 frames, const std::vector<N
 }
 
 bool Instance::process(double sampleRate, const juce::AudioBuffer<float>& input,
-                       juce::AudioBuffer<float>& out, juce::String& error) {
+                       juce::AudioBuffer<float>& out, juce::String& error,
+                       const std::atomic<bool>* cancel) {
     const ScopedDenormalGuard denormalGuard;
     std::lock_guard<std::recursive_mutex> guard(lock);
     if (!plugin_) { error = "No plug-in loaded"; return false; }
-    if (sampleRate < 8000 || sampleRate > 384000) { error = "Unsupported sample rate"; return false; }
+    if (liveSessionActive_.load(std::memory_order_acquire)) {
+        error = "Cannot run offline process while live session is active";
+        return false;
+    }
+    if (cancel && cancel->load(std::memory_order_acquire)) { error = "Cancelled"; return false; }
+    if (!std::isfinite(sampleRate) || sampleRate < 8000 || sampleRate > 384000) { error = "Unsupported sample rate"; return false; }
     const juce::int64 frames = input.getNumSamples();
     if (frames < 0 || frames > (juce::int64)(sampleRate * 60 * 30)) { error = "Process buffer is longer than 30 minutes"; return false; }
     prepare(sampleRate);
@@ -1010,6 +1286,10 @@ bool Instance::process(double sampleRate, const juce::AudioBuffer<float>& input,
     out.clear();
     juce::MidiBuffer midi;
     for (juce::int64 pos = 0; pos < processFrames; pos += block_) {
+        if (cancel && cancel->load(std::memory_order_acquire)) {
+            error = "Cancelled";
+            return false;
+        }
         const int n = static_cast<int>(std::min<juce::int64>(block_, processFrames - pos));
         block.setSize(channels, n, false, false, true);
         block.clear();
@@ -1034,32 +1314,101 @@ bool Instance::process(double sampleRate, const juce::AudioBuffer<float>& input,
 }
 
 bool writePlanarF32(const juce::AudioBuffer<float>& buffer, const juce::File& file) {
-    juce::FileOutputStream stream(file);
-    if (!stream.openedOk()) return false;
-    stream.setPosition(0);
-    stream.truncate();
-    for (int ch = 0; ch < buffer.getNumChannels(); ++ch) {
-        const float* data = buffer.getReadPointer(ch);
-        for (int i = 0; i < buffer.getNumSamples(); ++i) stream.writeFloat(data[i]);
+    const int numChannels = buffer.getNumChannels();
+    const int numSamples = buffer.getNumSamples();
+    if (numChannels < 0 || numSamples < 0) return false;
+    const juce::File tmpFile = file.getSiblingFile("." + file.getFileName() + ".tmp." + juce::Uuid().toString());
+    bool writeOk = true;
+    {
+        juce::FileOutputStream stream(tmpFile);
+        if (!stream.openedOk()) {
+            tmpFile.deleteFile();
+            return false;
+        }
+        stream.setPosition(0);
+        stream.truncate();
+        const std::size_t sampleCount = static_cast<std::size_t>(numSamples);
+        for (int ch = 0; ch < numChannels && writeOk; ++ch) {
+            const float* data = buffer.getReadPointer(ch);
+            if (sampleCount == 0) continue;
+#if JUCE_BIG_ENDIAN
+            std::array<std::uint32_t, 4096> swapped{};
+            std::size_t offset = 0;
+            while (offset < sampleCount) {
+                const std::size_t n = std::min(swapped.size(), sampleCount - offset);
+                for (std::size_t i = 0; i < n; ++i) {
+                    std::uint32_t bits = 0;
+                    std::memcpy(&bits, data + offset + i, sizeof(bits));
+                    swapped[i] = juce::ByteOrder::swap(bits);
+                }
+                if (!stream.write(swapped.data(), n * sizeof(std::uint32_t))) {
+                    writeOk = false;
+                    break;
+                }
+                offset += n;
+            }
+#else
+            if (!stream.write(data, sampleCount * sizeof(float))) {
+                writeOk = false;
+                break;
+            }
+#endif
+        }
+        if (writeOk) {
+            stream.flush();
+            writeOk = stream.getStatus().wasOk();
+        }
     }
-    stream.flush();
-    return stream.getStatus().wasOk();
+    if (!writeOk) {
+        tmpFile.deleteFile();
+        return false;
+    }
+#if JUCE_WINDOWS
+    const bool renamed = ::MoveFileExW(tmpFile.getFullPathName().toWideCharPointer(),
+                                       file.getFullPathName().toWideCharPointer(),
+                                       MOVEFILE_REPLACE_EXISTING) != 0;
+#else
+    const bool renamed = ::rename(tmpFile.getFullPathName().toRawUTF8(),
+                                  file.getFullPathName().toRawUTF8()) == 0;
+#endif
+    if (!renamed) {
+        tmpFile.deleteFile();
+        return false;
+    }
+    return true;
 }
 
 bool readPlanarF32(const juce::File& file, juce::AudioBuffer<float>& buffer, juce::int64 frames) {
-    if (frames < 0) return false;
+    if (frames < 0 || frames > static_cast<juce::int64>(std::numeric_limits<int>::max())) return false;
     juce::FileInputStream stream(file);
     if (!stream.openedOk()) return false;
     const juce::int64 expected = frames * 2 * static_cast<juce::int64>(sizeof(float));
     if (stream.getTotalLength() != expected) return false;
     buffer.setSize(2, static_cast<int>(frames), false, true, false);
+    const std::size_t channelBytes = static_cast<std::size_t>(frames) * sizeof(float);
+    constexpr std::size_t kReadChunkBytes = std::size_t{4} * 1024 * 1024;
     for (int ch = 0; ch < 2; ++ch) {
-        float* data = buffer.getWritePointer(ch);
-        for (juce::int64 i = 0; i < frames; ++i) {
-            data[i] = stream.readFloat();
+        float* channelData = buffer.getWritePointer(ch);
+        auto* dst = reinterpret_cast<char*>(channelData);
+        std::size_t remaining = channelBytes;
+        while (remaining > 0) {
+            const int toRead = static_cast<int>(std::min(remaining, kReadChunkBytes));
+            const int got = stream.read(dst, toRead);
+            if (got <= 0) return false;
+            dst += got;
+            remaining -= static_cast<std::size_t>(got);
         }
+#if JUCE_BIG_ENDIAN
+        const std::size_t sampleCount = static_cast<std::size_t>(frames);
+        for (std::size_t i = 0; i < sampleCount; ++i) {
+            std::uint32_t bits = 0;
+            std::memcpy(&bits, channelData + i, sizeof(bits));
+            bits = juce::ByteOrder::swap(bits);
+            std::memcpy(channelData + i, &bits, sizeof(bits));
+        }
+#endif
     }
-    return !stream.isExhausted() || expected == 0 || stream.getPosition() == expected;
+    return stream.getPosition() == expected;
 }
 
 } // namespace vsthost

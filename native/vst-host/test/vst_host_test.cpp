@@ -1680,6 +1680,108 @@ int main(int argc, char** argv) {
         }
     }
 
+    std::printf("\n== NodeToolVstHost: VH-PERF-1 / VH-PERF-2 / VH-LOCK-1 / VH-LOCK-4 regressions ==\n");
+    {
+        // VH-PERF-2: ToneInstrument excludes synthetic MIDI CC params by default, opt-in via includeMidiCc=true.
+        const auto defaultParams = inst.getParameters();
+        const auto* defaultArr = defaultParams["parameters"].getArray();
+        check(defaultArr != nullptr && defaultArr->size() >= 2 && defaultArr->size() <= 16,
+              "VH-PERF-2: default getParameters filters synthetic MIDI CC parameters",
+              "count=" + juce::String(defaultArr ? defaultArr->size() : -1));
+        bool anyMidiCc = false;
+        if (defaultArr) {
+            for (const auto& entry : *defaultArr) {
+                if (entry["name"].toString().startsWith("MIDI CC ")) {
+                    anyMidiCc = true;
+                    break;
+                }
+            }
+        }
+        check(!anyMidiCc, "VH-PERF-2: no synthetic MIDI CC parameter in default getParameters()");
+        const auto allParams = inst.getParameters(/*includeMidiCc=*/true);
+        const auto* allArr = allParams["parameters"].getArray();
+        check(allArr != nullptr && allArr->size() > 2000,
+              "VH-PERF-2: getParameters(includeMidiCc=true) exposes full parameter list",
+              "count=" + juce::String(allArr ? allArr->size() : -1));
+        if (defaultArr && !defaultArr->isEmpty()) {
+            const juce::String p0Id = (*defaultArr)[0]["id"].toString();
+            auto changeById = juce::var(std::make_unique<juce::DynamicObject>().release());
+            changeById.getDynamicObject()->setProperty("id", p0Id);
+            changeById.getDynamicObject()->setProperty("value", 0.35);
+            juce::String pErr;
+            check(inst.setParameters(juce::Array<juce::var>{changeById}, pErr),
+                  "VH-PERF-2: hash-indexed setParameters by id succeeds", pErr);
+            check(std::abs(static_cast<double>(inst.getParameters()["parameters"][0]["value"]) - 0.35) < 0.001,
+                  "VH-PERF-2: hash-indexed setParameters updates value");
+            inst.setState({}, pErr);
+        }
+
+        // VH-PERF-1 + VH-LOCK-1: Bulk planar F32 write (atomic rename) + bulk read round-trip.
+        const auto bulkDir = testTempFile(".bulkdir");
+        bulkDir.createDirectory();
+        const auto bulkFile = bulkDir.getChildFile("bulk_roundtrip.f32");
+        constexpr int kBulkFrames = 48000;
+        juce::AudioBuffer<float> srcBuf(2, kBulkFrames);
+        for (int i = 0; i < kBulkFrames; ++i) {
+            srcBuf.setSample(0, i, static_cast<float>(std::sin(0.01 * i)));
+            srcBuf.setSample(1, i, static_cast<float>(std::cos(0.02 * i) * -0.75));
+        }
+        check(writePlanarF32(srcBuf, bulkFile) &&
+                  bulkFile.getSize() == static_cast<juce::int64>(kBulkFrames) * 2 * static_cast<juce::int64>(sizeof(float)),
+              "VH-PERF-1: bulk writePlanarF32 writes exact stereo byte count");
+        // Atomic overwrite of an existing file leaves no sibling .tmp.* files.
+        check(writePlanarF32(srcBuf, bulkFile), "VH-LOCK-1: atomic writePlanarF32 overwrites existing file");
+        const auto leftoverTmps = bulkDir.findChildFiles(juce::File::findFiles, false, "*.tmp.*");
+        check(leftoverTmps.isEmpty(), "VH-LOCK-1: writePlanarF32 leaves zero sibling temp files",
+              "leftover=" + juce::String(leftoverTmps.size()));
+        juce::AudioBuffer<float> dstBuf;
+        check(readPlanarF32(bulkFile, dstBuf, kBulkFrames), "VH-PERF-1: bulk readPlanarF32 reads back cleanly");
+        bool exactMatch = dstBuf.getNumChannels() == 2 && dstBuf.getNumSamples() == kBulkFrames;
+        for (int ch = 0; ch < 2 && exactMatch; ++ch) {
+            const float* s = srcBuf.getReadPointer(ch);
+            const float* d = dstBuf.getReadPointer(ch);
+            for (int i = 0; i < kBulkFrames; ++i) {
+                if (s[i] != d[i]) { exactMatch = false; break; }
+            }
+        }
+        check(exactMatch, "VH-PERF-1: bulk planar F32 round-trip is bit-exact across 48,000 stereo frames");
+        juce::AudioBuffer<float> badLenBuf;
+        check(!readPlanarF32(bulkFile, badLenBuf, kBulkFrames + 1),
+              "VH-PERF-1: readPlanarF32 rejects mismatched frame count");
+        bulkDir.deleteRecursively();
+
+        // VH-LOCK-4: Active live session rejects offline render/prepareOffline without corrupting live state.
+        Instance liveGuardInst;
+        juce::String lgErr;
+        check(liveGuardInst.load(path, {}, lgErr) && liveGuardInst.prepareLive(rate, 256, lgErr),
+              "VH-LOCK-4: loads and prepares live instance", lgErr);
+        liveGuardInst.setLiveSessionActive(true);
+        juce::AudioBuffer<float> rejectedOut;
+        juce::String rejErr;
+        check(!liveGuardInst.render(rate, 512, {}, rejectedOut, rejErr),
+              "VH-LOCK-4: offline render rejected while live session is active", rejErr);
+        check(!renderWithState(liveGuardInst, true, {}, rate, 512, {}, rejectedOut, rejErr),
+              "VH-LOCK-4: renderWithState rejected while live session is active", rejErr);
+        check(!liveGuardInst.prepareOffline(rate, 512, rejErr),
+              "VH-LOCK-4: prepareOffline rejected while live session is active", rejErr);
+        std::vector<float> lgOutL(256, 0.0f), lgOutR(256, 0.0f);
+        juce::AudioBuffer<float> lgScratch(4, static_cast<int>(kShmMaxFrames));
+        juce::MidiBuffer lgMidi;
+        check(liveGuardInst.processLiveBlock(rate, 256, false, nullptr, nullptr, lgOutL.data(), lgOutR.data(),
+                                             nullptr, 0, lgScratch, lgMidi),
+              "VH-LOCK-4: live processLiveBlock still succeeds after rejected offline render");
+        liveGuardInst.setLiveSessionActive(false);
+        check(liveGuardInst.prepareOffline(rate, 1600, rejErr),
+              "VH-LOCK-4: prepareOffline succeeds once live session ends", rejErr);
+
+        // VH-LOCK-1: Cooperative cancellation aborts render cleanly.
+        std::atomic<bool> cancelNow{true};
+        juce::AudioBuffer<float> cancelledOut;
+        juce::String cancelErr;
+        check(!liveGuardInst.render(rate, 48000, {}, cancelledOut, cancelErr, &cancelNow) && cancelErr == "Cancelled",
+              "VH-LOCK-1: cooperative cancel flag aborts offline render cleanly", cancelErr);
+    }
+
     std::printf("\n%s (%d failed)\n", g_fail ? "FAILED" : "ALL PASSED", g_fail);
     return g_fail ? 1 : 0;
 }

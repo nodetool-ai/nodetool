@@ -180,6 +180,12 @@ export class AbortableSQLiteMigrationAdapter extends SQLiteMigrationAdapter {
     return super.fetchall(sql, params);
   }
 
+  override async beginTransaction(): Promise<void> {
+    await this.assertAliveAsync();
+    this.assertAliveSync();
+    return super.beginTransaction();
+  }
+
   override async commit(): Promise<void> {
     await this.assertAliveAsync();
     this.assertAliveSync();

@@ -161,6 +161,9 @@ struct SecretStore::State {
             master = masterKey;
         }
         // 100000 rounds: outside the mutex.
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
+        if (options.onBeforeDerive) options.onBeforeDerive(userId);
+#endif
         const auto key = secrets::deriveKey(master, userId);
         if (!key) return refusal(ErrorCode::Internal, "the key derivation failed");
         out = *key;
@@ -309,17 +312,53 @@ Result<std::unique_ptr<SecretStore>> SecretStore::open(SecretStoreOptions option
     }
     // Shared with the threads below.
     auto state = std::make_shared<State>(std::move(options));
-    const std::lock_guard lock(state->mutex);
+    std::vector<std::jthread> workers;
+    workers.reserve(connections.size());
+    // Declared after `workers` so if spawning a worker throws, unwinding signals
+    // `stopping` and wakes already-started workers BEFORE `workers` joins them.
+    struct StartGuard {
+        std::shared_ptr<State> st;
+        bool armed = true;
+        StartGuard(std::shared_ptr<State> s, bool a) : st(std::move(s)), armed(a) {}
+        StartGuard(const StartGuard&) = delete;
+        StartGuard& operator=(const StartGuard&) = delete;
+        ~StartGuard() {
+            if (!armed || !st) return;
+            {
+                const std::lock_guard guard(st->mutex);
+                st->stopping = true;
+            }
+            st->wake.notify_all();
+        }
+    } startGuard{state, true};
+
     for (std::size_t i = 0; i < connections.size(); ++i) {
-        state->connections.push_back(connections[i].get());
-        ++state->running;
+        sqlite3* rawConn = connections[i].get();
+        {
+            const std::lock_guard lock(state->mutex);
+            state->connections.push_back(rawConn);
+            ++state->running;
+        }
         const bool write = i == 0;
-        state->workers.emplace_back([state, db = std::move(connections[i]), write]() mutable {
-            state->work(std::move(db), write ? &State::writes : &State::reads,
-                        write ? std::chrono::milliseconds(0) : state->options.readDelay);
-        });
+        try {
+            workers.emplace_back([state, db = std::move(connections[i]), write]() mutable {
+                state->work(std::move(db), write ? &State::writes : &State::reads,
+                            write ? std::chrono::milliseconds(0) : state->options.readDelay);
+            });
+        } catch (...) {
+            const std::lock_guard lock(state->mutex);
+            std::erase(state->connections, rawConn);
+            --state->running;
+            throw;
+        }
     }
-    return std::make_unique<SecretStore>(state);
+    {
+        const std::lock_guard lock(state->mutex);
+        state->workers = std::move(workers);
+    }
+    auto store = std::make_unique<SecretStore>(state);
+    startGuard.armed = false;
+    return store;
 }
 
 SecretStore::~SecretStore() {

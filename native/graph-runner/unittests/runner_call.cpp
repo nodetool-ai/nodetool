@@ -22,6 +22,17 @@
 #include <thread>
 #include <vector>
 
+#ifndef _WIN32
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#ifdef __APPLE__
+#include <crt_externs.h>
+#else
+extern char** environ;
+#endif
+#endif
+
 namespace {
 
 namespace fs = std::filesystem;
@@ -584,10 +595,47 @@ void integratesWithSqliteSchemaGuard(TestContext& ctx) {
   CHECK(ctx, runner.contextLoads() == 1);
 }
 
-// ASTRA-GR-7 / SOL-GR-9: the former string sentinel must NOT stop the worker
-// via public call()/callAsync(), and internal stopForFastExit() must cleanly
-// drain queued calls with Stopped and reject subsequent calls immediately.
-void publicSentinelDoesNotStopAndFastExitDrainsCleanly(TestContext& ctx) {
+// ASTRA-GR-7 / SOL-GR-9 / ASTRA-R2-GR-2 / ASTRA-R2-GR-20:
+// - The former string sentinel must NOT stop the worker via public call().
+// - Returning stopAndDrain() must destroy both spare and context on the worker
+//   thread (safe for normal ~GraphRunner() on the caller thread), drain
+//   accepted priorityWork with (nullptr, nullptr) and queued service calls
+//   with Stopped, and reject post-stop callAsync()/submit() synchronously.
+// - Heap-skipping stopAndProcessExit() is exercised in a subprocess that
+//   actually exits via std::_Exit().
+std::string gSelfExe;
+
+int runFastExitSubprocess(const std::string& bundlePath, const std::string& markerPath) {
+  gr::HostOptions options;
+  options.spareContext = false;
+  gr::GraphRunner runner(bundlePath, std::move(options));
+  if (!runner.waitUntilLoaded(10000)) return 11;
+
+  std::atomic<int> delivered{0};
+  std::atomic<int> priorityNull{0};
+  gr::ServiceCallResult::Status queuedStatus = gr::ServiceCallResult::Status::Ok;
+  runner.callAsync("slow", "{}", [&](gr::ServiceCallResult) { delivered.fetch_add(1); });
+  runner.callAsync("echo", "{}", [&](gr::ServiceCallResult r) {
+    queuedStatus = r.status;
+    delivered.fetch_add(1);
+  });
+  (void)gr::detail::schedulePriorityTaskForTest(runner, [&](gr::js::Engine* eng, gr::Guest* gst) {
+    if (eng == nullptr && gst == nullptr) priorityNull.fetch_add(1);
+  });
+
+  gr::detail::stopAndProcessExit(
+      runner,
+      [&] {
+        std::ofstream out(markerPath, std::ios::binary | std::ios::trunc);
+        out << "delivered=" << delivered.load()
+            << ",queued=" << (queuedStatus == gr::ServiceCallResult::Status::Stopped ? "stopped" : "other")
+            << ",priorityNull=" << priorityNull.load() << "\n";
+        out.flush();
+      },
+      0);
+}
+
+void publicSentinelDoesNotStopAndShutdownDrainsCleanly(TestContext& ctx) {
   TempDir dir(ctx);
   const fs::path bundle = dir.writeFile("guest.mjs", R"JS(
 globalThis.__nodetool = {
@@ -603,46 +651,123 @@ globalThis.__nodetool = {
   }
 };
 )JS");
-  gr::HostOptions options;
-  options.spareContext = false;
-  gr::GraphRunner runner(bundle.string(), std::move(options));
-  CHECK(ctx, runner.waitUntilLoaded(10000));
+  {
+    gr::HostOptions options;
+    options.spareContext = false;
+    gr::GraphRunner runner(bundle.string(), std::move(options));
+    CHECK(ctx, runner.waitUntilLoaded(10000));
 
-  // Submitting the former sentinel string through public call() must be treated
-  // as an ordinary unknown service and leave the runner healthy.
-  const auto sentinelRes = runner.call("\x01__gr_cli_fast_exit__", "{}");
-  CHECK(ctx, sentinelRes.status == gr::ServiceCallResult::Status::Error);
-  CHECK(ctx, sentinelRes.errorCode == "unknown_service");
+    // Submitting the former sentinel string through public call() must be treated
+    // as an ordinary unknown service and leave the runner healthy.
+    const auto sentinelRes = runner.call("\x01__gr_cli_fast_exit__", "{}");
+    CHECK(ctx, sentinelRes.status == gr::ServiceCallResult::Status::Error);
+    CHECK(ctx, sentinelRes.errorCode == "unknown_service");
 
-  const auto aliveRes = runner.call("echo", R"({"ok":1})");
-  CHECK(ctx, aliveRes.ok());
-  CHECK(ctx, aliveRes.json == R"({"ok":1})");
+    const auto aliveRes = runner.call("echo", R"({"ok":1})");
+    CHECK(ctx, aliveRes.ok());
+    CHECK(ctx, aliveRes.json == R"({"ok":1})");
 
-  // Queue a slow call and a second queued call, then trigger internal
-  // stopForFastExit(): every queued request must receive its callback with
-  // Cancelled/Stopped, and any subsequent call() must return Stopped at once.
-  std::atomic<int> delivered{0};
-  gr::ServiceCallResult::Status queuedStatus = gr::ServiceCallResult::Status::Ok;
-  runner.callAsync("slow", "{}", [&](gr::ServiceCallResult) { delivered.fetch_add(1); });
-  runner.callAsync("echo", "{}", [&](gr::ServiceCallResult r) {
-    queuedStatus = r.status;
-    delivered.fetch_add(1);
-  });
+    // Queue a slow call, a second queued call, and an accepted priority task,
+    // then invoke returning stopAndDrain(): every queued request and accepted
+    // priority task must run its stopped path, BOTH context and spare are
+    // destroyed on the worker thread, and normal ~GraphRunner() succeeds on
+    // the test thread with zero thread-affinity errors.
+    std::atomic<int> delivered{0};
+    std::atomic<int> priorityInvoked{0};
+    gr::ServiceCallResult::Status queuedStatus = gr::ServiceCallResult::Status::Ok;
+    runner.callAsync("slow", "{}", [&](gr::ServiceCallResult) { delivered.fetch_add(1); });
+    runner.callAsync("echo", "{}", [&](gr::ServiceCallResult r) {
+      queuedStatus = r.status;
+      delivered.fetch_add(1);
+    });
+    const bool scheduled = gr::detail::schedulePriorityTaskForTest(
+        runner, [&](gr::js::Engine* eng, gr::Guest* gst) {
+          // May run with valid engine/guest if dispatched before stopping, or
+          // with (nullptr, nullptr) if drained after stopping; either way it
+          // MUST NEVER be silently dropped (ASTRA-R2-GR-20).
+          (void)eng;
+          (void)gst;
+          priorityInvoked.fetch_add(1);
+        });
+    CHECK(ctx, scheduled);
 
-  gr::detail::stopForFastExit(runner);
-  CHECK(ctx, delivered.load() == 2);
-  CHECK(ctx, queuedStatus == gr::ServiceCallResult::Status::Stopped);
+    gr::detail::stopAndDrain(runner);
+    CHECK(ctx, delivered.load() == 2);
+    CHECK(ctx, priorityInvoked.load() == 1);
+    CHECK(ctx, queuedStatus == gr::ServiceCallResult::Status::Stopped);
 
-  // Subsequent synchronous call with default infinite timeout (-1) must NOT hang.
-  const auto afterStop = runner.call("echo", "{}");
-  CHECK(ctx, afterStop.status == gr::ServiceCallResult::Status::Stopped);
-  CHECK(ctx, afterStop.errorCode == "runner_stopped");
+    // Post-stop schedulePriorityTask returns false; callAsync returns 0 and
+    // invokes callback synchronously with Stopped; submit delivers cancelled.
+    CHECK(ctx, !gr::detail::schedulePriorityTaskForTest(runner, [](gr::js::Engine*, gr::Guest*) {}));
+    const auto afterStop = runner.call("echo", "{}");
+    CHECK(ctx, afterStop.status == gr::ServiceCallResult::Status::Stopped);
+    CHECK(ctx, afterStop.errorCode == "runner_stopped");
+
+    bool asyncRejectedSync = false;
+    const uint64_t rejectedId = runner.callAsync("echo", "{}", [&](gr::ServiceCallResult r) {
+      asyncRejectedSync = (r.status == gr::ServiceCallResult::Status::Stopped && r.errorCode == "runner_stopped");
+    });
+    CHECK(ctx, rejectedId == 0);
+    CHECK(ctx, asyncRejectedSync);
+
+    bool submitCancelledSync = false;
+    runner.submit("post-stop", "wf", "{}", "", [&](const std::string& msg, bool last) {
+      const auto j = Json::parse(msg, nullptr, false);
+      submitCancelledSync = last && j.is_object() && j.value("status", "") == "cancelled";
+    });
+    CHECK(ctx, submitCancelledSync);
+  }
+
+  // Also test stopAndDrain() when shutdown wins BEFORE slow service even starts
+  // (the exact race in ASTRA-R2-GR-2 where context stayed retained).
+  {
+    gr::HostOptions options;
+    options.spareContext = false;
+    gr::GraphRunner runner(bundle.string(), std::move(options));
+    CHECK(ctx, runner.waitUntilLoaded(10000));
+    gr::detail::stopAndDrain(runner);
+    // Scope exit invokes ~GraphRunner() on test thread: must not abort.
+  }
+
+#ifndef _WIN32
+  // Exercise heap-skipping stopAndProcessExit() in a subprocess that actually exits.
+  if (!gSelfExe.empty()) {
+    const fs::path marker = dir.path / "fast_exit_marker.txt";
+    std::string arg0 = gSelfExe;
+    std::string arg1 = "--child-fast-exit";
+    std::string arg2 = bundle.string();
+    std::string arg3 = marker.string();
+    char* argv[] = {arg0.data(), arg1.data(), arg2.data(), arg3.data(), nullptr};
+#ifdef __APPLE__
+    char** envp = *_NSGetEnviron();
+#else
+    char** envp = environ;
+#endif
+    pid_t pid = -1;
+    const int rc = ::posix_spawn(&pid, gSelfExe.c_str(), nullptr, nullptr, argv, envp);
+    CHECK(ctx, rc == 0 && pid > 0);
+    if (rc == 0 && pid > 0) {
+      int st = 0;
+      const pid_t got = ::waitpid(pid, &st, 0);
+      CHECK(ctx, got == pid);
+      CHECK(ctx, WIFEXITED(st) && WEXITSTATUS(st) == 0);
+      std::ifstream in(marker, std::ios::binary);
+      std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+      CHECK(ctx, content.find("delivered=2") != std::string::npos);
+      CHECK(ctx, content.find("queued=stopped") != std::string::npos);
+    }
+  }
+#endif
 }
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
   try {
+    if (argc > 0 && argv[0] != nullptr) gSelfExe = argv[0];
+    if (argc == 4 && std::string(argv[1]) == "--child-fast-exit") {
+      return runFastExitSubprocess(argv[2], argv[3]);
+    }
     TestContext ctx;
     const std::vector<std::pair<const char*, std::function<void(TestContext&)>>> tests = {
         {"invokesSyncAndAsyncServices", invokesSyncAndAsyncServices},
@@ -655,8 +780,8 @@ int main() {
         {"stopsPendingCallsOnDestructionAndRejectsReentrantCall",
          stopsPendingCallsOnDestructionAndRejectsReentrantCall},
         {"integratesWithSqliteSchemaGuard", integratesWithSqliteSchemaGuard},
-        {"publicSentinelDoesNotStopAndFastExitDrainsCleanly",
-         publicSentinelDoesNotStopAndFastExitDrainsCleanly},
+        {"publicSentinelDoesNotStopAndShutdownDrainsCleanly",
+         publicSentinelDoesNotStopAndShutdownDrainsCleanly},
     };
     for (const auto& [name, fn] : tests) {
       const int before = ctx.failures;

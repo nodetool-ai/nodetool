@@ -597,6 +597,18 @@ void appErrorMessages(TestStats& stats) {
   CHECK(stats, r2.status == RunStatus::Failed);
   CHECK(stats, r2.jobError.find("Select an app to run.") != std::string::npos);
 
+  // 2b. Empty app_id with non-empty app_json lacking a graph still reports
+  // "Select an app to run." (matches TS AppNode).
+  const Json emptyIdWithMetadata = {
+      {"nodes",
+       Json::array({{{"id", "app"},
+                     {"type", "nodetool.workflows.app_node.App"},
+                     {"properties", {{"app_id", ""}, {"app_json", {{"name", "Stale"}}}}}}})},
+      {"edges", Json::array()}};
+  const RunResult r2b = runGraph(catalog, emptyIdWithMetadata, Json::object(), opts);
+  CHECK(stats, r2b.status == RunStatus::Failed);
+  CHECK(stats, r2b.jobError.find("Select an app to run.") != std::string::npos);
+
   // 3. Selected app with missing graph -> "The selected app has no workflow to run. Select the app again."
   const Json missingGraph = {
       {"nodes",

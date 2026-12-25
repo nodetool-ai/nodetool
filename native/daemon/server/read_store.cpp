@@ -1379,7 +1379,109 @@ struct ReadStore::State {
     std::deque<Item> queue;   // guarded by mutex
     bool stopping = false;    // guarded by mutex
     std::size_t running = 0;  // guarded by mutex
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
+    std::function<void(const ReadRequest&)> beforeRunHook;  // guarded by mutex
+#endif
 };
+
+Result<std::unique_ptr<ReadStore>> ReadStore::openImpl(const std::filesystem::path& database, std::size_t threads,
+                                                       std::shared_ptr<const DescriptorRegistry> registry,
+                                                       bool enableSqliteVec,
+                                                       std::optional<std::size_t> failAtWorkerForTest) {
+    const std::size_t count = threads == 0 ? ReadStore::defaultConcurrency() : threads;
+    std::vector<store::Db> dbs;
+    dbs.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        std::string error;
+        store::Db db = store::openDb(database, true, &error, nullptr, false, enableSqliteVec);
+        if (!db) return Error{Errc::Internal, "the read store cannot open the database: " + error, {}};
+        dbs.push_back(std::move(db));
+    }
+    // Warm the WAL -shm index once on the opening thread before launching workers so
+    // multiple read workers never race inside SQLite's first-open walIndexRecover.
+    if (!dbs.empty()) {
+        (void)sqlite3_exec(dbs[0].get(), "SELECT 1 FROM sqlite_master LIMIT 1;", nullptr, nullptr, nullptr);
+    }
+    // Shared with the read workers, which hold it until they exit.
+    auto state = std::make_shared<State>();
+    state->registry = std::move(registry);
+    std::vector<std::jthread> workers;
+    workers.reserve(count);
+    // ASTRA-R2-SVC-4: declared AFTER `workers` so on any throw (e.g. thread creation failure
+    // or bad_alloc), unwinding sets `stopping` and wakes already-started workers BEFORE
+    // `workers` destroys and joins them, preventing a startup hang.
+    struct StartGuard {
+        std::shared_ptr<State> st;
+        bool armed = true;
+        StartGuard(std::shared_ptr<State> s, bool a) : st(std::move(s)), armed(a) {}
+        StartGuard(const StartGuard&) = delete;
+        StartGuard& operator=(const StartGuard&) = delete;
+        ~StartGuard() {
+            if (!armed || !st) return;
+            {
+                const std::lock_guard lock(st->mutex);
+                st->stopping = true;
+            }
+            st->wake.notify_all();
+        }
+    } startGuard{state, true};
+
+    for (std::size_t i = 0; i < count; ++i) {
+        {
+            const std::lock_guard lock(state->mutex);
+            ++state->running;
+        }
+        try {
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
+            if (failAtWorkerForTest && i == *failAtWorkerForTest) {
+                throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again),
+                                        "injected read worker startup failure");
+            }
+#else
+            (void)failAtWorkerForTest;
+#endif
+            // Each worker thread owns its read-only SQLite connection and closes it before exiting.
+            workers.emplace_back([state, db = std::move(dbs[i])]() mutable {
+                while (true) {
+                    State::Item item;
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
+                    std::function<void(const ReadRequest&)> hook;
+#endif
+                    {
+                        std::unique_lock lock(state->mutex);
+                        state->wake.wait(lock, [&] { return state->stopping || !state->queue.empty(); });
+                        if (state->queue.empty()) break;
+                        item = std::move(state->queue.front());
+                        state->queue.pop_front();
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
+                        hook = state->beforeRunHook;
+#endif
+                    }
+                    try {
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
+                        if (hook) hook(item.request);
+#endif
+                        item.done(reads::run(db.get(), item.request, state->registry.get()));
+                    } catch (...) {  // NOLINT(bugprone-empty-catch): worker must continue serving remaining jobs
+                    }
+                }
+                db.reset();
+                {
+                    std::lock_guard lock(state->mutex);
+                    --state->running;
+                }
+                state->exited.notify_all();
+            });
+        } catch (...) {
+            const std::lock_guard lock(state->mutex);
+            --state->running;
+            throw;
+        }
+    }
+    auto store = std::make_unique<ReadStore>(std::move(state), std::move(workers), count);
+    startGuard.armed = false;
+    return store;
+}
 
 std::size_t ReadStore::defaultConcurrency() noexcept {
     const unsigned hw = std::thread::hardware_concurrency();
@@ -1389,47 +1491,21 @@ std::size_t ReadStore::defaultConcurrency() noexcept {
 Result<std::unique_ptr<ReadStore>> ReadStore::open(const std::filesystem::path& database, std::size_t threads,
                                                    std::shared_ptr<const DescriptorRegistry> registry,
                                                    bool enableSqliteVec) {
-    const std::size_t count = threads == 0 ? defaultConcurrency() : threads;
-    std::vector<store::Db> dbs;
-    dbs.reserve(count);
-    for (std::size_t i = 0; i < count; ++i) {
-        std::string error;
-        store::Db db = store::openDb(database, true, &error, nullptr, false, enableSqliteVec);
-        if (!db) return Error{Errc::Internal, "the read store cannot open the database: " + error, {}};
-        dbs.push_back(std::move(db));
-    }
-    auto state = std::make_shared<State>();
-    state->registry = std::move(registry);
-    state->running = count;
-    std::vector<std::jthread> workers;
-    workers.reserve(count);
-    for (std::size_t i = 0; i < count; ++i) {
-        // Each worker thread owns its read-only SQLite connection and closes it before exiting.
-        workers.emplace_back([state, db = std::move(dbs[i])]() mutable {
-            while (true) {
-                State::Item item;
-                {
-                    std::unique_lock lock(state->mutex);
-                    state->wake.wait(lock, [&] { return state->stopping || !state->queue.empty(); });
-                    if (state->queue.empty()) break;
-                    item = std::move(state->queue.front());
-                    state->queue.pop_front();
-                }
-                try {
-                    item.done(reads::run(db.get(), item.request, state->registry.get()));
-                } catch (...) {  // NOLINT(bugprone-empty-catch): worker must continue serving remaining jobs
-                }
-            }
-            db.reset();
-            {
-                std::lock_guard lock(state->mutex);
-                --state->running;
-            }
-            state->exited.notify_all();
-        });
-    }
-    return std::make_unique<ReadStore>(std::move(state), std::move(workers), count);
+    return openImpl(database, threads, std::move(registry), enableSqliteVec, std::nullopt);
 }
+
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
+void ReadStore::setBeforeRunHookForTest(std::function<void(const ReadRequest&)> hook) {
+    const std::lock_guard lock(m_state->mutex);
+    m_state->beforeRunHook = std::move(hook);
+}
+
+Result<std::unique_ptr<ReadStore>> ReadStore::openWithInjectedWorkerFailureForTest(
+    const std::filesystem::path& database, std::size_t threads, std::size_t failAtWorker,
+    std::shared_ptr<const DescriptorRegistry> registry, bool enableSqliteVec) {
+    return openImpl(database, threads, std::move(registry), enableSqliteVec, failAtWorker);
+}
+#endif
 
 ReadStore::ReadStore(std::shared_ptr<State> state, std::vector<std::jthread> threads, std::size_t concurrency)
     : m_state(std::move(state)), m_threads(std::move(threads)), m_concurrency(concurrency) {}

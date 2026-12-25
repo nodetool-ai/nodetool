@@ -5,8 +5,26 @@
 import encoding from "text-encoding";
 
 const WRAPPED = Symbol.for("nodetool.textDecoderWrapped");
+const SUPPORTS_LABEL = Symbol.for("nodetool.textDecoderSupportsLabel");
 const NativeTextEncoder = globalThis.TextEncoder;
 const NativeTextDecoder = globalThis.TextDecoder;
+
+const NATIVE_LABELS = new Set([
+  "utf-8", "utf8", "unicode-1-1-utf-8", "unicode11utf8", "unicode20utf8", "x-unicode20utf8",
+  "utf-16", "utf-16le", "ucs-2", "unicode", "unicodefeff", "csunicode", "iso-10646-ucs-2",
+  "utf-16be", "unicodefffe",
+  "windows-1252", "cp1252", "x-cp1252", "iso-8859-1", "iso8859-1", "iso88591",
+  "iso_8859-1", "iso_8859-1:1987", "latin1", "l1", "ascii", "us-ascii",
+  "ansi_x3.4-1968", "ansi_x3.4-1986", "cp819", "ibm819", "csisolatin1"
+]);
+
+function supportsNativeLabel(label) {
+  if (label === undefined) return true;
+  if (typeof NativeTextDecoder?.[SUPPORTS_LABEL] === "function") {
+    return Boolean(NativeTextDecoder[SUPPORTS_LABEL](label));
+  }
+  return NATIVE_LABELS.has(label.replace(/^[ \t\n\r\f]+|[ \t\n\r\f]+$/g, "").toLowerCase());
+}
 
 if (typeof NativeTextEncoder !== "function") {
   globalThis.TextEncoder = encoding.TextEncoder;
@@ -25,14 +43,12 @@ if (typeof NativeTextDecoder !== "function") {
       throw new TypeError("TextDecoder constructor requires 'new'");
     }
     const resolvedLabel = label === undefined ? undefined : String(label);
-    try {
+    if (supportsNativeLabel(resolvedLabel)) {
       return Reflect.construct(NativeTextDecoder, [resolvedLabel, options], new.target);
-    } catch (error) {
-      if (error instanceof RangeError) {
-        return new FallbackTextDecoder(resolvedLabel, options);
-      }
-      throw error;
     }
+    return new.target === TextDecoder
+      ? new FallbackTextDecoder(resolvedLabel, options)
+      : Reflect.construct(FallbackTextDecoder, [resolvedLabel, options], new.target);
   }
   TextDecoder.prototype = NativeTextDecoder.prototype;
   Object.defineProperty(TextDecoder, Symbol.hasInstance, {

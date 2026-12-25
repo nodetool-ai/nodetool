@@ -1093,9 +1093,12 @@ RowWriteOutcome run(sqlite3* db, const std::filesystem::path& database, const De
         }
 
         // 5. Record mutation row inside the same SQLite transaction.
+        // ASTRA-R2-SVC-13: prune on the first successful mutation per user in a new store
+        // (priorWrites == 0) and every kMutationPruneInterval successful mutations afterward,
+        // so short sessions restarting before 64 writes still bound document_mutations.
+        const std::uint64_t priorWrites = (pruneState != nullptr) ? pruneState->writesByUser[request.userId] : 0U;
         const bool shouldPrune = !mutationId.empty() &&
-                                 (pruneState == nullptr ||
-                                  ((pruneState->writesByUser[request.userId] + 1U) % kMutationPruneInterval) == 0U);
+                                 (pruneState == nullptr || (priorWrites % kMutationPruneInterval) == 0U);
         if (needMutationRow) {
             const std::string now = store::nowIso();
             Statement insMut(db, "INSERT INTO document_mutations (id, kind, document_id, mutation_id, result_updated_at, schema_version, "
@@ -1116,12 +1119,14 @@ RowWriteOutcome run(sqlite3* db, const std::filesystem::path& database, const De
         // When no file journal cleanup depends on post-commit confirmation, fold throttled
         // document_mutations pruning into the main transaction before commit so it piggybacks
         // on the single F_FULLFSYNC (D-PERF-2), isolated in a savepoint (best-effort, N12 safe).
+        bool prunedThisCommit = false;
         if (shouldPrune && fileOps.empty()) {
             try {
                 savesql::Savepoint sp(db);
                 if (sp.open()) {
                     pruneDocumentMutations(db, database, request.userId);
                     sp.release();
+                    prunedThisCommit = true;
                 }
             } catch (...) { // NOLINT(bugprone-empty-catch): pruning old replay rows is best-effort
             }
@@ -1141,9 +1146,6 @@ RowWriteOutcome run(sqlite3* db, const std::filesystem::path& database, const De
             throw store::refuse(ErrorCode::Internal, "rows.write commit failed: " + tx.commitError().message);
         }
         committed = true;
-        if (!mutationId.empty() && pruneState != nullptr) {
-            ++pruneState->writesByUser[request.userId];
-        }
 
         // 7. Clean up durable journal & backups AFTER SQLite commit is durable.
         try {
@@ -1152,8 +1154,12 @@ RowWriteOutcome run(sqlite3* db, const std::filesystem::path& database, const De
             // For file-bearing batches, prune only after post-commit journal cleanup is durable (N12).
             if (shouldPrune && !fileOps.empty() && cleanupDurable) {
                 pruneDocumentMutations(db, database, request.userId);
+                prunedThisCommit = true;
             }
         } catch (...) { // NOLINT(bugprone-empty-catch): commit is already durable; journal cleanup & prune are best-effort
+        }
+        if (!mutationId.empty() && pruneState != nullptr && (!shouldPrune || prunedThisCommit)) {
+            ++pruneState->writesByUser[request.userId];
         }
 
         outcome.result = Json{{"replayed", false}}.dump();

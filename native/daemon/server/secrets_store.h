@@ -33,6 +33,11 @@ struct SecretStoreOptions {
     unsigned readThreads = 0;
     // Fault hook: each read waits this long before it runs.
     std::chrono::milliseconds readDelay{0};
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
+    // Test hook invoked on the deriving worker thread (outside the store mutex)
+    // immediately before running PBKDF2 key derivation for a cold user.
+    std::function<void(std::string_view userId)> onBeforeDerive;
+#endif
 };
 
 // One operation on the table. A value: the store owns it while it waits and runs.

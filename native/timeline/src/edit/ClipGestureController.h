@@ -423,10 +423,13 @@ private:
     quint64 m_probeGeneration = 0;
     int m_liveUpdates = 0;
     bool m_servicePreview = false;
-    // native-rules #1: shared_ptr without a comment on why unique ownership is impossible
+    // Shared immutable clip-id index retained across EditDoc snapshots to avoid
+    // copying the hash table on every drag step; unique ownership is impossible
+    // because each returned EditDoc snapshot shares the same immutable map.
     mutable std::shared_ptr<const QHash<QString, int>> m_editIndex;
-    // native-rules #1: shared_ptr without a comment on why unique ownership is impossible
-    mutable std::shared_ptr<const std::unordered_map<std::string, std::size_t>> m_editIndexSource;
+    // Non-owning observer of Timeline::clipIndex used to invalidate m_editIndex
+    // when the document changes without extending the map's lifetime.
+    mutable std::weak_ptr<const std::unordered_map<std::string, std::size_t>> m_editIndexSource;
     struct LiveClip {
         double startMs = -1;
         double durationMs = -1;

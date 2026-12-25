@@ -4,6 +4,7 @@
 // through the host capabilities: files and directories through fs.mjs,
 // asset storage, secrets and http through context.mjs and media-fetch.mjs.
 // Exports the guest lacks are absent; the parity profile names them.
+import { isGpuTextureImage } from "@nodetool-ai/protocol";
 import { loadMediaRefBytes as loadReal } from "guest-real:@nodetool-ai/runtime/media-ref-bytes";
 import { isSvgBytes, sniffImageMime } from "guest-real:@nodetool-ai/runtime/providers/image-mime.js";
 import { mp4DurationSeconds } from "guest-real:@nodetool-ai/runtime/providers/video-duration.js";
@@ -13,6 +14,7 @@ import { loadSharp } from "./sharp.mjs";
 import * as fs from "./fs.mjs";
 import * as os from "./os.mjs";
 import * as path from "./path.mjs";
+import { LocalWorkspace } from "./workspace.mjs";
 import {
   NestedFolders,
   WorkspaceReservedPathError,
@@ -64,7 +66,20 @@ export { fetchExternalMedia, safeFetch } from "./media-fetch.mjs";
  * http(s) goes through the host's media fetch policy. A refused or failed
  * read is null, as in the original.
  */
-export function loadMediaRefBytes(value, context, options = {}) {
+export async function loadMediaRefBytes(value, context, options = {}) {
+  if (isGpuTextureImage(value)) {
+    try {
+      const id = value.texture?.gpu;
+      const hostGpu = globalThis.__host?.gpu;
+      if (typeof id !== "number" || typeof hostGpu?.readback !== "function") return null;
+      const result = hostGpu.readback(id);
+      if (!result?.rgba) return null;
+      const png = await encodeRawRgbaToPng(result.rgba, value.width, value.height);
+      return png.byteLength > 0 ? png : null;
+    } catch {
+      return null;
+    }
+  }
   return loadReal(value, context, { fetchHttp: fetchHttpOrNull, ...options });
 }
 
@@ -161,6 +176,13 @@ export async function ensureRunFile(context, bytes, path, contentType) {
   if (!context.workspace) return null;
   await context.workspace.write(path, bytes, contentType);
   return path;
+}
+
+// Host-confined local workspace over `__host.files` (`fs.mjs`) for helpers
+// such as `assertSaveTargetIsOwn` that inspect nested-folder markers inside a
+// granted directory.
+export function createLocalWorkspace(root) {
+  return new LocalWorkspace(root);
 }
 
 export async function saveRunFileAsset(context, bytes, opts) {

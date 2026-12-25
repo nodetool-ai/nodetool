@@ -143,10 +143,10 @@ void SecretsService::accept(std::uint64_t connection, const std::string& userId,
     if (waiting.op.name.empty()) return invalid(request.method + " needs a name");
     if (request.method == "secrets.get") {
         waiting.op.kind = SecretOp::Kind::Get;
-        withKey(std::move(waiting));
+        withKeyRead(std::move(waiting));
     } else if (request.method == "secrets.remove") {
         waiting.op.kind = SecretOp::Kind::Remove;
-        enqueueWrite(std::move(waiting));
+        (void)enqueueWrite(std::move(waiting), true);
     } else {
         waiting.op.kind = SecretOp::Kind::Set;
         if (request.params.is_object()) {
@@ -165,22 +165,65 @@ void SecretsService::accept(std::uint64_t connection, const std::string& userId,
                                           {{"key", waiting.op.name}}));
             return;
         }
-        withKey(std::move(waiting));
+        acceptSetWrite(std::move(waiting));
     }
 }
 
-// The key loads at the first operation that needs it, once (D9). Until then
-// the requests wait here, so no write holds the scheduler's token while the
-// OS shows a prompt.
-void SecretsService::withKey(Waiting waiting) {
-    if (m_key == Key::Ready) return start(std::move(waiting));
-    if (m_key == Key::Failed) return m_host.refuse(waiting.connection, waiting.requestId, m_keyError);
-    m_waiting.push_back(std::move(waiting));
-    if (m_key == Key::Loading) return;
+void SecretsService::ensureMasterKeyLoading() {
+    if (m_key != Key::NotStarted) return;
     m_key = Key::Loading;
     m_store->loadKey([post = m_host.post](Result<void> loaded) {
         post([loaded = std::move(loaded)](SecretsService& self) mutable { self.onKeyLoaded(std::move(loaded)); });
     });
+}
+
+void SecretsService::ensureUserKeyDeriving(const std::string& userId) {
+    if (!m_derivingUsers.insert(userId).second) return;
+    m_store->ensureUserKey(userId, [post = m_host.post, uid = userId](std::optional<WireError> error) mutable {
+        post([uid = std::move(uid), error = std::move(error)](SecretsService& self) mutable {
+            self.onUserKeyReady(uid, std::move(error));
+        });
+    });
+}
+
+// The key loads at the first operation that needs it, once (D9). Until then
+// reads wait here without blocking other traffic.
+void SecretsService::withKeyRead(Waiting waiting) {
+    if (m_key == Key::Ready) {
+        startRead(waiting.connection, waiting.requestId, std::move(waiting.op));
+        return;
+    }
+    if (m_key == Key::Failed) {
+        m_host.refuse(waiting.connection, waiting.requestId, m_keyError);
+        return;
+    }
+    m_waitingReads.push_back(std::move(waiting));
+    ensureMasterKeyLoading();
+}
+
+// Reserves this write's per-key position in WriteScheduler before master-key load
+// or PBKDF2 user-key derivation begins so later same-key writes (such as
+// secrets.remove) cannot jump ahead of it (ASTRA-R2-SVC-1), while ready=false
+// ensures unrelated keys do not wait behind derivation (D-LOCK-5).
+void SecretsService::acceptSetWrite(Waiting waiting) {
+    if (m_key == Key::Failed) {
+        m_host.refuse(waiting.connection, waiting.requestId, m_keyError);
+        return;
+    }
+    const std::uint64_t connection = waiting.connection;
+    const std::uint64_t requestId = waiting.requestId;
+    const std::string userId = waiting.op.userId;
+    const bool keyReady = (m_key == Key::Ready);
+    const bool userDerived = keyReady && m_store->hasDerivedKey(userId);
+    const std::uint64_t seq = enqueueWrite(std::move(waiting), userDerived);
+    if (seq == 0 || userDerived) return;
+    if (!keyReady) {
+        m_waitingKeyWrites.push_back(PendingWrite{seq, connection, requestId, userId});
+        ensureMasterKeyLoading();
+        return;
+    }
+    m_waitingDerivationWrites.push_back(PendingWrite{seq, connection, requestId, userId});
+    ensureUserKeyDeriving(userId);
 }
 
 void SecretsService::onKeyLoaded(Result<void> loaded) {
@@ -192,46 +235,44 @@ void SecretsService::onKeyLoaded(Result<void> loaded) {
         m_keyError = wireErrorOfKey(loaded.error());
         m_host.log("warn", "the master key did not load: " + loaded.error().message);
     }
-    for (auto& waiting : std::exchange(m_waiting, {})) {
-        if (m_key == Key::Ready) start(std::move(waiting));
+    for (auto& waiting : std::exchange(m_waitingReads, {})) {
+        if (m_key == Key::Ready) startRead(waiting.connection, waiting.requestId, std::move(waiting.op));
         else m_host.refuse(waiting.connection, waiting.requestId, m_keyError);
     }
-}
-
-void SecretsService::start(Waiting waiting) {
-    if (waiting.op.kind == SecretOp::Kind::Get) {
-        startRead(waiting.connection, waiting.requestId, std::move(waiting.op));
-        return;
-    }
-    if (waiting.op.kind == SecretOp::Kind::Set && !m_store->hasDerivedKey(waiting.op.userId)) {
-        // Derive and cache the 100k-round PBKDF2 user key on a read worker outside the
-        // global write token before enqueuing the write into WriteScheduler (D-LOCK-5).
-        const std::string userId = waiting.op.userId;
-        m_waitingDerivation.push_back(std::move(waiting));
-        if (m_derivingUsers.insert(userId).second) {
-            m_store->ensureUserKey(userId, [post = m_host.post, uid = userId](std::optional<WireError> error) mutable {
-                post([uid = std::move(uid), error = std::move(error)](SecretsService& self) mutable {
-                    self.onUserKeyReady(uid, std::move(error));
-                });
-            });
+    for (auto& pending : std::exchange(m_waitingKeyWrites, {})) {
+        if (m_key != Key::Ready) {
+            if (m_host.cancelWrite && m_host.cancelWrite(pending.writeSeq)) {
+                m_host.refuse(pending.connection, pending.requestId, m_keyError);
+            }
+            continue;
         }
-        return;
+        if (m_store->hasDerivedKey(pending.userId)) {
+            if (m_host.markWriteReady) (void)m_host.markWriteReady(pending.writeSeq);
+        } else {
+            const std::string userId = pending.userId;
+            m_waitingDerivationWrites.push_back(std::move(pending));
+            ensureUserKeyDeriving(userId);
+        }
     }
-    enqueueWrite(std::move(waiting));
 }
 
 void SecretsService::onUserKeyReady(const std::string& userId, std::optional<WireError> error) {
     m_derivingUsers.erase(userId);
-    std::vector<Waiting> ready;
-    std::vector<Waiting> remaining;
-    for (auto& waiting : m_waitingDerivation) {
-        if (waiting.op.userId == userId) ready.push_back(std::move(waiting));
-        else remaining.push_back(std::move(waiting));
+    std::vector<PendingWrite> ready;
+    std::vector<PendingWrite> remaining;
+    for (auto& pending : m_waitingDerivationWrites) {
+        if (pending.userId == userId) ready.push_back(std::move(pending));
+        else remaining.push_back(std::move(pending));
     }
-    m_waitingDerivation = std::move(remaining);
-    for (auto& waiting : ready) {
-        if (error) m_host.refuse(waiting.connection, waiting.requestId, *error);
-        else enqueueWrite(std::move(waiting));
+    m_waitingDerivationWrites = std::move(remaining);
+    for (const auto& pending : ready) {
+        if (error) {
+            if (m_host.cancelWrite && m_host.cancelWrite(pending.writeSeq)) {
+                m_host.refuse(pending.connection, pending.requestId, *error);
+            }
+        } else if (m_host.markWriteReady) {
+            (void)m_host.markWriteReady(pending.writeSeq);
+        }
     }
 }
 
@@ -245,12 +286,13 @@ void SecretsService::startRead(std::uint64_t connection, std::uint64_t requestId
     });
 }
 
-void SecretsService::enqueueWrite(Waiting waiting) {
+std::uint64_t SecretsService::enqueueWrite(Waiting waiting, bool ready) {
     WriteJob job;
     job.connection = waiting.connection;
     job.requestId = waiting.requestId;
     job.key = "secret:" + waiting.op.name;
     job.priority = waiting.priority;
+    job.ready = ready;
     job.method = waiting.op.kind == SecretOp::Kind::Set ? "secrets.set" : "secrets.remove";
     job.userId = std::move(waiting.op.userId);
     // The value stays in the job until the store has it. No log line prints a job's input.
@@ -258,9 +300,11 @@ void SecretsService::enqueueWrite(Waiting waiting) {
     job.writerInstance = std::move(waiting.instance);
     const std::uint64_t connection = job.connection;
     const std::uint64_t requestId = job.requestId;
-    if (!m_host.enqueue(std::move(job))) {
+    const std::uint64_t seq = m_host.enqueue(std::move(job));
+    if (seq == 0) {
         m_host.refuse(connection, requestId, WireError::make(ErrorCode::ShuttingDown, "the daemon is shutting down"));
     }
+    return seq;
 }
 
 void SecretsService::startWrite(const WriteJob& job) {
@@ -286,23 +330,42 @@ void SecretsService::finish(std::uint64_t connection, std::uint64_t requestId, S
 }
 
 bool SecretsService::cancelWaiting(std::uint64_t connection, std::uint64_t requestId) {
-    const auto matches = [&](const Waiting& waiting) {
+    const auto matchRead = [&](const Waiting& waiting) {
         return waiting.connection == connection && waiting.requestId == requestId;
     };
-    const std::size_t removedKey = std::erase_if(m_waiting, matches);
-    const std::size_t removedDerive = std::erase_if(m_waitingDerivation, matches);
-    return (removedKey + removedDerive) > 0;
+    const auto matchWrite = [&](const PendingWrite& pending) {
+        return pending.connection == connection && pending.requestId == requestId;
+    };
+    const std::size_t removedReads = std::erase_if(m_waitingReads, matchRead);
+    // Pending writes live in WriteScheduler and are cancelled there by the caller;
+    // drop their tracking records here so late key/derivation callbacks stay no-ops.
+    (void)std::erase_if(m_waitingKeyWrites, matchWrite);
+    (void)std::erase_if(m_waitingDerivationWrites, matchWrite);
+    return removedReads > 0;
 }
 
 void SecretsService::dropConnection(std::uint64_t connection) {
-    const auto matches = [connection](const Waiting& waiting) { return waiting.connection == connection; };
-    std::erase_if(m_waiting, matches);
-    std::erase_if(m_waitingDerivation, matches);
+    const auto matchRead = [connection](const Waiting& waiting) { return waiting.connection == connection; };
+    const auto matchWrite = [connection](const PendingWrite& pending) { return pending.connection == connection; };
+    std::erase_if(m_waitingReads, matchRead);
+    std::erase_if(m_waitingKeyWrites, matchWrite);
+    std::erase_if(m_waitingDerivationWrites, matchWrite);
 }
 
 void SecretsService::beginDrain(const WireError& shutting) {
-    for (const auto& waiting : std::exchange(m_waiting, {})) m_host.refuse(waiting.connection, waiting.requestId, shutting);
-    for (const auto& waiting : std::exchange(m_waitingDerivation, {})) m_host.refuse(waiting.connection, waiting.requestId, shutting);
+    for (const auto& waiting : std::exchange(m_waitingReads, {})) {
+        m_host.refuse(waiting.connection, waiting.requestId, shutting);
+    }
+    for (const auto& pending : std::exchange(m_waitingKeyWrites, {})) {
+        if (m_host.cancelWrite && m_host.cancelWrite(pending.writeSeq)) {
+            m_host.refuse(pending.connection, pending.requestId, shutting);
+        }
+    }
+    for (const auto& pending : std::exchange(m_waitingDerivationWrites, {})) {
+        if (m_host.cancelWrite && m_host.cancelWrite(pending.writeSeq)) {
+            m_host.refuse(pending.connection, pending.requestId, shutting);
+        }
+    }
 }
 
 } // namespace nodetool::daemon::server

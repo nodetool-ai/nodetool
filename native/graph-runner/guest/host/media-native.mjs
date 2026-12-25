@@ -42,8 +42,10 @@ export function hasNativeMedia() {
   }
 }
 
-export async function hasEncoder(name) {
-  return host().hasEncoder(name);
+export async function hasEncoder(name, pixelFormat) {
+  return pixelFormat !== undefined
+    ? host().hasEncoder(name, pixelFormat)
+    : host().hasEncoder(name);
 }
 
 function adaptFallbackSpec(base, fallback) {
@@ -69,41 +71,74 @@ function adaptFallbackSpec(base, fallback) {
   };
 }
 
+// Keep the complete ordered list of granted candidates supporting the requested
+// pixel format (including alternatives even when libx264 is registered) so
+// native initialization can fall back before opening output or accepting frames
+// (ASTRA-R2-GR-12).
 async function resolveVideoEncoderCandidates(spec) {
   const base = spec ?? DEFAULT_VIDEO_ENCODER;
   const codec = base.codec ?? DEFAULT_VIDEO_ENCODER.codec;
-  if (codec !== "libx264" || (await hasEncoder("libx264"))) {
+  const pixelFormat = base.pixelFormat ?? DEFAULT_VIDEO_ENCODER.pixelFormat;
+  if (codec !== "libx264") {
     return [base];
   }
   const candidates = [];
+  if (await hasEncoder("libx264", pixelFormat)) {
+    candidates.push(base);
+  }
   for (const candidate of H264_FALLBACK_ENCODERS) {
-    if (await hasEncoder(candidate)) {
+    if (await hasEncoder(candidate, pixelFormat)) {
       candidates.push(adaptFallbackSpec(base, candidate));
     }
   }
-  // If no granted software-compatible fallback exists, return `base` so the
+  // If no granted software-compatible candidate exists, return `base` so the
   // host raises its canonical allowlist / unavailable-encoder error.
   return candidates.length > 0 ? candidates : [base];
 }
 
-async function resolveVideoEncoderSpec(spec) {
-  const candidates = await resolveVideoEncoderCandidates(spec);
-  return candidates[0];
+// Connects an independently supplied AbortSignal to an in-flight one-shot host
+// media job so aborting the signal cancels the native job before publication
+// (ASTRA-R2-GR-9).
+async function withHostCancel(signal, fn) {
+  poll(signal);
+  const media = host();
+  if (!signal || typeof media.createCancelToken !== "function") {
+    return fn(undefined);
+  }
+  const token = media.createCancelToken();
+  const onAbort = () => {
+    try {
+      media.cancelToken(token);
+    } catch {}
+  };
+  signal.addEventListener("abort", onAbort, { once: true });
+  if (signal.aborted) onAbort();
+  try {
+    return await fn(token);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+    try {
+      media.releaseCancelToken(token);
+    } catch {}
+  }
 }
 
 // Allocates a unique, exclusively owned staging directory near `outPath` via
-// the host's MediaStaging facility (falling back to fs.promises.mkdtemp if
-// running under a test mock host without tempDir). Releases ONLY the directory
-// allocated by this call.
+// the host's output-relative staging binding (`createOutputTempDir`), which is
+// distinct from sandbox_av_tracks's zero-argument workspace `tempDir`
+// (ASTRA-R2-GR-11). Releases ONLY the directory allocated by this call.
 async function withOwnedStagingDir(outPath, fn) {
   const media = host();
-  if (typeof media.tempDir === "function" && typeof media.releaseTempDir === "function") {
-    const dir = media.tempDir(outPath);
+  if (
+    typeof media.createOutputTempDir === "function" &&
+    typeof media.releaseOutputTempDir === "function"
+  ) {
+    const dir = media.createOutputTempDir(outPath);
     try {
       return await fn(dir);
     } finally {
       try {
-        media.releaseTempDir(dir);
+        media.releaseOutputTempDir(dir);
       } catch {}
     }
   }
@@ -128,46 +163,56 @@ async function resolveAudioEncoderName(codec) {
   return codec;
 }
 
-function colorSetparamsFilter(options) {
-  if (!options || typeof options !== "object") return null;
-  const parts = [];
-  if (options.colorspace) parts.push(`colorspace=${options.colorspace}`);
-  if (options.color_primaries) parts.push(`color_primaries=${options.color_primaries}`);
-  if (options.color_trc) parts.push(`color_trc=${options.color_trc}`);
-  if (options.color_range) parts.push(`range=${options.color_range}`);
-  return parts.length > 0 ? `setparams=${parts.join(":")}` : null;
+function normalizeProbeSource(source) {
+  if (typeof source === "string") return source;
+  if (source instanceof Uint8Array) return source;
+  if (ArrayBuffer.isView(source)) {
+    return new Uint8Array(source.buffer, source.byteOffset, source.byteLength);
+  }
+  if (source instanceof ArrayBuffer) return new Uint8Array(source);
+  throw new TypeError("Native media probe requires a file path or Uint8Array");
 }
-export async function probeMedia(path, options = {}) {
-  poll(options.signal);
-  return host().probe(path);
+
+export async function probeMedia(source, options = {}) {
+  const normalized = normalizeProbeSource(source);
+  return withHostCancel(options.signal, (cancelToken) =>
+    cancelToken !== undefined
+      ? host().probe(normalized, cancelToken)
+      : host().probe(normalized)
+  );
 }
-export async function probeDurationSec(path, options = {}) {
+export async function probeDurationSec(source, options = {}) {
   try {
-    return (await probeMedia(path, options)).durationSec;
+    return (await probeMedia(source, options)).durationSec;
   } catch (error) {
     poll(options.signal);
     return null;
   }
 }
-export async function probeHasAudio(path, options = {}) {
+export async function probeHasAudio(source, options = {}) {
   try {
-    return Boolean((await probeMedia(path, options)).audio);
+    return Boolean((await probeMedia(source, options)).audio);
   } catch (error) {
     poll(options.signal);
     return false;
   }
 }
-export async function probeVideoStream(path, options = {}) {
+export async function probeVideoStream(source, options = {}) {
   try {
-    return (await probeMedia(path, options)).video;
+    return (await probeMedia(source, options)).video;
   } catch (error) {
     poll(options.signal);
     return null;
   }
 }
-export async function packetTimes(path, options = {}) {
-  poll(options.signal);
-  return host().packetTimes(path, options.maxPackets ?? 1000000);
+export async function packetTimes(source, options = {}) {
+  const normalized = normalizeProbeSource(source);
+  const maxPackets = options.maxPackets ?? 1000000;
+  return withHostCancel(options.signal, (cancelToken) =>
+    cancelToken !== undefined
+      ? host().packetTimes(normalized, maxPackets, cancelToken)
+      : host().packetTimes(normalized, maxPackets)
+  );
 }
 export async function openRgbaFrameReader(options) {
   poll(options.signal);
@@ -199,9 +244,31 @@ export async function openRgbaFrameReader(options) {
 }
 export async function openVideoFrameEncoder(options) {
   poll(options.signal);
-  const spec = await resolveVideoEncoderSpec(options.spec);
-  const id = host().openEncoder({ ...options, spec });
+  const candidates = await resolveVideoEncoderCandidates(options.spec);
+  const [spec, ...fallbackSpecs] = candidates;
+  const id = host().openEncoder({
+    ...options,
+    spec,
+    ...(fallbackSpecs.length > 0 ? { fallbackSpecs } : {})
+  });
   let closed = false;
+  const onAbort = () => {
+    if (!closed) {
+      closed = true;
+      try {
+        host().abort(id);
+      } catch {}
+    }
+  };
+  if (options.signal) {
+    options.signal.addEventListener("abort", onAbort, { once: true });
+    if (options.signal.aborted) onAbort();
+  }
+  function cleanupAbort() {
+    if (options.signal) {
+      options.signal.removeEventListener("abort", onAbort);
+    }
+  }
   function guard() {
     poll(options.signal);
     if (closed) throw new Error("Media encoder closed");
@@ -212,6 +279,7 @@ export async function openVideoFrameEncoder(options) {
         guard();
         await host().write(id, bytes);
       } catch (error) {
+        cleanupAbort();
         host().abort(id);
         closed = true;
         throw error;
@@ -222,11 +290,13 @@ export async function openVideoFrameEncoder(options) {
         guard();
         await host().finish(id);
       } finally {
+        cleanupAbort();
         host().abort(id);
         closed = true;
       }
     },
     async abort() {
+      cleanupAbort();
       host().abort(id);
       closed = true;
     }
@@ -400,17 +470,22 @@ export async function decodeAudioToPcm(path, options) {
   return { samples, channels, sampleRate };
 }
 export async function muxAudioWithVideoCopy(options) {
-  poll(options.signal);
-  const { audio, signal: _signal, ...rest } = options;
+  const { audio, signal, ...rest } = options;
   const spec = audio?.[filterSpec];
   if (!spec)
     throw new Error("Native audio mux requires a native filter stream");
   const codec = await resolveAudioEncoderName(rest.codec ?? "aac");
-  await host().muxAudio({ ...rest, codec, filter: spec });
+  await withHostCancel(signal, (cancelToken) =>
+    host().muxAudio({
+      ...rest,
+      codec,
+      filter: spec,
+      ...(cancelToken !== undefined ? { cancelToken } : {})
+    })
+  );
 }
 export async function encodeAudioToFile(options) {
-  poll(options.signal);
-  const { audio, signal: _signal, ...rest } = options;
+  const { audio, signal, ...rest } = options;
   const spec = audio?.[filterSpec];
   if (!spec)
     throw new Error("Native audio encode requires a native filter stream");
@@ -418,11 +493,14 @@ export async function encodeAudioToFile(options) {
     rest.codec ||
     (/\.(?:aac|m4a)$/i.test(String(rest.outPath ?? "")) ? "aac" : rest.codec);
   const codec = await resolveAudioEncoderName(requested);
-  await host().encodeAudio({
-    ...rest,
-    ...(codec !== undefined ? { codec } : {}),
-    filter: spec
-  });
+  await withHostCancel(signal, (cancelToken) =>
+    host().encodeAudio({
+      ...rest,
+      ...(codec !== undefined ? { codec } : {}),
+      filter: spec,
+      ...(cancelToken !== undefined ? { cancelToken } : {})
+    })
+  );
 }
 
 const COPY_CODECS = {
@@ -486,12 +564,15 @@ export async function muxStreamCopy(opts) {
   }
   const outPath = `${opts.outStem}.${container}`;
   try {
-    await host().muxStreamCopy({
-      videoPath: opts.videoPath,
-      ...(audio ? { audioPath: opts.audioPath } : {}),
-      outPath,
-      container
-    });
+    await withHostCancel(signal, (cancelToken) =>
+      host().muxStreamCopy({
+        videoPath: opts.videoPath,
+        ...(audio ? { audioPath: opts.audioPath } : {}),
+        outPath,
+        container,
+        ...(cancelToken !== undefined ? { cancelToken } : {})
+      })
+    );
   } catch (error) {
     if (signal?.aborted) throw error;
     throw new Error(
@@ -589,6 +670,8 @@ export async function concatSegments(options) {
           audio: audio.frames(),
           outPath: options.outPath,
           codec: options.audioCodec,
+          shortest: true,
+          videoOriginSec: 0,
           signal: options.signal
         });
       } finally {
@@ -652,6 +735,46 @@ export async function convertAudioToWav(source, outPath, options = {}) {
 }
 
 const GRAPH_INPUT_RE = /\[(\d+):([va])(?::(\d+))?\]/g;
+const MAX_STREAM_ORDINAL = 2147483647;
+
+function parseStreamOrdinal(raw, label) {
+  if (raw === undefined) return null;
+  if (!/^\d+$/.test(raw)) {
+    throw new RangeError(`Invalid stream ordinal in [${label}]`);
+  }
+  const n = Number(raw);
+  if (!Number.isSafeInteger(n) || n < 0 || n > MAX_STREAM_ORDINAL) {
+    throw new RangeError(`Stream ordinal out of range in [${label}]`);
+  }
+  return n;
+}
+
+function probedStreamAt(info, kind, ordinal) {
+  if (!info) return null;
+  const listKey = kind === "video" ? "videoStreams" : "audioStreams";
+  const list = info[listKey];
+  const idx = ordinal ?? 0;
+  if (Array.isArray(list)) {
+    return list[idx] ?? null;
+  }
+  return idx === 0 ? (info[kind] ?? null) : null;
+}
+
+function firstSelectedStreamRef(plan, kind) {
+  const shortKind = kind === "video" ? "v" : "a";
+  if ("graph" in plan) {
+    for (const match of plan.graph.matchAll(GRAPH_INPUT_RE)) {
+      if (match[2] !== shortKind) continue;
+      const label = match[3] !== undefined ? `${match[1]}:${match[2]}:${match[3]}` : `${match[1]}:${match[2]}`;
+      return {
+        inputIndex: Number(match[1]),
+        ordinal: parseStreamOrdinal(match[3], label) ?? 0
+      };
+    }
+    return { inputIndex: 0, ordinal: 0 };
+  }
+  return { inputIndex: plan.input ?? 0, ordinal: 0 };
+}
 
 function validateInputWindow(source) {
   if (!source) return;
@@ -674,8 +797,8 @@ async function validateGraphReferences(graph, inputs, signal) {
   for (const match of graph.matchAll(GRAPH_INPUT_RE)) {
     const idx = Number(match[1]);
     const kind = match[2] === "v" ? "video" : "audio";
-    const ordinal = match[3] !== undefined ? Number(match[3]) : null;
-    const label = ordinal !== null ? `${idx}:${match[2]}:${ordinal}` : `${idx}:${match[2]}`;
+    const label = match[3] !== undefined ? `${idx}:${match[2]}:${match[3]}` : `${idx}:${match[2]}`;
+    const ordinal = parseStreamOrdinal(match[3], label);
     if (seen.has(label)) continue;
     seen.add(label);
     const source = inputs[idx];
@@ -686,10 +809,22 @@ async function validateGraphReferences(graph, inputs, signal) {
       throw new Error(`Input ${match[1]} is seeked; a filter_complex input cannot be`);
     }
     const info = await probeMedia(source.filePath, { signal });
-    if (!info[kind]) {
-      throw new Error(`${source.filePath} has no ${kind} stream for [${label}]`);
+    if (!probedStreamAt(info, kind, ordinal)) {
+      throw new Error(
+        ordinal !== null
+          ? `${source.filePath} has no ${kind} stream at index ${ordinal} for [${label}]`
+          : `${source.filePath} has no ${kind} stream for [${label}]`
+      );
     }
   }
+}
+
+function isBframeBoundaryError(error) {
+  return Boolean(
+    error &&
+      typeof error.message === "string" &&
+      error.message.includes("requires out-of-window reference frame")
+  );
 }
 
 // Validate and resolve a stream plan, preserving `{ copy: N }` intact.
@@ -723,10 +858,14 @@ export async function transformMedia(opts) {
 
   const isVideoCopy = Boolean(videoPlan && "copy" in videoPlan);
   const isAudioCopy = Boolean(audioPlan && "copy" in audioPlan);
+  const shortest = opts.shortest ?? false;
 
   // Pure stream copy: video copy only, video+audio copy, or audio copy only.
   // Routes straight through host().muxStreamCopy (zero decode/re-encode,
-  // honoring per-input seekSec/toSec keyframe-aligned copy windows).
+  // honoring per-input seekSec/toSec keyframe-aligned copy windows). If an
+  // exact video trim boundary requires an out-of-window B-frame reference that
+  // the container cannot hide (ASTRA-R2-GR-6), fall back cleanly to a
+  // re-encoded video boundary so no frame past toSec is presented.
   if ((!videoPlan || isVideoCopy) && (!audioPlan || isAudioCopy)) {
     const copyInputs = [];
     if (videoPlan) {
@@ -747,25 +886,40 @@ export async function transformMedia(opts) {
         ...(src.toSec !== undefined ? { toSec: src.toSec } : {})
       });
     }
-    await host().muxStreamCopy({
-      inputs: copyInputs,
-      outPath: opts.outPath,
-      ...(opts.format ? { format: opts.format } : {}),
-      ...(opts.shortest !== undefined ? { shortest: opts.shortest } : {}),
-      ...(opts.muxerOptions ? { muxerOptions: opts.muxerOptions } : {}),
-      ...(opts.maxOutputBytes !== undefined ? { maxOutputBytes: opts.maxOutputBytes } : {})
-    });
-    return;
+    try {
+      await withHostCancel(signal, (cancelToken) =>
+        host().muxStreamCopy({
+          inputs: copyInputs,
+          outPath: opts.outPath,
+          ...(opts.format ? { format: opts.format } : {}),
+          shortest,
+          ...(opts.muxerOptions ? { muxerOptions: opts.muxerOptions } : {}),
+          ...(opts.maxOutputBytes !== undefined ? { maxOutputBytes: opts.maxOutputBytes } : {}),
+          ...(cancelToken !== undefined ? { cancelToken } : {})
+        })
+      );
+      return;
+    } catch (error) {
+      if (!signal?.aborted && isVideoCopy && isBframeBoundaryError(error)) {
+        return transformMedia({
+          ...opts,
+          video: { filter: "null", input: videoPlan.copy },
+          audio: audioPlan
+        });
+      }
+      throw error;
+    }
   }
 
   if (!videoPlan) {
-    const firstIndex = "graph" in audioPlan ? 0 : (audioPlan.input ?? 0);
-    const probed = inputs[firstIndex]
-      ? await probeMedia(inputs[firstIndex].filePath, { signal }).catch(() => null)
+    const ref = firstSelectedStreamRef(audioPlan, "audio");
+    const probed = inputs[ref.inputIndex]
+      ? await probeMedia(inputs[ref.inputIndex].filePath, { signal }).catch(() => null)
       : null;
-    const sampleRate = probed?.audio?.sampleRate || 48000;
+    const selectedAudio = probedStreamAt(probed, "audio", ref.ordinal);
+    const sampleRate = selectedAudio?.sampleRate || 48000;
     const codec = opts.audioCodec ?? "aac";
-    const rawChannels = probed?.audio?.channels || 2;
+    const rawChannels = selectedAudio?.channels || 2;
     const channels = codec === "libmp3lame" || codec === "mp3" ? Math.min(rawChannels, 2) : rawChannels;
     const audio = await openFilterComplex({ ...planFilter(audioPlan, "audio", inputs, ""), signal });
     try {
@@ -802,24 +956,44 @@ export async function transformMedia(opts) {
 
   const runTransformBody = async (stageDir) => {
     let picturePath = null;
+    let pictureOriginNormalized = false;
     if (isVideoCopy) {
       const source = inputs[videoPlan.copy];
       if (!source.seekSec && source.toSec === undefined) {
         picturePath = source.filePath;
       } else {
         picturePath = `${stageDir}/picture${tempExt}`;
-        await host().muxStreamCopy({
-          inputs: [
-            {
-              filePath: source.filePath,
-              kind: "video",
-              ...(source.seekSec > 0 ? { seekSec: source.seekSec } : {}),
-              ...(source.toSec !== undefined ? { toSec: source.toSec } : {})
-            }
-          ],
-          outPath: picturePath,
-          ...(opts.maxOutputBytes !== undefined ? { maxOutputBytes: opts.maxOutputBytes } : {})
-        });
+        try {
+          await withHostCancel(signal, (cancelToken) =>
+            host().muxStreamCopy({
+              inputs: [
+                {
+                  filePath: source.filePath,
+                  kind: "video",
+                  ...(source.seekSec > 0 ? { seekSec: source.seekSec } : {}),
+                  ...(source.toSec !== undefined ? { toSec: source.toSec } : {})
+                }
+              ],
+              outPath: picturePath,
+              ...(opts.maxOutputBytes !== undefined ? { maxOutputBytes: opts.maxOutputBytes } : {}),
+              ...(cancelToken !== undefined ? { cancelToken } : {})
+            })
+          );
+          pictureOriginNormalized = true;
+        } catch (error) {
+          if (!signal?.aborted && isBframeBoundaryError(error)) {
+            await encodePicture(
+              { filter: "null", input: videoPlan.copy },
+              inputs,
+              picturePath,
+              audioPlan ? { ...opts, format: undefined } : opts,
+              signal
+            );
+            pictureOriginNormalized = true;
+          } else {
+            throw error;
+          }
+        }
       }
     } else {
       picturePath = audioPlan ? `${stageDir}/picture${tempExt}` : opts.outPath;
@@ -830,26 +1004,34 @@ export async function transformMedia(opts) {
         audioPlan ? { ...opts, format: undefined } : opts,
         signal
       );
+      pictureOriginNormalized = true;
     }
     if (!audioPlan) return;
     if (isAudioCopy) {
       const audioSource = inputs[audioPlan.copy];
-      await host().muxStreamCopy({
-        inputs: [
-          { filePath: picturePath, kind: "video" },
-          {
-            filePath: audioSource.filePath,
-            kind: "audio",
-            ...(audioSource.seekSec > 0 ? { seekSec: audioSource.seekSec } : {}),
-            ...(audioSource.toSec !== undefined ? { toSec: audioSource.toSec } : {})
-          }
-        ],
-        outPath: opts.outPath,
-        ...(opts.format ? { format: opts.format } : {}),
-        ...(opts.shortest !== undefined ? { shortest: opts.shortest } : {}),
-        ...(opts.muxerOptions ? { muxerOptions: opts.muxerOptions } : {}),
-        ...(opts.maxOutputBytes !== undefined ? { maxOutputBytes: opts.maxOutputBytes } : {})
-      });
+      await withHostCancel(signal, (cancelToken) =>
+        host().muxStreamCopy({
+          inputs: [
+            {
+              filePath: picturePath,
+              kind: "video",
+              ...(pictureOriginNormalized ? { originSec: 0 } : {})
+            },
+            {
+              filePath: audioSource.filePath,
+              kind: "audio",
+              ...(audioSource.seekSec > 0 ? { seekSec: audioSource.seekSec } : {}),
+              ...(audioSource.toSec !== undefined ? { toSec: audioSource.toSec } : {})
+            }
+          ],
+          outPath: opts.outPath,
+          ...(opts.format ? { format: opts.format } : {}),
+          shortest,
+          ...(opts.muxerOptions ? { muxerOptions: opts.muxerOptions } : {}),
+          ...(opts.maxOutputBytes !== undefined ? { maxOutputBytes: opts.maxOutputBytes } : {}),
+          ...(cancelToken !== undefined ? { cancelToken } : {})
+        })
+      );
       return;
     }
     const audio = await openFilterComplex({ ...planFilter(audioPlan, "audio", inputs, ""), signal });
@@ -861,7 +1043,8 @@ export async function transformMedia(opts) {
         codec: opts.audioCodec ?? "aac",
         ...(opts.format ? { format: opts.format } : {}),
         ...(opts.muxerOptions ? { muxerOptions: opts.muxerOptions } : {}),
-        ...(opts.shortest !== undefined ? { shortest: opts.shortest } : {}),
+        shortest,
+        ...(pictureOriginNormalized ? { videoOriginSec: 0 } : {}),
         ...(opts.maxOutputBytes !== undefined ? { maxOutputBytes: opts.maxOutputBytes } : {}),
         signal
       });
@@ -885,14 +1068,15 @@ function planFilter(plan, kind, inputs, tail) {
       const source = inputs[Number(n)];
       const refLabel = ord !== undefined ? `${n}:${k}:${ord}` : `${n}:${k}`;
       if (!source) throw new Error(`The graph reads [${refLabel}] but there is no input ${n}`);
-      const label = ord !== undefined ? `i${n}${k}_${ord}` : `i${n}${k}`;
+      const parsedOrd = parseStreamOrdinal(ord, refLabel);
+      const label = parsedOrd !== null ? `i${n}${k}_${parsedOrd}` : `i${n}${k}`;
       if (!found.has(label)) {
         found.set(label, {
           filePath: source.filePath,
           kind: k === "v" ? "video" : "audio",
           label,
           seekSec: source.seekSec ?? 0,
-          ...(ord !== undefined ? { streamIndex: Number(ord) } : {})
+          ...(parsedOrd !== null ? { streamIndex: parsedOrd } : {})
         });
       }
       return `[${label}]`;
@@ -922,51 +1106,38 @@ function planFilter(plan, kind, inputs, tail) {
   };
 }
 
-// Filtered video frames encoded at the first video input's frame rate.
+// Filtered video frames encoded at the selected video input's frame rate.
+// Output color tags stay in encoder options (never injected via setparams onto
+// decoded input frames, ASTRA-R2-GR-14) and candidate fallback happens strictly
+// during native encoder initialization before output opens (ASTRA-R2-GR-1, 12).
 async function encodePicture(plan, inputs, outPath, opts, signal) {
-  let first = null;
-  if ("graph" in plan) {
-    const match = /\[(\d+):v(?::\d+)?\]/.exec(plan.graph);
-    first = match ? inputs[Number(match[1])] : inputs[0];
-  } else {
-    first = inputs[plan.input ?? 0];
-  }
+  const ref = firstSelectedStreamRef(plan, "video");
+  const first = inputs[ref.inputIndex];
   const info = first ? await probeMedia(first.filePath, { signal }) : null;
-  if (!info?.video && !("graph" in plan)) {
+  const selectedVideo = probedStreamAt(info, "video", ref.ordinal);
+  if (!selectedVideo && !("graph" in plan)) {
     throw new Error(`${first?.filePath ?? "input"} has no video stream`);
   }
-  const fps = info?.video?.nominalFps || info?.video?.averageFps || 30;
+  const fps = selectedVideo?.nominalFps || selectedVideo?.averageFps || 30;
   const candidates = await resolveVideoEncoderCandidates(opts.videoEncoder ?? DEFAULT_VIDEO_ENCODER);
-  const makeSpec = (resolvedSpec) => {
-    const setparams = colorSetparamsFilter(resolvedSpec.options);
-    const combinedFilter = [resolvedSpec.filter, setparams].filter(Boolean).join(",");
-    return combinedFilter ? { ...resolvedSpec, filter: combinedFilter } : resolvedSpec;
-  };
+  const [primarySpec, ...fallbackSpecs] = candidates;
   if (typeof host().runPipeline === "function") {
-    let lastError = null;
-    for (let i = 0; i < candidates.length; i += 1) {
-      poll(signal);
-      const spec = makeSpec(candidates[i]);
-      const filter = planFilter(plan, "video", inputs, `fps=${fps}`);
-      try {
-        await host().runPipeline({
-          filter,
-          outPath,
-          fps,
-          spec,
-          ...(opts.format ? { format: opts.format } : {}),
-          ...(opts.muxerOptions ? { muxerOptions: opts.muxerOptions } : {}),
-          ...(opts.maxOutputBytes !== undefined ? { maxOutputBytes: opts.maxOutputBytes } : {})
-        });
-        return;
-      } catch (error) {
-        lastError = error;
-        if (signal?.aborted || i + 1 >= candidates.length) throw error;
-      }
-    }
-    throw lastError;
+    const filter = planFilter(plan, "video", inputs, `fps=${fps}`);
+    await withHostCancel(signal, (cancelToken) =>
+      host().runPipeline({
+        filter,
+        outPath,
+        fps,
+        spec: primarySpec,
+        ...(fallbackSpecs.length > 0 ? { fallbackSpecs } : {}),
+        ...(opts.format ? { format: opts.format } : {}),
+        ...(opts.muxerOptions ? { muxerOptions: opts.muxerOptions } : {}),
+        ...(opts.maxOutputBytes !== undefined ? { maxOutputBytes: opts.maxOutputBytes } : {}),
+        ...(cancelToken !== undefined ? { cancelToken } : {})
+      })
+    );
+    return;
   }
-  const spec = makeSpec(candidates[0]);
   const filter = planFilter(plan, "video", inputs, `fps=${fps},format=rgba`);
   const run = await openFilterComplex({
     ...filter,
@@ -981,7 +1152,7 @@ async function encodePicture(plan, inputs, outPath, opts, signal) {
         width: frame.width,
         height: frame.height,
         input: "rgba",
-        spec,
+        spec: primarySpec,
         muxerOptions: opts.muxerOptions,
         signal
       });
@@ -1002,12 +1173,15 @@ export async function concatCopy(opts) {
   poll(opts.signal);
   if (!Array.isArray(opts.inputPaths) || opts.inputPaths.length === 0)
     throw new Error("Nothing to join");
-  await host().concatCopy({
-    inputPaths: opts.inputPaths,
-    outPath: opts.outPath,
-    ...(opts.format ? { format: opts.format } : {}),
-    ...(opts.maxOutputBytes !== undefined ? { maxOutputBytes: opts.maxOutputBytes } : {})
-  });
+  await withHostCancel(opts.signal, (cancelToken) =>
+    host().concatCopy({
+      inputPaths: opts.inputPaths,
+      outPath: opts.outPath,
+      ...(opts.format ? { format: opts.format } : {}),
+      ...(opts.maxOutputBytes !== undefined ? { maxOutputBytes: opts.maxOutputBytes } : {}),
+      ...(cancelToken !== undefined ? { cancelToken } : {})
+    })
+  );
 }
 
 // As pngFrames: frames after `filter`, encoded as PNG by the host image codec.

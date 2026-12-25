@@ -163,31 +163,70 @@ try {
   check(resizeThenExtract.info.width === 4 && resizeThenExtract.info.height === 4, 'resize then extract dims');
   equal(resizeThenExtract.data.slice(0, 4), [255, 0, 0, 255], 'resize then extract pixel is red');
 
+  // ASTRA-R2-GR-27: dual extract (extract -> resize -> extract) preserves BOTH crops.
+  // Top-left 10x10 is red, top-right 10x10 is green. Extract right half (green 10x10),
+  // resize to 8x8, then extract center 4x4: must be 4x4 green, NOT red from full image.
+  const dualExtract = await sharp(splitPng)
+    .extract({left:10,top:0,width:10,height:10})
+    .resize({width:8,height:8,fit:'fill',kernel:'nearest'})
+    .extract({left:2,top:2,width:4,height:4})
+    .ensureAlpha().raw().toBuffer({resolveWithObject:true});
+  check(dualExtract.info.width === 4 && dualExtract.info.height === 4, 'dual extract dims');
+  equal(dualExtract.data.slice(0, 4), [0, 255, 0, 255], 'dual extract preserves pre-resize crop');
+  // Verify post-resize crop actually took effect on a quadrant-colored pre-resize region.
+  const quad10x10 = new Uint8Array(10 * 10 * 4);
+  for (let y = 0; y < 10; y++) {
+    for (let x = 0; x < 10; x++) {
+      const idx = (y * 10 + x) * 4;
+      quad10x10[idx] = x < 5 ? 255 : 0;
+      quad10x10[idx + 1] = y < 5 ? 255 : 0;
+      quad10x10[idx + 2] = 100;
+      quad10x10[idx + 3] = 255;
+    }
+  }
+  const dualQuad = await sharp(quad10x10, {raw:{width:10,height:10,channels:4}})
+    .extract({left:0,top:0,width:10,height:10})
+    .resize({width:10,height:10,fit:'fill',kernel:'nearest'})
+    .extract({left:6,top:6,width:4,height:4})
+    .ensureAlpha().raw().toBuffer({resolveWithObject:true});
+  check(dualQuad.info.width === 4 && dualQuad.info.height === 4, 'dual extract post crop dims');
+  equal(dualQuad.data.slice(0, 4), [0, 0, 100, 255], 'dual extract applies post-resize crop');
+  if (typeof globalThis.Buffer === 'function') {
+    const rawBuf = await sharp(quad10x10, {raw:{width:10,height:10,channels:4}}).ensureAlpha().raw().toBuffer();
+    const copyDst = globalThis.Buffer.alloc(4);
+    check(globalThis.Buffer.isBuffer(rawBuf) && typeof rawBuf.copy === 'function', 'sharp toBuffer returns Buffer when Buffer exists');
+    rawBuf.copy(copyDst, 0, 0, 4);
+    equal(Array.from(copyDst), [255, 255, 100, 255], 'sharp Buffer.copy works zero-copy');
+  }
+
   // I1: linear/lanczos2 kernels, png options, and jpeg output.
   for (const kernel of ['linear', 'lanczos2']) {
     const kOut = await sharp(img40x20).resize(10, 5, {fit:'fill',kernel}).png({compressionLevel:9,palette:false,progressive:false}).toBuffer({resolveWithObject:true});
     check(kOut.info.width === 10 && kOut.info.height === 5 && kOut.data[0] === 0x89 && kOut.data[1] === 0x50, `kernel ${kernel} + png options`);
   }
-  // Verify alpha resize parity with upstream sharp (premultiply().cast(format)):
-  // mid-alpha stays accurate, and alpha=1 matches sharp's premultiplied quantization.
-  const midAlpha20x20 = new Uint8Array(20 * 20 * 4);
-  for (let i = 0; i < midAlpha20x20.length; i += 4) {
-    midAlpha20x20[i] = 100;
-    midAlpha20x20[i + 1] = 160;
-    midAlpha20x20[i + 2] = 220;
-    midAlpha20x20[i + 3] = 128;
-  }
-  const midAlphaPng = await sharp(midAlpha20x20, {raw:{width:20,height:20,channels:4}}).png().toBuffer();
-  for (const kernel of ['linear', 'lanczos3']) {
-    const resized = await sharp(midAlphaPng)
-      .resize(10, 10, {fit:'fill',kernel})
-      .ensureAlpha().raw().toBuffer({resolveWithObject:true});
-    const center = ((5 * 10) + 5) * 4;
-    const [r, g, b, a] = resized.data.slice(center, center + 4);
-    check(
-      Math.abs(r - 100) <= 3 && Math.abs(g - 160) <= 3 && Math.abs(b - 220) <= 3 && a === 128,
-      `mid-alpha premultiplied ${kernel} matches sharp (got ${r},${g},${b},${a})`
-    );
+  // ASTRA-R2-GR-26: exact byte-for-byte parity with pinned npm sharp (pipeline.cc:425-430,718-721)
+  // across nearest, linear, and lanczos3 for BOTH alpha=1 and alpha=128.
+  // Expected RGBA bytes generated directly by node_modules/sharp on constant (100,160,220,a) 20x20 -> 10x10.
+  for (const [alphaVal, expectedRgba] of [
+    [1, [0, 0, 0, 1]],
+    [128, [99, 159, 219, 128]]
+  ]) {
+    const constAlpha = new Uint8Array(20 * 20 * 4);
+    for (let i = 0; i < constAlpha.length; i += 4) {
+      constAlpha[i] = 100;
+      constAlpha[i + 1] = 160;
+      constAlpha[i + 2] = 220;
+      constAlpha[i + 3] = alphaVal;
+    }
+    const constAlphaPng = await sharp(constAlpha, {raw:{width:20,height:20,channels:4}}).png().toBuffer();
+    for (const kernel of ['nearest', 'linear', 'lanczos3']) {
+      const resized = await sharp(constAlphaPng)
+        .resize(10, 10, {fit:'fill',kernel})
+        .ensureAlpha().raw().toBuffer({resolveWithObject:true});
+      const center = ((5 * 10) + 5) * 4;
+      equal(resized.data.slice(0, 4), expectedRgba, `alpha=${alphaVal} ${kernel} top-left matches pinned sharp`);
+      equal(resized.data.slice(center, center + 4), expectedRgba, `alpha=${alphaVal} ${kernel} center matches pinned sharp`);
+    }
   }
   const jpgOut = await sharp(img40x20).jpeg({quality:85,mozjpeg:true}).toBuffer({resolveWithObject:true});
   check(jpgOut.data[0] === 0xff && jpgOut.data[1] === 0xd8 && jpgOut.info.format === 'jpeg' && jpgOut.info.channels === 3 && jpgOut.info.hasAlpha === false, 'jpeg encode');

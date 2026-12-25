@@ -12,6 +12,7 @@
 #include <array>
 #include <chrono>
 #include <cstdio>
+#include <exception>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -112,13 +113,26 @@ struct ModuleRuntime::Impl {
       end.code = "Cancelled";
       if (end.message.empty()) end.message = "the call was cancelled";
     }
-    // A call with no work after its reply settles at its end: release per-call
-    // host resources (such as unclosed folder/file handles) before notifying
-    // the embedder, which may start the next call inside onEnd.
+    // A call with no work after its reply settles at its end: move its
+    // settlement sink and reports into locals and release per-call host
+    // resources BEFORE notifying the embedder, so a reentrant start() inside
+    // onEnd gets clean shared settlement state without clobbering this call's
+    // settlement callback or reports (ASTRA-R2-GR-4).
     const bool settledNow = settling != done.id;
-    if (settledNow && settling == 0 && engine) engine->releaseRunResources();
+    SettledSink immediateSink;
+    std::vector<ModuleReport> immediateReports;
+    if (settledNow) {
+      immediateSink = std::move(settledSink);
+      settledSink = nullptr;
+      immediateReports = std::move(reports);
+      reports.clear();
+      if (reporting == done.id) reporting = 0;
+      if (settling == 0 && engine) engine->releaseRunResources();
+    }
     if (done.onEnd) done.onEnd(std::move(end));
-    if (settledNow) settle(true);
+    if (settledNow && immediateSink) {
+      immediateSink(ModuleSettled{true, std::move(immediateReports)});
+    }
   }
 
   // Hands the reports to the embedder once per call. `settled` is false
@@ -135,37 +149,7 @@ struct ModuleRuntime::Impl {
   void onGuestEnd(ModuleCallId id, const std::string& text, bool more) {
     if (!call || call->id != id) return;
     if (more) settling = id;
-    // Fast path for single-line `{"ok":true,"value":<valid-json-value>}`
-    // envelopes written by serveModule: validates the full envelope, exact
-    // single JSON value, and absence of raw CR/LF bytes before slicing.
-    if (const auto fastValue = json_fast::extractFastModuleOkValue(text)) {
-      finish({true, std::string(*fastValue), {}, {}});
-      return;
-    }
-    ModuleEnd end;
-    try {
-      const Json result = Json::parse(text);
-      if (!result.is_object()) {
-        end = {false, {}, "Internal", "the guest ended the call with bad JSON: expected an object"};
-      } else {
-        const auto okIt = result.find("ok");
-        end.ok = okIt != result.end() && okIt->is_boolean() && okIt->get<bool>();
-        if (end.ok) {
-          end.json = result.contains("value") ? result["value"].dump() : "null";
-        } else {
-          const auto errIt = result.find("error");
-          const Json error = (errIt != result.end() && errIt->is_object()) ? *errIt : Json::object();
-          const auto codeIt = error.find("code");
-          const auto msgIt = error.find("message");
-          end.code = (codeIt != error.end() && codeIt->is_string()) ? codeIt->get<std::string>() : std::string("Internal");
-          end.message = (msgIt != error.end() && msgIt->is_string()) ? msgIt->get<std::string>() : std::string();
-          end.json = error.dump();
-        }
-      }
-    } catch (const std::exception& e) {
-      end = {false, {}, "Internal", std::string("the guest ended the call with bad JSON: ") + e.what()};
-    }
-    finish(std::move(end));
+    finish(json_fast::parseModuleEndEnvelope(text));
   }
 
   // Aborts the call's signal once the cancel is seen on this thread.
@@ -466,18 +450,34 @@ void runOnModuleStack(const std::function<void()>& body) {
 #if defined(_WIN32)
   body();
 #else
+  // Bridge state between caller and dedicated module-stack pthread.
+  // Thread affinity: written by the module thread before join, read by caller after join.
+  struct StackCall {
+    const std::function<void()>* fn = nullptr;
+    std::exception_ptr error;
+  } call{&body, nullptr};
+
   pthread_attr_t attr;
   pthread_attr_init(&attr);
   pthread_attr_setstacksize(&attr, js::kWorkerStackBytes);
   pthread_t thread;
   auto entry = [](void* arg) -> void* {
-    (*static_cast<const std::function<void()>*>(arg))();
+    auto* c = static_cast<StackCall*>(arg);
+    try {
+      (*c->fn)();
+    } catch (...) {
+      c->error = std::current_exception();
+    }
     return nullptr;
   };
-  const bool started = pthread_create(&thread, &attr, entry, const_cast<std::function<void()>*>(&body)) == 0;
+  const bool started = pthread_create(&thread, &attr, entry, &call) == 0;
   pthread_attr_destroy(&attr);
-  if (started) pthread_join(thread, nullptr);
-  else body();
+  if (started) {
+    pthread_join(thread, nullptr);
+    if (call.error) std::rethrow_exception(call.error);
+  } else {
+    body();
+  }
 #endif
 }
 

@@ -95,9 +95,6 @@ export async function loadSharp() {
           resizeSpec.withoutReduction = opts.withoutReduction;
         }
         if (opts.background !== undefined) resizeSpec.background = opts.background;
-        if (spec.extract && !spec.resize) {
-          spec.extractBeforeResize = true;
-        }
         spec.resize = resizeSpec;
         return pipeline;
       },
@@ -109,9 +106,10 @@ export async function loadSharp() {
         return pipeline;
       },
       extract: (rect) => {
-        spec.extract = rect;
-        if (spec.resize) {
-          spec.extractBeforeResize = false;
+        if (!spec.resize) {
+          spec.extractBefore = rect;
+        } else {
+          spec.extractAfter = rect;
         }
         return pipeline;
       },
@@ -150,7 +148,12 @@ export async function loadSharp() {
       raw: () => { spec.format = 'raw'; return pipeline; },
       toBuffer: async (options = {}) => {
         const result = await codec().transform(source(), JSON.stringify(spec), ...overlays);
-        return options.resolveWithObject ? result : result.data;
+        const u8 = result.data;
+        const data =
+          typeof globalThis.Buffer === 'function' && u8 instanceof Uint8Array
+            ? globalThis.Buffer.from(u8.buffer, u8.byteOffset, u8.byteLength)
+            : u8;
+        return options.resolveWithObject ? { ...result, data } : data;
       }
     };
     return pipeline;

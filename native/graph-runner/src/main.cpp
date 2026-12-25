@@ -112,6 +112,7 @@
 #endif
 #endif
 
+#if !defined(GR_CLI_SANITIZER_BUILD)
 #if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__) || defined(__SANITIZE_LEAK__) || \
     defined(__SANITIZE_UNDEFINED__)
 #define GR_CLI_SANITIZER_BUILD 1
@@ -120,6 +121,7 @@
     __has_feature(leak_sanitizer) || __has_feature(memory_sanitizer) || \
     __has_feature(undefined_behavior_sanitizer)
 #define GR_CLI_SANITIZER_BUILD 1
+#endif
 #endif
 #endif
 
@@ -146,7 +148,8 @@ int usage(const char* message) {
                "      [--workspace <dir>] [--read-root <dir>]... [--asset-dir <dir>]\n"
                "      [--secrets <file.json>] [--allow-http] [--allow-media | --no-media]\n"
                "      [--media-encoder <name>]...\n"
-               "      [--package-assets <dir>] [--fake-providers] [--host-threads <n>]\n"
+               "      [--package-assets <dir>] [--package-media-cache-dir <dir>]\n"
+               "      [--fake-providers] [--host-threads <n>]\n"
                "      [--no-gpu] [--gpu-readback-intermediate] [--exit-on-stdin-close]\n"
                "  nodetool-graph-runner compile --bundle <guest.js> --out <guest.bin>\n");
   return 2;
@@ -192,11 +195,22 @@ std::string pathToUtf8(const std::filesystem::path& path) {
 #endif
 
 bool isReadableFile(const std::string& path) {
+#ifndef _WIN32
+  // Non-blocking open + fstat S_ISREG avoids hanging on FIFOs and rejects
+  // non-regular bundle inputs before worker startup (ASTRA-R2-GR-18).
+  const int fd = ::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+  if (fd < 0) return false;
+  struct stat st {};
+  const bool ok = ::fstat(fd, &st) == 0 && S_ISREG(st.st_mode);
+  (void)::close(fd);
+  return ok;
+#else
   std::error_code ec;
   const auto fsPath = utf8Path(path);
-  if (std::filesystem::is_directory(fsPath, ec)) return false;
+  if (!std::filesystem::is_regular_file(fsPath, ec) || ec) return false;
   std::ifstream in(fsPath, std::ios::binary);
   return in.good();
+#endif
 }
 
 bool readFile(const std::string& path, std::string& out) {
@@ -237,6 +251,10 @@ bool writeStdoutLine(std::string_view line) {
 }
 
 #ifndef _WIN32
+// Raw POSIX pipe descriptor pair.
+// Thread affinity: value type; when owned by signalPipe(), immutable after
+// first initialization and written from the async-signal-safe handler while
+// read by TerminationMonitor's watcher thread.
 struct SignalPipe {
   int readEnd = -1;
   int writeEnd = -1;
@@ -376,23 +394,77 @@ public:
     const auto state = state_;
     watcher_ = std::thread([state, sigReadFd, watchStdin] {
       bool pollStdin = false;
+      bool throttleStdinReads = false;
+      bool nonPollableStdin = false;
       if (watchStdin) {
         struct stat st {};
         if (::fstat(STDIN_FILENO, &st) != 0) {
           state->triggerStop(0);
-        } else if (!S_ISFIFO(st.st_mode) && !S_ISSOCK(st.st_mode) && ::isatty(STDIN_FILENO) == 0) {
-          std::array<char, 256> buf{};
-          for (;;) {
-            const ssize_t n = ::read(STDIN_FILENO, buf.data(), buf.size());
-            if (n < 0 && errno == EINTR) continue;
-            if (n <= 0) break;
-          }
-          state->triggerStop(0);
         } else {
+          // Always monitor stdin inside the interruptible poll loop with
+          // bounded reads per iteration so devices like /dev/zero never trap
+          // shutdown in an uninterruptible drain loop (ASTRA-R2-GR-19).
           pollStdin = true;
+          throttleStdinReads = !S_ISFIFO(st.st_mode) && !S_ISSOCK(st.st_mode) && !S_ISREG(st.st_mode) &&
+                               ::isatty(STDIN_FILENO) == 0;
         }
       }
+      auto pauseAfterContinuousStdin = [&]() -> bool {
+        // Wait briefly on wakePipe + sigReadFd only so a never-ending device
+        // such as /dev/zero stays near 0% CPU while remaining immediately
+        // interruptible by stop() or SIGTERM/SIGINT.
+        std::array<struct pollfd, 2> waitFds{};
+        nfds_t nwait = 0;
+        int wIdx = -1;
+        int sIdx = -1;
+        if (state->wakePipe.valid()) {
+          wIdx = static_cast<int>(nwait);
+          waitFds[nwait++] = {state->wakePipe.readFd(), POLLIN, 0};
+        }
+        if (sigReadFd >= 0) {
+          sIdx = static_cast<int>(nwait);
+          waitFds[nwait++] = {sigReadFd, POLLIN, 0};
+        }
+        if (nwait == 0) {
+          std::this_thread::sleep_for(std::chrono::milliseconds(20));
+          return !state->shutdownWatcher.load(std::memory_order_acquire);
+        }
+        const int pr = ::poll(waitFds.data(), nwait, 20);
+        if (pr > 0) {
+          if (wIdx >= 0 && (static_cast<unsigned>(waitFds[wIdx].revents) & static_cast<unsigned>(POLLIN)) != 0u) {
+            return false;
+          }
+          if (sIdx >= 0 && (static_cast<unsigned>(waitFds[sIdx].revents) & static_cast<unsigned>(POLLIN)) != 0u) {
+            std::array<uint8_t, 64> bytes{};
+            int firstSig = 0;
+            for (;;) {
+              const ssize_t n = ::read(sigReadFd, bytes.data(), bytes.size());
+              if (n > 0) {
+                if (firstSig == 0) firstSig = static_cast<int>(bytes[0]);
+                continue;
+              }
+              break;
+            }
+            state->triggerStop(firstSig != 0 ? firstSig : SIGTERM);
+          }
+        }
+        return !state->shutdownWatcher.load(std::memory_order_acquire);
+      };
       while (!state->shutdownWatcher.load(std::memory_order_acquire)) {
+        if (nonPollableStdin) {
+          // On macOS, poll() reports POLLNVAL for character devices such as
+          // /dev/zero. Probe one bounded chunk per 20 ms while keeping wake
+          // pipe and signal pipe immediately interruptible (ASTRA-R2-GR-19).
+          std::array<char, 4096> buf{};
+          const ssize_t n = ::read(STDIN_FILENO, buf.data(), buf.size());
+          if (n == 0 || (n < 0 && errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK)) {
+            nonPollableStdin = false;
+            state->triggerStop(0);
+            continue;
+          }
+          if (!pauseAfterContinuousStdin()) break;
+          continue;
+        }
         std::array<struct pollfd, 3> fds{};
         nfds_t nfds = 0;
         int wakeIdx = -1;
@@ -439,10 +511,25 @@ public:
         if (stdinIdx >= 0 && fds[stdinIdx].revents != 0) {
           const unsigned ev = static_cast<unsigned>(fds[stdinIdx].revents);
           if ((ev & static_cast<unsigned>(POLLIN)) != 0u) {
-            std::array<char, 256> buf{};
+            std::array<char, 4096> buf{};
             const ssize_t n = ::read(STDIN_FILENO, buf.data(), buf.size());
             if (n == 0 || (n < 0 && errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK)) {
               pollStdin = false;
+              state->triggerStop(0);
+            } else if (n > 0 && throttleStdinReads) {
+              if (!pauseAfterContinuousStdin()) break;
+            }
+          } else if ((ev & static_cast<unsigned>(POLLNVAL)) != 0u && throttleStdinReads) {
+            // macOS poll() returns POLLNVAL for non-TTY character devices such
+            // as /dev/null and /dev/zero. Distinguish EOF (/dev/null) from a
+            // continuous byte source (/dev/zero) with one bounded read.
+            std::array<char, 4096> buf{};
+            const ssize_t n = ::read(STDIN_FILENO, buf.data(), buf.size());
+            pollStdin = false;
+            if (n > 0) {
+              nonPollableStdin = true;
+              if (!pauseAfterContinuousStdin()) break;
+            } else if (n == 0 || (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK)) {
               state->triggerStop(0);
             }
           } else if ((ev & (static_cast<unsigned>(POLLHUP) | static_cast<unsigned>(POLLERR) |
@@ -531,6 +618,9 @@ public:
 private:
   // Shared between TerminationMonitor and its watcher thread so the thread
   // never captures a raw `this` pointer.
+  // Thread affinity: thread-safe. `mutex` guards `onStop` and `activeHooks`;
+  // atomics guard `stopRequested`, `receivedSignal`, `shutdownWatcher`, and
+  // (on Windows) `exited`.
   struct State {
     explicit State(int notifyFd) : notifyWriteFd(notifyFd) {}
     void triggerStop(int sig) {
@@ -552,6 +642,9 @@ private:
         if (hook) ++activeHooks;
       }
       if (hook) {
+        // RAII decrement for activeHooks so clearCancelHook() waits until
+        // every in-flight hook returns. Thread affinity: stack-local to the
+        // thread running triggerStop(); synchronizes via `st.mutex`.
         struct ActiveHookGuard {
           State& st;
           explicit ActiveHookGuard(State& s) noexcept : st(s) {}
@@ -1307,6 +1400,9 @@ int main(int argc, char** argv) {
         std::string inputJson;
         if (!gr::json_fast::parseModuleServeRequestFast(line, procedure, user, inputJson)) {
           try {
+            if (gr::json_fast::hasRawNul(line)) {
+              throw std::runtime_error("request contains unexpected NUL byte");
+            }
             const auto request = nlohmann::json::parse(line);
             if (!request.is_object()) throw std::runtime_error("request must be a JSON object");
             procedure = request.at("procedure").get<std::string>();
@@ -1315,7 +1411,7 @@ int main(int argc, char** argv) {
             } else {
               user = "u1";
             }
-            inputJson = request.at("input").dump();
+            inputJson = request.at("input").dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
           } catch (const std::exception& err) {
             gr::ModuleEnd invalidEnd{false, "null", "InvalidRequest", err.what()};
             if (!writeStdoutLine(gr::json_fast::formatModuleReply(invalidEnd, 0.0, 0.0, runtime->heapBytes()))) {
@@ -1612,6 +1708,25 @@ int main(int argc, char** argv) {
       host.packageAssetsDir = std::move(found);
     }
   }
+  if (flags.count("package-media-cache-dir")) {
+    host.packageMediaCacheDir = absolute(flags["package-media-cache-dir"]);
+    std::error_code ec;
+    if (!std::filesystem::is_directory(utf8Path(host.packageMediaCacheDir), ec)) {
+      return usage("--package-media-cache-dir must name a directory");
+    }
+  } else if (!benchLoad) {
+    std::string envCache = envVar("NODETOOL_PACKAGE_MEDIA_CACHE");
+    const auto first = envCache.find_first_not_of(" \t\r\n");
+    if (first != std::string::npos) {
+      const auto last = envCache.find_last_not_of(" \t\r\n");
+      envCache = envCache.substr(first, last - first + 1);
+      const std::string resolved = absolute(envCache);
+      std::error_code ec;
+      if (std::filesystem::is_directory(utf8Path(resolved), ec) && !ec) {
+        host.packageMediaCacheDir = resolved;
+      }
+    }
+  }
   if (host.allowHttpFetch) {
     (void)gr::installSafeHttpRequest(host);
   }
@@ -1705,35 +1820,37 @@ int main(int argc, char** argv) {
   // Stop and join the termination watcher thread strictly BEFORE touching or
   // destroying `runner` so no callback can reference a destroyed GraphRunner.
   monitor.stop();
-  if (fastExit) {
-    // Quiesce and join the worker after all run teardown completes and run host
-    // cleanup hooks without walking the QuickJS heap right before std::_Exit().
-    gr::detail::stopForFastExit(*runner);
-  } else {
-    runner.reset();
-  }
+  auto shutdownProcessResources = [&]() -> gr::HostShutdownStatus {
 #ifdef NODETOOL_GRAPH_RUNNER_SIDECAR
-  if (sidecar) sidecar->shutdown();
+    if (sidecar) sidecar->shutdown();
 #endif
 #ifdef NODETOOL_GRAPH_RUNNER_DAEMON
-  // After the runner: no run holds a model call now.
-  if (daemon) (void)daemon->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(5));
+    // After the runner: no run holds a model call now.
+    if (daemon) (void)daemon->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(5));
 #endif
-  const gr::HostShutdown lanes =
-      gr::shutdownHostLanes(std::chrono::steady_clock::now() + kLaneShutdownGrace);
-  if (lanes.status == gr::HostShutdownStatus::TimedOut) {
-    std::fprintf(stderr,
-                 "WARN  | graph-runner | %zu host lane threads still running a job, exiting without "
-                 "static teardown\n",
-                 lanes.supervisor->liveThreads());
-  }
-  std::fflush(stdout);
-  std::fflush(stderr);
-  reRaiseSignalIfAny(monitor.receivedSignal());
+    const gr::HostShutdown lanes =
+        gr::shutdownHostLanes(std::chrono::steady_clock::now() + kLaneShutdownGrace);
+    if (lanes.status == gr::HostShutdownStatus::TimedOut) {
+      std::fprintf(stderr,
+                   "WARN  | graph-runner | %zu host lane threads still running a job, exiting without "
+                   "static teardown\n",
+                   lanes.supervisor->liveThreads());
+    }
+    std::fflush(stdout);
+    std::fflush(stderr);
+    reRaiseSignalIfAny(monitor.receivedSignal());
+    return lanes.status;
+  };
   if (fastExit) {
-    std::_Exit(exitStatus);
+    // Quiesce and join the worker after all run teardown completes, run host
+    // cleanup hooks without walking the QuickJS heap, shut down external
+    // resources, and call std::_Exit(exitStatus) without ever returning to
+    // ~GraphRunner() on the main thread (ASTRA-R2-GR-2).
+    gr::detail::stopAndProcessExit(*runner, [&] { (void)shutdownProcessResources(); }, exitStatus);
   }
-  if (lanes.status == gr::HostShutdownStatus::TimedOut) {
+  runner.reset();
+  const gr::HostShutdownStatus laneStatus = shutdownProcessResources();
+  if (laneStatus == gr::HostShutdownStatus::TimedOut) {
     std::quick_exit(exitStatus);
   }
   return exitStatus;
