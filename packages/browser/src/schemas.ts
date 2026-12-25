@@ -13,6 +13,35 @@ import { z } from "zod";
  * At least one must be provided; index wins if both are set.
  */
 
+const ALLOWED_NAVIGATION_PROTOCOLS = new Set(["http:", "https:"]);
+const ALLOWED_CAPTURE_PROTOCOLS = new Set(["http:", "https:", "blob:", "data:"]);
+
+function hasAllowedProtocol(
+  raw: string,
+  allowed: ReadonlySet<string>
+): boolean {
+  try {
+    const parsed = new URL(raw);
+    return allowed.has(parsed.protocol);
+  } catch {
+    return false;
+  }
+}
+
+const NavigationUrl = z
+  .string()
+  .min(1)
+  .refine((url) => hasAllowedProtocol(url, ALLOWED_NAVIGATION_PROTOCOLS), {
+    message: "url must use an http:// or https:// scheme"
+  });
+
+const CaptureMediaUrl = z
+  .string()
+  .min(1)
+  .refine((url) => hasAllowedProtocol(url, ALLOWED_CAPTURE_PROTOCOLS), {
+    message: "url must use an http:, https:, blob:, or data: scheme"
+  });
+
 const ElementRef = z
   .object({
     index: z.number().int().nonnegative().optional(),
@@ -56,7 +85,7 @@ export const BrowserViewOutput = z.object({
 export type BrowserViewOutput = z.infer<typeof BrowserViewOutput>;
 
 export const BrowserNavigateInput = z.object({
-  url: z.string().min(1),
+  url: NavigationUrl,
   wait_until: z.enum(["load", "domcontentloaded", "networkidle"]).optional()
 });
 export type BrowserNavigateInput = z.infer<typeof BrowserNavigateInput>;
@@ -78,7 +107,7 @@ export const BrowserTransport = z.enum(["local", "extension"]);
 export type BrowserTransport = z.infer<typeof BrowserTransport>;
 
 export const BrowserRestartInput = z.object({
-  url: z.string().optional(),
+  url: NavigationUrl.optional(),
   transport: BrowserTransport.optional(),
   url_match: z.string().optional()
 });
@@ -226,8 +255,8 @@ export type BrowserConsoleViewOutput = z.infer<typeof BrowserConsoleViewOutput>;
 export const BrowserCaptureMediaInput = z
   .object({
     index: z.number().int().nonnegative().optional(),
-    url: z.string().optional(),
-    resource_url: z.string().optional(),
+    url: CaptureMediaUrl.optional(),
+    resource_url: CaptureMediaUrl.optional(),
     media_type: z.enum(["image", "video", "audio"]).optional()
   })
   .refine(
