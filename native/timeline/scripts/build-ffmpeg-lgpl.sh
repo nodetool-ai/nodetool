@@ -165,6 +165,9 @@ case "$(uname -s)" in
         fi
         ;;
 esac
+# FFmpeg 8.0 out-of-tree parallel make can race creating fftools/resources/ before
+# writing graph.html.gz and graph.css.min.
+mkdir -p "$root/obj/fftools/resources"
 # Few jobs at low priority: other builds share the machine (NT_JOBS overrides).
 if [[ "$use_nice" == "1" ]] && command -v nice >/dev/null 2>&1; then
     nice -n 10 "$MAKE_BIN" MAKE="$MAKE_BIN" -C "$root/obj" -j"${NT_JOBS:-3}" > "$root/make.log" 2>&1

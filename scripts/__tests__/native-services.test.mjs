@@ -307,36 +307,78 @@ describe("native services npm platform packages (O2)", () => {
     for (const dll of [
       "authz.dll",
       "AUTHZ.DLL",
+      "avifil32.dll",
       "avrt.dll",
+      "cabinet.dll",
       "combase.dll",
+      "credui.dll",
       "cryptnet.dll",
+      "cryptui.dll",
       "d2d1.dll",
       "d3d11.dll",
       "d3d12.dll",
+      "d3d9.dll",
       "d3dcompiler_47.dll",
+      "dcomp.dll",
+      "dsound.dll",
       "dwrite.dll",
       "dxgi.dll",
       "dxva2.dll",
       "evr.dll",
+      "gdiplus.dll",
+      "glu32.dll",
+      "hid.dll",
+      "httpapi.dll",
       "icu.dll",
       "icuin.dll",
       "icuuc.dll",
       "ICUUC.DLL",
+      "ksuser.dll",
       "mf.dll",
       "mfplat.dll",
       "mfreadwrite.dll",
+      "mmdevapi.dll",
+      "msacm32.dll",
+      "msimg32.dll",
+      "msvfw32.dll",
+      "mswsock.dll",
+      "oleacc.dll",
       "opengl32.dll",
+      "pdh.dll",
       "propsys.dll",
       "runtimeobject.dll",
+      "schannel.dll",
       "shcore.dll",
       "sspicli.dll",
       "synchronization.dll",
+      "uiautomationcore.dll",
+      "urlmon.dll",
+      "usp10.dll",
+      "windowscodecs.dll",
+      "winspool.drv",
       "wintrust.dll",
+      "wsock32.dll",
+      "wtsapi32.dll",
+      "xmllite.dll",
+      "XmlLite.dll",
       "D3DCOMPILER_47.DLL"
     ]) {
       expect(isWindowsSystemDll(dll), dll).toBe(true);
     }
-    for (const dll of ["avcodec-62.dll", "Qt6Core.dll", "libcurl.dll", "vips-42.dll", "icuuc79.dll", "icuin79.dll", "icudt79.dll"]) {
+    for (const dll of [
+      "archive.dll",
+      "avcodec-62.dll",
+      "Qt6Core.dll",
+      "libcurl.dll",
+      "libcrypto-3-x64.dll",
+      "libssl-3-x64.dll",
+      "msvcp140.dll",
+      "vcruntime140.dll",
+      "vips-42.dll",
+      "icuuc79.dll",
+      "icuin79.dll",
+      "icudt79.dll"
+    ]) {
       expect(isWindowsSystemDll(dll), dll).toBe(false);
     }
   });
@@ -834,8 +876,9 @@ describe("native services npm platform packages (O2)", () => {
     expect(ffmpegScript).toContain("make.log");
     expect(ffmpegScript).toContain("--disable-vaapi --disable-xlib --disable-libxcb");
     expect(ffmpegScript).toContain("use_nice=0");
+    expect(ffmpegScript).toContain('mkdir -p "$root/obj/fftools/resources"');
 
-    // PR0 packaging fixes: dot-prefixed FFmpeg source artifact upload, macOS Intel Homebrew safety, Linux nodocs clear, tst_jucedropout serialization
+    // PR0 packaging fixes: dot-prefixed FFmpeg source artifact upload, macOS Intel Homebrew safety, Linux nodocs clear, tst_jucedropout and tst_wavetablesynth serialization
     expect(workflow).toMatch(/name:\s*Upload FFmpeg corresponding-source artifact[\s\S]*?include-hidden-files:\s*true/);
     expect(workflow).toContain("HOMEBREW_NO_AUTO_UPDATE=1");
     expect(workflow).toContain("HOMEBREW_NO_INSTALL_UPGRADE=1");
@@ -844,6 +887,7 @@ describe("native services npm platform packages (O2)", () => {
     expect(workflow).toContain("dnf install -y --setopt=tsflags=");
     const midiModule = readFileSync(join(REPO, "native/timeline/src/midi/module.cmake"), "utf8");
     expect(midiModule).toMatch(/set_tests_properties\(tst_jucedropout PROPERTIES[\s\S]*?RUN_SERIAL TRUE[\s\S]*?else\(\)[\s\S]*?set_tests_properties\(tst_jucedropout PROPERTIES[\s\S]*?RUN_SERIAL TRUE/);
+    expect(midiModule).toMatch(/set_tests_properties\(tst_wavetablesynth PROPERTIES[\s\S]*?RUN_SERIAL TRUE/);
 
     // OP56-20: cache check compares against effective macOS target even when MACOSX_DEPLOYMENT_TARGET is unset
     expect(ffmpegScript).not.toMatch(/\[\[\s*"\$\(uname -s\)" == "Darwin" && -n "\$\{MACOSX_DEPLOYMENT_TARGET:-\}"\s*\]\]/);

@@ -117,7 +117,9 @@ function(nt_midi_tests)
     set_tests_properties(tst_drumsampler PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_qt_test(tst_wavetablesynth SOURCES src/midi/tst_wavetablesynth.cpp
         LIBS nodetool_audio_io_test_support nodetool_timeline_playback_registrar timeline_core timeline_audio Qt6::Test)
-    set_tests_properties(tst_wavetablesynth PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    set_tests_properties(tst_wavetablesynth PROPERTIES
+        RUN_SERIAL TRUE
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_qt_test(tst_basssynth SOURCES src/midi/tst_basssynth.cpp
         LIBS nodetool_audio_io_test_support nodetool_timeline_playback_registrar timeline_core timeline_audio Qt6::Test)
     set_tests_properties(tst_basssynth PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
