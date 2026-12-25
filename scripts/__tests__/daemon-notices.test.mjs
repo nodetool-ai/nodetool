@@ -117,7 +117,7 @@ describe("daemon third-party notices", () => {
       "x64-windows/share/zlib/copyright": "zlib license"
     });
     const prefix = join(root, "x64-windows");
-    expect(windowsLibraryNotices(["libcurl.dll", "MSVCP140.dll", "VCRUNTIME140_1.dll"], prefix).map(({ name, text }) => [name, text])).toEqual([["curl", "curl license"]]);
+    expect(windowsLibraryNotices(["libcurl.dll", "MSVCP140.dll", "MSVCP140_1.dll", "VCRUNTIME140_1.dll", "vcomp140.dll"], prefix).map(({ name, text }) => [name, text])).toEqual([["curl", "curl license"]]);
     expect(() => windowsLibraryNotices(["other.dll"], prefix)).toThrow("No vcpkg port owns other.dll");
   });
 });
