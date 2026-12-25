@@ -3376,6 +3376,188 @@ process.stdout.write(JSON.stringify({ type: "job_update", status: "completed" })
     expect(parsedIso.causeReason).toBe("version_mismatch");
     expect(existsSync(spawnMarker)).toBe(false);
   });
+
+  it("OPUS-6: propagates NODETOOL_NODE and ELECTRON_RUN_AS_NODE=1 into daemon cold-start env under Electron-as-Node", async () => {
+    const workDir = await makeTempDir("native-runtime-opus6-");
+    const captureFile = join(workDir, "child-env.json");
+    const dataDir = join(workDir, "data");
+    await mkdir(dataDir, { recursive: true });
+
+    const electronStub = join(workDir, "electron");
+    await writeFile(electronStub, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    await chmod(electronStub, 0o755);
+
+    const stub = await createNodeStubRunner(`
+      const fs = require("node:fs");
+      fs.writeFileSync(${JSON.stringify(captureFile)}, JSON.stringify({
+        node: process.env.NODETOOL_NODE ?? null,
+        runAsNode: process.env.ELECTRON_RUN_AS_NODE ?? null
+      }));
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "completed" }) + "\\n");
+    `);
+
+    const locatorOptions = {
+      platform: process.platform,
+      arch: process.arch,
+      execPath: "/usr/bin/node",
+      exists: (p: string) => p === stub.runner || p === stub.guest || p === stub.guestAssets,
+      resolvePackageDir: () => null
+    };
+
+    const electronEnv: NodeJS.ProcessEnv = {
+      PATH: process.env.PATH,
+      NODETOOL_NODE: electronStub,
+      ELECTRON_RUN_AS_NODE: "1"
+    };
+    expect(resolveGraphRunnerSidecarNode(electronEnv)).toMatchObject({
+      status: "found",
+      executable: electronStub,
+      requiresRunAsNode: true
+    });
+
+    let observedDaemonEnv: Readonly<Record<string, string>> | undefined;
+    const result = await runGraph({
+      binary: stub.runner,
+      graph: { nodes: [], edges: [] },
+      dataDir,
+      env: electronEnv,
+      locatorOptions,
+      ensureDaemon: async (ctx) => {
+        observedDaemonEnv = ctx.daemonEnv;
+      }
+    });
+    expect(result.status).toBe("completed");
+    expect(observedDaemonEnv?.["NODETOOL_NODE"]).toBe(electronStub);
+    expect(observedDaemonEnv?.["ELECTRON_RUN_AS_NODE"]).toBe("1");
+
+    const captured = JSON.parse(await readFile(captureFile, "utf8")) as {
+      node: string | null;
+      runAsNode: string | null;
+    };
+    expect(captured.node).toBe(electronStub);
+    expect(captured.runAsNode).toBe("1");
+
+    // Electron binary without ELECTRON_RUN_AS_NODE=1 is still rejected before ensureDaemon/spawn
+    await expect(
+      runGraph({
+        binary: stub.runner,
+        graph: { nodes: [], edges: [] },
+        dataDir,
+        env: { PATH: process.env.PATH, NODETOOL_NODE: electronStub },
+        locatorOptions,
+        ensureDaemon: async () => {}
+      })
+    ).rejects.toMatchObject({ code: "invalid_options" });
+  });
+
+  it("OPUS-12: preserves NODETOOL_DAEMON_ALLOW_DEV_ENV=1 and dev loader vars for daemon cold starts and strips them when unset or 0", async () => {
+    const workDir = await makeTempDir("native-runtime-opus12-");
+    const captureFile = join(workDir, "child-env.json");
+    const dataDir = join(workDir, "data");
+    await mkdir(dataDir, { recursive: true });
+
+    const stub = await createNodeStubRunner(`
+      const fs = require("node:fs");
+      fs.writeFileSync(${JSON.stringify(captureFile)}, JSON.stringify({
+        allowDev: process.env.NODETOOL_DAEMON_ALLOW_DEV_ENV ?? null,
+        ldLib: process.env.LD_LIBRARY_PATH ?? null,
+        dyldLib: process.env.DYLD_LIBRARY_PATH ?? null,
+        asan: process.env.ASAN_OPTIONS ?? null,
+        testHook: process.env.NODETOOL_DAEMON_TEST_HOOK ?? null
+      }));
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "completed" }) + "\\n");
+    `);
+
+    const locatorOptions = {
+      platform: process.platform,
+      arch: process.arch,
+      execPath: "/usr/bin/node",
+      exists: (p: string) => p === stub.runner || p === stub.guest || p === stub.guestAssets,
+      resolvePackageDir: () => null
+    };
+
+    const devLoaderBaseEnv: NodeJS.ProcessEnv = {
+      PATH: process.env.PATH,
+      LD_LIBRARY_PATH: "/opt/dev/lib",
+      DYLD_LIBRARY_PATH: "/opt/dev/dylib",
+      ASAN_OPTIONS: "detect_leaks=0",
+      NODETOOL_DAEMON_TEST_HOOK: "enabled",
+      OPENAI_API_KEY: "sk-must-not-leak",
+      NODETOOL_SIDECAR_TOKEN: "sidecar-must-not-leak"
+    };
+
+    // 1. NODETOOL_DAEMON_ALLOW_DEV_ENV="1" preserves the gate and dev/sanitizer/test vars on daemonEnv
+    let allowOneDaemonEnv: Readonly<Record<string, string>> | undefined;
+    await runGraph({
+      binary: stub.runner,
+      graph: { nodes: [], edges: [] },
+      dataDir,
+      env: { ...devLoaderBaseEnv, NODETOOL_DAEMON_ALLOW_DEV_ENV: "1" },
+      locatorOptions,
+      ensureDaemon: async (ctx) => {
+        allowOneDaemonEnv = ctx.daemonEnv;
+      }
+    });
+    expect(allowOneDaemonEnv?.["NODETOOL_DAEMON_ALLOW_DEV_ENV"]).toBe("1");
+    expect(allowOneDaemonEnv?.["LD_LIBRARY_PATH"]).toBe("/opt/dev/lib");
+    expect(allowOneDaemonEnv?.["DYLD_LIBRARY_PATH"]).toBe("/opt/dev/dylib");
+    expect(allowOneDaemonEnv?.["ASAN_OPTIONS"]).toBe("detect_leaks=0");
+    expect(allowOneDaemonEnv?.["NODETOOL_DAEMON_TEST_HOOK"]).toBe("enabled");
+    expect(allowOneDaemonEnv?.["OPENAI_API_KEY"]).toBeUndefined();
+    expect(allowOneDaemonEnv?.["NODETOOL_SIDECAR_TOKEN"]).toBeUndefined();
+
+    // One-shot runner child still strips dev loader vars and the daemon dev gate
+    const childCaptured = JSON.parse(await readFile(captureFile, "utf8")) as {
+      allowDev: string | null;
+      ldLib: string | null;
+      dyldLib: string | null;
+      asan: string | null;
+      testHook: string | null;
+    };
+    expect(childCaptured).toEqual({
+      allowDev: null,
+      ldLib: null,
+      dyldLib: null,
+      asan: null,
+      testHook: null
+    });
+
+    // 2. Unset NODETOOL_DAEMON_ALLOW_DEV_ENV strips the gate and all dev loader vars
+    let unsetDaemonEnv: Readonly<Record<string, string>> | undefined;
+    await runGraph({
+      binary: stub.runner,
+      graph: { nodes: [], edges: [] },
+      dataDir,
+      env: devLoaderBaseEnv,
+      locatorOptions,
+      ensureDaemon: async (ctx) => {
+        unsetDaemonEnv = ctx.daemonEnv;
+      }
+    });
+    expect(unsetDaemonEnv?.["NODETOOL_DAEMON_ALLOW_DEV_ENV"]).toBeUndefined();
+    expect(unsetDaemonEnv?.["LD_LIBRARY_PATH"]).toBeUndefined();
+    expect(unsetDaemonEnv?.["DYLD_LIBRARY_PATH"]).toBeUndefined();
+    expect(unsetDaemonEnv?.["ASAN_OPTIONS"]).toBeUndefined();
+    expect(unsetDaemonEnv?.["NODETOOL_DAEMON_TEST_HOOK"]).toBeUndefined();
+
+    // 3. NODETOOL_DAEMON_ALLOW_DEV_ENV="0" strips the gate and all dev loader vars
+    let zeroDaemonEnv: Readonly<Record<string, string>> | undefined;
+    await runGraph({
+      binary: stub.runner,
+      graph: { nodes: [], edges: [] },
+      dataDir,
+      env: { ...devLoaderBaseEnv, NODETOOL_DAEMON_ALLOW_DEV_ENV: "0" },
+      locatorOptions,
+      ensureDaemon: async (ctx) => {
+        zeroDaemonEnv = ctx.daemonEnv;
+      }
+    });
+    expect(zeroDaemonEnv?.["NODETOOL_DAEMON_ALLOW_DEV_ENV"]).toBeUndefined();
+    expect(zeroDaemonEnv?.["LD_LIBRARY_PATH"]).toBeUndefined();
+    expect(zeroDaemonEnv?.["DYLD_LIBRARY_PATH"]).toBeUndefined();
+    expect(zeroDaemonEnv?.["ASAN_OPTIONS"]).toBeUndefined();
+    expect(zeroDaemonEnv?.["NODETOOL_DAEMON_TEST_HOOK"]).toBeUndefined();
+  });
 });
 
 describe("OP-ARCH-16: cleanupTempDir transient retry with backoff", () => {

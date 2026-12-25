@@ -1693,10 +1693,18 @@ export async function startGraphRun(
     if (nodeBinary !== undefined) {
       daemonColdStartOverrides["NODETOOL_NODE"] = nodeBinary;
     }
+    if (sidecarNode.status === "found" && sidecarNode.requiresRunAsNode) {
+      daemonColdStartOverrides["ELECTRON_RUN_AS_NODE"] = "1";
+    }
+    const allowDevLoaderEnv = unifiedEnv["NODETOOL_DAEMON_ALLOW_DEV_ENV"] === "1";
+    if (allowDevLoaderEnv) {
+      daemonColdStartOverrides["NODETOOL_DAEMON_ALLOW_DEV_ENV"] = "1";
+    }
     const daemonEnv: Readonly<Record<string, string>> = Object.freeze(
       buildDaemonColdStartEnv({
         baseEnv: unifiedEnv,
         platform,
+        allowDevLoaderEnv,
         overrides: daemonColdStartOverrides
       })
     );
