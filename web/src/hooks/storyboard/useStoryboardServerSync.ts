@@ -206,8 +206,9 @@ export const useStoryboardServerSync = (
         );
       // Keep the selection across a reload when its shot survived.
       const activeShotId = store.getState().boards[boardId]?.activeShotId ?? null;
+      const rawServerBoard = responseToBoard(res);
       store.getState().loadBoard(boardId, {
-        ...responseToBoard(res),
+        ...rawServerBoard,
         activeShotId: serverShots.some((shot) => shot.id === activeShotId)
           ? activeShotId
           : null
@@ -217,9 +218,11 @@ export const useStoryboardServerSync = (
       const syncedBoard = restoredClip && loaded
         ? { ...loaded, shots: serverShots }
         : loaded;
-      store
-        .getState()
-        .setServerRevision(boardId, res.updatedAt, syncedBoard ?? undefined);
+      store.getState().setServerRevision(boardId, res.updatedAt, {
+        ...rawServerBoard,
+        id: boardId,
+        updatedAt: 0
+      });
       syncedRef.current = syncedBoard;
       if (restoredClip) {
         controller?.markDirty();
@@ -398,7 +401,11 @@ export const useStoryboardServerSync = (
       store.getState().applyMerged(boardId, merged);
       revisionRef.current = res.updatedAt;
       const syncedBase = { ...nextBase, id: boardId, updatedAt: Date.now() };
-      store.getState().setServerRevision(boardId, res.updatedAt, syncedBase);
+      store.getState().setServerRevision(boardId, res.updatedAt, {
+        ...serverBoard,
+        id: boardId,
+        updatedAt: 0
+      });
       syncedRef.current = syncedBase;
       if (disposed) return;
 

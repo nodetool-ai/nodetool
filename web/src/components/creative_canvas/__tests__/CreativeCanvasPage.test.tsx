@@ -17,6 +17,7 @@ import {
   saveServerCanvas,
   saveServerCanvasCopy
 } from "../canvasPersistence";
+import { hasCanvasRenamer, renameOpenCanvas } from "../canvasRenameRegistry";
 import type { CanvasDocument } from "../types";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 import { asMock } from "../../../test-utils/doubles";
@@ -272,5 +273,250 @@ describe("CanvasDocumentHost persistence (F1 & F2)", () => {
     });
 
     expect(saveServerCanvasMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("serializes open canvas renames and advances serverUpdatedAt so subsequent autosaves never conflict (O-FE-5)", async () => {
+    const canvasId = hex("d");
+    const onTitleChange = jest.fn();
+    loadServerCanvasMock.mockResolvedValue({
+      doc: { ...emptyDocument(canvasId, "proj-1"), title: "Initial Title" },
+      serverUpdatedAt: "rev-1"
+    });
+
+    const savedCalls: Array<{
+      title: string;
+      expectedUpdatedAt: string | null | undefined;
+    }> = [];
+    saveServerCanvasMock.mockImplementation(
+      (doc: CanvasDocument, expectedUpdatedAt?: string | null) => {
+        savedCalls.push({ title: doc.title, expectedUpdatedAt });
+        return Promise.resolve(`rev-${savedCalls.length + 1}`);
+      }
+    );
+
+    const { unmount } = render(
+      <ThemeProvider theme={mockTheme}>
+        <CanvasDocumentHost
+          canvasId={canvasId}
+          projectId="proj-1"
+          onTitleChange={onTitleChange}
+        />
+      </ThemeProvider>
+    );
+
+    await waitFor(() => {
+      expect(capturedStore).not.toBeNull();
+      expect(hasCanvasRenamer(canvasId)).toBe(true);
+    });
+
+    // Rename through the open-canvas registry (as useRenameDocument does for an open canvas tab).
+    await act(async () => {
+      const handled = await renameOpenCanvas(canvasId, "Renamed Board");
+      expect(handled).toBe(true);
+    });
+
+    expect(savedCalls).toEqual([
+      { title: "Renamed Board", expectedUpdatedAt: "rev-1" }
+    ]);
+    expect(capturedStore!.getState().title).toBe("Renamed Board");
+    expect(capturedStore!.getState().saveStatus).toBe("saved");
+    expect(onTitleChange).toHaveBeenCalledWith("Renamed Board");
+
+    // Subsequent edit autosaves against the updated revision ("rev-2"), with zero conflicts.
+    act(() => {
+      capturedStore!.getState().setViewport({ x: 42, y: 12, zoom: 1.5 });
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(500);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(savedCalls).toEqual([
+      { title: "Renamed Board", expectedUpdatedAt: "rev-1" },
+      { title: "Renamed Board", expectedUpdatedAt: "rev-2" }
+    ]);
+    expect(capturedStore!.getState().saveStatus).toBe("saved");
+
+    unmount();
+    expect(hasCanvasRenamer(canvasId)).toBe(false);
+  });
+
+  it("reverts canvas title and rejects when an open-canvas rename save fails (O-FE-5)", async () => {
+    const canvasId = hex("e");
+    loadServerCanvasMock.mockResolvedValue({
+      doc: { ...emptyDocument(canvasId, "proj-1"), title: "Original" },
+      serverUpdatedAt: "rev-1"
+    });
+    saveServerCanvasMock.mockRejectedValueOnce(new Error("Rename failed"));
+    const consoleErrorSpy = jest
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    try {
+      renderHost(canvasId);
+      await waitFor(() => {
+        expect(capturedStore).not.toBeNull();
+      });
+
+      await act(async () => {
+        await expect(renameOpenCanvas(canvasId, "Bad Title")).rejects.toThrow(
+          "Rename failed"
+        );
+      });
+
+      expect(capturedStore!.getState().title).toBe("Original");
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it("renders ErrorBanner with Retry when loading the canvas fails (O-FE-14)", async () => {
+    const canvasId = hex("f");
+    loadServerCanvasMock
+      .mockRejectedValueOnce(new Error("Network down"))
+      .mockResolvedValueOnce({
+        doc: { ...emptyDocument(canvasId, "proj-1"), title: "Recovered Board" },
+        serverUpdatedAt: "rev-1"
+      });
+
+    renderHost(canvasId);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Network down");
+
+    const retryBtn = screen.getByRole("button", { name: /try again/i });
+    await act(async () => {
+      retryBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(capturedStore).not.toBeNull();
+    });
+    expect(capturedStore!.getState().title).toBe("Recovered Board");
+    expect(loadServerCanvasMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries failed saves with exponential backoff and displays non-blocking ErrorBanner (O-FE-15)", async () => {
+    const canvasId = hex("1");
+    loadServerCanvasMock.mockResolvedValue({
+      doc: { ...emptyDocument(canvasId, "proj-1"), title: "Draft" },
+      serverUpdatedAt: "rev-1"
+    });
+    saveServerCanvasMock.mockRejectedValue(new Error("Temporary outage"));
+    const consoleErrorSpy = jest
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    try {
+      renderHost(canvasId);
+      await waitFor(() => {
+        expect(capturedStore).not.toBeNull();
+      });
+
+      act(() => {
+        capturedStore!.getState().setTitle("Unsaved Edit");
+      });
+
+      // Initial debounced save fails.
+      await act(async () => {
+        jest.advanceTimersByTime(450);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(saveServerCanvasMock).toHaveBeenCalledTimes(1);
+      expect(capturedStore!.getState().saveStatus).toBe("error");
+      expect(screen.getByRole("alert").textContent).toContain("Temporary outage");
+      expect(screen.getByRole("button", { name: /retry save/i })).toBeTruthy();
+
+      // Retry 1 after 2s.
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(saveServerCanvasMock).toHaveBeenCalledTimes(2);
+
+      // Retry 2 after 5s.
+      await act(async () => {
+        jest.advanceTimersByTime(5_000);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(saveServerCanvasMock).toHaveBeenCalledTimes(3);
+
+      // Retry 3 after 10s.
+      await act(async () => {
+        jest.advanceTimersByTime(10_000);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(saveServerCanvasMock).toHaveBeenCalledTimes(4);
+
+      // No further automatic retries after 3 automatic attempts.
+      await act(async () => {
+        jest.advanceTimersByTime(60_000);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(saveServerCanvasMock).toHaveBeenCalledTimes(4);
+
+      // Manual "Retry save" button succeeds and clears the banner.
+      saveServerCanvasMock.mockResolvedValueOnce("rev-2");
+      const retrySaveBtn = screen.getByRole("button", { name: /retry save/i });
+      await act(async () => {
+        retrySaveBtn.click();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(saveServerCanvasMock).toHaveBeenCalledTimes(5);
+      expect(capturedStore!.getState().saveStatus).toBe("saved");
+      expect(screen.queryByRole("alert")).toBeNull();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it("cancels scheduled save retries on unmount (O-FE-15)", async () => {
+    const canvasId = hex("2");
+    loadServerCanvasMock.mockResolvedValue({
+      doc: { ...emptyDocument(canvasId, "proj-1"), title: "Draft" },
+      serverUpdatedAt: "rev-1"
+    });
+    saveServerCanvasMock.mockRejectedValue(new Error("Offline"));
+    const consoleErrorSpy = jest
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    try {
+      const { unmount } = renderHost(canvasId);
+      await waitFor(() => {
+        expect(capturedStore).not.toBeNull();
+      });
+
+      act(() => {
+        capturedStore!.getState().setTitle("Offline edit");
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(450);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(saveServerCanvasMock).toHaveBeenCalledTimes(1);
+
+      // Unmount before the 2s retry timer fires.
+      unmount();
+
+      await act(async () => {
+        jest.advanceTimersByTime(30_000);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(saveServerCanvasMock).toHaveBeenCalledTimes(1);
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
   });
 });

@@ -8,6 +8,12 @@ export interface AcknowledgedStoryboardSnapshot {
 
 const SNAPSHOT_ROOT_KEY = "storyboardAcknowledgedSnapshot" as const;
 
+const ensureSnapshotQueryDefaults = (): void => {
+  queryClient.setQueryDefaults([SNAPSHOT_ROOT_KEY], { gcTime: Infinity });
+};
+
+ensureSnapshotQueryDefaults();
+
 export const storyboardAcknowledgedSnapshotKey = (
   boardId: string
 ): readonly [typeof SNAPSHOT_ROOT_KEY, string] => [SNAPSHOT_ROOT_KEY, boardId];
@@ -18,6 +24,7 @@ export const setAcknowledgedStoryboardSnapshot = (
   revision: string,
   board: StoryboardBoard
 ): void => {
+  ensureSnapshotQueryDefaults();
   queryClient.setQueryData<AcknowledgedStoryboardSnapshot>(
     storyboardAcknowledgedSnapshotKey(boardId),
     { revision, board }

@@ -27,7 +27,7 @@ const RENAME_STRATEGIES = {
   "project-new": null,
   entity: null,
   create: null,
-  canvas: "asset"
+  canvas: "canvas"
 } as const satisfies Record<WorkspaceTabType, string | null>;
 
 export const renameStrategy = (type: WorkspaceTabType) =>

@@ -18,24 +18,32 @@ import {
   type CreativeCanvasState
 } from "./CreativeCanvasStore";
 import {
+  CanvasSaveConflictError,
+  canvasDisplayTitle,
   createServerCanvas,
   isCanvasConflictError,
   loadServerCanvas,
   saveServerCanvas,
   saveServerCanvasCopy
 } from "./canvasPersistence";
+import {
+  registerCanvasRenamer,
+  type CanvasRenameHandler
+} from "./canvasRenameRegistry";
 import { CreativeCanvas } from "./CreativeCanvas";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { getErrorMessage } from "../../utils/errorHandling";
+import { isPermanentSaveError } from "../../utils/saveErrors";
+import ErrorBanner from "../support/ErrorBanner";
 import {
   AlertBanner,
   BORDER_RADIUS,
   Box,
   Button,
+  FlexColumn,
   FlexRow,
   LoadingSpinner,
   SPACING,
-  Text,
   Z_INDEX,
   getSpacingPx
 } from "../ui_primitives";
@@ -43,6 +51,7 @@ import {
 const CanvasAgentPanel = lazy(() => import("./CanvasAgentPanel"));
 
 const SAVE_DELAY_MS = 400;
+const SAVE_RETRY_DELAYS_MS = [2_000, 5_000, 10_000] as const;
 const AGENT_PANEL_WIDTH = 380;
 const EDGE = getSpacingPx(SPACING.xl);
 
@@ -55,29 +64,30 @@ const AgentDock = (): React.ReactElement => {
   const theme = useTheme();
   const open = useCreativeCanvas((state) => state.agentOpen);
   return (
-    <Box
-      sx={{
-        position: "absolute",
-        top: 64,
-        right: EDGE,
-        bottom: EDGE,
-        width: AGENT_PANEL_WIDTH,
-        maxWidth: "calc(100% - 32px)",
-        zIndex: Z_INDEX.sticky,
-        borderRadius: BORDER_RADIUS.lg,
-        border: `1px solid ${theme.vars.palette.divider}`,
-        bgcolor: theme.vars.palette.background.paper,
-        boxShadow: theme.shadows[8],
-        overflow: "hidden",
-        display: open ? "flex" : "none",
-        flexDirection: "column",
-        minHeight: 0
-      }}
+    <FlexColumn
+      sx={[
+        {
+          position: "absolute",
+          top: 64,
+          right: EDGE,
+          bottom: EDGE,
+          width: AGENT_PANEL_WIDTH,
+          maxWidth: "calc(100% - 32px)",
+          zIndex: Z_INDEX.sticky,
+          borderRadius: BORDER_RADIUS.lg,
+          border: `1px solid ${theme.vars.palette.divider}`,
+          bgcolor: theme.vars.palette.background.paper,
+          boxShadow: theme.shadows[8],
+          overflow: "hidden",
+          minHeight: 0
+        },
+        !open && { display: "none" }
+      ]}
     >
       <Suspense fallback={null}>
         <CanvasAgentPanel />
       </Suspense>
-    </Box>
+    </FlexColumn>
   );
 };
 
@@ -157,6 +167,48 @@ const CanvasConflictBanner = ({
   );
 };
 
+const CanvasSaveErrorBanner = ({
+  error,
+  onRetry,
+  onDismiss
+}: {
+  error: string | null;
+  onRetry: () => void;
+  onDismiss: () => void;
+}): React.ReactElement | null => {
+  const saveStatus = useCreativeCanvas((state) => state.saveStatus);
+  if (!error || saveStatus !== "error") {
+    return null;
+  }
+
+  return (
+    <Box
+      sx={{
+        position: "absolute",
+        top: 56,
+        left: "50%",
+        transform: "translateX(-50%)",
+        zIndex: Z_INDEX.sticky,
+        maxWidth: "min(640px, calc(100% - 32px))"
+      }}
+    >
+      <ErrorBanner
+        compact
+        report={{
+          source: "operation-failure",
+          summary: "Failed to save creative canvas",
+          errorText: error
+        }}
+        retryLabel="Retry save"
+        onRetry={onRetry}
+        onDismiss={onDismiss}
+      >
+        {`Could not save your latest changes: ${error}`}
+      </ErrorBanner>
+    </Box>
+  );
+};
+
 export interface CanvasDocumentHostProps {
   canvasId: string;
   /** Project this canvas belongs to, when opened inside a workspace tab. */
@@ -178,19 +230,30 @@ export const CanvasDocumentHost = ({
 }: CanvasDocumentHostProps): React.ReactElement => {
   const [session, setSession] = useState<LoadedSession | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
   const initialTitleRef = useRef(initialTitle);
   const onTitleChangeRef = useRef(onTitleChange);
   onTitleChangeRef.current = onTitleChange;
+  const retrySaveRef = useRef<(() => void) | null>(null);
 
   const handleReloadLatest = useCallback(() => {
     setReloadNonce((count) => count + 1);
+  }, []);
+
+  const handleManualRetrySave = useCallback(() => {
+    retrySaveRef.current?.();
+  }, []);
+
+  const handleDismissSaveError = useCallback(() => {
+    setSaveError(null);
   }, []);
 
   useEffect(() => {
     let cancelled = false;
     setSession(null);
     setLoadError(null);
+    setSaveError(null);
 
     void loadServerCanvas(canvasId, projectId)
       .then((loaded) => {
@@ -231,11 +294,30 @@ export const CanvasDocumentHost = ({
     const { store } = session;
     let serverUpdatedAt = session.serverUpdatedAt;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let retryAttempt = 0;
     let saving = false;
+    let inFlightPromise: Promise<void> | null = null;
     let pendingFlush = false;
     let dirty = false;
+    let lastSaveFailed = false;
     let disposed = false;
     let conflicted = false;
+    let suppressNextAutosave = false;
+
+    const clearDebounceTimer = (): void => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+    };
+
+    const clearRetryTimer = (): void => {
+      if (retryTimer !== undefined) {
+        clearTimeout(retryTimer);
+        retryTimer = undefined;
+      }
+    };
 
     const flushSave = async (): Promise<void> => {
       if (conflicted) {
@@ -245,78 +327,231 @@ export const CanvasDocumentHost = ({
         pendingFlush = true;
         return;
       }
+      clearDebounceTimer();
+      clearRetryTimer();
       saving = true;
       dirty = false;
+      lastSaveFailed = false;
       if (!disposed) {
         store.getState().setSaveStatus("saving");
       }
-      try {
-        const nextUpdatedAt = await saveServerCanvas(
-          serializeDocument(store.getState()),
-          serverUpdatedAt
+      const run = (async () => {
+        try {
+          const nextUpdatedAt = await saveServerCanvas(
+            serializeDocument(store.getState()),
+            serverUpdatedAt
+          );
+          serverUpdatedAt = nextUpdatedAt;
+          retryAttempt = 0;
+          if (!disposed) {
+            setSaveError(null);
+            if (!pendingFlush && !dirty) {
+              store.getState().setSaveStatus("saved");
+            }
+          }
+        } catch (error) {
+          dirty = true;
+          if (isCanvasConflictError(error)) {
+            conflicted = true;
+            pendingFlush = false;
+            clearRetryTimer();
+            if (!disposed) {
+              setSaveError(null);
+              store.getState().setSaveStatus("conflict");
+              useNotificationStore.getState().addNotification({
+                type: "warning",
+                alert: true,
+                dismissable: true,
+                content:
+                  "Canvas changed in another tab. Save as a copy or reload the latest version."
+              });
+            }
+          } else {
+            lastSaveFailed = true;
+            const message = getErrorMessage(error, "Could not save canvas");
+            console.error("Canvas save failed", error);
+            if (!disposed) {
+              store.getState().setSaveStatus("error");
+              setSaveError(message);
+              if (
+                !isPermanentSaveError(error) &&
+                retryAttempt < SAVE_RETRY_DELAYS_MS.length
+              ) {
+                const delay = SAVE_RETRY_DELAYS_MS[retryAttempt];
+                retryAttempt += 1;
+                clearRetryTimer();
+                retryTimer = setTimeout(() => {
+                  retryTimer = undefined;
+                  if (!disposed && !conflicted && dirty) {
+                    void flushSave();
+                  }
+                }, delay);
+              }
+            }
+          }
+        } finally {
+          saving = false;
+          inFlightPromise = null;
+          // Keep the serialized queue alive past unmount until the final dirty
+          // revision settles so an in-flight write can never commit after a newer one.
+          if (pendingFlush && !conflicted) {
+            pendingFlush = false;
+            void flushSave();
+          }
+        }
+      })();
+      inFlightPromise = run;
+      await run;
+    };
+
+    const renameHandler: CanvasRenameHandler = async (nextTitle: string) => {
+      const cleanTitle = canvasDisplayTitle(nextTitle);
+      while (inFlightPromise) {
+        await inFlightPromise;
+      }
+      if (disposed) {
+        return;
+      }
+      if (conflicted) {
+        throw new CanvasSaveConflictError(
+          "Canvas changed in another tab. Reload or save as a copy before renaming."
         );
-        serverUpdatedAt = nextUpdatedAt;
-        if (!disposed && !pendingFlush && !dirty) {
-          store.getState().setSaveStatus("saved");
-        }
-      } catch (error) {
-        dirty = true;
-        if (isCanvasConflictError(error)) {
-          conflicted = true;
-          pendingFlush = false;
-          if (!disposed) {
-            store.getState().setSaveStatus("conflict");
-            useNotificationStore.getState().addNotification({
-              type: "warning",
-              alert: true,
-              dismissable: true,
-              content:
-                "Canvas changed in another tab. Save as a copy or reload the latest version."
-            });
-          }
-        } else {
-          console.error("Canvas save failed", error);
-          if (!disposed) {
-            store.getState().setSaveStatus("error");
-          }
-        }
+      }
+
+      const previousTitle = store.getState().title;
+      const hadUnsavedEdits = dirty;
+      const previousSaveStatus = store.getState().saveStatus;
+      clearDebounceTimer();
+      clearRetryTimer();
+
+      suppressNextAutosave = true;
+      try {
+        store.getState().setTitle(cleanTitle);
       } finally {
-        saving = false;
-        // Keep the serialized queue alive past unmount until the final dirty
-        // revision settles so an in-flight write can never commit after a newer one.
-        if (pendingFlush && !conflicted) {
-          pendingFlush = false;
-          void flushSave();
+        suppressNextAutosave = false;
+      }
+
+      saving = true;
+      dirty = false;
+      lastSaveFailed = false;
+      if (!disposed) {
+        store.getState().setSaveStatus("saving");
+      }
+
+      let failed = false;
+      let caughtError: unknown = null;
+      const run = (async () => {
+        try {
+          const nextUpdatedAt = await saveServerCanvas(
+            serializeDocument(store.getState()),
+            serverUpdatedAt
+          );
+          serverUpdatedAt = nextUpdatedAt;
+          retryAttempt = 0;
+          if (!disposed) {
+            setSaveError(null);
+            if (!pendingFlush && !dirty) {
+              store.getState().setSaveStatus("saved");
+            }
+          }
+        } catch (error) {
+          failed = true;
+          caughtError = error;
+          if (store.getState().title === cleanTitle) {
+            suppressNextAutosave = true;
+            try {
+              store.setState({ title: previousTitle });
+            } finally {
+              suppressNextAutosave = false;
+            }
+          }
+          if (isCanvasConflictError(error)) {
+            conflicted = true;
+            pendingFlush = false;
+            dirty = true;
+            clearRetryTimer();
+            if (!disposed) {
+              setSaveError(null);
+              store.getState().setSaveStatus("conflict");
+            }
+          } else {
+            if (hadUnsavedEdits) {
+              dirty = true;
+              lastSaveFailed = true;
+            }
+            console.error("Canvas rename save failed", error);
+            if (!disposed) {
+              store.getState().setSaveStatus(
+                hadUnsavedEdits ? "error" : previousSaveStatus
+              );
+            }
+          }
+        } finally {
+          saving = false;
+          inFlightPromise = null;
+          if (pendingFlush && !conflicted) {
+            pendingFlush = false;
+            void flushSave();
+          }
         }
+      })();
+      inFlightPromise = run;
+      await run;
+      if (failed) {
+        throw caughtError;
       }
     };
+
+    retrySaveRef.current = () => {
+      if (disposed || conflicted) {
+        return;
+      }
+      clearDebounceTimer();
+      clearRetryTimer();
+      retryAttempt = 0;
+      lastSaveFailed = false;
+      dirty = true;
+      void flushSave();
+    };
+
+    registerCanvasRenamer(canvasId, renameHandler);
 
     const unsubscribe = store.subscribe((state, previous) => {
       if (state.title !== previous.title) {
         onTitleChangeRef.current?.(state.title);
       }
+      if (suppressNextAutosave) {
+        return;
+      }
       if (state.revision === previous.revision && state.viewport === previous.viewport) {
         return;
       }
       dirty = true;
+      lastSaveFailed = false;
+      retryAttempt = 0;
+      clearRetryTimer();
       if (conflicted) {
         return;
       }
-      clearTimeout(timer);
+      clearDebounceTimer();
       timer = setTimeout(() => {
+        timer = undefined;
         void flushSave();
       }, SAVE_DELAY_MS);
     });
 
     return () => {
       disposed = true;
-      clearTimeout(timer);
+      clearDebounceTimer();
+      clearRetryTimer();
+      retrySaveRef.current = null;
+      registerCanvasRenamer(canvasId, null, renameHandler);
       unsubscribe();
-      if ((dirty || pendingFlush) && !conflicted) {
+      if (((dirty && !lastSaveFailed) || pendingFlush) && !conflicted) {
         void flushSave();
       }
     };
-  }, [session]);
+  }, [canvasId, session]);
 
   if (loadError) {
     return (
@@ -325,10 +560,23 @@ export const CanvasDocumentHost = ({
           width: "100%",
           height: "100%",
           alignItems: "center",
-          justifyContent: "center"
+          justifyContent: "center",
+          p: SPACING.xl
         }}
       >
-        <Text color="error">{loadError}</Text>
+        <Box sx={{ maxWidth: 480, width: "100%" }}>
+          <ErrorBanner
+            title="Could not load canvas"
+            report={{
+              source: "operation-failure",
+              summary: "Failed to load creative canvas",
+              errorText: loadError
+            }}
+            onRetry={handleReloadLatest}
+          >
+            {loadError}
+          </ErrorBanner>
+        </Box>
       </FlexRow>
     );
   }
@@ -354,6 +602,11 @@ export const CanvasDocumentHost = ({
         <FlexRow sx={{ position: "relative", width: "100%", height: "100%", minHeight: 0 }}>
           <CreativeCanvas active={active} />
           <CanvasConflictBanner projectId={projectId} onReload={handleReloadLatest} />
+          <CanvasSaveErrorBanner
+            error={saveError}
+            onRetry={handleManualRetrySave}
+            onDismiss={handleDismissSaveError}
+          />
           <AgentDock />
         </FlexRow>
       </ReactFlowProvider>
@@ -364,9 +617,11 @@ export const CanvasDocumentHost = ({
 const NewCanvasRedirect = (): React.ReactElement => {
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
+    setError(null);
     void createServerCanvas({ title: "Untitled canvas" })
       .then((created) => {
         if (!cancelled) {
@@ -381,7 +636,7 @@ const NewCanvasRedirect = (): React.ReactElement => {
     return () => {
       cancelled = true;
     };
-  }, [navigate]);
+  }, [navigate, retryNonce]);
 
   return (
     <FlexRow
@@ -389,10 +644,27 @@ const NewCanvasRedirect = (): React.ReactElement => {
         width: "100%",
         height: "100%",
         alignItems: "center",
-        justifyContent: "center"
+        justifyContent: "center",
+        p: SPACING.xl
       }}
     >
-      {error ? <Text color="error">{error}</Text> : <LoadingSpinner />}
+      {error ? (
+        <Box sx={{ maxWidth: 480, width: "100%" }}>
+          <ErrorBanner
+            title="Could not create canvas"
+            report={{
+              source: "operation-failure",
+              summary: "Failed to create creative canvas",
+              errorText: error
+            }}
+            onRetry={() => setRetryNonce((count) => count + 1)}
+          >
+            {error}
+          </ErrorBanner>
+        </Box>
+      ) : (
+        <LoadingSpinner />
+      )}
     </FlexRow>
   );
 };

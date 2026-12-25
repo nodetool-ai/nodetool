@@ -6,28 +6,37 @@
  * Double-clicking (or choosing "Open in tab") opens the source document.
  */
 
-import React, { Suspense, lazy, memo, useCallback, useEffect, useMemo, useState } from "react";
+import React, { Suspense, lazy, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Handle, NodeResizer, Position, type NodeProps } from "@xyflow/react";
 import { useTheme } from "@mui/material/styles";
+import AddIcon from "@mui/icons-material/Add";
+import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import LinkIcon from "@mui/icons-material/Link";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import CheckIcon from "@mui/icons-material/Check";
 import CloseIcon from "@mui/icons-material/CloseOutlined";
 import type { Shot } from "@nodetool-ai/protocol";
 import { embedKindFromContentType } from "@nodetool-ai/protocol";
+import type { ScriptSection } from "@nodetool-ai/protocol/api-schemas/scripts.js";
 
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
 import type { CanvasNode } from "./CanvasNodes";
+import { newId } from "./layout";
 import {
+  buildUpdatedScriptDocument,
   renameLinkedResource,
   saveLinkedDocumentText,
-  saveLinkedScriptDocument
+  saveLinkedScriptDocument,
+  type DraftScriptSection
 } from "./linkedEdits";
 import type { CanvasItem, LinkedItem } from "./types";
 import { trpc } from "../../trpc/client";
+import { queryClient } from "../../queryClient";
 import { useResolvedMedia } from "../../hooks/useResolvedMediaUri";
 import { assetLocator } from "../../utils/mediaRef";
 import { isTextAsset } from "../../utils/assetLanguage";
+import { getErrorMessage } from "../../utils/errorHandling";
+import { useNotificationStore } from "../../stores/NotificationStore";
 import { useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
 import { assetTabType } from "../workspace/assetTabType";
 import {
@@ -35,19 +44,23 @@ import {
   resolveTimelineSequence
 } from "../node/outputValueResolvers";
 import LazyModel3DViewer from "../asset_viewer/LazyModel3DViewer";
+import ErrorBanner from "../support/ErrorBanner";
 import {
   AudioPlayback,
   BORDER_RADIUS,
   Box,
   Caption,
+  EditorButton,
   FlexColumn,
   FlexRow,
+  ICON_SIZE,
   InlineEditableText,
   LoadingSpinner,
   MOTION,
   ResponsiveImage,
   SPACING,
   Text,
+  TextInput,
   ToolbarIconButton,
   VideoPlayer,
   reducedMotion
@@ -121,68 +134,163 @@ export const openLinkedItemInTab = (item: LinkedItem): void => {
 
 /* ----------------------------------------------------- per-kind bodies */
 
+type TextLoadState = "loading" | "loaded" | "error";
+
 const LiveTextDocumentBody = ({
   assetId,
   url,
+  urlPending,
+  assetLoading,
+  assetError,
+  assetUpdatedAt,
   revisionKey,
+  onRetryAsset,
   title,
   editing,
   onDoneEditing
 }: {
   assetId: string;
   url: string | undefined;
+  urlPending: boolean;
+  assetLoading: boolean;
+  assetError: string | null;
+  assetUpdatedAt: string | undefined;
   revisionKey: string | undefined;
+  onRetryAsset: () => void;
   title: string;
   editing: boolean;
   onDoneEditing: () => void;
 }): React.ReactElement => {
   const theme = useTheme();
+  const [loadState, setLoadState] = useState<TextLoadState>("loading");
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [content, setContent] = useState<string | null>(null);
+  const [loadedRevision, setLoadedRevision] = useState<string | undefined>(undefined);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
+
+  const contentRef = useRef<string | null>(null);
+  contentRef.current = content;
+  const wasEditingRef = useRef(false);
+  const editBaseRevisionRef = useRef<string | undefined>(undefined);
+  const localSavedRef = useRef<{ fromRevision: string | undefined } | null>(null);
 
   useEffect(() => {
-    if (!url) {
+    if (assetError) {
+      if (contentRef.current === null) {
+        setLoadState("error");
+        setLoadError(assetError);
+      }
       return;
     }
+    if (!url) {
+      if (!urlPending && !assetLoading) {
+        if (contentRef.current === null) {
+          setLoadState("error");
+          setLoadError("Could not load document.");
+        }
+      } else if (contentRef.current === null) {
+        setLoadState("loading");
+      }
+      return;
+    }
+
     let cancelled = false;
+    if (contentRef.current === null) {
+      setLoadState("loading");
+      setLoadError(null);
+    }
     const sep = url.includes("?") ? "&" : "?";
     const fetchUrl = revisionKey ? `${url}${sep}v=${encodeURIComponent(revisionKey)}` : url;
+    const fetchedRevision = assetUpdatedAt;
+
     fetch(fetchUrl)
       .then((res) => (res.ok ? res.text() : Promise.reject(new Error(`HTTP ${res.status}`))))
       .then((text) => {
-        if (!cancelled) {
-          setContent(text);
+        if (cancelled) {
+          return;
         }
+        if (
+          localSavedRef.current &&
+          localSavedRef.current.fromRevision === fetchedRevision
+        ) {
+          return;
+        }
+        localSavedRef.current = null;
+        setContent(text);
+        setLoadedRevision(fetchedRevision);
+        setLoadState("loaded");
+        setLoadError(null);
       })
-      .catch(() => {
-        if (!cancelled) {
-          setContent(null);
+      .catch((error: unknown) => {
+        if (cancelled) {
+          return;
+        }
+        if (contentRef.current === null) {
+          setLoadState("error");
+          setLoadError(getErrorMessage(error, "Could not load document."));
         }
       });
+
     return () => {
       cancelled = true;
     };
-  }, [url, revisionKey]);
+  }, [url, urlPending, assetLoading, assetError, assetUpdatedAt, revisionKey, retryNonce]);
+
+  const canEdit = loadState === "loaded" && content !== null;
+  const isEditing = editing && canEdit;
 
   useEffect(() => {
-    if (editing) {
-      setDraft(content ?? "");
+    if (editing && loadState === "error") {
+      onDoneEditing();
     }
-  }, [editing, content]);
+  }, [editing, loadState, onDoneEditing]);
+
+  useEffect(() => {
+    if (isEditing && !wasEditingRef.current) {
+      setDraft(content ?? "");
+      editBaseRevisionRef.current = loadedRevision;
+      setSaveError(null);
+    }
+    wasEditingRef.current = isEditing;
+  }, [isEditing, content, loadedRevision]);
+
+  const handleRetryLoad = useCallback(() => {
+    setLoadState("loading");
+    setLoadError(null);
+    onRetryAsset();
+    void queryClient.invalidateQueries({ queryKey: ["asset", assetId] });
+    setRetryNonce((count) => count + 1);
+  }, [assetId, onRetryAsset]);
 
   const handleSave = useCallback(async () => {
+    if (!canEdit || saving) {
+      return;
+    }
     setSaving(true);
+    setSaveError(null);
     try {
-      await saveLinkedDocumentText(assetId, draft);
+      const nextUpdatedAt = await saveLinkedDocumentText(
+        assetId,
+        draft,
+        editBaseRevisionRef.current
+      );
+      localSavedRef.current = { fromRevision: assetUpdatedAt };
       setContent(draft);
+      if (nextUpdatedAt) {
+        setLoadedRevision(nextUpdatedAt);
+        editBaseRevisionRef.current = nextUpdatedAt;
+      }
       onDoneEditing();
     } catch (error) {
       console.error("Failed to save linked document:", error);
+      setSaveError(getErrorMessage(error, "Could not save document"));
     } finally {
       setSaving(false);
     }
-  }, [assetId, draft, onDoneEditing]);
+  }, [assetId, assetUpdatedAt, canEdit, draft, onDoneEditing, saving]);
 
   return (
     <FlexColumn
@@ -192,7 +300,7 @@ const LiveTextDocumentBody = ({
         p: SPACING.lg,
         gap: SPACING.sm,
         bgcolor: theme.vars.palette.background.paper,
-        border: `1px solid ${editing ? theme.vars.palette.primary.main : theme.vars.palette.divider}`,
+        border: `1px solid ${isEditing ? theme.vars.palette.primary.main : theme.vars.palette.divider}`,
         borderRadius: BORDER_RADIUS.md,
         overflow: "hidden",
         boxSizing: "border-box"
@@ -202,7 +310,7 @@ const LiveTextDocumentBody = ({
         <Text size="normal" weight={600} lineClamp={1}>
           {title}
         </Text>
-        {editing && (
+        {isEditing && (
           <FlexRow className="nodrag nopan" sx={{ gap: SPACING.xs }}>
             <ToolbarIconButton
               icon={<CheckIcon />}
@@ -210,6 +318,7 @@ const LiveTextDocumentBody = ({
               shortcut={["Mod", "S"]}
               size="small"
               variant="primary"
+              disabled={!canEdit || saving}
               loading={saving}
               onClick={() => void handleSave()}
             />
@@ -223,7 +332,39 @@ const LiveTextDocumentBody = ({
           </FlexRow>
         )}
       </FlexRow>
-      {editing ? (
+      {saveError && (
+        <Box className="nodrag nopan">
+          <ErrorBanner
+            compact
+            report={{
+              source: "operation-failure",
+              summary: "Failed to save linked document",
+              errorText: saveError
+            }}
+            onDismiss={() => setSaveError(null)}
+          >
+            {saveError}
+          </ErrorBanner>
+        </Box>
+      )}
+      {loadState === "error" && loadError ? (
+        <Box className="nodrag nopan">
+          <ErrorBanner
+            compact
+            report={{
+              source: "operation-failure",
+              summary: "Failed to load linked document",
+              errorText: loadError
+            }}
+            onRetry={(event) => {
+              event.stopPropagation();
+              handleRetryLoad();
+            }}
+          >
+            {loadError}
+          </ErrorBanner>
+        </Box>
+      ) : isEditing ? (
         <Box
           component="textarea"
           className="nodrag nopan nowheel"
@@ -254,6 +395,10 @@ const LiveTextDocumentBody = ({
             p: 0
           }}
         />
+      ) : loadState === "loading" || content === null ? (
+        <FlexRow sx={{ alignItems: "center", justifyContent: "center", flex: 1 }}>
+          <LoadingSpinner size="small" />
+        </FlexRow>
       ) : (
         <Box
           sx={{
@@ -267,7 +412,7 @@ const LiveTextDocumentBody = ({
             wordBreak: "break-word"
           }}
         >
-          {content === null ? "Loading…" : content.slice(0, 1200) || "(Empty document)"}
+          {content.slice(0, 1200) || "(Empty document)"}
         </Box>
       )}
     </FlexColumn>
@@ -286,13 +431,26 @@ const LinkedAssetBody = ({
   onTitle: (title: string) => void;
 }): React.ReactElement => {
   const theme = useTheme();
-  const { data: asset } = trpc.assets.get.useQuery({ id: item.refId }, { staleTime: 10_000 });
+  const {
+    data: asset,
+    isLoading: assetLoading,
+    isError: assetIsError,
+    error: assetQueryError,
+    refetch: refetchAsset
+  } = trpc.assets.get.useQuery({ id: item.refId }, { staleTime: 10_000 });
   const locator = assetLocator(item.refId);
   const resolved = useResolvedMedia(locator);
 
   const liveTitle = asset?.name || item.title || "Asset";
   const contentType = asset?.content_type ?? resolved.contentType ?? item.contentType ?? "";
+  const assetUpdatedAt = asset?.updated_at ?? undefined;
   const revisionKey = asset?.updated_at ?? asset?.created_at ?? undefined;
+  const assetError = assetIsError
+    ? getErrorMessage(assetQueryError, "Could not load document.")
+    : null;
+  const handleRetryAsset = useCallback(() => {
+    void refetchAsset();
+  }, [refetchAsset]);
 
   useEffect(() => {
     if (asset?.name) {
@@ -353,7 +511,12 @@ const LinkedAssetBody = ({
       <LiveTextDocumentBody
         assetId={item.refId}
         url={resolved.url || undefined}
+        urlPending={resolved.pending}
+        assetLoading={assetLoading}
+        assetError={assetError}
+        assetUpdatedAt={assetUpdatedAt}
         revisionKey={revisionKey}
+        onRetryAsset={handleRetryAsset}
         title={liveTitle}
         editing={editing}
         onDoneEditing={onDoneEditing}
@@ -597,6 +760,33 @@ const LinkedStoryboardBody = ({
   );
 };
 
+const toDraftSections = (
+  sections: readonly ScriptSection[]
+): DraftScriptSection[] => {
+  if (sections.length === 0) {
+    return [
+      {
+        id: newId(),
+        lines: [{ id: newId(), speakerId: null, text: "" }]
+      }
+    ];
+  }
+  return sections.map((section) => {
+    const draftSection: DraftScriptSection = {
+      id: section.id,
+      lines: (section.lines ?? []).map((line) => ({
+        id: line.id,
+        speakerId: line.speakerId ?? null,
+        text: line.text ?? ""
+      }))
+    };
+    if (section.title !== undefined) {
+      draftSection.title = section.title;
+    }
+    return draftSection;
+  });
+};
+
 const LinkedScriptBody = ({
   item,
   editing,
@@ -609,15 +799,48 @@ const LinkedScriptBody = ({
   onTitle: (title: string) => void;
 }): React.ReactElement => {
   const theme = useTheme();
-  const { data: script, isLoading } = trpc.scripts.get.useQuery({ id: item.refId }, { staleTime: 5_000 });
-  const rawDoc = (script?.document ?? {}) as Record<string, unknown>;
-  const lines = useMemo(
-    () =>
-      (rawDoc.lines as Array<{ id?: string; speaker?: string; text?: string }> | undefined) ?? [],
-    [rawDoc.lines]
+  const {
+    data: script,
+    isLoading,
+    isError,
+    error: queryError,
+    refetch
+  } = trpc.scripts.get.useQuery({ id: item.refId }, { staleTime: 5_000 });
+  const sections = useMemo(
+    () => script?.document.sections ?? [],
+    [script?.document.sections]
   );
-  const [draft, setDraft] = useState("");
+  const speakerNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const speaker of script?.document.cast ?? []) {
+      if (speaker.name) {
+        map.set(speaker.id, speaker.name);
+      }
+    }
+    return map;
+  }, [script?.document.cast]);
+  const previewRows = useMemo(() => {
+    const rows: Array<{ id: string; sectionTitle?: string; speaker?: string; text: string }> = [];
+    for (const section of sections) {
+      for (let i = 0; i < section.lines.length; i += 1) {
+        const line = section.lines[i];
+        rows.push({
+          id: line.id,
+          sectionTitle: i === 0 ? section.title : undefined,
+          speaker: line.speakerId ? speakerNameById.get(line.speakerId) : undefined,
+          text: line.text ?? ""
+        });
+      }
+    }
+    return rows;
+  }, [sections, speakerNameById]);
+
+  const [draftSections, setDraftSections] = useState<DraftScriptSection[]>([]);
+  const [loadedRevision, setLoadedRevision] = useState<string | undefined>(undefined);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const wasEditingRef = useRef(false);
+  const editBaseRevisionRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     if (script?.name) {
@@ -626,37 +849,132 @@ const LinkedScriptBody = ({
   }, [script?.name, onTitle]);
 
   useEffect(() => {
-    if (editing) {
-      setDraft(
-        lines
-          .map((line) => (line.speaker ? `${line.speaker}: ${line.text ?? ""}` : (line.text ?? "")))
-          .join("\n")
-      );
+    if (script?.updatedAt) {
+      setLoadedRevision(script.updatedAt);
     }
-  }, [editing, lines]);
+  }, [script?.updatedAt]);
+
+  const canEdit = !isLoading && !isError && Boolean(script);
+  const isEditing = editing && canEdit;
+
+  useEffect(() => {
+    if (editing && isError) {
+      onDoneEditing();
+    }
+  }, [editing, isError, onDoneEditing]);
+
+  useEffect(() => {
+    if (isEditing && !wasEditingRef.current) {
+      setDraftSections(toDraftSections(sections));
+      editBaseRevisionRef.current = loadedRevision ?? script?.updatedAt;
+      setSaveError(null);
+    }
+    wasEditingRef.current = isEditing;
+  }, [isEditing, loadedRevision, script?.updatedAt, sections]);
+
+  const handleLineTextChange = useCallback(
+    (sectionId: string, lineId: string, text: string) => {
+      setDraftSections((prev) =>
+        prev.map((section) =>
+          section.id === sectionId
+            ? {
+                ...section,
+                lines: section.lines.map((line) =>
+                  line.id === lineId ? { ...line, text } : line
+                )
+              }
+            : section
+        )
+      );
+    },
+    []
+  );
+
+  const handleInsertLineAfter = useCallback(
+    (sectionId: string, afterLineId: string) => {
+      setDraftSections((prev) =>
+        prev.map((section) => {
+          if (section.id !== sectionId) {
+            return section;
+          }
+          const idx = section.lines.findIndex((line) => line.id === afterLineId);
+          if (idx < 0) {
+            return section;
+          }
+          const nextLines = [...section.lines];
+          nextLines.splice(idx + 1, 0, {
+            id: newId(),
+            speakerId: null,
+            text: ""
+          });
+          return { ...section, lines: nextLines };
+        })
+      );
+    },
+    []
+  );
+
+  const handleAppendLine = useCallback((sectionId: string) => {
+    setDraftSections((prev) =>
+      prev.map((section) =>
+        section.id === sectionId
+          ? {
+              ...section,
+              lines: [
+                ...section.lines,
+                { id: newId(), speakerId: null, text: "" }
+              ]
+            }
+          : section
+      )
+    );
+  }, []);
+
+  const handleRemoveLine = useCallback((sectionId: string, lineId: string) => {
+    setDraftSections((prev) =>
+      prev.map((section) =>
+        section.id === sectionId
+          ? {
+              ...section,
+              lines: section.lines.filter((line) => line.id !== lineId)
+            }
+          : section
+      )
+    );
+  }, []);
 
   const handleSave = useCallback(async () => {
+    if (!canEdit || !script || saving) {
+      return;
+    }
     setSaving(true);
+    setSaveError(null);
     try {
-      const nextLines = draft
-        .split("\n")
-        .filter((row) => row.trim().length > 0)
-        .map((row, index) => {
-          const existing = lines[index] ?? {};
-          const colon = row.indexOf(":");
-          if (colon > 0 && colon < 32) {
-            return { ...existing, speaker: row.slice(0, colon).trim(), text: row.slice(colon + 1).trim() };
-          }
-          return { ...existing, text: row.trim() };
-        });
-      await saveLinkedScriptDocument(item.refId, { ...rawDoc, lines: nextLines });
+      const nextDocument = buildUpdatedScriptDocument(
+        script.document,
+        draftSections
+      );
+      const nextUpdatedAt = await saveLinkedScriptDocument(
+        item.refId,
+        nextDocument,
+        editBaseRevisionRef.current
+      );
+      if (nextUpdatedAt) {
+        setLoadedRevision(nextUpdatedAt);
+        editBaseRevisionRef.current = nextUpdatedAt;
+      }
       onDoneEditing();
     } catch (error) {
       console.error("Failed to save linked script:", error);
+      setSaveError(getErrorMessage(error, "Could not save script"));
     } finally {
       setSaving(false);
     }
-  }, [draft, item.refId, lines, onDoneEditing, rawDoc]);
+  }, [canEdit, draftSections, item.refId, onDoneEditing, saving, script]);
+
+  const loadErrorMessage = isError
+    ? getErrorMessage(queryError, "Could not load script.")
+    : null;
 
   return (
     <FlexColumn
@@ -666,7 +984,7 @@ const LinkedScriptBody = ({
         p: SPACING.lg,
         gap: SPACING.sm,
         bgcolor: theme.vars.palette.background.paper,
-        border: `1px solid ${editing ? theme.vars.palette.primary.main : theme.vars.palette.divider}`,
+        border: `1px solid ${isEditing ? theme.vars.palette.primary.main : theme.vars.palette.divider}`,
         borderRadius: BORDER_RADIUS.md,
         overflow: "hidden",
         boxSizing: "border-box"
@@ -676,7 +994,7 @@ const LinkedScriptBody = ({
         <Text size="normal" weight={600} lineClamp={1}>
           {script?.name || item.title || "Script"}
         </Text>
-        {editing ? (
+        {isEditing ? (
           <FlexRow className="nodrag nopan" sx={{ gap: SPACING.xs }}>
             <ToolbarIconButton
               icon={<CheckIcon />}
@@ -684,6 +1002,7 @@ const LinkedScriptBody = ({
               shortcut={["Mod", "S"]}
               size="small"
               variant="primary"
+              disabled={!canEdit || saving}
               loading={saving}
               onClick={() => void handleSave()}
             />
@@ -696,48 +1015,138 @@ const LinkedScriptBody = ({
             />
           </FlexRow>
         ) : (
-          <Caption color="secondary">{`${lines.length} line${lines.length === 1 ? "" : "s"}`}</Caption>
+          <Caption color="secondary">{`${previewRows.length} line${previewRows.length === 1 ? "" : "s"}`}</Caption>
         )}
       </FlexRow>
+      {saveError && (
+        <Box className="nodrag nopan">
+          <ErrorBanner
+            compact
+            report={{
+              source: "operation-failure",
+              summary: "Failed to save linked script",
+              errorText: saveError
+            }}
+            onDismiss={() => setSaveError(null)}
+          >
+            {saveError}
+          </ErrorBanner>
+        </Box>
+      )}
       {isLoading ? (
         <LoadingSpinner size="small" />
-      ) : editing ? (
-        <Box
-          component="textarea"
+      ) : loadErrorMessage ? (
+        <Box className="nodrag nopan">
+          <ErrorBanner
+            compact
+            report={{
+              source: "operation-failure",
+              summary: "Failed to load linked script",
+              errorText: loadErrorMessage
+            }}
+            onRetry={(event) => {
+              event.stopPropagation();
+              void refetch();
+            }}
+          >
+            {loadErrorMessage}
+          </ErrorBanner>
+        </Box>
+      ) : isEditing ? (
+        <FlexColumn
           className="nodrag nopan nowheel"
-          value={draft}
-          autoFocus
-          onChange={(event: React.ChangeEvent<HTMLTextAreaElement>) => setDraft(event.target.value)}
-          onKeyDown={(event: React.KeyboardEvent) => {
-            event.stopPropagation();
-            if (event.key === "Escape") {
-              onDoneEditing();
-            } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
-              event.preventDefault();
-              void handleSave();
-            }
-          }}
-          sx={{
-            flex: 1,
-            minHeight: 0,
-            width: "100%",
-            resize: "none",
-            border: "none",
-            outline: "none",
-            background: "transparent",
-            color: theme.vars.palette.text.primary,
-            fontFamily: "inherit",
-            fontSize: "var(--fontSizeSmall)",
-            lineHeight: 1.5,
-            p: 0
-          }}
-        />
+          sx={{ gap: SPACING.sm, overflowY: "auto", flex: 1, minHeight: 0 }}
+        >
+          {draftSections.map((section, sectionIdx) => {
+            const lineOffset = draftSections
+              .slice(0, sectionIdx)
+              .reduce((sum, prev) => sum + prev.lines.length, 0);
+            return (
+            <FlexColumn key={section.id} sx={{ gap: SPACING.xs }}>
+              {section.title && (
+                <Caption color="secondary" size="small">
+                  {section.title}
+                </Caption>
+              )}
+              {section.lines.map((line, lineIdx) => {
+                const lineNumber = lineOffset + lineIdx + 1;
+                const speakerName = line.speakerId
+                  ? speakerNameById.get(line.speakerId)
+                  : undefined;
+                return (
+                  <FlexRow key={line.id} sx={{ alignItems: "center", gap: SPACING.xs }}>
+                    {speakerName && (
+                      <Caption color="secondary" sx={{ flexShrink: 0 }}>
+                        {`${speakerName}:`}
+                      </Caption>
+                    )}
+                    <TextInput
+                      size="small"
+                      value={line.text}
+                      autoFocus={sectionIdx === 0 && lineIdx === 0}
+                      placeholder="Write a line…"
+                      inputProps={{
+                        "aria-label": speakerName
+                          ? `${speakerName} line ${lineNumber}`
+                          : `Script line ${lineNumber}`
+                      }}
+                      onChange={(event) =>
+                        handleLineTextChange(section.id, line.id, event.target.value)
+                      }
+                      onKeyDown={(event: React.KeyboardEvent) => {
+                        event.stopPropagation();
+                        if (event.key === "Escape") {
+                          onDoneEditing();
+                        } else if (
+                          (event.metaKey || event.ctrlKey) &&
+                          event.key.toLowerCase() === "s"
+                        ) {
+                          event.preventDefault();
+                          void handleSave();
+                        } else if (event.key === "Enter" && !event.shiftKey) {
+                          event.preventDefault();
+                          handleInsertLineAfter(section.id, line.id);
+                        }
+                      }}
+                    />
+                    <ToolbarIconButton
+                      icon={<DeleteOutlineIcon />}
+                      tooltip="Remove line"
+                      size="small"
+                      onClick={() => handleRemoveLine(section.id, line.id)}
+                    />
+                  </FlexRow>
+                );
+              })}
+              <FlexRow>
+                <EditorButton
+                  size="small"
+                  variant="text"
+                  startIcon={<AddIcon />}
+                  onClick={() => handleAppendLine(section.id)}
+                >
+                  Add line
+                </EditorButton>
+              </FlexRow>
+            </FlexColumn>
+            );
+          })}
+        </FlexColumn>
+      ) : previewRows.length === 0 ? (
+        <Caption color="secondary">(Empty script)</Caption>
       ) : (
         <FlexColumn sx={{ gap: SPACING.xs, overflow: "hidden", flex: 1 }}>
-          {lines.slice(0, 6).map((line, index) => (
-            <Text key={line.id ?? index} size="small" color="secondary" lineClamp={2}>
-              {line.speaker ? `${line.speaker}: ${line.text ?? ""}` : (line.text ?? "")}
-            </Text>
+          {previewRows.slice(0, 6).map((row) => (
+            <React.Fragment key={row.id}>
+              {row.sectionTitle && sections.length > 1 && (
+                <Caption color="secondary" size="small">
+                  {row.sectionTitle}
+                </Caption>
+              )}
+              <Text size="small" color="secondary" lineClamp={2}>
+                {row.speaker ? `${row.speaker}: ${row.text}` : row.text}
+              </Text>
+            </React.Fragment>
           ))}
         </FlexColumn>
       )}
@@ -816,10 +1225,25 @@ const LinkedNodeViewInner = ({ id, data, selected }: NodeProps<CanvasNode>): Rea
       if (!trimmed || trimmed === liveTitle) {
         return;
       }
+      const previousTitle = liveTitle;
+      const previousItemTitle = item.title;
       setLiveTitle(trimmed);
       store.getState().updateItem(id, { title: trimmed } as Partial<CanvasItem>, false);
       void renameLinkedResource(item, trimmed).catch((error: unknown) => {
         console.error("Failed to rename linked resource:", error);
+        setLiveTitle((current) => (current === trimmed ? previousTitle : current));
+        const latest = store.getState().itemsById[id];
+        if (latest?.type === "linked" && latest.title === trimmed) {
+          store
+            .getState()
+            .updateItem(id, { title: previousItemTitle } as Partial<CanvasItem>, false);
+        }
+        useNotificationStore.getState().addNotification({
+          type: "error",
+          alert: true,
+          dismissable: true,
+          content: `Failed to rename ${KIND_LABELS[item.kind].toLowerCase()}: ${getErrorMessage(error, "Unknown error")}`
+        });
       });
     },
     [id, item, liveTitle, store]
@@ -909,7 +1333,7 @@ const LinkedNodeViewInner = ({ id, data, selected }: NodeProps<CanvasNode>): Rea
           pointerEvents: selected ? "auto" : "none"
         }}
       >
-        <LinkIcon sx={{ fontSize: 12 }} />
+        <LinkIcon sx={{ fontSize: ICON_SIZE.xs }} />
         <Text size="smaller" color="inherit">
           {KIND_LABELS[item.kind]}
         </Text>

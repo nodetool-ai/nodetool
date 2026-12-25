@@ -1,8 +1,10 @@
 import { act, renderHook } from "@testing-library/react";
 
 import { useRenameDocument } from "../useRenameDocument";
+import { useAssetStore } from "../../stores/AssetStore";
 import { useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
+import { registerCanvasRenamer } from "../../components/creative_canvas/canvasRenameRegistry";
 import { trpcClient } from "../../trpc/client";
 
 const mockWorkflowManager = {
@@ -281,4 +283,84 @@ it("does nothing for a type that cannot be renamed", async () => {
     rename.current({ type: "game", ref: "g-1", currentName: "Game" }, "New")
   );
   expect(mockInvalidate.documentPage).not.toHaveBeenCalled();
+});
+
+describe("canvas", () => {
+  it("routes an open canvas rename through the registered canvas host", async () => {
+    useWorkspaceTabsStore.getState().openTab({
+      type: "canvas",
+      ref: "canvas-1",
+      title: "Draft board"
+    });
+    const hostRename = jest.fn(async () => undefined);
+    const assetUpdateSpy = jest
+      .spyOn(useAssetStore.getState(), "update")
+      .mockResolvedValue({} as never);
+    registerCanvasRenamer("canvas-1", hostRename);
+    try {
+      const rename = renderRename();
+      await act(() =>
+        rename.current(
+          { type: "canvas", ref: "canvas-1", currentName: "Draft board" },
+          "Final board"
+        )
+      );
+      expect(hostRename).toHaveBeenCalledWith("Final board");
+      expect(assetUpdateSpy).not.toHaveBeenCalled();
+      expect(tabTitle("canvas:canvas-1")).toBe("Final board");
+      expectListsRefreshed();
+    } finally {
+      registerCanvasRenamer("canvas-1", null, hostRename);
+      assetUpdateSpy.mockRestore();
+    }
+  });
+
+  it("rolls back the tab title when the open canvas rename handler rejects", async () => {
+    useWorkspaceTabsStore.getState().openTab({
+      type: "canvas",
+      ref: "canvas-err",
+      title: "Draft board"
+    });
+    const hostRename = jest.fn(async () => {
+      throw new Error("Server busy");
+    });
+    registerCanvasRenamer("canvas-err", hostRename);
+    try {
+      const rename = renderRename();
+      await act(() =>
+        rename.current(
+          { type: "canvas", ref: "canvas-err", currentName: "Draft board" },
+          "Broken rename"
+        )
+      );
+      expect(tabTitle("canvas:canvas-err")).toBe("Draft board");
+      expect(useNotificationStore.getState().notifications[0]?.content).toBe(
+        "Failed to rename document: Server busy"
+      );
+    } finally {
+      registerCanvasRenamer("canvas-err", null, hostRename);
+    }
+  });
+
+  it("falls back to AssetStore.update with .canvas.json suffix when no canvas host is open", async () => {
+    const assetUpdateSpy = jest
+      .spyOn(useAssetStore.getState(), "update")
+      .mockResolvedValue({} as never);
+    try {
+      const rename = renderRename();
+      await act(() =>
+        rename.current(
+          { type: "canvas", ref: "canvas-closed", currentName: "Old board" },
+          "Renamed closed"
+        )
+      );
+      expect(assetUpdateSpy).toHaveBeenCalledWith({
+        id: "canvas-closed",
+        name: "Renamed closed.canvas.json"
+      });
+      expectListsRefreshed();
+    } finally {
+      assetUpdateSpy.mockRestore();
+    }
+  });
 });

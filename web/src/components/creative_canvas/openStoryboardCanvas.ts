@@ -12,7 +12,9 @@ import {
   creationProjectId,
   useWorkspaceTabsStore
 } from "../../stores/WorkspaceTabsStore";
+import { useAssetStore } from "../../stores/AssetStore";
 import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
+import { queryClient } from "../../queryClient";
 
 export const DEFAULT_STORYBOARD_STRIP_WIDTH = 960;
 export const DEFAULT_STORYBOARD_STRIP_HEIGHT = 420;
@@ -76,25 +78,40 @@ export const openStoryboardOnCanvas = async (
     projectId: resolvedProjectId
   });
 
-  const story =
-    board && shotId ? startShotStory(storyboardId, board, shotId) : null;
-  const stripItem = createStoryboardStripItem({
-    storyboardId,
-    sceneId,
-    focusShotId: shotId
-  });
+  try {
+    const story =
+      board && shotId ? startShotStory(storyboardId, board, shotId) : null;
+    const stripItem = createStoryboardStripItem({
+      storyboardId,
+      sceneId,
+      focusShotId: shotId
+    });
 
-  const doc: CanvasDocument = {
-    ...created.doc,
-    revision: created.doc.revision + 1,
-    items: [...created.doc.items, ...(story?.items ?? [stripItem])],
-    relationships: [
-      ...created.doc.relationships,
-      ...(story?.relationships ?? [])
-    ]
-  };
+    const doc: CanvasDocument = {
+      ...created.doc,
+      revision: created.doc.revision + 1,
+      items: [...created.doc.items, ...(story?.items ?? [stripItem])],
+      relationships: [
+        ...created.doc.relationships,
+        ...(story?.relationships ?? [])
+      ]
+    };
 
-  await saveServerCanvas(doc, created.updatedAt);
+    await saveServerCanvas(doc, created.updatedAt);
+  } catch (error) {
+    try {
+      await useAssetStore.getState().delete(created.id);
+      void queryClient.invalidateQueries({ queryKey: [["assets"]] });
+      void queryClient.invalidateQueries({ queryKey: [["documents"]] });
+      void queryClient.invalidateQueries({ queryKey: [["projects"]] });
+    } catch (cleanupError) {
+      console.error(
+        "Failed to clean up empty storyboard canvas asset after save failure",
+        cleanupError
+      );
+    }
+    throw error;
+  }
 
   useWorkspaceTabsStore.getState().openTab({
     type: "canvas",

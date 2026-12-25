@@ -31,7 +31,6 @@ import {
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
 import type { CanvasNode } from "./CanvasNodes";
 import { NewTakePanel } from "./NewTakePanel";
-import { rememberFilmTake } from "./shotStory";
 import { persistStoryboard } from "./StoryboardStripNode";
 import {
   shownTake,
@@ -549,11 +548,23 @@ const TakeNodeInner = ({
     }
     picking.current = true;
     try {
-      rememberFilmTake(store, item);
+      const previousInFilmIds = store
+        .getState()
+        .items.filter(
+          (candidate) =>
+            candidate.type === "take" &&
+            candidate.storyboardId === item.storyboardId &&
+            candidate.shotId === item.shotId &&
+            shownTake(candidate, shot)?.inFilm
+        )
+        .map((candidate) => candidate.id);
       await pickTake(
         { boardId: item.storyboardId, shotId: item.shotId },
         shown.version.asset_id
       );
+      for (const previousId of previousInFilmIds) {
+        store.getState().updateItem(previousId, { wasInFilm: true }, false);
+      }
       await persistStoryboard(item.storyboardId);
     } catch (error) {
       reportFailure(error, "Could not use this take.");

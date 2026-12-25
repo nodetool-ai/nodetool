@@ -89,6 +89,7 @@ import type { CanvasNode } from "../CanvasNodes";
 import { TakeNode } from "../TakeNode";
 import type { TakeItem } from "../types";
 import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import { useNotificationStore } from "../../../stores/NotificationStore";
 
 const BOARD = "board-take-node";
 
@@ -134,6 +135,7 @@ const owner = (): Shot =>
 
 beforeEach(() => {
   jest.clearAllMocks();
+  useNotificationStore.setState({ notifications: [] });
   useStoryboardStore.setState({ boards: {}, serverRevisions: {}, history: {} });
   const store = useStoryboardStore.getState();
   store.ensureBoard(BOARD);
@@ -214,13 +216,36 @@ it("turns a still's card into the clip, and starts the clip from that still", as
   ]);
 });
 
-it("remembers which take leaves the film", async () => {
+it("remembers which take leaves the film after pickTake succeeds", async () => {
+  mockPick.mockImplementationOnce(async () => {
+    useStoryboardStore.getState().acceptClipVersion(BOARD, "own", 1);
+  });
   const store = setup(card({ assetId: "t2" }));
   act(() => store.getState().addItems([card({ id: "first" })]));
   await userEvent.click(screen.getByRole("button", { name: "Use this take" }));
+  await waitFor(() => {
+    expect(
+      store.getState().items.find((item) => item.id === "first")
+    ).toMatchObject({ wasInFilm: true });
+  });
+  expect(
+    store.getState().items.find((item) => item.id === "card")
+  ).not.toMatchObject({ wasInFilm: true });
+});
+
+it("does not mark the previous film take when pickTake fails (O-FE-29)", async () => {
+  mockPick.mockRejectedValueOnce(new Error("Timeline sync failed"));
+  const store = setup(card({ assetId: "t2" }));
+  act(() => store.getState().addItems([card({ id: "first" })]));
+  await userEvent.click(screen.getByRole("button", { name: "Use this take" }));
+
+  await waitFor(() => {
+    expect(useNotificationStore.getState().notifications).toHaveLength(1);
+  });
   expect(
     store.getState().items.find((item) => item.id === "first")
-  ).toMatchObject({ wasInFilm: true });
+  ).not.toMatchObject({ wasInFilm: true });
+  expect(mockPersist).not.toHaveBeenCalled();
 });
 
 it("says why a card shows no video", () => {
