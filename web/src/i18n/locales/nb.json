@@ -22228,7 +22228,6 @@
       "redrawsPriced": "Tegner {{images}} for det som er endret, omtrent {{cost}}, beholder resten og bygger brettet på nytt. Deretter finjusterer assistenten det i redigeringsprogrammet."
     },
     "app": {
-      "subline": "Beskriv siden, se gjennom designen, og bygg og testkjør den.",
       "redesign": "Lag ny design for appen",
       "creatingApp": "Lager appen din",
       "describeFirst": "Beskriv appen først",

@@ -25,13 +25,14 @@ import {
   TextInput
 } from "../../ui_primitives";
 import type { GenerationModel } from "../generationEstimate";
-import {
-  REVIEW_CONTENT_WIDTH,
-  REVIEW_ESTIMATE_WIDTH,
-  REVIEW_WIDE_WIDTH
-} from "../reviewStyles";
+import { REVIEW_CONTENT_WIDTH } from "../reviewStyles";
 
-const GenerationSummary = lazy(() => import("../GenerationSummary"));
+// The estimate pulls in the provider price tables, so it loads on its own.
+const GenerationEstimateLine = lazy(() =>
+  import("../GenerationSummary").then((module) => ({
+    default: module.GenerationEstimateLine
+  }))
+);
 
 export interface BeatSheetStepProps {
   boardId: string;
@@ -70,81 +71,67 @@ const BeatSheetStepInternal: React.FC<BeatSheetStepProps> = ({
 
   return (
     <FlexColumn gap={GAP.comfortable} sx={{ width: "100%" }}>
-      <Box
-        sx={{
-          display: "grid",
-          gridTemplateColumns: {
-            xs: "1fr",
-            md: `minmax(0, ${REVIEW_CONTENT_WIDTH}px) minmax(0, ${REVIEW_ESTIMATE_WIDTH}px)`
-          },
-          gap: GAP.comfortable,
-          alignItems: "start",
-          width: "100%",
-          maxWidth: REVIEW_WIDE_WIDTH
-        }}
-      >
-        <FlexColumn gap={SPACING.xs}>
-          <Text size="big" component="h2">
-            {t("storyboardBeatSheet.stepHeading", {
-              defaultValue: "Your beat sheet"
-            })}
-          </Text>
-          <Caption color="secondary">
-            {t("storyboardBeatSheet.stepSubline", {
-              defaultValue:
-                "Shape the beats and project references here before turning them into a storyboard."
-            })}
-          </Caption>
-        </FlexColumn>
-        <FlexColumn
-          gap={SPACING.sm}
-          sx={{ alignItems: { xs: "flex-start", md: "flex-end" } }}
+      {/* The heading, then one row with the rewrite and what it costs. The
+          estimate is a single line whose details sit in its tooltip, as in
+          the footer, so the header does not outweigh the beats below it. */}
+      <FlexColumn gap={SPACING.xs}>
+        <Text size="big" component="h2">
+          {t("storyboardBeatSheet.stepHeading", {
+            defaultValue: "Your beat sheet"
+          })}
+        </Text>
+        <Text size="normal" color="secondary">
+          {t("storyboardBeatSheet.stepSubline", {
+            defaultValue:
+              "Shape the beats and project references here before turning them into a storyboard."
+          })}
+        </Text>
+      </FlexColumn>
+      <FlexRow gap={GAP.comfortable} align="center" wrap>
+        <EditorButton
+          variant="outlined"
+          size="small"
+          loading={rewriting}
+          disabled={readOnly || brief.trim().length === 0}
+          disabledReason={
+            !readOnly && brief.trim().length === 0
+              ? t("storyboardBeatSheet.rewriteNeedsBrief", {
+                  defaultValue: "Write a brief in step 1 first"
+                })
+              : undefined
+          }
+          tooltip={
+            beatCount > 0
+              ? t("storyboardBeatSheet.rewriteTooltip", {
+                  defaultValue:
+                    "Write a new beat sheet from the brief. It replaces the beats below."
+                })
+              : undefined
+          }
+          onClick={onRewrite}
         >
-          <EditorButton
-            variant="outlined"
-            size="small"
-            loading={rewriting}
-            disabled={readOnly || brief.trim().length === 0}
-            disabledReason={
-              !readOnly && brief.trim().length === 0
-                ? t("storyboardBeatSheet.rewriteNeedsBrief", {
-                    defaultValue: "Write a brief in step 1 first"
-                  })
-                : undefined
-            }
-            tooltip={
-              beatCount > 0
-                ? t("storyboardBeatSheet.rewriteTooltip", {
-                    defaultValue:
-                      "Write a new beat sheet from the brief. It replaces the beats below."
-                  })
-                : undefined
-            }
-            onClick={onRewrite}
-          >
-            {t("pass3_11.storyboard.review.actions.rewriteFromBrief", {
-              defaultValue: "Rewrite from brief"
-            })}
-          </EditorButton>
-          {model && (
-            <Suspense fallback={null}>
-              <GenerationSummary
-                result={t("storyboardBeatSheet.beatSheetResult", {
-                  count: Math.max(1, beatCount),
-                  defaultValue: "Outline a {{count}}-beat sheet"
-                })}
-                next={t("storyboardBeatSheet.beatSheetNext", {
-                  defaultValue: "No storyboard shots or images are generated yet."
-                })}
-                model={model}
-                brief={brief}
-                maxOutputTokens={maxOutputTokens}
-                noModelCall={false}
-              />
-            </Suspense>
-          )}
-        </FlexColumn>
-      </Box>
+          {t("pass3_11.storyboard.review.actions.rewriteFromBrief", {
+            defaultValue: "Rewrite from brief"
+          })}
+        </EditorButton>
+        {model && (
+          <Suspense fallback={null}>
+            <GenerationEstimateLine
+              result={t("storyboardBeatSheet.beatSheetResult", {
+                count: Math.max(1, beatCount),
+                defaultValue: "Outline a {{count}}-beat sheet"
+              })}
+              next={t("storyboardBeatSheet.beatSheetNext", {
+                defaultValue: "No storyboard shots or images are generated yet."
+              })}
+              model={model}
+              brief={brief}
+              maxOutputTokens={maxOutputTokens}
+              noModelCall={false}
+            />
+          </Suspense>
+        )}
+      </FlexRow>
 
       {error ? (
         <ErrorBanner

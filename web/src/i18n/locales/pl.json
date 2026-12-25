@@ -22888,7 +22888,6 @@
       "redrawsPriced": "Rysuje {{images}} dla zmienionych części, około {{cost}}, zachowuje resztę i buduje poziom od nowa. Potem asystent dopracowuje go w edytorze."
     },
     "app": {
-      "subline": "Opisz stronę, przejrzyj projekt, a potem zbuduj ją i przetestuj.",
       "redesign": "Zaprojektuj aplikację ponownie",
       "creatingApp": "Tworzę aplikację",
       "describeFirst": "Najpierw opisz aplikację",

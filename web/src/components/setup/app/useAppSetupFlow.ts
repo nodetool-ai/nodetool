@@ -87,7 +87,7 @@ export const useAppSetupFlow = ({
 }: AppSetupFlowOptions): AppSetupFlowResult => {
   const { t, i18n } = useTranslation();
   const labels = useMemo(
-    () => ({ title: t("flowShell.titles.app"), subline: t("flowShell.app.subline") }),
+    () => ({ title: t("flowShell.titles.app") }),
     [t]
   );
   const [draft, setDraft] = useState<AppSetupDraft>(

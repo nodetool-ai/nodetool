@@ -22228,7 +22228,6 @@
       "redrawsPriced": "Tekent {{images}} voor wat is gewijzigd, ongeveer {{cost}}, behoudt de rest en bouwt het level opnieuw. Daarna stemt de assistent het af in de editor."
     },
     "app": {
-      "subline": "Beschrijf de pagina, bekijk het ontwerp en bouw en test hem daarna.",
       "redesign": "App opnieuw ontwerpen",
       "creatingApp": "Je app wordt gemaakt",
       "describeFirst": "Beschrijf eerst de app",

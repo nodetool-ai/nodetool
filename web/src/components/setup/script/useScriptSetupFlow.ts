@@ -100,8 +100,8 @@ export const newScriptSetupDocument = (
 };
 
 /**
- * The flow's name, above the stepper. Each step body carries its own heading
- * and subline (PRD § 9.1–9.3), so this says what is being made and no more.
+ * The flow's name, beside the stepper. Each step body carries its own heading
+ * and description (PRD § 9.1–9.3), so this says what is being made and no more.
  */
 const linesLabel = (count: number, t: TFunction): string =>
   t("flowShell.script.lineCount", { count });
