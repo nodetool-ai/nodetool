@@ -26,7 +26,6 @@
 
 import { spawn } from "node:child_process";
 import { stat } from "node:fs/promises";
-import { constants as osConstants } from "node:os";
 import path from "node:path";
 import { isNumber, isObjectLike, missingRuntimePackageError, runtimePackageForBinary } from "@nodetool-ai/protocol";
 import { withTaskSpan } from "./tracing-helpers.js";
@@ -441,9 +440,7 @@ function spawnBounded(
       }
       if (code === null) {
         const signalNumber =
-          closeSignal !== null && closeSignal in osConstants.signals
-            ? osConstants.signals[closeSignal]
-            : undefined;
+          closeSignal !== null ? POSIX_SIGNAL_NUMBERS[closeSignal] : undefined;
         const exitCode =
           typeof signalNumber === "number" ? 128 + signalNumber : 1;
         const note = closeSignal
@@ -461,6 +458,24 @@ function spawnBounded(
     });
   });
 }
+
+const POSIX_SIGNAL_NUMBERS: Partial<Record<NodeJS.Signals, number>> = {
+  SIGHUP: 1,
+  SIGINT: 2,
+  SIGQUIT: 3,
+  SIGILL: 4,
+  SIGTRAP: 5,
+  SIGABRT: 6,
+  SIGBUS: 7,
+  SIGFPE: 8,
+  SIGKILL: 9,
+  SIGUSR1: 10,
+  SIGSEGV: 11,
+  SIGUSR2: 12,
+  SIGPIPE: 13,
+  SIGALRM: 14,
+  SIGTERM: 15
+};
 
 const EXT_MIME: Record<string, string> = {
   mp4: "video/mp4",
