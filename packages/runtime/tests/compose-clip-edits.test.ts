@@ -6,6 +6,17 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  ALL_FORMATS,
+  BufferSource,
+  BufferTarget,
+  EncodedAudioPacketSource,
+  EncodedPacketSink,
+  EncodedVideoPacketSource,
+  Input,
+  Mp4OutputFormat,
+  Output
+} from "mediabunny";
 import { clipEditSegments, type ClipEdit } from "@nodetool-ai/protocol";
 
 import {
@@ -115,6 +126,98 @@ const kept = (
   result_asset_id: asset,
   created_by: "user"
 });
+
+/**
+ * Remux `source` into an MP4 whose primary video packets start `videoOffsetSeconds`
+ * late, without relying on FFmpeg's version-dependent `-itsoffset` CFR padding.
+ */
+async function makeLateStartingVideoMp4(
+  source: Uint8Array,
+  videoOffsetSeconds: number,
+  options: { includeAudio: boolean }
+): Promise<Uint8Array> {
+  const input = new Input({
+    source: new BufferSource(source),
+    formats: ALL_FORMATS
+  });
+  try {
+    const videoTrack = await input.getPrimaryVideoTrack();
+    if (!videoTrack || !videoTrack.codec) {
+      throw new Error("Expected a decodable primary video track");
+    }
+    const videoDecoderConfig = await videoTrack.getDecoderConfig();
+    if (!videoDecoderConfig) {
+      throw new Error("Expected video decoder configuration");
+    }
+
+    const audioTrack = options.includeAudio
+      ? await input.getPrimaryAudioTrack()
+      : null;
+    if (options.includeAudio && (!audioTrack || !audioTrack.codec)) {
+      throw new Error("Expected a decodable primary audio track");
+    }
+    const audioDecoderConfig = audioTrack
+      ? await audioTrack.getDecoderConfig()
+      : null;
+    if (audioTrack && !audioDecoderConfig) {
+      throw new Error("Expected audio decoder configuration");
+    }
+
+    const target = new BufferTarget();
+    const output = new Output({
+      format: new Mp4OutputFormat(),
+      target
+    });
+    const videoSource = new EncodedVideoPacketSource(videoTrack.codec);
+    output.addVideoTrack(videoSource);
+    const audioSource =
+      audioTrack && audioTrack.codec
+        ? new EncodedAudioPacketSource(audioTrack.codec)
+        : null;
+    if (audioSource) {
+      output.addAudioTrack(audioSource);
+    }
+
+    await output.start();
+    const videoSink = new EncodedPacketSink(videoTrack);
+    let firstVideo = true;
+    for await (const packet of videoSink.packets()) {
+      await videoSource.add(
+        packet.clone({ timestamp: packet.timestamp + videoOffsetSeconds }),
+        firstVideo ? { decoderConfig: videoDecoderConfig } : undefined
+      );
+      firstVideo = false;
+    }
+    videoSource.close();
+
+    if (audioTrack && audioSource && audioDecoderConfig) {
+      const audioSink = new EncodedPacketSink(audioTrack);
+      let firstAudio = true;
+      let audioShift = 0;
+      for await (const packet of audioSink.packets()) {
+        if (firstAudio && packet.timestamp < 0) {
+          audioShift = -packet.timestamp;
+        }
+        await audioSource.add(
+          audioShift > 0
+            ? packet.clone({ timestamp: packet.timestamp + audioShift })
+            : packet,
+          firstAudio ? { decoderConfig: audioDecoderConfig } : undefined
+        );
+        firstAudio = false;
+      }
+      audioSource.close();
+    }
+
+    await output.finalize();
+    if (!target.buffer) {
+      throw new Error("Expected finalized MP4 buffer");
+    }
+    return new Uint8Array(target.buffer);
+  } finally {
+    input.dispose();
+  }
+}
 
 async function makeHeldFinalFrameVfrClip(name: string): Promise<Uint8Array> {
   // 2 s of red VFR frames (30 fps lattice dropping 1 of every 5 frames, keeping
@@ -607,27 +710,12 @@ describe("composeClipEdits", () => {
   });
 
   it("composes a late-starting video track whose trailing base segment ends at full container duration (O-BE-19)", async () => {
-    const videoEncoder = await resolveVideoEncoder("libx264", undefined);
-    const audioCodec = await resolveAudioEncoder("aac");
-
-    const lateVideoOnlyPath = path.join(dir, "late-video-only-80ms.mp4");
-    await runFfmpeg([
-      "-hide_banner",
-      "-loglevel",
-      "error",
-      "-y",
-      "-itsoffset",
-      "0.08",
-      "-f",
-      "lavfi",
-      "-i",
-      `color=c=blue:size=128x72:rate=${FPS}:duration=4`,
-      "-map",
-      "0:v:0",
-      ...videoEncoderCliArgs(videoEncoder, "yuv420p"),
-      lateVideoOnlyPath
-    ]);
-    const lateVideoOnly = new Uint8Array(await readFile(lateVideoOnlyPath));
+    const lateVideoOnly = await makeLateStartingVideoMp4(base, 0.08, {
+      includeAudio: false
+    });
+    const videoOnlyTimes = await packetTimes(lateVideoOnly);
+    expect(videoOnlyTimes?.length).toBe(4 * FPS);
+    expect(Math.min(...(videoOnlyTimes ?? []))).toBeGreaterThanOrEqual(0.075);
     const videoOnlyContainerDuration = mp4DurationSeconds(lateVideoOnly);
     expect(videoOnlyContainerDuration).not.toBeNull();
     expect(videoOnlyContainerDuration!).toBeGreaterThan(4.05);
@@ -649,32 +737,12 @@ describe("composeClipEdits", () => {
     );
 
     // Late-starting video with audio also composes cleanly and preserves audio.
-    const lateWithAudioPath = path.join(dir, "late-video-with-audio-80ms.mp4");
-    await runFfmpeg([
-      "-hide_banner",
-      "-loglevel",
-      "error",
-      "-y",
-      "-itsoffset",
-      "0.08",
-      "-f",
-      "lavfi",
-      "-i",
-      `color=c=blue:size=128x72:rate=${FPS}:duration=4`,
-      "-f",
-      "lavfi",
-      "-i",
-      "sine=frequency=440:duration=4.08",
-      "-map",
-      "0:v:0",
-      "-map",
-      "1:a:0",
-      ...videoEncoderCliArgs(videoEncoder, "yuv420p"),
-      "-c:a",
-      audioCodec,
-      lateWithAudioPath
-    ]);
-    const lateWithAudio = new Uint8Array(await readFile(lateWithAudioPath));
+    const lateWithAudio = await makeLateStartingVideoMp4(base, 0.08, {
+      includeAudio: true
+    });
+    const withAudioTimes = await packetTimes(lateWithAudio);
+    expect(withAudioTimes?.length).toBe(4 * FPS);
+    expect(Math.min(...(withAudioTimes ?? []))).toBeGreaterThanOrEqual(0.075);
     const audioContainerDuration = mp4DurationSeconds(lateWithAudio);
     expect(audioContainerDuration).not.toBeNull();
     expect(audioContainerDuration!).toBeGreaterThan(4.05);
@@ -688,6 +756,7 @@ describe("composeClipEdits", () => {
       results: new Map([["red", { bytes: red, rangeSeconds: 1 }]])
     });
     const outWithAudioProbe = await probeMedia(outWithAudio);
+    expect(outWithAudioProbe.audio).not.toBeNull();
     expect(
       Math.abs((outWithAudioProbe.durationSec ?? 0) - 4)
     ).toBeLessThanOrEqual(1 / FPS);

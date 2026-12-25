@@ -5,7 +5,10 @@ import {
   initTestDb
 } from "@nodetool-ai/models";
 import type { SceneClipClaim, Shot } from "@nodetool-ai/protocol";
-import type { StoryboardDocumentSchema } from "@nodetool-ai/protocol/api-schemas/storyboards.js";
+import {
+  storyboardDocument,
+  type StoryboardDocumentSchema
+} from "@nodetool-ai/protocol/api-schemas/storyboards.js";
 import { saveDocument } from "../src/save.js";
 import { storyboardModelInterfaces } from "../src/index.js";
 
@@ -435,7 +438,7 @@ describe("storyboard save preserves server-owned scene_clip_claims", () => {
     });
 
     const reloaded = (await Storyboard.findById(board.id))!;
-    const raw = JSON.parse(reloaded.document) as StoryboardDocumentSchema;
+    const raw = storyboardDocument.parse(JSON.parse(reloaded.document));
     expect(raw.scene_clip_claims).toEqual([claim]);
     expect(raw.shots[0]?.status).toBe("clip_generating");
     expect(raw.shots[1]?.status).toBe("clip_generating");
