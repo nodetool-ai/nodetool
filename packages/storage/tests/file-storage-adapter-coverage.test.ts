@@ -316,4 +316,90 @@ describe("FileStorageAdapter", () => {
       expect(await adapter.stat("/api/storage/../escape")).toBeNull();
     });
   });
+
+  describe("symlink and hardlink confinement", () => {
+    const itSymlink = process.platform === "win32" ? it.skip : it;
+    let outsideDir: string;
+    let outsideFile: string;
+
+    beforeEach(async () => {
+      outsideDir = await fs.realpath(
+        await fs.mkdtemp(path.join(os.tmpdir(), "fsa-outside-"))
+      );
+      outsideFile = path.join(outsideDir, "secret.txt");
+      await fs.writeFile(outsideFile, "top-secret");
+      await fs.mkdir(path.join(outsideDir, "nested"));
+      await fs.writeFile(path.join(outsideDir, "nested", "inner.txt"), "hidden");
+    });
+
+    afterEach(async () => {
+      if (outsideDir) await fs.rm(outsideDir, { recursive: true, force: true });
+    });
+
+    itSymlink("stat and statStrict refuse symlinks to files outside or inside root", async () => {
+      await adapter.store("real.txt", Buffer.from("ok"));
+      await fs.symlink(outsideFile, path.join(tmpDir, "escape.txt"));
+      await fs.symlink(path.join(tmpDir, "real.txt"), path.join(tmpDir, "alias.txt"));
+      await fs.symlink(outsideDir, path.join(tmpDir, "escape-dir"));
+
+      for (const key of ["escape.txt", "alias.txt", "escape-dir/secret.txt"]) {
+        const uri = adapter.uriForKey(key);
+        expect(await adapter.stat(uri)).toBeNull();
+        expect(await adapter.statStrict(uri)).toBeNull();
+      }
+    });
+
+    it("stat and statStrict refuse hardlinked files", async () => {
+      await fs.link(outsideFile, path.join(tmpDir, "hardlinked.txt"));
+      const uri = adapter.uriForKey("hardlinked.txt");
+      expect(await adapter.stat(uri)).toBeNull();
+      expect(await adapter.statStrict(uri)).toBeNull();
+    });
+
+    itSymlink("list refuses symlink prefixes and omits symlinked children", async () => {
+      await adapter.store("safe/ok.txt", Buffer.from("ok"));
+      await fs.symlink(outsideDir, path.join(tmpDir, "escape-dir"));
+      await fs.symlink(outsideFile, path.join(tmpDir, "safe", "escape-file.txt"));
+      await fs.symlink(outsideDir, path.join(tmpDir, "safe", "escape-sub"));
+
+      expect(await adapter.list("escape-dir")).toEqual({
+        entries: [],
+        commonPrefixes: []
+      });
+      expect(await adapter.list("escape-dir", { delimiter: "/" })).toEqual({
+        entries: [],
+        commonPrefixes: []
+      });
+      expect(await adapter.list("escape-dir/nested")).toEqual({
+        entries: [],
+        commonPrefixes: []
+      });
+      expect(await adapter.list("escape-dir/nested", { delimiter: "/" })).toEqual({
+        entries: [],
+        commonPrefixes: []
+      });
+
+      const flat = await adapter.list("");
+      expect(flat.entries.map((e) => e.key)).toEqual(["safe/ok.txt"]);
+
+      const hierRoot = await adapter.list("", { delimiter: "/" });
+      expect(hierRoot.entries).toEqual([]);
+      expect(hierRoot.commonPrefixes).toEqual(["safe/"]);
+
+      const hierSafe = await adapter.list("safe", { delimiter: "/" });
+      expect(hierSafe.entries.map((e) => e.key)).toEqual(["safe/ok.txt"]);
+      expect(hierSafe.commonPrefixes).toEqual([]);
+    });
+
+    it("list omits hardlinked child files in flat and hierarchical modes", async () => {
+      await adapter.store("ok.txt", Buffer.from("ok"));
+      await fs.link(outsideFile, path.join(tmpDir, "hardlinked.txt"));
+
+      const flat = await adapter.list("");
+      expect(flat.entries.map((e) => e.key)).toEqual(["ok.txt"]);
+
+      const hier = await adapter.list("", { delimiter: "/" });
+      expect(hier.entries.map((e) => e.key)).toEqual(["ok.txt"]);
+    });
+  });
 });

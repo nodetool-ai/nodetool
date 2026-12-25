@@ -1,4 +1,4 @@
-import { mkdirSync, realpathSync } from "node:fs";
+import { mkdirSync, realpathSync, type Stats } from "node:fs";
 import {
   lstat,
   readdir,
@@ -332,6 +332,71 @@ export class FileStorageAdapter implements StorageAdapter {
     return pathToFileURL(resolve(this.rootDir, rel)).toString();
   }
 
+  /**
+   * Resolve a normalized directory prefix under `this.rootDir` without
+   * following any symlink segment. Returns null when the directory is missing,
+   * not a directory, traverses a symlink, or escapes the root. Non-absence
+   * filesystem errors throw.
+   */
+  private async resolveManagedDir(
+    normalizedPrefix: string
+  ): Promise<string | null> {
+    if (!normalizedPrefix) return this.rootDir;
+    const dirAbs = resolve(this.rootDir, normalizedPrefix);
+    if (!isWithinRoot(this.rootDir, dirAbs)) return null;
+    let cursor = this.rootDir;
+    for (const segment of normalizedPrefix.split("/")) {
+      cursor = join(cursor, segment);
+      let st;
+      try {
+        st = await lstat(cursor);
+      } catch (error) {
+        if (isAbsentError(error)) return null;
+        throw error;
+      }
+      if (st.isSymbolicLink() || !st.isDirectory()) {
+        return null;
+      }
+    }
+    try {
+      const real = await realpath(cursor);
+      if (!isWithinRoot(this.rootDir, real)) return null;
+    } catch (error) {
+      if (isAbsentError(error)) return null;
+      throw error;
+    }
+    return dirAbs;
+  }
+
+  /**
+   * Walk `rel` from `this.rootDir` one segment at a time with `lstat`,
+   * refusing any symlink component, and confirm the final target is a regular,
+   * non-hardlinked file whose realpath stays inside `this.rootDir`.
+   */
+  private async statManaged(
+    rel: string,
+    strict: boolean
+  ): Promise<StorageStat | null> {
+    const abs = resolve(this.rootDir, rel);
+    if (!isWithinRoot(this.rootDir, abs)) return null;
+    let cursor = this.rootDir;
+    let st: Stats | undefined;
+    try {
+      for (const segment of rel.split("/")) {
+        cursor = join(cursor, segment);
+        st = await lstat(cursor);
+        if (st.isSymbolicLink()) return null;
+      }
+      if (!st || !st.isFile() || st.nlink > 1) return null;
+      const real = await realpath(cursor);
+      if (!isWithinRoot(this.rootDir, real)) return null;
+      return { key: rel, size: st.size, modifiedAt: st.mtimeMs };
+    } catch (error) {
+      if (strict && !isAbsentError(error)) throw error;
+      return null;
+    }
+  }
+
   async list(
     prefix: string,
     opts: { delimiter?: string } = {}
@@ -353,11 +418,16 @@ export class FileStorageAdapter implements StorageAdapter {
       // Hierarchical listing — direct children of `prefix` only. Mirrors
       // FS readdir: subdirectories collapse into commonPrefixes; files
       // become entries.
-      const dirAbs = resolve(this.rootDir, normalizedPrefix);
-      if (!isWithinRoot(this.rootDir, dirAbs)) {
+      const dirAbs = await this.resolveManagedDir(normalizedPrefix);
+      if (!dirAbs) {
         return { entries: [], commonPrefixes: [] };
       }
-      let children: Array<{ name: string; isDirectory: () => boolean; isFile: () => boolean }>;
+      let children: Array<{
+        name: string;
+        isDirectory: () => boolean;
+        isFile: () => boolean;
+        isSymbolicLink: () => boolean;
+      }>;
       try {
         children = await readdir(dirAbs, { withFileTypes: true });
       } catch (error) {
@@ -367,6 +437,7 @@ export class FileStorageAdapter implements StorageAdapter {
         throw error;
       }
       for (const child of children) {
+        if (child.isSymbolicLink()) continue;
         const childKey = normalizedPrefix
           ? `${normalizedPrefix}/${child.name}`
           : child.name;
@@ -377,7 +448,8 @@ export class FileStorageAdapter implements StorageAdapter {
         if (!child.isFile()) continue;
         const childAbs = join(dirAbs, child.name);
         try {
-          const st = await fsStat(childAbs);
+          const st = await lstat(childAbs);
+          if (st.isSymbolicLink() || !st.isFile() || st.nlink > 1) continue;
           entries.push({
             key: childKey,
             uri: pathToFileURL(childAbs).toString(),
@@ -396,14 +468,29 @@ export class FileStorageAdapter implements StorageAdapter {
     }
 
     // Flat listing — all keys under prefix, recursive.
-    const baseAbs = resolve(this.rootDir, normalizedPrefix);
-    if (!isWithinRoot(this.rootDir, baseAbs)) {
+    const baseAbs = await this.resolveManagedDir(normalizedPrefix);
+    if (!baseAbs) {
       return { entries: [], commonPrefixes: [] };
     }
     const stack: string[] = [baseAbs];
     while (stack.length > 0) {
       const dir = stack.pop()!;
-      let children: Array<{ name: string; isDirectory: () => boolean; isFile: () => boolean }>;
+      if (dir !== baseAbs) {
+        try {
+          const dirSt = await lstat(dir);
+          if (dirSt.isSymbolicLink() || !dirSt.isDirectory()) continue;
+          if (!isWithinRoot(this.rootDir, await realpath(dir))) continue;
+        } catch (error) {
+          if (isAbsentError(error)) continue;
+          throw error;
+        }
+      }
+      let children: Array<{
+        name: string;
+        isDirectory: () => boolean;
+        isFile: () => boolean;
+        isSymbolicLink: () => boolean;
+      }>;
       try {
         children = await readdir(dir, { withFileTypes: true });
       } catch (error) {
@@ -411,6 +498,7 @@ export class FileStorageAdapter implements StorageAdapter {
         throw error;
       }
       for (const child of children) {
+        if (child.isSymbolicLink()) continue;
         const childAbs = join(dir, child.name);
         if (child.isDirectory()) {
           stack.push(childAbs);
@@ -418,7 +506,8 @@ export class FileStorageAdapter implements StorageAdapter {
         }
         if (!child.isFile()) continue;
         try {
-          const st = await fsStat(childAbs);
+          const st = await lstat(childAbs);
+          if (st.isSymbolicLink() || !st.isFile() || st.nlink > 1) continue;
           const rel = childAbs
             .slice(this.rootDir.length)
             .replace(/^[\\/]+/, "")
@@ -476,16 +565,8 @@ export class FileStorageAdapter implements StorageAdapter {
     } catch {
       return null;
     }
-    const abs = resolve(this.rootDir, rel);
-    if (!isWithinRoot(this.rootDir, abs)) return null;
-    try {
-      const st = await fsStat(abs);
-      if (st.isFile()) {
-        return { key: rel, size: st.size, modifiedAt: st.mtimeMs };
-      }
-    } catch (error) {
-      if (!isAbsentError(error)) throw error;
-    }
+    const managed = await this.statManaged(rel, true);
+    if (managed) return managed;
     const external = await this.statExternal(rel);
     return external
       ? { key: rel, size: external.size, modifiedAt: external.modifiedAt }
@@ -501,16 +582,8 @@ export class FileStorageAdapter implements StorageAdapter {
     } catch {
       return null;
     }
-    const abs = resolve(this.rootDir, rel);
-    if (!isWithinRoot(this.rootDir, abs)) return null;
-    try {
-      const st = await fsStat(abs);
-      if (st.isFile()) {
-        return { key: rel, size: st.size, modifiedAt: st.mtimeMs };
-      }
-    } catch {
-      // Fall through to the in-place lookup.
-    }
+    const managed = await this.statManaged(rel, false);
+    if (managed) return managed;
     const external = await this.statExternal(rel);
     return external
       ? { key: rel, size: external.size, modifiedAt: external.modifiedAt }
