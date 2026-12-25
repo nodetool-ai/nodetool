@@ -603,7 +603,7 @@ export function nativeServiceNotices({
     const knownGroups = new Map();
     const vcpkgDlls = [];
     for (const dll of dlls) {
-      if (/^(msvcp|vcruntime|concrt)\d/i.test(dll)) { continue; }
+      if (/^(msvcp|vcruntime|concrt|vcomp)\d/i.test(dll)) { continue; }
       const matched = matchKnownBundledLibrary(dll, matchOptions);
       if (matched) {
         const group = knownGroups.get(matched.key) ?? { ...matched, libraries: [] };

@@ -29,7 +29,7 @@ file(GET_RUNTIME_DEPENDENCIES
   LIBRARIES ${media}
   DIRECTORIES ${GR_MEDIA_RUNTIME_DIRECTORIES}
   RESOLVED_DEPENDENCIES_VAR resolved
-  PRE_EXCLUDE_REGEXES "api-ms-.*" "ext-ms-.*"
+  PRE_EXCLUDE_REGEXES "^[Aa][Pp][Ii]-[Mm][Ss]-.*" "^[Ee][Xx][Tt]-[Mm][Ss]-.*"
   POST_EXCLUDE_REGEXES "^[A-Za-z]:[/\\\\][Ww][Ii][Nn][Dd][Oo][Ww][Ss][/\\\\]")
 foreach(library IN LISTS media resolved)
   get_filename_component(name "${library}" NAME)

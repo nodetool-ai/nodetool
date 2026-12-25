@@ -138,20 +138,29 @@ const WINDOWS_SYSTEM_DLLS = new Set([
   "comctl32.dll",
   "comdlg32.dll",
   "crypt32.dll",
+  "cryptnet.dll",
+  "d2d1.dll",
   "d3d11.dll",
   "d3d12.dll",
   "d3dcompiler_47.dll",
   "dbghelp.dll",
   "dnsapi.dll",
   "dwmapi.dll",
+  "dwrite.dll",
   "dxgi.dll",
   "dxva2.dll",
+  "evr.dll",
   "gdi32.dll",
+  "icu.dll",
+  "icuin.dll",
+  "icuuc.dll",
   "imm32.dll",
   "iphlpapi.dll",
   "kernel32.dll",
   "kernelbase.dll",
+  "mf.dll",
   "mfplat.dll",
+  "mfreadwrite.dll",
   "mpr.dll",
   "msvcrt.dll",
   "ncrypt.dll",
@@ -165,11 +174,15 @@ const WINDOWS_SYSTEM_DLLS = new Set([
   "propsys.dll",
   "psapi.dll",
   "rpcrt4.dll",
+  "runtimeobject.dll",
   "sechost.dll",
   "secur32.dll",
   "setupapi.dll",
+  "shcore.dll",
   "shell32.dll",
   "shlwapi.dll",
+  "sspicli.dll",
+  "synchronization.dll",
   "ucrtbase.dll",
   "user32.dll",
   "userenv.dll",
@@ -178,6 +191,7 @@ const WINDOWS_SYSTEM_DLLS = new Set([
   "winhttp.dll",
   "wininet.dll",
   "winmm.dll",
+  "wintrust.dll",
   "wldap32.dll",
   "ws2_32.dll",
 ]);
@@ -698,6 +712,37 @@ function findWindowsDll(dllName, searchDirs) {
   return null;
 }
 
+/** Split a Windows or cross-tested path list without splitting drive letters like `C:\...`. */
+export function splitWindowsPathList(value) {
+  if (!value) { return []; }
+  const str = String(value);
+  if (str.includes(";") || /^[a-zA-Z]:[\\/]/.test(str)) {
+    return str
+      .split(";")
+      .map((p) => p.trim())
+      .filter(Boolean);
+  }
+  return str
+    .split(":")
+    .map((p) => p.trim())
+    .filter(Boolean);
+}
+
+/** Locate MSVC redistributable CRT and OpenMP directories under `VCToolsRedistDir`. */
+export function findVcRedistDirs(env = process.env) {
+  const redistRoot = env.VCToolsRedistDir || env.VCTOOLSREDISTDIR;
+  if (!redistRoot) { return []; }
+  const x64Dir = path.join(redistRoot, "x64");
+  if (!fs.existsSync(x64Dir)) { return []; }
+  const dirs = [];
+  for (const entry of fs.readdirSync(x64Dir, { withFileTypes: true })) {
+    if (entry.isDirectory() && /^Microsoft\.VC\d+\.(CRT|OpenMP)$/i.test(entry.name)) {
+      dirs.push(path.join(x64Dir, entry.name));
+    }
+  }
+  return dirs.sort();
+}
+
 export function bundleWindowsRuntimeLibs({
   stageDir,
   sourceDir,
@@ -705,21 +750,21 @@ export function bundleWindowsRuntimeLibs({
   env,
   libSearchDirs = [],
 }) {
-  const pathDirs = (env.PATH || env.Path || "")
-    .split(path.delimiter)
-    .filter(Boolean)
-    .filter((d) => !/^[a-zA-Z]:[\\/]windows([\\/]|$)/i.test(d));
+  const pathDirs = splitWindowsPathList(env.PATH || env.Path || "").filter(
+    (d) => !/^[a-zA-Z]:[\\/]windows([\\/]|$)/i.test(d)
+  );
   const vcpkgDirs = [];
   if (env.VCPKG_INSTALLATION_ROOT) {
     const triplet = env.VCPKG_DEFAULT_TRIPLET || "x64-windows";
     vcpkgDirs.push(path.join(env.VCPKG_INSTALLATION_ROOT, "installed", triplet, "bin"));
   }
   if (env.CMAKE_PREFIX_PATH) {
-    for (const prefix of env.CMAKE_PREFIX_PATH.split(/[;:]/).filter(Boolean)) {
+    for (const prefix of splitWindowsPathList(env.CMAKE_PREFIX_PATH)) {
       vcpkgDirs.push(path.join(prefix, "bin"));
     }
   }
-  const searchDirs = [sourceDir, ...libSearchDirs, ...vcpkgDirs, ...pathDirs].filter(
+  const vcRedistDirs = findVcRedistDirs(env);
+  const searchDirs = [sourceDir, ...libSearchDirs, ...vcpkgDirs, ...vcRedistDirs, ...pathDirs].filter(
     (d, i, arr) => arr.indexOf(d) === i && fs.existsSync(d)
   );
 

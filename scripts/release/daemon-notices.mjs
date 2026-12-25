@@ -117,7 +117,7 @@ export function windowsLibraryNotices(libraries, prefix) {
   const names = new Set();
   for (const library of libraries) {
     // The Visual C++ runtime, which Microsoft's terms allow to ship with an app.
-    if (/^(msvcp|vcruntime|concrt)\d/i.test(library)) { continue; }
+    if (/^(msvcp|vcruntime|concrt|vcomp)\d/i.test(library)) { continue; }
     const owner = ports.find(({ files }) => files.has(`${triplet}/bin/${library}`.toLowerCase()));
     if (!owner) { throw new Error(`No vcpkg port owns ${library}`); }
     names.add(owner.port);

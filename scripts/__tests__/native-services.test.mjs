@@ -29,9 +29,11 @@ import {
 } from "../release/stage-native-service.mjs";
 import { probeSource, stripNonTargetPlatformOptionalDeps } from "../release/smoke-native-service-package.mjs";
 import {
+  findVcRedistDirs,
   isWindowsSystemDll,
   parseOtoolBuildVersionMinos,
   parseReadelfVersionNeeds,
+  splitWindowsPathList,
   STAGE_MARKER_FILE,
   stageDaemon,
   swapStagedDirectory,
@@ -301,27 +303,82 @@ describe("native services npm platform packages (O2)", () => {
     expect(() => verifyMacMinOs("/tmp/nodetool-graph-runner", "15.0", missingCmd)).toThrow(/missing|no LC_BUILD_VERSION/i);
   });
 
-  it("allowlists required Windows 10/11 OS system DLLs including authz, Direct3D, Media Foundation, AVRT, and COM (OP56-2)", () => {
+  it("allowlists required Windows 10/11 OS system DLLs including authz, Direct3D, Media Foundation, AVRT, WinRT, unversioned System32 ICU, and COM (OP56-2)", () => {
     for (const dll of [
       "authz.dll",
       "AUTHZ.DLL",
       "avrt.dll",
       "combase.dll",
+      "cryptnet.dll",
+      "d2d1.dll",
       "d3d11.dll",
       "d3d12.dll",
       "d3dcompiler_47.dll",
+      "dwrite.dll",
       "dxgi.dll",
       "dxva2.dll",
+      "evr.dll",
+      "icu.dll",
+      "icuin.dll",
+      "icuuc.dll",
+      "ICUUC.DLL",
+      "mf.dll",
       "mfplat.dll",
+      "mfreadwrite.dll",
       "opengl32.dll",
       "propsys.dll",
+      "runtimeobject.dll",
+      "shcore.dll",
+      "sspicli.dll",
+      "synchronization.dll",
+      "wintrust.dll",
       "D3DCOMPILER_47.DLL"
     ]) {
       expect(isWindowsSystemDll(dll), dll).toBe(true);
     }
-    for (const dll of ["avcodec-62.dll", "Qt6Core.dll", "libcurl.dll", "vips-42.dll"]) {
+    for (const dll of ["avcodec-62.dll", "Qt6Core.dll", "libcurl.dll", "vips-42.dll", "icuuc79.dll", "icuin79.dll", "icudt79.dll"]) {
       expect(isWindowsSystemDll(dll), dll).toBe(false);
     }
+  });
+
+  it("splits Windows drive-letter path lists without breaking C:/ prefixes and locates MSVC redist CRT dirs", () => {
+    expect(
+      splitWindowsPathList("C:\\vcpkg\\installed\\x64-windows;D:\\a\\nodetool\\ffmpeg\\install")
+    ).toEqual(["C:\\vcpkg\\installed\\x64-windows", "D:\\a\\nodetool\\ffmpeg\\install"]);
+    expect(splitWindowsPathList("C:\\vcpkg\\installed\\x64-windows")).toEqual([
+      "C:\\vcpkg\\installed\\x64-windows"
+    ]);
+    expect(splitWindowsPathList("/tmp/prefix-a:/tmp/prefix-b")).toEqual([
+      "/tmp/prefix-a",
+      "/tmp/prefix-b"
+    ]);
+
+    const root = mkdtempSync(join(tmpdir(), "vc-redist-"));
+    roots.push(root);
+    const crtDir = join(root, "x64", "Microsoft.VC143.CRT");
+    const ompDir = join(root, "x64", "Microsoft.VC143.OpenMP");
+    const mfcDir = join(root, "x64", "Microsoft.VC143.MFC");
+    mkdirSync(crtDir, { recursive: true });
+    mkdirSync(ompDir, { recursive: true });
+    mkdirSync(mfcDir, { recursive: true });
+    expect(findVcRedistDirs({ VCToolsRedistDir: root })).toEqual([crtDir, ompDir]);
+  });
+
+  it("keeps Windows winsock2/windows/bcrypt include order in sidecar_supervisor.cpp and links bcrypt/ws2_32", () => {
+    const src = readFileSync(join(REPO, "native/graph-runner/src/sidecar_supervisor.cpp"), "utf8");
+    const winsock = src.indexOf("#include <winsock2.h>");
+    const ws2 = src.indexOf("#include <ws2tcpip.h>");
+    const windows = src.indexOf("#include <windows.h>");
+    const bcrypt = src.indexOf("#include <bcrypt.h>");
+    expect(winsock).toBeGreaterThan(-1);
+    expect(ws2).toBeGreaterThan(winsock);
+    expect(windows).toBeGreaterThan(ws2);
+    expect(bcrypt).toBeGreaterThan(windows);
+    expect(src).toContain("// clang-format off");
+    expect(src).toContain("// clang-format on");
+
+    const cmake = readFileSync(join(REPO, "native/graph-runner/CMakeLists.txt"), "utf8");
+    expect(cmake).toMatch(/sidecar_supervisor\.cpp[\s\S]*?if\(WIN32\)[\s\S]*?target_link_libraries\(nodetool-graph-runner PRIVATE bcrypt ws2_32\)/);
   });
 
   it("targets macOS 15.0 consistently in CMake args for native-runtime targets (D5)", () => {

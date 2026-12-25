@@ -347,18 +347,19 @@ jobs:
           echo 'C:\Program Files\NASM' >> "$GITHUB_PATH"
           vcpkg_root="$VCPKG_INSTALLATION_ROOT/installed/x64-windows"
           vcpkg install curl "libvips[cplusplus,jpeg,png,webp]" libwebp tesseract icu mp3lame opus libvpx --triplet x64-windows
-          echo "CMAKE_PREFIX_PATH=$vcpkg_root" >> "$GITHUB_ENV"
-          echo "$vcpkg_root/bin" >> "$GITHUB_PATH"
+          echo "CMAKE_PREFIX_PATH=$(cygpath -w "$vcpkg_root")" >> "$GITHUB_ENV"
+          echo "$(cygpath -w "$vcpkg_root/bin")" >> "$GITHUB_PATH"
           echo "FFMPEG_VCPKG_ROOT=$(cygpath -w "$vcpkg_root")" >> "$GITHUB_ENV"
           echo "FFMPEG_VCPKG_PC_PATH=$(cygpath -w "$vcpkg_root/lib/pkgconfig")" >> "$GITHUB_ENV"
 
           qtv="${QT_VERSION//./}"
+          qt_dir="$RUNNER_TEMP/qt/$QT_VERSION/msvc2022_64"
           python native/timeline/scripts/fetch-qt.py \
             "https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_${qtv}/qt6_${qtv}_msvc2022_64" \
-            "$RUNNER_TEMP/qt/$QT_VERSION/msvc2022_64" \
+            "$qt_dir" \
             "qt.qt6.${qtv}.win64_msvc2022_64"
-          echo "QT_PREFIX=$RUNNER_TEMP/qt/$QT_VERSION/msvc2022_64" >> "$GITHUB_ENV"
-          echo "$RUNNER_TEMP/qt/$QT_VERSION/msvc2022_64/bin" >> "$GITHUB_PATH"
+          echo "QT_PREFIX=$(cygpath -w "$qt_dir")" >> "$GITHUB_ENV"
+          echo "$(cygpath -w "$qt_dir/bin")" >> "$GITHUB_PATH"
 
           wasmtime=wasmtime-v29.0.1-x86_64-windows-c-api
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/$wasmtime.zip" \
@@ -366,7 +367,7 @@ jobs:
           echo "c5d85f7d912f8d2ab80a0d875398e3601de0e4e32c0d5370e2a67dc89fb0625f  $RUNNER_TEMP/$wasmtime.zip" | sha256sum -c -
           7z x -y -o"$RUNNER_TEMP" "$RUNNER_TEMP/$wasmtime.zip" > /dev/null
           echo "WASMTIME_ROOT=$(cygpath -m "$RUNNER_TEMP/$wasmtime")" >> "$GITHUB_ENV"
-          echo "$RUNNER_TEMP/$wasmtime/lib" >> "$GITHUB_PATH"
+          echo "$(cygpath -w "$RUNNER_TEMP/$wasmtime/lib")" >> "$GITHUB_PATH"
 
       # Build LGPL-2.1 FFmpeg 8.0 from upstream source (matching macOS and Linux)
       # with MSVC against vcpkg's mp3lame, opus, and libvpx. Launch MSYS2 directly
