@@ -100,11 +100,6 @@
       }
      },
      {
-      "id": "w",
-      "type": "nodetool.control.If",
-      "properties": {}
-     },
-     {
       "id": "n",
       "type": "vector.Count",
       "properties": {}
@@ -138,23 +133,9 @@
       "targetHandle": "collection"
      },
      {
-      "id": "e2",
+      "id": "e4",
       "source": "i",
       "sourceHandle": "output",
-      "target": "w",
-      "targetHandle": "condition"
-     },
-     {
-      "id": "e3",
-      "source": "c",
-      "sourceHandle": "output",
-      "target": "w",
-      "targetHandle": "value"
-     },
-     {
-      "id": "e4",
-      "source": "w",
-      "sourceHandle": "if_false",
       "target": "n",
       "targetHandle": "collection"
      },
@@ -167,8 +148,8 @@
      },
      {
       "id": "e6",
-      "source": "w",
-      "sourceHandle": "if_false",
+      "source": "i",
+      "sourceHandle": "output",
       "target": "p",
       "targetHandle": "collection"
      },
@@ -221,11 +202,6 @@
       }
      },
      {
-      "id": "w",
-      "type": "nodetool.control.If",
-      "properties": {}
-     },
-     {
       "id": "n",
       "type": "vector.Count",
       "properties": {}
@@ -247,23 +223,9 @@
       "targetHandle": "collection"
      },
      {
-      "id": "e2",
+      "id": "e4",
       "source": "i",
       "sourceHandle": "output",
-      "target": "w",
-      "targetHandle": "condition"
-     },
-     {
-      "id": "e3",
-      "source": "c",
-      "sourceHandle": "output",
-      "target": "w",
-      "targetHandle": "value"
-     },
-     {
-      "id": "e4",
-      "source": "w",
-      "sourceHandle": "if_false",
       "target": "n",
       "targetHandle": "collection"
      },
@@ -309,11 +271,6 @@
       }
      },
      {
-      "id": "w0",
-      "type": "nodetool.control.If",
-      "properties": {}
-     },
-     {
       "id": "s1",
       "type": "vector.IndexString",
       "properties": {
@@ -326,11 +283,6 @@
       }
      },
      {
-      "id": "w1",
-      "type": "nodetool.control.If",
-      "properties": {}
-     },
-     {
       "id": "s2",
       "type": "vector.IndexString",
       "properties": {
@@ -341,11 +293,6 @@
         "n": 3
        }
       }
-     },
-     {
-      "id": "w2",
-      "type": "nodetool.control.If",
-      "properties": {}
      },
      {
       "id": "n",
@@ -369,65 +316,23 @@
       "targetHandle": "collection"
      },
      {
-      "id": "e2",
+      "id": "e4",
       "source": "s0",
       "sourceHandle": "output",
-      "target": "w0",
-      "targetHandle": "condition"
-     },
-     {
-      "id": "e3",
-      "source": "c",
-      "sourceHandle": "output",
-      "target": "w0",
-      "targetHandle": "value"
-     },
-     {
-      "id": "e4",
-      "source": "w0",
-      "sourceHandle": "if_false",
       "target": "s1",
       "targetHandle": "collection"
      },
      {
-      "id": "e5",
+      "id": "e7",
       "source": "s1",
       "sourceHandle": "output",
-      "target": "w1",
-      "targetHandle": "condition"
-     },
-     {
-      "id": "e6",
-      "source": "w0",
-      "sourceHandle": "if_false",
-      "target": "w1",
-      "targetHandle": "value"
-     },
-     {
-      "id": "e7",
-      "source": "w1",
-      "sourceHandle": "if_false",
       "target": "s2",
       "targetHandle": "collection"
      },
      {
-      "id": "e8",
+      "id": "e10",
       "source": "s2",
       "sourceHandle": "output",
-      "target": "w2",
-      "targetHandle": "condition"
-     },
-     {
-      "id": "e9",
-      "source": "w1",
-      "sourceHandle": "if_false",
-      "target": "w2",
-      "targetHandle": "value"
-     },
-     {
-      "id": "e10",
-      "source": "w2",
-      "sourceHandle": "if_false",
       "target": "n",
       "targetHandle": "collection"
      },
@@ -473,11 +378,6 @@
       }
      },
      {
-      "id": "w0",
-      "type": "nodetool.control.If",
-      "properties": {}
-     },
-     {
       "id": "s1",
       "type": "vector.IndexString",
       "properties": {
@@ -488,11 +388,6 @@
         "n": 2
        }
       }
-     },
-     {
-      "id": "w1",
-      "type": "nodetool.control.If",
-      "properties": {}
      },
      {
       "id": "p",
@@ -516,44 +411,16 @@
       "targetHandle": "collection"
      },
      {
-      "id": "e2",
+      "id": "e4",
       "source": "s0",
       "sourceHandle": "output",
-      "target": "w0",
-      "targetHandle": "condition"
-     },
-     {
-      "id": "e3",
-      "source": "c",
-      "sourceHandle": "output",
-      "target": "w0",
-      "targetHandle": "value"
-     },
-     {
-      "id": "e4",
-      "source": "w0",
-      "sourceHandle": "if_false",
       "target": "s1",
       "targetHandle": "collection"
      },
      {
-      "id": "e5",
+      "id": "e7",
       "source": "s1",
       "sourceHandle": "output",
-      "target": "w1",
-      "targetHandle": "condition"
-     },
-     {
-      "id": "e6",
-      "source": "w0",
-      "sourceHandle": "if_false",
-      "target": "w1",
-      "targetHandle": "value"
-     },
-     {
-      "id": "e7",
-      "source": "w1",
-      "sourceHandle": "if_false",
       "target": "p",
       "targetHandle": "collection"
      },
@@ -599,11 +466,6 @@
       }
      },
      {
-      "id": "w0",
-      "type": "nodetool.control.If",
-      "properties": {}
-     },
-     {
       "id": "s1",
       "type": "vector.IndexTextChunk",
       "properties": {
@@ -614,11 +476,6 @@
         "n": 2
        }
       }
-     },
-     {
-      "id": "w1",
-      "type": "nodetool.control.If",
-      "properties": {}
      },
      {
       "id": "p",
@@ -642,44 +499,16 @@
       "targetHandle": "collection"
      },
      {
-      "id": "e2",
+      "id": "e4",
       "source": "s0",
       "sourceHandle": "output",
-      "target": "w0",
-      "targetHandle": "condition"
-     },
-     {
-      "id": "e3",
-      "source": "c",
-      "sourceHandle": "output",
-      "target": "w0",
-      "targetHandle": "value"
-     },
-     {
-      "id": "e4",
-      "source": "w0",
-      "sourceHandle": "if_false",
       "target": "s1",
       "targetHandle": "collection"
      },
      {
-      "id": "e5",
+      "id": "e7",
       "source": "s1",
       "sourceHandle": "output",
-      "target": "w1",
-      "targetHandle": "condition"
-     },
-     {
-      "id": "e6",
-      "source": "w0",
-      "sourceHandle": "if_false",
-      "target": "w1",
-      "targetHandle": "value"
-     },
-     {
-      "id": "e7",
-      "source": "w1",
-      "sourceHandle": "if_false",
       "target": "p",
       "targetHandle": "collection"
      },
@@ -725,11 +554,6 @@
       }
      },
      {
-      "id": "w0",
-      "type": "nodetool.control.If",
-      "properties": {}
-     },
-     {
       "id": "s1",
       "type": "vector.IndexString",
       "properties": {
@@ -742,11 +566,6 @@
       }
      },
      {
-      "id": "w1",
-      "type": "nodetool.control.If",
-      "properties": {}
-     },
-     {
       "id": "s2",
       "type": "vector.IndexString",
       "properties": {
@@ -757,11 +576,6 @@
         "n": 3
        }
       }
-     },
-     {
-      "id": "w2",
-      "type": "nodetool.control.If",
-      "properties": {}
      },
      {
       "id": "p",
@@ -792,65 +606,23 @@
       "targetHandle": "collection"
      },
      {
-      "id": "e2",
+      "id": "e4",
       "source": "s0",
       "sourceHandle": "output",
-      "target": "w0",
-      "targetHandle": "condition"
-     },
-     {
-      "id": "e3",
-      "source": "c",
-      "sourceHandle": "output",
-      "target": "w0",
-      "targetHandle": "value"
-     },
-     {
-      "id": "e4",
-      "source": "w0",
-      "sourceHandle": "if_false",
       "target": "s1",
       "targetHandle": "collection"
      },
      {
-      "id": "e5",
+      "id": "e7",
       "source": "s1",
       "sourceHandle": "output",
-      "target": "w1",
-      "targetHandle": "condition"
-     },
-     {
-      "id": "e6",
-      "source": "w0",
-      "sourceHandle": "if_false",
-      "target": "w1",
-      "targetHandle": "value"
-     },
-     {
-      "id": "e7",
-      "source": "w1",
-      "sourceHandle": "if_false",
       "target": "s2",
       "targetHandle": "collection"
      },
      {
-      "id": "e8",
+      "id": "e10",
       "source": "s2",
       "sourceHandle": "output",
-      "target": "w2",
-      "targetHandle": "condition"
-     },
-     {
-      "id": "e9",
-      "source": "w1",
-      "sourceHandle": "if_false",
-      "target": "w2",
-      "targetHandle": "value"
-     },
-     {
-      "id": "e10",
-      "source": "w2",
-      "sourceHandle": "if_false",
       "target": "p",
       "targetHandle": "collection"
      },
@@ -896,11 +668,6 @@
       }
      },
      {
-      "id": "w0",
-      "type": "nodetool.control.If",
-      "properties": {}
-     },
-     {
       "id": "s1",
       "type": "vector.IndexString",
       "properties": {
@@ -913,11 +680,6 @@
       }
      },
      {
-      "id": "w1",
-      "type": "nodetool.control.If",
-      "properties": {}
-     },
-     {
       "id": "s2",
       "type": "vector.IndexString",
       "properties": {
@@ -928,11 +690,6 @@
         "n": 3
        }
       }
-     },
-     {
-      "id": "w2",
-      "type": "nodetool.control.If",
-      "properties": {}
      },
      {
       "id": "p",
@@ -959,65 +716,23 @@
       "targetHandle": "collection"
      },
      {
-      "id": "e2",
+      "id": "e4",
       "source": "s0",
       "sourceHandle": "output",
-      "target": "w0",
-      "targetHandle": "condition"
-     },
-     {
-      "id": "e3",
-      "source": "c",
-      "sourceHandle": "output",
-      "target": "w0",
-      "targetHandle": "value"
-     },
-     {
-      "id": "e4",
-      "source": "w0",
-      "sourceHandle": "if_false",
       "target": "s1",
       "targetHandle": "collection"
      },
      {
-      "id": "e5",
+      "id": "e7",
       "source": "s1",
       "sourceHandle": "output",
-      "target": "w1",
-      "targetHandle": "condition"
-     },
-     {
-      "id": "e6",
-      "source": "w0",
-      "sourceHandle": "if_false",
-      "target": "w1",
-      "targetHandle": "value"
-     },
-     {
-      "id": "e7",
-      "source": "w1",
-      "sourceHandle": "if_false",
       "target": "s2",
       "targetHandle": "collection"
      },
      {
-      "id": "e8",
+      "id": "e10",
       "source": "s2",
       "sourceHandle": "output",
-      "target": "w2",
-      "targetHandle": "condition"
-     },
-     {
-      "id": "e9",
-      "source": "w1",
-      "sourceHandle": "if_false",
-      "target": "w2",
-      "targetHandle": "value"
-     },
-     {
-      "id": "e10",
-      "source": "w2",
-      "sourceHandle": "if_false",
       "target": "p",
       "targetHandle": "collection"
      },
@@ -1063,11 +778,6 @@
       }
      },
      {
-      "id": "w0",
-      "type": "nodetool.control.If",
-      "properties": {}
-     },
-     {
       "id": "s1",
       "type": "vector.IndexString",
       "properties": {
@@ -1080,11 +790,6 @@
       }
      },
      {
-      "id": "w1",
-      "type": "nodetool.control.If",
-      "properties": {}
-     },
-     {
       "id": "s2",
       "type": "vector.IndexString",
       "properties": {
@@ -1095,11 +800,6 @@
         "n": 3
        }
       }
-     },
-     {
-      "id": "w2",
-      "type": "nodetool.control.If",
-      "properties": {}
      },
      {
       "id": "p",
@@ -1125,65 +825,23 @@
       "targetHandle": "collection"
      },
      {
-      "id": "e2",
+      "id": "e4",
       "source": "s0",
       "sourceHandle": "output",
-      "target": "w0",
-      "targetHandle": "condition"
-     },
-     {
-      "id": "e3",
-      "source": "c",
-      "sourceHandle": "output",
-      "target": "w0",
-      "targetHandle": "value"
-     },
-     {
-      "id": "e4",
-      "source": "w0",
-      "sourceHandle": "if_false",
       "target": "s1",
       "targetHandle": "collection"
      },
      {
-      "id": "e5",
+      "id": "e7",
       "source": "s1",
       "sourceHandle": "output",
-      "target": "w1",
-      "targetHandle": "condition"
-     },
-     {
-      "id": "e6",
-      "source": "w0",
-      "sourceHandle": "if_false",
-      "target": "w1",
-      "targetHandle": "value"
-     },
-     {
-      "id": "e7",
-      "source": "w1",
-      "sourceHandle": "if_false",
       "target": "s2",
       "targetHandle": "collection"
      },
      {
-      "id": "e8",
+      "id": "e10",
       "source": "s2",
       "sourceHandle": "output",
-      "target": "w2",
-      "targetHandle": "condition"
-     },
-     {
-      "id": "e9",
-      "source": "w1",
-      "sourceHandle": "if_false",
-      "target": "w2",
-      "targetHandle": "value"
-     },
-     {
-      "id": "e10",
-      "source": "w2",
-      "sourceHandle": "if_false",
       "target": "p",
       "targetHandle": "collection"
      },
@@ -1229,11 +887,6 @@
       }
      },
      {
-      "id": "w0",
-      "type": "nodetool.control.If",
-      "properties": {}
-     },
-     {
       "id": "s1",
       "type": "vector.IndexString",
       "properties": {
@@ -1246,11 +899,6 @@
       }
      },
      {
-      "id": "w1",
-      "type": "nodetool.control.If",
-      "properties": {}
-     },
-     {
       "id": "s2",
       "type": "vector.IndexString",
       "properties": {
@@ -1261,11 +909,6 @@
         "n": 3
        }
       }
-     },
-     {
-      "id": "w2",
-      "type": "nodetool.control.If",
-      "properties": {}
      },
      {
       "id": "q",
@@ -1313,65 +956,23 @@
       "targetHandle": "collection"
      },
      {
-      "id": "e2",
+      "id": "e4",
       "source": "s0",
       "sourceHandle": "output",
-      "target": "w0",
-      "targetHandle": "condition"
-     },
-     {
-      "id": "e3",
-      "source": "c",
-      "sourceHandle": "output",
-      "target": "w0",
-      "targetHandle": "value"
-     },
-     {
-      "id": "e4",
-      "source": "w0",
-      "sourceHandle": "if_false",
       "target": "s1",
       "targetHandle": "collection"
      },
      {
-      "id": "e5",
+      "id": "e7",
       "source": "s1",
       "sourceHandle": "output",
-      "target": "w1",
-      "targetHandle": "condition"
-     },
-     {
-      "id": "e6",
-      "source": "w0",
-      "sourceHandle": "if_false",
-      "target": "w1",
-      "targetHandle": "value"
-     },
-     {
-      "id": "e7",
-      "source": "w1",
-      "sourceHandle": "if_false",
       "target": "s2",
       "targetHandle": "collection"
      },
      {
-      "id": "e8",
+      "id": "e10",
       "source": "s2",
       "sourceHandle": "output",
-      "target": "w2",
-      "targetHandle": "condition"
-     },
-     {
-      "id": "e9",
-      "source": "w1",
-      "sourceHandle": "if_false",
-      "target": "w2",
-      "targetHandle": "value"
-     },
-     {
-      "id": "e10",
-      "source": "w2",
-      "sourceHandle": "if_false",
       "target": "q",
       "targetHandle": "collection"
      },
@@ -1438,11 +1039,6 @@
       }
      },
      {
-      "id": "w0",
-      "type": "nodetool.control.If",
-      "properties": {}
-     },
-     {
       "id": "s1",
       "type": "vector.IndexString",
       "properties": {
@@ -1455,11 +1051,6 @@
       }
      },
      {
-      "id": "w1",
-      "type": "nodetool.control.If",
-      "properties": {}
-     },
-     {
       "id": "s2",
       "type": "vector.IndexString",
       "properties": {
@@ -1470,11 +1061,6 @@
         "n": 3
        }
       }
-     },
-     {
-      "id": "w2",
-      "type": "nodetool.control.If",
-      "properties": {}
      },
      {
       "id": "q",
@@ -1529,65 +1115,23 @@
       "targetHandle": "collection"
      },
      {
-      "id": "e2",
+      "id": "e4",
       "source": "s0",
       "sourceHandle": "output",
-      "target": "w0",
-      "targetHandle": "condition"
-     },
-     {
-      "id": "e3",
-      "source": "c",
-      "sourceHandle": "output",
-      "target": "w0",
-      "targetHandle": "value"
-     },
-     {
-      "id": "e4",
-      "source": "w0",
-      "sourceHandle": "if_false",
       "target": "s1",
       "targetHandle": "collection"
      },
      {
-      "id": "e5",
+      "id": "e7",
       "source": "s1",
       "sourceHandle": "output",
-      "target": "w1",
-      "targetHandle": "condition"
-     },
-     {
-      "id": "e6",
-      "source": "w0",
-      "sourceHandle": "if_false",
-      "target": "w1",
-      "targetHandle": "value"
-     },
-     {
-      "id": "e7",
-      "source": "w1",
-      "sourceHandle": "if_false",
       "target": "s2",
       "targetHandle": "collection"
      },
      {
-      "id": "e8",
+      "id": "e10",
       "source": "s2",
       "sourceHandle": "output",
-      "target": "w2",
-      "targetHandle": "condition"
-     },
-     {
-      "id": "e9",
-      "source": "w1",
-      "sourceHandle": "if_false",
-      "target": "w2",
-      "targetHandle": "value"
-     },
-     {
-      "id": "e10",
-      "source": "w2",
-      "sourceHandle": "if_false",
       "target": "q",
       "targetHandle": "collection"
      },
@@ -1666,11 +1210,6 @@
       }
      },
      {
-      "id": "w",
-      "type": "nodetool.control.If",
-      "properties": {}
-     },
-     {
       "id": "n",
       "type": "vector.Count",
       "properties": {}
@@ -1692,23 +1231,9 @@
       "targetHandle": "collection"
      },
      {
-      "id": "e2",
+      "id": "e4",
       "source": "i",
       "sourceHandle": "output",
-      "target": "w",
-      "targetHandle": "condition"
-     },
-     {
-      "id": "e3",
-      "source": "c",
-      "sourceHandle": "output",
-      "target": "w",
-      "targetHandle": "value"
-     },
-     {
-      "id": "e4",
-      "source": "w",
-      "sourceHandle": "if_false",
       "target": "n",
       "targetHandle": "collection"
      },

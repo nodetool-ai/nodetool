@@ -9,12 +9,14 @@
 #include <cstdio>
 #include <cstdlib>
 #include <mutex>
+#include <stdexcept>
 #include <thread>
 #if JUCE_MAC
 #include <CoreFoundation/CoreFoundation.h>
 #include <malloc/malloc.h>
 #include <pthread.h>
 #endif
+#include "../source/RenderPool.h"
 #include "../source/VstHost.h"
 
 #if JUCE_MAC
@@ -149,7 +151,15 @@ public:
     }
     void prepareToPlay(double, int) override {}
     void releaseResources() override {}
-    void processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) override { buffer.clear(); }
+    void processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) override {
+        const unsigned char tag = stateTag_.load(std::memory_order_acquire);
+        const float level = (tag == 'A') ? 0.25f : 0.75f;
+        for (int ch = 0; ch < buffer.getNumChannels(); ++ch) {
+            for (int i = 0; i < buffer.getNumSamples(); ++i) {
+                buffer.setSample(ch, i, level);
+            }
+        }
+    }
     double getTailLengthSeconds() const override { return 0.0; }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
@@ -285,6 +295,107 @@ public:
     std::array<bool, 16> sustain_{};
     std::array<std::array<int, 128>, 16> lastCc_{};
     std::array<int, 16> resetAllControllersCount_{};
+};
+
+// Dynamic parameter metadata AudioPluginInstance fixture for ASTRA-R3-OTH-28.
+// Keeps a fixed parameter count (2) while changing parameter 0's name and automatable flag
+// and firing updateHostDisplay(ChangeDetails().withParameterInfoChanged(true)).
+// Thread affinity: mutated on test/message thread; serialized under Instance::lock.
+class DynamicParamTestPlugin final : public juce::AudioPluginInstance {
+public:
+    // Owned by DynamicParamTestPlugin via AudioPluginInstance::addHostedParameter().
+    // Thread affinity: accessed under Instance::lock.
+    class MutableMetaParam final : public juce::AudioPluginInstance::HostedParameter {
+    public:
+        MutableMetaParam(juce::String id, juce::String initialName, bool initialAutomatable)
+            : id_(std::move(id)),
+              dynamicName_(std::move(initialName)),
+              automatable_(initialAutomatable) {}
+
+        juce::String getParameterID() const override { return id_; }
+        float getValue() const override { return value_.load(std::memory_order_acquire); }
+        void setValue(float newValue) override { value_.store(newValue, std::memory_order_release); }
+        float getDefaultValue() const override { return 0.5f; }
+        juce::String getName(int maxLen) const override { return dynamicName_.substring(0, maxLen); }
+        juce::String getLabel() const override { return {}; }
+        bool isAutomatable() const override { return automatable_; }
+        float getValueForText(const juce::String& text) const override { return text.getFloatValue(); }
+
+        void setMetadata(juce::String newName, bool newAutomatable) {
+            dynamicName_ = std::move(newName);
+            automatable_ = newAutomatable;
+        }
+
+    private:
+        juce::String id_;
+        std::atomic<float> value_{0.5f};
+        juce::String dynamicName_;
+        bool automatable_ = true;
+    };
+
+    DynamicParamTestPlugin()
+        : juce::AudioPluginInstance(BusesProperties().withOutput("Out", juce::AudioChannelSet::stereo(), true)) {
+        auto p0 = std::make_unique<MutableMetaParam>("p0", "MIDI CC 1|7", false);
+        auto p1 = std::make_unique<MutableMetaParam>("p1", "Cutoff", true);
+        param0_ = p0.get();
+        param1_ = p1.get();
+        addHostedParameter(std::move(p0));
+        addHostedParameter(std::move(p1));
+    }
+
+    const juce::String getName() const override { return "DynamicParamTestPlugin"; }
+    void fillInPluginDescription(juce::PluginDescription& d) const override {
+        d.name = getName();
+        d.pluginFormatName = "Test";
+        d.isInstrument = true;
+        d.numInputChannels = 0;
+        d.numOutputChannels = 2;
+    }
+    void prepareToPlay(double, int) override {}
+    void releaseResources() override {}
+    void processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) override { buffer.clear(); }
+    double getTailLengthSeconds() const override { return 0.0; }
+    bool acceptsMidi() const override { return false; }
+    bool producesMidi() const override { return false; }
+    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
+    bool hasEditor() const override { return false; }
+    int getNumPrograms() override { return 2; }
+    int getCurrentProgram() override { return currentProgram_.load(std::memory_order_acquire); }
+    void setCurrentProgram(int index) override {
+        const int clamped = juce::jlimit(0, 1, index);
+        currentProgram_.store(clamped, std::memory_order_release);
+        if (param0_) param0_->setValue(clamped == 0 ? 0.5f : 0.9f);
+    }
+    const juce::String getProgramName(int index) override { return index == 0 ? "Default" : "Bright"; }
+    void changeProgramName(int, const juce::String&) override {}
+    void getStateInformation(juce::MemoryBlock& dest) override {
+        juce::MemoryOutputStream out(dest, false);
+        out.writeFloat(param0_ ? param0_->getValue() : 0.0f);
+        out.writeInt(currentProgram_.load(std::memory_order_acquire));
+        out.writeFloat(param1_ ? param1_->getValue() : 0.0f);
+    }
+    void setStateInformation(const void* data, int size) override {
+        if (data && size >= static_cast<int>(sizeof(float) + sizeof(int))) {
+            juce::MemoryInputStream in(data, static_cast<size_t>(size), false);
+            if (param0_) param0_->setValue(in.readFloat());
+            currentProgram_.store(juce::jlimit(0, 1, in.readInt()), std::memory_order_release);
+            if (size >= static_cast<int>(sizeof(float) * 2 + sizeof(int)) && param1_) {
+                param1_->setValue(in.readFloat());
+            }
+        }
+    }
+
+    void changeParam0Metadata(const juce::String& newName, bool newAutomatable) {
+        if (param0_) {
+            param0_->setMetadata(newName, newAutomatable);
+            updateHostDisplay(ChangeDetails().withParameterInfoChanged(true));
+        }
+    }
+
+private:
+    MutableMetaParam* param0_ = nullptr;
+    MutableMetaParam* param1_ = nullptr;
+    std::atomic<int> currentProgram_{0};
 };
 void pumpMessageQueue(int milliseconds) {
 #if JUCE_MAC
@@ -1780,6 +1891,374 @@ int main(int argc, char** argv) {
         juce::String cancelErr;
         check(!liveGuardInst.render(rate, 48000, {}, cancelledOut, cancelErr, &cancelNow) && cancelErr == "Cancelled",
               "VH-LOCK-1: cooperative cancel flag aborts offline render cleanly", cancelErr);
+    }
+
+    std::printf("\n== NodeToolVstHost: ASTRA-R3-OTH-21..29 regressions ==\n");
+    {
+        // ASTRA-R3-OTH-21a: RenderPool constructor unwinds cleanly when a later worker fails to spawn.
+        {
+            std::atomic<int> launched{0};
+            bool threw = false;
+            try {
+                RenderPool failingPool(4, 16, [&](std::function<void()> entry) -> std::thread {
+                    const int idx = launched.fetch_add(1, std::memory_order_acq_rel);
+                    if (idx == 2) {
+                        throw std::runtime_error("simulated thread spawn failure");
+                    }
+                    return std::thread(std::move(entry));
+                });
+                (void)failingPool.workerCount();
+            } catch (const std::runtime_error&) {
+                threw = true;
+            }
+            check(threw && launched.load(std::memory_order_acquire) == 3,
+                  "ASTRA-R3-OTH-21: RenderPool unwinds partial worker startup without std::terminate");
+        }
+
+        // ASTRA-R3-OTH-21b: RenderPool survives throwing worker tasks (std::bad_alloc, std::exception, unknown).
+        {
+            RenderPool pool(2, 16);
+            std::mutex mu;
+            std::condition_variable cv;
+            bool survivorRan = false;
+            check(pool.submit([] { throw std::bad_alloc(); }), "ASTRA-R3-OTH-21: submits bad_alloc task");
+            check(pool.submit([] { throw std::runtime_error("worker boom"); }), "ASTRA-R3-OTH-21: submits runtime_error task");
+            check(pool.submit([] {
+                throw 42;  // NOLINT(bugprone-std-exception-baseclass): intentional non-std::exception throw testing catch(...)
+            }), "ASTRA-R3-OTH-21: submits non-std exception task");
+            check(pool.submit([&] {
+                {
+                    std::lock_guard<std::mutex> lk(mu);
+                    survivorRan = true;
+                }
+                cv.notify_all();
+            }), "ASTRA-R3-OTH-21: submits survivor task");
+            {
+                std::unique_lock<std::mutex> lk(mu);
+                (void)cv.wait_for(lk, std::chrono::seconds(2), [&] { return survivorRan; });
+            }
+            check(survivorRan, "ASTRA-R3-OTH-21: RenderPool stays alive and runs tasks after worker exceptions");
+        }
+
+        // ASTRA-R3-OTH-22: Worker A observing state S == appliedState_ before locking MUST still
+        // render/process with state S even when Worker B intervenes and applies state T before A locks.
+        {
+            Instance isoInst;
+            auto isoPlugin = std::make_unique<BarrierStateTestPlugin>();
+            auto* rawIso = isoPlugin.get();
+            check(isoInst.loadPluginForTest(std::move(isoPlugin), true),
+                  "ASTRA-R3-OTH-22: loads BarrierStateTestPlugin");
+
+            const juce::String stateA = isoInst.getState();
+            std::array<unsigned char, 16> rawB{};
+            rawB.fill('B');
+            const juce::String stateB = juce::Base64::toBase64(rawB.data(), rawB.size());
+
+            // Phase 1: renderWithState barrier race
+            {
+                std::mutex barrierMu;
+                std::condition_variable barrierCv;
+                bool workerAAtHook = false;
+                bool workerBDone = false;
+                std::atomic<bool> hookArmed{true};
+
+                isoInst.setPreApplyLockHookForTest([&] {
+                    if (!hookArmed.exchange(false, std::memory_order_acq_rel)) return;
+                    std::unique_lock<std::mutex> lk(barrierMu);
+                    workerAAtHook = true;
+                    barrierCv.notify_all();
+                    barrierCv.wait(lk, [&] { return workerBDone; });
+                });
+
+                juce::AudioBuffer<float> outA, outB;
+                juce::String errA, errB;
+                bool okA = false;
+                std::thread workerA([&] {
+                    okA = renderWithState(isoInst, true, stateA, rate, 256, {}, outA, errA);
+                });
+
+                {
+                    std::unique_lock<std::mutex> lk(barrierMu);
+                    (void)barrierCv.wait_for(lk, std::chrono::seconds(2), [&] { return workerAAtHook; });
+                }
+                check(workerAAtHook, "ASTRA-R3-OTH-22: Worker A paused after off-lock decodeStateForApply(A)");
+
+                // Worker B intervenes and applies state B, rendering 0.75f.
+                const bool okB = renderWithState(isoInst, true, stateB, rate, 256, {}, outB, errB);
+                {
+                    std::lock_guard<std::mutex> lk(barrierMu);
+                    workerBDone = true;
+                }
+                barrierCv.notify_all();
+                workerA.join();
+                isoInst.setPreApplyLockHookForTest({});
+
+                const float sampleA = outA.getNumSamples() > 0 ? outA.getSample(0, 0) : -1.0f;
+                const float sampleB = outB.getNumSamples() > 0 ? outB.getSample(0, 0) : -1.0f;
+                check(okB && std::abs(sampleB - 0.75f) < 1e-5f,
+                      "ASTRA-R3-OTH-22: Worker B rendered with state B (0.75)",
+                      "sampleB=" + juce::String(sampleB));
+                check(okA && std::abs(sampleA - 0.25f) < 1e-5f &&
+                          rawIso->stateTag_.load(std::memory_order_acquire) == 'A',
+                      "ASTRA-R3-OTH-22: Worker A revalidated and rendered with state A (0.25), not B",
+                      "sampleA=" + juce::String(sampleA) + " err=" + errA);
+            }
+
+            // Phase 2: processWithState barrier race (plugin is currently on state A)
+            {
+                std::mutex barrierMu;
+                std::condition_variable barrierCv;
+                bool workerAAtHook = false;
+                bool workerBDone = false;
+                std::atomic<bool> hookArmed{true};
+
+                isoInst.setPreApplyLockHookForTest([&] {
+                    if (!hookArmed.exchange(false, std::memory_order_acq_rel)) return;
+                    std::unique_lock<std::mutex> lk(barrierMu);
+                    workerAAtHook = true;
+                    barrierCv.notify_all();
+                    barrierCv.wait(lk, [&] { return workerBDone; });
+                });
+
+                juce::AudioBuffer<float> inBuf(2, 256);
+                inBuf.clear();
+                juce::AudioBuffer<float> outA, outB;
+                juce::String errA, errB;
+                bool okA = false;
+                std::thread workerA([&] {
+                    okA = processWithState(isoInst, true, stateA, rate, inBuf, outA, errA);
+                });
+
+                {
+                    std::unique_lock<std::mutex> lk(barrierMu);
+                    (void)barrierCv.wait_for(lk, std::chrono::seconds(2), [&] { return workerAAtHook; });
+                }
+                const bool okB = processWithState(isoInst, true, stateB, rate, inBuf, outB, errB);
+                {
+                    std::lock_guard<std::mutex> lk(barrierMu);
+                    workerBDone = true;
+                }
+                barrierCv.notify_all();
+                workerA.join();
+                isoInst.setPreApplyLockHookForTest({});
+
+                const float sampleA = outA.getNumSamples() > 0 ? outA.getSample(0, 0) : -1.0f;
+                const float sampleB = outB.getNumSamples() > 0 ? outB.getSample(0, 0) : -1.0f;
+                check(okB && std::abs(sampleB - 0.75f) < 1e-5f && okA && std::abs(sampleA - 0.25f) < 1e-5f,
+                      "ASTRA-R3-OTH-22: processWithState isolates state A from concurrent state B mutation",
+                      "sampleA=" + juce::String(sampleA) + " sampleB=" + juce::String(sampleB));
+            }
+        }
+
+        // ASTRA-R3-OTH-23: Compound setParametersAndCapture and selectPresetAndCapture produce
+        // consistent snapshots under concurrent state mutations (no torn parameter/preset vs state).
+        {
+            Instance snapInst;
+            auto snapPlugin = std::make_unique<DynamicParamTestPlugin>();
+            snapPlugin->changeParam0Metadata("Level", true);
+            check(snapInst.loadPluginForTest(std::move(snapPlugin), true),
+                  "ASTRA-R3-OTH-23: loads DynamicParamTestPlugin");
+            juce::String snapErr;
+            const juce::String defaultSt = snapInst.getState();
+            juce::var brightBody;
+            check(snapInst.selectPresetAndCapture(false, {}, 1, {}, brightBody, snapErr),
+                  "ASTRA-R3-OTH-23: selectPresetAndCapture selects Bright", snapErr);
+            const juce::String brightSt = brightBody["state"].toString();
+            check(static_cast<int>(brightBody["currentPresetIndex"]) == 1 && brightSt != defaultSt,
+                  "ASTRA-R3-OTH-23: compound selectPresetAndCapture returns preset and matching state");
+
+            std::atomic<bool> stopHammer{false};
+            std::thread stateHammer([&] {
+                juce::String hammerErr;
+                int iter = 0;
+                while (!stopHammer.load(std::memory_order_acquire)) {
+                    (void)snapInst.setState((iter++ % 2 == 0) ? defaultSt : brightSt, hammerErr);
+                }
+            });
+
+            bool anyTornParam = false;
+            bool anyTornPreset = false;
+            for (int iter = 0; iter < 40; ++iter) {
+                const float targetVal = (iter % 2 == 0) ? 0.2f : 0.8f;
+                auto ch = juce::var(std::make_unique<juce::DynamicObject>().release());
+                ch.getDynamicObject()->setProperty("index", 0);
+                ch.getDynamicObject()->setProperty("value", static_cast<double>(targetVal));
+                juce::var paramReply;
+                juce::String pErr;
+                if (!snapInst.setParametersAndCapture(false, {}, juce::Array<juce::var>{ch}, true, false, paramReply, pErr)) {
+                    anyTornParam = true;
+                    break;
+                }
+                const float reportedLevel = static_cast<float>(static_cast<double>(paramReply["parameters"][0]["value"]));
+                juce::MemoryOutputStream decodedState;
+                if (!juce::Base64::convertFromBase64(decodedState, paramReply["state"].toString()) ||
+                    decodedState.getDataSize() < sizeof(float)) {
+                    anyTornParam = true;
+                    break;
+                }
+                juce::MemoryInputStream inStream(decodedState.getData(), decodedState.getDataSize(), false);
+                const float stateLevel = inStream.readFloat();
+                if (std::abs(reportedLevel - stateLevel) > 1e-4f || std::abs(reportedLevel - targetVal) > 1e-4f) {
+                    anyTornParam = true;
+                    break;
+                }
+
+                const int targetProg = iter % 2;
+                juce::var presetReply;
+                if (!snapInst.selectPresetAndCapture(false, {}, targetProg, {}, presetReply, pErr)) {
+                    anyTornPreset = true;
+                    break;
+                }
+                const int reportedProg = static_cast<int>(presetReply["currentPresetIndex"]);
+                juce::MemoryOutputStream decodedPreset;
+                if (!juce::Base64::convertFromBase64(decodedPreset, presetReply["state"].toString()) ||
+                    decodedPreset.getDataSize() < sizeof(float) + sizeof(int)) {
+                    anyTornPreset = true;
+                    break;
+                }
+                juce::MemoryInputStream pIn(decodedPreset.getData(), decodedPreset.getDataSize(), false);
+                (void)pIn.readFloat();
+                const int stateProg = pIn.readInt();
+                if (reportedProg != targetProg || stateProg != targetProg) {
+                    anyTornPreset = true;
+                    break;
+                }
+            }
+            stopHammer.store(true, std::memory_order_release);
+            stateHammer.join();
+            check(!anyTornParam, "ASTRA-R3-OTH-23: setParametersAndCapture never tears values against state");
+            check(!anyTornPreset, "ASTRA-R3-OTH-23: selectPresetAndCapture never tears preset against state");
+        }
+
+        // ASTRA-R3-OTH-24 & ASTRA-R3-OTH-25: Exclusive OperatingMode leases (LiveReserved vs RecordingActive).
+        {
+            auto modeInst = std::make_shared<Instance>();
+            juce::String mErr;
+            check(modeInst->load(path, {}, mErr), "ASTRA-R3-OTH-24/25: loads ToneInstrument", mErr);
+
+            // OTH-24: Holding LiveModeLease BEFORE LiveSession exists blocks offline render/process/recording
+            // and releasing the lease rolls back to Idle cleanly.
+            Instance::LiveModeLease liveLease;
+            check(Instance::acquireLiveLease(modeInst, rate, 256, liveLease, mErr) && liveLease.active() &&
+                      modeInst->operatingMode() == Instance::OperatingMode::LiveReserved,
+                  "ASTRA-R3-OTH-24: acquireLiveLease atomically prepares live and reserves LiveReserved", mErr);
+
+            juce::AudioBuffer<float> tmpOut, tmpIn(2, 256);
+            tmpIn.clear();
+            Instance::LiveModeLease dupLive;
+            Instance::RecordingModeLease conflictRec;
+            check(!modeInst->render(rate, 256, {}, tmpOut, mErr),
+                  "ASTRA-R3-OTH-24: render rejected during LiveReserved transition window");
+            check(!renderWithState(*modeInst, true, {}, rate, 256, {}, tmpOut, mErr),
+                  "ASTRA-R3-OTH-24: renderWithState rejected during LiveReserved transition window");
+            check(!modeInst->process(rate, tmpIn, tmpOut, mErr),
+                  "ASTRA-R3-OTH-24: process rejected during LiveReserved transition window");
+            check(!modeInst->prepareOffline(rate, 1600, mErr),
+                  "ASTRA-R3-OTH-24: prepareOffline rejected during LiveReserved transition window");
+            check(!Instance::acquireLiveLease(modeInst, rate, 256, dupLive, mErr),
+                  "ASTRA-R3-OTH-24: duplicate acquireLiveLease rejected while LiveReserved");
+            check(!Instance::acquireRecordingLease(modeInst, rate, 1600, conflictRec, mErr),
+                  "ASTRA-R3-OTH-25: acquireRecordingLease rejected while LiveReserved");
+
+            // Rollback lease (simulating failed shm/socket connect in openLive) restores Idle.
+            liveLease.release();
+            check(modeInst->operatingMode() == Instance::OperatingMode::Idle &&
+                      modeInst->render(rate, 256, {}, tmpOut, mErr),
+                  "ASTRA-R3-OTH-24: releasing LiveModeLease rolls back cleanly so offline render succeeds", mErr);
+
+            // OTH-25: Holding RecordingModeLease rejects openLive/prepareLive/render/process/duplicate recording
+            // and allows processRecordingBlock until released.
+            Instance::RecordingModeLease recLease;
+            check(Instance::acquireRecordingLease(modeInst, rate, 1600, recLease, mErr) && recLease.active() &&
+                      modeInst->operatingMode() == Instance::OperatingMode::RecordingActive,
+                  "ASTRA-R3-OTH-25: acquireRecordingLease reserves RecordingActive and prepares 1600-sample block", mErr);
+
+            juce::AudioBuffer<float> recBuf(std::max(2, modeInst->preparedChannels()), 1600);
+            recBuf.clear();
+            juce::MidiBuffer recMidi;
+            check(modeInst->processRecordingBlock(recBuf, recMidi, mErr),
+                  "ASTRA-R3-OTH-25: processRecordingBlock succeeds while RecordingActive", mErr);
+            check(!Instance::acquireLiveLease(modeInst, rate, 256, liveLease, mErr),
+                  "ASTRA-R3-OTH-25: acquireLiveLease rejected while RecordingActive");
+            check(!modeInst->prepareLive(rate, 256, mErr),
+                  "ASTRA-R3-OTH-25: prepareLive rejected while RecordingActive");
+            int probedLat = 0;
+            check(!modeInst->probeLiveLatency(rate, 256, probedLat, mErr),
+                  "ASTRA-R3-OTH-25: probeLiveLatency preparing realtime rejected while RecordingActive");
+            check(!modeInst->render(rate, 256, {}, tmpOut, mErr),
+                  "ASTRA-R3-OTH-25: offline render rejected while RecordingActive");
+            check(!modeInst->prepareOffline(rate, 512, mErr),
+                  "ASTRA-R3-OTH-25: prepareOffline rejected while RecordingActive");
+            check(!Instance::acquireRecordingLease(modeInst, rate, 1600, conflictRec, mErr),
+                  "ASTRA-R3-OTH-25: concurrent second recording rejected while RecordingActive");
+            // Recording block STILL succeeds (live calls did not mutate preparedBlockSize_ or preparedNonRealtime_).
+            check(modeInst->processRecordingBlock(recBuf, recMidi, mErr),
+                  "ASTRA-R3-OTH-25: recording block stays intact after rejected conflicting operations", mErr);
+
+            recLease.release();
+            check(!modeInst->processRecordingBlock(recBuf, recMidi, mErr),
+                  "ASTRA-R3-OTH-25: processRecordingBlock rejected once recording lease is released");
+            check(Instance::acquireLiveLease(modeInst, rate, 256, liveLease, mErr),
+                  "ASTRA-R3-OTH-25: acquireLiveLease succeeds once recording lease ends", mErr);
+            liveLease.release();
+        }
+
+        // ASTRA-R3-OTH-28: Same-count parameter metadata change invalidates parameter index & MIDI-CC filter.
+        {
+            Instance metaInst;
+            auto dynPlugin = std::make_unique<DynamicParamTestPlugin>();
+            auto* rawDyn = dynPlugin.get();
+            check(metaInst.loadPluginForTest(std::move(dynPlugin), true),
+                  "ASTRA-R3-OTH-28: loads DynamicParamTestPlugin");
+
+            const auto initialFiltered = metaInst.getParameters(/*includeMidiCc=*/false);
+            const auto* initArr = initialFiltered["parameters"].getArray();
+            check(initArr != nullptr && initArr->size() == 1 && (*initArr)[0]["name"].toString() == "Cutoff",
+                  "ASTRA-R3-OTH-28: initial index filters non-automatable synthetic MIDI CC param",
+                  "count=" + juce::String(initArr ? initArr->size() : -1));
+
+            // Change param 0 metadata WITHOUT changing parameter count (still 2) and emit parameterInfoChanged.
+            rawDyn->changeParam0Metadata("Resonance", true);
+            const auto afterRename = metaInst.getParameters(/*includeMidiCc=*/false);
+            const auto* afterArr = afterRename["parameters"].getArray();
+            check(afterArr != nullptr && afterArr->size() == 2 &&
+                      (*afterArr)[0]["name"].toString() == "Resonance" &&
+                      (*afterArr)[1]["name"].toString() == "Cutoff",
+                  "ASTRA-R3-OTH-28: parameterInfoChanged invalidates and rebuilds same-count parameter index",
+                  "count=" + juce::String(afterArr ? afterArr->size() : -1));
+
+            // Flip back to synthetic MIDI CC and verify default listing filters it again.
+            rawDyn->changeParam0Metadata("MIDI CC 1|7", false);
+            const auto refiltered = metaInst.getParameters(/*includeMidiCc=*/false);
+            const auto* refiltArr = refiltered["parameters"].getArray();
+            check(refiltArr != nullptr && refiltArr->size() == 1 && (*refiltArr)[0]["name"].toString() == "Cutoff",
+                  "ASTRA-R3-OTH-28: reverting metadata via parameterInfoChanged re-filters synthetic MIDI CC");
+        }
+
+        // ASTRA-R3-OTH-29: Shared offline audio validation rejects huge durations/bad rates before opening/allocating.
+        {
+            juce::int64 expectedBytes = -1;
+            juce::String vErr;
+            check(!validateOfflineAudioParams(48000.0, 48000LL * 60 * 30 + 1, "Process buffer", expectedBytes, vErr) &&
+                      vErr.contains("30 minutes"),
+                  "ASTRA-R3-OTH-29: validateOfflineAudioParams rejects >30 minute duration", vErr);
+            check(!validateOfflineAudioParams(48000.0, std::numeric_limits<int>::max(), "Process buffer", expectedBytes, vErr) &&
+                      vErr.contains("30 minutes"),
+                  "ASTRA-R3-OTH-29: validateOfflineAudioParams rejects INT_MAX frames (~16 GiB)", vErr);
+            check(!validateOfflineAudioParams(1000.0, 512, "Process buffer", expectedBytes, vErr) &&
+                      vErr.contains("sample rate"),
+                  "ASTRA-R3-OTH-29: validateOfflineAudioParams rejects unsupported sample rate", vErr);
+            check(validateOfflineAudioParams(48000.0, 48000, "Process buffer", expectedBytes, vErr) &&
+                      expectedBytes == 48000LL * 2 * static_cast<juce::int64>(sizeof(float)),
+                  "ASTRA-R3-OTH-29: validateOfflineAudioParams computes exact 64-bit byte count");
+
+            juce::AudioBuffer<float> unallocated;
+            const juce::File missingFile = testTempFile(".never-opened.f32");
+            missingFile.deleteFile();
+            check(!readPlanarF32Validated(missingFile, unallocated, 48000.0, std::numeric_limits<int>::max(), vErr) &&
+                      vErr.contains("30 minutes") && unallocated.getNumSamples() == 0,
+                  "ASTRA-R3-OTH-29: readPlanarF32Validated rejects huge frame count BEFORE opening or allocating", vErr);
+        }
     }
 
     std::printf("\n%s (%d failed)\n", g_fail ? "FAILED" : "ALL PASSED", g_fail);

@@ -146,6 +146,10 @@ struct ModuleRuntime::Impl {
     if (sink) sink(std::move(result));
   }
 
+  void finishIfActive(ModuleCallId id, ModuleEnd end) {
+    if (call && call->id == id) finish(std::move(end));
+  }
+
   void onGuestEnd(ModuleCallId id, const std::string& text, bool more) {
     if (!call || call->id != id) return;
     if (more) settling = id;
@@ -403,7 +407,9 @@ ModuleCallId ModuleRuntime::start(std::string_view procedure, const ModuleCaller
     e.call(e.get(s.module, "start"), s.module,
            {e.string(std::to_string(id)), e.string(procedure), e.string(who.dump()), e.string(payload)});
   } catch (const js::JsError& err) {
-    s.finish({false, {}, "Internal", err.what()});
+    // Only finish this invocation: if call A ended synchronously, its onEnd
+    // callback may have started reentrant call B before A threw (ASTRA-R3-GR-8).
+    s.finishIfActive(id, {false, {}, "Internal", err.what()});
   }
   return id;
 }

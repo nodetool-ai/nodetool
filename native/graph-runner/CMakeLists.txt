@@ -191,16 +191,30 @@ if(PROJECT_IS_TOP_LEVEL)
   nodetool_stage_graph_runner_runtime(nodetool-graph-runner)
   target_link_libraries(nodetool-graph-runner PRIVATE nodetool_graph_runner
                         nlohmann_json::nlohmann_json)
-  # Ensure sanitizer builds (including GCC UBSan-only and config-specific
-  # sanitizer flags) always disable the CLI std::_Exit() shortcut (ASTRA-R2-GR-21).
-  foreach(_gr_cfg IN ITEMS DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
-    set(_gr_cfg_flags "${CMAKE_CXX_FLAGS_${_gr_cfg}} ${CMAKE_C_FLAGS_${_gr_cfg}} ${CMAKE_EXE_LINKER_FLAGS_${_gr_cfg}}")
+  # Ensure sanitizer builds (including custom GCC UBSan-only build types and
+  # multi-config sanitizer configurations) always disable the CLI std::_Exit()
+  # shortcut (ASTRA-R2-GR-21, ASTRA-R3-GR-16).
+  option(NODETOOL_GRAPH_RUNNER_SANITIZER_BUILD
+    "Disable CLI std::_Exit() shortcut for sanitizer builds" OFF)
+  set(_gr_sanitizer_cfgs DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
+  if(CMAKE_BUILD_TYPE)
+    list(APPEND _gr_sanitizer_cfgs "${CMAKE_BUILD_TYPE}")
+  endif()
+  if(CMAKE_CONFIGURATION_TYPES)
+    list(APPEND _gr_sanitizer_cfgs ${CMAKE_CONFIGURATION_TYPES})
+  endif()
+  list(REMOVE_DUPLICATES _gr_sanitizer_cfgs)
+  foreach(_gr_cfg IN LISTS _gr_sanitizer_cfgs)
+    string(TOUPPER "${_gr_cfg}" _gr_cfg_upper)
+    set(_gr_cfg_flags "${CMAKE_CXX_FLAGS_${_gr_cfg_upper}} ${CMAKE_C_FLAGS_${_gr_cfg_upper}} ${CMAKE_EXE_LINKER_FLAGS_${_gr_cfg_upper}}")
     if(_gr_cfg_flags MATCHES "-fsanitize")
       target_compile_definitions(nodetool-graph-runner PRIVATE
         $<$<CONFIG:${_gr_cfg}>:GR_CLI_SANITIZER_BUILD=1>)
     endif()
   endforeach()
-  if("${CMAKE_CXX_FLAGS} ${CMAKE_C_FLAGS} ${CMAKE_EXE_LINKER_FLAGS}" MATCHES "-fsanitize")
+  get_directory_property(_gr_dir_compile_opts COMPILE_OPTIONS)
+  if(NODETOOL_GRAPH_RUNNER_SANITIZER_BUILD OR
+     "${CMAKE_CXX_FLAGS} ${CMAKE_C_FLAGS} ${CMAKE_EXE_LINKER_FLAGS} ${_gr_dir_compile_opts}" MATCHES "-fsanitize")
     target_compile_definitions(nodetool-graph-runner PRIVATE GR_CLI_SANITIZER_BUILD=1)
   endif()
   # --data-dir (and the default data folder): the runner reaches a NodeTool
@@ -415,7 +429,7 @@ if(PROJECT_IS_TOP_LEVEL)
       COMMAND "${GR_ESBUILD}" "${CMAKE_CURRENT_SOURCE_DIR}/unittests/sqlite-wrapper.test.mjs"
               --bundle --format=iife --platform=neutral --target=es2022 --log-level=warning
               "--outfile=${GR_SQLITE_WRAPPER_TEST}"
-      DEPENDS unittests/sqlite-wrapper.test.mjs guest/host/sqlite.mjs guest/host/sqlite-vec.mjs
+      DEPENDS unittests/sqlite-wrapper.test.mjs guest/host/sqlite.mjs guest/host/node-sqlite.mjs guest/host/sqlite-vec.mjs
       VERBATIM)
     add_custom_target(gr_sqlite_wrapper_test ALL DEPENDS "${GR_SQLITE_WRAPPER_TEST}")
     add_test(NAME gr_sqlite_tests COMMAND gr_sqlite_tests "${GR_SQLITE_WRAPPER_TEST}")

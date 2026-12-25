@@ -21,10 +21,13 @@ namespace nodetool::account_helper {
 
 // Thread affinity: thread-safe. send() blocks the calling thread on a
 // per-request condition variable. deliver() and close() run on the thread
-// that reads stdin. `mutex_` guards `waiting_`, `nextId_` and `closed_`.
+// that reads stdin. `mutex_` guards `waiting_`, `nextId_` and `closed_`, and
+// is never held simultaneously with `PendingRequest::mutex`.
 class PipeTransport final : public account::HttpTransport {
 public:
-  using Emit = std::function<void(const nlohmann::json&)>;
+  // Returns true when the protocol message was accepted by the output
+  // transport, or false on broken pipe / overflow / shutdown.
+  using Emit = std::function<bool(const nlohmann::json&)>;
   explicit PipeTransport(Emit emit) : emit_(std::move(emit)) {}
 
   account::HttpResponse send(const account::HttpRequest& request) override;

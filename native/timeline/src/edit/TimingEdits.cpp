@@ -793,6 +793,7 @@ schema::Root trimMusicClip(const schema::Root& root, const QJsonObject& p, std::
         } else {
             pieces.push_back(member);
         }
+        if (pieces.empty()) { throw OpError("unrollClip produced no clips"); }
         pieces.front() = trimClip(pieces.front(), edge, delta, maximum);
         edits.emplace_back(i, std::move(pieces));
     }

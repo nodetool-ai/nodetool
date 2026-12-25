@@ -97,6 +97,9 @@ TokenResult HttpTokenEndpoint::exchangeCode(const CodeExchange& exchange) {
 }
 
 TokenResult HttpTokenEndpoint::exchangeCodeUntilStopped(const CodeExchange& exchange, std::stop_token stop) {
+  // Shared between HttpRequest::cancel (observed by HttpTransport::send) and
+  // the scoped std::stop_callback (which may execute on another thread); the
+  // stop callback is destroyed before this function returns.
   auto cancel = std::make_shared<RequestCancel>();
   const std::stop_callback onStop(stop, [cancel] { cancel->cancel(); });
   std::string body;
@@ -120,6 +123,9 @@ TokenResult HttpTokenEndpoint::refresh(std::string_view refreshToken) {
 }
 
 TokenResult HttpTokenEndpoint::refreshUntilStopped(std::string_view refreshToken, std::stop_token stop) {
+  // Shared between HttpRequest::cancel (observed by HttpTransport::send) and
+  // the scoped std::stop_callback (which may execute on another thread); the
+  // stop callback is destroyed before this function returns.
   auto cancel = std::make_shared<RequestCancel>();
   const std::stop_callback onStop(stop, [cancel] { cancel->cancel(); });
   std::string body;
@@ -159,6 +165,9 @@ EndSessionStatus HttpTokenEndpoint::endSession(std::string_view revocationHandle
 }
 
 EndSessionStatus HttpTokenEndpoint::endSessionUntilStopped(std::string_view revocationHandle, std::stop_token stop) {
+  // Shared between HttpRequest::cancel (observed by HttpTransport::send) and
+  // the scoped std::stop_callback (which may execute on another thread); the
+  // stop callback is destroyed before this function returns.
   auto cancel = std::make_shared<RequestCancel>();
   const std::stop_callback onStop(stop, [cancel] { cancel->cancel(); });
   return postEndSession(revocationHandle, std::move(cancel));

@@ -61,7 +61,7 @@ int64_t secondsToPts(double sec, AVRational tb) {
   constexpr double kMaxPts = 4611686018427387904.0;
   if (!std::isfinite(scaled) || scaled < 0.0 || scaled > kMaxPts)
     throw std::runtime_error("RangeError: native media seek time out of range");
-  return static_cast<int64_t>(scaled);
+  return static_cast<int64_t>(std::llround(scaled));
 }
 
 int64_t checkedAddI64(int64_t a, int64_t b) {
@@ -523,6 +523,23 @@ public:
   explicit StagedMediaOutput(const std::string &outPath,
                              const MediaTestHooks *hooks = nullptr)
       : outPath_(outPath), hooks_(hooks) {
+    // Independent rollback guard so any throw during construction (including
+    // fstat failures or tempPath_ string allocation) cleans up created staging
+    // entries even though ~StagedMediaOutput() will not run (ASTRA-R3-GR-18).
+    // Thread affinity: the lane thread constructing this StagedMediaOutput.
+    struct DiscardGuard {
+      StagedMediaOutput *owner = nullptr;
+      explicit DiscardGuard(StagedMediaOutput *o) : owner(o) {}
+      DiscardGuard(const DiscardGuard &) = delete;
+      DiscardGuard &operator=(const DiscardGuard &) = delete;
+      DiscardGuard(DiscardGuard &&) = delete;
+      DiscardGuard &operator=(DiscardGuard &&) = delete;
+      ~DiscardGuard() noexcept {
+        if (owner != nullptr)
+          owner->discard();
+      }
+    } guard(this);
+
     auto injectedError = [hooks](std::string_view point) -> int {
       return hooks && hooks->failErrno ? hooks->failErrno(point) : 0;
     };
@@ -557,13 +574,11 @@ public:
             O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
         if (!stageDir_) {
           const int err = errno;
-          discard();
           throwErrno(err, "open", outPath);
         }
         const int fstatDirErr = injectedError("stage:fstat_dir");
         if (fstatDirErr != 0 || fsapi::fstat(stageDir_.get(), &stageDirStat_) != 0) {
           const int err = fstatDirErr != 0 ? fstatDirErr : errno;
-          discard();
           throwErrno(err, "fstat", outPath);
         }
         hasStageDirIdentity_ = true;
@@ -577,7 +592,6 @@ public:
         O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644));
     if (!created) {
       const int err = errno;
-      discard();
       throwErrno(err, "open", outPath);
     }
     hasTempFile_ = true;
@@ -585,13 +599,13 @@ public:
     if (fstatDataErr != 0 || fsapi::fstat(created.get(), &tempFileStat_) != 0) {
       const int err = fstatDataErr != 0 ? fstatDataErr : errno;
       created.reset();
-      discard();
       throwErrno(err, "fstat", outPath);
     }
     hasTempFileIdentity_ = true;
     created.reset();
     tempPath_ = (parentDir.ends_with('/') ? parentDir : parentDir + "/") +
                 stageDirName_ + "/" + tempLeaf_;
+    guard.owner = nullptr;
   }
   StagedMediaOutput(const StagedMediaOutput &) = delete;
   StagedMediaOutput &operator=(const StagedMediaOutput &) = delete;
@@ -1279,14 +1293,20 @@ struct EncoderSpec {
     return total;
   }
 };
-// An output file, its encoder and the filter that converts RGBA frames.
+// An output file, its encoder, optional staged output, color converter, and
+// RGBA filter graph.
 //
-// Thread affinity and ownership: as Input. Members are destroyed in reverse
-// order, so `format` closes its AVIO handle before `staged` cleans up any
-// unpublished temp file, and `codec` is freed before `format`.
+// Thread affinity: the lane thread running the owning media job or session
+// operation (ordered by EncoderBody's ResourceControl mutex).
+// Ownership: by value in EncoderBody (streaming) or on the lane stack in
+// muxAudio/encodeAudio/runPipeline (which own their own StagedMediaOutput).
+// Members destroy in reverse order: `sws`, `packet`, `graph`, `codec`,
+// `format` (closes AVIO), then `staged` (discards any unpublished temp file)
+// (ASTRA-R3-GR-2, ASTRA-R3-GR-11, ASTRA-R3-GR-20).
 struct Encoder {
   const Limits *limits = nullptr;
   MediaStop stop;
+  std::optional<StagedMediaOutput> staged;
   OutputFormat format;
   Codec codec;
   Graph graph;
@@ -1294,9 +1314,21 @@ struct Encoder {
   AVFilterContext *source = nullptr;
   AVFilterContext *sink = nullptr;
   Packet packet;
+  Sws sws;
+  AVPixelFormat targetFmt = AV_PIX_FMT_NONE;
+  AVPixelFormat swsSrcFmt = AV_PIX_FMT_NONE;
+  AVColorSpace swsSrcSpace = AVCOL_SPC_UNSPECIFIED;
+  AVColorSpace swsDstSpace = AVCOL_SPC_UNSPECIFIED;
+  int swsSrcRange = -1;
+  int swsDstRange = -1;
+  AVColorSpace outColorSpace = AVCOL_SPC_UNSPECIFIED;
+  AVColorPrimaries outColorPrimaries = AVCOL_PRI_UNSPECIFIED;
+  AVColorTransferCharacteristic outColorTrc = AVCOL_TRC_UNSPECIFIED;
+  AVColorRange outColorRange = AVCOL_RANGE_UNSPECIFIED;
   // Owned by `format`.
   AVStream *stream = nullptr;
   size_t count = 0;
+  int64_t nextEncodedPts = 0;
   // The number of the last write that succeeded. Writes are numbered on the
   // worker as they are submitted.
   uint64_t applied = 0;
@@ -1304,6 +1336,84 @@ struct Encoder {
   EncoderSpec spec;
   std::vector<EncoderSpec> fallbackSpecs;
   std::string path;
+
+  void prepareAndSend(AVFrame *srcFrame, int64_t framePts) {
+    if (srcFrame->width != codec->width || srcFrame->height != codec->height)
+      throw std::runtime_error("native media frame size changed");
+    const int outW = codec->width;
+    const int outH = codec->height;
+    const auto srcFmt = AVPixelFormat(srcFrame->format);
+    const AVColorSpace defaultSrcSpace =
+        (outH >= 720 || outW >= 1280) ? AVCOL_SPC_BT709 : AVCOL_SPC_SMPTE170M;
+    const AVColorSpace srcSpace =
+        (srcFrame->colorspace != AVCOL_SPC_UNSPECIFIED &&
+         srcFrame->colorspace != AVCOL_SPC_RGB)
+            ? srcFrame->colorspace
+            : (isYuvPixelFormat(srcFmt) ? defaultSrcSpace : AVCOL_SPC_RGB);
+    const int srcFullRange =
+        (srcFrame->color_range == AVCOL_RANGE_JPEG ||
+         isJpegFullRangeFormat(srcFmt))
+            ? 1
+            : (isYuvPixelFormat(srcFmt) ? 0 : 1);
+    const int dstFullRange =
+        (outColorRange == AVCOL_RANGE_JPEG || isJpegFullRangeFormat(targetFmt))
+            ? 1
+            : (isYuvPixelFormat(targetFmt) ? 0 : 1);
+    const bool needsColorConvert =
+        srcFmt != targetFmt ||
+        (isYuvPixelFormat(srcFmt) && isYuvPixelFormat(targetFmt) &&
+         (srcSpace != outColorSpace || srcFullRange != dstFullRange));
+    if (!needsColorConvert) {
+      srcFrame->pts = framePts;
+      srcFrame->pict_type = AV_PICTURE_TYPE_NONE;
+      srcFrame->colorspace = outColorSpace;
+      srcFrame->color_primaries = outColorPrimaries;
+      srcFrame->color_trc = outColorTrc;
+      srcFrame->color_range = outColorRange;
+      send(srcFrame);
+      return;
+    }
+    if (!sws || swsSrcFmt != srcFmt || swsSrcSpace != srcSpace ||
+        swsDstSpace != outColorSpace || swsSrcRange != srcFullRange ||
+        swsDstRange != dstFullRange) {
+      sws.reset(sws_getContext(outW, outH, srcFmt, outW, outH, targetFmt,
+                               SWS_BILINEAR, nullptr, nullptr, nullptr));
+      if (!sws)
+        throw std::runtime_error("native media failed to initialize swscale");
+      if (isYuvPixelFormat(srcFmt) || isYuvPixelFormat(targetFmt)) {
+        const int *invTable = sws_getCoefficients(swsColorspaceFor(srcSpace));
+        const int *table =
+            sws_getCoefficients(swsColorspaceFor(outColorSpace));
+        if (sws_setColorspaceDetails(sws.get(), invTable, srcFullRange, table,
+                                     dstFullRange, 0, 65536, 65536) < 0) {
+          throw std::runtime_error(
+              "native media failed to configure swscale colorspace");
+        }
+      }
+      swsSrcFmt = srcFmt;
+      swsSrcSpace = srcSpace;
+      swsDstSpace = outColorSpace;
+      swsSrcRange = srcFullRange;
+      swsDstRange = dstFullRange;
+    }
+    Frame converted = frame();
+    converted->format = targetFmt;
+    converted->width = outW;
+    converted->height = outH;
+    converted->pts = framePts;
+    converted->color_range = outColorRange;
+    converted->color_primaries = outColorPrimaries;
+    converted->color_trc = outColorTrc;
+    converted->colorspace = outColorSpace;
+    check(av_frame_get_buffer(converted.get(), 32));
+    const int scaledRows =
+        sws_scale(sws.get(), srcFrame->data, srcFrame->linesize, 0, outH,
+                  converted->data, converted->linesize);
+    if (scaledRows != outH)
+      throw std::runtime_error("native media sws_scale failed");
+    send(converted.get());
+  }
+
   // `rgba` holds `w` x `h` pixels when `decoded`, else the options' size.
   void write(const std::vector<uint8_t> &bytes, bool decoded, int decodedW,
              int decodedH) {
@@ -1347,9 +1457,8 @@ struct Encoder {
       InOut in = inOut("out", sink), out = inOut("in", source);
       std::string chain = spec.filter;
       filterPolicy(chain);
-      if (!chain.empty())
-        chain += ",";
-      chain += "format=" + spec.pixelFormat;
+      if (chain.empty())
+        chain = "null";
       parseGraph(*graph, chain, in, out);
       check(avfilter_graph_config(graph.get(), nullptr));
     }
@@ -1363,7 +1472,7 @@ struct Encoder {
     if (!codec) {
       if (!spec.invalid.empty())
         throw std::runtime_error(spec.invalid);
-      const AVPixelFormat targetFmt = av_get_pix_fmt(spec.pixelFormat.c_str());
+      targetFmt = av_get_pix_fmt(spec.pixelFormat.c_str());
       if (targetFmt == AV_PIX_FMT_NONE)
         throw std::runtime_error("native media invalid pixel format: " +
                                  spec.pixelFormat);
@@ -1376,7 +1485,7 @@ struct Encoder {
 
       // Try primary spec then any granted fallback candidates strictly during
       // initialization BEFORE creating the staged file or accepting frame 0
-      // (ASTRA-R2-GR-1, ASTRA-R2-GR-12).
+      // (ASTRA-R2-GR-1, ASTRA-R2-GR-12, ASTRA-R3-GR-2, ASTRA-R3-GR-11).
       std::vector<const EncoderSpec *> candidates;
       candidates.reserve(1 + fallbackSpecs.size());
       candidates.push_back(&spec);
@@ -1399,6 +1508,42 @@ struct Encoder {
             initError = e.what();
           continue;
         }
+        // Resolve output color metadata independently of source frame samples
+        // so swscale converts limited/full range and colorspace cleanly
+        // (ASTRA-R3-GR-11).
+        const RequestedColorTags requested =
+            parseRequestedColorTags(cand->codecOptions);
+        AVColorPrimaries candPrimaries =
+            requested.primaries != AVCOL_PRI_UNSPECIFIED
+                ? requested.primaries
+                : filtered->color_primaries;
+        AVColorTransferCharacteristic candTrc =
+            requested.trc != AVCOL_TRC_UNSPECIFIED ? requested.trc
+                                                   : filtered->color_trc;
+        AVColorSpace candSpace =
+            requested.colorspace != AVCOL_SPC_UNSPECIFIED
+                ? requested.colorspace
+                : filtered->colorspace;
+        AVColorRange candRange =
+            requested.range != AVCOL_RANGE_UNSPECIFIED ? requested.range
+                                                       : filtered->color_range;
+        if (isYuvPixelFormat(targetFmt)) {
+          if (candSpace == AVCOL_SPC_RGB ||
+              candSpace == AVCOL_SPC_UNSPECIFIED) {
+            candSpace = (h >= 720 || w >= 1280) ? AVCOL_SPC_BT709
+                                                : AVCOL_SPC_SMPTE170M;
+          }
+          if (isJpegFullRangeFormat(targetFmt)) {
+            candRange = AVCOL_RANGE_JPEG;
+          } else if (candRange == AVCOL_RANGE_UNSPECIFIED) {
+            candRange = AVCOL_RANGE_MPEG;
+          }
+        } else {
+          candSpace = AVCOL_SPC_RGB;
+          if (candRange == AVCOL_RANGE_UNSPECIFIED)
+            candRange = AVCOL_RANGE_JPEG;
+        }
+
         Codec trial = codecFor(c);
         trial->width = w;
         trial->height = h;
@@ -1408,16 +1553,14 @@ struct Encoder {
         trial->thread_count = 1;
         if (trial->framerate.num <= 0)
           throw std::runtime_error("native media invalid fps");
-        const RequestedColorTags colorTags =
-            parseRequestedColorTags(cand->codecOptions);
-        if (colorTags.colorspace != AVCOL_SPC_UNSPECIFIED)
-          trial->colorspace = colorTags.colorspace;
-        if (colorTags.primaries != AVCOL_PRI_UNSPECIFIED)
-          trial->color_primaries = colorTags.primaries;
-        if (colorTags.trc != AVCOL_TRC_UNSPECIFIED)
-          trial->color_trc = colorTags.trc;
-        if (colorTags.range != AVCOL_RANGE_UNSPECIFIED)
-          trial->color_range = colorTags.range;
+        if (candSpace != AVCOL_SPC_UNSPECIFIED)
+          trial->colorspace = candSpace;
+        if (candPrimaries != AVCOL_PRI_UNSPECIFIED)
+          trial->color_primaries = candPrimaries;
+        if (candTrc != AVCOL_TRC_UNSPECIFIED)
+          trial->color_trc = candTrc;
+        if (candRange != AVCOL_RANGE_UNSPECIFIED)
+          trial->color_range = candRange;
         if (needsGlobalHeader) {
           trial->flags = static_cast<int>(
               static_cast<unsigned>(trial->flags) |
@@ -1433,6 +1576,10 @@ struct Encoder {
         const int openRc = avcodec_open2(trial.get(), c, &options);
         if (openRc >= 0) {
           codec = std::move(trial);
+          outColorSpace = candSpace;
+          outColorPrimaries = candPrimaries;
+          outColorTrc = candTrc;
+          outColorRange = candRange;
           chosenSpec = cand;
           break;
         }
@@ -1445,24 +1592,26 @@ struct Encoder {
                                      ? "native media encoder failed to initialize"
                                      : initError);
 
-      format = outputFormat(nullptr, path);
+      // Write exclusively to sibling staging and publish only in finish()
+      // after trailer, quota, close, and cancellation checks (ASTRA-R3-GR-2).
+      staged.emplace(path, &limits->hooks);
+      format = outputFormat(guessedFmt ? guessedFmt->name : nullptr,
+                            staged->path());
       stream = avformat_new_stream(format.get(), nullptr);
       if (!stream)
         throw std::bad_alloc();
       stream->time_base = codec->time_base;
       stream->avg_frame_rate = codec->framerate;
       check(avcodec_parameters_from_context(stream->codecpar, codec.get()));
-      check(avio_open(&format->pb, path.c_str(), AVIO_FLAG_WRITE));
+      check(avio_open(&format->pb, staged->path().c_str(), AVIO_FLAG_WRITE));
       Dictionary muxerDictionary;
       auto &muxer = muxerDictionary.value;
       for (const auto &[key, value] : spec.muxerOptions)
         av_dict_set(&muxer, key.c_str(), value.c_str(), 0);
       check(avformat_write_header(format.get(), &muxer));
     }
-    if (w != codec->width || h != codec->height)
-      throw std::runtime_error("native media frame size changed");
-    filtered->pts = count - 1;
-    send(filtered.get());
+    const int64_t pts = nextEncodedPts++;
+    prepareAndSend(filtered.get(), pts);
   }
 
   void send(AVFrame *f) {
@@ -1485,9 +1634,9 @@ struct Encoder {
         throw std::runtime_error("native media output byte quota exceeded");
     }
   }
-  // Publishes the file: when finish returns, the trailer is written and the
-  // file closed, so the guest can read it at once. Its body is destroyed
-  // later, on the lane's reaper.
+  // Publishes the file: when finish returns, the trailer is written, byte
+  // quota and cancellation are checked, the staging file is closed and
+  // atomically renamed into place, so the guest can read it at once.
   void finish() {
     if (!codec)
       throw std::runtime_error("native media no frames written");
@@ -1499,7 +1648,8 @@ struct Encoder {
       if (r == AVERROR_EOF || r == AVERROR(EAGAIN))
         break;
       check(r);
-      send(f.get());
+      const int64_t pts = nextEncodedPts++;
+      prepareAndSend(f.get(), pts);
     }
     send(nullptr);
     check(av_write_trailer(format.get()));
@@ -1507,6 +1657,8 @@ struct Encoder {
       throw std::runtime_error("native media output byte quota exceeded");
     stop.check();
     check(avio_closep(&format->pb));
+    if (staged)
+      staged->publish(stop);
   }
 };
 // muxAudio's inputs, resolved and checked on the worker.
@@ -1518,13 +1670,19 @@ struct MuxSpec {
   std::string formatHint;
   std::vector<std::pair<std::string, std::string>> muxerOptions;
   int sampleRate = 48000;
+  int channels = 2;
+  int videoStreamIndex = -1;
   AVSampleFormat sampleFmt = AV_SAMPLE_FMT_FLTP;
   bool shortest = true;
   std::optional<double> videoOriginSec;
   size_t maxOutputBytes = 0;
+  std::vector<std::string> forbiddenOutputPaths;
   FilterSpec filter;
 };
 // Keep video packets compressed while encoding the filter graph's audio.
+// Holds one pending item per selected stream before committing so shortest=true
+// never writes delayed audio or out-of-window reordered video past the earlier
+// stream's end (ASTRA-R3-GR-6).
 void muxAudio(const Limits &limits, MediaStop stop, const MuxSpec &spec) {
   if (sameMediaFileIdentity(spec.videoPath, spec.outPath))
     throw std::runtime_error("native media muxAudio output cannot alias an input");
@@ -1533,15 +1691,23 @@ void muxAudio(const Limits &limits, MediaStop stop, const MuxSpec &spec) {
       throw std::runtime_error(
           "native media muxAudio output cannot alias an input");
   }
+  for (const auto &origPath : spec.forbiddenOutputPaths) {
+    if (sameMediaFileIdentity(origPath, spec.outPath))
+      throw std::runtime_error(
+          "native media muxAudio output cannot alias an input");
+  }
   const size_t maxBytes = byteLimit(limits, spec.maxOutputBytes);
   Input video;
-  video.open(limits, stop, spec.videoPath, false, 0, false, -1,
-             spec.videoOriginSec);
+  video.open(limits, stop, spec.videoPath, false, 0, false,
+             spec.videoStreamIndex, spec.videoOriginSec);
   if (video.stream < 0)
     throw std::runtime_error("native media mux needs video");
   AVStream *original = video.format->streams[video.stream];
   const int64_t videoOriginPts =
       av_rescale_q(video.originUs, AV_TIME_BASE_Q, original->time_base);
+  const size_t maxReorder =
+      static_cast<size_t>(std::clamp(original->codecpar->video_delay, 0, 16)) +
+      16;
   int64_t defaultVideoDur = 1;
   {
     const AVRational rate =
@@ -1576,7 +1742,7 @@ void muxAudio(const Limits &limits, MediaStop stop, const MuxSpec &spec) {
   output.codec = codecFor(codec);
   output.codec->sample_rate = spec.sampleRate;
   output.codec->sample_fmt = spec.sampleFmt;
-  av_channel_layout_default(&output.codec->ch_layout, 2);
+  av_channel_layout_default(&output.codec->ch_layout, spec.channels);
   output.codec->time_base = {1, output.codec->sample_rate};
   output.codec->bit_rate = 192000;
   if (output.format->oformat->flags & AVFMT_GLOBALHEADER)
@@ -1598,14 +1764,33 @@ void muxAudio(const Limits &limits, MediaStop stop, const MuxSpec &spec) {
   for (const auto &[key, value] : spec.muxerOptions)
     av_dict_set(&muxerOpts, key.c_str(), value.c_str(), 0);
   check(avformat_write_header(output.format.get(), &muxerOpts));
-  bool videoDone = false, audioDone = false;
-  double pictureTime = 0.0, audioTime = 0.0;
+
+  bool videoDone = false;
+  bool audioDone = false;
+  bool videoHasEmitted = false;
+  bool audioHasEmitted = false;
   int64_t videoMaxEndUs = 0;
   int64_t audioMaxEndUs = 0;
+  int64_t videoLastTimeUs = 0;
   int64_t nextAudioPts = 0;
   bool hasAudioPts = false;
   std::optional<int64_t> shortestEndUs;
   size_t frames = 0;
+
+  // Pending uncommitted video packet and decode-order reorder lookahead buffer.
+  Packet pendingVideo;
+  int64_t pendingVideoTimeUs = 0;
+  int64_t pendingVideoDtsUs = 0;
+  int64_t pendingVideoEndUs = 0;
+  bool hasPendingVideo = false;
+  std::deque<Packet> deferredVideo;
+
+  // Pending uncommitted audio frame.
+  Frame pendingAudio;
+  int64_t pendingAudioSamplePts = 0;
+  int64_t pendingAudioStartUs = 0;
+  int64_t pendingAudioEndUs = 0;
+
   auto tightenShortest = [&](int64_t endUs) {
     if (!spec.shortest)
       return;
@@ -1613,16 +1798,22 @@ void muxAudio(const Limits &limits, MediaStop stop, const MuxSpec &spec) {
     if (!shortestEndUs.has_value() || clamped < *shortestEndUs)
       shortestEndUs = clamped;
   };
-  while (!videoDone || !audioDone) {
+
+  auto checkFrameQuota = [&]() {
     stop.check();
     if (++frames > limits.maxFrames * 4)
       throw std::runtime_error("native media mux packet quota exceeded");
-    if (!videoDone && (audioDone || pictureTime <= audioTime)) {
+  };
+
+  auto fillVideo = [&]() {
+    while (!videoDone && !hasPendingVideo) {
+      checkFrameQuota();
       int r = av_read_frame(video.format.get(), video.packet.get());
       if (r == AVERROR_EOF) {
+        deferredVideo.clear();
         videoDone = true;
-        tightenShortest(videoMaxEndUs);
-        continue;
+        tightenShortest(videoHasEmitted ? videoMaxEndUs : 0);
+        return;
       }
       check(r);
       PacketUnref unref(video.packet.get());
@@ -1635,75 +1826,155 @@ void muxAudio(const Limits &limits, MediaStop stop, const MuxSpec &spec) {
       const int64_t pktTs = video.packet->pts != AV_NOPTS_VALUE
                                 ? video.packet->pts
                                 : video.packet->dts;
+      const int64_t pktDts = video.packet->dts != AV_NOPTS_VALUE
+                                 ? video.packet->dts
+                                 : video.packet->pts;
       const int64_t pktDur = video.packet->duration > 0 ? video.packet->duration
                                                         : defaultVideoDur;
-      if (pktTs != AV_NOPTS_VALUE) {
-        const int64_t pktUs =
-            av_rescale_q(pktTs, original->time_base, AV_TIME_BASE_Q);
-        const int64_t pktEndUs = av_rescale_q(
-            checkedAddI64(pktTs, pktDur), original->time_base, AV_TIME_BASE_Q);
-        // Stop copying video once past the earliest selected stream end
-        // (ASTRA-R2-GR-7).
-        if (spec.shortest && shortestEndUs.has_value() &&
-            pktUs >= *shortestEndUs) {
+      const int64_t pktUs =
+          pktTs != AV_NOPTS_VALUE
+              ? av_rescale_q(pktTs, original->time_base, AV_TIME_BASE_Q)
+              : videoLastTimeUs;
+      const int64_t pktDtsUs =
+          pktDts != AV_NOPTS_VALUE
+              ? av_rescale_q(pktDts, original->time_base, AV_TIME_BASE_Q)
+              : pktUs;
+      const int64_t pktEndUs =
+          pktTs != AV_NOPTS_VALUE
+              ? av_rescale_q(checkedAddI64(pktTs, pktDur), original->time_base,
+                             AV_TIME_BASE_Q)
+              : pktUs;
+      if (spec.shortest && shortestEndUs.has_value() &&
+          pktTs != AV_NOPTS_VALUE && pktUs >= *shortestEndUs - 1) {
+        Packet saved = newPacket();
+        av_packet_move_ref(saved.get(), video.packet.get());
+        deferredVideo.push_back(std::move(saved));
+        const bool pastDts =
+            pktDts == AV_NOPTS_VALUE || pktDtsUs >= *shortestEndUs - 1;
+        if ((pastDts && deferredVideo.size() >= maxReorder) ||
+            deferredVideo.size() >= maxReorder * 2) {
+          deferredVideo.clear();
           videoDone = true;
-          continue;
+          return;
         }
-        pictureTime = double(pktUs) / AV_TIME_BASE;
-        if (pktEndUs > videoMaxEndUs)
-          videoMaxEndUs = pktEndUs;
+        continue;
       }
-      av_packet_rescale_ts(video.packet.get(), original->time_base,
+      if (!deferredVideo.empty()) {
+        throw std::runtime_error(
+            "native media stream-copy boundary requires out-of-window "
+            "reference frame; re-encode required");
+      }
+      pendingVideo = newPacket();
+      av_packet_move_ref(pendingVideo.get(), video.packet.get());
+      pendingVideoTimeUs = pktUs;
+      pendingVideoDtsUs = pktDtsUs;
+      pendingVideoEndUs = pktEndUs;
+      hasPendingVideo = true;
+      return;
+    }
+  };
+
+  auto trimOrDropPendingAudio = [&]() -> bool {
+    if (!pendingAudio || !spec.shortest || !shortestEndUs.has_value())
+      return false;
+    const int64_t endSample = av_rescale_q(*shortestEndUs, AV_TIME_BASE_Q,
+                                           output.codec->time_base);
+    if (pendingAudioSamplePts >= endSample) {
+      pendingAudio.reset();
+      audioDone = true;
+      output.send(nullptr);
+      return true;
+    }
+    const int trimmed = int(std::min<int64_t>(
+        pendingAudio->nb_samples, endSample - pendingAudioSamplePts));
+    if (trimmed <= 0) {
+      pendingAudio.reset();
+      audioDone = true;
+      output.send(nullptr);
+      return true;
+    }
+    pendingAudio->nb_samples = trimmed;
+    pendingAudioEndUs = av_rescale_q(pendingAudioSamplePts + trimmed,
+                                     output.codec->time_base, AV_TIME_BASE_Q);
+    return false;
+  };
+
+  auto fillAudio = [&]() {
+    if (audioDone || pendingAudio)
+      return;
+    checkFrameQuota();
+    auto f = audio.next();
+    if (!f) {
+      audioDone = true;
+      tightenShortest(audioHasEmitted ? audioMaxEndUs : 0);
+      output.send(nullptr);
+      return;
+    }
+    int64_t samplePts =
+        f->pts != AV_NOPTS_VALUE
+            ? av_rescale_q(f->pts, f->time_base, output.codec->time_base)
+            : nextAudioPts;
+    if (hasAudioPts && samplePts < nextAudioPts)
+      samplePts = nextAudioPts;
+    pendingAudio = std::move(f);
+    pendingAudioSamplePts = samplePts;
+    pendingAudioStartUs =
+        av_rescale_q(samplePts, output.codec->time_base, AV_TIME_BASE_Q);
+    pendingAudioEndUs = av_rescale_q(samplePts + pendingAudio->nb_samples,
+                                     output.codec->time_base, AV_TIME_BASE_Q);
+    (void)trimOrDropPendingAudio();
+  };
+
+  while (!videoDone || !audioDone || hasPendingVideo || pendingAudio) {
+    stop.check();
+    fillVideo();
+    fillAudio();
+
+    bool recheck = false;
+    if (hasPendingVideo && spec.shortest && shortestEndUs.has_value() &&
+        pendingVideoTimeUs >= *shortestEndUs - 1) {
+      deferredVideo.push_back(std::move(pendingVideo));
+      hasPendingVideo = false;
+      const bool pastDts = pendingVideoDtsUs >= *shortestEndUs - 1;
+      if ((pastDts && deferredVideo.size() >= maxReorder) ||
+          deferredVideo.size() >= maxReorder * 2) {
+        deferredVideo.clear();
+        videoDone = true;
+      }
+      recheck = true;
+    }
+    if (trimOrDropPendingAudio())
+      recheck = true;
+    if (recheck)
+      continue;
+
+    if (!hasPendingVideo && !pendingAudio)
+      break;
+
+    if (hasPendingVideo &&
+        (!pendingAudio || pendingVideoTimeUs <= pendingAudioStartUs)) {
+      Packet toWrite = std::move(pendingVideo);
+      hasPendingVideo = false;
+      videoLastTimeUs = pendingVideoTimeUs;
+      if (!videoHasEmitted || pendingVideoEndUs > videoMaxEndUs)
+        videoMaxEndUs = pendingVideoEndUs;
+      videoHasEmitted = true;
+      av_packet_rescale_ts(toWrite.get(), original->time_base,
                            picture->time_base);
-      video.packet->stream_index = picture->index;
-      video.packet->pos = -1;
-      check(av_interleaved_write_frame(output.format.get(),
-                                       video.packet.get()));
+      toWrite->stream_index = picture->index;
+      toWrite->pos = -1;
+      check(av_interleaved_write_frame(output.format.get(), toWrite.get()));
       if (avio_tell(output.format->pb) > int64_t(maxBytes))
         throw std::runtime_error("native media output byte quota exceeded");
     } else {
-      auto f = audio.next();
-      if (!f) {
-        audioDone = true;
-        tightenShortest(audioMaxEndUs);
-        output.send(nullptr);
-        continue;
-      }
-      int64_t samplePts =
-          f->pts != AV_NOPTS_VALUE
-              ? av_rescale_q(f->pts, f->time_base, output.codec->time_base)
-              : nextAudioPts;
-      if (hasAudioPts && samplePts < nextAudioPts)
-        samplePts = nextAudioPts;
-      f->pts = samplePts;
-      if (spec.shortest && shortestEndUs.has_value()) {
-        // Cut in whole samples against the selected video stream's actual end
-        // rather than container duration (ASTRA-R2-GR-7).
-        const int64_t endSample = av_rescale_q(
-            *shortestEndUs, AV_TIME_BASE_Q, output.codec->time_base);
-        if (f->pts >= endSample) {
-          audioDone = true;
-          output.send(nullptr);
-          continue;
-        }
-        f->nb_samples =
-            int(std::min<int64_t>(f->nb_samples, endSample - f->pts));
-        if (f->nb_samples <= 0) {
-          audioDone = true;
-          output.send(nullptr);
-          continue;
-        }
-      }
+      Frame toSend = std::move(pendingAudio);
+      toSend->pts = pendingAudioSamplePts;
       hasAudioPts = true;
-      nextAudioPts = f->pts + f->nb_samples;
-      const int64_t frameStartUs =
-          av_rescale_q(f->pts, output.codec->time_base, AV_TIME_BASE_Q);
-      const int64_t frameEndUs =
-          av_rescale_q(nextAudioPts, output.codec->time_base, AV_TIME_BASE_Q);
-      audioTime = double(frameStartUs) / AV_TIME_BASE;
-      if (frameEndUs > audioMaxEndUs)
-        audioMaxEndUs = frameEndUs;
-      output.send(f.get());
+      nextAudioPts = pendingAudioSamplePts + toSend->nb_samples;
+      if (!audioHasEmitted || pendingAudioEndUs > audioMaxEndUs)
+        audioMaxEndUs = pendingAudioEndUs;
+      audioHasEmitted = true;
+      output.send(toSend.get());
     }
   }
   check(av_write_trailer(output.format.get()));
@@ -1727,6 +1998,7 @@ struct AudioEncodeSpec {
   int64_t bitrate = 0;
   bool allowUncompressedPcm = false;
   size_t maxOutputBytes = 0;
+  std::vector<std::string> forbiddenOutputPaths;
   FilterSpec filter;
 };
 const AVCodec *resolveAudioCodec(const Limits &limits,
@@ -1794,6 +2066,11 @@ void encodeAudio(const Limits &limits, MediaStop stop,
                  const AudioEncodeSpec &spec) {
   for (const auto &inSpec : spec.filter.inputs) {
     if (sameMediaFileIdentity(inSpec.path, spec.outPath))
+      throw std::runtime_error(
+          "native media encodeAudio output cannot alias an input");
+  }
+  for (const auto &origPath : spec.forbiddenOutputPaths) {
+    if (sameMediaFileIdentity(origPath, spec.outPath))
       throw std::runtime_error(
           "native media encodeAudio output cannot alias an input");
   }
@@ -1883,6 +2160,7 @@ void encodeAudio(const Limits &limits, MediaStop stop,
 struct StreamCopyInputSpec {
   std::string filePath;
   bool audio = false;
+  int streamIndex = -1;
   double seekSec = 0.0;
   double toSec = -1.0; // < 0 means unset (read to EOF)
   std::optional<double> originSec;
@@ -1896,7 +2174,54 @@ struct StreamCopySpec {
   std::vector<std::pair<std::string, std::string>> muxerOptions;
   bool shortest = false;
   size_t maxOutputBytes = 0;
+  std::vector<std::string> forbiddenOutputPaths;
 };
+
+// Resolves the keyframe-aligned copy start time (seconds relative to the
+// container's shared origin) for a video stream so direct copy, B-frame
+// re-encode fallback, and companion audio filters share one timeline
+// (ASTRA-R3-GR-7).
+std::optional<double> resolveCopyStartSec(const Limits &limits, MediaStop stop,
+                                          const std::string &filePath,
+                                          double seekSec, int streamIndex) {
+  if (!(seekSec > 0.0))
+    return 0.0;
+  Input in;
+  in.open(limits, stop, filePath, false, 0, false, streamIndex);
+  if (in.stream < 0)
+    throw std::runtime_error("native media input has no video stream");
+  AVStream *src = in.format->streams[in.stream];
+  const int64_t fileOriginUs = sharedFileOriginUs(in.format.get());
+  const int64_t targetUs =
+      checkedAddI64(fileOriginUs, secondsToPts(seekSec, AV_TIME_BASE_Q));
+  const int64_t targetPts =
+      av_rescale_q(targetUs, AV_TIME_BASE_Q, src->time_base);
+  check(av_seek_frame(in.format.get(), in.stream, targetPts,
+                      AVSEEK_FLAG_BACKWARD));
+  Packet pkt = newPacket();
+  for (;;) {
+    stop.check();
+    const int r = av_read_frame(in.format.get(), pkt.get());
+    if (r == AVERROR_EOF)
+      return std::nullopt;
+    check(r);
+    if (pkt->stream_index != in.stream ||
+        (static_cast<unsigned int>(pkt->flags) &
+         static_cast<unsigned int>(AV_PKT_FLAG_KEY)) == 0U) {
+      av_packet_unref(pkt.get());
+      continue;
+    }
+    const int64_t keyTs = pkt->pts != AV_NOPTS_VALUE ? pkt->pts : pkt->dts;
+    av_packet_unref(pkt.get());
+    if (keyTs == AV_NOPTS_VALUE)
+      return 0.0;
+    const int64_t windowStartUs =
+        av_rescale_q(keyTs, src->time_base, AV_TIME_BASE_Q);
+    return std::max(
+        0.0, double(checkedSubI64(windowStartUs, fileOriginUs)) / AV_TIME_BASE);
+  }
+}
+
 void muxStreamCopy(const Limits &limits, MediaStop stop,
                    const StreamCopySpec &spec) {
   for (const auto &item : spec.inputs) {
@@ -1906,6 +2231,12 @@ void muxStreamCopy(const Limits &limits, MediaStop stop,
           "RangeError: native media toSec must be greater than seekSec");
     }
     if (sameMediaFileIdentity(item.filePath, spec.outPath)) {
+      throw std::runtime_error(
+          "native media muxStreamCopy output cannot alias an input");
+    }
+  }
+  for (const auto &origPath : spec.forbiddenOutputPaths) {
+    if (sameMediaFileIdentity(origPath, spec.outPath)) {
       throw std::runtime_error(
           "native media muxStreamCopy output cannot alias an input");
     }
@@ -1926,6 +2257,7 @@ void muxStreamCopy(const Limits &limits, MediaStop stop,
     std::deque<Packet> deferred;
     size_t maxReorder = 16;
     bool done = false;
+    bool hasReady = false;
     bool audio = false;
     bool hasWindow = false;
     bool hasEndPts = false;
@@ -1933,8 +2265,8 @@ void muxStreamCopy(const Limits &limits, MediaStop stop,
     double seekSec = 0.0;
     double toSec = -1.0;
     double actualStartSec = 0.0;
-    // Shared output-timeline cursor in seconds (NEVER subtracting a private
-    // per-stream firstDts, ASTRA-R2-GR-5).
+    // Shared output-timeline cursor in seconds for the uncommitted ready packet
+    // (separated from decoder reorder lookahead, ASTRA-R2-GR-5, ASTRA-R3-GR-5).
     double curTime = 0.0;
     int64_t fileOriginUs = 0;
     int64_t originPts = 0;
@@ -1962,8 +2294,8 @@ void muxStreamCopy(const Limits &limits, MediaStop stop,
   for (const auto &item : spec.inputs) {
     stop.check();
     auto in = std::make_unique<Input>();
-    in->open(limits, stop, item.filePath, item.audio, 0, false, -1,
-             item.originSec);
+    in->open(limits, stop, item.filePath, item.audio, 0, false,
+             item.streamIndex, item.originSec);
     if (in->stream < 0)
       throw std::runtime_error(
           std::string("native media muxStreamCopy input has no ") +
@@ -2158,9 +2490,9 @@ void muxStreamCopy(const Limits &limits, MediaStop stop,
   check(avformat_write_header(out.get(), &muxerOpts));
 
   // Shared earliest stream end (in output-timeline microseconds) when
-  // `spec.shortest` applies. Rather than executing a global `break` on the
-  // first stream to finish, we tighten `shortestLimitUs` and let every other
-  // stream drain cleanly through that boundary (ASTRA-R2-GR-5).
+  // `spec.shortest` applies. Establish any known finite `toSec` cutoffs BEFORE
+  // reading packets so decoder lookahead can never let companion tracks advance
+  // past a known video cutoff (ASTRA-R2-GR-5, ASTRA-R3-GR-5).
   std::optional<int64_t> shortestLimitUs;
   auto tightenShortest = [&](int64_t endOutUs) {
     if (!spec.shortest)
@@ -2169,6 +2501,19 @@ void muxStreamCopy(const Limits &limits, MediaStop stop,
     if (!shortestLimitUs.has_value() || clamped < *shortestLimitUs)
       shortestLimitUs = clamped;
   };
+  if (spec.shortest) {
+    for (const auto &st : streams) {
+      if (st.done) {
+        tightenShortest(0);
+      } else if (st.hasEndPts) {
+        AVStream *src = st.input->format->streams[st.input->stream];
+        const int64_t cutoffOutUs = av_rescale_q(
+            checkedSubI64(st.endPts, st.originPts), src->time_base,
+            AV_TIME_BASE_Q);
+        tightenShortest(cutoffOutUs);
+      }
+    }
+  }
 
   auto effectiveEndPtsFor = [&](const StreamState &st) -> std::optional<int64_t> {
     AVStream *src = st.input->format->streams[st.input->stream];
@@ -2188,14 +2533,7 @@ void muxStreamCopy(const Limits &limits, MediaStop stop,
   auto emitPacket = [&](StreamState &st, AVPacket *pkt) {
     AVStream *src = st.input->format->streams[st.input->stream];
     const int64_t origPts = pkt->pts != AV_NOPTS_VALUE ? pkt->pts : pkt->dts;
-    const int64_t origDts = pkt->dts != AV_NOPTS_VALUE ? pkt->dts : pkt->pts;
     const int64_t pktDur = pkt->duration > 0 ? pkt->duration : st.defaultDur;
-    if (origDts != AV_NOPTS_VALUE) {
-      const int64_t relDts = checkedSubI64(origDts, st.originPts);
-      const double dtsSec = double(relDts) * av_q2d(src->time_base);
-      if (std::isfinite(dtsSec) && dtsSec > st.curTime)
-        st.curTime = dtsSec;
-    }
     if (origPts != AV_NOPTS_VALUE) {
       const int64_t relEnd =
           checkedAddI64(checkedSubI64(origPts, st.originPts), pktDur);
@@ -2238,106 +2576,131 @@ void muxStreamCopy(const Limits &limits, MediaStop stop,
   };
 
   size_t packets = 0;
+  // Populates `st.pending` with the next uncommitted in-window packet, running
+  // any video reorder lookahead completely locally without advancing `st.curTime`
+  // past the committed presentation timeline (ASTRA-R3-GR-5).
+  auto fillReady = [&](StreamState &st) {
+    AVStream *src = st.input->format->streams[st.input->stream];
+    while (!st.done && !st.hasReady) {
+      stop.check();
+      if (++packets > limits.maxFrames * 4)
+        throw std::runtime_error("native media mux packet quota exceeded");
+      Packet ownedPending;
+      AVPacket *pkt = nullptr;
+      if (st.pending) {
+        ownedPending = std::move(st.pending);
+        pkt = ownedPending.get();
+      } else {
+        const int r =
+            av_read_frame(st.input->format.get(), st.input->packet.get());
+        if (r == AVERROR_EOF) {
+          st.deferred.clear();
+          st.done = true;
+          tightenShortest(st.hasEmitted ? st.maxEndOutUs : 0);
+          return;
+        }
+        check(r);
+        pkt = st.input->packet.get();
+      }
+      PacketUnref unref(pkt);
+      if (pkt->stream_index != st.input->stream)
+        continue;
+
+      const int64_t pktPts = pkt->pts != AV_NOPTS_VALUE ? pkt->pts : pkt->dts;
+      if (st.hasWindow) {
+        if (st.audio && st.basePts != AV_NOPTS_VALUE &&
+            pktPts != AV_NOPTS_VALUE &&
+            pktPts < checkedSubI64(st.basePts, st.epsPts)) {
+          continue;
+        }
+        if (!st.audio && st.basePts != AV_NOPTS_VALUE &&
+            pkt->pts != AV_NOPTS_VALUE &&
+            pkt->pts < checkedSubI64(st.basePts, st.epsPts)) {
+          continue;
+        }
+      }
+
+      const std::optional<int64_t> effEndPts = effectiveEndPtsFor(st);
+      if (effEndPts.has_value() && pktPts != AV_NOPTS_VALUE &&
+          pktPts >= checkedSubI64(*effEndPts, st.epsPts)) {
+        const int64_t cutoffOutUs = av_rescale_q(
+            checkedSubI64(*effEndPts, st.originPts), src->time_base,
+            AV_TIME_BASE_Q);
+        tightenShortest(cutoffOutUs);
+        if (st.audio) {
+          st.done = true;
+          return;
+        }
+        Packet saved = newPacket();
+        av_packet_move_ref(saved.get(), pkt);
+        const int64_t rawDts =
+            saved->dts != AV_NOPTS_VALUE ? saved->dts : saved->pts;
+        st.deferred.push_back(std::move(saved));
+        const bool pastDts =
+            rawDts == AV_NOPTS_VALUE || rawDts >= *effEndPts;
+        if ((pastDts && st.deferred.size() >= st.maxReorder) ||
+            st.deferred.size() >= st.maxReorder * 2) {
+          st.deferred.clear();
+          st.done = true;
+          return;
+        }
+        continue;
+      }
+
+      if (!st.audio && !st.deferred.empty()) {
+        throw std::runtime_error(
+            "native media stream-copy boundary requires out-of-window "
+            "reference frame; re-encode required");
+      }
+
+      if (pktPts != AV_NOPTS_VALUE) {
+        const double ptsSec =
+            double(checkedSubI64(pktPts, st.originPts)) * av_q2d(src->time_base);
+        if (std::isfinite(ptsSec))
+          st.curTime = ptsSec;
+      }
+      st.pending = newPacket();
+      av_packet_move_ref(st.pending.get(), pkt);
+      st.hasReady = true;
+      return;
+    }
+  };
+
   for (;;) {
     stop.check();
+    for (auto &st : streams) {
+      if (!st.done && !st.hasReady)
+        fillReady(st);
+    }
+    bool recheck = false;
+    for (auto &st : streams) {
+      if (!st.done && st.hasReady) {
+        const std::optional<int64_t> effEndPts = effectiveEndPtsFor(st);
+        const int64_t pktPts =
+            st.pending->pts != AV_NOPTS_VALUE ? st.pending->pts : st.pending->dts;
+        if (effEndPts.has_value() && pktPts != AV_NOPTS_VALUE &&
+            pktPts >= checkedSubI64(*effEndPts, st.epsPts)) {
+          st.hasReady = false;
+          recheck = true;
+        }
+      }
+    }
+    if (recheck)
+      continue;
+
     size_t best = SIZE_MAX;
     for (size_t i = 0; i < streams.size(); ++i) {
-      if (streams[i].done)
+      if (streams[i].done || !streams[i].hasReady)
         continue;
       if (best == SIZE_MAX || streams[i].curTime < streams[best].curTime)
         best = i;
     }
     if (best == SIZE_MAX)
       break;
-    if (++packets > limits.maxFrames * 4)
-      throw std::runtime_error("native media mux packet quota exceeded");
     auto &st = streams[best];
-    AVStream *src = st.input->format->streams[st.input->stream];
-    Packet ownedPending;
-    AVPacket *pkt = nullptr;
-    if (st.pending) {
-      ownedPending = std::move(st.pending);
-      pkt = ownedPending.get();
-    } else {
-      const int r = av_read_frame(st.input->format.get(), st.input->packet.get());
-      if (r == AVERROR_EOF) {
-        st.deferred.clear();
-        st.done = true;
-        tightenShortest(st.hasEmitted ? st.maxEndOutUs : 0);
-        continue;
-      }
-      check(r);
-      pkt = st.input->packet.get();
-    }
-    PacketUnref unref(pkt);
-
-    if (pkt->stream_index != st.input->stream)
-      continue;
-
-    const int64_t pktPts = pkt->pts != AV_NOPTS_VALUE ? pkt->pts : pkt->dts;
-    if (st.hasWindow) {
-      if (st.audio && st.basePts != AV_NOPTS_VALUE &&
-          pktPts != AV_NOPTS_VALUE &&
-          pktPts < checkedSubI64(st.basePts, st.epsPts)) {
-        continue;
-      }
-      if (!st.audio && st.basePts != AV_NOPTS_VALUE &&
-          pkt->pts != AV_NOPTS_VALUE &&
-          pkt->pts < checkedSubI64(st.basePts, st.epsPts)) {
-        continue;
-      }
-    }
-
-    const std::optional<int64_t> effEndPts = effectiveEndPtsFor(st);
-    if (effEndPts.has_value() && pktPts != AV_NOPTS_VALUE &&
-        pktPts >= checkedSubI64(*effEndPts, st.epsPts)) {
-      const int64_t cutoffOutUs = av_rescale_q(
-          checkedSubI64(*effEndPts, st.originPts), src->time_base,
-          AV_TIME_BASE_Q);
-      if (st.audio) {
-        st.done = true;
-        tightenShortest(cutoffOutUs);
-        continue;
-      }
-      // Video packets arrive in decode (DTS) order, so a future reference
-      // frame with PTS >= effEndPts can precede in-window B-frames. Buffer it;
-      // if a later in-window B-frame actually needs it, reject the unrepresentable
-      // stream-copy boundary rather than emitting a visible frame beyond cutoff
-      // (ASTRA-R2-GR-6). If no in-window B-frame follows within the reorder
-      // window, discard the deferred reference cleanly and finish the stream.
-      Packet saved = newPacket();
-      av_packet_move_ref(saved.get(), pkt);
-      const int64_t rawDts =
-          saved->dts != AV_NOPTS_VALUE ? saved->dts : saved->pts;
-      if (rawDts != AV_NOPTS_VALUE) {
-        const double dtsSec =
-            double(checkedSubI64(rawDts, st.originPts)) * av_q2d(src->time_base);
-        if (std::isfinite(dtsSec) && dtsSec > st.curTime)
-          st.curTime = dtsSec;
-      }
-      st.deferred.push_back(std::move(saved));
-      const bool pastDts =
-          rawDts == AV_NOPTS_VALUE || rawDts >= *effEndPts;
-      if ((pastDts && st.deferred.size() >= st.maxReorder) ||
-          st.deferred.size() >= st.maxReorder * 2) {
-        st.deferred.clear();
-        st.done = true;
-        tightenShortest(cutoffOutUs);
-      }
-      continue;
-    }
-
-    if (!st.audio && !st.deferred.empty()) {
-      // An in-window B-frame arrived after an out-of-window reference packet
-      // (`pts >= effEndPts`). Standard containers written via libavformat
-      // cannot hide that reference from presentation, so reject this exact
-      // stream-copy boundary cleanly (ASTRA-R2-GR-6).
-      throw std::runtime_error(
-          "native media stream-copy boundary requires out-of-window reference "
-          "frame; re-encode required");
-    }
-
-    emitPacket(st, pkt);
+    Packet toEmit = std::move(st.pending);
+    st.hasReady = false;
+    emitPacket(st, toEmit.get());
   }
   check(av_write_trailer(out.get()));
   if (avio_tell(out->pb) > int64_t(maxBytes))
@@ -2736,8 +3099,10 @@ struct PipelineSpec {
   std::string outPath;
   std::string formatHint;
   size_t maxOutputBytes = 0;
+  std::vector<std::string> forbiddenOutputPaths;
 };
-// Thread affinity: created on the CPU lane, delivered to and destroyed on the worker.
+// Thread affinity: none. Created on the CPU lane, delivered to and destroyed
+// on the worker, or destroyed where a closed mailbox drops it (ASTRA-R3-GR-20).
 struct PipelineResult final : JobPayload {
   size_t frames = 0;
   int width = 0;
@@ -2748,6 +3113,11 @@ std::unique_ptr<PipelineResult> runPipeline(const Limits &limits,
                                             const PipelineSpec &spec) {
   for (const auto &inSpec : spec.filter.inputs) {
     if (sameMediaFileIdentity(inSpec.path, spec.outPath))
+      throw std::runtime_error(
+          "native media runPipeline output cannot alias an input");
+  }
+  for (const auto &origPath : spec.forbiddenOutputPaths) {
+    if (sameMediaFileIdentity(origPath, spec.outPath))
       throw std::runtime_error(
           "native media runPipeline output cannot alias an input");
   }
@@ -3029,11 +3399,12 @@ std::unique_ptr<PipelineResult> runPipeline(const Limits &limits,
     throw std::runtime_error("native media output byte quota exceeded");
   stop.check();
   check(avio_closep(&output.format->pb));
-  staged->publish(stop);
+  // Allocate result BEFORE publication so OOM cannot fail after replacing target (ASTRA-R3-GR-17).
   auto result = std::make_unique<PipelineResult>();
   result->frames = frameCount;
   result->width = outWidth;
   result->height = outHeight;
+  staged->publish(stop);
   return result;
 }
 // Backing cursor for in-memory AVIOContext demuxing (probe / packetTimes on
@@ -3255,14 +3626,22 @@ struct JsonText final : JobPayload {
   std::string text;
 };
 // packetTimes' result: null when the file has no video stream.
-// Thread affinity: created on the CPU lane, read and destroyed on the worker.
+// Thread affinity: none. Created on the CPU lane, read and destroyed on the
+// worker, or destroyed where a closed mailbox drops it (ASTRA-R3-GR-20).
 struct PacketTimes final : JobPayload {
   bool none = false;
   std::vector<double> times;
 };
+// resolveCopyStart's result: keyframe-aligned copy start time in seconds.
+// Thread affinity: none. Created on the CPU lane, read and destroyed on the
+// worker, or destroyed where a closed mailbox drops it (ASTRA-R3-GR-20).
+struct CopyStartResult final : JobPayload {
+  std::optional<double> startSec;
+};
 // One decoded frame copied out of libav on the lane: the payload never holds
 // an AVFrame (native/AGENTS.md rule 5).
-// Thread affinity: created on the CPU lane, read and destroyed on the worker.
+// Thread affinity: none. Created on the CPU lane, read and destroyed on the
+// worker, or destroyed where a closed mailbox drops it (ASTRA-R3-GR-20).
 struct DecodedFrame final : JobPayload {
   bool end = false;
   bool video = false;
@@ -3724,7 +4103,75 @@ void installMedia(js::Engine &e, const js::Value &object,
     s->jobCancels.erase(token);
     return en.undefined();
   });
-  bind("muxAudio", [s](auto &en, const auto &a) {
+  bind("sameFile", [s](auto &en, const auto &a) {
+    s->poll();
+    const std::string resolvedA = s->path(en.toString(a.at(0)), false);
+    const std::string resolvedB = s->path(en.toString(a.at(1)), true);
+    return en.boolean(sameMediaFileIdentity(resolvedA, resolvedB));
+  });
+  bind("resolveCopyStart", [s](auto &en, const auto &a) {
+    s->poll();
+    AsyncRun &run = s->run();
+    Reservation reservation = run.reserve();
+    std::string resolved = s->path(pathArgument(en, a.at(0), reservation));
+    const double seekSec = en.toNumber(a.at(1));
+    if (!std::isfinite(seekSec) || seekSec < 0.0 || seekSec > kMaxSeekSec)
+      throw std::runtime_error("RangeError: native media seekSec out of range");
+    int streamIndex = 0;
+    if (a.size() > 2 && !en.isUndefined(a[2]) && !en.isNull(a[2])) {
+      streamIndex = intArg(en, a[2]);
+      if (streamIndex < -1)
+        throw std::runtime_error(
+            "RangeError: native media streamIndex out of range");
+    }
+    std::stop_token extraStop =
+        a.size() > 3 ? s->cancelTokenFromJs(en, a[3]) : std::stop_token{};
+    std::vector<ResourceLease> leases;
+    s->staging->lease(resolved, leases);
+    const size_t resolvedBytes = resolved.size();
+    return run.submit(
+        run.executor(),
+        makeMediaJob(
+            "resolveCopyStart", s->hooks(),
+            JobCost{resolvedBytes, sizeof(double), 0}, std::move(leases),
+            [limits = s->limits, resolved = std::move(resolved), seekSec,
+             streamIndex](MediaStop stop) {
+              auto res = std::make_unique<CopyStartResult>();
+              res->startSec = resolveCopyStartSec(*limits, stop, resolved,
+                                                  seekSec, streamIndex);
+              return JobOutcome::value(std::move(res));
+            },
+            std::move(extraStop)),
+        [](ResultConversion &c) {
+          auto *r = static_cast<CopyStartResult *>(c.payload());
+          return r->startSec.has_value() ? c.engine().number(*r->startSec)
+                                         : c.engine().null();
+        },
+        true, std::move(reservation));
+  });
+  auto parseForbiddenFromJson = [s](const Json &opts,
+                                    const std::string &outPath,
+                                    const char *op) {
+    std::vector<std::string> out;
+    if (!opts.contains("sourceInputPaths") ||
+        opts["sourceInputPaths"].is_null())
+      return out;
+    const auto &arr = opts["sourceInputPaths"];
+    if (!arr.is_array())
+      throw std::runtime_error(
+          "native media sourceInputPaths must be an array");
+    for (const auto &entry : arr) {
+      if (!entry.is_string())
+        continue;
+      const std::string resolved = s->path(entry.get<std::string>());
+      if (sameMediaFileIdentity(resolved, outPath))
+        throw std::runtime_error(std::string("native media ") + op +
+                                 " output cannot alias an input");
+      out.push_back(resolved);
+    }
+    return out;
+  };
+  bind("muxAudio", [s, parseForbiddenFromJson](auto &en, const auto &a) {
     s->poll();
     AsyncRun &run = s->run();
     Reservation reservation = run.reserve();
@@ -3740,6 +4187,8 @@ void installMedia(js::Engine &e, const js::Value &object,
     if (sameMediaFileIdentity(spec.videoPath, spec.outPath))
       throw std::runtime_error(
           "native media muxAudio output cannot alias an input");
+    spec.forbiddenOutputPaths =
+        parseForbiddenFromJson(opts, spec.outPath, "muxAudio");
     spec.codec = opts.value("codec", "aac");
     if (opts.contains("format") && opts["format"].is_string()) {
       spec.formatHint = normalizeFormatHint(opts["format"].get<std::string>());
@@ -3749,6 +4198,19 @@ void installMedia(js::Engine &e, const js::Value &object,
     const AVCodec *codec = s->limits->encoder(spec.codec);
     spec.sampleFmt = pickAudioSampleFormat(codec);
     spec.sampleRate = opts.value("sampleRate", 48000);
+    if (spec.sampleRate <= 0 || spec.sampleRate > 384000)
+      throw std::runtime_error("native media invalid sampleRate");
+    spec.channels = opts.value("channels", 2);
+    if (spec.channels < 1 || spec.channels > 8)
+      throw std::runtime_error("native media invalid channel count");
+    if (opts.contains("videoStreamIndex") &&
+        !opts["videoStreamIndex"].is_null()) {
+      const int idx = opts["videoStreamIndex"].get<int>();
+      if (idx < -1)
+        throw std::runtime_error(
+            "RangeError: native media videoStreamIndex out of range");
+      spec.videoStreamIndex = idx;
+    }
     spec.shortest = opts.value("shortest", true);
     if (opts.contains("videoOriginSec") && !opts["videoOriginSec"].is_null()) {
       const double rawOrigin = opts["videoOriginSec"].get<double>();
@@ -3761,10 +4223,12 @@ void installMedia(js::Engine &e, const js::Value &object,
     auto filter = opts.at("filter");
     std::string label = filter.value("output", "out");
     std::string graph = filter.at("graph");
-    graph += ";[" + label + "]aformat=sample_fmts=" +
+    graph += ";[" + label + "]aresample=" + std::to_string(spec.sampleRate) +
+             ",aformat=sample_fmts=" +
              std::string(av_get_sample_fmt_name(spec.sampleFmt)) +
              ":sample_rates=" + std::to_string(spec.sampleRate) +
-             ":channel_layouts=stereo[native_audio]";
+             ":channel_layouts=" + channelLayoutName(spec.channels) +
+             "[native_audio]";
     filter["graph"] = graph;
     filter["output"] = "native_audio";
     spec.filter = s->filter(filter, leases);
@@ -3785,7 +4249,7 @@ void installMedia(js::Engine &e, const js::Value &object,
                      std::move(extraStop)),
         nullptr, true, std::move(reservation));
   });
-  bind("encodeAudio", [s](auto &en, const auto &a) {
+  bind("encodeAudio", [s, parseForbiddenFromJson](auto &en, const auto &a) {
     s->poll();
     AsyncRun &run = s->run();
     Reservation reservation = run.reserve();
@@ -3796,6 +4260,8 @@ void installMedia(js::Engine &e, const js::Value &object,
     AudioEncodeSpec spec;
     spec.outPath = s->path(opts.at("outPath").get<std::string>(), true);
     s->staging->lease(spec.outPath, leases);
+    spec.forbiddenOutputPaths =
+        parseForbiddenFromJson(opts, spec.outPath, "encodeAudio");
     spec.sampleRate = opts.value("sampleRate", 48000);
     if (spec.sampleRate <= 0 || spec.sampleRate > 384000)
       throw std::runtime_error("native media invalid sampleRate");
@@ -3844,7 +4310,7 @@ void installMedia(js::Engine &e, const js::Value &object,
                      std::move(extraStop)),
         nullptr, true, std::move(reservation));
   });
-  bind("muxStreamCopy", [s](auto &en, const auto &a) {
+  bind("muxStreamCopy", [s, parseForbiddenFromJson](auto &en, const auto &a) {
     s->poll();
     AsyncRun &run = s->run();
     Reservation reservation = run.reserve();
@@ -3855,6 +4321,8 @@ void installMedia(js::Engine &e, const js::Value &object,
     StreamCopySpec spec;
     spec.outPath = s->path(opts.at("outPath").get<std::string>(), true);
     s->staging->lease(spec.outPath, leases);
+    spec.forbiddenOutputPaths =
+        parseForbiddenFromJson(opts, spec.outPath, "muxStreamCopy");
     spec.shortest = opts.value("shortest", false);
     if (opts.contains("format") && opts["format"].is_string() &&
         !opts["format"].get<std::string>().empty()) {
@@ -3880,6 +4348,13 @@ void installMedia(js::Engine &e, const js::Value &object,
         StreamCopyInputSpec input;
         input.filePath = s->path(item.at("filePath").get<std::string>());
         input.audio = kind == "audio";
+        if (item.contains("streamIndex") && !item["streamIndex"].is_null()) {
+          const int idx = item["streamIndex"].get<int>();
+          if (idx < -1)
+            throw std::runtime_error(
+                "RangeError: native media streamIndex out of range");
+          input.streamIndex = idx;
+        }
         input.seekSec = item.value("seekSec", 0.0);
         if (!std::isfinite(input.seekSec) || input.seekSec > kMaxSeekSec)
           throw std::runtime_error("RangeError: native media seekSec out of range");
@@ -4080,6 +4555,26 @@ void installMedia(js::Engine &e, const js::Value &object,
       if (sameMediaFileIdentity(inSpec.path, spec.outPath))
         throw std::runtime_error(
             "native media runPipeline output cannot alias an input");
+    }
+    js::Value srcInputsVal = en.get(object, "sourceInputPaths");
+    if (!en.isUndefined(srcInputsVal) && !en.isNull(srcInputsVal) &&
+        en.isObject(srcInputsVal)) {
+      const double rawLen = en.toNumber(en.get(srcInputsVal, "length"));
+      const size_t count =
+          (std::isfinite(rawLen) && rawLen > 0.0)
+              ? std::min<size_t>(static_cast<size_t>(rawLen), 64)
+              : 0;
+      for (size_t i = 0; i < count; ++i) {
+        js::Value item = en.get(srcInputsVal, std::to_string(i));
+        if (!en.isString(item))
+          continue;
+        const std::string resolved =
+            s->path(snapshotString(en, item, "Media input", reservation));
+        if (sameMediaFileIdentity(resolved, spec.outPath))
+          throw std::runtime_error(
+              "native media runPipeline output cannot alias an input");
+        spec.forbiddenOutputPaths.push_back(resolved);
+      }
     }
     uint64_t encBytes = spec.encoder.bytes();
     for (const auto &fb : spec.fallbackEncoders)
@@ -4560,6 +5055,7 @@ void installMedia(js::Engine &e, const js::Value &object,
     auto body = std::make_unique<EncoderBody>(s->limits, std::move(reservation));
     body->encoder.limits = body->limits.get();
     body->encoder.stop = MediaStop(body->bridge, body->limits->hooks);
+    body->encoder.maxOutputBytes = maxOutputBytesField(en, object, *s->limits);
     body->encoder.spec = std::move(spec);
     body->encoder.fallbackSpecs = std::move(fallbacks);
     body->encoder.path = path;

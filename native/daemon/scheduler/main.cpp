@@ -11,14 +11,19 @@
 #include <atomic>
 #include <charconv>
 #include <chrono>
+#include <condition_variable>
 #include <csignal>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -53,6 +58,7 @@ namespace wire = nodetool::daemon::wire;
 namespace transport = nodetool::daemon::transport;
 using Json = nlohmann::json;
 
+// Parsed CLI arguments (main thread only, immutable after argument parsing).
 struct Args {
     fs::path database;
     fs::path graphRunner;
@@ -271,40 +277,319 @@ private:
     std::shared_ptr<std::atomic<bool>> m_stopping = std::make_shared<std::atomic<bool>>(false);
 };
 
-// Serializes newline-delimited JSON control frames to stdout.
-// Thread-safe: m_mutex serializes stdout writes; m_broken is atomic.
+#if !defined(_WIN32)
+bool pollHas(short revents, short mask) noexcept {
+    return (static_cast<unsigned int>(revents) & static_cast<unsigned int>(mask)) != 0U;
+}
+#endif
+
+// Bounded, non-blocking, interruptible newline-delimited JSON control writer for stdout.
+// Thread-safe: `State::mutex` guards the outbound queue, shutdown flags, and wake pipe;
+// a dedicated writer thread (`m_thread`) is the sole writer to stdout so
+// `SchedulerService::Impl::workerThread` never blocks on a full stdout pipe (ASTRA-R3-CORE-13).
 class ControlWriter {
 public:
-    explicit ControlWriter(std::function<void()> onBroken = {}) : m_onBroken(std::move(onBroken)) {}
+    static constexpr std::size_t kMaxOutboundBytes = std::size_t{16} * 1024 * 1024;
+    static constexpr auto kWriteStallTimeout = std::chrono::seconds(5);
+
+    explicit ControlWriter(std::function<void()> onBroken = {})
+        : m_state(std::make_shared<State>(std::move(onBroken))) {
+#if !defined(_WIN32)
+        const int flags = ::fcntl(STDOUT_FILENO, F_GETFL, 0);
+        if (flags >= 0) {
+            const int nonBlockFlags =
+                static_cast<int>(static_cast<unsigned int>(flags) | static_cast<unsigned int>(O_NONBLOCK));
+            (void)::fcntl(STDOUT_FILENO, F_SETFL, nonBlockFlags);
+        }
+        if (::pipe(m_state->wakePipe) == 0) {
+            (void)::fcntl(m_state->wakePipe[0], F_SETFD, FD_CLOEXEC);
+            (void)::fcntl(m_state->wakePipe[1], F_SETFD, FD_CLOEXEC);
+            (void)::fcntl(m_state->wakePipe[0], F_SETFL, O_NONBLOCK);
+            (void)::fcntl(m_state->wakePipe[1], F_SETFL, O_NONBLOCK);
+        }
+#endif
+        // Shared with the writer thread so `m_thread` never captures raw `this` (Rules 1, 12).
+        m_thread = std::thread([state = m_state]() { state->run(); });
+    }
+
+    ControlWriter(const ControlWriter&) = delete;
+    ControlWriter& operator=(const ControlWriter&) = delete;
+
+    ~ControlWriter() {
+        cancel();
+    }
 
     bool send(const Json& msg) {
-        if (m_broken.load(std::memory_order_acquire)) return false;
-        const std::string line = msg.dump(-1, ' ', false, Json::error_handler_t::replace) + "\n";
-        bool brokeNow = false;
+        if (m_state->broken.load(std::memory_order_acquire)) return false;
+        std::string line = msg.dump(-1, ' ', false, Json::error_handler_t::replace);
+        line.push_back('\n');
+        bool notify = false;
+        std::function<void()> cb;
         {
-            const std::lock_guard lock(m_mutex);
-            if (m_broken.load(std::memory_order_acquire)) return false;
-            const std::size_t written = std::fwrite(line.data(), 1, line.size(), stdout);
-            const int flushed = std::fflush(stdout);
-            if (written != line.size() || flushed != 0 || std::ferror(stdout) != 0) {
-                m_broken.store(true, std::memory_order_release);
-                brokeNow = true;
+            const std::lock_guard lock(m_state->mutex);
+            if (m_state->broken.load(std::memory_order_acquire) || m_state->stopping || m_state->cancelNow) {
+                return false;
+            }
+            if (line.size() > kMaxOutboundBytes || m_state->queuedBytes > kMaxOutboundBytes - line.size()) {
+                m_state->broken.store(true, std::memory_order_release);
+                m_state->cancelNow = true;
+                m_state->queue.clear();
+                m_state->queuedBytes = 0;
+                if (!m_state->brokenNotified) {
+                    m_state->brokenNotified = true;
+                    notify = true;
+                    cb = m_state->onBroken;
+                }
+                m_state->wakeLocked();
+            } else {
+                m_state->queuedBytes += line.size();
+                m_state->queue.push_back(std::move(line));
+                m_state->wakeLocked();
             }
         }
-        if (brokeNow && m_onBroken) {
-            m_onBroken();
+        m_state->cv.notify_one();
+        if (notify) {
+            if (cb) cb();
+            return false;
         }
-        return !brokeNow;
+        return !m_state->broken.load(std::memory_order_acquire);
+    }
+
+    // Stops accepting new frames, waits up to `deadline` for queued frames to flush, then
+    // interrupts any stalled stdout write and joins `m_thread`. Thread-safe and idempotent.
+    void stop(std::chrono::steady_clock::time_point deadline) {
+        std::thread toJoin;
+        {
+            std::unique_lock lock(m_state->mutex);
+            m_state->stopping = true;
+            if (m_state->stopDeadline == std::chrono::steady_clock::time_point{} || deadline < m_state->stopDeadline) {
+                m_state->stopDeadline = deadline;
+            }
+            if (deadline <= std::chrono::steady_clock::now()) {
+                m_state->cancelNow = true;
+                m_state->queue.clear();
+                m_state->queuedBytes = 0;
+            }
+            m_state->wakeLocked();
+            m_state->cv.notify_all();
+            if (m_state->joined) return;
+            if (m_state->joining) {
+                m_state->exitedCv.wait(lock, [this] { return m_state->joined; });
+                return;
+            }
+            m_state->joining = true;
+            toJoin = std::move(m_thread);
+        }
+        {
+            std::unique_lock lock(m_state->mutex);
+            if (!m_state->exitedCv.wait_until(lock, deadline, [this] { return m_state->exited; })) {
+                m_state->cancelNow = true;
+                m_state->queue.clear();
+                m_state->queuedBytes = 0;
+                m_state->wakeLocked();
+                m_state->cv.notify_all();
+            }
+        }
+#if defined(_WIN32)
+        if (toJoin.joinable()) {
+            const auto winHandle = reinterpret_cast<HANDLE>(toJoin.native_handle());
+            std::unique_lock lock(m_state->mutex);
+            while (!m_state->exited) {
+                lock.unlock();
+                (void)CancelSynchronousIo(winHandle);
+                lock.lock();
+                (void)m_state->exitedCv.wait_for(lock, std::chrono::milliseconds(10), [this] { return m_state->exited; });
+            }
+        }
+#endif
+        if (toJoin.joinable()) {
+            toJoin.join();
+        }
+        {
+            const std::lock_guard lock(m_state->mutex);
+            m_state->closeWakeLocked();
+            m_state->onBroken = nullptr;
+            m_state->joined = true;
+        }
+        m_state->exitedCv.notify_all();
+    }
+
+    void cancel() {
+        stop(std::chrono::steady_clock::time_point::min());
     }
 
     [[nodiscard]] bool isBroken() const noexcept {
-        return m_broken.load(std::memory_order_acquire);
+        return m_state->broken.load(std::memory_order_acquire);
     }
 
 private:
-    std::mutex m_mutex;
-    std::atomic<bool> m_broken{false};
-    std::function<void()> m_onBroken;
+    // Shared between ControlWriter and its dedicated stdout writer thread (Rule 1).
+    // Thread-safe: `mutex` guards queue, flags, callbacks, and wakePipe lifecycle; `broken` is atomic.
+    struct State {
+        explicit State(std::function<void()> cb) : onBroken(std::move(cb)) {}
+
+        std::mutex mutex;
+        std::condition_variable cv;
+        std::condition_variable exitedCv;
+        std::deque<std::string> queue;
+        std::size_t queuedBytes = 0;
+        bool stopping = false;
+        bool cancelNow = false;
+        bool exited = false;
+        bool joining = false;
+        bool joined = false;
+        bool brokenNotified = false;
+        std::chrono::steady_clock::time_point stopDeadline{};
+        std::atomic<bool> broken{false};
+        std::function<void()> onBroken;
+#if !defined(_WIN32)
+        int wakePipe[2]{-1, -1};
+#endif
+
+        void wakeLocked() noexcept {
+#if !defined(_WIN32)
+            if (wakePipe[1] >= 0) {
+                const char b = 'W';
+                (void)::write(wakePipe[1], &b, 1);
+            }
+#endif
+        }
+
+        void closeWakeLocked() noexcept {
+#if !defined(_WIN32)
+            if (wakePipe[0] >= 0) {
+                ::close(wakePipe[0]);
+                wakePipe[0] = -1;
+            }
+            if (wakePipe[1] >= 0) {
+                ::close(wakePipe[1]);
+                wakePipe[1] = -1;
+            }
+#endif
+        }
+
+        void run() {
+            using Clock = std::chrono::steady_clock;
+            std::string current;
+            std::size_t offset = 0;
+            auto lastProgress = Clock::now();
+            bool sawBroken = false;
+
+            for (;;) {
+                if (offset >= current.size()) {
+                    current.clear();
+                    offset = 0;
+                    std::unique_lock lock(mutex);
+                    cv.wait(lock, [this] { return cancelNow || !queue.empty() || stopping; });
+                    if (cancelNow) break;
+                    if (queue.empty() && stopping) break;
+                    current = std::move(queue.front());
+                    queue.pop_front();
+                    queuedBytes -= current.size();
+                    lastProgress = Clock::now();
+                }
+
+                bool shouldCancel = false;
+                bool isStopping = false;
+                Clock::time_point deadline{};
+#if !defined(_WIN32)
+                int wfd = -1;
+#endif
+                {
+                    const std::lock_guard lock(mutex);
+                    shouldCancel = cancelNow;
+                    isStopping = stopping;
+                    deadline = stopDeadline;
+#if !defined(_WIN32)
+                    wfd = wakePipe[0];
+#endif
+                }
+                if (shouldCancel) break;
+
+#if !defined(_WIN32)
+                const ssize_t n = ::write(STDOUT_FILENO, current.data() + offset, current.size() - offset);
+                if (n > 0) {
+                    offset += static_cast<std::size_t>(n);
+                    lastProgress = Clock::now();
+                    continue;
+                }
+                if (n < 0 && errno == EINTR) continue;
+                if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+                    const auto now = Clock::now();
+                    if (isStopping && deadline != Clock::time_point{} && now >= deadline) {
+                        sawBroken = true;
+                        break;
+                    }
+                    if (now - lastProgress >= kWriteStallTimeout) {
+                        sawBroken = true;
+                        break;
+                    }
+                    std::array<pollfd, 2> pfds{};
+                    nfds_t nfds = 0;
+                    pfds[nfds++] = pollfd{STDOUT_FILENO, POLLOUT, 0};
+                    if (wfd >= 0) pfds[nfds++] = pollfd{wfd, POLLIN, 0};
+                    int waitMs = 50;
+                    if (isStopping && deadline != Clock::time_point{}) {
+                        const auto rem = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
+                        waitMs = static_cast<int>(std::clamp<std::int64_t>(rem, 1, 50));
+                    }
+                    const int pr = ::poll(pfds.data(), nfds, waitMs);
+                    if (pr > 0) {
+                        if (wfd >= 0 && nfds > 1 && pollHas(pfds[1].revents, POLLIN)) {
+                            std::array<char, 64> drain{};
+                            while (::read(wfd, drain.data(), drain.size()) > 0) {}
+                        }
+                        if (pollHas(pfds[0].revents, static_cast<short>(POLLERR | POLLHUP | POLLNVAL))) {
+                            sawBroken = true;
+                            break;
+                        }
+                    }
+                    continue;
+                }
+                sawBroken = true;
+                break;
+#else
+                const HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
+                if (hOut == INVALID_HANDLE_VALUE || hOut == nullptr) {
+                    sawBroken = true;
+                    break;
+                }
+                const DWORD chunk = static_cast<DWORD>(std::min<std::size_t>(current.size() - offset, 4096));
+                DWORD written = 0;
+                if (WriteFile(hOut, current.data() + offset, chunk, &written, nullptr) == 0 || written == 0) {
+                    sawBroken = true;
+                    break;
+                }
+                offset += static_cast<std::size_t>(written);
+                lastProgress = Clock::now();
+#endif
+            }
+
+            bool notify = false;
+            std::function<void()> cb;
+            {
+                const std::lock_guard lock(mutex);
+                if (sawBroken) {
+                    broken.store(true, std::memory_order_release);
+                    queue.clear();
+                    queuedBytes = 0;
+                    if (!stopping && !cancelNow && !brokenNotified) {
+                        brokenNotified = true;
+                        notify = true;
+                        cb = onBroken;
+                    }
+                }
+                exited = true;
+            }
+            exitedCv.notify_all();
+            if (notify && cb) cb();
+        }
+    };
+
+    // Shared with `m_thread` (Rule 1).
+    std::shared_ptr<State> m_state;
+    // Owned exclusively by ControlWriter (never stored in State) and joined in stop()/dtor.
+    std::thread m_thread;
 };
 
 // Per-user daemon Client pool.
@@ -381,12 +666,6 @@ std::string wideToUtf8(const wchar_t* input) {
     std::string out(static_cast<std::size_t>(needed - 1), '\0');
     (void)WideCharToMultiByte(CP_UTF8, 0, input, -1, out.data(), needed, nullptr, nullptr);
     return out;
-}
-#endif
-
-#if !defined(_WIN32)
-bool pollHas(short revents, short mask) noexcept {
-    return (static_cast<unsigned int>(revents) & static_cast<unsigned int>(mask)) != 0U;
 }
 #endif
 
@@ -503,6 +782,9 @@ int main(int argc, char** argv) {
     connectOpts.database = args.database;
     connectOpts.userId = args.userId;
     connectOpts.appName = "nodetool-scheduler";
+    // ASTRA-R3-CORE-14: generate one process-wide instanceId shared across primaryClient and
+    // every per-user ClientPool connection so peerPid==0 lease fallback recognizes this process.
+    connectOpts.instanceId = transport::randomHex32();
     connectOpts.startOnDemand = false;
     connectOpts.startTimeout = std::chrono::milliseconds(10000);
 
@@ -524,10 +806,11 @@ int main(int argc, char** argv) {
 
     // Shared between main loop and async RPC reply / active-state callbacks (Rule 1).
     auto writer = std::make_shared<ControlWriter>([signals]() { signals->triggerWake(); });
+    // Shared between main loop and async RPC completion callbacks (Rule 1).
     auto inFlightRpcs = std::make_shared<std::atomic<int>>(0);
 
     sched::SchedulerService::Options svcOpts;
-    svcOpts.client = primaryClient.get();
+    svcOpts.client = primaryClient;
     svcOpts.clientForUser = [clientPool](const std::string& uid) { return clientPool->get(uid); };
     svcOpts.dataDir = dataDir;
     svcOpts.graphRunner = args.graphRunner;
@@ -541,6 +824,7 @@ int main(int argc, char** argv) {
     auto svcRes = sched::SchedulerService::open(std::move(svcOpts));
     if (!svcRes) {
         std::cerr << "nodetool-scheduler: failed to open service: " << svcRes.error().message << '\n';
+        writer->cancel();
         clientPool->shutdownAll(std::chrono::steady_clock::now() + std::chrono::seconds(2));
         return 1;
     }
@@ -556,10 +840,10 @@ int main(int argc, char** argv) {
     constexpr std::size_t kMaxReadBufBytes = std::size_t{16} * 1024 * 1024;
     std::optional<Clock::time_point> idleSince;
     bool shutdownRequested = signals->signalReceived() || writer->isBroken();
+    bool idleExitSent = false;
     std::string readBuf;
-    std::size_t readOffset = 0;
 
-    auto processLine = [&](const std::string& line) {
+    auto processLine = [&](std::string_view line) {
         if (line.empty()) return;
         const Json msg = Json::parse(line, nullptr, false);
         if (!msg.is_object()) return;
@@ -569,6 +853,7 @@ int main(int argc, char** argv) {
             return;
         }
         if (type == "notify") {
+            idleSince.reset();
             service->notify();
             return;
         }
@@ -599,33 +884,46 @@ int main(int argc, char** argv) {
         }
     };
 
-    // SCH-LOCK-2 / SCH-LOCK-10 / SCH-PERF-6: offset-indexed O(N) line parser with 16 MiB cap
-    // and immediate break as soon as shutdownRequested becomes true.
+    // SCH-LOCK-2 / SCH-LOCK-10 / SCH-PERF-6 / ASTRA-R3-CORE-15: scan each incoming chunk for
+    // '\n' BEFORE enforcing the per-frame 16 MiB cap so a chunk completing one valid frame and
+    // beginning another is never rejected, and previously buffered bytes are never rescanned.
     auto consumeReadBytes = [&](const char* data, std::size_t count) {
-        const std::size_t pendingBytes = readBuf.size() - readOffset;
-        if (count > kMaxReadBufBytes || pendingBytes + count > kMaxReadBufBytes) {
-            shutdownRequested = true;
+        std::size_t pos = 0;
+        while (!shutdownRequested && pos < count) {
+            const void* found = std::memchr(data + pos, '\n', count - pos);
+            if (found == nullptr) {
+                const std::size_t rem = count - pos;
+                if (readBuf.size() > kMaxReadBufBytes || rem > kMaxReadBufBytes - readBuf.size()) {
+                    shutdownRequested = true;
+                    readBuf.clear();
+                    return;
+                }
+                readBuf.append(data + pos, rem);
+                return;
+            }
+            const std::size_t nlIdx = static_cast<std::size_t>(static_cast<const char*>(found) - data);
+            const std::size_t segLen = nlIdx - pos;
+            if (readBuf.size() > kMaxReadBufBytes || segLen > kMaxReadBufBytes - readBuf.size()) {
+                shutdownRequested = true;
+                readBuf.clear();
+                return;
+            }
+            std::string_view lineView;
+            if (readBuf.empty()) {
+                lineView = std::string_view(data + pos, segLen);
+            } else {
+                readBuf.append(data + pos, segLen);
+                lineView = readBuf;
+            }
+            if (!lineView.empty() && lineView.back() == '\r') {
+                lineView.remove_suffix(1);
+            }
+            pos = nlIdx + 1;
+            processLine(lineView);
             readBuf.clear();
-            readOffset = 0;
-            return;
-        }
-        readBuf.append(data, count);
-        std::size_t nl = std::string::npos;
-        while (!shutdownRequested && (nl = readBuf.find('\n', readOffset)) != std::string::npos) {
-            std::string line = readBuf.substr(readOffset, nl - readOffset);
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            readOffset = nl + 1;
-            processLine(line);
-        }
-        if (readOffset >= readBuf.size()) {
-            readBuf.clear();
-            readOffset = 0;
             if (readBuf.capacity() > std::size_t{256} * 1024) {
                 std::string().swap(readBuf);
             }
-        } else if (readOffset > 65536) {
-            readBuf.erase(0, readOffset);
-            readOffset = 0;
         }
     };
 
@@ -708,12 +1006,27 @@ int main(int argc, char** argv) {
                 idleSince = now;
             } else if (now - *idleSince >= args.idleExitGrace) {
                 (void)writer->send(Json{{"type", "idle_exit"}});
+                idleExitSent = true;
                 break;
             }
         }
     }
 
-    (void)service->shutdown(Clock::now() + std::chrono::seconds(5));
+    // ASTRA-R3-CORE-13: flush idle_exit briefly on clean idle exit, or cancel stalled stdout
+    // immediately on signal/shutdown so blocked stdout never delays graceful shutdown.
+    if (idleExitSent) {
+        writer->stop(Clock::now() + std::chrono::milliseconds(500));
+    } else {
+        writer->cancel();
+    }
+
+    const auto shutdownStatus = service->shutdown(Clock::now() + std::chrono::seconds(5));
+    if (shutdownStatus != nodetool::ShutdownStatus::Complete) {
+        // ASTRA-R3-CORE-5: never shut down ClientPool, drop primaryClient, or release
+        // scheduler.lock while a worker or runner thread is still active past the deadline.
+        std::fflush(stderr);
+        std::_Exit(1);
+    }
     service.reset();
     clientPool->shutdownAll(Clock::now() + std::chrono::seconds(2));
     primaryClient.reset();

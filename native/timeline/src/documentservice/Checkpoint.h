@@ -10,6 +10,9 @@
 #include <QObject>
 #include <QSaveFile>
 
+#include <QtGlobal>
+
+#include <chrono>
 #include <condition_variable>
 #include <filesystem>
 #include <functional>
@@ -129,8 +132,13 @@ private:
     // Thread affinity: thread-safe shared handoff between the main event loop
     // and the single checkpoint writer thread; all mutable fields are guarded by mutex.
     struct WriterState {
-        explicit WriterState(QString targetPath) : path(std::move(targetPath)) {}
+        explicit WriterState(QString targetPath)
+            : path(std::move(targetPath)),
+              testGatePath(qEnvironmentVariable("NODETOOL_DOCSERVICE_TEST_CHECKPOINT_GATE")),
+              testGateEnteredPath(qEnvironmentVariable("NODETOOL_DOCSERVICE_TEST_CHECKPOINT_ENTERED")) {}
         const QString path;
+        const QString testGatePath;
+        const QString testGateEnteredPath;
         std::mutex mutex;
         std::condition_variable cv;
         bool stopping = false;           // guarded by mutex
@@ -163,6 +171,22 @@ private:
                 }
                 job = std::move(*state->job);
                 state->job.reset();
+            }
+            if (!state->testGatePath.isEmpty() && QFileInfo::exists(state->testGatePath)) {
+                if (!state->testGateEnteredPath.isEmpty()) {
+                    QFile entered(state->testGateEnteredPath);
+                    if (entered.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                        (void)entered.write("1\n");
+                        entered.close();
+                    }
+                }
+                while (QFileInfo::exists(state->testGatePath)) {
+                    std::unique_lock lock(state->mutex);
+                    if (state->cv.wait_for(lock, std::chrono::milliseconds(5),
+                                           [&state] { return state->stopping; })) {
+                        return;
+                    }
+                }
             }
             const bool ok = writeAtomicBytes(state->path, job.bytes);
             bool stoppingNow = false;

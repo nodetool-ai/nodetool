@@ -25,6 +25,8 @@ namespace {
 
 constexpr std::int64_t kMinuteMs = 60'000;
 constexpr std::int64_t kDayMs = std::int64_t{24} * 60 * kMinuteMs;
+constexpr std::int64_t kMinMinuteEpoch = std::numeric_limits<std::int64_t>::min() / kMinuteMs;
+constexpr std::int64_t kMaxMinuteEpoch = std::numeric_limits<std::int64_t>::max() / kMinuteMs;
 // 8 years (2,928 days) covers non-leap century boundaries like 2096-02-29 -> 2104-02-29 (SCH-LOCK-9).
 constexpr std::int64_t kMaxWalkMinutes = std::int64_t{8} * 366 * 24 * 60;
 constexpr int kMaxSlotWalk = 100'000;
@@ -35,6 +37,32 @@ std::optional<std::int64_t> checkedAddInt64(std::int64_t a, std::int64_t b) noex
     if (b > 0 && a > std::numeric_limits<std::int64_t>::max() - b) return std::nullopt;
     if (b < 0 && a < std::numeric_limits<std::int64_t>::min() - b) return std::nullopt;
     return a + b;
+}
+
+std::optional<std::int64_t> checkedSubInt64(std::int64_t a, std::int64_t b) noexcept {
+    if (b < 0 && a > std::numeric_limits<std::int64_t>::max() + b) return std::nullopt;
+    if (b > 0 && a < std::numeric_limits<std::int64_t>::min() + b) return std::nullopt;
+    return a - b;
+}
+
+std::optional<std::int64_t> checkedMulInt64(std::int64_t a, std::int64_t b) noexcept {
+    if (a == 0 || b == 0) return std::int64_t{0};
+    constexpr auto kMax = std::numeric_limits<std::int64_t>::max();
+    constexpr auto kMin = std::numeric_limits<std::int64_t>::min();
+    if (a > 0) {
+        if (b > 0) {
+            if (a > kMax / b) return std::nullopt;
+        } else {
+            if (b < kMin / a) return std::nullopt;
+        }
+    } else {
+        if (b > 0) {
+            if (a < kMin / b) return std::nullopt;
+        } else {
+            if (a < kMax / b) return std::nullopt;
+        }
+    }
+    return a * b;
 }
 
 std::int64_t floorDivInt64(std::int64_t num, std::int64_t den) noexcept {
@@ -337,7 +365,11 @@ struct TimeZoneData {
     int offsetSecAt(std::int64_t utcSec) const {
 #if defined(_WIN32)
         if (winZone != nullptr) {
-            const auto tp = std::chrono::sys_seconds{std::chrono::seconds{utcSec}};
+            const std::int64_t clampedSec = std::clamp(
+                utcSec,
+                utcEpochSeconds(1, 1, 1, 0, 0, 0),
+                utcEpochSeconds(9999, 12, 31, 23, 59, 59));
+            const auto tp = std::chrono::sys_seconds{std::chrono::seconds{clampedSec}};
             return static_cast<int>(winZone->get_info(tp).offset.count());
         }
 #endif
@@ -704,61 +736,76 @@ bool parseCron(std::string_view expr, CronPattern& out, std::string& error) {
 
 // Next UTC slot strictly after `afterMs` (rounded up to whole minute).
 std::optional<std::int64_t> nextUtcSlotMs(const CronPattern& pattern, std::int64_t afterMs) {
-    // Strictly after afterMs, at second 0.
-    std::int64_t minuteEpoch = (afterMs >= 0 ? (afterMs / kMinuteMs) + 1 : -(((-afterMs) - 1) / kMinuteMs));
-    const std::int64_t maxMinute = minuteEpoch + kMaxWalkMinutes;
+    // Strictly after afterMs, at second 0 (ASTRA-R3-CORE-16: no unchecked negation/multiplication).
+    const auto startMinute = checkedAddInt64(floorDivInt64(afterMs, kMinuteMs), 1);
+    if (!startMinute || *startMinute < kMinMinuteEpoch || *startMinute > kMaxMinuteEpoch) {
+        return std::nullopt;
+    }
+    std::int64_t minuteEpoch = *startMinute;
+    const std::int64_t maxMinute =
+        (minuteEpoch > kMaxMinuteEpoch - kMaxWalkMinutes) ? kMaxMinuteEpoch : (minuteEpoch + kMaxWalkMinutes);
     while (minuteEpoch <= maxMinute) {
-        const DateTime dt = utcDateTime(minuteEpoch * 60);
+        const auto sec = checkedMulInt64(minuteEpoch, 60);
+        if (!sec) return std::nullopt;
+        const DateTime dt = utcDateTime(*sec);
         if (!pattern.months.test(static_cast<std::size_t>(dt.month))) {
             const int nextMonth = dt.month == 12 ? 1 : dt.month + 1;
+            if (dt.month == 12 && dt.year == std::numeric_limits<int>::max()) return std::nullopt;
             const int nextYear = dt.month == 12 ? dt.year + 1 : dt.year;
-            minuteEpoch = utcEpochSeconds(nextYear, nextMonth, 1, 0, 0, 0) / 60;
+            minuteEpoch = floorDivInt64(utcEpochSeconds(nextYear, nextMonth, 1, 0, 0, 0), 60);
             continue;
         }
         if (!pattern.matchesDate(dt.month, dt.day, dt.dow)) {
             const int dim = daysInMonth(dt.year, dt.month);
             const int nextDay = dt.day == dim ? 1 : dt.day + 1;
             const int nextMonth = dt.day == dim ? (dt.month == 12 ? 1 : dt.month + 1) : dt.month;
+            if (dt.day == dim && dt.month == 12 && dt.year == std::numeric_limits<int>::max()) return std::nullopt;
             const int nextYear = (dt.day == dim && dt.month == 12) ? dt.year + 1 : dt.year;
-            minuteEpoch = utcEpochSeconds(nextYear, nextMonth, nextDay, 0, 0, 0) / 60;
+            minuteEpoch = floorDivInt64(utcEpochSeconds(nextYear, nextMonth, nextDay, 0, 0, 0), 60);
             continue;
         }
         if (!pattern.hours.test(static_cast<std::size_t>(dt.hour))) {
             const int nextHour = dt.hour + 1;
             if (nextHour < 24) {
-                minuteEpoch = utcEpochSeconds(dt.year, dt.month, dt.day, nextHour, 0, 0) / 60;
+                minuteEpoch = floorDivInt64(utcEpochSeconds(dt.year, dt.month, dt.day, nextHour, 0, 0), 60);
             } else {
                 const int dim = daysInMonth(dt.year, dt.month);
                 const int nextDay = dt.day == dim ? 1 : dt.day + 1;
                 const int nextMonth = dt.day == dim ? (dt.month == 12 ? 1 : dt.month + 1) : dt.month;
+                if (dt.day == dim && dt.month == 12 && dt.year == std::numeric_limits<int>::max()) return std::nullopt;
                 const int nextYear = (dt.day == dim && dt.month == 12) ? dt.year + 1 : dt.year;
-                minuteEpoch = utcEpochSeconds(nextYear, nextMonth, nextDay, 0, 0, 0) / 60;
+                minuteEpoch = floorDivInt64(utcEpochSeconds(nextYear, nextMonth, nextDay, 0, 0, 0), 60);
             }
             continue;
         }
         if (pattern.minutes.test(static_cast<std::size_t>(dt.minute))) {
-            return minuteEpoch * kMinuteMs;
+            return checkedMulInt64(minuteEpoch, kMinuteMs);
         }
+        if (minuteEpoch == maxMinute) break;
         ++minuteEpoch;
     }
     return std::nullopt;
 }
 
 std::int64_t zoneOffsetMs(const TimeZoneData& tz, std::int64_t instantMs) {
-    const std::int64_t sec = instantMs >= 0 ? instantMs / 1000 : -(((-instantMs) + 999) / 1000);
+    // ASTRA-R3-CORE-16: floor division avoids negating INT64_MIN.
+    const std::int64_t sec = floorDivInt64(instantMs, 1000);
     return static_cast<std::int64_t>(tz.offsetSecAt(sec)) * 1000;
 }
 
 // Mirrors wallSlotInstantMs in packages/nodes-utils/src/cron-schedule.ts.
-std::int64_t wallSlotInstantMs(const TimeZoneData& tz, std::int64_t wallMs) {
-    const std::int64_t before = zoneOffsetMs(tz, wallMs - kDayMs);
-    const std::int64_t after = zoneOffsetMs(tz, wallMs + kDayMs);
+std::optional<std::int64_t> wallSlotInstantMs(const TimeZoneData& tz, std::int64_t wallMs) {
+    const auto wallMinusDay = checkedSubInt64(wallMs, kDayMs);
+    const auto wallPlusDay = checkedAddInt64(wallMs, kDayMs);
+    const std::int64_t before = zoneOffsetMs(tz, wallMinusDay.value_or(std::numeric_limits<std::int64_t>::min()));
+    const std::int64_t after = zoneOffsetMs(tz, wallPlusDay.value_or(std::numeric_limits<std::int64_t>::max()));
     std::vector<std::int64_t> candidates;
     for (const std::int64_t offset : {before, after}) {
-        const std::int64_t instant = wallMs - offset;
-        if (zoneOffsetMs(tz, instant) == offset) {
-            if (std::find(candidates.begin(), candidates.end(), instant) == candidates.end()) {
-                candidates.push_back(instant);
+        const auto instant = checkedSubInt64(wallMs, offset);
+        if (!instant) continue;
+        if (zoneOffsetMs(tz, *instant) == offset) {
+            if (std::find(candidates.begin(), candidates.end(), *instant) == candidates.end()) {
+                candidates.push_back(*instant);
             }
         }
     }
@@ -766,11 +813,16 @@ std::int64_t wallSlotInstantMs(const TimeZoneData& tz, std::int64_t wallMs) {
         return *std::min_element(candidates.begin(), candidates.end());
     }
     // Spring-forward gap: binary search for the first instant after the gap.
-    std::int64_t low = wallMs - std::max(before, after);
-    std::int64_t high = wallMs - std::min(before, after);
+    const auto lowOpt = checkedSubInt64(wallMs, std::max(before, after));
+    const auto highOpt = checkedSubInt64(wallMs, std::min(before, after));
+    if (!lowOpt || !highOpt || *lowOpt > *highOpt) return std::nullopt;
+    std::int64_t low = *lowOpt;
+    std::int64_t high = *highOpt;
     const std::int64_t offsetBeforeGap = zoneOffsetMs(tz, low);
-    while (high - low > 1) {
-        const std::int64_t middle = low + (high - low) / 2;
+    while (static_cast<std::uint64_t>(high) - static_cast<std::uint64_t>(low) > 1U) {
+        const std::uint64_t span = static_cast<std::uint64_t>(high) - static_cast<std::uint64_t>(low);
+        const std::int64_t middle =
+            static_cast<std::int64_t>(static_cast<std::uint64_t>(low) + (span / 2U));
         if (zoneOffsetMs(tz, middle) == offsetBeforeGap) low = middle;
         else high = middle;
     }
@@ -862,12 +914,27 @@ std::optional<std::int64_t> nextCronFireMs(std::string_view expr, std::string_vi
     if (pattern.hourWildcard) {
         // Wildcard hour fires in real time: walk real-time instants after afterMs and check zone wall clock.
         // SCH-PERF-2: jump non-matching dates directly via nextUtcSlotMs instead of stepping 201 iterations/day.
-        std::int64_t minuteEpoch = floorDivInt64(afterMs, kMinuteMs) + 1;
-        const std::int64_t maxMinute = minuteEpoch + kMaxWalkMinutes;
+        // ASTRA-R3-CORE-16: checked arithmetic prevents signed overflow at INT64_MIN/INT64_MAX.
+        const auto startMinute = checkedAddInt64(floorDivInt64(afterMs, kMinuteMs), 1);
+        if (!startMinute || *startMinute < kMinMinuteEpoch || *startMinute > kMaxMinuteEpoch) {
+            return std::nullopt;
+        }
+        std::int64_t minuteEpoch = *startMinute;
+        const std::int64_t maxMinute =
+            (minuteEpoch > kMaxMinuteEpoch - kMaxWalkMinutes) ? kMaxMinuteEpoch : (minuteEpoch + kMaxWalkMinutes);
+        constexpr std::int64_t kThreeHoursMs = std::int64_t{3} * 60 * kMinuteMs;
         while (minuteEpoch <= maxMinute) {
-            const std::int64_t instantMs = minuteEpoch * kMinuteMs;
+            const auto instantMsOpt = checkedMulInt64(minuteEpoch, kMinuteMs);
+            if (!instantMsOpt) return std::nullopt;
+            const std::int64_t instantMs = *instantMsOpt;
             const std::int64_t offsetMs = zoneOffsetMs(*tz, instantMs);
-            const std::int64_t wallMs = instantMs + offsetMs;
+            const auto wallMsOpt = checkedAddInt64(instantMs, offsetMs);
+            if (!wallMsOpt) {
+                if (minuteEpoch == maxMinute) break;
+                ++minuteEpoch;
+                continue;
+            }
+            const std::int64_t wallMs = *wallMsOpt;
             const std::int64_t wallSec = floorDivInt64(wallMs, 1000);
             const DateTime wall = utcDateTime(wallSec);
             if (pattern.matches(wall)) return instantMs;
@@ -875,41 +942,53 @@ std::optional<std::int64_t> nextCronFireMs(std::string_view expr, std::string_vi
             if (!pattern.matchesDate(wall.month, wall.day, wall.dow)) {
                 // Only jump across days when not within 3 hours of a potential midnight fall-back
                 // onto a previously matching day.
-                if (wall.hour >= 3 || zoneOffsetMs(*tz, instantMs + std::int64_t{3} * 60 * kMinuteMs) == offsetMs) {
+                const auto plus3h = checkedAddInt64(instantMs, kThreeHoursMs);
+                if (wall.hour >= 3 || (plus3h && zoneOffsetMs(*tz, *plus3h) == offsetMs)) {
                     const auto nextWall = nextUtcSlotMs(pattern, wallMs);
                     if (!nextWall) return std::nullopt;
-                    std::int64_t jumpInstantMs = 0;
-                    if (*nextWall - wallMs > 2 * kDayMs) {
+                    std::optional<std::int64_t> jumpInstantMs;
+                    const auto wallGap = checkedSubInt64(*nextWall, wallMs);
+                    if (wallGap && *wallGap > 2 * kDayMs) {
                         // Safe across all Earth timezone offsets ([-14h, +14h]).
-                        jumpInstantMs = *nextWall - kDayMs;
+                        jumpInstantMs = checkedSubInt64(*nextWall, kDayMs);
                     } else {
+                        const auto nearBefore = checkedSubInt64(*nextWall, kDayMs);
+                        const auto nearAfter = checkedAddInt64(*nextWall, kDayMs);
                         const std::int64_t maxNearOffset = std::max({
-                            zoneOffsetMs(*tz, *nextWall - kDayMs),
+                            zoneOffsetMs(*tz, nearBefore.value_or(std::numeric_limits<std::int64_t>::min())),
                             zoneOffsetMs(*tz, *nextWall),
-                            zoneOffsetMs(*tz, *nextWall + kDayMs),
+                            zoneOffsetMs(*tz, nearAfter.value_or(std::numeric_limits<std::int64_t>::max())),
                         });
-                        jumpInstantMs = *nextWall - maxNearOffset - std::int64_t{3} * 60 * kMinuteMs;
+                        if (const auto base = checkedSubInt64(*nextWall, maxNearOffset)) {
+                            jumpInstantMs = checkedSubInt64(*base, kThreeHoursMs);
+                        }
                     }
-                    const std::int64_t jumpMinute = floorDivInt64(jumpInstantMs, kMinuteMs);
-                    if (jumpMinute > minuteEpoch) {
-                        minuteEpoch = jumpMinute;
-                        continue;
+                    if (jumpInstantMs) {
+                        const std::int64_t jumpMinute = floorDivInt64(*jumpInstantMs, kMinuteMs);
+                        if (jumpMinute > minuteEpoch) {
+                            minuteEpoch = jumpMinute;
+                            continue;
+                        }
                     }
                 }
             }
+            if (minuteEpoch == maxMinute) break;
             ++minuteEpoch;
         }
         return std::nullopt;
     }
 
     // Fixed hour: walk wall-clock slots as if UTC and resolve each through wallSlotInstantMs.
-    std::int64_t wall = afterMs + zoneOffsetMs(*tz, afterMs);
+    const auto startWall = checkedAddInt64(afterMs, zoneOffsetMs(*tz, afterMs));
+    if (!startWall) return std::nullopt;
+    std::int64_t wall = *startWall;
     for (int walked = 0; walked < kMaxSlotWalk; ++walked) {
         const auto slot = nextUtcSlotMs(pattern, wall);
         if (!slot) return std::nullopt;
         wall = *slot;
-        const std::int64_t instant = wallSlotInstantMs(*tz, wall);
-        if (instant > afterMs) return instant;
+        const auto instant = wallSlotInstantMs(*tz, wall);
+        if (!instant) return std::nullopt;
+        if (*instant > afterMs) return instant;
     }
     return std::nullopt;
 }

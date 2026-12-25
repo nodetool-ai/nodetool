@@ -46,7 +46,6 @@ std::string shortHash(std::string_view value) {
 constexpr std::array<char, 3> kMagic = {'N', 'T', 'G'};
 constexpr std::chrono::microseconds kLockBackoffMin{100};
 constexpr std::chrono::microseconds kLockBackoffMax{5000};
-constexpr std::chrono::seconds kStaleTempFileAge{60};
 
 uint64_t nextRandom(uint64_t& state) {
   state += 0x9e3779b97f4a7c15ull;
@@ -66,17 +65,19 @@ std::chrono::microseconds jitteredBackoff(std::chrono::microseconds base, uint64
 // when AccountLock::acquire() backs off under contention.
 //
 // Thread affinity: one thread owns the object and calls waitFor(). The stop
-// callback may run on any thread that triggers the stop source. `mutex_`
-// guards `stopped_`.
+// callback may run on any thread that triggers the stop source.
 class StopWaiter {
 public:
   explicit StopWaiter(std::stop_token stop)
-      : callback_(std::move(stop), [this] {
-          {
-            const std::lock_guard lock(mutex_);
-            stopped_ = true;
+      : state_(std::make_shared<State>()),
+        callback_(std::move(stop), [weak = std::weak_ptr<State>(state_)] {
+          if (const auto state = weak.lock()) {
+            {
+              const std::lock_guard lock(state->mutex);
+              state->stopped = true;
+            }
+            state->cv.notify_one();
           }
-          cv_.notify_one();
         }) {}
   StopWaiter(const StopWaiter&) = delete;
   StopWaiter& operator=(const StopWaiter&) = delete;
@@ -85,14 +86,21 @@ public:
   ~StopWaiter() = default;
 
   bool waitFor(std::chrono::microseconds duration) {
-    std::unique_lock lock(mutex_);
-    return cv_.wait_for(lock, duration, [this] { return stopped_; });
+    std::unique_lock lock(state_->mutex);
+    return state_->cv.wait_for(lock, duration, [&] { return state_->stopped; });
   }
 
 private:
-  std::mutex mutex_;
-  std::condition_variable cv_;
-  bool stopped_ = false;
+  // Thread affinity: thread-safe. `mutex` guards `stopped`.
+  struct State {
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool stopped = false;
+  };
+  // Shared between StopWaiter and the stop_callback weak capture so the
+  // cross-thread callback never captures raw `this` (Rule 12). Declared
+  // before `callback_` so `~StopWaiter()` disconnects the callback first.
+  std::shared_ptr<State> state_;
   std::stop_callback<std::function<void()>> callback_;
 };
 
@@ -125,55 +133,46 @@ std::optional<int64_t> parsePositiveInt(std::string_view value) {
   return out > 0 ? std::optional<int64_t>(out) : std::nullopt;
 }
 
-// Sweeps orphaned `*.tmp-<pid>-<12hex>` (and aged legacy `*.tmp-<12hex>`)
-// files in `dir` left behind when a writer crashed or was killed mid-write.
-// Never removes a temp file belonging to a live process unless it is older
-// than kStaleTempFileAge.
-void sweepStaleTempFiles(const std::filesystem::path& dir, int64_t selfPid) {
-  if (dir.empty()) {
+// Sweeps orphaned `<target>.tmp-<pid>-<12hex>` files belonging exclusively to
+// `targetPath` whose creator process is confirmed dead. Never removes files
+// for other basenames, legacy files without PID ownership, files belonging to
+// `selfPid`, or files whose creator process is alive or inaccessible (EPERM).
+void sweepStaleTempFiles(const std::filesystem::path& targetPath, int64_t selfPid) {
+  const std::filesystem::path dir = targetPath.parent_path();
+  const std::string targetName = targetPath.filename().string();
+  if (dir.empty() || targetName.empty()) {
     return;
   }
+  const std::string prefix = targetName + ".tmp-";
   std::error_code ec;
-  const auto now = std::filesystem::file_time_type::clock::now();
   for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
     if (ec) {
       break;
     }
     std::error_code statusEc;
-    if (!entry.is_regular_file(statusEc) || statusEc) {
+    const auto status = entry.symlink_status(statusEc);
+    if (statusEc || !std::filesystem::is_regular_file(status)) {
       continue;
     }
     const std::string name = entry.path().filename().string();
-    const size_t marker = name.rfind(".tmp-");
-    if (marker == std::string::npos) {
+    if (!name.starts_with(prefix)) {
       continue;
     }
-    const std::string_view suffix = std::string_view(name).substr(marker + 5);
+    const std::string_view suffix = std::string_view(name).substr(prefix.size());
     const size_t dash = suffix.find('-');
-    bool stale = false;
-    if (dash != std::string_view::npos) {
-      const auto pid = parsePositiveInt(suffix.substr(0, dash));
-      const std::string_view nonce = suffix.substr(dash + 1);
-      if (!pid || !isHexToken(nonce)) {
-        continue;
-      }
-      if (*pid != selfPid && !processStartTime(*pid).has_value()) {
-        stale = true;
-      }
-    } else if (!isHexToken(suffix)) {
+    if (dash == std::string_view::npos) {
       continue;
     }
-    if (!stale) {
-      std::error_code timeEc;
-      const auto modified = entry.last_write_time(timeEc);
-      if (!timeEc && modified < now && (now - modified) >= kStaleTempFileAge) {
-        stale = true;
-      }
+    const auto pid = parsePositiveInt(suffix.substr(0, dash));
+    const std::string_view nonce = suffix.substr(dash + 1);
+    if (!pid || !isHexToken(nonce)) {
+      continue;
     }
-    if (stale) {
-      std::error_code removeEc;
-      std::filesystem::remove(entry.path(), removeEc);
+    if (*pid == selfPid || processStartTime(*pid).has_value()) {
+      continue;
     }
+    std::error_code removeEc;
+    std::filesystem::remove(entry.path(), removeEc);
   }
 }
 
@@ -367,7 +366,7 @@ bool writeFileAtomically(const std::filesystem::path& path, std::string_view byt
     DeleteFileW(temp.wstring().c_str());
     return false;
   }
-  sweepStaleTempFiles(path.parent_path(), selfPid);
+  sweepStaleTempFiles(path, selfPid);
   return true;
 #else
   int fd = -1;
@@ -411,7 +410,7 @@ bool writeFileAtomically(const std::filesystem::path& path, std::string_view byt
     ::unlink(temp.c_str());
     return false;
   }
-  sweepStaleTempFiles(path.parent_path(), selfPid);
+  sweepStaleTempFiles(path, selfPid);
   return true;
 #endif
 }

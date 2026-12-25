@@ -12,7 +12,10 @@
 #include <stdexcept>
 #include <thread>
 #ifndef _WIN32
+#include <cerrno>
 #include <csignal>
+#include <cstdlib>
+#include <poll.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
@@ -369,6 +372,114 @@ void offlineCancellationLeavesNoPartialWavs(const std::filesystem::path& directo
                 throw std::runtime_error("Signal left artifact behind: " + entry.path().filename().string());
             }
         }
+    }
+
+    // 7. ASTRA-R3-CORE-20: Real POSIX SIGTERM and SIGINT delivered directly into
+    // nodetool-realtime's post-commit teardown window (after manifest.json commits,
+    // after m_watcher joins and FDs close, immediately before ~ScopedSignalMask)
+    // must never terminate the process with signal death and must preserve exit 0.
+    // Test thread only; owns one POSIX file descriptor (native rules 6, 9).
+    struct ScopedTestFd {
+        int fd = -1;
+        ScopedTestFd() = default;
+        explicit ScopedTestFd(int f) noexcept : fd(f) {}
+        ~ScopedTestFd() { reset(); }
+        ScopedTestFd(const ScopedTestFd&) = delete;
+        ScopedTestFd& operator=(const ScopedTestFd&) = delete;
+        void reset(int next = -1) noexcept {
+            if (fd >= 0) { (void)::close(fd); }
+            fd = next;
+        }
+    };
+    for (const int sig : {SIGTERM, SIGINT}) {
+        const auto postOut = directory / ("post-commit-cli-sig-" + std::to_string(sig));
+        const std::string outArg = postOut.string();
+        std::array<int, 2> readyRaw{-1, -1};
+        std::array<int, 2> gateRaw{-1, -1};
+        require(::pipe(readyRaw.data()) == 0, "pipe(ready) failed for post-commit signal test");
+        ScopedTestFd readyRead(readyRaw[0]);
+        ScopedTestFd readyWrite(readyRaw[1]);
+        require(::pipe(gateRaw.data()) == 0, "pipe(gate) failed for post-commit signal test");
+        ScopedTestFd gateRead(gateRaw[0]);
+        ScopedTestFd gateWrite(gateRaw[1]);
+
+        const pid_t pid = ::fork();
+        require(pid >= 0, "fork failed for post-commit CLI signal test");
+        if (pid == 0) {
+            readyRead.reset();
+            gateWrite.reset();
+            const std::string readyStr = std::to_string(readyWrite.fd);
+            const std::string gateStr = std::to_string(gateRead.fd);
+            (void)::setenv("NT_REALTIME_TEST_TEARDOWN_READY_FD", readyStr.c_str(), 1);
+            (void)::setenv("NT_REALTIME_TEST_TEARDOWN_GATE_FD", gateStr.c_str(), 1);
+            std::array<char*, 10> argv{
+                const_cast<char*>(bin.c_str()),
+                const_cast<char*>("live"),
+                const_cast<char*>(planArg.c_str()),
+                const_cast<char*>("--duration"),
+                const_cast<char*>("0.05"),
+                const_cast<char*>("--fps"),
+                const_cast<char*>("60"),
+                const_cast<char*>("--out"),
+                const_cast<char*>(outArg.c_str()),
+                nullptr
+            };
+            ::execv(bin.c_str(), argv.data());
+            ::_exit(127);
+        }
+        readyWrite.reset();
+        gateRead.reset();
+
+        bool sawReady = false;
+        const auto readyDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (!sawReady && std::chrono::steady_clock::now() < readyDeadline) {
+            struct pollfd pfd{};
+            pfd.fd = readyRead.fd;
+            pfd.events = POLLIN;
+            const int pr = ::poll(&pfd, 1, 50);
+            const unsigned revents = static_cast<unsigned>(pfd.revents);
+            if (pr > 0 && (revents & (static_cast<unsigned>(POLLIN) | static_cast<unsigned>(POLLHUP))) != 0U) {
+                char byte = 0;
+                const ssize_t nr = ::read(readyRead.fd, &byte, 1);
+                if (nr == 1 && byte == 'R') { sawReady = true; }
+                break;
+            }
+        }
+        if (!sawReady) {
+            gateWrite.reset();
+            (void)::kill(pid, SIGKILL);
+            int st = 0;
+            (void)::waitpid(pid, &st, 0);
+            throw std::runtime_error("nodetool-realtime did not reach post-commit teardown gate");
+        }
+
+        // Manifest is already committed and watcher already joined/closed; now
+        // deliver a real signal directly into the teardown window before exit.
+        require(std::filesystem::exists(postOut / "manifest.json"),
+                "Post-commit teardown gate reached before manifest.json existed");
+        require(::kill(pid, sig) == 0, "kill(post-commit sig) failed");
+        std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        gateWrite.reset();
+
+        int status = 0;
+        bool reaped = false;
+        const auto exitDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (std::chrono::steady_clock::now() < exitDeadline) {
+            const pid_t r = ::waitpid(pid, &status, WNOHANG);
+            if (r == pid) { reaped = true; break; }
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        if (!reaped) {
+            (void)::kill(pid, SIGKILL);
+            (void)::waitpid(pid, &status, 0);
+            throw std::runtime_error("nodetool-realtime hung after post-commit teardown signal");
+        }
+        require(WIFEXITED(status) && WEXITSTATUS(status) == 0,
+                "Post-commit signal during CLI teardown terminated or failed process instead of exiting 0");
+        require(std::filesystem::exists(postOut / "audio.wav") &&
+                std::filesystem::exists(postOut / "audio-1.wav") &&
+                std::filesystem::exists(postOut / "manifest.json"),
+                "Post-commit signal damaged committed CLI export files");
     }
 #endif
 }

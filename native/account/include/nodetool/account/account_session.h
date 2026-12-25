@@ -267,4 +267,12 @@ private:
 bool recordSignIn(SecretStore& store, const AccountSessionOptions& options, const TokenSet& tokens,
                   std::stop_token stop = {});
 
+// Persist a server revocation handle when a newly minted session could not be
+// recorded or ended immediately (for example after sign-in cancellation while
+// offline or shutting down). Never promotes a signed-out account to signed in
+// and preserves any existing signed-in session's credentials while recording
+// the handle for later server-end retry.
+bool recordPendingRevocationHandle(SecretStore& store, const AccountSessionOptions& options, const TokenSet& tokens,
+                                   std::chrono::milliseconds lockTimeout);
+
 } // namespace nodetool::account

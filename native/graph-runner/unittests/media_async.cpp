@@ -463,12 +463,19 @@ void finishWaitsForPrecedingWrites(Suite& t) {
   h.eval("record('late', media.write(enc, gray(16, 80)));");
   CHECK(h.settle("late"));
   CHECK(h.entry("late") == "late:Error:native media encoder " + h.str("enc") + " is closed");
-  // The first frame opened the file, but nothing finished it.
-  h.eval("record('partial', media.probe(" + quoted(h.path("partial.mp4")) + "));");
-  CHECK(h.settle("partial"));
-  CHECK(contains(h.entry("partial"), "partial:Error:native media:"));
+  // Wait for the retired encoder body to be reaped on the lane: streaming
+  // writes go exclusively to staging, so partial.mp4 is never created or
+  // published when a later write fails (ASTRA-R3-GR-2).
   CHECK(h.tracker->waitIdle(Clock::now() + seconds(20)));
+  // Wait for EncoderBody destruction on the lane (which destroys encoder/staged
+  // before releasing retained Reservation bytes) before checking temp cleanup.
   CHECK(eventually([&] { return zero(h.usage()); }));
+  CHECK(!fs::exists(h.path("partial.mp4")));
+  int leftover = 0;
+  for (const auto& entry : fs::directory_iterator(h.root)) {
+    if (entry.path().filename().string().starts_with(".nt-media-tmp-")) ++leftover;
+  }
+  CHECK(leftover == 0);
 }
 
 // Gate: an abort that comes after a finish committed changes nothing. The
@@ -766,10 +773,9 @@ void deferredRefusalBlocksFinish(Suite& t) {
   CHECK(gaps <= 1);
   CHECK(contains(h.entry("finish"), "finish:Error:"));
   CHECK(h.probe->count("finish") <= finishes + 1);
-  h.eval("media.abort(enc); record('probe', media.packetTimes(" + quoted(out) + ", 1));");
-  CHECK(h.settle("probe"));
-  CHECK(contains(h.entry("probe"), "probe:Error:native media:"));
+  h.eval("media.abort(enc);");
   CHECK(h.tracker->waitIdle(Clock::now() + seconds(20)));
+  CHECK(!fs::exists(out));
   CHECK(eventually([&] { return zero(h.ledger->usage()); }));
 }
 
@@ -800,10 +806,9 @@ void deferredRefusalOfLastWrite(Suite& t) {
   CHECK(contains(h.entry("w1"), "w1:Error:a waiting host operation can never start"));
   CHECK(h.entry("finish") == "finish:Error:native media encoder write 2 was refused before it ran");
   CHECK(h.probe->count("finish") == finishes + 1);
-  h.eval("media.abort(enc); record('probe', media.packetTimes(" + quoted(out) + ", 1));");
-  CHECK(h.settle("probe"));
-  CHECK(contains(h.entry("probe"), "probe:Error:native media:"));
+  h.eval("media.abort(enc);");
   CHECK(h.tracker->waitIdle(Clock::now() + seconds(20)));
+  CHECK(!fs::exists(out));
   CHECK(eventually([&] { return zero(h.ledger->usage()); }));
 }
 
@@ -864,11 +869,9 @@ void writeSeesRefusedWrite(Suite& t) {
     CHECK(h.probe->encoderWrites == writes);
   }
   CHECK(contains(h.entry("blocker"), "blocker:ok:"));
-  h.eval("media.abort(enc); media.close(Number(entry('blocker').split(':')[2]));"
-         "record('probe', media.packetTimes(" + quoted(out) + ", 1));");
-  CHECK(h.settle("probe"));
-  CHECK(contains(h.entry("probe"), "probe:Error:native media:"));
+  h.eval("media.abort(enc); media.close(Number(entry('blocker').split(':')[2]));");
   CHECK(h.tracker->waitIdle(Clock::now() + seconds(20)));
+  CHECK(!fs::exists(out));
   CHECK(eventually([&] { return zero(h.ledger->usage()); }));
 }
 
@@ -1178,39 +1181,68 @@ void stagedOutputMetadataFailuresCleanup(Suite& t) {
   CHECK(eventually([&] { return zero(h.usage()); }));
 }
 
-// ASTRA-R2-GR-9: a cancellation arriving after avio_closep() and immediately
-// before StagedMediaOutput::publish() renames into place aborts publication,
-// keeps existing destination bytes intact, and cleans up the staging dir.
+// ASTRA-R2-GR-9 / ASTRA-R3-GR-3: a cancellation arriving after avio_closep()
+// and immediately before StagedMediaOutput::publish() renames into place
+// aborts publication, keeps existing destination bytes intact, and cleans up
+// the staging dir. The hook pauses the media lane while the harness worker
+// thread requests cancellation through the token API (zero off-thread
+// AsyncRun::cancel() calls).
 void cancelBeforePublishDoesNotReplaceTarget(Suite& t) {
   Harness h(threaded());
   h.encode("src.mp4", 6);
   h.encode("target.mp4", 2);
   const std::string original = fileBytes(h.path("target.mp4"));
+
+  // Thread affinity: thread-safe gate shared between the test worker thread
+  // and the media lane hook; synchronized by `mutex` and `cv`.
+  struct PublishGate {
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool paused = false;
+    bool resumed = false;
+  };
+  auto gate = std::make_shared<PublishGate>();
   {
     std::lock_guard lock(h.probe->mutex);
-    h.probe->atHook = [&h](std::string_view point) {
-      if (point == "stage:before_publish" && h.async) {
-        h.async->cancel();
-      }
+    h.probe->atHook = [gate](std::string_view point) {
+      if (point != "stage:before_publish") return;
+      std::unique_lock gLock(gate->mutex);
+      gate->paused = true;
+      gate->cv.notify_all();
+      gate->cv.wait(gLock, [&] { return gate->resumed; });
     };
   }
-  h.eval("record('pubcancel', media.concatCopy({ inputPaths: [" + quoted(h.path("src.mp4")) +
-         "], outPath: " + quoted(h.path("target.mp4")) + " }));");
+  h.eval("globalThis.pubTok = media.createCancelToken();"
+         "record('pubcancel', media.concatCopy({ inputPaths: [" + quoted(h.path("src.mp4")) +
+         "], outPath: " + quoted(h.path("target.mp4")) + ", cancelToken: pubTok }));");
+  {
+    std::unique_lock gLock(gate->mutex);
+    CHECK(gate->cv.wait_for(gLock, seconds(10), [&] { return gate->paused; }));
+  }
+  // Request cancellation strictly on the harness worker thread via the token API.
+  h.eval("media.cancelToken(pubTok);");
+  {
+    std::lock_guard gLock(gate->mutex);
+    gate->resumed = true;
+  }
+  gate->cv.notify_all();
+
   CHECK(h.settle("pubcancel"));
-  CHECK(h.entry("pubcancel") == "pubcancel:AbortError:The operation was aborted");
+  CHECK(h.entry("pubcancel") == "pubcancel:AbortError:native media concatCopy was stopped");
   CHECK(fileBytes(h.path("target.mp4")) == original);
+  h.eval("media.releaseCancelToken(pubTok);");
+  h.endRun();
+  CHECK(h.tracker->waitIdle(Clock::now() + seconds(20)));
+  CHECK(eventually([&] { return zero(h.ledger->usage()); }));
   {
     std::lock_guard lock(h.probe->mutex);
     h.probe->atHook = nullptr;
   }
-  h.endRun();
-  CHECK(h.tracker->waitIdle(Clock::now() + seconds(20)));
   int leftover = 0;
   for (const auto& entry : fs::directory_iterator(h.root)) {
     if (entry.path().filename().string().starts_with(".nt-media-tmp-")) ++leftover;
   }
   CHECK(leftover == 0);
-  CHECK(eventually([&] { return zero(h.ledger->usage()); }));
   h.beginRun();
 }
 

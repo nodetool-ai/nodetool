@@ -888,6 +888,9 @@ std::vector<Clip> unrollClip(const Clip& source, double bpm, double gridOffsetMs
         throw OpError("unrollClip requires finite clip timing");
     }
     if (period <= 0 || period >= total) { return {clip}; }
+    if (total <= SECTION_EPS) {
+        throw OpError("unrollClip requires looped clip duration larger than epsilon");
+    }
     const double estimatedCopies = std::ceil((total - SECTION_EPS) / period);
     if (!std::isfinite(estimatedCopies) || estimatedCopies > static_cast<double>(kMaxUnrollCopies)) {
         throw OpError("unrollClip copy count exceeds maximum limit");
@@ -973,6 +976,9 @@ std::vector<Clip> unrollClip(const Clip& source, double bpm, double gridOffsetMs
             }
         }
         copies.push_back(std::move(copy));
+    }
+    if (copies.empty()) {
+        throw OpError("unrollClip produced no clips");
     }
     return copies;
 }

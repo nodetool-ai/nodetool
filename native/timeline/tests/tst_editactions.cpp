@@ -61,6 +61,7 @@ QJsonArray sourceAnchoredAnimation() {
 
 }  // namespace
 
+// Thread affinity: Qt test main thread only.
 class TestEditActions : public QObject {
     Q_OBJECT
 
@@ -1775,6 +1776,7 @@ private slots:
         for (const auto& t : directed.tracks) {
             tracksArr.append(QJsonObject{{"id", t.id}, {"type", t.type}, {"locked", t.locked}});
         }
+        // DocIndex takes an immutable shared schema::Root shared across snapshots and indices (rule 1).
         const auto root = std::make_shared<const nt::schema::Document>(
             nt::schema::Document::fromJson({{"clips", clipsArr}, {"tracks", tracksArr}}));
         const DocIndex idx(root);
@@ -1815,6 +1817,31 @@ private slots:
 
         const EditDoc loopedDoc = docOf({looped});
         QCOMPARE(trimClipStart(loopedDoc, QStringLiteral("loop"), -10.0, false), loopedDoc.clips);
+
+        // ASTRA-R3-CORE-2: sub-epsilon looped clip (durationMs = 1e-6, loopLengthMs = 5e-7)
+        // must never produce an empty unrolled vector or dereference pieces.front().
+        QJsonObject subEps = clip(QStringLiteral("subEps"), QStringLiteral("v1"), 10.0, 0.000001);
+        subEps.insert(QStringLiteral("loopLengthMs"), 0.0000005);
+        const auto typedSubEps = nt::schema::TimelineClip::fromJson(subEps);
+        QVERIFY_THROWS_EXCEPTION(OpError, mclip::unrollClip(typedSubEps, 120.0, 0.0));
+
+        const EditDoc subEpsDoc = docOf({subEps});
+        QCOMPARE(trimClipStart(subEpsDoc, QStringLiteral("subEps"), -0.0000002, false), subEpsDoc.clips);
+        QCOMPARE(splitClipAtTime(subEpsDoc, QStringLiteral("subEps"), 10.0000005), subEpsDoc.clips);
+
+        // DocIndex / trimMusicClip takes an immutable shared schema::Root (rule 1).
+        const auto subEpsRoot = std::make_shared<const nt::schema::Document>(
+            nt::schema::Document::fromJson({{"clips", QJsonArray{subEps}},
+                                            {"tracks", QJsonArray{QJsonObject{{"id", "v1"}, {"type", "video"}, {"locked", false}}}}}));
+        QVERIFY_THROWS_EXCEPTION(
+            OpError, nt::edit::timing::trimMusicClip(
+                         subEpsRoot, QJsonObject{{"clipId", "subEps"}, {"startMs", 10.0000002}, {"linked", false}}, 0.0));
+
+        // Positive control: looped clip strictly above SECTION_EPS unrolls to a non-empty vector.
+        QJsonObject aboveEps = clip(QStringLiteral("aboveEps"), QStringLiteral("v1"), 10.0, 0.000003);
+        aboveEps.insert(QStringLiteral("loopLengthMs"), 0.000001);
+        const auto abovePieces = mclip::unrollClip(nt::schema::TimelineClip::fromJson(aboveEps), 120.0, 0.0);
+        QVERIFY(!abovePieces.empty());
     }
 
     // TOPS-LOCK-1: huge MIDI startTick under quantize must not trigger float-to-int64 UB.

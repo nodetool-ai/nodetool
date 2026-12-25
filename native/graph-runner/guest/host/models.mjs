@@ -72,7 +72,8 @@ export function openModelRepository(databasePath, userId) {
   const client = new DatabaseSync(databasePath, { timeout: 5000 });
   let db;
   try {
-    client.exec('PRAGMA busy_timeout = 5000');
+    // Keep the busy handler installed by DatabaseSync({ timeout }) instead of
+    // replacing it with PRAGMA busy_timeout (ASTRA-R3-GR-12).
     client.exec('PRAGMA journal_mode = WAL');
     applySqliteBaseline(client);
     // The execution tables (workflows, assets, jobs, secrets) take every

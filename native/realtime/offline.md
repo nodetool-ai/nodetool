@@ -46,8 +46,11 @@ before writing `manifest.partial.json` and atomically renaming the WAVs and
 control-frame counts, sink files, image-frame counts and sanitized sample
 counts. Failures and `SIGTERM`/`SIGINT` cancellation checked before the atomic
 `manifest.json` rename close and remove partial and renamed files without
-publishing a success manifest, exiting `128 + signal`. Once `manifest.json`
-commits, the export succeeds and a late signal preserves exit status `0`.
+publishing a success manifest, exiting `128 + signal`. On POSIX, the CLI blocks
+`SIGTERM` and `SIGINT` before launching workers, exits with status `2` if signal
+watcher setup fails, and keeps those signals blocked through final process exit
+once the export outcome is decided so a late signal arriving after
+`manifest.json` commits cannot terminate the process and preserves exit `0`.
 Existing output directories are rejected, including empty directories.
 
 ## Prepared render command

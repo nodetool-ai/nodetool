@@ -846,6 +846,51 @@ async function resolveStreamPlan(plan, kind, inputs, signal) {
   return plan;
 }
 
+function selectedInputPaths(videoPlan, audioPlan, inputs) {
+  const paths = new Set();
+  const addPlan = (plan) => {
+    if (!plan) return;
+    if ("graph" in plan) {
+      for (const match of plan.graph.matchAll(GRAPH_INPUT_RE)) {
+        const src = inputs[Number(match[1])];
+        if (src?.filePath) paths.add(src.filePath);
+      }
+      return;
+    }
+    const idx = "copy" in plan ? plan.copy : (plan.input ?? 0);
+    const src = inputs[idx];
+    if (src?.filePath) paths.add(src.filePath);
+  };
+  addPlan(videoPlan);
+  addPlan(audioPlan);
+  return [...paths];
+}
+
+async function resolveAudioOutputFormat(audioPlan, inputs, codec, signal) {
+  const ref = firstSelectedStreamRef(audioPlan, "audio");
+  const probed = inputs[ref.inputIndex]
+    ? await probeMedia(inputs[ref.inputIndex].filePath, { signal }).catch(() => null)
+    : null;
+  const selectedAudio = probedStreamAt(probed, "audio", ref.ordinal);
+  const sampleRate = selectedAudio?.sampleRate || 48000;
+  const rawChannels = selectedAudio?.channels || 2;
+  const channels =
+    codec === "libmp3lame" || codec === "mp3" ? Math.min(rawChannels, 2) : rawChannels;
+  return { sampleRate, channels };
+}
+
+async function resolveCopyStart(filePath, seekSec, signal) {
+  if (!(seekSec > 0)) return 0;
+  const media = host();
+  if (typeof media.resolveCopyStart !== "function") return seekSec;
+  const resolved = await withHostCancel(signal, (cancelToken) =>
+    cancelToken !== undefined
+      ? media.resolveCopyStart(filePath, seekSec, 0, cancelToken)
+      : media.resolveCopyStart(filePath, seekSec, 0)
+  );
+  return typeof resolved === "number" && Number.isFinite(resolved) ? Math.max(0, resolved) : seekSec;
+}
+
 // As transformMedia in @nodetool-ai/runtime/media/transform.ts, on the host's
 // filter, encoder, audio encoder, stream copy and mux operations.
 export async function transformMedia(opts) {
@@ -856,32 +901,71 @@ export async function transformMedia(opts) {
   const audioPlan = await resolveStreamPlan(opts.audio, "audio", inputs, signal);
   if (!videoPlan && !audioPlan) throw new Error("No input stream reached the output");
 
+  // Check final destination against EVERY original selected input BEFORE
+  // creating any staging dir or running intermediate encodes (ASTRA-R3-GR-1).
+  const origInputPaths = selectedInputPaths(videoPlan, audioPlan, inputs);
+  const sameFileFn = host().sameFile;
+  for (const inPath of origInputPaths) {
+    if (
+      inPath === opts.outPath ||
+      (typeof sameFileFn === "function" && sameFileFn(inPath, opts.outPath))
+    ) {
+      throw new Error("Native media output cannot alias an input");
+    }
+  }
+
   const isVideoCopy = Boolean(videoPlan && "copy" in videoPlan);
   const isAudioCopy = Boolean(audioPlan && "copy" in audioPlan);
   const shortest = opts.shortest ?? false;
+
+  // Resolve the keyframe-aligned copy window ONCE up front and propagate the
+  // same resolved origin and duration through staging, B-frame fallback
+  // re-encoding, and companion audio filtering/copying (ASTRA-R3-GR-7).
+  let effectiveInputs = inputs;
+  if (isVideoCopy) {
+    const copyIdx = videoPlan.copy;
+    const videoSrc = inputs[copyIdx];
+    if (videoSrc && videoSrc.seekSec > 0) {
+      const actualStart = await resolveCopyStart(videoSrc.filePath, videoSrc.seekSec, signal);
+      effectiveInputs = inputs.map((item, idx) => {
+        if (!item) return item;
+        if (
+          idx === copyIdx ||
+          (item.filePath === videoSrc.filePath &&
+            item.seekSec === videoSrc.seekSec)
+        ) {
+          return { ...item, seekSec: actualStart };
+        }
+        return item;
+      });
+    }
+  }
 
   // Pure stream copy: video copy only, video+audio copy, or audio copy only.
   // Routes straight through host().muxStreamCopy (zero decode/re-encode,
   // honoring per-input seekSec/toSec keyframe-aligned copy windows). If an
   // exact video trim boundary requires an out-of-window B-frame reference that
   // the container cannot hide (ASTRA-R2-GR-6), fall back cleanly to a
-  // re-encoded video boundary so no frame past toSec is presented.
+  // re-encoded video boundary using the already-resolved copy window
+  // (ASTRA-R3-GR-7) so no frame past toSec is presented.
   if ((!videoPlan || isVideoCopy) && (!audioPlan || isAudioCopy)) {
     const copyInputs = [];
     if (videoPlan) {
-      const src = inputs[videoPlan.copy];
+      const src = effectiveInputs[videoPlan.copy];
       copyInputs.push({
         filePath: src.filePath,
         kind: "video",
+        streamIndex: 0,
         ...(src.seekSec > 0 ? { seekSec: src.seekSec } : {}),
         ...(src.toSec !== undefined ? { toSec: src.toSec } : {})
       });
     }
     if (audioPlan) {
-      const src = inputs[audioPlan.copy];
+      const src = effectiveInputs[audioPlan.copy];
       copyInputs.push({
         filePath: src.filePath,
         kind: "audio",
+        streamIndex: 0,
         ...(src.seekSec > 0 ? { seekSec: src.seekSec } : {}),
         ...(src.toSec !== undefined ? { toSec: src.toSec } : {})
       });
@@ -891,6 +975,7 @@ export async function transformMedia(opts) {
         host().muxStreamCopy({
           inputs: copyInputs,
           outPath: opts.outPath,
+          sourceInputPaths: origInputPaths,
           ...(opts.format ? { format: opts.format } : {}),
           shortest,
           ...(opts.muxerOptions ? { muxerOptions: opts.muxerOptions } : {}),
@@ -903,6 +988,7 @@ export async function transformMedia(opts) {
       if (!signal?.aborted && isVideoCopy && isBframeBoundaryError(error)) {
         return transformMedia({
           ...opts,
+          inputs: effectiveInputs,
           video: { filter: "null", input: videoPlan.copy },
           audio: audioPlan
         });
@@ -912,20 +998,22 @@ export async function transformMedia(opts) {
   }
 
   if (!videoPlan) {
-    const ref = firstSelectedStreamRef(audioPlan, "audio");
-    const probed = inputs[ref.inputIndex]
-      ? await probeMedia(inputs[ref.inputIndex].filePath, { signal }).catch(() => null)
-      : null;
-    const selectedAudio = probedStreamAt(probed, "audio", ref.ordinal);
-    const sampleRate = selectedAudio?.sampleRate || 48000;
     const codec = opts.audioCodec ?? "aac";
-    const rawChannels = selectedAudio?.channels || 2;
-    const channels = codec === "libmp3lame" || codec === "mp3" ? Math.min(rawChannels, 2) : rawChannels;
-    const audio = await openFilterComplex({ ...planFilter(audioPlan, "audio", inputs, ""), signal });
+    const { sampleRate, channels } = await resolveAudioOutputFormat(
+      audioPlan,
+      effectiveInputs,
+      codec,
+      signal
+    );
+    const audio = await openFilterComplex({
+      ...planFilter(audioPlan, "audio", effectiveInputs, ""),
+      signal
+    });
     try {
       await encodeAudioToFile({
         audio: audio.frames(),
         outPath: opts.outPath,
+        sourceInputPaths: origInputPaths,
         codec,
         sampleRate,
         channels,
@@ -951,14 +1039,17 @@ export async function transformMedia(opts) {
 
   const needsStaging =
     (isVideoCopy &&
-      Boolean(inputs[videoPlan.copy].seekSec || inputs[videoPlan.copy].toSec !== undefined)) ||
+      Boolean(
+        effectiveInputs[videoPlan.copy].seekSec ||
+          effectiveInputs[videoPlan.copy].toSec !== undefined
+      )) ||
     (!isVideoCopy && Boolean(audioPlan));
 
   const runTransformBody = async (stageDir) => {
     let picturePath = null;
     let pictureOriginNormalized = false;
     if (isVideoCopy) {
-      const source = inputs[videoPlan.copy];
+      const source = effectiveInputs[videoPlan.copy];
       if (!source.seekSec && source.toSec === undefined) {
         picturePath = source.filePath;
       } else {
@@ -970,6 +1061,7 @@ export async function transformMedia(opts) {
                 {
                   filePath: source.filePath,
                   kind: "video",
+                  streamIndex: 0,
                   ...(source.seekSec > 0 ? { seekSec: source.seekSec } : {}),
                   ...(source.toSec !== undefined ? { toSec: source.toSec } : {})
                 }
@@ -984,10 +1076,11 @@ export async function transformMedia(opts) {
           if (!signal?.aborted && isBframeBoundaryError(error)) {
             await encodePicture(
               { filter: "null", input: videoPlan.copy },
-              inputs,
+              effectiveInputs,
               picturePath,
               audioPlan ? { ...opts, format: undefined } : opts,
-              signal
+              signal,
+              undefined
             );
             pictureOriginNormalized = true;
           } else {
@@ -999,32 +1092,36 @@ export async function transformMedia(opts) {
       picturePath = audioPlan ? `${stageDir}/picture${tempExt}` : opts.outPath;
       await encodePicture(
         videoPlan,
-        inputs,
+        effectiveInputs,
         picturePath,
         audioPlan ? { ...opts, format: undefined } : opts,
-        signal
+        signal,
+        audioPlan ? undefined : origInputPaths
       );
       pictureOriginNormalized = true;
     }
     if (!audioPlan) return;
     if (isAudioCopy) {
-      const audioSource = inputs[audioPlan.copy];
+      const audioSource = effectiveInputs[audioPlan.copy];
       await withHostCancel(signal, (cancelToken) =>
         host().muxStreamCopy({
           inputs: [
             {
               filePath: picturePath,
               kind: "video",
+              streamIndex: 0,
               ...(pictureOriginNormalized ? { originSec: 0 } : {})
             },
             {
               filePath: audioSource.filePath,
               kind: "audio",
+              streamIndex: 0,
               ...(audioSource.seekSec > 0 ? { seekSec: audioSource.seekSec } : {}),
               ...(audioSource.toSec !== undefined ? { toSec: audioSource.toSec } : {})
             }
           ],
           outPath: opts.outPath,
+          sourceInputPaths: origInputPaths,
           ...(opts.format ? { format: opts.format } : {}),
           shortest,
           ...(opts.muxerOptions ? { muxerOptions: opts.muxerOptions } : {}),
@@ -1034,13 +1131,27 @@ export async function transformMedia(opts) {
       );
       return;
     }
-    const audio = await openFilterComplex({ ...planFilter(audioPlan, "audio", inputs, ""), signal });
+    const audioCodec = opts.audioCodec ?? "aac";
+    const { sampleRate, channels } = await resolveAudioOutputFormat(
+      audioPlan,
+      effectiveInputs,
+      audioCodec,
+      signal
+    );
+    const audio = await openFilterComplex({
+      ...planFilter(audioPlan, "audio", effectiveInputs, ""),
+      signal
+    });
     try {
       await muxAudioWithVideoCopy({
         videoPath: picturePath,
+        videoStreamIndex: 0,
         audio: audio.frames(),
         outPath: opts.outPath,
-        codec: opts.audioCodec ?? "aac",
+        sourceInputPaths: origInputPaths,
+        codec: audioCodec,
+        sampleRate,
+        channels,
         ...(opts.format ? { format: opts.format } : {}),
         ...(opts.muxerOptions ? { muxerOptions: opts.muxerOptions } : {}),
         shortest,
@@ -1048,6 +1159,17 @@ export async function transformMedia(opts) {
         ...(opts.maxOutputBytes !== undefined ? { maxOutputBytes: opts.maxOutputBytes } : {}),
         signal
       });
+    } catch (error) {
+      if (!signal?.aborted && isVideoCopy && isBframeBoundaryError(error)) {
+        await audio.close();
+        return transformMedia({
+          ...opts,
+          inputs: effectiveInputs,
+          video: { filter: "null", input: videoPlan.copy },
+          audio: audioPlan
+        });
+      }
+      throw error;
     } finally {
       await audio.close();
     }
@@ -1061,6 +1183,8 @@ export async function transformMedia(opts) {
 }
 
 // openFilterComplex options for a filter or graph plan, with `tail` after it.
+// Explicitly selects ordinal 0 for unqualified references so decoded samples
+// always match probed metadata (ASTRA-R3-GR-10).
 function planFilter(plan, kind, inputs, tail) {
   if ("graph" in plan) {
     const found = new Map();
@@ -1069,6 +1193,7 @@ function planFilter(plan, kind, inputs, tail) {
       const refLabel = ord !== undefined ? `${n}:${k}:${ord}` : `${n}:${k}`;
       if (!source) throw new Error(`The graph reads [${refLabel}] but there is no input ${n}`);
       const parsedOrd = parseStreamOrdinal(ord, refLabel);
+      const streamIndex = parsedOrd ?? 0;
       const label = parsedOrd !== null ? `i${n}${k}_${parsedOrd}` : `i${n}${k}`;
       if (!found.has(label)) {
         found.set(label, {
@@ -1076,7 +1201,7 @@ function planFilter(plan, kind, inputs, tail) {
           kind: k === "v" ? "video" : "audio",
           label,
           seekSec: source.seekSec ?? 0,
-          ...(parsedOrd !== null ? { streamIndex: parsedOrd } : {})
+          streamIndex
         });
       }
       return `[${label}]`;
@@ -1099,7 +1224,7 @@ function planFilter(plan, kind, inputs, tail) {
     tail
   ].filter(Boolean).join(",") || (kind === "audio" ? "anull" : "null");
   return {
-    inputs: [{ filePath: source.filePath, kind, label: "in", seekSec }],
+    inputs: [{ filePath: source.filePath, kind, label: "in", seekSec, streamIndex: 0 }],
     graph: `[in]${chain}[out]`,
     output: "out",
     outputKind: kind
@@ -1110,7 +1235,7 @@ function planFilter(plan, kind, inputs, tail) {
 // Output color tags stay in encoder options (never injected via setparams onto
 // decoded input frames, ASTRA-R2-GR-14) and candidate fallback happens strictly
 // during native encoder initialization before output opens (ASTRA-R2-GR-1, 12).
-async function encodePicture(plan, inputs, outPath, opts, signal) {
+async function encodePicture(plan, inputs, outPath, opts, signal, sourceInputPaths) {
   const ref = firstSelectedStreamRef(plan, "video");
   const first = inputs[ref.inputIndex];
   const info = first ? await probeMedia(first.filePath, { signal }) : null;
@@ -1127,6 +1252,7 @@ async function encodePicture(plan, inputs, outPath, opts, signal) {
       host().runPipeline({
         filter,
         outPath,
+        ...(sourceInputPaths ? { sourceInputPaths } : {}),
         fps,
         spec: primarySpec,
         ...(fallbackSpecs.length > 0 ? { fallbackSpecs } : {}),

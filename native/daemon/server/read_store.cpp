@@ -1410,7 +1410,9 @@ Result<std::unique_ptr<ReadStore>> ReadStore::openImpl(const std::filesystem::pa
     // ASTRA-R2-SVC-4: declared AFTER `workers` so on any throw (e.g. thread creation failure
     // or bad_alloc), unwinding sets `stopping` and wakes already-started workers BEFORE
     // `workers` destroys and joins them, preventing a startup hang.
+    // Thread affinity: opening thread only; signals worker threads via State::mutex and wake.
     struct StartGuard {
+        // Shared with spawned worker threads so unwind can signal stopping before joining them (Rule 1).
         std::shared_ptr<State> st;
         bool armed = true;
         StartGuard(std::shared_ptr<State> s, bool a) : st(std::move(s)), armed(a) {}

@@ -1558,13 +1558,29 @@ const clip16AvPath = `${root}/clip16-av.mp4`;
     );
   }
 
-  // ASTRA-R2-GR-1: same-file overwrite is refused across runPipeline, encodeAudio,
-  // and muxAudio without clobbering the source, and a failed transform preserves
-  // any pre-existing destination file.
+  // ASTRA-R2-GR-1 & ASTRA-R3-GR-1: same-file overwrite is refused across
+  // runPipeline, encodeAudio, muxAudio, AND multi-input mixed transforms (where
+  // intermediate video staging would otherwise lose original input identity),
+  // preserving every single byte of the source and any existing destination.
+  const bytesEqual = (a, b) => {
+    if (!a || !b || a.byteLength !== b.byteLength) return false;
+    for (let i = 0; i < a.byteLength; i++) {
+      if (a[i] !== b[i]) return false;
+    }
+    return true;
+  };
   {
     const inplacePath = `${root}/inplace-guard.mp4`;
     const origBytes = await readFile(clip16AvPath);
     await writeFile(inplacePath, origBytes);
+    const audioOnlyPath = `${root}/inplace-audio-b.m4a`;
+    await transformMedia({
+      inputs: [{ filePath: `${root}/tone.wav` }],
+      outPath: audioOnlyPath,
+      video: null,
+      audio: { filter: "anull", input: 0 },
+      audioCodec: "aac"
+    });
     for (const [label, opts] of [
       [
         "runPipeline",
@@ -1577,6 +1593,25 @@ const clip16AvPath = `${root}/clip16-av.mp4`;
       [
         "muxAudio",
         { inputs: [{ filePath: inplacePath }], outPath: inplacePath, video: { copy: 0 }, audio: { filter: "anull", input: 0 }, audioCodec: "aac" }
+      ],
+      [
+        "mixed-2-input-filtered-video-copied-audio",
+        {
+          inputs: [{ filePath: inplacePath }, { filePath: audioOnlyPath }],
+          outPath: inplacePath,
+          video: { filter: "hflip", input: 0 },
+          audio: { copy: 1 }
+        }
+      ],
+      [
+        "mixed-2-input-trimmed-copy-video-filtered-audio",
+        {
+          inputs: [{ filePath: inplacePath, seekSec: 0, toSec: 0.8 }, { filePath: `${root}/tone.wav` }],
+          outPath: inplacePath,
+          video: { copy: 0 },
+          audio: { filter: "anull", input: 1 },
+          audioCodec: "aac"
+        }
       ]
     ]) {
       let rejected = false;
@@ -1587,8 +1622,8 @@ const clip16AvPath = `${root}/clip16-av.mp4`;
       }
       const after = await readFile(inplacePath);
       assert(
-        rejected && after.byteLength === origBytes.byteLength && after[0] === origBytes[0],
-        `ASTRA-R2-GR-1 ${label} refuses same-file overwrite without truncating input`
+        rejected && bytesEqual(after, origBytes),
+        `ASTRA-R3-GR-1 ${label} refuses same-file overwrite without mutating a single byte of input`
       );
     }
 
@@ -1609,8 +1644,57 @@ const clip16AvPath = `${root}/clip16-av.mp4`;
     }
     const afterDest = await readFile(keepDest);
     assert(
-      failed && afterDest.byteLength === sentinel.byteLength && afterDest[0] === 83,
+      failed && bytesEqual(afterDest, sentinel),
       "ASTRA-R2-GR-1 failing runPipeline leaves pre-existing destination intact"
+    );
+
+    // ASTRA-R3-GR-2: streaming openVideoFrameEncoder writes exclusively to
+    // staging and publishes only in finish(); aborting or failing on frame 2
+    // (dimension mismatch) leaves an existing destination completely intact.
+    const streamAbortDest = `${root}/stream-abort-dest.mp4`;
+    await writeFile(streamAbortDest, sentinel);
+    const encAbort = await openVideoFrameEncoder({
+      outPath: streamAbortDest,
+      fps: 2,
+      width: 8,
+      height: 8,
+      input: "rgba",
+      spec: { codec: "libx264", pixelFormat: "yuv420p", options: { preset: "veryfast", crf: "0" } }
+    });
+    const frame8 = new Uint8Array(8 * 8 * 4);
+    for (let i = 0; i < frame8.length; i += 4) frame8.set([10, 200, 50, 255], i);
+    await encAbort.write(frame8);
+    await encAbort.abort();
+    assert(
+      bytesEqual(await readFile(streamAbortDest), sentinel),
+      "ASTRA-R3-GR-2 streaming encoder abort after frame 0 preserves existing destination bytes"
+    );
+
+    const streamFail2Dest = `${root}/stream-fail2-dest.mp4`;
+    await writeFile(streamFail2Dest, sentinel);
+    const png8 = await globalThis.__host.image.encodePngAsync(frame8, 8, 8);
+    const frame16 = new Uint8Array(16 * 16 * 4);
+    for (let i = 0; i < frame16.length; i += 4) frame16.set([200, 10, 50, 255], i);
+    const png16 = await globalThis.__host.image.encodePngAsync(frame16, 16, 16);
+    const encFail2 = await openVideoFrameEncoder({
+      outPath: streamFail2Dest,
+      fps: 2,
+      width: 8,
+      height: 8,
+      input: "png",
+      spec: { codec: "libx264", pixelFormat: "yuv420p", options: { preset: "veryfast", crf: "0" } }
+    });
+    await encFail2.write(png8);
+    let secondFrameFailed = false;
+    try {
+      await encFail2.write(png16);
+    } catch {
+      secondFrameFailed = true;
+    }
+    await encFail2.abort();
+    assert(
+      secondFrameFailed && bytesEqual(await readFile(streamFail2Dest), sentinel),
+      "ASTRA-R3-GR-2 streaming encoder frame-2 dimension failure preserves existing destination bytes"
     );
   }
 
@@ -1697,8 +1781,240 @@ const clip16AvPath = `${root}/clip16-av.mp4`;
     const shortVideoPts = await packetTimes(shortestAudioWinsOut);
     const shortVideoMax = shortVideoPts.length ? Math.max(...shortVideoPts) : 0;
     assert(
-      shortVideoPts.length > 0 && shortVideoMax <= 0.75,
-      `ASTRA-R2-GR-7 shortest=true truncates 2s video to 0.5s filtered audio (vMax=${shortVideoMax.toFixed(3)}, pkts=${shortVideoPts.length})`
+      shortVideoPts.length > 0 && shortVideoMax <= 0.55,
+      `ASTRA-R2-GR-7 / ASTRA-R3-GR-6 shortest=true truncates 2s video to 0.5s filtered audio (vMax=${shortVideoMax.toFixed(3)}, pkts=${shortVideoPts.length})`
+    );
+  }
+
+  // ASTRA-R3-GR-5: muxStreamCopy establishes a known video toSec cutoff BEFORE
+  // decoder reorder lookahead advances the scheduler so unrestricted longer
+  // audio cannot be muxed past the 1.0s video cutoff when shortest=true.
+  {
+    const vid4s = `${root}/nonreordered-4s.mp4`;
+    const enc4 = await openVideoFrameEncoder({
+      outPath: vid4s,
+      fps: 10,
+      width: 16,
+      height: 16,
+      input: "rgba",
+      spec: {
+        codec: "libx264",
+        pixelFormat: "yuv420p",
+        options: { preset: "ultrafast", crf: "23", profile: "baseline" }
+      }
+    });
+    const px4 = new Uint8Array(16 * 16 * 4);
+    for (let f = 0; f < 40; f++) {
+      for (let i = 0; i < px4.length; i += 4) px4.set([(f * 6) & 255, 100, 180, 255], i);
+      await enc4.write(px4);
+    }
+    await enc4.finish();
+    const aud4s = `${root}/audio-4s.m4a`;
+    await transformMedia({
+      inputs: [{ filePath: `${root}/tone.wav` }],
+      outPath: aud4s,
+      video: null,
+      audio: { filter: "apad=whole_dur=4,atrim=end=4", input: 0 },
+      audioCodec: "aac"
+    });
+    const cut1sOut = `${root}/r3-gr5-short-video-long-audio.mkv`;
+    await transformMedia({
+      inputs: [{ filePath: vid4s, seekSec: 0, toSec: 1.0 }, { filePath: aud4s }],
+      outPath: cut1sOut,
+      format: "matroska",
+      video: { copy: 0 },
+      audio: { copy: 1 },
+      shortest: true
+    });
+    const vPts = await packetTimes(cut1sOut);
+    const vMax = vPts.length ? Math.max(...vPts) : 99;
+    const pcm = await decodeAudioToPcm(cut1sOut, { sampleRate: 48000, channels: 2 });
+    const aDur = pcm.samples.length / (pcm.channels * pcm.sampleRate);
+    assert(
+      vPts.length === 10 && vMax <= 0.95 && aDur >= 0.85 && aDur <= 1.1,
+      `ASTRA-R3-GR-5 shortest=true with 1.0s video cutoff stops BOTH tracks at ~1.0s (vPkts=${vPts.length}, vMax=${vMax.toFixed(3)}, aDur=${aDur.toFixed(3)})`
+    );
+  }
+
+  // ASTRA-R3-GR-6: mixed muxing (muxAudio) holds pending frames/packets before
+  // committing so delayed-first-frame audio (> video end) writes 0 delayed audio
+  // frames and reordered B-frame video + short audio rejects/re-encodes cleanly
+  // without leaking frames past the audio cutoff.
+  {
+    const delayed3sOut = `${root}/r3-gr6-delayed-3s-audio.mkv`;
+    await transformMedia({
+      inputs: [{ filePath: clip16Path }, { filePath: `${root}/tone.wav` }],
+      outPath: delayed3sOut,
+      format: "matroska",
+      video: { copy: 0 },
+      audio: { filter: "atrim=end=0.5,asetpts=PTS+3/TB", input: 1 },
+      audioCodec: "aac",
+      shortest: true
+    });
+    const delayedProbe = await probeMedia(delayed3sOut);
+    let delayedAudDur = 0;
+    try {
+      const delayedPcm = await decodeAudioToPcm(delayed3sOut, { sampleRate: 48000, channels: 2 });
+      delayedAudDur = delayedPcm.samples.length / (delayedPcm.channels * delayedPcm.sampleRate);
+    } catch (err) {
+      if (!String(err?.message ?? err).includes("input has no frames")) throw err;
+    }
+    assert(
+      delayedProbe.durationSec <= 2.15 && delayedAudDur <= 0.05,
+      `ASTRA-R3-GR-6 delayed 3s audio + 2s video with shortest=true emits no audio past 2s (dur=${delayedProbe.durationSec}, aDur=${delayedAudDur.toFixed(3)})`
+    );
+
+    const bframeShortAudOut = `${root}/r3-gr6-bframe-short-audio.mkv`;
+    const bframeSrcPath = `${root}/bframe-clip.mp4`;
+    await transformMedia({
+      inputs: [{ filePath: bframeSrcPath }, { filePath: `${root}/tone.wav` }],
+      outPath: bframeShortAudOut,
+      format: "matroska",
+      video: { copy: 0 },
+      audio: { filter: "atrim=end=0.5", input: 1 },
+      audioCodec: "aac",
+      shortest: true
+    });
+    const bfReader = await openRgbaFrameReader({ filePath: bframeShortAudOut, filter: "format=rgba" });
+    const bfPts = [];
+    try {
+      for (;;) {
+        const f = await bfReader.next();
+        if (!f) break;
+        bfPts.push(f.ptsSec);
+      }
+    } finally {
+      await bfReader.close();
+    }
+    const bfMax = bfPts.length ? Math.max(...bfPts) : 99;
+    assert(
+      bfPts.length > 0 && bfMax <= 0.55,
+      `ASTRA-R3-GR-6 reordered B-frame video + 0.5s audio with shortest=true emits no video frame past 0.5s (count=${bfPts.length}, max=${bfMax.toFixed(3)})`
+    );
+  }
+
+  // ASTRA-R3-GR-7: non-keyframe seek (0.5s with keyframe at 0.0s) resolves the
+  // copy start window ONCE and propagates that exact origin/duration through
+  // B-frame re-encode fallback AND companion filtered audio.
+  {
+    const markerVid = `${root}/r3-gr7-marker-vid.mp4`;
+    const encM = await openVideoFrameEncoder({
+      outPath: markerVid,
+      fps: 10,
+      width: 32,
+      height: 32,
+      input: "rgba",
+      spec: {
+        codec: "libx264",
+        pixelFormat: "yuv420p",
+        options: { preset: "medium", crf: "18", profile: "high" }
+      }
+    });
+    for (let f = 0; f < 20; f++) {
+      const px = new Uint8Array(32 * 32 * 4);
+      // [0.0..0.5) RED, [0.5..1.0) GREEN, [1.0..2.0) BLUE, with subtle pattern so B-frames form.
+      const base = f < 5 ? [235, 20, 20] : f < 10 ? [20, 235, 20] : [20, 20, 235];
+      for (let y = 0; y < 32; y++) {
+        for (let x = 0; x < 32; x++) {
+          const idx = (y * 32 + x) * 4;
+          const jitter = ((f * 7 + x + y) % 16) - 8;
+          px[idx] = Math.max(0, Math.min(255, base[0] + jitter));
+          px[idx + 1] = Math.max(0, Math.min(255, base[1] + jitter));
+          px[idx + 2] = Math.max(0, Math.min(255, base[2] + jitter));
+          px[idx + 3] = 255;
+        }
+      }
+      await encM.write(px);
+    }
+    await encM.finish();
+
+    // Audio marker: [0.0..0.5) loud 440Hz tone, [0.5..2.0) silence.
+    const markerAv = `${root}/r3-gr7-marker-av.mp4`;
+    const markerAud = await openFilterComplex({
+      inputs: [],
+      graph: "sine=frequency=440:sample_rate=48000:duration=0.5[s1];anullsrc=r=48000:cl=mono,atrim=end=1.5[s2];[s1][s2]concat=n=2:v=0:a=1[out]",
+      output: "out",
+      outputKind: "audio"
+    });
+    try {
+      await muxAudioWithVideoCopy({
+        videoPath: markerVid,
+        audio: markerAud.frames(),
+        outPath: markerAv,
+        codec: "aac",
+        sampleRate: 48000,
+        channels: 1,
+        shortest: false
+      });
+    } finally {
+      await markerAud.close();
+    }
+
+    const sampleFirstRgb = async (file) => {
+      const r = await openRgbaFrameReader({ filePath: file, filter: "format=rgba" });
+      let first = null;
+      let count = 0;
+      try {
+        for (;;) {
+          const f = await r.next();
+          if (!f) break;
+          if (!first) first = f;
+          count++;
+        }
+      } finally {
+        await r.close();
+      }
+      const off = (16 * 32 + 16) * 4;
+      return {
+        count,
+        rgb: first ? [first.rgba[off], first.rgba[off + 1], first.rgba[off + 2]] : [-1, -1, -1]
+      };
+    };
+
+    // (a) Copy-trim (with B-frame fallback) at seekSec=0.5, toSec=1.05 -> starts at keyframe 0.0 (RED, ~11 frames).
+    const fbTrimOut = `${root}/r3-gr7-bframe-fallback.mp4`;
+    await transformMedia({
+      inputs: [{ filePath: markerAv, seekSec: 0.5, toSec: 1.05 }],
+      outPath: fbTrimOut,
+      video: { copy: 0 },
+      audio: null
+    });
+    const fbInfo = await sampleFirstRgb(fbTrimOut);
+    assert(
+      fbInfo.count >= 10 && fbInfo.count <= 12 && fbInfo.rgb[0] > 180 && fbInfo.rgb[1] < 80,
+      `ASTRA-R3-GR-7 non-keyframe copy-trim preserves keyframe-aligned [0.0, 1.05] RED start (count=${fbInfo.count}, rgb=${fbInfo.rgb})`
+    );
+
+    // (b) Mixed copied-video + filtered-audio at seekSec=0.5, toSec=1.05 -> BOTH video (RED) AND audio (loud 440Hz in first 0.3s) start at 0.0s!
+    const mixedTrimOut = `${root}/r3-gr7-mixed-sync.mp4`;
+    await transformMedia({
+      inputs: [{ filePath: markerAv, seekSec: 0.5, toSec: 1.05 }],
+      outPath: mixedTrimOut,
+      video: { copy: 0 },
+      audio: { filter: "volume=1.0", input: 0 },
+      audioCodec: "aac",
+      shortest: false
+    });
+    const mixInfo = await sampleFirstRgb(mixedTrimOut);
+    const mixPcm = await decodeAudioToPcm(mixedTrimOut, { sampleRate: 48000, channels: 1 });
+    const firstSliceLen = Math.min(mixPcm.samples.length, Math.floor(48000 * 0.3));
+    let sumSq = 0;
+    for (let i = 0; i < firstSliceLen; i++) sumSq += mixPcm.samples[i] * mixPcm.samples[i];
+    const firstRms = firstSliceLen > 0 ? Math.sqrt(sumSq / firstSliceLen) : 0;
+    const silentStart = Math.min(mixPcm.samples.length, Math.floor(48000 * 0.6));
+    const silentEnd = Math.min(mixPcm.samples.length, Math.floor(48000 * 0.9));
+    let silentSq = 0;
+    for (let i = silentStart; i < silentEnd; i++) silentSq += mixPcm.samples[i] * mixPcm.samples[i];
+    const silentRms = silentEnd > silentStart ? Math.sqrt(silentSq / (silentEnd - silentStart)) : 1;
+    const mixAudDur = mixPcm.samples.length / (mixPcm.channels * mixPcm.sampleRate);
+    assert(
+      mixInfo.count >= 10 &&
+        mixInfo.rgb[0] > 180 &&
+        mixInfo.rgb[1] < 80 &&
+        firstRms > 0.05 &&
+        silentRms < 0.01 &&
+        mixAudDur >= 0.9,
+      `ASTRA-R3-GR-7 mixed copy-video + filtered-audio aligns BOTH to keyframe 0.0s (frames=${mixInfo.count}, rgb=${mixInfo.rgb}, firstRms=${firstRms.toFixed(3)}, silentRms=${silentRms.toFixed(3)}, aDur=${mixAudDur.toFixed(3)})`
     );
   }
 
@@ -1893,6 +2209,54 @@ const clip16AvPath = `${root}/clip16-av.mp4`;
       overflowOrdinalRejected = true;
     }
     assert(overflowOrdinalRejected, "ASTRA-R2-GR-13 out-of-range ordinal [0:a:999999999999] is rejected");
+
+    // ASTRA-R3-GR-10: mixed video + audio muxing preserves selected track's
+    // sample rate and channel count (44.1 kHz mono on track 1), and unqualified
+    // [1:a] consistently selects ordinal 0 for both metadata and decoded audio.
+    const stereo16Path = `${root}/r3-gr10-stereo-16k.wav`;
+    const mono44Path = `${root}/r3-gr10-mono-44k.wav`;
+    await makeRateWav(stereo16Path, 16000, "stereo");
+    await makeRateWav(mono44Path, 44100, "mono");
+    const dualMixedMkv = `${root}/r3-gr10-dual.mkv`;
+    await globalThis.__host.media.muxStreamCopy({
+      inputs: [
+        { filePath: stereo16Path, kind: "audio" },
+        { filePath: mono44Path, kind: "audio" }
+      ],
+      outPath: dualMixedMkv,
+      format: "matroska"
+    });
+    const mixedOrd1Out = `${root}/r3-gr10-mixed-ord1.mkv`;
+    await transformMedia({
+      inputs: [{ filePath: clip16Path }, { filePath: dualMixedMkv }],
+      outPath: mixedOrd1Out,
+      format: "matroska",
+      video: { copy: 0 },
+      audio: { graph: "[1:a:1]anull[outa]", output: "outa" },
+      audioCodec: "aac",
+      shortest: true
+    });
+    const mixedOrd1Probe = await probeMedia(mixedOrd1Out);
+    assert(
+      mixedOrd1Probe.audio?.sampleRate === 44100 && mixedOrd1Probe.audio?.channels === 1,
+      `ASTRA-R3-GR-10 mixed [1:a:1] preserves 44.1kHz mono (got ${mixedOrd1Probe.audio?.sampleRate}Hz ${mixedOrd1Probe.audio?.channels}ch)`
+    );
+
+    const mixedUnqualOut = `${root}/r3-gr10-mixed-unqual.mkv`;
+    await transformMedia({
+      inputs: [{ filePath: clip16Path }, { filePath: dualMixedMkv }],
+      outPath: mixedUnqualOut,
+      format: "matroska",
+      video: { copy: 0 },
+      audio: { graph: "[1:a]anull[outa]", output: "outa" },
+      audioCodec: "aac",
+      shortest: true
+    });
+    const mixedUnqualProbe = await probeMedia(mixedUnqualOut);
+    assert(
+      mixedUnqualProbe.audio?.sampleRate === 16000 && mixedUnqualProbe.audio?.channels === 2,
+      `ASTRA-R3-GR-10 unqualified mixed [1:a] consistently selects ordinal 0 (got ${mixedUnqualProbe.audio?.sampleRate}Hz ${mixedUnqualProbe.audio?.channels}ch)`
+    );
   }
 
   // ASTRA-R2-GR-14: requesting color_range/colorspace performs real pixel range
@@ -1967,6 +2331,50 @@ const clip16AvPath = `${root}/clip16-av.mp4`;
         redR >= 230 && redG <= 25 && redB <= 25 &&
         bluR <= 25 && bluG <= 25 && bluB >= 230,
       `ASTRA-R2-GR-14 tv->pc conversion preserves black/white/chroma pixels and pc/bt709 tags (range=${pcProbe.video?.colorRange}, cs=${pcProbe.video?.colorspace}, blk=${blkR},${blkG},${blkB}, wht=${whtR},${whtG},${whtB}, red=${redR},${redG},${redB}, blu=${bluR},${bluG},${bluB})`
+    );
+
+    // ASTRA-R3-GR-11: streaming openVideoFrameEncoder converts limited-range
+    // filtered pixels to match requested color_range=pc and colorspace=bt709.
+    const streamPcOut = `${root}/r3-gr11-stream-pc.mp4`;
+    const encStreamPc = await openVideoFrameEncoder({
+      outPath: streamPcOut,
+      fps: 2,
+      input: "rgba",
+      width: 16,
+      height: 16,
+      spec: {
+        codec: "libx264",
+        pixelFormat: "yuv420p",
+        filter: "scale=out_color_matrix=bt709:out_range=tv",
+        options: { preset: "veryfast", crf: "0", color_range: "pc", colorspace: "bt709" }
+      }
+    });
+    await encStreamPc.write(bw);
+    await encStreamPc.finish();
+    const sPcProbe = await probeMedia(streamPcOut);
+    const sPcReader = await openRgbaFrameReader({ filePath: streamPcOut, filter: "format=rgba" });
+    let sPcFrame = null;
+    try {
+      sPcFrame = await sPcReader.next();
+    } finally {
+      await sPcReader.close();
+    }
+    const sSample = (x, y) => {
+      const off = (y * 16 + x) * 4;
+      return sPcFrame ? [sPcFrame.rgba[off], sPcFrame.rgba[off + 1], sPcFrame.rgba[off + 2]] : [-1, -1, -1];
+    };
+    const [sBlkR, sBlkG, sBlkB] = sSample(3, 3);
+    const [sWhtR, sWhtG, sWhtB] = sSample(12, 3);
+    const [sRedR, sRedG, sRedB] = sSample(3, 12);
+    const [sBluR, sBluG, sBluB] = sSample(12, 12);
+    assert(
+      sPcProbe.video?.colorRange === "pc" &&
+        sPcProbe.video?.colorspace === "bt709" &&
+        sBlkR <= 10 && sBlkG <= 10 && sBlkB <= 10 &&
+        sWhtR >= 245 && sWhtG >= 245 && sWhtB >= 245 &&
+        sRedR >= 230 && sRedG <= 25 && sRedB <= 25 &&
+        sBluR <= 25 && sBluG <= 25 && sBluB >= 230,
+      `ASTRA-R3-GR-11 streaming encoder tv->pc converts pixels to match pc/bt709 tags (range=${sPcProbe.video?.colorRange}, cs=${sPcProbe.video?.colorspace}, blk=${sBlkR},${sBlkG},${sBlkB}, wht=${sWhtR},${sWhtG},${sWhtB}, red=${sRedR},${sRedG},${sRedB}, blu=${sBluR},${sBluG},${sBluB})`
     );
   }
 

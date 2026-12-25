@@ -3,9 +3,13 @@
 #include "nodetool/realtime/live_bench.h"
 #endif
 #include <atomic>
+#include <charconv>
 #include <cstdint>
+#include <cstdlib>
 #include <iostream>
 #include <memory>
+#include <stdexcept>
+#include <string_view>
 #include <thread>
 #include <vector>
 #ifndef _WIN32
@@ -68,8 +72,11 @@ void drainPendingSignal(int sig) noexcept {
 }
 #endif
 
-// Main thread only. Blocks SIGTERM and SIGINT before any worker starts and
-// restores the prior thread signal mask on scope exit (native rules 6, 9, 14).
+// Main thread only. Blocks SIGTERM and SIGINT before any worker starts.
+// Restores m_oldMask on unwind if watcher initialization fails; once the CLI
+// outcome is decided, keepBlockedThroughExit() keeps termination signals
+// blocked through final process exit so no post-commit signal window exists
+// (ASTRA-R3-CORE-20, native rules 6, 9, 14).
 class ScopedSignalMask {
 public:
     ScopedSignalMask() noexcept {
@@ -79,28 +86,54 @@ public:
         m_installed = (::pthread_sigmask(SIG_BLOCK, &m_masked, &m_oldMask) == 0);
     }
     ~ScopedSignalMask() {
-        if (!m_installed) { return; }
-#if defined(__APPLE__)
-        // Drain any blocked SIGTERM/SIGINT delivered during the guarded export
-        // scope before unmasking so restoring m_oldMask never terminates a
-        // process that already decided its exit status (e.g. exit 0 after
-        // manifest.json commit or 128 + sig after rollback).
-        if (sigismember(&m_oldMask, SIGTERM) == 0) { drainPendingSignal(SIGTERM); }
-        if (sigismember(&m_oldMask, SIGINT) == 0) { drainPendingSignal(SIGINT); }
-#endif
+        if (!m_installed || m_keepBlockedThroughExit) { return; }
         (void)::pthread_sigmask(SIG_SETMASK, &m_oldMask, nullptr);
     }
     ScopedSignalMask(const ScopedSignalMask&) = delete;
     ScopedSignalMask& operator=(const ScopedSignalMask&) = delete;
 
     bool installed() const noexcept { return m_installed; }
+    void keepBlockedThroughExit() noexcept { m_keepBlockedThroughExit = true; }
     const sigset_t& masked() const noexcept { return m_masked; }
 
 private:
     sigset_t m_masked{};
     sigset_t m_oldMask{};
     bool m_installed = false;
+    bool m_keepBlockedThroughExit = false;
 };
+
+int parseOptionalEnvFd(const char* name) noexcept {
+    const char* raw = std::getenv(name);
+    if (raw == nullptr || *raw == '\0') { return -1; }
+    const std::string_view sv(raw);
+    int fd = -1;
+    const auto res = std::from_chars(sv.data(), sv.data() + sv.size(), fd);
+    if (res.ec != std::errc{} || res.ptr != sv.data() + sv.size() || fd < 0) { return -1; }
+    return fd;
+}
+
+// Optional deterministic teardown barrier used only by offline_test to deliver
+// a real POSIX signal right after the watcher joins and FDs close, immediately
+// before ~ScopedSignalMask() executes (ASTRA-R3-CORE-20).
+void waitForTestTeardownGate() noexcept {
+    const int readyFd = parseOptionalEnvFd("NT_REALTIME_TEST_TEARDOWN_READY_FD");
+    const int gateFd = parseOptionalEnvFd("NT_REALTIME_TEST_TEARDOWN_GATE_FD");
+    if (readyFd >= 0) {
+        const char ready = 'R';
+        while (::write(readyFd, &ready, 1) < 0 && errno == EINTR) {}
+        (void)::close(readyFd);
+    }
+    if (gateFd >= 0) {
+        char buf = 0;
+        for (;;) {
+            const ssize_t n = ::read(gateFd, &buf, 1);
+            if (n < 0 && errno == EINTR) { continue; }
+            if (n <= 0) { break; }
+        }
+        (void)::close(gateFd);
+    }
+}
 
 // Thread-safe (lock-free atomics): shared via std::shared_ptr between
 // ScopedOfflineSignalWatcher (main thread) and its internal signal-waiter
@@ -115,23 +148,29 @@ struct OfflineSignalState {
 // Main thread only. Owns scoped POSIX SIGTERM/SIGINT watching for one CLI
 // invocation with zero mutable global state (native rules 6, 9, 12, 13, 14).
 // Blocks SIGTERM/SIGINT before spawning workers so all child threads inherit
-// the blocked mask, then consumes incoming signals on a dedicated waiter thread
-// that wakes immediately on normal completion.
+// the blocked mask, fails initialization explicitly on setup error (restoring
+// the prior mask during constructor unwind), and keeps termination signals
+// blocked through final process exit once keepSignalsBlockedUntilExit() is
+// called after offlineMain() decides the CLI outcome.
 class ScopedOfflineSignalWatcher {
 public:
     ScopedOfflineSignalWatcher()
         : m_state(std::make_shared<OfflineSignalState>()) {
-        if (!m_signalMask.installed()) { return; }
+        if (!m_signalMask.installed()) {
+            throw std::runtime_error("Failed to install POSIX termination signal mask");
+        }
 #if defined(__APPLE__)
         m_kq.reset(::kqueue());
-        if (!m_kq) { return; }
+        if (!m_kq) {
+            throw std::runtime_error("Failed to create kqueue for termination signal watcher");
+        }
         struct kevent changes[3]{};
         EV_SET(&changes[0], SIGTERM, EVFILT_SIGNAL, EV_ADD | EV_ENABLE | EV_CLEAR, 0, 0, nullptr);
         EV_SET(&changes[1], SIGINT, EVFILT_SIGNAL, EV_ADD | EV_ENABLE | EV_CLEAR, 0, 0, nullptr);
         EV_SET(&changes[2], 1, EVFILT_USER, EV_ADD | EV_ENABLE | EV_CLEAR, 0, 0, nullptr);
         if (::kevent(m_kq.get(), changes, 3, nullptr, 0, nullptr) != 0) {
             m_kq.reset();
-            return;
+            throw std::runtime_error("Failed to register termination signal watcher kevents");
         }
         // Catch any signal that arrived between pthread_sigmask and kevent registration.
         for (const int sig : {SIGTERM, SIGINT}) {
@@ -171,7 +210,7 @@ public:
         if (!m_sigFd || !m_wakeFd) {
             m_sigFd.reset();
             m_wakeFd.reset();
-            return;
+            throw std::runtime_error("Failed to create signalfd/eventfd for termination signal watcher");
         }
         const int sigFd = m_sigFd.get();
         const int wakeFd = m_wakeFd.get();
@@ -242,17 +281,20 @@ public:
 #else
         if (m_watcher.joinable()) { m_watcher.join(); }
 #endif
+        waitForTestTeardownGate();
     }
 
     ScopedOfflineSignalWatcher(const ScopedOfflineSignalWatcher&) = delete;
     ScopedOfflineSignalWatcher& operator=(const ScopedOfflineSignalWatcher&) = delete;
 
+    void keepSignalsBlockedUntilExit() noexcept { m_signalMask.keepBlockedThroughExit(); }
     const std::atomic<bool>* cancelFlag() const noexcept { return &m_state->cancelRequested; }
     int receivedSignal() const noexcept { return m_state->receivedSignal.load(std::memory_order_acquire); }
 
 private:
     // Declared first so m_watcher joins and fds close before m_signalMask
-    // drains and restores the prior thread signal mask on normal or throwing exit.
+    // runs (restoring m_oldMask on constructor unwind, or keeping SIGTERM/SIGINT
+    // blocked through final process exit once keepSignalsBlockedUntilExit() ran).
     ScopedSignalMask m_signalMask;
 #if defined(__APPLE__)
     ScopedFd m_kq;
@@ -284,6 +326,10 @@ int entry(int argc, Character** arguments) {
         ScopedOfflineSignalWatcher signalWatcher;
         bool cancelled = false;
         const int rc = nt::realtime::offlineMain(argv, signalWatcher.cancelFlag(), &cancelled);
+        // Process-level signal policy: keep SIGTERM/SIGINT blocked through
+        // final CLI exit once offlineMain has decided the outcome so no late
+        // signal arriving during teardown can terminate the process after commit.
+        signalWatcher.keepSignalsBlockedUntilExit();
         if (cancelled) {
             const int sig = signalWatcher.receivedSignal();
             if (sig > 0) { return 128 + sig; }

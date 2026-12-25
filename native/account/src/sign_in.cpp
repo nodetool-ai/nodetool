@@ -46,6 +46,10 @@ constexpr std::string_view kDonePage =
     "<body style=\"font-family:sans-serif;padding:2em\">"
     "<p>You can close this tab and return to NodeTool.</p></body>";
 
+// Bounded lock wait for compensating sign-out or pending-handle persistence
+// after a sign-in is cancelled or fails to store.
+constexpr std::chrono::milliseconds kCompensatingLockTimeout{500};
+
 int pollOne(PollFd* fds, size_t count, int timeoutMs) {
 #ifdef _WIN32
   return NT_POLL(fds, static_cast<ULONG>(count), timeoutMs);
@@ -458,7 +462,7 @@ void SignInFlow::cancel() {
   }
 }
 
-SignInResult SignInFlow::finish(std::chrono::milliseconds timeout) {
+SignInResult SignInFlow::finish(std::chrono::milliseconds timeout, std::stop_token cleanupStop) {
   SignInResult out;
   LoopbackListener* listener = nullptr;
   {
@@ -496,17 +500,55 @@ SignInResult SignInFlow::finish(std::chrono::milliseconds timeout) {
     out.message = result.message;
     return out;
   }
+
+  // From this point on the server holds a live session identified by
+  // result.tokens.revocationHandle. Discharge that obligation before
+  // returning whenever persistence does not complete uncancelled.
+  const auto cleanupUnrecordedSession = [&] {
+    EndSessionStatus endStatus = EndSessionStatus::Offline;
+    if (!cleanupStop.stop_requested()) {
+      endStatus = endpoint_.endSessionUntilStopped(result.tokens.revocationHandle, cleanupStop);
+    }
+    if (endStatus == EndSessionStatus::Offline) {
+      const auto boundedLock = std::min(options_.lockTimeout, kCompensatingLockTimeout);
+      (void)recordPendingRevocationHandle(store_, options_, result.tokens, boundedLock);
+    }
+  };
+
+  if (stop_.stop_requested()) {
+    cleanupUnrecordedSession();
+    out.status = SignInStatus::TimedOut;
+    return out;
+  }
+
   if (!recordSignIn(store_, options_, result.tokens, stop_.get_token())) {
+    cleanupUnrecordedSession();
     if (stop_.stop_requested()) {
       out.status = SignInStatus::TimedOut;
       return out;
     }
-    // Nothing here holds the session, so nothing could end it later. End it
-    // on the server now. An offline end leaves it to expire.
-    endpoint_.endSession(result.tokens.revocationHandle);
     out.message = "The sign-in could not be stored on this computer.";
     return out;
   }
+
+  if (stop_.stop_requested()) {
+    // Cancellation arrived after the record and generation were written (for
+    // example during accounts.json upsert). Perform compensating local
+    // sign-out with an independent bounded lock timeout so the cancelled
+    // sign-in is never left persisted as signed in, while keeping the
+    // revocation handle pending for retry if offline or shutting down.
+    AccountSessionOptions compensateOptions = options_;
+    compensateOptions.userId = result.tokens.userId;
+    compensateOptions.lockTimeout = std::min(options_.lockTimeout, kCompensatingLockTimeout);
+    AccountSession compensating(store_, endpoint_, std::move(compensateOptions));
+    (void)compensating.signOutLocally();
+    if (!cleanupStop.stop_requested()) {
+      (void)compensating.endPendingSessions(cleanupStop);
+    }
+    out.status = SignInStatus::TimedOut;
+    return out;
+  }
+
   out.status = SignInStatus::SignedIn;
   out.userId = result.tokens.userId;
   out.displayName = result.tokens.displayName;

@@ -513,7 +513,13 @@ Work splitClipsLinkAware(const Work& work, double atMs, const QStringList& targe
         const Clip& c = box.get();
         const double period = c.loopLengthMsOr(0.0);
         if (toSplit.count(c.id) && period > 0 && period < c.durationMsOr()) {
-            for (auto& piece : unrollLoop(c, bpm, gridOffsetMs)) {
+            std::vector<Clip> pieces;
+            try {
+                pieces = unrollLoop(c, bpm, gridOffsetMs);
+            } catch (const OpError&) {
+                return work;
+            }
+            for (auto& piece : pieces) {
                 preparedTargets.append(piece.id);
                 prepared.emplace_back(std::move(piece));
             }

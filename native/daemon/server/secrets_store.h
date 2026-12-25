@@ -37,6 +37,9 @@ struct SecretStoreOptions {
     // Test hook invoked on the deriving worker thread (outside the store mutex)
     // immediately before running PBKDF2 key derivation for a cold user.
     std::function<void(std::string_view userId)> onBeforeDerive;
+    // Test hook invoked on the opening thread right after all workers are spawned and
+    // before transferring worker handles into SecretStore (ASTRA-R3-CORE-17).
+    std::function<void()> onBeforeCommitOpenForTest;
 #endif
 };
 
@@ -106,6 +109,9 @@ public:
 private:
     // Shared with the threads of the store, which can run past a shutdown that timed out.
     std::shared_ptr<State> m_state;
+    // Worker handles belong exclusively to SecretStore (never State) so a worker thread can
+    // never destroy or self-join its own jthread on startup unwind (ASTRA-R3-CORE-17).
+    std::vector<std::jthread> m_workers;
 };
 
 } // namespace nodetool::daemon::server

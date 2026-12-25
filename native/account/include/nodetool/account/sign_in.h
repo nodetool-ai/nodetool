@@ -135,7 +135,10 @@ public:
   std::optional<std::string> begin(std::string_view app, std::string_view deviceName);
 
   // Wait for the browser, exchange the code and store the session.
-  SignInResult finish(std::chrono::milliseconds timeout);
+  // `cleanupStop` optionally bounds server-side revocation attempts if the
+  // process itself is shutting down; local sign-out compensation and pending
+  // handle persistence always use an independent bounded timeout.
+  SignInResult finish(std::chrono::milliseconds timeout, std::stop_token cleanupStop = {});
 
   void cancel();
 

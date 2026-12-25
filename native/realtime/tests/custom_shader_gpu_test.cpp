@@ -1098,6 +1098,7 @@ void testLiveRenderSessionCustomShaderAndFeedback(const OfflineGpuOptions& gpuOp
         struct ConcurrentProbeResult {
             std::atomic<bool> ok{true};
             std::atomic<bool> done{false};
+            std::atomic<int> wakeCalls{0};
         };
         auto probeResult = std::make_shared<ConcurrentProbeResult>();
         std::weak_ptr<LiveRenderSession> weakSession = session;
@@ -1127,8 +1128,11 @@ void testLiveRenderSessionCustomShaderAndFeedback(const OfflineGpuOptions& gpuOp
                     std::vector<std::uint8_t> rgbaB;
                     std::uint32_t wB = 0, hB = 0;
                     const auto locked = weakSession.lock();
-                    const bool bOk =
-                        locked ? locked->readLastFrameRgba(rgbaB, wB, hB, std::chrono::milliseconds(50)) : true;
+                    const bool bOk = locked
+                        ? locked->readLastFrameRgba(
+                              rgbaB, wB, hB, std::chrono::milliseconds(50),
+                              [probeResult] { probeResult->wakeCalls.fetch_add(1, std::memory_order_relaxed); })
+                        : true;
                     probeResult->ok.store(bOk, std::memory_order_release);
                     probeResult->done.store(true, std::memory_order_release);
                 });
@@ -1137,6 +1141,8 @@ void testLiveRenderSessionCustomShaderAndFeedback(const OfflineGpuOptions& gpuOp
         require(probeResult->done.load(std::memory_order_acquire), "ASTRA-R2-SVC-11 Caller B did not finish");
         require(!probeResult->ok.load(std::memory_order_acquire),
                 "ASTRA-R2-SVC-11: concurrent Caller B unexpectedly accepted during Caller A's Ready state");
+        require(probeResult->wakeCalls.load(std::memory_order_acquire) == 0,
+                "ASTRA-R3-CORE-25: Caller B wakeRender was invoked while Caller A owned Ready state");
         require(okA && wA == 4 && hA == 4 && rgbaA.size() == 64,
                 "ASTRA-R2-SVC-11: Caller A failed to consume its Ready frame after concurrent Caller B");
         expectRed(static_cast<int>(rgbaA[0]), 120, "ASTRA-R2-SVC-11 Caller A Ready frame");
@@ -1169,18 +1175,51 @@ void testLiveRenderSessionCustomShaderAndFeedback(const OfflineGpuOptions& gpuOp
             });
         require(!okAbandon, "ASTRA-R2-SVC-11: unpolled capture unexpectedly succeeded before poll");
 
-        // While abandoned capture is still InFlight, Caller B must be rejected.
+        // While abandoned capture is still InFlight, Caller B must be rejected
+        // before admission (wakeRender callback must NEVER be invoked).
         std::vector<std::uint8_t> rgbaBusy;
         std::uint32_t wBusy = 0, hBusy = 0;
-        require(!session->readLastFrameRgba(rgbaBusy, wBusy, hBusy, std::chrono::milliseconds(10)),
-                "ASTRA-R2-SVC-11: Caller B unexpectedly admitted while abandoned capture was InFlight");
+        int busyWakeCalls = 0;
+        require(!session->readLastFrameRgba(
+                    rgbaBusy, wBusy, hBusy, std::chrono::milliseconds(50),
+                    [&] { ++busyWakeCalls; }),
+                "ASTRA-R2-SVC-11: Caller B unexpectedly succeeded while abandoned capture was InFlight");
+        require(busyWakeCalls == 0,
+                "ASTRA-R3-CORE-25: Caller B was admitted (wakeRender invoked) while abandoned capture was still InFlight");
 
         // Now complete the abandoned map callback; it must unmap/release and return to Idle.
         wgpuDevicePoll(bundle->device.get(), true, nullptr);
         wgpuInstanceProcessEvents(bundle->instance.get());
 
-        // Subsequent fresh capture succeeds with the newly rendered frame (126).
-        expectRed(renderAndCaptureRed(true), 126, "ASTRA-R2-SVC-11 fresh capture after abandoned InFlight");
+        // Subsequent fresh capture is genuinely admitted (wakeRender invoked once)
+        // and succeeds with the newly rendered frame (126).
+        int freshWakeCalls = 0;
+        std::vector<std::uint8_t> rgbaFresh;
+        std::uint32_t wFresh = 0, hFresh = 0;
+        const bool okFresh = session->readLastFrameRgba(
+            rgbaFresh, wFresh, hFresh, std::chrono::milliseconds(500), [&] {
+                ++freshWakeCalls;
+                RenderFrameContext ctx;
+                ctx.streamSeconds = static_cast<double>(frameIdx) / 60.0;
+                ctx.dtSeconds = 1.0 / 60.0;
+                ctx.presentationSeconds = ctx.streamSeconds;
+                ctx.surfaceWidth = 4;
+                ctx.surfaceHeight = 4;
+                ctx.scaledWidth = 4;
+                ctx.scaledHeight = 4;
+                ctx.frameIndex = frameIdx++;
+                ctx.running = true;
+                require(session->renderFrame(bundle->device.get(), bundle->queue.get(), targetView.get(),
+                                             static_cast<std::uint32_t>(WGPUTextureFormat_RGBA8Unorm), ctx),
+                        "ASTRA-R3-CORE-25 fresh capture renderFrame failed");
+                wgpuDevicePoll(bundle->device.get(), true, nullptr);
+                wgpuInstanceProcessEvents(bundle->instance.get());
+            });
+        require(freshWakeCalls == 1,
+                "ASTRA-R3-CORE-25: fresh capture after abandoned InFlight completion was not admitted");
+        require(okFresh && wFresh == 4 && hFresh == 4 && rgbaFresh.size() == 64,
+                "ASTRA-R2-SVC-11 fresh capture after abandoned InFlight failed");
+        expectRed(static_cast<int>(rgbaFresh[0]), 126, "ASTRA-R2-SVC-11 fresh capture after abandoned InFlight");
     }
 
     // Resolution change (4x4 -> 8x6): double-buffered capture adjusts cleanly off the render thread.

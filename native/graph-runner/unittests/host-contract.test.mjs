@@ -1,6 +1,8 @@
 import "./context-env.mjs";
 import "../guest/env/index.mjs";
 import { GuestContext } from "../guest/host/context.mjs";
+import { assertLocalPathIsOwn, createLocalWorkspace } from "../guest/host/runtime.mjs";
+import * as fs from "../guest/host/fs.mjs";
 import { isHostError } from "guest-real:@nodetool-ai/runtime-core/host";
 import { HOST_CONTRACT_CASES } from "../../../packages/runtime-core/tests/host-contract/cases.ts";
 
@@ -191,6 +193,42 @@ if (typeof root === "string" && root.length > 0) {
         } finally {
           await fixture.cleanup?.();
         }
+      }
+    },
+    {
+      id: 28,
+      name: "28. LocalWorkspace.isNestedFolder & assertLocalPathIsOwn & GuestContext.findProjectAsset (GR-13, GR-19)",
+      async run() {
+        const ws = createLocalWorkspace(root);
+        fs.writeFileSync(`${root}/ordinary.txt`, "data");
+        fs.mkdirSync(`${root}/plain-sub`, { recursive: true });
+        // Ordinary existing file, absent output path, and plain subdir must pass.
+        assert((await ws.isNestedFolder("ordinary.txt")) === false, "ordinary file is not nested folder");
+        assert((await ws.isNestedFolder("out.png")) === false, "absent file is not nested folder");
+        assert((await ws.isNestedFolder("plain-sub")) === false, "plain dir is not nested folder");
+        assert((await ws.isNestedFolder("nested-proj")) === true, "nested project folder detected");
+        await assertLocalPathIsOwn(ws, root, `${root}/ordinary.txt`);
+        await assertLocalPathIsOwn(ws, root, `${root}/out.png`);
+        await assertLocalPathIsOwn(ws, root, `${root}/plain-sub/out.png`);
+        // Actual nested project folder must be refused.
+        let nestedRefused = false;
+        try {
+          await assertLocalPathIsOwn(ws, root, `${root}/nested-proj/out.png`);
+        } catch (err) {
+          nestedRefused = err?.name === "WorkspaceReservedPathError";
+        }
+        assert(nestedRefused, "nested project folder path refused");
+        // Reserved `.nodetool` path must still be refused.
+        let reservedRefused = false;
+        try {
+          await assertLocalPathIsOwn(ws, root, `${root}/.nodetool/secret.json`);
+        } catch (err) {
+          reservedRefused = err?.name === "WorkspaceReservedPathError";
+        }
+        assert(reservedRefused, "direct .nodetool path refused");
+        // GuestContext.findProjectAsset returns null cleanly without projectId/grant.
+        const ctx = new GuestContext({ jobId: "j-asset", workflowId: "wf" });
+        assert((await ctx.findProjectAsset("docs/readme.md")) === null, "findProjectAsset returns null without projectId");
       }
     }
   ];

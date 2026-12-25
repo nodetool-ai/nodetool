@@ -11,6 +11,7 @@
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
+#include <QtCore/QRandomGenerator>
 #include <QtCore/QString>
 #include <QtCore/QStringList>
 #include <QtCore/QTemporaryDir>
@@ -37,6 +38,7 @@
 #include <array>
 #include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -45,13 +47,24 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
 #ifndef _WIN32
 #include <csignal>
 #include <fcntl.h>
+#include <signal.h>
 #include <unistd.h>
+#if defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
+#define NODETOOL_TIMELINE_RENDER_USE_KQUEUE 1
+#include <sys/event.h>
+#include <sys/time.h>
+#elif defined(__linux__)
+#include <poll.h>
+#include <sys/eventfd.h>
+#include <sys/signalfd.h>
+#endif
 #else
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -83,73 +96,33 @@ constexpr int kExitUsageOrPolicyError = 2;
 constexpr int kExitCancelled = 3;
 
 // ---------------------------------------------------------------------------
-// Async-signal-safe POSIX cancellation guard (TR-LOCK-1, native/AGENTS.md Rule 14)
+// Invocation-scoped POSIX cancellation watcher (ASTRA-R3-OTH-12, Rules 1, 9, 12, 13, 14)
 // ---------------------------------------------------------------------------
 
-#ifndef _WIN32
-// Async-signal-safe stop flag written only by POSIX SIGTERM/SIGINT handler.
-// POSIX signal handlers carry no user pointer, so a lock-free atomic flag is
-// the only portable signal-safe channel back to the main thread.
-std::atomic<bool> gCancelRequested{false};
+// Thread-safe (lock-free atomics): shared via std::shared_ptr between
+// ScopedSignalWatcher (main thread) and its internal POSIX signal-waiter
+// thread so neither mutable global state nor a raw `this` capture is needed.
+struct RenderCancelState {
+    std::atomic<bool> cancelRequested{false};
+    std::atomic<int> receivedSignal{0};
+    std::atomic<bool> stopping{false};
+};
 static_assert(std::atomic<bool>::is_always_lock_free);
 
-void handleTerminationSignal(int /*sig*/) noexcept
+bool isCancelRequested(const std::atomic<bool>* cancelFlag) noexcept
 {
-    gCancelRequested.store(true, std::memory_order_release);
+    return cancelFlag != nullptr && cancelFlag->load(std::memory_order_acquire);
 }
 
-bool isCancelRequested() noexcept
-{
-    return gCancelRequested.load(std::memory_order_acquire);
-}
-
-// Thread affinity: main thread only. Installs POSIX SIGTERM/SIGINT handlers so
-// probe/encode loops unwind QTemporaryDir and unlink temp files cleanly.
-class ScopedSignalGuard final {
-public:
-    ScopedSignalGuard() noexcept
-    {
-        gCancelRequested.store(false, std::memory_order_relaxed);
-        struct sigaction action {};
-        action.sa_handler = &handleTerminationSignal;
-        sigemptyset(&action.sa_mask);
-        action.sa_flags = SA_RESETHAND | SA_RESTART;
-        m_termInstalled = (::sigaction(SIGTERM, &action, &m_oldTerm) == 0);
-        m_intInstalled = (::sigaction(SIGINT, &action, &m_oldInt) == 0);
-    }
-
-    ~ScopedSignalGuard() noexcept
-    {
-        if (m_termInstalled) {
-            (void)::sigaction(SIGTERM, &m_oldTerm, nullptr);
-        }
-        if (m_intInstalled) {
-            (void)::sigaction(SIGINT, &m_oldInt, nullptr);
-        }
-    }
-
-    ScopedSignalGuard(const ScopedSignalGuard&) = delete;
-    ScopedSignalGuard& operator=(const ScopedSignalGuard&) = delete;
-    ScopedSignalGuard(ScopedSignalGuard&&) = delete;
-    ScopedSignalGuard& operator=(ScopedSignalGuard&&) = delete;
-
-private:
-    struct sigaction m_oldTerm {};
-    struct sigaction m_oldInt {};
-    bool m_termInstalled = false;
-    bool m_intInstalled = false;
-};
-
-// Thread affinity: main thread only. RAII wrapper for one POSIX file descriptor (Rule 6).
+#ifndef _WIN32
+// Thread affinity: single owner (main thread or watcher thread). Non-copyable,
+// non-movable RAII wrapper for one POSIX file descriptor (Rule 6).
 class ScopedFd final {
 public:
     explicit ScopedFd(int fd = -1) noexcept : m_fd(fd) {}
     ~ScopedFd() noexcept
     {
-        if (m_fd >= 0) {
-            (void)::close(m_fd);
-            m_fd = -1;
-        }
+        reset();
     }
 
     ScopedFd(const ScopedFd&) = delete;
@@ -159,6 +132,14 @@ public:
 
     [[nodiscard]] int get() const noexcept { return m_fd; }
     [[nodiscard]] bool valid() const noexcept { return m_fd >= 0; }
+
+    void reset(int fd = -1) noexcept
+    {
+        if (m_fd >= 0) {
+            (void)::close(m_fd);
+        }
+        m_fd = fd;
+    }
 
     int closeChecked() noexcept
     {
@@ -173,24 +154,315 @@ public:
 private:
     int m_fd = -1;
 };
-#else
-bool isCancelRequested() noexcept
+
+void drainPendingBlockedSignal(int sig) noexcept
 {
-    return false;
+#if defined(NODETOOL_TIMELINE_RENDER_USE_KQUEUE)
+    sigset_t pending;
+    sigemptyset(&pending);
+    if (::sigpending(&pending) == 0 && sigismember(&pending, sig) == 1) {
+        sigset_t single;
+        sigemptyset(&single);
+        sigaddset(&single, sig);
+        int consumed = 0;
+        (void)::sigwait(&single, &consumed);
+    }
+#else
+    sigset_t single;
+    sigemptyset(&single);
+    sigaddset(&single, sig);
+    struct timespec zero {0, 0};
+    while (::sigtimedwait(&single, nullptr, &zero) > 0) {
+    }
+#endif
 }
 
-// Thread affinity: main thread only. No-op placeholder on Windows.
-class ScopedSignalGuard final {
+// Thread affinity: main thread only. Blocks SIGTERM and SIGINT before any
+// worker/Qt/FFmpeg threads start so all threads inherit the blocked mask,
+// preserving cooperative cleanup across repeated termination signals, and
+// drains pending signals before restoring the prior mask on scope exit.
+class ScopedSignalMask final {
 public:
-    ScopedSignalGuard() noexcept = default;
-    ~ScopedSignalGuard() noexcept = default;
-    ScopedSignalGuard(const ScopedSignalGuard&) = delete;
-    ScopedSignalGuard& operator=(const ScopedSignalGuard&) = delete;
-    ScopedSignalGuard(ScopedSignalGuard&&) = delete;
-    ScopedSignalGuard& operator=(ScopedSignalGuard&&) = delete;
+    ScopedSignalMask() noexcept
+    {
+        sigemptyset(&m_masked);
+        sigaddset(&m_masked, SIGTERM);
+        sigaddset(&m_masked, SIGINT);
+        m_installed = (::pthread_sigmask(SIG_BLOCK, &m_masked, &m_oldMask) == 0);
+    }
+
+    ~ScopedSignalMask() noexcept
+    {
+        if (!m_installed) {
+            return;
+        }
+        // Drain any blocked SIGTERM/SIGINT delivered during teardown before
+        // unmasking so restoring m_oldMask cannot abort exit after cleanup.
+        if (sigismember(&m_oldMask, SIGTERM) == 0) {
+            drainPendingBlockedSignal(SIGTERM);
+        }
+        if (sigismember(&m_oldMask, SIGINT) == 0) {
+            drainPendingBlockedSignal(SIGINT);
+        }
+        (void)::pthread_sigmask(SIG_SETMASK, &m_oldMask, nullptr);
+    }
+
+    ScopedSignalMask(const ScopedSignalMask&) = delete;
+    ScopedSignalMask& operator=(const ScopedSignalMask&) = delete;
+    ScopedSignalMask(ScopedSignalMask&&) = delete;
+    ScopedSignalMask& operator=(ScopedSignalMask&&) = delete;
+
+    [[nodiscard]] bool installed() const noexcept { return m_installed; }
+    [[nodiscard]] const sigset_t& masked() const noexcept { return m_masked; }
+
+private:
+    sigset_t m_masked {};
+    sigset_t m_oldMask {};
+    bool m_installed = false;
 };
 
-// Thread affinity: main thread only. RAII wrapper for one Win32 HANDLE (Rule 6).
+// Thread affinity: main thread only. Owns invocation-scoped POSIX SIGTERM/SIGINT
+// monitoring with zero mutable global state (Rules 1, 6, 9, 12, 13, 14).
+// Signals remain blocked until destructor completion so repeated termination
+// signals cannot bypass AtomicOutputFile / QTemporaryDir cleanup.
+class ScopedSignalWatcher final {
+public:
+    ScopedSignalWatcher()
+        : m_state(std::make_shared<RenderCancelState>())
+    {
+        if (!m_signalMask.installed()) {
+            return;
+        }
+#if defined(NODETOOL_TIMELINE_RENDER_USE_KQUEUE)
+        m_kq.reset(::kqueue());
+        if (m_kq.valid() && ::fcntl(m_kq.get(), F_SETFD, FD_CLOEXEC) != 0) {
+            m_kq.reset();
+        }
+        if (m_kq.valid()) {
+            std::array<struct kevent, 3> changes {};
+            EV_SET(&changes[0], SIGTERM, EVFILT_SIGNAL, EV_ADD | EV_ENABLE | EV_CLEAR, 0, 0, nullptr);
+            EV_SET(&changes[1], SIGINT, EVFILT_SIGNAL, EV_ADD | EV_ENABLE | EV_CLEAR, 0, 0, nullptr);
+            EV_SET(&changes[2], 1, EVFILT_USER, EV_ADD | EV_ENABLE | EV_CLEAR, 0, 0, nullptr);
+            if (::kevent(m_kq.get(), changes.data(), static_cast<int>(changes.size()), nullptr, 0, nullptr) != 0) {
+                m_kq.reset();
+            }
+        }
+        // Catch any signal that arrived between pthread_sigmask and kevent setup.
+        for (const int sig : {SIGTERM, SIGINT}) {
+            sigset_t pending;
+            sigemptyset(&pending);
+            if (::sigpending(&pending) == 0 && sigismember(&pending, sig) == 1) {
+                int expected = 0;
+                (void)m_state->receivedSignal.compare_exchange_strong(expected, sig, std::memory_order_acq_rel);
+                m_state->cancelRequested.store(true, std::memory_order_release);
+                drainPendingBlockedSignal(sig);
+            }
+        }
+        const int kqFd = m_kq.get();
+        auto state = m_state;
+        if (kqFd >= 0) {
+            m_watcher = std::jthread([kqFd, state = std::move(state)] {
+                while (!state->stopping.load(std::memory_order_acquire)) {
+                    struct kevent ev {};
+                    struct timespec timeout {0, 250'000'000};
+                    const int n = ::kevent(kqFd, nullptr, 0, &ev, 1, &timeout);
+                    if (n < 0) {
+                        if (errno == EINTR) {
+                            continue;
+                        }
+                        return;
+                    }
+                    if (n == 0) {
+                        continue;
+                    }
+                    if (ev.filter == EVFILT_USER) {
+                        return;
+                    }
+                    if (ev.filter == EVFILT_SIGNAL) {
+                        const int sig = static_cast<int>(ev.ident);
+                        int expected = 0;
+                        (void)state->receivedSignal.compare_exchange_strong(
+                            expected, sig, std::memory_order_acq_rel);
+                        state->cancelRequested.store(true, std::memory_order_release);
+                        drainPendingBlockedSignal(sig);
+                    }
+                }
+            });
+        } else {
+            // Bounded fallback if kqueue() failed so destructor join never blocks.
+            m_watcher = std::jthread([state = std::move(state)] {
+                while (!state->stopping.load(std::memory_order_acquire)) {
+                    for (const int sig : {SIGTERM, SIGINT}) {
+                        sigset_t pending;
+                        sigemptyset(&pending);
+                        if (::sigpending(&pending) == 0 && sigismember(&pending, sig) == 1) {
+                            int expected = 0;
+                            (void)state->receivedSignal.compare_exchange_strong(
+                                expected, sig, std::memory_order_acq_rel);
+                            state->cancelRequested.store(true, std::memory_order_release);
+                            drainPendingBlockedSignal(sig);
+                        }
+                    }
+                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                }
+            });
+        }
+#elif defined(__linux__)
+        m_sigFd.reset(::signalfd(-1, &m_signalMask.masked(), SFD_NONBLOCK | SFD_CLOEXEC));
+        m_wakeFd.reset(::eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC));
+        if (!m_sigFd.valid() || !m_wakeFd.valid()) {
+            m_sigFd.reset();
+            m_wakeFd.reset();
+            const sigset_t mask = m_signalMask.masked();
+            auto state = m_state;
+            m_watcher = std::jthread([mask, state = std::move(state)] {
+                while (!state->stopping.load(std::memory_order_acquire)) {
+                    struct timespec ts {0, 10'000'000};
+                    const int sig = ::sigtimedwait(&mask, nullptr, &ts);
+                    if (sig > 0) {
+                        int expected = 0;
+                        (void)state->receivedSignal.compare_exchange_strong(
+                            expected, sig, std::memory_order_acq_rel);
+                        state->cancelRequested.store(true, std::memory_order_release);
+                    }
+                }
+            });
+            return;
+        }
+        const int sigFd = m_sigFd.get();
+        const int wakeFd = m_wakeFd.get();
+        auto state = m_state;
+        m_watcher = std::jthread([sigFd, wakeFd, state = std::move(state)] {
+            std::array<struct pollfd, 2> fds {};
+            fds[0] = {sigFd, POLLIN, 0};
+            fds[1] = {wakeFd, POLLIN, 0};
+            while (!state->stopping.load(std::memory_order_acquire)) {
+                const int n = ::poll(fds.data(), static_cast<nfds_t>(fds.size()), 250);
+                if (n < 0) {
+                    if (errno == EINTR) {
+                        continue;
+                    }
+                    return;
+                }
+                if (n == 0) {
+                    continue;
+                }
+                if ((static_cast<unsigned>(fds[1].revents) &
+                     static_cast<unsigned>(POLLIN | POLLHUP | POLLERR | POLLNVAL)) != 0u) {
+                    return;
+                }
+                if ((static_cast<unsigned>(fds[0].revents) & static_cast<unsigned>(POLLIN)) != 0u) {
+                    struct signalfd_siginfo si {};
+                    while (::read(sigFd, &si, sizeof(si)) == static_cast<ssize_t>(sizeof(si))) {
+                        const int sig = static_cast<int>(si.ssi_signo);
+                        int expected = 0;
+                        (void)state->receivedSignal.compare_exchange_strong(
+                            expected, sig, std::memory_order_acq_rel);
+                        state->cancelRequested.store(true, std::memory_order_release);
+                    }
+                }
+            }
+        });
+#else
+        const sigset_t mask = m_signalMask.masked();
+        auto state = m_state;
+        m_watcher = std::jthread([mask, state = std::move(state)] {
+            while (!state->stopping.load(std::memory_order_acquire)) {
+                struct timespec ts {0, 10'000'000};
+                const int sig = ::sigtimedwait(&mask, nullptr, &ts);
+                if (sig > 0) {
+                    int expected = 0;
+                    (void)state->receivedSignal.compare_exchange_strong(
+                        expected, sig, std::memory_order_acq_rel);
+                    state->cancelRequested.store(true, std::memory_order_release);
+                }
+            }
+        });
+#endif
+    }
+
+    ~ScopedSignalWatcher() noexcept
+    {
+        m_state->stopping.store(true, std::memory_order_release);
+#if defined(NODETOOL_TIMELINE_RENDER_USE_KQUEUE)
+        if (m_kq.valid()) {
+            struct kevent trigger {};
+            EV_SET(&trigger, 1, EVFILT_USER, 0, NOTE_TRIGGER, 0, nullptr);
+            (void)::kevent(m_kq.get(), &trigger, 1, nullptr, 0, nullptr);
+        }
+        if (m_watcher.joinable()) {
+            m_watcher.join();
+        }
+        m_kq.reset();
+#elif defined(__linux__)
+        if (m_wakeFd.valid()) {
+            const std::uint64_t one = 1;
+            ssize_t rc = 0;
+            do {
+                rc = ::write(m_wakeFd.get(), &one, sizeof(one));
+            } while (rc < 0 && errno == EINTR);
+        }
+        if (m_watcher.joinable()) {
+            m_watcher.join();
+        }
+        if (m_sigFd.valid()) {
+            struct signalfd_siginfo si {};
+            while (::read(m_sigFd.get(), &si, sizeof(si)) == static_cast<ssize_t>(sizeof(si))) {
+            }
+        }
+        m_wakeFd.reset();
+        m_sigFd.reset();
+#else
+        if (m_watcher.joinable()) {
+            m_watcher.join();
+        }
+#endif
+    }
+
+    ScopedSignalWatcher(const ScopedSignalWatcher&) = delete;
+    ScopedSignalWatcher& operator=(const ScopedSignalWatcher&) = delete;
+    ScopedSignalWatcher(ScopedSignalWatcher&&) = delete;
+    ScopedSignalWatcher& operator=(ScopedSignalWatcher&&) = delete;
+
+    [[nodiscard]] std::atomic<bool>* cancelFlag() const noexcept { return &m_state->cancelRequested; }
+
+private:
+    // Declared first so m_watcher joins and fds close before m_signalMask
+    // drains pending signals and restores the prior thread mask.
+    ScopedSignalMask m_signalMask;
+#if defined(NODETOOL_TIMELINE_RENDER_USE_KQUEUE)
+    ScopedFd m_kq;
+#elif defined(__linux__)
+    ScopedFd m_sigFd;
+    ScopedFd m_wakeFd;
+#endif
+    // Shared with m_watcher thread (Rules 1, 12).
+    std::shared_ptr<RenderCancelState> m_state;
+    std::jthread m_watcher;
+};
+#else
+// Thread affinity: main thread only. Invocation-scoped cancellation holder on
+// Windows (no POSIX signals).
+class ScopedSignalWatcher final {
+public:
+    ScopedSignalWatcher()
+        : m_state(std::make_shared<RenderCancelState>())
+    {
+    }
+    ~ScopedSignalWatcher() noexcept = default;
+    ScopedSignalWatcher(const ScopedSignalWatcher&) = delete;
+    ScopedSignalWatcher& operator=(const ScopedSignalWatcher&) = delete;
+    ScopedSignalWatcher(ScopedSignalWatcher&&) = delete;
+    ScopedSignalWatcher& operator=(ScopedSignalWatcher&&) = delete;
+
+    [[nodiscard]] std::atomic<bool>* cancelFlag() const noexcept { return &m_state->cancelRequested; }
+
+private:
+    std::shared_ptr<RenderCancelState> m_state;
+};
+
+// Thread affinity: main thread only. Non-copyable, non-movable RAII wrapper for
+// one Win32 HANDLE (Rule 6).
 class ScopedWinHandle final {
 public:
     explicit ScopedWinHandle(HANDLE h = INVALID_HANDLE_VALUE) noexcept : m_handle(h) {}
@@ -225,28 +497,106 @@ private:
 };
 #endif
 
-int ffmpegInterruptCallback(void* /*opaque*/) noexcept
+int ffmpegInterruptCallback(void* opaque) noexcept
 {
-    return isCancelRequested() ? 1 : 0;
+    return isCancelRequested(static_cast<const std::atomic<bool>*>(opaque)) ? 1 : 0;
 }
 
-// Thread affinity: main thread only. Owns one sibling temporary output path,
-// flushing/fsyncing and atomically renaming it into place on commit, or
-// unlinking it automatically on error or cancellation (OP56-R5, TR-LOCK-1).
+// Exclusively creates a unique temporary file in `dirPath` (O_CREAT | O_EXCL on
+// POSIX, CREATE_NEW on Windows) so callers never overwrite or later delete a
+// pre-existing file created by another process (ASTRA-R3-OTH-10).
+bool reserveExclusiveTempFile(const QString& dirPath,
+                              const QString& baseName,
+                              QString& reservedPathOut,
+                              QString& errorOut)
+{
+    const qint64 pid = QCoreApplication::applicationPid();
+    const QDir dir(dirPath);
+    constexpr int kMaxAttempts = 64;
+    for (int attempt = 0; attempt < kMaxAttempts; ++attempt) {
+        const quint64 nonce = QRandomGenerator::system()->generate64();
+        const QString candidate = dir.filePath(
+            QStringLiteral(".%1.%2.%3.tmp")
+                .arg(baseName)
+                .arg(pid)
+                .arg(nonce, 16, 16, QLatin1Char('0')));
+#ifndef _WIN32
+        const QByteArray candidateNative = QFile::encodeName(candidate);
+        int rawFd = -1;
+        do {
+            rawFd = ::open(candidateNative.constData(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+        } while (rawFd < 0 && errno == EINTR);
+        if (rawFd < 0) {
+            if (errno == EEXIST) {
+                continue;
+            }
+            errorOut = QStringLiteral("open(%1, O_CREAT|O_EXCL): %2")
+                           .arg(candidate, QString::fromLocal8Bit(std::strerror(errno)));
+            return false;
+        }
+        ScopedFd fd(rawFd);
+        if (fd.closeChecked() < 0) {
+            const int closeErr = errno;
+            (void)::unlink(candidateNative.constData());
+            errorOut = QStringLiteral("close(%1): %2")
+                           .arg(candidate, QString::fromLocal8Bit(std::strerror(closeErr)));
+            return false;
+        }
+        reservedPathOut = candidate;
+        return true;
+#else
+        const std::wstring candidateWide = candidate.toStdWString();
+        ScopedWinHandle handle(::CreateFileW(candidateWide.c_str(),
+                                             GENERIC_WRITE,
+                                             0,
+                                             nullptr,
+                                             CREATE_NEW,
+                                             FILE_ATTRIBUTE_NORMAL,
+                                             nullptr));
+        if (!handle.valid()) {
+            const DWORD err = ::GetLastError();
+            if (err == ERROR_FILE_EXISTS) {
+                continue;
+            }
+            errorOut = QStringLiteral("CreateFileW(%1, CREATE_NEW) failed (err=%2)")
+                           .arg(candidate)
+                           .arg(static_cast<qulonglong>(err));
+            return false;
+        }
+        if (!handle.closeChecked()) {
+            const DWORD err = ::GetLastError();
+            (void)::DeleteFileW(candidateWide.c_str());
+            errorOut = QStringLiteral("CloseHandle(%1) failed (err=%2)")
+                           .arg(candidate)
+                           .arg(static_cast<qulonglong>(err));
+            return false;
+        }
+        reservedPathOut = candidate;
+        return true;
+#endif
+    }
+    errorOut = QStringLiteral("Failed to reserve a unique temporary file in %1 after %2 attempts")
+                   .arg(dirPath)
+                   .arg(kMaxAttempts);
+    return false;
+}
+
+// Thread affinity: main thread only. Exclusively reserves one sibling temporary
+// output file (O_CREAT | O_EXCL / CREATE_NEW), flushes/fsyncs it, atomically
+// renames it into place, and fsyncs the parent directory on POSIX. Unlinks the
+// temp path on unwind ONLY if this instance created it and has not published it
+// (OP56-R5, TR-LOCK-1, ASTRA-R3-OTH-10, ASTRA-R3-OTH-11).
 class AtomicOutputFile final {
 public:
-    explicit AtomicOutputFile(const QString& finalPath)
+    AtomicOutputFile(const QString& finalPath, const std::atomic<bool>* cancelFlag)
         : m_finalPath(finalPath)
+        , m_cancelFlag(cancelFlag)
     {
-        const QFileInfo fi(finalPath);
-        const qint64 pid = QCoreApplication::applicationPid();
-        m_tempPath = QDir(fi.absolutePath())
-                         .filePath(QStringLiteral(".%1.%2.tmp").arg(fi.fileName()).arg(pid));
     }
 
     ~AtomicOutputFile()
     {
-        if (!m_committed && !m_tempPath.isEmpty()) {
+        if (m_ownsTempFile && !m_published && !m_tempPath.isEmpty()) {
             QFile::remove(m_tempPath);
         }
     }
@@ -256,12 +606,31 @@ public:
     AtomicOutputFile(AtomicOutputFile&&) = delete;
     AtomicOutputFile& operator=(AtomicOutputFile&&) = delete;
 
+    bool prepare(QString& errorOut)
+    {
+        if (m_ownsTempFile) {
+            return true;
+        }
+        const QFileInfo fi(m_finalPath);
+        QString reserved;
+        if (!reserveExclusiveTempFile(fi.absolutePath(), fi.fileName(), reserved, errorOut)) {
+            return false;
+        }
+        m_tempPath = std::move(reserved);
+        m_ownsTempFile = true;
+        return true;
+    }
+
     [[nodiscard]] const QString& tempPath() const noexcept { return m_tempPath; }
     [[nodiscard]] const QString& finalPath() const noexcept { return m_finalPath; }
 
     bool syncAndCommit(QString& errorOut)
     {
-        if (isCancelRequested()) {
+        if (!m_ownsTempFile || m_tempPath.isEmpty()) {
+            errorOut = QStringLiteral("temporary output file was not reserved");
+            return false;
+        }
+        if (isCancelRequested(m_cancelFlag)) {
             errorOut = QStringLiteral("cancelled");
             return false;
         }
@@ -291,7 +660,7 @@ public:
             return false;
         }
 
-        if (isCancelRequested()) {
+        if (isCancelRequested(m_cancelFlag)) {
             errorOut = QStringLiteral("cancelled");
             return false;
         }
@@ -299,6 +668,50 @@ public:
         if (::rename(tmpPathNative.constData(), finalPathNative.constData()) != 0) {
             errorOut = QStringLiteral("rename(%1 -> %2): %3")
                            .arg(m_tempPath, m_finalPath, QString::fromLocal8Bit(std::strerror(errno)));
+            return false;
+        }
+
+        // The output is now published at m_finalPath; never attempt to unlink
+        // m_tempPath even if post-publication directory fsync fails.
+        m_published = true;
+        m_ownsTempFile = false;
+
+        // Synchronize the containing directory so the rename survives power
+        // loss on POSIX filesystems that support directory fsync (ASTRA-R3-OTH-11).
+        const QString parentDir = QFileInfo(m_finalPath).absolutePath();
+        const QByteArray parentDirNative = QFile::encodeName(parentDir);
+        unsigned int openDirFlags = static_cast<unsigned int>(O_RDONLY) | static_cast<unsigned int>(O_CLOEXEC);
+#ifdef O_DIRECTORY
+        openDirFlags |= static_cast<unsigned int>(O_DIRECTORY);
+#endif
+        ScopedFd dirFd(::open(parentDirNative.constData(), static_cast<int>(openDirFlags)));
+        if (!dirFd.valid()) {
+            errorOut = QStringLiteral("post-publish durability failure: open parent dir(%1): %2")
+                           .arg(parentDir, QString::fromLocal8Bit(std::strerror(errno)));
+            return false;
+        }
+        int dirSyncRc = 0;
+        do {
+            dirSyncRc = ::fsync(dirFd.get());
+        } while (dirSyncRc < 0 && errno == EINTR);
+        if (dirSyncRc < 0) {
+            const int dirErr = errno;
+            if (dirErr != EINVAL && dirErr != EROFS && dirErr != EBADF
+#ifdef ENOTSUP
+                && dirErr != ENOTSUP
+#endif
+#ifdef EOPNOTSUPP
+                && dirErr != EOPNOTSUPP
+#endif
+            ) {
+                errorOut = QStringLiteral("post-publish durability failure: fsync parent dir(%1): %2")
+                               .arg(parentDir, QString::fromLocal8Bit(std::strerror(dirErr)));
+                return false;
+            }
+        }
+        if (dirFd.closeChecked() < 0) {
+            errorOut = QStringLiteral("post-publish durability failure: close parent dir(%1): %2")
+                           .arg(parentDir, QString::fromLocal8Bit(std::strerror(errno)));
             return false;
         }
 #else
@@ -331,7 +744,7 @@ public:
             return false;
         }
 
-        if (isCancelRequested()) {
+        if (isCancelRequested(m_cancelFlag)) {
             errorOut = QStringLiteral("cancelled");
             return false;
         }
@@ -344,16 +757,19 @@ public:
                            .arg(static_cast<qulonglong>(::GetLastError()));
             return false;
         }
+        m_published = true;
+        m_ownsTempFile = false;
 #endif
 
-        m_committed = true;
         return true;
     }
 
 private:
     QString m_finalPath;
     QString m_tempPath;
-    bool m_committed = false;
+    const std::atomic<bool>* m_cancelFlag = nullptr;
+    bool m_ownsTempFile = false;
+    bool m_published = false;
 };
 
 bool verifyWritableDirectory(const QString& dirPath, QString& errorOut)
@@ -367,14 +783,12 @@ bool verifyWritableDirectory(const QString& dirPath, QString& errorOut)
         errorOut = QStringLiteral("Failed to create output directory: %1").arg(dirPath);
         return false;
     }
-    const QString probePath = QDir(dirPath).filePath(
-        QStringLiteral(".nodetool-write-probe.%1.tmp").arg(QCoreApplication::applicationPid()));
-    QFile probeFile(probePath);
-    if (!probeFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        errorOut = QStringLiteral("Output directory is not writable (%1): %2").arg(dirPath, probeFile.errorString());
+    QString probePath;
+    QString probeErr;
+    if (!reserveExclusiveTempFile(dirPath, QStringLiteral("nodetool-write-probe"), probePath, probeErr)) {
+        errorOut = QStringLiteral("Output directory is not writable (%1): %2").arg(dirPath, probeErr);
         return false;
     }
-    probeFile.close();
     QFile::remove(probePath);
     return true;
 }
@@ -493,10 +907,11 @@ bool drainEncoder(AVCodecContext* codecCtx,
                   AVStream* stream,
                   AVPacket* pkt,
                   int& packetCount,
+                  const std::atomic<bool>* cancelFlag,
                   QString& errorOut)
 {
     for (;;) {
-        if (isCancelRequested()) {
+        if (isCancelRequested(cancelFlag)) {
             errorOut = QStringLiteral("cancelled");
             return false;
         }
@@ -602,12 +1017,14 @@ public:
                      AVFormatContext* fmtCtx,
                      AVStream* audioStream,
                      AVPacket* pkt,
-                     int64_t totalSamples)
+                     int64_t totalSamples,
+                     const std::atomic<bool>* cancelFlag)
         : m_audioCtx(audioCtx)
         , m_fmtCtx(fmtCtx)
         , m_audioStream(audioStream)
         , m_pkt(pkt)
         , m_totalSamples(totalSamples)
+        , m_cancelFlag(cancelFlag)
         , m_blockSize(audioCtx->frame_size > 0 ? audioCtx->frame_size : 1024)
         , m_variableFrameSize((audioCtx->frame_size <= 0) ||
                               hasFlag(audioCtx->codec->capabilities, AV_CODEC_CAP_VARIABLE_FRAME_SIZE))
@@ -667,14 +1084,14 @@ public:
         if (m_encoderFlushed) {
             return true;
         }
-        if (isCancelRequested()) {
+        if (isCancelRequested(m_cancelFlag)) {
             errorOut = QStringLiteral("cancelled");
             return false;
         }
 
         constexpr double kTwoPi = 6.28318530717958647692;
         while (av_audio_fifo_size(m_fifo.get()) < m_blockSize && !m_swrFlushed) {
-            if (isCancelRequested()) {
+            if (isCancelRequested(m_cancelFlag)) {
                 errorOut = QStringLiteral("cancelled");
                 return false;
             }
@@ -769,7 +1186,7 @@ public:
                 errorOut = QStringLiteral("avcodec_send_frame (audio): %1").arg(avErrorString(rc));
                 return false;
             }
-            return drainEncoder(m_audioCtx, m_fmtCtx, m_audioStream, m_pkt, audioPacketCount, errorOut);
+            return drainEncoder(m_audioCtx, m_fmtCtx, m_audioStream, m_pkt, audioPacketCount, m_cancelFlag, errorOut);
         }
 
         const int rc = avcodec_send_frame(m_audioCtx, nullptr);
@@ -778,7 +1195,7 @@ public:
             return false;
         }
         m_encoderFlushed = true;
-        return drainEncoder(m_audioCtx, m_fmtCtx, m_audioStream, m_pkt, audioPacketCount, errorOut);
+        return drainEncoder(m_audioCtx, m_fmtCtx, m_audioStream, m_pkt, audioPacketCount, m_cancelFlag, errorOut);
     }
 
 private:
@@ -810,6 +1227,7 @@ private:
     AVStream* m_audioStream = nullptr;
     AVPacket* m_pkt = nullptr;
     int64_t m_totalSamples = 0;
+    const std::atomic<bool>* m_cancelFlag = nullptr;
     int m_blockSize = 1024;
     bool m_variableFrameSize = false;
     bool m_smallLastFrame = false;
@@ -824,7 +1242,10 @@ private:
     bool m_encoderFlushed = false;
 };
 
-QJsonObject runVideoMuxProbe(const VideoProbeSpec& spec, const QString& outDir, bool keepOutput)
+QJsonObject runVideoMuxProbe(const VideoProbeSpec& spec,
+                             const QString& outDir,
+                             bool keepOutput,
+                             std::atomic<bool>* cancelFlag)
 {
     QJsonObject result{
         {QStringLiteral("id"), spec.id},
@@ -841,7 +1262,7 @@ QJsonObject runVideoMuxProbe(const VideoProbeSpec& spec, const QString& outDir, 
         {QStringLiteral("outputBytes"), 0},
     };
 
-    if (isCancelRequested()) {
+    if (isCancelRequested(cancelFlag)) {
         result.insert(QStringLiteral("error"), QStringLiteral("cancelled"));
         return result;
     }
@@ -860,7 +1281,12 @@ QJsonObject runVideoMuxProbe(const VideoProbeSpec& spec, const QString& outDir, 
 
     const QString outPath = QDir(outDir).filePath(spec.id + QStringLiteral(".") + spec.extension);
     // Declared before FormatPtr so FFmpeg closes the file handle before ~AtomicOutputFile unlinks .tmp (Rule 1).
-    AtomicOutputFile atomicOut(outPath);
+    AtomicOutputFile atomicOut(outPath, cancelFlag);
+    QString err;
+    if (!atomicOut.prepare(err)) {
+        result.insert(QStringLiteral("error"), err);
+        return result;
+    }
     const QByteArray tmpPathUtf8 = QFile::encodeName(atomicOut.tempPath());
 
     AVFormatContext* rawFmt = nullptr;
@@ -871,7 +1297,7 @@ QJsonObject runVideoMuxProbe(const VideoProbeSpec& spec, const QString& outDir, 
         result.insert(QStringLiteral("error"), QStringLiteral("avformat_alloc_output_context2: %1").arg(avErrorString(rc)));
         return result;
     }
-    fmt->interrupt_callback = AVIOInterruptCB{&ffmpegInterruptCallback, nullptr};
+    fmt->interrupt_callback = AVIOInterruptCB{&ffmpegInterruptCallback, cancelFlag};
 
     CodecPtr videoCtx(avcodec_alloc_context3(videoEnc));
     if (!videoCtx) {
@@ -966,7 +1392,7 @@ QJsonObject runVideoMuxProbe(const VideoProbeSpec& spec, const QString& outDir, 
         }
     }
 
-    if (isCancelRequested()) {
+    if (isCancelRequested(cancelFlag)) {
         result.insert(QStringLiteral("error"), QStringLiteral("cancelled"));
         return result;
     }
@@ -1010,8 +1436,7 @@ QJsonObject runVideoMuxProbe(const VideoProbeSpec& spec, const QString& outDir, 
     const int64_t audioSamples =
         (static_cast<int64_t>(spec.sampleRate) * static_cast<int64_t>(spec.frameCount)) / static_cast<int64_t>(spec.fps);
 
-    QString err;
-    AudioTrackFeeder audioFeeder(audioCtx.get(), fmt.get(), audioStream, pkt.get(), audioSamples);
+    AudioTrackFeeder audioFeeder(audioCtx.get(), fmt.get(), audioStream, pkt.get(), audioSamples, cancelFlag);
     if (!audioFeeder.init(err)) {
         result.insert(QStringLiteral("error"), err);
         return result;
@@ -1023,7 +1448,7 @@ QJsonObject runVideoMuxProbe(const VideoProbeSpec& spec, const QString& outDir, 
     bool videoFlushed = false;
 
     while (!videoFlushed || !audioFeeder.finished()) {
-        if (isCancelRequested()) {
+        if (isCancelRequested(cancelFlag)) {
             result.insert(QStringLiteral("error"), QStringLiteral("cancelled"));
             return result;
         }
@@ -1048,7 +1473,7 @@ QJsonObject runVideoMuxProbe(const VideoProbeSpec& spec, const QString& outDir, 
                     result.insert(QStringLiteral("error"), QStringLiteral("avcodec_send_frame (video): %1").arg(avErrorString(rc)));
                     return result;
                 }
-                if (!drainEncoder(videoCtx.get(), fmt.get(), videoStream, pkt.get(), videoPackets, err)) {
+                if (!drainEncoder(videoCtx.get(), fmt.get(), videoStream, pkt.get(), videoPackets, cancelFlag, err)) {
                     result.insert(QStringLiteral("error"), err);
                     return result;
                 }
@@ -1060,7 +1485,7 @@ QJsonObject runVideoMuxProbe(const VideoProbeSpec& spec, const QString& outDir, 
                                   QStringLiteral("avcodec_send_frame (video flush): %1").arg(avErrorString(rc)));
                     return result;
                 }
-                if (!drainEncoder(videoCtx.get(), fmt.get(), videoStream, pkt.get(), videoPackets, err)) {
+                if (!drainEncoder(videoCtx.get(), fmt.get(), videoStream, pkt.get(), videoPackets, cancelFlag, err)) {
                     result.insert(QStringLiteral("error"), err);
                     return result;
                 }
@@ -1074,7 +1499,7 @@ QJsonObject runVideoMuxProbe(const VideoProbeSpec& spec, const QString& outDir, 
         }
     }
 
-    if (isCancelRequested()) {
+    if (isCancelRequested(cancelFlag)) {
         result.insert(QStringLiteral("error"), QStringLiteral("cancelled"));
         return result;
     }
@@ -1107,7 +1532,10 @@ QJsonObject runVideoMuxProbe(const VideoProbeSpec& spec, const QString& outDir, 
     return result;
 }
 
-QJsonObject runAudioMuxProbe(const AudioProbeSpec& spec, const QString& outDir, bool keepOutput)
+QJsonObject runAudioMuxProbe(const AudioProbeSpec& spec,
+                             const QString& outDir,
+                             bool keepOutput,
+                             std::atomic<bool>* cancelFlag)
 {
     QJsonObject result{
         {QStringLiteral("id"), spec.id},
@@ -1120,7 +1548,7 @@ QJsonObject runAudioMuxProbe(const AudioProbeSpec& spec, const QString& outDir, 
         {QStringLiteral("outputBytes"), 0},
     };
 
-    if (isCancelRequested()) {
+    if (isCancelRequested(cancelFlag)) {
         result.insert(QStringLiteral("error"), QStringLiteral("cancelled"));
         return result;
     }
@@ -1134,7 +1562,12 @@ QJsonObject runAudioMuxProbe(const AudioProbeSpec& spec, const QString& outDir, 
 
     const QString outPath = QDir(outDir).filePath(spec.id + QStringLiteral(".") + spec.extension);
     // Declared before FormatPtr so FFmpeg closes the file handle before ~AtomicOutputFile unlinks .tmp (Rule 1).
-    AtomicOutputFile atomicOut(outPath);
+    AtomicOutputFile atomicOut(outPath, cancelFlag);
+    QString err;
+    if (!atomicOut.prepare(err)) {
+        result.insert(QStringLiteral("error"), err);
+        return result;
+    }
     const QByteArray tmpPathUtf8 = QFile::encodeName(atomicOut.tempPath());
 
     AVFormatContext* rawFmt = nullptr;
@@ -1145,7 +1578,7 @@ QJsonObject runAudioMuxProbe(const AudioProbeSpec& spec, const QString& outDir, 
         result.insert(QStringLiteral("error"), QStringLiteral("avformat_alloc_output_context2: %1").arg(avErrorString(rc)));
         return result;
     }
-    fmt->interrupt_callback = AVIOInterruptCB{&ffmpegInterruptCallback, nullptr};
+    fmt->interrupt_callback = AVIOInterruptCB{&ffmpegInterruptCallback, cancelFlag};
 
     CodecPtr audioCtx(avcodec_alloc_context3(audioEnc));
     if (!audioCtx) {
@@ -1182,7 +1615,7 @@ QJsonObject runAudioMuxProbe(const AudioProbeSpec& spec, const QString& outDir, 
         return result;
     }
 
-    if (isCancelRequested()) {
+    if (isCancelRequested(cancelFlag)) {
         result.insert(QStringLiteral("error"), QStringLiteral("cancelled"));
         return result;
     }
@@ -1205,8 +1638,7 @@ QJsonObject runAudioMuxProbe(const AudioProbeSpec& spec, const QString& outDir, 
         return result;
     }
 
-    QString err;
-    AudioTrackFeeder audioFeeder(audioCtx.get(), fmt.get(), audioStream, pkt.get(), spec.totalSamples);
+    AudioTrackFeeder audioFeeder(audioCtx.get(), fmt.get(), audioStream, pkt.get(), spec.totalSamples, cancelFlag);
     if (!audioFeeder.init(err)) {
         result.insert(QStringLiteral("error"), err);
         return result;
@@ -1214,7 +1646,7 @@ QJsonObject runAudioMuxProbe(const AudioProbeSpec& spec, const QString& outDir, 
 
     int audioPackets = 0;
     while (!audioFeeder.finished()) {
-        if (isCancelRequested()) {
+        if (isCancelRequested(cancelFlag)) {
             result.insert(QStringLiteral("error"), QStringLiteral("cancelled"));
             return result;
         }
@@ -1224,7 +1656,7 @@ QJsonObject runAudioMuxProbe(const AudioProbeSpec& spec, const QString& outDir, 
         }
     }
 
-    if (isCancelRequested()) {
+    if (isCancelRequested(cancelFlag)) {
         result.insert(QStringLiteral("error"), QStringLiteral("cancelled"));
         return result;
     }
@@ -1256,7 +1688,9 @@ QJsonObject runAudioMuxProbe(const AudioProbeSpec& spec, const QString& outDir, 
     return result;
 }
 
-QJsonObject runPngQImageProbe(const QString& outDir, bool keepOutput)
+QJsonObject runPngQImageProbe(const QString& outDir,
+                              bool keepOutput,
+                              const std::atomic<bool>* cancelFlag)
 {
     QJsonObject result{
         {QStringLiteral("id"), QStringLiteral("png_qimage")},
@@ -1266,7 +1700,7 @@ QJsonObject runPngQImageProbe(const QString& outDir, bool keepOutput)
         {QStringLiteral("alphaPreserved"), false},
     };
 
-    if (isCancelRequested()) {
+    if (isCancelRequested(cancelFlag)) {
         result.insert(QStringLiteral("error"), QStringLiteral("cancelled"));
         return result;
     }
@@ -1319,7 +1753,12 @@ QJsonObject runPngQImageProbe(const QString& outDir, bool keepOutput)
     }
 
     const QString outPath = QDir(outDir).filePath(QStringLiteral("png_qimage.png"));
-    AtomicOutputFile atomicOut(outPath);
+    AtomicOutputFile atomicOut(outPath, cancelFlag);
+    QString commitErr;
+    if (!atomicOut.prepare(commitErr)) {
+        result.insert(QStringLiteral("error"), commitErr);
+        return result;
+    }
     {
         QFile f(atomicOut.tempPath());
         if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
@@ -1336,7 +1775,6 @@ QJsonObject runPngQImageProbe(const QString& outDir, bool keepOutput)
         f.close();
     }
 
-    QString commitErr;
     if (!atomicOut.syncAndCommit(commitErr)) {
         result.insert(QStringLiteral("error"), commitErr);
         return result;
@@ -1349,12 +1787,15 @@ QJsonObject runPngQImageProbe(const QString& outDir, bool keepOutput)
     return result;
 }
 
-int runCapabilitiesCommand(int& argc, char** argv, const QString& keepOutputsDir)
+int runCapabilitiesCommand(int& argc,
+                           char** argv,
+                           const QString& keepOutputsDir,
+                           std::atomic<bool>* cancelFlag)
 {
     QCoreApplication app(argc, argv);
     av_log_set_level(AV_LOG_QUIET);
 
-    if (isCancelRequested()) {
+    if (isCancelRequested(cancelFlag)) {
         return kExitCancelled;
     }
 
@@ -1367,7 +1808,7 @@ int runCapabilitiesCommand(int& argc, char** argv, const QString& keepOutputsDir
             std::fprintf(stderr, "Failed to create temporary directory for encoder probes\n");
             return kExitRuntimeError;
         }
-        if (isCancelRequested()) {
+        if (isCancelRequested(cancelFlag)) {
             return kExitCancelled;
         }
         outDir = tempDir->path();
@@ -1394,18 +1835,18 @@ int runCapabilitiesCommand(int& argc, char** argv, const QString& keepOutputsDir
 
     QJsonObject probes;
     auto runVideoProbe = [&](const VideoProbeSpec& spec) -> bool {
-        if (isCancelRequested()) {
+        if (isCancelRequested(cancelFlag)) {
             return false;
         }
-        probes.insert(spec.id, runVideoMuxProbe(spec, outDir, keepOutputs));
-        return !isCancelRequested();
+        probes.insert(spec.id, runVideoMuxProbe(spec, outDir, keepOutputs, cancelFlag));
+        return !isCancelRequested(cancelFlag);
     };
     auto runAudioProbe = [&](const AudioProbeSpec& spec) -> bool {
-        if (isCancelRequested()) {
+        if (isCancelRequested(cancelFlag)) {
             return false;
         }
-        probes.insert(spec.id, runAudioMuxProbe(spec, outDir, keepOutputs));
-        return !isCancelRequested();
+        probes.insert(spec.id, runAudioMuxProbe(spec, outDir, keepOutputs, cancelFlag));
+        return !isCancelRequested(cancelFlag);
     };
 
     if (!runVideoProbe(VideoProbeSpec{
@@ -1491,11 +1932,11 @@ int runCapabilitiesCommand(int& argc, char** argv, const QString& keepOutputsDir
         return kExitCancelled;
     }
 
-    if (isCancelRequested()) {
+    if (isCancelRequested(cancelFlag)) {
         return kExitCancelled;
     }
-    probes.insert(QStringLiteral("png_qimage"), runPngQImageProbe(outDir, keepOutputs));
-    if (isCancelRequested()) {
+    probes.insert(QStringLiteral("png_qimage"), runPngQImageProbe(outDir, keepOutputs, cancelFlag));
+    if (isCancelRequested(cancelFlag)) {
         return kExitCancelled;
     }
 
@@ -2071,11 +2512,14 @@ QJsonObject testImageFormatRoundtrip(const QByteArray& formatName)
     return obj;
 }
 
-int runProbeRhiCommand(int& argc, char** argv, const QString& fontsDir)
+int runProbeRhiCommand(int& argc,
+                       char** argv,
+                       const QString& fontsDir,
+                       const std::atomic<bool>* cancelFlag)
 {
     QGuiApplication app(argc, argv);
 
-    if (isCancelRequested()) {
+    if (isCancelRequested(cancelFlag)) {
         return kExitCancelled;
     }
 
@@ -2122,7 +2566,7 @@ int runProbeRhiCommand(int& argc, char** argv, const QString& fontsDir)
          }},
     };
 
-    if (isCancelRequested()) {
+    if (isCancelRequested(cancelFlag)) {
         return kExitCancelled;
     }
 
@@ -2143,20 +2587,20 @@ int runProbeRhiCommand(int& argc, char** argv, const QString& fontsDir)
         driverDeviceName = QString::fromUtf8(platformRhi.rhi->driverInfo().deviceName);
         rgba8Report = renderOffscreenTarget(
             platformRhi.rhi.get(), vert, frag, QRhiTexture::RGBA8, QStringLiteral("RGBA8"), 1.0f);
-        if (isCancelRequested()) {
+        if (isCancelRequested(cancelFlag)) {
             return kExitCancelled;
         }
         rgba16fReport = renderOffscreenTarget(
             platformRhi.rhi.get(), vert, frag, QRhiTexture::RGBA16F, QStringLiteral("RGBA16F"), 1.5f);
     }
 
-    if (isCancelRequested()) {
+    if (isCancelRequested(cancelFlag)) {
         return kExitCancelled;
     }
 
     const QJsonObject fontReport = runBundledFontProbe(fontsDir);
 
-    if (isCancelRequested()) {
+    if (isCancelRequested(cancelFlag)) {
         return kExitCancelled;
     }
 
@@ -2377,15 +2821,15 @@ int main(int argc, char** argv)
             return kExitOk;
         }
 
-        ScopedSignalGuard signalGuard;
+        ScopedSignalWatcher signalWatcher;
         int qtArgc = static_cast<int>(parsed.qtArgv.size());
         parsed.qtArgv.push_back(nullptr);
 
         if (parsed.subcommand == Subcommand::Capabilities) {
-            return runCapabilitiesCommand(qtArgc, parsed.qtArgv.data(), parsed.keepOutputsDir);
+            return runCapabilitiesCommand(qtArgc, parsed.qtArgv.data(), parsed.keepOutputsDir, signalWatcher.cancelFlag());
         }
         if (parsed.subcommand == Subcommand::ProbeRhi) {
-            return runProbeRhiCommand(qtArgc, parsed.qtArgv.data(), parsed.fontsDir);
+            return runProbeRhiCommand(qtArgc, parsed.qtArgv.data(), parsed.fontsDir, signalWatcher.cancelFlag());
         }
 
         printUsage();

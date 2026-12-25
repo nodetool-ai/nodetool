@@ -72,6 +72,10 @@ constexpr auto kAppsCacheTtl = std::chrono::milliseconds(500);
 constexpr auto kAppConnectTimeout = std::chrono::milliseconds(1500);
 #if defined(_WIN32)
 constexpr std::size_t kWinWriteChunkBytes = 16384;
+// Maximum synchronous WriteFile size on a Windows pipe so even the first write
+// hitting a full pipe observes forward progress well inside kEofStdoutStallTimeout.
+constexpr std::size_t kWinPipeWriteChunkBytes = 256;
+constexpr std::size_t kWinMinPipeWriteChunkBytes = 64;
 constexpr std::size_t kWinOutputBackpressureBytes = 65536;
 #else
 constexpr std::size_t kNoIndex = std::numeric_limits<std::size_t>::max();
@@ -155,16 +159,6 @@ WinHandle duplicateCurrentThreadHandle() noexcept {
     }
     return WinHandle(duplicated);
 }
-
-bool inputPeerClosed(int fd) noexcept {
-    const HANDLE handle = borrowedHandleForFd(fd);
-    if (handle == INVALID_HANDLE_VALUE) return true;
-    if (::GetFileType(handle) != FILE_TYPE_PIPE) return false;
-    DWORD available = 0;
-    if (::PeekNamedPipe(handle, nullptr, 0, nullptr, &available, nullptr) != 0) return false;
-    const DWORD err = ::GetLastError();
-    return err == ERROR_BROKEN_PIPE || err == ERROR_PIPE_NOT_CONNECTED || err == ERROR_INVALID_HANDLE;
-}
 #else
 std::ptrdiff_t readInput(int fd, std::span<char> buffer) {
     while (true) {
@@ -231,11 +225,11 @@ DirStamp currentDirStamp(const std::filesystem::path& dir) {
 
 // The lines the input thread read and async callbacks from local providers
 // (such as SidecarTools workers). Thread-safe: `mutex` guards `lines`,
-// `queuedBytes`, `tasks`, `ended`, `aborted`, `readerStarted`, `exited` and
-// `readerThread`. Shared by the relay loop, the joined input reader thread and
-// async local completions, because an async provider worker (such as
-// SidecarTools) can still invoke a completion callback during teardown after
-// runRelay exits.
+// `queuedBytes`, `tasks`, `ended`, `peerClosed`, `aborted`, `readerStarted`,
+// `exited` and `readerThread`. Shared by the relay loop, the joined input
+// reader thread and async local completions, because an async provider worker
+// (such as SidecarTools) can still invoke a completion callback during teardown
+// after runRelay exits.
 struct Inbox {
     std::mutex mutex;
     std::condition_variable spaceCv;
@@ -244,6 +238,11 @@ struct Inbox {
     std::size_t queuedBytes = 0;
     std::deque<std::function<void()>> tasks;
     bool ended = false;
+#if defined(_WIN32)
+    // Set exclusively by readLoop when paused on spaceCv and PeekNamedPipe reports
+    // a broken pipe; keeps all synchronous input-handle calls on the reader thread.
+    bool peerClosed = false;
+#endif
     bool aborted = false;
     bool exited = false;
     // Set once on the relay thread before any worker starts.
@@ -304,6 +303,7 @@ void readLoop(const std::shared_ptr<Inbox>& inbox, int fd) {
         transport::wake(inbox->wake.write.get());
         return;
     }
+    const bool isPipeInput = (::GetFileType(inputHandle) == FILE_TYPE_PIPE);
 #else
     if (fd < 0) {
         {
@@ -320,7 +320,34 @@ void readLoop(const std::shared_ptr<Inbox>& inbox, int fd) {
     while (true) {
         {
             std::unique_lock lock(inbox->mutex);
-            if (!inbox->aborted && inbox->queuedBytes >= kMaxInboxBytes) {
+            while (!inbox->aborted && inbox->queuedBytes >= kMaxInboxBytes) {
+#if defined(_WIN32)
+                if (isPipeInput && !inbox->peerClosed) {
+                    (void)inbox->spaceCv.wait_for(lock, std::chrono::milliseconds(100), [&] {
+                        return inbox->aborted || inbox->queuedBytes < kMaxInboxBytes;
+                    });
+                    if (inbox->aborted) return;
+                    if (inbox->queuedBytes >= kMaxInboxBytes) {
+                        // Safe on Windows because readLoop is the sole thread touching inputHandle
+                        // and no ReadFile is active while parked on spaceCv (ASTRA-R3-CORE-18).
+                        lock.unlock();
+                        DWORD available = 0;
+                        const BOOL peekOk = ::PeekNamedPipe(inputHandle, nullptr, 0, nullptr, &available, nullptr);
+                        const DWORD peekErr = peekOk != 0 ? ERROR_SUCCESS : ::GetLastError();
+                        lock.lock();
+                        if (inbox->aborted) return;
+                        if (peekOk == 0 &&
+                            (peekErr == ERROR_BROKEN_PIPE || peekErr == ERROR_PIPE_NOT_CONNECTED ||
+                             peekErr == ERROR_INVALID_HANDLE)) {
+                            inbox->peerClosed = true;
+                            lock.unlock();
+                            transport::wake(inbox->wake.write.get());
+                            lock.lock();
+                        }
+                    }
+                    continue;
+                }
+#endif
                 inbox->spaceCv.wait(lock, [&] { return inbox->aborted || inbox->queuedBytes < kMaxInboxBytes; });
             }
             if (inbox->aborted) return;
@@ -455,7 +482,12 @@ private:
 // stop flags.
 class OutputTransport : public Transport {
 public:
-    OutputTransport(int fd, transport::Handle wakeWrite) : m_fd(fd) {
+    OutputTransport(int fd, transport::Handle wakeWrite,
+                    std::chrono::milliseconds stdoutStallTimeout = kStdoutStallTimeout,
+                    std::chrono::milliseconds eofStdoutStallTimeout = kEofStdoutStallTimeout)
+        : m_fd(fd),
+          m_stdoutStallTimeout(std::max(std::chrono::milliseconds(1), stdoutStallTimeout)),
+          m_eofStdoutStallTimeout(std::max(std::chrono::milliseconds(1), eofStdoutStallTimeout)) {
 #if defined(_WIN32)
         m_state = std::make_shared<WinState>();
         m_state->outputHandle = borrowedHandleForFd(fd);
@@ -578,11 +610,11 @@ public:
                 return false;
             }
             Clock::time_point base = m_state->lastProgress;
-            std::chrono::milliseconds limit = kStdoutStallTimeout;
+            std::chrono::milliseconds limit = m_stdoutStallTimeout;
             if (stdinClosed) {
                 if (!m_state->eofObservedAt.has_value()) m_state->eofObservedAt = now;
                 base = std::max(m_state->eofObservedAt.value_or(now), m_state->lastProgress);
-                limit = kEofStdoutStallTimeout;
+                limit = m_eofStdoutStallTimeout;
             }
             if (now > base && now - base >= limit) {
                 m_state->failed = true;
@@ -605,11 +637,11 @@ public:
             return false;
         }
         Clock::time_point base = m_lastProgress;
-        std::chrono::milliseconds limit = kStdoutStallTimeout;
+        std::chrono::milliseconds limit = m_stdoutStallTimeout;
         if (stdinClosed) {
             if (!m_eofObservedAt.has_value()) m_eofObservedAt = now;
             base = std::max(m_eofObservedAt.value_or(now), m_lastProgress);
-            limit = kEofStdoutStallTimeout;
+            limit = m_eofStdoutStallTimeout;
         }
         if (now > base && now - base >= limit) {
             m_failed = true;
@@ -625,19 +657,19 @@ public:
         const std::lock_guard lock(m_state->mutex);
         if (m_state->failed || (m_state->queuedBytes == 0 && m_state->inFlightBytes == 0)) return -1;
         Clock::time_point base = m_state->lastProgress;
-        std::chrono::milliseconds limit = kStdoutStallTimeout;
+        std::chrono::milliseconds limit = m_stdoutStallTimeout;
         if (stdinClosed) {
             base = std::max(m_state->eofObservedAt.value_or(now), m_state->lastProgress);
-            limit = kEofStdoutStallTimeout;
+            limit = m_eofStdoutStallTimeout;
         }
         return msUntil(now, base + limit);
 #else
         if (!hasPending()) return -1;
         Clock::time_point base = m_lastProgress;
-        std::chrono::milliseconds limit = kStdoutStallTimeout;
+        std::chrono::milliseconds limit = m_stdoutStallTimeout;
         if (stdinClosed) {
             base = std::max(m_eofObservedAt.value_or(now), m_lastProgress);
-            limit = kEofStdoutStallTimeout;
+            limit = m_eofStdoutStallTimeout;
         }
         return msUntil(now, base + limit);
 #endif
@@ -775,6 +807,8 @@ private:
                 state->workerStarted = true;
             }
             state->doneCv.notify_all();
+            const bool isPipe = (::GetFileType(state->outputHandle) == FILE_TYPE_PIPE);
+            std::size_t writeChunkBytes = isPipe ? kWinPipeWriteChunkBytes : kWinWriteChunkBytes;
             while (true) {
                 std::string chunk;
                 {
@@ -793,7 +827,8 @@ private:
                 }
                 std::size_t offset = 0;
                 while (offset < chunk.size()) {
-                    const DWORD toWrite = static_cast<DWORD>(std::min<std::size_t>(chunk.size() - offset, kWinWriteChunkBytes));
+                    const DWORD toWrite = static_cast<DWORD>(std::min<std::size_t>(chunk.size() - offset, writeChunkBytes));
+                    const auto writeStart = Clock::now();
                     DWORD written = 0;
                     const BOOL ok = ::WriteFile(state->outputHandle, chunk.data() + offset, toWrite, &written, nullptr);
                     if (ok == 0 || written == 0) {
@@ -809,6 +844,15 @@ private:
                         transport::wake(state->wakeWrite);
                         return;
                     }
+                    const auto writeEnd = Clock::now();
+                    if (isPipe) {
+                        const auto elapsed = writeEnd - writeStart;
+                        if (elapsed >= std::chrono::milliseconds(25)) {
+                            writeChunkBytes = std::max(kWinMinPipeWriteChunkBytes, writeChunkBytes / 2);
+                        } else if (elapsed < std::chrono::milliseconds(5) && writeChunkBytes < kWinPipeWriteChunkBytes) {
+                            writeChunkBytes = std::min(kWinPipeWriteChunkBytes, writeChunkBytes * 2);
+                        }
+                    }
                     offset += static_cast<std::size_t>(written);
                     bool shouldWake = false;
                     bool stopNow = false;
@@ -817,7 +861,7 @@ private:
                         const std::size_t before = state->queuedBytes + state->inFlightBytes;
                         state->inFlightBytes = chunk.size() - offset;
                         const std::size_t after = state->queuedBytes + state->inFlightBytes;
-                        state->lastProgress = Clock::now();
+                        state->lastProgress = writeEnd;
                         if (state->stopping || state->failed) {
                             if (after > 0) state->discarded = true;
                             state->inFlightBytes = 0;
@@ -849,11 +893,15 @@ private:
     }
 
     int m_fd;
+    std::chrono::milliseconds m_stdoutStallTimeout;
+    std::chrono::milliseconds m_eofStdoutStallTimeout;
     // Shared between OutputTransport and its joined worker thread (rule 12).
     std::shared_ptr<WinState> m_state;
     std::thread m_worker;
 #else
     int m_fd;
+    std::chrono::milliseconds m_stdoutStallTimeout;
+    std::chrono::milliseconds m_eofStdoutStallTimeout;
     bool m_failed = false;
     std::string m_out;
     std::size_t m_sent = 0;
@@ -1289,7 +1337,7 @@ int runRelay(const RelayOptions& options) {
 #endif
     StdinReader reader(inbox, options.input);
 
-    OutputTransport output(options.output, inbox->wake.write.get());
+    OutputTransport output(options.output, inbox->wake.write.get(), options.stdoutStallTimeout, options.eofStdoutStallTimeout);
     AppLinks apps(options, output, inbox);
     ServerInfo info = options.info;
     // AppLinks passes the app's notifications/tools/list_changed on.
@@ -1310,12 +1358,18 @@ int runRelay(const RelayOptions& options) {
         }
         std::deque<std::function<void()>> tasks;
         bool ended = false;
+#if defined(_WIN32)
+        bool peerClosed = false;
+#endif
         bool inboxHasMore = false;
         bool notifySpace = false;
         {
             const std::lock_guard lock(inbox->mutex);
             tasks.swap(inbox->tasks);
             ended = inbox->ended;
+#if defined(_WIN32)
+            peerClosed = inbox->peerClosed;
+#endif
             if (!output.isBackpressured() && localLines.empty() && !inbox->lines.empty()) {
                 std::size_t poppedBytes = 0;
                 while (!inbox->lines.empty()) {
@@ -1390,7 +1444,11 @@ int runRelay(const RelayOptions& options) {
         }
 
         bool stdinClosed = ended;
+#if defined(_WIN32)
+        stdinClosed = stdinClosed || peerClosed;
+#else
         if (!stdinClosed && output.hasPending()) stdinClosed = inputPeerClosed(options.input);
+#endif
         if (output.checkStall(now, stdinClosed)) {
             status = 1;
             break;
@@ -1421,10 +1479,12 @@ int runRelay(const RelayOptions& options) {
         if (waitingProvider && eofProviderDeadline.has_value()) clampTimeoutMs(timeoutMs, msUntil(now, *eofProviderDeadline));
         if (output.hasPending()) {
             clampTimeoutMs(timeoutMs, output.remainingStallMs(now, stdinClosed));
-            // Wake periodically while stdout is stalled and stdin has not reached EOF yet
+#if !defined(_WIN32)
+            // Wake periodically on POSIX while stdout is stalled and stdin has not reached EOF yet
             // so peer close (POLLHUP / broken pipe) is noticed promptly even while readLoop
-            // is paused on inbox->spaceCv.
+            // is paused on inbox->spaceCv. On Windows readLoop owns input polling and wakes inbox->wake.
             if (!stdinClosed) clampTimeoutMs(timeoutMs, 100);
+#endif
         }
         if (pollApps) {
             if (const int appTimeout = apps.nextTimeoutMs(now); appTimeout >= 0) clampTimeoutMs(timeoutMs, appTimeout);

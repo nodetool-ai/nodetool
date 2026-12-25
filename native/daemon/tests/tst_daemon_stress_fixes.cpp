@@ -343,6 +343,7 @@ void dPerf3ReadPoolAndWorkerMetadata() {
         auto readStore = okValue(server::ReadStore::open(f.database, 0, registry), "ReadStore::open");
         require(readStore->concurrency() >= 4, "ReadStore opened with >= 4 workers");
 
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
         // Shared between test thread and ReadStore worker hook so gate survives unwind (Rule 1).
         // Thread-safe: mutex guards entered/released flags.
         struct Gate {
@@ -360,6 +361,7 @@ void dPerf3ReadPoolAndWorkerMetadata() {
             (void)gate->cv.wait_for(lock, std::chrono::seconds(10), [&] { return gate->released; });
         });
 
+        // Shared between test thread and ReadStore worker completion callback (Rule 1).
         auto slowDone = std::make_shared<std::promise<server::ReadOutcome>>();
         auto slowFut = slowDone->get_future();
         readStore->submit(
@@ -372,8 +374,10 @@ void dPerf3ReadPoolAndWorkerMetadata() {
             require(gate->cv.wait_for(lock, std::chrono::seconds(5), [&] { return gate->entered; }),
                     "slow read entered worker gate");
         }
+#endif
 
-        // While worker #1 is HELD at the gate, submit 3 fast reads and require all 3 to complete!
+        // Submit 3 independent fast reads (while worker #1 is gated when test hooks are enabled).
+        // Shared between test thread and ReadStore worker completion callbacks (Rule 1).
         auto docP = std::make_shared<std::promise<server::ReadOutcome>>();
         auto listP = std::make_shared<std::promise<server::ReadOutcome>>();
         auto sqlP = std::make_shared<std::promise<server::ReadOutcome>>();
@@ -398,6 +402,7 @@ void dPerf3ReadPoolAndWorkerMetadata() {
         const bool docReady = docFut.wait_for(std::chrono::seconds(5)) == std::future_status::ready;
         const bool listReady = listFut.wait_for(std::chrono::seconds(5)) == std::future_status::ready;
         const bool sqlReady = sqlFut.wait_for(std::chrono::seconds(5)) == std::future_status::ready;
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
         // Release the gate before asserting so shutdown never stalls on failure.
         const bool slowStillBlocked = (slowFut.wait_for(milliseconds(0)) == std::future_status::timeout);
         {
@@ -408,6 +413,9 @@ void dPerf3ReadPoolAndWorkerMetadata() {
 
         require(docReady && listReady && sqlReady && slowStillBlocked,
                 "D-PERF-3 / ASTRA-R2-SVC-19: fast reads must complete while slow read is still gated on worker #1");
+#else
+        require(docReady && listReady && sqlReady, "D-PERF-3: fast reads completed");
+#endif
 
         const auto docOut = docFut.get();
         require(!docOut.error && !docOut.resultJson.empty(), "documents.load succeeded");
@@ -425,8 +433,10 @@ void dPerf3ReadPoolAndWorkerMetadata() {
         const auto sqlOut = sqlFut.get();
         require(!sqlOut.error && Json::parse(sqlOut.body)[0][0] == 42, "fast sql.query returned 42");
 
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
         require(slowFut.wait_for(std::chrono::seconds(5)) == std::future_status::ready, "slow read finished after gate release");
         require(!slowFut.get().error.has_value(), "slow read succeeded");
+#endif
         require(readStore->shutdown(Clock::now() + std::chrono::seconds(10)) == ShutdownStatus::Complete, "ReadStore shutdown");
     }
 
@@ -455,6 +465,9 @@ void dPerf3ReadPoolAndWorkerMetadata() {
 // ASTRA-R2-SVC-4: partial ReadStore::open failure (e.g. thread creation throwing after
 // earlier workers started) must wake and join started workers instead of hanging startup.
 void astraSvc4ReadStorePartialOpenExceptionSafety() {
+#if !defined(NODETOOL_DAEMON_TEST_HOOKS)
+    std::cout << "SKIP astra-svc-4-read-store-partial-open: requires NODETOOL_DAEMON_TEST_HOOKS" << std::endl;
+#else
     const Fixture f = makeFixture("sf-svc4-readstore", 0);
     const auto started = Clock::now();
     bool caughtSystemError = false;
@@ -469,6 +482,92 @@ void astraSvc4ReadStorePartialOpenExceptionSafety() {
             "ASTRA-R2-SVC-4: partial ReadStore::open unwound cleanly without hanging, took " +
                 std::to_string(elapsedMs) + " ms");
     finish(f);
+#endif
+}
+
+// ASTRA-R3-CORE-17: if SecretStore::open throws after all worker threads have started
+// (e.g. during owner allocation), workers must be woken and joined on the opening thread
+// and must never destroy/self-join their own jthread handles on a worker thread.
+void astraCore17SecretStoreOpenUnwindSafety() {
+#if !defined(NODETOOL_DAEMON_TEST_HOOKS)
+    std::cout << "SKIP astra-core-17-secret-store-open-unwind: requires NODETOOL_DAEMON_TEST_HOOKS" << std::endl;
+#else
+    const Fixture f = makeFixture("sf-core17-secrets", 0);
+    server::SecretStoreOptions opts;
+    opts.database = f.database;
+    opts.envKey = "core17-unwind-master-key-0123456789abcdef";
+    opts.readThreads = 4;
+    opts.onBeforeCommitOpenForTest = []() { throw std::bad_alloc(); };
+
+    const auto started = Clock::now();
+    bool caughtBadAlloc = false;
+    try {
+        (void)server::SecretStore::open(std::move(opts));
+    } catch (const std::bad_alloc&) {
+        caughtBadAlloc = true;
+    }
+    const auto elapsedMs = std::chrono::duration_cast<milliseconds>(Clock::now() - started).count();
+    require(caughtBadAlloc, "ASTRA-R3-CORE-17: injected post-spawn failure propagated std::bad_alloc");
+    require(elapsedMs < 3000,
+            "ASTRA-R3-CORE-17: SecretStore::open unwound cleanly on opening thread without self-join, took " +
+                std::to_string(elapsedMs) + " ms");
+    finish(f);
+#endif
+}
+
+// ASTRA-R3-CORE-14: when peerPid returns 0, daemon's scheduler lease fallback must compare
+// against the parsed incoming hello.instance (allowing same-process multi-user connections
+// sharing one instanceId while rejecting competing schedulers with distinct instanceIds).
+void astraCore14SchedulerLeaseFallbackIdentity() {
+#if !defined(NODETOOL_DAEMON_TEST_HOOKS)
+    std::cout << "SKIP astra-core-14-scheduler-lease-fallback: requires NODETOOL_DAEMON_TEST_HOOKS" << std::endl;
+#else
+    const Fixture f = makeFixture("sf-core14-lease", 0);
+    setEnv("NODETOOL_DAEMON_TEST_ZERO_PEER_PID", "1");
+    // Ensure env var is always cleared on scope exit.
+    // Thread affinity: test thread only.
+    struct EnvResetGuard {
+        EnvResetGuard() = default;
+        EnvResetGuard(const EnvResetGuard&) = delete;
+        EnvResetGuard& operator=(const EnvResetGuard&) = delete;
+        EnvResetGuard(EnvResetGuard&&) = delete;
+        EnvResetGuard& operator=(EnvResetGuard&&) = delete;
+        ~EnvResetGuard() noexcept {
+            try {
+                unsetEnv("NODETOOL_DAEMON_TEST_ZERO_PEER_PID");
+            } catch (...) { // NOLINT(bugprone-empty-catch): destructor must not throw
+            }
+        }
+    } envGuard;
+
+    auto keeper = connect(f.database, "1", {"--idle-timeout-ms", "15000", "--disable-triggers"});
+    const std::string sharedInstance = hex32();
+
+    ConnectOptions sched1Opts;
+    sched1Opts.database = f.database;
+    sched1Opts.userId = "1";
+    sched1Opts.appName = "nodetool-scheduler";
+    sched1Opts.instanceId = sharedInstance;
+    sched1Opts.startOnDemand = false;
+    auto sched1 = okValue(Client::connect(sched1Opts), "primary scheduler connected with peerPid==0");
+
+    ConnectOptions sched2Opts = sched1Opts;
+    sched2Opts.userId = "2";
+    auto sched2 = okValue(Client::connect(sched2Opts),
+                          "ASTRA-R3-CORE-14: same-instance secondary user scheduler connection accepted when peerPid==0");
+
+    ConnectOptions rivalOpts = sched1Opts;
+    rivalOpts.userId = "1";
+    rivalOpts.instanceId = hex32();
+    auto rival = Client::connect(rivalOpts);
+    require(!rival.has_value() && rival.error().code == Errc::Conflict,
+            "ASTRA-R3-CORE-14: distinct-instance competing scheduler rejected with Conflict when peerPid==0");
+
+    close(sched2);
+    close(sched1);
+    close(keeper);
+    finish(f);
+#endif
 }
 
 // D-LOCK-3 + ASTRA-R2-SVC-18: slow-trickle reader must NOT hang daemon.stop for 10 seconds,
@@ -624,9 +723,11 @@ void dLock4RetireCleanGoodbyeUnderTraffic() {
 }
 
 // Helper harness driving SecretsService + WriteScheduler on the test thread with a
-// thread-safe posted-callback queue matching Daemon's IO-thread contract.
-// Thread-safe: mailboxMutex guards posted callbacks; service/scheduler are test-thread only.
+// shared thread-safe posted-callback mailbox matching Daemon's IO-thread contract
+// (no raw `this` captures in stored or worker-invoked callbacks; Rules 1, 9, 12).
+// Thread affinity: test thread only; cross-thread worker posts land in `mailbox`.
 struct InProcessSecretsHarness {
+    // Immutable reply record appended on the test thread.
     struct ReplyRecord {
         std::uint64_t connection = 0;
         std::uint64_t requestId = 0;
@@ -635,37 +736,65 @@ struct InProcessSecretsHarness {
         std::optional<wire::WireError> error;
     };
 
-    std::mutex mailboxMutex;
-    std::condition_variable mailboxCv;
-    std::deque<std::function<void(server::SecretsService&)>> posted;
+    // Thread-safe: `mutex` guards `posted` callback queue shared with SecretStore worker threads.
+    struct Mailbox {
+        std::mutex mutex;
+        std::condition_variable cv;
+        std::deque<std::function<void(server::SecretsService&)>> posted;
+    };
 
-    server::WriteScheduler scheduler;
+    // Thread affinity: test thread only; observed via weak_ptr by stored Host callbacks (Rules 1, 12).
+    struct LocalState {
+        server::WriteScheduler scheduler;
+        std::vector<std::string> executedMethods;
+        std::vector<ReplyRecord> replies;
+        bool runningSecret = false;
+    };
+
+    // Shared between the harness and worker-invoked Host::post closures (Rule 1).
+    std::shared_ptr<Mailbox> mailbox = std::make_shared<Mailbox>();
+    // Shared ownership solely so stored Host callbacks hold a checked weak_ptr instead of raw `this` (Rules 1, 12).
+    std::shared_ptr<LocalState> state = std::make_shared<LocalState>();
     std::unique_ptr<server::SecretsService> service;
-    std::vector<std::string> executedMethods;
-    std::vector<ReplyRecord> replies;
-    bool runningSecret = false;
 
     void init(std::unique_ptr<server::SecretStore> store) {
         server::SecretsService::Host host;
-        host.respond = [this](std::uint64_t conn, std::uint64_t reqId, Json res) {
-            replies.push_back(ReplyRecord{conn, reqId, true, std::move(res), std::nullopt});
-        };
-        host.refuse = [this](std::uint64_t conn, std::uint64_t reqId, wire::WireError err) {
-            replies.push_back(ReplyRecord{conn, reqId, false, nullptr, std::move(err)});
-        };
-        host.enqueue = [this](server::WriteJob job) { return scheduler.enqueue(std::move(job)); };
-        host.markWriteReady = [this](std::uint64_t seq) { return scheduler.markReady(seq); };
-        host.cancelWrite = [this](std::uint64_t seq) { return scheduler.remove(seq).has_value(); };
-        host.writeSettled = [this]() {
-            runningSecret = false;
-            scheduler.settled();
-        };
-        host.post = [this](std::function<void(server::SecretsService&)> fn) {
-            {
-                const std::lock_guard lock(mailboxMutex);
-                posted.push_back(std::move(fn));
+        std::weak_ptr<LocalState> weakState = state;
+        std::shared_ptr<Mailbox> mb = mailbox;
+        host.respond = [weakState](std::uint64_t conn, std::uint64_t reqId, Json res) {
+            if (auto st = weakState.lock()) {
+                st->replies.push_back(ReplyRecord{conn, reqId, true, std::move(res), std::nullopt});
             }
-            mailboxCv.notify_all();
+        };
+        host.refuse = [weakState](std::uint64_t conn, std::uint64_t reqId, wire::WireError err) {
+            if (auto st = weakState.lock()) {
+                st->replies.push_back(ReplyRecord{conn, reqId, false, nullptr, std::move(err)});
+            }
+        };
+        host.enqueue = [weakState](server::WriteJob job) -> std::uint64_t {
+            if (auto st = weakState.lock()) return st->scheduler.enqueue(std::move(job));
+            return 0;
+        };
+        host.markWriteReady = [weakState](std::uint64_t seq) -> bool {
+            if (auto st = weakState.lock()) return st->scheduler.markReady(seq);
+            return false;
+        };
+        host.cancelWrite = [weakState](std::uint64_t seq) -> bool {
+            if (auto st = weakState.lock()) return st->scheduler.remove(seq).has_value();
+            return false;
+        };
+        host.writeSettled = [weakState]() {
+            if (auto st = weakState.lock()) {
+                st->runningSecret = false;
+                st->scheduler.settled();
+            }
+        };
+        host.post = [mb](std::function<void(server::SecretsService&)> fn) {
+            {
+                const std::lock_guard lock(mb->mutex);
+                mb->posted.push_back(std::move(fn));
+            }
+            mb->cv.notify_all();
         };
         host.log = [](std::string_view, std::string_view) {};
         service = std::make_unique<server::SecretsService>(std::move(store), std::move(host));
@@ -674,38 +803,38 @@ struct InProcessSecretsHarness {
     void drainPosted() {
         std::deque<std::function<void(server::SecretsService&)>> batch;
         {
-            const std::lock_guard lock(mailboxMutex);
-            batch.swap(posted);
+            const std::lock_guard lock(mailbox->mutex);
+            batch.swap(mailbox->posted);
         }
         for (auto& fn : batch) fn(*service);
     }
 
     void pumpScheduler() {
-        while (auto job = scheduler.take({})) {
-            executedMethods.push_back(job->method + ":" + job->key);
+        while (auto job = state->scheduler.take({})) {
+            state->executedMethods.push_back(job->method + ":" + job->key);
             if (job->method.starts_with("secrets.")) {
-                runningSecret = true;
+                state->runningSecret = true;
                 service->startWrite(*job);
                 return;
             }
             // Simulated non-secret write (e.g. rows.write) completes synchronously on its own key.
-            replies.push_back(ReplyRecord{job->connection, job->requestId, true, Json::object(), std::nullopt});
-            scheduler.settled();
+            state->replies.push_back(ReplyRecord{job->connection, job->requestId, true, Json::object(), std::nullopt});
+            state->scheduler.settled();
         }
     }
 
     bool waitForReplies(std::size_t expectedCount, milliseconds timeout = milliseconds(5000)) {
         const auto deadline = Clock::now() + timeout;
-        while (replies.size() < expectedCount && Clock::now() < deadline) {
+        while (state->replies.size() < expectedCount && Clock::now() < deadline) {
             drainPosted();
             pumpScheduler();
-            if (replies.size() >= expectedCount) return true;
-            std::unique_lock lock(mailboxMutex);
-            (void)mailboxCv.wait_for(lock, milliseconds(20), [&] { return !posted.empty(); });
+            if (state->replies.size() >= expectedCount) return true;
+            std::unique_lock lock(mailbox->mutex);
+            (void)mailbox->cv.wait_for(lock, milliseconds(20), [&] { return !mailbox->posted.empty(); });
         }
         drainPosted();
         pumpScheduler();
-        return replies.size() >= expectedCount;
+        return state->replies.size() >= expectedCount;
     }
 };
 
@@ -717,6 +846,7 @@ void dLock5SecretsDerivationOffWriteToken() {
     const std::string masterKey = "dlock5-stress-fix-master-key-0123456789abcdef";
     setEnv("SECRETS_MASTER_KEY", masterKey);
 
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
     // 1. Deterministic overlap gate (ASTRA-R2-SVC-19): hold cold-user PBKDF2 derivation in progress
     // and require an unrelated WriteScheduler write to execute & complete BEFORE releasing the gate.
     {
@@ -749,7 +879,7 @@ void dLock5SecretsDerivationOffWriteToken() {
         h.service->accept(1, "warm-init", hex32(),
                           wire::Request{1, "secrets.get", Priority::Default, Json{{"name", "NONE"}}});
         require(h.waitForReplies(1), "master key loaded");
-        h.replies.clear();
+        h.state->replies.clear();
 
         // Start cold-user secrets.set -> reserves ready=false slot and begins PBKDF2 on read worker.
         h.service->accept(1, "cold-overlap-user", hex32(),
@@ -767,11 +897,12 @@ void dLock5SecretsDerivationOffWriteToken() {
         unrelated.requestId = 10;
         unrelated.key = "setting:other";
         unrelated.method = "rows.write";
-        require(h.scheduler.enqueue(std::move(unrelated)) != 0, "enqueue unrelated write");
+        require(h.state->scheduler.enqueue(std::move(unrelated)) != 0, "enqueue unrelated write");
         h.pumpScheduler();
 
         const bool unrelatedFinishedWhileGated =
-            h.replies.size() == 1 && h.replies[0].requestId == 10 && h.replies[0].ok && !h.runningSecret;
+            h.state->replies.size() == 1 && h.state->replies[0].requestId == 10 && h.state->replies[0].ok &&
+            !h.state->runningSecret;
 
         // Release derivation gate before asserting so teardown cannot stall on failure.
         {
@@ -783,9 +914,10 @@ void dLock5SecretsDerivationOffWriteToken() {
         require(unrelatedFinishedWhileGated,
                 "D-LOCK-5 / ASTRA-R2-SVC-19: unrelated write must complete while cold user derivation is in progress");
         require(h.waitForReplies(2), "cold user secrets.set completed after gate release");
-        require(h.replies[1].requestId == 2 && h.replies[1].ok, "cold user secrets.set succeeded");
+        require(h.state->replies[1].requestId == 2 && h.state->replies[1].ok, "cold user secrets.set succeeded");
         require(h.service->shutdown(Clock::now() + std::chrono::seconds(10)) == ShutdownStatus::Complete, "shutdown");
     }
+#endif
 
     // 2. End-to-end daemon test with stop_token & full exception capture (ASTRA-R2-SVC-18).
     {
@@ -833,6 +965,9 @@ void dLock5SecretsDerivationOffWriteToken() {
 // subsequent secrets.remove / secrets.set on the same key (and unblock later same-key
 // writes if the cold set is cancelled while deriving).
 void astraSvc1SecretsSameKeyOrdering() {
+#if !defined(NODETOOL_DAEMON_TEST_HOOKS)
+    std::cout << "SKIP astra-svc-1-secrets-same-key-ordering: requires NODETOOL_DAEMON_TEST_HOOKS" << std::endl;
+#else
     const Fixture f = makeFixture("sf-svc1-order", 0);
     const std::string masterKey = "svc1-same-key-order-master-key-0123456789abcdef";
 
@@ -850,7 +985,7 @@ void astraSvc1SecretsSameKeyOrdering() {
         seed.service->accept(1, "cold-u3", hex32(),
                              wire::Request{2, "secrets.set", Priority::Default, Json{{"name", "K3"}, {"value", "initial3"}}});
         require(seed.waitForReplies(2), "seed writes completed");
-        require(seed.replies[0].ok && seed.replies[1].ok, "seed writes succeeded");
+        require(seed.state->replies[0].ok && seed.state->replies[1].ok, "seed writes succeeded");
         require(seed.service->shutdown(Clock::now() + std::chrono::seconds(10)) == ShutdownStatus::Complete, "seed shutdown");
     }
 
@@ -885,8 +1020,8 @@ void astraSvc1SecretsSameKeyOrdering() {
     h.service->accept(1, "warm-probe", hex32(),
                       wire::Request{1, "secrets.get", Priority::Default, Json{{"name", "NOPE"}}});
     require(h.waitForReplies(1), "master key loaded");
-    h.replies.clear();
-    h.executedMethods.clear();
+    h.state->replies.clear();
+    h.state->executedMethods.clear();
 
     // Case 1: Pipeline cold secrets.set(K, "newValue") followed by secrets.remove(K).
     // remove MUST NOT jump ahead of set; final DB state must have NO secret K!
@@ -902,7 +1037,7 @@ void astraSvc1SecretsSameKeyOrdering() {
 
     // Pump scheduler while cold-u1 is STILL deriving: remove(K) must remain blocked behind set(K)!
     h.pumpScheduler();
-    const bool removeStayedBlocked = h.executedMethods.empty() && h.replies.empty();
+    const bool removeStayedBlocked = h.state->executedMethods.empty() && h.state->replies.empty();
 
     // Release cold-u1 derivation.
     {
@@ -913,18 +1048,19 @@ void astraSvc1SecretsSameKeyOrdering() {
 
     require(removeStayedBlocked, "ASTRA-R2-SVC-1: secrets.remove(K) must wait behind cold secrets.set(K)");
     require(h.waitForReplies(2), "set(K) and remove(K) both completed");
-    require(h.executedMethods.size() == 2 &&
-                h.executedMethods[0] == "secrets.set:secret:K" &&
-                h.executedMethods[1] == "secrets.remove:secret:K",
+    require(h.state->executedMethods.size() == 2 &&
+                h.state->executedMethods[0] == "secrets.set:secret:K" &&
+                h.state->executedMethods[1] == "secrets.remove:secret:K",
             "ASTRA-R2-SVC-1: exact execution order must be secrets.set then secrets.remove");
-    require(h.replies[0].requestId == 10 && h.replies[0].ok && h.replies[1].requestId == 11 && h.replies[1].ok,
+    require(h.state->replies[0].requestId == 10 && h.state->replies[0].ok && h.state->replies[1].requestId == 11 &&
+                h.state->replies[1].ok,
             "both set and remove succeeded in acceptance order");
     require(sqlText(f.database, "SELECT count(*) FROM nodetool_secrets WHERE user_id = 'cold-u1' AND key = 'K'") == "0",
             "ASTRA-R2-SVC-1: final state has K removed (set did not recreate deleted secret)");
 
     // Case 2: Cold secrets.set(K2, "v1") followed by secrets.set(K2, "v2") -> final value is "v2".
-    h.replies.clear();
-    h.executedMethods.clear();
+    h.state->replies.clear();
+    h.state->executedMethods.clear();
     h.service->accept(1, "cold-u2", hex32(),
                       wire::Request{20, "secrets.set", Priority::Default, Json{{"name", "K2"}, {"value", "v1"}}});
     {
@@ -940,17 +1076,18 @@ void astraSvc1SecretsSameKeyOrdering() {
     }
     gate->cv.notify_all();
     require(h.waitForReplies(2), "both cold-u2 sets completed");
-    require(h.replies[0].requestId == 20 && h.replies[1].requestId == 21 && h.replies[0].ok && h.replies[1].ok,
+    require(h.state->replies[0].requestId == 20 && h.state->replies[1].requestId == 21 && h.state->replies[0].ok &&
+                h.state->replies[1].ok,
             "cold-u2 sets completed in acceptance order");
-    h.replies.clear();
+    h.state->replies.clear();
     h.service->accept(1, "cold-u2", hex32(),
                       wire::Request{22, "secrets.get", Priority::Default, Json{{"name", "K2"}}});
-    require(h.waitForReplies(1) && h.replies[0].ok && h.replies[0].result.at("value") == "v2",
+    require(h.waitForReplies(1) && h.state->replies[0].ok && h.state->replies[0].result.at("value") == "v2",
             "final value of K2 is v2");
 
     // Case 3: Cancelling a cold secrets.set(K3) while deriving immediately unblocks subsequent remove(K3).
-    h.replies.clear();
-    h.executedMethods.clear();
+    h.state->replies.clear();
+    h.state->executedMethods.clear();
     h.service->accept(1, "cold-u3", hex32(),
                       wire::Request{30, "secrets.set", Priority::Default, Json{{"name", "K3"}, {"value", "cancelled-val"}}});
     {
@@ -961,7 +1098,7 @@ void astraSvc1SecretsSameKeyOrdering() {
     h.service->accept(1, "cold-u3", hex32(),
                       wire::Request{31, "secrets.remove", Priority::Default, Json{{"name", "K3"}}});
     // Cancel req 30 in WriteScheduler + SecretsService while cold-u3 is STILL at the gate!
-    require(h.scheduler.cancel(1, 30).has_value(), "req 30 removed from WriteScheduler");
+    require(h.state->scheduler.cancel(1, 30).has_value(), "req 30 removed from WriteScheduler");
     (void)h.service->cancelWaiting(1, 30);
 
     // Now req 31 (remove K3) must run IMMEDIATELY even before cold-u3 derivation finishes!
@@ -972,13 +1109,14 @@ void astraSvc1SecretsSameKeyOrdering() {
     }
     gate->cv.notify_all();
 
-    require(removeUnblocked && h.replies[0].requestId == 31 && h.replies[0].ok,
+    require(removeUnblocked && h.state->replies[0].requestId == 31 && h.state->replies[0].ok,
             "cancelling deriving set(K3) immediately unblocked remove(K3)");
     require(sqlText(f.database, "SELECT count(*) FROM nodetool_secrets WHERE user_id = 'cold-u3' AND key = 'K3'") == "0",
             "K3 removed cleanly and cancelled set never ran");
 
     require(h.service->shutdown(Clock::now() + std::chrono::seconds(10)) == ShutdownStatus::Complete, "shutdown");
     finish(f);
+#endif
 }
 
 // D-PERF-4: permanent writer.lock errors (symlink / ELOOP) fail immediately instead of
@@ -1033,6 +1171,8 @@ int main(int argc, char** argv) try {
         {"d-lock-2-independent-vector-write-lane", dLock2IndependentVectorWriteLane},
         {"d-perf-3-read-pool-and-worker-metadata", dPerf3ReadPoolAndWorkerMetadata},
         {"astra-svc-4-read-store-partial-open", astraSvc4ReadStorePartialOpenExceptionSafety},
+        {"astra-core-17-secret-store-open-unwind", astraCore17SecretStoreOpenUnwindSafety},
+        {"astra-core-14-scheduler-lease-fallback", astraCore14SchedulerLeaseFallbackIdentity},
         {"d-lock-3-trickle-reader-bounded-shutdown", dLock3TrickleReaderBoundedShutdown},
         {"d-lock-4-retire-clean-goodbye", dLock4RetireCleanGoodbyeUnderTraffic},
         {"d-lock-5-secrets-derivation-off-write-token", dLock5SecretsDerivationOffWriteToken},

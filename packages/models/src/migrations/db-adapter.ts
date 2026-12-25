@@ -38,6 +38,12 @@ export interface MigrationDBAdapter {
    * session (PostgreSQL) omit this and commit/rollback their session directly.
    */
   beginTransaction?(): Promise<void>;
+  /**
+   * Optional read-only consistent snapshot wrapper (e.g. SQLite `BEGIN DEFERRED`
+   * followed by `ROLLBACK`) so multi-query read checks observe one point in time
+   * with zero writes and without disturbing any caller transaction.
+   */
+  withReadSnapshot?<T>(fn: () => Promise<T>): Promise<T>;
   commit(): Promise<void>;
   rollback(): Promise<void>;
   tableExists(tableName: string): Promise<boolean>;
@@ -53,6 +59,45 @@ export interface MigrationDBAdapter {
 interface SqliteTxFrame {
   savepoint: string | null;
   restoreForeignKeys: boolean;
+}
+
+function stripTrailingSqlCommentsAndSemicolons(tail: string): string {
+  let i = 0;
+  const len = tail.length;
+  while (i < len) {
+    const ch = tail[i];
+    if (
+      ch === " " ||
+      ch === "\t" ||
+      ch === "\n" ||
+      ch === "\r" ||
+      ch === ";"
+    ) {
+      i += 1;
+      continue;
+    }
+    if (ch === "-" && tail[i + 1] === "-") {
+      const nl = tail.indexOf("\n", i + 2);
+      if (nl === -1) return "";
+      i = nl + 1;
+      continue;
+    }
+    if (ch === "/" && tail[i + 1] === "*") {
+      const end = tail.indexOf("*/", i + 2);
+      if (end === -1) return tail.slice(i);
+      i = end + 2;
+      continue;
+    }
+    return tail.slice(i);
+  }
+  return "";
+}
+
+function isMultiStatementOrEmptyPrepareError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  return /contains more than one statement|contains no statements|multiple statements/i.test(
+    err.message
+  );
 }
 
 export class SQLiteMigrationAdapter implements MigrationDBAdapter {
@@ -73,6 +118,35 @@ export class SQLiteMigrationAdapter implements MigrationDBAdapter {
     return this.db;
   }
 
+  private restorePendingForeignKeysIfPossible(): void {
+    let restoreFk = false;
+    for (const frame of this.txStack) {
+      if (frame.restoreForeignKeys) {
+        restoreFk = true;
+        frame.restoreForeignKeys = false;
+      }
+    }
+    if (restoreFk && this.db.isOpen && !this.db.isTransaction) {
+      try {
+        this.db.exec("PRAGMA foreign_keys = ON");
+      } catch {
+        // Best-effort restore if connection was closed or interrupted.
+      }
+    }
+  }
+
+  private assertOwnedTransactionActive(): void {
+    if (
+      this.txStack.length > 0 &&
+      (!this.db.isOpen || !this.db.isTransaction)
+    ) {
+      this.restorePendingForeignKeysIfPossible();
+      throw new Error(
+        "SQLite migration transaction is no longer active (rolled back or closed unexpectedly)."
+      );
+    }
+  }
+
   /**
    * Synchronous ownership/liveness check invoked inside synchronous SQLite
    * helpers such as `applySqliteBaseline`. No-op on the unguarded base adapter;
@@ -83,28 +157,43 @@ export class SQLiteMigrationAdapter implements MigrationDBAdapter {
   }
 
   async execute(sql: string, params?: SqlParams): Promise<void> {
+    this.assertOwnedTransactionActive();
     if (params && params.length > 0) {
       const result = this.db.prepare(sql).run(...normalizeSqliteParams(params));
       this.lastChanges = Number(result.changes);
-    } else {
-      try {
-        const stmt = this.db.prepare(sql);
-        const remainder = sql.slice(stmt.sourceSQL.length).replace(/[\s;]/g, "");
-        if (remainder.length > 0) {
-          this.db.exec(sql);
-          this.lastChanges = 0;
-          return;
-        }
-        const result = stmt.run();
-        this.lastChanges = Number(result.changes);
-      } catch {
-        this.db.exec(sql);
-        this.lastChanges = 0;
-      }
+      return;
     }
+
+    // Only catch prepare-time multi-statement/empty-SQL rejections. Execution
+    // failures from `stmt.run()` (e.g. `OR ROLLBACK` constraint violations)
+    // must propagate immediately and NEVER replay through `db.exec(sql)`.
+    let stmt: ReturnType<DatabaseSync["prepare"]>;
+    try {
+      stmt = this.db.prepare(sql);
+    } catch (prepareErr) {
+      if (!isMultiStatementOrEmptyPrepareError(prepareErr)) {
+        throw prepareErr;
+      }
+      this.db.exec(sql);
+      this.lastChanges = 0;
+      return;
+    }
+
+    const remainder = stripTrailingSqlCommentsAndSemicolons(
+      sql.slice(stmt.sourceSQL.length)
+    );
+    if (remainder.length > 0) {
+      this.db.exec(sql);
+      this.lastChanges = 0;
+      return;
+    }
+
+    const result = stmt.run();
+    this.lastChanges = Number(result.changes);
   }
 
   async fetchone(sql: string, params?: SqlParams): Promise<Row | null> {
+    this.assertOwnedTransactionActive();
     const stmt = this.db.prepare(sql);
     const row =
       params && params.length > 0
@@ -114,6 +203,7 @@ export class SQLiteMigrationAdapter implements MigrationDBAdapter {
   }
 
   async fetchall(sql: string, params?: SqlParams): Promise<Row[]> {
+    this.assertOwnedTransactionActive();
     const stmt = this.db.prepare(sql);
     return (
       params && params.length > 0
@@ -122,7 +212,27 @@ export class SQLiteMigrationAdapter implements MigrationDBAdapter {
     ) as Row[];
   }
 
+  async withReadSnapshot<T>(fn: () => Promise<T>): Promise<T> {
+    this.assertOwnedTransactionActive();
+    if (this.db.isTransaction) {
+      return fn();
+    }
+    this.db.exec("BEGIN DEFERRED");
+    try {
+      return await fn();
+    } finally {
+      if (this.db.isOpen && this.db.isTransaction) {
+        try {
+          this.db.exec("ROLLBACK");
+        } catch {
+          // Best-effort cleanup of read-only snapshot transaction.
+        }
+      }
+    }
+  }
+
   async beginTransaction(): Promise<void> {
+    this.assertOwnedTransactionActive();
     if (!this.db.isTransaction) {
       // PRAGMA foreign_keys cannot be toggled inside a transaction (SQLite
       // silently ignores it there), so disable it before BEGIN IMMEDIATE when
@@ -158,14 +268,23 @@ export class SQLiteMigrationAdapter implements MigrationDBAdapter {
       return;
     }
     const frame = this.txStack[this.txStack.length - 1]!;
+    if (!this.db.isOpen || !this.db.isTransaction) {
+      this.restorePendingForeignKeysIfPossible();
+      if (frame.savepoint === null) {
+        this.txStack.length = 0;
+      } else {
+        this.txStack.pop();
+      }
+      throw new Error(
+        "Cannot commit SQLite migration transaction: transaction is no longer active."
+      );
+    }
     if (frame.savepoint !== null) {
       this.db.exec(`RELEASE SAVEPOINT ${frame.savepoint}`);
       this.txStack.pop();
       return;
     }
-    if (this.db.isTransaction) {
-      this.db.exec("COMMIT");
-    }
+    this.db.exec("COMMIT");
     this.txStack.pop();
     if (frame.restoreForeignKeys && this.db.isOpen && !this.db.isTransaction) {
       this.db.exec("PRAGMA foreign_keys = ON");
@@ -196,6 +315,8 @@ export class SQLiteMigrationAdapter implements MigrationDBAdapter {
         } catch {
           // Best-effort restore if connection was closed or interrupted.
         }
+      } else if (!this.db.isTransaction) {
+        this.restorePendingForeignKeysIfPossible();
       }
     }
   }

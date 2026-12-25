@@ -10,11 +10,19 @@ namespace nodetool::account {
 
 namespace {
 
+std::string stringField(const nlohmann::json& item, const char* key) {
+  const auto it = item.find(key);
+  if (it == item.end() || !it->is_string()) {
+    return {};
+  }
+  return it->get<std::string>();
+}
+
 std::optional<AccountEntry> entryFrom(const nlohmann::json& item) {
   if (!item.is_object()) {
     return std::nullopt;
   }
-  AccountEntry entry{item.value("server", ""), item.value("user_id", ""), item.value("display_name", "")};
+  AccountEntry entry{stringField(item, "server"), stringField(item, "user_id"), stringField(item, "display_name")};
   if (entry.serverOrigin.empty() || entry.userId.empty()) {
     return std::nullopt;
   }

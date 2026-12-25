@@ -4,6 +4,7 @@
 #include "nodetool/mcp/local.h"
 #include "nodetool/mcp/server.h"
 
+#include <chrono>
 #include <filesystem>
 #include <string>
 
@@ -55,6 +56,10 @@ struct RelayOptions {
     // Optional POSIX file descriptor that becomes readable on a stop signal
     // (such as a SIGTERM/SIGINT self-pipe). Below 0: unused.
     int stopFd = -1;
+    // Maximum idle time allowed while stdout is backpressured before failing.
+    std::chrono::milliseconds stdoutStallTimeout = std::chrono::seconds(10);
+    // Maximum idle time allowed while draining stdout after stdin closes.
+    std::chrono::milliseconds eofStdoutStallTimeout = std::chrono::milliseconds(250);
 };
 
 // Runs until the input ends or stopFd triggers, then returns 0. Returns 1 when

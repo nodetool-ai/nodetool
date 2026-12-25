@@ -38,6 +38,16 @@ if (typeof NativeTextDecoder !== "function") {
   encoding.TextDecoder !== NativeTextDecoder
 ) {
   const FallbackTextDecoder = encoding.TextDecoder;
+  // Delegate legacy-encoding instances (including ES subclasses of TextDecoder)
+  // to an internal FallbackTextDecoder without invoking Reflect.construct on
+  // text-encoding's constructor, which rejects non-FallbackTextDecoder prototypes
+  // via `this instanceof TextDecoder` (ASTRA-R3-GR-14).
+  const fallbackDecoders = new WeakMap();
+  const nativeDecode = NativeTextDecoder.prototype.decode;
+  const nativeEncodingGet = Object.getOwnPropertyDescriptor(NativeTextDecoder.prototype, "encoding")?.get;
+  const nativeFatalGet = Object.getOwnPropertyDescriptor(NativeTextDecoder.prototype, "fatal")?.get;
+  const nativeIgnoreBomGet = Object.getOwnPropertyDescriptor(NativeTextDecoder.prototype, "ignoreBOM")?.get;
+
   function TextDecoder(label, options) {
     if (!new.target) {
       throw new TypeError("TextDecoder constructor requires 'new'");
@@ -46,14 +56,63 @@ if (typeof NativeTextDecoder !== "function") {
     if (supportsNativeLabel(resolvedLabel)) {
       return Reflect.construct(NativeTextDecoder, [resolvedLabel, options], new.target);
     }
-    return new.target === TextDecoder
-      ? new FallbackTextDecoder(resolvedLabel, options)
-      : Reflect.construct(FallbackTextDecoder, [resolvedLabel, options], new.target);
+    const fallback = new FallbackTextDecoder(resolvedLabel, options);
+    const instance = Object.create(new.target.prototype);
+    fallbackDecoders.set(instance, fallback);
+    return instance;
   }
-  TextDecoder.prototype = NativeTextDecoder.prototype;
+
+  TextDecoder.prototype = Object.create(NativeTextDecoder.prototype, {
+    constructor: { value: TextDecoder, writable: true, enumerable: false, configurable: true },
+    decode: {
+      value: function decode(...args) {
+        const fb = fallbackDecoders.get(this);
+        if (fb !== undefined) return fb.decode(...args);
+        return nativeDecode.apply(this, args);
+      },
+      writable: true,
+      enumerable: false,
+      configurable: true
+    },
+    encoding: {
+      get() {
+        const fb = fallbackDecoders.get(this);
+        if (fb !== undefined) return fb.encoding;
+        return nativeEncodingGet.call(this);
+      },
+      enumerable: true,
+      configurable: true
+    },
+    fatal: {
+      get() {
+        const fb = fallbackDecoders.get(this);
+        if (fb !== undefined) return fb.fatal;
+        return nativeFatalGet.call(this);
+      },
+      enumerable: true,
+      configurable: true
+    },
+    ignoreBOM: {
+      get() {
+        const fb = fallbackDecoders.get(this);
+        if (fb !== undefined) return fb.ignoreBOM;
+        return nativeIgnoreBomGet.call(this);
+      },
+      enumerable: true,
+      configurable: true
+    }
+  });
+
   Object.defineProperty(TextDecoder, Symbol.hasInstance, {
     value(instance) {
-      return instance instanceof NativeTextDecoder || instance instanceof FallbackTextDecoder;
+      if (instance === null || (typeof instance !== "object" && typeof instance !== "function")) {
+        return false;
+      }
+      return (
+        Object.prototype.isPrototypeOf.call(TextDecoder.prototype, instance) ||
+        instance instanceof NativeTextDecoder ||
+        instance instanceof FallbackTextDecoder
+      );
     },
     configurable: true
   });

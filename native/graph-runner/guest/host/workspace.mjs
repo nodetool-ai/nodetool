@@ -253,8 +253,9 @@ export class LocalWorkspace {
   async cleanupScratch() {}
 
   // The folder of another project is known by its `.nodetool/` directory, as
-  // in the TypeScript local workspace. The runner keeps no project folders of
-  // its own, so this reads the mark on disk and nothing else.
+  // in the TypeScript local workspace. Uses the dedicated host predicate when
+  // installed so the host's reserved `.nodetool/` policy stays enforced while
+  // answering nested-folder ownership checks cleanly (ASTRA-R3-GR-13).
   async isNestedFolder(path) {
     let key;
     try {
@@ -263,6 +264,11 @@ export class LocalWorkspace {
       return false;
     }
     if (!key) return false;
+    if (isReservedWorkspaceKey(key)) return false;
+    const files = globalThis.__host?.files;
+    if (typeof files?.isNestedFolder === "function") {
+      return Boolean(files.isNestedFolder(`${this.localDir}/${key}`));
+    }
     try {
       return fs.statSync(`${this.localDir}/${key}/.nodetool`).isDirectory();
     } catch (err) {

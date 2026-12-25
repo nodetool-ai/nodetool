@@ -6348,33 +6348,144 @@ async function dropHistoricalChangeLog(db: MigrationDBAdapter): Promise<void> {
   await db.execute("DROP TABLE IF EXISTS change_log");
 }
 
+const WORKFLOW_VERSIONS_REQUIRED_COLUMNS = [
+  "id",
+  "workflow_id",
+  "user_id",
+  "graph",
+  "version",
+  "save_type",
+  "created_at"
+] as const;
+
+async function ensureWorkflowVersionIndexes(
+  db: MigrationDBAdapter
+): Promise<void> {
+  const existingIndexes = await db.fetchall(
+    "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name=? AND sql IS NOT NULL",
+    ["nodetool_workflow_versions"]
+  );
+  const names = new Set(existingIndexes.map((row) => String(row.name)));
+  const hasWorkflowIdIndex =
+    names.has("idx_wv_workflow_id") ||
+    names.has("idx_nodetool_workflow_versions_workflow_id");
+  const hasSaveTypeIndex =
+    names.has(
+      "idx_nodetool_workflow_versions_workflow_id_save_type_created_at"
+    ) || names.has("idx_nodetool_workflow_versions_save_type");
+  const hasLegacyIndexName =
+    names.has("idx_nodetool_workflow_versions_workflow_id") ||
+    names.has("idx_nodetool_workflow_versions_save_type");
+
+  if (!hasWorkflowIdIndex) {
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS "idx_wv_workflow_id" ON "nodetool_workflow_versions" ("workflow_id")'
+    );
+  }
+  if (!hasSaveTypeIndex) {
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS "idx_nodetool_workflow_versions_workflow_id_save_type_created_at" ON "nodetool_workflow_versions" ("workflow_id", "save_type", "created_at")'
+    );
+  }
+  if (!names.has("idx_wv_user_id") && !hasLegacyIndexName) {
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS "idx_wv_user_id" ON "nodetool_workflow_versions" ("user_id")'
+    );
+  }
+}
+
+async function assertWorkflowVersionsColumns(
+  db: MigrationDBAdapter,
+  tableName: string
+): Promise<string[]> {
+  const columns = await db.getColumns(tableName);
+  const columnSet = new Set(columns);
+  const missing = WORKFLOW_VERSIONS_REQUIRED_COLUMNS.filter(
+    (col) => !columnSet.has(col)
+  );
+  if (missing.length > 0) {
+    throw new Error(
+      `Cannot migrate ${tableName}: missing required columns (${missing.join(", ")})`
+    );
+  }
+  return columns;
+}
+
 /**
  * SQLite cannot drop a column constraint, so rebuild the table from its own
- * stored definition minus the CHECK, then restore its indexes.
+ * stored definition minus the CHECK, then restore its indexes. Inspects both
+ * the main table and any surviving `__new` table from an interrupted rebuild
+ * before deciding to return so a missing main table is recovered or rejected.
  */
 async function dropSqliteSaveTypeCheck(db: MigrationDBAdapter): Promise<void> {
   const table = "nodetool_workflow_versions";
+  const tempTable = `${table}__new`;
+  const check = /\s*CHECK\s*\(\s*save_type\s+IN\s*\([^)]*\)\s*\)/i;
+
   const current = await db.fetchone(
     "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
     [table]
   );
-  const definition = String(current?.sql ?? "");
-  const check = /\s*CHECK\s*\(\s*save_type\s+IN\s*\([^)]*\)\s*\)/i;
-  if (!check.test(definition)) return;
+  const replacement = await db.fetchone(
+    "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
+    [tempTable]
+  );
+
+  // Crash recovery: main table was dropped before RENAME completed.
+  if (!current) {
+    if (!replacement) {
+      throw new Error(
+        `Cannot migrate ${table}: neither ${table} nor ${tempTable} exists.`
+      );
+    }
+    const replacementDef = String(replacement.sql ?? "");
+    if (check.test(replacementDef)) {
+      throw new Error(
+        `Cannot recover ${table}: replacement table ${tempTable} still carries the obsolete save_type CHECK constraint.`
+      );
+    }
+    await assertWorkflowVersionsColumns(db, tempTable);
+    await db.execute(`ALTER TABLE ${tempTable} RENAME TO ${table}`);
+    await ensureWorkflowVersionIndexes(db);
+    return;
+  }
+
+  const definition = String(current.sql ?? "");
+  if (!check.test(definition)) {
+    if (replacement) {
+      throw new Error(
+        `Ambiguous ${table} migration state: ${table} has no save_type CHECK constraint, but ${tempTable} also exists.`
+      );
+    }
+    await assertWorkflowVersionsColumns(db, table);
+    await ensureWorkflowVersionIndexes(db);
+    return;
+  }
 
   const indexes = await db.fetchall(
     "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name=? AND sql IS NOT NULL",
     [table]
   );
-  const columns = (await db.getColumns(table)).map((name) => `"${name}"`).join(", ");
+  const rawColumns = await assertWorkflowVersionsColumns(db, table);
+  const columns = rawColumns.map((name) => `"${name}"`).join(", ");
   const rebuilt = definition
     .replace(check, "")
-    .replace(/^CREATE TABLE\s+("?)nodetool_workflow_versions\1/i, `CREATE TABLE ${table}__new`);
-  await db.execute(`DROP TABLE IF EXISTS ${table}__new`);
+    .replace(
+      /^CREATE TABLE\s+("?)nodetool_workflow_versions\1/i,
+      `CREATE TABLE ${tempTable}`
+    );
+  if (rebuilt === definition || !rebuilt.includes(tempTable)) {
+    throw new Error(
+      `Cannot rebuild ${table}: unexpected CREATE TABLE definition.`
+    );
+  }
+  await db.execute(`DROP TABLE IF EXISTS ${tempTable}`);
   await db.execute(rebuilt);
-  await db.execute(`INSERT INTO ${table}__new (${columns}) SELECT ${columns} FROM ${table}`);
+  await db.execute(
+    `INSERT INTO ${tempTable} (${columns}) SELECT ${columns} FROM ${table}`
+  );
   await db.execute(`DROP TABLE ${table}`);
-  await db.execute(`ALTER TABLE ${table}__new RENAME TO ${table}`);
+  await db.execute(`ALTER TABLE ${tempTable} RENAME TO ${table}`);
   for (const index of indexes) {
     const sql = String(index.sql).replace(
       /^CREATE\s+(UNIQUE\s+)?INDEX\s+(?!IF\s+NOT\s+EXISTS\b)/i,
@@ -6382,6 +6493,7 @@ async function dropSqliteSaveTypeCheck(db: MigrationDBAdapter): Promise<void> {
     );
     await db.execute(sql);
   }
+  await ensureWorkflowVersionIndexes(db);
 }
 
 /**

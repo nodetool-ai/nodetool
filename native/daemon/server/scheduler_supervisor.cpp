@@ -7,10 +7,13 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <deque>
 #include <mutex>
+#include <string_view>
 #include <thread>
 #include <unordered_map>
 #include <utility>
@@ -151,10 +154,13 @@ bool createOverlappedPipePair(bool parentWrites, HANDLE& parentHandle, HANDLE& c
 
 } // namespace
 
+// Thread-safe: `mutex` guards pending RPCs, request flags, shutdown coordination, and
+// wakePipe/wakeEvent lifecycle; process/pipe I/O state is accessed only on `thread`.
 struct SchedulerSupervisor::Impl {
     Options options;
 
     std::mutex mutex;
+    std::condition_variable shutdownCv;
     std::uint64_t nextRpcId = 1;
     std::unordered_map<std::uint64_t, PendingRpc> pending;
     std::deque<std::uint64_t> sendOrder;
@@ -162,6 +168,8 @@ struct SchedulerSupervisor::Impl {
     bool initialStartRequested = false;
     bool notifyRequested = false;
     bool stopping = false;
+    bool threadJoining = false;
+    bool threadJoined = false;
     Clock::time_point shutdownDeadline{};
 
     std::atomic<bool> activeWork{false};
@@ -184,7 +192,6 @@ struct SchedulerSupervisor::Impl {
     std::size_t backoffStep = 0;
     std::optional<Clock::time_point> nextRestartAt;
     std::string stdoutBuf;
-    std::size_t stdoutOffset = 0;
     std::string stdinBuf;
     std::size_t stdinOffset = 0;
 
@@ -211,17 +218,16 @@ struct SchedulerSupervisor::Impl {
     std::thread thread;
 
     void shutdownRequest(Clock::time_point deadline) {
-        {
-            const std::lock_guard lock(mutex);
-            stopping = true;
-            if (shutdownDeadline == Clock::time_point{} || deadline < shutdownDeadline) {
-                shutdownDeadline = deadline;
-            }
+        const std::lock_guard lock(mutex);
+        stopping = true;
+        if (shutdownDeadline == Clock::time_point{} || deadline < shutdownDeadline) {
+            shutdownDeadline = deadline;
         }
-        wake();
+        wakeLocked();
     }
 
-    void wake() noexcept {
+    // Must be called while holding `mutex` so wakePipe/wakeEvent cannot race with shutdown close.
+    void wakeLocked() noexcept {
 #if !defined(_WIN32)
         if (wakePipe[1] >= 0) {
             const char b = 1;
@@ -230,6 +236,24 @@ struct SchedulerSupervisor::Impl {
 #else
         if (wakeEvent != nullptr) {
             (void)SetEvent(wakeEvent);
+        }
+#endif
+    }
+
+    void closeWakeLocked() noexcept {
+#if !defined(_WIN32)
+        if (wakePipe[0] >= 0) {
+            ::close(wakePipe[0]);
+            wakePipe[0] = -1;
+        }
+        if (wakePipe[1] >= 0) {
+            ::close(wakePipe[1]);
+            wakePipe[1] = -1;
+        }
+#else
+        if (wakeEvent != nullptr) {
+            CloseHandle(wakeEvent);
+            wakeEvent = nullptr;
         }
 #endif
     }
@@ -329,38 +353,48 @@ struct SchedulerSupervisor::Impl {
 #endif
     }
 
-    // Appends received stdout bytes and dispatches complete newline-delimited frames
-    // using an offset cursor (O(N)) and bounded 16 MiB cap (SCH-LOCK-10).
-    // Returns false if a single buffered frame exceeds kMaxStdoutBufBytes.
+    // Scans incoming stdout bytes for '\n' BEFORE enforcing the per-frame 16 MiB cap so a
+    // chunk that completes one valid frame and starts another is never rejected, and buffered
+    // incomplete bytes are never rescanned (O(N), SCH-LOCK-10, ASTRA-R3-CORE-15).
+    // Returns false only if a single frame exceeds kMaxStdoutBufBytes.
     bool consumeStdoutBytes(const char* data, std::size_t count) {
-        const std::size_t pendingBytes = stdoutBuf.size() - stdoutOffset;
-        if (count > kMaxStdoutBufBytes || pendingBytes + count > kMaxStdoutBufBytes) {
-            stdoutBuf.clear();
-            stdoutOffset = 0;
-            return false;
-        }
-        stdoutBuf.append(data, count);
-        std::size_t nl = std::string::npos;
-        while ((nl = stdoutBuf.find('\n', stdoutOffset)) != std::string::npos) {
-            std::string line = stdoutBuf.substr(stdoutOffset, nl - stdoutOffset);
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            stdoutOffset = nl + 1;
-            handleChildLine(line);
-            if (!childRunning) {
-                stdoutBuf.clear();
-                stdoutOffset = 0;
+        std::size_t pos = 0;
+        while (pos < count) {
+            const void* found = std::memchr(data + pos, '\n', count - pos);
+            if (found == nullptr) {
+                const std::size_t rem = count - pos;
+                if (stdoutBuf.size() > kMaxStdoutBufBytes || rem > kMaxStdoutBufBytes - stdoutBuf.size()) {
+                    stdoutBuf.clear();
+                    return false;
+                }
+                stdoutBuf.append(data + pos, rem);
                 return true;
             }
-        }
-        if (stdoutOffset >= stdoutBuf.size()) {
+            const std::size_t nlIdx = static_cast<std::size_t>(static_cast<const char*>(found) - data);
+            const std::size_t segLen = nlIdx - pos;
+            if (stdoutBuf.size() > kMaxStdoutBufBytes || segLen > kMaxStdoutBufBytes - stdoutBuf.size()) {
+                stdoutBuf.clear();
+                return false;
+            }
+            std::string_view lineView;
+            if (stdoutBuf.empty()) {
+                lineView = std::string_view(data + pos, segLen);
+            } else {
+                stdoutBuf.append(data + pos, segLen);
+                lineView = stdoutBuf;
+            }
+            if (!lineView.empty() && lineView.back() == '\r') {
+                lineView.remove_suffix(1);
+            }
+            pos = nlIdx + 1;
+            handleChildLine(lineView);
             stdoutBuf.clear();
-            stdoutOffset = 0;
             if (stdoutBuf.capacity() > std::size_t{256} * 1024) {
                 std::string().swap(stdoutBuf);
             }
-        } else if (stdoutOffset > 65536) {
-            stdoutBuf.erase(0, stdoutOffset);
-            stdoutOffset = 0;
+            if (!childRunning) {
+                return true;
+            }
         }
         return true;
     }
@@ -420,7 +454,6 @@ struct SchedulerSupervisor::Impl {
         stdinBuf.clear();
         stdinOffset = 0;
         stdoutBuf.clear();
-        stdoutOffset = 0;
 #if !defined(_WIN32)
         if (childStdinFd >= 0) {
             ::close(childStdinFd);
@@ -619,7 +652,6 @@ struct SchedulerSupervisor::Impl {
         childCleanExit = false;
         childStartedAt = Clock::now();
         stdoutBuf.clear();
-        stdoutOffset = 0;
         stdinBuf.clear();
         stdinOffset = 0;
         currentPid.store(static_cast<std::int64_t>(pid), std::memory_order_relaxed);
@@ -712,7 +744,6 @@ struct SchedulerSupervisor::Impl {
         childCleanExit = false;
         childStartedAt = Clock::now();
         stdoutBuf.clear();
-        stdoutOffset = 0;
         stdinBuf.clear();
         stdinOffset = 0;
         currentPid.store(static_cast<std::int64_t>(pi.dwProcessId), std::memory_order_relaxed);
@@ -726,7 +757,7 @@ struct SchedulerSupervisor::Impl {
 #endif
     }
 
-    void handleChildLine(const std::string& line) {
+    void handleChildLine(std::string_view line) {
         if (line.empty()) return;
         const Json msg = Json::parse(line, nullptr, false);
         if (!msg.is_object()) return;
@@ -932,7 +963,26 @@ struct SchedulerSupervisor::Impl {
                 if (::kill(-childPid, SIGTERM) != 0) (void)::kill(childPid, SIGTERM);
                 sentTerm = true;
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(15));
+            // ASTRA-R3-CORE-13: keep draining child stdout during shutdown so a large
+            // in-flight response cannot fill the pipe buffer and stall graceful exit.
+            if (childStdoutFd >= 0) {
+                pollfd pfd{childStdoutFd, POLLIN, 0};
+                const int pr = ::poll(&pfd, 1, 15);
+                if (pr > 0) {
+                    std::array<char, 4096> discard{};
+                    for (;;) {
+                        const ssize_t n = ::read(childStdoutFd, discard.data(), discard.size());
+                        if (n > 0) continue;
+                        if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
+                            ::close(childStdoutFd);
+                            childStdoutFd = -1;
+                        }
+                        break;
+                    }
+                }
+            } else {
+                std::this_thread::sleep_for(std::chrono::milliseconds(15));
+            }
         }
         closeChildPipes();
 #else
@@ -956,9 +1006,65 @@ struct SchedulerSupervisor::Impl {
         stdinOffset = 0;
         if (childProcess != nullptr) {
             const auto killAt = std::min(deadline, Clock::now() + std::chrono::milliseconds(3000));
-            const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
-                std::max(Clock::duration::zero(), killAt - Clock::now()));
-            if (WaitForSingleObject(childProcess, static_cast<DWORD>(remaining.count())) != WAIT_OBJECT_0) {
+            bool exited = false;
+            // ASTRA-R3-CORE-13: keep draining overlapped child stdout while waiting for child exit.
+            while (!exited) {
+                if (childStdoutRead != nullptr && stdoutReadEvent != nullptr) {
+                    for (;;) {
+                        if (stdoutReadPending) {
+                            DWORD readBytes = 0;
+                            if (GetOverlappedResult(childStdoutRead, &stdoutOv, &readBytes, FALSE) == 0) {
+                                if (GetLastError() == ERROR_IO_INCOMPLETE) break;
+                                stdoutReadPending = false;
+                                CloseHandle(childStdoutRead);
+                                childStdoutRead = nullptr;
+                                break;
+                            }
+                            stdoutReadPending = false;
+                            if (readBytes == 0) {
+                                CloseHandle(childStdoutRead);
+                                childStdoutRead = nullptr;
+                                break;
+                            }
+                        }
+                        (void)ResetEvent(stdoutReadEvent);
+                        stdoutOv = OVERLAPPED{};
+                        stdoutOv.hEvent = stdoutReadEvent;
+                        DWORD readBytes = 0;
+                        if (ReadFile(childStdoutRead, winReadChunk.data(),
+                                     static_cast<DWORD>(winReadChunk.size()), &readBytes, &stdoutOv) != 0) {
+                            if (readBytes == 0) {
+                                CloseHandle(childStdoutRead);
+                                childStdoutRead = nullptr;
+                                break;
+                            }
+                            continue;
+                        }
+                        if (GetLastError() == ERROR_IO_PENDING) {
+                            stdoutReadPending = true;
+                            break;
+                        }
+                        CloseHandle(childStdoutRead);
+                        childStdoutRead = nullptr;
+                        break;
+                    }
+                }
+                const auto now = Clock::now();
+                if (now >= killAt) break;
+                const auto remMs = std::chrono::duration_cast<std::chrono::milliseconds>(killAt - now).count();
+                const DWORD waitMs = static_cast<DWORD>(std::clamp<std::int64_t>(remMs, 1, 50));
+                std::array<HANDLE, 2> handles{};
+                DWORD nHandles = 0;
+                handles[nHandles++] = childProcess;
+                if (childStdoutRead != nullptr && stdoutReadPending && stdoutReadEvent != nullptr) {
+                    handles[nHandles++] = stdoutReadEvent;
+                }
+                const DWORD wr = WaitForMultipleObjects(nHandles, handles.data(), FALSE, waitMs);
+                if (wr == WAIT_OBJECT_0) {
+                    exited = true;
+                }
+            }
+            if (!exited && WaitForSingleObject(childProcess, 0) != WAIT_OBJECT_0) {
                 TerminateProcess(childProcess, 1);
                 WaitForSingleObject(childProcess, 2000);
             }
@@ -1288,13 +1394,11 @@ SchedulerSupervisor::~SchedulerSupervisor() {
 
 void SchedulerSupervisor::startInitial() {
     if (!m_impl) return;
-    {
-        const std::lock_guard lock(m_impl->mutex);
-        if (m_impl->stopping) return;
-        m_impl->startRequested = true;
-        m_impl->initialStartRequested = true;
-    }
-    m_impl->wake();
+    const std::lock_guard lock(m_impl->mutex);
+    if (m_impl->stopping) return;
+    m_impl->startRequested = true;
+    m_impl->initialStartRequested = true;
+    m_impl->wakeLocked();
 }
 
 void SchedulerSupervisor::forwardRpc(std::string method, std::string userId, Json params,
@@ -1303,29 +1407,31 @@ void SchedulerSupervisor::forwardRpc(std::string method, std::string userId, Jso
         done(TriggerRpcOutcome{WireError::make(ErrorCode::Unsupported, "trigger scheduler is unavailable"), Json::object()});
         return;
     }
+    std::function<void(TriggerRpcOutcome)> rejectedDone;
     {
         const std::lock_guard lock(m_impl->mutex);
         if (m_impl->stopping) {
-            done(TriggerRpcOutcome{WireError::make(ErrorCode::ShuttingDown, "daemon is shutting down"), Json::object()});
-            return;
+            rejectedDone = std::move(done);
+        } else {
+            const std::uint64_t id = m_impl->nextRpcId++;
+            m_impl->pending.emplace(id, PendingRpc{id, std::move(method), std::move(userId), std::move(params), std::move(done), false});
+            m_impl->sendOrder.push_back(id);
+            m_impl->pendingCount.store(m_impl->pending.size(), std::memory_order_relaxed);
+            m_impl->startRequested = true;
+            m_impl->wakeLocked();
         }
-        const std::uint64_t id = m_impl->nextRpcId++;
-        m_impl->pending.emplace(id, PendingRpc{id, std::move(method), std::move(userId), std::move(params), std::move(done), false});
-        m_impl->sendOrder.push_back(id);
-        m_impl->pendingCount.store(m_impl->pending.size(), std::memory_order_relaxed);
-        m_impl->startRequested = true;
     }
-    m_impl->wake();
+    if (rejectedDone) {
+        rejectedDone(TriggerRpcOutcome{WireError::make(ErrorCode::ShuttingDown, "daemon is shutting down"), Json::object()});
+    }
 }
 
 void SchedulerSupervisor::notify() {
     if (!m_impl) return;
-    {
-        const std::lock_guard lock(m_impl->mutex);
-        if (m_impl->stopping) return;
-        m_impl->notifyRequested = true;
-    }
-    m_impl->wake();
+    const std::lock_guard lock(m_impl->mutex);
+    if (m_impl->stopping) return;
+    m_impl->notifyRequested = true;
+    m_impl->wakeLocked();
 }
 
 bool SchedulerSupervisor::hasActiveWork() const noexcept {
@@ -1346,25 +1452,36 @@ void SchedulerSupervisor::beginDrain() {
 
 ShutdownStatus SchedulerSupervisor::shutdown(Clock::time_point deadline) {
     if (!m_impl) return ShutdownStatus::Complete;
-    m_impl->shutdownRequest(deadline);
-    if (m_impl->thread.joinable()) {
-        m_impl->thread.join();
+    // ASTRA-R3-CORE-6: serialize thread join via single-joiner election so concurrent
+    // shutdown() callers never concurrently access m_impl->thread or close wake handles.
+    std::thread toJoin;
+    {
+        std::unique_lock lock(m_impl->mutex);
+        m_impl->stopping = true;
+        if (m_impl->shutdownDeadline == Clock::time_point{} || deadline < m_impl->shutdownDeadline) {
+            m_impl->shutdownDeadline = deadline;
+        }
+        m_impl->wakeLocked();
+        if (m_impl->threadJoined) {
+            return ShutdownStatus::Complete;
+        }
+        if (!m_impl->threadJoining) {
+            m_impl->threadJoining = true;
+            toJoin = std::move(m_impl->thread);
+        } else {
+            m_impl->shutdownCv.wait(lock, [this] { return m_impl->threadJoined; });
+            return ShutdownStatus::Complete;
+        }
     }
-#if !defined(_WIN32)
-    if (m_impl->wakePipe[0] >= 0) {
-        ::close(m_impl->wakePipe[0]);
-        m_impl->wakePipe[0] = -1;
+    if (toJoin.joinable()) {
+        toJoin.join();
     }
-    if (m_impl->wakePipe[1] >= 0) {
-        ::close(m_impl->wakePipe[1]);
-        m_impl->wakePipe[1] = -1;
+    {
+        const std::lock_guard lock(m_impl->mutex);
+        m_impl->closeWakeLocked();
+        m_impl->threadJoined = true;
     }
-#else
-    if (m_impl->wakeEvent != nullptr) {
-        CloseHandle(m_impl->wakeEvent);
-        m_impl->wakeEvent = nullptr;
-    }
-#endif
+    m_impl->shutdownCv.notify_all();
     return ShutdownStatus::Complete;
 }
 

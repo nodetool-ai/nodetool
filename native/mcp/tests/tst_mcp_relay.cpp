@@ -140,6 +140,11 @@ void closeFd(int fd) {
 #endif
 }
 
+void closeOnce(int& fd) {
+    const int current = std::exchange(fd, -1);
+    if (current >= 0) closeFd(current);
+}
+
 std::ptrdiff_t readFd(int fd, char* buffer, std::size_t size) {
 #if defined(_WIN32)
     return ::_read(fd, buffer, static_cast<unsigned>(size));
@@ -512,6 +517,7 @@ void sidecarServesProviderToolsWithoutApp() {
     OwnerLoop loop;
     const Place place;
     const std::filesystem::path sandbox = place.dir / (place.app + "-sidecar");
+    // Test thread only; removes temp sandbox directory on scope exit.
     struct Cleanup {
         explicit Cleanup(std::filesystem::path d) : dir(std::move(d)) {}
         ~Cleanup() {
@@ -932,6 +938,130 @@ void eofDrainsSlowProgressingLargeStdoutBeyondGrace() {
             "4 MiB JSON response truncated or corrupted: size=" + std::to_string(body.size()));
 }
 
+// ASTRA-R3-CORE-18: a large response on a stalled stdout pipe while stdin stays
+// OPEN must still observe stdoutStallTimeout and exit cleanly with status 1
+// without blocking the relay thread on synchronous PeekNamedPipe.
+void stalledStdoutWithOpenStdinTimesOutWithoutBlocking() {
+    const Place place;
+    LargeResourceTools local(std::size_t{512} * 1024);
+    int toRelay[2]{-1, -1};
+    int fromRelay[2]{-1, -1};
+    makePipe(toRelay);
+    makePipe(fromRelay);
+    mcp::RelayOptions options;
+    options.dir = place.dir;
+    options.app = place.app;
+    options.appTitle = "Test Timeline";
+    options.info = {"test-timeline", "1.0", {}};
+    options.local = &local;
+    options.input = toRelay[0];
+    options.output = fromRelay[1];
+    options.stdoutStallTimeout = 300ms;
+
+    std::promise<int> statusPromise;
+    auto statusFuture = statusPromise.get_future();
+    std::thread relay([&] {
+        const int rc = mcp::runRelay(options);
+        closeOnce(fromRelay[1]);
+        statusPromise.set_value(rc);
+    });
+
+    try {
+        const std::string readReq =
+            R"({"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"test://large"}})"
+            "\n";
+        require(static_cast<bool>(transport::writeAllFile(toRelay[1], readReq)), "write large resource request");
+        // Intentionally keep toRelay[1] (stdin) OPEN and stop reading stdout.
+        // Relay must still hit stdoutStallTimeout (300 ms) and exit with status 1.
+        const auto waitStatus = statusFuture.wait_for(3s);
+        require(waitStatus == std::future_status::ready,
+                "relay blocked with open stdin and stalled stdout (ASTRA-R3-CORE-18)");
+        const int rc = statusFuture.get();
+        relay.join();
+        closeOnce(toRelay[1]);
+        closeOnce(fromRelay[0]);
+        closeOnce(toRelay[0]);
+        require(rc == 1, "stalled stdout with open stdin must return status 1, got " + std::to_string(rc));
+    } catch (...) {
+        closeOnce(toRelay[1]);
+        closeOnce(fromRelay[0]);
+        if (relay.joinable()) relay.join();
+        closeOnce(toRelay[0]);
+        throw;
+    }
+}
+
+// ASTRA-R3-CORE-19: small, frequent reads (1 KiB / 35 ms) throughout the entire
+// EOF drain must advance output progress continuously and never trigger a false
+// EOF stall (on Windows a 16 KiB synchronous WriteFile would block > 500 ms > 250 ms).
+void eofDrainsSmallFrequentReadsWithoutFalseStall() {
+    constexpr std::size_t kPayloadBytes = std::size_t{96} * 1024;
+    const Place place;
+    LargeResourceTools local(kPayloadBytes);
+    int toRelay[2]{-1, -1};
+    int fromRelay[2]{-1, -1};
+    makePipe(toRelay);
+#if defined(_WIN32)
+    // Match Win32 CreatePipe default 4 KiB buffer so backpressure starts immediately.
+    require(::_pipe(fromRelay, 4096, _O_BINARY) == 0, "small win pipe");
+#else
+    makePipe(fromRelay);
+#endif
+    mcp::RelayOptions options;
+    options.dir = place.dir;
+    options.app = place.app;
+    options.appTitle = "Test Timeline";
+    options.info = {"test-timeline", "1.0", {}};
+    options.local = &local;
+    options.input = toRelay[0];
+    options.output = fromRelay[1];
+
+    int status = -1;
+    std::thread relay([&] {
+        status = mcp::runRelay(options);
+        closeOnce(fromRelay[1]);
+    });
+
+    mcp::LineReader lr;
+    std::vector<std::string> lines;
+    std::array<char, 1024> smallBuf{};
+    try {
+        const std::string readReq =
+            R"({"jsonrpc":"2.0","id":9,"method":"resources/read","params":{"uri":"test://large"}})"
+            "\n";
+        require(static_cast<bool>(transport::writeAllFile(toRelay[1], readReq)), "write 96 KiB resource read");
+        closeOnce(toRelay[1]);
+        // Allow pipe buffer to fill and EOF to be observed before starting small reads.
+        std::this_thread::sleep_for(25ms);
+
+        while (true) {
+            const std::ptrdiff_t n = readFd(fromRelay[0], smallBuf.data(), smallBuf.size());
+            if (n <= 0) break;
+            for (auto& line : lr.feed(std::string_view(smallBuf.data(), static_cast<std::size_t>(n)))) {
+                lines.push_back(std::move(line));
+            }
+            std::this_thread::sleep_for(35ms);
+        }
+        relay.join();
+        closeOnce(fromRelay[0]);
+        closeOnce(toRelay[0]);
+    } catch (...) {
+        closeOnce(toRelay[1]);
+        closeOnce(fromRelay[0]);
+        if (relay.joinable()) relay.join();
+        closeOnce(toRelay[0]);
+        throw;
+    }
+
+    require(status == 0, "small frequent EOF reads falsely failed with status " + std::to_string(status));
+    require(lines.size() == 1, "expected 1 complete JSON response line, got " + std::to_string(lines.size()));
+    const Json reply = Json::parse(lines[0]);
+    require(reply["id"] == 9, "expected resource reply id=9");
+    const std::string body = reply["result"]["contents"][0]["text"].get<std::string>();
+    require(body.size() == kPayloadBytes && body.front() == 'R' && body.back() == 'R',
+            "96 KiB JSON response truncated or corrupted: size=" + std::to_string(body.size()));
+}
+
 #if !defined(_WIN32)
 // ASTRA-R2-SVC-2: shutdown via stopFd while unsent stdout response bytes are
 // still queued must return failure (status 1) instead of silently succeeding.
@@ -996,8 +1126,10 @@ void shutdownDiscardingUnsentStdoutReturnsFailure() {
     }
 }
 
-// ASTRA-R2-SVC-7: sustained stdin notification traffic must not starve a ready
-// app socket response; pollStreams runs with timeout 0 between bounded batches.
+// ASTRA-R2-SVC-7 / ASTRA-R3-CORE-24: sustained stdin notification traffic must
+// not starve a ready app socket response. Establishes genuine kernel-pipe +
+// 8 MiB Inbox backpressure (EAGAIN on nonblocking stdin writes) before releasing
+// the app reply, uses a cancellable nonblocking flooder, and retires every fd once.
 void stdinFloodDoesNotStarveReadyAppResponse() {
     OwnerLoop loop;
     const Place place;
@@ -1006,8 +1138,10 @@ void stdinFloodDoesNotStarveReadyAppResponse() {
 
     int toRelay[2]{-1, -1};
     int fromRelay[2]{-1, -1};
+    int floodCancel[2]{-1, -1};
     makePipe(toRelay);
     makePipe(fromRelay);
+    makePipe(floodCancel);
     mcp::RelayOptions options;
     options.dir = place.dir;
     options.app = place.app;
@@ -1020,7 +1154,7 @@ void stdinFloodDoesNotStarveReadyAppResponse() {
     int status = -1;
     std::thread relay([&] {
         status = mcp::runRelay(options);
-        closeFd(fromRelay[1]);
+        closeOnce(fromRelay[1]);
     });
 
     std::mutex answersMutex;
@@ -1042,8 +1176,20 @@ void stdinFloodDoesNotStarveReadyAppResponse() {
     });
 
     std::atomic<bool> stopFlood{false};
-    std::atomic<std::size_t> floodLinesSent{0};
+    std::atomic<bool> backlogEstablished{false};
+    std::atomic<bool> flooderExited{false};
+    std::atomic<std::size_t> backpressureHits{0};
     std::thread flooder;
+
+    auto stopFlooder = [&] {
+        stopFlood.store(true, std::memory_order_release);
+        if (floodCancel[1] >= 0) {
+            const char wake = 1;
+            (void)::write(floodCancel[1], &wake, 1);
+        }
+        if (flooder.joinable()) flooder.join();
+    };
+
     try {
         const std::string callReq =
             Json{{"jsonrpc", "2.0"}, {"id", 7}, {"method", "tools/call"}, {"params", {{"name", "execute_code"}, {"arguments", {{"code", "await timeline.slow(); return 'fair';"}}}}}}.dump() +
@@ -1051,29 +1197,62 @@ void stdinFloodDoesNotStarveReadyAppResponse() {
         require(static_cast<bool>(transport::writeAllFile(toRelay[1], callReq)), "write slow app call");
         require(loop.runUntil([&] { return !alpha.held.empty(); }, 5s), "slow command reached app");
 
-        // Continuously saturate stdin with no-response notifications so Inbox always
-        // has more than one 256-line batch queued.
+        // Switch toRelay[1] to O_NONBLOCK so the flooder can never deadlock on a
+        // stalled pipe and can detect true kernel-pipe + 8 MiB Inbox saturation via EAGAIN.
+        const int origFlags = ::fcntl(toRelay[1], F_GETFL, 0);
+        require(origFlags >= 0 &&
+                    ::fcntl(toRelay[1], F_SETFL,
+                            static_cast<int>(static_cast<unsigned>(origFlags) | static_cast<unsigned>(O_NONBLOCK))) == 0,
+                "set toRelay[1] nonblocking");
+
+        const std::string notif =
+            R"({"jsonrpc":"2.0","method":"notifications/progress","params":{"p":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16],"pad":")" +
+            std::string(384, 'p') + "\"}\n";
         std::string notifBatch;
-        const std::string notif = R"({"jsonrpc":"2.0","method":"notifications/progress","params":{"progress":1}})" "\n";
         notifBatch.reserve(notif.size() * 128);
         for (int i = 0; i < 128; ++i) notifBatch += notif;
 
-        flooder = std::thread([&] {
+        const int floodWriteFd = toRelay[1];
+        const int cancelReadFd = floodCancel[0];
+        flooder = std::thread([&, floodWriteFd, cancelReadFd, notifBatch] {
+            std::size_t offset = 0;
             while (!stopFlood.load(std::memory_order_acquire)) {
-                pollfd pfd{toRelay[1], POLLOUT, 0};
-                if (::poll(&pfd, 1, 20) <= 0) continue;
-                if (!transport::writeAllFile(toRelay[1], notifBatch)) break;
-                floodLinesSent.fetch_add(128, std::memory_order_relaxed);
+                const ssize_t n = ::write(floodWriteFd, notifBatch.data() + offset, notifBatch.size() - offset);
+                if (n > 0) {
+                    offset += static_cast<std::size_t>(n);
+                    if (offset >= notifBatch.size()) offset = 0;
+                    continue;
+                }
+                if (n < 0 && errno == EINTR) continue;
+                if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+                    // Kernel pipe and 8 MiB relay Inbox are both full: dozens of
+                    // consecutive 256-line batches are now continuously queued.
+                    backlogEstablished.store(true, std::memory_order_release);
+                    backpressureHits.fetch_add(1, std::memory_order_relaxed);
+                    std::array<pollfd, 2> pfds{{
+                        {cancelReadFd, POLLIN, 0},
+                        {floodWriteFd, POLLOUT, 0},
+                    }};
+                    const int ready = ::poll(pfds.data(), pfds.size(), 50);
+                    const int errMask = transport::pollWith(
+                        transport::pollWith(transport::kPollErr, transport::kPollHup), transport::kPollInvalid);
+                    if (ready > 0 && (pfds[0].revents != 0 || transport::pollHas(pfds[1].revents, errMask))) {
+                        break;
+                    }
+                    continue;
+                }
+                break;
             }
+            flooderExited.store(true, std::memory_order_release);
         });
 
-        // Wait until multiple batches have entered stdin, then release the app reply
-        // while the notification flood continues uninterrupted.
-        const auto waitFlood = std::chrono::steady_clock::now() + 2s;
-        while (floodLinesSent.load(std::memory_order_relaxed) < 1024 && std::chrono::steady_clock::now() < waitFlood) {
+        // Establish genuine Inbox + pipe saturation BEFORE releasing the app reply.
+        const auto waitBacklog = std::chrono::steady_clock::now() + 3s;
+        while (!backlogEstablished.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < waitBacklog) {
             std::this_thread::sleep_for(5ms);
         }
-        require(floodLinesSent.load(std::memory_order_relaxed) >= 1024, "flood thread started pushing notifications");
+        require(backlogEstablished.load(std::memory_order_acquire) && backpressureHits.load(std::memory_order_relaxed) > 0,
+                "flooder did not saturate relay Inbox and stdin pipe before releasing app reply");
 
         auto replyCb = std::move(alpha.held.front());
         alpha.held.clear();
@@ -1092,26 +1271,31 @@ void stdinFloodDoesNotStarveReadyAppResponse() {
                 return false;
             },
             3s);
-        stopFlood.store(true, std::memory_order_release);
-        if (flooder.joinable()) flooder.join();
-        closeFd(toRelay[1]);
+        const bool floodStillActiveAtDelivery = !flooderExited.load(std::memory_order_acquire);
+
+        stopFlooder();
+        closeOnce(toRelay[1]);
         relay.join();
         reader.join();
-        closeFd(fromRelay[0]);
-        closeFd(toRelay[0]);
+        closeOnce(fromRelay[0]);
+        closeOnce(toRelay[0]);
+        closeOnce(floodCancel[0]);
+        closeOnce(floodCancel[1]);
 
-        require(arrivedDuringFlood, "ready app response was starved during sustained stdin notification flood");
+        require(arrivedDuringFlood, "ready app response was starved during sustained saturated stdin backlog");
+        require(floodStillActiveAtDelivery, "flooder exited unexpectedly before app response arrived");
         require(appAnswer.has_value() && (*appAnswer)["result"].value("isError", true) == false && text(*appAnswer) == "\"fair\"",
                 "unexpected app answer during flood: " + (appAnswer.has_value() ? appAnswer->dump() : std::string("<none>")));
         require(status == 0, "relay must exit cleanly after flood test, got " + std::to_string(status));
     } catch (...) {
-        stopFlood.store(true, std::memory_order_release);
-        closeFd(toRelay[1]);
-        if (flooder.joinable()) flooder.join();
-        closeFd(fromRelay[0]);
+        stopFlooder();
+        closeOnce(toRelay[1]);
         if (relay.joinable()) relay.join();
         if (reader.joinable()) reader.join();
-        closeFd(toRelay[0]);
+        closeOnce(fromRelay[0]);
+        closeOnce(toRelay[0]);
+        closeOnce(floodCancel[0]);
+        closeOnce(floodCancel[1]);
         throw;
     }
 }
@@ -1515,6 +1699,7 @@ void sidecarDropEndpointLockFreeAndSigtermNoOrphans() {
     OwnerLoop loop;
     const Place place;
     const std::filesystem::path sandbox = place.dir / (place.app + "-svc-lock");
+    // Test thread only; removes temp sandbox directory on scope exit.
     struct Cleanup {
         explicit Cleanup(std::filesystem::path d) : dir(std::move(d)) {}
         ~Cleanup() {
@@ -1902,6 +2087,8 @@ int main() try {
         {"stdinEofDrainsInFlightAsyncReplies", stdinEofDrainsInFlightAsyncReplies},
         {"stalledLargeResponseExitsOnStdinEof", stalledLargeResponseExitsOnStdinEof},
         {"eofDrainsSlowProgressingLargeStdoutBeyondGrace", eofDrainsSlowProgressingLargeStdoutBeyondGrace},
+        {"stalledStdoutWithOpenStdinTimesOutWithoutBlocking", stalledStdoutWithOpenStdinTimesOutWithoutBlocking},
+        {"eofDrainsSmallFrequentReadsWithoutFalseStall", eofDrainsSmallFrequentReadsWithoutFalseStall},
 #if !defined(_WIN32)
         {"shutdownDiscardingUnsentStdoutReturnsFailure", shutdownDiscardingUnsentStdoutReturnsFailure},
         {"stdinFloodDoesNotStarveReadyAppResponse", stdinFloodDoesNotStarveReadyAppResponse},
