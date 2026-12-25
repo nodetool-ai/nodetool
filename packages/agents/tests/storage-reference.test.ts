@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
+import { createCapabilityRun, UNGATED } from "../src/capabilities/invoke.js";
 import {
   assetUriForBareId,
   isStorageReference,
@@ -167,5 +168,113 @@ describe("ownedStorageReference", () => {
       ok: true,
       ref: `s3://b/${OTHER_ID}.png`
     });
+  });
+});
+
+describe("media and media-text capabilities enforce ownedStorageReference", () => {
+  function mediaRun(ownedIds: string[]) {
+    const predictions: Array<Record<string, unknown>> = [];
+    const context = {
+      hasModelInterface: (name: string) => name === "getAssetInfo",
+      getAssetInfo: async (assetId: string) =>
+        ownedIds.includes(assetId)
+          ? { id: assetId, content_type: "image/png", name: "own.png", metadata: null }
+          : null,
+      providerSupportsVideoInput: async () => true,
+      runProviderPrediction: vi.fn(async (req: Record<string, unknown>) => {
+        predictions.push(req);
+        return {
+          role: "assistant",
+          content: JSON.stringify({
+            verdict: "pass",
+            defects: [],
+            strengths: ["ok"],
+            winner: 1,
+            reason: "better",
+            answers: [{ id: "q1", question: "has subject?", answer: "yes", note: "ok" }]
+          })
+        };
+      })
+    } as unknown as ProcessingContext;
+    return {
+      run: createCapabilityRun({ context, gate: UNGATED, projectId: "p1" }),
+      predictions
+    };
+  }
+
+  const CROSS_TENANT_REFS = [
+    `https://evil.test/api/storage/victim/${OTHER_ID}.png`,
+    `/api/storage/victim/${OTHER_ID}.png`,
+    `s3://bucket/victim/${OTHER_ID}.png`,
+    `supabase://assets/victim/${OTHER_ID}.png`
+  ];
+
+  it("refuses cross-tenant storage refs in generate_text, critique_image, compare_images, score_image_adherence, and understand_video", async () => {
+    const { run, predictions } = mediaRun([OWN_ID]);
+    const model = { provider: "openai", model: "gpt-4o" };
+
+    for (const badRef of CROSS_TENANT_REFS) {
+      expect(
+        await run.invoke("generate_text", { ...model, prompt: "read", images: [badRef] })
+      ).toMatchObject({ error: expect.stringContaining("was not found") });
+
+      expect(
+        await run.invoke("critique_image", { ...model, image: badRef, brief: "check" })
+      ).toMatchObject({ error: expect.stringContaining("was not found") });
+
+      expect(
+        await run.invoke("compare_images", {
+          ...model,
+          images: [`asset://${OWN_ID}`, badRef],
+          brief: "pick"
+        })
+      ).toMatchObject({ error: expect.stringContaining("was not found") });
+
+      expect(
+        await run.invoke("score_image_adherence", {
+          ...model,
+          image: badRef,
+          brief: "check",
+          questions: ["has subject?"]
+        })
+      ).toMatchObject({ error: expect.stringContaining("was not found") });
+
+      expect(
+        await run.invoke("understand_video", { ...model, video: badRef })
+      ).toMatchObject({ error: expect.stringContaining("was not found") });
+    }
+
+    expect(predictions).toHaveLength(0);
+  });
+
+  it("rewrites owned storage-route URLs to asset:// URIs across media and media-text capabilities", async () => {
+    const { run, predictions } = mediaRun([OWN_ID]);
+    const model = { provider: "openai", model: "gpt-4o" };
+    const ownedUrl = `https://x.test/api/storage/other-folder/${OWN_ID}.png`;
+
+    const textRes = await run.invoke("generate_text", {
+      ...model,
+      prompt: "describe",
+      images: [ownedUrl]
+    });
+    expect(textRes).not.toHaveProperty("error");
+
+    const critiqueRes = await run.invoke("critique_image", {
+      ...model,
+      image: ownedUrl,
+      brief: "check"
+    });
+    expect(critiqueRes).not.toHaveProperty("error");
+
+    const videoRes = await run.invoke("understand_video", {
+      ...model,
+      video: ownedUrl
+    });
+    expect(videoRes).not.toHaveProperty("error");
+
+    expect(predictions).toHaveLength(3);
+    const serialized = JSON.stringify(predictions);
+    expect(serialized).toContain(`asset://${OWN_ID}`);
+    expect(serialized).not.toContain(ownedUrl);
   });
 });
