@@ -301,6 +301,15 @@ fs::path selfExecutable() {
 #endif
 }
 
+// The id of this process.
+std::int64_t currentPid() noexcept {
+#if defined(_WIN32)
+    return static_cast<std::int64_t>(::GetCurrentProcessId());
+#else
+    return static_cast<std::int64_t>(::getpid());
+#endif
+}
+
 // The id of the process that started this one. 0: not known.
 std::int64_t parentPid() noexcept {
 #if defined(_WIN32)
@@ -330,11 +339,18 @@ std::int64_t parentPid() noexcept {
 #ifndef _WIN32
 extern "C" {
 // Async-signal-safe SIGTERM/SIGINT handler: writes one byte carrying the signal
-// number to the pre-opened non-blocking self-pipe and preserves errno.
+// number to the pre-opened non-blocking self-pipe, retrying EINTR and
+// preserving errno.
 static void handleMigrateTerminationSignal(int sig) {
     const int saved = errno;
     const std::uint8_t byte = static_cast<std::uint8_t>(sig > 0 && sig < 128 ? sig : SIGTERM);
-    (void)::write(signalPipe().writeEnd, &byte, 1);
+    const int fd = signalPipe().writeEnd;
+    if (fd >= 0) {
+        ssize_t rc = 0;
+        do {
+            rc = ::write(fd, &byte, 1);
+        } while (rc < 0 && errno == EINTR);
+    }
     errno = saved;
 }
 }
@@ -342,18 +358,30 @@ static void handleMigrateTerminationSignal(int sig) {
 
 namespace {
 
-void installPosixTerminationSignals() {
+bool installPosixTerminationSignals(std::string& errorOut) {
 #ifndef _WIN32
     (void)std::signal(SIGPIPE, SIG_IGN);
     const SignalPipe& pipe = signalPipe();
-    if (pipe.readEnd < 0 || pipe.writeEnd < 0) return;
+    if (pipe.readEnd < 0 || pipe.writeEnd < 0) {
+        errorOut = "cannot create POSIX signal self-pipe for cancellation monitoring";
+        return false;
+    }
     struct sigaction action{};
     action.sa_handler = handleMigrateTerminationSignal;
     sigemptyset(&action.sa_mask);
     action.sa_flags = SA_RESETHAND | SA_RESTART;
-    (void)::sigaction(SIGTERM, &action, nullptr);
-    (void)::sigaction(SIGINT, &action, nullptr);
+    if (::sigaction(SIGTERM, &action, nullptr) != 0) {
+        errorOut = "sigaction(SIGTERM) failed: " + std::string(std::strerror(errno));
+        return false;
+    }
+    if (::sigaction(SIGINT, &action, nullptr) != 0) {
+        errorOut = "sigaction(SIGINT) failed: " + std::string(std::strerror(errno));
+        return false;
+    }
+#else
+    (void)errorOut;
 #endif
+    return true;
 }
 
 void reRaiseSignalIfAny(int sig) {
@@ -368,13 +396,19 @@ void reRaiseSignalIfAny(int sig) {
 #endif
 }
 
-// Shared cancellation and SQLite-interrupt state between the main thread,
-// ParentWatch thread, and QuickJS engine thread.
-// Thread-safe: atomics guard stopRequested/terminatedSignal, wakeMutex guards
-// wakeCv notifications, and connections is internally mutex-synchronized.
+// Shared cancellation, watcher-error, and SQLite-interrupt state owned by
+// migrate() (main thread), ParentWatch (watch thread), and RunState (engine
+// thread). gr::host::installSqlite() receives only `connections`
+// (`std::shared_ptr<gr::SqliteConnections>`), not `StopState` itself.
+// Thread-safe: atomics guard stopRequested/terminatedSignal/watcherFailed,
+// errorMutex guards watcherError, wakeMutex guards wakeCv notifications, and
+// connections is internally mutex-synchronized.
 struct StopState {
     std::atomic<bool> stopRequested{false};
     std::atomic<int> terminatedSignal{0};
+    std::atomic<bool> watcherFailed{false};
+    std::mutex errorMutex;
+    std::array<char, 256> watcherError{};  // guarded by errorMutex
     // Shared with gr::host::installSqlite so ParentWatch can call interruptAll().
     std::shared_ptr<gr::SqliteConnections> connections = std::make_shared<gr::SqliteConnections>();
     std::mutex wakeMutex;
@@ -389,6 +423,29 @@ struct StopState {
             std::lock_guard lock(wakeMutex);
         }
         wakeCv.notify_all();
+    }
+
+    void triggerWatcherFailure(std::string_view reason) noexcept {
+        {
+            std::lock_guard lock(errorMutex);
+            if (watcherError[0] == '\0' && !reason.empty()) {
+                const std::size_t n = std::min(reason.size(), watcherError.size() - 1);
+                std::memcpy(watcherError.data(), reason.data(), n);
+                watcherError[n] = '\0';
+            }
+        }
+        watcherFailed.store(true, std::memory_order_release);
+        stopRequested.store(true, std::memory_order_release);
+        if (connections) connections->interruptAll();
+        {
+            std::lock_guard lock(wakeMutex);
+        }
+        wakeCv.notify_all();
+    }
+
+    std::string watcherErrorText() {
+        std::lock_guard lock(errorMutex);
+        return std::string(watcherError.data());
     }
 };
 
@@ -405,10 +462,11 @@ struct WatchStopFlag {
 // monitors the POSIX termination self-pipe so SIGTERM interrupts SQLite for a
 // clean transaction rollback and lock-row release.
 //
-// Thread affinity: constructed and destroyed on the main thread. Wake resources
-// and OS watcher descriptors are initialized transactionally before spawning
-// the watch thread; if wake creation fails, the watch thread uses bounded
-// polling with WatchStopFlag::stopped so ~ParentWatch() can never hang in join().
+// Thread affinity: constructed and destroyed on the main thread; m_initError is
+// written only during construction before the watch thread starts and read on
+// the main thread. Startup failures populate m_initError instead of silently
+// running unmonitored; runtime watcher failures set StopState::watcherFailed
+// and retain bounded fallback polling until teardown joins.
 class ParentWatch {
 public:
     ParentWatch(std::int64_t parent, std::shared_ptr<StopState> stopState)
@@ -420,235 +478,330 @@ public:
 #if defined(_WIN32)
         m_stopEvent.reset(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
         ScopedHandle process(::OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(parent)));
-        if (!process.valid()) exitParentGoneNow();
+        if (!process.valid()) {
+            const DWORD err = ::GetLastError();
+            if (err == ERROR_INVALID_PARAMETER) exitParentGoneNow();
+            m_initError = "cannot open parent process handle for monitoring (err=" + std::to_string(err) + ")";
+            return;
+        }
         HANDLE stopHandle = m_stopEvent.valid() ? m_stopEvent.get() : nullptr;
         auto shared = m_stopState;
         auto watchStop = m_watchStop;
-        m_thread = std::thread([process = std::move(process), stopHandle, shared = std::move(shared),
-                                watchStop = std::move(watchStop)]() {
-            auto exitParentGone = [&]() noexcept {
-                if (shared && shared->connections) shared->connections->interruptAll();
-                std::_Exit(kExitParentGone);
-            };
-            if (stopHandle != nullptr) {
-                std::array<HANDLE, 2> handles{process.get(), stopHandle};
-                while (!watchStop->stopped.load(std::memory_order_acquire)) {
-                    const DWORD waited = ::WaitForMultipleObjects(static_cast<DWORD>(handles.size()), handles.data(),
-                                                                  FALSE, 250);
-                    if (waited == WAIT_OBJECT_0) exitParentGone();
-                    if (waited == WAIT_OBJECT_0 + 1) return;
-                    if (waited == WAIT_TIMEOUT) continue;
-                    return;
+        try {
+            m_thread = std::thread([process = std::move(process), stopHandle, shared = std::move(shared),
+                                    watchStop = std::move(watchStop)]() {
+                auto exitParentGone = [&]() noexcept {
+                    if (shared && shared->connections) shared->connections->interruptAll();
+                    std::_Exit(kExitParentGone);
+                };
+                auto waitFailedFallback = [&](DWORD waited, DWORD err) {
+                    if (::WaitForSingleObject(process.get(), 0) == WAIT_OBJECT_0) exitParentGone();
+                    if (shared) {
+                        std::array<char, 192> msg{};
+                        (void)std::snprintf(msg.data(), msg.size(),
+                                            "Windows parent wait failed (result=%lu, err=%lu)",
+                                            static_cast<unsigned long>(waited), static_cast<unsigned long>(err));
+                        shared->triggerWatcherFailure(msg.data());
+                    }
+                    // Retain bounded fallback polling while the engine unwinds so parent
+                    // death is still detected and ~ParentWatch() always joins promptly.
+                    while (!watchStop->stopped.load(std::memory_order_acquire)) {
+                        const DWORD fallbackWait = ::WaitForSingleObject(process.get(), 25);
+                        if (fallbackWait == WAIT_OBJECT_0) exitParentGone();
+                        if (fallbackWait == WAIT_TIMEOUT) continue;
+                        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+                    }
+                };
+                try {
+                    if (stopHandle != nullptr) {
+                        std::array<HANDLE, 2> handles{process.get(), stopHandle};
+                        while (!watchStop->stopped.load(std::memory_order_acquire)) {
+                            const DWORD waited = ::WaitForMultipleObjects(static_cast<DWORD>(handles.size()),
+                                                                          handles.data(), FALSE, 250);
+                            if (waited == WAIT_OBJECT_0) exitParentGone();
+                            if (waited == WAIT_OBJECT_0 + 1) return;
+                            if (waited == WAIT_TIMEOUT) continue;
+                            waitFailedFallback(waited, ::GetLastError());
+                            return;
+                        }
+                        return;
+                    }
+                    while (!watchStop->stopped.load(std::memory_order_acquire)) {
+                        const DWORD waited = ::WaitForSingleObject(process.get(), 25);
+                        if (waited == WAIT_OBJECT_0) exitParentGone();
+                        if (waited == WAIT_TIMEOUT) continue;
+                        waitFailedFallback(waited, ::GetLastError());
+                        return;
+                    }
+                } catch (const std::exception& ex) {
+                    if (shared) shared->triggerWatcherFailure(ex.what());
+                } catch (...) {
+                    if (shared) shared->triggerWatcherFailure("parent watcher threw unexpected exception");
                 }
-                return;
-            }
-            while (!watchStop->stopped.load(std::memory_order_acquire)) {
-                const DWORD waited = ::WaitForSingleObject(process.get(), 25);
-                if (waited == WAIT_OBJECT_0) exitParentGone();
-                if (waited == WAIT_TIMEOUT) continue;
-                return;
-            }
-        });
+            });
+        } catch (const std::exception& ex) {
+            m_initError = std::string("cannot start parent watch thread: ") + ex.what();
+        }
 #else
-        const int wakeFd = m_wakePipe.valid() ? m_wakePipe.readFd() : -1;
         const int sigFd = signalPipe().readEnd;
+        if (sigFd < 0) {
+            m_initError = "POSIX signal self-pipe is unavailable";
+            return;
+        }
+        if (!m_wakePipe.valid()) {
+            m_initError = "cannot create watcher wake pipe";
+            return;
+        }
+        const int wakeFd = m_wakePipe.readFd();
         auto shared = m_stopState;
         auto watchStop = m_watchStop;
 
 #if defined(NODETOOL_MIGRATE_USE_KQUEUE)
-        ScopedFd kq;
+        ScopedFd kq(::kqueue());
         bool sigRegistered = false;
-        if (wakeFd >= 0) {
-            kq.reset(::kqueue());
-            if (kq.valid() && ::fcntl(kq.get(), F_SETFD, FD_CLOEXEC) != 0) kq.reset();
-            if (kq.valid()) {
-                struct kevent procEv{};
-                EV_SET(&procEv, static_cast<std::uintptr_t>(parent), EVFILT_PROC, EV_ADD | EV_ONESHOT, NOTE_EXIT, 0,
-                       nullptr);
-                if (::kevent(kq.get(), &procEv, 1, nullptr, 0, nullptr) < 0) {
-                    if (errno == ESRCH) exitParentGoneNow();
-                    kq.reset();
-                } else {
-                    // Close the registration race: if the parent died before EVFILT_PROC
-                    // attached (or its PID was already reused), getppid() already changed.
-                    if (static_cast<std::int64_t>(::getppid()) != parent) exitParentGoneNow();
-                    std::array<struct kevent, 2> watchEvs{};
-                    int watchCount = 0;
-                    EV_SET(&watchEvs[watchCount++], static_cast<std::uintptr_t>(wakeFd), EVFILT_READ, EV_ADD, 0, 0,
-                           nullptr);
-                    if (sigFd >= 0) {
-                        EV_SET(&watchEvs[watchCount++], static_cast<std::uintptr_t>(sigFd), EVFILT_READ, EV_ADD, 0, 0,
-                               nullptr);
-                        sigRegistered = true;
-                    }
-                    if (::kevent(kq.get(), watchEvs.data(), watchCount, nullptr, 0, nullptr) < 0) {
-                        kq.reset();
-                        sigRegistered = false;
-                    }
-                }
-            }
-        }
-#elif defined(__linux__) && defined(SYS_pidfd_open)
-        ScopedFd pidfd;
-        if (wakeFd >= 0) {
-            pidfd.reset(static_cast<int>(::syscall(SYS_pidfd_open, static_cast<pid_t>(parent), 0U)));
-            if (!pidfd.valid()) {
+        if (kq.valid() && ::fcntl(kq.get(), F_SETFD, FD_CLOEXEC) != 0) kq.reset();
+        if (kq.valid()) {
+            struct kevent procEv{};
+            EV_SET(&procEv, static_cast<std::uintptr_t>(parent), EVFILT_PROC, EV_ADD | EV_ONESHOT, NOTE_EXIT, 0,
+                   nullptr);
+            if (::kevent(kq.get(), &procEv, 1, nullptr, 0, nullptr) < 0) {
                 if (errno == ESRCH) exitParentGoneNow();
-            } else if (static_cast<std::int64_t>(::getppid()) != parent) {
-                exitParentGoneNow();
+                kq.reset();
+            } else {
+                // Close the registration race: if the parent died before EVFILT_PROC
+                // attached (or its PID was already reused), getppid() already changed.
+                if (static_cast<std::int64_t>(::getppid()) != parent) exitParentGoneNow();
+                std::array<struct kevent, 2> watchEvs{};
+                int watchCount = 0;
+                EV_SET(&watchEvs[watchCount++], static_cast<std::uintptr_t>(wakeFd), EVFILT_READ, EV_ADD, 0, 0,
+                       nullptr);
+                EV_SET(&watchEvs[watchCount++], static_cast<std::uintptr_t>(sigFd), EVFILT_READ, EV_ADD, 0, 0, nullptr);
+                sigRegistered = true;
+                if (::kevent(kq.get(), watchEvs.data(), watchCount, nullptr, 0, nullptr) < 0) {
+                    kq.reset();
+                    sigRegistered = false;
+                }
             }
+        }
+#elif defined(__linux__) && defined(SYS_pidfd_open)
+        ScopedFd pidfd(static_cast<int>(::syscall(SYS_pidfd_open, static_cast<pid_t>(parent), 0U)));
+        if (!pidfd.valid()) {
+            if (errno == ESRCH) exitParentGoneNow();
+        } else if (static_cast<std::int64_t>(::getppid()) != parent) {
+            exitParentGoneNow();
         }
 #endif
 
-        m_thread = std::thread([parent, wakeFd, sigFd, shared = std::move(shared), watchStop = std::move(watchStop)
+        try {
+            m_thread = std::thread([parent, wakeFd, sigFd, shared = std::move(shared), watchStop = std::move(watchStop)
 #if defined(NODETOOL_MIGRATE_USE_KQUEUE)
-                                ,
-                                kq = std::move(kq), sigRegistered
+                                    ,
+                                    kq = std::move(kq), sigRegistered
 #elif defined(__linux__) && defined(SYS_pidfd_open)
-                                ,
-                                pidfd = std::move(pidfd)
+                                    ,
+                                    pidfd = std::move(pidfd)
 #endif
-        ]() mutable {
-            auto exitParentGone = [&]() noexcept {
-                if (shared && shared->connections) shared->connections->interruptAll();
-                std::_Exit(kExitParentGone);
-            };
-            auto drainSignal = [&]() -> int {
-                std::array<std::uint8_t, 32> bytes{};
-                int sig = SIGTERM;
-                bool got = false;
-                for (;;) {
-                    const ssize_t n = ::read(sigFd, bytes.data(), bytes.size());
-                    if (n > 0) {
-                        if (!got && bytes[0] > 0) {
-                            sig = static_cast<int>(bytes[0]);
-                            got = true;
+            ]() mutable {
+                auto exitParentGone = [&]() noexcept {
+                    if (shared && shared->connections) shared->connections->interruptAll();
+                    std::_Exit(kExitParentGone);
+                };
+                auto drainSignal = [&]() noexcept -> std::optional<int> {
+                    std::array<std::uint8_t, 32> bytes{};
+                    int sig = SIGTERM;
+                    bool got = false;
+                    for (;;) {
+                        const ssize_t n = ::read(sigFd, bytes.data(), bytes.size());
+                        if (n > 0) {
+                            if (!got) {
+                                sig = bytes[0] > 0 ? static_cast<int>(bytes[0]) : SIGTERM;
+                                got = true;
+                            }
+                            continue;
                         }
-                        continue;
+                        if (n < 0 && errno == EINTR) continue;
+                        break;
                     }
-                    if (n < 0 && errno == EINTR) continue;
-                    break;
-                }
-                return sig;
-            };
-            auto pollFallback = [&](bool watchSig) {
-                while (!watchStop->stopped.load(std::memory_order_acquire)) {
+                    return got ? std::optional<int>(sig) : std::nullopt;
+                };
+                // On permanent watcher failure, publish an explicit stop/error state
+                // and keep bounded getppid()+nonblocking signal polling alive while
+                // the engine unwinds so parent death is still caught and join stays bounded.
+                auto enterFailedWatchFallback = [&](std::string_view reason, bool pollSigFd) {
                     if (static_cast<std::int64_t>(::getppid()) != parent) exitParentGone();
-                    std::array<struct pollfd, 2> fds{};
-                    nfds_t nfds = 0;
-                    int wakeIdx = -1;
-                    if (wakeFd >= 0) {
-                        wakeIdx = static_cast<int>(nfds);
-                        fds[nfds++] = {wakeFd, POLLIN, 0};
-                    }
-                    int sigIdx = -1;
-                    if (watchSig && sigFd >= 0) {
-                        sigIdx = static_cast<int>(nfds);
-                        fds[nfds++] = {sigFd, POLLIN, 0};
-                    }
-                    if (nfds == 0) {
+                    if (shared) shared->triggerWatcherFailure(reason);
+                    while (!watchStop->stopped.load(std::memory_order_acquire)) {
+                        if (static_cast<std::int64_t>(::getppid()) != parent) exitParentGone();
+                        if (pollSigFd) {
+                            if (const auto sig = drainSignal(); sig.has_value()) {
+                                if (shared) shared->triggerSignal(*sig);
+                                pollSigFd = false;
+                            }
+                        }
                         std::this_thread::sleep_for(std::chrono::milliseconds(25));
-                        continue;
                     }
-                    const int pr = ::poll(fds.data(), nfds, 25);
-                    if (pr < 0) {
-                        if (errno == EINTR) continue;
-                        return;
+                };
+                auto pollFallback = [&](bool watchSig) {
+                    while (!watchStop->stopped.load(std::memory_order_acquire)) {
+                        if (static_cast<std::int64_t>(::getppid()) != parent) exitParentGone();
+                        std::array<struct pollfd, 2> fds{};
+                        nfds_t nfds = 0;
+                        const int wakeIdx = static_cast<int>(nfds);
+                        fds[nfds++] = {wakeFd, POLLIN, 0};
+                        int sigIdx = -1;
+                        if (watchSig) {
+                            sigIdx = static_cast<int>(nfds);
+                            fds[nfds++] = {sigFd, POLLIN, 0};
+                        }
+                        const int pr = ::poll(fds.data(), nfds, 25);
+                        if (pr < 0) {
+                            if (errno == EINTR) continue;
+                            const int err = errno;
+                            std::array<char, 192> msg{};
+                            (void)std::snprintf(msg.data(), msg.size(), "parent/signal watcher poll() failed: %s",
+                                                std::strerror(err));
+                            enterFailedWatchFallback(msg.data(), watchSig);
+                            return;
+                        }
+                        if (pr == 0) continue;
+                        const auto wakeRevents = static_cast<unsigned>(fds[wakeIdx].revents);
+                        if ((wakeRevents & static_cast<unsigned>(POLLIN)) != 0U) {
+                            return;
+                        }
+                        if ((wakeRevents & static_cast<unsigned>(POLLHUP | POLLERR | POLLNVAL)) != 0U) {
+                            if (watchStop->stopped.load(std::memory_order_acquire)) return;
+                            enterFailedWatchFallback("parent/signal watcher wake pipe failed unexpectedly", watchSig);
+                            return;
+                        }
+                        if (sigIdx >= 0) {
+                            const auto sigRevents = static_cast<unsigned>(fds[sigIdx].revents);
+                            if ((sigRevents & static_cast<unsigned>(POLLIN)) != 0U) {
+                                const int sig = drainSignal().value_or(SIGTERM);
+                                if (shared) shared->triggerSignal(sig);
+                                watchSig = false;
+                            } else if ((sigRevents & static_cast<unsigned>(POLLERR | POLLHUP | POLLNVAL)) != 0U) {
+                                enterFailedWatchFallback("signal self-pipe failed unexpectedly", false);
+                                return;
+                            }
+                        }
                     }
-                    if (pr == 0) continue;
-                    if (wakeIdx >= 0 &&
-                        (static_cast<unsigned>(fds[wakeIdx].revents) &
-                         static_cast<unsigned>(POLLIN | POLLHUP | POLLERR | POLLNVAL)) != 0U) {
-                        return;
-                    }
-                    if (sigIdx >= 0 &&
-                        (static_cast<unsigned>(fds[sigIdx].revents) & static_cast<unsigned>(POLLIN)) != 0U) {
-                        const int sig = drainSignal();
-                        if (shared) shared->triggerSignal(sig);
-                        watchSig = false;
-                    }
-                }
-            };
+                };
 
+                try {
 #if defined(NODETOOL_MIGRATE_USE_KQUEUE)
-            if (!kq.valid()) {
-                pollFallback(sigFd >= 0);
-                return;
-            }
-            std::array<struct kevent, 4> ready{};
-            while (!watchStop->stopped.load(std::memory_order_acquire)) {
-                struct timespec timeout{0, 250'000'000};
-                const int n = ::kevent(kq.get(), nullptr, 0, ready.data(), static_cast<int>(ready.size()), &timeout);
-                if (n < 0) {
-                    if (errno == EINTR) continue;
-                    pollFallback(sigRegistered);
-                    return;
-                }
-                if (n == 0) {
-                    if (static_cast<std::int64_t>(::getppid()) != parent) exitParentGone();
-                    continue;
-                }
-                for (int i = 0; i < n; ++i) {
-                    const auto& ev = ready[i];
-                    if (ev.filter == EVFILT_PROC) exitParentGone();
-                    if (ev.filter == EVFILT_READ && static_cast<int>(ev.ident) == wakeFd) return;
-                    if (ev.filter == EVFILT_READ && sigRegistered && static_cast<int>(ev.ident) == sigFd) {
-                        const int sig = drainSignal();
-                        if (shared) shared->triggerSignal(sig);
-                        struct kevent delEv{};
-                        EV_SET(&delEv, static_cast<std::uintptr_t>(sigFd), EVFILT_READ, EV_DELETE, 0, 0, nullptr);
-                        (void)::kevent(kq.get(), &delEv, 1, nullptr, 0, nullptr);
-                        sigRegistered = false;
+                    if (!kq.valid()) {
+                        pollFallback(true);
+                        return;
                     }
-                }
-            }
+                    std::array<struct kevent, 4> ready{};
+                    while (!watchStop->stopped.load(std::memory_order_acquire)) {
+                        struct timespec timeout{0, 250'000'000};
+                        const int n =
+                            ::kevent(kq.get(), nullptr, 0, ready.data(), static_cast<int>(ready.size()), &timeout);
+                        if (n < 0) {
+                            if (errno == EINTR) continue;
+                            pollFallback(sigRegistered);
+                            return;
+                        }
+                        if (n == 0) {
+                            if (static_cast<std::int64_t>(::getppid()) != parent) exitParentGone();
+                            continue;
+                        }
+                        for (int i = 0; i < n; ++i) {
+                            const auto& ev = ready[i];
+                            if (ev.filter == EVFILT_PROC) exitParentGone();
+                            if (ev.filter == EVFILT_READ && static_cast<int>(ev.ident) == wakeFd) {
+                                if (watchStop->stopped.load(std::memory_order_acquire) ||
+                                    (static_cast<unsigned>(ev.flags) & static_cast<unsigned>(EV_EOF | EV_ERROR)) ==
+                                        0U) {
+                                    return;
+                                }
+                                enterFailedWatchFallback("parent/signal watcher wake pipe failed unexpectedly",
+                                                         sigRegistered);
+                                return;
+                            }
+                            if (ev.filter == EVFILT_READ && sigRegistered && static_cast<int>(ev.ident) == sigFd) {
+                                if ((static_cast<unsigned>(ev.flags) & static_cast<unsigned>(EV_EOF | EV_ERROR)) !=
+                                        0U &&
+                                    ev.data == 0) {
+                                    enterFailedWatchFallback("signal self-pipe failed unexpectedly", false);
+                                    return;
+                                }
+                                const int sig = drainSignal().value_or(SIGTERM);
+                                if (shared) shared->triggerSignal(sig);
+                                struct kevent delEv{};
+                                EV_SET(&delEv, static_cast<std::uintptr_t>(sigFd), EVFILT_READ, EV_DELETE, 0, 0,
+                                       nullptr);
+                                (void)::kevent(kq.get(), &delEv, 1, nullptr, 0, nullptr);
+                                sigRegistered = false;
+                            }
+                        }
+                    }
 #elif defined(__linux__) && defined(SYS_pidfd_open)
-            if (!pidfd.valid()) {
-                pollFallback(sigFd >= 0);
-                return;
-            }
-            bool watchSig = sigFd >= 0;
-            while (!watchStop->stopped.load(std::memory_order_acquire)) {
-                std::array<struct pollfd, 3> fds{};
-                nfds_t nfds = 0;
-                const int pidIdx = static_cast<int>(nfds);
-                fds[nfds++] = {pidfd.get(), POLLIN, 0};
-                const int wakeIdx = static_cast<int>(nfds);
-                fds[nfds++] = {wakeFd, POLLIN, 0};
-                int sigIdx = -1;
-                if (watchSig) {
-                    sigIdx = static_cast<int>(nfds);
-                    fds[nfds++] = {sigFd, POLLIN, 0};
-                }
-                const int pr = ::poll(fds.data(), nfds, 250);
-                if (pr < 0) {
-                    if (errno == EINTR) continue;
-                    pollFallback(watchSig);
-                    return;
-                }
-                if (pr == 0) {
-                    if (static_cast<std::int64_t>(::getppid()) != parent) exitParentGone();
-                    continue;
-                }
-                if ((static_cast<unsigned>(fds[pidIdx].revents) & static_cast<unsigned>(POLLIN | POLLERR | POLLHUP)) !=
-                    0U) {
-                    exitParentGone();
-                }
-                if ((static_cast<unsigned>(fds[wakeIdx].revents) &
-                     static_cast<unsigned>(POLLIN | POLLHUP | POLLERR | POLLNVAL)) != 0U) {
-                    return;
-                }
-                if (sigIdx >= 0 &&
-                    (static_cast<unsigned>(fds[sigIdx].revents) & static_cast<unsigned>(POLLIN)) != 0U) {
-                    const int sig = drainSignal();
-                    if (shared) shared->triggerSignal(sig);
-                    watchSig = false;
-                }
-            }
+                    if (!pidfd.valid()) {
+                        pollFallback(true);
+                        return;
+                    }
+                    bool watchSig = true;
+                    while (!watchStop->stopped.load(std::memory_order_acquire)) {
+                        std::array<struct pollfd, 3> fds{};
+                        nfds_t nfds = 0;
+                        const int pidIdx = static_cast<int>(nfds);
+                        fds[nfds++] = {pidfd.get(), POLLIN, 0};
+                        const int wakeIdx = static_cast<int>(nfds);
+                        fds[nfds++] = {wakeFd, POLLIN, 0};
+                        int sigIdx = -1;
+                        if (watchSig) {
+                            sigIdx = static_cast<int>(nfds);
+                            fds[nfds++] = {sigFd, POLLIN, 0};
+                        }
+                        const int pr = ::poll(fds.data(), nfds, 250);
+                        if (pr < 0) {
+                            if (errno == EINTR) continue;
+                            pollFallback(watchSig);
+                            return;
+                        }
+                        if (pr == 0) {
+                            if (static_cast<std::int64_t>(::getppid()) != parent) exitParentGone();
+                            continue;
+                        }
+                        if ((static_cast<unsigned>(fds[pidIdx].revents) &
+                             static_cast<unsigned>(POLLIN | POLLERR | POLLHUP)) != 0U) {
+                            exitParentGone();
+                        }
+                        const auto wakeRevents = static_cast<unsigned>(fds[wakeIdx].revents);
+                        if ((wakeRevents & static_cast<unsigned>(POLLIN)) != 0U) {
+                            return;
+                        }
+                        if ((wakeRevents & static_cast<unsigned>(POLLHUP | POLLERR | POLLNVAL)) != 0U) {
+                            if (watchStop->stopped.load(std::memory_order_acquire)) return;
+                            enterFailedWatchFallback("parent/signal watcher wake pipe failed unexpectedly", watchSig);
+                            return;
+                        }
+                        if (sigIdx >= 0) {
+                            const auto sigRevents = static_cast<unsigned>(fds[sigIdx].revents);
+                            if ((sigRevents & static_cast<unsigned>(POLLIN)) != 0U) {
+                                const int sig = drainSignal().value_or(SIGTERM);
+                                if (shared) shared->triggerSignal(sig);
+                                watchSig = false;
+                            } else if ((sigRevents & static_cast<unsigned>(POLLERR | POLLHUP | POLLNVAL)) != 0U) {
+                                enterFailedWatchFallback("signal self-pipe failed unexpectedly", false);
+                                return;
+                            }
+                        }
+                    }
 #else
-            pollFallback(sigFd >= 0);
+                    pollFallback(true);
 #endif
-        });
+                } catch (const std::exception& ex) {
+                    if (shared) shared->triggerWatcherFailure(ex.what());
+                } catch (...) {
+                    if (shared) shared->triggerWatcherFailure("parent watcher threw unexpected exception");
+                }
+            });
+        } catch (const std::exception& ex) {
+            m_initError = std::string("cannot start parent watch thread: ") + ex.what();
+        }
 #endif
     }
 
@@ -673,9 +826,13 @@ public:
     ParentWatch(ParentWatch&&) = delete;
     ParentWatch& operator=(ParentWatch&&) = delete;
 
+    [[nodiscard]] bool ok() const noexcept { return m_initError.empty(); }
+    [[nodiscard]] const std::string& initError() const noexcept { return m_initError; }
+
 private:
     std::shared_ptr<StopState> m_stopState;
     std::shared_ptr<WatchStopFlag> m_watchStop;
+    std::string m_initError;
 #if defined(_WIN32)
     ScopedHandle m_stopEvent;
 #else
@@ -1051,7 +1208,9 @@ struct RunState {
     fs::path database;
     std::string instanceId;
     std::int64_t parent = 0;
-    // Shared with ParentWatch and gr::host::installSqlite for interruption.
+    // Shared with migrate() (main thread) and ParentWatch (watch thread) for
+    // signal/watcher interruption; gr::host::installSqlite() receives only its
+    // `connections` (`std::shared_ptr<gr::SqliteConnections>`).
     std::shared_ptr<StopState> stopState;
     std::vector<Timer> timers;
     bool done = false;
@@ -1117,6 +1276,9 @@ Outcome run(const std::vector<std::uint8_t>& bundle, const fs::path& database, s
             return en.undefined();
         }));
         e.set(migrate, "hostname", e.function("hostname", 0, [](js::Engine& en, Args) { return en.string(hostName()); }));
+        e.set(migrate, "pid", e.function("pid", 0, [](js::Engine& en, Args) {
+            return en.number(static_cast<double>(currentPid()));
+        }));
         // randomHex(count): `count` random bytes as lowercase hex, for row ids and the lock row's owner.
         e.set(migrate, "randomHex", e.function("randomHex", 1, [](js::Engine& en, Args a) {
             const double count = a.empty() ? 0 : en.toNumber(a[0]);
@@ -1156,6 +1318,10 @@ Outcome run(const std::vector<std::uint8_t>& bundle, const fs::path& database, s
             if (strict || state->lastWriterCheck == Clock::time_point{} ||
                 (Clock::now() - state->lastWriterCheck) >= kWriterLockRecheckInterval) {
                 state->verifyWriterLockOrThrow();
+            }
+            if (state->stopState && state->stopState->watcherFailed.load(std::memory_order_acquire)) {
+                const std::string detail = state->stopState->watcherErrorText();
+                throw std::runtime_error(detail.empty() ? "parent/signal watcher failed" : detail);
             }
             if (state->stopState && state->stopState->stopRequested.load(std::memory_order_acquire)) {
                 throw std::runtime_error("migration cancelled by signal");
@@ -1263,14 +1429,27 @@ int migrate(const std::vector<std::string>& args) {
         return kExitFailed;
     }
 
-    installPosixTerminationSignals();
+    std::string signalErr;
+    if (!installPosixTerminationSignals(signalErr)) {
+        std::fprintf(stderr, "nodetool-migrate: %s\n", signalErr.c_str());
+        return kExitFailed;
+    }
     const auto stopState = std::make_shared<StopState>();
     Outcome outcome;
+    std::string watchErr;
     {
         const ParentWatch watch(parent, stopState);
-        runOnEngineStack([&] { outcome = run(*bundle, validated.database, parent, instanceId, stopState); });
+        if (!watch.ok()) {
+            watchErr = watch.initError();
+        } else {
+            runOnEngineStack([&] { outcome = run(*bundle, validated.database, parent, instanceId, stopState); });
+        }
     }
 
+    if (!watchErr.empty()) {
+        std::fprintf(stderr, "nodetool-migrate: %s\n", watchErr.c_str());
+        return kExitFailed;
+    }
     if (outcome.writerLockLost) {
         std::fprintf(stderr, "nodetool-migrate: refused: %s\n", outcome.error.c_str());
         return kExitRefused;
@@ -1280,7 +1459,19 @@ int migrate(const std::vector<std::string>& args) {
             reRaiseSignalIfAny(sig);
             return 128 + sig;
         }
+        if (stopState->watcherFailed.load(std::memory_order_acquire)) {
+            const std::string detail = stopState->watcherErrorText();
+            std::fprintf(stderr, "nodetool-migrate: %s\n",
+                         detail.empty() ? outcome.error.c_str() : detail.c_str());
+            return kExitFailed;
+        }
         std::fprintf(stderr, "nodetool-migrate: %s\n", outcome.error.c_str());
+        return kExitFailed;
+    }
+    if (stopState->watcherFailed.load(std::memory_order_acquire)) {
+        const std::string detail = stopState->watcherErrorText();
+        std::fprintf(stderr, "nodetool-migrate: %s\n",
+                     detail.empty() ? "parent/signal watcher failed" : detail.c_str());
         return kExitFailed;
     }
     std::printf("{\"applied\": %zu}\n", outcome.applied);

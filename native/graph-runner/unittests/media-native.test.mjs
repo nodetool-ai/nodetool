@@ -2403,6 +2403,544 @@ const clip16AvPath = `${root}/clip16-av.mp4`;
       `ASTRA-R2-GR-15 Uint8Array probe/packetTimes match path-based results (dur=${byteDur}, pts=${bytePts.length})`
     );
   }
+  // ASTRA-R4-GR-1: mixed shortest muxing bounds audio commitment by the
+  // confirmed video presentation interval so large PCM frames (48000 samples =
+  // 1s) cannot be committed past an undiscovered 200ms video EOF.
+  {
+    const vid200ms = `${root}/r4-gr1-200ms.mp4`;
+    const enc200 = await openVideoFrameEncoder({
+      outPath: vid200ms,
+      fps: 10,
+      width: 16,
+      height: 16,
+      input: "rgba",
+      spec: {
+        codec: "libx264",
+        pixelFormat: "yuv420p",
+        options: { preset: "ultrafast", crf: "23", profile: "baseline" }
+      }
+    });
+    const px200 = new Uint8Array(16 * 16 * 4);
+    for (let f = 0; f < 2; f++) {
+      for (let i = 0; i < px200.length; i += 4) px200.set([f * 80 + 40, 120, 200, 255], i);
+      await enc200.write(px200);
+    }
+    await enc200.finish();
+
+    const gr1Out = `${root}/r4-gr1-large-pcm.mkv`;
+    await transformMedia({
+      inputs: [{ filePath: vid200ms }, { filePath: `${root}/tone.wav` }],
+      outPath: gr1Out,
+      format: "matroska",
+      video: { copy: 0 },
+      audio: { filter: "aformat=sample_rates=48000:channel_layouts=mono,asetnsamples=n=48000", input: 1 },
+      audioCodec: "pcm_s16le",
+      shortest: true
+    });
+    const gr1Pcm = await decodeAudioToPcm(gr1Out, { sampleRate: 48000, channels: 1 });
+    assert(
+      gr1Pcm.samples.length === 9600,
+      `ASTRA-R4-GR-1 large-frame PCM shortest=true with 200ms video commits exact 9600 samples (got ${gr1Pcm.samples.length})`
+    );
+  }
+
+  // ASTRA-R4-GR-2: B-frame boundary recovery encodes without reordering so the
+  // second mux can never reproduce the rejected B-frame boundary, covering both
+  // copied and initially filtered video with both copied and filtered audio.
+  {
+    const bf20Path = `${root}/r4-gr2-bframe-20f.mp4`;
+    const bfEnc = await openVideoFrameEncoder({
+      outPath: bf20Path,
+      fps: 10,
+      width: 32,
+      height: 32,
+      input: "rgba",
+      spec: {
+        codec: "libx264",
+        pixelFormat: "yuv420p",
+        options: { preset: "medium", crf: "18", profile: "high" }
+      }
+    });
+    for (let f = 0; f < 20; f++) {
+      const px = new Uint8Array(32 * 32 * 4);
+      for (let y = 0; y < 32; y++) {
+        for (let x = 0; x < 32; x++) {
+          const off = (y * 32 + x) * 4;
+          px[off] = (f * 17 + x * 5) & 255;
+          px[off + 1] = (f * 29 + y * 7) & 255;
+          px[off + 2] = ((f * 13 + x + y) * 3) & 255;
+          px[off + 3] = 255;
+        }
+      }
+      await bfEnc.write(px);
+    }
+    await bfEnc.finish();
+
+    const aud500ms = `${root}/r4-gr2-aud-500ms.m4a`;
+    await transformMedia({
+      inputs: [{ filePath: `${root}/tone.wav` }],
+      outPath: aud500ms,
+      video: null,
+      audio: { filter: "atrim=end=0.5", input: 0 },
+      audioCodec: "aac"
+    });
+
+    // Pick a shortest cutoff where the encoded B-frame clip genuinely has a
+    // reference packet with PTS >= cutoff preceding a dependent packet with PTS < cutoff.
+    const rawPts = await packetTimes(bf20Path);
+    let boundarySec = null;
+    for (let i = 0; i + 1 < rawPts.length; i++) {
+      if (rawPts[i] > rawPts[i + 1] + 0.05) {
+        boundarySec = (rawPts[i] + rawPts[i + 1]) / 2;
+        break;
+      }
+    }
+    assert(
+      boundarySec !== null && boundarySec > 0.05 && boundarySec < 1.9,
+      `ASTRA-R4-GR-2 fixture genuinely contains reordered B-frames (boundarySec=${boundarySec})`
+    );
+
+    const cutAud = `${root}/r4-gr2-cut-aud.m4a`;
+    await transformMedia({
+      inputs: [{ filePath: `${root}/tone.wav` }],
+      outPath: cutAud,
+      video: null,
+      audio: { filter: `atrim=end=${boundarySec.toFixed(4)}`, input: 0 },
+      audioCodec: "aac"
+    });
+
+    // Prove raw muxStreamCopy actually rejects this exact boundary before recovery.
+    let directRejected = false;
+    try {
+      await globalThis.__host.media.muxStreamCopy({
+        inputs: [
+          { filePath: bf20Path, kind: "video", streamIndex: 0 },
+          { filePath: cutAud, kind: "audio", streamIndex: 0 }
+        ],
+        outPath: `${root}/r4-gr2-direct-should-fail.mkv`,
+        format: "matroska",
+        shortest: true
+      });
+    } catch (err) {
+      directRejected = String(err?.message ?? err).includes("requires out-of-window reference frame");
+    }
+    assert(directRejected, "ASTRA-R4-GR-2 fixture triggers real B-frame boundary rejection before recovery");
+
+    const highEncSpec = {
+      codec: "libx264",
+      pixelFormat: "yuv420p",
+      options: { preset: "medium", crf: "18", profile: "high" }
+    };
+    const cases = [
+      ["copy-v+copy-a", { copy: 0 }, { copy: 1 }],
+      ["copy-v+filter-a", { copy: 0 }, { filter: `atrim=end=${boundarySec.toFixed(4)}`, input: 2 }],
+      ["filter-v+copy-a", { filter: "null", input: 0 }, { copy: 1 }],
+      ["filter-v+filter-a", { filter: "null", input: 0 }, { filter: `atrim=end=${boundarySec.toFixed(4)}`, input: 2 }]
+    ];
+    for (const [label, videoPlan, audioPlan] of cases) {
+      const outFile = `${root}/r4-gr2-${label}.mkv`;
+      await transformMedia({
+        inputs: [{ filePath: bf20Path }, { filePath: cutAud }, { filePath: `${root}/tone.wav` }],
+        outPath: outFile,
+        format: "matroska",
+        video: videoPlan,
+        audio: audioPlan,
+        videoEncoder: highEncSpec,
+        audioCodec: "aac",
+        shortest: true
+      });
+      const rdr = await openRgbaFrameReader({ filePath: outFile, filter: "format=rgba" });
+      const pts = [];
+      try {
+        for (;;) {
+          const f = await rdr.next();
+          if (!f) break;
+          pts.push(f.ptsSec);
+        }
+      } finally {
+        await rdr.close();
+      }
+      const maxPts = pts.length ? Math.max(...pts) : 99;
+      assert(
+        pts.length > 0 && maxPts <= boundarySec + 0.06,
+        `ASTRA-R4-GR-2 ${label} recovers cleanly without reproducing B-frame boundary (count=${pts.length}, max=${maxPts.toFixed(3)}, bound=${boundarySec.toFixed(3)})`
+      );
+    }
+  }
+
+  // ASTRA-R4-GR-3: fractional nonzero 30fps keyframe at frame 32 (1.066666667s)
+  // is preserved without microsecond-rounding drop during B-frame fallback.
+  {
+    const segA = `${root}/r4-gr3-segA.mp4`;
+    const segB = `${root}/r4-gr3-segB.mp4`;
+    const makeSeg = async (outFile, colorForFrame) => {
+      const e = await openVideoFrameEncoder({
+        outPath: outFile,
+        fps: 30,
+        width: 32,
+        height: 32,
+        input: "rgba",
+        spec: {
+          codec: "libx264",
+          pixelFormat: "yuv420p",
+          options: { preset: "medium", crf: "18", profile: "high" }
+        }
+      });
+      for (let f = 0; f < 32; f++) {
+        const px = new Uint8Array(32 * 32 * 4);
+        const [r0, g0, b0] = colorForFrame(f);
+        for (let y = 0; y < 32; y++) {
+          for (let x = 0; x < 32; x++) {
+            const off = (y * 32 + x) * 4;
+            const j = f === 0 ? 0 : (((f * 11 + x * 3 + y * 5) % 16) - 8);
+            px[off] = Math.max(0, Math.min(255, r0 + j));
+            px[off + 1] = Math.max(0, Math.min(255, g0 + j));
+            px[off + 2] = Math.max(0, Math.min(255, b0 + j));
+            px[off + 3] = 255;
+          }
+        }
+        await e.write(px);
+      }
+      await e.finish();
+    };
+    await makeSeg(segA, () => [230, 20, 20]);
+    await makeSeg(segB, (f) => (f === 0 ? [20, 235, 20] : [20, 20, 230]));
+    const fracKfClip = `${root}/r4-gr3-30fps-kf32.mp4`;
+    await concatCopy({ inputPaths: [segA, segB], outPath: fracKfClip });
+
+    const segBPts = await packetTimes(fracKfClip);
+    // Find a reordered boundary inside segment B (> 1.15s) to guarantee fallback runs.
+    let fbToSec = 1.55;
+    for (let i = 33; i + 1 < segBPts.length; i++) {
+      if (segBPts[i] > segBPts[i + 1] + 0.02) {
+        fbToSec = (segBPts[i] + segBPts[i + 1]) / 2;
+        break;
+      }
+    }
+    let fracDirectFailed = false;
+    try {
+      await globalThis.__host.media.muxStreamCopy({
+        inputs: [{ filePath: fracKfClip, kind: "video", streamIndex: 0, seekSec: 1.12, toSec: fbToSec }],
+        outPath: `${root}/r4-gr3-direct-fail.mp4`
+      });
+    } catch (err) {
+      fracDirectFailed = String(err?.message ?? err).includes("requires out-of-window reference frame");
+    }
+    assert(fracDirectFailed, `ASTRA-R4-GR-3 fractional keyframe clip triggers real B-frame fallback at toSec=${fbToSec.toFixed(4)}`);
+
+    const gr3Out = `${root}/r4-gr3-fallback.mp4`;
+    await transformMedia({
+      inputs: [{ filePath: fracKfClip, seekSec: 1.12, toSec: fbToSec }],
+      outPath: gr3Out,
+      video: { copy: 0 },
+      audio: null
+    });
+    const gr3Reader = await openRgbaFrameReader({ filePath: gr3Out, filter: "format=rgba" });
+    let firstFrame = null;
+    try {
+      firstFrame = await gr3Reader.next();
+    } finally {
+      await gr3Reader.close();
+    }
+    const midOff = (16 * 32 + 16) * 4;
+    const rgb = firstFrame
+      ? [firstFrame.rgba[midOff], firstFrame.rgba[midOff + 1], firstFrame.rgba[midOff + 2]]
+      : [-1, -1, -1];
+    assert(
+      rgb[1] > 180 && rgb[0] < 80 && rgb[2] < 80,
+      `ASTRA-R4-GR-3 fractional 30fps keyframe #32 (1.0666667s) retained as frame 0 (GREEN) during fallback (got rgb=${rgb})`
+    );
+  }
+
+  // ASTRA-R4-GR-4: resolved copy duration constrains independent companion
+  // audio on BOTH direct-copy (including fallback) and mixed-filter paths even
+  // when shortest is false.
+  {
+    const baseVid = `${root}/nonreordered-4s.mp4`;
+    const bfVid = `${root}/r3-gr7-marker-vid.mp4`;
+    const longAud = `${root}/audio-4s.m4a`;
+    const gr4Cases = [
+      ["direct-copy-baseline", baseVid, { copy: 1 }],
+      ["direct-copy-bframe-fb", bfVid, { copy: 1 }],
+      ["mixed-filter-baseline", baseVid, { filter: "anull", input: 1 }],
+      ["mixed-filter-bframe-fb", bfVid, { filter: "anull", input: 1 }]
+    ];
+    for (const [label, vFile, audioPlan] of gr4Cases) {
+      const outFile = `${root}/r4-gr4-${label}.mkv`;
+      await transformMedia({
+        inputs: [{ filePath: vFile, seekSec: 0.5, toSec: 1.05 }, { filePath: longAud }],
+        outPath: outFile,
+        format: "matroska",
+        video: { copy: 0 },
+        audio: audioPlan,
+        audioCodec: "aac",
+        shortest: false
+      });
+      const pcm = await decodeAudioToPcm(outFile, { sampleRate: 48000, channels: 2 });
+      const aDur = pcm.samples.length / (pcm.channels * pcm.sampleRate);
+      assert(
+        aDur >= 0.9 && aDur <= 1.2,
+        `ASTRA-R4-GR-4 ${label} caps independent 4s audio to ~1.05s with shortest=false (aDur=${aDur.toFixed(3)})`
+      );
+    }
+  }
+
+  // ASTRA-R4-GR-5: mixed audio preserves distinct multichannel speaker layouts
+  // (quad vs 4.0) and per-channel speaker assignments without remapping to 4c.
+  {
+    const makeLayoutWav = async (outFile, layout, expr) => {
+      const r = await openFilterComplex({
+        inputs: [],
+        graph: `aevalsrc=${expr}:s=48000:c=${layout}:d=0.4[out]`,
+        output: "out",
+        outputKind: "audio"
+      });
+      try {
+        await encodeAudioToFile({
+          audio: r.frames(),
+          outPath: outFile,
+          format: "wav",
+          codec: "pcm_s16le",
+          sampleRate: 48000,
+          channels: 4,
+          channelLayout: layout
+        });
+      } finally {
+        await r.close();
+      }
+    };
+    const measureSpeaker = async (file, speaker) => {
+      const r = await openFilterComplex({
+        inputs: [{ filePath: file, kind: "audio", label: "a" }],
+        graph: `[a]pan=mono|c0=${speaker},aformat=sample_fmts=flt:sample_rates=48000:channel_layouts=mono[out]`,
+        output: "out",
+        outputKind: "audio"
+      });
+      let sum = 0;
+      let count = 0;
+      try {
+        for await (const f of r.frames()) {
+          const vals = new Float32Array(f.pcm.buffer, f.pcm.byteOffset, f.pcm.byteLength / 4);
+          for (let i = 0; i < vals.length; i++) {
+            sum += vals[i];
+            count++;
+          }
+        }
+      } finally {
+        await r.close();
+      }
+      return count > 0 ? sum / count : NaN;
+    };
+
+    const quadSrc = `${root}/r4-gr5-quad-src.wav`;
+    const fourZeroSrc = `${root}/r4-gr5-40-src.wav`;
+    await makeLayoutWav(quadSrc, "quad", "0.10|0.30|0.50|0.70");
+    await makeLayoutWav(fourZeroSrc, "4.0", "0.15|0.35|0.55|0.75");
+    assert(
+      (await probeMedia(quadSrc)).audio?.channelLayout === "quad" &&
+        (await probeMedia(fourZeroSrc)).audio?.channelLayout === "4.0",
+      "ASTRA-R4-GR-5 probeMedia exposes distinct quad and 4.0 speaker layouts"
+    );
+
+    const quadMixed = `${root}/r4-gr5-quad-mixed.mkv`;
+    await transformMedia({
+      inputs: [{ filePath: clip16Path }, { filePath: quadSrc }],
+      outPath: quadMixed,
+      format: "matroska",
+      video: { copy: 0 },
+      audio: { filter: "anull", input: 1 },
+      audioCodec: "flac",
+      shortest: true
+    });
+    const quadProbe = await probeMedia(quadMixed);
+    const qFL = await measureSpeaker(quadMixed, "FL");
+    const qFR = await measureSpeaker(quadMixed, "FR");
+    const qBL = await measureSpeaker(quadMixed, "BL");
+    const qBR = await measureSpeaker(quadMixed, "BR");
+    assert(
+      quadProbe.audio?.channels === 4 &&
+        quadProbe.audio?.channelLayout === "quad" &&
+        Math.abs(qFL - 0.10) < 0.02 &&
+        Math.abs(qFR - 0.30) < 0.02 &&
+        Math.abs(qBL - 0.50) < 0.02 &&
+        Math.abs(qBR - 0.70) < 0.02,
+      `ASTRA-R4-GR-5 mixed quad preserves layout & speaker markers (layout=${quadProbe.audio?.channelLayout}, FL=${qFL.toFixed(3)}, FR=${qFR.toFixed(3)}, BL=${qBL.toFixed(3)}, BR=${qBR.toFixed(3)})`
+    );
+
+    const fourZeroMixed = `${root}/r4-gr5-40-mixed.mkv`;
+    await transformMedia({
+      inputs: [{ filePath: clip16Path }, { filePath: fourZeroSrc }],
+      outPath: fourZeroMixed,
+      format: "matroska",
+      video: { copy: 0 },
+      audio: { filter: "anull", input: 1 },
+      audioCodec: "flac",
+      shortest: true
+    });
+    const fzProbe = await probeMedia(fourZeroMixed);
+    const fFL = await measureSpeaker(fourZeroMixed, "FL");
+    const fFR = await measureSpeaker(fourZeroMixed, "FR");
+    const fFC = await measureSpeaker(fourZeroMixed, "FC");
+    const fBC = await measureSpeaker(fourZeroMixed, "BC");
+    assert(
+      fzProbe.audio?.channels === 4 &&
+        fzProbe.audio?.channelLayout === "4.0" &&
+        Math.abs(fFL - 0.15) < 0.02 &&
+        Math.abs(fFR - 0.35) < 0.02 &&
+        Math.abs(fFC - 0.55) < 0.02 &&
+        Math.abs(fBC - 0.75) < 0.02,
+      `ASTRA-R4-GR-5 mixed 4.0 preserves layout & speaker markers (layout=${fzProbe.audio?.channelLayout}, FL=${fFL.toFixed(3)}, FR=${fFR.toFixed(3)}, FC=${fFC.toFixed(3)}, BC=${fBC.toFixed(3)})`
+    );
+
+    // Also verify default AAC mixed muxing preserves quad layout (not remapped to 4.0).
+    const quadAacMixed = `${root}/r4-gr5-quad-aac.mp4`;
+    await transformMedia({
+      inputs: [{ filePath: clip16Path }, { filePath: quadSrc }],
+      outPath: quadAacMixed,
+      format: "mp4",
+      video: { copy: 0 },
+      audio: { filter: "anull", input: 1 },
+      audioCodec: "aac",
+      shortest: true
+    });
+    const quadAacProbe = await probeMedia(quadAacMixed);
+    assert(
+      quadAacProbe.audio?.channels === 4 && quadAacProbe.audio?.channelLayout === "quad",
+      `ASTRA-R4-GR-5 mixed AAC preserves quad layout (got ${quadAacProbe.audio?.channels}ch ${quadAacProbe.audio?.channelLayout})`
+    );
+  }
+
+  // ASTRA-R4-GR-6: mux stream ordinals validate numeric type, finiteness,
+  // integrality, and representable range before narrowing, while preserving -1.
+  {
+    const badOrdinals = [1.5, -0.5, -2, 1e12, "0"];
+    for (const bad of badOrdinals) {
+      let copyRejected = false;
+      try {
+        await globalThis.__host.media.muxStreamCopy({
+          inputs: [{ filePath: clip16Path, kind: "video", streamIndex: bad }],
+          outPath: `${root}/r4-gr6-bad-copy.mp4`
+        });
+      } catch {
+        copyRejected = true;
+      }
+      assert(copyRejected, `ASTRA-R4-GR-6 muxStreamCopy rejects streamIndex=${JSON.stringify(bad)}`);
+
+      let muxRejected = false;
+      try {
+        await globalThis.__host.media.muxAudio({
+          videoPath: clip16Path,
+          videoStreamIndex: bad,
+          outPath: `${root}/r4-gr6-bad-mux.mkv`,
+          format: "matroska",
+          codec: "aac",
+          sampleRate: 48000,
+          channels: 2,
+          filter: {
+            inputs: [{ filePath: `${root}/tone.wav`, kind: "audio", label: "a" }],
+            graph: "[a]atrim=end=0.2[out]",
+            output: "out",
+            outputKind: "audio"
+          }
+        });
+      } catch {
+        muxRejected = true;
+      }
+      assert(muxRejected, `ASTRA-R4-GR-6 muxAudio rejects videoStreamIndex=${JSON.stringify(bad)}`);
+    }
+
+    await globalThis.__host.media.muxStreamCopy({
+      inputs: [{ filePath: clip16Path, kind: "video", streamIndex: -1 }],
+      outPath: `${root}/r4-gr6-sentinel-copy.mp4`
+    });
+    await globalThis.__host.media.muxAudio({
+      videoPath: clip16Path,
+      videoStreamIndex: -1,
+      outPath: `${root}/r4-gr6-sentinel-mux.mkv`,
+      format: "matroska",
+      codec: "aac",
+      sampleRate: 48000,
+      channels: 2,
+      filter: {
+        inputs: [{ filePath: `${root}/tone.wav`, kind: "audio", label: "a" }],
+        graph: "[a]atrim=end=0.2[out]",
+        output: "out",
+        outputKind: "audio"
+      }
+    });
+    assert(true, "ASTRA-R4-GR-6 muxStreamCopy and muxAudio preserve -1 sentinel");
+  }
+
+  // ASTRA-R4-GR-7: unsupported color matrices (bt2020c, ycgco) are rejected
+  // cleanly on both runPipeline and streaming openVideoFrameEncoder instead of
+  // tagging SWS_CS_DEFAULT / mismatched pixels, while supported bt2020nc works.
+  {
+    const px = new Uint8Array(16 * 16 * 4);
+    for (let i = 0; i < px.length; i += 4) px.set([200, 100, 50, 255], i);
+    for (const badCs of ["bt2020c", "ycgco"]) {
+      let pipeRejected = false;
+      try {
+        await transformMedia({
+          inputs: [{ filePath: clip16Path }],
+          outPath: `${root}/r4-gr7-pipe-${badCs}.mp4`,
+          video: { filter: "null", input: 0 },
+          audio: null,
+          videoEncoder: {
+            codec: "libx264",
+            pixelFormat: "yuv420p",
+            options: { preset: "veryfast", crf: "0", colorspace: badCs }
+          }
+        });
+      } catch (err) {
+        pipeRejected = String(err?.message ?? err).includes("unsupported colorspace");
+      }
+      assert(pipeRejected, `ASTRA-R4-GR-7 runPipeline rejects unsupported colorspace=${badCs}`);
+
+      let streamRejected = false;
+      const encBad = await openVideoFrameEncoder({
+        outPath: `${root}/r4-gr7-stream-${badCs}.mp4`,
+        fps: 2,
+        input: "rgba",
+        width: 16,
+        height: 16,
+        spec: {
+          codec: "libx264",
+          pixelFormat: "yuv420p",
+          options: { preset: "veryfast", crf: "0", colorspace: badCs }
+        }
+      });
+      try {
+        await encBad.write(px);
+        await encBad.finish();
+      } catch (err) {
+        streamRejected = String(err?.message ?? err).includes("unsupported colorspace");
+      } finally {
+        await encBad.abort();
+      }
+      assert(streamRejected, `ASTRA-R4-GR-7 streaming encoder rejects unsupported colorspace=${badCs}`);
+    }
+
+    const bt2020Out = `${root}/r4-gr7-bt2020nc.mp4`;
+    const enc2020 = await openVideoFrameEncoder({
+      outPath: bt2020Out,
+      fps: 2,
+      input: "rgba",
+      width: 16,
+      height: 16,
+      spec: {
+        codec: "libx264",
+        pixelFormat: "yuv420p",
+        options: { preset: "veryfast", crf: "0", colorspace: "bt2020nc" }
+      }
+    });
+    await enc2020.write(px);
+    await enc2020.finish();
+    const bt2020Probe = await probeMedia(bt2020Out);
+    assert(
+      bt2020Probe.video?.colorspace === "bt2020nc",
+      `ASTRA-R4-GR-7 supported bt2020nc succeeds with matching tag (got ${bt2020Probe.video?.colorspace})`
+    );
+  }
 }
 globalThis.__timelineChecks = checks;
 globalThis.__timelineResult = JSON.stringify({ checks, probe, mixed });

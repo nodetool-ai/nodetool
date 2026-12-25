@@ -117,6 +117,10 @@ struct SignInResult {
   std::string displayName;
   // The server's reason on Denied or Failed, shown to the person.
   std::string message;
+  // Set when status == SignInStatus::SignedIn so callers that observe a late
+  // cancellation after finish() can run identity-checked compensating sign-out
+  // without affecting a newer session.
+  std::optional<PersistedSignIn> persisted;
 };
 
 // One sign-in from start to stored session.

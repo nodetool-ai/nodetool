@@ -36,4 +36,14 @@ void stopAndDrain(GraphRunner& runner);
 bool schedulePriorityTaskForTest(GraphRunner& runner,
                                  std::function<void(js::Engine*, Guest*)> fn);
 
+// Test seam: installs a callback invoked on the worker thread at the start of
+// GraphRunner::Impl::dispatchOnePriorityTask() — strictly after Loop::run()'s
+// final cancellation check and before acquiring Impl::mutex to dequeue from
+// priorityWork (ASTRA-R4-GR-13). Pass an empty function to clear.
+void setBeforePriorityDispatchHookForTest(GraphRunner& runner,
+                                          std::function<void()> hook);
+
+// Test seam: returns whether shutdown has set Impl::stopping under Impl::mutex.
+bool isStoppingForTest(const GraphRunner& runner);
+
 }  // namespace gr::detail

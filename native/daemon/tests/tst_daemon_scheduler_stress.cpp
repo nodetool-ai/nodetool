@@ -177,6 +177,13 @@ public:
         }
     }
 
+    void closeStdout() noexcept {
+        if (m_outFd >= 0) {
+            ::close(m_outFd);
+            m_outFd = -1;
+        }
+    }
+
     std::optional<Json> readLine(milliseconds timeout = milliseconds(5000)) {
         const auto deadline = Clock::now() + timeout;
         for (;;) {
@@ -286,6 +293,26 @@ void schLock1CronAndIntervalOverflow() {
         const auto lastWholeMin = triggers::nextCronFireMs("* * * * *", "UTC", kLastWholeMin - 1, &boundaryTz);
         require(lastWholeMin.has_value() && *lastWholeMin == kLastWholeMin,
                 "ASTRA-R3-CORE-16: UTC kLastWholeMin-1 returns last representable whole minute");
+        // ASTRA-R4-CORE-21: representable UTC instants near INT64_MAX in positive-offset
+        // timezones (e.g. Asia/Tokyo = UTC+9) must not be discarded by local ms overflow.
+        if (!triggers::cronTimezoneError("Asia/Tokyo", &boundaryTz).has_value()) {
+            const auto tokyoLast = triggers::nextCronFireMs("* * * * *", "Asia/Tokyo", kLastWholeMin - 1, &boundaryTz);
+            require(tokyoLast.has_value() && *tokyoLast == kLastWholeMin,
+                    "ASTRA-R4-CORE-21: Asia/Tokyo kLastWholeMin-1 returns last representable whole minute");
+            const std::int64_t tokyoSec = (kLastWholeMin / 1000) + 32400;
+            const std::int64_t tokyoDayRem = ((tokyoSec % 86400) + 86400) % 86400;
+            const int tokyoHour = static_cast<int>(tokyoDayRem / 3600);
+            const int tokyoMin = static_cast<int>((tokyoDayRem % 3600) / 60);
+            const std::string fixedExpr = std::to_string(tokyoMin) + " " + std::to_string(tokyoHour) + " * * *";
+            const auto tokyoFixed = triggers::nextCronFireMs(fixedExpr, "Asia/Tokyo", kLastWholeMin - 1, &boundaryTz);
+            require(tokyoFixed.has_value() && *tokyoFixed == kLastWholeMin,
+                    "ASTRA-R4-CORE-21: Asia/Tokyo fixed-hour at kLastWholeMin-1 returns kLastWholeMin");
+        }
+        if (!triggers::cronTimezoneError("America/New_York", &boundaryTz).has_value()) {
+            const auto nyLast = triggers::nextCronFireMs("* * * * *", "America/New_York", kLastWholeMin - 1, &boundaryTz);
+            require(nyLast.has_value() && *nyLast == kLastWholeMin,
+                    "ASTRA-R4-CORE-21: America/New_York kLastWholeMin-1 returns last representable whole minute");
+        }
         const auto minUtcFixed = triggers::nextCronFireMs("0 8 * * *", "UTC", kMin, &boundaryTz);
         require(minUtcFixed.has_value() && *minUtcFixed > kMin,
                 "ASTRA-R3-CORE-16: UTC fixed-hour at INT64_MIN resolves cleanly without negating INT64_MIN");
@@ -707,20 +734,24 @@ void schLock4AndPerf3FileWatch() {
           {{"nodes", Json::array({{{"id", "m1"}, {"type", "nodetool.triggers.ManualTrigger"}, {"data", Json::object()}}})},
            {"edges", Json::array()}}}});
 
-    std::atomic<int> falseStableDeletes{0};
-    std::atomic<int> createdEvents{0};
+    // Thread-safe: atomic counters shared between test thread and async jobRunner threads (Rule 1, ASTRA-R4-CORE-18).
+    struct FileWatchCounts {
+        std::atomic<int> falseStableDeletes{0};
+        std::atomic<int> createdEvents{0};
+    };
+    auto fwCounts = std::make_shared<FileWatchCounts>();
     sched::SchedulerService::Options opts;
     opts.client = client;
     opts.dataDir = f.dir;
     opts.backgroundSweeps = false;
-    opts.jobRunner = [&](const sched::TriggerJobSpec& spec, const std::atomic<bool>&) {
+    opts.jobRunner = [fwCounts](const sched::TriggerJobSpec& spec, const std::atomic<bool>&) {
         const auto& payload = spec.triggerEvent.at("payload");
         const std::string ev = payload.value("event", std::string());
         const std::string path = payload.value("path", std::string());
         if (ev == "deleted" && path.find("stable_") != std::string::npos) {
-            falseStableDeletes.fetch_add(1, std::memory_order_relaxed);
+            fwCounts->falseStableDeletes.fetch_add(1, std::memory_order_relaxed);
         } else if (ev == "created") {
-            createdEvents.fetch_add(1, std::memory_order_relaxed);
+            fwCounts->createdEvents.fetch_add(1, std::memory_order_relaxed);
         }
         return sched::TriggerJobResult{"completed", std::nullopt};
     };
@@ -761,15 +792,15 @@ void schLock4AndPerf3FileWatch() {
     churnThread.request_stop();
     churnThread.join();
     require(svc->waitForIdleForTest(), "churn idle");
-    require(falseStableDeletes.load() == 0,
+    require(fwCounts->falseStableDeletes.load() == 0,
             "SCH-LOCK-4: 0 false deletions on untouched stable_* files under concurrent rmdir, got " +
-                std::to_string(falseStableDeletes.load()));
+                std::to_string(fwCounts->falseStableDeletes.load()));
 
     // Verify startTrigger on manual trigger does not trigger a file_watch scan.
     require(!syncRpc([&](auto cb) { svc->startTrigger("1", manId, std::move(cb)); }).error.has_value(), "start manual");
 
     // SCH-PERF-3: 150-file burst creation batched cleanly.
-    createdEvents.store(0);
+    fwCounts->createdEvents.store(0);
     fs::create_directories(watchDir / "burst");
     for (int i = 0; i < 150; ++i) {
         std::ofstream out(watchDir / "burst" / ("b_" + std::to_string(i) + ".txt"));
@@ -779,7 +810,8 @@ void schLock4AndPerf3FileWatch() {
     require(svc->runSweepNowForTest(), "burst sweep completed");
     const auto burstSweepMs = std::chrono::duration_cast<milliseconds>(Clock::now() - burstStart).count();
     require(svc->waitForIdleForTest(milliseconds(15000)), "burst idle");
-    require(createdEvents.load() == 150, "SCH-PERF-3: all 150 burst files delivered, got " + std::to_string(createdEvents.load()));
+    require(fwCounts->createdEvents.load() == 150,
+            "SCH-PERF-3: all 150 burst files delivered, got " + std::to_string(fwCounts->createdEvents.load()));
     require(burstSweepMs < 3000, "SCH-PERF-3: batched 150-file sweep completed promptly: " + std::to_string(burstSweepMs) + " ms");
 
     require(svc->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete, "shutdown");
@@ -1173,12 +1205,55 @@ void astraR3Core4OversizedRegistrationsPaginate() {
     }
     sql(f.database, "UPDATE trigger_registrations SET enabled = 1 WHERE id = '" + u2RegId + "'");
 
+    // ASTRA-R4-CORE-2: also give the 40 KiB oversized-cursor registration max_runs=1, run_count=0,
+    // and TWO small pending inputs so settlement MUST enforce durable run_count/max_runs despite
+    // the oversized cursor, AND add a catch_up=true file_watch registration with a 40 KiB cursor
+    // whose baseline must be deferred (never clobbered).
+    const std::string wfBigMax = sqlText(f.database, "SELECT workflow_id FROM trigger_registrations WHERE id = '" + u1RegIds[0] + "'");
+    sql(f.database, "UPDATE trigger_registrations SET max_runs = 1, run_count = 0 WHERE id = '" + u1RegIds[0] + "'");
+
+    const fs::path bigFwDir = f.dir / "big-fw";
+    fs::create_directories(bigFwDir);
+    {
+        std::ofstream(bigFwDir / "seed.txt") << "hello";
+    }
+    const std::string wfBigFw = createWorkflow(
+        client1,
+        {{"name", "BigCursorFW"},
+         {"graph",
+          {{"nodes", Json::array({{{"id", "fw_big"},
+                                   {"type", "nodetool.triggers.FileWatchTrigger"},
+                                   {"data",
+                                    {{"path", bigFwDir.string()},
+                                     {"recursive", false},
+                                     {"catch_up", true},
+                                     {"patterns", Json::array({"*.txt"})},
+                                     {"events", Json::array({"created", "modified", "deleted"})}}}}})},
+           {"edges", Json::array()}}}});
+    const std::string bigFwRegId =
+        sqlText(f.database, "SELECT id FROM trigger_registrations WHERE workflow_id = '" + wfBigFw + "'");
+    const std::string hugeFwCursor = "{\"entries\":{\"" + std::string(38000, 'k') + "\":1000},\"sizes\":{}}";
+    sql(f.database,
+        "UPDATE trigger_registrations SET enabled = 1, cursor = '" + hugeFwCursor + "' WHERE id = '" + bigFwRegId + "'");
+
     const std::string now = "2026-12-25T12:00:00.000Z";
+    const std::string later = "2026-12-25T12:00:01.000Z";
     sql(f.database,
         "INSERT INTO trigger_inputs (id, input_id, run_id, node_id, payload_json, processed, created_at, updated_at) "
-        "VALUES ('" + hex32() + "', 'owner2-input', '" + wfU2 + "', 'm2', '{}', 0, '" + now + "', '" + now + "')");
+        "VALUES ('" + hex32() + "', 'owner2-input', '" + wfU2 + "', 'm2', '{}', 0, '" + now + "', '" + now + "'),"
+        "       ('" + hex32() + "', 'oversized-1', '" + wfBigMax + "', 'm1', '{}', 0, '" + now + "', '" + now + "'),"
+        "       ('" + hex32() + "', 'oversized-2', '" + wfBigMax + "', 'm1', '{}', 0, '" + later + "', '" + later + "')");
 
-    std::atomic<int> owner2Ran{0};
+    // Thread-safe: immutable workflow IDs + atomic counters shared with async jobRunner (Rule 1, ASTRA-R4-CORE-18).
+    struct OversizedRunCounts {
+        std::string wfU2;
+        std::string wfBigMax;
+        std::atomic<int> owner2Ran{0};
+        std::atomic<int> bigMaxRan{0};
+    };
+    auto counts = std::make_shared<OversizedRunCounts>();
+    counts->wfU2 = wfU2;
+    counts->wfBigMax = wfBigMax;
     sched::SchedulerService::Options opts;
     opts.client = client1;
     opts.clientForUser = [client1, client2](const std::string& uid) -> std::shared_ptr<Client> {
@@ -1186,18 +1261,39 @@ void astraR3Core4OversizedRegistrationsPaginate() {
     };
     opts.dataDir = f.dir;
     opts.backgroundSweeps = false;
-    opts.jobRunner = [&](const sched::TriggerJobSpec& spec, const std::atomic<bool>&) {
-        if (spec.userId == "2" && spec.workflowId == wfU2) {
-            owner2Ran.fetch_add(1, std::memory_order_relaxed);
+    opts.jobRunner = [counts](const sched::TriggerJobSpec& spec, const std::atomic<bool>&) {
+        if (spec.userId == "2" && spec.workflowId == counts->wfU2) {
+            counts->owner2Ran.fetch_add(1, std::memory_order_relaxed);
+        }
+        if (spec.userId == "1" && spec.workflowId == counts->wfBigMax) {
+            counts->bigMaxRan.fetch_add(1, std::memory_order_relaxed);
         }
         return sched::TriggerJobResult{"completed", std::nullopt};
     };
 
     auto svc = okValue(sched::SchedulerService::open(std::move(opts)), "open core4");
-    require(svc->runSweepNowForTest(), "core4 sweep succeeded");
-    require(svc->waitForIdleForTest(), "core4 idle");
-    require(owner2Ran.load() == 1,
+    require(svc->runSweepNowForTest(), "core4 sweep 1 succeeded");
+    require(svc->waitForIdleForTest(), "core4 idle 1");
+    require(svc->runSweepNowForTest(), "core4 sweep 2 succeeded");
+    require(svc->waitForIdleForTest(), "core4 idle 2");
+
+    require(counts->owner2Ran.load() == 1,
             "ASTRA-R3-CORE-4: user 2 trigger ran despite user 1 oversized registration cursors");
+    require(counts->bigMaxRan.load() == 1,
+            "ASTRA-R4-CORE-2: oversized-cursor registration with max_runs=1 must run at most once, got " +
+                std::to_string(counts->bigMaxRan.load()));
+    require(sqlText(f.database, "SELECT run_count FROM trigger_registrations WHERE id = '" + u1RegIds[0] + "'") == "1",
+            "ASTRA-R4-CORE-2: oversized-cursor registration updated run_count to 1");
+    require(sqlText(f.database, "SELECT enabled FROM trigger_registrations WHERE id = '" + u1RegIds[0] + "'") == "0",
+            "ASTRA-R4-CORE-2: oversized-cursor registration disabled at max_runs");
+    require(sqlText(f.database, "SELECT disabled_reason FROM trigger_registrations WHERE id = '" + u1RegIds[0] + "'") == "max_runs",
+            "ASTRA-R4-CORE-2: oversized-cursor registration disabled_reason == max_runs");
+    require(sqlText(f.database, "SELECT length(cursor) FROM trigger_registrations WHERE id = '" + bigFwRegId + "'") ==
+                std::to_string(hugeFwCursor.size()),
+            "ASTRA-R4-CORE-2: oversized catch-up file_watch cursor was preserved, not clobbered");
+    require(sqlText(f.database, "SELECT COALESCE(last_error, '') FROM trigger_registrations WHERE id = '" + bigFwRegId + "'")
+                    .find("deferred") != std::string::npos,
+            "ASTRA-R4-CORE-2: oversized catch-up file_watch recorded deferred error");
 
     require(svc->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete, "core4 shutdown");
     close(client2);
@@ -1300,7 +1396,8 @@ void astraR3Core5And6ShutdownOwnershipAndConcurrency() {
     }
 #endif
 
-    // 2. CORE-6: 4 concurrent callers invoking SchedulerService::shutdown() simultaneously.
+    // 2. CORE-6 & ASTRA-R4-CORE-17: 4 concurrent callers invoking SchedulerService::shutdown()
+    //    simultaneously, observing std::stop_token on every unwind path.
     {
         const Fixture f = makeFixture("r3-core6-svc", 0);
         auto client = connect(f.database, "1", {"--idle-timeout-ms", "15000", "--disable-triggers"});
@@ -1308,7 +1405,7 @@ void astraR3Core5And6ShutdownOwnershipAndConcurrency() {
         opts.client = client;
         opts.dataDir = f.dir;
         opts.backgroundSweeps = false;
-        auto svc = okValue(sched::SchedulerService::open(std::move(opts)), "open core6 svc");
+        std::shared_ptr<sched::SchedulerService> svc(okValue(sched::SchedulerService::open(std::move(opts)), "open core6 svc"));
 
         std::atomic<int> ready{0};
         std::atomic<bool> go{false};
@@ -1316,25 +1413,34 @@ void astraR3Core5And6ShutdownOwnershipAndConcurrency() {
         std::vector<std::jthread> callers;
         callers.reserve(4);
         for (int i = 0; i < 4; ++i) {
-            callers.emplace_back([&] {
+            std::weak_ptr<sched::SchedulerService> weakSvc = svc;
+            callers.emplace_back([&ready, &go, &completeCount, weakSvc](std::stop_token st) {
                 ready.fetch_add(1, std::memory_order_relaxed);
-                while (!go.load(std::memory_order_acquire)) {
+                while (!go.load(std::memory_order_acquire) && !st.stop_requested()) {
                     std::this_thread::yield();
                 }
-                if (svc->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete) {
+                if (st.stop_requested()) return;
+                if (auto s = weakSvc.lock(); s && s->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete) {
                     completeCount.fetch_add(1, std::memory_order_relaxed);
                 }
             });
         }
-        require(waitFor([&] { return ready.load(std::memory_order_relaxed) == 4; }), "4 shutdown callers ready");
-        go.store(true, std::memory_order_release);
+        const bool allReady = waitFor([&] { return ready.load(std::memory_order_relaxed) == 4; });
+        if (allReady) {
+            go.store(true, std::memory_order_release);
+            for (auto& t : callers) t.join();
+        } else {
+            for (auto& t : callers) t.request_stop();
+        }
         callers.clear();
+        require(allReady, "4 shutdown callers ready");
         require(completeCount.load() == 4, "ASTRA-R3-CORE-6: all 4 concurrent SchedulerService::shutdown calls returned Complete");
         close(client);
         finish(f);
     }
 
-    // 3. CORE-6: 4 concurrent callers invoking SchedulerSupervisor::shutdown() simultaneously.
+    // 3. CORE-6 & ASTRA-R4-CORE-17: 4 concurrent callers invoking SchedulerSupervisor::shutdown()
+    //    simultaneously, observing std::stop_token on every unwind path.
 #if !defined(_WIN32) && defined(NODETOOL_SCHEDULER_BIN)
     {
         const Fixture f = makeFixture("r3-core6-sup", 0);
@@ -1348,7 +1454,8 @@ void astraR3Core5And6ShutdownOwnershipAndConcurrency() {
         supOpts.schedulerPath = NODETOOL_SCHEDULER_BIN;
         supOpts.graphRunner = dummyRunner;
         supOpts.backgroundSweeps = false;
-        auto sup = okValue(server::SchedulerSupervisor::create(std::move(supOpts)), "create supervisor");
+        // Shared with weak_ptr observers in concurrent caller jthreads (Rules 1, 12).
+        std::shared_ptr<server::SchedulerSupervisor> sup(okValue(server::SchedulerSupervisor::create(std::move(supOpts)), "create supervisor"));
 
         std::atomic<int> ready{0};
         std::atomic<bool> go{false};
@@ -1356,19 +1463,27 @@ void astraR3Core5And6ShutdownOwnershipAndConcurrency() {
         std::vector<std::jthread> callers;
         callers.reserve(4);
         for (int i = 0; i < 4; ++i) {
-            callers.emplace_back([&] {
+            std::weak_ptr<server::SchedulerSupervisor> weakSup = sup;
+            callers.emplace_back([&ready, &go, &completeCount, weakSup](std::stop_token st) {
                 ready.fetch_add(1, std::memory_order_relaxed);
-                while (!go.load(std::memory_order_acquire)) {
+                while (!go.load(std::memory_order_acquire) && !st.stop_requested()) {
                     std::this_thread::yield();
                 }
-                if (sup->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete) {
+                if (st.stop_requested()) return;
+                if (auto s = weakSup.lock(); s && s->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete) {
                     completeCount.fetch_add(1, std::memory_order_relaxed);
                 }
             });
         }
-        require(waitFor([&] { return ready.load(std::memory_order_relaxed) == 4; }), "4 supervisor callers ready");
-        go.store(true, std::memory_order_release);
+        const bool allReady = waitFor([&] { return ready.load(std::memory_order_relaxed) == 4; });
+        if (allReady) {
+            go.store(true, std::memory_order_release);
+            for (auto& t : callers) t.join();
+        } else {
+            for (auto& t : callers) t.request_stop();
+        }
         callers.clear();
+        require(allReady, "4 supervisor callers ready");
         require(completeCount.load() == 4,
                 "ASTRA-R3-CORE-6: all 4 concurrent SchedulerSupervisor::shutdown calls returned Complete");
         finish(f);
@@ -1508,7 +1623,8 @@ void astraR3Core8ShutdownPreservesSuccessfulAccounting() {
         return sched::TriggerJobResult{"completed", std::nullopt};
     };
 
-    auto svc = okValue(sched::SchedulerService::open(std::move(opts)), "open core8");
+    // Shared with weak_ptr observer in the shutdown helper thread (Rules 1, 12).
+    std::shared_ptr<sched::SchedulerService> svc(okValue(sched::SchedulerService::open(std::move(opts)), "open core8"));
     require(!syncRpc([&](auto cb) { svc->startTrigger("1", regId, std::move(cb)); }).error.has_value(), "start reg");
     const auto fired = syncRpc([&](auto cb) { svc->fireTrigger("1", regId, Json::object(), std::nullopt, std::move(cb)); });
     require(!fired.error.has_value(), "fired job");
@@ -1520,11 +1636,29 @@ void astraR3Core8ShutdownPreservesSuccessfulAccounting() {
     }
 
     // Start shutdown on a helper thread so stopRequested is set BEFORE the job finishes and settles!
-    std::promise<ShutdownStatus> stopStatusP;
-    auto stopStatusFut = stopStatusP.get_future();
-    std::jthread stopper([&] {
-        stopStatusP.set_value(svc->shutdown(Clock::now() + std::chrono::seconds(5)));
+    auto stopStatusP = std::make_shared<std::promise<ShutdownStatus>>();
+    auto stopStatusFut = stopStatusP->get_future();
+    std::weak_ptr<sched::SchedulerService> weakSvc = svc;
+    std::jthread stopper([weakSvc, stopStatusP] {
+        auto s = weakSvc.lock();
+        stopStatusP->set_value(s ? s->shutdown(Clock::now() + std::chrono::seconds(5)) : ShutdownStatus::TimedOut);
     });
+    // Thread affinity: test thread only; releases runner gate on any unwind path before stopper joins.
+    struct ReleaseGateGuard {
+        std::shared_ptr<Gate> g;
+        explicit ReleaseGateGuard(std::shared_ptr<Gate> target) : g(std::move(target)) {}
+        ReleaseGateGuard(const ReleaseGateGuard&) = delete;
+        ReleaseGateGuard& operator=(const ReleaseGateGuard&) = delete;
+        ReleaseGateGuard(ReleaseGateGuard&&) = delete;
+        ReleaseGateGuard& operator=(ReleaseGateGuard&&) = delete;
+        ~ReleaseGateGuard() {
+            {
+                const std::lock_guard lock(g->m);
+                g->allowFinish = true;
+            }
+            g->cv.notify_all();
+        }
+    } releaseGuard{gate};
     std::this_thread::sleep_for(milliseconds(60));
     {
         const std::lock_guard lock(gate->m);
@@ -1549,70 +1683,173 @@ void astraR3Core8ShutdownPreservesSuccessfulAccounting() {
     finish(f);
 }
 
-// ASTRA-R3-CORE-9: coalesced notify() must wake an idle worker sleeping on a long periodic
-// sweepInterval without waiting for the old deadline, and intervening tasks must not drop it.
+// ASTRA-R3-CORE-9 & ASTRA-R4-CORE-20: separate the pure idle notification wake test
+// (zero intervening RPCs) from the deterministic intervening-task test (worker gate
+// forcing an RPC into the due-but-skipped interval).
 void astraR3Core9CoalescedNotifyWakesEarly() {
-    const Fixture f = makeFixture("r3-core9-notify", 0);
-    auto client = connect(f.database, "1", {"--idle-timeout-ms", "15000", "--disable-triggers"});
-    const std::string wfId = createWorkflow(
-        client, {{"name", "NotifyWake"},
-                 {"graph", {{"nodes", Json::array({{{"id", "m1"}, {"type", "nodetool.triggers.ManualTrigger"}, {"data", Json::object()}}})},
-                            {"edges", Json::array()}}}});
-    const std::string regId = sqlText(f.database, "SELECT id FROM trigger_registrations WHERE workflow_id = '" + wfId + "'");
-
-    // Thread-safe: `m` guards `ran`.
-    struct RunFlag {
-        std::mutex m;
-        std::condition_variable cv;
-        int ran = 0;
-    };
-    // Shared between test thread and injected jobRunner thread (Rule 1).
-    auto flag = std::make_shared<RunFlag>();
-
-    sched::SchedulerService::Options opts;
-    opts.client = client;
-    opts.dataDir = f.dir;
-    opts.backgroundSweeps = true;
-    opts.sweepInterval = milliseconds(10000);
-    opts.notifyCoalesceDelay = milliseconds(50);
-    opts.jobRunner = [flag](const sched::TriggerJobSpec&, const std::atomic<bool>&) {
-        {
-            const std::lock_guard lock(flag->m);
-            ++flag->ran;
-        }
-        flag->cv.notify_all();
-        return sched::TriggerJobResult{"completed", std::nullopt};
-    };
-
-    auto svc = okValue(sched::SchedulerService::open(std::move(opts)), "open core9");
-    require(!syncRpc([&](auto cb) { svc->startTrigger("1", regId, std::move(cb)); }).error.has_value(), "start reg");
-
-    // Let the worker enter its 10-second idle wait_until sleep.
-    std::this_thread::sleep_for(milliseconds(120));
-
-    const std::string now = "2026-12-25T12:00:00.000Z";
-    sql(f.database,
-        "INSERT INTO trigger_inputs (id, input_id, run_id, node_id, payload_json, processed, created_at, updated_at) "
-        "VALUES ('" + hex32() + "', 'notify-poke-1', '" + wfId + "', 'm1', '{}', 0, '" + now + "', '" + now + "')");
-
-    const auto pokedAt = Clock::now();
-    svc->notify();
-    svc->notify();
-    // Issue an intervening RPC to confirm coalesced notification is never dropped by task arrival.
-    (void)syncRpc([&](auto cb) { svc->listRunning("1", std::move(cb)); });
-
+    // Part 1: Pure idle notification wake — issue NO RPCs after worker enters its 10 s wait_until.
     {
-        std::unique_lock lock(flag->m);
-        require(flag->cv.wait_for(lock, milliseconds(2000), [&] { return flag->ran >= 1; }),
-                "ASTRA-R3-CORE-9: notify() woke 10s idle sleep promptly");
-    }
-    const auto elapsedMs = std::chrono::duration_cast<milliseconds>(Clock::now() - pokedAt).count();
-    require(elapsedMs < 2000,
-            "ASTRA-R3-CORE-9: coalesced notify executed in " + std::to_string(elapsedMs) + " ms (<< 10000 ms)");
+        const Fixture f = makeFixture("r3-core9-notify-idle", 0);
+        auto client = connect(f.database, "1", {"--idle-timeout-ms", "15000", "--disable-triggers"});
+        const std::string wfId = createWorkflow(
+            client, {{"name", "NotifyIdleWake"},
+                     {"graph", {{"nodes", Json::array({{{"id", "m1"}, {"type", "nodetool.triggers.ManualTrigger"}, {"data", Json::object()}}})},
+                                {"edges", Json::array()}}}});
+        const std::string regId = sqlText(f.database, "SELECT id FROM trigger_registrations WHERE workflow_id = '" + wfId + "'");
 
-    require(svc->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete, "core9 shutdown");
-    close(client);
-    finish(f);
+        // Thread-safe: `m` guards `ran`.
+        struct RunFlag {
+            std::mutex m;
+            std::condition_variable cv;
+            int ran = 0;
+        };
+        // Shared between test thread and injected jobRunner thread (Rule 1).
+        auto flag = std::make_shared<RunFlag>();
+
+        sched::SchedulerService::Options opts;
+        opts.client = client;
+        opts.dataDir = f.dir;
+        opts.backgroundSweeps = true;
+        opts.sweepInterval = milliseconds(10000);
+        opts.notifyCoalesceDelay = milliseconds(50);
+        opts.jobRunner = [flag](const sched::TriggerJobSpec&, const std::atomic<bool>&) {
+            {
+                const std::lock_guard lock(flag->m);
+                ++flag->ran;
+            }
+            flag->cv.notify_all();
+            return sched::TriggerJobResult{"completed", std::nullopt};
+        };
+
+        auto svc = okValue(sched::SchedulerService::open(std::move(opts)), "open core9 idle");
+        require(!syncRpc([&](auto cb) { svc->startTrigger("1", regId, std::move(cb)); }).error.has_value(), "start reg");
+
+        // Let the worker enter its 10-second idle wait_until sleep, then issue ZERO RPCs.
+        std::this_thread::sleep_for(milliseconds(150));
+
+        const std::string now = "2026-12-25T12:00:00.000Z";
+        sql(f.database,
+            "INSERT INTO trigger_inputs (id, input_id, run_id, node_id, payload_json, processed, created_at, updated_at) "
+            "VALUES ('" + hex32() + "', 'notify-idle-1', '" + wfId + "', 'm1', '{}', 0, '" + now + "', '" + now + "')");
+
+        const auto pokedAt = Clock::now();
+        svc->notify();
+        svc->notify();
+
+        {
+            std::unique_lock lock(flag->m);
+            require(flag->cv.wait_for(lock, milliseconds(2000), [&] { return flag->ran >= 1; }),
+                    "ASTRA-R4-CORE-20: pure idle notify() without any RPC woke 10s sleep promptly");
+        }
+        const auto elapsedMs = std::chrono::duration_cast<milliseconds>(Clock::now() - pokedAt).count();
+        require(elapsedMs < 2000,
+                "ASTRA-R4-CORE-20: idle notify executed in " + std::to_string(elapsedMs) + " ms (<< 10000 ms)");
+
+        require(svc->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete, "core9 idle shutdown");
+        close(client);
+        finish(f);
+    }
+
+    // Part 2: Intervening task forced deterministically into the due-but-skipped interval
+    // via onBeforeDueSweepCheckForTest so pendingNotifySweepAt MUST be retained until the
+    // intervening RPC finishes and the next iteration runs the sweep.
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
+    {
+        const Fixture f = makeFixture("r4-core20-notify-intervene", 0);
+        auto client = connect(f.database, "1", {"--idle-timeout-ms", "15000", "--disable-triggers"});
+        const std::string wfId = createWorkflow(
+            client, {{"name", "NotifyIntervene"},
+                     {"graph", {{"nodes", Json::array({{{"id", "m1"}, {"type", "nodetool.triggers.ManualTrigger"}, {"data", Json::object()}}})},
+                                {"edges", Json::array()}}}});
+        const std::string regId = sqlText(f.database, "SELECT id FROM trigger_registrations WHERE workflow_id = '" + wfId + "'");
+
+        // Thread-safe: `m` guards `armed`, `entered`, `released`, and `ran`.
+        struct GateState {
+            std::mutex m;
+            std::condition_variable cv;
+            bool armed = false;
+            bool entered = false;
+            bool released = false;
+            int ran = 0;
+        };
+        // Shared between test thread, worker hook, and injected jobRunner (Rule 1).
+        auto gate = std::make_shared<GateState>();
+
+        sched::SchedulerService::Options opts;
+        opts.client = client;
+        opts.dataDir = f.dir;
+        opts.backgroundSweeps = true;
+        opts.sweepInterval = milliseconds(10000);
+        opts.notifyCoalesceDelay = milliseconds(50);
+        opts.jobRunner = [gate](const sched::TriggerJobSpec&, const std::atomic<bool>&) {
+            {
+                const std::lock_guard lock(gate->m);
+                ++gate->ran;
+            }
+            gate->cv.notify_all();
+            return sched::TriggerJobResult{"completed", std::nullopt};
+        };
+        opts.onBeforeDueSweepCheckForTest = [gate]() {
+            std::unique_lock lock(gate->m);
+            if (!gate->armed || gate->entered) return;
+            gate->entered = true;
+            gate->cv.notify_all();
+            (void)gate->cv.wait_for(lock, std::chrono::seconds(5), [&] { return gate->released; });
+        };
+
+        auto svc = okValue(sched::SchedulerService::open(std::move(opts)), "open core20 intervene");
+        require(!syncRpc([&](auto cb) { svc->startTrigger("1", regId, std::move(cb)); }).error.has_value(), "start reg");
+        std::this_thread::sleep_for(milliseconds(120));
+
+        const std::string now = "2026-12-25T12:00:00.000Z";
+        sql(f.database,
+            "INSERT INTO trigger_inputs (id, input_id, run_id, node_id, payload_json, processed, created_at, updated_at) "
+            "VALUES ('" + hex32() + "', 'notify-intervene-1', '" + wfId + "', 'm1', '{}', 0, '" + now + "', '" + now + "')");
+
+        {
+            const std::lock_guard lock(gate->m);
+            gate->armed = true;
+        }
+        const auto pokedAt = Clock::now();
+        svc->notify();
+
+        {
+            std::unique_lock lock(gate->m);
+            require(gate->cv.wait_for(lock, milliseconds(2000), [&] { return gate->entered; }),
+                    "ASTRA-R4-CORE-20: worker reached due-sweep check gate");
+        }
+
+        // Enqueue an intervening RPC WHILE the worker is paused right before checking `tasks.empty()`
+        // so this iteration MUST defer the due sweep to the RPC.
+        // Shared between test thread and async listRunning completion callback (Rule 1).
+        auto rpcDone = std::make_shared<std::promise<sched::TriggerRpcOutcome>>();
+        auto rpcFut = rpcDone->get_future();
+        svc->listRunning("1", [rpcDone](sched::TriggerRpcOutcome out) { rpcDone->set_value(std::move(out)); });
+
+        {
+            const std::lock_guard lock(gate->m);
+            gate->released = true;
+        }
+        gate->cv.notify_all();
+
+        require(rpcFut.wait_for(milliseconds(2000)) == std::future_status::ready,
+                "ASTRA-R4-CORE-20: intervening RPC completed");
+        require(!rpcFut.get().error.has_value(), "intervening RPC succeeded");
+
+        {
+            std::unique_lock lock(gate->m);
+            require(gate->cv.wait_for(lock, milliseconds(2000), [&] { return gate->ran >= 1; }),
+                    "ASTRA-R4-CORE-20: due coalesced notification survived intervening RPC and ran promptly");
+        }
+        const auto elapsedMs = std::chrono::duration_cast<milliseconds>(Clock::now() - pokedAt).count();
+        require(elapsedMs < 2000,
+                "ASTRA-R4-CORE-20: retained notify executed in " + std::to_string(elapsedMs) + " ms (<< 10000 ms)");
+
+        require(svc->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete, "core20 shutdown");
+        close(client);
+        finish(f);
+    }
+#endif
 }
 
 // ASTRA-R3-CORE-10 & ASTRA-R3-CORE-11: inaccessible subdirectories preserve prior snapshot
@@ -1805,34 +2042,47 @@ void astraR3Core12EmailTriggerLookupFailure() {
     sql(f.database, "UPDATE trigger_registrations SET enabled = 1, created_at = '" + past + "' WHERE id IN ('" +
                         emailRegId + "', '" + intRegId + "')");
 
-    // Save valid graph JSONs, then corrupt them transiently so node lookup fails on Sweep 1.
+    // Save valid graph JSONs, then corrupt them transiently:
+    // - wfEmail keeps matching node ID with EMPTY type "" (ASTRA-R4-CORE-11)
+    // - wfInt gets empty graph {} (ASTRA-R3-CORE-12)
     const std::string savedEmailGraph = sqlText(f.database, "SELECT graph FROM nodetool_workflows WHERE id = '" + wfEmail + "'");
     const std::string savedIntGraph = sqlText(f.database, "SELECT graph FROM nodetool_workflows WHERE id = '" + wfInt + "'");
-    sql(f.database, "UPDATE nodetool_workflows SET graph = '{}' WHERE id IN ('" + wfEmail + "', '" + wfInt + "')");
+    const std::string emptyTypeEmailGraph =
+        Json{{"nodes", Json::array({{{"id", "em1"}, {"type", ""}, {"data", Json::object()}}})}, {"edges", Json::array()}}.dump();
+    sql(f.database, "UPDATE nodetool_workflows SET graph = '" + emptyTypeEmailGraph + "' WHERE id = '" + wfEmail + "'");
+    sql(f.database, "UPDATE nodetool_workflows SET graph = '{}' WHERE id = '" + wfInt + "'");
 
-    std::atomic<int> emailRuns{0};
-    std::atomic<int> intRuns{0};
+    // Thread-safe: immutable workflow IDs + atomic counters shared with async jobRunner (Rule 1, ASTRA-R4-CORE-18).
+    struct EmailTestCounts {
+        std::string wfEmail;
+        std::string wfInt;
+        std::atomic<int> emailRuns{0};
+        std::atomic<int> intRuns{0};
+    };
+    auto counts = std::make_shared<EmailTestCounts>();
+    counts->wfEmail = wfEmail;
+    counts->wfInt = wfInt;
     sched::SchedulerService::Options opts;
     opts.client = client;
     opts.dataDir = f.dir;
     opts.backgroundSweeps = false;
-    opts.jobRunner = [&](const sched::TriggerJobSpec& spec, const std::atomic<bool>&) {
-        if (spec.workflowId == wfEmail) emailRuns.fetch_add(1, std::memory_order_relaxed);
-        if (spec.workflowId == wfInt) intRuns.fetch_add(1, std::memory_order_relaxed);
+    opts.jobRunner = [counts](const sched::TriggerJobSpec& spec, const std::atomic<bool>&) {
+        if (spec.workflowId == counts->wfEmail) counts->emailRuns.fetch_add(1, std::memory_order_relaxed);
+        if (spec.workflowId == counts->wfInt) counts->intRuns.fetch_add(1, std::memory_order_relaxed);
         return sched::TriggerJobResult{"completed", std::nullopt};
     };
 
     auto svc = okValue(sched::SchedulerService::open(std::move(opts)), "open core12");
-    // Sweep 1 (unresolvable node type): NEITHER trigger should fire or advance last_fired_at!
+    // Sweep 1 (empty node type on wfEmail + missing node on wfInt): NEITHER trigger should fire or advance last_fired_at!
     require(svc->runSweepNowForTest(), "core12 sweep 1");
     require(svc->waitForIdleForTest(), "core12 idle 1");
-    require(emailRuns.load() == 0 && intRuns.load() == 0,
-            "ASTRA-R3-CORE-12: failed node lookup must skip current sweep without firing");
+    require(counts->emailRuns.load() == 0 && counts->intRuns.load() == 0,
+            "ASTRA-R4-CORE-11: empty or missing node type must skip current sweep without firing");
     require(sqlText(f.database, "SELECT COALESCE(last_fired_at, '') FROM trigger_registrations WHERE id = '" + emailRegId + "'").empty(),
-            "ASTRA-R3-CORE-12: EmailTrigger last_fired_at untouched after lookup failure");
+            "ASTRA-R4-CORE-11: EmailTrigger last_fired_at untouched when node type is empty");
 
-    // Restore valid graphs WITHOUT changing trigger_registrations.updated_at (proves lookup failure
-    // was NOT cached under updated_at!).
+    // Restore valid graphs WITHOUT changing trigger_registrations.updated_at (proves empty/missing
+    // node types were NOT cached under updated_at!).
     const auto sqlEscape = [](const std::string& s) {
         std::string out;
         out.reserve(s.size());
@@ -1845,20 +2095,21 @@ void astraR3Core12EmailTriggerLookupFailure() {
     sql(f.database, "UPDATE nodetool_workflows SET graph = '" + sqlEscape(savedEmailGraph) + "' WHERE id = '" + wfEmail + "'");
     sql(f.database, "UPDATE nodetool_workflows SET graph = '" + sqlEscape(savedIntGraph) + "' WHERE id = '" + wfInt + "'");
 
-    // Sweep 2: EmailTrigger is now resolved as Email (0 runs), IntervalTrigger resolves as NotEmail (1 run)!
+    // Sweep 2: EmailTrigger is now resolved as Email (0 runs), IntervalTrigger resolves as OrdinarySchedule (1 run)!
     require(svc->runSweepNowForTest(), "core12 sweep 2");
     require(svc->waitForIdleForTest(), "core12 idle 2");
-    require(emailRuns.load() == 0, "ASTRA-R3-CORE-12: EmailTrigger never receives ordinary schedule ticks");
+    require(counts->emailRuns.load() == 0, "ASTRA-R3-CORE-12: EmailTrigger never receives ordinary schedule ticks");
     require(sqlText(f.database, "SELECT COALESCE(last_fired_at, '') FROM trigger_registrations WHERE id = '" + emailRegId + "'").empty(),
             "ASTRA-R3-CORE-12: EmailTrigger last_fired_at still NULL");
-    require(intRuns.load() == 1, "ASTRA-R3-CORE-12: ordinary IntervalTrigger fires once graph lookup recovers");
+    require(counts->intRuns.load() == 1, "ASTRA-R3-CORE-12: ordinary IntervalTrigger fires once graph lookup recovers");
 
     require(svc->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete, "core12 shutdown");
     close(client);
     finish(f);
 }
 
-// ASTRA-R3-CORE-22: runSweepNowForTest propagates worker exceptions instead of hanging forever.
+// ASTRA-R3-CORE-22 & ASTRA-R4-CORE-18: runSweepNowForTest propagates worker exceptions instead
+// of hanging forever, with shared-owned clock control state.
 void astraR3Core22SweepExceptionPropagation() {
     const Fixture f = makeFixture("r3-core22-ex", 0);
     auto client = connect(f.database, "1", {"--idle-timeout-ms", "15000", "--disable-triggers"});
@@ -1867,27 +2118,28 @@ void astraR3Core22SweepExceptionPropagation() {
     const std::string regId = sqlText(f.database, "SELECT id FROM trigger_registrations WHERE workflow_id = '" + wfId + "'");
     sql(f.database, "UPDATE trigger_registrations SET enabled = 1 WHERE id = '" + regId + "'");
 
-    std::atomic<bool> shouldThrow{false};
+    // Shared between test thread and async nowMs callback so state outlives any timed-out shutdown (Rule 1, ASTRA-R4-CORE-18).
+    auto shouldThrow = std::make_shared<std::atomic<bool>>(false);
     sched::SchedulerService::Options opts;
     opts.client = client;
     opts.dataDir = f.dir;
     opts.backgroundSweeps = false;
-    opts.nowMs = [&]() -> std::int64_t {
-        if (shouldThrow.load(std::memory_order_acquire)) {
+    opts.nowMs = [shouldThrow]() -> std::int64_t {
+        if (shouldThrow->load(std::memory_order_acquire)) {
             throw std::runtime_error("injected sweep failure");
         }
         return sched::nowEpochMs();
     };
 
     auto svc = okValue(sched::SchedulerService::open(std::move(opts)), "open core22");
-    shouldThrow.store(true, std::memory_order_release);
+    shouldThrow->store(true, std::memory_order_release);
     bool caught = false;
     try {
         (void)svc->runSweepNowForTest(milliseconds(5000));
     } catch (const std::runtime_error& ex) {
         caught = (std::string_view(ex.what()).find("injected sweep failure") != std::string_view::npos);
     }
-    shouldThrow.store(false, std::memory_order_release);
+    shouldThrow->store(false, std::memory_order_release);
     require(caught, "ASTRA-R3-CORE-22: runSweepNowForTest propagated worker exception without hanging");
     require(svc->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete, "core22 shutdown");
     close(client);
@@ -1965,7 +2217,7 @@ void astraR3Core13And14And15StandaloneFramingAndStdout() {
         std::this_thread::sleep_for(milliseconds(20));
         sched.sendRaw(std::string_view(payload.data() + split, payload.size() - split));
 
-        const Json reply = sched.readReply(777, milliseconds(10000));
+        const Json reply = sched.readReply(777, milliseconds(20000));
         require(reply.value("ok", false),
                 "ASTRA-R3-CORE-15: frame completing near 16 MiB followed by RPC in same chunk succeeded");
         sched.sendJson(Json{{"type", "shutdown"}});
@@ -2018,6 +2270,995 @@ void astraR3Core13And14And15StandaloneFramingAndStdout() {
 #endif
 }
 
+// ASTRA-R4-CORE-1: bounded O(1) startup owner-existence probe and paginated owner discovery
+// ensure 1,000 distinct enabled owners at a 32 KiB payload limit run their initial startup
+// sweep immediately without premature idle_exit, and transient startup probe failures keep
+// unknown availability active until resolved.
+void astraR4Core1BoundedOwnerDiscoveryAndUnknownStartup() {
+    const Fixture f = makeFixture("r4-core1-owners", 0);
+    auto client1 = connect(f.database, "1", {"--idle-timeout-ms", "15000", "--disable-triggers", "--max-payload-bytes", "32768"});
+
+    const std::string wfTarget = createWorkflow(
+        client1, {{"name", "TargetOwner1"},
+                  {"graph", {{"nodes", Json::array({{{"id", "m1"}, {"type", "nodetool.triggers.ManualTrigger"}, {"data", Json::object()}}})},
+                             {"edges", Json::array()}}}});
+    const std::string targetRegId =
+        sqlText(f.database, "SELECT id FROM trigger_registrations WHERE workflow_id = '" + wfTarget + "'");
+
+    // Seed 1,000 distinct 32-char enabled owners (> 35 KiB serialized JSON > 32 KiB payload limit!).
+    const std::string ts = "2026-12-25T12:00:00.000Z";
+    std::string seedSql = "BEGIN IMMEDIATE;\n";
+    seedSql.reserve(std::size_t{1050} * 260U);
+    for (int i = 0; i < 1000; ++i) {
+        char uidBuf[40];
+        std::snprintf(uidBuf, sizeof(uidBuf), "owner-%026d", i);
+        const std::string uid(uidBuf);
+        const std::string fakeWf = hex32();
+        seedSql += "INSERT INTO trigger_registrations "
+                   "(id, user_id, workflow_id, node_id, kind, config_json, enabled, consecutive_failures, run_count, supervise, created_at, updated_at) "
+                   "VALUES ('" + hex32() + "', '" + uid + "', '" + fakeWf + "', 'n1', 'manual', '{}', 1, 0, 0, 0, '" + ts + "', '" + ts + "');\n";
+    }
+    seedSql += "UPDATE trigger_registrations SET enabled = 1 WHERE id = '" + targetRegId + "';\n";
+    seedSql += "INSERT INTO trigger_inputs (id, input_id, run_id, node_id, payload_json, processed, created_at, updated_at) "
+               "VALUES ('" + hex32() + "', 'many-owners-input', '" + wfTarget + "', 'm1', '{}', 0, '" + ts + "', '" + ts + "');\n";
+    seedSql += "COMMIT;";
+    sql(f.database, seedSql);
+
+    // 1. Verify paginated listActiveTriggerOwners() and bounded hasAnyOwnerEnabledTriggers().
+    {
+        sched::SchedulerStore store(*client1);
+        const auto hasAny = store.hasAnyOwnerEnabledTriggers();
+        require(hasAny.has_value() && hasAny.value(),
+                "ASTRA-R4-CORE-1: bounded O(1) hasAnyOwnerEnabledTriggers succeeds with 1,000 owners under 32 KiB limit");
+        const auto owners = store.listActiveTriggerOwners();
+        require(owners.has_value() && owners.value().size() == 1001,
+                "ASTRA-R4-CORE-1: paginated listActiveTriggerOwners returned all 1,001 owners, got " +
+                    (owners ? std::to_string(owners.value().size()) : owners.error().message));
+    }
+
+    // 2. Open SchedulerService with clientForUser and a 10s sweepInterval: initial startup sweep
+    //    must run immediately (<< 10s) and execute wfTarget!
+    {
+        // Thread-safe: `m` guards `ran`; `wfTarget` is immutable after setup.
+        struct RunState {
+            std::string wfTarget;
+            std::mutex m;
+            std::condition_variable cv;
+            int ran = 0;
+        };
+        // Shared between test thread and injected jobRunner thread (Rule 1).
+        auto runSt = std::make_shared<RunState>();
+        runSt->wfTarget = wfTarget;
+
+        sched::SchedulerService::Options opts;
+        opts.client = client1;
+        opts.clientForUser = [client1](const std::string&) -> std::shared_ptr<Client> { return client1; };
+        opts.dataDir = f.dir;
+        opts.backgroundSweeps = true;
+        opts.sweepInterval = milliseconds(10000);
+        opts.jobRunner = [runSt](const sched::TriggerJobSpec& spec, const std::atomic<bool>&) {
+            if (spec.workflowId == runSt->wfTarget) {
+                {
+                    const std::lock_guard lock(runSt->m);
+                    ++runSt->ran;
+                }
+                runSt->cv.notify_all();
+            }
+            return sched::TriggerJobResult{"completed", std::nullopt};
+        };
+
+        const auto openedAt = Clock::now();
+        auto svc = okValue(sched::SchedulerService::open(std::move(opts)), "open core1 1000 owners");
+        require(svc->hasActiveWork(), "ASTRA-R4-CORE-1: hasActiveWork is true immediately on startup");
+        {
+            std::unique_lock lock(runSt->m);
+            require(runSt->cv.wait_for(lock, milliseconds(3000), [&] { return runSt->ran >= 1; }),
+                    "ASTRA-R4-CORE-1: startup sweep ran immediately with 1,000 owners under 32 KiB limit");
+        }
+        const auto elapsedMs = std::chrono::duration_cast<milliseconds>(Clock::now() - openedAt).count();
+        require(elapsedMs < 3000, "ASTRA-R4-CORE-1: startup sweep completed in " + std::to_string(elapsedMs) + " ms");
+        require(svc->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete, "core1 shutdown");
+    }
+
+    // 3. Standalone nodetool-scheduler with --idle-exit-ms 300 --sweep-ms 10000 must report
+    //    active=true and NOT idle-exit after 300 ms!
+#if !defined(_WIN32) && defined(NODETOOL_SCHEDULER_BIN)
+    {
+        const fs::path dummyRunner = writeExecutableScript(f.work / "noop-core1.sh", "#!/bin/sh\nexit 0\n");
+        {
+            std::ofstream g(f.work / "guest.js");
+            g << "// stub\n";
+        }
+        SchedulerProc sched(f.database, dummyRunner, {"--idle-exit-ms", "300", "--sweep-ms", "10000"});
+        const Json ready = sched.waitReady();
+        require(ready.value("active", false),
+                "ASTRA-R4-CORE-1: standalone scheduler reports active=true with 1,000 owners under 32 KiB limit");
+        std::this_thread::sleep_for(milliseconds(500));
+        require(pidAlive(sched.pid()),
+                "ASTRA-R4-CORE-1: standalone scheduler stayed alive past 300 ms idle grace with 1,000 owners");
+        sched.sendJson(Json{{"type", "shutdown"}});
+        const auto exitCode = sched.waitExit(milliseconds(5000));
+        require(exitCode.has_value() && *exitCode == 0, "core1 standalone scheduler exited cleanly");
+    }
+#endif
+
+    // 4. Unknown startup probe state preservation: if initial availability probes fail,
+    //    hasActiveWork() stays true (preventing premature idle exit) until retry succeeds.
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
+    {
+        const Fixture f2 = makeFixture("r4-core1-unknown", 0);
+        auto c2 = connect(f2.database, "1", {"--idle-timeout-ms", "15000", "--disable-triggers"});
+        // Shared with SchedulerService startup probe hook (Rule 1).
+        auto failCount = std::make_shared<std::atomic<int>>(2);
+        sched::SchedulerService::Options opts;
+        opts.client = c2;
+        opts.dataDir = f2.dir;
+        opts.backgroundSweeps = true;
+        opts.sweepInterval = milliseconds(10000);
+        opts.startupAvailabilityProbeFailuresForTest = failCount;
+
+        auto svc = okValue(sched::SchedulerService::open(std::move(opts)), "open core1 unknown");
+        // Immediately after open (initial probe failed), unknown state is treated as active until
+        // the worker's startup sweep/retry confirms there are 0 enabled triggers.
+        require(waitFor([&] { return !svc->hasActiveWork(); }, milliseconds(3000)),
+                "ASTRA-R4-CORE-1: unknown startup state resolved to inactive only after retry succeeded");
+        require(svc->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete, "core1 unknown shutdown");
+        close(c2);
+        finish(f2);
+    }
+#endif
+
+    close(client1);
+    finish(f);
+}
+
+// ASTRA-R4-CORE-3: shutdown publication under jobsMutex strictly serializes against the final
+// launch-fence decision and release so a child can NEVER exec after shutdown starts.
+void astraR4Core3ShutdownLaunchFenceBoundary() {
+#if defined(_WIN32) || !defined(NODETOOL_DAEMON_TEST_HOOKS)
+    std::cout << "SKIP astra-r4-core-3-shutdown-launch-fence: requires POSIX + NODETOOL_DAEMON_TEST_HOOKS" << std::endl;
+#else
+    const Fixture f = makeFixture("r4-core3-final-fence", 0);
+    auto client = connect(f.database, "1", {"--idle-timeout-ms", "15000", "--disable-triggers"});
+    const fs::path markerFile = f.work / "final-fence-ran.marker";
+    const fs::path runnerScript = writeExecutableScript(
+        f.work / "final-fence-runner.sh",
+        "#!/bin/sh\necho ran > \"" + markerFile.string() + "\"\nexit 0\n");
+    {
+        std::ofstream g(f.work / "guest.js");
+        g << "// stub\n";
+    }
+    const std::string wfId = createWorkflow(
+        client, {{"name", "FinalFence"},
+                 {"graph", {{"nodes", Json::array({{{"id", "m1"}, {"type", "nodetool.triggers.ManualTrigger"}, {"data", Json::object()}}})},
+                            {"edges", Json::array()}}}});
+    const std::string regId = sqlText(f.database, "SELECT id FROM trigger_registrations WHERE workflow_id = '" + wfId + "'");
+    sql(f.database, "UPDATE trigger_registrations SET enabled = 1 WHERE id = '" + regId + "'");
+
+    // Thread-safe: `m` guards `entered` and `released`.
+    struct FinalFenceGate {
+        std::mutex m;
+        std::condition_variable cv;
+        bool entered = false;
+        bool released = false;
+    };
+    // Shared between test thread and onBeforeFinalFenceDecisionForTest callback (Rule 1).
+    auto gate = std::make_shared<FinalFenceGate>();
+
+    sched::SchedulerService::Options opts;
+    opts.client = client;
+    opts.dataDir = f.dir;
+    opts.graphRunner = runnerScript;
+    opts.backgroundSweeps = false;
+    opts.onBeforeFinalFenceDecisionForTest = [gate](std::int64_t) {
+        std::unique_lock lock(gate->m);
+        gate->entered = true;
+        gate->cv.notify_all();
+        (void)gate->cv.wait_for(lock, std::chrono::seconds(10), [&] { return gate->released; });
+    };
+
+    auto svc = okValue(sched::SchedulerService::open(std::move(opts)), "open core3");
+    // Shared between test thread and async fireTrigger completion callback (Rule 1).
+    auto fireP = std::make_shared<std::promise<sched::TriggerRpcOutcome>>();
+    auto fireFut = fireP->get_future();
+    svc->fireTrigger("1", regId, Json::object(), std::nullopt,
+                     [fireP](sched::TriggerRpcOutcome out) { fireP->set_value(std::move(out)); });
+
+    {
+        std::unique_lock lock(gate->m);
+        require(gate->cv.wait_for(lock, std::chrono::seconds(5), [&] { return gate->entered; }),
+                "worker paused immediately after claimInputForLaunch and before final fence decision");
+    }
+
+    // Bounded shutdown publishes stopRequested + jobsMutex::launchClosed before returning TimedOut.
+    require(svc->shutdown(Clock::now() + milliseconds(80)) == ShutdownStatus::TimedOut,
+            "ASTRA-R4-CORE-3: shutdown published launchClosed while worker paused before final fence lock");
+
+    {
+        const std::lock_guard lock(gate->m);
+        gate->released = true;
+    }
+    gate->cv.notify_all();
+
+    require(svc->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete,
+            "ASTRA-R4-CORE-3: subsequent shutdown completed cleanly");
+    require(fireFut.wait_for(std::chrono::seconds(5)) == std::future_status::ready, "fire callback settled");
+    const auto fireOut = fireFut.get();
+    require(fireOut.error.has_value() && fireOut.error->code == wire::ErrorCode::ShuttingDown,
+            "ASTRA-R4-CORE-3: launch aborted with ShuttingDown at final fence lock");
+    require(!fs::exists(markerFile),
+            "ASTRA-R4-CORE-3: child process must NEVER exec after shutdown published launchClosed");
+    require(sqlText(f.database, "SELECT COUNT(*) FROM trigger_inputs WHERE processed = 0") == "1",
+            "ASTRA-R4-CORE-3: input claim released cleanly so input is not lost");
+
+    close(client);
+    finish(f);
+#endif
+}
+
+// ASTRA-R4-CORE-4: a real subprocess that already emitted terminal completion and exited 0
+// must NEVER be reclassified as "cancelled" when shutdown sets cancelFlag before parseRunnerOutput.
+void astraR4Core4CompletedSubprocessNotCancelledOnShutdown() {
+#if defined(_WIN32) || !defined(NODETOOL_DAEMON_TEST_HOOKS)
+    std::cout << "SKIP astra-r4-core-4-completed-subprocess: requires POSIX + NODETOOL_DAEMON_TEST_HOOKS" << std::endl;
+#else
+    const Fixture f = makeFixture("r4-core4-subproc", 0);
+    auto client = connect(f.database, "1", {"--idle-timeout-ms", "15000", "--disable-triggers"});
+    const fs::path runnerScript = writeExecutableScript(
+        f.work / "completing-runner.sh",
+        "#!/bin/sh\nprintf '{\"type\":\"job_update\",\"status\":\"completed\"}\\n'\nexit 0\n");
+    {
+        std::ofstream g(f.work / "guest.js");
+        g << "// stub\n";
+    }
+    const std::string wfId = createWorkflow(
+        client, {{"name", "SubprocComplete"},
+                 {"graph", {{"nodes", Json::array({{{"id", "m1"}, {"type", "nodetool.triggers.ManualTrigger"}, {"data", Json::object()}}})},
+                            {"edges", Json::array()}}}});
+    const std::string regId = sqlText(f.database, "SELECT id FROM trigger_registrations WHERE workflow_id = '" + wfId + "'");
+    sql(f.database, "UPDATE trigger_registrations SET enabled = 1, max_runs = 1, run_count = 0 WHERE id = '" + regId + "'");
+
+    // Thread-safe: `m` guards `entered` and `released`.
+    struct ParseGate {
+        std::mutex m;
+        std::condition_variable cv;
+        bool entered = false;
+        bool released = false;
+    };
+    // Shared between test thread and onBeforeParseSubprocessResultForTest callback (Rule 1).
+    auto gate = std::make_shared<ParseGate>();
+
+    sched::SchedulerService::Options opts;
+    opts.client = client;
+    opts.dataDir = f.dir;
+    opts.graphRunner = runnerScript;
+    opts.backgroundSweeps = false;
+    opts.onBeforeParseSubprocessResultForTest = [gate]() {
+        std::unique_lock lock(gate->m);
+        gate->entered = true;
+        gate->cv.notify_all();
+        (void)gate->cv.wait_for(lock, std::chrono::seconds(10), [&] { return gate->released; });
+    };
+
+    // Shared with weak_ptr observer in the shutdown helper thread (Rules 1, 12).
+    std::shared_ptr<sched::SchedulerService> svc(okValue(sched::SchedulerService::open(std::move(opts)), "open core4"));
+    const auto fired = syncRpc([&](auto cb) { svc->fireTrigger("1", regId, Json::object(), std::nullopt, std::move(cb)); });
+    require(!fired.error.has_value(), "real subprocess launched");
+    const std::string jobId = fired.result.at("job_id").get<std::string>();
+
+    {
+        std::unique_lock lock(gate->m);
+        require(gate->cv.wait_for(lock, std::chrono::seconds(5), [&] { return gate->entered; }),
+                "subprocess exited 0 and paused immediately before parseRunnerOutput");
+    }
+
+    // Start shutdown so stopRequested AND job->cancelFlag are BOTH set to true BEFORE
+    // parseRunnerOutput() runs!
+    auto stopP = std::make_shared<std::promise<ShutdownStatus>>();
+    auto stopFut = stopP->get_future();
+    std::weak_ptr<sched::SchedulerService> weakSvc = svc;
+    std::jthread stopper([weakSvc, stopP] {
+        auto s = weakSvc.lock();
+        stopP->set_value(s ? s->shutdown(Clock::now() + std::chrono::seconds(5)) : ShutdownStatus::TimedOut);
+    });
+    // Thread affinity: test thread only; releases parse gate on unwind before stopper joins.
+    struct ReleaseParseGuard {
+        std::shared_ptr<ParseGate> g;
+        explicit ReleaseParseGuard(std::shared_ptr<ParseGate> target) : g(std::move(target)) {}
+        ReleaseParseGuard(const ReleaseParseGuard&) = delete;
+        ReleaseParseGuard& operator=(const ReleaseParseGuard&) = delete;
+        ReleaseParseGuard(ReleaseParseGuard&&) = delete;
+        ReleaseParseGuard& operator=(ReleaseParseGuard&&) = delete;
+        ~ReleaseParseGuard() {
+            {
+                const std::lock_guard lock(g->m);
+                g->released = true;
+            }
+            g->cv.notify_all();
+        }
+    } releaseGuard{gate};
+
+    std::this_thread::sleep_for(milliseconds(80));
+    {
+        const std::lock_guard lock(gate->m);
+        gate->released = true;
+    }
+    gate->cv.notify_all();
+    stopper.join();
+    require(stopFut.get() == ShutdownStatus::Complete, "core4 shutdown complete");
+
+    require(sqlText(f.database, "SELECT status FROM nodetool_jobs WHERE id = '" + jobId + "'") == "completed",
+            "ASTRA-R4-CORE-4: completed subprocess must stay completed (not cancelled)");
+    require(sqlText(f.database, "SELECT run_count FROM trigger_registrations WHERE id = '" + regId + "'") == "1",
+            "ASTRA-R4-CORE-4: run_count incremented to 1 for completed subprocess");
+    require(sqlText(f.database, "SELECT enabled FROM trigger_registrations WHERE id = '" + regId + "'") == "0",
+            "ASTRA-R4-CORE-4: max_runs=1 trigger disabled after completed subprocess");
+    require(sqlText(f.database, "SELECT disabled_reason FROM trigger_registrations WHERE id = '" + regId + "'") == "max_runs",
+            "ASTRA-R4-CORE-4: disabled_reason == max_runs after completed subprocess");
+
+    close(client);
+    finish(f);
+#endif
+}
+
+// ASTRA-R4-CORE-5 & ASTRA-R4-CORE-12: oversized single RPC replies return a bounded TooLarge
+// RPC error without poisoning ControlWriter, broken control stdout returns non-zero exit (1)
+// so SchedulerSupervisor preserves restart intent, and failed nonblocking setup exits non-zero.
+void astraR4Core5And12ControlOutputFailureAndNonblocking() {
+#if defined(_WIN32) || !defined(NODETOOL_SCHEDULER_BIN)
+    std::cout << "SKIP astra-r4-core-5-12: POSIX standalone scheduler test" << std::endl;
+#else
+    const Fixture f = makeFixture("r4-core5-12", 0);
+    const fs::path dummyRunner = writeExecutableScript(f.work / "noop-core5.sh", "#!/bin/sh\nexit 0\n");
+    {
+        std::ofstream g(f.work / "guest.js");
+        g << "// stub\n";
+    }
+
+    // 1. ASTRA-R4-CORE-5 (oversized single RPC reply > 16 MiB): returns bounded TooLarge error
+    //    and keeps scheduler + ControlWriter healthy for subsequent RPCs!
+    {
+        auto client = connect(f.database, "1", {"--idle-timeout-ms", "45000", "--disable-triggers"});
+        const std::string wf = createWorkflow(
+            client, {{"name", "HugeRunningErr"},
+                     {"graph", {{"nodes", Json::array({{{"id", "m1"}, {"type", "nodetool.triggers.ManualTrigger"}, {"data", Json::object()}}})},
+                                {"edges", Json::array()}}}});
+        // Set a >16 MiB last_error directly in SQLite (fits daemon's 64 MiB payload limit, exceeds
+        // control protocol's 16 MiB frame limit!).
+        sql(f.database,
+            "UPDATE trigger_registrations SET enabled = 1, last_error = printf('%.*c', 16778240, 'E') "
+            "WHERE workflow_id = '" + wf + "'");
+
+        SchedulerProc sched(f.database, dummyRunner, {"--no-background-sweeps"});
+        (void)sched.waitReady();
+
+        sched.sendJson(Json{{"type", "rpc"}, {"id", 101}, {"method", "triggers.running"}, {"userId", "1"}, {"params", Json::object()}});
+        const Json bigReply = sched.readReply(101, milliseconds(30000));
+        require(!bigReply.value("ok", true), "ASTRA-R4-CORE-5: >16 MiB RPC reply returned error instead of breaking writer");
+        require(bigReply.contains("error") && bigReply["error"].value("code", std::string()) == "too_large",
+                "ASTRA-R4-CORE-5: >16 MiB RPC reply returned too_large, got " + bigReply.dump());
+
+        // Subsequent small RPC must STILL succeed on the same healthy ControlWriter!
+        sched.sendJson(Json{{"type", "rpc"}, {"id", 102}, {"method", "triggers.running"}, {"userId", "2"}, {"params", Json::object()}});
+        const Json nextReply = sched.readReply(102, milliseconds(5000));
+        require(nextReply.value("ok", false),
+                "ASTRA-R4-CORE-5: ControlWriter remained healthy after bounded TooLarge error");
+
+        sched.sendJson(Json{{"type", "shutdown"}});
+        const auto exitCode = sched.waitExit(milliseconds(5000));
+        require(exitCode.has_value() && *exitCode == 0, "core5 oversized reply scheduler exited cleanly");
+        sql(f.database, "UPDATE trigger_registrations SET last_error = NULL WHERE workflow_id = '" + wf + "'");
+        close(client);
+    }
+
+    // 2. ASTRA-R4-CORE-5 (broken control stdout -> non-zero exit code 1, never clean exit 0).
+    {
+        auto client = connect(f.database, "1", {"--idle-timeout-ms", "15000", "--disable-triggers"});
+        SchedulerProc sched(f.database, dummyRunner, {"--no-background-sweeps"});
+        (void)sched.waitReady();
+
+        // Close parent's stdout read end so scheduler's next write hits EPIPE -> ControlWriter broken!
+        sched.closeStdout();
+        sched.sendJson(Json{{"type", "rpc"}, {"id", 201}, {"method", "triggers.running"}, {"userId", "1"}, {"params", Json::object()}});
+        const auto exitCode = sched.waitExit(milliseconds(5000));
+        require(exitCode.has_value() && *exitCode != 0,
+                "ASTRA-R4-CORE-5: broken control stdout must exit non-zero so supervisor restarts, got " +
+                    (exitCode ? std::to_string(*exitCode) : "timeout"));
+        close(client);
+    }
+
+    // 3. ASTRA-R4-CORE-5 (SchedulerSupervisor preserves restart intent if an active child exits 0
+    //    unexpectedly without sending idle_exit).
+    {
+        const fs::path countFile = f.work / "active-exit0-starts.txt";
+        const fs::path fakeSched = writeExecutableScript(
+            f.work / "fake-active-exit0.sh",
+            "#!/bin/sh\n"
+            "echo start >> \"" + countFile.string() + "\"\n"
+            "printf '{\"type\":\"ready\",\"pid\":%d,\"active\":true}\\n' $$\n"
+            "count=$(wc -l < \"" + countFile.string() + "\" | tr -d ' ')\n"
+            "if [ \"$count\" -eq 1 ]; then\n"
+            "  exit 0\n"
+            "fi\n"
+            "while IFS= read -r line; do\n"
+            "  case \"$line\" in *shutdown*) exit 0 ;; esac\n"
+            "done\n"
+            "exit 0\n");
+        server::SchedulerSupervisor::Options supOpts;
+        supOpts.database = f.database;
+        supOpts.schedulerPath = fakeSched;
+        supOpts.graphRunner = dummyRunner;
+        supOpts.backgroundSweeps = false;
+        auto sup = okValue(server::SchedulerSupervisor::create(std::move(supOpts)), "create core5 sup");
+        sup->startInitial();
+
+        const bool restarted = waitFor(
+            [&] {
+                std::ifstream in(countFile);
+                int lines = 0;
+                std::string s;
+                while (std::getline(in, s)) ++lines;
+                return lines >= 2;
+            },
+            milliseconds(4000));
+        require(restarted,
+                "ASTRA-R4-CORE-5: supervisor restarted active child that exited 0 without idle_exit");
+        require(sup->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete, "core5 sup shutdown");
+    }
+
+    // 4. ASTRA-R4-CORE-12 (failed nonblocking setup on closed stdout FD fails initialization with
+    //    non-zero exit code instead of continuing with blocking stdout).
+    {
+        auto client = connect(f.database, "1", {"--idle-timeout-ms", "15000", "--disable-triggers"});
+        int inP[2]{-1, -1};
+        require(::pipe(inP) == 0, "pipe for core12");
+        const pid_t pid = ::fork();
+        require(pid >= 0, "fork for core12");
+        if (pid == 0) {
+            (void)::dup2(inP[0], STDIN_FILENO);
+            ::close(inP[0]);
+            ::close(inP[1]);
+            // Close STDOUT_FILENO so fcntl(STDOUT_FILENO, F_GETFL) fails with EBADF!
+            ::close(STDOUT_FILENO);
+            const std::string dbStr = f.database.string();
+            const std::string grStr = dummyRunner.string();
+            char* const argv[] = {
+                const_cast<char*>(NODETOOL_SCHEDULER_BIN),
+                const_cast<char*>("--database"), const_cast<char*>(dbStr.c_str()),
+                const_cast<char*>("--graph-runner"), const_cast<char*>(grStr.c_str()),
+                const_cast<char*>("--no-background-sweeps"),
+                nullptr,
+            };
+            ::execv(argv[0], argv);
+            ::_exit(127);
+        }
+        ::close(inP[0]);
+        int status = 0;
+        const bool exited = waitFor(
+            [&] {
+                const pid_t r = ::waitpid(pid, &status, WNOHANG);
+                return r == pid;
+            },
+            milliseconds(5000));
+        ::close(inP[1]);
+        if (!exited) {
+            (void)::kill(pid, SIGKILL);
+            (void)::waitpid(pid, &status, 0);
+        }
+        require(exited, "ASTRA-R4-CORE-12: scheduler with invalid stdout exited promptly without hanging");
+        require(WIFEXITED(status) && WEXITSTATUS(status) == 1,
+                "ASTRA-R4-CORE-12: failed nonblocking stdout setup exited with code 1");
+        close(client);
+    }
+
+    finish(f);
+#endif
+}
+
+// ASTRA-R4-CORE-6: reentrant SchedulerSupervisor::shutdown() called from an RPC completion
+// callback running on Impl::thread must never deadlock with an external elected joiner or
+// attempt self-join.
+void astraR4Core6ReentrantSupervisorShutdown() {
+#if defined(_WIN32) || !defined(NODETOOL_SCHEDULER_BIN)
+    std::cout << "SKIP astra-r4-core-6-reentrant-supervisor-shutdown: POSIX test" << std::endl;
+#else
+    const Fixture f = makeFixture("r4-core6-reentrant", 0);
+    const fs::path dummyRunner = writeExecutableScript(f.work / "noop-core6.sh", "#!/bin/sh\nexit 0\n");
+    {
+        std::ofstream g(f.work / "guest.js");
+        g << "// stub\n";
+    }
+
+    // Case A: External caller becomes elected joiner -> stopChildForShutdown() settles pending RPC
+    //         on Impl::thread -> completion callback reentrantly calls sup->shutdown()!
+    {
+        const fs::path holdSched = writeExecutableScript(
+            f.work / "hold-rpc-sched.sh",
+            "#!/bin/sh\n"
+            "printf '{\"type\":\"ready\",\"pid\":%d,\"active\":false}\\n' $$\n"
+            "while IFS= read -r line; do\n"
+            "  case \"$line\" in *shutdown*) exit 0 ;; esac\n"
+            "done\n"
+            "exit 0\n");
+
+        server::SchedulerSupervisor::Options supOpts;
+        supOpts.database = f.database;
+        supOpts.schedulerPath = holdSched;
+        supOpts.graphRunner = dummyRunner;
+        supOpts.backgroundSweeps = false;
+        // Shared with weak_ptr observer inside the reentrant RPC callback (Rules 1, 12).
+        std::shared_ptr<server::SchedulerSupervisor> sup(
+            okValue(server::SchedulerSupervisor::create(std::move(supOpts)), "create reentrant sup A"));
+
+        // Shared with RPC callback running on Impl::thread (Rule 1).
+        struct ReentrantResult {
+            std::atomic<bool> callbackRan{false};
+            std::atomic<int> reentrantStatus{-1};
+        };
+        auto res = std::make_shared<ReentrantResult>();
+
+        std::weak_ptr<server::SchedulerSupervisor> weakSup = sup;
+        sup->forwardRpc("triggers.running", "1", Json::object(), [weakSup, res](server::TriggerRpcOutcome) {
+            if (auto s = weakSup.lock()) {
+                const auto st = s->shutdown(Clock::now() + std::chrono::seconds(2));
+                res->reentrantStatus.store(st == ShutdownStatus::TimedOut ? 1 : 0, std::memory_order_release);
+            }
+            res->callbackRan.store(true, std::memory_order_release);
+        });
+
+        // Wait until child is running so forwardRpc is pending inside supervisor.
+        require(waitFor([&] { return sup->schedulerPid() > 0; }, milliseconds(3000)), "hold-rpc child started");
+
+        const auto shutAt = Clock::now();
+        const auto extStatus = sup->shutdown(Clock::now() + std::chrono::seconds(5));
+        const auto elapsedMs = std::chrono::duration_cast<milliseconds>(Clock::now() - shutAt).count();
+        require(extStatus == ShutdownStatus::Complete,
+                "ASTRA-R4-CORE-6: external shutdown completed despite reentrant callback shutdown");
+        require(elapsedMs < 3000, "ASTRA-R4-CORE-6: no deadlock, completed in " + std::to_string(elapsedMs) + " ms");
+        require(res->callbackRan.load(std::memory_order_acquire), "pending callback invoked during shutdown");
+        require(res->reentrantStatus.load(std::memory_order_acquire) == 1,
+                "ASTRA-R4-CORE-6: reentrant callback shutdown returned TimedOut without waiting/self-joining");
+    }
+
+    // Case B: Callback on Impl::thread calls sup->shutdown() FIRST (during normal RPC reply),
+    //         followed by external owner calling sup->shutdown().
+    {
+        const fs::path replySched = writeExecutableScript(
+            f.work / "reply-rpc-sched.sh",
+            "#!/bin/sh\n"
+            "printf '{\"type\":\"ready\",\"pid\":%d,\"active\":false}\\n' $$\n"
+            "while IFS= read -r line; do\n"
+            "  case \"$line\" in\n"
+            "    *\"\\\"rpc\\\"\"*) printf '{\"type\":\"reply\",\"id\":1,\"ok\":true,\"active\":false,\"result\":{}}\\n' ;;\n"
+            "    *shutdown*) exit 0 ;;\n"
+            "  esac\n"
+            "done\n"
+            "exit 0\n");
+
+        server::SchedulerSupervisor::Options supOpts;
+        supOpts.database = f.database;
+        supOpts.schedulerPath = replySched;
+        supOpts.graphRunner = dummyRunner;
+        supOpts.backgroundSweeps = false;
+        // Shared with weak_ptr observer inside the reentrant RPC callback (Rules 1, 12).
+        std::shared_ptr<server::SchedulerSupervisor> sup(
+            okValue(server::SchedulerSupervisor::create(std::move(supOpts)), "create reentrant sup B"));
+
+        // Shared with RPC callback running on Impl::thread (Rule 1).
+        struct ReplyState {
+            std::mutex m;
+            std::condition_variable cv;
+            bool done = false;
+            bool timedOut = false;
+        };
+        auto st = std::make_shared<ReplyState>();
+        std::weak_ptr<server::SchedulerSupervisor> weakSup = sup;
+        sup->forwardRpc("triggers.running", "1", Json::object(), [weakSup, st](server::TriggerRpcOutcome) {
+            bool timedOut = false;
+            if (auto s = weakSup.lock()) {
+                timedOut = (s->shutdown(Clock::now() + std::chrono::seconds(2)) == ShutdownStatus::TimedOut);
+            }
+            {
+                const std::lock_guard lock(st->m);
+                st->timedOut = timedOut;
+                st->done = true;
+            }
+            st->cv.notify_all();
+        });
+
+        {
+            std::unique_lock lock(st->m);
+            require(st->cv.wait_for(lock, std::chrono::seconds(5), [&] { return st->done; }),
+                    "ASTRA-R4-CORE-6: reply callback finished reentrant shutdown without self-join");
+            require(st->timedOut, "ASTRA-R4-CORE-6: first-caller supervisor-thread shutdown returned TimedOut");
+        }
+        require(sup->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete,
+                "ASTRA-R4-CORE-6: external owner joined supervisor thread cleanly after reentrant stop");
+    }
+
+    finish(f);
+#endif
+}
+
+// ASTRA-R4-CORE-7 & ASTRA-R4-CORE-8: an oversized oldest trigger_input is explicitly resolved
+// without blocking younger valid inputs for the same trigger, and malformed empty-node_id
+// key pages never cause infinite keyset pagination loops.
+void astraR4Core7And8OversizedInputAndEmptyKeyPages() {
+    // Part 1: ASTRA-R4-CORE-7 (40 KiB old input + newer small valid input under 32 KiB limit).
+    {
+        const Fixture f = makeFixture("r4-core7-oversized-in", 0);
+        auto client = connect(f.database, "1", {"--idle-timeout-ms", "15000", "--disable-triggers", "--max-payload-bytes", "32768"});
+        const std::string wfId = createWorkflow(
+            client, {{"name", "OversizedIn"},
+                     {"graph", {{"nodes", Json::array({{{"id", "m1"}, {"type", "nodetool.triggers.ManualTrigger"}, {"data", Json::object()}}})},
+                                {"edges", Json::array()}}}});
+        const std::string regId = sqlText(f.database, "SELECT id FROM trigger_registrations WHERE workflow_id = '" + wfId + "'");
+        sql(f.database, "UPDATE trigger_registrations SET enabled = 1 WHERE id = '" + regId + "'");
+
+        const std::string oldTs = "2026-01-01T00:00:00.000Z";
+        const std::string newTs = "2026-12-25T12:00:00.000Z";
+        const std::string hugePayload = "{\"blob\":\"" + std::string(40000, 'z') + "\"}";
+        const std::string bigRowId = hex32();
+        const std::string smallRowId = hex32();
+        sql(f.database,
+            "INSERT INTO trigger_inputs (id, input_id, run_id, node_id, payload_json, processed, created_at, updated_at) "
+            "VALUES ('" + bigRowId + "', 'too-big-head', '" + wfId + "', 'm1', '" + hugePayload + "', 0, '" + oldTs + "', '" + oldTs + "'),"
+            "       ('" + smallRowId + "', 'valid-younger', '" + wfId + "', 'm1', '{\"ok\":true}', 0, '" + newTs + "', '" + newTs + "')");
+
+        // Shared with injected jobRunner thread (Rule 1).
+        auto smallRan = std::make_shared<std::atomic<int>>(0);
+        sched::SchedulerService::Options opts;
+        opts.client = client;
+        opts.dataDir = f.dir;
+        opts.backgroundSweeps = false;
+        opts.jobRunner = [smallRan](const sched::TriggerJobSpec& spec, const std::atomic<bool>&) {
+            if (spec.triggerEvent.value("input_id", std::string()) == "valid-younger") {
+                smallRan->fetch_add(1, std::memory_order_relaxed);
+            }
+            return sched::TriggerJobResult{"completed", std::nullopt};
+        };
+
+        auto svc = okValue(sched::SchedulerService::open(std::move(opts)), "open core7");
+        require(svc->runSweepNowForTest(), "core7 sweep 1 completed");
+        require(svc->waitForIdleForTest(), "core7 idle 1");
+        require(smallRan->load() == 1,
+                "ASTRA-R4-CORE-7: younger valid input dispatched in the same sweep despite 40 KiB head input");
+        require(sqlText(f.database, "SELECT processed FROM trigger_inputs WHERE id = '" + bigRowId + "'") == "1",
+                "ASTRA-R4-CORE-7: oversized head input was explicitly resolved/marked processed");
+        require(sqlText(f.database, "SELECT processed FROM trigger_inputs WHERE id = '" + smallRowId + "'") == "1",
+                "ASTRA-R4-CORE-7: younger valid input processed");
+
+        // Second sweep completes cleanly with no remaining unprocessed rows.
+        require(svc->runSweepNowForTest(), "core7 sweep 2 completed");
+        require(svc->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete, "core7 shutdown");
+        close(client);
+        finish(f);
+    }
+
+    // Part 2: ASTRA-R4-CORE-8 (520 valid keys followed by a full page of 520 empty-node_id keys
+    //         must advance cleanly and never repeat forever).
+    {
+        const Fixture f = makeFixture("r4-core8-empty-keys", 0);
+        auto client = connect(f.database, "1", {"--idle-timeout-ms", "15000", "--disable-triggers"});
+        const std::string ts = "2026-12-25T12:00:00.000Z";
+        std::string seedSql = "BEGIN IMMEDIATE;\n";
+        seedSql.reserve(std::size_t{1100} * 420U);
+        for (int i = 0; i < 520; ++i) {
+            char wfBuf[32];
+            std::snprintf(wfBuf, sizeof(wfBuf), "aaa-valid-wf-%04d", i);
+            const std::string wf(wfBuf);
+            seedSql += "INSERT INTO trigger_registrations "
+                       "(id, user_id, workflow_id, node_id, kind, config_json, enabled, consecutive_failures, run_count, supervise, created_at, updated_at) "
+                       "VALUES ('" + hex32() + "', '1', '" + wf + "', 'n1', 'manual', '{}', 1, 0, 0, 0, '" + ts + "', '" + ts + "');\n";
+            seedSql += "INSERT INTO trigger_inputs (id, input_id, run_id, node_id, payload_json, processed, created_at, updated_at) "
+                       "VALUES ('" + hex32() + "', 'v-" + std::to_string(i) + "', '" + wf + "', 'n1', '{}', 0, '" + ts + "', '" + ts + "');\n";
+        }
+        for (int i = 0; i < 520; ++i) {
+            char wfBuf[32];
+            std::snprintf(wfBuf, sizeof(wfBuf), "zzz-empty-wf-%04d", i);
+            const std::string wf(wfBuf);
+            seedSql += "INSERT INTO trigger_registrations "
+                       "(id, user_id, workflow_id, node_id, kind, config_json, enabled, consecutive_failures, run_count, supervise, created_at, updated_at) "
+                       "VALUES ('" + hex32() + "', '1', '" + wf + "', '', 'manual', '{}', 1, 0, 0, 0, '" + ts + "', '" + ts + "');\n";
+            seedSql += "INSERT INTO trigger_inputs (id, input_id, run_id, node_id, payload_json, processed, created_at, updated_at) "
+                       "VALUES ('" + hex32() + "', 'e-" + std::to_string(i) + "', '" + wf + "', '', '{}', 0, '" + ts + "', '" + ts + "');\n";
+        }
+        seedSql += "COMMIT;";
+        sql(f.database, seedSql);
+
+        sched::SchedulerStore store(*client);
+        const auto keysRes = store.listEnabledTriggerKeysWithUnprocessedInputs();
+        require(keysRes.has_value(),
+                "ASTRA-R4-CORE-8: keyset pagination succeeded without looping on empty-node_id page");
+        require(keysRes.value().size() == 520,
+                "ASTRA-R4-CORE-8: expected exactly 520 valid keys (excluding 520 empty-node_id rows), got " +
+                    std::to_string(keysRes.value().size()));
+        close(client);
+        finish(f);
+    }
+}
+
+// ASTRA-R4-CORE-9 & ASTRA-R4-CORE-10: unreadable watch root (both recursive and non-recursive)
+// produces 0 false deletions, and file-watch change identities remain unique across both live
+// restarts and repeated catch-up sessions when revisiting a prior file size at the same mtime.
+void astraR4Core9And10FileWatchRootDenyAndRestartIds() {
+    // Part 1: ASTRA-R4-CORE-9 (unreadable watch root in BOTH recursive and non-recursive modes).
+#if !defined(_WIN32)
+    if (::geteuid() != 0) {
+        for (const bool recursive : {false, true}) {
+            const Fixture f = makeFixture(recursive ? "r4-core9-rec" : "r4-core9-nonrec", 0);
+            const fs::path watchDir = f.dir / "root_watch";
+            fs::create_directories(watchDir);
+            const fs::path keepFile = watchDir / "keep.txt";
+            {
+                std::ofstream(keepFile) << "important";
+            }
+
+            auto client = connect(f.database, "1", {"--idle-timeout-ms", "15000", "--disable-triggers"});
+            const std::string wfFw = createWorkflow(
+                client,
+                {{"name", recursive ? "RootRec" : "RootNonRec"},
+                 {"graph",
+                  {{"nodes", Json::array({{{"id", "fw1"},
+                                           {"type", "nodetool.triggers.FileWatchTrigger"},
+                                           {"data",
+                                            {{"path", watchDir.string()},
+                                             {"recursive", recursive},
+                                             {"patterns", Json::array({"*.txt"})},
+                                             {"events", Json::array({"created", "modified", "deleted"})}}}}})},
+                   {"edges", Json::array()}}}});
+
+            // Thread-safe: `m` guards recorded events.
+            struct EvLog {
+                std::mutex m;
+                std::vector<std::string> events;
+            };
+            // Shared between test thread and injected jobRunner threads (Rule 1).
+            auto log = std::make_shared<EvLog>();
+
+            sched::SchedulerService::Options opts;
+            opts.client = client;
+            opts.dataDir = f.dir;
+            opts.backgroundSweeps = false;
+            opts.jobRunner = [log](const sched::TriggerJobSpec& spec, const std::atomic<bool>&) {
+                const std::lock_guard lock(log->m);
+                log->events.push_back(spec.triggerEvent.at("payload").value("event", std::string()));
+                return sched::TriggerJobResult{"completed", std::nullopt};
+            };
+
+            auto svc = okValue(sched::SchedulerService::open(std::move(opts)), "open core9");
+            const std::string fwId =
+                syncRpc([&](auto cb) { svc->listByWorkflow("1", wfFw, std::move(cb)); }).result.at("triggers").at(0).at("id");
+            require(!syncRpc([&](auto cb) { svc->startTrigger("1", fwId, std::move(cb)); }).error.has_value(), "start fw");
+            require(svc->runSweepNowForTest(), "baseline sweep");
+            require(svc->waitForIdleForTest(), "baseline idle");
+
+            // Thread affinity: test thread only; restores watchDir permissions on any unwind path.
+            struct ChmodRestore {
+                fs::path p;
+                explicit ChmodRestore(fs::path path) : p(std::move(path)) {}
+                ChmodRestore(const ChmodRestore&) = delete;
+                ChmodRestore& operator=(const ChmodRestore&) = delete;
+                ChmodRestore(ChmodRestore&&) = delete;
+                ChmodRestore& operator=(ChmodRestore&&) = delete;
+                ~ChmodRestore() { (void)::chmod(p.c_str(), 0755); }
+            } restoreGuard{watchDir};
+
+            require(::chmod(watchDir.c_str(), 0000) == 0, "chmod watchDir 0000");
+            require(svc->runSweepNowForTest(), "sweep with unreadable watch root");
+            require(svc->waitForIdleForTest(), "idle after unreadable root");
+            {
+                const std::lock_guard lock(log->m);
+                require(log->events.empty(),
+                        std::string("ASTRA-R4-CORE-9: unreadable watch root (recursive=") +
+                            (recursive ? "true" : "false") + ") must emit 0 false deletions, got " +
+                            std::to_string(log->events.size()));
+            }
+
+            require(::chmod(watchDir.c_str(), 0755) == 0, "restore watchDir 0755");
+            require(svc->runSweepNowForTest(), "sweep after root restored");
+            require(svc->waitForIdleForTest(), "idle after root restored");
+            {
+                const std::lock_guard lock(log->m);
+                require(log->events.empty(),
+                        "ASTRA-R4-CORE-9: restoring watch root permissions emits 0 spurious events");
+            }
+
+            require(svc->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete, "core9 shutdown");
+            close(client);
+            finish(f);
+        }
+    }
+#endif
+
+    // Part 2: ASTRA-R4-CORE-10 (live restart AND catch-up restart revisiting earlier file size at fixed mtime T).
+    for (const bool catchUp : {false, true}) {
+        const Fixture f = makeFixture(catchUp ? "r4-core10-catchup" : "r4-core10-live", 0);
+        const fs::path watchDir = f.dir / "watch";
+        fs::create_directories(watchDir);
+        const fs::path targetFile = watchDir / "sized.txt";
+        {
+            std::ofstream(targetFile, std::ios::binary | std::ios::trunc) << std::string(10, 'a');
+        }
+        std::error_code ec;
+        const auto pinnedTime = fs::last_write_time(targetFile, ec);
+        require(!ec, "read pinned mtime");
+
+        auto client = connect(f.database, "1", {"--idle-timeout-ms", "15000", "--disable-triggers"});
+        const std::string wfFw = createWorkflow(
+            client,
+            {{"name", catchUp ? "CatchUpIds" : "LiveIds"},
+             {"graph",
+              {{"nodes", Json::array({{{"id", "fw1"},
+                                       {"type", "nodetool.triggers.FileWatchTrigger"},
+                                       {"data",
+                                        {{"path", watchDir.string()},
+                                         {"recursive", false},
+                                         {"catch_up", catchUp},
+                                         {"patterns", Json::array({"*.txt"})},
+                                         {"events", Json::array({"modified"})}}}}})},
+               {"edges", Json::array()}}}});
+        const std::string fwId =
+            sqlText(f.database, "SELECT id FROM trigger_registrations WHERE workflow_id = '" + wfFw + "'");
+        sql(f.database, "UPDATE trigger_registrations SET enabled = 1 WHERE id = '" + fwId + "'");
+
+        // Shared across service restarts and injected jobRunner threads (Rule 1).
+        auto modCount = std::make_shared<std::atomic<int>>(0);
+        const auto openSvc = [&]() {
+            sched::SchedulerService::Options opts;
+            opts.client = client;
+            opts.dataDir = f.dir;
+            opts.backgroundSweeps = false;
+            opts.jobRunner = [modCount](const sched::TriggerJobSpec& spec, const std::atomic<bool>&) {
+                if (spec.triggerEvent.at("payload").value("event", std::string()) == "modified") {
+                    modCount->fetch_add(1, std::memory_order_relaxed);
+                }
+                return sched::TriggerJobResult{"completed", std::nullopt};
+            };
+            return okValue(sched::SchedulerService::open(std::move(opts)), "open core10 svc");
+        };
+        const auto writePinned = [&](std::size_t n, char ch) {
+            {
+                std::ofstream out(targetFile, std::ios::binary | std::ios::trunc);
+                out << std::string(n, ch);
+            }
+            std::error_code setEc;
+            fs::last_write_time(targetFile, pinnedTime, setEc);
+            require(!setEc, "restore pinned mtime");
+        };
+
+        if (!catchUp) {
+            // Live restart scenario: 10->20, 20->30, restart service, 30->20 at fixed mtime T!
+            auto svc1 = openSvc();
+            require(svc1->runSweepNowForTest(), "live baseline");
+            require(svc1->waitForIdleForTest(), "live baseline idle");
+            writePinned(20, 'b');
+            require(svc1->runSweepNowForTest(), "live 10->20");
+            require(svc1->waitForIdleForTest(), "live 10->20 idle");
+            writePinned(30, 'c');
+            require(svc1->runSweepNowForTest(), "live 20->30");
+            require(svc1->waitForIdleForTest(), "live 20->30 idle");
+            require(svc1->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete, "live svc1 shutdown");
+
+            auto svc2 = openSvc();
+            require(svc2->runSweepNowForTest(), "live svc2 baseline at 30");
+            require(svc2->waitForIdleForTest(), "live svc2 baseline idle");
+            writePinned(20, 'd');
+            require(svc2->runSweepNowForTest(), "live 30->20 after restart");
+            require(svc2->waitForIdleForTest(), "live 30->20 idle");
+            require(svc2->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete, "live svc2 shutdown");
+            require(modCount->load() == 3,
+                    "ASTRA-R4-CORE-10: live restart revisiting size 20 at fixed mtime must deliver 3rd event, got " +
+                        std::to_string(modCount->load()));
+        } else {
+            // Catch-up restarts scenario: baseline 10 -> offline 20 -> offline 30 -> offline 20 at fixed mtime T!
+            {
+                auto svc0 = openSvc();
+                require(svc0->runSweepNowForTest(), "catchup baseline 10");
+                require(svc0->waitForIdleForTest(), "catchup baseline idle");
+                require(svc0->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete, "catchup svc0 shutdown");
+            }
+            writePinned(20, 'b');
+            {
+                auto svc1 = openSvc();
+                require(svc1->runSweepNowForTest(), "catchup 10->20");
+                require(svc1->waitForIdleForTest(), "catchup 10->20 idle");
+                require(svc1->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete, "catchup svc1 shutdown");
+            }
+            writePinned(30, 'c');
+            {
+                auto svc2 = openSvc();
+                require(svc2->runSweepNowForTest(), "catchup 20->30");
+                require(svc2->waitForIdleForTest(), "catchup 20->30 idle");
+                require(svc2->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete, "catchup svc2 shutdown");
+            }
+            writePinned(20, 'd');
+            {
+                auto svc3 = openSvc();
+                require(svc3->runSweepNowForTest(), "catchup 30->20");
+                require(svc3->waitForIdleForTest(), "catchup 30->20 idle");
+                require(svc3->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete, "catchup svc3 shutdown");
+            }
+            require(modCount->load() == 3,
+                    "ASTRA-R4-CORE-10: catch-up sessions revisiting size 20 at fixed mtime must deliver 3rd event, got " +
+                        std::to_string(modCount->load()));
+        }
+
+        close(client);
+        finish(f);
+    }
+}
+
+// ASTRA-R4-CORE-16: waitForIdleForTest() must reap finished jobs even when the final runner
+// publishes finishedFlag = true AFTER settleCompletedJob() already ran and decremented activeJobCount.
+void astraR4Core16IdleWaitReapsLateFinishedJob() {
+#if !defined(NODETOOL_DAEMON_TEST_HOOKS)
+    std::cout << "SKIP astra-r4-core-16-idle-wait-reaps-late-finished: requires NODETOOL_DAEMON_TEST_HOOKS" << std::endl;
+#else
+    const Fixture f = makeFixture("r4-core16-idle-reap", 0);
+    auto client = connect(f.database, "1", {"--idle-timeout-ms", "15000", "--disable-triggers"});
+    const std::string wfId = createWorkflow(
+        client, {{"name", "LateFinish"},
+                 {"graph", {{"nodes", Json::array({{{"id", "m1"}, {"type", "nodetool.triggers.ManualTrigger"}, {"data", Json::object()}}})},
+                            {"edges", Json::array()}}}});
+    const std::string regId = sqlText(f.database, "SELECT id FROM trigger_registrations WHERE workflow_id = '" + wfId + "'");
+    sql(f.database, "UPDATE trigger_registrations SET enabled = 1 WHERE id = '" + regId + "'");
+
+    // Thread-safe: `m` guards `entered` and `released`.
+    struct PostSettleGate {
+        std::mutex m;
+        std::condition_variable cv;
+        bool entered = false;
+        bool released = false;
+    };
+    // Shared between test thread and onAfterPostSettlementBeforeFinishedForTest callback (Rule 1).
+    auto gate = std::make_shared<PostSettleGate>();
+
+    sched::SchedulerService::Options opts;
+    opts.client = client;
+    opts.dataDir = f.dir;
+    opts.backgroundSweeps = false;
+    opts.jobRunner = [](const sched::TriggerJobSpec&, const std::atomic<bool>&) {
+        return sched::TriggerJobResult{"completed", std::nullopt};
+    };
+    opts.onAfterPostSettlementBeforeFinishedForTest = [gate]() {
+        std::unique_lock lock(gate->m);
+        gate->entered = true;
+        gate->cv.notify_all();
+        (void)gate->cv.wait_for(lock, std::chrono::seconds(5), [&] { return gate->released; });
+    };
+
+    auto svc = okValue(sched::SchedulerService::open(std::move(opts)), "open core16");
+    const auto fired = syncRpc([&](auto cb) { svc->fireTrigger("1", regId, Json::object(), std::nullopt, std::move(cb)); });
+    require(!fired.error.has_value(), "fired core16 job");
+
+    {
+        std::unique_lock lock(gate->m);
+        require(gate->cv.wait_for(lock, std::chrono::seconds(5), [&] { return gate->entered; }),
+                "runner paused after postSettlement and before finishedFlag=true");
+    }
+
+    // Flush the worker via listRunning() so settleCompletedJob() has ALREADY run and missed
+    // reaping the still-unfinished job!
+    (void)syncRpc([&](auto cb) { svc->listRunning("1", std::move(cb)); });
+    require(sqlText(f.database, "SELECT run_count FROM trigger_registrations WHERE id = '" + regId + "'") == "1",
+            "settlement already ran before finishedFlag became true");
+
+    // Now release the runner to set finishedFlag = true, and immediately call waitForIdleForTest.
+    {
+        const std::lock_guard lock(gate->m);
+        gate->released = true;
+    }
+    gate->cv.notify_all();
+
+    require(svc->waitForIdleForTest(milliseconds(1000)),
+            "ASTRA-R4-CORE-16: waitForIdleForTest reaped late-finished job without timing out");
+    require(svc->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete, "core16 shutdown");
+    close(client);
+    finish(f);
+#endif
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -2039,6 +3280,14 @@ int main(int argc, char** argv) try {
         {"astra-r3-core-12-email-trigger-lookup-failure", astraR3Core12EmailTriggerLookupFailure},
         {"astra-r3-core-22-sweep-exception-propagation", astraR3Core22SweepExceptionPropagation},
         {"astra-r3-core-13-14-15-standalone-framing-stdout", astraR3Core13And14And15StandaloneFramingAndStdout},
+        {"astra-r4-core-1-bounded-owner-discovery", astraR4Core1BoundedOwnerDiscoveryAndUnknownStartup},
+        {"astra-r4-core-3-shutdown-launch-fence-boundary", astraR4Core3ShutdownLaunchFenceBoundary},
+        {"astra-r4-core-4-completed-subprocess-shutdown", astraR4Core4CompletedSubprocessNotCancelledOnShutdown},
+        {"astra-r4-core-5-12-control-output-and-nonblocking", astraR4Core5And12ControlOutputFailureAndNonblocking},
+        {"astra-r4-core-6-reentrant-supervisor-shutdown", astraR4Core6ReentrantSupervisorShutdown},
+        {"astra-r4-core-7-8-oversized-input-and-empty-keys", astraR4Core7And8OversizedInputAndEmptyKeyPages},
+        {"astra-r4-core-9-10-file-watch-root-and-restart-ids", astraR4Core9And10FileWatchRootDenyAndRestartIds},
+        {"astra-r4-core-16-idle-wait-reaps-late-finished", astraR4Core16IdleWaitReapsLateFinishedJob},
     });
 } catch (...) {
     return EXIT_FAILURE;

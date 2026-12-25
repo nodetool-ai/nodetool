@@ -553,11 +553,138 @@ def test_batched_commit_preserves_private_reply_order(binary):
         print("PASS: batched commit deterministically batches A/B/C and preserves private conflict reply order")
 
 
+def test_production_binary_ignores_test_hooks(binary):
+    """ASTRA-R4-CORE-15: production timeline-document-service must ignore test gate and log env vars."""
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        seed, state = tmp_path / "prod-hooks.json", tmp_path / "checkpoint.json"
+        gate_file = tmp_path / "checkpoint.gate"
+        entered_file = tmp_path / "checkpoint.entered"
+        batch_log = tmp_path / "batch.log"
+        seed.write_text(json.dumps(fixture()), encoding="utf-8")
+        gate_file.write_text("hold\n", encoding="utf-8")
+
+        env = os.environ.copy()
+        env["NODETOOL_DOCSERVICE_TEST_CHECKPOINT_GATE"] = str(gate_file)
+        env["NODETOOL_DOCSERVICE_TEST_CHECKPOINT_ENTERED"] = str(entered_file)
+        env["NODETOOL_DOCSERVICE_TEST_BATCH_LOG"] = str(batch_log)
+
+        t0 = time.monotonic()
+        with start(binary, seed, state, env=env) as endpoint, ExitStack() as stack:
+            client = Client(stack, endpoint)
+            client.send(
+                op="split_clip",
+                clipId="c",
+                atMs=2000,
+                expectedRevision=0,
+                mutationId="prod-cut",
+            )
+            update = client.update()
+            assert update["revision"] == 1
+        elapsed = time.monotonic() - t0
+        assert elapsed < 3.0, f"production binary appeared to wait on test gate ({elapsed:.2f}s)"
+        assert not entered_file.exists(), "production binary created test entered marker"
+        assert not batch_log.exists(), "production binary created test batch log"
+
+
+def test_gate_deadline_and_resource_validation(test_binary):
+    """ASTRA-R4-CORE-15: test binary bounds stuck gates and refuses truncation or symlink following."""
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        seed = tmp_path / "gate-bounds.json"
+        seed.write_text(json.dumps(fixture()), encoding="utf-8")
+
+        # 1. Stuck gate is bounded by internal deadline and commits cleanly without hanging.
+        state_timeout = tmp_path / "checkpoint-timeout.json"
+        gate_file = tmp_path / "stuck.gate"
+        entered_file = tmp_path / "stuck.entered"
+        gate_file.write_text("hold\n", encoding="utf-8")
+        env = os.environ.copy()
+        env["NODETOOL_DOCSERVICE_TEST_CHECKPOINT_GATE"] = str(gate_file)
+        env["NODETOOL_DOCSERVICE_TEST_CHECKPOINT_ENTERED"] = str(entered_file)
+        env["NODETOOL_DOCSERVICE_TEST_CHECKPOINT_GATE_TIMEOUT_MS"] = "200"
+        with start(test_binary, seed, state_timeout, env=env) as endpoint, ExitStack() as stack:
+            client = Client(stack, endpoint)
+            t0 = time.monotonic()
+            client.send(
+                op="split_clip",
+                clipId="c",
+                atMs=2000,
+                expectedRevision=0,
+                mutationId="timeout-cut",
+            )
+            update = client.update()
+            elapsed = time.monotonic() - t0
+            assert update["revision"] == 1
+            assert entered_file.exists(), "test binary did not create entered marker for new path"
+            assert 0.15 <= elapsed < 3.0, f"unexpected gate deadline elapsed time: {elapsed:.2f}s"
+
+        # 2. Existing entered-marker file is never truncated, and symlink batch log / gate are rejected.
+        state_safe = tmp_path / "checkpoint-safe.json"
+        existing_entered = tmp_path / "existing.entered"
+        existing_entered.write_text("keep-me\n", encoding="utf-8")
+        env2 = os.environ.copy()
+        env2["NODETOOL_DOCSERVICE_TEST_CHECKPOINT_GATE"] = str(gate_file)
+        env2["NODETOOL_DOCSERVICE_TEST_CHECKPOINT_ENTERED"] = str(existing_entered)
+        env2["NODETOOL_DOCSERVICE_TEST_CHECKPOINT_GATE_TIMEOUT_MS"] = "100"
+        log_target = tmp_path / "log-target.txt"
+        log_target.write_text("untouched\n", encoding="utf-8")
+        if os.name == "posix":
+            symlink_log = tmp_path / "symlink.log"
+            symlink_log.symlink_to(log_target)
+            env2["NODETOOL_DOCSERVICE_TEST_BATCH_LOG"] = str(symlink_log)
+        with start(test_binary, seed, state_safe, env=env2) as endpoint, ExitStack() as stack:
+            client = Client(stack, endpoint)
+            client.send(
+                op="split_clip",
+                clipId="c",
+                atMs=2000,
+                expectedRevision=0,
+                mutationId="safe-cut",
+            )
+            assert client.update()["revision"] == 1
+        assert existing_entered.read_text(encoding="utf-8") == "keep-me\n", (
+            "test entered marker truncated or modified an existing file"
+        )
+        if os.name == "posix":
+            assert log_target.read_text(encoding="utf-8") == "untouched\n", (
+                "test batch log followed a symlink"
+            )
+
+            # 3. Symlink gate file is ignored without waiting or creating the entered marker.
+            state_symgate = tmp_path / "checkpoint-symgate.json"
+            sym_gate = tmp_path / "symlink.gate"
+            sym_gate.symlink_to(gate_file)
+            sym_entered = tmp_path / "symgate.entered"
+            env3 = os.environ.copy()
+            env3["NODETOOL_DOCSERVICE_TEST_CHECKPOINT_GATE"] = str(sym_gate)
+            env3["NODETOOL_DOCSERVICE_TEST_CHECKPOINT_ENTERED"] = str(sym_entered)
+            env3["NODETOOL_DOCSERVICE_TEST_CHECKPOINT_GATE_TIMEOUT_MS"] = "5000"
+            t0 = time.monotonic()
+            with start(test_binary, seed, state_symgate, env=env3) as endpoint, ExitStack() as stack:
+                client = Client(stack, endpoint)
+                client.send(
+                    op="split_clip",
+                    clipId="c",
+                    atMs=2000,
+                    expectedRevision=0,
+                    mutationId="symgate-cut",
+                )
+                assert client.update()["revision"] == 1
+            elapsed = time.monotonic() - t0
+            assert elapsed < 2.0, f"symlink gate caused unexpected wait: {elapsed:.2f}s"
+            assert not sym_entered.exists(), "symlink gate unexpectedly created entered marker"
+
+
 if __name__ == "__main__":
-    test(sys.argv[1])
-    test_recording(sys.argv[1])
-    test_wrapped_documents(sys.argv[1])
-    test_compact_delta_checkpoint_and_undo_fidelity(sys.argv[1])
-    test_legacy_v1_checkpoint_recovery(sys.argv[1])
-    test_sigterm_clean_cleanup(sys.argv[1])
-    test_batched_commit_preserves_private_reply_order(sys.argv[1])
+    prod_binary = sys.argv[1]
+    test_binary = sys.argv[2] if len(sys.argv) > 2 else sys.argv[1]
+    test(prod_binary)
+    test_recording(prod_binary)
+    test_wrapped_documents(prod_binary)
+    test_compact_delta_checkpoint_and_undo_fidelity(prod_binary)
+    test_legacy_v1_checkpoint_recovery(prod_binary)
+    test_sigterm_clean_cleanup(prod_binary)
+    test_production_binary_ignores_test_hooks(prod_binary)
+    test_batched_commit_preserves_private_reply_order(test_binary)
+    test_gate_deadline_and_resource_validation(test_binary)

@@ -6,15 +6,18 @@
 //
 //   gr_sqlite_tests [sqlite-wrapper-test.js]
 #include "host/capabilities.h"
+#include "host/sqlite.h"
 #include "js/engine.h"
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <mutex>
 #include <string>
 #include <sys/wait.h>
 #include <thread>
@@ -63,7 +66,9 @@ struct TempDir {
 // An engine with __host.sqlite installed the way the kernel installs it.
 struct Guest {
   std::unique_ptr<js::Engine> e = js::createQuickJsEngine();
-  explicit Guest(const gr::HostOptions& options) {
+  explicit Guest(const gr::HostOptions& options,
+                 std::function<void(int)> busyWaitHook = {}) {
+    if (busyWaitHook) gr::host::setSqliteBusyWaitHook(*e, std::move(busyWaitHook));
     js::Value host = e->object();
     for (const auto& capability : gr::host::capabilities()) {
       js::Value object = e->object();
@@ -623,46 +628,69 @@ void busyTimeoutBeforeWalWaitsOutReader() {
   reader.join();
 }
 
-// ASTRA-R3-GR-12: a registered module connection opened with a 30s timeout uses
-// the interruptible busyWait handler (not PRAGMA busy_timeout), so interruptAll()
-// cancels an outstanding WAL transition promptly instead of waiting 30 seconds.
-void registeredConnectionWalCancelInterruptsPromptly() {
+// Helper verifying that a registered connection waiting inside `busyWait`
+// under a held reader lock is interrupted promptly by `interruptAll()`.
+// Synchronizes strictly on confirmed entry into the registered busy handler
+// (zero timing sleeps) and asserts reader setup via Guest::run()'s "" success
+// convention (ASTRA-R4-GR-12).
+void runRegisteredContentionCancelTest(const std::string& dbName,
+                                       const std::string& setupBundleSource,
+                                       const std::string& waitScript) {
   TempDir root;
   gr::HostOptions seedOpts;
   seedOpts.sqliteDirectory = root.path.string();
   {
     Guest seed(seedOpts);
-    CHECK(pass(seed.run(R"JS(
-      const db = S.open("wal_cancel.db", false, false, 0);
-      S.exec(db, "PRAGMA journal_mode = DELETE; CREATE TABLE p (x INT); INSERT INTO p VALUES (1);");
-      S.close(db);
-    )JS")));
+    CHECK(pass(seed.run("const db = S.open(\"" + dbName +
+                        "\", false, false, 0);"
+                        "S.exec(db, \"PRAGMA journal_mode = DELETE; CREATE TABLE p (x INT); INSERT INTO p VALUES (1);\");"
+                        "S.close(db);")));
   }
 
-  // Stack-owned release/acquire flags shared between the test thread and the
-  // reader thread; `reader` is joined before function exit (ASTRA-R3-GR-20).
-  std::atomic<bool> lockHeld{false};
-  std::atomic<bool> releaseLock{false};
+  // Stack-owned synchronization shared between test thread and reader thread;
+  // `reader` is joined on every return path before these leave scope.
+  std::mutex readerMu;
+  std::condition_variable readerCv;
+  bool readerReady = false;
+  bool releaseReader = false;
+  std::string readerSetupError;
   std::thread reader([&] {
     Guest r(seedOpts);
-    const std::string res = r.run(R"JS(
-      const db = S.open("wal_cancel.db", false, true, 0);
-      S.exec(db, "BEGIN DEFERRED");
-      const q = S.prepare(db, "SELECT x FROM p", false);
-      S.query(q.id, [], "", false, 0);
-      S.finalize(q.id);
-      globalThis.__db = db;
-    )JS");
-    if (res != "ok") std::fprintf(stderr, "wal cancel reader setup failed: %s\n", res.c_str());
-    lockHeld.store(true, std::memory_order_release);
-    while (!releaseLock.load(std::memory_order_acquire)) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    const std::string res = r.run("const db = S.open(\"" + dbName +
+                                  "\", false, true, 0);"
+                                  "S.exec(db, \"BEGIN DEFERRED\");"
+                                  "const q = S.prepare(db, \"SELECT x FROM p\", false);"
+                                  "S.query(q.id, [], \"\", false, 0);"
+                                  "S.finalize(q.id);"
+                                  "globalThis.__db = db;");
+    {
+      std::lock_guard lock(readerMu);
+      readerSetupError = res;
+      readerReady = true;
     }
-    (void)r.run("S.exec(globalThis.__db, 'ROLLBACK'); S.close(globalThis.__db);");
+    readerCv.notify_all();
+    {
+      std::unique_lock lock(readerMu);
+      readerCv.wait(lock, [&] { return releaseReader; });
+    }
+    if (res.empty()) {
+      (void)r.run("S.exec(globalThis.__db, 'ROLLBACK'); S.close(globalThis.__db);");
+    }
   });
 
-  while (!lockHeld.load(std::memory_order_acquire)) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  {
+    std::unique_lock lock(readerMu);
+    readerCv.wait(lock, [&] { return readerReady; });
+  }
+  CHECK(pass(readerSetupError));
+  if (!readerSetupError.empty()) {
+    {
+      std::lock_guard lock(readerMu);
+      releaseReader = true;
+    }
+    readerCv.notify_all();
+    reader.join();
+    return;
   }
 
   auto connections = std::make_shared<gr::SqliteConnections>();
@@ -670,35 +698,126 @@ void registeredConnectionWalCancelInterruptsPromptly() {
   modOpts.sqliteDirectory = root.path.string();
   modOpts.sqliteConnections = connections;
 
-  // Canceller thread interrupts the registered connection after ~60ms; joined
-  // before `connections` or `waiting` leaves scope.
-  std::atomic<bool> startCancel{false};
+  // Synchronization shared between guest thread's registered busyWait hook and
+  // the canceller thread; canceller waits for confirmed busy-handler entry
+  // before invoking interruptAll() and is always joined before scope exit.
+  std::mutex cancelMu;
+  std::condition_variable cancelCv;
+  bool enteredBusyWait = false;
+  bool interruptDone = false;
+  bool cancelAborted = false;
+  std::atomic<int> busyHits{0};
+
   std::thread canceller([&] {
-    while (!startCancel.load(std::memory_order_acquire)) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(2));
-    }
-    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    std::unique_lock lock(cancelMu);
+    cancelCv.wait(lock, [&] { return enteredBusyWait || cancelAborted; });
+    if (!enteredBusyWait) return;
+    lock.unlock();
     connections->interruptAll();
+    lock.lock();
+    interruptDone = true;
+    cancelCv.notify_all();
   });
 
   const auto t0 = std::chrono::steady_clock::now();
   {
-    Guest waiting(modOpts);
-    startCancel.store(true, std::memory_order_release);
-    CHECK(pass(waiting.run(R"JS(
-      const db = S.open("wal_cancel.db", false, true, 30000);
-      const err = thrown(() => S.exec(db, "PRAGMA journal_mode = WAL"));
-      expect(err.startsWith("SQLITE_INTERRUPT") || err.startsWith("SQLITE_BUSY"),
-             "WAL transition interrupted promptly: " + err);
-      S.close(db);
-    )JS")));
+    Guest waiting(modOpts, [&](int count) {
+      busyHits.fetch_add(1, std::memory_order_relaxed);
+      if (count == 0) {
+        std::unique_lock lock(cancelMu);
+        enteredBusyWait = true;
+        cancelCv.notify_all();
+        cancelCv.wait(lock, [&] { return interruptDone || cancelAborted; });
+      }
+    });
+    if (!setupBundleSource.empty()) {
+      try {
+        waiting.e->evaluateScript(setupBundleSource, "sqlite-wrapper-test.js");
+      } catch (const js::JsError& err) {
+        std::fprintf(stderr, "  wrapper setup threw: %s\n", err.what());
+        CHECK(false);
+      }
+    }
+    CHECK(pass(waiting.run(waitScript)));
   }
   const auto elapsedMs =
       std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+  {
+    std::lock_guard lock(cancelMu);
+    cancelAborted = true;
+  }
+  cancelCv.notify_all();
   canceller.join();
-  releaseLock.store(true, std::memory_order_release);
+  {
+    std::lock_guard lock(readerMu);
+    releaseReader = true;
+  }
+  readerCv.notify_all();
   reader.join();
+
+  CHECK(enteredBusyWait);
+  CHECK(interruptDone);
+  CHECK(busyHits.load() >= 1);
   CHECK(elapsedMs < 3000);
+}
+
+// ASTRA-R3-GR-12 / ASTRA-R4-GR-12: a registered connection opened with a 30s
+// timeout uses the interruptible busyWait handler (not PRAGMA busy_timeout),
+// so interruptAll() cancels a pending WAL transition promptly once busyWait
+// has entered contention.
+void registeredConnectionWalCancelInterruptsPromptly() {
+  runRegisteredContentionCancelTest(
+      "wal_cancel.db", {},
+      R"JS(
+        const db = S.open("wal_cancel.db", false, true, 30000);
+        const err = thrown(() => S.exec(db, "PRAGMA journal_mode = WAL"));
+        expect(err.startsWith("SQLITE_INTERRUPT") || err.startsWith("SQLITE_BUSY"),
+               "WAL transition interrupted promptly: " + err);
+        S.close(db);
+      )JS");
+}
+
+// ASTRA-R4-GR-12: exercise the guest `node:sqlite` DatabaseSync migration
+// adapter path (used by documents.migrate / SQLiteMigrationAdapter and
+// openModelRepository) under confirmed busy-handler contention for both WAL
+// setup and migration DDL execution.
+void migrationAdapterWalCancelInterruptsPromptly(const std::string& bundle) {
+  std::ifstream in(bundle, std::ios::binary);
+  CHECK(in.good());
+  if (!in.good()) return;
+  std::string source((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  runRegisteredContentionCancelTest(
+      "wal_cancel_adapter.db", source,
+      R"JS(
+        const db = new globalThis.__DatabaseSync("wal_cancel_adapter.db", { timeout: 30000 });
+        let caught = null;
+        try {
+          db.exec("PRAGMA journal_mode = WAL");
+        } catch (err) {
+          caught = err;
+        } finally {
+          db.close();
+        }
+        expect(caught !== null && caught.code === "ERR_SQLITE_ERROR" &&
+               (caught.errstr === "SQLITE_INTERRUPT" || caught.errstr === "SQLITE_BUSY"),
+               "DatabaseSync WAL transition interrupted: " + (caught ? caught.code + ":" + caught.errstr + ":" + caught.message : "none"));
+      )JS");
+  runRegisteredContentionCancelTest(
+      "wal_cancel_migrate_ddl.db", source,
+      R"JS(
+        const db = new globalThis.__DatabaseSync("wal_cancel_migrate_ddl.db", { timeout: 30000 });
+        let caught = null;
+        try {
+          db.exec("CREATE TABLE _nodetool_migrations (version TEXT PRIMARY KEY)");
+        } catch (err) {
+          caught = err;
+        } finally {
+          db.close();
+        }
+        expect(caught !== null && caught.code === "ERR_SQLITE_ERROR" &&
+               (caught.errstr === "SQLITE_INTERRUPT" || caught.errstr === "SQLITE_BUSY"),
+               "DatabaseSync migration DDL interrupted: " + (caught ? caught.code + ":" + caught.errstr + ":" + caught.message : "none"));
+      )JS");
 }
 
 // The better-sqlite3 wrapper (guest/host/sqlite.mjs) and the sqlite-vec
@@ -740,7 +859,11 @@ int main(int argc, char** argv) {
       {"registeredConnectionWalCancelInterruptsPromptly", registeredConnectionWalCancelInterruptsPromptly},
       {"queryResetsStatementOnException", queryResetsStatementOnException},
   };
-  if (argc > 1) tests.emplace_back("wrapper", [bundle = std::string(argv[1])] { wrapper(bundle); });
+  if (argc > 1) {
+    tests.emplace_back("wrapper", [bundle = std::string(argv[1])] { wrapper(bundle); });
+    tests.emplace_back("migrationAdapterWalCancelInterruptsPromptly",
+                       [bundle = std::string(argv[1])] { migrationAdapterWalCancelInterruptsPromptly(bundle); });
+  }
   for (const auto& [name, fn] : tests) {
     int before = failures;
     fn();

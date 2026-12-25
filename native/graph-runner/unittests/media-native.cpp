@@ -47,7 +47,8 @@ int main(int argc, char **argv) {
     auto media = engine->object();
     gr::host::MediaOptions grant;
     grant.enabled = true;
-    grant.encoders = {"libx264", "aac", "libvpx-vp9", "prores_ks"};
+    grant.encoders = {"libx264", "aac", "libvpx-vp9", "prores_ks", "pcm_s16le",
+                      "flac"};
     // Install BOTH installMedia AND installSandboxAvTracks just like production
     // capabilities.cpp so staging-binding collisions cannot slip through
     // (ASTRA-R2-GR-11).

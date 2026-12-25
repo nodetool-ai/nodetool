@@ -57,8 +57,16 @@ struct RelayOptions {
     // (such as a SIGTERM/SIGINT self-pipe). Below 0: unused.
     int stopFd = -1;
     // Maximum idle time allowed while stdout is backpressured before failing.
+    // Values <= 0 are clamped to 1 ms; arbitrarily large values (including
+    // milliseconds::max()) are supported without steady-clock overflow.
+    // Measures gaps between kernel-observable write progress (POSIX: write(2)
+    // accepting bytes once PIPE_BUF is free; Windows: completion of a bounded
+    // WriteFile pipe chunk capped at 64 B and adapting down to 16 B).
     std::chrono::milliseconds stdoutStallTimeout = std::chrono::seconds(10);
     // Maximum idle time allowed while draining stdout after stdin closes.
+    // Same clamping, overflow safety, and minimum observable progress contract
+    // as stdoutStallTimeout (on Windows pipes >= 64 B / eofStdoutStallTimeout;
+    // on POSIX pipes >= PIPE_BUF / eofStdoutStallTimeout).
     std::chrono::milliseconds eofStdoutStallTimeout = std::chrono::milliseconds(250);
 };
 
@@ -70,5 +78,18 @@ struct RelayOptions {
 // hands each line over through a queue and a wake pipe. The input thread is
 // always cancelled and joined before runRelay returns.
 int runRelay(const RelayOptions& options);
+
+#if defined(NODETOOL_MCP_TEST_HOOKS)
+// Test-only observation/synchronization hooks compiled exclusively into
+// test targets (never linked into nodetool-mcp-relay). Value struct;
+// callbacks must be thread-safe (`onInboxUpdated` runs on the stdin reader
+// thread, `beforePopInbox` runs on the relay thread).
+struct RelayTestHooks {
+    std::function<void(std::size_t queuedBytes, std::size_t queuedLines)> onInboxUpdated;
+    std::function<void()> beforePopInbox;
+};
+
+int runRelayForTest(const RelayOptions& options, const RelayTestHooks* hooks);
+#endif
 
 }  // namespace nodetool::mcp

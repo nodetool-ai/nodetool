@@ -177,6 +177,39 @@ private:
 #endif
 };
 
+#if !defined(_WIN32)
+bool setFdFlagsChecked(int fd, int getCmd, int setCmd, int flag) noexcept {
+    if (fd < 0) return false;
+    int flags = -1;
+    do {
+        flags = ::fcntl(fd, getCmd, 0);
+    } while (flags < 0 && errno == EINTR);
+    if (flags < 0) return false;
+    const int desired = static_cast<int>(static_cast<unsigned int>(flags) | static_cast<unsigned int>(flag));
+    if (desired != flags) {
+        int rc = -1;
+        do {
+            rc = ::fcntl(fd, setCmd, desired);
+        } while (rc < 0 && errno == EINTR);
+        if (rc < 0) return false;
+    }
+    int verified = -1;
+    do {
+        verified = ::fcntl(fd, getCmd, 0);
+    } while (verified < 0 && errno == EINTR);
+    return verified >= 0 &&
+           (static_cast<unsigned int>(verified) & static_cast<unsigned int>(flag)) == static_cast<unsigned int>(flag);
+}
+
+bool setNonBlockingChecked(int fd) noexcept {
+    return setFdFlagsChecked(fd, F_GETFL, F_SETFL, O_NONBLOCK);
+}
+
+bool setCloexecChecked(int fd) noexcept {
+    return setFdFlagsChecked(fd, F_GETFD, F_SETFD, FD_CLOEXEC);
+}
+#endif
+
 // Scoped POSIX SIGTERM/SIGINT watcher using pthread_sigmask + sigwait + a self-pipe
 // (SCH-LOCK-2). Zero global mutable state (native Rule 14). Must be constructed on
 // the main thread BEFORE starting any worker threads so all workers inherit the mask.
@@ -192,10 +225,13 @@ public:
         (void)::pthread_sigmask(SIG_BLOCK, &m_mask, nullptr);
 
         if (::pipe(m_wakePipe) == 0) {
-            (void)::fcntl(m_wakePipe[0], F_SETFD, FD_CLOEXEC);
-            (void)::fcntl(m_wakePipe[1], F_SETFD, FD_CLOEXEC);
-            (void)::fcntl(m_wakePipe[0], F_SETFL, O_NONBLOCK);
-            (void)::fcntl(m_wakePipe[1], F_SETFL, O_NONBLOCK);
+            if (!setCloexecChecked(m_wakePipe[0]) || !setCloexecChecked(m_wakePipe[1]) ||
+                !setNonBlockingChecked(m_wakePipe[0]) || !setNonBlockingChecked(m_wakePipe[1])) {
+                ::close(m_wakePipe[0]);
+                ::close(m_wakePipe[1]);
+                m_wakePipe[0] = -1;
+                m_wakePipe[1] = -1;
+            }
         }
 
         // Shared with the sigwait watcher thread so flags stay alive during teardown (Rule 1).
@@ -295,17 +331,22 @@ public:
     explicit ControlWriter(std::function<void()> onBroken = {})
         : m_state(std::make_shared<State>(std::move(onBroken))) {
 #if !defined(_WIN32)
-        const int flags = ::fcntl(STDOUT_FILENO, F_GETFL, 0);
-        if (flags >= 0) {
-            const int nonBlockFlags =
-                static_cast<int>(static_cast<unsigned int>(flags) | static_cast<unsigned int>(O_NONBLOCK));
-            (void)::fcntl(STDOUT_FILENO, F_SETFL, nonBlockFlags);
+        // ASTRA-R4-CORE-12: verify nonblocking stdout and wake-pipe setup before starting
+        // the writer thread so a failed fcntl/pipe never restores a blocking shutdown hang.
+        const bool stdoutOk = setNonBlockingChecked(STDOUT_FILENO);
+        bool wakeOk = false;
+        if (stdoutOk && ::pipe(m_state->wakePipe) == 0) {
+            wakeOk = setCloexecChecked(m_state->wakePipe[0]) && setCloexecChecked(m_state->wakePipe[1]) &&
+                     setNonBlockingChecked(m_state->wakePipe[0]) && setNonBlockingChecked(m_state->wakePipe[1]);
+            if (!wakeOk) {
+                m_state->closeWakeLocked();
+            }
         }
-        if (::pipe(m_state->wakePipe) == 0) {
-            (void)::fcntl(m_state->wakePipe[0], F_SETFD, FD_CLOEXEC);
-            (void)::fcntl(m_state->wakePipe[1], F_SETFD, FD_CLOEXEC);
-            (void)::fcntl(m_state->wakePipe[0], F_SETFL, O_NONBLOCK);
-            (void)::fcntl(m_state->wakePipe[1], F_SETFL, O_NONBLOCK);
+        if (!stdoutOk || !wakeOk) {
+            m_state->broken.store(true, std::memory_order_release);
+            m_state->exited = true;
+            m_state->joined = true;
+            return;
         }
 #endif
         // Shared with the writer thread so `m_thread` never captures raw `this` (Rules 1, 12).
@@ -323,6 +364,12 @@ public:
         if (m_state->broken.load(std::memory_order_acquire)) return false;
         std::string line = msg.dump(-1, ' ', false, Json::error_handler_t::replace);
         line.push_back('\n');
+        return sendSerialized(std::move(line));
+    }
+
+    bool sendSerialized(std::string line) {
+        if (m_state->broken.load(std::memory_order_acquire)) return false;
+        if (line.empty() || line.back() != '\n') line.push_back('\n');
         bool notify = false;
         std::function<void()> cb;
         {
@@ -537,7 +584,12 @@ private:
                     if (pr > 0) {
                         if (wfd >= 0 && nfds > 1 && pollHas(pfds[1].revents, POLLIN)) {
                             std::array<char, 64> drain{};
-                            while (::read(wfd, drain.data(), drain.size()) > 0) {}
+                            for (;;) {
+                                const ssize_t r = ::read(wfd, drain.data(), drain.size());
+                                if (r > 0) continue;
+                                if (r < 0 && errno == EINTR) continue;
+                                break;
+                            }
                         }
                         if (pollHas(pfds[0].revents, static_cast<short>(POLLERR | POLLHUP | POLLNVAL))) {
                             sawBroken = true;
@@ -806,6 +858,23 @@ int main(int argc, char** argv) {
 
     // Shared between main loop and async RPC reply / active-state callbacks (Rule 1).
     auto writer = std::make_shared<ControlWriter>([signals]() { signals->triggerWake(); });
+    if (writer->isBroken()) {
+        std::cerr << "nodetool-scheduler: failed to configure nonblocking control output\n";
+        clientPool->shutdownAll(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+        primaryClient.reset();
+        lock.release();
+        return 1;
+    }
+#if !defined(_WIN32)
+    if (!setNonBlockingChecked(STDIN_FILENO)) {
+        std::cerr << "nodetool-scheduler: failed to configure nonblocking control input\n";
+        writer->cancel();
+        clientPool->shutdownAll(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+        primaryClient.reset();
+        lock.release();
+        return 1;
+    }
+#endif
     // Shared between main loop and async RPC completion callbacks (Rule 1).
     auto inFlightRpcs = std::make_shared<std::atomic<int>>(0);
 
@@ -840,6 +909,7 @@ int main(int argc, char** argv) {
     constexpr std::size_t kMaxReadBufBytes = std::size_t{16} * 1024 * 1024;
     std::optional<Clock::time_point> idleSince;
     bool shutdownRequested = signals->signalReceived() || writer->isBroken();
+    bool stdinFrameOverflow = false;
     bool idleExitSent = false;
     std::string readBuf;
 
@@ -878,7 +948,25 @@ int main(int argc, char** argv) {
                     reply["ok"] = true;
                     reply["result"] = std::move(outcome.result);
                 }
-                (void)writer->send(reply);
+                // ASTRA-R4-CORE-5: if an individual RPC reply exceeds the 16 MiB control protocol
+                // frame limit, return a bounded TooLarge RPC error instead of breaking ControlWriter.
+                std::string serialized = reply.dump(-1, ' ', false, Json::error_handler_t::replace);
+                serialized.push_back('\n');
+                if (serialized.size() > ControlWriter::kMaxOutboundBytes) {
+                    Json tooLargeReply{
+                        {"type", "reply"},
+                        {"id", id},
+                        {"active", outcome.active},
+                        {"ok", false},
+                        {"error", wire::toJson(wire::WireError::make(
+                                      wire::ErrorCode::TooLarge,
+                                      "trigger RPC response exceeds control protocol limit",
+                                      Json{{"limit", ControlWriter::kMaxOutboundBytes}}))},
+                    };
+                    (void)writer->send(tooLargeReply);
+                } else {
+                    (void)writer->sendSerialized(std::move(serialized));
+                }
                 inFlightRpcs->fetch_sub(1, std::memory_order_relaxed);
             });
         }
@@ -894,6 +982,7 @@ int main(int argc, char** argv) {
             if (found == nullptr) {
                 const std::size_t rem = count - pos;
                 if (readBuf.size() > kMaxReadBufBytes || rem > kMaxReadBufBytes - readBuf.size()) {
+                    stdinFrameOverflow = true;
                     shutdownRequested = true;
                     readBuf.clear();
                     return;
@@ -904,6 +993,7 @@ int main(int argc, char** argv) {
             const std::size_t nlIdx = static_cast<std::size_t>(static_cast<const char*>(found) - data);
             const std::size_t segLen = nlIdx - pos;
             if (readBuf.size() > kMaxReadBufBytes || segLen > kMaxReadBufBytes - readBuf.size()) {
+                stdinFrameOverflow = true;
                 shutdownRequested = true;
                 readBuf.clear();
                 return;
@@ -927,10 +1017,6 @@ int main(int argc, char** argv) {
         }
     };
 
-#if !defined(_WIN32)
-    (void)::fcntl(STDIN_FILENO, F_SETFL, O_NONBLOCK);
-#endif
-
     while (!shutdownRequested) {
         if (signals->signalReceived() || writer->isBroken()) {
             shutdownRequested = true;
@@ -946,7 +1032,12 @@ int main(int argc, char** argv) {
         if (pr > 0) {
             if (sigWakeFd >= 0 && nfds > 1 && pollHas(pfds[1].revents, static_cast<short>(POLLIN | POLLHUP | POLLERR))) {
                 char drain[64];
-                while (::read(sigWakeFd, drain, sizeof(drain)) > 0) {}
+                for (;;) {
+                    const ssize_t r = ::read(sigWakeFd, drain, sizeof(drain));
+                    if (r > 0) continue;
+                    if (r < 0 && errno == EINTR) continue;
+                    break;
+                }
                 if (signals->signalReceived() || writer->isBroken()) {
                     shutdownRequested = true;
                     break;
@@ -1031,5 +1122,8 @@ int main(int argc, char** argv) {
     clientPool->shutdownAll(Clock::now() + std::chrono::seconds(2));
     primaryClient.reset();
     lock.release();
-    return 0;
+    // ASTRA-R4-CORE-5: return non-zero on unexpected control output failure or stdin frame
+    // overflow so SchedulerSupervisor preserves restart intent instead of treating exit 0 as clean.
+    const bool controlFailed = writer->isBroken() || stdinFrameOverflow;
+    return controlFailed ? 1 : 0;
 }

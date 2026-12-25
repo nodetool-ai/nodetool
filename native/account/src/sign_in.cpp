@@ -504,25 +504,56 @@ SignInResult SignInFlow::finish(std::chrono::milliseconds timeout, std::stop_tok
   // From this point on the server holds a live session identified by
   // result.tokens.revocationHandle. Discharge that obligation before
   // returning whenever persistence does not complete uncancelled.
-  const auto cleanupUnrecordedSession = [&] {
+  const auto boundedLock = std::min(options_.lockTimeout, kCompensatingLockTimeout);
+  const auto cleanupUnrecordedSession = [&]() -> bool {
     EndSessionStatus endStatus = EndSessionStatus::Offline;
     if (!cleanupStop.stop_requested()) {
       endStatus = endpoint_.endSessionUntilStopped(result.tokens.revocationHandle, cleanupStop);
     }
-    if (endStatus == EndSessionStatus::Offline) {
-      const auto boundedLock = std::min(options_.lockTimeout, kCompensatingLockTimeout);
-      (void)recordPendingRevocationHandle(store_, options_, result.tokens, boundedLock);
+    if (endStatus != EndSessionStatus::Offline) {
+      return true;
     }
+    return recordPendingRevocationHandle(store_, options_, result.tokens, boundedLock);
   };
 
   if (stop_.stop_requested()) {
-    cleanupUnrecordedSession();
+    if (!cleanupUnrecordedSession()) {
+      out.status = SignInStatus::Failed;
+      out.message = "The cancelled sign-in could not be ended on the server or saved for retry.";
+      return out;
+    }
     out.status = SignInStatus::TimedOut;
     return out;
   }
 
-  if (!recordSignIn(store_, options_, result.tokens, stop_.get_token())) {
-    cleanupUnrecordedSession();
+  const RecordSignInResult recorded = recordSignInDetailed(store_, options_, result.tokens, stop_.get_token());
+  if (recorded.status == RecordSignInStatus::NotRecorded) {
+    const bool cleaned = cleanupUnrecordedSession();
+    if (stop_.stop_requested()) {
+      if (!cleaned) {
+        out.status = SignInStatus::Failed;
+        out.message = "The cancelled sign-in could not be ended on the server or saved for retry.";
+        return out;
+      }
+      out.status = SignInStatus::TimedOut;
+      return out;
+    }
+    out.message = cleaned ? "The sign-in could not be stored on this computer."
+                          : "The sign-in could not be stored on this computer, and its server session could not be "
+                            "ended or saved for retry.";
+    return out;
+  }
+
+  if (recorded.status == RecordSignInStatus::GenerationWriteFailedRolledBack) {
+    // Secret-store rollback already cleared the failed sign-in under
+    // `account.lock` and preserved its revocation handle for cleanup.
+    if (!cleanupStop.stop_requested() && recorded.persisted) {
+      AccountSessionOptions endOpts = options_;
+      endOpts.userId = result.tokens.userId;
+      endOpts.lockTimeout = boundedLock;
+      AccountSession cleanupSession(store_, endpoint_, std::move(endOpts));
+      (void)cleanupSession.endPendingSessions(cleanupStop);
+    }
     if (stop_.stop_requested()) {
       out.status = SignInStatus::TimedOut;
       return out;
@@ -531,19 +562,32 @@ SignInResult SignInFlow::finish(std::chrono::milliseconds timeout, std::stop_tok
     return out;
   }
 
+  if (recorded.status == RecordSignInStatus::GenerationWriteFailedUnrolled) {
+    const CompensationOutcome comp =
+        recorded.persisted
+            ? compensateSignIn(store_, endpoint_, options_, *recorded.persisted, boundedLock, cleanupStop)
+            : CompensationOutcome::Failed;
+    out.status = SignInStatus::Failed;
+    out.message = comp == CompensationOutcome::Completed
+                      ? "The sign-in could not be stored on this computer."
+                      : "The sign-in could not be stored on this computer, and its partial record could not be "
+                        "rolled back cleanly.";
+    return out;
+  }
+
   if (stop_.stop_requested()) {
     // Cancellation arrived after the record and generation were written (for
-    // example during accounts.json upsert). Perform compensating local
-    // sign-out with an independent bounded lock timeout so the cancelled
-    // sign-in is never left persisted as signed in, while keeping the
-    // revocation handle pending for retry if offline or shutting down.
-    AccountSessionOptions compensateOptions = options_;
-    compensateOptions.userId = result.tokens.userId;
-    compensateOptions.lockTimeout = std::min(options_.lockTimeout, kCompensatingLockTimeout);
-    AccountSession compensating(store_, endpoint_, std::move(compensateOptions));
-    (void)compensating.signOutLocally();
-    if (!cleanupStop.stop_requested()) {
-      (void)compensating.endPendingSessions(cleanupStop);
+    // example during accounts.json upsert). Perform identity-checked
+    // compensating sign-out under `account.lock` so a newer session is never
+    // signed out and this attempt's revocation handle is ended or preserved.
+    const CompensationOutcome comp =
+        recorded.persisted
+            ? compensateSignIn(store_, endpoint_, options_, *recorded.persisted, boundedLock, cleanupStop)
+            : CompensationOutcome::Failed;
+    if (comp != CompensationOutcome::Completed) {
+      out.status = SignInStatus::Failed;
+      out.message = "The cancelled sign-in could not be cleared on this computer.";
+      return out;
     }
     out.status = SignInStatus::TimedOut;
     return out;
@@ -552,6 +596,7 @@ SignInResult SignInFlow::finish(std::chrono::milliseconds timeout, std::stop_tok
   out.status = SignInStatus::SignedIn;
   out.userId = result.tokens.userId;
   out.displayName = result.tokens.displayName;
+  out.persisted = recorded.persisted;
   return out;
 }
 

@@ -84,11 +84,34 @@ constexpr const char* kSelectRegistrationColsWithoutCursor =
     "last_error, disabled_reason, consecutive_failures, run_count, expires_at, max_runs, "
     "supervise, created_at, updated_at";
 
+constexpr const char* kSelectRunningRegistrationCols =
+    "id, user_id, workflow_id, node_id, kind, NULL, enabled, NULL, last_fired_at, "
+    "last_error, disabled_reason, consecutive_failures, run_count, expires_at, max_runs, "
+    "supervise, created_at, updated_at";
+
+Json registrationColumnsWithoutCursor() {
+    return Json::array({"id", "user_id", "workflow_id", "node_id", "kind", "config_json", "enabled",
+                        "last_fired_at", "last_error", "disabled_reason", "consecutive_failures",
+                        "run_count", "expires_at", "max_runs", "supervise", "created_at", "updated_at"});
+}
+
+Json settlementRegistrationColumns() {
+    return Json::array({"id", "user_id", "workflow_id", "node_id", "kind", "enabled",
+                        "last_fired_at", "last_error", "disabled_reason", "consecutive_failures",
+                        "run_count", "expires_at", "max_runs", "supervise", "created_at", "updated_at"});
+}
+
 bool isTooLargeError(const Error& err) noexcept {
     if (err.code != Errc::Invalid) return false;
     return err.message.find("payload limit") != std::string::npos ||
            err.message.find("frame limit") != std::string::npos ||
            err.subject.find("\"limit\"") != std::string::npos;
+}
+
+bool isTooLargeWireError(const WireError& err) noexcept {
+    return err.code == ErrorCode::TooLarge ||
+           err.message.find("payload limit") != std::string::npos ||
+           err.message.find("frame limit") != std::string::npos;
 }
 
 TriggerRegistrationRow sqlRowToRegistration(const Json& arr) {
@@ -126,6 +149,22 @@ TriggerInputRow sqlRowToInput(const Json& arr) {
     out.cursor = colOptStr(arr, 7);
     out.createdAt = colStr(arr, 8);
     out.updatedAt = colStr(arr, 9);
+    return out;
+}
+
+TriggerInputRow sqlRowToInputMetadataOnly(const Json& arr) {
+    TriggerInputRow out;
+    out.id = colStr(arr, 0);
+    out.inputId = colStr(arr, 1);
+    out.runId = colStr(arr, 2);
+    out.nodeId = colStr(arr, 3);
+    out.payload = Json::object();
+    out.payloadTooLarge = true;
+    out.processed = colInt(arr, 4) != 0;
+    out.processedAt = colOptStr(arr, 5);
+    out.cursor = colOptStr(arr, 6);
+    out.createdAt = colStr(arr, 7);
+    out.updatedAt = colStr(arr, 8);
     return out;
 }
 
@@ -328,7 +367,11 @@ std::optional<std::string> findNodeTypeInGraph(const std::string& graphJson, con
         const auto typeIt = node.find("type");
         if (idIt != node.end() && idIt->is_string() && idIt->get<std::string>() == nodeId &&
             typeIt != node.end() && typeIt->is_string()) {
-            return typeIt->get<std::string>();
+            // ASTRA-R4-CORE-11: treat empty node types as unresolved so malformed graphs are
+            // never cached as ordinary schedules.
+            const std::string& nodeType = typeIt->get_ref<const std::string&>();
+            if (nodeType.empty()) return std::nullopt;
+            return nodeType;
         }
     }
     return std::nullopt;
@@ -515,12 +558,27 @@ Result<Reply> SchedulerStore::rowsWrite(const Json& body) {
 }
 
 TriggerRegistrationRow SchedulerStore::requireOwnedRegistration(const std::string& userId, const std::string& id) {
-    if (!isShortId(id)) {
-        const Json row = rowsGet("trigger_registration", id);
-        if (row.is_object() && strField(row, "user_id") == userId) {
-            return jsonToRegistration(row);
+    const auto loadOwnedById = [&](const std::string& fullId) -> TriggerRegistrationRow {
+        try {
+            const Json row = rowsGet("trigger_registration", fullId);
+            if (row.is_object() && strField(row, "user_id") == userId) {
+                return jsonToRegistration(row);
+            }
+        } catch (const Refusal& refusal) {
+            if (!isTooLargeWireError(refusal.error)) throw;
+            const Json row = rowsGet("trigger_registration", fullId, registrationColumnsWithoutCursor());
+            if (row.is_object() && strField(row, "user_id") == userId) {
+                TriggerRegistrationRow parsed = jsonToRegistration(row);
+                parsed.cursor = std::nullopt;
+                parsed.cursorUnavailable = true;
+                return parsed;
+            }
         }
         throw Refusal(WireError::make(ErrorCode::NotFound, "Trigger registration not found"));
+    };
+
+    if (!isShortId(id)) {
+        return loadOwnedById(id);
     }
 
     // SCH-PERF-5: indexed prefix range lookup via SQL instead of full-table scan.
@@ -534,23 +592,20 @@ TriggerRegistrationRow SchedulerStore::requireOwnedRegistration(const std::strin
         }
         if (matches.empty()) throw Refusal(WireError::make(ErrorCode::NotFound, "Trigger registration not found"));
         if (matches.size() > 1) throw Refusal(WireError::make(ErrorCode::Validation, "Ambiguous trigger registration id prefix"));
-        const Json fullRow = rowsGet("trigger_registration", matches.front());
-        if (fullRow.is_object() && strField(fullRow, "user_id") == userId) {
-            return jsonToRegistration(fullRow);
-        }
-        throw Refusal(WireError::make(ErrorCode::NotFound, "Trigger registration not found"));
+        return loadOwnedById(matches.front());
     }
 
-    const auto all = rowsListAll("trigger_registration", Json::array(), Json::array({{{"column", "created_at"}, {"direction", "asc"}}}));
-    std::vector<TriggerRegistrationRow> matches;
+    const auto all = rowsListAll("trigger_registration", Json::array(), Json::array({{{"column", "created_at"}, {"direction", "asc"}}}),
+                                 Json::array({"id", "user_id"}));
+    std::vector<std::string> matches;
     for (const auto& row : all) {
         if (strField(row, "user_id") == userId && strField(row, "id").starts_with(id)) {
-            matches.push_back(jsonToRegistration(row));
+            matches.push_back(strField(row, "id"));
         }
     }
     if (matches.empty()) throw Refusal(WireError::make(ErrorCode::NotFound, "Trigger registration not found"));
     if (matches.size() > 1) throw Refusal(WireError::make(ErrorCode::Validation, "Ambiguous trigger registration id prefix"));
-    return matches.front();
+    return loadOwnedById(matches.front());
 }
 
 bool SchedulerStore::appendRunEvent(const std::string& runId, const std::string& eventType, const Json& payload,
@@ -633,9 +688,10 @@ Json SchedulerStore::listByWorkflow(const std::string& userId, const std::string
 }
 
 Json SchedulerStore::listRunning(const std::string& userId) {
-    // SCH-PERF-5: filter server-side via SQL instead of scanning all trigger_registrations rows.
+    // SCH-PERF-5 & ASTRA-R4-CORE-2: filter server-side via SQL and omit cursor/config_json
+    // so oversized cursors never prevent listing running triggers.
     if (const auto rows = sqlQueryRows(
-            std::string("SELECT ") + kSelectRegistrationCols +
+            std::string("SELECT ") + kSelectRunningRegistrationCols +
                 " FROM trigger_registrations WHERE user_id = ? AND (enabled = 1 OR disabled_reason IS NOT NULL) "
                 "ORDER BY created_at ASC, id ASC",
             Json::array({userId}))) {
@@ -649,7 +705,8 @@ Json SchedulerStore::listRunning(const std::string& userId) {
     const auto rows = rowsListAll(
         "trigger_registration",
         Json::array({{{"column", "user_id"}, {"op", "="}, {"value", userId}}}),
-        Json::array({{{"column", "created_at"}, {"direction", "asc"}}}));
+        Json::array({{{"column", "created_at"}, {"direction", "asc"}}}),
+        settlementRegistrationColumns());
     Json arr = Json::array();
     for (const auto& row : rows) {
         const TriggerRegistrationRow reg = jsonToRegistration(row);
@@ -701,6 +758,7 @@ Json SchedulerStore::startTrigger(const std::string& userId, const std::string& 
                 {"id", reg.id},
                 {"expect", {{"updated_at", reg.updatedAt}}},
                 {"set", std::move(set)},
+                {"columns", Json::array({"id", "updated_at"})},
             }})},
             {"events", std::move(events)},
         };
@@ -732,6 +790,7 @@ Json SchedulerStore::stopTrigger(const std::string& userId, const std::string& i
                 {"id", reg.id},
                 {"expect", {{"updated_at", reg.updatedAt}}},
                 {"set", {{"enabled", 0}, {"disabled_reason", nullptr}}},
+                {"columns", Json::array({"id", "updated_at"})},
             }})},
             {"events", Json::array({{
                 {"kind", "workflow"},
@@ -853,6 +912,7 @@ CancelJobResult SchedulerStore::cancelJob(const std::string& userId, const std::
                 {"id", jobId},
                 {"expect", {{"updated_at", strField(current, "updated_at")}}},
                 {"set", {{"status", "cancelled"}, {"finished_at", stamp}}},
+                {"columns", Json::array({"id", "updated_at"})},
             }})},
             {"events", Json::array({{
                 {"kind", "job"},
@@ -883,16 +943,65 @@ std::optional<TriggerRegistrationRow> SchedulerStore::getRegistration(const std:
     }
 }
 
+std::optional<TriggerRegistrationRow> SchedulerStore::getRegistrationForSettlement(const std::string& id) {
+    try {
+        const Json row = rowsGet("trigger_registration", id, settlementRegistrationColumns());
+        if (!row.is_object()) return std::nullopt;
+        TriggerRegistrationRow parsed = jsonToRegistration(row);
+        parsed.cursor = std::nullopt;
+        parsed.cursorUnavailable = true;
+        return parsed;
+    } catch (...) {
+        return std::nullopt;
+    }
+}
+
 std::vector<TriggerRegistrationRow> SchedulerStore::listEnabledByKind(const std::string& kind) {
     std::vector<TriggerRegistrationRow> out;
     try {
-        const auto rows = rowsListAll(
-            "trigger_registration",
-            Json::array({{{"column", "kind"}, {"op", "="}, {"value", kind}},
-                         {{"column", "enabled"}, {"op", "="}, {"value", 1}}}),
-            Json::array({{{"column", "created_at"}, {"direction", "asc"}}}));
-        out.reserve(rows.size());
-        for (const auto& row : rows) out.push_back(jsonToRegistration(row));
+        const Json where = Json::array({{{"column", "kind"}, {"op", "="}, {"value", kind}},
+                                        {{"column", "enabled"}, {"op", "="}, {"value", 1}}});
+        const Json order = Json::array({{{"column", "created_at"}, {"direction", "asc"}}});
+        std::optional<std::string> cursor;
+        int maxPageLimit = 500;
+        for (;;) {
+            Json params{{"kind", "trigger_registration"}, {"limit", maxPageLimit}, {"where", where}, {"order", order}};
+            if (cursor) params["cursor"] = *cursor;
+            auto reply = m_client.call("rows.list", std::move(params)).wait();
+            bool omittedCursor = false;
+            if (!reply) {
+                if (isTooLargeError(reply.error())) {
+                    if (maxPageLimit > 1) {
+                        maxPageLimit = std::max(1, maxPageLimit / 2);
+                        continue;
+                    }
+                    Json fallbackParams{{"kind", "trigger_registration"},
+                                        {"limit", 1},
+                                        {"where", where},
+                                        {"order", order},
+                                        {"columns", registrationColumnsWithoutCursor()}};
+                    if (cursor) fallbackParams["cursor"] = *cursor;
+                    reply = m_client.call("rows.list", std::move(fallbackParams)).wait();
+                    if (!reply) return out;
+                    omittedCursor = true;
+                } else {
+                    return {};
+                }
+            }
+            const Json parsed = Json::parse(payloadText(reply.value()), nullptr, false);
+            if (!parsed.is_object() || !parsed.contains("rows") || !parsed["rows"].is_array()) break;
+            for (const auto& row : parsed["rows"]) {
+                TriggerRegistrationRow reg = jsonToRegistration(row);
+                if (omittedCursor) {
+                    reg.cursor = std::nullopt;
+                    reg.cursorUnavailable = true;
+                }
+                out.push_back(std::move(reg));
+            }
+            const auto nextIt = parsed.find("next");
+            if (nextIt == parsed.end() || !nextIt->is_string() || nextIt->get_ref<const std::string&>().empty()) break;
+            cursor = nextIt->get<std::string>();
+        }
     } catch (...) {
         return {};
     }
@@ -902,12 +1011,48 @@ std::vector<TriggerRegistrationRow> SchedulerStore::listEnabledByKind(const std:
 std::vector<TriggerRegistrationRow> SchedulerStore::listAllEnabled() {
     std::vector<TriggerRegistrationRow> out;
     try {
-        const auto rows = rowsListAll(
-            "trigger_registration",
-            Json::array({{{"column", "enabled"}, {"op", "="}, {"value", 1}}}),
-            Json::array({{{"column", "created_at"}, {"direction", "asc"}}}));
-        out.reserve(rows.size());
-        for (const auto& row : rows) out.push_back(jsonToRegistration(row));
+        const Json where = Json::array({{{"column", "enabled"}, {"op", "="}, {"value", 1}}});
+        const Json order = Json::array({{{"column", "created_at"}, {"direction", "asc"}}});
+        std::optional<std::string> cursor;
+        int maxPageLimit = 500;
+        for (;;) {
+            Json params{{"kind", "trigger_registration"}, {"limit", maxPageLimit}, {"where", where}, {"order", order}};
+            if (cursor) params["cursor"] = *cursor;
+            auto reply = m_client.call("rows.list", std::move(params)).wait();
+            bool omittedCursor = false;
+            if (!reply) {
+                if (isTooLargeError(reply.error())) {
+                    if (maxPageLimit > 1) {
+                        maxPageLimit = std::max(1, maxPageLimit / 2);
+                        continue;
+                    }
+                    Json fallbackParams{{"kind", "trigger_registration"},
+                                        {"limit", 1},
+                                        {"where", where},
+                                        {"order", order},
+                                        {"columns", registrationColumnsWithoutCursor()}};
+                    if (cursor) fallbackParams["cursor"] = *cursor;
+                    reply = m_client.call("rows.list", std::move(fallbackParams)).wait();
+                    if (!reply) return out;
+                    omittedCursor = true;
+                } else {
+                    return {};
+                }
+            }
+            const Json parsed = Json::parse(payloadText(reply.value()), nullptr, false);
+            if (!parsed.is_object() || !parsed.contains("rows") || !parsed["rows"].is_array()) break;
+            for (const auto& row : parsed["rows"]) {
+                TriggerRegistrationRow reg = jsonToRegistration(row);
+                if (omittedCursor) {
+                    reg.cursor = std::nullopt;
+                    reg.cursorUnavailable = true;
+                }
+                out.push_back(std::move(reg));
+            }
+            const auto nextIt = parsed.find("next");
+            if (nextIt == parsed.end() || !nextIt->is_string() || nextIt->get_ref<const std::string&>().empty()) break;
+            cursor = nextIt->get<std::string>();
+        }
     } catch (...) {
         return {};
     }
@@ -915,13 +1060,25 @@ std::vector<TriggerRegistrationRow> SchedulerStore::listAllEnabled() {
 }
 
 Result<std::vector<TriggerRegistrationRow>> SchedulerStore::listAllOwnersEnabledSql(const std::optional<std::string>& kindFilter) {
-    // ASTRA-R3-CORE-4: keyset-paginate over (created_at, id) and adapt page size on TooLarge
-    // so oversized registration sets or huge cursors never halt scheduling for other owners.
+    // ASTRA-R3-CORE-4 & ASTRA-R4-CORE-2: keyset-paginate over (created_at, id), adapt page size
+    // on TooLarge, explicitly mark omitted cursors (`cursorUnavailable = true`), and reject
+    // non-advancing pages so oversized registration sets or cursors never halt scheduling.
     std::vector<TriggerRegistrationRow> out;
     bool hasCursor = false;
     std::string lastCreatedAt;
     std::string lastId;
     int pageSize = 256;
+
+    const auto advanceCursor = [&](const std::string& nextCreatedAt, const std::string& nextId) -> bool {
+        if (hasCursor &&
+            (nextCreatedAt < lastCreatedAt || (nextCreatedAt == lastCreatedAt && nextId <= lastId))) {
+            return false;
+        }
+        lastCreatedAt = nextCreatedAt;
+        lastId = nextId;
+        hasCursor = true;
+        return true;
+    };
 
     const auto buildQuery = [&](const char* cols, int limit) -> std::pair<std::string, Json> {
         std::string sql = std::string("SELECT ") + cols + " FROM trigger_registrations WHERE enabled = 1";
@@ -951,15 +1108,18 @@ Result<std::vector<TriggerRegistrationRow>> SchedulerStore::listAllOwnersEnabled
                     continue;
                 }
                 // Even a single row exceeded maxPayloadBytes (e.g. a gigantic persisted cursor).
-                // Try loading that row without its cursor so scheduling still proceeds.
+                // Load that row without its cursor and mark `cursorUnavailable = true` so callers
+                // never misinterpret an omitted cursor as absent while run accounting still works.
                 const auto [noCurSql, noCurParams] = buildQuery(kSelectRegistrationColsWithoutCursor, 1);
                 auto noCurRes = sqlQueryRowsResult(noCurSql, noCurParams);
                 if (noCurRes) {
                     if (noCurRes.value().empty()) break;
                     auto row = sqlRowToRegistration(noCurRes.value()[0]);
-                    lastCreatedAt = row.createdAt;
-                    lastId = row.id;
-                    hasCursor = true;
+                    row.cursor = std::nullopt;
+                    row.cursorUnavailable = true;
+                    if (!advanceCursor(row.createdAt, row.id)) {
+                        return Error{Errc::Internal, "non-advancing keyset pagination cursor for enabled registrations", {}};
+                    }
                     out.push_back(std::move(row));
                     continue;
                 }
@@ -969,9 +1129,9 @@ Result<std::vector<TriggerRegistrationRow>> SchedulerStore::listAllOwnersEnabled
                     auto keyRes = sqlQueryRowsResult(keySql, keyParams);
                     if (!keyRes) return keyRes.error();
                     if (keyRes.value().empty()) break;
-                    lastCreatedAt = colStr(keyRes.value()[0], 0);
-                    lastId = colStr(keyRes.value()[0], 1);
-                    hasCursor = true;
+                    if (!advanceCursor(colStr(keyRes.value()[0], 0), colStr(keyRes.value()[0], 1))) {
+                        return Error{Errc::Internal, "non-advancing keyset pagination cursor for enabled registrations", {}};
+                    }
                     continue;
                 }
                 return noCurRes.error();
@@ -984,9 +1144,9 @@ Result<std::vector<TriggerRegistrationRow>> SchedulerStore::listAllOwnersEnabled
         for (const auto& row : rows) {
             out.push_back(sqlRowToRegistration(row));
         }
-        lastCreatedAt = out.back().createdAt;
-        lastId = out.back().id;
-        hasCursor = true;
+        if (!advanceCursor(out.back().createdAt, out.back().id)) {
+            return Error{Errc::Internal, "non-advancing keyset pagination cursor for enabled registrations", {}};
+        }
         if (static_cast<int>(rows.size()) < pageSize) break;
         if (pageSize < 64) {
             pageSize = std::min(64, pageSize * 2);
@@ -1013,29 +1173,75 @@ Result<bool> SchedulerStore::hasEnabledTriggers() {
     }
 }
 
-Result<std::vector<std::string>> SchedulerStore::listActiveTriggerOwners() {
-    std::vector<std::string> out;
+Result<bool> SchedulerStore::hasAnyOwnerEnabledTriggers() {
+    // ASTRA-R4-CORE-1: bounded O(1) existence probe across all owners (~5 byte response)
+    // so large owner counts can never fail with TooLarge and prevent startup sweeps.
     auto sqlRes = sqlQueryRowsResult(
-        "SELECT DISTINCT user_id FROM trigger_registrations WHERE enabled = 1 ORDER BY user_id ASC");
+        "SELECT 1 FROM trigger_registrations WHERE enabled = 1 LIMIT 1");
     if (sqlRes) {
-        for (const auto& row : sqlRes.value()) {
-            if (row.is_array() && !row.empty() && row[0].is_string()) {
-                const std::string uid = row[0].get<std::string>();
-                if (!uid.empty()) out.push_back(uid);
-            }
-        }
-        return out;
+        return !sqlRes.value().empty();
     }
-    // Only fall back to rows.list when sql.query is explicitly unsupported; propagate
-    // transient/offline/busy errors so SchedulerService preserves hasEnabledTriggers (SCH-LOCK-10).
     if (sqlRes.error().code != Errc::Unsupported) {
         return sqlRes.error();
     }
+    return hasEnabledTriggers();
+}
+
+Result<std::vector<std::string>> SchedulerStore::listActiveTriggerOwners() {
+    // ASTRA-R4-CORE-1 & ASTRA-R4-CORE-8: keyset-paginate distinct non-empty owners and shrink
+    // page size on TooLarge so large owner sets never fail with an unbounded single-query reply.
+    std::vector<std::string> out;
+    bool hasCursor = false;
+    std::string lastUserId;
+    int pageSize = 256;
+    bool sqlUnsupported = false;
+
+    for (;;) {
+        std::string sql =
+            "SELECT DISTINCT user_id FROM trigger_registrations WHERE enabled = 1 AND user_id != ''";
+        Json params = Json::array();
+        if (hasCursor) {
+            sql += " AND user_id > ?";
+            params.push_back(lastUserId);
+        }
+        sql += " ORDER BY user_id ASC LIMIT ?";
+        params.push_back(pageSize);
+
+        auto sqlRes = sqlQueryRowsResult(sql, params);
+        if (!sqlRes) {
+            if (isTooLargeError(sqlRes.error()) && pageSize > 1) {
+                pageSize = std::max(1, pageSize / 2);
+                continue;
+            }
+            if (sqlRes.error().code == Errc::Unsupported && !hasCursor) {
+                sqlUnsupported = true;
+                break;
+            }
+            return sqlRes.error();
+        }
+        const auto& rows = sqlRes.value();
+        if (rows.empty()) return out;
+        const std::string pageLastUserId = colStr(rows.back(), 0);
+        if (hasCursor && pageLastUserId <= lastUserId) {
+            return Error{Errc::Internal, "non-advancing keyset pagination cursor for active trigger owners", {}};
+        }
+        out.reserve(out.size() + rows.size());
+        for (const auto& row : rows) {
+            const std::string uid = colStr(row, 0);
+            if (!uid.empty()) out.push_back(uid);
+        }
+        lastUserId = pageLastUserId;
+        hasCursor = true;
+        if (static_cast<int>(rows.size()) < pageSize) return out;
+    }
+
+    if (!sqlUnsupported) return out;
     try {
         const auto rows = rowsListAll(
             "trigger_registration",
             Json::array({{{"column", "enabled"}, {"op", "="}, {"value", 1}}}),
-            Json::array({{{"column", "created_at"}, {"direction", "asc"}}}));
+            Json::array({{{"column", "created_at"}, {"direction", "asc"}}}),
+            Json::array({"user_id"}));
         for (const auto& row : rows) {
             const std::string uid = strField(row, "user_id");
             if (!uid.empty() && std::find(out.begin(), out.end(), uid) == out.end()) {
@@ -1202,8 +1408,9 @@ std::vector<TriggerInputRow> SchedulerStore::findUnprocessedInputs(const std::st
 }
 
 Result<std::vector<std::pair<std::string, std::string>>> SchedulerStore::listEnabledTriggerKeysWithUnprocessedInputs() {
-    // ASTRA-R3-CORE-3: identify only enabled registrations that actually have unprocessed
-    // inputs so disabled or stopped registrations can never crowd out eligible triggers.
+    // ASTRA-R3-CORE-3 & ASTRA-R4-CORE-8: identify only non-empty keys of enabled registrations
+    // that actually have unprocessed inputs, advancing the keyset cursor from the last raw SQL
+    // row and rejecting non-advancing pages so malformed rows can never cause an infinite loop.
     std::vector<std::pair<std::string, std::string>> out;
     bool hasCursor = false;
     std::string lastRunId;
@@ -1216,7 +1423,7 @@ Result<std::vector<std::pair<std::string, std::string>>> SchedulerStore::listEna
             "FROM trigger_inputs ti "
             "INNER JOIN trigger_registrations tr "
             "  ON tr.workflow_id = ti.run_id AND tr.node_id = ti.node_id "
-            "WHERE ti.processed = 0 AND tr.enabled = 1";
+            "WHERE ti.processed = 0 AND tr.enabled = 1 AND ti.run_id != '' AND ti.node_id != ''";
         Json params = Json::array();
         if (hasCursor) {
             sql += " AND (ti.run_id > ? OR (ti.run_id = ? AND ti.node_id > ?))";
@@ -1237,6 +1444,12 @@ Result<std::vector<std::pair<std::string, std::string>>> SchedulerStore::listEna
         }
         const auto& rows = res.value();
         if (rows.empty()) break;
+        const std::string pageLastRunId = colStr(rows.back(), 0);
+        const std::string pageLastNodeId = colStr(rows.back(), 1);
+        if (hasCursor &&
+            (pageLastRunId < lastRunId || (pageLastRunId == lastRunId && pageLastNodeId <= lastNodeId))) {
+            return Error{Errc::Internal, "non-advancing keyset pagination cursor for unprocessed trigger keys", {}};
+        }
         out.reserve(out.size() + rows.size());
         for (const auto& row : rows) {
             std::string runId = colStr(row, 0);
@@ -1245,9 +1458,8 @@ Result<std::vector<std::pair<std::string, std::string>>> SchedulerStore::listEna
                 out.emplace_back(std::move(runId), std::move(nodeId));
             }
         }
-        if (out.empty()) break;
-        lastRunId = out.back().first;
-        lastNodeId = out.back().second;
+        lastRunId = pageLastRunId;
+        lastNodeId = pageLastNodeId;
         hasCursor = true;
         if (static_cast<int>(rows.size()) < pageSize) break;
     }
@@ -1256,9 +1468,12 @@ Result<std::vector<std::pair<std::string, std::string>>> SchedulerStore::listEna
 
 Result<std::vector<TriggerInputRow>> SchedulerStore::findUnprocessedInputsForKeys(
     const std::vector<std::pair<std::string, std::string>>& keys, int perKeyLimit) {
-    // ASTRA-R3-CORE-3: fetch up to `perKeyLimit` oldest unprocessed inputs per eligible
-    // (run_id, node_id) using ROW_NUMBER() partitioning so one high-volume trigger cannot
-    // monopolize the global query window. Splits chunks or shrinks perKeyLimit on TooLarge.
+    // ASTRA-R3-CORE-3 & ASTRA-R4-CORE-7: fetch up to `perKeyLimit` oldest unprocessed inputs
+    // per eligible (run_id, node_id) using ROW_NUMBER() partitioning. Splits chunks or shrinks
+    // perKeyLimit on TooLarge; when a single oldest input exceeds maxPayloadBytes, uses a
+    // bounded per-key keyset walk returning metadata-only rows (`payloadTooLarge = true`) for
+    // oversized payloads so the scheduler explicitly fails/resolves them while younger valid
+    // inputs for the same trigger still dispatch in the same sweep.
     std::vector<TriggerInputRow> out;
     if (keys.empty()) return out;
     const int basePerKey = std::max(1, perKeyLimit);
@@ -1297,8 +1512,70 @@ Result<std::vector<TriggerInputRow>> SchedulerStore::findUnprocessedInputsForKey
                     curPerKey = std::max(1, curPerKey / 2);
                     continue;
                 }
-                // Even a single input row for this trigger exceeds maxPayloadBytes; skip it so
-                // remaining eligible triggers still dispatch cleanly.
+                // A single row for keys[idx] exceeded maxPayloadBytes: walk this key one row at a
+                // time with a keyset cursor, returning metadata-only rows for oversized payloads
+                // and full rows for younger valid payloads up to basePerKey.
+                bool hasRowCursor = false;
+                std::string lastCreatedAt;
+                std::string lastId;
+                const auto advanceRowCursor = [&](const std::string& nextCreatedAt, const std::string& nextId) -> bool {
+                    if (hasRowCursor &&
+                        (nextCreatedAt < lastCreatedAt || (nextCreatedAt == lastCreatedAt && nextId <= lastId))) {
+                        return false;
+                    }
+                    lastCreatedAt = nextCreatedAt;
+                    lastId = nextId;
+                    hasRowCursor = true;
+                    return true;
+                };
+                const auto buildSingleKeySql = [&](const char* cols) -> std::pair<std::string, Json> {
+                    std::string q = std::string("SELECT ") + cols +
+                                    " FROM trigger_inputs WHERE processed = 0 AND run_id = ? AND node_id = ?";
+                    Json p = Json::array({keys[idx].first, keys[idx].second});
+                    if (hasRowCursor) {
+                        q += " AND (created_at > ? OR (created_at = ? AND id > ?))";
+                        p.push_back(lastCreatedAt);
+                        p.push_back(lastCreatedAt);
+                        p.push_back(lastId);
+                    }
+                    q += " ORDER BY created_at ASC, id ASC LIMIT 1";
+                    return {std::move(q), std::move(p)};
+                };
+
+                for (int fetched = 0; fetched < basePerKey; ++fetched) {
+                    const auto [fullSql, fullParams] = buildSingleKeySql(
+                        "id, input_id, run_id, node_id, payload_json, processed, processed_at, cursor, created_at, updated_at");
+                    auto oneRes = sqlQueryRowsResult(fullSql, fullParams);
+                    if (oneRes) {
+                        if (oneRes.value().empty()) break;
+                        TriggerInputRow row = sqlRowToInput(oneRes.value()[0]);
+                        if (!advanceRowCursor(row.createdAt, row.id)) break;
+                        out.push_back(std::move(row));
+                        continue;
+                    }
+                    if (!isTooLargeError(oneRes.error())) {
+                        return oneRes.error();
+                    }
+                    const auto [metaSql, metaParams] = buildSingleKeySql(
+                        "id, input_id, run_id, node_id, processed, processed_at, cursor, created_at, updated_at");
+                    auto metaRes = sqlQueryRowsResult(metaSql, metaParams);
+                    if (metaRes) {
+                        if (metaRes.value().empty()) break;
+                        TriggerInputRow row = sqlRowToInputMetadataOnly(metaRes.value()[0]);
+                        if (!advanceRowCursor(row.createdAt, row.id)) break;
+                        out.push_back(std::move(row));
+                        continue;
+                    }
+                    if (!isTooLargeError(metaRes.error())) {
+                        return metaRes.error();
+                    }
+                    const auto [keySql, keyParams] = buildSingleKeySql("created_at, id");
+                    auto keyRes = sqlQueryRowsResult(keySql, keyParams);
+                    if (!keyRes) return keyRes.error();
+                    if (keyRes.value().empty()) break;
+                    if (!advanceRowCursor(colStr(keyRes.value()[0], 0), colStr(keyRes.value()[0], 1))) break;
+                }
+
                 ++idx;
                 chunkSize = std::min<std::size_t>(keys.size() - idx, 32U);
                 curPerKey = basePerKey;
@@ -1370,6 +1647,7 @@ bool SchedulerStore::markInputProcessed(const std::string& id, const std::string
                     {"id", id},
                     {"expect", {{"updated_at", strField(row, "updated_at")}}},
                     {"set", {{"processed", 1}, {"processed_at", nowIso}, {"cursor", nullptr}}},
+                    {"columns", Json::array({"id", "updated_at"})},
                 }})},
             });
             if (res) return true;
@@ -1394,6 +1672,7 @@ bool SchedulerStore::claimInputForLaunch(const std::string& id, const std::strin
                     {"id", id},
                     {"expect", {{"updated_at", strField(row, "updated_at")}}},
                     {"set", {{"processed", 1}, {"processed_at", nowIso}, {"cursor", claimCursor}}},
+                    {"columns", Json::array({"id", "updated_at"})},
                 }})},
             });
             if (res) return true;
@@ -1418,6 +1697,7 @@ bool SchedulerStore::releaseInputClaim(const std::string& id, const std::string&
                     {"id", id},
                     {"expect", {{"updated_at", strField(row, "updated_at")}}},
                     {"set", {{"processed", 0}, {"processed_at", nullptr}, {"cursor", nullptr}}},
+                    {"columns", Json::array({"id", "updated_at"})},
                 }})},
             });
             if (res) return true;
@@ -1442,6 +1722,7 @@ bool SchedulerStore::finalizeInputClaim(const std::string& id, const std::string
                     {"id", id},
                     {"expect", {{"updated_at", strField(row, "updated_at")}}},
                     {"set", {{"cursor", nullptr}}},
+                    {"columns", Json::array({"id", "updated_at"})},
                 }})},
             });
             if (res) return true;
@@ -1493,6 +1774,7 @@ bool SchedulerStore::updateRegistrationColumns(const std::string& id, const Json
                     {"id", id},
                     {"expect", {{"updated_at", strField(row, "updated_at")}}},
                     {"set", std::move(set)},
+                    {"columns", Json::array({"id", "updated_at"})},
                 }})},
             };
             if (events.is_array() && !events.empty()) body["events"] = events;
@@ -1604,6 +1886,7 @@ bool SchedulerStore::markJobRunning(const std::string& jobId, const std::string&
                     {"id", jobId},
                     {"expect", {{"updated_at", strField(row, "updated_at")}}},
                     {"set", std::move(set)},
+                    {"columns", Json::array({"id", "updated_at"})},
                 }})},
                 {"events", Json::array({{
                     {"kind", "job"},
@@ -1647,6 +1930,7 @@ bool SchedulerStore::finishJobRow(const std::string& jobId, const std::string& s
                     {"id", jobId},
                     {"expect", {{"updated_at", strField(row, "updated_at")}}},
                     {"set", std::move(set)},
+                    {"columns", Json::array({"id", "updated_at"})},
                 }})},
                 {"events", Json::array({{
                     {"kind", "job"},

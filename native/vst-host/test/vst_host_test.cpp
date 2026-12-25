@@ -1915,34 +1915,57 @@ int main(int argc, char** argv) {
                   "ASTRA-R3-OTH-21: RenderPool unwinds partial worker startup without std::terminate");
         }
 
-        // ASTRA-R3-OTH-21b: RenderPool survives throwing worker tasks (std::bad_alloc, std::exception, unknown).
+        // ASTRA-R3-OTH-21b & ASTRA-R4-OTH-25: RenderPool survives throwing worker tasks
+        // and guarantees worker shutdown/join before destroying synchronization state.
         {
+            // Shared via std::shared_ptr between test thread and queued RenderPool task so a
+            // timed-out wait can never expose destroyed mutex/cv/bool to a delayed worker (Rules 1, 12, 13).
+            struct SurvivorState {
+                std::mutex mu;
+                std::condition_variable cv;
+                bool ran = false;
+            };
+            auto survivor = std::make_shared<SurvivorState>();
             RenderPool pool(2, 16);
-            std::mutex mu;
-            std::condition_variable cv;
-            bool survivorRan = false;
             check(pool.submit([] { throw std::bad_alloc(); }), "ASTRA-R3-OTH-21: submits bad_alloc task");
             check(pool.submit([] { throw std::runtime_error("worker boom"); }), "ASTRA-R3-OTH-21: submits runtime_error task");
             check(pool.submit([] {
                 throw 42;  // NOLINT(bugprone-std-exception-baseclass): intentional non-std::exception throw testing catch(...)
             }), "ASTRA-R3-OTH-21: submits non-std exception task");
-            check(pool.submit([&] {
+            check(pool.submit([survivor] {
                 {
-                    std::lock_guard<std::mutex> lk(mu);
-                    survivorRan = true;
+                    std::lock_guard<std::mutex> lk(survivor->mu);
+                    survivor->ran = true;
                 }
-                cv.notify_all();
+                survivor->cv.notify_all();
             }), "ASTRA-R3-OTH-21: submits survivor task");
+            bool waitedOk = false;
+            bool survivorRan = false;
             {
-                std::unique_lock<std::mutex> lk(mu);
-                (void)cv.wait_for(lk, std::chrono::seconds(2), [&] { return survivorRan; });
+                std::unique_lock<std::mutex> lk(survivor->mu);
+                waitedOk = survivor->cv.wait_for(lk, std::chrono::seconds(2), [&] { return survivor->ran; });
+                survivorRan = survivor->ran;
             }
-            check(survivorRan, "ASTRA-R3-OTH-21: RenderPool stays alive and runs tasks after worker exceptions");
+            // Join all pool workers explicitly before checking/leaving scope (ASTRA-R4-OTH-25).
+            pool.shutdown();
+            check(waitedOk && survivorRan,
+                  "ASTRA-R3-OTH-21/ASTRA-R4-OTH-25: RenderPool stays alive, runs survivor task, and joins cleanly");
         }
 
-        // ASTRA-R3-OTH-22: Worker A observing state S == appliedState_ before locking MUST still
-        // render/process with state S even when Worker B intervenes and applies state T before A locks.
+        // ASTRA-R3-OTH-22 & ASTRA-R4-OTH-25: Worker A observing state S == appliedState_ before
+        // locking MUST still render/process with state S even when Worker B intervenes and applies
+        // state T before A locks. Barriers guard thread identity, check timeouts, and join workers
+        // before destroying any captured state.
         {
+            // Shared via std::shared_ptr between main thread and Instance pre-apply hook so neither
+            // worker A nor the hook can touch destroyed stack state on timeout (Rules 1, 12, 13).
+            struct IsolationBarrier {
+                std::mutex mu;
+                std::condition_variable cv;
+                bool workerAAtHook = false;
+                bool workerBDone = false;
+            };
+
             Instance isoInst;
             auto isoPlugin = std::make_unique<BarrierStateTestPlugin>();
             auto* rawIso = isoPlugin.get();
@@ -1953,21 +1976,19 @@ int main(int argc, char** argv) {
             std::array<unsigned char, 16> rawB{};
             rawB.fill('B');
             const juce::String stateB = juce::Base64::toBase64(rawB.data(), rawB.size());
+            const std::thread::id mainThreadId = std::this_thread::get_id();
 
             // Phase 1: renderWithState barrier race
             {
-                std::mutex barrierMu;
-                std::condition_variable barrierCv;
-                bool workerAAtHook = false;
-                bool workerBDone = false;
-                std::atomic<bool> hookArmed{true};
-
-                isoInst.setPreApplyLockHookForTest([&] {
-                    if (!hookArmed.exchange(false, std::memory_order_acq_rel)) return;
-                    std::unique_lock<std::mutex> lk(barrierMu);
-                    workerAAtHook = true;
-                    barrierCv.notify_all();
-                    barrierCv.wait(lk, [&] { return workerBDone; });
+                auto barrier = std::make_shared<IsolationBarrier>();
+                isoInst.setPreApplyLockHookForTest([barrier, mainThreadId] {
+                    // Prevent the main thread (Worker B) from ever consuming Worker A's barrier (ASTRA-R4-OTH-25).
+                    if (std::this_thread::get_id() == mainThreadId) return;
+                    std::unique_lock<std::mutex> lk(barrier->mu);
+                    if (barrier->workerAAtHook || barrier->workerBDone) return;
+                    barrier->workerAAtHook = true;
+                    barrier->cv.notify_all();
+                    (void)barrier->cv.wait_for(lk, std::chrono::seconds(5), [&] { return barrier->workerBDone; });
                 });
 
                 juce::AudioBuffer<float> outA, outB;
@@ -1977,28 +1998,33 @@ int main(int argc, char** argv) {
                     okA = renderWithState(isoInst, true, stateA, rate, 256, {}, outA, errA);
                 });
 
+                bool reachedHook = false;
                 {
-                    std::unique_lock<std::mutex> lk(barrierMu);
-                    (void)barrierCv.wait_for(lk, std::chrono::seconds(2), [&] { return workerAAtHook; });
+                    std::unique_lock<std::mutex> lk(barrier->mu);
+                    reachedHook = barrier->cv.wait_for(lk, std::chrono::seconds(2), [&] { return barrier->workerAAtHook; });
                 }
-                check(workerAAtHook, "ASTRA-R3-OTH-22: Worker A paused after off-lock decodeStateForApply(A)");
+                check(reachedHook, "ASTRA-R3-OTH-22/R4-OTH-25: Worker A paused after off-lock decodeStateForApply(A)");
 
-                // Worker B intervenes and applies state B, rendering 0.75f.
-                const bool okB = renderWithState(isoInst, true, stateB, rate, 256, {}, outB, errB);
-                {
-                    std::lock_guard<std::mutex> lk(barrierMu);
-                    workerBDone = true;
+                bool okB = false;
+                if (reachedHook) {
+                    // Worker B intervenes and applies state B, rendering 0.75f.
+                    okB = renderWithState(isoInst, true, stateB, rate, 256, {}, outB, errB);
                 }
-                barrierCv.notify_all();
+                // Always release Worker A and join it BEFORE clearing hook or reading/destroying outputs.
+                {
+                    std::lock_guard<std::mutex> lk(barrier->mu);
+                    barrier->workerBDone = true;
+                }
+                barrier->cv.notify_all();
                 workerA.join();
                 isoInst.setPreApplyLockHookForTest({});
 
                 const float sampleA = outA.getNumSamples() > 0 ? outA.getSample(0, 0) : -1.0f;
                 const float sampleB = outB.getNumSamples() > 0 ? outB.getSample(0, 0) : -1.0f;
-                check(okB && std::abs(sampleB - 0.75f) < 1e-5f,
+                check(reachedHook && okB && std::abs(sampleB - 0.75f) < 1e-5f,
                       "ASTRA-R3-OTH-22: Worker B rendered with state B (0.75)",
                       "sampleB=" + juce::String(sampleB));
-                check(okA && std::abs(sampleA - 0.25f) < 1e-5f &&
+                check(reachedHook && okA && std::abs(sampleA - 0.25f) < 1e-5f &&
                           rawIso->stateTag_.load(std::memory_order_acquire) == 'A',
                       "ASTRA-R3-OTH-22: Worker A revalidated and rendered with state A (0.25), not B",
                       "sampleA=" + juce::String(sampleA) + " err=" + errA);
@@ -2006,18 +2032,14 @@ int main(int argc, char** argv) {
 
             // Phase 2: processWithState barrier race (plugin is currently on state A)
             {
-                std::mutex barrierMu;
-                std::condition_variable barrierCv;
-                bool workerAAtHook = false;
-                bool workerBDone = false;
-                std::atomic<bool> hookArmed{true};
-
-                isoInst.setPreApplyLockHookForTest([&] {
-                    if (!hookArmed.exchange(false, std::memory_order_acq_rel)) return;
-                    std::unique_lock<std::mutex> lk(barrierMu);
-                    workerAAtHook = true;
-                    barrierCv.notify_all();
-                    barrierCv.wait(lk, [&] { return workerBDone; });
+                auto barrier = std::make_shared<IsolationBarrier>();
+                isoInst.setPreApplyLockHookForTest([barrier, mainThreadId] {
+                    if (std::this_thread::get_id() == mainThreadId) return;
+                    std::unique_lock<std::mutex> lk(barrier->mu);
+                    if (barrier->workerAAtHook || barrier->workerBDone) return;
+                    barrier->workerAAtHook = true;
+                    barrier->cv.notify_all();
+                    (void)barrier->cv.wait_for(lk, std::chrono::seconds(5), [&] { return barrier->workerBDone; });
                 });
 
                 juce::AudioBuffer<float> inBuf(2, 256);
@@ -2029,22 +2051,28 @@ int main(int argc, char** argv) {
                     okA = processWithState(isoInst, true, stateA, rate, inBuf, outA, errA);
                 });
 
+                bool reachedHook = false;
                 {
-                    std::unique_lock<std::mutex> lk(barrierMu);
-                    (void)barrierCv.wait_for(lk, std::chrono::seconds(2), [&] { return workerAAtHook; });
+                    std::unique_lock<std::mutex> lk(barrier->mu);
+                    reachedHook = barrier->cv.wait_for(lk, std::chrono::seconds(2), [&] { return barrier->workerAAtHook; });
                 }
-                const bool okB = processWithState(isoInst, true, stateB, rate, inBuf, outB, errB);
+                check(reachedHook, "ASTRA-R3-OTH-22/R4-OTH-25: processWithState Worker A reached barrier");
+
+                bool okB = false;
+                if (reachedHook) {
+                    okB = processWithState(isoInst, true, stateB, rate, inBuf, outB, errB);
+                }
                 {
-                    std::lock_guard<std::mutex> lk(barrierMu);
-                    workerBDone = true;
+                    std::lock_guard<std::mutex> lk(barrier->mu);
+                    barrier->workerBDone = true;
                 }
-                barrierCv.notify_all();
+                barrier->cv.notify_all();
                 workerA.join();
                 isoInst.setPreApplyLockHookForTest({});
 
                 const float sampleA = outA.getNumSamples() > 0 ? outA.getSample(0, 0) : -1.0f;
                 const float sampleB = outB.getNumSamples() > 0 ? outB.getSample(0, 0) : -1.0f;
-                check(okB && std::abs(sampleB - 0.75f) < 1e-5f && okA && std::abs(sampleA - 0.25f) < 1e-5f,
+                check(reachedHook && okB && std::abs(sampleB - 0.75f) < 1e-5f && okA && std::abs(sampleA - 0.25f) < 1e-5f,
                       "ASTRA-R3-OTH-22: processWithState isolates state A from concurrent state B mutation",
                       "sampleA=" + juce::String(sampleA) + " sampleB=" + juce::String(sampleB));
             }
@@ -2160,6 +2188,28 @@ int main(int argc, char** argv) {
             check(!Instance::acquireRecordingLease(modeInst, rate, 1600, conflictRec, mErr),
                   "ASTRA-R3-OTH-25: acquireRecordingLease rejected while LiveReserved");
 
+            // ASTRA-R4-OTH-19: probeLiveLatency during LiveReserved answers compatible probes without
+            // re-preparing and rejects incompatible sampleRate or maxBlockFrames probes so live audio continues cleanly.
+            int liveProbedLat = -1;
+            check(modeInst->probeLiveLatency(rate, 256, liveProbedLat, mErr),
+                  "ASTRA-R4-OTH-19: compatible probeLiveLatency(48000, 256) succeeds during LiveReserved", mErr);
+            check(modeInst->probeLiveLatency(rate, 0, liveProbedLat, mErr),
+                  "ASTRA-R4-OTH-19: compatible probeLiveLatency(48000, 0) succeeds during LiveReserved", mErr);
+            check(!modeInst->probeLiveLatency(44100.0, 256, liveProbedLat, mErr),
+                  "ASTRA-R4-OTH-19: incompatible sampleRate probeLiveLatency(44100) rejected during LiveReserved");
+            check(!modeInst->probeLiveLatency(rate, 512, liveProbedLat, mErr),
+                  "ASTRA-R4-OTH-19: incompatible larger maxBlockFrames probeLiveLatency(512) rejected during LiveReserved");
+            {
+                std::vector<float> liveOutL(256, 0.0f), liveOutR(256, 0.0f);
+                juce::AudioBuffer<float> liveScratch(std::max(2, modeInst->preparedChannels()),
+                                                     static_cast<int>(kShmMaxFrames));
+                juce::MidiBuffer liveMidi;
+                check(modeInst->processLiveBlock(rate, 256, false, nullptr, nullptr,
+                                                 liveOutL.data(), liveOutR.data(),
+                                                 nullptr, 0, liveScratch, liveMidi),
+                      "ASTRA-R4-OTH-19: 48 kHz processLiveBlock succeeds after rejected 44.1 kHz probeLiveLatency");
+            }
+
             // Rollback lease (simulating failed shm/socket connect in openLive) restores Idle.
             liveLease.release();
             check(modeInst->operatingMode() == Instance::OperatingMode::Idle &&
@@ -2258,6 +2308,59 @@ int main(int argc, char** argv) {
             check(!readPlanarF32Validated(missingFile, unallocated, 48000.0, std::numeric_limits<int>::max(), vErr) &&
                       vErr.contains("30 minutes") && unallocated.getNumSamples() == 0,
                   "ASTRA-R3-OTH-29: readPlanarF32Validated rejects huge frame count BEFORE opening or allocating", vErr);
+        }
+
+        // ASTRA-R4-OTH-18: Public Instance::render(), Instance::process(), and Instance::setState()
+        // invoked from a worker thread obey global lock order (MessageManager::Lock -> Instance::lock)
+        // when preparing at a new sample rate concurrently with message-thread getState().
+        {
+            Instance lockOrderInst;
+            juce::String loErr;
+            check(lockOrderInst.load(path, {}, loErr), "ASTRA-R4-OTH-18: loads ToneInstrument for lock-order test", loErr);
+            const juce::String defaultSt = lockOrderInst.getState();
+            juce::String presetErr;
+            check(lockOrderInst.selectPreset(1, {}, presetErr), "ASTRA-R4-OTH-18: selects Bright preset", presetErr);
+            const juce::String brightSt = lockOrderInst.getState();
+
+            CancellationContext cancelCtx;
+            std::atomic<bool> workerDone{false};
+            bool workerOk = true;
+            juce::String workerErr;
+            std::thread publicApiWorker([&] {
+                juce::AudioBuffer<float> loOut;
+                juce::AudioBuffer<float> loIn(2, 512);
+                loIn.clear();
+                for (int i = 0; i < 6; ++i) {
+                    const double targetRate = (i % 2 == 0) ? 44100.0 : 48000.0;
+                    if (!lockOrderInst.setState((i % 2 == 0) ? defaultSt : brightSt, workerErr, &cancelCtx)) {
+                        workerOk = false;
+                        break;
+                    }
+                    if (!lockOrderInst.render(targetRate, 512, {}, loOut, workerErr, nullptr, &cancelCtx)) {
+                        workerOk = false;
+                        break;
+                    }
+                    if (!lockOrderInst.process(targetRate, loIn, loOut, workerErr, nullptr, &cancelCtx)) {
+                        workerOk = false;
+                        break;
+                    }
+                }
+                workerDone.store(true, std::memory_order_release);
+            });
+
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(8);
+            while (!workerDone.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < deadline) {
+                (void)lockOrderInst.getState();
+                pumpMessageQueue(5);
+            }
+            const bool finishedInTime = workerDone.load(std::memory_order_acquire);
+            if (!finishedInTime) {
+                cancelCtx.cancel();
+            }
+            publicApiWorker.join();
+            check(finishedInTime && workerOk,
+                  "ASTRA-R4-OTH-18: worker public render/process/setState with rate changes never deadlocks message-thread getState",
+                  workerErr);
         }
     }
 

@@ -68,41 +68,137 @@ export interface MigrationStatus {
 
 export interface MigrationRunnerOptions {
   /**
-   * Optional owner namespace prefix stamped into `_nodetool_migration_lock.locked_by`
-   * (for example `"migrate-lock"` for processes holding `<dbDir>/migrate.lock`).
+   * Optional owner kind namespace stamped into `_nodetool_migration_lock.locked_by`
+   * (for example `"helper-migrate-lock"` for `nodetool-migrate` holding
+   * `<dbDir>/migrate.lock`). Defaults to `"ts-runner"` so no hostname can
+   * spoof another owner namespace.
    */
   lockOwnerPrefix?: string;
+  /** Optional process ID embedded in `_nodetool_migration_lock.locked_by`. */
+  lockOwnerPid?: number;
   /** Maximum milliseconds to wait for `_nodetool_migration_lock` (default: 30000). */
   lockTimeoutMs?: number;
+  /**
+   * Maximum milliseconds an unrenewed lock row may sit idle before another
+   * runner may treat it as stale and take over (default: 300000).
+   */
+  lockStaleMs?: number;
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────
 
+const DEFAULT_LOCK_OWNER_KIND = "ts-runner";
+const LOCK_OWNER_KIND_PATTERN = /^[a-z0-9][a-z0-9._-]*$/i;
+const DEFAULT_LOCK_STALE_MS = 300_000;
+
+interface CachedMigrationEntry {
+  def: MigrationDef;
+  migration: Migration;
+  snapCreates: readonly string[];
+  snapModifies: readonly string[];
+}
+
 const checksumCache = new WeakMap<
-  MigrationDef,
+  MigrationDef["up"],
   { content: string; digest: string }
 >();
 
-function serializeMigrationDef(def: MigrationDef): string {
+function serializeMigrationFields(
+  version: string,
+  name: string,
+  up: MigrationDef["up"],
+  down: MigrationDef["down"],
+  createsTables: readonly string[],
+  modifiesTables: readonly string[]
+): string {
   return [
-    def.version,
-    def.name,
-    def.up.toString(),
-    def.down.toString(),
-    JSON.stringify(def.createsTables),
-    JSON.stringify(def.modifiesTables)
+    version,
+    name,
+    up.toString(),
+    down.toString(),
+    JSON.stringify(createsTables),
+    JSON.stringify(modifiesTables)
   ].join("\n");
 }
 
-function computeChecksum(def: MigrationDef): string {
-  const content = serializeMigrationDef(def);
-  const cached = checksumCache.get(def);
+function computeChecksumFromFields(
+  version: string,
+  name: string,
+  up: MigrationDef["up"],
+  down: MigrationDef["down"],
+  createsTables: readonly string[],
+  modifiesTables: readonly string[]
+): string {
+  const content = serializeMigrationFields(
+    version,
+    name,
+    up,
+    down,
+    createsTables,
+    modifiesTables
+  );
+  const cached = checksumCache.get(up);
   if (cached !== undefined && cached.content === content) {
     return cached.digest;
   }
   const digest = createHash("sha256").update(content).digest("hex");
-  checksumCache.set(def, { content, digest });
+  checksumCache.set(up, { content, digest });
   return digest;
+}
+
+function stringArraysEqual(
+  a: readonly string[],
+  b: readonly string[]
+): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function snapshotMigrationDef(def: MigrationDef): CachedMigrationEntry {
+  const version = def.version;
+  const name = def.name;
+  const up = def.up;
+  const down = def.down;
+  const snapCreates = [...def.createsTables];
+  const snapModifies = [...def.modifiesTables];
+  let cachedDigest: string | null = null;
+  const migration: Migration = {
+    version,
+    name,
+    get checksum(): string {
+      if (cachedDigest === null) {
+        cachedDigest = computeChecksumFromFields(
+          version,
+          name,
+          up,
+          down,
+          snapCreates,
+          snapModifies
+        );
+      }
+      return cachedDigest;
+    },
+    up,
+    down,
+    createsTables: [...snapCreates],
+    modifiesTables: [...snapModifies]
+  };
+  return { def, migration, snapCreates, snapModifies };
+}
+
+function resolveLockOwnerKind(prefix?: string): string {
+  if (prefix === undefined) {
+    return DEFAULT_LOCK_OWNER_KIND;
+  }
+  if (!LOCK_OWNER_KIND_PATTERN.test(prefix) || prefix === DEFAULT_LOCK_OWNER_KIND) {
+    throw new LockError(
+      `Invalid lockOwnerPrefix "${prefix}": must match ${LOCK_OWNER_KIND_PATTERN} and differ from "${DEFAULT_LOCK_OWNER_KIND}".`
+    );
+  }
+  return prefix;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -113,10 +209,17 @@ function sleep(ms: number): Promise<void> {
 
 export class MigrationRunner {
   private adapter: MigrationDBAdapter;
-  private migrationsCache: Migration[] | null = null;
+  private migrationsCache: {
+    entries: CachedMigrationEntry[];
+    migrations: Migration[];
+  } | null = null;
   private customMigrations: MigrationDef[] | null;
-  private lockOwnerPrefix: string | null;
+  private lockOwnerKind: string;
+  private lockOwnerPid: number | null;
   private lockTimeoutMs: number;
+  private lockStaleMs: number;
+  private lockRenewIntervalMs: number;
+  private lastLockTimestampMs = 0;
 
   constructor(
     adapter: MigrationDBAdapter,
@@ -125,8 +228,18 @@ export class MigrationRunner {
   ) {
     this.adapter = adapter;
     this.customMigrations = customMigrations ?? null;
-    this.lockOwnerPrefix = options?.lockOwnerPrefix ?? null;
+    this.lockOwnerKind = resolveLockOwnerKind(options?.lockOwnerPrefix);
+    this.lockOwnerPid =
+      options?.lockOwnerPid !== undefined &&
+      Number.isInteger(options.lockOwnerPid) &&
+      options.lockOwnerPid >= 0
+        ? options.lockOwnerPid
+        : null;
     this.lockTimeoutMs = options?.lockTimeoutMs ?? 30000;
+    const staleMs = options?.lockStaleMs ?? DEFAULT_LOCK_STALE_MS;
+    this.lockStaleMs =
+      Number.isFinite(staleMs) && staleMs > 0 ? staleMs : DEFAULT_LOCK_STALE_MS;
+    this.lockRenewIntervalMs = Math.max(1, Math.floor(this.lockStaleMs / 3));
   }
 
   private async runInTransaction<T>(fn: () => Promise<T>): Promise<T> {
@@ -320,10 +433,12 @@ export class MigrationRunner {
   private async recordMigration(
     migration: Migration,
     executionTimeMs: number,
-    baselined = false
+    baselined: boolean,
+    lockId: string
   ): Promise<void> {
     await this.adapter.beginTransaction?.();
     try {
+      await this.assertAndRenewLockInTransaction(lockId);
       await this.insertMigrationRecord(migration, executionTimeMs, baselined);
       await this.adapter.commit();
     } catch (err) {
@@ -336,9 +451,13 @@ export class MigrationRunner {
     }
   }
 
-  private async removeMigrationRecord(version: string): Promise<void> {
+  private async removeMigrationRecord(
+    version: string,
+    lockId: string
+  ): Promise<void> {
     await this.adapter.beginTransaction?.();
     try {
+      await this.assertAndRenewLockInTransaction(lockId);
       await this.adapter.execute(
         `DELETE FROM ${MIGRATION_TRACKING_TABLE} WHERE version = ?`,
         [version]
@@ -356,11 +475,51 @@ export class MigrationRunner {
 
   // ── Locking mechanism ──────────────────────────────────────────────
 
+  private nextLockTimestamp(): string {
+    const now = Date.now();
+    const next =
+      now > this.lastLockTimestampMs ? now : this.lastLockTimestampMs + 1;
+    this.lastLockTimestampMs = next;
+    return new Date(next).toISOString();
+  }
+
+  private buildLockOwnerId(): string {
+    const rawPid =
+      this.lockOwnerPid ??
+      (typeof process !== "undefined" && typeof process.pid === "number"
+        ? process.pid
+        : 0);
+    const pid = Number.isInteger(rawPid) && rawPid >= 0 ? rawPid : 0;
+    const nonce = randomUUID().replace(/-/g, "").slice(0, 16);
+    const host = hostname().replace(/[\r\n]/g, "");
+    return `${this.lockOwnerKind}:${pid}:${nonce}:${host}`;
+  }
+
+  private async assertAndRenewLockInTransaction(lockId: string): Promise<void> {
+    await this.adapter.execute(
+      `UPDATE ${MIGRATION_LOCK_TABLE}
+       SET locked_at = ?
+       WHERE id = 1 AND locked_by = ?`,
+      [this.nextLockTimestamp(), lockId]
+    );
+    if (this.adapter.getRowcount() === 0) {
+      throw new LockError(
+        `Migration lock ownership lost for ${lockId}; aborting transaction before modifying schema or tracking records.`
+      );
+    }
+  }
+
+  private async renewLockIfDue(lockId: string): Promise<void> {
+    if (Date.now() - this.lastLockTimestampMs < this.lockRenewIntervalMs) {
+      return;
+    }
+    await this.runInTransaction(async () => {
+      await this.assertAndRenewLockInTransaction(lockId);
+    });
+  }
+
   private async acquireLock(timeout = this.lockTimeoutMs): Promise<string> {
-    const baseId = `${hostname()}:${randomUUID().slice(0, 8)}`;
-    const lockId = this.lockOwnerPrefix
-      ? `${this.lockOwnerPrefix}:${baseId}`
-      : baseId;
+    const lockId = this.buildLockOwnerId();
     const start = Date.now();
     let attempts = 0;
 
@@ -372,7 +531,7 @@ export class MigrationRunner {
           `UPDATE ${MIGRATION_LOCK_TABLE}
            SET locked_at = ?, locked_by = ?
            WHERE id = 1 AND locked_at IS NULL`,
-          [new Date().toISOString(), lockId]
+          [this.nextLockTimestamp(), lockId]
         );
         return this.adapter.getRowcount() > 0;
       });
@@ -380,7 +539,7 @@ export class MigrationRunner {
         return lockId;
       }
 
-      // Check for stale lock (older than 5 minutes) inside one balanced frame.
+      // Check for stale lock (older than lockStaleMs) inside one balanced frame.
       const tookStale = await this.runInTransaction(async () => {
         const row = await this.adapter.fetchone(
           `SELECT locked_at, locked_by FROM ${MIGRATION_LOCK_TABLE} WHERE id = 1`
@@ -389,22 +548,26 @@ export class MigrationRunner {
           return false;
         }
         const lockedAt = new Date(row.locked_at).getTime();
-        if (!Number.isFinite(lockedAt) || Date.now() - lockedAt <= 300_000) {
+        if (
+          !Number.isFinite(lockedAt) ||
+          Date.now() - lockedAt <= this.lockStaleMs
+        ) {
           return false;
         }
+        const renewedAt = this.nextLockTimestamp();
         if (row.locked_by != null) {
           await this.adapter.execute(
             `UPDATE ${MIGRATION_LOCK_TABLE}
              SET locked_at = ?, locked_by = ?
              WHERE id = 1 AND locked_at = ? AND locked_by = ?`,
-            [new Date().toISOString(), lockId, row.locked_at, row.locked_by]
+            [renewedAt, lockId, row.locked_at, row.locked_by]
           );
         } else {
           await this.adapter.execute(
             `UPDATE ${MIGRATION_LOCK_TABLE}
              SET locked_at = ?, locked_by = ?
              WHERE id = 1 AND locked_at = ? AND locked_by IS NULL`,
-            [new Date().toISOString(), lockId, row.locked_at]
+            [renewedAt, lockId, row.locked_at]
           );
         }
         return this.adapter.getRowcount() > 0;
@@ -440,27 +603,45 @@ export class MigrationRunner {
 
   // ── Migration discovery ────────────────────────────────────────────
 
+  private isDiscoveryCacheCurrent(
+    defs: readonly MigrationDef[],
+    entries: readonly CachedMigrationEntry[]
+  ): boolean {
+    if (defs.length !== entries.length) return false;
+    for (let i = 0; i < defs.length; i++) {
+      const def = defs[i]!;
+      const entry = entries[i]!;
+      if (
+        entry.def !== def ||
+        entry.migration.version !== def.version ||
+        entry.migration.name !== def.name ||
+        entry.migration.up !== def.up ||
+        entry.migration.down !== def.down ||
+        !stringArraysEqual(entry.snapCreates, def.createsTables) ||
+        !stringArraysEqual(entry.snapModifies, def.modifiesTables)
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   discoverMigrations(): Migration[] {
-    if (this.migrationsCache !== null) {
-      return this.migrationsCache;
+    const defs = this.customMigrations ?? builtinMigrations;
+    if (
+      this.migrationsCache !== null &&
+      this.isDiscoveryCacheCurrent(defs, this.migrationsCache.entries)
+    ) {
+      return this.migrationsCache.migrations;
     }
 
-    const defs = this.customMigrations ?? builtinMigrations;
-    const result: Migration[] = defs.map((def) => ({
-      version: def.version,
-      name: def.name,
-      get checksum(): string {
-        return computeChecksum(def);
-      },
-      up: def.up,
-      down: def.down,
-      createsTables: def.createsTables,
-      modifiesTables: def.modifiesTables
-    }));
+    const entries = defs.map((def) => snapshotMigrationDef(def));
+    const migrations = entries
+      .map((entry) => entry.migration)
+      .sort((a, b) => a.version.localeCompare(b.version));
 
-    result.sort((a, b) => a.version.localeCompare(b.version));
-    this.migrationsCache = result;
-    return result;
+    this.migrationsCache = { entries, migrations };
+    return migrations;
   }
 
   // ── Checksum validation ────────────────────────────────────────────
@@ -592,19 +773,23 @@ export class MigrationRunner {
     let hasReleaseError = false;
     try {
       if (dbState === DatabaseState.LEGACY_DATABASE && !dryRun) {
-        await this.baselineMigrations();
+        await this.baselineMigrations(allMigrations, lockId!);
       }
 
       const applied = await this.getAppliedMigrations(
         !dryRun || dbState === DatabaseState.MIGRATION_TRACKED
       );
 
-      if (!dryRun && doValidate) {
+      if (doValidate) {
         this.assertChecksumsValid(applied, allMigrations);
       }
 
       if (!dryRun && this.hasBaselinedAlterMigrations(applied, allMigrations)) {
-        await this.repairBaselinedAlterMigrations(applied, allMigrations);
+        await this.repairBaselinedAlterMigrations(
+          applied,
+          allMigrations,
+          lockId!
+        );
       }
 
       let pending = allMigrations.filter((m) => !applied.has(m.version));
@@ -617,7 +802,7 @@ export class MigrationRunner {
         if (dryRun) {
           appliedVersions.push(migration.version);
         } else {
-          await this.applyMigration(migration);
+          await this.applyMigration(migration, lockId!);
           appliedVersions.push(migration.version);
         }
       }
@@ -643,20 +828,28 @@ export class MigrationRunner {
     return appliedVersions;
   }
 
-  private async applyMigration(migration: Migration): Promise<void> {
+  private async applyMigration(
+    migration: Migration,
+    lockId: string
+  ): Promise<void> {
     const startTime = Date.now();
 
     await this.adapter.beginTransaction?.();
     try {
+      await this.assertAndRenewLockInTransaction(lockId);
       await migration.up(this.adapter);
       const executionTimeMs = Date.now() - startTime;
       await this.insertMigrationRecord(migration, executionTimeMs, false);
+      await this.assertAndRenewLockInTransaction(lockId);
       await this.adapter.commit();
     } catch (e) {
       try {
         await this.adapter.rollback();
       } catch {
         // Preserve the original migration failure.
+      }
+      if (e instanceof LockError) {
+        throw e;
       }
       throw new MigrationError(
         `Migration ${migration.version} failed: ${e}`,
@@ -669,7 +862,8 @@ export class MigrationRunner {
 
   private async repairBaselinedAlterMigrations(
     applied: Map<string, AppliedMigration>,
-    allMigrations: readonly Migration[]
+    allMigrations: readonly Migration[],
+    lockId: string
   ): Promise<void> {
     const migrationsMap = new Map(allMigrations.map((m) => [m.version, m]));
 
@@ -682,6 +876,7 @@ export class MigrationRunner {
 
       await this.adapter.beginTransaction?.();
       try {
+        await this.assertAndRenewLockInTransaction(lockId);
         await migration.up(this.adapter);
 
         await this.adapter.execute(
@@ -690,12 +885,16 @@ export class MigrationRunner {
            WHERE version = ?`,
           [new Date().toISOString(), migration.version]
         );
+        await this.assertAndRenewLockInTransaction(lockId);
         await this.adapter.commit();
       } catch (e) {
         try {
           await this.adapter.rollback();
         } catch {
           // Preserve the original repair failure.
+        }
+        if (e instanceof LockError) {
+          throw e;
         }
         throw new MigrationError(
           `Failed to repair baselined migration ${migration.version}: ${e}`,
@@ -707,10 +906,12 @@ export class MigrationRunner {
 
   // ── Baselining ─────────────────────────────────────────────────────
 
-  private async baselineMigrations(): Promise<void> {
-    const allMigrations = this.discoverMigrations();
-
+  private async baselineMigrations(
+    allMigrations: readonly Migration[],
+    lockId: string
+  ): Promise<void> {
     for (const migration of allMigrations) {
+      await this.renewLockIfDue(lockId);
       let shouldBaseline = false;
 
       if (migration.createsTables.length > 0) {
@@ -725,9 +926,9 @@ export class MigrationRunner {
       }
 
       if (shouldBaseline) {
-        await this.recordMigration(migration, 0, true);
+        await this.recordMigration(migration, 0, true, lockId);
       } else {
-        await this.applyMigration(migration);
+        await this.applyMigration(migration, lockId);
       }
     }
   }
@@ -756,6 +957,7 @@ export class MigrationRunner {
     try {
       if (force && hasTracking) {
         await this.runInTransaction(async () => {
+          await this.assertAndRenewLockInTransaction(lockId);
           await this.adapter.execute(`DELETE FROM ${MIGRATION_TRACKING_TABLE}`);
         });
       }
@@ -763,6 +965,7 @@ export class MigrationRunner {
       const allMigrations = this.discoverMigrations();
 
       for (const migration of allMigrations) {
+        await this.renewLockIfDue(lockId);
         let shouldBaseline = false;
 
         if (migration.createsTables.length > 0) {
@@ -777,10 +980,10 @@ export class MigrationRunner {
         }
 
         if (shouldBaseline) {
-          await this.recordMigration(migration, 0, true);
+          await this.recordMigration(migration, 0, true, lockId);
           baselined++;
         } else {
-          await this.applyMigration(migration);
+          await this.applyMigration(migration, lockId);
         }
       }
     } catch (err) {
@@ -827,7 +1030,7 @@ export class MigrationRunner {
         const appliedMigration = applied.get(version)!;
 
         if (appliedMigration.baselined) {
-          await this.removeMigrationRecord(version);
+          await this.removeMigrationRecord(version, lockId);
           rolledBack.push(version);
           continue;
         }
@@ -840,7 +1043,7 @@ export class MigrationRunner {
           );
         }
 
-        await this.rollbackMigration(migration);
+        await this.rollbackMigration(migration, lockId);
         rolledBack.push(version);
       }
     } catch (err) {
@@ -863,20 +1066,28 @@ export class MigrationRunner {
     return rolledBack;
   }
 
-  private async rollbackMigration(migration: Migration): Promise<void> {
+  private async rollbackMigration(
+    migration: Migration,
+    lockId: string
+  ): Promise<void> {
     await this.adapter.beginTransaction?.();
     try {
+      await this.assertAndRenewLockInTransaction(lockId);
       await migration.down(this.adapter);
       await this.adapter.execute(
         `DELETE FROM ${MIGRATION_TRACKING_TABLE} WHERE version = ?`,
         [migration.version]
       );
+      await this.assertAndRenewLockInTransaction(lockId);
       await this.adapter.commit();
     } catch (e) {
       try {
         await this.adapter.rollback();
       } catch {
         // Preserve the original rollback failure.
+      }
+      if (e instanceof LockError) {
+        throw e;
       }
       throw new RollbackError(
         `Rollback of migration ${migration.version} failed: ${e}`,

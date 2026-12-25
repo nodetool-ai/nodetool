@@ -165,8 +165,25 @@ test('VH-LOCK-4: offline render/process/recordEditor rejected on active live ins
     });
     assert.equal(rRec.ok, false, 'recordEditor must be rejected while live session is active');
 
+    // ASTRA-R4-OTH-19: incompatible getLatency probe (44.1 kHz or oversized block) must be rejected
+    // during active live lease without disturbing 48 kHz live audio; compatible probe succeeds.
+    const rBadLatRate = await host.request('getLatency', {
+      instance: 'live-guard', sampleRate: 44100, maxBlockFrames: 256,
+    });
+    assert.equal(rBadLatRate.ok, false, 'incompatible 44.1 kHz getLatency must be rejected while live at 48 kHz');
+
+    const rBadLatBlock = await host.request('getLatency', {
+      instance: 'live-guard', sampleRate: 48000, maxBlockFrames: 512,
+    });
+    assert.equal(rBadLatBlock.ok, false, 'incompatible 512-frame getLatency must be rejected while live at 256 frames');
+
+    const rGoodLat = await host.request('getLatency', {
+      instance: 'live-guard', sampleRate: 48000,
+    });
+    assert.equal(rGoodLat.ok, true, `compatible getLatency must succeed while live: ${rGoodLat.error}`);
+
     // Live audio must continue uninterrupted with status === 0!
-    assert.equal((await runBlock(2)).status, 0, 'live block after rejected render must stay healthy');
+    assert.equal((await runBlock(2)).status, 0, 'live block after rejected render/probeLiveLatency must stay healthy');
     assert.equal((await runBlock(3)).status, 0);
 
     await host.request('closeLive', { instance: 'live-guard' });
@@ -373,6 +390,53 @@ test('VH-LOCK-5: stalled stdout does not hang quit/EOF and closed stdout avoids 
     assert.equal(exit.code, 0);
   } finally {
     broken.kill('SIGKILL');
+  }
+
+  // 3. ASTRA-R4-OTH-16: slowly draining parent must NOT extend shutdown deadline across queued payloads.
+  const slowDrain = spawn(hostPath, [], {
+    stdio: ['pipe', 'pipe', 'pipe'],
+    env: { ...process.env, QT_QPA_PLATFORM: 'offscreen' },
+  });
+  let dripTimer = null;
+  try {
+    // Pause stdout so the kernel pipe buffer fills and replies queue up in StdoutWriter.
+    slowDrain.stdout.pause();
+    const burst = Buffer.from(`${JSON.stringify({ id: 1, cmd: 'hello' })}\n`.repeat(3000));
+    slowDrain.stdin.write(burst);
+    await new Promise(resolve => setTimeout(resolve, 150));
+    const quitAt = Date.now();
+    slowDrain.stdin.end(`${JSON.stringify({ cmd: 'quit' })}\n`);
+    // Drip-read 16 bytes every 25 ms so a per-payload resetting timer would keep extending forever.
+    dripTimer = setInterval(() => {
+      try { slowDrain.stdout.read(16); } catch {}
+    }, 25);
+    const exit = await Promise.race([
+      new Promise(resolve => slowDrain.once('exit', (code, signal) => resolve({ code, signal }))),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('slowly draining stdout extended shutdown deadline')), 1800)),
+    ]);
+    const elapsedMs = Date.now() - quitAt;
+    assert.equal(exit.code, 0, `slow-drain exit code=${exit.code} signal=${exit.signal}`);
+    assert.equal(exit.signal, null);
+    assert.ok(elapsedMs < 1500, `expected bounded single-deadline shutdown (<1500 ms), took ${elapsedMs} ms`);
+  } finally {
+    if (dripTimer) clearInterval(dripTimer);
+    slowDrain.kill('SIGKILL');
+  }
+
+  // 4. ASTRA-R4-OTH-16: unusable stdout fd fails startup cleanly instead of running with blocking writes.
+  const closedStdout = spawn('/bin/sh', ['-c', 'exec "$1" >&-', '_', hostPath], {
+    stdio: ['pipe', 'pipe', 'pipe'],
+    env: { ...process.env, QT_QPA_PLATFORM: 'offscreen' },
+  });
+  try {
+    const exit = await Promise.race([
+      new Promise(resolve => closedStdout.once('exit', (code, signal) => resolve({ code, signal }))),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('closed-stdout startup hung')), 3000)),
+    ]);
+    assert.equal(exit.signal, null, `closed-stdout startup must not crash: signal=${exit.signal}`);
+    assert.equal(exit.code, 1, `closed-stdout startup must fail cleanly with exit code 1, got ${exit.code}`);
+  } finally {
+    closedStdout.kill('SIGKILL');
   }
 });
 

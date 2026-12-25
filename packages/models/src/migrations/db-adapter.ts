@@ -105,6 +105,7 @@ export class SQLiteMigrationAdapter implements MigrationDBAdapter {
   private lastChanges = 0;
   private txStack: SqliteTxFrame[] = [];
   private savepointSeq = 0;
+  private poisonedReason: string | null = null;
 
   constructor(db: DatabaseSync) {
     this.db = db;
@@ -147,6 +148,13 @@ export class SQLiteMigrationAdapter implements MigrationDBAdapter {
     }
   }
 
+  private assertConnectionUsable(): void {
+    if (this.poisonedReason !== null) {
+      throw new Error(this.poisonedReason);
+    }
+    this.assertOwnedTransactionActive();
+  }
+
   /**
    * Synchronous ownership/liveness check invoked inside synchronous SQLite
    * helpers such as `applySqliteBaseline`. No-op on the unguarded base adapter;
@@ -157,7 +165,7 @@ export class SQLiteMigrationAdapter implements MigrationDBAdapter {
   }
 
   async execute(sql: string, params?: SqlParams): Promise<void> {
-    this.assertOwnedTransactionActive();
+    this.assertConnectionUsable();
     if (params && params.length > 0) {
       const result = this.db.prepare(sql).run(...normalizeSqliteParams(params));
       this.lastChanges = Number(result.changes);
@@ -193,7 +201,7 @@ export class SQLiteMigrationAdapter implements MigrationDBAdapter {
   }
 
   async fetchone(sql: string, params?: SqlParams): Promise<Row | null> {
-    this.assertOwnedTransactionActive();
+    this.assertConnectionUsable();
     const stmt = this.db.prepare(sql);
     const row =
       params && params.length > 0
@@ -203,7 +211,7 @@ export class SQLiteMigrationAdapter implements MigrationDBAdapter {
   }
 
   async fetchall(sql: string, params?: SqlParams): Promise<Row[]> {
-    this.assertOwnedTransactionActive();
+    this.assertConnectionUsable();
     const stmt = this.db.prepare(sql);
     return (
       params && params.length > 0
@@ -213,26 +221,55 @@ export class SQLiteMigrationAdapter implements MigrationDBAdapter {
   }
 
   async withReadSnapshot<T>(fn: () => Promise<T>): Promise<T> {
-    this.assertOwnedTransactionActive();
+    this.assertConnectionUsable();
     if (this.db.isTransaction) {
       return fn();
     }
     this.db.exec("BEGIN DEFERRED");
+    let primaryError: unknown;
+    let hasPrimaryError = false;
+    let result!: T;
     try {
-      return await fn();
-    } finally {
-      if (this.db.isOpen && this.db.isTransaction) {
-        try {
-          this.db.exec("ROLLBACK");
-        } catch {
-          // Best-effort cleanup of read-only snapshot transaction.
-        }
+      result = await fn();
+    } catch (err) {
+      hasPrimaryError = true;
+      primaryError = err;
+    }
+
+    let cleanupError: unknown;
+    let hasCleanupError = false;
+    if (this.db.isOpen && this.db.isTransaction) {
+      try {
+        this.db.exec("ROLLBACK");
+      } catch (err) {
+        hasCleanupError = true;
+        cleanupError = err;
       }
     }
+
+    if (this.db.isOpen && this.db.isTransaction) {
+      // Snapshot rollback failed or left the connection in a transaction.
+      // Poison this adapter so no subsequent migration treats the leaked
+      // snapshot transaction as caller-owned and silently runs in savepoints.
+      this.poisonedReason =
+        "SQLite read snapshot rollback failed and left an active transaction; connection transaction state is invalid.";
+      if (!hasCleanupError) {
+        hasCleanupError = true;
+        cleanupError = new Error(this.poisonedReason);
+      }
+    }
+
+    if (hasPrimaryError) {
+      throw primaryError;
+    }
+    if (hasCleanupError) {
+      throw cleanupError;
+    }
+    return result;
   }
 
   async beginTransaction(): Promise<void> {
-    this.assertOwnedTransactionActive();
+    this.assertConnectionUsable();
     if (!this.db.isTransaction) {
       // PRAGMA foreign_keys cannot be toggled inside a transaction (SQLite
       // silently ignores it there), so disable it before BEGIN IMMEDIATE when
@@ -264,6 +301,9 @@ export class SQLiteMigrationAdapter implements MigrationDBAdapter {
   }
 
   async commit(): Promise<void> {
+    if (this.poisonedReason !== null) {
+      throw new Error(this.poisonedReason);
+    }
     if (this.txStack.length === 0) {
       return;
     }
@@ -308,6 +348,12 @@ export class SQLiteMigrationAdapter implements MigrationDBAdapter {
         // SQLite already auto-rolled back or closed the outer transaction.
         this.txStack.length = 0;
       }
+    } catch (err) {
+      if (frame.savepoint === null && this.db.isOpen && this.db.isTransaction) {
+        this.poisonedReason =
+          "SQLite outer transaction rollback failed and left an active transaction; connection transaction state is invalid.";
+      }
+      throw err;
     } finally {
       if (frame.restoreForeignKeys && this.db.isOpen && !this.db.isTransaction) {
         try {
@@ -335,6 +381,7 @@ export class SQLiteMigrationAdapter implements MigrationDBAdapter {
   }
 
   async getColumns(tableName: string): Promise<string[]> {
+    this.assertConnectionUsable();
     const rows = sqlitePragma<{ name: string }>(
       this.db,
       `table_info(${tableName})`

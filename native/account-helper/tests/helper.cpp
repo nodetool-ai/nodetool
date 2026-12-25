@@ -41,31 +41,36 @@ const std::string kServer = "https://cloud.example.com";
 
 // The messages one helper sent, for the checks.
 //
-// Thread affinity: thread-safe. `mutex_` guards `messages_`.
+// Thread affinity: thread-safe. `State::mutex` guards `State::messages`;
+// `State::failEmit` is an atomic. Deferred emit() callbacks capture `state_`
+// weakly so no raw `this` crosses threads (Rule 12).
 class Outbox {
 public:
-  AccountHelper::Emit emit() {
-    return [this](const nlohmann::json& message) {
-      if (failEmit.load(std::memory_order_acquire)) {
+  Outbox() : state_(std::make_shared<State>()) {}
+
+  AccountHelper::Emit emit() const {
+    return [weak = std::weak_ptr<State>(state_)](const nlohmann::json& message) {
+      const auto state = weak.lock();
+      if (!state || state->failEmit.load(std::memory_order_acquire)) {
         return false;
       }
       {
-        const std::lock_guard lock(mutex_);
-        messages_.push_back(message);
+        const std::lock_guard lock(state->mutex);
+        state->messages.push_back(message);
       }
-      changed_.notify_all();
+      state->changed.notify_all();
       return true;
     };
   }
 
-  std::atomic<bool> failEmit{false};
+  void setFailEmit(bool fail) { state_->failEmit.store(fail, std::memory_order_release); }
 
   // Waits until the last state message satisfies `predicate`.
   bool waitForState(const std::function<bool(const nlohmann::json&)>& predicate,
                     std::chrono::milliseconds timeout = std::chrono::milliseconds(3000)) {
-    std::unique_lock lock(mutex_);
-    return changed_.wait_for(lock, timeout, [&] {
-      for (auto it = messages_.rbegin(); it != messages_.rend(); ++it) {
+    std::unique_lock lock(state_->mutex);
+    return state_->changed.wait_for(lock, timeout, [&] {
+      for (auto it = state_->messages.rbegin(); it != state_->messages.rend(); ++it) {
         if ((*it)["type"] == "state") {
           return predicate(*it);
         }
@@ -77,10 +82,10 @@ public:
   // Waits for a message that satisfies `predicate` and returns it, or null.
   nlohmann::json waitFor(const std::function<bool(const nlohmann::json&)>& predicate,
                          std::chrono::milliseconds timeout = std::chrono::milliseconds(5000)) {
-    std::unique_lock lock(mutex_);
+    std::unique_lock lock(state_->mutex);
     nlohmann::json found;
-    changed_.wait_for(lock, timeout, [&] {
-      for (const auto& message : messages_) {
+    state_->changed.wait_for(lock, timeout, [&] {
+      for (const auto& message : state_->messages) {
         if (predicate(message)) {
           found = message;
           return true;
@@ -92,14 +97,22 @@ public:
   }
 
   std::vector<nlohmann::json> all() {
-    const std::lock_guard lock(mutex_);
-    return messages_;
+    const std::lock_guard lock(state_->mutex);
+    return state_->messages;
   }
 
 private:
-  std::mutex mutex_;
-  std::condition_variable changed_;
-  std::vector<nlohmann::json> messages_;
+  // Thread affinity: thread-safe. `mutex` guards `messages`; `failEmit` is
+  // atomic.
+  struct State {
+    std::atomic<bool> failEmit{false};
+    std::mutex mutex;
+    std::condition_variable changed;
+    std::vector<nlohmann::json> messages;
+  };
+  // Shared between Outbox on the test thread and weak emit() callbacks invoked
+  // asynchronously from AccountHelper threads (Rules 1 and 12).
+  std::shared_ptr<State> state_;
 };
 
 bool signedInAs(const nlohmann::json& state, const std::string& name) {
@@ -532,57 +545,83 @@ void dataFolder(TestContext& t) {
 // transport's `http` messages, answered by `answer`, which returns no
 // answer to hold a request until its cancel.
 //
-// Thread affinity: thread-safe. `mutex_` guards the log and the handler.
-// Ownership: owns the transport, which the helper borrows. Destroy the
-// helper first.
+// Thread affinity: thread-safe. `State::mutex` guards `State::sent` and
+// `State::answer`. PipeTransport's emit callback captures `state_` weakly so
+// no raw `this` crosses threads (Rule 12).
+// Ownership: owns the transport inside `state_`, which the helper borrows.
+// Destroy the helper first; `~FakeMain()` closes the pipe before releasing
+// `state_`.
 class FakeMain {
 public:
   using Answer = std::function<std::optional<HttpResponse>(const nlohmann::json&)>;
-  explicit FakeMain(Answer answer)
-      : answer_(std::move(answer)), pipe_([this](const nlohmann::json& message) {
-          onMessage(message);
-          return true;
-        }) {}
+  explicit FakeMain(Answer answer) : state_(std::make_shared<State>(std::move(answer))) {
+    state_->pipe = std::make_unique<PipeTransport>(
+        [weak = std::weak_ptr<State>(state_)](const nlohmann::json& message) {
+          if (const auto state = weak.lock()) {
+            state->onMessage(message);
+            return true;
+          }
+          return false;
+        });
+  }
+  FakeMain(const FakeMain&) = delete;
+  FakeMain& operator=(const FakeMain&) = delete;
+  ~FakeMain() {
+    if (state_ && state_->pipe) {
+      state_->pipe->close();
+    }
+  }
 
-  PipeTransport& pipe() { return pipe_; }
+  PipeTransport& pipe() { return *state_->pipe; }
 
   std::vector<nlohmann::json> sent() {
-    const std::lock_guard lock(mutex_);
-    return sent_;
+    const std::lock_guard lock(state_->mutex);
+    return state_->sent;
   }
 
   bool waitForHttp(size_t count, std::chrono::milliseconds timeout = std::chrono::milliseconds(3000)) {
-    std::unique_lock lock(mutex_);
-    return changed_.wait_for(lock, timeout, [&] {
-      return std::count_if(sent_.begin(), sent_.end(), [](const auto& m) { return m["type"] == "http"; }) >=
-             static_cast<std::ptrdiff_t>(count);
+    std::unique_lock lock(state_->mutex);
+    return state_->changed.wait_for(lock, timeout, [&] {
+      return std::count_if(state_->sent.begin(), state_->sent.end(),
+                           [](const auto& m) { return m["type"] == "http"; }) >= static_cast<std::ptrdiff_t>(count);
     });
   }
 
 private:
-  void onMessage(const nlohmann::json& message) {
-    Answer answer;
-    {
-      const std::lock_guard lock(mutex_);
-      sent_.push_back(message);
-      answer = answer_;
-    }
-    changed_.notify_all();
-    if (message["type"] != "http") {
-      return;
-    }
-    // The transport waits for the answer after this returns, and takes it
-    // from deliver() at once.
-    if (const auto response = answer(message)) {
-      pipe_.deliver(message["id"].get<uint64_t>(), *response);
-    }
-  }
+  // Thread affinity: thread-safe. `mutex` guards `sent` and `answer`; `pipe`
+  // is immutable after FakeMain construction.
+  struct State {
+    explicit State(Answer a) : answer(std::move(a)) {}
 
-  std::mutex mutex_;
-  std::condition_variable changed_;
-  Answer answer_;
-  std::vector<nlohmann::json> sent_;
-  PipeTransport pipe_;
+    void onMessage(const nlohmann::json& message) {
+      Answer handler;
+      {
+        const std::lock_guard lock(mutex);
+        sent.push_back(message);
+        handler = answer;
+      }
+      changed.notify_all();
+      if (message["type"] != "http") {
+        return;
+      }
+      // The transport waits for the answer after this returns, and takes it
+      // from deliver() at once.
+      if (const auto response = handler(message)) {
+        pipe->deliver(message["id"].get<uint64_t>(), *response);
+      }
+    }
+
+    std::mutex mutex;
+    std::condition_variable changed;
+    Answer answer;
+    std::vector<nlohmann::json> sent;
+    std::unique_ptr<PipeTransport> pipe;
+  };
+
+  // Shared between FakeMain and weak PipeTransport callbacks so deferred
+  // transport emissions from helper worker threads never capture raw `this`
+  // (Rules 1 and 12).
+  std::shared_ptr<State> state_;
 };
 
 std::string bearerOf(const nlohmann::json& http) {
@@ -1348,11 +1387,11 @@ void stdoutOverflowAndEmitFailureDoNotSilentlyDrop(TestContext& t) {
     Computer pc;
     pc.signInElsewhere();
     Outbox out;
-    out.failEmit.store(true, std::memory_order_release);
+    out.setFailEmit(true);
     AccountHelper helper(pc.helperOptions(), out.emit());
     helper.runOnTaskThread([] {});
     CHECK(out.all().empty());
-    out.failEmit.store(false, std::memory_order_release);
+    out.setFailEmit(false);
     helper.handle({{"type", "reload"}});
     CHECK(out.waitForState([](const auto& s) { return signedInAs(s, "Ada"); }));
   }
@@ -1552,9 +1591,14 @@ void pipeTransportConcurrentCancelDeliverCloseStress(TestContext& t) {
       }
       return true;
     });
+    // Shared between the test's `driver` thread (which triggers cancel()),
+    // each `sender` thread's HttpRequest::cancel, and PipeTransport::send()'s
+    // scoped stop_callback (Rule 1).
     std::vector<std::shared_ptr<RequestCancel>> cancels;
     std::vector<std::thread> senders;
     for (int i = 0; i < 8; ++i) {
+      // Shared between `cancels` (driven by `driver`), `req.cancel`, and
+      // PipeTransport::send() (Rule 1).
       auto c = std::make_shared<RequestCancel>();
       if (i % 3 == 0) {
         c->cancel();
@@ -1599,6 +1643,206 @@ void pipeTransportConcurrentCancelDeliverCloseStress(TestContext& t) {
   CHECK(true);
 }
 
+// ASTRA-R4-OTH-11: pending revocations belonging to a second (non-selected)
+// account must be scheduled and ended independently even while the primary
+// account remains signed in.
+void pendingRevocationForOtherAccountDrainsWhilePrimarySignedIn(TestContext& t) {
+  Computer pc;
+  // Primary account u1 is signed in (grant 1).
+  pc.signInElsewhere("u1", "Ada");
+  // Secondary account u2 has a cancelled sign-in whose handle was persisted
+  // (grant 2), both in a signed-out record and via independent spool (grant 3).
+  pc.server.addCode("code-u2-rec", "u2", "Bo");
+  const TokenResult u2Rec = pc.server.exchangeCode({"code-u2-rec", "v", "http://127.0.0.1/callback", kServer});
+  CHECK(recordPendingRevocationHandle(pc.keychain, pc.sessionOptions("u2"), u2Rec.tokens,
+                                      std::chrono::milliseconds(500)));
+
+  pc.server.addCode("code-u3-spool", "u3", "Cy");
+  const TokenResult u3Spool = pc.server.exchangeCode({"code-u3-spool", "v", "http://127.0.0.1/callback", kServer});
+  {
+    const auto u3Dir = accountDir(pc.data.path(), kServer, "u3");
+    auto heldLock = AccountLock::acquire(u3Dir / "account.lock", std::chrono::seconds(2));
+    CHECK(heldLock.has_value());
+    CHECK(recordPendingRevocationHandle(pc.keychain, pc.sessionOptions("u3"), u3Spool.tokens,
+                                        std::chrono::milliseconds(30)));
+  }
+
+  CHECK(pc.server.grantActive(1));
+  CHECK(pc.server.grantActive(2));
+  CHECK(pc.server.grantActive(3));
+
+  Outbox out;
+  AccountHelper helper(pc.helperOptions(), out.emit());
+  CHECK(out.waitForState([](const auto& s) {
+    return signedInAs(s, "Ada") && s["accountId"] == "u1" && s["serverEndPending"] == false;
+  }));
+  CHECK(pc.server.grantActive(1));
+  CHECK(!pc.server.grantActive(2));
+  CHECK(!pc.server.grantActive(3));
+}
+
+// ASTRA-R4-OTH-16 (and single absolute queue drain deadline for OTH-14/16):
+// POSIX StdoutWriter refuses non-blocking setup failure without starting a
+// blocking writer thread, and enforces one absolute drain deadline across the
+// entire queue even against a slowly draining reader.
+void posixStdoutSetupFailureAndSingleDrainDeadline(TestContext& t) {
+#ifndef _WIN32
+  // 1. Failing fcntl(F_SETFL, O_NONBLOCK) on a pipe leaves writer not ready
+  // and broken without issuing blocking writes.
+  {
+    std::array<int, 2> fds{-1, -1};
+    CHECK(::pipe(fds.data()) == 0);
+    if (fds[0] >= 0) {
+      UniqueFd readEnd(fds[0]);
+      UniqueFd writeEnd(fds[1]);
+      StdoutWriter writer(
+          StdoutWriter::HooksTag{}, writeEnd.get(), WakePipe::create(), 16, 4096, [] {},
+          [](int fd, struct stat* st) { return ::fstat(fd, st); },
+          [](int fd, int cmd, int arg) {
+            if (cmd == F_SETFL) {
+              errno = EPERM;
+              return -1;
+            }
+            return cmd == F_GETFL ? ::fcntl(fd, cmd) : ::fcntl(fd, cmd, arg);
+          });
+      CHECK(!writer.ready());
+      CHECK(writer.broken());
+      CHECK(!writer.emit({{"type", "ready"}, {"protocol", 2}}));
+      CHECK(writer.stopAndDrain(std::chrono::milliseconds(50)));
+    }
+  }
+
+  // 2. Failing fstat() leaves writer not ready and broken.
+  {
+    StdoutWriter writer(
+        StdoutWriter::HooksTag{}, -1, WakePipe::create(), 16, 4096, [] {},
+        [](int, struct stat*) {
+          errno = EBADF;
+          return -1;
+        },
+        [](int, int, int) { return -1; });
+    CHECK(!writer.ready());
+    CHECK(writer.broken());
+    CHECK(!writer.emit({{"type", "ready"}, {"protocol", 2}}));
+    CHECK(writer.stopAndDrain(std::chrono::milliseconds(50)));
+  }
+
+  // 3. Single absolute drainDeadline across the entire queue: a slow reader
+  // draining 1 byte every 20 ms cannot extend stopAndDrain() per message.
+  {
+    std::array<int, 2> fds{-1, -1};
+    CHECK(::pipe(fds.data()) == 0);
+    if (fds[0] >= 0) {
+      UniqueFd readEnd(fds[0]);
+      UniqueFd writeEnd(fds[1]);
+      const int wFlags = ::fcntl(writeEnd.get(), F_GETFL);
+      CHECK(wFlags >= 0 && ::fcntl(writeEnd.get(), F_SETFL, addFlag(wFlags, O_NONBLOCK)) == 0);
+      const std::string fill(4096, 'P');
+      while (::write(writeEnd.get(), fill.data(), fill.size()) > 0) {
+      }
+
+      StdoutWriter writer(writeEnd.get(), WakePipe::create(), 512, size_t{2} * 1024 * 1024, [] {});
+      CHECK(writer.ready());
+      const std::string payload(2048, 'X');
+      for (int i = 0; i < 64; ++i) {
+        CHECK(writer.emit({{"type", "response"}, {"id", i}, {"pad", payload}}));
+      }
+
+      const int rFlags = ::fcntl(readEnd.get(), F_GETFL);
+      CHECK(rFlags >= 0 && ::fcntl(readEnd.get(), F_SETFL, addFlag(rFlags, O_NONBLOCK)) == 0);
+      std::atomic<bool> stopReader{false};
+      std::thread slowReader([&] {
+        char byte = 0;
+        while (!stopReader.load(std::memory_order_acquire)) {
+          (void)::read(readEnd.get(), &byte, 1);
+          std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+      });
+
+      const auto start = std::chrono::steady_clock::now();
+      CHECK(writer.stopAndDrain(std::chrono::milliseconds(100)));
+      const auto elapsed = std::chrono::steady_clock::now() - start;
+      stopReader.store(true, std::memory_order_release);
+      writeEnd.reset();
+      slowReader.join();
+      CHECK(elapsed < std::chrono::milliseconds(800));
+    }
+  }
+#else
+  (void)t;
+#endif
+}
+
+// ASTRA-R4-OTH-17: a throwing Emit callback during sign-in (including inside
+// finishSignIn's state emission) and during worker tasks must never escape a
+// native thread or invoke std::terminate().
+void throwingEmitterDoesNotTerminateThreads(TestContext& t) {
+  // Thread affinity: thread-safe. `shouldThrow` and `throwCount` are atomics;
+  // `innerEmit` holds a weak reference to Outbox::State.
+  struct ThrowState {
+    std::atomic<bool> shouldThrow{true};
+    std::atomic<int> throwCount{0};
+    AccountHelper::Emit innerEmit;
+  };
+  Computer pc;
+  pc.signInElsewhere();
+  Outbox out;
+  // Shared between this test frame and the weak emitter callback passed to
+  // AccountHelper worker threads so no raw pointers/stack refs cross threads
+  // (Rules 1 and 12).
+  auto state = std::make_shared<ThrowState>();
+  state->innerEmit = out.emit();
+  AccountHelper::Emit throwingEmit = [weak = std::weak_ptr<ThrowState>(state)](const nlohmann::json& message) -> bool {
+    const auto s = weak.lock();
+    if (!s) {
+      return false;
+    }
+    if (s->shouldThrow.load(std::memory_order_acquire)) {
+      ++s->throwCount;
+      throw std::runtime_error("injected emit failure");
+    }
+    return s->innerEmit(message);
+  };
+
+  {
+    AccountHelper helper(pc.helperOptions(), std::move(throwingEmit));
+    helper.handle({{"type", "signIn"}});
+    helper.handle({{"type", "socketToken"}, {"id", 77}});
+    helper.runOnTaskThread([] {});
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    CHECK(state->throwCount.load() > 0);
+
+    // Once the emitter stops throwing, the helper and its threads remain alive
+    // and serve requests normally.
+    state->shouldThrow.store(false, std::memory_order_release);
+    helper.handle({{"type", "reload"}});
+    CHECK(out.waitForState([](const auto& s) { return signedInAs(s, "Ada"); }));
+    helper.handle({{"type", "socketToken"}, {"id", 78}});
+    const auto tok = out.waitFor([](const auto& m) { return m["type"] == "socketTokenResult" && m["id"] == 78; });
+    CHECK(field(tok, "token") == pc.record().accessToken);
+  }
+}
+
+// ASTRA-R4-OTH-26: Outbox::emit() and FakeClock::fn() capture weak state so
+// invoking them after their owning test fixture is destroyed is safe.
+void testFixtureCallbacksDoNotDangleAfterOwnerDestruction(TestContext& t) {
+  AccountHelper::Emit detachedEmit;
+  {
+    Outbox out;
+    detachedEmit = out.emit();
+    CHECK(detachedEmit({{"type", "ready"}}));
+  }
+  CHECK(!detachedEmit({{"type", "afterDestroy"}}));
+
+  std::function<int64_t()> detachedClock;
+  {
+    FakeClock clock;
+    detachedClock = clock.fn();
+    CHECK(detachedClock() > 0);
+  }
+  CHECK(detachedClock() == 0);
+}
+
 } // namespace
 
 int main() {
@@ -1639,5 +1883,10 @@ int main() {
       {"wakePipeTransactionalAndBoundedPollingFallback", wakePipeTransactionalAndBoundedPollingFallback},
       {"workerExceptionSettlesRequestAndStaysAlive", workerExceptionSettlesRequestAndStaysAlive},
       {"pipeTransportConcurrentCancelDeliverCloseStress", pipeTransportConcurrentCancelDeliverCloseStress},
+      {"pendingRevocationForOtherAccountDrainsWhilePrimarySignedIn",
+       pendingRevocationForOtherAccountDrainsWhilePrimarySignedIn},
+      {"posixStdoutSetupFailureAndSingleDrainDeadline", posixStdoutSetupFailureAndSingleDrainDeadline},
+      {"throwingEmitterDoesNotTerminateThreads", throwingEmitterDoesNotTerminateThreads},
+      {"testFixtureCallbacksDoNotDangleAfterOwnerDestruction", testFixtureCallbacksDoNotDangleAfterOwnerDestruction},
   });
 }

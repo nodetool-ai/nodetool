@@ -597,13 +597,50 @@ void integratesWithSqliteSchemaGuard(TestContext& ctx) {
 
 // ASTRA-GR-7 / SOL-GR-9 / ASTRA-R2-GR-2 / ASTRA-R2-GR-20 / ASTRA-R3-GR-15 / ASTRA-R3-GR-21:
 // - The former string sentinel must NOT stop the worker via public call().
+// Stack-scoped RAII teardown guard ensuring any early return releases the
+// dispatch barrier, clears the hook, and drains/joins `runner`'s worker thread
+// before either `runner` or the barrier/callback state unwinds (ASTRA-R4-GR-11).
+// Thread affinity: caller/test main thread only.
+struct PriorityDispatchTestGuard {
+  gr::GraphRunner* runner = nullptr;
+  std::mutex* mu = nullptr;
+  std::condition_variable* cv = nullptr;
+  bool* release = nullptr;
+  bool armed = true;
+
+  PriorityDispatchTestGuard(gr::GraphRunner& r, std::mutex& m,
+                            std::condition_variable& c, bool& rel) noexcept
+      : runner(&r), mu(&m), cv(&c), release(&rel) {}
+  PriorityDispatchTestGuard(const PriorityDispatchTestGuard&) = delete;
+  PriorityDispatchTestGuard& operator=(const PriorityDispatchTestGuard&) = delete;
+  PriorityDispatchTestGuard(PriorityDispatchTestGuard&&) = delete;
+  PriorityDispatchTestGuard& operator=(PriorityDispatchTestGuard&&) = delete;
+  ~PriorityDispatchTestGuard() {
+    if (!armed) return;
+    if (mu != nullptr && cv != nullptr && release != nullptr) {
+      {
+        std::lock_guard lock(*mu);
+        *release = true;
+      }
+      cv->notify_all();
+    }
+    if (runner != nullptr) {
+      gr::detail::setBeforePriorityDispatchHookForTest(*runner, nullptr);
+      gr::detail::stopAndDrain(*runner);
+    }
+  }
+};
+
 // - Returning stopAndDrain() must destroy both spare and context on the worker
 //   thread (safe for normal ~GraphRunner() on the caller thread), drain
 //   accepted priorityWork with (nullptr, nullptr) EVEN from the active service
 //   loop after shutdown begins, drain queued service calls with Stopped, and
 //   reject post-stop callAsync()/submit() synchronously.
 // - Heap-skipping stopAndProcessExit() is exercised in a subprocess that
-//   actually exits via std::_Exit() and verifies priorityNull=1.
+//   actually exits via std::_Exit() and verifies dispatchHookHits=1 and
+//   priorityNull=1 (synchronizing inside dispatchOnePriorityTask() after
+//   Loop::run()'s final cancellation check and before priorityWork dequeue,
+//   ASTRA-R4-GR-13).
 // - Executable path is passed explicitly (no mutable global state, Rule 14).
 int runFastExitSubprocess(const std::string& bundlePath, const std::string& markerPath) {
   const fs::path workDir = fs::path(markerPath).parent_path();
@@ -611,52 +648,49 @@ int runFastExitSubprocess(const std::string& bundlePath, const std::string& mark
   std::error_code ec;
   fs::remove(startedMarker, ec);
 
-  gr::HostOptions options;
-  options.spareContext = false;
-  options.workspaceDir = workDir.string();
-  gr::GraphRunner runner(bundlePath, std::move(options));
-  if (!runner.waitUntilLoaded(10000)) return 11;
-
-  // Synchronization barrier shared between the test thread and worker priority
-  // task #1; worker thread is joined by stopAndProcessExit before exit.
+  // Declared BEFORE `runner` so callback/barrier state strictly outlives
+  // `runner` and its worker thread on every normal and early-return path
+  // (native/AGENTS.md rule 13, ASTRA-R4-GR-11).
   std::mutex barrierMu;
   std::condition_variable barrierCv;
-  bool inPriority1 = false;
-  bool releasePriority1 = false;
-
+  bool inDispatchHook = false;
+  bool releaseDispatchHook = false;
+  std::atomic<int> dispatchHookHits{0};
   std::atomic<int> delivered{0};
   std::atomic<int> priorityNull{0};
   std::atomic<int> priorityNonNull{0};
   gr::ServiceCallResult::Status queuedStatus = gr::ServiceCallResult::Status::Ok;
+
+  gr::HostOptions options;
+  options.spareContext = false;
+  options.workspaceDir = workDir.string();
+  gr::GraphRunner runner(bundlePath, std::move(options));
+  PriorityDispatchTestGuard guard(runner, barrierMu, barrierCv, releaseDispatchHook);
+  if (!runner.waitUntilLoaded(10000)) return 11;
+
   runner.callAsync("slow", R"("sub_slow.started")", [&](gr::ServiceCallResult) { delivered.fetch_add(1); });
   runner.callAsync("echo", "{}", [&](gr::ServiceCallResult r) {
     queuedStatus = r.status;
     delivered.fetch_add(1);
   });
-  // Wait until `slow` is actively running inside the service loop before
-  // scheduling priority task #1, forcing dispatchOnePriorityTask() on the active loop.
+  // Wait until `slow` is actively running inside Loop::run() before scheduling
+  // the priority task so it enters dispatchOnePriorityTask() on the active loop.
   const auto waitStart = std::chrono::steady_clock::now();
   while (!fs::exists(startedMarker, ec)) {
     if (std::chrono::steady_clock::now() - waitStart > std::chrono::seconds(10)) return 15;
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
-  if (!gr::detail::schedulePriorityTaskForTest(runner, [&](gr::js::Engine*, gr::Guest*) {
-        std::unique_lock lock(barrierMu);
-        inPriority1 = true;
-        barrierCv.notify_all();
-        barrierCv.wait(lock, [&] { return releasePriority1; });
-      })) {
-    return 12;
-  }
-  {
-    std::unique_lock lock(barrierMu);
-    if (!barrierCv.wait_for(lock, std::chrono::seconds(10), [&] { return inPriority1; })) {
-      return 13;
+  // Synchronize strictly AFTER Loop::run()'s final cancellation check and
+  // BEFORE dispatchOnePriorityTask() locks mutex and pops priorityWork
+  // (ASTRA-R4-GR-13).
+  gr::detail::setBeforePriorityDispatchHookForTest(runner, [&] {
+    if (dispatchHookHits.fetch_add(1, std::memory_order_acq_rel) == 0) {
+      std::unique_lock lock(barrierMu);
+      inDispatchHook = true;
+      barrierCv.notify_all();
+      barrierCv.wait(lock, [&] { return releaseDispatchHook; });
     }
-  }
-  // Queue priority task #2 while priority task #1 holds the worker inside the
-  // active service loop, then start stopAndProcessExit on the main thread while
-  // a helper thread observes `stopping` and releases the barrier.
+  });
   if (!gr::detail::schedulePriorityTaskForTest(runner, [&](gr::js::Engine* eng, gr::Guest* gst) {
         if (eng == nullptr && gst == nullptr) {
           priorityNull.fetch_add(1);
@@ -664,15 +698,32 @@ int runFastExitSubprocess(const std::string& bundlePath, const std::string& mark
           priorityNonNull.fetch_add(1);
         }
       })) {
-    return 14;
+    return 12;
   }
+  {
+    std::unique_lock lock(barrierMu);
+    if (!barrierCv.wait_for(lock, std::chrono::seconds(10), [&] { return inDispatchHook; })) {
+      return 13;
+    }
+  }
+  // `releaser` is a stack-owned std::thread started on the subprocess main
+  // thread right before stopAndProcessExit(). It polls isStoppingForTest(runner)
+  // (synchronized under GraphRunner::Impl::mutex) until stopAndProcessExit()
+  // marks stopping = true, then sets releaseDispatchHook = true under
+  // barrierMu and notifies barrierCv so dispatchOnePriorityTask() dequeues and
+  // delivers (nullptr, nullptr). stopAndProcessExit() joins the worker thread
+  // first and then runs the beforeExit callback on the subprocess main thread,
+  // where releaser.join() completes before writing the marker file and calling
+  // std::_Exit(0) (ASTRA-R4-GR-15).
+  guard.armed = false;
   std::thread releaser([&] {
-    while (gr::detail::schedulePriorityTaskForTest(runner, [](gr::js::Engine*, gr::Guest*) {})) {
+    while (!gr::detail::isStoppingForTest(runner)) {
       std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
+    gr::detail::setBeforePriorityDispatchHookForTest(runner, nullptr);
     {
       std::lock_guard lock(barrierMu);
-      releasePriority1 = true;
+      releaseDispatchHook = true;
     }
     barrierCv.notify_all();
   });
@@ -684,6 +735,7 @@ int runFastExitSubprocess(const std::string& bundlePath, const std::string& mark
         std::ofstream out(markerPath, std::ios::binary | std::ios::trunc);
         out << "delivered=" << delivered.load()
             << ",queued=" << (queuedStatus == gr::ServiceCallResult::Status::Stopped ? "stopped" : "other")
+            << ",dispatchHookHits=" << dispatchHookHits.load()
             << ",priorityNull=" << priorityNull.load()
             << ",priorityNonNull=" << priorityNonNull.load() << "\n";
         out.flush();
@@ -728,10 +780,23 @@ globalThis.__nodetool = {
 };
 )JS");
   {
+    // Declared BEFORE `runner` so callback/barrier state strictly outlives
+    // `runner` and its worker thread (native/AGENTS.md rule 13, ASTRA-R4-GR-11).
+    std::mutex barrierMu;
+    std::condition_variable barrierCv;
+    bool inDispatchHook = false;
+    bool releaseDispatchHook = false;
+    std::atomic<int> dispatchHookHits{0};
+    std::atomic<int> delivered{0};
+    std::atomic<int> priorityNull{0};
+    std::atomic<int> priorityNonNull{0};
+    gr::ServiceCallResult::Status queuedStatus = gr::ServiceCallResult::Status::Ok;
+
     gr::HostOptions options;
     options.spareContext = true;
     options.workspaceDir = dir.path.string();
     gr::GraphRunner runner(bundle.string(), std::move(options));
+    PriorityDispatchTestGuard guard(runner, barrierMu, barrierCv, releaseDispatchHook);
     CHECK(ctx, runner.waitUntilLoaded(10000));
 
     // Submitting the former sentinel string through public call() must be treated
@@ -744,22 +809,16 @@ globalThis.__nodetool = {
     CHECK(ctx, aliveRes.ok());
     CHECK(ctx, aliveRes.json == R"({"ok":1})");
 
-    // Force the active-loop priority dispatch race (ASTRA-R3-GR-15):
-    // 1) Start a slow service call and wait until it is executing inside the active loop.
-    // 2) Pause the worker inside priority task #1 (inside dispatchOnePriorityTask).
-    // 3) Queue priority task #2 while stopping is still false.
-    // 4) Start stopAndDrain() on a helper thread, wait until `stopping` is set,
-    //    then release priority task #1.
-    // 5) Assert priority task #2 runs with (nullptr, nullptr) (never live engine/guest).
-    std::mutex barrierMu;
-    std::condition_variable barrierCv;
-    bool inPriority1 = false;
-    bool releasePriority1 = false;
-
-    std::atomic<int> delivered{0};
-    std::atomic<int> priorityNull{0};
-    std::atomic<int> priorityNonNull{0};
-    gr::ServiceCallResult::Status queuedStatus = gr::ServiceCallResult::Status::Ok;
+    // Force the exact active-loop priority dispatch race (ASTRA-R3-GR-15, ASTRA-R4-GR-13):
+    // 1) Start a slow service call and wait until it is executing inside Loop::run().
+    // 2) Install beforePriorityDispatchHook to pause the worker strictly AFTER
+    //    Loop::run()'s final cancellation check and BEFORE dispatchOnePriorityTask()
+    //    locks mutex to pop priorityWork.
+    // 3) Queue the priority task while stopping is still false; wait until the
+    //    worker pauses inside dispatchOnePriorityTask().
+    // 4) Start stopAndDrain() on a helper thread, wait until `stopping` is true,
+    //    then release the hook so dispatchOnePriorityTask() dequeues directly.
+    // 5) Assert dispatchHookHits == 1 and priorityNull == 1 (never live engine/guest).
     const fs::path startedMarker = dir.path / "main_slow.started";
     runner.callAsync("slow", R"("main_slow.started")", [&](gr::ServiceCallResult) { delivered.fetch_add(1); });
     runner.callAsync("echo", "{}", [&](gr::ServiceCallResult r) {
@@ -773,19 +832,15 @@ globalThis.__nodetool = {
       std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     CHECK(ctx, fs::exists(startedMarker, ec));
-    const bool scheduled1 = gr::detail::schedulePriorityTaskForTest(
-        runner, [&](gr::js::Engine*, gr::Guest*) {
-          std::unique_lock lock(barrierMu);
-          inPriority1 = true;
-          barrierCv.notify_all();
-          barrierCv.wait(lock, [&] { return releasePriority1; });
-        });
-    CHECK(ctx, scheduled1);
-    {
-      std::unique_lock lock(barrierMu);
-      CHECK(ctx, barrierCv.wait_for(lock, std::chrono::seconds(10), [&] { return inPriority1; }));
-    }
-    const bool scheduled2 = gr::detail::schedulePriorityTaskForTest(
+    gr::detail::setBeforePriorityDispatchHookForTest(runner, [&] {
+      if (dispatchHookHits.fetch_add(1, std::memory_order_acq_rel) == 0) {
+        std::unique_lock lock(barrierMu);
+        inDispatchHook = true;
+        barrierCv.notify_all();
+        barrierCv.wait(lock, [&] { return releaseDispatchHook; });
+      }
+    });
+    const bool scheduled = gr::detail::schedulePriorityTaskForTest(
         runner, [&](gr::js::Engine* eng, gr::Guest* gst) {
           if (eng == nullptr && gst == nullptr) {
             priorityNull.fetch_add(1);
@@ -793,45 +848,56 @@ globalThis.__nodetool = {
             priorityNonNull.fetch_add(1);
           }
         });
-    CHECK(ctx, scheduled2);
-
-    std::thread stopper([&] { gr::detail::stopAndDrain(runner); });
-    // Wait until stopAndDrain() has set `stopping = true` under the runner mutex.
-    while (gr::detail::schedulePriorityTaskForTest(runner, [](gr::js::Engine*, gr::Guest*) {})) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
+    CHECK(ctx, scheduled);
+    bool enteredHook = false;
     {
-      std::lock_guard lock(barrierMu);
-      releasePriority1 = true;
+      std::unique_lock lock(barrierMu);
+      enteredHook = barrierCv.wait_for(lock, std::chrono::seconds(10), [&] { return inDispatchHook; });
     }
-    barrierCv.notify_all();
-    stopper.join();
+    CHECK(ctx, enteredHook);
 
-    CHECK(ctx, delivered.load() == 2);
-    CHECK(ctx, priorityNull.load() == 1);
-    CHECK(ctx, priorityNonNull.load() == 0);
-    CHECK(ctx, queuedStatus == gr::ServiceCallResult::Status::Stopped);
+    if (enteredHook) {
+      std::thread stopper([&] { gr::detail::stopAndDrain(runner); });
+      // Wait until stopAndDrain() has set `stopping = true` under Impl::mutex.
+      while (!gr::detail::isStoppingForTest(runner)) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      }
+      gr::detail::setBeforePriorityDispatchHookForTest(runner, nullptr);
+      {
+        std::lock_guard lock(barrierMu);
+        releaseDispatchHook = true;
+      }
+      barrierCv.notify_all();
+      stopper.join();
+      guard.armed = false;
 
-    // Post-stop schedulePriorityTask returns false; callAsync returns 0 and
-    // invokes callback synchronously with Stopped; submit delivers cancelled.
-    CHECK(ctx, !gr::detail::schedulePriorityTaskForTest(runner, [](gr::js::Engine*, gr::Guest*) {}));
-    const auto afterStop = runner.call("echo", "{}");
-    CHECK(ctx, afterStop.status == gr::ServiceCallResult::Status::Stopped);
-    CHECK(ctx, afterStop.errorCode == "runner_stopped");
+      CHECK(ctx, delivered.load() == 2);
+      CHECK(ctx, dispatchHookHits.load() == 1);
+      CHECK(ctx, priorityNull.load() == 1);
+      CHECK(ctx, priorityNonNull.load() == 0);
+      CHECK(ctx, queuedStatus == gr::ServiceCallResult::Status::Stopped);
 
-    bool asyncRejectedSync = false;
-    const uint64_t rejectedId = runner.callAsync("echo", "{}", [&](gr::ServiceCallResult r) {
-      asyncRejectedSync = (r.status == gr::ServiceCallResult::Status::Stopped && r.errorCode == "runner_stopped");
-    });
-    CHECK(ctx, rejectedId == 0);
-    CHECK(ctx, asyncRejectedSync);
+      // Post-stop schedulePriorityTask returns false; callAsync returns 0 and
+      // invokes callback synchronously with Stopped; submit delivers cancelled.
+      CHECK(ctx, !gr::detail::schedulePriorityTaskForTest(runner, [](gr::js::Engine*, gr::Guest*) {}));
+      const auto afterStop = runner.call("echo", "{}");
+      CHECK(ctx, afterStop.status == gr::ServiceCallResult::Status::Stopped);
+      CHECK(ctx, afterStop.errorCode == "runner_stopped");
 
-    bool submitCancelledSync = false;
-    runner.submit("post-stop", "wf", "{}", "", [&](const std::string& msg, bool last) {
-      const auto j = Json::parse(msg, nullptr, false);
-      submitCancelledSync = last && j.is_object() && j.value("status", "") == "cancelled";
-    });
-    CHECK(ctx, submitCancelledSync);
+      bool asyncRejectedSync = false;
+      const uint64_t rejectedId = runner.callAsync("echo", "{}", [&](gr::ServiceCallResult r) {
+        asyncRejectedSync = (r.status == gr::ServiceCallResult::Status::Stopped && r.errorCode == "runner_stopped");
+      });
+      CHECK(ctx, rejectedId == 0);
+      CHECK(ctx, asyncRejectedSync);
+
+      bool submitCancelledSync = false;
+      runner.submit("post-stop", "wf", "{}", "", [&](const std::string& msg, bool last) {
+        const auto j = Json::parse(msg, nullptr, false);
+        submitCancelledSync = last && j.is_object() && j.value("status", "") == "cancelled";
+      });
+      CHECK(ctx, submitCancelledSync);
+    }
   }
 
   // Also test stopAndDrain() with spareContext enabled when shutdown wins
@@ -872,6 +938,7 @@ globalThis.__nodetool = {
       std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
       CHECK(ctx, content.find("delivered=2") != std::string::npos);
       CHECK(ctx, content.find("queued=stopped") != std::string::npos);
+      CHECK(ctx, content.find("dispatchHookHits=1") != std::string::npos);
       CHECK(ctx, content.find("priorityNull=1") != std::string::npos);
       CHECK(ctx, content.find("priorityNonNull=0") != std::string::npos);
     }

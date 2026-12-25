@@ -891,7 +891,12 @@ struct FileGrants {
   // Whether `path` names an existing directory inside a granted root that
   // holds a `.nodetool` subdirectory (nested project folder). Confines `path`
   // itself without granting access to entries inside `.nodetool/` (ASTRA-R3-GR-13).
+  // Propagates enumeration and unexpected metadata failures instead of turning
+  // indeterminate ownership into `false` (ASTRA-R4-GR-9).
   bool isNestedFolder(const std::string& path) const {
+    auto injectedError = [this](std::string_view point) -> int {
+      return hooks.failErrno ? hooks.failErrno(point) : 0;
+    };
     std::string real;
     try {
       real = resolve(path, Access::Read, "stat").resolved.real;
@@ -906,12 +911,26 @@ struct FileGrants {
     }
     const int dfd = fsapi::dirfd(dir.get());
     if (dfd < 0) throwErrno(errno, "stat", path);
-    while (fsapi::Entry* entry = fsapi::readdir(dir.get())) {
-      if (!reservedName(entry->d_name)) continue;
-      fsapi::FileStat st {};
-      if (fsapi::fstatat(dfd, entry->d_name, &st, 0) == 0 && S_ISDIR(st.st_mode)) {
-        return true;
+    for (;;) {
+      if (const int injected = injectedError("isNestedFolder:readdir"); injected != 0) {
+        throwErrno(injected, "scandir", path);
       }
+      errno = 0;
+      fsapi::Entry* entry = fsapi::readdir(dir.get());
+      if (entry == nullptr) {
+        if (errno != 0) throwErrno(errno, "scandir", path);
+        break;
+      }
+      if (!reservedName(entry->d_name)) continue;
+      if (const int injected = injectedError("isNestedFolder:fstatat"); injected != 0) {
+        throwErrno(injected, "stat", path);
+      }
+      fsapi::FileStat st {};
+      if (fsapi::fstatat(dfd, entry->d_name, &st, 0) != 0) {
+        if (errno == ENOENT || errno == ENOTDIR) continue;
+        throwErrno(errno, "stat", path);
+      }
+      if (S_ISDIR(st.st_mode)) return true;
     }
     return false;
   }

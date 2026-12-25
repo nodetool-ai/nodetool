@@ -23,6 +23,23 @@
 #include <thread>
 #include <utility>
 
+#ifdef NODETOOL_DOCSERVICE_TEST_HOOKS
+#include <algorithm>
+#include <charconv>
+#include <string_view>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+#endif
+
 namespace nt::documentservice {
 
 // Main event loop owns Checkpoint and its QLockFile. An optional single worker
@@ -133,17 +150,177 @@ private:
     // and the single checkpoint writer thread; all mutable fields are guarded by mutex.
     struct WriterState {
         explicit WriterState(QString targetPath)
-            : path(std::move(targetPath)),
+            : path(std::move(targetPath))
+#ifdef NODETOOL_DOCSERVICE_TEST_HOOKS
+              ,
               testGatePath(qEnvironmentVariable("NODETOOL_DOCSERVICE_TEST_CHECKPOINT_GATE")),
-              testGateEnteredPath(qEnvironmentVariable("NODETOOL_DOCSERVICE_TEST_CHECKPOINT_ENTERED")) {}
+              testGateEnteredPath(qEnvironmentVariable("NODETOOL_DOCSERVICE_TEST_CHECKPOINT_ENTERED")),
+              testGateTimeout(readTestGateTimeout())
+#endif
+        {}
         const QString path;
+#ifdef NODETOOL_DOCSERVICE_TEST_HOOKS
         const QString testGatePath;
         const QString testGateEnteredPath;
+        const std::chrono::milliseconds testGateTimeout;
+#endif
         std::mutex mutex;
         std::condition_variable cv;
         bool stopping = false;           // guarded by mutex
         std::optional<WriteJob> job;     // guarded by mutex
     };
+
+#ifdef NODETOOL_DOCSERVICE_TEST_HOOKS
+    static constexpr std::chrono::milliseconds kMaxTestGateTimeout{10'000};
+
+    static std::chrono::milliseconds readTestGateTimeout() {
+        const QByteArray raw = qgetenv("NODETOOL_DOCSERVICE_TEST_CHECKPOINT_GATE_TIMEOUT_MS");
+        if (raw.isEmpty()) { return kMaxTestGateTimeout; }
+        qint64 ms = 0;
+        const auto res = std::from_chars(raw.data(), raw.data() + raw.size(), ms);
+        if (res.ec != std::errc{} || res.ptr != raw.data() + raw.size() || ms <= 0) {
+            return kMaxTestGateTimeout;
+        }
+        return std::chrono::milliseconds(std::min<qint64>(ms, kMaxTestGateTimeout.count()));
+    }
+
+#ifdef _WIN32
+    // Checkpoint writer thread only. Owns one Windows file handle (native rules 6, 9).
+    class ScopedTestHandle {
+    public:
+        explicit ScopedTestHandle(HANDLE handle) noexcept : m_handle(handle) {}
+        ~ScopedTestHandle() {
+            if (*this) { (void)::CloseHandle(m_handle); }
+        }
+        ScopedTestHandle(const ScopedTestHandle&) = delete;
+        ScopedTestHandle& operator=(const ScopedTestHandle&) = delete;
+        ScopedTestHandle(ScopedTestHandle&&) = delete;
+        ScopedTestHandle& operator=(ScopedTestHandle&&) = delete;
+
+        explicit operator bool() const noexcept {
+            return m_handle != INVALID_HANDLE_VALUE && m_handle != nullptr;
+        }
+        HANDLE get() const noexcept { return m_handle; }
+
+    private:
+        HANDLE m_handle = INVALID_HANDLE_VALUE;
+    };
+
+    static bool isOwnedRegularTestGate(const QString& path) {
+        if (path.isEmpty()) { return false; }
+        const std::wstring widePath = path.toStdWString();
+        const DWORD attrs = ::GetFileAttributesW(widePath.c_str());
+        if (attrs == INVALID_FILE_ATTRIBUTES) { return false; }
+        constexpr DWORD kRejectedAttrs =
+            static_cast<DWORD>(FILE_ATTRIBUTE_DIRECTORY) | static_cast<DWORD>(FILE_ATTRIBUTE_REPARSE_POINT);
+        return (attrs & kRejectedAttrs) == 0U;
+    }
+
+    static void writeTestGateEnteredMarker(const QString& path) {
+        if (path.isEmpty()) { return; }
+        const std::wstring widePath = path.toStdWString();
+        constexpr DWORD kCreateFlags =
+            static_cast<DWORD>(FILE_ATTRIBUTE_NORMAL) | static_cast<DWORD>(FILE_FLAG_OPEN_REPARSE_POINT);
+        const ScopedTestHandle handle(::CreateFileW(
+            widePath.c_str(),
+            GENERIC_WRITE,
+            FILE_SHARE_READ,
+            nullptr,
+            CREATE_NEW,
+            kCreateFlags,
+            nullptr));
+        if (!handle) { return; }
+        constexpr std::string_view marker = "1\n";
+        std::size_t written = 0;
+        while (written < marker.size()) {
+            const auto remaining = marker.substr(written);
+            DWORD chunk = 0;
+            if (!::WriteFile(handle.get(), remaining.data(), static_cast<DWORD>(remaining.size()),
+                             &chunk, nullptr) ||
+                chunk == 0) {
+                return;
+            }
+            written += static_cast<std::size_t>(chunk);
+        }
+    }
+#else
+    // Checkpoint writer thread only. Owns one POSIX file descriptor (native rules 6, 9).
+    class ScopedTestFd {
+    public:
+        explicit ScopedTestFd(int fd) noexcept : m_fd(fd) {}
+        ~ScopedTestFd() {
+            if (m_fd >= 0) { (void)::close(m_fd); }
+        }
+        ScopedTestFd(const ScopedTestFd&) = delete;
+        ScopedTestFd& operator=(const ScopedTestFd&) = delete;
+        ScopedTestFd(ScopedTestFd&&) = delete;
+        ScopedTestFd& operator=(ScopedTestFd&&) = delete;
+
+        explicit operator bool() const noexcept { return m_fd >= 0; }
+        int get() const noexcept { return m_fd; }
+
+    private:
+        int m_fd = -1;
+    };
+
+    static bool isOwnedRegularTestGate(const QString& path) {
+        if (path.isEmpty()) { return false; }
+        const QByteArray nativePath = QFile::encodeName(path);
+        struct stat st {};
+        if (::lstat(nativePath.constData(), &st) != 0) { return false; }
+        return S_ISREG(st.st_mode) && st.st_uid == ::geteuid();
+    }
+
+    static void writeTestGateEnteredMarker(const QString& path) {
+        if (path.isEmpty()) { return; }
+        const QByteArray nativePath = QFile::encodeName(path);
+        unsigned int flags = static_cast<unsigned int>(O_CREAT) |
+                             static_cast<unsigned int>(O_EXCL) |
+                             static_cast<unsigned int>(O_WRONLY) |
+                             static_cast<unsigned int>(O_NOFOLLOW);
+#ifdef O_CLOEXEC
+        flags |= static_cast<unsigned int>(O_CLOEXEC);
+#endif
+        const ScopedTestFd fd(::open(nativePath.constData(), static_cast<int>(flags), mode_t{0600}));
+        if (!fd) { return; }
+        constexpr std::string_view marker = "1\n";
+        std::size_t written = 0;
+        while (written < marker.size()) {
+            const auto remaining = marker.substr(written);
+            const ssize_t n = ::write(fd.get(), remaining.data(), remaining.size());
+            if (n < 0) {
+                if (errno == EINTR) { continue; }
+                return;
+            }
+            if (n == 0) { return; }
+            written += static_cast<std::size_t>(n);
+        }
+    }
+#endif
+
+    // Checkpoint writer thread only. Parks deterministically behind an owned test
+    // gate file up to state->testGateTimeout (hard ceiling kMaxTestGateTimeout)
+    // or until shutdown signals state->stopping.
+    static bool waitForTestGate(const std::shared_ptr<WriterState>& state) {
+        if (!isOwnedRegularTestGate(state->testGatePath)) { return true; }
+        writeTestGateEnteredMarker(state->testGateEnteredPath);
+        const auto started = std::chrono::steady_clock::now();
+        while (isOwnedRegularTestGate(state->testGatePath)) {
+            const auto elapsed = std::chrono::steady_clock::now() - started;
+            if (elapsed >= state->testGateTimeout) { break; }
+            const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+                state->testGateTimeout - elapsed);
+            const auto step = std::max(
+                std::chrono::milliseconds(1),
+                std::min(remaining, std::chrono::milliseconds(5)));
+            std::unique_lock lock(state->mutex);
+            if (state->cv.wait_for(lock, step, [&state] { return state->stopping; })) {
+                return false;
+            }
+        }
+        return true;
+    }
+#endif
 
     static bool writeAtomicBytes(const QString& path, const QByteArray& bytes) {
         if (bytes.size() > maxBytes) { return false; }
@@ -172,22 +349,9 @@ private:
                 job = std::move(*state->job);
                 state->job.reset();
             }
-            if (!state->testGatePath.isEmpty() && QFileInfo::exists(state->testGatePath)) {
-                if (!state->testGateEnteredPath.isEmpty()) {
-                    QFile entered(state->testGateEnteredPath);
-                    if (entered.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-                        (void)entered.write("1\n");
-                        entered.close();
-                    }
-                }
-                while (QFileInfo::exists(state->testGatePath)) {
-                    std::unique_lock lock(state->mutex);
-                    if (state->cv.wait_for(lock, std::chrono::milliseconds(5),
-                                           [&state] { return state->stopping; })) {
-                        return;
-                    }
-                }
-            }
+#ifdef NODETOOL_DOCSERVICE_TEST_HOOKS
+            if (!waitForTestGate(state)) { return; }
+#endif
             const bool ok = writeAtomicBytes(state->path, job.bytes);
             bool stoppingNow = false;
             {

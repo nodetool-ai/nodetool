@@ -610,7 +610,7 @@ if(PROJECT_IS_TOP_LEVEL)
   add_dependencies(gr_file_handle_tests gr_file_handle_test_bundle)
   add_test(NAME gr_file_handle_tests COMMAND gr_file_handle_tests "${GR_FILE_HANDLE_TEST}")
   add_executable(gr_models_tests unittests/models.cpp)
-  target_link_libraries(gr_models_tests PRIVATE gr_kernel gr_js)
+  target_link_libraries(gr_models_tests PRIVATE gr_kernel gr_js Threads::Threads)
   set(GR_MODELS_TEST "${CMAKE_CURRENT_BINARY_DIR}/models-test.js")
   set(GR_MODELS_IMPORT_TEST "${CMAKE_CURRENT_BINARY_DIR}/models-import-test.js")
   add_custom_target(gr_models_test_bundle ALL

@@ -193,13 +193,17 @@ struct LiveRenderState {
 
 // One loaded plug-in instance, keyed by the caller (one per timeline track).
 // Thread affinity:
-// - render(), process(), processLiveBlock(): worker / real-time live audio threads.
-//   processLiveBlock() uses try_to_lock on `lock` so state save/load never stalls live audio;
-//   when contended it smoothly fades out/in instead of blocking.
-// - load(), getState(), tryGetState(), setState(), prepareLive(), acquireLiveLease(),
-//   acquireRecordingLease(), processRecordingBlock(), preset/parameter/editor calls:
-//   message/control thread. `lock` guards exclusive plug-in access, `mode_`, and `paramIndex_`;
-//   `stateMutex_` guards base64 state strings outside `lock` (lock order when nested: `lock` then `stateMutex_`).
+// - render(), process(), renderWithState(), processWithState(), processLiveBlock(): worker / real-time
+//   live audio threads (and message thread in tests). processLiveBlock() uses try_to_lock on `lock` so
+//   state save/load never stalls live audio; when contended it smoothly fades out/in instead of blocking.
+// - load() and ~Instance(): JUCE message thread only.
+// - getState(), tryGetState(), setState(), prepareOffline(), prepareLive(), probeLiveLatency(),
+//   acquireLiveLease(), acquireRecordingLease(), processRecordingBlock(), preset/parameter/editor calls:
+//   primarily JUCE message/control thread; every public setup/state/prepare entry point enforces the
+//   strict global lock order `MessageManager::Lock -> Instance::lock -> stateMutex_` whenever called
+//   off the message thread on an external VST3/AU plug-in (ASTRA-R4-OTH-18).
+// - `lock` guards exclusive plug-in access, `mode_`, and `paramIndex_`; `stateMutex_` guards base64
+//   state strings outside `lock`.
 class Instance {
 public:
     enum class OperatingMode : std::uint8_t {
@@ -286,7 +290,8 @@ public:
 
     // Base64 of getStateInformation(); empty when the plug-in reports none.
     // Base64 encoding happens outside `lock` so live audio is not blocked during serialization.
-    juce::String getState();
+    // Enforces global lock order `MessageManager::Lock -> Instance::lock` when called off the message thread.
+    juce::String getState(CancellationContext* cancelCtx = nullptr);
     // Non-blocking try-lock state capture for periodic editor polling; returns nullopt if busy.
     std::optional<juce::String> tryGetState();
     juce::var listPresets();
@@ -313,7 +318,9 @@ public:
     // Applies base64 state unless it is what the instance already holds. Empty
     // state restores the sound the plug-in loaded with, so one instance can
     // render a track with saved state and then a track without.
-    bool setState(const juce::String& base64, juce::String& error);
+    // Enforces global lock order `MessageManager::Lock -> Instance::lock` when called off the message thread.
+    bool setState(const juce::String& base64, juce::String& error,
+                  CancellationContext* cancelCtx = nullptr);
 
     // Prepares the plug-in for offline (non-realtime) rendering or editor recording
     // through Instance::prepare(), keeping cached preparation state in sync.
@@ -345,58 +352,31 @@ public:
         return operatingMode() == OperatingMode::RecordingActive;
     }
 
-    // Renders `frames` frames of stereo at `sampleRate`. The plug-in is reset
-    // first, so a render depends only on its state and the events.
-    // When `cancel` becomes true, aborts between 512-sample blocks cleanly.
+    // Renders `frames` frames of stereo at `sampleRate`. Routes through renderWithState()
+    // so setup always obeys `MessageManager::Lock -> Instance::lock` before offline processing.
+    // When `cancel` or `cancelCtx` becomes cancelled, aborts cleanly between 512-sample blocks.
     bool render(double sampleRate, juce::int64 frames, const std::vector<NoteEvent>& events,
                 juce::AudioBuffer<float>& out, juce::String& error,
-                const std::atomic<bool>* cancel = nullptr);
+                const std::atomic<bool>* cancel = nullptr,
+                CancellationContext* cancelCtx = nullptr);
 
-    // Processes stereo `input` through an audio effect plug-in at `sampleRate`.
-    // The plug-in is reset first and latency is compensated to match `input`'s length.
-    // When `cancel` becomes true, aborts between 512-sample blocks cleanly.
+    // Processes stereo `input` through an audio effect plug-in at `sampleRate`. Routes through
+    // processWithState() so setup always obeys `MessageManager::Lock -> Instance::lock` before
+    // offline processing. Latency is compensated to match `input`'s length.
     bool process(double sampleRate, const juce::AudioBuffer<float>& input,
                  juce::AudioBuffer<float>& out, juce::String& error,
-                 const std::atomic<bool>* cancel = nullptr);
-
-    // Prepared base64 state decoded outside `Instance::lock` for serialized apply.
-    // Thread affinity: value type owned by a single caller thread (worker or message thread);
-    // never accessed concurrently across threads.
-    struct DecodedState {
-        juce::String target;
-        juce::MemoryBlock bytes;
-        bool hasDecodedBytes = false;
-        bool isEmptyTarget = false;
-    };
-    bool decodeStateForApply(const juce::String& base64, DecodedState& decoded, juce::String& error,
-                             bool forceDecode = false) const;
-    bool applyDecodedStateLocked(DecodedState& decoded, juce::String& error);
-    // Revalidates target against `appliedState_` while holding `guard`; if another request
-    // mutated state since off-lock preparation, unlocks `guard` to decode off-lock, re-locks,
-    // re-checks cancellation and operating mode, and applies atomically (ASTRA-R3-OTH-22).
-    bool applyStateUnderLockWithRetry(const juce::String& base64, DecodedState& decoded,
-                                      std::unique_lock<std::recursive_mutex>& guard,
-                                      bool rejectBusyMode, const char* opName,
-                                      juce::String& error,
-                                      const std::atomic<bool>* cancel = nullptr);
-    // Acquires setup locks in strict global order (MessageManager::Lock -> Instance::lock when
-    // off the message thread on an external VST3/AU plug-in), applies optional state, prepares
-    // offline processing, and releases MessageManager::Lock while keeping `guard` locked.
-    bool acquireAndPrepareOfflineLocked(bool applyState, const juce::String& state, DecodedState& decoded,
-                                        double sampleRate, const char* opName,
-                                        std::unique_lock<std::recursive_mutex>& guard,
-                                        juce::String& error,
-                                        const std::atomic<bool>* cancel = nullptr,
-                                        CancellationContext* cancelCtx = nullptr);
-    void invokePreApplyLockHookForTest() const;
+                 const std::atomic<bool>* cancel = nullptr,
+                 CancellationContext* cancelCtx = nullptr);
 
     // Prepares the plug-in for real-time shared-memory streaming at `sampleRate`.
     bool prepareLive(double sampleRate, int maxBlockFrames, juce::String& error);
     // Total scratch channels required for live processing at the last prepared bus layout (>= 2).
     int preparedChannels() const noexcept { return preparedChannels_.load(std::memory_order_acquire); }
 
-    // Ensures live preparation at `sampleRate` (without resetting if already prepared at that rate)
-    // and re-probes the plug-in's current effective latency (0 when bypassed).
+    // Ensures live preparation at `sampleRate` when Idle (without resetting if already prepared
+    // at that rate) and re-probes the plug-in's current effective latency (0 when bypassed).
+    // While LiveReserved, answers compatible probes from the current configuration without calling
+    // prepare() and rejects incompatible sampleRate or maxBlockFrames probes (ASTRA-R4-OTH-19).
     bool probeLiveLatency(double sampleRate, int maxBlockFrames, int& latencyOut, juce::String& error,
                           std::uint64_t* latencyGenerationOut = nullptr);
 
@@ -438,6 +418,50 @@ public:
     std::recursive_mutex lock;
 
 private:
+    friend bool renderWithState(Instance& inst, bool applyState, const juce::String& state,
+                                double sampleRate, juce::int64 frames, const std::vector<NoteEvent>& events,
+                                juce::AudioBuffer<float>& out, juce::String& error,
+                                const std::atomic<bool>* cancel,
+                                CancellationContext* cancelCtx);
+    friend bool processWithState(Instance& inst, bool applyState, const juce::String& state,
+                                 double sampleRate, const juce::AudioBuffer<float>& input,
+                                 juce::AudioBuffer<float>& out, juce::String& error,
+                                 const std::atomic<bool>* cancel,
+                                 CancellationContext* cancelCtx);
+
+    // Prepared base64 state decoded outside `Instance::lock` for serialized apply.
+    // Thread affinity: stack-local value type owned by a single caller thread (worker or message thread);
+    // never accessed concurrently across threads.
+    struct DecodedState {
+        juce::String target;
+        juce::MemoryBlock bytes;
+        bool hasDecodedBytes = false;
+        bool isEmptyTarget = false;
+    };
+
+    // Stack-only RAII guard ensuring MessageManager::Lock::exit() runs on all exit paths.
+    // Thread affinity: caller thread only; lock pointer is shared briefly via std::weak_ptr in
+    // CancellationContext so Host::shutdown() can abort pending MessageManager::Lock waits (Rules 1 and 12).
+    struct ScopedMmExit {
+        std::shared_ptr<juce::MessageManager::Lock> lock;
+        CancellationContext* cancelCtx = nullptr;
+        bool acquired = false;
+        ScopedMmExit() = default;
+        ~ScopedMmExit() noexcept { release(); }
+        ScopedMmExit(const ScopedMmExit&) = delete;
+        ScopedMmExit& operator=(const ScopedMmExit&) = delete;
+        void release() noexcept {
+            if (acquired && lock) {
+                lock->exit();
+                acquired = false;
+            }
+            lock.reset();
+            if (cancelCtx) {
+                cancelCtx->pruneMessageLockWaiters();
+            }
+        }
+    };
+
     static constexpr std::uint64_t packLatency(std::uint32_t gen, int latency) noexcept {
         return (static_cast<std::uint64_t>(gen) << 32) |
                static_cast<std::uint32_t>(latency < 0 ? 0 : latency);
@@ -481,6 +505,42 @@ private:
     void releaseLiveReservation() noexcept;
     void releaseRecordingReservation() noexcept;
     bool checkOfflineModeAllowedLocked(const char* opName, juce::String& error) const;
+    bool decodeStateForApply(const juce::String& base64, DecodedState& decoded, juce::String& error,
+                             bool forceDecode = false) const;
+    bool applyDecodedStateLocked(DecodedState& decoded, juce::String& error);
+    // Acquires setup/control locks in strict global order: MessageManager::Lock (when off the
+    // message thread on an external VST3/AU plug-in) -> Instance::lock.
+    bool acquireOrderedLocks(ScopedMmExit& mmExit, std::unique_lock<std::recursive_mutex>& guard,
+                             juce::String& error,
+                             const std::atomic<bool>* cancel = nullptr,
+                             CancellationContext* cancelCtx = nullptr);
+    // Revalidates target against `appliedState_` while holding `mmExit` + `guard`; if another request
+    // mutated state since off-lock preparation, unlocks both locks to decode off-lock, then re-acquires
+    // in strict global order (`MessageManager::Lock -> Instance::lock`) (ASTRA-R3-OTH-22 / ASTRA-R4-OTH-18).
+    bool applyStateUnderLockWithRetry(const juce::String& base64, DecodedState& decoded,
+                                      ScopedMmExit& mmExit,
+                                      std::unique_lock<std::recursive_mutex>& guard,
+                                      bool rejectBusyMode, const char* opName,
+                                      juce::String& error,
+                                      const std::atomic<bool>* cancel = nullptr,
+                                      CancellationContext* cancelCtx = nullptr);
+    // Acquires setup locks in strict global order, applies optional state, prepares offline
+    // processing at `sampleRate`, and releases MessageManager::Lock while keeping `guard` locked.
+    bool acquireAndPrepareOfflineLocked(bool applyState, const juce::String& state, DecodedState& decoded,
+                                        double sampleRate, const char* opName,
+                                        std::unique_lock<std::recursive_mutex>& guard,
+                                        juce::String& error,
+                                        const std::atomic<bool>* cancel = nullptr,
+                                        CancellationContext* cancelCtx = nullptr);
+    void invokePreApplyLockHookForTest() const;
+    // Already-prepared locked offline implementations; callers MUST hold `lock` after
+    // acquireAndPrepareOfflineLocked() (never call prepare() inside these methods).
+    bool renderPreparedLocked(double sampleRate, juce::int64 frames, const std::vector<NoteEvent>& events,
+                              juce::AudioBuffer<float>& out, juce::String& error,
+                              const std::atomic<bool>* cancel);
+    bool processPreparedLocked(double sampleRate, const juce::AudioBuffer<float>& input,
+                               juce::AudioBuffer<float>& out, juce::String& error,
+                               const std::atomic<bool>* cancel);
     std::uint64_t recordLatencyUpdate(int newLatency, bool forceNotify) noexcept;
     void deliverLatencyNotification();
     void prepare(double sampleRate, bool nonRealtime = true, int blockSize = block_);

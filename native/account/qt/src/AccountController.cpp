@@ -15,6 +15,7 @@
 #include <QSysInfo>
 
 #include <atomic>
+#include <cstdio>
 #include <deque>
 #include <map>
 #include <mutex>
@@ -106,6 +107,7 @@ struct AccountController::Core : std::enable_shared_from_this<Core> {
   struct IndexSelection {
     std::shared_ptr<AccountSession> session;
     AccountSession::Status status;
+    std::vector<std::shared_ptr<AccountSession>> pendingSessions;
   };
 
   std::shared_ptr<AccountSession> sessionForUser(const std::string& userId) {
@@ -155,31 +157,45 @@ struct AccountController::Core : std::enable_shared_from_this<Core> {
   IndexSelection sessionFromIndex() {
     const std::shared_ptr<AccountSession> held = currentSession();
     const std::string origin = normalizeOrigin(services.serverOrigin);
+    IndexSelection signedIn;
     IndexSelection first;
     std::optional<AccountSession::Status> heldStatus;
+    std::vector<std::shared_ptr<AccountSession>> pendingSessions;
     for (const AccountEntry& entry : AccountsIndex(services.dataDir).list()) {
       if (normalizeOrigin(entry.serverOrigin) != origin) {
         continue;
       }
       std::shared_ptr<AccountSession> candidate = sessionForUser(entry.userId);
       const AccountSession::Status status = candidate->status();
-      if (status.state == SessionState::SignedIn) {
-        return {adopt(held, std::move(candidate)), status};
+      if (!status.storeAccessDenied && status.serverEndPending) {
+        pendingSessions.push_back(candidate);
+      }
+      if (!signedIn.session && status.state == SessionState::SignedIn) {
+        signedIn = {candidate, status, {}};
       }
       if (candidate == held) {
         heldStatus = status;
       }
       if (!first.session) {
-        first = {std::move(candidate), status};
+        first = {std::move(candidate), status, {}};
       }
     }
+    if (held && !heldStatus) {
+      heldStatus = held->status();
+      if (!heldStatus->storeAccessDenied && heldStatus->serverEndPending) {
+        pendingSessions.push_back(held);
+      }
+    }
+    if (signedIn.session) {
+      return {adopt(held, std::move(signedIn.session)), signedIn.status, std::move(pendingSessions)};
+    }
     if (held) {
-      return {held, heldStatus ? *heldStatus : held->status()};
+      return {held, *heldStatus, std::move(pendingSessions)};
     }
     if (!first.session) {
-      return {};
+      return {{}, {}, std::move(pendingSessions)};
     }
-    return {adopt(held, std::move(first.session)), first.status};
+    return {adopt(held, std::move(first.session)), first.status, std::move(pendingSessions)};
   }
 
   // Holds `next` unless another thread replaced `expected` meanwhile.
@@ -219,8 +235,13 @@ AccountController::AccountController(AccountServices services, QObject* parent)
   serverEndTimer_.setSingleShot(true);
   connect(&serverEndTimer_, &QTimer::timeout, this, [this] {
     tasks_->post([core = core_] {
-      const auto session = core->currentSession();
-      const bool pending = session && session->endPendingSessions() == ServerEnd::Pending;
+      const auto selection = core->sessionFromIndex();
+      bool pending = false;
+      for (const auto& s : selection.pendingSessions) {
+        if (s && s->endPendingSessions() == ServerEnd::Pending) {
+          pending = true;
+        }
+      }
       core->toUi([pending](AccountController& controller) {
         controller.serverEndAttempt_ = pending ? controller.serverEndAttempt_ + 1 : 0;
         controller.refreshState();
@@ -367,7 +388,9 @@ void AccountController::refreshState() {
       }
       snapshot.state = allowed && status.state == SessionState::SignedIn ? State::SignedIn : State::SignedOut;
       snapshot.displayName = QString::fromStdString(status.displayName);
-      snapshot.serverEndPending = status.serverEndPending;
+      snapshot.serverEndPending = status.serverEndPending || !selection.pendingSessions.empty();
+    } else if (!selection.pendingSessions.empty()) {
+      snapshot.serverEndPending = true;
     }
     core->toUi([snapshot, sequence](AccountController& controller) {
       if (sequence == controller.refreshSequence_) {
@@ -435,66 +458,86 @@ void AccountController::signIn() {
     signInThread_.join();
   }
   signInThread_ = std::thread([core = core_, device] {
-    AccountSessionOptions options = core->options({});
-    SignInFlow flow(*core->services.store, *core->services.endpoint, options);
-    const std::optional<std::string> url = flow.begin(core->services.app, device);
-    if (!url) {
-      core->toUi([](AccountController& controller) {
-        controller.onSignInFinished(false, {}, tr("The sign-in could not open a port on this computer for the browser to return to."));
-      });
-      return;
-    }
-    {
-      const std::lock_guard lock(core->mutex);
-      core->flow = &flow;
-      // A cancel that came before the flow was published.
-      if (core->attemptCancelled) {
-        flow.cancel();
-      }
-    }
-    const QUrl authorize(QString::fromStdString(*url));
-    core->toUi([authorize](AccountController& controller) { emit controller.browserRequested(authorize); });
-    const SignInResult result = flow.finish(core->services.signInTimeout);
-    bool cancelled = false;
-    {
-      const std::lock_guard lock(core->mutex);
-      core->flow = nullptr;
-      cancelled = core->attemptCancelled;
-    }
-    QString message;
-    switch (result.status) {
-    case SignInStatus::SignedIn: {
-      auto session = std::make_shared<AccountSession>(*core->services.store, *core->services.endpoint,
-                                                      core->options(result.userId));
-      if (cancelled) {
-        // The cancel came while the code was being exchanged. The session
-        // the server just made is ended rather than kept.
-        session->signOut();
-        core->toUi([](AccountController& controller) { controller.onSignInFinished(false, {}, {}); });
+    try {
+      AccountSessionOptions options = core->options({});
+      SignInFlow flow(*core->services.store, *core->services.endpoint, options);
+      const std::optional<std::string> url = flow.begin(core->services.app, device);
+      if (!url) {
+        core->toUi([](AccountController& controller) {
+          controller.onSignInFinished(
+              false, {}, tr("The sign-in could not open a port on this computer for the browser to return to."));
+        });
         return;
       }
-      const std::lock_guard lock(core->mutex);
-      core->sessionsByUser[result.userId] = session;
-      core->session = std::move(session);
-      break;
+      {
+        const std::lock_guard lock(core->mutex);
+        core->flow = &flow;
+        // A cancel that came before the flow was published.
+        if (core->attemptCancelled) {
+          flow.cancel();
+        }
+      }
+      const QUrl authorize(QString::fromStdString(*url));
+      core->toUi([authorize](AccountController& controller) { emit controller.browserRequested(authorize); });
+      const SignInResult result = flow.finish(core->services.signInTimeout);
+      bool cancelled = false;
+      {
+        const std::lock_guard lock(core->mutex);
+        core->flow = nullptr;
+        cancelled = core->attemptCancelled;
+      }
+      QString message;
+      switch (result.status) {
+      case SignInStatus::SignedIn: {
+        // Shared with Core::session and sessionsByUser (Rule 1).
+        auto session = std::make_shared<AccountSession>(*core->services.store, *core->services.endpoint,
+                                                        core->options(result.userId));
+        if (cancelled) {
+          // The cancel came after persistence: compensate only if this exact
+          // session is still current under `account.lock`.
+          if (result.persisted) {
+            (void)compensateSignIn(*core->services.store, *core->services.endpoint, core->options(result.userId),
+                                   *result.persisted, std::chrono::milliseconds(500));
+          }
+          core->toUi([](AccountController& controller) { controller.onSignInFinished(false, {}, {}); });
+          return;
+        }
+        const std::lock_guard lock(core->mutex);
+        core->sessionsByUser[result.userId] = session;
+        core->session = std::move(session);
+        break;
+      }
+      case SignInStatus::Denied:
+        message = result.message.empty()
+                      ? tr("The sign-in was declined.")
+                      : tr("The sign-in was declined: %1").arg(QString::fromStdString(result.message));
+        break;
+      case SignInStatus::TimedOut:
+        // A cancel ends the wait the same way. The person chose it, so there
+        // is nothing to explain.
+        break;
+      case SignInStatus::Failed:
+        message = result.message.empty() ? tr("The sign-in failed.") : QString::fromStdString(result.message);
+        break;
+      }
+      const bool signedIn = result.status == SignInStatus::SignedIn;
+      const QString name = QString::fromStdString(result.displayName);
+      core->toUi([signedIn, name, message](AccountController& controller) {
+        controller.onSignInFinished(signedIn, name, message);
+      });
+    } catch (...) {
+      try {
+        {
+          const std::lock_guard lock(core->mutex);
+          core->flow = nullptr;
+        }
+        core->toUi([](AccountController& controller) {
+          controller.onSignInFinished(false, {}, tr("The sign-in failed unexpectedly."));
+        });
+      } catch (...) {
+        std::fputs("nodetool_account: sign-in fallback reset failed\n", stderr);
+      }
     }
-    case SignInStatus::Denied:
-      message = result.message.empty() ? tr("The sign-in was declined.")
-                                       : tr("The sign-in was declined: %1").arg(QString::fromStdString(result.message));
-      break;
-    case SignInStatus::TimedOut:
-      // A cancel ends the wait the same way. The person chose it, so there
-      // is nothing to explain.
-      break;
-    case SignInStatus::Failed:
-      message = result.message.empty() ? tr("The sign-in failed.") : QString::fromStdString(result.message);
-      break;
-    }
-    const bool signedIn = result.status == SignInStatus::SignedIn;
-    const QString name = QString::fromStdString(result.displayName);
-    core->toUi([signedIn, name, message](AccountController& controller) {
-      controller.onSignInFinished(signedIn, name, message);
-    });
   });
 }
 

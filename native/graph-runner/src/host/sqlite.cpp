@@ -337,17 +337,27 @@ struct BusyWait {
   sqlite3* db = nullptr;
   int timeoutMs = 0;
   std::chrono::steady_clock::time_point since;
+  std::function<void(int)> onBusyWait;
 };
 
 int busyWait(void* arg, int count) {
   auto* wait = static_cast<BusyWait*>(arg);
   const auto now = std::chrono::steady_clock::now();
   if (count == 0) wait->since = now;
+  if (wait->onBusyWait) wait->onBusyWait(count);
   if (sqlite3_is_interrupted(wait->db)) return 0;
   if (now - wait->since >= std::chrono::milliseconds(wait->timeoutMs)) return 0;
   sqlite3_sleep(count < 10 ? 1 : 5);
   return 1;
 }
+
+// Engine-scoped test hook state kept until installSqlite reads it.
+// Thread affinity: guest worker thread only.
+constexpr const char* kSqliteBusyWaitHookState = "gr.sqliteBusyWaitHook";
+struct SqliteBusyWaitHookState final : js::NativePayload {
+  explicit SqliteBusyWaitHookState(std::function<void(int)> fn) : onBusyWait(std::move(fn)) {}
+  const std::function<void(int)> onBusyWait;
+};
 
 // Prepared statement entry owned by State.
 // Thread affinity: the guest worker thread only.
@@ -371,6 +381,8 @@ struct State {
   bool queryOnly = false;
   // Shared with the embedder, which interrupts from another thread.
   std::shared_ptr<SqliteConnections> connections;
+  // Optional test observer invoked inside busyWait on the guest thread.
+  std::function<void(int)> onBusyWait;
   // Declaration order ensures busyWaits outlives dbs, and dbs outlives statements.
   std::unordered_map<sqlite3*, std::unique_ptr<BusyWait>> busyWaits;
   std::unordered_map<int, UniqueDb> dbs;
@@ -755,7 +767,7 @@ js::Value fnOpen(State& st, js::Engine& e, Args a) {
 
   sqlite3_extended_result_codes(dbPtr, 1);
   if (st.connections) {
-    auto wait = std::make_unique<BusyWait>(BusyWait{dbPtr, timeout, {}});
+    auto wait = std::make_unique<BusyWait>(BusyWait{dbPtr, timeout, {}, st.onBusyWait});
     auto [it, inserted] = st.busyWaits.try_emplace(dbPtr, std::move(wait));
     (void)inserted;
     busyWaitGuard.ptr = dbPtr;
@@ -1010,9 +1022,18 @@ js::Value fnLoadExtension(State& st, js::Engine& e, Args a) {
 
 }  // namespace
 
+void setSqliteBusyWaitHook(js::Engine& engine, std::function<void(int count)> onBusyWait) {
+  engine.setHostState(kSqliteBusyWaitHookState,
+                      std::make_shared<SqliteBusyWaitHookState>(std::move(onBusyWait)));
+}
+
 void installSqlite(js::Engine& engine, const js::Value& object, const HostOptions& options) {
   // native-rules #1: state shared by the sqlite host functions, no justification
   auto state = std::make_shared<State>();
+  if (auto hook = std::dynamic_pointer_cast<SqliteBusyWaitHookState>(
+          engine.hostState(kSqliteBusyWaitHookState))) {
+    state->onBusyWait = hook->onBusyWait;
+  }
   if (!options.sqliteDirectory.empty()) {
     std::error_code ec;
     const fs::path dirPath = pathFromUtf8(options.sqliteDirectory);

@@ -814,18 +814,37 @@ void guestTextEncodingPreservesNativeAndLegacy(LoadedGuest& g) {
                   "try { new TextDecoder('iso-8859-2', opts); return 'unexpected:' + calls; } "
                   "catch (e) { return e.name + ':' + e.message + ':' + calls; } })()"),
            "RangeError:legacy-getter-boom:1");
-  // ASTRA-R3-GR-14: ES subclasses of TextDecoder construct and decode cleanly
-  // for both native and legacy encodings, preserving prototype chain, getters,
-  // super.decode(), and single options getter evaluation.
+  // ASTRA-R3-GR-14 / ASTRA-R4-GR-10: ES subclasses of TextDecoder construct and
+  // decode cleanly for both native and legacy encodings, preserving prototype
+  // chain, getters, super.decode(), single options getter evaluation, and
+  // receiver-specific instanceof semantics (siblings and base instances).
   CHECK_EQ(g.eval("(() => { class Legacy extends TextDecoder { "
-                  "custom() { return this.encoding + ':' + this.fatal + ':' + this.ignoreBOM; } "
+                  "#tag = 'legacy'; "
+                  "custom() { return this.encoding + ':' + this.fatal + ':' + this.ignoreBOM + ':' + this.#tag; } "
                   "decode(input, opts) { return '[' + super.decode(input, opts) + ']'; } } "
+                  "class Sibling extends TextDecoder { #other = 1; getOther() { return this.#other; } } "
+                  "class Grandchild extends Legacy {} "
                   "const d = new Legacy('iso-8859-2', { fatal: true, ignoreBOM: true }); "
                   "const n = new Legacy('utf-8'); "
-                  "return [d instanceof Legacy, d instanceof TextDecoder, d.custom(), "
-                  "d.decode(new Uint8Array([0xa1, 0x41])), n instanceof Legacy, "
-                  "n.decode(new Uint8Array([72, 105]))].join('|'); })()"),
-           "true|true|iso-8859-2:true:true|[\xC4\x84" "A]|true|[Hi]");
+                  "const gLegacy = new Grandchild('iso-8859-2'); "
+                  "const gNative = new Grandchild('utf-8'); "
+                  "const baseLegacy = new TextDecoder('iso-8859-2'); "
+                  "const baseNative = new TextDecoder('utf-8'); "
+                  "return [d instanceof Legacy, d instanceof TextDecoder, d instanceof Sibling, "
+                  "d instanceof Grandchild, d.custom(), d.decode(new Uint8Array([0xa1, 0x41])), "
+                  "n instanceof Legacy, n instanceof TextDecoder, n instanceof Sibling, "
+                  "n instanceof Grandchild, n.decode(new Uint8Array([72, 105])), "
+                  "gLegacy instanceof Grandchild, gLegacy instanceof Legacy, gLegacy instanceof Sibling, "
+                  "gNative instanceof Grandchild, gNative instanceof Legacy, gNative instanceof Sibling, "
+                  "baseLegacy instanceof TextDecoder, baseLegacy instanceof Legacy, baseLegacy instanceof Sibling, "
+                  "baseNative instanceof TextDecoder, baseNative instanceof Legacy, baseNative instanceof Sibling"
+                  "].join('|'); })()"),
+           "true|true|false|false|iso-8859-2:true:true:legacy|[\xC4\x84" "A]|"
+           "true|true|false|false|[Hi]|"
+           "true|true|false|"
+           "true|true|false|"
+           "true|false|false|"
+           "true|false|false");
   CHECK_EQ(g.errorName("(() => { class Legacy extends TextDecoder {} return new Legacy('no-such-encoding'); })()"),
            "RangeError");
 }

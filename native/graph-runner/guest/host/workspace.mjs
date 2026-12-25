@@ -10,6 +10,7 @@
 // other caller. Listings leave it out. The rule and the error are
 // runtime-core's own, as for assertLocalPathIsOwn in host/runtime.mjs.
 import {
+  WorkspaceFolderCheckError,
   WorkspaceReservedPathError,
   isReservedWorkspaceKey,
   isReservedWorkspaceName
@@ -33,18 +34,25 @@ function stripWorkspacePrefix(path) {
   return p.startsWith("/") ? p.slice(1) : p;
 }
 
-function normalize(path) {
+// Key-preserving normalization matching StorageWorkspace.normalizeKey: does not
+// strip a leading `workspace/` prefix so a literal directory named `workspace`
+// stays one (ASTRA-R4-GR-8).
+function normalizeKey(key, shown = key) {
   const segments = [];
-  for (const segment of stripWorkspacePrefix(path).split("/")) {
+  for (const segment of String(key).replaceAll("\\", "/").split("/")) {
     if (!segment || segment === ".") continue;
     if (segment === "..") {
-      if (segments.length === 0) throw new WorkspacePathError(path);
+      if (segments.length === 0) throw new WorkspacePathError(shown);
       segments.pop();
       continue;
     }
     segments.push(segment);
   }
   return segments.join("/");
+}
+
+function normalize(path) {
+  return normalizeKey(stripWorkspacePrefix(path), path);
 }
 
 const missing = (err) => err && (err.code === "ENOENT" || err.code === "ENOTDIR");
@@ -253,27 +261,34 @@ export class LocalWorkspace {
   async cleanupScratch() {}
 
   // The folder of another project is known by its `.nodetool/` directory, as
-  // in the TypeScript local workspace. Uses the dedicated host predicate when
-  // installed so the host's reserved `.nodetool/` policy stays enforced while
-  // answering nested-folder ownership checks cleanly (ASTRA-R3-GR-13).
+  // in the TypeScript local workspace. Uses key-preserving normalization so a
+  // literal `workspace` directory is never stripped (ASTRA-R4-GR-8), delegates
+  // to the host predicate when installed so the host's reserved `.nodetool/`
+  // policy stays enforced (ASTRA-R3-GR-13), and translates indeterminate
+  // filesystem failures into WorkspaceFolderCheckError (ASTRA-R4-GR-9).
   async isNestedFolder(path) {
     let key;
     try {
-      key = normalize(path);
-    } catch {
-      return false;
+      key = normalizeKey(path);
+    } catch (err) {
+      if (err instanceof WorkspacePathError) return false;
+      throw err;
     }
     if (!key) return false;
     if (isReservedWorkspaceKey(key)) return false;
     const files = globalThis.__host?.files;
     if (typeof files?.isNestedFolder === "function") {
-      return Boolean(files.isNestedFolder(`${this.localDir}/${key}`));
+      try {
+        return Boolean(files.isNestedFolder(`${this.localDir}/${key}`));
+      } catch (err) {
+        throw new WorkspaceFolderCheckError(key, err);
+      }
     }
     try {
       return fs.statSync(`${this.localDir}/${key}/.nodetool`).isDirectory();
     } catch (err) {
       if (missing(err)) return false;
-      throw err;
+      throw new WorkspaceFolderCheckError(key, err);
     }
   }
 }

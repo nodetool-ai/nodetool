@@ -41,6 +41,10 @@ int main(int argc, char** argv) {
     }
     fs::create_directories(temp / "assets");
     fs::create_directories(temp / "nested-proj" / ".nodetool");
+    // ASTRA-R4-GR-8: literal `workspace` and `workspace/child` project folders.
+    fs::create_directories(temp / "child");
+    fs::create_directories(temp / "workspace" / "child" / ".nodetool");
+    fs::create_directories(temp / "literal-ws-root" / "workspace" / ".nodetool");
 
     gr::HostOptions options;
     options.sqliteDirectory = temp.string();

@@ -134,6 +134,7 @@ check((await reopened.resolveAssetBytes(asset.id))[0] === 67, 'persistent bytes 
 check(reopened.repository.get('messages', archived.id).branch_after === archived.branch_after, 'message branch survives reopening');
 check(reopened.repository.get('messages', asked.id).turn_context === asked.turn_context, 'message turn context survives reopening');
 reopened.close();
+globalThis.__openModelRepository = openModelRepository;
 globalThis.__modelChecks = checks;
 
 globalThis.__nodetool = {};

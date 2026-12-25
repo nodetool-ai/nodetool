@@ -15,6 +15,7 @@
 #include <cerrno>
 #include <csignal>
 #include <cstdlib>
+#include <fcntl.h>
 #include <poll.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -374,10 +375,12 @@ void offlineCancellationLeavesNoPartialWavs(const std::filesystem::path& directo
         }
     }
 
-    // 7. ASTRA-R3-CORE-20: Real POSIX SIGTERM and SIGINT delivered directly into
-    // nodetool-realtime's post-commit teardown window (after manifest.json commits,
-    // after m_watcher joins and FDs close, immediately before ~ScopedSignalMask)
-    // must never terminate the process with signal death and must preserve exit 0.
+    // 7. ASTRA-R3-CORE-20 & ASTRA-R4-CORE-15: Production nodetool-realtime must
+    // ignore NT_REALTIME_TEST_TEARDOWN_* env vars completely, while the
+    // test-enabled nodetool-realtime-test binary supports the bounded pipe
+    // teardown gate so real POSIX SIGTERM/SIGINT can be delivered directly into
+    // the post-commit teardown window (after manifest.json commits, after
+    // m_watcher joins and FDs close, immediately before ~ScopedSignalMask).
     // Test thread only; owns one POSIX file descriptor (native rules 6, 9).
     struct ScopedTestFd {
         int fd = -1;
@@ -391,20 +394,22 @@ void offlineCancellationLeavesNoPartialWavs(const std::filesystem::path& directo
             fd = next;
         }
     };
-    for (const int sig : {SIGTERM, SIGINT}) {
-        const auto postOut = directory / ("post-commit-cli-sig-" + std::to_string(sig));
-        const std::string outArg = postOut.string();
+
+    // 7a. Production binary ignores teardown gate env vars even with an open pipe.
+    {
+        const auto prodGateOut = directory / "prod-ignores-teardown-gate";
+        const std::string outArg = prodGateOut.string();
         std::array<int, 2> readyRaw{-1, -1};
         std::array<int, 2> gateRaw{-1, -1};
-        require(::pipe(readyRaw.data()) == 0, "pipe(ready) failed for post-commit signal test");
+        require(::pipe(readyRaw.data()) == 0, "pipe(ready) failed for production hook isolation test");
         ScopedTestFd readyRead(readyRaw[0]);
         ScopedTestFd readyWrite(readyRaw[1]);
-        require(::pipe(gateRaw.data()) == 0, "pipe(gate) failed for post-commit signal test");
+        require(::pipe(gateRaw.data()) == 0, "pipe(gate) failed for production hook isolation test");
         ScopedTestFd gateRead(gateRaw[0]);
         ScopedTestFd gateWrite(gateRaw[1]);
 
         const pid_t pid = ::fork();
-        require(pid >= 0, "fork failed for post-commit CLI signal test");
+        require(pid >= 0, "fork failed for production hook isolation test");
         if (pid == 0) {
             readyRead.reset();
             gateWrite.reset();
@@ -430,6 +435,72 @@ void offlineCancellationLeavesNoPartialWavs(const std::filesystem::path& directo
         readyWrite.reset();
         gateRead.reset();
 
+        int status = 0;
+        bool reaped = false;
+        const auto waitStart = std::chrono::steady_clock::now();
+        const auto exitDeadline = waitStart + std::chrono::seconds(3);
+        while (std::chrono::steady_clock::now() < exitDeadline) {
+            const pid_t r = ::waitpid(pid, &status, WNOHANG);
+            if (r == pid) { reaped = true; break; }
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        if (!reaped) {
+            gateWrite.reset();
+            (void)::kill(pid, SIGKILL);
+            (void)::waitpid(pid, &status, 0);
+            throw std::runtime_error("Production nodetool-realtime waited on test teardown gate");
+        }
+        char byte = 0;
+        const ssize_t nr = ::read(readyRead.fd, &byte, 1);
+        require(nr == 0, "Production nodetool-realtime wrote to test teardown ready FD");
+        require(WIFEXITED(status) && WEXITSTATUS(status) == 0,
+                "Production nodetool-realtime did not exit 0 with test env vars set");
+        require(std::filesystem::exists(prodGateOut / "manifest.json"),
+                "Production nodetool-realtime did not commit manifest.json");
+    }
+
+#ifdef NT_REALTIME_TEST_BIN
+    const std::string testBin = NT_REALTIME_TEST_BIN;
+    // 7b. Deterministic post-commit teardown signal test against nodetool-realtime-test.
+    for (const int sig : {SIGTERM, SIGINT}) {
+        const auto postOut = directory / ("post-commit-cli-sig-" + std::to_string(sig));
+        const std::string outArg = postOut.string();
+        std::array<int, 2> readyRaw{-1, -1};
+        std::array<int, 2> gateRaw{-1, -1};
+        require(::pipe(readyRaw.data()) == 0, "pipe(ready) failed for post-commit signal test");
+        ScopedTestFd readyRead(readyRaw[0]);
+        ScopedTestFd readyWrite(readyRaw[1]);
+        require(::pipe(gateRaw.data()) == 0, "pipe(gate) failed for post-commit signal test");
+        ScopedTestFd gateRead(gateRaw[0]);
+        ScopedTestFd gateWrite(gateRaw[1]);
+
+        const pid_t pid = ::fork();
+        require(pid >= 0, "fork failed for post-commit CLI signal test");
+        if (pid == 0) {
+            readyRead.reset();
+            gateWrite.reset();
+            const std::string readyStr = std::to_string(readyWrite.fd);
+            const std::string gateStr = std::to_string(gateRead.fd);
+            (void)::setenv("NT_REALTIME_TEST_TEARDOWN_READY_FD", readyStr.c_str(), 1);
+            (void)::setenv("NT_REALTIME_TEST_TEARDOWN_GATE_FD", gateStr.c_str(), 1);
+            std::array<char*, 10> argv{
+                const_cast<char*>(testBin.c_str()),
+                const_cast<char*>("live"),
+                const_cast<char*>(planArg.c_str()),
+                const_cast<char*>("--duration"),
+                const_cast<char*>("0.05"),
+                const_cast<char*>("--fps"),
+                const_cast<char*>("60"),
+                const_cast<char*>("--out"),
+                const_cast<char*>(outArg.c_str()),
+                nullptr
+            };
+            ::execv(testBin.c_str(), argv.data());
+            ::_exit(127);
+        }
+        readyWrite.reset();
+        gateRead.reset();
+
         bool sawReady = false;
         const auto readyDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
         while (!sawReady && std::chrono::steady_clock::now() < readyDeadline) {
@@ -450,7 +521,7 @@ void offlineCancellationLeavesNoPartialWavs(const std::filesystem::path& directo
             (void)::kill(pid, SIGKILL);
             int st = 0;
             (void)::waitpid(pid, &st, 0);
-            throw std::runtime_error("nodetool-realtime did not reach post-commit teardown gate");
+            throw std::runtime_error("nodetool-realtime-test did not reach post-commit teardown gate");
         }
 
         // Manifest is already committed and watcher already joined/closed; now
@@ -472,7 +543,7 @@ void offlineCancellationLeavesNoPartialWavs(const std::filesystem::path& directo
         if (!reaped) {
             (void)::kill(pid, SIGKILL);
             (void)::waitpid(pid, &status, 0);
-            throw std::runtime_error("nodetool-realtime hung after post-commit teardown signal");
+            throw std::runtime_error("nodetool-realtime-test hung after post-commit teardown signal");
         }
         require(WIFEXITED(status) && WEXITSTATUS(status) == 0,
                 "Post-commit signal during CLI teardown terminated or failed process instead of exiting 0");
@@ -481,6 +552,146 @@ void offlineCancellationLeavesNoPartialWavs(const std::filesystem::path& directo
                 std::filesystem::exists(postOut / "manifest.json"),
                 "Post-commit signal damaged committed CLI export files");
     }
+
+    // 8a. ASTRA-R4-CORE-15: Teardown gate in nodetool-realtime-test enforces its
+    // internal deadline and exits cleanly even if the writer stays open.
+    {
+        const auto deadlineOut = directory / "teardown-gate-deadline";
+        const std::string outArg = deadlineOut.string();
+        std::array<int, 2> readyRaw{-1, -1};
+        std::array<int, 2> gateRaw{-1, -1};
+        require(::pipe(readyRaw.data()) == 0, "pipe(ready) failed for teardown deadline test");
+        ScopedTestFd readyRead(readyRaw[0]);
+        ScopedTestFd readyWrite(readyRaw[1]);
+        require(::pipe(gateRaw.data()) == 0, "pipe(gate) failed for teardown deadline test");
+        ScopedTestFd gateRead(gateRaw[0]);
+        ScopedTestFd gateWrite(gateRaw[1]);
+
+        const pid_t pid = ::fork();
+        require(pid >= 0, "fork failed for teardown deadline test");
+        if (pid == 0) {
+            readyRead.reset();
+            gateWrite.reset();
+            const std::string readyStr = std::to_string(readyWrite.fd);
+            const std::string gateStr = std::to_string(gateRead.fd);
+            (void)::setenv("NT_REALTIME_TEST_TEARDOWN_READY_FD", readyStr.c_str(), 1);
+            (void)::setenv("NT_REALTIME_TEST_TEARDOWN_GATE_FD", gateStr.c_str(), 1);
+            (void)::setenv("NT_REALTIME_TEST_TEARDOWN_GATE_TIMEOUT_MS", "200", 1);
+            std::array<char*, 10> argv{
+                const_cast<char*>(testBin.c_str()),
+                const_cast<char*>("live"),
+                const_cast<char*>(planArg.c_str()),
+                const_cast<char*>("--duration"),
+                const_cast<char*>("0.05"),
+                const_cast<char*>("--fps"),
+                const_cast<char*>("60"),
+                const_cast<char*>("--out"),
+                const_cast<char*>(outArg.c_str()),
+                nullptr
+            };
+            ::execv(testBin.c_str(), argv.data());
+            ::_exit(127);
+        }
+        readyWrite.reset();
+        gateRead.reset();
+
+        bool sawReady = false;
+        const auto readyDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (!sawReady && std::chrono::steady_clock::now() < readyDeadline) {
+            struct pollfd pfd{};
+            pfd.fd = readyRead.fd;
+            pfd.events = POLLIN;
+            const int pr = ::poll(&pfd, 1, 50);
+            const unsigned revents = static_cast<unsigned>(pfd.revents);
+            if (pr > 0 && (revents & (static_cast<unsigned>(POLLIN) | static_cast<unsigned>(POLLHUP))) != 0U) {
+                char byte = 0;
+                const ssize_t nr = ::read(readyRead.fd, &byte, 1);
+                if (nr == 1 && byte == 'R') { sawReady = true; }
+                break;
+            }
+        }
+        if (!sawReady) {
+            gateWrite.reset();
+            (void)::kill(pid, SIGKILL);
+            int st = 0;
+            (void)::waitpid(pid, &st, 0);
+            throw std::runtime_error("nodetool-realtime-test did not reach teardown gate for deadline test");
+        }
+
+        // Leave gateWrite open deliberately; child must exit cleanly once its deadline fires.
+        const auto gateWaitStart = std::chrono::steady_clock::now();
+        int status = 0;
+        bool reaped = false;
+        const auto exitDeadline = gateWaitStart + std::chrono::seconds(3);
+        while (std::chrono::steady_clock::now() < exitDeadline) {
+            const pid_t r = ::waitpid(pid, &status, WNOHANG);
+            if (r == pid) { reaped = true; break; }
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        const auto gateWaitElapsed = std::chrono::steady_clock::now() - gateWaitStart;
+        if (!reaped) {
+            gateWrite.reset();
+            (void)::kill(pid, SIGKILL);
+            (void)::waitpid(pid, &status, 0);
+            throw std::runtime_error("nodetool-realtime-test hung past internal teardown gate deadline");
+        }
+        require(gateWaitElapsed >= std::chrono::milliseconds(150) && gateWaitElapsed < std::chrono::seconds(3),
+                "Teardown gate deadline elapsed outside expected bounds");
+        require(WIFEXITED(status) && WEXITSTATUS(status) == 0,
+                "nodetool-realtime-test did not exit 0 after teardown gate deadline");
+    }
+
+    // 8b. ASTRA-R4-CORE-15: Teardown gate rejects non-pipe FDs (such as a regular file).
+    {
+        const auto nonPipeOut = directory / "teardown-gate-nonpipe";
+        const std::string outArg = nonPipeOut.string();
+        const auto dummyFile = directory / "nonpipe.txt";
+        {
+            std::ofstream df(dummyFile, std::ios::binary | std::ios::trunc);
+            df << "not-a-pipe\n";
+        }
+        ScopedTestFd regularFd(::open(dummyFile.c_str(), O_RDONLY));
+        require(regularFd.fd > STDERR_FILENO, "Failed to open regular file for non-pipe gate test");
+
+        const pid_t pid = ::fork();
+        require(pid >= 0, "fork failed for non-pipe teardown gate test");
+        if (pid == 0) {
+            const std::string gateStr = std::to_string(regularFd.fd);
+            (void)::setenv("NT_REALTIME_TEST_TEARDOWN_GATE_FD", gateStr.c_str(), 1);
+            std::array<char*, 10> argv{
+                const_cast<char*>(testBin.c_str()),
+                const_cast<char*>("live"),
+                const_cast<char*>(planArg.c_str()),
+                const_cast<char*>("--duration"),
+                const_cast<char*>("0.05"),
+                const_cast<char*>("--fps"),
+                const_cast<char*>("60"),
+                const_cast<char*>("--out"),
+                const_cast<char*>(outArg.c_str()),
+                nullptr
+            };
+            ::execv(testBin.c_str(), argv.data());
+            ::_exit(127);
+        }
+        regularFd.reset();
+
+        int status = 0;
+        bool reaped = false;
+        const auto exitDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        while (std::chrono::steady_clock::now() < exitDeadline) {
+            const pid_t r = ::waitpid(pid, &status, WNOHANG);
+            if (r == pid) { reaped = true; break; }
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        if (!reaped) {
+            (void)::kill(pid, SIGKILL);
+            (void)::waitpid(pid, &status, 0);
+            throw std::runtime_error("nodetool-realtime-test blocked on non-pipe teardown gate FD");
+        }
+        require(WIFEXITED(status) && WEXITSTATUS(status) == 0,
+                "nodetool-realtime-test failed on non-pipe teardown gate FD");
+    }
+#endif
 #endif
 }
 }
