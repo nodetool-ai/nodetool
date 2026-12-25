@@ -300,7 +300,6 @@ export const CanvasDocumentHost = ({
     let inFlightPromise: Promise<void> | null = null;
     let pendingFlush = false;
     let dirty = false;
-    let lastSaveFailed = false;
     let disposed = false;
     let conflicted = false;
     let suppressNextAutosave = false;
@@ -319,6 +318,36 @@ export const CanvasDocumentHost = ({
       }
     };
 
+    const handleSaveError = (error: unknown, logContext: string): void => {
+      const message = getErrorMessage(error, "Could not save canvas");
+      console.error(logContext, error);
+      if (!disposed) {
+        store.getState().setSaveStatus("error");
+        setSaveError(message);
+        if (
+          !isPermanentSaveError(error) &&
+          retryAttempt < SAVE_RETRY_DELAYS_MS.length
+        ) {
+          const delay = SAVE_RETRY_DELAYS_MS[retryAttempt];
+          retryAttempt += 1;
+          clearRetryTimer();
+          retryTimer = setTimeout(() => {
+            retryTimer = undefined;
+            if (!disposed && !conflicted && dirty) {
+              void flushSave();
+            }
+          }, delay);
+        }
+      } else if (!pendingFlush) {
+        useNotificationStore.getState().addNotification({
+          type: "error",
+          alert: true,
+          dismissable: true,
+          content: `Could not save canvas changes: ${message}`
+        });
+      }
+    };
+
     const flushSave = async (): Promise<void> => {
       if (conflicted) {
         return;
@@ -331,7 +360,6 @@ export const CanvasDocumentHost = ({
       clearRetryTimer();
       saving = true;
       dirty = false;
-      lastSaveFailed = false;
       if (!disposed) {
         store.getState().setSaveStatus("saving");
       }
@@ -365,29 +393,17 @@ export const CanvasDocumentHost = ({
                 content:
                   "Canvas changed in another tab. Save as a copy or reload the latest version."
               });
+            } else {
+              useNotificationStore.getState().addNotification({
+                type: "error",
+                alert: true,
+                dismissable: true,
+                content:
+                  "Could not save canvas changes because the canvas changed in another tab."
+              });
             }
           } else {
-            lastSaveFailed = true;
-            const message = getErrorMessage(error, "Could not save canvas");
-            console.error("Canvas save failed", error);
-            if (!disposed) {
-              store.getState().setSaveStatus("error");
-              setSaveError(message);
-              if (
-                !isPermanentSaveError(error) &&
-                retryAttempt < SAVE_RETRY_DELAYS_MS.length
-              ) {
-                const delay = SAVE_RETRY_DELAYS_MS[retryAttempt];
-                retryAttempt += 1;
-                clearRetryTimer();
-                retryTimer = setTimeout(() => {
-                  retryTimer = undefined;
-                  if (!disposed && !conflicted && dirty) {
-                    void flushSave();
-                  }
-                }, delay);
-              }
-            }
+            handleSaveError(error, "Canvas save failed");
           }
         } finally {
           saving = false;
@@ -419,7 +435,7 @@ export const CanvasDocumentHost = ({
       }
 
       const previousTitle = store.getState().title;
-      const hadUnsavedEdits = dirty;
+      const hadPendingEdits = dirty;
       const previousSaveStatus = store.getState().saveStatus;
       clearDebounceTimer();
       clearRetryTimer();
@@ -433,7 +449,6 @@ export const CanvasDocumentHost = ({
 
       saving = true;
       dirty = false;
-      lastSaveFailed = false;
       if (!disposed) {
         store.getState().setSaveStatus("saving");
       }
@@ -473,17 +488,22 @@ export const CanvasDocumentHost = ({
             if (!disposed) {
               setSaveError(null);
               store.getState().setSaveStatus("conflict");
+            } else {
+              useNotificationStore.getState().addNotification({
+                type: "error",
+                alert: true,
+                dismissable: true,
+                content:
+                  "Could not save canvas changes because the canvas changed in another tab."
+              });
             }
+          } else if (hadPendingEdits) {
+            dirty = true;
+            handleSaveError(error, "Canvas rename save failed");
           } else {
-            if (hadUnsavedEdits) {
-              dirty = true;
-              lastSaveFailed = true;
-            }
             console.error("Canvas rename save failed", error);
             if (!disposed) {
-              store.getState().setSaveStatus(
-                hadUnsavedEdits ? "error" : previousSaveStatus
-              );
+              store.getState().setSaveStatus(previousSaveStatus);
             }
           }
         } finally {
@@ -509,7 +529,6 @@ export const CanvasDocumentHost = ({
       clearDebounceTimer();
       clearRetryTimer();
       retryAttempt = 0;
-      lastSaveFailed = false;
       dirty = true;
       void flushSave();
     };
@@ -527,7 +546,6 @@ export const CanvasDocumentHost = ({
         return;
       }
       dirty = true;
-      lastSaveFailed = false;
       retryAttempt = 0;
       clearRetryTimer();
       if (conflicted) {
@@ -547,7 +565,7 @@ export const CanvasDocumentHost = ({
       retrySaveRef.current = null;
       registerCanvasRenamer(canvasId, null, renameHandler);
       unsubscribe();
-      if (((dirty && !lastSaveFailed) || pendingFlush) && !conflicted) {
+      if ((dirty || pendingFlush) && !conflicted) {
         void flushSave();
       }
     };

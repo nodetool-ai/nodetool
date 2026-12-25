@@ -479,7 +479,7 @@ describe("CanvasDocumentHost persistence (F1 & F2)", () => {
     }
   });
 
-  it("cancels scheduled save retries on unmount (O-FE-15)", async () => {
+  it("cancels scheduled save retries on unmount, makes one final save attempt, and notifies on failure (O-FE-15, O-FE-34)", async () => {
     const canvasId = hex("2");
     loadServerCanvasMock.mockResolvedValue({
       doc: { ...emptyDocument(canvasId, "proj-1"), title: "Draft" },
@@ -506,15 +506,211 @@ describe("CanvasDocumentHost persistence (F1 & F2)", () => {
       });
       expect(saveServerCanvasMock).toHaveBeenCalledTimes(1);
 
-      // Unmount before the 2s retry timer fires.
-      unmount();
+      // Unmount before the 2s retry timer fires: cancels retry timer and makes one final flush attempt.
+      await act(async () => {
+        unmount();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(saveServerCanvasMock).toHaveBeenCalledTimes(2);
+      expect(useNotificationStore.getState().notifications).toEqual([
+        expect.objectContaining({
+          type: "error",
+          content: expect.stringContaining("Offline")
+        })
+      ]);
 
+      // No further scheduled retries run after unmount.
       await act(async () => {
         jest.advanceTimersByTime(30_000);
         await Promise.resolve();
         await Promise.resolve();
       });
+      expect(saveServerCanvasMock).toHaveBeenCalledTimes(2);
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it("saves pending edits in one final unmount flush after a transient failure without notifying an error (O-FE-34)", async () => {
+    const canvasId = hex("3");
+    loadServerCanvasMock.mockResolvedValue({
+      doc: { ...emptyDocument(canvasId, "proj-1"), title: "Draft" },
+      serverUpdatedAt: "rev-1"
+    });
+    saveServerCanvasMock
+      .mockRejectedValueOnce(new Error("Transient blip"))
+      .mockResolvedValueOnce("rev-2");
+    const consoleErrorSpy = jest
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    try {
+      const { unmount } = renderHost(canvasId);
+      await waitFor(() => {
+        expect(capturedStore).not.toBeNull();
+      });
+
+      act(() => {
+        capturedStore!.getState().setTitle("Recovered on close");
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(450);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
       expect(saveServerCanvasMock).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        unmount();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(saveServerCanvasMock).toHaveBeenCalledTimes(2);
+      expect(saveServerCanvasMock.mock.calls[1][0]).toMatchObject({
+        title: "Recovered on close"
+      });
+      expect(useNotificationStore.getState().notifications).toHaveLength(0);
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it("recovers pre-existing pending edits with error banner and backoff retry when a tab rename fails transiently (O-FE-35)", async () => {
+    const canvasId = hex("4");
+    loadServerCanvasMock.mockResolvedValue({
+      doc: { ...emptyDocument(canvasId, "proj-1"), title: "Original" },
+      serverUpdatedAt: "rev-1"
+    });
+    saveServerCanvasMock
+      .mockRejectedValueOnce(new Error("Temporary outage"))
+      .mockResolvedValueOnce("rev-2");
+    const consoleErrorSpy = jest
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    try {
+      renderHost(canvasId);
+      await waitFor(() => {
+        expect(capturedStore).not.toBeNull();
+      });
+
+      // User edits canvas; debounce has not expired yet.
+      act(() => {
+        capturedStore!.getState().addItems([
+          {
+            id: "text-pending-1",
+            type: "text",
+            x: 10,
+            y: 20,
+            width: 200,
+            height: 40,
+            content: "Unsaved note",
+            createdBy: "user"
+          }
+        ]);
+      });
+      act(() => {
+        jest.advanceTimersByTime(100);
+      });
+      expect(saveServerCanvasMock).not.toHaveBeenCalled();
+
+      // Before 400ms debounce expires, user renames the tab and the save fails transiently.
+      await act(async () => {
+        await expect(
+          renameOpenCanvas(canvasId, "Renamed Tab")
+        ).rejects.toThrow("Temporary outage");
+      });
+
+      expect(saveServerCanvasMock).toHaveBeenCalledTimes(1);
+      expect(capturedStore!.getState().title).toBe("Original");
+      expect(capturedStore!.getState().saveStatus).toBe("error");
+      expect(screen.getByRole("alert").textContent).toContain("Temporary outage");
+      expect(screen.getByRole("button", { name: /retry save/i })).toBeTruthy();
+
+      // Exponential backoff retry fires after 2s and saves the pending edits with the restored title.
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(saveServerCanvasMock).toHaveBeenCalledTimes(2);
+      expect(saveServerCanvasMock.mock.calls[1][0]).toMatchObject({
+        title: "Original",
+        items: [
+          expect.objectContaining({
+            id: "text-pending-1",
+            content: "Unsaved note"
+          })
+        ]
+      });
+      expect(capturedStore!.getState().saveStatus).toBe("saved");
+      expect(screen.queryByRole("alert")).toBeNull();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it("attempts a final unmount save for pending edits after a failed tab rename (O-FE-34, O-FE-35)", async () => {
+    const canvasId = hex("5");
+    loadServerCanvasMock.mockResolvedValue({
+      doc: { ...emptyDocument(canvasId, "proj-1"), title: "Original" },
+      serverUpdatedAt: "rev-1"
+    });
+    saveServerCanvasMock
+      .mockRejectedValueOnce(new Error("Temporary outage"))
+      .mockResolvedValueOnce("rev-2");
+    const consoleErrorSpy = jest
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    try {
+      const { unmount } = renderHost(canvasId);
+      await waitFor(() => {
+        expect(capturedStore).not.toBeNull();
+      });
+
+      act(() => {
+        capturedStore!.getState().addItems([
+          {
+            id: "text-unmount-1",
+            type: "text",
+            x: 0,
+            y: 0,
+            width: 160,
+            height: 40,
+            content: "Keep on unmount",
+            createdBy: "user"
+          }
+        ]);
+      });
+
+      await act(async () => {
+        await expect(
+          renameOpenCanvas(canvasId, "Failed Rename")
+        ).rejects.toThrow("Temporary outage");
+      });
+      expect(saveServerCanvasMock).toHaveBeenCalledTimes(1);
+
+      // Unmount before the 2s backoff timer fires -> makes one final flush with the pending edit.
+      await act(async () => {
+        unmount();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(saveServerCanvasMock).toHaveBeenCalledTimes(2);
+      expect(saveServerCanvasMock.mock.calls[1][0]).toMatchObject({
+        title: "Original",
+        items: [
+          expect.objectContaining({
+            id: "text-unmount-1",
+            content: "Keep on unmount"
+          })
+        ]
+      });
+      expect(useNotificationStore.getState().notifications).toHaveLength(0);
     } finally {
       consoleErrorSpy.mockRestore();
     }

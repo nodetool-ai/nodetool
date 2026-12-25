@@ -25,6 +25,7 @@ import { useNotificationStore } from "../../../stores/NotificationStore";
 import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
 import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
 import { useScriptStore } from "../../../stores/script/ScriptStore";
+import { getActiveSketchInstance } from "../../../stores/sketch/SketchInstance";
 import { asMock } from "../../../test-utils/doubles";
 
 jest.mock("@xyflow/react", () => ({
@@ -39,6 +40,7 @@ jest.mock("../../../hooks/useResolvedMediaUri", () => ({
 
 jest.mock("../../../trpc/client", () => ({
   trpc: {
+    useUtils: jest.fn(),
     assets: { get: { useQuery: jest.fn() } },
     scripts: { get: { useQuery: jest.fn() } },
     sketch: { get: { useQuery: jest.fn() } },
@@ -62,12 +64,14 @@ jest.mock("../../../trpc/client", () => ({
   }
 }));
 
+const useUtilsMock = asMock(trpc.useUtils);
 const useAssetQueryMock = asMock(trpc.assets.get.useQuery);
 const useScriptQueryMock = asMock(trpc.scripts.get.useQuery);
 const useResolvedMediaMock = asMock(useResolvedMedia);
 const assetUpdateMutate = asMock(trpcClient.assets.update.mutate);
 const scriptUpdateMutate = asMock(trpcClient.scripts.update.mutate);
 const storyboardUpdateMutate = asMock(trpcClient.storyboards.update.mutate);
+const sketchUpdateMutate = asMock(trpcClient.sketch.update.mutate);
 
 const linkedItem = (patch: Partial<LinkedItem>): LinkedItem => ({
   id: "linked-1",
@@ -126,6 +130,14 @@ describe("LinkedNodeView & linkedEdits (O-FE-1, O-FE-2, O-FE-6)", () => {
     useWorkspaceTabsStore.setState({ tabs: [], activeTabId: null });
     useStoryboardStore.setState({ boards: {}, serverRevisions: {}, history: {} });
     useScriptStore.setState({ scripts: {}, serverRevisions: {}, history: {} });
+    getActiveSketchInstance().session.getState().reset();
+    useUtilsMock.mockReturnValue({
+      scripts: {
+        get: {
+          setData: jest.fn()
+        }
+      }
+    });
     useResolvedMediaMock.mockReturnValue({
       url: "https://example.test/doc.md",
       thumbUrl: undefined,
@@ -517,6 +529,261 @@ describe("LinkedNodeView & linkedEdits (O-FE-1, O-FE-2, O-FE-6)", () => {
         consoleErrorSpy.mockRestore();
       }
     });
+
+    it("preserves an open script draft when a background refetch fails while data is loaded, but blocks editing on initial load failure (O-FE-2a)", async () => {
+      const refetchMock = jest.fn();
+      useScriptQueryMock.mockReturnValue({
+        data: undefined,
+        isLoading: false,
+        isError: true,
+        error: new Error("Initial script load failed"),
+        refetch: refetchMock
+      });
+
+      const item = linkedItem({
+        kind: "script",
+        refId: "script-1",
+        title: "Episode 1",
+        contentType: undefined
+      });
+      const initialFail = renderLinked(item, true);
+      const loadAlert = await screen.findByRole("alert");
+      expect(loadAlert.textContent).toContain("Initial script load failed");
+      expect(initialFail.store.getState().editingId).toBeNull();
+      initialFail.view.unmount();
+
+      const loadedScript = {
+        id: "script-1",
+        projectId: "proj-1",
+        name: "Episode 1",
+        document: sampleScriptDoc,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "script-rev-1"
+      };
+      useScriptQueryMock.mockReturnValue({
+        data: loadedScript,
+        isLoading: false,
+        isError: false,
+        error: null,
+        refetch: refetchMock
+      });
+
+      const { store, view, nodeProps } = renderLinked(item, false);
+      act(() => {
+        store.getState().setEditing(item.id);
+      });
+
+      const firstInput = await screen.findByLabelText("Maya line 1");
+      fireEvent.change(firstInput, {
+        target: { value: "Draft surviving background refetch error" }
+      });
+
+      // Background refetch fails while TanStack Query retains existing `data`.
+      useScriptQueryMock.mockReturnValue({
+        data: loadedScript,
+        isLoading: false,
+        isError: true,
+        error: new Error("Transient refetch error"),
+        refetch: refetchMock
+      });
+      view.rerender(
+        <ThemeProvider theme={mockTheme}>
+          <CreativeCanvasStoreContext.Provider value={store}>
+            <LinkedNodeView {...nodeProps} data={{ item: { ...item } }} />
+          </CreativeCanvasStoreContext.Provider>
+        </ThemeProvider>
+      );
+
+      // Editor must stay open, draft must stay intact, and load ErrorBanner must not replace it.
+      expect(store.getState().editingId).toBe(item.id);
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getByLabelText("Maya line 1")).toHaveValue(
+        "Draft surviving background refetch error"
+      );
+
+      // User can still save their draft cleanly.
+      scriptUpdateMutate.mockResolvedValueOnce({
+        ...loadedScript,
+        updatedAt: "script-rev-2"
+      });
+      await userEvent.click(screen.getByRole("button", { name: /save script/i }));
+      await waitFor(() => {
+        expect(scriptUpdateMutate).toHaveBeenCalledTimes(1);
+      });
+      const savedCall = scriptUpdateMutate.mock.calls[0][0] as {
+        baseUpdatedAt?: string;
+        document: ScriptDocumentSchema;
+      };
+      expect(savedCall.baseUpdatedAt).toBe("script-rev-1");
+      expect(savedCall.document.sections[0].lines[0].text).toBe(
+        "Draft surviving background refetch error"
+      );
+    });
+
+    it("updates the scripts.get query cache before closing the editor so an immediate reopen shows saved lines and never reverts (O-FE-2b)", async () => {
+      type CachedScriptEntry = {
+        id: string;
+        projectId: string;
+        name: string;
+        document: ScriptDocumentSchema;
+        createdAt: string;
+        updatedAt: string;
+      };
+      let cachedScript: CachedScriptEntry = {
+        id: "script-1",
+        projectId: "proj-1",
+        name: "Episode 1",
+        document: sampleScriptDoc,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "script-rev-1"
+      };
+      const listeners = new Set<() => void>();
+      const order: string[] = [];
+
+      const setDataMock = jest.fn(
+        (
+          _input: { id: string },
+          next:
+            | CachedScriptEntry
+            | ((prev: CachedScriptEntry | undefined) => CachedScriptEntry)
+        ) => {
+          order.push("setData");
+          cachedScript = typeof next === "function" ? next(cachedScript) : next;
+          for (const listener of listeners) {
+            listener();
+          }
+        }
+      );
+
+      useUtilsMock.mockReturnValue({
+        scripts: {
+          get: {
+            setData: setDataMock
+          }
+        }
+      });
+      useScriptQueryMock.mockImplementation(() => {
+        const data = React.useSyncExternalStore(
+          (listener) => {
+            listeners.add(listener);
+            return () => listeners.delete(listener);
+          },
+          () => cachedScript
+        );
+        return {
+          data,
+          isLoading: false,
+          isError: false,
+          error: null,
+          refetch: jest.fn()
+        };
+      });
+
+      const firstSavedDoc: ScriptDocumentSchema = {
+        ...sampleScriptDoc,
+        sections: [
+          {
+            ...sampleScriptDoc.sections[0],
+            lines: [
+              {
+                ...sampleScriptDoc.sections[0].lines[0],
+                text: "First saved line"
+              },
+              sampleScriptDoc.sections[0].lines[1]
+            ]
+          },
+          sampleScriptDoc.sections[1]
+        ]
+      };
+      scriptUpdateMutate
+        .mockResolvedValueOnce({
+          ...cachedScript,
+          document: firstSavedDoc,
+          updatedAt: "script-rev-2"
+        })
+        .mockResolvedValueOnce({
+          ...cachedScript,
+          document: {
+            ...firstSavedDoc,
+            sections: [
+              {
+                ...firstSavedDoc.sections[0],
+                lines: [
+                  firstSavedDoc.sections[0].lines[0],
+                  {
+                    ...firstSavedDoc.sections[0].lines[1],
+                    text: "Second saved line"
+                  }
+                ]
+              },
+              firstSavedDoc.sections[1]
+            ]
+          },
+          updatedAt: "script-rev-3"
+        });
+
+      const item = linkedItem({
+        kind: "script",
+        refId: "script-1",
+        title: "Episode 1",
+        contentType: undefined
+      });
+      const { store } = renderLinked(item, true);
+      const unsubscribe = store.subscribe((state, prev) => {
+        if (prev.editingId !== null && state.editingId === null) {
+          order.push("doneEditing");
+        }
+      });
+
+      try {
+        const line1 = await screen.findByLabelText("Maya line 1");
+        fireEvent.change(line1, { target: { value: "First saved line" } });
+        await userEvent.click(screen.getByRole("button", { name: /save script/i }));
+
+        await waitFor(() => {
+          expect(store.getState().editingId).toBeNull();
+        });
+        expect(setDataMock).toHaveBeenCalledWith(
+          { id: "script-1" },
+          expect.objectContaining({
+            id: "script-1",
+            updatedAt: "script-rev-2",
+            document: firstSavedDoc
+          })
+        );
+        expect(order).toEqual(["setData", "doneEditing"]);
+        expect(screen.getByText("Maya: First saved line")).toBeInTheDocument();
+
+        // Immediately re-open the editor before any background refetch finishes.
+        act(() => {
+          store.getState().setEditing(item.id);
+        });
+        const reopenedLine1 = await screen.findByLabelText("Maya line 1");
+        expect(reopenedLine1).toHaveValue("First saved line");
+
+        // Perform a fast second edit and save; line 1 must NOT revert to stale text.
+        const reopenedLine2 = screen.getByLabelText("Leo line 2");
+        fireEvent.change(reopenedLine2, { target: { value: "Second saved line" } });
+        await userEvent.click(screen.getByRole("button", { name: /save script/i }));
+
+        await waitFor(() => {
+          expect(scriptUpdateMutate).toHaveBeenCalledTimes(2);
+        });
+        const secondCall = scriptUpdateMutate.mock.calls[1][0] as {
+          baseUpdatedAt?: string;
+          document: ScriptDocumentSchema;
+        };
+        expect(secondCall.baseUpdatedAt).toBe("script-rev-2");
+        expect(secondCall.document.sections[0].lines[0].text).toBe(
+          "First saved line"
+        );
+        expect(secondCall.document.sections[0].lines[1].text).toBe(
+          "Second saved line"
+        );
+      } finally {
+        unsubscribe();
+      }
+    });
   });
 
   describe("O-FE-6: linked resource rename sync & rollback", () => {
@@ -570,6 +837,58 @@ describe("LinkedNodeView & linkedEdits (O-FE-1, O-FE-2, O-FE-6)", () => {
       expect(
         useWorkspaceTabsStore.getState().tabs.find((t) => t.ref === "sc-1")?.title
       ).toBe("New Script");
+    });
+
+    it("routes linked sketch renames through renameSketchDocument when the sketch is open in the active editor", async () => {
+      const instance = getActiveSketchInstance();
+      instance.session.getState().setLoadedDocument(
+        { id: "sk-1", name: "Old Sketch", updatedAt: "sk-rev-1" },
+        "hash-1"
+      );
+      useWorkspaceTabsStore.getState().openTab({
+        type: "sketch",
+        ref: "sk-1",
+        title: "Old Sketch"
+      });
+      sketchUpdateMutate.mockResolvedValueOnce({
+        id: "sk-1",
+        name: "Renamed Sketch",
+        updatedAt: "sk-rev-2"
+      });
+
+      await renameLinkedResource(
+        linkedItem({ kind: "sketch", refId: "sk-1", title: "Old Sketch" }),
+        "Renamed Sketch"
+      );
+
+      expect(sketchUpdateMutate).toHaveBeenCalledWith({
+        id: "sk-1",
+        name: "Renamed Sketch",
+        baseUpdatedAt: "sk-rev-1"
+      });
+      expect(instance.session.getState().name).toBe("Renamed Sketch");
+      expect(instance.session.getState().baseUpdatedAt).toBe("sk-rev-2");
+      expect(
+        useWorkspaceTabsStore.getState().tabs.find((t) => t.ref === "sk-1")?.title
+      ).toBe("Renamed Sketch");
+
+      // A sketch not loaded in the active editor still renames via trpcClient.sketch.update without touching the active session.
+      sketchUpdateMutate.mockResolvedValueOnce({
+        id: "sk-2",
+        name: "Closed Sketch",
+        updatedAt: "sk-other-2"
+      });
+      await renameLinkedResource(
+        linkedItem({ kind: "sketch", refId: "sk-2", title: "Old Closed Sketch" }),
+        "Closed Sketch"
+      );
+
+      expect(sketchUpdateMutate).toHaveBeenLastCalledWith({
+        id: "sk-2",
+        name: "Closed Sketch"
+      });
+      expect(instance.session.getState().name).toBe("Renamed Sketch");
+      expect(instance.session.getState().baseUpdatedAt).toBe("sk-rev-2");
     });
 
     it("updates open workspace tab titles for audio, video, and 3D assets", async () => {

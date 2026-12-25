@@ -17,7 +17,10 @@ import CheckIcon from "@mui/icons-material/Check";
 import CloseIcon from "@mui/icons-material/CloseOutlined";
 import type { Shot } from "@nodetool-ai/protocol";
 import { embedKindFromContentType } from "@nodetool-ai/protocol";
-import type { ScriptSection } from "@nodetool-ai/protocol/api-schemas/scripts.js";
+import type {
+  ScriptDocumentSchema,
+  ScriptSection
+} from "@nodetool-ai/protocol/api-schemas/scripts.js";
 
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
 import type { CanvasNode } from "./CanvasNodes";
@@ -27,10 +30,11 @@ import {
   renameLinkedResource,
   saveLinkedDocumentText,
   saveLinkedScriptDocument,
-  type DraftScriptSection
+  type DraftScriptSection,
+  type SavedScriptResponse
 } from "./linkedEdits";
 import type { CanvasItem, LinkedItem } from "./types";
-import { trpc } from "../../trpc/client";
+import { trpc, type RouterOutputs } from "../../trpc/client";
 import { queryClient } from "../../queryClient";
 import { useResolvedMedia } from "../../hooks/useResolvedMediaUri";
 import { assetLocator } from "../../utils/mediaRef";
@@ -787,6 +791,28 @@ const toDraftSections = (
   });
 };
 
+type CachedScript = RouterOutputs["scripts"]["get"];
+
+const mergeSavedScript = (
+  current: CachedScript,
+  nextDocument: ScriptDocumentSchema,
+  updated?: SavedScriptResponse
+): CachedScript => {
+  if (!updated) {
+    return {
+      ...current,
+      document: nextDocument
+    };
+  }
+  const { replayed: _replayed, ...rest } = updated;
+  return {
+    ...current,
+    ...rest,
+    document: rest.document ?? nextDocument,
+    updatedAt: rest.updatedAt ?? current.updatedAt
+  };
+};
+
 const LinkedScriptBody = ({
   item,
   editing,
@@ -799,6 +825,7 @@ const LinkedScriptBody = ({
   onTitle: (title: string) => void;
 }): React.ReactElement => {
   const theme = useTheme();
+  const utils = trpc.useUtils();
   const {
     data: script,
     isLoading,
@@ -854,14 +881,15 @@ const LinkedScriptBody = ({
     }
   }, [script?.updatedAt]);
 
-  const canEdit = !isLoading && !isError && Boolean(script);
+  const hasLoadError = isError && !script;
+  const canEdit = !isLoading && !hasLoadError && Boolean(script);
   const isEditing = editing && canEdit;
 
   useEffect(() => {
-    if (editing && isError) {
+    if (editing && hasLoadError) {
       onDoneEditing();
     }
-  }, [editing, isError, onDoneEditing]);
+  }, [editing, hasLoadError, onDoneEditing]);
 
   useEffect(() => {
     if (isEditing && !wasEditingRef.current) {
@@ -954,14 +982,16 @@ const LinkedScriptBody = ({
         script.document,
         draftSections
       );
-      const nextUpdatedAt = await saveLinkedScriptDocument(
+      const updated = await saveLinkedScriptDocument(
         item.refId,
         nextDocument,
         editBaseRevisionRef.current
       );
-      if (nextUpdatedAt) {
-        setLoadedRevision(nextUpdatedAt);
-        editBaseRevisionRef.current = nextUpdatedAt;
+      const nextScript = mergeSavedScript(script, nextDocument, updated);
+      utils.scripts.get.setData({ id: item.refId }, nextScript);
+      if (nextScript.updatedAt) {
+        setLoadedRevision(nextScript.updatedAt);
+        editBaseRevisionRef.current = nextScript.updatedAt;
       }
       onDoneEditing();
     } catch (error) {
@@ -970,9 +1000,9 @@ const LinkedScriptBody = ({
     } finally {
       setSaving(false);
     }
-  }, [canEdit, draftSections, item.refId, onDoneEditing, saving, script]);
+  }, [canEdit, draftSections, item.refId, onDoneEditing, saving, script, utils]);
 
-  const loadErrorMessage = isError
+  const loadErrorMessage = hasLoadError
     ? getErrorMessage(queryError, "Could not load script.")
     : null;
 

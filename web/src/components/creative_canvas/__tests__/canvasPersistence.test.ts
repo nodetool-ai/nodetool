@@ -287,6 +287,53 @@ describe("canvasPersistence", () => {
       expect(loaded.serverUpdatedAt).toBe("2026-01-02T00:00:00.000Z");
     });
 
+    it("prefers renamed asset.name over a stale JSON title on load, falling back to parsed.title only when asset.name is empty", async () => {
+      mockAssetResponse(
+        { title: "Old Stale Title", items: [] },
+        { name: "Renamed Closed Canvas.canvas.json" }
+      );
+      expect((await loadServerCanvas(hex("c"))).doc.title).toBe(
+        "Renamed Closed Canvas"
+      );
+
+      mockAssetResponse(
+        { title: "Old Stale Title", items: [] },
+        { name: "Renamed Via Json.json" }
+      );
+      expect((await loadServerCanvas(hex("c"))).doc.title).toBe(
+        "Renamed Via Json"
+      );
+
+      mockAssetResponse(
+        { title: "Old Stale Title", items: [] },
+        { name: "Plain Renamed Title" }
+      );
+      expect((await loadServerCanvas(hex("c"))).doc.title).toBe(
+        "Plain Renamed Title"
+      );
+
+      mockAssetResponse(
+        { title: "Fallback JSON Title", items: [] },
+        { name: "   " }
+      );
+      expect((await loadServerCanvas(hex("c"))).doc.title).toBe(
+        "Fallback JSON Title"
+      );
+
+      mockAssetResponse(
+        { title: "Fallback From Bare Extension", items: [] },
+        { name: ".canvas.json" }
+      );
+      expect((await loadServerCanvas(hex("c"))).doc.title).toBe(
+        "Fallback From Bare Extension"
+      );
+
+      mockAssetResponse({ items: [] }, { name: "" });
+      expect((await loadServerCanvas(hex("c"))).doc.title).toBe(
+        "Untitled canvas"
+      );
+    });
+
     it("accepts all valid discriminated CanvasItem types and rejects unknown extra keys", async () => {
       mockAssetResponse({
         title: "Full Canvas",

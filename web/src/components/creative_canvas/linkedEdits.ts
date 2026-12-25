@@ -15,12 +15,18 @@ import type { LinkedItem } from "./types";
 import { renameOpenCanvas } from "./canvasRenameRegistry";
 import { trpcClient } from "../../trpc/client";
 import { queryClient } from "../../queryClient";
+import { getActiveSketchInstance } from "../../stores/sketch/SketchInstance";
+import { renameSketchDocument } from "../../stores/sketch/SketchSessionStore";
 import {
   useWorkspaceTabsStore,
   type WorkspaceTabType
 } from "../../stores/WorkspaceTabsStore";
 import { assetTabType } from "../workspace/assetTabType";
 import { renameTitledDocument } from "../workspace/renameTitledDocument";
+
+export type SavedScriptResponse = Awaited<
+  ReturnType<typeof trpcClient.scripts.update.mutate>
+>;
 
 export interface DraftScriptLine {
   id: string;
@@ -147,7 +153,7 @@ export const saveLinkedScriptDocument = async (
   scriptId: string,
   document: ScriptDocumentSchema,
   baseUpdatedAt?: string
-): Promise<string | undefined> => {
+): Promise<SavedScriptResponse | undefined> => {
   const payload: Parameters<typeof trpcClient.scripts.update.mutate>[0] = {
     id: scriptId,
     document
@@ -157,7 +163,7 @@ export const saveLinkedScriptDocument = async (
   }
   const updated = await trpcClient.scripts.update.mutate(payload);
   void queryClient.invalidateQueries({ queryKey: [["scripts"]] });
-  return updated?.updatedAt ?? undefined;
+  return updated;
 };
 
 const syncAssetTabTitles = (
@@ -237,11 +243,17 @@ export const renameLinkedResource = async (
       syncAssetTabTitles(item, name, updated);
       return;
     }
-    case "sketch":
-      await trpcClient.sketch.update.mutate({ id: item.refId, name });
+    case "sketch": {
+      const instance = getActiveSketchInstance();
+      if (instance.session.getState().documentId === item.refId) {
+        await renameSketchDocument(instance, name);
+      } else {
+        await trpcClient.sketch.update.mutate({ id: item.refId, name });
+      }
       void queryClient.invalidateQueries({ queryKey: [["sketch"]] });
       setTabTitle(item.refId, "sketch", name);
       return;
+    }
     case "storyboard":
       await renameTitledDocument("storyboard", item.refId, name);
       void queryClient.invalidateQueries({ queryKey: [["storyboards"]] });

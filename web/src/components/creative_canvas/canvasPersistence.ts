@@ -389,6 +389,9 @@ export const canvasFileName = (title: string): string => {
 export const canvasDisplayTitle = (name: string): string =>
   name.replace(/\.canvas\.json$/i, "").trim() || "Untitled canvas";
 
+const stripCanvasAssetExtension = (name: string): string =>
+  name.trim().replace(/(?:\.canvas)?\.json$/i, "").trim();
+
 export interface LoadedCanvas {
   doc: CanvasDocument;
   serverUpdatedAt: string | null;
@@ -480,9 +483,14 @@ export const loadServerCanvas = async (
     (entry) => !itemIds.has(entry.slotId)
   );
 
+  const assetTitle = stripCanvasAssetExtension(asset.name ?? "");
+  const resolvedTitle =
+    assetTitle ||
+    (parsed.title ? canvasDisplayTitle(parsed.title) : "Untitled canvas");
+
   const doc: CanvasDocument = {
     id: asset.id,
-    title: canvasDisplayTitle(parsed.title || asset.name),
+    title: resolvedTitle,
     revision: parsed.revision,
     projectId: resolvedProjectId,
     updatedAt: asset.updated_at ?? asset.created_at ?? parsed.updatedAt,
