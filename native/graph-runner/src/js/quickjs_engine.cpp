@@ -1,4 +1,5 @@
 // QuickJS-ng backend for the gr::js::Engine interface.
+#include "host/sandbox_text_encoding.h"
 #include "js/engine.h"
 #include "js/quickjs_flags.h"
 #include "js/quickjs_interop.h"
@@ -132,7 +133,12 @@ public:
     }
     JS_FreeValue(ctx_, prototype);
     JS_FreeValue(ctx_, ctor);
+    JS_DefinePropertyValueStr(
+        ctx_, global, "__nodetoolUtf8ByteLength",
+        JS_NewCFunction(ctx_, host::text_encoding::utf8ByteLength, "__nodetoolUtf8ByteLength", 1),
+        kQuickJsWritableConfigurable);
     JS_FreeValue(ctx_, global);
+    host::text_encoding::install(ctx_);
     JS_NewClassID(rt_, &boxClass_);
     JSClassDef def{};
     def.class_name = "HostFunctionBox";
@@ -528,6 +534,7 @@ public:
 
   std::string toString(const Value& v) override {
     own();
+    if (JS_IsString(raw(v))) return cString(raw(v));
     // native-rules #6: raw JSValue freed by hand with JS_FreeValue, not an RAII handle
     JSValue s = check(JS_ToString(ctx_, raw(v)));
     std::string out = cString(s);

@@ -9,6 +9,7 @@ import { isSvgBytes, sniffImageMime } from "guest-real:@nodetool-ai/runtime/prov
 import { mp4DurationSeconds } from "guest-real:@nodetool-ai/runtime/providers/video-duration.js";
 import { fetchExternalMedia } from "./media-fetch.mjs";
 import { probeDurationSec } from "./media-native.mjs";
+import { loadSharp } from "./sharp.mjs";
 import * as fs from "./fs.mjs";
 import * as os from "./os.mjs";
 import * as path from "./path.mjs";
@@ -125,7 +126,7 @@ export {
   splitYtDlpFormat
 } from "guest-real:@nodetool-ai/runtime/yt-dlp-format.js";
 export { HostBinaryMissingError, runHostBinary } from "./exec.mjs";
-export { loadSharp as loadSharpOrThrow } from "./sharp.mjs";
+export { loadSharp as loadSharpOrThrow };
 export { loadCanvas } from "./canvas.mjs";
 export { getTracer } from "guest-real:@nodetool-ai/runtime/telemetry.js";
 export { suppressRunTraceContent } from "guest-real:@nodetool-ai/runtime/run-trace-context.js";
@@ -398,4 +399,98 @@ export async function rasterizeSvgInput(bytes) {
     maxSide: SVG_GENERATION_SIDE
   });
   return data;
+}
+
+/**
+ * As encodeRawRgbaToPng in @nodetool-ai/runtime: encodes straight-alpha RGBA8
+ * pixels to PNG bytes via `__host.image.encodePngAsync`. Empty input returns
+ * an empty Uint8Array.
+ */
+export async function encodeRawRgbaToPng(data, width, height) {
+  if (!(data instanceof Uint8Array)) {
+    if (ArrayBuffer.isView(data)) {
+      data = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+    } else {
+      throw new TypeError("encodeRawRgbaToPng requires RGBA bytes");
+    }
+  }
+  if (data.byteLength === 0 || width === 0 || height === 0) {
+    return new Uint8Array();
+  }
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) {
+    throw new RangeError(
+      `encodeRawRgbaToPng requires positive integer dimensions (got ${width}x${height})`
+    );
+  }
+  if (data.byteLength !== width * height * 4) {
+    throw new RangeError(
+      `encodeRawRgbaToPng expected ${width * height * 4} RGBA bytes for ${width}x${height} (got ${data.byteLength})`
+    );
+  }
+  const image = globalThis.__host?.image;
+  if (typeof image?.encodePngAsync !== "function") {
+    throw new Error("PNG encoding is unavailable: host image.encodePngAsync is not installed");
+  }
+  const encoded = await image.encodePngAsync(data, width, height);
+  return encoded instanceof Uint8Array ? encoded : new Uint8Array(encoded);
+}
+
+/**
+ * As extractImageRegion in @nodetool-ai/runtime: decodes encoded image bytes,
+ * optionally crops to a clamped pixel `region` and/or downscales so the
+ * longest side fits `maxSide`, then re-encodes to PNG.
+ */
+export async function extractImageRegion(bytes, opts = {}) {
+  const options = opts ?? {};
+  const inputBytes =
+    bytes instanceof Uint8Array
+      ? bytes
+      : ArrayBuffer.isView(bytes)
+        ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+        : null;
+  if (!inputBytes) {
+    throw new TypeError("extractImageRegion requires image bytes");
+  }
+  const imageHost = globalThis.__host?.image;
+  if (typeof imageHost?.metadata !== "function" || typeof imageHost?.transform !== "function") {
+    return {
+      data: inputBytes,
+      mimeType: options.sourceMime || "image/png",
+      width: 0,
+      height: 0
+    };
+  }
+  const sharp = await loadSharp();
+  let pipeline = sharp(inputBytes, { failOn: "none" });
+  const meta = await pipeline.metadata();
+  const srcW = meta.width ?? 0;
+  const srcH = meta.height ?? 0;
+
+  const region = options.region;
+  if (region) {
+    const left = Math.max(0, Math.min(Math.floor(region.x), Math.max(0, srcW - 1)));
+    const top = Math.max(0, Math.min(Math.floor(region.y), Math.max(0, srcH - 1)));
+    const maxW = srcW ? srcW - left : Math.floor(region.width);
+    const maxH = srcH ? srcH - top : Math.floor(region.height);
+    const width = Math.max(1, Math.min(Math.floor(region.width), maxW));
+    const height = Math.max(1, Math.min(Math.floor(region.height), maxH));
+    pipeline = pipeline.extract({ left, top, width, height });
+  }
+
+  if (options.maxSide && options.maxSide > 0) {
+    pipeline = pipeline.resize({
+      width: options.maxSide,
+      height: options.maxSide,
+      fit: "inside",
+      withoutEnlargement: true
+    });
+  }
+
+  const { data, info } = await pipeline.png().toBuffer({ resolveWithObject: true });
+  return {
+    data: new Uint8Array(data),
+    mimeType: "image/png",
+    width: info.width,
+    height: info.height
+  };
 }

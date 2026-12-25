@@ -61,6 +61,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <cerrno>
 #include <cmath>
@@ -73,7 +74,9 @@
 #include <memory>
 #include <limits>
 #include <optional>
+#include <random>
 #include <string_view>
+#include <utility>
 #ifdef __linux__
 #include <sys/syscall.h>
 #endif
@@ -382,13 +385,124 @@ void writeAll(int fd, const uint8_t* data, size_t size, const std::string& path)
   }
 }
 
+uint64_t randomTempTag() {
+  std::random_device rd;
+  const uint64_t hi = rd();
+  const uint64_t lo = rd();
+  return (hi << 32U) ^ lo;
+}
+
+// Inspects an existing target entry inside its held parent directory without
+// following symlinks. Refuses directories, symlinks, non-regular files, and
+// hard-linked files so an overwrite never modifies or replaces them.
+// Returns true when an existing regular file was found, filling `outStat` if
+// provided.
+bool checkOverwriteTarget(int parentFd, const std::string& leaf, const std::string& path,
+                          const char* syscall, fsapi::FileStat* outStat = nullptr) {
+  fsapi::FileStat st {};
+  if (fsapi::fstatat(parentFd, leaf.c_str(), &st, AT_SYMLINK_NOFOLLOW) != 0) {
+    if (errno == ENOENT) return false;
+    throwErrno(errno, syscall, path);
+  }
+  if (S_ISDIR(st.st_mode)) throw FsError("EISDIR", syscall, path);
+  if (S_ISLNK(st.st_mode)) throwErrno(ELOOP, syscall, path);
+  if (!S_ISREG(st.st_mode)) throw FsError("EACCES", syscall, path, "not a regular file");
+  if (st.st_nlink > 1) throw FsError("EACCES", syscall, path, "hard-linked file");
+  if (outStat != nullptr) *outStat = st;
+  return true;
+}
+
+// A target's confined parent directory descriptor and leaf name, for atomic
+// sibling temp-file replacement.
+//
+// Thread affinity: the thread running the write or copy operation.
+struct WriteParent {
+  UniqueFd dir;
+  std::string leaf;
+};
+
+// Opens the confined parent directory of `resolved.real` and extracts its leaf
+// name. Refuses a granted root itself or an empty/dot leaf with EISDIR before
+// touching the parent directory.
+WriteParent openWriteParent(const Resolved& resolved, const std::string& path, const char* syscall) {
+  if (resolved.root != nullptr && resolved.real == resolved.root->dir) {
+    throw FsError("EISDIR", syscall, path);
+  }
+  const auto slash = resolved.real.rfind('/');
+  const std::string leaf = slash == std::string::npos ? resolved.real : resolved.real.substr(slash + 1);
+  if (leaf.empty() || leaf == "." || leaf == "..") {
+    throw FsError("EISDIR", syscall, path);
+  }
+  UniqueFd dir(fsapi::open(parentOf(resolved.real).c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+  if (!dir) throwErrno(errno, syscall, path);
+  return {std::move(dir), leaf};
+}
+
+// Exclusive sibling temporary file created inside a held parent directory
+// descriptor for atomic file replacement via renameat().
+//
+// Thread affinity: the thread running the write or copy operation.
+// Ownership: unique to its caller's stack frame. Closes and unlinks the
+// temporary file relative to the held parent directory on destruction unless
+// commit() moved it into place.
+class StagedFile {
+public:
+  StagedFile(UniqueFd parent, std::string leaf, std::string path, uint64_t instanceTag,
+             std::atomic<uint64_t>& seq)
+      : parent_(std::move(parent)), leaf_(std::move(leaf)), path_(std::move(path)) {
+    for (int attempt = 0; !file_; ++attempt) {
+      std::string name = ".tmp-" + std::to_string(fsapi::getpid()) + "-" + std::to_string(instanceTag) + "-" +
+                         std::to_string(seq.fetch_add(1, std::memory_order_relaxed));
+      file_ = UniqueFd(
+          fsapi::openat(parent_.get(), name.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644));
+      if (file_) {
+        tempName_ = std::move(name);
+      } else if (errno != EEXIST || attempt >= 100) {
+        throwErrno(errno, "open", path_);
+      }
+    }
+  }
+  StagedFile(const StagedFile&) = delete;
+  StagedFile& operator=(const StagedFile&) = delete;
+  ~StagedFile() { discard(); }
+
+  int fd() const { return file_.get(); }
+
+  // Closes the temporary file, re-checks destination safety inside the held
+  // parent directory, and atomically swaps it onto `leaf_`.
+  void commit() {
+    if (const int err = file_.close(); err != 0) throwErrno(err, "close", path_);
+    checkOverwriteTarget(parent_.get(), leaf_, path_, "open");
+    if (fsapi::renameat(parent_.get(), tempName_.c_str(), parent_.get(), leaf_.c_str()) != 0) {
+      throwErrno(errno, "rename", path_);
+    }
+    tempName_.clear();
+  }
+
+  // Closes and unlinks the temporary file if not committed.
+  void discard() {
+    file_.reset();
+    if (!tempName_.empty()) {
+      fsapi::unlinkat(parent_.get(), tempName_.c_str(), 0);
+      tempName_.clear();
+    }
+  }
+
+private:
+  UniqueFd parent_;
+  UniqueFd file_;
+  std::string leaf_;
+  std::string path_;
+  std::string tempName_;
+};
+
 // What the embedder granted: the confined roots and the working directory.
 // Every operation is a const function of them.
 //
 // Thread affinity: thread-safe. It is immutable after installFiles() built
-// it, except for the roots, which RootCache guards. The synchronous host
-// functions use it on the worker, and the jobs of the asynchronous ones on
-// the I/O lane.
+// it, except for the roots (which RootCache guards) and `tempSeq` (atomic).
+// The synchronous host functions use it on the worker, and the jobs of the
+// asynchronous ones on the I/O lane.
 struct FileGrants {
   // The one accessor of the roots: the fixed ones plus the embedder's dynamic
   // folders as they are now (D13). An operation takes them once.
@@ -396,6 +510,10 @@ struct FileGrants {
   std::string cwd;
   // Test seams. Production has none.
   FileJobHooks hooks;
+  // Per-instance random tag and atomic sequence for unique sibling temp files
+  // without process-global mutable state (native/AGENTS.md rule 14).
+  uint64_t tempInstance = randomTempTag();
+  mutable std::atomic<uint64_t> tempSeq{0};
 
   void hook(std::string_view point, uint64_t value) const {
     if (hooks.at) hooks.at(point, value);
@@ -430,21 +548,41 @@ struct FileGrants {
   }
 
   // Writes `data` in chunks of kWriteChunk, checking `stop` before each.
-  // Returns false when it stopped: the file then holds the chunks written.
-  // With `exclusive` the open creates the file or fails with EEXIST, so a
-  // file that is already there is never replaced.
+  // Overwrites (`!append && !exclusive`) stage into a unique sibling temporary
+  // file inside the held parent directory and atomically replace the target
+  // via renameat(), discarding the temporary file on error or cancellation so
+  // concurrent readers never see an empty, truncated, or torn file.
+  // Append and exclusive writes open the target directly; with `exclusive`
+  // the open creates the file or fails with EEXIST, so a file that is already
+  // there is never replaced. Returns false when `stop` ended the write early.
   bool writeFile(const std::string& path, const std::vector<uint8_t>& data, bool append,
                  const std::stop_token& stop = {}, bool exclusive = false) const {
     Resolved r = resolve(path, Access::Write, "open");
+    if (!append && !exclusive) {
+      WriteParent parent = openWriteParent(r, path, "open");
+      checkOverwriteTarget(parent.dir.get(), parent.leaf, path, "open");
+      if (stop.stop_requested()) return false;
+      StagedFile staged(std::move(parent.dir), std::move(parent.leaf), path, tempInstance, tempSeq);
+      size_t written = 0;
+      while (written < data.size()) {
+        if (stop.stop_requested()) return false;
+        const size_t chunk = std::min(kWriteChunk, data.size() - written);
+        writeAll(staged.fd(), data.data() + written, chunk, path);
+        written += chunk;
+        hook("write:chunk", written);
+      }
+      if (stop.stop_requested()) return false;
+      staged.commit();
+      return true;
+    }
     // Opened without O_TRUNC: a hard-linked file is refused before any of
-    // its content is dropped, and only then truncated.
-    int flags = O_WRONLY | O_CREAT | O_NOFOLLOW | O_CLOEXEC | (exclusive ? O_EXCL : (append ? O_APPEND : 0));
+    // its content is modified.
+    int flags = O_WRONLY | O_CREAT | O_NOFOLLOW | O_CLOEXEC | (exclusive ? O_EXCL : O_APPEND);
     UniqueFd f(fsapi::open(r.real.c_str(), flags, 0644));
     if (!f) throwErrno(errno, "open", path);
     fsapi::FileStat st {};
     if (fsapi::fstat(f.get(), &st) != 0) throwErrno(errno, "fstat", path);
     if (st.st_nlink > 1) throw FsError("EACCES", "open", path, "hard-linked file");
-    if (!append && !exclusive && fsapi::ftruncate(f.get(), 0) != 0) throwErrno(errno, "open", path);
     size_t written = 0;
     while (written < data.size()) {
       if (stop.stop_requested()) return false;
@@ -721,22 +859,23 @@ struct FileGrants {
   }
 
   // copyFile without holding the file: the source is checked as readFile
-  // checks it, then copied through one kCopyChunk buffer, with a stop check
-  // between chunks. A source and destination that are one file are left as
-  // they are, as the synchronous copy leaves them. The destination is
-  // truncated only after its own checks passed.
+  // checks it, then streamed through one kCopyChunk buffer into a unique
+  // sibling temporary file in the destination's held parent directory and
+  // atomically swapped via renameat(). A source and destination that are one
+  // file are left as they are, as the synchronous copy leaves them. On error
+  // or stop, the temporary file is unlinked and the destination stays intact.
   // Returns false when `stop` ended the copy part-way.
   bool copyFileStreaming(const std::string& from, const std::string& to, const std::stop_token& stop) const {
     OpenedFile source = openRead(from);
-    Resolved r = resolve(to, Access::Write, "open");
-    UniqueFd target(fsapi::open(r.real.c_str(), O_WRONLY | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0644));
-    if (!target) throwErrno(errno, "open", to);
-    fsapi::FileStat in {}, out {};
+    fsapi::FileStat in {};
     if (fsapi::fstat(source.fd.get(), &in) != 0) throwErrno(errno, "fstat", from);
-    if (fsapi::fstat(target.get(), &out) != 0) throwErrno(errno, "fstat", to);
-    if (in.st_dev == out.st_dev && in.st_ino == out.st_ino) return true;
-    if (out.st_nlink > 1) throw FsError("EACCES", "open", to, "hard-linked file");
-    if (fsapi::ftruncate(target.get(), 0) != 0) throwErrno(errno, "open", to);
+    Resolved r = resolve(to, Access::Write, "open");
+    WriteParent parent = openWriteParent(r, to, "open");
+    fsapi::FileStat out {};
+    const bool targetExists = checkOverwriteTarget(parent.dir.get(), parent.leaf, to, "open", &out);
+    if (targetExists && in.st_dev == out.st_dev && in.st_ino == out.st_ino) return true;
+    if (stop.stop_requested()) return false;
+    StagedFile staged(std::move(parent.dir), std::move(parent.leaf), to, tempInstance, tempSeq);
     std::vector<uint8_t> chunk(kCopyChunk);
     uint64_t copied = 0;
     for (;;) {
@@ -749,9 +888,11 @@ struct FileGrants {
       if (n == 0) break;
       copied += uint64_t(n);
       if (copied > kMaxReadBytes) throw FsError("EFBIG", "read", from);
-      writeAll(target.get(), chunk.data(), size_t(n), to);
+      writeAll(staged.fd(), chunk.data(), size_t(n), to);
       hook("copy:chunk", copied);
     }
+    if (stop.stop_requested()) return false;
+    staged.commit();
     return true;
   }
 };

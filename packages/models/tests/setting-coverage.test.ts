@@ -1,13 +1,18 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { ModelObserver } from "../src/base-model.js";
-import { initTestDb } from "../src/db.js";
+import { ModelChangeEvent, ModelObserver } from "../src/base-model.js";
+import { closeDb, initTestDb } from "../src/db.js";
 import { Setting } from "../src/setting.js";
+import { initPgliteTestDb } from "./helpers/pglite-test-db.js";
 
 describe("Setting model", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    await closeDb();
     initTestDb();
   });
-  afterEach(() => ModelObserver.clear());
+  afterEach(async () => {
+    ModelObserver.clear();
+    await closeDb();
+  });
 
   it("creates a setting via upsert with defaults applied", async () => {
     const setting = await Setting.upsert({
@@ -204,4 +209,88 @@ describe("Setting model", () => {
     expect(bare.created_at).toBeTruthy();
     expect(bare.updated_at).toBeTruthy();
   });
+
+  it("concurrent upserts for the same (userId, key) succeed atomically without UNIQUE constraint failures", async () => {
+    const events: ModelChangeEvent[] = [];
+    ModelObserver.subscribe((_model, event) => {
+      events.push(event);
+    }, "Setting");
+
+    const results = await Promise.all(
+      Array.from({ length: 16 }, (_, i) =>
+        Setting.upsert({
+          userId: "user-concurrent",
+          key: "shared_key",
+          value: `value-${i}`
+        })
+      )
+    );
+
+    const ids = new Set(results.map((r) => r.id));
+    expect(ids.size).toBe(1);
+
+    const rows = await Setting.listForUser("user-concurrent");
+    expect(rows).toHaveLength(1);
+    expect(rows[0].id).toBe(results[0].id);
+    expect(rows[0].value).toMatch(/^value-\d+$/);
+
+    expect(events.filter((e) => e === ModelChangeEvent.CREATED)).toHaveLength(1);
+    expect(events.filter((e) => e === ModelChangeEvent.UPDATED)).toHaveLength(15);
+  });
+
+  it("concurrent upserts preserve description when omitted and update when provided", async () => {
+    await Setting.upsert({
+      userId: "user-desc",
+      key: "k",
+      value: "v0",
+      description: "initial"
+    });
+
+    const results = await Promise.all(
+      Array.from({ length: 8 }, (_, i) =>
+        Setting.upsert({
+          userId: "user-desc",
+          key: "k",
+          value: `v${i + 1}`
+        })
+      )
+    );
+
+    expect(new Set(results.map((r) => r.id)).size).toBe(1);
+    const found = await Setting.find("user-desc", "k");
+    expect(found!.description).toBe("initial");
+  });
+
+  it("executes atomic concurrent upserts on PostgreSQL as well as SQLite", async () => {
+    await closeDb();
+    await initPgliteTestDb();
+
+    const events: ModelChangeEvent[] = [];
+    ModelObserver.subscribe((_model, event) => {
+      events.push(event);
+    }, "Setting");
+
+    const results = await Promise.all(
+      Array.from({ length: 8 }, (_, i) =>
+        Setting.upsert({
+          userId: "pg-user",
+          key: "pg_key",
+          value: `pg-${i}`,
+          description: i === 0 ? "first" : undefined
+        })
+      )
+    );
+
+    expect(new Set(results.map((r) => r.id)).size).toBe(1);
+    expect(events.filter((e) => e === ModelChangeEvent.CREATED)).toHaveLength(1);
+    expect(events.filter((e) => e === ModelChangeEvent.UPDATED)).toHaveLength(7);
+
+    const updated = await Setting.upsert({
+      userId: "pg-user",
+      key: "pg_key",
+      value: "pg-final"
+    });
+    expect(updated.id).toBe(results[0].id);
+    expect(updated.value).toBe("pg-final");
+  }, 60_000);
 });

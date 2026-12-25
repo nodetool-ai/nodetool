@@ -255,15 +255,50 @@ void serial(const std::vector<uint8_t>& bytecode, const fs::path& db) {
 // operations reach the granted folder and the database's directory, and
 // nothing outside them.
 const char* kFoldersManifest = R"({"name":"files","version":1,"hostApi":1,"concurrency":"serial","needs":{"db":"write","folders":"write"},
-  "procedures":{"run":{"shape":"call","effect":"write"}}})";
+  "procedures":{"run":{"shape":"call","effect":"write"},"leak":{"shape":"call","effect":"write"},
+  "leakAfterReply":{"shape":"call","effect":"write"}}})";
 const char* kFoldersModule = R"JS(
 const manifest = {name:"files",version:1,hostApi:1,concurrency:"serial",needs:{db:"write",folders:"write"},
-  procedures:{run:{shape:"call",effect:"write"}}};
+  procedures:{run:{shape:"call",effect:"write"},leak:{shape:"call",effect:"write"},
+  leakAfterReply:{shape:"call",effect:"write"}}};
 const f = globalThis.__host.folders;
 const attempt = (fn) => { try { return String(fn()); } catch (e) { return "error " + String(e.message).slice(0, 6); } };
 globalThis.__module = {
   manifest: () => JSON.stringify(manifest),
   start(id, name, caller, payload) {
+    if (name === "leak") {
+      try {
+        const { file } = JSON.parse(payload);
+        // Intentionally leave the handle open; ModuleRuntime must release it when the call settles.
+        const h = f.openExclusive(file);
+        f.write(h, "leaked");
+        globalThis.__host.end(id, JSON.stringify({ok: true, value: "leaked"}));
+      } catch (e) {
+        globalThis.__host.end(id, JSON.stringify({ok: false, error: {code: "Internal", message: String(e.message)}}));
+      }
+      return;
+    }
+    if (name === "leakAfterReply") {
+      try {
+        const { before, after } = JSON.parse(payload);
+        const h1 = f.openExclusive(before);
+        globalThis.__host.end(id, JSON.stringify({ok: true, value: "pending"}), true);
+        globalThis.__host.timers.set(() => {
+          try {
+            // h1 must stay open while after-reply work runs, then both handles are released on settled().
+            f.write(h1, "after-reply");
+            const h2 = f.openExclusive(after);
+            f.write(h2, "leaked-after");
+          } catch (e) {
+            globalThis.__host.report(id, "after", "", String(e.message));
+          }
+          globalThis.__host.settled(id);
+        }, 10);
+      } catch (e) {
+        globalThis.__host.end(id, JSON.stringify({ok: false, error: {code: "Internal", message: String(e.message)}}));
+      }
+      return;
+    }
     const { inside, outside, beside } = JSON.parse(payload);
     const out = {};
     const h = f.openExclusive(inside + "/lock");
@@ -340,6 +375,49 @@ void folders(const fs::path& db) {
   CHECK(j.find(R"("capCount":64)") != std::string::npos);
   CHECK(j.find(R"("capErr":"EMFILE")") != std::string::npos);
   CHECK(!fs::exists(outside / "lock"));
+
+  // Sequential calls that leak folder handles must not accumulate past
+  // kMaxOpenHandles=64 and hit EMFILE: releaseRunResources() runs on settle.
+  const std::string insideCanon = fs::canonical(inside).string();
+  int leakOk = 0;
+  for (int i = 0; i < 75; ++i) {
+    std::optional<gr::ModuleEnd> leakEnd;
+    const std::string p = std::string(R"({"file":")") + insideCanon + "/leak-" + std::to_string(i) + R"("})";
+    const auto callId = (*runtime)->start("leak", {"user", ""}, p, {}, [&](gr::ModuleEnd e) { leakEnd = std::move(e); });
+    CHECK(callId != 0);
+    (*runtime)->pump();
+    if (leakEnd && leakEnd->ok) ++leakOk;
+  }
+  CHECK(leakOk == 75);
+
+  // Handles opened before end(..., true) stay usable during after-reply work
+  // and are released once settled() completes.
+  for (int i = 0; i < 5; ++i) {
+    std::optional<gr::ModuleEnd> replyEnd;
+    std::optional<gr::ModuleSettled> replySettled;
+    const std::string p = std::string(R"({"before":")") + insideCanon + "/after-b-" + std::to_string(i) +
+                          R"(","after":")" + insideCanon + "/after-a-" + std::to_string(i) + R"("})";
+    const auto callId = (*runtime)->start(
+        "leakAfterReply", {"user", ""}, p, {}, [&](gr::ModuleEnd e) { replyEnd = std::move(e); },
+        [&](gr::ModuleSettled s) { replySettled = std::move(s); });
+    CHECK(callId != 0);
+    (*runtime)->pump();
+    CHECK(replyEnd && replyEnd->ok);
+    CHECK(replySettled && replySettled->settled && replySettled->reports.empty());
+  }
+
+  // 70 more leaking calls after after-reply calls still never hit EMFILE.
+  int postAfterOk = 0;
+  for (int i = 0; i < 70; ++i) {
+    std::optional<gr::ModuleEnd> leakEnd;
+    const std::string p = std::string(R"({"file":")") + insideCanon + "/post-leak-" + std::to_string(i) + R"("})";
+    const auto callId = (*runtime)->start("leak", {"user", ""}, p, {}, [&](gr::ModuleEnd e) { leakEnd = std::move(e); });
+    CHECK(callId != 0);
+    (*runtime)->pump();
+    if (leakEnd && leakEnd->ok) ++postAfterOk;
+  }
+  CHECK(postAfterOk == 70);
+
   fs::remove_all(outside);
 }
 

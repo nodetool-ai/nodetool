@@ -436,10 +436,37 @@ int toInt(js::Engine& e, const js::Value& v) {
   return static_cast<int>(d);
 }
 
-js::Value newArray(js::Engine& e) {
-  js::Value ctor = e.get(e.global(), "Array");
-  return e.call(ctor, e.undefined(), {});
-}
+// Resets and clears bindings on a prepared statement if an error or JS
+// exception unwinds before resetNow() runs, preventing leaked SQLite read
+// locks and retained parameter buffers.
+//
+// Thread affinity: the guest's thread, stack-scoped to one host call.
+class StatementResetGuard {
+public:
+  explicit StatementResetGuard(sqlite3_stmt* stmt) noexcept : stmt_(stmt) {}
+  StatementResetGuard(const StatementResetGuard&) = delete;
+  StatementResetGuard& operator=(const StatementResetGuard&) = delete;
+  ~StatementResetGuard() noexcept {
+    if (stmt_ != nullptr) {
+      sqlite3_reset(stmt_);
+      sqlite3_clear_bindings(stmt_);
+    }
+  }
+
+  // Resets the statement and disarms the guard. Clears bindings immediately on
+  // SQLITE_OK; when reset fails, callers read dbError before clearing bindings
+  // so SQLite's error state on `db` is preserved intact.
+  int resetNow() noexcept {
+    sqlite3_stmt* s = std::exchange(stmt_, nullptr);
+    if (s == nullptr) return SQLITE_OK;
+    const int rc = sqlite3_reset(s);
+    if (rc == SQLITE_OK) sqlite3_clear_bindings(s);
+    return rc;
+  }
+
+private:
+  sqlite3_stmt* stmt_;
+};
 
 js::Value bigInt(js::Engine& e, sqlite3_int64 v) {
   js::Value ctor = e.get(e.global(), "BigInt");
@@ -475,7 +502,7 @@ void bindValues(js::Engine& e, sqlite3* db, sqlite3_stmt* s, const js::Value& va
   }
   for (size_t i = 0; i < kinds.size(); ++i) {
     const int index = static_cast<int>(i) + 1;
-    js::Value v = e.get(values, std::to_string(i));
+    js::Value v = e.getIndex(values, i);
     int rc = SQLITE_OK;
     switch (kinds[i]) {
       case 'n':
@@ -660,16 +687,16 @@ js::Value fnPrepare(State& st, js::Engine& e, Args a) {
   e.set(info, "id", e.number(id));
   e.set(info, "reader", e.boolean(columnCount >= 1 || pragma));
   e.set(info, "readonly", e.boolean(sqlite3_stmt_readonly(s) != 0));
-  js::Value params = newArray(e);
+  js::Value params = e.array();
   for (int i = 1, n = sqlite3_bind_parameter_count(s); i <= n; ++i) {
     const char* name = sqlite3_bind_parameter_name(s, i);
-    e.set(params, std::to_string(i - 1), name ? e.string(name) : e.null());
+    e.setIndex(params, static_cast<size_t>(i - 1), name ? e.string(name) : e.null());
   }
   e.set(info, "params", params);
-  js::Value columns = newArray(e);
+  js::Value columns = e.array();
   for (int i = 0; i < columnCount; ++i) {
     const char* name = sqlite3_column_name(s, i);
-    e.set(columns, std::to_string(i), e.string(name ? name : ""));
+    e.setIndex(columns, static_cast<size_t>(i), e.string(name ? name : ""));
   }
   e.set(info, "columns", columns);
   return info;
@@ -678,11 +705,17 @@ js::Value fnPrepare(State& st, js::Engine& e, Args a) {
 js::Value fnRun(State& st, js::Engine& e, Args a) {
   Statement& stmt = st.statement(toInt(e, a.at(0)));
   sqlite3* db = st.db(stmt.db);
+  StatementResetGuard guard(stmt.handle);
   bindValues(e, db, stmt.handle, a.at(1), e.toString(a.at(2)));
   const bool safe = e.toBoolean(a.at(3));
   const sqlite3_int64 before = sqlite3_total_changes64(db);
   sqlite3_step(stmt.handle);
-  if (sqlite3_reset(stmt.handle) != SQLITE_OK) dbError(db);
+  if (guard.resetNow() != SQLITE_OK) {
+    const int code = sqlite3_extended_errcode(db);
+    const std::string message = sqlite3_errmsg(db);
+    sqlite3_clear_bindings(stmt.handle);
+    fail(codeName(code), message);
+  }
   const sqlite3_int64 changes = sqlite3_total_changes64(db) == before ? 0 : sqlite3_changes64(db);
   const sqlite3_int64 rowid = sqlite3_last_insert_rowid(db);
   js::Value info = e.object();
@@ -695,23 +728,29 @@ js::Value fnQuery(State& st, js::Engine& e, Args a) {
   Statement& stmt = st.statement(toInt(e, a.at(0)));
   sqlite3* db = st.db(stmt.db);
   if (!stmt.reader) fail("TypeError", "This statement does not return data. Use run() instead");
+  StatementResetGuard guard(stmt.handle);
   bindValues(e, db, stmt.handle, a.at(1), e.toString(a.at(2)));
   const bool safe = e.toBoolean(a.at(3));
   const int limit = toInt(e, a.at(4));
-  js::Value out = newArray(e);
+  js::Value out = e.array();
   size_t index = 0;
   int rows = 0;
   while ((limit <= 0 || rows < limit) && sqlite3_step(stmt.handle) == SQLITE_ROW) {
     // sqlite3_step may automatically recompile after a schema change.
     const int columns = sqlite3_column_count(stmt.handle);
-    for (int c = 0; c < columns; ++c) e.set(out, std::to_string(index++), cell(e, stmt.handle, c, safe));
+    for (int c = 0; c < columns; ++c) e.setIndex(out, index++, cell(e, stmt.handle, c, safe));
     ++rows;
   }
-  if (sqlite3_reset(stmt.handle) != SQLITE_OK) dbError(db);
-  js::Value columns = newArray(e);
+  if (guard.resetNow() != SQLITE_OK) {
+    const int code = sqlite3_extended_errcode(db);
+    const std::string message = sqlite3_errmsg(db);
+    sqlite3_clear_bindings(stmt.handle);
+    fail(codeName(code), message);
+  }
+  js::Value columns = e.array();
   for (int c = 0, n = sqlite3_column_count(stmt.handle); c < n; ++c) {
     const char* name = sqlite3_column_name(stmt.handle, c);
-    e.set(columns, std::to_string(c), e.string(name ? name : ""));
+    e.setIndex(columns, static_cast<size_t>(c), e.string(name ? name : ""));
   }
   e.set(out, "columns", columns);
   return out;
@@ -720,15 +759,15 @@ js::Value fnQuery(State& st, js::Engine& e, Args a) {
 js::Value fnColumns(State& st, js::Engine& e, Args a) {
   Statement& stmt = st.statement(toInt(e, a.at(0)));
   if (!stmt.reader) fail("TypeError", "The columns() method is only for statements that return data");
-  js::Value out = newArray(e);
+  js::Value out = e.array();
   size_t index = 0;
   const auto text = [&](const char* s) { return s ? e.string(s) : e.null(); };
   for (int c = 0, n = sqlite3_column_count(stmt.handle); c < n; ++c) {
-    e.set(out, std::to_string(index++), text(sqlite3_column_name(stmt.handle, c)));
-    e.set(out, std::to_string(index++), text(sqlite3_column_origin_name(stmt.handle, c)));
-    e.set(out, std::to_string(index++), text(sqlite3_column_table_name(stmt.handle, c)));
-    e.set(out, std::to_string(index++), text(sqlite3_column_database_name(stmt.handle, c)));
-    e.set(out, std::to_string(index++), text(sqlite3_column_decltype(stmt.handle, c)));
+    e.setIndex(out, index++, text(sqlite3_column_name(stmt.handle, c)));
+    e.setIndex(out, index++, text(sqlite3_column_origin_name(stmt.handle, c)));
+    e.setIndex(out, index++, text(sqlite3_column_table_name(stmt.handle, c)));
+    e.setIndex(out, index++, text(sqlite3_column_database_name(stmt.handle, c)));
+    e.setIndex(out, index++, text(sqlite3_column_decltype(stmt.handle, c)));
   }
   return out;
 }

@@ -60,6 +60,7 @@ std::string codeFor(int err) {
     case EFBIG: return "EFBIG";
     case ENOSPC: return "ENOSPC";
     case EROFS: return "EROFS";
+    case EBUSY: return "EBUSY";
     default: return "EIO";
   }
 }

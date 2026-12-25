@@ -83,6 +83,10 @@ std::filesystem::path bundleAssetsPathFor(const std::string& bundlePath) {
 #endif
 
 const char* kLog = "graph-runner";
+// Internal CLI sentinel service name: quiesces the worker after all run
+// teardown completes and skips ~QuickJsEngine()'s heap walk right before
+// std::_Exit() on non-sanitizer CLI runs.
+constexpr std::string_view kCliFastExitService = "\x01__gr_cli_fast_exit__";
 
 // Runs `body` on a new thread with a stack of `bytes` and waits for it. The
 // calling thread only waits. Without pthreads the body runs on the caller.
@@ -733,10 +737,14 @@ void GraphRunner::Impl::work() {
         serviceQueue.pop_front();
         stoppedBeforeStart = stopping;
         cancelledBeforeStart = serviceCall->cancelRequested;
-        if (!stoppedBeforeStart && !cancelledBeforeStart && !context) unavailable = error;
-        if (!stoppedBeforeStart && !cancelledBeforeStart && context) {
-          activeCall = serviceCall.get();
-          serviceCall->generation = cancelState.beginRun();
+        if (serviceCall->service == kCliFastExitService) {
+          stopping = true;
+        } else {
+          if (!stoppedBeforeStart && !cancelledBeforeStart && !context) unavailable = error;
+          if (!stoppedBeforeStart && !cancelledBeforeStart && context) {
+            activeCall = serviceCall.get();
+            serviceCall->generation = cancelState.beginRun();
+          }
         }
       } else if (!queue.empty()) {
         job = std::move(queue.front());
@@ -768,6 +776,23 @@ void GraphRunner::Impl::work() {
       auto deliverCall = [&serviceCall](ServiceCallResult result) {
         deliverServiceCall(*serviceCall, std::move(result));
       };
+      if (serviceCall->service == kCliFastExitService) {
+        Loop::current().setPump(nullptr);
+        Loop::current().clearTimers();
+        if (context && context->engine) {
+          context->engine->releaseRunResources();
+          context->engine->releaseContextResources();
+        }
+        {
+          std::lock_guard lock(mutex);
+          workerLoop = nullptr;
+          workThreadId = {};
+        }
+        deliverCall({ServiceCallResult::Status::Ok, "null", {}, {}});
+        // Intentionally skip context.reset()/spare.reset() right before
+        // CLI std::_Exit(). Only invoked in non-sanitizer one-shot CLI exit.
+        return;
+      }
       if (stoppedBeforeStart) {
         deliverCall({ServiceCallResult::Status::Stopped, {}, "runner_stopped", "The graph runner was stopped"});
         continue;
@@ -815,7 +840,9 @@ void GraphRunner::Impl::work() {
       liveUpdates.clear();
       liveUpdatesPending = false;
       cancelState.endRun();
-      reload = !context && !stopping;
+      const bool fastExitQueued =
+          !serviceQueue.empty() && serviceQueue.front()->service == kCliFastExitService;
+      reload = !context && !stopping && !fastExitQueued;
     }
     if (reload) load();
   }
@@ -830,6 +857,7 @@ void GraphRunner::Impl::work() {
 void GraphRunner::Impl::runJob(Job& job) {
   bool terminal = false;
   auto send = [this, &job](const Json& msg, bool last) {
+    if (!job.handler) return;
     // Host-only values (GPU texture handles) become portable ones here.
     std::optional<Json> portable;
     try {

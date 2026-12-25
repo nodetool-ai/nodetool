@@ -6,7 +6,12 @@
  */
 
 import { eq, and } from "drizzle-orm";
-import { DBModel, createTimeOrderedUuid } from "./base-model.js";
+import {
+  DBModel,
+  ModelChangeEvent,
+  ModelObserver,
+  createTimeOrderedUuid
+} from "./base-model.js";
 import { getDatabase, getPortableDb, withTransaction } from "./db-runtime.js";
 import { appSettings } from "./schema/settings.js";
 
@@ -53,27 +58,59 @@ export class Setting extends DBModel {
     description?: string;
   }): Promise<Setting> {
     const now = new Date().toISOString();
-    const existing = await Setting.find(opts.userId, opts.key);
-
-    if (existing) {
-      existing.value = opts.value;
-      existing.updated_at = now;
-      if (opts.description !== undefined) {
-        existing.description = opts.description ?? "";
-      }
-      await existing.save();
-      return existing;
-    }
-
-    return Setting.create<Setting>({
-      id: createTimeOrderedUuid(),
+    const candidateId = createTimeOrderedUuid();
+    const rowValues = {
+      id: candidateId,
       user_id: opts.userId,
       key: opts.key,
       value: opts.value,
       description: opts.description ?? "",
       created_at: now,
       updated_at: now
-    });
+    };
+    const updateSet: { value: string; updated_at: string; description?: string } = {
+      value: opts.value,
+      updated_at: now
+    };
+    if (opts.description !== undefined) {
+      updateSet.description = opts.description ?? "";
+    }
+
+    const connection = getDatabase();
+    let written: Record<string, unknown> | undefined;
+    if (connection.dialect === "sqlite") {
+      const table = connection.schema.appSettings;
+      const [row] = await getPortableDb()
+        .insert(table)
+        .values(rowValues)
+        .onConflictDoUpdate({
+          target: [table.user_id, table.key],
+          set: updateSet
+        })
+        .returning();
+      written = row;
+    } else {
+      const table = connection.schema.appSettings;
+      const [row] = await connection.db
+        .insert(table)
+        .values(rowValues)
+        .onConflictDoUpdate({
+          target: [table.user_id, table.key],
+          set: updateSet
+        })
+        .returning();
+      written = row;
+    }
+
+    if (!written) {
+      throw new Error(`Setting upsert returned no row for (${opts.userId}, ${opts.key})`);
+    }
+    const setting = new Setting(written);
+    ModelObserver.notify(
+      setting,
+      setting.id === candidateId ? ModelChangeEvent.CREATED : ModelChangeEvent.UPDATED
+    );
+    return setting;
   }
 
   /**

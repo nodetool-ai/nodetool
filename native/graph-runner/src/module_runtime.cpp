@@ -111,14 +111,19 @@ struct ModuleRuntime::Impl {
       end.code = "Cancelled";
       if (end.message.empty()) end.message = "the call was cancelled";
     }
+    // A call with no work after its reply settles at its end: release per-call
+    // host resources (such as unclosed folder/file handles) before notifying
+    // the embedder, which may start the next call inside onEnd.
+    const bool settledNow = settling != done.id;
+    if (settledNow && settling == 0 && engine) engine->releaseRunResources();
     if (done.onEnd) done.onEnd(std::move(end));
-    // A call with no work after its reply settles at its end.
-    if (settling != done.id) settle(true);
+    if (settledNow) settle(true);
   }
 
   // Hands the reports to the embedder once per call. `settled` is false
   // when the work after the reply stopped or made no more progress.
   void settle(bool settled) {
+    if (!call && settling == 0 && engine) engine->releaseRunResources();
     SettledSink sink = std::move(settledSink);
     settledSink = nullptr;
     ModuleSettled result{settled, std::move(reports)};

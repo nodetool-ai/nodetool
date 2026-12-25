@@ -715,6 +715,81 @@ void firstJobGoesBeforeTheSpareLoad() {
   CHECK(runner.contextLoads() == 1);
 }
 
+void nativeTextEncodingWorksWithoutPolyfill() {
+  auto e = js::createQuickJsEngine();
+  auto eval = [&](const std::string& expr) {
+    return e->toString(e->evaluateScript(expr, "text-encoding.js"));
+  };
+  CHECK_EQ(eval("typeof TextEncoder + ':' + typeof TextDecoder + ':' + typeof __nodetoolUtf8ByteLength"),
+           "function:function:function");
+  CHECK_EQ(eval("new TextEncoder().encoding"), "utf-8");
+  CHECK_EQ(eval("Array.from(new TextEncoder().encode('a\\udfff\\ud800😀')).join(',')"),
+           "97,239,191,189,239,191,189,240,159,152,128");
+  CHECK_EQ(eval("Array.from(new TextEncoder().encode('a\\ud800\\udfff😀')).join(',')"),
+           "97,240,144,143,191,240,159,152,128");
+  CHECK_EQ(eval("(() => { const dst = new Uint8Array(5); const r = new TextEncoder().encodeInto('a😀b', dst); "
+                "return [r.read, r.written, ...dst].join(','); })()"),
+           "3,5,97,240,159,152,128");
+  // Pure-ASCII fast path + BOM stripping vs ignoreBOM + BOM split across streaming chunks
+  // + BOM followed by non-ASCII (ensures fast path does not mutate bomSeen before fallback).
+  CHECK_EQ(eval("new TextDecoder().decode(new Uint8Array([65, 66, 67]))"), "ABC");
+  CHECK_EQ(eval("new TextDecoder().decode(new Uint8Array([0xef, 0xbb, 0xbf, 65, 66]))"), "AB");
+  CHECK_EQ(eval("new TextDecoder('utf-8', { ignoreBOM: true }).decode(new Uint8Array([0xef, 0xbb, 0xbf, 65]))"),
+           "\xEF\xBB\xBF" "A");
+  CHECK_EQ(eval("new TextDecoder().decode(new Uint8Array([0xef, 0xbb, 0xbf, 0xc3, 0xa9]))"), "\xC3\xA9");
+  CHECK_EQ(eval("(() => { const d = new TextDecoder(); "
+                "return d.decode(new Uint8Array(0), { stream: true }) + "
+                "d.decode(new Uint8Array([0xef, 0xbb]), { stream: true }) + "
+                "d.decode(new Uint8Array([0xbf, 65]), { stream: true }) + "
+                "d.decode(new Uint8Array([0xef, 0xbb, 0xbf, 66])); })()"),
+           "A\xEF\xBB\xBF" "B");
+  // Malformed sequences, streaming multi-byte emoji, fatal reset, subarray, legacy native encodings.
+  CHECK_EQ(eval("new TextDecoder().decode(new Uint8Array([0xe2, 0x28, 0xa1]))"), "\xEF\xBF\xBD(\xEF\xBF\xBD");
+  CHECK_EQ(eval("(() => { const d = new TextDecoder(); "
+                "return d.decode(new Uint8Array([0xf0, 0x9f]), { stream: true }) + "
+                "d.decode(new Uint8Array([0x98, 0x80])); })()"),
+           "\xF0\x9F\x98\x80");
+  CHECK_EQ(eval("(() => { const d = new TextDecoder('utf-8', { fatal: true }); "
+                "let err = ''; try { d.decode(new Uint8Array([65, 255])); } catch (e) { err = e.name; } "
+                "return err + ':' + d.decode(new Uint8Array([0xef, 0xbb, 0xbf, 65])); })()"),
+           "TypeError:A");
+  CHECK_EQ(eval("new TextDecoder().decode(new Uint8Array([0, 65, 66, 0]).subarray(1, 3))"), "AB");
+  CHECK_EQ(eval("new TextDecoder('windows-1252').decode(new Uint8Array([0x80, 0x41]))"), "\xE2\x82\xAC" "A");
+  CHECK_EQ(eval("new TextDecoder('utf-16le').decode(new Uint8Array([0xff, 0xfe, 0x48, 0x00, 0x69, 0x00]))"), "Hi");
+  CHECK_EQ(eval("(() => { try { new TextDecoder('no-such-encoding'); return 'ok'; } catch (e) { return e.name; } })()"),
+           "RangeError");
+  // Zero-alloc UTF-8 byte length matches TextEncoder().encode().length across all codepoint widths.
+  CHECK_EQ(eval("(() => { const samples = ['', 'ascii', 'caf\\u00e9', '\\u4e2d\\u6587', '😀🚀', "
+                "'a\\ud800\\udfff😀', 'x'.repeat(1024 * 1024)]; "
+                "const enc = new TextEncoder(); "
+                "return String(samples.every((s) => __nodetoolUtf8ByteLength(s) === enc.encode(s).length)); })()"),
+           "true");
+  // 1 MiB pure-ASCII and mixed UTF-8 round-trip.
+  CHECK_EQ(eval("(() => { const enc = new TextEncoder(); const dec = new TextDecoder(); "
+                "const ascii = '0123456789abcdef'.repeat(65536); "
+                "const back = dec.decode(enc.encode(ascii)); "
+                "const utf8 = 'caf\\u00e9-😀-'.repeat(16384); "
+                "const backUtf8 = dec.decode(enc.encode(utf8)); "
+                "return String(back === ascii && backUtf8 === utf8); })()"),
+           "true");
+}
+
+void guestTextEncodingPreservesNativeAndLegacy(LoadedGuest& g) {
+  CHECK_EQ(g.eval("String(new TextEncoder() instanceof TextEncoder && new TextDecoder() instanceof TextDecoder)"),
+           "true");
+  CHECK_EQ(g.eval("new TextDecoder().decode(new Uint8Array([0xef, 0xbb, 0xbf, 72, 105]))"), "Hi");
+  CHECK_EQ(g.eval("(() => { const d = new TextDecoder(); "
+                  "return d.decode(new Uint8Array([0xf0, 0x9f]), { stream: true }) + "
+                  "d.decode(new Uint8Array([0x98, 0x80])); })()"),
+           "\xF0\x9F\x98\x80");
+  // Single-byte legacy encoding outside the C++ fast path still resolves via fallback.
+  CHECK_EQ(g.eval("(() => { const d = new TextDecoder('iso-8859-2'); "
+                  "return String(d instanceof TextDecoder) + ':' + d.decode(new Uint8Array([0xa1, 0x41])); })()"),
+           "true:\xC4\x84" "A");
+  CHECK_EQ(g.errorName("new TextDecoder('no-such-encoding')"), "RangeError");
+  CHECK_EQ(g.errorName("TextDecoder('utf-8')"), "TypeError");
+}
+
 void teardownDuringATimerWait() {
   Clock::time_point start;
   // The collector outlives the runner, whose teardown sends it the
@@ -754,6 +829,7 @@ int main(int argc, char** argv) {
       {"loopTimersFireInDeadlineOrder", loopTimersFireInDeadlineOrder},
       {"loopLimitDropsLaterTimers", loopLimitDropsLaterTimers},
       {"loopWakeEndsAWait", loopWakeEndsAWait},
+      {"nativeTextEncodingWorksWithoutPolyfill", nativeTextEncodingWorksWithoutPolyfill},
   };
   std::unique_ptr<LoadedGuest> guest;
   auto withGuest = [&](void (*fn)(LoadedGuest&)) {
@@ -763,6 +839,7 @@ int main(int argc, char** argv) {
     };
   };
   tests.push_back({"lazyNodeModulesLoadOnFirstUse", withGuest(lazyNodeModulesLoadOnFirstUse)});
+  tests.push_back({"guestTextEncodingPreservesNativeAndLegacy", withGuest(guestTextEncodingPreservesNativeAndLegacy)});
   tests.push_back({"intlMatchesNode", withGuest(intlMatchesNode)});
   tests.push_back({"intlRefusesWhatItCannotFormat", withGuest(intlRefusesWhatItCannotFormat)});
   tests.push_back({"structuredCloneMatchesNode", withGuest(structuredCloneMatchesNode)});

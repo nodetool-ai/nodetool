@@ -81,9 +81,11 @@ void operator delete[](void* pointer, size_t) noexcept { release(pointer); }
 namespace {
 
 using gr::host::ImageSpec;
+using gr::host::ResizePlan;
 using gr::host::kImageSpecParseBytes;
 using gr::host::kMaxImageSpecBytes;
 using gr::host::parseImageSpec;
+using gr::host::planImageResize;
 
 // Thread affinity: main thread only.
 struct Checks {
@@ -133,9 +135,18 @@ bool same(const ImageSpec& a, const ImageSpec& b) {
                                        a.extract->width == b.extract->width && a.extract->height == b.extract->height));
   return sameSize(a.raw, b.raw) && sameSize(a.create, b.create) && sameSize(a.resize, b.resize) && extract &&
          a.background.r == b.background.r && a.background.g == b.background.g && a.background.b == b.background.b &&
-         a.background.alpha == b.background.alpha && a.greyscale == b.greyscale && a.removeAlpha == b.removeAlpha &&
-         a.ensureAlpha == b.ensureAlpha && a.format == b.format && a.webpLossless == b.webpLossless &&
-         a.webpQuality == b.webpQuality;
+         a.background.alpha == b.background.alpha && a.resizeFit == b.resizeFit &&
+         a.resizeKernel == b.resizeKernel && a.resizePosition == b.resizePosition &&
+         a.resizeWithoutEnlargement == b.resizeWithoutEnlargement &&
+         a.resizeWithoutReduction == b.resizeWithoutReduction &&
+         a.resizeHasBackground == b.resizeHasBackground &&
+         a.resizeBackground.r == b.resizeBackground.r && a.resizeBackground.g == b.resizeBackground.g &&
+         a.resizeBackground.b == b.resizeBackground.b && a.resizeBackground.alpha == b.resizeBackground.alpha &&
+         a.extractBeforeResize == b.extractBeforeResize && a.greyscale == b.greyscale &&
+         a.removeAlpha == b.removeAlpha && a.ensureAlpha == b.ensureAlpha && a.format == b.format &&
+         a.webpLossless == b.webpLossless && a.webpQuality == b.webpQuality &&
+         a.jpegQuality == b.jpegQuality && a.pngCompressionLevel == b.pngCompressionLevel &&
+         a.pngPalette == b.pngPalette && a.density == b.density;
 }
 
 // `prefix` + `fill` repeated + `suffix`, as long as possible within the
@@ -183,6 +194,12 @@ void allocationStaysWithinTheBound(Checks& t) {
        R"("extract":{"left":0,"top":0,"width":1,"height":1},"greyscale":true,"removeAlpha":false,)"
        R"("ensureAlpha":true,"format":"webp","webp":{"lossless":true,"quality":90}})",
        true},
+      {"full parity spec",
+       R"({"resize":{"width":100,"fit":"outside","kernel":"lanczos2","position":"right bottom",)"
+       R"("withoutEnlargement":true,"withoutReduction":false},"extract":{"left":1,"top":2,"width":10,"height":8},)"
+       R"("extractBeforeResize":true,"format":"jpeg","jpeg":{"quality":92,"mozjpeg":true},)"
+       R"("png":{"compressionLevel":9,"palette":false}})",
+       true},
   };
   for (const Case& c : cases) {
     const Parsed parsed = parse(c.text);
@@ -211,8 +228,15 @@ void nullAndWrongTypesReject(Checks& t) {
   };
   const Case cases[] = {
       {R"({"resize":{"width":null,"height":1}})", "Invalid image spec field type"},
-      {R"({"resize":{"height":1}})", "Invalid image dimension"},
+      {R"({"resize":{}})", "Invalid image dimension"},
       {R"({"resize":null})", "Invalid image spec field type"},
+      {R"({"resize":{"width":2,"height":2,"fit":"bogus"}})", "Unsupported image resize fit"},
+      {R"({"resize":{"width":2,"height":2,"position":null}})", "Invalid image spec field type"},
+      {R"({"resize":{"width":2,"height":2,"position":"middle"}})", "Unsupported image resize position"},
+      {R"({"resize":{"width":2,"height":2,"withoutEnlargement":null}})", "Invalid image spec field type"},
+      {R"({"resize":{"width":2,"height":2,"withoutReduction":"true"}})", "Invalid image spec field type"},
+      {R"({"extractBeforeResize":null})", "Invalid image spec field type"},
+      {R"({"extractBeforeResize":1})", "Invalid image spec field type"},
       {R"({"raw":null})", "Invalid image spec field type"},
       {R"({"raw":{"width":1,"height":1}})", "Invalid image dimension"},
       {R"({"raw":{"width":1,"height":1,"channels":4.5}})", "Invalid image dimension"},
@@ -233,6 +257,14 @@ void nullAndWrongTypesReject(Checks& t) {
       {R"({"webp":{"lossless":null}})", "Invalid image spec field type"},
       {R"({"webp":{"quality":0}})", "Invalid WebP quality"},
       {R"({"format":"webp","webp":{"effort":4}})", "Unsupported native WebP option"},
+      {R"({"jpeg":null})", "Invalid image spec field type"},
+      {R"({"jpeg":{"quality":null}})", "Invalid image spec field type"},
+      {R"({"jpeg":{"quality":0}})", "Invalid JPEG quality"},
+      {R"({"jpeg":{"quality":101}})", "Invalid JPEG quality"},
+      {R"({"png":null})", "Invalid image spec field type"},
+      {R"({"png":{"compressionLevel":10}})", "Invalid PNG compression level"},
+      {R"({"png":{"compressionLevel":4.5}})", "Invalid PNG compression level"},
+      {R"({"png":{"palette":"yes"}})", "Invalid image spec field type"},
       {"[]", "Image spec must be an object"},
       {"null", "Image spec must be an object"},
       {R"({"format":"png",})", "Invalid image spec JSON"},
@@ -280,6 +312,148 @@ void unknownKeysAreIgnored(Checks& t) {
   CHECK(png.spec && png.spec->format == ImageSpec::Format::Png);
 }
 
+// Gate: all 5 fits, withoutEnlargement/withoutReduction, all 18 position
+// aliases, single-axis resize, extractBeforeResize, JPEG/PNG options, and
+// planImageResize math match sharp's exact semantics and pixel limits.
+void resizeAndFormatParity(Checks& t) {
+  struct FitCase {
+    const char* name;
+    ImageSpec::Fit expected;
+  };
+  const FitCase fits[] = {
+      {"fill", ImageSpec::Fit::Fill},
+      {"contain", ImageSpec::Fit::Contain},
+      {"cover", ImageSpec::Fit::Cover},
+      {"inside", ImageSpec::Fit::Inside},
+      {"outside", ImageSpec::Fit::Outside},
+  };
+  for (const FitCase& c : fits) {
+    const Parsed parsed = parse(std::string(R"({"resize":{"width":10,"height":10,"fit":")") + c.name + R"("}})");
+    CHECK(parsed.spec && parsed.spec->resizeFit == c.expected);
+  }
+
+  struct PosCase {
+    const char* name;
+    ImageSpec::Position expected;
+  };
+  const PosCase positions[] = {
+      {"centre", ImageSpec::Position::Centre},
+      {"center", ImageSpec::Position::Centre},
+      {"top", ImageSpec::Position::North},
+      {"north", ImageSpec::Position::North},
+      {"right top", ImageSpec::Position::Northeast},
+      {"northeast", ImageSpec::Position::Northeast},
+      {"right", ImageSpec::Position::East},
+      {"east", ImageSpec::Position::East},
+      {"right bottom", ImageSpec::Position::Southeast},
+      {"southeast", ImageSpec::Position::Southeast},
+      {"bottom", ImageSpec::Position::South},
+      {"south", ImageSpec::Position::South},
+      {"left bottom", ImageSpec::Position::Southwest},
+      {"southwest", ImageSpec::Position::Southwest},
+      {"left", ImageSpec::Position::West},
+      {"west", ImageSpec::Position::West},
+      {"left top", ImageSpec::Position::Northwest},
+      {"northwest", ImageSpec::Position::Northwest},
+  };
+  for (const PosCase& c : positions) {
+    const Parsed parsed = parse(std::string(R"({"resize":{"width":10,"height":10,"position":")") + c.name + R"("}})");
+    CHECK(parsed.spec && parsed.spec->resizePosition == c.expected);
+  }
+
+  // Single-axis resize parses cleanly with 0 on the omitted axis.
+  const Parsed wOnly = parse(R"({"resize":{"width":100}})");
+  CHECK(wOnly.spec && wOnly.spec->resize && wOnly.spec->resize->width == 100 && wOnly.spec->resize->height == 0 &&
+        wOnly.spec->resizeFit == ImageSpec::Fit::Cover);
+  const Parsed hOnly = parse(R"({"resize":{"height":50}})");
+  CHECK(hOnly.spec && hOnly.spec->resize && hOnly.spec->resize->width == 0 && hOnly.spec->resize->height == 50 &&
+        hOnly.spec->resizeFit == ImageSpec::Fit::Cover);
+  const Parsed wFill = parse(R"({"resize":{"width":100,"fit":"fill"}})");
+  CHECK(wFill.spec && wFill.spec->resize && wFill.spec->resizeFit == ImageSpec::Fit::Fill);
+
+  // Flags, extractBeforeResize, JPEG, and PNG options.
+  const Parsed flags = parse(
+      R"({"resize":{"width":64,"height":64,"fit":"inside","withoutEnlargement":true,"withoutReduction":true},)"
+      R"("extract":{"left":1,"top":2,"width":10,"height":10},"extractBeforeResize":true,)"
+      R"("format":"jpeg","jpeg":{"quality":92,"mozjpeg":true},"png":{"compressionLevel":9,"palette":true,"progressive":true}})");
+  CHECK(flags.spec.has_value());
+  if (flags.spec) {
+    CHECK(flags.spec->resizeWithoutEnlargement);
+    CHECK(flags.spec->resizeWithoutReduction);
+    CHECK(flags.spec->extractBeforeResize);
+    CHECK(flags.spec->format == ImageSpec::Format::Jpeg);
+    CHECK(flags.spec->jpegQuality == 92);
+    CHECK(flags.spec->pngCompressionLevel == 9);
+    CHECK(flags.spec->pngPalette);
+  }
+
+  // planImageResize exact dimension parity with sharp.
+  auto planFor = [](int sw, int sh, const char* json) { return planImageResize(sw, sh, parseImageSpec(json)); };
+  const ResizePlan fillPlan = planFor(400, 200, R"({"resize":{"width":100,"height":100,"fit":"fill"}})");
+  CHECK(!fillPlan.exceedsLimit && fillPlan.outputW == 100 && fillPlan.outputH == 100);
+  const ResizePlan containPlan = planFor(400, 200, R"({"resize":{"width":100,"height":100,"fit":"contain"}})");
+  CHECK(!containPlan.exceedsLimit && containPlan.scaledW == 100 && containPlan.scaledH == 50 &&
+        containPlan.outputW == 100 && containPlan.outputH == 100);
+  const ResizePlan coverPlan = planFor(400, 200, R"({"resize":{"width":100,"height":100,"fit":"cover"}})");
+  CHECK(!coverPlan.exceedsLimit && coverPlan.scaledW == 200 && coverPlan.scaledH == 100 &&
+        coverPlan.outputW == 100 && coverPlan.outputH == 100);
+  const ResizePlan insidePlan = planFor(400, 200, R"({"resize":{"width":100,"height":100,"fit":"inside"}})");
+  CHECK(!insidePlan.exceedsLimit && insidePlan.outputW == 100 && insidePlan.outputH == 50);
+  const ResizePlan outsidePlan = planFor(400, 200, R"({"resize":{"width":100,"height":100,"fit":"outside"}})");
+  CHECK(!outsidePlan.exceedsLimit && outsidePlan.outputW == 200 && outsidePlan.outputH == 100);
+
+  // Half-integer rounding (std::round / Math.round) and >= 1 clamping.
+  const ResizePlan halfSingle = planFor(2, 5, R"({"resize":{"width":1}})");
+  CHECK(!halfSingle.exceedsLimit && halfSingle.outputW == 1 && halfSingle.outputH == 3);
+  const ResizePlan halfOutside = planFor(2, 5, R"({"resize":{"width":3,"height":3,"fit":"outside"}})");
+  CHECK(!halfOutside.exceedsLimit && halfOutside.outputW == 3 && halfOutside.outputH == 8);
+  const ResizePlan clampMin = planFor(100, 1, R"({"resize":{"width":1}})");
+  CHECK(!clampMin.exceedsLimit && clampMin.outputW == 1 && clampMin.outputH == 1);
+
+  // withoutEnlargement and withoutReduction semantics.
+  const ResizePlan noEnlargeInside =
+      planFor(50, 30, R"({"resize":{"width":100,"height":100,"fit":"inside","withoutEnlargement":true}})");
+  CHECK(!noEnlargeInside.exceedsLimit && !noEnlargeInside.needsScale &&
+        noEnlargeInside.outputW == 50 && noEnlargeInside.outputH == 30);
+  const ResizePlan noEnlargeContain =
+      planFor(50, 30, R"({"resize":{"width":100,"height":100,"fit":"contain","withoutEnlargement":true}})");
+  CHECK(!noEnlargeContain.exceedsLimit && !noEnlargeContain.needsScale &&
+        noEnlargeContain.outputW == 100 && noEnlargeContain.outputH == 100);
+  const ResizePlan noEnlargeCover =
+      planFor(50, 30, R"({"resize":{"width":20,"height":100,"fit":"cover","withoutEnlargement":true}})");
+  CHECK(!noEnlargeCover.exceedsLimit && !noEnlargeCover.needsScale &&
+        noEnlargeCover.outputW == 20 && noEnlargeCover.outputH == 30);
+  const ResizePlan noReduceInside =
+      planFor(400, 200, R"({"resize":{"width":100,"height":100,"fit":"inside","withoutReduction":true}})");
+  CHECK(!noReduceInside.exceedsLimit && !noReduceInside.needsScale &&
+        noReduceInside.outputW == 400 && noReduceInside.outputH == 200);
+  const ResizePlan noReduceCover =
+      planFor(400, 200, R"({"resize":{"width":100,"height":100,"fit":"cover","withoutReduction":true}})");
+  CHECK(!noReduceCover.exceedsLimit && !noReduceCover.needsScale &&
+        noReduceCover.outputW == 100 && noReduceCover.outputH == 100);
+  const ResizePlan noReduceContain =
+      planFor(400, 200, R"({"resize":{"width":600,"height":100,"fit":"contain","withoutReduction":true}})");
+  CHECK(!noReduceContain.exceedsLimit && !noReduceContain.needsScale &&
+        noReduceContain.outputW == 600 && noReduceContain.outputH == 200);
+
+  // Single-axis resize.
+  const ResizePlan singleW = planFor(400, 200, R"({"resize":{"width":100}})");
+  CHECK(!singleW.exceedsLimit && singleW.outputW == 100 && singleW.outputH == 50);
+  const ResizePlan singleH = planFor(400, 200, R"({"resize":{"height":50}})");
+  CHECK(!singleH.exceedsLimit && singleH.outputW == 100 && singleH.outputH == 50);
+  const ResizePlan singleFill = planFor(400, 200, R"({"resize":{"width":100,"fit":"fill"}})");
+  CHECK(!singleFill.exceedsLimit && singleFill.outputW == 100 && singleFill.outputH == 200);
+
+  // Pixel-limit bounds prevent runaway allocations on Fit::Outside and single-axis resize.
+  CHECK(planFor(10000, 1, R"({"resize":{"width":10000,"height":10000,"fit":"outside"}})").exceedsLimit);
+  CHECK(planFor(10000, 1, R"({"resize":{"height":10000}})").exceedsLimit);
+  CHECK(planFor(5000, 5000, R"({"resize":{"width":5000,"height":5000,"fit":"fill"}})").exceedsLimit);
+  // A large maxSide box with inside + withoutEnlargement on a small image stays within limits.
+  const ResizePlan boundedInside =
+      planFor(100, 100, R"({"resize":{"width":5000,"height":5000,"fit":"inside","withoutEnlargement":true}})");
+  CHECK(!boundedInside.exceedsLimit && boundedInside.outputW == 100 && boundedInside.outputH == 100);
+}
+
 }  // namespace
 
 int main() {
@@ -292,6 +466,7 @@ int main() {
 #endif
   nullAndWrongTypesReject(t);
   unknownKeysAreIgnored(t);
+  resizeAndFormatParity(t);
   std::fprintf(stderr, "%d checks, %d failures\n", t.checks, t.failures);
   return t.failures == 0 ? 0 : 1;
 }

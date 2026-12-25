@@ -1,5 +1,6 @@
 #include "host/image_spec.h"
 
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <charconv>
@@ -41,7 +42,7 @@ private:
   // A decoded key or string value. One longer than the array matches no
   // field, so its view is empty.
   struct Word {
-    std::array<char, 16> chars{};
+    std::array<char, 32> chars{};
     size_t size = 0;
     bool overflow = false;
     std::string_view view() const { return overflow ? std::string_view() : std::string_view(chars.data(), size); }
@@ -333,6 +334,8 @@ private:
     if (name == "fill") return ImageSpec::Fit::Fill;
     if (name == "contain") return ImageSpec::Fit::Contain;
     if (name == "cover") return ImageSpec::Fit::Cover;
+    if (name == "inside") return ImageSpec::Fit::Inside;
+    if (name == "outside") return ImageSpec::Fit::Outside;
     fail("Unsupported image resize fit");
   }
   ImageSpec::Kernel kernel() {
@@ -347,10 +350,33 @@ private:
     if (name == "linear") return ImageSpec::Kernel::Linear;
     fail("Unsupported image resize kernel");
   }
+  ImageSpec::Position position() {
+    if (peek() != '"') mistyped();
+    const Word word = string();
+    const std::string_view name = word.view();
+    if (name == "centre" || name == "center") return ImageSpec::Position::Centre;
+    if (name == "top" || name == "north") return ImageSpec::Position::North;
+    if (name == "right top" || name == "northeast") return ImageSpec::Position::Northeast;
+    if (name == "right" || name == "east") return ImageSpec::Position::East;
+    if (name == "right bottom" || name == "southeast") return ImageSpec::Position::Southeast;
+    if (name == "bottom" || name == "south") return ImageSpec::Position::South;
+    if (name == "left bottom" || name == "southwest") return ImageSpec::Position::Southwest;
+    if (name == "left" || name == "west") return ImageSpec::Position::West;
+    if (name == "left top" || name == "northwest") return ImageSpec::Position::Northwest;
+    fail("Unsupported image resize position");
+  }
   ImageSpec::Size resize() {
     object();
+    spec_.resizeFit = ImageSpec::Fit::Fill;
+    spec_.resizeKernel = ImageSpec::Kernel::Lanczos3;
+    spec_.resizePosition = ImageSpec::Position::Centre;
+    spec_.resizeWithoutEnlargement = false;
+    spec_.resizeWithoutReduction = false;
+    spec_.resizeBackground = {};
+    spec_.resizeHasBackground = false;
     ImageSpec::Size out;
     unsigned valid = 0;
+    bool hasFit = false;
     members([&](std::string_view key) {
       if (key == "width") {
         out.width = dimension();
@@ -360,8 +386,15 @@ private:
         valid |= kHeight;
       } else if (key == "fit") {
         spec_.resizeFit = fit();
+        hasFit = true;
       } else if (key == "kernel") {
         spec_.resizeKernel = kernel();
+      } else if (key == "position") {
+        spec_.resizePosition = position();
+      } else if (key == "withoutEnlargement") {
+        spec_.resizeWithoutEnlargement = boolean();
+      } else if (key == "withoutReduction") {
+        spec_.resizeWithoutReduction = boolean();
       } else if (key == "background") {
         spec_.resizeBackground = colour();
         spec_.resizeHasBackground = true;
@@ -369,7 +402,11 @@ private:
         skip(2);
       }
     });
-    if ((valid & (kWidth | kHeight)) != (kWidth | kHeight)) fail("Invalid image dimension");
+    if ((valid & (kWidth | kHeight)) == 0) fail("Invalid image dimension");
+    // Single-axis resize defaults to aspect-preserving fit (sharp default: cover).
+    if (((valid & (kWidth | kHeight)) != (kWidth | kHeight)) && !hasFit) {
+      spec_.resizeFit = ImageSpec::Fit::Cover;
+    }
     return out;
   }
   ImageSpec::Color colour() {
@@ -445,6 +482,32 @@ private:
       }
     });
   }
+  void jpeg() {
+    object();
+    members([&](std::string_view key) {
+      if (key == "quality") {
+        const double value = numeric().value;
+        if (!(value >= 1 && value < 101)) fail("Invalid JPEG quality");
+        spec_.jpegQuality = static_cast<int>(value);
+      } else {
+        skip(2);
+      }
+    });
+  }
+  void png() {
+    object();
+    members([&](std::string_view key) {
+      if (key == "compressionLevel") {
+        const Number n = numeric();
+        if (!n.integral || !(n.value >= 0 && n.value <= 9)) fail("Invalid PNG compression level");
+        spec_.pngCompressionLevel = static_cast<int>(n.value);
+      } else if (key == "palette") {
+        spec_.pngPalette = boolean();
+      } else {
+        skip(2);
+      }
+    });
+  }
   void format() {
     if (peek() != '"') mistyped();
     const Word word = string();
@@ -453,6 +516,8 @@ private:
       spec_.format = ImageSpec::Format::Png;
     } else if (name == "webp") {
       spec_.format = ImageSpec::Format::Webp;
+    } else if (name == "jpeg") {
+      spec_.format = ImageSpec::Format::Jpeg;
     } else if (name == "raw") {
       spec_.format = ImageSpec::Format::Raw;
     } else {
@@ -473,8 +538,14 @@ private:
         spec_.density = value;
       } else if (key == "extract") {
         spec_.extract = rect();
+      } else if (key == "extractBeforeResize") {
+        spec_.extractBeforeResize = boolean();
       } else if (key == "webp") {
         webp();
+      } else if (key == "jpeg") {
+        jpeg();
+      } else if (key == "png") {
+        png();
       } else if (key == "greyscale") {
         spec_.greyscale = boolean();
       } else if (key == "removeAlpha") {
@@ -502,6 +573,95 @@ ImageSpec parseImageSpec(std::string_view text) {
   static_assert(kMaxImageSpecBytes == 4096, "the message below names the limit");
   if (text.size() > kMaxImageSpecBytes) throw std::runtime_error("Image spec exceeds 4096 bytes");
   return SpecParser(text).parse();
+}
+
+ResizePlan planImageResize(int srcW, int srcH, const ImageSpec& spec) {
+  if (srcW < 1 || srcH < 1 || srcW > 65535 || srcH > 65535 ||
+      static_cast<size_t>(srcW) * static_cast<size_t>(srcH) > kMaxImagePixels) {
+    return {0, 0, 0, 0, false, true};
+  }
+  if (!spec.resize) {
+    return {srcW, srcH, srcW, srcH, false, false};
+  }
+  const int reqW = spec.resize->width;
+  const int reqH = spec.resize->height;
+  if (reqW < 0 || reqH < 0 || (reqW == 0 && reqH == 0)) {
+    return {0, 0, 0, 0, false, true};
+  }
+
+  double hshrink = 1.0;
+  double vshrink = 1.0;
+  if (reqW > 0 && reqH > 0) {
+    hshrink = static_cast<double>(srcW) / static_cast<double>(reqW);
+    vshrink = static_cast<double>(srcH) / static_cast<double>(reqH);
+    switch (spec.resizeFit) {
+      case ImageSpec::Fit::Cover:
+      case ImageSpec::Fit::Outside: {
+        const double s = std::min(hshrink, vshrink);
+        hshrink = s;
+        vshrink = s;
+        break;
+      }
+      case ImageSpec::Fit::Contain:
+      case ImageSpec::Fit::Inside: {
+        const double s = std::max(hshrink, vshrink);
+        hshrink = s;
+        vshrink = s;
+        break;
+      }
+      case ImageSpec::Fit::Fill:
+        break;
+    }
+  } else if (reqW > 0) {
+    hshrink = static_cast<double>(srcW) / static_cast<double>(reqW);
+    if (spec.resizeFit != ImageSpec::Fit::Fill) vshrink = hshrink;
+  } else {
+    vshrink = static_cast<double>(srcH) / static_cast<double>(reqH);
+    if (spec.resizeFit != ImageSpec::Fit::Fill) hshrink = vshrink;
+  }
+
+  if (spec.resizeWithoutReduction) {
+    hshrink = std::min(1.0, hshrink);
+    vshrink = std::min(1.0, vshrink);
+  } else if (spec.resizeWithoutEnlargement) {
+    hshrink = std::max(1.0, hshrink);
+    vshrink = std::max(1.0, vshrink);
+  }
+
+  hshrink = std::min(hshrink, static_cast<double>(srcW));
+  vshrink = std::min(vshrink, static_cast<double>(srcH));
+
+  const double estW = (hshrink == 1.0) ? static_cast<double>(srcW) : static_cast<double>(srcW) / hshrink;
+  const double estH = (vshrink == 1.0) ? static_cast<double>(srcH) : static_cast<double>(srcH) / vshrink;
+  if (!std::isfinite(estW) || !std::isfinite(estH) || estW > 65535.0 || estH > 65535.0) {
+    return {0, 0, 0, 0, false, true};
+  }
+
+  const int scaledW = std::max(1, static_cast<int>(std::round(estW)));
+  const int scaledH = std::max(1, static_cast<int>(std::round(estH)));
+  if (scaledW < 1 || scaledH < 1 ||
+      static_cast<size_t>(scaledW) * static_cast<size_t>(scaledH) > kMaxImagePixels) {
+    return {0, 0, 0, 0, false, true};
+  }
+
+  const int targetW = reqW > 0 ? reqW : scaledW;
+  const int targetH = reqH > 0 ? reqH : scaledH;
+  int outputW = scaledW;
+  int outputH = scaledH;
+  if (spec.resizeFit == ImageSpec::Fit::Contain) {
+    outputW = std::max(scaledW, targetW);
+    outputH = std::max(scaledH, targetH);
+  } else if (spec.resizeFit == ImageSpec::Fit::Cover) {
+    outputW = std::min(scaledW, targetW);
+    outputH = std::min(scaledH, targetH);
+  }
+
+  if (outputW < 1 || outputH < 1 || outputW > 65535 || outputH > 65535 ||
+      static_cast<size_t>(outputW) * static_cast<size_t>(outputH) > kMaxImagePixels) {
+    return {0, 0, 0, 0, false, true};
+  }
+
+  return {scaledW, scaledH, outputW, outputH, scaledW != srcW || scaledH != srcH, false};
 }
 
 }  // namespace gr::host

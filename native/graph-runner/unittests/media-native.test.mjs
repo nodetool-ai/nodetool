@@ -3,7 +3,10 @@ import { ContextAbortController } from "../guest/host/context-services.mjs";
 import { PNG } from "./timeline-process-media.mjs";
 import { writeFile, readFile } from "node:fs/promises";
 import {
+  DEFAULT_VIDEO_ENCODER,
   hasEncoder,
+  hasNativeMedia,
+  loadMediaModule,
   probeMedia,
   packetTimes,
   openVideoFrameEncoder,
@@ -15,6 +18,7 @@ import {
   encodeAudioToFile,
   muxStreamCopy,
   transformMedia,
+  concatCopy,
   concatSegments,
   convertAudioToWav,
   pngFrames,
@@ -490,6 +494,596 @@ if (typeof globalThis.__host.media.muxStreamCopy === "function") {
   );
   const probedCopy = await probeMedia(copied.outPath);
   assert(Boolean(probedCopy.video) && Boolean(probedCopy.audio), "muxStreamCopy output probes with both streams");
+}
+
+// M1: loadMediaModule, hasNativeMedia, DEFAULT_VIDEO_ENCODER.
+{
+  assert(
+    DEFAULT_VIDEO_ENCODER.codec === "libx264" &&
+      DEFAULT_VIDEO_ENCODER.pixelFormat === "yuv420p",
+    "DEFAULT_VIDEO_ENCODER matches runtime spec"
+  );
+  assert(hasNativeMedia() === true, "hasNativeMedia true when host media enabled");
+  const realMedia = globalThis.__host.media;
+  try {
+    globalThis.__host.media = globalThis.__mediaDenied;
+    assert(hasNativeMedia() === false, "hasNativeMedia false when host media denied");
+  } finally {
+    globalThis.__host.media = realMedia;
+  }
+  const mod = await loadMediaModule();
+  assert(
+    typeof mod.probeMedia === "function" &&
+      typeof mod.transformMedia === "function" &&
+      typeof mod.concatCopy === "function" &&
+      typeof mod.convertAudioToWav === "function" &&
+      typeof mod.pngFrames === "function" &&
+      mod.hasNativeMedia() === true &&
+      mod.DEFAULT_VIDEO_ENCODER.codec === "libx264",
+    "loadMediaModule returns media module namespace"
+  );
+  const modProbe = await mod.probeMedia(path);
+  assert(modProbe.video.width === 8, "loadMediaModule().probeMedia works");
+}
+
+// M2: LGPL encoder fallback (deterministic spy + real allowlist without libx264/aac).
+{
+  const realMedia = globalThis.__host.media;
+  let capturedOpen = null;
+  let capturedMux = null;
+  let capturedAudio = null;
+  let allowedSpy = new Set(["h264_mf", "aac_at"]);
+  try {
+    globalThis.__host.media = {
+      ...realMedia,
+      hasEncoder: (name) => allowedSpy.has(name),
+      openEncoder: (opts) => {
+        capturedOpen = opts;
+        return 9999;
+      },
+      abort: () => {},
+      muxAudio: async (opts) => {
+        capturedMux = opts;
+      },
+      encodeAudio: async (opts) => {
+        capturedAudio = opts;
+      }
+    };
+    const spyEnc = await openVideoFrameEncoder({
+      outPath: `${root}/spy.mp4`,
+      fps: 10,
+      input: "rgba",
+      width: 64,
+      height: 64,
+      spec: {
+        codec: "libx264",
+        pixelFormat: "yuv420p",
+        options: {
+          preset: "veryfast",
+          crf: "20",
+          qp: "18",
+          tune: "film",
+          "x264-params": "keyint=12",
+          profile: "high"
+        }
+      }
+    });
+    await spyEnc.abort();
+    assert(
+      capturedOpen.spec.codec === "h264_mf" &&
+        capturedOpen.spec.options.b === "4M" &&
+        capturedOpen.spec.options.profile === "high" &&
+        !("preset" in capturedOpen.spec.options) &&
+        !("crf" in capturedOpen.spec.options) &&
+        !("qp" in capturedOpen.spec.options) &&
+        !("tune" in capturedOpen.spec.options) &&
+        !("x264-params" in capturedOpen.spec.options),
+      "M2 fallback strips x264-only options and defaults b=4M"
+    );
+    allowedSpy = new Set(["libopenh264", "aac_at"]);
+    const spyOpenh264 = await openVideoFrameEncoder({
+      outPath: `${root}/spy2.mp4`,
+      fps: 10,
+      input: "rgba",
+      width: 64,
+      height: 64,
+      spec: {
+        codec: "libx264",
+        pixelFormat: "yuv420p",
+        options: { preset: "fast", bf: "2", b: "2M" }
+      }
+    });
+    await spyOpenh264.abort();
+    assert(
+      capturedOpen.spec.codec === "libopenh264" &&
+        capturedOpen.spec.options.b === "2M" &&
+        !("bf" in capturedOpen.spec.options),
+      "M2 libopenh264 fallback preserves explicit bitrate and strips bf"
+    );
+    const spyAudioRun = await openFilterGraph({
+      filePath: `${root}/tone.wav`,
+      kind: "audio",
+      filter: "anull"
+    });
+    try {
+      await muxAudioWithVideoCopy({
+        videoPath: path,
+        audio: spyAudioRun.frames(),
+        outPath: `${root}/spy-mux.mp4`,
+        codec: "aac",
+        sampleRate: 48000
+      });
+      await encodeAudioToFile({
+        audio: spyAudioRun.frames(),
+        outPath: `${root}/spy-audio.m4a`,
+        codec: "aac",
+        sampleRate: 48000,
+        channels: 2
+      });
+    } finally {
+      await spyAudioRun.close();
+    }
+    assert(capturedMux.codec === "aac_at", "M2 muxAudioWithVideoCopy falls back from aac to aac_at");
+    assert(capturedAudio.codec === "aac_at", "M2 encodeAudioToFile falls back from aac to aac_at");
+  } finally {
+    globalThis.__host.media = realMedia;
+  }
+
+  // Real LGPL allowlist test (no libx264, no aac granted).
+  try {
+    globalThis.__host.media = globalThis.__mediaLgpl;
+    assert(!(await hasEncoder("libx264")), "LGPL allowlist excludes libx264");
+    assert(!(await hasEncoder("aac")), "LGPL allowlist excludes aac");
+    const hasLgplH264 =
+      (await hasEncoder("h264_videotoolbox")) ||
+      (await hasEncoder("h264_mf")) ||
+      (await hasEncoder("h264_vaapi")) ||
+      (await hasEncoder("libopenh264"));
+    if (hasLgplH264) {
+      const lgplPath = `${root}/lgpl-video.mp4`;
+      const lgplEnc = await openVideoFrameEncoder({
+        outPath: lgplPath,
+        fps: 10,
+        input: "rgba",
+        width: 64,
+        height: 64,
+        spec: {
+          codec: "libx264",
+          pixelFormat: "yuv420p",
+          options: { preset: "veryfast", crf: "23", tune: "film" }
+        }
+      });
+      const frame64 = new Uint8Array(64 * 64 * 4);
+      for (let i = 0; i < frame64.length; i += 4) frame64.set([180, 40, 40, 255], i);
+      await lgplEnc.write(frame64);
+      await lgplEnc.write(frame64);
+      await lgplEnc.finish();
+      const lgplProbed = await probeMedia(lgplPath);
+      assert(
+        lgplProbed.video &&
+          lgplProbed.video.width === 64 &&
+          lgplProbed.video.height === 64 &&
+          lgplProbed.video.codec === "h264",
+        "M2 real LGPL H.264 fallback encodes valid video without libx264"
+      );
+      const hasAacAt = await hasEncoder("aac_at");
+      const lgplTransformed = `${root}/lgpl-transformed.mp4`;
+      await transformMedia({
+        inputs: [{ filePath: lgplPath }, { filePath: `${root}/tone.wav` }],
+        outPath: lgplTransformed,
+        video: { filter: "hflip", input: 0 },
+        audio: hasAacAt ? { filter: "anull", input: 1 } : null,
+        audioCodec: "aac",
+        shortest: true
+      });
+      const lgplTProbe = await probeMedia(lgplTransformed);
+      assert(
+        Boolean(lgplTProbe.video) && (!hasAacAt || Boolean(lgplTProbe.audio)),
+        "M2 transformMedia succeeds on LGPL allowlist without libx264"
+      );
+    }
+    if (await hasEncoder("aac_at")) {
+      const lgplAudioRun = await openFilterGraph({
+        filePath: `${root}/tone.wav`,
+        kind: "audio",
+        filter: "anull"
+      });
+      try {
+        await encodeAudioToFile({
+          audio: lgplAudioRun.frames(),
+          outPath: `${root}/lgpl-audio.m4a`,
+          codec: "aac",
+          sampleRate: 48000,
+          channels: 2
+        });
+      } finally {
+        await lgplAudioRun.close();
+      }
+      const lgplAProbe = await probeMedia(`${root}/lgpl-audio.m4a`);
+      assert(Boolean(lgplAProbe.audio), "M2 real aac_at fallback encodes audio without aac");
+    }
+  } finally {
+    globalThis.__host.media = realMedia;
+  }
+
+  // Zero-encoder host must fail cleanly when H.264 encoding is requested.
+  try {
+    globalThis.__host.media = globalThis.__mediaNoEncoders;
+    let failedNoH264 = false;
+    try {
+      await openVideoFrameEncoder({
+        outPath: `${root}/no-h264.mp4`,
+        fps: 10,
+        input: "rgba",
+        width: 16,
+        height: 16,
+        spec: { codec: "libx264", pixelFormat: "yuv420p" }
+      });
+    } catch {
+      failedNoH264 = true;
+    }
+    assert(failedNoH264, "M2 throws when no H.264 encoder is granted");
+  } finally {
+    globalThis.__host.media = realMedia;
+  }
+}
+
+// Create a 20-frame 10fps 16x16 A/V fixture for M3 incompatibility and M4 trim tests.
+const clip16Path = `${root}/clip16.mp4`;
+const clip16AvPath = `${root}/clip16-av.mp4`;
+{
+  const enc16 = await openVideoFrameEncoder({
+    outPath: clip16Path,
+    fps: 10,
+    input: "rgba",
+    width: 16,
+    height: 16,
+    spec: { codec: "libx264", pixelFormat: "yuv420p", options: { preset: "veryfast", crf: "0" } }
+  });
+  for (let f = 0; f < 20; f++) {
+    const px = new Uint8Array(16 * 16 * 4);
+    const v = Math.min(255, 20 + f * 10);
+    for (let i = 0; i < px.length; i += 4) px.set([v, v, v, 255], i);
+    await enc16.write(px);
+  }
+  await enc16.finish();
+  const mix16 = await openFilterComplex({
+    inputs: [{ filePath: `${root}/tone.wav`, kind: "audio", label: "a" }],
+    graph: "[a]apad[out]",
+    output: "out",
+    outputKind: "audio"
+  });
+  try {
+    await muxAudioWithVideoCopy({
+      videoPath: clip16Path,
+      audio: mix16.frames(),
+      outPath: clip16AvPath,
+      codec: "aac",
+      sampleRate: 48000,
+      shortest: true
+    });
+  } finally {
+    await mix16.close();
+  }
+}
+
+// M3: packet-level zero-reencode concatCopy succeeds with ZERO encoders granted.
+{
+  const realMedia = globalThis.__host.media;
+  try {
+    globalThis.__host.media = globalThis.__mediaNoEncoders;
+    const joinedVideo = `${root}/concat-copy-video.mp4`;
+    await concatCopy({ inputPaths: [path, path], outPath: joinedVideo });
+    const joinedProbe = await probeMedia(joinedVideo);
+    const joinedTimes = await packetTimes(joinedVideo);
+    assert(
+      joinedProbe.video.width === 8 &&
+        Math.abs(joinedProbe.durationSec - 4) < 0.05 &&
+        joinedTimes.length === 4 &&
+        joinedTimes[1] > joinedTimes[0] &&
+        joinedTimes[2] > joinedTimes[1] &&
+        joinedTimes[3] > joinedTimes[2],
+      "M3 concatCopy joins video packets with zero encoders granted"
+    );
+
+    const joinedAv = `${root}/concat-copy-av.mp4`;
+    await concatCopy({
+      inputPaths: [`${root}/audio.mp4`, `${root}/audio.mp4`],
+      outPath: joinedAv
+    });
+    const joinedAvProbe = await probeMedia(joinedAv);
+    const joinedAvTimes = await packetTimes(joinedAv);
+    assert(
+      Boolean(joinedAvProbe.video) &&
+        Boolean(joinedAvProbe.audio) &&
+        joinedAvTimes.length === 4 &&
+        Math.abs(joinedAvProbe.durationSec - 4) < 0.25,
+      "M3 concatCopy joins video+audio packets with zero encoders granted"
+    );
+
+    let incompatibleRejected = false;
+    try {
+      await concatCopy({
+        inputPaths: [path, clip16Path],
+        outPath: `${root}/concat-copy-bad.mp4`
+      });
+    } catch {
+      incompatibleRejected = true;
+    }
+    assert(incompatibleRejected, "M3 concatCopy rejects incompatible video dimensions");
+
+    let byteCapRejected = false;
+    try {
+      await concatCopy({
+        inputPaths: [path, path],
+        outPath: `${root}/concat-copy-capped.mp4`,
+        maxOutputBytes: 64
+      });
+    } catch {
+      byteCapRejected = true;
+    }
+    assert(byteCapRejected, "M3 concatCopy enforces maxOutputBytes");
+  } finally {
+    globalThis.__host.media = realMedia;
+  }
+}
+
+// M4: transformMedia stream copy (including trim), zero-copy runPipeline, setparams, graph labels & options.
+{
+  const realMedia = globalThis.__host.media;
+  try {
+    globalThis.__host.media = globalThis.__mediaNoEncoders;
+    const copyBoth = `${root}/transform-copy-both.mp4`;
+    await transformMedia({
+      inputs: [{ filePath: `${root}/audio.mp4` }],
+      outPath: copyBoth,
+      video: { copy: 0 },
+      audio: { copy: 0, optional: true }
+    });
+    const copyBothProbe = await probeMedia(copyBoth);
+    assert(
+      Boolean(copyBothProbe.video) && Boolean(copyBothProbe.audio),
+      "M4 transformMedia stream copy succeeds with zero encoders granted"
+    );
+
+    const copyTrim = `${root}/transform-copy-trim.mp4`;
+    await transformMedia({
+      inputs: [{ filePath: clip16AvPath, seekSec: 0, toSec: 1.0 }],
+      outPath: copyTrim,
+      video: { copy: 0 },
+      audio: { copy: 0, optional: true }
+    });
+    const trimTimes = await packetTimes(copyTrim);
+    const trimProbe = await probeMedia(copyTrim);
+    assert(
+      trimTimes.length === 10 &&
+        Math.abs(trimTimes[0]) < 0.05 &&
+        Boolean(trimProbe.audio) &&
+        trimProbe.durationSec > 0.8 &&
+        trimProbe.durationSec < 1.25,
+      "M4 transformMedia stream-copy trim window works with zero encoders granted"
+    );
+
+    const copyAudioOnly = `${root}/transform-copy-audio.m4a`;
+    await transformMedia({
+      inputs: [{ filePath: `${root}/audio.mp4` }],
+      outPath: copyAudioOnly,
+      video: null,
+      audio: { copy: 0 }
+    });
+    const copyAudioProbe = await probeMedia(copyAudioOnly);
+    assert(
+      !copyAudioProbe.video && Boolean(copyAudioProbe.audio),
+      "M4 transformMedia audio-only copy works with zero encoders granted"
+    );
+
+    const copyFmt = `${root}/transform-copy-fmt.bin`;
+    await transformMedia({
+      inputs: [{ filePath: path }],
+      outPath: copyFmt,
+      format: "mp4",
+      video: { copy: 0 },
+      audio: null
+    });
+    const copyFmtProbe = await probeMedia(copyFmt);
+    assert(copyFmtProbe.video.width === 8, "M4 transformMedia honors opts.format on stream copy");
+
+    let copyMaxRejected = false;
+    try {
+      await transformMedia({
+        inputs: [{ filePath: clip16AvPath }],
+        outPath: `${root}/transform-copy-max.mp4`,
+        video: { copy: 0 },
+        audio: { copy: 0 },
+        maxOutputBytes: 64
+      });
+    } catch {
+      copyMaxRejected = true;
+    }
+    assert(copyMaxRejected, "M4 transformMedia honors opts.maxOutputBytes on stream copy");
+  } finally {
+    globalThis.__host.media = realMedia;
+  }
+
+  // Zero-copy runPipeline (no format=rgba) + colorSetparamsFilter injection.
+  let pipelineArgs = null;
+  const realPipeline = realMedia.runPipeline;
+  realMedia.runPipeline = (opts) => {
+    pipelineArgs = opts;
+    return realPipeline.call(realMedia, opts);
+  };
+  try {
+    const colorOut = `${root}/transform-color.mp4`;
+    await transformMedia({
+      inputs: [{ filePath: path }],
+      outPath: colorOut,
+      video: { filter: "hflip" },
+      audio: null,
+      videoEncoder: {
+        codec: "libx264",
+        pixelFormat: "yuv420p",
+        options: {
+          preset: "veryfast",
+          colorspace: "bt709",
+          color_primaries: "bt709",
+          color_trc: "bt709",
+          color_range: "tv"
+        }
+      }
+    });
+    assert(
+      pipelineArgs !== null &&
+        !pipelineArgs.filter.graph.includes("format=rgba") &&
+        pipelineArgs.spec.filter.includes(
+          "setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv"
+        ),
+      "M4 runPipeline omits format=rgba and injects colorSetparamsFilter"
+    );
+    const colorProbe = await probeMedia(colorOut);
+    assert(colorProbe.video.width === 8, "M4 color-tagged runPipeline output probes cleanly");
+  } finally {
+    realMedia.runPipeline = realPipeline;
+  }
+
+  // Stream-index graph label [0:v:0], opts.format on runPipeline, and graph validation errors.
+  const idxGraphOut = `${root}/transform-graph-idx.out`;
+  await transformMedia({
+    inputs: [{ filePath: path }],
+    outPath: idxGraphOut,
+    format: "matroska",
+    video: { graph: "[0:v:0]hflip[outv]", output: "outv" },
+    audio: null
+  });
+  const idxGraphProbe = await probeMedia(idxGraphOut);
+  assert(
+    idxGraphProbe.video.width === 8,
+    "M4 transformMedia supports [0:v:0] graph labels and opts.format on runPipeline"
+  );
+
+  let missingStreamErr = "";
+  try {
+    await transformMedia({
+      inputs: [{ filePath: path }],
+      outPath: `${root}/transform-missing-stream.m4a`,
+      video: null,
+      audio: { graph: "[0:a:0]anull[aout]", output: "aout" }
+    });
+  } catch (error) {
+    missingStreamErr = String(error?.message ?? error);
+  }
+  assert(
+    missingStreamErr.includes("has no audio stream"),
+    "M4 graph mode validates referenced stream existence"
+  );
+
+  let seekedGraphErr = "";
+  try {
+    await transformMedia({
+      inputs: [{ filePath: path, seekSec: 0.5 }],
+      outPath: `${root}/transform-seeked-graph.mp4`,
+      video: { graph: "[0:v]hflip[outv]", output: "outv" },
+      audio: null
+    });
+  } catch (error) {
+    seekedGraphErr = String(error?.message ?? error);
+  }
+  assert(
+    seekedGraphErr.includes("seeked"),
+    "M4 graph mode rejects seeked inputs"
+  );
+
+  let pipeMaxRejected = false;
+  try {
+    await transformMedia({
+      inputs: [{ filePath: clip16Path }],
+      outPath: `${root}/transform-pipe-max.mp4`,
+      video: { filter: "hflip" },
+      audio: null,
+      maxOutputBytes: 64
+    });
+  } catch {
+    pipeMaxRejected = true;
+  }
+  assert(pipeMaxRejected, "M4 transformMedia honors opts.maxOutputBytes on runPipeline");
+
+  let audioMaxRejected = false;
+  try {
+    await transformMedia({
+      inputs: [{ filePath: `${root}/tone.wav` }],
+      outPath: `${root}/transform-audio-max.wav`,
+      video: null,
+      audio: { filter: "anull" },
+      audioCodec: "pcm_s16le",
+      maxOutputBytes: 8000
+    });
+  } catch {
+    audioMaxRejected = true;
+  }
+  assert(audioMaxRejected, "M4 transformMedia honors opts.maxOutputBytes on audio-only encode");
+}
+
+// M5: convertAudioToWav maxOutputBytes and pngFrames edge cases.
+{
+  let wavCapRejected = false;
+  try {
+    await convertAudioToWav(`${root}/tone.wav`, `${root}/wav-cap-fail.wav`, {
+      maxOutputBytes: 8000
+    });
+  } catch {
+    wavCapRejected = true;
+  }
+  assert(wavCapRejected, "M5 convertAudioToWav enforces maxOutputBytes");
+
+  await convertAudioToWav(`${root}/tone.wav`, `${root}/wav-cap-ok.wav`, {
+    maxOutputBytes: 200000
+  });
+  const okWav = await readFile(`${root}/wav-cap-ok.wav`);
+  assert(okWav.byteLength > 44 && okWav.byteLength <= 200000, "M5 convertAudioToWav succeeds under maxOutputBytes");
+
+  const zeroFrames = [];
+  for await (const f of pngFrames({ filePath: path, limit: 0 })) zeroFrames.push(f);
+  assert(zeroFrames.length === 0, "M5 pngFrames returns immediately for limit <= 0");
+
+  const negFrames = [];
+  for await (const f of pngFrames({ filePath: path, limit: -1 })) negFrames.push(f);
+  assert(negFrames.length === 0, "M5 pngFrames returns immediately for negative limit");
+
+  const audioOnlyFrames = [];
+  for await (const f of pngFrames({ filePath: `${root}/tone.wav` })) audioOnlyFrames.push(f);
+  assert(audioOnlyFrames.length === 0, "M5 pngFrames yields nothing for audio-only input");
+
+  // Strip alpha when !opts.alpha, preserve alpha when opts.alpha is true.
+  const alphaPixels = new Uint8Array(4 * 4 * 4);
+  for (let i = 0; i < alphaPixels.length; i += 4) alphaPixels.set([200, 100, 50, 64], i);
+  const alphaPngBytes = await globalThis.__host.image.encodePngAsync(alphaPixels, 4, 4);
+  const alphaInputPath = `${root}/alpha-input.png`;
+  await writeFile(alphaInputPath, alphaPngBytes);
+
+  const strippedList = [];
+  for await (const f of pngFrames({ filePath: alphaInputPath, limit: 1 })) strippedList.push(f);
+  assert(strippedList.length === 1, "M5 pngFrames yields frame for opaque output");
+  const strippedOutPath = `${root}/alpha-stripped.png`;
+  await writeFile(strippedOutPath, strippedList[0]);
+  const strippedReader = await openRgbaFrameReader({
+    filePath: strippedOutPath,
+    filter: "format=rgba"
+  });
+  const strippedFrame = await strippedReader.next();
+  await strippedReader.close();
+  assert(strippedFrame.rgba[3] === 255, "M5 pngFrames strips alpha when !opts.alpha");
+
+  const keptList = [];
+  for await (const f of pngFrames({ filePath: alphaInputPath, limit: 1, alpha: true })) keptList.push(f);
+  assert(keptList.length === 1, "M5 pngFrames yields frame for alpha output");
+  const keptOutPath = `${root}/alpha-kept.png`;
+  await writeFile(keptOutPath, keptList[0]);
+  const keptReader = await openRgbaFrameReader({
+    filePath: keptOutPath,
+    filter: "format=rgba"
+  });
+  const keptFrame = await keptReader.next();
+  await keptReader.close();
+  assert(keptFrame.rgba[3] === 64, "M5 pngFrames preserves alpha when opts.alpha is true");
 }
 globalThis.__timelineChecks = checks;
 globalThis.__timelineResult = JSON.stringify({ checks, probe, mixed });

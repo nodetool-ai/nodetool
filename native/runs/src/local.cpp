@@ -752,8 +752,9 @@ std::shared_ptr<gr::GraphRunner> startRunner(const std::filesystem::path& bundle
     options.allowHttpFetch = true;
     options.allowMedia = true;
     options.mediaEncoders = {
-        "libx264", "libx265", "libvpx", "libvpx-vp9",
-        "aac", "libmp3lame", "libopus", "libvorbis", "flac", "pcm_s16le", "pcm_f32le",
+        "libx264", "h264_videotoolbox", "h264_mf", "h264_vaapi",
+        "libx265", "libvpx", "libvpx-vp9",
+        "aac", "aac_at", "libmp3lame", "libopus", "libvorbis", "flac", "pcm_s16le", "pcm_f32le",
     };
     if (!workspaceDir.empty() && options.sqliteDirectory.empty()) {
         const auto dataDir = defaultDataDir();

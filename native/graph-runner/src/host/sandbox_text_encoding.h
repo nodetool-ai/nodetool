@@ -177,9 +177,11 @@ inline bool decodeUtf8(DecoderState& st, const uint8_t* data, size_t len, bool s
     const uint8_t b = data[i];
     if (st.bytesNeeded == 0) {
       if (b <= 0x7F) {
-        st.bomSeen = true;
-        out.push_back(static_cast<char>(b));
+        const size_t start = i;
         ++i;
+        while (i < len && data[i] <= 0x7F) ++i;
+        st.bomSeen = true;
+        out.append(reinterpret_cast<const char*>(data + start), i - start);
       } else if (b >= 0xC2 && b <= 0xDF) {
         st.bytesNeeded = 1;
         st.codePoint = b & 0x1Fu;
@@ -457,10 +459,15 @@ inline JSValue encoderEncode(JSContext* ctx, JSValueConst, int argc, JSValueCons
   const auto* bytes = reinterpret_cast<const uint8_t*>(str);
 
   bool hasLoneSurrogate = false;
-  for (size_t i = 0; i + 2 < len; ++i) {
-    if (isWtf8Surrogate(bytes + i, len - i)) {
-      hasLoneSurrogate = true;
-      break;
+  if (len >= 3) {
+    if (const void* hit = std::memchr(bytes, 0xED, len)) {
+      const size_t start = static_cast<size_t>(static_cast<const uint8_t*>(hit) - bytes);
+      for (size_t i = start; i + 2 < len; ++i) {
+        if (isWtf8Surrogate(bytes + i, len - i)) {
+          hasLoneSurrogate = true;
+          break;
+        }
+      }
     }
   }
 
@@ -674,6 +681,31 @@ inline JSValue decoderDecode(JSContext* ctx, JSValueConst thisVal, int argc, JSV
     return JS_EXCEPTION;
   }
 
+  if (st->kind == EncodingKind::Utf8 && st->bytesNeeded == 0) {
+    const uint8_t* p = ptr;
+    size_t n = len;
+    bool strippedBom = false;
+    if (!st->bomSeen && !st->ignoreBom && n >= 3 && p[0] == 0xEF && p[1] == 0xBB && p[2] == 0xBF) {
+      p += 3;
+      n -= 3;
+      strippedBom = true;
+    }
+    bool allAscii = true;
+    for (size_t i = 0; i < n; ++i) {
+      if (p[i] >= 0x80) {
+        allAscii = false;
+        break;
+      }
+    }
+    if (allAscii) {
+      if (strippedBom || n > 0) st->bomSeen = true;
+      if (!stream) st->reset();
+      JSValue str = JS_NewStringLen(ctx, p ? reinterpret_cast<const char*>(p) : "", n);
+      if (!JS_IsUndefined(owner)) JS_FreeValue(ctx, owner);
+      return str;
+    }
+  }
+
   std::string out;
   bool ok = true;
   switch (st->kind) {
@@ -703,6 +735,20 @@ inline void defineGetter(JSContext* ctx, JSValueConst proto, const char* name, J
   JS_DefinePropertyGetSet(ctx, proto, atom, getter, JS_UNDEFINED,
                           kQuickJsConfigurable | kQuickJsEnumerable);
   JS_FreeAtom(ctx, atom);
+}
+
+// Computes the exact WHATWG UTF-8 encoded byte length of a JS string without
+// allocating a Uint8Array. QuickJS stores valid surrogate pairs as 4-byte UTF-8
+// and lone surrogates as 3-byte WTF-8 (matching the 3-byte U+FFFD replacement).
+inline JSValue utf8ByteLength(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc < 1 || JS_IsUndefined(argv[0])) {
+    return JS_NewInt64(ctx, 0);
+  }
+  size_t len = 0;
+  const char* str = JS_ToCStringLen(ctx, &len, argv[0]);
+  if (!str) return JS_EXCEPTION;
+  JS_FreeCString(ctx, str);
+  return JS_NewInt64(ctx, static_cast<int64_t>(len));
 }
 
 inline void install(JSContext* ctx, bool publishEncoder = true, bool publishDecoder = true) {
