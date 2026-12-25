@@ -5,22 +5,18 @@ import LipsyncStudio from "../LipsyncStudio";
 import { useLipsyncStudioStore } from "../../../stores/LipsyncStudioStore";
 import useMediaGenerationStore from "../../../stores/MediaGenerationStore";
 import { useLastModelStore } from "../../../stores/lastModelStore";
-jest.mock("../../effects/EffectSourcePicker", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../../entities/EntityPickerDialog", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../../properties/VideoModelSelect", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../../chat/composer/ModeChips", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../effects/EffectSourcePicker", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../../entities/EntityPickerDialog", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../../properties/VideoModelSelect", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../../chat/composer/ModeChips", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../../chat/composer/useModeProviderSetup", () => ({
   useModeProviderSetup: () => ({ needsSetup: false })
 }));

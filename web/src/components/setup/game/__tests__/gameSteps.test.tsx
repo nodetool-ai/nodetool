@@ -14,18 +14,16 @@ import {
 
 import mockTheme from "../../../../__mocks__/themeMock";
 
-jest.mock("../../../properties/ImageModelSelect", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../../properties/ImageModelSelect", () =>
+  jest.requireActual("../../../../test-utils/nullComponentMock").nullComponentMock()
+);
 const openProviderOnboarding = jest.fn();
 jest.mock("../../../../stores/ProviderOnboardingStore", () => ({
   openProviderOnboarding: (...args: unknown[]) => openProviderOnboarding(...args)
 }));
-jest.mock("../../../support/ReportBugButton", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../../support/ReportBugButton", () =>
+  jest.requireActual("../../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 import { GameDesignMissing, GameReviewStep } from "../ReviewStep";
 import { GameLookStep } from "../LookStep";

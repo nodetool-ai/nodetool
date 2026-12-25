@@ -56,14 +56,12 @@ jest.mock("../../textEditor/LexicalEditor", () => {
   };
   return { __esModule: true, default: Plugins };
 });
-jest.mock("../../textEditor/ToolbarPlugin", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../NodeResizeHandle", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../textEditor/ToolbarPlugin", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../NodeResizeHandle", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../../inputs/ColorPicker", () => ({
   __esModule: true,
   default: ({ color }: { color: string }) => (

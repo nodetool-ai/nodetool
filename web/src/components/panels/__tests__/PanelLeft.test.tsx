@@ -131,50 +131,39 @@ jest.mock("../../assets/AssetItem", () => ({
     <div data-testid="asset-tile">{asset.name}</div>
   )
 }));
-jest.mock("../../assets/AssetViewer", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../../assets/AssetDeleteConfirmation", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../../assets/AssetRenameConfirmation", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../../assets/ImageCompareDialog", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../../assets/TransformWithWorkflowDialog", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../../assets/AssetUploadOverlay", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../../assets/AssetImportDialog", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../../assets/OpenverseDialog", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../../context_menus/AssetItemContextMenu", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../../context_menus/AssetGridContextMenu", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../../audio/AudioPlayer", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../assets/AssetViewer", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../../assets/AssetDeleteConfirmation", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../../assets/AssetRenameConfirmation", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../../assets/ImageCompareDialog", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../../assets/TransformWithWorkflowDialog", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../../assets/AssetUploadOverlay", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../../assets/AssetImportDialog", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../../assets/OpenverseDialog", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../../context_menus/AssetItemContextMenu", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../../context_menus/AssetGridContextMenu", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../../audio/AudioPlayer", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../../assets/Dropzone", () => ({
   __esModule: true,
   default: ({ children }: { children: React.ReactNode }) => <>{children}</>

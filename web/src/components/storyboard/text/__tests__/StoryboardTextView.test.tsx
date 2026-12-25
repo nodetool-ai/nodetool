@@ -29,10 +29,9 @@ jest.mock("../../../chat/composer/voice/VoiceInputControl", () => ({
   VoiceInputControl: () => null
 }));
 // The @ picker searches the asset library over tRPC; it is not under test here.
-jest.mock("../../../node_types/editing/promptComposer/AssetMentionPlugin", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../../node_types/editing/promptComposer/AssetMentionPlugin", () =>
+  jest.requireActual("../../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 const BOARD = "board-text";
 const screenplay: Screenplay = {

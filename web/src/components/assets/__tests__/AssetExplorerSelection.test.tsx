@@ -88,14 +88,12 @@ jest.mock("../AssetSearchInput", () => ({
   __esModule: true,
   default: () => <div data-testid="asset-search-input" />
 }));
-jest.mock("../AssetProjectFilter", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../StorageAnalytics", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../AssetProjectFilter", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../StorageAnalytics", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../GlobalSearchResults", () => ({
   __esModule: true,
   default: ({ results }: { results: Asset[] }) => (
@@ -112,47 +110,39 @@ jest.mock("../AssetItem", () => ({
     <div data-testid="asset-tile">{asset.name}</div>
   )
 }));
-jest.mock("../AssetViewer", () => ({ __esModule: true, default: () => null }));
-jest.mock("../AssetDeleteConfirmation", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../AssetRenameConfirmation", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../ImageCompareDialog", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../TransformWithWorkflowDialog", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../AssetUploadOverlay", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../AssetImportDialog", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../OpenverseDialog", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../../context_menus/AssetItemContextMenu", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../../context_menus/AssetGridContextMenu", () => ({
-  __esModule: true,
-  default: () => null
-}));
-jest.mock("../../audio/AudioPlayer", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../AssetViewer", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../AssetDeleteConfirmation", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../AssetRenameConfirmation", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../ImageCompareDialog", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../TransformWithWorkflowDialog", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../AssetUploadOverlay", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../AssetImportDialog", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../OpenverseDialog", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../../context_menus/AssetItemContextMenu", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../../context_menus/AssetGridContextMenu", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../../audio/AudioPlayer", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../Dropzone", () => ({
   __esModule: true,
   default: ({ children }: { children: React.ReactNode }) => <>{children}</>

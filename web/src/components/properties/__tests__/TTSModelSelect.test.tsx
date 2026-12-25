@@ -10,10 +10,9 @@ import type { TTSModelValue } from "../../../stores/ApiTypes";
 jest.mock("../../../lib/trpc", () => ({
   trpc: { models: { tts: { query: () => Promise.resolve([]) } } }
 }));
-jest.mock("../../model_menu/TTSModelMenuDialog", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../model_menu/TTSModelMenuDialog", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../../../studio/StudioContext", () => ({
   useInStudio: () => false
 }));

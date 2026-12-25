@@ -1,5 +1,7 @@
 jest.mock("../../lib/rest-fetch", () => ({ restFetch: jest.fn() }));
-jest.mock("../../components/node/BaseNode", () => ({ __esModule: true, default: () => null }));
+jest.mock("../../components/node/BaseNode", () =>
+  jest.requireActual("../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../../components/node_menu/typeFilterUtils", () => ({
   createConnectabilityMatrix: jest.fn()
 }));
