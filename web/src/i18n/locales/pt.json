@@ -9627,6 +9627,10 @@
           "button": "Obtenha a chave da API bf16.ai",
           "tooltip": "Acesse a plataforma bf16.ai para obter sua chave API"
         },
+        "SIDEHOP_API_KEY": {
+          "button": "Obtenha a chave da API Sidehop",
+          "tooltip": "Acesse a plataforma Sidehop para obter sua chave API"
+        },
         "API_ROUTE_API_KEY": {
           "button": "Obtenha a chave de rota da API",
           "tooltip": "Vá para a página de chaves da API Route API"
