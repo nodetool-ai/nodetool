@@ -52,6 +52,7 @@ import {
   collectPreflightIssues,
   formatPreflightDetail,
   unsetModelErrors,
+  withRunParams,
   type RunModelCatalogs
 } from "../preflight.js";
 import { collectExecutionSummary } from "../debug/collector.js";
@@ -868,7 +869,7 @@ export async function runWorkflow(
   }
   // The cheap preflight above ran before the registry existed. Unpicked models
   // need its metadata, and are refused here, still before the job row.
-  const unsetModels = unsetModelErrors(runnableGraph, registry);
+  const unsetModels = unsetModelErrors(withRunParams(runnableGraph, params), registry);
   if (unsetModels.length > 0) {
     return {
       kind: "error",
@@ -1016,7 +1017,10 @@ export async function runWorkflow(
     const message = error instanceof Error ? error.message : String(error);
     await markJobFailed(job, message);
     if (executionContext) {
-      await settleRegisteredRunTrace(executionContext, "failed", message).catch(
+      await settleRegisteredRunTrace(executionContext, "failed", message, undefined, {
+        kind: "workflow",
+        sourceId: job.id
+      }).catch(
         () => undefined
       );
     }
