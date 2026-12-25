@@ -9768,6 +9768,10 @@
           "button": "Zdobądź klucz API bf16.ai",
           "tooltip": "Przejdź do platformy bf16.ai, aby uzyskać klucz API"
         },
+        "SIDEHOP_API_KEY": {
+          "button": "Zdobądź klucz API Sidehop",
+          "tooltip": "Przejdź do platformy Sidehop, aby uzyskać klucz API"
+        },
         "API_ROUTE_API_KEY": {
           "button": "Uzyskaj klucz trasy API",
           "tooltip": "Przejdź do strony kluczy API Route API"

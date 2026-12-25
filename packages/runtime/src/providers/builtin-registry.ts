@@ -362,6 +362,11 @@ registerBuiltinProvider(
   { BF16_API_KEY: "" }
 );
 registerBuiltinProvider(
+  PROVIDER_IDS.SIDEHOP,
+  () => import("./sidehop-provider.js").then((m) => m.SidehopProvider),
+  { SIDEHOP_API_KEY: "" }
+);
+registerBuiltinProvider(
   PROVIDER_IDS.TOGETHER,
   () => import("./together-provider.js").then((m) => m.TogetherProvider),
   { TOGETHER_API_KEY: "" }

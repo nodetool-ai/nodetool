@@ -9490,6 +9490,10 @@
           "button": "bf16.ai-API-Schlüssel abrufen",
           "tooltip": "Zur bf16.ai-API-Schlüsselseite"
         },
+        "SIDEHOP_API_KEY": {
+          "button": "Sidehop-API-Schlüssel abrufen",
+          "tooltip": "Zur Sidehop-API-Schlüsselseite"
+        },
         "HF_TOKEN": {
           "button": "Hugging-Face-Token abrufen",
           "tooltip": "Zur Hugging-Face-Token-Seite"
