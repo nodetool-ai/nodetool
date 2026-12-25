@@ -32,6 +32,7 @@ import {
   buildAndStageNativeService,
   buildTargetCmakeArgs,
   LINUX_SYMBOL_CEILINGS,
+  resolveMacosMaxMinOs,
   validateStageDir
 } from "../release/stage-native-service.mjs";
 import { packWorkspaceClosure, probeSource, stripNonTargetPlatformOptionalDeps } from "../release/smoke-native-service-package.mjs";
@@ -938,7 +939,6 @@ describe("native services npm platform packages (O2)", () => {
     expect(workflow).not.toContain("pipx run aqtinstall==");
 
     // OPUS-7: daemon-packages.yml enforces macOS 11.0 minimum-version verification
-    const daemonWorkflow = readFileSync(join(REPO, ".github/workflows/daemon-packages.yml"), "utf8");
     expect(daemonWorkflow).toMatch(/NT_MACOS_MAX_MINOS:\s*\$\{\{\s*runner\.os == 'macOS' && '11\.0' \|\| ''\s*\}\}/);
 
     // CB2-18 broken LICENSE.md link fixed to LICENSE.txt
@@ -1018,6 +1018,16 @@ describe("native services npm platform packages (O2)", () => {
     expect(stageSource).not.toContain('"3.4.25"');
     expect(stageSource).not.toContain('"2.34"');
     expect(stageSource).not.toContain('"3.4.29"');
+
+    // OPUS-7: stage-native-service defaults macOS minOS ceiling to catalog service.macosMinOs
+    const daemonFamily = NATIVE_SERVICES.find(s => s.id === "daemon");
+    const runtimeFamily = NATIVE_SERVICES.find(s => s.id === "native-runtime");
+    expect(resolveMacosMaxMinOs(daemonFamily, {})).toBe("11.0");
+    expect(resolveMacosMaxMinOs(runtimeFamily, {})).toBe("15.0");
+    expect(resolveMacosMaxMinOs(daemonFamily, { NT_MACOS_MAX_MINOS: " 12.0 " })).toBe("12.0");
+    expect(resolveMacosMaxMinOs(daemonFamily, { NT_MACOS_MAX_MINOS: "   " })).toBe("11.0");
+    expect(resolveMacosMaxMinOs({ id: "custom" }, {})).toBeNull();
+    expect(stageSource).not.toContain("maxMinOs: env.NT_MACOS_MAX_MINOS || null");
 
     // Simulate CI `plan` job before `npm ci` (no node_modules, no platforms.json).
     const preCiRoot = mkdtempSync(join(tmpdir(), "pre-ci-plan-"));

@@ -1,5 +1,5 @@
 import { createServer } from "node:net";
-import { mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
@@ -356,6 +356,57 @@ describe("minimal server daemon mode (R8)", () => {
     expect(daemonSelection.requiresMasterKey).toBe(false);
     expect(sqliteSelection.useDaemon).toBe(false);
     expect(sqliteSelection.requiresMasterKey).toBe(true);
+
+    // OPUS-3: invalid NODETOOL_DAEMON_PATH fails closed on single-user startup,
+    // while NODETOOL_DAEMON=0 and multi-user tokens bypass discovery without throwing.
+    expect(() =>
+      resolveMinimalServerBackend({
+        directory,
+        tokens: { [tokenOne]: "1" },
+        env: { NODETOOL_DAEMON_PATH: join(directory, "missing-nodetool-daemon") }
+      })
+    ).toThrow(DaemonError);
+
+    expect(
+      resolveMinimalServerBackend({
+        directory,
+        tokens: { [tokenOne]: "1" },
+        env: {
+          NODETOOL_DAEMON: "0",
+          NODETOOL_DAEMON_PATH: join(directory, "missing-nodetool-daemon")
+        }
+      })
+    ).toMatchObject({ useDaemon: false, requiresMasterKey: true });
+
+    expect(
+      resolveMinimalServerBackend({
+        directory,
+        tokens: { [tokenOne]: "1", [tokenTwo]: "alice" },
+        env: { NODETOOL_DAEMON_PATH: join(directory, "missing-nodetool-daemon") }
+      })
+    ).toMatchObject({ useDaemon: false, requiresMasterKey: true });
+
+    // Valid NODETOOL_DAEMON_PATH with companion assets selects daemon mode.
+    const daemonDir = join(directory, "fake-daemon");
+    const exeName = process.platform === "win32" ? "nodetool-daemon.exe" : "nodetool-daemon";
+    const migrateName = process.platform === "win32" ? "nodetool-migrate.exe" : "nodetool-migrate";
+    const daemonBin = join(daemonDir, exeName);
+    await mkdir(join(daemonDir, "modules"), { recursive: true });
+    await writeFile(daemonBin, "#!/bin/sh\nexit 0\n", "utf8");
+    await writeFile(join(daemonDir, migrateName), "#!/bin/sh\nexit 0\n", "utf8");
+    await writeFile(join(daemonDir, "modules", "descriptors.json"), "{}", "utf8");
+    await writeFile(join(daemonDir, "modules", "migrate.bin"), "", "utf8");
+    if (process.platform !== "win32") {
+      await chmod(daemonBin, 0o755);
+      await chmod(join(daemonDir, migrateName), 0o755);
+    }
+    expect(
+      resolveMinimalServerBackend({
+        directory,
+        tokens: { [tokenOne]: "1" },
+        env: { NODETOOL_DAEMON_PATH: daemonBin }
+      })
+    ).toMatchObject({ useDaemon: true, requiresMasterKey: false });
 
     const fake = createInMemoryDaemonClient();
     disposers.push(fake.dispose);

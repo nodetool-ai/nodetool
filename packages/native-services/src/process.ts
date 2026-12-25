@@ -706,6 +706,9 @@ export function startOneShotProcess(options: OneShotProcessOptions): OneShotProc
     reason: Exclude<TerminationReason, "none">,
     killGraceOverrideMs?: number
   ): void => {
+    if ((reason === "abort" || reason === "timeout") && (childExited || settled)) {
+      return;
+    }
     recordTerminationReason(reason);
     if (shutdownStarted || childExited || settled) {
       return;
@@ -1475,6 +1478,7 @@ export const DAEMON_COLD_START_ENV_KEYS: readonly string[] = Object.freeze([
   "STORAGE_PATH",
   "NODETOOL_DISABLE_TRIGGERS",
   "NODETOOL_LOG_LEVEL",
+  "ELECTRON_RUN_AS_NODE",
   ...DAEMON_ABSOLUTE_PATH_ENV_KEYS
 ]);
 

@@ -12,7 +12,11 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { getDefaultDbPath, getPostgresDatabaseUrl } from "@nodetool-ai/config";
 import { classifySqliteTarget } from "@nodetool-ai/config/writer-lock";
-import { DaemonCapability, daemonBinary } from "@nodetool-ai/daemon-client";
+import {
+  DaemonCapability,
+  DaemonError,
+  hasDaemonBinaryOrThrow
+} from "@nodetool-ai/daemon-client";
 import {
   getDaemonTriggersClient,
   resolveDaemonTriggerOwnership,
@@ -371,18 +375,10 @@ const SERVER_COMPOSITION_CASES: readonly ServerCompositionCase[] = [
     expected: { backend: "sqlite", reason: "transient_sqlite" }
   },
   {
-    name: "F1/PR2 strict: non-existent NODETOOL_DAEMON_PATH fails closed to daemon_binary_unavailable when NODETOOL_DAEMON is unset",
-    env: {
-      NODETOOL_DAEMON_PATH: "/nonexistent/custom/nodetool-daemon"
-    },
-    bundledBinaryInstalled: false,
-    expected: { backend: "sqlite", reason: "daemon_binary_unavailable" }
-  },
-  {
-    name: "NODETOOL_DAEMON=0 beats NODETOOL_DAEMON_PATH and bundled binary",
+    name: "NODETOOL_DAEMON=0 beats invalid NODETOOL_DAEMON_PATH and bundled binary without throwing",
     env: {
       NODETOOL_DAEMON: "0",
-      NODETOOL_DAEMON_PATH: "/override/nodetool-daemon"
+      NODETOOL_DAEMON_PATH: "/nonexistent/override/nodetool-daemon"
     },
     bundledBinaryInstalled: true,
     expected: { backend: "sqlite", reason: "daemon_disabled_by_env" }
@@ -463,18 +459,17 @@ describe("server startup composition contract (config + daemonBinary + selectSer
       const postgresDatabaseUrl = getPostgresDatabaseUrl();
       const rawDbPath = postgresDatabaseUrl ? "" : getDefaultDbPath();
       const targetSpec = postgresDatabaseUrl ? null : classifySqliteTarget(rawDbPath);
-      const discovered = daemonBinary(undefined, {
-        platform: "linux",
-        arch: "x64",
-        execPath: "/nonexistent/node",
-        env: process.env,
-        exists: (candidate) =>
-          bundledBinaryInstalled && candidate === "/fixture/pkg/bin/nodetool-daemon",
-        resolvePackageDir: (pkgName) =>
-          bundledBinaryInstalled && pkgName === "@nodetool-ai/daemon-linux-x64"
-            ? "/fixture/pkg"
-            : null
-      });
+      const pkgFiles = new Set<string>(
+        bundledBinaryInstalled
+          ? [
+              "/fixture/pkg/package.json",
+              "/fixture/pkg/bin/nodetool-daemon",
+              "/fixture/pkg/bin/nodetool-migrate",
+              "/fixture/pkg/bin/modules/descriptors.json",
+              "/fixture/pkg/bin/modules/migrate.bin"
+            ]
+          : []
+      );
 
       const decision = selectServerDatabaseBackend({
         postgresDatabaseUrl,
@@ -484,12 +479,65 @@ describe("server startup composition contract (config + daemonBinary + selectSer
         enforceAuth: enforceAuth ?? false,
         apiUserIds: apiUserIds ?? [],
         daemonEnv: process.env["NODETOOL_DAEMON"],
-        hasDaemonBinary: !postgresDatabaseUrl && discovered !== null
+        hasDaemonBinary: () =>
+          hasDaemonBinaryOrThrow(undefined, {
+            platform: "linux",
+            arch: "x64",
+            execPath: "/nonexistent/node",
+            env: process.env,
+            isFile: (candidate) => pkgFiles.has(candidate),
+            isExecutable: (candidate) => pkgFiles.has(candidate),
+            readFile: (candidate) => {
+              if (candidate === "/fixture/pkg/package.json") {
+                return JSON.stringify({
+                  name: "@nodetool-ai/daemon-linux-x64",
+                  version: "0.8.21"
+                });
+              }
+              throw new Error(`ENOENT: ${candidate}`);
+            },
+            resolvePackageDir: (pkgName) =>
+              bundledBinaryInstalled && pkgName === "@nodetool-ai/daemon-linux-x64"
+                ? "/fixture/pkg"
+                : null
+          })
       });
 
       expect(decision).toEqual(expected);
     }
   );
+
+  it("OPUS-3: fails closed with DaemonError on invalid NODETOOL_DAEMON_PATH when single-user persistent SQLite probes daemon", () => {
+    for (const key of TRACKED_ENV_KEYS) {
+      savedEnv.set(key, process.env[key]);
+      delete process.env[key];
+    }
+    process.env["XDG_DATA_HOME"] = "/fixture/xdg";
+    process.env["APPDATA"] = "/fixture/xdg";
+    process.env["NODETOOL_DAEMON_PATH"] = "/nonexistent/custom/nodetool-daemon";
+
+    expect(() =>
+      selectServerDatabaseBackend({
+        postgresDatabaseUrl: null,
+        sqliteTransient: false,
+        supabaseMode: false,
+        oidcMode: false,
+        enforceAuth: false,
+        apiUserIds: [],
+        daemonEnv: process.env["NODETOOL_DAEMON"],
+        hasDaemonBinary: () =>
+          hasDaemonBinaryOrThrow(undefined, {
+            platform: "linux",
+            arch: "x64",
+            execPath: "/nonexistent/node",
+            env: process.env,
+            isFile: () => false,
+            isExecutable: () => false,
+            resolvePackageDir: () => null
+          })
+      })
+    ).toThrow(DaemonError);
+  });
 });
 
 describe("resolveDaemonTriggerOwnership contract", () => {

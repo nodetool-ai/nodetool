@@ -15,7 +15,14 @@ import {
 } from "./endpoint.js";
 import { BACKLOG_FULL, ClientErrorCode, DaemonError, NOT_LISTENING } from "./errors.js";
 import { boundsAfterWelcome, boundsBeforeWelcome, encodeFrame, FrameDecoder, FrameType, type Frame } from "./frame.js";
-import { launchDaemon, processGone, resolveDaemonService, stopped, type ResolvedService } from "./launch.js";
+import {
+  daemonResolutionError,
+  launchDaemon,
+  processGone,
+  resolveDaemonService,
+  stopped,
+  type ResolvedService
+} from "./launch.js";
 import {
   helloHeader,
   isVersionNewer,
@@ -450,37 +457,6 @@ export async function requestRetire(
     activeSocket.destroy();
     throw error;
   }
-}
-
-function daemonResolutionError(
-  resolved: Exclude<ResolvedService, { readonly status: "found" }>
-): DaemonError {
-  if (resolved.status === "invalid") {
-    const details: Record<string, string> = {
-      subject: "invalid_daemon_installation",
-      service: resolved.service,
-      source: resolved.source,
-      reason: resolved.reason,
-      detail: resolved.detail
-    };
-    if (resolved.executable !== undefined) {
-      details.executable = resolved.executable;
-    }
-    return new DaemonError(
-      ClientErrorCode.daemonNotFound,
-      `invalid nodetool-daemon installation (${resolved.reason}): ${resolved.detail}`,
-      details
-    );
-  }
-  return new DaemonError(
-    ClientErrorCode.daemonNotFound,
-    resolved.detail,
-    {
-      subject: "daemon_unavailable",
-      service: resolved.service,
-      reason: resolved.reason
-    }
-  );
 }
 
 /**

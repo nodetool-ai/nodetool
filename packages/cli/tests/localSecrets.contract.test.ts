@@ -10,14 +10,19 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DaemonBinaryOptions } from "@nodetool-ai/daemon-client";
+import {
+  ClientErrorCode,
+  DaemonError,
+  type ResolveDaemonServiceOptions
+} from "@nodetool-ai/daemon-client";
 
 const state = vi.hoisted(() => ({
   existingPaths: new Set<string>(),
+  fileContents: new Map<string, string>(),
   packageDirs: {} as Record<string, string | null>,
   daemonBinaryCalls: [] as Array<{
     readonly daemonPath: string | undefined;
-    readonly env: NodeJS.ProcessEnv | undefined;
+    readonly env: Readonly<NodeJS.ProcessEnv> | undefined;
   }>
 }));
 
@@ -25,14 +30,22 @@ vi.mock("@nodetool-ai/daemon-client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@nodetool-ai/daemon-client")>();
   return {
     ...actual,
-    daemonBinary: (daemonPath?: string, options?: DaemonBinaryOptions) => {
+    hasDaemonBinaryOrThrow: (daemonPath?: string, options?: ResolveDaemonServiceOptions) => {
       state.daemonBinaryCalls.push({ daemonPath, env: options?.env });
-      return actual.daemonBinary(daemonPath, {
+      return actual.hasDaemonBinaryOrThrow(daemonPath, {
         platform: "linux",
         arch: "x64",
         execPath: "/nonexistent/node",
         env: options?.env ?? process.env,
-        exists: (candidate: string) => state.existingPaths.has(candidate),
+        isFile: (candidate: string) => state.existingPaths.has(candidate),
+        isExecutable: (candidate: string) => state.existingPaths.has(candidate),
+        readFile: (candidate: string) => {
+          const text = state.fileContents.get(candidate);
+          if (text === undefined) {
+            throw new Error(`ENOENT: ${candidate}`);
+          }
+          return text;
+        },
         resolvePackageDir: (packageName: string) => state.packageDirs[packageName] ?? null
       });
     }
@@ -75,26 +88,12 @@ const SECRET_STORE_MATRIX_CASES: readonly SecretStoreMatrixCase[] = [
     expectDaemonBinaryCalled: true
   },
   {
-    name: "unset NODETOOL_DAEMON with nonexistent NODETOOL_DAEMON_PATH fails closed to false (F1/PR2 strict)",
-    envOverrides: { NODETOOL_DAEMON_PATH: "/nonexistent/nodetool-daemon" },
-    bundledBinaryPresent: false,
-    expected: false,
-    expectDaemonBinaryCalled: true
-  },
-  {
-    name: "unset NODETOOL_DAEMON with nonexistent explicit daemonPath fails closed to false (F1/PR2 strict)",
-    daemonPath: "/explicit/nodetool-daemon",
-    bundledBinaryPresent: false,
-    expected: false,
-    expectDaemonBinaryCalled: true
-  },
-  {
-    name: "NODETOOL_DAEMON=0 returns false even with binary, NODETOOL_DAEMON_PATH, and explicit daemonPath",
+    name: "NODETOOL_DAEMON=0 returns false without throwing even when overrides are invalid",
     envOverrides: {
       NODETOOL_DAEMON: "0",
-      NODETOOL_DAEMON_PATH: "/override/nodetool-daemon"
+      NODETOOL_DAEMON_PATH: "/nonexistent/override/nodetool-daemon"
     },
-    daemonPath: "/explicit/nodetool-daemon",
+    daemonPath: "/nonexistent/explicit/nodetool-daemon",
     bundledBinaryPresent: true,
     expected: false,
     expectDaemonBinaryCalled: false
@@ -282,6 +281,7 @@ const SECRET_STORE_MATRIX_CASES: readonly SecretStoreMatrixCase[] = [
 
 beforeEach(() => {
   state.existingPaths.clear();
+  state.fileContents.clear();
   state.packageDirs = {};
   state.daemonBinaryCalls.length = 0;
 });
@@ -303,7 +303,15 @@ describe("usesDaemonLocalSecretStore contract matrix", () => {
     }) => {
       if (bundledBinaryPresent) {
         state.packageDirs["@nodetool-ai/daemon-linux-x64"] = "/fixture/pkg";
+        state.existingPaths.add("/fixture/pkg/package.json");
         state.existingPaths.add("/fixture/pkg/bin/nodetool-daemon");
+        state.existingPaths.add("/fixture/pkg/bin/nodetool-migrate");
+        state.existingPaths.add("/fixture/pkg/bin/modules/descriptors.json");
+        state.existingPaths.add("/fixture/pkg/bin/modules/migrate.bin");
+        state.fileContents.set(
+          "/fixture/pkg/package.json",
+          JSON.stringify({ name: "@nodetool-ai/daemon-linux-x64", version: "0.8.21" })
+        );
       }
 
       const env = baseEnv(envOverrides);
@@ -322,12 +330,59 @@ describe("usesDaemonLocalSecretStore contract matrix", () => {
 
     // Ambient NODETOOL_DAEMON=0 and DB_PATH=:memory: must not disable a clean explicit env with a binary.
     state.packageDirs["@nodetool-ai/daemon-linux-x64"] = "/fixture/pkg";
+    state.existingPaths.add("/fixture/pkg/package.json");
     state.existingPaths.add("/fixture/pkg/bin/nodetool-daemon");
+    state.existingPaths.add("/fixture/pkg/bin/nodetool-migrate");
+    state.existingPaths.add("/fixture/pkg/bin/modules/descriptors.json");
+    state.existingPaths.add("/fixture/pkg/bin/modules/migrate.bin");
+    state.fileContents.set(
+      "/fixture/pkg/package.json",
+      JSON.stringify({ name: "@nodetool-ai/daemon-linux-x64", version: "0.8.21" })
+    );
     expect(usesDaemonLocalSecretStore(baseEnv(), "1")).toBe(true);
 
     // Ambient NODETOOL_DAEMON_PATH must not enable daemon when explicit env omits it and no binary exists.
     state.existingPaths.clear();
+    state.fileContents.clear();
     state.packageDirs = {};
     expect(usesDaemonLocalSecretStore(baseEnv(), "1")).toBe(false);
+  });
+
+  it("OPUS-3: fails closed with DaemonError on invalid NODETOOL_DAEMON_PATH, explicit daemonPath, or incomplete npm package", () => {
+    expect(() =>
+      usesDaemonLocalSecretStore(
+        baseEnv({ NODETOOL_DAEMON_PATH: "/nonexistent/nodetool-daemon" }),
+        "1"
+      )
+    ).toThrow(DaemonError);
+
+    expect(() =>
+      usesDaemonLocalSecretStore(baseEnv(), "1", "/explicit/missing-daemon")
+    ).toThrow(DaemonError);
+
+    // Incomplete npm daemon package throws DaemonError with missing_asset reason
+    state.packageDirs["@nodetool-ai/daemon-linux-x64"] = "/fixture/pkg";
+    state.existingPaths.add("/fixture/pkg/package.json");
+    state.existingPaths.add("/fixture/pkg/bin/nodetool-daemon");
+    state.existingPaths.add("/fixture/pkg/bin/nodetool-migrate");
+    state.existingPaths.add("/fixture/pkg/bin/modules/descriptors.json");
+    state.fileContents.set(
+      "/fixture/pkg/package.json",
+      JSON.stringify({ name: "@nodetool-ai/daemon-linux-x64", version: "0.8.21" })
+    );
+    let caught: unknown;
+    try {
+      usesDaemonLocalSecretStore(baseEnv(), "1");
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(DaemonError);
+    expect(caught).toMatchObject({
+      code: ClientErrorCode.daemonNotFound,
+      details: expect.objectContaining({
+        subject: "invalid_daemon_installation",
+        reason: "missing_asset"
+      })
+    });
   });
 });

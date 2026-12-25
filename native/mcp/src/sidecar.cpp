@@ -211,7 +211,7 @@ ResolvedProgram resolveProgram(const SidecarConfig& config) {
             return out;
         }
         if (!isExecutableFile(candidate)) {
-            out.error = "NODETOOL_NODE does not point to an executable Node runtime.";
+            out.error = "NODETOOL_NODE does not point to an executable Node runtime. Run `nodetool mcp install` again.";
             return out;
         }
         out.node = candidate;

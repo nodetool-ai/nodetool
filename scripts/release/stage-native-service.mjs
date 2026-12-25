@@ -337,6 +337,20 @@ export function buildSharedGuestBundle({
   return outFile;
 }
 
+/**
+ * Resolve the macOS minimum-version ceiling enforced during staging
+ * verification (`OPUS-7`): prefers trimmed `NT_MACOS_MAX_MINOS`, then falls
+ * back to the service catalog's `macosMinOs` default, or `null` if neither is set.
+ */
+export function resolveMacosMaxMinOs(service, env = process.env) {
+  const fromEnv = typeof env?.NT_MACOS_MAX_MINOS === "string" ? env.NT_MACOS_MAX_MINOS.trim() : "";
+  if (fromEnv) {
+    return fromEnv;
+  }
+  const fromService = typeof service?.macosMinOs === "string" ? service.macosMinOs.trim() : "";
+  return fromService || null;
+}
+
 export function buildAndStageNativeService({
   service: serviceOrId,
   stageDir,
@@ -360,6 +374,7 @@ export function buildAndStageNativeService({
   const linuxCeilings = LINUX_SYMBOL_CEILINGS[service.id];
   const maxGlibc = env.NT_LINUX_MAX_GLIBC ?? linuxCeilings?.maxGlibc ?? null;
   const maxGlibcxx = env.NT_LINUX_MAX_GLIBCXX ?? linuxCeilings?.maxGlibcxx ?? null;
+  const maxMinOs = resolveMacosMaxMinOs(service, env);
   const resolvedStageDir = path.resolve(stageDir);
 
   if (service.id === "daemon") {
@@ -413,7 +428,7 @@ export function buildAndStageNativeService({
           platform,
           env,
           expectedArch: arch,
-          maxMinOs: env.NT_MACOS_MAX_MINOS || null,
+          maxMinOs,
           maxGlibc,
           maxGlibcxx
         });
@@ -513,7 +528,7 @@ export function buildAndStageNativeService({
         platform,
         env,
         expectedArch: arch,
-        maxMinOs: env.NT_MACOS_MAX_MINOS || (service.id === "native-runtime" ? service.macosMinOs : null),
+        maxMinOs,
         maxGlibc,
         maxGlibcxx
       });
