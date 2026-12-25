@@ -15,11 +15,13 @@ import type {
   ProcessingContext,
   ActiveModelSelection
 } from "@nodetool-ai/runtime/chat";
+import type { Chunk } from "@nodetool-ai/protocol/guest";
 import {
   ACTIVE_MODEL_CONTEXT_KEY,
   isChunk,
   isProviderSessionUpdate,
   isProviderMessageEvent,
+  isProviderStop,
   isToolCall,
   mediaResolverFor
 } from "@nodetool-ai/runtime/chat";
@@ -75,7 +77,9 @@ export async function runTool(
     throw new Error(`Tool "${toolCall.name}" not found`);
   }
 
-  const result = await tool.process(context, Tool.stripMessage(toolCall.args));
+  const result = await Tool.executeTool(tool, context, toolCall.args, {
+    toolCallId: toolCall.id
+  });
 
   return {
     id: toolCall.id,
@@ -113,8 +117,31 @@ type JsonValue =
  * the serializer hand the result straight back.
  */
 function hasToJson<T>(value: T): value is T & { toJSON: () => JsonValue } {
-  return value !== null && typeof value === "object" && "toJSON" in value;
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    "toJSON" in value &&
+    typeof value.toJSON === "function"
+  );
 }
+
+/** Whether a chunk carries visible text suitable for `onChunk`. */
+function isVisibleTextChunk(
+  chunk: Chunk
+): chunk is Chunk & { content: string } {
+  return (
+    !chunk.thinking &&
+    (chunk.content_type === undefined || chunk.content_type === "text") &&
+    typeof chunk.content === "string"
+  );
+}
+
+const INTERRUPTED_TOOL_RESULT =
+  "[interrupted] This turn ended before the result of this tool call " +
+  "was recorded. The call may already have run and taken effect — its " +
+  "outcome is unknown. Check the current state before running it again.";
+
+const MAX_ABORT_DRAIN_ITEMS = 64;
 
 export function defaultSerializer<T>(_key: string, value: T): T | JsonValue {
   return hasToJson(value) ? value.toJSON() : value;
@@ -227,40 +254,77 @@ export async function processChat(opts: {
   // messages, so we collect the finalized assistant/tool messages it emits
   // into `messages`
   // — keeping the memory prefix out of the returned, persisted history.
-  for await (const item of provider.generateLoop({
-    messages: messages,
-    model,
-    tools: providerTools,
-    threadId,
-    providerSession,
-    executeTool: tools.length > 0 ? executeTool : undefined,
-    maxIterations,
-    turnBudget,
-    resolveMedia: mediaResolverFor(context),
-    signal
-  })) {
-    if (signal?.aborted) break;
-    if (isProviderSessionUpdate(item)) {
-      callbacks?.onProviderSession?.(item.session);
-      continue;
+  // Tool calls announced by an assistant message that have not yet received a
+  // matching tool result message. If the turn aborts or fails mid-round, we
+  // drain any in-flight tool results that are already arriving and write a
+  // synthetic interrupted result in `finally` for whatever remains so the
+  // transcript never carries a dangling `toolCalls` entry.
+  const openToolCalls = new Set<string>();
+  let drainedItems = 0;
+
+  try {
+    for await (const item of provider.generateLoop({
+      messages: messages,
+      model,
+      tools: providerTools,
+      threadId,
+      providerSession,
+      executeTool: tools.length > 0 ? executeTool : undefined,
+      maxIterations,
+      turnBudget,
+      resolveMedia: mediaResolverFor(context),
+      signal
+    })) {
+      if (signal?.aborted) {
+        if (
+          isProviderMessageEvent(item) &&
+          item.message.role === "tool" &&
+          item.message.toolCallId &&
+          openToolCalls.has(item.message.toolCallId)
+        ) {
+          messages.push(item.message);
+          openToolCalls.delete(item.message.toolCallId);
+        } else if (isProviderMessageEvent(item)) {
+          break;
+        }
+        if (openToolCalls.size === 0 || isProviderStop(item)) break;
+        if (++drainedItems > MAX_ABORT_DRAIN_ITEMS) break;
+        continue;
+      }
+      if (isProviderSessionUpdate(item)) {
+        callbacks?.onProviderSession?.(item.session);
+        continue;
+      }
+      if (isProviderMessageEvent(item)) {
+        const m = item.message;
+        // Drop a contentless, tool-less assistant turn (e.g. thinking-only).
+        if (m.role === "assistant" && !m.content && !m.toolCalls?.length) continue;
+        if (m.role === "assistant" && m.toolCalls?.length) {
+          for (const tc of m.toolCalls) {
+            if (tc.id) openToolCalls.add(tc.id);
+          }
+        } else if (m.role === "tool" && m.toolCallId) {
+          openToolCalls.delete(m.toolCallId);
+        }
+        messages.push(m);
+        continue;
+      }
+      if (isToolCall(item)) {
+        callbacks?.onToolCall?.(item);
+        continue;
+      }
+      if (isChunk(item) && isVisibleTextChunk(item)) {
+        callbacks?.onChunk?.(item.content);
+      }
     }
-    if (isProviderMessageEvent(item)) {
-      const m = item.message;
-      // Drop a contentless, tool-less assistant turn (e.g. thinking-only).
-      if (m.role === "assistant" && !m.content && !m.toolCalls?.length) continue;
-      messages.push(m);
-      continue;
-    }
-    if (isToolCall(item)) {
-      callbacks?.onToolCall?.(item);
-      continue;
-    }
-    if (isChunk(item)) {
-      if (item.thinking) continue;
-      // `isChunk` already excludes raw audio samples; the check narrows
-      // `content` to the string `onChunk` takes.
-      if (item.content instanceof Float32Array) continue;
-      callbacks?.onChunk?.(item.content);
+  } finally {
+    for (const toolCallId of openToolCalls) {
+      messages.push({
+        role: "tool",
+        toolCallId,
+        content: INTERRUPTED_TOOL_RESULT,
+        isError: true
+      });
     }
   }
 
