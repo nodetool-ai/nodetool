@@ -382,6 +382,24 @@
                 },
                 {
                   "package_name": "nodetool",
+                  "env_var": "DREAMINA_CLI_PATH",
+                  "group": "Dreamina",
+                  "description": "Path to the official Dreamina CLI (dreamina-canvas) the Dreamina provider runs. Leave empty to find it on PATH or in ~/.local/bin and ~/bin.",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": false
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "DREAMINA_CREDIT_LIMIT",
+                  "group": "Dreamina",
+                  "description": "Most Dreamina credits one generation may cost. A generation above the limit stops before anything is spent, and the error names its price. Leave empty for 500.",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": false
+                },
+                {
+                  "package_name": "nodetool",
                   "env_var": "WHISPER_CPP_MODELS_DIR",
                   "group": "WhisperCpp",
                   "description": "Additional directory containing local ggml whisper.cpp and VAD model files. The Hugging Face hub cache is always scanned.",
@@ -929,6 +947,15 @@
                   "env_var": "ATLARA_API_KEY",
                   "group": "Atlara",
                   "description": "Atlara API key for open models plus Claude, GPT and Gemini through a local-first, OpenAI-compatible API. Get yours at https://cloud.atlara.ai",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "BF16_API_KEY",
+                  "group": "bf16.ai",
+                  "description": "bf16.ai API key for uncensored open-weight chat models and smart routing through an OpenAI-compatible API. Get yours at https://bf16.ai/dashboard/keys",
                   "enum": null,
                   "value": null,
                   "is_secret": true
@@ -2068,6 +2095,24 @@
                 },
                 {
                   "package_name": "nodetool",
+                  "env_var": "DREAMINA_CLI_PATH",
+                  "group": "Dreamina",
+                  "description": "Path to the official Dreamina CLI (dreamina-canvas) the Dreamina provider runs. Leave empty to find it on PATH or in ~/.local/bin and ~/bin.",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": false
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "DREAMINA_CREDIT_LIMIT",
+                  "group": "Dreamina",
+                  "description": "Most Dreamina credits one generation may cost. A generation above the limit stops before anything is spent, and the error names its price. Leave empty for 500.",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": false
+                },
+                {
+                  "package_name": "nodetool",
                   "env_var": "WHISPER_CPP_MODELS_DIR",
                   "group": "WhisperCpp",
                   "description": "Additional directory containing local ggml whisper.cpp and VAD model files. The Hugging Face hub cache is always scanned.",
@@ -2615,6 +2660,15 @@
                   "env_var": "ATLARA_API_KEY",
                   "group": "Atlara",
                   "description": "Atlara API key for open models plus Claude, GPT and Gemini through a local-first, OpenAI-compatible API. Get yours at https://cloud.atlara.ai",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "BF16_API_KEY",
+                  "group": "bf16.ai",
+                  "description": "bf16.ai API key for uncensored open-weight chat models and smart routing through an OpenAI-compatible API. Get yours at https://bf16.ai/dashboard/keys",
                   "enum": null,
                   "value": null,
                   "is_secret": true
@@ -3836,6 +3890,24 @@
                 },
                 {
                   "package_name": "nodetool",
+                  "env_var": "DREAMINA_CLI_PATH",
+                  "group": "Dreamina",
+                  "description": "Path to the official Dreamina CLI (dreamina-canvas) the Dreamina provider runs. Leave empty to find it on PATH or in ~/.local/bin and ~/bin.",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": false
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "DREAMINA_CREDIT_LIMIT",
+                  "group": "Dreamina",
+                  "description": "Most Dreamina credits one generation may cost. A generation above the limit stops before anything is spent, and the error names its price. Leave empty for 500.",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": false
+                },
+                {
+                  "package_name": "nodetool",
                   "env_var": "WHISPER_CPP_MODELS_DIR",
                   "group": "WhisperCpp",
                   "description": "Additional directory containing local ggml whisper.cpp and VAD model files. The Hugging Face hub cache is always scanned.",
@@ -4383,6 +4455,15 @@
                   "env_var": "ATLARA_API_KEY",
                   "group": "Atlara",
                   "description": "Atlara API key for open models plus Claude, GPT and Gemini through a local-first, OpenAI-compatible API. Get yours at https://cloud.atlara.ai",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "BF16_API_KEY",
+                  "group": "bf16.ai",
+                  "description": "bf16.ai API key for uncensored open-weight chat models and smart routing through an OpenAI-compatible API. Get yours at https://bf16.ai/dashboard/keys",
                   "enum": null,
                   "value": null,
                   "is_secret": true

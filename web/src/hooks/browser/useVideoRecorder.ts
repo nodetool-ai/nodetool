@@ -64,6 +64,9 @@ export function useVideoRecorder({
       return;
     }
     console.info("Fetching video/audio devices");
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
     const abortCtrl = new AbortController();
     abortControllerRef.current = abortCtrl;
 
@@ -79,6 +82,9 @@ export function useVideoRecorder({
         return navigator.mediaDevices.enumerateDevices();
       })
       .then((devices) => {
+        if (abortCtrl.signal.aborted) {
+          return;
+        }
         if (!devices) {
           setError("No devices found");
           return;
@@ -304,6 +310,8 @@ export function useVideoRecorder({
 
     return () => {
       if (mediaRecorderRef.current) {
+        mediaRecorderRef.current.onstop = null;
+        mediaRecorderRef.current.ondataavailable = null;
         if (mediaRecorderRef.current.state === "recording") {
           mediaRecorderRef.current.stop();
         }
@@ -320,8 +328,13 @@ export function useVideoRecorder({
     useState<boolean>(false);
 
   const toggleDeviceListVisibility = useCallback(() => {
-    setIsDeviceListVisible((prevState) => !prevState);
-    fetchDevices();
+    setIsDeviceListVisible((prevState) => {
+      const next = !prevState;
+      if (next) {
+        fetchDevices();
+      }
+      return next;
+    });
   }, [fetchDevices]);
 
   const handleVideoDeviceChange = useCallback((deviceId: string) => {

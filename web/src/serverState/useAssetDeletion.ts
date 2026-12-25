@@ -58,7 +58,7 @@ export const useAssetDeletion = () => {
         type: "error",
         alert: true,
         content: "Error deleting assets.",
-        dismissable: false
+        dismissable: true
       });
     }
   });

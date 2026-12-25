@@ -17,7 +17,13 @@
 import React, { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
-import { FlexColumn, GAP, SelectField, Text } from "../../ui_primitives";
+import {
+  AlertBanner,
+  FlexColumn,
+  GAP,
+  SelectField,
+  Text
+} from "../../ui_primitives";
 import LanguageModelSelect from "../../properties/LanguageModelSelect";
 import { useInStudio } from "../../../studio/StudioContext";
 import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
@@ -119,9 +125,9 @@ const ScreenplayModelField: React.FC<{
   return (
     <SetupFooterField label={t("pass3_10.storyboard.genre.modelLabel")}>
       {noModels ? (
-        <Text size="small" color="error" data-testid="no-screenplay-model">
+        <AlertBanner severity="warning" compact data-testid="no-screenplay-model">
           {t("pass3_10.storyboard.genre.noModels")}
-        </Text>
+        </AlertBanner>
       ) : (
         <LanguageModelSelect
           value={directorModel?.id ?? ""}

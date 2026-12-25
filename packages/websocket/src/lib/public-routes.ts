@@ -219,6 +219,24 @@ export function isPublicAtlasCloudWebhookRequest(
 }
 
 /**
+ * Guest sign-in (`routes/guest-access.ts`). The signed guest link is the
+ * credential, and a guest has no session before they join. Only these exact
+ * shapes are exempt.
+ */
+export function isPublicGuestRequest(
+  pathname: string,
+  method: string
+): boolean {
+  if (pathname === "/api/guest/session") {
+    return method === "POST" || method === "DELETE";
+  }
+  const prefix = "/api/guest/links/";
+  if (method !== "GET" || !pathname.startsWith(prefix)) return false;
+  const link = pathname.slice(prefix.length);
+  return link.length > 0 && !link.includes("/");
+}
+
+/**
  * Paths that skip session auth in the server's `onRequest` hook. Every entry
  * must carry no per-caller private state, or authenticate on its own (webhook
  * secret, OAuth PKCE state, KIE callback token, fal and AtlasCloud Ed25519
@@ -246,7 +264,8 @@ export function isPublicAuthExemptRoute(
     isPublicOAuthRequest(pathname) ||
     isPublicOidcAuthRequest(pathname, method) ||
     pathname === "/api/assets/packages" ||
-    pathname.startsWith("/api/assets/packages/") ||
+    (pathname.startsWith("/api/assets/packages/") &&
+      !pathname.startsWith("/api/assets/packages/timeline/fonts/google/")) ||
     pathname === "/api/nodes/metadata" ||
     pathname.startsWith("/api/kie/webhook") ||
     pathname.startsWith("/api/webhooks/") ||
@@ -261,6 +280,7 @@ export function isPublicAuthExemptRoute(
     isPublicSharedWorkflowRequest(pathname, method) ||
     isPublicSharedStoryboardRequest(pathname, method) ||
     isPublicGamePlayRequest(pathname, method) ||
+    isPublicGuestRequest(pathname, method) ||
     isPublicFalWebhookRequest(pathname, method) ||
     isPublicAtlasCloudWebhookRequest(pathname, method) ||
     isPublicMcpOauthAsRequest(pathname)

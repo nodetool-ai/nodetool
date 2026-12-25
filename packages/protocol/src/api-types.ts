@@ -826,6 +826,7 @@ export interface UiDocumentRef {
    * `jsscript`, `workflows.id` for `workflow`, `applications.id` for
    * `app`, `assets.id` for `svg`, `audio`, `document` and `entity`, and the app run id (the app
    * instance, else the application) for `app_run`, a chat app being run.
+   * A `canvas` id names a creative canvas board, which lives in the browser.
    */
   id: string;
   title?: string | null;
@@ -845,7 +846,8 @@ export type UiSurfaceType =
   | "document"
   | "entity"
   | "chat"
-  | "app_run";
+  | "app_run"
+  | "canvas";
 
 /**
  * Chat surface that sent a turn. Distinct from {@link UiContext.focused}: the
@@ -868,7 +870,8 @@ export type ChatSource =
   | "audio_assistant"
   | "document_assistant"
   | "entity_assistant"
-  | "app_run";
+  | "app_run"
+  | "canvas_assistant";
 
 export interface UiRunReference {
   run_id: string;
@@ -889,6 +892,8 @@ export interface UiContext {
     line_ids?: string[] | null;
     component_ids?: string[] | null;
     entity_ids?: string[] | null;
+    /** Items selected on a creative canvas. */
+    item_ids?: string[] | null;
     behavior_index?: number | null;
     /** The text selected in a Markdown document. */
     text?: string | null;
@@ -1244,8 +1249,9 @@ export const PROVIDER_IDS = {
   // GitHub Copilot via the `copilot` CLI's Agent Client Protocol server (no API
   // key — uses the machine's signed-in Copilot account, spawning the CLI).
   COPILOT: "copilot",
-  // Dreamina (CapCut) driven through the NodeTool Chrome extension in the
-  // user's own logged-in Chrome tab (no API key, local installs only).
+  // Dreamina (CapCut) via the official `dreamina-canvas` CLI for image, video
+  // and Seed Audio, and a logged-in Chrome tab for video recreate and music
+  // (no API key, local installs only).
   DREAMINA: "dreamina",
   // ChatGPT driven through the NodeTool Chrome extension in the user's own
   // logged-in chatgpt.com tab (no API key, local installs only).
@@ -1283,6 +1289,7 @@ export const PROVIDER_IDS = {
   UBERLLM: "uberllm",
   MORSE: "morse",
   ATLARA: "atlara",
+  BF16: "bf16",
   TOGETHER: "together",
   ALIBABA: "alibaba",
   // ByteDance BytePlus ModelArk: Seed chat, Seedream images, Seedance video.
@@ -1376,7 +1383,7 @@ export const CODEX_DEFAULT_ORIGINATOR = "codex_cli_rs";
  * "model not supported" on `/responses`. Must be ≥ the served models'
  * `minimal_client_version`. Override via `CODEX_CLIENT_VERSION`.
  */
-export const CODEX_CLIENT_VERSION = "0.162.1";
+export const CODEX_CLIENT_VERSION = "0.179.0";
 /** Loopback port/path the Codex client's redirect URI is registered against. */
 export const CODEX_CALLBACK_PORT = 1455;
 export const CODEX_CALLBACK_PATH = "/auth/callback";

@@ -147,7 +147,7 @@ const BugReportDialog = ({ context, onClose }: BugReportDialogProps) => {
   const [expected, setExpected] = useState("");
   const [excluded, setExcluded] = useState<Record<string, boolean>>({});
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
-  const [attachments, setAttachments] = useState<File[]>([]);
+  const [attachments, setAttachments] = useState<Array<{ id: string; file: File }>>([]);
   const [busy, setBusy] = useState(false);
   /** Set once the zip is on disk. Its presence is what switches to step 2. */
   const [saved, setSaved] = useState<{
@@ -268,14 +268,16 @@ const BugReportDialog = ({ context, onClose }: BugReportDialogProps) => {
       }
       setAttachments((prev) => [
         ...prev,
-        ...picked.filter((file) => file.size <= MAX_ATTACHMENT_BYTES)
+        ...picked
+          .filter((file) => file.size <= MAX_ATTACHMENT_BYTES)
+          .map((file) => ({ id: crypto.randomUUID(), file }))
       ]);
     },
     [addNotification, locale, t]
   );
 
-  const removeAttachment = useCallback((name: string) => {
-    setAttachments((prev) => prev.filter((file) => file.name !== name));
+  const removeAttachment = useCallback((id: string) => {
+    setAttachments((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
   const handleSaveBundle = useCallback(async () => {
@@ -283,11 +285,23 @@ const BugReportDialog = ({ context, onClose }: BugReportDialogProps) => {
     try {
       const included = allSections.filter(isIncluded);
       const fields = { description, steps, expected };
+      const usedAttachmentNames = new Map<string, number>();
+      const attachmentPaths = attachments.map(({ file }) => {
+        const count = usedAttachmentNames.get(file.name) ?? 0;
+        usedAttachmentNames.set(file.name, count + 1);
+        if (count === 0) {
+          return `attachments/${file.name}`;
+        }
+        const dot = file.name.lastIndexOf(".");
+        const stem = dot > 0 ? file.name.slice(0, dot) : file.name;
+        const ext = dot > 0 ? file.name.slice(dot) : "";
+        return `attachments/${stem}_${count + 1}${ext}`;
+      });
       const bundleFileNames = [
         "report.md",
         "system.txt",
         ...included.map((section) => section.fileName),
-        ...attachments.map((file) => `attachments/${file.name}`)
+        ...attachmentPaths
       ];
 
       const readme = buildBundleReadme({
@@ -305,10 +319,10 @@ const BugReportDialog = ({ context, onClose }: BugReportDialogProps) => {
         }))
       ];
 
-      for (const file of attachments) {
+      for (let i = 0; i < attachments.length; i++) {
         files.push({
-          name: `attachments/${file.name}`,
-          content: new Uint8Array(await file.arrayBuffer())
+          name: attachmentPaths[i],
+          content: new Uint8Array(await attachments[i].file.arrayBuffer())
         });
       }
 
@@ -623,8 +637,8 @@ const BugReportDialog = ({ context, onClose }: BugReportDialogProps) => {
             onFileSelect={handleAttach}
             sx={{ alignSelf: "flex-start" }}
           />
-          {attachments.map((file) => (
-            <FlexRow key={file.name} align="center" gap={SPACING.sm}>
+          {attachments.map(({ id, file }) => (
+            <FlexRow key={id} align="center" gap={SPACING.sm}>
               <Caption>
                 {file.name} ({formatBytes(file.size, locale)})
               </Caption>
@@ -634,7 +648,7 @@ const BugReportDialog = ({ context, onClose }: BugReportDialogProps) => {
                   "screens4_9.support.bugReport.removeAttachmentLabel",
                   { fileName: file.name }
                 )}
-                onClick={() => removeAttachment(file.name)}
+                onClick={() => removeAttachment(id)}
               >
                 {t("screens4_9.support.bugReport.removeAttachment")}
               </EditorButton>

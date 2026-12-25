@@ -331,20 +331,6 @@ export const isMorePanelView = (view: LeftPanelView | ""): boolean =>
     group.categories.some((category) => category.id === view)
   );
 
-const DOCUMENT_PANEL_VIEWS: ReadonlySet<LeftPanelView> = new Set([
-  "documents",
-  "workflows",
-  "apps",
-  "sketches",
-  "scripts",
-  "storyboards",
-  "timelines",
-  "jsscripts"
-]);
-
-export const isDocumentPanelView = (view: LeftPanelView | ""): boolean =>
-  view !== "" && DOCUMENT_PANEL_VIEWS.has(view);
-
 /**
  * Node sub-tabs shown inside the Nodes view. Each entry filters
  * MetadataStore down to one family of nodes.

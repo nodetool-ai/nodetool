@@ -56,6 +56,9 @@ function readGoTrueErrorMessage(
   return `Supabase auth request failed with status ${status}`;
 }
 
+/** Timeout for outbound GoTrue verification requests. */
+const FETCH_TIMEOUT_MS = 10_000;
+
 /**
  * fetch-backed GoTrue client covering exactly the surface we use:
  * `GET {supabaseUrl}/auth/v1/user` with the token as Bearer auth.
@@ -74,7 +77,8 @@ function createGoTrueClient(
           headers: {
             apikey: supabaseKey,
             Authorization: `Bearer ${token}`
-          }
+          },
+          signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
         });
 
         // The body is untrusted network JSON. Decode it to the wire shape

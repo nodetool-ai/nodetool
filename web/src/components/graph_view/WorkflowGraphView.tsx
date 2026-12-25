@@ -142,6 +142,10 @@ function GraphInner() {
   );
 
   useEffect(() => {
+    let cancelled = false;
+    setError(null);
+    setReady(false);
+
     (async () => {
       try {
         let workflow: WorkflowView;
@@ -154,7 +158,13 @@ function GraphInner() {
         } else if (workflowId && workflowId !== "json") {
           workflow = await fetchWorkflowById(workflowId);
         } else {
-          setError(t("screen_editor.missingWorkflowData"));
+          if (!cancelled) {
+            setError(t("screen_editor.missingWorkflowData"));
+          }
+          return;
+        }
+
+        if (cancelled) {
           return;
         }
 
@@ -168,12 +178,21 @@ function GraphInner() {
         );
 
         const layoutedNodes = await autoLayout(graphEdges, graphNodes);
+        if (cancelled) {
+          return;
+        }
         setNodes(layoutedNodes);
         setEdges(graphEdges);
       } catch (err) {
-        setError(String(err));
+        if (!cancelled) {
+          setError(String(err));
+        }
       }
     })();
+
+    return () => {
+      cancelled = true;
+    };
   }, [workflowId, searchParams, t]);
 
   // Fit view once nodes are initialized

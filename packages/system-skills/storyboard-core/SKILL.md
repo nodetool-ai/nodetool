@@ -37,6 +37,7 @@ skill for the spine.
 
 | The structure question | Skill |
 |---|---|
+| What the conflict is, how the hook opens, where a person or product changes, for any film type | `/film-story-structure` |
 | Ad beats: hook, escalation, timecodes, VO discipline | `/commercial-beat-sheet` |
 | A product page URL in, a finished cut and its cost out | `/launch-commercial` |
 | A 30–120s explanation with a claim per beat | `/explainer-storyboard` |
@@ -51,7 +52,7 @@ points here for them.
 
 | | Headless | Browser |
 |---|---|---|
-| Names | `create_storyboard`, `get_storyboard`, `edit_storyboard`, `direct_storyboard`, `render_storyboard_stills`, `render_storyboard_clips`, `revise_storyboard_clip`, `assemble_storyboard_timeline`, and the rest of **Tool contract** | `ui_storyboard_*`: a browser twin for most headless ops, plus `set_screenplay` (table in **Tool contract**) |
+| Names | `create_storyboard`, `get_storyboard`, `edit_storyboard`, `direct_storyboard`, `render_storyboard_stills`, `render_storyboard_clips`, `render_storyboard_scene_clips`, `revise_storyboard_clip`, `assemble_storyboard_timeline`, and the rest of **Tool contract** | `ui_storyboard_*`: a browser twin for most headless ops, plus `set_screenplay` (table in **Tool contract**) |
 | Needs | nothing open | the board open as a tab, listed in the `ui_context` system block |
 | Shot target | id, 0-based index, or **slug** | id, 0-based index, or `"selected"` — **no slug** |
 | Permission gate | yes | yes for the tools that spend money (generate and revise); the rest run without asking |
@@ -112,8 +113,15 @@ Follow this order: **idea → beat sheet → references → storyboard → still
    selected. `edit_storyboard` → `{op: "select_version", target, kind: "keyframe"|"clip",
    version}` selects another (0-based, oldest first). Pause if the user reserved
    the pick for themselves in the takes gallery.
-7. **Clips.** `render_storyboard_clips {storyboard_id}` within the requested
-   generation scope and budget. Reuse prior authorization instead of asking again.
+7. **Clips.** `render_storyboard_scene_clips {storyboard_id}` within the requested
+   generation scope and budget. It renders neighboring shots of a scene as one
+   video, which looks better than one clip per still. Then call
+   `render_storyboard_clips` for the `single_shot_ids` it returns. Reuse prior
+   authorization instead of asking again.
+   To repair a rendered scene clip, call it again with one of its shots in
+   `targets` and a `direction` that states what must be seen. This renders a
+   new take. Read the user's notes in `take_notes` on the shot first. The take
+   waits in `clip_versions` until the user picks it.
 8. **Revise one shot:** `revise_storyboard_clip {target, instruction}`. Needs an
    existing clip; it is video-to-video and touches no other shot.
 9. **Cut.** `assemble_storyboard_timeline`, then `validate_timeline`. Re-running
@@ -302,6 +310,7 @@ Work with no editor open. Shot `target` = shot id, 0-based index as a string, or
 | `edit_storyboard` | `storyboard_id`, `ops[]` — see below, `expected_revision?` (refused if the board changed since that revision) |
 | `direct_storyboard` | `storyboard_id`, `redirect?`, `shot_count?` (default 6), `provider?`, `model?` — the Director writes scenes and shots from the board's brief, genre and style; set the brief with `set_setup` first. Renders nothing |
 | `render_storyboard_stills` | `storyboard_id`, `targets?`, `provider?`, `model?`, `style?`, `stale_only?`, `concurrency?` |
+| `render_storyboard_scene_clips` | `storyboard_id`, `targets?`, `direction?` (a new take of one rendered clip), `provider?`, `model?`, `resolution?`, `max_seconds?`, `dry_run?`, `concurrency?` |
 | `render_storyboard_clips` | `storyboard_id`, `targets?`, `provider?`, `model?`, `resolution?`, `mode?` (`keyframe`\|`direct`\|`reference`), `stale_only?`, `concurrency?` |
 | `revise_storyboard_clip` | `storyboard_id`, `target`, `instruction`, `provider?`, `model?` |
 | `assemble_storyboard_timeline` | `storyboard_id`, `name?`, `fps?` (default 30) |
@@ -712,7 +721,7 @@ Do not build a node graph unless I ask for a reusable template.
 
 SURFACES
 Headless: create_storyboard, get_storyboard, edit_storyboard,
-render_storyboard_stills, render_storyboard_clips, revise_storyboard_clip,
+render_storyboard_stills, render_storyboard_scene_clips, render_storyboard_clips, revise_storyboard_clip,
 assemble_storyboard_timeline, extract_script_from_storyboard.
 Browser (only for a board open as a tab): ui_storyboard_get_state,
 ui_storyboard_set_screenplay, ui_storyboard_generate_keyframe,
@@ -738,7 +747,8 @@ LOOP
 6. render_storyboard_stills. I pick takes in the board's takes gallery, or
    tell you which one; you apply it with edit_storyboard select_version.
    Wait for "clips".
-7. render_storyboard_clips. revise_storyboard_clip touches one shot only.
+7. render_storyboard_scene_clips, then render_storyboard_clips for its
+   single_shot_ids. revise_storyboard_clip touches one shot only.
 8. On "cut": assemble_storyboard_timeline, then validate_timeline.
 
 WRITING THE SHOTS

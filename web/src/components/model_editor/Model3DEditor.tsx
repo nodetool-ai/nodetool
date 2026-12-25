@@ -1745,7 +1745,7 @@ const Model3DEditor = ({
         onClose={() => setExportOpen(false)}
         hasSelection={!!selectedObject}
         exporting={isExporting}
-        onExport={(format, onlySelection) => void handleExport(format, onlySelection)}
+        onExport={handleExport}
       />
       <Toolbar className="editor-toolbar" sx={{ flexWrap: "wrap" }}>
         {!documentBar && (

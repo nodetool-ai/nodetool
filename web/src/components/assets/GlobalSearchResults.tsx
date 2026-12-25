@@ -22,7 +22,8 @@ import { useAssetSelection } from "../../hooks/assets/useAssetSelection";
 import useContextMenuStore from "../../stores/ContextMenuStore";
 import { formatFileSize } from "../../utils/formatUtils";
 import { secondsToHMS } from "../../utils/formatDateAndTime";
-import { IconForType } from "../../config/IconForType";
+import AssetArt from "./art/AssetArt";
+import { assetArtKind } from "./art/assetArtKind";
 import { getAssetCategory } from "./assetGridUtils";
 import { useAssetGridStore } from "../../stores/AssetGridStore";
 import {
@@ -100,19 +101,6 @@ const styles = (theme: Theme) =>
       },
       "&:active": {
         cursor: "grabbing"
-      }
-    },
-    ".result-item-icon": {
-      marginRight: getSpacingPx(SPACING.lg),
-      width: "32px",
-      height: "32px",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      flexShrink: 0,
-      "& .icon-container": {
-        transform: "scale(0.85)",
-        opacity: 0.8
       }
     },
     ".result-item-thumbnail": {
@@ -640,16 +628,8 @@ const GlobalSearchResults: React.FC<GlobalSearchResultsProps> = ({
                     )}
                   />
                 ) : (
-                  <div className="global-search-result-icon result-item-icon">
-                    <IconForType
-                      iconName={assetType}
-                      showTooltip={false}
-                      containerStyle={{
-                        width: "32px",
-                        height: "32px",
-                        transform: "scale(0.85)"
-                      }}
-                    />
+                  <div className="global-search-result-icon result-item-thumbnail">
+                    <AssetArt asset={asset} kind={assetArtKind(asset)} />
                   </div>
                 )}
 

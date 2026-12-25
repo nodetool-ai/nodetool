@@ -123,6 +123,9 @@ Everything here fetches a URL somebody else chose, through the protected fetch.
 | OpenAI media input | `packages/llm-nodes/src/nodes/openai.ts` | workflow |
 | Together image and endpoint result downloads | `packages/runtime/src/providers/together-provider.ts` | provider response |
 | UberLLM generated image downloads | `packages/runtime/src/providers/uberllm-provider.ts` | provider response |
+| OpenAI provider image URI fetch | `packages/runtime/src/providers/openai-provider.ts` | workflow |
+| Ollama provider image URI fetch | `packages/runtime/src/providers/ollama-provider.ts` | workflow |
+| Local headless Chrome screenshot capture | `packages/agents/src/capabilities/local-browser.ts` | model |
 | Together asset resolution | `packages/together-nodes/src/together-base.ts` | workflow |
 | AtlasCloud media pass-through | `packages/atlascloud-nodes/src/atlascloud-factory.ts` | workflow |
 | AtlasCloud prediction downloads | `packages/runtime/src/providers/atlascloud-transport.ts` | provider response |
@@ -193,10 +196,12 @@ no request. The guest bridge is `packages/agents/src/js-sandbox.ts`.
 ## Exemptions
 
 **Dreamina browser requests.**
-`packages/runtime/src/providers/dreamina-provider.ts` runs API and upload
-requests inside the user's logged-in Dreamina browser tab. Cookies stay in
-that tab. Server-side result downloads use `fetchExternalMedia`, which checks
-each redirect hop and sends no Dreamina credentials.
+`packages/runtime/src/providers/dreamina-web.ts` runs API and upload requests
+for video recreate and music inside the user's logged-in Dreamina browser tab
+(image, video, and Seed Audio use the local `dreamina-canvas` CLI instead).
+Cookies stay in that tab. Server-side result downloads use
+`fetchExternalMedia`, which checks each redirect hop and sends no Dreamina
+credentials.
 
 **ChatGPT browser requests.**
 `packages/runtime/src/providers/chatgpt-provider.ts` runs every chatgpt.com

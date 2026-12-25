@@ -476,7 +476,7 @@ export async function reserveInvocation(
         if (
           existing.user_id !== userId ||
           existing.instance_id !== input.appRunFields.instance_id ||
-          existing.operation_id !== input.operationId
+          existing.operation_id !== (input.operationId ?? "")
         ) {
           throw new Error("Invocation id already in use");
         }

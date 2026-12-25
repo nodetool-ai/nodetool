@@ -110,6 +110,7 @@ const CREDENTIAL_RULES: readonly Rule[] = [
   ],
   [/\b(Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=-]{8,}/gi, "$1 [REDACTED]"],
   // Provider credentials by shape.
+  [/\bnt[karv]_[0-9a-f]+_[A-Za-z0-9_-]{16,}/g, "[REDACTED:api-key]"],
   [/\bsk-[A-Za-z0-9_-]{16,}/g, "[REDACTED:api-key]"],
   [/\bsk_(?:live|test)_[A-Za-z0-9]{16,}/g, "[REDACTED:api-key]"],
   [/\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}/g, "[REDACTED:api-key]"],

@@ -21,6 +21,7 @@ import type {
   ClipVersion,
   ImageRef,
   KeyframeVersion,
+  ClipTakeOrigin,
   OneTakeStep,
   RenderInputs,
   Shot,
@@ -35,7 +36,11 @@ import {
   mediaEditTakeMetadata,
   withResolvedMediaEditReferences
 } from "@nodetool-ai/timeline";
-import { currentRenderInputs, stampRenderInputs } from "@nodetool-ai/protocol";
+import {
+  clipCoveragePatches,
+  currentRenderInputs,
+  stampRenderInputs
+} from "@nodetool-ai/protocol";
 import {
   globalWebSocketManager,
   type WebSocketMessage
@@ -48,6 +53,7 @@ import { watchGeneration } from "../../lib/websocket/generationWatch";
 import { useNotificationStore } from "../NotificationStore";
 import { useStoryboardStore } from "./StoryboardStore";
 import { syncShotClipToTimeline } from "./timelineSync";
+import { reattachClipEditJobs } from "./ClipEditJobStore";
 import { isNumber } from "../../utils/typePredicates";
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -79,6 +85,8 @@ export interface ShotGenerationOperation {
   acceptedShotStatus?: ShotStatus;
   production?: CompiledProductionCandidate;
   oneTake?: OneTakeCompletion;
+  /** Set when this clip is a new take: it waits beside the picked one. */
+  take?: ClipTakeOrigin;
 }
 
 export interface ShotJobState {
@@ -112,6 +120,8 @@ export interface ShotJobState {
   production?: CompiledProductionCandidate;
   /** Set when this clip is a whole-board one-take render. */
   oneTake?: OneTakeCompletion;
+  /** Set when this clip is a new take: it waits beside the picked one. */
+  take?: ClipTakeOrigin;
 }
 
 /** Persistent request-level outcome shown by the batch receipt. */
@@ -147,6 +157,8 @@ export interface DirectShotJobContext {
   acceptedShotStatus?: ShotStatus;
   production?: CompiledProductionCandidate;
   oneTake?: OneTakeCompletion;
+  /** Set when this clip is a new take: it waits beside the picked one. */
+  take?: ClipTakeOrigin;
 }
 
 /**
@@ -167,6 +179,8 @@ export interface PendingShotJob {
   acceptedShotStatus?: ShotStatus;
   production?: CompiledProductionCandidate;
   oneTake?: OneTakeCompletion;
+  /** Set when this clip is a new take: it waits beside the picked one. */
+  take?: ClipTakeOrigin;
 }
 
 /** The wire shape of a `generate_media` reply. */
@@ -485,6 +499,9 @@ export const useStoryboardGenerationStore =
               if (job.oneTake) {
                 row.oneTake = job.oneTake;
               }
+              if (job.take) {
+                row.take = job.take;
+              }
               if (job.production) {
                 row.production = job.production;
                 nextProductionJobs[job.jobId] = row;
@@ -572,6 +589,9 @@ export const useStoryboardGenerationStore =
           if (operation?.oneTake) {
             jobState.oneTake = operation.oneTake;
           }
+          if (operation?.take) {
+            jobState.take = operation.take;
+          }
           const requestRecord: ShotRequestRecord = {
             ...jobState,
             batchId: batchId ?? production?.identity.batchId ?? jobId,
@@ -605,6 +625,9 @@ export const useStoryboardGenerationStore =
           }
           if (jobState.oneTake) {
             pending.oneTake = jobState.oneTake;
+          }
+          if (jobState.take) {
+            pending.take = jobState.take;
           }
           set((state) => {
             const nextShotJobs = {
@@ -758,7 +781,11 @@ export const useStoryboardGenerationStore =
                 );
             }
             notifyShotFailure(updated);
-          } else if (status === "failed" && !existing.mediaEdit) {
+          } else if (
+            status === "failed" &&
+            !existing.mediaEdit &&
+            !existing.take
+          ) {
             useStoryboardStore
               .getState()
               .setShotStatus(
@@ -768,7 +795,8 @@ export const useStoryboardGenerationStore =
                 updated.errorMessage
               );
             notifyShotFailure(updated);
-          } else if (status === "failed" && existing.mediaEdit) {
+          } else if (status === "failed") {
+            // A revision or a new take that fails leaves the shot as it was.
             const shot = useStoryboardStore
               .getState()
               .getBoard(existing.boardId)
@@ -960,7 +988,10 @@ export const useStoryboardGenerationStore =
         version: 2,
         storage: createJSONStorage(() => localStorage),
         migrate: (persistedState) => {
-          const state = (persistedState ?? {}) as Partial<StoryboardGenerationStoreState>;
+          // SAFETY: zustand types persisted state as unknown. It is read from
+          // localStorage, so every field is optional and defaulted below.
+          const state = (persistedState ??
+            {}) as Partial<StoryboardGenerationStoreState>;
           return {
             ...state,
             pendingJobs: state.pendingJobs ?? {},
@@ -1238,55 +1269,8 @@ export const coveringOneTakeJob = (
       job.oneTake?.steps.some((step) => step.shot_id === shotId) === true
   );
 
-/**
- * The shot patches that split a landed one-take or scene clip back onto the
- * board. The owning shot keeps the clip and drops any coverage of its own.
- * Every other shot in `steps` names the owner with its window and gives up
- * its selected clip, because a shot with a clip of its own never plays its
- * coverage. Its takes stay in `clip_versions`.
- *
- * A shot outside `steps` that was covered by one of the run's shots loses
- * that coverage: the owner's old clip was replaced, and any other shot in
- * the run no longer has a clip to cut from. Without this, rendering shots
- * 3-4 as a scene clip would leave shot 5 playing a window of a clip that no
- * longer contains it.
- */
-export const oneTakeCoveragePatches = (
-  shots: readonly Shot[],
-  ownerShotId: string,
-  steps: readonly OneTakeStep[]
-): Array<{ shotId: string; patch: Partial<Shot> }> => {
-  const runIds = new Set([ownerShotId, ...steps.map((step) => step.shot_id)]);
-  const patches: Array<{ shotId: string; patch: Partial<Shot> }> = [];
-  if (shots.find((shot) => shot.id === ownerShotId)?.covered_by) {
-    patches.push({ shotId: ownerShotId, patch: { covered_by: null } });
-  }
-  for (const step of steps) {
-    const shot = shots.find((candidate) => candidate.id === step.shot_id);
-    if (!shot || shot.id === ownerShotId) {
-      continue;
-    }
-    const patch: Partial<Shot> = {
-      covered_by: {
-        shot_id: ownerShotId,
-        start_seconds: step.start_seconds,
-        end_seconds: step.end_seconds
-      }
-    };
-    if (shot.clip) {
-      patch.clip = null;
-      patch.clip_versions = shot.clip_versions ?? [shot.clip];
-    }
-    patches.push({ shotId: shot.id, patch });
-  }
-  for (const shot of shots) {
-    const coveringId = shot.covered_by?.shot_id;
-    if (coveringId && !runIds.has(shot.id) && runIds.has(coveringId)) {
-      patches.push({ shotId: shot.id, patch: { covered_by: null } });
-    }
-  }
-  return patches;
-};
+/** The shot patches that split a landed one take or scene clip onto the board. */
+export const oneTakeCoveragePatches = clipCoveragePatches;
 
 const coverBoardWithOneTake = (
   boardId: string,
@@ -1323,6 +1307,7 @@ const settleShotAsset = (
       variationIndex: number;
       productionSnapshot: CompiledProductionCandidate["snapshot"];
     } = {
+      // SAFETY: a production candidate is a clip render, so ref is a VideoRef.
       ...(ref as VideoRef),
       candidateId: production.identity.candidateId,
       batchId: production.identity.batchId,
@@ -1334,12 +1319,27 @@ const settleShotAsset = (
     if (renderInputs) {
       candidate.render_inputs = renderInputs;
     }
-    const batchHasTake = storyboard
+    if (context.take) {
+      candidate.take = context.take;
+    }
+    const existingShot = storyboard
       .getBoard(context.boardId)
-      ?.shots.find((item) => item.id === context.shotId)
-      ?.clip_versions?.some(
+      ?.shots.find((item) => item.id === context.shotId);
+    const batchHasTake =
+      existingShot?.clip_versions?.some(
         (version) => "batchId" in version && version.batchId === candidate.batchId
       ) ?? false;
+    // A new render's first finished take becomes the shot's clip. Further
+    // variations from the same batch remain takes until the creator chooses,
+    // and a render requested as a new take always stays inactive until picked
+    // (T5), even when the existing clip disappeared while rendering.
+    const shouldSelect =
+      Boolean(candidate.asset_id) &&
+      !context.take &&
+      (!existingShot?.clip || !batchHasTake);
+    if (!shouldSelect) {
+      candidate.waits_for_pick = true;
+    }
     storyboard.appendShotClipVersion(
       context.boardId,
       context.shotId,
@@ -1349,12 +1349,7 @@ const settleShotAsset = (
       .getBoard(context.boardId)
       ?.shots.find((item) => item.id === context.shotId);
     if (!shot) return;
-    // A new render's first finished take becomes the shot's clip. Further
-    // variations from the same batch remain takes until the creator chooses.
-    if (
-      candidate.asset_id &&
-      (!shot.clip || !batchHasTake)
-    ) {
+    if (shouldSelect && candidate.asset_id) {
       storyboard.setShotClip(context.boardId, context.shotId, candidate);
       void syncShotClipToTimeline(
         context.boardId,
@@ -1373,12 +1368,18 @@ const settleShotAsset = (
           : Number.MAX_SAFE_INTEGER;
       return leftIndex - rightIndex;
     });
+    const hasSelectedClip = Boolean(shot.clip) || shouldSelect;
     storyboard.updateShot(context.boardId, context.shotId, {
       clip_versions: versions,
-      status: shot.clip || candidate.asset_id
-        ? "rendered"
-        : context.acceptedShotStatus ??
-          (shot.keyframe ? "keyframe_ready" : "planned")
+      status:
+        hasSelectedClip || shot.covered_by
+          ? "rendered"
+          : context.take
+            ? shot.keyframe
+              ? "keyframe_ready"
+              : "planned"
+            : context.acceptedShotStatus ??
+              (shot.keyframe ? "keyframe_ready" : "planned")
     });
     return;
   }
@@ -1391,7 +1392,8 @@ const settleShotAsset = (
       mediaEdit: mediaEditTakeMetadata(
         context.mediaEdit,
         requestId ?? context.mediaEdit.sourceContext.clipId
-      )
+      ),
+      waits_for_pick: true
     };
     const shot = storyboard
       .getBoard(context.boardId)
@@ -1414,6 +1416,8 @@ const settleShotAsset = (
     return;
   }
   if (context.kind === "keyframe") {
+    // SAFETY: a keyframe context is rendered by an image model, so ref is an
+    // ImageRef.
     const keyframe: KeyframeVersion = { ...(ref as ImageRef) };
     if (renderInputs) {
       keyframe.render_inputs = renderInputs;
@@ -1439,14 +1443,39 @@ const settleShotAsset = (
     }
     return;
   }
+  // SAFETY: every context left after the keyframe branch renders a clip, so
+  // ref is a VideoRef.
   const clip: ClipVersion = { ...(ref as VideoRef) };
   if (renderInputs) {
     clip.render_inputs = renderInputs;
+  }
+  if (context.oneTake) {
+    clip.covers = context.oneTake.steps;
+  }
+  if (context.take) {
+    clip.take = context.take;
+    clip.waits_for_pick = true;
   }
   storyboard.appendShotClipVersion(context.boardId, context.shotId, clip);
   const shot = storyboard
     .getBoard(context.boardId)
     ?.shots.find((item) => item.id === context.shotId);
+  if (context.take) {
+    // A new take waits as an inactive candidate until explicitly picked (T5),
+    // even if the shot's previous clip disappeared while rendering.
+    if (shot) {
+      storyboard.setShotStatus(
+        context.boardId,
+        context.shotId,
+        shot.clip || shot.covered_by
+          ? "rendered"
+          : shot.keyframe
+            ? "keyframe_ready"
+            : "planned"
+      );
+    }
+    return;
+  }
   if (shot) {
     // A new render becomes the shot's clip. Earlier clips stay as takes.
     if (clip.asset_id) {
@@ -1564,11 +1593,13 @@ const handleShotJobMessage = (
   }
 
   if (message.type === "rpc_response") {
+    // SAFETY: WebSocketMessage is an open union keyed by `type`. The
+    // rpc_response branch is the generate_media reply, whose shape is
+    // DirectGenRpcResponse.
     const response = message as DirectGenRpcResponse;
-    const assetIds = Array.isArray(response.result?.asset_ids)
-      ? (response.result!.asset_ids as unknown[]).filter(
-          (v): v is string => typeof v === "string"
-        )
+    const rawAssetIds = response.result?.asset_ids;
+    const assetIds = Array.isArray(rawAssetIds)
+      ? rawAssetIds.filter((v): v is string => typeof v === "string")
       : [];
     settleDirectShotJob(requestId, context, {
       assetIds,
@@ -1655,7 +1686,8 @@ export const reattachBoardJobs = async (boardId: string): Promise<void> => {
         mediaEdit: job.mediaEdit,
         acceptedShotStatus: job.acceptedShotStatus,
         production: job.production,
-        oneTake: job.oneTake
+        oneTake: job.oneTake,
+        take: job.take
       };
       if (outcome && isSettled(outcome.status)) {
         // The row settled while this client was away. Land it from the row:
@@ -1716,6 +1748,7 @@ export const useStoryboardGenerationSubscriptions = (
   useEffect(() => {
     if (boardId && boardLoaded) {
       void reattachBoardJobs(boardId);
+      void reattachClipEditJobs(boardId);
     }
   }, [boardId, boardLoaded]);
 };

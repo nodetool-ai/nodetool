@@ -1259,7 +1259,6 @@
       "deleteStop": "Stopp löschen"
     }
   },
-  "batch2_19": {},
   "batch2_2": {
     "layout": {
       "changeError": "Das gespeicherte Layout konnte nicht geändert werden.",
@@ -1801,7 +1800,6 @@
       "billingAndSecurity": "Die API-Nutzung wird direkt über deinen Anbieter abgerechnet. Schlüssel sind verschlüsselt und werden in den Einstellungen verwaltet."
     }
   },
-  "batch2_8": {},
   "batch2_9": {
     "versionHistory": {
       "title": "Versionen",
@@ -3236,7 +3234,8 @@
         "comfyWorkflow": {
           "note": "Führt einen festgelegten ComfyUI-Workflow in der Comfy Cloud aus, nur mit ComfyUI-Kernknoten. Ein 5-Sekunden-Take dauert etwa ein bis zwei Minuten. Kamera-Presets lenken den Prompt, sie sind keine geometrische Kamerasteuerung.",
           "open": "ComfyUI-Workflow öffnen"
-        }
+        },
+        "referencesHelp": "Wähle das Standbild der Einstellung oder Referenzbilder aus, um diesen Clip zu steuern. Ohne Auswahl wird der Clip allein aus dem Prompt generiert."
       },
       "takesGallery": {
         "clips": "Clips",
@@ -3270,10 +3269,6 @@
         "deleteTooltip": "Diese Einstellung löschen",
         "edit": "Bearbeiten",
         "editTooltip": "Felder, Takes und Skriptzeilen dieser Einstellung unter ihrer Karte öffnen",
-        "iterate": "Überarbeiten",
-        "iterateDescription": "Beschreibe die gewünschte Änderung. Der aktuelle Clip wird mit deiner Notiz erneut gerendert.",
-        "iterateDialogTitle": "Diesen Clip überarbeiten",
-        "iteratePlaceholder": "z. B. dunkler machen, Regen hinzufügen",
         "iterateTooltip": "Diesen Clip mit einer Notiz erneut rendern",
         "noDocumentLinks": "Noch nichts vorhanden",
         "openCutTooltip": "Den Schnitt mit dem ausgewählten Clip dieser Einstellung öffnen",
@@ -6562,7 +6557,6 @@
         "moreStarters_one": "{{count}} weitere",
         "moreStarters_other": "{{count}} weitere",
         "pickSkillOrDescribe": "Wähle einen Skill für den Einstieg oder beschreibe einfach, was du möchtest.",
-        "guidedFlowsRegion": "Mit einem geführten Ablauf starten",
         "newProject": "Neues Projekt",
         "newProjectHint": "In einem neuen Projekt starten, benannt nach deinem Prompt",
         "newProjectError": "Das Projekt konnte nicht erstellt werden: {{error}}",
@@ -6630,10 +6624,6 @@
             "title": "Foto mit Effekt versehen",
             "description": "Aus einem Bild einen kurzen Effektclip machen"
           }
-        },
-        "allTypes": {
-          "title": "Weitere Möglichkeiten zum Starten",
-          "description": "Fertige Beispiele, leere Dokumente, 3D, Spiele, Skripte, Vorlesen, Skills und Studios"
         },
         "recentProjects": {
           "heading": "Zuletzt bearbeitete Projekte",
@@ -6919,68 +6909,6 @@
     },
     "workflowFormModal": {
       "title": "Workflow-Einstellungen"
-    }
-  },
-  "pass3_38": {
-    "workflowList": {
-      "duplicateError": "Workflow konnte nicht dupliziert werden: {{error}}",
-      "renameError": "„{{name}}“ konnte nicht umbenannt werden.",
-      "searchPlaceholder": "Workflows durchsuchen",
-      "loading": "Workflows werden geladen",
-      "loadErrorTitle": "Workflows konnten nicht geladen werden",
-      "loadErrorDescription": "Versuche es später erneut.",
-      "retry": "Erneut versuchen",
-      "emptyFavoritesTitle": "Keine Lieblings-Workflows",
-      "emptyFavoritesDescription": "Klicke auf das Sternsymbol eines Workflows, um ihn zu deinen Favoriten hinzuzufügen.",
-      "noMatchesTitle": "Keine passenden Workflows",
-      "adjustSearchAndTags": "Passe deinen Suchbegriff oder die Tag-Filter an.",
-      "adjustSearch": "Versuch es mit einem anderen Suchbegriff.",
-      "adjustTags": "Entferne einige Tag-Filter.",
-      "noFilterMatches": "Keine Workflows entsprechen den aktuellen Filtern.",
-      "emptyTitle": "Noch keine Workflows",
-      "emptyDescription": "Erstelle deinen ersten Workflow mit der Schaltfläche + oben."
-    },
-    "workflowListItem": {
-      "selectWorkflow": "Workflow {{name}} auswählen",
-      "openWorkflow": "Workflow {{name}} öffnen",
-      "workflowName": "Workflow-Name",
-      "renameTooltip": "Zum Umbenennen doppelklicken",
-      "addFavorite": "Zu Favoriten hinzufügen",
-      "removeFavorite": "Aus Favoriten entfernen"
-    },
-    "workflowListView": {
-      "today": "Heute",
-      "yesterday": "Gestern",
-      "workflowsLabel": "Workflows"
-    }
-  },
-  "pass3_39": {
-    "workflowToolbar": {
-      "filterByTags": "Nach Tags filtern",
-      "deleteSelected_one": "{{count}} ausgewählten Workflow löschen",
-      "deleteSelected_other": "{{count}} ausgewählte Workflows löschen",
-      "showSelectionCheckboxes": "Auswahlkästchen anzeigen",
-      "hideSelectionCheckboxes": "Auswahlkästchen ausblenden",
-      "showAllWorkflows": "Alle Workflows anzeigen",
-      "showFavoritesOnly": "Nur Favoriten anzeigen",
-      "showGraphPreview": "Graphvorschau anzeigen",
-      "hideGraphPreview": "Graphvorschau ausblenden",
-      "sortBy": "Nach {{field}} sortieren",
-      "date": "Datum",
-      "name": "Name",
-      "sortByDate": "Nach Datum sortieren",
-      "sortByName": "Nach Name sortieren",
-      "clearTagFilters": "Alle Tag-Filter löschen"
-    },
-    "workflowTriggerIndicator": {
-      "disabledAfterFailures": "Auslöser nach {{count}} aufeinanderfolgenden Fehlern deaktiviert.",
-      "disabledExpired": "Auslöser deaktiviert, da seine Gültigkeit abgelaufen ist.",
-      "disabledRunLimit": "Auslöser deaktiviert, da er sein Ausführungslimit erreicht hat.",
-      "disabled": "Auslöser deaktiviert.",
-      "lastRunFailed": "Auslöser aktiviert, aber die letzte Ausführung ist fehlgeschlagen: {{error}}",
-      "armed": "Auslöser aktiviert",
-      "armedCount_one": "{{count}} Auslöser aktiviert",
-      "armedCount_other": "{{count}} Auslöser aktiviert"
     }
   },
   "pass3_4": {
@@ -8424,7 +8352,8 @@
         "deleteDescription": "„{{shot}}“ aus dem Storyboard entfernen. Generierte Standbilder und Clips bleiben in deiner Asset-Bibliothek.",
         "generateStill": "Standbild erzeugen",
         "generateStillTooltip": "Standbild erzeugen und Modell wählen",
-        "generateStillPricedTooltip": "Standbild erzeugen und Modell wählen · ca. {{cost}}"
+        "generateStillPricedTooltip": "Standbild erzeugen und Modell wählen · ca. {{cost}}",
+        "stopGeneration": "Generierung stoppen"
       }
     }
   },
@@ -8477,7 +8406,8 @@
         "editShot": "Einstellung bearbeiten",
         "play": "Abspielen",
         "uploadStill": "Standbild hochladen",
-        "openAsWorkflow": "Als Workflow öffnen"
+        "openAsWorkflow": "Als Workflow öffnen",
+        "stopGeneration": "Generierung stoppen"
       },
       "shotInsertPoint": {
         "insert": "Einstellung einfügen",
@@ -9410,6 +9340,7 @@
       "collectedItems": [
         "Welche Art von App das Ereignis gesendet hat (Cloud, Desktop oder lokal), dazu App-Version und Betriebssystemfamilie.",
         "Ob die App gestartet, ein Workflow erstellt oder ein Workflow ausgeführt wurde.",
+        "Die Sprache, die dein Browser oder Computer anfordert, etwa Deutsch, und der Kontinent deiner Zeitzone, etwa Europa. Nie dein Land, deine Stadt oder deine genaue Zeitzone.",
         "Bei einer Ausführung: lokal oder Cloud, die Knotenzahl als Bereich (z. B. 6–20), die Dauer als Bereich und bei Fehlern eine Kategorie wie Anbieter oder Zeitüberschreitung.",
         "Für eine erste Sitzung: dass die Einstiegsvorschläge angezeigt wurden, welcher gewählt wurde, die Art des ersten Ergebnisses (etwa Chat oder Storyboard) mit der Zeit bis dahin als Bereich und die Bildschirmklasse (Telefon, Tablet oder Desktop).",
         "Welche Arten von Tabs, Seiten und Bereichen in einer Sitzung geöffnet wurden, etwa eine Timeline, die Einstellungen oder der Inspektor, jeweils einmal pro Sitzung gezählt. Nie welches Dokument oder Projekt.",
@@ -9554,6 +9485,10 @@
         "ATLARA_API_KEY": {
           "button": "Atlara-API-Schlüssel abrufen",
           "tooltip": "Zur Atlara-API-Schlüsselseite"
+        },
+        "BF16_API_KEY": {
+          "button": "bf16.ai-API-Schlüssel abrufen",
+          "tooltip": "Zur bf16.ai-API-Schlüsselseite"
         },
         "HF_TOKEN": {
           "button": "Hugging-Face-Token abrufen",
@@ -10594,8 +10529,8 @@
       "generateStill": "Standbild erzeugen",
       "editStill": "Standbild bearbeiten",
       "closeEditStill": "Standbildeditor schließen",
-      "iterate": "Clip variieren…",
-      "deleteShot": "Einstellung löschen"
+      "deleteShot": "Einstellung löschen",
+      "stopGeneration": "Generierung stoppen"
     },
     "shotEditTable": {
       "camera": {
@@ -11154,7 +11089,6 @@
       "requestCost": "{{count}} Anfragen · geschätzt {{cost}}{{partial, select, true { ({{pricedCount}} mit Preis)} other {}}}",
       "requestCountUnpriced": "{{count}} Anfragen · Preis nicht verfügbar",
       "providerPricingNote": "Die Preise stammen vom ausgewählten Anbieter und können sich ändern.",
-      "clipPartTag": "Teil {{position}} von {{count}} · {{window}}",
       "downloadFailed": "Storyboard konnte nicht heruntergeladen werden: {{error}}",
       "undoTooltip": "Rückgängig",
       "redoTooltip": "Wiederholen",
@@ -11236,7 +11170,24 @@
       "renderStillsCount_one": "{{count}} Standbild rendern",
       "renderStillsCount_other": "{{count}} Standbilder rendern",
       "renderClipsCount_one": "{{count}} Clip rendern",
-      "renderClipsCount_other": "{{count}} Clips rendern"
+      "renderClipsCount_other": "{{count}} Clips rendern",
+      "stopGeneration": "Generierung stoppen",
+      "clearSelection": "Auswahl aufheben",
+      "selectionActions": "Ausgewählte Einstellungen",
+      "selectedShotsCount_one": "Ausgewählte Einstellungen: {{count}}",
+      "selectedShotsCount_other": "Ausgewählte Einstellungen: {{count}}",
+      "renderSelectedStills_one": "Standbilder generieren ({{count}})",
+      "renderSelectedStills_other": "Standbilder generieren ({{count}})",
+      "renderSelectedClips_one": "Clips generieren ({{count}})",
+      "renderSelectedClips_other": "Clips generieren ({{count}})",
+      "renderSelectedStillsTitle_one": "Ausgewählte Standbilder generieren ({{count}})",
+      "renderSelectedStillsTitle_other": "Ausgewählte Standbilder generieren ({{count}})",
+      "renderSelectedClipsTitle_one": "Ausgewählte Clips generieren ({{count}})",
+      "renderSelectedClipsTitle_other": "Ausgewählte Clips generieren ({{count}})",
+      "deleteSelectedTitle_one": "Einstellungen löschen ({{count}})",
+      "deleteSelectedTitle_other": "Einstellungen löschen ({{count}})",
+      "deleteSelectedDescription_one": "Ausgewählte Einstellungen ({{count}}) aus diesem Storyboard entfernen? Du kannst dies rückgängig machen.",
+      "deleteSelectedDescription_other": "Ausgewählte Einstellungen ({{count}}) aus diesem Storyboard entfernen? Du kannst dies rückgängig machen."
     },
     "storyboard": {
       "errors": {
@@ -14760,26 +14711,8 @@
       }
     },
     "documents": {
-      "title": "Dokumente",
-      "subtitle": "Dokumente im aktuellen Projekt öffnen.",
-      "search": "Dokumente durchsuchen",
-      "loading": "Dokumente werden geladen…",
-      "loadFailureTitle": "Dokumente konnten nicht geladen werden",
-      "loadFailureSummary": "Projekt-Dokumente konnten nicht geladen werden",
-      "tryAgainLater": "Versuche es später erneut.",
-      "cloudLoadFailure": "Cloud-Dokumente konnten nicht aufgelistet werden: {{error}}",
-      "cloudLoadFailureSummary": "Cloud documents failed to list in the desktop app",
       "cloudWindowStarting": "NodeTool startet noch. Öffnen Sie das Cloud-Dokument gleich noch einmal.",
       "cloudWindowSignedOut": "Melden Sie sich bei NodeTool Cloud an, um dieses Dokument zu öffnen.",
-      "noMatching": "Keine passenden Dokumente",
-      "noMatchingDescription": "Hier werden nur Dokumente durchsucht. Unter Chats findest du Unterhaltungen und in der Bibliothek hochgeladene Dateien.",
-      "noDocuments": "Noch keine Dokumente",
-      "emptyDescription": "Workflows, Textdateien und andere in diesem Projekt erstellte Dokumente erscheinen hier. Hochgeladene Dateien findest du in der Bibliothek.",
-      "treeLabel": "Projektdokumente",
-      "rename": "{{name}} umbenennen",
-      "duplicate": "{{name}} duplizieren",
-      "delete": "{{name}} löschen",
-      "renameAction": "Umbenennen",
       "collapseGroup": "{{group}} einklappen",
       "expandGroup": "{{group}} ausklappen",
       "group": {
@@ -14805,15 +14738,10 @@
         "game": "Spiel",
         "text": "Textdatei"
       },
-      "duplicateFailure": "{{name}} konnte nicht dupliziert werden: {{error}}",
-      "deleteFailure": "{{name}} konnte nicht gelöscht werden: {{error}}",
-      "unknownError": "Unbekannter Fehler",
       "deleteConfirmTitle": "{{type}} löschen?",
       "deleteEntityDescription": "„{{name}}“ ist dann keine Referenz mehr. Das Asset bleibt erhalten.",
-      "deleteDescription": "„{{name}}“ wird dauerhaft gelöscht.",
       "deleteAction": "Löschen",
-      "cancel": "Abbrechen",
-      "document": "Dokument"
+      "cancel": "Abbrechen"
     },
     "logs": {
       "title": "Protokolle",
@@ -17932,27 +17860,6 @@
   },
   "i18n-next65": {
     "timeline": {
-      "listPanel": {
-        "untitled": "Unbenanntes Video",
-        "nameLabel": "Timeline-Name",
-        "copyName": "{{name}} (Kopie)",
-        "createError": "Timeline erstellen",
-        "importError": "Timeline importieren",
-        "duplicateError": "Timeline duplizieren",
-        "newTimeline": "Neue Timeline",
-        "importTimeline": "Timeline importieren (.zip)",
-        "importTimelineTooltip": "Timeline importieren (.zip oder eine Premiere-XML-Datei mit komprimierten Medien)",
-        "importTimelineArchive": "Timeline-Archiv importieren",
-        "imported": "{{name}} importiert",
-        "missingAssets_one": "1 Asset war nicht im Archiv enthalten",
-        "missingAssets_other": "{{count}} Assets waren nicht im Archiv enthalten",
-        "missingClips_one": "1 Clip wurde ausgelassen, weil sein Medium nicht in der ZIP-Datei enthalten war",
-        "missingClips_other": "{{count}} Clips wurden ausgelassen, weil ihre Medien nicht in der ZIP-Datei enthalten waren",
-        "notCarriedOver": "Nicht aus Premiere übernommen: {{warnings}}",
-        "singular": "Timeline",
-        "plural": "Timelines",
-        "emptyDescription": "Erstelle mit der Schaltfläche + oben eine neue Video-Timeline."
-      },
       "player": {
         "loading": "Sequenz wird geladen",
         "notFoundTitle": "Sequenz nicht gefunden",
@@ -19904,6 +19811,29 @@
     "signIn": "Melde dich danach an und aktualisiere die Modelle. Modelle, die dein Copilot-Tarif nicht enthält, erscheinen nicht.",
     "refreshModels": "Modelle aktualisieren"
   },
+  "dreamina": {
+    "install": "Dreamina-CLI installieren",
+    "installing": "Dreamina-CLI wird installiert…",
+    "installed": "Installiert",
+    "notInstalled": "Nicht installiert",
+    "connected": "Verbunden",
+    "checking": "Installation wird geprüft…",
+    "description": "Erzeuge Bilder, Videos und Seed Audio über dein Dreamina-Konto mit der offiziellen CLI. Kein API-Schlüssel nötig.",
+    "installDescription": "Lädt die geprüfte dreamina-canvas-Datei in die Anwendungsdaten von NodeTool herunter.",
+    "signInDescription": "Melde dich einmal im Browser an, um dein Dreamina-Konto zu verbinden.",
+    "signIn": "Bei Dreamina anmelden",
+    "startingSignIn": "Anmeldung wird gestartet…",
+    "waitingForApproval": "Wartet auf Freigabe…",
+    "approveInstructions": "Bestätige den Zugriff auf der geöffneten Dreamina-Seite. NodeTool verbindet sich danach automatisch.",
+    "verificationCode": "Bestätigungscode",
+    "openSignIn": "Dreamina-Anmeldung öffnen",
+    "cancel": "Abbrechen",
+    "refresh": "Aktualisieren",
+    "signOut": "Abmelden",
+    "balance": "{{amount}} verfügbar",
+    "statusUnavailable": "Status nicht verfügbar",
+    "setupFailed": "Dreamina-Einrichtung fehlgeschlagen"
+  },
   "batch2_29": {
     "storyboardPanel": {
       "hint": "Ziehen Sie eine Einstellung auf eine Videospur oder drücken Sie Enter, um sie am Abspielkopf einzufügen.",
@@ -19957,7 +19887,6 @@
   "shareDocument": {
     "description": "Wer auf diesem Server angemeldet ist und einen Ansichts- oder Bearbeitungslink öffnet, erhält die Rolle dieses Links. Betrachter können das Dokument öffnen. Bearbeiter können außerdem Änderungen speichern. Nur Sie können es löschen oder ändern, wer Zugriff hat. Wenn Sie einen Link widerrufen, kann niemand Neues mehr beitreten. Personen, die bereits beigetreten sind, bleiben unten aufgeführt.",
     "shareAction": "Teilen…",
-    "shareNamed": "{{name}} teilen",
     "review": {
       "role": "Review-Link",
       "copyLink": "Review-Link kopieren",
@@ -19999,7 +19928,27 @@
       "sourceViewLink": "Ansichtslink",
       "sourceEditLink": "Bearbeitungslink",
       "sourceDisabled": "{{source}} (deaktiviert)"
-    }
+    },
+    "guest": {
+      "links": "Gastlinks",
+      "description": "Ein Gastlink öffnet das Dokument ohne Konto. Gäste geben einen Namen ein und erscheinen in der Liste unten. Widerrufe den Link, um neue Gäste zu stoppen.",
+      "copyViewLink": "Gastlink zum Ansehen kopieren",
+      "copyEditLink": "Gastlink zum Bearbeiten kopieren",
+      "thisComputerOnly": "Dieser Link funktioniert nur auf diesem Computer. Setze NODETOOL_PUBLIC_URL auf dem Server auf die Adresse, die andere verwenden.",
+      "chip": "Gast",
+      "joinTitle": "{{name}} beitreten",
+      "joinDescription": "Gib einen Namen ein. Andere Personen in diesem Dokument sehen ihn.",
+      "nameLabel": "Dein Name",
+      "join": "Beitreten",
+      "signedInAs": "{{name}} (Gast)",
+      "leave": "Verlassen",
+      "unavailable": "Dieser Gastlink ist ungültig oder wurde widerrufen. Bitte die Person, die ihn gesendet hat, um einen neuen.",
+      "removed": "Du hast keinen Zugriff mehr auf dieses Dokument. Wende dich an die Person, die dir den Link gesendet hat.",
+      "full": "Dieser Link hat die maximale Anzahl an Gästen erreicht. Bitte die Person, die ihn gesendet hat, um einen neuen.",
+      "failed": "Beitritt fehlgeschlagen. Prüfe deine Verbindung und versuche es erneut.",
+      "viewOnlyImage": "Du kannst dieses Bild nur ansehen. Änderungen werden nicht gespeichert."
+    },
+    "ownerOnly": "Zugriffe konnten nicht geladen werden. Nur der Eigentümer kann dieses Dokument teilen."
   },
   "timelineAutomation": {
     "groups": {
@@ -20552,10 +20501,8 @@
       "downloadLabel": "{{title}} herunterladen",
       "retake": "Mit denselben Einstellungen wiederholen",
       "retakeLabel": "{{title}} mit denselben Einstellungen wiederholen",
-      "sendToTimeline": "An Timeline senden",
       "sendToTimelineLabel": "{{title}} an eine Timeline senden",
       "openAsWorkflow": "Als Workflow öffnen",
-      "openAsWorkflowLabel": "{{title}} als Workflow öffnen",
       "loadFailed": "Das Ergebnis konnte nicht geladen werden: {{reason}}",
       "downloaded": "{{name}} heruntergeladen",
       "downloadFailed": "Download nicht möglich: {{reason}}",
@@ -20570,7 +20517,6 @@
         "retake": "Diesen Clip ändern",
         "extend": "Diesen Clip verlängern"
       },
-      "openInSketch": "Im Sketch öffnen",
       "reusePrompt": "Prompt wiederverwenden",
       "sketchTitle": "Erstelltes Bild",
       "keyRejected": "Der Anbieter hat den API-Schlüssel abgelehnt. Prüfen Sie ihn unter Einstellungen → Modelle und Anbieter."
@@ -20984,9 +20930,6 @@
     "saveFailed": "Deine E-Mail-Einstellung wurde nicht gespeichert. Versuch es noch einmal."
   },
   "firstRun": {
-    "ariaLabel": "Mit einem Ergebnis beginnen",
-    "heading": "In unter einer Minute etwas erstellen",
-    "subline": "Alles ist schon ausgefüllt. Probiere eins aus und ändere es dann nach deiner Idee.",
     "firstTask": {
       "prompt": "Nenne mir drei Ideen für ein 30-sekündiges Video über einen Fuchs im ersten Schnee, je eine Zeile.",
       "actionConnect": "Modell verbinden und senden"
@@ -20996,17 +20939,12 @@
       "description": "Ein Fuchs sucht die letzte Eichel. Öffnet beim Design, ein Klick schreibt es."
     },
     "storyboard": {
-      "title": "Einen Kurzfilm storyboarden",
-      "description": "Ein Leuchtturmwärter und ein gestrandeter Roboter. Öffnet beim Drehbuch, ein Klick schreibt es.",
-      "brief": "Ein Leuchtturmwärter findet nach einem Sturm einen kleinen angespülten Roboter und bringt ihm bei, das Licht am Brennen zu halten."
+      "description": "Ein Leuchtturmwärter und ein gestrandeter Roboter. Öffnet beim Drehbuch, ein Klick schreibt es."
     },
     "template": {
       "title": "Eine Vorlage ausführen",
-      "description": "Werbetext in drei Tonlagen, das Produkt ist schon eingetragen. Drücke Ausführen.",
-      "descriptionConnect": "Werbetext in drei Tonlagen, das Produkt ist schon eingetragen. Läuft, sobald ein Modell verbunden ist."
-    },
-    "opening": "Wird geöffnet…",
-    "startFailed": "Der Einstieg konnte nicht geöffnet werden: {{error}}"
+      "description": "Werbetext in drei Tonlagen, das Produkt ist schon eingetragen. Drücke Ausführen."
+    }
   },
   "localAgents": {
     "ariaLabel": "Deine Coding-Agenten",
@@ -22760,7 +22698,6 @@
         "apps": "Apps",
         "sketches": "Skizzen",
         "text": "Text",
-        "model3d": "3D",
         "games": "Spiele",
         "scripts": "Skripte"
       },
@@ -22770,11 +22707,9 @@
         "workflow": "Workflow",
         "application": "App",
         "sketch": "Skizze",
-        "svg": "SVG",
         "text": "Text",
         "script": "Skript",
         "jsscript": "JS-Skript",
-        "model3d": "3D-Modell",
         "game": "Spiel"
       },
       "summaries": {
@@ -22854,5 +22789,112 @@
       "ai": "KI",
       "shot": "Einstellung"
     }
+  },
+  "sceneClipBracket": {
+    "noImages": "Rendere Standbilder für diese Einstellungen oder gib einer Figur oder einem Ort ein Referenzbild.",
+    "protected": "Eine Einstellung in diesem Szenenclip schützt ihre Quelldateien.",
+    "batchSceneClips_one": "{{count}} Szenenclip",
+    "batchSceneClips_other": "{{count}} Szenenclips",
+    "batchSingleShots_one": "{{count}} einzelne Einstellung",
+    "batchSingleShots_other": "{{count}} einzelne Einstellungen",
+    "batchBlocked": "Nicht gerendert: {{shots}}. {{reason}}",
+    "sceneModel": "Modell für Szenenclips",
+    "length_one": "{{count}} Einstellung · {{duration}}",
+    "length_other": "{{count}} Einstellungen · {{duration}}",
+    "automatic": "automatisch",
+    "startHandle": "Anfang dieses Szenenclips verschieben (Pfeiltasten)",
+    "endHandle": "Ende dieses Szenenclips verschieben (Pfeiltasten)",
+    "menu": "Aktionen für Szenenclip",
+    "open": "Einstellungen und Rendern…",
+    "addPrevious": "Vorherige Einstellung aufnehmen",
+    "addNext": "Nächste Einstellung aufnehmen",
+    "removeFirst": "Erste Einstellung entfernen",
+    "removeLast": "Letzte Einstellung entfernen",
+    "splitAfter": "Nach Einstellung {{number}} teilen",
+    "joinNext": "Mit den nächsten Einstellungen verbinden",
+    "group": "Mit nächster Einstellung gruppieren",
+    "leadsTo": "Führt zur nächsten Einstellung…",
+    "leadsToLabel": "Wie Einstellung {{number}} in die nächste übergeht",
+    "play": "Szenenclip abspielen",
+    "pause": "Pause",
+    "seek": "Position im Szenenclip",
+    "openShort": "Clip öffnen",
+    "label": "Szenenclip: {{length}}, {{status}}",
+    "renderAlone": "Diese Einstellung einzeln rendern"
+  },
+  "storyboardClipEdit": {
+    "stop": "Stoppen",
+    "stopped": "Gestoppt, bevor ein Ergebnis eintraf.",
+    "retryStopped": "Gestoppt. Das frühere Ergebnis bleibt erhalten.",
+    "retryFailed": "Der neue Versuch ist fehlgeschlagen. Das frühere Ergebnis bleibt erhalten. {{reason}}",
+    "finishNote": "Die Antwort des Modells ist da. Erneut versuchen bereitet sie nur kostenlos auf.",
+    "renderAgain": "Neu rendern",
+    "overlapCovers": "Dies entstand ohne eine behaltene Bearbeitung an derselben Stelle. Wenn du es behältst, wird diese Korrektur verdeckt. Versuche es erneut, um sie einzubeziehen.",
+    "overlapRemoved": "Dies zeigt noch die Änderung einer entfernten Bearbeitung. Versuche es erneut, um ohne sie zu rendern.",
+    "overlapKeptCovers": "Diese Bearbeitung verdeckt die Korrektur einer anderen behaltenen Bearbeitung. Entferne sie und erstelle sie neu, um beide zu behalten.",
+    "overlapKeptRemoved": "Diese Bearbeitung zeigt noch die Änderung einer entfernten Bearbeitung. Entferne sie und erstelle sie neu.",
+    "frameCheckOnly": "Dieses Videomodell nimmt kein Referenzbild an. Das Bild zeigt nur, ob die Anweisung verstanden wird.",
+    "title": "Clip bearbeiten",
+    "entry": "Teil des Clips bearbeiten…",
+    "playerLabel": "Bearbeiteter Clip",
+    "compareLabel": "Vergleichsversion des Bereichs",
+    "play": "Abspielen",
+    "pause": "Pause",
+    "time": "{{at}} s von {{total}} s",
+    "tools": "Markierwerkzeug",
+    "pen": "Zeichnen",
+    "note": "Notiz schreiben",
+    "undoMark": "Letzte Markierung zurücknehmen",
+    "notePlaceholder": "Notiz eingeben, dann Enter drücken",
+    "timeline": "Clip-Zeitleiste",
+    "shotSegment": "Einstellung {{number}}",
+    "rangeStart": "Anfang des Bereichs",
+    "rangeEnd": "Ende des Bereichs",
+    "rangeLabel": "{{start}} bis {{end}}",
+    "rangeFollows": "Der Bereich richtet sich nach Ihrem Kommentar.",
+    "seconds": "{{value}} s",
+    "edits": "Änderungen",
+    "newEdit": "Neue Änderung",
+    "noEdits": "Halten Sie an, wo etwas nicht stimmt. Kreisen Sie es ein oder schreiben Sie, was sich ändern soll.",
+    "marksOnly": "Markierter Bereich",
+    "earlierClip": "Änderungen an einem früheren Clip: {{number}}",
+    "status": {
+      "open": "Nicht ausgeführt",
+      "rendering": "Wird gerendert",
+      "ready": "Bereit zur Prüfung",
+      "kept": "Behalten",
+      "failed": "Fehlgeschlagen"
+    },
+    "comment": "Was soll sich ändern?",
+    "commentPlaceholder": "Zum Beispiel: Das entfernen.",
+    "instruction": "Anweisung für das Modell",
+    "frameStep": "1. Korrektur an diesem Bild prüfen (optional)",
+    "fixFrame": "Dieses Bild korrigieren",
+    "useFrame": "Dieses Bild verwenden",
+    "skipFrame": "Überspringen",
+    "tryAgain": "Erneut versuchen",
+    "frameProposed": "Korrigiertes Bild",
+    "frameApproved": "Bild freigegeben",
+    "rangeStep": "2. Bereich bearbeiten",
+    "renderRange": "Diesen Bereich bearbeiten",
+    "renderingRange": "Bereich wird bearbeitet…",
+    "sendFrame": "Korrigiertes Bild an das Videomodell senden",
+    "sliceNote": "Der kürzeste Clip dieses Modells dauert {{min}} s. {{slice}} s um den Bereich werden gesendet. Nur der Bereich wird verwendet.",
+    "cost": "Geschätzte Kosten: {{cost}}",
+    "costUnknown": "Für dieses Modell ist kein Preis veröffentlicht.",
+    "retryCost": "Kosten eines neuen Laufs",
+    "instructionCost": "Die Anweisung schreibt Ihr Textmodell. Abgerechnet wird nach Tokens.",
+    "noVideoModel": "Kein Modell zur Videobearbeitung verfügbar. Fügen Sie in den Einstellungen einen Anbieter hinzu.",
+    "compare": "Vorher und nachher vergleichen",
+    "before": "Vorher",
+    "after": "Nachher",
+    "keep": "Behalten",
+    "discard": "Verwerfen",
+    "remove": "Änderung entfernen",
+    "applyKept": "Behaltene Änderungen anwenden",
+    "notApplied": "Der ausgewählte Clip enthält die behaltenen Änderungen nicht.",
+    "noClip": "Diese Einstellung hat keinen Clip. Rendern Sie ihn zuerst.",
+    "notLoaded": "Der Clip wird noch geladen.",
+    "failed": "Die Änderung konnte nicht ausgeführt werden."
   }
 }

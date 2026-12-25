@@ -418,11 +418,22 @@ export class WorkerManager {
   /** Pause every instance that is still live (not stopped/terminated). */
   async stopAll(): Promise<void> {
     const instances = await this.deps.listWorkerInstances();
+    const errors: unknown[] = [];
     for (const instance of instances) {
       if (instance.status === "stopped" || instance.status === "terminated") {
         continue;
       }
-      await this.stop(instance.id);
+      try {
+        await this.stop(instance.id);
+      } catch (err) {
+        errors.push(err);
+      }
+    }
+    if (errors.length > 0) {
+      throw new AggregateError(
+        errors,
+        `Failed to stop ${errors.length} worker instance(s)`
+      );
     }
   }
 

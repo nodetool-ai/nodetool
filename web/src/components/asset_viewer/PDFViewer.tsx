@@ -55,7 +55,7 @@ const styles = (theme: Theme) =>
       backgroundColor: "transparent"
     },
     ".pdf-document": {
-      width: "calc(100% - 320px)",
+      width: "100%",
       height: "100%",
       display: "flex",
       flexDirection: "column",
@@ -118,8 +118,8 @@ const styles = (theme: Theme) =>
     },
     ".zoom-controls": {
       position: "absolute",
-      right: "230px",
-      bottom: "75px",
+      right: getSpacingPx(SPACING.xxl),
+      bottom: getSpacingPx(SPACING.xxl),
       background: theme.vars.palette.background.paper,
       padding: getSpacingPx(SPACING.xs),
       borderRadius: BORDER_RADIUS.sm,
@@ -127,8 +127,8 @@ const styles = (theme: Theme) =>
     },
     ".vertical-slider": {
       position: "absolute",
-      right: "150px",
-      top: "25px",
+      right: getSpacingPx(SPACING.md),
+      top: getSpacingPx(SPACING.xl),
       height: "calc(100% - 85px)",
       padding: `${getSpacingPx(SPACING.xl)} 0`,
       display: "flex",
@@ -154,8 +154,13 @@ const PDFViewer: React.FC<PDFViewerProps> = ({ asset, url }) => {
 
   const pdfUrl = asset?.get_url || url;
 
+  React.useEffect(() => {
+    setError(null);
+  }, [pdfUrl]);
+
   const onDocumentLoadSuccess = React.useCallback(
     ({ numPages }: { numPages: number }) => {
+      setError(null);
       setNumPages(numPages);
       setPageNumber(1);
     },
@@ -275,7 +280,7 @@ const PDFViewer: React.FC<PDFViewerProps> = ({ asset, url }) => {
           size="small"
         />
       </ActionButtonGroup>
-      <FlexRow className="vertical-slider" align="center" sx={{ position: "absolute", right: "150px", top: "25px", height: "calc(100% - 85px)", padding: `${getSpacingPx(SPACING.xl)} 0` }}>
+      <FlexRow className="vertical-slider" align="center" sx={{ position: "absolute", right: getSpacingPx(SPACING.md), top: getSpacingPx(SPACING.xl), height: "calc(100% - 85px)", padding: `${getSpacingPx(SPACING.xl)} 0` }}>
         <NodeSlider
           value={numPages ? numPages - pageNumber + 1 : 1}
           onChange={handleSliderChange}

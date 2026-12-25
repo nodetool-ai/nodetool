@@ -581,6 +581,216 @@ describe("renderShots", () => {
 
     expect(outcomes[0].error).toContain("could not be saved as an asset");
   });
+
+  it("clears covered_by on former followers in the same save when rendering a scene owner standalone (O-BE-2)", async () => {
+    const still = { type: "image" as const, asset_id: "k2", uri: "asset://k2" };
+    const doc = board([
+      shot({
+        id: "s1",
+        index: 0,
+        render_mode: "direct",
+        status: "rendered",
+        clip: {
+          type: "video",
+          asset_id: "scene-clip-1",
+          uri: "asset://scene-clip-1",
+          covers: [
+            { shot_id: "s1", start_seconds: 0, end_seconds: 3 },
+            { shot_id: "s2", start_seconds: 3, end_seconds: 6 }
+          ]
+        }
+      }),
+      shot({
+        id: "s2",
+        index: 1,
+        status: "rendered",
+        keyframe: still,
+        covered_by: { shot_id: "s1", start_seconds: 3, end_seconds: 6 }
+      }),
+      shot({
+        id: "s3",
+        index: 2,
+        status: "rendered",
+        covered_by: { shot_id: "s1", start_seconds: 6, end_seconds: 9 }
+      }),
+      shot({
+        id: "s4",
+        index: 3,
+        status: "rendered",
+        covered_by: { shot_id: "other-owner", start_seconds: 0, end_seconds: 3 }
+      })
+    ]);
+    const touchedHistory: Array<string[] | undefined> = [];
+    const inner = fakeHost(doc);
+    const host: StoryboardRenderHost = {
+      ...inner.host,
+      updateStoryboard: async (args) => {
+        touchedHistory.push(args.touchedShotIds);
+        return inner.host.updateStoryboard(args);
+      }
+    };
+
+    const plans = planShotRenders(doc, NO_ENTITIES, "clip", ["s1"]);
+    const outcomes = await renderShots(host, { id: "b1" }, plans, {
+      newId: ids()
+    });
+
+    expect(outcomes[0].ok).toBe(true);
+    expect(outcomes[0].clearedFollowerShotIds).toEqual(["s2", "s3"]);
+    expect(inner.state.document.shots[0].clip?.asset_id).toBe("asset-1");
+    expect(inner.state.document.shots[1].covered_by).toBeNull();
+    expect(inner.state.document.shots[1].status).toBe("keyframe_ready");
+    expect(inner.state.document.shots[2].covered_by).toBeNull();
+    expect(inner.state.document.shots[2].status).toBe("planned");
+    // Unrelated follower keeps its coverage.
+    expect(inner.state.document.shots[3].covered_by).toEqual({
+      shot_id: "other-owner",
+      start_seconds: 0,
+      end_seconds: 3
+    });
+    expect(touchedHistory.at(-1)).toEqual(["s1", "s2", "s3"]);
+  });
+
+  it("clears covered_by on a covered follower when rendering it standalone without affecting still renders (O-BE-2 / O-BE-18)", async () => {
+    const doc = board([
+      shot({
+        id: "s1",
+        index: 0,
+        status: "rendered",
+        clip: {
+          type: "video",
+          asset_id: "scene-clip-1",
+          uri: "asset://scene-clip-1"
+        }
+      }),
+      shot({
+        id: "s2",
+        index: 1,
+        render_mode: "direct",
+        status: "rendered",
+        covered_by: { shot_id: "s1", start_seconds: 3, end_seconds: 6 }
+      })
+    ]);
+    const { host, state } = fakeHost(doc);
+
+    // Still render must not clear coverage or report clearedFollowerShotIds.
+    const stillOutcomes = await renderShots(
+      host,
+      { id: "b1" },
+      planShotRenders(doc, NO_ENTITIES, "keyframe", ["s2"]),
+      { newId: ids() }
+    );
+    expect(stillOutcomes[0].clearedFollowerShotIds).toBeUndefined();
+    expect(state.document.shots[1].covered_by).toEqual({
+      shot_id: "s1",
+      start_seconds: 3,
+      end_seconds: 6
+    });
+
+    // Standalone clip render clears covered_by on s2 without reporting cleared followers.
+    const clipOutcomes = await renderShots(
+      host,
+      { id: "b1" },
+      planShotRenders(state.document, NO_ENTITIES, "clip", ["s2"]),
+      { newId: ids() }
+    );
+    expect(clipOutcomes[0].clearedFollowerShotIds).toBeUndefined();
+    expect(state.document.shots[1].clip?.asset_id).toBe("asset-2");
+    expect(state.document.shots[1].covered_by).toBeNull();
+  });
+
+  it("preserves clearedFollowerShotIds on error outcome when a later production candidate fails after candidate 1 cleared followers (N2)", async () => {
+    const makeCoveredBoard = () =>
+      board([
+        shot({
+          id: "s1",
+          index: 0,
+          render_mode: "direct",
+          status: "rendered",
+          production: {
+            schema_version: 1,
+            speech_mode: "none",
+            requested_take_count: 2
+          },
+          clip: {
+            type: "video",
+            asset_id: "scene-clip-1",
+            uri: "asset://scene-clip-1",
+            covers: [
+              { shot_id: "s1", start_seconds: 0, end_seconds: 3 },
+              { shot_id: "s2", start_seconds: 3, end_seconds: 6 },
+              { shot_id: "s3", start_seconds: 6, end_seconds: 9 }
+            ]
+          }
+        }),
+        shot({
+          id: "s2",
+          index: 1,
+          status: "rendered",
+          covered_by: { shot_id: "s1", start_seconds: 3, end_seconds: 6 }
+        }),
+        shot({
+          id: "s3",
+          index: 2,
+          status: "rendered",
+          covered_by: { shot_id: "s1", start_seconds: 6, end_seconds: 9 }
+        })
+      ]);
+
+    // Case 1: candidate 2 throws in runGeneration after candidate 1 landed.
+    const doc1 = makeCoveredBoard();
+    let genCall = 0;
+    const { host: host1, state: state1 } = fakeHost(doc1, {
+      runGeneration: async () => {
+        genCall += 1;
+        if (genCall === 2) {
+          throw new Error("provider timeout on candidate 2");
+        }
+        return {
+          output: BYTES,
+          assets: [{ asset_id: "cand-1", uri: "asset://cand-1" }]
+        };
+      }
+    });
+    const outcomes1 = await renderShots(
+      host1,
+      { id: "b1" },
+      planShotRenders(doc1, NO_ENTITIES, "clip", ["s1"]),
+      { newId: ids() }
+    );
+    expect(outcomes1[0].ok).toBe(false);
+    expect(outcomes1[0].error).toContain("provider timeout on candidate 2");
+    expect(outcomes1[0].clearedFollowerShotIds).toEqual(["s2", "s3"]);
+    expect(state1.document.shots[1].covered_by).toBeNull();
+    expect(state1.document.shots[2].covered_by).toBeNull();
+
+    // Case 2: candidate 2 returns no persisted asset after candidate 1 landed.
+    const doc2 = makeCoveredBoard();
+    let genCall2 = 0;
+    const { host: host2, state: state2 } = fakeHost(doc2, {
+      runGeneration: async () => {
+        genCall2 += 1;
+        if (genCall2 === 2) {
+          return { output: BYTES, assets: [] };
+        }
+        return {
+          output: BYTES,
+          assets: [{ asset_id: "cand-1", uri: "asset://cand-1" }]
+        };
+      }
+    });
+    const outcomes2 = await renderShots(
+      host2,
+      { id: "b2" },
+      planShotRenders(doc2, NO_ENTITIES, "clip", ["s1"]),
+      { newId: ids() }
+    );
+    expect(outcomes2[0].ok).toBe(false);
+    expect(outcomes2[0].error).toContain("could not be saved as an asset");
+    expect(outcomes2[0].clearedFollowerShotIds).toEqual(["s2", "s3"]);
+    expect(state2.document.shots[1].covered_by).toBeNull();
+    expect(state2.document.shots[2].covered_by).toBeNull();
+  });
 });
 
 describe("render policy before provider spend", () => {

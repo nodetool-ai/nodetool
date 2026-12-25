@@ -172,6 +172,12 @@ const PROBES: Record<string, CredentialProbe> = {
     url: () => "https://api.atlara.ai/v1/models",
     headers: (v) => ({ Authorization: `Bearer ${v}` })
   },
+  // /v1/models is public without a key on bf16.ai; /v1/me answers 401 without a valid key.
+  BF16_API_KEY: {
+    label: "bf16.ai",
+    url: () => "https://api.bf16.ai/v1/me",
+    headers: (v) => ({ Authorization: `Bearer ${v}` })
+  },
   DEEPSEEK_API_KEY: {
     label: "DeepSeek",
     url: () => "https://api.deepseek.com/v1/models",

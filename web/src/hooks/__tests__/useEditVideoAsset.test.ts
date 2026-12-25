@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { asMock } from "../../test-utils/doubles";
 import { act, renderHook } from "@testing-library/react";
 
-import { trpcClient } from "../../__mocks__/trpcClientMock";
+import { trpcClient, mockTimelineGet } from "../../__mocks__/trpcClientMock";
 import { useEditVideoAsset } from "../useEditVideoAsset";
 import { useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
@@ -40,6 +40,8 @@ describe("useEditVideoAsset", () => {
       .mockReset()
       .mockResolvedValue({ id: "mock-seq", name: "mock" } as never);
     updateMutate.mockReset().mockResolvedValue({ ok: true } as never);
+    mockTimelineGet.mockReset();
+    window.localStorage.clear();
     useWorkspaceTabsStore.setState({ tabs: [], activeTabId: null });
     addNotification = jest.fn();
     useNotificationStore.setState({ addNotification });
@@ -126,6 +128,47 @@ describe("useEditVideoAsset", () => {
       })
     );
     expect(navigateMock).toHaveBeenCalledWith("/workspace");
+  });
+
+  it("reopens the timeline an earlier Edit made for the same video", async () => {
+    createMutate.mockResolvedValueOnce({ id: "seq-wrap", name: "clip.mp4" } as never);
+    mockTimelineGet.mockResolvedValue({ id: "seq-wrap", name: "clip.mp4" } as never);
+    const { result } = renderHook(() => useEditVideoAsset());
+
+    await act(async () => {
+      await result.current(videoAsset({ id: "v4", project_id: "project-a" }));
+    });
+    await act(async () => {
+      await result.current(videoAsset({ id: "v4", project_id: "project-a" }));
+    });
+
+    expect(createMutate).toHaveBeenCalledTimes(1);
+    expect(mockTimelineGet).toHaveBeenCalledWith({ id: "seq-wrap" });
+    const timelineTabs = useWorkspaceTabsStore
+      .getState()
+      .tabs.filter((tab) => tab.type === "timeline");
+    expect(timelineTabs).toHaveLength(1);
+    expect(timelineTabs[0].ref).toBe("seq-wrap");
+  });
+
+  it("makes a new timeline when the remembered one was deleted", async () => {
+    createMutate
+      .mockResolvedValueOnce({ id: "seq-old", name: "clip.mp4" } as never)
+      .mockResolvedValueOnce({ id: "seq-fresh", name: "clip.mp4" } as never);
+    mockTimelineGet.mockRejectedValue(new Error("not found") as never);
+    const { result } = renderHook(() => useEditVideoAsset());
+
+    await act(async () => {
+      await result.current(videoAsset({ id: "v5" }));
+    });
+    await act(async () => {
+      await result.current(videoAsset({ id: "v5" }));
+    });
+
+    expect(createMutate).toHaveBeenCalledTimes(2);
+    expect(useWorkspaceTabsStore.getState().tabs).toContainEqual(
+      expect.objectContaining({ type: "timeline", ref: "seq-fresh" })
+    );
   });
 
   it("notifies and opens nothing when timeline creation fails", async () => {

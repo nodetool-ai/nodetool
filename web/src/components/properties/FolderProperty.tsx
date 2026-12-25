@@ -2,14 +2,15 @@
 import { useTheme } from "@mui/material/styles";
 
 import {
-  EditorButton,
   TextInput,
   Popover,
   DialogTitle,
   DialogContent,
   LoadingSpinner,
+  ToolbarIconButton,
   ICON_SIZE
 } from "../ui_primitives";
+import ErrorBanner from "../support/ErrorBanner";
 import CreateNewFolderIcon from "@mui/icons-material/CreateNewFolder";
 import { AssetList } from "../../stores/ApiTypes";
 import { useAssetStore } from "../../stores/AssetStore";
@@ -79,20 +80,28 @@ const FolderProperty = (props: PropertyProps<FolderValue | null>) => {
 
   const handleCreateFolder = useCallback(() => {
     setAnchorEl(null);
-    createFolder(selectValue || "", folderName).then(() => {
-      addNotification({
-        type: "success",
-        content: t("folder.created", { name: folderName })
+    createFolder(selectValue || "", folderName)
+      .then(() => {
+        addNotification({
+          type: "success",
+          content: t("folder.created", { name: folderName })
+        });
+        refetch();
+      })
+      .catch((err: unknown) => {
+        addNotification({
+          type: "error",
+          content: err instanceof Error ? err.message : String(err)
+        });
       });
-      refetch();
-    });
   }, [createFolder, selectValue, folderName, addNotification, refetch, t]);
 
   const handleOpenMenu = useCallback(
     (event: React.MouseEvent<HTMLButtonElement>) => {
+      setFolderName(t("folder.newFolder"));
       setAnchorEl(event.currentTarget);
     },
-    []
+    [t]
   );
 
   const handleCloseMenu = useCallback(() => {
@@ -143,7 +152,18 @@ const FolderProperty = (props: PropertyProps<FolderValue | null>) => {
         id={id}
       />
       {isLoading && <LoadingSpinner size="small" />}
-      {error && <p>{t("property.error", { error: error.message })}</p>}
+      {error && (
+        <ErrorBanner
+          onRetry={() => void refetch()}
+          report={{
+            source: "operation-failure",
+            summary: "Failed to load folders",
+            errorText: error.message
+          }}
+        >
+          {t("property.error", { error: error.message })}
+        </ErrorBanner>
+      )}
       <FlexRow align="center" gap={0.5}>
         <Select
           options={folderOptions}
@@ -151,16 +171,12 @@ const FolderProperty = (props: PropertyProps<FolderValue | null>) => {
           onChange={handleFolderSelect}
           placeholder={t("folder.select")}
         />
-        <EditorButton
+        <ToolbarIconButton
+          ariaLabel={t("folder.create")}
+          tooltip={t("folder.create")}
           onClick={handleOpenMenu}
-          sx={{
-            border: "none",
-            padding: "0",
-            margin: "0"
-          }}
-        >
-          <CreateNewFolderIcon sx={{ fontSize: ICON_SIZE.md }} />
-        </EditorButton>
+          icon={<CreateNewFolderIcon sx={{ fontSize: ICON_SIZE.md }} />}
+        />
       </FlexRow>
       <Popover
         css={dialogStyles(theme)}
@@ -178,6 +194,7 @@ const FolderProperty = (props: PropertyProps<FolderValue | null>) => {
           <TextInput
             className="input-field"
             inputRef={inputRef}
+            value={folderName}
             placeholder={t("folder.namePlaceholder")}
             autoFocus
             spellCheck={false}

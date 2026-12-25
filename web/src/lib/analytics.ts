@@ -22,7 +22,9 @@ import {
   ANALYTICS_SCHEMA_VERSION,
   CONSENT_PROMPT_CLIENT_TYPES,
   bucketDuration,
+  bucketLanguage,
   bucketNodeCount,
+  bucketTimeZoneRegion,
   bucketViewport,
   categorizeError,
   createAnalyticsClient,
@@ -47,6 +49,8 @@ import {
   type NodeCountBucket,
   type SharedDocumentKind,
   type ShareLinkRole,
+  type TimeZoneRegion,
+  type UiLanguage,
   type ViewportClass
 } from "@nodetool-ai/analytics";
 import { VERSION } from "../config/constants";
@@ -122,8 +126,8 @@ export const initProductAnalytics = (
       // consent prompt (after first success or 2 minutes of use) and sends them
       // only if the answer is yes.
       holdUntilAnswered: clientType === "cloud_web",
-      // The version of this app build, set at release by bump-version. The
-      // server's version is not used: a bundled server cannot always read it.
+      // The version of this app build, from web/package.json at build time.
+      // The server's version is not used: a bundled server cannot always read it.
       appVersion: normalizeAppVersion(VERSION),
       platform: resolvePlatform(clientType),
       store,
@@ -134,6 +138,7 @@ export const initProductAnalytics = (
       })
     });
     client.track({ event: "app_started", properties: {} });
+    client.track({ event: "app_locale", properties: currentLocale() });
     if (typeof window !== "undefined") {
       const active = client;
       unloadListener = () => {
@@ -299,6 +304,23 @@ export const resetProductAnalyticsForTests = (): void => {
 
 export const currentViewport = (): ViewportClass =>
   bucketViewport(typeof window === "undefined" ? Number.NaN : window.innerWidth);
+
+/**
+ * The requested language's primary subtag and the time zone's continent. The
+ * full language tag and the time zone are bucketed here and never sent.
+ */
+export const currentLocale = (): { language: UiLanguage; region: TimeZoneRegion } => {
+  let timeZone: string | undefined;
+  try {
+    timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  } catch {
+    timeZone = undefined;
+  }
+  return {
+    language: bucketLanguage(typeof navigator === "undefined" ? undefined : navigator.language),
+    region: bucketTimeZoneRegion(timeZone)
+  };
+};
 
 let firstRunViewedNoted = false;
 

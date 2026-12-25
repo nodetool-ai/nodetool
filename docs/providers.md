@@ -54,6 +54,7 @@ One key reaches models from many companies.
 | [UberLLM](#uberllm) | ✅ | ✅ | | | | | |
 | [Morse](#morse) | ✅ | | | | | | |
 | [Atlara](#atlara) | ✅ | | | | | | |
+| [bf16.ai](#bf16ai) | ✅ | | | | | | |
 | [Evolink](#evolink) | ✅ | ✅ | ✅ | | | | |
 | [AKI](#aki) | ✅ | ✅ | | | | | |
 
@@ -250,6 +251,10 @@ Morse is a private, OpenAI-compatible API whose catalog includes uncensored open
 
 Atlara is a local-first, OpenAI-compatible AI API. The Atlara desktop app runs open models on your own computer, and the same API at `https://api.atlara.ai/v1` serves them in the cloud. One key covers open models (DeepSeek, GLM, Qwen) plus Claude, GPT, and Gemini, paid from prepaid credits. Text only here. Cloud only, keyed by `ATLARA_API_KEY`. Get a key at [Atlara](https://cloud.atlara.ai). See the [Atlara docs](https://cloud.atlara.ai/docs) and the [model list](https://atlara.ai/models).
 
+### bf16.ai
+
+bf16.ai is an OpenAI-compatible API at `https://api.bf16.ai/v1` serving uncensored open-weight models (DeepSeek V4.1 Flash, GLM 5.3, Qwen4, Kimi K3.1 Pro) and `bf16/auto*` smart router aliases (`bf16/auto`, `bf16/auto:fast`, `bf16/auto:coding`, `bf16/auto:reasoning`). Text only. Cloud only, keyed by `BF16_API_KEY`. Get a key at [bf16.ai](https://bf16.ai/dashboard/keys). See the [bf16.ai docs](https://bf16.ai/docs).
+
 ### Evolink
 
 Evolink is a gateway for GPT, Claude, Gemini, and DeepSeek chat, plus image (GPT Image 2, Nano Banana 2, Seedream) and video (Seedance, Wan, Veo, Sora, Grok) generation. Cloud only, keyed by `EVOLINK_API_KEY`.
@@ -299,6 +304,14 @@ Antigravity reaches the models in Google's Antigravity CLI, including Gemini, on
 ### GitHub Copilot
 
 GitHub Copilot reaches the models your Copilot account offers through the GitHub Copilot CLI. There is no API key. Install the CLI (`npm install -g @github/copilot`), then run `copilot login` once in a terminal. The model list comes from your account, and `auto` lets Copilot pick. Prompts must be text. Copilot does not generate images here. NodeTool blocks the CLI's shell, file, and URL tools, so the CLI reaches only the tools NodeTool offers.
+
+### Dreamina
+
+Dreamina generates images (Seedream 5.0 Pro, GPT Image 2.5, Nano Banana Pro), video (Seedance 2.5, 2.0, and 1.0), and Seed Audio (1.5 and 1.0) through Dreamina's official `dreamina-canvas` CLI on your own Dreamina account. There is no API key, and it is not available in NodeTool's hosted cloud.
+
+Install and sign in from **Settings → Models & Providers → Dreamina** (one-click checksum-verified CLI install into NodeTool's app data directory, followed by browser device sign-in), or from the command line with `nodetool auth dreamina install` and `nodetool auth dreamina login`. You can also install the CLI yourself (`curl -fsSL https://dreamina.capcut.com/canvas-cli/install.sh | bash` on macOS/Linux, or `irm https://dreamina.capcut.com/canvas-cli/install.ps1 | iex` in PowerShell on Windows) and run `dreamina-canvas auth login`. Set `DREAMINA_CLI_PATH` in Settings if the executable is not in NodeTool's data directory, on `PATH`, or in `~/.local/bin` or `~/bin`. Set `DREAMINA_CREDIT_LIMIT` to cap the maximum Dreamina credits one generation may cost (500 by default). Any run priced above the limit stops before spending anything and reports the price.
+
+Each generation saves as a node on a `NodeTool` canvas in your Dreamina account and tracks its submit id so retries pick up an unfinished job instead of paying twice. Reference-to-video places uploaded images, videos, and audio at `[Image N]`, `[Video N]`, and `[Audio N]` markers in the prompt. Seed, negative prompt, and image-to-image strength have no flags in `dreamina-canvas` and are ignored with a warning. Video recreate (`videoToVideo`) and music (`textToMusic`) are not offered by the CLI yet and still run through a signed-in `dreamina.capcut.com` tab via the [Chrome extension](chrome-extension.md#example-dreamina-video-recreate-and-music).
 
 ## Media specialists
 

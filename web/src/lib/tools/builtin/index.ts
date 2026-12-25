@@ -43,6 +43,7 @@ import "./openDocument";
 import "./timeline";
 import "./storyboard";
 import "./sketch";
+import "./creativeCanvas";
 import "./script";
 import "./jsscript";
 import "./puck";

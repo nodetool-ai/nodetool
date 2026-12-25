@@ -23,11 +23,16 @@ import Link from "next/link";
      deployment (`NODETOOL_STORAGE_AUTO_CLEANUP=1`). Section 11 promises run
      history and snapshots expire on a schedule; without that flag the sweep
      only runs when someone triggers it.
+  7. Section 2.3 describes the opt-in usage statistics in the apps and names
+     consent as their legal basis. Confirm that basis, and confirm that the
+     load balancer, CDN and proxy in front of api.nodetool.ai drop the client
+     IP address and user agent from their logs for the analytics endpoints, as
+     the operator checklist in docs/analytics.md requires.
 */
 
 export const dynamic = "force-static";
 
-const LAST_UPDATED = "3 September 2026";
+const LAST_UPDATED = "20 December 2026";
 
 export default function PrivacyPage() {
   return (
@@ -91,8 +96,8 @@ export default function PrivacyPage() {
             Two things do leave your machine. The desktop application checks
             GitHub Releases for updates, which tells GitHub your IP address,
             platform and installed version. And any provider you connect
-            receives whatever you send it. Product analytics are not loaded in
-            the desktop application at all.
+            receives whatever you send it. Usage statistics are sent only if
+            you turn them on, as described in section 2.3.
           </p>
           <p>
             If you host the NodeTool server yourself, you are the controller for
@@ -108,6 +113,65 @@ export default function PrivacyPage() {
             credentials are stored on our servers, and calls to AI providers are
             made <em>by our servers</em> rather than from your device. Sections
             5, 6, 7, 8, 9 and 11 describe that processing.
+          </p>
+
+          <h3>2.3 Optional usage statistics in the apps</h3>
+          <p>
+            The desktop application, the hosted web application and the local
+            web interface can send anonymous usage statistics. They are off
+            until you turn them on, either when the app asks you once or under
+            Settings → Privacy. Each app asks separately, signing in does not
+            change your choice, and turning them off deletes the random ID and
+            any unsent events on that device. The command-line tool sends
+            statistics only after you run <code>nodetool telemetry enable</code>.
+          </p>
+          <p>When they are on, the app sends events from a fixed list:</p>
+          <ul>
+            <li>
+              that the app started, a workflow was created, or a workflow ran,
+              with the node count, duration and any failure as a range or
+              category, never as content;
+            </li>
+            <li>
+              which kinds of pages, panels and tabs were opened, the choices
+              shown on first use, and that a cut was exported or a share link
+              was made, by kind only;
+            </li>
+            <li>
+              the kind of app, its version, the operating system family and a
+              screen class (phone, tablet or desktop);
+            </li>
+            <li>
+              the language your browser or computer asks for, reduced to its
+              main part (for example German), and the continent of your time
+              zone (for example Europe), once per session;
+            </li>
+            <li>
+              a random ID that changes every 30 days, a random ID for the
+              session, and the time rounded to the hour.
+            </li>
+          </ul>
+          <p>
+            The events contain no account, email, name, organization, project
+            or workflow ID, no prompts or other content, no file names, paths or
+            page addresses, and no IP address or browser user agent. We do not
+            record your country, city or exact time zone and do not work them
+            out from your network address. The web applications also send one
+            record when they show the question, without any ID, time or answer,
+            so we can count how often people say yes.
+          </p>
+          <p>
+            The desktop application and local web interface send these events
+            to their own local server, which checks them against the fixed list
+            and forwards them to our server at api.nodetool.ai. Our server
+            checks them again and stores them in our database (see section 7)
+            without your IP address. We delete individual events after 30 days
+            and keep only daily counts after that. Legal basis: your consent,
+            Art. 6 (1) (a) GDPR, which also covers storing the random ID on
+            your device (§ 25 (1) TDDDG). You can withdraw it at any time in
+            Settings → Privacy, with effect for the future. The same page lists
+            what is collected and shows the most recent events exactly as they
+            are sent.
           </p>
 
           <h2>3. Data we process when you visit our websites</h2>
@@ -142,8 +206,8 @@ export default function PrivacyPage() {
             a fixed set of named events such as a download or a demo view. These
             are aggregate counts and are not linked to an account. Because no
             personal data is processed, no consent is required (Art. 6 (1) (f)
-            GDPR — legitimate interest in measuring product reach). Analytics
-            are not loaded in the desktop application.
+            GDPR — legitimate interest in measuring product reach). Plausible
+            is not loaded in the desktop application.
           </p>
 
           <h3>3.3 Cookies and local storage</h3>
@@ -413,7 +477,10 @@ export default function PrivacyPage() {
               <strong>Server logs</strong> — 14 days or less.
             </li>
             <li>
-              <strong>Analytics events</strong> — aggregated and non-personal.
+              <strong>Analytics events</strong> — website analytics (section
+              3.2) are aggregated and non-personal. Usage statistics from the
+              apps (section 2.3) are deleted after 30 days, and only daily
+              counts are kept after that.
             </li>
             <li>
               <strong>Email correspondence</strong> — as long as required to

@@ -299,11 +299,17 @@ export type ProjectThumbnail = z.infer<typeof projectThumbnail>;
 
 /**
  * What a document card draws above its name, for the kinds whose glance is not
- * a picture: a script's opening lines with their voicing state, and a cut's
- * tracks reduced to bars. Both are already-stored facts sliced down to what a
- * 120px card can show, so the card renders without fetching the document.
+ * a stored picture: a board's planned shots, a script's opening lines with
+ * their voicing state, a cut's frames and tracks, a workflow's graph, and the
+ * first lines of a JS script. All are already-stored facts sliced down to what
+ * a card can show, so the card renders without fetching the document.
  */
 export const projectDocumentPreview = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("storyboard"),
+    /** The opening shots of a board with no still yet. */
+    shots: z.array(z.object({ text: z.string() }))
+  }),
   z.object({
     kind: z.literal("script"),
     lines: z.array(
@@ -319,6 +325,11 @@ export const projectDocumentPreview = z.discriminatedUnion("kind", [
     kind: z.literal("timeline"),
     /** Total span the bars are laid out against, in milliseconds. */
     durationMs: z.number(),
+    /**
+     * Image and video assets spread over the cut. Empty when it uses none, and
+     * absent from a server older than the field.
+     */
+    frames: z.array(projectThumbnail).optional(),
     tracks: z.array(
       z.object({
         type: timelineTrack.shape.type,
@@ -328,6 +339,25 @@ export const projectDocumentPreview = z.discriminatedUnion("kind", [
         )
       })
     )
+  }),
+  z.object({
+    kind: z.literal("workflow"),
+    /** Node boxes in canvas units. A node in a group has an absolute position. */
+    nodes: z.array(
+      z.object({
+        type: z.string(),
+        x: z.number(),
+        y: z.number(),
+        width: z.number(),
+        height: z.number()
+      })
+    ),
+    /** Connections, as indexes into `nodes`. */
+    edges: z.array(z.object({ source: z.number(), target: z.number() }))
+  }),
+  z.object({
+    kind: z.literal("code"),
+    lines: z.array(z.string())
   })
 ]);
 export type ProjectDocumentPreview = z.infer<typeof projectDocumentPreview>;

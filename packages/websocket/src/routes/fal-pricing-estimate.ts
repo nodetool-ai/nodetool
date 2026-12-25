@@ -23,8 +23,8 @@ function cacheKey(endpointId: string, estimateType: string): string {
   return `${estimateType}:${endpointId}`;
 }
 
-async function resolveFalApiKey(): Promise<string | null> {
-  const secret = await Secret.find("1", "FAL_API_KEY");
+async function resolveFalApiKey(userId: string): Promise<string | null> {
+  const secret = await Secret.find(userId, "FAL_API_KEY");
   let apiKey: string | null = null;
   if (secret) {
     try {
@@ -112,7 +112,7 @@ const falPricingEstimateRoute: FastifyPluginAsync = async (app) => {
       return;
     }
 
-    const apiKey = await resolveFalApiKey();
+    const apiKey = await resolveFalApiKey(req.userId ?? "1");
     if (!apiKey) {
       reply.status(204).send();
       return;

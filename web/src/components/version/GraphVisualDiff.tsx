@@ -301,7 +301,13 @@ export const GraphVisualDiff: React.FC<GraphVisualDiffProps> = ({
             );
           })}
 
-          {(newGraph?.nodes || oldGraph?.nodes || []).map(node => {
+          {Array.from(
+            new Map(
+              [...(oldGraph?.nodes ?? []), ...(newGraph?.nodes ?? [])].map(
+                (node) => [node.id, node]
+              )
+            ).values()
+          ).map(node => {
             const pos = nodePositions[node.id];
             const status = nodeStatusMap[node.id] || "unchanged";
             if (!pos) {return null;}

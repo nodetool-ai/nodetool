@@ -331,9 +331,17 @@ export const CodePanel: React.FC = memo(() => {
       />
       <ScrollArea sx={{ flex: "0 0 auto", maxHeight: "40%" }}>
         {bakeResult.errors.length > 0 && (
-          <AlertBanner severity="error" compact sx={{ m: SPACING.sm }}>
+          <ErrorBanner
+            compact
+            sx={{ m: SPACING.sm }}
+            report={{
+              source: "operation-failure",
+              summary: "Timeline code bake failed",
+              errorText: bakeResult.errors.join("\n")
+            }}
+          >
             {bakeResult.errors.join("\n")}
-          </AlertBanner>
+          </ErrorBanner>
         )}
         {bakeResult.warnings.length > 0 && (
           <AlertBanner severity="warning" compact sx={{ m: SPACING.sm }}>

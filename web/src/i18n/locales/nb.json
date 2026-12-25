@@ -1259,7 +1259,6 @@
       "deleteStop": "Slett stopp"
     }
   },
-  "batch2_19": {},
   "batch2_2": {
     "layout": {
       "changeError": "Kan ikke endre det lagrede oppsettet.",
@@ -1801,7 +1800,6 @@
       "billingAndSecurity": "API-bruk faktureres direkte av leverandøren din. Nøkler er kryptert og administreres i Innstillinger."
     }
   },
-  "batch2_8": {},
   "batch2_9": {
     "versionHistory": {
       "title": "Versjoner",
@@ -3236,7 +3234,8 @@
         "comfyWorkflow": {
           "note": "Kjører en festet ComfyUI-arbeidsflyt på Comfy Cloud med kjerne ComfyUI-noder, som tar omtrent ett til to minutter per 5-sekunders opptak. Forhåndsinnstillinger for kameraet veileder ledeteksten. De er ikke geometrisk kamerakontroll.",
           "open": "Åpne ComfyUI arbeidsflyt"
-        }
+        },
+        "referencesHelp": "Velg stillbildet for opptaket eller entitetsreferanser for å styre klippet. Hvis du fjerner alle valg, genereres klippet bare fra ledeteksten."
       },
       "takesGallery": {
         "clips": "Klipp",
@@ -3270,10 +3269,6 @@
         "deleteTooltip": "Slett dette bildet",
         "edit": "Rediger",
         "editTooltip": "Åpne dette bildets felt, take og skriptlinjer under kortet",
-        "iterate": "Iterere",
-        "iterateDescription": "Beskriv endringen som skal gjøres. Det gjeldende klippet vil bli gjengitt på nytt med notatet ditt brukt.",
-        "iterateDialogTitle": "Gjenta dette klippet",
-        "iteratePlaceholder": "f.eks. gjør det mørkere, legg til regn",
         "iterateTooltip": "Gjengi dette klippet på nytt med et notat brukt",
         "noDocumentLinks": "Ingenting ennå",
         "openCutTooltip": "Åpne klippet med dette bildets klipp valgt",
@@ -6562,7 +6557,6 @@
         "moreStarters_one": "{{count}} mer",
         "moreStarters_other": "{{count}} mer",
         "pickSkillOrDescribe": "Velg en ferdighet å starte fra, eller beskriv bare hva du ønsker.",
-        "guidedFlowsRegion": "Start med en guidet flyt",
         "newProject": "Nytt prosjekt",
         "newProjectHint": "Start dette i et nytt prosjekt, oppkalt etter ledeteksten",
         "newProjectError": "Kunne ikke opprette prosjektet: {{error}}",
@@ -6630,10 +6624,6 @@
             "title": "Legg til en effekt på et bilde",
             "description": "Gjør ett bilde til et kort effektklipp"
           }
-        },
-        "allTypes": {
-          "title": "Flere måter å starte på",
-          "description": "Ferdige eksempler, tomme dokumenter, 3D, spill, manus, opplesning, ferdigheter og studioer"
         },
         "recentProjects": {
           "heading": "Nylige prosjekter",
@@ -6919,68 +6909,6 @@
     },
     "workflowFormModal": {
       "title": "Arbeidsflytinnstillinger"
-    }
-  },
-  "pass3_38": {
-    "workflowList": {
-      "duplicateError": "Kunne ikke duplisere arbeidsflyten: {{error}}",
-      "renameError": "Kunne ikke gi nytt navn til \"{{name}}\".",
-      "searchPlaceholder": "Søk arbeidsflyter",
-      "loading": "Laster arbeidsflyter",
-      "loadErrorTitle": "Kunne ikke laste inn arbeidsflyter",
-      "loadErrorDescription": "Prøv igjen senere.",
-      "retry": "Prøv på nytt",
-      "emptyFavoritesTitle": "Ingen favorittarbeidsflyter",
-      "emptyFavoritesDescription": "Klikk på stjerneikonet på en arbeidsflyt for å legge den til i favorittene dine.",
-      "noMatchesTitle": "Ingen samsvarende arbeidsflyter",
-      "adjustSearchAndTags": "Prøv å justere søkeordet eller tagfiltrene.",
-      "adjustSearch": "Prøv et annet søkeord.",
-      "adjustTags": "Prøv å fjerne noen tag-filtre.",
-      "noFilterMatches": "Ingen arbeidsflyter samsvarer med gjeldende filtre.",
-      "emptyTitle": "Ingen arbeidsflyter ennå",
-      "emptyDescription": "Lag din første arbeidsflyt med +-knappen ovenfor."
-    },
-    "workflowListItem": {
-      "selectWorkflow": "Velg arbeidsflyt {{name}}",
-      "openWorkflow": "Åpne arbeidsflyt {{name}}",
-      "workflowName": "Navn på arbeidsflyt",
-      "renameTooltip": "Dobbeltklikk for å gi nytt navn",
-      "addFavorite": "Legg til i favoritter",
-      "removeFavorite": "Fjern fra favoritter"
-    },
-    "workflowListView": {
-      "today": "I dag",
-      "yesterday": "I går",
-      "workflowsLabel": "Arbeidsflyter"
-    }
-  },
-  "pass3_39": {
-    "workflowToolbar": {
-      "filterByTags": "Filtrer etter tagger",
-      "deleteSelected_one": "Slett {{count}} valgt arbeidsflyt",
-      "deleteSelected_other": "Slett {{count}} valgte arbeidsflyter",
-      "showSelectionCheckboxes": "Vis utvalgsavmerkingsbokser",
-      "hideSelectionCheckboxes": "Skjul utvalgsavmerkingsbokser",
-      "showAllWorkflows": "Vis alle arbeidsflyter",
-      "showFavoritesOnly": "Vis kun favoritter",
-      "showGraphPreview": "Vis forhåndsvisning av grafen",
-      "hideGraphPreview": "Skjul grafforhåndsvisning",
-      "sortBy": "Sorter etter {{field}}",
-      "date": "dato",
-      "name": "navn",
-      "sortByDate": "Sorter etter dato",
-      "sortByName": "Sorter etter navn",
-      "clearTagFilters": "Fjern alle tagfiltre"
-    },
-    "workflowTriggerIndicator": {
-      "disabledAfterFailures": "Trigger deaktivert etter {{count}} påfølgende feil.",
-      "disabledExpired": "Utløseren er deaktivert fordi utløpet har passert.",
-      "disabledRunLimit": "Utløseren er deaktivert fordi den nådde kjøregrensen.",
-      "disabled": "Utløseren er deaktivert.",
-      "lastRunFailed": "Utløseren aktivert, men siste kjøring mislyktes: {{error}}",
-      "armed": "Avtrekkeren er væpnet",
-      "armedCount_one": "{{count}} utløser tilkoblet",
-      "armedCount_other": "{{count}} utløser tilkoblet"
     }
   },
   "pass3_4": {
@@ -8424,7 +8352,8 @@
         "deleteDescription": "Fjern \"{{shot}}\" fra brettet. Genererte stillbilder og klipp forblir i ressursbiblioteket ditt.",
         "generateStill": "Generer stillbilde",
         "generateStillTooltip": "Generer et stillbilde og velg modell",
-        "generateStillPricedTooltip": "Generer et stillbilde og velg modell · ca. {{cost}}"
+        "generateStillPricedTooltip": "Generer et stillbilde og velg modell · ca. {{cost}}",
+        "stopGeneration": "Stopp generering"
       }
     }
   },
@@ -8477,7 +8406,8 @@
         "editShot": "Rediger bildeutsnitt",
         "play": "Spill av",
         "uploadStill": "Last opp stillbilde",
-        "openAsWorkflow": "Åpne som arbeidsflyt"
+        "openAsWorkflow": "Åpne som arbeidsflyt",
+        "stopGeneration": "Stopp generering"
       },
       "shotInsertPoint": {
         "insert": "Sett inn et skudd",
@@ -9410,6 +9340,7 @@
       "collectedItems": [
         "Hvilken type app som sendte hendelsen (Cloud, desktop, lokal web), appversjonen og operativsystemfamilien.",
         "At appen startet, en arbeidsflyt ble opprettet eller en arbeidsflyt kjørte.",
+        "Språket nettleseren eller datamaskinen din ber om, for eksempel tysk, og verdensdelen for tidssonen din, for eksempel Europa. Aldri landet, byen eller den nøyaktige tidssonen din.",
         "For en kjøring: lokal eller sky, teller noden som en rekkevidde (for eksempel 6–20), varigheten som en rekkevidde, og for en feil en kategori som leverandør eller tidsavbrudd.",
         "For en første økt: at startvalgene ble vist, hvilket som ble valgt, typen av det første resultatet (som chat eller storyboard) med tiden dit som et intervall, og skjermklassen (telefon, nettbrett eller datamaskin).",
         "Hvilke typer faner, sider og paneler som ble åpnet i en økt, for eksempel en tidslinje, Innstillinger eller inspektøren, hver telt én gang per økt. Aldri hvilket dokument eller prosjekt.",
@@ -9550,6 +9481,10 @@
         "ATLARA_API_KEY": {
           "button": "Få Atlara API-nøkkel",
           "tooltip": "Gå til Atlara-plattformen for å få API-nøkkelen din"
+        },
+        "BF16_API_KEY": {
+          "button": "Få bf16.ai API-nøkkel",
+          "tooltip": "Gå til bf16.ai-plattformen for å få API-nøkkelen din"
         },
         "API_ROUTE_API_KEY": {
           "button": "Få API-rutenøkkel",
@@ -10594,8 +10529,8 @@
       "generateStill": "Generer stillbilde",
       "editStill": "Rediger stillbilde",
       "closeEditStill": "Lukk stillbilde-editor",
-      "iterate": "Videreutvikle klipp…",
-      "deleteShot": "Slett bildeutsnitt"
+      "deleteShot": "Slett bildeutsnitt",
+      "stopGeneration": "Stopp generering"
     },
     "shotEditTable": {
       "camera": {
@@ -11154,7 +11089,6 @@
       "requestCost": "{{count}} forespørsler · estimert {{cost}}{{partial, select, true { ({{pricedCount}} priset)} andre {}}}",
       "requestCountUnpriced": "{{count}} forespørsler · priser ikke tilgjengelig",
       "providerPricingNote": "Prisene kommer fra den valgte leverandøren og kan endres.",
-      "clipPartTag": "Del {{position}} av {{count}} · {{window}}",
       "downloadFailed": "Kunne ikke laste ned storyboard: {{error}}",
       "undoTooltip": "Angre",
       "redoTooltip": "Gjenta",
@@ -11236,7 +11170,24 @@
       "renderStillsCount_one": "Rendrer {{count}} stillbilde",
       "renderStillsCount_other": "Rendrer {{count}} stillbilder",
       "renderClipsCount_one": "Rendrer {{count}} klipp",
-      "renderClipsCount_other": "Rendrer {{count}} klipp"
+      "renderClipsCount_other": "Rendrer {{count}} klipp",
+      "stopGeneration": "Stopp generering",
+      "clearSelection": "Fjern markering",
+      "selectionActions": "Valgte opptak",
+      "selectedShotsCount_one": "Valgte opptak: {{count}}",
+      "selectedShotsCount_other": "Valgte opptak: {{count}}",
+      "renderSelectedStills_one": "Generer stillbilder ({{count}})",
+      "renderSelectedStills_other": "Generer stillbilder ({{count}})",
+      "renderSelectedClips_one": "Generer klipp ({{count}})",
+      "renderSelectedClips_other": "Generer klipp ({{count}})",
+      "renderSelectedStillsTitle_one": "Generer valgte stillbilder ({{count}})",
+      "renderSelectedStillsTitle_other": "Generer valgte stillbilder ({{count}})",
+      "renderSelectedClipsTitle_one": "Generer valgte klipp ({{count}})",
+      "renderSelectedClipsTitle_other": "Generer valgte klipp ({{count}})",
+      "deleteSelectedTitle_one": "Slett opptak ({{count}})",
+      "deleteSelectedTitle_other": "Slett opptak ({{count}})",
+      "deleteSelectedDescription_one": "Fjerne valgte opptak ({{count}}) fra storyboardet? Du kan angre dette.",
+      "deleteSelectedDescription_other": "Fjerne valgte opptak ({{count}}) fra storyboardet? Du kan angre dette."
     },
     "storyboard": {
       "errors": {
@@ -14760,26 +14711,8 @@
       }
     },
     "documents": {
-      "title": "Dokumenter",
-      "subtitle": "Åpne dokumenter i det gjeldende prosjektet.",
-      "search": "Søk i dokumenter",
-      "loading": "Laster inn dokumenter …",
-      "loadFailureTitle": "Kunne ikke laste inn dokumenter",
-      "loadFailureSummary": "Prosjektdokumenter kunne ikke lastes inn",
-      "tryAgainLater": "Prøv igjen senere.",
-      "cloudLoadFailure": "Kunne ikke vise dokumentene i skyen: {{error}}",
-      "cloudLoadFailureSummary": "Cloud documents failed to list in the desktop app",
       "cloudWindowStarting": "NodeTool starter fortsatt. Åpne skydokumentet igjen om et øyeblikk.",
       "cloudWindowSignedOut": "Logg på NodeTool Cloud for å åpne dette dokumentet.",
-      "noMatching": "Ingen samsvarende dokumenter",
-      "noMatchingDescription": "Dette søker kun i dokumenter. Samtaler er i Chats, og opplastinger er i biblioteket.",
-      "noDocuments": "Ingen dokumenter ennå",
-      "emptyDescription": "Arbeidsflyter, tekstfiler og andre dokumenter som er opprettet i dette prosjektet vil vises her. Opplastinger er i biblioteket.",
-      "treeLabel": "Prosjektdokumenter",
-      "rename": "Gi nytt navn til {{name}}",
-      "duplicate": "Duplikat {{name}}",
-      "delete": "Slett {{name}}",
-      "renameAction": "Gi nytt navn",
       "collapseGroup": "Skjul {{group}}",
       "expandGroup": "Utvid {{group}}",
       "group": {
@@ -14805,15 +14738,10 @@
         "game": "Spill",
         "text": "Tekstfil"
       },
-      "duplicateFailure": "Kunne ikke duplisere {{name}}: {{error}}",
-      "deleteFailure": "Kunne ikke slette {{name}}: {{error}}",
-      "unknownError": "Ukjent feil",
       "deleteConfirmTitle": "Vil du slette {{type}}?",
       "deleteEntityDescription": "«{{name}}» er ikke lenger en referanse. Ressursen beholdes.",
-      "deleteDescription": "\"{{name}}\" vil bli permanent slettet.",
       "deleteAction": "Slett",
-      "cancel": "Avbryt",
-      "document": "dokument"
+      "cancel": "Avbryt"
     },
     "logs": {
       "title": "Logger",
@@ -17932,27 +17860,6 @@
   },
   "i18n-next65": {
     "timeline": {
-      "listPanel": {
-        "untitled": "Unavngitt video",
-        "nameLabel": "Tidslinjenavn",
-        "copyName": "{{name}} (kopi)",
-        "createError": "lage tidslinjen",
-        "importError": "importere tidslinjen",
-        "duplicateError": "duplisere tidslinjen",
-        "newTimeline": "Ny tidslinje",
-        "importTimeline": "Importer tidslinje (.zip)",
-        "importTimelineTooltip": "Importer tidslinje (.zip, eller en Premiere XML zippet med media)",
-        "importTimelineArchive": "Importer tidslinjearkiv",
-        "imported": "Importert {{name}}",
-        "missingAssets_one": "1 eiendel var ikke i arkivet",
-        "missingAssets_other": "{{count}} eiendeler var ikke i arkivet",
-        "missingClips_one": "1 klipp ble utelatt fordi mediet ikke var i zip-en",
-        "missingClips_other": "{{count}} klipp ble utelatt fordi media ikke var i zip-en",
-        "notCarriedOver": "Ikke overført fra premiere: {{warnings}}",
-        "singular": "tidslinje",
-        "plural": "tidslinjer",
-        "emptyDescription": "Lag en ny videotidslinje med +-knappen ovenfor."
-      },
       "player": {
         "loading": "Lastesekvens",
         "notFoundTitle": "Sekvens ikke funnet",
@@ -19904,6 +19811,29 @@
     "signIn": "Logg deretter inn og oppdater modellene. Modeller som Copilot-abonnementet ditt ikke inkluderer, vises ikke.",
     "refreshModels": "Oppdater modeller"
   },
+  "dreamina": {
+    "install": "Installer Dreamina CLI",
+    "installing": "Installerer Dreamina CLI…",
+    "installed": "Installert",
+    "notInstalled": "Ikke installert",
+    "connected": "Tilkoblet",
+    "checking": "Kontrollerer installasjon…",
+    "description": "Generer bilder, video og Seed Audio på Dreamina-kontoen din via den offisielle CLI-en. Ingen API-nøkkel nødvendig.",
+    "installDescription": "Laster ned den verifiserte dreamina-canvas-filen til NodeTools programdata.",
+    "signInDescription": "Logg inn én gang i nettleseren for å koble til Dreamina-kontoen din.",
+    "signIn": "Logg inn på Dreamina",
+    "startingSignIn": "Starter innlogging…",
+    "waitingForApproval": "Venter på godkjenning…",
+    "approveInstructions": "Godkjenn tilgang på Dreamina-siden som åpnet seg. NodeTool kobler til automatisk etter godkjenning.",
+    "verificationCode": "Bekreftelseskode",
+    "openSignIn": "Åpne Dreamina-innlogging",
+    "cancel": "Avbryt",
+    "refresh": "Oppdater",
+    "signOut": "Logg ut",
+    "balance": "{{amount}} tilgjengelig",
+    "statusUnavailable": "Status utilgjengelig",
+    "setupFailed": "Oppsett av Dreamina mislyktes"
+  },
   "batch2_29": {
     "storyboardPanel": {
       "hint": "Dra et skudd til et videospor, eller trykk på Enter for å plassere det ved spillehodet.",
@@ -19957,7 +19887,6 @@
   "shareDocument": {
     "description": "Alle som er logget på denne serveren og åpner en visnings- eller redigeringskobling, får rollen tildelt den koblingen. Seere kan åpne dokumentet. Redaktører kan også lagre endringer. Bare du kan slette den eller endre hvem som har tilgang. Å tilbakekalle en kobling stopper nye personer fra å bli med. Folk som allerede ble med, forblir oppført nedenfor.",
     "shareAction": "Del...",
-    "shareNamed": "Del {{name}}",
     "review": {
       "role": "Gjennomgangslenke",
       "copyLink": "Kopier gjennomgangslenke",
@@ -19999,7 +19928,27 @@
       "sourceViewLink": "visningslenke",
       "sourceEditLink": "redigeringslenke",
       "sourceDisabled": "{{source}} (deaktivert)"
-    }
+    },
+    "guest": {
+      "links": "Gjestelenker",
+      "description": "En gjestelenke åpner dokumentet uten konto. Personer skriver inn et navn for å bli med og vises i listen nedenfor. Trekk tilbake lenken for å stoppe nye gjester.",
+      "copyViewLink": "Kopier gjestelenke for visning",
+      "copyEditLink": "Kopier gjestelenke for redigering",
+      "thisComputerOnly": "Denne lenken virker bare på denne datamaskinen. Sett NODETOOL_PUBLIC_URL på serveren til adressen andre bruker.",
+      "chip": "Gjest",
+      "joinTitle": "Bli med i {{name}}",
+      "joinDescription": "Skriv inn et navn. Andre i dette dokumentet ser det.",
+      "nameLabel": "Navnet ditt",
+      "join": "Bli med",
+      "signedInAs": "{{name}} (gjest)",
+      "leave": "Forlat",
+      "unavailable": "Denne gjestelenken er ugyldig eller trukket tilbake. Be den som sendte den om en ny.",
+      "removed": "Du har ikke lenger tilgang til dette dokumentet. Kontakt den som sendte deg lenken.",
+      "full": "Denne lenken har nådd grensen for gjester. Be den som sendte den om en ny.",
+      "failed": "Kunne ikke bli med. Sjekk tilkoblingen og prøv igjen.",
+      "viewOnlyImage": "Du kan bare se dette bildet. Endringer du gjør her, lagres ikke."
+    },
+    "ownerOnly": "Kunne ikke laste inn hvem som har tilgang. Bare eieren kan dele dette dokumentet."
   },
   "timelineAutomation": {
     "groups": {
@@ -20552,10 +20501,8 @@
       "downloadLabel": "Last ned {{title}}",
       "retake": "Ta på nytt med de samme innstillingene",
       "retakeLabel": "Ta {{title}} på nytt med de samme innstillingene",
-      "sendToTimeline": "Send til tidslinjen",
       "sendToTimelineLabel": "Send {{title}} til en tidslinje",
       "openAsWorkflow": "Åpne som arbeidsflyt",
-      "openAsWorkflowLabel": "Åpne {{title}} som en arbeidsflyt",
       "loadFailed": "Kunne ikke laste inn resultatet: {{reason}}",
       "downloaded": "Lastet ned {{name}}",
       "downloadFailed": "Kunne ikke laste ned: {{reason}}",
@@ -20570,7 +20517,6 @@
         "retake": "Endre dette klippet",
         "extend": "Forleng dette klippet"
       },
-      "openInSketch": "Åpne i skisse",
       "reusePrompt": "Bruk prompten på nytt",
       "sketchTitle": "Laget bilde",
       "keyRejected": "Leverandøren avviste API-nøkkelen. Sjekk den under Innstillinger → Modeller og leverandører."
@@ -20984,9 +20930,6 @@
     "saveFailed": "E-postinnstillingen ble ikke lagret. Prøv igjen."
   },
   "firstRun": {
-    "ariaLabel": "Start med et resultat",
-    "heading": "Lag noe på under ett minutt",
-    "subline": "Alt er fylt ut på forhånd. Prøv ett, og endre det så til din egen idé.",
     "firstTask": {
       "prompt": "Gi meg tre ideer til en 30-sekunders video om en rev i den første snøen, én linje hver.",
       "actionConnect": "Koble til en modell og send"
@@ -20996,17 +20939,12 @@
       "description": "En rev som leter etter det siste eikenøttet. Åpner på designet, ett klikk skriver det."
     },
     "storyboard": {
-      "title": "Lag storyboard til en kortfilm",
-      "description": "En fyrvokter og en strandet robot. Åpner på manuset, ett klikk skriver det.",
-      "brief": "En fyrvokter finner en liten robot som har drevet i land etter en storm, og lærer den å holde lyset tent."
+      "description": "En fyrvokter og en strandet robot. Åpner på manuset, ett klikk skriver det."
     },
     "template": {
       "title": "Kjør en mal",
-      "description": "Reklametekst i tre tonefall, med produktet allerede fylt ut. Trykk Kjør.",
-      "descriptionConnect": "Reklametekst i tre tonefall, med produktet allerede fylt ut. Kjører når en modell er koblet til."
-    },
-    "opening": "Åpner…",
-    "startFailed": "Kunne ikke åpne starteren: {{error}}"
+      "description": "Reklametekst i tre tonefall, med produktet allerede fylt ut. Trykk Kjør."
+    }
   },
   "localAgents": {
     "ariaLabel": "Kodeagentene dine",
@@ -22760,7 +22698,6 @@
         "apps": "Apper",
         "sketches": "Skisser",
         "text": "Tekst",
-        "model3d": "3D",
         "games": "Spill",
         "scripts": "Skript"
       },
@@ -22770,11 +22707,9 @@
         "workflow": "Arbeidsflyt",
         "application": "App",
         "sketch": "Skisse",
-        "svg": "SVG",
         "text": "Tekst",
         "script": "Skript",
         "jsscript": "JS-skript",
-        "model3d": "3D-modell",
         "game": "Spill"
       },
       "summaries": {
@@ -22854,5 +22789,112 @@
       "ai": "KI",
       "shot": "Bildeutsnitt"
     }
+  },
+  "sceneClipBracket": {
+    "noImages": "Render stillbilder for disse innstillingene, eller gi en rollefigur eller et sted et referansebilde.",
+    "protected": "En innstilling i dette sceneklippet beskytter kildefilene sine.",
+    "batchSceneClips_one": "{{count}} sceneklipp",
+    "batchSceneClips_other": "{{count}} sceneklipp",
+    "batchSingleShots_one": "{{count}} enkeltinnstilling",
+    "batchSingleShots_other": "{{count}} enkeltinnstillinger",
+    "batchBlocked": "Ikke rendret: {{shots}}. {{reason}}",
+    "sceneModel": "Modell for sceneklipp",
+    "length_one": "{{count}} innstilling · {{duration}}",
+    "length_other": "{{count}} innstillinger · {{duration}}",
+    "automatic": "automatisk",
+    "startHandle": "Flytt starten på sceneklippet (piltaster)",
+    "endHandle": "Flytt slutten på sceneklippet (piltaster)",
+    "menu": "Handlinger for sceneklipp",
+    "open": "Innstillinger og rendring…",
+    "addPrevious": "Ta med forrige innstilling",
+    "addNext": "Ta med neste innstilling",
+    "removeFirst": "Fjern første innstilling",
+    "removeLast": "Fjern siste innstilling",
+    "splitAfter": "Del etter innstilling {{number}}",
+    "joinNext": "Slå sammen med neste innstillinger",
+    "group": "Grupper med neste innstilling",
+    "leadsTo": "Leder til neste innstilling…",
+    "leadsToLabel": "Hvordan innstilling {{number}} leder til neste",
+    "play": "Spill av sceneklipp",
+    "pause": "Pause",
+    "seek": "Posisjon i sceneklippet",
+    "openShort": "Åpne klippet",
+    "label": "Sceneklipp: {{length}}, {{status}}",
+    "renderAlone": "Rendre bare denne innstillingen"
+  },
+  "storyboardClipEdit": {
+    "stop": "Stopp",
+    "stopped": "Stoppet før et resultat kom.",
+    "retryStopped": "Stoppet. Det forrige resultatet beholdes.",
+    "retryFailed": "Nytt forsøk mislyktes. Det forrige resultatet beholdes. {{reason}}",
+    "finishNote": "Svaret fra modellen har kommet. Prøv igjen klargjør det bare, uten kostnad.",
+    "renderAgain": "Render på nytt",
+    "overlapCovers": "Dette ble laget uten en beholdt redigering på samme del. Beholder du det, skjules den rettingen. Prøv igjen for å ta den med.",
+    "overlapRemoved": "Dette viser fortsatt endringen fra en redigering du fjernet. Prøv igjen for å rendere uten den.",
+    "overlapKeptCovers": "Denne redigeringen skjuler rettingen fra en annen beholdt redigering. Fjern den og lag den på nytt for å beholde begge.",
+    "overlapKeptRemoved": "Denne redigeringen viser fortsatt endringen fra en fjernet redigering. Fjern den og lag den på nytt.",
+    "frameCheckOnly": "Denne videomodellen tar ikke imot en referanseramme. Rammen viser bare om instruksjonen blir forstått.",
+    "title": "Rediger klipp",
+    "entry": "Rediger en del av klippet…",
+    "playerLabel": "Klippet som redigeres",
+    "compareLabel": "Sammenligningsversjon av området",
+    "play": "Spill av",
+    "pause": "Pause",
+    "time": "{{at}} s av {{total}} s",
+    "tools": "Markeringsverktøy",
+    "pen": "Tegn",
+    "note": "Skriv et notat",
+    "undoMark": "Angre siste markering",
+    "notePlaceholder": "Skriv et notat og trykk Enter",
+    "timeline": "Klippets tidslinje",
+    "shotSegment": "Innstilling {{number}}",
+    "rangeStart": "Start på området",
+    "rangeEnd": "Slutt på området",
+    "rangeLabel": "{{start}} til {{end}}",
+    "rangeFollows": "Området følger kommentaren din.",
+    "seconds": "{{value}} s",
+    "edits": "Endringer",
+    "newEdit": "Ny endring",
+    "noEdits": "Pause der noe er galt. Ring rundt det eller skriv hva som skal endres.",
+    "marksOnly": "Markert område",
+    "earlierClip": "Endringer fra et tidligere klipp: {{number}}",
+    "status": {
+      "open": "Ikke kjørt",
+      "rendering": "Rendres",
+      "ready": "Klar til gjennomgang",
+      "kept": "Beholdt",
+      "failed": "Mislyktes"
+    },
+    "comment": "Hva skal endres?",
+    "commentPlaceholder": "For eksempel: fjern dette.",
+    "instruction": "Instruksjon til modellen",
+    "frameStep": "1. Sjekk rettelsen på dette bildet (valgfritt)",
+    "fixFrame": "Rett dette bildet",
+    "useFrame": "Bruk dette bildet",
+    "skipFrame": "Hopp over",
+    "tryAgain": "Prøv igjen",
+    "frameProposed": "Rettet bilde",
+    "frameApproved": "Bildet er godkjent",
+    "rangeStep": "2. Rediger området",
+    "renderRange": "Rediger dette området",
+    "renderingRange": "Området redigeres…",
+    "sendFrame": "Send det rettede bildet til videomodellen",
+    "sliceNote": "Modellens korteste klipp er {{min}} s. {{slice}} s rundt området sendes. Bare området brukes.",
+    "cost": "Anslått kostnad: {{cost}}",
+    "costUnknown": "Ingen publisert pris for denne modellen.",
+    "retryCost": "Kostnad for en ny kjøring",
+    "instructionCost": "Tekstmodellen din skriver instruksjonen og faktureres per token.",
+    "noVideoModel": "Ingen modell for videoredigering er tilgjengelig. Legg til en leverandør i Innstillinger.",
+    "compare": "Sammenlign før og etter",
+    "before": "Før",
+    "after": "Etter",
+    "keep": "Behold",
+    "discard": "Forkast",
+    "remove": "Fjern endringen",
+    "applyKept": "Bruk beholdte endringer",
+    "notApplied": "Det valgte klippet inneholder ikke de beholdte endringene.",
+    "noClip": "Innstillingen har ikke noe klipp. Rendre det først.",
+    "notLoaded": "Klippet lastes fortsatt.",
+    "failed": "Endringen kunne ikke kjøres."
   }
 }

@@ -602,6 +602,7 @@ export type {
   PredictionReconciliationPatch
 } from "./prediction.js";
 
+export { toGenerationRecord } from "./generation-record.js";
 export { Workspace } from "./workspace.js";
 export type { WorkspaceOrigin } from "./workspace.js";
 export { Game, AmbiguousGameIdError, InvalidGameDocumentError, MissingGameDraftSourceError } from "./game.js";
@@ -811,6 +812,7 @@ export { assertStoryboardClipGenerationAllowed } from "./storyboard-generation-p
 export {
   USER_ROLES,
   USER_STATUSES,
+  GUEST_AUTH_SOURCE,
   getUserAccount,
   getUserAccounts,
   isUserRole,

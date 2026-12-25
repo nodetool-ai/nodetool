@@ -515,6 +515,18 @@ export const PROVIDER_META: ProviderMeta[] = [
     icon: voyageColorIcon
   },
   {
+    key: "DREAMINA_CLI",
+    providerId: PROVIDER_IDS.DREAMINA,
+    name: "Dreamina",
+    description:
+      "Generate images, video, and Seed Audio on your Dreamina account through the official CLI. No API key needed.",
+    section: "media",
+    makes: ["pictures", "video", "voice", "music"],
+    docsUrl: "https://dreamina.capcut.com/",
+    localOnly: true,
+    aliases: ["seedance", "seedream", "capcut", "dreamina-canvas"]
+  },
+  {
     key: "FAL_API_KEY",
     providerId: PROVIDER_IDS.FAL_AI,
     name: "FAL",
@@ -809,6 +821,15 @@ export const PROVIDER_META: ProviderMeta[] = [
     section: "gateways",
     makes: ["chat"],
     docsUrl: "https://cloud.atlara.ai/docs"
+  },
+  {
+    key: "BF16_API_KEY",
+    providerId: PROVIDER_IDS.BF16,
+    name: "bf16.ai",
+    description: "Uncensored open-weight chat models and smart routing through an OpenAI-compatible API.",
+    section: "gateways",
+    makes: ["chat"],
+    docsUrl: "https://bf16.ai/docs"
   },
   {
     key: "SERPAPI_API_KEY",

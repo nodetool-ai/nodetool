@@ -87,7 +87,7 @@ const falPricingRoute: FastifyPluginAsync = async (app) => {
       return;
     }
 
-    const secret = await Secret.find("1", "FAL_API_KEY");
+    const secret = await Secret.find(req.userId ?? "1", "FAL_API_KEY");
     let apiKey: string | null = null;
     if (secret) {
       try {

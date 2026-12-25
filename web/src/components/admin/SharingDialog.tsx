@@ -44,6 +44,11 @@ const SharingDialog: React.FC<SharingDialogProps> = ({ userId, title, onClose })
   const action = useAdminSharingAction();
   const busy = action.isPending;
 
+  React.useEffect(() => {
+    action.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
+
   const documentLine = (document: AdminSharedDocument) => (
     <FlexColumn gap={GAP.none} sx={{ flex: 1, minWidth: 0 }}>
       <TruncatedText>{document.name ?? t("admin.sharing.untitled")}</TruncatedText>

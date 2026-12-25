@@ -200,6 +200,10 @@ export function selectServerDatabaseBackend(
  * bearer, delegated token, or app session) must resolve to owner `"1"` while
  * the server is backed by `nodetool-daemon`. Any other owner is refused with
  * 403 and cleared from the request before any route or WebSocket handler runs.
+ *
+ * A guest is the one exception. They own nothing: every surface they reach
+ * (`lib/guest-access.ts`) reads or saves a document of owner `"1"` after a
+ * check of the grant that owner gave them.
  */
 export async function enforceDaemonSingleUserOwner(
   req: FastifyRequest,
@@ -208,7 +212,7 @@ export async function enforceDaemonSingleUserOwner(
   if (!req.userId || reply.sent || !isDaemonDb()) {
     return;
   }
-  if (req.userId === LOCAL_DAEMON_OWNER_ID) {
+  if (req.userId === LOCAL_DAEMON_OWNER_ID || req.authKind === "guest") {
     return;
   }
   req.userId = null;

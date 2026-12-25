@@ -134,7 +134,7 @@ const ConsolidatedClipSections: React.FC<{ clip: TimelineClip }> = memo(
           title={
             <InspectorSectionTitle
               title={t("timelineRedesign.inspector.effectControls", {
-                defaultValue: "Effect Controls"
+                defaultValue: "Effect controls"
               })}
               icon={<LayersOutlinedIcon />}
             />

@@ -17,7 +17,7 @@ import type { Entity, StoryboardMarkdownEntities, StoryboardMarkdownResult } fro
 import { useEntities } from "../../../serverState/useEntities";
 import AssetMentionPlugin, { type MentionChoice } from "../../node_types/editing/promptComposer/AssetMentionPlugin";
 import { assetToUri } from "../../node_types/editing/promptComposer/promptTokens";
-import { Box, Caption, FlexColumn, FlexRow, ScrollArea, SPACING } from "../../ui_primitives";
+import { Box, Caption, FlexColumn, FlexRow, ScrollArea, SPACING, StatusIndicator } from "../../ui_primitives";
 import { StoryboardLineNode, StoryboardTokenNode } from "./storyboardTextNodes";
 import { ActiveLinePlugin, StoryboardTextPlugin } from "./StoryboardTextPlugin";
 import { STILL_THUMB_WIDTH, textStyles } from "./storyboardTextStyles";
@@ -97,7 +97,7 @@ const StoryboardTextView: React.FC<StoryboardTextViewProps> = ({ boardId, readOn
         <FlexColumn gap={SPACING.sm} sx={{ minHeight: 0, flex: 1, minWidth: 0 }}>
           <FlexRow gap={SPACING.md} align="center" wrap>
             <Caption color="secondary">{t("storyboardText.hint")}</Caption>
-            {issues > 0 && <Caption color="error">{t("storyboardText.issues", { lines: issues })}</Caption>}
+            {issues > 0 && <StatusIndicator status="warning" size="small" label={t("storyboardText.issues", { lines: issues })} />}
           </FlexRow>
           <ScrollArea thin sx={{ flex: 1, minHeight: 0 }}>
             <Box sx={{ ...textStyles(theme), position: "relative", maxWidth: "80ch", marginInline: "auto" }}>

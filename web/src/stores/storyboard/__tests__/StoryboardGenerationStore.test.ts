@@ -32,6 +32,7 @@ import {
   __resetStoryboardSubscriptionsForTests,
   type DirectShotJobContext
 } from "../StoryboardGenerationStore";
+import { asMock } from "../../../test-utils/doubles";
 import { globalWebSocketManager } from "../../../lib/websocket/GlobalWebSocketManager";
 import {
   __resetRenderBatchQueueForTests,
@@ -99,7 +100,7 @@ describe("direct generation responses (generate_media rpc)", () => {
       type: "rpc_response",
       request_id: "req-1",
       result: { asset_ids: ["ast-1"] }
-    } as never);
+    });
 
     const shot = useStoryboardStore
       .getState()
@@ -130,7 +131,7 @@ describe("direct generation responses (generate_media rpc)", () => {
         type: "rpc_response",
         request_id: "req-clip",
         result: { asset_ids: ["ast-clip"] }
-      } as never
+      }
     );
 
     const shot = useStoryboardStore
@@ -162,7 +163,7 @@ describe("direct generation responses (generate_media rpc)", () => {
         type: "rpc_response",
         request_id: "req-still-only",
         result: { asset_ids: ["ast-still-only"] }
-      } as never
+      }
     );
 
     expect(syncShotClipToTimeline).not.toHaveBeenCalled();
@@ -194,7 +195,7 @@ describe("direct generation responses (generate_media rpc)", () => {
         type: "rpc_response",
         request_id: "req-regen-preserve",
         result: { asset_ids: ["candidate"] }
-      } as never
+      }
     );
 
     const shot = useStoryboardStore
@@ -221,7 +222,7 @@ describe("direct generation responses (generate_media rpc)", () => {
         type: "rpc_response",
         request_id: "req-2",
         error: { code: "INTERNAL_ERROR", message: "model unavailable" }
-      } as never
+      }
     );
 
     const job =
@@ -252,13 +253,250 @@ describe("direct generation responses (generate_media rpc)", () => {
         type: "rpc_response",
         request_id: "req-3",
         result: {}
-      } as never
+      }
     );
 
     expect(
       useStoryboardGenerationStore.getState().shotJobs["s-direct-empty"]
         ?.errorMessage
     ).toContain("returned no asset");
+  });
+});
+
+describe("a new take of a clip", () => {
+  const take = {
+    id: "take-2",
+    from_asset_id: "clip-1",
+    note_ids: ["n1"],
+    direction: "The clock lies flat."
+  };
+  const steps = [
+    { shot_id: "own", start_seconds: 0, end_seconds: 4 },
+    { shot_id: "next", start_seconds: 4, end_seconds: 9 }
+  ];
+  const takeContext = {
+    ...context("own", "clip"),
+    take,
+    oneTake: { steps }
+  } as unknown as DirectShotJobContext;
+  const first = {
+    type: "video" as const,
+    uri: "asset://clip-1",
+    asset_id: "clip-1"
+  };
+  const owner = (): Shot =>
+    useStoryboardStore.getState().getBoard(BOARD)!.shots.find(
+      (shot) => shot.id === "own"
+    )!;
+
+  beforeEach(() => {
+    (syncShotClipToTimeline as jest.Mock).mockClear();
+    seedShot("own");
+    useStoryboardStore.getState().upsertShot(BOARD, {
+      ...owner(),
+      status: "rendered",
+      clip: first,
+      clip_versions: [first]
+    } as Shot);
+    useStoryboardGenerationStore
+      .getState()
+      .registerJob(
+        "own",
+        BOARD,
+        "req-take",
+        "clip",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { data: {}, take }
+      );
+  });
+
+  it("waits beside the clip in the film, with where it came from", () => {
+    __handleShotJobMessageForTests("req-take", takeContext, {
+      type: "rpc_response",
+      request_id: "req-take",
+      result: { asset_ids: ["clip-2"] }
+    } as never);
+
+    expect(owner().clip?.asset_id).toBe("clip-1");
+    expect(owner().status).toBe("rendered");
+    expect(owner().clip_versions?.map((version) => version.asset_id)).toEqual([
+      "clip-1",
+      "clip-2"
+    ]);
+    expect(owner().clip_versions?.[1]).toMatchObject({ take, covers: steps });
+    expect(syncShotClipToTimeline).not.toHaveBeenCalled();
+  });
+
+  it("leaves the shot rendered when the take fails", () => {
+    __handleShotJobMessageForTests("req-take", takeContext, {
+      type: "rpc_response",
+      request_id: "req-take",
+      error: "The provider refused the prompt"
+    } as never);
+
+    expect(owner().clip?.asset_id).toBe("clip-1");
+    expect(owner().status).toBe("rendered");
+    expect(owner().clip_versions).toHaveLength(1);
+  });
+
+  it("keeps a new take inactive when the existing clip disappeared while rendering (F9)", () => {
+    useStoryboardStore.getState().upsertShot(BOARD, {
+      ...owner(),
+      keyframe: { type: "image", uri: "asset://still-own", asset_id: "still-own" },
+      clip: null,
+      clip_versions: [],
+      status: "clip_generating"
+    } as Shot);
+    useStoryboardStore.getState().upsertShot(BOARD, {
+      type: "shot",
+      id: "next",
+      index: 1,
+      action: "follower",
+      status: "planned"
+    });
+
+    __handleShotJobMessageForTests("req-take", takeContext, {
+      type: "rpc_response",
+      request_id: "req-take",
+      result: { asset_ids: ["clip-2"] }
+    } as never);
+
+    expect(owner().clip ?? null).toBeNull();
+    expect(owner().status).toBe("keyframe_ready");
+    expect(owner().clip_versions?.map((version) => version.asset_id)).toEqual([
+      "clip-2"
+    ]);
+    expect(owner().clip_versions?.[0]).toMatchObject({
+      take,
+      covers: steps,
+      waits_for_pick: true
+    });
+    const follower = useStoryboardStore
+      .getState()
+      .getBoard(BOARD)
+      ?.shots.find((shot) => shot.id === "next");
+    expect(follower?.covered_by ?? null).toBeNull();
+    expect(syncShotClipToTimeline).not.toHaveBeenCalled();
+
+    // Reloading the saved board must keep the inactive take unselected.
+    const boardBeforeReload = useStoryboardStore.getState().getBoard(BOARD);
+    if (!boardBeforeReload) {
+      throw new Error("Expected board before reload.");
+    }
+    const { id: _id, updatedAt: _updatedAt, ...reloaded } = structuredClone(
+      boardBeforeReload
+    );
+    useStoryboardStore.getState().removeBoard(BOARD);
+    useStoryboardStore.getState().loadBoard(BOARD, reloaded);
+    expect(owner().clip ?? null).toBeNull();
+    expect(owner().status).toBe("keyframe_ready");
+    expect(owner().clip_versions?.[0]?.waits_for_pick).toBe(true);
+  });
+
+  it("keeps a new take inactive when the owner became covered while rendering (F9)", () => {
+    useStoryboardStore.getState().upsertShot(BOARD, {
+      ...owner(),
+      clip: null,
+      clip_versions: [first],
+      covered_by: { shot_id: "other", start_seconds: 2, end_seconds: 6 },
+      status: "clip_generating"
+    } as Shot);
+
+    __handleShotJobMessageForTests("req-take", takeContext, {
+      type: "rpc_response",
+      request_id: "req-take",
+      result: { asset_ids: ["clip-2"] }
+    } as never);
+
+    expect(owner().clip ?? null).toBeNull();
+    expect(owner().covered_by).toEqual({
+      shot_id: "other",
+      start_seconds: 2,
+      end_seconds: 6
+    });
+    expect(owner().status).toBe("rendered");
+    expect(owner().clip_versions?.map((version) => version.asset_id)).toEqual([
+      "clip-1",
+      "clip-2"
+    ]);
+    expect(syncShotClipToTimeline).not.toHaveBeenCalled();
+  });
+
+  it("keeps a production-candidate new take inactive when the clip disappeared while rendering (F9)", () => {
+    const shotId = "prod-take-own";
+    seedShot(shotId);
+    const production = compileProductionCandidates({
+      batchId: "batch-take",
+      destinationId: shotId,
+      destinationKind: "storyboard_shot",
+      operation: "initial_generation",
+      prompt: "re-take",
+      requirement: {
+        schema_version: 1,
+        speech_mode: "none",
+        requested_take_count: 1
+      },
+      routeSupport: {
+        referenceToVideo: true,
+        audioDrivenPerformance: false
+      }
+    })[0];
+    if (!production) throw new Error("Expected production candidate.");
+    useStoryboardStore.getState().upsertShot(BOARD, {
+      type: "shot",
+      id: shotId,
+      index: 0,
+      action: "test shot",
+      status: "keyframe_ready",
+      keyframe: { type: "image", uri: "asset://still-prod", asset_id: "still-prod" },
+      clip: null
+    });
+    useStoryboardGenerationStore
+      .getState()
+      .registerJob(
+        shotId,
+        BOARD,
+        production.identity.requestId,
+        "clip",
+        undefined,
+        undefined,
+        "rendered",
+        production,
+        { data: {}, take }
+      );
+
+    __handleShotJobMessageForTests(
+      production.identity.requestId,
+      {
+        shotId,
+        boardId: BOARD,
+        kind: "clip",
+        acceptedShotStatus: "rendered",
+        production,
+        take
+      },
+      {
+        type: "rpc_response",
+        request_id: production.identity.requestId,
+        result: { asset_ids: ["clip-prod-take"] }
+      }
+    );
+
+    const landed = useStoryboardStore
+      .getState()
+      .getBoard(BOARD)
+      ?.shots.find((shot) => shot.id === shotId);
+    expect(landed?.clip ?? null).toBeNull();
+    expect(landed?.status).toBe("keyframe_ready");
+    expect(landed?.clip_versions?.map((version) => version.asset_id)).toEqual([
+      "clip-prod-take"
+    ]);
+    expect(landed?.clip_versions?.[0]?.take).toEqual(take);
+    expect(landed?.clip_versions?.[0]?.waits_for_pick).toBe(true);
+    expect(syncShotClipToTimeline).not.toHaveBeenCalled();
   });
 });
 
@@ -320,7 +558,7 @@ describe("production candidate responses", () => {
           type: "rpc_response",
           request_id: production.identity.requestId,
           result: { asset_ids: [assetId] }
-        } as never
+        }
       );
     }
 
@@ -368,7 +606,7 @@ describe("production candidate responses", () => {
           type: "rpc_response",
           request_id: production.identity.requestId,
           result: { asset_ids: [assetId] }
-        } as never
+        }
       );
     };
 
@@ -488,7 +726,7 @@ describe("cancelled renders", () => {
       action: "test shot",
       status: "keyframe_ready",
       keyframe: { type: "image", uri: "asset://still" }
-    } as never);
+    });
     useStoryboardGenerationStore
       .getState()
       .registerJob("s-regen", BOARD, "req-regen", "keyframe");
@@ -513,7 +751,7 @@ describe("cancelled renders", () => {
       action: "test shot",
       status: "clip_generating",
       keyframe: { type: "image", uri: "asset://still" }
-    } as never);
+    });
     useStoryboardGenerationStore
       .getState()
       .registerJob("s-clip-cxl", BOARD, "req-clip-cxl", "clip");
@@ -669,7 +907,7 @@ describe("render record on enqueue and land", () => {
       type: "rpc_response",
       request_id: requestId,
       result: { asset_ids: [`ast-${requestId}`] }
-    } as never);
+    });
   };
 
   it("a still enqueued before a style change reads stale after it lands", () => {
@@ -692,7 +930,7 @@ describe("render record on enqueue and land", () => {
         type: "rpc_response",
         request_id: "req-stale",
         result: { asset_ids: ["ast-stale"] }
-      } as never
+      }
     );
 
     const landed = shotOf("s-stale");
@@ -726,7 +964,7 @@ describe("render record on enqueue and land", () => {
         type: "rpc_response",
         request_id: "req-timing",
         result: { asset_ids: ["ast-timing"] }
-      } as never
+      }
     );
 
     const landed = shotOf("s-timing");
@@ -787,7 +1025,7 @@ describe("render record on enqueue and land", () => {
 });
 
 describe("cancelShotGeneration and cancelBoardGenerations", () => {
-  const mockSend = globalWebSocketManager.send as jest.Mock;
+  const mockSend = asMock(globalWebSocketManager.send);
 
   beforeEach(() => {
     __resetRenderBatchQueueForTests();

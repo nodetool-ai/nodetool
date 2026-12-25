@@ -90,6 +90,30 @@ function rowMetadata(row: GenerationRecord): GenerationRowMetadata {
 /** Minutes between attempts; the index is the attempt just made. */
 const RECONCILE_BACKOFF_MINUTES = [1, 5, 30, 120, 720];
 
+const MAX_TRACKER_ENTRIES = 2_000;
+
+function trackBoundedSet(set: Set<string>, value: string): void {
+  set.add(value);
+  while (set.size > MAX_TRACKER_ENTRIES) {
+    const oldest = set.values().next().value;
+    if (oldest === undefined) break;
+    set.delete(oldest);
+  }
+}
+
+function trackBoundedMap(
+  map: Map<string, string[]>,
+  key: string,
+  value: string[]
+): void {
+  map.set(key, value);
+  while (map.size > MAX_TRACKER_ENTRIES) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) break;
+    map.delete(oldest);
+  }
+}
+
 /**
  * Ids whose `running` insert failed on this host (no database, a closed
  * connection). The later update for the same id is skipped silently instead
@@ -230,7 +254,7 @@ async function openRow(
       throw new Error(`Generation row not created: ${created.error}`);
     }
   } catch (err) {
-    unrecorded.add(msg.id);
+    trackBoundedSet(unrecorded, msg.id);
     log.warn("Generation not recorded", {
       generation_id: msg.id,
       provider: msg.provider,
@@ -456,7 +480,7 @@ async function finishRow(
     const key = nodeKey(msg.origin?.job_id, msg.node_id);
     const pending = unlinkedByNode.get(key) ?? [];
     pending.push(msg.id);
-    unlinkedByNode.set(key, pending);
+    trackBoundedMap(unlinkedByNode, key, pending);
   }
 
   if (update.provider_request_id) {

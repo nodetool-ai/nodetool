@@ -465,15 +465,21 @@ const useContextualPanelFlags = (): {
 const useAvailableInspectorTabs = (
   tab: InspectorTab,
   hasScript = false,
-  hasCode = false
+  hasCode = false,
+  hideAssistant = false
 ): { tabs: TabItem[]; activeTab: InspectorTab } => {
   const { hasMidiTrack, hasSourceAsset } = useContextualPanelFlags();
   const tabs = INSPECTOR_TABS.filter((item) =>
     (item.value !== "instrument" || hasMidiTrack) &&
-    (item.value !== "source" || hasSourceAsset)
+    (item.value !== "source" || hasSourceAsset) &&
+    (item.value !== "agent" || !hideAssistant)
   );
-  if (hasScript) tabs.push(SCRIPT_TAB);
-  if (hasCode) tabs.push(CODE_TAB);
+  if (hasScript) {
+    tabs.push(SCRIPT_TAB);
+  }
+  if (hasCode) {
+    tabs.push(CODE_TAB);
+  }
   const activeTab = tabs.some((item) => item.value === tab) ? tab : "inspector";
   return { tabs, activeTab };
 };
@@ -509,11 +515,17 @@ const MobilePanelSheet: React.FC<{
   sequenceId: string | undefined;
   tab: InspectorTab;
   onTabChange: (tab: InspectorTab) => void;
-}> = memo(({ open, onClose, sequenceId, tab, onTabChange }) => {
+  hideAssistant?: boolean;
+}> = memo(({ open, onClose, sequenceId, tab, onTabChange, hideAssistant = false }) => {
   const { t } = useTranslation();
   const hasScript = useHasScript();
   const hasCode = useTimelineHasCode(sequenceId);
-  const { tabs, activeTab } = useAvailableInspectorTabs(tab, hasScript, hasCode);
+  const { tabs, activeTab } = useAvailableInspectorTabs(
+    tab,
+    hasScript,
+    hasCode,
+    hideAssistant
+  );
   useEffect(() => {
     if (activeTab !== tab) onTabChange(activeTab);
   }, [activeTab, tab, onTabChange]);
@@ -546,7 +558,7 @@ const MobilePanelSheet: React.FC<{
           <TimelineInstrumentsPanel />
         ) : activeTab === "source" ? (
           <SourceViewerPanel />
-        ) : activeTab === "agent" ? (
+        ) : activeTab === "agent" && !hideAssistant ? (
           <TimelineAgentPanel />
         ) : activeTab === "script" ? (
           <TimelineScriptPanel />
@@ -588,6 +600,11 @@ interface TimelineEditorProps {
    * mode shell (such as the Storyboard editor's Cut tab).
    */
   embedded?: boolean;
+  /**
+   * Hide NodeTool's built-in assistant drawer, toggle, dock panel, and
+   * shortcuts (e.g. when embedded in an external host such as Pi Roam).
+   */
+  hideAssistant?: boolean;
 }
 
 /** Keeps the linked script loaded and reconciled into this timeline. */
@@ -600,7 +617,8 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
   sequenceId: sequenceIdProp,
   active = true,
   tab,
-  embedded = false
+  embedded = false,
+  hideAssistant = false
 }) => {
   const { t } = useTranslation();
   const { sequenceId: sequenceIdParam } = useParams<{ sequenceId: string }>();
@@ -753,10 +771,19 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
   const { hasMidiTrack, hasSourceAsset, hasShotClip } = useContextualPanelFlags();
 
   const resolvedRightPaneTab: TimelineRightPaneTab =
-    rightPaneTab === "instruments" &&
-    !(effectiveLayout === "audio" && hasMidiTrack)
+    hideAssistant && rightPaneTab === "assistant"
       ? "inspector"
-      : rightPaneTab;
+      : rightPaneTab === "instruments" &&
+          !(effectiveLayout === "audio" && hasMidiTrack)
+        ? "inspector"
+        : rightPaneTab;
+
+  useEffect(() => {
+    if (hideAssistant && rightPaneTab === "assistant") {
+      setRightPaneOpen(false);
+      setRightPaneTab("inspector");
+    }
+  }, [hideAssistant, rightPaneTab]);
 
   const resolvedLeftPaneTab: "script" | "storyboard" =
     leftPaneTab === "script" && !hasLinkedScript && hasLinkedStoryboard
@@ -770,15 +797,21 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
   const dockLayout = useStore(dockStore, (state) => state.layout);
   const dockHidden = dockLayout.hidden;
   const dockAssistantVisible =
+    !hideAssistant &&
     !dockHidden.includes("assistant") &&
     Object.values(dockLayout.regions).some((groups) =>
       groups.some((group) => group.activePanelId === "assistant")
     );
-  const assistantVisible = useCustomDock
-    ? dockAssistantVisible
-    : rightPaneOpen && resolvedRightPaneTab === "assistant";
+  const assistantVisible = hideAssistant
+    ? false
+    : useCustomDock
+      ? dockAssistantVisible
+      : rightPaneOpen && resolvedRightPaneTab === "assistant";
 
   const toggleAssistant = useCallback(() => {
+    if (hideAssistant) {
+      return;
+    }
     if (useCustomDock) {
       const state = dockStore.getState();
       if (dockAssistantVisible) {
@@ -798,6 +831,7 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
   }, [
     dockAssistantVisible,
     dockStore,
+    hideAssistant,
     resolvedRightPaneTab,
     rightPaneOpen,
     useCustomDock
@@ -1221,7 +1255,7 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
     { id: "color", node: <TimelineColorPanel /> },
     { id: "shot", node: <TimelineShotPanel />, visible: hasShotClip },
     { id: "instruments", node: <TimelineInstrumentsPanel />, visible: hasMidiTrack },
-    { id: "assistant", node: <TimelineAgentPanel /> },
+    { id: "assistant", node: <TimelineAgentPanel />, visible: !hideAssistant },
     { id: "ai", node: <TimelineAiPanel /> },
     { id: "history", node: <TimelineVersionHistoryPanel sequenceId={sequenceId} /> },
     { id: "code", node: <CodePanel />, visible: hasCode }
@@ -1253,6 +1287,9 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
           return true;
         }
         if (id === "assistant") {
+          if (hideAssistant) {
+            return false;
+          }
           autoOpenedInspectorRef.current = false;
           setRightPaneTab("assistant");
           setRightPaneOpen(true);
@@ -1303,6 +1340,9 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
         } else if (index === 1 && hasScriptOrBoard) {
           selectLayout("script");
         } else if (index === 2) {
+          if (hideAssistant) {
+            return;
+          }
           autoOpenedInspectorRef.current = false;
           setRightPaneTab("assistant");
           setRightPaneOpen(true);
@@ -1326,51 +1366,79 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
       hasLinkedStoryboard,
       hasMidiTrack,
       hasScriptOrBoard,
+      hideAssistant,
       resetPaneSizes,
       selectLayout,
       uiStoreApi
     ]
   );
 
-  const dock = useMemo<TimelineDockController | null>(
-    () =>
-      isMobile
-        ? null
-        : useCustomDock
-          ? createTimelineDockController({
-              store: dockStore,
-              isAvailable: (id) => availablePanels.current.has(id),
-              focusedGroupId: () =>
-                findFocusedDockGroup(dockRoot.current, lastDockGroup.current),
-              focusPanel: (id) => focusDockPanel(dockRoot.current, id),
-              maximize: () => dockMaximize.current,
-              requestProgramFullscreen: () =>
-                uiStoreApi.getState().requestPreviewFullscreen(),
-              notify: (message) =>
-                useNotificationStore.getState().addNotification({
-                  type: "info",
-                  dismissable: true,
-                  content: message
-                })
-            })
-          : fixedController,
-    [dockStore, fixedController, isMobile, uiStoreApi, useCustomDock]
-  );
-  useTimelineDockCommands(useCustomDock ? dock : null, dockStore);
+  const dock = useMemo<TimelineDockController | null>(() => {
+    if (isMobile) {
+      return null;
+    }
+    if (!useCustomDock) {
+      return fixedController;
+    }
+    const base = createTimelineDockController({
+      store: dockStore,
+      isAvailable: (id) => availablePanels.current.has(id),
+      focusedGroupId: () =>
+        findFocusedDockGroup(dockRoot.current, lastDockGroup.current),
+      focusPanel: (id) => focusDockPanel(dockRoot.current, id),
+      maximize: () => dockMaximize.current,
+      requestProgramFullscreen: () =>
+        uiStoreApi.getState().requestPreviewFullscreen(),
+      notify: (message) =>
+        useNotificationStore.getState().addNotification({
+          type: "info",
+          dismissable: true,
+          content: message
+        })
+    });
+    if (!hideAssistant) {
+      return base;
+    }
+    return {
+      ...base,
+      openPanel(id, options) {
+        if (id === "assistant") {
+          return false;
+        }
+        return base.openPanel(id, options);
+      },
+      switchWorkspace(index) {
+        if (index === 2) {
+          return;
+        }
+        base.switchWorkspace(index);
+      }
+    };
+  }, [dockStore, fixedController, hideAssistant, isMobile, uiStoreApi, useCustomDock]);
+  useTimelineDockCommands(useCustomDock ? dock : null, dockStore, {
+    hideAssistant
+  });
 
   // Something asked for a panel (a double-click on a clip, Match Frame, an
   // instrument track's keyboard): open the panel that goes with it.
   const handledPanelRequest = useRef(panelTabRequest);
   useEffect(() => {
-    if (handledPanelRequest.current === panelTabRequest) return;
+    if (handledPanelRequest.current === panelTabRequest) {
+      return;
+    }
     handledPanelRequest.current = panelTabRequest;
     const id = PANEL_TAB_DOCK_ID[panelTab];
+    if (hideAssistant && id === "assistant") {
+      return;
+    }
     if (useCustomDock) {
-      if (dock && availablePanels.current.has(id)) dock.openPanel(id);
+      if (dock && availablePanels.current.has(id)) {
+        dock.openPanel(id);
+      }
     } else if (!isMobile && dock) {
       dock.openPanel(id);
     }
-  }, [dock, isMobile, panelTab, panelTabRequest, useCustomDock]);
+  }, [dock, hideAssistant, isMobile, panelTab, panelTabRequest, useCustomDock]);
 
   const expandedInstrument = useTimelineUIStore((s) => s.expandedInstrumentTrackId);
   const pianoRollHeightPx = useTimelineUIStore((s) => s.pianoRollHeightPx);
@@ -1443,7 +1511,9 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
       dawMode={dawMode}
       onSetDawMode={sequenceUnavailable ? undefined : setDawMode}
       onToggleAssistant={
-        isMobile || sequenceUnavailable ? undefined : toggleAssistant
+        hideAssistant || isMobile || sequenceUnavailable
+          ? undefined
+          : toggleAssistant
       }
       assistantVisible={assistantVisible}
       onOpenPanels={
@@ -1501,13 +1571,15 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
         icon: <PianoOutlinedIcon fontSize="small" />
       });
     }
-    items.push({
-      value: "assistant",
-      label: t("batch2_27.panels.assistant", { defaultValue: "Assistant" }),
-      icon: <AutoAwesomeIcon fontSize="small" />
-    });
+    if (!hideAssistant) {
+      items.push({
+        value: "assistant",
+        label: t("batch2_27.panels.assistant", { defaultValue: "Assistant" }),
+        icon: <AutoAwesomeIcon fontSize="small" />
+      });
+    }
     return items;
-  }, [effectiveLayout, hasMidiTrack, t]);
+  }, [effectiveLayout, hasMidiTrack, hideAssistant, t]);
 
   const leftPaneTabs = useMemo<TabItem[]>(() => {
     const items: TabItem[] = [];
@@ -1790,9 +1862,9 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
                     <TimelineInspector consolidated />
                   ) : resolvedRightPaneTab === "instruments" ? (
                     <TimelineInstrumentsPanel />
-                  ) : (
+                  ) : !hideAssistant ? (
                     <TimelineAgentPanel />
-                  )}
+                  ) : null}
                 </FlexColumn>
               </FlexColumn>
             </>
@@ -1832,6 +1904,7 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
           sequenceId={sequenceId}
           tab={panelTab}
           onTabChange={setPanelTab}
+          hideAssistant={hideAssistant}
         />
       )}
 
@@ -1886,16 +1959,15 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
         actions={exportDialogActions}
       >
         {exportError != null ? (
-          <FlexColumn gap={SPACING.md}>
-            <AlertBanner severity="error">{exportError}</AlertBanner>
-            <ReportBugButton
-              context={{
-                source: "operation-failure",
-                summary: t("i18n-next25.timeline.export.timelineFailed"),
-                errorText: exportError
-              }}
-            />
-          </FlexColumn>
+          <ErrorBanner
+            report={{
+              source: "operation-failure",
+              summary: t("i18n-next25.timeline.export.timelineFailed"),
+              errorText: exportError
+            }}
+          >
+            {exportError}
+          </ErrorBanner>
         ) : (
           <FlexColumn gap={SPACING.xs}>
             <ProgressBar

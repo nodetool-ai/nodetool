@@ -1,5 +1,5 @@
 /** Command ownership for independently installed CLI features. */
-export const COMMAND_FEATURES: Readonly<Record<string, string>> = {
+export const COMMAND_FEATURES: ReadonlyMap<string, string> = new Map(Object.entries({
   chat: "cli-chat", agent: "cli-chat", tools: "cli-chat",
   presets: "cli-models", models: "cli-models", providers: "cli-models",
   run: "cli-workflow", validate: "cli-workflow", workflows: "cli-workflow",
@@ -17,4 +17,4 @@ export const COMMAND_FEATURES: Readonly<Record<string, string>> = {
   "migrate-keys": "cli-admin", "migrate-code-inputs": "cli-admin",
   mcp: "cli-mcp", server: "cli-server", app: "cli-apps", apps: "cli-apps",
   game: "cli-game", timeline: "cli-timeline", sketch: "cli-sketch", jsscript: "cli-script"
-};
+}));

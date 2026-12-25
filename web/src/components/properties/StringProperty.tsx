@@ -93,7 +93,7 @@ const StringProperty = ({
   const theme = useTheme();
   const inspectorToolbarActionSx = useMemo(
     () => ({
-      color: theme.vars.palette.common.white,
+      color: theme.vars.palette.text.primary,
       "& svg": { fontSize: "var(--fontSizeNormal)" }
     }),
     [theme]

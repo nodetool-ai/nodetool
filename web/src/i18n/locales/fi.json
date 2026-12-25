@@ -1259,7 +1259,6 @@
       "deleteStop": "Poista väripiste"
     }
   },
-  "batch2_19": {},
   "batch2_2": {
     "layout": {
       "changeError": "Tallennettua asettelua ei voitu muuttaa.",
@@ -1801,7 +1800,6 @@
       "billingAndSecurity": "API-käyttö laskutetaan suoraan palveluntarjoajaltasi. Avaimet salataan ja hallitaan Asetuksissa."
     }
   },
-  "batch2_8": {},
   "batch2_9": {
     "versionHistory": {
       "title": "Versiot",
@@ -3236,7 +3234,8 @@
         "comfyWorkflow": {
           "note": "Ajaa kiinnitetyn ComfyUI-työnkulun Comfy Cloudissa vain ComfyUI:n ydinsolmuilla. Viiden sekunnin otto kestää noin yhdestä kahteen minuuttia. Kameraesiasetukset ohjaavat kehotetta, ne eivät ole geometristä kameran ohjausta.",
           "open": "Avaa ComfyUI-työnkulku"
-        }
+        },
+        "referencesHelp": "Valitse otoksen stillkuva tai viitekuvat ohjaamaan tätä leikettä. Jos poistat kaikki valinnat, leike luodaan pelkän kehotteen perusteella."
       },
       "takesGallery": {
         "clips": "Leikkeet",
@@ -3270,10 +3269,6 @@
         "deleteTooltip": "Poista tämä otos",
         "edit": "Muokkaa",
         "editTooltip": "Avaa tämän otoksen kentät, otot ja käsikirjoituksen repliikit sen kortin alle",
-        "iterate": "Iteroi",
-        "iterateDescription": "Kuvaile tehtävä muutos. Nykyinen leike renderöidään uudelleen huomautuksesi mukaisesti.",
-        "iterateDialogTitle": "Iteroi tätä leikettä",
-        "iteratePlaceholder": "esim. tee siitä tummempi, lisää sadetta",
         "iterateTooltip": "Renderöi tämä leike uudelleen huomautuksen mukaisesti",
         "noDocumentLinks": "Ei vielä mitään",
         "openCutTooltip": "Avaa leikkaus tämän otoksen leike valittuna",
@@ -6562,7 +6557,6 @@
         "moreStarters_one": "{{count}} lisää",
         "moreStarters_other": "{{count}} lisää",
         "pickSkillOrDescribe": "Valitse taito, josta aloittaa, tai kuvaile vain, mitä haluat.",
-        "guidedFlowsRegion": "Aloita ohjatulla kululla",
         "newProject": "Uusi projekti",
         "newProjectHint": "Aloita tämä uudessa projektissa, joka nimetään kehotteesi mukaan",
         "newProjectError": "Projektia ei voitu luoda: {{error}}",
@@ -6630,10 +6624,6 @@
             "title": "Lisää kuvaan tehoste",
             "description": "Tee yhdestä kuvasta lyhyt tehostevideo"
           }
-        },
-        "allTypes": {
-          "title": "Lisää tapoja aloittaa",
-          "description": "Valmiit esimerkit, tyhjät dokumentit, 3D, pelit, käsikirjoitukset, ääneen luku, taidot ja studiot"
         },
         "recentProjects": {
           "heading": "Viimeisimmät projektit",
@@ -6919,68 +6909,6 @@
     },
     "workflowFormModal": {
       "title": "Työnkulun asetukset"
-    }
-  },
-  "pass3_38": {
-    "workflowList": {
-      "duplicateError": "Työnkulkua ei voitu monistaa: {{error}}",
-      "renameError": "Työnkulun \"{{name}}\" uudelleennimeäminen epäonnistui.",
-      "searchPlaceholder": "Hae työnkulkuja",
-      "loading": "Ladataan työnkulkuja",
-      "loadErrorTitle": "Työnkulkuja ei voitu ladata",
-      "loadErrorDescription": "Yritä myöhemmin uudelleen.",
-      "retry": "Yritä uudelleen",
-      "emptyFavoritesTitle": "Ei suosikkityönkulkuja",
-      "emptyFavoritesDescription": "Lisää työnkulku suosikkeihisi napsauttamalla sen tähtikuvaketta.",
-      "noMatchesTitle": "Ei vastaavia työnkulkuja",
-      "adjustSearchAndTags": "Kokeile muuttaa hakusanaa tai tunnistesuodattimia.",
-      "adjustSearch": "Kokeile toista hakusanaa.",
-      "adjustTags": "Kokeile poistaa joitakin tunnistesuodattimia.",
-      "noFilterMatches": "Mikään työnkulku ei vastaa nykyisiä suodattimia.",
-      "emptyTitle": "Ei vielä työnkulkuja",
-      "emptyDescription": "Luo ensimmäinen työnkulkusi yllä olevalla +-painikkeella."
-    },
-    "workflowListItem": {
-      "selectWorkflow": "Valitse työnkulku {{name}}",
-      "openWorkflow": "Avaa työnkulku {{name}}",
-      "workflowName": "Työnkulun nimi",
-      "renameTooltip": "Nimeä uudelleen kaksoisnapsauttamalla",
-      "addFavorite": "Lisää suosikkeihin",
-      "removeFavorite": "Poista suosikeista"
-    },
-    "workflowListView": {
-      "today": "Tänään",
-      "yesterday": "Eilen",
-      "workflowsLabel": "Työnkulut"
-    }
-  },
-  "pass3_39": {
-    "workflowToolbar": {
-      "filterByTags": "Suodata tunnisteiden mukaan",
-      "deleteSelected_one": "Poista {{count}} valittu työnkulku",
-      "deleteSelected_other": "Poista {{count}} valittua työnkulkua",
-      "showSelectionCheckboxes": "Näytä valintaruudut",
-      "hideSelectionCheckboxes": "Piilota valintaruudut",
-      "showAllWorkflows": "Näytä kaikki työnkulut",
-      "showFavoritesOnly": "Näytä vain suosikit",
-      "showGraphPreview": "Näytä graafin esikatselu",
-      "hideGraphPreview": "Piilota graafin esikatselu",
-      "sortBy": "Lajittele: {{field}}",
-      "date": "päivämäärä",
-      "name": "nimi",
-      "sortByDate": "Lajittele päivämäärän mukaan",
-      "sortByName": "Lajittele nimen mukaan",
-      "clearTagFilters": "Tyhjennä kaikki tunnistesuodattimet"
-    },
-    "workflowTriggerIndicator": {
-      "disabledAfterFailures": "Laukaisin poistettiin käytöstä {{count}} peräkkäisen epäonnistumisen jälkeen.",
-      "disabledExpired": "Laukaisin poistettiin käytöstä, koska sen voimassaolo on päättynyt.",
-      "disabledRunLimit": "Laukaisin poistettiin käytöstä, koska se saavutti ajorajansa.",
-      "disabled": "Laukaisin poistettu käytöstä.",
-      "lastRunFailed": "Laukaisin on viritetty, mutta viimeisin ajo epäonnistui: {{error}}",
-      "armed": "Laukaisin viritetty",
-      "armedCount_one": "{{count}} laukaisin viritetty",
-      "armedCount_other": "{{count}} laukaisinta viritetty"
     }
   },
   "pass3_4": {
@@ -8424,7 +8352,8 @@
         "deleteDescription": "Poista ”{{shot}}” taulusta. Luodut stillkuvat ja leikkeet säilyvät aineistokirjastossasi.",
         "generateStill": "Luo still-kuva",
         "generateStillTooltip": "Luo still-kuva ja valitse sen malli",
-        "generateStillPricedTooltip": "Luo still-kuva ja valitse sen malli · noin {{cost}}"
+        "generateStillPricedTooltip": "Luo still-kuva ja valitse sen malli · noin {{cost}}",
+        "stopGeneration": "Pysäytä luonti"
       }
     }
   },
@@ -8477,7 +8406,8 @@
         "editShot": "Muokkaa otosta",
         "play": "Toista",
         "uploadStill": "Lataa still-kuva",
-        "openAsWorkflow": "Avaa työnkulkuna"
+        "openAsWorkflow": "Avaa työnkulkuna",
+        "stopGeneration": "Pysäytä luonti"
       },
       "shotInsertPoint": {
         "insert": "Lisää otos",
@@ -9410,6 +9340,7 @@
       "collectedItems": [
         "Minkä tyyppinen sovellus lähetti tapahtuman (Cloud, työpöytä, paikallinen verkko), sovelluksen versio ja käyttöjärjestelmäperhe.",
         "Että sovellus käynnistyi, työnkulku luotiin tai työnkulku suoritettiin.",
+        "Kieli, jota selaimesi tai tietokoneesi pyytää, esimerkiksi saksa, ja aikavyöhykkeesi maanosa, esimerkiksi Eurooppa. Ei koskaan maatasi, kaupunkiasi tai tarkkaa aikavyöhykettäsi.",
         "Ajosta: paikallinen vai pilvi, solmujen määrä välinä (esim. 6–20), kesto välinä ja epäonnistumisesta luokka, kuten palveluntarjoaja tai aikakatkaisu.",
         "Ensimmäisessä istunnossa: että aloitusvaihtoehdot näytettiin, mikä niistä valittiin, ensimmäisen tuloksen laji (kuten keskustelu tai kuvakäsikirjoitus) ja siihen kulunut aika vaihteluvälinä sekä näyttöluokka (puhelin, tabletti tai tietokone).",
         "Mitä välilehti-, sivu- ja paneelityyppejä istunnossa avattiin, kuten aikajana, Asetukset tai tarkastelupaneeli, kukin laskettuna kerran istuntoa kohden. Ei koskaan sitä, mikä dokumentti tai projekti.",
@@ -9554,6 +9485,10 @@
         "ATLARA_API_KEY": {
           "button": "Hanki Atlara API-avain",
           "tooltip": "Siirry Atlara:n API-avainsivulle"
+        },
+        "BF16_API_KEY": {
+          "button": "Hanki bf16.ai API-avain",
+          "tooltip": "Siirry bf16.ai:n API-avainsivulle"
         },
         "HF_TOKEN": {
           "button": "Hanki Hugging Face -tunnus",
@@ -10594,8 +10529,8 @@
       "generateStill": "Luo still-kuva",
       "editStill": "Muokkaa still-kuvaa",
       "closeEditStill": "Sulje still-editori",
-      "iterate": "Tee versio klipistä…",
-      "deleteShot": "Poista otos"
+      "deleteShot": "Poista otos",
+      "stopGeneration": "Pysäytä luonti"
     },
     "shotEditTable": {
       "camera": {
@@ -11154,7 +11089,6 @@
       "requestCost": "{{count}} pyyntöä · arviolta {{cost}}{{partial, select, true { ({{pricedCount}} hinnoiteltu)} other {}}}",
       "requestCountUnpriced": "{{count}} pyyntöä · hinnoittelu ei saatavilla",
       "providerPricingNote": "Hinnat tulevat valitulta palveluntarjoajalta ja voivat muuttua.",
-      "clipPartTag": "Osa {{position}}/{{count}} · {{window}}",
       "downloadFailed": "Kuvakäsikirjoituksen lataaminen epäonnistui: {{error}}",
       "undoTooltip": "Kumoa",
       "redoTooltip": "Tee uudelleen",
@@ -11236,7 +11170,24 @@
       "renderStillsCount_one": "Renderöi {{count}} still-kuva",
       "renderStillsCount_other": "Renderöi {{count}} still-kuvaa",
       "renderClipsCount_one": "Renderöi {{count}} klippi",
-      "renderClipsCount_other": "Renderöi {{count}} klippiä"
+      "renderClipsCount_other": "Renderöi {{count}} klippiä",
+      "stopGeneration": "Pysäytä luonti",
+      "clearSelection": "Tyhjennä valinta",
+      "selectionActions": "Valitut otokset",
+      "selectedShotsCount_one": "Valitut otokset: {{count}}",
+      "selectedShotsCount_other": "Valitut otokset: {{count}}",
+      "renderSelectedStills_one": "Luo stillkuvat ({{count}})",
+      "renderSelectedStills_other": "Luo stillkuvat ({{count}})",
+      "renderSelectedClips_one": "Luo leikkeet ({{count}})",
+      "renderSelectedClips_other": "Luo leikkeet ({{count}})",
+      "renderSelectedStillsTitle_one": "Luo valitut stillkuvat ({{count}})",
+      "renderSelectedStillsTitle_other": "Luo valitut stillkuvat ({{count}})",
+      "renderSelectedClipsTitle_one": "Luo valitut leikkeet ({{count}})",
+      "renderSelectedClipsTitle_other": "Luo valitut leikkeet ({{count}})",
+      "deleteSelectedTitle_one": "Poista otokset ({{count}})",
+      "deleteSelectedTitle_other": "Poista otokset ({{count}})",
+      "deleteSelectedDescription_one": "Poistetaanko valitut otokset ({{count}}) kuvakäsikirjoituksesta? Voit kumota tämän.",
+      "deleteSelectedDescription_other": "Poistetaanko valitut otokset ({{count}}) kuvakäsikirjoituksesta? Voit kumota tämän."
     },
     "storyboard": {
       "errors": {
@@ -14760,26 +14711,8 @@
       }
     },
     "documents": {
-      "title": "Dokumentit",
-      "subtitle": "Avaa nykyisen projektin dokumentteja.",
-      "search": "Hae dokumentteja",
-      "loading": "Ladataan dokumentteja…",
-      "loadFailureTitle": "Dokumenttien lataaminen epäonnistui",
-      "loadFailureSummary": "Projektin dokumenttien lataaminen epäonnistui",
-      "tryAgainLater": "Yritä myöhemmin uudelleen.",
-      "cloudLoadFailure": "Pilvidokumentteja ei voitu luetella: {{error}}",
-      "cloudLoadFailureSummary": "Cloud documents failed to list in the desktop app",
       "cloudWindowStarting": "NodeTool käynnistyy vielä. Avaa pilviasiakirja uudelleen hetken kuluttua.",
       "cloudWindowSignedOut": "Kirjaudu NodeTool Cloudiin avataksesi tämän asiakirjan.",
-      "noMatching": "Ei vastaavia dokumentteja",
-      "noMatchingDescription": "Tämä hakee vain dokumentteja. Keskustelut ovat Keskusteluissa ja lähetetyt tiedostot Kirjastossa.",
-      "noDocuments": "Ei vielä dokumentteja",
-      "emptyDescription": "Tässä projektissa luodut työnkulut, tekstitiedostot ja muut dokumentit näkyvät täällä. Lähetetyt tiedostot ovat Kirjastossa.",
-      "treeLabel": "Projektin dokumentit",
-      "rename": "Nimeä {{name}} uudelleen",
-      "duplicate": "Monista {{name}}",
-      "delete": "Poista {{name}}",
-      "renameAction": "Nimeä uudelleen",
       "collapseGroup": "Tiivistä {{group}}",
       "expandGroup": "Laajenna {{group}}",
       "group": {
@@ -14805,15 +14738,10 @@
         "game": "Peli",
         "text": "Tekstitiedosto"
       },
-      "duplicateFailure": "Kohteen {{name}} monistaminen epäonnistui: {{error}}",
-      "deleteFailure": "Kohteen {{name}} poistaminen epäonnistui: {{error}}",
-      "unknownError": "Tuntematon virhe",
       "deleteConfirmTitle": "Poistetaanko {{type}}?",
       "deleteEntityDescription": "”{{name}}” ei ole enää referenssi. Sen tiedosto säilyy.",
-      "deleteDescription": "\"{{name}}\" poistetaan pysyvästi.",
       "deleteAction": "Poista",
-      "cancel": "Peruuta",
-      "document": "dokumentti"
+      "cancel": "Peruuta"
     },
     "logs": {
       "title": "Lokit",
@@ -17932,27 +17860,6 @@
   },
   "i18n-next65": {
     "timeline": {
-      "listPanel": {
-        "untitled": "Nimetön video",
-        "nameLabel": "Aikajanan nimi",
-        "copyName": "{{name}} (kopio)",
-        "createError": "luoda aikajanaa",
-        "importError": "tuoda aikajanaa",
-        "duplicateError": "monistaa aikajanaa",
-        "newTimeline": "Uusi aikajana",
-        "importTimeline": "Tuo aikajana (.zip)",
-        "importTimelineTooltip": "Tuo aikajana (.zip tai Premiere XML pakattuna median kanssa)",
-        "importTimelineArchive": "Tuo aikajana-arkisto",
-        "imported": "Tuotu {{name}}",
-        "missingAssets_one": "1 aineisto puuttui arkistosta",
-        "missingAssets_other": "{{count}} aineistoa puuttui arkistosta",
-        "missingClips_one": "1 leike jätettiin pois, koska sen media puuttui zip-tiedostosta",
-        "missingClips_other": "{{count}} leikettä jätettiin pois, koska niiden media puuttui zip-tiedostosta",
-        "notCarriedOver": "Ei siirretty Premierestä: {{warnings}}",
-        "singular": "aikajana",
-        "plural": "aikajanat",
-        "emptyDescription": "Luo uusi videon aikajana yllä olevalla +-painikkeella."
-      },
       "player": {
         "loading": "Ladataan sekvenssiä",
         "notFoundTitle": "Sekvenssiä ei löydy",
@@ -19904,6 +19811,29 @@
     "signIn": "Kirjaudu sen jälkeen sisään ja päivitä mallit. Mallit, joita Copilot-tilauksesi ei sisällä, eivät näy.",
     "refreshModels": "Päivitä mallit"
   },
+  "dreamina": {
+    "install": "Asenna Dreamina CLI",
+    "installing": "Asennetaan Dreamina CLI:tä…",
+    "installed": "Asennettu",
+    "notInstalled": "Ei asennettu",
+    "connected": "Yhdistetty",
+    "checking": "Tarkistetaan asennusta…",
+    "description": "Luo kuvia, videota ja Seed Audiota Dreamina-tililläsi virallisen CLI:n kautta. API-avainta ei tarvita.",
+    "installDescription": "Lataa tarkistetun dreamina-canvas-suoritettavan tiedoston NodeToolin sovellustietoihin.",
+    "signInDescription": "Kirjaudu kerran selaimessa yhdistääksesi Dreamina-tilisi.",
+    "signIn": "Kirjaudu Dreaminaan",
+    "startingSignIn": "Aloitetaan kirjautumista…",
+    "waitingForApproval": "Odotetaan hyväksyntää…",
+    "approveInstructions": "Hyväksy käyttö avautuneella Dreamina-sivulla. NodeTool yhdistää automaattisesti hyväksynnän jälkeen.",
+    "verificationCode": "Vahvistuskoodi",
+    "openSignIn": "Avaa Dreamina-kirjautuminen",
+    "cancel": "Peruuta",
+    "refresh": "Päivitä",
+    "signOut": "Kirjaudu ulos",
+    "balance": "{{amount}} käytettävissä",
+    "statusUnavailable": "Tila ei saatavilla",
+    "setupFailed": "Dreamina-määritys epäonnistui"
+  },
   "batch2_29": {
     "storyboardPanel": {
       "hint": "Vedä otos videoraidalle tai paina Enter sijoittaaksesi sen toistopisteeseen.",
@@ -19957,7 +19887,6 @@
   "shareDocument": {
     "description": "Kuka tahansa tälle palvelimelle kirjautunut, joka avaa katselu- tai muokkauslinkin, saa linkille määritetyn roolin. Katselijat voivat avata asiakirjan. Muokkaajat voivat myös tallentaa muutoksia. Vain sinä voit poistaa sen tai muuttaa, kenellä on pääsy. Linkin kumoaminen estää uusia henkilöitä liittymästä. Jo liittyneet henkilöt pysyvät alla olevassa luettelossa.",
     "shareAction": "Jaa…",
-    "shareNamed": "Jaa {{name}}",
     "review": {
       "role": "Katselmointilinkki",
       "copyLink": "Kopioi katselmointilinkki",
@@ -19999,7 +19928,27 @@
       "sourceViewLink": "katselulinkki",
       "sourceEditLink": "muokkauslinkki",
       "sourceDisabled": "{{source}} (poistettu käytöstä)"
-    }
+    },
+    "guest": {
+      "links": "Vieraslinkit",
+      "description": "Vieraslinkki avaa dokumentin ilman tiliä. Käyttäjät liittyvät antamalla nimen ja näkyvät alla olevassa luettelossa. Peru linkki, jos et halua uusia vieraita.",
+      "copyViewLink": "Kopioi vieraslinkki katseluun",
+      "copyEditLink": "Kopioi vieraslinkki muokkaukseen",
+      "thisComputerOnly": "Tämä linkki toimii vain tällä tietokoneella. Aseta palvelimen NODETOOL_PUBLIC_URL osoitteeseen, jota muut käyttävät.",
+      "chip": "Vieras",
+      "joinTitle": "Liity: {{name}}",
+      "joinDescription": "Anna nimi. Muut tämän dokumentin käyttäjät näkevät sen.",
+      "nameLabel": "Nimesi",
+      "join": "Liity",
+      "signedInAs": "{{name}} (vieras)",
+      "leave": "Poistu",
+      "unavailable": "Tämä vieraslinkki on virheellinen tai peruttu. Pyydä lähettäjältä uusi.",
+      "removed": "Sinulla ei ole enää pääsyä tähän dokumenttiin. Ota yhteyttä linkin lähettäjään.",
+      "full": "Tämän linkin vierasraja on täynnä. Pyydä lähettäjältä uusi.",
+      "failed": "Liittyminen ei onnistunut. Tarkista yhteys ja yritä uudelleen.",
+      "viewOnlyImage": "Voit vain katsella tätä kuvaa. Tekemiäsi muutoksia ei tallenneta."
+    },
+    "ownerOnly": "Käyttöoikeuksia ei voitu ladata. Vain omistaja voi jakaa tämän dokumentin."
   },
   "timelineAutomation": {
     "groups": {
@@ -20552,10 +20501,8 @@
       "downloadLabel": "Lataa {{title}}",
       "retake": "Uusi samoilla asetuksilla",
       "retakeLabel": "Uusi {{title}} samoilla asetuksilla",
-      "sendToTimeline": "Lähetä aikajanalle",
       "sendToTimelineLabel": "Lähetä {{title}} aikajanalle",
       "openAsWorkflow": "Avaa työnkulkuna",
-      "openAsWorkflowLabel": "Avaa {{title}} työnkulkuna",
       "loadFailed": "Tulosta ei voitu ladata: {{reason}}",
       "downloaded": "{{name}} ladattu",
       "downloadFailed": "Lataus ei onnistunut: {{reason}}",
@@ -20570,7 +20517,6 @@
         "retake": "Muuta tätä leikettä",
         "extend": "Jatka tätä leikettä"
       },
-      "openInSketch": "Avaa luonnoksessa",
       "reusePrompt": "Käytä kehotetta uudelleen",
       "sketchTitle": "Luotu kuva",
       "keyRejected": "Palveluntarjoaja hylkäsi API-avaimen. Tarkista se kohdassa Asetukset → Mallit ja palveluntarjoajat."
@@ -20984,9 +20930,6 @@
     "saveFailed": "Sähköpostiasetusta ei tallennettu. Yritä uudelleen."
   },
   "firstRun": {
-    "ariaLabel": "Aloita tuloksesta",
-    "heading": "Tee jotain alle minuutissa",
-    "subline": "Kaikki on valmiiksi täytetty. Kokeile yhtä ja muuta se sitten omaksi ideaksesi.",
     "firstTask": {
       "prompt": "Anna kolme ideaa 30 sekunnin videoon ketusta ensilumessa, yksi rivi kustakin.",
       "actionConnect": "Yhdistä malli ja lähetä"
@@ -20996,17 +20939,12 @@
       "description": "Kettu etsii viimeistä tammenterhoa. Avautuu suunnitteluun, yksi napsautus kirjoittaa sen."
     },
     "storyboard": {
-      "title": "Tee lyhytelokuvan kuvakäsikirjoitus",
-      "description": "Majakanvartija ja rantaan ajautunut robotti. Avautuu käsikirjoitukseen, yksi napsautus kirjoittaa sen.",
-      "brief": "Majakanvartija löytää myrskyn jälkeen rantaan ajautuneen pienen robotin ja opettaa sen pitämään valon palamassa."
+      "description": "Majakanvartija ja rantaan ajautunut robotti. Avautuu käsikirjoitukseen, yksi napsautus kirjoittaa sen."
     },
     "template": {
       "title": "Suorita malli",
-      "description": "Mainosteksti kolmella sävyllä, tuote on jo täytetty. Paina Suorita.",
-      "descriptionConnect": "Mainosteksti kolmella sävyllä, tuote on jo täytetty. Toimii, kun malli on yhdistetty."
-    },
-    "opening": "Avataan…",
-    "startFailed": "Aloitusta ei voitu avata: {{error}}"
+      "description": "Mainosteksti kolmella sävyllä, tuote on jo täytetty. Paina Suorita."
+    }
   },
   "localAgents": {
     "ariaLabel": "Koodausagenttisi",
@@ -22760,7 +22698,6 @@
         "apps": "Sovellukset",
         "sketches": "Luonnokset",
         "text": "Teksti",
-        "model3d": "3D",
         "games": "Pelit",
         "scripts": "Skriptit"
       },
@@ -22770,11 +22707,9 @@
         "workflow": "Työnkulku",
         "application": "Sovellus",
         "sketch": "Luonnos",
-        "svg": "SVG",
         "text": "Teksti",
         "script": "Käsikirjoitus",
         "jsscript": "JS-skripti",
-        "model3d": "3D-malli",
         "game": "Peli"
       },
       "summaries": {
@@ -22854,5 +22789,112 @@
       "ai": "Tekoäly",
       "shot": "Otos"
     }
+  },
+  "sceneClipBracket": {
+    "noImages": "Renderöi näille otoksille still-kuvat tai lisää hahmolle tai paikalle viitekuva.",
+    "protected": "Tämän kohtausleikkeen otos suojaa lähdetiedostonsa.",
+    "batchSceneClips_one": "{{count}} kohtausleike",
+    "batchSceneClips_other": "{{count}} kohtausleikettä",
+    "batchSingleShots_one": "{{count}} yksittäinen otos",
+    "batchSingleShots_other": "{{count}} yksittäistä otosta",
+    "batchBlocked": "Ei renderöity: {{shots}}. {{reason}}",
+    "sceneModel": "Kohtausleikkeen malli",
+    "length_one": "{{count}} otos · {{duration}}",
+    "length_other": "{{count}} otosta · {{duration}}",
+    "automatic": "automaattinen",
+    "startHandle": "Siirrä kohtausleikkeen alkua (nuolinäppäimet)",
+    "endHandle": "Siirrä kohtausleikkeen loppua (nuolinäppäimet)",
+    "menu": "Kohtausleikkeen toiminnot",
+    "open": "Asetukset ja renderöinti…",
+    "addPrevious": "Lisää edellinen otos",
+    "addNext": "Lisää seuraava otos",
+    "removeFirst": "Poista ensimmäinen otos",
+    "removeLast": "Poista viimeinen otos",
+    "splitAfter": "Jaa otoksen {{number}} jälkeen",
+    "joinNext": "Yhdistä seuraaviin otoksiin",
+    "group": "Ryhmitä seuraavan otoksen kanssa",
+    "leadsTo": "Johtaa seuraavaan otokseen…",
+    "leadsToLabel": "Miten otos {{number}} johtaa seuraavaan",
+    "play": "Toista kohtausleike",
+    "pause": "Tauko",
+    "seek": "Kohta kohtausleikkeessä",
+    "openShort": "Avaa leike",
+    "label": "Kohtausleike: {{length}}, {{status}}",
+    "renderAlone": "Renderöi vain tämä otos"
+  },
+  "storyboardClipEdit": {
+    "stop": "Pysäytä",
+    "stopped": "Pysäytetty ennen tuloksen saapumista.",
+    "retryStopped": "Pysäytetty. Aiempi tulos säilyy.",
+    "retryFailed": "Uusi yritys epäonnistui. Aiempi tulos säilyy. {{reason}}",
+    "finishNote": "Mallin vastaus on saapunut. Yritä uudelleen vain valmistelee sen maksutta.",
+    "renderAgain": "Renderöi uudelleen",
+    "overlapCovers": "Tämä tehtiin ilman samaan kohtaan säilytettyä muokkausta. Jos säilytät tämän, korjaus peittyy. Yritä uudelleen, niin se tulee mukaan.",
+    "overlapRemoved": "Tässä näkyy yhä poistamasi muokkauksen muutos. Yritä uudelleen, niin renderöidään ilman sitä.",
+    "overlapKeptCovers": "Tämä muokkaus peittää toisen säilytetyn muokkauksen korjauksen. Poista se ja tee uudelleen, niin molemmat säilyvät.",
+    "overlapKeptRemoved": "Tässä muokkauksessa näkyy yhä poistetun muokkauksen muutos. Poista se ja tee uudelleen.",
+    "frameCheckOnly": "Tämä videomalli ei ota viitekuvaa. Kuva näyttää vain, ymmärretäänkö ohje.",
+    "title": "Muokkaa leikettä",
+    "entry": "Muokkaa osaa leikkeestä…",
+    "playerLabel": "Muokattava leike",
+    "compareLabel": "Alueen vertailuversio",
+    "play": "Toista",
+    "pause": "Keskeytä",
+    "time": "{{at}} s / {{total}} s",
+    "tools": "Merkintätyökalu",
+    "pen": "Piirrä",
+    "note": "Kirjoita muistiinpano",
+    "undoMark": "Kumoa viimeisin merkintä",
+    "notePlaceholder": "Kirjoita muistiinpano ja paina Enter",
+    "timeline": "Leikkeen aikajana",
+    "shotSegment": "Otos {{number}}",
+    "rangeStart": "Alueen alku",
+    "rangeEnd": "Alueen loppu",
+    "rangeLabel": "{{start}}–{{end}}",
+    "rangeFollows": "Alue määräytyy kommenttisi mukaan.",
+    "seconds": "{{value}} s",
+    "edits": "Muokkaukset",
+    "newEdit": "Uusi muokkaus",
+    "noEdits": "Pysäytä kohtaan, jossa jokin on vialla. Ympyröi se tai kirjoita, mitä muutetaan.",
+    "marksOnly": "Merkitty alue",
+    "earlierClip": "Aiemman leikkeen muokkaukset: {{number}}",
+    "status": {
+      "open": "Ei suoritettu",
+      "rendering": "Renderöidään",
+      "ready": "Valmis tarkistettavaksi",
+      "kept": "Säilytetty",
+      "failed": "Epäonnistui"
+    },
+    "comment": "Mitä pitää muuttaa?",
+    "commentPlaceholder": "Esimerkiksi: poista tämä.",
+    "instruction": "Ohje mallille",
+    "frameStep": "1. Tarkista korjaus tässä ruudussa (valinnainen)",
+    "fixFrame": "Korjaa tämä ruutu",
+    "useFrame": "Käytä tätä ruutua",
+    "skipFrame": "Ohita",
+    "tryAgain": "Yritä uudelleen",
+    "frameProposed": "Korjattu ruutu",
+    "frameApproved": "Ruutu hyväksytty",
+    "rangeStep": "2. Muokkaa aluetta",
+    "renderRange": "Muokkaa tätä aluetta",
+    "renderingRange": "Aluetta muokataan…",
+    "sendFrame": "Lähetä korjattu ruutu videomallille",
+    "sliceNote": "Mallin lyhin leike on {{min}} s. Alueen ympäriltä lähetetään {{slice}} s. Vain alue käytetään.",
+    "cost": "Arvioitu hinta: {{cost}}",
+    "costUnknown": "Mallille ei ole julkaistua hintaa.",
+    "retryCost": "Uuden ajon hinta",
+    "instructionCost": "Tekstimallisi kirjoittaa ohjeen. Se laskutetaan tokeneina.",
+    "noVideoModel": "Videota muokkaavaa mallia ei ole. Lisää palveluntarjoaja asetuksissa.",
+    "compare": "Vertaa ennen ja jälkeen",
+    "before": "Ennen",
+    "after": "Jälkeen",
+    "keep": "Säilytä",
+    "discard": "Hylkää",
+    "remove": "Poista muokkaus",
+    "applyKept": "Ota säilytetyt muokkaukset käyttöön",
+    "notApplied": "Valittu leike ei sisällä säilytettyjä muokkauksia.",
+    "noClip": "Otoksella ei ole leikettä. Renderöi se ensin.",
+    "notLoaded": "Leikettä ladataan vielä.",
+    "failed": "Muokkausta ei voitu suorittaa."
   }
 }

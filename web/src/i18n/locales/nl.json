@@ -1259,7 +1259,6 @@
       "deleteStop": "Stop verwijderen"
     }
   },
-  "batch2_19": {},
   "batch2_2": {
     "layout": {
       "changeError": "Kan de opgeslagen lay-out niet wijzigen.",
@@ -1801,7 +1800,6 @@
       "billingAndSecurity": "API-gebruik wordt rechtstreeks door je provider gefactureerd. Sleutels zijn versleuteld en worden beheerd in Instellingen."
     }
   },
-  "batch2_8": {},
   "batch2_9": {
     "versionHistory": {
       "title": "Versies",
@@ -3236,7 +3234,8 @@
         "comfyWorkflow": {
           "note": "Voert een vastgezette ComfyUI-workflow uit op Comfy Cloud met kern ComfyUI-nodes, wat ongeveer één tot twee minuten per opname van vijf seconden duurt. Cameravoorinstellingen begeleiden de prompt. Het zijn geen geometrische camerabesturingen.",
           "open": "Open de ComfyUI-workflow"
-        }
+        },
+        "referencesHelp": "Kies het stilstaande beeld van het shot of entiteitsreferenties om deze clip te sturen. Als je alles uitschakelt, wordt de clip alleen op basis van de prompt gegenereerd."
       },
       "takesGallery": {
         "clips": "Klemmen",
@@ -3270,10 +3269,6 @@
         "deleteTooltip": "Verwijder deze opname",
         "edit": "Bewerken",
         "editTooltip": "Open de velden, opnames en scriptregels van deze opname onder de kaart",
-        "iterate": "Herhaal",
-        "iterateDescription": "Beschrijf de wijziging die moet worden doorgevoerd. De huidige clip wordt opnieuw weergegeven met uw notitie toegepast.",
-        "iterateDialogTitle": "Herhaal dit fragment",
-        "iteratePlaceholder": "bijv. maak het donkerder, voeg regen toe",
         "iterateTooltip": "Geef deze clip opnieuw weer met een toegepaste notitie",
         "noDocumentLinks": "Nog niets",
         "openCutTooltip": "Open de cut met de clip van deze opname geselecteerd",
@@ -6562,7 +6557,6 @@
         "moreStarters_one": "{{count}} meer",
         "moreStarters_other": "{{count}} meer",
         "pickSkillOrDescribe": "Kies een vaardigheid om mee te beginnen, of beschrijf gewoon wat je wilt.",
-        "guidedFlowsRegion": "Begin met een begeleide stroom",
         "newProject": "Nieuw project",
         "newProjectHint": "Start dit in een nieuw project, genoemd naar uw prompt",
         "newProjectError": "Kon het project niet aanmaken: {{error}}",
@@ -6630,10 +6624,6 @@
             "title": "Voeg een effect toe aan een foto",
             "description": "Verander één foto in een korte effectclip"
           }
-        },
-        "allTypes": {
-          "title": "Meer manieren om te beginnen",
-          "description": "Kant-en-klare voorbeelden, lege documenten, 3D, games, scripts, voorlezen, skills en studio's"
         },
         "recentProjects": {
           "heading": "Recente projecten",
@@ -6919,68 +6909,6 @@
     },
     "workflowFormModal": {
       "title": "Workflow-instellingen"
-    }
-  },
-  "pass3_38": {
-    "workflowList": {
-      "duplicateError": "Kan werkstroom niet dupliceren: {{error}}",
-      "renameError": "Kan de naam \"{{name}}\" niet wijzigen.",
-      "searchPlaceholder": "Zoekwerkstromen",
-      "loading": "Werkstromen laden",
-      "loadErrorTitle": "Kan werkstromen niet laden",
-      "loadErrorDescription": "Probeer het later opnieuw.",
-      "retry": "Opnieuw proberen",
-      "emptyFavoritesTitle": "Geen favoriete workflows",
-      "emptyFavoritesDescription": "Klik op het sterpictogram in een workflow om deze aan uw favorieten toe te voegen.",
-      "noMatchesTitle": "Geen overeenkomende workflows",
-      "adjustSearchAndTags": "Probeer uw zoekterm- of tagfilters aan te passen.",
-      "adjustSearch": "Probeer een andere zoekterm.",
-      "adjustTags": "Probeer enkele tagfilters te verwijderen.",
-      "noFilterMatches": "Er zijn geen workflows die overeenkomen met de huidige filters.",
-      "emptyTitle": "Nog geen werkstromen",
-      "emptyDescription": "Creëer uw eerste workflow met de + knop hierboven."
-    },
-    "workflowListItem": {
-      "selectWorkflow": "Selecteer werkstroom {{name}}",
-      "openWorkflow": "Werkstroom openen {{name}}",
-      "workflowName": "Naam van de workflow",
-      "renameTooltip": "Dubbelklik om de naam te wijzigen",
-      "addFavorite": "Toevoegen aan favorieten",
-      "removeFavorite": "Verwijderen uit favorieten"
-    },
-    "workflowListView": {
-      "today": "Vandaag",
-      "yesterday": "Gisteren",
-      "workflowsLabel": "Werkstromen"
-    }
-  },
-  "pass3_39": {
-    "workflowToolbar": {
-      "filterByTags": "Filter op tags",
-      "deleteSelected_one": "Verwijder {{count}} geselecteerde workflow",
-      "deleteSelected_other": "Verwijder {{count}} geselecteerde workflows",
-      "showSelectionCheckboxes": "Selectievakjes tonen",
-      "hideSelectionCheckboxes": "Selectievakjes verbergen",
-      "showAllWorkflows": "Toon alle werkstromen",
-      "showFavoritesOnly": "Toon alleen favorieten",
-      "showGraphPreview": "Grafiekvoorbeeld weergeven",
-      "hideGraphPreview": "Grafiekvoorbeeld verbergen",
-      "sortBy": "Sorteren op {{field}}",
-      "date": "datum",
-      "name": "naam",
-      "sortByDate": "Sorteer op datum",
-      "sortByName": "Sorteer op naam",
-      "clearTagFilters": "Wis alle tagfilters"
-    },
-    "workflowTriggerIndicator": {
-      "disabledAfterFailures": "Trigger uitgeschakeld na {{count}} opeenvolgende fouten.",
-      "disabledExpired": "Trigger uitgeschakeld omdat de vervaldatum is verstreken.",
-      "disabledRunLimit": "Trigger uitgeschakeld omdat de runlimiet is bereikt.",
-      "disabled": "Trigger uitgeschakeld.",
-      "lastRunFailed": "Trigger ingeschakeld, maar de laatste run mislukt: {{error}}",
-      "armed": "Trigger gewapend",
-      "armedCount_one": "{{count}} activeert gewapend",
-      "armedCount_other": "{{count}} activeert gewapend"
     }
   },
   "pass3_4": {
@@ -8424,7 +8352,8 @@
         "deleteDescription": "Verwijder “{{shot}}” van het bord. Gegenereerde foto's en clips blijven in uw itembibliotheek.",
         "generateStill": "Still genereren",
         "generateStillTooltip": "Genereer een still en kies het model",
-        "generateStillPricedTooltip": "Genereer een still en kies het model · ongeveer {{cost}}"
+        "generateStillPricedTooltip": "Genereer een still en kies het model · ongeveer {{cost}}",
+        "stopGeneration": "Generatie stoppen"
       }
     }
   },
@@ -8477,7 +8406,8 @@
         "editShot": "Shot bewerken",
         "play": "Afspelen",
         "uploadStill": "Still uploaden",
-        "openAsWorkflow": "Openen als workflow"
+        "openAsWorkflow": "Openen als workflow",
+        "stopGeneration": "Generatie stoppen"
       },
       "shotInsertPoint": {
         "insert": "Plaats een schot",
@@ -9410,6 +9340,7 @@
       "collectedItems": [
         "Welk soort app heeft de gebeurtenis verzonden (cloud, desktop, lokaal internet), de app-versie en de besturingssysteemfamilie.",
         "Dat de app is gestart, een workflow is gemaakt of een workflow is uitgevoerd.",
+        "De taal die uw browser of computer vraagt, zoals Duits, en het werelddeel van uw tijdzone, zoals Europa. Nooit uw land, uw stad of uw exacte tijdzone.",
         "Voor een run: lokaal of in de cloud, telt het knooppunt als een bereik (zoals 6-20), de duur als een bereik en voor een fout een categorie zoals provider of time-out.",
         "Voor een eerste sessie: dat de startkeuzes zijn getoond, welke is gekozen, het soort eerste resultaat (zoals chat of storyboard) met de tijd ernaartoe als bereik, en de schermklasse (telefoon, tablet of desktop).",
         "Welke soorten tabbladen, pagina’s en panelen in een sessie zijn geopend, zoals een tijdlijn, Instellingen of de inspector, elk één keer per sessie geteld. Nooit welk document of project.",
@@ -9550,6 +9481,10 @@
         "ATLARA_API_KEY": {
           "button": "Verkrijg de Atlara API-sleutel",
           "tooltip": "Ga naar het Atlara-platform om uw API-sleutel op te halen"
+        },
+        "BF16_API_KEY": {
+          "button": "Verkrijg de bf16.ai API-sleutel",
+          "tooltip": "Ga naar het bf16.ai-platform om uw API-sleutel op te halen"
         },
         "API_ROUTE_API_KEY": {
           "button": "API-routesleutel ophalen",
@@ -10594,8 +10529,8 @@
       "generateStill": "Still genereren",
       "editStill": "Still bewerken",
       "closeEditStill": "Stilleditor sluiten",
-      "iterate": "Clip verfijnen…",
-      "deleteShot": "Shot verwijderen"
+      "deleteShot": "Shot verwijderen",
+      "stopGeneration": "Generatie stoppen"
     },
     "shotEditTable": {
       "camera": {
@@ -11154,7 +11089,6 @@
       "requestCost": "{{count}} verzoeken · geschatte {{cost}}{{partial, select, true { ({{pricedCount}} geprijsd)} andere {}}}",
       "requestCountUnpriced": "{{count}} verzoeken · prijzen niet beschikbaar",
       "providerPricingNote": "Prijzen zijn afkomstig van de geselecteerde aanbieder en kunnen veranderen.",
-      "clipPartTag": "Deel {{position}} van {{count}} · {{window}}",
       "downloadFailed": "Kan storyboard niet downloaden: {{error}}",
       "undoTooltip": "Ongedaan maken",
       "redoTooltip": "Opnieuw uitvoeren",
@@ -11236,7 +11170,24 @@
       "renderStillsCount_one": "{{count}} still renderen",
       "renderStillsCount_other": "{{count}} stills renderen",
       "renderClipsCount_one": "{{count}} clip renderen",
-      "renderClipsCount_other": "{{count}} clips renderen"
+      "renderClipsCount_other": "{{count}} clips renderen",
+      "stopGeneration": "Generatie stoppen",
+      "clearSelection": "Selectie wissen",
+      "selectionActions": "Geselecteerde shots",
+      "selectedShotsCount_one": "Geselecteerde shots: {{count}}",
+      "selectedShotsCount_other": "Geselecteerde shots: {{count}}",
+      "renderSelectedStills_one": "Stilstaande beelden genereren ({{count}})",
+      "renderSelectedStills_other": "Stilstaande beelden genereren ({{count}})",
+      "renderSelectedClips_one": "Clips genereren ({{count}})",
+      "renderSelectedClips_other": "Clips genereren ({{count}})",
+      "renderSelectedStillsTitle_one": "Geselecteerde stilstaande beelden genereren ({{count}})",
+      "renderSelectedStillsTitle_other": "Geselecteerde stilstaande beelden genereren ({{count}})",
+      "renderSelectedClipsTitle_one": "Geselecteerde clips genereren ({{count}})",
+      "renderSelectedClipsTitle_other": "Geselecteerde clips genereren ({{count}})",
+      "deleteSelectedTitle_one": "Shots verwijderen ({{count}})",
+      "deleteSelectedTitle_other": "Shots verwijderen ({{count}})",
+      "deleteSelectedDescription_one": "De geselecteerde shots ({{count}}) uit dit storyboard verwijderen? Je kunt dit ongedaan maken.",
+      "deleteSelectedDescription_other": "De geselecteerde shots ({{count}}) uit dit storyboard verwijderen? Je kunt dit ongedaan maken."
     },
     "storyboard": {
       "errors": {
@@ -14760,26 +14711,8 @@
       }
     },
     "documents": {
-      "title": "Documenten",
-      "subtitle": "Open documenten in het huidige project.",
-      "search": "Documenten zoeken",
-      "loading": "Documenten laden…",
-      "loadFailureTitle": "Kan documenten niet laden",
-      "loadFailureSummary": "Projectdocumenten kunnen niet worden geladen",
-      "tryAgainLater": "Probeer het later opnieuw.",
-      "cloudLoadFailure": "Clouddocumenten konden niet worden weergegeven: {{error}}",
-      "cloudLoadFailureSummary": "Cloud documents failed to list in the desktop app",
       "cloudWindowStarting": "NodeTool wordt nog gestart. Open het clouddocument zo opnieuw.",
       "cloudWindowSignedOut": "Meld je aan bij NodeTool Cloud om dit document te openen.",
-      "noMatching": "Geen overeenkomende documenten",
-      "noMatchingDescription": "Hiermee worden alleen documenten doorzocht. Gesprekken vinden plaats in Chats en uploads staan ​​in de bibliotheek.",
-      "noDocuments": "Nog geen documenten",
-      "emptyDescription": "Workflows, tekstbestanden en andere documenten die in dit project zijn gemaakt, verschijnen hier. Uploads staan ​​in de bibliotheek.",
-      "treeLabel": "Projectdocumenten",
-      "rename": "Hernoem {{name}}",
-      "duplicate": "Dupliceer {{name}}",
-      "delete": "Verwijder {{name}}",
-      "renameAction": "Hernoemen",
       "collapseGroup": "Samenvouwen {{group}}",
       "expandGroup": "Vouw {{group}} uit",
       "group": {
@@ -14805,15 +14738,10 @@
         "game": "Spel",
         "text": "Tekstbestand"
       },
-      "duplicateFailure": "Kon {{name}} niet dupliceren: {{error}}",
-      "deleteFailure": "Kon {{name}} niet verwijderen: {{error}}",
-      "unknownError": "Onbekende fout",
       "deleteConfirmTitle": "{{type}} verwijderen?",
       "deleteEntityDescription": "\"{{name}}\" is dan geen referentie meer. Het asset blijft bewaard.",
-      "deleteDescription": "\"{{name}}\" wordt permanent verwijderd.",
       "deleteAction": "Verwijderen",
-      "cancel": "Annuleer",
-      "document": "documenteren"
+      "cancel": "Annuleer"
     },
     "logs": {
       "title": "Logboeken",
@@ -17932,27 +17860,6 @@
   },
   "i18n-next65": {
     "timeline": {
-      "listPanel": {
-        "untitled": "Naamloze video",
-        "nameLabel": "Naam van de tijdlijn",
-        "copyName": "{{name}} (kopie)",
-        "createError": "maak de tijdlijn",
-        "importError": "importeer de tijdlijn",
-        "duplicateError": "dupliceer de tijdlijn",
-        "newTimeline": "Nieuwe tijdlijn",
-        "importTimeline": "Tijdlijn importeren (.zip)",
-        "importTimelineTooltip": "Tijdlijn importeren (.zip, of een Premiere XML gecomprimeerd met de bijbehorende media)",
-        "importTimelineArchive": "Tijdlijnarchief importeren",
-        "imported": "Geïmporteerd {{name}}",
-        "missingAssets_one": "1 asset stond niet in het archief",
-        "missingAssets_other": "{{count}} elementen stonden niet in het archief",
-        "missingClips_one": "Eén clip is weggelaten omdat de media niet in de zip zaten",
-        "missingClips_other": "{{count}} clips zijn weggelaten omdat de media niet in de zip zaten",
-        "notCarriedOver": "Niet overgedragen van première: {{warnings}}",
-        "singular": "tijdlijn",
-        "plural": "tijdlijnen",
-        "emptyDescription": "Maak een nieuwe videotijdlijn met de + knop hierboven."
-      },
       "player": {
         "loading": "Laadvolgorde",
         "notFoundTitle": "Volgorde niet gevonden",
@@ -19904,6 +19811,29 @@
     "signIn": "Meld je daarna aan en ververs de modellen. Modellen die je Copilot-abonnement niet bevat, verschijnen niet.",
     "refreshModels": "Modellen verversen"
   },
+  "dreamina": {
+    "install": "Dreamina CLI installeren",
+    "installing": "Dreamina CLI installeren…",
+    "installed": "Geïnstalleerd",
+    "notInstalled": "Niet geïnstalleerd",
+    "connected": "Verbonden",
+    "checking": "Installatie controleren…",
+    "description": "Genereer afbeeldingen, video en Seed Audio op je Dreamina-account via de officiële CLI. Geen API-sleutel nodig.",
+    "installDescription": "Downloadt het geverifieerde dreamina-canvas-bestand naar de app-gegevens van NodeTool.",
+    "signInDescription": "Log eenmaal in via je browser om je Dreamina-account te koppelen.",
+    "signIn": "Inloggen bij Dreamina",
+    "startingSignIn": "Inloggen starten…",
+    "waitingForApproval": "Wachten op goedkeuring…",
+    "approveInstructions": "Keur de toegang goed op de geopende Dreamina-pagina. NodeTool maakt daarna automatisch verbinding.",
+    "verificationCode": "Verificatiecode",
+    "openSignIn": "Dreamina-aanmelding openen",
+    "cancel": "Annuleren",
+    "refresh": "Vernieuwen",
+    "signOut": "Uitloggen",
+    "balance": "{{amount}} beschikbaar",
+    "statusUnavailable": "Status niet beschikbaar",
+    "setupFailed": "Dreamina-configuratie mislukt"
+  },
   "batch2_29": {
     "storyboardPanel": {
       "hint": "Sleep een opname naar een videotrack of druk op Enter om deze op de afspeelkop te plaatsen.",
@@ -19957,7 +19887,6 @@
   "shareDocument": {
     "description": "Iedereen die is aangemeld bij deze server en een link opent om deze te bekijken of te bewerken, krijgt de rol die aan die link is toegewezen. Kijkers kunnen het document openen. Bewerkers kunnen ook wijzigingen opslaan. Alleen jij kunt het verwijderen of wijzigen wie er toegang heeft. Als u een link intrekt, kunnen nieuwe mensen zich niet meer aanmelden. Mensen die al lid zijn, blijven hieronder vermeld.",
     "shareAction": "Deel…",
-    "shareNamed": "Deel {{name}}",
     "review": {
       "role": "Reviewlink",
       "copyLink": "Reviewlink kopiëren",
@@ -19999,7 +19928,27 @@
       "sourceViewLink": "bekijklink",
       "sourceEditLink": "bewerklink",
       "sourceDisabled": "{{source}} (uitgeschakeld)"
-    }
+    },
+    "guest": {
+      "links": "Gastlinks",
+      "description": "Een gastlink opent het document zonder account. Mensen voeren een naam in om deel te nemen en verschijnen in de lijst hieronder. Trek de link in om nieuwe gasten te weren.",
+      "copyViewLink": "Gastlink om te bekijken kopiëren",
+      "copyEditLink": "Gastlink om te bewerken kopiëren",
+      "thisComputerOnly": "Deze link werkt alleen op deze computer. Stel NODETOOL_PUBLIC_URL op de server in op het adres dat anderen gebruiken.",
+      "chip": "Gast",
+      "joinTitle": "Deelnemen aan {{name}}",
+      "joinDescription": "Voer een naam in. Anderen in dit document zien deze.",
+      "nameLabel": "Je naam",
+      "join": "Deelnemen",
+      "signedInAs": "{{name}} (gast)",
+      "leave": "Verlaten",
+      "unavailable": "Deze gastlink is ongeldig of ingetrokken. Vraag de afzender om een nieuwe.",
+      "removed": "Je hebt geen toegang meer tot dit document. Neem contact op met de afzender van de link.",
+      "full": "Deze link heeft het maximale aantal gasten bereikt. Vraag de afzender om een nieuwe.",
+      "failed": "Deelnemen is mislukt. Controleer je verbinding en probeer het opnieuw.",
+      "viewOnlyImage": "Je kunt deze afbeelding alleen bekijken. Wijzigingen worden niet opgeslagen."
+    },
+    "ownerOnly": "Kan niet laden wie toegang heeft. Alleen de eigenaar kan dit document delen."
   },
   "timelineAutomation": {
     "groups": {
@@ -20552,10 +20501,8 @@
       "downloadLabel": "{{title}} downloaden",
       "retake": "Opnieuw met dezelfde instellingen",
       "retakeLabel": "Neem {{title}} opnieuw met dezelfde instellingen",
-      "sendToTimeline": "Verzenden naar tijdlijn",
       "sendToTimelineLabel": "Stuur {{title}} naar een tijdlijn",
       "openAsWorkflow": "Openen als werkstroom",
-      "openAsWorkflowLabel": "Open {{title}} als een workflow",
       "loadFailed": "Kan het resultaat niet laden: {{reason}}",
       "downloaded": "{{name}} gedownload",
       "downloadFailed": "Kon niet downloaden: {{reason}}",
@@ -20570,7 +20517,6 @@
         "retake": "Deze clip wijzigen",
         "extend": "Deze clip verlengen"
       },
-      "openInSketch": "Openen in schets",
       "reusePrompt": "Prompt hergebruiken",
       "sketchTitle": "Gemaakte afbeelding",
       "keyRejected": "De provider heeft de API-sleutel geweigerd. Controleer hem onder Instellingen → Modellen en providers."
@@ -20984,9 +20930,6 @@
     "saveFailed": "Je e-mailvoorkeur is niet opgeslagen. Probeer het opnieuw."
   },
   "firstRun": {
-    "ariaLabel": "Begin met een resultaat",
-    "heading": "Maak iets in minder dan een minuut",
-    "subline": "Alles is al ingevuld. Probeer er een en pas hem daarna aan je eigen idee aan.",
     "firstTask": {
       "prompt": "Geef me drie ideeën voor een video van 30 seconden over een vos in de eerste sneeuw, elk in één regel.",
       "actionConnect": "Model verbinden en versturen"
@@ -20996,17 +20939,12 @@
       "description": "Een vos zoekt de laatste eikel. Opent bij het ontwerp, één klik schrijft het."
     },
     "storyboard": {
-      "title": "Maak een storyboard voor een korte film",
-      "description": "Een vuurtorenwachter en een gestrande robot. Opent bij het script, één klik schrijft het.",
-      "brief": "Een vuurtorenwachter vindt na een storm een kleine aangespoelde robot en leert hem het licht brandend te houden."
+      "description": "Een vuurtorenwachter en een gestrande robot. Opent bij het script, één klik schrijft het."
     },
     "template": {
       "title": "Voer een sjabloon uit",
-      "description": "Advertentietekst in drie tonen, met het product al ingevuld. Druk op Uitvoeren.",
-      "descriptionConnect": "Advertentietekst in drie tonen, met het product al ingevuld. Werkt zodra een model is verbonden."
-    },
-    "opening": "Openen…",
-    "startFailed": "Kan de starter niet openen: {{error}}"
+      "description": "Advertentietekst in drie tonen, met het product al ingevuld. Druk op Uitvoeren."
+    }
   },
   "localAgents": {
     "ariaLabel": "Je codeeragents",
@@ -22760,7 +22698,6 @@
         "apps": "Apps",
         "sketches": "Schetsen",
         "text": "Tekst",
-        "model3d": "3D",
         "games": "Games",
         "scripts": "Scripts"
       },
@@ -22770,11 +22707,9 @@
         "workflow": "Workflow",
         "application": "App",
         "sketch": "Schets",
-        "svg": "SVG",
         "text": "Tekst",
         "script": "Script",
         "jsscript": "JS-script",
-        "model3d": "3D-model",
         "game": "Game"
       },
       "summaries": {
@@ -22854,5 +22789,112 @@
       "ai": "AI",
       "shot": "Shot"
     }
+  },
+  "sceneClipBracket": {
+    "noImages": "Render stills voor deze shots, of geef een personage of locatie een referentiebeeld.",
+    "protected": "Een shot in deze scèneclip beschermt zijn bronbestanden.",
+    "batchSceneClips_one": "{{count}} scèneclip",
+    "batchSceneClips_other": "{{count}} scèneclips",
+    "batchSingleShots_one": "{{count}} los shot",
+    "batchSingleShots_other": "{{count}} losse shots",
+    "batchBlocked": "Niet gerenderd: {{shots}}. {{reason}}",
+    "sceneModel": "Model voor scèneclips",
+    "length_one": "{{count}} shot · {{duration}}",
+    "length_other": "{{count}} shots · {{duration}}",
+    "automatic": "automatisch",
+    "startHandle": "Begin van deze scèneclip verplaatsen (pijltjestoetsen)",
+    "endHandle": "Einde van deze scèneclip verplaatsen (pijltjestoetsen)",
+    "menu": "Acties voor scèneclip",
+    "open": "Instellingen en renderen…",
+    "addPrevious": "Vorig shot toevoegen",
+    "addNext": "Volgend shot toevoegen",
+    "removeFirst": "Eerste shot verwijderen",
+    "removeLast": "Laatste shot verwijderen",
+    "splitAfter": "Splitsen na shot {{number}}",
+    "joinNext": "Samenvoegen met de volgende shots",
+    "group": "Groeperen met het volgende shot",
+    "leadsTo": "Leidt naar het volgende shot…",
+    "leadsToLabel": "Hoe shot {{number}} overgaat in het volgende",
+    "play": "Scèneclip afspelen",
+    "pause": "Pauzeren",
+    "seek": "Positie in de scèneclip",
+    "openShort": "Clip openen",
+    "label": "Scèneclip: {{length}}, {{status}}",
+    "renderAlone": "Alleen dit shot renderen"
+  },
+  "storyboardClipEdit": {
+    "stop": "Stoppen",
+    "stopped": "Gestopt voordat er een resultaat kwam.",
+    "retryStopped": "Gestopt. Het eerdere resultaat blijft bewaard.",
+    "retryFailed": "De nieuwe poging is mislukt. Het eerdere resultaat blijft bewaard. {{reason}}",
+    "finishNote": "Het antwoord van het model is binnen. Opnieuw proberen verwerkt het alleen, zonder kosten.",
+    "renderAgain": "Opnieuw renderen",
+    "overlapCovers": "Dit is gemaakt zonder een bewaarde bewerking van hetzelfde deel. Als je het bewaart, wordt die correctie verborgen. Probeer opnieuw om die mee te nemen.",
+    "overlapRemoved": "Dit toont nog de wijziging van een verwijderde bewerking. Probeer opnieuw om zonder te renderen.",
+    "overlapKeptCovers": "Deze bewerking verbergt de correctie van een andere bewaarde bewerking. Verwijder en maak opnieuw om beide te houden.",
+    "overlapKeptRemoved": "Deze bewerking toont nog de wijziging van een verwijderde bewerking. Verwijder en maak opnieuw.",
+    "frameCheckOnly": "Dit videomodel accepteert geen referentieframe. Het frame toont alleen of de instructie wordt begrepen.",
+    "title": "Clip bewerken",
+    "entry": "Deel van de clip bewerken…",
+    "playerLabel": "Clip in bewerking",
+    "compareLabel": "Vergelijkingsversie van het bereik",
+    "play": "Afspelen",
+    "pause": "Pauzeren",
+    "time": "{{at}} s van {{total}} s",
+    "tools": "Markeergereedschap",
+    "pen": "Tekenen",
+    "note": "Notitie schrijven",
+    "undoMark": "Laatste markering ongedaan maken",
+    "notePlaceholder": "Typ een notitie en druk op Enter",
+    "timeline": "Tijdlijn van de clip",
+    "shotSegment": "Shot {{number}}",
+    "rangeStart": "Begin van het bereik",
+    "rangeEnd": "Einde van het bereik",
+    "rangeLabel": "{{start}} tot {{end}}",
+    "rangeFollows": "Het bereik volgt je opmerking.",
+    "seconds": "{{value}} s",
+    "edits": "Bewerkingen",
+    "newEdit": "Nieuwe bewerking",
+    "noEdits": "Pauzeer waar iets niet klopt. Omcirkel het of schrijf wat moet veranderen.",
+    "marksOnly": "Gemarkeerd gebied",
+    "earlierClip": "Bewerkingen van een eerdere clip: {{number}}",
+    "status": {
+      "open": "Niet uitgevoerd",
+      "rendering": "Renderen",
+      "ready": "Klaar voor controle",
+      "kept": "Behouden",
+      "failed": "Mislukt"
+    },
+    "comment": "Wat moet er veranderen?",
+    "commentPlaceholder": "Bijvoorbeeld: verwijder dit.",
+    "instruction": "Instructie voor het model",
+    "frameStep": "1. Controleer de correctie op dit frame (optioneel)",
+    "fixFrame": "Dit frame corrigeren",
+    "useFrame": "Dit frame gebruiken",
+    "skipFrame": "Overslaan",
+    "tryAgain": "Opnieuw proberen",
+    "frameProposed": "Gecorrigeerd frame",
+    "frameApproved": "Frame goedgekeurd",
+    "rangeStep": "2. Bewerk het bereik",
+    "renderRange": "Dit bereik bewerken",
+    "renderingRange": "Bereik wordt bewerkt…",
+    "sendFrame": "Gecorrigeerd frame naar het videomodel sturen",
+    "sliceNote": "De kortste clip van dit model duurt {{min}} s. Er wordt {{slice}} s rond het bereik verzonden. Alleen het bereik wordt gebruikt.",
+    "cost": "Geschatte kosten: {{cost}}",
+    "costUnknown": "Geen gepubliceerde prijs voor dit model.",
+    "retryCost": "Kosten van een nieuwe run",
+    "instructionCost": "Je tekstmodel schrijft de instructie. De kosten gaan per token.",
+    "noVideoModel": "Geen model voor videobewerking beschikbaar. Voeg een provider toe in Instellingen.",
+    "compare": "Voor en na vergelijken",
+    "before": "Voor",
+    "after": "Na",
+    "keep": "Behouden",
+    "discard": "Weggooien",
+    "remove": "Bewerking verwijderen",
+    "applyKept": "Behouden bewerkingen toepassen",
+    "notApplied": "De gekozen clip bevat de behouden bewerkingen niet.",
+    "noClip": "Dit shot heeft geen clip. Render die eerst.",
+    "notLoaded": "De clip wordt nog geladen.",
+    "failed": "De bewerking kon niet worden uitgevoerd."
   }
 }

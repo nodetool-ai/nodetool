@@ -24,19 +24,6 @@ import { parseAssetUri } from "../node_types/editing/promptComposer/promptTokens
 import type { DroppedFile } from "../chat/types/chat.types";
 import type { MessageContent } from "../../stores/ApiTypes";
 
-/** Fallback titles for legacy Create session tabs. */
-export const CREATE_SESSION_TITLES: Record<CreateMode, string> = {
-  image: "New image",
-  image_edit: "New image",
-  video: "New video",
-  image_to_video: "New video",
-  reference_to_video: "New video",
-  retake: "New video",
-  extend: "New video",
-  audio: "Read aloud",
-  music: "New music"
-};
-
 /** Longest tab title taken from a prompt. */
 const PROMPT_TITLE_MAX = 60;
 
@@ -122,8 +109,6 @@ export const openCreateSession = async (
   });
   return GLOBAL_CREATE_SESSION;
 };
-
-export const openProjectMediaFeed = openCreateSession;
 
 /** A tab title from a prompt: its first line, cut to a tab's width. */
 export const titleFromPrompt = (prompt: string): string => {

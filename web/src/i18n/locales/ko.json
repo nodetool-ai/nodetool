@@ -1259,7 +1259,6 @@
       "deleteStop": "정류장 삭제"
     }
   },
-  "batch2_19": {},
   "batch2_2": {
     "layout": {
       "changeError": "저장된 레이아웃을 변경할 수 없습니다.",
@@ -1801,7 +1800,6 @@
       "billingAndSecurity": "API 사용량은 프로바이더에서 직접 청구됩니다. 키는 암호화되어 설정에서 관리됩니다."
     }
   },
-  "batch2_8": {},
   "batch2_9": {
     "versionHistory": {
       "title": "버전",
@@ -3236,7 +3234,8 @@
         "comfyWorkflow": {
           "note": "핵심 ComfyUI 노드를 사용하여 Comfy Cloud에서 고정된 ComfyUI 워크플로를 실행합니다. 이 작업에는 5초당 약 1~2분이 소요됩니다. 카메라 사전 설정이 프롬프트를 안내합니다. 기하학적인 카메라 제어가 아닙니다.",
           "open": "ComfyUI 워크플로 열기"
-        }
+        },
+        "referencesHelp": "이 클립의 생성을 안내할 샷의 스틸 이미지 또는 엔티티 레퍼런스를 선택하세요. 모두 해제하면 프롬프트만으로 생성합니다."
       },
       "takesGallery": {
         "clips": "클립",
@@ -3270,10 +3269,6 @@
         "deleteTooltip": "이 장면 삭제",
         "edit": "편집",
         "editTooltip": "해당 카드 아래에서 이 샷의 필드, 테이크 및 스크립트 라인을 엽니다.",
-        "iterate": "반복",
-        "iterateDescription": "변경사항을 설명하세요. 메모가 적용된 상태로 현재 클립이 다시 렌더링됩니다.",
-        "iterateDialogTitle": "이 클립을 반복하세요",
-        "iteratePlaceholder": "예를 들어 좀 더 어둡게 만들어, 비 좀 더 줘",
         "iterateTooltip": "메모를 적용하여 이 클립을 다시 렌더링합니다.",
         "noDocumentLinks": "아직 아무것도 없습니다",
         "openCutTooltip": "이 샷의 클립이 선택된 컷을 엽니다.",
@@ -6562,7 +6557,6 @@
         "moreStarters_one": "{{count}} 더보기",
         "moreStarters_other": "{{count}} 더보기",
         "pickSkillOrDescribe": "시작할 스킬을 선택하거나 원하는 것이 무엇인지 설명하세요.",
-        "guidedFlowsRegion": "안내식 흐름으로 시작",
         "newProject": "새 프로젝트",
         "newProjectHint": "프롬프트 이름을 딴 새 프로젝트에서 시작하세요.",
         "newProjectError": "프로젝트를 생성할 수 없습니다: {{error}}",
@@ -6630,10 +6624,6 @@
             "title": "사진에 효과 추가",
             "description": "한 장의 사진을 짧은 효과 클립으로 변환"
           }
-        },
-        "allTypes": {
-          "title": "더 많은 시작 방법",
-          "description": "바로 쓰는 예제, 빈 문서, 3D, 게임, 스크립트, 소리 내어 읽기, 스킬, 스튜디오"
         },
         "recentProjects": {
           "heading": "최근 프로젝트",
@@ -6919,68 +6909,6 @@
     },
     "workflowFormModal": {
       "title": "워크플로 설정"
-    }
-  },
-  "pass3_38": {
-    "workflowList": {
-      "duplicateError": "워크플로를 복제할 수 없습니다: {{error}}",
-      "renameError": "\"{{name}}\" 이름을 바꾸지 못했습니다.",
-      "searchPlaceholder": "워크플로 검색",
-      "loading": "워크플로 로드 중",
-      "loadErrorTitle": "워크플로를 로드할 수 없습니다.",
-      "loadErrorDescription": "나중에 다시 시도하세요.",
-      "retry": "재시도",
-      "emptyFavoritesTitle": "즐겨찾는 워크플로가 없습니다.",
-      "emptyFavoritesDescription": "워크플로에서 별표 아이콘을 클릭하여 즐겨찾기에 추가하세요.",
-      "noMatchesTitle": "일치하는 워크플로가 없습니다.",
-      "adjustSearchAndTags": "검색어나 태그 필터를 조정해 보세요.",
-      "adjustSearch": "다른 검색어를 사용해 보세요.",
-      "adjustTags": "일부 태그 필터를 제거해 보세요.",
-      "noFilterMatches": "현재 필터와 일치하는 워크플로가 없습니다.",
-      "emptyTitle": "아직 워크플로가 없습니다.",
-      "emptyDescription": "위의 + 버튼을 사용하여 첫 번째 워크플로를 만듭니다."
-    },
-    "workflowListItem": {
-      "selectWorkflow": "워크플로 {{name}} 선택",
-      "openWorkflow": "워크플로 열기 {{name}}",
-      "workflowName": "워크플로 이름",
-      "renameTooltip": "이름을 바꾸려면 두 번 클릭하세요.",
-      "addFavorite": "즐겨찾기에 추가",
-      "removeFavorite": "즐겨찾기에서 제거"
-    },
-    "workflowListView": {
-      "today": "오늘",
-      "yesterday": "어제",
-      "workflowsLabel": "워크플로"
-    }
-  },
-  "pass3_39": {
-    "workflowToolbar": {
-      "filterByTags": "태그로 필터링",
-      "deleteSelected_one": "{{count}} 선택한 워크플로 삭제",
-      "deleteSelected_other": "{{count}} 선택한 워크플로 삭제",
-      "showSelectionCheckboxes": "선택 체크박스 표시",
-      "hideSelectionCheckboxes": "선택 체크박스 숨기기",
-      "showAllWorkflows": "모든 워크플로 표시",
-      "showFavoritesOnly": "즐겨찾기만 표시",
-      "showGraphPreview": "그래프 미리보기 표시",
-      "hideGraphPreview": "그래프 미리보기 숨기기",
-      "sortBy": "{{field}} 기준으로 정렬",
-      "date": "날짜",
-      "name": "이름",
-      "sortByDate": "날짜순으로 정렬",
-      "sortByName": "이름순으로 정렬",
-      "clearTagFilters": "모든 태그 필터 지우기"
-    },
-    "workflowTriggerIndicator": {
-      "disabledAfterFailures": "{{count}} 연속 실패 후 트리거가 비활성화되었습니다.",
-      "disabledExpired": "만료일이 지났기 때문에 트리거가 비활성화되었습니다.",
-      "disabledRunLimit": "실행 한도에 도달하여 트리거가 비활성화되었습니다.",
-      "disabled": "트리거가 비활성화되었습니다.",
-      "lastRunFailed": "트리거가 활성화되었지만 마지막 실행이 실패했습니다: {{error}}",
-      "armed": "트리거 무장",
-      "armedCount_one": "{{count}} 트리거 무장",
-      "armedCount_other": "{{count}} 트리거 무장"
     }
   },
   "pass3_4": {
@@ -8424,7 +8352,8 @@
         "deleteDescription": "보드에서 \"{{shot}}\"을 제거합니다. 생성된 스틸과 클립은 에셋 라이브러리에 유지됩니다.",
         "generateStill": "스틸 생성",
         "generateStillTooltip": "스틸을 생성하고 모델 선택",
-        "generateStillPricedTooltip": "스틸을 생성하고 모델 선택 · 약 {{cost}}"
+        "generateStillPricedTooltip": "스틸을 생성하고 모델 선택 · 약 {{cost}}",
+        "stopGeneration": "생성 중지"
       }
     }
   },
@@ -8477,7 +8406,8 @@
         "editShot": "샷 편집",
         "play": "재생",
         "uploadStill": "스틸 업로드",
-        "openAsWorkflow": "워크플로로 열기"
+        "openAsWorkflow": "워크플로로 열기",
+        "stopGeneration": "생성 중지"
       },
       "shotInsertPoint": {
         "insert": "샷 삽입",
@@ -9410,6 +9340,7 @@
       "collectedItems": [
         "이벤트를 보낸 앱 종류(클라우드, 데스크톱, 로컬 웹), 앱 버전 및 운영 체제 제품군입니다.",
         "앱이 시작되었거나, 워크플로가 생성되었거나, 워크플로가 실행되었습니다.",
+        "브라우저나 컴퓨터가 요청하는 언어(예: 독일어)와 시간대의 대륙(예: 유럽)입니다. 국가, 도시 또는 정확한 시간대는 절대 포함되지 않습니다.",
         "실행의 경우: 로컬 또는 클라우드, 노드 수는 범위(예: 6~20), 기간은 범위, 오류의 경우 공급자 또는 시간 초과와 같은 범주입니다.",
         "첫 세션의 경우: 시작 항목이 표시되었는지, 어떤 항목을 골랐는지, 첫 결과의 종류(채팅이나 스토리보드 등)와 그때까지 걸린 시간의 범위, 화면 구분(휴대폰, 태블릿, 데스크톱).",
         "세션에서 연 탭, 페이지, 패널의 종류(타임라인, 설정, 인스펙터 등). 각각 세션당 한 번만 셉니다. 어떤 문서나 프로젝트인지는 포함하지 않습니다.",
@@ -9550,6 +9481,10 @@
         "ATLARA_API_KEY": {
           "button": "Atlara API 키 받기",
           "tooltip": "API 키를 받으려면 Atlara 플랫폼으로 이동하세요."
+        },
+        "BF16_API_KEY": {
+          "button": "bf16.ai API 키 받기",
+          "tooltip": "API 키를 받으려면 bf16.ai 플랫폼으로 이동하세요."
         },
         "API_ROUTE_API_KEY": {
           "button": "API 경로 키 가져오기",
@@ -10594,8 +10529,8 @@
       "generateStill": "스틸 생성",
       "editStill": "스틸 편집",
       "closeEditStill": "스틸 편집기 닫기",
-      "iterate": "클립 반복 개선…",
-      "deleteShot": "샷 삭제"
+      "deleteShot": "샷 삭제",
+      "stopGeneration": "생성 중지"
     },
     "shotEditTable": {
       "camera": {
@@ -11154,7 +11089,6 @@
       "requestCost": "{{count}} 요청 · 예상 가격은 {{cost}}{{partial, select, true { ({{pricedCount}})} 기타 {}}}",
       "requestCountUnpriced": "{{count}} 요청 · 가격을 알 수 없음",
       "providerPricingNote": "가격은 선택한 제공업체에 의해 결정되며 변경될 수 있습니다.",
-      "clipPartTag": "{{count}}의 부품 {{position}} · {{window}}",
       "downloadFailed": "스토리보드를 다운로드할 수 없습니다: {{error}}",
       "undoTooltip": "실행 취소",
       "redoTooltip": "다시 실행",
@@ -11236,7 +11170,24 @@
       "renderStillsCount_one": "스틸 {{count}}개 렌더링",
       "renderStillsCount_other": "스틸 {{count}}개 렌더링",
       "renderClipsCount_one": "클립 {{count}}개 렌더링",
-      "renderClipsCount_other": "클립 {{count}}개 렌더링"
+      "renderClipsCount_other": "클립 {{count}}개 렌더링",
+      "stopGeneration": "생성 중지",
+      "clearSelection": "선택 해제",
+      "selectionActions": "선택한 샷",
+      "selectedShotsCount_one": "샷 {{count}}개 선택됨",
+      "selectedShotsCount_other": "샷 {{count}}개 선택됨",
+      "renderSelectedStills_one": "스틸 이미지 {{count}}개 생성",
+      "renderSelectedStills_other": "스틸 이미지 {{count}}개 생성",
+      "renderSelectedClips_one": "클립 {{count}}개 생성",
+      "renderSelectedClips_other": "클립 {{count}}개 생성",
+      "renderSelectedStillsTitle_one": "선택한 스틸 이미지 {{count}}개 생성",
+      "renderSelectedStillsTitle_other": "선택한 스틸 이미지 {{count}}개 생성",
+      "renderSelectedClipsTitle_one": "선택한 클립 {{count}}개 생성",
+      "renderSelectedClipsTitle_other": "선택한 클립 {{count}}개 생성",
+      "deleteSelectedTitle_one": "샷 {{count}}개 삭제",
+      "deleteSelectedTitle_other": "샷 {{count}}개 삭제",
+      "deleteSelectedDescription_one": "선택한 샷 {{count}}개를 스토리보드에서 삭제할까요? 실행 취소할 수 있습니다.",
+      "deleteSelectedDescription_other": "선택한 샷 {{count}}개를 스토리보드에서 삭제할까요? 실행 취소할 수 있습니다."
     },
     "storyboard": {
       "errors": {
@@ -14760,26 +14711,8 @@
       }
     },
     "documents": {
-      "title": "문서",
-      "subtitle": "현재 프로젝트에서 문서를 엽니다.",
-      "search": "문서 검색",
-      "loading": "문서 로드 중…",
-      "loadFailureTitle": "문서를 로드할 수 없습니다.",
-      "loadFailureSummary": "프로젝트 문서를 로드하지 못했습니다.",
-      "tryAgainLater": "나중에 다시 시도하세요.",
-      "cloudLoadFailure": "클라우드 문서 목록을 불러올 수 없습니다: {{error}}",
-      "cloudLoadFailureSummary": "Cloud documents failed to list in the desktop app",
       "cloudWindowStarting": "NodeTool이 아직 시작 중입니다. 잠시 후 클라우드 문서를 다시 여세요.",
       "cloudWindowSignedOut": "이 문서를 열려면 NodeTool Cloud에 로그인하세요.",
-      "noMatching": "일치하는 문서가 없습니다.",
-      "noMatchingDescription": "문서만 검색합니다. 대화는 채팅에 있고 업로드는 라이브러리에 있습니다.",
-      "noDocuments": "아직 문서가 없습니다.",
-      "emptyDescription": "이 프로젝트에서 생성된 워크플로, 텍스트 파일 및 기타 문서가 여기에 표시됩니다. 업로드는 라이브러리에 있습니다.",
-      "treeLabel": "프로젝트 문서",
-      "rename": "{{name}} 이름 바꾸기",
-      "duplicate": "{{name}} 중복",
-      "delete": "{{name}} 삭제",
-      "renameAction": "이름 바꾸기",
       "collapseGroup": "{{group}} 접기",
       "expandGroup": "{{group}} 확장",
       "group": {
@@ -14805,15 +14738,10 @@
         "game": "게임",
         "text": "텍스트 파일"
       },
-      "duplicateFailure": "{{name}}을(를) 복제할 수 없습니다: {{error}}",
-      "deleteFailure": "{{name}}을(를) 삭제할 수 없습니다: {{error}}",
-      "unknownError": "알 수 없는 오류",
       "deleteConfirmTitle": "{{type}}을 삭제하시겠습니까?",
       "deleteEntityDescription": "\"{{name}}\"은(는) 더 이상 레퍼런스가 아닙니다. 에셋은 유지됩니다.",
-      "deleteDescription": "\"{{name}}\"이(가) 영구적으로 삭제됩니다.",
       "deleteAction": "삭제",
-      "cancel": "취소",
-      "document": "문서"
+      "cancel": "취소"
     },
     "logs": {
       "title": "로그",
@@ -17932,27 +17860,6 @@
   },
   "i18n-next65": {
     "timeline": {
-      "listPanel": {
-        "untitled": "제목 없는 동영상",
-        "nameLabel": "타임라인 이름",
-        "copyName": "{{name}}(복사본)",
-        "createError": "타임라인을 만들어라",
-        "importError": "타임라인 가져오기",
-        "duplicateError": "타임라인 복제",
-        "newTimeline": "새로운 타임라인",
-        "importTimeline": "타임라인(.zip) 가져오기",
-        "importTimelineTooltip": "타임라인 가져오기(.zip 또는 미디어와 함께 압축된 Premiere XML)",
-        "importTimelineArchive": "타임라인 아카이브 가져오기",
-        "imported": "가져온 {{name}}",
-        "missingAssets_one": "에셋 1개가 보관 파일에 없었습니다.",
-        "missingAssets_other": "{{count}} 에셋이 아카이브에 없습니다.",
-        "missingClips_one": "미디어가 zip에 없어 클립 1개가 제외되었습니다.",
-        "missingClips_other": "{{count}} 클립은 미디어가 zip에 없기 때문에 제외되었습니다.",
-        "notCarriedOver": "Premiere에서 이월되지 않음: {{warnings}}",
-        "singular": "타임라인",
-        "plural": "타임라인",
-        "emptyDescription": "위의 + 버튼을 사용하여 새 비디오 타임라인을 만듭니다."
-      },
       "player": {
         "loading": "로딩 순서",
         "notFoundTitle": "시퀀스를 찾을 수 없습니다",
@@ -19904,6 +19811,29 @@
     "signIn": "그런 다음 로그인하고 모델을 새로 고치세요. Copilot 요금제에 포함되지 않은 모델은 표시되지 않습니다.",
     "refreshModels": "모델 새로 고침"
   },
+  "dreamina": {
+    "install": "Dreamina CLI 설치",
+    "installing": "Dreamina CLI 설치 중…",
+    "installed": "설치됨",
+    "notInstalled": "설치되지 않음",
+    "connected": "연결됨",
+    "checking": "설치 확인 중…",
+    "description": "공식 CLI를 통해 Dreamina 계정으로 이미지, 비디오, Seed Audio를 생성합니다. API 키가 필요하지 않습니다.",
+    "installDescription": "검증된 dreamina-canvas 실행 파일을 NodeTool 앱 데이터에 다운로드합니다.",
+    "signInDescription": "브라우저에서 한 번 로그인하여 Dreamina 계정을 연결하세요.",
+    "signIn": "Dreamina에 로그인",
+    "startingSignIn": "로그인 시작 중…",
+    "waitingForApproval": "승인 대기 중…",
+    "approveInstructions": "열린 Dreamina 페이지에서 액세스를 승인하세요. 승인하면 NodeTool이 자동으로 연결됩니다.",
+    "verificationCode": "인증 코드",
+    "openSignIn": "Dreamina 로그인 열기",
+    "cancel": "취소",
+    "refresh": "새로고침",
+    "signOut": "로그아웃",
+    "balance": "{{amount}} 사용 가능",
+    "statusUnavailable": "상태를 확인할 수 없음",
+    "setupFailed": "Dreamina 설정 실패"
+  },
   "batch2_29": {
     "storyboardPanel": {
       "hint": "샷을 비디오 트랙으로 드래그하거나 Enter를 눌러 재생 헤드에 배치합니다.",
@@ -19957,7 +19887,6 @@
   "shareDocument": {
     "description": "이 서버에 로그인하여 링크 보기 또는 편집을 여는 사람은 누구나 해당 링크에 할당된 역할을 갖게 됩니다. 뷰어는 문서를 열 수 있습니다. 편집자는 변경 사항을 저장할 수도 있습니다. 오직 귀하만이 이를 삭제하거나 액세스 권한을 가진 사람을 변경할 수 있습니다. 링크를 취소하면 새로운 사용자가 참여할 수 없습니다. 이미 가입한 사용자는 아래 목록에 남아 있습니다.",
     "shareAction": "공유…",
-    "shareNamed": "{{name}} 공유",
     "review": {
       "role": "리뷰 링크",
       "copyLink": "리뷰 링크 복사",
@@ -19999,7 +19928,27 @@
       "sourceViewLink": "보기 링크",
       "sourceEditLink": "편집 링크",
       "sourceDisabled": "{{source}}(비활성화됨)"
-    }
+    },
+    "guest": {
+      "links": "게스트 링크",
+      "description": "게스트 링크는 계정 없이 문서를 엽니다. 참여자는 이름을 입력하고 아래 목록에 표시됩니다. 새 게스트를 막으려면 링크를 취소하세요.",
+      "copyViewLink": "보기용 게스트 링크 복사",
+      "copyEditLink": "편집용 게스트 링크 복사",
+      "thisComputerOnly": "이 링크는 이 컴퓨터에서만 작동합니다. 서버의 NODETOOL_PUBLIC_URL을 다른 사람이 사용하는 주소로 설정하세요.",
+      "chip": "게스트",
+      "joinTitle": "{{name}} 참여",
+      "joinDescription": "이름을 입력하세요. 이 문서의 다른 사람에게 표시됩니다.",
+      "nameLabel": "이름",
+      "join": "참여",
+      "signedInAs": "{{name}} (게스트)",
+      "leave": "나가기",
+      "unavailable": "이 게스트 링크가 잘못되었거나 취소되었습니다. 보낸 사람에게 새 링크를 요청하세요.",
+      "removed": "이 문서에 더 이상 접근할 수 없습니다. 링크를 보낸 사람에게 문의하세요.",
+      "full": "이 링크의 게스트 수가 한도에 도달했습니다. 보낸 사람에게 새 링크를 요청하세요.",
+      "failed": "참여하지 못했습니다. 연결을 확인하고 다시 시도하세요.",
+      "viewOnlyImage": "이 이미지는 보기만 할 수 있습니다. 여기서 변경한 내용은 저장되지 않습니다."
+    },
+    "ownerOnly": "접근 권한을 불러오지 못했습니다. 소유자만 이 문서를 공유할 수 있습니다."
   },
   "timelineAutomation": {
     "groups": {
@@ -20552,10 +20501,8 @@
       "downloadLabel": "{{title}} 다운로드",
       "retake": "동일한 설정으로 다시 촬영",
       "retakeLabel": "동일한 설정으로 {{title}}을 다시 촬영하세요.",
-      "sendToTimeline": "타임라인으로 보내기",
       "sendToTimelineLabel": "{{title}}을 타임라인으로 보내기",
       "openAsWorkflow": "워크플로로 열기",
-      "openAsWorkflowLabel": "{{title}}을 워크플로로 엽니다.",
       "loadFailed": "결과를 로드할 수 없습니다: {{reason}}",
       "downloaded": "{{name}}을(를) 다운로드했습니다.",
       "downloadFailed": "다운로드할 수 없습니다: {{reason}}",
@@ -20570,7 +20517,6 @@
         "retake": "이 클립 변경",
         "extend": "이 클립 늘리기"
       },
-      "openInSketch": "스케치에서 열기",
       "reusePrompt": "프롬프트 다시 사용",
       "sketchTitle": "만든 이미지",
       "keyRejected": "제공업체가 API 키를 거부했습니다. 설정 → 모델 및 제공업체에서 확인하세요."
@@ -20984,9 +20930,6 @@
     "saveFailed": "이메일 설정을 저장하지 못했습니다. 다시 시도하세요."
   },
   "firstRun": {
-    "ariaLabel": "결과부터 시작하기",
-    "heading": "1분 안에 무언가 만들기",
-    "subline": "모두 미리 채워져 있습니다. 하나를 해 본 뒤 내 아이디어로 바꿔 보세요.",
     "firstTask": {
       "prompt": "첫눈 속 여우에 관한 30초 영상 아이디어 세 가지를 한 줄씩 알려줘.",
       "actionConnect": "모델 연결 후 보내기"
@@ -20996,17 +20939,12 @@
       "description": "마지막 도토리를 찾는 여우. 디자인 단계에서 열리며 한 번 클릭으로 작성됩니다."
     },
     "storyboard": {
-      "title": "단편 영화 스토리보드 만들기",
-      "description": "등대지기와 떠밀려 온 로봇. 각본 단계에서 열리며 한 번 클릭으로 작성됩니다.",
-      "brief": "폭풍이 지나간 뒤 등대지기는 해변에 떠밀려 온 작은 로봇을 발견하고 불을 꺼뜨리지 않는 법을 가르친다."
+      "description": "등대지기와 떠밀려 온 로봇. 각본 단계에서 열리며 한 번 클릭으로 작성됩니다."
     },
     "template": {
       "title": "템플릿 실행하기",
-      "description": "세 가지 톤의 광고 문구. 제품은 이미 입력되어 있습니다. 실행을 누르세요.",
-      "descriptionConnect": "세 가지 톤의 광고 문구. 제품은 이미 입력되어 있습니다. 모델을 연결하면 실행됩니다."
-    },
-    "opening": "여는 중…",
-    "startFailed": "시작 항목을 열 수 없습니다: {{error}}"
+      "description": "세 가지 톤의 광고 문구. 제품은 이미 입력되어 있습니다. 실행을 누르세요."
+    }
   },
   "localAgents": {
     "ariaLabel": "내 코딩 에이전트",
@@ -22760,7 +22698,6 @@
         "apps": "앱",
         "sketches": "스케치",
         "text": "텍스트",
-        "model3d": "3D",
         "games": "게임",
         "scripts": "스크립트"
       },
@@ -22770,11 +22707,9 @@
         "workflow": "워크플로",
         "application": "앱",
         "sketch": "스케치",
-        "svg": "SVG",
         "text": "텍스트",
         "script": "스크립트",
         "jsscript": "JS 스크립트",
-        "model3d": "3D 모델",
         "game": "게임"
       },
       "summaries": {
@@ -22854,5 +22789,112 @@
       "ai": "AI",
       "shot": "샷"
     }
+  },
+  "sceneClipBracket": {
+    "noImages": "이 숏의 스틸을 렌더링하거나 출연자 또는 장소에 참조 이미지를 추가하세요.",
+    "protected": "이 장면 클립의 샷은 원본 자산을 보호합니다.",
+    "batchSceneClips_one": "장면 클립 {{count}}개",
+    "batchSceneClips_other": "장면 클립 {{count}}개",
+    "batchSingleShots_one": "단일 샷 {{count}}개",
+    "batchSingleShots_other": "단일 샷 {{count}}개",
+    "batchBlocked": "렌더링 안 됨: {{shots}}. {{reason}}",
+    "sceneModel": "장면 클립 모델",
+    "length_one": "샷 {{count}}개 · {{duration}}",
+    "length_other": "샷 {{count}}개 · {{duration}}",
+    "automatic": "자동",
+    "startHandle": "장면 클립의 시작 이동(화살표 키)",
+    "endHandle": "장면 클립의 끝 이동(화살표 키)",
+    "menu": "장면 클립 작업",
+    "open": "설정 및 렌더링…",
+    "addPrevious": "이전 샷 포함",
+    "addNext": "다음 샷 포함",
+    "removeFirst": "첫 번째 샷 제외",
+    "removeLast": "마지막 샷 제외",
+    "splitAfter": "샷 {{number}} 뒤에서 나누기",
+    "joinNext": "다음 샷들과 합치기",
+    "group": "다음 샷과 묶기",
+    "leadsTo": "다음 샷으로 이어지는 방식…",
+    "leadsToLabel": "샷 {{number}}이(가) 다음으로 이어지는 방식",
+    "play": "장면 클립 재생",
+    "pause": "일시정지",
+    "seek": "장면 클립 재생 위치",
+    "openShort": "클립 열기",
+    "label": "장면 클립: {{length}}, {{status}}",
+    "renderAlone": "이 샷만 렌더링"
+  },
+  "storyboardClipEdit": {
+    "stop": "중지",
+    "stopped": "결과가 도착하기 전에 중지했습니다.",
+    "retryStopped": "중지했습니다. 이전 결과는 유지됩니다.",
+    "retryFailed": "다시 시도가 실패했습니다. 이전 결과는 유지됩니다. {{reason}}",
+    "finishNote": "모델의 응답이 도착했습니다. 다시 시도하면 비용 없이 준비만 합니다.",
+    "renderAgain": "다시 렌더링",
+    "overlapCovers": "같은 부분의 유지한 편집 없이 만들어졌습니다. 유지하면 그 수정이 가려집니다. 포함하려면 다시 시도하세요.",
+    "overlapRemoved": "제거한 편집의 변경이 아직 보입니다. 빼고 렌더링하려면 다시 시도하세요.",
+    "overlapKeptCovers": "이 편집은 유지한 다른 편집의 수정을 가립니다. 둘 다 유지하려면 제거하고 다시 만드세요.",
+    "overlapKeptRemoved": "이 편집에는 제거한 편집의 변경이 아직 보입니다. 제거하고 다시 만드세요.",
+    "frameCheckOnly": "이 비디오 모델은 참조 프레임을 받지 않습니다. 프레임은 지시가 이해되는지만 보여 줍니다.",
+    "title": "클립 편집",
+    "entry": "클립 일부 편집…",
+    "playerLabel": "편집 중인 클립",
+    "compareLabel": "구간 비교 버전",
+    "play": "재생",
+    "pause": "일시정지",
+    "time": "{{total}}초 중 {{at}}초",
+    "tools": "표시 도구",
+    "pen": "그리기",
+    "note": "메모 쓰기",
+    "undoMark": "마지막 표시 취소",
+    "notePlaceholder": "메모를 입력하고 Enter를 누르세요",
+    "timeline": "클립 타임라인",
+    "shotSegment": "샷 {{number}}",
+    "rangeStart": "구간 시작",
+    "rangeEnd": "구간 끝",
+    "rangeLabel": "{{start}} ~ {{end}}",
+    "rangeFollows": "구간은 댓글에 맞춰 정해집니다.",
+    "seconds": "{{value}}초",
+    "edits": "수정",
+    "newEdit": "새 수정",
+    "noEdits": "문제가 있는 곳에서 멈추고 동그라미를 치거나 바꿀 내용을 쓰세요.",
+    "marksOnly": "표시한 영역",
+    "earlierClip": "이전 클립의 수정: {{number}}",
+    "status": {
+      "open": "실행 전",
+      "rendering": "렌더링 중",
+      "ready": "검토 대기",
+      "kept": "유지됨",
+      "failed": "실패"
+    },
+    "comment": "무엇을 바꿀까요?",
+    "commentPlaceholder": "예: 이것을 지워 줘.",
+    "instruction": "모델 지시문",
+    "frameStep": "1. 이 프레임에서 수정 확인 (선택)",
+    "fixFrame": "이 프레임 수정",
+    "useFrame": "이 프레임 사용",
+    "skipFrame": "건너뛰기",
+    "tryAgain": "다시 시도",
+    "frameProposed": "수정한 프레임",
+    "frameApproved": "프레임 승인됨",
+    "rangeStep": "2. 구간 편집",
+    "renderRange": "이 구간 편집",
+    "renderingRange": "구간 편집 중…",
+    "sendFrame": "수정한 프레임을 비디오 모델에 보내기",
+    "sliceNote": "이 모델의 최소 클립은 {{min}}초입니다. 구간 주변 {{slice}}초를 보내고 구간만 사용합니다.",
+    "cost": "예상 비용: {{cost}}",
+    "costUnknown": "이 모델의 공개 가격이 없습니다.",
+    "retryCost": "새 실행 비용",
+    "instructionCost": "지시문은 텍스트 모델이 작성하며 토큰 단위로 과금됩니다.",
+    "noVideoModel": "비디오를 편집하는 모델이 없습니다. 설정에서 프로바이더를 추가하세요.",
+    "compare": "전후 비교",
+    "before": "이전",
+    "after": "이후",
+    "keep": "유지",
+    "discard": "버리기",
+    "remove": "수정 삭제",
+    "applyKept": "유지한 수정 적용",
+    "notApplied": "선택한 클립에 유지한 수정이 없습니다.",
+    "noClip": "이 샷에는 클립이 없습니다. 먼저 렌더링하세요.",
+    "notLoaded": "클립을 불러오는 중입니다.",
+    "failed": "수정을 실행할 수 없습니다."
   }
 }

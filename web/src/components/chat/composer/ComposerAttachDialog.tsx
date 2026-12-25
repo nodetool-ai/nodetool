@@ -20,6 +20,7 @@ import { trpc } from "../../../trpc/client";
 import { MentionAssetTile } from "../../node_types/editing/promptComposer/MentionAssetTile";
 import { useAssetMentionSearch } from "../../node_types/editing/promptComposer/useAssetMentionSearch";
 import EntityPicker from "../../entities/EntityPicker";
+import ErrorBanner from "../../support/ErrorBanner";
 import { TYPE_COLOR, TYPE_GLYPH } from "../../workspace/tabTypeIdentity";
 import {
   AlertBanner,
@@ -161,7 +162,17 @@ const DocumentsTab: React.FC<{
     return <LoadingSpinner size="small" text={t("i18n-next18.chat.composer.attach.loadingDocuments")} />;
   }
   if (error) {
-    return <AlertBanner severity="error">{error.message}</AlertBanner>;
+    return (
+      <ErrorBanner
+        report={{
+          source: "operation-failure",
+          summary: "Failed to load project documents",
+          errorText: error.message
+        }}
+      >
+        {error.message}
+      </ErrorBanner>
+    );
   }
   if (documents.length === 0) {
     return (

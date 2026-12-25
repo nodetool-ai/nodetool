@@ -114,7 +114,7 @@ const DeleteModelDialog: React.FC<DeleteModelDialogProps> = ({
         if (model?.type === "llama_model") {
           await deleteOllamaModelMutation.mutateAsync(modelId);
         } else {
-          await deleteHFModel(modelId);
+          await deleteHFModelMutation.mutateAsync(modelId);
         }
         onClose();
       } catch (error: unknown) {

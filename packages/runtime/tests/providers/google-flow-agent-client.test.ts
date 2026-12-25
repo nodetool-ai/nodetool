@@ -1337,6 +1337,29 @@ describe("FlowAgentClient end-to-end orchestration & drift guards", () => {
     expect(optInTab.state.defaultsDialogReads).toBe(1);
   });
 
+  it("keeps Never in a project that NodeTool created, also when a later setting fails", async () => {
+    const tab = createMockTab({ confirmNever: false });
+    const client = new FlowAgentClient({ tab, pollIntervalMs: 10 });
+    await client.runBatch({
+      mediaType: "image",
+      items: [{ prompt: "Shot one" }],
+      settings: { projectCreatedByNodeTool: true },
+      download: false
+    });
+    expect(tab.state).toMatchObject({ confirmNever: true, confirmNeverClicks: 1, confirmAlwaysClicks: 0, submitClicks: 1 });
+
+    const failingTab = createMockTab({ confirmNever: false });
+    await expect(
+      new FlowAgentClient({ tab: failingTab, pollIntervalMs: 10 }).configureSettings({
+        mediaType: "image",
+        confirmBeforeGenerating: "never",
+        projectCreatedByNodeTool: true,
+        modelLabel: "No Such Model"
+      })
+    ).rejects.toMatchObject({ code: "FLOW_MODEL_OPTION_MISSING" });
+    expect(failingTab.state).toMatchObject({ confirmNever: true, confirmAlwaysClicks: 0 });
+  });
+
   // F10: populated composer & active streaming composer not cleared
   it("refuses to clear a populated user draft or an active streaming composer (F10)", async () => {
     const draftTab = createMockTab({ probeOverrides: { composerText: "My unfinished draft prompt" } });
@@ -10011,6 +10034,73 @@ describe("FlowAgentClient end-to-end orchestration & drift guards", () => {
       client.runBatch({ mediaType: "video", items: [{ prompt: "Thumb only video" }], download: false })
     ).rejects.toMatchObject({ code: "POSTCONDITION_FAILED", phase: "observe" });
     expect(rpcCalls).toBeGreaterThanOrEqual(1);
+  });
+
+  describe("when Flow reports a failure only on the result tile", () => {
+    const REGION =
+      "Creating from uploaded videos (editing or extending) isn't available in your region.";
+    const REFUND =
+      "You will be refunded for this generation. It may take several minutes for your refund to appear.";
+    const tile = `<flow-error-tile><div class="error-tile"><mat-icon>warning</mat-icon><div class="error-title">Failed</div>
+      <div class="error-subtitle"><span class="cdk-visually-hidden"><span class="error-message-text"> ${REGION}
+      </span></span><span class="disclaimer-message">${REFUND} <a href="#">Track refunds</a></span></div></div></flow-error-tile>`;
+
+    /** Run the real page script against a chat whose turn holds `tiles`. */
+    const runWithTiles = (options: { tiles: number; videos?: number; otherTurn?: boolean }) => {
+      const outputs = [OUT_1_ID, OUT_2_ID].slice(0, options.videos ?? 1);
+      const tab = createMockTab({
+        customStreamRecords: () => [
+          {
+            seq: 0,
+            kind: "stream",
+            streamId: 1,
+            url: `https://flow.google.com${FLOW_AGENT_CONTRACT.streamChannelPath}`,
+            status: 200,
+            body: makeStreamFrame(
+              outputs.map((mediaId, i) =>
+                makeMucPuc({ mediaId, statusCode: 6, mediaTypeCode: 2, prompt: `Edited clip ${i + 1}` })
+              ),
+              true
+            ),
+            ts: Date.now()
+          }
+        ]
+      });
+      const origEval = tab.evaluate;
+      tab.evaluate = vi.fn(async (expr: string) => {
+        if (expr.includes("nt:flow-agent:poll-dom")) {
+          const marker = options.otherTurn ? "[NTB_OTHER#1/1]" : /\[NTB_[^\]"]+\]/.exec(expr)![0];
+          const page = new JSDOM(
+            `<flow-chat-feed><section class="feed-section"><p>${marker}</p>${tile.repeat(options.tiles)}</section></flow-chat-feed>`,
+            { runScripts: "outside-only" }
+          );
+          return page.window.eval(expr);
+        }
+        if (expr.includes("nt:flow-agent:fetch-as29s")) {
+          return null;
+        }
+        return origEval(expr);
+      });
+      const client = new FlowAgentClient({ tab, pollIntervalMs: 5, defaultBatchTimeoutMs: 200 });
+      return client.runBatch({
+        mediaType: "video",
+        items: outputs.map((_, i) => ({ prompt: `Edited clip ${i + 1}` })),
+        download: false
+      });
+    };
+
+    it("fails the item at once with Flow's own message and refund note", async () => {
+      const result = await runWithTiles({ tiles: 1 });
+      expect(result.items[0]).toMatchObject({
+        status: "failed",
+        errorMessage: `Google Flow generation failed: ${REGION} ${REFUND}`
+      });
+    });
+
+    it("keeps waiting while the tile belongs to another turn or covers only some items", async () => {
+      await expect(runWithTiles({ tiles: 1, otherTurn: true })).rejects.toMatchObject({ code: "POSTCONDITION_FAILED" });
+      await expect(runWithTiles({ tiles: 1, videos: 2 })).rejects.toMatchObject({ code: "POSTCONDITION_FAILED" });
+    });
   });
 
   // F65: scheduled RPC polling strictly bounds stalled fetch-as29s calls to remaining deadline and escalates mismatched projectId

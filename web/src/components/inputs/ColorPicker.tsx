@@ -221,16 +221,45 @@ const ColorPicker: React.FC<ColorPickerProps> = ({
         </div>
       </Popover>
 
-      {showModal && (
-        <ColorPickerModal
-          color={currentColorRef.current}
-          alpha={1}
-          onChange={handleModalChange}
-          onClose={handleModalClose}
-          showGradient={true}
-          showContrast={true}
-        />
-      )}
+      {showModal && (() => {
+        const raw = currentColorRef.current.trim();
+        let modalColor = raw;
+        let modalAlpha = 1;
+        if (/^#[0-9a-fA-F]{8}$/.test(raw)) {
+          modalColor = raw.slice(0, 7);
+          modalAlpha = parseInt(raw.slice(7, 9), 16) / 255;
+        } else if (/^#[0-9a-fA-F]{4}$/.test(raw)) {
+          modalColor = `#${raw[1]}${raw[1]}${raw[2]}${raw[2]}${raw[3]}${raw[3]}`;
+          modalAlpha = parseInt(`${raw[4]}${raw[4]}`, 16) / 255;
+        } else {
+          const rgbaMatch = raw.match(
+            /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([0-9.]+))?\s*\)$/i
+          );
+          if (rgbaMatch) {
+            const toHex = (n: string) =>
+              Math.max(0, Math.min(255, Number(n)))
+                .toString(16)
+                .padStart(2, "0");
+            modalColor = `#${toHex(rgbaMatch[1])}${toHex(rgbaMatch[2])}${toHex(rgbaMatch[3])}`;
+            if (rgbaMatch[4] !== undefined) {
+              const parsed = parseFloat(rgbaMatch[4]);
+              if (Number.isFinite(parsed)) {
+                modalAlpha = Math.max(0, Math.min(1, parsed));
+              }
+            }
+          }
+        }
+        return (
+          <ColorPickerModal
+            color={modalColor}
+            alpha={modalAlpha}
+            onChange={handleModalChange}
+            onClose={handleModalClose}
+            showGradient={true}
+            showContrast={true}
+          />
+        );
+      })()}
     </div>
   );
 };

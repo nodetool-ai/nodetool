@@ -7,6 +7,14 @@ jest.mock("../../../trpc/client", () =>
   jest.requireActual("../../../__mocks__/trpcClientMock")
 );
 
+const mockIsGuestPage = jest.fn(() => false);
+jest.mock("../../../lib/guestSession", () => ({
+  ...jest.requireActual<typeof import("../../../lib/guestSession")>(
+    "../../../lib/guestSession"
+  ),
+  isGuestPage: () => mockIsGuestPage()
+}));
+
 import { trpcClient } from "../../../__mocks__/trpcClientMock";
 import { createDefaultDocument, type HistoryEntry } from "../../../components/sketch/types";
 import { serializeLayerData } from "../../../components/sketch/rendering/canvas2d/layerIO";
@@ -270,6 +278,64 @@ describe("useStandaloneSketchDocument", () => {
         .getState()
         .notifications.some((n) => n.content.includes("externalized"))
     ).toBe(true);
+  });
+
+  it("keeps a guest's bitmaps in the document, without the undo history when that is too large", async () => {
+    mockIsGuestPage.mockReturnValue(true);
+    try {
+      renderHook(() => useStandaloneSketchDocument(buildResponse(), true));
+      const layerId = useSketchStore.getState().document.layers[0]!.id;
+      const bitmap = `data:image/png;base64,${"A".repeat(3 * 1024 * 1024)}`;
+      const paint = (history: HistoryEntry[]) => {
+        act(() => {
+          useSketchStore.setState((state) => ({
+            ...state,
+            document: {
+              ...state.document,
+              layers: state.document.layers.map((layer) =>
+                layer.id === layerId ? { ...layer, data: bitmap } : layer
+              )
+            },
+            history,
+            historyIndex: history.length - 1
+          }));
+        });
+        act(() => {
+          jest.advanceTimersByTime(800);
+        });
+      };
+      const saved = (call: number) =>
+        (
+          updateMutate.mock.calls[call][0] as {
+            document: { sketch: { layers: { data: string }[]; history: unknown[] } };
+          }
+        ).document.sketch;
+
+      paint([buildHistoryEntry(layerId, bitmap)]);
+      await waitFor(() => expect(updateMutate).toHaveBeenCalledTimes(1));
+      expect(saved(0).layers[0].data === bitmap).toBe(true);
+      expect(saved(0).history).toHaveLength(1);
+
+      paint([1, 2, 3, 4].map(() => buildHistoryEntry(layerId, bitmap)));
+      await waitFor(() => expect(updateMutate).toHaveBeenCalledTimes(2));
+      expect(saved(1).layers[0].data === bitmap).toBe(true);
+      expect(saved(1).history).toHaveLength(0);
+      expect(useAssetStore.getState().createAsset).not.toHaveBeenCalled();
+    } finally {
+      mockIsGuestPage.mockReturnValue(false);
+    }
+  });
+
+  it("saves nothing for a viewer", async () => {
+    renderHook(() => useStandaloneSketchDocument(buildResponse(), true, true));
+    act(() => {
+      useSketchStore.setState((state) => ({ ...state, activeTool: "eraser" }));
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(5000);
+    });
+    expect(updateMutate).not.toHaveBeenCalled();
+    expect(getActiveSketchInstance().unsavedEdits.current).toBe(false);
   });
 
   it("saves wrapped layer and undo bitmaps with their original raster bounds", async () => {

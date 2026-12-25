@@ -16,6 +16,7 @@ import { useStoryboardTextAssist } from "../../../hooks/storyboard/useStoryboard
 import { VoiceInputControl } from "../../chat/composer/voice/VoiceInputControl";
 import ErrorBanner from "../../support/ErrorBanner";
 import {
+  AlertBanner,
   Caption,
   Chip,
   EditorButton,
@@ -242,7 +243,11 @@ const SelectionAssistPlugin: React.FC<SelectionAssistPluginProps> = ({ boardId, 
               )}
             </FlexRow>
           )}
-          {stale && <Caption color="error">{t("storyboardText.assist.stale")}</Caption>}
+          {stale && (
+            <AlertBanner severity="warning" compact>
+              {t("storyboardText.assist.stale")}
+            </AlertBanner>
+          )}
 
           {running ? (
             <FlexRow gap={GAP.normal} align="center" justify="space-between">

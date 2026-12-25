@@ -53,6 +53,7 @@ async function makeRegistration(
 
 beforeEach(() => {
   dbDir = mkdtempSync(join(tmpdir(), "trigger-boot-"));
+  process.env["NODETOOL_LOCAL_FILE_ROOTS"] = tmpdir();
   initDb(join(dbDir, "test.sqlite3"));
   setTriggerWakeupService(null);
 });
@@ -63,6 +64,7 @@ afterEach(() => {
   rmSync(dbDir, { recursive: true, force: true });
   vi.useRealTimers();
   delete process.env["NODETOOL_DISABLE_TRIGGERS"];
+  delete process.env["NODETOOL_LOCAL_FILE_ROOTS"];
 });
 
 describe("startTriggerServices", () => {

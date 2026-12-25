@@ -187,7 +187,7 @@ const EffectsGallery = () => {
             </FlexColumn>
             <FlexColumn
               gap={GAP.normal}
-              sx={{ flex: 1, minWidth: SOURCE_COLUMN_WIDTH }}
+              sx={{ flex: 1, minWidth: `min(100%, ${SOURCE_COLUMN_WIDTH}px)` }}
             >
               <Text size="small" weight={500}>
                 {effectName ?? t("effectsGallery.noEffect")}

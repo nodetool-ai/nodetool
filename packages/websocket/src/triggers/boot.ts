@@ -20,6 +20,11 @@
  * references (`createTriggerWebhookRoute`).
  */
 
+import {
+  CLOUD_PROFILE_ENV,
+  NODE_ENV_VAR,
+  isCloudProfileActive
+} from "@nodetool-ai/protocol";
 import { createLogger } from "@nodetool-ai/config";
 import { TriggerWakeupService } from "@nodetool-ai/kernel";
 import type { NodeRegistry } from "@nodetool-ai/node-sdk";
@@ -177,7 +182,11 @@ export function startTriggerServices(
       scheduler = startScheduler(schedulerOptions);
     }
 
-    if (options.fileWatch !== false) {
+    const cloudProfile = isCloudProfileActive(
+      process.env[CLOUD_PROFILE_ENV],
+      process.env[NODE_ENV_VAR]
+    );
+    if (options.fileWatch !== false && !cloudProfile) {
       const fileWatchOptions: Parameters<typeof startFileWatch>[0] = {
         wakeupService,
         notify

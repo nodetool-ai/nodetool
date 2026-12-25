@@ -27,7 +27,7 @@
     "vitest": "^5.0.1",
     "@types/node": "^22.0.0",
     "@electric-sql/pglite": "^0.5.8",
-    "mammoth": "^1.11.0"
+    "mammoth": "^1.12.3"
   },
   "exports": {
     ".": {

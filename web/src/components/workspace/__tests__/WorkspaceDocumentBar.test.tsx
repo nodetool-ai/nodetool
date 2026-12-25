@@ -23,6 +23,12 @@ jest.mock("../../../hooks/useRenameDocument", () => ({
   useRenameDocument: () => jest.fn()
 }));
 
+let guestPage = false;
+jest.mock("../../../lib/guestSession", () => ({
+  ...jest.requireActual("../../../lib/guestSession"),
+  isGuestPage: () => guestPage
+}));
+
 const defaultTab: WorkspaceTab = {
   id: "text:a",
   type: "text",
@@ -45,6 +51,7 @@ describe("WorkspaceDocumentBar", () => {
   afterEach(() => {
     cleanup();
     phone = false;
+    guestPage = false;
     useCloudSyncStatusStore.setState({ statuses: {} });
     useWorkspaceTabsStore.setState({ tabs: [], activeTabId: null });
   });
@@ -175,5 +182,32 @@ describe("WorkspaceDocumentBar", () => {
       </ThemeProvider>
     );
     expect(screen.queryByRole("group", { name: "Document mode" })).toBeNull();
+  });
+
+  it("offers Share for a kind that can be shared, and mode and Share to no guest", () => {
+    const board: WorkspaceTab = {
+      ...defaultTab,
+      id: "storyboard:b",
+      type: "storyboard",
+      ref: "b"
+    };
+    const share = () => screen.queryByRole("button", { name: "Share…" });
+    const modes = () => screen.queryByRole("button", { name: "View" });
+
+    renderBar(board, { actions: <button>Export</button> });
+    expect(share()).toBeInTheDocument();
+    expect(modes()).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Export" })).toBeInTheDocument();
+    cleanup();
+
+    renderBar();
+    expect(share()).toBeNull();
+    cleanup();
+
+    guestPage = true;
+    renderBar(board, { actions: <button>Export</button> });
+    expect(share()).toBeNull();
+    expect(modes()).toBeNull();
+    expect(screen.getByRole("button", { name: "Export" })).toBeInTheDocument();
   });
 });

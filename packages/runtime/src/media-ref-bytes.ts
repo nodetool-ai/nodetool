@@ -355,13 +355,57 @@ export async function loadMediaRefBytes(
     // contract for "no bytes" either way.
     try {
       const response = await fetchExternalMedia(uri);
-      if (response.ok) {
-        return new Uint8Array(await response.arrayBuffer());
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => {});
+        return null;
       }
+      return await readBoundedMediaBytes(response);
     } catch {
       // fall through
     }
   }
 
   return null;
+}
+
+const MAX_MEDIA_REF_BYTES = 100 * 1024 * 1024;
+
+async function readBoundedMediaBytes(response: Response): Promise<Uint8Array> {
+  const declared = Number(response.headers?.get("content-length") ?? "");
+  if (Number.isFinite(declared) && declared > MAX_MEDIA_REF_BYTES) {
+    await response.body?.cancel().catch(() => {});
+    throw new Error(`Media response exceeds ${MAX_MEDIA_REF_BYTES}-byte limit`);
+  }
+  if (!response.body) {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > MAX_MEDIA_REF_BYTES) {
+      throw new Error(`Media response exceeds ${MAX_MEDIA_REF_BYTES}-byte limit`);
+    }
+    return bytes;
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > MAX_MEDIA_REF_BYTES) {
+        await reader.cancel().catch(() => {});
+        throw new Error(`Media response exceeds ${MAX_MEDIA_REF_BYTES}-byte limit`);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
 }

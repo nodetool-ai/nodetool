@@ -58,6 +58,7 @@ import { startSurfaceAnalytics } from "./lib/surfaceAnalytics";
 import { initSupabaseFromConfig } from "./lib/supabaseClient";
 import { initKeyListeners } from "./stores/KeyPressedStore";
 import { isCloudWindow } from "./lib/cloud/cloudWindow";
+import { isGuestPage } from "./lib/guestSession";
 import { showCloudWindowDocument } from "./lib/cloud/openCloudDocument";
 import { flushCloudWindow } from "./lib/cloud/cloudWindowClosing";
 import { startOpenProjectSignal } from "./lib/websocket/openProjectSignal";
@@ -117,6 +118,7 @@ import { SkipLinks } from "./components/ui_primitives";
 const AcceptSharePage = React.lazy(
   () => import("./components/workflows/AcceptSharePage")
 );
+const GuestPage = React.lazy(() => import("./components/sharing/GuestPage"));
 const AcceptDocumentSharePage = React.lazy(
   () => import("./components/sharing/AcceptDocumentSharePage")
 );
@@ -168,6 +170,9 @@ const TimelineRoute = React.lazy(
 const SketchEditorPage = React.lazy(
   () => import("./components/sketch/SketchEditorPage")
 );
+const CreativeCanvasPage = React.lazy(
+  () => import("./components/creative_canvas/CreativeCanvasPage")
+);
 const WorkspaceShell = React.lazy(
   () => import("./components/workspace/WorkspaceShell")
 );
@@ -214,7 +219,7 @@ import { useModelDownloadStore } from "./stores/ModelDownloadStore";
 import { BORDER_RADIUS, SPACING, getSpacingPx } from "./components/ui_primitives";
 installIpcLogBridge();
 
-if (isLocalhost) {
+if (isLocalhost && !isGuestPage()) {
   useRemoteSettingsStore
     .getState()
     .fetchSettings()
@@ -343,6 +348,16 @@ function getRoutes() {
       element: (
         <React.Suspense fallback={<LoadingSpinner />}>
           <StoryboardReviewPage />
+        </React.Suspense>
+      )
+    },
+    {
+      // A document behind a guest link. Outside `ProtectedRoute`: people
+      // without an account join here with a name.
+      path: "/guest/:link",
+      element: (
+        <React.Suspense fallback={<LoadingSpinner />}>
+          <GuestPage />
         </React.Suspense>
       )
     },
@@ -523,6 +538,27 @@ function getRoutes() {
             <SkipLinks />
             <React.Suspense fallback={<LoadingSpinner />}>
               <SketchEditorPage />
+            </React.Suspense>
+          </div>
+        </ProtectedRoute>
+      )
+    },
+    {
+      // Creative canvas prototype: a free board stored in this browser.
+      path: "/canvas/:canvasId",
+      element: (
+        <ProtectedRoute>
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              width: "100%",
+              height: "100%"
+            }}
+          >
+            <SkipLinks />
+            <React.Suspense fallback={<LoadingSpinner />}>
+              <CreativeCanvasPage />
             </React.Suspense>
           </div>
         </ProtectedRoute>
@@ -751,7 +787,7 @@ const AppWrapper = ({ configReady }: { configReady: Promise<unknown> }) => {
   // browser. A public workflow link needs it to draw the graph's nodes.
   // `/api/nodes/metadata` carries no per-user data and is served without
   // auth, so these routes load it like any signed-in page does.
-  const isPublicLinkRoute = ["/a/", "/view/"].some((prefix) =>
+  const isPublicLinkRoute = ["/a/", "/view/", "/guest/"].some((prefix) =>
     window.location.pathname.startsWith(prefix)
   );
 
@@ -810,10 +846,12 @@ const AppWrapper = ({ configReady }: { configReady: Promise<unknown> }) => {
           <MenuProvider>
             <MenuNavigationBridge />
             {status === "success" && isCloudWindow() && <CloudWindowBridge />}
-            <CustomNodeMetadataBridge />
+            {!isGuestPage() && <CustomNodeMetadataBridge />}
             <WorkflowManagerProvider queryClient={queryClient}>
               <KeyboardProvider active={true}>
-                  {status === "success" && <SeedDefaultModelsBridge />}
+                  {status === "success" && !isGuestPage() && (
+                    <SeedDefaultModelsBridge />
+                  )}
                   {status === "pending" && !isDevTestRoute && (
                     <div
                       role="status"
@@ -923,17 +961,22 @@ const AppWrapper = ({ configReady }: { configReady: Promise<unknown> }) => {
                       <ProviderOnboardingDialog />
                       <ProviderSignInDialog />
                       <InstallRuntimePackageDialog />
-                      <ProjectFolderMigrationHost />
-                      <CloudTransferHost />
+                      {/* These act on an account's own library. */}
+                      {!isGuestPage() && (
+                        <>
+                          <ProjectFolderMigrationHost />
+                          <CloudTransferHost />
+                          <GitHubStarPrompt />
+                          <CommandMenuHost />
+                          <GoogleDocImportDialog />
+                        </>
+                      )}
                       {isElectron && !isCloudWindow() && (
                         <Suspense fallback={null}>
                           <AppUpdateHost />
                         </Suspense>
                       )}
-                      <GitHubStarPrompt />
-                      <CommandMenuHost />
                       <ConfirmDialogHost />
-                      <GoogleDocImportDialog />
                       <AnalyticsConsentPrompt />
                     </>
                   )}
@@ -967,7 +1010,9 @@ const configReady = loadRuntimeConfig().then((config) => {
   useAuth.getState().initialize();
   initKeyListeners();
   // The server watches the folder of the project this client has open.
-  startOpenProjectSignal();
+  if (!isGuestPage()) {
+    startOpenProjectSignal();
+  }
   // Opt-in analytics: sends nothing until Settings → Privacy grants consent.
   initProductAnalytics();
   startSurfaceAnalytics();

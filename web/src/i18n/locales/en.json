@@ -1259,7 +1259,6 @@
       "deleteStop": "Delete stop"
     }
   },
-  "batch2_19": {},
   "batch2_2": {
     "layout": {
       "changeError": "Unable to change the saved layout.",
@@ -1578,7 +1577,7 @@
       "history": "History",
       "code": "Code",
       "storyboard": "Storyboard",
-      "effectControls": "Effect Controls",
+      "effectControls": "Effect controls",
       "motion": "Motion",
       "color": "Color",
       "ai": "AI"
@@ -1801,7 +1800,6 @@
       "billingAndSecurity": "API usage is billed directly by your provider. Keys are encrypted and managed in Settings."
     }
   },
-  "batch2_8": {},
   "batch2_9": {
     "versionHistory": {
       "title": "Versions",
@@ -3236,7 +3234,8 @@
         "comfyWorkflow": {
           "note": "Runs a pinned ComfyUI workflow on Comfy Cloud with core ComfyUI nodes, which takes about one to two minutes per 5-second take. Camera presets guide the prompt. They are not geometric camera control.",
           "open": "Open ComfyUI workflow"
-        }
+        },
+        "referencesHelp": "Choose the shot still or entity references to guide this clip. Turning all off renders from the prompt alone."
       },
       "takesGallery": {
         "clips": "Clips",
@@ -3270,10 +3269,6 @@
         "deleteTooltip": "Delete this shot",
         "edit": "Edit",
         "editTooltip": "Open this shot's fields, takes, and script lines under its card",
-        "iterate": "Iterate",
-        "iterateDescription": "Describe the change to make. The current clip will be rendered again with your note applied.",
-        "iterateDialogTitle": "Iterate on this clip",
-        "iteratePlaceholder": "e.g. make it darker, add rain",
         "iterateTooltip": "Re-render this clip with a note applied",
         "noDocumentLinks": "Nothing yet",
         "openCutTooltip": "Open the cut with this shot's clip selected",
@@ -4999,11 +4994,11 @@
       "menu": {
         "lanes": "Lanes",
         "newControllerLane": "New Controller Lane",
-        "otherCc": "Other CC...",
+        "otherCc": "Other CC…",
         "newNoteLane": "New Note Lane…",
         "deleteLane": "Delete Lane",
-        "scaleValues": "Scale Values...",
-        "setToValue": "Set to Value...",
+        "scaleValues": "Scale values…",
+        "setToValue": "Set to value…",
         "thinOut": "Thin Out",
         "laneInspector": "Lane Inspector"
       },
@@ -6562,7 +6557,6 @@
         "moreStarters_one": "{{count}} more",
         "moreStarters_other": "{{count}} more",
         "pickSkillOrDescribe": "Pick a skill to start from, or just describe what you want.",
-        "guidedFlowsRegion": "Start with a guided flow",
         "newProject": "New project",
         "newProjectHint": "Start this in a new project, named after your prompt",
         "newProjectError": "Could not create the project: {{error}}",
@@ -6630,10 +6624,6 @@
             "title": "Add an effect to a photo",
             "description": "Turn one picture into a short effect clip"
           }
-        },
-        "allTypes": {
-          "title": "More ways to start",
-          "description": "Ready-made examples, blank documents, 3D, games, scripts, read aloud, skills and studios"
         },
         "recentProjects": {
           "heading": "Recent projects",
@@ -6919,68 +6909,6 @@
     },
     "workflowFormModal": {
       "title": "Workflow settings"
-    }
-  },
-  "pass3_38": {
-    "workflowList": {
-      "duplicateError": "Could not duplicate workflow: {{error}}",
-      "renameError": "Failed to rename \"{{name}}\".",
-      "searchPlaceholder": "Search workflows",
-      "loading": "Loading workflows",
-      "loadErrorTitle": "Couldn't load workflows",
-      "loadErrorDescription": "Try again later.",
-      "retry": "Retry",
-      "emptyFavoritesTitle": "No favorite workflows",
-      "emptyFavoritesDescription": "Click the star icon on a workflow to add it to your favorites.",
-      "noMatchesTitle": "No matching workflows",
-      "adjustSearchAndTags": "Try adjusting your search term or tag filters.",
-      "adjustSearch": "Try a different search term.",
-      "adjustTags": "Try removing some tag filters.",
-      "noFilterMatches": "No workflows match the current filters.",
-      "emptyTitle": "No workflows yet",
-      "emptyDescription": "Create your first workflow with the + button above."
-    },
-    "workflowListItem": {
-      "selectWorkflow": "Select workflow {{name}}",
-      "openWorkflow": "Open workflow {{name}}",
-      "workflowName": "Workflow name",
-      "renameTooltip": "Double-click to rename",
-      "addFavorite": "Add to favorites",
-      "removeFavorite": "Remove from favorites"
-    },
-    "workflowListView": {
-      "today": "Today",
-      "yesterday": "Yesterday",
-      "workflowsLabel": "Workflows"
-    }
-  },
-  "pass3_39": {
-    "workflowToolbar": {
-      "filterByTags": "Filter by tags",
-      "deleteSelected_one": "Delete {{count}} selected workflow",
-      "deleteSelected_other": "Delete {{count}} selected workflows",
-      "showSelectionCheckboxes": "Show selection checkboxes",
-      "hideSelectionCheckboxes": "Hide selection checkboxes",
-      "showAllWorkflows": "Show all workflows",
-      "showFavoritesOnly": "Show favorites only",
-      "showGraphPreview": "Show graph preview",
-      "hideGraphPreview": "Hide graph preview",
-      "sortBy": "Sort by {{field}}",
-      "date": "date",
-      "name": "name",
-      "sortByDate": "Sort by date",
-      "sortByName": "Sort by name",
-      "clearTagFilters": "Clear all tag filters"
-    },
-    "workflowTriggerIndicator": {
-      "disabledAfterFailures": "Trigger disabled after {{count}} consecutive failures.",
-      "disabledExpired": "Trigger disabled because its expiry has passed.",
-      "disabledRunLimit": "Trigger disabled because it reached its run limit.",
-      "disabled": "Trigger disabled.",
-      "lastRunFailed": "Trigger armed, but the last run failed: {{error}}",
-      "armed": "Trigger armed",
-      "armedCount_one": "{{count}} triggers armed",
-      "armedCount_other": "{{count}} triggers armed"
     }
   },
   "pass3_4": {
@@ -8424,7 +8352,8 @@
         "deleteDescription": "Remove “{{shot}}” from the board. Generated stills and clips stay in your asset library.",
         "generateStill": "Generate still",
         "generateStillTooltip": "Generate a still and pick its model",
-        "generateStillPricedTooltip": "Generate a still and pick its model · about {{cost}}"
+        "generateStillPricedTooltip": "Generate a still and pick its model · about {{cost}}",
+        "stopGeneration": "Stop generation"
       }
     }
   },
@@ -8477,7 +8406,8 @@
         "editShot": "Edit shot",
         "play": "Play",
         "uploadStill": "Upload still",
-        "openAsWorkflow": "Open as workflow"
+        "openAsWorkflow": "Open as workflow",
+        "stopGeneration": "Stop generation"
       },
       "shotInsertPoint": {
         "insert": "Insert a shot",
@@ -9410,6 +9340,7 @@
       "collectedItems": [
         "Which kind of app sent the event (Cloud, desktop, local web), the app version and the operating system family.",
         "That the app started, a workflow was created, or a workflow ran.",
+        "The language your browser or computer asks for, such as German, and the continent of your time zone, such as Europe. Never your country, city or exact time zone.",
         "For a run: local or cloud, the node count as a range (such as 6–20), the duration as a range, and for a failure a category such as provider or timeout.",
         "For a first session: that the getting-started choices were shown, which one was picked, the kind of the first result (such as chat or storyboard) with the time to it as a range, and the screen class (phone, tablet or desktop).",
         "Which kinds of tabs, pages and panels were opened in a session, such as a timeline, Settings or the inspector, each counted once per session. Never which document or project.",
@@ -9554,6 +9485,10 @@
         "ATLARA_API_KEY": {
           "button": "Get Atlara API key",
           "tooltip": "Go to Atlara API keys page"
+        },
+        "BF16_API_KEY": {
+          "button": "Get bf16.ai API key",
+          "tooltip": "Go to bf16.ai API keys page"
         },
         "HF_TOKEN": {
           "button": "Get Hugging Face token",
@@ -10594,8 +10529,8 @@
       "generateStill": "Generate still",
       "editStill": "Edit still",
       "closeEditStill": "Close still editor",
-      "iterate": "Iterate on clip…",
-      "deleteShot": "Delete shot"
+      "deleteShot": "Delete shot",
+      "stopGeneration": "Stop generation"
     },
     "shotEditTable": {
       "camera": {
@@ -11154,7 +11089,6 @@
       "requestCost": "{{count}} requests · estimated {{cost}}{{partial, select, true { ({{pricedCount}} priced)} other {}}}",
       "requestCountUnpriced": "{{count}} requests · pricing unavailable",
       "providerPricingNote": "Prices come from the selected provider and may change.",
-      "clipPartTag": "Part {{position}} of {{count}} · {{window}}",
       "downloadFailed": "Could not download storyboard: {{error}}",
       "undoTooltip": "Undo",
       "redoTooltip": "Redo",
@@ -11236,7 +11170,24 @@
       "renderStillsCount_one": "Render {{count}} still",
       "renderStillsCount_other": "Render {{count}} stills",
       "renderClipsCount_one": "Render {{count}} clip",
-      "renderClipsCount_other": "Render {{count}} clips"
+      "renderClipsCount_other": "Render {{count}} clips",
+      "stopGeneration": "Stop generation",
+      "clearSelection": "Clear selection",
+      "selectionActions": "Selected shots",
+      "selectedShotsCount_one": "{{count}} shot selected",
+      "selectedShotsCount_other": "{{count}} shots selected",
+      "renderSelectedStills_one": "Render {{count}} still",
+      "renderSelectedStills_other": "Render {{count}} stills",
+      "renderSelectedClips_one": "Render {{count}} clip",
+      "renderSelectedClips_other": "Render {{count}} clips",
+      "renderSelectedStillsTitle_one": "Render {{count}} selected still",
+      "renderSelectedStillsTitle_other": "Render {{count}} selected stills",
+      "renderSelectedClipsTitle_one": "Render {{count}} selected clip",
+      "renderSelectedClipsTitle_other": "Render {{count}} selected clips",
+      "deleteSelectedTitle_one": "Delete {{count}} shot",
+      "deleteSelectedTitle_other": "Delete {{count}} shots",
+      "deleteSelectedDescription_one": "Remove the {{count}} selected shot from this storyboard? You can undo this.",
+      "deleteSelectedDescription_other": "Remove the {{count}} selected shots from this storyboard? You can undo this."
     },
     "storyboard": {
       "errors": {
@@ -14760,26 +14711,8 @@
       }
     },
     "documents": {
-      "title": "Documents",
-      "subtitle": "Open documents in the current project.",
-      "search": "Search documents",
-      "loading": "Loading documents…",
-      "loadFailureTitle": "Could not load documents",
-      "loadFailureSummary": "Project documents failed to load",
-      "tryAgainLater": "Try again later.",
-      "cloudLoadFailure": "Cloud documents could not be listed: {{error}}",
-      "cloudLoadFailureSummary": "Cloud documents failed to list in the desktop app",
       "cloudWindowStarting": "NodeTool is still starting. Open the cloud document again in a moment.",
       "cloudWindowSignedOut": "Sign in to NodeTool Cloud to open this document.",
-      "noMatching": "No matching documents",
-      "noMatchingDescription": "This searches documents only. Conversations are in Chats, and uploads are in the Library.",
-      "noDocuments": "No documents yet",
-      "emptyDescription": "Workflows, text files and other documents created in this project will appear here. Uploads are in the Library.",
-      "treeLabel": "Project documents",
-      "rename": "Rename {{name}}",
-      "duplicate": "Duplicate {{name}}",
-      "delete": "Delete {{name}}",
-      "renameAction": "Rename",
       "collapseGroup": "Collapse {{group}}",
       "expandGroup": "Expand {{group}}",
       "group": {
@@ -14805,15 +14738,10 @@
         "game": "Game",
         "text": "Text file"
       },
-      "duplicateFailure": "Could not duplicate {{name}}: {{error}}",
-      "deleteFailure": "Could not delete {{name}}: {{error}}",
-      "unknownError": "Unknown error",
       "deleteConfirmTitle": "Delete {{type}}?",
       "deleteEntityDescription": "\"{{name}}\" will stop being a reference. Its asset is kept.",
-      "deleteDescription": "\"{{name}}\" will be permanently deleted.",
       "deleteAction": "Delete",
-      "cancel": "Cancel",
-      "document": "document"
+      "cancel": "Cancel"
     },
     "logs": {
       "title": "Logs",
@@ -17932,27 +17860,6 @@
   },
   "i18n-next65": {
     "timeline": {
-      "listPanel": {
-        "untitled": "Untitled video",
-        "nameLabel": "Timeline name",
-        "copyName": "{{name}} (copy)",
-        "createError": "create the timeline",
-        "importError": "import the timeline",
-        "duplicateError": "duplicate the timeline",
-        "newTimeline": "New timeline",
-        "importTimeline": "Import timeline (.zip)",
-        "importTimelineTooltip": "Import timeline (.zip, or a Premiere XML zipped with its media)",
-        "importTimelineArchive": "Import timeline archive",
-        "imported": "Imported {{name}}",
-        "missingAssets_one": "1 asset was not in the archive",
-        "missingAssets_other": "{{count}} assets were not in the archive",
-        "missingClips_one": "1 clip was left out because its media was not in the zip",
-        "missingClips_other": "{{count}} clips were left out because their media was not in the zip",
-        "notCarriedOver": "Not carried over from Premiere: {{warnings}}",
-        "singular": "timeline",
-        "plural": "timelines",
-        "emptyDescription": "Create a new video timeline with the + button above."
-      },
       "player": {
         "loading": "Loading sequence",
         "notFoundTitle": "Sequence not found",
@@ -18561,9 +18468,9 @@
         "signature": "Signature",
         "chord": "Chord",
         "menu": "Chord actions",
-        "applyProgression": "Apply Progression...",
+        "applyProgression": "Apply progression…",
         "detect": "Detect Chords from Selection",
-        "transpose": "Transpose Chords...",
+        "transpose": "Transpose chords…",
         "clear": "Clear Chords",
         "empty": "No chords yet. Ask the assistant for a progression, or pick one.",
         "selectClip": "Select a MIDI or audio clip first.",
@@ -19904,6 +19811,29 @@
     "signIn": "Then sign in and refresh models. Models your Copilot plan does not include do not appear.",
     "refreshModels": "Refresh models"
   },
+  "dreamina": {
+    "install": "Install Dreamina CLI",
+    "installing": "Installing Dreamina CLI…",
+    "installed": "Installed",
+    "notInstalled": "Not installed",
+    "connected": "Connected",
+    "checking": "Checking installation…",
+    "description": "Generate images, video, and Seed Audio on your Dreamina account through the official CLI. No API key needed.",
+    "installDescription": "Downloads the verified dreamina-canvas executable into NodeTool’s application data.",
+    "signInDescription": "Sign in once in your browser to link your Dreamina account.",
+    "signIn": "Sign in to Dreamina",
+    "startingSignIn": "Starting sign-in…",
+    "waitingForApproval": "Waiting for approval…",
+    "approveInstructions": "Approve access in the Dreamina page that opened. NodeTool connects automatically once you approve.",
+    "verificationCode": "Verification code",
+    "openSignIn": "Open Dreamina sign-in",
+    "cancel": "Cancel",
+    "refresh": "Refresh",
+    "signOut": "Sign out",
+    "balance": "{{amount}} available",
+    "statusUnavailable": "Status unavailable",
+    "setupFailed": "Dreamina setup failed"
+  },
   "batch2_29": {
     "storyboardPanel": {
       "hint": "Drag a shot onto a video track, or press Enter to place it at the playhead.",
@@ -19957,7 +19887,6 @@
   "shareDocument": {
     "description": "Anyone signed in to this server who opens a view or edit link gets the role assigned to that link. Viewers can open the document. Editors can also save changes. Only you can delete it or change who has access. Revoking a link stops new people from joining. People who already joined remain listed below.",
     "shareAction": "Share…",
-    "shareNamed": "Share {{name}}",
     "review": {
       "role": "Review link",
       "copyLink": "Copy review link",
@@ -19999,7 +19928,27 @@
       "sourceViewLink": "view link",
       "sourceEditLink": "edit link",
       "sourceDisabled": "{{source}} (disabled)"
-    }
+    },
+    "guest": {
+      "links": "Guest links",
+      "description": "A guest link opens the document without an account. People enter a name to join, and appear in the list below. Revoke the link to stop new guests.",
+      "copyViewLink": "Copy guest view link",
+      "copyEditLink": "Copy guest edit link",
+      "thisComputerOnly": "This link works on this computer only. Set NODETOOL_PUBLIC_URL on the server to the address other people use.",
+      "chip": "Guest",
+      "joinTitle": "Join {{name}}",
+      "joinDescription": "Enter a name. Other people in this document see it.",
+      "nameLabel": "Your name",
+      "join": "Join",
+      "signedInAs": "{{name}} (guest)",
+      "leave": "Leave",
+      "unavailable": "This guest link is invalid or has been revoked. Ask the person who sent it for a new one.",
+      "removed": "You no longer have access to this document. Ask the person who sent you the link.",
+      "full": "This link has reached its guest limit. Ask the person who sent it for a new one.",
+      "failed": "Could not join. Check your connection and try again.",
+      "viewOnlyImage": "You can only view this image. Changes you make here are not saved."
+    },
+    "ownerOnly": "Could not load who has access. Only the owner of this document can share it."
   },
   "timelineAutomation": {
     "groups": {
@@ -20552,10 +20501,8 @@
       "downloadLabel": "Download {{title}}",
       "retake": "Retake with the same settings",
       "retakeLabel": "Retake {{title}} with the same settings",
-      "sendToTimeline": "Send to timeline",
       "sendToTimelineLabel": "Send {{title}} to a timeline",
       "openAsWorkflow": "Open as workflow",
-      "openAsWorkflowLabel": "Open {{title}} as a workflow",
       "loadFailed": "Could not load the result: {{reason}}",
       "downloaded": "Downloaded {{name}}",
       "downloadFailed": "Could not download: {{reason}}",
@@ -20570,7 +20517,6 @@
         "retake": "Change this clip",
         "extend": "Extend this clip"
       },
-      "openInSketch": "Open in sketch",
       "reusePrompt": "Reuse prompt",
       "sketchTitle": "Created picture",
       "keyRejected": "The provider rejected the API key. Check it in Settings → Models & providers."
@@ -20984,9 +20930,6 @@
     "saveFailed": "Your email preference was not saved. Try again."
   },
   "firstRun": {
-    "ariaLabel": "Start with a result",
-    "heading": "Make something in under a minute",
-    "subline": "Each one starts filled in. Try one, then change it to your own idea.",
     "firstTask": {
       "prompt": "Give me three ideas for a 30-second video about a fox in the first snow, one line each.",
       "actionConnect": "Connect a model and send"
@@ -20996,17 +20939,12 @@
       "description": "A fox looking for the last acorn. Opens on the design, one click to write it."
     },
     "storyboard": {
-      "title": "Storyboard a short film",
-      "description": "A lighthouse keeper and a stranded robot. Opens on the screenplay, one click to write it.",
-      "brief": "A lighthouse keeper finds a small robot washed up after a storm and teaches it to keep the light burning."
+      "description": "A lighthouse keeper and a stranded robot. Opens on the screenplay, one click to write it."
     },
     "template": {
       "title": "Run a template",
-      "description": "Ad copy in three tones, with the product already filled in. Press Run.",
-      "descriptionConnect": "Ad copy in three tones, with the product already filled in. Runs once a model is connected."
-    },
-    "opening": "Opening…",
-    "startFailed": "Could not open the starter: {{error}}"
+      "description": "Ad copy in three tones, with the product already filled in. Press Run."
+    }
   },
   "localAgents": {
     "ariaLabel": "Your coding agents",
@@ -21218,7 +21156,7 @@
     "editorLabel": "Storyboard as Markdown text",
     "hint": "Type # for an act, ## for a scene, ### for a shot and - **Motion:** for a field. Type @ to mention a reference or an image.",
     "issues": "Lines that need attention: {{lines}}",
-    "loading": "Loading the text…",
+    "loading": "Loading the text",
     "warnings": {
       "media_outside_shot": "An image belongs to a shot. Put it under a ### shot heading.",
       "second_media": "A shot has one selected still and one selected clip. This one is not used.",
@@ -21730,7 +21668,7 @@
     "editFailed": "Step Sequencer edit failed",
     "midiUnavailable": "MIDI input is not available: {{reason}}",
     "pageMenu": {
-      "cut": "Cut Page",
+      "cut": "Cut page",
       "copy": "Copy Page",
       "paste": "Paste Page",
       "clear": "Clear Page"
@@ -22587,8 +22525,8 @@
       "costHint": "Usage is billed to your Meshy account."
     },
     "openai": {
-      "tagline": "GPT for chat, plus image, speech, and embeddings.",
-      "costHint": "Pay per token. The price depends on the model."
+      "tagline": "Sign in with ChatGPT for ChatGPT (Codex) models, or use an OpenAI API key for OpenAI models (chat, image, speech, embeddings).",
+      "costHint": "ChatGPT sign-in is included in your ChatGPT subscription (no per-token API bill). An OpenAI API key bills per token."
     },
     "huggingface": {
       "tagline": "Thousands of open models for image, chat, and audio.",
@@ -22760,7 +22698,6 @@
         "apps": "Apps",
         "sketches": "Sketches",
         "text": "Text",
-        "model3d": "3D",
         "games": "Games",
         "scripts": "Scripts"
       },
@@ -22770,11 +22707,9 @@
         "workflow": "Workflow",
         "application": "App",
         "sketch": "Sketch",
-        "svg": "SVG",
         "text": "Text",
         "script": "Script",
         "jsscript": "JS script",
-        "model3d": "3D model",
         "game": "Game"
       },
       "summaries": {
@@ -22848,11 +22783,118 @@
       "automation": "Automation"
     },
     "inspector": {
-      "effectControls": "Effect Controls",
+      "effectControls": "Effect controls",
       "motion": "Motion",
       "color": "Color",
       "ai": "AI",
       "shot": "Shot"
     }
+  },
+  "sceneClipBracket": {
+    "noImages": "Render stills for these shots, or give a cast or location entry a reference image.",
+    "protected": "A shot in this scene clip protects its source assets.",
+    "batchSceneClips_one": "{{count}} scene clip",
+    "batchSceneClips_other": "{{count}} scene clips",
+    "batchSingleShots_one": "{{count}} single shot",
+    "batchSingleShots_other": "{{count}} single shots",
+    "batchBlocked": "Not rendered: {{shots}}. {{reason}}",
+    "sceneModel": "Scene clip model",
+    "length_one": "{{count}} shot · {{duration}}",
+    "length_other": "{{count}} shots · {{duration}}",
+    "automatic": "automatic",
+    "startHandle": "Move the start of this scene clip (arrow keys)",
+    "endHandle": "Move the end of this scene clip (arrow keys)",
+    "menu": "Scene clip actions",
+    "open": "Settings and render…",
+    "addPrevious": "Include the previous shot",
+    "addNext": "Include the next shot",
+    "removeFirst": "Remove the first shot",
+    "removeLast": "Remove the last shot",
+    "splitAfter": "Split after shot {{number}}",
+    "joinNext": "Join with the next shots",
+    "group": "Group with the next shot",
+    "leadsTo": "Leads to the next shot…",
+    "leadsToLabel": "How shot {{number}} leads into the next",
+    "play": "Play scene clip",
+    "pause": "Pause",
+    "seek": "Position in the scene clip",
+    "openShort": "Open clip",
+    "label": "Scene clip: {{length}}, {{status}}",
+    "renderAlone": "Render this shot alone"
+  },
+  "storyboardClipEdit": {
+    "stop": "Stop",
+    "stopped": "Stopped before a result arrived.",
+    "retryStopped": "Stopped. The earlier result is kept.",
+    "retryFailed": "The retry failed. The earlier result is kept. {{reason}}",
+    "finishNote": "The model's answer has arrived. Try again only prepares it, at no cost.",
+    "renderAgain": "Render again",
+    "overlapCovers": "This was made without a kept edit on the same part. If you keep it, that fix is hidden. Try again to include it.",
+    "overlapRemoved": "This still shows the change of an edit you removed. Try again to render without it.",
+    "overlapKeptCovers": "This edit hides the fix of another kept edit. Remove it and make it again to keep both.",
+    "overlapKeptRemoved": "This edit still shows the change of a removed edit. Remove it and make it again.",
+    "frameCheckOnly": "This video model takes no reference frame. The frame only shows whether the instruction is understood.",
+    "title": "Edit clip",
+    "entry": "Edit part of the clip…",
+    "playerLabel": "Clip being edited",
+    "compareLabel": "Compared version of the range",
+    "play": "Play",
+    "pause": "Pause",
+    "time": "{{at}} s of {{total}} s",
+    "tools": "Mark tool",
+    "pen": "Draw",
+    "note": "Write a note",
+    "undoMark": "Undo last mark",
+    "notePlaceholder": "Type a note, then press Enter",
+    "timeline": "Clip timeline",
+    "shotSegment": "Shot {{number}}",
+    "rangeStart": "Start of the range",
+    "rangeEnd": "End of the range",
+    "rangeLabel": "{{start}} to {{end}}",
+    "rangeFollows": "The range follows your comment.",
+    "seconds": "{{value}} s",
+    "edits": "Edits",
+    "newEdit": "New edit",
+    "noEdits": "Pause where something is wrong. Then circle it or write what to change.",
+    "marksOnly": "Marked area",
+    "earlierClip": "Edits from an earlier clip: {{number}}",
+    "status": {
+      "open": "Not run",
+      "rendering": "Rendering",
+      "ready": "Ready to review",
+      "kept": "Kept",
+      "failed": "Failed"
+    },
+    "comment": "What should change?",
+    "commentPlaceholder": "For example: remove this.",
+    "instruction": "Instruction for the model",
+    "frameStep": "1. Check the fix on this frame (optional)",
+    "fixFrame": "Fix this frame",
+    "useFrame": "Use this frame",
+    "skipFrame": "Skip",
+    "tryAgain": "Try again",
+    "frameProposed": "Fixed frame",
+    "frameApproved": "Frame approved",
+    "rangeStep": "2. Edit the range",
+    "renderRange": "Edit this range",
+    "renderingRange": "Editing the range…",
+    "sendFrame": "Send the fixed frame to the video model",
+    "sliceNote": "The shortest clip of this model is {{min}} s. {{slice}} s around the range are sent. Only the range is used.",
+    "cost": "Estimated cost: {{cost}}",
+    "costUnknown": "No published price for this model.",
+    "retryCost": "Cost of a new run",
+    "instructionCost": "The instruction is written by your text model and billed by tokens.",
+    "noVideoModel": "No model that edits video is available. Add a provider in Settings.",
+    "compare": "Compare before and after",
+    "before": "Before",
+    "after": "After",
+    "keep": "Keep",
+    "discard": "Discard",
+    "remove": "Remove edit",
+    "applyKept": "Apply kept edits",
+    "notApplied": "The selected clip does not hold the kept edits.",
+    "noClip": "This shot has no clip. Render it first.",
+    "notLoaded": "The clip is still loading.",
+    "failed": "The edit could not run."
   }
 }

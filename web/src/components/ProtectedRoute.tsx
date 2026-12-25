@@ -14,7 +14,7 @@ const ProtectedRoute: React.FC<Props> = ({ children }) => {
   const state = useAuth((auth) => auth.state);
 
   useEffect(() => {
-    if (state === "logged_out") {
+    if (state === "logged_out" || state === "error") {
       // Only allow-listed pages are kept, such as the OAuth consent page.
       rememberPostLoginReturn(`${pathname}${search}`);
       navigate("/login");

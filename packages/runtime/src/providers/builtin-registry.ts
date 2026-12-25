@@ -111,7 +111,8 @@ registerBuiltinProvider(
 registerBuiltinProvider(
   PROVIDER_IDS.DREAMINA,
   () => import("./dreamina-provider.js").then((m) => m.DreaminaProvider),
-  {}
+  {},
+  { DREAMINA_CLI_PATH: "", DREAMINA_CREDIT_LIMIT: "" }
 );
 registerBuiltinProvider(
   PROVIDER_IDS.CHATGPT,
@@ -354,6 +355,11 @@ registerBuiltinProvider(
   PROVIDER_IDS.ATLARA,
   () => import("./atlara-provider.js").then((m) => m.AtlaraProvider),
   { ATLARA_API_KEY: "" }
+);
+registerBuiltinProvider(
+  PROVIDER_IDS.BF16,
+  () => import("./bf16-provider.js").then((m) => m.BF16Provider),
+  { BF16_API_KEY: "" }
 );
 registerBuiltinProvider(
   PROVIDER_IDS.TOGETHER,

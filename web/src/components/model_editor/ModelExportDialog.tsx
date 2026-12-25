@@ -22,7 +22,7 @@ export interface ModelExportDialogProps {
   /** Whether an object is selected, so the selection can be exported. */
   hasSelection: boolean;
   exporting: boolean;
-  onExport: (format: ExportFormat, onlySelection: boolean) => void;
+  onExport: (format: ExportFormat, onlySelection: boolean) => void | Promise<void>;
 }
 
 const ModelExportDialog = ({
@@ -52,8 +52,8 @@ const ModelExportDialog = ({
       cancelText={t("common.cancel")}
       isLoading={exporting}
       onCancel={onClose}
-      onConfirm={() => {
-        onExport(format, onlySelection);
+      onConfirm={async () => {
+        await onExport(format, onlySelection);
         onClose();
       }}
     >

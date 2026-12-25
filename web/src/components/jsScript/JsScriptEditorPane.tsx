@@ -90,7 +90,7 @@ const JsScriptEditorPane = ({
             value={code}
             onChange={handleChange}
             language="javascript"
-            theme="vs-dark"
+            theme={theme.palette.mode === "dark" ? "vs-dark" : "vs"}
             width="100%"
             height="100%"
             options={editorOptions}

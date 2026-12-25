@@ -11,7 +11,7 @@ import { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMediaQuery } from "@mui/material";
 import { useTheme, type Theme } from "@mui/material/styles";
-import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
+import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
 import DownloadOutlinedIcon from "@mui/icons-material/DownloadOutlined";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
@@ -93,14 +93,12 @@ export interface CreateGridItemActions {
   onEdit: (item: CreateFeedItem) => void;
   onDownload: (item: CreateFeedItem) => void;
   onRetake: (item: CreateFeedItem) => void;
-  onSendToTimeline: (item: CreateFeedItem) => void;
   onOpenAsWorkflow: (item: CreateFeedItem) => void;
   onStop: (item: CreateFeedItem) => Promise<void>;
   /** Attach the result to the prompt as a reference. */
   onUseAsReference: (item: CreateFeedItem) => void;
   /** Start a new take from the result in `mode`, with it as the only input. */
   onStartFrom: (item: CreateFeedItem, mode: CreateFollowUpMode) => void;
-  onOpenInSketch: (item: CreateFeedItem) => void;
   /** Put the result's prompt back in the composer. */
   onReusePrompt: (item: CreateFeedItem) => void;
 }
@@ -299,14 +297,10 @@ const CreateGridItem = memo(function CreateGridItem({
                     variant="text"
                     color="inherit"
                     density="compact"
-                    aria-label={
-                      canOpenAsWorkflow(item)
-                        ? t("create_view.item.openAsWorkflowLabel", { title })
-                        : t("simple_entry.take.editLabel", {
-                            title,
-                            defaultValue: `Edit ${title}`
-                          })
-                    }
+                    aria-label={t("simple_entry.take.editLabel", {
+                      title,
+                      defaultValue: `Edit ${title}`
+                    })}
                     onClick={(event) => {
                       event.stopPropagation();
                       actions.onEdit(item);
@@ -412,15 +406,11 @@ const CreateGridItem = memo(function CreateGridItem({
               variant="outlined"
               color="inherit"
               density="compact"
-              startIcon={<AccountTreeOutlinedIcon fontSize="inherit" />}
-              aria-label={
-                canOpenAsWorkflow(item)
-                  ? t("create_view.item.openAsWorkflowLabel", { title })
-                  : t("simple_entry.take.editLabel", {
-                      title,
-                      defaultValue: `Edit ${title}`
-                    })
-              }
+              startIcon={<EditOutlinedIcon fontSize="inherit" />}
+              aria-label={t("simple_entry.take.editLabel", {
+                title,
+                defaultValue: `Edit ${title}`
+              })}
               onClick={() => actions.onEdit(item)}
             >
               {t("simple_entry.modes.edit")}
@@ -480,12 +470,6 @@ const CreateGridItem = memo(function CreateGridItem({
               onClick={runMore(() => actions.onRetake(item))}
             />
           )}
-          {item.kind === "video" && (
-            <MenuItemPrimitive
-              label={t("create_view.item.sendToTimeline")}
-              onClick={runMore(() => actions.onSendToTimeline(item))}
-            />
-          )}
           {!audio && (
             <MenuItemPrimitive
               label={t("create_view.item.useAsReference")}
@@ -500,10 +484,10 @@ const CreateGridItem = memo(function CreateGridItem({
                 onClick={runMore(() => actions.onStartFrom(item, mode))}
               />
             ))}
-          {item.kind === "image" && (
+          {canOpenAsWorkflow(item) && (
             <MenuItemPrimitive
-              label={t("create_view.item.openInSketch")}
-              onClick={runMore(() => actions.onOpenInSketch(item))}
+              label={t("create_view.item.openAsWorkflow")}
+              onClick={runMore(() => actions.onOpenAsWorkflow(item))}
             />
           )}
           {item.prompt && (

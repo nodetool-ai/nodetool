@@ -93,6 +93,10 @@ async function handleTjsDownload(
     onProgress: ModelDownloadProgress
   ) => Promise<void> = runTransformersJsModelDownload
 ): Promise<void> {
+  const previous = aborts.get(repoId);
+  if (previous) {
+    previous.abort();
+  }
   const abort = new AbortController();
   aborts.set(repoId, abort);
   try {
@@ -109,7 +113,9 @@ async function handleTjsDownload(
       }
     );
   } finally {
-    aborts.delete(repoId);
+    if (aborts.get(repoId) === abort) {
+      aborts.delete(repoId);
+    }
   }
 }
 
@@ -141,6 +147,7 @@ const websocketPlugin: FastifyPluginAsync<WebSocketPluginOptions> = async (
       // is the app's owner in that case, so this is the only thing telling
       // the runner it is not talking to them.
       appSession: req.appSession,
+      guest: req.authKind === "guest",
       beforeRunJob: async (graph) => {
         const missing = await findMissingPacks(graph, registry, { loadWorkflow: (id) => Workflow.find(req.userId ?? "1", id) });
         if (missing) { throw new MissingPackError(missing); }
@@ -226,8 +233,9 @@ const websocketPlugin: FastifyPluginAsync<WebSocketPluginOptions> = async (
       apiOptions,
       frontendRendererRegistry
     });
-    // An app visitor's socket is not an SDK execution target for its owner.
-    const runnerTargetId = req.appSession
+    // An app visitor's socket is not an SDK execution target for its owner,
+    // and a guest runs nothing.
+    const runnerTargetId = req.appSession || req.authKind === "guest"
       ? undefined
       : sdkLiveRunnerRegistry?.register(req.userId ?? "1", runner.jobs);
     if (runnerTargetId) {
@@ -282,137 +290,158 @@ const websocketPlugin: FastifyPluginAsync<WebSocketPluginOptions> = async (
       socket.on("error", (error: Error) => {
         log.error("Download WebSocket error", error);
       });
+      const untrackDownloadSocket = req.userId
+        ? trackUserSocket(req.userId, () => {
+            socket.close(ACCOUNT_DISABLED_CLOSE_CODE, "account_disabled");
+          })
+        : () => {};
+      socket.on("close", untrackDownloadSocket);
+      if (req.nativeSessionId && req.authToken && req.nativeTokenExpiresAt !== null) {
+        socket.on(
+          "close",
+          trackNativeSessionSocket(req.nativeSessionId, req.authToken, req.nativeTokenExpiresAt, () => {
+            socket.close(SESSION_REVOKED_CLOSE_CODE, "session_revoked");
+          })
+        );
+      }
       log.info("Download WebSocket client connected");
 
-      import("@nodetool-ai/huggingface")
-        .then(({ getDownloadManager, resolveHfHubAccess }) => {
-          // TJS downloads are bookkept here so cancel can abort them.
-          const tjsAborts = new Map<string, AbortController>();
-          // In-flight worker-scoped downloads, keyed by the same composite id
-          // the web uses for cancel (`path ? repo/path : repo`), so a
-          // cancel_download can be routed to the bridge instead of the local
-          // download manager.
-          const workerDownloads = new Set<string>();
+      // TJS downloads are bookkept here so cancel or disconnect can abort them.
+      const tjsAborts = new Map<string, AbortController>();
+      // In-flight worker-scoped downloads, keyed by the same composite id
+      // the web uses for cancel (`path ? repo/path : repo`), so a
+      // cancel_download can be routed to the bridge instead of the local
+      // download manager.
+      const workerDownloads = new Set<string>();
 
-          socket.on("message", async (raw: Buffer | ArrayBuffer | Buffer[]) => {
-            try {
-              const msg = JSON.parse(raw.toString());
-              if (msg.command === "start_download") {
-                const repoId: string = msg.repo_id ?? "";
-                const modelType: string | null = msg.model_type ?? null;
-                if (msg.scope === "worker") {
-                  const { relayWorkerDownload } = await import(
-                    "../models-api.js"
-                  );
-                  const downloadId = msg.path
-                    ? `${repoId}/${msg.path}`
-                    : repoId;
-                  workerDownloads.add(downloadId);
-                  try {
-                    await relayWorkerDownload(
-                      socket,
-                      pythonBridge,
-                      workerManager,
-                      msg,
-                      downloadId,
-                      req.userId ?? "1"
-                    );
-                  } finally {
-                    workerDownloads.delete(downloadId);
-                  }
-                  return;
-                }
-                if (modelType && modelType.startsWith("tjs.")) {
-                  const { endpoint } = await resolveHfHubAccess(
-                    (key) => getStoredSecret(key, req.userId ?? "1"),
-                    "download"
-                  );
-                  await handleTjsDownload(
-                    socket,
-                    repoId,
-                    modelType,
-                    tjsAborts,
-                    (repo, type, signal, onProgress) =>
-                      runTransformersJsModelDownload(repo, type, signal, onProgress, endpoint)
-                  );
-                  return;
-                }
-                if (modelType && modelType.startsWith(WAN2GP_DOWNLOAD_PREFIX)) {
-                  await handleTjsDownload(socket, repoId, modelType, tjsAborts, runWan2GPModelDownload);
-                  return;
-                }
-                const userId = req.userId ?? "1";
-                const manager = await getDownloadManager(userId);
-                // The token and mirror saved in Settings live in the secret
-                // store, so resolve them per user. Server credentials go only
-                // to the operator endpoint.
-                const access = await resolveHfHubAccess(
-                  (key) => getStoredSecret(key, userId),
-                  "download"
-                );
-                await manager.startDownload(repoId, {
-                  path: msg.path ?? null,
-                  token: access.token ?? false,
-                  endpoint: access.endpoint,
-                  allowPatterns: msg.allow_patterns ?? null,
-                  ignorePatterns: msg.ignore_patterns ?? null,
-                  // No client-chosen cache_dir: the Model Manager, the
-                  // download badges and every loader read only the shared
-                  // hub cache, so a download elsewhere was invisible.
-                  modelType,
-                  onProgress: (update) => {
-                    try {
-                      socket.send(JSON.stringify(update));
-                    } catch {
-                      /* gone */
-                    }
-                  }
-                });
-              } else if (msg.command === "cancel_download") {
-                const id: string = msg.repo_id ?? msg.id ?? "";
-                const tjsAbort = tjsAborts.get(id);
-                if (tjsAbort) {
-                  tjsAbort.abort();
-                  tjsAborts.delete(id);
-                  return;
-                }
-                if (workerDownloads.has(id)) {
-                  // Worker-scoped download: signal cancel over the bridge so the
-                  // remote worker stops (the relay's downloadModel promise then
-                  // settles with a cancelled terminal frame and is cleaned up).
-                  pythonBridge?.cancelModelDownload(id);
-                  return;
-                }
-                const manager = await getDownloadManager(req.userId ?? "1");
-                manager.cancelDownload(id);
-              }
-            } catch (err) {
-              const error = err instanceof Error ? err.message : String(err);
-              try {
-                socket.send(JSON.stringify({ status: "error", error }));
-              } catch {
-                /* gone */
-              }
-            }
-          });
-        })
-        .catch((err: unknown) => {
-          log.error(
-            "Failed to load @nodetool-ai/huggingface",
-            err instanceof Error ? err : new Error(String(err))
+      socket.on("close", () => {
+        for (const abort of tjsAborts.values()) {
+          abort.abort();
+        }
+        tjsAborts.clear();
+      });
+
+      const hfModulePromise = import("@nodetool-ai/huggingface");
+      hfModulePromise.catch((err: unknown) => {
+        log.error(
+          "Failed to load @nodetool-ai/huggingface",
+          err instanceof Error ? err : new Error(String(err))
+        );
+        try {
+          socket.send(
+            JSON.stringify({
+              status: "error",
+              error: "Download module unavailable"
+            })
           );
-          try {
-            socket.send(
-              JSON.stringify({
-                status: "error",
-                error: "Download module unavailable"
-              })
+          socket.close();
+        } catch {
+          /* socket already gone */
+        }
+      });
+
+      socket.on("message", async (raw: Buffer | ArrayBuffer | Buffer[]) => {
+        try {
+          const { getDownloadManager, resolveHfHubAccess } = await hfModulePromise;
+          const msg = JSON.parse(raw.toString());
+          if (msg.command === "start_download") {
+            const repoId: string = msg.repo_id ?? "";
+            const modelType: string | null = msg.model_type ?? null;
+            if (msg.scope === "worker") {
+              const { relayWorkerDownload } = await import(
+                "../models-api.js"
+              );
+              const downloadId = msg.path
+                ? `${repoId}/${msg.path}`
+                : repoId;
+              workerDownloads.add(downloadId);
+              try {
+                await relayWorkerDownload(
+                  socket,
+                  pythonBridge,
+                  workerManager,
+                  msg,
+                  downloadId,
+                  req.userId ?? "1"
+                );
+              } finally {
+                workerDownloads.delete(downloadId);
+              }
+              return;
+            }
+            if (modelType && modelType.startsWith("tjs.")) {
+              const { endpoint } = await resolveHfHubAccess(
+                (key) => getStoredSecret(key, req.userId ?? "1"),
+                "download"
+              );
+              await handleTjsDownload(
+                socket,
+                repoId,
+                modelType,
+                tjsAborts,
+                (repo, type, signal, onProgress) =>
+                  runTransformersJsModelDownload(repo, type, signal, onProgress, endpoint)
+              );
+              return;
+            }
+            if (modelType && modelType.startsWith(WAN2GP_DOWNLOAD_PREFIX)) {
+              await handleTjsDownload(socket, repoId, modelType, tjsAborts, runWan2GPModelDownload);
+              return;
+            }
+            const userId = req.userId ?? "1";
+            const manager = await getDownloadManager(userId);
+            // The token and mirror saved in Settings live in the secret
+            // store, so resolve them per user. Server credentials go only
+            // to the operator endpoint.
+            const access = await resolveHfHubAccess(
+              (key) => getStoredSecret(key, userId),
+              "download"
             );
-            socket.close();
-          } catch {
-            /* socket already gone */
+            await manager.startDownload(repoId, {
+              path: msg.path ?? null,
+              token: access.token ?? false,
+              endpoint: access.endpoint,
+              allowPatterns: msg.allow_patterns ?? null,
+              ignorePatterns: msg.ignore_patterns ?? null,
+              // No client-chosen cache_dir: the Model Manager, the
+              // download badges and every loader read only the shared
+              // hub cache, so a download elsewhere was invisible.
+              modelType,
+              onProgress: (update) => {
+                try {
+                  socket.send(JSON.stringify(update));
+                } catch {
+                  /* gone */
+                }
+              }
+            });
+          } else if (msg.command === "cancel_download") {
+            const id: string = msg.repo_id ?? msg.id ?? "";
+            const tjsAbort = tjsAborts.get(id);
+            if (tjsAbort) {
+              tjsAbort.abort();
+              tjsAborts.delete(id);
+              return;
+            }
+            if (workerDownloads.has(id)) {
+              // Worker-scoped download: signal cancel over the bridge so the
+              // remote worker stops (the relay's downloadModel promise then
+              // settles with a cancelled terminal frame and is cleaned up).
+              pythonBridge?.cancelModelDownload(id);
+              return;
+            }
+            const manager = await getDownloadManager(req.userId ?? "1");
+            manager.cancelDownload(id);
           }
-        });
+        } catch (err) {
+          const error = err instanceof Error ? err.message : String(err);
+          try {
+            socket.send(JSON.stringify({ status: "error", error }));
+          } catch {
+            /* gone */
+          }
+        }
+      });
     });
   }
 };

@@ -34,6 +34,7 @@ export function useAssetUrl(assetId: string | undefined): string | undefined {
       return;
     }
     let cancelled = false;
+    setUrl(undefined);
     sharedAssetRequest(getAsset, assetId)
       .then((asset) => {
         if (!cancelled) {
@@ -41,7 +42,9 @@ export function useAssetUrl(assetId: string | undefined): string | undefined {
         }
       })
       .catch(() => {
-        // Asset unavailable — leave the url unset; the caller renders without it.
+        if (!cancelled) {
+          setUrl(undefined);
+        }
       });
     return () => {
       cancelled = true;

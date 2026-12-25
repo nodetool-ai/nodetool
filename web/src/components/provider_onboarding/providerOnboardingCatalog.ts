@@ -108,7 +108,8 @@ export const ONBOARDING_PROVIDERS: OnboardingProvider[] = [
     secretKey: "OPENAI_API_KEY",
     icon: openaiIcon,
     mono: true,
-    tagline: "GPT for chat, plus image, speech, and embeddings.",
+    tagline:
+      "Sign in with ChatGPT for ChatGPT (Codex) models, or use an OpenAI API key for OpenAI models (chat, image, speech, embeddings).",
     signIn: {
       oauth: "openai",
       account: "ChatGPT",
@@ -123,7 +124,8 @@ export const ONBOARDING_PROVIDERS: OnboardingProvider[] = [
     ],
     stepCapabilities: ["image_to_image", "inpainting"],
     keyUrl: "https://platform.openai.com/api-keys",
-    costHint: "Pay per token. The price depends on the model.",
+    costHint:
+      "ChatGPT sign-in is included in your ChatGPT subscription (no per-token API bill). An OpenAI API key bills per token.",
     recommended: true
   },
   {

@@ -118,10 +118,6 @@ export class SecretStoreLockLostError extends Error {
   }
 }
 
-function isLockLostError(err: unknown): boolean {
-  return err instanceof SecretStoreLockLostError;
-}
-
 interface MarkerCommitGuard {
   readonly signal?: AbortSignal;
   readonly assertHealthy?: (stage: string) => void;
@@ -272,7 +268,7 @@ export async function migrateLegacySecrets(
       try {
         await writeMarkerAtomically(markerPath(legacyPath), done, markerGuard);
       } catch (err) {
-        if (isLockLostError(err) || options.signal?.aborted) {
+        if (err instanceof SecretStoreLockLostError || options.signal?.aborted) {
           throw err;
         }
         // Read-only legacy directory: ignore best-effort marker merge.
@@ -309,7 +305,7 @@ export async function migrateLegacySecrets(
     try {
       await writeMarkerAtomically(markerPath(legacyPath), [...done, userId], markerGuard);
     } catch (err) {
-      if (isLockLostError(err) || options.signal?.aborted) {
+      if (err instanceof SecretStoreLockLostError || options.signal?.aborted) {
         throw err;
       }
       // A read-only legacy directory: the next run copies nothing new, because
@@ -359,9 +355,7 @@ const secretPutDocumentSchema = z.object({
   description: z.string().optional().catch(undefined)
 });
 
-function isNotFoundDaemonError(error: unknown): boolean {
-  return isNonNullObject(error) && "code" in error && error.code === "not_found";
-}
+const notFoundDaemonErrorSchema = z.object({ code: z.literal("not_found") });
 
 function readLegacySecretsReadOnly(
   legacyDbPath: string,
@@ -454,7 +448,7 @@ function createDaemonSecretRepository(client: DaemonClient, localUserId: string)
           updated_at: ""
         };
       } catch (error) {
-        if (isNotFoundDaemonError(error)) {
+        if (notFoundDaemonErrorSchema.safeParse(error).success) {
           return null;
         }
         throw error;
@@ -497,7 +491,7 @@ function createDaemonSecretRepository(client: DaemonClient, localUserId: string)
         await client.call("secrets.remove", { name: id });
         return true;
       } catch (error) {
-        if (isNotFoundDaemonError(error)) {
+        if (notFoundDaemonErrorSchema.safeParse(error).success) {
           return false;
         }
         throw error;
@@ -512,13 +506,9 @@ function createDaemonSecretRepository(client: DaemonClient, localUserId: string)
 /** Daemon capability advertising atomic `secrets.set(..., { ifAbsent: true })` support. */
 export const SECRETS_IF_ABSENT_CAPABILITY = DaemonCapability.secretsIfAbsent;
 
-function isMissingCapabilityDaemonError(error: unknown): boolean {
-  return (
-    isNonNullObject(error) &&
-    "code" in error &&
-    error.code === ClientErrorCode.missingCapability
-  );
-}
+const missingCapabilityDaemonErrorSchema = z.object({
+  code: z.literal(ClientErrorCode.missingCapability)
+});
 
 function hasSecretsIfAbsentCapability(client: DaemonClient): boolean {
   return (
@@ -608,7 +598,7 @@ async function migrateLegacySecretsToDaemon(
         }
       );
     } catch (error) {
-      if (isMissingCapabilityDaemonError(error)) {
+      if (missingCapabilityDaemonErrorSchema.safeParse(error).success) {
         return null;
       }
       throw error;
@@ -967,7 +957,7 @@ export async function withLocalSecretStore<T>(options: LocalSecretStoreOptions &
       try {
         await writeMarkerAtomically(markerPath(marker.canonicalDbPath), combined, markerGuard);
       } catch (err) {
-        if (isLockLostError(err) || lockLossController.signal.aborted || lockLostReason !== null) {
+        if (err instanceof SecretStoreLockLostError || lockLossController.signal.aborted || lockLostReason !== null) {
           throw err;
         }
         // Read-only canonical legacy directory: ignore best-effort marker merge.
@@ -980,7 +970,7 @@ export async function withLocalSecretStore<T>(options: LocalSecretStoreOptions &
         try {
           await writeMarkerAtomically(marker.aliasMarkerPath, combined, markerGuard);
         } catch (err) {
-          if (isLockLostError(err) || lockLossController.signal.aborted || lockLostReason !== null) {
+          if (err instanceof SecretStoreLockLostError || lockLossController.signal.aborted || lockLostReason !== null) {
             throw err;
           }
           // Read-only alias directory: ignore best-effort marker merge.
@@ -1019,7 +1009,7 @@ export async function withLocalSecretStore<T>(options: LocalSecretStoreOptions &
         try {
           await writeMarkerAtomically(item.aliasMarkerPath, combined, markerGuard);
         } catch (err) {
-          if (isLockLostError(err) || lockLossController.signal.aborted || lockLostReason !== null) {
+          if (err instanceof SecretStoreLockLostError || lockLossController.signal.aborted || lockLostReason !== null) {
             throw err;
           }
           // Read-only alias directory: ignore best-effort marker sync.

@@ -6,7 +6,7 @@
  * sign-in, and admins manage `role` and `status` from there. A sign-in never
  * changes `role` or `status`: those belong to the admin.
  */
-import { and, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, or, sql, type SQL } from "drizzle-orm";
 
 import { getPortableDb } from "./db-runtime.js";
 import { userAccounts } from "./schema/user-accounts.js";
@@ -16,6 +16,9 @@ export type UserRole = (typeof USER_ROLES)[number];
 
 export const USER_STATUSES = ["active", "disabled"] as const;
 export type UserStatus = (typeof USER_STATUSES)[number];
+
+/** The `auth_source` of a person who joined through a guest link. */
+export const GUEST_AUTH_SOURCE = "guest";
 
 export interface UserAccount {
   userId: string;
@@ -163,6 +166,8 @@ export interface UserAccountListOptions {
   query?: string;
   status?: UserStatus;
   role?: UserRole;
+  /** Leave out people who joined through a guest link. */
+  excludeGuests?: boolean;
   limit?: number;
   offset?: number;
 }
@@ -197,6 +202,9 @@ export async function listUserAccounts(
   }
   if (options.status) conditions.push(eq(userAccounts.status, options.status));
   if (options.role) conditions.push(eq(userAccounts.role, options.role));
+  if (options.excludeGuests) {
+    conditions.push(ne(userAccounts.auth_source, GUEST_AUTH_SOURCE));
+  }
   const where = conditions.length > 0 ? and(...conditions) : undefined;
 
   const limit = Math.min(Math.max(1, Math.trunc(options.limit ?? 50)), MAX_PAGE);
