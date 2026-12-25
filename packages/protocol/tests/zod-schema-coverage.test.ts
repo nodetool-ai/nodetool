@@ -274,4 +274,55 @@ describe("parseWithTypeCoercion — unrecognized keys name what the schema takes
     expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
     expect((result as { polluted?: boolean }).polluted).toBeUndefined();
   });
+
+  it("preserves accepted keys and key remedies when partial coercion succeeds and re-validation still fails", () => {
+    const withRemedy = withKeyRemedies(
+      z
+        .object({
+          target: z.string(),
+          toIndex: z.number().int().optional()
+        })
+        .strict(),
+      { trackId: "Use target instead." }
+    );
+    try {
+      parseWithTypeCoercion(withRemedy, {
+        target: "Video 1",
+        toIndex: "2",
+        trackId: "Video 1"
+      });
+      throw new Error("expected a refusal");
+    } catch (error) {
+      expect(error).toBeInstanceOf(z.ZodError);
+      const message = (error as z.ZodError).issues
+        .map((issue) => issue.message)
+        .join(" ");
+      expect(message).toContain("This op accepts: target, toIndex.");
+      expect(message).toContain("Use target instead.");
+    }
+  });
+
+  it("preserves nested accepted keys when a sibling field coerces and re-validation still fails", () => {
+    const nested = z
+      .object({
+        count: z.number(),
+        background: z
+          .object({ color: z.string(), radiusPx: z.number().optional() })
+          .strict()
+      })
+      .strict();
+    try {
+      parseWithTypeCoercion(nested, {
+        count: "3",
+        background: { color: "#fff", cornerRadius: 40 }
+      });
+      throw new Error("expected a refusal");
+    } catch (error) {
+      expect(error).toBeInstanceOf(z.ZodError);
+      const message = (error as z.ZodError).issues
+        .map((issue) => issue.message)
+        .join(" ");
+      expect(message).toContain("`background` accepts: color, radiusPx.");
+    }
+  });
 });
