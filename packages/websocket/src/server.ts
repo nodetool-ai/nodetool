@@ -366,6 +366,18 @@ export type ServerTeardownState =
   | "awaiting_writer_lock_release"
   | "completed";
 
+const TEARDOWN_RECOVERY_STATES: ReadonlySet<ServerTeardownState> = new Set([
+  "awaiting_db_close",
+  "awaiting_indexer_exit",
+  "awaiting_discovery_cleanup",
+  "awaiting_writer_lock_release"
+]);
+
+/** True while teardown holds `writer.lock` and discovery, waiting to retry a failed step. */
+export function isAwaitingTeardownRecovery(state: ServerTeardownState): boolean {
+  return TEARDOWN_RECOVERY_STATES.has(state);
+}
+
 export interface StopBackgroundWorkOptions {
   /**
    * False on `writer.lock` loss so background cleanup stops file watchers
@@ -1292,12 +1304,7 @@ let shutdownInProgress = false;
 
 async function shutdown(signal: string): Promise<void> {
   const currentState = teardown.getState();
-  if (
-    currentState === "awaiting_db_close" ||
-    currentState === "awaiting_indexer_exit" ||
-    currentState === "awaiting_discovery_cleanup" ||
-    currentState === "awaiting_writer_lock_release"
-  ) {
+  if (isAwaitingTeardownRecovery(currentState)) {
     log.info(
       `${signal} received again while awaiting teardown recovery (${currentState}) — retrying teardown`
     );
@@ -1367,12 +1374,7 @@ async function shutdown(signal: string): Promise<void> {
     teardown.setPendingExitCode(0);
     return;
   }
-  if (
-    stateAfterClose === "awaiting_db_close" ||
-    stateAfterClose === "awaiting_indexer_exit" ||
-    stateAfterClose === "awaiting_discovery_cleanup" ||
-    stateAfterClose === "awaiting_writer_lock_release"
-  ) {
+  if (isAwaitingTeardownRecovery(stateAfterClose)) {
     teardown.setPendingExitCode(1);
     return;
   }
@@ -4050,13 +4052,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   } catch (err) {
     console.error("Server startup failed:", err);
     const pendingTeardown = getActiveMainTeardown();
-    if (
-      pendingTeardown &&
-      (pendingTeardown.state === "awaiting_db_close" ||
-        pendingTeardown.state === "awaiting_indexer_exit" ||
-        pendingTeardown.state === "awaiting_discovery_cleanup" ||
-        pendingTeardown.state === "awaiting_writer_lock_release")
-    ) {
+    if (pendingTeardown && isAwaitingTeardownRecovery(pendingTeardown.state)) {
       // Wait for confirmed search-indexer child exit, discovery cleanup, and
       // writer.lock release before exiting (`A1R5-5`, `A1R6-10`, `A1R7-1`).
       await pendingTeardown.completed;
