@@ -858,4 +858,71 @@ describe("nodetool runtime doctor", () => {
       await unlink(endpoint.socket).catch(() => undefined);
     }
   });
+
+  it("OPUS-3: stays non-throwing and reports invalid NODETOOL_DAEMON_PATH diagnostics in nodetool runtime doctor --json", async () => {
+    const root = await makeTempDir("nodetool-doctor-opus3-invalid-");
+    const dbPath = join(root, "absent-data", "nodetool.sqlite3");
+    const nonexistentOverride = join(root, "CANARY_OPUS3_DOCTOR_NONEXISTENT_DIR", "nodetool-daemon");
+    const nonExecOverride = join(root, "CANARY_OPUS3_DOCTOR_NONEXEC_DIR", "nodetool-daemon");
+    await mkdir(join(root, "CANARY_OPUS3_DOCTOR_NONEXEC_DIR"), { recursive: true });
+    await writeFile(nonExecOverride, "#!/bin/sh\n", { mode: 0o644 });
+    if (process.platform !== "win32") {
+      await chmod(nonExecOverride, 0o644);
+    }
+
+    const cases: Array<{
+      readonly label: string;
+      readonly overridePath: string;
+      readonly expectedReason: "invalid_override" | "not_executable";
+      readonly canary: string;
+    }> = [
+      {
+        label: "nonexistent absolute override",
+        overridePath: nonexistentOverride,
+        expectedReason: "invalid_override",
+        canary: "CANARY_OPUS3_DOCTOR_NONEXISTENT_DIR"
+      },
+      {
+        label: "relative override",
+        overridePath: "./CANARY_OPUS3_DOCTOR_REL_DAEMON",
+        expectedReason: "invalid_override",
+        canary: "CANARY_OPUS3_DOCTOR_REL_DAEMON"
+      }
+    ];
+    if (process.platform !== "win32" && typeof process.getuid === "function" && process.getuid() !== 0) {
+      cases.push({
+        label: "non-executable file override",
+        overridePath: nonExecOverride,
+        expectedReason: "not_executable",
+        canary: "CANARY_OPUS3_DOCTOR_NONEXEC_DIR"
+      });
+    }
+
+    for (const testCase of cases) {
+      const env: NodeJS.ProcessEnv = {
+        HOME: root,
+        DB_PATH: dbPath,
+        NODETOOL_DAEMON_PATH: testCase.overridePath,
+        PATH: ""
+      };
+      const raw = await runDoctor(["runtime", "doctor", "--json"], { env });
+      expect(raw, testCase.label).not.toContain(testCase.canary);
+      const report = JSON.parse(raw) as NativeDiagnosticsReport;
+      expect(report.overridesSet, testCase.label).toContain("NODETOOL_DAEMON_PATH");
+      expect(report.services["nodetool-daemon"], testCase.label).toMatchObject({
+        status: "invalid",
+        source: "env",
+        overrideVar: "NODETOOL_DAEMON_PATH",
+        reason: testCase.expectedReason
+      });
+      expect(
+        report.remediation.find((item) => item.subject === "nodetool-daemon"),
+        testCase.label
+      ).toMatchObject({
+        subject: "nodetool-daemon",
+        reason: testCase.expectedReason
+      });
+      expect(report.daemon.selectedExecutable, testCase.label).toBeNull();
+    }
+  });
 });

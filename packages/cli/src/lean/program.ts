@@ -468,7 +468,7 @@ export function createProgram(options: CliOptions = {}): Command {
   });
   interface ReadOnlyDaemonInspection {
     readonly probe: LiveDaemonProbeResult;
-    readonly secretNames: ReadonlySet<string>;
+    readonly secretNames: ReadonlySet<string> | null;
   }
   interface LocalDbTargetClassification {
     readonly transient: boolean;
@@ -511,12 +511,17 @@ export function createProgram(options: CliOptions = {}): Command {
       return "";
     }
   }
-  function resolveConfiguredUsersForInfo(
-    overrides: Partial<CollectNativeDiagnosticsOptions> | undefined
-  ): {
+  interface InfoConfiguredUsersResult {
     readonly configuredUserIds?: readonly string[];
     readonly configuredUsersStatus?: ConfiguredUsersStatus;
-  } {
+  }
+  interface DefaultFamilyAnchors {
+    readonly daemon: NativeDiagnosticsFamilyAnchor;
+    readonly "native-runtime": NativeDiagnosticsFamilyAnchor;
+  }
+  function resolveConfiguredUsersForInfo(
+    overrides: Partial<CollectNativeDiagnosticsOptions> | undefined
+  ): InfoConfiguredUsersResult {
     if (
       overrides?.configuredUserIds !== undefined ||
       overrides?.apiUserIds !== undefined ||
@@ -577,10 +582,7 @@ export function createProgram(options: CliOptions = {}): Command {
   }
   function buildDefaultFamilyAnchors(
     additionalRuntimeAnchors: readonly string[]
-  ): {
-    readonly daemon: NativeDiagnosticsFamilyAnchor;
-    readonly "native-runtime": NativeDiagnosticsFamilyAnchor;
-  } {
+  ): DefaultFamilyAnchors {
     const daemonMeta = resolveHostAnchorMetadata("daemon", { resolveFrom: import.meta.url });
     const daemonExpectedVersion =
       daemonMeta.expectedVersion ??
@@ -638,11 +640,10 @@ export function createProgram(options: CliOptions = {}): Command {
    * privately and drops raw live `database`/`dataDir` paths (`ASTRA2-15`).
    */
   async function inspectLocalDaemonReadOnly(readSecretNames: boolean): Promise<ReadOnlyDaemonInspection> {
-    const emptyNames = new Set<string>();
     if (env.NODETOOL_DAEMON === "0") {
       return {
         probe: { state: "skipped", errorCode: "disabled_by_env" },
-        secretNames: emptyNames
+        secretNames: null
       };
     }
     let rawDiskPath: string;
@@ -651,14 +652,14 @@ export function createProgram(options: CliOptions = {}): Command {
       if (targetSpec.transient) {
         return {
           probe: { state: "skipped", errorCode: "transient_database" },
-          secretNames: emptyNames
+          secretNames: null
         };
       }
       rawDiskPath = targetSpec.rawDiskPath;
     } catch {
       return {
         probe: { state: "skipped", errorCode: "invalid_database" },
-        secretNames: emptyNames
+        secretNames: null
       };
     }
     try {
@@ -671,18 +672,19 @@ export function createProgram(options: CliOptions = {}): Command {
       });
       try {
         const welcome = client.welcome;
-        const secretNames = new Set<string>();
+        let secretNames: Set<string> | null = null;
         if (readSecretNames && client.capabilities.has(DaemonCapability.secrets)) {
           try {
             const reply = await client.call("secrets.list", {});
             const parsed = daemonSecretsListSchema.safeParse(reply.result);
             if (parsed.success) {
+              secretNames = new Set<string>();
               for (const entry of parsed.data.secrets) {
                 secretNames.add(entry.name);
               }
             }
           } catch {
-            // Best-effort read-only key listing; never fail diagnostics.
+            // Best-effort read-only key listing; fall through to read-only SQLite when unavailable.
           }
         }
         const databaseMatchesTarget = compareCanonicalPathsReadOnly(welcome.database, rawDiskPath);
@@ -715,7 +717,7 @@ export function createProgram(options: CliOptions = {}): Command {
         ) {
           return {
             probe: { state: "not-running", errorCode: "not_running" },
-            secretNames: emptyNames
+            secretNames: null
           };
         }
         if (error.code === "incompatible") {
@@ -727,32 +729,41 @@ export function createProgram(options: CliOptions = {}): Command {
               errorCode: "incompatible",
               ...(protocol !== undefined ? { protocol } : undefined)
             },
-            secretNames: emptyNames
+            secretNames: null
           };
         }
         if (error.code === ClientErrorCode.timeout) {
           return {
             probe: { state: "unreachable", errorCode: "timeout" },
-            secretNames: emptyNames
+            secretNames: null
           };
         }
         return {
           probe: { state: "unreachable", errorCode: "connection_failed" },
-          secretNames: emptyNames
+          secretNames: null
         };
       }
       return {
         probe: { state: "unreachable", errorCode: "inspection_error" },
-        secretNames: emptyNames
+        secretNames: null
       };
+    }
+  }
+  function tryUseDaemonLocalSecretStore(): boolean {
+    try {
+      return usesDaemonLocalSecretStore(env, owner());
+    } catch {
+      // Keep `nodetool info` non-throwing when a daemon override or installation is invalid;
+      // `collectNativeDiagnostics()` reports the invalid status and remediation below.
+      return false;
     }
   }
   /** Read stored secret names strictly read-only without launching daemons, locking, or migrating. */
   function readOnlyStoredKeyNames(
     useDaemonSecrets: boolean,
-    daemonSecretNames: ReadonlySet<string>
+    daemonSecretNames: ReadonlySet<string> | null
   ): ReadonlySet<string> {
-    if (useDaemonSecrets) {
+    if (useDaemonSecrets && daemonSecretNames !== null) {
       return daemonSecretNames;
     }
     let dbPath: string;
@@ -813,10 +824,10 @@ export function createProgram(options: CliOptions = {}): Command {
       overrides?.platform !== undefined ||
       overrides?.arch !== undefined ||
       hasCustomResolution;
-    const useDaemonSecrets = isSimulatedTarget ? false : usesDaemonLocalSecretStore(env, owner());
+    const useDaemonSecrets = isSimulatedTarget ? false : tryUseDaemonLocalSecretStore();
 
     let liveDaemon = overrides?.liveDaemon;
-    let daemonSecretNames: ReadonlySet<string> = new Set<string>();
+    let daemonSecretNames: ReadonlySet<string> | null = null;
     if (liveDaemon === undefined && overrides?.inspectDaemon === undefined && !isSimulatedTarget) {
       const inspected = await inspectLocalDaemonReadOnly(useDaemonSecrets);
       liveDaemon = inspected.probe;
