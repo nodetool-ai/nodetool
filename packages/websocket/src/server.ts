@@ -36,6 +36,7 @@ import {
 import { corsOriginDelegate } from "./cors.js";
 import { zipExtensionDist } from "./lib/extension-dist.js";
 import {
+  isExtensionBridgeAvailable,
   isExtensionBridgeRoute,
   registerExtensionBridgeRoutes,
   setExtensionBridgePort
@@ -2748,7 +2749,7 @@ app.addHook("onRequest", async (req, reply) => {
   if (
     pathname !== null &&
     (isPublicAuthExemptRoute(pathname, req.method) ||
-      (!isCloudProfile() && isExtensionBridgeRoute(pathname, req.method)) ||
+      (isExtensionBridgeAvailable() && isExtensionBridgeRoute(pathname, req.method)) ||
       (isSdkV1DiscoveryRequest(pathname, req.method) &&
         !isSdkV1AuthenticationRequired(process.env, enforceAuth)))
   ) {
@@ -3730,7 +3731,7 @@ app.get("/api/extension/download", async (_req, reply) => {
 });
 
 // Local-only direct WebSocket hub + 1-click pairing page for the Chrome extension.
-if (!isCloudProfile()) {
+if (isExtensionBridgeAvailable()) {
   registerExtensionBridgeRoutes(app);
 }
 
@@ -3809,7 +3810,7 @@ try {
   const boundAddress = app.server.address();
   const actualPort =
     boundAddress && typeof boundAddress === "object" ? boundAddress.port : port;
-  if (!isCloudProfile()) {
+  if (isExtensionBridgeAvailable()) {
     setExtensionBridgePort(actualPort);
   }
   const loopbackBaseUrl = `${proto}://127.0.0.1:${actualPort}`;
