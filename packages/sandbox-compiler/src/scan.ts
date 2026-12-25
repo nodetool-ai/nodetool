@@ -113,7 +113,11 @@ function findDynamicImport(root: AnyNode): string | undefined {
     if (node.type === "ImportExpression") {
       found = "bundle uses dynamic import(), which the guest loader denies";
     }
-    if (node.type === "ImportDeclaration" || node.type === "ExportAllDeclaration") {
+    if (
+      node.type === "ImportDeclaration" ||
+      node.type === "ExportAllDeclaration" ||
+      node.type === "ExportNamedDeclaration"
+    ) {
       const source = node["source"] as { value?: unknown } | undefined;
       if (typeof source?.value === "string") {
         found = `bundle still imports ${source.value}, so it is not self-contained`;
@@ -194,7 +198,7 @@ function collectStatementBindings(node: AnyNode, scope: Scope): void {
 function collectVarsDeep(node: unknown, scope: Scope): void {
   const target = node as AnyNode | null | undefined;
   if (target === null || target === undefined || typeof target.type !== "string") return;
-  if (isFunctionNode(target)) return;
+  if (isFunctionNode(target) || target.type === "StaticBlock") return;
   if (target.type === "VariableDeclaration" && target["kind"] === "var") {
     for (const declarator of target["declarations"] as AnyNode[]) declare(scope, declarator["id"]);
   }
@@ -244,7 +248,9 @@ function walk(
     if (node.type === "FunctionExpression" && node["id"] !== null && node["id"] !== undefined) {
       declare(inner, node["id"]);
     }
-    for (const parameter of node["params"] as unknown[]) declare(inner, parameter);
+    const params = node["params"] as unknown[];
+    for (const parameter of params) declare(inner, parameter);
+    for (const parameter of params) walkPattern(parameter, inner, guards, findings);
     const body = node["body"] as AnyNode;
     if (body.type === "BlockStatement") {
       collectHoisted(body, inner);
@@ -265,10 +271,49 @@ function walk(
     }
     case "CatchClause": {
       const inner: Scope = { parent: scope, kind: "block", names: new Set() };
-      if (node["param"] !== null && node["param"] !== undefined) declare(inner, node["param"]);
+      if (node["param"] !== null && node["param"] !== undefined) {
+        declare(inner, node["param"]);
+        walkPattern(node["param"], inner, guards, findings);
+      }
       walk(node["body"] as AnyNode, inner, guards, findings);
       return;
     }
+    case "SwitchStatement": {
+      walk(node["discriminant"] as AnyNode, scope, guards, findings);
+      const inner: Scope = { parent: scope, kind: "block", names: new Set() };
+      const cases = node["cases"] as AnyNode[];
+      for (const switchCase of cases) {
+        for (const statement of switchCase["consequent"] as AnyNode[]) {
+          collectStatementBindings(statement, inner);
+        }
+      }
+      for (const switchCase of cases) {
+        const test = switchCase["test"] as AnyNode | null | undefined;
+        if (test !== null && test !== undefined) walk(test, inner, guards, findings);
+        for (const statement of switchCase["consequent"] as AnyNode[]) {
+          walk(statement, inner, guards, findings);
+        }
+      }
+      return;
+    }
+    case "StaticBlock": {
+      const inner: Scope = { parent: scope, kind: "function", names: new Set() };
+      collectHoisted(node, inner);
+      for (const statement of bodyOf(node)) collectVarsDeep(statement, inner);
+      for (const statement of bodyOf(node)) walk(statement, inner, guards, findings);
+      return;
+    }
+    case "ExportSpecifier": {
+      walk(node["local"] as AnyNode, scope, guards, findings);
+      return;
+    }
+    case "LabeledStatement": {
+      walk(node["body"] as AnyNode, scope, guards, findings);
+      return;
+    }
+    case "BreakStatement":
+    case "ContinueStatement":
+      return;
     case "ForStatement":
     case "ForInStatement":
     case "ForOfStatement": {
@@ -344,6 +389,47 @@ function walk(
     default: {
       for (const child of childNodes(node)) walk(child, scope, guards, findings);
     }
+  }
+}
+
+/** Walk value expressions inside a binding pattern (defaults and computed keys). */
+function walkPattern(
+  node: unknown,
+  scope: Scope,
+  guards: GuardStack,
+  findings: ScanFinding[]
+): void {
+  const target = node as AnyNode | null | undefined;
+  if (target === null || target === undefined || typeof target.type !== "string") return;
+  switch (target.type) {
+    case "Identifier":
+      return;
+    case "AssignmentPattern":
+      walkPattern(target["left"], scope, guards, findings);
+      walk(target["right"] as AnyNode, scope, guards, findings);
+      return;
+    case "ObjectPattern":
+      for (const property of target["properties"] as AnyNode[]) {
+        if (property.type === "RestElement") {
+          walkPattern(property["argument"], scope, guards, findings);
+        } else {
+          if (property["computed"] === true) {
+            walk(property["key"] as AnyNode, scope, guards, findings);
+          }
+          walkPattern(property["value"], scope, guards, findings);
+        }
+      }
+      return;
+    case "ArrayPattern":
+      for (const element of target["elements"] as unknown[]) {
+        walkPattern(element, scope, guards, findings);
+      }
+      return;
+    case "RestElement":
+      walkPattern(target["argument"], scope, guards, findings);
+      return;
+    default:
+      walk(target, scope, guards, findings);
   }
 }
 
