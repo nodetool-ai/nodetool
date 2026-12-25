@@ -1731,7 +1731,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "accept_video_production_candidates",
     module: "video-production",
     impl: "packages/agents/src/capabilities/video-production.ts",
-    contract: "bd68db05252c",
+    contract: "ae22f63e6167",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-video-production.test.ts",
