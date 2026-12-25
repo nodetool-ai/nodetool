@@ -36,7 +36,6 @@ wiring-faults src2 error property Property "image" requires a image (asset, uri,
 wiring-faults sum error property Property "image" requires a image (asset, uri, or inline data)
 wiring-faults sum error slot_type_alias Dynamic input "extra" is typed "string", which is not a NodeTool type — use "str". A handle typed with an unknown name will not connect.
 wiring-faults mix error property Property "image" requires a image (asset, uri, or inline data)
-wiring-faults mix error property Dynamic input "q" is declared as int but holds a string
 wiring-faults ghost error property Property "image" requires a image (asset, uri, or inline data)
 wiring-faults sink error property Property "image" requires a image (asset, uri, or inline data)
 wiring-faults sink error fan_in Handle "value" on node "sink" receives 3 edges but its type "str" is not a list; the kernel's correlation analysis rejects this at run time. To gather several values into one list, wire each edge into a list-typed input instead: `value` on nodetool.constant.List accepts any number of edges and outputs them as one list. nodetool.control.Collect gathers the items of a single stream.
