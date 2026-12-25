@@ -184,9 +184,9 @@ export class JsScript extends DBModel {
    * Missing and not-yours are the same answer, so a caller cannot probe ids.
    */
   static async deleteOwned(userId: string, id: string): Promise<boolean> {
-    return changingAccess([{ kind: "jsscript", id }], async () => {
-      const row = await JsScript.getForUser<JsScript>(userId, id);
-      if (!row) return false;
+    const row = await JsScript.getForUser<JsScript>(userId, id);
+    if (!row) return false;
+    return changingAccess([{ kind: "jsscript", id: row.id }], async () => {
       await row.delete();
       await removeDocumentSharing("jsscript", row.id);
       // Belt-and-braces with the FK cascade: version rows outliving their
