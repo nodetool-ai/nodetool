@@ -74,8 +74,13 @@ export interface ServerDatabaseBackendInput {
   readonly configuredUsersStatus?: ConfiguredUsersStatus;
   /** Raw `NODETOOL_DAEMON` environment value (`"0"`, `"1"`, or unset). */
   readonly daemonEnv: string | undefined;
-  /** Whether a validated `nodetool-daemon` installation is available. */
-  readonly hasDaemonBinary: boolean;
+  /**
+   * Whether a validated `nodetool-daemon` installation is available.
+   * Accepts a lazy thunk so callers skip binary lookup (and avoid failing on
+   * unused overrides) when PostgreSQL, transient SQLite, multi-tenant auth,
+   * or explicit `NODETOOL_DAEMON=0`/`1` already determines the backend.
+   */
+  readonly hasDaemonBinary: boolean | (() => boolean);
 }
 
 /** Result of `selectServerDatabaseBackend`. */
@@ -431,7 +436,7 @@ export function selectServerDatabaseBackend(
   if (input.daemonEnv === "1") {
     return { backend: "daemon", reason: "daemon_enabled_by_env" };
   }
-  if (input.hasDaemonBinary) {
+  if (evaluateHasDaemonBinary(input.hasDaemonBinary)) {
     return { backend: "daemon", reason: "daemon_binary_available" };
   }
   return { backend: "sqlite", reason: "daemon_binary_unavailable" };

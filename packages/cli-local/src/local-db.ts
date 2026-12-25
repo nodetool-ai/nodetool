@@ -28,7 +28,7 @@ import {
 import {
   DaemonCapability,
   DaemonClient,
-  daemonBinary
+  hasDaemonBinaryOrThrow
 } from "@nodetool-ai/daemon-client";
 import { shouldUseDaemonForLocalDb as shouldUseDaemonForLocalDbPolicy } from "@nodetool-ai/native-services/backend-selection";
 import { hasErrnoCode, isCallable } from "./predicates.js";
@@ -88,7 +88,7 @@ function shouldUseDaemonForLocalDb(transient: boolean, daemonPath?: string): boo
   return shouldUseDaemonForLocalDbPolicy({
     sqliteTransient: transient,
     daemonEnv: process.env.NODETOOL_DAEMON,
-    hasDaemonBinary: () => daemonBinary(daemonPath) !== null
+    hasDaemonBinary: () => hasDaemonBinaryOrThrow(daemonPath)
   });
 }
 

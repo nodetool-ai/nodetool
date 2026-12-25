@@ -664,6 +664,72 @@ export function daemonBinary(daemonPath?: string, options?: DaemonBinaryOptions)
   return resolved.status === "found" ? resolved.executable : null;
 }
 
+/**
+ * Build the structured `DaemonError` for a non-`found` `resolveDaemonService()`
+ * result (`invalid` installation/override or `unavailable` service).
+ */
+export function daemonResolutionError(
+  resolved: Exclude<ResolvedService, { readonly status: "found" }>
+): DaemonError {
+  if (resolved.status === "invalid") {
+    const details: Record<string, string> = {
+      subject: "invalid_daemon_installation",
+      service: resolved.service,
+      source: resolved.source,
+      reason: resolved.reason,
+      detail: resolved.detail
+    };
+    if (resolved.executable !== undefined) {
+      details.executable = resolved.executable;
+    }
+    return new DaemonError(
+      ClientErrorCode.daemonNotFound,
+      `invalid nodetool-daemon installation (${resolved.reason}): ${resolved.detail}`,
+      details
+    );
+  }
+  return new DaemonError(
+    ClientErrorCode.daemonNotFound,
+    resolved.detail,
+    {
+      subject: "daemon_unavailable",
+      service: resolved.service,
+      reason: resolved.reason
+    }
+  );
+}
+
+/**
+ * Check whether a validated `nodetool-daemon` installation is available for
+ * backend selection, failing closed on an `invalid` override or broken
+ * installation (`OPUS-3`).
+ *
+ * Returns `false` without probing or throwing when `NODETOOL_DAEMON === "0"`.
+ * Otherwise returns `true` for `"found"`, `false` for `"unavailable"`, and
+ * throws `daemonResolutionError(resolved)` for `"invalid"`.
+ */
+export function hasDaemonBinaryOrThrow(
+  daemonPath?: string,
+  options?: ResolveDaemonServiceOptions
+): boolean {
+  const env = options?.env ?? process.env;
+  const platform = options?.platform ?? process.platform;
+  if (readEnvValue(env, "NODETOOL_DAEMON", platform) === "0") {
+    return false;
+  }
+  const resolved = resolveDaemonService(daemonPath, {
+    ...options,
+    requireCompanionAssets: options?.requireCompanionAssets ?? true
+  });
+  if (resolved.status === "found") {
+    return true;
+  }
+  if (resolved.status === "invalid") {
+    throw daemonResolutionError(resolved);
+  }
+  return false;
+}
+
 /** The text a status channel carried, as a launch result. Null: no line. */
 export function parseLaunchLine(text: string): LaunchResult | null {
   const end = text.indexOf("\n");

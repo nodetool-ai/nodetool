@@ -11,7 +11,12 @@
 
 import { dirname } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DaemonCapability, type DaemonClient } from "@nodetool-ai/daemon-client";
+import {
+  ClientErrorCode,
+  DaemonCapability,
+  DaemonError,
+  type DaemonClient
+} from "@nodetool-ai/daemon-client";
 
 const state = vi.hoisted(() => ({
   daemonConnect: vi.fn(),
@@ -24,6 +29,7 @@ const state = vi.hoisted(() => ({
   tryAcquireLock: vi.fn(),
   releaseLock: vi.fn(),
   existingPaths: new Set<string>(),
+  fileContents: new Map<string, string>(),
   packageDirs: {} as Record<string, string | null>,
   daemonBinaryCalls: [] as Array<string | undefined>
 }));
@@ -35,14 +41,22 @@ vi.mock("@nodetool-ai/daemon-client", async (importOriginal) => {
     DaemonClient: Object.assign(actual.DaemonClient, {
       connect: state.daemonConnect
     }),
-    daemonBinary: (daemonPath?: string) => {
+    hasDaemonBinaryOrThrow: (daemonPath?: string) => {
       state.daemonBinaryCalls.push(daemonPath);
-      return actual.daemonBinary(daemonPath, {
+      return actual.hasDaemonBinaryOrThrow(daemonPath, {
         platform: "linux",
         arch: "x64",
         execPath: "/nonexistent/node",
         env: process.env,
-        exists: (candidate: string) => state.existingPaths.has(candidate),
+        isFile: (candidate: string) => state.existingPaths.has(candidate),
+        isExecutable: (candidate: string) => state.existingPaths.has(candidate),
+        readFile: (candidate: string) => {
+          const text = state.fileContents.get(candidate);
+          if (text === undefined) {
+            throw new Error(`ENOENT: ${candidate}`);
+          }
+          return text;
+        },
         resolvePackageDir: (packageName: string) => state.packageDirs[packageName] ?? null
       });
     }
@@ -130,27 +144,12 @@ const DECISION_MATRIX_CASES: readonly DecisionMatrixCase[] = [
     expectDaemonBinaryCalled: true
   },
   {
-    name: "unset NODETOOL_DAEMON with nonexistent NODETOOL_DAEMON_PATH fails closed to direct SQLite (F1/PR2 strict)",
-    env: { NODETOOL_DAEMON_PATH: "/nonexistent/custom/nodetool-daemon" },
-    bundledBinaryPresent: false,
-    expectedMode: "sqlite-disk",
-    expectDaemonBinaryCalled: true
-  },
-  {
-    name: "unset NODETOOL_DAEMON with nonexistent explicit options.daemonPath fails closed to direct SQLite (F1/PR2 strict)",
-    env: {},
-    daemonPath: "/explicit/nodetool-daemon",
-    bundledBinaryPresent: false,
-    expectedMode: "sqlite-disk",
-    expectDaemonBinaryCalled: true
-  },
-  {
-    name: "NODETOOL_DAEMON=0 forces direct SQLite even when binary, NODETOOL_DAEMON_PATH, and options.daemonPath are present",
+    name: "NODETOOL_DAEMON=0 forces direct SQLite without throwing even when overrides are invalid",
     env: {
       NODETOOL_DAEMON: "0",
-      NODETOOL_DAEMON_PATH: "/override/nodetool-daemon"
+      NODETOOL_DAEMON_PATH: "/nonexistent/override/nodetool-daemon"
     },
-    daemonPath: "/explicit/nodetool-daemon",
+    daemonPath: "/nonexistent/explicit/nodetool-daemon",
     bundledBinaryPresent: true,
     expectedMode: "sqlite-disk",
     expectDaemonBinaryCalled: false
@@ -279,6 +278,7 @@ beforeEach(() => {
   process.env["XDG_DATA_HOME"] = "/fixture/xdg";
   process.env["APPDATA"] = "/fixture/xdg";
   state.existingPaths.clear();
+  state.fileContents.clear();
   state.packageDirs = {};
   state.daemonBinaryCalls.length = 0;
   state.closeDb.mockResolvedValue(undefined);
@@ -333,7 +333,15 @@ describe("shouldUseDaemonForLocalDb contract matrix", () => {
       }
       if (bundledBinaryPresent) {
         state.packageDirs["@nodetool-ai/daemon-linux-x64"] = "/fixture/pkg";
+        state.existingPaths.add("/fixture/pkg/package.json");
         state.existingPaths.add("/fixture/pkg/bin/nodetool-daemon");
+        state.existingPaths.add("/fixture/pkg/bin/nodetool-migrate");
+        state.existingPaths.add("/fixture/pkg/bin/modules/descriptors.json");
+        state.existingPaths.add("/fixture/pkg/bin/modules/migrate.bin");
+        state.fileContents.set(
+          "/fixture/pkg/package.json",
+          JSON.stringify({ name: "@nodetool-ai/daemon-linux-x64", version: "0.8.21" })
+        );
       }
       const fakeClient = makeFakeClient();
       state.daemonConnect.mockResolvedValue(fakeClient);
@@ -417,6 +425,55 @@ describe("shouldUseDaemonForLocalDb contract matrix", () => {
     await expect(setupLocalDb({ unlockSecrets: false })).rejects.toThrow(pattern);
     expect(isUsingDaemon()).toBe(false);
     expect(state.daemonConnect).not.toHaveBeenCalled();
+    expect(state.tryAcquireLock).not.toHaveBeenCalled();
+    expect(state.initDb).not.toHaveBeenCalled();
+  });
+
+  it("OPUS-3: fails closed with DaemonError on invalid NODETOOL_DAEMON_PATH, explicit daemonPath, or incomplete npm package instead of opening SQLite", async () => {
+    // 1. Invalid NODETOOL_DAEMON_PATH env override throws instead of silently opening SQLite
+    process.env["NODETOOL_DAEMON_PATH"] = "/nonexistent/custom/nodetool-daemon";
+    const { setupLocalDb, isUsingDaemon } = await import("../src/local-db.js");
+    await expect(setupLocalDb({ unlockSecrets: false })).rejects.toMatchObject({
+      name: "DaemonError",
+      code: ClientErrorCode.daemonNotFound,
+      details: expect.objectContaining({
+        subject: "invalid_daemon_installation",
+        source: "env",
+        reason: "invalid_override"
+      })
+    });
+    expect(isUsingDaemon()).toBe(false);
+    expect(state.daemonConnect).not.toHaveBeenCalled();
+    expect(state.tryAcquireLock).not.toHaveBeenCalled();
+    expect(state.initDb).not.toHaveBeenCalled();
+
+    // 2. Invalid explicit options.daemonPath throws DaemonError
+    delete process.env["NODETOOL_DAEMON_PATH"];
+    await expect(
+      setupLocalDb({ unlockSecrets: false, daemonPath: "/explicit/missing-daemon" })
+    ).rejects.toThrow(DaemonError);
+    expect(state.tryAcquireLock).not.toHaveBeenCalled();
+    expect(state.initDb).not.toHaveBeenCalled();
+
+    // 3. Incomplete npm daemon package (missing companion migrate.bin) throws DaemonError
+    state.packageDirs["@nodetool-ai/daemon-linux-x64"] = "/fixture/pkg";
+    state.existingPaths.add("/fixture/pkg/package.json");
+    state.existingPaths.add("/fixture/pkg/bin/nodetool-daemon");
+    state.existingPaths.add("/fixture/pkg/bin/nodetool-migrate");
+    state.existingPaths.add("/fixture/pkg/bin/modules/descriptors.json");
+    state.fileContents.set(
+      "/fixture/pkg/package.json",
+      JSON.stringify({ name: "@nodetool-ai/daemon-linux-x64", version: "0.8.21" })
+    );
+    await expect(setupLocalDb({ unlockSecrets: false })).rejects.toMatchObject({
+      name: "DaemonError",
+      code: ClientErrorCode.daemonNotFound,
+      details: expect.objectContaining({
+        subject: "invalid_daemon_installation",
+        source: "npm-package",
+        reason: "missing_asset"
+      })
+    });
     expect(state.tryAcquireLock).not.toHaveBeenCalled();
     expect(state.initDb).not.toHaveBeenCalled();
   });

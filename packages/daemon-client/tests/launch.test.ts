@@ -3,12 +3,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { ClientErrorCode, DaemonError } from "../src/errors.js";
 import {
   daemonBinary,
   daemonLaunchEnv,
   daemonPlatformPackageName,
+  daemonResolutionError,
   defaultResolvePackageDirFrom,
   discoverOptionalNativeRuntime,
+  hasDaemonBinaryOrThrow,
   launchDaemon,
   resolveDaemonService
 } from "../src/launch.js";
@@ -1094,6 +1097,117 @@ describe("resolveDaemonService typed locator adapter", () => {
       status: "invalid",
       source: "npm-package",
       reason: "missing_asset"
+    });
+  });
+
+  it("OPUS-3: hasDaemonBinaryOrThrow returns true on found, false on unavailable or NODETOOL_DAEMON=0, and throws DaemonError on invalid", () => {
+    const pkgDir = "/nm/@nodetool-ai/daemon-linux-x64";
+    const files = new Set<string>([
+      `${pkgDir}/package.json`,
+      `${pkgDir}/bin/nodetool-daemon`,
+      `${pkgDir}/bin/nodetool-migrate`,
+      `${pkgDir}/bin/modules/descriptors.json`,
+      `${pkgDir}/bin/modules/migrate.bin`
+    ]);
+    const manifestText = JSON.stringify({
+      name: "@nodetool-ai/daemon-linux-x64",
+      version: "0.8.21"
+    });
+    const baseOpts = {
+      platform: "linux" as const,
+      arch: "x64",
+      execPath: "/nonexistent/node",
+      env: {} as NodeJS.ProcessEnv,
+      resolvePackageDir: (name: string) =>
+        name === "@nodetool-ai/daemon-linux-x64" ? pkgDir : null,
+      isFile: (p: string) => files.has(p),
+      isExecutable: (p: string) => files.has(p),
+      readFile: (p: string) => {
+        if (p === `${pkgDir}/package.json`) {
+          return manifestText;
+        }
+        throw new Error(`ENOENT: ${p}`);
+      }
+    };
+
+    // 1. Found -> true
+    expect(hasDaemonBinaryOrThrow(undefined, baseOpts)).toBe(true);
+
+    // 2. Unavailable (no installed binary, no override) -> false
+    expect(
+      hasDaemonBinaryOrThrow(undefined, {
+        ...baseOpts,
+        resolvePackageDir: () => null
+      })
+    ).toBe(false);
+
+    // 3. Invalid explicit override -> throws DaemonError (fail closed)
+    let explicitErr: unknown;
+    try {
+      hasDaemonBinaryOrThrow("/missing/nodetool-daemon", baseOpts);
+    } catch (error) {
+      explicitErr = error;
+    }
+    expect(explicitErr).toBeInstanceOf(DaemonError);
+    expect(explicitErr).toMatchObject({
+      code: ClientErrorCode.daemonNotFound,
+      details: expect.objectContaining({
+        subject: "invalid_daemon_installation",
+        source: "explicit",
+        reason: "invalid_override"
+      })
+    });
+
+    // 4. Invalid NODETOOL_DAEMON_PATH env override -> throws DaemonError
+    expect(() =>
+      hasDaemonBinaryOrThrow(undefined, {
+        ...baseOpts,
+        env: { NODETOOL_DAEMON_PATH: "./relative-daemon" }
+      })
+    ).toThrow(DaemonError);
+
+    // 5. Incomplete npm package (missing companion asset) -> throws DaemonError
+    files.delete(`${pkgDir}/bin/modules/migrate.bin`);
+    expect(() => hasDaemonBinaryOrThrow(undefined, baseOpts)).toThrow(DaemonError);
+
+    // 6. NODETOOL_DAEMON=0 bypasses discovery and returns false WITHOUT throwing even on invalid overrides
+    expect(
+      hasDaemonBinaryOrThrow("/missing/nodetool-daemon", {
+        ...baseOpts,
+        env: {
+          NODETOOL_DAEMON: "0",
+          NODETOOL_DAEMON_PATH: "./broken-daemon"
+        }
+      })
+    ).toBe(false);
+
+    // Windows case-insensitive NODETOOL_DAEMON=0 also bypasses discovery without throwing
+    expect(
+      hasDaemonBinaryOrThrow("C:\\missing\\nodetool-daemon.exe", {
+        ...baseOpts,
+        platform: "win32",
+        env: {
+          nodetool_daemon: "0",
+          NODETOOL_DAEMON_PATH: "relative.exe"
+        }
+      })
+    ).toBe(false);
+
+    // Direct daemonResolutionError formatting for unavailable status
+    const unavailableErr = daemonResolutionError({
+      status: "unavailable",
+      service: "nodetool-daemon",
+      reason: "not_installed",
+      detail: "not installed"
+    });
+    expect(unavailableErr).toBeInstanceOf(DaemonError);
+    expect(unavailableErr).toMatchObject({
+      code: ClientErrorCode.daemonNotFound,
+      details: {
+        subject: "daemon_unavailable",
+        service: "nodetool-daemon",
+        reason: "not_installed"
+      }
     });
   });
 });

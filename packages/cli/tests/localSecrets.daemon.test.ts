@@ -148,17 +148,30 @@ describe("local secret store daemon mode", () => {
     };
   }
 
-  it("detects when daemon mode applies and falls back for NODETOOL_DAEMON=0, :memory:, non-local user, or missing binary", () => {
+  it("detects when daemon mode applies, falls back for NODETOOL_DAEMON=0/:memory:/non-local user, and fails closed on invalid NODETOOL_DAEMON_PATH", () => {
     expect(usesDaemonLocalSecretStore(daemonEnv(), "1")).toBe(true);
     expect(usesDaemonLocalSecretStore(daemonEnv({ NODETOOL_DAEMON: "0" }), "1")).toBe(false);
     expect(usesDaemonLocalSecretStore(daemonEnv({ DB_PATH: ":memory:" }), "1")).toBe(false);
     expect(usesDaemonLocalSecretStore(daemonEnv(), "alice")).toBe(false);
+    expect(() =>
+      usesDaemonLocalSecretStore(
+        {
+          NODETOOL_DATA_DIR: legacyDir,
+          XDG_DATA_HOME: join(root, "xdg"),
+          APPDATA: join(root, "xdg"),
+          NODETOOL_DAEMON_PATH: join(root, "missing-nodetool-daemon"),
+          PATH: ""
+        },
+        "1"
+      )
+    ).toThrow(DaemonError);
     expect(
       usesDaemonLocalSecretStore(
         {
           NODETOOL_DATA_DIR: legacyDir,
           XDG_DATA_HOME: join(root, "xdg"),
           APPDATA: join(root, "xdg"),
+          NODETOOL_DAEMON: "0",
           NODETOOL_DAEMON_PATH: join(root, "missing-nodetool-daemon"),
           PATH: ""
         },

@@ -760,6 +760,13 @@ process.stdin.resume();
     require(text(relRes).find("absolute") != std::string::npos, "expected absolute-path error: " + text(relRes));
     require(!std::filesystem::exists(decoyMarker), "relative CWD decoy node must never execute");
 
+    // 1b. OPUS-11: Missing persisted NODETOOL_NODE suggests re-running `nodetool mcp install`.
+    nodeEnv.set((sandbox / "missing-node").string());
+    const Json missingNodeRes = callFindModel();
+    require(missingNodeRes["result"].value("isError", false) == true, "missing NODETOOL_NODE must fail: " + missingNodeRes.dump());
+    require(text(missingNodeRes).find("Run `nodetool mcp install` again.") != std::string::npos,
+            "expected actionable install remedy: " + text(missingNodeRes));
+
     // 2. Unset NODETOOL_NODE without NODETOOL_ALLOW_PATH_NODE=1 refuses ambient PATH fallback.
     nodeEnv.clear();
     allowPathEnv.clear();

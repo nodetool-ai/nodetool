@@ -19,7 +19,7 @@ import {
   DaemonCapability,
   DaemonClient,
   LOCAL_USER_ID as DAEMON_LOCAL_USER_ID,
-  daemonBinary
+  hasDaemonBinaryOrThrow
 } from "@nodetool-ai/daemon-client";
 import { shouldUseDaemonForLocalSecrets } from "@nodetool-ai/native-services/backend-selection";
 import { createSqliteRepository } from "@nodetool-ai/database-sqlite";
@@ -35,7 +35,8 @@ type Repository = ReturnType<typeof createSqliteRepository>;
  *
  * Uses the daemon only for the single local owner (`"1"`), on a persistent
  * disk database, when `NODETOOL_DAEMON !== "0"` and either
- * `NODETOOL_DAEMON === "1"` or `daemonBinary(...)` locates `nodetool-daemon`.
+ * `NODETOOL_DAEMON === "1"` or `hasDaemonBinaryOrThrow(...)` locates a valid
+ * `nodetool-daemon` (failing closed on an `invalid` override or installation).
  */
 export function usesDaemonLocalSecretStore(
   env: NodeJS.ProcessEnv,
@@ -56,7 +57,7 @@ export function usesDaemonLocalSecretStore(
     userId,
     sqliteTransient,
     invalidDatabaseTarget,
-    hasDaemonBinary: () => daemonBinary(daemonPath, { env }) !== null
+    hasDaemonBinary: () => hasDaemonBinaryOrThrow(daemonPath, { env })
   });
 }
 

@@ -186,6 +186,83 @@ describe("runOneShotProcess / startOneShotProcess fake-child matrix", () => {
     expect(elapsedMs).toBeLessThan(5_000);
   });
 
+  it("OPUS-8: ignores late abort arriving during post-exit pipe drain after clean exit code 0", async () => {
+    const controller = new AbortController();
+    const script = [
+      'const { spawn } = require("node:child_process");',
+      'const grand = spawn(process.execPath, ["-e", "setTimeout(() => {}, 10000);"], {',
+      '  detached: true,',
+      '  stdio: ["ignore", process.stdout, process.stderr]',
+      '});',
+      'process.stdout.write("GRANDCHILD:" + grand.pid + "\\n");',
+      'grand.unref();',
+      'process.exit(0);'
+    ].join("\n");
+
+    let grandPid: number | null = null;
+    let resolveGrandPid!: (pid: number) => void;
+    const grandPidReady = new Promise<number>((res) => {
+      resolveGrandPid = res;
+    });
+
+    const handle = startOneShotProcess({
+      binary: process.execPath,
+      args: ["-e", script],
+      signal: controller.signal,
+      postExitCloseGraceMs: 2_000,
+      onStdoutLine: (line) => {
+        const match = /^GRANDCHILD:(\d+)$/.exec(line);
+        if (match?.[1] && grandPid === null) {
+          grandPid = Number(match[1]);
+          spawnedGrandchildPids.push(grandPid);
+          resolveGrandPid(grandPid);
+        }
+      }
+    });
+
+    let settled = false;
+    void handle.result.finally(() => {
+      settled = true;
+    });
+
+    const pid = await grandPidReady;
+    const childPid = handle.pid;
+    expect(childPid).toBeDefined();
+
+    // Wait until the direct child has exited and been reaped while the grandchild still holds stdout open.
+    const deadline = Date.now() + 3_000;
+    while (!settled && Date.now() < deadline) {
+      let alive = true;
+      try {
+        process.kill(childPid!, 0);
+      } catch {
+        alive = false;
+      }
+      if (!alive) {
+        break;
+      }
+      await new Promise<void>((r) => setTimeout(r, 10));
+    }
+    // Allow one event-loop turn for the child 'exit' handler to run before firing late abort.
+    await new Promise<void>((r) => setTimeout(r, 30));
+    expect(settled).toBe(false);
+
+    controller.abort();
+    await new Promise<void>((r) => setTimeout(r, 20));
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      // Grandchild already exited.
+    }
+
+    const res = await handle.result;
+    expect(res.exitCode).toBe(0);
+    expect(res.terminationReason).toBe("none");
+    expect(res.aborted).toBe(false);
+    expect(res.pipeCloseTimedOut).toBe(false);
+    expect(res.stdout).toContain(`GRANDCHILD:${pid}`);
+  });
+
   it("streams lossless NDJSON stdout lines while bounding multi-byte UTF-8 stdout and stderr tails", async () => {
     const streamedStdout: string[] = [];
     const streamedStderr: string[] = [];
@@ -965,6 +1042,44 @@ describe("per-service environment allowlist builders", () => {
     expect(env["OPENAI_API_KEY"]).toBeUndefined();
     expect(env["ANTHROPIC_API_KEY"]).toBeUndefined();
     expect(env["FAL_KEY"]).toBeUndefined();
+  });
+
+  it("OPUS-6: allowlists ELECTRON_RUN_AS_NODE through buildDaemonColdStartEnv", () => {
+    expect(DAEMON_COLD_START_ENV_KEYS).toContain("ELECTRON_RUN_AS_NODE");
+    expect(DAEMON_COLD_START_ENV_KEY_SET.has("ELECTRON_RUN_AS_NODE")).toBe(true);
+
+    const fromBase = buildDaemonColdStartEnv({
+      baseEnv: {
+        PATH: "/usr/bin:/bin",
+        ELECTRON_RUN_AS_NODE: "1",
+        NODETOOL_NODE: "/Applications/Nodetool.app/Contents/MacOS/Nodetool",
+        OPENAI_API_KEY: "sk-must-not-leak"
+      },
+      platform: "darwin"
+    });
+    expect(fromBase["ELECTRON_RUN_AS_NODE"]).toBe("1");
+    expect(fromBase["NODETOOL_NODE"]).toBe("/Applications/Nodetool.app/Contents/MacOS/Nodetool");
+    expect(fromBase["OPENAI_API_KEY"]).toBeUndefined();
+
+    const fromOverride = buildDaemonColdStartEnv({
+      baseEnv: { PATH: "/usr/bin:/bin" },
+      platform: "linux",
+      overrides: {
+        ELECTRON_RUN_AS_NODE: "1",
+        NODETOOL_NODE: "/opt/nodetool/nodetool"
+      }
+    });
+    expect(fromOverride["ELECTRON_RUN_AS_NODE"]).toBe("1");
+    expect(fromOverride["NODETOOL_NODE"]).toBe("/opt/nodetool/nodetool");
+
+    const winCaseInsensitive = buildDaemonColdStartEnv({
+      baseEnv: {
+        Path: "C:\\Windows\\System32",
+        electron_run_as_node: "1"
+      },
+      platform: "win32"
+    });
+    expect(winCaseInsensitive["electron_run_as_node"]).toBe("1");
   });
 
   it("builds narrow one-shot service env excluding SECRETS_MASTER_KEY and inherited sidecar creds unless explicitly granted", () => {
