@@ -349,11 +349,22 @@ describe("FileStorageAdapter", () => {
       }
     });
 
-    it("stat and statStrict refuse hardlinked files", async () => {
+    it("stat and statStrict report hardlinked files while retrieve, localPath, and store refuse them", async () => {
       await fs.link(outsideFile, path.join(tmpDir, "hardlinked.txt"));
       const uri = adapter.uriForKey("hardlinked.txt");
-      expect(await adapter.stat(uri)).toBeNull();
-      expect(await adapter.statStrict(uri)).toBeNull();
+      expect(await adapter.stat(uri)).toMatchObject({
+        key: "hardlinked.txt",
+        size: Buffer.byteLength("top-secret")
+      });
+      expect(await adapter.statStrict(uri)).toMatchObject({
+        key: "hardlinked.txt",
+        size: Buffer.byteLength("top-secret")
+      });
+      expect(await adapter.retrieve(uri)).toBeNull();
+      expect(await adapter.localPath(uri)).toBeNull();
+      await expect(
+        adapter.store("hardlinked.txt", Buffer.from("overwrite"))
+      ).rejects.toThrow(/hardlink/i);
     });
 
     itSymlink("list refuses symlink prefixes and omits symlinked children", async () => {
@@ -391,15 +402,15 @@ describe("FileStorageAdapter", () => {
       expect(hierSafe.commonPrefixes).toEqual([]);
     });
 
-    it("list omits hardlinked child files in flat and hierarchical modes", async () => {
+    it("list includes hardlinked regular files under root in flat and hierarchical modes", async () => {
       await adapter.store("ok.txt", Buffer.from("ok"));
-      await fs.link(outsideFile, path.join(tmpDir, "hardlinked.txt"));
+      await fs.link(path.join(tmpDir, "ok.txt"), path.join(tmpDir, "hardlinked.txt"));
 
       const flat = await adapter.list("");
-      expect(flat.entries.map((e) => e.key)).toEqual(["ok.txt"]);
+      expect(flat.entries.map((e) => e.key)).toEqual(["hardlinked.txt", "ok.txt"]);
 
       const hier = await adapter.list("", { delimiter: "/" });
-      expect(hier.entries.map((e) => e.key)).toEqual(["ok.txt"]);
+      expect(hier.entries.map((e) => e.key)).toEqual(["hardlinked.txt", "ok.txt"]);
     });
   });
 });

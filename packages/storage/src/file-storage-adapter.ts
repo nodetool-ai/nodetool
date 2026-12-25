@@ -370,8 +370,11 @@ export class FileStorageAdapter implements StorageAdapter {
 
   /**
    * Walk `rel` from `this.rootDir` one segment at a time with `lstat`,
-   * refusing any symlink component, and confirm the final target is a regular,
-   * non-hardlinked file whose realpath stays inside `this.rootDir`.
+   * refusing any symlink component, and confirm the final target is a regular
+   * file whose realpath stays inside `this.rootDir`. Hardlinked regular files
+   * are still reported here so callers can distinguish an unreadable stored
+   * object from a missing one, index hardlinks in project folders, and recover
+   * staged creates. Reads, writes, and `localPath` still refuse `nlink > 1`.
    */
   private async statManaged(
     rel: string,
@@ -387,7 +390,7 @@ export class FileStorageAdapter implements StorageAdapter {
         st = await lstat(cursor);
         if (st.isSymbolicLink()) return null;
       }
-      if (!st || !st.isFile() || st.nlink > 1) return null;
+      if (!st || !st.isFile()) return null;
       const real = await realpath(cursor);
       if (!isWithinRoot(this.rootDir, real)) return null;
       return { key: rel, size: st.size, modifiedAt: st.mtimeMs };
@@ -449,7 +452,7 @@ export class FileStorageAdapter implements StorageAdapter {
         const childAbs = join(dirAbs, child.name);
         try {
           const st = await lstat(childAbs);
-          if (st.isSymbolicLink() || !st.isFile() || st.nlink > 1) continue;
+          if (st.isSymbolicLink() || !st.isFile()) continue;
           entries.push({
             key: childKey,
             uri: pathToFileURL(childAbs).toString(),
@@ -507,7 +510,7 @@ export class FileStorageAdapter implements StorageAdapter {
         if (!child.isFile()) continue;
         try {
           const st = await lstat(childAbs);
-          if (st.isSymbolicLink() || !st.isFile() || st.nlink > 1) continue;
+          if (st.isSymbolicLink() || !st.isFile()) continue;
           const rel = childAbs
             .slice(this.rootDir.length)
             .replace(/^[\\/]+/, "")
