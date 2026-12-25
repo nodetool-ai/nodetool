@@ -131,6 +131,26 @@ describe("AppSessionTokenProvider.verifyToken", () => {
     const lazy = new AppSessionTokenProvider(() => KEY);
     expect(await lazy.verifyToken(token)).toMatchObject({ ok: true });
   });
+
+  it("returns not-ok without leaking when the signing key accessor throws", async () => {
+    const { token } = mintAppSessionToken(KEY, SCOPE, 3600);
+
+    const throwing = new AppSessionTokenProvider(() => {
+      throw new Error("master key file unreadable");
+    });
+    expect(await throwing.verifyToken(token)).toEqual({
+      ok: false,
+      error: "App session signing key unavailable"
+    });
+
+    const invalidKey = new AppSessionTokenProvider(
+      () => null as unknown as string
+    );
+    expect(await invalidKey.verifyToken(token)).toEqual({
+      ok: false,
+      error: "App session signing key unavailable"
+    });
+  });
 });
 
 /**

@@ -145,9 +145,14 @@ export class GuestSessionTokenProvider extends AuthProvider {
       return { ok: false, error: "Malformed guest session token" };
     }
     const material = token.slice(0, separator);
-    const key = isKeyAccessor(this.key) ? await this.key() : this.key;
     const presented = Buffer.from(token.slice(separator + 1), "utf-8");
-    const expected = Buffer.from(sign(key, material), "utf-8");
+    let expected: Buffer;
+    try {
+      const key = isKeyAccessor(this.key) ? await this.key() : this.key;
+      expected = Buffer.from(sign(key, material), "utf-8");
+    } catch {
+      return { ok: false, error: "Guest session signing key unavailable" };
+    }
     if (
       presented.length !== expected.length ||
       !timingSafeEqual(presented, expected)
