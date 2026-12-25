@@ -73,12 +73,9 @@ export function createSqliteRepository(
         const existing = document.id ? getSync(kind, userId, document.id) : null;
         const id = existing?.id ?? (document.id || randomBytes(16).toString("hex"));
         const now = new Date().toISOString();
-        const definedDocument: Record<string, unknown> = {};
-        for (const [key, value] of Object.entries(document)) {
-          if (value !== undefined) {
-            definedDocument[key] = value;
-          }
-        }
+        const definedDocument = Object.fromEntries(
+          Object.entries(document).filter(([, value]) => value !== undefined)
+        );
         const data: ResourceDocument = { ...existing, ...definedDocument, id, user_id: userId, created_at: existing?.created_at ?? now, updated_at: now };
         const table = tables[kind];
         const columns = getTableColumns(table);
