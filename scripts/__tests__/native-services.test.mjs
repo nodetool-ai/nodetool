@@ -750,14 +750,19 @@ describe("native services npm platform packages (O2)", () => {
     expect(workflow).toContain('"native/core/**"');
     expect(workflow).toContain('"scripts/release/commands.mjs"');
 
-    // OP56-9: Windows FFmpeg path refresh, pacman -Sy, failure log upload, and build script checks
+    // OP56-9: Windows FFmpeg path refresh, pacman -Sy, failure log upload, pwsh->MSYS2 isolation, and build script checks
     expect(workflow).toContain("Program Files\\NASM");
     expect(workflow).toContain("pacman.exe -Sy");
     expect(workflow).not.toContain("pacman.exe -S ");
     expect(workflow).toMatch(/if:\s*failure\(\)[\s\S]*make\.log[\s\S]*ffbuild\/config\.log/);
     expect(workflow).toContain("gawk");
-    expect(workflow).toContain("/c/msys64/usr/bin/bash.exe");
-    expect(workflow).toContain("MSYS2_ENV_CONV_EXCL=");
+    expect(workflow).toMatch(/name:\s*Build LGPL FFmpeg \(Windows\)[\s\S]*?shell:\s*pwsh/);
+    expect(workflow).toContain("C:\\msys64\\usr\\bin\\bash.exe");
+    expect(workflow).not.toContain("/c/msys64/usr/bin/bash.exe");
+    expect(workflow).toContain("MSYS2_ENV_CONV_EXCL");
+    expect(workflow).toContain("NT_MSVC_INCLUDE");
+    expect(workflow).toContain("rc.exe");
+    expect(workflow).toContain("cl.exe");
     expect(workflow).not.toContain("MAKE=/c/msys64/usr/bin/make");
     const ffmpegScript = readFileSync(join(REPO, "native/timeline/scripts/build-ffmpeg-lgpl.sh"), "utf8");
     expect(ffmpegScript).toMatch(/command -v nasm/);

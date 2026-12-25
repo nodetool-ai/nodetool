@@ -337,7 +337,7 @@ jobs:
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
 
-      - name: Install and build LGPL native-runtime dependencies (Windows)
+      - name: Install native-runtime dependencies (Windows)
         if: runner.os == 'Windows'
         run: | # zizmor: ignore[github-env]
           set -euo pipefail
@@ -349,6 +349,8 @@ jobs:
           vcpkg install curl "libvips[cplusplus,jpeg,png,webp]" libwebp tesseract icu mp3lame opus libvpx --triplet x64-windows
           echo "CMAKE_PREFIX_PATH=$vcpkg_root" >> "$GITHUB_ENV"
           echo "$vcpkg_root/bin" >> "$GITHUB_PATH"
+          echo "FFMPEG_VCPKG_ROOT=$(cygpath -w "$vcpkg_root")" >> "$GITHUB_ENV"
+          echo "FFMPEG_VCPKG_PC_PATH=$(cygpath -w "$vcpkg_root/lib/pkgconfig")" >> "$GITHUB_ENV"
 
           qtv="${QT_VERSION//./}"
           python native/timeline/scripts/fetch-qt.py \
@@ -366,68 +368,179 @@ jobs:
           echo "WASMTIME_ROOT=$(cygpath -m "$RUNNER_TEMP/$wasmtime")" >> "$GITHUB_ENV"
           echo "$RUNNER_TEMP/$wasmtime/lib" >> "$GITHUB_PATH"
 
-          # Build LGPL-2.1 FFmpeg 8.0 from upstream source (matching macOS and Linux)
-          # with MSVC against vcpkg's mp3lame, opus, and libvpx. Run pacman and the
-          # entire FFmpeg build inside one unified MSYS2 shell (avoiding mixed Git Bash
-          # + MSYS2 runtimes that double-unescape awk regexes and corrupt rc.exe includes).
-          env -u MSYSTEM \
-            PATH="/c/msys64/usr/bin:/c/Windows/system32:/c/Windows" \
-            /c/msys64/usr/bin/bash.exe -e -o pipefail -c \
-            'pacman.exe -Sy --noconfirm --needed make diffutils gawk tar xz curl'
+      # Build LGPL-2.1 FFmpeg 8.0 from upstream source (matching macOS and Linux)
+      # with MSVC against vcpkg's mp3lame, opus, and libvpx. Launch MSYS2 directly
+      # from native PowerShell so Git Bash (Git\usr\bin\msys-2.0.dll) is never in
+      # the process tree (avoiding dropped MSVC INCLUDE and double-unescaped awk).
+      - name: Build LGPL FFmpeg (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: | # zizmor: ignore[github-env]
+          $ErrorActionPreference = "Stop"
 
-          vcpkg_win="$(cygpath -w "$vcpkg_root")"
-          vcpkg_pc_win="$(cygpath -w "$vcpkg_root/lib/pkgconfig")"
-          env -u MSYSTEM -u MAKE \
-            CHERE_INVOKING=1 \
-            MSYS2_PATH_TYPE=inherit \
-            MSYS2_ENV_CONV_EXCL="INCLUDE;LIB;LIBPATH;EXTERNAL_INCLUDE;PKG_CONFIG_PATH" \
-            NT_JOBS="$(nproc)" \
-            FFMPEG_VCPKG_ROOT="$vcpkg_win" \
-            PKG_CONFIG_PATH="$vcpkg_pc_win" \
-            /c/msys64/usr/bin/bash.exe -e -o pipefail -s <<'MSYS_FFMPEG'
+          function Normalize-WinPathList([string]$Value) {
+            if ([string]::IsNullOrEmpty($Value)) { return "" }
+            return ($Value -replace '([A-Za-z0-9):._-])\\\\+', '$1\')
+          }
+
+          $rawInclude = if (-not [string]::IsNullOrWhiteSpace($env:INCLUDE)) { $env:INCLUDE } else { $env:EXTERNAL_INCLUDE }
+          $msvcInclude = Normalize-WinPathList $rawInclude
+          $msvcLib = Normalize-WinPathList $env:LIB
+          $msvcLibPath = Normalize-WinPathList $env:LIBPATH
+          if ([string]::IsNullOrWhiteSpace($msvcInclude)) {
+            throw "MSVC INCLUDE (and EXTERNAL_INCLUDE) is empty before MSYS2 FFmpeg build"
+          }
+          if ([string]::IsNullOrWhiteSpace($msvcLib)) {
+            throw "MSVC LIB is empty before MSYS2 FFmpeg build"
+          }
+          if ([string]::IsNullOrWhiteSpace($env:FFMPEG_VCPKG_ROOT) -or [string]::IsNullOrWhiteSpace($env:FFMPEG_VCPKG_PC_PATH)) {
+            throw "FFMPEG_VCPKG_ROOT or FFMPEG_VCPKG_PC_PATH is empty before MSYS2 FFmpeg build"
+          }
+
+          # Re-create INCLUDE/LIB/LIBPATH with exact uppercase names in the native
+          # Windows environment block plus redundant NT_MSVC_* copies so MSYS2 bash
+          # never sees an unbound or differently-cased MSVC variable.
+          Remove-Item Env:INCLUDE -ErrorAction SilentlyContinue
+          Remove-Item Env:LIB -ErrorAction SilentlyContinue
+          Remove-Item Env:LIBPATH -ErrorAction SilentlyContinue
+          $env:INCLUDE = $msvcInclude
+          $env:LIB = $msvcLib
+          $env:LIBPATH = $msvcLibPath
+          if (-not [string]::IsNullOrWhiteSpace($env:EXTERNAL_INCLUDE)) {
+            $env:EXTERNAL_INCLUDE = Normalize-WinPathList $env:EXTERNAL_INCLUDE
+          }
+          $env:NT_MSVC_INCLUDE = $msvcInclude
+          $env:NT_MSVC_LIB = $msvcLib
+          $env:NT_MSVC_LIBPATH = $msvcLibPath
+
+          $savedPath = $env:PATH
+          Remove-Item Env:MSYSTEM -ErrorAction SilentlyContinue
+          Remove-Item Env:MAKE -ErrorAction SilentlyContinue
+          $env:PATH = "C:\msys64\usr\bin;C:\Windows\system32;C:\Windows"
+          & C:\msys64\usr\bin\pacman.exe -Sy --noconfirm --needed make diffutils gawk tar xz curl
+          if ($LASTEXITCODE -ne 0) {
+            throw "MSYS2 pacman exited with code $LASTEXITCODE"
+          }
+          $env:PATH = $savedPath
+
+          $frontPath = [System.Collections.Generic.List[string]]::new()
+          $restPath = [System.Collections.Generic.List[string]]::new()
+          $seenPath = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+
+          function Add-UniquePath([System.Collections.Generic.List[string]]$List, [string]$Dir) {
+            $clean = Normalize-WinPathList $Dir.Trim()
+            if ($clean.Length -gt 3) {
+              $clean = $clean.TrimEnd('\')
+            }
+            if ([string]::IsNullOrWhiteSpace($clean)) { return }
+            if ($seenPath.Add($clean)) {
+              $List.Add($clean)
+            }
+          }
+
+          if (Test-Path "C:\Program Files\NASM") {
+            Add-UniquePath $frontPath "C:\Program Files\NASM"
+          }
+          foreach ($rawDir in ($env:PATH -split ';')) {
+            $dir = Normalize-WinPathList $rawDir.Trim()
+            if ($dir.Length -gt 3) {
+              $dir = $dir.TrimEnd('\')
+            }
+            if ([string]::IsNullOrWhiteSpace($dir)) { continue }
+            if (
+              $dir -match '(?i)(^|\\)Git\\(usr\\bin|ucrt64\\bin|mingw64\\bin|bin)(\\|$)' -or
+              $dir -match '(?i)^C:\\mingw64(\\|$)' -or
+              $dir -match '(?i)^C:\\Strawberry(\\|$)' -or
+              $dir -match '(?i)^C:\\msys64(\\|$)'
+            ) {
+              continue
+            }
+            if (
+              $dir -match '(?i)^C:\\Program Files\\NASM(\\|$)' -or
+              $dir -match '(?i)\\Microsoft Visual Studio\\' -or
+              $dir -match '(?i)\\Windows Kits\\' -or
+              $dir -match '(?i)\\Chocolatey\\bin(\\|$)'
+            ) {
+              Add-UniquePath $frontPath $dir
+            } else {
+              Add-UniquePath $restPath $dir
+            }
+          }
+
+          $cleanPath = [System.Collections.Generic.List[string]]::new()
+          $cleanPath.AddRange($frontPath)
+          $cleanPath.Add("C:\msys64\usr\bin")
+          $cleanPath.AddRange($restPath)
+          $env:PATH = ($cleanPath -join ';')
+
+          Remove-Item Env:PKG_CONFIG_PATH -ErrorAction SilentlyContinue
+          $env:CHERE_INVOKING = "1"
+          $env:MSYS2_PATH_TYPE = "inherit"
+          $env:MSYS2_ENV_CONV_EXCL = "INCLUDE;LIB;LIBPATH;EXTERNAL_INCLUDE;PKG_CONFIG_PATH;NT_MSVC_INCLUDE;NT_MSVC_LIB;NT_MSVC_LIBPATH"
+          $env:PKG_CONFIG_PATH = $env:FFMPEG_VCPKG_PC_PATH
+          $env:NT_JOBS = [string][Environment]::ProcessorCount
+
+          $msysScript = @'
           set -euo pipefail
-          IFS=':' read -ra raw_path <<< "$PATH"
-          front_path=()
-          rest_path=()
-          for dir in "${raw_path[@]}"; do
-            case "$dir" in
-              ""|/usr/bin|/bin|/ucrt64/bin|/mingw64/bin|/c/msys64/*|*/[Gg]it/*|*/[Gg]it|/c/[Mm]ingw64/*|/c/[Ss]trawberry/*)
-                continue
-                ;;
-              "/c/Program Files/NASM"*|*"/Microsoft Visual Studio/"*|*"/Windows Kits/"*|*"/[Cc]hocolatey/bin"*)
-                front_path+=("$dir")
-                ;;
-              *)
-                rest_path+=("$dir")
-                ;;
-            esac
-          done
-          clean_path=("${front_path[@]}" "/usr/bin" "${rest_path[@]}")
-          export PATH="$(IFS=':'; printf '%s' "${clean_path[*]}")"
-          export INCLUDE="$(printf '%s' "$INCLUDE" | sed -E 's/([A-Za-z0-9)])\\\\/\1\\/g')"
+          export INCLUDE="${INCLUDE:-${NT_MSVC_INCLUDE:-${EXTERNAL_INCLUDE:-}}}"
+          export LIB="${LIB:-${NT_MSVC_LIB:-}}"
+          export LIBPATH="${LIBPATH:-${NT_MSVC_LIBPATH:-}}"
 
           echo "MSYS2 FFmpeg toolchain:"
-          for tool in cl link lib rc nasm pkg-config make awk sed diff; do
+          for tool in cl link lib rc nasm pkg-config make awk sed diff bash; do
             resolved="$(command -v "$tool")"
             echo "  $tool -> $resolved"
             case "$resolved" in
-              */[Gg]it/*) echo "error: $tool resolved inside Git runtime: $resolved" >&2; exit 1 ;;
+              */[Gg]it/*|*/[Ss]trawberry/*|*/[Mm]ingw64/*)
+                echo "error: $tool resolved to disallowed toolchain path: $resolved" >&2
+                exit 1
+                ;;
             esac
           done
           [[ -n "${INCLUDE:-}" ]] || { echo "error: INCLUDE is empty inside MSYS2" >&2; exit 1; }
+          [[ -n "${LIB:-}" ]] || { echo "error: LIB is empty inside MSYS2" >&2; exit 1; }
+
           awk 'BEGIN { s="a\\b"; gsub(/\\/, "/", s); if (s != "a/b") exit 1 }'
-          rc_check_dir="$(mktemp -d)"
-          printf '#include <windows.h>\n' > "$rc_check_dir/check.rc"
-          rc.exe -nologo -i. -fo "$(cygpath -m "$rc_check_dir/check.res")" "$(cygpath -m "$rc_check_dir/check.rc")"
-          rm -rf "$rc_check_dir"
+
+          preflight_dir="$(mktemp -d)"
+          trap 'rm -rf "$preflight_dir"' EXIT
+          printf '#include <windows.h>\n' > "$preflight_dir/check.rc"
+          rc.exe -nologo -i. -fo "$(cygpath -m "$preflight_dir/check.res")" "$(cygpath -m "$preflight_dir/check.rc")"
+          printf '#include <windows.h>\nint main(void) { return 0; }\n' > "$preflight_dir/check.c"
+          cl.exe -nologo -MD \
+            "-Fo$(cygpath -m "$preflight_dir/check.obj")" \
+            "-Fe$(cygpath -m "$preflight_dir/check.exe")" \
+            "$(cygpath -m "$preflight_dir/check.c")"
+          rm -rf "$preflight_dir"
+          trap - EXIT
 
           bash native/timeline/scripts/build-ffmpeg-lgpl.sh
-          MSYS_FFMPEG
-          ffmpeg_prefix="$PWD/native/timeline/build-ffmpeg-lgpl/install"
-          echo "PKG_CONFIG_PATH=$(cygpath -w "$ffmpeg_prefix/lib/pkgconfig");$(cygpath -w "$vcpkg_root/lib/pkgconfig")" >> "$GITHUB_ENV"
-          echo "FFMPEG_LGPL_PREFIX=$ffmpeg_prefix" >> "$GITHUB_ENV"
-          echo "FFMPEG_LGPL_BIN=$ffmpeg_prefix/bin" >> "$GITHUB_ENV"
-          echo "$ffmpeg_prefix/bin" >> "$GITHUB_PATH"
+          '@
+
+          $msysScriptPath = Join-Path $env:RUNNER_TEMP "build-ffmpeg-msys.sh"
+          $msysScriptLf = ($msysScript -replace "`r`n", "`n") -replace "`r", "`n"
+          [System.IO.File]::WriteAllText($msysScriptPath, $msysScriptLf, [System.Text.UTF8Encoding]::new($false))
+
+          $msysScriptArg = $msysScriptPath -replace '\\', '/'
+          & C:\msys64\usr\bin\bash.exe --noprofile --norc -euo pipefail $msysScriptArg
+          if ($LASTEXITCODE -ne 0) {
+            throw "MSYS2 FFmpeg build failed with exit code $LASTEXITCODE"
+          }
+
+          $ffmpegPrefix = Join-Path (Get-Location).Path "native\timeline\build-ffmpeg-lgpl\install"
+          if (-not (Test-Path (Join-Path $ffmpegPrefix "bin\ffmpeg.exe"))) {
+            throw "Expected LGPL FFmpeg binary not found at $ffmpegPrefix\bin\ffmpeg.exe"
+          }
+          $nextCmakePrefix = if ([string]::IsNullOrWhiteSpace($env:CMAKE_PREFIX_PATH)) {
+            $ffmpegPrefix
+          } else {
+            "$($env:CMAKE_PREFIX_PATH);$ffmpegPrefix"
+          }
+          Add-Content -Path $env:GITHUB_ENV -Encoding utf8NoBOM -Value "FFMPEG_LGPL_PREFIX=$ffmpegPrefix"
+          Add-Content -Path $env:GITHUB_ENV -Encoding utf8NoBOM -Value "FFMPEG_LGPL_BIN=$ffmpegPrefix\bin"
+          Add-Content -Path $env:GITHUB_ENV -Encoding utf8NoBOM -Value "CMAKE_PREFIX_PATH=$nextCmakePrefix"
+          Add-Content -Path $env:GITHUB_ENV -Encoding utf8NoBOM -Value "PKG_CONFIG_PATH=$ffmpegPrefix\lib\pkgconfig;$($env:FFMPEG_VCPKG_PC_PATH)"
+          Add-Content -Path $env:GITHUB_PATH -Encoding utf8NoBOM -Value "$ffmpegPrefix\bin"
 
       - name: Upload FFmpeg build logs on failure
         if: failure()
