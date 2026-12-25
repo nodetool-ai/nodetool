@@ -22,13 +22,19 @@ import {
   type DocumentFileLocation,
   type FolderLockHandle,
   type FolderLockOps,
+  type StoryboardDocument,
   type TimelineDocument,
   type WorkflowGraph,
   type WorkflowUpdateFields
 } from "@nodetool-ai/models/documents";
 
 export type { FolderLockHandle, FolderLockOps };
-import { type RefDocumentKind } from "@nodetool-ai/protocol";
+import { z } from "zod";
+import {
+  isString,
+  type RefDocumentKind,
+  type SceneClipClaim
+} from "@nodetool-ai/protocol";
 import { ApiErrorCode } from "@nodetool-ai/protocol/api-schemas/api-error-code.js";
 import type { PatchApplicationInput } from "@nodetool-ai/protocol/api-schemas/applications.js";
 import {
@@ -36,7 +42,10 @@ import {
   type PatchJsScriptInput
 } from "@nodetool-ai/protocol/api-schemas/js-scripts.js";
 import type { PatchScriptInput } from "@nodetool-ai/protocol/api-schemas/scripts.js";
-import type { PatchStoryboardInput } from "@nodetool-ai/protocol/api-schemas/storyboards.js";
+import {
+  sceneClipClaim,
+  type PatchStoryboardInput
+} from "@nodetool-ai/protocol/api-schemas/storyboards.js";
 import type { PatchTimelineInput } from "@nodetool-ai/protocol/api-schemas/timeline.js";
 import { hasDocumentRole } from "./access.js";
 import { requireInScope, type ProjectScope } from "./reads/scope.js";
@@ -242,6 +251,144 @@ function mergedTimelineDocument(
   };
 }
 
+type StoryboardShotLike = {
+  id: string;
+  status?: string;
+  clip?: {
+    asset_id?: string | null;
+    uri?: string | null;
+    temp_id?: unknown;
+  } | null;
+};
+
+type StoryboardDocumentLike = {
+  shots: readonly StoryboardShotLike[];
+  screenplay?: { shots?: readonly StoryboardShotLike[] } | null;
+  scene_clip_claims?: readonly SceneClipClaim[];
+};
+
+const storedSceneClipClaimsSchema = z.object({
+  scene_clip_claims: z.array(z.unknown()).optional()
+});
+
+function shotClipIdentity(shot: StoryboardShotLike | undefined): string | null {
+  const clip = shot?.clip;
+  if (!clip) return null;
+  if (clip.asset_id) {
+    return `asset:${clip.asset_id}`;
+  }
+  if (clip.uri) {
+    return `uri:${clip.uri}`;
+  }
+  if (isString(clip.temp_id) && clip.temp_id.length > 0) {
+    return `temp:${clip.temp_id}`;
+  }
+  return "present";
+}
+
+function readStoredSceneClipClaims(doc: StoryboardDocument): SceneClipClaim[] {
+  const parsed = storedSceneClipClaimsSchema.safeParse(doc);
+  if (!parsed.success || !parsed.data.scene_clip_claims) return [];
+  const claims: SceneClipClaim[] = [];
+  for (const entry of parsed.data.scene_clip_claims) {
+    const valid = sceneClipClaim.safeParse(entry);
+    if (valid.success) {
+      claims.push(valid.data);
+    }
+  }
+  return claims;
+}
+
+/**
+ * The stored storyboard document with the fields an editor's save sent.
+ *
+ * Server-owned `scene_clip_claims` (and the `clip_generating` status on shots
+ * covered by a preserved active claim) survive ordinary client saves that omit
+ * `scene_clip_claims`. A stored claim is dropped when its lease expired, any
+ * claimed shot was deleted, or its owner shot's active clip was explicitly
+ * replaced by the client.
+ */
+export function mergedStoryboardDocument<T extends StoryboardDocumentLike>(
+  current: StoryboardDocument,
+  sent: T,
+  now = Date.now()
+): T {
+  // Callers that explicitly send `scene_clip_claims` (including `[]`) own the
+  // field and are not overridden by stored claims.
+  if (sent.scene_clip_claims !== undefined) {
+    return sent;
+  }
+  const storedClaims = readStoredSceneClipClaims(current);
+  if (storedClaims.length === 0) {
+    return sent;
+  }
+
+  const storedShotsById = new Map(current.shots.map((shot) => [shot.id, shot]));
+  const sentShotsById = new Map(sent.shots.map((shot) => [shot.id, shot]));
+
+  const preservedClaims: SceneClipClaim[] = [];
+  const preservedGeneratingShotIds = new Set<string>();
+
+  for (const claim of storedClaims) {
+    if (claim.lease_until <= now) continue;
+    const sentOwner = sentShotsById.get(claim.owner_shot_id);
+    if (!sentOwner) continue;
+    if (!claim.shot_ids.every((id) => sentShotsById.has(id))) continue;
+
+    const storedOwner = storedShotsById.get(claim.owner_shot_id);
+    const storedClipKey = shotClipIdentity(storedOwner);
+    const sentClipKey = shotClipIdentity(sentOwner);
+    if (sentClipKey !== null && sentClipKey !== storedClipKey) {
+      continue;
+    }
+
+    preservedClaims.push(claim);
+    for (const shotId of [claim.owner_shot_id, ...claim.shot_ids]) {
+      if (storedShotsById.get(shotId)?.status === "clip_generating") {
+        preservedGeneratingShotIds.add(shotId);
+      }
+    }
+  }
+
+  if (preservedClaims.length === 0) {
+    return sent;
+  }
+
+  let shotsChanged = false;
+  const shots = sent.shots.map((shot) => {
+    if (
+      preservedGeneratingShotIds.has(shot.id) &&
+      shot.status !== "clip_generating"
+    ) {
+      shotsChanged = true;
+      return { ...shot, status: "clip_generating" };
+    }
+    return shot;
+  });
+
+  if (!shotsChanged) {
+    return {
+      ...sent,
+      scene_clip_claims: preservedClaims
+    };
+  }
+
+  if (sent.screenplay) {
+    return {
+      ...sent,
+      shots,
+      screenplay: { ...sent.screenplay, shots },
+      scene_clip_claims: preservedClaims
+    };
+  }
+
+  return {
+    ...sent,
+    shots,
+    scene_clip_claims: preservedClaims
+  };
+}
+
 /** Refuse an invalid document as the caller's error, not a server fault. */
 export function assertValidJsScript(
   document: NonNullable<PatchJsScriptInput["document"]>
@@ -358,7 +505,10 @@ const storyboard: DocumentKind<"storyboard"> = {
   async prepare(row, { body }) {
     const fields: Parameters<typeof Storyboard.updateFieldsIfUnchanged>[2] = {};
     if (body.name !== undefined) fields.name = body.name;
-    if (body.document !== undefined) fields.document = JSON.stringify(body.document);
+    if (body.document !== undefined) {
+      const merged = mergedStoryboardDocument(row.toDocument(), body.document);
+      fields.document = JSON.stringify(merged);
+    }
     if (body.timelineId !== undefined) fields.timeline_id = body.timelineId;
     return {
       content: fields.document,

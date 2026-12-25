@@ -42,10 +42,35 @@ import type {
   ThreadRow as HostThreadRow,
   WorkflowRow as HostWorkflowRow
 } from "@nodetool-ai/protocol/api-schemas/host.js";
+import { z } from "zod";
+import { sceneClipClaim } from "@nodetool-ai/protocol/api-schemas/storyboards.js";
 import type {
   EntityUpsertArgs,
   ProcessingContextModelInterfaces
 } from "@nodetool-ai/runtime/context";
+import { mergedStoryboardDocument } from "./document-kinds.js";
+
+const storyboardShotMergeSchema = z.looseObject({
+  id: z.string(),
+  status: z.string().optional(),
+  clip: z
+    .looseObject({
+      asset_id: z.string().nullable().optional(),
+      uri: z.string().nullable().optional(),
+      temp_id: z.string().nullable().optional()
+    })
+    .nullish()
+});
+
+const storyboardDocumentMergeSchema = z.looseObject({
+  shots: z.array(storyboardShotMergeSchema),
+  screenplay: z
+    .looseObject({
+      shots: z.array(storyboardShotMergeSchema).optional()
+    })
+    .nullish(),
+  scene_clip_claims: z.array(sceneClipClaim).optional()
+});
 
 /** Image assets scanned per database page when walking the entity library. */
 const ENTITY_ASSET_PAGE_SIZE = 1000;
@@ -234,7 +259,13 @@ export function storyboardModelInterfaces(): Pick<
       const fields: Parameters<typeof Storyboard.updateFieldsIfUnchanged>[2] =
         {};
       if (name !== undefined) fields.name = name;
-      if (document !== undefined) fields.document = JSON.stringify(document);
+      if (document !== undefined) {
+        const parsed = storyboardDocumentMergeSchema.safeParse(document);
+        const merged = parsed.success
+          ? mergedStoryboardDocument(existing.toDocument(), parsed.data)
+          : document;
+        fields.document = JSON.stringify(merged);
+      }
       if (timelineId !== undefined) fields.timeline_id = timelineId;
       const updated = await Storyboard.updateFieldsIfUnchanged(
         id,

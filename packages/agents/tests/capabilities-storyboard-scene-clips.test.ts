@@ -26,6 +26,8 @@ import {
   createRenderStoryboardSceneClips,
   type SceneClipTimelineSyncGroup
 } from "../src/capabilities/storyboard-scene-clips.js";
+import { saveDocument } from "@nodetool-ai/document-services/save";
+import type { StoryboardDocumentSchema } from "@nodetool-ai/protocol/api-schemas/storyboards.js";
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
 const MP4 = new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]);
@@ -2435,4 +2437,262 @@ describe("render_storyboard_scene_clips", () => {
       expect(finalDoc.shots[5].covered_by?.shot_id).toBe("s5");
     }
   );
+
+  // ── F38: editor autosave preserves server-owned scene_clip_claims ──────
+
+  it("F38: preserves scene_clip_claims across editor-shaped save so renewal and active landing succeed, and clears claims on delete or clip replace", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(Date.parse("2026-06-01T14:00:00.000Z"));
+
+      const editorPayloadFromRow = (
+        row: Storyboard,
+        shotsOverride?: Shot[]
+      ): StoryboardDocumentSchema => {
+        const doc = row.toDocument() as unknown as {
+          shots: Shot[];
+          brief: string;
+          style: string;
+          entityIds: string[];
+          aspectRatio: string;
+          setupStage: StoryboardDocumentSchema["setupStage"];
+          genre: string;
+          directorModel: StoryboardDocumentSchema["directorModel"];
+          imageModel: StoryboardDocumentSchema["imageModel"];
+          videoModel: StoryboardDocumentSchema["videoModel"];
+          one_take?: StoryboardDocumentSchema["one_take"];
+        };
+        // Mirror `StoryboardStore.loadBoard` + `boardToDocument`: omit
+        // `scene_clip_claims` and normalize `clip_generating` to
+        // `keyframe_ready`.
+        const shots = (shotsOverride ?? doc.shots).map((entry) =>
+          entry.status === "clip_generating"
+            ? { ...entry, status: "keyframe_ready" as const }
+            : entry
+        );
+        return {
+          screenplay: null,
+          shots,
+          brief: doc.brief,
+          style: doc.style,
+          entityIds: doc.entityIds,
+          look_preset_ids: [],
+          aspectRatio: doc.aspectRatio,
+          setupStage: doc.setupStage,
+          genre: doc.genre,
+          directorModel: doc.directorModel,
+          imageModel: doc.imageModel,
+          videoModel: doc.videoModel,
+          importSource: null,
+          setupShotCount: 6,
+          setupDirectedFrom: null,
+          ...(doc.one_take && { one_take: doc.one_take })
+        };
+      };
+
+      // Part 1: Editor autosaves a board title change (omitting
+      // scene_clip_claims and carrying normalized keyframe_ready) while an
+      // active scene-clip render is in flight.
+      const board = await makeBoard([
+        shot("s1", 0),
+        shot("s2", 1),
+        shot("s3", 2, { scene_id: "other" })
+      ]);
+      const context = ctx();
+      let resolveRender!: (bytes: Uint8Array) => void;
+      const renderGate = new Promise<Uint8Array>((resolve) => {
+        resolveRender = resolve;
+      });
+      let enteredResolve!: () => void;
+      const entered = new Promise<void>((resolve) => {
+        enteredResolve = resolve;
+      });
+      context.runProviderPrediction.mockImplementationOnce(async () => {
+        enteredResolve();
+        return renderGate;
+      });
+
+      const renderPromise = render(context, { storyboard_id: board.id });
+      await entered;
+
+      const claimedRow = (await Storyboard.findById(board.id))!;
+      const initialClaim = (await read(board.id)).scene_clip_claims?.[0];
+      expect(initialClaim).toBeDefined();
+
+      // Simulate editor autosave changing board title and editing unrelated shot.
+      const savedByEditor = await saveDocument({
+        kind: "storyboard",
+        id: board.id,
+        userId: "u1",
+        baseUpdatedAt: claimedRow.updated_at,
+        body: {
+          name: "Renamed During Render",
+          document: editorPayloadFromRow(
+            claimedRow,
+            claimedRow.toDocument().shots.map((entry) =>
+              entry.id === "s3"
+                ? { ...entry, action: "unrelated shot edited" }
+                : entry
+            )
+          )
+        }
+      });
+
+      // (a) scene_clip_claims is preserved on the server alongside the title edit.
+      expect(savedByEditor.row.name).toBe("Renamed During Render");
+      const afterAutosave = await read(board.id);
+      expect(afterAutosave.scene_clip_claims).toEqual([initialClaim]);
+      expect(afterAutosave.shots.map((s) => s.status)).toEqual([
+        "clip_generating",
+        "clip_generating",
+        "keyframe_ready"
+      ]);
+
+      // (b) Lease renewal continues succeeding past the initial TTL and an
+      // independent worker skips without paying.
+      for (let i = 0; i < 4; i++) {
+        await vi.advanceTimersByTimeAsync(SCENE_CLIP_LEASE_RENEW_INTERVAL_MS);
+      }
+      const afterRenewal = await read(board.id);
+      expect(afterRenewal.scene_clip_claims).toHaveLength(1);
+      expect(afterRenewal.scene_clip_claims![0].claim_id).toBe(
+        initialClaim!.claim_id
+      );
+      expect(afterRenewal.scene_clip_claims![0].lease_until).toBeGreaterThan(
+        initialClaim!.lease_until
+      );
+
+      const workerB = ctx();
+      const resB = await render(workerB, { storyboard_id: board.id });
+      expect(resB.rendered).toBe(0);
+      expect(resB.skipped).toEqual([
+        { shot_ids: ["s1", "s2"], reason: "rendering" }
+      ]);
+      expect(workerB.runProviderPrediction).not.toHaveBeenCalled();
+
+      // (c) Render lands as active (NOT waits_for_pick) and (d) removes claim.
+      resolveRender(MP4);
+      const resA = await renderPromise;
+      expect(resA.rendered).toBe(1);
+      expect(resA.failed).toBe(0);
+      expect(resA.results?.[0]?.waits_for_pick).toBeUndefined();
+      expect(resA.results?.[0]?.stale).toBeUndefined();
+
+      const finalRow = (await Storyboard.findById(board.id))!;
+      expect(finalRow.name).toBe("Renamed During Render");
+      const finalDoc = await read(board.id);
+      expect(finalDoc.scene_clip_claims).toBeUndefined();
+      expect(finalDoc.shots[0].clip?.asset_id).toBe(
+        resA.results?.[0]?.asset_id
+      );
+      expect(finalDoc.shots[0].clip_versions?.[0]?.waits_for_pick).toBeUndefined();
+      expect(finalDoc.shots[1].covered_by?.shot_id).toBe("s1");
+      expect(finalDoc.shots.map((s) => s.status)).toEqual([
+        "rendered",
+        "rendered",
+        "keyframe_ready"
+      ]);
+      expect(finalDoc.shots[2].action).toBe("unrelated shot edited");
+
+      // (e1) Deleting a claimed shot via editor save clears the preserved claim.
+      const boardDelete = await makeBoard([shot("s1", 0), shot("s2", 1)]);
+      const ctxDelete = ctx();
+      let resolveDeleteRender!: (bytes: Uint8Array) => void;
+      const deleteGate = new Promise<Uint8Array>((resolve) => {
+        resolveDeleteRender = resolve;
+      });
+      let enteredDeleteResolve!: () => void;
+      const enteredDelete = new Promise<void>((resolve) => {
+        enteredDeleteResolve = resolve;
+      });
+      ctxDelete.runProviderPrediction.mockImplementationOnce(async () => {
+        enteredDeleteResolve();
+        return deleteGate;
+      });
+      const deleteRun = render(ctxDelete, { storyboard_id: boardDelete.id });
+      await enteredDelete;
+      const deleteRow = (await Storyboard.findById(boardDelete.id))!;
+      await saveDocument({
+        kind: "storyboard",
+        id: boardDelete.id,
+        userId: "u1",
+        baseUpdatedAt: deleteRow.updated_at,
+        body: {
+          document: editorPayloadFromRow(deleteRow, [
+            deleteRow.toDocument().shots[0]
+          ])
+        }
+      });
+      expect((await read(boardDelete.id)).scene_clip_claims).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(SCENE_CLIP_LEASE_RENEW_INTERVAL_MS);
+      expect((await read(boardDelete.id)).scene_clip_claims).toBeUndefined();
+      resolveDeleteRender(MP4);
+      const deleteRes = await deleteRun;
+      expect(deleteRes.results?.[0]?.waits_for_pick).toBe(true);
+      expect((await read(boardDelete.id)).scene_clip_claims).toBeUndefined();
+
+      // (e2) Replacing owner_shot_id's active clip via editor save clears the
+      // preserved claim and forces late landing into waits_for_pick.
+      const boardReplace = await makeBoard([shot("s1", 0), shot("s2", 1)]);
+      const ctxReplace = ctx();
+      let resolveReplaceRender!: (bytes: Uint8Array) => void;
+      const replaceGate = new Promise<Uint8Array>((resolve) => {
+        resolveReplaceRender = resolve;
+      });
+      let enteredReplaceResolve!: () => void;
+      const enteredReplace = new Promise<void>((resolve) => {
+        enteredReplaceResolve = resolve;
+      });
+      ctxReplace.runProviderPrediction.mockImplementationOnce(async () => {
+        enteredReplaceResolve();
+        return replaceGate;
+      });
+      const replaceRun = render(ctxReplace, { storyboard_id: boardReplace.id });
+      await enteredReplace;
+      const replaceRow = (await Storyboard.findById(boardReplace.id))!;
+      const replaceShots = replaceRow.toDocument().shots;
+      await saveDocument({
+        kind: "storyboard",
+        id: boardReplace.id,
+        userId: "u1",
+        baseUpdatedAt: replaceRow.updated_at,
+        body: {
+          document: editorPayloadFromRow(replaceRow, [
+            {
+              ...replaceShots[0],
+              status: "rendered",
+              clip: {
+                type: "video",
+                asset_id: "user-replaced-clip",
+                uri: "asset://user-replaced-clip"
+              }
+            },
+            replaceShots[1]
+          ])
+        }
+      });
+      expect((await read(boardReplace.id)).scene_clip_claims).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(SCENE_CLIP_LEASE_RENEW_INTERVAL_MS);
+      expect((await read(boardReplace.id)).scene_clip_claims).toBeUndefined();
+
+      resolveReplaceRender(MP4);
+      const replaceRes = await replaceRun;
+      expect(replaceRes.results?.[0]).toMatchObject({
+        ok: true,
+        waits_for_pick: true,
+        stale: true
+      });
+      const replacedDoc = await read(boardReplace.id);
+      expect(replacedDoc.scene_clip_claims).toBeUndefined();
+      expect(replacedDoc.shots[0].clip?.asset_id).toBe("user-replaced-clip");
+      expect(replacedDoc.shots[0].status).toBe("rendered");
+      expect(replacedDoc.shots[0].clip_versions).toHaveLength(2);
+      expect(replacedDoc.shots[0].clip_versions?.[1]).toMatchObject({
+        asset_id: replaceRes.results?.[0]?.asset_id,
+        waits_for_pick: true
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
