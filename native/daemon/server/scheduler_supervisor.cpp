@@ -95,6 +95,7 @@ struct PendingRpc {
 
 constexpr std::array<int, 6> kBackoffMs{100, 200, 500, 1000, 2000, 5000};
 constexpr std::size_t kMaxStdinBufBytes = std::size_t{16} * 1024 * 1024;
+constexpr std::size_t kMaxStdoutBufBytes = std::size_t{16} * 1024 * 1024;
 
 #if defined(_WIN32)
 std::wstring quoteWindowsArg(const std::wstring& arg) {
@@ -183,6 +184,7 @@ struct SchedulerSupervisor::Impl {
     std::size_t backoffStep = 0;
     std::optional<Clock::time_point> nextRestartAt;
     std::string stdoutBuf;
+    std::size_t stdoutOffset = 0;
     std::string stdinBuf;
     std::size_t stdinOffset = 0;
 
@@ -327,21 +329,47 @@ struct SchedulerSupervisor::Impl {
 #endif
     }
 
+    // Appends received stdout bytes and dispatches complete newline-delimited frames
+    // using an offset cursor (O(N)) and bounded 16 MiB cap (SCH-LOCK-10).
+    // Returns false if a single buffered frame exceeds kMaxStdoutBufBytes.
+    bool consumeStdoutBytes(const char* data, std::size_t count) {
+        const std::size_t pendingBytes = stdoutBuf.size() - stdoutOffset;
+        if (count > kMaxStdoutBufBytes || pendingBytes + count > kMaxStdoutBufBytes) {
+            stdoutBuf.clear();
+            stdoutOffset = 0;
+            return false;
+        }
+        stdoutBuf.append(data, count);
+        std::size_t nl = std::string::npos;
+        while ((nl = stdoutBuf.find('\n', stdoutOffset)) != std::string::npos) {
+            std::string line = stdoutBuf.substr(stdoutOffset, nl - stdoutOffset);
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            stdoutOffset = nl + 1;
+            handleChildLine(line);
+            if (!childRunning) {
+                stdoutBuf.clear();
+                stdoutOffset = 0;
+                return true;
+            }
+        }
+        if (stdoutOffset >= stdoutBuf.size()) {
+            stdoutBuf.clear();
+            stdoutOffset = 0;
+            if (stdoutBuf.capacity() > std::size_t{256} * 1024) {
+                std::string().swap(stdoutBuf);
+            }
+        } else if (stdoutOffset > 65536) {
+            stdoutBuf.erase(0, stdoutOffset);
+            stdoutOffset = 0;
+        }
+        return true;
+    }
+
 #if defined(_WIN32)
     // Non-blocking overlapped stdout reader for Windows (W2-3).
     // Returns false on EOF or fatal pipe error.
     bool pumpChildStdoutWin() {
         if (childStdoutRead == nullptr || stdoutReadEvent == nullptr) return false;
-        auto consumeBytes = [&](DWORD count) {
-            stdoutBuf.append(winReadChunk.data(), static_cast<std::size_t>(count));
-            std::size_t nl = std::string::npos;
-            while ((nl = stdoutBuf.find('\n')) != std::string::npos) {
-                std::string line = stdoutBuf.substr(0, nl);
-                if (!line.empty() && line.back() == '\r') line.pop_back();
-                stdoutBuf.erase(0, nl + 1);
-                handleChildLine(line);
-            }
-        };
         for (;;) {
             if (stdoutReadPending) {
                 DWORD readBytes = 0;
@@ -353,7 +381,7 @@ struct SchedulerSupervisor::Impl {
                 }
                 stdoutReadPending = false;
                 if (readBytes == 0) return false;
-                consumeBytes(readBytes);
+                if (!consumeStdoutBytes(winReadChunk.data(), static_cast<std::size_t>(readBytes))) return false;
                 if (!childRunning) return true;
             }
             (void)ResetEvent(stdoutReadEvent);
@@ -362,7 +390,7 @@ struct SchedulerSupervisor::Impl {
             DWORD readBytes = 0;
             if (ReadFile(childStdoutRead, winReadChunk.data(), static_cast<DWORD>(winReadChunk.size()), &readBytes, &stdoutOv) != 0) {
                 if (readBytes == 0) return false;
-                consumeBytes(readBytes);
+                if (!consumeStdoutBytes(winReadChunk.data(), static_cast<std::size_t>(readBytes))) return false;
                 if (!childRunning) return true;
                 continue;
             }
@@ -391,6 +419,8 @@ struct SchedulerSupervisor::Impl {
     void closeChildPipes() noexcept {
         stdinBuf.clear();
         stdinOffset = 0;
+        stdoutBuf.clear();
+        stdoutOffset = 0;
 #if !defined(_WIN32)
         if (childStdinFd >= 0) {
             ::close(childStdinFd);
@@ -541,8 +571,10 @@ struct SchedulerSupervisor::Impl {
             scheduleBackoff(consumeFailureRetryIntent(false));
             return false;
         }
+        (void)::fcntl(inPipe[0], F_SETFD, FD_CLOEXEC);
         (void)::fcntl(inPipe[1], F_SETFD, FD_CLOEXEC);
         (void)::fcntl(outPipe[0], F_SETFD, FD_CLOEXEC);
+        (void)::fcntl(outPipe[1], F_SETFD, FD_CLOEXEC);
 
         // Prepare everything before fork so the child only calls async-signal-safe functions
         // and never inherits writer.lock, SQLite handles, listener sockets, or status channels.
@@ -587,6 +619,7 @@ struct SchedulerSupervisor::Impl {
         childCleanExit = false;
         childStartedAt = Clock::now();
         stdoutBuf.clear();
+        stdoutOffset = 0;
         stdinBuf.clear();
         stdinOffset = 0;
         currentPid.store(static_cast<std::int64_t>(pid), std::memory_order_relaxed);
@@ -679,6 +712,7 @@ struct SchedulerSupervisor::Impl {
         childCleanExit = false;
         childStartedAt = Clock::now();
         stdoutBuf.clear();
+        stdoutOffset = 0;
         stdinBuf.clear();
         stdinOffset = 0;
         currentPid.store(static_cast<std::int64_t>(pi.dwProcessId), std::memory_order_relaxed);
@@ -1039,11 +1073,16 @@ struct SchedulerSupervisor::Impl {
                 if (childRunning && childStdoutFd >= 0 && outIdx < nfds &&
                     (fds[outIdx].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL)) != 0) {
                     bool eof = false;
+                    bool overflow = false;
                     char chunk[4096];
                     for (;;) {
                         const ssize_t n = ::read(childStdoutFd, chunk, sizeof(chunk));
                         if (n > 0) {
-                            stdoutBuf.append(chunk, static_cast<std::size_t>(n));
+                            if (!consumeStdoutBytes(chunk, static_cast<std::size_t>(n))) {
+                                overflow = true;
+                                break;
+                            }
+                            if (!childRunning) break;
                         } else if (n == 0) {
                             eof = true;
                             break;
@@ -1053,14 +1092,7 @@ struct SchedulerSupervisor::Impl {
                             break;
                         }
                     }
-                    std::size_t nl = std::string::npos;
-                    while ((nl = stdoutBuf.find('\n')) != std::string::npos) {
-                        std::string line = stdoutBuf.substr(0, nl);
-                        if (!line.empty() && line.back() == '\r') line.pop_back();
-                        stdoutBuf.erase(0, nl + 1);
-                        handleChildLine(line);
-                    }
-                    if (eof) {
+                    if (childRunning && (eof || overflow)) {
                         reapExitedChild(false);
                     }
                 }

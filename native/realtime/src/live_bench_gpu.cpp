@@ -117,10 +117,12 @@ std::unique_ptr<LiveBenchGpuRig> LiveBenchGpuRig::open(std::string* error) {
     st->instance.reset(wgpuCreateInstance(&desc));
     if (!st->instance) { return fail("wgpuCreateInstance failed"); }
 
-    // Shared with the async request callback so a timeout never causes a stack
-    // UAF or leaks the returned handle when wgpuInstanceRelease cancels it.
+    // Thread-safe (all mutable fields guarded by mutex): shared via
+    // std::shared_ptr between the requesting thread and the async WebGPU
+    // adapter callback so a timeout never causes a stack UAF or leaks the
+    // returned handle when wgpuInstanceRelease cancels it (native rules 1, 9).
     struct AdapterWait {
-        std::mutex mutex;
+        std::mutex mutex; // guards done, abandoned, adapter, and inFlightSelf
         bool done = false;
         bool abandoned = false;
         WGPUAdapter adapter = nullptr;
@@ -197,8 +199,12 @@ std::unique_ptr<LiveBenchGpuRig> LiveBenchGpuRig::open(std::string* error) {
     st->softwareAdapter = (info.adapterType == WGPUAdapterType_CPU);
     wgpuAdapterInfoFreeMembers(info);
 
+    // Thread-safe (all mutable fields guarded by mutex): shared via
+    // std::shared_ptr between the requesting thread and the async WebGPU
+    // device callback so a timeout never causes a stack UAF or leaks the
+    // returned handle when wgpuInstanceRelease cancels it (native rules 1, 9).
     struct DeviceWait {
-        std::mutex mutex;
+        std::mutex mutex; // guards done, abandoned, device, and inFlightSelf
         bool done = false;
         bool abandoned = false;
         WGPUDevice device = nullptr;

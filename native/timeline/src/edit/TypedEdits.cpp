@@ -5,8 +5,10 @@
 #include "scene/Animation.h"
 
 #include <QJsonArray>
+#include <QSet>
 
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <string>
 
@@ -347,27 +349,106 @@ const std::vector<std::size_t>& DocIndex::linkMembers(const QString& link) const
 }
 
 IdSet DocIndex::editableTargets(const IdSet& targetIds, bool followLinks, bool includeGroupDescendants) const {
+    if (targetIds.empty()) { return {}; }
+    const std::size_t count = clipCount();
+    if (targetIds.size() > 16) {
+        std::vector<std::uint8_t> blocked(count, 0);
+        std::vector<std::size_t> pending;
+        for (std::size_t i = 0; i < count; ++i) {
+            if (clipLocked(clipAt(i))) {
+                blocked[i] = 1;
+                pending.push_back(i);
+            }
+        }
+        if (!pending.empty()) {
+            QHash<QString, std::vector<std::size_t>> groupsById;
+            if (includeGroupDescendants) {
+                for (std::size_t i = 0; i < count; ++i) {
+                    const auto& c = clipAt(i);
+                    if (isGroupClip(c)) { groupsById[c.id].push_back(i); }
+                }
+            }
+            QSet<QString> visitedLinks;
+            while (!pending.empty()) {
+                const std::size_t index = pending.back();
+                pending.pop_back();
+                const auto& c = clipAt(index);
+                if (followLinks) {
+                    if (const auto link = linkOf(c); link && !visitedLinks.contains(*link)) {
+                        visitedLinks.insert(*link);
+                        for (const std::size_t j : linkMembers(*link)) {
+                            if (!blocked[j]) {
+                                blocked[j] = 1;
+                                pending.push_back(j);
+                            }
+                        }
+                    }
+                }
+                if (includeGroupDescendants) {
+                    const auto parent = c.parentIdOr();
+                    if (!parent.isEmpty()) {
+                        const auto it = groupsById.constFind(parent);
+                        if (it != groupsById.cend()) {
+                            for (const std::size_t g : *it) {
+                                if (!blocked[g]) {
+                                    blocked[g] = 1;
+                                    pending.push_back(g);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        IdSet editable;
+        for (const QString& targetId : targetIds) {
+            const auto target = clipIndex(targetId);
+            if (target && !blocked[*target]) { editable.insert(targetId); }
+        }
+        return editable;
+    }
+
     IdSet editable;
+    std::vector<std::uint32_t> visitedStamp;
+    std::uint32_t stamp = 0;
     for (const QString& targetId : targetIds) {
         const auto target = clipIndex(targetId);
         if (!target) { continue; }
+        const auto& rootClip = clipAt(*target);
+        if (clipLocked(rootClip)) { continue; }
+        const bool needsLink = followLinks && linkOf(rootClip).has_value();
+        const bool needsGroup = includeGroupDescendants && isGroupClip(rootClip);
+        if (!needsLink && !needsGroup) {
+            editable.insert(targetId);
+            continue;
+        }
+        if (visitedStamp.empty()) { visitedStamp.assign(count, 0); }
+        ++stamp;
         std::vector<std::size_t> pending{*target};
-        IdSet unit;
+        QSet<QString> visitedLinks;
         bool blocked = false;
         while (!pending.empty()) {
             const std::size_t index = pending.back();
             pending.pop_back();
+            if (visitedStamp[index] == stamp) { continue; }
+            visitedStamp[index] = stamp;
             const auto& c = clipAt(index);
-            if (unit.count(c.id)) { continue; }
-            unit.insert(c.id);
-            if (clipLocked(c)) { blocked = true; }
+            if (clipLocked(c)) {
+                blocked = true;
+                break;
+            }
             if (followLinks) {
-                if (const auto link = linkOf(c)) {
-                    for (const std::size_t j : linkMembers(*link)) { pending.push_back(j); }
+                if (const auto link = linkOf(c); link && !visitedLinks.contains(*link)) {
+                    visitedLinks.insert(*link);
+                    for (const std::size_t j : linkMembers(*link)) {
+                        if (visitedStamp[j] != stamp) { pending.push_back(j); }
+                    }
                 }
             }
             if (includeGroupDescendants && isGroupClip(c)) {
-                for (const std::size_t j : children().value(c.id)) { pending.push_back(j); }
+                for (const std::size_t j : children().value(c.id)) {
+                    if (visitedStamp[j] != stamp) { pending.push_back(j); }
+                }
             }
         }
         if (!blocked) { editable.insert(targetId); }
@@ -380,18 +461,60 @@ bool DocIndex::editable(const QString& id, bool followLinks, bool includeGroupDe
 }
 
 IdSet DocIndex::lockedTargetIds() const {
-    IdSet all;
-    for (std::size_t i = 0; i < clipCount(); ++i) { all.insert(clipAt(i).id); }
-    const IdSet editableIds = editableTargets(all, true, true);
+    const std::size_t count = clipCount();
+    std::vector<std::uint8_t> blocked(count, 0);
+    std::vector<std::size_t> pending;
+    for (std::size_t i = 0; i < count; ++i) {
+        if (clipLocked(clipAt(i))) {
+            blocked[i] = 1;
+            pending.push_back(i);
+        }
+    }
+    if (pending.empty()) { return {}; }
+
+    QHash<QString, std::vector<std::size_t>> groupsById;
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto& c = clipAt(i);
+        if (isGroupClip(c)) { groupsById[c.id].push_back(i); }
+    }
+    QSet<QString> visitedLinks;
+    while (!pending.empty()) {
+        const std::size_t index = pending.back();
+        pending.pop_back();
+        const auto& c = clipAt(index);
+        if (const auto link = linkOf(c); link && !visitedLinks.contains(*link)) {
+            visitedLinks.insert(*link);
+            for (const std::size_t j : linkMembers(*link)) {
+                if (!blocked[j]) {
+                    blocked[j] = 1;
+                    pending.push_back(j);
+                }
+            }
+        }
+        const auto parent = c.parentIdOr();
+        if (!parent.isEmpty()) {
+            const auto it = groupsById.constFind(parent);
+            if (it != groupsById.cend()) {
+                for (const std::size_t g : *it) {
+                    if (!blocked[g]) {
+                        blocked[g] = 1;
+                        pending.push_back(g);
+                    }
+                }
+            }
+        }
+    }
     IdSet locked;
-    for (const QString& id : all) {
-        if (!editableIds.count(id)) { locked.insert(id); }
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto firstIdx = clipIndex(clipAt(i).id);
+        if (firstIdx && blocked[*firstIdx]) { locked.insert(clipAt(i).id); }
     }
     return locked;
 }
 
 IdSet DocIndex::moveUnitIds(const QStringList& rootIds, bool followLinks) const {
     IdSet found;
+    QSet<QString> visitedLinks;
     std::vector<QString> pending(rootIds.begin(), rootIds.end());
     while (!pending.empty()) {
         const QString id = pending.back();
@@ -401,7 +524,8 @@ IdSet DocIndex::moveUnitIds(const QStringList& rootIds, bool followLinks) const 
         found.insert(id);
         for (const std::size_t child : children().value(id)) { pending.push_back(clipAt(child).id); }
         if (followLinks) {
-            if (const auto link = linkOf(clipAt(*index))) {
+            if (const auto link = linkOf(clipAt(*index)); link && !visitedLinks.contains(*link)) {
+                visitedLinks.insert(*link);
                 for (const std::size_t j : linkMembers(*link)) { pending.push_back(clipAt(j).id); }
             }
         }
@@ -506,6 +630,11 @@ TimelineClip trimClip(const TimelineClip& clip, const QString& edge, double delt
     const double startMs = clip.startMsOr();
     const double inPointMs = clipInPointMs(clip);
     const double outPointMs = clipOutPointMs(clip);
+    if (!std::isfinite(rate) || !std::isfinite(durationMs) || !std::isfinite(startMs) ||
+        !std::isfinite(inPointMs) || !std::isfinite(outPointMs) ||
+        (maxDurationMs && !std::isfinite(*maxDurationMs))) {
+        throw OpError("trimClip requires finite clip timing");
+    }
     const bool start = edge == u"start";
 
     const bool hold = isHoldRemap(clip);
@@ -524,6 +653,13 @@ TimelineClip trimClip(const TimelineClip& clip, const QString& edge, double delt
                                       ? *maxDurationMs
                                       : calculatedOutPointMs;
 
+    if (!std::isfinite(sourceDeltaMs) || !std::isfinite(nextStartMs) || !std::isfinite(nextDurationMs) ||
+        (!hold && (!std::isfinite(nextInPointMs) || !std::isfinite(nextOutPointMs)))) {
+        throw OpError("trimClip produced non-finite clip timing");
+    }
+    if (loopTail && nextDurationMs <= loop && !std::isfinite(inPointMs + nextDurationMs * rate)) {
+        throw OpError("trimClip produced non-finite clip timing");
+    }
     if (nextDurationMs <= 0) { throw OpError("trimClip would result in a non-positive duration"); }
     if (!hold && nextInPointMs < 0) { throw OpError("trimClip cannot extend before source start"); }
     if (nextStartMs < 0) { throw OpError("trimClip cannot start before zero on the timeline"); }

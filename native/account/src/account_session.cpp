@@ -324,36 +324,62 @@ RefreshOutcome AccountSession::refresh(std::string_view rejectedAccessToken, std
   return RefreshOutcome::Offline;
 }
 
-ServerEnd AccountSession::signOut() {
-  const bool saved = signOutLocally();
-  const ServerEnd server = endPendingSessions();
+ServerEnd AccountSession::signOut(std::stop_token stop) {
+  const bool saved = signOutLocally(stop);
+  if (stop.stop_requested()) {
+    return saved ? ServerEnd::Pending : ServerEnd::NotSaved;
+  }
+  const ServerEnd server = endPendingSessions(stop);
   return saved ? server : ServerEnd::NotSaved;
 }
 
-bool AccountSession::signOutLocally() {
-  const std::lock_guard operation(operationMutex_);
+bool AccountSession::signOutLocally(std::stop_token stop) {
+  std::unique_lock operation(operationMutex_, std::defer_lock);
+  while (!operation.try_lock_for(std::chrono::milliseconds(5))) {
+    if (stop.stop_requested()) {
+      return false;
+    }
+  }
   // Local 1. Without the lock the sign-out still proceeds: its marker
-  // makes a refresh that holds the lock discard or undo its write.
-  const auto lock = AccountLock::acquire(lockPath(), options_.lockTimeout);
+  // makes a refresh that holds the lock discard or undo its write. When
+  // stopped (e.g. helper shutdown), exit promptly instead of waiting out
+  // `lockTimeout`.
+  const auto lock = AccountLock::acquire(lockPath(), options_.lockTimeout, stop);
+  if (stop.stop_requested()) {
+    return false;
+  }
   const SessionRecord record = readSessionRecord(store_, keychainAccount_).value_or(SessionRecord{});
   // Local 2 to 4: the marker, the file, the record, then this app.
   return publishSignOut(record, 0);
 }
 
-ServerEnd AccountSession::endPendingSessions() {
+ServerEnd AccountSession::endPendingSessions(std::stop_token stop) {
+  if (stop.stop_requested()) {
+    return ServerEnd::Pending;
+  }
   std::vector<std::string> handles;
   bool readFailed = false;
   {
     // Held for the local steps only: a sign-out never waits for a server
     // end that the server holds. Ending a handle twice is harmless.
-    const std::lock_guard operation(operationMutex_);
+    std::unique_lock operation(operationMutex_, std::defer_lock);
+    while (!operation.try_lock_for(std::chrono::milliseconds(5))) {
+      if (stop.stop_requested()) {
+        return ServerEnd::Pending;
+      }
+    }
     // A sign-out killed between its two writes leaves the record signed in
     // with its handle unmarked. The repair rule completes it and marks the
     // handle pending, so an app that only retries the server end, and makes
     // no request, still ends that session.
     SessionRecordRead read;
-    if (const auto lock = AccountLock::acquire(lockPath(), options_.lockTimeout)) {
+    if (const auto lock = AccountLock::acquire(lockPath(), options_.lockTimeout, stop)) {
+      if (stop.stop_requested()) {
+        return ServerEnd::Pending;
+      }
       read = repairLocked();
+    } else if (stop.stop_requested()) {
+      return ServerEnd::Pending;
     } else {
       read = readSessionRecordResult(store_, keychainAccount_);
     }
@@ -372,9 +398,15 @@ ServerEnd AccountSession::endPendingSessions() {
   }
   bool allEnded = !readFailed;
   for (const std::string& handle : handles) {
-    const EndSessionStatus status = endpoint_.endSession(handle);
+    if (stop.stop_requested()) {
+      return ServerEnd::Pending;
+    }
+    const EndSessionStatus status = endpoint_.endSessionUntilStopped(handle, stop);
     if (status == EndSessionStatus::Offline) {
       allEnded = false;
+      if (stop.stop_requested()) {
+        return ServerEnd::Pending;
+      }
       continue;
     }
     {
@@ -384,9 +416,12 @@ ServerEnd AccountSession::endPendingSessions() {
     // Ended or unknown: nothing on the server is left to end. Forget the
     // handle under the lock, re-reading the record another app may have
     // changed. Ended counts only once that is written.
-    const auto lock = AccountLock::acquire(lockPath(), options_.lockTimeout);
+    const auto lock = AccountLock::acquire(lockPath(), options_.lockTimeout, stop);
     if (!lock) {
       allEnded = false;
+      if (stop.stop_requested()) {
+        return ServerEnd::Pending;
+      }
       continue;
     }
     const SessionRecordRead currentRead = readSessionRecordResult(store_, keychainAccount_);
@@ -414,7 +449,7 @@ ServerEnd AccountSession::endPendingSessions() {
   return allEnded ? ServerEnd::Ended : ServerEnd::Pending;
 }
 
-bool AccountSession::checkGenerationFile() {
+bool AccountSession::checkGenerationFile(std::stop_token stop) {
   const GenerationStamp stamp = readGenerationFile(generationPath());
   {
     const std::lock_guard lock(mutex_);
@@ -430,7 +465,7 @@ bool AccountSession::checkGenerationFile() {
     adopt(signedOut);
     return true;
   }
-  refresh();
+  refresh({}, std::move(stop));
   return true;
 }
 
@@ -470,12 +505,16 @@ AccountSession::Status AccountSession::status() {
   return out;
 }
 
-bool recordSignIn(SecretStore& store, const AccountSessionOptions& options, const TokenSet& tokens) {
+bool recordSignIn(SecretStore& store, const AccountSessionOptions& options, const TokenSet& tokens,
+                  std::stop_token stop) {
+  if (stop.stop_requested()) {
+    return false;
+  }
   const auto dir = accountDir(options.dataDir, options.serverOrigin, tokens.userId);
   const std::string account = keychainAccount(options.serverOrigin, tokens.userId);
   {
-    const auto lock = AccountLock::acquire(dir / "account.lock", options.lockTimeout);
-    if (!lock) {
+    const auto lock = AccountLock::acquire(dir / "account.lock", options.lockTimeout, stop);
+    if (!lock || stop.stop_requested()) {
       return false;
     }
     const GenerationStamp stamp = readGenerationFile(dir / "session.gen");
@@ -519,7 +558,7 @@ bool recordSignIn(SecretStore& store, const AccountSessionOptions& options, cons
   }
   // Best effort: AccountsIndex::list also reads the entry file written above.
   AccountsIndex index(options.dataDir);
-  index.upsert({options.serverOrigin, tokens.userId, tokens.displayName}, options.lockTimeout);
+  index.upsert({options.serverOrigin, tokens.userId, tokens.displayName}, options.lockTimeout, std::move(stop));
   return true;
 }
 

@@ -11,6 +11,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <string_view>
 
@@ -146,6 +147,7 @@ private:
   // thread. cancel() reaches it from any thread.
   std::mutex listenerMutex_;
   std::unique_ptr<LoopbackListener> listener_;
+  std::stop_source stop_;
   Pkce pkce_;
   std::string state_;
 };

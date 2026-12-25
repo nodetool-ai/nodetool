@@ -810,17 +810,21 @@ struct LiveSession::Impl {
     std::shared_ptr<WireTelemetryTable> previousTelemetry;
     std::vector<AudioPlan::AnalysisTelemetryChannel> activeAnalysisTelemetry;
 
+    // Guarded by Impl::mutex while queued in prepareTasks; dequeued and
+    // executed exclusively on the prepare thread (native rule 9).
+    // Consecutive plan updates coalesce only at the tail of prepareTasks so
+    // slot publications and postPrepareWork callbacks act as strict FIFO
+    // ordering boundaries.
     struct PrepareTask {
         bool isUpdate = false;
+        std::string planJson;
         std::function<void()> fn;
     };
-    // Guards prepareTasks, pendingUpdate, hasPendingUpdateTask, hooks,
-    // stopPrepare and rejection. The prepare thread waits on cv.
+    // Guards prepareTasks, hooks, stopPrepare and rejection. The prepare
+    // thread waits on cv.
     mutable std::mutex mutex;
     std::condition_variable cv;
     std::deque<PrepareTask> prepareTasks;
-    std::optional<std::string> pendingUpdate;
-    bool hasPendingUpdateTask = false;
     std::function<void()> onPrepareCycle;
     std::function<void()> onPrepareShutdown;
     bool stopPrepare = false;
@@ -1234,9 +1238,7 @@ struct LiveSession::Impl {
                     auto item = std::move(prepareTasks.front());
                     prepareTasks.pop_front();
                     if (item.isUpdate) {
-                        hasPendingUpdateTask = false;
-                        updateJson = std::move(pendingUpdate);
-                        pendingUpdate.reset();
+                        updateJson = std::move(item.planJson);
                     } else {
                         task = std::move(item.fn);
                     }
@@ -1258,14 +1260,14 @@ struct LiveSession::Impl {
         }
         // Both audio and render threads have stopped: destroy all plans and state here.
         std::function<void()> shutdownHook;
+        std::deque<PrepareTask> droppedTasks;
         {
             const std::lock_guard lock(mutex);
             shutdownHook = std::move(onPrepareShutdown);
             onPrepareCycle = nullptr;
-            pendingUpdate.reset();
-            hasPendingUpdateTask = false;
-            prepareTasks.clear();
+            droppedTasks.swap(prepareTasks);
         }
+        droppedTasks.clear();
         if (shutdownHook) { shutdownHook(); }
         {
             const std::lock_guard lock(telemetryMutex);
@@ -1501,21 +1503,20 @@ LiveSession::~LiveSession() {
 }
 
 void LiveSession::update(std::string planJson) {
-    // Coalesce superseded pending plans so prepareTasks stays bounded at O(1)
-    // while preserving FIFO ordering with slot/work tasks. Displaced strings
-    // are destroyed outside the mutex.
-    std::optional<std::string> displaced;
+    // Coalesce consecutive pending plan updates ONLY when the tail of
+    // prepareTasks is another plan update, keeping burst updates O(1) while
+    // treating slot publications and arbitrary postPrepareWork callbacks as
+    // strict FIFO ordering boundaries. Displaced strings destroy outside mutex.
+    std::string displaced;
     {
         const std::lock_guard lock(m_impl->mutex);
         if (m_impl->stopPrepare) { return; }
-        if (m_impl->pendingUpdate.has_value()) {
-            displaced = std::move(m_impl->pendingUpdate);
+        if (!m_impl->prepareTasks.empty() && m_impl->prepareTasks.back().isUpdate) {
+            displaced = std::move(m_impl->prepareTasks.back().planJson);
+            m_impl->prepareTasks.back().planJson = std::move(planJson);
             m_impl->coalescedPlans.fetch_add(1, std::memory_order_relaxed);
-        }
-        m_impl->pendingUpdate = std::move(planJson);
-        if (!m_impl->hasPendingUpdateTask) {
-            m_impl->hasPendingUpdateTask = true;
-            m_impl->prepareTasks.push_back({true, {}});
+        } else {
+            m_impl->prepareTasks.push_back(Impl::PrepareTask{true, std::move(planJson), {}});
         }
     }
     m_impl->cv.notify_one();
@@ -1601,7 +1602,7 @@ void LiveSession::postPrepareWork(std::function<void()> task) {
     {
         const std::lock_guard lock(m_impl->mutex);
         if (m_impl->stopPrepare) { return; }
-        m_impl->prepareTasks.push_back({false, std::move(task)});
+        m_impl->prepareTasks.push_back(Impl::PrepareTask{false, {}, std::move(task)});
     }
     m_impl->cv.notify_one();
 }

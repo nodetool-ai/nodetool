@@ -204,16 +204,18 @@ public:
     uint64_t pixels = 0;
     if (spec_.resize) {
       const auto [scaledPixels, resizeOutPixels] = resizePixelBounds(*spec_.resize);
-      if (spec_.extract && !spec_.extractBeforeResize) {
-        pixels = areaPixels(*spec_.extract);
+      if (const auto post = spec_.postResizeExtract()) {
+        pixels = areaPixels(*post);
       } else {
         pixels = resizeOutPixels;
       }
       if (scaledPixels > pixels) {
         workspace = checkedAdd(workspace, checkedMul(scaledPixels, 4));
       }
-    } else if (spec_.extract) {
-      pixels = areaPixels(*spec_.extract);
+    } else if (const auto post = spec_.postResizeExtract()) {
+      pixels = areaPixels(*post);
+    } else if (const auto pre = spec_.preResizeExtract()) {
+      pixels = areaPixels(*pre);
     } else if (spec_.raw) {
       pixels = areaPixels(*spec_.raw);
     } else if (spec_.create) {
@@ -238,8 +240,8 @@ public:
 private:
   std::pair<uint64_t, uint64_t> resizePixelBounds(const ImageSpec::Size& resize) const {
     std::optional<std::pair<int, int>> inputDims;
-    if (spec_.extract && spec_.extractBeforeResize) {
-      inputDims = {spec_.extract->width, spec_.extract->height};
+    if (const auto pre = spec_.preResizeExtract()) {
+      inputDims = {pre->width, pre->height};
     } else if (spec_.raw) {
       inputDims = {spec_.raw->width, spec_.raw->height};
     } else if (spec_.create) {

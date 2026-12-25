@@ -84,11 +84,6 @@ LockHolder parseHolder(const std::string& holderRaw) {
     return holder;
 }
 
-// How long a contender reads an empty holder record again: the holder writes
-// its record after it takes the lock.
-constexpr auto kHolderReadWindow = std::chrono::milliseconds(250);
-constexpr auto kHolderReadStep = std::chrono::milliseconds(10);
-
 std::string formatLockedErrorMessage(const std::string& holderRaw) {
     std::string appName;
     std::optional<std::int64_t> pid;
@@ -321,7 +316,8 @@ Result<std::variant<WriterLock, LockHolder>> WriterLock::acquire(const std::file
         while (std::chrono::steady_clock::now() < deadline) {
             std::this_thread::sleep_for(kHolderReadStep);
             auto again = readHolder(dataDir);
-            if (again && again.value().pid != 0) {
+            if (!again) break;
+            if (again.value().pid != 0) {
                 return std::variant<WriterLock, LockHolder>(std::move(again).value());
             }
         }
@@ -344,17 +340,125 @@ Result<LockHolder> WriterLock::readHolder(const std::filesystem::path& dataDir) 
                      "cannot open writer.lock: " + std::error_code(static_cast<int>(err), std::system_category()).message(),
                      "writer_locked"};
     }
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (!::GetFileInformationByHandle(handle.get(), &info)) {
+        const DWORD err = ::GetLastError();
+        return Error{Errc::Internal,
+                     "failed to inspect writer.lock: " +
+                         std::error_code(static_cast<int>(err), std::system_category()).message(),
+                     "writer_locked"};
+    }
+    if ((info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) != 0 ||
+        ::GetFileType(handle.get()) != FILE_TYPE_DISK) {
+        return Error{Errc::Invalid, "writer.lock is not a regular file", "writer_locked"};
+    }
     return parseHolder(trimDiagnostic(readHolderMetadata(handle.get())));
 #else
-    ScopedFd fd(::open(lockPath.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW));
+    ScopedFd fd(::open(lockPath.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
     if (fd.get() < 0) {
         const int err = errno;
         if (err == ENOENT) return Error{Errc::NotFound, "no writer.lock in the data folder", "writer_locked"};
+        if (err == ELOOP) return Error{Errc::Invalid, "refusing to open writer.lock symlink", "writer_locked"};
         return Error{Errc::Internal,
                      "cannot open writer.lock: " + std::error_code(err, std::generic_category()).message(),
                      "writer_locked"};
     }
+    struct stat st{};
+    if (::fstat(fd.get(), &st) != 0) {
+        const int err = errno;
+        return Error{Errc::Internal,
+                     "failed to inspect writer.lock: " + std::error_code(err, std::generic_category()).message(),
+                     "writer_locked"};
+    }
+    if (!S_ISREG(st.st_mode)) {
+        return Error{Errc::Invalid, "writer.lock is not a regular file", "writer_locked"};
+    }
     return parseHolder(readHolderMetadata(fd.get()));
+#endif
+}
+
+Result<std::optional<LockHolder>> WriterLock::readActiveHolder(const std::filesystem::path& dataDir) {
+    const std::filesystem::path lockPath = dataDir / kFileName;
+#ifdef _WIN32
+    ScopedHandle handle(::CreateFileW(lockPath.c_str(), GENERIC_READ,
+                                      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                                      FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+    if (handle.get() == INVALID_HANDLE_VALUE || handle.get() == nullptr) {
+        const DWORD err = ::GetLastError();
+        if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) {
+            return Error{Errc::NotFound, "no writer.lock in the data folder", "writer_locked"};
+        }
+        return Error{Errc::Internal,
+                     "cannot open writer.lock: " + std::error_code(static_cast<int>(err), std::system_category()).message(),
+                     "writer_locked"};
+    }
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (!::GetFileInformationByHandle(handle.get(), &info)) {
+        const DWORD err = ::GetLastError();
+        return Error{Errc::Internal,
+                     "failed to inspect writer.lock: " +
+                         std::error_code(static_cast<int>(err), std::system_category()).message(),
+                     "writer_locked"};
+    }
+    if ((info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) != 0 ||
+        ::GetFileType(handle.get()) != FILE_TYPE_DISK) {
+        return Error{Errc::Invalid, "writer.lock is not a regular file", "writer_locked"};
+    }
+    // Non-blocking shared probe: fails immediately with ERROR_LOCK_VIOLATION
+    // whenever a holder holds the exclusive lock, without acquiring any lock.
+    OVERLAPPED overlapped{};
+    overlapped.Offset = kWinLockOffset;
+    if (::LockFileEx(handle.get(), LOCKFILE_FAIL_IMMEDIATELY, 0, kWinLockLength, 0, &overlapped)) {
+        (void)::UnlockFileEx(handle.get(), 0, kWinLockLength, 0, &overlapped);
+        return std::optional<LockHolder>{std::nullopt};
+    }
+    const DWORD lockErr = ::GetLastError();
+    if (lockErr != ERROR_LOCK_VIOLATION) {
+        return Error{Errc::Internal,
+                     "failed to probe writer.lock: " +
+                         std::error_code(static_cast<int>(lockErr), std::system_category()).message(),
+                     "writer_locked"};
+    }
+    return std::optional<LockHolder>{parseHolder(trimDiagnostic(readHolderMetadata(handle.get())))};
+#else
+    ScopedFd fd(::open(lockPath.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
+    if (fd.get() < 0) {
+        const int err = errno;
+        if (err == ENOENT) return Error{Errc::NotFound, "no writer.lock in the data folder", "writer_locked"};
+        if (err == ELOOP) return Error{Errc::Invalid, "refusing to open writer.lock symlink", "writer_locked"};
+        return Error{Errc::Internal,
+                     "cannot open writer.lock: " + std::error_code(err, std::generic_category()).message(),
+                     "writer_locked"};
+    }
+    struct stat st{};
+    if (::fstat(fd.get(), &st) != 0) {
+        const int err = errno;
+        return Error{Errc::Internal,
+                     "failed to inspect writer.lock: " + std::error_code(err, std::generic_category()).message(),
+                     "writer_locked"};
+    }
+    if (!S_ISREG(st.st_mode)) {
+        return Error{Errc::Invalid, "writer.lock is not a regular file", "writer_locked"};
+    }
+    // Non-blocking shared probe on a fresh open file description: fails
+    // immediately with EWOULDBLOCK whenever a live holder keeps LOCK_EX.
+    int rc = 0;
+    do {
+        rc = ::flock(fd.get(), LOCK_SH | LOCK_NB);
+    } while (rc != 0 && errno == EINTR);
+    if (rc == 0) {
+        do {
+            rc = ::flock(fd.get(), LOCK_UN);
+        } while (rc != 0 && errno == EINTR);
+        return std::optional<LockHolder>{std::nullopt};
+    }
+    const int lockErr = errno;
+    if (lockErr != EWOULDBLOCK && lockErr != EAGAIN) {
+        return Error{Errc::Internal,
+                     "failed to probe writer.lock: " + std::error_code(lockErr, std::generic_category()).message(),
+                     "writer_locked"};
+    }
+    return std::optional<LockHolder>{parseHolder(readHolderMetadata(fd.get()))};
 #endif
 }
 
@@ -414,10 +518,13 @@ Result<WriterLock::Attempt> WriterLock::tryAcquire(const std::filesystem::path& 
                      "writer_locked"};
     }
     const std::int64_t acquiredAtMs = nowMs();
-    (void)writeLockMetadata(handle.get(), buildLockMetadata(record, acquiredAtMs));
-    return Attempt{WriterLock(handle.release(), std::move(lockPath), acquiredAtMs), false, {}};
+    WriterLock acquired(handle.release(), std::move(lockPath), acquiredAtMs);
+    if (!writeLockMetadata(acquired.m_handle, buildLockMetadata(record, acquiredAtMs))) {
+        return Error{Errc::Internal, "cannot write the holder record of writer.lock", "writer_locked"};
+    }
+    return Attempt{std::move(acquired), false, {}};
 #else
-    ScopedFd fd(::open(lockPath.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600));
+    ScopedFd fd(::open(lockPath.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0600));
     if (fd.get() < 0) {
         const int err = errno;
         if (err == ELOOP) {
@@ -451,8 +558,11 @@ Result<WriterLock::Attempt> WriterLock::tryAcquire(const std::filesystem::path& 
                      "writer_locked"};
     }
     const std::int64_t acquiredAtMs = nowMs();
-    (void)writeLockMetadata(fd.get(), buildLockMetadata(record, acquiredAtMs));
-    return Attempt{WriterLock(fd.release(), std::move(lockPath), acquiredAtMs), false, {}};
+    WriterLock acquired(fd.release(), std::move(lockPath), acquiredAtMs);
+    if (!writeLockMetadata(acquired.m_handle, buildLockMetadata(record, acquiredAtMs))) {
+        return Error{Errc::Internal, "cannot write the holder record of writer.lock", "writer_locked"};
+    }
+    return Attempt{std::move(acquired), false, {}};
 #endif
 }
 

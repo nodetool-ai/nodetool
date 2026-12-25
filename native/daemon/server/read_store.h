@@ -76,8 +76,21 @@ public:
     // Ends the read threads. Complete: each is joined and its connection is closed.
     ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline);
 
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
+    // Test hook invoked on the worker thread immediately before reads::run().
+    void setBeforeRunHookForTest(std::function<void(const ReadRequest&)> hook);
+    // Test helper that injects std::system_error when starting worker `failAtWorker`.
+    static Result<std::unique_ptr<ReadStore>> openWithInjectedWorkerFailureForTest(
+        const std::filesystem::path& database, std::size_t threads, std::size_t failAtWorker,
+        std::shared_ptr<const DescriptorRegistry> registry = nullptr, bool enableSqliteVec = false);
+#endif
+
 private:
     struct State;
+    static Result<std::unique_ptr<ReadStore>> openImpl(const std::filesystem::path& database, std::size_t threads,
+                                                       std::shared_ptr<const DescriptorRegistry> registry,
+                                                       bool enableSqliteVec,
+                                                       std::optional<std::size_t> failAtWorkerForTest);
 
 public:
     // For open() only: no other code can name State.

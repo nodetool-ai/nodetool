@@ -998,6 +998,223 @@ void tickerCachesStatusAndDoesNotLoopOnDenial(TestContext& t) {
   CHECK(denied.reads.load() == afterReload);
 }
 
+// PipeTransport wakes immediately on RequestCancel without a 50 ms polling lag.
+void pipeTransportCancelIsImmediate(TestContext& t) {
+  std::mutex sentMutex;
+  std::condition_variable sentCv;
+  uint64_t seenHttp = 0;
+  PipeTransport transport([&](const nlohmann::json& message) {
+    if (message["type"] == "http") {
+      {
+        const std::lock_guard lock(sentMutex);
+        ++seenHttp;
+      }
+      sentCv.notify_all();
+    }
+  });
+  int64_t totalMs = 0;
+  constexpr int kTrials = 5;
+  for (int i = 0; i < kTrials; ++i) {
+    auto cancel = std::make_shared<RequestCancel>();
+    HttpRequest request;
+    request.method = "GET";
+    request.url = kServer + "/slow";
+    request.requiredOrigin = kServer;
+    request.timeout = std::chrono::seconds(5);
+    request.cancel = cancel;
+    const uint64_t target = static_cast<uint64_t>(i) + 1U;
+    HttpResponse answer;
+    std::thread sender([&] { answer = transport.send(request); });
+    {
+      std::unique_lock lock(sentMutex);
+      CHECK(sentCv.wait_for(lock, std::chrono::seconds(2), [&] { return seenHttp >= target; }));
+    }
+    const auto t0 = std::chrono::steady_clock::now();
+    cancel->cancel();
+    sender.join();
+    totalMs += std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+    CHECK(answer.status == 0);
+  }
+  CHECK(totalMs / kTrials < 25);
+}
+
+// requestCancel and helper shutdown exit promptly even while another process
+// holds account.lock during a 401 refresh.
+void requestCancelAndShutdownUnblockWhileAccountLockHeld(TestContext& t) {
+  Computer pc;
+  pc.signInElsewhere();
+  FakeMain main([](const nlohmann::json&) -> std::optional<HttpResponse> { return HttpResponse{401, ""}; });
+  Outbox out;
+  HelperOptions options = pc.helperOptions();
+  options.transport = &main.pipe();
+  options.lockTimeout = std::chrono::seconds(10);
+  const auto lockFile = accountDir(pc.data.path(), kServer, "u1") / "account.lock";
+  {
+    AccountHelper helper(options, out.emit());
+    CHECK(out.waitForState([](const auto& s) { return signedInAs(s, "Ada"); }));
+    // Warm held_ credential before taking account.lock.
+    helper.handle({{"type", "socketToken"}, {"id", 1}});
+    CHECK(field(out.waitFor([](const auto& m) { return m["type"] == "socketTokenResult" && m["id"] == 1; }), "token")
+              .is_string());
+
+    auto heldLock = AccountLock::acquire(lockFile, std::chrono::seconds(2));
+    CHECK(heldLock.has_value());
+
+    helper.handle({{"type", "request"}, {"id", 2}, {"method", "GET"}, {"path", "/trpc/workflows.list"}});
+    CHECK(main.waitForHttp(1));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    const auto tCancel = std::chrono::steady_clock::now();
+    helper.handle({{"type", "requestCancel"}, {"id", 2}});
+    const auto cancelled =
+        out.waitFor([](const auto& m) { return responseTo(m, 2); }, std::chrono::milliseconds(1500));
+    CHECK(field(cancelled, "error") == "CANCELLED");
+    CHECK(std::chrono::steady_clock::now() - tCancel < std::chrono::seconds(2));
+
+    // Also verify ~AccountHelper() exits promptly while another request waits
+    // on account.lock.
+    helper.handle({{"type", "request"}, {"id", 3}, {"method", "GET"}, {"path", "/trpc/workflows.list"}});
+    CHECK(main.waitForHttp(2));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    const auto tDestroy = std::chrono::steady_clock::now();
+    main.pipe().close();
+    // Scope ends here -> ~AccountHelper() must return well below lockTimeout.
+    (void)tDestroy;
+  }
+  // If ~AccountHelper() had waited on the 10s lockTimeout, the check below
+  // would never run while heldLock was alive; verify explicitly with a scope.
+  {
+    FakeMain main2([](const nlohmann::json&) -> std::optional<HttpResponse> { return HttpResponse{401, ""}; });
+    Outbox out2;
+    HelperOptions options2 = pc.helperOptions();
+    options2.transport = &main2.pipe();
+    options2.lockTimeout = std::chrono::seconds(10);
+    auto helper = std::make_unique<AccountHelper>(std::move(options2), out2.emit());
+    CHECK(out2.waitForState([](const auto& s) { return signedInAs(s, "Ada"); }));
+    helper->handle({{"type", "socketToken"}, {"id", 10}});
+    CHECK(field(out2.waitFor([](const auto& m) { return m["type"] == "socketTokenResult" && m["id"] == 10; }), "token")
+              .is_string());
+    auto heldLock = AccountLock::acquire(lockFile, std::chrono::seconds(2));
+    CHECK(heldLock.has_value());
+    helper->handle({{"type", "request"}, {"id", 11}, {"method", "GET"}, {"path", "/trpc/workflows.list"}});
+    CHECK(main2.waitForHttp(1));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    const auto tDestroy = std::chrono::steady_clock::now();
+    main2.pipe().close();
+    helper.reset();
+    CHECK(std::chrono::steady_clock::now() - tDestroy < std::chrono::seconds(2));
+  }
+  // Verify transfer and socketToken cancel promptly while account.lock is held.
+  {
+    FakeMain main3([](const nlohmann::json&) -> std::optional<HttpResponse> { return HttpResponse{200, ""}; });
+    Outbox out3;
+    HelperOptions options3 = pc.helperOptions();
+    options3.transport = &main3.pipe();
+    options3.lockTimeout = std::chrono::seconds(10);
+    auto heldLock = AccountLock::acquire(lockFile, std::chrono::seconds(2));
+    CHECK(heldLock.has_value());
+    {
+      AccountHelper helper(std::move(options3), out3.emit());
+      CHECK(out3.waitForState([](const auto& s) { return signedInAs(s, "Ada"); }));
+      helper.handle({{"type", "transfer"},
+                     {"id", 21},
+                     {"procedure", "cloudTransfer.send.cancel"},
+                     {"localOrigin", "http://127.0.0.1:7777"},
+                     {"input", {{"transfer_id", "t1"}}}});
+      helper.handle({{"type", "socketToken"}, {"id", 22}});
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+      const auto tCancel = std::chrono::steady_clock::now();
+      helper.handle({{"type", "requestCancel"}, {"id", 21}});
+      helper.handle({{"type", "requestCancel"}, {"id", 22}});
+      const auto tr = out3.waitFor([](const auto& m) { return m["type"] == "transferResult" && m["id"] == 21; },
+                                   std::chrono::milliseconds(1500));
+      const auto st = out3.waitFor([](const auto& m) { return m["type"] == "socketTokenResult" && m["id"] == 22; },
+                                   std::chrono::milliseconds(1500));
+      CHECK(field(tr, "status") == "cancelled");
+      CHECK(field(st, "error") == "CANCELLED");
+      CHECK(std::chrono::steady_clock::now() - tCancel < std::chrono::seconds(2));
+    }
+    main3.pipe().close();
+  }
+}
+
+// Six slow in-flight transfer calls do not starve socketToken lookups.
+void transferDoesNotStarveSocketToken(TestContext& t) {
+  Computer pc;
+  pc.signInElsewhere();
+  FakeMain main([](const nlohmann::json&) -> std::optional<HttpResponse> { return std::nullopt; });
+  Outbox out;
+  HelperOptions options = pc.helperOptions();
+  options.transport = &main.pipe();
+  {
+    AccountHelper helper(std::move(options), out.emit());
+    CHECK(out.waitForState([](const auto& s) { return signedInAs(s, "Ada"); }));
+    for (uint64_t id = 100; id < 106; ++id) {
+      helper.handle({{"type", "transfer"},
+                     {"id", id},
+                     {"procedure", "cloudTransfer.send.run"},
+                     {"localOrigin", "http://127.0.0.1:7777"},
+                     {"input", {{"transfer_id", "t" + std::to_string(id)}}}});
+    }
+    CHECK(main.waitForHttp(6));
+
+    const auto start = std::chrono::steady_clock::now();
+    helper.handle({{"type", "socketToken"}, {"id", 200}});
+    const auto result = out.waitFor(
+        [](const auto& m) { return m["type"] == "socketTokenResult" && m["id"] == 200; },
+        std::chrono::milliseconds(1000));
+    CHECK(field(result, "token") == pc.record().accessToken);
+    CHECK(std::chrono::steady_clock::now() - start < std::chrono::milliseconds(500));
+  }
+  main.pipe().close();
+}
+
+// Removed accounts are pruned from the helper's per-user session cache.
+void removedAccountsArePrunedFromSessionCache(TestContext& t) {
+  class UserReadCounter final : public SecretStore {
+  public:
+    explicit UserReadCounter(SecretStore& inner) : inner_(inner) {}
+    bool available() const override { return true; }
+    std::optional<std::string> read(std::string_view s, std::string_view a) override {
+      const SecretReadResult r = readResult(s, a);
+      return r.status == SecretReadStatus::Ok ? std::optional<std::string>(r.value) : std::nullopt;
+    }
+    SecretReadResult readResult(std::string_view s, std::string_view a) override {
+      if (a.ends_with("#u2")) {
+        ++u2Reads;
+      }
+      return inner_.readResult(s, a);
+    }
+    bool write(std::string_view s, std::string_view a, std::string_view v) override { return inner_.write(s, a, v); }
+    void remove(std::string_view s, std::string_view a) override { inner_.remove(s, a); }
+    std::atomic<int> u2Reads{0};
+
+  private:
+    SecretStore& inner_;
+  };
+
+  Computer pc;
+  pc.signInElsewhere("u2", "Bo");
+  AccountSession u2Session(pc.keychain, pc.server, pc.sessionOptions("u2"));
+  CHECK(u2Session.signOut() == ServerEnd::Ended);
+  pc.signInElsewhere("u1", "Ada");
+
+  UserReadCounter counter(pc.keychain);
+  HelperOptions o = pc.helperOptions();
+  o.store = &counter;
+  Outbox out;
+  AccountHelper helper(std::move(o), out.emit());
+  CHECK(out.waitForState([](const auto& s) { return signedInAs(s, "Ada"); }));
+
+  CHECK(AccountsIndex(pc.data.path()).remove(kServer, "u2", std::chrono::seconds(2)));
+  helper.handle({{"type", "reload"}});
+  helper.runOnTaskThread([] {});
+  const int readsAfterPrune = counter.u2Reads.load();
+  // A subsequent reload invalidates caches and rescans; u2 must not be read.
+  helper.handle({{"type", "reload"}});
+  helper.runOnTaskThread([] {});
+  CHECK(counter.u2Reads.load() == readsAfterPrune);
+}
+
 } // namespace
 
 int main() {
@@ -1025,5 +1242,9 @@ int main() {
       {"threeAppsRenewOnce", threeAppsRenewOnce},
       {"signOutElsewhereDuringHelperRefresh", signOutElsewhereDuringHelperRefresh},
       {"tickerCachesStatusAndDoesNotLoopOnDenial", tickerCachesStatusAndDoesNotLoopOnDenial},
+      {"pipeTransportCancelIsImmediate", pipeTransportCancelIsImmediate},
+      {"requestCancelAndShutdownUnblockWhileAccountLockHeld", requestCancelAndShutdownUnblockWhileAccountLockHeld},
+      {"transferDoesNotStarveSocketToken", transferDoesNotStarveSocketToken},
+      {"removedAccountsArePrunedFromSessionCache", removedAccountsArePrunedFromSessionCache},
   });
 }

@@ -565,12 +565,50 @@ endif()
 if(NOT TARGET nodetool_script)
     add_subdirectory(../script ${CMAKE_CURRENT_BINARY_DIR}/script)
 endif()
-# The timeline's Core-only code, shared by the app, timeline-ops and the tests.
+# Lean QtCore-only edit library for timeline-ops (no FFmpeg or QtNetwork linkage).
+# timeline_core links this publicly so every other target keeps the full library set
+# without duplicating compilation.
+set(NT_edit_core_sources
+    src/edit/ClipOps.h
+    src/edit/ClipOps.cpp
+    src/edit/EditActions.h
+    src/edit/EditActions.cpp
+    src/edit/Keymap.h
+    src/edit/Keymap.cpp
+    src/edit/KeymapData.h
+    src/edit/MusicTypedClip.h
+    src/edit/MusicTypedClip.cpp
+    src/edit/TypedEdits.h
+    src/edit/TypedEdits.cpp
+    src/midi/ClipHarmony.h
+    src/midi/ClipHarmony.cpp
+    src/midi/HarmonyTables.h
+    src/midi/HarmonyLibrary.inc
+    src/midi/PatternExpand.h
+    src/midi/PatternExpand.cpp
+    src/midi/RegionParams.h
+    src/midi/RegionParams.cpp
+    src/midi/StepPatternTyped.h
+    src/midi/StepPatternTyped.cpp
+    src/model/DocumentEdit.h
+    src/model/DocumentEdit.cpp
+)
+list(REMOVE_ITEM NT_core ${NT_edit_core_sources})
 include(../cmake/Immer.cmake)
+add_library(timeline_edit_core STATIC ${NT_edit_core_sources})
+target_include_directories(timeline_edit_core PUBLIC src)
+target_link_libraries(timeline_edit_core PUBLIC nodetool_timeline_scene immer Qt6::Core)
+target_compile_options(timeline_edit_core PRIVATE ${NT_WARNINGS})
+if(NOT MSVC)
+    set_source_files_properties(src/edit/ClipOps.cpp
+        TARGET_DIRECTORY timeline_edit_core PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
+endif()
+
+# The timeline's Core-only code, shared by the app and the tests.
 add_library(timeline_core STATIC ${NT_core})
 qt_extract_metatypes(timeline_core)
 target_include_directories(timeline_core PUBLIC src)
-target_link_libraries(timeline_core PUBLIC nodetool_document_service_client nodetool_timeline_scene nodetool_timeline_media_io immer Qt6::Core Qt6::Network nodetool_script_authoring)
+target_link_libraries(timeline_core PUBLIC timeline_edit_core nodetool_document_service_client nodetool_timeline_scene nodetool_timeline_media_io immer Qt6::Core Qt6::Network nodetool_script_authoring)
 target_compile_options(timeline_core PRIVATE ${NT_WARNINGS})
 
 # The timeline's decode code over nodetool_timeline_decode: export
@@ -600,12 +638,12 @@ add_subdirectory(../chat ${CMAKE_CURRENT_BINARY_DIR}/chat)
 # native/chat-local. Only the app links it.
 add_subdirectory(../chat-local ${CMAKE_CURRENT_BINARY_DIR}/chat-local)
 target_link_libraries(nodetool-timeline PRIVATE nodetool_chat nodetool_chatplugin nodetool_chat_local)
-# The edit operations one call at a time, for scripts/op-conformance.mjs.
-# Core only: no GUI, so a call starts in milliseconds.
+# The edit operations CLI for scripts/op-conformance.mjs (single-call, batch, or --jsonl).
+# Links timeline_edit_core only (no GUI, FFmpeg, or QtNetwork) so each call starts fast.
 qt_add_executable(timeline-ops ${NT_ops})
 set_target_properties(timeline-ops PROPERTIES MACOSX_BUNDLE FALSE)
 target_compile_options(timeline-ops PRIVATE ${NT_WARNINGS})
-target_link_libraries(timeline-ops PRIVATE timeline_core)
+target_link_libraries(timeline-ops PRIVATE timeline_edit_core)
 
 option(NT_TIMELINE_DOCUMENT_SERVICE "Build the experimental in-memory timeline service" OFF)
 if(NT_TIMELINE_DOCUMENT_SERVICE)

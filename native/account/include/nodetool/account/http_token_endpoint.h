@@ -22,13 +22,16 @@ public:
   HttpTokenEndpoint(HttpTransport& transport, std::string_view serverOrigin);
 
   TokenResult exchangeCode(const CodeExchange& exchange) override;
+  TokenResult exchangeCodeUntilStopped(const CodeExchange& exchange, std::stop_token stop) override;
   TokenResult refresh(std::string_view refreshToken) override;
   TokenResult refreshUntilStopped(std::string_view refreshToken, std::stop_token stop) override;
   EndSessionStatus endSession(std::string_view revocationHandle) override;
+  EndSessionStatus endSessionUntilStopped(std::string_view revocationHandle, std::stop_token stop) override;
   std::string serverOrigin() const override { return origin_; }
 
 private:
   TokenResult postToken(std::string body, std::shared_ptr<const RequestCancel> cancel = {});
+  EndSessionStatus postEndSession(std::string_view revocationHandle, std::shared_ptr<const RequestCancel> cancel = {});
 
   HttpTransport& transport_;
   const std::string origin_;

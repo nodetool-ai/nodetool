@@ -155,30 +155,56 @@ inline bool scanJsonString(std::string_view s, size_t& pos) noexcept {
   return false;
 }
 
-inline bool scanJsonNumber(std::string_view s, size_t& pos) noexcept {
+inline bool hasRawNul(std::string_view s) noexcept {
+  return s.find('\0') != std::string_view::npos;
+}
+
+inline std::string dumpSafeString(std::string_view text) {
+  return nlohmann::json(std::string(text))
+      .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+}
+
+inline bool scanJsonNumber(std::string_view s, size_t& pos) {
   if (pos >= s.size()) return false;
+  const size_t start = pos;
   if (s[pos] == '-') {
     ++pos;
     if (pos >= s.size()) return false;
   }
+  size_t intDigits = 0;
   if (s[pos] == '0') {
     ++pos;
+    intDigits = 1;
   } else if (s[pos] >= '1' && s[pos] <= '9') {
     ++pos;
-    while (pos < s.size() && s[pos] >= '0' && s[pos] <= '9') ++pos;
+    intDigits = 1;
+    while (pos < s.size() && s[pos] >= '0' && s[pos] <= '9') {
+      ++pos;
+      ++intDigits;
+    }
   } else {
     return false;
   }
+  bool hasFrac = false;
   if (pos < s.size() && s[pos] == '.') {
+    hasFrac = true;
     ++pos;
     if (pos >= s.size() || s[pos] < '0' || s[pos] > '9') return false;
     while (pos < s.size() && s[pos] >= '0' && s[pos] <= '9') ++pos;
   }
+  bool hasExp = false;
   if (pos < s.size() && (s[pos] == 'e' || s[pos] == 'E')) {
+    hasExp = true;
     ++pos;
     if (pos < s.size() && (s[pos] == '+' || s[pos] == '-')) ++pos;
     if (pos >= s.size() || s[pos] < '0' || s[pos] > '9') return false;
     while (pos < s.size() && s[pos] >= '0' && s[pos] <= '9') ++pos;
+  }
+  // Match bundled nlohmann::json numeric range semantics (e.g., reject 1e999
+  // non-finite overflow) without overhead on ordinary integers and decimals.
+  if (hasExp || intDigits > (hasFrac ? size_t{300} : size_t{18})) {
+    const auto parsed = nlohmann::json::parse(s.substr(start, pos - start), nullptr, /*allow_exceptions=*/false);
+    if (parsed.is_discarded()) return false;
   }
   return true;
 }
@@ -275,10 +301,18 @@ inline bool scanJsonValue(std::string_view s, size_t& pos) {
 
 }  // namespace detail
 
-// True iff `text` contains no raw CR or LF bytes and is exactly one valid
-// RFC 8259 JSON value (with optional spaces/tabs around it).
+// True iff `text` contains no raw NUL bytes. Valid escaped `\u0000` strings
+// contain no raw NUL bytes and pass.
+inline bool hasRawNul(std::string_view text) noexcept {
+  return detail::hasRawNul(text);
+}
+
+// True iff `text` contains no raw NUL, CR, or LF bytes and is exactly one valid
+// RFC 8259 JSON value (with optional spaces/tabs around it) accepted by the
+// bundled DOM parser.
 inline bool isSingleLineJsonValue(std::string_view text) {
   if (text.empty()) return false;
+  if (detail::hasRawNul(text)) return false;
   if (text.find_first_of("\r\n") != std::string_view::npos) return false;
   size_t pos = 0;
   if (!detail::scanJsonValue(text, pos)) return false;
@@ -289,8 +323,8 @@ inline bool isSingleLineJsonValue(std::string_view text) {
 // Fast-path extractor for `serveModule` ok envelopes of the exact form
 // `{"ok":true,"value":<single-line-valid-json-value>}`. Returns the enclosed
 // value slice when the full envelope has no extra members, valid single-value
-// JSON, and no raw CR/LF bytes; returns std::nullopt so callers fall back to
-// full JSON parsing otherwise.
+// JSON, and no raw NUL/CR/LF bytes; returns std::nullopt so callers fall back
+// to strict envelope parsing otherwise.
 inline std::optional<std::string_view> extractFastModuleOkValue(std::string_view text) {
   static constexpr std::string_view kOk = R"({"ok":true,"value":)";
   if (text.size() <= kOk.size() + 1 || !text.starts_with(kOk) || text.back() != '}') {
@@ -301,11 +335,149 @@ inline std::optional<std::string_view> extractFastModuleOkValue(std::string_view
   return value;
 }
 
+// Strictly validates a `serveModule` end envelope (`{"ok":true,"value":...}`
+// or `{"ok":false,"error":{...}}`). Rejects raw NUL bytes, duplicate top-level
+// keys, unexpected top-level keys, missing required fields, non-boolean `ok`,
+// non-object `error`, and invalid/non-finite JSON values on BOTH fast and
+// fallback paths, compacting multiline valid values into single-line JSON.
+inline gr::ModuleEnd parseModuleEndEnvelope(std::string_view text) {
+  if (detail::hasRawNul(text)) {
+    return {false, {}, "Internal", "the guest ended the call with bad JSON: unexpected NUL byte"};
+  }
+  if (const auto fastValue = extractFastModuleOkValue(text)) {
+    return {true, std::string(*fastValue), {}, {}};
+  }
+  size_t pos = 0;
+  detail::skipJsonWs(text, pos);
+  if (pos >= text.size() || text[pos] != '{') {
+    return {false, {}, "Internal", "the guest ended the call with bad JSON: expected an object"};
+  }
+  ++pos;
+  detail::skipJsonWs(text, pos);
+  if (pos >= text.size() || text[pos] == '}') {
+    return {false, {}, "Internal", "the guest ended the call with malformed envelope: missing ok"};
+  }
+
+  int okCount = 0;
+  int valueCount = 0;
+  int errorCount = 0;
+  bool okValue = false;
+  std::string_view valueSlice;
+  std::string_view errorSlice;
+
+  while (pos < text.size()) {
+    detail::skipJsonWs(text, pos);
+    const size_t keyStart = pos;
+    if (!detail::scanJsonString(text, pos)) {
+      return {false, {}, "Internal", "the guest ended the call with bad JSON: invalid key"};
+    }
+    const std::string_view rawKey = text.substr(keyStart, pos - keyStart);
+    std::string key;
+    if (rawKey.find('\\') == std::string_view::npos) {
+      key.assign(rawKey.substr(1, rawKey.size() - 2));
+    } else {
+      const auto parsedKey = nlohmann::json::parse(rawKey, nullptr, /*allow_exceptions=*/false);
+      if (!parsedKey.is_string()) {
+        return {false, {}, "Internal", "the guest ended the call with bad JSON: invalid key escape"};
+      }
+      key = parsedKey.get<std::string>();
+    }
+    detail::skipJsonWs(text, pos);
+    if (pos >= text.size() || text[pos] != ':') {
+      return {false, {}, "Internal", "the guest ended the call with bad JSON: expected ':'"};
+    }
+    ++pos;
+    detail::skipJsonWs(text, pos);
+    const size_t valStart = pos;
+    if (!detail::scanJsonValue(text, pos)) {
+      return {false, {}, "Internal", "the guest ended the call with bad JSON: invalid value"};
+    }
+    const std::string_view valSlice = text.substr(valStart, pos - valStart);
+
+    if (key == "ok") {
+      if (++okCount > 1) {
+        return {false, {}, "Internal", "the guest ended the call with malformed envelope: duplicate ok"};
+      }
+      if (valSlice == "true") {
+        okValue = true;
+      } else if (valSlice == "false") {
+        okValue = false;
+      } else {
+        return {false, {}, "Internal", "the guest ended the call with malformed envelope: ok must be boolean"};
+      }
+    } else if (key == "value") {
+      if (++valueCount > 1) {
+        return {false, {}, "Internal", "the guest ended the call with malformed envelope: duplicate value"};
+      }
+      valueSlice = valSlice;
+    } else if (key == "error") {
+      if (++errorCount > 1) {
+        return {false, {}, "Internal", "the guest ended the call with malformed envelope: duplicate error"};
+      }
+      errorSlice = valSlice;
+    } else {
+      return {false, {}, "Internal", "the guest ended the call with malformed envelope: unexpected field"};
+    }
+
+    detail::skipJsonWs(text, pos);
+    if (pos >= text.size()) {
+      return {false, {}, "Internal", "the guest ended the call with bad JSON: unterminated object"};
+    }
+    if (text[pos] == ',') {
+      ++pos;
+      continue;
+    }
+    if (text[pos] == '}') {
+      ++pos;
+      detail::skipJsonWs(text, pos);
+      if (pos != text.size()) {
+        return {false, {}, "Internal", "the guest ended the call with bad JSON: trailing data"};
+      }
+      break;
+    }
+    return {false, {}, "Internal", "the guest ended the call with bad JSON: expected ',' or '}'"};
+  }
+
+  if (okCount != 1) {
+    return {false, {}, "Internal", "the guest ended the call with malformed envelope: missing ok"};
+  }
+  if (okValue) {
+    if (valueCount != 1 || errorCount != 0) {
+      return {false, {}, "Internal", "the guest ended the call with malformed ok envelope"};
+    }
+    if (isSingleLineJsonValue(valueSlice)) {
+      return {true, std::string(valueSlice), {}, {}};
+    }
+    const auto parsed = nlohmann::json::parse(valueSlice, nullptr, /*allow_exceptions=*/false);
+    if (parsed.is_discarded()) {
+      return {false, {}, "Internal", "the guest ended the call with bad JSON value"};
+    }
+    return {true, parsed.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace), {}, {}};
+  }
+
+  if (valueCount != 0 || errorCount != 1) {
+    return {false, {}, "Internal", "the guest ended the call with malformed error envelope"};
+  }
+  const auto errorObj = nlohmann::json::parse(errorSlice, nullptr, /*allow_exceptions=*/false);
+  if (!errorObj.is_object()) {
+    return {false, {}, "Internal", "the guest ended the call with malformed error envelope: error must be an object"};
+  }
+  gr::ModuleEnd end;
+  end.ok = false;
+  const auto codeIt = errorObj.find("code");
+  const auto msgIt = errorObj.find("message");
+  end.code = (codeIt != errorObj.end() && codeIt->is_string()) ? codeIt->get<std::string>() : std::string("Internal");
+  end.message = (msgIt != errorObj.end() && msgIt->is_string()) ? msgIt->get<std::string>() : std::string();
+  end.json = errorObj.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+  return end;
+}
+
 // Strictly validates a `module-serve` NDJSON request line and extracts
 // `procedure`, optional `user` (default "u1"), and the raw JSON slice of
 // `input` without building/dumping an nlohmann::json DOM for `input`.
 inline bool parseModuleServeRequestFast(std::string_view line, std::string& procedure, std::string& user,
                                         std::string& inputJson) {
+  if (detail::hasRawNul(line)) return false;
   size_t pos = 0;
   detail::skipJsonWs(line, pos);
   if (pos >= line.size() || line[pos] != '{') return false;
@@ -390,10 +562,11 @@ inline std::string formatModuleReply(const std::optional<gr::ModuleEnd>& end, do
       compacted = "null";
       return true;
     }
+    if (detail::hasRawNul(raw)) return false;
     if (isSingleLineJsonValue(raw)) return true;
     const auto parsed = nlohmann::json::parse(raw, nullptr, /*allow_exceptions=*/false);
     if (parsed.is_discarded()) return false;
-    compacted = parsed.dump();
+    compacted = parsed.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
     return true;
   };
 
@@ -417,12 +590,13 @@ inline std::string formatModuleReply(const std::optional<gr::ModuleEnd>& end, do
   }
   std::string compactedError;
   if (!normalizeSingleLinePayload(end->json, compactedError)) {
-    compactedError = "null";
+    out += ",\"ok\":false,\"code\":\"Internal\",\"message\":\"the guest returned invalid error JSON\",\"error\":null}";
+    return out;
   }
   out += ",\"ok\":false,\"code\":";
-  out += nlohmann::json(end->code).dump();
+  out += detail::dumpSafeString(end->code);
   out += ",\"message\":";
-  out += nlohmann::json(end->message).dump();
+  out += detail::dumpSafeString(end->message);
   out += ",\"error\":";
   out += compactedError.empty() ? std::string_view(end->json) : std::string_view(compactedError);
   out += '}';

@@ -3,6 +3,7 @@
 #include <QtCore/QByteArrayList>
 #include <QtCore/QString>
 #include <QtCore/QStringList>
+#include <QtCore/QtLogging>
 #include <QtGui/private/qbasicvulkanplatforminstance_p.h>
 #include <QtGui/qpa/qplatformintegration.h>
 #include <QtGui/qpa/qplatformintegrationfactory_p.h>
@@ -23,16 +24,34 @@ public:
     explicit OffscreenVulkanPlatformInstance(QVulkanInstance* instance)
         : m_instance(instance)
     {
+        // QBasicPlatformVulkanInstance::loadVulkanLibrary() returns void and
+        // resolves m_vkGetInstanceProcAddr on success; verify that resolution
+        // succeeded before allowing instance creation.
         loadVulkanLibrary(QStringLiteral("vulkan"), 1);
+        m_libraryLoaded = (m_vkGetInstanceProcAddr != nullptr);
+        if (!m_libraryLoaded) {
+            qWarning("OffscreenVulkanPlatformInstance: failed to load Vulkan library (libvulkan.so.1)");
+        }
     }
 
     void createOrAdoptInstance() override
     {
+        if (!m_libraryLoaded || m_instance == nullptr) {
+            return;
+        }
         // Request VK_KHR_surface when advertised by the loader/ICD (no WSI
         // platform surface extensions such as VK_KHR_xcb_surface or
         // VK_KHR_wayland_surface). QBasicPlatformVulkanInstance filters extraExts
         // against vkEnumerateInstanceExtensionProperties.
         initInstance(m_instance, {QByteArrayLiteral("VK_KHR_surface")});
+    }
+
+    VkResult errorCode() const override
+    {
+        if (!m_libraryLoaded) {
+            return VK_ERROR_INITIALIZATION_FAILED;
+        }
+        return QBasicPlatformVulkanInstance::errorCode();
     }
 
     bool supportsPresent(VkPhysicalDevice /*physicalDevice*/,
@@ -44,6 +63,7 @@ public:
 
 private:
     QVulkanInstance* m_instance = nullptr;
+    bool m_libraryLoaded = false;
 };
 
 // Thread affinity: Qt GUI main thread only.

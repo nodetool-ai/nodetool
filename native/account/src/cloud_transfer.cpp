@@ -278,12 +278,16 @@ LocalTransferClient::Answer LocalTransferClient::mutate(const std::string& proce
   if (!withToken) {
     return post(procedure, input.dump());
   }
+  const std::stop_token stop = cancel_ ? cancel_->stopToken() : std::stop_token{};
   std::string rejected;
   for (int attempt = 0; attempt < 2; ++attempt) {
+    if (stop.stop_requested()) {
+      return {TransferStatus::Offline, "CLOUD_UNREACHABLE", {}};
+    }
     if (attempt == 1) {
       // The cloud refused the token: renew it once, unless the record
       // already holds a newer one.
-      const RefreshOutcome renewed = session_.refresh(rejected);
+      const RefreshOutcome renewed = session_.refresh(rejected, stop);
       if (renewed == RefreshOutcome::SignedOut) {
         return {TransferStatus::SignedOut, "CLOUD_SIGNED_OUT", {}};
       }
@@ -291,7 +295,7 @@ LocalTransferClient::Answer LocalTransferClient::mutate(const std::string& proce
         return {TransferStatus::Offline, "CLOUD_UNREACHABLE", {}};
       }
     }
-    const Credential credential = session_.credentialForRequest();
+    const Credential credential = session_.credentialForRequest(stop);
     if (credential.status == CredentialStatus::SignedOut) {
       return {TransferStatus::SignedOut, "SIGNED_OUT", {}};
     }

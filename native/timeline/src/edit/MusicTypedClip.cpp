@@ -12,12 +12,37 @@
 #include <cmath>
 #include <cstdint>
 #include <deque>
+#include <limits>
 #include <string>
 #include <unordered_map>
 
 namespace nt::edit::mclip {
 
 namespace {
+constexpr double kSafeInt64Min = -9007199254740991.0;
+constexpr double kSafeInt64Max = 9007199254740991.0;
+constexpr std::size_t kMaxUnrollCopies = 10000;
+
+std::int64_t truncInt64(double value) noexcept {
+    if (!std::isfinite(value)) { return 0; }
+    return static_cast<std::int64_t>(std::clamp(std::trunc(value), kSafeInt64Min, kSafeInt64Max));
+}
+
+std::int64_t rounded(double value) noexcept {
+    if (!std::isfinite(value)) { return 0; }
+    return static_cast<std::int64_t>(std::clamp(std::floor(value + 0.5), kSafeInt64Min, kSafeInt64Max));
+}
+
+int roundedClamp(double value, int lo, int hi) noexcept {
+    if (!std::isfinite(value)) { return lo; }
+    return static_cast<int>(std::clamp(std::floor(value + 0.5), static_cast<double>(lo), static_cast<double>(hi)));
+}
+
+std::int64_t saturatingAdd(std::int64_t a, std::int64_t b) noexcept {
+    if (b > 0 && a > std::numeric_limits<std::int64_t>::max() - b) { return std::numeric_limits<std::int64_t>::max(); }
+    if (b < 0 && a < std::numeric_limits<std::int64_t>::min() - b) { return std::numeric_limits<std::int64_t>::min(); }
+    return a + b;
+}
 using schema::ClipAnimation;
 using schema::MidiControllerLane;
 using schema::MidiControllerPoint;
@@ -66,6 +91,7 @@ schema::AnimationKeyframe freshKey(double t, double value) {
 // The curves restricted to fromT..toT and renormalized over that span.
 Curves sliceCurves(const Curves& list, double fromT, double toT, double tEpsilon) {
     const double span = toT - fromT;
+    const bool collapsed = !std::isfinite(span) || span <= 0.0;
     Curves curves;
     for (const auto& curve : list) {
         if (curve.keyframes.empty()) {
@@ -74,6 +100,17 @@ Curves sliceCurves(const Curves& list, double fromT, double toT, double tEpsilon
         }
         auto sorted = vectorOf(curve.keyframes);
         std::stable_sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) { return a.tOr() < b.tOr(); });
+        if (collapsed) {
+            const double val = curveValueAtT(sorted, fromT);
+            const auto tailSource = std::find_if(sorted.begin(), sorted.end(), [&](const auto& key) { return key.tOr() >= toT - tEpsilon; });
+            auto tail = freshKey(1.0, val);
+            if (tailSource != sorted.end() && tailSource->easing) { tail.easing = tailSource->easing; }
+            schema::List<schema::AnimationKeyframe> normalized;
+            normalized = normalized.push_back(freshKey(0.0, val));
+            normalized = normalized.push_back(std::move(tail));
+            curves = curves.push_back(curve.withKeyframes(std::move(normalized)));
+            continue;
+        }
         std::vector<schema::AnimationKeyframe> sliced{freshKey(fromT, curveValueAtT(sorted, fromT))};
         for (const auto& key : sorted) {
             if (key.tOr() > fromT + tEpsilon && key.tOr() < toT - tEpsilon) { sliced.push_back(key); }
@@ -211,7 +248,7 @@ constexpr std::array<ExpressionField, 4> kExpressionFields{&MidiNoteExpression::
 
 MidiExpressionPoint expressionPoint(double tick, double value) {
     MidiExpressionPoint point;
-    point.tick = static_cast<std::int64_t>(tick);
+    point.tick = truncInt64(tick);
     point.value = value;
     return point;
 }
@@ -224,7 +261,7 @@ std::optional<MidiNoteExpression> midiExpressionAfter(const MidiNoteExpression& 
         if (!points || points->empty()) { continue; }
         std::deque<MidiExpressionPoint> kept;
         for (const auto& point : *points) {
-            if (double(point.tick) >= offset) { kept.push_back(point.withTick(static_cast<std::int64_t>(double(point.tick) - offset))); }
+            if (double(point.tick) >= offset) { kept.push_back(point.withTick(truncInt64(double(point.tick) - offset))); }
         }
         if (kept.empty() || kept.front().tick > 0) {
             if (const auto value = midiCurveValue(*points, offset)) { kept.push_front(expressionPoint(0, *value)); }
@@ -255,8 +292,8 @@ std::optional<MidiNoteExpression> expressionOf(const MidiNote& note) {
 MidiControllerPoint controllerPoint(double tick, double at) {
     MidiControllerPoint point;
     point.id = newId();
-    point.tick = static_cast<std::int64_t>(tick);
-    point.value = static_cast<std::int64_t>(std::floor(at + 0.5));
+    point.tick = truncInt64(tick);
+    point.value = rounded(at);
     return point;
 }
 
@@ -268,8 +305,6 @@ bool isStepLane(const MidiControllerLane& lane) {
 // ── Region parameters (midi/RegionParams.cpp) ──
 
 double ticksOf(double ms, double bpm) { return ms * bpm * 960 / 60000; }
-std::int64_t rounded(double value) { return static_cast<std::int64_t>(std::floor(value + 0.5)); }
-int roundedClamp(double value, int lo, int hi) { return static_cast<int>(std::clamp(std::floor(value + 0.5), double(lo), double(hi))); }
 
 std::optional<double> quantizeDivisionTicks(const QString& grid) {
     if (grid == u"1/4") { return 960.0; }
@@ -324,8 +359,9 @@ MidiNote fitExpressionToDuration(MidiNote note) {
     return note;
 }
 
-bool notesOverlap(const MidiNote& a, const MidiNote& b) {
-    return a.startTick < b.startTick + b.durationTick && b.startTick < a.startTick + a.durationTick;
+bool notesOverlap(const MidiNote& a, const MidiNote& b) noexcept {
+    return a.startTick < saturatingAdd(b.startTick, b.durationTick) &&
+           b.startTick < saturatingAdd(a.startTick, a.durationTick);
 }
 
 // applyMidiRegionParamsToExpandedNotes: quantize, then transpose and velocity offset.
@@ -346,19 +382,24 @@ schema::List<MidiNote> applyToNotes(const schema::List<MidiNote>& notes, const C
             const auto raw = out;
             for (std::size_t i = 0; i < out.size(); ++i) {
                 const double rawStart = double(raw[i].startTick);
-                const double k = double(rounded((rawStart - phase) / grid));
+                const double safeRawStart = std::isfinite(rawStart)
+                    ? std::clamp(rawStart, kSafeInt64Min, kSafeInt64Max)
+                    : 0.0;
+                const double k = double(rounded((safeRawStart - phase) / grid));
                 const double target = phase + k * grid;
-                const std::int64_t qStart = std::max<std::int64_t>(0, rounded(rawStart + (target - rawStart) * strength));
-                const auto start = static_cast<std::int64_t>(rawStart);
+                const std::int64_t qStart = std::max<std::int64_t>(0, rounded(safeRawStart + (target - safeRawStart) * strength));
+                const std::int64_t start = truncInt64(safeRawStart);
                 const bool wasShown = start >= from && start < to;
                 const bool isShown = qStart >= from && qStart < to;
                 out[i] = out[i].withStartTick(wasShown && !isShown ? start : qStart);
             }
             // Only overlaps introduced by quantize shorten notes. Stored overlaps keep their sound.
-            std::unordered_map<std::int64_t, std::vector<std::size_t>> groups;
+            std::unordered_map<std::uint64_t, std::vector<std::size_t>> groups;
             for (std::size_t i = 0; i < out.size(); ++i) {
                 if (out[i].muted().value_or(false)) { continue; }
-                groups[(out[i].channel().value_or(0) << 8) | out[i].pitch].push_back(i);
+                const auto ch = static_cast<std::uint32_t>(out[i].channel().value_or(0));
+                const auto pitch = static_cast<std::uint32_t>(out[i].pitch);
+                groups[(static_cast<std::uint64_t>(ch) << 32U) | pitch].push_back(i);
             }
             std::vector<bool> dropped(out.size(), false);
             for (auto& [_, indices] : groups) {
@@ -408,9 +449,14 @@ void setControllers(Clip& clip, schema::List<MidiControllerLane> lanes) {
 
 std::vector<QJsonObject> loopPatternStates(const Clip& clip, double bpm) {
     const double tpm = bpm * 960 / 60000;
-    const auto total = static_cast<std::int64_t>(std::floor(clip.durationMsOr() * tpm + 0.5));
-    const auto period = std::max<std::int64_t>(1, static_cast<std::int64_t>(std::floor(clip.loopLengthMsOr(0.0) * tpm + 0.5)));
-    const auto count = static_cast<std::size_t>((total + period - 1) / period);
+    const std::int64_t total = rounded(clip.durationMsOr() * tpm);
+    const std::int64_t period = std::max<std::int64_t>(1, rounded(clip.loopLengthMsOr(0.0) * tpm));
+    if (total <= 0) { return {}; }
+    const std::int64_t rawCount = (total - 1) / period + 1;
+    if (rawCount > static_cast<std::int64_t>(kMaxUnrollCopies)) {
+        throw OpError("unrollClip pattern loop count exceeds maximum limit");
+    }
+    const auto count = static_cast<std::size_t>(rawCount);
     std::vector<QJsonObject> states(count);
     const auto pattern = nt::midi::typed::normalizePattern(clip.pattern()->get());
     const auto initial = clip.cold().patternRowCycles.value_or(QJsonValue()).toObject();
@@ -436,7 +482,7 @@ std::vector<QJsonObject> loopPatternStates(const Clip& clip, double bpm) {
             }
         }
         if (!dependent) { continue; }
-        auto cycle = static_cast<std::int64_t>(initial.value(id).toObject().value(u"cycleOffset").toDouble());
+        std::int64_t cycle = truncInt64(initial.value(id).toObject().value(u"cycleOffset").toDouble());
         std::optional<int> wander;
         if (initial.value(id).toObject().contains(u"wanderPos")) { wander = initial.value(id).toObject().value(u"wanderPos").toInt(); }
         std::vector<QJsonObject> starts(count);
@@ -465,7 +511,7 @@ std::vector<QJsonObject> loopPatternStates(const Clip& clip, double bpm) {
             }
         }
         if (initial.value(id).toObject().contains(u"lastCycle")) {
-            last = static_cast<std::int64_t>(initial.value(id).toObject().value(u"lastCycle").toDouble());
+            last = truncInt64(initial.value(id).toObject().value(u"lastCycle").toDouble());
         }
         for (std::size_t k = 0; k < count; ++k) {
             const bool needsLast = hasLast && last >= 0 && last != localLast[k];
@@ -592,7 +638,7 @@ void setId(Clip& clip, const QString& id) { clip = clip.withId(id); }
 void setLocked(Clip& clip, bool locked) { clip = clip.withLocked(locked); }
 
 void setPatternPhaseTicks(Clip& clip, double ticks) {
-    const auto value = static_cast<std::int64_t>(ticks);
+    const auto value = truncInt64(ticks);
     if (clip.patternPhaseTicks() != value) { clip.editCold([&](auto& c) { c.patternPhaseTicks = value; }); }
     schema::dropExtrasKey(clip.extras, QStringLiteral("patternPhaseTicks"));
 }
@@ -680,7 +726,7 @@ midiSplitControllers(const schema::List<MidiControllerLane>& lanes, double from,
             if (double(point.tick) < cut) {
                 before.push_back(point);
             } else {
-                after.push_back(point.withId(newId()).withTick(static_cast<std::int64_t>(double(point.tick) - cut)));
+                after.push_back(point.withId(newId()).withTick(truncInt64(double(point.tick) - cut)));
             }
         }
         if (!step && !before.empty() && !after.empty() && double(before.back().tick) < cut - 1) {
@@ -713,6 +759,11 @@ std::pair<Clip, Clip> splitClip(const Clip& source, double atMs, double bpm, con
     const double inPointMs = clip.inPointMsOr(0.0);
     const double outPointMs = clip.outPointMsOr(inPointMs + duration * rate);
     const double cutPointMs = inPointMs + leftDurationMs * rate;
+    if (!std::isfinite(startMs) || !std::isfinite(endMs) || !std::isfinite(duration) ||
+        !std::isfinite(leftDurationMs) || !std::isfinite(rightDurationMs) || !std::isfinite(rate) ||
+        !std::isfinite(inPointMs) || !std::isfinite(outPointMs) || !std::isfinite(cutPointMs)) {
+        throw OpError("splitClip produced non-finite clip timing");
+    }
     const bool hold = isHoldRemap(clip);
 
     std::optional<std::pair<schema::ClipCaption, schema::ClipCaption>> captions;
@@ -787,7 +838,7 @@ std::pair<Clip, Clip> splitClip(const Clip& source, double atMs, double bpm, con
             const double tick = double(stored.startTick);
             if (tick < windowStart || tick >= windowEnd) { continue; }
             if (tick >= cut) {
-                after.push_back(stored.withId(newId()).withStartTick(static_cast<std::int64_t>(tick - cut)));
+                after.push_back(stored.withId(newId()).withStartTick(truncInt64(tick - cut)));
                 continue;
             }
             auto note = stored;
@@ -795,7 +846,7 @@ std::pair<Clip, Clip> splitClip(const Clip& source, double atMs, double bpm, con
             const double length = std::min(durationTick, cut - tick);
             const double end = tick + durationTick;
             if (end > cut && crossing == u"split") {
-                auto tail = note.withId(newId()).withStartTick(0).withDurationTick(static_cast<std::int64_t>(end - cut));
+                auto tail = note.withId(newId()).withStartTick(0).withDurationTick(truncInt64(end - cut));
                 if (hasExpressionKey(note)) {
                     const auto expression = expressionOf(note);
                     setExpression(tail, expression ? midiExpressionAfter(*expression, cut - tick) : std::nullopt);
@@ -806,7 +857,7 @@ std::pair<Clip, Clip> splitClip(const Clip& source, double atMs, double bpm, con
                 const auto expression = expressionOf(note);
                 setExpression(note, expression ? midiExpressionBefore(*expression, length) : std::nullopt);
             }
-            before.push_back(note.withDurationTick(static_cast<std::int64_t>(length)));
+            before.push_back(note.withDurationTick(truncInt64(length)));
         }
         if (hasKey(clip, u"notes")) {
             setNotes(left, listOf(before));
@@ -832,13 +883,24 @@ std::vector<Clip> unrollClip(const Clip& source, double bpm, double gridOffsetMs
     const auto clip = isMidi(source) && !hasKey(source, u"pattern") ? bakeRegionQuantize(source, bpm, gridOffsetMs) : source;
     const double period = clip.loopLengthMsOr(0.0);
     const double total = clip.durationMsOr();
-    if (period <= 0 || period >= total || !std::isfinite(period)) { return {clip}; }
+    const double start = clip.startMsOr();
+    if (!std::isfinite(total) || !std::isfinite(period) || !std::isfinite(bpm) || !std::isfinite(start)) {
+        throw OpError("unrollClip requires finite clip timing");
+    }
+    if (period <= 0 || period >= total) { return {clip}; }
+    const double estimatedCopies = std::ceil((total - SECTION_EPS) / period);
+    if (!std::isfinite(estimatedCopies) || estimatedCopies > static_cast<double>(kMaxUnrollCopies)) {
+        throw OpError("unrollClip copy count exceeds maximum limit");
+    }
     const bool pattern = isMidi(clip) && hasPattern(clip);
     const auto rowStates = pattern ? loopPatternStates(clip, bpm) : std::vector<QJsonObject>{};
-    const double start = clip.startMsOr();
     std::vector<Clip> copies;
-    for (int k = 0; k * period < total - SECTION_EPS; ++k) {
-        const double offset = k * period;
+    copies.reserve(static_cast<std::size_t>(std::max(1.0, estimatedCopies)));
+    for (std::size_t k = 0; static_cast<double>(k) * period < total - SECTION_EPS; ++k) {
+        if (k >= kMaxUnrollCopies) {
+            throw OpError("unrollClip copy count exceeds maximum limit");
+        }
+        const double offset = static_cast<double>(k) * period;
         auto copy = clip;
         removeKey(copy, u"loopLengthMs");
         const double duration = std::min(period, total - offset);
@@ -853,9 +915,8 @@ std::vector<Clip> unrollClip(const Clip& source, double bpm, double gridOffsetMs
             } else {
                 removeKey(copy, u"patternPhaseTicks");
             }
-            const auto index = static_cast<std::size_t>(k);
-            if (index < rowStates.size() && !rowStates[index].isEmpty()) {
-                copy.editCold([&](auto& c) { c.patternRowCycles = QJsonValue(rowStates[index]); });
+            if (k < rowStates.size() && !rowStates[k].isEmpty()) {
+                copy.editCold([&](auto& c) { c.patternRowCycles = QJsonValue(rowStates[k]); });
                 schema::dropExtrasKey(copy.extras, QStringLiteral("patternRowCycles"));
             } else {
                 removeKey(copy, u"patternRowCycles");

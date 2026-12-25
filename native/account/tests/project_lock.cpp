@@ -7,6 +7,8 @@
 #include "test_support.h"
 
 #include <atomic>
+#include <chrono>
+#include <fstream>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -17,6 +19,7 @@
 #endif
 #include <windows.h>
 #else
+#include <csignal>
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
@@ -286,6 +289,111 @@ void secondAppOpensReadOnlyUntilTheFirstEnds(TestContext& t) {
   CHECK(reopened.acquire(original.path(), kProject).outcome == ProjectLockOutcome::Acquired);
 }
 
+void zombieHolderIsReplaced(TestContext& t) {
+#ifndef _WIN32
+  TempDir dir;
+  int pipefd[2] = {-1, -1};
+  CHECK(::pipe(pipefd) == 0);
+  if (pipefd[0] < 0) {
+    return;
+  }
+  const pid_t victim = ::fork();
+  if (victim == 0) {
+    ::close(pipefd[0]);
+    const auto self = currentProcessHolder("zombie-victim", kProject);
+    const auto res = acquireProjectLock(dir.path(), self);
+    const char ok = res.outcome == ProjectLockOutcome::Acquired ? '1' : '0';
+    (void)::write(pipefd[1], &ok, 1);
+    ::close(pipefd[1]);
+    for (;;) {
+      ::pause();
+    }
+  }
+  ::close(pipefd[1]);
+  char ok = '0';
+  const ssize_t got = ::read(pipefd[0], &ok, 1);
+  ::close(pipefd[0]);
+  CHECK(got == 1 && ok == '1');
+
+  // SIGKILL without waitpid so the child remains an unreaped zombie.
+  ::kill(victim, SIGKILL);
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+
+  CHECK(!processStartTime(static_cast<int64_t>(victim)).has_value());
+  const auto self = currentProcessHolder("timeline", kProject);
+  const auto acquired = acquireProjectLock(dir.path(), self);
+  CHECK(acquired.outcome == ProjectLockOutcome::Acquired);
+  CHECK(onDisk(dir) == std::optional<ProjectLockHolder>(self));
+
+  int status = 0;
+  ::waitpid(victim, &status, 0);
+#else
+  (void)t;
+#endif
+}
+
+void crossUserPidWithWrongStartTimeIsReplaced(TestContext& t) {
+#ifndef _WIN32
+  TempDir dir;
+  const auto self = currentProcessHolder("timeline", kProject);
+  placeLock(dir, ProjectLockHolder{"other", 1, self.host, "wrong-start-time", kProject});
+  const auto acquired = acquireProjectLock(dir.path(), self);
+  CHECK(acquired.outcome == ProjectLockOutcome::Acquired);
+  CHECK(onDisk(dir) == std::optional<ProjectLockHolder>(self));
+#else
+  (void)t;
+#endif
+}
+
+void oversizedCorruptLockFileIsReplacedQuickly(TestContext& t) {
+  TempDir dir;
+  const auto lockPath = projectLockPath(dir.path());
+  std::filesystem::create_directories(lockPath.parent_path());
+  {
+    std::ofstream out(lockPath, std::ios::binary | std::ios::trunc);
+    const std::string chunk(size_t{64} * 1024, 'X');
+    for (int i = 0; i < 32; ++i) {
+      out.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
+    }
+  }
+  const auto self = currentProcessHolder("timeline", kProject);
+  const auto start = std::chrono::steady_clock::now();
+  const auto res = acquireProjectLock(dir.path(), self);
+  const auto elapsed = std::chrono::steady_clock::now() - start;
+  CHECK(res.outcome == ProjectLockOutcome::Acquired);
+  CHECK(elapsed < std::chrono::seconds(1));
+  CHECK(onDisk(dir) == std::optional<ProjectLockHolder>(self));
+}
+
+void projectLocksDoesNotSerializeUnrelatedFolders(TestContext& t) {
+  TempDir dirA;
+  TempDir dirB;
+  // Hold dirA's guard lock so ProjectLocks::acquire(dirA) waits on disk.
+  auto guardA = AccountLock::acquire(dirA.path() / ".nodetool" / "open.lock.guard", std::chrono::seconds(2));
+  CHECK(guardA.has_value());
+  ProjectLocks locks("timeline");
+  std::atomic<bool> aStarted{false};
+  ProjectLockResult resA;
+  std::thread threadA([&] {
+    aStarted.store(true);
+    resA = locks.acquire(dirA.path(), kProject);
+  });
+  while (!aStarted.load()) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(30));
+
+  const auto startB = std::chrono::steady_clock::now();
+  const auto resB = locks.acquire(dirB.path(), kProject);
+  const auto elapsedB = std::chrono::steady_clock::now() - startB;
+  CHECK(resB.outcome == ProjectLockOutcome::Acquired);
+  CHECK(elapsedB < std::chrono::seconds(1));
+
+  guardA.reset();
+  threadA.join();
+  CHECK(resA.outcome == ProjectLockOutcome::Acquired);
+}
+
 } // namespace
 
 int main() {
@@ -304,5 +412,9 @@ int main() {
       {"processCountsWindowsPerProject", processCountsWindowsPerProject},
       {"processReleasesItsLocksWhenItEnds", processReleasesItsLocksWhenItEnds},
       {"secondAppOpensReadOnlyUntilTheFirstEnds", secondAppOpensReadOnlyUntilTheFirstEnds},
+      {"zombieHolderIsReplaced", zombieHolderIsReplaced},
+      {"crossUserPidWithWrongStartTimeIsReplaced", crossUserPidWithWrongStartTimeIsReplaced},
+      {"oversizedCorruptLockFileIsReplacedQuickly", oversizedCorruptLockFileIsReplacedQuickly},
+      {"projectLocksDoesNotSerializeUnrelatedFolders", projectLocksDoesNotSerializeUnrelatedFolders},
   });
 }

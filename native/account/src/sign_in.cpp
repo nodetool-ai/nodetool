@@ -2,7 +2,9 @@
 
 #include "nodetool/account/crypto.h"
 
+#include <algorithm>
 #include <array>
+#include <cerrno>
 #include <cstring>
 
 #ifdef _WIN32
@@ -57,21 +59,34 @@ void sendAll(SocketHandle s, std::string_view data) {
   while (done < data.size()) {
 #ifdef _WIN32
     const int n = ::send(s, data.data() + done, static_cast<int>(data.size() - done), 0);
-#else
-    const ssize_t n = ::send(s, data.data() + done, data.size() - done, MSG_NOSIGNAL);
-#endif
     if (n <= 0) {
       return;
     }
+#else
+    const ssize_t n = ::send(s, data.data() + done, data.size() - done, MSG_NOSIGNAL);
+    if (n < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
+      return;
+    }
+    if (n == 0) {
+      return;
+    }
+#endif
     done += static_cast<size_t>(n);
   }
 }
 
-// The request target of the first request line, or empty.
-std::string readRequestTarget(SocketHandle client) {
+// The request target of the first request line, or empty. Polls `wakeRead`
+// alongside `client` so cancel() aborts a slowloris connection immediately.
+std::string readRequestTarget(SocketHandle client, SocketHandle wakeRead,
+                              std::chrono::steady_clock::time_point overallDeadline, bool& cancelled) {
+  cancelled = false;
   std::string buffer;
   std::array<char, 2048> chunk{};
-  const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(kRequestTimeoutMs);
+  const auto deadline =
+      std::min(overallDeadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(kRequestTimeoutMs));
   while (buffer.find("\r\n") == std::string::npos && buffer.size() < kMaxRequestBytes) {
     const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
                           deadline - std::chrono::steady_clock::now())
@@ -79,20 +94,49 @@ std::string readRequestTarget(SocketHandle client) {
     if (left <= 0) {
       return {};
     }
-    PollFd fd{};
-    fd.fd = client;
-    fd.events = POLLIN;
-    if (pollOne(&fd, 1, static_cast<int>(left)) <= 0) {
+    std::array<PollFd, 2> fds{};
+    fds[0].fd = client;
+    fds[0].events = POLLIN;
+    fds[1].fd = wakeRead;
+    fds[1].events = POLLIN;
+    const int ready = pollOne(fds.data(), fds.size(), static_cast<int>(left));
+    if (ready < 0) {
+#ifndef _WIN32
+      if (errno == EINTR) {
+        continue;
+      }
+#endif
       return {};
+    }
+    if (ready == 0) {
+      return {};
+    }
+    if (fds[1].revents != 0) {
+      cancelled = true;
+      return {};
+    }
+    const unsigned int readyMask = static_cast<unsigned int>(POLLIN) | static_cast<unsigned int>(POLLHUP) |
+                                   static_cast<unsigned int>(POLLERR);
+    if ((static_cast<unsigned int>(fds[0].revents) & readyMask) == 0U) {
+      continue;
     }
 #ifdef _WIN32
     const int n = ::recv(client, chunk.data(), static_cast<int>(chunk.size()), 0);
-#else
-    const ssize_t n = ::recv(client, chunk.data(), chunk.size(), 0);
-#endif
     if (n <= 0) {
       return {};
     }
+#else
+    const ssize_t n = ::recv(client, chunk.data(), chunk.size(), 0);
+    if (n < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
+      return {};
+    }
+    if (n == 0) {
+      return {};
+    }
+#endif
     buffer.append(chunk.data(), static_cast<size_t>(n));
   }
   const auto lineEnd = buffer.find("\r\n");
@@ -310,8 +354,16 @@ std::string LoopbackListener::redirectUri() const {
 }
 
 void LoopbackListener::cancel() {
+  if (wakeWrite_ == -1) {
+    return;
+  }
   const char byte = 1;
+#ifdef _WIN32
   ::send(asSocket(wakeWrite_), &byte, 1, 0);
+#else
+  while (::send(asSocket(wakeWrite_), &byte, 1, MSG_NOSIGNAL) < 0 && errno == EINTR) {
+  }
+#endif
 }
 
 std::optional<CallbackResult> LoopbackListener::waitForCallback(std::string_view expectedState,
@@ -331,6 +383,11 @@ std::optional<CallbackResult> LoopbackListener::waitForCallback(std::string_view
     fds[1].events = POLLIN;
     const int ready = pollOne(fds.data(), fds.size(), static_cast<int>(left));
     if (ready < 0) {
+#ifndef _WIN32
+      if (errno == EINTR) {
+        continue;
+      }
+#endif
       return std::nullopt;
     }
     if (fds[1].revents != 0) {
@@ -343,7 +400,12 @@ std::optional<CallbackResult> LoopbackListener::waitForCallback(std::string_view
     if (client == kNoSocket) {
       continue;
     }
-    const std::string target = readRequestTarget(client);
+    bool cancelled = false;
+    const std::string target = readRequestTarget(client, asSocket(wakeRead_), deadline, cancelled);
+    if (cancelled) {
+      NT_CLOSE(client);
+      return std::nullopt;
+    }
     const CallbackResult result = parseCallback(target, expectedState);
     if (result.kind == CallbackResult::Kind::NotCallback) {
       sendAll(client, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
@@ -378,6 +440,9 @@ std::optional<std::string> SignInFlow::begin(std::string_view app, std::string_v
   {
     const std::lock_guard lock(listenerMutex_);
     listener_ = std::move(listener);
+    if (stop_.stop_requested()) {
+      listener_->cancel();
+    }
   }
   pkce_ = makePkce();
   state_ = randomToken();
@@ -386,6 +451,7 @@ std::optional<std::string> SignInFlow::begin(std::string_view app, std::string_v
 }
 
 void SignInFlow::cancel() {
+  (void)stop_.request_stop();
   const std::lock_guard lock(listenerMutex_);
   if (listener_) {
     listener_->cancel();
@@ -410,7 +476,7 @@ SignInResult SignInFlow::finish(std::chrono::milliseconds timeout) {
     const std::lock_guard lock(listenerMutex_);
     listener_.reset();
   }
-  if (!callback) {
+  if (!callback || stop_.stop_requested()) {
     out.status = SignInStatus::TimedOut;
     return out;
   }
@@ -419,13 +485,22 @@ SignInResult SignInFlow::finish(std::chrono::milliseconds timeout) {
     out.message = callback->errorDescription.empty() ? callback->error : callback->errorDescription;
     return out;
   }
-  const TokenResult result = endpoint_.exchangeCode({callback->code, pkce_.verifier, redirectUri, options_.serverOrigin});
+  const TokenResult result = endpoint_.exchangeCodeUntilStopped(
+      {callback->code, pkce_.verifier, redirectUri, options_.serverOrigin}, stop_.get_token());
+  if (stop_.stop_requested() && result.status != TokenStatus::Ok) {
+    out.status = SignInStatus::TimedOut;
+    return out;
+  }
   if (result.status != TokenStatus::Ok || result.tokens.userId.empty() ||
       result.tokens.revocationHandle.empty()) {
     out.message = result.message;
     return out;
   }
-  if (!recordSignIn(store_, options_, result.tokens)) {
+  if (!recordSignIn(store_, options_, result.tokens, stop_.get_token())) {
+    if (stop_.stop_requested()) {
+      out.status = SignInStatus::TimedOut;
+      return out;
+    }
     // Nothing here holds the session, so nothing could end it later. End it
     // on the server now. An offline end leaves it to expire.
     endpoint_.endSession(result.tokens.revocationHandle);

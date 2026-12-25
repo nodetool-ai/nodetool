@@ -26,6 +26,8 @@ struct TriggerRpcOutcome {
     nlohmann::json result = nlohmann::json::object();
 };
 
+// Thread-safe: public methods synchronize with the supervisor thread via
+// Impl::mutex and the wake pipe/event; status accessors use atomics.
 class SchedulerSupervisor {
 public:
     struct Options {

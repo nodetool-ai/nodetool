@@ -31,7 +31,11 @@
 #include <thread>
 
 #if !defined(_WIN32)
+#include <cerrno>
+#include <fcntl.h>
 #include <pthread.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #else
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -306,7 +310,12 @@ private:
 
 }  // namespace
 
-// native-rules #9: used by caller threads and the worker, no affinity comment
+// Thread affinity: thread-safe. `mutex` guards queues, active pointers,
+// lifecycle flags, and load state; `retiredThreadsMutex` guards
+// `retiredThreads`; atomics guard fast-path pending flags and counters.
+// `bundle`, `context`, `spare`, `interrupted`, `processingMessage`,
+// `executionState`, `callsSinceCollect`, `collectedEngine`, and
+// `collectedHeapBytes` are owned and accessed on the worker thread only.
 struct GraphRunner::Impl final : detail::LiveRunnerHost {
   Impl(std::string path, HostOptions hostOptions)
       : bundlePath(std::move(path)),
@@ -358,10 +367,28 @@ struct GraphRunner::Impl final : detail::LiveRunnerHost {
     job->graph = std::move(graphJson);
     job->slotWriteHandler = std::move(slotWriteHandler);
     job->handler = std::move(onMessage);
+    std::shared_ptr<Job> rejected;
     {
       std::lock_guard lock(mutex);
-      if (stopping) job->cancelRequested = true;
-      queue.push_back(std::move(job));
+      if (stopping) {
+        rejected = std::move(job);
+      } else {
+        queue.push_back(std::move(job));
+      }
+    }
+    if (rejected) {
+      rejected->cancelRequested = true;
+      rejected->finished = true;
+      if (rejected->handler) {
+        try {
+          rejected->handler(dumpWire(jobUpdate(*rejected, "cancelled", ""), Json::error_handler_t::replace), true);
+        } catch (const std::exception& e) {
+          logLine("WARN", kLog, std::string("stopped batch submit handler threw: ") + e.what());
+        } catch (...) {
+          logLine("WARN", kLog, "stopped batch submit handler threw an unknown exception");
+        }
+      }
+      return;
     }
     changed.notify_all();
   }
@@ -439,9 +466,10 @@ struct GraphRunner::Impl final : detail::LiveRunnerHost {
   std::mutex retiredThreadsMutex;
   std::vector<RetiredThread> retiredThreads;
   bool stopping = false;
-  // Set only by gr::detail::stopForFastExit() for one-shot non-sanitizer CLI
-  // teardown: skips walking the QuickJS heap before std::_Exit() while still
-  // draining queued callbacks and running host resource cleanup hooks.
+  // Set ONLY by gr::detail::stopAndProcessExit() (which is [[noreturn]] and
+  // calls std::_Exit() immediately after joining the worker): skips walking
+  // the QuickJS heap while still draining all queued callbacks and running
+  // host resource cleanup hooks on the worker.
   bool fastExitRequested = false;
   bool loadFinished = false;
   bool isReady = false;
@@ -530,12 +558,59 @@ void GraphRunner::Impl::load(bool asSpare) {
   double firstNodeMs = 0;
   try {
     if (bundle.empty()) {
-      std::ifstream in(utf8Path(bundlePath), std::ios::binary | std::ios::ate);
+#ifndef _WIN32
+      // Open non-blocking and verify S_ISREG on the same descriptor so a FIFO
+      // swapped in after startup checks cannot block the worker thread forever
+      // and defeat POSIX SIGTERM handling (ASTRA-R2-GR-18).
+      const int fd = ::open(bundlePath.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+      if (fd < 0) throw std::runtime_error("cannot read guest bundle " + bundlePath);
+      // RAII owner for the bundle file descriptor. Thread affinity: worker only.
+      struct BundleFdGuard {
+        int fd = -1;
+        explicit BundleFdGuard(int descriptor) noexcept : fd(descriptor) {}
+        BundleFdGuard(const BundleFdGuard&) = delete;
+        BundleFdGuard& operator=(const BundleFdGuard&) = delete;
+        BundleFdGuard(BundleFdGuard&&) = delete;
+        BundleFdGuard& operator=(BundleFdGuard&&) = delete;
+        ~BundleFdGuard() noexcept {
+          if (fd >= 0) (void)::close(fd);
+        }
+      } fdGuard(fd);
+      struct stat st {};
+      if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+        throw std::runtime_error("guest bundle must be a regular file: " + bundlePath);
+      }
+      if (st.st_size < 0) {
+        throw std::runtime_error("cannot read guest bundle " + bundlePath);
+      }
+      const auto size = static_cast<size_t>(st.st_size);
+      bundle.resize(size);
+      size_t off = 0;
+      while (off < size) {
+        const ssize_t n = ::read(fd, bundle.data() + off, size - off);
+        if (n < 0) {
+          if (errno == EINTR) continue;
+          throw std::runtime_error("cannot read guest bundle " + bundlePath);
+        }
+        if (n == 0) {
+          bundle.resize(off);
+          break;
+        }
+        off += static_cast<size_t>(n);
+      }
+#else
+      std::error_code ec;
+      const auto fsPath = utf8Path(bundlePath);
+      if (!std::filesystem::is_regular_file(fsPath, ec) || ec) {
+        throw std::runtime_error("guest bundle must be a regular file: " + bundlePath);
+      }
+      std::ifstream in(fsPath, std::ios::binary | std::ios::ate);
       if (!in) throw std::runtime_error("cannot read guest bundle " + bundlePath);
       bundle.resize(static_cast<size_t>(in.tellg()));
       in.seekg(0);
       in.read(reinterpret_cast<char*>(bundle.data()), static_cast<std::streamsize>(bundle.size()));
       if (!in) throw std::runtime_error("cannot read guest bundle " + bundlePath);
+#endif
     }
     readMs = msSince(start);
     if (!executionState && (options.durableInboxes || !options.cacheNodeTypes.empty())) {
@@ -1283,8 +1358,8 @@ GraphRunner::~GraphRunner() {
   {
     std::lock_guard lock(impl_->mutex);
     impl_->stopping = true;
-    impl_->priorityWork.clear();
-    impl_->priorityWorkPending.store(false, std::memory_order_release);
+    // Leave already-accepted priorityWork in the queue so the worker drains
+    // each task with (nullptr, nullptr) before exiting (ASTRA-R2-GR-20).
     for (auto& job : impl_->queue) job->cancelRequested = true;
     if (impl_->active) impl_->active->cancelRequested = true;
     for (auto& call : impl_->serviceQueue) call->cancelRequested = true;
@@ -1481,45 +1556,80 @@ uint64_t GraphRunner::callAsync(std::string service, std::string requestJson,
   std::unique_ptr<ServiceCall> rejected;
   {
     std::lock_guard lock(impl_->mutex);
-    id = impl_->nextCallId++;
-    call->id = id;
     if (impl_->stopping) {
       rejected = std::move(call);
     } else {
+      id = impl_->nextCallId++;
+      call->id = id;
       impl_->serviceQueue.push_back(std::move(call));
     }
   }
   if (rejected) {
     deliverServiceCall(*rejected, {ServiceCallResult::Status::Stopped, {}, "runner_stopped",
                                    "The graph runner was stopped"});
-    return id;
+    return 0;
   }
   impl_->changed.notify_all();
   return id;
 }
 
 namespace detail {
-void stopForFastExit(GraphRunner& runner) {
-  auto& impl = *runner.impl_;
-  {
-    std::lock_guard lock(impl.mutex);
-    if (impl.workThreadId == std::this_thread::get_id()) return;
-    impl.stopping = true;
-    impl.fastExitRequested = true;
-    impl.priorityWork.clear();
-    impl.priorityWorkPending.store(false, std::memory_order_release);
-    for (auto& job : impl.queue) job->cancelRequested = true;
-    if (impl.active) impl.active->cancelRequested = true;
-    for (auto& call : impl.serviceQueue) call->cancelRequested = true;
-    if (impl.activeCall) impl.activeCall->cancelRequested = true;
+// Internal accessor for CLI and test lifecycle helpers without exposing
+// fast-exit declarations in include/nodetool/graph_runner.h.
+// Thread affinity: caller thread only; synchronizes via GraphRunner::Impl::mutex.
+struct GraphRunnerAccess {
+  static void stopWorker(GraphRunner& runner, bool skipHeapForProcessExit) {
+    auto& impl = *runner.impl_;
+    {
+      std::lock_guard lock(impl.mutex);
+      if (impl.workThreadId == std::this_thread::get_id()) return;
+      impl.stopping = true;
+      if (skipHeapForProcessExit) impl.fastExitRequested = true;
+      // Do NOT clear priorityWork: the worker drains every accepted task with
+      // (nullptr, nullptr) so LiveSession compilation failure paths run cleanly.
+      for (auto& job : impl.queue) job->cancelRequested = true;
+      if (impl.active) impl.active->cancelRequested = true;
+      for (auto& call : impl.serviceQueue) call->cancelRequested = true;
+      if (impl.activeCall) impl.activeCall->cancelRequested = true;
+    }
+    impl.cancelState.interruptNow();
+    {
+      std::lock_guard lock(impl.mutex);
+      if (impl.workerLoop) impl.workerLoop->wake();
+    }
+    impl.changed.notify_all();
+    if (impl.worker.joinable()) impl.worker.join();
   }
-  impl.cancelState.interruptNow();
-  {
-    std::lock_guard lock(impl.mutex);
-    if (impl.workerLoop) impl.workerLoop->wake();
+
+  static bool schedulePriorityTask(GraphRunner& runner,
+                                   std::function<void(js::Engine*, Guest*)> fn) {
+    return runner.impl_->scheduleWorkerTask(std::move(fn));
   }
-  impl.changed.notify_all();
-  if (impl.worker.joinable()) impl.worker.join();
+};
+
+void stopAndDrain(GraphRunner& runner) {
+  GraphRunnerAccess::stopWorker(runner, /*skipHeapForProcessExit=*/false);
+}
+
+[[noreturn]] void stopAndProcessExit(GraphRunner& runner,
+                                     std::function<void()> beforeExit,
+                                     int exitCode) {
+  GraphRunnerAccess::stopWorker(runner, /*skipHeapForProcessExit=*/true);
+  if (beforeExit) {
+    try {
+      beforeExit();
+    } catch (const std::exception& e) {
+      logLine("ERROR", kLog, std::string("beforeExit callback threw: ") + e.what());
+    } catch (...) {
+      logLine("ERROR", kLog, "beforeExit callback threw an unknown exception");
+    }
+  }
+  std::_Exit(exitCode);
+}
+
+bool schedulePriorityTaskForTest(GraphRunner& runner,
+                                 std::function<void(js::Engine*, Guest*)> fn) {
+  return GraphRunnerAccess::schedulePriorityTask(runner, std::move(fn));
 }
 }  // namespace detail
 

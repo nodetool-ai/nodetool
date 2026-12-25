@@ -20,6 +20,103 @@ bool isShortId(std::string_view id) noexcept {
     });
 }
 
+// Exclusive upper bound for SQLite B-tree index prefix lookup on validated lowercase hex IDs.
+// Since every byte in `prefix` is in '0'..'9' or 'a'..'f' (<= 0x66), incrementing the last
+// character produces a strictly greater ASCII string without wrap-around.
+std::string nextHexPrefix(std::string_view prefix) {
+    std::string out(prefix);
+    if (!out.empty()) out.back() = static_cast<char>(out.back() + 1);
+    return out;
+}
+
+std::string colStr(const Json& arr, std::size_t idx) {
+    if (!arr.is_array() || idx >= arr.size() || !arr[idx].is_string()) return {};
+    return arr[idx].get<std::string>();
+}
+
+std::optional<std::string> colOptStr(const Json& arr, std::size_t idx) {
+    if (!arr.is_array() || idx >= arr.size() || arr[idx].is_null()) return std::nullopt;
+    if (arr[idx].is_string()) return arr[idx].get<std::string>();
+    return arr[idx].dump();
+}
+
+std::int64_t colInt(const Json& arr, std::size_t idx, std::int64_t fallback = 0) {
+    if (!arr.is_array() || idx >= arr.size() || arr[idx].is_null()) return fallback;
+    if (arr[idx].is_number_integer()) return arr[idx].get<std::int64_t>();
+    if (arr[idx].is_boolean()) return arr[idx].get<bool>() ? 1 : 0;
+    return fallback;
+}
+
+std::optional<std::int64_t> colOptInt(const Json& arr, std::size_t idx) {
+    if (!arr.is_array() || idx >= arr.size() || arr[idx].is_null()) return std::nullopt;
+    if (arr[idx].is_number_integer()) return arr[idx].get<std::int64_t>();
+    return std::nullopt;
+}
+
+Json colParseObj(const Json& arr, std::size_t idx) {
+    if (!arr.is_array() || idx >= arr.size() || arr[idx].is_null()) return Json::object();
+    if (arr[idx].is_object()) return arr[idx];
+    if (arr[idx].is_string() && !arr[idx].get_ref<const std::string&>().empty()) {
+        Json parsed = Json::parse(arr[idx].get_ref<const std::string&>(), nullptr, false);
+        if (parsed.is_object()) return parsed;
+    }
+    return Json::object();
+}
+
+Json colParseAny(const Json& arr, std::size_t idx) {
+    if (!arr.is_array() || idx >= arr.size() || arr[idx].is_null()) return Json::object();
+    if (arr[idx].is_string()) {
+        const auto& raw = arr[idx].get_ref<const std::string&>();
+        if (raw.empty()) return Json::object();
+        Json parsed = Json::parse(raw, nullptr, false);
+        return parsed.is_discarded() ? Json::object() : parsed;
+    }
+    return arr[idx];
+}
+
+constexpr const char* kSelectRegistrationCols =
+    "id, user_id, workflow_id, node_id, kind, config_json, enabled, cursor, last_fired_at, "
+    "last_error, disabled_reason, consecutive_failures, run_count, expires_at, max_runs, "
+    "supervise, created_at, updated_at";
+
+TriggerRegistrationRow sqlRowToRegistration(const Json& arr) {
+    TriggerRegistrationRow out;
+    out.id = colStr(arr, 0);
+    out.userId = colStr(arr, 1);
+    out.workflowId = colStr(arr, 2);
+    out.nodeId = colStr(arr, 3);
+    out.kind = colStr(arr, 4);
+    out.configJson = colParseObj(arr, 5);
+    out.enabled = colInt(arr, 6) != 0;
+    out.cursor = colOptStr(arr, 7);
+    out.lastFiredAt = colOptStr(arr, 8);
+    out.lastError = colOptStr(arr, 9);
+    out.disabledReason = colOptStr(arr, 10);
+    out.consecutiveFailures = colInt(arr, 11);
+    out.runCount = colInt(arr, 12);
+    out.expiresAt = colOptStr(arr, 13);
+    out.maxRuns = colOptInt(arr, 14);
+    out.supervise = colInt(arr, 15) != 0;
+    out.createdAt = colStr(arr, 16);
+    out.updatedAt = colStr(arr, 17);
+    return out;
+}
+
+TriggerInputRow sqlRowToInput(const Json& arr) {
+    TriggerInputRow out;
+    out.id = colStr(arr, 0);
+    out.inputId = colStr(arr, 1);
+    out.runId = colStr(arr, 2);
+    out.nodeId = colStr(arr, 3);
+    out.payload = colParseAny(arr, 4);
+    out.processed = colInt(arr, 5) != 0;
+    out.processedAt = colOptStr(arr, 6);
+    out.cursor = colOptStr(arr, 7);
+    out.createdAt = colStr(arr, 8);
+    out.updatedAt = colStr(arr, 9);
+    return out;
+}
+
 Bytes bytesOf(std::string_view text) {
     std::vector<std::byte> out(text.size());
     std::transform(text.begin(), text.end(), out.begin(), [](char c) { return static_cast<std::byte>(c); });
@@ -267,11 +364,12 @@ Json triggerRunParams(const TriggerRegistrationRow& reg, std::int64_t nowMs) {
     };
 }
 
-Json toEditorRegistrationJson(const TriggerRegistrationRow& reg, std::int64_t /*nowMs*/) {
+Json toEditorRegistrationJson(const TriggerRegistrationRow& reg, std::int64_t /*nowMs*/,
+                              triggers::TimeZoneCache* tzCache) {
     const auto timingInput = reg.toTimingInput();
     const auto cron = triggers::scheduleCronSettings(timingInput);
     const auto interval = triggers::scheduleIntervalSeconds(timingInput);
-    const auto nextFire = triggers::nextFireAtIso(timingInput);
+    const auto nextFire = triggers::nextFireAtIso(timingInput, tzCache);
     const bool isWebhook = reg.kind == "webhook";
     Json webhookToken = nullptr;
     Json webhookSecret = nullptr;
@@ -318,15 +416,23 @@ Json toRunningRegistrationJson(const TriggerRegistrationRow& reg) {
     };
 }
 
-std::optional<Json> SchedulerStore::sqlQueryRows(const std::string& sql, const Json& params) {
+Result<Json> SchedulerStore::sqlQueryRowsResult(const std::string& sql, const Json& params) {
     Json req{{"sql", sql}, {"params", params.is_array() ? params : Json::array()}};
     auto reply = m_client.call("sql.query", std::move(req)).wait();
-    if (!reply) return std::nullopt;
+    if (!reply) return reply.error();
     const std::string body = payloadText(reply.value());
     if (body.empty()) return Json::array();
     Json parsed = Json::parse(body, nullptr, false);
-    if (parsed.is_discarded() || !parsed.is_array()) return std::nullopt;
+    if (parsed.is_discarded() || !parsed.is_array()) {
+        return Error{Errc::Internal, "malformed sql.query response", {}};
+    }
     return parsed;
+}
+
+std::optional<Json> SchedulerStore::sqlQueryRows(const std::string& sql, const Json& params) {
+    auto res = sqlQueryRowsResult(sql, params);
+    if (!res) return std::nullopt;
+    return std::move(res).value();
 }
 
 Json SchedulerStore::rowsGet(const std::string& kind, const std::string& id, const Json& columns) {
@@ -372,7 +478,19 @@ std::vector<Json> SchedulerStore::rowsListAll(const std::string& kind, const Jso
 }
 
 Result<Reply> SchedulerStore::rowsWrite(const Json& body) {
-    return m_client.call("rows.write", Json::object(), bytesOf(body.dump())).wait();
+    // SCH-LOCK-10: always attach a mutationId in both params and body so in-flight writes
+    // replay idempotently across daemon reconnects/upgrades instead of failing outcome_unknown.
+    Json payload = body;
+    std::string mutationId;
+    if (payload.is_object() && payload.contains("mutationId") && payload["mutationId"].is_string() &&
+        !payload["mutationId"].get_ref<const std::string&>().empty()) {
+        mutationId = payload["mutationId"].get<std::string>();
+    } else {
+        mutationId = transport::randomHex32();
+        if (payload.is_object()) payload["mutationId"] = mutationId;
+    }
+    Json params{{"mutationId", mutationId}};
+    return m_client.call("rows.write", std::move(params), bytesOf(payload.dump())).wait();
 }
 
 TriggerRegistrationRow SchedulerStore::requireOwnedRegistration(const std::string& userId, const std::string& id) {
@@ -380,6 +498,24 @@ TriggerRegistrationRow SchedulerStore::requireOwnedRegistration(const std::strin
         const Json row = rowsGet("trigger_registration", id);
         if (row.is_object() && strField(row, "user_id") == userId) {
             return jsonToRegistration(row);
+        }
+        throw Refusal(WireError::make(ErrorCode::NotFound, "Trigger registration not found"));
+    }
+
+    // SCH-PERF-5: indexed prefix range lookup via SQL instead of full-table scan.
+    if (const auto rows = sqlQueryRows(
+            "SELECT id FROM trigger_registrations WHERE user_id = ? AND id >= ? AND id < ? LIMIT 2",
+            Json::array({userId, id, nextHexPrefix(id)}))) {
+        std::vector<std::string> matches;
+        for (const auto& row : *rows) {
+            const std::string matchedId = colStr(row, 0);
+            if (matchedId.starts_with(id)) matches.push_back(matchedId);
+        }
+        if (matches.empty()) throw Refusal(WireError::make(ErrorCode::NotFound, "Trigger registration not found"));
+        if (matches.size() > 1) throw Refusal(WireError::make(ErrorCode::Validation, "Ambiguous trigger registration id prefix"));
+        const Json fullRow = rowsGet("trigger_registration", matches.front());
+        if (fullRow.is_object() && strField(fullRow, "user_id") == userId) {
+            return jsonToRegistration(fullRow);
         }
         throw Refusal(WireError::make(ErrorCode::NotFound, "Trigger registration not found"));
     }
@@ -399,14 +535,20 @@ TriggerRegistrationRow SchedulerStore::requireOwnedRegistration(const std::strin
 bool SchedulerStore::appendRunEvent(const std::string& runId, const std::string& eventType, const Json& payload,
                                     const std::optional<std::string>& nodeId, const std::string& nowIso) {
     for (int attempt = 0; attempt < 3; ++attempt) {
-        const auto existing = rowsListAll(
-            "run_event",
-            Json::array({{{"column", "run_id"}, {"op", "="}, {"value", runId}}}),
-            Json::array(),
-            Json::array({"id", "seq"}));
         std::int64_t maxSeq = 0;
-        for (const auto& row : existing) {
-            maxSeq = std::max(maxSeq, intField(row, "seq"));
+        // SCH-PERF-5: query MAX(seq) in SQL instead of downloading every run_event row.
+        if (const auto rows = sqlQueryRows("SELECT COALESCE(MAX(seq), 0) FROM run_events WHERE run_id = ?",
+                                           Json::array({runId}))) {
+            if (!rows->empty()) maxSeq = colInt((*rows)[0], 0);
+        } else {
+            const auto existing = rowsListAll(
+                "run_event",
+                Json::array({{{"column", "run_id"}, {"op", "="}, {"value", runId}}}),
+                Json::array(),
+                Json::array({"id", "seq"}));
+            for (const auto& row : existing) {
+                maxSeq = std::max(maxSeq, intField(row, "seq"));
+            }
         }
         const std::string stamp = nowIso.empty() ? triggers::isoFromMs(nowEpochMs()) : nowIso;
         Json values{
@@ -429,16 +571,30 @@ bool SchedulerStore::appendRunEvent(const std::string& runId, const std::string&
 Json SchedulerStore::listByWorkflow(const std::string& userId, const std::string& workflowId, std::int64_t nowMs) {
     std::string resolvedWorkflowId = workflowId;
     if (isShortId(workflowId)) {
-        const auto wfs = rowsListAll("workflow", Json::array(), Json::array(), Json::array({"id"}));
-        std::vector<std::string> matches;
-        for (const auto& wf : wfs) {
-            const std::string wid = strField(wf, "id");
-            if (wid.starts_with(workflowId)) matches.push_back(wid);
+        if (const auto rows = sqlQueryRows(
+                "SELECT id FROM nodetool_workflows WHERE user_id = ? AND id >= ? AND id < ? LIMIT 2",
+                Json::array({userId, workflowId, nextHexPrefix(workflowId)}))) {
+            std::vector<std::string> matches;
+            for (const auto& row : *rows) {
+                const std::string wid = colStr(row, 0);
+                if (wid.starts_with(workflowId)) matches.push_back(wid);
+            }
+            if (matches.size() > 1) {
+                throw Refusal(WireError::make(ErrorCode::Validation, "Ambiguous workflow id prefix"));
+            }
+            if (matches.size() == 1) resolvedWorkflowId = matches.front();
+        } else {
+            const auto wfs = rowsListAll("workflow", Json::array(), Json::array(), Json::array({"id"}));
+            std::vector<std::string> matches;
+            for (const auto& wf : wfs) {
+                const std::string wid = strField(wf, "id");
+                if (wid.starts_with(workflowId)) matches.push_back(wid);
+            }
+            if (matches.size() > 1) {
+                throw Refusal(WireError::make(ErrorCode::Validation, "Ambiguous workflow id prefix"));
+            }
+            if (matches.size() == 1) resolvedWorkflowId = matches.front();
         }
-        if (matches.size() > 1) {
-            throw Refusal(WireError::make(ErrorCode::Validation, "Ambiguous workflow id prefix"));
-        }
-        if (matches.size() == 1) resolvedWorkflowId = matches.front();
     }
 
     const auto rows = rowsListAll(
@@ -449,16 +605,29 @@ Json SchedulerStore::listByWorkflow(const std::string& userId, const std::string
     for (const auto& row : rows) {
         const TriggerRegistrationRow reg = jsonToRegistration(row);
         if (reg.userId == userId) {
-            arr.push_back(toEditorRegistrationJson(reg, nowMs));
+            arr.push_back(toEditorRegistrationJson(reg, nowMs, m_tzCache));
         }
     }
     return Json{{"triggers", std::move(arr)}};
 }
 
 Json SchedulerStore::listRunning(const std::string& userId) {
+    // SCH-PERF-5: filter server-side via SQL instead of scanning all trigger_registrations rows.
+    if (const auto rows = sqlQueryRows(
+            std::string("SELECT ") + kSelectRegistrationCols +
+                " FROM trigger_registrations WHERE user_id = ? AND (enabled = 1 OR disabled_reason IS NOT NULL) "
+                "ORDER BY created_at ASC, id ASC",
+            Json::array({userId}))) {
+        Json arr = Json::array();
+        for (const auto& row : *rows) {
+            arr.push_back(toRunningRegistrationJson(sqlRowToRegistration(row)));
+        }
+        return Json{{"triggers", std::move(arr)}};
+    }
+
     const auto rows = rowsListAll(
         "trigger_registration",
-        Json::array(),
+        Json::array({{{"column", "user_id"}, {"op", "="}, {"value", userId}}}),
         Json::array({{{"column", "created_at"}, {"direction", "asc"}}}));
     Json arr = Json::array();
     for (const auto& row : rows) {
@@ -476,7 +645,11 @@ Json SchedulerStore::startTrigger(const std::string& userId, const std::string& 
         const bool wasEnabled = reg.enabled;
         const auto cron = triggers::scheduleCronSettings(reg.toTimingInput());
         if (cron) {
-            if (const auto err = triggers::cronScheduleError(cron->expr, cron->timezone)) {
+            if (const auto err = triggers::cronScheduleError(cron->expr, cron->timezone, m_tzCache)) {
+                throw Refusal(WireError::make(ErrorCode::Validation, *err));
+            }
+        } else if (reg.kind == triggers::kScheduleKind) {
+            if (const auto err = triggers::intervalScheduleError(reg.configJson)) {
                 throw Refusal(WireError::make(ErrorCode::Validation, *err));
             }
         }
@@ -618,6 +791,20 @@ CancelJobResult SchedulerStore::cancelJob(const std::string& userId, const std::
             if (row.is_object() && strField(row, "user_id") == userId) return row;
             throw Refusal(WireError::make(ErrorCode::NotFound, "Job not found"));
         }
+        if (const auto rows = sqlQueryRows(
+                "SELECT id FROM nodetool_jobs WHERE user_id = ? AND id >= ? AND id < ? LIMIT 2",
+                Json::array({userId, id, nextHexPrefix(id)}))) {
+            std::vector<std::string> matches;
+            for (const auto& row : *rows) {
+                const std::string matchedId = colStr(row, 0);
+                if (matchedId.starts_with(id)) matches.push_back(matchedId);
+            }
+            if (matches.empty()) throw Refusal(WireError::make(ErrorCode::NotFound, "Job not found"));
+            if (matches.size() > 1) throw Refusal(WireError::make(ErrorCode::Validation, "Ambiguous job id prefix"));
+            const Json fullRow = rowsGet("job", matches.front(), cols);
+            if (fullRow.is_object() && strField(fullRow, "user_id") == userId) return fullRow;
+            throw Refusal(WireError::make(ErrorCode::NotFound, "Job not found"));
+        }
         const auto all = rowsListAll("job", Json::array(), Json::array(), cols);
         std::vector<Json> matches;
         for (const auto& row : all) {
@@ -706,7 +893,26 @@ std::vector<TriggerRegistrationRow> SchedulerStore::listAllEnabled() {
     return out;
 }
 
-bool SchedulerStore::hasEnabledTriggers() {
+Result<std::vector<TriggerRegistrationRow>> SchedulerStore::listAllOwnersEnabledSql(const std::optional<std::string>& kindFilter) {
+    std::string sql = std::string("SELECT ") + kSelectRegistrationCols +
+                      " FROM trigger_registrations WHERE enabled = 1";
+    Json params = Json::array();
+    if (kindFilter) {
+        sql += " AND kind = ?";
+        params.push_back(*kindFilter);
+    }
+    sql += " ORDER BY created_at ASC, id ASC";
+    auto res = sqlQueryRowsResult(sql, params);
+    if (!res) return res.error();
+    std::vector<TriggerRegistrationRow> out;
+    out.reserve(res.value().size());
+    for (const auto& row : res.value()) {
+        out.push_back(sqlRowToRegistration(row));
+    }
+    return out;
+}
+
+Result<bool> SchedulerStore::hasEnabledTriggers() {
     try {
         const auto rows = rowsListAll(
             "trigger_registration",
@@ -715,34 +921,52 @@ bool SchedulerStore::hasEnabledTriggers() {
             Json::array({"id"}),
             1);
         return !rows.empty();
+    } catch (const Refusal& refusal) {
+        return Error{Errc::Internal, refusal.error.message, {}};
+    } catch (const std::exception& ex) {
+        return Error{Errc::Internal, ex.what(), {}};
     } catch (...) {
-        return false;
+        return Error{Errc::Internal, "failed to query enabled triggers", {}};
     }
 }
 
-std::vector<std::string> SchedulerStore::listActiveTriggerOwners() {
+Result<std::vector<std::string>> SchedulerStore::listActiveTriggerOwners() {
     std::vector<std::string> out;
-    try {
-        if (const auto rows = sqlQueryRows(
-                "SELECT DISTINCT user_id FROM trigger_registrations WHERE enabled = 1 ORDER BY user_id ASC")) {
-            for (const auto& row : *rows) {
-                if (row.is_array() && !row.empty() && row[0].is_string()) {
-                    const std::string uid = row[0].get<std::string>();
-                    if (!uid.empty()) out.push_back(uid);
-                }
-            }
-            return out;
-        }
-        // Fallback if sql.query is unavailable: inspect the current session's enabled rows.
-        for (const auto& reg : listAllEnabled()) {
-            if (!reg.userId.empty() && std::find(out.begin(), out.end(), reg.userId) == out.end()) {
-                out.push_back(reg.userId);
+    auto sqlRes = sqlQueryRowsResult(
+        "SELECT DISTINCT user_id FROM trigger_registrations WHERE enabled = 1 ORDER BY user_id ASC");
+    if (sqlRes) {
+        for (const auto& row : sqlRes.value()) {
+            if (row.is_array() && !row.empty() && row[0].is_string()) {
+                const std::string uid = row[0].get<std::string>();
+                if (!uid.empty()) out.push_back(uid);
             }
         }
-    } catch (...) {
-        return {};
+        return out;
     }
-    return out;
+    // Only fall back to rows.list when sql.query is explicitly unsupported; propagate
+    // transient/offline/busy errors so SchedulerService preserves hasEnabledTriggers (SCH-LOCK-10).
+    if (sqlRes.error().code != Errc::Unsupported) {
+        return sqlRes.error();
+    }
+    try {
+        const auto rows = rowsListAll(
+            "trigger_registration",
+            Json::array({{{"column", "enabled"}, {"op", "="}, {"value", 1}}}),
+            Json::array({{{"column", "created_at"}, {"direction", "asc"}}}));
+        for (const auto& row : rows) {
+            const std::string uid = strField(row, "user_id");
+            if (!uid.empty() && std::find(out.begin(), out.end(), uid) == out.end()) {
+                out.push_back(uid);
+            }
+        }
+        return out;
+    } catch (const Refusal& refusal) {
+        return Error{Errc::Internal, refusal.error.message, {}};
+    } catch (const std::exception& ex) {
+        return Error{Errc::Internal, ex.what(), {}};
+    } catch (...) {
+        return Error{Errc::Internal, "failed to list active trigger owners", {}};
+    }
 }
 
 Result<std::vector<InterruptedJobRow>> SchedulerStore::listInterruptedSchedulerJobs() {
@@ -824,6 +1048,57 @@ DeliverInputResult SchedulerStore::deliverTriggerInput(const std::string& workfl
     }
 }
 
+std::vector<DeliverInputResult> SchedulerStore::deliverTriggerInputsBatch(
+    const std::string& workflowId, const std::string& nodeId,
+    const std::vector<BatchDeliverInputItem>& items, std::int64_t nowMs) {
+    std::vector<DeliverInputResult> results;
+    results.reserve(items.size());
+    if (items.empty()) return results;
+
+    // SCH-PERF-3: batch trigger_input puts (up to 100 per rows.write, well under kMaxOps=256)
+    // to collapse O(N) IPCs/fsyncs during file-watch bursts to O(N/100).
+    constexpr std::size_t kChunkSize = 100;
+    const std::string stamp = triggers::isoFromMs(nowMs);
+    for (std::size_t offset = 0; offset < items.size(); offset += kChunkSize) {
+        const std::size_t end = std::min(items.size(), offset + kChunkSize);
+        Json ops = Json::array();
+        for (std::size_t i = offset; i < end; ++i) {
+            Json values{
+                {"id", transport::randomHex32()},
+                {"input_id", items[i].inputId},
+                {"run_id", workflowId},
+                {"node_id", nodeId},
+                {"payload_json", items[i].payload.is_null() ? Json::object() : items[i].payload},
+                {"processed", 0},
+                {"processed_at", nullptr},
+                {"cursor", nullptr},
+                {"created_at", stamp},
+                {"updated_at", stamp},
+            };
+            ops.push_back(Json{{"put", "trigger_input"}, {"values", std::move(values)}});
+        }
+        const auto res = rowsWrite(Json{{"ops", std::move(ops)}});
+        if (res) {
+            for (std::size_t i = offset; i < end; ++i) {
+                results.push_back(DeliverInputResult{DeliverInputStatus::Inserted, std::nullopt});
+            }
+            continue;
+        }
+        // On conflict (e.g. a duplicate input_id inside the chunk), resolve each item individually
+        // so duplicates report Duplicate while genuinely new items still persist.
+        if (res.error().code == Errc::Conflict) {
+            for (std::size_t i = offset; i < end; ++i) {
+                results.push_back(deliverTriggerInput(workflowId, nodeId, items[i].inputId, items[i].payload, nowMs));
+            }
+            continue;
+        }
+        for (std::size_t i = offset; i < end; ++i) {
+            results.push_back(DeliverInputResult{DeliverInputStatus::Failed, res.error().message});
+        }
+    }
+    return results;
+}
+
 std::vector<TriggerInputRow> SchedulerStore::findUnprocessedInputs(const std::string& workflowId, const std::string& nodeId, int limit) {
     std::vector<TriggerInputRow> out;
     try {
@@ -832,6 +1107,32 @@ std::vector<TriggerInputRow> SchedulerStore::findUnprocessedInputs(const std::st
             Json::array({{{"column", "run_id"}, {"op", "="}, {"value", workflowId}},
                          {{"column", "node_id"}, {"op", "="}, {"value", nodeId}},
                          {{"column", "processed"}, {"op", "="}, {"value", 0}}}),
+            Json::array({{{"column", "created_at"}, {"direction", "asc"}}}),
+            nullptr,
+            limit);
+        out.reserve(rows.size());
+        for (const auto& row : rows) out.push_back(jsonToInput(row));
+    } catch (...) {
+        return {};
+    }
+    return out;
+}
+
+std::vector<TriggerInputRow> SchedulerStore::findAllUnprocessedInputs(int limit) {
+    std::vector<TriggerInputRow> out;
+    // SCH-PERF-1: fetch unprocessed inputs in one batched query instead of N per-trigger IPCs.
+    if (const auto rows = sqlQueryRows(
+            "SELECT id, input_id, run_id, node_id, payload_json, processed, processed_at, cursor, created_at, updated_at "
+            "FROM trigger_inputs WHERE processed = 0 ORDER BY created_at ASC, id ASC LIMIT ?",
+            Json::array({std::max(1, limit)}))) {
+        out.reserve(rows->size());
+        for (const auto& row : *rows) out.push_back(sqlRowToInput(row));
+        return out;
+    }
+    try {
+        const auto rows = rowsListAll(
+            "trigger_input",
+            Json::array({{{"column", "processed"}, {"op", "="}, {"value", 0}}}),
             Json::array({{{"column", "created_at"}, {"direction", "asc"}}}),
             nullptr,
             limit);

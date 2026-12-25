@@ -2,7 +2,7 @@
  * Tests for the database migration system.
  */
 
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { DatabaseSync } from "node:sqlite";
 import {
   SQLiteMigrationAdapter,
@@ -16,6 +16,11 @@ import {
   RollbackError,
   migrations
 } from "../src/migrations/index.js";
+import {
+  TABLE_COLUMNS,
+  getTableColumns,
+  applySqliteBaseline
+} from "../src/migrations/sqlite-baseline.js";
 import type {
   MigrationDef,
   MigrationDBAdapter
@@ -668,5 +673,178 @@ describe("Built-in migrations", () => {
     );
     expect(lockRow?.locked_at).toBeNull();
     expect(lockRow?.locked_by).toBeNull();
+  });
+});
+
+// ── Atomic SQLite transactions, idempotent rebuilds & fast path ──────
+
+describe("SQLite atomic migration transactions, idempotent rebuilds, and fast path", () => {
+  it("rolls back partial DDL/DML atomically when a SQLite migration throws midway and restores PRAGMA foreign_keys (MIG-LOCK-1)", async () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      db.exec("PRAGMA foreign_keys = ON");
+      const adapter = new SQLiteMigrationAdapter(db);
+      const failingMigrations: MigrationDef[] = [
+        {
+          version: "001",
+          name: "create_parent",
+          createsTables: ["parent_t"],
+          modifiesTables: [],
+          async up(a) {
+            await a.execute("CREATE TABLE parent_t (id TEXT PRIMARY KEY)");
+            await a.execute("INSERT INTO parent_t (id) VALUES ('p1')");
+          },
+          async down(a) {
+            await a.execute("DROP TABLE IF EXISTS parent_t");
+          }
+        },
+        {
+          version: "002",
+          name: "partial_fail",
+          createsTables: ["partial_t"],
+          modifiesTables: [],
+          async up(a) {
+            await a.execute("CREATE TABLE partial_t (id TEXT PRIMARY KEY)");
+            await a.execute("INSERT INTO partial_t (id) VALUES ('row1')");
+            throw new Error("simulated crash mid-migration");
+          },
+          async down(a) {
+            await a.execute("DROP TABLE IF EXISTS partial_t");
+          }
+        }
+      ];
+
+      const runner = new MigrationRunner(adapter, failingMigrations);
+      await expect(runner.migrate()).rejects.toThrow(MigrationError);
+
+      expect(await adapter.tableExists("parent_t")).toBe(true);
+      expect(await adapter.tableExists("partial_t")).toBe(false);
+      const applied = await adapter.fetchall(
+        `SELECT version FROM ${MIGRATION_TRACKING_TABLE} ORDER BY version`
+      );
+      expect(applied).toEqual([{ version: "001" }]);
+      const fk = db.prepare("PRAGMA foreign_keys").get() as { foreign_keys: number };
+      expect(fk.foreign_keys).toBe(1);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("nests applySqliteBaseline savepoints cleanly inside SQLiteMigrationAdapter.beginTransaction() (MIG-LOCK-1)", async () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      const adapter = new SQLiteMigrationAdapter(db);
+      await adapter.beginTransaction();
+      applySqliteBaseline(adapter.rawDatabase);
+      expect(await adapter.tableExists("nodetool_workflows")).toBe(true);
+      await adapter.rollback();
+      expect(await adapter.tableExists("nodetool_workflows")).toBe(false);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("recovers 20261004_000001 cleanly from both a leftover __runs table and a post-rename missing trigger/index (MIG-LOCK-1)", async () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      const adapter = new SQLiteMigrationAdapter(db);
+      const runner = new MigrationRunner(adapter);
+      await runner.migrate({ target: "20261004_000000" });
+
+      db.exec(`
+        INSERT INTO applications (id, user_id, project_id, name, description, document, created_at, updated_at)
+        VALUES ('app1', 'u1', 'default', 'App', '', '{}', '2026-01-01', '2026-01-01');
+        INSERT INTO application_invocations (id, application_id, user_id, invocation_id, operation_id, estimated_usd, status, created_at)
+        VALUES ('inv1', 'app1', 'u1', 'run-1', 'op', 0, 'completed', '2026-01-01');
+        CREATE TABLE application_invocations__runs (stale_col TEXT);
+      `);
+
+      const mig = migrations.find((m) => m.version === "20261004_000001")!;
+      await adapter.beginTransaction();
+      await mig.up(adapter);
+      await adapter.commit();
+
+      const rows = db
+        .prepare("SELECT id, application_id FROM application_invocations")
+        .all();
+      expect(rows).toEqual([{ id: "inv1", application_id: "app1" }]);
+      expect(
+        db
+          .prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name='app_run_delete_attachments'")
+          .get()
+      ).toEqual({ name: "app_run_delete_attachments" });
+
+      // Simulate a legacy DB that crashed after RENAME but before creating trigger/indexes.
+      db.exec("DROP TRIGGER app_run_delete_attachments");
+      db.exec("DROP INDEX idx_app_run_instance_created");
+
+      await adapter.beginTransaction();
+      await mig.up(adapter);
+      await adapter.commit();
+
+      expect(
+        db
+          .prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name='app_run_delete_attachments'")
+          .get()
+      ).toEqual({ name: "app_run_delete_attachments" });
+      expect(await adapter.indexExists("idx_app_run_instance_created")).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("recovers 20261201_000001 cleanly when a leftover nodetool_workflow_versions__new table exists (MIG-LOCK-1)", async () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      db.exec(`
+        CREATE TABLE nodetool_workflow_versions (
+          id TEXT PRIMARY KEY,
+          workflow_id TEXT NOT NULL,
+          user_id TEXT NOT NULL,
+          graph TEXT NOT NULL,
+          version INTEGER NOT NULL DEFAULT 1,
+          save_type TEXT DEFAULT 'manual' CHECK(save_type IN ('autosave', 'manual', 'checkpoint', 'restore')),
+          created_at TEXT NOT NULL
+        );
+        INSERT INTO nodetool_workflow_versions (id, workflow_id, user_id, graph, version, save_type, created_at)
+        VALUES ('v1', 'wf1', 'u1', '{}', 1, 'manual', '2026-01-01');
+        CREATE TABLE nodetool_workflow_versions__new (stale TEXT);
+      `);
+      const adapter = new SQLiteMigrationAdapter(db);
+      const mig = migrations.find((m) => m.version === "20261201_000001")!;
+      await adapter.beginTransaction();
+      await mig.up(adapter);
+      await adapter.commit();
+
+      expect(await adapter.tableExists("nodetool_workflow_versions__new")).toBe(false);
+      db.prepare(
+        "INSERT INTO nodetool_workflow_versions (id, workflow_id, user_id, graph, version, save_type, created_at) VALUES ('v2', 'wf1', 'u1', '{}', 2, 'publish', '2026-01-02')"
+      ).run();
+      expect(db.prepare("SELECT COUNT(*) AS n FROM nodetool_workflow_versions").get()).toEqual({ n: 2 });
+    } finally {
+      db.close();
+    }
+  });
+
+  it("takes a zero-write read-only fast path when 0 migrations are pending and lock row is free (MIG-PERF-1)", async () => {
+    const adapter = createInMemoryAdapter();
+    const runner = new MigrationRunner(adapter, testMigrations);
+    await runner.migrate();
+
+    const executeSpy = vi.spyOn(adapter, "execute");
+    const beginSpy = vi.spyOn(adapter, "beginTransaction");
+    const commitSpy = vi.spyOn(adapter, "commit");
+
+    const second = await runner.migrate();
+    expect(second).toEqual([]);
+    expect(executeSpy).not.toHaveBeenCalled();
+    expect(beginSpy).not.toHaveBeenCalled();
+    expect(commitSpy).not.toHaveBeenCalled();
+  });
+
+  it("exposes TABLE_COLUMNS lazily via getTableColumns() with identical keys (MIG-PERF-1)", () => {
+    expect(Object.keys(TABLE_COLUMNS).sort()).toEqual(
+      Object.keys(getTableColumns()).sort()
+    );
   });
 });

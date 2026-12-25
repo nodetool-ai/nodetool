@@ -4,8 +4,10 @@
 
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <chrono>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <system_error>
 #include <utility>
@@ -21,7 +23,9 @@
 #include <unistd.h>
 #ifdef __APPLE__
 #include <libproc.h>
+#include <sys/proc.h>
 #include <sys/proc_info.h>
+#include <sys/sysctl.h>
 #endif
 #endif
 
@@ -53,16 +57,29 @@ ProjectLockResult writeHolder(const std::filesystem::path& projectFolder, const 
   return {ProjectLockOutcome::Acquired, std::nullopt, {}};
 }
 
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(__APPLE__)
 // True when a process with this id exists, including one this user may not
 // signal.
 bool processExists(int64_t pid) {
-  if (pid <= 0) {
+  if (pid <= 0 || pid > std::numeric_limits<pid_t>::max()) {
     return false;
   }
   return ::kill(static_cast<pid_t>(pid), 0) == 0 || errno == EPERM;
 }
 #endif
+
+bool releaseProjectLockImpl(const std::filesystem::path& projectFolder, const ProjectLockHolder& self) {
+  auto guard = AccountLock::acquire(guardPath(projectFolder), kGuardTimeout);
+  if (!guard) {
+    return false;
+  }
+  const auto path = projectLockPath(projectFolder);
+  if (readHolder(path) == std::optional<ProjectLockHolder>(self)) {
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+  }
+  return true;
+}
 
 #if defined(__linux__)
 std::string bootId() {
@@ -133,32 +150,62 @@ std::optional<std::string> processStartTime(int64_t pid) {
   CloseHandle(process);
   return result;
 #elif defined(__APPLE__)
-  if (!processExists(pid)) {
+  if (pid <= 0 || pid > std::numeric_limits<pid_t>::max()) {
     return std::nullopt;
   }
-  proc_bsdinfo info{};
-  if (proc_pidinfo(static_cast<int>(pid), PROC_PIDTBSDINFO, 0, &info, sizeof(info)) != sizeof(info)) {
-    return std::string();
+  kinfo_proc kp{};
+  std::array<int, 4> mib{CTL_KERN, KERN_PROC, KERN_PROC_PID, static_cast<int>(pid)};
+  size_t size = sizeof(kp);
+  if (::sysctl(mib.data(), static_cast<unsigned int>(mib.size()), &kp, &size, nullptr, 0) == 0) {
+    if (size < sizeof(kp) || kp.kp_proc.p_stat == SZOMB) {
+      return std::nullopt;
+    }
+    return std::to_string(kp.kp_proc.p_starttime.tv_sec) + "." + std::to_string(kp.kp_proc.p_starttime.tv_usec);
   }
-  return std::to_string(info.pbi_start_tvsec) + "." + std::to_string(info.pbi_start_tvusec);
+  const int sysctlErr = errno;
+  proc_bsdinfo info{};
+  if (::proc_pidinfo(static_cast<int>(pid), PROC_PIDTBSDINFO, 0, &info, sizeof(info)) == sizeof(info)) {
+    if (info.pbi_status == SZOMB) {
+      return std::nullopt;
+    }
+    return std::to_string(info.pbi_start_tvsec) + "." + std::to_string(info.pbi_start_tvusec);
+  }
+  if (sysctlErr == ESRCH || ::kill(static_cast<pid_t>(pid), 0) != 0) {
+    return std::nullopt;
+  }
+  return std::string();
 #elif defined(__linux__)
   if (!processExists(pid)) {
     return std::nullopt;
   }
+  errno = 0;
   std::ifstream in("/proc/" + std::to_string(pid) + "/stat");
   std::string line;
   if (!std::getline(in, line)) {
+    // Under hidepid or EPERM, another user's process cannot be inspected;
+    // avoid locking the folder permanently on cross-user PID reuse.
+    if (::kill(static_cast<pid_t>(pid), 0) != 0) {
+      return std::nullopt;
+    }
     return std::string();
   }
   // The command name in parentheses may hold spaces, so fields are counted
-  // from the last ')'. The start time is field 22, the 20th after it.
+  // from the last ')'. Field 3 is the state ('Z'/'X' are dead/zombie) and
+  // field 22 (19 fields after state) is the start time.
   const auto close = line.rfind(')');
   if (close == std::string::npos) {
     return std::string();
   }
   std::istringstream fields(line.substr(close + 1));
+  std::string state;
+  if (!(fields >> state)) {
+    return std::string();
+  }
+  if (state == "Z" || state == "X" || state == "x") {
+    return std::nullopt;
+  }
   std::string field;
-  for (int i = 0; i < 20 && fields >> field; ++i) {
+  for (int i = 0; i < 19 && fields >> field; ++i) {
   }
   if (!fields) {
     return std::string();
@@ -235,15 +282,7 @@ ProjectLockResult takeOverProjectLock(const std::filesystem::path& projectFolder
 }
 
 void releaseProjectLock(const std::filesystem::path& projectFolder, const ProjectLockHolder& self) {
-  auto guard = AccountLock::acquire(guardPath(projectFolder), kGuardTimeout);
-  if (!guard) {
-    return;
-  }
-  const auto path = projectLockPath(projectFolder);
-  if (readHolder(path) == std::optional<ProjectLockHolder>(self)) {
-    std::error_code ec;
-    std::filesystem::remove(path, ec);
-  }
+  (void)releaseProjectLockImpl(projectFolder, self);
 }
 
 ProjectLocks::ProjectLocks(std::string app) : ProjectLocks(currentProcessHolder(app, ""), processStartTime) {}
@@ -252,9 +291,17 @@ ProjectLocks::ProjectLocks(ProjectLockHolder process, ProcessStartTime startTime
     : startTimeOf_(std::move(startTimeOf)), process_(std::move(process)) {}
 
 ProjectLocks::~ProjectLocks() {
-  std::lock_guard lock(mutex_);
-  for (const auto& [key, held] : counts_) {
-    releaseProjectLock(key.first, self(key.second));
+  std::map<Key, int> snapshot;
+  {
+    const std::lock_guard lock(mutex_);
+    snapshot = std::move(counts_);
+    counts_.clear();
+    keyEntries_.clear();
+  }
+  for (const auto& [k, held] : snapshot) {
+    if (held > 0) {
+      releaseProjectLock(k.first, self(k.second));
+    }
   }
 }
 
@@ -273,36 +320,85 @@ ProjectLocks::Key ProjectLocks::key(const std::filesystem::path& projectFolder, 
   return {normal.string(), std::string(projectId)};
 }
 
-ProjectLockResult ProjectLocks::count(const Key& key, ProjectLockResult result) {
-  if (result.outcome == ProjectLockOutcome::Acquired) {
-    ++counts_[key];
+std::shared_ptr<std::mutex> ProjectLocks::enterKey(const Key& k) {
+  const std::lock_guard lock(mutex_);
+  auto& entry = keyEntries_[k];
+  if (!entry.mutex) {
+    entry.mutex = std::make_shared<std::mutex>();
   }
-  return result;
+  ++entry.active;
+  return entry.mutex;
+}
+
+void ProjectLocks::leaveKey(const Key& k) {
+  const std::lock_guard lock(mutex_);
+  const auto it = keyEntries_.find(k);
+  if (it == keyEntries_.end()) {
+    return;
+  }
+  if (--it->second.active == 0 && !counts_.contains(k)) {
+    keyEntries_.erase(it);
+  }
 }
 
 ProjectLockResult ProjectLocks::acquire(const std::filesystem::path& projectFolder, std::string_view projectId) {
   const auto k = key(projectFolder, projectId);
-  std::lock_guard lock(mutex_);
-  return count(k, acquireProjectLock(k.first, self(projectId), startTimeOf_));
+  const auto keyMutex = enterKey(k);
+  ProjectLockResult result;
+  {
+    const std::lock_guard keyLock(*keyMutex);
+    result = acquireProjectLock(k.first, self(projectId), startTimeOf_);
+    if (result.outcome == ProjectLockOutcome::Acquired) {
+      const std::lock_guard lock(mutex_);
+      ++counts_[k];
+    }
+  }
+  leaveKey(k);
+  return result;
 }
 
 ProjectLockResult ProjectLocks::takeOver(const std::filesystem::path& projectFolder, std::string_view projectId) {
   const auto k = key(projectFolder, projectId);
-  std::lock_guard lock(mutex_);
-  return count(k, takeOverProjectLock(k.first, self(projectId)));
+  const auto keyMutex = enterKey(k);
+  ProjectLockResult result;
+  {
+    const std::lock_guard keyLock(*keyMutex);
+    result = takeOverProjectLock(k.first, self(projectId));
+    if (result.outcome == ProjectLockOutcome::Acquired) {
+      const std::lock_guard lock(mutex_);
+      ++counts_[k];
+    }
+  }
+  leaveKey(k);
+  return result;
 }
 
 void ProjectLocks::release(const std::filesystem::path& projectFolder, std::string_view projectId) {
   const auto k = key(projectFolder, projectId);
-  std::lock_guard lock(mutex_);
-  const auto it = counts_.find(k);
-  if (it == counts_.end()) {
-    return;
+  const auto keyMutex = enterKey(k);
+  {
+    const std::lock_guard keyLock(*keyMutex);
+    bool shouldUnlockDisk = false;
+    {
+      const std::lock_guard lock(mutex_);
+      const auto it = counts_.find(k);
+      if (it == counts_.end()) {
+        shouldUnlockDisk = false;
+      } else if (it->second > 1) {
+        --it->second;
+      } else {
+        shouldUnlockDisk = true;
+      }
+    }
+    if (shouldUnlockDisk && releaseProjectLockImpl(k.first, self(projectId))) {
+      const std::lock_guard lock(mutex_);
+      const auto it = counts_.find(k);
+      if (it != counts_.end() && --it->second == 0) {
+        counts_.erase(it);
+      }
+    }
   }
-  if (--it->second == 0) {
-    counts_.erase(it);
-    releaseProjectLock(k.first, self(projectId));
-  }
+  leaveKey(k);
 }
 
 } // namespace nodetool::account

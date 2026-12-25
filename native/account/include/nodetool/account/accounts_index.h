@@ -5,6 +5,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -31,8 +32,9 @@ public:
   std::vector<AccountEntry> list() const;
   // Adds the entry, or updates its display name. Returns false when the
   // lock or the write failed.
-  bool upsert(const AccountEntry& entry, std::chrono::milliseconds lockTimeout);
-  bool remove(std::string_view serverOrigin, std::string_view userId, std::chrono::milliseconds lockTimeout);
+  bool upsert(const AccountEntry& entry, std::chrono::milliseconds lockTimeout, std::stop_token stop = {});
+  bool remove(std::string_view serverOrigin, std::string_view userId, std::chrono::milliseconds lockTimeout,
+              std::stop_token stop = {});
 
   std::filesystem::path path() const { return dataDir_ / "accounts.json"; }
 

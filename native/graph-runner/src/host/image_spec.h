@@ -81,6 +81,19 @@ struct ImageSpec {
   bool resizeHasBackground = false;
   std::optional<Rect> extract;
   bool extractBeforeResize = false;
+  std::optional<Rect> extractBefore;
+  std::optional<Rect> extractAfter;
+
+  std::optional<Rect> preResizeExtract() const {
+    if (extractBefore) return extractBefore;
+    if (extract && extractBeforeResize) return extract;
+    return std::nullopt;
+  }
+  std::optional<Rect> postResizeExtract() const {
+    if (extractAfter) return extractAfter;
+    if (extract && !extractBeforeResize) return extract;
+    return std::nullopt;
+  }
   bool greyscale = false;
   bool removeAlpha = false;
   bool ensureAlpha = false;

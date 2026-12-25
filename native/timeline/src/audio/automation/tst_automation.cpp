@@ -558,7 +558,53 @@ private slots:
         // Sawtooth period 5 keeps every peak (i%5==0) and trough (i%5==4): 1600 vertices.
         QCOMPARE(thinned4000.size(), 1600);
 
-        // Non-monotonic fallback stays fast and keeps endpoints.
+        // Non-monotonic fallback stays fast, keeps endpoints, and never violates requested tolerance.
+        const auto maxReconstructionError = [](const QJsonArray& original, const QJsonArray& thinned) -> double {
+            std::vector<qsizetype> keptIdx;
+            keptIdx.reserve(static_cast<std::size_t>(thinned.size()));
+            qsizetype cursor = 0;
+            for (const auto& keptVal : thinned) {
+                const auto keptObj = keptVal.toObject();
+                while (cursor < original.size() && original[cursor].toObject() != keptObj) { ++cursor; }
+                if (cursor >= original.size()) { return std::numeric_limits<double>::infinity(); }
+                keptIdx.push_back(cursor++);
+            }
+            if (keptIdx.empty() || keptIdx.front() != 0 || keptIdx.back() != original.size() - 1) {
+                return std::numeric_limits<double>::infinity();
+            }
+            double worst = 0.0;
+            for (std::size_t seg = 0; seg + 1 < keptIdx.size(); ++seg) {
+                const auto a = original[keptIdx[seg]].toObject();
+                const auto b = original[keptIdx[seg + 1]].toObject();
+                const double ax = a.value(u"timeMs").toDouble();
+                const double ay = a.value(u"value").toDouble();
+                const double bx = b.value(u"timeMs").toDouble();
+                const double by = b.value(u"value").toDouble();
+                const double span = bx - ax;
+                for (qsizetype i = keptIdx[seg] + 1; i < keptIdx[seg + 1]; ++i) {
+                    const auto p = original[i].toObject();
+                    const double px = p.value(u"timeMs").toDouble();
+                    const double py = p.value(u"value").toDouble();
+                    const double line = ay + (span == 0.0 ? 0.0 : (by - ay) * (px - ax) / span);
+                    worst = std::max(worst, std::abs(py - line));
+                }
+            }
+            return worst;
+        };
+
+        // ASTRA-R2-SVC-5 exact 200-sample non-monotonic regression:
+        // value = i % 2, timeMs = i except timeMs[198] = 196.5, tolerance = 0.2.
+        QJsonArray astra200;
+        for (int i = 0; i < 200; ++i) {
+            const double t = (i == 198) ? 196.5 : static_cast<double>(i);
+            astra200.append(QJsonObject{{"timeMs", t}, {"value", static_cast<double>(i % 2)}});
+        }
+        const QJsonArray thinnedAstra = thinAutomationSamples(astra200, 0.2);
+        QCOMPARE(thinnedAstra.first(), astra200.first());
+        QCOMPARE(thinnedAstra.last(), astra200.last());
+        const double astraErr = maxReconstructionError(astra200, thinnedAstra);
+        QVERIFY2(astraErr <= 0.2 + 1e-12, qPrintable(QString("ASTRA-R2-SVC-5 max error %1 > 0.2").arg(astraErr)));
+
         QJsonArray unsorted;
         for (int i = 0; i < 500; ++i) {
             unsorted.append(QJsonObject{{"timeMs", (i % 2 == 0 ? i : 500 - i) * 10}, {"value", -6.0 - (i % 5)}});
@@ -566,6 +612,42 @@ private slots:
         const QJsonArray thinnedUnsorted = thinAutomationSamples(unsorted, 0.33);
         QCOMPARE(thinnedUnsorted.first(), unsorted.first());
         QCOMPARE(thinnedUnsorted.last(), unsorted.last());
+        QVERIFY2(maxReconstructionError(unsorted, thinnedUnsorted) <= 0.33 + 1e-12,
+                 "non-monotonic thinning violated requested tolerance");
+
+        // TOPS-PERF-7: negative and NaN tolerance clamp safely to 0.0.
+        QJsonArray collinear;
+        for (int i = 0; i < 100; ++i) {
+            collinear.append(QJsonObject{{"timeMs", i * 10.0}, {"value", i * 0.25}});
+        }
+        const QJsonArray thinnedNeg = thinAutomationSamples(collinear, -0.01);
+        QCOMPARE(thinnedNeg.size(), 2);
+        QCOMPARE(thinnedNeg, thinAutomationSamples(collinear, 0.0));
+        QJsonArray zig100;
+        for (int i = 0; i < 100; ++i) {
+            zig100.append(QJsonObject{{"timeMs", i * 10.0}, {"value", (i % 2 == 0) ? 0.0 : 1.0}});
+        }
+        QCOMPARE(thinAutomationSamples(zig100, std::numeric_limits<double>::quiet_NaN()).size(), 100);
+
+        // TOPS-PERF-7: removeAutomationPoints is O(N + K) and ignores invalid/out-of-range indices.
+        QJsonArray largePts;
+        QJsonArray evenIdx;
+        for (int i = 0; i < 20000; ++i) {
+            largePts.append(QJsonObject{{"timeMs", i * 5.0}, {"value", std::sin(i * 0.05)}});
+            if (i % 2 == 0) { evenIdx.append(i); }
+        }
+        evenIdx.append(-1);
+        evenIdx.append(999999);
+        evenIdx.append(1.5);
+        evenIdx.append("bad");
+        QElapsedTimer rmTimer;
+        rmTimer.start();
+        const QJsonArray remainingPts = removeAutomationPoints(largePts, evenIdx);
+        const qint64 rmMs = rmTimer.elapsed();
+        QCOMPARE(remainingPts.size(), 10000);
+        QCOMPARE(remainingPts.first(), largePts[1]);
+        QCOMPARE(remainingPts.last(), largePts[19999]);
+        QVERIFY2(rmMs < 200, qPrintable(QString("removeAutomationPoints(20000) took %1 ms").arg(rmMs)));
     }
 };
 int main(int argc, char** argv) {

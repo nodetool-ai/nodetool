@@ -17,6 +17,7 @@ QJsonObject cleanPoint(const QJsonObject& point) {
     return clean;
 }
 
+// Thread affinity: caller-thread value type.
 struct SamplePoint {
     double timeMs = 0.0;
     double value = 0.0;
@@ -26,6 +27,7 @@ constexpr std::size_t kNoSampleIndex = std::numeric_limits<std::size_t>::max();
 constexpr std::size_t kHullBlockSize = 16;
 constexpr std::size_t kLinearRangeThreshold = 64;
 
+// Thread affinity: caller-thread only; immutable after construction.
 // Iterative block-16 upper/lower convex-hull segment tree for exact O(N log^2 N)
 // Ramer-Douglas-Peucker thinning on finite, non-decreasing timeMs sequences.
 class HullSegmentTree final {
@@ -201,6 +203,7 @@ private:
 QString automationModeOf(const QJsonObject& track) { return track["automationMode"].toString("read"); }
 bool automationModePlays(const QString& mode) { return mode != "off"; }
 QJsonArray thinAutomationSamples(const QJsonArray& samples, double tolerance) {
+    if (!std::isfinite(tolerance) || tolerance < 0.0) { tolerance = 0.0; }
     if (samples.size() < 3) { return samples; }
     const auto n = static_cast<std::size_t>(samples.size());
     std::vector<SamplePoint> pts(n);
@@ -277,10 +280,9 @@ QJsonArray thinAutomationSamples(const QJsonArray& samples, double tolerance) {
             }
         } else {
             if (!monotonicFinite && interior > kLinearRangeThreshold && linearScanned > nonMonotonicBudget) {
-                // Guard adversarial non-monotonic inputs against quadratic blow-up.
-                for (std::size_t i = lo + 1; i < hi; ++i) {
-                    if (pointDistance(lo, hi, i) > tolerance) { keep[i] = true; }
-                }
+                // Guard adversarial non-monotonic inputs against quadratic blow-up without
+                // ever violating the requested tolerance: retain every unresolved point.
+                for (std::size_t i = lo + 1; i < hi; ++i) { keep[i] = true; }
                 continue;
             }
             linearScanned += interior;
@@ -347,8 +349,20 @@ QJsonArray moveAutomationPoint(QJsonArray points,int index,double time,double va
     p["timeMs"]=std::min(hi,std::max(lo,time)); p["value"]=value; points[index]=p; return points;
 }
 QJsonArray removeAutomationPoints(const QJsonArray& points,const QJsonArray& indices) {
+    const qsizetype count = points.size();
+    if (count == 0 || indices.isEmpty()) { return points; }
+    std::vector<std::uint8_t> removed(static_cast<std::size_t>(count), 0);
+    for (const auto& entry : indices) {
+        if (!entry.isDouble()) { continue; }
+        const double raw = entry.toDouble();
+        if (!std::isfinite(raw) || raw < 0.0 || raw >= static_cast<double>(count)) { continue; }
+        const auto idx = static_cast<qsizetype>(raw);
+        if (static_cast<double>(idx) == raw) { removed[static_cast<std::size_t>(idx)] = 1; }
+    }
     QJsonArray out;
-    for (qsizetype i=0;i<points.size();++i) { if (!indices.contains(static_cast<int>(i))) { out.append(points[i]); } }
+    for (qsizetype i = 0; i < count; ++i) {
+        if (removed[static_cast<std::size_t>(i)] == 0) { out.append(points[i]); }
+    }
     return out;
 }
 QJsonArray setAutomationPointEasing(QJsonArray points,int index,const QString& easing) {

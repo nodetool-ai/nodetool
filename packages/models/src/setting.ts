@@ -76,31 +76,14 @@ export class Setting extends DBModel {
       updateSet.description = opts.description ?? "";
     }
 
-    const connection = getDatabase();
-    let written: Record<string, unknown> | undefined;
-    if (connection.dialect === "sqlite") {
-      const table = connection.schema.appSettings;
-      const [row] = await getPortableDb()
-        .insert(table)
-        .values(rowValues)
-        .onConflictDoUpdate({
-          target: [table.user_id, table.key],
-          set: updateSet
-        })
-        .returning();
-      written = row;
-    } else {
-      const table = connection.schema.appSettings;
-      const [row] = await connection.db
-        .insert(table)
-        .values(rowValues)
-        .onConflictDoUpdate({
-          target: [table.user_id, table.key],
-          set: updateSet
-        })
-        .returning();
-      written = row;
-    }
+    const [written] = await getPortableDb()
+      .insert(appSettings)
+      .values(rowValues)
+      .onConflictDoUpdate({
+        target: [appSettings.user_id, appSettings.key],
+        set: updateSet
+      })
+      .returning();
 
     if (!written) {
       throw new Error(`Setting upsert returned no row for (${opts.userId}, ${opts.key})`);

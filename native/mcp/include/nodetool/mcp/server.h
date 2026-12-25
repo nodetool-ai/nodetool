@@ -133,6 +133,7 @@ private:
 
 // One item produced by LineReader::feedEvents(). Either a complete line
 // (oversized == false) or a marker for a line dropped past the size limit.
+// Value.
 struct LineEvent {
     std::string line;
     bool oversized = false;

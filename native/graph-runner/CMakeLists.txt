@@ -191,6 +191,18 @@ if(PROJECT_IS_TOP_LEVEL)
   nodetool_stage_graph_runner_runtime(nodetool-graph-runner)
   target_link_libraries(nodetool-graph-runner PRIVATE nodetool_graph_runner
                         nlohmann_json::nlohmann_json)
+  # Ensure sanitizer builds (including GCC UBSan-only and config-specific
+  # sanitizer flags) always disable the CLI std::_Exit() shortcut (ASTRA-R2-GR-21).
+  foreach(_gr_cfg IN ITEMS DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
+    set(_gr_cfg_flags "${CMAKE_CXX_FLAGS_${_gr_cfg}} ${CMAKE_C_FLAGS_${_gr_cfg}} ${CMAKE_EXE_LINKER_FLAGS_${_gr_cfg}}")
+    if(_gr_cfg_flags MATCHES "-fsanitize")
+      target_compile_definitions(nodetool-graph-runner PRIVATE
+        $<$<CONFIG:${_gr_cfg}>:GR_CLI_SANITIZER_BUILD=1>)
+    endif()
+  endforeach()
+  if("${CMAKE_CXX_FLAGS} ${CMAKE_C_FLAGS} ${CMAKE_EXE_LINKER_FLAGS}" MATCHES "-fsanitize")
+    target_compile_definitions(nodetool-graph-runner PRIVATE GR_CLI_SANITIZER_BUILD=1)
+  endif()
   # --data-dir (and the default data folder): the runner reaches a NodeTool
   # daemon through the client library (docs/plans/native-apps/daemon.md,
   # section 10). The client needs the service interfaces only, so their local
@@ -371,7 +383,9 @@ if(PROJECT_IS_TOP_LEVEL)
   # gr::ModuleRuntime: manifest, grants, query_only, cancel and shutdown.
   add_executable(tst_module_runtime unittests/module_runtime.cpp)
   target_link_libraries(tst_module_runtime PRIVATE nodetool_graph_runner gr_sqlite nlohmann_json::nlohmann_json Threads::Threads)
-  foreach(case IN ITEMS mismatch hash grant queryonly cancel shutdown serial folders jobguest passthrough afterreply settled)
+  add_dependencies(tst_module_runtime nodetool-graph-runner)
+  target_compile_definitions(tst_module_runtime PRIVATE GR_RUNNER_CLI_PATH="$<TARGET_FILE:nodetool-graph-runner>")
+  foreach(case IN ITEMS mismatch hash grant queryonly cancel shutdown serial folders jobguest passthrough afterreply settled reentrant moduleserve)
     add_test(NAME module_runtime_${case} COMMAND tst_module_runtime ${case})
     set_tests_properties(module_runtime_${case} PROPERTIES TIMEOUT 60)
   endforeach()

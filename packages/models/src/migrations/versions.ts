@@ -412,7 +412,10 @@ const APP_RUN_INDEX_DDL: readonly string[] = [
   "CREATE INDEX IF NOT EXISTS idx_app_run_instance_created ON application_invocations(instance_id,created_at)",
   "CREATE UNIQUE INDEX IF NOT EXISTS idx_app_run_idempotency ON application_invocations(user_id,instance_id,operation_id,invocation_id)"
 ];
+const APP_RUN_TRIGGER_SQLITE_DDL = `CREATE TRIGGER IF NOT EXISTS app_run_delete_attachments AFTER DELETE ON application_invocations
+    BEGIN DELETE FROM nodetool_generation_attachments WHERE target_type = 'app_run' AND target_id = OLD.id; END`;
 const APP_RUN_SQLITE_DDL: readonly string[] = [
+  "DROP TABLE IF EXISTS application_invocations__runs",
   `CREATE TABLE application_invocations__runs (id TEXT PRIMARY KEY NOT NULL, application_id TEXT REFERENCES applications(id) ON DELETE CASCADE,
 user_id TEXT, version INTEGER, invocation_id TEXT NOT NULL, operation_id TEXT NOT NULL DEFAULT '',
 estimated_usd REAL NOT NULL DEFAULT 0, actual_usd REAL, status TEXT NOT NULL DEFAULT 'running',
@@ -426,8 +429,7 @@ content_expired INTEGER NOT NULL DEFAULT 0)`,
   "DROP TABLE application_invocations",
   "ALTER TABLE application_invocations__runs RENAME TO application_invocations",
   ...APP_RUN_INDEX_DDL,
-  `CREATE TRIGGER app_run_delete_attachments AFTER DELETE ON application_invocations
-    BEGIN DELETE FROM nodetool_generation_attachments WHERE target_type = 'app_run' AND target_id = OLD.id; END`
+  APP_RUN_TRIGGER_SQLITE_DDL
 ];
 
 export const RESOURCE_CHANGE_OUTBOX_DDL: readonly string[] = [
@@ -5079,6 +5081,10 @@ export const migrations: MigrationDef[] = [
     async up(db) {
       for (const statement of APP_INSTANCES_DDL) await db.execute(statement);
       if (await db.columnExists("application_invocations", "instance_id")) {
+        for (const statement of APP_RUN_INDEX_DDL) await db.execute(statement);
+        if (db.dbType === "sqlite") {
+          await db.execute(APP_RUN_TRIGGER_SQLITE_DDL);
+        }
         return;
       }
       if (db.dbType === "sqlite") {
@@ -5126,6 +5132,7 @@ export const migrations: MigrationDef[] = [
           await db.execute("DROP TRIGGER IF EXISTS app_run_delete_attachments");
           if (await db.columnExists("application_invocations", "instance_id")) {
             const legacy = SQLITE_CHILD_TABLES.application_invocations;
+            await db.execute("DROP TABLE IF EXISTS application_invocations__legacy");
             await db.execute(`CREATE TABLE application_invocations__legacy (${legacy.definition})`);
             const columns = legacy.columns.join(",");
             await db.execute(`INSERT INTO application_invocations__legacy (${columns})
@@ -6363,11 +6370,18 @@ async function dropSqliteSaveTypeCheck(db: MigrationDBAdapter): Promise<void> {
   const rebuilt = definition
     .replace(check, "")
     .replace(/^CREATE TABLE\s+("?)nodetool_workflow_versions\1/i, `CREATE TABLE ${table}__new`);
+  await db.execute(`DROP TABLE IF EXISTS ${table}__new`);
   await db.execute(rebuilt);
   await db.execute(`INSERT INTO ${table}__new (${columns}) SELECT ${columns} FROM ${table}`);
   await db.execute(`DROP TABLE ${table}`);
   await db.execute(`ALTER TABLE ${table}__new RENAME TO ${table}`);
-  for (const index of indexes) await db.execute(String(index.sql));
+  for (const index of indexes) {
+    const sql = String(index.sql).replace(
+      /^CREATE\s+(UNIQUE\s+)?INDEX\s+(?!IF\s+NOT\s+EXISTS\b)/i,
+      "CREATE $1INDEX IF NOT EXISTS "
+    );
+    await db.execute(sql);
+  }
 }
 
 /**
@@ -6571,9 +6585,13 @@ async function addApplicationForeignKey(
     "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
     [table]
   );
-  if (String(current?.sql ?? "").includes("REFERENCES")) return;
+  if (String(current?.sql ?? "").includes("REFERENCES")) {
+    for (const index of spec.indexes) await db.execute(index);
+    return;
+  }
 
   const columns = spec.columns.join(", ");
+  await db.execute(`DROP TABLE IF EXISTS ${table}__new`);
   await db.execute(`CREATE TABLE ${table}__new (${spec.definition})`);
   await db.execute(
     `INSERT INTO ${table}__new (${columns}) SELECT ${columns} FROM ${table}`

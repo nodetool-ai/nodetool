@@ -414,6 +414,119 @@ def test_sigterm_clean_cleanup(binary):
                     assert c2.revision >= 0
 
 
+def test_batched_commit_preserves_private_reply_order(binary):
+    """ASTRA-R2-SVC-15: batched commits deliver private errors in evaluation order before later broadcasts."""
+    with tempfile.TemporaryDirectory() as tmp:
+        seed, state = Path(tmp) / "batch.json", Path(tmp) / "checkpoint.json"
+        doc = {
+            "id": "batch-order-test",
+            "fps": 30,
+            "tracks": [{"id": "v", "type": "video"}],
+            "clips": [
+                {
+                    "id": f"c-{i:04d}",
+                    "trackId": "v",
+                    "mediaType": "video",
+                    "startMs": i * 5000,
+                    "durationMs": 4000,
+                    "name": f"Clip {i:04d} " + ("x" * 512),
+                }
+                for i in range(2500)
+            ],
+        }
+        seed.write_text(json.dumps(doc), encoding="utf-8")
+
+        verified_batch = False
+        with start(binary, seed, state) as endpoint, ExitStack() as stack:
+            trigger = Client(stack, endpoint)
+            peer_a = Client(stack, endpoint)
+            peer_b = Client(stack, endpoint)
+            peer_c = Client(stack, endpoint)
+
+            for attempt in range(8):
+                base = trigger.revision
+                c0 = attempt * 4
+                # Exclusive split_clip on trigger starts an in-flight checkpoint write;
+                # A (valid rev+1), B (stale exclusive rev+1), and C (valid rev+2) queue into one batch.
+                trigger.send(
+                    op="split_clip",
+                    clipId=f"c-{c0:04d}",
+                    atMs=c0 * 5000 + 2000,
+                    expectedRevision=base,
+                    mutationId=f"trig-{attempt}",
+                )
+                time.sleep(0.002)
+                peer_a.send(
+                    op="split_clip",
+                    clipId=f"c-{c0 + 1:04d}",
+                    atMs=(c0 + 1) * 5000 + 2000,
+                    expectedRevision=base + 1,
+                    mutationId=f"a-{attempt}",
+                )
+                time.sleep(0.001)
+                peer_b.send(
+                    op="split_clip",
+                    clipId=f"c-{c0 + 2:04d}",
+                    atMs=(c0 + 2) * 5000 + 2000,
+                    expectedRevision=base + 1,
+                    mutationId=f"b-{attempt}",
+                )
+                time.sleep(0.001)
+                peer_c.send(
+                    op="split_clip",
+                    clipId=f"c-{c0 + 3:04d}",
+                    atMs=(c0 + 3) * 5000 + 2000,
+                    expectedRevision=base + 2,
+                    mutationId=f"c-{attempt}",
+                )
+
+                # Drain messages on each client until its own mutation settles and revision catches up.
+                def drain_own(client, own_mut):
+                    msgs = []
+                    seen_own = False
+                    while not seen_own:
+                        m = client.receive()
+                        if m.get("type") == "changed":
+                            client.update(m)
+                        msgs.append(m)
+                        if m.get("mutationId") == own_mut:
+                            seen_own = True
+                    return msgs
+
+                tr_msgs = drain_own(trigger, f"trig-{attempt}")
+                a_msgs = drain_own(peer_a, f"a-{attempt}")
+                b_msgs = drain_own(peer_b, f"b-{attempt}")
+                c_msgs = drain_own(peer_c, f"c-{attempt}")
+                final_rev = max(trigger.revision, peer_a.revision, peer_b.revision, peer_c.revision)
+                for client, msgs in ((trigger, tr_msgs), (peer_a, a_msgs), (peer_b, b_msgs), (peer_c, c_msgs)):
+                    while client.revision < final_rev:
+                        m = client.receive()
+                        if m.get("type") == "changed":
+                            client.update(m)
+                        msgs.append(m)
+
+                c_succeeded = any(m.get("mutationId") == f"c-{attempt}" and m.get("type") == "changed" for m in c_msgs)
+                if not c_succeeded or final_rev != base + 3:
+                    continue
+
+                loser_msgs = b_msgs if any(m.get("code") == "revision_conflict" for m in b_msgs) else a_msgs
+                after_trigger = [
+                    (m.get("type"), m.get("code"), m.get("revision"))
+                    for m in loser_msgs
+                    if not (m.get("type") == "changed" and m.get("revision") == base + 1)
+                ]
+                assert after_trigger == [
+                    ("changed", None, base + 2),
+                    ("error", "revision_conflict", base + 2),
+                    ("changed", None, base + 3),
+                ], f"private conflict reply reordered behind later broadcast: {after_trigger}"
+                verified_batch = True
+                break
+
+        assert verified_batch, "did not observe A/B/C conflict+commit sequence"
+        print("PASS: batched commit preserves private conflict reply before later broadcast")
+
+
 if __name__ == "__main__":
     test(sys.argv[1])
     test_recording(sys.argv[1])
@@ -421,3 +534,4 @@ if __name__ == "__main__":
     test_compact_delta_checkpoint_and_undo_fidelity(sys.argv[1])
     test_legacy_v1_checkpoint_recovery(sys.argv[1])
     test_sigterm_clean_cleanup(sys.argv[1])
+    test_batched_commit_preserves_private_reply_order(sys.argv[1])

@@ -18,6 +18,22 @@
 #include <unistd.h>
 #include <vector>
 
+#ifndef _WIN32
+#include <array>
+#include <cerrno>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <spawn.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#ifdef __APPLE__
+#include <crt_externs.h>
+#else
+extern char** environ;
+#endif
+#endif
+
 namespace {
 
 namespace fs = std::filesystem;
@@ -37,6 +53,9 @@ const char* kManifest = R"({"name":"probe","version":1,"hostApi":1,"concurrency"
   "write":{"shape":"call","effect":"read"},"hang":{"shape":"call","effect":"read"},
   "raw":{"shape":"call","effect":"read"},"spoofedOk":{"shape":"call","effect":"read"},
   "multilineOk":{"shape":"call","effect":"read"},"badRawOk":{"shape":"call","effect":"read"},
+  "extraFieldOk":{"shape":"call","effect":"read"},"missingValueOk":{"shape":"call","effect":"read"},
+  "dupValueOk":{"shape":"call","effect":"read"},"nulTrailOk":{"shape":"call","effect":"read"},
+  "overflowNumOk":{"shape":"call","effect":"read"},"reportSync":{"shape":"call","effect":"read"},
   "later":{"shape":"call","effect":"read"},
   "laterDone":{"shape":"call","effect":"read"},"reports":{"shape":"call","effect":"read"},
   "stuck":{"shape":"call","effect":"read"}}})";
@@ -48,6 +67,9 @@ const manifest = {name:"probe",version:1,hostApi:1,concurrency:"serial",needs:{d
   write:{shape:"call",effect:"read"},hang:{shape:"call",effect:"read"},
   raw:{shape:"call",effect:"read"},spoofedOk:{shape:"call",effect:"read"},
   multilineOk:{shape:"call",effect:"read"},badRawOk:{shape:"call",effect:"read"},
+  extraFieldOk:{shape:"call",effect:"read"},missingValueOk:{shape:"call",effect:"read"},
+  dupValueOk:{shape:"call",effect:"read"},nulTrailOk:{shape:"call",effect:"read"},
+  overflowNumOk:{shape:"call",effect:"read"},reportSync:{shape:"call",effect:"read"},
   later:{shape:"call",effect:"read"},
   laterDone:{shape:"call",effect:"read"},reports:{shape:"call",effect:"read"},
   stuck:{shape:"call",effect:"read"}}};
@@ -77,6 +99,15 @@ globalThis.__module = {
     if (name === "spoofedOk") return globalThis.__host.end(id, '{"ok":true,"value":1,"ok":false}');
     if (name === "multilineOk") return globalThis.__host.end(id, '{"ok":true,"value":{"a":1,\n"b":2}}');
     if (name === "badRawOk") return globalThis.__host.end(id, '{"ok":true,"value":invalid}');
+    if (name === "extraFieldOk") return globalThis.__host.end(id, '{"ok":true,"value":1,"extra":2}');
+    if (name === "missingValueOk") return globalThis.__host.end(id, '{"ok":true}');
+    if (name === "dupValueOk") return globalThis.__host.end(id, '{"ok":true,"value":1,"value":2}');
+    if (name === "nulTrailOk") return globalThis.__host.end(id, '{"ok":true,"value":1}\x00trailing');
+    if (name === "overflowNumOk") return globalThis.__host.end(id, '{"ok":true,"value":1e999}');
+    if (name === "reportSync") {
+      globalThis.__host.report(id, "sync", "docA", "report-for-A");
+      return globalThis.__host.end(id, JSON.stringify({ok: true, value: "syncA"}));
+    }
     if (name === "later") {
       laterDone = false;
       globalThis.__host.end(id, JSON.stringify({ok: true, value: 1}), true);
@@ -495,10 +526,35 @@ void passthrough(const std::vector<uint8_t>& bytecode, const fs::path& db) {
   const auto parsedBroken = nlohmann::json::parse(brokenReply, nullptr, false);
   CHECK(parsedBroken.is_object() && parsedBroken["ok"] == false && parsedBroken["code"] == "Internal");
 
-  // ASTRA-GR-15 / SOL-GR-19: strict RFC 8259 differential checks on parseModuleServeRequestFast.
+  // ASTRA-R2-GR-3: invalid UTF-8 in code and message must serialize safely with
+  // replacement characters rather than throwing out of formatModuleReply().
+  gr::ModuleEnd badUtf8End{false, "null", std::string("Bad\xFF" "Code"), std::string("bad\xFE" "utf8\xFF" "msg")};
+  const std::string badUtf8Reply = gr::json_fast::formatModuleReply(badUtf8End, 0.25, 0.5, 512);
+  CHECK(badUtf8Reply.find('\n') == std::string::npos);
+  const auto parsedBadUtf8 = nlohmann::json::parse(badUtf8Reply, nullptr, false);
+  CHECK(parsedBadUtf8.is_object() && parsedBadUtf8["ok"] == false);
+  CHECK(parsedBadUtf8["code"].is_string() && parsedBadUtf8["message"].is_string());
+
+  // ASTRA-R2-GR-17: malformed success envelopes and invalid non-empty error
+  // payloads must be rejected as Internal on BOTH fast and fallback paths.
+  for (const char* badProc : {"extraFieldOk", "missingValueOk", "dupValueOk", "nulTrailOk", "overflowNumOk"}) {
+    const auto r = call(*runtime, badProc);
+    CHECK(!r.ok && r.code == "Internal");
+  }
+  gr::ModuleEnd badErrJson{false, "{invalid", "NotFound", "missing"};
+  const std::string badErrReply = gr::json_fast::formatModuleReply(badErrJson, 0.1, std::nullopt, std::nullopt);
+  const auto parsedBadErr = nlohmann::json::parse(badErrReply, nullptr, false);
+  CHECK(parsedBadErr.is_object() && parsedBadErr["ok"] == false && parsedBadErr["code"] == "Internal");
+
+  // ASTRA-GR-15 / SOL-GR-19 / ASTRA-R2-GR-16: strict RFC 8259 differential
+  // checks on parseModuleServeRequestFast, including 1e999 overflow and raw NUL.
   const std::vector<std::string> invalidLines = {
       R"({"procedure":"read","input":{},"extra":invalid})",
       R"({"procedure":"read","input":1,"extra":bogus})",
+      R"({"procedure":"read","input":{},"extra":1e999})",
+      R"({"procedure":"read","input":1e999})",
+      std::string("{\"procedure\":\"read\",\"input\":{}}\0trailing", 39),
+      std::string("{\"procedure\":\"read\",\"input\":\"\0\"}", 32),
       R"({"procedure":"read","input":"bad\xescape"})",
       R"({"procedure":"read","input":"\u123"})",
       R"({"procedure":"read","input":"\uD800"})",
@@ -520,7 +576,7 @@ void passthrough(const std::vector<uint8_t>& bytecode, const fs::path& db) {
     CHECK(!gr::json_fast::parseModuleServeRequestFast(bad, proc, usr, in));
   }
   const std::vector<std::string> validLines = {
-      R"({"procedure":"read","input":{"a":[1,-2.5e+3,true,false,null,"caf\u00e9 \uD83D\uDE00"]}})",
+      R"({"procedure":"read","input":{"a":[1,-2.5e+3,true,false,null,"caf\u00e9 \uD83D\uDE00","\u0000"]}})",
       R"({"user":"u9","extra":[{},[]],"procedure":"write","input":0})",
   };
   for (const auto& good : validLines) {
@@ -630,6 +686,258 @@ void settled(const std::vector<uint8_t>& bytecode, const fs::path& db) {
   CHECK(call(*runtime, "reports").ok);
 }
 
+// ASTRA-R2-GR-4: starting call B synchronously from inside call A's onEnd
+// callback (for immediate settlement) must preserve A's own settlement
+// callback and reports AND deliver B's own settlement callback after B ends.
+void reentrantStartFromOnEnd(const std::vector<uint8_t>& bytecode, const fs::path& db) {
+  auto runtime = load(bytecode, db);
+  if (!runtime) return ++failures, void();
+
+  std::vector<std::string> events;
+  std::optional<gr::ModuleSettled> settledA;
+  std::optional<gr::ModuleSettled> settledB;
+  std::optional<gr::ModuleEnd> endB;
+  gr::ModuleCallId idB = 0;
+
+  const auto idA = runtime->start(
+      "reportSync", {"user", ""}, "{}", {},
+      [&](gr::ModuleEnd eA) {
+        CHECK(eA.ok && eA.json == "\"syncA\"");
+        events.push_back("endA");
+        // Start call B reentrantly while A's immediate settlement is pending.
+        idB = runtime->start(
+            "later", {"user", ""}, "{}", {},
+            [&](gr::ModuleEnd eB) {
+              events.push_back("endB");
+              endB = std::move(eB);
+            },
+            [&](gr::ModuleSettled sB) {
+              events.push_back("settledB");
+              settledB = std::move(sB);
+            });
+      },
+      [&](gr::ModuleSettled sA) {
+        events.push_back("settledA");
+        settledA = std::move(sA);
+      });
+  CHECK(idA != 0);
+  CHECK(idB != 0);
+  // Before pump(), call A already ended and settled, and call B has started
+  // (its deferred work has NOT settled yet!).
+  CHECK(settledA.has_value() && settledA->settled);
+  CHECK(settledA && settledA->reports.size() == 1 && settledA->reports[0].documentId == "docA");
+  CHECK(!settledB.has_value());
+
+  runtime->pump();
+  CHECK(endB.has_value() && endB->ok && endB->json == "1");
+  CHECK(settledB.has_value() && settledB->settled && settledB->reports.empty());
+  const std::vector<std::string> expected{"endA", "endB", "settledA", "settledB"};
+  CHECK(events == expected);
+}
+
+// ASTRA-R2-GR-3, ASTRA-R2-GR-16, ASTRA-R2-GR-18, ASTRA-R2-GR-19:
+// End-to-end CLI integration against nodetool-graph-runner:
+// 1) module-serve survives malformed UTF-8, overflowing 1e999, and raw NUL
+//    request lines and replies with valid NDJSON for every line including a
+//    subsequent valid request.
+// 2) run --bundle <fifo> fails immediately without hanging on FIFO open.
+// 3) run --exit-on-stdin-close with stdin=/dev/zero exits cleanly without hang.
+void moduleServeAndCliIntegration(const std::vector<uint8_t>& bytecode, const fs::path& db) {
+#if !defined(_WIN32) && defined(GR_RUNNER_CLI_PATH)
+  const fs::path workDir = db.parent_path() / "cli-int";
+  fs::create_directories(workDir);
+  const fs::path manifestPath = workDir / "probe.manifest.json";
+  const fs::path bytecodePath = workDir / "probe.bin";
+  {
+    std::ofstream m(manifestPath, std::ios::binary | std::ios::trunc);
+    m << hashedManifest;
+  }
+  {
+    std::ofstream b(bytecodePath, std::ios::binary | std::ios::trunc);
+    b.write(reinterpret_cast<const char*>(bytecode.data()), static_cast<std::streamsize>(bytecode.size()));
+  }
+
+  auto runCli = [](const std::vector<std::string>& args, std::string_view stdinBytes,
+                   const char* stdinFilePath, int timeoutMs, std::string& stdoutOut) -> int {
+    int inPipe[2] = {-1, -1};
+    int outPipe[2] = {-1, -1};
+    if (stdinFilePath == nullptr && ::pipe(inPipe) != 0) return -1;
+    if (::pipe(outPipe) != 0) {
+      if (inPipe[0] >= 0) { (void)::close(inPipe[0]); (void)::close(inPipe[1]); }
+      return -1;
+    }
+    int stdinFileFd = -1;
+    if (stdinFilePath != nullptr) {
+      stdinFileFd = ::open(stdinFilePath, O_RDONLY);
+      if (stdinFileFd < 0) {
+        (void)::close(outPipe[0]);
+        (void)::close(outPipe[1]);
+        return -1;
+      }
+    }
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    posix_spawn_file_actions_adddup2(&actions, stdinFileFd >= 0 ? stdinFileFd : inPipe[0], STDIN_FILENO);
+    posix_spawn_file_actions_adddup2(&actions, outPipe[1], STDOUT_FILENO);
+    if (inPipe[0] >= 0) posix_spawn_file_actions_addclose(&actions, inPipe[0]);
+    if (inPipe[1] >= 0) posix_spawn_file_actions_addclose(&actions, inPipe[1]);
+    if (stdinFileFd >= 0) posix_spawn_file_actions_addclose(&actions, stdinFileFd);
+    posix_spawn_file_actions_addclose(&actions, outPipe[0]);
+    posix_spawn_file_actions_addclose(&actions, outPipe[1]);
+
+    std::vector<std::string> storage;
+    storage.push_back(GR_RUNNER_CLI_PATH);
+    for (const auto& a : args) storage.push_back(a);
+    std::vector<char*> argv;
+    for (auto& s : storage) argv.push_back(s.data());
+    argv.push_back(nullptr);
+#ifdef __APPLE__
+    char** envp = *_NSGetEnviron();
+#else
+    char** envp = environ;
+#endif
+    pid_t pid = -1;
+    const int spawnRc = ::posix_spawn(&pid, GR_RUNNER_CLI_PATH, &actions, nullptr, argv.data(), envp);
+    posix_spawn_file_actions_destroy(&actions);
+    if (inPipe[0] >= 0) (void)::close(inPipe[0]);
+    if (stdinFileFd >= 0) (void)::close(stdinFileFd);
+    (void)::close(outPipe[1]);
+    if (spawnRc != 0 || pid <= 0) {
+      if (inPipe[1] >= 0) (void)::close(inPipe[1]);
+      (void)::close(outPipe[0]);
+      return -1;
+    }
+
+    if (inPipe[1] >= 0) {
+      size_t off = 0;
+      while (off < stdinBytes.size()) {
+        const ssize_t n = ::write(inPipe[1], stdinBytes.data() + off, stdinBytes.size() - off);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) break;
+        off += static_cast<size_t>(n);
+      }
+      (void)::close(inPipe[1]);
+    }
+
+    const int flags = ::fcntl(outPipe[0], F_GETFL, 0);
+    if (flags >= 0) {
+      (void)::fcntl(outPipe[0], F_SETFL,
+                    static_cast<int>(static_cast<unsigned>(flags) | static_cast<unsigned>(O_NONBLOCK)));
+    }
+    const auto deadline = Clock::now() + std::chrono::milliseconds(timeoutMs);
+    bool childExited = false;
+    int waitStatus = 0;
+    std::array<char, 4096> buf{};
+    for (;;) {
+      struct pollfd pfd{outPipe[0], POLLIN, 0};
+      const auto now = Clock::now();
+      if (now >= deadline) {
+        (void)::kill(pid, SIGKILL);
+        (void)::waitpid(pid, &waitStatus, 0);
+        (void)::close(outPipe[0]);
+        return -2;
+      }
+      const int rem = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count());
+      (void)::poll(&pfd, 1, std::min(rem, 50));
+      for (;;) {
+        const ssize_t n = ::read(outPipe[0], buf.data(), buf.size());
+        if (n > 0) {
+          stdoutOut.append(buf.data(), static_cast<size_t>(n));
+          continue;
+        }
+        break;
+      }
+      if (!childExited) {
+        const pid_t w = ::waitpid(pid, &waitStatus, WNOHANG);
+        if (w == pid) childExited = true;
+      }
+      if (childExited) {
+        // Drain any remaining stdout bytes.
+        for (;;) {
+          const ssize_t n = ::read(outPipe[0], buf.data(), buf.size());
+          if (n > 0) stdoutOut.append(buf.data(), static_cast<size_t>(n));
+          else break;
+        }
+        break;
+      }
+    }
+    (void)::close(outPipe[0]);
+    return WIFEXITED(waitStatus) ? WEXITSTATUS(waitStatus) : -3;
+  };
+
+  // 1) ASTRA-R2-GR-3 & ASTRA-R2-GR-16: malformed UTF-8 + 1e999 + raw NUL + valid request.
+  {
+    std::string input;
+    input += std::string("{\"procedure\":\"count\",\"input\":\"bad\xFFutf8\"}\n");
+    input += "{\"procedure\":\"count\",\"input\":{},\"extra\":1e999}\n";
+    static constexpr char kNulReq[] = "{\"procedure\":\"count\",\"input\":{}}\0trailing\n";
+    input.append(kNulReq, sizeof(kNulReq) - 1);
+    input += "{\"procedure\":\"count\",\"input\":{\"ok\":\"\\u0000\"}}\n";
+    std::string out;
+    const int rc = runCli({"module-serve", "--manifest", manifestPath.string(), "--bytecode", bytecodePath.string(),
+                           "--database", db.string()},
+                          input, nullptr, 15000, out);
+    CHECK(rc == 0);
+    std::vector<std::string> lines;
+    size_t start = 0;
+    while (start < out.size()) {
+      const size_t nl = out.find('\n', start);
+      if (nl == std::string::npos) {
+        if (start < out.size()) lines.push_back(out.substr(start));
+        break;
+      }
+      lines.push_back(out.substr(start, nl - start));
+      start = nl + 1;
+    }
+    // Line 0: start banner; Lines 1..3: InvalidRequest replies; Line 4: valid ok=true reply.
+    CHECK(lines.size() == 5);
+    if (lines.size() == 5) {
+      for (size_t i = 0; i < lines.size(); ++i) {
+        CHECK(nlohmann::json::accept(lines[i]));
+      }
+      const auto r1 = nlohmann::json::parse(lines[1], nullptr, false);
+      const auto r2 = nlohmann::json::parse(lines[2], nullptr, false);
+      const auto r3 = nlohmann::json::parse(lines[3], nullptr, false);
+      const auto r4 = nlohmann::json::parse(lines[4], nullptr, false);
+      CHECK(r1.is_object() && r1["ok"] == false && r1["code"] == "InvalidRequest");
+      CHECK(r2.is_object() && r2["ok"] == false && r2["code"] == "InvalidRequest");
+      CHECK(r3.is_object() && r3["ok"] == false && r3["code"] == "InvalidRequest");
+      CHECK(r4.is_object() && r4["ok"] == true && r4["value"] == 3);
+    }
+  }
+
+  // 2) ASTRA-R2-GR-18: FIFO passed as --bundle is rejected immediately without blocking.
+  {
+    const fs::path fifoPath = workDir / "bundle.fifo";
+    ::unlink(fifoPath.c_str());
+    CHECK(::mkfifo(fifoPath.c_str(), 0600) == 0);
+    std::string out;
+    const int rc = runCli({"run", "--bundle", fifoPath.string(), "--bench-load", "--no-daemon", "--no-gpu",
+                           "--no-media"},
+                          "", nullptr, 5000, out);
+    CHECK(rc == 2);
+    ::unlink(fifoPath.c_str());
+  }
+
+  // 3) ASTRA-R2-GR-19: --exit-on-stdin-close with stdin=/dev/zero exits cleanly without hang.
+  {
+    const fs::path miniBundle = workDir / "mini.mjs";
+    {
+      std::ofstream f(miniBundle, std::ios::binary | std::ios::trunc);
+      f << "globalThis.__nodetool = { types() { return Promise.resolve('{}'); } };\n";
+    }
+    std::string out;
+    const int rc = runCli({"run", "--bundle", miniBundle.string(), "--bench-load", "--no-daemon", "--no-gpu",
+                           "--no-media", "--exit-on-stdin-close"},
+                          "", "/dev/zero", 10000, out);
+    CHECK(rc == 0);
+  }
+#else
+  (void)bytecode;
+  (void)db;
+#endif
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -650,6 +958,8 @@ int main(int argc, char** argv) {
     if (which == "all" || which == "passthrough") passthrough(bytecode, db);
     if (which == "all" || which == "afterreply") afterReply(bytecode, db);
     if (which == "all" || which == "settled") settled(bytecode, db);
+    if (which == "all" || which == "reentrant") reentrantStartFromOnEnd(bytecode, db);
+    if (which == "all" || which == "moduleserve") moduleServeAndCliIntegration(bytecode, db);
     fs::remove_all(db.parent_path());
   });
   std::fprintf(stderr, "%s: %d failure(s)\n", which.c_str(), failures);

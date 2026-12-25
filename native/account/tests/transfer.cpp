@@ -7,9 +7,11 @@
 
 #include <nlohmann/json.hpp>
 
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -971,6 +973,26 @@ void malformedTransferRepliesDoNotThrow(TestContext& t) {
   CHECK(res.status == TransferStatus::Ok && res.sends == 0 && res.receives == 0);
 }
 
+void cancelUnblocksTransferWaitingOnAccountLock(TestContext& t) {
+  SignedInApp app;
+  auto heldLock = AccountLock::acquire(app.session->lockPath(), std::chrono::seconds(2));
+  CHECK(heldLock.has_value());
+  FakeTransport transport([](const HttpRequest&) { return ok({{"state", "cancelled"}}); });
+  auto cancel = std::make_shared<RequestCancel>();
+  LocalTransferClient client(transport, kLocal, {}, *app.session, cancel);
+  std::thread canceller([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    cancel->cancel();
+  });
+  const auto start = std::chrono::steady_clock::now();
+  const auto res = client.cancelSend(kTransfer);
+  const auto elapsed = std::chrono::steady_clock::now() - start;
+  canceller.join();
+  CHECK(res.status == TransferStatus::Offline);
+  CHECK(elapsed < std::chrono::seconds(2));
+  CHECK(transport.sent().empty());
+}
+
 int main() {
   return account_test::runTests({
       {"callsTheLocalRouterForTheAccount", callsTheLocalRouterForTheAccount},
@@ -1000,5 +1022,6 @@ int main() {
       {"aRefusedDocumentKeepsOneRow", aRefusedDocumentKeepsOneRow},
       {"cancelsAReceive", cancelsAReceive},
       {"malformedTransferRepliesDoNotThrow", malformedTransferRepliesDoNotThrow},
+      {"cancelUnblocksTransferWaitingOnAccountLock", cancelUnblocksTransferWaitingOnAccountLock},
   });
 }

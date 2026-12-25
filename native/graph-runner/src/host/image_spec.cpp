@@ -540,6 +540,10 @@ private:
         spec_.extract = rect();
       } else if (key == "extractBeforeResize") {
         spec_.extractBeforeResize = boolean();
+      } else if (key == "extractBefore") {
+        spec_.extractBefore = rect();
+      } else if (key == "extractAfter") {
+        spec_.extractAfter = rect();
       } else if (key == "webp") {
         webp();
       } else if (key == "jpeg") {

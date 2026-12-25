@@ -19,12 +19,15 @@
 #include <chrono>
 #include <condition_variable>
 #include <deque>
+#include <memory>
 #include <mutex>
 #include <thread>
 #endif
 
 namespace nt::realtime {
 namespace {
+// Offline host thread only. Internal exception carrying pre-commit
+// cancellation unwinding back to runOffline().
 struct OfflineCancelled final : std::exception {
     const char* what() const noexcept override { return "Offline export cancelled"; }
 };
@@ -167,116 +170,242 @@ private:
 };
 
 #ifdef NT_OFFLINE_GPU
-// Offline host thread owns this object; one internal worker thread encodes
-// completed GPU readbacks to PNG files in parallel with subsequent GPU submits.
-// Destructor aborts remaining work and joins the worker thread.
-class OfflinePngWriter {
+// Thread-safe (all mutable fields guarded by mutex_): bounded free-list pool of
+// RGBA readback byte buffers. Shared via std::shared_ptr between
+// OfflinePngWriter, its worker state, and active PooledPixelBuffer leases so
+// every lease returns its storage through its RAII destructor without dangling,
+// including on cancellation, error, or abort (native rules 1, 8, 9).
+class PngBufferPool {
 public:
-    OfflinePngWriter(std::size_t pixelBytes, unsigned width, unsigned height, std::size_t poolSize = 4)
-        : width_(width), height_(height) {
-        freeBuffers_.reserve(poolSize);
+    PngBufferPool(std::size_t pixelBytes, std::size_t poolSize)
+        : freeBuffers_(poolSize), freeCount_(poolSize) {
         for (std::size_t i = 0; i < poolSize; ++i) {
-            freeBuffers_.emplace_back(pixelBytes);
+            freeBuffers_[i].resize(pixelBytes);
         }
-        worker_ = std::jthread([this] { run(); });
     }
-    ~OfflinePngWriter() { abort(); }
-    OfflinePngWriter(const OfflinePngWriter&) = delete;
-    OfflinePngWriter& operator=(const OfflinePngWriter&) = delete;
+    ~PngBufferPool() = default;
+    PngBufferPool(const PngBufferPool&) = delete;
+    PngBufferPool& operator=(const PngBufferPool&) = delete;
 
-    bool acquireBuffer(std::vector<std::byte>& out, const std::atomic<bool>* cancel) {
+    void recycle(std::vector<std::byte> storage) noexcept {
+        {
+            const std::lock_guard lock(mutex_);
+            if (!closed_ && freeCount_ < freeBuffers_.size()) {
+                freeBuffers_[freeCount_++] = std::move(storage);
+            }
+        }
+        cv_.notify_all();
+    }
+
+    void close() noexcept {
+        {
+            const std::lock_guard lock(mutex_);
+            closed_ = true;
+        }
+        cv_.notify_all();
+    }
+
+    std::vector<std::byte> take(const std::atomic<bool>* cancel,
+                                const std::atomic<bool>& failed) {
         std::unique_lock lock(mutex_);
-        while (freeBuffers_.empty() && error_.empty() && !aborting_) {
-            if (cancel && cancel->load(std::memory_order_acquire)) { return false; }
+        while (freeCount_ == 0 && !closed_ && !failed.load(std::memory_order_acquire)) {
+            if (cancel && cancel->load(std::memory_order_acquire)) { return {}; }
             cv_.wait_for(lock, std::chrono::milliseconds(5));
         }
-        if (!error_.empty()) { throw std::runtime_error(error_); }
-        if (aborting_ || (cancel && cancel->load(std::memory_order_acquire))) { return false; }
-        out = std::move(freeBuffers_.back());
-        freeBuffers_.pop_back();
-        return true;
-    }
-
-    void enqueue(std::filesystem::path path, std::vector<std::byte> pixels) {
-        {
-            const std::lock_guard lock(mutex_);
-            if (!error_.empty()) { throw std::runtime_error(error_); }
-            pending_.push_back({std::move(path), std::move(pixels)});
+        if (closed_ || failed.load(std::memory_order_acquire) ||
+            (cancel && cancel->load(std::memory_order_acquire))) {
+            return {};
         }
-        cv_.notify_one();
-    }
-
-    void finish() {
-        {
-            const std::lock_guard lock(mutex_);
-            finishing_ = true;
-        }
-        cv_.notify_all();
-        if (worker_.joinable()) { worker_.join(); }
-        if (!error_.empty()) { throw std::runtime_error(error_); }
-    }
-
-    void abort() noexcept {
-        {
-            const std::lock_guard lock(mutex_);
-            aborting_ = true;
-            pending_.clear();
-        }
-        cv_.notify_all();
-        if (worker_.joinable()) { worker_.join(); }
+        return std::move(freeBuffers_[--freeCount_]);
     }
 
 private:
+    // Guards freeBuffers_, freeCount_, and closed_.
+    std::mutex mutex_;
+    std::condition_variable cv_;
+    std::vector<std::vector<std::byte>> freeBuffers_;
+    std::size_t freeCount_ = 0;
+    bool closed_ = false;
+};
+
+// Single-owner move-only RAII lease over one pooled RGBA readback buffer.
+// Accessed by one thread at a time (offline host thread during GPU readback,
+// then moved across the queue handoff to the PNG worker thread). Its destructor
+// returns storage to PngBufferPool automatically (native rules 7, 8, 9).
+class PooledPixelBuffer {
+public:
+    PooledPixelBuffer() = default;
+    PooledPixelBuffer(std::shared_ptr<PngBufferPool> pool, std::vector<std::byte> storage) noexcept
+        : pool_(std::move(pool)), storage_(std::move(storage)) {}
+    ~PooledPixelBuffer() { release(); }
+
+    PooledPixelBuffer(const PooledPixelBuffer&) = delete;
+    PooledPixelBuffer& operator=(const PooledPixelBuffer&) = delete;
+
+    PooledPixelBuffer(PooledPixelBuffer&& other) noexcept
+        : pool_(std::move(other.pool_)), storage_(std::move(other.storage_)) {}
+    PooledPixelBuffer& operator=(PooledPixelBuffer&& other) noexcept {
+        if (this != &other) {
+            release();
+            pool_ = std::move(other.pool_);
+            storage_ = std::move(other.storage_);
+        }
+        return *this;
+    }
+
+    explicit operator bool() const noexcept { return pool_ != nullptr && !storage_.empty(); }
+    std::vector<std::byte>& bytes() noexcept { return storage_; }
+    const std::vector<std::byte>& bytes() const noexcept { return storage_; }
+
+private:
+    void release() noexcept {
+        if (pool_) {
+            auto pool = std::move(pool_);
+            if (!storage_.empty()) {
+                pool->recycle(std::move(storage_));
+            }
+        }
+    }
+
+    // Shared with PngBufferPool owner so returning storage on any unwind or
+    // abort path never dangles (native rule 1).
+    std::shared_ptr<PngBufferPool> pool_;
+    std::vector<std::byte> storage_;
+};
+
+// Thread-safe (mutable fields guarded by mutex; failed flag atomic): shared via
+// std::shared_ptr between OfflinePngWriter (offline host thread) and its
+// internal PNG encoding worker thread so the worker lambda never captures a raw
+// `this` pointer (native rules 1, 9, 12).
+struct PngWorkerState {
+    // Moved from host thread into pending queue under mutex, then owned
+    // exclusively by the PNG worker thread until scope exit recycles `pixels`.
     struct Job {
         std::filesystem::path path;
-        std::vector<std::byte> pixels;
+        PooledPixelBuffer pixels;
     };
 
-    void run() {
-        for (;;) {
-            Job job;
+    PngWorkerState(std::size_t pixelBytes, unsigned w, unsigned h, std::size_t poolSize)
+        : width(w),
+          height(h),
+          pool(std::make_shared<PngBufferPool>(pixelBytes, poolSize)) {}
+
+    unsigned width = 0;
+    unsigned height = 0;
+    // Shared with active PooledPixelBuffer leases for RAII return on destruction.
+    std::shared_ptr<PngBufferPool> pool;
+    std::atomic<bool> failed{false};
+    // Guards pending, finishing, aborting, and error.
+    std::mutex mutex;
+    std::condition_variable cv;
+    std::deque<Job> pending;
+    bool finishing = false;
+    bool aborting = false;
+    std::string error;
+};
+
+void runPngWorker(const std::shared_ptr<PngWorkerState>& state) {
+    for (;;) {
+        std::string err;
+        {
+            PngWorkerState::Job job;
             {
-                std::unique_lock lock(mutex_);
-                cv_.wait(lock, [this] { return aborting_ || !pending_.empty() || finishing_; });
-                if (aborting_) { return; }
-                if (pending_.empty()) {
-                    if (finishing_) { return; }
+                std::unique_lock lock(state->mutex);
+                state->cv.wait(lock, [&state] {
+                    return state->aborting || !state->pending.empty() || state->finishing;
+                });
+                if (state->aborting) { return; }
+                if (state->pending.empty()) {
+                    if (state->finishing) { return; }
                     continue;
                 }
-                job = std::move(pending_.front());
-                pending_.pop_front();
+                job = std::move(state->pending.front());
+                state->pending.pop_front();
             }
-            std::string err;
             try {
-                writeOfflinePng(job.path, job.pixels, width_, height_);
+                writeOfflinePng(job.path, job.pixels.bytes(), state->width, state->height);
             } catch (const std::exception& e) {
                 err = e.what();
             } catch (...) {
                 err = "PNG encoding failed";
             }
+        } // job.pixels (~PooledPixelBuffer) returns storage to state->pool via RAII here.
+        if (!err.empty()) {
+            std::deque<PngWorkerState::Job> dropped;
             {
-                const std::lock_guard lock(mutex_);
-                freeBuffers_.push_back(std::move(job.pixels));
-                if (!err.empty() && error_.empty()) {
-                    error_ = std::move(err);
-                    aborting_ = true;
-                    pending_.clear();
-                }
+                const std::lock_guard lock(state->mutex);
+                if (state->error.empty()) { state->error = std::move(err); }
+                state->aborting = true;
+                dropped.swap(state->pending);
             }
-            cv_.notify_all();
+            state->failed.store(true, std::memory_order_release);
+            state->pool->close();
+            state->cv.notify_all();
+            return;
         }
     }
+}
 
-    unsigned width_ = 0;
-    unsigned height_ = 0;
-    // Guards freeBuffers_, pending_, finishing_, aborting_, and error_.
-    std::mutex mutex_;
-    std::condition_variable cv_;
-    std::vector<std::vector<std::byte>> freeBuffers_;
-    std::deque<Job> pending_;
-    bool finishing_ = false;
-    bool aborting_ = false;
-    std::string error_;
+// Offline host thread only. Coordinates with one internal PNG encoding worker
+// thread through shared PngWorkerState (mutex + condition variable). Destructor
+// aborts remaining work, closes the buffer pool, and joins the worker thread.
+class OfflinePngWriter {
+public:
+    OfflinePngWriter(std::size_t pixelBytes, unsigned width, unsigned height, std::size_t poolSize = 4)
+        : state_(std::make_shared<PngWorkerState>(pixelBytes, width, height, poolSize)),
+          worker_([state = state_] { runPngWorker(state); }) {}
+    ~OfflinePngWriter() { abort(); }
+    OfflinePngWriter(const OfflinePngWriter&) = delete;
+    OfflinePngWriter& operator=(const OfflinePngWriter&) = delete;
+
+    PooledPixelBuffer acquireBuffer(const std::atomic<bool>* cancel) {
+        auto storage = state_->pool->take(cancel, state_->failed);
+        if (storage.empty()) {
+            const std::lock_guard lock(state_->mutex);
+            if (!state_->error.empty()) { throw std::runtime_error(state_->error); }
+            return {};
+        }
+        return PooledPixelBuffer(state_->pool, std::move(storage));
+    }
+
+    void enqueue(std::filesystem::path path, PooledPixelBuffer pixels) {
+        {
+            const std::lock_guard lock(state_->mutex);
+            if (!state_->error.empty()) { throw std::runtime_error(state_->error); }
+            state_->pending.push_back({std::move(path), std::move(pixels)});
+        }
+        state_->cv.notify_one();
+    }
+
+    void finish() {
+        {
+            const std::lock_guard lock(state_->mutex);
+            state_->finishing = true;
+        }
+        state_->cv.notify_all();
+        if (worker_.joinable()) { worker_.join(); }
+        state_->pool->close();
+        const std::lock_guard lock(state_->mutex);
+        if (!state_->error.empty()) { throw std::runtime_error(state_->error); }
+    }
+
+    void abort() noexcept {
+        std::deque<PngWorkerState::Job> dropped;
+        {
+            const std::lock_guard lock(state_->mutex);
+            state_->aborting = true;
+            dropped.swap(state_->pending);
+        }
+        state_->pool->close();
+        state_->cv.notify_all();
+        if (worker_.joinable()) { worker_.join(); }
+        dropped.clear();
+    }
+
+private:
+    // Shared with the PNG worker thread so the worker lambda never captures a
+    // raw `this` pointer (native rules 1, 12).
+    std::shared_ptr<PngWorkerState> state_;
     std::jthread worker_;
 };
 #endif
@@ -402,6 +531,8 @@ OfflineResult runOffline(std::string_view json, const OfflineOptions& options) {
         // CleanupGuard must outlive waves and pngWriter so file handles close and
         // worker threads join before cleanup deletes partial artifacts.
         OutputCleanupGuard cleanup(options.output);
+        // Offline host thread only. Pairs one partial WAV stream with its
+        // final published path.
         struct WaveOutput {
             std::filesystem::path partialPath;
             std::filesystem::path finalPath;
@@ -425,7 +556,6 @@ OfflineResult runOffline(std::string_view json, const OfflineOptions& options) {
         cleanup.track(partialManifestPath);
 #ifdef NT_OFFLINE_GPU
         std::unique_ptr<OfflinePngWriter> pngWriter;
-        std::vector<std::byte> readbackBuf;
         constexpr unsigned kMaxGpuInFlight = 3;
         unsigned gpuInFlight = 0;
         std::uint64_t nextCaptureFrame = 0;
@@ -434,15 +564,14 @@ OfflineResult runOffline(std::string_view json, const OfflineOptions& options) {
         }
         const auto drainOneReadback = [&](bool blocking) -> bool {
             if (!gpu || gpuInFlight == 0) { return false; }
-            if (readbackBuf.empty()) {
-                if (!pngWriter->acquireBuffer(readbackBuf, options.cancel)) { throw OfflineCancelled{}; }
-            }
+            auto lease = pngWriter->acquireBuffer(options.cancel);
+            if (!lease) { throw OfflineCancelled{}; }
             const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
             std::uint64_t captured = 0;
             for (;;) {
                 if (isCancelled()) { throw OfflineCancelled{}; }
                 if (!gpu->poll()) { throw std::runtime_error("GPU readback failed"); }
-                if (gpu->takeReadback(readbackBuf, captured)) { break; }
+                if (gpu->takeReadback(lease.bytes(), captured)) { break; }
                 if (!blocking) { return false; }
                 if (std::chrono::steady_clock::now() >= deadline) { throw std::runtime_error("GPU readback timed out"); }
                 std::this_thread::sleep_for(std::chrono::microseconds(100));
@@ -452,8 +581,7 @@ OfflineResult runOffline(std::string_view json, const OfflineOptions& options) {
             const auto name = "frame-" + std::string(6 - number.size(), '0') + number + ".png";
             const auto pngPath = options.output / name;
             cleanup.track(pngPath);
-            pngWriter->enqueue(pngPath, std::move(readbackBuf));
-            readbackBuf.clear();
+            pngWriter->enqueue(pngPath, std::move(lease));
             --gpuInFlight;
             ++nextCaptureFrame;
             ++imageFrames;
@@ -564,13 +692,21 @@ OfflineResult runOffline(std::string_view json, const OfflineOptions& options) {
         for (auto& wave : waves) {
             cleanup.track(wave.finalPath);
             std::filesystem::rename(wave.partialPath, wave.finalPath);
+            if (isCancelled()) { throw OfflineCancelled{}; }
         }
+        if (options.beforeManifestPublishForTest) { options.beforeManifestPublishForTest(); }
+        // Final rollback-eligible cancellation check immediately before the
+        // atomic manifest.json publication commit point. Once manifest.json
+        // renames into place, the export is committed and late signals do not
+        // roll back or override success.
+        if (isCancelled()) { throw OfflineCancelled{}; }
         cleanup.track(finalManifestPath);
         std::filesystem::rename(partialManifestPath, finalManifestPath);
         cleanup.disarm();
-        return {std::nullopt, clock->sampleCount(), clock->frameCount()};
+        if (options.afterManifestPublishForTest) { options.afterManifestPublishForTest(); }
+        return {std::nullopt, clock->sampleCount(), clock->frameCount(), false};
     } catch (const OfflineCancelled& error) {
-        return failure("cancelled", error.what());
+        return {Diagnostic{"$offline", "cancelled", error.what()}, 0, 0, true};
     } catch (const std::exception& error) {
         return failure("offline", error.what());
     }

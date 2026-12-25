@@ -48,6 +48,8 @@ struct TriggerRpcOutcome {
 
 using JobRunnerFn = std::function<TriggerJobResult(const TriggerJobSpec&, const std::atomic<bool>& cancelFlag)>;
 
+// Thread-safe: public methods post to the single internal worker thread via
+// Impl::queueMutex; activeJobCount, hasEnabledTriggers, and stopRequested are atomic.
 class SchedulerService {
 public:
     struct Options {
@@ -56,7 +58,14 @@ public:
         std::filesystem::path dataDir;
         std::filesystem::path graphRunner;
         std::chrono::milliseconds sweepInterval{5000};
+        // Coalescing window for rapid notify() pokes (SCH-PERF-1).
+        std::chrono::milliseconds notifyCoalesceDelay{100};
         bool backgroundSweeps = true;
+        // True when the caller holds the exclusive data-folder scheduler.lock (SCH-LOCK-8),
+        // allowing startup reconciliation to skip only selfPid regardless of PID reuse.
+        bool ownsExclusiveLock = false;
+        // Global concurrent job limit (0 = auto-computed safely from RLIMIT_NOFILE, SCH-LOCK-6).
+        std::size_t maxConcurrentJobs = 0;
         std::function<std::int64_t()> nowMs;
         JobRunnerFn jobRunner;
         std::function<void(bool active)> onActiveChanged;

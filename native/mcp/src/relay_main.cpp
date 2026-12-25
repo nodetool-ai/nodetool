@@ -25,6 +25,7 @@
 
 namespace {
 
+// Immutable value initialized once before signal handler installation.
 struct StopPipe {
     int readEnd = -1;
     int writeEnd = -1;

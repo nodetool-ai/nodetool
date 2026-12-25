@@ -9,7 +9,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
   normalizeSqliteParams,
-  sqlitePragma
+  sqlitePragma,
+  sqlitePragmaSimple
 } from "@nodetool-ai/models-core/node-sqlite";
 
 export type SqlParams = any[];
@@ -22,8 +23,21 @@ export type Row = Record<string, any>;
  */
 export interface MigrationDBAdapter {
   execute(sql: string, params?: SqlParams): Promise<void>;
+  /**
+   * Optional cleanup write used by `MigrationRunner.releaseLock()` so
+   * cooperatively cancelled adapters (e.g. SIGTERM while writer.lock is still
+   * held) can release `_nodetool_migration_lock` without being rejected by the
+   * normal cancellation guard.
+   */
+  executeCleanup?(sql: string, params?: SqlParams): Promise<void>;
   fetchone(sql: string, params?: SqlParams): Promise<Row | null>;
   fetchall(sql: string, params?: SqlParams): Promise<Row[]>;
+  /**
+   * Optional explicit transaction boundary for adapters that default to
+   * autocommit (such as SQLite). Adapters that maintain an open transaction
+   * session (PostgreSQL) omit this and commit/rollback their session directly.
+   */
+  beginTransaction?(): Promise<void>;
   commit(): Promise<void>;
   rollback(): Promise<void>;
   tableExists(tableName: string): Promise<boolean>;
@@ -36,9 +50,16 @@ export interface MigrationDBAdapter {
 
 // ── SQLite Implementation ────────────────────────────────────────────
 
+interface SqliteTxFrame {
+  savepoint: string | null;
+  restoreForeignKeys: boolean;
+}
+
 export class SQLiteMigrationAdapter implements MigrationDBAdapter {
   private db: DatabaseSync;
   private lastChanges = 0;
+  private txStack: SqliteTxFrame[] = [];
+  private savepointSeq = 0;
 
   constructor(db: DatabaseSync) {
     this.db = db;
@@ -101,12 +122,82 @@ export class SQLiteMigrationAdapter implements MigrationDBAdapter {
     ) as Row[];
   }
 
+  async beginTransaction(): Promise<void> {
+    if (!this.db.isTransaction) {
+      // PRAGMA foreign_keys cannot be toggled inside a transaction (SQLite
+      // silently ignores it there), so disable it before BEGIN IMMEDIATE when
+      // currently enabled and restore it after COMMIT/ROLLBACK so table-rebuild
+      // migrations (CREATE __new / INSERT / DROP / RENAME) stay atomic and safe.
+      const fkOn = sqlitePragmaSimple<number>(this.db, "foreign_keys") === 1;
+      if (fkOn) {
+        this.db.exec("PRAGMA foreign_keys = OFF");
+      }
+      try {
+        this.db.exec("BEGIN IMMEDIATE");
+      } catch (err) {
+        if (fkOn && this.db.isOpen && !this.db.isTransaction) {
+          try {
+            this.db.exec("PRAGMA foreign_keys = ON");
+          } catch {
+            // Best-effort restore if connection was closed or interrupted.
+          }
+        }
+        throw err;
+      }
+      this.txStack.push({ savepoint: null, restoreForeignKeys: fkOn });
+      return;
+    }
+
+    const savepoint = `nt_mig_sp_${++this.savepointSeq}`;
+    this.db.exec(`SAVEPOINT ${savepoint}`);
+    this.txStack.push({ savepoint, restoreForeignKeys: false });
+  }
+
   async commit(): Promise<void> {
-    // node:sqlite auto-commits — no-op
+    if (this.txStack.length === 0) {
+      return;
+    }
+    const frame = this.txStack[this.txStack.length - 1]!;
+    if (frame.savepoint !== null) {
+      this.db.exec(`RELEASE SAVEPOINT ${frame.savepoint}`);
+      this.txStack.pop();
+      return;
+    }
+    if (this.db.isTransaction) {
+      this.db.exec("COMMIT");
+    }
+    this.txStack.pop();
+    if (frame.restoreForeignKeys && this.db.isOpen && !this.db.isTransaction) {
+      this.db.exec("PRAGMA foreign_keys = ON");
+    }
   }
 
   async rollback(): Promise<void> {
-    // no-op
+    if (this.txStack.length === 0) {
+      return;
+    }
+    const frame = this.txStack.pop()!;
+    try {
+      if (this.db.isOpen && this.db.isTransaction) {
+        if (frame.savepoint !== null) {
+          this.db.exec(`ROLLBACK TO SAVEPOINT ${frame.savepoint}`);
+          this.db.exec(`RELEASE SAVEPOINT ${frame.savepoint}`);
+        } else {
+          this.db.exec("ROLLBACK");
+        }
+      } else if (frame.savepoint === null) {
+        // SQLite already auto-rolled back or closed the outer transaction.
+        this.txStack.length = 0;
+      }
+    } finally {
+      if (frame.restoreForeignKeys && this.db.isOpen && !this.db.isTransaction) {
+        try {
+          this.db.exec("PRAGMA foreign_keys = ON");
+        } catch {
+          // Best-effort restore if connection was closed or interrupted.
+        }
+      }
+    }
   }
 
   async tableExists(tableName: string): Promise<boolean> {

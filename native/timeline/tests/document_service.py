@@ -285,9 +285,12 @@ def test_slow_subscriber_write_stall_timeout(binary):
     }
     with start(binary, bulk_doc) as endpoint, ExitStack() as stack:
         active = Client(stack, endpoint)
-        stalled_sock = stack.enter_context(socket.create_connection(("127.0.0.1", endpoint["port"]), 5))
+        stalled_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        stack.enter_context(stalled_sock)
+        # Clamp SO_RCVBUF before connect so TCP window negotiation reflects the small buffer.
         stalled_sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
         stalled_sock.settimeout(5.0)
+        stalled_sock.connect(("127.0.0.1", endpoint["port"]))
         stalled_sock.sendall((json.dumps({"op": "open", "token": endpoint["token"]}) + "\n").encode())
         # Read initial snapshot line, then stop reading completely.
         buf = bytearray()
@@ -296,9 +299,11 @@ def test_slow_subscriber_write_stall_timeout(binary):
             assert chunk
             buf.extend(chunk)
 
-        # Push ~1.2 MiB of deltas (well below 4 MiB maxQueue, above loopback kernel buffer) so bytesToWrite() > 0.
+        # Push ~2.87 MiB of deltas (above macOS/Linux loopback kernel send+recv buffers,
+        # well below the 4 MiB maxQueue cap) so bytesToWrite() > 0 without hitting overflow.
         all_ids = [f"c-{i:03d}" for i in range(200)]
-        for step in range(22):
+        pushed_bytes = 0
+        for step in range(45):
             active.send(
                 op="edit",
                 format="canonical",
@@ -307,28 +312,103 @@ def test_slow_subscriber_write_stall_timeout(binary):
                 expectedRevision=active.revision,
                 mutationId=f"stall-{step}",
             )
-            active.update()
+            ev = active.update()
+            pushed_bytes += len(json.dumps(ev, separators=(",", ":"))) + 1
 
         # Wait past the 5s write-stall timeout without sending more traffic.
-        time.sleep(5.8)
+        time.sleep(6.0)
 
-        # Drain kernel buffer; server must have aborted the stalled connection.
+        # Drain kernel buffer; server must have aborted the stalled connection before delivering all bytes.
         stalled_sock.settimeout(1.0)
         closed = False
+        drained = 0
         try:
             for _ in range(500):
                 data = stalled_sock.recv(65536)
                 if not data:
                     closed = True
                     break
-        except (ConnectionResetError, BrokenPipeError, OSError):
+                drained += len(data)
+        except (socket.timeout, TimeoutError) as exc:
+            raise AssertionError(
+                f"stalled subscriber socket remained open (recv timed out after {drained}/{pushed_bytes} B)"
+            ) from exc
+        except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError):
             closed = True
         assert closed, "stalled subscriber was not aborted after write-stall timeout"
+        assert drained < pushed_bytes, (
+            f"expected stalled subscriber to be evicted before receiving all {pushed_bytes} B (got {drained} B)"
+        )
 
         # Active peer stays completely healthy.
         active.send(op="read")
         assert active.receive()["revision"] == active.revision
         print("PASS: stalled subscriber aborted by write-stall timeout; active peer healthy")
+
+
+def test_large_snapshot_survives_concurrent_edit(binary):
+    """ASTRA-R2-SVC-6: an opening subscriber draining a >4 MiB snapshot survives concurrent edits."""
+    pad = "x" * 1024
+    large_doc = {
+        "id": "large-snapshot-test",
+        "fps": 30,
+        "tracks": [{"id": "v", "type": "video"}],
+        "clips": [
+            clip(f"c-{i:04d}", startMs=i * 5000, durationMs=4000, name=f"Clip {i:04d} {pad}")
+            for i in range(5200)
+        ],
+        "markers": [{"id": "m0", "timeMs": 1000, "label": "Init"}],
+    }
+    with start(binary, large_doc) as endpoint, ExitStack() as stack:
+        active = Client(stack, endpoint)
+        assert len(json.dumps(active.snapshot).encode("utf-8")) > 5 * 1024 * 1024
+
+        opening = stack.enter_context(socket.create_connection(("127.0.0.1", endpoint["port"]), 5))
+        opening.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 16384)
+        opening.settimeout(10.0)
+        opening.sendall((json.dumps({"op": "open", "token": endpoint["token"]}) + "\n").encode())
+
+        # Read the first small chunk so the server starts draining the >5 MiB snapshot
+        # while >4 MiB still sits in its Qt socket write queue.
+        buf = bytearray()
+        first = opening.recv(16384)
+        assert first, "opening client disconnected immediately"
+        buf.extend(first)
+
+        # Commit small marker updates while the opening client's large snapshot drains.
+        for i in range(5):
+            active.send(
+                op="edit",
+                format="canonical",
+                name="markers.update",
+                payload={"ids": ["m0"], "patch": {"label": f"live-{i}"}},
+                expectedRevision=active.revision,
+                mutationId=f"large-snap-{i}",
+            )
+            active.update()
+
+        # Finish reading the full snapshot plus all 5 broadcast events.
+        lines = []
+        while len(lines) < 6:
+            while b"\n" in buf:
+                nl = buf.index(b"\n")
+                lines.append(bytes(buf[:nl]))
+                del buf[:nl + 1]
+                if len(lines) == 6:
+                    break
+            if len(lines) == 6:
+                break
+            chunk = opening.recv(65536)
+            assert chunk, f"opening client was disconnected after {len(lines)} frames and {len(buf)} buffered bytes"
+            buf.extend(chunk)
+
+        snap = json.loads(lines[0])
+        assert snap["type"] == "snapshot" and snap["revision"] == 0
+        assert len(lines[0]) > 5 * 1024 * 1024
+        for idx, raw in enumerate(lines[1:], start=1):
+            ev = json.loads(raw)
+            assert ev["type"] == "changed" and ev["revision"] == idx, ev
+        print(f"PASS: opening subscriber drained {len(lines[0])} B snapshot across 5 concurrent edits")
 
 
 if __name__ == "__main__":
@@ -339,3 +419,4 @@ if __name__ == "__main__":
     test_native_fixtures(sys.argv[1], Path(__file__).resolve().parents[1] / "fixtures")
     test_drain_fairness_and_fast_pipelined_reader(sys.argv[1])
     test_slow_subscriber_write_stall_timeout(sys.argv[1])
+    test_large_snapshot_survives_concurrent_edit(sys.argv[1])

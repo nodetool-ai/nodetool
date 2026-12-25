@@ -49,10 +49,12 @@ public:
       : bridge_(&bridge), hooks_(&hooks) {}
   // Between packets and frames: throws MediaStopped once stopped.
   void check() const {
-    if (hooks_->checkpoint) hooks_->checkpoint([this] { return bridge_->stopped(); });
-    if (bridge_->stopped()) throw MediaStopped();
+    if (hooks_ && hooks_->checkpoint && bridge_) {
+      hooks_->checkpoint([this] { return bridge_->stopped(); });
+    }
+    if (bridge_ && bridge_->stopped()) throw MediaStopped();
   }
-  bool stopped() const { return bridge_->stopped(); }
+  bool stopped() const { return bridge_ && bridge_->stopped(); }
   // The opaque pointer of an AVIOInterruptCB whose callback is
   // SessionStopBridge::interrupt.
   void* opaque() const { return const_cast<nodetool::jobs::SessionStopBridge*>(bridge_); }
@@ -75,8 +77,9 @@ template <class F>
 class MediaJob final : public nodetool::jobs::NativeJob {
 public:
   MediaJob(std::string name, std::shared_ptr<const MediaTestHooks> hooks, nodetool::jobs::JobCost cost,
-           std::vector<nodetool::jobs::ResourceLease> leases, F fn)
-      : leases_(std::move(leases)), name_(std::move(name)), hooks_(std::move(hooks)), cost_(cost), fn_(std::move(fn)) {}
+           std::vector<nodetool::jobs::ResourceLease> leases, F fn, std::stop_token extraStop = {})
+      : leases_(std::move(leases)), name_(std::move(name)), hooks_(std::move(hooks)), cost_(cost), fn_(std::move(fn)),
+        extraStop_(std::move(extraStop)) {}
 
   // The inputs it copied at submission, and the most its result holds.
   nodetool::jobs::JobCost cost() const override { return cost_; }
@@ -88,6 +91,11 @@ public:
     std::optional<nodetool::jobs::JobOutcome> outcome;
     {
       nodetool::jobs::SessionStopBridge::Binding binding(bridge, 1, stop);
+      // Connect any caller-supplied AbortSignal stop token to the same bridge
+      // so in-flight host operations observe independent signal aborts
+      // (ASTRA-R2-GR-9). Destroyed strictly before `bridge`.
+      std::stop_callback extraBind(extraStop_, [&bridge] { bridge.retire(); });
+      if (extraStop_.stop_requested()) bridge.retire();
       const MediaStop checks(bridge, *hooks_);
       try {
         if (hooks_->started) hooks_->started(name_, stop, [&bridge] { return bridge.stopped(); });
@@ -113,13 +121,16 @@ private:
   std::shared_ptr<const MediaTestHooks> hooks_;
   nodetool::jobs::JobCost cost_;
   F fn_;
+  std::stop_token extraStop_;
 };
 
 template <class F>
 std::unique_ptr<nodetool::jobs::NativeJob> makeMediaJob(std::string name, std::shared_ptr<const MediaTestHooks> hooks,
                                                         nodetool::jobs::JobCost cost,
-                                                        std::vector<nodetool::jobs::ResourceLease> leases, F fn) {
-  return std::make_unique<MediaJob<F>>(std::move(name), std::move(hooks), cost, std::move(leases), std::move(fn));
+                                                        std::vector<nodetool::jobs::ResourceLease> leases, F fn,
+                                                        std::stop_token extraStop = {}) {
+  return std::make_unique<MediaJob<F>>(std::move(name), std::move(hooks), cost, std::move(leases), std::move(fn),
+                                       std::move(extraStop));
 }
 
 // An operation on one media session: runs `fn(Body&,

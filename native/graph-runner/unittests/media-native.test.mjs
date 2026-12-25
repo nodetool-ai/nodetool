@@ -8,6 +8,9 @@ import {
   hasNativeMedia,
   loadMediaModule,
   probeMedia,
+  probeDurationSec,
+  probeHasAudio,
+  probeVideoStream,
   packetTimes,
   openVideoFrameEncoder,
   openRgbaFrameReader,
@@ -934,13 +937,18 @@ const clip16AvPath = `${root}/clip16-av.mp4`;
     assert(
       pipelineArgs !== null &&
         !pipelineArgs.filter.graph.includes("format=rgba") &&
-        pipelineArgs.spec.filter.includes(
-          "setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv"
-        ),
-      "M4 runPipeline omits format=rgba and injects colorSetparamsFilter"
+        pipelineArgs.spec.filter === undefined &&
+        pipelineArgs.spec.options?.colorspace === "bt709" &&
+        pipelineArgs.spec.options?.color_range === "tv",
+      "ASTRA-R2-GR-14 runPipeline omits format=rgba and passes color tags without setparams relabelling"
     );
     const colorProbe = await probeMedia(colorOut);
-    assert(colorProbe.video.width === 8, "M4 color-tagged runPipeline output probes cleanly");
+    assert(
+      colorProbe.video.width === 8 &&
+        colorProbe.video.colorspace === "bt709" &&
+        colorProbe.video.colorRange === "tv",
+      `ASTRA-R2-GR-14 color-tagged runPipeline output preserves metadata (cs=${colorProbe.video?.colorspace}, range=${colorProbe.video?.colorRange})`
+    );
   } finally {
     realMedia.runPipeline = realPipeline;
   }
@@ -1352,12 +1360,31 @@ const clip16AvPath = `${root}/clip16-av.mp4`;
     } finally {
       await decReader.close();
     }
-    // Every presentation timestamp 0.0, 0.1, ..., 1.2 (13 frames) must be present
-    // and cleanly decoded (none dropped by premature PTS >= toSec exit).
-    const inWindowDecoded = decodedPts.filter((t) => t >= -0.02 && t < 1.25);
+    // ASTRA-R2-GR-6: direct muxStreamCopy on an exact B-frame boundary where an
+    // in-window B-frame depends on an out-of-window reference frame must fail
+    // explicitly rather than leaking a visible frame past toSec.
+    let directBframeRejected = false;
+    try {
+      await globalThis.__host.media.muxStreamCopy({
+        inputs: [{ filePath: bframeClip, kind: "video", seekSec: 0, toSec: 1.25 }],
+        outPath: `${root}/bframe-direct-copy.mp4`,
+        format: "mp4"
+      });
+    } catch (e) {
+      directBframeRejected = String(e?.message ?? e).includes("out-of-window reference frame");
+    }
     assert(
-      hasReordered && inWindowDecoded.length >= 13,
-      `M6 B-frame stream-copy trim preserves all in-window frames (reordered=${hasReordered}, inWindow=${inWindowDecoded.length}, total=${decodedPts.length})`
+      !hasReordered || directBframeRejected,
+      "ASTRA-R2-GR-6 direct muxStreamCopy rejects B-frame boundary requiring out-of-window reference"
+    );
+
+    // Every presentation timestamp 0.0, 0.1, ..., 1.2 (13 frames) must be present
+    // AND zero decoded frames past the 1.25s boundary may be presented!
+    const inWindowDecoded = decodedPts.filter((t) => t >= -0.02 && t < 1.25);
+    const outOfWindowDecoded = decodedPts.filter((t) => t >= 1.25);
+    assert(
+      hasReordered && inWindowDecoded.length === 13 && outOfWindowDecoded.length === 0,
+      `ASTRA-R2-GR-6 B-frame trim keeps all 13 in-window frames with 0 frames >= 1.25s (reordered=${hasReordered}, inWindow=${inWindowDecoded.length}, outOfWindow=${outOfWindowDecoded.length}, total=${decodedPts.length})`
     );
   }
 
@@ -1511,6 +1538,461 @@ const clip16AvPath = `${root}/clip16-av.mp4`;
     assert(
       darProbe.video && darProbe.video.width === 16 && darProbe.video.height === 8,
       `M6 SAR 2/1 propagated through Filter::init and runPipeline (got ${darProbe.video?.width}x${darProbe.video?.height})`
+    );
+
+    // Filter::init propagates frame_rate so CFR filters such as xfade configure cleanly.
+    const xfadeOut = `${root}/xfade-cfr.mp4`;
+    await transformMedia({
+      inputs: [{ filePath: clip16Path }, { filePath: clip16Path }],
+      outPath: xfadeOut,
+      video: {
+        graph: "[0:v][1:v]xfade=transition=fade:duration=0.3:offset=1.0[outv]",
+        output: "outv"
+      },
+      audio: null
+    });
+    const xfadeProbe = await probeMedia(xfadeOut);
+    assert(
+      xfadeProbe.video && xfadeProbe.video.width === 16 && xfadeProbe.durationSec > 1.5,
+      `Filter::init frame_rate enables xfade transition (dur=${xfadeProbe.durationSec})`
+    );
+  }
+
+  // ASTRA-R2-GR-1: same-file overwrite is refused across runPipeline, encodeAudio,
+  // and muxAudio without clobbering the source, and a failed transform preserves
+  // any pre-existing destination file.
+  {
+    const inplacePath = `${root}/inplace-guard.mp4`;
+    const origBytes = await readFile(clip16AvPath);
+    await writeFile(inplacePath, origBytes);
+    for (const [label, opts] of [
+      [
+        "runPipeline",
+        { inputs: [{ filePath: inplacePath }], outPath: inplacePath, video: { filter: "hflip", input: 0 }, audio: null }
+      ],
+      [
+        "encodeAudio",
+        { inputs: [{ filePath: inplacePath }], outPath: inplacePath, video: null, audio: { filter: "anull", input: 0 }, audioCodec: "aac" }
+      ],
+      [
+        "muxAudio",
+        { inputs: [{ filePath: inplacePath }], outPath: inplacePath, video: { copy: 0 }, audio: { filter: "anull", input: 0 }, audioCodec: "aac" }
+      ]
+    ]) {
+      let rejected = false;
+      try {
+        await transformMedia(opts);
+      } catch {
+        rejected = true;
+      }
+      const after = await readFile(inplacePath);
+      assert(
+        rejected && after.byteLength === origBytes.byteLength && after[0] === origBytes[0],
+        `ASTRA-R2-GR-1 ${label} refuses same-file overwrite without truncating input`
+      );
+    }
+
+    const keepDest = `${root}/existing-dest-preserved.mp4`;
+    const sentinel = new Uint8Array([83, 65, 70, 69, 95, 68, 69, 83, 84]);
+    await writeFile(keepDest, sentinel);
+    let failed = false;
+    try {
+      await transformMedia({
+        inputs: [{ filePath: clip16AvPath }],
+        outPath: keepDest,
+        video: { filter: "hflip", input: 0 },
+        audio: null,
+        maxOutputBytes: 32
+      });
+    } catch {
+      failed = true;
+    }
+    const afterDest = await readFile(keepDest);
+    assert(
+      failed && afterDest.byteLength === sentinel.byteLength && afterDest[0] === 83,
+      "ASTRA-R2-GR-1 failing runPipeline leaves pre-existing destination intact"
+    );
+  }
+
+  // ASTRA-R2-GR-5: muxStreamCopy schedules on the shared output timeline so
+  // delayed audio + shortest cuts at the true shared-timeline end (not shifted
+  // by per-stream firstDts).
+  {
+    const delayedShortAudioAv = `${root}/delayed-short-audio.mkv`;
+    // Video is 2.0s (clip16Path); audio runs [0.5s, 1.2s] (0.7s duration ending at 1.2s).
+    const delayedShortAud = await openFilterComplex({
+      inputs: [{ filePath: `${root}/tone.wav`, kind: "audio", label: "a" }],
+      graph: "[a]apad=whole_dur=2,atrim=end=0.7,asetpts=PTS+0.5/TB[out]",
+      output: "out",
+      outputKind: "audio"
+    });
+    try {
+      await muxAudioWithVideoCopy({
+        videoPath: clip16Path,
+        audio: delayedShortAud.frames(),
+        outPath: delayedShortAudioAv,
+        format: "matroska",
+        codec: "aac",
+        sampleRate: 48000,
+        shortest: false
+      });
+    } finally {
+      await delayedShortAud.close();
+    }
+    const shortestOut = `${root}/delayed-short-audio-shortest.mkv`;
+    await transformMedia({
+      inputs: [{ filePath: delayedShortAudioAv }],
+      outPath: shortestOut,
+      format: "matroska",
+      video: { copy: 0 },
+      audio: { copy: 0 },
+      shortest: true
+    });
+    const vPts = await packetTimes(shortestOut);
+    const vMax = vPts.length ? Math.max(...vPts) : 0;
+    const pcm = await decodeAudioToPcm(shortestOut, { sampleRate: 48000, channels: 2 });
+    const aDur = pcm.samples.length / (pcm.channels * pcm.sampleRate);
+    assert(
+      vMax >= 1.0 && vMax <= 1.4 && aDur >= 0.5 && aDur <= 0.9,
+      `ASTRA-R2-GR-5 shortest cuts on shared output timeline ~1.2s (vMax=${vMax.toFixed(3)}, aDur=${aDur.toFixed(3)})`
+    );
+  }
+
+  // ASTRA-R2-GR-7: transformMedia honors shortest=false by default and
+  // muxAudioWithVideoCopy stops video at the shorter filtered audio when shortest=true.
+  {
+    const shortVid = `${root}/short-05s.mp4`;
+    await transformMedia({
+      inputs: [{ filePath: clip16Path, seekSec: 0, toSec: 0.5 }],
+      outPath: shortVid,
+      video: { copy: 0 },
+      audio: null
+    });
+    const defaultNoShortestOut = `${root}/default-no-shortest.mkv`;
+    await transformMedia({
+      inputs: [{ filePath: shortVid }, { filePath: `${root}/tone.wav` }],
+      outPath: defaultNoShortestOut,
+      format: "matroska",
+      video: { copy: 0 },
+      audio: { filter: "apad=whole_dur=1.5,atrim=end=1.5", input: 1 },
+      audioCodec: "aac"
+    });
+    const longPcm = await decodeAudioToPcm(defaultNoShortestOut, { sampleRate: 48000, channels: 2 });
+    const longAudDur = longPcm.samples.length / (longPcm.channels * longPcm.sampleRate);
+    assert(
+      longAudDur >= 1.2,
+      `ASTRA-R2-GR-7 omitted shortest defaults to false and keeps full 1.5s audio (got ${longAudDur.toFixed(3)}s)`
+    );
+
+    const shortestAudioWinsOut = `${root}/shortest-audio-wins.mkv`;
+    await transformMedia({
+      inputs: [{ filePath: clip16Path }, { filePath: `${root}/tone.wav` }],
+      outPath: shortestAudioWinsOut,
+      format: "matroska",
+      video: { copy: 0 },
+      audio: { filter: "atrim=end=0.5", input: 1 },
+      audioCodec: "aac",
+      shortest: true
+    });
+    const shortVideoPts = await packetTimes(shortestAudioWinsOut);
+    const shortVideoMax = shortVideoPts.length ? Math.max(...shortVideoPts) : 0;
+    assert(
+      shortVideoPts.length > 0 && shortVideoMax <= 0.75,
+      `ASTRA-R2-GR-7 shortest=true truncates 2s video to 0.5s filtered audio (vMax=${shortVideoMax.toFixed(3)}, pkts=${shortVideoPts.length})`
+    );
+  }
+
+  // ASTRA-R2-GR-8: filtering a delayed audio track preserves its offset relative
+  // to the container's shared origin instead of rebasing it to 0.
+  {
+    const delayedSrc = `${root}/delayed-audio-av.mkv`;
+    const filteredDelayedOut = `${root}/filtered-delayed-av.mkv`;
+    await transformMedia({
+      inputs: [{ filePath: delayedSrc, seekSec: 0, toSec: 1.0 }],
+      outPath: filteredDelayedOut,
+      format: "matroska",
+      video: { copy: 0 },
+      audio: { filter: "volume=0.8", input: 0 },
+      audioCodec: "aac",
+      shortest: false
+    });
+    const rAud = await openFilterGraph({
+      filePath: filteredDelayedOut,
+      kind: "audio",
+      filter: "aformat=sample_fmts=flt:sample_rates=48000:channel_layouts=stereo"
+    });
+    let firstPts = null;
+    try {
+      for await (const f of rAud.frames()) {
+        firstPts = f.ptsSec;
+        break;
+      }
+    } finally {
+      await rAud.close();
+    }
+    assert(
+      firstPts !== null && firstPts >= 0.35 && firstPts <= 0.7,
+      `ASTRA-R2-GR-8 filtered delayed audio preserves ~0.5s offset (got firstPts=${firstPts})`
+    );
+  }
+
+  // ASTRA-R2-GR-9: AbortSignal cancellation prevents concatCopy / transformMedia
+  // from overwriting an existing target.
+  {
+    const abortTarget = `${root}/abort-target.mp4`;
+    const sentinel = new Uint8Array([65, 66, 79, 82, 84]);
+    await writeFile(abortTarget, sentinel);
+    const ac = new ContextAbortController();
+    ac.abort(new Error("cancelled by caller"));
+    let concatAborted = false;
+    try {
+      await concatCopy({ inputPaths: [clip16Path], outPath: abortTarget, signal: ac.signal });
+    } catch {
+      concatAborted = true;
+    }
+    const after = await readFile(abortTarget);
+    assert(
+      concatAborted && after.byteLength === sentinel.byteLength && after[0] === 65,
+      "ASTRA-R2-GR-9 aborted concatCopy rejects without replacing destination"
+    );
+  }
+
+  // ASTRA-R2-GR-11: composite installMedia + installSandboxAvTracks with empty
+  // workspaceDir and writable assetDir keeps staging dir helper intact and
+  // writes mixed transformMedia output cleanly into assetDir.
+  {
+    const realMedia = globalThis.__host.media;
+    const assetDir = globalThis.__timelineAssetDir;
+    const inAssetClip = `${assetDir}/asset-only-in.mp4`;
+    const outAssetMixed = `${assetDir}/asset-only-mixed.mp4`;
+    await writeFile(inAssetClip, await readFile(clip16AvPath));
+    try {
+      globalThis.__host.media = globalThis.__mediaAssetOnly;
+      await transformMedia({
+        inputs: [{ filePath: inAssetClip, seekSec: 0, toSec: 0.6 }],
+        outPath: outAssetMixed,
+        video: { copy: 0 },
+        audio: { filter: "anull", input: 0 },
+        audioCodec: "aac",
+        shortest: true
+      });
+    } finally {
+      globalThis.__host.media = realMedia;
+    }
+    const assetProbe = await probeMedia(outAssetMixed);
+    assert(
+      Boolean(assetProbe.video) && Boolean(assetProbe.audio),
+      "ASTRA-R2-GR-11 mixed transformMedia succeeds when installMedia and installSandboxAvTracks share __host.media without workspaceDir"
+    );
+  }
+
+  // ASTRA-R2-GR-12: hasEncoder checks requested pixel format support, and both
+  // runPipeline and openEncoder fall back across fallbackSpecs during init only.
+  {
+    assert(await hasEncoder("libx264", "yuv420p"), "ASTRA-R2-GR-12 hasEncoder accepts libx264+yuv420p");
+    assert(!(await hasEncoder("libx264", "rgba")), "ASTRA-R2-GR-12 hasEncoder rejects libx264+rgba");
+    assert(!(await hasEncoder("libx264", "invalid_pix_fmt")), "ASTRA-R2-GR-12 hasEncoder rejects invalid pixelFormat");
+
+    const fbPipeOut = `${root}/fallback-init-pipeline.mp4`;
+    await globalThis.__host.media.runPipeline({
+      filter: {
+        inputs: [{ filePath: path, kind: "video", label: "in" }],
+        graph: "[in]null[out]",
+        output: "out",
+        outputKind: "video"
+      },
+      outPath: fbPipeOut,
+      fps: 1,
+      spec: { codec: "missing_primary_codec", pixelFormat: "yuv420p" },
+      fallbackSpecs: [{ codec: "libx264", pixelFormat: "yuv420p", options: { preset: "veryfast", crf: "0" } }]
+    });
+    const fbPipeProbe = await probeMedia(fbPipeOut);
+    assert(fbPipeProbe.video?.width === 8, "ASTRA-R2-GR-12 runPipeline init falls back to working fallbackSpec");
+
+    const fbEncOut = `${root}/fallback-init-encoder.mp4`;
+    const encId = globalThis.__host.media.openEncoder({
+      outPath: fbEncOut,
+      fps: 1,
+      width: 8,
+      height: 8,
+      input: "rgba",
+      spec: { codec: "missing_primary_codec", pixelFormat: "yuv420p" },
+      fallbackSpecs: [{ codec: "libx264", pixelFormat: "yuv420p", options: { preset: "veryfast", crf: "0" } }]
+    });
+    try {
+      const solid = new Uint8Array(8 * 8 * 4);
+      for (let i = 0; i < solid.length; i += 4) solid.set([32, 128, 224, 255], i);
+      await globalThis.__host.media.write(encId, solid);
+      await globalThis.__host.media.finish(encId);
+    } finally {
+      globalThis.__host.media.abort(encId);
+    }
+    const fbEncProbe = await probeMedia(fbEncOut);
+    assert(fbEncProbe.video?.width === 8, "ASTRA-R2-GR-12 streaming openEncoder init falls back to working fallbackSpec");
+  }
+
+  // ASTRA-R2-GR-13: audio/video ordinal selection reads metadata defaults from
+  // the exact selected stream ordinal, and rejects non-32-bit ordinals.
+  {
+    const mono16Path = `${root}/mono-16k.wav`;
+    const stereo48Path = `${root}/stereo-48k.wav`;
+    const makeRateWav = async (outWav, rate, layout) => {
+      const r = await openFilterComplex({
+        inputs: [{ filePath: `${root}/tone.wav`, kind: "audio", label: "a" }],
+        graph: `[a]atrim=end=0.3,aformat=sample_rates=${rate}:channel_layouts=${layout}[out]`,
+        output: "out",
+        outputKind: "audio"
+      });
+      try {
+        await encodeAudioToFile({
+          audio: r.frames(),
+          outPath: outWav,
+          codec: "pcm_s16le",
+          sampleRate: rate,
+          channels: layout === "mono" ? 1 : 2
+        });
+      } finally {
+        await r.close();
+      }
+    };
+    await makeRateWav(mono16Path, 16000, "mono");
+    await makeRateWav(stereo48Path, 48000, "stereo");
+    const dualRateMkv = `${root}/dual-rate.mkv`;
+    await globalThis.__host.media.muxStreamCopy({
+      inputs: [
+        { filePath: mono16Path, kind: "audio" },
+        { filePath: stereo48Path, kind: "audio" }
+      ],
+      outPath: dualRateMkv,
+      format: "matroska"
+    });
+    const ord1Out = `${root}/ord1-48k-stereo.wav`;
+    await transformMedia({
+      inputs: [{ filePath: dualRateMkv }],
+      outPath: ord1Out,
+      video: null,
+      audio: { graph: "[0:a:1]anull[outa]", output: "outa" },
+      audioCodec: "pcm_s16le"
+    });
+    const ord1Probe = await probeMedia(ord1Out);
+    assert(
+      ord1Probe.audio?.sampleRate === 48000 && ord1Probe.audio?.channels === 2,
+      `ASTRA-R2-GR-13 [0:a:1] inherits 48kHz stereo from track 1 (got ${ord1Probe.audio?.sampleRate}Hz ${ord1Probe.audio?.channels}ch)`
+    );
+
+    let overflowOrdinalRejected = false;
+    try {
+      await transformMedia({
+        inputs: [{ filePath: dualRateMkv }],
+        outPath: `${root}/overflow-ord.wav`,
+        video: null,
+        audio: { graph: "[0:a:999999999999]anull[outa]", output: "outa" },
+        audioCodec: "pcm_s16le"
+      });
+    } catch {
+      overflowOrdinalRejected = true;
+    }
+    assert(overflowOrdinalRejected, "ASTRA-R2-GR-13 out-of-range ordinal [0:a:999999999999] is rejected");
+  }
+
+  // ASTRA-R2-GR-14: requesting color_range/colorspace performs real pixel range
+  // conversion via swscale rather than relabelling limited-range samples as full.
+  {
+    const tvSrc = `${root}/tv-black-white.mp4`;
+    const encTv = await openVideoFrameEncoder({
+      outPath: tvSrc,
+      fps: 2,
+      input: "rgba",
+      width: 16,
+      height: 16,
+      spec: {
+        codec: "libx264",
+        pixelFormat: "yuv420p",
+        filter: "scale=out_color_matrix=bt709:out_range=tv",
+        options: { preset: "veryfast", crf: "0" }
+      }
+    });
+    const bw = new Uint8Array(16 * 16 * 4);
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 16; x++) {
+        // 4 quadrants: top-left black (0,0,0), top-right white (255,255,255),
+        // bottom-left pure red (255,0,0), bottom-right pure blue (0,0,255).
+        let r = 0, g = 0, b = 0;
+        if (y < 8 && x >= 8) { r = 255; g = 255; b = 255; }
+        else if (y >= 8 && x < 8) { r = 255; g = 0; b = 0; }
+        else if (y >= 8 && x >= 8) { r = 0; g = 0; b = 255; }
+        const off = (y * 16 + x) * 4;
+        bw[off] = r;
+        bw[off + 1] = g;
+        bw[off + 2] = b;
+        bw[off + 3] = 255;
+      }
+    }
+    await encTv.write(bw);
+    await encTv.finish();
+
+    const pcOut = `${root}/pc-black-white.mp4`;
+    await transformMedia({
+      inputs: [{ filePath: tvSrc }],
+      outPath: pcOut,
+      video: { filter: "null", input: 0 },
+      audio: null,
+      videoEncoder: {
+        codec: "libx264",
+        pixelFormat: "yuv420p",
+        options: { preset: "veryfast", crf: "0", color_range: "pc", colorspace: "bt709" }
+      }
+    });
+    const pcProbe = await probeMedia(pcOut);
+    const pcReader = await openRgbaFrameReader({ filePath: pcOut, filter: "format=rgba" });
+    let pcFrame = null;
+    try {
+      pcFrame = await pcReader.next();
+    } finally {
+      await pcReader.close();
+    }
+    const sample = (x, y) => {
+      const off = (y * 16 + x) * 4;
+      return pcFrame ? [pcFrame.rgba[off], pcFrame.rgba[off + 1], pcFrame.rgba[off + 2]] : [-1, -1, -1];
+    };
+    const [blkR, blkG, blkB] = sample(3, 3);
+    const [whtR, whtG, whtB] = sample(12, 3);
+    const [redR, redG, redB] = sample(3, 12);
+    const [bluR, bluG, bluB] = sample(12, 12);
+    assert(
+      pcProbe.video?.colorRange === "pc" &&
+        pcProbe.video?.colorspace === "bt709" &&
+        blkR <= 10 && blkG <= 10 && blkB <= 10 &&
+        whtR >= 245 && whtG >= 245 && whtB >= 245 &&
+        redR >= 230 && redG <= 25 && redB <= 25 &&
+        bluR <= 25 && bluG <= 25 && bluB >= 230,
+      `ASTRA-R2-GR-14 tv->pc conversion preserves black/white/chroma pixels and pc/bt709 tags (range=${pcProbe.video?.colorRange}, cs=${pcProbe.video?.colorspace}, blk=${blkR},${blkG},${blkB}, wht=${whtR},${whtG},${whtB}, red=${redR},${redG},${redB}, blu=${bluR},${bluG},${bluB})`
+    );
+  }
+
+  // ASTRA-R2-GR-15: probeMedia, probeDurationSec, probeHasAudio, probeVideoStream,
+  // and packetTimes accept Uint8Array buffers directly via in-memory AVIO.
+  {
+    const mp4Bytes = await readFile(clip16AvPath);
+    const byteProbe = await probeMedia(mp4Bytes);
+    const pathProbe = await probeMedia(clip16AvPath);
+    const byteDur = await probeDurationSec(mp4Bytes);
+    const byteHasAudio = await probeHasAudio(mp4Bytes);
+    const byteVideo = await probeVideoStream(mp4Bytes);
+    const bytePts = await packetTimes(mp4Bytes);
+    const mod = await loadMediaModule();
+    const modProbe = await mod.probeMedia(mp4Bytes);
+    assert(
+      byteProbe.video?.width === pathProbe.video?.width &&
+        byteProbe.video?.height === pathProbe.video?.height &&
+        Boolean(byteProbe.audio) === Boolean(pathProbe.audio) &&
+        typeof byteDur === "number" &&
+        byteDur > 1.5 &&
+        byteHasAudio === true &&
+        byteVideo?.width === 16 &&
+        bytePts.length === 20 &&
+        modProbe.video?.width === 16,
+      `ASTRA-R2-GR-15 Uint8Array probe/packetTimes match path-based results (dur=${byteDur}, pts=${bytePts.length})`
     );
   }
 }

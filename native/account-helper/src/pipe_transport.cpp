@@ -1,13 +1,22 @@
 #include "pipe_transport.h"
 
+#include <algorithm>
 #include <chrono>
+#include <stop_token>
 
 namespace nodetool::account_helper {
 
-namespace {
-// How often a waiting request looks at its cancel flag.
-constexpr std::chrono::milliseconds kCancelPoll{50};
-} // namespace
+// Per-request wait state.
+//
+// Thread affinity: thread-safe. `mutex` guards `response`, `cancelled`, and
+// `closed`.
+struct PipeTransport::PendingRequest {
+  std::mutex mutex;
+  std::condition_variable cv;
+  std::optional<account::HttpResponse> response;
+  bool cancelled = false;
+  bool closed = false;
+};
 
 account::HttpResponse PipeTransport::send(const account::HttpRequest& request) { return send(request, {}, nullptr); }
 
@@ -19,6 +28,7 @@ account::HttpResponse PipeTransport::send(const account::HttpRequest& request, c
   if (stopped()) {
     return {};
   }
+  auto pending = std::make_shared<PendingRequest>();
   uint64_t id = 0;
   {
     const std::lock_guard lock(mutex_);
@@ -26,8 +36,34 @@ account::HttpResponse PipeTransport::send(const account::HttpRequest& request, c
       return {};
     }
     id = nextId_++;
-    waiting_.emplace(id, std::nullopt);
+    waiting_.emplace(id, pending);
   }
+
+  const auto onCancel = [pending] {
+    {
+      const std::lock_guard lock(pending->mutex);
+      pending->cancelled = true;
+    }
+    pending->cv.notify_one();
+  };
+  std::optional<std::stop_callback<decltype(onCancel)>> stopRequest;
+  if (request.cancel) {
+    stopRequest.emplace(request.cancel->stopToken(), onCancel);
+  }
+  std::optional<std::stop_callback<decltype(onCancel)>> stopAlso;
+  if (alsoCancel) {
+    stopAlso.emplace(alsoCancel->stopToken(), onCancel);
+  }
+
+  {
+    const std::lock_guard pendingLock(pending->mutex);
+    if (pending->cancelled || pending->closed) {
+      const std::lock_guard lock(mutex_);
+      waiting_.erase(id);
+      return {};
+    }
+  }
+
   nlohmann::json headers = nlohmann::json::array();
   for (const auto& [name, value] : request.headers) {
     headers.push_back({name, value});
@@ -49,47 +85,67 @@ account::HttpResponse PipeTransport::send(const account::HttpRequest& request, c
   }
   emit_(message);
 
-  const auto deadline = std::chrono::steady_clock::now() + request.timeout;
-  std::unique_lock lock(mutex_);
-  for (;;) {
-    auto it = waiting_.find(id);
-    if (it->second) {
-      account::HttpResponse response = std::move(*it->second);
-      waiting_.erase(it);
-      return response;
+  const auto clampedTimeout = std::max(request.timeout, std::chrono::milliseconds{0});
+  const auto deadline = std::chrono::steady_clock::now() + clampedTimeout;
+  std::unique_lock pendingLock(pending->mutex);
+  pending->cv.wait_until(pendingLock, deadline, [&] {
+    return pending->response.has_value() || pending->cancelled || pending->closed;
+  });
+  if (pending->response.has_value()) {
+    account::HttpResponse response = std::move(*pending->response);
+    pendingLock.unlock();
+    {
+      const std::lock_guard lock(mutex_);
+      waiting_.erase(id);
     }
-    const bool cancelled = stopped();
-    if (closed_ || cancelled || std::chrono::steady_clock::now() >= deadline) {
-      waiting_.erase(it);
-      const bool tellMain = !closed_;
-      lock.unlock();
-      if (tellMain) {
-        emit_({{"type", "httpCancel"}, {"id", id}});
-      }
-      return {};
-    }
-    answered_.wait_for(lock, kCancelPoll);
+    return response;
   }
+  const bool wasClosed = pending->closed;
+  pendingLock.unlock();
+  bool tellMain = false;
+  {
+    const std::lock_guard lock(mutex_);
+    waiting_.erase(id);
+    tellMain = !closed_ && !wasClosed;
+  }
+  if (tellMain) {
+    emit_({{"type", "httpCancel"}, {"id", id}});
+  }
+  return {};
 }
 
 void PipeTransport::deliver(uint64_t id, account::HttpResponse response) {
+  std::shared_ptr<PendingRequest> pending;
   {
     const std::lock_guard lock(mutex_);
     auto it = waiting_.find(id);
     if (it == waiting_.end()) {
       return;
     }
-    it->second = std::move(response);
+    pending = std::move(it->second);
+    waiting_.erase(it);
   }
-  answered_.notify_all();
+  {
+    const std::lock_guard lock(pending->mutex);
+    pending->response = std::move(response);
+  }
+  pending->cv.notify_one();
 }
 
 void PipeTransport::close() {
+  std::map<uint64_t, std::shared_ptr<PendingRequest>> pending;
   {
     const std::lock_guard lock(mutex_);
     closed_ = true;
+    pending.swap(waiting_);
   }
-  answered_.notify_all();
+  for (auto& [id, entry] : pending) {
+    {
+      const std::lock_guard lock(entry->mutex);
+      entry->closed = true;
+    }
+    entry->cv.notify_one();
+  }
 }
 
 } // namespace nodetool::account_helper

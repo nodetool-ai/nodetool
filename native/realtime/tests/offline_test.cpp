@@ -8,6 +8,7 @@
 #include <iostream>
 #include <iterator>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <thread>
 #ifndef _WIN32
@@ -176,91 +177,197 @@ void offlineCancellationLeavesNoPartialWavs(const std::filesystem::path& directo
     std::atomic<bool> preCancel{true};
     OfflineOptions preOpts{"10", "60", directory / "pre-cancel", {}, {}, true, &preCancel};
     const auto preRes = runOffline(planJson, preOpts);
-    require(preRes.error && preRes.error->reason == "cancelled", "Pre-cancelled export did not report cancelled");
+    require(preRes.error && preRes.error->reason == "cancelled" && preRes.cancelled,
+            "Pre-cancelled export did not report cancelled");
     require(!std::filesystem::exists(preOpts.output), "Pre-cancelled export created output directory");
 
     // 2. Concurrent mid-export cancellation removes all .partial.wav and leaves 0 .wav files.
-    std::atomic<bool> midCancel{false};
-    const auto midOut = directory / "mid-cancel";
-    OfflineOptions midOpts{"300", "60", midOut, {}, {}, true, &midCancel};
-    std::thread canceller([&] {
+    // Thread-safe (atomic flag + immutable target path): shared via std::shared_ptr
+    // between the test thread and canceller jthread so no raw stack pointer is
+    // captured across threads (native rules 1, 9, 12).
+    struct MidCancelState {
+        std::filesystem::path outputDir;
+        std::atomic<bool> cancel{false};
+    };
+    auto midState = std::make_shared<MidCancelState>();
+    midState->outputDir = directory / "mid-cancel";
+    OfflineOptions midOpts{"300", "60", midState->outputDir, {}, {}, true, &midState->cancel};
+    std::jthread canceller([midState](const std::stop_token& stop) {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-        while (!std::filesystem::exists(midOut) && std::chrono::steady_clock::now() < deadline) {
+        while (!stop.stop_requested() && !std::filesystem::exists(midState->outputDir) &&
+               std::chrono::steady_clock::now() < deadline) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        midCancel.store(true, std::memory_order_release);
+        if (!stop.stop_requested()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            midState->cancel.store(true, std::memory_order_release);
+        }
     });
     const auto start = std::chrono::steady_clock::now();
     const auto midRes = runOffline(planJson, midOpts);
     const auto elapsed = std::chrono::steady_clock::now() - start;
+    canceller.request_stop();
     canceller.join();
-    require(midRes.error && midRes.error->reason == "cancelled", "Mid-export cancel did not report cancelled");
+    require(midRes.error && midRes.error->reason == "cancelled" && midRes.cancelled,
+            "Mid-export cancel did not report cancelled");
     require(elapsed < std::chrono::seconds(5), "Mid-export cancel took too long to unwind");
-    require(!std::filesystem::exists(midOut / "audio.wav") &&
-            !std::filesystem::exists(midOut / "audio.partial.wav") &&
-            !std::filesystem::exists(midOut / "audio-1.wav") &&
-            !std::filesystem::exists(midOut / "audio-1.partial.wav") &&
-            !std::filesystem::exists(midOut / "manifest.json") &&
-            !std::filesystem::exists(midOut / "manifest.partial.json"),
+    require(!std::filesystem::exists(midState->outputDir / "audio.wav") &&
+            !std::filesystem::exists(midState->outputDir / "audio.partial.wav") &&
+            !std::filesystem::exists(midState->outputDir / "audio-1.wav") &&
+            !std::filesystem::exists(midState->outputDir / "audio-1.partial.wav") &&
+            !std::filesystem::exists(midState->outputDir / "manifest.json") &&
+            !std::filesystem::exists(midState->outputDir / "manifest.partial.json"),
             "Mid-export cancel left partial WAV or manifest files behind");
 
+    // 3. ASTRA-R2-SVC-12: Cancellation checked immediately before manifest.json
+    // publication rolls back even already-renamed WAVs and reports cancelled=true.
+    {
+        std::atomic<bool> preManifestCancel{false};
+        const auto preManifestOut = directory / "pre-manifest-cancel";
+        bool sawRenamedWavs = false;
+        OfflineOptions opts{"0.1", "60", preManifestOut, {}, {}, true, &preManifestCancel};
+        opts.beforeManifestPublishForTest = [&] {
+            sawRenamedWavs = std::filesystem::exists(preManifestOut / "audio.wav") &&
+                             std::filesystem::exists(preManifestOut / "audio-1.wav") &&
+                             !std::filesystem::exists(preManifestOut / "manifest.json");
+            preManifestCancel.store(true, std::memory_order_release);
+        };
+        const auto res = runOffline(planJson, opts);
+        require(sawRenamedWavs, "Pre-manifest test hook did not observe renamed WAVs before manifest publish");
+        require(res.error && res.error->reason == "cancelled" && res.cancelled,
+                "Pre-manifest cancellation did not report cancelled");
+        require(!std::filesystem::exists(preManifestOut / "audio.wav") &&
+                !std::filesystem::exists(preManifestOut / "audio-1.wav") &&
+                !std::filesystem::exists(preManifestOut / "manifest.json") &&
+                !std::filesystem::exists(preManifestOut / "manifest.partial.json") &&
+                !std::filesystem::exists(preManifestOut),
+                "Pre-manifest cancellation failed to roll back renamed WAVs and output directory");
+    }
+
+    // 4. ASTRA-R2-SVC-12: Late cancellation arriving AFTER manifest.json commits
+    // preserves committed success (cancelled=false, no error, intact output).
+    {
+        std::atomic<bool> postCommitCancel{false};
+        const auto postCommitOut = directory / "post-commit-cancel";
+        bool sawCommittedManifest = false;
+        OfflineOptions opts{"0.1", "60", postCommitOut, {}, {}, true, &postCommitCancel};
+        opts.afterManifestPublishForTest = [&] {
+            sawCommittedManifest = std::filesystem::exists(postCommitOut / "manifest.json");
+            postCommitCancel.store(true, std::memory_order_release);
+        };
+        const auto res = runOffline(planJson, opts);
+        require(sawCommittedManifest, "Post-commit test hook did not observe committed manifest.json");
+        require(!res.error && !res.cancelled && res.samples == 4800 && res.frames == 6,
+                "Post-commit late cancellation unexpectedly failed or marked export cancelled");
+        require(std::filesystem::exists(postCommitOut / "audio.wav") &&
+                std::filesystem::exists(postCommitOut / "audio-1.wav") &&
+                std::filesystem::exists(postCommitOut / "manifest.json"),
+                "Post-commit late cancellation damaged committed export outputs");
+    }
+
+    // 5. ASTRA-R2-SVC-12: offlineMain() propagates explicit outCancelled outcome
+    // so the CLI honors exit 0 on committed success even if a late signal arrives,
+    // and returns 128 + sig only on actual pre-commit cancellation.
+    {
+        const auto cliPlanFile = directory / "cli-cancel-plan.json";
+        {
+            std::ofstream pf(cliPlanFile, std::ios::binary | std::ios::trunc);
+            pf << planJson;
+        }
+        const auto cliOutSuccess = directory / "cli-success-out";
+        std::atomic<bool> cancelFlag{false};
+        bool outCancelled = true;
+        const std::vector<std::string> okArgs{
+            cliPlanFile.string(), "--duration", "0.05", "--fps", "60", "--out", cliOutSuccess.string()};
+        const int okRc = offlineMain(okArgs, &cancelFlag, &outCancelled);
+        require(okRc == 0 && !outCancelled, "offlineMain committed export should return 0 with outCancelled=false");
+        require(std::filesystem::exists(cliOutSuccess / "manifest.json"),
+                "offlineMain committed export missing manifest.json");
+        // Simulate a late signal arriving right after commit: exit status stays 0.
+        const int simulatedLateSig = 15;
+        const int cliExitAfterLateSig = (outCancelled && simulatedLateSig > 0) ? (128 + simulatedLateSig) : okRc;
+        require(cliExitAfterLateSig == 0, "Late signal after committed offlineMain must preserve exit 0");
+
+        // Re-running against the existing directory fails with non-cancel error (outCancelled=false).
+        outCancelled = true;
+        const int existRc = offlineMain(okArgs, &cancelFlag, &outCancelled);
+        require(existRc == 1 && !outCancelled,
+                "Existing-directory error must not report outCancelled=true");
+
+        // Pre-cancelled offlineMain sets outCancelled=true so CLI returns 128 + sig.
+        cancelFlag.store(true, std::memory_order_release);
+        outCancelled = false;
+        const std::vector<std::string> cancelArgs{
+            cliPlanFile.string(), "--duration", "10", "--fps", "60", "--out",
+            (directory / "cli-precancel-out").string()};
+        const int cancelRc = offlineMain(cancelArgs, &cancelFlag, &outCancelled);
+        require(cancelRc == 1 && outCancelled,
+                "Pre-cancelled offlineMain must return 1 with outCancelled=true");
+        const int cliExitOnCancel = (outCancelled && simulatedLateSig > 0) ? (128 + simulatedLateSig) : cancelRc;
+        require(cliExitOnCancel == 128 + simulatedLateSig,
+                "Cancelled offlineMain must map to 128 + sig");
+    }
+
 #if !defined(_WIN32) && defined(NT_REALTIME_BIN)
-    // 3. Real POSIX SIGTERM sent to nodetool-realtime mid-export leaves 0 partial WAVs.
+    // 6. ASTRA-R2-SVC-22 & SVC-12: Real POSIX SIGTERM and SIGINT sent to
+    // nodetool-realtime mid-export (using scoped signal watcher with zero
+    // mutable globals) exit 128 + sig and leave 0 partial WAV/manifest files.
     const auto planFile = directory / "sigterm-plan.json";
     {
         std::ofstream pf(planFile, std::ios::binary | std::ios::trunc);
         pf << planJson;
     }
-    const auto sigOut = directory / "sigterm-out";
     const std::string bin = NT_REALTIME_BIN;
     const std::string planArg = planFile.string();
-    const std::string outArg = sigOut.string();
-    const pid_t pid = ::fork();
-    require(pid >= 0, "fork failed for SIGTERM test");
-    if (pid == 0) {
-        std::array<char*, 10> argv{
-            const_cast<char*>(bin.c_str()),
-            const_cast<char*>("live"),
-            const_cast<char*>(planArg.c_str()),
-            const_cast<char*>("--duration"),
-            const_cast<char*>("300"),
-            const_cast<char*>("--fps"),
-            const_cast<char*>("60"),
-            const_cast<char*>("--out"),
-            const_cast<char*>(outArg.c_str()),
-            nullptr
-        };
-        ::execv(bin.c_str(), argv.data());
-        ::_exit(127);
-    }
-    const auto waitDirDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (!std::filesystem::exists(sigOut) && std::chrono::steady_clock::now() < waitDirDeadline) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(2));
-    }
-    std::this_thread::sleep_for(std::chrono::milliseconds(15));
-    const auto termStart = std::chrono::steady_clock::now();
-    require(::kill(pid, SIGTERM) == 0, "kill(SIGTERM) failed");
-    int status = 0;
-    bool reaped = false;
-    const auto waitExitDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (std::chrono::steady_clock::now() < waitExitDeadline) {
-        const pid_t r = ::waitpid(pid, &status, WNOHANG);
-        if (r == pid) { reaped = true; break; }
-        std::this_thread::sleep_for(std::chrono::milliseconds(2));
-    }
-    if (!reaped) {
-        (void)::kill(pid, SIGKILL);
-        (void)::waitpid(pid, &status, 0);
-        throw std::runtime_error("nodetool-realtime hung after SIGTERM");
-    }
-    const auto termElapsed = std::chrono::steady_clock::now() - termStart;
-    require(termElapsed < std::chrono::seconds(2), "SIGTERM shutdown took too long");
-    require(WIFEXITED(status) && WEXITSTATUS(status) == 128 + SIGTERM,
-            "Expected graceful 128+SIGTERM exit code");
-    if (std::filesystem::exists(sigOut)) {
-        for (const auto& entry : std::filesystem::directory_iterator(sigOut)) {
-            throw std::runtime_error("SIGTERM left artifact behind: " + entry.path().filename().string());
+    for (const int sig : {SIGTERM, SIGINT}) {
+        const auto sigOut = directory / ("signal-out-" + std::to_string(sig));
+        const std::string outArg = sigOut.string();
+        const pid_t pid = ::fork();
+        require(pid >= 0, "fork failed for signal test");
+        if (pid == 0) {
+            std::array<char*, 10> argv{
+                const_cast<char*>(bin.c_str()),
+                const_cast<char*>("live"),
+                const_cast<char*>(planArg.c_str()),
+                const_cast<char*>("--duration"),
+                const_cast<char*>("300"),
+                const_cast<char*>("--fps"),
+                const_cast<char*>("60"),
+                const_cast<char*>("--out"),
+                const_cast<char*>(outArg.c_str()),
+                nullptr
+            };
+            ::execv(bin.c_str(), argv.data());
+            ::_exit(127);
+        }
+        const auto waitDirDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (!std::filesystem::exists(sigOut) && std::chrono::steady_clock::now() < waitDirDeadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        const auto termStart = std::chrono::steady_clock::now();
+        require(::kill(pid, sig) == 0, "kill(sig) failed");
+        int status = 0;
+        bool reaped = false;
+        const auto waitExitDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (std::chrono::steady_clock::now() < waitExitDeadline) {
+            const pid_t r = ::waitpid(pid, &status, WNOHANG);
+            if (r == pid) { reaped = true; break; }
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        if (!reaped) {
+            (void)::kill(pid, SIGKILL);
+            (void)::waitpid(pid, &status, 0);
+            throw std::runtime_error("nodetool-realtime hung after signal");
+        }
+        const auto termElapsed = std::chrono::steady_clock::now() - termStart;
+        require(termElapsed < std::chrono::seconds(2), "Signal shutdown took too long");
+        require(WIFEXITED(status) && WEXITSTATUS(status) == 128 + sig,
+                "Expected graceful 128+signal exit code");
+        if (std::filesystem::exists(sigOut)) {
+            for (const auto& entry : std::filesystem::directory_iterator(sigOut)) {
+                throw std::runtime_error("Signal left artifact behind: " + entry.path().filename().string());
+            }
         }
     }
 #endif

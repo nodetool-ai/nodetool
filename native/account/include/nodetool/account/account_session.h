@@ -158,20 +158,21 @@ public:
 
   // The local sign-out steps, which always complete, then one attempt to end
   // every pending session on the server.
-  ServerEnd signOut();
+  ServerEnd signOut(std::stop_token stop = {});
 
   // The local sign-out steps alone. Returns false when they could not be
-  // written (ServerEnd::NotSaved). The caller ends the server sessions with
-  // endPendingSessions(), such as on another thread.
-  bool signOutLocally();
+  // written (ServerEnd::NotSaved) or when stopped while waiting for the lock.
+  // The caller ends the server sessions with endPendingSessions(), such as on
+  // another thread.
+  bool signOutLocally(std::stop_token stop = {});
 
   // One attempt to end every pending session on the server. Call at each
   // connectivity change and at app start, spaced by endSessionRetryDelay.
-  ServerEnd endPendingSessions();
+  ServerEnd endPendingSessions(std::stop_token stop = {});
 
   // Re-read the generation file, for the app's file watcher. When it changed,
   // adopt the record as the request rule would. Returns true when it changed.
-  bool checkGenerationFile();
+  bool checkGenerationFile(std::stop_token stop = {});
 
   // The display state, read from the record and cached against `session.gen`
   // and `signout.gen` so idle polling does not re-read the OS keychain.
@@ -263,6 +264,7 @@ private:
 // The record is written before the generation file here, unlike a refresh
 // or a sign-out: a kill between the two then leaves a record the repair rule
 // adopts, never a session whose handle nothing on the computer holds (FC4).
-bool recordSignIn(SecretStore& store, const AccountSessionOptions& options, const TokenSet& tokens);
+bool recordSignIn(SecretStore& store, const AccountSessionOptions& options, const TokenSet& tokens,
+                  std::stop_token stop = {});
 
 } // namespace nodetool::account
