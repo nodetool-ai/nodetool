@@ -698,6 +698,99 @@ describe("renderShots", () => {
     expect(state.document.shots[1].clip?.asset_id).toBe("asset-2");
     expect(state.document.shots[1].covered_by).toBeNull();
   });
+
+  it("preserves clearedFollowerShotIds on error outcome when a later production candidate fails after candidate 1 cleared followers (N2)", async () => {
+    const makeCoveredBoard = () =>
+      board([
+        shot({
+          id: "s1",
+          index: 0,
+          render_mode: "direct",
+          status: "rendered",
+          production: {
+            schema_version: 1,
+            speech_mode: "none",
+            requested_take_count: 2
+          },
+          clip: {
+            type: "video",
+            asset_id: "scene-clip-1",
+            uri: "asset://scene-clip-1",
+            covers: [
+              { shot_id: "s1", start_seconds: 0, end_seconds: 3 },
+              { shot_id: "s2", start_seconds: 3, end_seconds: 6 },
+              { shot_id: "s3", start_seconds: 6, end_seconds: 9 }
+            ]
+          }
+        }),
+        shot({
+          id: "s2",
+          index: 1,
+          status: "rendered",
+          covered_by: { shot_id: "s1", start_seconds: 3, end_seconds: 6 }
+        }),
+        shot({
+          id: "s3",
+          index: 2,
+          status: "rendered",
+          covered_by: { shot_id: "s1", start_seconds: 6, end_seconds: 9 }
+        })
+      ]);
+
+    // Case 1: candidate 2 throws in runGeneration after candidate 1 landed.
+    const doc1 = makeCoveredBoard();
+    let genCall = 0;
+    const { host: host1, state: state1 } = fakeHost(doc1, {
+      runGeneration: async () => {
+        genCall += 1;
+        if (genCall === 2) {
+          throw new Error("provider timeout on candidate 2");
+        }
+        return {
+          output: BYTES,
+          assets: [{ asset_id: "cand-1", uri: "asset://cand-1" }]
+        };
+      }
+    });
+    const outcomes1 = await renderShots(
+      host1,
+      { id: "b1" },
+      planShotRenders(doc1, NO_ENTITIES, "clip", ["s1"]),
+      { newId: ids() }
+    );
+    expect(outcomes1[0].ok).toBe(false);
+    expect(outcomes1[0].error).toContain("provider timeout on candidate 2");
+    expect(outcomes1[0].clearedFollowerShotIds).toEqual(["s2", "s3"]);
+    expect(state1.document.shots[1].covered_by).toBeNull();
+    expect(state1.document.shots[2].covered_by).toBeNull();
+
+    // Case 2: candidate 2 returns no persisted asset after candidate 1 landed.
+    const doc2 = makeCoveredBoard();
+    let genCall2 = 0;
+    const { host: host2, state: state2 } = fakeHost(doc2, {
+      runGeneration: async () => {
+        genCall2 += 1;
+        if (genCall2 === 2) {
+          return { output: BYTES, assets: [] };
+        }
+        return {
+          output: BYTES,
+          assets: [{ asset_id: "cand-1", uri: "asset://cand-1" }]
+        };
+      }
+    });
+    const outcomes2 = await renderShots(
+      host2,
+      { id: "b2" },
+      planShotRenders(doc2, NO_ENTITIES, "clip", ["s1"]),
+      { newId: ids() }
+    );
+    expect(outcomes2[0].ok).toBe(false);
+    expect(outcomes2[0].error).toContain("could not be saved as an asset");
+    expect(outcomes2[0].clearedFollowerShotIds).toEqual(["s2", "s3"]);
+    expect(state2.document.shots[1].covered_by).toBeNull();
+    expect(state2.document.shots[2].covered_by).toBeNull();
+  });
 });
 
 describe("render policy before provider spend", () => {

@@ -993,12 +993,19 @@ async function syncRenderedClipsToTimelineWithReassembly(
     (outcome): outcome is SceneClipTimelineOutcome & { assetId: string } =>
       outcome.ok && outcome.kind === "clip" && outcome.assetId !== undefined
   );
-  if (!row.timeline_id || landed.length === 0) return empty;
   const clearedFollowerShotIds = [
     ...new Set(
-      landed.flatMap((outcome) => outcome.clearedFollowerShotIds ?? [])
+      outcomes
+        .filter((outcome) => outcome.kind === "clip")
+        .flatMap((outcome) => outcome.clearedFollowerShotIds ?? [])
     )
   ];
+  if (
+    !row.timeline_id ||
+    (landed.length === 0 && clearedFollowerShotIds.length === 0)
+  ) {
+    return empty;
+  }
   const { Storyboard: Boards, TimelineSequence } = await import(
     "@nodetool-ai/models"
   );

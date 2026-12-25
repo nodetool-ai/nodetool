@@ -1172,6 +1172,78 @@ describe("storyboards capability behaviour", () => {
     ).toBeNull();
   });
 
+  it("reports timeline_reassembly_needed when candidate 1 clears followers and a later candidate fails (N2)", async () => {
+    const board = await makeBoard([
+      shot({
+        id: "s1",
+        index: 0,
+        duration_seconds: 3,
+        render_mode: "direct",
+        status: "rendered",
+        production: {
+          schema_version: 1,
+          speech_mode: "none",
+          requested_take_count: 2
+        },
+        clip: {
+          type: "video",
+          asset_id: "scene-clip-n2",
+          uri: "asset://scene-clip-n2",
+          duration: 9,
+          covers: [
+            { shot_id: "s1", start_seconds: 0, end_seconds: 3 },
+            { shot_id: "s2", start_seconds: 3, end_seconds: 6 },
+            { shot_id: "s3", start_seconds: 6, end_seconds: 9 }
+          ]
+        }
+      }),
+      shot({
+        id: "s2",
+        index: 1,
+        duration_seconds: 3,
+        status: "rendered",
+        covered_by: { shot_id: "s1", start_seconds: 3, end_seconds: 6 }
+      }),
+      shot({
+        id: "s3",
+        index: 2,
+        duration_seconds: 3,
+        status: "rendered",
+        covered_by: { shot_id: "s1", start_seconds: 6, end_seconds: 9 }
+      })
+    ]);
+    const context = ctx();
+    const assembled = (await run(context).invoke(
+      "assemble_storyboard_timeline",
+      { storyboard_id: board.id }
+    )) as { timeline_id: string };
+
+    context.runProviderPrediction
+      .mockResolvedValueOnce(mp4WithDuration(3000))
+      .mockRejectedValueOnce(new Error("candidate 2 provider failure"));
+
+    const rendered = (await run(context).invoke("render_storyboard_clips", {
+      storyboard_id: board.id,
+      targets: ["s1"]
+    })) as {
+      rendered: number;
+      failed: number;
+      timeline_id?: string | null;
+      timeline_reassembly_needed?: boolean;
+      timeline_reassembly_shot_ids?: string[];
+    };
+
+    expect(rendered.rendered).toBe(0);
+    expect(rendered.failed).toBe(1);
+    expect(rendered.timeline_id).toBe(assembled.timeline_id);
+    expect(rendered.timeline_reassembly_needed).toBe(true);
+    expect(rendered.timeline_reassembly_shot_ids).toEqual(["s2", "s3"]);
+
+    const savedDoc = (await Storyboard.findById(board.id))!.toDocument();
+    expect(savedDoc.shots[1].covered_by).toBeNull();
+    expect(savedDoc.shots[2].covered_by).toBeNull();
+  });
+
   it("names find_model when the board has no model and none is passed", async () => {
     const board = await makeBoard([shot({ id: "s1", index: 0 })], {
       imageModel: null

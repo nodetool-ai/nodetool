@@ -715,6 +715,17 @@ export const sceneClipDirection = oneTakeDirection.extend({
 });
 export type SceneClipDirectionSchema = z.infer<typeof sceneClipDirection>;
 
+// Mirrors `SceneClipClaim` in `creative.ts`: durable per-group lease held while
+// a worker renders a scene clip, renewed while the provider call is in flight.
+export const sceneClipClaim = z.object({
+  claim_id: z.string().min(1),
+  owner_shot_id: z.string().min(1),
+  shot_ids: z.array(z.string().min(1)).min(1),
+  claimed_at: z.number().finite(),
+  lease_until: z.number().finite()
+});
+export type SceneClipClaimSchema = z.infer<typeof sceneClipClaim>;
+
 /** What the Director is asked for when the flow does not say otherwise. */
 export const DEFAULT_SETUP_SHOT_COUNT = 6;
 
@@ -773,7 +784,12 @@ export const storyboardDocument = z.object({
    * Runs of consecutive shots rendered as one clip each. Optional and
    * additive: a board without it renders shot by shot.
    */
-  scene_clips: z.array(sceneClipDirection).optional()
+  scene_clips: z.array(sceneClipDirection).optional(),
+  /**
+   * Durable per-group leases held while scene clips are actively rendering.
+   * Optional and additive: cleared on landing or release, expired per lease.
+   */
+  scene_clip_claims: z.array(sceneClipClaim).optional()
 });
 export type StoryboardDocumentSchema = z.infer<typeof storyboardDocument>;
 

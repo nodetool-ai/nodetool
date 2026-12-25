@@ -8,7 +8,11 @@ import {
   TimelineSequence,
   initTestDb
 } from "@nodetool-ai/models";
-import type { SceneClipDirection, Shot } from "@nodetool-ai/protocol";
+import type {
+  SceneClipClaim,
+  SceneClipDirection,
+  Shot
+} from "@nodetool-ai/protocol";
 import {
   ENTITY_METADATA_KEY,
   SCENE_CLIP_PROTECTED_ISSUE,
@@ -17,6 +21,8 @@ import {
 import { withGenerationSeam } from "./_helpers/generation-seam.js";
 import { createCapabilityRun, UNGATED } from "../src/capabilities/invoke.js";
 import {
+  SCENE_CLIP_LEASE_RENEW_INTERVAL_MS,
+  SCENE_CLIP_LEASE_TTL_MS,
   createRenderStoryboardSceneClips,
   type SceneClipTimelineSyncGroup
 } from "../src/capabilities/storyboard-scene-clips.js";
@@ -143,6 +149,7 @@ const read = async (id: string) =>
   (await Storyboard.findById(id))!.toDocument() as unknown as {
     shots: Shot[];
     scene_clips?: SceneClipDirection[];
+    scene_clip_claims?: SceneClipClaim[];
   };
 
 const mutateBoard = async (
@@ -150,6 +157,7 @@ const mutateBoard = async (
   mutate: (doc: {
     shots: Shot[];
     scene_clips?: SceneClipDirection[];
+    scene_clip_claims?: SceneClipClaim[];
     [key: string]: unknown;
   }) => void
 ): Promise<void> => {
@@ -158,6 +166,7 @@ const mutateBoard = async (
   const doc = row.toDocument() as unknown as {
     shots: Shot[];
     scene_clips?: SceneClipDirection[];
+    scene_clip_claims?: SceneClipClaim[];
     [key: string]: unknown;
   };
   mutate(doc);
@@ -2078,4 +2087,352 @@ describe("render_storyboard_scene_clips", () => {
       nowSpy.mockRestore();
     }
   });
+
+  // ── F37: durable renewable leases across independent workers ───────────
+
+  it("F37: renews durable lease across >15m generations so an independent worker skips, and fences superseded late landing/release", async () => {
+    vi.useFakeTimers();
+    try {
+      const startTime = Date.parse("2026-06-01T12:00:00.000Z");
+      vi.setSystemTime(startTime);
+
+      // Part 1: Worker A holds a long generation exceeding both lease TTL and
+      // 15 minutes; lease renewal keeps lease_until ahead of now so Worker B
+      // sees the durable lease and skips without paying.
+      const board = await makeBoard([shot("s1", 0), shot("s2", 1)]);
+      const ctxA = ctx();
+      const ctxB = ctx();
+      let resolveWorkerA!: (bytes: Uint8Array) => void;
+      const workerAGate = new Promise<Uint8Array>((resolve) => {
+        resolveWorkerA = resolve;
+      });
+      let workerAEnteredResolve!: () => void;
+      const workerAEntered = new Promise<void>((resolve) => {
+        workerAEnteredResolve = resolve;
+      });
+      ctxA.runProviderPrediction.mockImplementationOnce(async () => {
+        workerAEnteredResolve();
+        return workerAGate;
+      });
+
+      const workerAPromise = render(ctxA, { storyboard_id: board.id });
+      await workerAEntered;
+
+      const initialDoc = await read(board.id);
+      expect(initialDoc.scene_clip_claims).toHaveLength(1);
+      const initialClaim = initialDoc.scene_clip_claims![0];
+      expect(initialClaim).toMatchObject({
+        owner_shot_id: "s1",
+        shot_ids: ["s1", "s2"]
+      });
+      expect(initialClaim.lease_until).toBe(
+        initialClaim.claimed_at + SCENE_CLIP_LEASE_TTL_MS
+      );
+
+      // Advance past 16 minutes in renewal steps (> lease TTL and > 15m TTL).
+      const totalAdvanceMs = 16 * 60 * 1000;
+      const steps = Math.ceil(
+        totalAdvanceMs / SCENE_CLIP_LEASE_RENEW_INTERVAL_MS
+      );
+      for (let i = 0; i < steps; i++) {
+        await vi.advanceTimersByTimeAsync(SCENE_CLIP_LEASE_RENEW_INTERVAL_MS);
+      }
+
+      const renewedDoc = await read(board.id);
+      expect(renewedDoc.scene_clip_claims).toHaveLength(1);
+      const renewedClaim = renewedDoc.scene_clip_claims![0];
+      expect(renewedClaim.claim_id).toBe(initialClaim.claim_id);
+      expect(renewedClaim.claimed_at).toBe(initialClaim.claimed_at);
+      expect(renewedClaim.lease_until).toBeGreaterThan(Date.now());
+      expect(renewedClaim.lease_until).toBeGreaterThan(
+        initialClaim.lease_until
+      );
+
+      // Independent Worker B checks dry_run and live render — both skip cleanly.
+      const dryB = await render(ctxB, {
+        storyboard_id: board.id,
+        dry_run: true
+      });
+      expect(dryB.scene_clips).toEqual([]);
+      expect(dryB.skipped).toEqual([
+        { shot_ids: ["s1", "s2"], reason: "rendering" }
+      ]);
+
+      const resB = await render(ctxB, { storyboard_id: board.id });
+      expect(resB.rendered).toBe(0);
+      expect(resB.failed).toBe(0);
+      expect(resB.skipped).toEqual([
+        { shot_ids: ["s1", "s2"], reason: "rendering" }
+      ]);
+      expect(resB.single_shot_ids).toEqual([]);
+      expect(ctxB.runProviderPrediction).not.toHaveBeenCalled();
+
+      // Worker A finishes and clears its durable claim atomically.
+      resolveWorkerA(MP4);
+      const resA = await workerAPromise;
+      expect(resA.rendered).toBe(1);
+      expect(resA.failed).toBe(0);
+      const finishedDoc = await read(board.id);
+      expect(finishedDoc.scene_clip_claims).toBeUndefined();
+      expect(finishedDoc.shots.map((s) => s.status)).toEqual([
+        "rendered",
+        "rendered"
+      ]);
+
+      // Part 2: Worker A's claim expires and Worker B replaces its claim_id ->
+      // Worker A's late landing lands ONLY as inactive waits_for_pick without
+      // disturbing Worker B's claim, and Worker B lands actively afterwards.
+      const board2 = await makeBoard([shot("s1", 0), shot("s2", 1)]);
+      const ctxA2 = ctx();
+      const ctxB2 = ctx();
+      let resolveA2!: (bytes: Uint8Array) => void;
+      const gateA2 = new Promise<Uint8Array>((resolve) => {
+        resolveA2 = resolve;
+      });
+      let enteredA2Resolve!: () => void;
+      const enteredA2 = new Promise<void>((resolve) => {
+        enteredA2Resolve = resolve;
+      });
+      ctxA2.runProviderPrediction.mockImplementationOnce(async () => {
+        enteredA2Resolve();
+        return gateA2;
+      });
+
+      const runA2 = render(ctxA2, { storyboard_id: board2.id });
+      await enteredA2;
+      const claimA2 = (await read(board2.id)).scene_clip_claims?.[0];
+      expect(claimA2).toBeDefined();
+
+      // Simulate Worker A's lease expiring (e.g. network partition / pause).
+      await mutateBoard(board2.id, (doc) => {
+        doc.scene_clip_claims = (doc.scene_clip_claims ?? []).map((entry) => ({
+          ...entry,
+          lease_until: Date.now() - 1000
+        }));
+      });
+
+      let resolveB2!: (bytes: Uint8Array) => void;
+      const gateB2 = new Promise<Uint8Array>((resolve) => {
+        resolveB2 = resolve;
+      });
+      let enteredB2Resolve!: () => void;
+      const enteredB2 = new Promise<void>((resolve) => {
+        enteredB2Resolve = resolve;
+      });
+      ctxB2.runProviderPrediction.mockImplementationOnce(async () => {
+        enteredB2Resolve();
+        return gateB2;
+      });
+
+      const runB2 = render(ctxB2, { storyboard_id: board2.id });
+      await enteredB2;
+      const claimsAfterTakeover = (await read(board2.id)).scene_clip_claims;
+      expect(claimsAfterTakeover).toHaveLength(1);
+      const claimB2 = claimsAfterTakeover![0];
+      expect(claimB2.claim_id).not.toBe(claimA2!.claim_id);
+
+      // Advance one renewal interval: Worker A stops renewing without clobbering
+      // Worker B, while Worker B extends its own lease.
+      await vi.advanceTimersByTimeAsync(SCENE_CLIP_LEASE_RENEW_INTERVAL_MS);
+      const afterTickClaims = (await read(board2.id)).scene_clip_claims;
+      expect(afterTickClaims).toHaveLength(1);
+      expect(afterTickClaims![0].claim_id).toBe(claimB2.claim_id);
+      expect(afterTickClaims![0].lease_until).toBeGreaterThan(
+        claimB2.lease_until
+      );
+
+      // Worker A's late video lands ONLY as an inactive candidate.
+      resolveA2(MP4);
+      const resA2 = await runA2;
+      expect(resA2.rendered).toBe(1);
+      expect(resA2.results?.[0]).toMatchObject({
+        shot_ids: ["s1", "s2"],
+        ok: true,
+        waits_for_pick: true,
+        stale: true
+      });
+      expect(resA2.results?.[0]?.stale_reason).toMatch(/superseded/i);
+
+      const midDoc2 = await read(board2.id);
+      expect(midDoc2.scene_clip_claims).toHaveLength(1);
+      expect(midDoc2.scene_clip_claims![0].claim_id).toBe(claimB2.claim_id);
+      expect(midDoc2.shots.map((s) => s.status)).toEqual([
+        "clip_generating",
+        "clip_generating"
+      ]);
+      expect(midDoc2.shots[0].clip).toBeUndefined();
+      expect(midDoc2.shots[0].clip_versions).toHaveLength(1);
+      expect(midDoc2.shots[0].clip_versions?.[0]).toMatchObject({
+        asset_id: resA2.results?.[0]?.asset_id,
+        waits_for_pick: true
+      });
+
+      // Worker B completes and lands actively, keeping both versions.
+      resolveB2(MP4);
+      const resB2 = await runB2;
+      expect(resB2.rendered).toBe(1);
+      expect(resB2.results?.[0]?.stale).toBeUndefined();
+      expect(resB2.results?.[0]?.waits_for_pick).toBeUndefined();
+      const finalDoc2 = await read(board2.id);
+      expect(finalDoc2.scene_clip_claims).toBeUndefined();
+      expect(finalDoc2.shots.map((s) => s.status)).toEqual([
+        "rendered",
+        "rendered"
+      ]);
+      expect(finalDoc2.shots[0].clip?.asset_id).toBe(
+        resB2.results?.[0]?.asset_id
+      );
+      expect(finalDoc2.shots[0].clip_versions).toHaveLength(2);
+
+      // Part 3: Worker A's claim expires, Worker B takes over, and Worker A's
+      // late failure/release is a no-op that leaves Worker B's claim intact.
+      const board3 = await makeBoard([shot("s1", 0), shot("s2", 1)]);
+      const ctxA3 = ctx();
+      const ctxB3 = ctx();
+      let rejectA3!: (err: Error) => void;
+      const gateA3 = new Promise<Uint8Array>((_resolve, reject) => {
+        rejectA3 = reject;
+      });
+      let enteredA3Resolve!: () => void;
+      const enteredA3 = new Promise<void>((resolve) => {
+        enteredA3Resolve = resolve;
+      });
+      ctxA3.runProviderPrediction.mockImplementationOnce(async () => {
+        enteredA3Resolve();
+        return gateA3;
+      });
+
+      const runA3 = render(ctxA3, { storyboard_id: board3.id });
+      await enteredA3;
+
+      await mutateBoard(board3.id, (doc) => {
+        doc.scene_clip_claims = (doc.scene_clip_claims ?? []).map((entry) => ({
+          ...entry,
+          lease_until: Date.now() - 1000
+        }));
+      });
+
+      let resolveB3!: (bytes: Uint8Array) => void;
+      const gateB3 = new Promise<Uint8Array>((resolve) => {
+        resolveB3 = resolve;
+      });
+      let enteredB3Resolve!: () => void;
+      const enteredB3 = new Promise<void>((resolve) => {
+        enteredB3Resolve = resolve;
+      });
+      ctxB3.runProviderPrediction.mockImplementationOnce(async () => {
+        enteredB3Resolve();
+        return gateB3;
+      });
+
+      const runB3 = render(ctxB3, { storyboard_id: board3.id });
+      await enteredB3;
+      const claimB3 = (await read(board3.id)).scene_clip_claims![0];
+
+      rejectA3(new Error("worker A timed out"));
+      const resA3 = await runA3;
+      expect(resA3.failed).toBe(1);
+      const midDoc3 = await read(board3.id);
+      expect(midDoc3.scene_clip_claims).toHaveLength(1);
+      expect(midDoc3.scene_clip_claims![0].claim_id).toBe(claimB3.claim_id);
+      expect(midDoc3.shots.map((s) => s.status)).toEqual([
+        "clip_generating",
+        "clip_generating"
+      ]);
+
+      resolveB3(MP4);
+      const resB3 = await runB3;
+      expect(resB3.rendered).toBe(1);
+      expect(resB3.failed).toBe(0);
+      const finalDoc3 = await read(board3.id);
+      expect(finalDoc3.scene_clip_claims).toBeUndefined();
+      expect(finalDoc3.shots.map((s) => s.status)).toEqual([
+        "rendered",
+        "rendered"
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // ── N1: independent per-group expired lease recovery ───────────────────
+
+  it.each([3, 1])(
+    "N1: recovers all 3 crashed groups with expired leases in one call at concurrency=%i even with fresh row.updated_at",
+    async (concurrency) => {
+      const now = Date.now();
+      const expiredClaimedAt = now - 20 * 60 * 1000;
+      const expiredLeaseUntil = now - 10 * 60 * 1000;
+      const expiredClaims: SceneClipClaim[] = [
+        {
+          claim_id: "crashed-1",
+          owner_shot_id: "s1",
+          shot_ids: ["s1", "s2"],
+          claimed_at: expiredClaimedAt,
+          lease_until: expiredLeaseUntil
+        },
+        {
+          claim_id: "crashed-2",
+          owner_shot_id: "s3",
+          shot_ids: ["s3", "s4"],
+          claimed_at: expiredClaimedAt,
+          lease_until: expiredLeaseUntil
+        },
+        {
+          claim_id: "crashed-3",
+          owner_shot_id: "s5",
+          shot_ids: ["s5", "s6"],
+          claimed_at: expiredClaimedAt,
+          lease_until: expiredLeaseUntil
+        }
+      ];
+
+      const board = await makeBoard(
+        [
+          shot("s1", 0, { scene_id: "sc-1", status: "clip_generating" }),
+          shot("s2", 1, { scene_id: "sc-1", status: "clip_generating" }),
+          shot("s3", 2, { scene_id: "sc-2", status: "clip_generating" }),
+          shot("s4", 3, { scene_id: "sc-2", status: "clip_generating" }),
+          shot("s5", 4, { scene_id: "sc-3", status: "clip_generating" }),
+          shot("s6", 5, { scene_id: "sc-3", status: "clip_generating" })
+        ],
+        { scene_clip_claims: expiredClaims }
+      );
+
+      // Simulate an editor autosave updating row.updated_at right now; expired
+      // per-group leases must stay expired without any Date.now mocking.
+      await mutateBoard(board.id, (doc) => {
+        doc.brief = "editor autosaved right before recovery";
+      });
+
+      const context = ctx();
+      const answer = await render(context, {
+        storyboard_id: board.id,
+        concurrency
+      });
+
+      expect(answer.rendered).toBe(3);
+      expect(answer.failed).toBe(0);
+      expect(answer.skipped).toEqual([]);
+      expect(answer.single_shot_ids).toEqual([]);
+      expect(context.runProviderPrediction).toHaveBeenCalledTimes(3);
+
+      const finalDoc = await read(board.id);
+      expect(finalDoc.scene_clip_claims).toBeUndefined();
+      expect(finalDoc.shots.map((s) => s.status)).toEqual([
+        "rendered",
+        "rendered",
+        "rendered",
+        "rendered",
+        "rendered",
+        "rendered"
+      ]);
+      expect(finalDoc.shots[0].clip?.asset_id).toBeTruthy();
+      expect(finalDoc.shots[1].covered_by?.shot_id).toBe("s1");
+      expect(finalDoc.shots[2].clip?.asset_id).toBeTruthy();
+      expect(finalDoc.shots[3].covered_by?.shot_id).toBe("s3");
+      expect(finalDoc.shots[4].clip?.asset_id).toBeTruthy();
+      expect(finalDoc.shots[5].covered_by?.shot_id).toBe("s5");
+    }
+  );
 });

@@ -5285,6 +5285,83 @@ nlohmann::json toJson_SceneClipDirection(const SceneClipDirection& value) {
 
 nlohmann::json toJson(const SceneClipDirection& value) { return toJson_SceneClipDirection(value); }
 
+SceneClipClaim fromJson_SceneClipClaim(const nlohmann::json& obj) {
+    SceneClipClaim out;
+    out.omittedFields_.set();
+    if (!obj.is_object()) { return out; }
+    for (const auto& [key, val] : obj.items()) {
+        if (key == "claim_id") {
+            if (val.is_string()) {
+                out.claim_id = val.get<std::string>();
+                out.omittedFields_.reset(SceneClipClaim::kOmitted_claim_id);
+            } else {
+                out.extras[key] = fromJson_OpaqueJson(val);
+            }
+        }
+        else if (key == "owner_shot_id") {
+            if (val.is_string()) {
+                out.owner_shot_id = val.get<std::string>();
+                out.omittedFields_.reset(SceneClipClaim::kOmitted_owner_shot_id);
+            } else {
+                out.extras[key] = fromJson_OpaqueJson(val);
+            }
+        }
+        else if (key == "shot_ids") {
+            if (val.is_array()) {
+                out.shot_ids = [&]() { std::vector<std::string> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(el.get<std::string>()); } return v; }();
+                out.omittedFields_.reset(SceneClipClaim::kOmitted_shot_ids);
+            } else {
+                out.extras[key] = fromJson_OpaqueJson(val);
+            }
+        }
+        else if (key == "claimed_at") {
+            if (val.is_number()) {
+                out.claimed_at = val.get<double>();
+                out.omittedFields_.reset(SceneClipClaim::kOmitted_claimed_at);
+            } else {
+                out.extras[key] = fromJson_OpaqueJson(val);
+            }
+        }
+        else if (key == "lease_until") {
+            if (val.is_number()) {
+                out.lease_until = val.get<double>();
+                out.omittedFields_.reset(SceneClipClaim::kOmitted_lease_until);
+            } else {
+                out.extras[key] = fromJson_OpaqueJson(val);
+            }
+        }
+        else {
+            out.extras[key] = fromJson_OpaqueJson(val);
+        }
+    }
+    return out;
+}
+
+nlohmann::json toJson_SceneClipClaim(const SceneClipClaim& value) {
+    nlohmann::json obj = nlohmann::json::object();
+    for (const auto& [ek, ev] : value.extras) {
+        obj[ek] = toJson(ev);
+    }
+    if (!value.omittedFields_.test(SceneClipClaim::kOmitted_claim_id)) {
+        obj["claim_id"] = nlohmann::json(value.claim_id);
+    }
+    if (!value.omittedFields_.test(SceneClipClaim::kOmitted_owner_shot_id)) {
+        obj["owner_shot_id"] = nlohmann::json(value.owner_shot_id);
+    }
+    if (!value.omittedFields_.test(SceneClipClaim::kOmitted_shot_ids)) {
+        obj["shot_ids"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.shot_ids)) { a.push_back(nlohmann::json(el)); } return a; }();
+    }
+    if (!value.omittedFields_.test(SceneClipClaim::kOmitted_claimed_at)) {
+        obj["claimed_at"] = nlohmann::json(value.claimed_at);
+    }
+    if (!value.omittedFields_.test(SceneClipClaim::kOmitted_lease_until)) {
+        obj["lease_until"] = nlohmann::json(value.lease_until);
+    }
+    return obj;
+}
+
+nlohmann::json toJson(const SceneClipClaim& value) { return toJson_SceneClipClaim(value); }
+
 StoryboardDocument fromJson_StoryboardDocument(const nlohmann::json& obj) {
     StoryboardDocument out;
     out.omittedFields_.set();
@@ -5488,6 +5565,13 @@ StoryboardDocument fromJson_StoryboardDocument(const nlohmann::json& obj) {
                 out.extras[key] = fromJson_OpaqueJson(val);
             }
         }
+        else if (key == "scene_clip_claims") {
+            if (val.is_array()) {
+                out.scene_clip_claims = [&]() { std::vector<SceneClipClaim> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_SceneClipClaim(el)); } return v; }();
+            } else {
+                out.extras[key] = fromJson_OpaqueJson(val);
+            }
+        }
         else {
             out.extras[key] = fromJson_OpaqueJson(val);
         }
@@ -5594,6 +5678,9 @@ nlohmann::json toJson_StoryboardDocument(const StoryboardDocument& value) {
     }
     if (value.scene_clips.has_value()) {
         obj["scene_clips"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (*value.scene_clips)) { a.push_back(toJson_SceneClipDirection(el)); } return a; }();
+    }
+    if (value.scene_clip_claims.has_value()) {
+        obj["scene_clip_claims"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (*value.scene_clip_claims)) { a.push_back(toJson_SceneClipClaim(el)); } return a; }();
     }
     return obj;
 }
@@ -10174,6 +10261,67 @@ nlohmann::json toJson_PatchStoryboardInputDocumentSceneClipsItem(const PatchStor
 
 nlohmann::json toJson(const PatchStoryboardInputDocumentSceneClipsItem& value) { return toJson_PatchStoryboardInputDocumentSceneClipsItem(value); }
 
+PatchStoryboardInputDocumentSceneClipClaimsItem fromJson_PatchStoryboardInputDocumentSceneClipClaimsItem(const nlohmann::json& obj) {
+    PatchStoryboardInputDocumentSceneClipClaimsItem out;
+    out.omittedFields_.set();
+    if (!obj.is_object()) { return out; }
+    for (const auto& [key, val] : obj.items()) {
+        if (key == "claim_id") {
+            if (val.is_string()) {
+                out.claim_id = val.get<std::string>();
+                out.omittedFields_.reset(PatchStoryboardInputDocumentSceneClipClaimsItem::kOmitted_claim_id);
+            }
+        }
+        else if (key == "owner_shot_id") {
+            if (val.is_string()) {
+                out.owner_shot_id = val.get<std::string>();
+                out.omittedFields_.reset(PatchStoryboardInputDocumentSceneClipClaimsItem::kOmitted_owner_shot_id);
+            }
+        }
+        else if (key == "shot_ids") {
+            if (val.is_array()) {
+                out.shot_ids = [&]() { std::vector<std::string> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(el.get<std::string>()); } return v; }();
+                out.omittedFields_.reset(PatchStoryboardInputDocumentSceneClipClaimsItem::kOmitted_shot_ids);
+            }
+        }
+        else if (key == "claimed_at") {
+            if (val.is_number()) {
+                out.claimed_at = val.get<double>();
+                out.omittedFields_.reset(PatchStoryboardInputDocumentSceneClipClaimsItem::kOmitted_claimed_at);
+            }
+        }
+        else if (key == "lease_until") {
+            if (val.is_number()) {
+                out.lease_until = val.get<double>();
+                out.omittedFields_.reset(PatchStoryboardInputDocumentSceneClipClaimsItem::kOmitted_lease_until);
+            }
+        }
+    }
+    return out;
+}
+
+nlohmann::json toJson_PatchStoryboardInputDocumentSceneClipClaimsItem(const PatchStoryboardInputDocumentSceneClipClaimsItem& value) {
+    nlohmann::json obj = nlohmann::json::object();
+    if (!value.omittedFields_.test(PatchStoryboardInputDocumentSceneClipClaimsItem::kOmitted_claim_id)) {
+        obj["claim_id"] = nlohmann::json(value.claim_id);
+    }
+    if (!value.omittedFields_.test(PatchStoryboardInputDocumentSceneClipClaimsItem::kOmitted_owner_shot_id)) {
+        obj["owner_shot_id"] = nlohmann::json(value.owner_shot_id);
+    }
+    if (!value.omittedFields_.test(PatchStoryboardInputDocumentSceneClipClaimsItem::kOmitted_shot_ids)) {
+        obj["shot_ids"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.shot_ids)) { a.push_back(nlohmann::json(el)); } return a; }();
+    }
+    if (!value.omittedFields_.test(PatchStoryboardInputDocumentSceneClipClaimsItem::kOmitted_claimed_at)) {
+        obj["claimed_at"] = nlohmann::json(value.claimed_at);
+    }
+    if (!value.omittedFields_.test(PatchStoryboardInputDocumentSceneClipClaimsItem::kOmitted_lease_until)) {
+        obj["lease_until"] = nlohmann::json(value.lease_until);
+    }
+    return obj;
+}
+
+nlohmann::json toJson(const PatchStoryboardInputDocumentSceneClipClaimsItem& value) { return toJson_PatchStoryboardInputDocumentSceneClipClaimsItem(value); }
+
 PatchStoryboardInputDocument fromJson_PatchStoryboardInputDocument(const nlohmann::json& obj) {
     PatchStoryboardInputDocument out;
     out.omittedFields_.set();
@@ -10333,6 +10481,11 @@ PatchStoryboardInputDocument fromJson_PatchStoryboardInputDocument(const nlohman
                 out.scene_clips = [&]() { std::vector<PatchStoryboardInputDocumentSceneClipsItem> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_PatchStoryboardInputDocumentSceneClipsItem(el)); } return v; }();
             }
         }
+        else if (key == "scene_clip_claims") {
+            if (val.is_array()) {
+                out.scene_clip_claims = [&]() { std::vector<PatchStoryboardInputDocumentSceneClipClaimsItem> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_PatchStoryboardInputDocumentSceneClipClaimsItem(el)); } return v; }();
+            }
+        }
     }
     return out;
 }
@@ -10433,6 +10586,9 @@ nlohmann::json toJson_PatchStoryboardInputDocument(const PatchStoryboardInputDoc
     }
     if (value.scene_clips.has_value()) {
         obj["scene_clips"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (*value.scene_clips)) { a.push_back(toJson_PatchStoryboardInputDocumentSceneClipsItem(el)); } return a; }();
+    }
+    if (value.scene_clip_claims.has_value()) {
+        obj["scene_clip_claims"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (*value.scene_clip_claims)) { a.push_back(toJson_PatchStoryboardInputDocumentSceneClipClaimsItem(el)); } return a; }();
     }
     return obj;
 }

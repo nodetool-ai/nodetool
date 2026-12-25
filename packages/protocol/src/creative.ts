@@ -778,6 +778,19 @@ export const shotCoverage = (
   shot: Pick<Shot, "covered_by">
 ): ShotCoverage | null => shot.covered_by ?? null;
 
+/**
+ * Durable per-group lease held while a worker renders a scene clip.
+ * Stored on the storyboard document so concurrent workers coordinate ownership
+ * across processes and expire dead leases independently per group.
+ */
+export interface SceneClipClaim {
+  claim_id: string;
+  owner_shot_id: string;
+  shot_ids: string[];
+  claimed_at: number;
+  lease_until: number;
+}
+
 /** Whether a shot's length follows its linked audio or a pinned user value. */
 export type ShotDurationSource = "audio" | "manual";
 

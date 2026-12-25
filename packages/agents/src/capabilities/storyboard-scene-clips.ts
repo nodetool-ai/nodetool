@@ -31,6 +31,7 @@ import type {
   Entity,
   OneTakeDirection,
   OneTakeReference,
+  SceneClipClaim,
   SceneClipDirection,
   SceneClipGroup,
   Shot,
@@ -52,6 +53,13 @@ const TASK = "reference_to_video";
 const MAX_REFERENCE_IMAGES = 9;
 const PREFERRED_RESOLUTION = "1080p";
 const CAS_ATTEMPTS = 5;
+/** Durable lease duration for a scene-clip render claim, renewed while running. */
+export const SCENE_CLIP_LEASE_TTL_MS = 5 * 60 * 1000;
+/** Periodic renewal interval for an active scene-clip lease. */
+export const SCENE_CLIP_LEASE_RENEW_INTERVAL_MS = Math.floor(
+  SCENE_CLIP_LEASE_TTL_MS / 3
+);
+/** Fallback TTL for legacy/editor-initiated `clip_generating` shots without a durable claim. */
 const STALE_SCENE_CLIP_CLAIM_TTL_MS = 15 * 60 * 1000;
 const ACTIVE_CLAIM_CLIP_PREFIX = "active-claim:";
 
@@ -60,60 +68,18 @@ type ShotStatus = Shot["status"];
 interface ActiveSceneClipClaim {
   claimId: string;
   storyboardId: string;
+  ownerShotId: string;
   shotIds: readonly string[];
   claimedAt: number;
   previousStatuses: ReadonlyMap<string, ShotStatus>;
 }
 
 /**
- * Committed in-process scene-clip claims, indexed by `storyboardId -> shotId`.
- * Tracks ownership across concurrent runs and editor cancellations so a
- * delayed release or landing from an older run never clears a newer claim.
- */
-const activeSceneClipClaims = new Map<
-  string,
-  Map<string, ActiveSceneClipClaim>
->();
-
-/**
  * Synchronous in-process reservations held only while `claimSceneClip` runs
- * its DB CAS loop, preventing concurrent overlapping calls from double-spending
- * before `clip_generating` commits to storage.
+ * its DB CAS loop, preventing concurrent overlapping calls in one process from
+ * contending before the durable claim commits to storage.
  */
 const inFlightClaimAttempts = new Map<string, Map<string, string>>();
-
-const getActiveClaimForShot = (
-  storyboardId: string,
-  shotId: string
-): ActiveSceneClipClaim | undefined =>
-  activeSceneClipClaims.get(storyboardId)?.get(shotId);
-
-const isClaimOwner = (claim: ActiveSceneClipClaim, shotId: string): boolean =>
-  getActiveClaimForShot(claim.storyboardId, shotId)?.claimId === claim.claimId;
-
-const registerActiveClaim = (claim: ActiveSceneClipClaim): void => {
-  let boardClaims = activeSceneClipClaims.get(claim.storyboardId);
-  if (!boardClaims) {
-    boardClaims = new Map();
-    activeSceneClipClaims.set(claim.storyboardId, boardClaims);
-  }
-  for (const shotId of claim.shotIds) {
-    boardClaims.set(shotId, claim);
-  }
-};
-
-const unregisterActiveClaim = (claim: ActiveSceneClipClaim): void => {
-  const boardClaims = activeSceneClipClaims.get(claim.storyboardId);
-  if (!boardClaims) return;
-  for (const shotId of claim.shotIds) {
-    if (boardClaims.get(shotId)?.claimId === claim.claimId) {
-      boardClaims.delete(shotId);
-    }
-  }
-  if (boardClaims.size === 0) {
-    activeSceneClipClaims.delete(claim.storyboardId);
-  }
-};
 
 const tryReserveClaimAttempt = (
   storyboardId: string,
@@ -151,53 +117,115 @@ const releaseClaimAttempt = (
   }
 };
 
-const isBoardClaimStale = (updatedAt: string): boolean => {
+const isDurableClaimActive = (claim: SceneClipClaim, now: number): boolean =>
+  Number.isFinite(claim.lease_until) && claim.lease_until > now;
+
+const durableClaimsForShot = (
+  doc: BoardDoc,
+  shotId: string
+): SceneClipClaim[] =>
+  (doc.scene_clip_claims ?? []).filter((claim) =>
+    claim.shot_ids.includes(shotId)
+  );
+
+const findActiveDurableClaimForShot = (
+  doc: BoardDoc,
+  shotId: string,
+  now: number
+): SceneClipClaim | undefined =>
+  (doc.scene_clip_claims ?? []).find(
+    (claim) =>
+      claim.shot_ids.includes(shotId) && isDurableClaimActive(claim, now)
+  );
+
+const isBoardClaimStale = (updatedAt: string, now: number): boolean => {
   const updatedMs = Date.parse(updatedAt);
   if (!Number.isFinite(updatedMs)) {
     return false;
   }
-  return Date.now() - updatedMs >= STALE_SCENE_CLIP_CLAIM_TTL_MS;
+  return now - updatedMs >= STALE_SCENE_CLIP_CLAIM_TTL_MS;
 };
 
 const isShotActivelyGenerating = (
-  storyboardId: string,
+  doc: BoardDoc,
   shot: Shot,
-  boardUpdatedAt: string
+  boardUpdatedAt: string,
+  now: number
 ): boolean => {
   if (shot.status !== "clip_generating") {
     return false;
   }
-  if (getActiveClaimForShot(storyboardId, shot.id) !== undefined) {
-    return true;
+  const claims = durableClaimsForShot(doc, shot.id);
+  if (claims.length > 0) {
+    return claims.some((claim) => isDurableClaimActive(claim, now));
   }
-  return !isBoardClaimStale(boardUpdatedAt);
+  return !isBoardClaimStale(boardUpdatedAt, now);
 };
 
-const activeClaimsForBoard = (
-  storyboardId: string,
-  shots: readonly Shot[]
-): ActiveSceneClipClaim[] => {
-  const boardClaims = activeSceneClipClaims.get(storyboardId);
-  if (!boardClaims || boardClaims.size === 0) {
+const activeDurableClaimsForBoard = (
+  doc: BoardDoc,
+  now: number
+): SceneClipClaim[] => {
+  const claims = doc.scene_clip_claims ?? [];
+  if (claims.length === 0) {
     return [];
   }
-  const byId = new Map(shots.map((shot) => [shot.id, shot]));
-  const unique = new Map<string, ActiveSceneClipClaim>();
-  for (const claim of boardClaims.values()) {
-    if (unique.has(claim.claimId)) continue;
-    const stillActive = claim.shotIds.every((id) => {
-      const shot = byId.get(id);
-      return (
-        shot !== undefined &&
-        shot.status === "clip_generating" &&
-        isClaimOwner(claim, id)
-      );
-    });
-    if (stillActive) {
-      unique.set(claim.claimId, claim);
+  const byId = new Map(doc.shots.map((shot) => [shot.id, shot]));
+  return claims.filter(
+    (claim) =>
+      isDurableClaimActive(claim, now) &&
+      claim.shot_ids.every((id) => byId.get(id)?.status === "clip_generating")
+  );
+};
+
+const withSceneClipClaims = (
+  doc: BoardDoc,
+  claims: readonly SceneClipClaim[]
+): BoardDoc => {
+  if (claims.length > 0) {
+    return { ...doc, scene_clip_claims: [...claims] };
+  }
+  const { scene_clip_claims: _removed, ...rest } = doc;
+  return rest;
+};
+
+/**
+ * Replace any expired or cancelled claims overlapping `takenShotIds` with
+ * `newClaim`, while leaving non-overlapping claims (including expired claims
+ * for other groups) intact so recovering one group never resets or obscures
+ * another group's expired lease.
+ */
+const replaceClaimsForTakeover = (
+  existing: readonly SceneClipClaim[],
+  shots: readonly Shot[],
+  takenShotIds: ReadonlySet<string>,
+  newClaim: SceneClipClaim
+): SceneClipClaim[] => {
+  const shotById = new Map(shots.map((shot) => [shot.id, shot]));
+  const retained: SceneClipClaim[] = [];
+  for (const claim of existing) {
+    const remaining = claim.shot_ids.filter(
+      (id) =>
+        !takenShotIds.has(id) &&
+        shotById.get(id)?.status === "clip_generating"
+    );
+    if (remaining.length === 0) {
+      continue;
+    }
+    if (remaining.length === claim.shot_ids.length) {
+      retained.push(claim);
+    } else {
+      retained.push({
+        ...claim,
+        owner_shot_id: remaining.includes(claim.owner_shot_id)
+          ? claim.owner_shot_id
+          : remaining[0],
+        shot_ids: remaining
+      });
     }
   }
-  return [...unique.values()];
+  retained.push(newClaim);
+  return retained;
 };
 
 type ToolError = { error: string };
@@ -267,6 +295,7 @@ export interface SceneClipCapabilityHost {
 type BoardDoc = StoryboardDocument & {
   one_take?: OneTakeDirection;
   scene_clips?: SceneClipDirection[];
+  scene_clip_claims?: SceneClipClaim[];
 };
 
 interface ShotLandingSnapshot {
@@ -744,12 +773,13 @@ async function claimSceneClip(
           error: `Shot ${planned.ownerShotId} is no longer on the board.`
         };
       }
+      const now = Date.now();
       const groupShots = doc.shots.filter((shot) =>
         claimShotIdSet.has(shot.id)
       );
       if (
         groupShots.some((shot) =>
-          isShotActivelyGenerating(storyboardId, shot, row.updated_at)
+          isShotActivelyGenerating(doc, shot, row.updated_at, now)
         )
       ) {
         return { ok: false, skipped: true, reason: "rendering" };
@@ -798,17 +828,36 @@ async function claimSceneClip(
           ? { ...shot, status: "clip_generating" }
           : shot
       );
+      const claimedAt = Date.now();
+      const durableClaim: SceneClipClaim = {
+        claim_id: claimId,
+        owner_shot_id: planned.ownerShotId,
+        shot_ids: claimShotIds,
+        claimed_at: claimedAt,
+        lease_until: claimedAt + SCENE_CLIP_LEASE_TTL_MS
+      };
+      const nextClaims = replaceClaimsForTakeover(
+        doc.scene_clip_claims ?? [],
+        doc.shots,
+        claimShotIdSet,
+        durableClaim
+      );
       const saved = await Boards.updateFieldsIfUnchanged(
         storyboardId,
         row.updated_at,
         {
-          document: JSON.stringify({
-            ...doc,
-            shots,
-            ...(doc.screenplay && {
-              screenplay: { ...doc.screenplay, shots }
-            })
-          })
+          document: JSON.stringify(
+            withSceneClipClaims(
+              {
+                ...doc,
+                shots,
+                ...(doc.screenplay && {
+                  screenplay: { ...doc.screenplay, shots }
+                })
+              },
+              nextClaims
+            )
+          )
         },
         {
           ops: claimShotIds.map((id) => ({
@@ -821,11 +870,11 @@ async function claimSceneClip(
         const claim: ActiveSceneClipClaim = {
           claimId,
           storyboardId,
+          ownerShotId: planned.ownerShotId,
           shotIds: claimShotIds,
-          claimedAt: Date.now(),
+          claimedAt,
           previousStatuses
         };
-        registerActiveClaim(claim);
         return { ok: true, claim };
       }
     }
@@ -840,61 +889,172 @@ async function claimSceneClip(
 }
 
 /**
- * Restore every claimed shot still owned by `claim` and still marked
- * `clip_generating` back to its captured previous status. Never touches a shot
- * whose ownership moved to a newer run after cancellation.
+ * Extend `lease_until` on the durable claim via CAS while the provider call is
+ * still running, only if `claim.claimId` still owns the claim on the board.
+ * Returns false once the claim is gone or cancelled so the timer stops.
+ */
+async function renewSceneClipClaim(
+  claim: ActiveSceneClipClaim,
+  isStopped: () => boolean
+): Promise<boolean> {
+  const { Storyboard: Boards } = await import("@nodetool-ai/models");
+  for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
+    if (isStopped()) return false;
+    const row = await Boards.findById(claim.storyboardId);
+    if (!row || isStopped()) return false;
+    const doc = row.toDocument() as BoardDoc;
+    const claims = doc.scene_clip_claims ?? [];
+    const index = claims.findIndex((entry) => entry.claim_id === claim.claimId);
+    if (index === -1) {
+      return false;
+    }
+    const current = claims[index];
+    if (!claim.shotIds.every((id) => current.shot_ids.includes(id))) {
+      return false;
+    }
+    const shotById = new Map(doc.shots.map((shot) => [shot.id, shot]));
+    const hasGeneratingShot = current.shot_ids.some(
+      (id) => shotById.get(id)?.status === "clip_generating"
+    );
+    if (!hasGeneratingShot) {
+      return false;
+    }
+    const now = Date.now();
+    const renewedLeaseUntil = Math.max(
+      current.lease_until,
+      now + SCENE_CLIP_LEASE_TTL_MS
+    );
+    const nextClaims = claims.map((entry, idx) =>
+      idx === index ? { ...entry, lease_until: renewedLeaseUntil } : entry
+    );
+    if (isStopped()) return false;
+    const saved = await Boards.updateFieldsIfUnchanged(
+      claim.storyboardId,
+      row.updated_at,
+      {
+        document: JSON.stringify(withSceneClipClaims(doc, nextClaims))
+      },
+      {
+        ops: [
+          {
+            tool: "renew_scene_clip_claim",
+            input: { claim_id: claim.claimId }
+          }
+        ]
+      }
+    );
+    if (saved) return true;
+  }
+  return true;
+}
+
+interface ClaimLeaseRenewal {
+  stop: () => Promise<void>;
+}
+
+function startClaimLeaseRenewal(
+  claim: ActiveSceneClipClaim
+): ClaimLeaseRenewal {
+  let stopped = false;
+  let activeTick: Promise<void> | null = null;
+  const timer = setInterval(() => {
+    if (stopped || activeTick !== null) return;
+    activeTick = renewSceneClipClaim(claim, () => stopped)
+      .then((keepGoing) => {
+        if (!keepGoing) {
+          stopped = true;
+          clearInterval(timer);
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        activeTick = null;
+      });
+  }, SCENE_CLIP_LEASE_RENEW_INTERVAL_MS);
+  if (typeof timer.unref === "function") {
+    timer.unref();
+  }
+  return {
+    stop: async () => {
+      stopped = true;
+      clearInterval(timer);
+      if (activeTick !== null) {
+        await activeTick.catch(() => undefined);
+      }
+    }
+  };
+}
+
+/**
+ * Restore every claimed shot still owned by `claim` in `doc.scene_clip_claims`
+ * and still marked `clip_generating` back to its captured previous status,
+ * removing `claim.claimId` atomically. No-ops when another worker already took
+ * over so a delayed release never clears a newer claim.
  */
 async function releaseSceneClipClaim(
   claim: ActiveSceneClipClaim
 ): Promise<void> {
   const { Storyboard: Boards } = await import("@nodetool-ai/models");
-  try {
-    for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
-      if (!claim.shotIds.some((id) => isClaimOwner(claim, id))) {
-        return;
-      }
-      const row = await Boards.findById(claim.storyboardId);
-      if (!row) return;
-      const ownedSet = new Set(
-        claim.shotIds.filter((id) => isClaimOwner(claim, id))
-      );
-      if (ownedSet.size === 0) return;
-      const doc = row.toDocument() as BoardDoc;
-      const restoredIds: string[] = [];
-      const shots = doc.shots.map((shot): Shot => {
-        if (!ownedSet.has(shot.id) || shot.status !== "clip_generating") {
-          return shot;
-        }
-        restoredIds.push(shot.id);
-        return {
-          ...shot,
-          status: restoredStatus(shot, claim.previousStatuses.get(shot.id))
-        };
-      });
-      if (restoredIds.length === 0) return;
-      const saved = await Boards.updateFieldsIfUnchanged(
-        claim.storyboardId,
-        row.updated_at,
-        {
-          document: JSON.stringify({
-            ...doc,
-            shots,
-            ...(doc.screenplay && {
-              screenplay: { ...doc.screenplay, shots }
-            })
-          })
-        },
-        {
-          ops: restoredIds.map((id) => ({
-            tool: "update_shot",
-            input: { id }
-          }))
-        }
-      );
-      if (saved) return;
+  for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
+    const row = await Boards.findById(claim.storyboardId);
+    if (!row) return;
+    const doc = row.toDocument() as BoardDoc;
+    const claims = doc.scene_clip_claims ?? [];
+    const durableClaim = claims.find(
+      (entry) => entry.claim_id === claim.claimId
+    );
+    if (!durableClaim) {
+      return;
     }
-  } finally {
-    unregisterActiveClaim(claim);
+    const ownedSet = new Set(
+      claim.shotIds.filter((id) => durableClaim.shot_ids.includes(id))
+    );
+    const restoredIds: string[] = [];
+    const shots = doc.shots.map((shot): Shot => {
+      if (!ownedSet.has(shot.id) || shot.status !== "clip_generating") {
+        return shot;
+      }
+      restoredIds.push(shot.id);
+      return {
+        ...shot,
+        status: restoredStatus(shot, claim.previousStatuses.get(shot.id))
+      };
+    });
+    const nextClaims = claims.filter(
+      (entry) => entry.claim_id !== claim.claimId
+    );
+    const nextDoc = withSceneClipClaims(
+      {
+        ...doc,
+        shots,
+        ...(doc.screenplay && {
+          screenplay: { ...doc.screenplay, shots }
+        })
+      },
+      nextClaims
+    );
+    const saved = await Boards.updateFieldsIfUnchanged(
+      claim.storyboardId,
+      row.updated_at,
+      {
+        document: JSON.stringify(nextDoc)
+      },
+      {
+        ops:
+          restoredIds.length > 0
+            ? restoredIds.map((id) => ({
+                tool: "update_shot",
+                input: { id }
+              }))
+            : [
+                {
+                  tool: "release_scene_clip_claim",
+                  input: { claim_id: claim.claimId }
+                }
+              ]
+      }
+    );
+    if (saved) return;
   }
 }
 
@@ -917,6 +1077,7 @@ async function renderClip(
       : { error: claimResult.error };
   }
   const activeClaim = claimResult.claim;
+  const leaseRenewal = startClaimLeaseRenewal(activeClaim);
 
   let landed = false;
   try {
@@ -990,6 +1151,8 @@ async function renderClip(
       }
     }
 
+    await leaseRenewal.stop();
+
     const { Storyboard: Boards } = await import("@nodetool-ai/models");
     for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
       const row = await Boards.findById(storyboardId);
@@ -998,13 +1161,27 @@ async function renderClip(
       const owner = doc.shots.find((shot) => shot.id === planned.ownerShotId);
       if (!owner) break;
 
-      // A new take always waits for an explicit pick, even if owner.clip was
-      // cleared or owner became covered while rendering. A regular scene clip
-      // also stays inactive if the claim was superseded or the board's group,
-      // ordering, scene, or render inputs changed while rendering.
-      const claimStillOwned = activeClaim.shotIds.every((id) =>
-        isClaimOwner(activeClaim, id)
+      // Verify our exact durable claim_id still owns every shot in the group.
+      // If another worker took over after expiry, preserve our paid video only
+      // as an inactive candidate without touching the new worker's claim.
+      const claims = doc.scene_clip_claims ?? [];
+      const durableClaim = claims.find(
+        (entry) => entry.claim_id === activeClaim.claimId
       );
+      const ownedRestoreSet = new Set(
+        durableClaim
+          ? activeClaim.shotIds.filter((id) =>
+              durableClaim.shot_ids.includes(id)
+            )
+          : []
+      );
+      const claimStillOwned =
+        durableClaim !== undefined &&
+        ownedRestoreSet.size === activeClaim.shotIds.length;
+      const nextClaims = durableClaim
+        ? claims.filter((entry) => entry.claim_id !== activeClaim.claimId)
+        : claims;
+
       let staleReason: string | null = null;
       if (!claimStillOwned) {
         staleReason = "The scene clip render was superseded by a newer run.";
@@ -1021,11 +1198,18 @@ async function renderClip(
           currentSavedClip
         );
         staleReason = stalePlanReason(doc, planned, currentCast);
+        if (!staleReason) {
+          const shotById = new Map(doc.shots.map((shot) => [shot.id, shot]));
+          const allStillGenerating = activeClaim.shotIds.every(
+            (id) => shotById.get(id)?.status === "clip_generating"
+          );
+          if (!allStillGenerating) {
+            staleReason =
+              "The scene clip render was cancelled while rendering.";
+          }
+        }
       }
       const inactive = Boolean(planned.take) || staleReason !== null;
-      const ownedRestoreSet = new Set(
-        activeClaim.shotIds.filter((id) => isClaimOwner(activeClaim, id))
-      );
 
       if (inactive) {
         const existingVersions =
@@ -1064,17 +1248,21 @@ async function renderClip(
           }
           return shot;
         });
+        const nextDoc = withSceneClipClaims(
+          {
+            ...doc,
+            shots,
+            ...(doc.screenplay && {
+              screenplay: { ...doc.screenplay, shots }
+            })
+          },
+          nextClaims
+        );
         const saved = await Boards.updateFieldsIfUnchanged(
           storyboardId,
           row.updated_at,
           {
-            document: JSON.stringify({
-              ...doc,
-              shots,
-              ...(doc.screenplay && {
-                screenplay: { ...doc.screenplay, shots }
-              })
-            })
+            document: JSON.stringify(nextDoc)
           },
           {
             ops: [...touchedIds].map((id) => ({
@@ -1084,7 +1272,6 @@ async function renderClip(
           }
         );
         if (saved) {
-          unregisterActiveClaim(activeClaim);
           landed = true;
           return {
             assetId,
@@ -1164,18 +1351,22 @@ async function renderClip(
         return shot;
       });
       const sceneClips = withSceneClip(doc.scene_clips ?? [], planned.clip);
+      const nextDoc = withSceneClipClaims(
+        {
+          ...doc,
+          shots,
+          scene_clips: sceneClips,
+          ...(doc.screenplay && {
+            screenplay: { ...doc.screenplay, shots }
+          })
+        },
+        nextClaims
+      );
       const saved = await Boards.updateFieldsIfUnchanged(
         storyboardId,
         row.updated_at,
         {
-          document: JSON.stringify({
-            ...doc,
-            shots,
-            scene_clips: sceneClips,
-            ...(doc.screenplay && {
-              screenplay: { ...doc.screenplay, shots }
-            })
-          })
+          document: JSON.stringify(nextDoc)
         },
         {
           ops: [
@@ -1188,7 +1379,6 @@ async function renderClip(
         }
       );
       if (saved) {
-        unregisterActiveClaim(activeClaim);
         landed = true;
         const indexById = new Map(shots.map((shot, idx) => [shot.id, idx]));
         const outcomes: SceneClipTimelineOutcome[] = planned.compiled.steps.map(
@@ -1238,6 +1428,7 @@ async function renderClip(
       error: `The clip was rendered as asset ${assetId} but the board could not be saved. Put it on shot ${planned.ownerShotId} instead of rendering again.`
     };
   } finally {
+    await leaseRenewal.stop();
     if (!landed) {
       await releaseSceneClipClaim(activeClaim).catch(() => undefined);
     }
@@ -1338,10 +1529,11 @@ export function createRenderStoryboardSceneClips(
         await host.scriptLines(run, row, doc)
       );
 
+      const planNow = Date.now();
       const activeGeneratingIds = new Set(
         doc.shots
           .filter((shot) =>
-            isShotActivelyGenerating(row.id, shot, row.updated_at)
+            isShotActivelyGenerating(doc, shot, row.updated_at, planNow)
           )
           .map((shot) => shot.id)
       );
@@ -1349,7 +1541,7 @@ export function createRenderStoryboardSceneClips(
       // Unmask `clip_generating` during grouping so active generating runs are
       // recognized as whole groups (reported in `skipped` as `"rendering"` and
       // never fragmented into overlapping subgroups or `single_shot_ids`) and
-      // stale dead-process claims past the TTL can be recovered cleanly.
+      // expired durable claims or stale legacy claims can be recovered cleanly.
       const planningShots = shots.map((shot): Shot =>
         shot.status === "clip_generating"
           ? { ...shot, status: restingStatus(shot) }
@@ -1362,17 +1554,19 @@ export function createRenderStoryboardSceneClips(
       );
       const syntheticClaimClipIds = new Set<string>();
       const planningSceneClips: SceneClipDirection[] = [...savedSceneClips];
-      for (const activeClaim of activeClaimsForBoard(row.id, doc.shots)) {
-        if (activeClaim.shotIds.length < 2) continue;
-        if (activeClaim.shotIds.some((id) => claimedSavedIds.has(id))) continue;
-        const syntheticId = `${ACTIVE_CLAIM_CLIP_PREFIX}${activeClaim.claimId}`;
+      for (const activeClaim of activeDurableClaimsForBoard(doc, planNow)) {
+        if (activeClaim.shot_ids.length < 2) continue;
+        if (activeClaim.shot_ids.some((id) => claimedSavedIds.has(id))) {
+          continue;
+        }
+        const syntheticId = `${ACTIVE_CLAIM_CLIP_PREFIX}${activeClaim.claim_id}`;
         syntheticClaimClipIds.add(syntheticId);
         planningSceneClips.push({
           id: syntheticId,
           prompt: "",
-          shot_ids: [...activeClaim.shotIds]
+          shot_ids: [...activeClaim.shot_ids]
         });
-        for (const id of activeClaim.shotIds) {
+        for (const id of activeClaim.shot_ids) {
           claimedSavedIds.add(id);
         }
       }
@@ -1575,13 +1769,18 @@ export function createRenderStoryboardSceneClips(
         const leftoverIds: string[] = [];
         for (const shot of ungroupedGenerating) {
           grouped.add(shot.id);
-          const activeClaim = getActiveClaimForShot(row.id, shot.id);
+          const activeClaim = findActiveDurableClaimForShot(
+            doc,
+            shot.id,
+            planNow
+          );
           if (activeClaim) {
-            if (seenClaimIds.has(activeClaim.claimId)) continue;
-            seenClaimIds.add(activeClaim.claimId);
-            const reportedIds = targeted
-              ? activeClaim.shotIds.filter((id) => targetIds.has(id))
-              : [...activeClaim.shotIds];
+            if (seenClaimIds.has(activeClaim.claim_id)) continue;
+            seenClaimIds.add(activeClaim.claim_id);
+            const reportedIds = activeClaim.shot_ids.filter(
+              (id) =>
+                activeGeneratingIds.has(id) && (!targeted || targetIds.has(id))
+            );
             for (const id of reportedIds) {
               grouped.add(id);
             }
@@ -1607,8 +1806,7 @@ export function createRenderStoryboardSceneClips(
           (shot) =>
             !grouped.has(shot.id) &&
             !activeGeneratingIds.has(shot.id) &&
-            !skippedRenderingIds.has(shot.id) &&
-            shot.status !== "clip_generating"
+            !skippedRenderingIds.has(shot.id)
         )
         .map((shot) => shot.id);
       const summary = {

@@ -107,6 +107,7 @@ struct StoryboardBeat;
 struct OneTakeDirectionModel;
 struct OneTakeDirection;
 struct SceneClipDirection;
+struct SceneClipClaim;
 struct StoryboardDocument;
 struct StoryboardResponse;
 struct StoryboardListItem;
@@ -158,6 +159,7 @@ struct PatchStoryboardInputDocumentBeatsItem;
 struct PatchStoryboardInputDocumentOneTakeModel;
 struct PatchStoryboardInputDocumentOneTake;
 struct PatchStoryboardInputDocumentSceneClipsItem;
+struct PatchStoryboardInputDocumentSceneClipClaimsItem;
 struct PatchStoryboardInputDocument;
 struct PatchStoryboardInput;
 struct StoryboardUpdateInput;
@@ -1190,6 +1192,23 @@ struct SceneClipDirection {
     bool operator==(const SceneClipDirection&) const = default;
 };
 
+struct SceneClipClaim {
+    std::string claim_id{};
+    std::string owner_shot_id{};
+    std::vector<std::string> shot_ids{};
+    double claimed_at{};
+    double lease_until{};
+    std::map<std::string, OpaqueJson> extras{};
+    static constexpr std::size_t kOmitted_claim_id = 0;
+    static constexpr std::size_t kOmitted_owner_shot_id = 1;
+    static constexpr std::size_t kOmitted_shot_ids = 2;
+    static constexpr std::size_t kOmitted_claimed_at = 3;
+    static constexpr std::size_t kOmitted_lease_until = 4;
+    std::bitset<5> omittedFields_{};
+
+    bool operator==(const SceneClipClaim&) const = default;
+};
+
 struct StoryboardDocument {
     std::optional<StoryboardScreenplay> screenplay{};
     std::vector<StoryboardShot> shots{};
@@ -1212,6 +1231,7 @@ struct StoryboardDocument {
     std::optional<std::vector<StoryboardBeat>> beats{};
     std::optional<OneTakeDirection> one_take{};
     std::optional<std::vector<SceneClipDirection>> scene_clips{};
+    std::optional<std::vector<SceneClipClaim>> scene_clip_claims{};
     std::map<std::string, OpaqueJson> extras{};
     static constexpr std::size_t kOmitted_screenplay = 0;
     static constexpr std::size_t kOmitted_shots = 1;
@@ -2024,6 +2044,22 @@ struct PatchStoryboardInputDocumentSceneClipsItem {
     bool operator==(const PatchStoryboardInputDocumentSceneClipsItem&) const = default;
 };
 
+struct PatchStoryboardInputDocumentSceneClipClaimsItem {
+    std::string claim_id{};
+    std::string owner_shot_id{};
+    std::vector<std::string> shot_ids{};
+    double claimed_at{};
+    double lease_until{};
+    static constexpr std::size_t kOmitted_claim_id = 0;
+    static constexpr std::size_t kOmitted_owner_shot_id = 1;
+    static constexpr std::size_t kOmitted_shot_ids = 2;
+    static constexpr std::size_t kOmitted_claimed_at = 3;
+    static constexpr std::size_t kOmitted_lease_until = 4;
+    std::bitset<5> omittedFields_{};
+
+    bool operator==(const PatchStoryboardInputDocumentSceneClipClaimsItem&) const = default;
+};
+
 struct PatchStoryboardInputDocument {
     std::optional<PatchStoryboardInputDocumentScreenplay> screenplay{};
     std::vector<PatchStoryboardInputDocumentScreenplayShotsItem> shots{};
@@ -2046,6 +2082,7 @@ struct PatchStoryboardInputDocument {
     std::optional<std::vector<PatchStoryboardInputDocumentBeatsItem>> beats{};
     std::optional<PatchStoryboardInputDocumentOneTake> one_take{};
     std::optional<std::vector<PatchStoryboardInputDocumentSceneClipsItem>> scene_clips{};
+    std::optional<std::vector<PatchStoryboardInputDocumentSceneClipClaimsItem>> scene_clip_claims{};
     static constexpr std::size_t kOmitted_screenplay = 0;
     static constexpr std::size_t kOmitted_shots = 1;
     static constexpr std::size_t kOmitted_brief = 2;

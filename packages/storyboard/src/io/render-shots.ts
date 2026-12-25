@@ -334,6 +334,13 @@ export async function renderShots(
           'Shot has no still to animate. Run render_storyboard_stills first, or set its render_mode to "direct".'
       };
     }
+    const clearedFollowerIds = new Set<string>();
+    const withClearedFollowers = (
+      result: ShotRenderOutcome
+    ): ShotRenderOutcome =>
+      clearedFollowerIds.size > 0
+        ? { ...result, clearedFollowerShotIds: [...clearedFollowerIds] }
+        : result;
     try {
       const params: RenderParams = {
         ...plan.presetParams,
@@ -391,7 +398,6 @@ export async function renderShots(
       const candidates = plan.productionCandidates ?? [undefined];
       const batchId =
         plan.productionCandidates !== undefined ? newId() : undefined;
-      const clearedFollowerIds = new Set<string>();
       let outcome: ShotRenderOutcome = base;
       for (const candidate of candidates) {
         const generationId = newId();
@@ -490,11 +496,11 @@ export async function renderShots(
             ...shot,
             status: restingStatus(shot)
           }));
-          return {
+          return withClearedFollowers({
             ...base,
             error:
               "The render succeeded but could not be saved as an asset, so it cannot be attached to the shot. This host has no asset storage wired."
-          };
+          });
         }
         const assetId = asset.asset_id;
         const assetUri = asset.uri ?? "";
@@ -547,21 +553,20 @@ export async function renderShots(
           },
           plan.kind === "clip" ? { clearFollowers: true } : undefined
         );
-        if (isError(updated)) return { ...base, error: updated.error };
+        if (isError(updated)) {
+          return withClearedFollowers({ ...base, error: updated.error });
+        }
         for (const id of updated.clearedFollowerShotIds) {
           clearedFollowerIds.add(id);
         }
-        outcome = {
+        outcome = withClearedFollowers({
           ...base,
           ok: true,
           assetId,
           assetUri,
           generationId,
-          status: updated.shot.status,
-          ...(clearedFollowerIds.size > 0 && {
-            clearedFollowerShotIds: [...clearedFollowerIds]
-          })
-        };
+          status: updated.shot.status
+        });
       }
       return outcome;
     } catch (e) {
@@ -572,7 +577,10 @@ export async function renderShots(
         // Saved on the shot so the board can say why after the call returns.
         failure_reason: reason
       }));
-      return { ...base, error: `${capability} failed: ${reason}` };
+      return withClearedFollowers({
+        ...base,
+        error: `${capability} failed: ${reason}`
+      });
     }
   });
 }
