@@ -238,9 +238,99 @@ export function rewriteBypassedNodes(data: GraphData): GraphData {
   let currentEdges: Edge[] = [...data.edges];
   const processed = new Set<string>();
 
+  const processBypassNode = (bypassId: string): void => {
+    const incoming = currentEdges.filter((e) => e.target === bypassId);
+    const incomingData = incoming.filter(
+      (e) => !isControlEdge(e) && e.source !== bypassId
+    );
+    const outgoing = currentEdges.filter((e) => e.source === bypassId);
+    const outgoingData = outgoing.filter(
+      (e) => !isControlEdge(e) && e.target !== bypassId
+    );
+
+    const reroutedEdges: Edge[] = [];
+    for (const outEdge of outgoingData) {
+      const bypassNode = nodeById.get(bypassId);
+      const bypassOutputType = getOutputTypeString(
+        bypassNode,
+        outEdge.sourceHandle
+      );
+      const targetNode = nodeById.get(outEdge.target);
+      const targetInputType = getInputTypeString(
+        targetNode,
+        outEdge.targetHandle
+      );
+
+      // Prefer an incoming edge whose target handle matches the
+      // outgoing source handle (name-based pairing), then fall back to
+      // the first incoming edge whose source output type is compatible
+      // with the downstream target's input type.
+      const candidatesCompatibleWithDownstream: Edge[] = [];
+      const candidatesCompatibleWithBypassOutput: Edge[] = [];
+      for (const inEdge of incomingData) {
+        const sourceNode = nodeById.get(inEdge.source);
+        const sourceOutputType = getOutputTypeString(
+          sourceNode,
+          inEdge.sourceHandle
+        );
+        if (!typesCompatible(sourceOutputType, targetInputType)) continue;
+
+        candidatesCompatibleWithDownstream.push(inEdge);
+        if (typesCompatible(sourceOutputType, bypassOutputType)) {
+          candidatesCompatibleWithBypassOutput.push(inEdge);
+        }
+      }
+
+      const preferredCandidates =
+        candidatesCompatibleWithBypassOutput.length > 0
+          ? candidatesCompatibleWithBypassOutput
+          : candidatesCompatibleWithDownstream;
+
+      // When breaking a bypassed cycle, prefer already-resolved (non-bypassed)
+      // upstream edges over cycle back-edges from unprocessed bypassed nodes.
+      const resolvedCandidates = preferredCandidates.filter(
+        (c) => !bypassedIds.has(c.source) || processed.has(c.source)
+      );
+      const rankedCandidates =
+        resolvedCandidates.length > 0
+          ? resolvedCandidates
+          : preferredCandidates;
+
+      const candidates: Edge[] = [];
+      for (const candidate of rankedCandidates) {
+        if (candidate.targetHandle === outEdge.sourceHandle) {
+          candidates.unshift(candidate);
+        } else {
+          candidates.push(candidate);
+        }
+      }
+
+      const matched = candidates[0];
+      if (!matched) continue;
+
+      reroutedEdges.push({
+        ...outEdge,
+        source: matched.source,
+        sourceHandle: matched.sourceHandle
+      });
+    }
+
+    // Drop all edges touching the bypassed node and append the rerouted
+    // ones. Control edges attached to the bypassed node are dropped
+    // here — bypassing removes the node from execution entirely.
+    currentEdges = currentEdges.filter(
+      (e) => e.source !== bypassId && e.target !== bypassId
+    );
+    currentEdges.push(...reroutedEdges);
+
+    processed.add(bypassId);
+  };
+
   // Iterate: process bypassed nodes whose bypassed predecessors have all
   // already been resolved. This guarantees a chain collapses in source→
-  // target order.
+  // target order. If remaining bypassed nodes form a cycle (e.g. a bypassed
+  // Loop and its bypassed body), break one cycle edge per pass until every
+  // bypassed node has been removed with no dangling edges.
   let didChange = true;
   while (didChange) {
     didChange = false;
@@ -249,87 +339,38 @@ export function rewriteBypassedNodes(data: GraphData): GraphData {
       if (processed.has(bypassId)) continue;
 
       const incoming = currentEdges.filter((e) => e.target === bypassId);
-      // This skip only orders processing so a chain collapses in one tidy
-      // pass; the outer `while (didChange)` re-processes, so out-of-order
-      // visits still converge to the same final edge set (see the
-      // "collapses ... out of dependency order" test). The mutants on this
-      // condition therefore don't change observable output.
-      // Stryker disable next-line MethodExpression,ArrowFunction,ConditionalExpression,BooleanLiteral: processing-order optimization — converges to the same final edges either way
-      const hasUnprocessedBypassedUpstream = incoming.some((e) => bypassedIds.has(e.source) && !processed.has(e.source));
-      // Stryker disable next-line ConditionalExpression: see above — skipping only reorders processing; the while-loop converges regardless
+      const hasUnprocessedBypassedUpstream = incoming.some(
+        (e) =>
+          e.source !== bypassId &&
+          bypassedIds.has(e.source) &&
+          !processed.has(e.source)
+      );
       if (hasUnprocessedBypassedUpstream) continue;
 
-      const incomingData = incoming.filter((e) => !isControlEdge(e));
-      const outgoing = currentEdges.filter((e) => e.source === bypassId);
-      const outgoingData = outgoing.filter((e) => !isControlEdge(e));
-
-      const reroutedEdges: Edge[] = [];
-      for (const outEdge of outgoingData) {
-        const bypassNode = nodeById.get(bypassId);
-        const bypassOutputType = getOutputTypeString(
-          bypassNode,
-          outEdge.sourceHandle
-        );
-        const targetNode = nodeById.get(outEdge.target);
-        const targetInputType = getInputTypeString(
-          targetNode,
-          outEdge.targetHandle
-        );
-
-        // Prefer an incoming edge whose target handle matches the
-        // outgoing source handle (name-based pairing), then fall back to
-        // the first incoming edge whose source output type is compatible
-        // with the downstream target's input type.
-        const candidatesCompatibleWithDownstream: Edge[] = [];
-        const candidatesCompatibleWithBypassOutput: Edge[] = [];
-        for (const inEdge of incomingData) {
-          const sourceNode = nodeById.get(inEdge.source);
-          const sourceOutputType = getOutputTypeString(
-            sourceNode,
-            inEdge.sourceHandle
-          );
-          if (!typesCompatible(sourceOutputType, targetInputType)) continue;
-
-          candidatesCompatibleWithDownstream.push(inEdge);
-          if (typesCompatible(sourceOutputType, bypassOutputType)) {
-            candidatesCompatibleWithBypassOutput.push(inEdge);
-          }
-        }
-
-        const preferredCandidates =
-          candidatesCompatibleWithBypassOutput.length > 0
-            ? candidatesCompatibleWithBypassOutput
-            : candidatesCompatibleWithDownstream;
-
-        const candidates: Edge[] = [];
-        for (const candidate of preferredCandidates) {
-          if (candidate.targetHandle === outEdge.sourceHandle) {
-            candidates.unshift(candidate);
-          } else {
-            candidates.push(candidate);
-          }
-        }
-
-        const matched = candidates[0];
-        if (!matched) continue;
-
-        reroutedEdges.push({
-          ...outEdge,
-          source: matched.source,
-          sourceHandle: matched.sourceHandle
-        });
-      }
-
-      // Drop all edges touching the bypassed node and append the rerouted
-      // ones.  Control edges attached to the bypassed node are dropped
-      // here — bypassing removes the node from execution entirely.
-      currentEdges = currentEdges.filter(
-        (e) => e.source !== bypassId && e.target !== bypassId
-      );
-      currentEdges.push(...reroutedEdges);
-
-      processed.add(bypassId);
+      processBypassNode(bypassId);
       didChange = true;
+    }
+
+    if (!didChange && processed.size < bypassedIds.size) {
+      let cycleBreaker: string | undefined;
+      for (const bypassId of bypassedIds) {
+        if (processed.has(bypassId)) continue;
+        if (cycleBreaker === undefined) cycleBreaker = bypassId;
+        const hasExternalIncoming = currentEdges.some(
+          (e) =>
+            e.target === bypassId &&
+            !isControlEdge(e) &&
+            (!bypassedIds.has(e.source) || processed.has(e.source))
+        );
+        if (hasExternalIncoming) {
+          cycleBreaker = bypassId;
+          break;
+        }
+      }
+      if (cycleBreaker !== undefined) {
+        processBypassNode(cycleBreaker);
+        didChange = true;
+      }
     }
   }
 
