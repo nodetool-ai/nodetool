@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
-import { ModelObserver, Storyboard, initTestDb } from "@nodetool-ai/models";
+import {
+  ModelObserver,
+  Storyboard,
+  TimelineSequence,
+  initTestDb
+} from "@nodetool-ai/models";
+import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 import { createCapabilityRun, UNGATED } from "../src/capabilities/invoke.js";
 
 import {
@@ -43,20 +49,22 @@ const REQUEST = {
   generation_params: { aspect_ratio: "9:16" }
 };
 
-function readyCandidates(): VideoProductionCandidate[] {
-  const prepared = prepareVideoProduction(REQUEST);
+function readyCandidates(
+  request: Record<string, unknown> & typeof REQUEST = REQUEST
+): VideoProductionCandidate[] {
+  const prepared = prepareVideoProduction(request);
   if ("code" in prepared) {
     throw new Error(prepared.message);
   }
-  return prepared.candidate_requests.map((request) => ({
-    ...request,
+  return prepared.candidate_requests.map((candidate) => ({
+    ...candidate,
     status: "ready",
-    assetId: `asset-${request.variationIndex}`,
-    asset_ids: [`asset-${request.variationIndex}`],
-    documentId: REQUEST.destination.document_id,
-    document_id: REQUEST.destination.document_id,
+    assetId: `asset-${candidate.variationIndex}`,
+    asset_ids: [`asset-${candidate.variationIndex}`],
+    documentId: request.destination.document_id,
+    document_id: request.destination.document_id,
     authorization: REQUEST.authorization,
-    preconditions: request.snapshot.preconditions,
+    preconditions: candidate.snapshot.preconditions,
     active: false,
     accepted: false,
     timing: {
@@ -295,6 +303,251 @@ describe("video production revision conflicts", () => {
       error:
         `Destination shot-1 is at revision "${board.revision}", not ` +
         `"revision-1". Nothing was accepted. Inspect the candidates again.`
+    });
+  });
+});
+
+describe("accept_video_production_candidates on timeline clips", () => {
+  beforeEach(() => initTestDb());
+  afterEach(() => ModelObserver.clear());
+
+  const run = () =>
+    createCapabilityRun({
+      context: { userId: "owner-1" } as unknown as ProcessingContext,
+      gate: UNGATED
+    });
+
+  /** A timeline with two empty video clips, or one holding `currentAssetId`. */
+  async function destinationTimeline(currentAssetId?: string) {
+    const track = makeTrack({ id: "track-1", type: "video" });
+    const clip = (id: string, startMs: number) =>
+      makeClip({
+        id,
+        name: id,
+        trackId: track.id,
+        mediaType: "video",
+        startMs,
+        durationMs: 5_000,
+        ...(currentAssetId !== undefined && id === "clip-1" && { currentAssetId })
+      });
+    return TimelineSequence.create<TimelineSequence>({
+      id: "timeline-1",
+      user_id: "owner-1",
+      project_id: "project-1",
+      name: "Cut",
+      fps: 30,
+      width: 1080,
+      height: 1920,
+      duration_ms: 10_000,
+      document: JSON.stringify({
+        tracks: [track],
+        clips: [clip("clip-1", 0), clip("clip-2", 5_000)],
+        markers: []
+      })
+    });
+  }
+
+  /** Ready candidates with the measured media a ready timed candidate needs. */
+  const measured = (candidates: VideoProductionCandidate[]) =>
+    candidates.map((candidate) => ({
+      ...candidate,
+      result: { sourceDurationMs: 5_000, playableWindow: { startMs: 0, endMs: 5_000 } }
+    }));
+
+  function timelineCandidates(clipId: string, revision: string, batchId = "batch-1") {
+    return measured(readyCandidates({
+      ...REQUEST,
+      batch_id: batchId,
+      destination: {
+        document_id: "timeline-1",
+        target_type: "timeline_clip",
+        target_id: clipId,
+        target_revision: revision
+      }
+    } as typeof REQUEST));
+  }
+
+  async function clipsOf() {
+    const row = await TimelineSequence.findById("timeline-1");
+    if (!row) throw new Error("timeline is gone");
+    return { row, clips: row.toDocument().clips };
+  }
+
+  it("use_take lands the chosen candidate and makes it the clip's media", async () => {
+    const timeline = await destinationTimeline();
+    const revision = String(timeline.revision);
+    const candidates = timelineCandidates("clip-1", revision);
+    const chosen = candidates[1];
+    if (!chosen) throw new Error("expected two candidates");
+
+    const result = await acceptVideoProductionCandidates.impl(run(), {
+      action: "use_take",
+      batch_id: "batch-1",
+      document_id: "timeline-1",
+      project_id: "project-1",
+      candidates,
+      selection: { "clip-1": chosen.candidateId },
+      targets: [
+        {
+          destination_id: "clip-1",
+          destination_kind: "timeline_clip",
+          expected_target_revision: revision
+        }
+      ]
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      applied: true,
+      accepted_candidate_ids: [chosen.candidateId]
+    });
+    const { row, clips } = await clipsOf();
+    expect(row.revision).toBe(timeline.revision + 1);
+    const [clip1, clip2] = clips;
+    expect(clip1?.currentAssetId).toBe("asset-2");
+    expect(clip1?.versions?.map((take) => take.candidateId)).toEqual([chosen.candidateId]);
+    expect(clip1?.activeTakeId).toBe(chosen.requestId);
+    expect(clip2?.currentAssetId).toBeUndefined();
+    expect(clip2?.versions ?? []).toEqual([]);
+  });
+
+  it("use_take keeps the replaced media as a baseline take", async () => {
+    const timeline = await destinationTimeline("original-asset");
+    const revision = String(timeline.revision);
+    const candidates = timelineCandidates("clip-1", revision);
+    const chosen = candidates[0];
+    if (!chosen) throw new Error("expected a candidate");
+
+    const result = await acceptVideoProductionCandidates.impl(run(), {
+      action: "use_take",
+      batch_id: "batch-1",
+      document_id: "timeline-1",
+      project_id: "project-1",
+      candidates,
+      selection: { "clip-1": chosen.candidateId },
+      targets: [
+        {
+          destination_id: "clip-1",
+          destination_kind: "timeline_clip",
+          expected_target_revision: revision
+        }
+      ]
+    });
+
+    expect(result).toMatchObject({ ok: true, applied: true });
+    const clip = (await clipsOf()).clips[0];
+    expect(clip?.currentAssetId).toBe("asset-1");
+    expect(clip?.versions?.map((take) => take.assetId).sort()).toEqual([
+      "asset-1",
+      "original-asset"
+    ]);
+  });
+
+  it("use_draft applies one candidate per clip in one write", async () => {
+    const timeline = await destinationTimeline();
+    const revision = String(timeline.revision);
+    const first = timelineCandidates("clip-1", revision)[0];
+    const second = timelineCandidates("clip-2", revision)[1];
+    if (!first || !second) throw new Error("expected candidates");
+
+    const result = await acceptVideoProductionCandidates.impl(run(), {
+      action: "use_draft",
+      batch_id: "batch-1",
+      document_id: "timeline-1",
+      project_id: "project-1",
+      candidates: [first, second],
+      selection: { "clip-1": first.candidateId, "clip-2": second.candidateId },
+      targets: ["clip-1", "clip-2"].map((id) => ({
+        destination_id: id,
+        destination_kind: "timeline_clip",
+        expected_target_revision: revision
+      }))
+    });
+
+    expect(result).toMatchObject({ ok: true, applied: true });
+    const { row, clips } = await clipsOf();
+    expect(row.revision).toBe(timeline.revision + 1);
+    expect(clips.map((clip) => clip.currentAssetId)).toEqual(["asset-1", "asset-2"]);
+  });
+
+  it("use_draft refuses a clip that already has accepted media and writes nothing", async () => {
+    const timeline = await destinationTimeline("original-asset");
+    const revision = String(timeline.revision);
+    const first = timelineCandidates("clip-1", revision)[0];
+    const second = timelineCandidates("clip-2", revision)[0];
+    if (!first || !second) throw new Error("expected candidates");
+
+    const result = await acceptVideoProductionCandidates.impl(run(), {
+      action: "use_draft",
+      batch_id: "batch-1",
+      document_id: "timeline-1",
+      project_id: "project-1",
+      candidates: [first, second],
+      selection: { "clip-1": first.candidateId, "clip-2": second.candidateId },
+      targets: ["clip-1", "clip-2"].map((id) => ({
+        destination_id: id,
+        destination_kind: "timeline_clip",
+        expected_target_revision: revision
+      }))
+    });
+
+    expect(result).toMatchObject({ ok: false, code: "use_draft_conflict" });
+    const { row, clips } = await clipsOf();
+    expect(row.revision).toBe(timeline.revision);
+    expect(clips.map((clip) => clip.currentAssetId)).toEqual(["original-asset", undefined]);
+    expect(clips.every((clip) => (clip.versions ?? []).length === 0)).toBe(true);
+  });
+
+  it("still refuses storyboard shots, naming the supported destination", async () => {
+    const board = await Storyboard.create<Storyboard>({
+      id: "storyboard-1",
+      user_id: "owner-1",
+      project_id: "project-1",
+      name: "Board",
+      document: JSON.stringify({
+        screenplay: null,
+        entityIds: [],
+        aspectRatio: "9:16",
+        shots: [
+          {
+            type: "shot",
+            id: "shot-1",
+            index: 0,
+            action: "beat",
+            status: "planned",
+            duration_seconds: 5
+          }
+        ]
+      })
+    });
+    const revision = String(board.revision);
+    const candidates = measured(
+      readyCandidates({
+        ...REQUEST,
+        destination: { ...REQUEST.destination, target_revision: revision }
+      })
+    );
+
+    const result = await acceptVideoProductionCandidates.impl(run(), {
+      action: "use_take",
+      batch_id: "batch-1",
+      document_id: "storyboard-1",
+      project_id: "project-1",
+      candidates,
+      selection: { "shot-1": candidates[0]?.candidateId },
+      targets: [
+        {
+          destination_id: "shot-1",
+          destination_kind: "storyboard_shot",
+          expected_target_revision: revision
+        }
+      ]
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      code: "unsupported_acceptance_destination",
+      unsupported_destination_kinds: ["storyboard_shot"]
     });
   });
 });
