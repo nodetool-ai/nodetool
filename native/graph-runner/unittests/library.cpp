@@ -488,6 +488,36 @@ void deepRecursionFailsTheNode() {
   }
 }
 
+void transfersLargeStringsAcrossNodes() {
+  gr::GraphRunner runner(bundlePath);
+  CHECK(runner.waitUntilLoaded(60000));
+  std::string payload;
+  payload.reserve(262144);
+  const std::string chunk = R"({"type":"job_update","status":"failed"} line with café & 😀\n)";
+  while (payload.size() < 262144) payload += chunk;
+  const Json graph = {
+      {"nodes",
+       {{{"id", "src"}, {"type", "nodetool.constant.String"}, {"data", {{"value", payload}}}},
+        {{"id", "out"}, {"type", "nodetool.output.Output"}, {"data", {{"name", "text"}}}}}},
+      {"edges",
+       {{{"id", "e1"}, {"source", "src"}, {"sourceHandle", "output"}, {"target", "out"},
+         {"targetHandle", "value"}}}}};
+  Collector c;
+  runner.submit("large-str", "wf", graph.dump(), "", c.handler());
+  CHECK(c.waitTerminal() == "completed");
+  auto outputs = c.where("output_update", "out");
+  CHECK(outputs.size() == 1);
+  if (!outputs.empty()) {
+    CHECK(outputs[0]["value"].is_string() && outputs[0]["value"].get<std::string>() == payload);
+  }
+  auto updates = c.terminalUpdates();
+  CHECK(updates.size() == 2);
+  if (updates.size() == 2) {
+    CHECK(updates[1]["status"] == "completed");
+    CHECK(updates[1]["result"]["outputs"]["text"][0].get<std::string>() == payload);
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -520,6 +550,7 @@ int main(int argc, char** argv) {
       {"reportsBadInput", reportsBadInput},
       {"reportsMissingBundle", reportsMissingBundle},
       {"deepRecursionFailsTheNode", deepRecursionFailsTheNode},
+      {"transfersLargeStringsAcrossNodes", transfersLargeStringsAcrossNodes},
   };
   for (const auto& [name, fn] : tests) {
     int before = failures;

@@ -21,7 +21,8 @@
 // - workspace: --workspace, NODETOOL_WORKSPACES_DIR/<user>, or <data-dir>/workspaces/<user>
 // - asset dir: --asset-dir, ASSET_FOLDER, STORAGE_PATH, or <data-dir>/assets
 // - GPU enabled (--no-gpu disables), media enabled (--no-media disables) with default encoders
-//   libx264, aac, libmp3lame, libopus (pass --media-encoder to override).
+//   libx264, libx265, h264_videotoolbox, h264_mf, h264_vaapi, libvpx, libvpx-vp9, aac, aac_at,
+//   libmp3lame, libopus, libvorbis, flac, pcm_s16le, pcm_f32le (pass --media-encoder to override).
 //
 // `run` prints every kernel ProcessingMessage as one JSON line on stdout.
 // The job summary the library sends after the terminal job_update is
@@ -67,21 +68,26 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <climits>
 #include <condition_variable>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
+#include <functional>
 #include <iostream>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <thread>
 #include <vector>
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -91,7 +97,12 @@
 #include <psapi.h>
 #include <shellapi.h>
 #else
+#include <cerrno>
+#include <csignal>
+#include <fcntl.h>
+#include <poll.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #if defined(__APPLE__)
 #include <mach-o/dyld.h>
@@ -99,10 +110,25 @@
 #endif
 #endif
 
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__) || defined(__SANITIZE_LEAK__)
+#define GR_CLI_SANITIZER_BUILD 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) || \
+    __has_feature(leak_sanitizer) || __has_feature(memory_sanitizer)
+#define GR_CLI_SANITIZER_BUILD 1
+#endif
+#endif
+
 namespace {
 
 // How long the lanes get to finish their jobs before the CLI exits.
 constexpr auto kLaneShutdownGrace = std::chrono::seconds(2);
+// Sentinel service name matched by GraphRunner::Impl::work() to quiesce the
+// worker and skip ~QuickJsEngine()'s heap walk right before CLI std::_Exit().
+constexpr const char* kCliFastExitService = "\x01__gr_cli_fast_exit__";
+// Thresholds gating post-flush idle GC in `module-serve`.
+constexpr size_t kModuleGcGrowthBytes = size_t{32} * 1024U * 1024U;
+constexpr size_t kModuleGcCallInterval = 64;
 
 int usage(const char* message) {
   if (message) std::fprintf(stderr, "error: %s\n", message);
@@ -120,7 +146,7 @@ int usage(const char* message) {
                "      [--secrets <file.json>] [--allow-http] [--allow-media | --no-media]\n"
                "      [--media-encoder <name>]...\n"
                "      [--package-assets <dir>] [--fake-providers] [--host-threads <n>]\n"
-               "      [--no-gpu] [--gpu-readback-intermediate]\n"
+               "      [--no-gpu] [--gpu-readback-intermediate] [--exit-on-stdin-close]\n"
                "  nodetool-graph-runner compile --bundle <guest.js> --out <guest.bin>\n");
   return 2;
 }
@@ -164,11 +190,528 @@ std::string pathToUtf8(const std::filesystem::path& path) {
 }
 #endif
 
+bool isReadableFile(const std::string& path) {
+  std::error_code ec;
+  const auto fsPath = utf8Path(path);
+  if (std::filesystem::is_directory(fsPath, ec)) return false;
+  std::ifstream in(fsPath, std::ios::binary);
+  return in.good();
+}
+
 bool readFile(const std::string& path, std::string& out) {
-  std::ifstream in(utf8Path(path), std::ios::binary);
+  std::error_code ec;
+  const auto fsPath = utf8Path(path);
+  if (std::filesystem::is_directory(fsPath, ec)) return false;
+  std::ifstream in(fsPath, std::ios::binary);
   if (!in) return false;
-  out.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-  return true;
+  if (std::filesystem::is_regular_file(fsPath, ec) && !ec) {
+    const auto fileSize = std::filesystem::file_size(fsPath, ec);
+    if (!ec) {
+      out.resize(static_cast<size_t>(fileSize));
+      if (fileSize > 0 && !in.read(out.data(), static_cast<std::streamsize>(fileSize))) {
+        out.clear();
+        return false;
+      }
+      return true;
+    }
+  }
+  out.clear();
+  std::array<char, 65536> buf{};
+  while (in) {
+    in.read(buf.data(), static_cast<std::streamsize>(buf.size()));
+    const std::streamsize got = in.gcount();
+    if (got > 0) out.append(buf.data(), static_cast<size_t>(got));
+  }
+  return in.eof();
+}
+
+bool writeStdoutLine(std::string_view line) {
+  const bool ok =
+      (line.empty() || std::fwrite(line.data(), 1, line.size(), stdout) == line.size()) &&
+      std::fputc('\n', stdout) != EOF &&
+      std::fflush(stdout) == 0 &&
+      std::ferror(stdout) == 0;
+  if (!ok) std::clearerr(stdout);
+  return ok;
+}
+
+#ifndef _WIN32
+struct SignalPipe {
+  int readEnd = -1;
+  int writeEnd = -1;
+};
+
+SignalPipe openNonBlockingPipe() {
+  std::array<int, 2> fds{-1, -1};
+  if (::pipe(fds.data()) != 0) return {};
+  for (const int fd : fds) {
+    (void)::fcntl(fd, F_SETFD, FD_CLOEXEC);
+    (void)::fcntl(fd, F_SETFL, O_NONBLOCK);
+  }
+  return {fds[0], fds[1]};
+}
+
+// Self-pipe written by the async-signal-safe SIGTERM/SIGINT handler.
+// Created once before handlers are installed and never modified or closed.
+const SignalPipe& signalPipe() {
+  static const SignalPipe pipe = openNonBlockingPipe();
+  return pipe;
+}
+
+// RAII owner for an internal non-blocking wake pipe.
+// Thread affinity: read/write ends may be used across threads while open;
+// destroyed only after all threads touching the pipe have joined.
+class UniquePipe {
+public:
+  UniquePipe() : pipe_(openNonBlockingPipe()) {}
+  ~UniquePipe() {
+    if (pipe_.readEnd >= 0) (void)::close(pipe_.readEnd);
+    if (pipe_.writeEnd >= 0) (void)::close(pipe_.writeEnd);
+  }
+  UniquePipe(const UniquePipe&) = delete;
+  UniquePipe& operator=(const UniquePipe&) = delete;
+
+  int readFd() const noexcept { return pipe_.readEnd; }
+  int writeFd() const noexcept { return pipe_.writeEnd; }
+  bool valid() const noexcept { return pipe_.readEnd >= 0 && pipe_.writeEnd >= 0; }
+  void notify() const noexcept {
+    if (pipe_.writeEnd < 0) return;
+    const char byte = 1;
+    (void)::write(pipe_.writeEnd, &byte, 1);
+  }
+
+private:
+  SignalPipe pipe_;
+};
+
+// Reads one newline-delimited line from STDIN_FILENO, returning false when
+// EOF arrives or `stopNotifyFd` becomes readable.
+bool readLineInterruptible(std::string& buffer, std::string& line, int stopNotifyFd) {
+  auto takeLine = [&]() -> bool {
+    const size_t nl = buffer.find('\n');
+    if (nl == std::string::npos) return false;
+    line.assign(buffer.data(), nl);
+    buffer.erase(0, nl + 1);
+    return true;
+  };
+  if (takeLine()) return true;
+  std::array<char, 65536> chunk{};
+  for (;;) {
+    std::array<struct pollfd, 2> fds{};
+    nfds_t nfds = 0;
+    fds[nfds++] = {STDIN_FILENO, POLLIN, 0};
+    int stopIdx = -1;
+    if (stopNotifyFd >= 0) {
+      stopIdx = static_cast<int>(nfds);
+      fds[nfds++] = {stopNotifyFd, POLLIN, 0};
+    }
+    const int pr = ::poll(fds.data(), nfds, -1);
+    if (pr < 0) {
+      if (errno == EINTR) continue;
+      return false;
+    }
+    if (stopIdx >= 0 && (static_cast<unsigned>(fds[stopIdx].revents) & static_cast<unsigned>(POLLIN)) != 0u) {
+      return false;
+    }
+    const unsigned inEv = static_cast<unsigned>(fds[0].revents);
+    if ((inEv & static_cast<unsigned>(POLLIN)) != 0u) {
+      const ssize_t n = ::read(STDIN_FILENO, chunk.data(), chunk.size());
+      if (n > 0) {
+        buffer.append(chunk.data(), static_cast<size_t>(n));
+        if (takeLine()) return true;
+        continue;
+      }
+      if (n < 0 && errno == EINTR) continue;
+      if (!buffer.empty()) {
+        line = std::move(buffer);
+        buffer.clear();
+        return true;
+      }
+      return false;
+    }
+    if ((inEv & (static_cast<unsigned>(POLLHUP) | static_cast<unsigned>(POLLERR) | static_cast<unsigned>(POLLNVAL))) !=
+        0u) {
+      if (!buffer.empty()) {
+        line = std::move(buffer);
+        buffer.clear();
+        return true;
+      }
+      return false;
+    }
+  }
+}
+#endif
+
+// Watches POSIX SIGTERM/SIGINT (via the async-signal-safe self-pipe) and,
+// optionally, stdin EOF (--exit-on-stdin-close), invoking the active
+// cancellation hook as soon as termination is requested.
+//
+// Thread affinity: thread-safe. `State::mutex` guards `onStop`; atomics guard
+// `stopRequested`, `receivedSignal`, `shutdownWatcher`, and `exited`.
+class TerminationMonitor {
+public:
+  explicit TerminationMonitor(bool watchStdin, int notifyWriteFd = -1)
+      : state_(std::make_shared<State>(notifyWriteFd)) {
+#ifndef _WIN32
+    const int sigReadFd = signalPipe().readEnd;
+    if (sigReadFd < 0 && !watchStdin) return;
+    const auto state = state_;
+    watcher_ = std::thread([state, sigReadFd, watchStdin] {
+      bool pollStdin = false;
+      if (watchStdin) {
+        struct stat st {};
+        if (::fstat(STDIN_FILENO, &st) != 0) {
+          state->triggerStop(0);
+        } else if (!S_ISFIFO(st.st_mode) && !S_ISSOCK(st.st_mode) && ::isatty(STDIN_FILENO) == 0) {
+          std::array<char, 256> buf{};
+          for (;;) {
+            const ssize_t n = ::read(STDIN_FILENO, buf.data(), buf.size());
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) break;
+          }
+          state->triggerStop(0);
+        } else {
+          pollStdin = true;
+        }
+      }
+      while (!state->shutdownWatcher.load(std::memory_order_acquire)) {
+        std::array<struct pollfd, 3> fds{};
+        nfds_t nfds = 0;
+        int wakeIdx = -1;
+        int sigIdx = -1;
+        int stdinIdx = -1;
+        if (state->wakePipe.valid()) {
+          wakeIdx = static_cast<int>(nfds);
+          fds[nfds++] = {state->wakePipe.readFd(), POLLIN, 0};
+        }
+        if (sigReadFd >= 0) {
+          sigIdx = static_cast<int>(nfds);
+          fds[nfds++] = {sigReadFd, POLLIN, 0};
+        }
+        if (pollStdin) {
+          stdinIdx = static_cast<int>(nfds);
+          fds[nfds++] = {STDIN_FILENO, POLLIN, 0};
+        }
+        if (nfds == 0) break;
+        const int pr = ::poll(fds.data(), nfds, -1);
+        if (pr < 0) {
+          if (errno == EINTR) continue;
+          break;
+        }
+        if (wakeIdx >= 0 && (static_cast<unsigned>(fds[wakeIdx].revents) & static_cast<unsigned>(POLLIN)) != 0u) {
+          break;
+        }
+        if (sigIdx >= 0 && (static_cast<unsigned>(fds[sigIdx].revents) & static_cast<unsigned>(POLLIN)) != 0u) {
+          std::array<uint8_t, 64> bytes{};
+          int firstSig = 0;
+          for (;;) {
+            const ssize_t n = ::read(sigReadFd, bytes.data(), bytes.size());
+            if (n > 0) {
+              if (firstSig == 0) firstSig = static_cast<int>(bytes[0]);
+              continue;
+            }
+            break;
+          }
+          state->triggerStop(firstSig != 0 ? firstSig : SIGTERM);
+        }
+        if (stdinIdx >= 0 && fds[stdinIdx].revents != 0) {
+          const unsigned ev = static_cast<unsigned>(fds[stdinIdx].revents);
+          if ((ev & static_cast<unsigned>(POLLIN)) != 0u) {
+            std::array<char, 256> buf{};
+            const ssize_t n = ::read(STDIN_FILENO, buf.data(), buf.size());
+            if (n == 0 || (n < 0 && errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK)) {
+              pollStdin = false;
+              state->triggerStop(0);
+            }
+          } else if ((ev & (static_cast<unsigned>(POLLHUP) | static_cast<unsigned>(POLLERR) |
+                            static_cast<unsigned>(POLLNVAL))) != 0u) {
+            pollStdin = false;
+            state->triggerStop(0);
+          }
+        }
+      }
+    });
+#else
+    (void)notifyWriteFd;
+    if (!watchStdin) return;
+    const auto state = state_;
+    watcher_ = std::thread([state] {
+      const auto markExited = [&state] { state->exited.store(true, std::memory_order_release); };
+      const HANDLE handle = GetStdHandle(STD_INPUT_HANDLE);
+      if (handle == INVALID_HANDLE_VALUE || handle == nullptr) {
+        if (!state->shutdownWatcher.load(std::memory_order_acquire)) state->triggerStop(0);
+        markExited();
+        return;
+      }
+      std::array<char, 256> buffer{};
+      DWORD bytesRead = 0;
+      while (!state->shutdownWatcher.load(std::memory_order_acquire)) {
+        const BOOL ok = ReadFile(handle, buffer.data(), static_cast<DWORD>(buffer.size()), &bytesRead, nullptr);
+        if (state->shutdownWatcher.load(std::memory_order_acquire)) {
+          markExited();
+          return;
+        }
+        if (!ok || bytesRead == 0) {
+          state->triggerStop(0);
+          markExited();
+          return;
+        }
+      }
+      markExited();
+    });
+#endif
+  }
+
+  ~TerminationMonitor() { stop(); }
+  TerminationMonitor(const TerminationMonitor&) = delete;
+  TerminationMonitor& operator=(const TerminationMonitor&) = delete;
+
+  void setCancelHook(std::function<void()> hook) {
+    std::function<void()> immediate;
+    {
+      std::lock_guard lock(state_->mutex);
+      state_->onStop = std::move(hook);
+      if (state_->stopRequested.load(std::memory_order_acquire)) {
+        immediate = state_->onStop;
+      }
+    }
+    if (immediate) immediate();
+  }
+
+  void clearCancelHook() {
+    std::lock_guard lock(state_->mutex);
+    state_->onStop = nullptr;
+  }
+
+  void triggerStop(int sig = 0) { state_->triggerStop(sig); }
+  bool stopRequested() const noexcept { return state_->stopRequested.load(std::memory_order_acquire); }
+  int receivedSignal() const noexcept { return state_->receivedSignal.load(std::memory_order_acquire); }
+
+  void stop() {
+    clearCancelHook();
+    state_->shutdownWatcher.store(true, std::memory_order_release);
+#ifndef _WIN32
+    state_->wakePipe.notify();
+    if (watcher_.joinable()) watcher_.join();
+#else
+    if (watcher_.joinable()) {
+      const HANDLE threadHandle = static_cast<HANDLE>(watcher_.native_handle());
+      while (!state_->exited.load(std::memory_order_acquire)) {
+        CancelSynchronousIo(threadHandle);
+        WaitForSingleObject(threadHandle, 10);
+      }
+      watcher_.join();
+    }
+#endif
+  }
+
+private:
+  // Shared between TerminationMonitor and its watcher thread so the thread
+  // never captures a raw `this` pointer.
+  struct State {
+    explicit State(int notifyFd) : notifyWriteFd(notifyFd) {}
+    void triggerStop(int sig) {
+      if (sig != 0) {
+        int expected = 0;
+        receivedSignal.compare_exchange_strong(expected, sig, std::memory_order_acq_rel);
+      }
+      stopRequested.store(true, std::memory_order_release);
+#ifndef _WIN32
+      if (notifyWriteFd >= 0) {
+        const char byte = 1;
+        (void)::write(notifyWriteFd, &byte, 1);
+      }
+#endif
+      std::function<void()> hook;
+      {
+        std::lock_guard lock(mutex);
+        hook = onStop;
+      }
+      if (hook) hook();
+    }
+
+    std::atomic<bool> stopRequested{false};
+    std::atomic<int> receivedSignal{0};
+    std::atomic<bool> shutdownWatcher{false};
+    std::mutex mutex;
+    std::function<void()> onStop;  // guarded by mutex
+    int notifyWriteFd = -1;
+#ifndef _WIN32
+    UniquePipe wakePipe;
+#else
+    std::atomic<bool> exited{false};
+#endif
+  };
+
+  std::shared_ptr<State> state_;
+  std::thread watcher_;
+};
+
+// RAII scope guard clearing a TerminationMonitor's cancel hook on scope exit.
+// Thread affinity: calling thread only.
+class ClearHookGuard {
+public:
+  explicit ClearHookGuard(TerminationMonitor& monitor) noexcept : monitor_(monitor) {}
+  ~ClearHookGuard() { monitor_.clearCancelHook(); }
+  ClearHookGuard(const ClearHookGuard&) = delete;
+  ClearHookGuard& operator=(const ClearHookGuard&) = delete;
+
+private:
+  TerminationMonitor& monitor_;
+};
+
+void skipJsonWs(std::string_view s, size_t& pos) {
+  while (pos < s.size() && (s[pos] == ' ' || s[pos] == '\t' || s[pos] == '\r' || s[pos] == '\n')) {
+    ++pos;
+  }
+}
+
+bool skipJsonString(std::string_view s, size_t& pos) {
+  if (pos >= s.size() || s[pos] != '"') return false;
+  ++pos;
+  while (pos < s.size()) {
+    const char c = s[pos++];
+    if (c == '"') return true;
+    if (c == '\\') {
+      if (pos >= s.size()) return false;
+      ++pos;
+    }
+  }
+  return false;
+}
+
+bool skipJsonValue(std::string_view s, size_t& pos) {
+  skipJsonWs(s, pos);
+  if (pos >= s.size()) return false;
+  const char first = s[pos];
+  if (first == '"') return skipJsonString(s, pos);
+  if (first == '{' || first == '[') {
+    std::vector<char> closers;
+    closers.push_back(first == '{' ? '}' : ']');
+    ++pos;
+    while (pos < s.size() && !closers.empty()) {
+      const char c = s[pos];
+      if (c == '"') {
+        if (!skipJsonString(s, pos)) return false;
+        continue;
+      }
+      if (c == '{') {
+        closers.push_back('}');
+      } else if (c == '[') {
+        closers.push_back(']');
+      } else if (c == '}' || c == ']') {
+        if (closers.back() != c) return false;
+        closers.pop_back();
+      }
+      ++pos;
+    }
+    return closers.empty();
+  }
+  const size_t start = pos;
+  while (pos < s.size()) {
+    const char c = s[pos];
+    if (c == ',' || c == '}' || c == ']' || c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+      break;
+    }
+    ++pos;
+  }
+  return pos > start;
+}
+
+// Extracts `procedure`, optional `user` (default "u1"), and the raw JSON slice
+// of `input` without building/dumping an nlohmann::json DOM for `input`.
+bool parseModuleServeRequestFast(std::string_view line, std::string& procedure, std::string& user,
+                                 std::string& inputJson) {
+  size_t pos = 0;
+  skipJsonWs(line, pos);
+  if (pos >= line.size() || line[pos] != '{') return false;
+  ++pos;
+  bool hasProcedure = false;
+  bool hasInput = false;
+  user = "u1";
+  skipJsonWs(line, pos);
+  if (pos < line.size() && line[pos] == '}') return false;
+  while (pos < line.size()) {
+    skipJsonWs(line, pos);
+    const size_t keyStart = pos;
+    if (!skipJsonString(line, pos)) return false;
+    const std::string_view rawKey = line.substr(keyStart, pos - keyStart);
+    std::string key;
+    if (rawKey.find('\\') == std::string_view::npos) {
+      key.assign(rawKey.substr(1, rawKey.size() - 2));
+    } else {
+      const auto parsedKey = nlohmann::json::parse(rawKey, nullptr, false);
+      if (!parsedKey.is_string()) return false;
+      key = parsedKey.get<std::string>();
+    }
+    skipJsonWs(line, pos);
+    if (pos >= line.size() || line[pos] != ':') return false;
+    ++pos;
+    skipJsonWs(line, pos);
+    const size_t valStart = pos;
+    if (!skipJsonValue(line, pos)) return false;
+    const std::string_view valSlice = line.substr(valStart, pos - valStart);
+    if (key == "procedure") {
+      const auto parsed = nlohmann::json::parse(valSlice, nullptr, false);
+      if (!parsed.is_string()) return false;
+      procedure = parsed.get<std::string>();
+      hasProcedure = true;
+    } else if (key == "user") {
+      const auto parsed = nlohmann::json::parse(valSlice, nullptr, false);
+      if (!parsed.is_string()) return false;
+      user = parsed.get<std::string>();
+    } else if (key == "input") {
+      inputJson.assign(valSlice.data(), valSlice.size());
+      hasInput = true;
+    }
+    skipJsonWs(line, pos);
+    if (pos >= line.size()) return false;
+    if (line[pos] == ',') {
+      ++pos;
+      continue;
+    }
+    if (line[pos] == '}') {
+      ++pos;
+      skipJsonWs(line, pos);
+      return pos == line.size() && hasProcedure && hasInput;
+    }
+    return false;
+  }
+  return false;
+}
+
+// Splices `end->json` directly into the NDJSON reply line without re-parsing or
+// re-dumping the payload.
+std::string formatModuleReply(const std::optional<gr::ModuleEnd>& end, double ms,
+                              std::optional<double> settledMs, std::optional<size_t> heapBytes) {
+  std::string out;
+  out.reserve(160 + (end ? end->json.size() + end->code.size() + end->message.size() : 0));
+  out += "{\"ms\":";
+  out += nlohmann::json(ms).dump();
+  if (settledMs.has_value()) {
+    out += ",\"settledMs\":";
+    out += nlohmann::json(*settledMs).dump();
+  }
+  if (heapBytes.has_value()) {
+    out += ",\"heapBytes\":";
+    out += std::to_string(*heapBytes);
+  }
+  if (!end) {
+    out += ",\"ok\":false,\"code\":\"Internal\",\"message\":\"no end\"}";
+  } else if (end->ok) {
+    out += ",\"ok\":true,\"value\":";
+    out += end->json.empty() ? std::string_view("null") : std::string_view(end->json);
+    out += '}';
+  } else {
+    out += ",\"ok\":false,\"code\":";
+    out += nlohmann::json(end->code).dump();
+    out += ",\"message\":";
+    out += nlohmann::json(end->message).dump();
+    out += ",\"error\":";
+    out += end->json.empty() ? std::string_view("null") : std::string_view(end->json);
+    out += '}';
+  }
+  return out;
 }
 
 std::string absolute(const std::string& path) {
@@ -621,34 +1164,95 @@ size_t peakResidentBytes() {
 
 // Runs one job and waits for its last message. Returns the status of its
 // first terminal job_update. Messages after that one are the job summary.
-std::string runOnce(gr::GraphRunner& runner, const std::string& jobId, const std::string& workflowId,
-                    const std::string& graph, const std::string& params, const std::string& triggerEvent,
-                    bool print, bool printSummary) {
+std::string runOnce(gr::GraphRunner& runner, TerminationMonitor& monitor, const std::string& jobId,
+                    const std::string& workflowId, const std::string& graph, const std::string& params,
+                    const std::string& triggerEvent, bool print, bool printSummary, bool& stdoutBroken) {
+  if (monitor.stopRequested()) return "cancelled";
   std::mutex mutex;
   std::condition_variable done;
   std::string status;
   bool finished = false;
+  ClearHookGuard clearHook{monitor};
+  monitor.setCancelHook([&runner, &jobId] { (void)runner.cancel(jobId); });
   runner.submit(jobId, workflowId, graph, params, [&](const std::string& message, bool last) {
-    std::lock_guard lock(mutex);
-    if (print && (status.empty() || printSummary)) {
-      std::fwrite(message.data(), 1, message.size(), stdout);
-      std::fputc('\n', stdout);
-      std::fflush(stdout);
+    bool cancelNow = false;
+    {
+      std::lock_guard lock(mutex);
+      if (print && (status.empty() || printSummary) && !stdoutBroken) {
+        if (!writeStdoutLine(message)) {
+          stdoutBroken = true;
+          cancelNow = !last;
+        }
+      }
+      // Quick-filter before parsing: only terminal job_update frames carry the
+      // run's status, avoiding nlohmann::json::parse on multi-MiB data messages.
+      if (status.empty() && message.find("\"type\":\"job_update\"") != std::string::npos) {
+        const auto msg = nlohmann::json::parse(message, nullptr, /*allow_exceptions=*/false);
+        if (msg.is_object() && msg.value("type", std::string()) == "job_update") {
+          const std::string s = msg.value("status", std::string());
+          if (s == "completed" || s == "failed" || s == "cancelled") {
+            status = s;
+          }
+        }
+      }
+      if (last) {
+        finished = true;
+        done.notify_all();
+      }
     }
-    auto msg = nlohmann::json::parse(message);
-    const std::string s = msg.value("status", std::string());
-    if (status.empty() && msg.value("type", std::string()) == "job_update" &&
-        (s == "completed" || s == "failed" || s == "cancelled")) {
-      status = s;
-    }
-    if (last) {
-      finished = true;
-      done.notify_all();
+    if (cancelNow) {
+      monitor.triggerStop(0);
+      (void)runner.cancel(jobId);
     }
   }, triggerEvent);
+  if (monitor.stopRequested()) (void)runner.cancel(jobId);
   std::unique_lock lock(mutex);
   done.wait(lock, [&] { return finished; });
   return status;
+}
+
+}  // namespace
+
+#ifndef _WIN32
+extern "C" {
+// Async-signal-safe SIGTERM/SIGINT handler: writes one signal byte to the
+// pre-opened non-blocking self-pipe and preserves errno.
+static void grTerminationSignal(int sig) {
+  const int saved = errno;
+  const uint8_t byte = static_cast<uint8_t>(sig > 0 && sig < 128 ? sig : SIGTERM);
+  (void)::write(signalPipe().writeEnd, &byte, 1);
+  errno = saved;
+}
+}
+#endif
+
+namespace {
+
+void installPosixTerminationSignals() {
+#ifndef _WIN32
+  (void)std::signal(SIGPIPE, SIG_IGN);
+  const SignalPipe& pipe = signalPipe();
+  if (pipe.readEnd < 0 || pipe.writeEnd < 0) return;
+  struct sigaction action {};
+  action.sa_handler = grTerminationSignal;
+  sigemptyset(&action.sa_mask);
+  action.sa_flags = SA_RESETHAND | SA_RESTART;
+  (void)::sigaction(SIGTERM, &action, nullptr);
+  (void)::sigaction(SIGINT, &action, nullptr);
+#endif
+}
+
+void reRaiseSignalIfAny(int sig) {
+#ifndef _WIN32
+  if (sig == 0) return;
+  std::fflush(stdout);
+  std::fflush(stderr);
+  (void)std::signal(sig, SIG_DFL);
+  (void)::raise(sig);
+  std::_Exit(128 + sig);
+#else
+  (void)sig;
+#endif
 }
 
 }  // namespace
@@ -706,6 +1310,7 @@ int main(int argc, char** argv) {
   bool noDaemon = false;
   bool explicitMedia = false;
   bool explicitMediaEncoders = false;
+  bool exitOnStdinClose = false;
 
   host.gpu.enabled = true;
   // One process runs one bundle load's worth of jobs: a spare context would
@@ -724,6 +1329,7 @@ int main(int argc, char** argv) {
     if (a == "--no-daemon") { noDaemon = true; continue; }
     if (a == "--no-gpu") { host.gpu.enabled = false; continue; }
     if (a == "--gpu-readback-intermediate") { host.gpu.readbackIntermediate = true; continue; }
+    if (a == "--exit-on-stdin-close") { exitOnStdinClose = true; continue; }
     if (a == "--allow-http") {
       host.allowHttpFetch = true;
       continue;
@@ -763,11 +1369,19 @@ int main(int argc, char** argv) {
     // end, `settledMs` when the work after it is done, which the line waits
     // for. --exit-after-reply 1 prints the first end and exits at once, as a
     // crash after the reply would.
+    installPosixTerminationSignals();
     std::string manifestText, bundle;
     if (!readFile(flags["manifest"], manifestText)) return usage("cannot read --manifest");
     if (!readFile(flags["bytecode"], bundle)) return usage("cannot read --bytecode");
     const std::vector<uint8_t> bytecode(bundle.begin(), bundle.end());
     int status = 0;
+#ifndef _WIN32
+    UniquePipe stopNotifyPipe;
+    TerminationMonitor monitor(/*watchStdin=*/false, stopNotifyPipe.writeFd());
+#else
+    TerminationMonitor monitor(/*watchStdin=*/false);
+#endif
+    const bool exitAfterReply = flags["exit-after-reply"] == "1";
     gr::runOnModuleStack([&] {
       const auto manifest = gr::ModuleManifest::parse(manifestText);
       gr::ModuleGrants grants;
@@ -781,44 +1395,64 @@ int main(int argc, char** argv) {
         return;
       }
       auto runtime = std::move(std::get<std::unique_ptr<gr::ModuleRuntime>>(loaded));
+      ClearHookGuard clearHook{monitor};
+      monitor.setCancelHook([cancel = runtime->canceller()] { cancel->shutdown(); });
       const double startMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
       runtime->collectIfIdle();
-      std::printf("%s\n", nlohmann::json{{"startMs", startMs}, {"heapBytes", runtime->heapBytes()}}.dump().c_str());
-      std::fflush(stdout);
+      size_t collectedHeapBytes = runtime->heapBytes();
+      size_t callsSinceCollect = 0;
+      if (!writeStdoutLine(nlohmann::json{{"startMs", startMs}, {"heapBytes", collectedHeapBytes}}.dump())) {
+        return;
+      }
       std::string line;
-      while (std::getline(std::cin, line)) {
+#ifndef _WIN32
+      std::string readBuffer;
+      const auto nextLine = [&]() { return readLineInterruptible(readBuffer, line, stopNotifyPipe.readFd()); };
+#else
+      const auto nextLine = [&]() { return static_cast<bool>(std::getline(std::cin, line)); };
+#endif
+      while (!monitor.stopRequested() && nextLine()) {
         if (line.empty()) continue;
-        const auto request = nlohmann::json::parse(line);
+        std::string procedure;
+        std::string user;
+        std::string inputJson;
+        if (!parseModuleServeRequestFast(line, procedure, user, inputJson)) {
+          const auto request = nlohmann::json::parse(line);
+          procedure = request.at("procedure").get<std::string>();
+          user = request.value("user", std::string("u1"));
+          inputJson = request.at("input").dump();
+        }
         std::optional<gr::ModuleEnd> end;
         double ms = 0;
         const auto t0 = std::chrono::steady_clock::now();
         const auto since = [&t0] {
           return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         };
-        const auto lineOf = [](const std::optional<gr::ModuleEnd>& end, nlohmann::json out) {
-          if (!end) out["ok"] = false, out["code"] = "Internal", out["message"] = "no end";
-          else if (end->ok) out["ok"] = true, out["value"] = nlohmann::json::parse(end->json);
-          else out["ok"] = false, out["code"] = end->code, out["message"] = end->message,
-               out["error"] = end->json.empty() ? nlohmann::json() : nlohmann::json::parse(end->json);
-          return out.dump();
-        };
-        const bool exitAfterReply = flags["exit-after-reply"] == "1";
-        runtime->start(request.at("procedure").get<std::string>(), {request.value("user", std::string("u1")), {}},
-                       request.at("input").dump(), {}, [&](gr::ModuleEnd e) {
-                         ms = since();
-                         end = std::move(e);
-                         if (!exitAfterReply) return;
-                         std::printf("%s\n", lineOf(end, {{"ms", ms}}).c_str());
-                         std::fflush(stdout);
-                         std::_Exit(0);
-                       });
+        runtime->start(procedure, {user, {}}, std::move(inputJson), {}, [&](gr::ModuleEnd e) {
+          ms = since();
+          end = std::move(e);
+          if (!exitAfterReply) return;
+          (void)writeStdoutLine(formatModuleReply(end, ms, std::nullopt, std::nullopt));
+          std::_Exit(0);
+        });
         runtime->pump();
         const double settledMs = since();
-        runtime->collectIfIdle();
-        std::printf("%s\n", lineOf(end, {{"ms", ms}, {"settledMs", settledMs}, {"heapBytes", runtime->heapBytes()}}).c_str());
-        std::fflush(stdout);
+        const size_t heapAfter = runtime->heapBytes();
+        if (!writeStdoutLine(formatModuleReply(end, ms, settledMs, heapAfter))) {
+          break;
+        }
+        if (monitor.stopRequested()) break;
+        ++callsSinceCollect;
+        const size_t growthLimit = std::min(collectedHeapBytes / 4, kModuleGcGrowthBytes);
+        if (heapAfter > collectedHeapBytes + growthLimit || callsSinceCollect >= kModuleGcCallInterval) {
+          runtime->collectIfIdle();
+          collectedHeapBytes = runtime->heapBytes();
+          callsSinceCollect = 0;
+        }
       }
     });
+    monitor.stop();
+    reRaiseSignalIfAny(monitor.receivedSignal());
     return status;
   }
   if (command == "module-check") {
@@ -915,6 +1549,7 @@ int main(int argc, char** argv) {
   }
 
   if (command != "run") return usage(("unknown command " + command).c_str());
+  installPosixTerminationSignals();
   const std::string bundlePath = flags.count("bundle") ? flags["bundle"] : findDefaultBundle();
   if (bundlePath.empty()) {
     return usage("--bundle is required (or set NODETOOL_GUEST_BUNDLE, or place guest.bin/guest.js beside nodetool-graph-runner)");
@@ -931,18 +1566,15 @@ int main(int argc, char** argv) {
   if (!benchLoad && !nlohmann::json::accept(graph)) return usage("invalid JSON in --graph");
   if (!nlohmann::json::accept(params)) return usage("invalid JSON in --params");
   if (!triggerEvent.empty() && !nlohmann::json::accept(triggerEvent)) return usage("invalid JSON in --trigger-event");
-  {
-    std::string probe;
-    if (!readFile(bundlePath, probe)) return usage("cannot read --bundle");
-  }
+  if (!isReadableFile(bundlePath)) return usage("cannot read --bundle");
 
   // Match the app's local defaults (native/runs/src/local.cpp): media enabled
   // with its encoder allowlist unless turned off or explicitly overridden.
   if (!explicitMedia) host.allowMedia = true;
   if (host.allowMedia && !explicitMediaEncoders) {
     host.mediaEncoders = {
-        "libx264", "libx265", "libvpx", "libvpx-vp9",
-        "aac", "libmp3lame", "libopus", "libvorbis", "flac", "pcm_s16le", "pcm_f32le",
+        "libx264", "libx265", "h264_videotoolbox", "h264_mf", "h264_vaapi", "libvpx", "libvpx-vp9",
+        "aac", "aac_at", "libmp3lame", "libopus", "libvorbis", "flac", "pcm_s16le", "pcm_f32le",
     };
   }
 
@@ -1108,37 +1740,72 @@ int main(int argc, char** argv) {
     }
   }
 
+  TerminationMonitor monitor(exitOnStdinClose);
+
   std::string status;
-  {
-    gr::GraphRunner runner(bundlePath, host);
-    if (!runner.waitUntilLoaded(INT_MAX)) {
-      std::fprintf(stderr, "bundle load failed: %s\n", runner.loadError().c_str());
-      return 1;
+  bool stdoutBroken = false;
+  bool loadReachedReady = false;
+  std::optional<gr::GraphRunner> runner;
+  if (!monitor.stopRequested()) {
+    runner.emplace(bundlePath, host);
+    while (!monitor.stopRequested()) {
+      if (runner->waitUntilLoaded(50)) {
+        loadReachedReady = true;
+        break;
+      }
+      if (!runner->loadError().empty()) break;
     }
-
-    if (benchLoad) {
-      // Resident size after load. The phase times are in the "load phases"
-      // log line on stderr, which parity/bench-load.mjs reads.
-      std::printf("{\"resident_bytes\":%zu,\"peak_resident_bytes\":%zu}\n", residentBytes(), peakResidentBytes());
-      return 0;
-    }
-
-    // --repeat runs the graph again in the same loaded context. Only the last
-    // run's messages are printed, so a reused context can be checked against
-    // the reference.
-    const int repeat = flags.count("repeat") ? std::max(1, std::stoi(flags["repeat"])) : 1;
-    for (int i = 0; i < repeat; ++i) {
-      auto start = std::chrono::steady_clock::now();
-      status = runOnce(runner, jobId, workflowId, graph, params, triggerEvent, i == repeat - 1, printSummary);
-      std::fprintf(stderr, "INFO  | graph-runner | run %d %s in %.1f ms\n", i + 1, status.c_str(),
-                   msSince(start));
-    }
-    if (runner.contextLoads() != 1) {
-      std::fprintf(stderr, "WARN  | graph-runner | the context was loaded %d times\n",
-                   runner.contextLoads());
+    if (!monitor.stopRequested()) {
+      if (!loadReachedReady) {
+        std::fprintf(stderr, "bundle load failed: %s\n", runner->loadError().c_str());
+      } else if (benchLoad) {
+        // Resident size after load. The phase times are in the "load phases"
+        // log line on stderr, which parity/bench-load.mjs reads.
+        std::printf("{\"resident_bytes\":%zu,\"peak_resident_bytes\":%zu}\n", residentBytes(), peakResidentBytes());
+        if (std::fflush(stdout) != 0 || std::ferror(stdout) != 0) {
+          stdoutBroken = true;
+          std::clearerr(stdout);
+        }
+        status = "completed";
+      } else {
+        // --repeat runs the graph again in the same loaded context. Only the last
+        // run's messages are printed, so a reused context can be checked against
+        // the reference.
+        const int repeat = flags.count("repeat") ? std::max(1, std::stoi(flags["repeat"])) : 1;
+        for (int i = 0; i < repeat; ++i) {
+          if (monitor.stopRequested()) {
+            status = "cancelled";
+            break;
+          }
+          auto start = std::chrono::steady_clock::now();
+          status = runOnce(*runner, monitor, jobId, workflowId, graph, params, triggerEvent, i == repeat - 1,
+                           printSummary, stdoutBroken);
+          std::fprintf(stderr, "INFO  | graph-runner | run %d %s in %.1f ms\n", i + 1, status.c_str(),
+                       msSince(start));
+          if (stdoutBroken || monitor.stopRequested()) break;
+        }
+        if (runner->contextLoads() != 1) {
+          std::fprintf(stderr, "WARN  | graph-runner | the context was loaded %d times\n",
+                       runner->contextLoads());
+        }
+      }
     }
   }
-  const int exitStatus = status == "completed" ? 0 : 1;
+  const int exitStatus = (status == "completed" && !stdoutBroken) ? 0 : 1;
+#if defined(GR_CLI_SANITIZER_BUILD)
+  const bool fastExit = false;
+#else
+  const bool fastExit = runner.has_value() && loadReachedReady && runner->ready() && !hasModelsDb;
+#endif
+  monitor.clearCancelHook();
+  if (fastExit) {
+    // Quiesce the worker after all run teardown completes and run host cleanup
+    // hooks without walking the QuickJS heap right before process exit.
+    (void)runner->call(kCliFastExitService);
+  } else {
+    runner.reset();
+  }
+  monitor.stop();
 #ifdef NODETOOL_GRAPH_RUNNER_SIDECAR
   if (sidecar) sidecar->shutdown();
 #endif
@@ -1153,8 +1820,14 @@ int main(int argc, char** argv) {
                  "WARN  | graph-runner | %zu host lane threads still running a job, exiting without "
                  "static teardown\n",
                  lanes.supervisor->liveThreads());
-    std::fflush(stdout);
-    std::fflush(stderr);
+  }
+  std::fflush(stdout);
+  std::fflush(stderr);
+  reRaiseSignalIfAny(monitor.receivedSignal());
+  if (fastExit) {
+    std::_Exit(exitStatus);
+  }
+  if (lanes.status == gr::HostShutdownStatus::TimedOut) {
     std::quick_exit(exitStatus);
   }
   return exitStatus;

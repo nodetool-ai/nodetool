@@ -399,6 +399,60 @@ void managedDatabaseIsRefused() {
   CHECK(has(byName, R"("main":"")") && !has(byName, R"("other":"")"));
 }
 
+// If cell conversion throws mid-query, the statement must still be reset so
+// it does not leak an active SQLite read lock or block subsequent DDL/queries.
+void queryResetsStatementOnException() {
+  Guest g({});
+  CHECK(pass(g.run(R"JS(
+    const db = S.open(":memory:", false, false, 5000);
+    S.exec(db, "CREATE TABLE t (id INTEGER PRIMARY KEY); INSERT INTO t VALUES (1), (2), (3);");
+    const sel = S.prepare(db, "SELECT id FROM t ORDER BY id", false);
+
+    // Force a JS exception inside cell() on the second row while sqlite3_step
+    // holds an active read cursor on table t.
+    const RealBigInt = globalThis.BigInt;
+    let calls = 0;
+    globalThis.BigInt = (v) => {
+      if (++calls === 2) throw new Error("boom during cell");
+      return RealBigInt(v);
+    };
+    let caught = "";
+    try {
+      S.query(sel.id, [], "", true, 0);
+    } catch (e) {
+      caught = String(e.message);
+    } finally {
+      globalThis.BigInt = RealBigInt;
+    }
+    expect(caught.includes("boom during cell"), "propagated cell exception: " + caught);
+
+    // Statement must be cleanly reset: re-querying returns all rows from row 1.
+    const rows = S.query(sel.id, [], "", false, 0);
+    expect(JSON.stringify(rows) === "[1,2,3]", "statement reusable after exception: " + JSON.stringify(rows));
+    expect(JSON.stringify(rows.columns) === '["id"]', "columns metadata intact");
+
+    // Trigger the exception again, then immediately run DDL (DROP TABLE) on the
+    // same connection: an un-reset active statement would fail with SQLITE_LOCKED.
+    calls = 0;
+    globalThis.BigInt = (v) => {
+      if (++calls === 2) throw new Error("boom second time");
+      return RealBigInt(v);
+    };
+    caught = "";
+    try {
+      S.query(sel.id, [], "", true, 0);
+    } catch (e) {
+      caught = String(e.message);
+    } finally {
+      globalThis.BigInt = RealBigInt;
+    }
+    expect(caught.includes("boom second time"), "second cell exception: " + caught);
+    expect(thrown(() => S.exec(db, "DROP TABLE t")) === "", "no leaked read lock blocking DROP TABLE");
+    S.finalize(sel.id);
+    S.close(db);
+  )JS")));
+}
+
 // The better-sqlite3 wrapper (guest/host/sqlite.mjs) and the sqlite-vec
 // module, bundled with their test script.
 void wrapper(const std::string& bundle) {
@@ -433,6 +487,7 @@ int main(int argc, char** argv) {
       {"pathsOutsideTheGrantAreRefused", pathsOutsideTheGrantAreRefused},
       {"grantNamedThroughASymlink", grantNamedThroughASymlink},
       {"managedDatabaseIsRefused", managedDatabaseIsRefused},
+      {"queryResetsStatementOnException", queryResetsStatementOnException},
   };
   if (argc > 1) tests.emplace_back("wrapper", [bundle = std::string(argv[1])] { wrapper(bundle); });
   for (const auto& [name, fn] : tests) {

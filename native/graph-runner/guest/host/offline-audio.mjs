@@ -17,10 +17,16 @@ class OfflineAudioContext {
   }
   // Compressed input decodes through the native media host, which stages the
   // bytes in the granted workspace. Without one this rejects, and callers
-  // report that the format is unreadable. As in WebAudio, the result is
-  // resampled to the context's rate.
+  // report that the format is unreadable. Passing undefined as targetRate
+  // preserves the source's native sample rate, matching Node's tryLibavDecode
+  // in audio-wav.ts.
   async decodeAudioData(arrayBuffer) {
-    const { samples, channels, sampleRate } = await nativeAudioData(new Uint8Array(arrayBuffer), undefined, DECODE_MAX_BYTES, this.sampleRate);
+    const { samples, channels, sampleRate } = await nativeAudioData(
+      new Uint8Array(arrayBuffer),
+      undefined,
+      DECODE_MAX_BYTES,
+      undefined
+    );
     const length = samples.length / channels;
     const planes = Array.from({ length: channels }, () => new Float32Array(length));
     for (let i = 0; i < length; i++) {

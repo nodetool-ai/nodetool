@@ -41,6 +41,33 @@ globalThis.__guestImports ??= Object.create(null);
 globalThis.__guestImports["@nodetool-ai/agents"] = async () => nativeAgents;
 installOptionalLibraries();
 
+function utf8ByteLength(value) {
+  if (typeof globalThis.__nodetoolUtf8ByteLength === "function") {
+    return globalThis.__nodetoolUtf8ByteLength(value);
+  }
+  let bytes = 0;
+  const len = value.length;
+  for (let i = 0; i < len; i++) {
+    const code = value.charCodeAt(i);
+    if (code < 0x80) {
+      bytes += 1;
+    } else if (code < 0x800) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < len) {
+      const next = value.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        i++;
+      } else {
+        bytes += 3;
+      }
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
+
 export async function runInSandbox(options) {
   const signal = options.signal ?? options.context?.signal;
   const context = options.context;
@@ -398,7 +425,7 @@ export async function runInSandbox(options) {
       }
       const size =
         typeof value === "string"
-          ? new TextEncoder().encode(value).length
+          ? utf8ByteLength(value)
           : (value?.byteLength ?? 0);
       const limit = Math.min(
         50 * 1024 * 1024,

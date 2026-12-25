@@ -48,7 +48,9 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -340,13 +342,15 @@ struct Pause {
   }
 };
 
-// The run's cancellation while a write runs: the write stops at its next
-// chunk, so only the chunk written before the stop reaches the file.
+// The run's cancellation while an atomic overwrite runs: the write stops at
+// its next chunk, unlinks its sibling temporary file, and leaves the existing
+// target file intact.
 void writeCancelledWhileRunning(Suite& t) {
   ThreadPoolExecutor io("io", 2);
   auto pause = std::make_shared<Pause>();
   pause->point = "write:chunk";
   Host h(pause->hooks(pause));
+  writeText(h.dir.path("ws/big.bin"), "original");
   {
     BoundRun run(*h.engine, io, nullptr, h.runner->openRun());
     h.eval("track('write', () => f.writeFileAsync('big.bin', new Uint8Array(8 * 1024 * 1024).fill(7), false));");
@@ -360,13 +364,16 @@ void writeCancelledWhileRunning(Suite& t) {
     run.end();
     CHECK(run.tracker().waitIdle(Clock::now() + std::chrono::seconds(10)));
   }
-  CHECK(fs::file_size(h.dir.path("ws/big.bin")) == 1024 * 1024);
+  CHECK(pause->arrivals == 1);
+  CHECK(readText(h.dir.path("ws/big.bin")) == "original");
+  CHECK(temporaries(h.dir.path("ws")) == 0);
   CHECK(h.released());
 }
 
 // A stop that reaches a running copy without the run's cancellation, here
 // the lane's shutdown, ends it as Stopped: its promise rejects with an
-// AbortError, not an Error, and the copy holds only what it copied.
+// AbortError, not an Error, its sibling temporary file is unlinked, and no
+// partial destination file is created.
 void copyStoppedWhileRunning(Suite& t) {
   ThreadPoolExecutor io("io", 2);
   auto pause = std::make_shared<Pause>();
@@ -387,7 +394,176 @@ void copyStoppedWhileRunning(Suite& t) {
     CHECK(run.tracker().waitIdle(Clock::now() + std::chrono::seconds(10)));
   }
   CHECK(io.awaitShutdown(Clock::now() + std::chrono::seconds(10)) == gr::HostShutdownStatus::Complete);
-  CHECK(fs::file_size(h.dir.path("ws/copy.bin")) == 256 * 1024);
+  CHECK(pause->arrivals == 1);
+  CHECK(!fs::exists(h.dir.path("ws/copy.bin")));
+  CHECK(temporaries(h.dir.path("ws")) == 0);
+  CHECK(h.released());
+}
+
+// Overlapping 2 MiB overwrites (writeFileAsync and copyFileAsync) never expose
+// empty, truncated, torn, or EFBIG reads to concurrent readFileAsync or native
+// readers, and leave no temporary files behind.
+void concurrentWritesStayWhole(Suite& t) {
+  // Verify EBUSY maps to "EBUSY" rather than "EIO" in host/paths.cpp.
+  {
+    bool caughtBusy = false;
+    try {
+      gr::host::throwErrno(EBUSY, "open", "busy.txt");
+    } catch (const gr::host::FsError& err) {
+      caughtBusy = err.code == "EBUSY" && step5::contains(err.what(), "EBUSY: resource busy or locked");
+    }
+    CHECK(caughtBusy);
+  }
+
+  ThreadPoolExecutor io("io", 8);
+  Host h;
+  constexpr size_t kSize = size_t{2} * 1024U * 1024U;
+  constexpr int kWriters = 4;  // 3 writeFileAsync + 1 copyFileAsync
+  constexpr int kRounds = 12;
+  const std::string target = h.dir.path("ws/shared.bin");
+  writeText(target, std::string(kSize, 'A'));
+  writeText(h.dir.path("ws/source-d.bin"), std::string(kSize, 'D'));
+
+  // Native reader observations. Thread-safe: atomics only, shared with
+  // reader threads joined before this function returns.
+  struct Observed {
+    std::atomic<int> ready{0};
+    std::atomic<bool> done{false};
+    std::atomic<int> reads{0};
+    std::atomic<int> empty{0};
+    std::atomic<int> truncated{0};
+    std::atomic<int> torn{0};
+  };
+  auto observed = std::make_shared<Observed>();
+  auto nativeReader = [observed, target] {
+    observed->ready.fetch_add(1, std::memory_order_release);
+    std::vector<char> buf(kSize);
+    while (!observed->done.load(std::memory_order_relaxed)) {
+      std::ifstream in(target, std::ios::binary);
+      if (!in) {
+        ++observed->empty;
+        continue;
+      }
+      in.read(buf.data(), static_cast<std::streamsize>(buf.size()));
+      const std::streamsize got = in.gcount();
+      char extra = 0;
+      const bool oversized = static_cast<bool>(in.read(&extra, 1));
+      ++observed->reads;
+      if (got == 0) {
+        ++observed->empty;
+        continue;
+      }
+      if (got != static_cast<std::streamsize>(kSize) || oversized) {
+        ++observed->truncated;
+        continue;
+      }
+      const char expected = buf[0];
+      bool valid = expected >= 'A' && expected < char('A' + kWriters);
+      if (valid) {
+        for (size_t i = 1; i < kSize; ++i) {
+          if (buf[i] != expected) {
+            valid = false;
+            break;
+          }
+        }
+      }
+      if (!valid) ++observed->torn;
+    }
+  };
+
+  std::vector<std::thread> readers;
+  readers.emplace_back(nativeReader);
+  readers.emplace_back(nativeReader);
+  while (observed->ready.load(std::memory_order_acquire) < 2) std::this_thread::yield();
+
+  try {
+    BoundRun run(*h.engine, io, nullptr, h.runner->openRun());
+    h.eval(R"JS(
+globalThis.concurrentDone = false;
+globalThis.concurrentStats = {
+  writes: 0, writeErrors: 0, reads: 0, readErrors: 0, empty: 0, truncated: 0, torn: 0
+};
+(async () => {
+  const SIZE = 2 * 1024 * 1024;
+  const ROUNDS = 12;
+  let activeWriters = 4;
+  const writer = async (idx) => {
+    const byte = 65 + idx;
+    const payload = idx < 3 ? new Uint8Array(SIZE).fill(byte) : null;
+    for (let r = 0; r < ROUNDS; ++r) {
+      try {
+        if (payload) await f.writeFileAsync('shared.bin', payload, false);
+        else await f.copyFileAsync('source-d.bin', 'shared.bin');
+        concurrentStats.writes++;
+      } catch (e) {
+        concurrentStats.writeErrors++;
+      }
+    }
+    activeWriters--;
+  };
+  const reader = async () => {
+    while (activeWriters > 0) {
+      try {
+        const bytes = await f.readFileAsync('shared.bin');
+        concurrentStats.reads++;
+        if (bytes.length === 0) {
+          concurrentStats.empty++;
+          continue;
+        }
+        if (bytes.length !== SIZE) {
+          concurrentStats.truncated++;
+          continue;
+        }
+        const first = bytes[0];
+        if (first < 65 || first >= 69) {
+          concurrentStats.torn++;
+          continue;
+        }
+        const expected32 = (first | (first << 8) | (first << 16) | (first << 24)) >>> 0;
+        const words = new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength >>> 2);
+        for (let i = 0; i < words.length; ++i) {
+          if (words[i] !== expected32) {
+            concurrentStats.torn++;
+            break;
+          }
+        }
+      } catch (e) {
+        concurrentStats.readErrors++;
+      }
+    }
+  };
+  await Promise.all([writer(0), writer(1), writer(2), writer(3), reader(), reader(), reader(), reader()]);
+  concurrentDone = true;
+})();
+)JS");
+    run.runUntilGlobal("concurrentDone");
+  } catch (...) {
+    observed->done.store(true, std::memory_order_relaxed);
+    for (auto& r : readers) r.join();
+    throw;
+  }
+  observed->done.store(true, std::memory_order_relaxed);
+  for (auto& r : readers) r.join();
+
+  CHECK(h.engine->toNumber(h.eval("concurrentStats.writes")) == kWriters * kRounds);
+  CHECK(h.engine->toNumber(h.eval("concurrentStats.writeErrors")) == 0);
+  CHECK(h.engine->toNumber(h.eval("concurrentStats.reads")) > 0);
+  CHECK(h.engine->toNumber(h.eval("concurrentStats.readErrors")) == 0);
+  CHECK(h.engine->toNumber(h.eval("concurrentStats.empty")) == 0);
+  CHECK(h.engine->toNumber(h.eval("concurrentStats.truncated")) == 0);
+  CHECK(h.engine->toNumber(h.eval("concurrentStats.torn")) == 0);
+
+  CHECK(observed->reads.load() > 0);
+  CHECK(observed->empty.load() == 0);
+  CHECK(observed->truncated.load() == 0);
+  CHECK(observed->torn.load() == 0);
+
+  const std::string finalBytes = readText(target);
+  CHECK(finalBytes.size() == kSize);
+  const char finalByte = finalBytes.empty() ? '\0' : finalBytes[0];
+  CHECK(finalByte >= 'A' && finalByte < char('A' + kWriters));
+  CHECK(std::all_of(finalBytes.begin(), finalBytes.end(), [finalByte](char c) { return c == finalByte; }));
+  CHECK(temporaries(h.dir.path("ws")) == 0);
   CHECK(h.released());
 }
 
@@ -1318,6 +1494,7 @@ int main(int argc, char** argv) {
       {"readFileOfAGrowingFile", readFileOfAGrowingFile},
       {"writeCancelledWhileRunning", writeCancelledWhileRunning},
       {"copyStoppedWhileRunning", copyStoppedWhileRunning},
+      {"concurrentWritesStayWhole", concurrentWritesStayWhole},
       {"removalCancelledWhileRunning", removalCancelledWhileRunning},
       {"removalMemoryIsBounded", removalMemoryIsBounded},
       {"removalIgnoresSwappedAncestor", removalIgnoresSwappedAncestor},

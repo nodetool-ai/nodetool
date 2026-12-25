@@ -3,15 +3,19 @@
 // capability is checked for its success path, refusal when the embedder
 // granted nothing, and escapes: `..`, absolute paths, symlinks and hard
 // links out of a granted directory.
+#include "bound_run.h"
 #include "host/assets.h"
 #include "host/capabilities.h"
 #include "host/context.h"
 #include "host/http.h"
 #include "js/engine.h"
 #include "kernel/async_jobs.h"
+#include "kernel/host_lanes.h"
 #include "nodetool/kernels.h"
+#include "sanitizer_build.h"
 
 #include <arpa/inet.h>
+#include <csignal>
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <nlohmann/json.hpp>
@@ -1635,6 +1639,99 @@ void kernelsRefuseBadArguments() {
   CHECK(startsWith(call("'nt_image_equalize'"), "error: kernels.call: expected (name, args, modes, outputs)"));
 }
 
+void execCancelKillsProcessGroup() {
+  const long long scale = gr::test::timeBudgetScale();
+  TempDir t;
+  fs::create_directories(t.path("ws"));
+  gr::HostOptions o;
+  o.workspaceDir = t.path("ws");
+  o.execPrograms["sh"] = "/bin/sh";
+  auto e = engineWith(o);
+  gr::ThreadPoolExecutor io("exec-cancel-test", 2);
+
+  // 1) Cancelling an in-flight __host.exec kills both the direct child and any
+  //    grandchild processes in its spawned process group (no orphans).
+  {
+    grtest::BoundRun bound(*e, io);
+    e->evaluateScript(
+        "globalThis.__execDone = false;"
+        "globalThis.__execErr = '';"
+        "__host.exec.run('sh', ['-c', 'sleep 30 & echo $! > child.pid; wait']).then("
+        "  () => { globalThis.__execDone = true; },"
+        "  (err) => { globalThis.__execErr = String(err.name) + ':' + String(err.message); globalThis.__execDone = true; }"
+        ");",
+        "exec-cancel.js");
+
+    const std::string pidFile = t.path("ws/child.pid");
+    pid_t childPid = -1;
+    const auto waitStart = std::chrono::steady_clock::now();
+    while (std::chrono::steady_clock::now() - waitStart < std::chrono::milliseconds(5000 * scale)) {
+      if (fs::exists(pidFile)) {
+        const std::string content = readText(pidFile);
+        if (!content.empty() && content.find('\n') != std::string::npos) {
+          childPid = static_cast<pid_t>(std::strtol(content.c_str(), nullptr, 10));
+          if (childPid > 0) break;
+        }
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    CHECK(childPid > 0);
+    if (childPid > 0) {
+      CHECK(::kill(childPid, 0) == 0);
+    }
+
+    const auto cancelStart = std::chrono::steady_clock::now();
+    bound.cancel(std::chrono::milliseconds(2000 * scale));
+    bound.runUntilGlobal("__execDone");
+    const auto cancelElapsedMs =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - cancelStart).count();
+    CHECK(cancelElapsedMs < 2000 * scale);
+    CHECK(startsWith(e->toString(e->get(e->global(), "__execErr")), "AbortError:"));
+    bound.end();
+    e->releaseRunResources();
+
+    const auto deadStart = std::chrono::steady_clock::now();
+    bool dead = false;
+    while (childPid > 0 && std::chrono::steady_clock::now() - deadStart < std::chrono::milliseconds(3000 * scale)) {
+      if (::kill(childPid, 0) != 0 && errno == ESRCH) {
+        dead = true;
+        break;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    if (childPid > 0 && !dead) {
+      (void)::kill(childPid, SIGKILL);
+    }
+    CHECK(dead);
+  }
+
+  // 2) Cancelling a child continuously flooding stdout still stops promptly.
+  {
+    grtest::BoundRun bound(*e, io);
+    e->evaluateScript(
+        "globalThis.__floodDone = false;"
+        "globalThis.__floodErr = '';"
+        "__host.exec.run('sh', ['-c', 'while :; do printf \"0123456789abcdef0123456789abcdef\\n\"; done']).then("
+        "  () => { globalThis.__floodDone = true; },"
+        "  (err) => { globalThis.__floodErr = String(err.name) + ':' + String(err.message); globalThis.__floodDone = true; }"
+        ");",
+        "exec-flood-cancel.js");
+    std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    const auto cancelStart = std::chrono::steady_clock::now();
+    bound.cancel(std::chrono::milliseconds(2000 * scale));
+    bound.runUntilGlobal("__floodDone");
+    const auto cancelElapsedMs =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - cancelStart).count();
+    CHECK(cancelElapsedMs < 2000 * scale);
+    CHECK(startsWith(e->toString(e->get(e->global(), "__floodErr")), "AbortError:"));
+    bound.end();
+    e->releaseRunResources();
+  }
+
+  CHECK(io.shutdown(std::chrono::steady_clock::now() + std::chrono::milliseconds(5000 * scale)) ==
+        gr::HostShutdownStatus::Complete);
+}
+
 int main() {
   std::vector<std::pair<const char*, std::function<void()>>> tests = {
       {"filesGrantNothingByDefault", filesGrantNothingByDefault},
@@ -1668,6 +1765,7 @@ int main() {
       {"kernelsMatchTheCFunctions", kernelsMatchTheCFunctions},
       {"kernelsRefuseBadArguments", kernelsRefuseBadArguments},
       {"streamingKernelsMatchTheCFunctions", streamingKernelsMatchTheCFunctions},
+      {"execCancelKillsProcessGroup", execCancelKillsProcessGroup},
   };
   for (const auto& [name, fn] : tests) {
     int before = failures;

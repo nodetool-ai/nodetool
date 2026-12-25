@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -24,7 +25,7 @@ namespace {
 using Args = const std::vector<js::Value>&;
 
 // The native pixel limit of image_vips.cpp and encodePng.
-constexpr uint64_t kMaxPixels = 16777216;
+constexpr uint64_t kMaxPixels = kMaxImagePixels;
 // What a PNG adds to its deflate stream: signature, IHDR, IDAT and IEND
 // chunks, plus the zlib header and checksum.
 constexpr uint64_t kPngFraming = 128;
@@ -182,13 +183,15 @@ public:
   TransformJob(std::vector<uint8_t> bytes, ImageSpec spec, std::vector<std::vector<uint8_t>> overlays)
       : bytes_(std::move(bytes)), spec_(spec), overlays_(std::move(overlays)) {}
 
-  // The output is bounded by its pixels: the extract area, else the resize,
-  // else the raw or created size, else the source's header. Encoded output
-  // adds an eighth for framing and the source's own size for the metadata
-  // libvips copies. The workspace is libvips's output buffer, copied into
-  // the result, and each encoded input decoded in full (random access).
-  // Allocations inside libvips beyond those stay outside the ledger
-  // (design section 9, R2).
+  // The output is bounded by its pixels: post-resize extract, else resize
+  // (computed through planImageResize for Fit::Outside, withoutReduction,
+  // single-axis resize and extractBeforeResize), else extract, else raw or
+  // created size, else the source's header. Encoded output adds an eighth for
+  // framing and the source's own size for the metadata libvips copies. The
+  // workspace is libvips's output buffer, copied into the result, any
+  // intermediate scaled image larger than the final output, and each encoded
+  // input decoded in full (random access). Allocations inside libvips beyond
+  // those stay outside the ledger (design section 9, R2).
   JobCost cost() const override {
     uint64_t snapshot = checkedAdd(bytes_.size(), sizeof(ImageSpec));
     uint64_t workspace = 0;
@@ -199,10 +202,18 @@ public:
     const bool encodedSource = !spec_.raw && !spec_.create;
     if (encodedSource) workspace = checkedAdd(workspace, checkedMul(encodedPixels(bytes_), kDecodedPixelBytes));
     uint64_t pixels = 0;
-    if (spec_.extract) {
+    if (spec_.resize) {
+      const auto [scaledPixels, resizeOutPixels] = resizePixelBounds(*spec_.resize);
+      if (spec_.extract && !spec_.extractBeforeResize) {
+        pixels = areaPixels(*spec_.extract);
+      } else {
+        pixels = resizeOutPixels;
+      }
+      if (scaledPixels > pixels) {
+        workspace = checkedAdd(workspace, checkedMul(scaledPixels, 4));
+      }
+    } else if (spec_.extract) {
       pixels = areaPixels(*spec_.extract);
-    } else if (spec_.resize) {
-      pixels = areaPixels(*spec_.resize);
     } else if (spec_.raw) {
       pixels = areaPixels(*spec_.raw);
     } else if (spec_.create) {
@@ -225,6 +236,51 @@ public:
   }
 
 private:
+  std::pair<uint64_t, uint64_t> resizePixelBounds(const ImageSpec::Size& resize) const {
+    std::optional<std::pair<int, int>> inputDims;
+    if (spec_.extract && spec_.extractBeforeResize) {
+      inputDims = {spec_.extract->width, spec_.extract->height};
+    } else if (spec_.raw) {
+      inputDims = {spec_.raw->width, spec_.raw->height};
+    } else if (spec_.create) {
+      inputDims = {spec_.create->width, spec_.create->height};
+    } else {
+      try {
+        uint32_t w = 0, h = 0;
+        imageSize(bytes_.data(), bytes_.size(), w, h);
+        if (w >= 1 && h >= 1 && w <= 65535 && h <= 65535) {
+          inputDims = {static_cast<int>(w), static_cast<int>(h)};
+        }
+      } catch (const std::runtime_error&) {
+        // Header unreadable here (e.g. SVG): fall through to conservative bound.
+        inputDims.reset();
+      }
+    }
+    if (inputDims) {
+      const ResizePlan plan = planImageResize(inputDims->first, inputDims->second, spec_);
+      if (plan.exceedsLimit) return {kMaxPixels, kMaxPixels};
+      const uint64_t scaled =
+          std::min(checkedMul(static_cast<uint64_t>(plan.scaledW), static_cast<uint64_t>(plan.scaledH)), kMaxPixels);
+      const uint64_t output =
+          std::min(checkedMul(static_cast<uint64_t>(plan.outputW), static_cast<uint64_t>(plan.outputH)), kMaxPixels);
+      return {scaled, output};
+    }
+    const int reqW = resize.width;
+    const int reqH = resize.height;
+    const bool bothAxes = reqW > 0 && reqH > 0;
+    const bool boundedOutput =
+        bothAxes &&
+        (spec_.resizeFit == ImageSpec::Fit::Cover ||
+         (!spec_.resizeWithoutReduction && spec_.resizeFit != ImageSpec::Fit::Outside));
+    const uint64_t output = boundedOutput ? areaPixels(resize) : kMaxPixels;
+    const uint64_t scaled =
+        (bothAxes && !spec_.resizeWithoutReduction &&
+         spec_.resizeFit != ImageSpec::Fit::Cover && spec_.resizeFit != ImageSpec::Fit::Outside)
+            ? areaPixels(resize)
+            : kMaxPixels;
+    return {scaled, output};
+  }
+
   std::vector<uint8_t> bytes_;
   ImageSpec spec_;
   std::vector<std::vector<uint8_t>> overlays_;

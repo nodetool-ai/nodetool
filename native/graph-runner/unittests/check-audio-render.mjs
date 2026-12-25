@@ -153,3 +153,72 @@ assert.equal(
 );
 
 console.log("Native Sampler render matches the TypeScript PCM hash");
+
+// Verify OfflineAudioContext.decodeAudioData preserves non-44.1kHz native sample
+// rates instead of resampling to the OfflineAudioContext constructor rate (44100).
+const { loadOfflineAudioContext } = await import("../guest/host/offline-audio.mjs");
+const OfflineAudioContext = await loadOfflineAudioContext();
+const savedHost = globalThis.__host;
+try {
+  for (const { nativeRate, nativeChannels, interleaved } of [
+    { nativeRate: 16000, nativeChannels: 1, interleaved: new Float32Array([0.25, -0.5, 0.75, 0.125]) },
+    { nativeRate: 48000, nativeChannels: 2, interleaved: new Float32Array([0.1, -0.1, 0.2, -0.2, 0.3, -0.3]) }
+  ]) {
+    let observedGraph = "";
+    let delivered = false;
+    let releasedDir = "";
+    globalThis.__host = {
+      files: {
+        cwd: () => "/virtual-workspace",
+        writeFile: () => {}
+      },
+      media: {
+        tempDir: () => "/virtual-workspace/.stage",
+        releaseTempDir: (dir) => { releasedDir = dir; },
+        probe: async () => ({
+          durationSec: (interleaved.length / nativeChannels) / nativeRate,
+          audio: { sampleRate: nativeRate, channels: nativeChannels }
+        }),
+        openFilter: async (opts) => {
+          observedGraph = opts.graph;
+          return 1;
+        },
+        next: async () => {
+          if (delivered) return null;
+          delivered = true;
+          return {
+            pcm: new Uint8Array(interleaved.buffer.slice(0)),
+            channels: nativeChannels
+          };
+        },
+        close: () => {}
+      }
+    };
+    const ctx = new OfflineAudioContext(1, 1, 44100);
+    const decoded = await ctx.decodeAudioData(new Uint8Array([1, 2, 3, 4]).buffer);
+    assert.ok(
+      observedGraph.includes(`aresample=${nativeRate}`),
+      `expected filter to preserve native ${nativeRate}Hz rate (got ${observedGraph})`
+    );
+    assert.ok(
+      !observedGraph.includes("aresample=44100"),
+      `filter must not resample to context rate 44100Hz (got ${observedGraph})`
+    );
+    assert.equal(decoded.sampleRate, nativeRate, "decoded AudioBuffer keeps native sample rate");
+    assert.equal(decoded.numberOfChannels, nativeChannels, "decoded AudioBuffer keeps channel count");
+    const frames = interleaved.length / nativeChannels;
+    assert.equal(decoded.length, frames, "decoded AudioBuffer frame count");
+    assert.equal(decoded.duration, frames / nativeRate, "decoded AudioBuffer duration");
+    for (let ch = 0; ch < nativeChannels; ch++) {
+      const plane = decoded.getChannelData(ch);
+      for (let i = 0; i < frames; i++) {
+        assert.equal(plane[i], interleaved[i * nativeChannels + ch], `ch ${ch} frame ${i}`);
+      }
+    }
+    assert.equal(releasedDir, "/virtual-workspace/.stage", "staged temp dir released");
+  }
+} finally {
+  if (savedHost === undefined) delete globalThis.__host;
+  else globalThis.__host = savedHost;
+}
+console.log("OfflineAudioContext preserves non-44.1kHz native sample rates");

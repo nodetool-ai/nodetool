@@ -93,6 +93,9 @@ struct PromiseAwaiter {
 };
 
 Json unwrap(const GuestReply& reply) {
+  if (reply.blobs.empty() && reply.text == R"({"ok":true,"value":null})") {
+    return Json();
+  }
   Json r = reply.parse();
   if (!r.value("ok", false)) {
     throw NodeError(r.value("error", std::string("guest call failed")));
@@ -325,12 +328,18 @@ js::Value Guest::bytesOf(js::Engine& e, const std::vector<Blob>& blobs) {
   if (blobs.empty()) return e.undefined();
   js::Value out = e.object();
   for (size_t i = 0; i < blobs.size(); ++i) {
-    e.set(out, std::to_string(i), e.bytes(blobs[i].data(), blobs[i].size()));
+    e.setIndex(out, i, e.bytes(blobs[i].data(), blobs[i].size()));
   }
   return out;
 }
 
+// Note: out-of-band large-string transit would require coordinated wire
+// markers in both src/kernel/wire.cpp and guest/values.mjs to keep message
+// conformance with C1/C2 wire tests. Keep the Transit schema intact and
+// fast-path empty/null payloads.
 Guest::Passed Guest::pass(js::Engine& e, const Json& value) {
+  if (value.is_null()) return {e.string("null"), e.undefined()};
+  if (value.is_object() && value.empty()) return {e.string("{}"), e.undefined()};
   std::vector<Blob> blobs;
   const std::string text = dumpTransit(value, blobs);
   return {e.string(text), bytesOf(e, blobs)};
@@ -351,7 +360,7 @@ GuestReply Guest::reply(js::Engine& e, const js::Value& text, const js::Value& b
   }
   out.blobs.reserve(static_cast<size_t>(count));
   for (size_t i = 0; i < static_cast<size_t>(count); ++i) {
-    const auto handle = std::dynamic_pointer_cast<TransitBlob>(e.nativePayload(e.get(blobs, std::to_string(i))));
+    const auto handle = std::dynamic_pointer_cast<TransitBlob>(e.nativePayload(e.getIndex(blobs, i)));
     if (!handle || !handle->blob) throw std::runtime_error("TypeError: expected bytes that __host.blob returned");
     out.blobs.push_back(std::move(*handle->blob));
     handle->blob.reset();

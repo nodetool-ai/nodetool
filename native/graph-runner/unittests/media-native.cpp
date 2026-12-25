@@ -62,6 +62,17 @@ int main(int argc, char **argv) {
     cancel.cancelled = [] { return true; };
     gr::host::installMedia(*engine, cancelled, options, cancel);
     engine->set(engine->global(), "__mediaCancelled", cancelled);
+    auto noEncoders = engine->object();
+    auto emptyEncoders = grant;
+    emptyEncoders.encoders = {};
+    gr::host::installMedia(*engine, noEncoders, options, emptyEncoders);
+    engine->set(engine->global(), "__mediaNoEncoders", noEncoders);
+    auto lgpl = engine->object();
+    auto lgplGrant = grant;
+    lgplGrant.encoders = {"h264_videotoolbox", "h264_mf", "h264_vaapi",
+                          "libopenh264", "aac_at", "libvpx-vp9"};
+    gr::host::installMedia(*engine, lgpl, options, lgplGrant);
+    engine->set(engine->global(), "__mediaLgpl", lgpl);
 
     std::ifstream file(argv[1]);
     const std::string source{std::istreambuf_iterator<char>(file), {}};

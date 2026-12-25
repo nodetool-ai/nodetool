@@ -1088,6 +1088,39 @@ void rejectsOutOfRangeSeekAndBatchSec(Suite& t) {
   CHECK(h.engine->toNumber(h.engine->evaluateScript("badBatch.length", "f51-batch.js")) == 4);
 }
 
+// M3: concatCopy runs on the CPU lane, copies packets without decoding or
+// re-encoding, releases all reservations, and stops cleanly between packets
+// when cancelled.
+void concatCopyAsyncAndCancel(Suite& t) {
+  Harness h(threaded());
+  h.encode("part.mp4", 15);
+  const std::string part = quoted(h.path("part.mp4"));
+  const std::string joined = quoted(h.path("joined.mp4"));
+  h.eval("record('concat', media.concatCopy({ inputPaths: [" + part + ", " + part + "], outPath: " + joined + " }));");
+  CHECK(h.settle("concat"));
+  CHECK(h.entry("concat") == "concat:ok:undefined");
+  h.eval("record('times', media.packetTimes(" + joined + ", 100));");
+  CHECK(h.settle("times"));
+  CHECK(h.str("JSON.parse(entry('times').slice('times:ok:'.length)).length") == "30");
+  CHECK(h.tracker->waitIdle(Clock::now() + seconds(20)));
+  CHECK(eventually([&] { return zero(h.usage()); }));
+
+  h.probe->countFrom(3);
+  h.eval("record('cut', media.concatCopy({ inputPaths: [" + part + ", " + part + "], outPath: " +
+         quoted(h.path("cancelled-concat.mp4")) + " }));");
+  CHECK(h.probe->waitPaused());
+  CHECK(h.async.has_value());
+  if (h.async) h.async->cancel();
+  h.probe->resume();
+  CHECK(h.settle("cut"));
+  CHECK(h.entry("cut") == "cut:AbortError:The operation was aborted");
+  h.endRun();
+  CHECK(h.tracker->waitIdle(Clock::now() + seconds(20)));
+  CHECK(h.probe->checks() == 3);
+  CHECK(eventually([&] { return zero(h.ledger->usage()); }));
+  h.beginRun();
+}
+
 }  // namespace
 
 int main() {
@@ -1115,6 +1148,7 @@ int main() {
       {"retainedChargeCoversGrowth", retainedChargeCoversGrowth},
       {"outputsMatchInline", outputsMatchInline},
       {"rejectsOutOfRangeSeekAndBatchSec", rejectsOutOfRangeSeekAndBatchSec},
+      {"concatCopyAsyncAndCancel", concatCopyAsyncAndCancel},
   };
   const char* only = std::getenv("GR_MEDIA_ASYNC_TEST");
   for (const auto& [name, test] : tests) {

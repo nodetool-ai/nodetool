@@ -411,6 +411,19 @@ JobOutcome runSubprocess(const ExecRequest& req, std::stop_token stop) {
   for (auto& kv : envStorage) envp.push_back(kv.data());
   envp.push_back(nullptr);
 
+  int stopFds[2] = {-1, -1};
+  if (::pipe(stopFds) != 0) throwErrno(errno, "pipe", "stop");
+  UniqueFd stopRead(stopFds[0]);
+  UniqueFd stopWrite(stopFds[1]);
+  setCloexecAndNonBlock(stopRead.get(), true);
+  setCloexecAndNonBlock(stopWrite.get(), true);
+  const int stopWriteFd = stopWrite.get();
+  // Declared after stopWrite so ~stop_callback finishes before stopWrite closes.
+  std::stop_callback onStop(stop, [stopWriteFd] {
+    const char byte = 1;
+    (void)::write(stopWriteFd, &byte, 1);
+  });
+
   ChildProcessGuard child;
   const int spawnRc =
       ::posix_spawn(&child.pid, req.binaryPath.c_str(), &actions.value, &attr.value, argv.data(), envp.data());
@@ -430,7 +443,10 @@ JobOutcome runSubprocess(const ExecRequest& req, std::stop_token stop) {
 
   auto drainPipe = [&](UniqueFd& fd, std::string& dst) {
     if (!fd) return;
-    for (;;) {
+    // Bound each drain pass so a child flooding stdout/stderr cannot starve
+    // stop-token or timeout checks in the outer loop.
+    for (int chunks = 0; chunks < 8; ++chunks) {
+      if (stop.stop_requested()) return;
       const ssize_t n = ::read(fd.get(), buf.data(), buf.size());
       if (n > 0) {
         appendBounded(dst, buf.data(), size_t(n), req.maxOutputBytes, result->truncated);
@@ -460,7 +476,7 @@ JobOutcome runSubprocess(const ExecRequest& req, std::stop_token stop) {
     const auto remainingMs = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
     const int waitMs = int(std::min<int64_t>(50, std::max<int64_t>(1, remainingMs)));
 
-    std::array<struct pollfd, 2> fds{};
+    std::array<struct pollfd, 3> fds{};
     nfds_t nfds = 0;
     int outIdx = -1;
     int errIdx = -1;
@@ -472,20 +488,22 @@ JobOutcome runSubprocess(const ExecRequest& req, std::stop_token stop) {
       errIdx = int(nfds);
       fds[nfds++] = {stderrRead.get(), POLLIN, 0};
     }
-    if (nfds > 0) {
-      const int pr = ::poll(fds.data(), nfds, waitMs);
-      if (pr > 0) {
-        const unsigned mask = static_cast<unsigned>(POLLIN) | static_cast<unsigned>(POLLHUP) |
-                              static_cast<unsigned>(POLLERR);
-        if (outIdx >= 0 && (static_cast<unsigned>(fds[outIdx].revents) & mask) != 0u) {
-          drainPipe(stdoutRead, result->stdoutData);
-        }
-        if (errIdx >= 0 && (static_cast<unsigned>(fds[errIdx].revents) & mask) != 0u) {
-          drainPipe(stderrRead, result->stderrData);
-        }
+    fds[nfds++] = {stopRead.get(), POLLIN, 0};
+    const int pollMs = (stdoutRead || stderrRead) ? waitMs : std::min(waitMs, 20);
+    const int pr = ::poll(fds.data(), nfds, pollMs);
+    if (pr > 0) {
+      if (stop.stop_requested()) {
+        child.killAndReap();
+        return JobOutcome::stopped();
       }
-    } else if (!child.reaped) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(std::min(waitMs, 20)));
+      const unsigned mask = static_cast<unsigned>(POLLIN) | static_cast<unsigned>(POLLHUP) |
+                            static_cast<unsigned>(POLLERR);
+      if (outIdx >= 0 && (static_cast<unsigned>(fds[outIdx].revents) & mask) != 0u) {
+        drainPipe(stdoutRead, result->stdoutData);
+      }
+      if (errIdx >= 0 && (static_cast<unsigned>(fds[errIdx].revents) & mask) != 0u) {
+        drainPipe(stderrRead, result->stderrData);
+      }
     }
     (void)child.pollExited();
   }
@@ -672,7 +690,8 @@ JobOutcome runSubprocess(const ExecRequest& req, std::stop_token stop) {
 
   auto drainAvailable = [&](UniqueHandle& pipe, std::string& dst) {
     if (!pipe) return;
-    for (;;) {
+    for (int chunks = 0; chunks < 8; ++chunks) {
+      if (stop.stop_requested()) return;
       DWORD avail = 0;
       if (!::PeekNamedPipe(pipe.handle, nullptr, 0, nullptr, &avail, nullptr)) {
         pipe.reset();

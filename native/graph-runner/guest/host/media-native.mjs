@@ -12,8 +12,97 @@ function poll(signal) {
   if (signal?.aborted)
     throw signal.reason ?? new Error("Media operation aborted");
 }
+export const DEFAULT_VIDEO_ENCODER = {
+  codec: "libx264",
+  pixelFormat: "yuv420p"
+};
+
+const H264_FALLBACK_ENCODERS = [
+  "h264_videotoolbox",
+  "h264_mf",
+  "h264_vaapi",
+  "libopenh264"
+];
+
+const X264_ONLY_OPTIONS = new Set([
+  "preset",
+  "crf",
+  "qp",
+  "tune",
+  "x264-params"
+]);
+
+export function hasNativeMedia() {
+  const media = globalThis.__host?.media;
+  if (!media || typeof media.hasEncoder !== "function") return false;
+  try {
+    media.hasEncoder("");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function hasEncoder(name) {
   return host().hasEncoder(name);
+}
+
+async function resolveVideoEncoderSpec(spec) {
+  const base = spec ?? DEFAULT_VIDEO_ENCODER;
+  const codec = base.codec ?? DEFAULT_VIDEO_ENCODER.codec;
+  if (codec !== "libx264" || (await hasEncoder("libx264"))) {
+    return base;
+  }
+  let fallback = null;
+  for (const candidate of H264_FALLBACK_ENCODERS) {
+    if (await hasEncoder(candidate)) {
+      fallback = candidate;
+      break;
+    }
+  }
+  if (!fallback) {
+    // Let the host reject with its canonical allowlist ("codec is not granted")
+    // or missing-encoder error instead of masking grant enforcement.
+    return base;
+  }
+  const filtered = {};
+  if (base.options && typeof base.options === "object") {
+    for (const [key, value] of Object.entries(base.options)) {
+      if (X264_ONLY_OPTIONS.has(key)) continue;
+      if (fallback === "libopenh264" && key === "bf") continue;
+      if (key === "b:v") {
+        if (!("b" in filtered)) filtered.b = value;
+        continue;
+      }
+      filtered[key] = value;
+    }
+  }
+  if (!("b" in filtered)) {
+    filtered.b = "4M";
+  }
+  return {
+    ...base,
+    codec: fallback,
+    options: filtered
+  };
+}
+
+async function resolveAudioEncoderName(codec) {
+  if (!codec) return codec;
+  if (codec === "aac" && !(await hasEncoder("aac")) && (await hasEncoder("aac_at"))) {
+    return "aac_at";
+  }
+  return codec;
+}
+
+function colorSetparamsFilter(options) {
+  if (!options || typeof options !== "object") return null;
+  const parts = [];
+  if (options.colorspace) parts.push(`colorspace=${options.colorspace}`);
+  if (options.color_primaries) parts.push(`color_primaries=${options.color_primaries}`);
+  if (options.color_trc) parts.push(`color_trc=${options.color_trc}`);
+  if (options.color_range) parts.push(`range=${options.color_range}`);
+  return parts.length > 0 ? `setparams=${parts.join(":")}` : null;
 }
 export async function probeMedia(path, options = {}) {
   poll(options.signal);
@@ -77,7 +166,8 @@ export async function openRgbaFrameReader(options) {
 }
 export async function openVideoFrameEncoder(options) {
   poll(options.signal);
-  const id = host().openEncoder(options);
+  const spec = await resolveVideoEncoderSpec(options.spec);
+  const id = host().openEncoder({ ...options, spec });
   let closed = false;
   function guard() {
     poll(options.signal);
@@ -208,12 +298,20 @@ async function readAudioChunks(path, options) {
   const chunks = [];
   let bytes = 0;
   let channels = options.channels ?? 0;
+  const hasCustomCap = options.maxBytes !== undefined;
+  const byteLimit = hasCustomCap
+    ? Math.min(512 * 1024 * 1024, options.maxBytes)
+    : 512 * 1024 * 1024;
   try {
     for await (const frame of run.frames()) {
       channels = frame.channels;
       bytes += frame.pcm.byteLength;
-      if (bytes > 512 * 1024 * 1024)
-        throw new Error("Native PCM byte quota exceeded");
+      if (bytes > byteLimit)
+        throw new Error(
+          hasCustomCap
+            ? "Native media output byte quota exceeded"
+            : "Native PCM byte quota exceeded"
+        );
       chunks.push(frame.pcm);
     }
   } finally {
@@ -274,7 +372,8 @@ export async function muxAudioWithVideoCopy(options) {
   const spec = audio?.[filterSpec];
   if (!spec)
     throw new Error("Native audio mux requires a native filter stream");
-  await host().muxAudio({ ...rest, filter: spec });
+  const codec = await resolveAudioEncoderName(rest.codec ?? "aac");
+  await host().muxAudio({ ...rest, codec, filter: spec });
 }
 export async function encodeAudioToFile(options) {
   poll(options.signal);
@@ -282,7 +381,15 @@ export async function encodeAudioToFile(options) {
   const spec = audio?.[filterSpec];
   if (!spec)
     throw new Error("Native audio encode requires a native filter stream");
-  await host().encodeAudio({ ...rest, filter: spec });
+  const requested =
+    rest.codec ||
+    (/\.(?:aac|m4a)$/i.test(String(rest.outPath ?? "")) ? "aac" : rest.codec);
+  const codec = await resolveAudioEncoderName(requested);
+  await host().encodeAudio({
+    ...rest,
+    ...(codec !== undefined ? { codec } : {}),
+    filter: spec
+  });
 }
 
 const COPY_CODECS = {
@@ -468,6 +575,15 @@ export async function concatSegments(options) {
 // and channel count unless options say otherwise. Bytes go through a temp file.
 export async function convertAudioToWav(source, outPath, options = {}) {
   poll(options.signal);
+  const maxOutputBytes =
+    options.maxOutputBytes !== undefined &&
+    Number.isFinite(options.maxOutputBytes) &&
+    options.maxOutputBytes > 0
+      ? Math.floor(options.maxOutputBytes)
+      : null;
+  if (maxOutputBytes !== null && maxOutputBytes < 44) {
+    throw new Error("Native media output byte quota exceeded");
+  }
   const { writeFile, unlink } = await import("node:fs/promises");
   let path = source;
   let temp = null;
@@ -485,6 +601,7 @@ export async function convertAudioToWav(source, outPath, options = {}) {
       sampleRate,
       channels: options.channels ?? info.audio.channels,
       s16: true,
+      maxBytes: maxOutputBytes !== null ? maxOutputBytes - 44 : undefined,
       signal: options.signal
     });
     const count = pcm.bytes / 2;
@@ -504,15 +621,96 @@ export async function convertAudioToWav(source, outPath, options = {}) {
   }
 }
 
+const GRAPH_INPUT_RE = /\[(\d+):([va])(?::\d+)?\]/g;
+
+async function validateGraphReferences(graph, inputs, signal) {
+  const seen = new Set();
+  for (const match of graph.matchAll(GRAPH_INPUT_RE)) {
+    const idx = Number(match[1]);
+    const kind = match[2] === "v" ? "video" : "audio";
+    const label = `${idx}:${match[2]}`;
+    if (seen.has(label)) continue;
+    seen.add(label);
+    const source = inputs[idx];
+    if (!source) {
+      throw new Error(`The graph reads [${label}] but there is no input ${match[1]}`);
+    }
+    if (source.seekSec || source.toSec !== undefined) {
+      throw new Error(`Input ${match[1]} is seeked; a filter_complex input cannot be`);
+    }
+    const info = await probeMedia(source.filePath, { signal });
+    if (!info[kind]) {
+      throw new Error(`${source.filePath} has no ${kind} stream for [${label}]`);
+    }
+  }
+}
+
+// Validate and resolve a stream plan, preserving `{ copy: N }` intact.
+async function resolveStreamPlan(plan, kind, inputs, signal) {
+  if (!plan) return null;
+  if ("graph" in plan) {
+    await validateGraphReferences(plan.graph, inputs, signal);
+    return plan;
+  }
+  const index = "copy" in plan ? plan.copy : (plan.input ?? 0);
+  const source = inputs[index];
+  if (!source) throw new Error(`There is no input ${index}`);
+  const info = await probeMedia(source.filePath, { signal });
+  if (!info[kind]) {
+    if (plan.optional) return null;
+    throw new Error(`${source.filePath} has no ${kind} stream`);
+  }
+  return plan;
+}
+
 // As transformMedia in @nodetool-ai/runtime/media/transform.ts, on the host's
-// filter, encoder, audio encoder and mux operations.
+// filter, encoder, audio encoder, stream copy and mux operations.
 export async function transformMedia(opts) {
   poll(opts.signal);
   const { inputs, signal } = opts;
   if (!opts.video && !opts.audio) throw new Error("The output has no stream");
-  const audioPlan = await resolvePlan(opts.audio, "audio", inputs, signal);
-  if (!opts.video) {
-    if (!audioPlan) throw new Error("No input stream reached the output");
+  const videoPlan = await resolveStreamPlan(opts.video, "video", inputs, signal);
+  const audioPlan = await resolveStreamPlan(opts.audio, "audio", inputs, signal);
+  if (!videoPlan && !audioPlan) throw new Error("No input stream reached the output");
+
+  const isVideoCopy = Boolean(videoPlan && "copy" in videoPlan);
+  const isAudioCopy = Boolean(audioPlan && "copy" in audioPlan);
+
+  // Pure stream copy: video copy only, video+audio copy, or audio copy only.
+  // Routes straight through host().muxStreamCopy (zero decode/re-encode,
+  // honoring per-input seekSec/toSec keyframe-aligned copy windows).
+  if ((!videoPlan || isVideoCopy) && (!audioPlan || isAudioCopy)) {
+    const copyInputs = [];
+    if (videoPlan) {
+      const src = inputs[videoPlan.copy];
+      copyInputs.push({
+        filePath: src.filePath,
+        kind: "video",
+        ...(src.seekSec > 0 ? { seekSec: src.seekSec } : {}),
+        ...(src.toSec !== undefined ? { toSec: src.toSec } : {})
+      });
+    }
+    if (audioPlan) {
+      const src = inputs[audioPlan.copy];
+      copyInputs.push({
+        filePath: src.filePath,
+        kind: "audio",
+        ...(src.seekSec > 0 ? { seekSec: src.seekSec } : {}),
+        ...(src.toSec !== undefined ? { toSec: src.toSec } : {})
+      });
+    }
+    await host().muxStreamCopy({
+      inputs: copyInputs,
+      outPath: opts.outPath,
+      ...(opts.format ? { format: opts.format } : {}),
+      ...(opts.shortest !== undefined ? { shortest: opts.shortest } : {}),
+      ...(opts.muxerOptions ? { muxerOptions: opts.muxerOptions } : {}),
+      ...(opts.maxOutputBytes !== undefined ? { maxOutputBytes: opts.maxOutputBytes } : {})
+    });
+    return;
+  }
+
+  if (!videoPlan) {
     const firstIndex = "graph" in audioPlan ? 0 : (audioPlan.input ?? 0);
     const probed = inputs[firstIndex]
       ? await probeMedia(inputs[firstIndex].filePath, { signal }).catch(() => null)
@@ -529,6 +727,8 @@ export async function transformMedia(opts) {
         codec,
         sampleRate,
         channels,
+        ...(opts.format ? { format: opts.format } : {}),
+        ...(opts.maxOutputBytes !== undefined ? { maxOutputBytes: opts.maxOutputBytes } : {}),
         signal
       });
     } finally {
@@ -536,27 +736,71 @@ export async function transformMedia(opts) {
     }
     return;
   }
+
   const { unlink } = await import("node:fs/promises");
-  const input = (index) => {
-    const found = inputs[index];
-    if (!found) throw new Error(`There is no input ${index}`);
-    return found;
-  };
-  let videoPlan = opts.video;
+  const fmtLower = String(opts.format ?? "").toLowerCase();
+  const tempExt =
+    fmtLower === "matroska" || fmtLower === "mkv" || /\.mkv$/i.test(opts.outPath)
+      ? ".mkv"
+      : fmtLower === "webm" || /\.webm$/i.test(opts.outPath)
+        ? ".webm"
+        : fmtLower === "mov" || /\.mov$/i.test(opts.outPath)
+          ? ".mov"
+          : ".mp4";
   let picturePath = null;
   let temp = null;
-  if ("copy" in videoPlan) {
-    const source = input(videoPlan.copy);
-    if (!source.seekSec && source.toSec === undefined && audioPlan)
-      picturePath = source.filePath;
-    else videoPlan = { filter: "null", input: videoPlan.copy };
-  }
   try {
-    if (!picturePath) {
-      picturePath = audioPlan ? (temp = `${opts.outPath}.native-picture.mp4`) : opts.outPath;
-      await encodePicture(videoPlan, inputs, picturePath, opts, signal);
+    if (isVideoCopy) {
+      const source = inputs[videoPlan.copy];
+      if (!source.seekSec && source.toSec === undefined) {
+        picturePath = source.filePath;
+      } else {
+        temp = `${opts.outPath}.native-picture${tempExt}`;
+        picturePath = temp;
+        await host().muxStreamCopy({
+          inputs: [
+            {
+              filePath: source.filePath,
+              kind: "video",
+              ...(source.seekSec > 0 ? { seekSec: source.seekSec } : {}),
+              ...(source.toSec !== undefined ? { toSec: source.toSec } : {})
+            }
+          ],
+          outPath: picturePath,
+          ...(opts.maxOutputBytes !== undefined ? { maxOutputBytes: opts.maxOutputBytes } : {})
+        });
+      }
+    } else {
+      picturePath = audioPlan ? (temp = `${opts.outPath}.native-picture${tempExt}`) : opts.outPath;
+      await encodePicture(
+        videoPlan,
+        inputs,
+        picturePath,
+        audioPlan ? { ...opts, format: undefined } : opts,
+        signal
+      );
     }
     if (!audioPlan) return;
+    if (isAudioCopy) {
+      const audioSource = inputs[audioPlan.copy];
+      await host().muxStreamCopy({
+        inputs: [
+          { filePath: picturePath, kind: "video" },
+          {
+            filePath: audioSource.filePath,
+            kind: "audio",
+            ...(audioSource.seekSec > 0 ? { seekSec: audioSource.seekSec } : {}),
+            ...(audioSource.toSec !== undefined ? { toSec: audioSource.toSec } : {})
+          }
+        ],
+        outPath: opts.outPath,
+        ...(opts.format ? { format: opts.format } : {}),
+        ...(opts.shortest !== undefined ? { shortest: opts.shortest } : {}),
+        ...(opts.muxerOptions ? { muxerOptions: opts.muxerOptions } : {}),
+        ...(opts.maxOutputBytes !== undefined ? { maxOutputBytes: opts.maxOutputBytes } : {})
+      });
+      return;
+    }
     const audio = await openFilterComplex({ ...planFilter(audioPlan, "audio", inputs, ""), signal });
     try {
       await muxAudioWithVideoCopy({
@@ -564,7 +808,10 @@ export async function transformMedia(opts) {
         audio: audio.frames(),
         outPath: opts.outPath,
         codec: opts.audioCodec ?? "aac",
+        ...(opts.format ? { format: opts.format } : {}),
+        ...(opts.muxerOptions ? { muxerOptions: opts.muxerOptions } : {}),
         ...(opts.shortest !== undefined ? { shortest: opts.shortest } : {}),
+        ...(opts.maxOutputBytes !== undefined ? { maxOutputBytes: opts.maxOutputBytes } : {}),
         signal
       });
     } finally {
@@ -575,26 +822,11 @@ export async function transformMedia(opts) {
   }
 }
 
-// The plan as filter or graph, or null for a missing optional stream.
-async function resolvePlan(plan, kind, inputs, signal) {
-  if (!plan) return null;
-  if ("graph" in plan) return plan;
-  const index = "copy" in plan ? plan.copy : plan.input ?? 0;
-  const source = inputs[index];
-  if (!source) throw new Error(`There is no input ${index}`);
-  const info = await probeMedia(source.filePath, { signal });
-  if (!info[kind]) {
-    if (plan.optional) return null;
-    throw new Error(`${source.filePath} has no ${kind} stream`);
-  }
-  return "copy" in plan ? { filter: kind === "audio" ? "anull" : "null", input: index } : plan;
-}
-
 // openFilterComplex options for a filter or graph plan, with `tail` after it.
 function planFilter(plan, kind, inputs, tail) {
   if ("graph" in plan) {
     const found = new Map();
-    const graph = plan.graph.replace(/\[(\d+):([va])\]/g, (_, n, k) => {
+    const graph = plan.graph.replace(GRAPH_INPUT_RE, (_, n, k) => {
       const source = inputs[Number(n)];
       if (!source) throw new Error(`The graph reads [${n}:${k}] but there is no input ${n}`);
       const label = `i${n}${k}`;
@@ -633,23 +865,37 @@ function planFilter(plan, kind, inputs, tail) {
 
 // Filtered video frames encoded at the first video input's frame rate.
 async function encodePicture(plan, inputs, outPath, opts, signal) {
-  const first = "graph" in plan ? inputs[0] : inputs[plan.input ?? 0];
-  const info = await probeMedia(first.filePath, { signal });
-  if (!info.video && !("graph" in plan)) throw new Error(`${first.filePath} has no video stream`);
-  const fps = info.video?.nominalFps || info.video?.averageFps || 30;
-  const filter = planFilter(plan, "video", inputs, `fps=${fps},format=rgba`);
-  const spec = opts.videoEncoder ?? { codec: "libx264", pixelFormat: "yuv420p" };
+  let first = null;
+  if ("graph" in plan) {
+    const match = /\[(\d+):v(?::\d+)?\]/.exec(plan.graph);
+    first = match ? inputs[Number(match[1])] : inputs[0];
+  } else {
+    first = inputs[plan.input ?? 0];
+  }
+  const info = first ? await probeMedia(first.filePath, { signal }) : null;
+  if (!info?.video && !("graph" in plan)) {
+    throw new Error(`${first?.filePath ?? "input"} has no video stream`);
+  }
+  const fps = info?.video?.nominalFps || info?.video?.averageFps || 30;
+  const resolvedSpec = await resolveVideoEncoderSpec(opts.videoEncoder ?? DEFAULT_VIDEO_ENCODER);
+  const setparams = colorSetparamsFilter(resolvedSpec.options);
+  const combinedFilter = [resolvedSpec.filter, setparams].filter(Boolean).join(",");
+  const spec = combinedFilter ? { ...resolvedSpec, filter: combinedFilter } : resolvedSpec;
   if (typeof host().runPipeline === "function") {
     poll(signal);
+    const filter = planFilter(plan, "video", inputs, `fps=${fps}`);
     await host().runPipeline({
       filter,
       outPath,
       fps,
       spec,
-      ...(opts.muxerOptions ? { muxerOptions: opts.muxerOptions } : {})
+      ...(opts.format ? { format: opts.format } : {}),
+      ...(opts.muxerOptions ? { muxerOptions: opts.muxerOptions } : {}),
+      ...(opts.maxOutputBytes !== undefined ? { maxOutputBytes: opts.maxOutputBytes } : {})
     });
     return;
   }
+  const filter = planFilter(plan, "video", inputs, `fps=${fps},format=rgba`);
   const run = await openFilterComplex({
     ...filter,
     signal
@@ -679,46 +925,36 @@ async function encodePicture(plan, inputs, outPath, opts, signal) {
   }
 }
 
-// As concatCopy: the host has no packet copy, so the inputs are decoded and
-// encoded again at the first input's size and frame rate.
+// Packet-level concatenation via host media.concatCopy (zero decode/re-encode).
 export async function concatCopy(opts) {
   poll(opts.signal);
-  if (opts.inputPaths.length === 0) throw new Error("Nothing to join");
-  const infos = [];
-  for (const path of opts.inputPaths) infos.push(await probeMedia(path, opts));
-  const video = infos[0].video;
-  if (!video) throw new Error(`${opts.inputPaths[0]} has no video stream`);
-  const width = video.displayWidth + (video.displayWidth % 2);
-  const height = video.displayHeight + (video.displayHeight % 2);
-  await concatSegments({
+  if (!Array.isArray(opts.inputPaths) || opts.inputPaths.length === 0)
+    throw new Error("Nothing to join");
+  await host().concatCopy({
+    inputPaths: opts.inputPaths,
     outPath: opts.outPath,
-    fps: video.nominalFps || video.averageFps || 30,
-    width,
-    height,
-    video: { codec: "libx264", pixelFormat: "yuv420p" },
-    videoFilter: `scale=${width}:${height}`,
-    audioCodec: "aac",
-    segments: opts.inputPaths.map((filePath, i) => {
-      if (!(infos[i].durationSec > 0)) throw new Error(`${filePath} has no known duration`);
-      return { kind: "video", filePath, durationSec: infos[i].durationSec, withAudio: true };
-    }),
-    signal: opts.signal
+    ...(opts.format ? { format: opts.format } : {}),
+    ...(opts.maxOutputBytes !== undefined ? { maxOutputBytes: opts.maxOutputBytes } : {})
   });
 }
 
 // As pngFrames: frames after `filter`, encoded as PNG by the host image codec.
 export async function* pngFrames(opts) {
+  poll(opts.signal);
+  const limit = opts.limit ?? Number.POSITIVE_INFINITY;
+  if (limit <= 0) return;
+  if (!(await probeVideoStream(opts.filePath, { signal: opts.signal }))) return;
   const seekSec = opts.seekSec > 0 ? opts.seekSec : 0;
+  const pixelFormat = opts.alpha ? "format=rgba" : "format=rgb24,format=rgba";
   const run = await openFilterGraph({
     filePath: opts.filePath,
     kind: "video",
-    filter: [seekSec > 0 ? "trim=start=0" : null, opts.filter, "format=rgba"].filter(Boolean).join(","),
+    filter: [seekSec > 0 ? "trim=start=0" : null, opts.filter, pixelFormat].filter(Boolean).join(","),
     seekSec,
     signal: opts.signal
   });
   const image = globalThis.__host?.image;
   if (!image) throw new Error("The native runner has no host image codec capability");
-  const limit = opts.limit ?? Number.POSITIVE_INFINITY;
   let count = 0;
   try {
     for await (const frame of run.frames()) {
@@ -733,11 +969,14 @@ export async function* pngFrames(opts) {
 
 // As lastFramePng: the last frame of `filePath` as PNG, or null when it has no picture.
 export async function lastFramePng(opts) {
+  poll(opts.signal);
+  if (!(await probeVideoStream(opts.filePath, { signal: opts.signal }))) return null;
   const seekSec = Math.max(0, (opts.durationSec ?? 0) - (opts.tailSec ?? 1));
+  const pixelFormat = opts.alpha ? "format=rgba" : "format=rgb24,format=rgba";
   const run = await openFilterGraph({
     filePath: opts.filePath,
     kind: "video",
-    filter: [seekSec > 0 ? "trim=start=0" : null, "format=rgba"].filter(Boolean).join(","),
+    filter: [seekSec > 0 ? "trim=start=0" : null, pixelFormat].filter(Boolean).join(","),
     seekSec,
     signal: opts.signal
   });
@@ -752,4 +991,38 @@ export async function lastFramePng(opts) {
   } finally {
     await run.close();
   }
+}
+
+let mediaNamespace = null;
+export async function loadMediaModule() {
+  if (!mediaNamespace) {
+    mediaNamespace = Object.freeze({
+      DEFAULT_VIDEO_ENCODER,
+      concatCopy,
+      concatSegments,
+      convertAudioToWav,
+      copyContainerFor,
+      decodeAudioChunks,
+      decodeAudioToPcm,
+      encodeAudioToFile,
+      hasEncoder,
+      hasNativeMedia,
+      lastFramePng,
+      muxAudioWithVideoCopy,
+      muxStreamCopy,
+      openFilterComplex,
+      openFilterGraph,
+      openRgbaFrameReader,
+      openVideoFrameEncoder,
+      packetTimes,
+      pngFrames,
+      probeDurationSec,
+      probeHasAudio,
+      probeMedia,
+      probeVideoStream,
+      streamCodecs,
+      transformMedia
+    });
+  }
+  return mediaNamespace;
 }
