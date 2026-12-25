@@ -755,11 +755,27 @@ describe("native services npm platform packages (O2)", () => {
     expect(workflow).toContain("pacman.exe -Sy");
     expect(workflow).not.toContain("pacman.exe -S ");
     expect(workflow).toMatch(/if:\s*failure\(\)[\s\S]*make\.log[\s\S]*ffbuild\/config\.log/);
+    expect(workflow).toContain("gawk");
+    expect(workflow).toContain("/c/msys64/usr/bin/bash.exe");
+    expect(workflow).toContain("MSYS2_ENV_CONV_EXCL=");
+    expect(workflow).not.toContain("MAKE=/c/msys64/usr/bin/make");
     const ffmpegScript = readFileSync(join(REPO, "native/timeline/scripts/build-ffmpeg-lgpl.sh"), "utf8");
     expect(ffmpegScript).toMatch(/command -v nasm/);
     expect(ffmpegScript).toMatch(/command -v cl/);
     expect(ffmpegScript).toContain("ffbuild/config.log");
     expect(ffmpegScript).toContain("make.log");
+    expect(ffmpegScript).toContain("--disable-vaapi --disable-xlib --disable-libxcb");
+    expect(ffmpegScript).toContain("use_nice=0");
+
+    // PR0 packaging fixes: dot-prefixed FFmpeg source artifact upload, macOS Intel Homebrew safety, Linux nodocs clear, tst_jucedropout serialization
+    expect(workflow).toMatch(/name:\s*Upload FFmpeg corresponding-source artifact[\s\S]*?include-hidden-files:\s*true/);
+    expect(workflow).toContain("HOMEBREW_NO_AUTO_UPDATE=1");
+    expect(workflow).toContain("HOMEBREW_NO_INSTALL_UPGRADE=1");
+    expect(workflow).toContain("HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1");
+    expect(workflow).toContain("-Dintrospection=disabled -Dlibthai=disabled");
+    expect(workflow).toContain("dnf install -y --setopt=tsflags=");
+    const midiModule = readFileSync(join(REPO, "native/timeline/src/midi/module.cmake"), "utf8");
+    expect(midiModule).toMatch(/set_tests_properties\(tst_jucedropout PROPERTIES[\s\S]*?RUN_SERIAL TRUE[\s\S]*?else\(\)[\s\S]*?set_tests_properties\(tst_jucedropout PROPERTIES[\s\S]*?RUN_SERIAL TRUE/);
 
     // OP56-20: cache check compares against effective macOS target even when MACOSX_DEPLOYMENT_TARGET is unset
     expect(ffmpegScript).not.toMatch(/\[\[\s*"\$\(uname -s\)" == "Darwin" && -n "\$\{MACOSX_DEPLOYMENT_TARGET:-\}"\s*\]\]/);
