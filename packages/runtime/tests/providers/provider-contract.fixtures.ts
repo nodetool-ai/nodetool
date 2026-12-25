@@ -66,6 +66,7 @@ export const MEDIA_ONLY_EXEMPTIONS: Record<string, string> = {
   kling: "Kling video and image provider; generateMessage(s) always throws.",
   bfl: "Black Forest Labs FLUX image and video provider; generateMessage(s) always throws.",
   giky: "Giky Seedance 2.5 first/last-frame video provider; generateMessage(s) always throws.",
+  pixeldojo: "PixelDojo P-Image and P-Video image and video provider; generateMessage(s) always throws.",
   meshy: "3D asset generation provider; generateMessage(s) always throws.",
   rodin: "3D asset generation provider; generateMessage(s) always throws.",
   cohere: "Embeddings/rerank provider; generateMessage(s) always throws.",

@@ -676,6 +676,15 @@ export const PROVIDER_META: ProviderMeta[] = [
     docsUrl: "https://gikyapi.com/docs/"
   },
   {
+    key: "PIXELDOJO_API_KEY",
+    providerId: PROVIDER_IDS.PIXELDOJO,
+    name: "PixelDojo",
+    description: "P-Image and P-Video for images, video, clip edits, extensions and upscales, billed to your PixelDojo credits.",
+    section: "media",
+    makes: ["pictures", "video"],
+    docsUrl: "https://pixeldojo.ai/api-platform"
+  },
+  {
     key: "REVE_API_KEY",
     providerId: PROVIDER_IDS.REVE,
     name: "Reve",

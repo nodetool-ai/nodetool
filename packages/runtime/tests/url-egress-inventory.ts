@@ -587,6 +587,12 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "Task outputs URLs are screened; uploads, task creation, polls and cancel use gikyapi.com."
   ),
   guardedSafeFetch(
+    "packages/runtime/src/providers/pixeldojo-provider.ts",
+    "PixelDojo image and video result downloads",
+    "provider-response",
+    "Job output URLs are screened; uploads, submissions and polls use pixeldojo.ai with redirects refused."
+  ),
+  guardedSafeFetch(
     "packages/runtime/src/providers/byteplus-provider.ts",
     "BytePlus Seedance video result downloads",
     "provider-response",

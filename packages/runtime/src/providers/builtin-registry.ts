@@ -291,6 +291,11 @@ registerBuiltinProvider(
   { GIKY_API_KEY: "" }
 );
 registerBuiltinProvider(
+  PROVIDER_IDS.PIXELDOJO,
+  () => import("./pixeldojo-provider.js").then((m) => m.PixelDojoProvider),
+  { PIXELDOJO_API_KEY: "" }
+);
+registerBuiltinProvider(
   PROVIDER_IDS.AKI,
   () => import("./aki-provider.js").then((m) => m.AkiProvider),
   { AKI_API_KEY: "" }
