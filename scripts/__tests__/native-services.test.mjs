@@ -763,6 +763,12 @@ describe("native services npm platform packages (O2)", () => {
     expect(workflow).toContain("NT_MSVC_INCLUDE");
     expect(workflow).toContain("rc.exe");
     expect(workflow).toContain("cl.exe");
+    expect(workflow).toContain("-Focheck.obj");
+    expect(workflow).toContain("-Fecheck.exe");
+    expect(workflow).toContain('"-I$vcpkg_win/include"');
+    expect(workflow).toContain('"-LIBPATH:$vcpkg_win/lib"');
+    expect(workflow).not.toContain("-Fo$(cygpath");
+    expect(workflow).not.toContain("-Fe$(cygpath");
     expect(workflow).not.toContain("MAKE=/c/msys64/usr/bin/make");
     const ffmpegScript = readFileSync(join(REPO, "native/timeline/scripts/build-ffmpeg-lgpl.sh"), "utf8");
     expect(ffmpegScript).toMatch(/command -v nasm/);

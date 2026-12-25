@@ -504,13 +504,14 @@ jobs:
 
           preflight_dir="$(mktemp -d)"
           trap 'rm -rf "$preflight_dir"' EXIT
-          printf '#include <windows.h>\n' > "$preflight_dir/check.rc"
-          rc.exe -nologo -i. -fo "$(cygpath -m "$preflight_dir/check.res")" "$(cygpath -m "$preflight_dir/check.rc")"
-          printf '#include <windows.h>\nint main(void) { return 0; }\n' > "$preflight_dir/check.c"
-          cl.exe -nologo -MD \
-            "-Fo$(cygpath -m "$preflight_dir/check.obj")" \
-            "-Fe$(cygpath -m "$preflight_dir/check.exe")" \
-            "$(cygpath -m "$preflight_dir/check.c")"
+          vcpkg_win="$(cygpath -m "$FFMPEG_VCPKG_ROOT")"
+          (
+            cd "$preflight_dir"
+            printf '#include <windows.h>\n' > check.rc
+            rc.exe -nologo -i. -fo check.res check.rc
+            printf '#include <windows.h>\n#include <lame/lame.h>\n#include <opus/opus.h>\nint main(int argc, char **argv) { (void)argv; if (argc < 0) lame_set_VBR_quality(0, 0.0f); return opus_get_version_string() == 0; }\n' > check.c
+            cl.exe -nologo -MD "-I$vcpkg_win/include" -Focheck.obj -Fecheck.exe check.c -link "-LIBPATH:$vcpkg_win/lib" libmp3lame.lib opus.lib
+          )
           rm -rf "$preflight_dir"
           trap - EXIT
 
