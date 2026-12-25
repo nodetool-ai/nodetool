@@ -675,7 +675,7 @@ export const NODETOOL_API_MEMBER_SOURCES: Readonly<Record<string, string>> = {
       /**
        * Search the web. \`web_search\` routes across the configured backends
        * host-side; \`opts.provider\` pins one — "default", "serpapi",
-       * "dataforseo", "brave", "apify", "openai", "google" (grounded/Gemini),
+       * "dataforseo", "brave", "apify", "aimlapi", "openai", "google" (grounded/Gemini),
        * "antigravity" (the agy CLI's Google Search), "codex" (ChatGPT
        * sign-in), "claude" (the Claude Code CLI).
        */

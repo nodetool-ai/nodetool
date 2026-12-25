@@ -75,6 +75,7 @@ export type SerpProviderType =
   | "dataforseo"
   | "brave"
   | "apify"
+  | "aimlapi"
   | "openai"
   | "gemini"
   | "antigravity"
@@ -135,6 +136,7 @@ export const SERP_PROVIDER_SECRETS: Readonly<
   dataforseo: ["DATA_FOR_SEO_LOGIN", "DATA_FOR_SEO_PASSWORD"],
   brave: ["BRAVE_API_KEY"],
   apify: ["APIFY_API_TOKEN", "APIFY_API_KEY"],
+  aimlapi: ["AIMLAPI_API_KEY"],
   openai: ["OPENAI_API_KEY"],
   gemini: ["GEMINI_API_KEY"],
   // Antigravity signs in through the `agy` CLI's own credential cache, so it
@@ -172,6 +174,7 @@ export const SERP_PROVIDER_SEARCH_TYPES: Readonly<
   dataforseo: ["web"],
   brave: ["web", "images"],
   apify: ["web"],
+  aimlapi: ["web"],
   // OpenAI, Gemini, Antigravity, Codex and Claude Code answer in prose and
   // cite the pages they read; the citations are the result list. None has an
   // image or news endpoint, so routing skips them for those types instead of
@@ -288,6 +291,18 @@ export async function createSerpProvider(
       return new (await import("./apify-provider.js")).ApifyProvider(key);
     }
 
+    case "aimlapi": {
+      const key = await getSecret("AIMLAPI_API_KEY", resolver);
+      if (!key) {
+        throw new Error(
+          "AIMLAPI_API_KEY is required for the AI/ML API search provider. Set it as an environment variable or via settings."
+        );
+      }
+      return new (await import("./aimlapi-provider.js")).AimlapiSearchProvider(
+        key
+      );
+    }
+
     case "openai": {
       const key = await getSecret("OPENAI_API_KEY", resolver);
       if (!key) {
@@ -350,6 +365,7 @@ export { SerpApiProvider } from "./serpapi-provider.js";
 export { DataForSeoProvider } from "./dataforseo-provider.js";
 export { BraveProvider } from "./brave-provider.js";
 export { ApifyProvider } from "./apify-provider.js";
+export { AimlapiSearchProvider } from "./aimlapi-provider.js";
 export { OpenAiSearchProvider, OPENAI_SEARCH_MODEL } from "./openai-provider.js";
 export { GeminiSearchProvider, GEMINI_SEARCH_MODEL } from "./gemini-provider.js";
 export { AntigravitySearchProvider } from "./antigravity-provider.js";

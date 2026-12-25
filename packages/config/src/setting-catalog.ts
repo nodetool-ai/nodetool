@@ -459,6 +459,7 @@ s(
     "dataforseo",
     "brave",
     "apify",
+    "aimlapi",
     "openai",
     "gemini",
     "antigravity",

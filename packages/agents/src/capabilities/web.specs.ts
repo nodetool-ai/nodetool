@@ -25,6 +25,7 @@ export const SEARCH_BACKEND_NAMES = [
   "dataforseo",
   "brave",
   "apify",
+  "aimlapi",
   "openai",
   "gemini",
   "antigravity",

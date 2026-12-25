@@ -575,7 +575,7 @@ describe("search backend routing", () => {
     await expect(
       tool.process(ctx, { query: "fox", backend: "bing" })
     ).rejects.toThrow(
-      /unknown backend "bing".*serpapi, dataforseo, brave, apify, openai, gemini/
+      /unknown backend "bing".*serpapi, dataforseo, brave, apify, aimlapi, openai, gemini/
     );
   });
 

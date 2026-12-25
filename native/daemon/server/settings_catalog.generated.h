@@ -29,7 +29,7 @@ inline constexpr std::array<std::string_view, 2> kEnum50{"true", "false"};
 inline constexpr std::array<std::string_view, 2> kEnum56{"true", "false"};
 inline constexpr std::array<std::string_view, 2> kEnum59{"true", "false"};
 inline constexpr std::array<std::string_view, 2> kEnum60{"on", "off"};
-inline constexpr std::array<std::string_view, 9> kEnum68{"serpapi", "dataforseo", "brave", "apify", "openai", "gemini", "antigravity", "codex", "claude"};
+inline constexpr std::array<std::string_view, 10> kEnum68{"serpapi", "dataforseo", "brave", "apify", "aimlapi", "openai", "gemini", "antigravity", "codex", "claude"};
 inline constexpr std::array<std::string_view, 2> kEnum69{"international", "china"};
 inline constexpr std::array<std::string_view, 2> kEnum70{"international", "china"};
 inline constexpr std::array<std::string_view, 2> kEnum71{"international", "china"};

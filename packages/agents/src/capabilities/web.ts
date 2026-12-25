@@ -616,6 +616,7 @@ export function webSearchImpl(provider?: SerpProvider): CapabilityImpl {
       },
       serpFactoryBackend("brave", "BRAVE_API_KEY"),
       serpFactoryBackend("apify", "APIFY_API_TOKEN"),
+      serpFactoryBackend("aimlapi", "AIMLAPI_API_KEY"),
       {
         name: "openai",
         requires: "OPENAI_API_KEY",
