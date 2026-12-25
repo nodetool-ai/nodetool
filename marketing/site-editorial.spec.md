@@ -71,7 +71,10 @@ Six blocks, in order:
    lazily.
 3. **Finished films.** Three films from `/storyboards`, each with the brief it
    started from, its shot count and length (`StoryboardTeaser` with
-   `showBrief`). Add a cost only when the render recorded one.
+   `showBrief`). Each card's shots sit under the poster as a strip drawn to
+   scale (`shotStrip`): it slides out on scroll and marks the shot that is
+   playing, and on a touch screen the film plays while its card is in the
+   middle of the screen. Add a cost only when the render recorded one.
 4. **Testimonials.** Right after the films, while the reader has just seen
    what NodeTool makes. `TestimonialsSection` shows quotes from named people
    and teams, verbatim, each with a photo or logo and a link where they gave

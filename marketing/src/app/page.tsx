@@ -163,6 +163,7 @@ export default function Home() {
           heading="Three 15-second films, with the brief behind each."
           body="Each film started as a short brief. Open one to watch it and see every shot with its camera and direction."
           showBrief
+          shotStrip
         />
 
         {/* 4. Testimonials: named people and teams, each with their own words. */}
