@@ -1259,7 +1259,6 @@
       "deleteStop": "ストップの削除"
     }
   },
-  "batch2_19": {},
   "batch2_2": {
     "layout": {
       "changeError": "保存したレイアウトを変更できません。",
@@ -1801,7 +1800,6 @@
       "billingAndSecurity": "API の利用料金はプロバイダーから直接請求されます。キーは暗号化され、設定で管理されます。"
     }
   },
-  "batch2_8": {},
   "batch2_9": {
     "versionHistory": {
       "title": "バージョン",
@@ -6563,7 +6561,6 @@
         "moreStarters_one": "{{count}} 詳細",
         "moreStarters_other": "{{count}} 詳細",
         "pickSkillOrDescribe": "開始するスキルを選択するか、必要なスキルを単に説明してください。",
-        "guidedFlowsRegion": "ガイド付きフローから始める",
         "newProject": "新しいプロジェクト",
         "newProjectHint": "プロンプトにちなんで名前を付けた新しいプロジェクトでこれを開始します",
         "newProjectError": "プロジェクトを作成できませんでした: {{error}}",
@@ -6631,10 +6628,6 @@
             "title": "写真に効果を追加する",
             "description": "1 枚の写真を短いエフェクトクリップに変える"
           }
-        },
-        "allTypes": {
-          "title": "ほかの始め方",
-          "description": "すぐ使えるサンプル、空のドキュメント、3D、ゲーム、スクリプト、読み上げ、スキル、スタジオ"
         },
         "recentProjects": {
           "heading": "最近のプロジェクト",
@@ -6920,68 +6913,6 @@
     },
     "workflowFormModal": {
       "title": "ワークフロー設定"
-    }
-  },
-  "pass3_38": {
-    "workflowList": {
-      "duplicateError": "ワークフローを複製できませんでした: {{error}}",
-      "renameError": "「{{name}}」の名前を変更できませんでした。",
-      "searchPlaceholder": "ワークフローを検索",
-      "loading": "ワークフローの読み込み",
-      "loadErrorTitle": "ワークフローを読み込めませんでした",
-      "loadErrorDescription": "後でもう一度試してください。",
-      "retry": "再試行",
-      "emptyFavoritesTitle": "お気に入りのワークフローはありません",
-      "emptyFavoritesDescription": "ワークフロー上の星アイコンをクリックして、ワークフローをお気に入りに追加します。",
-      "noMatchesTitle": "一致するワークフローがありません",
-      "adjustSearchAndTags": "検索語またはタグフィルターを調整してみてください。",
-      "adjustSearch": "別の検索語を試してください。",
-      "adjustTags": "いくつかのタグフィルターを削除してみてください。",
-      "noFilterMatches": "現在のフィルターに一致するワークフローはありません。",
-      "emptyTitle": "ワークフローはまだありません",
-      "emptyDescription": "上の + ボタンを使用して最初のワークフローを作成します。"
-    },
-    "workflowListItem": {
-      "selectWorkflow": "ワークフロー {{name}} を選択してください",
-      "openWorkflow": "ワークフロー {{name}} を開く",
-      "workflowName": "ワークフロー名",
-      "renameTooltip": "ダブルクリックして名前を変更します",
-      "addFavorite": "お気に入りに追加",
-      "removeFavorite": "お気に入りから削除"
-    },
-    "workflowListView": {
-      "today": "今日",
-      "yesterday": "昨日",
-      "workflowsLabel": "ワークフロー"
-    }
-  },
-  "pass3_39": {
-    "workflowToolbar": {
-      "filterByTags": "タグでフィルタリングする",
-      "deleteSelected_one": "選択した {{count}} ワークフローを削除します",
-      "deleteSelected_other": "選択した {{count}} ワークフローを削除します",
-      "showSelectionCheckboxes": "選択チェックボックスを表示",
-      "hideSelectionCheckboxes": "選択チェックボックスを非表示にする",
-      "showAllWorkflows": "すべてのワークフローを表示",
-      "showFavoritesOnly": "お気に入りのみを表示",
-      "showGraphPreview": "グラフのプレビューを表示",
-      "hideGraphPreview": "グラフのプレビューを非表示にする",
-      "sortBy": "{{field}} で並べ替え",
-      "date": "日付",
-      "name": "名前",
-      "sortByDate": "日付順に並べ替える",
-      "sortByName": "名前順に並べ替える",
-      "clearTagFilters": "すべてのタグフィルターをクリアします"
-    },
-    "workflowTriggerIndicator": {
-      "disabledAfterFailures": "{{count}} 連続失敗後、トリガーが無効になりました。",
-      "disabledExpired": "有効期限が過ぎたため、トリガーは無効になりました。",
-      "disabledRunLimit": "実行制限に達したため、トリガーが無効になりました。",
-      "disabled": "トリガーが無効になりました。",
-      "lastRunFailed": "トリガーは作動しましたが、最後の実行は失敗しました: {{error}}",
-      "armed": "トリガー装備",
-      "armedCount_one": "{{count}} トリガーが作動します",
-      "armedCount_other": "{{count}} トリガーが作動します"
     }
   },
   "pass3_4": {
@@ -14786,26 +14717,8 @@
       }
     },
     "documents": {
-      "title": "ドキュメント",
-      "subtitle": "現在のプロジェクトでドキュメントを開きます。",
-      "search": "文書の検索",
-      "loading": "書類を読み込み中…",
-      "loadFailureTitle": "ドキュメントをロードできませんでした",
-      "loadFailureSummary": "プロジェクトドキュメントのロードに失敗しました",
-      "tryAgainLater": "後でもう一度試してください。",
-      "cloudLoadFailure": "クラウドのドキュメントを一覧表示できませんでした: {{error}}",
-      "cloudLoadFailureSummary": "Cloud documents failed to list in the desktop app",
       "cloudWindowStarting": "NodeTool はまだ起動中です。少し待ってからクラウドドキュメントをもう一度開いてください。",
       "cloudWindowSignedOut": "このドキュメントを開くには NodeTool Cloud にサインインしてください。",
-      "noMatching": "一致する文書がありません",
-      "noMatchingDescription": "ドキュメントのみを検索します。会話はチャットで、アップロードはライブラリで行われます。",
-      "noDocuments": "まだ書類がありません",
-      "emptyDescription": "このプロジェクトで作成されたワークフロー、テキスト ファイル、その他のドキュメントがここに表示されます。アップロードはライブラリにあります。",
-      "treeLabel": "プロジェクト文書",
-      "rename": "{{name}} の名前を変更します",
-      "duplicate": "{{name}} が重複しています",
-      "delete": "{{name}} を削除",
-      "renameAction": "名前の変更",
       "collapseGroup": "{{group}} を折りたたむ",
       "expandGroup": "{{group}} を展開します",
       "group": {
@@ -14831,15 +14744,10 @@
         "game": "ゲーム",
         "text": "テキストファイル"
       },
-      "duplicateFailure": "{{name}} を複製できませんでした: {{error}}",
-      "deleteFailure": "{{name}} を削除できませんでした: {{error}}",
-      "unknownError": "不明なエラー",
       "deleteConfirmTitle": "{{type}} を削除しますか?",
       "deleteEntityDescription": "「{{name}}」はリファレンスではなくなります。アセットは残ります。",
-      "deleteDescription": "「{{name}}」は完全に削除されます。",
       "deleteAction": "削除",
-      "cancel": "キャンセル",
-      "document": "文書"
+      "cancel": "キャンセル"
     },
     "logs": {
       "title": "ログ",
@@ -17958,27 +17866,6 @@
   },
   "i18n-next65": {
     "timeline": {
-      "listPanel": {
-        "untitled": "無題のビデオ",
-        "nameLabel": "タイムライン名",
-        "copyName": "{{name}} (コピー)",
-        "createError": "タイムラインを作成する",
-        "importError": "タイムラインをインポートする",
-        "duplicateError": "タイムラインを複製する",
-        "newTimeline": "新しいタイムライン",
-        "importTimeline": "タイムライン (.zip) をインポートします",
-        "importTimelineTooltip": "タイムラインをインポートします (.zip、またはメディアと一緒に圧縮された Premiere XML)",
-        "importTimelineArchive": "タイムライン アーカイブをインポートする",
-        "imported": "{{name}} をインポートしました",
-        "missingAssets_one": "1 個のアセットがアーカイブにありませんでした",
-        "missingAssets_other": "{{count}} アセットがアーカイブにありませんでした",
-        "missingClips_one": "メディアが zip に入っていなかったため、1 つのクリップが除外されました",
-        "missingClips_other": "{{count}} クリップは、メディアが zip に含まれていなかったため除外されました",
-        "notCarriedOver": "プレミアから引き継がれない: {{warnings}}",
-        "singular": "タイムライン",
-        "plural": "タイムライン",
-        "emptyDescription": "上の + ボタンで新しいビデオ タイムラインを作成します。"
-      },
       "player": {
         "loading": "ロードシーケンス",
         "notFoundTitle": "シーケンスが見つかりません",
@@ -19930,6 +19817,29 @@
     "signIn": "その後サインインしてモデルを更新してください。Copilot プランに含まれないモデルは表示されません。",
     "refreshModels": "モデルを更新"
   },
+  "dreamina": {
+    "install": "Dreamina CLI をインストール",
+    "installing": "Dreamina CLI をインストール中…",
+    "installed": "インストール済み",
+    "notInstalled": "未インストール",
+    "connected": "接続済み",
+    "checking": "インストールを確認中…",
+    "description": "公式 CLI 経由で Dreamina アカウントから画像・動画・Seed Audio を生成します。API キーは不要です。",
+    "installDescription": "検証済みの dreamina-canvas 実行ファイルを NodeTool のアプリデータにダウンロードします。",
+    "signInDescription": "ブラウザーで一度サインインして Dreamina アカウントを連携します。",
+    "signIn": "Dreamina にサインイン",
+    "startingSignIn": "サインインを開始中…",
+    "waitingForApproval": "承認を待機中…",
+    "approveInstructions": "開いた Dreamina ページでアクセスを承認してください。承認後に NodeTool が自動で接続します。",
+    "verificationCode": "確認コード",
+    "openSignIn": "Dreamina サインインを開く",
+    "cancel": "キャンセル",
+    "refresh": "更新",
+    "signOut": "サインアウト",
+    "balance": "利用可能 {{amount}}",
+    "statusUnavailable": "ステータスを利用できません",
+    "setupFailed": "Dreamina のセットアップに失敗しました"
+  },
   "batch2_29": {
     "storyboardPanel": {
       "hint": "ショットをビデオ トラックにドラッグするか、Enter キーを押して再生ヘッドに配置します。",
@@ -19983,7 +19893,6 @@
   "shareDocument": {
     "description": "このサーバーにサインインし、リンクの表示または編集を開いた人は、そのリンクにロールが割り当てられます。閲覧者はドキュメントを開くことができます。編集者は変更を保存することもできます。削除したり、アクセス権を持つユーザーを変更したりできるのはあなただけです。リンクを取り消すと、新しいユーザーが参加できなくなります。すでに参加している人は引き続き以下にリストされます。",
     "shareAction": "シェア…",
-    "shareNamed": "{{name}}をシェアする",
     "review": {
       "role": "レビューリンク",
       "copyLink": "レビューリンクをコピー",
@@ -20025,7 +19934,27 @@
       "sourceViewLink": "閲覧リンク",
       "sourceEditLink": "編集リンク",
       "sourceDisabled": "{{source}}（無効）"
-    }
+    },
+    "guest": {
+      "links": "ゲストリンク",
+      "description": "ゲストリンクを使うと、アカウントなしでドキュメントを開けます。参加者は名前を入力し、下の一覧に表示されます。新しいゲストを止めるには、リンクを取り消してください。",
+      "copyViewLink": "閲覧用ゲストリンクをコピー",
+      "copyEditLink": "編集用ゲストリンクをコピー",
+      "thisComputerOnly": "このリンクはこのコンピューターでのみ機能します。サーバーの NODETOOL_PUBLIC_URL に、他の人が使うアドレスを設定してください。",
+      "chip": "ゲスト",
+      "joinTitle": "{{name}} に参加",
+      "joinDescription": "名前を入力してください。このドキュメントの他の参加者に表示されます。",
+      "nameLabel": "あなたの名前",
+      "join": "参加",
+      "signedInAs": "{{name}}（ゲスト）",
+      "leave": "退出",
+      "unavailable": "このゲストリンクは無効か、取り消されています。送信者に新しいリンクを依頼してください。",
+      "removed": "このドキュメントへのアクセス権がなくなりました。リンクの送信者に連絡してください。",
+      "full": "このリンクのゲスト数が上限に達しました。送信者に新しいリンクを依頼してください。",
+      "failed": "参加できませんでした。接続を確認して、もう一度お試しください。",
+      "viewOnlyImage": "この画像は閲覧のみ可能です。ここでの変更は保存されません。"
+    },
+    "ownerOnly": "アクセス権を読み込めませんでした。このドキュメントを共有できるのは所有者だけです。"
   },
   "timelineAutomation": {
     "groups": {
@@ -21007,9 +20936,6 @@
     "saveFailed": "メールの設定を保存できませんでした。もう一度お試しください。"
   },
   "firstRun": {
-    "ariaLabel": "結果から始める",
-    "heading": "1分以内に何かを作る",
-    "subline": "どれも入力済みです。試してから、自分のアイデアに変えてください。",
     "firstTask": {
       "prompt": "初雪の中のキツネを題材にした30秒動画のアイデアを3つ、それぞれ1行で教えて。",
       "actionConnect": "モデルを接続して送信"
@@ -21019,17 +20945,12 @@
       "description": "最後のどんぐりを探すキツネ。デザイン画面で開き、ワンクリックで書き上げます。"
     },
     "storyboard": {
-      "title": "短編映画の絵コンテを作る",
-      "description": "灯台守と漂着したロボット。脚本画面で開き、ワンクリックで書き上げます。",
-      "brief": "嵐のあと、灯台守は浜に打ち上げられた小さなロボットを見つけ、灯りを絶やさない方法を教える。"
+      "description": "灯台守と漂着したロボット。脚本画面で開き、ワンクリックで書き上げます。"
     },
     "template": {
       "title": "テンプレートを実行する",
-      "description": "3つのトーンの広告コピー。商品はすでに入力済みです。実行を押してください。",
-      "descriptionConnect": "3つのトーンの広告コピー。商品はすでに入力済みです。モデルを接続すると実行できます。"
-    },
-    "opening": "開いています…",
-    "startFailed": "スターターを開けませんでした: {{error}}"
+      "description": "3つのトーンの広告コピー。商品はすでに入力済みです。実行を押してください。"
+    }
   },
   "localAgents": {
     "ariaLabel": "コーディングエージェント",

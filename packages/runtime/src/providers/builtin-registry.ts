@@ -111,7 +111,8 @@ registerBuiltinProvider(
 registerBuiltinProvider(
   PROVIDER_IDS.DREAMINA,
   () => import("./dreamina-provider.js").then((m) => m.DreaminaProvider),
-  {}
+  {},
+  { DREAMINA_CLI_PATH: "", DREAMINA_CREDIT_LIMIT: "" }
 );
 registerBuiltinProvider(
   PROVIDER_IDS.CHATGPT,

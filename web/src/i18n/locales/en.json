@@ -1259,7 +1259,6 @@
       "deleteStop": "Delete stop"
     }
   },
-  "batch2_19": {},
   "batch2_2": {
     "layout": {
       "changeError": "Unable to change the saved layout.",
@@ -1801,7 +1800,6 @@
       "billingAndSecurity": "API usage is billed directly by your provider. Keys are encrypted and managed in Settings."
     }
   },
-  "batch2_8": {},
   "batch2_9": {
     "versionHistory": {
       "title": "Versions",
@@ -5000,11 +4998,11 @@
       "menu": {
         "lanes": "Lanes",
         "newControllerLane": "New Controller Lane",
-        "otherCc": "Other CC...",
+        "otherCc": "Other CC…",
         "newNoteLane": "New Note Lane…",
         "deleteLane": "Delete Lane",
-        "scaleValues": "Scale Values...",
-        "setToValue": "Set to Value...",
+        "scaleValues": "Scale values…",
+        "setToValue": "Set to value…",
         "thinOut": "Thin Out",
         "laneInspector": "Lane Inspector"
       },
@@ -6563,7 +6561,6 @@
         "moreStarters_one": "{{count}} more",
         "moreStarters_other": "{{count}} more",
         "pickSkillOrDescribe": "Pick a skill to start from, or just describe what you want.",
-        "guidedFlowsRegion": "Start with a guided flow",
         "newProject": "New project",
         "newProjectHint": "Start this in a new project, named after your prompt",
         "newProjectError": "Could not create the project: {{error}}",
@@ -6631,10 +6628,6 @@
             "title": "Add an effect to a photo",
             "description": "Turn one picture into a short effect clip"
           }
-        },
-        "allTypes": {
-          "title": "More ways to start",
-          "description": "Ready-made examples, blank documents, 3D, games, scripts, read aloud, skills and studios"
         },
         "recentProjects": {
           "heading": "Recent projects",
@@ -6920,68 +6913,6 @@
     },
     "workflowFormModal": {
       "title": "Workflow settings"
-    }
-  },
-  "pass3_38": {
-    "workflowList": {
-      "duplicateError": "Could not duplicate workflow: {{error}}",
-      "renameError": "Failed to rename \"{{name}}\".",
-      "searchPlaceholder": "Search workflows",
-      "loading": "Loading workflows",
-      "loadErrorTitle": "Couldn't load workflows",
-      "loadErrorDescription": "Try again later.",
-      "retry": "Retry",
-      "emptyFavoritesTitle": "No favorite workflows",
-      "emptyFavoritesDescription": "Click the star icon on a workflow to add it to your favorites.",
-      "noMatchesTitle": "No matching workflows",
-      "adjustSearchAndTags": "Try adjusting your search term or tag filters.",
-      "adjustSearch": "Try a different search term.",
-      "adjustTags": "Try removing some tag filters.",
-      "noFilterMatches": "No workflows match the current filters.",
-      "emptyTitle": "No workflows yet",
-      "emptyDescription": "Create your first workflow with the + button above."
-    },
-    "workflowListItem": {
-      "selectWorkflow": "Select workflow {{name}}",
-      "openWorkflow": "Open workflow {{name}}",
-      "workflowName": "Workflow name",
-      "renameTooltip": "Double-click to rename",
-      "addFavorite": "Add to favorites",
-      "removeFavorite": "Remove from favorites"
-    },
-    "workflowListView": {
-      "today": "Today",
-      "yesterday": "Yesterday",
-      "workflowsLabel": "Workflows"
-    }
-  },
-  "pass3_39": {
-    "workflowToolbar": {
-      "filterByTags": "Filter by tags",
-      "deleteSelected_one": "Delete {{count}} selected workflow",
-      "deleteSelected_other": "Delete {{count}} selected workflows",
-      "showSelectionCheckboxes": "Show selection checkboxes",
-      "hideSelectionCheckboxes": "Hide selection checkboxes",
-      "showAllWorkflows": "Show all workflows",
-      "showFavoritesOnly": "Show favorites only",
-      "showGraphPreview": "Show graph preview",
-      "hideGraphPreview": "Hide graph preview",
-      "sortBy": "Sort by {{field}}",
-      "date": "date",
-      "name": "name",
-      "sortByDate": "Sort by date",
-      "sortByName": "Sort by name",
-      "clearTagFilters": "Clear all tag filters"
-    },
-    "workflowTriggerIndicator": {
-      "disabledAfterFailures": "Trigger disabled after {{count}} consecutive failures.",
-      "disabledExpired": "Trigger disabled because its expiry has passed.",
-      "disabledRunLimit": "Trigger disabled because it reached its run limit.",
-      "disabled": "Trigger disabled.",
-      "lastRunFailed": "Trigger armed, but the last run failed: {{error}}",
-      "armed": "Trigger armed",
-      "armedCount_one": "{{count}} triggers armed",
-      "armedCount_other": "{{count}} triggers armed"
     }
   },
   "pass3_4": {
@@ -14786,26 +14717,8 @@
       }
     },
     "documents": {
-      "title": "Documents",
-      "subtitle": "Open documents in the current project.",
-      "search": "Search documents",
-      "loading": "Loading documents…",
-      "loadFailureTitle": "Could not load documents",
-      "loadFailureSummary": "Project documents failed to load",
-      "tryAgainLater": "Try again later.",
-      "cloudLoadFailure": "Cloud documents could not be listed: {{error}}",
-      "cloudLoadFailureSummary": "Cloud documents failed to list in the desktop app",
       "cloudWindowStarting": "NodeTool is still starting. Open the cloud document again in a moment.",
       "cloudWindowSignedOut": "Sign in to NodeTool Cloud to open this document.",
-      "noMatching": "No matching documents",
-      "noMatchingDescription": "This searches documents only. Conversations are in Chats, and uploads are in the Library.",
-      "noDocuments": "No documents yet",
-      "emptyDescription": "Workflows, text files and other documents created in this project will appear here. Uploads are in the Library.",
-      "treeLabel": "Project documents",
-      "rename": "Rename {{name}}",
-      "duplicate": "Duplicate {{name}}",
-      "delete": "Delete {{name}}",
-      "renameAction": "Rename",
       "collapseGroup": "Collapse {{group}}",
       "expandGroup": "Expand {{group}}",
       "group": {
@@ -14831,15 +14744,10 @@
         "game": "Game",
         "text": "Text file"
       },
-      "duplicateFailure": "Could not duplicate {{name}}: {{error}}",
-      "deleteFailure": "Could not delete {{name}}: {{error}}",
-      "unknownError": "Unknown error",
       "deleteConfirmTitle": "Delete {{type}}?",
       "deleteEntityDescription": "\"{{name}}\" will stop being a reference. Its asset is kept.",
-      "deleteDescription": "\"{{name}}\" will be permanently deleted.",
       "deleteAction": "Delete",
-      "cancel": "Cancel",
-      "document": "document"
+      "cancel": "Cancel"
     },
     "logs": {
       "title": "Logs",
@@ -17958,27 +17866,6 @@
   },
   "i18n-next65": {
     "timeline": {
-      "listPanel": {
-        "untitled": "Untitled video",
-        "nameLabel": "Timeline name",
-        "copyName": "{{name}} (copy)",
-        "createError": "create the timeline",
-        "importError": "import the timeline",
-        "duplicateError": "duplicate the timeline",
-        "newTimeline": "New timeline",
-        "importTimeline": "Import timeline (.zip)",
-        "importTimelineTooltip": "Import timeline (.zip, or a Premiere XML zipped with its media)",
-        "importTimelineArchive": "Import timeline archive",
-        "imported": "Imported {{name}}",
-        "missingAssets_one": "1 asset was not in the archive",
-        "missingAssets_other": "{{count}} assets were not in the archive",
-        "missingClips_one": "1 clip was left out because its media was not in the zip",
-        "missingClips_other": "{{count}} clips were left out because their media was not in the zip",
-        "notCarriedOver": "Not carried over from Premiere: {{warnings}}",
-        "singular": "timeline",
-        "plural": "timelines",
-        "emptyDescription": "Create a new video timeline with the + button above."
-      },
       "player": {
         "loading": "Loading sequence",
         "notFoundTitle": "Sequence not found",
@@ -18587,9 +18474,9 @@
         "signature": "Signature",
         "chord": "Chord",
         "menu": "Chord actions",
-        "applyProgression": "Apply Progression...",
+        "applyProgression": "Apply progression…",
         "detect": "Detect Chords from Selection",
-        "transpose": "Transpose Chords...",
+        "transpose": "Transpose chords…",
         "clear": "Clear Chords",
         "empty": "No chords yet. Ask the assistant for a progression, or pick one.",
         "selectClip": "Select a MIDI or audio clip first.",
@@ -19930,6 +19817,29 @@
     "signIn": "Then sign in and refresh models. Models your Copilot plan does not include do not appear.",
     "refreshModels": "Refresh models"
   },
+  "dreamina": {
+    "install": "Install Dreamina CLI",
+    "installing": "Installing Dreamina CLI…",
+    "installed": "Installed",
+    "notInstalled": "Not installed",
+    "connected": "Connected",
+    "checking": "Checking installation…",
+    "description": "Generate images, video, and Seed Audio on your Dreamina account through the official CLI. No API key needed.",
+    "installDescription": "Downloads the verified dreamina-canvas executable into NodeTool’s application data.",
+    "signInDescription": "Sign in once in your browser to link your Dreamina account.",
+    "signIn": "Sign in to Dreamina",
+    "startingSignIn": "Starting sign-in…",
+    "waitingForApproval": "Waiting for approval…",
+    "approveInstructions": "Approve access in the Dreamina page that opened. NodeTool connects automatically once you approve.",
+    "verificationCode": "Verification code",
+    "openSignIn": "Open Dreamina sign-in",
+    "cancel": "Cancel",
+    "refresh": "Refresh",
+    "signOut": "Sign out",
+    "balance": "{{amount}} available",
+    "statusUnavailable": "Status unavailable",
+    "setupFailed": "Dreamina setup failed"
+  },
   "batch2_29": {
     "storyboardPanel": {
       "hint": "Drag a shot onto a video track, or press Enter to place it at the playhead.",
@@ -19983,7 +19893,6 @@
   "shareDocument": {
     "description": "Anyone signed in to this server who opens a view or edit link gets the role assigned to that link. Viewers can open the document. Editors can also save changes. Only you can delete it or change who has access. Revoking a link stops new people from joining. People who already joined remain listed below.",
     "shareAction": "Share…",
-    "shareNamed": "Share {{name}}",
     "review": {
       "role": "Review link",
       "copyLink": "Copy review link",
@@ -20025,7 +19934,27 @@
       "sourceViewLink": "view link",
       "sourceEditLink": "edit link",
       "sourceDisabled": "{{source}} (disabled)"
-    }
+    },
+    "guest": {
+      "links": "Guest links",
+      "description": "A guest link opens the document without an account. People enter a name to join, and appear in the list below. Revoke the link to stop new guests.",
+      "copyViewLink": "Copy guest view link",
+      "copyEditLink": "Copy guest edit link",
+      "thisComputerOnly": "This link works on this computer only. Set NODETOOL_PUBLIC_URL on the server to the address other people use.",
+      "chip": "Guest",
+      "joinTitle": "Join {{name}}",
+      "joinDescription": "Enter a name. Other people in this document see it.",
+      "nameLabel": "Your name",
+      "join": "Join",
+      "signedInAs": "{{name}} (guest)",
+      "leave": "Leave",
+      "unavailable": "This guest link is invalid or has been revoked. Ask the person who sent it for a new one.",
+      "removed": "You no longer have access to this document. Ask the person who sent you the link.",
+      "full": "This link has reached its guest limit. Ask the person who sent it for a new one.",
+      "failed": "Could not join. Check your connection and try again.",
+      "viewOnlyImage": "You can only view this image. Changes you make here are not saved."
+    },
+    "ownerOnly": "Could not load who has access. Only the owner of this document can share it."
   },
   "timelineAutomation": {
     "groups": {
@@ -21007,9 +20936,6 @@
     "saveFailed": "Your email preference was not saved. Try again."
   },
   "firstRun": {
-    "ariaLabel": "Start with a result",
-    "heading": "Make something in under a minute",
-    "subline": "Each one starts filled in. Try one, then change it to your own idea.",
     "firstTask": {
       "prompt": "Give me three ideas for a 30-second video about a fox in the first snow, one line each.",
       "actionConnect": "Connect a model and send"
@@ -21019,17 +20945,12 @@
       "description": "A fox looking for the last acorn. Opens on the design, one click to write it."
     },
     "storyboard": {
-      "title": "Storyboard a short film",
-      "description": "A lighthouse keeper and a stranded robot. Opens on the screenplay, one click to write it.",
-      "brief": "A lighthouse keeper finds a small robot washed up after a storm and teaches it to keep the light burning."
+      "description": "A lighthouse keeper and a stranded robot. Opens on the screenplay, one click to write it."
     },
     "template": {
       "title": "Run a template",
-      "description": "Ad copy in three tones, with the product already filled in. Press Run.",
-      "descriptionConnect": "Ad copy in three tones, with the product already filled in. Runs once a model is connected."
-    },
-    "opening": "Opening…",
-    "startFailed": "Could not open the starter: {{error}}"
+      "description": "Ad copy in three tones, with the product already filled in. Press Run."
+    }
   },
   "localAgents": {
     "ariaLabel": "Your coding agents",

@@ -28,8 +28,10 @@ export const TIMELINE_DOCK_ACTIONS: ReadonlySet<TimelineAction> = new Set<Timeli
  */
 export function useTimelineDockCommands(
   controller: TimelineDockController | null,
-  store: StoreApi<DockLayoutState>
+  store: StoreApi<DockLayoutState>,
+  options: { readonly hideAssistant?: boolean } = {}
 ): void {
+  const hideAssistant = options.hideAssistant === true;
   const active = useTimelineIsActive();
   const preset = useSettingsStore((state) => state.settings.timelineKeyboardPreset);
   const savedLayouts = useStore(store, (state) => state.customLayouts);
@@ -39,6 +41,9 @@ export function useTimelineDockCommands(
     const key = (action: TimelineAction): string | undefined => formatActionShortcut(preset, action) ?? undefined;
     const list: ContextCommand[] = [];
     for (const panel of timelinePanelRegistrations(false)) {
+      if (hideAssistant && panel.id === "assistant") {
+        continue;
+      }
       list.push({
         id: `dock.open.${panel.id}`,
         label: `Open ${panel.title}`,
@@ -55,6 +60,9 @@ export function useTimelineDockCommands(
         run: controller.resetWorkspace }
     );
     TIMELINE_WORKSPACES.forEach((name, index) => {
+      if (hideAssistant && name === "Assistant") {
+        return;
+      }
       list.push({
         id: `dock.workspace.${index}`, label: `Workspace: ${name}`, keywords: ["layout", "preset", "switch"],
         shortcut: key(TIMELINE_WORKSPACE_ACTIONS[index]), run: () => controller.switchWorkspace(index)
@@ -67,7 +75,7 @@ export function useTimelineDockCommands(
       });
     }
     return list;
-  }, [controller, preset, savedLayouts, store]);
+  }, [controller, hideAssistant, preset, savedLayouts, store]);
 
   useContextCommands("Workspace", commands, active);
 }

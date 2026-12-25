@@ -21,6 +21,15 @@ export {
   type MintedAppSessionToken
 } from "./providers/app-session-token-provider.js";
 export {
+  GuestSessionTokenProvider,
+  mintGuestSessionToken,
+  isGuestSessionToken,
+  GUEST_SESSION_TOKEN_PREFIX,
+  type GuestSessionTokenProviderOptions,
+  type GuestSessionSigningKey,
+  type MintedGuestSessionToken
+} from "./providers/guest-session-token-provider.js";
+export {
   OidcSessionTokenProvider,
   mintOidcSessionToken,
   isOidcSessionToken,

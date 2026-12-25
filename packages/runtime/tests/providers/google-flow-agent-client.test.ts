@@ -1337,6 +1337,29 @@ describe("FlowAgentClient end-to-end orchestration & drift guards", () => {
     expect(optInTab.state.defaultsDialogReads).toBe(1);
   });
 
+  it("keeps Never in a project that NodeTool created, also when a later setting fails", async () => {
+    const tab = createMockTab({ confirmNever: false });
+    const client = new FlowAgentClient({ tab, pollIntervalMs: 10 });
+    await client.runBatch({
+      mediaType: "image",
+      items: [{ prompt: "Shot one" }],
+      settings: { projectCreatedByNodeTool: true },
+      download: false
+    });
+    expect(tab.state).toMatchObject({ confirmNever: true, confirmNeverClicks: 1, confirmAlwaysClicks: 0, submitClicks: 1 });
+
+    const failingTab = createMockTab({ confirmNever: false });
+    await expect(
+      new FlowAgentClient({ tab: failingTab, pollIntervalMs: 10 }).configureSettings({
+        mediaType: "image",
+        confirmBeforeGenerating: "never",
+        projectCreatedByNodeTool: true,
+        modelLabel: "No Such Model"
+      })
+    ).rejects.toMatchObject({ code: "FLOW_MODEL_OPTION_MISSING" });
+    expect(failingTab.state).toMatchObject({ confirmNever: true, confirmAlwaysClicks: 0 });
+  });
+
   // F10: populated composer & active streaming composer not cleared
   it("refuses to clear a populated user draft or an active streaming composer (F10)", async () => {
     const draftTab = createMockTab({ probeOverrides: { composerText: "My unfinished draft prompt" } });

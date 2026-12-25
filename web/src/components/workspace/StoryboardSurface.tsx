@@ -50,6 +50,8 @@ interface StoryboardSurfaceProps {
   active: boolean;
   /** The workspace tab, whose document bar tops the surface. */
   tab: WorkspaceTab;
+  /** Leave out the assistant, for a host that runs no agent. */
+  hideAssistant?: boolean;
 }
 
 type MobilePane = "board" | "assistant";
@@ -76,7 +78,8 @@ const StoryboardSurface = ({
   refId,
   mode,
   active,
-  tab
+  tab,
+  hideAssistant = false
 }: StoryboardSurfaceProps) => {
   const { t } = useTranslation();
   const theme = useTheme();
@@ -174,7 +177,8 @@ const StoryboardSurface = ({
     () => setAssistantOpen((open) => !open),
     []
   );
-  const desktopAssistant = !isMobile && mode !== "view";
+  const assistantAvailable = mode !== "view" && !hideAssistant;
+  const desktopAssistant = !isMobile && assistantAvailable;
 
   const menuCommands = useMemo<ContextCommand[]>(() => {
     if (mode === "view" || loadState !== "ready" || setupStage !== "done") {
@@ -286,7 +290,7 @@ const StoryboardSurface = ({
     <FlexColumn fullHeight sx={{ minHeight: 0, position: "relative" }}>
       {barHost}
       {conflictBanner}
-      {mobileEdit && (
+      {mobileEdit && assistantAvailable && (
         <TabGroup
           tabs={mobileTabs}
           value={mobilePane}
@@ -315,7 +319,7 @@ const StoryboardSurface = ({
         >
           {board}
         </Box>
-        {mode !== "view" && (
+        {assistantAvailable && (
           // Hidden, not unmounted: the conversation survives a toggle.
           <Box
             data-testid="storyboard-assistant-dock"

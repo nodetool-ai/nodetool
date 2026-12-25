@@ -316,7 +316,7 @@ const WEB_LIBRARY_SUITES =
   "npm run test --workspace=web -- src/components/assets/ src/components/asset_viewer/ " +
   "src/components/collections/ src/components/workflows/ stores/__tests__/AssetStore " +
   "stores/__tests__/AssetGridStore stores/__tests__/CollectionStore.test stores/__tests__/RecentAssetsStore " +
-  "stores/__tests__/WorkflowAssetStore stores/__tests__/WorkflowListViewStore " +
+  "stores/__tests__/WorkflowAssetStore " +
   "stores/__tests__/FavoriteWorkflowsStore serverState/__tests__/useAsset";
 const WEB_MODELS_SUITES =
   "npm run test --workspace=web -- src/components/hugging_face/ src/components/model_menu/ " +
@@ -526,6 +526,19 @@ export const HARNESSES: HarnessEntry[] = [
     selfcheck: {
       command: "npm run test --workspace=packages/execution -- app-operation app-run-generation",
       cost: "cheap"
+    }
+  },
+  {
+    id: "guest-access-walk",
+    title: "Guest sign-in and route walk on the live server, in every auth mode",
+    command: "npm run test --workspace=packages/websocket -- guest-",
+    kind: "execution",
+    capabilities: [],
+    docs: "docs/harnesses.md § Guest access walk",
+    selfcheck: {
+      command: "npm run test --workspace=packages/websocket -- guest-",
+      cost: "cheap",
+      suiteOnly: true
     }
   },
   {
@@ -2945,7 +2958,6 @@ export const SURFACES: SurfaceEntry[] = [
       "web/src/stores/CollectionStore.ts",
       "web/src/stores/RecentAssetsStore.ts",
       "web/src/stores/WorkflowAssetStore.ts",
-      "web/src/stores/WorkflowListViewStore.ts",
       "web/src/stores/FavoriteWorkflowsStore.ts",
       "web/src/serverState/useAsset.ts",
       "web/src/serverState/useAssetById.ts",
@@ -3239,6 +3251,18 @@ export const SURFACES: SurfaceEntry[] = [
       "Dockerfile",
       "docker-compose.yml",
       "scripts/docker-smoke.mjs"
+    ]
+  },
+  {
+    id: "guest-access",
+    title: "Guest sign-in to shared documents",
+    harnesses: ["guest-access-walk"],
+    paths: [
+      "packages/auth/src/providers/guest-session-token-provider.ts",
+      "packages/websocket/src/lib/guest-access.ts",
+      "packages/websocket/src/lib/guest-links.ts",
+      "packages/websocket/src/lib/guest-session-service.ts",
+      "packages/websocket/src/routes/guest-access.ts"
     ]
   },
   {

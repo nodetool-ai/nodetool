@@ -1275,7 +1275,6 @@
       "deleteStop": "Usuń przystanek"
     }
   },
-  "batch2_19": {},
   "batch2_2": {
     "layout": {
       "changeError": "Nie można zmienić zapisanego układu.",
@@ -1829,7 +1828,6 @@
       "billingAndSecurity": "Zużycie API rozlicza bezpośrednio Twój dostawca. Klucze są szyfrowane i zarządzane w Ustawieniach."
     }
   },
-  "batch2_8": {},
   "batch2_9": {
     "versionHistory": {
       "title": "Wersje",
@@ -6721,7 +6719,6 @@
         "moreStarters_one": "{{count}} więcej",
         "moreStarters_other": "{{count}} więcej",
         "pickSkillOrDescribe": "Wybierz umiejętność, od której chcesz zacząć, lub po prostu opisz, czego chcesz.",
-        "guidedFlowsRegion": "Zacznij od przepływu z przewodnikiem",
         "newProject": "Nowy projekt",
         "newProjectHint": "Rozpocznij to w nowym projekcie o nazwie odpowiadającej Twojemu monitowi",
         "newProjectError": "Nie można utworzyć projektu: {{error}}",
@@ -6789,10 +6786,6 @@
             "title": "Dodaj efekt do zdjęcia",
             "description": "Zamień jedno zdjęcie w krótki klip z efektem"
           }
-        },
-        "allTypes": {
-          "title": "Więcej sposobów na start",
-          "description": "Gotowe przykłady, puste dokumenty, 3D, gry, scenariusze, czytanie na głos, umiejętności i studia"
         },
         "recentProjects": {
           "heading": "Najnowsze projekty",
@@ -7110,72 +7103,6 @@
     },
     "workflowFormModal": {
       "title": "Ustawienia przepływu pracy"
-    }
-  },
-  "pass3_38": {
-    "workflowList": {
-      "duplicateError": "Nie można zduplikować przepływu pracy: {{error}}",
-      "renameError": "Nie udało się zmienić nazwy „{{name}}”.",
-      "searchPlaceholder": "Przeszukaj przepływy pracy",
-      "loading": "Ładowanie przepływów pracy",
-      "loadErrorTitle": "Nie udało się wczytać przepływów pracy",
-      "loadErrorDescription": "Spróbuj ponownie później.",
-      "retry": "Spróbuj ponownie",
-      "emptyFavoritesTitle": "Brak ulubionych przepływów pracy",
-      "emptyFavoritesDescription": "Kliknij ikonę gwiazdki na przepływie pracy, aby dodać go do ulubionych.",
-      "noMatchesTitle": "Brak pasujących przepływów pracy",
-      "adjustSearchAndTags": "Spróbuj dostosować filtry wyszukiwanego hasła lub tagów.",
-      "adjustSearch": "Wypróbuj inne wyszukiwane hasło.",
-      "adjustTags": "Spróbuj usunąć niektóre filtry tagów.",
-      "noFilterMatches": "Żaden przepływ pracy nie pasuje do bieżących filtrów.",
-      "emptyTitle": "Nie ma jeszcze żadnych przepływów pracy",
-      "emptyDescription": "Utwórz swój pierwszy przepływ pracy za pomocą przycisku + powyżej."
-    },
-    "workflowListItem": {
-      "selectWorkflow": "Wybierz przepływ pracy {{name}}",
-      "openWorkflow": "Otwórz przepływ pracy {{name}}",
-      "workflowName": "Nazwa przepływu pracy",
-      "renameTooltip": "Kliknij dwukrotnie, aby zmienić nazwę",
-      "addFavorite": "Dodaj do ulubionych",
-      "removeFavorite": "Usuń z ulubionych"
-    },
-    "workflowListView": {
-      "today": "Dzisiaj",
-      "yesterday": "Wczoraj",
-      "workflowsLabel": "Przepływy pracy"
-    }
-  },
-  "pass3_39": {
-    "workflowToolbar": {
-      "filterByTags": "Filtruj według tagów",
-      "deleteSelected_one": "Usuń wybrany przepływ pracy {{count}}",
-      "deleteSelected_other": "Usuń {{count}} wybranych przepływów pracy",
-      "showSelectionCheckboxes": "Pokaż pola wyboru",
-      "hideSelectionCheckboxes": "Ukryj pola wyboru",
-      "showAllWorkflows": "Pokaż wszystkie przepływy pracy",
-      "showFavoritesOnly": "Pokaż tylko ulubione",
-      "showGraphPreview": "Pokaż podgląd wykresu",
-      "hideGraphPreview": "Ukryj podgląd wykresu",
-      "sortBy": "Sortuj według {{field}}",
-      "date": "data",
-      "name": "imię",
-      "sortByDate": "Sortuj według daty",
-      "sortByName": "Sortuj według nazwy",
-      "clearTagFilters": "Wyczyść wszystkie filtry tagów",
-      "deleteSelected_few": "Usuń {{count}} wybrane przepływy pracy",
-      "deleteSelected_many": "Usuń {{count}} wybranych przepływów pracy"
-    },
-    "workflowTriggerIndicator": {
-      "disabledAfterFailures": "Wyzwalacz wyłączony po {{count}} kolejnych niepowodzeniach.",
-      "disabledExpired": "Wyzwalacz wyłączony, ponieważ minął jego termin ważności.",
-      "disabledRunLimit": "Wyzwalacz wyłączony, ponieważ osiągnął limit działania.",
-      "disabled": "Wyzwalacz wyłączony.",
-      "lastRunFailed": "Spust uzbrojony, ale ostatnie uruchomienie nie powiodło się: {{error}}",
-      "armed": "Spust uzbrojony",
-      "armedCount_one": "wyzwalacze {{count}} uzbrojone",
-      "armedCount_other": "{{count}} wyzwala uzbrojony",
-      "armedCount_few": "{{count}} wyzwalacze uzbrojone",
-      "armedCount_many": "{{count}} wyzwalaczy uzbrojonych"
     }
   },
   "pass3_4": {
@@ -15290,26 +15217,8 @@
       }
     },
     "documents": {
-      "title": "Dokumenty",
-      "subtitle": "Otwórz dokumenty w bieżącym projekcie.",
-      "search": "Szukaj dokumentów",
-      "loading": "Ładuję dokumenty…",
-      "loadFailureTitle": "Nie można załadować dokumentów",
-      "loadFailureSummary": "Nie udało się wczytać dokumentów projektu",
-      "tryAgainLater": "Spróbuj ponownie później.",
-      "cloudLoadFailure": "Nie udało się wyświetlić dokumentów w chmurze: {{error}}",
-      "cloudLoadFailureSummary": "Cloud documents failed to list in the desktop app",
       "cloudWindowStarting": "NodeTool wciąż się uruchamia. Otwórz dokument w chmurze ponownie za chwilę.",
       "cloudWindowSignedOut": "Zaloguj się do NodeTool Cloud, aby otworzyć ten dokument.",
-      "noMatching": "Brak pasujących dokumentów",
-      "noMatchingDescription": "Wyszukuje tylko dokumenty. Rozmowy znajdują się w Czatach, a przesłane pliki znajdują się w Bibliotece.",
-      "noDocuments": "Nie ma jeszcze dokumentów",
-      "emptyDescription": "Tutaj pojawią się przepływy pracy, pliki tekstowe i inne dokumenty utworzone w tym projekcie. Przesłane pliki znajdują się w Bibliotece.",
-      "treeLabel": "Dokumenty projektowe",
-      "rename": "Zmień nazwę {{name}}",
-      "duplicate": "Duplikat {{name}}",
-      "delete": "Usuń {{name}}",
-      "renameAction": "Zmień nazwę",
       "collapseGroup": "Zwiń {{group}}",
       "expandGroup": "Rozwiń {{group}}",
       "group": {
@@ -15335,15 +15244,10 @@
         "game": "Gra",
         "text": "Plik tekstowy"
       },
-      "duplicateFailure": "Nie można zduplikować {{name}}: {{error}}",
-      "deleteFailure": "Nie można usunąć {{name}}: {{error}}",
-      "unknownError": "Nieznany błąd",
       "deleteConfirmTitle": "Usunąć {{type}}?",
       "deleteEntityDescription": "„{{name}}” przestanie być referencją. Zasób zostanie zachowany.",
-      "deleteDescription": "„{{name}}” zostanie trwale usunięty.",
       "deleteAction": "Usuń",
-      "cancel": "Anuluj",
-      "document": "dokument"
+      "cancel": "Anuluj"
     },
     "logs": {
       "title": "Dzienniki",
@@ -18566,31 +18470,6 @@
   },
   "i18n-next65": {
     "timeline": {
-      "listPanel": {
-        "untitled": "Film bez tytułu",
-        "nameLabel": "Nazwa osi czasu",
-        "copyName": "{{name}} (kopia)",
-        "createError": "utwórz oś czasu",
-        "importError": "zaimportuj oś czasu",
-        "duplicateError": "zduplikuj oś czasu",
-        "newTimeline": "Nowa oś czasu",
-        "importTimeline": "Importuj oś czasu (.zip)",
-        "importTimelineTooltip": "Importuj oś czasu (.zip lub plik XML Premiere spakowany z multimediami)",
-        "importTimelineArchive": "Importuj archiwum osi czasu",
-        "imported": "Zaimportowano {{name}}",
-        "missingAssets_one": "1 zasobu nie było w archiwum",
-        "missingAssets_other": "W archiwum nie było {{count}} zasobów",
-        "missingClips_one": "1 klip został pominięty, ponieważ jego multimedia nie znajdowały się w zipie",
-        "missingClips_other": "{{count}} klipów zostało pominiętych, ponieważ ich multimedia nie znajdowały się w zipie",
-        "notCarriedOver": "Nie przeniesione z premiery: {{warnings}}",
-        "singular": "oś czasu",
-        "plural": "ramy czasowe",
-        "emptyDescription": "Utwórz nową oś czasu wideo za pomocą przycisku + powyżej.",
-        "missingAssets_few": "W archiwum nie było {{count}} zasobów",
-        "missingAssets_many": "W archiwum nie było {{count}} zasobów",
-        "missingClips_few": "{{count}} klipy zostały pominięte, ponieważ ich multimedia nie znajdowały się w zipie",
-        "missingClips_many": "{{count}} klipów zostało pominiętych, ponieważ ich multimedia nie znajdowały się w zipie"
-      },
       "player": {
         "loading": "Kolejność ładowania",
         "notFoundTitle": "Nie znaleziono sekwencji",
@@ -20570,6 +20449,29 @@
     "signIn": "Następnie zaloguj się i odśwież modele. Modele, których nie obejmuje Twój plan Copilot, się nie pojawią.",
     "refreshModels": "Odśwież modele"
   },
+  "dreamina": {
+    "install": "Zainstaluj Dreamina CLI",
+    "installing": "Instalowanie Dreamina CLI…",
+    "installed": "Zainstalowano",
+    "notInstalled": "Nie zainstalowano",
+    "connected": "Połączono",
+    "checking": "Sprawdzanie instalacji…",
+    "description": "Generuj obrazy, wideo i Seed Audio na swoim koncie Dreamina przez oficjalne CLI. Klucz API nie jest wymagany.",
+    "installDescription": "Pobiera zweryfikowany plik wykonywalny dreamina-canvas do danych aplikacji NodeTool.",
+    "signInDescription": "Zaloguj się raz w przeglądarce, aby połączyć konto Dreamina.",
+    "signIn": "Zaloguj się do Dreamina",
+    "startingSignIn": "Rozpoczynanie logowania…",
+    "waitingForApproval": "Oczekiwanie na zatwierdzenie…",
+    "approveInstructions": "Zatwierdź dostęp na otwartej stronie Dreamina. NodeTool połączy się automatycznie po zatwierdzeniu.",
+    "verificationCode": "Kod weryfikacyjny",
+    "openSignIn": "Otwórz logowanie Dreamina",
+    "cancel": "Anuluj",
+    "refresh": "Odśwież",
+    "signOut": "Wyloguj się",
+    "balance": "{{amount}} dostępnych",
+    "statusUnavailable": "Status niedostępny",
+    "setupFailed": "Konfiguracja Dreamina nie powiodła się"
+  },
   "batch2_29": {
     "storyboardPanel": {
       "hint": "Przeciągnij ujęcie na ścieżkę wideo lub naciśnij klawisz Enter, aby umieścić je na głowicy odtwarzania.",
@@ -20623,7 +20525,6 @@
   "shareDocument": {
     "description": "Każda osoba zalogowana na tym serwerze, która otworzy łącze przeglądania lub edytowania, otrzymuje rolę przypisaną do tego łącza. Przeglądający mogą otworzyć dokument. Redaktorzy mogą także zapisywać zmiany. Tylko Ty możesz go usunąć lub zmienić osobę mającą do niego dostęp. Unieważnienie łącza uniemożliwia dołączenie nowych osób. Osoby, które już dołączyły, pozostają wymienione poniżej.",
     "shareAction": "Udostępnij…",
-    "shareNamed": "Udostępnij {{name}}",
     "review": {
       "role": "Link do recenzji",
       "copyLink": "Kopiuj link do recenzji",
@@ -20665,7 +20566,27 @@
       "sourceViewLink": "link do podglądu",
       "sourceEditLink": "link do edycji",
       "sourceDisabled": "{{source}} (wyłączony)"
-    }
+    },
+    "guest": {
+      "links": "Linki dla gości",
+      "description": "Link dla gości otwiera dokument bez konta. Goście podają imię, aby dołączyć, i pojawiają się na liście poniżej. Unieważnij link, aby nie wpuszczać nowych gości.",
+      "copyViewLink": "Kopiuj link gościa do podglądu",
+      "copyEditLink": "Kopiuj link gościa do edycji",
+      "thisComputerOnly": "Ten link działa tylko na tym komputerze. Ustaw NODETOOL_PUBLIC_URL na serwerze na adres, którego używają inni.",
+      "chip": "Gość",
+      "joinTitle": "Dołącz do {{name}}",
+      "joinDescription": "Podaj imię. Zobaczą je inne osoby w tym dokumencie.",
+      "nameLabel": "Twoje imię",
+      "join": "Dołącz",
+      "signedInAs": "{{name}} (gość)",
+      "leave": "Opuść",
+      "unavailable": "Ten link dla gości jest nieprawidłowy lub został unieważniony. Poproś nadawcę o nowy.",
+      "removed": "Nie masz już dostępu do tego dokumentu. Skontaktuj się z osobą, która wysłała link.",
+      "full": "Ten link osiągnął limit gości. Poproś nadawcę o nowy.",
+      "failed": "Nie udało się dołączyć. Sprawdź połączenie i spróbuj ponownie.",
+      "viewOnlyImage": "Możesz tylko oglądać ten obraz. Wprowadzone zmiany nie są zapisywane."
+    },
+    "ownerOnly": "Nie udało się wczytać listy osób z dostępem. Tylko właściciel może udostępnić ten dokument."
   },
   "timelineAutomation": {
     "groups": {
@@ -21649,9 +21570,6 @@
     "saveFailed": "Nie zapisano ustawienia e-maili. Spróbuj ponownie."
   },
   "firstRun": {
-    "ariaLabel": "Zacznij od wyniku",
-    "heading": "Stwórz coś w niecałą minutę",
-    "subline": "Wszystko jest już wypełnione. Wypróbuj jeden, a potem zmień go na własny pomysł.",
     "firstTask": {
       "prompt": "Podaj trzy pomysły na 30-sekundowy film o lisie w pierwszym śniegu, każdy w jednej linijce.",
       "actionConnect": "Połącz model i wyślij"
@@ -21661,17 +21579,12 @@
       "description": "Lis szuka ostatniego żołędzia. Otwiera się na projekcie, jedno kliknięcie go pisze."
     },
     "storyboard": {
-      "title": "Zrób storyboard krótkiego filmu",
-      "description": "Latarnik i wyrzucony na brzeg robot. Otwiera się na scenariuszu, jedno kliknięcie go pisze.",
-      "brief": "Po sztormie latarnik znajduje małego robota wyrzuconego na brzeg i uczy go, jak podtrzymywać światło."
+      "description": "Latarnik i wyrzucony na brzeg robot. Otwiera się na scenariuszu, jedno kliknięcie go pisze."
     },
     "template": {
       "title": "Uruchom szablon",
-      "description": "Tekst reklamowy w trzech tonach, z produktem już wpisanym. Naciśnij Uruchom.",
-      "descriptionConnect": "Tekst reklamowy w trzech tonach, z produktem już wpisanym. Działa po połączeniu modelu."
-    },
-    "opening": "Otwieranie…",
-    "startFailed": "Nie udało się otworzyć startera: {{error}}"
+      "description": "Tekst reklamowy w trzech tonach, z produktem już wpisanym. Naciśnij Uruchom."
+    }
   },
   "localAgents": {
     "ariaLabel": "Twoi agenci kodujący",

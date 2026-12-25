@@ -2,16 +2,21 @@ import { TRPCError } from "@trpc/server";
 import * as sync from "@nodetool-ai/protocol/api-schemas/sync.js";
 import { ApiErrorCode } from "../error-codes.js";
 import { isInteractiveAuthKind } from "../auth-kind.js";
+import { isGuestProcedureAllowed } from "../lib/guest-access.js";
 import { publicProcedure } from "./index.js";
 import { throwApiError } from "./error-formatter.js";
 
 export const protectedProcedure = publicProcedure.use(
-  ({ ctx, type, next }) => {
+  ({ ctx, type, path, next }) => {
     if (!ctx.userId) {
       throw new TRPCError({
         code: "UNAUTHORIZED",
         message: "Authentication required"
       });
+    }
+    // Checked per procedure, because one HTTP request can batch several.
+    if (ctx.authKind === "guest" && !isGuestProcedureAllowed(path)) {
+      throwApiError(ApiErrorCode.FORBIDDEN, "A guest cannot do this.");
     }
     // A client below the minimum protocol may still list and read. Its
     // writes would follow rules it does not know. A native app always names

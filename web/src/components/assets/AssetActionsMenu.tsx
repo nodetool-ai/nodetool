@@ -21,6 +21,7 @@ import useAssets from "../../serverState/useAssets";
 import type { Asset } from "../../stores/ApiTypes";
 import { ASSET_GROUP_KEYS } from "./assetGridUtils";
 import {
+  ToolbarDivider,
   ToolbarIconButton,
   UploadButton,
   ContextMenu,
@@ -28,7 +29,6 @@ import {
   FlexRow,
   Box,
   Chip,
-  Divider,
   EditorButton,
   TruncatedText,
   CONTROL,
@@ -225,11 +225,7 @@ const AssetActionsMenu: React.FC<AssetActionsMenuProps> = ({
       gap={SPACING.micro}
       sx={{ ml: "auto", pl: SPACING.micro }}
     >
-      <Divider
-        orientation="vertical"
-        flexItem
-        sx={{ my: SPACING.micro, mr: SPACING.micro }}
-      />
+      <ToolbarDivider />
       {showCollapseAll && typeFilter === "all" && visibleGroups.length > 1 && (
         <ToolbarIconButton
           icon={anyExpanded ? <UnfoldLessIcon /> : <UnfoldMoreIcon />}

@@ -10,7 +10,7 @@ import WarningRoundedIcon from "@mui/icons-material/WarningRounded";
 import { getGameConsoleStore } from "../../../../stores/game/GameConsoleStore";
 import DockPanelHeader from "../../../dock/DockPanelHeader";
 import {
-  Box, BORDER_RADIUS, Caption, CONTROL, Divider, EditorButton, FieldDensityContext, FlexColumn, FlexRow, FONT_SIZE_SANS, ScrollArea,
+  Box, BORDER_RADIUS, Caption, CONTROL, ToolbarDivider, EditorButton, FieldDensityContext, FlexColumn, FlexRow, FONT_SIZE_SANS, ScrollArea,
   SearchInput, SPACING, TextLink, Tooltip, ToolbarIconButton, TYPOGRAPHY
 } from "../../../ui_primitives";
 import { gameConsolePrompt } from "../../gameAssistantPrompt";
@@ -86,7 +86,7 @@ export default function GameConsolePanel({ gameId, document, liveEntries = NO_EN
         <SearchInput value={query} onChange={setQuery} placeholder={t("screen_game.console.filterPlaceholder")} ariaLabel={t("screen_game.console.filterLabel")} size="small"
           sx={{ flex: 1, minWidth: 0 }} />
       </FieldDensityContext.Provider>
-      <Divider orientation="vertical" flexItem sx={{ mx: SPACING.xs, my: SPACING.xs }} />
+      <ToolbarDivider />
       {GAME_CONSOLE_LEVELS.map((level) => {
         const on = levels.has(level);
         const label = t(`screen_game.console.levels.${level}`);
@@ -101,7 +101,7 @@ export default function GameConsolePanel({ gameId, document, liveEntries = NO_EN
             }}>{counts[level]}</EditorButton>
         </Tooltip>;
       })}
-      <Divider orientation="vertical" flexItem sx={{ mx: SPACING.xs, my: SPACING.xs }} />
+      <ToolbarDivider />
       <EditorButton disabled={stored.length === 0} onClick={() => store.getState().clear()}
         sx={{ height: CONTROL.height.sm, color: "text.secondary" }}>{t("screen_game.console.clear")}</EditorButton>
     </DockPanelHeader>

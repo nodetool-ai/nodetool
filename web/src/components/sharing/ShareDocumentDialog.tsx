@@ -10,9 +10,12 @@
  * invitation. Workflows also offer a public link,
  * which shows the workflow to anyone, without an account, and lets them copy
  * it into their own workflows. Storyboards offer a review link, which plays
- * the board to anyone, without an account, read-only.
+ * the board to anyone, without an account, read-only. Storyboards, scripts,
+ * timelines and sketches offer guest links, which let people without an
+ * account join with a name. A guest is listed with the others, marked as one
+ * because a guest chooses the name.
  */
-import { memo } from "react";
+import { memo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AlertBanner,
@@ -40,7 +43,10 @@ import {
 } from "../../serverState/useWorkflowSharing";
 import {
   documentShareUrlForToken,
+  guestLinkUrl,
+  hasGuestLink,
   hasReviewLink,
+  isLoopbackUrl,
   useDocumentSharing,
   type SharedDocumentType
 } from "../../serverState/useDocumentSharing";
@@ -77,6 +83,7 @@ const ShareDocumentDialog = ({
   const { t } = useTranslation();
   const isWorkflow = target.type === "workflow";
   const canReviewLink = hasReviewLink(target.type);
+  const guestType = hasGuestLink(target.type) ? target.type : null;
   const roleLabels: Record<ShareRole, string> = {
     viewer: t("pass3_37.shareWorkflow.roleViewer"),
     editor: t("pass3_37.shareWorkflow.roleEditor"),
@@ -111,6 +118,12 @@ const ShareDocumentDialog = ({
   const createLinkPending = isWorkflow
     ? workflowSharing.createLink.isPending
     : documentSharing.createLink.isPending;
+  // The guest link made last, kept on screen: unlike the links below it, its
+  // address depends on the server's public address.
+  const [guestLink, setGuestLink] = useState<{
+    shareId: string;
+    url: string;
+  } | null>(null);
   const addNotification = useNotificationStore(
     (state) => state.addNotification
   );
@@ -118,6 +131,12 @@ const ShareDocumentDialog = ({
   const activeShares = (query.data?.shares ?? []).filter(
     (share) => share.disabled_at == null && share.revoked_at == null
   );
+  const guestLinkEnded = (query.data?.shares ?? []).some(
+    (share) =>
+      share.id === guestLink?.shareId &&
+      (share.disabled_at != null || share.revoked_at != null)
+  );
+  const guestUrl = guestLinkEnded ? null : (guestLink?.url ?? null);
   // Links disabled for new people that still owe the owner a notice.
   const noticeShares = (query.data?.shares ?? []).filter(
     (share) => share.owner_notice === "history_off"
@@ -129,6 +148,7 @@ const ShareDocumentDialog = ({
       user_id: collaborator.user_id,
       display_name: collaborator.display_name,
       email: collaborator.email,
+      is_guest: false,
       access: null
     }));
   const roleOf = (userId: string): CollaboratorRole =>
@@ -219,10 +239,33 @@ const ShareDocumentDialog = ({
     }
   };
 
-  const handleCreateLink = async (role: ShareRole) => {
-    let share;
+  const handleCreateLink = (role: ShareRole) =>
+    createAndCopy(role, async () => {
+      const share = await mintLink(role);
+      return urlFor(share.token, share.role);
+    });
+
+  const handleCreateGuestLink = (
+    type: NonNullable<typeof guestType>,
+    role: CollaboratorRole
+  ) =>
+    createAndCopy(role, async () => {
+      const created = await documentSharing.createGuestLink.mutateAsync({
+        type,
+        role
+      });
+      const url = guestLinkUrl(created);
+      setGuestLink({ shareId: created.share.id, url });
+      return url;
+    });
+
+  const createAndCopy = async (
+    role: ShareRole,
+    create: () => Promise<string>
+  ) => {
+    let url: string;
     try {
-      share = await mintLink(role);
+      url = await create();
     } catch {
       addNotification({
         type: "error",
@@ -234,7 +277,7 @@ const ShareDocumentDialog = ({
     // Clipboard access can be denied (permissions, insecure context); the
     // link exists either way and stays copyable from the list below.
     try {
-      await navigator.clipboard.writeText(urlFor(share.token, share.role));
+      await navigator.clipboard.writeText(url);
       addNotification({
         type: "success",
         content: t("pass3_37.shareWorkflow.linkCopied", {
@@ -305,6 +348,48 @@ const ShareDocumentDialog = ({
           <Caption>{t("shareDocument.review.description")}</Caption>
         )}
 
+        {guestType && (
+          <FlexColumn gap={SPACING.xs}>
+            <SectionHeader size="small" title={t("shareDocument.guest.links")} />
+            <Caption>{t("shareDocument.guest.description")}</Caption>
+            <FlexRow gap={SPACING.sm} wrap>
+              <EditorButton
+                variant="outlined"
+                disabled={documentSharing.createGuestLink.isPending}
+                onClick={() => void handleCreateGuestLink(guestType, "viewer")}
+              >
+                {t("shareDocument.guest.copyViewLink")}
+              </EditorButton>
+              <EditorButton
+                variant="outlined"
+                disabled={documentSharing.createGuestLink.isPending}
+                onClick={() => void handleCreateGuestLink(guestType, "editor")}
+              >
+                {t("shareDocument.guest.copyEditLink")}
+              </EditorButton>
+            </FlexRow>
+            {guestUrl && (
+              <FlexRow gap={SPACING.sm} align="center">
+                <TruncatedText>{guestUrl}</TruncatedText>
+                <CopyButton
+                  value={guestUrl}
+                  tooltip={t("pass3_37.shareWorkflow.copyShareLink")}
+                />
+              </FlexRow>
+            )}
+            {guestUrl && isLoopbackUrl(guestUrl) && (
+              <AlertBanner severity="warning" compact>
+                {t("shareDocument.guest.thisComputerOnly")}
+              </AlertBanner>
+            )}
+          </FlexColumn>
+        )}
+
+        {query.isError && (
+          <AlertBanner severity="info" compact>
+            {t("shareDocument.ownerOnly")}
+          </AlertBanner>
+        )}
         {query.isLoading && (
           <LoadingSpinner text={t("pass3_37.shareWorkflow.loading")} />
         )}
@@ -393,7 +478,7 @@ const ShareDocumentDialog = ({
         {canSearchPeople() && (
           <InvitePeople inviting={invite.isPending} onInvite={handleInvite} />
         )}
-        {people.length === 0 && !query.isLoading && (
+        {people.length === 0 && !query.isLoading && !query.isError && (
           <EmptyState
             variant="empty"
             title={t("pass3_37.shareWorkflow.noCollaborators")}
@@ -420,7 +505,15 @@ const ShareDocumentDialog = ({
             <FlexColumn key={person.user_id} gap={SPACING.xs}>
               <FlexRow gap={SPACING.sm} align="center" justify="space-between">
                 <FlexColumn gap={SPACING.none} sx={{ minWidth: 0 }}>
-                  <TruncatedText>{personLabel(person)}</TruncatedText>
+                  <FlexRow gap={SPACING.xs} align="center">
+                    <TruncatedText>{personLabel(person)}</TruncatedText>
+                    {person.is_guest && (
+                      <Chip
+                        size="small"
+                        label={t("shareDocument.guest.chip")}
+                      />
+                    )}
+                  </FlexRow>
                   {person.display_name && person.email ? (
                     <Caption>{person.email}</Caption>
                   ) : null}

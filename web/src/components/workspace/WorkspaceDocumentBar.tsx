@@ -12,6 +12,9 @@ import {
 } from "../../stores/WorkspaceTabsStore";
 import { useCloudSyncStatusStore, cloudSyncStatusKey } from "../../stores/CloudSyncStatusStore";
 import { CloudSyncStatusLabel } from "../cloud/CloudSyncStatusLabel";
+import { isGuestPage } from "../../lib/guestSession";
+import { isSharedDocumentType } from "../../serverState/useDocumentSharing";
+import DocumentShareButton from "../sharing/DocumentShareButton";
 import { DocumentBar, ModeSwitch } from "../ui_primitives";
 import type { DocumentBarProps } from "../ui_primitives";
 
@@ -86,14 +89,16 @@ export interface WorkspaceDocumentBarProps
   tab: WorkspaceTab;
   /**
    * The Mode slot. Omit for the View/Edit switch on the types that have
-   * both modes; pass `null` to leave the slot empty.
+   * both modes; pass `null` to leave the slot empty. A guest page has no tab
+   * to switch: the guest's role sets the mode.
    */
   mode?: React.ReactNode | null;
 }
 
 /**
  * The document bar of one workspace tab: the View/Edit switch where the type
- * has both modes, and the slots the surface fills. The bar leaves the title
+ * has both modes, the slots the surface fills, and Share in front of the
+ * surface's actions where the type can be shared. The bar leaves the title
  * out: on desktop the tab shows and renames it, and on phones the document
  * selector above the bar does.
  */
@@ -109,7 +114,7 @@ const WorkspaceDocumentBar = ({
   );
   const modeSlot =
     mode === undefined ? (
-      SUPPORTS_BOTH_MODES[tab.type] ? (
+      SUPPORTS_BOTH_MODES[tab.type] && !isGuestPage() ? (
         <ViewEditSwitch tab={tab} />
       ) : null
     ) : (
@@ -122,6 +127,18 @@ const WorkspaceDocumentBar = ({
       showTitle={false}
       mode={modeSlot}
       {...slots}
+      actions={
+        isSharedDocumentType(tab.type) && !isGuestPage() ? (
+          <>
+            <DocumentShareButton
+              target={{ type: tab.type, id: tab.ref, name: tab.title }}
+            />
+            {slots.actions}
+          </>
+        ) : (
+          slots.actions
+        )
+      }
       status={cloudStatus ? <CloudSyncStatusLabel status={cloudStatus} /> : slots.status}
     />
   );

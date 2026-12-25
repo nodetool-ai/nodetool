@@ -80,7 +80,7 @@ export const KEYED_PROVIDERS: readonly ProviderCredential[] = [
 ];
 
 /** Names a vendor's own SDK reads, accepted like the runtime registry does. */
-export const CREDENTIAL_ALIASES: Readonly<Record<string, readonly string[]>> = { FAL_API_KEY: ["FAL_KEY"] };
+export const CREDENTIAL_ALIASES: ReadonlyMap<string, readonly string[]> = new Map([["FAL_API_KEY", ["FAL_KEY"]]]);
 
 /** Providers that an installed pack registers, keyed by pack id. */
 const PACK_PROVIDERS: readonly { readonly id: string; readonly name: string; readonly pack: string }[] = [
@@ -156,7 +156,7 @@ export function hasCodexCliLogin(env: NodeJS.ProcessEnv): boolean {
 
 function credentialSource(name: string, input: ProviderStateInput): CredentialSource | null {
   if (input.storedKeys.has(name)) { return "stored"; }
-  return [name, ...CREDENTIAL_ALIASES[name] ?? []].some(candidate => input.env[candidate]) ? "env" : null;
+  return [name, ...CREDENTIAL_ALIASES.get(name) ?? []].some(candidate => input.env[candidate]) ? "env" : null;
 }
 
 /** Check the same binary locations as the runtime provider, without loading it or starting sd-server. */

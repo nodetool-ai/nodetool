@@ -20,7 +20,7 @@ export const userAccounts = sqliteTable(
     user_id: text("user_id").primaryKey(),
     email: text("email"),
     display_name: text("display_name"),
-    /** "oidc" for SSO sign-ins. */
+    /** "oidc" for SSO sign-ins, "guest" for people from a guest link. */
     auth_source: text("auth_source").notNull(),
     /** Groups from the identity provider at the last sign-in. */
     idp_groups: jsonText<string[]>()("idp_groups").notNull(),

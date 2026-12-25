@@ -1244,8 +1244,9 @@ export const PROVIDER_IDS = {
   // GitHub Copilot via the `copilot` CLI's Agent Client Protocol server (no API
   // key — uses the machine's signed-in Copilot account, spawning the CLI).
   COPILOT: "copilot",
-  // Dreamina (CapCut) driven through the NodeTool Chrome extension in the
-  // user's own logged-in Chrome tab (no API key, local installs only).
+  // Dreamina (CapCut) via the official `dreamina-canvas` CLI for image, video
+  // and Seed Audio, and a logged-in Chrome tab for video recreate and music
+  // (no API key, local installs only).
   DREAMINA: "dreamina",
   // ChatGPT driven through the NodeTool Chrome extension in the user's own
   // logged-in chatgpt.com tab (no API key, local installs only).

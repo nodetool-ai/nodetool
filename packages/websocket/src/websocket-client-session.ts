@@ -343,6 +343,8 @@ export interface WebSocketClientSessionOptions {
    * session, which is what keeps this a narrowing and never a widening.
    */
   appSession?: AppSessionScope | null;
+  /** The person joined through a guest link. See {@link ClientSession.guest}. */
+  guest?: boolean;
   defaultModel?: string;
   defaultProvider?: string;
   resolveExecutor: (node: {
@@ -428,6 +430,7 @@ export class WebSocketClientSession implements ClientSession {
    * tell the two apart on its own — this is what does.
    */
   appSession: AppSessionScope | null;
+  readonly guest: boolean;
 
   /**
    * Assigned once, in the constructor. `readonly` because JobExecutionManager
@@ -571,6 +574,7 @@ export class WebSocketClientSession implements ClientSession {
     this.userId = options.userId ?? null;
     this.authToken = options.authToken ?? null;
     this.appSession = options.appSession ?? null;
+    this.guest = options.guest ?? false;
     this.defaultModel = options.defaultModel ?? "gpt-oss:20b";
     this.defaultProvider = options.defaultProvider ?? "ollama";
     this.resolveExecutor = options.resolveExecutor;
@@ -785,7 +789,8 @@ export class WebSocketClientSession implements ClientSession {
     // A deployed app's visitor runs as the app's owner. Registering it as a
     // renderer would let the owner's agents route frontend tool calls (and
     // trust the results) to an anonymous visitor's page.
-    if (this.frontendRendererRegistry && !this.appSession) {
+    // A guest's page is no renderer either: no agent works on its behalf.
+    if (this.frontendRendererRegistry && !this.appSession && !this.guest) {
       this.frontendRendererId = this.frontendRendererRegistry.register(
         this.userId,
         this
@@ -1449,6 +1454,8 @@ export class WebSocketClientSession implements ClientSession {
       if (ownerId && this.userId && ownerId !== this.userId) {
         return recipients?.has(this.userId) ?? false;
       }
+      // An ownerless change is about this server (nodes, providers, models).
+      if (!ownerId && this.guest) return false;
       return true;
     },
     deliver: (frame) => {

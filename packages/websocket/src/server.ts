@@ -52,6 +52,7 @@ import {
 import {
   isWebSocketUpgrade,
   denyUnauthorized,
+  denyWithStatus,
   denyDraining
 } from "./lib/ws-upgrade.js";
 import { enforceAccountStatus } from "./lib/user-directory.js";
@@ -229,6 +230,7 @@ import {
   DelegatedTokenProvider,
   isDelegatedToken,
   AppSessionTokenProvider,
+  GuestSessionTokenProvider,
   isAppSessionToken,
   OidcSessionTokenProvider,
   OidcClient,
@@ -319,6 +321,9 @@ import runSpansRoutes from "./routes/run-spans.js";
 import publicAppRoutes from "./routes/public-apps.js";
 import publicSharedWorkflowRoutes from "./routes/public-shared-workflows.js";
 import publicSharedStoryboardRoutes from "./routes/public-shared-storyboards.js";
+import guestAccessRoutes from "./routes/guest-access.js";
+import { decideGuestBearer, guestOfMediaRead } from "./lib/guest-access.js";
+import { guestSessionSigningKey } from "./lib/guest-links.js";
 import { appDeploymentsEnabled } from "./lib/app-deployment-service.js";
 import accountRoutes from "./routes/account.js";
 import jsScriptsRoutes from "./routes/js-scripts.js";
@@ -2713,6 +2718,12 @@ const appSessionSigningKey = (): Buffer =>
 // predicate at request time rather than by boot order.
 const appSessionProvider = new AppSessionTokenProvider(appSessionSigningKey);
 
+// People who joined a shared document through a guest link. Their session is
+// this server's own, so it works in Local, SSO and Supabase mode alike.
+const guestSessionProvider = new GuestSessionTokenProvider(
+  guestSessionSigningKey
+);
+
 app.decorateRequest("userId", null);
 app.decorateRequest("authToken", null);
 app.decorateRequest("nativeSessionId", null);
@@ -2746,6 +2757,26 @@ app.addHook("onRequest", async (req, reply) => {
 
   // Static frontend assets don't require auth (served by fastifyStatic).
   if (hasStaticApp && isStaticAppRequest(pathname, req.method)) {
+    return;
+  }
+
+  // A guest session (`ntg_`) is decided before the local bypass below. A guest
+  // who reaches a local server through a tunnel or a proxy arrives from
+  // loopback, and must not become the local owner. A bad one is refused as
+  // itself and never falls through, for the same reason.
+  const guest = await decideGuestBearer(req, pathname, guestSessionProvider);
+  if (guest.kind === "grant") {
+    req.userId = guest.userId;
+    req.authKind = "guest";
+    req.authToken = guest.token;
+    return;
+  }
+  if (guest.kind === "deny") {
+    if (guest.status === 403) {
+      denyWithStatus(req, reply, 403, { error: guest.error });
+    } else {
+      denyUnauthorized(req, reply, { error: guest.error });
+    }
     return;
   }
 
@@ -2814,6 +2845,20 @@ app.addHook("onRequest", async (req, reply) => {
         searchParams
       )
     : provider.extractTokenFromHeaders(req.headers as Record<string, string>);
+
+  // A guest's `<img>` and `<video>` requests carry the media cookie only.
+  if (!token) {
+    const mediaGuest = await guestOfMediaRead(
+      req,
+      pathname,
+      guestSessionProvider
+    );
+    if (mediaGuest) {
+      req.userId = mediaGuest;
+      req.authKind = "guest";
+      return;
+    }
+  }
 
   // Bearer credentials of this server's OAuth flow, decided by prefix
   // (`oauth/bearer.ts`). MCP access tokens (`nta_`) authorize `/mcp` ONLY —
@@ -3507,6 +3552,7 @@ await app.register(appRunsRoutes);
 await app.register(runSpansRoutes);
   await app.register(applicationsRoutes, routeOpts);
 await app.register(publicAppRoutes, { appSessionSigningKey });
+await app.register(guestAccessRoutes, { provider: guestSessionProvider });
 await app.register(publicSharedWorkflowRoutes);
 await app.register(publicSharedStoryboardRoutes, {
   packageAssetsRoots: apiOptions.packageAssetsRoots

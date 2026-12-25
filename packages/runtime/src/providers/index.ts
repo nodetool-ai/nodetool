@@ -198,7 +198,31 @@ export { GikyProvider } from "./giky-provider.js";
 export { ClaudeAgentProvider } from "./claude-agent-provider.js";
 export { AntigravityProvider } from "./antigravity-provider.js";
 export { CopilotProvider } from "./copilot-provider.js";
-export { DreaminaProvider, setDreaminaPageRunner, type DreaminaPageRunner } from "./dreamina-provider.js";
+export { DreaminaProvider, DREAMINA_CREDIT_LIMIT_SETTING } from "./dreamina-provider.js";
+export {
+  DREAMINA_CLI_PATH_SETTING,
+  DreaminaCli,
+  DreaminaCliError,
+  DreaminaSetupError,
+  clearDreaminaCanvasCache,
+  findDreaminaCliPath,
+  setDreaminaCliRunner,
+  type DreaminaAccountInfo,
+  type DreaminaAuthStatus,
+  type DreaminaCliResult,
+  type DreaminaCliRunner,
+  type DreaminaLoginChallenge,
+  type DreaminaLoginStartResult
+} from "./dreamina-cli.js";
+export {
+  getDreaminaManagedBinaryPath,
+  getDreaminaPlatform,
+  installDreaminaCli,
+  type DreaminaInstallResult,
+  type DreaminaPlatformInfo,
+  type InstallDreaminaCliOptions
+} from "./dreamina-cli-install.js";
+export { setDreaminaPageRunner, type DreaminaPageRunner } from "./dreamina-web.js";
 export {
   ChatGPTProvider,
   setChatGPTMaxConcurrency,

@@ -1267,7 +1267,6 @@
       "deleteStop": "Elimina fermata"
     }
   },
-  "batch2_19": {},
   "batch2_2": {
     "layout": {
       "changeError": "Impossibile modificare il layout salvato.",
@@ -1815,7 +1814,6 @@
       "billingAndSecurity": "L'utilizzo dell'API viene fatturato direttamente dal tuo provider. Le chiavi sono crittografate e gestite nelle Impostazioni."
     }
   },
-  "batch2_8": {},
   "batch2_9": {
     "versionHistory": {
       "title": "Versioni",
@@ -6642,7 +6640,6 @@
         "moreStarters_one": "{{count}} altro",
         "moreStarters_other": "{{count}} altro",
         "pickSkillOrDescribe": "Scegli un'abilità da cui iniziare o descrivi semplicemente ciò che desideri.",
-        "guidedFlowsRegion": "Inizia con un flusso guidato",
         "newProject": "Nuovo progetto",
         "newProjectHint": "Inizialo in un nuovo progetto, che prende il nome dal tuo prompt",
         "newProjectError": "Impossibile creare il progetto: {{error}}",
@@ -6710,10 +6707,6 @@
             "title": "Aggiungi un effetto a una foto",
             "description": "Trasforma un'immagine in una breve clip con effetti"
           }
-        },
-        "allTypes": {
-          "title": "Altri modi per iniziare",
-          "description": "Esempi pronti, documenti vuoti, 3D, giochi, copioni, lettura ad alta voce, competenze e studi"
         },
         "recentProjects": {
           "heading": "Progetti recenti",
@@ -7015,70 +7008,6 @@
     },
     "workflowFormModal": {
       "title": "Impostazioni del flusso di lavoro"
-    }
-  },
-  "pass3_38": {
-    "workflowList": {
-      "duplicateError": "Impossibile duplicare il flusso di lavoro: {{error}}",
-      "renameError": "Impossibile rinominare \"{{name}}\".",
-      "searchPlaceholder": "Cerca flussi di lavoro",
-      "loading": "Caricamento dei flussi di lavoro",
-      "loadErrorTitle": "Impossibile caricare i flussi di lavoro",
-      "loadErrorDescription": "Riprova più tardi.",
-      "retry": "Riprova",
-      "emptyFavoritesTitle": "Nessun flusso di lavoro preferito",
-      "emptyFavoritesDescription": "Fai clic sull'icona a forma di stella su un flusso di lavoro per aggiungerlo ai tuoi preferiti.",
-      "noMatchesTitle": "Nessun flusso di lavoro corrispondente",
-      "adjustSearchAndTags": "Prova a modificare il termine di ricerca o i filtri dei tag.",
-      "adjustSearch": "Prova un termine di ricerca diverso.",
-      "adjustTags": "Prova a rimuovere alcuni filtri dei tag.",
-      "noFilterMatches": "Nessun flusso di lavoro corrisponde ai filtri attuali.",
-      "emptyTitle": "Nessun flusso di lavoro ancora",
-      "emptyDescription": "Crea il tuo primo flusso di lavoro con il pulsante + in alto."
-    },
-    "workflowListItem": {
-      "selectWorkflow": "Seleziona flusso di lavoro {{name}}",
-      "openWorkflow": "Apri flusso di lavoro {{name}}",
-      "workflowName": "Nome del flusso di lavoro",
-      "renameTooltip": "Fare doppio clic per rinominare",
-      "addFavorite": "Aggiungi ai preferiti",
-      "removeFavorite": "Rimuovi dai preferiti"
-    },
-    "workflowListView": {
-      "today": "Oggi",
-      "yesterday": "Ieri",
-      "workflowsLabel": "Flussi di lavoro"
-    }
-  },
-  "pass3_39": {
-    "workflowToolbar": {
-      "filterByTags": "Filtra per tag",
-      "deleteSelected_one": "Elimina {{count}} flusso di lavoro selezionato",
-      "deleteSelected_other": "Elimina {{count}} flussi di lavoro selezionati",
-      "showSelectionCheckboxes": "Mostra le caselle di controllo di selezione",
-      "hideSelectionCheckboxes": "Nascondi le caselle di selezione",
-      "showAllWorkflows": "Mostra tutti i flussi di lavoro",
-      "showFavoritesOnly": "Mostra solo i preferiti",
-      "showGraphPreview": "Mostra l'anteprima del grafico",
-      "hideGraphPreview": "Nascondi l'anteprima del grafico",
-      "sortBy": "Ordina per {{field}}",
-      "date": "data",
-      "name": "nome",
-      "sortByDate": "Ordina per data",
-      "sortByName": "Ordina per nome",
-      "clearTagFilters": "Cancella tutti i filtri dei tag",
-      "deleteSelected_many": "Elimina {{count}} flussi di lavoro selezionati"
-    },
-    "workflowTriggerIndicator": {
-      "disabledAfterFailures": "Trigger disabilitato dopo {{count}} errori consecutivi.",
-      "disabledExpired": "Trigger disabilitato perché la sua scadenza è scaduta.",
-      "disabledRunLimit": "Trigger disabilitato perché ha raggiunto il limite di esecuzione.",
-      "disabled": "Trigger disabilitato.",
-      "lastRunFailed": "Trigger armato, ma l'ultima esecuzione non è riuscita: {{error}}",
-      "armed": "Grilletto armato",
-      "armedCount_one": "{{count}} attiva i trigger armati",
-      "armedCount_other": "{{count}} attiva i trigger armati",
-      "armedCount_many": "{{count}} attiva i trigger armati"
     }
   },
   "pass3_4": {
@@ -15038,26 +14967,8 @@
       }
     },
     "documents": {
-      "title": "Documenti",
-      "subtitle": "Apri i documenti nel progetto corrente.",
-      "search": "Cerca documenti",
-      "loading": "Caricamento documenti...",
-      "loadFailureTitle": "Impossibile caricare i documenti",
-      "loadFailureSummary": "Impossibile caricare i documenti del progetto",
-      "tryAgainLater": "Riprova più tardi.",
-      "cloudLoadFailure": "Impossibile elencare i documenti cloud: {{error}}",
-      "cloudLoadFailureSummary": "Cloud documents failed to list in the desktop app",
       "cloudWindowStarting": "NodeTool è ancora in avvio. Riapri il documento cloud tra un momento.",
       "cloudWindowSignedOut": "Accedi a NodeTool Cloud per aprire questo documento.",
-      "noMatching": "Nessun documento corrispondente",
-      "noMatchingDescription": "Questa ricerca avviene solo sui documenti. Le conversazioni sono nelle chat e i caricamenti sono nella Libreria.",
-      "noDocuments": "Nessun documento ancora",
-      "emptyDescription": "I flussi di lavoro, i file di testo e gli altri documenti creati in questo progetto appariranno qui. I caricamenti sono nella Libreria.",
-      "treeLabel": "Documenti di progetto",
-      "rename": "Rinomina {{name}}",
-      "duplicate": "Duplicato {{name}}",
-      "delete": "Elimina {{name}}",
-      "renameAction": "Rinominare",
       "collapseGroup": "Comprimi {{group}}",
       "expandGroup": "Espandi {{group}}",
       "group": {
@@ -15083,15 +14994,10 @@
         "game": "Gioco",
         "text": "File di testo"
       },
-      "duplicateFailure": "Impossibile duplicare {{name}}: {{error}}",
-      "deleteFailure": "Impossibile eliminare {{name}}: {{error}}",
-      "unknownError": "Errore sconosciuto",
       "deleteConfirmTitle": "Eliminare {{type}}?",
       "deleteEntityDescription": "\"{{name}}\" non sarà più un riferimento. Il suo asset viene mantenuto.",
-      "deleteDescription": "\"{{name}}\" verrà eliminato definitivamente.",
       "deleteAction": "Elimina",
-      "cancel": "Annulla",
-      "document": "documento"
+      "cancel": "Annulla"
     },
     "logs": {
       "title": "Registri",
@@ -18262,29 +18168,6 @@
   },
   "i18n-next65": {
     "timeline": {
-      "listPanel": {
-        "untitled": "Video senza titolo",
-        "nameLabel": "Nome della sequenza temporale",
-        "copyName": "{{name}} (copia)",
-        "createError": "creare la sequenza temporale",
-        "importError": "importare la sequenza temporale",
-        "duplicateError": "duplicare la sequenza temporale",
-        "newTimeline": "Nuova cronologia",
-        "importTimeline": "Importa sequenza temporale (.zip)",
-        "importTimelineTooltip": "Importa timeline (.zip o un file XML Premiere compresso con i relativi contenuti multimediali)",
-        "importTimelineArchive": "Importa l'archivio della sequenza temporale",
-        "imported": "Importato {{name}}",
-        "missingAssets_one": "1 risorsa non era nell'archivio",
-        "missingAssets_other": "Le risorse {{count}} non erano nell'archivio",
-        "missingClips_one": "1 clip è stata tralasciata perché il relativo supporto non era nello zip",
-        "missingClips_other": "I clip {{count}} sono stati omessi perché i relativi contenuti multimediali non erano nello zip",
-        "notCarriedOver": "Non riportato da Premiere: {{warnings}}",
-        "singular": "sequenza temporale",
-        "plural": "linee temporali",
-        "emptyDescription": "Crea una nuova timeline video con il pulsante + in alto.",
-        "missingAssets_many": "Le risorse {{count}} non erano nell'archivio",
-        "missingClips_many": "I clip {{count}} sono stati omessi perché i relativi contenuti multimediali non erano nello zip"
-      },
       "player": {
         "loading": "Sequenza di caricamento",
         "notFoundTitle": "Sequenza non trovata",
@@ -20250,6 +20133,29 @@
     "signIn": "Poi accedi e aggiorna i modelli. I modelli non inclusi nel tuo piano Copilot non compaiono.",
     "refreshModels": "Aggiorna modelli"
   },
+  "dreamina": {
+    "install": "Installa Dreamina CLI",
+    "installing": "Installazione di Dreamina CLI…",
+    "installed": "Installato",
+    "notInstalled": "Non installato",
+    "connected": "Connesso",
+    "checking": "Controllo installazione…",
+    "description": "Genera immagini, video e Seed Audio sul tuo account Dreamina tramite la CLI ufficiale. Nessuna chiave API richiesta.",
+    "installDescription": "Scarica l’eseguibile verificato dreamina-canvas nei dati dell’applicazione NodeTool.",
+    "signInDescription": "Accedi una volta nel browser per collegare il tuo account Dreamina.",
+    "signIn": "Accedi a Dreamina",
+    "startingSignIn": "Avvio accesso…",
+    "waitingForApproval": "In attesa di approvazione…",
+    "approveInstructions": "Approva l’accesso nella pagina Dreamina aperta. NodeTool si connette automaticamente dopo l’approvazione.",
+    "verificationCode": "Codice di verifica",
+    "openSignIn": "Apri accesso Dreamina",
+    "cancel": "Annulla",
+    "refresh": "Aggiorna",
+    "signOut": "Disconnetti",
+    "balance": "{{amount}} disponibili",
+    "statusUnavailable": "Stato non disponibile",
+    "setupFailed": "Configurazione di Dreamina non riuscita"
+  },
   "batch2_29": {
     "storyboardPanel": {
       "hint": "Trascina una ripresa su una traccia video o premi Invio per posizionarla sulla testina di riproduzione.",
@@ -20303,7 +20209,6 @@
   "shareDocument": {
     "description": "Chiunque abbia effettuato l'accesso a questo server e apra un collegamento di visualizzazione o modifica ottiene il ruolo assegnato a quel collegamento. I visualizzatori possono aprire il documento. Gli editor possono anche salvare le modifiche. Solo tu puoi eliminarlo o modificare chi ha accesso. La revoca di un collegamento impedisce a nuove persone di unirsi. Le persone che hanno già aderito rimangono elencate di seguito.",
     "shareAction": "Condividi…",
-    "shareNamed": "Condividi {{name}}",
     "review": {
       "role": "Link di revisione",
       "copyLink": "Copia link di revisione",
@@ -20345,7 +20250,27 @@
       "sourceViewLink": "link di visualizzazione",
       "sourceEditLink": "link di modifica",
       "sourceDisabled": "{{source}} (disattivato)"
-    }
+    },
+    "guest": {
+      "links": "Link ospite",
+      "description": "Un link ospite apre il documento senza un account. Le persone inseriscono un nome per partecipare e compaiono nell’elenco qui sotto. Revoca il link per bloccare nuovi ospiti.",
+      "copyViewLink": "Copia link ospite di visualizzazione",
+      "copyEditLink": "Copia link ospite di modifica",
+      "thisComputerOnly": "Questo link funziona solo su questo computer. Imposta NODETOOL_PUBLIC_URL sul server con l’indirizzo usato dalle altre persone.",
+      "chip": "Ospite",
+      "joinTitle": "Partecipa a {{name}}",
+      "joinDescription": "Inserisci un nome. Le altre persone in questo documento lo vedono.",
+      "nameLabel": "Il tuo nome",
+      "join": "Partecipa",
+      "signedInAs": "{{name}} (ospite)",
+      "leave": "Esci",
+      "unavailable": "Questo link ospite non è valido o è stato revocato. Chiedine uno nuovo a chi lo ha inviato.",
+      "removed": "Non hai più accesso a questo documento. Contatta chi ti ha inviato il link.",
+      "full": "Questo link ha raggiunto il limite di ospiti. Chiedine uno nuovo a chi lo ha inviato.",
+      "failed": "Impossibile partecipare. Controlla la connessione e riprova.",
+      "viewOnlyImage": "Puoi solo visualizzare questa immagine. Le modifiche non vengono salvate."
+    },
+    "ownerOnly": "Impossibile caricare chi ha accesso. Solo il proprietario può condividere questo documento."
   },
   "timelineAutomation": {
     "groups": {
@@ -21328,9 +21253,6 @@
     "saveFailed": "La preferenza email non è stata salvata. Riprova."
   },
   "firstRun": {
-    "ariaLabel": "Inizia da un risultato",
-    "heading": "Crea qualcosa in meno di un minuto",
-    "subline": "È tutto già compilato. Provane uno, poi adattalo alla tua idea.",
     "firstTask": {
       "prompt": "Dammi tre idee per un video di 30 secondi su una volpe nella prima neve, una riga ciascuna.",
       "actionConnect": "Collega un modello e invia"
@@ -21340,17 +21262,12 @@
       "description": "Una volpe cerca l'ultima ghianda. Si apre sul design, un clic per scriverlo."
     },
     "storyboard": {
-      "title": "Fai lo storyboard di un corto",
-      "description": "Un guardiano del faro e un robot arenato. Si apre sulla sceneggiatura, un clic per scriverla.",
-      "brief": "Un guardiano del faro trova un piccolo robot portato a riva da una tempesta e gli insegna a tenere accesa la luce."
+      "description": "Un guardiano del faro e un robot arenato. Si apre sulla sceneggiatura, un clic per scriverla."
     },
     "template": {
       "title": "Esegui un modello",
-      "description": "Testi pubblicitari in tre toni, con il prodotto già inserito. Premi Esegui.",
-      "descriptionConnect": "Testi pubblicitari in tre toni, con il prodotto già inserito. Si esegue appena un modello è collegato."
-    },
-    "opening": "Apertura…",
-    "startFailed": "Impossibile aprire l'esempio: {{error}}"
+      "description": "Testi pubblicitari in tre toni, con il prodotto già inserito. Premi Esegui."
+    }
   },
   "localAgents": {
     "ariaLabel": "I tuoi agenti di codice",
