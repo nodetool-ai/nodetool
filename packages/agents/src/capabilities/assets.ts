@@ -449,24 +449,56 @@ async function readSourceBytes(
   if (source.startsWith("http://") || source.startsWith("https://")) {
     const response = await safeFetch(source);
     if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
       return {
         error: `Fetching ${source} failed with HTTP ${response.status}.`
       };
     }
     const declared = Number(response.headers.get("content-length") ?? "");
     if (Number.isFinite(declared) && declared > MAX_SOURCE_BYTES) {
+      await response.body?.cancel().catch(() => {});
       return {
         error: `${source} is ${declared} bytes, past the ${MAX_SOURCE_BYTES}-byte limit.`
       };
     }
-    const bytes = new Uint8Array(await response.arrayBuffer());
+    let bytes: Uint8Array;
+    if (response.body) {
+      const reader = response.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let total = 0;
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!value || value.byteLength === 0) continue;
+          total += value.byteLength;
+          if (total > MAX_SOURCE_BYTES) {
+            await reader.cancel().catch(() => {});
+            return {
+              error: `${source} exceeds the ${MAX_SOURCE_BYTES}-byte limit.`
+            };
+          }
+          chunks.push(value);
+        }
+      } finally {
+        reader.releaseLock();
+      }
+      bytes = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+    } else {
+      bytes = new Uint8Array(await response.arrayBuffer());
+      if (bytes.byteLength > MAX_SOURCE_BYTES) {
+        return {
+          error: `${source} is ${bytes.byteLength} bytes, past the ${MAX_SOURCE_BYTES}-byte limit.`
+        };
+      }
+    }
     if (bytes.byteLength === 0) {
       return { error: `${source} returned an empty body — nothing to save.` };
-    }
-    if (bytes.byteLength > MAX_SOURCE_BYTES) {
-      return {
-        error: `${source} is ${bytes.byteLength} bytes, past the ${MAX_SOURCE_BYTES}-byte limit.`
-      };
     }
     const header = response.headers.get("content-type");
     const contentType = header?.split(";")[0]?.trim();

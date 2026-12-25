@@ -29,26 +29,89 @@ import type { CdpPage } from "./cdp-page.js";
 /**
  * Temp dirs holding files handed to `DOM.setFileInputFiles`. Chrome reads the
  * file lazily (on form submit / `File` byte access), so we must NOT delete it
- * right after the command — that would zero the upload. We keep each file for
- * the process lifetime and sweep them on exit.
+ * right after the command — that would zero the upload. We retain dirs with a
+ * bounded cap + TTL sweep and also clean up on process exit.
  */
-const pendingUploadDirs = new Set<string>();
+const MAX_PENDING_UPLOAD_DIRS = 64;
+const UPLOAD_DIR_TTL_MS = 30 * 60 * 1000;
+const UPLOAD_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
+
+const pendingUploadDirs = new Map<string, number>();
 let uploadExitHookInstalled = false;
+let uploadSweepTimer: ReturnType<typeof setInterval> | null = null;
+
+function removeUploadDirBestEffort(dir: string): void {
+  try {
+    rmSync(dir, { recursive: true, force: true });
+  } catch {
+    /* best-effort */
+  }
+}
+
+function sweepExpiredUploadDirs(now = Date.now()): void {
+  for (const [dir, createdAt] of pendingUploadDirs) {
+    if (now - createdAt >= UPLOAD_DIR_TTL_MS) {
+      pendingUploadDirs.delete(dir);
+      removeUploadDirBestEffort(dir);
+    }
+  }
+  if (pendingUploadDirs.size === 0 && uploadSweepTimer !== null) {
+    clearInterval(uploadSweepTimer);
+    uploadSweepTimer = null;
+  }
+}
 
 function trackUploadDir(dir: string): void {
-  pendingUploadDirs.add(dir);
+  const now = Date.now();
+  sweepExpiredUploadDirs(now);
+  pendingUploadDirs.set(dir, now);
+
+  while (pendingUploadDirs.size > MAX_PENDING_UPLOAD_DIRS) {
+    const oldest = pendingUploadDirs.keys().next().value;
+    if (oldest === undefined) break;
+    pendingUploadDirs.delete(oldest);
+    removeUploadDirBestEffort(oldest);
+  }
+
+  if (uploadSweepTimer === null) {
+    uploadSweepTimer = setInterval(
+      () => sweepExpiredUploadDirs(),
+      UPLOAD_SWEEP_INTERVAL_MS
+    );
+    uploadSweepTimer.unref();
+  }
+
   if (!uploadExitHookInstalled) {
     uploadExitHookInstalled = true;
     process.once("exit", () => {
-      for (const d of pendingUploadDirs) {
-        try {
-          rmSync(d, { recursive: true, force: true });
-        } catch {
-          /* best-effort */
-        }
+      for (const d of pendingUploadDirs.keys()) {
+        removeUploadDirBestEffort(d);
       }
+      pendingUploadDirs.clear();
     });
   }
+}
+
+/**
+ * Validate and normalize an upload filename so it can never escape the
+ * temporary upload directory.
+ */
+export function sanitizeUploadFileName(rawName: string): string {
+  if (
+    !rawName ||
+    rawName.includes("\0") ||
+    rawName.includes("/") ||
+    rawName.includes("\\") ||
+    rawName === "." ||
+    rawName === ".."
+  ) {
+    throw new Error(`Invalid upload file_name: ${JSON.stringify(rawName)}`);
+  }
+  const base = path.basename(rawName);
+  if (!base || base === "." || base === ".." || base !== rawName) {
+    throw new Error(`Invalid upload file_name: ${JSON.stringify(rawName)}`);
+  }
+  return base;
 }
 
 /** Temp-tag attribute used to address a coordinate-located input for native upload. */
@@ -104,11 +167,17 @@ async function uploadNative(
   input: BrowserUploadAssetRaw,
   bytes: Buffer
 ): Promise<void> {
+  const safeName = sanitizeUploadFileName(input.file_name);
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "nt-upload-"));
-  const filePath = path.join(dir, input.file_name);
+  const resolvedDir = path.resolve(dir);
+  const filePath = path.resolve(resolvedDir, safeName);
+  if (!filePath.startsWith(resolvedDir + path.sep)) {
+    removeUploadDirBestEffort(dir);
+    throw new Error(`Invalid upload file_name: ${JSON.stringify(input.file_name)}`);
+  }
   await fs.writeFile(filePath, bytes);
-  // Keep the file until process exit: Chrome reads it lazily when the page
-  // submits the form, well after this call returns.
+  // Keep the file until TTL/eviction or process exit: Chrome reads it lazily
+  // when the page submits the form, well after this call returns.
   trackUploadDir(dir);
   await page.setFileInputFiles(selector, [filePath]);
 }

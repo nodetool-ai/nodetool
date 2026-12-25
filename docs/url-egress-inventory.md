@@ -118,6 +118,9 @@ Everything here fetches a URL somebody else chose, through the protected fetch.
 | OpenAI media input | `packages/llm-nodes/src/nodes/openai.ts` | workflow |
 | Together image and endpoint result downloads | `packages/runtime/src/providers/together-provider.ts` | provider response |
 | UberLLM generated image downloads | `packages/runtime/src/providers/uberllm-provider.ts` | provider response |
+| OpenAI provider image URI fetch | `packages/runtime/src/providers/openai-provider.ts` | workflow |
+| Ollama provider image URI fetch | `packages/runtime/src/providers/ollama-provider.ts` | workflow |
+| Local headless Chrome screenshot capture | `packages/agents/src/capabilities/local-browser.ts` | model |
 | Together asset resolution | `packages/together-nodes/src/together-base.ts` | workflow |
 | AtlasCloud media pass-through | `packages/atlascloud-nodes/src/atlascloud-factory.ts` | workflow |
 | AtlasCloud prediction downloads | `packages/runtime/src/providers/atlascloud-transport.ts` | provider response |

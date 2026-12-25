@@ -3,6 +3,10 @@ import { createLogger } from "@nodetool-ai/config";
 import { BaseProvider, type ProviderCapability } from "./base-provider.js";
 import { trimTrailingSlashes } from "./openai-compat/index.js";
 import { parseDataUri } from "./data-uri.js";
+import {
+  fetchExternalMedia,
+  readBoundedResponseBytes
+} from "../external-media-fetch.js";
 import { isNonEmptyString, isRecord, isString } from "@nodetool-ai/protocol";
 
 const log = createLogger("nodetool.runtime.providers.ollama");
@@ -170,6 +174,7 @@ export class OllamaProvider extends BaseProvider {
    * setting, so a fine-tuned model runs with the setting it was trained on.
    */
   readonly think: boolean | string | null;
+  private _hasCustomFetch: boolean;
 
   constructor(
     secrets: {
@@ -195,6 +200,7 @@ export class OllamaProvider extends BaseProvider {
       secrets.OLLAMA_CONTEXT_LENGTH || env.OLLAMA_CONTEXT_LENGTH
     );
     this.think = thinkSetting(secrets.OLLAMA_THINK || env.OLLAMA_THINK);
+    this._hasCustomFetch = Boolean(options.fetchFn);
     this._fetch = options.fetchFn ?? globalThis.fetch.bind(globalThis);
   }
 
@@ -397,11 +403,14 @@ export class OllamaProvider extends BaseProvider {
       if (resolved.startsWith("data:")) {
         return parseDataUri(resolved).base64;
       }
-      const response = await this._fetch(resolved);
+      const response = this._hasCustomFetch
+        ? await this._fetch(resolved)
+        : await fetchExternalMedia(resolved);
       if (!response.ok) {
+        await response.body?.cancel().catch(() => {});
         throw new Error(`Failed to fetch image URI: ${response.status}`);
       }
-      const bytes = new Uint8Array(await response.arrayBuffer());
+      const bytes = await readBoundedResponseBytes(response);
       return Buffer.from(bytes).toString("base64");
     }
     throw new Error("Invalid image payload: expected uri or data");

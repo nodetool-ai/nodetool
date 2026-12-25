@@ -290,6 +290,19 @@ export type BrowserCaptureMediaOutput = z.infer<
  * asset_id / uri, and at least one of index / (coordinate_x, coordinate_y),
  * must be provided.
  */
+const SafeUploadFileName = z
+  .string()
+  .min(1)
+  .refine(
+    (name) =>
+      !name.includes("\0") &&
+      !name.includes("/") &&
+      !name.includes("\\") &&
+      name !== "." &&
+      name !== "..",
+    { message: "file_name must be a plain filename without path separators" }
+  );
+
 export const BrowserUploadAssetInput = z
   .object({
     index: z.number().int().nonnegative().optional(),
@@ -297,7 +310,7 @@ export const BrowserUploadAssetInput = z
     coordinate_y: z.number().int().optional(),
     asset_id: z.string().optional(),
     uri: z.string().optional(),
-    file_name: z.string().optional()
+    file_name: SafeUploadFileName.optional()
   })
   .refine(
     (v) =>
@@ -327,7 +340,7 @@ export const BrowserUploadAssetRaw = z
     /** Base64-encoded file bytes. */
     file_b64: z.string(),
     /** File name the website sees on the injected File. */
-    file_name: z.string().min(1),
+    file_name: SafeUploadFileName,
     /** MIME type stamped on the injected File. */
     mime_type: z.string().min(1)
   })
