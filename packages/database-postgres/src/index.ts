@@ -11,6 +11,20 @@ const informationColumns = pgSchema("information_schema").table("columns", {
   table_schema: text("table_schema"), table_name: text("table_name"), column_name: text("column_name")
 });
 
+type JsonPrimitive = string | number | boolean | null;
+type JsonValue = JsonPrimitive | readonly JsonValue[] | { readonly [key: string]: JsonValue };
+type LegacySketchAssetMetadata = { readonly sketchDocumentId: string };
+
+function isLegacySketchAssetMetadata(value: JsonValue): value is LegacySketchAssetMetadata {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    "sketchDocumentId" in value &&
+    typeof value.sketchDocumentId === "string"
+  );
+}
+
 async function migrate<T extends PgQueryResultHKT>(database: PgDatabase<T>): Promise<void> {
   await database.transaction(async db => {
     // Serialize concurrent startup attempts before reading or altering the schema.
@@ -36,23 +50,19 @@ async function migrate<T extends PgQueryResultHKT>(database: PgDatabase<T>): Pro
       for (const statement of statements.filter(value => value.startsWith("CREATE INDEX") || value.startsWith("CREATE UNIQUE INDEX"))) { await db.execute(sql.raw(statement)); }
       await db.execute(sql`UPDATE nodetool_assets SET updated_at = created_at WHERE updated_at IS NULL`);
       const assetRows = await db
-        .select({ id: postgresAssets.id, metadata: sql<string>`${postgresAssets.metadata}` })
+        .select({ id: postgresAssets.id, metadata: sql<string>`${postgresAssets.metadata}::text` })
         .from(postgresAssets)
         .where(and(isNull(postgresAssets.sketch_document_id), isNotNull(postgresAssets.metadata)));
       for (const row of assetRows) {
-        let parsed: unknown = row.metadata;
-        if (typeof parsed === "string") {
-          try {
-            parsed = JSON.parse(parsed);
-          } catch {
-            // Skip historical rows whose metadata text is empty or not valid JSON.
-            continue;
-          }
+        let parsed: JsonValue;
+        try {
+          parsed = JSON.parse(row.metadata);
+        } catch {
+          // Skip historical rows whose metadata text is empty or not valid JSON.
+          continue;
         }
-        if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) { continue; }
-        const sketchDocumentId = (parsed as Record<string, unknown>).sketchDocumentId;
-        if (typeof sketchDocumentId === "string") {
-          await db.update(postgresAssets).set({ sketch_document_id: sketchDocumentId }).where(eq(postgresAssets.id, row.id));
+        if (isLegacySketchAssetMetadata(parsed)) {
+          await db.update(postgresAssets).set({ sketch_document_id: parsed.sketchDocumentId }).where(eq(postgresAssets.id, row.id));
         }
       }
       await db.insert(tracking).values({ version: "20261001_000000", applied_at: new Date().toISOString() });
@@ -130,12 +140,9 @@ export async function createPostgresRepositoryFromDatabase<T extends PgQueryResu
         const existing = document.id ? await getFrom(tx, kind, userId, document.id, true) : null;
         const id = existing?.id ?? (document.id || randomBytes(16).toString("hex"));
         const now = new Date().toISOString();
-        const definedDocument: Record<string, unknown> = {};
-        for (const [key, value] of Object.entries(document)) {
-          if (value !== undefined) {
-            definedDocument[key] = value;
-          }
-        }
+        const definedDocument = Object.fromEntries(
+          Object.entries(document).filter(([, value]) => value !== undefined)
+        );
         const data: ResourceDocument = {
           ...existing,
           ...definedDocument,
