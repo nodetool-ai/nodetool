@@ -330,6 +330,13 @@ export const MODULES = {
       transcribeSpeech: unavailable("server-only", "compacts and uploads speech audio for transcription")
     }
   },
+  [`${RT}/compose-clip-edits`]: {
+    provider: "host/runtime.mjs",
+    exports: {
+      composeClipEdits: nodeMedia(),
+      fitClipEditResult: nodeMedia()
+    }
+  },
   [`${RT}/trim-video-window`]: {
     provider: "host/runtime.mjs",
     exports: { trimVideoWindow: pure("a pure helper of the runtime's video trimming") }

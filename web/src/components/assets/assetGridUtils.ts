@@ -21,12 +21,17 @@ export function isAssetItem(
 
 export const DIVIDER_HEIGHT = 30;
 
+/** From this width the grid is a page of its own, not a side panel. */
+const PAGE_WIDTH = 900;
+
 export const calculateGridDimensions = (
   width: number,
   assetItemSize: number,
   itemSpacing: number
 ) => {
-  const baseSize = 42; // multiplier for the asset size slider value
+  // Multiplier for the asset size slider value. A full page has room for tiles
+  // that show their content.
+  const baseSize = width >= PAGE_WIDTH ? 64 : 42;
   const minItemSize = baseSize * assetItemSize;
   const maxColumns = 100;
 

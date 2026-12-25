@@ -26,7 +26,7 @@ describe("buildChatAgentSystemPrompt — the workflow the turn is bound to", () 
     "timeline_assistant", "game_assistant", "storyboard_assistant", "script_assistant",
     "jsscript_assistant", "app_builder", "code_assistant", "text_editor",
     "model3d_assistant", "svg_assistant", "audio_assistant", "document_assistant",
-    "entity_assistant", "app_run"
+    "entity_assistant", "app_run", "canvas_assistant"
   ] as const satisfies readonly ChatSource[];
 
   it.each(sources)("keeps product knowledge with surface guidance (%s)", (source) => {

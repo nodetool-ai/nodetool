@@ -48,6 +48,7 @@ const DOCUMENT_KIND_BY_TAB_TYPE = {
   "guided-flow": "guided_flow",
   "project-new": "project_new",
   create: "create",
+  canvas: null,
   entity: null,
   page: null
 } as const satisfies Record<WorkspaceTabType, DocumentKind | null>;
@@ -83,6 +84,9 @@ export const surfaceForTab = (tab: WorkspaceTab): SurfaceOpen => {
   }
   if (tab.type === "entity") {
     return { event: "page_opened", page: "entities" };
+  }
+  if (tab.type === "canvas") {
+    return { event: "page_opened", page: "other" };
   }
   return {
     event: "document_opened",

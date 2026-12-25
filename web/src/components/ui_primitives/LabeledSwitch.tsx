@@ -5,7 +5,7 @@
  * Used for boolean toggle settings with contextual information.
  */
 
-import React, { memo, useCallback } from "react";
+import React, { memo, useCallback, useId } from "react";
 import { Switch, Box, Typography } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 import { SPACING } from "./spacing";
@@ -57,6 +57,10 @@ const LabeledSwitchInternal: React.FC<LabeledSwitchProps> = ({
   size = "medium",
 }) => {
   const theme = useTheme();
+  // MUI drops `inputProps["aria-label"]` here, so the label element names the
+  // switch.
+  const generatedId = useId();
+  const switchId = id ?? generatedId;
 
   const handleChange = useCallback(
     (_event: React.ChangeEvent<HTMLInputElement>, value: boolean) => {
@@ -80,7 +84,7 @@ const LabeledSwitchInternal: React.FC<LabeledSwitchProps> = ({
       <Box sx={{ minWidth: 0 }}>
         <Typography
           component="label"
-          htmlFor={id}
+          htmlFor={switchId}
           sx={{
             display: "block",
             fontSize: size === "small" ? theme.fontSizeSmall : theme.fontSizeNormal,
@@ -110,7 +114,7 @@ const LabeledSwitchInternal: React.FC<LabeledSwitchProps> = ({
         )}
       </Box>
       <Switch
-        id={id}
+        id={switchId}
         checked={checked}
         onChange={handleChange}
         disabled={disabled}

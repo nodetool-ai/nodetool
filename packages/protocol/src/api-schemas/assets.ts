@@ -311,6 +311,27 @@ export const ensureThumbnailOutput = z.object({
 });
 export type EnsureThumbnailOutput = z.infer<typeof ensureThumbnailOutput>;
 
+// ── storeThumbnail (a thumbnail the client drew) ─────────────────
+// The server has no renderer for a 3D model, so the first browser that shows
+// one draws it and stores the picture as the asset's thumbnail. `updated_at`
+// is the version the picture was drawn from: a model saved since then keeps
+// no picture of its previous contents.
+/** Longest base64 picture accepted: about 1.5 MB of image bytes. */
+export const DRAWN_THUMBNAIL_MAX_BASE64 = 2_000_000;
+
+export const storeThumbnailInput = z.object({
+  id: z.string().min(1),
+  updated_at: z.string().min(1),
+  /** The picture's bytes, base64, without a `data:` prefix. */
+  image: z.string().min(1).max(DRAWN_THUMBNAIL_MAX_BASE64)
+});
+export type StoreThumbnailInput = z.infer<typeof storeThumbnailInput>;
+
+export const storeThumbnailOutput = z.object({
+  thumb_url: z.string().nullable()
+});
+export type StoreThumbnailOutput = z.infer<typeof storeThumbnailOutput>;
+
 // ── update (PUT /api/assets/:id) ─────────────────────────────────
 // The `data` field (base64 or utf-8 content) is supported here for
 // small text/data writes; large binary uploads should go through the

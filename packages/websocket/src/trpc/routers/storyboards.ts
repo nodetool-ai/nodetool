@@ -7,6 +7,8 @@
  *   create  (mutation) — StoryboardResponse
  *   update  (mutation) — StoryboardResponse (CAS via baseUpdatedAt)
  *   delete  (mutation) — { ok: true }
+ *   composeClip    (mutation) — the base clip with the kept range edits
+ *   fitClipEdit    (mutation) — a model's answer cut to its edit range
  *   examples       (query)    — ExampleStoryboardSummary[] (shipped boards)
  *   installExample (mutation) — StoryboardResponse
  *   stylePresets   (mutation) — StylePresetEntity[] (seeds, then lists)
@@ -14,6 +16,9 @@
 
 import { z } from "zod";
 import {
+  clipMediaOutput,
+  composeClipInput,
+  fitClipEditInput,
   createStoryboardInput,
   exampleStoryboardSummary,
   installExampleStoryboardInput
@@ -31,6 +36,10 @@ import {
   listExampleStoryboards
 } from "../../lib/example-storyboards.js";
 import { seedStylePresets } from "../../lib/style-presets.js";
+import {
+  composeBoardClip,
+  fitBoardClipEdit
+} from "../../lib/clip-edit-media.js";
 import { createDocument, removeDocument } from "@nodetool-ai/document-services/lifecycle";
 import {
   getStoryboard,
@@ -107,6 +116,23 @@ export const storyboardsRouter = router({
       );
       return { ok: true as const };
     }),
+
+  // ── range edits ───────────────────────────────────────────────────────────
+  // Media work only: the edit list itself is saved with the board document.
+
+  composeClip: protectedProcedure
+    .input(composeClipInput)
+    .output(clipMediaOutput)
+    .mutation(({ ctx, input, signal }) =>
+      composeBoardClip(ctx.userId, input, signal)
+    ),
+
+  fitClipEdit: protectedProcedure
+    .input(fitClipEditInput)
+    .output(clipMediaOutput)
+    .mutation(({ ctx, input, signal }) =>
+      fitBoardClipEdit(ctx.userId, input, signal)
+    ),
 
   // ── shipped examples ──────────────────────────────────────────────────────
   // Files on disk, not rows: the listing reads them without a user, and an

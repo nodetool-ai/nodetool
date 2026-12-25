@@ -418,6 +418,11 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "Background thumbnail repair only serves asset browser previews in the " +
       "UI. No headless consumer: runs read the asset bytes directly."
   },
+  "assets.storeThumbnail": {
+    gap:
+      "Stores the picture a browser drew of a 3D model for the asset browser. " +
+      "No headless consumer: a run renders a model with `render_model3d`."
+  },
   "assets.externalImportConfig": {
     gap:
       "Tells the desktop renderer when to reference a dropped file in " +
@@ -1538,6 +1543,7 @@ export const SANDBOX_API_COVERAGE: Readonly<
   "games.installStagedCandidate": {
     elsewhere: "browse_native_game_assets with digest returns the binding and install_native_game_asset installs it."
   },
+  "storyboards.composeClip": { elsewhere: "Media work of a range edit; edit_storyboard_clip_range runs it headlessly." },
   "storyboards.create": { capability: "create_storyboard" },
   "storyboards.delete": { capability: "delete_storyboard" },
   "storyboards.examples": {
@@ -1546,6 +1552,7 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "get_example_workflow; storyboards have no equivalent yet, so a run " +
       "that wants a directed board builds one with create_storyboard."
   },
+  "storyboards.fitClipEdit": { elsewhere: "Media work of a range edit; edit_storyboard_clip_range runs it headlessly." },
   "storyboards.get": { capability: "get_storyboard" },
   "storyboards.installExample": {
     gap:

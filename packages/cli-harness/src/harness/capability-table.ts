@@ -3515,6 +3515,16 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     ],
   },
   {
+    name: "render_storyboard_scene_clips",
+    module: "storyboards",
+    impl: "packages/agents/src/capabilities/storyboards.ts",
+    contract: "5b1e280ce30f",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-storyboard-scene-clips.test.ts",
+    ],
+  },
+  {
     name: "revise_storyboard_clip",
     module: "storyboards",
     impl: "packages/agents/src/capabilities/storyboards.ts",
@@ -3525,6 +3535,16 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     ],
   },
   {
+    name: "edit_storyboard_clip_range",
+    module: "storyboards",
+    impl: "packages/agents/src/capabilities/storyboards.ts",
+    contract: "789aa406b3d7",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-storyboard-clip-edits.test.ts",
+    ],
+  },
+  {
     name: "assemble_storyboard_timeline",
     module: "storyboards",
     impl: "packages/agents/src/capabilities/storyboards.ts",
@@ -3532,6 +3552,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-storyboards.test.ts",
+      "packages/agents/tests/capabilities-storyboard-scene-clips.test.ts",
     ],
     evals: [
       {

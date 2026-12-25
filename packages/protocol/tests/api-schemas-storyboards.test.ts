@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   STORYBOARD_BUNDLE_SCHEMA_VERSION,
+  composeClipInput,
+  fitClipEditInput,
   normalizeStoryboardScene,
   normalizeStoryboardScreenplay,
   normalizeStoryboardShot,
@@ -8,8 +10,10 @@ import {
   storyboardDocument,
   storyboardShot,
   storyboardShotGraphics,
-  storyboardScreenplay
+  storyboardScreenplay,
+  storyboardUpdateInput
 } from "../src/api-schemas/storyboards.js";
+import * as compiledStoryboards from "../src/schema-checks/storyboards.js";
 import { normalizeCameraDirection } from "../src/creative.js";
 
 /** The shape an agent sent that the persistence layer silently refused. */
@@ -680,5 +684,227 @@ describe("normalizeCameraDirection", () => {
     expect(normalizeCameraDirection(["wide"])).toBeUndefined();
     expect(normalizeCameraDirection(42)).toBeUndefined();
     expect(normalizeCameraDirection(null)).toBeUndefined();
+  });
+});
+
+describe("clipVersionRef composed_from boundary", () => {
+  const baseShot = {
+    type: "shot" as const,
+    id: "shot-1",
+    index: 0,
+    action: "A lighthouse at dawn",
+    status: "rendered"
+  };
+
+  const makeDocument = (clip: Record<string, unknown>, clipVersions?: Record<string, unknown>[]) => {
+    const shot: Record<string, unknown> = {
+      ...baseShot,
+      clip
+    };
+    if (clipVersions !== undefined) {
+      shot.clip_versions = clipVersions;
+    }
+    return {
+      screenplay: null,
+      shots: [shot],
+      brief: "A keeper's last night",
+      style: "noir",
+      entityIds: [],
+      aspectRatio: "16:9",
+      directorModel: null,
+      imageModel: null,
+      videoModel: null
+    };
+  };
+
+  it("accepts and preserves valid composed_from on clip and clip_versions in authored and compiled schemas", () => {
+    const validComposed = {
+      type: "video",
+      asset_id: "composed_1",
+      composed_from: {
+        base_asset_id: "base_1",
+        edit_ids: ["edit_1", "edit_2"]
+      }
+    };
+    const emptyEdits = {
+      type: "video",
+      asset_id: "composed_2",
+      composed_from: {
+        base_asset_id: "base_1",
+        edit_ids: []
+      }
+    };
+    const doc = makeDocument(validComposed, [validComposed, emptyEdits]);
+    const update = { id: "sb-1", document: doc };
+
+    const authoredDoc = storyboardDocument.safeParse(doc);
+    const compiledDoc = compiledStoryboards.storyboardDocument.safeParse(doc);
+    const authoredUpdate = storyboardUpdateInput.safeParse(update);
+    const compiledUpdate = compiledStoryboards.storyboardUpdateInput.safeParse(update);
+
+    expect(authoredDoc.success).toBe(true);
+    expect(compiledDoc.success).toBe(true);
+    expect(authoredUpdate.success).toBe(true);
+    expect(compiledUpdate.success).toBe(true);
+    if (authoredDoc.success && compiledDoc.success) {
+      expect(authoredDoc.data.shots[0]?.clip?.composed_from).toEqual(validComposed.composed_from);
+      expect(compiledDoc.data.shots[0]?.clip?.composed_from).toEqual(validComposed.composed_from);
+      expect(authoredDoc.data.shots[0]?.clip_versions?.[1]?.composed_from).toEqual(
+        emptyEdits.composed_from
+      );
+      expect(compiledDoc.data.shots[0]?.clip_versions?.[1]?.composed_from).toEqual(
+        emptyEdits.composed_from
+      );
+    }
+  });
+
+  it.each([
+    ["a non-object string", "base_1"],
+    ["null", null],
+    ["an empty object", {}],
+    ["a non-string base_asset_id", { base_asset_id: 123, edit_ids: [] }],
+    ["an empty base_asset_id", { base_asset_id: "", edit_ids: [] }],
+    ["a missing edit_ids", { base_asset_id: "base_1" }],
+    ["a non-array edit_ids", { base_asset_id: "base_1", edit_ids: "edit_1" }],
+    ["a non-string element in edit_ids", { base_asset_id: "base_1", edit_ids: [42] }],
+    ["an empty string in edit_ids", { base_asset_id: "base_1", edit_ids: [""] }]
+  ])("rejects malformed composed_from (%s) in both authored and compiled schemas", (_label, composedFrom) => {
+    const badClip = {
+      type: "video",
+      asset_id: "composed_1",
+      composed_from: composedFrom
+    };
+    const docOnClip = makeDocument(badClip);
+    const docOnVersion = makeDocument({ type: "video", asset_id: "base_1" }, [badClip]);
+
+    expect(storyboardDocument.safeParse(docOnClip).success).toBe(false);
+    expect(compiledStoryboards.storyboardDocument.safeParse(docOnClip).success).toBe(false);
+    expect(storyboardUpdateInput.safeParse({ id: "sb-1", document: docOnClip }).success).toBe(false);
+    expect(
+      compiledStoryboards.storyboardUpdateInput.safeParse({ id: "sb-1", document: docOnClip }).success
+    ).toBe(false);
+
+    expect(storyboardDocument.safeParse(docOnVersion).success).toBe(false);
+    expect(compiledStoryboards.storyboardDocument.safeParse(docOnVersion).success).toBe(false);
+    expect(storyboardUpdateInput.safeParse({ id: "sb-1", document: docOnVersion }).success).toBe(
+      false
+    );
+    expect(
+      compiledStoryboards.storyboardUpdateInput.safeParse({ id: "sb-1", document: docOnVersion })
+        .success
+    ).toBe(false);
+  });
+
+  it("rejects unexpected keys on composed_from in strict update schemas", () => {
+    const doc = makeDocument({
+      type: "video",
+      asset_id: "composed_1",
+      composed_from: {
+        base_asset_id: "base_1",
+        edit_ids: ["edit_1"],
+        extra: true
+      }
+    });
+    expect(storyboardUpdateInput.safeParse({ id: "sb-1", document: doc }).success).toBe(false);
+    expect(
+      compiledStoryboards.storyboardUpdateInput.safeParse({ id: "sb-1", document: doc }).success
+    ).toBe(false);
+  });
+});
+
+describe("clip-edit media procedure bounds", () => {
+  it("accepts valid composeClipInput and fitClipEditInput payloads", () => {
+    expect(
+      composeClipInput.safeParse({
+        storyboardId: "sb-1",
+        baseAssetId: "base-1",
+        segments: [
+          { asset_id: "base-1", in_seconds: 0, duration_seconds: 2, edit_id: null },
+          { asset_id: "res-1", in_seconds: 0, duration_seconds: 2, edit_id: "edit-1" }
+        ],
+        results: [{ asset_id: "res-1", range_seconds: 2 }]
+      }).success
+    ).toBe(true);
+
+    expect(
+      fitClipEditInput.safeParse({
+        storyboardId: "sb-1",
+        assetId: "raw-1",
+        sliceSeconds: 5,
+        offsetSeconds: 1,
+        durationSeconds: 2
+      }).success
+    ).toBe(true);
+  });
+
+  it.each([
+    [
+      "segment in_seconds above cap",
+      {
+        segments: [{ asset_id: "base-1", in_seconds: 1000, duration_seconds: 2, edit_id: null }],
+        results: []
+      }
+    ],
+    [
+      "segment duration_seconds above cap",
+      {
+        segments: [{ asset_id: "base-1", in_seconds: 0, duration_seconds: 1000, edit_id: null }],
+        results: []
+      }
+    ],
+    [
+      "segment window end above cap",
+      {
+        segments: [{ asset_id: "base-1", in_seconds: 250, duration_seconds: 100, edit_id: null }],
+        results: []
+      }
+    ],
+    [
+      "total segment duration above cap",
+      {
+        segments: [
+          { asset_id: "base-1", in_seconds: 0, duration_seconds: 200, edit_id: null },
+          { asset_id: "base-1", in_seconds: 0, duration_seconds: 200, edit_id: null }
+        ],
+        results: []
+      }
+    ],
+    [
+      "result range_seconds above cap",
+      {
+        segments: [{ asset_id: "res-1", in_seconds: 0, duration_seconds: 2, edit_id: "edit-1" }],
+        results: [{ asset_id: "res-1", range_seconds: 1000 }]
+      }
+    ],
+    [
+      "edit segment window exceeding its result range_seconds",
+      {
+        segments: [{ asset_id: "res-1", in_seconds: 1, duration_seconds: 2, edit_id: "edit-1" }],
+        results: [{ asset_id: "res-1", range_seconds: 2 }]
+      }
+    ]
+  ])("composeClipInput rejects %s", (_label, patch) => {
+    expect(
+      composeClipInput.safeParse({
+        storyboardId: "sb-1",
+        baseAssetId: "base-1",
+        ...patch
+      }).success
+    ).toBe(false);
+  });
+
+  it.each([
+    ["sliceSeconds above cap", { sliceSeconds: 1000, offsetSeconds: 0, durationSeconds: 2 }],
+    ["offsetSeconds above cap", { sliceSeconds: 10, offsetSeconds: 1000, durationSeconds: 2 }],
+    ["durationSeconds above cap", { sliceSeconds: 10, offsetSeconds: 0, durationSeconds: 1000 }],
+    ["range exceeding sliceSeconds", { sliceSeconds: 2, offsetSeconds: 1.5, durationSeconds: 1 }]
+  ])("fitClipEditInput rejects %s", (_label, timing) => {
+    expect(
+      fitClipEditInput.safeParse({
+        storyboardId: "sb-1",
+        assetId: "raw-1",
+        ...timing
+      }).success
+    ).toBe(false);
   });
 });

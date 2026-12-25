@@ -64,15 +64,19 @@ across a neck, wrist or knee reads as an amputation.
 ### Medium close-up (MCU)
 - **Purpose**: attention on the face while the shoulders still carry posture.
 - **Reads as**: from mid-chest up.
-- **Use when**: most emotional dialogue. The workhorse of drama.
+- **Use when**: most emotional dialogue, and reactions where posture, light and
+  place should keep playing around the face. The workhorse of drama.
 - **Spec**: "medium close-up".
 
 ### Close-up (CU)
 - **Purpose**: the face is the event. Thought becomes visible.
 - **Reads as**: head and the top of the shoulders. Headroom shrinks.
 - **Use when**: realisations, decisions, a reaction the scene turns on.
-- **Avoid when**: overused. If every shot is a close-up, none lands. Save the
-  tightest size for the turn of the scene.
+- **Avoid when**: overused. If every shot is a close-up, none lands. Keep
+  it for the turn of the scene.
+- **Parameters**: loose (shoulders and some of the place in frame) for a
+  reaction, so the face stays connected to what caused it. Tight when the
+  place no longer matters.
 - **Spec**: "close-up". Pair with a performance in `motion` per
   `film-directing-actors`. A close-up of a blank face is an empty frame.
 - **Check**: facial identity holds through the clip. Eyes are sharp.
@@ -166,8 +170,8 @@ effects below are tendencies, and context can reverse them.
 
 ## Choosing across a scene
 
-- Move in as the scene intensifies: wide, then medium, then close-up at the
-  turn. Jumping straight from wide to extreme close-up is a shock cut. Use
+- Move in as the scene intensifies: wide, then medium, then a medium close-up
+  or loose close-up at the turn. Jumping straight from wide to extreme close-up is a shock cut. Use
   it when shock is the intent.
 - Change size by at least one step between consecutive shots of the same
   subject, or the cut reads as a jump.

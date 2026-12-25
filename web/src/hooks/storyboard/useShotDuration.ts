@@ -17,6 +17,7 @@ import type { scripts } from "@nodetool-ai/protocol/api-schemas";
 import {
   effectiveShotDuration,
   scriptLinesById,
+  shotsWithAudioDurations,
   type EffectiveShotDuration
 } from "@nodetool-ai/timeline";
 
@@ -78,4 +79,36 @@ export const fetchShotDurationSeconds = async (
     // shot's own duration below.
   }
   return effectiveShotDuration(shot, linesById).seconds;
+};
+
+/** A run of shots at the lengths a render asks for, for one open board. */
+export const useMeasuredShots = (
+  boardId: string,
+  shots: readonly Shot[]
+): Shot[] => {
+  const linesById = useBoardScriptLines(boardId);
+  return useMemo(
+    () => shotsWithAudioDurations(shots, linesById),
+    [shots, linesById]
+  );
+};
+
+/** {@link useMeasuredShots} for a render that starts from a callback. */
+export const fetchMeasuredShots = async (
+  scriptId: string | null | undefined,
+  shots: readonly Shot[]
+): Promise<Shot[]> => {
+  if (!scriptId) {
+    return [...shots];
+  }
+  try {
+    const script = await trpcClient.scripts.get.query({ id: scriptId });
+    return shotsWithAudioDurations(
+      shots,
+      scriptLinesById(script.document.sections)
+    );
+  } catch {
+    // An unreadable script leaves each shot's own duration in charge.
+    return [...shots];
+  }
 };

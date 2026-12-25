@@ -15,7 +15,12 @@ import {
   getAssetFileName,
   localAssetPath
 } from "@nodetool-ai/asset-services/asset-paths";
-import { assetHasRasterThumbnail, thumbnailKey } from "@nodetool-ai/asset-services/thumbnail";
+import {
+  assetHasRasterThumbnail,
+  assetThumbnailIsClientDrawn,
+  hasStoredThumbnail,
+  thumbnailKey
+} from "@nodetool-ai/asset-services/thumbnail";
 import {
   externalAssetMtime,
   isExternalAssetOffline
@@ -100,7 +105,12 @@ export async function toAssetResponse(
   // it got last time, so the browser serves the bytes from its cache.
   const version = asset.updated_at;
   const buildUrl = sharedAssetUrlBuilder();
-  const hasThumbnail = assetHasRasterThumbnail(asset.content_type);
+  // The server can make a missing raster thumbnail on demand, so its URL is
+  // always valid. Nobody can fetch a drawn one before a client stored it.
+  const hasThumbnail =
+    assetHasRasterThumbnail(asset.content_type) ||
+    (assetThumbnailIsClientDrawn(asset.content_type) &&
+      (await hasStoredThumbnail(asset.user_id, asset.id).catch(() => false)));
   const [getUrl, thumbKeyUrl] = await Promise.all([
     fileName
       ? assetUrlKey(asset, fileName)
