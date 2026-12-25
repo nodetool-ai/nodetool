@@ -7,11 +7,13 @@ import fsPromises, { chmod, mkdir, mkdtemp, readdir, rm, unlink, writeFile } fro
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   boundsAfterWelcome,
   DaemonCapability,
   DaemonClient,
+  DaemonError,
   encodeFrame,
   endpointFor,
   FrameDecoder,
@@ -19,11 +21,13 @@ import {
   SHIPPED_DAEMON_VERSION,
   WIRE_VERSION
 } from "@nodetool-ai/daemon-client";
+import { encrypt } from "@nodetool-ai/security-core";
 import { SERVICE_IDS } from "@nodetool-ai/native-services/catalog";
 import {
   KNOWN_DAEMON_CAPABILITIES,
   type NativeDiagnosticsReport
 } from "@nodetool-ai/native-services/diagnostics";
+import { usesDaemonLocalSecretStore } from "../src/lean/localSecrets.js";
 import { createProgram } from "../src/lean/program.js";
 
 const tempDirs: string[] = [];
@@ -869,6 +873,160 @@ describe("nodetool info --json native diagnostics", () => {
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await unlink(endpoint.socket).catch(() => undefined);
+    }
+  });
+
+  it("OPUS-5: falls back to read-only SQLite stored keys when daemon is not-running and leaks zero secret values", async () => {
+    const root = await makeTempDir("nodetool-info-opus5-");
+    const dbDir = join(root, "data");
+    await mkdir(dbDir, { recursive: true });
+    const dbPath = join(dbDir, "nodetool.sqlite3");
+
+    const masterKey = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const openAiSecret = "sk-proj-CANARY_OPUS5_OPENAI_SECRET_VALUE_9911";
+    const anthropicSecret = "sk-ant-CANARY_OPUS5_ANTHROPIC_SECRET_VALUE_8822";
+    const encryptedOpenAi = encrypt(masterKey, "1", openAiSecret);
+    const encryptedAnthropic = encrypt(masterKey, "1", anthropicSecret);
+
+    const db = new DatabaseSync(dbPath);
+    try {
+      db.exec(`
+        CREATE TABLE nodetool_secrets (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          key TEXT NOT NULL,
+          encrypted_value TEXT NOT NULL
+        );
+      `);
+      const insert = db.prepare(
+        "INSERT INTO nodetool_secrets (id, user_id, key, encrypted_value) VALUES (?, ?, ?, ?)"
+      );
+      insert.run("s1", "1", "OPENAI_API_KEY", encryptedOpenAi);
+      insert.run("s2", "1", "ANTHROPIC_API_KEY", encryptedAnthropic);
+    } finally {
+      db.close();
+    }
+
+    // 1. Daemon mode enabled (NODETOOL_DAEMON=1), idle / not-running, WITH SECRETS_MASTER_KEY:
+    //    must fall back to read-only SQLite and report stored providers as set without leaking values.
+    const outWithKey: string[] = [];
+    await createProgram({
+      env: {
+        HOME: root,
+        DB_PATH: dbPath,
+        NODETOOL_DAEMON: "1",
+        SECRETS_MASTER_KEY: masterKey,
+        PATH: ""
+      },
+      stdout: (chunk) => outWithKey.push(chunk)
+    }).parseAsync(["node", "nodetool", "info", "--json"]);
+
+    const rawWithKey = outWithKey.join("");
+    for (const secret of [masterKey, openAiSecret, anthropicSecret, encryptedOpenAi, encryptedAnthropic]) {
+      expect(rawWithKey).not.toContain(secret);
+    }
+    const parsedWithKey = JSON.parse(rawWithKey) as InfoJsonOutput;
+    expect(parsedWithKey.native.daemon.state).toBe("not-running");
+    expect(parsedWithKey.providers.find((p) => p.id === "openai")?.status).toBe("set (stored)");
+    expect(parsedWithKey.providers.find((p) => p.id === "anthropic")?.status).toBe("set (stored)");
+    expect(parsedWithKey.providers.find((p) => p.id === "groq")?.status).toBe("not set");
+
+    // 2. Daemon mode enabled, idle / not-running, WITHOUT SECRETS_MASTER_KEY in shell env:
+    //    key names in nodetool_secrets are still reported as set without leaking ciphertext.
+    const outWithoutKey: string[] = [];
+    await createProgram({
+      env: {
+        HOME: root,
+        DB_PATH: dbPath,
+        NODETOOL_DAEMON: "1",
+        PATH: ""
+      },
+      stdout: (chunk) => outWithoutKey.push(chunk)
+    }).parseAsync(["node", "nodetool", "info", "--json"]);
+
+    const rawWithoutKey = outWithoutKey.join("");
+    for (const secret of [openAiSecret, anthropicSecret, encryptedOpenAi, encryptedAnthropic]) {
+      expect(rawWithoutKey).not.toContain(secret);
+    }
+    const parsedWithoutKey = JSON.parse(rawWithoutKey) as InfoJsonOutput;
+    expect(parsedWithoutKey.native.daemon.state).toBe("not-running");
+    expect(parsedWithoutKey.providers.find((p) => p.id === "openai")?.status).toBe("set (stored)");
+    expect(parsedWithoutKey.providers.find((p) => p.id === "anthropic")?.status).toBe("set (stored)");
+  });
+
+  it("OPUS-3: stays non-throwing and reports invalid NODETOOL_DAEMON_PATH diagnostics in nodetool info --json", async () => {
+    const root = await makeTempDir("nodetool-info-opus3-invalid-");
+    const dbPath = join(root, "absent-data", "nodetool.sqlite3");
+    const nonexistentOverride = join(root, "CANARY_OPUS3_INFO_NONEXISTENT_DIR", "nodetool-daemon");
+    const nonExecOverride = join(root, "CANARY_OPUS3_INFO_NONEXEC_DIR", "nodetool-daemon");
+    await mkdir(join(root, "CANARY_OPUS3_INFO_NONEXEC_DIR"), { recursive: true });
+    await writeFile(nonExecOverride, "#!/bin/sh\n", { mode: 0o644 });
+    if (process.platform !== "win32") {
+      await chmod(nonExecOverride, 0o644);
+    }
+
+    const cases: Array<{
+      readonly label: string;
+      readonly overridePath: string;
+      readonly expectedReason: "invalid_override" | "not_executable";
+      readonly canary: string;
+    }> = [
+      {
+        label: "nonexistent absolute override",
+        overridePath: nonexistentOverride,
+        expectedReason: "invalid_override",
+        canary: "CANARY_OPUS3_INFO_NONEXISTENT_DIR"
+      },
+      {
+        label: "relative override",
+        overridePath: "./CANARY_OPUS3_INFO_REL_DAEMON",
+        expectedReason: "invalid_override",
+        canary: "CANARY_OPUS3_INFO_REL_DAEMON"
+      }
+    ];
+    if (process.platform !== "win32" && typeof process.getuid === "function" && process.getuid() !== 0) {
+      cases.push({
+        label: "non-executable file override",
+        overridePath: nonExecOverride,
+        expectedReason: "not_executable",
+        canary: "CANARY_OPUS3_INFO_NONEXEC_DIR"
+      });
+    }
+
+    for (const testCase of cases) {
+      const env: NodeJS.ProcessEnv = {
+        HOME: root,
+        DB_PATH: dbPath,
+        NODETOOL_DAEMON_PATH: testCase.overridePath,
+        PATH: ""
+      };
+      // Confirm OPUS-3 fail-closed is active on runtime backend selection for this exact env.
+      expect(() => usesDaemonLocalSecretStore(env, "1"), testCase.label).toThrow(DaemonError);
+
+      // `nodetool info --json` must NOT throw and must report the invalid status, reason, and remediation.
+      const stdout: string[] = [];
+      await createProgram({
+        env,
+        stdout: (chunk) => stdout.push(chunk)
+      }).parseAsync(["node", "nodetool", "info", "--json"]);
+
+      const raw = stdout.join("");
+      expect(raw, testCase.label).not.toContain(testCase.canary);
+      const parsed = JSON.parse(raw) as InfoJsonOutput;
+      expect(parsed.native.overridesSet, testCase.label).toContain("NODETOOL_DAEMON_PATH");
+      expect(parsed.native.services["nodetool-daemon"], testCase.label).toMatchObject({
+        status: "invalid",
+        source: "env",
+        overrideVar: "NODETOOL_DAEMON_PATH",
+        reason: testCase.expectedReason
+      });
+      expect(
+        parsed.native.remediation.find((item) => item.subject === "nodetool-daemon"),
+        testCase.label
+      ).toMatchObject({
+        subject: "nodetool-daemon",
+        reason: testCase.expectedReason
+      });
     }
   });
 });
