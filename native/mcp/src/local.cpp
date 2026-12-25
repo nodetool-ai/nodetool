@@ -5,23 +5,28 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <cerrno>
+#include <cstring>
+#include <deque>
 #include <fstream>
 #include <iterator>
-#include <atomic>
-#include <deque>
 #include <map>
 #include <mutex>
 #include <optional>
 #include <span>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <utility>
 #include <vector>
 
 #if !defined(_WIN32)
+#include <fcntl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/un.h>
 #include <unistd.h>
 #endif
 
@@ -30,6 +35,26 @@ namespace fs = std::filesystem;
 namespace transport = daemon::transport;
 
 namespace {
+
+constexpr std::size_t kOutCompactThreshold = 65536;
+
+void resetOutBuffer(std::string& out, std::size_t& sent) {
+    sent = 0;
+    if (out.capacity() > kOutCompactThreshold) {
+        std::string().swap(out);
+    } else {
+        out.clear();
+    }
+}
+
+void compactOutBuffer(std::string& out, std::size_t& sent) {
+    if (sent == out.size()) {
+        resetOutBuffer(out, sent);
+    } else if (sent >= kOutCompactThreshold) {
+        out.erase(0, sent);
+        sent = 0;
+    }
+}
 
 transport::Endpoint daemonEndpoint(const Endpoint& endpoint) {
     transport::Endpoint out;
@@ -110,6 +135,80 @@ Result<transport::Fd> connectEndpoint(const Endpoint& endpoint) {
         return Error{Errc::NotFound, "no app listens at " + daemon::wire::pathUtf8(endpoint.socket), {}};
     }
     return connected;
+}
+
+Result<ConnectAttempt> startConnectEndpoint(const Endpoint& endpoint) {
+#if defined(_WIN32)
+    auto connected = connectEndpoint(endpoint);
+    if (!connected) return connected.error();
+    return ConnectAttempt{std::move(connected).value(), false};
+#else
+    if (auto dir = transport::checkEndpointDir(endpoint.dir, false); !dir) return dir.error();
+    sockaddr_un address{};
+    address.sun_family = AF_UNIX;
+    const std::string& text = endpoint.socket.native();
+    if (text.size() >= sizeof(address.sun_path)) {
+        return Error{Errc::Invalid, "socket path does not fit sun_path: " + text, {}};
+    }
+    std::memcpy(address.sun_path, text.data(), text.size());
+    transport::Fd fd(::socket(AF_UNIX, SOCK_STREAM, 0));
+    if (!fd.valid()) {
+        return Error{Errc::Internal, "socket: " + std::generic_category().message(errno), {}};
+    }
+    (void)::fcntl(fd.get(), F_SETFD, FD_CLOEXEC);
+#if defined(SO_NOSIGPIPE)
+    const int on = 1;
+    (void)::setsockopt(fd.get(), SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
+#endif
+    if (auto nb = transport::setNonBlocking(fd.get()); !nb) return nb.error();
+    while (true) {
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): POSIX sockaddr connect
+        const int rc = ::connect(fd.get(), reinterpret_cast<const sockaddr*>(&address), sizeof(sockaddr_un));
+        if (rc == 0) break;
+        const int err = errno;
+        if (err == EINTR) continue;
+        if (err == EISCONN) break;
+        if (err == ENOENT || err == ECONNREFUSED) {
+            return Error{Errc::NotFound, "no app listens at " + daemon::wire::pathUtf8(endpoint.socket), {}};
+        }
+        if (err == EINPROGRESS) {
+            return ConnectAttempt{std::move(fd), true};
+        }
+        if (err == EAGAIN || err == EWOULDBLOCK) {
+            return Error{Errc::Offline, "app socket is busy at " + daemon::wire::pathUtf8(endpoint.socket), {}, true};
+        }
+        return Error{Errc::Offline,
+                     "connect " + daemon::wire::pathUtf8(endpoint.socket) + ": " + std::generic_category().message(err),
+                     {},
+                     true};
+    }
+    if (!samePeerUser(fd.get())) {
+        return Error{Errc::Unauthorized, "the app socket belongs to another user", "peer_uid"};
+    }
+    return ConnectAttempt{std::move(fd), false};
+#endif
+}
+
+Result<void> finishConnectEndpoint(transport::Handle fd) {
+#if defined(_WIN32)
+    (void)fd;
+    return {};
+#else
+    if (fd < 0) return Error{Errc::Offline, "the app socket is closed", {}};
+    int soErr = 0;
+    socklen_t soLen = sizeof(soErr);
+    if (::getsockopt(fd, SOL_SOCKET, SO_ERROR, &soErr, &soLen) != 0) {
+        return Error{Errc::Offline, "getsockopt SO_ERROR: " + std::generic_category().message(errno), {}, true};
+    }
+    if (soErr != 0) {
+        const Errc code = (soErr == ENOENT || soErr == ECONNREFUSED) ? Errc::NotFound : Errc::Offline;
+        return Error{code, "connect failed: " + std::generic_category().message(soErr), {}, code == Errc::Offline};
+    }
+    if (!samePeerUser(fd)) {
+        return Error{Errc::Unauthorized, "the app socket belongs to another user", "peer_uid"};
+    }
+    return {};
+#endif
 }
 
 // IO thread state, except the fields under `mutex`.
@@ -233,8 +332,12 @@ bool LocalServer::Impl::read(std::uint64_t id, Connection& connection) {
         if (n <= 0) return false;
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): bytes as text
         const std::string_view bytes(reinterpret_cast<const char*>(buffer.data()), static_cast<std::size_t>(n));
-        for (auto& line : connection.reader.feed(bytes)) {
-            if (callbacks.message) callbacks.message(id, std::move(line));
+        for (auto& event : connection.reader.feedEvents(bytes)) {
+            if (event.oversized) {
+                if (callbacks.oversized) callbacks.oversized(id);
+            } else if (callbacks.message) {
+                callbacks.message(id, std::move(event.line));
+            }
         }
     }
 }
@@ -243,12 +346,15 @@ bool LocalServer::Impl::flush(Connection& connection) {
     while (connection.sent < connection.out.size()) {
         const std::string_view rest = std::string_view(connection.out).substr(connection.sent);
         const std::ptrdiff_t n = transport::sendSome(connection.fd.get(), std::as_bytes(std::span(rest.data(), rest.size())));
-        if (n == transport::kIoWouldBlock) return true;
+        if (n == transport::kIoWouldBlock) {
+            compactOutBuffer(connection.out, connection.sent);
+            return true;
+        }
         if (n < 0) return false;
         connection.sent += static_cast<std::size_t>(n);
+        compactOutBuffer(connection.out, connection.sent);
     }
-    connection.out.clear();
-    connection.sent = 0;
+    resetOutBuffer(connection.out, connection.sent);
     return true;
 }
 
@@ -386,6 +492,14 @@ Result<void> LocalSessions::listen(const Endpoint& endpoint) {
         post([weak, id] {
             const auto state = weak.lock();
             if (state) state->peers.erase(id);
+        });
+    };
+    callbacks.oversized = [weak, post](std::uint64_t id) {
+        post([weak, id] {
+            const auto state = weak.lock();
+            if (!state) return;
+            const auto it = state->peers.find(id);
+            if (it != state->peers.end()) it->second->session.rejectOversized();
         });
     };
     auto server = LocalServer::start(endpoint, std::move(callbacks));

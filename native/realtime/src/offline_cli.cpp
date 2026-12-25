@@ -10,13 +10,14 @@ std::filesystem::path pathFromUtf8(const std::string& value) {
     return std::filesystem::path(std::u8string(value.begin(), value.end()));
 }
 }
-int offlineMain(std::span<const std::string> arguments) {
+int offlineMain(std::span<const std::string> arguments, const std::atomic<bool>* cancel) {
     try {
         if (arguments.empty()) {
             std::cerr << "Usage: <runner> live plan.json --duration SECONDS --fps RATE --out NEW_DIRECTORY [--null-audio] [--catalog FILE] [--slot ID=FILE]...\n";
             return 2;
         }
         OfflineOptions options;
+        options.cancel = cancel;
         std::set<std::string_view> seen;
         for (std::size_t i = 1; i < arguments.size(); ++i) {
             const std::string_view flag(arguments[i]);
@@ -39,6 +40,10 @@ int offlineMain(std::span<const std::string> arguments) {
             }
         }
         if (options.output.empty()) { throw std::runtime_error("--out is required"); }
+        if (cancel && cancel->load(std::memory_order_acquire)) {
+            std::cerr << "$offline/cancelled: Offline export cancelled\n";
+            return 1;
+        }
         const auto path = pathFromUtf8(arguments[0]);
         const auto size = std::filesystem::file_size(path);
         if (size > 64ull * 1024 * 1024) { throw std::runtime_error("Plan exceeds 64 MiB"); }

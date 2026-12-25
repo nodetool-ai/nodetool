@@ -298,6 +298,12 @@ struct ServiceCallResult {
   explicit operator bool() const noexcept { return ok(); }
 };
 
+class GraphRunner;
+
+namespace detail {
+void stopForFastExit(GraphRunner& runner);
+}
+
 class GraphRunner {
 public:
   // One ProcessingMessage as a JSON object. Called on the worker thread.
@@ -389,6 +395,7 @@ public:
   int idleCollections() const;
 
 private:
+  friend void detail::stopForFastExit(GraphRunner& runner);
   struct Impl;
   std::unique_ptr<Impl> impl_;
 };

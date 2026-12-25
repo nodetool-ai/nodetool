@@ -23,9 +23,10 @@ all execution here is offline, with no playback or device callback.
 
 The output directory must not exist, and its parent must exist. The driver
 validates the plan and prepares executors before creating it. Each declared
-audio sink produces an interleaved IEEE float32 WAV at session rate and layout.
-Files are `audio.wav`, `audio-1.wav` and so on, in sink declaration order.
-Control-only plans write a silent `audio.wav`. Audio parameters use their plan
+device audio sink produces an interleaved IEEE float32 WAV at session rate and
+layout, while analysis tap sinks feed `AnalysisProcessor` without producing
+WAV files. Files are `audio.wav`, `audio-1.wav` and so on, in device-sink
+declaration order. Control-only plans write a silent `audio.wav`. Audio parameters use their plan
 values unless `audioControl` names a scalar audio-domain register. The driver
 resolves bindings during preparation into a preallocated dense snapshot,
 including sparse parameter slot IDs. Each quantum samples its endpoint value
@@ -39,11 +40,13 @@ output creation. A bound non-finite value or value outside float32 range aborts
 the export without publishing a success manifest. This synchronous binding
 does not implement WP13's live cross-thread synchronization.
 
-The driver closes every WAV before writing a temporary manifest and renaming
-it to `manifest.json`. The manifest records sample, quantum and control-frame
-counts, sink files, image-frame counts and sanitized sample counts.
-Failures preserve partial files for inspection without a success manifest.
-Existing output directories are rejected, including empty directories.
+The driver writes audio tracks to `.partial.wav` files and closes every WAV
+before writing `manifest.partial.json` and atomically renaming the WAVs and
+`manifest.json` into place. The manifest records sample, quantum and
+control-frame counts, sink files, image-frame counts and sanitized sample
+counts. Failures and `SIGTERM`/`SIGINT` cancellation close and remove partial
+files without publishing a success manifest. Existing output directories are
+rejected, including empty directories.
 
 ## Prepared render command
 
@@ -64,12 +67,14 @@ is required. Fragment and compute modules are supported after graph lowering.
 Catalog recipes must already be lowered to passes. Optional catalog inputs may
 be omitted and use the backend's prepared defaults.
 
-Each submitted frame is read back before the next is submitted. The offline
-host polls and may sleep while waiting, with a 60-second deadline per readback.
+Up to three submitted frames stay in flight across the staging ring while
+completed readbacks encode on a bounded PNG writer thread. The offline host
+polls and sleeps briefly while waiting, with a 60-second deadline per readback.
 These waits occur outside executor calls and are not realtime operations.
 The driver converts premultiplied RGBA8 readback to straight-alpha PNG pixels
 and writes `frame-000000.png`, `frame-000001.png` and subsequent files. Pixel
-conversion and encoding use host-owned storage, destroyed on return.
+conversion and encoding use bounded host-owned buffers, joined and destroyed
+on return.
 
 The render export fixture prepares render-only and mixed audio/render runs,
 checks decoded PNG pixels against a translucent red reference and compares

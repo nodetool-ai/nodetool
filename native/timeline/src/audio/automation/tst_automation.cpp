@@ -9,6 +9,7 @@
 #include "nodetool/kernels.h"
 #include "preview/SceneEval.h"
 #include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QJsonDocument>
 #include <QScopeGuard>
@@ -494,6 +495,77 @@ private slots:
         for (const auto& [frame,value] : samples) {
             QCOMPARE(plan.tracks[0].panSource->valueAt(frame*1000./48000,0),value);
         }
+    }
+    void thinAutomationSamplesLargeZigZagAndEquivalence() {
+        const auto referenceDp = [](const QJsonArray& input, double tol) {
+            const auto n = static_cast<std::size_t>(input.size());
+            std::vector<std::pair<double, double>> pts(n);
+            for (std::size_t i = 0; i < n; ++i) {
+                const auto obj = input[static_cast<qsizetype>(i)].toObject();
+                pts[i] = {obj.value(u"timeMs").toDouble(), obj.value(u"value").toDouble()};
+            }
+            std::vector<bool> keep(n, false);
+            keep.front() = keep.back() = true;
+            std::vector<std::pair<std::size_t, std::size_t>> stack{{0, n - 1}};
+            while (!stack.empty()) {
+                const auto [lo, hi] = stack.back();
+                stack.pop_back();
+                const auto [ax, ay] = pts[lo];
+                const auto [bx, by] = pts[hi];
+                const double span = bx - ax;
+                std::size_t worst = n;
+                double best = tol;
+                for (std::size_t i = lo + 1; i < hi; ++i) {
+                    const double line = ay + (span == 0.0 ? 0.0 : (by - ay) * (pts[i].first - ax) / span);
+                    const double d = std::abs(pts[i].second - line);
+                    if (d > best) { best = d; worst = i; }
+                }
+                if (worst < n) {
+                    keep[worst] = true;
+                    stack.emplace_back(lo, worst);
+                    stack.emplace_back(worst, hi);
+                }
+            }
+            QJsonArray out;
+            for (std::size_t i = 0; i < n; ++i) {
+                if (keep[i]) { out.append(input[static_cast<qsizetype>(i)]); }
+            }
+            return out;
+        };
+
+        // Verify hull segment tree produces exact Douglas-Peucker results across patterns > 64 samples.
+        QJsonArray zig500;
+        for (int i = 0; i < 500; ++i) { zig500.append(QJsonObject{{"timeMs", i * 10}, {"value", -6.0 - (i % 5)}}); }
+        QCOMPARE(thinAutomationSamples(zig500, 0.33), referenceDp(zig500, 0.33));
+
+        QJsonArray wave300;
+        for (int i = 0; i < 300; ++i) {
+            const double t = (i % 11 == 0 && i > 0) ? (i - 1) * 10.0 : i * 10.0;
+            wave300.append(QJsonObject{{"timeMs", t}, {"value", std::sin(i * 0.17) * 12.0 + std::cos(i * 0.53) * 3.0}});
+        }
+        QCOMPARE(thinAutomationSamples(wave300, 0.25), referenceDp(wave300, 0.25));
+
+        // SVC-PERF-2: 4,000 zig-zag samples must run in milliseconds, not >1 second.
+        QJsonArray zig4000;
+        for (int i = 0; i < 4000; ++i) { zig4000.append(QJsonObject{{"timeMs", i * 10}, {"value", -6.0 - (i % 5)}}); }
+        QElapsedTimer timer;
+        timer.start();
+        const QJsonArray thinned4000 = thinAutomationSamples(zig4000, 0.33);
+        const qint64 elapsedMs = timer.elapsed();
+        QVERIFY2(elapsedMs < 100, qPrintable(QString("thinAutomationSamples(4000) took %1 ms").arg(elapsedMs)));
+        QCOMPARE(thinned4000.first(), zig4000.first());
+        QCOMPARE(thinned4000.last(), zig4000.last());
+        // Sawtooth period 5 keeps every peak (i%5==0) and trough (i%5==4): 1600 vertices.
+        QCOMPARE(thinned4000.size(), 1600);
+
+        // Non-monotonic fallback stays fast and keeps endpoints.
+        QJsonArray unsorted;
+        for (int i = 0; i < 500; ++i) {
+            unsorted.append(QJsonObject{{"timeMs", (i % 2 == 0 ? i : 500 - i) * 10}, {"value", -6.0 - (i % 5)}});
+        }
+        const QJsonArray thinnedUnsorted = thinAutomationSamples(unsorted, 0.33);
+        QCOMPARE(thinnedUnsorted.first(), unsorted.first());
+        QCOMPARE(thinnedUnsorted.last(), unsorted.last());
     }
 };
 int main(int argc, char** argv) {

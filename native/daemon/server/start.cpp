@@ -78,19 +78,41 @@ Log::Log(const fs::path& dbDir) : m_path(wire::daemonLogPath(dbDir)) {
     m_out.open(m_path, std::ios::app);
 }
 
+Log::~Log() { flush(); }
+
 void Log::rotateIfLarge() {
     std::error_code ec;
     const auto size = fs::file_size(m_path, ec);
     if (ec || size < wire::kDaemonLogRotateBytes) return;
     // Two files are kept: daemon.log and daemon.log.1.
-    if (m_out.is_open()) m_out.close();
+    if (m_out.is_open()) {
+        m_out.flush();
+        m_out.close();
+    }
+    m_dirty = false;
+    m_unflushedBytes = 0;
     fs::path old = m_path;
     old += ".1";
     fs::rename(m_path, old, ec);
     m_written = 0;
 }
 
-void Log::line(std::string_view level, std::string_view text) {
+void Log::flush() {
+    if (!m_dirty || !m_out.is_open()) return;
+    m_out.flush();
+    m_dirty = false;
+    m_unflushedBytes = 0;
+    m_lastFlush = std::chrono::steady_clock::now();
+}
+
+void Log::flushIfDue(std::chrono::steady_clock::time_point now) {
+    if (!m_dirty) return;
+    if (now - m_lastFlush >= std::chrono::seconds(1)) {
+        flush();
+    }
+}
+
+void Log::line(std::string_view level, std::string_view text, bool sync) {
     if (m_written > (1U << 20U)) {
         rotateIfLarge();
         m_written = 0;
@@ -98,8 +120,17 @@ void Log::line(std::string_view level, std::string_view text) {
     if (!m_out.is_open()) m_out.open(m_path, std::ios::app);
     if (!m_out) return;
     m_out << transport::nowMs() << ' ' << level << ' ' << text << '\n';
-    m_out.flush();
-    m_written += text.size() + 32;
+    const std::size_t approx = text.size() + 32;
+    m_written += approx;
+    m_unflushedBytes += approx;
+    m_dirty = true;
+    const auto now = std::chrono::steady_clock::now();
+    if (sync || level != "info" || m_unflushedBytes >= 16384 || (now - m_lastFlush) >= std::chrono::seconds(1)) {
+        m_out.flush();
+        m_dirty = false;
+        m_unflushedBytes = 0;
+        m_lastFlush = now;
+    }
 }
 
 } // namespace nodetool::daemon::server

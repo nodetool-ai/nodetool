@@ -20,7 +20,6 @@ export const DEFAULT_VIDEO_ENCODER = {
 const H264_FALLBACK_ENCODERS = [
   "h264_videotoolbox",
   "h264_mf",
-  "h264_vaapi",
   "libopenh264"
 ];
 
@@ -47,24 +46,7 @@ export async function hasEncoder(name) {
   return host().hasEncoder(name);
 }
 
-async function resolveVideoEncoderSpec(spec) {
-  const base = spec ?? DEFAULT_VIDEO_ENCODER;
-  const codec = base.codec ?? DEFAULT_VIDEO_ENCODER.codec;
-  if (codec !== "libx264" || (await hasEncoder("libx264"))) {
-    return base;
-  }
-  let fallback = null;
-  for (const candidate of H264_FALLBACK_ENCODERS) {
-    if (await hasEncoder(candidate)) {
-      fallback = candidate;
-      break;
-    }
-  }
-  if (!fallback) {
-    // Let the host reject with its canonical allowlist ("codec is not granted")
-    // or missing-encoder error instead of masking grant enforcement.
-    return base;
-  }
+function adaptFallbackSpec(base, fallback) {
   const filtered = {};
   if (base.options && typeof base.options === "object") {
     for (const [key, value] of Object.entries(base.options)) {
@@ -85,6 +67,57 @@ async function resolveVideoEncoderSpec(spec) {
     codec: fallback,
     options: filtered
   };
+}
+
+async function resolveVideoEncoderCandidates(spec) {
+  const base = spec ?? DEFAULT_VIDEO_ENCODER;
+  const codec = base.codec ?? DEFAULT_VIDEO_ENCODER.codec;
+  if (codec !== "libx264" || (await hasEncoder("libx264"))) {
+    return [base];
+  }
+  const candidates = [];
+  for (const candidate of H264_FALLBACK_ENCODERS) {
+    if (await hasEncoder(candidate)) {
+      candidates.push(adaptFallbackSpec(base, candidate));
+    }
+  }
+  // If no granted software-compatible fallback exists, return `base` so the
+  // host raises its canonical allowlist / unavailable-encoder error.
+  return candidates.length > 0 ? candidates : [base];
+}
+
+async function resolveVideoEncoderSpec(spec) {
+  const candidates = await resolveVideoEncoderCandidates(spec);
+  return candidates[0];
+}
+
+// Allocates a unique, exclusively owned staging directory near `outPath` via
+// the host's MediaStaging facility (falling back to fs.promises.mkdtemp if
+// running under a test mock host without tempDir). Releases ONLY the directory
+// allocated by this call.
+async function withOwnedStagingDir(outPath, fn) {
+  const media = host();
+  if (typeof media.tempDir === "function" && typeof media.releaseTempDir === "function") {
+    const dir = media.tempDir(outPath);
+    try {
+      return await fn(dir);
+    } finally {
+      try {
+        media.releaseTempDir(dir);
+      } catch {}
+    }
+  }
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const slash = Math.max(outPath.lastIndexOf("/"), outPath.lastIndexOf("\\"));
+  const parent = slash > 0 ? outPath.slice(0, slash) : ".";
+  const dir = await mkdtemp(`${parent}/.nt-media-`);
+  try {
+    return await fn(dir);
+  } finally {
+    try {
+      await rm(dir, { recursive: true, force: true });
+    } catch {}
+  }
 }
 
 async function resolveAudioEncoderName(codec) {
@@ -471,104 +504,101 @@ export async function muxStreamCopy(opts) {
 
 // The timeline's explicit rough-cut fallback. Pictures are streamed, not retained as a whole movie.
 export async function concatSegments(options) {
-  const { unlink } = await import("node:fs/promises");
-  const picturePath = `${options.outPath}.native-picture.mp4`;
-  const encoder = await openVideoFrameEncoder({
-    outPath: picturePath,
-    fps: options.fps,
-    width: options.width,
-    height: options.height,
-    input: "rgba",
-    spec: options.video,
-    signal: options.signal
-  });
-  const inputs = [];
-  const steps = [];
-  const labels = [];
-  let elapsed = 0;
-  try {
-    for (const segment of options.segments) {
-      poll(options.signal);
-      if (!(segment.durationSec > 0 && Number.isFinite(segment.durationSec)))
-        throw new Error(
-          "Native concat requires finite positive segment duration"
-        );
-      const count = Math.ceil(segment.durationSec * options.fps - 1e-9);
-      let reader = null;
-      let last = new Uint8Array(options.width * options.height * 4);
-      if (segment.kind !== "blank")
-        reader = await openRgbaFrameReader({
-          filePath: segment.filePath,
-          seekSec: segment.inSec ?? 0,
-          filter: [
-            options.videoFilter,
-            `fps=${options.fps}:round=up`,
-            "format=rgba"
-          ]
-            .filter(Boolean)
-            .join(","),
-          signal: options.signal
-        });
-      try {
-        for (let i = 0; i < count; i++) {
-          const f = reader ? await reader.next() : null;
-          if (f) last = f.rgba;
-          await encoder.write(last);
-        }
-      } finally {
-        await reader?.close();
-      }
-      if (
-        segment.kind === "video" &&
-        segment.withAudio &&
-        (await probeHasAudio(segment.filePath))
-      ) {
-        const index = inputs.length;
-        inputs.push({
-          filePath: segment.filePath,
-          kind: "audio",
-          label: `s${index}`
-        });
-        steps.push(
-          `[s${index}]atrim=start=${segment.inSec ?? 0}:end=${Math.min(segment.outSec ?? Infinity, (segment.inSec ?? 0) + segment.durationSec)},asetpts=PTS-STARTPTS,adelay=${Math.round(elapsed * 1000)}|${Math.round(elapsed * 1000)}[a${index}]`
-        );
-        labels.push(`[a${index}]`);
-      }
-      elapsed += count / options.fps;
-    }
-    await encoder.finish();
-    const graph = labels.length
-      ? [
-          ...steps,
-          `${labels.join("")}amix=inputs=${labels.length}:duration=longest:normalize=0,apad[out]`
-        ].join(";")
-      : "anullsrc=r=48000:cl=stereo[out]";
-    const audio = await openFilterComplex({
-      inputs,
-      graph,
-      output: "out",
-      outputKind: "audio",
+  await withOwnedStagingDir(options.outPath, async (stageDir) => {
+    const picturePath = `${stageDir}/picture.mp4`;
+    const encoder = await openVideoFrameEncoder({
+      outPath: picturePath,
+      fps: options.fps,
+      width: options.width,
+      height: options.height,
+      input: "rgba",
+      spec: options.video,
       signal: options.signal
     });
+    const inputs = [];
+    const steps = [];
+    const labels = [];
+    let elapsed = 0;
     try {
-      await muxAudioWithVideoCopy({
-        videoPath: picturePath,
-        audio: audio.frames(),
-        outPath: options.outPath,
-        codec: options.audioCodec,
+      for (const segment of options.segments) {
+        poll(options.signal);
+        if (!(segment.durationSec > 0 && Number.isFinite(segment.durationSec)))
+          throw new Error(
+            "Native concat requires finite positive segment duration"
+          );
+        const count = Math.ceil(segment.durationSec * options.fps - 1e-9);
+        let reader = null;
+        let last = new Uint8Array(options.width * options.height * 4);
+        if (segment.kind !== "blank")
+          reader = await openRgbaFrameReader({
+            filePath: segment.filePath,
+            seekSec: segment.inSec ?? 0,
+            filter: [
+              options.videoFilter,
+              `fps=${options.fps}:round=up`,
+              "format=rgba"
+            ]
+              .filter(Boolean)
+              .join(","),
+            signal: options.signal
+          });
+        try {
+          for (let i = 0; i < count; i++) {
+            const f = reader ? await reader.next() : null;
+            if (f) last = f.rgba;
+            await encoder.write(last);
+          }
+        } finally {
+          await reader?.close();
+        }
+        if (
+          segment.kind === "video" &&
+          segment.withAudio &&
+          (await probeHasAudio(segment.filePath))
+        ) {
+          const index = inputs.length;
+          inputs.push({
+            filePath: segment.filePath,
+            kind: "audio",
+            label: `s${index}`
+          });
+          steps.push(
+            `[s${index}]atrim=start=${segment.inSec ?? 0}:end=${Math.min(segment.outSec ?? Infinity, (segment.inSec ?? 0) + segment.durationSec)},asetpts=PTS-STARTPTS,adelay=${Math.round(elapsed * 1000)}|${Math.round(elapsed * 1000)}[a${index}]`
+          );
+          labels.push(`[a${index}]`);
+        }
+        elapsed += count / options.fps;
+      }
+      await encoder.finish();
+      const graph = labels.length
+        ? [
+            ...steps,
+            `${labels.join("")}amix=inputs=${labels.length}:duration=longest:normalize=0,apad[out]`
+          ].join(";")
+        : "anullsrc=r=48000:cl=stereo[out]";
+      const audio = await openFilterComplex({
+        inputs,
+        graph,
+        output: "out",
+        outputKind: "audio",
         signal: options.signal
       });
-    } finally {
-      await audio.close();
+      try {
+        await muxAudioWithVideoCopy({
+          videoPath: picturePath,
+          audio: audio.frames(),
+          outPath: options.outPath,
+          codec: options.audioCodec,
+          signal: options.signal
+        });
+      } finally {
+        await audio.close();
+      }
+    } catch (error) {
+      await encoder.abort();
+      throw error;
     }
-  } catch (error) {
-    await encoder.abort();
-    throw error;
-  } finally {
-    try {
-      await unlink(picturePath);
-    } catch {}
-  }
+  });
 }
 
 // `source`'s first audio track as 16-bit PCM WAV at `outPath`, at its own rate
@@ -584,15 +614,8 @@ export async function convertAudioToWav(source, outPath, options = {}) {
   if (maxOutputBytes !== null && maxOutputBytes < 44) {
     throw new Error("Native media output byte quota exceeded");
   }
-  const { writeFile, unlink } = await import("node:fs/promises");
-  let path = source;
-  let temp = null;
-  if (typeof source !== "string") {
-    temp = `${outPath}.native-source`;
-    await writeFile(temp, source);
-    path = temp;
-  }
-  try {
+  const { writeFile } = await import("node:fs/promises");
+  const runConvert = async (path) => {
     const info = await probeMedia(path, options);
     if (!info.audio) throw new Error("The media has no audio track");
     const sampleRate = options.sampleRate ?? info.audio.sampleRate;
@@ -616,19 +639,43 @@ export async function convertAudioToWav(source, outPath, options = {}) {
     text(36, "data"); view.setUint32(40, count * 2, true);
     joinChunks(pcm.chunks, wav, 44);
     await writeFile(outPath, wav);
-  } finally {
-    if (temp) { try { await unlink(temp); } catch {} }
+  };
+  if (typeof source === "string") {
+    await runConvert(source);
+    return;
   }
+  await withOwnedStagingDir(outPath, async (stageDir) => {
+    const temp = `${stageDir}/source`;
+    await writeFile(temp, source);
+    await runConvert(temp);
+  });
 }
 
-const GRAPH_INPUT_RE = /\[(\d+):([va])(?::\d+)?\]/g;
+const GRAPH_INPUT_RE = /\[(\d+):([va])(?::(\d+))?\]/g;
+
+function validateInputWindow(source) {
+  if (!source) return;
+  const seekSec = source.seekSec !== undefined && source.seekSec > 0 ? source.seekSec : 0;
+  if (source.seekSec !== undefined && (!Number.isFinite(source.seekSec) || source.seekSec < 0)) {
+    throw new RangeError("Media seekSec out of range");
+  }
+  if (source.toSec !== undefined) {
+    if (!Number.isFinite(source.toSec) || source.toSec < 0) {
+      throw new RangeError("Media toSec out of range");
+    }
+    if (source.toSec <= seekSec) {
+      throw new RangeError("Media toSec must be greater than seekSec");
+    }
+  }
+}
 
 async function validateGraphReferences(graph, inputs, signal) {
   const seen = new Set();
   for (const match of graph.matchAll(GRAPH_INPUT_RE)) {
     const idx = Number(match[1]);
     const kind = match[2] === "v" ? "video" : "audio";
-    const label = `${idx}:${match[2]}`;
+    const ordinal = match[3] !== undefined ? Number(match[3]) : null;
+    const label = ordinal !== null ? `${idx}:${match[2]}:${ordinal}` : `${idx}:${match[2]}`;
     if (seen.has(label)) continue;
     seen.add(label);
     const source = inputs[idx];
@@ -655,6 +702,7 @@ async function resolveStreamPlan(plan, kind, inputs, signal) {
   const index = "copy" in plan ? plan.copy : (plan.input ?? 0);
   const source = inputs[index];
   if (!source) throw new Error(`There is no input ${index}`);
+  validateInputWindow(source);
   const info = await probeMedia(source.filePath, { signal });
   if (!info[kind]) {
     if (plan.optional) return null;
@@ -737,7 +785,6 @@ export async function transformMedia(opts) {
     return;
   }
 
-  const { unlink } = await import("node:fs/promises");
   const fmtLower = String(opts.format ?? "").toLowerCase();
   const tempExt =
     fmtLower === "matroska" || fmtLower === "mkv" || /\.mkv$/i.test(opts.outPath)
@@ -747,16 +794,20 @@ export async function transformMedia(opts) {
         : fmtLower === "mov" || /\.mov$/i.test(opts.outPath)
           ? ".mov"
           : ".mp4";
-  let picturePath = null;
-  let temp = null;
-  try {
+
+  const needsStaging =
+    (isVideoCopy &&
+      Boolean(inputs[videoPlan.copy].seekSec || inputs[videoPlan.copy].toSec !== undefined)) ||
+    (!isVideoCopy && Boolean(audioPlan));
+
+  const runTransformBody = async (stageDir) => {
+    let picturePath = null;
     if (isVideoCopy) {
       const source = inputs[videoPlan.copy];
       if (!source.seekSec && source.toSec === undefined) {
         picturePath = source.filePath;
       } else {
-        temp = `${opts.outPath}.native-picture${tempExt}`;
-        picturePath = temp;
+        picturePath = `${stageDir}/picture${tempExt}`;
         await host().muxStreamCopy({
           inputs: [
             {
@@ -771,7 +822,7 @@ export async function transformMedia(opts) {
         });
       }
     } else {
-      picturePath = audioPlan ? (temp = `${opts.outPath}.native-picture${tempExt}`) : opts.outPath;
+      picturePath = audioPlan ? `${stageDir}/picture${tempExt}` : opts.outPath;
       await encodePicture(
         videoPlan,
         inputs,
@@ -817,8 +868,12 @@ export async function transformMedia(opts) {
     } finally {
       await audio.close();
     }
-  } finally {
-    if (temp) { try { await unlink(temp); } catch {} }
+  };
+
+  if (needsStaging) {
+    await withOwnedStagingDir(opts.outPath, runTransformBody);
+  } else {
+    await runTransformBody(null);
   }
 }
 
@@ -826,17 +881,20 @@ export async function transformMedia(opts) {
 function planFilter(plan, kind, inputs, tail) {
   if ("graph" in plan) {
     const found = new Map();
-    const graph = plan.graph.replace(GRAPH_INPUT_RE, (_, n, k) => {
+    const graph = plan.graph.replace(GRAPH_INPUT_RE, (_, n, k, ord) => {
       const source = inputs[Number(n)];
-      if (!source) throw new Error(`The graph reads [${n}:${k}] but there is no input ${n}`);
-      const label = `i${n}${k}`;
-      if (!found.has(label))
+      const refLabel = ord !== undefined ? `${n}:${k}:${ord}` : `${n}:${k}`;
+      if (!source) throw new Error(`The graph reads [${refLabel}] but there is no input ${n}`);
+      const label = ord !== undefined ? `i${n}${k}_${ord}` : `i${n}${k}`;
+      if (!found.has(label)) {
         found.set(label, {
           filePath: source.filePath,
           kind: k === "v" ? "video" : "audio",
           label,
-          seekSec: source.seekSec ?? 0
+          seekSec: source.seekSec ?? 0,
+          ...(ord !== undefined ? { streamIndex: Number(ord) } : {})
         });
+      }
       return `[${label}]`;
     });
     return {
@@ -847,11 +905,12 @@ function planFilter(plan, kind, inputs, tail) {
     };
   }
   const source = inputs[plan.input ?? 0];
+  validateInputWindow(source);
   const seekSec = source.seekSec > 0 ? source.seekSec : 0;
   const prefix = kind === "audio" ? "a" : "";
   const chain = [
     seekSec > 0 ? `${prefix}trim=start=0` : null,
-    source.toSec !== undefined && source.toSec > seekSec ? `${prefix}trim=end=${source.toSec - seekSec}` : null,
+    source.toSec !== undefined ? `${prefix}trim=end=${source.toSec - seekSec}` : null,
     plan.filter,
     tail
   ].filter(Boolean).join(",") || (kind === "audio" ? "anull" : "null");
@@ -877,24 +936,37 @@ async function encodePicture(plan, inputs, outPath, opts, signal) {
     throw new Error(`${first?.filePath ?? "input"} has no video stream`);
   }
   const fps = info?.video?.nominalFps || info?.video?.averageFps || 30;
-  const resolvedSpec = await resolveVideoEncoderSpec(opts.videoEncoder ?? DEFAULT_VIDEO_ENCODER);
-  const setparams = colorSetparamsFilter(resolvedSpec.options);
-  const combinedFilter = [resolvedSpec.filter, setparams].filter(Boolean).join(",");
-  const spec = combinedFilter ? { ...resolvedSpec, filter: combinedFilter } : resolvedSpec;
+  const candidates = await resolveVideoEncoderCandidates(opts.videoEncoder ?? DEFAULT_VIDEO_ENCODER);
+  const makeSpec = (resolvedSpec) => {
+    const setparams = colorSetparamsFilter(resolvedSpec.options);
+    const combinedFilter = [resolvedSpec.filter, setparams].filter(Boolean).join(",");
+    return combinedFilter ? { ...resolvedSpec, filter: combinedFilter } : resolvedSpec;
+  };
   if (typeof host().runPipeline === "function") {
-    poll(signal);
-    const filter = planFilter(plan, "video", inputs, `fps=${fps}`);
-    await host().runPipeline({
-      filter,
-      outPath,
-      fps,
-      spec,
-      ...(opts.format ? { format: opts.format } : {}),
-      ...(opts.muxerOptions ? { muxerOptions: opts.muxerOptions } : {}),
-      ...(opts.maxOutputBytes !== undefined ? { maxOutputBytes: opts.maxOutputBytes } : {})
-    });
-    return;
+    let lastError = null;
+    for (let i = 0; i < candidates.length; i += 1) {
+      poll(signal);
+      const spec = makeSpec(candidates[i]);
+      const filter = planFilter(plan, "video", inputs, `fps=${fps}`);
+      try {
+        await host().runPipeline({
+          filter,
+          outPath,
+          fps,
+          spec,
+          ...(opts.format ? { format: opts.format } : {}),
+          ...(opts.muxerOptions ? { muxerOptions: opts.muxerOptions } : {}),
+          ...(opts.maxOutputBytes !== undefined ? { maxOutputBytes: opts.maxOutputBytes } : {})
+        });
+        return;
+      } catch (error) {
+        lastError = error;
+        if (signal?.aborted || i + 1 >= candidates.length) throw error;
+      }
+    }
+    throw lastError;
   }
+  const spec = makeSpec(candidates[0]);
   const filter = planFilter(plan, "video", inputs, `fps=${fps},format=rgba`);
   const run = await openFilterComplex({
     ...filter,

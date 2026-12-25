@@ -199,8 +199,40 @@ void SecretsService::onKeyLoaded(Result<void> loaded) {
 }
 
 void SecretsService::start(Waiting waiting) {
-    if (waiting.op.kind == SecretOp::Kind::Get) startRead(waiting.connection, waiting.requestId, std::move(waiting.op));
-    else enqueueWrite(std::move(waiting));
+    if (waiting.op.kind == SecretOp::Kind::Get) {
+        startRead(waiting.connection, waiting.requestId, std::move(waiting.op));
+        return;
+    }
+    if (waiting.op.kind == SecretOp::Kind::Set && !m_store->hasDerivedKey(waiting.op.userId)) {
+        // Derive and cache the 100k-round PBKDF2 user key on a read worker outside the
+        // global write token before enqueuing the write into WriteScheduler (D-LOCK-5).
+        const std::string userId = waiting.op.userId;
+        m_waitingDerivation.push_back(std::move(waiting));
+        if (m_derivingUsers.insert(userId).second) {
+            m_store->ensureUserKey(userId, [post = m_host.post, uid = userId](std::optional<WireError> error) mutable {
+                post([uid = std::move(uid), error = std::move(error)](SecretsService& self) mutable {
+                    self.onUserKeyReady(uid, std::move(error));
+                });
+            });
+        }
+        return;
+    }
+    enqueueWrite(std::move(waiting));
+}
+
+void SecretsService::onUserKeyReady(const std::string& userId, std::optional<WireError> error) {
+    m_derivingUsers.erase(userId);
+    std::vector<Waiting> ready;
+    std::vector<Waiting> remaining;
+    for (auto& waiting : m_waitingDerivation) {
+        if (waiting.op.userId == userId) ready.push_back(std::move(waiting));
+        else remaining.push_back(std::move(waiting));
+    }
+    m_waitingDerivation = std::move(remaining);
+    for (auto& waiting : ready) {
+        if (error) m_host.refuse(waiting.connection, waiting.requestId, *error);
+        else enqueueWrite(std::move(waiting));
+    }
 }
 
 void SecretsService::startRead(std::uint64_t connection, std::uint64_t requestId, SecretOp op) {
@@ -254,17 +286,23 @@ void SecretsService::finish(std::uint64_t connection, std::uint64_t requestId, S
 }
 
 bool SecretsService::cancelWaiting(std::uint64_t connection, std::uint64_t requestId) {
-    return std::erase_if(m_waiting, [&](const Waiting& waiting) {
-               return waiting.connection == connection && waiting.requestId == requestId;
-           }) > 0;
+    const auto matches = [&](const Waiting& waiting) {
+        return waiting.connection == connection && waiting.requestId == requestId;
+    };
+    const std::size_t removedKey = std::erase_if(m_waiting, matches);
+    const std::size_t removedDerive = std::erase_if(m_waitingDerivation, matches);
+    return (removedKey + removedDerive) > 0;
 }
 
 void SecretsService::dropConnection(std::uint64_t connection) {
-    std::erase_if(m_waiting, [connection](const Waiting& waiting) { return waiting.connection == connection; });
+    const auto matches = [connection](const Waiting& waiting) { return waiting.connection == connection; };
+    std::erase_if(m_waiting, matches);
+    std::erase_if(m_waitingDerivation, matches);
 }
 
 void SecretsService::beginDrain(const WireError& shutting) {
     for (const auto& waiting : std::exchange(m_waiting, {})) m_host.refuse(waiting.connection, waiting.requestId, shutting);
+    for (const auto& waiting : std::exchange(m_waitingDerivation, {})) m_host.refuse(waiting.connection, waiting.requestId, shutting);
 }
 
 } // namespace nodetool::daemon::server

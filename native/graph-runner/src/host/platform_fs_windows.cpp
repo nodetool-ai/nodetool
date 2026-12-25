@@ -293,6 +293,34 @@ char* mkdtemp(char* pattern) {
 int unlinkat(int parent, const char* name, int flags) { return removeHandle(relativeHandle(parent, name, DELETE | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES, FILE_OPEN, FILE_OPEN_REPARSE_POINT), (flags & AT_REMOVEDIR) != 0); }
 int unlink(const char* path) { return removeHandle(pathHandle(path, DELETE | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT), false); }
 int rmdir(const char* path) { return removeHandle(pathHandle(path, DELETE | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT), true); }
+int openStagedWrite(int parent, const char* name) {
+  auto value = relativeHandle(parent, name, GENERIC_WRITE | DELETE, FILE_CREATE,
+      FILE_NON_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT);
+  if (!value) return -1;
+  return finishOpen(std::move(value), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC);
+}
+int renameHandleAt(int fd, int toParent, const char* to) {
+  if (!component(to)) return -1;
+  const auto name = wide(to);
+  if (name.empty()) return -1;
+  const size_t size = sizeof(NativeRenameInformation) + name.size() * sizeof(wchar_t);
+  auto storage = std::make_unique<std::byte[]>(size);
+  auto* info = reinterpret_cast<NativeRenameInformation*>(storage.get());
+  // POSIX semantics replace a destination that other handles hold open, as
+  // POSIX rename does. Those handles keep reading the replaced file.
+  info->Flags = kRenameReplaceIfExists | kRenamePosixSemantics;
+  info->RootDirectory = handle(toParent);
+  info->FileNameLength = static_cast<ULONG>(name.size() * sizeof(wchar_t));
+  std::memcpy(info->FileName, name.data(), info->FileNameLength);
+  IO_STATUS_BLOCK status{};
+  NTSTATUS result = NtSetInformationFile(handle(fd), &status, info, static_cast<ULONG>(size), NativeFileInformationClass::RenameEx);
+  if (result < 0 && unsupported(result)) {
+    // The legacy class reads the first byte as ReplaceIfExists. It fails while the destination is open.
+    info->Flags = TRUE;
+    result = NtSetInformationFile(handle(fd), &status, info, static_cast<ULONG>(size), NativeFileInformationClass::Rename);
+  }
+  return result >= 0 ? 0 : fail(RtlNtStatusToDosError(result));
+}
 int renameat(int fromParent, const char* from, int toParent, const char* to) {
   if (!component(to)) return -1;
   auto source = relativeHandle(fromParent, from, DELETE, FILE_OPEN, FILE_OPEN_REPARSE_POINT);

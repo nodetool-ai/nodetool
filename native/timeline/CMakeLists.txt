@@ -113,7 +113,7 @@ if(NT_TIMELINE_DOCUMENT_SERVICE_ONLY)
     target_compile_options(timeline_core PRIVATE ${NT_WARNINGS})
     include(src/documentservice/Registrars.cmake)
     qt_add_executable(timeline-document-service ${NT_DOCUMENT_REGISTRARS}
-        src/documentservice/main.cpp src/documentservice/Session.h src/documentservice/Delta.h
+        src/documentservice/main.cpp src/documentservice/ApplyDelta.cpp src/documentservice/Session.h src/documentservice/Delta.h
         src/documentservice/Storyboard.h ../storyboard/src/StoryDrafts.cpp
         ../timeline-player/src/audio/effects/fable/FableDsp.cpp
         ../timeline-player/src/audio/effects/fable/FableParametricEq.cpp
@@ -611,7 +611,7 @@ option(NT_TIMELINE_DOCUMENT_SERVICE "Build the experimental in-memory timeline s
 if(NT_TIMELINE_DOCUMENT_SERVICE)
     include(src/documentservice/Registrars.cmake)
     qt_add_executable(timeline-document-service ${NT_DOCUMENT_REGISTRARS}
-        src/documentservice/main.cpp src/documentservice/Session.h src/documentservice/Delta.h
+        src/documentservice/main.cpp src/documentservice/ApplyDelta.cpp src/documentservice/Session.h src/documentservice/Delta.h
         src/documentservice/Storyboard.h ../storyboard/src/StoryDrafts.cpp)
     target_include_directories(timeline-document-service PRIVATE ../storyboard/src)
     set_target_properties(timeline-document-service PROPERTIES MACOSX_BUNDLE FALSE WIN32_EXECUTABLE FALSE)

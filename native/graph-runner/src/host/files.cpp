@@ -392,13 +392,41 @@ uint64_t randomTempTag() {
   return (hi << 32U) ^ lo;
 }
 
+std::string unpredictableTempName(uint64_t instanceTag, std::atomic<uint64_t>& seq) {
+  std::random_device rd;
+  std::array<uint32_t, 4> words{rd(), rd(), rd(), rd()};
+  const uint64_t counter = seq.fetch_add(1, std::memory_order_relaxed);
+  words[0] ^= static_cast<uint32_t>(instanceTag);
+  words[1] ^= static_cast<uint32_t>(instanceTag >> 32U);
+  words[2] ^= static_cast<uint32_t>(counter);
+  words[3] ^= static_cast<uint32_t>(counter >> 32U);
+  static constexpr char kHex[] = "0123456789abcdef";
+  std::string out = ".tmp-" + std::to_string(fsapi::getpid()) + "-";
+  out.reserve(out.size() + 32);
+  for (uint32_t w : words) {
+    for (unsigned nibble = 0; nibble < 8U; ++nibble) {
+      out.push_back(kHex[(w >> (28U - nibble * 4U)) & 0xFU]);
+    }
+  }
+  return out;
+}
+
+bool sameFileIdentity(const fsapi::FileStat& a, const fsapi::FileStat& b) noexcept {
+  return a.st_dev == b.st_dev && a.st_ino == b.st_ino;
+}
+
 // Inspects an existing target entry inside its held parent directory without
 // following symlinks. Refuses directories, symlinks, non-regular files, and
-// hard-linked files so an overwrite never modifies or replaces them.
+// hard-linked files. When `verifyWriteAccess` is true and the existing target
+// is not the same inode as `sameSourceStat`, also opens the target with
+// O_WRONLY | O_NOFOLLOW (without O_TRUNC) so read-only targets (e.g. 0444 or
+// Windows FILE_ATTRIBUTE_READONLY) are refused instead of bypassed via rename.
 // Returns true when an existing regular file was found, filling `outStat` if
 // provided.
 bool checkOverwriteTarget(int parentFd, const std::string& leaf, const std::string& path,
-                          const char* syscall, fsapi::FileStat* outStat = nullptr) {
+                          const char* syscall, fsapi::FileStat* outStat = nullptr,
+                          bool verifyWriteAccess = true,
+                          const fsapi::FileStat* sameSourceStat = nullptr) {
   fsapi::FileStat st {};
   if (fsapi::fstatat(parentFd, leaf.c_str(), &st, AT_SYMLINK_NOFOLLOW) != 0) {
     if (errno == ENOENT) return false;
@@ -408,8 +436,64 @@ bool checkOverwriteTarget(int parentFd, const std::string& leaf, const std::stri
   if (S_ISLNK(st.st_mode)) throwErrno(ELOOP, syscall, path);
   if (!S_ISREG(st.st_mode)) throw FsError("EACCES", syscall, path, "not a regular file");
   if (st.st_nlink > 1) throw FsError("EACCES", syscall, path, "hard-linked file");
+  if (sameSourceStat != nullptr && sameFileIdentity(*sameSourceStat, st)) {
+    if (outStat != nullptr) *outStat = st;
+    return true;
+  }
+  if (verifyWriteAccess) {
+    UniqueFd existing(fsapi::openat(parentFd, leaf.c_str(), O_WRONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK));
+    if (!existing) {
+      if (errno == ENOENT) return false;
+      throwErrno(errno, syscall, path);
+    }
+    if (fsapi::fstat(existing.get(), &st) != 0) throwErrno(errno, "fstat", path);
+    if (S_ISDIR(st.st_mode)) throw FsError("EISDIR", syscall, path);
+    if (!S_ISREG(st.st_mode)) throw FsError("EACCES", syscall, path, "not a regular file");
+    if (st.st_nlink > 1) throw FsError("EACCES", syscall, path, "hard-linked file");
+  }
   if (outStat != nullptr) *outStat = st;
   return true;
+}
+
+// Opens `targetDir` by anchoring to the canonical granted `rootDir` and walking
+// each relative component with O_DIRECTORY | O_NOFOLLOW, eliminating ancestor
+// symlink TOCTOU races between confinement and open.
+UniqueFd openDirectoryBelowRoot(const std::string& rootDir, const std::string& targetDir,
+                                const std::string& path, const char* syscall) {
+  if (rootDir.empty() || !isWithin(rootDir, targetDir)) {
+    throw FsError("EACCES", syscall, path);
+  }
+  UniqueFd dir(fsapi::open(rootDir.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+  if (!dir) throwErrno(errno, syscall, path);
+  if (targetDir == rootDir) return dir;
+
+  std::string_view rel(targetDir);
+  rel.remove_prefix(rootDir.size());
+  while (!rel.empty() && rel.front() == '/') rel.remove_prefix(1);
+  while (!rel.empty()) {
+    const size_t slash = rel.find('/');
+    const std::string_view part = slash == std::string_view::npos ? rel : rel.substr(0, slash);
+    if (slash == std::string_view::npos) rel = {};
+    else rel.remove_prefix(slash + 1);
+    if (part.empty()) continue;
+    if (part == "." || part == "..") throw FsError("EACCES", syscall, path);
+    const std::string comp(part);
+    UniqueFd next(fsapi::openat(dir.get(), comp.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+    if (!next) {
+      int err = errno;
+      // macOS returns ENOTDIR (instead of Linux's ELOOP) when O_DIRECTORY and
+      // O_NOFOLLOW meet a symlink to a directory; normalize to ELOOP.
+      if (err == ENOTDIR) {
+        fsapi::FileStat st {};
+        if (fsapi::fstatat(dir.get(), comp.c_str(), &st, AT_SYMLINK_NOFOLLOW) == 0 && S_ISLNK(st.st_mode)) {
+          err = ELOOP;
+        }
+      }
+      throwErrno(err, syscall, path);
+    }
+    dir = std::move(next);
+  }
+  return dir;
 }
 
 // A target's confined parent directory descriptor and leaf name, for atomic
@@ -421,11 +505,14 @@ struct WriteParent {
   std::string leaf;
 };
 
-// Opens the confined parent directory of `resolved.real` and extracts its leaf
-// name. Refuses a granted root itself or an empty/dot leaf with EISDIR before
-// touching the parent directory.
+// Opens the confined parent directory of `resolved.real` component-by-component
+// from `resolved.root->dir` with O_DIRECTORY | O_NOFOLLOW, and extracts its
+// leaf name. Refuses a granted root itself or an empty/dot leaf with EISDIR.
 WriteParent openWriteParent(const Resolved& resolved, const std::string& path, const char* syscall) {
-  if (resolved.root != nullptr && resolved.real == resolved.root->dir) {
+  if (resolved.root == nullptr) {
+    throw FsError("EACCES", syscall, path);
+  }
+  if (resolved.real == resolved.root->dir) {
     throw FsError("EISDIR", syscall, path);
   }
   const auto slash = resolved.real.rfind('/');
@@ -433,34 +520,94 @@ WriteParent openWriteParent(const Resolved& resolved, const std::string& path, c
   if (leaf.empty() || leaf == "." || leaf == "..") {
     throw FsError("EISDIR", syscall, path);
   }
-  UniqueFd dir(fsapi::open(parentOf(resolved.real).c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
-  if (!dir) throwErrno(errno, syscall, path);
+  UniqueFd dir = openDirectoryBelowRoot(resolved.root->dir, parentOf(resolved.real), path, syscall);
   return {std::move(dir), leaf};
 }
 
-// Exclusive sibling temporary file created inside a held parent directory
-// descriptor for atomic file replacement via renameat().
+// Exclusive temporary file created inside a private 0700 staging subdirectory
+// under a held parent directory descriptor for atomic file replacement.
+//
+// - Unpredictable 128-bit random staging directory name inside `parent_`
+// - Private 0700 staging directory + 0600 staged file inode on POSIX
+// - Preserves existing target mode on overwrite (never widens 0600 or strips
+//   exec bits) and applies 0644 & ~umask only to newly created files
+// - Verifies staged inode identity (dev + ino) via fstat/fstatat before
+//   publication and cleanup; uses handle-based rename on Windows
 //
 // Thread affinity: the thread running the write or copy operation.
-// Ownership: unique to its caller's stack frame. Closes and unlinks the
-// temporary file relative to the held parent directory on destruction unless
-// commit() moved it into place.
+// Ownership: unique to its caller's stack frame.
 class StagedFile {
 public:
   StagedFile(UniqueFd parent, std::string leaf, std::string path, uint64_t instanceTag,
-             std::atomic<uint64_t>& seq)
-      : parent_(std::move(parent)), leaf_(std::move(leaf)), path_(std::move(path)) {
-    for (int attempt = 0; !file_; ++attempt) {
-      std::string name = ".tmp-" + std::to_string(fsapi::getpid()) + "-" + std::to_string(instanceTag) + "-" +
-                         std::to_string(seq.fetch_add(1, std::memory_order_relaxed));
-      file_ = UniqueFd(
-          fsapi::openat(parent_.get(), name.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644));
-      if (file_) {
-        tempName_ = std::move(name);
+             std::atomic<uint64_t>& seq, bool targetExisted, const fsapi::FileStat& targetStat)
+      : parent_(std::move(parent)),
+        leaf_(std::move(leaf)),
+        path_(std::move(path)),
+        initialTargetExisted_(targetExisted),
+        initialTargetMode_(targetExisted ? (targetStat.st_mode & 0777u) : 0u) {
+    for (int attempt = 0; !stageDir_; ++attempt) {
+      std::string dirName = unpredictableTempName(instanceTag, seq);
+      if (fsapi::mkdirat(parent_.get(), dirName.c_str(), 0700) == 0) {
+        stageDirName_ = std::move(dirName);
+        stageDir_ = UniqueFd(fsapi::openat(parent_.get(), stageDirName_.c_str(),
+                                           O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+        if (!stageDir_) {
+          const int err = errno;
+          (void)fsapi::unlinkat(parent_.get(), stageDirName_.c_str(), AT_REMOVEDIR);
+          stageDirName_.clear();
+          throwErrno(err, "open", path_);
+        }
+        if (fsapi::fstat(stageDir_.get(), &stageDirStat_) != 0) {
+          const int err = errno;
+          discard();
+          throwErrno(err, "fstat", path_);
+        }
       } else if (errno != EEXIST || attempt >= 100) {
         throwErrno(errno, "open", path_);
       }
     }
+
+#ifdef _WIN32
+    file_ = UniqueFd(fsapi::openStagedWrite(stageDir_.get(), kDataName));
+    if (!file_) {
+      const int err = errno;
+      discard();
+      throwErrno(err, "open", path_);
+    }
+    hasData_ = true;
+    if (fsapi::fstat(file_.get(), &stagedStat_) != 0) {
+      const int err = errno;
+      discard();
+      throwErrno(err, "fstat", path_);
+    }
+#else
+    // For a new target, open inside our private 0700 staging directory with
+    // mode 0644 so the kernel computes `0644 & ~umask` race-free without
+    // touching process-global umask(), record that mode, and immediately
+    // narrow the staged inode itself to 0600 during staging.
+    const fsapi::Mode createMode = targetExisted ? 0600 : 0644;
+    file_ = UniqueFd(fsapi::openat(stageDir_.get(), kDataName,
+                                   O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, createMode));
+    if (!file_) {
+      const int err = errno;
+      discard();
+      throwErrno(err, "open", path_);
+    }
+    hasData_ = true;
+    if (fsapi::fstat(file_.get(), &stagedStat_) != 0) {
+      const int err = errno;
+      discard();
+      throwErrno(err, "fstat", path_);
+    }
+    if (!targetExisted) {
+      defaultNewMode_ = stagedStat_.st_mode & 0777u;
+      if (fsapi::fchmod(file_.get(), 0600) != 0) {
+        const int err = errno;
+        discard();
+        throwErrno(err, "chmod", path_);
+      }
+    }
+#endif
   }
   StagedFile(const StagedFile&) = delete;
   StagedFile& operator=(const StagedFile&) = delete;
@@ -468,32 +615,109 @@ public:
 
   int fd() const { return file_.get(); }
 
-  // Closes the temporary file, re-checks destination safety inside the held
-  // parent directory, and atomically swaps it onto `leaf_`.
+  // Re-checks destination safety and write permission inside the held parent
+  // directory, verifies staged entry identity, applies the final POSIX mode,
+  // and atomically swaps the staged file onto `leaf_`.
   void commit() {
-    if (const int err = file_.close(); err != 0) throwErrno(err, "close", path_);
-    checkOverwriteTarget(parent_.get(), leaf_, path_, "open");
-    if (fsapi::renameat(parent_.get(), tempName_.c_str(), parent_.get(), leaf_.c_str()) != 0) {
+    fsapi::FileStat finalTargetStat {};
+    const bool finalExists = checkOverwriteTarget(parent_.get(), leaf_, path_, "open", &finalTargetStat,
+                                                  /*verifyWriteAccess=*/true);
+    verifyStagedEntry("rename");
+
+#ifdef _WIN32
+    (void)finalExists;
+    (void)finalTargetStat;
+    if (fsapi::renameHandleAt(file_.get(), parent_.get(), leaf_.c_str()) != 0) {
       throwErrno(errno, "rename", path_);
     }
-    tempName_.clear();
+    hasData_ = false;
+    if (const int err = file_.close(); err != 0) throwErrno(err, "close", path_);
+    removeStageDirIfOwned();
+#else
+    const fsapi::Mode finalMode =
+        finalExists ? (finalTargetStat.st_mode & 0777u)
+                    : (initialTargetExisted_ ? initialTargetMode_ : defaultNewMode_);
+    if (fsapi::fchmod(file_.get(), finalMode) != 0) {
+      throwErrno(errno, "chmod", path_);
+    }
+    if (const int err = file_.close(); err != 0) throwErrno(err, "close", path_);
+    verifyStagedEntry("rename");
+    if (fsapi::renameat(stageDir_.get(), kDataName, parent_.get(), leaf_.c_str()) != 0) {
+      throwErrno(errno, "rename", path_);
+    }
+    hasData_ = false;
+    removeStageDirIfOwned();
+#endif
   }
 
-  // Closes and unlinks the temporary file if not committed.
+  // Closes and removes only the staged file and staging directory owned by
+  // this instance (verified by dev/ino before every unlink).
   void discard() {
     file_.reset();
-    if (!tempName_.empty()) {
-      fsapi::unlinkat(parent_.get(), tempName_.c_str(), 0);
-      tempName_.clear();
+    if (hasData_ && stageDir_) {
+      fsapi::FileStat entryStat {};
+      if (fsapi::fstatat(stageDir_.get(), kDataName, &entryStat, AT_SYMLINK_NOFOLLOW) == 0 &&
+          sameFileIdentity(entryStat, stagedStat_)) {
+        (void)fsapi::unlinkat(stageDir_.get(), kDataName, 0);
+      }
+      hasData_ = false;
     }
+    removeStageDirIfOwned();
   }
 
 private:
+  static constexpr const char* kDataName = "data";
+
+  void verifyStagedEntry(const char* syscall) const {
+    fsapi::FileStat entryStat {};
+    if (fsapi::fstatat(stageDir_.get(), kDataName, &entryStat, AT_SYMLINK_NOFOLLOW) != 0 ||
+        !sameFileIdentity(entryStat, stagedStat_)) {
+      throw FsError("EACCES", syscall, path_, "staged file was replaced");
+    }
+  }
+
+  void removeStageDirIfOwned() {
+    stageDir_.reset();
+    if (!stageDirName_.empty()) {
+      fsapi::FileStat dirStat {};
+      if (fsapi::fstatat(parent_.get(), stageDirName_.c_str(), &dirStat, AT_SYMLINK_NOFOLLOW) == 0 &&
+          sameFileIdentity(dirStat, stageDirStat_)) {
+        (void)fsapi::unlinkat(parent_.get(), stageDirName_.c_str(), AT_REMOVEDIR);
+      }
+      stageDirName_.clear();
+    }
+  }
+
   UniqueFd parent_;
+  UniqueFd stageDir_;
   UniqueFd file_;
   std::string leaf_;
   std::string path_;
-  std::string tempName_;
+  std::string stageDirName_;
+  fsapi::FileStat stageDirStat_ {};
+  fsapi::FileStat stagedStat_ {};
+  bool hasData_ = false;
+  bool initialTargetExisted_ = false;
+  fsapi::Mode initialTargetMode_ = 0600;
+  fsapi::Mode defaultNewMode_ = 0600;
+};
+
+// Owning resolution bundle keeping the RootCache snapshot alive as long as
+// `resolved.root` can be dereferenced.
+//
+// Thread affinity: caller's stack frame only.
+struct ResolvedWithRoots {
+  RootCache::Roots roots;
+  Resolved resolved;
+};
+
+// Owning entry resolution bundle keeping the RootCache snapshot alive as long
+// as `entry.root` can be dereferenced.
+//
+// Thread affinity: caller's stack frame only.
+struct ResolvedEntryWithRoots {
+  RootCache::Roots roots;
+  ResolvedEntry entry;
 };
 
 // What the embedder granted: the confined roots and the working directory.
@@ -521,12 +745,20 @@ struct FileGrants {
 
   RootCache::Roots roots() const { return rootCache->current(); }
 
-  Resolved resolve(const std::string& path, Access access, const std::string& syscall) const {
-    return confine(*roots(), cwd, path, access, syscall);
+  ResolvedWithRoots resolve(const std::string& path, Access access, const std::string& syscall) const {
+    RootCache::Roots current = roots();
+    Resolved resolved = confine(*current, cwd, path, access, syscall);
+    return {std::move(current), std::move(resolved)};
+  }
+
+  ResolvedEntryWithRoots resolveEntry(const std::string& path, const std::string& syscall) const {
+    RootCache::Roots current = roots();
+    ResolvedEntry entry = confineEntry(*current, cwd, path, syscall);
+    return {std::move(current), std::move(entry)};
   }
 
   OpenedFile openRead(const std::string& path) const {
-    return openRegularFile(resolve(path, Access::Read, "open").real, path);
+    return openRegularFile(resolve(path, Access::Read, "open").resolved.real, path);
   }
 
   std::vector<uint8_t> readFile(const std::string& path) const {
@@ -548,21 +780,27 @@ struct FileGrants {
   }
 
   // Writes `data` in chunks of kWriteChunk, checking `stop` before each.
-  // Overwrites (`!append && !exclusive`) stage into a unique sibling temporary
-  // file inside the held parent directory and atomically replace the target
-  // via renameat(), discarding the temporary file on error or cancellation so
-  // concurrent readers never see an empty, truncated, or torn file.
-  // Append and exclusive writes open the target directly; with `exclusive`
-  // the open creates the file or fails with EEXIST, so a file that is already
-  // there is never replaced. Returns false when `stop` ended the write early.
+  // Overwrites (`!append && !exclusive`) stage into a private 0700 staging
+  // subdirectory inside the root-traversed parent directory and atomically
+  // replace the target, preserving existing permissions and refusing read-only
+  // targets without truncation. On error or cancellation, staged files are
+  // discarded so concurrent readers never see an empty, truncated, or torn
+  // file. Append and exclusive writes open the target directly; with
+  // `exclusive` the open creates the file or fails with EEXIST, so a file that
+  // is already there is never replaced. Returns false when `stop` ended the
+  // write early.
   bool writeFile(const std::string& path, const std::vector<uint8_t>& data, bool append,
                  const std::stop_token& stop = {}, bool exclusive = false) const {
-    Resolved r = resolve(path, Access::Write, "open");
+    const ResolvedWithRoots r = resolve(path, Access::Write, "open");
+    hook("write:resolved", 0);
     if (!append && !exclusive) {
-      WriteParent parent = openWriteParent(r, path, "open");
-      checkOverwriteTarget(parent.dir.get(), parent.leaf, path, "open");
+      WriteParent parent = openWriteParent(r.resolved, path, "open");
+      fsapi::FileStat existingStat {};
+      const bool targetExists = checkOverwriteTarget(parent.dir.get(), parent.leaf, path, "open", &existingStat,
+                                                     /*verifyWriteAccess=*/true);
       if (stop.stop_requested()) return false;
-      StagedFile staged(std::move(parent.dir), std::move(parent.leaf), path, tempInstance, tempSeq);
+      StagedFile staged(std::move(parent.dir), std::move(parent.leaf), path, tempInstance, tempSeq,
+                        targetExists, existingStat);
       size_t written = 0;
       while (written < data.size()) {
         if (stop.stop_requested()) return false;
@@ -578,7 +816,7 @@ struct FileGrants {
     // Opened without O_TRUNC: a hard-linked file is refused before any of
     // its content is modified.
     int flags = O_WRONLY | O_CREAT | O_NOFOLLOW | O_CLOEXEC | (exclusive ? O_EXCL : O_APPEND);
-    UniqueFd f(fsapi::open(r.real.c_str(), flags, 0644));
+    UniqueFd f(fsapi::open(r.resolved.real.c_str(), flags, 0644));
     if (!f) throwErrno(errno, "open", path);
     fsapi::FileStat st {};
     if (fsapi::fstat(f.get(), &st) != 0) throwErrno(errno, "fstat", path);
@@ -598,10 +836,10 @@ struct FileGrants {
     const char* syscall = follow ? "stat" : "lstat";
     std::string target;
     if (follow) {
-      target = resolve(path, Access::Read, syscall).real;
+      target = resolve(path, Access::Read, syscall).resolved.real;
     } else {
       // lstat looks at the link itself: confine its parent, keep the leaf.
-      Resolved parent = resolve(path, Access::Read, syscall);
+      ResolvedWithRoots parent = resolve(path, Access::Read, syscall);
       (void)parent;
       std::string absolute = std::filesystem::u8path(path).is_absolute() ? path : cwd + "/" + path;
       target = lexicalNormalize(absolute);
@@ -620,8 +858,8 @@ struct FileGrants {
   // `cap` bounds the JSON the listing may produce: the entries are counted
   // as they are read, so a larger directory fails before it is held.
   nlohmann::json readdir(const std::string& path, uint64_t cap = UINT64_MAX) const {
-    Resolved r = resolve(path, Access::Read, "scandir");
-    auto dir = fsapi::opendir(r.real.c_str());
+    const ResolvedWithRoots r = resolve(path, Access::Read, "scandir");
+    auto dir = fsapi::opendir(r.resolved.real.c_str());
     if (!dir) throwErrno(errno, "scandir", path);
     std::vector<std::pair<std::string, std::string>> entries;
     uint64_t bytes = 2;
@@ -645,17 +883,17 @@ struct FileGrants {
   }
 
   std::optional<std::string> mkdir(const std::string& path, bool recursive) const {
-    Resolved r = resolve(path, recursive ? Access::WriteAny : Access::Write, "mkdir");
-    if (r.exists) {
+    const ResolvedWithRoots r = resolve(path, recursive ? Access::WriteAny : Access::Write, "mkdir");
+    if (r.resolved.exists) {
       fsapi::FileStat st {};
-      if (recursive && fsapi::stat(r.real.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) return std::nullopt;
+      if (recursive && fsapi::stat(r.resolved.real.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) return std::nullopt;
       throw FsError("EEXIST", "mkdir", path);
     }
     // Create each missing component below the existing ancestor.
     std::optional<std::string> first;
     std::string current;
-    size_t i = std::filesystem::u8path(r.real).root_path().generic_string().size() - 1;
-    const std::string& target = r.real;
+    size_t i = std::filesystem::u8path(r.resolved.real).root_path().generic_string().size() - 1;
+    const std::string& target = r.resolved.real;
     while (i < target.size()) {
       size_t j = target.find('/', i + 1);
       if (j == std::string::npos) j = target.size();
@@ -677,10 +915,10 @@ struct FileGrants {
     const auto candidate = std::filesystem::u8path(prefix + "XXXXXX");
     const auto parent = candidate.parent_path();
     const auto parentUtf8 = parent.generic_u8string();
-    const auto resolved = resolve(parent.empty() ? "." : std::string(parentUtf8.begin(), parentUtf8.end()), Access::Write, "mkdtemp");
+    const auto r = resolve(parent.empty() ? "." : std::string(parentUtf8.begin(), parentUtf8.end()), Access::Write, "mkdtemp");
     // Only the parent is resolved. A literal prefixXXXXXX entry is not the
     // directory libc will create and must not redirect or deny this operation.
-    const auto patternUtf8 = (std::filesystem::u8path(resolved.real) / candidate.filename()).generic_u8string();
+    const auto patternUtf8 = (std::filesystem::u8path(r.resolved.real) / candidate.filename()).generic_u8string();
     std::string pattern(patternUtf8.begin(), patternUtf8.end());
     if (!fsapi::mkdtemp(pattern.data())) throwErrno(errno, "mkdtemp", prefix);
     return pattern;
@@ -789,12 +1027,12 @@ struct FileGrants {
     }
   }
 
-  // The directory holding `entry`, opened for the *at() call that acts on
-  // the entry's leaf. Errors name `path`.
+  // The directory holding `entry`, opened component-by-component from
+  // `entry.root->dir` with O_DIRECTORY | O_NOFOLLOW for the *at() call that
+  // acts on the entry's leaf. Errors name `path`.
   static UniqueFd openParent(const ResolvedEntry& entry, const std::string& path, const char* syscall) {
-    UniqueFd fd(fsapi::open(entry.parent.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
-    if (!fd) throwErrno(errno, syscall, path);
-    return fd;
+    if (entry.root == nullptr) throw FsError("EACCES", syscall, path);
+    return openDirectoryBelowRoot(entry.root->dir, entry.parent, path, syscall);
   }
 
   // The removal, unlink, rmdir and rename below act on the entry a path
@@ -803,14 +1041,14 @@ struct FileGrants {
 
   // Returns false when `stop` ended a recursive removal part-way.
   bool rm(const std::string& path, bool recursive, bool force, const std::stop_token& stop = {}) const {
-    ResolvedEntry entry;
+    ResolvedEntryWithRoots entry;
     try {
-      entry = confineEntry(*roots(), cwd, path, "rm");
+      entry = resolveEntry(path, "rm");
     } catch (const FsError& e) {
       if (force && e.code == "ENOENT") return true;
       throw;
     }
-    const std::string real = entry.path();
+    const std::string real = entry.entry.path();
     fsapi::FileStat st {};
     if (fsapi::lstat(real.c_str(), &st) != 0) {
       if (force && errno == ENOENT) return true;
@@ -825,15 +1063,15 @@ struct FileGrants {
 
   // A symlink to a directory is not a directory: ENOTDIR, as rmdir(2).
   void rmdir(const std::string& path) const {
-    const ResolvedEntry entry = confineEntry(*roots(), cwd, path, "rmdir");
-    UniqueFd parent = openParent(entry, path, "rmdir");
-    if (fsapi::unlinkat(parent.get(), entry.leaf.c_str(), AT_REMOVEDIR) != 0) throwErrno(errno, "rmdir", path);
+    const ResolvedEntryWithRoots entry = resolveEntry(path, "rmdir");
+    UniqueFd parent = openParent(entry.entry, path, "rmdir");
+    if (fsapi::unlinkat(parent.get(), entry.entry.leaf.c_str(), AT_REMOVEDIR) != 0) throwErrno(errno, "rmdir", path);
   }
 
   void unlink(const std::string& path) const {
-    const ResolvedEntry entry = confineEntry(*roots(), cwd, path, "unlink");
-    UniqueFd parent = openParent(entry, path, "unlink");
-    if (fsapi::unlinkat(parent.get(), entry.leaf.c_str(), 0) != 0) throwErrno(errno, "unlink", path);
+    const ResolvedEntryWithRoots entry = resolveEntry(path, "unlink");
+    UniqueFd parent = openParent(entry.entry, path, "unlink");
+    if (fsapi::unlinkat(parent.get(), entry.entry.leaf.c_str(), 0) != 0) throwErrno(errno, "unlink", path);
   }
 
   // Neither side may be a granted root (confineEntry). A symlink at `to` is
@@ -869,13 +1107,16 @@ struct FileGrants {
     OpenedFile source = openRead(from);
     fsapi::FileStat in {};
     if (fsapi::fstat(source.fd.get(), &in) != 0) throwErrno(errno, "fstat", from);
-    Resolved r = resolve(to, Access::Write, "open");
-    WriteParent parent = openWriteParent(r, to, "open");
+    const ResolvedWithRoots r = resolve(to, Access::Write, "open");
+    hook("copy:resolved", 0);
+    WriteParent parent = openWriteParent(r.resolved, to, "open");
     fsapi::FileStat out {};
-    const bool targetExists = checkOverwriteTarget(parent.dir.get(), parent.leaf, to, "open", &out);
-    if (targetExists && in.st_dev == out.st_dev && in.st_ino == out.st_ino) return true;
+    const bool targetExists = checkOverwriteTarget(parent.dir.get(), parent.leaf, to, "open", &out,
+                                                   /*verifyWriteAccess=*/true, &in);
+    if (targetExists && sameFileIdentity(in, out)) return true;
     if (stop.stop_requested()) return false;
-    StagedFile staged(std::move(parent.dir), std::move(parent.leaf), to, tempInstance, tempSeq);
+    StagedFile staged(std::move(parent.dir), std::move(parent.leaf), to, tempInstance, tempSeq,
+                      targetExists, out);
     std::vector<uint8_t> chunk(kCopyChunk);
     uint64_t copied = 0;
     for (;;) {
@@ -1190,7 +1431,7 @@ void installFiles(js::Engine& e, const js::Value& object, const HostOptions& opt
     return en.undefined();
   }));
   e.set(object, "realpath", e.function("realpath", 1, [grants](js::Engine& en, Args a) {
-    return en.string(grants->resolve(stringArg(en, a, 0), Access::Read, "realpath").real);
+    return en.string(grants->resolve(stringArg(en, a, 0), Access::Read, "realpath").resolved.real);
   }));
 
   // --- asynchronous ----------------------------------------------------------
@@ -1325,7 +1566,7 @@ void installFiles(js::Engine& e, const js::Value& object, const HostOptions& opt
     std::string path = pathArg(en, a, 0, s.reservation);
     const JobCost cost{path.size(), kMetadataBytes, 0};
     auto job = makeCostedJob(cost, [grants, path = std::move(path)](std::stop_token) {
-      return text(grants->resolve(path, Access::Read, "realpath").real);
+      return text(grants->resolve(path, Access::Read, "realpath").resolved.real);
     });
     return s.run.submit(s.io, std::move(job), textConverter(), true, std::move(s.reservation));
   }));
@@ -1343,7 +1584,7 @@ void installFiles(js::Engine& e, const js::Value& object, const HostOptions& opt
     const std::string path = en.toString(a[0]);
     if (files->liveHandles() >= kMaxReadHandles) throw FsError("EMFILE", "open", path, "file handle quota exceeded");
     auto handle = std::make_shared<SyncHandle>();
-    handle->fd = std::move(openRegularFile(grants->resolve(path, Access::Read, "open").real, path).fd);
+    handle->fd = std::move(openRegularFile(grants->resolve(path, Access::Read, "open").resolved.real, path).fd);
     handle->owner = files->owner;
     handle->path = path;
     files->syncHandles.push_back(handle);
@@ -1387,7 +1628,7 @@ void installFiles(js::Engine& e, const js::Value& object, const HostOptions& opt
     if (files->liveHandles() >= kMaxReadHandles) throw FsError("EMFILE", "open", path, "file handle quota exceeded");
     const JobCost cost{path.size(), 0, 0};
     auto job = makeCostedJob(cost, [grants, path = std::move(path)](std::stop_token) {
-      OpenedFile opened = openRegularFile(grants->resolve(path, Access::Read, "open").real, path);
+      OpenedFile opened = openRegularFile(grants->resolve(path, Access::Read, "open").resolved.real, path);
       return JobOutcome::value(std::make_unique<OpenedFile>(std::move(opened)));
     });
     auto convert = [files, binding](ResultConversion& conversion) -> js::Value {

@@ -168,6 +168,27 @@ try {
     const kOut = await sharp(img40x20).resize(10, 5, {fit:'fill',kernel}).png({compressionLevel:9,palette:false,progressive:false}).toBuffer({resolveWithObject:true});
     check(kOut.info.width === 10 && kOut.info.height === 5 && kOut.data[0] === 0x89 && kOut.data[1] === 0x50, `kernel ${kernel} + png options`);
   }
+  // Verify alpha resize parity with upstream sharp (premultiply().cast(format)):
+  // mid-alpha stays accurate, and alpha=1 matches sharp's premultiplied quantization.
+  const midAlpha20x20 = new Uint8Array(20 * 20 * 4);
+  for (let i = 0; i < midAlpha20x20.length; i += 4) {
+    midAlpha20x20[i] = 100;
+    midAlpha20x20[i + 1] = 160;
+    midAlpha20x20[i + 2] = 220;
+    midAlpha20x20[i + 3] = 128;
+  }
+  const midAlphaPng = await sharp(midAlpha20x20, {raw:{width:20,height:20,channels:4}}).png().toBuffer();
+  for (const kernel of ['linear', 'lanczos3']) {
+    const resized = await sharp(midAlphaPng)
+      .resize(10, 10, {fit:'fill',kernel})
+      .ensureAlpha().raw().toBuffer({resolveWithObject:true});
+    const center = ((5 * 10) + 5) * 4;
+    const [r, g, b, a] = resized.data.slice(center, center + 4);
+    check(
+      Math.abs(r - 100) <= 3 && Math.abs(g - 160) <= 3 && Math.abs(b - 220) <= 3 && a === 128,
+      `mid-alpha premultiplied ${kernel} matches sharp (got ${r},${g},${b},${a})`
+    );
+  }
   const jpgOut = await sharp(img40x20).jpeg({quality:85,mozjpeg:true}).toBuffer({resolveWithObject:true});
   check(jpgOut.data[0] === 0xff && jpgOut.data[1] === 0xd8 && jpgOut.info.format === 'jpeg' && jpgOut.info.channels === 3 && jpgOut.info.hasAlpha === false, 'jpeg encode');
   const jpgMeta = await sharp(jpgOut.data).metadata();

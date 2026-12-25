@@ -547,25 +547,10 @@ public:
         m_task = AvSetMmThreadCharacteristicsW(L"Pro Audio", &index);
         m_granted = m_task != nullptr;
 #elif defined(__APPLE__)
-        mach_timebase_info_data_t timebase{};
-        if (mach_timebase_info(&timebase) != KERN_SUCCESS || timebase.numer == 0) { return; }
-        const double ticksPerNs = static_cast<double>(timebase.denom) / timebase.numer;
-        const double periodNs = 1e9 * kQuantum / sampleRate;
-        thread_time_constraint_policy_data_t policy{};
-        policy.period = static_cast<uint32_t>(periodNs * ticksPerNs);
-        policy.computation = static_cast<uint32_t>(periodNs * 0.5 * ticksPerNs);
-        policy.constraint = static_cast<uint32_t>(periodNs * ticksPerNs);
-        policy.preemptible = 1;
-        m_granted = thread_policy_set(pthread_mach_thread_np(pthread_self()), THREAD_TIME_CONSTRAINT_POLICY,
-                                      reinterpret_cast<thread_policy_t>(&policy),
-                                      THREAD_TIME_CONSTRAINT_POLICY_COUNT) == KERN_SUCCESS;
+        m_granted = promoteMacRealtime(sampleRate, static_cast<unsigned>(kQuantum));
 #else
         (void)sampleRate;
-        const int low = sched_get_priority_min(SCHED_FIFO);
-        const int high = sched_get_priority_max(SCHED_FIFO);
-        sched_param parameter{};
-        parameter.sched_priority = std::min(high, low + 10);
-        m_granted = pthread_setschedparam(pthread_self(), SCHED_FIFO, &parameter) == 0;
+        m_granted = promotePosixRealtime();
 #endif
     }
     ~RealtimeClass() {
@@ -577,7 +562,50 @@ public:
     RealtimeClass& operator=(const RealtimeClass&) = delete;
     bool granted() const { return m_granted; }
 
+    // Elevates the calling null-audio callback thread once so CPU-heavy loads
+    // do not starve the simulated device timer into multi-period catch-up bursts.
+    // Performs no heap allocations or locks and needs no handle teardown.
+    static bool promoteCallbackThread(unsigned sampleRate, unsigned periodFrames) noexcept {
+#if defined(_WIN32)
+        (void)sampleRate;
+        (void)periodFrames;
+        return SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL) != 0;
+#elif defined(__APPLE__)
+        return promoteMacRealtime(sampleRate, periodFrames);
+#else
+        (void)sampleRate;
+        (void)periodFrames;
+        return promotePosixRealtime();
+#endif
+    }
+
 private:
+#if defined(__APPLE__)
+    static bool promoteMacRealtime(unsigned sampleRate, unsigned periodFrames) noexcept {
+        mach_timebase_info_data_t timebase{};
+        if (mach_timebase_info(&timebase) != KERN_SUCCESS || timebase.numer == 0 || sampleRate == 0 || periodFrames == 0) {
+            return false;
+        }
+        const double ticksPerNs = static_cast<double>(timebase.denom) / timebase.numer;
+        const double periodNs = 1e9 * static_cast<double>(periodFrames) / static_cast<double>(sampleRate);
+        thread_time_constraint_policy_data_t policy{};
+        policy.period = static_cast<uint32_t>(periodNs * ticksPerNs);
+        policy.computation = static_cast<uint32_t>(periodNs * 0.5 * ticksPerNs);
+        policy.constraint = static_cast<uint32_t>(periodNs * ticksPerNs);
+        policy.preemptible = 1;
+        return thread_policy_set(pthread_mach_thread_np(pthread_self()), THREAD_TIME_CONSTRAINT_POLICY,
+                                 reinterpret_cast<thread_policy_t>(&policy),
+                                 THREAD_TIME_CONSTRAINT_POLICY_COUNT) == KERN_SUCCESS;
+    }
+#elif !defined(_WIN32)
+    static bool promotePosixRealtime() noexcept {
+        const int low = sched_get_priority_min(SCHED_FIFO);
+        const int high = sched_get_priority_max(SCHED_FIFO);
+        sched_param parameter{};
+        parameter.sched_priority = std::min(high, low + 10);
+        return pthread_setschedparam(pthread_self(), SCHED_FIFO, &parameter) == 0;
+    }
+#endif
     bool m_granted = false;
 #if defined(_WIN32)
     HANDLE m_task = nullptr;
@@ -768,6 +796,7 @@ struct LiveSession::Impl {
     std::array<std::atomic<std::uint32_t>, kRenderBins> renderHistogram{};
     CallbackStats callback; // device callback only
     bool primed = false;     // device callback only
+    bool nullCallbackPromoted = false; // device callback only
     // The device's output latency in seconds. The GUI thread writes it
     // before the device starts, the notification thread after a reroute or a
     // restart, and the device callback reads it for the clock anchor.
@@ -781,19 +810,26 @@ struct LiveSession::Impl {
     std::shared_ptr<WireTelemetryTable> previousTelemetry;
     std::vector<AudioPlan::AnalysisTelemetryChannel> activeAnalysisTelemetry;
 
-    // Guards jobs, prepareTasks, hooks, stopPrepare and rejection. The prepare thread waits on cv.
+    struct PrepareTask {
+        bool isUpdate = false;
+        std::function<void()> fn;
+    };
+    // Guards prepareTasks, pendingUpdate, hasPendingUpdateTask, hooks,
+    // stopPrepare and rejection. The prepare thread waits on cv.
     mutable std::mutex mutex;
     std::condition_variable cv;
-    std::deque<std::string> jobs;
-    std::deque<std::function<void()>> prepareTasks;
+    std::deque<PrepareTask> prepareTasks;
+    std::optional<std::string> pendingUpdate;
+    bool hasPendingUpdateTask = false;
     std::function<void()> onPrepareCycle;
     std::function<void()> onPrepareShutdown;
     bool stopPrepare = false;
     std::optional<Diagnostic> rejection;
-    // Written by the prepare thread, read by stats().
+    // Written by the prepare/host threads, read by stats().
     std::atomic<std::uint64_t> publishedPlans{0};
     std::atomic<std::uint64_t> rejectedPlans{0};
     std::atomic<std::uint64_t> unconsumedPlans{0};
+    std::atomic<std::uint64_t> coalescedPlans{0};
     std::atomic<std::uint64_t> retiredObjects{0};
 
     std::unique_ptr<audio::PlaybackDevice> device; // GUI thread
@@ -813,6 +849,11 @@ struct LiveSession::Impl {
         static_cast<Impl*>(user)->renderDevice(std::span<float>(interleaved, static_cast<std::size_t>(frames) * 2));
     }
     void renderDevice(std::span<float> out) {
+        if (!nullCallbackPromoted && config.backend == audio::PlaybackDevice::Backend::Null &&
+            config.requestRealtimeClass) {
+            nullCallbackPromoted = true;
+            (void)RealtimeClass::promoteCallbackThread(config.sampleRate, config.periodFrames);
+        }
         const auto frames = static_cast<std::int64_t>(out.size() / 2);
         const double callbackSeconds =
             std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -1183,14 +1224,22 @@ struct LiveSession::Impl {
     void prepareLoop() {
         for (;;) {
             std::function<void()> task;
+            std::optional<std::string> updateJson;
             std::function<void()> cycleHook;
             {
                 std::unique_lock lock(mutex);
                 cv.wait_for(lock, 5ms, [this] { return stopPrepare || !prepareTasks.empty(); });
                 if (stopPrepare) { break; }
                 if (!prepareTasks.empty()) {
-                    task = std::move(prepareTasks.front());
+                    auto item = std::move(prepareTasks.front());
                     prepareTasks.pop_front();
+                    if (item.isUpdate) {
+                        hasPendingUpdateTask = false;
+                        updateJson = std::move(pendingUpdate);
+                        pendingUpdate.reset();
+                    } else {
+                        task = std::move(item.fn);
+                    }
                 }
                 cycleHook = onPrepareCycle;
             }
@@ -1201,6 +1250,7 @@ struct LiveSession::Impl {
             controlStates.collect();
             analysisStates.collect();
             if (task) { task(); }
+            else if (updateJson.has_value()) { publish(*updateJson); }
             retiredObjects.store(audio.retiredTotal(), std::memory_order_relaxed);
             stateBlocks.store(states.size(), std::memory_order_relaxed);
             controlStateBlocks.store(controlStates.size(), std::memory_order_relaxed);
@@ -1212,6 +1262,8 @@ struct LiveSession::Impl {
             const std::lock_guard lock(mutex);
             shutdownHook = std::move(onPrepareShutdown);
             onPrepareCycle = nullptr;
+            pendingUpdate.reset();
+            hasPendingUpdateTask = false;
             prepareTasks.clear();
         }
         if (shutdownHook) { shutdownHook(); }
@@ -1449,10 +1501,24 @@ LiveSession::~LiveSession() {
 }
 
 void LiveSession::update(std::string planJson) {
-    std::weak_ptr<Impl> weak = m_impl;
-    postPrepareWork([weak, json = std::move(planJson)]() {
-        if (const auto self = weak.lock()) { self->publish(json); }
-    });
+    // Coalesce superseded pending plans so prepareTasks stays bounded at O(1)
+    // while preserving FIFO ordering with slot/work tasks. Displaced strings
+    // are destroyed outside the mutex.
+    std::optional<std::string> displaced;
+    {
+        const std::lock_guard lock(m_impl->mutex);
+        if (m_impl->stopPrepare) { return; }
+        if (m_impl->pendingUpdate.has_value()) {
+            displaced = std::move(m_impl->pendingUpdate);
+            m_impl->coalescedPlans.fetch_add(1, std::memory_order_relaxed);
+        }
+        m_impl->pendingUpdate = std::move(planJson);
+        if (!m_impl->hasPendingUpdateTask) {
+            m_impl->hasPendingUpdateTask = true;
+            m_impl->prepareTasks.push_back({true, {}});
+        }
+    }
+    m_impl->cv.notify_one();
 }
 
 void LiveSession::play() { m_impl->playingFlag.store(true, std::memory_order_release); }
@@ -1535,7 +1601,7 @@ void LiveSession::postPrepareWork(std::function<void()> task) {
     {
         const std::lock_guard lock(m_impl->mutex);
         if (m_impl->stopPrepare) { return; }
-        m_impl->prepareTasks.push_back(std::move(task));
+        m_impl->prepareTasks.push_back({false, std::move(task)});
     }
     m_impl->cv.notify_one();
 }
@@ -1634,6 +1700,7 @@ LiveStats LiveSession::stats() const {
     result.publishedPlans = m_impl->publishedPlans.load(std::memory_order_relaxed);
     result.rejectedPlans = m_impl->rejectedPlans.load(std::memory_order_acquire);
     result.unconsumedPlans = m_impl->unconsumedPlans.load(std::memory_order_relaxed);
+    result.coalescedPlans = m_impl->coalescedPlans.load(std::memory_order_relaxed);
     result.retiredObjects = m_impl->retiredObjects.load(std::memory_order_relaxed);
     result.deviceChanges = m_impl->deviceChanges.load(std::memory_order_relaxed);
     result.stateBlocks = m_impl->stateBlocks.load(std::memory_order_relaxed);

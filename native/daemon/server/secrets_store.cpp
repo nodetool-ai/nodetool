@@ -10,10 +10,12 @@
 #include <algorithm>
 #include <array>
 #include <condition_variable>
+#include <cstdlib>
 #include <ctime>
 #include <deque>
 #include <map>
 #include <mutex>
+#include <string_view>
 #include <thread>
 #include <utility>
 
@@ -44,6 +46,23 @@ Result<Db> openDb(const std::filesystem::path& database, bool readOnly) {
     Db db(raw);
     if (rc != SQLITE_OK) return Error{Errc::Internal, "cannot open the secrets connection", {}};
     (void)sqlite3_busy_timeout(db.get(), 5000);
+    if (readOnly) {
+        (void)sqlite3_exec(db.get(), "PRAGMA query_only = ON", nullptr, nullptr, nullptr);
+    } else {
+        (void)sqlite3_exec(db.get(), "PRAGMA journal_mode = WAL", nullptr, nullptr, nullptr);
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
+        // NOLINTNEXTLINE(concurrency-mt-unsafe): test-only env hook set before daemon startup
+        const char* syncMode = std::getenv("NODETOOL_DAEMON_TEST_SYNC_MODE");
+        if (syncMode != nullptr && std::string_view(syncMode) == "off") {
+            (void)sqlite3_exec(db.get(), "PRAGMA synchronous = OFF", nullptr, nullptr, nullptr);
+            return db;
+        }
+#endif
+        (void)sqlite3_exec(db.get(), "PRAGMA synchronous = FULL", nullptr, nullptr, nullptr);
+#if defined(__APPLE__)
+        (void)sqlite3_exec(db.get(), "PRAGMA fullfsync = ON", nullptr, nullptr, nullptr);
+#endif
+    }
     return db;
 }
 
@@ -97,8 +116,10 @@ std::string isoNow() {
 }
 
 struct Job {
+    bool deriveOnly = false;
     SecretOp op;
     SecretDone done;
+    std::function<void(std::optional<WireError>)> deriveDone;
 };
 
 } // namespace
@@ -233,6 +254,12 @@ struct SecretStore::State {
                 job = std::move((this->*queue).front());
                 (this->*queue).pop_front();
             }
+            if (job.deriveOnly) {
+                secrets::DerivedKey key{};
+                auto refused = keyFor(job.op.userId, key);
+                job.deriveDone(refused ? std::move(refused->error) : std::nullopt);
+                continue;
+            }
             if (delay.count() > 0) std::this_thread::sleep_for(delay);
             SecretReply reply = run(db.get(), job.op);
             job.done(std::move(reply));
@@ -251,7 +278,10 @@ struct SecretStore::State {
         {
             const std::lock_guard lock(mutex);
             if (!stopping) {
-                (this->*queue).push_back({std::move(op), std::move(done)});
+                Job job;
+                job.op = std::move(op);
+                job.done = std::move(done);
+                (this->*queue).push_back(std::move(job));
                 done = nullptr;
             }
         }
@@ -266,7 +296,8 @@ struct SecretStore::State {
 SecretStore::SecretStore(std::shared_ptr<State> state) : m_state(std::move(state)) {}
 
 Result<std::unique_ptr<SecretStore>> SecretStore::open(SecretStoreOptions options) {
-    const unsigned readers = std::clamp(options.readThreads, 1U, 4U);
+    const unsigned defaultReaders = std::clamp(std::thread::hardware_concurrency() / 2U, 4U, 8U);
+    const unsigned readers = options.readThreads == 0 ? defaultReaders : std::clamp(options.readThreads, 1U, 8U);
     std::vector<Db> connections;
     auto writer = openDb(options.database, false);
     if (!writer) return writer.error();
@@ -343,6 +374,40 @@ void SecretStore::loadKey(std::function<void(Result<void>)> done) {
     done(std::move(known));
 }
 
+bool SecretStore::hasDerivedKey(const std::string& userId) const {
+    const std::lock_guard lock(m_state->mutex);
+    return m_state->derived.contains(userId);
+}
+
+void SecretStore::ensureUserKey(std::string userId, std::function<void(std::optional<wire::WireError>)> done) {
+    std::optional<WireError> immediate;
+    bool alreadyCached = false;
+    {
+        const std::lock_guard lock(m_state->mutex);
+        if (m_state->stopping) {
+            immediate = WireError::make(ErrorCode::ShuttingDown, "the daemon is shutting down");
+        } else if (m_state->keyState == State::Key::Failed) {
+            immediate = WireError::make(ErrorCode::Unavailable, m_state->keyError.message);
+        } else if (m_state->keyState != State::Key::Ready) {
+            immediate = WireError::make(ErrorCode::Unavailable, "the master key is not loaded");
+        } else if (m_state->derived.contains(userId)) {
+            alreadyCached = true;
+        } else {
+            Job job;
+            job.deriveOnly = true;
+            job.op.userId = std::move(userId);
+            job.deriveDone = std::move(done);
+            m_state->reads.push_back(std::move(job));
+            done = nullptr;
+        }
+    }
+    if (done) {
+        done(alreadyCached ? std::nullopt : std::move(immediate));
+        return;
+    }
+    m_state->wake.notify_all();
+}
+
 void SecretStore::read(SecretOp op, SecretDone done) { m_state->submit(&State::reads, std::move(op), std::move(done)); }
 
 void SecretStore::write(SecretOp op, SecretDone done) { m_state->submit(&State::writes, std::move(op), std::move(done)); }
@@ -358,7 +423,10 @@ ShutdownStatus SecretStore::shutdown(std::chrono::steady_clock::time_point deadl
         for (sqlite3* db : m_state->connections) sqlite3_interrupt(db);
     }
     m_state->wake.notify_all();
-    for (auto& job : dropped) job.done(refusal(ErrorCode::ShuttingDown, "the daemon is shutting down"));
+    for (auto& job : dropped) {
+        if (job.deriveOnly) job.deriveDone(WireError::make(ErrorCode::ShuttingDown, "the daemon is shutting down"));
+        else job.done(refusal(ErrorCode::ShuttingDown, "the daemon is shutting down"));
+    }
     std::unique_lock lock(m_state->mutex);
     const auto ended = [&] { return m_state->running == 0; };
     if (deadline == std::chrono::steady_clock::time_point::max()) m_state->exited.wait(lock, ended);

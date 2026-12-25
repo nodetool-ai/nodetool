@@ -49,6 +49,8 @@
 // is still running a job then, it prints a warning and ends the process with
 // std::quick_exit and the run's exit status, so static destructors never run
 // under a live job.
+#include "graph_runner_internal.h"
+#include "kernel/json_fast.h"
 #include "nodetool/graph_runner.h"
 #include "nodetool/host_lanes.h"
 #include "nodetool/module_runtime.h"
@@ -110,11 +112,13 @@
 #endif
 #endif
 
-#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__) || defined(__SANITIZE_LEAK__)
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__) || defined(__SANITIZE_LEAK__) || \
+    defined(__SANITIZE_UNDEFINED__)
 #define GR_CLI_SANITIZER_BUILD 1
 #elif defined(__has_feature)
 #if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) || \
-    __has_feature(leak_sanitizer) || __has_feature(memory_sanitizer)
+    __has_feature(leak_sanitizer) || __has_feature(memory_sanitizer) || \
+    __has_feature(undefined_behavior_sanitizer)
 #define GR_CLI_SANITIZER_BUILD 1
 #endif
 #endif
@@ -123,9 +127,6 @@ namespace {
 
 // How long the lanes get to finish their jobs before the CLI exits.
 constexpr auto kLaneShutdownGrace = std::chrono::seconds(2);
-// Sentinel service name matched by GraphRunner::Impl::work() to quiesce the
-// worker and skip ~QuickJsEngine()'s heap walk right before CLI std::_Exit().
-constexpr const char* kCliFastExitService = "\x01__gr_cli_fast_exit__";
 // Thresholds gating post-flush idle GC in `module-serve`.
 constexpr size_t kModuleGcGrowthBytes = size_t{32} * 1024U * 1024U;
 constexpr size_t kModuleGcCallInterval = 64;
@@ -244,9 +245,21 @@ struct SignalPipe {
 SignalPipe openNonBlockingPipe() {
   std::array<int, 2> fds{-1, -1};
   if (::pipe(fds.data()) != 0) return {};
+  auto closeBoth = [&fds]() noexcept {
+    if (fds[0] >= 0) (void)::close(fds[0]);
+    if (fds[1] >= 0) (void)::close(fds[1]);
+  };
   for (const int fd : fds) {
-    (void)::fcntl(fd, F_SETFD, FD_CLOEXEC);
-    (void)::fcntl(fd, F_SETFL, O_NONBLOCK);
+    if (::fcntl(fd, F_SETFD, FD_CLOEXEC) != 0) {
+      closeBoth();
+      return {};
+    }
+    const int flags = ::fcntl(fd, F_GETFL, 0);
+    if (flags < 0 ||
+        ::fcntl(fd, F_SETFL, static_cast<int>(static_cast<unsigned>(flags) | static_cast<unsigned>(O_NONBLOCK))) != 0) {
+      closeBoth();
+      return {};
+    }
   }
   return {fds[0], fds[1]};
 }
@@ -285,8 +298,10 @@ private:
 };
 
 // Reads one newline-delimited line from STDIN_FILENO, returning false when
-// EOF arrives or `stopNotifyFd` becomes readable.
-bool readLineInterruptible(std::string& buffer, std::string& line, int stopNotifyFd) {
+// EOF arrives or termination is requested. Falls back to bounded polling when
+// `stopNotifyFd` could not be allocated (FD exhaustion).
+bool readLineInterruptible(std::string& buffer, std::string& line, int stopNotifyFd,
+                           const std::function<bool()>& stopRequested) {
   auto takeLine = [&]() -> bool {
     const size_t nl = buffer.find('\n');
     if (nl == std::string::npos) return false;
@@ -297,6 +312,7 @@ bool readLineInterruptible(std::string& buffer, std::string& line, int stopNotif
   if (takeLine()) return true;
   std::array<char, 65536> chunk{};
   for (;;) {
+    if (stopRequested && stopRequested()) return false;
     std::array<struct pollfd, 2> fds{};
     nfds_t nfds = 0;
     fds[nfds++] = {STDIN_FILENO, POLLIN, 0};
@@ -305,11 +321,13 @@ bool readLineInterruptible(std::string& buffer, std::string& line, int stopNotif
       stopIdx = static_cast<int>(nfds);
       fds[nfds++] = {stopNotifyFd, POLLIN, 0};
     }
-    const int pr = ::poll(fds.data(), nfds, -1);
+    const int pollTimeoutMs = stopNotifyFd >= 0 ? -1 : 50;
+    const int pr = ::poll(fds.data(), nfds, pollTimeoutMs);
     if (pr < 0) {
       if (errno == EINTR) continue;
       return false;
     }
+    if (pr == 0) continue;
     if (stopIdx >= 0 && (static_cast<unsigned>(fds[stopIdx].revents) & static_cast<unsigned>(POLLIN)) != 0u) {
       return false;
     }
@@ -393,11 +411,15 @@ public:
           fds[nfds++] = {STDIN_FILENO, POLLIN, 0};
         }
         if (nfds == 0) break;
-        const int pr = ::poll(fds.data(), nfds, -1);
+        // Only poll indefinitely when the internal wake pipe is valid; under
+        // FD exhaustion, fall back to bounded polling so stop() never hangs.
+        const int pollTimeoutMs = wakeIdx >= 0 ? -1 : 50;
+        const int pr = ::poll(fds.data(), nfds, pollTimeoutMs);
         if (pr < 0) {
           if (errno == EINTR) continue;
           break;
         }
+        if (pr == 0) continue;
         if (wakeIdx >= 0 && (static_cast<unsigned>(fds[wakeIdx].revents) & static_cast<unsigned>(POLLIN)) != 0u) {
           break;
         }
@@ -479,8 +501,9 @@ public:
   }
 
   void clearCancelHook() {
-    std::lock_guard lock(state_->mutex);
+    std::unique_lock lock(state_->mutex);
     state_->onStop = nullptr;
+    state_->hookDone.wait(lock, [&] { return state_->activeHooks == 0; });
   }
 
   void triggerStop(int sig = 0) { state_->triggerStop(sig); }
@@ -526,15 +549,30 @@ private:
       {
         std::lock_guard lock(mutex);
         hook = onStop;
+        if (hook) ++activeHooks;
       }
-      if (hook) hook();
+      if (hook) {
+        struct ActiveHookGuard {
+          State& st;
+          explicit ActiveHookGuard(State& s) noexcept : st(s) {}
+          ActiveHookGuard(const ActiveHookGuard&) = delete;
+          ActiveHookGuard& operator=(const ActiveHookGuard&) = delete;
+          ~ActiveHookGuard() {
+            std::lock_guard lock(st.mutex);
+            if (--st.activeHooks == 0) st.hookDone.notify_all();
+          }
+        } activeGuard{*this};
+        hook();
+      }
     }
 
     std::atomic<bool> stopRequested{false};
     std::atomic<int> receivedSignal{0};
     std::atomic<bool> shutdownWatcher{false};
     std::mutex mutex;
-    std::function<void()> onStop;  // guarded by mutex
+    std::condition_variable hookDone;  // notified when activeHooks reaches 0
+    int activeHooks = 0;               // guarded by mutex
+    std::function<void()> onStop;      // guarded by mutex
     int notifyWriteFd = -1;
 #ifndef _WIN32
     UniquePipe wakePipe;
@@ -559,160 +597,6 @@ public:
 private:
   TerminationMonitor& monitor_;
 };
-
-void skipJsonWs(std::string_view s, size_t& pos) {
-  while (pos < s.size() && (s[pos] == ' ' || s[pos] == '\t' || s[pos] == '\r' || s[pos] == '\n')) {
-    ++pos;
-  }
-}
-
-bool skipJsonString(std::string_view s, size_t& pos) {
-  if (pos >= s.size() || s[pos] != '"') return false;
-  ++pos;
-  while (pos < s.size()) {
-    const char c = s[pos++];
-    if (c == '"') return true;
-    if (c == '\\') {
-      if (pos >= s.size()) return false;
-      ++pos;
-    }
-  }
-  return false;
-}
-
-bool skipJsonValue(std::string_view s, size_t& pos) {
-  skipJsonWs(s, pos);
-  if (pos >= s.size()) return false;
-  const char first = s[pos];
-  if (first == '"') return skipJsonString(s, pos);
-  if (first == '{' || first == '[') {
-    std::vector<char> closers;
-    closers.push_back(first == '{' ? '}' : ']');
-    ++pos;
-    while (pos < s.size() && !closers.empty()) {
-      const char c = s[pos];
-      if (c == '"') {
-        if (!skipJsonString(s, pos)) return false;
-        continue;
-      }
-      if (c == '{') {
-        closers.push_back('}');
-      } else if (c == '[') {
-        closers.push_back(']');
-      } else if (c == '}' || c == ']') {
-        if (closers.back() != c) return false;
-        closers.pop_back();
-      }
-      ++pos;
-    }
-    return closers.empty();
-  }
-  const size_t start = pos;
-  while (pos < s.size()) {
-    const char c = s[pos];
-    if (c == ',' || c == '}' || c == ']' || c == ' ' || c == '\t' || c == '\r' || c == '\n') {
-      break;
-    }
-    ++pos;
-  }
-  return pos > start;
-}
-
-// Extracts `procedure`, optional `user` (default "u1"), and the raw JSON slice
-// of `input` without building/dumping an nlohmann::json DOM for `input`.
-bool parseModuleServeRequestFast(std::string_view line, std::string& procedure, std::string& user,
-                                 std::string& inputJson) {
-  size_t pos = 0;
-  skipJsonWs(line, pos);
-  if (pos >= line.size() || line[pos] != '{') return false;
-  ++pos;
-  bool hasProcedure = false;
-  bool hasInput = false;
-  user = "u1";
-  skipJsonWs(line, pos);
-  if (pos < line.size() && line[pos] == '}') return false;
-  while (pos < line.size()) {
-    skipJsonWs(line, pos);
-    const size_t keyStart = pos;
-    if (!skipJsonString(line, pos)) return false;
-    const std::string_view rawKey = line.substr(keyStart, pos - keyStart);
-    std::string key;
-    if (rawKey.find('\\') == std::string_view::npos) {
-      key.assign(rawKey.substr(1, rawKey.size() - 2));
-    } else {
-      const auto parsedKey = nlohmann::json::parse(rawKey, nullptr, false);
-      if (!parsedKey.is_string()) return false;
-      key = parsedKey.get<std::string>();
-    }
-    skipJsonWs(line, pos);
-    if (pos >= line.size() || line[pos] != ':') return false;
-    ++pos;
-    skipJsonWs(line, pos);
-    const size_t valStart = pos;
-    if (!skipJsonValue(line, pos)) return false;
-    const std::string_view valSlice = line.substr(valStart, pos - valStart);
-    if (key == "procedure") {
-      const auto parsed = nlohmann::json::parse(valSlice, nullptr, false);
-      if (!parsed.is_string()) return false;
-      procedure = parsed.get<std::string>();
-      hasProcedure = true;
-    } else if (key == "user") {
-      const auto parsed = nlohmann::json::parse(valSlice, nullptr, false);
-      if (!parsed.is_string()) return false;
-      user = parsed.get<std::string>();
-    } else if (key == "input") {
-      inputJson.assign(valSlice.data(), valSlice.size());
-      hasInput = true;
-    }
-    skipJsonWs(line, pos);
-    if (pos >= line.size()) return false;
-    if (line[pos] == ',') {
-      ++pos;
-      continue;
-    }
-    if (line[pos] == '}') {
-      ++pos;
-      skipJsonWs(line, pos);
-      return pos == line.size() && hasProcedure && hasInput;
-    }
-    return false;
-  }
-  return false;
-}
-
-// Splices `end->json` directly into the NDJSON reply line without re-parsing or
-// re-dumping the payload.
-std::string formatModuleReply(const std::optional<gr::ModuleEnd>& end, double ms,
-                              std::optional<double> settledMs, std::optional<size_t> heapBytes) {
-  std::string out;
-  out.reserve(160 + (end ? end->json.size() + end->code.size() + end->message.size() : 0));
-  out += "{\"ms\":";
-  out += nlohmann::json(ms).dump();
-  if (settledMs.has_value()) {
-    out += ",\"settledMs\":";
-    out += nlohmann::json(*settledMs).dump();
-  }
-  if (heapBytes.has_value()) {
-    out += ",\"heapBytes\":";
-    out += std::to_string(*heapBytes);
-  }
-  if (!end) {
-    out += ",\"ok\":false,\"code\":\"Internal\",\"message\":\"no end\"}";
-  } else if (end->ok) {
-    out += ",\"ok\":true,\"value\":";
-    out += end->json.empty() ? std::string_view("null") : std::string_view(end->json);
-    out += '}';
-  } else {
-    out += ",\"ok\":false,\"code\":";
-    out += nlohmann::json(end->code).dump();
-    out += ",\"message\":";
-    out += nlohmann::json(end->message).dump();
-    out += ",\"error\":";
-    out += end->json.empty() ? std::string_view("null") : std::string_view(end->json);
-    out += '}';
-  }
-  return out;
-}
 
 std::string absolute(const std::string& path) {
   std::error_code ec;
@@ -1369,11 +1253,13 @@ int main(int argc, char** argv) {
     // end, `settledMs` when the work after it is done, which the line waits
     // for. --exit-after-reply 1 prints the first end and exits at once, as a
     // crash after the reply would.
-    installPosixTerminationSignals();
     std::string manifestText, bundle;
     if (!readFile(flags["manifest"], manifestText)) return usage("cannot read --manifest");
     if (!readFile(flags["bytecode"], bundle)) return usage("cannot read --bytecode");
     const std::vector<uint8_t> bytecode(bundle.begin(), bundle.end());
+    // Keep default SIGTERM/SIGINT disposition during blocking startup file
+    // reads; install custom handlers only right before TerminationMonitor starts.
+    installPosixTerminationSignals();
     int status = 0;
 #ifndef _WIN32
     UniquePipe stopNotifyPipe;
@@ -1407,7 +1293,10 @@ int main(int argc, char** argv) {
       std::string line;
 #ifndef _WIN32
       std::string readBuffer;
-      const auto nextLine = [&]() { return readLineInterruptible(readBuffer, line, stopNotifyPipe.readFd()); };
+      const auto nextLine = [&]() {
+        return readLineInterruptible(readBuffer, line, stopNotifyPipe.readFd(),
+                                     [&monitor] { return monitor.stopRequested(); });
+      };
 #else
       const auto nextLine = [&]() { return static_cast<bool>(std::getline(std::cin, line)); };
 #endif
@@ -1416,11 +1305,24 @@ int main(int argc, char** argv) {
         std::string procedure;
         std::string user;
         std::string inputJson;
-        if (!parseModuleServeRequestFast(line, procedure, user, inputJson)) {
-          const auto request = nlohmann::json::parse(line);
-          procedure = request.at("procedure").get<std::string>();
-          user = request.value("user", std::string("u1"));
-          inputJson = request.at("input").dump();
+        if (!gr::json_fast::parseModuleServeRequestFast(line, procedure, user, inputJson)) {
+          try {
+            const auto request = nlohmann::json::parse(line);
+            if (!request.is_object()) throw std::runtime_error("request must be a JSON object");
+            procedure = request.at("procedure").get<std::string>();
+            if (request.contains("user")) {
+              user = request.at("user").get<std::string>();
+            } else {
+              user = "u1";
+            }
+            inputJson = request.at("input").dump();
+          } catch (const std::exception& err) {
+            gr::ModuleEnd invalidEnd{false, "null", "InvalidRequest", err.what()};
+            if (!writeStdoutLine(gr::json_fast::formatModuleReply(invalidEnd, 0.0, 0.0, runtime->heapBytes()))) {
+              break;
+            }
+            continue;
+          }
         }
         std::optional<gr::ModuleEnd> end;
         double ms = 0;
@@ -1432,13 +1334,13 @@ int main(int argc, char** argv) {
           ms = since();
           end = std::move(e);
           if (!exitAfterReply) return;
-          (void)writeStdoutLine(formatModuleReply(end, ms, std::nullopt, std::nullopt));
+          (void)writeStdoutLine(gr::json_fast::formatModuleReply(end, ms, std::nullopt, std::nullopt));
           std::_Exit(0);
         });
         runtime->pump();
         const double settledMs = since();
         const size_t heapAfter = runtime->heapBytes();
-        if (!writeStdoutLine(formatModuleReply(end, ms, settledMs, heapAfter))) {
+        if (!writeStdoutLine(gr::json_fast::formatModuleReply(end, ms, settledMs, heapAfter))) {
           break;
         }
         if (monitor.stopRequested()) break;
@@ -1549,7 +1451,6 @@ int main(int argc, char** argv) {
   }
 
   if (command != "run") return usage(("unknown command " + command).c_str());
-  installPosixTerminationSignals();
   const std::string bundlePath = flags.count("bundle") ? flags["bundle"] : findDefaultBundle();
   if (bundlePath.empty()) {
     return usage("--bundle is required (or set NODETOOL_GUEST_BUNDLE, or place guest.bin/guest.js beside nodetool-graph-runner)");
@@ -1740,6 +1641,10 @@ int main(int argc, char** argv) {
     }
   }
 
+  // Keep default SIGTERM/SIGINT disposition during blocking startup file reads
+  // (--graph, --bundle, --secrets); install handlers only right before the
+  // TerminationMonitor starts watching the self-pipe.
+  installPosixTerminationSignals();
   TerminationMonitor monitor(exitOnStdinClose);
 
   std::string status;
@@ -1797,15 +1702,16 @@ int main(int argc, char** argv) {
 #else
   const bool fastExit = runner.has_value() && loadReachedReady && runner->ready() && !hasModelsDb;
 #endif
-  monitor.clearCancelHook();
+  // Stop and join the termination watcher thread strictly BEFORE touching or
+  // destroying `runner` so no callback can reference a destroyed GraphRunner.
+  monitor.stop();
   if (fastExit) {
-    // Quiesce the worker after all run teardown completes and run host cleanup
-    // hooks without walking the QuickJS heap right before process exit.
-    (void)runner->call(kCliFastExitService);
+    // Quiesce and join the worker after all run teardown completes and run host
+    // cleanup hooks without walking the QuickJS heap right before std::_Exit().
+    gr::detail::stopForFastExit(*runner);
   } else {
     runner.reset();
   }
-  monitor.stop();
 #ifdef NODETOOL_GRAPH_RUNNER_SIDECAR
   if (sidecar) sidecar->shutdown();
 #endif

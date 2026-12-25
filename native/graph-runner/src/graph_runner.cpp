@@ -1,4 +1,5 @@
 #include "nodetool/graph_runner.h"
+#include "graph_runner_internal.h"
 
 #include "host/capabilities.h"
 #include "host/model_call_grants.h"
@@ -83,10 +84,6 @@ std::filesystem::path bundleAssetsPathFor(const std::string& bundlePath) {
 #endif
 
 const char* kLog = "graph-runner";
-// Internal CLI sentinel service name: quiesces the worker after all run
-// teardown completes and skips ~QuickJsEngine()'s heap walk right before
-// std::_Exit() on non-sanitizer CLI runs.
-constexpr std::string_view kCliFastExitService = "\x01__gr_cli_fast_exit__";
 
 // Runs `body` on a new thread with a stack of `bytes` and waits for it. The
 // calling thread only waits. Without pthreads the body runs on the caller.
@@ -442,6 +439,10 @@ struct GraphRunner::Impl final : detail::LiveRunnerHost {
   std::mutex retiredThreadsMutex;
   std::vector<RetiredThread> retiredThreads;
   bool stopping = false;
+  // Set only by gr::detail::stopForFastExit() for one-shot non-sanitizer CLI
+  // teardown: skips walking the QuickJS heap before std::_Exit() while still
+  // draining queued callbacks and running host resource cleanup hooks.
+  bool fastExitRequested = false;
   bool loadFinished = false;
   bool isReady = false;
   std::string error;
@@ -737,19 +738,15 @@ void GraphRunner::Impl::work() {
         serviceQueue.pop_front();
         stoppedBeforeStart = stopping;
         cancelledBeforeStart = serviceCall->cancelRequested;
-        if (serviceCall->service == kCliFastExitService) {
-          stopping = true;
-        } else {
-          if (!stoppedBeforeStart && !cancelledBeforeStart && !context) unavailable = error;
-          if (!stoppedBeforeStart && !cancelledBeforeStart && context) {
-            activeCall = serviceCall.get();
-            serviceCall->generation = cancelState.beginRun();
-          }
+        if (!stoppedBeforeStart && !cancelledBeforeStart && !context) unavailable = error;
+        if (!stoppedBeforeStart && !cancelledBeforeStart && context) {
+          activeCall = serviceCall.get();
+          serviceCall->generation = cancelState.beginRun();
         }
       } else if (!queue.empty()) {
         job = std::move(queue.front());
         queue.pop_front();
-        cancelledBeforeStart = job->cancelRequested;
+        cancelledBeforeStart = job->cancelRequested || stopping;
         if (!cancelledBeforeStart && !context) unavailable = error;
         if (!cancelledBeforeStart && context) {
           active = job;
@@ -776,23 +773,6 @@ void GraphRunner::Impl::work() {
       auto deliverCall = [&serviceCall](ServiceCallResult result) {
         deliverServiceCall(*serviceCall, std::move(result));
       };
-      if (serviceCall->service == kCliFastExitService) {
-        Loop::current().setPump(nullptr);
-        Loop::current().clearTimers();
-        if (context && context->engine) {
-          context->engine->releaseRunResources();
-          context->engine->releaseContextResources();
-        }
-        {
-          std::lock_guard lock(mutex);
-          workerLoop = nullptr;
-          workThreadId = {};
-        }
-        deliverCall({ServiceCallResult::Status::Ok, "null", {}, {}});
-        // Intentionally skip context.reset()/spare.reset() right before
-        // CLI std::_Exit(). Only invoked in non-sanitizer one-shot CLI exit.
-        return;
-      }
       if (stoppedBeforeStart) {
         deliverCall({ServiceCallResult::Status::Stopped, {}, "runner_stopped", "The graph runner was stopped"});
         continue;
@@ -840,15 +820,30 @@ void GraphRunner::Impl::work() {
       liveUpdates.clear();
       liveUpdatesPending = false;
       cancelState.endRun();
-      const bool fastExitQueued =
-          !serviceQueue.empty() && serviceQueue.front()->service == kCliFastExitService;
-      reload = !context && !stopping && !fastExitQueued;
+      reload = !context && !stopping;
     }
     if (reload) load();
   }
   Loop::current().setPump(nullptr);
-  spare.reset();
-  context.reset();
+  Loop::current().clearTimers();
+  bool skipHeapTeardown = false;
+  {
+    std::lock_guard lock(mutex);
+    skipHeapTeardown = fastExitRequested;
+  }
+  if (skipHeapTeardown) {
+    if (context && context->engine) {
+      context->engine->releaseRunResources();
+      context->engine->releaseContextResources();
+    }
+    if (spare && spare->engine) {
+      spare->engine->releaseRunResources();
+      spare->engine->releaseContextResources();
+    }
+  } else {
+    spare.reset();
+    context.reset();
+  }
   std::lock_guard lock(mutex);
   workerLoop = nullptr;
   workThreadId = {};
@@ -1302,7 +1297,7 @@ GraphRunner::~GraphRunner() {
     if (impl_->workerLoop) impl_->workerLoop->wake();
   }
   impl_->changed.notify_all();
-  impl_->worker.join();
+  if (impl_->worker.joinable()) impl_->worker.join();
   std::vector<Impl::RetiredThread> retired;
   {
     std::lock_guard lock(impl_->retiredThreadsMutex);
@@ -1398,10 +1393,28 @@ void GraphRunner::submit(std::string jobId, std::string workflowId, std::string 
   job->params = std::move(paramsJson);
   job->triggerEvent = std::move(triggerEventJson);
   job->handler = std::move(onMessage);
+  std::shared_ptr<Job> rejected;
   {
     std::lock_guard lock(impl_->mutex);
-    if (impl_->stopping) job->cancelRequested = true;
-    impl_->queue.push_back(std::move(job));
+    if (impl_->stopping) {
+      rejected = std::move(job);
+    } else {
+      impl_->queue.push_back(std::move(job));
+    }
+  }
+  if (rejected) {
+    rejected->cancelRequested = true;
+    rejected->finished = true;
+    if (rejected->handler) {
+      try {
+        rejected->handler(dumpWire(jobUpdate(*rejected, "cancelled", ""), Json::error_handler_t::replace), true);
+      } catch (const std::exception& e) {
+        logLine("WARN", kLog, std::string("stopped submit handler threw: ") + e.what());
+      } catch (...) {
+        logLine("WARN", kLog, "stopped submit handler threw an unknown exception");
+      }
+    }
+    return;
   }
   impl_->changed.notify_all();
 }
@@ -1465,16 +1478,50 @@ uint64_t GraphRunner::callAsync(std::string service, std::string requestJson,
   call->requestJson = std::move(requestJson);
   call->handler = std::move(onResult);
   uint64_t id = 0;
+  std::unique_ptr<ServiceCall> rejected;
   {
     std::lock_guard lock(impl_->mutex);
     id = impl_->nextCallId++;
     call->id = id;
-    if (impl_->stopping) call->cancelRequested = true;
-    impl_->serviceQueue.push_back(std::move(call));
+    if (impl_->stopping) {
+      rejected = std::move(call);
+    } else {
+      impl_->serviceQueue.push_back(std::move(call));
+    }
+  }
+  if (rejected) {
+    deliverServiceCall(*rejected, {ServiceCallResult::Status::Stopped, {}, "runner_stopped",
+                                   "The graph runner was stopped"});
+    return id;
   }
   impl_->changed.notify_all();
   return id;
 }
+
+namespace detail {
+void stopForFastExit(GraphRunner& runner) {
+  auto& impl = *runner.impl_;
+  {
+    std::lock_guard lock(impl.mutex);
+    if (impl.workThreadId == std::this_thread::get_id()) return;
+    impl.stopping = true;
+    impl.fastExitRequested = true;
+    impl.priorityWork.clear();
+    impl.priorityWorkPending.store(false, std::memory_order_release);
+    for (auto& job : impl.queue) job->cancelRequested = true;
+    if (impl.active) impl.active->cancelRequested = true;
+    for (auto& call : impl.serviceQueue) call->cancelRequested = true;
+    if (impl.activeCall) impl.activeCall->cancelRequested = true;
+  }
+  impl.cancelState.interruptNow();
+  {
+    std::lock_guard lock(impl.mutex);
+    if (impl.workerLoop) impl.workerLoop->wake();
+  }
+  impl.changed.notify_all();
+  if (impl.worker.joinable()) impl.worker.join();
+}
+}  // namespace detail
 
 ServiceCallResult GraphRunner::call(std::string service, std::string requestJson, int timeoutMs) {
   {

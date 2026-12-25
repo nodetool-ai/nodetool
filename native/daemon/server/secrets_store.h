@@ -29,7 +29,8 @@ struct SecretStoreOptions {
     std::unique_ptr<secrets::MasterKeyStore> keyStore;
     // <rt>/nodetool-daemon/master-key.lock (D9, first use by two daemons).
     std::filesystem::path keyLockFile;
-    unsigned readThreads = 2;
+    // 0 selects clamp(hardware_concurrency() / 2, 4, 8).
+    unsigned readThreads = 0;
     // Fault hook: each read waits this long before it runs.
     std::chrono::milliseconds readDelay{0};
 };
@@ -75,6 +76,12 @@ public:
     // or on the calling thread when the load has ended already. The result is
     // kept: a failed load is not tried again in this run.
     void loadKey(std::function<void(Result<void>)> done);
+    // True when the PBKDF2-derived key for `userId` is already cached in memory.
+    [[nodiscard]] bool hasDerivedKey(const std::string& userId) const;
+    // Derives and caches the per-user key on a read worker thread (outside the
+    // global write token) before a secret write is enqueued. `done` runs on the
+    // worker thread, or on the calling thread if already cached or unavailable.
+    void ensureUserKey(std::string userId, std::function<void(std::optional<wire::WireError>)> done);
     // List and Get, on a read thread. Get answers `unavailable` before loadKey succeeded.
     void read(SecretOp op, SecretDone done);
     // Set and Remove, on the write thread. Set answers `unavailable` before loadKey succeeded.

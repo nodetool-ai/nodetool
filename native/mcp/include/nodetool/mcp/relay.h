@@ -52,6 +52,9 @@ struct RelayOptions {
     // C runtime file descriptors of the client's messages and of the answers.
     int input = 0;
     int output = 1;
+    // Optional POSIX file descriptor that becomes readable on a stop signal
+    // (such as a SIGTERM/SIGINT self-pipe). Below 0: unused.
+    int stopFd = -1;
 };
 
 // Runs until the input ends, then returns 0. Returns 1 when the answers

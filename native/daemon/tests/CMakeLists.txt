@@ -101,6 +101,11 @@ daemon_test(generic_write)
 target_compile_definitions(tst_daemon_generic_write PRIVATE
     NODETOOL_DAEMON_DESCRIPTORS_JSON="${CMAKE_CURRENT_LIST_DIR}/../server/descriptors.json")
 
+# Regression suite covering all 10 stress-test findings (D-LOCK-1..5, D-PERF-1..5).
+daemon_test(stress_fixes nodetool_secret_crypto)
+target_compile_definitions(tst_daemon_stress_fixes PRIVATE
+    NODETOOL_DAEMON_DESCRIPTORS_JSON="${CMAKE_CURRENT_LIST_DIR}/../server/descriptors.json")
+
 # tst_daemon_two_editors, the S1 acceptance test, runs the real editor
 # executables, which this project does not build. Each cache entry names one.
 # The default is the editor in its own build folder, when that exists at

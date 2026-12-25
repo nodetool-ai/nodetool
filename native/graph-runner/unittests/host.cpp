@@ -1728,6 +1728,71 @@ void execCancelKillsProcessGroup() {
     e->releaseRunResources();
   }
 
+  // 3) SOL-GR-16: a descendant that ignores SIGTERM (both when the leader
+  //    waits and when the leader exits immediately while the descendant holds
+  //    stdout open) must be escalated to SIGKILL and terminated completely.
+  for (int mode = 0; mode < 2; ++mode) {
+    const std::string pidName = mode == 0 ? "term_ign_wait.pid" : "term_ign_exited_leader.pid";
+    const std::string pidFile = t.path("ws/" + pidName);
+    const std::string cmd =
+        mode == 0
+            ? "(trap '' TERM; exec sleep 30) & echo $! > " + pidName + "; wait"
+            : "(trap '' TERM; exec sleep 30) & echo $! > " + pidName + "; exit 0";
+    grtest::BoundRun bound(*e, io);
+    e->evaluateScript(
+        "globalThis.__ignDone = false;"
+        "globalThis.__ignErr = '';"
+        "__host.exec.run('sh', ['-c', " + nlohmann::json(cmd).dump() + "]).then("
+        "  () => { globalThis.__ignDone = true; },"
+        "  (err) => { globalThis.__ignErr = String(err.name) + ':' + String(err.message); globalThis.__ignDone = true; }"
+        ");",
+        "exec-term-ignore.js");
+
+    pid_t descPid = -1;
+    const auto waitStart = std::chrono::steady_clock::now();
+    while (std::chrono::steady_clock::now() - waitStart < std::chrono::milliseconds(5000 * scale)) {
+      if (fs::exists(pidFile)) {
+        const std::string content = readText(pidFile);
+        if (!content.empty() && content.find('\n') != std::string::npos) {
+          descPid = static_cast<pid_t>(std::strtol(content.c_str(), nullptr, 10));
+          if (descPid > 0) break;
+        }
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    CHECK(descPid > 0);
+    if (mode == 1) {
+      // Give the shell leader a moment to exit while the TERM-ignoring child holds stdout open.
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    if (descPid > 0) CHECK(::kill(descPid, 0) == 0);
+
+    const auto cancelStart = std::chrono::steady_clock::now();
+    bound.cancel(std::chrono::milliseconds(2500 * scale));
+    bound.runUntilGlobal("__ignDone");
+    const auto cancelElapsedMs =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - cancelStart).count();
+    CHECK(cancelElapsedMs < 2500 * scale);
+    CHECK(startsWith(e->toString(e->get(e->global(), "__ignErr")), "AbortError:"));
+    bound.end();
+    e->releaseRunResources();
+
+    const auto deadStart = std::chrono::steady_clock::now();
+    bool dead = false;
+    while (descPid > 0 && std::chrono::steady_clock::now() - deadStart < std::chrono::milliseconds(3000 * scale)) {
+      // Reap if somehow a direct child (should not be), then check ESRCH.
+      int st = 0;
+      (void)::waitpid(descPid, &st, WNOHANG);
+      if (::kill(descPid, 0) != 0 && errno == ESRCH) {
+        dead = true;
+        break;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    if (descPid > 0 && !dead) (void)::kill(descPid, SIGKILL);
+    CHECK(dead);
+  }
+
   CHECK(io.shutdown(std::chrono::steady_clock::now() + std::chrono::milliseconds(5000 * scale)) ==
         gr::HostShutdownStatus::Complete);
 }

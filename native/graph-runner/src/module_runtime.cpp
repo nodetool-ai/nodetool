@@ -5,6 +5,7 @@
 #include "js/engine.h"
 #include "kernel/guest.h"
 #include "kernel/json.h"
+#include "kernel/json_fast.h"
 #include "kernel/task.h"
 
 #include <algorithm>
@@ -134,24 +135,32 @@ struct ModuleRuntime::Impl {
   void onGuestEnd(ModuleCallId id, const std::string& text, bool more) {
     if (!call || call->id != id) return;
     if (more) settling = id;
-    // serveModule writes an ok end as JSON.stringify({ok: true, value}), so
-    // the text after the prefix is the value's JSON as it stands.
-    static constexpr std::string_view kOk = R"({"ok":true,"value":)";
-    if (text.size() > kOk.size() && text.starts_with(kOk) && text.back() == '}') {
-      finish({true, text.substr(kOk.size(), text.size() - kOk.size() - 1), {}, {}});
+    // Fast path for single-line `{"ok":true,"value":<valid-json-value>}`
+    // envelopes written by serveModule: validates the full envelope, exact
+    // single JSON value, and absence of raw CR/LF bytes before slicing.
+    if (const auto fastValue = json_fast::extractFastModuleOkValue(text)) {
+      finish({true, std::string(*fastValue), {}, {}});
       return;
     }
     ModuleEnd end;
     try {
       const Json result = Json::parse(text);
-      end.ok = result.value("ok", false);
-      if (end.ok) {
-        end.json = result.contains("value") ? result["value"].dump() : "null";
+      if (!result.is_object()) {
+        end = {false, {}, "Internal", "the guest ended the call with bad JSON: expected an object"};
       } else {
-        const Json error = result.value("error", Json::object());
-        end.code = error.value("code", std::string("Internal"));
-        end.message = error.value("message", std::string());
-        end.json = error.dump();
+        const auto okIt = result.find("ok");
+        end.ok = okIt != result.end() && okIt->is_boolean() && okIt->get<bool>();
+        if (end.ok) {
+          end.json = result.contains("value") ? result["value"].dump() : "null";
+        } else {
+          const auto errIt = result.find("error");
+          const Json error = (errIt != result.end() && errIt->is_object()) ? *errIt : Json::object();
+          const auto codeIt = error.find("code");
+          const auto msgIt = error.find("message");
+          end.code = (codeIt != error.end() && codeIt->is_string()) ? codeIt->get<std::string>() : std::string("Internal");
+          end.message = (msgIt != error.end() && msgIt->is_string()) ? msgIt->get<std::string>() : std::string();
+          end.json = error.dump();
+        }
       }
     } catch (const std::exception& e) {
       end = {false, {}, "Internal", std::string("the guest ended the call with bad JSON: ") + e.what()};

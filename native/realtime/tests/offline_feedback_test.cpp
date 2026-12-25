@@ -2,6 +2,7 @@
 #include "nodetool/realtime/offline.h"
 #include "nodetool/realtime/offline_gpu.h"
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -122,6 +123,48 @@ void offlineFeedbackExportGolden() {
     try { checkPngGolden(readFile(opt1.output / "frame-000004.png"), {64, 0, 0, 255}); }
     catch (const std::runtime_error&) { rejected = true; }
     require(rejected, "Feedback golden negative control accepted static non-accumulated frame");
+
+    // SVC-PERF-5 & SVC-LOCK-5: 12-frame pipelined export (>3-slot staging ring wraparound)
+    // produces deterministic PNG/WAV/manifest output, and mid-GPU-export cancellation leaves
+    // zero partial WAV, PNG, or manifest files behind.
+    const OfflineOptions pipeA{"0.2", "60", dir.path / "pipe-a", NT_GPU_CATALOG, {}, useSoftwareAdapter};
+    const OfflineOptions pipeB{"0.2", "60", dir.path / "pipe-b", NT_GPU_CATALOG, {}, useSoftwareAdapter};
+    const auto resPipeA = runOffline(json, pipeA);
+    const auto resPipeB = runOffline(json, pipeB);
+    require(!resPipeA.error && !resPipeB.error && resPipeA.frames == 12,
+            resPipeA.error ? ("12-frame pipelined feedback export failed: " + resPipeA.error->detail)
+                           : "Wrong 12-frame pipelined frame count");
+    for (unsigned frame = 0; frame < 12; ++frame) {
+        const auto num = std::to_string(frame);
+        const auto name = "frame-" + std::string(6 - num.size(), '0') + num + ".png";
+        require(readFile(pipeA.output / name) == readFile(pipeB.output / name),
+                "12-frame pipelined feedback PNG mismatch at frame " + num);
+    }
+    require(readFile(pipeA.output / "audio.wav") == readFile(pipeB.output / "audio.wav"),
+            "12-frame pipelined WAV repeat mismatch");
+    require(readFile(pipeA.output / "manifest.json") == readFile(pipeB.output / "manifest.json"),
+            "12-frame pipelined manifest repeat mismatch");
+
+    std::atomic<bool> gpuCancel{false};
+    const auto cancelOut = dir.path / "gpu-cancel";
+    const OfflineOptions cancelOpts{"10", "60", cancelOut, NT_GPU_CATALOG, {}, useSoftwareAdapter, &gpuCancel};
+    std::thread canceller([&] {
+        const auto dl = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (!std::filesystem::exists(cancelOut) && std::chrono::steady_clock::now() < dl) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        gpuCancel.store(true, std::memory_order_release);
+    });
+    const auto cancelRes = runOffline(json, cancelOpts);
+    canceller.join();
+    require(cancelRes.error && cancelRes.error->reason == "cancelled",
+            "GPU feedback export cancellation did not report cancelled");
+    if (std::filesystem::exists(cancelOut)) {
+        for (const auto& entry : std::filesystem::directory_iterator(cancelOut)) {
+            throw std::runtime_error("Cancelled GPU feedback export left artifact: " + entry.path().filename().string());
+        }
+    }
 }
 
 void gpuFeedbackPauseHoldAndBudget() {

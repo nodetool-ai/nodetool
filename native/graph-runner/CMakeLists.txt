@@ -370,7 +370,7 @@ if(PROJECT_IS_TOP_LEVEL)
   add_test(NAME gr_runner_call_tests COMMAND gr_runner_call_tests)
   # gr::ModuleRuntime: manifest, grants, query_only, cancel and shutdown.
   add_executable(tst_module_runtime unittests/module_runtime.cpp)
-  target_link_libraries(tst_module_runtime PRIVATE nodetool_graph_runner gr_sqlite Threads::Threads)
+  target_link_libraries(tst_module_runtime PRIVATE nodetool_graph_runner gr_sqlite nlohmann_json::nlohmann_json Threads::Threads)
   foreach(case IN ITEMS mismatch hash grant queryonly cancel shutdown serial folders jobguest passthrough afterreply settled)
     add_test(NAME module_runtime_${case} COMMAND tst_module_runtime ${case})
     set_tests_properties(module_runtime_${case} PROPERTIES TIMEOUT 60)
