@@ -2,7 +2,9 @@
 #include "host/image.h"
 #include "host/media_job.h"
 #include "host/paths.h"
+#include "host/platform_fs.h"
 #include "host/sandbox_av_tracks.h"
+#include "host/unique_fd.h"
 #include "kernel/async_jobs.h"
 #include "kernel/job_inputs.h"
 #include "kernel/json.h"
@@ -10,12 +12,17 @@
 #include "nodetool/jobs/resource_control.h"
 #include "nodetool/jobs/session_stop.h"
 #include <algorithm>
+#include <array>
 #include <cctype>
+#include <cerrno>
 #include <climits>
 #include <cmath>
 #include <cstring>
+#include <deque>
+#include <filesystem>
 #include <limits>
 #include <map>
+#include <random>
 #include <tuple>
 #include <utility>
 extern "C" {
@@ -233,10 +240,23 @@ void filterPolicy(const std::string &chain) {
     i = end - 1;
   }
 }
-// RAII for every libav handle the host owns (native/AGENTS.md rule 6).
+// RAII owner for an AVDictionary (native/AGENTS.md rules 1 and 6).
+// Thread affinity: the thread running the current media operation.
 struct Dictionary {
   AVDictionary *value = nullptr;
+  Dictionary() = default;
   ~Dictionary() { av_dict_free(&value); }
+  Dictionary(const Dictionary &) = delete;
+  Dictionary &operator=(const Dictionary &) = delete;
+  Dictionary(Dictionary &&other) noexcept
+      : value(std::exchange(other.value, nullptr)) {}
+  Dictionary &operator=(Dictionary &&other) noexcept {
+    if (this != &other) {
+      av_dict_free(&value);
+      value = std::exchange(other.value, nullptr);
+    }
+    return *this;
+  }
 };
 struct FrameDelete {
   void operator()(AVFrame *f) const { av_frame_free(&f); }
@@ -260,6 +280,7 @@ Packet newPacket() {
 }
 // Unrefs a borrowed AVPacket on scope exit so early continues/exceptions never
 // retain packet buffers.
+// Thread affinity: the thread running the current media operation (stack-scoped).
 struct PacketUnref {
   AVPacket *packet = nullptr;
   explicit PacketUnref(AVPacket *p) : packet(p) {}
@@ -419,6 +440,265 @@ void parseGraph(AVFilterGraph &graph, const std::string &chain, InOut &inputs,
   check(result);
 }
 
+// Returns whether `codec` can accept software pixel frames (i.e. is not a
+// hardware-surface-only encoder like h264_vaapi that requires AV_PIX_FMT_VAAPI
+// and a hardware frames context we do not allocate yet).
+bool encoderSupportsSoftwareFrames(const AVCodec *codec) {
+  if (!codec)
+    return false;
+  if (codec->type != AVMEDIA_TYPE_VIDEO)
+    return true;
+  std::vector<AVPixelFormat> supported;
+#if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(61, 13, 100)
+  const void *list = nullptr;
+  int count = 0;
+  if (avcodec_get_supported_config(nullptr, codec, AV_CODEC_CONFIG_PIX_FORMAT,
+                                   0, &list, &count) >= 0 &&
+      list != nullptr && count > 0) {
+    const auto *fmts = static_cast<const AVPixelFormat *>(list);
+    for (int i = 0; i < count && fmts[i] != AV_PIX_FMT_NONE; ++i)
+      supported.push_back(fmts[i]);
+  }
+#else
+  if (codec->pix_fmts) {
+    for (const AVPixelFormat *p = codec->pix_fmts; *p != AV_PIX_FMT_NONE; ++p)
+      supported.push_back(*p);
+  }
+#endif
+  if (supported.empty())
+    return true;
+  for (AVPixelFormat fmt : supported) {
+    const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(fmt);
+    if (desc && (desc->flags & AV_PIX_FMT_FLAG_HWACCEL) == 0)
+      return true;
+  }
+  return false;
+}
+
+bool sameMediaFileIdentity(const std::string &a, const std::string &b) {
+  if (a == b)
+    return true;
+  fsapi::FileStat sa {}, sb {};
+  if (fsapi::stat(a.c_str(), &sa) == 0 && fsapi::stat(b.c_str(), &sb) == 0) {
+    return sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino;
+  }
+  std::error_code ec;
+  return std::filesystem::equivalent(std::filesystem::u8path(a),
+                                     std::filesystem::u8path(b), ec) &&
+         !ec;
+}
+
+std::string randomMediaTempTag() {
+  std::random_device rd;
+  std::array<uint32_t, 4> words{rd(), rd(), rd(), rd()};
+  static constexpr char kHex[] = "0123456789abcdef";
+  std::string out = ".nt-media-tmp-" + std::to_string(fsapi::getpid()) + "-";
+  out.reserve(out.size() + 32);
+  for (uint32_t w : words) {
+    for (unsigned nibble = 0; nibble < 8U; ++nibble)
+      out.push_back(kHex[(w >> (28U - nibble * 4U)) & 0xFU]);
+  }
+  return out;
+}
+
+// Exclusive sibling staging directory + file for atomic media output
+// publication. Must be declared BEFORE `OutputFormat` so the muxer closes
+// `avio_closep` before `~StagedMediaOutput` removes any unpublished temp file.
+//
+// Thread affinity: the lane thread running the media operation.
+// Ownership: unique to its caller's stack frame.
+class StagedMediaOutput {
+public:
+  explicit StagedMediaOutput(const std::string &outPath) : outPath_(outPath) {
+    const size_t slash = outPath.rfind('/');
+    const std::string parentDir = parentOf(outPath);
+    outLeaf_ =
+        slash == std::string::npos ? outPath : outPath.substr(slash + 1);
+    if (outLeaf_.empty() || outLeaf_ == "." || outLeaf_ == "..")
+      throw std::runtime_error("native media invalid output path");
+    std::string ext;
+    const size_t dot = outLeaf_.rfind('.');
+    if (dot != std::string::npos && dot > 0 && dot + 1 < outLeaf_.size()) {
+      const std::string candidate = outLeaf_.substr(dot);
+      if (candidate.size() <= 12 &&
+          candidate.find('/') == std::string::npos &&
+          candidate.find('\\') == std::string::npos) {
+        ext = candidate;
+      }
+    }
+    tempLeaf_ = "out" + ext;
+    parentFd_ = UniqueFd(fsapi::open(
+        parentDir.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+    if (!parentFd_)
+      throwErrno(errno, "open", outPath);
+
+    for (int attempt = 0; !stageDir_; ++attempt) {
+      std::string dirName = randomMediaTempTag();
+      if (fsapi::mkdirat(parentFd_.get(), dirName.c_str(), 0700) == 0) {
+        stageDirName_ = std::move(dirName);
+        stageDir_ = UniqueFd(fsapi::openat(
+            parentFd_.get(), stageDirName_.c_str(),
+            O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+        if (!stageDir_) {
+          const int err = errno;
+          (void)fsapi::unlinkat(parentFd_.get(), stageDirName_.c_str(),
+                                AT_REMOVEDIR);
+          stageDirName_.clear();
+          throwErrno(err, "open", outPath);
+        }
+        if (fsapi::fstat(stageDir_.get(), &stageDirStat_) != 0) {
+          const int err = errno;
+          discard();
+          throwErrno(err, "fstat", outPath);
+        }
+      } else if (errno != EEXIST || attempt >= 100) {
+        throwErrno(errno, "open", outPath);
+      }
+    }
+
+    UniqueFd created(fsapi::openat(
+        stageDir_.get(), tempLeaf_.c_str(),
+        O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644));
+    if (!created) {
+      const int err = errno;
+      discard();
+      throwErrno(err, "open", outPath);
+    }
+    hasTempFile_ = true;
+    if (fsapi::fstat(created.get(), &tempFileStat_) != 0) {
+      const int err = errno;
+      created.reset();
+      discard();
+      throwErrno(err, "fstat", outPath);
+    }
+    created.reset();
+    tempPath_ = (parentDir.ends_with('/') ? parentDir : parentDir + "/") +
+                stageDirName_ + "/" + tempLeaf_;
+  }
+  StagedMediaOutput(const StagedMediaOutput &) = delete;
+  StagedMediaOutput &operator=(const StagedMediaOutput &) = delete;
+  ~StagedMediaOutput() { discard(); }
+
+  const std::string &path() const noexcept { return tempPath_; }
+
+  void publish() {
+    fsapi::FileStat entryStat {};
+    if (fsapi::fstatat(stageDir_.get(), tempLeaf_.c_str(), &entryStat,
+                       AT_SYMLINK_NOFOLLOW) != 0 ||
+        entryStat.st_dev != tempFileStat_.st_dev ||
+        entryStat.st_ino != tempFileStat_.st_ino) {
+      throw std::runtime_error("native media staged output was replaced");
+    }
+    fsapi::FileStat dstStat {};
+    if (fsapi::fstatat(parentFd_.get(), outLeaf_.c_str(), &dstStat,
+                       AT_SYMLINK_NOFOLLOW) == 0) {
+      if (S_ISDIR(dstStat.st_mode))
+        throw FsError("EISDIR", "open", outPath_);
+      if (S_ISLNK(dstStat.st_mode))
+        throwErrno(ELOOP, "open", outPath_);
+      if (!S_ISREG(dstStat.st_mode))
+        throw FsError("EACCES", "open", outPath_, "not a regular file");
+      if (dstStat.st_nlink > 1)
+        throw FsError("EACCES", "open", outPath_, "hard-linked file");
+      UniqueFd existing(fsapi::openat(
+          parentFd_.get(), outLeaf_.c_str(),
+          O_WRONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK));
+      if (!existing && errno != ENOENT)
+        throwErrno(errno, "open", outPath_);
+#ifndef _WIN32
+      if (existing) {
+        UniqueFd stagedFd(fsapi::openat(
+            stageDir_.get(), tempLeaf_.c_str(),
+            O_RDONLY | O_NOFOLLOW | O_CLOEXEC));
+        if (stagedFd)
+          (void)fsapi::fchmod(stagedFd.get(), dstStat.st_mode & 0777u);
+      }
+#endif
+    } else if (errno != ENOENT) {
+      throwErrno(errno, "open", outPath_);
+    }
+
+    if (fsapi::renameat(stageDir_.get(), tempLeaf_.c_str(), parentFd_.get(),
+                        outLeaf_.c_str()) != 0) {
+      throwErrno(errno, "rename", outPath_);
+    }
+    hasTempFile_ = false;
+    removeStageDirIfOwned();
+  }
+
+  void discard() noexcept {
+    if (hasTempFile_ && stageDir_) {
+      fsapi::FileStat entryStat {};
+      if (fsapi::fstatat(stageDir_.get(), tempLeaf_.c_str(), &entryStat,
+                         AT_SYMLINK_NOFOLLOW) == 0 &&
+          entryStat.st_dev == tempFileStat_.st_dev &&
+          entryStat.st_ino == tempFileStat_.st_ino) {
+        (void)fsapi::unlinkat(stageDir_.get(), tempLeaf_.c_str(), 0);
+      }
+      hasTempFile_ = false;
+    }
+    removeStageDirIfOwned();
+  }
+
+private:
+  void removeStageDirIfOwned() noexcept {
+    stageDir_.reset();
+    if (!stageDirName_.empty() && parentFd_) {
+      fsapi::FileStat dirStat {};
+      if (fsapi::fstatat(parentFd_.get(), stageDirName_.c_str(), &dirStat,
+                         AT_SYMLINK_NOFOLLOW) == 0 &&
+          dirStat.st_dev == stageDirStat_.st_dev &&
+          dirStat.st_ino == stageDirStat_.st_ino) {
+        (void)fsapi::unlinkat(parentFd_.get(), stageDirName_.c_str(),
+                              AT_REMOVEDIR);
+      }
+      stageDirName_.clear();
+    }
+  }
+
+  std::string outPath_;
+  std::string outLeaf_;
+  std::string tempLeaf_;
+  std::string stageDirName_;
+  std::string tempPath_;
+  UniqueFd parentFd_;
+  UniqueFd stageDir_;
+  fsapi::FileStat stageDirStat_ {};
+  fsapi::FileStat tempFileStat_ {};
+  bool hasTempFile_ = false;
+};
+
+int swsColorspaceFor(AVColorSpace cs) noexcept {
+  switch (cs) {
+    case AVCOL_SPC_BT709:
+      return SWS_CS_ITU709;
+    case AVCOL_SPC_FCC:
+      return SWS_CS_FCC;
+    case AVCOL_SPC_BT470BG:
+    case AVCOL_SPC_SMPTE170M:
+      return SWS_CS_ITU601;
+    case AVCOL_SPC_SMPTE240M:
+      return SWS_CS_SMPTE240M;
+    case AVCOL_SPC_BT2020_NCL:
+    case AVCOL_SPC_BT2020_CL:
+      return SWS_CS_BT2020;
+    default:
+      return SWS_CS_DEFAULT;
+  }
+}
+
+bool isYuvPixelFormat(AVPixelFormat fmt) noexcept {
+  const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(fmt);
+  return desc != nullptr && (desc->flags & AV_PIX_FMT_FLAG_RGB) == 0 &&
+         desc->nb_components >= 3;
+}
+
+bool isJpegFullRangeFormat(AVPixelFormat fmt) noexcept {
+  return fmt == AV_PIX_FMT_YUVJ420P || fmt == AV_PIX_FMT_YUVJ422P ||
+         fmt == AV_PIX_FMT_YUVJ444P || fmt == AV_PIX_FMT_YUVJ440P ||
+         fmt == AV_PIX_FMT_YUVJ411P;
+}
+
 // The media grant's limits and codecs. Immutable after installMedia.
 //
 // Thread affinity: thread-safe, since it is never written after creation.
@@ -441,6 +721,9 @@ struct Limits {
     auto c = avcodec_find_encoder_by_name(name.c_str());
     if (!c)
       throw std::runtime_error("native media encoder unavailable: " + name);
+    if (c->type == AVMEDIA_TYPE_VIDEO && !encoderSupportsSoftwareFrames(c))
+      throw std::runtime_error(
+          "native media encoder requires hardware frames: " + name);
     return c;
   }
   // The most bytes one decoded frame hands to JavaScript: what each `next`
@@ -525,14 +808,17 @@ void seekInputStream(AVFormatContext *fmt, int streamIndex, double seekSec) {
 constexpr uint64_t kProbeBytes = 64 * 1024;
 
 // One filter input, its path resolved and leased on the worker.
+// Thread affinity: created on the worker, moved into a job/operation, read on the lane.
 struct InputSpec {
   std::string path;
   bool audio = false;
   std::string label;
   double seekSec = 0;
+  int streamIndex = -1;  // -1 = best stream; >= 0 = N-th stream of requested kind
 };
 // A filter graph and its inputs, read from the guest's options on the
 // worker. Plain data owned by the job or operation that opens it.
+// Thread affinity: created on the worker, moved into a job/operation, read on the lane.
 struct FilterSpec {
   std::vector<InputSpec> inputs;
   std::string graph;
@@ -557,14 +843,36 @@ struct Input {
   const Limits *limits = nullptr;
   MediaStop stop;
   void open(const Limits &l, MediaStop s, const std::string &resolved,
-            bool audio = false, double start = 0, bool decode = true) {
+            bool audio = false, double start = 0, bool decode = true,
+            int streamOrdinal = -1) {
     limits = &l;
     stop = s;
     packet = newPacket();
     format = openDemuxer(l, s, resolved);
-    stream = av_find_best_stream(
-        format.get(), audio ? AVMEDIA_TYPE_AUDIO : AVMEDIA_TYPE_VIDEO, -1, -1,
-        nullptr, 0);
+    const AVMediaType mediaType =
+        audio ? AVMEDIA_TYPE_AUDIO : AVMEDIA_TYPE_VIDEO;
+    if (streamOrdinal >= 0) {
+      stream = -1;
+      int seen = 0;
+      for (unsigned i = 0; i < format->nb_streams; ++i) {
+        if (format->streams[i]->codecpar->codec_type == mediaType) {
+          if (seen == streamOrdinal) {
+            stream = static_cast<int>(i);
+            break;
+          }
+          ++seen;
+        }
+      }
+      if (stream < 0) {
+        throw std::runtime_error(
+            std::string("native media input has no ") +
+            (audio ? "audio" : "video") + " stream at index " +
+            std::to_string(streamOrdinal));
+      }
+    } else {
+      stream =
+          av_find_best_stream(format.get(), mediaType, -1, -1, nullptr, 0);
+    }
     if (stream < 0 || !decode)
       return;
     auto par = format->streams[stream]->codecpar;
@@ -671,7 +979,8 @@ struct Filter {
       if (inputs.size() >= l.maxSessions)
         throw std::runtime_error("native media input quota exceeded");
       auto input = std::make_unique<Input>();
-      input->open(l, s, item.path, item.audio, item.seekSec);
+      input->open(l, s, item.path, item.audio, item.seekSec, true,
+                  item.streamIndex);
       auto f = input->next();
       if (!f)
         throw std::runtime_error("native media input has no frames");
@@ -688,11 +997,21 @@ struct Filter {
                av_get_sample_fmt_name(AVSampleFormat(f->format)) +
                ":channel_layout=" + layout;
       } else {
+        AVRational sar = f->sample_aspect_ratio;
+        if (sar.num <= 0 || sar.den <= 0) {
+          sar = av_guess_sample_aspect_ratio(
+              input->format.get(), input->format->streams[input->stream],
+              f.get());
+        }
+        if (sar.num <= 0 || sar.den <= 0)
+          sar = AVRational{1, 1};
         args = "video_size=" + std::to_string(f->width) + "x" +
                std::to_string(f->height) +
                ":pix_fmt=" + std::to_string(f->format) +
                ":time_base=" + std::to_string(tb.num) + "/" +
-               std::to_string(tb.den) + ":pixel_aspect=1/1";
+               std::to_string(tb.den) +
+               ":pixel_aspect=" + std::to_string(sar.num) + "/" +
+               std::to_string(sar.den);
       }
       check(avfilter_graph_create_filter(
           &src, avfilter_get_by_name(item.audio ? "abuffer" : "buffer"),
@@ -1235,33 +1554,59 @@ struct StreamCopySpec {
 };
 void muxStreamCopy(const Limits &limits, MediaStop stop,
                    const StreamCopySpec &spec) {
+  for (const auto &item : spec.inputs) {
+    const double effSeek = item.seekSec > 0.0 ? item.seekSec : 0.0;
+    if (item.toSec >= 0.0 && item.toSec <= effSeek) {
+      throw std::runtime_error(
+          "RangeError: native media toSec must be greater than seekSec");
+    }
+    if (sameMediaFileIdentity(item.filePath, spec.outPath)) {
+      throw std::runtime_error(
+          "native media muxStreamCopy output cannot alias an input");
+    }
+  }
+
+  // Per-stream demux/trim/reorder state for muxStreamCopy.
+  // Thread affinity: the CPU lane thread running this muxStreamCopy job.
   struct StreamState {
     std::unique_ptr<Input> input;
     // Owned by `out`.
     AVStream *outStream = nullptr;
     Packet pending;
+    // Decode-order reorder buffer for video packets arriving with PTS >= endPts
+    // while DTS < endPts: flushed if a later in-window B-frame needs them as
+    // references, or discarded once past the reorder window / at EOF.
+    std::deque<Packet> deferred;
+    size_t maxReorder = 16;
     bool done = false;
     bool audio = false;
     bool hasWindow = false;
+    bool hasEndPts = false;
     double seekSec = 0.0;
     double toSec = -1.0;
     double actualStartSec = 0.0;
     double curTime = 0.0;
-    int64_t streamStart = 0;
+    int64_t fileOriginUs = 0;
     int64_t basePts = AV_NOPTS_VALUE;
+    int64_t endPts = AV_NOPTS_VALUE;
+    int64_t epsPts = 0;
     int64_t firstDts = AV_NOPTS_VALUE;
     int64_t lastOutDts = AV_NOPTS_VALUE;
   };
   const size_t maxBytes = byteLimit(limits, spec.maxOutputBytes);
   const char *fmtHint =
       spec.formatHint.empty() ? nullptr : spec.formatHint.c_str();
-  OutputFormat out = outputFormat(fmtHint, spec.outPath);
+  // Declared before `out` so `out` closes its AVIO handle before any failure
+  // cleanup removes the staged file.
+  StagedMediaOutput staged(spec.outPath);
+  OutputFormat out = outputFormat(fmtHint, staged.path());
   std::vector<StreamState> streams;
   streams.reserve(spec.inputs.size());
-  double minDuration = 0.0;
-  // Track keyframe-snapped video start times by (filePath, requested seekSec)
-  // so a companion copied audio track stays in sync with the video.
-  std::vector<std::tuple<std::string, double, double>> videoKeyStarts;
+
+  // Pass 1: open every input and compute a single shared file origin (in
+  // AV_TIME_BASE_Q) per distinct input file so streams copied from the same
+  // container preserve intentional relative delays (e.g. 500 ms audio offset).
+  std::map<std::string, int64_t> fileOriginsUs;
   for (const auto &item : spec.inputs) {
     stop.check();
     auto in = std::make_unique<Input>();
@@ -1280,6 +1625,16 @@ void muxStreamCopy(const Limits &limits, MediaStop stop,
     dst->avg_frame_rate = src->avg_frame_rate;
     dst->r_frame_rate = src->r_frame_rate;
 
+    if (src->start_time != AV_NOPTS_VALUE) {
+      const int64_t streamOriginUs =
+          av_rescale_q(src->start_time, src->time_base, AV_TIME_BASE_Q);
+      auto it = fileOriginsUs.find(item.filePath);
+      if (it == fileOriginsUs.end())
+        fileOriginsUs[item.filePath] = streamOriginUs;
+      else
+        it->second = std::min(it->second, streamOriginUs);
+    }
+
     StreamState st;
     st.input = std::move(in);
     st.outStream = dst;
@@ -1287,10 +1642,42 @@ void muxStreamCopy(const Limits &limits, MediaStop stop,
     st.seekSec = item.seekSec > 0.0 ? item.seekSec : 0.0;
     st.toSec = item.toSec;
     st.hasWindow = st.seekSec > 0.0 || st.toSec >= 0.0;
-    st.streamStart = src->start_time != AV_NOPTS_VALUE ? src->start_time : 0;
+    st.maxReorder = static_cast<size_t>(
+                        std::clamp(src->codecpar->video_delay, 0, 16)) +
+                    16;
+    st.epsPts = std::max<int64_t>(
+        0, av_rescale_q(1, AVRational{1, 1000000}, src->time_base));
+    streams.push_back(std::move(st));
+  }
 
-    if (!item.audio && st.seekSec > 0.0) {
-      seekInputStream(st.input->format.get(), st.input->stream, st.seekSec);
+  for (size_t i = 0; i < streams.size(); ++i) {
+    auto it = fileOriginsUs.find(spec.inputs[i].filePath);
+    if (it != fileOriginsUs.end()) {
+      streams[i].fileOriginUs = it->second;
+    } else if (streams[i].input->format->start_time != AV_NOPTS_VALUE) {
+      streams[i].fileOriginUs = streams[i].input->format->start_time;
+    } else {
+      streams[i].fileOriginUs = 0;
+    }
+  }
+
+  // Pass 2: resolve keyframe-aligned absolute start timestamps (in
+  // AV_TIME_BASE_Q) for video tracks so companion copied audio tracks from the
+  // same input share the exact absolute window start and end.
+  std::vector<std::tuple<std::string, double, int64_t, double>> videoKeyStarts;
+  for (size_t i = 0; i < streams.size(); ++i) {
+    auto &st = streams[i];
+    if (st.audio || !st.hasWindow)
+      continue;
+    AVStream *src = st.input->format->streams[st.input->stream];
+    int64_t windowStartUs = st.fileOriginUs;
+    if (st.seekSec > 0.0) {
+      const int64_t targetUs = checkedAddI64(
+          st.fileOriginUs, secondsToPts(st.seekSec, AV_TIME_BASE_Q));
+      const int64_t targetPts =
+          av_rescale_q(targetUs, AV_TIME_BASE_Q, src->time_base);
+      check(av_seek_frame(st.input->format.get(), st.input->stream, targetPts,
+                          AVSEEK_FLAG_BACKWARD));
       Packet pkt = newPacket();
       for (;;) {
         stop.check();
@@ -1301,7 +1688,8 @@ void muxStreamCopy(const Limits &limits, MediaStop stop,
         }
         check(r);
         if (pkt->stream_index != st.input->stream ||
-            (static_cast<unsigned int>(pkt->flags) & static_cast<unsigned int>(AV_PKT_FLAG_KEY)) == 0U) {
+            (static_cast<unsigned int>(pkt->flags) &
+             static_cast<unsigned int>(AV_PKT_FLAG_KEY)) == 0U) {
           av_packet_unref(pkt.get());
           continue;
         }
@@ -1309,46 +1697,68 @@ void muxStreamCopy(const Limits &limits, MediaStop stop,
             pkt->pts != AV_NOPTS_VALUE ? pkt->pts : pkt->dts;
         if (keyTs != AV_NOPTS_VALUE) {
           st.basePts = keyTs;
+          windowStartUs =
+              av_rescale_q(keyTs, src->time_base, AV_TIME_BASE_Q);
           st.actualStartSec =
-              std::max(0.0, double(checkedSubI64(keyTs, st.streamStart)) *
-                                av_q2d(src->time_base));
+              std::max(0.0, double(checkedSubI64(windowStartUs, st.fileOriginUs)) /
+                                AV_TIME_BASE);
         } else {
-          st.basePts = st.streamStart;
+          st.basePts =
+              av_rescale_q(st.fileOriginUs, AV_TIME_BASE_Q, src->time_base);
           st.actualStartSec = 0.0;
         }
         st.pending = std::move(pkt);
         break;
       }
-      videoKeyStarts.emplace_back(item.filePath, st.seekSec, st.actualStartSec);
-    } else if (!item.audio && st.hasWindow) {
-      st.basePts = st.streamStart;
+      videoKeyStarts.emplace_back(spec.inputs[i].filePath, st.seekSec,
+                                  windowStartUs, st.actualStartSec);
+    } else {
+      st.basePts =
+          av_rescale_q(st.fileOriginUs, AV_TIME_BASE_Q, src->time_base);
       st.actualStartSec = 0.0;
+      videoKeyStarts.emplace_back(spec.inputs[i].filePath, 0.0,
+                                  st.fileOriginUs, 0.0);
     }
-
-    streams.push_back(std::move(st));
+    if (st.toSec >= 0.0) {
+      const int64_t endUs = checkedAddI64(
+          st.fileOriginUs, secondsToPts(st.toSec, AV_TIME_BASE_Q));
+      st.endPts = av_rescale_q(endUs, AV_TIME_BASE_Q, src->time_base);
+      st.hasEndPts = true;
+    }
   }
 
   for (size_t i = 0; i < streams.size(); ++i) {
     auto &st = streams[i];
     if (!st.audio || !st.hasWindow)
       continue;
+    AVStream *src = st.input->format->streams[st.input->stream];
+    int64_t windowStartUs = checkedAddI64(
+        st.fileOriginUs, secondsToPts(st.seekSec, AV_TIME_BASE_Q));
     double effectiveSeek = st.seekSec;
-    for (const auto &[vPath, vReqSeek, vActualStart] : videoKeyStarts) {
+    for (const auto &[vPath, vReqSeek, vStartUs, vActualStart] :
+         videoKeyStarts) {
       if (vPath == spec.inputs[i].filePath &&
           std::abs(vReqSeek - st.seekSec) < 1e-9) {
+        windowStartUs = vStartUs;
         effectiveSeek = vActualStart;
         break;
       }
     }
     st.actualStartSec = effectiveSeek;
-    AVStream *src = st.input->format->streams[st.input->stream];
-    st.basePts = checkedAddI64(st.streamStart,
-                               secondsToPts(effectiveSeek, src->time_base));
-    if (effectiveSeek > 0.0) {
-      seekInputStream(st.input->format.get(), st.input->stream, effectiveSeek);
+    st.basePts = av_rescale_q(windowStartUs, AV_TIME_BASE_Q, src->time_base);
+    if (windowStartUs > st.fileOriginUs) {
+      check(av_seek_frame(st.input->format.get(), st.input->stream, st.basePts,
+                          AVSEEK_FLAG_BACKWARD));
+    }
+    if (st.toSec >= 0.0) {
+      const int64_t endUs = checkedAddI64(
+          st.fileOriginUs, secondsToPts(st.toSec, AV_TIME_BASE_Q));
+      st.endPts = av_rescale_q(endUs, AV_TIME_BASE_Q, src->time_base);
+      st.hasEndPts = true;
     }
   }
 
+  double minDuration = 0.0;
   for (const auto &st : streams) {
     if (st.input->format->duration != AV_NOPTS_VALUE &&
         st.input->format->duration > 0) {
@@ -1361,12 +1771,52 @@ void muxStreamCopy(const Limits &limits, MediaStop stop,
     }
   }
 
-  check(avio_open(&out->pb, spec.outPath.c_str(), AVIO_FLAG_WRITE));
+  check(avio_open(&out->pb, staged.path().c_str(), AVIO_FLAG_WRITE));
   Dictionary muxerDictionary;
   auto &muxerOpts = muxerDictionary.value;
   for (const auto &[key, value] : spec.muxerOptions)
     av_dict_set(&muxerOpts, key.c_str(), value.c_str(), 0);
   check(avformat_write_header(out.get(), &muxerOpts));
+
+  auto emitPacket = [&](StreamState &st, AVPacket *pkt) -> bool {
+    AVStream *src = st.input->format->streams[st.input->stream];
+    if (st.hasWindow && st.basePts != AV_NOPTS_VALUE) {
+      if (pkt->pts != AV_NOPTS_VALUE)
+        pkt->pts = checkedSubI64(pkt->pts, st.basePts);
+      if (pkt->dts != AV_NOPTS_VALUE)
+        pkt->dts = checkedSubI64(pkt->dts, st.basePts);
+    }
+    const int64_t rawDts = pkt->dts != AV_NOPTS_VALUE ? pkt->dts : pkt->pts;
+    if (rawDts != AV_NOPTS_VALUE) {
+      if (st.firstDts == AV_NOPTS_VALUE)
+        st.firstDts = rawDts;
+      st.curTime =
+          double(checkedSubI64(rawDts, st.firstDts)) * av_q2d(src->time_base);
+      if (spec.shortest && minDuration > 0.0 && st.curTime >= minDuration) {
+        return false;
+      }
+    }
+    av_packet_rescale_ts(pkt, src->time_base, st.outStream->time_base);
+    if (st.hasWindow && pkt->dts != AV_NOPTS_VALUE) {
+      if (st.lastOutDts != AV_NOPTS_VALUE && pkt->dts <= st.lastOutDts) {
+        const int64_t nextDts = checkedAddI64(st.lastOutDts, 1);
+        const int64_t delta = checkedSubI64(nextDts, pkt->dts);
+        pkt->dts = nextDts;
+        if (pkt->pts != AV_NOPTS_VALUE && pkt->pts < pkt->dts)
+          pkt->pts = checkedAddI64(pkt->pts, delta);
+      }
+      if (pkt->pts != AV_NOPTS_VALUE && pkt->pts < pkt->dts)
+        pkt->pts = pkt->dts;
+      st.lastOutDts = pkt->dts;
+    }
+    pkt->stream_index = st.outStream->index;
+    pkt->pos = -1;
+    check(av_interleaved_write_frame(out.get(), pkt));
+    if (avio_tell(out->pb) > int64_t(maxBytes))
+      throw std::runtime_error("native media output byte quota exceeded");
+    return true;
+  };
+
   size_t packets = 0;
   for (;;) {
     stop.check();
@@ -1390,6 +1840,7 @@ void muxStreamCopy(const Limits &limits, MediaStop stop,
     } else {
       const int r = av_read_frame(st.input->format.get(), st.input->packet.get());
       if (r == AVERROR_EOF) {
+        st.deferred.clear();
         st.done = true;
         if (spec.shortest)
           break;
@@ -1403,70 +1854,69 @@ void muxStreamCopy(const Limits &limits, MediaStop stop,
     if (pkt->stream_index != st.input->stream)
       continue;
 
-    AVStream *src = st.input->format->streams[st.input->stream];
     if (st.hasWindow) {
       const int64_t pktPts = pkt->pts != AV_NOPTS_VALUE ? pkt->pts : pkt->dts;
-      const double pktSec =
-          pktPts != AV_NOPTS_VALUE
-              ? double(checkedSubI64(pktPts, st.streamStart)) *
-                    av_q2d(src->time_base)
-              : 0.0;
-      if (st.audio && st.actualStartSec > 0.0 && pktPts != AV_NOPTS_VALUE &&
-          pktSec < st.actualStartSec - 1e-6) {
+      if (st.audio && st.basePts != AV_NOPTS_VALUE &&
+          pktPts != AV_NOPTS_VALUE && pktPts < checkedSubI64(st.basePts, st.epsPts)) {
         continue;
       }
       if (!st.audio && st.basePts != AV_NOPTS_VALUE &&
-          pkt->pts != AV_NOPTS_VALUE && pkt->pts < st.basePts) {
+          pkt->pts != AV_NOPTS_VALUE && pkt->pts < checkedSubI64(st.basePts, st.epsPts)) {
         continue;
       }
-      if (st.toSec >= 0.0 && pktPts != AV_NOPTS_VALUE &&
-          pktSec >= st.toSec - 1e-6) {
-        st.done = true;
-        if (spec.shortest)
+      if (st.hasEndPts && pktPts != AV_NOPTS_VALUE &&
+          pktPts >= checkedSubI64(st.endPts, st.epsPts)) {
+        if (st.audio) {
+          st.done = true;
+          if (spec.shortest)
+            break;
+          continue;
+        }
+        // Video packets arrive in decode (DTS) order, so a future reference
+        // frame with PTS >= endPts can precede in-window B-frames with
+        // PTS < endPts. Buffer it until we either see an in-window B-frame
+        // (flushing required references) or pass the reorder window.
+        Packet saved = newPacket();
+        av_packet_move_ref(saved.get(), pkt);
+        const int64_t rawDts =
+            saved->dts != AV_NOPTS_VALUE ? saved->dts : saved->pts;
+        st.deferred.push_back(std::move(saved));
+        const bool pastDts =
+            rawDts == AV_NOPTS_VALUE || rawDts >= st.endPts;
+        if ((pastDts && st.deferred.size() >= st.maxReorder) ||
+            st.deferred.size() >= st.maxReorder * 2) {
+          st.deferred.clear();
+          st.done = true;
+          if (spec.shortest)
+            break;
+        }
+        continue;
+      }
+      if (!st.audio && !st.deferred.empty()) {
+        bool stopShortest = false;
+        while (!st.deferred.empty()) {
+          Packet dep = std::move(st.deferred.front());
+          st.deferred.pop_front();
+          PacketUnref depUnref(dep.get());
+          if (!emitPacket(st, dep.get())) {
+            stopShortest = true;
+            break;
+          }
+        }
+        if (stopShortest)
           break;
-        continue;
-      }
-      if (st.basePts != AV_NOPTS_VALUE) {
-        if (pkt->pts != AV_NOPTS_VALUE)
-          pkt->pts = checkedSubI64(pkt->pts, st.basePts);
-        if (pkt->dts != AV_NOPTS_VALUE)
-          pkt->dts = checkedSubI64(pkt->dts, st.basePts);
       }
     }
 
-    const int64_t rawDts = pkt->dts != AV_NOPTS_VALUE ? pkt->dts : pkt->pts;
-    if (rawDts != AV_NOPTS_VALUE) {
-      if (st.firstDts == AV_NOPTS_VALUE)
-        st.firstDts = rawDts;
-      st.curTime =
-          double(checkedSubI64(rawDts, st.firstDts)) * av_q2d(src->time_base);
-      if (spec.shortest && minDuration > 0.0 && st.curTime >= minDuration) {
-        break;
-      }
-    }
-    av_packet_rescale_ts(pkt, src->time_base, st.outStream->time_base);
-    if (st.hasWindow && pkt->dts != AV_NOPTS_VALUE) {
-      if (st.lastOutDts != AV_NOPTS_VALUE && pkt->dts <= st.lastOutDts) {
-        const int64_t nextDts = checkedAddI64(st.lastOutDts, 1);
-        const int64_t delta = checkedSubI64(nextDts, pkt->dts);
-        pkt->dts = nextDts;
-        if (pkt->pts != AV_NOPTS_VALUE && pkt->pts < pkt->dts)
-          pkt->pts = checkedAddI64(pkt->pts, delta);
-      }
-      if (pkt->pts != AV_NOPTS_VALUE && pkt->pts < pkt->dts)
-        pkt->pts = pkt->dts;
-      st.lastOutDts = pkt->dts;
-    }
-    pkt->stream_index = st.outStream->index;
-    pkt->pos = -1;
-    check(av_interleaved_write_frame(out.get(), pkt));
-    if (avio_tell(out->pb) > int64_t(maxBytes))
-      throw std::runtime_error("native media output byte quota exceeded");
+    if (!emitPacket(st, pkt))
+      break;
   }
   check(av_write_trailer(out.get()));
   if (avio_tell(out->pb) > int64_t(maxBytes))
     throw std::runtime_error("native media output byte quota exceeded");
+  stop.check();
   check(avio_closep(&out->pb));
+  staged.publish();
 }
 
 // concatCopy's inputs, resolved and checked on the worker.
@@ -1499,14 +1949,39 @@ int64_t defaultPacketDuration(const AVStream *src, const AVStream *dst,
 }
 void validateCompatibleStream(const AVCodecParameters *expected,
                               const AVCodecParameters *actual, bool isAudio) {
+#ifdef AV_PROFILE_UNKNOWN
+  constexpr int kProfileUnknown = AV_PROFILE_UNKNOWN;
+#else
+  constexpr int kProfileUnknown = FF_PROFILE_UNKNOWN;
+#endif
   if (actual->codec_id != expected->codec_id) {
     throw std::runtime_error(
         std::string("native media concatCopy incompatible ") +
         (isAudio ? "audio" : "video") + " codec");
   }
+  if (expected->profile != kProfileUnknown &&
+      actual->profile != kProfileUnknown &&
+      actual->profile != expected->profile) {
+    throw std::runtime_error(
+        std::string("native media concatCopy incompatible ") +
+        (isAudio ? "audio" : "video") + " profile");
+  }
+  if (actual->extradata_size != expected->extradata_size ||
+      (expected->extradata_size > 0 &&
+       (!expected->extradata || !actual->extradata ||
+        std::memcmp(expected->extradata, actual->extradata,
+                    static_cast<size_t>(expected->extradata_size)) != 0))) {
+    throw std::runtime_error(
+        std::string("native media concatCopy incompatible ") +
+        (isAudio ? "audio" : "video") + " codec configuration (extradata)");
+  }
   if (isAudio) {
     if (actual->sample_rate != expected->sample_rate ||
-        actual->ch_layout.nb_channels != expected->ch_layout.nb_channels) {
+        actual->ch_layout.nb_channels != expected->ch_layout.nb_channels ||
+        av_channel_layout_compare(&expected->ch_layout, &actual->ch_layout) != 0 ||
+        (expected->format != AV_SAMPLE_FMT_NONE &&
+         actual->format != AV_SAMPLE_FMT_NONE &&
+         actual->format != expected->format)) {
       throw std::runtime_error(
           "native media concatCopy incompatible audio parameters");
     }
@@ -1527,24 +2002,15 @@ void concatCopy(const Limits &limits, MediaStop stop,
                 const ConcatCopySpec &spec) {
   if (spec.inputPaths.empty())
     throw std::runtime_error("native media concatCopy requires inputPaths");
-  const size_t maxBytes = byteLimit(limits, spec.maxOutputBytes);
-  const char *fmtHint =
-      spec.formatHint.empty() ? nullptr : spec.formatHint.c_str();
-  OutputFormat out = outputFormat(fmtHint, spec.outPath);
+  for (const auto &inputPath : spec.inputPaths) {
+    if (sameMediaFileIdentity(inputPath, spec.outPath)) {
+      throw std::runtime_error(
+          "native media concatCopy output cannot alias an input");
+    }
+  }
 
-  struct OutTrack {
-    // Owned by `out`.
-    AVStream *stream = nullptr;
-    bool audio = false;
-    int64_t nextOffset = 0;
-    int64_t lastDts = AV_NOPTS_VALUE;
-    int64_t lastDuration = 0;
-  };
-
-  OutTrack videoTrack;
-  OutTrack audioTrack;
-  audioTrack.audio = true;
-
+  // Pass 1: validate ALL input segments (0..N-1) BEFORE creating or opening
+  // any output file so incompatible segments never truncate an existing target.
   InputFormat firstIn = openDemuxer(limits, stop, spec.inputPaths.front());
   const int firstVideo = av_find_best_stream(firstIn.get(), AVMEDIA_TYPE_VIDEO,
                                              -1, -1, nullptr, 0);
@@ -1553,6 +2019,55 @@ void concatCopy(const Limits &limits, MediaStop stop,
   if (firstVideo < 0 && firstAudio < 0)
     throw std::runtime_error(
         "native media concatCopy input has no video or audio stream");
+  const AVCodecParameters *expectedVideo =
+      firstVideo >= 0 ? firstIn->streams[firstVideo]->codecpar : nullptr;
+  const AVCodecParameters *expectedAudio =
+      firstAudio >= 0 ? firstIn->streams[firstAudio]->codecpar : nullptr;
+
+  for (size_t segIndex = 1; segIndex < spec.inputPaths.size(); ++segIndex) {
+    stop.check();
+    InputFormat probeIn = openDemuxer(limits, stop, spec.inputPaths[segIndex]);
+    const int probeVideo = av_find_best_stream(
+        probeIn.get(), AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+    const int probeAudio = av_find_best_stream(
+        probeIn.get(), AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
+    if ((expectedVideo != nullptr) != (probeVideo >= 0))
+      throw std::runtime_error(
+          "native media concatCopy inputs have mismatched video streams");
+    if ((expectedAudio != nullptr) != (probeAudio >= 0))
+      throw std::runtime_error(
+          "native media concatCopy inputs have mismatched audio streams");
+    if (expectedVideo != nullptr) {
+      validateCompatibleStream(expectedVideo,
+                               probeIn->streams[probeVideo]->codecpar, false);
+    }
+    if (expectedAudio != nullptr) {
+      validateCompatibleStream(expectedAudio,
+                               probeIn->streams[probeAudio]->codecpar, true);
+    }
+  }
+
+  const size_t maxBytes = byteLimit(limits, spec.maxOutputBytes);
+  const char *fmtHint =
+      spec.formatHint.empty() ? nullptr : spec.formatHint.c_str();
+  // Declared before `out` so `out` closes its AVIO handle before any failure
+  // cleanup unlinks the sibling staging file.
+  StagedMediaOutput staged(spec.outPath);
+  OutputFormat out = outputFormat(fmtHint, staged.path());
+
+  // Output track state across segments in concatCopy.
+  // Thread affinity: the CPU lane thread running this concatCopy job.
+  struct OutTrack {
+    // Owned by `out`.
+    AVStream *stream = nullptr;
+    bool audio = false;
+    int64_t lastDts = AV_NOPTS_VALUE;
+    int64_t lastDuration = 0;
+  };
+
+  OutTrack videoTrack;
+  OutTrack audioTrack;
+  audioTrack.audio = true;
 
   if (firstVideo >= 0) {
     AVStream *src = firstIn->streams[firstVideo];
@@ -1577,11 +2092,14 @@ void concatCopy(const Limits &limits, MediaStop stop,
     audioTrack.stream = dst;
   }
 
-  check(avio_open(&out->pb, spec.outPath.c_str(), AVIO_FLAG_WRITE));
+  check(avio_open(&out->pb, staged.path().c_str(), AVIO_FLAG_WRITE));
   check(avformat_write_header(out.get(), nullptr));
 
   Packet pkt = newPacket();
   size_t totalPackets = 0;
+  // Shared timeline cursor across video and audio tracks (in AV_TIME_BASE_Q),
+  // advancing both tracks together to prevent cross-segment A/V drift.
+  int64_t sharedTimelineUs = 0;
 
   for (size_t segIndex = 0; segIndex < spec.inputPaths.size(); ++segIndex) {
     stop.check();
@@ -1599,7 +2117,6 @@ void concatCopy(const Limits &limits, MediaStop stop,
     if ((audioTrack.stream != nullptr) != (segAudio >= 0))
       throw std::runtime_error(
           "native media concatCopy inputs have mismatched audio streams");
-
     if (segIndex > 0) {
       if (videoTrack.stream != nullptr) {
         validateCompatibleStream(videoTrack.stream->codecpar,
@@ -1611,13 +2128,13 @@ void concatCopy(const Limits &limits, MediaStop stop,
       }
     }
 
+    // Per-segment track state for concatCopy.
+    // Thread affinity: the CPU lane thread running this concatCopy job.
     struct SegTrack {
       int srcIndex = -1;
       OutTrack *track = nullptr;
-      int64_t segOffset = 0;
       int64_t defaultDur = 1;
       int64_t maxEndPts = AV_NOPTS_VALUE;
-      bool offsetResolved = false;
       bool hasPackets = false;
     };
 
@@ -1634,6 +2151,31 @@ void concatCopy(const Limits &limits, MediaStop stop,
       segAudioState.track = &audioTrack;
       segAudioState.defaultDur = defaultPacketDuration(
           segIn->streams[segAudio], audioTrack.stream, true);
+    }
+
+    // Compute ONE shared segment origin (in AV_TIME_BASE_Q) across all active
+    // streams in this segment so intentional per-stream delays are preserved.
+    bool segOriginResolved = false;
+    int64_t segOriginUs = 0;
+    auto considerOrigin = [&](const AVStream *src) {
+      if (src->start_time == AV_NOPTS_VALUE)
+        return;
+      const int64_t us =
+          av_rescale_q(src->start_time, src->time_base, AV_TIME_BASE_Q);
+      if (!segOriginResolved) {
+        segOriginUs = us;
+        segOriginResolved = true;
+      } else {
+        segOriginUs = std::min(segOriginUs, us);
+      }
+    };
+    if (segVideoState.srcIndex >= 0)
+      considerOrigin(segIn->streams[segVideoState.srcIndex]);
+    if (segAudioState.srcIndex >= 0)
+      considerOrigin(segIn->streams[segAudioState.srcIndex]);
+    if (!segOriginResolved && segIn->start_time != AV_NOPTS_VALUE) {
+      segOriginUs = segIn->start_time;
+      segOriginResolved = true;
     }
 
     for (;;) {
@@ -1667,9 +2209,11 @@ void concatCopy(const Limits &limits, MediaStop stop,
                                       : st->defaultDur);
 
       if (pkt->pts == AV_NOPTS_VALUE && pkt->dts == AV_NOPTS_VALUE) {
+        const int64_t trackBase =
+            av_rescale_q(sharedTimelineUs, AV_TIME_BASE_Q, dst->time_base);
         const int64_t synth = st->track->lastDts != AV_NOPTS_VALUE
                                   ? checkedAddI64(st->track->lastDts, step)
-                                  : st->track->nextOffset;
+                                  : trackBase;
         pkt->dts = synth;
         pkt->pts = synth;
       } else {
@@ -1678,28 +2222,18 @@ void concatCopy(const Limits &limits, MediaStop stop,
         if (pkt->pts == AV_NOPTS_VALUE)
           pkt->pts = pkt->dts;
 
-        if (!st->offsetResolved) {
-          const int64_t segStart =
-              src->start_time != AV_NOPTS_VALUE
-                  ? av_rescale_q(src->start_time, src->time_base, dst->time_base)
-                  : pkt->pts;
-          st->segOffset = checkedSubI64(st->track->nextOffset, segStart);
-          if (st->track->lastDts != AV_NOPTS_VALUE) {
-            const int64_t candidateDts = checkedAddI64(pkt->dts, st->segOffset);
-            if (candidateDts <= st->track->lastDts) {
-              const int64_t fallbackStep =
-                  std::max<int64_t>(1, st->track->lastDuration > 0
-                                           ? st->track->lastDuration
-                                           : st->defaultDur);
-              const int64_t minNextDts =
-                  checkedAddI64(st->track->lastDts, fallbackStep);
-              st->segOffset = checkedSubI64(minNextDts, pkt->dts);
-            }
-          }
-          st->offsetResolved = true;
+        if (!segOriginResolved) {
+          segOriginUs =
+              av_rescale_q(pkt->pts, dst->time_base, AV_TIME_BASE_Q);
+          segOriginResolved = true;
         }
-        pkt->dts = checkedAddI64(pkt->dts, st->segOffset);
-        pkt->pts = checkedAddI64(pkt->pts, st->segOffset);
+        // Apply identical timestamp shift (sharedTimelineUs - segOriginUs) to
+        // both PTS and DTS so relative A/V offsets and B-frame CTS stay intact.
+        const int64_t shiftUs = checkedSubI64(sharedTimelineUs, segOriginUs);
+        const int64_t shiftDst =
+            av_rescale_q(shiftUs, AV_TIME_BASE_Q, dst->time_base);
+        pkt->dts = checkedAddI64(pkt->dts, shiftDst);
+        pkt->pts = checkedAddI64(pkt->pts, shiftDst);
       }
 
       if (st->track->lastDts != AV_NOPTS_VALUE &&
@@ -1728,30 +2262,31 @@ void concatCopy(const Limits &limits, MediaStop stop,
         throw std::runtime_error("native media output byte quota exceeded");
     }
 
+    // Advance both video and audio to ONE shared segment end timestamp.
+    int64_t nextSharedUs = sharedTimelineUs;
     if (segVideoState.hasPackets) {
-      videoTrack.nextOffset =
-          std::max(videoTrack.nextOffset, segVideoState.maxEndPts);
+      const int64_t videoEndUs = av_rescale_q(
+          segVideoState.maxEndPts, videoTrack.stream->time_base, AV_TIME_BASE_Q);
+      nextSharedUs = std::max(nextSharedUs, videoEndUs);
     }
     if (segAudioState.hasPackets) {
-      audioTrack.nextOffset =
-          std::max(audioTrack.nextOffset, segAudioState.maxEndPts);
+      const int64_t audioEndUs = av_rescale_q(
+          segAudioState.maxEndPts, audioTrack.stream->time_base, AV_TIME_BASE_Q);
+      nextSharedUs = std::max(nextSharedUs, audioEndUs);
     }
-    if (videoTrack.stream != nullptr && audioTrack.stream != nullptr &&
-        segVideoState.hasPackets) {
-      const int64_t videoEndInAudioTb = av_rescale_q(
-          videoTrack.nextOffset, videoTrack.stream->time_base,
-          audioTrack.stream->time_base);
-      audioTrack.nextOffset = std::max(audioTrack.nextOffset, videoEndInAudioTb);
-    }
+    sharedTimelineUs = nextSharedUs;
   }
 
   check(av_write_trailer(out.get()));
   if (avio_tell(out->pb) > int64_t(maxBytes))
     throw std::runtime_error("native media output byte quota exceeded");
+  stop.check();
   check(avio_closep(&out->pb));
+  staged.publish();
 }
 
 // runPipeline's inputs and result (zero-copy filter -> swscale -> encode).
+// Thread affinity: created on the worker, moved into a MediaJob, read on the lane.
 struct PipelineSpec {
   FilterSpec filter;
   EncoderSpec encoder;
@@ -1759,6 +2294,7 @@ struct PipelineSpec {
   std::string formatHint;
   size_t maxOutputBytes = 0;
 };
+// Thread affinity: created on the CPU lane, delivered to and destroyed on the worker.
 struct PipelineResult final : JobPayload {
   size_t frames = 0;
   int width = 0;
@@ -1785,6 +2321,15 @@ std::unique_ptr<PipelineResult> runPipeline(const Limits &limits,
   output.packet = newPacket();
   Sws sws;
   AVPixelFormat swsSrcFmt = AV_PIX_FMT_NONE;
+  AVColorSpace swsSrcSpace = AVCOL_SPC_UNSPECIFIED;
+  AVColorSpace swsDstSpace = AVCOL_SPC_UNSPECIFIED;
+  int swsSrcRange = -1;
+  int swsDstRange = -1;
+  AVColorSpace outColorSpace = AVCOL_SPC_UNSPECIFIED;
+  AVColorPrimaries outColorPrimaries = AVCOL_PRI_UNSPECIFIED;
+  AVColorTransferCharacteristic outColorTrc = AVCOL_TRC_UNSPECIFIED;
+  AVColorRange outColorRange = AVCOL_RANGE_UNSPECIFIED;
+  AVRational outSar{1, 1};
   size_t frameCount = 0;
   int outWidth = 0;
   int outHeight = 0;
@@ -1796,13 +2341,49 @@ std::unique_ptr<PipelineResult> runPipeline(const Limits &limits,
     if (++frameCount > limits.maxFrames)
       throw std::runtime_error("native media frame quota exceeded");
     limits.pixels(src->width, src->height);
+    const auto srcFmt = AVPixelFormat(src->format);
     if (!output.codec) {
       outWidth = src->width;
       outHeight = src->height;
+      outSar = (src->sample_aspect_ratio.num > 0 &&
+                src->sample_aspect_ratio.den > 0)
+                   ? src->sample_aspect_ratio
+                   : AVRational{1, 1};
+      outColorPrimaries = src->color_primaries;
+      outColorTrc = src->color_trc;
+      outColorSpace = src->colorspace;
+      outColorRange = src->color_range;
+      if (isYuvPixelFormat(targetFmt)) {
+        if (outColorSpace == AVCOL_SPC_RGB ||
+            outColorSpace == AVCOL_SPC_UNSPECIFIED) {
+          outColorSpace = (outHeight >= 720 || outWidth >= 1280)
+                              ? AVCOL_SPC_BT709
+                              : AVCOL_SPC_SMPTE170M;
+        }
+        if (isJpegFullRangeFormat(targetFmt)) {
+          outColorRange = AVCOL_RANGE_JPEG;
+        } else if (outColorRange == AVCOL_RANGE_UNSPECIFIED) {
+          outColorRange = AVCOL_RANGE_MPEG;
+        }
+      } else {
+        outColorSpace = AVCOL_SPC_RGB;
+        if (outColorRange == AVCOL_RANGE_UNSPECIFIED)
+          outColorRange = AVCOL_RANGE_JPEG;
+      }
+
       output.codec = codecFor(codec);
       output.codec->width = outWidth;
       output.codec->height = outHeight;
       output.codec->pix_fmt = targetFmt;
+      output.codec->sample_aspect_ratio = outSar;
+      if (outColorSpace != AVCOL_SPC_UNSPECIFIED)
+        output.codec->colorspace = outColorSpace;
+      if (outColorPrimaries != AVCOL_PRI_UNSPECIFIED)
+        output.codec->color_primaries = outColorPrimaries;
+      if (outColorTrc != AVCOL_TRC_UNSPECIFIED)
+        output.codec->color_trc = outColorTrc;
+      if (outColorRange != AVCOL_RANGE_UNSPECIFIED)
+        output.codec->color_range = outColorRange;
       output.codec->framerate = av_d2q(spec.encoder.fps, 1000000);
       output.codec->time_base = av_inv_q(output.codec->framerate);
       output.codec->thread_count = 1;
@@ -1823,6 +2404,7 @@ std::unique_ptr<PipelineResult> runPipeline(const Limits &limits,
         throw std::bad_alloc();
       output.stream->time_base = output.codec->time_base;
       output.stream->avg_frame_rate = output.codec->framerate;
+      output.stream->sample_aspect_ratio = outSar;
       check(avcodec_parameters_from_context(output.stream->codecpar,
                                             output.codec.get()));
       check(avio_open(&output.format->pb, spec.outPath.c_str(), AVIO_FLAG_WRITE));
@@ -1834,32 +2416,71 @@ std::unique_ptr<PipelineResult> runPipeline(const Limits &limits,
     }
     if (src->width != outWidth || src->height != outHeight)
       throw std::runtime_error("native media frame size changed");
-    const auto srcFmt = AVPixelFormat(src->format);
-    if (srcFmt == targetFmt) {
+    const AVColorSpace srcSpace = src->colorspace;
+    const int srcFullRange =
+        (src->color_range == AVCOL_RANGE_JPEG || isJpegFullRangeFormat(srcFmt))
+            ? 1
+            : 0;
+    const int dstFullRange =
+        (outColorRange == AVCOL_RANGE_JPEG || isJpegFullRangeFormat(targetFmt))
+            ? 1
+            : 0;
+    const bool needsColorConvert =
+        srcFmt != targetFmt ||
+        (isYuvPixelFormat(srcFmt) && isYuvPixelFormat(targetFmt) &&
+         ((srcSpace != AVCOL_SPC_UNSPECIFIED && srcSpace != outColorSpace) ||
+          (src->color_range != AVCOL_RANGE_UNSPECIFIED &&
+           srcFullRange != dstFullRange)));
+    if (!needsColorConvert) {
       src->pts = int64_t(frameCount - 1);
       src->pict_type = AV_PICTURE_TYPE_NONE;
+      src->sample_aspect_ratio = outSar;
+      src->colorspace = outColorSpace;
+      src->color_primaries = outColorPrimaries;
+      src->color_trc = outColorTrc;
+      src->color_range = outColorRange;
       output.send(src.get());
     } else {
-      if (!sws || swsSrcFmt != srcFmt) {
+      if (!sws || swsSrcFmt != srcFmt || swsSrcSpace != srcSpace ||
+          swsDstSpace != outColorSpace || swsSrcRange != srcFullRange ||
+          swsDstRange != dstFullRange) {
         sws.reset(sws_getContext(outWidth, outHeight, srcFmt, outWidth,
                                  outHeight, targetFmt, SWS_BILINEAR, nullptr,
                                  nullptr, nullptr));
         if (!sws)
           throw std::runtime_error("native media failed to initialize swscale");
+        if (isYuvPixelFormat(srcFmt) || isYuvPixelFormat(targetFmt)) {
+          const int *invTable = sws_getCoefficients(swsColorspaceFor(srcSpace));
+          const int *table =
+              sws_getCoefficients(swsColorspaceFor(outColorSpace));
+          if (sws_setColorspaceDetails(sws.get(), invTable, srcFullRange, table,
+                                       dstFullRange, 0, 65536, 65536) < 0) {
+            throw std::runtime_error(
+                "native media failed to configure swscale colorspace");
+          }
+        }
         swsSrcFmt = srcFmt;
+        swsSrcSpace = srcSpace;
+        swsDstSpace = outColorSpace;
+        swsSrcRange = srcFullRange;
+        swsDstRange = dstFullRange;
       }
       Frame converted = frame();
       converted->format = targetFmt;
       converted->width = outWidth;
       converted->height = outHeight;
       converted->pts = int64_t(frameCount - 1);
-      converted->color_range = src->color_range;
-      converted->color_primaries = src->color_primaries;
-      converted->color_trc = src->color_trc;
-      converted->colorspace = src->colorspace;
+      converted->sample_aspect_ratio = outSar;
+      converted->color_range = outColorRange;
+      converted->color_primaries = outColorPrimaries;
+      converted->color_trc = outColorTrc;
+      converted->colorspace = outColorSpace;
       check(av_frame_get_buffer(converted.get(), 32));
-      sws_scale(sws.get(), src->data, src->linesize, 0, outHeight,
-                converted->data, converted->linesize);
+      const int scaledRows =
+          sws_scale(sws.get(), src->data, src->linesize, 0, outHeight,
+                    converted->data, converted->linesize);
+      if (scaledRows != outHeight)
+        throw std::runtime_error("native media sws_scale failed");
       output.send(converted.get());
     }
   }
@@ -2115,6 +2736,16 @@ struct State {
       input.audio = item.value("kind", "video") == "audio";
       input.label = item.value("label", "in");
       input.seekSec = item.value("seekSec", 0.0);
+      if (item.contains("streamIndex") && !item["streamIndex"].is_null()) {
+        const double rawIdx = item["streamIndex"].get<double>();
+        if (!std::isfinite(rawIdx) || rawIdx < 0.0 ||
+            rawIdx > static_cast<double>(INT_MAX) ||
+            rawIdx != std::floor(rawIdx)) {
+          throw std::runtime_error(
+              "RangeError: native media streamIndex must be a non-negative integer");
+        }
+        input.streamIndex = static_cast<int>(rawIdx);
+      }
       if (!std::isfinite(input.seekSec) || input.seekSec > kMaxSeekSec)
         throw std::runtime_error("RangeError: native media seekSec out of range");
       if (input.seekSec < 0.0)
@@ -2463,7 +3094,13 @@ void installMedia(js::Engine &e, const js::Value &object,
           if (!std::isfinite(input.toSec) || input.toSec < 0.0 ||
               input.toSec > kMaxSeekSec)
             throw std::runtime_error("RangeError: native media toSec out of range");
+          if (input.toSec <= input.seekSec)
+            throw std::runtime_error(
+                "RangeError: native media toSec must be greater than seekSec");
         }
+        if (sameMediaFileIdentity(input.filePath, spec.outPath))
+          throw std::runtime_error(
+              "native media muxStreamCopy output cannot alias an input");
         s->staging->lease(input.filePath, leases);
         spec.inputs.push_back(std::move(input));
       }
@@ -2519,6 +3156,9 @@ void installMedia(js::Engine &e, const js::Value &object,
     spec.inputPaths.reserve(inputs.size());
     for (const auto &item : inputs) {
       std::string resolved = s->path(item.get<std::string>());
+      if (sameMediaFileIdentity(resolved, spec.outPath))
+        throw std::runtime_error(
+            "native media concatCopy output cannot alias an input");
       s->staging->lease(resolved, leases);
       spec.inputPaths.push_back(std::move(resolved));
     }
@@ -2632,11 +3272,47 @@ void installMedia(js::Engine &e, const js::Value &object,
         },
         true, std::move(reservation));
   });
+  bind("tempDir", [s](auto &en, const auto &a) {
+    s->poll();
+    AsyncRun &run = s->run();
+    nodetool::jobs::JobExecutor *lane =
+        s->binding->io() ? s->binding->io() : &run.executor();
+    if (s->staging->open() >= std::max<size_t>(s->limits->maxSessions, 16))
+      throw std::runtime_error("native media staging session limit exceeded");
+    std::string parentDir;
+    if (!a.empty() && !en.isUndefined(a[0]) && !en.isNull(a[0])) {
+      const std::string confinedOut = s->path(en.toString(a[0]), true);
+      parentDir = parentOf(confinedOut);
+    } else if (!s->cwd.empty()) {
+      parentDir = s->path(s->cwd, true);
+    } else {
+      throw std::runtime_error("native media staging requires an output path");
+    }
+    const std::string prefix =
+        (parentDir.ends_with('/') ? parentDir : parentDir + "/") +
+        ".nt-media-XXXXXX";
+    std::string pattern = prefix;
+    if (!fsapi::mkdtemp(pattern.data()))
+      throwErrno(errno, "mkdtemp", parentDir);
+    const std::string canonical = s->path(pattern, true);
+    s->staging->add(canonical, *lane);
+    return en.string(canonical);
+  });
+  bind("releaseTempDir", [s](auto &en, const auto &a) {
+    if (a.empty())
+      throw std::runtime_error("native media staging path is required");
+    s->staging->release(en.toString(a[0]));
+    return en.undefined();
+  });
   bind("hasEncoder", [s](auto &en, const auto &a) {
     s->poll();
     auto name = en.toString(a.at(0));
-    return en.boolean(s->limits->encoders.contains(name) &&
-                      avcodec_find_encoder_by_name(name.c_str()));
+    if (!s->limits->encoders.contains(name))
+      return en.boolean(false);
+    const AVCodec *codec = avcodec_find_encoder_by_name(name.c_str());
+    return en.boolean(codec != nullptr &&
+                      (codec->type != AVMEDIA_TYPE_VIDEO ||
+                       encoderSupportsSoftwareFrames(codec)));
   });
   bind("probe", [s](auto &en, const auto &a) {
     s->poll();

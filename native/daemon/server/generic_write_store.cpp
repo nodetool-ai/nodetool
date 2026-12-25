@@ -111,7 +111,8 @@ GenericWriteStore::GenericWriteStore(std::filesystem::path database, std::unique
                                      std::shared_ptr<filebatch::Hooks> fileHooks)
     : m_database(std::move(database)), m_registry(std::move(registry)), m_roots(std::move(roots)),
       m_stagedRegistry(std::move(stagedRegistry)), m_fileHooks(std::move(fileHooks)),
-      m_testHooks(std::make_shared<TestHooks>()), m_worker(std::move(worker)) {}
+      m_testHooks(std::make_shared<TestHooks>()), m_pruneState(std::make_shared<genericwrite::PruneState>()),
+      m_worker(std::move(worker)) {}
 
 #if defined(NODETOOL_DAEMON_TEST_HOOKS)
 void GenericWriteStore::holdAfterCommit(std::uint32_t ms) {
@@ -127,7 +128,8 @@ void GenericWriteStore::crashAfterCommit(std::string mutationId) {
 
 void GenericWriteStore::submit(RowWriteRequest request, std::function<void(RowWriteOutcome)> done) {
     m_worker->post([database = m_database, registry = m_registry, roots = m_roots, stagedRegistry = m_stagedRegistry,
-                    fileHooks = m_fileHooks, testHooks = m_testHooks, request = std::move(request), done = std::move(done)](sqlite3* db) {
+                    fileHooks = m_fileHooks, testHooks = m_testHooks, pruneState = m_pruneState, request = std::move(request),
+                    done = std::move(done)](sqlite3* db) {
         if (request.method == "rows.write") {
             if (!registry) {
                 RowWriteOutcome out;
@@ -140,7 +142,7 @@ void GenericWriteStore::submit(RowWriteRequest request, std::function<void(RowWr
             RowWriteOutcome out = genericwrite::run(
                 db, database, *registry, activeRoots,
                 genericwrite::Request{request.userId, request.writerInstance, request.input, request.maxReplyBytes, request.drafts},
-                stagedRegistry, fileHooks);
+                stagedRegistry, fileHooks, pruneState.get());
 #if defined(NODETOOL_DAEMON_TEST_HOOKS)
             if (!out.error && !out.replayed) {
                 std::uint32_t pauseMs = 0;

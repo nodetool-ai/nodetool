@@ -117,26 +117,77 @@ std::unique_ptr<LiveBenchGpuRig> LiveBenchGpuRig::open(std::string* error) {
     st->instance.reset(wgpuCreateInstance(&desc));
     if (!st->instance) { return fail("wgpuCreateInstance failed"); }
 
+    // Shared with the async request callback so a timeout never causes a stack
+    // UAF or leaks the returned handle when wgpuInstanceRelease cancels it.
     struct AdapterWait {
+        std::mutex mutex;
         bool done = false;
+        bool abandoned = false;
         WGPUAdapter adapter = nullptr;
-    } adapterWait;
+        std::shared_ptr<AdapterWait> inFlightSelf;
+    };
+    auto adapterWait = std::make_shared<AdapterWait>();
+    adapterWait->inFlightSelf = adapterWait;
     WGPURequestAdapterOptions opts = WGPU_REQUEST_ADAPTER_OPTIONS_INIT;
     WGPURequestAdapterCallbackInfo adapterCb{
         nullptr,
         WGPUCallbackMode_AllowProcessEvents,
         [](WGPURequestAdapterStatus status, WGPUAdapter adapter, WGPUStringView, void* ud, void*) {
+            std::shared_ptr<AdapterWait> self;
             auto* w = static_cast<AdapterWait*>(ud);
-            w->done = true;
-            if (status == WGPURequestAdapterStatus_Success) { w->adapter = adapter; }
+            if (!w) {
+                if (adapter) { wgpuAdapterRelease(adapter); }
+                return;
+            }
+            bool shouldRelease = false;
+            {
+                const std::lock_guard lock(w->mutex);
+                self = std::move(w->inFlightSelf);
+                w->done = true;
+                if (status == WGPURequestAdapterStatus_Success && adapter) {
+                    if (w->abandoned) {
+                        shouldRelease = true;
+                    } else {
+                        w->adapter = adapter;
+                    }
+                } else if (adapter) {
+                    shouldRelease = true;
+                }
+            }
+            if (shouldRelease) { wgpuAdapterRelease(adapter); }
         },
-        &adapterWait,
+        adapterWait.get(),
         nullptr,
     };
     wgpuInstanceRequestAdapter(st->instance.get(), &opts, adapterCb);
-    while (!adapterWait.done) { wgpuInstanceProcessEvents(st->instance.get()); }
-    if (!adapterWait.adapter) { return fail("No WebGPU adapter available"); }
-    st->adapter.reset(adapterWait.adapter);
+    {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        for (;;) {
+            wgpuInstanceProcessEvents(st->instance.get());
+            {
+                const std::lock_guard lock(adapterWait->mutex);
+                if (adapterWait->done) { break; }
+            }
+            if (std::chrono::steady_clock::now() >= deadline) {
+                WGPUAdapter lateAdapter = nullptr;
+                {
+                    const std::lock_guard lock(adapterWait->mutex);
+                    adapterWait->abandoned = true;
+                    lateAdapter = std::exchange(adapterWait->adapter, nullptr);
+                }
+                if (lateAdapter) { wgpuAdapterRelease(lateAdapter); }
+                return fail("Timed out waiting for WebGPU adapter");
+            }
+            std::this_thread::sleep_for(std::chrono::microseconds(100));
+        }
+    }
+    WGPUAdapter acquiredAdapter = nullptr;
+    {
+        const std::lock_guard lock(adapterWait->mutex);
+        acquiredAdapter = std::exchange(adapterWait->adapter, nullptr);
+    }
+    if (!acquiredAdapter) { return fail("No WebGPU adapter available"); }
+    st->adapter.reset(acquiredAdapter);
 
     WGPUAdapterInfo info{}; // NOLINT(bugprone-invalid-enum-default-initialization): filled by wgpuAdapterGetInfo
     wgpuAdapterGetInfo(st->adapter.get(), &info);
@@ -147,9 +198,14 @@ std::unique_ptr<LiveBenchGpuRig> LiveBenchGpuRig::open(std::string* error) {
     wgpuAdapterInfoFreeMembers(info);
 
     struct DeviceWait {
+        std::mutex mutex;
         bool done = false;
+        bool abandoned = false;
         WGPUDevice device = nullptr;
-    } deviceWait;
+        std::shared_ptr<DeviceWait> inFlightSelf;
+    };
+    auto deviceWait = std::make_shared<DeviceWait>();
+    deviceWait->inFlightSelf = deviceWait;
     // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): upstream webgpu.h macro
     WGPUDeviceDescriptor devDesc = WGPU_DEVICE_DESCRIPTOR_INIT;
     devDesc.label = {"nodetool-live-bench-gpu", WGPU_STRLEN};
@@ -159,17 +215,61 @@ std::unique_ptr<LiveBenchGpuRig> LiveBenchGpuRig::open(std::string* error) {
         nullptr,
         WGPUCallbackMode_AllowProcessEvents,
         [](WGPURequestDeviceStatus status, WGPUDevice device, WGPUStringView, void* ud, void*) {
+            std::shared_ptr<DeviceWait> self;
             auto* w = static_cast<DeviceWait*>(ud);
-            w->done = true;
-            if (status == WGPURequestDeviceStatus_Success) { w->device = device; }
+            if (!w) {
+                if (device) { wgpuDeviceRelease(device); }
+                return;
+            }
+            bool shouldRelease = false;
+            {
+                const std::lock_guard lock(w->mutex);
+                self = std::move(w->inFlightSelf);
+                w->done = true;
+                if (status == WGPURequestDeviceStatus_Success && device) {
+                    if (w->abandoned) {
+                        shouldRelease = true;
+                    } else {
+                        w->device = device;
+                    }
+                } else if (device) {
+                    shouldRelease = true;
+                }
+            }
+            if (shouldRelease) { wgpuDeviceRelease(device); }
         },
-        &deviceWait,
+        deviceWait.get(),
         nullptr,
     };
     wgpuAdapterRequestDevice(st->adapter.get(), &devDesc, devCb);
-    while (!deviceWait.done) { wgpuInstanceProcessEvents(st->instance.get()); }
-    if (!deviceWait.device) { return fail("wgpuAdapterRequestDevice failed"); }
-    st->device.reset(deviceWait.device);
+    {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        for (;;) {
+            wgpuInstanceProcessEvents(st->instance.get());
+            {
+                const std::lock_guard lock(deviceWait->mutex);
+                if (deviceWait->done) { break; }
+            }
+            if (std::chrono::steady_clock::now() >= deadline) {
+                WGPUDevice lateDevice = nullptr;
+                {
+                    const std::lock_guard lock(deviceWait->mutex);
+                    deviceWait->abandoned = true;
+                    lateDevice = std::exchange(deviceWait->device, nullptr);
+                }
+                if (lateDevice) { wgpuDeviceRelease(lateDevice); }
+                return fail("Timed out waiting for WebGPU device");
+            }
+            std::this_thread::sleep_for(std::chrono::microseconds(100));
+        }
+    }
+    WGPUDevice acquiredDevice = nullptr;
+    {
+        const std::lock_guard lock(deviceWait->mutex);
+        acquiredDevice = std::exchange(deviceWait->device, nullptr);
+    }
+    if (!acquiredDevice) { return fail("wgpuAdapterRequestDevice failed"); }
+    st->device.reset(acquiredDevice);
     st->queue.reset(wgpuDeviceGetQueue(st->device.get()));
     if (!st->queue) { return fail("wgpuDeviceGetQueue failed"); }
 

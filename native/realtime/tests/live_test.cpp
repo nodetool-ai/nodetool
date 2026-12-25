@@ -221,9 +221,21 @@ void sessionOnNullDevice() {
         session->update(tonePlan(1, 0.25));
         require(session->waitForRevision(1, 2s), "the first plan runs");
         session->update("{\"schemaVersion\": 1}");
+        {
+            const auto dl = std::chrono::steady_clock::now() + 2s;
+            while (session->stats().rejectedPlans < 1 && std::chrono::steady_clock::now() < dl) {
+                std::this_thread::sleep_for(1ms);
+            }
+        }
         auto mismatch = nlohmann::json::parse(tonePlan(2, 0.25));
         mismatch["session"]["sampleRate"] = 44100;
         session->update(mismatch.dump());
+        {
+            const auto dl = std::chrono::steady_clock::now() + 2s;
+            while (session->stats().rejectedPlans < 2 && std::chrono::steady_clock::now() < dl) {
+                std::this_thread::sleep_for(1ms);
+            }
+        }
         // Many swaps, faster than the audio thread takes them.
         for (std::uint64_t revision = 3; revision <= 400; ++revision) {
             session->update(tonePlan(revision, revision % 2 ? 0.2 : 0.3, 220 + static_cast<double>(revision)));
@@ -234,7 +246,7 @@ void sessionOnNullDevice() {
         const auto rejection = session->lastRejection();
         require(rejection && rejection->reason == "session", "the last rejection names the session mismatch");
         require(stats.planRevision == 400, "a rejected plan leaves the active plan running");
-        require(stats.publishedPlans == 399, "every valid plan is published");
+        require(stats.publishedPlans + stats.coalescedPlans == 399, "every valid plan is published or coalesced");
         require(stats.planSwaps + stats.unconsumedPlans == stats.publishedPlans, "each published plan is taken or replaced unconsumed");
         require(stats.deferredTakes == 0, "the retire queue never lacked room");
         // Section 11.3: every swap linked the tone's state, the store holds
@@ -1172,6 +1184,55 @@ void wireTelemetryReportsLiveValuesWithZeroAudioAllocations() {
             "wire telemetry caused audio-thread allocations: " + std::to_string(probe.allocations.load()));
 }
 
+// SVC-LOCK-6: Rapid LiveSession::update() bursts coalesce superseded pending
+// plans so prepareTasks stays bounded at O(1) while preserving FIFO ordering
+// with postPrepareWork / slot publications and always activating the latest plan.
+void sessionUpdateCoalescesSupersededPlans() {
+    LiveConfig cfg;
+    cfg.sampleRate = 48000;
+    cfg.requestRealtimeClass = false;
+    std::string err;
+    auto session = LiveSession::open(cfg, &err);
+    require(session != nullptr, "coalesce test session open failed: " + err);
+
+    session->update(tonePlan(1, 0.25));
+    require(session->waitForRevision(1, 2s), "coalesce test rev 1 never activated");
+
+    // Hold the prepare thread on a gate while enqueueing 500 updates.
+    auto enteredGate = std::make_shared<std::atomic<bool>>(false);
+    auto releaseGate = std::make_shared<std::atomic<bool>>(false);
+    session->postPrepareWork([enteredGate, releaseGate]() {
+        enteredGate->store(true, std::memory_order_release);
+        const auto dl = std::chrono::steady_clock::now() + 5s;
+        while (!releaseGate->load(std::memory_order_acquire) && std::chrono::steady_clock::now() < dl) {
+            std::this_thread::sleep_for(1ms);
+        }
+    });
+    require(waitUntil([&] { return enteredGate->load(std::memory_order_acquire); }, 2s),
+            "prepare thread never entered coalesce test gate");
+
+    for (std::uint64_t rev = 2; rev <= 501; ++rev) {
+        session->update(tonePlan(rev, 0.25, 220.0 + static_cast<double>(rev)));
+    }
+    // Enqueue a barrier AFTER the burst to prove FIFO ordering after the coalesced update.
+    auto afterUpdateObservedRev = std::make_shared<std::atomic<std::uint64_t>>(0);
+    session->postPrepareWork([afterUpdateObservedRev, rawSession = session.get()]() {
+        afterUpdateObservedRev->store(rawSession->stats().publishedPlans, std::memory_order_release);
+    });
+
+    releaseGate->store(true, std::memory_order_release);
+    require(session->waitForRevision(501, 5s), "coalesced rev 501 never activated");
+    require(waitUntil([&] { return afterUpdateObservedRev->load(std::memory_order_acquire) >= 2; }, 2s),
+            "postPrepareWork barrier did not run after coalesced update");
+
+    const auto st = session->stats();
+    require(st.planRevision == 501, "expected final rev 501 after coalesced burst");
+    require(st.coalescedPlans == 499,
+            "expected 499 coalesced plans from 500-update burst, got " + std::to_string(st.coalescedPlans));
+    require(st.publishedPlans == 2,
+            "expected only 2 published plans (rev 1 + rev 501), got " + std::to_string(st.publishedPlans));
+}
+
 int main() {
     try {
 #ifndef NT_SANITIZED
@@ -1181,6 +1242,7 @@ int main() {
         fullRetireQueueRefuses();
         slotValueSharedByTwoDomains();
         sessionOnNullDevice();
+        sessionUpdateCoalescesSupersededPlans();
         sessionParamsAndEvents();
         sessionPredictAudioSecondsAndMissingDeviceName();
         sessionClockIgnoresUnderrunSilence();

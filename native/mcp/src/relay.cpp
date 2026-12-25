@@ -4,11 +4,18 @@
 
 #include "nodetool/daemon/wire/paths.h"
 
+#include <algorithm>
 #include <array>
+#include <cerrno>
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
 #include <deque>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <thread>
@@ -20,11 +27,21 @@
 #include <fcntl.h>
 #include <io.h>
 #else
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/stat.h>
 #include <unistd.h>
+#endif
+
+#if defined(__APPLE__)
+#include <malloc/malloc.h>
+#elif defined(__GLIBC__)
+#include <malloc.h>
 #endif
 
 namespace nodetool::mcp {
 namespace transport = daemon::transport;
+using Clock = std::chrono::steady_clock;
 
 namespace {
 
@@ -32,24 +49,150 @@ constexpr std::string_view kInitId = "relay-initialize";
 constexpr std::string_view kListChanged = "notifications/tools/list_changed";
 constexpr std::string_view kClosed = "The app closed before the call finished. Open it again, then retry.";
 
+// Bounds unread input buffered between readLoop and the relay thread so a slow
+// consumer applies kernel pipe backpressure to stdin instead of growing RSS.
+constexpr std::size_t kMaxInboxBytes = std::size_t{8} * 1024 * 1024;
+constexpr std::size_t kMaxOutputQueuedBytes = LocalServer::kMaxQueuedBytes;
+constexpr std::size_t kOutCompactThreshold = 65536;
+constexpr std::size_t kPopBatchLines = 256;
+constexpr std::size_t kPopBatchBytes = std::size_t{256} * 1024;
+constexpr std::size_t kReclaimHeapThreshold = std::size_t{1} << 20U;
+constexpr auto kStdoutStallTimeout = std::chrono::seconds(10);
+constexpr auto kEofStdoutStallTimeout = std::chrono::milliseconds(250);
+constexpr auto kEofDrainGrace = std::chrono::milliseconds(1500);
+constexpr auto kAppsCacheTtl = std::chrono::milliseconds(500);
+constexpr auto kAppConnectTimeout = std::chrono::milliseconds(1500);
+constexpr std::size_t kNoIndex = std::numeric_limits<std::size_t>::max();
+
+void reclaimLargeHeap() noexcept {
+#if defined(__APPLE__)
+    (void)::malloc_zone_pressure_relief(nullptr, 0);
+#elif defined(__GLIBC__)
+    (void)::malloc_trim(0);
+#endif
+}
+
+void resetOutBuffer(std::string& out, std::size_t& sent) {
+    sent = 0;
+    if (out.capacity() > kOutCompactThreshold) {
+        std::string().swap(out);
+    } else {
+        out.clear();
+    }
+}
+
+void compactOutBuffer(std::string& out, std::size_t& sent) {
+    if (sent == out.size()) {
+        resetOutBuffer(out, sent);
+    } else if (sent >= kOutCompactThreshold) {
+        out.erase(0, sent);
+        sent = 0;
+    }
+}
+
+void clampTimeoutMs(int& timeoutMs, int candidateMs) noexcept {
+    if (candidateMs < 0) candidateMs = 0;
+    if (timeoutMs < 0 || candidateMs < timeoutMs) timeoutMs = candidateMs;
+}
+
+int msUntil(Clock::time_point now, Clock::time_point deadline) noexcept {
+    if (now >= deadline) return 0;
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
+    return static_cast<int>(std::min<std::int64_t>(ms + 1, 60000));
+}
+
 std::ptrdiff_t readInput(int fd, std::span<char> buffer) {
 #if defined(_WIN32)
     return ::_read(fd, buffer.data(), static_cast<unsigned>(buffer.size()));
 #else
-    return ::read(fd, buffer.data(), buffer.size());
+    while (true) {
+        const ssize_t n = ::read(fd, buffer.data(), buffer.size());
+        if (n < 0 && errno == EINTR) continue;
+        return n;
+    }
+#endif
+}
+
+#if !defined(_WIN32)
+bool fdReadable(int fd) noexcept {
+    if (fd < 0) return false;
+    pollfd pfd{fd, POLLIN, 0};
+    const int ready = ::poll(&pfd, 1, 0);
+    return ready > 0 &&
+           transport::pollHas(pfd.revents, transport::pollWith(transport::pollWith(transport::kPollIn, transport::kPollHup), transport::kPollErr));
+}
+
+void drainSignalFd(int fd) noexcept {
+    if (fd < 0) return;
+    std::array<char, 64> buf{};
+    while (true) {
+        pollfd pfd{fd, POLLIN, 0};
+        if (::poll(&pfd, 1, 0) <= 0 || !transport::pollHas(pfd.revents, transport::kPollIn)) return;
+        if (::read(fd, buf.data(), buf.size()) <= 0) return;
+    }
+}
+
+bool inputPeerClosed(int fd) noexcept {
+    if (fd < 0) return false;
+    pollfd pfd{fd, POLLIN, 0};
+    const int ready = ::poll(&pfd, 1, 0);
+    return ready > 0 &&
+           transport::pollHas(pfd.revents, transport::pollWith(transport::pollWith(transport::kPollHup, transport::kPollErr), transport::kPollInvalid));
+}
+#endif
+
+struct DirStamp {
+    std::int64_t mtimeSec = 0;
+    std::int64_t mtimeNsec = 0;
+    std::int64_t ctimeSec = 0;
+    std::int64_t ctimeNsec = 0;
+    bool valid = false;
+    bool operator==(const DirStamp&) const = default;
+};
+
+DirStamp currentDirStamp(const std::filesystem::path& dir) {
+    if (dir.empty()) return {};
+#if defined(_WIN32)
+    std::error_code ec;
+    const auto t = std::filesystem::last_write_time(dir, ec);
+    if (ec) return {};
+    return DirStamp{static_cast<std::int64_t>(t.time_since_epoch().count()), 0, 0, 0, true};
+#else
+    struct stat st {};
+    if (::stat(dir.c_str(), &st) != 0) return {};
+#if defined(__APPLE__)
+    return DirStamp{static_cast<std::int64_t>(st.st_mtimespec.tv_sec),
+                    static_cast<std::int64_t>(st.st_mtimespec.tv_nsec),
+                    static_cast<std::int64_t>(st.st_ctimespec.tv_sec),
+                    static_cast<std::int64_t>(st.st_ctimespec.tv_nsec),
+                    true};
+#else
+    return DirStamp{static_cast<std::int64_t>(st.st_mtim.tv_sec),
+                    static_cast<std::int64_t>(st.st_mtim.tv_nsec),
+                    static_cast<std::int64_t>(st.st_ctim.tv_sec),
+                    static_cast<std::int64_t>(st.st_ctim.tv_nsec),
+                    true};
+#endif
 #endif
 }
 
 // The lines the input thread read and async callbacks from local providers
-// (such as SidecarTools workers). Thread-safe: `mutex` guards `lines`, `tasks`
-// and `ended`. Shared by the relay loop, the input thread and async local
-// completions, because the input thread can still wait in read(2) when the
-// loop leaves on a failure and async workers can finish after exit.
+// (such as SidecarTools workers). Thread-safe: `mutex` guards `lines`,
+// `queuedBytes`, `tasks`, `ended`, `aborted` and `exited`. Shared by the relay
+// loop, the input thread and async local completions, because the input thread
+// can still wait in read(2) when the loop leaves on a failure and async workers
+// can finish after exit.
 struct Inbox {
     std::mutex mutex;
-    std::deque<std::string> lines;
+    std::condition_variable spaceCv;
+    std::condition_variable doneCv;
+    std::deque<LineEvent> lines;
+    std::size_t queuedBytes = 0;
     std::deque<std::function<void()>> tasks;
     bool ended = false;
+    bool aborted = false;
+    bool waitingForSpace = false;
+    bool exited = false;
     // Set once on the relay thread before any worker starts.
     std::thread::id relayThread;
     // Written by the input thread or async workers, read by the loop. Never replaced.
@@ -65,35 +208,198 @@ struct Inbox {
 };
 
 void readLoop(const std::shared_ptr<Inbox>& inbox, int fd) {
+    struct ExitGuard {
+        const std::shared_ptr<Inbox>& target;
+        explicit ExitGuard(const std::shared_ptr<Inbox>& in) : target(in) {}
+        ~ExitGuard() {
+            {
+                const std::lock_guard lock(target->mutex);
+                target->exited = true;
+            }
+            target->doneCv.notify_all();
+        }
+        ExitGuard(const ExitGuard&) = delete;
+        ExitGuard& operator=(const ExitGuard&) = delete;
+    };
+    const ExitGuard exitGuard(inbox);
+
     LineReader reader;
     std::array<char, 65536> buffer{};
     while (true) {
+        {
+            std::unique_lock lock(inbox->mutex);
+            if (!inbox->aborted && inbox->queuedBytes >= kMaxInboxBytes) {
+                inbox->waitingForSpace = true;
+                inbox->spaceCv.wait(lock, [&] { return inbox->aborted || inbox->queuedBytes < kMaxInboxBytes; });
+                inbox->waitingForSpace = false;
+            }
+            if (inbox->aborted) return;
+        }
         const std::ptrdiff_t n = readInput(fd, buffer);
-        std::vector<std::string> lines;
-        if (n > 0) lines = reader.feed(std::string_view(buffer.data(), static_cast<std::size_t>(n)));
+        std::vector<LineEvent> events;
+        if (n > 0) events = reader.feedEvents(std::string_view(buffer.data(), static_cast<std::size_t>(n)));
+        bool woke = false;
         {
             const std::lock_guard lock(inbox->mutex);
-            for (auto& line : lines) inbox->lines.push_back(std::move(line));
-            if (n <= 0) inbox->ended = true;
+            if (inbox->aborted) return;
+            for (auto& event : events) {
+                inbox->queuedBytes += event.line.size();
+                inbox->lines.push_back(std::move(event));
+                woke = true;
+            }
+            if (n <= 0) {
+                inbox->ended = true;
+                woke = true;
+            }
         }
-        transport::wake(inbox->wake.write.get());
+        if (woke) transport::wake(inbox->wake.write.get());
         if (n <= 0) return;
     }
 }
 
-// The answers to the client, written to the output at once. Relay thread only.
+// The answers to the client. Relay thread only. On POSIX, uses O_NONBLOCK with
+// a bounded outbound buffer driven by kPollOut and write-stall deadlines so a
+// stalled stdout pipe never deadlocks the relay loop.
 class OutputTransport : public Transport {
 public:
-    explicit OutputTransport(int fd) : m_fd(fd) {}
-    void send(std::string message) override {
-        message.push_back('\n');
-        if (!m_failed && !transport::writeAllFile(m_fd, message)) m_failed = true;
+    explicit OutputTransport(int fd) : m_fd(fd) {
+#if !defined(_WIN32)
+        if (m_fd >= 0) {
+            const int flags = ::fcntl(m_fd, F_GETFL, 0);
+            if (flags >= 0 && (static_cast<unsigned>(flags) & static_cast<unsigned>(O_NONBLOCK)) == 0U) {
+                if (::fcntl(m_fd, F_SETFL, static_cast<int>(static_cast<unsigned>(flags) | static_cast<unsigned>(O_NONBLOCK))) == 0) {
+                    m_savedFlags = flags;
+                }
+            }
+        }
+#endif
     }
-    bool failed() const { return m_failed; }
+
+    ~OutputTransport() override {
+#if !defined(_WIN32)
+        if (m_savedFlags.has_value() && m_fd >= 0) {
+            (void)::fcntl(m_fd, F_SETFL, *m_savedFlags);
+        }
+#endif
+    }
+
+    OutputTransport(const OutputTransport&) = delete;
+    OutputTransport& operator=(const OutputTransport&) = delete;
+
+    void send(std::string message) override {
+        if (m_failed) return;
+        message.push_back('\n');
+#if defined(_WIN32)
+        if (!transport::writeAllFile(m_fd, message)) m_failed = true;
+#else
+        const std::size_t queued = m_out.size() - m_sent;
+        if (queued + message.size() > kMaxOutputQueuedBytes) {
+            m_failed = true;
+            resetOutBuffer(m_out, m_sent);
+            return;
+        }
+        if (m_out.empty()) {
+            m_out = std::move(message);
+            m_sent = 0;
+        } else {
+            m_out.append(message);
+        }
+        flush();
+#endif
+    }
+
+    void flush() {
+#if !defined(_WIN32)
+        if (m_failed || m_sent >= m_out.size()) return;
+        while (m_sent < m_out.size()) {
+            const char* data = m_out.data() + m_sent;
+            const std::size_t remaining = m_out.size() - m_sent;
+            const ssize_t n = ::write(m_fd, data, remaining);
+            if (n > 0) {
+                m_sent += static_cast<std::size_t>(n);
+                m_stalledSince = std::nullopt;
+                m_eofStallSince = std::nullopt;
+                compactOutBuffer(m_out, m_sent);
+                continue;
+            }
+            if (n < 0 && errno == EINTR) continue;
+            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+                if (!m_stalledSince.has_value()) m_stalledSince = Clock::now();
+                return;
+            }
+            m_failed = true;
+            resetOutBuffer(m_out, m_sent);
+            return;
+        }
+        resetOutBuffer(m_out, m_sent);
+        m_stalledSince = std::nullopt;
+        m_eofStallSince = std::nullopt;
+#endif
+    }
+
+    bool checkStall(Clock::time_point now, bool stdinClosed) {
+#if defined(_WIN32)
+        (void)now;
+        (void)stdinClosed;
+        return false;
+#else
+        if (m_failed) return true;
+        if (!hasPending()) {
+            m_eofStallSince = std::nullopt;
+            return false;
+        }
+        if (stdinClosed) {
+            if (!m_eofStallSince.has_value()) m_eofStallSince = now;
+            if (now - *m_eofStallSince >= kEofStdoutStallTimeout) {
+                m_failed = true;
+                resetOutBuffer(m_out, m_sent);
+                return true;
+            }
+            return false;
+        }
+        if (m_stalledSince.has_value() && now - *m_stalledSince >= kStdoutStallTimeout) {
+            m_failed = true;
+            resetOutBuffer(m_out, m_sent);
+            return true;
+        }
+        return false;
+#endif
+    }
+
+    int remainingStallMs(Clock::time_point now, bool stdinClosed) const noexcept {
+#if defined(_WIN32)
+        (void)now;
+        (void)stdinClosed;
+        return -1;
+#else
+        if (!hasPending()) return -1;
+        const auto base = stdinClosed
+                              ? (m_eofStallSince.has_value() ? *m_eofStallSince : now)
+                              : (m_stalledSince.has_value() ? *m_stalledSince : now);
+        const auto limit = stdinClosed ? kEofStdoutStallTimeout : kStdoutStallTimeout;
+        return msUntil(now, base + limit);
+#endif
+    }
+
+    void fail() {
+        m_failed = true;
+        resetOutBuffer(m_out, m_sent);
+    }
+
+    int fd() const noexcept { return m_fd; }
+    bool hasPending() const noexcept { return !m_failed && m_sent < m_out.size(); }
+    bool failed() const noexcept { return m_failed; }
 
 private:
     int m_fd;
     bool m_failed = false;
+    std::string m_out;
+    std::size_t m_sent = 0;
+#if !defined(_WIN32)
+    std::optional<int> m_savedFlags;
+    std::optional<Clock::time_point> m_stalledSince;
+    std::optional<Clock::time_point> m_eofStallSince;
+#endif
 };
 
 std::string describeRecord(const AppRecord& app) {
@@ -142,20 +448,50 @@ public:
         request(*link, "tools/call", Json{{"name", name}, {"arguments", std::move(arguments)}}, Waiter{std::move(done), false});
     }
 
-    // The poll items of the open connections, after the wake item.
+    // The poll items of the open connections, after the wake/stop/output items.
     void pollItems(std::vector<transport::PollItem>& items) const {
         for (const auto& link : m_links) {
-            short events = transport::kPollIn;
-            if (link->sent < link->out.size()) events = transport::pollWith(events, transport::kPollOut);
+            short events = 0;
+            if (link->connecting) {
+                events = transport::kPollOut;
+            } else {
+                events = transport::kPollIn;
+                if (link->sent < link->out.size()) events = transport::pollWith(events, transport::kPollOut);
+            }
             items.push_back({link->fd.get(), events, 0});
         }
     }
 
+    // Next timeout in ms for any pending non-blocking app socket connect, or -1.
+    int nextTimeoutMs(Clock::time_point now) const noexcept {
+        int out = -1;
+        for (const auto& link : m_links) {
+            if (link->connecting) clampTimeoutMs(out, msUntil(now, link->connectDeadline));
+        }
+        return out;
+    }
+
     // Handles the poll results of pollItems, in the same order.
-    void handle(const std::vector<transport::PollItem>& items, std::size_t first) {
+    void handle(const std::vector<transport::PollItem>& items, std::size_t first, Clock::time_point now) {
         for (std::size_t i = 0; i < m_links.size() && first + i < items.size(); ++i) {
             Link& link = *m_links[i];
             const short revents = items[first + i].revents;
+            if (link.connecting) {
+                const int readyMask = transport::pollWith(
+                    transport::pollWith(transport::pollWith(transport::kPollOut, transport::kPollErr), transport::kPollHup),
+                    transport::kPollInvalid);
+                if (transport::pollHas(revents, readyMask)) {
+                    if (auto ok = finishConnectEndpoint(link.fd.get()); ok) {
+                        link.connecting = false;
+                        flush(link);
+                    } else {
+                        drop(link);
+                    }
+                } else if (now >= link.connectDeadline) {
+                    drop(link);
+                }
+                continue;
+            }
             if (transport::pollHas(revents, transport::pollWith(transport::pollWith(transport::kPollIn, transport::kPollHup), transport::kPollErr))) read(link);
             if (link.fd.valid() && transport::pollHas(revents, transport::kPollOut)) flush(link);
             if (link.fd.valid() && transport::pollHas(revents, transport::kPollInvalid)) drop(link);
@@ -175,24 +511,57 @@ private:
     struct Link {
         std::string key;  // the endpoint's socket path
         transport::Fd fd;
+        bool connecting = false;
+        Clock::time_point connectDeadline{};
         LineReader reader;
         std::string out;
         std::size_t sent = 0;
         std::map<std::uint64_t, Waiter> waiting;
     };
 
+    const std::vector<AppRecord>& listAppsCached(bool& fromCache) {
+        if (m_options.dir.empty()) {
+            m_appsCache.clear();
+            fromCache = false;
+            return m_appsCache;
+        }
+        const auto now = Clock::now();
+        const DirStamp stamp = currentDirStamp(m_options.dir);
+        if (m_appsCacheValid && stamp == m_appsCacheStamp && (now - m_appsCacheTime) < kAppsCacheTtl) {
+            fromCache = true;
+            return m_appsCache;
+        }
+        m_appsCache = listApps(m_options.dir, m_options.app);
+        m_appsCacheStamp = stamp;
+        m_appsCacheTime = now;
+        m_appsCacheValid = true;
+        fromCache = false;
+        return m_appsCache;
+    }
+
     // The connection to the app that `project`, else the focus, picks. Null
     // when no app runs, with `problem` empty, and when none can be asked,
     // with `problem` saying why.
     Link* chosen(const std::string& project, std::string& problem) {
-        const std::vector<AppRecord> apps = m_options.dir.empty() ? std::vector<AppRecord>{} : listApps(m_options.dir, m_options.app);
-        if (apps.empty()) return nullptr;
-        auto choice = chooseApp(apps, project, m_options.appTitle);
-        if (const auto* refusal = std::get_if<std::string>(&choice)) {
-            problem = *refusal;
-            return nullptr;
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            bool fromCache = false;
+            const std::vector<AppRecord>& apps = listAppsCached(fromCache);
+            if (apps.empty()) {
+                problem.clear();
+                return nullptr;
+            }
+            auto choice = chooseApp(apps, project, m_options.appTitle);
+            if (const auto* refusal = std::get_if<std::string>(&choice)) {
+                problem = *refusal;
+                return nullptr;
+            }
+            Link* link = connect(std::get<AppRecord>(choice), problem);
+            if (link != nullptr) return link;
+            if (!fromCache) return nullptr;
+            // A cached record can belong to an app that just exited: rescan once.
+            m_appsCacheValid = false;
         }
-        return connect(std::get<AppRecord>(choice), problem);
+        return nullptr;
     }
 
     void request(Link& link, const char* method, Json params, Waiter waiter) {
@@ -242,7 +611,7 @@ private:
             if (link->key == key && link->fd.valid()) return link.get();
         }
         problem = "The " + m_options.appTitle + " window " + describeRecord(app) + " did not answer. Retry in a moment.";
-        auto connected = connectEndpoint(app.endpoint);
+        auto connected = startConnectEndpoint(app.endpoint);
         if (!connected) {
             // A refused connection to a live process is a sandbox or a
             // permission, not a missing app: say so, so the user can act.
@@ -252,10 +621,11 @@ private:
             }
             return nullptr;
         }
-        if (auto ok = transport::setNonBlocking(connected.value().get()); !ok) return nullptr;
         auto link = std::make_unique<Link>();
         link->key = key;
-        link->fd = std::move(connected).value();
+        link->fd = std::move(connected.value().fd);
+        link->connecting = connected.value().connecting;
+        if (link->connecting) link->connectDeadline = Clock::now() + kAppConnectTimeout;
         write(*link, Json{{"jsonrpc", "2.0"},
                           {"id", std::string(kInitId)},
                           {"method", "initialize"},
@@ -270,24 +640,39 @@ private:
     }
 
     void write(Link& link, const Json& message) {
-        link.out += dumpJson(message);
-        link.out.push_back('\n');
-        flush(link);
+        if (!link.fd.valid()) return;
+        std::string payload = dumpJson(message);
+        payload.push_back('\n');
+        const std::size_t pendingBytes = link.out.size() - link.sent;
+        if (pendingBytes + payload.size() > LocalServer::kMaxQueuedBytes) {
+            drop(link);
+            return;
+        }
+        if (link.out.empty()) {
+            link.out = std::move(payload);
+            link.sent = 0;
+        } else {
+            link.out.append(payload);
+        }
+        if (!link.connecting) flush(link);
     }
 
     void flush(Link& link) {
         while (link.fd.valid() && link.sent < link.out.size()) {
             const std::string_view rest = std::string_view(link.out).substr(link.sent);
             const std::ptrdiff_t n = transport::sendSome(link.fd.get(), std::as_bytes(std::span(rest.data(), rest.size())));
-            if (n == transport::kIoWouldBlock) return;
+            if (n == transport::kIoWouldBlock) {
+                compactOutBuffer(link.out, link.sent);
+                return;
+            }
             if (n < 0) {
                 drop(link);
                 return;
             }
             link.sent += static_cast<std::size_t>(n);
+            compactOutBuffer(link.out, link.sent);
         }
-        link.out.clear();
-        link.sent = 0;
+        resetOutBuffer(link.out, link.sent);
     }
 
     void read(Link& link) {
@@ -308,8 +693,9 @@ private:
     // Closes a connection and ends each call that waits on it. prune() removes it.
     void drop(Link& link) {
         link.fd.reset();
-        link.out.clear();
-        link.sent = 0;
+        link.connecting = false;
+        resetOutBuffer(link.out, link.sent);
+        m_appsCacheValid = false;
         auto waiting = std::exchange(link.waiting, {});
         for (auto& [id, waiter] : waiting) settle(std::move(waiter), nullptr);
     }
@@ -366,6 +752,10 @@ private:
     std::shared_ptr<Inbox> m_inbox;
     std::uint64_t m_nextId = 1;
     std::vector<std::unique_ptr<Link>> m_links;
+    std::vector<AppRecord> m_appsCache;
+    DirStamp m_appsCacheStamp;
+    Clock::time_point m_appsCacheTime{};
+    bool m_appsCacheValid = false;
 };
 
 }  // namespace
@@ -418,50 +808,175 @@ int runRelay(const RelayOptions& options) {
     Session session(std::move(info), apps, output);
     int status = 0;
     std::vector<transport::PollItem> items;
+    std::deque<LineEvent> localLines;
+    std::optional<Clock::time_point> eofDeadline;
+
     while (true) {
-        std::deque<std::string> lines;
+        output.flush();
+        if (output.failed()) {
+            status = 1;
+            break;
+        }
         std::deque<std::function<void()>> tasks;
         bool ended = false;
+        bool inboxHasMore = false;
+        bool notifySpace = false;
         {
             const std::lock_guard lock(inbox->mutex);
-            lines.swap(inbox->lines);
             tasks.swap(inbox->tasks);
             ended = inbox->ended;
+            if (!output.hasPending() && localLines.empty() && !inbox->lines.empty()) {
+                std::size_t poppedBytes = 0;
+                while (!inbox->lines.empty()) {
+                    LineEvent ev = std::move(inbox->lines.front());
+                    inbox->lines.pop_front();
+                    const std::size_t bytes = ev.line.size();
+                    inbox->queuedBytes = inbox->queuedBytes >= bytes ? (inbox->queuedBytes - bytes) : 0;
+                    poppedBytes += bytes;
+                    localLines.push_back(std::move(ev));
+                    if (localLines.size() >= kPopBatchLines || poppedBytes >= kPopBatchBytes) break;
+                }
+                notifySpace = poppedBytes > 0;
+            }
+            inboxHasMore = !inbox->lines.empty();
         }
-        for (auto& task : tasks) task();
+        if (notifySpace) inbox->spaceCv.notify_one();
+
+        for (auto& task : tasks) {
+            task();
+            if (output.failed()) break;
+        }
         if (output.failed()) {
             status = 1;
             break;
         }
-        for (const auto& line : lines) session.receive(line);
+
+        bool reclaimAfterLargeFrame = false;
+        while (!localLines.empty() && !output.hasPending() && !output.failed()) {
+            std::size_t lineBytes = 0;
+            bool wasOversized = false;
+            {
+                LineEvent event = std::move(localLines.front());
+                localLines.pop_front();
+                lineBytes = event.line.size();
+                wasOversized = event.oversized;
+                if (wasOversized) {
+                    session.rejectOversized();
+                } else {
+                    session.receive(event.line);
+                }
+            }
+            if (wasOversized || lineBytes >= kReclaimHeapThreshold) reclaimAfterLargeFrame = true;
+        }
+        if (reclaimAfterLargeFrame) reclaimLargeHeap();
         if (output.failed()) {
             status = 1;
             break;
         }
-        if (ended) break;
+
+        if (!output.hasPending() && (inboxHasMore || !localLines.empty())) {
+#if !defined(_WIN32)
+            if (options.stopFd >= 0 && fdReadable(options.stopFd)) {
+                drainSignalFd(options.stopFd);
+                break;
+            }
+#endif
+            continue;
+        }
+
+        const auto now = Clock::now();
+        const bool allInputDispatched = ended && localLines.empty() && !inboxHasMore;
+        if (allInputDispatched) {
+            if (session.pending() == 0 && !output.hasPending()) break;
+            if (!eofDeadline.has_value()) eofDeadline = now + kEofDrainGrace;
+            if (now >= *eofDeadline) break;
+        }
+
+        bool stdinClosed = ended;
+#if !defined(_WIN32)
+        if (!stdinClosed && output.hasPending()) stdinClosed = inputPeerClosed(options.input);
+#endif
+        if (output.checkStall(now, stdinClosed)) {
+            status = 1;
+            break;
+        }
+
         items.clear();
         items.push_back({inbox->wake.read.get(), transport::kPollIn, 0});
+        std::size_t stopIdx = kNoIndex;
+        std::size_t outIdx = kNoIndex;
+#if !defined(_WIN32)
+        if (options.stopFd >= 0) {
+            stopIdx = items.size();
+            items.push_back({options.stopFd, transport::kPollIn, 0});
+        }
+        if (output.hasPending()) {
+            outIdx = items.size();
+            items.push_back({output.fd(), transport::kPollOut, 0});
+        }
+#endif
+        const std::size_t appsFirst = items.size();
         apps.pollItems(items);
-        if (transport::pollStreams(items, -1) < 0) {
+
+        int timeoutMs = -1;
+        if (eofDeadline.has_value()) clampTimeoutMs(timeoutMs, msUntil(now, *eofDeadline));
+        if (output.hasPending()) {
+            clampTimeoutMs(timeoutMs, output.remainingStallMs(now, stdinClosed));
+            // Wake periodically while stdout is stalled so stdin EOF (POLLHUP) is noticed promptly
+            // even while readLoop is paused on inbox->spaceCv.
+            clampTimeoutMs(timeoutMs, 100);
+        }
+        if (const int appTimeout = apps.nextTimeoutMs(now); appTimeout >= 0) clampTimeoutMs(timeoutMs, appTimeout);
+
+        if (transport::pollStreams(items, timeoutMs) < 0) {
             status = 1;
             break;
         }
         if (transport::pollHas(items[0].revents, transport::kPollIn)) transport::drainWake(inbox->wake.read.get());
-        apps.handle(items, 1);
+#if !defined(_WIN32)
+        if (stopIdx != kNoIndex &&
+            transport::pollHas(items[stopIdx].revents,
+                               transport::pollWith(transport::pollWith(transport::kPollIn, transport::kPollHup), transport::kPollErr))) {
+            drainSignalFd(options.stopFd);
+            break;
+        }
+        if (outIdx != kNoIndex && items[outIdx].revents != 0) {
+            if (transport::pollHas(items[outIdx].revents, transport::kPollInvalid)) {
+                output.fail();
+            } else {
+                output.flush();
+            }
+            if (output.failed()) {
+                status = 1;
+                break;
+            }
+        }
+#endif
+        apps.handle(items, appsFirst, Clock::now());
         if (output.failed()) {
             status = 1;
             break;
         }
     }
+
     session.close();
-    bool ended = false;
+    bool readerExited = false;
+    bool waitReader = false;
     {
         const std::lock_guard lock(inbox->mutex);
-        ended = inbox->ended;
+        inbox->aborted = true;
+        readerExited = inbox->exited;
+        waitReader = !readerExited && (inbox->ended || inbox->waitingForSpace);
     }
-    // At the end of the input the thread has returned. After a failure it can
-    // still wait for input: it keeps its own share of the inbox and ends with the process.
-    if (ended) {
+    inbox->spaceCv.notify_all();
+    if (waitReader) {
+        std::unique_lock lock(inbox->mutex);
+        readerExited = inbox->doneCv.wait_for(lock, std::chrono::milliseconds(50), [&] { return inbox->exited; });
+    }
+    // At the end of the input (or when paused on spaceCv) the thread has returned.
+    // After a failure or stop signal while stdin is still open, it can still wait
+    // in read(2): it keeps its own share of the inbox and ends with the process.
+    if (readerExited) {
         reader.join();
     } else {
         reader.detach();

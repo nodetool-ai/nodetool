@@ -329,6 +329,10 @@ std::ptrdiff_t recvSome(Handle fd, std::span<std::byte> bytes) noexcept {
     }
 }
 
+void shutdownWrite(Handle fd) noexcept {
+    if (fd >= 0) (void)::shutdown(fd, SHUT_WR);
+}
+
 void setIoTimeout(Handle fd, std::chrono::milliseconds timeout) noexcept {
     timeval value{};
     value.tv_sec = static_cast<decltype(value.tv_sec)>(timeout.count() / 1000);

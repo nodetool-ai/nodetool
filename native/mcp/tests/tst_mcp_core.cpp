@@ -211,6 +211,53 @@ void lineReaderSplits() {
     require(lines.size() == 1 && lines[0] == "next" && reader.dropped() == 2, "a line too long across parts is dropped");
 }
 
+// SVC-PERF-6: LineReader shrinks capacity > 64 KiB after extraction or drop,
+// reports oversized lines in stream order, Session::rejectOversized emits -32600,
+// and Session::receive moves large params/arguments intact.
+void lineReaderShrinksAndReportsOversized() {
+    mcp::LineReader reader(std::size_t{256} * 1024);
+    const std::string largeValid(std::size_t{200} * 1024, 'x');
+    auto events = reader.feedEvents(largeValid + "\n");
+    require(events.size() == 1 && !events[0].oversized && events[0].line.size() == largeValid.size(),
+            "large valid frame arrives intact");
+    require(reader.capacity() <= mcp::LineReader::kRetainCapacity,
+            "LineReader releases excess capacity after large valid line");
+
+    // Partial frame exceeding kRetainCapacity, then overflowing maxLine releases buffer immediately.
+    const std::string half(std::size_t{200} * 1024, 'a');
+    events = reader.feedEvents(half);
+    require(events.empty() && reader.buffered() == half.size(), "partial frame buffered");
+    events = reader.feedEvents(std::string(std::size_t{100} * 1024, 'b'));
+    require(events.empty() && reader.dropped() == 1, "overflow counted immediately");
+    require(reader.capacity() <= mcp::LineReader::kRetainCapacity,
+            "LineReader releases excess capacity when oversized line starts skipping");
+    events = reader.feedEvents("\n{\"ok\":1}\n");
+    require(events.size() == 2 && events[0].oversized && !events[1].oversized && events[1].line == "{\"ok\":1}",
+            "oversized marker precedes the following line in exact stream order");
+    require(reader.capacity() <= mcp::LineReader::kRetainCapacity,
+            "LineReader stays compact after oversized line finishes");
+
+    // Session::rejectOversized emits JSON-RPC -32600 and stays quiet after close().
+    FakeTools tools;
+    Captured out;
+    mcp::Session session({"s", "1", {}}, tools, out);
+    session.rejectOversized();
+    const Json err = out.take();
+    require(err["id"].is_null() && err["error"]["code"] == mcp::rpc::kInvalidRequest,
+            "rejectOversized emits JSON-RPC -32600 with null id");
+
+    // Large arguments moved through Session::receive arrive intact.
+    const std::string payload(std::size_t{512} * 1024, 'z');
+    session.receive(request(42, "tools/call", {{"name", "now"}, {"arguments", {{"blob", payload}}}}));
+    const Json bigReply = out.take();
+    require(bigReply["id"] == 42 && bigReply["result"]["content"][0]["text"].get<std::string>().find(payload) != std::string::npos,
+            "large tools/call arguments are moved intact");
+
+    session.close();
+    session.rejectOversized();
+    require(out.messages.empty(), "rejectOversized sends nothing after close()");
+}
+
 Json timelineManifest() {
     return Json::array({
         Json{{"name", "ui_timeline_get_state"},
@@ -443,6 +490,7 @@ int main() try {
         {"sessionLimitsPending", sessionLimitsPending},
         {"invalidUtf8IsReplaced", invalidUtf8IsReplaced},
         {"lineReaderSplits", lineReaderSplits},
+        {"lineReaderShrinksAndReportsOversized", lineReaderShrinksAndReportsOversized},
         {"catalogNamesAndMarks", catalogNamesAndMarks},
         {"repliesAndImages", repliesAndImages},
         {"resourcesAnswer", resourcesAnswer},

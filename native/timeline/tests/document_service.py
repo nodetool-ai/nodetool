@@ -4,6 +4,8 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
@@ -216,9 +218,124 @@ def test_native_fixtures(binary, directory):
     print(f"PASS: {documents} fixtures, {accepted} splits with undo, {refused} group refusals")
 
 
+def test_drain_fairness_and_fast_pipelined_reader(binary):
+    """SVC-PERF-3: bounded drain() prevents peer starvation and avoids aborting fast pipelined readers."""
+    large_doc = {
+        "id": "fairness-test",
+        "fps": 30,
+        "tracks": [{"id": "v", "type": "video"}, {"id": "a", "type": "audio"}],
+        "clips": [
+            clip(f"c-{i:04d}", startMs=i * 5000, durationMs=4000, name=f"Clip {i:04d} " + ("x" * 64))
+            for i in range(600)
+        ],
+        "markers": [{"id": "m0", "timeMs": 1000, "label": "Init"}],
+    }
+    with start(binary, large_doc) as endpoint, ExitStack() as stack:
+        victim = Client(stack, endpoint)
+        reader = Client(stack, endpoint)
+        read_count = 60
+        reader_aborted = False
+        snapshots_received = 0
+
+        def consume():
+            nonlocal reader_aborted, snapshots_received
+            try:
+                while snapshots_received < read_count:
+                    msg = reader.receive()
+                    if msg.get("type") == "snapshot":
+                        snapshots_received += 1
+            except (EOFError, json.JSONDecodeError, OSError):
+                reader_aborted = True
+
+        consumer = threading.Thread(target=consume)
+        consumer.start()
+        reader.sock.sendall((json.dumps({"op": "read"}) + "\n").encode() * read_count)
+
+        victim_latencies = []
+        for i in range(6):
+            t0 = time.monotonic()
+            victim.send(
+                op="edit",
+                format="canonical",
+                name="markers.update",
+                payload={"ids": ["m0"], "patch": {"label": f"v-{i}"}},
+                expectedRevision=victim.revision,
+                mutationId=f"fair-{i}",
+            )
+            victim.update()
+            victim_latencies.append((time.monotonic() - t0) * 1000.0)
+
+        consumer.join(timeout=15)
+        assert not reader_aborted, "fast pipelined reader must not be aborted"
+        assert snapshots_received == read_count, f"expected {read_count} snapshots, got {snapshots_received}"
+        assert max(victim_latencies) < 100.0, f"victim edit starved: {victim_latencies}"
+        print(f"PASS: drain fairness (victim max={max(victim_latencies):.2f} ms) and 60 pipelined reads")
+
+
+def test_slow_subscriber_write_stall_timeout(binary):
+    """SVC-PERF-4: stalled subscriber with bytesToWrite() > 0 is aborted after the 5s stall timeout."""
+    bulk_doc = {
+        "id": "stall-test",
+        "fps": 30,
+        "tracks": [{"id": "v", "type": "video"}],
+        "clips": [
+            clip(f"c-{i:03d}", startMs=i * 5000, durationMs=4000, name=f"Clip {i:03d} " + ("x" * 128))
+            for i in range(200)
+        ],
+    }
+    with start(binary, bulk_doc) as endpoint, ExitStack() as stack:
+        active = Client(stack, endpoint)
+        stalled_sock = stack.enter_context(socket.create_connection(("127.0.0.1", endpoint["port"]), 5))
+        stalled_sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        stalled_sock.settimeout(5.0)
+        stalled_sock.sendall((json.dumps({"op": "open", "token": endpoint["token"]}) + "\n").encode())
+        # Read initial snapshot line, then stop reading completely.
+        buf = bytearray()
+        while b"\n" not in buf:
+            chunk = stalled_sock.recv(65536)
+            assert chunk
+            buf.extend(chunk)
+
+        # Push ~1.2 MiB of deltas (well below 4 MiB maxQueue, above loopback kernel buffer) so bytesToWrite() > 0.
+        all_ids = [f"c-{i:03d}" for i in range(200)]
+        for step in range(22):
+            active.send(
+                op="edit",
+                format="canonical",
+                name="moveClips",
+                payload={"selectedIds": all_ids, "frames": 1 if step % 2 == 0 else -1},
+                expectedRevision=active.revision,
+                mutationId=f"stall-{step}",
+            )
+            active.update()
+
+        # Wait past the 5s write-stall timeout without sending more traffic.
+        time.sleep(5.8)
+
+        # Drain kernel buffer; server must have aborted the stalled connection.
+        stalled_sock.settimeout(1.0)
+        closed = False
+        try:
+            for _ in range(500):
+                data = stalled_sock.recv(65536)
+                if not data:
+                    closed = True
+                    break
+        except (ConnectionResetError, BrokenPipeError, OSError):
+            closed = True
+        assert closed, "stalled subscriber was not aborted after write-stall timeout"
+
+        # Active peer stays completely healthy.
+        active.send(op="read")
+        assert active.receive()["revision"] == active.revision
+        print("PASS: stalled subscriber aborted by write-stall timeout; active peer healthy")
+
+
 if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("Run these checks without Python optimization")
     test(sys.argv[1])
     test_isolation(sys.argv[1])
     test_native_fixtures(sys.argv[1], Path(__file__).resolve().parents[1] / "fixtures")
+    test_drain_fairness_and_fast_pipelined_reader(sys.argv[1])
+    test_slow_subscriber_write_stall_timeout(sys.argv[1])

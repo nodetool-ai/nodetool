@@ -66,13 +66,21 @@ void removeDaemonRecord(const std::filesystem::path& dbDir) noexcept;
 class Log {
 public:
     explicit Log(const std::filesystem::path& dbDir);
-    void line(std::string_view level, std::string_view text);
+    ~Log();
+    Log(const Log&) = delete;
+    Log& operator=(const Log&) = delete;
+    void line(std::string_view level, std::string_view text, bool sync = false);
+    void flush();
+    void flushIfDue(std::chrono::steady_clock::time_point now);
 
 private:
     void rotateIfLarge();
     std::filesystem::path m_path;
     std::ofstream m_out;
     std::size_t m_written = 0;
+    std::size_t m_unflushedBytes = 0;
+    bool m_dirty = false;
+    std::chrono::steady_clock::time_point m_lastFlush = std::chrono::steady_clock::now();
 };
 
 } // namespace nodetool::daemon::server

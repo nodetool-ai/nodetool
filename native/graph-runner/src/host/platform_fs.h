@@ -24,6 +24,7 @@ using Inode = ino_t;
 using ::close; using ::dup; using ::open; using ::openat;
 using ::read; using ::write; using ::pread; using ::lseek; using ::ftruncate;
 using ::stat; using ::lstat; using ::fstat; using ::fstatat;
+using ::fchmod;
 using ::readdir; using ::dirfd;
 using Directory = std::unique_ptr<Dir, int (*)(Dir*)>;
 inline Directory opendir(const char* path) { return Directory(::opendir(path), ::closedir); }
@@ -114,6 +115,8 @@ int unlink(const char* path);
 int unlinkat(int parent, const char* name, int flags);
 int rename(const char* from, const char* to);
 int renameat(int fromParent, const char* from, int toParent, const char* to);
+int openStagedWrite(int parent, const char* name);
+int renameHandleAt(int fd, int toParent, const char* to);
 char* realpath(const char* path, char* output);
 int getpid();
 }

@@ -6,7 +6,10 @@
 #include "documentservice/Script.h"
 #include "documentservice/Storyboard.h"
 
+#include <QByteArray>
+#include <QHash>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 
 #include <algorithm>
@@ -20,6 +23,180 @@
 namespace nt::documentservice {
 
 namespace command = commands;
+
+// Implemented out-of-line in ApplyDelta.cpp to keep ApplyDelta.h / immer
+// algorithm templates out of Session.h and main.cpp.
+schema::Root applyTimelineDelta(const schema::Root& before, const QJsonObject& delta);
+
+// Main event loop only. Caches compact JSON encodings of changed clip and track
+// boxes for seed-relative checkpoint deltas, retaining the last encoded root so
+// cached box addresses remain live and cannot be reused.
+struct TimelineDeltaCache {
+    schema::Root lastRoot;
+    QHash<const void*, QByteArray> clips;
+    QHash<const void*, QByteArray> tracks;
+};
+
+inline QJsonObject timelineDelta(const schema::Document& before, const schema::Document& after) {
+    auto delta = documentDelta(before, after);
+    if (!delta.contains(u"removed")) {
+        delta.insert(QStringLiteral("removed"), QJsonArray{});
+        delta.insert(QStringLiteral("inserted"), QJsonArray{});
+    }
+    return delta;
+}
+
+namespace detail {
+
+inline QByteArray encodeJsonValue(const QJsonValue& value) {
+    auto bytes = QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact);
+    return bytes.mid(1, bytes.size() - 2);
+}
+
+template <typename Rows>
+QByteArray encodeRowDeltaBytes(const Rows& before, const Rows& after,
+                               bool wasPresent, bool isPresent, QStringView itemKey,
+                               bool topLevelClips,
+                               QHash<const void*, QByteArray>* boxCache,
+                               QHash<const void*, QByteArray>* retainedCache,
+                               bool& isEmptyOut) {
+    const bool presentChanged = wasPresent != isPresent;
+    if (before.identity() == after.identity()) {
+        isEmptyOut = !presentChanged;
+        if (topLevelClips) {
+            QByteArray out = QByteArrayLiteral("\"inserted\":[],\"removed\":[]");
+            if (presentChanged) {
+                out += ",\"clipsPresent\":";
+                out += isPresent ? "true" : "false";
+            }
+            return out;
+        }
+        if (!presentChanged) { return {}; }
+        QByteArray out = QByteArrayLiteral("{\"inserted\":[],\"present\":");
+        out += isPresent ? "true" : "false";
+        out += ",\"removed\":[]}";
+        return out;
+    }
+
+    QHash<QString, std::size_t> oldIndices;
+    oldIndices.reserve(static_cast<qsizetype>(before.size()));
+    for (std::size_t i = 0; i < before.size(); ++i) {
+        oldIndices.insert(rowValue(before[i]).id, i);
+    }
+
+    bool reordered = false;
+    std::optional<std::size_t> lastKept;
+    QByteArray insertedBytes("[");
+    bool firstInserted = true;
+    QSet<QString> insertedIds;
+    const QByteArray itemKeyEncoded = encodeJsonValue(itemKey.toString());
+
+    for (std::size_t i = 0; i < after.size(); ++i) {
+        const auto& row = rowValue(after[i]);
+        const auto it = oldIndices.constFind(row.id);
+        if (it != oldIndices.cend()) {
+            const auto prior = *it;
+            const auto& old = rowValue(before[prior]);
+            if (&old == &row || old == row) {
+                reordered |= lastKept && prior < *lastKept;
+                lastKept = prior;
+                oldIndices.erase(it);
+                continue;
+            }
+        }
+        if (!firstInserted) { insertedBytes += ','; }
+        firstInserted = false;
+        QByteArray rowBytes;
+        const void* ptrKey = &row;
+        if (boxCache) {
+            if (const auto found = boxCache->constFind(ptrKey); found != boxCache->cend()) {
+                rowBytes = *found;
+            }
+        }
+        if (rowBytes.isEmpty()) {
+            rowBytes = QJsonDocument(row.toJson()).toJson(QJsonDocument::Compact);
+        }
+        if (retainedCache) { retainedCache->insert(ptrKey, rowBytes); }
+        insertedBytes += '{';
+        insertedBytes += itemKeyEncoded;
+        insertedBytes += ':';
+        insertedBytes += rowBytes;
+        insertedBytes += ",\"index\":";
+        insertedBytes += QByteArray::number(static_cast<qint64>(i));
+        insertedBytes += '}';
+        if (reordered) { insertedIds.insert(row.id); }
+    }
+    insertedBytes += ']';
+
+    QJsonArray removed;
+    for (const auto& entry : before) {
+        const auto& id = rowValue(entry).id;
+        if (oldIndices.contains(id)) { removed.append(id); }
+    }
+
+    QJsonArray order;
+    if (reordered) {
+        // Re-collect insertedIds completely if reorder was detected mid-loop.
+        insertedIds.clear();
+        QHash<QString, std::size_t> checkOld;
+        checkOld.reserve(static_cast<qsizetype>(before.size()));
+        for (std::size_t i = 0; i < before.size(); ++i) {
+            checkOld.insert(rowValue(before[i]).id, i);
+        }
+        for (const auto& entry : after) {
+            const auto& row = rowValue(entry);
+            const auto it = checkOld.constFind(row.id);
+            if (it == checkOld.cend() || !(&rowValue(before[*it]) == &row || rowValue(before[*it]) == row)) {
+                insertedIds.insert(row.id);
+            }
+        }
+        for (const auto& entry : after) {
+            const auto& id = rowValue(entry).id;
+            if (!insertedIds.contains(id)) { order.append(id); }
+        }
+    }
+
+    const bool anyChange = !firstInserted || !removed.isEmpty() || !order.isEmpty() || presentChanged;
+    isEmptyOut = !anyChange;
+
+    if (topLevelClips) {
+        QByteArray out;
+        out.reserve(insertedBytes.size() + 64);
+        out += "\"inserted\":";
+        out += insertedBytes;
+        out += ",\"removed\":";
+        out += QJsonDocument(removed).toJson(QJsonDocument::Compact);
+        if (!order.isEmpty()) {
+            out += ",\"clipOrder\":";
+            out += QJsonDocument(order).toJson(QJsonDocument::Compact);
+        }
+        if (presentChanged) {
+            out += ",\"clipsPresent\":";
+            out += isPresent ? "true" : "false";
+        }
+        return out;
+    }
+
+    if (!anyChange) { return {}; }
+    QByteArray out;
+    out.reserve(insertedBytes.size() + 64);
+    out += "{\"inserted\":";
+    out += insertedBytes;
+    if (!order.isEmpty()) {
+        out += ",\"order\":";
+        out += QJsonDocument(order).toJson(QJsonDocument::Compact);
+    }
+    if (presentChanged) {
+        out += ",\"present\":";
+        out += isPresent ? "true" : "false";
+    }
+    out += ",\"removed\":";
+    out += QJsonDocument(removed).toJson(QJsonDocument::Compact);
+    out += '}';
+    return out;
+}
+
+} // namespace detail
 
 // One event-loop thread owns the draft and all of its history.
 class Session {
@@ -41,6 +218,108 @@ public:
     }
 
     qint64 revision() const { return m_revision; }
+    const Root& root() const { return m_root; }
+    QJsonObject historyObject() const { return history(); }
+
+    static QJsonObject renderRoot(const Root& root) { return render(root); }
+
+    static bool sameRoot(const Root& a, const Root& b) {
+        if (a.index() != b.index()) { return false; }
+        if (const auto* ta = std::get_if<schema::Root>(&a)) {
+            const auto& tb = std::get<schema::Root>(b);
+            return *ta == tb || (*ta && tb && **ta == *tb);
+        }
+        return render(a) == render(b);
+    }
+
+    static QByteArray encodeTimelineDeltaBytes(const schema::Document& seed,
+                                               const schema::Root& current,
+                                               TimelineDeltaCache* cache) {
+        if (!current) { return QByteArrayLiteral("{\"inserted\":[],\"removed\":[]}"); }
+        if (&seed == current.get()) {
+            if (cache) {
+                cache->clips.clear();
+                cache->tracks.clear();
+                cache->lastRoot = current;
+            }
+            return QByteArrayLiteral("{\"inserted\":[],\"removed\":[]}");
+        }
+        using Field = schema::Document::Field;
+        const auto& after = *current;
+        QHash<const void*, QByteArray> retainedClips;
+        QHash<const void*, QByteArray> retainedTracks;
+        bool clipsEmpty = true;
+        bool tracksEmpty = true;
+        const QByteArray clipsPart = detail::encodeRowDeltaBytes(
+            seed.clips, after.clips, seed.has(Field::Clips), after.has(Field::Clips),
+            u"clip", true,
+            cache ? &cache->clips : nullptr,
+            cache ? &retainedClips : nullptr,
+            clipsEmpty);
+        const QByteArray tracksPart = detail::encodeRowDeltaBytes(
+            seed.tracks, after.tracks, seed.has(Field::Tracks), after.has(Field::Tracks),
+            u"track", false,
+            cache ? &cache->tracks : nullptr,
+            cache ? &retainedTracks : nullptr,
+            tracksEmpty);
+        if (cache) {
+            cache->clips = std::move(retainedClips);
+            cache->tracks = std::move(retainedTracks);
+            cache->lastRoot = current;
+        }
+
+        const auto markers = diffRows(seed.markers, after.markers,
+                                      seed.has(Field::Markers), after.has(Field::Markers), u"marker");
+
+        QByteArray out;
+        out.reserve(clipsPart.size() + tracksPart.size() + 256);
+        out += '{';
+        out += clipsPart;
+        if (!tracksEmpty) {
+            out += ",\"tracks\":";
+            out += tracksPart;
+        }
+        if (!markers.empty()) {
+            out += ",\"markers\":";
+            out += QJsonDocument(markers.toJson()).toJson(QJsonDocument::Compact);
+        }
+
+        auto oldMetadata = metadataOf(seed);
+        auto newMetadata = metadataOf(after);
+        const schema::List<schema::MediaTrack> emptyTracking;
+        const auto& oldTracking = seed.mediaTracks() ? *seed.mediaTracks() : emptyTracking;
+        const auto& newTracking = after.mediaTracks() ? *after.mediaTracks() : emptyTracking;
+        if (!seed.extras.contains(u"mediaTracks") && !after.extras.contains(u"mediaTracks") &&
+            (oldTracking.identity() == newTracking.identity() ||
+             (hasUniqueIds(oldTracking) && hasUniqueIds(newTracking)))) {
+            const auto tracking = diffRows(oldTracking, newTracking, seed.mediaTracks().has_value(),
+                                           after.mediaTracks().has_value(), u"mediaTrack");
+            if (!tracking.empty()) {
+                out += ",\"mediaTracks\":";
+                out += QJsonDocument(tracking.toJson()).toJson(QJsonDocument::Compact);
+            }
+            if (seed.mediaTracks()) { oldMetadata.editCold([](auto& cold) { cold.mediaTracks.reset(); }); }
+            if (after.mediaTracks()) { newMetadata.editCold([](auto& cold) { cold.mediaTracks.reset(); }); }
+        }
+        if (oldMetadata != newMetadata) {
+            const auto oldJson = oldMetadata.toJson();
+            const auto newJson = newMetadata.toJson();
+            QJsonObject set;
+            QJsonArray unset;
+            for (auto it = newJson.cbegin(); it != newJson.cend(); ++it) {
+                if (oldJson.value(it.key()) != it.value()) { set.insert(it.key(), it.value()); }
+            }
+            for (auto it = oldJson.cbegin(); it != oldJson.cend(); ++it) {
+                if (!newJson.contains(it.key())) { unset.append(it.key()); }
+            }
+            if (!set.isEmpty() || !unset.isEmpty()) {
+                out += ",\"metadata\":";
+                out += QJsonDocument(QJsonObject{{"set", set}, {"unset", unset}}).toJson(QJsonDocument::Compact);
+            }
+        }
+        out += '}';
+        return out;
+    }
 
     QJsonObject snapshot() const {
         QJsonObject snapshot{{"type", "snapshot"}, {"revision", m_revision}, {"history", history()},
@@ -79,8 +358,86 @@ public:
                 {"redo", encodeHistory(m_redo)}, {"receipts", receipts}};
     }
 
-    static std::optional<Session> recover(QStringView kind, const QJsonObject& checkpoint) {
-        auto root = parse(kind, checkpoint.value(u"document").toObject());
+    // Encodes compact incremental checkpoint JSON bytes. Timeline sessions store
+    // a seed-relative documentDelta plus per-step adjacent inverse/forward deltas
+    // (cached once per HistoryEntry and Receipt).
+    QByteArray checkpointBytes(const Root& seedRoot, TimelineDeltaCache* cache = nullptr) const {
+        const auto ensureHistory = [&](const std::deque<HistoryEntry>& entries) {
+            for (std::size_t i = 0; i < entries.size(); ++i) {
+                if (!entries[i].checkpointJson.isEmpty()) { continue; }
+                const Root& adjacent = (i + 1 < entries.size()) ? entries[i + 1].root : m_root;
+                QJsonObject row{{"text", entries[i].text}};
+                if (entries[i].label) { row.insert("label", *entries[i].label); }
+                if (const auto* adjTimeline = std::get_if<schema::Root>(&adjacent)) {
+                    const auto& entryTimeline = std::get<schema::Root>(entries[i].root);
+                    row.insert("delta", timelineDelta(**adjTimeline, *entryTimeline));
+                } else {
+                    row.insert("document", render(entries[i].root));
+                }
+                entries[i].checkpointJson = QJsonDocument(row).toJson(QJsonDocument::Compact);
+            }
+        };
+        ensureHistory(m_undo);
+        ensureHistory(m_redo);
+        for (const auto& entry : m_recent) {
+            if (entry.checkpointJson.isEmpty()) {
+                entry.checkpointJson = QJsonDocument(QJsonObject{{"request", entry.request},
+                                                                 {"revision", entry.revision}})
+                                           .toJson(QJsonDocument::Compact);
+            }
+        }
+
+        QByteArray docPart;
+        if (const auto* currentTimeline = std::get_if<schema::Root>(&m_root);
+            currentTimeline && std::holds_alternative<schema::Root>(seedRoot)) {
+            docPart += "\"documentDelta\":";
+            docPart += encodeTimelineDeltaBytes(*std::get<schema::Root>(seedRoot), *currentTimeline, cache);
+        } else {
+            docPart += "\"document\":";
+            docPart += QJsonDocument(render(m_root)).toJson(QJsonDocument::Compact);
+        }
+
+        qsizetype estimated = docPart.size() + 128;
+        for (const auto& e : m_undo) { estimated += e.checkpointJson.size() + 1; }
+        for (const auto& e : m_redo) { estimated += e.checkpointJson.size() + 1; }
+        for (const auto& r : m_recent) { estimated += r.checkpointJson.size() + 1; }
+
+        QByteArray out;
+        out.reserve(estimated);
+        out += '{';
+        out += docPart;
+        out += ",\"revision\":";
+        out += QByteArray::number(m_revision);
+        out += ",\"undo\":[";
+        for (std::size_t i = 0; i < m_undo.size(); ++i) {
+            if (i > 0) { out += ','; }
+            out += m_undo[i].checkpointJson;
+        }
+        out += "],\"redo\":[";
+        for (std::size_t i = 0; i < m_redo.size(); ++i) {
+            if (i > 0) { out += ','; }
+            out += m_redo[i].checkpointJson;
+        }
+        out += "],\"receipts\":[";
+        for (std::size_t i = 0; i < m_recent.size(); ++i) {
+            if (i > 0) { out += ','; }
+            out += m_recent[i].checkpointJson;
+        }
+        out += "]}";
+        return out;
+    }
+
+    static std::optional<Session> recover(QStringView kind, const QJsonObject& checkpoint,
+                                          const Root* seedRoot = nullptr) {
+        std::optional<Root> root;
+        if (checkpoint.contains(u"document")) {
+            root = parse(kind, checkpoint.value(u"document").toObject());
+        } else if (kind == u"timeline" && seedRoot && std::holds_alternative<schema::Root>(*seedRoot) &&
+                   checkpoint.value(u"documentDelta").isObject()) {
+            auto applied = applyTimelineDelta(std::get<schema::Root>(*seedRoot),
+                                              checkpoint.value(u"documentDelta").toObject());
+            if (applied && validIds(*applied)) { root = Root{std::move(applied)}; }
+        }
         const auto revision = checkpoint.value(u"revision").toInteger(-1);
         if (!root || revision < 0 || revision == std::numeric_limits<qint64>::max()) { return {}; }
 
@@ -88,16 +445,31 @@ public:
         restored.m_revision = revision;
         const auto decodeHistory = [&](const QJsonValue& value, auto& entries) {
             if (!value.isArray() || value.toArray().size() > 64) { return false; }
-            for (const auto row : value.toArray()) {
-                const auto item = row.toObject();
-                auto previous = parse(kind, item.value(u"document").toObject());
+            const auto arr = value.toArray();
+            entries.resize(static_cast<std::size_t>(arr.size()));
+            Root cursor = restored.m_root;
+            for (qsizetype i = arr.size() - 1; i >= 0; --i) {
+                const auto item = arr[i].toObject();
                 const auto text = item.value(u"text");
                 const auto label = item.value(u"label");
-                if (!previous || !text.isString() || (!label.isUndefined() && !label.isString())) {
+                if (!text.isString() || (!label.isUndefined() && !label.isString())) {
                     return false;
                 }
-                entries.push_back({std::move(*previous), label.isString() ? std::optional{label.toString()} : std::nullopt,
-                                   text.toString()});
+                std::optional<Root> previous;
+                if (item.contains(u"document")) {
+                    previous = parse(kind, item.value(u"document").toObject());
+                } else if (kind == u"timeline" && item.value(u"delta").isObject()) {
+                    auto applied = applyTimelineDelta(std::get<schema::Root>(cursor),
+                                                      item.value(u"delta").toObject());
+                    if (applied && validIds(*applied)) { previous = Root{std::move(applied)}; }
+                }
+                if (!previous) { return false; }
+                cursor = *previous;
+                entries[static_cast<std::size_t>(i)] = {
+                    std::move(*previous),
+                    label.isString() ? std::optional{label.toString()} : std::nullopt,
+                    text.toString(),
+                    {}};
             }
             return true;
         };
@@ -114,11 +486,12 @@ public:
             const auto item = row.toObject();
             const auto request = item.value(u"request").toObject();
             const auto id = request.value(u"mutationId").toString();
+            ++sequence;
             if (id.isEmpty() || id.size() > 128 || ids.contains(id) ||
-                item.value(u"revision").toInteger(-1) != ++sequence ||
+                item.value(u"revision").toInteger(-1) != sequence ||
                 !restored.acceptsBase(request, sequence - 1)) { return {}; }
             ids.insert(id);
-            restored.m_recent.push_back({request, sequence});
+            restored.m_recent.push_back({request, sequence, {}});
         }
         return restored;
     }
@@ -260,16 +633,16 @@ public:
         event.insert("revision", m_revision + 1);
         if (label) { event.insert("label", *label); }
         if (op == u"undo") {
-            m_redo.push_back({m_root, std::move(label), std::move(text)});
+            m_redo.push_back({m_root, std::move(label), std::move(text), {}});
             m_undo.pop_back();
         } else {
-            m_undo.push_back({m_root, std::move(label), std::move(text)});
+            m_undo.push_back({m_root, std::move(label), std::move(text), {}});
             if (m_undo.size() > 64) { m_undo.pop_front(); }
             if (op == u"redo") { m_redo.pop_back(); } else { m_redo.clear(); }
         }
         m_root = std::move(next);
         ++m_revision;
-        m_recent.push_back({request, m_revision});
+        m_recent.push_back({request, m_revision, {}});
         if (m_recent.size() > 128) { m_recent.pop_front(); }
         event.insert("history", history());
         return event;
@@ -388,12 +761,14 @@ private:
         Root root;
         std::optional<QString> label;
         QString text;
+        mutable QByteArray checkpointJson;
     };
 
     // Retain the accepted revision for a retry, with the original wire request.
     struct Receipt {
         QJsonObject request;
-        qint64 revision;
+        qint64 revision = 0;
+        mutable QByteArray checkpointJson;
     };
     Root m_root;
     qint64 m_revision = 0;

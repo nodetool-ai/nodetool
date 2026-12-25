@@ -105,6 +105,7 @@ fs::path daemonBinary(const ConnectOptions& options) {
 struct Holder {
     long long pid = 0;
     std::string instanceId;
+    bool draining = false;
 };
 
 // The holder record of writer.lock, read without the lock (D2).
@@ -117,6 +118,7 @@ Holder readHolder(const fs::path& dbDir) {
     if (!parsed.is_object()) return holder;
     if (const auto it = parsed.find("pid"); it != parsed.end() && it->is_number_integer()) holder.pid = it->get<long long>();
     if (const auto it = parsed.find("instanceId"); it != parsed.end() && it->is_string()) holder.instanceId = it->get<std::string>();
+    if (const auto it = parsed.find("draining"); it != parsed.end() && it->is_boolean()) holder.draining = it->get<bool>();
     return holder;
 }
 
@@ -404,15 +406,17 @@ Result<Connected> discover(const DiscoveryInput& input) {
                 // no launch of this client twice: the start deadline bounds
                 // the wait for one instance (Q23).
                 const std::string winner = text(result, "instanceId");
+                const long long winnerPid = result.value("pid", 0LL);
                 if (!winner.empty() && winner == lastWinner) --launches;
                 lastWinner = winner;
-                // Another daemon won. Connect to it for 2 s, then launch again.
-                // Any connected or incompatible winner is routed back through the outer
-                // loop's section 6.5 version/incompatibility retirement check (preserving
-                // `retireAttempts`).
-                auto step = std::chrono::milliseconds(25);
-                const auto until = Clock::now() + kLostRaceWindow;
-                while (Clock::now() < until) {
+                // Another daemon won. Poll its endpoint with bounded backoff while the
+                // winner PID is alive and still owns the lock instead of respawning
+                // redundant daemons every 2 s during slow migrations. Any connected or
+                // incompatible winner is routed back through the outer loop's section 6.5
+                // version/incompatibility retirement check (preserving `retireAttempts`).
+                auto step = std::chrono::milliseconds(15);
+                const auto graceUntil = Clock::now() + kLostRaceWindow;
+                while (Clock::now() < deadline) {
                     HandshakeOutcome raced = handshakeDetailed(input);
                     if (raced.connected || raced.incompatible) {
                         pendingOutcome = std::move(raced);
@@ -421,8 +425,19 @@ Result<Connected> discover(const DiscoveryInput& input) {
                     if (raced.error.code != Errc::NotFound && !(raced.error.code == Errc::Offline && raced.error.retryable)) {
                         return raced.error;
                     }
-                    if (!sleepFor(step, input.stop)) return cancelled();
-                    step = std::min(step * 2, std::chrono::milliseconds(200));
+                    if (winnerPid > 0) {
+                        if (transport::processGone(winnerPid)) break;
+                        const Holder current = readHolder(input.endpoint.dbDir);
+                        if (current.draining) break;
+                        if (!winner.empty() && !current.instanceId.empty() && current.instanceId != winner) break;
+                        if (current.pid <= 0 && Clock::now() >= graceUntil) break;
+                    } else if (Clock::now() >= graceUntil) {
+                        break;
+                    }
+                    const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now());
+                    if (remaining.count() <= 0) break;
+                    if (!sleepFor(std::min(step, remaining), input.stop)) return cancelled();
+                    step = std::min(step * 2, std::chrono::milliseconds(50));
                 }
                 if (pendingOutcome.has_value()) continue;
                 last = Error{Errc::Offline, "another daemon holds the folder and does not answer", "lost_race", true};

@@ -258,12 +258,14 @@ struct SpawnAttr {
 };
 
 // RAII guard for a spawned child process group. Guarantees the process group
-// is terminated and reaped on any exit path.
+// (including any TERM-ignoring descendants) is terminated and the leader is
+// reaped on any error, timeout, or cancellation exit path.
 //
 // Thread affinity: the I/O lane thread running this job.
 struct ChildProcessGuard {
   pid_t pid = -1;
-  bool reaped = false;
+  bool leaderReaped = false;
+  bool groupCleaned = false;
   int rawStatus = 0;
 
   ChildProcessGuard() = default;
@@ -272,47 +274,71 @@ struct ChildProcessGuard {
   ~ChildProcessGuard() { killAndReap(); }
 
   bool pollExited() {
-    if (reaped || pid <= 0) return true;
+    if (leaderReaped || pid <= 0) return true;
     int status = 0;
     const pid_t got = ::waitpid(pid, &status, WNOHANG);
     if (got == pid) {
       rawStatus = status;
-      reaped = true;
+      leaderReaped = true;
       return true;
     }
     if (got < 0 && errno == ECHILD) {
-      reaped = true;
+      leaderReaped = true;
       return true;
     }
     return false;
   }
 
-  void killAndReap() noexcept {
-    if (reaped || pid <= 0) return;
-    // Kill the child's entire process group (pgid == pid via POSIX_SPAWN_SETPGROUP).
-    (void)::kill(-pid, SIGTERM);
-    const auto graceEnd = std::chrono::steady_clock::now() + std::chrono::milliseconds(150);
-    while (std::chrono::steady_clock::now() < graceEnd) {
-      if (pollExited()) return;
-      std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
-    (void)::kill(-pid, SIGKILL);
+  bool processGroupGone() const noexcept {
+    if (pid <= 0) return true;
+    return ::kill(-pid, 0) < 0 && errno == ESRCH;
+  }
+
+  void reapLeaderBlocking() noexcept {
+    if (leaderReaped || pid <= 0) return;
     for (;;) {
       int status = 0;
       const pid_t got = ::waitpid(pid, &status, 0);
       if (got == pid) {
         rawStatus = status;
-        reaped = true;
+        leaderReaped = true;
         return;
       }
       if (got < 0 && errno == EINTR) continue;
-      reaped = true;
+      leaderReaped = true;
       return;
     }
   }
 
+  void killAndReap() noexcept {
+    if (groupCleaned || pid <= 0) return;
+    // Kill the child's entire process group (pgid == pid via POSIX_SPAWN_SETPGROUP).
+    // Track group cleanup separately from leader reaping so descendants that
+    // ignore SIGTERM are still escalated to SIGKILL even after the leader exits.
+    (void)::kill(-pid, SIGTERM);
+    const auto graceEnd = std::chrono::steady_clock::now() + std::chrono::milliseconds(150);
+    while (std::chrono::steady_clock::now() < graceEnd) {
+      if (!leaderReaped) (void)pollExited();
+      if (leaderReaped && processGroupGone()) {
+        groupCleaned = true;
+        return;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    (void)::kill(-pid, SIGKILL);
+    reapLeaderBlocking();
+    const auto killEnd = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+    while (!processGroupGone() && std::chrono::steady_clock::now() < killEnd) {
+      (void)::kill(-pid, SIGKILL);
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    groupCleaned = true;
+  }
+
+  void disarmAfterNormalExit() noexcept { groupCleaned = true; }
+
   int exitCode() const noexcept {
-    if (!reaped) return -1;
+    if (!leaderReaped) return -1;
     if (WIFEXITED(rawStatus)) return WEXITSTATUS(rawStatus);
     if (WIFSIGNALED(rawStatus)) return 128 + WTERMSIG(rawStatus);
     return -1;
@@ -463,7 +489,7 @@ JobOutcome runSubprocess(const ExecRequest& req, std::stop_token stop) {
     }
   };
 
-  while (stdoutRead || stderrRead || !child.reaped) {
+  while (stdoutRead || stderrRead || !child.leaderReaped) {
     if (stop.stop_requested()) {
       child.killAndReap();
       return JobOutcome::stopped();
@@ -505,9 +531,15 @@ JobOutcome runSubprocess(const ExecRequest& req, std::stop_token stop) {
         drainPipe(stderrRead, result->stderrData);
       }
     }
-    (void)child.pollExited();
+    // Keep the leader unreaped while stdout/stderr pipes are still open so its
+    // PID/PGID remains pinned by the kernel if a descendant holds stdio open
+    // and cancellation later signals the process group.
+    if (!stdoutRead && !stderrRead) {
+      (void)child.pollExited();
+    }
   }
 
+  child.disarmAfterNormalExit();
   result->exitCode = child.exitCode();
   return JobOutcome::value(std::move(result));
 }

@@ -494,35 +494,74 @@ inline JSValue encoderEncode(JSContext* ctx, JSValueConst, int argc, JSValueCons
   return result;
 }
 
+// RAII owner for a QuickJS JSValue on the current context thread.
+// Thread affinity: QuickJS context thread only.
+class ScopedJsValue {
+public:
+  ScopedJsValue(JSContext* ctx, JSValue value) noexcept : ctx_(ctx), value_(value) {}
+  ScopedJsValue(const ScopedJsValue&) = delete;
+  ScopedJsValue& operator=(const ScopedJsValue&) = delete;
+  ~ScopedJsValue() noexcept {
+    if (ctx_) JS_FreeValue(ctx_, value_);
+  }
+  JSValue get() const noexcept { return value_; }
+
+private:
+  JSContext* ctx_ = nullptr;
+  JSValue value_ = JS_UNDEFINED;
+};
+
+// RAII owner for a UTF-8 C string returned by JS_ToCStringLen.
+// Thread affinity: QuickJS context thread only.
+class ScopedJsCString {
+public:
+  ScopedJsCString(JSContext* ctx, const char* str) noexcept : ctx_(ctx), str_(str) {}
+  ScopedJsCString(const ScopedJsCString&) = delete;
+  ScopedJsCString& operator=(const ScopedJsCString&) = delete;
+  ~ScopedJsCString() noexcept {
+    if (ctx_ && str_) JS_FreeCString(ctx_, str_);
+  }
+  const char* get() const noexcept { return str_; }
+
+private:
+  JSContext* ctx_ = nullptr;
+  const char* str_ = nullptr;
+};
+
 inline JSValue encoderEncodeInto(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   if (argc < 2 || JS_GetTypedArrayType(argv[1]) != JS_TYPED_ARRAY_UINT8) {
     return JS_ThrowTypeError(ctx, "TextEncoder.encodeInto: destination must be a Uint8Array");
   }
+
+  // Coerce the source string FIRST: JS_ToCStringLen can execute guest toString()
+  // hooks that transfer, detach, or resize the destination ArrayBuffer.
+  size_t srcLen = 0;
+  const char* rawSrc = nullptr;
+  if (!JS_IsUndefined(argv[0])) {
+    rawSrc = JS_ToCStringLen(ctx, &srcLen, argv[0]);
+    if (!rawSrc) return JS_EXCEPTION;
+  }
+  const ScopedJsCString ownedSrc(ctx, rawSrc);
+  const auto* src = reinterpret_cast<const uint8_t*>(rawSrc ? rawSrc : "");
+
+  // Acquire and validate destination view ONLY after source coercion, with zero
+  // intervening guest calls before the memcpy loop completes.
   size_t byteOffset = 0;
   size_t byteLen = 0;
-  JSValue backing = JS_GetTypedArrayBuffer(ctx, argv[1], &byteOffset, &byteLen, nullptr);
-  if (JS_IsException(backing)) return JS_EXCEPTION;
+  const ScopedJsValue backing(ctx, JS_GetTypedArrayBuffer(ctx, argv[1], &byteOffset, &byteLen, nullptr));
+  if (JS_IsException(backing.get())) return JS_EXCEPTION;
   size_t bufSize = 0;
-  uint8_t* dst = JS_GetArrayBuffer(ctx, &bufSize, backing);
-  if (JS_HasException(ctx)) {
-    JS_FreeValue(ctx, backing);
-    return JS_EXCEPTION;
-  }
+  uint8_t* dst = JS_GetArrayBuffer(ctx, &bufSize, backing.get());
+  if (JS_HasException(ctx)) return JS_EXCEPTION;
   if (byteOffset > bufSize || byteLen > bufSize - byteOffset) {
-    JS_FreeValue(ctx, backing);
     return JS_ThrowTypeError(ctx, "TextEncoder.encodeInto: invalid Uint8Array");
   }
-  if (dst) {
+  if (byteLen > 0 && !dst) {
+    return JS_ThrowTypeError(ctx, "TextEncoder.encodeInto: detached Uint8Array");
+  }
+  if (dst && byteOffset > 0) {
     dst += byteOffset;
   }
-
-  size_t srcLen = 0;
-  const char* srcStr = JS_IsUndefined(argv[0]) ? "" : JS_ToCStringLen(ctx, &srcLen, argv[0]);
-  if (!srcStr) {
-    JS_FreeValue(ctx, backing);
-    return JS_EXCEPTION;
-  }
-  const auto* src = reinterpret_cast<const uint8_t*>(srcStr);
 
   size_t read = 0;
   size_t written = 0;
@@ -561,9 +600,6 @@ inline JSValue encoderEncodeInto(JSContext* ctx, JSValueConst, int argc, JSValue
     read += utf16Units;
     i += seqLen;
   }
-
-  if (!JS_IsUndefined(argv[0])) JS_FreeCString(ctx, srcStr);
-  JS_FreeValue(ctx, backing);
 
   JSValue out = JS_NewObject(ctx);
   if (JS_IsException(out)) return JS_EXCEPTION;

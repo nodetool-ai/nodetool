@@ -5,9 +5,25 @@
 #include <map>
 #include <utility>
 
+#if defined(__APPLE__)
+#include <malloc/malloc.h>
+#elif defined(__GLIBC__)
+#include <malloc.h>
+#endif
+
 namespace nodetool::mcp {
 
 namespace {
+
+constexpr std::size_t kReclaimHeapThreshold = std::size_t{1} << 20U;
+
+void reclaimLargeHeap() noexcept {
+#if defined(__APPLE__)
+    (void)::malloc_zone_pressure_relief(nullptr, 0);
+#elif defined(__GLIBC__)
+    (void)::malloc_trim(0);
+#endif
+}
 
 Json response(const Json& id, Json result) { return Json{{"jsonrpc", "2.0"}, {"id", id}, {"result", std::move(result)}}; }
 
@@ -60,10 +76,16 @@ void Session::notifyToolsChanged() {
     state.send(Json{{"jsonrpc", "2.0"}, {"method", "notifications/tools/list_changed"}});
 }
 
+void Session::rejectOversized() {
+    const State& state = *m_state;
+    if (!state.open) return;
+    state.send(failure(nullptr, {rpc::kInvalidRequest, "The message exceeds the maximum allowed size."}));
+}
+
 void Session::receive(std::string_view text) {
     State& state = *m_state;
     if (!state.open) return;
-    const Json message = Json::parse(text, nullptr, false);
+    Json message = Json::parse(text, nullptr, false);
     if (message.is_discarded()) {
         state.send(failure(nullptr, {rpc::kParseError, "The message is not JSON."}));
         return;
@@ -87,9 +109,10 @@ void Session::receive(std::string_view text) {
         if (request) state.send(failure(validId(id) ? id : Json(), {rpc::kInvalidRequest, "Not a JSON-RPC 2.0 request."}));
         return;
     }
-    const std::string method = methodIt->get<std::string>();
+    const std::string method = std::move(methodIt->get_ref<std::string&>());
     const auto paramsIt = message.find("params");
-    const Json params = paramsIt == message.end() ? Json::object() : *paramsIt;
+    Json params = paramsIt == message.end() ? Json::object() : std::move(*paramsIt);
+    message = Json();
     if (!request) {
         if (method == "notifications/initialized") {
             state.initialized = true;
@@ -152,14 +175,15 @@ void Session::receive(std::string_view text) {
             state.send(failure(id, {rpc::kInvalidParams, "tools/call needs a tool name."}));
             return;
         }
-        name = nameIt->get<std::string>();
+        name = std::move(nameIt->get_ref<std::string&>());
         if (const auto argsIt = params.find("arguments"); argsIt != params.end() && !argsIt->is_null()) {
             if (!argsIt->is_object()) {
                 state.send(failure(id, {rpc::kInvalidParams, "arguments must be an object."}));
                 return;
             }
-            arguments = *argsIt;
+            arguments = std::move(*argsIt);
         }
+        params = Json();
     }
     const std::string key = id.dump();
     if (state.pending.contains(key)) {
@@ -216,14 +240,24 @@ bool Session::settle(const std::weak_ptr<State>& weak, const std::string& key) {
     return state->open && !cancelled;
 }
 
-std::vector<std::string> LineReader::feed(std::string_view bytes) {
-    std::vector<std::string> lines;
+void LineReader::releaseExcess() {
+    const std::size_t cap = m_buffer.capacity();
+    if (cap > kRetainCapacity) {
+        std::string().swap(m_buffer);
+        if (cap >= kReclaimHeapThreshold) reclaimLargeHeap();
+    } else {
+        m_buffer.clear();
+    }
+}
+
+std::vector<LineEvent> LineReader::feedEvents(std::string_view bytes) {
+    std::vector<LineEvent> events;
     while (!bytes.empty()) {
         const auto newline = bytes.find('\n');
         const std::string_view part = bytes.substr(0, newline);
         if (!m_skipping) {
             if (m_buffer.size() + part.size() > m_max) {
-                m_buffer.clear();
+                releaseExcess();
                 m_skipping = true;
                 ++m_dropped;
             } else {
@@ -232,12 +266,27 @@ std::vector<std::string> LineReader::feed(std::string_view bytes) {
         }
         if (newline == std::string_view::npos) break;
         bytes.remove_prefix(newline + 1);
-        if (!m_skipping) {
+        if (m_skipping) {
+            events.push_back(LineEvent{{}, true});
+            releaseExcess();
+        } else {
             if (!m_buffer.empty() && m_buffer.back() == '\r') m_buffer.pop_back();
-            if (!m_buffer.empty()) lines.push_back(std::move(m_buffer));
+            if (!m_buffer.empty()) {
+                events.push_back(LineEvent{std::move(m_buffer), false});
+                m_buffer = std::string();
+            } else {
+                releaseExcess();
+            }
         }
-        m_buffer.clear();
         m_skipping = false;
+    }
+    return events;
+}
+
+std::vector<std::string> LineReader::feed(std::string_view bytes) {
+    std::vector<std::string> lines;
+    for (auto& event : feedEvents(bytes)) {
+        if (!event.oversized) lines.push_back(std::move(event.line));
     }
     return lines;
 }

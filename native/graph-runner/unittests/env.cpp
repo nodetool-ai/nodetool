@@ -730,6 +730,20 @@ void nativeTextEncodingWorksWithoutPolyfill() {
   CHECK_EQ(eval("(() => { const dst = new Uint8Array(5); const r = new TextEncoder().encodeInto('a😀b', dst); "
                 "return [r.read, r.written, ...dst].join(','); })()"),
            "3,5,97,240,159,152,128");
+  // ASTRA-GR-1 / SOL-GR-1: detaching or transferring the destination ArrayBuffer
+  // inside source.toString() must never write through a stale backing pointer.
+  CHECK_EQ(eval("(() => { const ab = new ArrayBuffer(16); const dst = new Uint8Array(ab); dst.fill(42); "
+                "let moved = null; const src = { toString() { moved = ab.transfer(); return 'hello world'; } }; "
+                "try { const r = new TextEncoder().encodeInto(src, dst); "
+                "return 'ok:' + r.read + ':' + r.written + ':' + new Uint8Array(moved)[0]; } "
+                "catch (e) { return e.name + ':' + new Uint8Array(moved)[0]; } })()"),
+           "TypeError:42");
+  CHECK_EQ(eval("(() => { const ab = new ArrayBuffer(16); const dst = new Uint8Array(ab); dst.fill(7); "
+                "let moved = null; const src = { toString() { moved = ab.transfer(2); return 'abcdef'; } }; "
+                "try { const r = new TextEncoder().encodeInto(src, dst); "
+                "return 'ok:' + r.read + ':' + r.written + ':' + new Uint8Array(moved)[0]; } "
+                "catch (e) { return e.name + ':' + new Uint8Array(moved)[0]; } })()"),
+           "TypeError:7");
   // Pure-ASCII fast path + BOM stripping vs ignoreBOM + BOM split across streaming chunks
   // + BOM followed by non-ASCII (ensures fast path does not mutate bomSeen before fallback).
   CHECK_EQ(eval("new TextDecoder().decode(new Uint8Array([65, 66, 67]))"), "ABC");

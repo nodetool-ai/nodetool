@@ -15,11 +15,15 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <condition_variable>
 #include <cstddef>
+#include <deque>
 #include <limits>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <set>
+#include <thread>
 #include <utility>
 
 namespace nodetool::daemon::server {
@@ -1314,7 +1318,34 @@ ReadOutcome run(sqlite3* db, const ReadRequest& request, const DescriptorRegistr
     try {
         const Snapshot snapshot(db);
         if (!snapshot.open) return {wire::WireError::make(ErrorCode::Busy, "the read did not start"), {}, {}, {}};
-        return {std::nullopt, dispatch(db, request, registry).dump(), {}, {}};
+        Json value = dispatch(db, request, registry);
+        std::string resultJson;
+        if (request.procedure == "documents.load") {
+            const Json& target = (value.is_object() && value.contains("workflow") && value["workflow"].is_object())
+                                     ? value["workflow"]
+                                     : value;
+            std::string updatedAt = store::stringOf(target, "updatedAt");
+            if (updatedAt.empty()) updatedAt = store::stringOf(target, "updated_at");
+            Json version = nullptr;
+            if (target.is_object()) {
+                const auto it = target.contains("schemaVersion") ? target.find("schemaVersion") : target.find("schema_version");
+                if (it != target.end() && it->is_number_integer()) version = *it;
+            }
+            resultJson = Json{{"revision", {{"updatedAt", std::move(updatedAt)}, {"schemaVersion", std::move(version)}}}}.dump();
+        } else if (request.procedure == rowgeneric::kListProcedure || request.procedure.ends_with(".list")) {
+            std::string next;
+            if (value.is_object()) {
+                const char* firstKey = request.kind == "job" ? "next_start_key" : "next";
+                for (const char* key : {firstKey, "next_cursor", "nextCursor"}) {
+                    if (std::string candidate = store::stringOf(value, key); !candidate.empty()) {
+                        next = std::move(candidate);
+                        break;
+                    }
+                }
+            }
+            resultJson = Json{{"hasMore", !next.empty()}, {"nextCursor", std::move(next)}}.dump();
+        }
+        return {std::nullopt, value.dump(), {}, std::move(resultJson)};
     } catch (Refusal& refusal) {
         return {std::move(refusal.error), {}, {}, {}};
     } catch (const Json::exception& error) {
@@ -1335,21 +1366,75 @@ store::Json document(sqlite3* db, const std::string& userId, std::string_view ki
 
 } // namespace reads
 
+struct ReadStore::State {
+    struct Item {
+        ReadRequest request;
+        std::function<void(ReadOutcome)> done;
+    };
+
+    std::shared_ptr<const DescriptorRegistry> registry;  // immutable after open
+    std::mutex mutex;
+    std::condition_variable wake;
+    std::condition_variable exited;
+    std::deque<Item> queue;   // guarded by mutex
+    bool stopping = false;    // guarded by mutex
+    std::size_t running = 0;  // guarded by mutex
+};
+
+std::size_t ReadStore::defaultConcurrency() noexcept {
+    const unsigned hw = std::thread::hardware_concurrency();
+    return static_cast<std::size_t>(std::clamp(hw / 2U, 4U, 8U));
+}
+
 Result<std::unique_ptr<ReadStore>> ReadStore::open(const std::filesystem::path& database, std::size_t threads,
                                                    std::shared_ptr<const DescriptorRegistry> registry,
                                                    bool enableSqliteVec) {
-    std::vector<std::unique_ptr<store::Worker>> workers;
-    for (std::size_t i = 0; i < std::max<std::size_t>(threads, 1); ++i) {
+    const std::size_t count = threads == 0 ? defaultConcurrency() : threads;
+    std::vector<store::Db> dbs;
+    dbs.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
         std::string error;
         store::Db db = store::openDb(database, true, &error, nullptr, false, enableSqliteVec);
         if (!db) return Error{Errc::Internal, "the read store cannot open the database: " + error, {}};
-        workers.push_back(std::make_unique<store::Worker>(std::move(db)));
+        dbs.push_back(std::move(db));
     }
-    return std::make_unique<ReadStore>(std::move(workers), std::move(registry));
+    auto state = std::make_shared<State>();
+    state->registry = std::move(registry);
+    state->running = count;
+    std::vector<std::jthread> workers;
+    workers.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        // Each worker thread owns its read-only SQLite connection and closes it before exiting.
+        workers.emplace_back([state, db = std::move(dbs[i])]() mutable {
+            while (true) {
+                State::Item item;
+                {
+                    std::unique_lock lock(state->mutex);
+                    state->wake.wait(lock, [&] { return state->stopping || !state->queue.empty(); });
+                    if (state->queue.empty()) break;
+                    item = std::move(state->queue.front());
+                    state->queue.pop_front();
+                }
+                try {
+                    item.done(reads::run(db.get(), item.request, state->registry.get()));
+                } catch (...) {  // NOLINT(bugprone-empty-catch): worker must continue serving remaining jobs
+                }
+            }
+            db.reset();
+            {
+                std::lock_guard lock(state->mutex);
+                --state->running;
+            }
+            state->exited.notify_all();
+        });
+    }
+    return std::make_unique<ReadStore>(std::move(state), std::move(workers), count);
 }
 
-ReadStore::ReadStore(std::vector<std::unique_ptr<store::Worker>> workers, std::shared_ptr<const DescriptorRegistry> registry)
-    : m_workers(std::move(workers)), m_registry(std::move(registry)) {}
+ReadStore::ReadStore(std::shared_ptr<State> state, std::vector<std::jthread> threads, std::size_t concurrency)
+    : m_state(std::move(state)), m_threads(std::move(threads)), m_concurrency(concurrency) {}
+
+ReadStore::~ReadStore() { (void)shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(10)); }
 
 bool ReadStore::serves(std::string_view procedure) {
     if (procedure == "documents.load" || procedure == "workspaces.folders" ||
@@ -1364,19 +1449,27 @@ bool ReadStore::serves(std::string_view procedure) {
 }
 
 void ReadStore::submit(ReadRequest request, std::function<void(ReadOutcome)> done) {
-    store::Worker& worker = *m_workers[m_next.fetch_add(1, std::memory_order_relaxed) % m_workers.size()];
-    // The closure holds values and immutable shared registry only: the worker gives it its own connection.
-    worker.post([registry = m_registry, request = std::move(request), done = std::move(done)](sqlite3* db) {
-        done(reads::run(db, request, registry.get()));
-    });
+    {
+        std::lock_guard lock(m_state->mutex);
+        if (m_state->stopping) return;
+        m_state->queue.push_back({std::move(request), std::move(done)});
+    }
+    m_state->wake.notify_one();
 }
 
 ShutdownStatus ReadStore::shutdown(std::chrono::steady_clock::time_point deadline) {
-    ShutdownStatus status = ShutdownStatus::Complete;
-    for (auto& worker : m_workers) {
-        if (worker->shutdown(deadline) != ShutdownStatus::Complete) status = ShutdownStatus::TimedOut;
+    std::unique_lock lock(m_state->mutex);
+    m_state->stopping = true;
+    m_state->wake.notify_all();
+    if (!m_state->exited.wait_until(lock, deadline, [&] { return m_state->running == 0; })) {
+        return ShutdownStatus::TimedOut;
     }
-    return status;
+    lock.unlock();
+    for (auto& thread : m_threads) {
+        if (thread.joinable()) thread.join();
+    }
+    m_threads.clear();
+    return ShutdownStatus::Complete;
 }
 
 } // namespace nodetool::daemon::server

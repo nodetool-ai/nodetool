@@ -431,6 +431,54 @@ void queryResetsStatementOnException() {
     expect(JSON.stringify(rows) === "[1,2,3]", "statement reusable after exception: " + JSON.stringify(rows));
     expect(JSON.stringify(rows.columns) === '["id"]', "columns metadata intact");
 
+    // SOL-GR-2: re-entrant JS inside BigInt must not be able to close the
+    // database, finalize the active statement, or recursively execute it while
+    // StatementResetGuard holds the handle.
+    let closeErr = "";
+    let finalizeErr = "";
+    let reenterErr = "";
+    calls = 0;
+    globalThis.BigInt = (v) => {
+      if (++calls === 2) {
+        try { S.close(db); } catch (e) { closeErr = String(e.message); }
+        try { S.finalize(sel.id); } catch (e) { finalizeErr = String(e.message); }
+        try { S.query(sel.id, [], "", false, 0); } catch (e) { reenterErr = String(e.message); }
+        throw new Error("boom after reentrancy attempts");
+      }
+      return RealBigInt(v);
+    };
+    caught = "";
+    try {
+      S.query(sel.id, [], "", true, 0);
+    } catch (e) {
+      caught = String(e.message);
+    } finally {
+      globalThis.BigInt = RealBigInt;
+    }
+    expect(closeErr.includes("SQLITE_BUSY"), "close rejected while statement active: " + closeErr);
+    expect(finalizeErr.includes("SQLITE_BUSY"), "finalize rejected while statement active: " + finalizeErr);
+    expect(reenterErr.includes("SQLITE_BUSY"), "reentrant query rejected while statement active: " + reenterErr);
+    expect(caught.includes("boom after reentrancy attempts"), "propagated reentrancy exception: " + caught);
+
+    // After unwinding, the active flag is released and statement + db remain usable.
+    const rowsAfterReenter = S.query(sel.id, [], "", false, 0);
+    expect(JSON.stringify(rowsAfterReenter) === "[1,2,3]", "statement still usable after reentrancy rejection");
+
+    // Also test BigInt reentrancy during S.run() (lastInsertRowid conversion).
+    const ins = S.prepare(db, "INSERT INTO t VALUES (?)", false);
+    let runCloseErr = "";
+    globalThis.BigInt = (v) => {
+      try { S.close(db); } catch (e) { runCloseErr = String(e.message); }
+      return RealBigInt(v);
+    };
+    try {
+      S.run(ins.id, [4], "d", true);
+    } finally {
+      globalThis.BigInt = RealBigInt;
+    }
+    expect(runCloseErr.includes("SQLITE_BUSY"), "close rejected during run() BigInt: " + runCloseErr);
+    S.finalize(ins.id);
+
     // Trigger the exception again, then immediately run DDL (DROP TABLE) on the
     // same connection: an un-reset active statement would fail with SQLITE_LOCKED.
     calls = 0;
@@ -448,6 +496,8 @@ void queryResetsStatementOnException() {
     }
     expect(caught.includes("boom second time"), "second cell exception: " + caught);
     expect(thrown(() => S.exec(db, "DROP TABLE t")) === "", "no leaked read lock blocking DROP TABLE");
+    S.finalize(sel.id);
+    S.close(db);
     S.finalize(sel.id);
     S.close(db);
   )JS")));

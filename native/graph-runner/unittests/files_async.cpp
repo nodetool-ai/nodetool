@@ -25,6 +25,7 @@
 #include "kernel/destination_queue.h"
 #include "kernel/host_lanes.h"
 #include "nodetool/jobs/admission.h"
+#include "nodetool/module_runtime.h"
 #include "resource_test_support.h"
 
 // The sanitizer runtimes replace malloc, so glibc's mallinfo2 sees no heap.
@@ -45,6 +46,7 @@
 #include <poll.h>
 #include <spawn.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -146,13 +148,15 @@ struct Host {
   std::shared_ptr<nodetool::jobs::RunnerAccount> runner = ledger->openRunner();
   std::unique_ptr<js::Engine> engine = js::createQuickJsEngine();
 
-  explicit Host(gr::host::FileJobHooks hooks = {}) {
+  explicit Host(gr::host::FileJobHooks hooks = {},
+                std::shared_ptr<gr::FolderRoots> dynamicWriteRoots = {}) {
     if (hooks.at) gr::host::setFileJobHooks(*engine, std::move(hooks));
     fs::create_directories(dir.path("ws"));
     fs::create_directories(dir.path("assets"));
     gr::HostOptions options;
     options.workspaceDir = dir.path("ws");
     options.assetDir = dir.path("assets");
+    options.dynamicWriteRoots = std::move(dynamicWriteRoots);
     options.allowHttpFetch = true;
     js::Engine& e = *engine;
     js::Value host = e.object();
@@ -1481,6 +1485,133 @@ track('copyMissing', () => f.copyFileAsync('nope', 'copy'));
   CHECK(h.released());
 }
 
+// Regression coverage for ASTRA-GR-2..5 and SOL-GR-3..4:
+// - Concurrent dynamic FolderRoots replacement between resolve() and openWriteParent()
+// - Ancestor directory swapped to an outside symlink between resolve() and openWriteParent()
+// - POSIX mode preservation (0600, 0755) and read-only target refusal (0444) without truncation
+void atomicWriteSecurityAndPermissions(Suite& t) {
+  ThreadPoolExecutor io("io", 4);
+
+  // 1) ASTRA-GR-2 / SOL-GR-3: FolderRoots generation bump between resolve() and openWriteParent().
+  {
+    auto dyn = std::make_shared<gr::FolderRoots>();
+    TempDir extraDir;
+    fs::create_directories(extraDir.path("rootA"));
+    fs::create_directories(extraDir.path("rootB"));
+    dyn->replace({extraDir.path("rootA")});
+
+    std::atomic<int> hookHits{0};
+    gr::host::FileJobHooks hooks;
+    hooks.at = [&](std::string_view point, uint64_t) {
+      if (point == "write:resolved") {
+        ++hookHits;
+        // Replace dynamic roots and force RootCache refresh in parallel so the
+        // old vector would be freed if writeFile() didn't hold the snapshot.
+        dyn->replace({extraDir.path("rootB")});
+      }
+    };
+    Host h(std::move(hooks), dyn);
+    const std::string targetA = extraDir.path("rootA/dyn.txt");
+    // Trigger an additional root cache refresh on another thread via realpath
+    // while write:resolved fires.
+    h.eval("f.writeFile(" + Host::quote(targetA) + ", enc('safe-after-refresh'), false, false);");
+    CHECK(hookHits.load() == 1);
+    CHECK(readText(targetA) == "safe-after-refresh");
+    CHECK(temporaries(extraDir.path("rootA")) == 0);
+  }
+
+#ifndef _WIN32
+  // 2) ASTRA-GR-3: ancestor directory swapped to an outside symlink between
+  //    confinement and openWriteParent() is refused with ELOOP.
+  {
+    TempDir outside;
+    fs::create_directories(outside.path("escape"));
+    std::string subPath;
+    std::string escapeTarget = outside.path("escape");
+    gr::host::FileJobHooks hooks;
+    hooks.at = [&](std::string_view point, uint64_t) {
+      if (point == "write:resolved" && !subPath.empty()) {
+        std::error_code ec;
+        fs::remove_all(subPath, ec);
+        fs::create_directory_symlink(escapeTarget, subPath, ec);
+      }
+    };
+    Host h(std::move(hooks));
+    subPath = h.dir.path("ws/a");
+    fs::create_directories(h.dir.path("ws/a/b"));
+    const std::string err = h.str(
+        "(() => { try { f.writeFile('a/b/pwn.txt', enc('escaped'), false, false); return 'ok'; } "
+        "catch (e) { return String(e.message); } })()");
+    CHECK(step5::contains(err, "ELOOP"));
+    CHECK(!fs::exists(outside.path("escape/b/pwn.txt")));
+    CHECK(!fs::exists(outside.path("escape/pwn.txt")));
+  }
+
+  // 3) ASTRA-GR-4 / SOL-GR-4: POSIX mode preservation (0600, 0755) and 0444 refusal.
+  {
+    Host h;
+    const std::string secretPath = h.dir.path("ws/secret.txt");
+    const std::string execPath = h.dir.path("ws/tool.sh");
+    const std::string roPath = h.dir.path("ws/readonly.txt");
+    const std::string srcPath = h.dir.path("ws/src.txt");
+    writeText(secretPath, "old-secret");
+    writeText(execPath, "#!/bin/sh\necho old\n");
+    writeText(roPath, "immutable");
+    writeText(srcPath, "copied-bytes");
+    CHECK(::chmod(secretPath.c_str(), 0600) == 0);
+    CHECK(::chmod(execPath.c_str(), 0755) == 0);
+    CHECK(::chmod(roPath.c_str(), 0444) == 0);
+
+    // Overwriting a 0600 file preserves 0600 (never widens to 0644).
+    h.eval("f.writeFile('secret.txt', enc('new-secret'), false, false);");
+    struct stat st {};
+    CHECK(::stat(secretPath.c_str(), &st) == 0 && (static_cast<unsigned>(st.st_mode) & 0777U) == 0600U);
+    CHECK(readText(secretPath) == "new-secret");
+
+    // Overwriting a 0755 file preserves 0755 (never strips exec bits).
+    h.eval("f.writeFile('tool.sh', enc('#!/bin/sh\\necho new\\n'), false, false);");
+    CHECK(::stat(execPath.c_str(), &st) == 0 && (static_cast<unsigned>(st.st_mode) & 0777U) == 0755U);
+
+    // Streaming copy onto a 0600 target also preserves 0600.
+    {
+      BoundRun run(*h.engine, io, nullptr, h.runner->openRun());
+      h.eval("track('copy0600', () => f.copyFileAsync('src.txt', 'secret.txt'));");
+      run.runUntil([&] { return h.settled({"copy0600"}); });
+      CHECK(h.result("copy0600") == "ok:undefined");
+      run.end();
+      CHECK(run.tracker().waitIdle(Clock::now() + std::chrono::seconds(10)));
+    }
+    CHECK(::stat(secretPath.c_str(), &st) == 0 && (static_cast<unsigned>(st.st_mode) & 0777U) == 0600U);
+    CHECK(readText(secretPath) == "copied-bytes");
+
+    // Overwriting a 0444 read-only file fails with EACCES and leaves content intact
+    // (skip when running as root where POSIX DAC allows root writes).
+    if (::geteuid() != 0) {
+      const std::string roSyncErr = h.str(
+          "(() => { try { f.writeFile('readonly.txt', enc('clobber'), false, false); return 'ok'; } "
+          "catch (e) { return String(e.message); } })()");
+      CHECK(step5::contains(roSyncErr, "EACCES"));
+      CHECK(readText(roPath) == "immutable");
+
+      {
+        BoundRun run(*h.engine, io, nullptr, h.runner->openRun());
+        h.eval("track('roWrite', () => f.writeFileAsync('readonly.txt', enc('clobber'), false, false));");
+        h.eval("track('roCopy', () => f.copyFileAsync('src.txt', 'readonly.txt'));");
+        run.runUntil([&] { return h.settled({"roWrite", "roCopy"}); });
+        CHECK(step5::contains(h.result("roWrite"), "EACCES"));
+        CHECK(step5::contains(h.result("roCopy"), "EACCES"));
+        run.end();
+        CHECK(run.tracker().waitIdle(Clock::now() + std::chrono::seconds(10)));
+      }
+      CHECK(readText(roPath) == "immutable");
+    }
+    // Restore writable mode so TempDir cleanup succeeds cleanly.
+    (void)::chmod(roPath.c_str(), 0644);
+    CHECK(temporaries(h.dir.path("ws")) == 0);
+  }
+#endif
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1495,6 +1626,7 @@ int main(int argc, char** argv) {
       {"writeCancelledWhileRunning", writeCancelledWhileRunning},
       {"copyStoppedWhileRunning", copyStoppedWhileRunning},
       {"concurrentWritesStayWhole", concurrentWritesStayWhole},
+      {"atomicWriteSecurityAndPermissions", atomicWriteSecurityAndPermissions},
       {"removalCancelledWhileRunning", removalCancelledWhileRunning},
       {"removalMemoryIsBounded", removalMemoryIsBounded},
       {"removalIgnoresSwappedAncestor", removalIgnoresSwappedAncestor},

@@ -9,13 +9,18 @@
 #include "nodetool/mcp/sidecar.h"
 #endif
 
+#include <array>
+#include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <condition_variable>
 #include <cstdlib>
+#include <cstring>
 #include <deque>
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <iostream>
 #include <mutex>
 #include <optional>
@@ -30,8 +35,13 @@
 #include <fcntl.h>
 #include <io.h>
 #else
+#include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #endif
 
@@ -631,6 +641,599 @@ process.stdin.resume();
 }
 #endif
 
+// SVC-PERF-6: an oversized frame (> kMaxMessageBytes) through runRelay yields
+// a JSON-RPC -32600 error before the follow-up ping reply.
+void oversizedFrameReturnsInvalidRequest() {
+    OwnerLoop loop;
+    const Place place;
+    mcp::CachedTools local(place.dir, place.app, testSurface());
+    int toRelay[2]{-1, -1};
+    int fromRelay[2]{-1, -1};
+    makePipe(toRelay);
+    makePipe(fromRelay);
+    mcp::RelayOptions options;
+    options.dir = place.dir;
+    options.app = place.app;
+    options.appTitle = "Test Timeline";
+    options.info = {"test-timeline", "1.0", {}};
+    options.local = &local;
+    options.input = toRelay[0];
+    options.output = fromRelay[1];
+    int status = -1;
+    std::thread relay([&] {
+        status = mcp::runRelay(options);
+        closeFd(fromRelay[1]);
+    });
+    std::vector<Json> replies;
+    std::thread reader([&] {
+        mcp::LineReader lr;
+        std::array<char, 4096> buf{};
+        while (true) {
+            const std::ptrdiff_t n = readFd(fromRelay[0], buf.data(), buf.size());
+            if (n <= 0) break;
+            for (const auto& line : lr.feed(std::string_view(buf.data(), static_cast<std::size_t>(n)))) {
+                replies.push_back(Json::parse(line));
+            }
+        }
+    });
+    const std::string over =
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\",\"params\":{\"pad\":\"" +
+        std::string(mcp::kMaxMessageBytes + 1024, 'B') + "\"}}\n";
+    const std::string ping = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}\n";
+    require(static_cast<bool>(transport::writeAllFile(toRelay[1], over)), "write oversized frame");
+    require(static_cast<bool>(transport::writeAllFile(toRelay[1], ping)), "write follow-up ping");
+    closeFd(toRelay[1]);
+    relay.join();
+    reader.join();
+    closeFd(fromRelay[0]);
+    closeFd(toRelay[0]);
+    require(status == 0, "relay exited cleanly after oversized frame");
+    require(replies.size() == 2, "expected -32600 error plus follow-up ping reply, got " + std::to_string(replies.size()));
+    require(replies[0]["id"].is_null() && replies[0]["error"]["code"] == mcp::rpc::kInvalidRequest,
+            "first reply must be -32600 invalid request: " + replies[0].dump());
+    require(replies[1]["id"] == 2 && replies[1]["result"] == Json::object(),
+            "second reply must be follow-up ping: " + replies[1].dump());
+}
+
+// SVC-LOCK-3: clean stdin EOF drains in-flight async replies within the grace window,
+// while idle stdin EOF exits immediately.
+void stdinEofDrainsInFlightAsyncReplies() {
+    class DelayedTools : public mcp::ToolProvider {
+    public:
+        DelayedTools() = default;
+        ~DelayedTools() override {
+            for (auto& t : workers) {
+                if (t.joinable()) t.join();
+            }
+        }
+        DelayedTools(const DelayedTools&) = delete;
+        DelayedTools& operator=(const DelayedTools&) = delete;
+        void listTools(ToolsDone done) override { done(Json::array()); }
+        void callTool(const std::string&, Json arguments, CallDone done) override {
+            workers.emplace_back([args = std::move(arguments), done = std::move(done)]() mutable {
+                std::this_thread::sleep_for(80ms);
+                done(mcp::jsonResult(std::move(args)));
+            });
+        }
+        std::vector<std::thread> workers;
+    };
+
+    const Place place;
+    DelayedTools local;
+    int toRelay[2]{-1, -1};
+    int fromRelay[2]{-1, -1};
+    makePipe(toRelay);
+    makePipe(fromRelay);
+    mcp::RelayOptions options;
+    options.dir = place.dir;
+    options.app = place.app;
+    options.appTitle = "Test Timeline";
+    options.info = {"test-timeline", "1.0", {}};
+    options.local = &local;
+    options.input = toRelay[0];
+    options.output = fromRelay[1];
+
+    int status = -1;
+    std::thread relay([&] {
+        status = mcp::runRelay(options);
+        closeFd(fromRelay[1]);
+    });
+    std::vector<Json> replies;
+    std::thread reader([&] {
+        mcp::LineReader lr;
+        std::array<char, 4096> buf{};
+        while (true) {
+            const std::ptrdiff_t n = readFd(fromRelay[0], buf.data(), buf.size());
+            if (n <= 0) break;
+            for (const auto& line : lr.feed(std::string_view(buf.data(), static_cast<std::size_t>(n)))) {
+                replies.push_back(Json::parse(line));
+            }
+        }
+    });
+
+    for (int i = 1; i <= 5; ++i) {
+        const std::string req =
+            Json{{"jsonrpc", "2.0"}, {"id", i}, {"method", "tools/call"}, {"params", {{"name", "slow"}, {"arguments", {{"n", i}}}}}}.dump() +
+            "\n";
+        require(static_cast<bool>(transport::writeAllFile(toRelay[1], req)), "write async call");
+    }
+    closeFd(toRelay[1]);
+    relay.join();
+    reader.join();
+    closeFd(fromRelay[0]);
+    closeFd(toRelay[0]);
+    require(status == 0, "relay exited with status 0 after draining in-flight replies");
+    require(replies.size() == 5, "expected all 5 in-flight async replies flushed, got " + std::to_string(replies.size()));
+}
+
+#if !defined(_WIN32)
+// SVC-LOCK-1: stalled stdout applies backpressure to stdin via bounded Inbox
+// and exits cleanly on stdin EOF instead of hanging forever.
+void stalledStdoutBackpressuresAndExitsOnStdinEof() {
+    const Place place;
+    mcp::CachedTools local(place.dir, place.app, testSurface());
+    int toRelay[2]{-1, -1};
+    int fromRelay[2]{-1, -1};
+    makePipe(toRelay);
+    makePipe(fromRelay);
+    mcp::RelayOptions options;
+    options.dir = place.dir;
+    options.app = place.app;
+    options.appTitle = "Test Timeline";
+    options.info = {"test-timeline", "1.0", {}};
+    options.local = &local;
+    options.input = toRelay[0];
+    options.output = fromRelay[1];
+
+    std::promise<int> statusPromise;
+    auto statusFuture = statusPromise.get_future();
+    std::thread relay([&] {
+        const int rc = mcp::runRelay(options);
+        closeFd(fromRelay[1]);
+        statusPromise.set_value(rc);
+    });
+
+    const int flags = ::fcntl(toRelay[1], F_GETFL, 0);
+    require(flags >= 0 && ::fcntl(toRelay[1], F_SETFL, static_cast<int>(static_cast<unsigned>(flags) | static_cast<unsigned>(O_NONBLOCK))) == 0,
+            "set stdin pipe non-blocking");
+
+    const std::string bigPing =
+        Json{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "ping"}, {"params", {{"pad", std::string(8000, 'x')}}}}.dump() + "\n";
+    bool writeBlocked = false;
+    for (int i = 0; i < 6000; ++i) {
+        pollfd pfd{toRelay[1], POLLOUT, 0};
+        const int ready = ::poll(&pfd, 1, 500);
+        if (ready == 0) {
+            writeBlocked = true;
+            break;
+        }
+        require(ready > 0, "poll on stdin pipe failed");
+        const ssize_t n = ::write(toRelay[1], bigPing.data(), bigPing.size());
+        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            writeBlocked = true;
+            break;
+        }
+        require(n > 0, "write to stdin pipe unexpectedly failed");
+    }
+    require(writeBlocked, "stalled stdout must propagate backpressure to stdin");
+
+    // Close stdin while stdout is still full and never read: relay must exit cleanly without hanging.
+    closeFd(toRelay[1]);
+    const auto waitStatus = statusFuture.wait_for(3s);
+    if (waitStatus != std::future_status::ready) {
+        closeFd(fromRelay[0]);
+        relay.join();
+        closeFd(toRelay[0]);
+        throw std::runtime_error("relay hung after stdin EOF while stdout was stalled");
+    }
+    const int rc = statusFuture.get();
+    relay.join();
+    closeFd(fromRelay[0]);
+    closeFd(toRelay[0]);
+    require(rc == 1, "stalled stdout must exit with error status 1, got " + std::to_string(rc));
+}
+
+// SVC-LOCK-3: signaling stopFd exits runRelay cleanly even while stdin remains open.
+void stopFdExitsRelayCleanly() {
+    const Place place;
+    mcp::CachedTools local(place.dir, place.app, testSurface());
+    int toRelay[2]{-1, -1};
+    int fromRelay[2]{-1, -1};
+    int stopPipe[2]{-1, -1};
+    makePipe(toRelay);
+    makePipe(fromRelay);
+    makePipe(stopPipe);
+    mcp::RelayOptions options;
+    options.dir = place.dir;
+    options.app = place.app;
+    options.appTitle = "Test Timeline";
+    options.info = {"test-timeline", "1.0", {}};
+    options.local = &local;
+    options.input = toRelay[0];
+    options.output = fromRelay[1];
+    options.stopFd = stopPipe[0];
+
+    std::promise<int> statusPromise;
+    auto statusFuture = statusPromise.get_future();
+    std::thread relay([&] {
+        const int rc = mcp::runRelay(options);
+        closeFd(fromRelay[1]);
+        statusPromise.set_value(rc);
+    });
+
+    const std::string ping = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n";
+    require(static_cast<bool>(transport::writeAllFile(toRelay[1], ping)), "write ping");
+    std::array<char, 256> buf{};
+    const std::ptrdiff_t gotBytes = readFd(fromRelay[0], buf.data(), buf.size());
+    require(gotBytes > 0, "ping reply received");
+
+    // Trigger stopFd while stdin pipe is still open.
+    const char sig = 1;
+    require(::write(stopPipe[1], &sig, 1) == 1, "signal stopFd");
+    const auto waitStatus = statusFuture.wait_for(2s);
+    require(waitStatus == std::future_status::ready, "runRelay did not exit after stopFd fired");
+    const int rc = statusFuture.get();
+    relay.join();
+    closeFd(toRelay[1]);
+    closeFd(toRelay[0]);
+    closeFd(fromRelay[0]);
+    closeFd(stopPipe[0]);
+    closeFd(stopPipe[1]);
+    require(rc == 0, "stopFd exit must return status 0");
+}
+
+// SVC-LOCK-4: LocalServer compacts its outbound prefix during sustained partial writes
+// and caps queued bytes; AppLinks caps Link::out at kMaxQueuedBytes and drops stalled apps.
+void appLinkQueueCapAndLocalServerCompaction() {
+    const Place place;
+
+    // Part A: LocalServer sustained partial writes (multiple 64 KiB compaction cycles).
+    {
+        const mcp::Endpoint ep = mcp::endpointIn(place.dir, place.app + "-compact");
+        std::atomic<std::uint64_t> connId{0};
+        std::atomic<bool> closed{false};
+        mcp::LocalServer::Callbacks cbs;
+        cbs.opened = [&](std::uint64_t id) { connId.store(id, std::memory_order_release); };
+        cbs.closed = [&](std::uint64_t) { closed.store(true, std::memory_order_release); };
+        auto serverRes = mcp::LocalServer::start(ep, std::move(cbs));
+        require(static_cast<bool>(serverRes), "LocalServer started");
+        auto server = std::move(serverRes).value();
+
+        auto conn = mcp::startConnectEndpoint(ep);
+        require(static_cast<bool>(conn), "startConnectEndpoint succeeded");
+        transport::Fd clientFd = std::move(conn.value().fd);
+        if (conn.value().connecting) {
+            pollfd pfd{clientFd.get(), POLLOUT, 0};
+            require(::poll(&pfd, 1, 2000) > 0, "connect poll");
+            require(static_cast<bool>(mcp::finishConnectEndpoint(clientFd.get())), "finishConnectEndpoint");
+        }
+        const auto waitOpen = std::chrono::steady_clock::now() + 2s;
+        while (connId.load(std::memory_order_acquire) == 0 && std::chrono::steady_clock::now() < waitOpen) {
+            std::this_thread::sleep_for(5ms);
+        }
+        const std::uint64_t id = connId.load(std::memory_order_acquire);
+        require(id != 0, "LocalServer accepted connection");
+
+        // Send 32 messages of 12 KiB (~384 KiB > 5x 64 KiB compaction threshold) while reading in 4 KiB chunks.
+        constexpr int kMessages = 32;
+        for (int i = 0; i < kMessages; ++i) {
+            const std::string tag = "M" + std::to_string(i) + ":";
+            server->send(id, tag + std::string(std::size_t{12} * 1024, static_cast<char>('a' + (i % 26))));
+        }
+        mcp::LineReader reader;
+        std::vector<std::string> received;
+        std::array<std::byte, 4096> chunk{};
+        const auto readDeadline = std::chrono::steady_clock::now() + 5s;
+        while (received.size() < kMessages && std::chrono::steady_clock::now() < readDeadline) {
+            pollfd pfd{clientFd.get(), POLLIN, 0};
+            if (::poll(&pfd, 1, 200) <= 0) continue;
+            const std::ptrdiff_t n = transport::recvSome(clientFd.get(), chunk);
+            if (n <= 0) continue;
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): bytes as text
+            const std::string_view sv(reinterpret_cast<const char*>(chunk.data()), static_cast<std::size_t>(n));
+            for (auto& line : reader.feed(sv)) received.push_back(std::move(line));
+        }
+        require(received.size() == kMessages, "all compacted LocalServer messages arrived intact");
+        for (int i = 0; i < kMessages; ++i) {
+            const std::string expectedPrefix = "M" + std::to_string(i) + ":";
+            require(received[static_cast<std::size_t>(i)].starts_with(expectedPrefix),
+                    "message order/content preserved across compaction at index " + std::to_string(i));
+        }
+    }
+
+    // Part B: AppLinks enforces LocalServer::kMaxQueuedBytes on Link::out when an app stops reading.
+    {
+        const std::string inst = place.app + "-stalled";
+        const mcp::Endpoint ep = mcp::endpointIn(place.dir, inst);
+        (void)::unlink(ep.socket.c_str());
+        transport::Fd listener(::socket(AF_UNIX, SOCK_STREAM, 0));
+        require(listener.valid(), "create raw listener socket");
+        sockaddr_un addr{};
+        addr.sun_family = AF_UNIX;
+        require(ep.socket.native().size() < sizeof(addr.sun_path), "socket path fits");
+        std::memcpy(addr.sun_path, ep.socket.native().data(), ep.socket.native().size());
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): POSIX sockaddr bind
+        require(::bind(listener.get(), reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) == 0, "bind raw listener");
+        require(::listen(listener.get(), 4) == 0, "listen raw listener");
+
+        mcp::AppPresence presence(place.dir, inst, ep);
+        require(static_cast<bool>(presence.update({{"project_name", "Stalled"}, {"focused", true}})), "write presence");
+
+        struct CleanupSock {
+            explicit CleanupSock(std::filesystem::path path) : p(std::move(path)) {}
+            ~CleanupSock() {
+                try {
+                    std::error_code ec;
+                    std::filesystem::remove(p, ec);
+                } catch (...) {  // NOLINT(bugprone-empty-catch): test cleanup must not throw
+                }
+            }
+            CleanupSock(const CleanupSock&) = delete;
+            CleanupSock& operator=(const CleanupSock&) = delete;
+            std::filesystem::path p;
+        };
+        const CleanupSock cleanupSock(ep.socket);
+
+        transport::Fd accepted;
+        std::thread acceptor([&] {
+            pollfd pfd{listener.get(), POLLIN, 0};
+            if (::poll(&pfd, 1, 5000) > 0) {
+                accepted = transport::Fd(::accept(listener.get(), nullptr, nullptr));
+            }
+            // Deliberately never read from `accepted` so kernel + Link::out buffers fill up.
+        });
+
+        OwnerLoop loop;
+        mcp::CachedTools local(place.dir, place.app, testSurface());
+        {
+            Client client(loop, place, local);
+            // Send 5 calls of 15 MiB (~75 MiB > 64 MiB kMaxQueuedBytes, staying under kMaxPending = 64).
+            const std::string bigArg(std::size_t{15} * 1024 * 1024, 'Q');
+            for (int i = 1; i <= 5; ++i) {
+                client.send(i, "tools/call", {{"name", "execute_code"}, {"arguments", {{"code", bigArg}}}});
+            }
+            const Json settled = client.await(1);
+            require(settled["result"]["isError"] == true && text(settled).find("closed") != std::string::npos,
+                    "stalled app link past kMaxQueuedBytes must be dropped and settle waiters: " + settled.dump());
+        }
+        acceptor.join();
+    }
+}
+#endif
+
+#if defined(NODETOOL_MCP_HAS_SIDECAR) && !defined(_WIN32)
+// SVC-LOCK-2 & SVC-LOCK-3: dropEndpoint() releases Shared::mutex before stopping
+// an unresponsive sidecar so concurrent requests do not stall 4s, and SIGTERM on
+// nodetool-mcp-relay runs ~SidecarTools leaving 0 orphaned unresponsive sidecars.
+void sidecarDropEndpointLockFreeAndSigtermNoOrphans() {
+    const std::filesystem::path node = findNodeExecutable();
+    if (node.empty()) return;
+
+    OwnerLoop loop;
+    const Place place;
+    const std::filesystem::path sandbox = place.dir / (place.app + "-svc-lock");
+    struct Cleanup {
+        explicit Cleanup(std::filesystem::path d) : dir(std::move(d)) {}
+        ~Cleanup() {
+            std::error_code ec;
+            std::filesystem::remove_all(dir, ec);
+        }
+        Cleanup(const Cleanup&) = delete;
+        Cleanup& operator=(const Cleanup&) = delete;
+        std::filesystem::path dir;
+    } cleanup(sandbox);
+    const std::filesystem::path dataDir = sandbox / "data";
+    std::filesystem::create_directories(dataDir);
+    const std::filesystem::path pidsFile = dataDir / "spawned.pids";
+    const std::filesystem::path script = sandbox / "stub-hang-sidecar.mjs";
+    {
+        std::ofstream out(script);
+        out << R"JS(
+import { createServer } from "node:http";
+import { appendFileSync } from "node:fs";
+import { join } from "node:path";
+
+const token = process.env.NODETOOL_SIDECAR_TOKEN || "";
+const port = Number(process.env.PORT || "0");
+const idx = process.argv.indexOf("--data-dir");
+const dataDir = idx >= 0 ? process.argv[idx + 1] : "";
+const dropOnSecond = process.env.TEST_DROP_ON_SECOND === "1";
+
+// Deliberately ignore SIGTERM and stdin EOF so only relay's SIGKILL cleanup stops us.
+process.on("SIGTERM", () => {});
+process.stdin.resume();
+
+appendFileSync(join(dataDir, "spawned.pids"), String(process.pid) + "\n");
+
+let count = 0;
+const server = createServer(async (req, res) => {
+  if (req.method === "GET" && req.url === "/health") {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ ok: true }));
+    return;
+  }
+  if (req.headers.authorization !== `Bearer ${token}`) {
+    res.writeHead(401);
+    res.end();
+    return;
+  }
+  if (req.method === "POST" && req.url === "/mcp") {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    count++;
+    if (dropOnSecond && count === 2) {
+      req.socket.destroy();
+      return;
+    }
+    const msg = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({
+      jsonrpc: "2.0",
+      id: msg.id,
+      result: { content: [{ type: "text", text: JSON.stringify({ pid: process.pid, count }) }], isError: false },
+    }));
+    return;
+  }
+  res.writeHead(404);
+  res.end();
+});
+server.listen(port, "127.0.0.1");
+)JS";
+    }
+    const std::filesystem::path fakeDaemon = sandbox / "nodetool-daemon";
+    {
+        std::ofstream out(fakeDaemon);
+        out << "#!/bin/sh\nexit 0\n";
+    }
+    require(::chmod(fakeDaemon.c_str(), 0700) == 0, "chmod fake daemon");
+
+    auto readPids = [&]() {
+        std::vector<pid_t> pids;
+        std::ifstream in(pidsFile);
+        pid_t p = 0;
+        while (in >> p) {
+            if (p > 0) pids.push_back(p);
+        }
+        return pids;
+    };
+    auto reapOrKillLeftovers = [&]() {
+        for (const pid_t p : readPids()) {
+            if (::kill(p, 0) == 0) (void)::kill(p, SIGKILL);
+        }
+    };
+
+    // Part A (SVC-LOCK-2): dropEndpoint does not hold Shared::mutex across 4s stopProcess().
+    ::setenv("TEST_DROP_ON_SECOND", "1", 1);
+    try {
+        mcp::SidecarConfig config;
+        config.dataDir = dataDir;
+        config.sidecarScript = script;
+        config.nodeBinary = node;
+        config.daemonBinary = fakeDaemon;
+        mcp::SidecarTools local(mcp::CachedTools(place.dir, place.app, testSurface()), std::move(config));
+        Client client(loop, place, local);
+        const Json r1 = client.call(1, "tools/call", {{"name", "find_model"}, {"arguments", Json::object()}});
+        require(r1["result"].value("isError", true) == false, "initial call succeeded");
+
+        const auto t0 = std::chrono::steady_clock::now();
+        client.send(2, "tools/call", {{"name", "find_model"}, {"arguments", Json::object()}});
+        std::this_thread::sleep_for(60ms);
+        client.send(3, "tools/call", {{"name", "find_model"}, {"arguments", Json::object()}});
+        const Json r2 = client.await(2);
+        const Json r3 = client.await(3);
+        const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        require(r2["result"].value("isError", true) == false && r3["result"].value("isError", true) == false,
+                "both concurrent calls recovered after TCP drop");
+        require(elapsedMs < 2500, "concurrent recovery must not stall behind 4s stopProcess(), took " + std::to_string(elapsedMs) + "ms");
+    } catch (...) {
+        ::unsetenv("TEST_DROP_ON_SECOND");
+        reapOrKillLeftovers();
+        throw;
+    }
+    ::unsetenv("TEST_DROP_ON_SECOND");
+
+    const auto waitDead = std::chrono::steady_clock::now() + 2s;
+    while (std::chrono::steady_clock::now() < waitDead) {
+        bool anyAlive = false;
+        for (const pid_t p : readPids()) {
+            if (::kill(p, 0) == 0) anyAlive = true;
+        }
+        if (!anyAlive) break;
+        std::this_thread::sleep_for(25ms);
+    }
+    for (const pid_t p : readPids()) {
+        if (::kill(p, 0) == 0) {
+            reapOrKillLeftovers();
+            throw std::runtime_error("retired sidecar pid " + std::to_string(p) + " survived SidecarTools destruction");
+        }
+    }
+
+    // Part B (SVC-LOCK-3): real SIGTERM on nodetool-mcp-relay leaves 0 orphaned unresponsive sidecars.
+    const std::filesystem::path relayBin = transport::selfExecutable().parent_path() / "nodetool-mcp-relay";
+    if (!std::filesystem::exists(relayBin)) return;
+    std::error_code ec;
+    std::filesystem::remove(pidsFile, ec);
+
+    int inPipe[2]{-1, -1};
+    int outPipe[2]{-1, -1};
+    makePipe(inPipe);
+    makePipe(outPipe);
+    const pid_t relayPid = ::fork();
+    require(relayPid >= 0, "fork nodetool-mcp-relay");
+    if (relayPid == 0) {
+        (void)::dup2(inPipe[0], STDIN_FILENO);
+        (void)::dup2(outPipe[1], STDOUT_FILENO);
+        closeFd(inPipe[0]);
+        closeFd(inPipe[1]);
+        closeFd(outPipe[0]);
+        closeFd(outPipe[1]);
+        ::setenv("NT_SIDECAR_SCRIPT", script.c_str(), 1);
+        ::setenv("NODETOOL_NODE", node.c_str(), 1);
+        ::setenv("NODETOOL_DAEMON_PATH", fakeDaemon.c_str(), 1);
+        ::setenv("NODETOOL_DAEMON", "0", 1);
+        const std::string appName = place.app + "-sigterm";
+        ::execl(relayBin.c_str(), relayBin.c_str(), "--app", appName.c_str(), "--data-dir", dataDir.c_str(), static_cast<char*>(nullptr));
+        ::_exit(127);
+    }
+    closeFd(inPipe[0]);
+    closeFd(outPipe[1]);
+
+    try {
+        const std::string callReq =
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"find_model\",\"arguments\":{}}}\n";
+        require(static_cast<bool>(transport::writeAllFile(inPipe[1], callReq)), "send call to relay binary");
+        mcp::LineReader lr;
+        std::string replyLine;
+        std::array<char, 4096> buf{};
+        const auto replyDeadline = std::chrono::steady_clock::now() + 10s;
+        while (replyLine.empty() && std::chrono::steady_clock::now() < replyDeadline) {
+            pollfd pfd{outPipe[0], POLLIN, 0};
+            if (::poll(&pfd, 1, 200) <= 0) continue;
+            const std::ptrdiff_t n = readFd(outPipe[0], buf.data(), buf.size());
+            require(n > 0, "relay closed stdout early");
+            auto lines = lr.feed(std::string_view(buf.data(), static_cast<std::size_t>(n)));
+            if (!lines.empty()) replyLine = std::move(lines.front());
+        }
+        require(!replyLine.empty(), "relay binary did not answer sidecar call");
+        const Json reply = Json::parse(replyLine);
+        require(reply["result"].value("isError", true) == false, "relay binary call failed: " + reply.dump());
+
+        const auto spawned = readPids();
+        require(!spawned.empty() && ::kill(spawned.back(), 0) == 0, "unresponsive sidecar is alive before SIGTERM");
+
+        require(::kill(relayPid, SIGTERM) == 0, "send SIGTERM to relay binary");
+        int wstatus = 0;
+        const auto waitRelay = std::chrono::steady_clock::now() + 10s;
+        pid_t waited = 0;
+        while (std::chrono::steady_clock::now() < waitRelay) {
+            waited = ::waitpid(relayPid, &wstatus, WNOHANG);
+            if (waited == relayPid) break;
+            std::this_thread::sleep_for(25ms);
+        }
+        if (waited != relayPid) {
+            (void)::kill(relayPid, SIGKILL);
+            (void)::waitpid(relayPid, &wstatus, 0);
+            throw std::runtime_error("nodetool-mcp-relay did not exit on SIGTERM");
+        }
+        require(WIFEXITED(wstatus) && WEXITSTATUS(wstatus) == 0, "nodetool-mcp-relay must exit cleanly on SIGTERM");
+        std::this_thread::sleep_for(150ms);
+        for (const pid_t p : readPids()) {
+            require(::kill(p, 0) != 0, "orphaned unresponsive sidecar pid " + std::to_string(p) + " survived relay SIGTERM");
+        }
+    } catch (...) {
+        (void)::kill(relayPid, SIGKILL);
+        int st = 0;
+        (void)::waitpid(relayPid, &st, 0);
+        reapOrKillLeftovers();
+        closeFd(inPipe[1]);
+        closeFd(outPipe[0]);
+        throw;
+    }
+    closeFd(inPipe[1]);
+    closeFd(outPipe[0]);
+}
+#endif
+
 }  // namespace
 
 int main() try {
@@ -641,8 +1244,16 @@ int main() try {
         {"relayPicksTheApp", relayPicksTheApp},
         {"relayListsTheAppsToolsAndPassesListChanged", relayListsTheAppsToolsAndPassesListChanged},
         {"appThatClosesEndsTheCall", appThatClosesEndsTheCall},
+        {"oversizedFrameReturnsInvalidRequest", oversizedFrameReturnsInvalidRequest},
+        {"stdinEofDrainsInFlightAsyncReplies", stdinEofDrainsInFlightAsyncReplies},
+#if !defined(_WIN32)
+        {"stalledStdoutBackpressuresAndExitsOnStdinEof", stalledStdoutBackpressuresAndExitsOnStdinEof},
+        {"stopFdExitsRelayCleanly", stopFdExitsRelayCleanly},
+        {"appLinkQueueCapAndLocalServerCompaction", appLinkQueueCapAndLocalServerCompaction},
+#endif
 #if defined(NODETOOL_MCP_HAS_SIDECAR) && !defined(_WIN32)
         {"sidecarServesProviderToolsWithoutApp", sidecarServesProviderToolsWithoutApp},
+        {"sidecarDropEndpointLockFreeAndSigtermNoOrphans", sidecarDropEndpointLockFreeAndSigtermNoOrphans},
 #endif
     };
     int failed = 0;

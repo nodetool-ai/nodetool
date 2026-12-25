@@ -4,6 +4,7 @@
 //                                      passthrough afterreply settled
 #include "nodetool/graph_runner.h"
 #include "nodetool/module_runtime.h"
+#include "../src/kernel/json_fast.h"
 
 #include <sqlite3.h>
 
@@ -34,7 +35,9 @@ int failures = 0;
 const char* kManifest = R"({"name":"probe","version":1,"hostApi":1,"concurrency":"serial","needs":{"db":"read"},
   "procedures":{"count":{"shape":"call","effect":"read"},"spin":{"shape":"call","effect":"read"},
   "write":{"shape":"call","effect":"read"},"hang":{"shape":"call","effect":"read"},
-  "raw":{"shape":"call","effect":"read"},"later":{"shape":"call","effect":"read"},
+  "raw":{"shape":"call","effect":"read"},"spoofedOk":{"shape":"call","effect":"read"},
+  "multilineOk":{"shape":"call","effect":"read"},"badRawOk":{"shape":"call","effect":"read"},
+  "later":{"shape":"call","effect":"read"},
   "laterDone":{"shape":"call","effect":"read"},"reports":{"shape":"call","effect":"read"},
   "stuck":{"shape":"call","effect":"read"}}})";
 
@@ -43,7 +46,9 @@ const char* kModule = R"JS(
 const manifest = {name:"probe",version:1,hostApi:1,concurrency:"serial",needs:{db:"read"},
   procedures:{count:{shape:"call",effect:"read"},spin:{shape:"call",effect:"read"},
   write:{shape:"call",effect:"read"},hang:{shape:"call",effect:"read"},
-  raw:{shape:"call",effect:"read"},later:{shape:"call",effect:"read"},
+  raw:{shape:"call",effect:"read"},spoofedOk:{shape:"call",effect:"read"},
+  multilineOk:{shape:"call",effect:"read"},badRawOk:{shape:"call",effect:"read"},
+  later:{shape:"call",effect:"read"},
   laterDone:{shape:"call",effect:"read"},reports:{shape:"call",effect:"read"},
   stuck:{shape:"call",effect:"read"}}};
 let laterDone = false;
@@ -69,6 +74,9 @@ globalThis.__module = {
   start(id, name, caller, payload) {
     // A value text that a parse and dump would change.
     if (name === "raw") return globalThis.__host.end(id, '{"ok":true,"value":{"a" : 1.0,"s":"\\u00e9"}}');
+    if (name === "spoofedOk") return globalThis.__host.end(id, '{"ok":true,"value":1,"ok":false}');
+    if (name === "multilineOk") return globalThis.__host.end(id, '{"ok":true,"value":{"a":1,\n"b":2}}');
+    if (name === "badRawOk") return globalThis.__host.end(id, '{"ok":true,"value":invalid}');
     if (name === "later") {
       laterDone = false;
       globalThis.__host.end(id, JSON.stringify({ok: true, value: 1}), true);
@@ -445,7 +453,9 @@ globalThis.__nodetool = {
   fs::remove_all(dir);
 }
 
-// The value text of an ok end reaches the embedder as the guest wrote it.
+// The value text of an ok end reaches the embedder as the guest wrote it,
+// while malicious/multiline/invalid raw envelopes and malformed module-serve
+// request JSON lines are validated strictly (ASTRA-GR-15..16, SOL-GR-10,19).
 void passthrough(const std::vector<uint8_t>& bytecode, const fs::path& db) {
   auto runtime = load(bytecode, db);
   if (!runtime) return ++failures, void();
@@ -453,6 +463,74 @@ void passthrough(const std::vector<uint8_t>& bytecode, const fs::path& db) {
   CHECK(end.ok);
   std::fprintf(stderr, "passthrough: %s\n", end.json.c_str());
   CHECK(end.json == R"({"a" : 1.0,"s":"\u00e9"})");
+
+  // SOL-GR-10 / ASTRA-GR-16: duplicate-member ok spoof, multiline NDJSON break,
+  // and malformed raw value must never bypass validation.
+  const auto spoofed = call(*runtime, "spoofedOk");
+  CHECK(!spoofed.ok);
+  const std::string spoofedReply = gr::json_fast::formatModuleReply(spoofed, 1.0, 1.0, 1024);
+  CHECK(spoofedReply.find('\n') == std::string::npos);
+  const auto parsedSpoofed = nlohmann::json::parse(spoofedReply, nullptr, false);
+  CHECK(parsedSpoofed.is_object() && parsedSpoofed.value("ok", true) == false);
+
+  const auto multiline = call(*runtime, "multilineOk");
+  CHECK(multiline.ok);
+  CHECK(multiline.json.find('\n') == std::string::npos);
+  const std::string multiReply = gr::json_fast::formatModuleReply(multiline, 1.0, 1.0, 1024);
+  CHECK(multiReply.find('\n') == std::string::npos && multiReply.find('\r') == std::string::npos);
+  const auto parsedMulti = nlohmann::json::parse(multiReply, nullptr, false);
+  CHECK(parsedMulti.is_object() && parsedMulti["ok"] == true && parsedMulti["value"]["b"] == 2);
+
+  const auto badRaw = call(*runtime, "badRawOk");
+  CHECK(!badRaw.ok && badRaw.code == "Internal");
+  const std::string badReply = gr::json_fast::formatModuleReply(badRaw, 1.0, 1.0, 1024);
+  CHECK(nlohmann::json::accept(badReply));
+
+  // Direct formatModuleReply defense against uncompacted or malformed ModuleEnd.
+  gr::ModuleEnd manualMultiline{true, "{\n  \"x\": 1\n}", {}, {}};
+  const std::string compacted = gr::json_fast::formatModuleReply(manualMultiline, 0.5, std::nullopt, std::nullopt);
+  CHECK(compacted.find('\n') == std::string::npos && nlohmann::json::accept(compacted));
+  gr::ModuleEnd manualBroken{true, "1,\"ok\":false", {}, {}};
+  const std::string brokenReply = gr::json_fast::formatModuleReply(manualBroken, 0.5, std::nullopt, std::nullopt);
+  const auto parsedBroken = nlohmann::json::parse(brokenReply, nullptr, false);
+  CHECK(parsedBroken.is_object() && parsedBroken["ok"] == false && parsedBroken["code"] == "Internal");
+
+  // ASTRA-GR-15 / SOL-GR-19: strict RFC 8259 differential checks on parseModuleServeRequestFast.
+  const std::vector<std::string> invalidLines = {
+      R"({"procedure":"read","input":{},"extra":invalid})",
+      R"({"procedure":"read","input":1,"extra":bogus})",
+      R"({"procedure":"read","input":"bad\xescape"})",
+      R"({"procedure":"read","input":"\u123"})",
+      R"({"procedure":"read","input":"\uD800"})",
+      R"({"procedure":"read","input":"\uDC00"})",
+      std::string("{\"procedure\":\"read\",\"input\":\"raw\x01ctrl\"}"),
+      std::string("{\"procedure\":\"read\",\"input\":\"bad\xFFutf8\"}"),
+      R"({"procedure":"read","input":[1,,2]})",
+      R"({"procedure":"read","input":{"a":1,}})",
+      R"({"procedure":"read","input":01})",
+      R"({"procedure":"read","input":--1})",
+      R"({"procedure":"read","input":1.})",
+      R"({"procedure":"read","input":{}} trailing)",
+      R"({"procedure":123,"input":{}})",
+      R"({"procedure":"read","user":42,"input":{}})",
+      R"({"procedure":"read"})",
+  };
+  for (const auto& bad : invalidLines) {
+    std::string proc, usr, in;
+    CHECK(!gr::json_fast::parseModuleServeRequestFast(bad, proc, usr, in));
+  }
+  const std::vector<std::string> validLines = {
+      R"({"procedure":"read","input":{"a":[1,-2.5e+3,true,false,null,"caf\u00e9 \uD83D\uDE00"]}})",
+      R"({"user":"u9","extra":[{},[]],"procedure":"write","input":0})",
+  };
+  for (const auto& good : validLines) {
+    std::string proc, usr, in;
+    CHECK(gr::json_fast::parseModuleServeRequestFast(good, proc, usr, in));
+    const auto dom = nlohmann::json::parse(good);
+    CHECK(proc == dom.at("procedure").get<std::string>());
+    CHECK(usr == dom.value("user", std::string("u1")));
+    CHECK(nlohmann::json::parse(in) == dom.at("input"));
+  }
 }
 
 // An end with work after the reply reaches the embedder at once. pump()

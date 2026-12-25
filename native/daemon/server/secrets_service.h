@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -83,6 +85,7 @@ private:
 
     void withKey(Waiting waiting);
     void onKeyLoaded(Result<void> loaded);
+    void onUserKeyReady(const std::string& userId, std::optional<wire::WireError> error);
     void start(Waiting waiting);
     void startRead(std::uint64_t connection, std::uint64_t requestId, SecretOp op);
     void enqueueWrite(Waiting waiting);
@@ -94,6 +97,8 @@ private:
     Key m_key = Key::NotStarted;
     wire::WireError m_keyError;
     std::vector<Waiting> m_waiting;
+    std::vector<Waiting> m_waitingDerivation;
+    std::set<std::string> m_derivingUsers;
     std::size_t m_reads = 0;
 };
 

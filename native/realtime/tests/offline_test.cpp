@@ -1,5 +1,6 @@
 #include "nodetool/realtime/offline.h"
 #include <array>
+#include <atomic>
 #include <bit>
 #include <chrono>
 #include <cmath>
@@ -8,6 +9,12 @@
 #include <iterator>
 #include <limits>
 #include <stdexcept>
+#include <thread>
+#ifndef _WIN32
+#include <csignal>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 namespace {
 using namespace nt::realtime;
@@ -83,11 +90,188 @@ void damperCadence(const std::filesystem::path& directory) {
         }
     }
 }
+
+void bufferedWavFidelityAndTapExclusion(const std::filesystem::path& directory) {
+    // Mono export > 64 KiB buffer (20,740 samples = 82,960 bytes) with partial final quantum trim.
+    auto mono = base();
+    mono["session"]["sampleRate"] = 48000;
+    mono["session"]["channels"] = "mono";
+    mono["params"] = {
+        {{"slot", 0}, {"node", "tone"}, {"field", "frequency"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 12000}},
+        {{"slot", 1}, {"node", "tone"}, {"field", "amplitude"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 0.5}}
+    };
+    mono["audio"]["buffers"] = {{{"id", 0}, {"channels", "mono"}}};
+    mono["audio"]["nodes"] = {{{"node", "tone"}, {"kernel", "oscillator"}, {"stateVersion", 1},
+        {"in", Plan::array()}, {"out", {0}}, {"params", {0, 1}}}};
+    mono["audio"]["sinks"] = {{{"node", "out"}, {"buffer", 0}, {"kind", "device"}, {"subgraphHash", "abcd0001"}}};
+    OfflineOptions monoOpts{"0.4321", "60", directory / "mono-buffered"};
+    const auto monoRes = runOffline(mono.dump(), monoOpts);
+    require(!monoRes.error && monoRes.samples == 20740, "Buffered mono WAV export failed");
+    const auto monoBytes = read(monoOpts.output / "audio.wav");
+    require(monoBytes.size() == 58 + 20740 * 4 && word(monoBytes, 4) == monoBytes.size() - 8,
+            "Buffered mono WAV header size mismatch");
+    constexpr std::array<double, 4> quarterSine{0.0, 1.0, 0.0, -1.0};
+    for (std::size_t s = 0; s < 20740; ++s) {
+        const auto actual = std::bit_cast<float>(word(monoBytes, 58 + s * 4));
+        const double expected = 0.5 * quarterSine[s % 4];
+        require(std::isfinite(actual) && std::abs(actual - expected) < 2e-6,
+                "Buffered mono WAV sample fidelity mismatch across 64 KiB flush boundary");
+    }
+
+    // Stereo export (> 120 KiB) with 1 device sink + 1 analysis tap sink:
+    // tap sink feeds AnalysisProcessor but must NOT export audio-1.wav.
+    auto withTap = base();
+    withTap["session"]["sampleRate"] = 48000;
+    withTap["params"] = {
+        {{"slot", 0}, {"node", "tone"}, {"field", "frequency"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 12000}},
+        {{"slot", 1}, {"node", "tone"}, {"field", "amplitude"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 0.25}}
+    };
+    withTap["audio"]["buffers"] = {{{"id", 0}, {"channels", "stereo"}}};
+    withTap["audio"]["nodes"] = {{{"node", "tone"}, {"kernel", "oscillator"}, {"stateVersion", 1},
+        {"in", Plan::array()}, {"out", {0}}, {"params", {0, 1}}}};
+    withTap["audio"]["sinks"] = {
+        {{"node", "out"}, {"buffer", 0}, {"kind", "device"}, {"subgraphHash", "abcd0001"}},
+        {{"node", "lvl-tap"}, {"buffer", 0}, {"kind", "tap"}, {"subgraphHash", "abcd0002"}}
+    };
+    withTap["analysis"] = {
+        {{"id", 0}, {"node", "lvl"}, {"tap", 1}, {"kind", "level"}, {"windowSize", 256}, {"hopSize", 128}, {"mode", "rms"}}
+    };
+    OfflineOptions tapOpts{"0.35", "60", directory / "stereo-with-tap"};
+    const auto tapRes = runOffline(withTap.dump(), tapOpts);
+    require(!tapRes.error && tapRes.samples == 16800, "Stereo buffered export with tap sink failed");
+    require(std::filesystem::exists(tapOpts.output / "audio.wav"), "Device sink WAV missing");
+    require(!std::filesystem::exists(tapOpts.output / "audio-1.wav"), "Tap sink unexpectedly exported as audio-1.wav");
+    const auto tapManifest = Plan::parse(read(tapOpts.output / "manifest.json"));
+    require(tapManifest["audioFiles"].size() == 1 && tapManifest["audioFiles"][0] == "audio.wav",
+            "Manifest audioFiles should include only device sinks");
+    require(tapManifest["analysisEntries"].get<std::uint64_t>() > 0, "Tap sink did not drive analysis");
+    const auto stereoBytes = read(tapOpts.output / "audio.wav");
+    require(stereoBytes.size() == 58 + 16800 * 8, "Buffered stereo WAV length mismatch");
+    for (std::size_t s = 0; s < 16800; ++s) {
+        const double expected = 0.25 * quarterSine[s % 4];
+        const auto left = std::bit_cast<float>(word(stereoBytes, 58 + s * 8));
+        const auto right = std::bit_cast<float>(word(stereoBytes, 58 + s * 8 + 4));
+        require(std::abs(left - expected) < 2e-6 && std::abs(right - expected) < 2e-6,
+                "Buffered stereo WAV sample fidelity mismatch across 64 KiB flush boundary");
+    }
+}
+
+void offlineCancellationLeavesNoPartialWavs(const std::filesystem::path& directory) {
+    auto heavy = base();
+    heavy["session"]["sampleRate"] = 48000;
+    heavy["params"] = {
+        {{"slot", 0}, {"node", "tone"}, {"field", "frequency"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 440}},
+        {{"slot", 1}, {"node", "tone"}, {"field", "amplitude"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 0.25}}
+    };
+    heavy["audio"]["buffers"] = {{{"id", 0}, {"channels", "stereo"}}};
+    heavy["audio"]["nodes"] = {{{"node", "tone"}, {"kernel", "oscillator"}, {"stateVersion", 1},
+        {"in", Plan::array()}, {"out", {0}}, {"params", {0, 1}}}};
+    heavy["audio"]["sinks"] = {
+        {{"node", "out0"}, {"buffer", 0}, {"kind", "device"}, {"subgraphHash", "abcd0001"}},
+        {{"node", "out1"}, {"buffer", 0}, {"kind", "device"}, {"subgraphHash", "abcd0002"}}
+    };
+    const auto planJson = heavy.dump();
+
+    // 1. Pre-cancelled atomic flag leaves no directory or files.
+    std::atomic<bool> preCancel{true};
+    OfflineOptions preOpts{"10", "60", directory / "pre-cancel", {}, {}, true, &preCancel};
+    const auto preRes = runOffline(planJson, preOpts);
+    require(preRes.error && preRes.error->reason == "cancelled", "Pre-cancelled export did not report cancelled");
+    require(!std::filesystem::exists(preOpts.output), "Pre-cancelled export created output directory");
+
+    // 2. Concurrent mid-export cancellation removes all .partial.wav and leaves 0 .wav files.
+    std::atomic<bool> midCancel{false};
+    const auto midOut = directory / "mid-cancel";
+    OfflineOptions midOpts{"300", "60", midOut, {}, {}, true, &midCancel};
+    std::thread canceller([&] {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (!std::filesystem::exists(midOut) && std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        midCancel.store(true, std::memory_order_release);
+    });
+    const auto start = std::chrono::steady_clock::now();
+    const auto midRes = runOffline(planJson, midOpts);
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    canceller.join();
+    require(midRes.error && midRes.error->reason == "cancelled", "Mid-export cancel did not report cancelled");
+    require(elapsed < std::chrono::seconds(5), "Mid-export cancel took too long to unwind");
+    require(!std::filesystem::exists(midOut / "audio.wav") &&
+            !std::filesystem::exists(midOut / "audio.partial.wav") &&
+            !std::filesystem::exists(midOut / "audio-1.wav") &&
+            !std::filesystem::exists(midOut / "audio-1.partial.wav") &&
+            !std::filesystem::exists(midOut / "manifest.json") &&
+            !std::filesystem::exists(midOut / "manifest.partial.json"),
+            "Mid-export cancel left partial WAV or manifest files behind");
+
+#if !defined(_WIN32) && defined(NT_REALTIME_BIN)
+    // 3. Real POSIX SIGTERM sent to nodetool-realtime mid-export leaves 0 partial WAVs.
+    const auto planFile = directory / "sigterm-plan.json";
+    {
+        std::ofstream pf(planFile, std::ios::binary | std::ios::trunc);
+        pf << planJson;
+    }
+    const auto sigOut = directory / "sigterm-out";
+    const std::string bin = NT_REALTIME_BIN;
+    const std::string planArg = planFile.string();
+    const std::string outArg = sigOut.string();
+    const pid_t pid = ::fork();
+    require(pid >= 0, "fork failed for SIGTERM test");
+    if (pid == 0) {
+        std::array<char*, 10> argv{
+            const_cast<char*>(bin.c_str()),
+            const_cast<char*>("live"),
+            const_cast<char*>(planArg.c_str()),
+            const_cast<char*>("--duration"),
+            const_cast<char*>("300"),
+            const_cast<char*>("--fps"),
+            const_cast<char*>("60"),
+            const_cast<char*>("--out"),
+            const_cast<char*>(outArg.c_str()),
+            nullptr
+        };
+        ::execv(bin.c_str(), argv.data());
+        ::_exit(127);
+    }
+    const auto waitDirDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!std::filesystem::exists(sigOut) && std::chrono::steady_clock::now() < waitDirDeadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(15));
+    const auto termStart = std::chrono::steady_clock::now();
+    require(::kill(pid, SIGTERM) == 0, "kill(SIGTERM) failed");
+    int status = 0;
+    bool reaped = false;
+    const auto waitExitDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (std::chrono::steady_clock::now() < waitExitDeadline) {
+        const pid_t r = ::waitpid(pid, &status, WNOHANG);
+        if (r == pid) { reaped = true; break; }
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    if (!reaped) {
+        (void)::kill(pid, SIGKILL);
+        (void)::waitpid(pid, &status, 0);
+        throw std::runtime_error("nodetool-realtime hung after SIGTERM");
+    }
+    const auto termElapsed = std::chrono::steady_clock::now() - termStart;
+    require(termElapsed < std::chrono::seconds(2), "SIGTERM shutdown took too long");
+    require(WIFEXITED(status) && WEXITSTATUS(status) == 128 + SIGTERM,
+            "Expected graceful 128+SIGTERM exit code");
+    if (std::filesystem::exists(sigOut)) {
+        for (const auto& entry : std::filesystem::directory_iterator(sigOut)) {
+            throw std::runtime_error("SIGTERM left artifact behind: " + entry.path().filename().string());
+        }
+    }
+#endif
+}
 }
 int main() {
     try {
         Directory temporary;
         damperCadence(temporary.path);
+        bufferedWavFidelityAndTapExclusion(temporary.path);
+        offlineCancellationLeavesNoPartialWavs(temporary.path);
         auto plan = base();
         OfflineOptions options{"0.01", "30000/1001", temporary.path / "silent"};
         auto result = runOffline(plan.dump(), options);

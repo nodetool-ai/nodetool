@@ -329,6 +329,7 @@ struct Statement {
   sqlite3_stmt* handle = nullptr;
   int db = 0;
   bool reader = false;
+  bool active = false;
 };
 
 // Everything one guest context opened. Owned by the capability's functions,
@@ -369,6 +370,12 @@ struct State {
   void close(int id) {
     auto it = dbs.find(id);
     if (it == dbs.end()) return;
+    for (const auto& [stmtId, s] : statements) {
+      (void)stmtId;
+      if (s.db == id && s.active) {
+        fail("SQLITE_BUSY", "Cannot close database while a statement is executing");
+      }
+    }
     for (auto s = statements.begin(); s != statements.end();) {
       if (s->second.db == id) {
         sqlite3_finalize(s->second.handle);
@@ -436,37 +443,68 @@ int toInt(js::Engine& e, const js::Value& v) {
   return static_cast<int>(d);
 }
 
-// Resets and clears bindings on a prepared statement if an error or JS
-// exception unwinds before resetNow() runs, preventing leaked SQLite read
-// locks and retained parameter buffers.
+// Marks a prepared statement active for the duration of a host call so
+// re-entrant JavaScript (for example during parameter coercion or BigInt
+// conversion) cannot recursively execute, finalize, or close its database.
+// Always resets and clears bindings before releasing the active flag.
 //
 // Thread affinity: the guest's thread, stack-scoped to one host call.
 class StatementResetGuard {
 public:
-  explicit StatementResetGuard(sqlite3_stmt* stmt) noexcept : stmt_(stmt) {}
+  explicit StatementResetGuard(Statement& stmt) : stmt_(&stmt) {
+    if (stmt_->active) fail("SQLITE_BUSY", "Cannot execute a statement while it is already active");
+    stmt_->active = true;
+  }
   StatementResetGuard(const StatementResetGuard&) = delete;
   StatementResetGuard& operator=(const StatementResetGuard&) = delete;
   ~StatementResetGuard() noexcept {
     if (stmt_ != nullptr) {
-      sqlite3_reset(stmt_);
-      sqlite3_clear_bindings(stmt_);
+      if (needsReset_) {
+        sqlite3_reset(stmt_->handle);
+        sqlite3_clear_bindings(stmt_->handle);
+      } else if (needsClearBindings_) {
+        sqlite3_clear_bindings(stmt_->handle);
+      }
+      stmt_->active = false;
     }
   }
 
-  // Resets the statement and disarms the guard. Clears bindings immediately on
-  // SQLITE_OK; when reset fails, callers read dbError before clearing bindings
-  // so SQLite's error state on `db` is preserved intact.
+  // Resets the statement without releasing the active flag (which clears only
+  // on scope exit after any trailing metadata/error reads complete). Clears
+  // bindings immediately on SQLITE_OK; on error, callers read dbError before
+  // clearBindingsNow() / destructor so SQLite's error state on `db` stays intact.
   int resetNow() noexcept {
-    sqlite3_stmt* s = std::exchange(stmt_, nullptr);
-    if (s == nullptr) return SQLITE_OK;
-    const int rc = sqlite3_reset(s);
-    if (rc == SQLITE_OK) sqlite3_clear_bindings(s);
+    if (stmt_ == nullptr || !needsReset_) return SQLITE_OK;
+    needsReset_ = false;
+    const int rc = sqlite3_reset(stmt_->handle);
+    if (rc == SQLITE_OK) {
+      sqlite3_clear_bindings(stmt_->handle);
+      needsClearBindings_ = false;
+    } else {
+      needsClearBindings_ = true;
+    }
     return rc;
   }
 
+  void clearBindingsNow() noexcept {
+    if (stmt_ != nullptr && needsClearBindings_) {
+      sqlite3_clear_bindings(stmt_->handle);
+      needsClearBindings_ = false;
+    }
+  }
+
 private:
-  sqlite3_stmt* stmt_;
+  Statement* stmt_ = nullptr;
+  bool needsReset_ = true;
+  bool needsClearBindings_ = false;
 };
+
+struct SqliteStmtFinalizer {
+  void operator()(sqlite3_stmt* stmt) const noexcept {
+    if (stmt != nullptr) sqlite3_finalize(stmt);
+  }
+};
+using UniqueStmt = std::unique_ptr<sqlite3_stmt, SqliteStmtFinalizer>;
 
 js::Value bigInt(js::Engine& e, sqlite3_int64 v) {
   js::Value ctor = e.get(e.global(), "BigInt");
@@ -624,21 +662,22 @@ js::Value fnClose(State& st, js::Engine& e, Args a) {
 bool skipped(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == ';'; }
 
 js::Value fnExec(State& st, js::Engine& e, Args a) {
-  sqlite3* db = st.db(toInt(e, a.at(0)));
+  const int dbId = toInt(e, a.at(0));
   const std::string sql = e.toString(a.at(1));
+  sqlite3* db = st.db(dbId);
   const char* p = sql.c_str();
   for (;;) {
     while (skipped(*p)) ++p;
-    // native-rules #6: raw sqlite3_stmt finalized by hand, leaks if step throws
-    sqlite3_stmt* s = nullptr;
+    sqlite3_stmt* rawStmt = nullptr;
     const char* tail = nullptr;
-    if (sqlite3_prepare_v2(db, p, -1, &s, &tail) != SQLITE_OK) dbError(db);
+    if (sqlite3_prepare_v2(db, p, -1, &rawStmt, &tail) != SQLITE_OK) dbError(db);
+    UniqueStmt s(rawStmt);
     p = tail;
-    if (s == nullptr) break;
+    if (!s) break;
     int rc;
-    do rc = sqlite3_step(s);
+    do rc = sqlite3_step(s.get());
     while (rc == SQLITE_ROW);
-    if (sqlite3_finalize(s) != SQLITE_OK) dbError(db);
+    if (sqlite3_finalize(s.release()) != SQLITE_OK) dbError(db);
   }
   return e.undefined();
 }
@@ -664,39 +703,52 @@ bool onlyComments(const char* tail) {
 
 js::Value fnPrepare(State& st, js::Engine& e, Args a) {
   const int dbId = toInt(e, a.at(0));
-  sqlite3* db = st.db(dbId);
   const std::string sql = e.toString(a.at(1));
   const bool pragma = a.size() > 2 && e.toBoolean(a.at(2));
-  // native-rules #6: raw sqlite3_stmt finalized by hand on each path
-  sqlite3_stmt* s = nullptr;
+  sqlite3* db = st.db(dbId);
+  sqlite3_stmt* rawStmt = nullptr;
   const char* tail = nullptr;
   if (sqlite3_prepare_v3(db, sql.c_str(), static_cast<int>(sql.size()) + 1,
-                         pragma ? 0 : SQLITE_PREPARE_PERSISTENT, &s, &tail) != SQLITE_OK) {
+                         pragma ? 0 : SQLITE_PREPARE_PERSISTENT, &rawStmt, &tail) != SQLITE_OK) {
     dbError(db);
   }
-  if (s == nullptr) fail("RangeError", "The supplied SQL string contains no statements");
+  UniqueStmt s(rawStmt);
+  if (!s) fail("RangeError", "The supplied SQL string contains no statements");
   if (!onlyComments(tail)) {
-    sqlite3_finalize(s);
     fail("RangeError", "The supplied SQL string contains more than one statement");
   }
   const int id = st.next++;
-  const int columnCount = sqlite3_column_count(s);
-  st.statements[id] = Statement{s, dbId, columnCount >= 1 || pragma};
+  const int columnCount = sqlite3_column_count(s.get());
+  const bool isReadonly = sqlite3_stmt_readonly(s.get()) != 0;
+  std::vector<std::optional<std::string>> paramNames;
+  for (int i = 1, n = sqlite3_bind_parameter_count(s.get()); i <= n; ++i) {
+    const char* name = sqlite3_bind_parameter_name(s.get(), i);
+    paramNames.emplace_back(name ? std::optional<std::string>(name) : std::nullopt);
+  }
+  std::vector<std::string> colNames;
+  colNames.reserve(static_cast<size_t>(columnCount));
+  for (int i = 0; i < columnCount; ++i) {
+    const char* name = sqlite3_column_name(s.get(), i);
+    colNames.emplace_back(name ? name : "");
+  }
+  st.statements[id] = Statement{s.release(), dbId, columnCount >= 1 || pragma, false};
 
   js::Value info = e.object();
   e.set(info, "id", e.number(id));
   e.set(info, "reader", e.boolean(columnCount >= 1 || pragma));
-  e.set(info, "readonly", e.boolean(sqlite3_stmt_readonly(s) != 0));
+  e.set(info, "readonly", e.boolean(isReadonly));
   js::Value params = e.array();
-  for (int i = 1, n = sqlite3_bind_parameter_count(s); i <= n; ++i) {
-    const char* name = sqlite3_bind_parameter_name(s, i);
-    e.setIndex(params, static_cast<size_t>(i - 1), name ? e.string(name) : e.null());
+  for (size_t i = 0; i < paramNames.size(); ++i) {
+    if (const auto& name = paramNames[i]; name.has_value()) {
+      e.setIndex(params, i, e.string(*name));
+    } else {
+      e.setIndex(params, i, e.null());
+    }
   }
   e.set(info, "params", params);
   js::Value columns = e.array();
-  for (int i = 0; i < columnCount; ++i) {
-    const char* name = sqlite3_column_name(s, i);
-    e.setIndex(columns, static_cast<size_t>(i), e.string(name ? name : ""));
+  for (size_t i = 0; i < colNames.size(); ++i) {
+    e.setIndex(columns, i, e.string(colNames[i]));
   }
   e.set(info, "columns", columns);
   return info;
@@ -705,7 +757,7 @@ js::Value fnPrepare(State& st, js::Engine& e, Args a) {
 js::Value fnRun(State& st, js::Engine& e, Args a) {
   Statement& stmt = st.statement(toInt(e, a.at(0)));
   sqlite3* db = st.db(stmt.db);
-  StatementResetGuard guard(stmt.handle);
+  StatementResetGuard guard(stmt);
   bindValues(e, db, stmt.handle, a.at(1), e.toString(a.at(2)));
   const bool safe = e.toBoolean(a.at(3));
   const sqlite3_int64 before = sqlite3_total_changes64(db);
@@ -713,7 +765,7 @@ js::Value fnRun(State& st, js::Engine& e, Args a) {
   if (guard.resetNow() != SQLITE_OK) {
     const int code = sqlite3_extended_errcode(db);
     const std::string message = sqlite3_errmsg(db);
-    sqlite3_clear_bindings(stmt.handle);
+    guard.clearBindingsNow();
     fail(codeName(code), message);
   }
   const sqlite3_int64 changes = sqlite3_total_changes64(db) == before ? 0 : sqlite3_changes64(db);
@@ -728,7 +780,7 @@ js::Value fnQuery(State& st, js::Engine& e, Args a) {
   Statement& stmt = st.statement(toInt(e, a.at(0)));
   sqlite3* db = st.db(stmt.db);
   if (!stmt.reader) fail("TypeError", "This statement does not return data. Use run() instead");
-  StatementResetGuard guard(stmt.handle);
+  StatementResetGuard guard(stmt);
   bindValues(e, db, stmt.handle, a.at(1), e.toString(a.at(2)));
   const bool safe = e.toBoolean(a.at(3));
   const int limit = toInt(e, a.at(4));
@@ -744,7 +796,7 @@ js::Value fnQuery(State& st, js::Engine& e, Args a) {
   if (guard.resetNow() != SQLITE_OK) {
     const int code = sqlite3_extended_errcode(db);
     const std::string message = sqlite3_errmsg(db);
-    sqlite3_clear_bindings(stmt.handle);
+    guard.clearBindingsNow();
     fail(codeName(code), message);
   }
   js::Value columns = e.array();
@@ -775,6 +827,7 @@ js::Value fnColumns(State& st, js::Engine& e, Args a) {
 js::Value fnFinalize(State& st, js::Engine& e, Args a) {
   auto it = st.statements.find(toInt(e, a.at(0)));
   if (it != st.statements.end()) {
+    if (it->second.active) fail("SQLITE_BUSY", "Cannot finalize a statement while it is executing");
     sqlite3_finalize(it->second.handle);
     st.statements.erase(it);
   }
@@ -787,8 +840,9 @@ js::Value fnInTransaction(State& st, js::Engine& e, Args a) {
 }
 
 js::Value fnLoadExtension(State& st, js::Engine& e, Args a) {
-  sqlite3* db = st.db(toInt(e, a.at(0)));
+  const int dbId = toInt(e, a.at(0));
   const std::string name = e.toString(a.at(1));
+  sqlite3* db = st.db(dbId);
   if (name != "vec0") {
     fail("SQLITE_ERROR", "only the built-in sqlite-vec extension (\"vec0\") can be loaded, not " + name);
   }

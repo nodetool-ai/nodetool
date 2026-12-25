@@ -103,6 +103,8 @@ public:
     // the transport, now or when the provider answers. Notifications and
     // responses get none.
     void receive(std::string_view message);
+    // Answers an over-long frame dropped by LineReader with JSON-RPC Invalid Request.
+    void rejectOversized();
     // True after the client sent notifications/initialized.
     bool initialized() const;
     // The protocol revision initialize agreed on. Empty before initialize.
@@ -129,20 +131,36 @@ private:
     std::shared_ptr<State> m_state;
 };
 
+// One item produced by LineReader::feedEvents(). Either a complete line
+// (oversized == false) or a marker for a line dropped past the size limit.
+struct LineEvent {
+    std::string line;
+    bool oversized = false;
+};
+
 // Splits a byte stream into newline-delimited messages. A trailing carriage
 // return is removed and an empty line is skipped. A line longer than the limit
 // is dropped whole and counted. One owning thread.
 class LineReader {
 public:
+    // Capacity above this limit is released back to the allocator after each line.
+    static constexpr std::size_t kRetainCapacity = 65536;
+
     explicit LineReader(std::size_t maxLine = kMaxMessageBytes) : m_max(maxLine) {}
     // The complete lines in the bytes read so far, oldest first.
     std::vector<std::string> feed(std::string_view bytes);
+    // Complete lines and oversized-line markers in stream order.
+    std::vector<LineEvent> feedEvents(std::string_view bytes);
     // How many lines were too long.
     std::size_t dropped() const { return m_dropped; }
     // The bytes of the line that has no line end yet.
     std::size_t buffered() const { return m_buffer.size(); }
+    // Current buffer capacity (for diagnostics and tests).
+    std::size_t capacity() const { return m_buffer.capacity(); }
 
 private:
+    void releaseExcess();
+
     std::string m_buffer;
     std::size_t m_max;
     std::size_t m_dropped = 0;

@@ -16,6 +16,59 @@
 #include <string_view>
 #include <vector>
 
+#if !defined(_WIN32)
+#include <array>
+#include <cerrno>
+#include <csignal>
+#include <fcntl.h>
+#include <unistd.h>
+
+namespace {
+
+struct StopPipe {
+    int readEnd = -1;
+    int writeEnd = -1;
+};
+
+StopPipe openStopPipe() {
+    std::array<int, 2> fds{-1, -1};
+    if (::pipe(fds.data()) != 0) return {};
+    for (const int fd : fds) {
+        (void)::fcntl(fd, F_SETFD, FD_CLOEXEC);
+        (void)::fcntl(fd, F_SETFL, O_NONBLOCK);
+    }
+    return {fds[0], fds[1]};
+}
+
+// Immutable once initialized before the signal handler is installed.
+const StopPipe& stopPipe() {
+    static const StopPipe pipe = openStopPipe();
+    return pipe;
+}
+
+extern "C" void relayStopSignal(int /*signal*/) {
+    const int saved = errno;
+    const char byte = 1;
+    (void)::write(stopPipe().writeEnd, &byte, 1);
+    errno = saved;
+}
+
+int installStopSignalPipe() {
+    const StopPipe& pipe = stopPipe();
+    if (pipe.readEnd < 0 || pipe.writeEnd < 0) return -1;
+    struct sigaction action {};
+    action.sa_handler = relayStopSignal;
+    sigemptyset(&action.sa_mask);
+    // SA_RESETHAND lets a second signal terminate immediately if teardown hangs.
+    action.sa_flags = SA_RESETHAND | SA_RESTART;
+    (void)::sigaction(SIGTERM, &action, nullptr);
+    (void)::sigaction(SIGINT, &action, nullptr);
+    return pipe.readEnd;
+}
+
+}  // namespace
+#endif
+
 int main(int argc, char** argv) try {
     namespace mcp = nodetool::mcp;
     namespace transport = nodetool::daemon::transport;
@@ -63,6 +116,9 @@ int main(int argc, char** argv) try {
     options.appTitle = title;
     options.info = {"nodetool-" + app, NODETOOL_MCP_VERSION,
                     "Call execute_code with `return await " + surface.primary + ".help()` first to see what the app can do."};
+#if !defined(_WIN32)
+    options.stopFd = installStopSignalPipe();
+#endif
 #if defined(NODETOOL_MCP_HAS_SIDECAR)
     if (useSidecar) {
         mcp::SidecarConfig sidecar;

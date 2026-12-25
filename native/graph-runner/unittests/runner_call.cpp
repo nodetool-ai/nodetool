@@ -1,6 +1,7 @@
 // Unit tests for GraphRunner::call / callAsync / cancelCall (Step S5 foundation)
 // using a minimal self-contained test guest script.
 #include "nodetool/graph_runner.h"
+#include "../src/graph_runner_internal.h"
 #include "sanitizer_build.h"
 
 #include <nlohmann/json.hpp>
@@ -583,6 +584,61 @@ void integratesWithSqliteSchemaGuard(TestContext& ctx) {
   CHECK(ctx, runner.contextLoads() == 1);
 }
 
+// ASTRA-GR-7 / SOL-GR-9: the former string sentinel must NOT stop the worker
+// via public call()/callAsync(), and internal stopForFastExit() must cleanly
+// drain queued calls with Stopped and reject subsequent calls immediately.
+void publicSentinelDoesNotStopAndFastExitDrainsCleanly(TestContext& ctx) {
+  TempDir dir(ctx);
+  const fs::path bundle = dir.writeFile("guest.mjs", R"JS(
+globalThis.__nodetool = {
+  types() { return Promise.resolve("{}"); },
+  callService(service, reqJson) {
+    if (service === "echo") return reqJson;
+    if (service === "slow") {
+      return new Promise((resolve) => setTimeout(() => resolve('"late"'), 3000));
+    }
+    const err = new Error("unknown service: " + service);
+    err.code = "unknown_service";
+    throw err;
+  }
+};
+)JS");
+  gr::HostOptions options;
+  options.spareContext = false;
+  gr::GraphRunner runner(bundle.string(), std::move(options));
+  CHECK(ctx, runner.waitUntilLoaded(10000));
+
+  // Submitting the former sentinel string through public call() must be treated
+  // as an ordinary unknown service and leave the runner healthy.
+  const auto sentinelRes = runner.call("\x01__gr_cli_fast_exit__", "{}");
+  CHECK(ctx, sentinelRes.status == gr::ServiceCallResult::Status::Error);
+  CHECK(ctx, sentinelRes.errorCode == "unknown_service");
+
+  const auto aliveRes = runner.call("echo", R"({"ok":1})");
+  CHECK(ctx, aliveRes.ok());
+  CHECK(ctx, aliveRes.json == R"({"ok":1})");
+
+  // Queue a slow call and a second queued call, then trigger internal
+  // stopForFastExit(): every queued request must receive its callback with
+  // Cancelled/Stopped, and any subsequent call() must return Stopped at once.
+  std::atomic<int> delivered{0};
+  gr::ServiceCallResult::Status queuedStatus = gr::ServiceCallResult::Status::Ok;
+  runner.callAsync("slow", "{}", [&](gr::ServiceCallResult) { delivered.fetch_add(1); });
+  runner.callAsync("echo", "{}", [&](gr::ServiceCallResult r) {
+    queuedStatus = r.status;
+    delivered.fetch_add(1);
+  });
+
+  gr::detail::stopForFastExit(runner);
+  CHECK(ctx, delivered.load() == 2);
+  CHECK(ctx, queuedStatus == gr::ServiceCallResult::Status::Stopped);
+
+  // Subsequent synchronous call with default infinite timeout (-1) must NOT hang.
+  const auto afterStop = runner.call("echo", "{}");
+  CHECK(ctx, afterStop.status == gr::ServiceCallResult::Status::Stopped);
+  CHECK(ctx, afterStop.errorCode == "runner_stopped");
+}
+
 }  // namespace
 
 int main() {
@@ -599,6 +655,8 @@ int main() {
         {"stopsPendingCallsOnDestructionAndRejectsReentrantCall",
          stopsPendingCallsOnDestructionAndRejectsReentrantCall},
         {"integratesWithSqliteSchemaGuard", integratesWithSqliteSchemaGuard},
+        {"publicSentinelDoesNotStopAndFastExitDrainsCleanly",
+         publicSentinelDoesNotStopAndFastExitDrainsCleanly},
     };
     for (const auto& [name, fn] : tests) {
       const int before = ctx.failures;

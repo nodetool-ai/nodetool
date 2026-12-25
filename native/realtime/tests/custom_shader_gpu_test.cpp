@@ -1068,6 +1068,68 @@ void testLiveRenderSessionCustomShaderAndFeedback(const OfflineGpuOptions& gpuOp
     // Active rev 2 continues accumulating from 64 -> 96!
     expectRed(renderAndCaptureRed(true), 96, "Active rev 2 continued after broken rev 3 rejection");
 
+    // SVC-LOCK-6: Bounded readLastFrameRgba timeout when no render occurs recovers cleanly
+    // so subsequent double-buffered captures still succeed, including across a resolution change.
+    {
+        std::vector<std::uint8_t> timeoutRgba;
+        std::uint32_t tw = 0, th = 0;
+        const auto t0 = std::chrono::steady_clock::now();
+        const bool timedOutOk = session->readLastFrameRgba(timeoutRgba, tw, th, std::chrono::milliseconds(20));
+        const auto dt = std::chrono::steady_clock::now() - t0;
+        require(!timedOutOk, "Expected readLastFrameRgba to return false when no frame renders");
+        require(dt < std::chrono::milliseconds(500), "readLastFrameRgba timeout was not bounded");
+    }
+    // Subsequent capture after timeout works cleanly (rev 2 accumulates 96 -> 112).
+    expectRed(renderAndCaptureRed(true), 112, "Capture recovered cleanly after timeout");
+
+    // Resolution change (4x4 -> 8x6): double-buffered capture adjusts cleanly off the render thread.
+    auto resizedPlan = makeFeedbackCustomPlan(4, accumWgsl);
+    resizedPlan["session"]["width"] = 8;
+    resizedPlan["session"]["height"] = 6;
+    resizedPlan["control"]["ops"][2]["values"] = {8.0, 6.0};
+    require(session->prepareAndPublishPlan(resizedPlan, reg, controlStates, false, &diag),
+            "LiveRenderSession resized rev 4 prepare failed: " + diag.detail);
+    {
+        WGPUTextureDescriptor td8 = WGPU_TEXTURE_DESCRIPTOR_INIT;
+        td8.size = {8, 6, 1};
+        td8.format = WGPUTextureFormat_RGBA8Unorm;
+        td8.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc;
+        WgpuHandle<WGPUTexture, wgpuTextureRelease> resizedTex(wgpuDeviceCreateTexture(bundle->device.get(), &td8));
+        WgpuHandle<WGPUTextureView, wgpuTextureViewRelease> resizedView(wgpuTextureCreateView(resizedTex.get(), nullptr));
+        require(bool(resizedTex) && bool(resizedView), "Failed to create resized present target");
+        std::vector<std::uint8_t> rgba8;
+        std::uint32_t w8 = 0, h8 = 0;
+        std::atomic<bool> stopPoll{false};
+        std::thread poller([&] {
+            while (!stopPoll.load(std::memory_order_acquire)) {
+                wgpuDevicePoll(bundle->device.get(), false, nullptr);
+                wgpuInstanceProcessEvents(bundle->instance.get());
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+        });
+        const bool ok8 = session->readLastFrameRgba(
+            rgba8, w8, h8, std::chrono::milliseconds(5000), [&] {
+                RenderFrameContext ctx;
+                ctx.streamSeconds = static_cast<double>(frameIdx) / 60.0;
+                ctx.dtSeconds = 1.0 / 60.0;
+                ctx.presentationSeconds = ctx.streamSeconds;
+                ctx.surfaceWidth = 8;
+                ctx.surfaceHeight = 6;
+                ctx.scaledWidth = 8;
+                ctx.scaledHeight = 6;
+                ctx.frameIndex = frameIdx++;
+                ctx.running = true;
+                require(session->renderFrame(bundle->device.get(), bundle->queue.get(), resizedView.get(),
+                                             static_cast<std::uint32_t>(WGPUTextureFormat_RGBA8Unorm), ctx),
+                        "LiveRenderSession resized renderFrame failed");
+            });
+        stopPoll.store(true, std::memory_order_release);
+        poller.join();
+        require(ok8 && w8 == 8 && h8 == 6 && rgba8.size() == std::size_t{8} * 6 * 4,
+                "Resized double-buffered capture dimensions mismatch");
+        expectRed(static_cast<int>(rgba8[0]), 64, "Resized capture frame 0");
+    }
+
     session->reclaimAll();
     session.reset();
     targetView.reset();
