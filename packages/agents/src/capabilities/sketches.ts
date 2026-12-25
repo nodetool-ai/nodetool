@@ -64,9 +64,10 @@ import {
 } from "@nodetool-ai/protocol/api-schemas/sketch.js";
 import { type ToolError, isToolError } from "./tool-error.js";
 import {
+  type VersionStore,
   parseVersionDocument,
-  versionLimit,
-  versionNumber
+  versionCapabilities,
+  versionDocument
 } from "./document-versions.js";
 
 async function loadSketch(
@@ -349,102 +350,35 @@ const getSketch: CapabilityExport = {
   }
 };
 
-const listSketchVersions: CapabilityExport = {
-  spec: listSketchVersionsSpec,
-  impl: async (run, params) => {
-    const doc = await loadSketch(run, params["image_document_id"]);
-    if (isToolError(doc)) return doc;
-
+const sketchVersions: VersionStore<ImageDocument, ImageDocumentVersion> = {
+  label: "Sketch",
+  idKey: "image_document_id",
+  listTool: "list_sketch_versions",
+  load: (run, params) => loadSketch(run, params["image_document_id"]),
+  id: (doc) => doc.id,
+  name: (doc) => doc.name,
+  list: async (_run, doc, options) => {
     const { ImageDocumentVersion } = await import("@nodetool-ai/models");
-    const limit = versionLimit(params["limit"]);
-    const saveType =
-      isString(params["save_type"])
-        ? params["save_type"]
-        : undefined;
-    const versions = await ImageDocumentVersion.listForDocument(doc.id, {
-      limit,
-      saveType
-    });
-    return {
-      image_document_id: doc.id,
-      name: doc.name,
-      versions: versions.map(toVersionListItem)
-    };
-  }
-};
-
-const getSketchVersion: CapabilityExport = {
-  spec: getSketchVersionSpec,
-  impl: async (run, params) => {
-    const doc = await loadSketch(run, params["image_document_id"]);
-    if (isToolError(doc)) return doc;
-
-    const number = versionNumber(params["version"], "list_sketch_versions");
-    if (isToolError(number)) return number;
-
+    return ImageDocumentVersion.listForDocument(doc.id, options);
+  },
+  find: async (_run, doc, number) => {
     const { ImageDocumentVersion } = await import("@nodetool-ai/models");
-    const version = await ImageDocumentVersion.findByVersion(doc.id, number);
-    if (!version) {
-      return {
-        error: `Sketch ${doc.id} has no version ${number}. Call list_sketch_versions to see the available ones.`
-      };
-    }
-
-    const document = parseVersionDocument(version.document);
-    if (isToolError(document)) return document;
-
-    return {
-      image_document_id: doc.id,
-      ...toVersionListItem(version),
-      document
-    };
-  }
-};
-
-const createSketchVersion: CapabilityExport = {
-  spec: createSketchVersionSpec,
-  impl: async (run, params) => {
-    const doc = await loadSketch(run, params["image_document_id"]);
-    if (isToolError(doc)) return doc;
-
+    return ImageDocumentVersion.findByVersion(doc.id, number);
+  },
+  item: toVersionListItem,
+  content: versionDocument,
+  create: async (_run, doc, params) => {
     const { ImageDocumentVersion } = await import("@nodetool-ai/models");
     const name =
-      isString(params["name"]) && params["name"]
-        ? params["name"]
-        : null;
-    const version = await ImageDocumentVersion.snapshot(doc, {
-      saveType: "manual",
-      name
-    });
-    return {
-      ok: true,
-      image_document_id: doc.id,
-      ...toVersionListItem(version)
-    };
-  }
-};
-
-const restoreSketchVersion: CapabilityExport = {
-  spec: restoreSketchVersionSpec,
-  impl: async (run, params) => {
-    const doc = await loadSketch(run, params["image_document_id"]);
-    if (isToolError(doc)) return doc;
-
-    const number = versionNumber(params["version"], "list_sketch_versions");
-    if (isToolError(number)) return number;
+      isString(params["name"]) && params["name"] ? params["name"] : null;
+    return ImageDocumentVersion.snapshot(doc, { saveType: "manual", name });
+  },
+  restore: async (_run, doc, version, number) => {
+    const document = parseVersionDocument(version.document);
+    if (isToolError(document)) return document;
 
     const { ImageDocument, ImageDocumentVersion } =
       await import("@nodetool-ai/models");
-    const version = await ImageDocumentVersion.findByVersion(doc.id, number);
-    if (!version) {
-      return {
-        error: `Sketch ${doc.id} has no version ${number}. Call list_sketch_versions to see the available ones.`
-      };
-    }
-
-    const document = parseVersionDocument(version.document);
-    if (isToolError(document)) return document;
-
     // Snapshot what is about to be overwritten first, so a restore is itself
     // undoable.
     const undo = await ImageDocumentVersion.snapshot(doc, {
@@ -489,33 +423,29 @@ const restoreSketchVersion: CapabilityExport = {
       validation,
       summary: validationSummary(validation)
     };
-  }
-};
-
-const deleteSketchVersion: CapabilityExport = {
-  spec: deleteSketchVersionSpec,
-  impl: async (run, params) => {
-    const doc = await loadSketch(run, params["image_document_id"]);
-    if (isToolError(doc)) return doc;
-
-    const number = versionNumber(params["version"], "list_sketch_versions");
-    if (isToolError(number)) return number;
-
+  },
+  remove: async (_run, doc, number) => {
     const { ImageDocumentVersion } = await import("@nodetool-ai/models");
     const version = await ImageDocumentVersion.findByVersion(doc.id, number);
-    if (!version) {
-      return {
-        error: `Sketch ${doc.id} has no version ${number}. Call list_sketch_versions to see the available ones.`
-      };
-    }
+    if (!version) return false;
     await version.delete();
-    return {
-      ok: true,
-      image_document_id: doc.id,
-      deleted_version: number
-    };
+    return true;
   }
 };
+
+const {
+  list: listSketchVersions,
+  get: getSketchVersion,
+  create: createSketchVersion,
+  restore: restoreSketchVersion,
+  delete: deleteSketchVersion
+} = versionCapabilities(sketchVersions, {
+  list: listSketchVersionsSpec,
+  get: getSketchVersionSpec,
+  create: createSketchVersionSpec,
+  restore: restoreSketchVersionSpec,
+  delete: deleteSketchVersionSpec
+});
 
 // ---------------------------------------------------------------------------
 // edit_sketch

@@ -112,6 +112,7 @@ import {
 
 import { resolveProjectId } from "./project-scope.js";
 import {
+  type StorePortMethod,
   requireCapabilityMethod,
   resolveCapabilityMethod
 } from "./store-port.js";
@@ -123,8 +124,10 @@ import {
 import { editWithRename, parseRename, renameOwned } from "./rename.js";
 import { type ToolError, isToolError } from "./tool-error.js";
 import {
+  type VersionStore,
   parseVersionDocument,
-  versionLimit,
+  versionCapabilities,
+  versionDocument,
   versionNumber
 } from "./document-versions.js";
 
@@ -369,90 +372,62 @@ function toPortVersionListItem(version: {
   };
 }
 
-const listTimelineVersions: CapabilityExport = {
-  spec: listTimelineVersionsSpec,
-  impl: async (run, params) => {
-    const listVersionsFn = await resolveCapabilityMethod(
+type TimelineHeader = { userId: string; id: string; name: string };
+type TimelineVersion = NonNullable<
+  Awaited<ReturnType<StorePortMethod<"getTimelineVersion">>>
+>;
+
+/** The store methods each version tool needs, checked before the timeline loads. */
+const TIMELINE_VERSION_METHODS = {
+  list: ["listTimelineVersions"],
+  get: ["getTimelineVersion"],
+  create: ["createTimelineVersion"],
+  restore: ["getTimelineVersion", "restoreTimelineVersion"],
+  delete: ["deleteTimelineVersion"]
+} as const;
+
+const timelineVersions: VersionStore<TimelineHeader, TimelineVersion> = {
+  label: "Timeline",
+  idKey: "timeline_id",
+  listTool: "list_timeline_versions",
+  unavailable: async (run, op) => {
+    for (const method of TIMELINE_VERSION_METHODS[op]) {
+      if (!(await resolveCapabilityMethod(run, method))) return true;
+    }
+    return false;
+  },
+  load: (run, params) => loadOwnedTimelineHeader(run, params["timeline_id"]),
+  id: (seq) => seq.id,
+  name: (seq) => seq.name,
+  list: async (run, seq, options) => {
+    const listVersionsFn = await requireCapabilityMethod(
       run,
       "listTimelineVersions"
     );
-    if (!listVersionsFn) {
-      return { error: "list_timeline_versions is not available on this store." };
-    }
-    const seq = await loadOwnedTimelineHeader(run, params["timeline_id"]);
-    if (isToolError(seq)) return seq;
-
-    const limit = versionLimit(params["limit"]);
-    const saveType = isString(params["save_type"])
-      ? params["save_type"]
-      : undefined;
-    const versions = await listVersionsFn({
+    return listVersionsFn({
       userId: seq.userId,
       timelineId: seq.id,
-      limit,
-      ...(saveType !== undefined && { saveType })
+      ...options
     });
-    return {
-      timeline_id: seq.id,
-      name: seq.name,
-      versions: versions.map(toPortVersionListItem)
-    };
-  }
-};
-
-const getTimelineVersion: CapabilityExport = {
-  spec: getTimelineVersionSpec,
-  impl: async (run, params) => {
-    const getVersionFn = await resolveCapabilityMethod(
+  },
+  find: async (run, seq, number) => {
+    const getVersionFn = await requireCapabilityMethod(
       run,
       "getTimelineVersion"
     );
-    if (!getVersionFn) {
-      return { error: "get_timeline_version is not available on this store." };
-    }
-    const seq = await loadOwnedTimelineHeader(run, params["timeline_id"]);
-    if (isToolError(seq)) return seq;
-
-    const number = versionNumber(params["version"], "list_timeline_versions");
-    if (isToolError(number)) return number;
-
-    const version = await getVersionFn({
+    return getVersionFn({
       userId: seq.userId,
       timelineId: seq.id,
       version: number
     });
-    if (!version) {
-      return {
-        error: `Timeline ${seq.id} has no version ${number}. Call list_timeline_versions to see the available ones.`
-      };
-    }
-
-    const document = parseVersionDocument(version.document);
-    if (isToolError(document)) return document;
-
-    return {
-      timeline_id: seq.id,
-      ...toPortVersionListItem(version),
-      document
-    };
-  }
-};
-
-const createTimelineVersion: CapabilityExport = {
-  spec: createTimelineVersionSpec,
-  impl: async (run, params) => {
-    const createVersionFn = await resolveCapabilityMethod(
+  },
+  item: toPortVersionListItem,
+  content: versionDocument,
+  create: async (run, seq, params) => {
+    const createVersionFn = await requireCapabilityMethod(
       run,
       "createTimelineVersion"
     );
-    if (!createVersionFn) {
-      return {
-        error: "create_timeline_version is not available on this store."
-      };
-    }
-    const seq = await loadOwnedTimelineHeader(run, params["timeline_id"]);
-    if (isToolError(seq)) return seq;
-
     const name =
       isString(params["name"]) && params["name"] ? params["name"] : null;
     const version = await createVersionFn({
@@ -461,50 +436,16 @@ const createTimelineVersion: CapabilityExport = {
       saveType: "manual",
       name
     });
-    if (!version) return { error: `Timeline ${seq.id} was not found.` };
-    return {
-      ok: true,
-      timeline_id: seq.id,
-      ...toPortVersionListItem(version)
-    };
-  }
-};
-
-const restoreTimelineVersion: CapabilityExport = {
-  spec: restoreTimelineVersionSpec,
-  impl: async (run, params) => {
-    const getVersionFn = await resolveCapabilityMethod(
-      run,
-      "getTimelineVersion"
-    );
-    const restoreVersionFn = await resolveCapabilityMethod(
-      run,
-      "restoreTimelineVersion"
-    );
-    if (!getVersionFn || !restoreVersionFn) {
-      return {
-        error: "restore_timeline_version is not available on this store."
-      };
-    }
-    const seq = await loadOwnedTimelineHeader(run, params["timeline_id"]);
-    if (isToolError(seq)) return seq;
-
-    const number = versionNumber(params["version"], "list_timeline_versions");
-    if (isToolError(number)) return number;
-
-    const version = await getVersionFn({
-      userId: seq.userId,
-      timelineId: seq.id,
-      version: number
-    });
-    if (!version) {
-      return {
-        error: `Timeline ${seq.id} has no version ${number}. Call list_timeline_versions to see the available ones.`
-      };
-    }
+    return version ?? { error: `Timeline ${seq.id} was not found.` };
+  },
+  restore: async (run, seq, version, number) => {
     const document = parseVersionDocument(version.document);
     if (isToolError(document)) return document;
 
+    const restoreVersionFn = await requireCapabilityMethod(
+      run,
+      "restoreTimelineVersion"
+    );
     const restored = await restoreVersionFn({
       userId: seq.userId,
       timelineId: seq.id,
@@ -542,44 +483,33 @@ const restoreTimelineVersion: CapabilityExport = {
       validation,
       summary: validationSummary(validation)
     };
-  }
-};
-
-const deleteTimelineVersion: CapabilityExport = {
-  spec: deleteTimelineVersionSpec,
-  impl: async (run, params) => {
-    const deleteVersionFn = await resolveCapabilityMethod(
+  },
+  remove: async (run, seq, number) => {
+    const deleteVersionFn = await requireCapabilityMethod(
       run,
       "deleteTimelineVersion"
     );
-    if (!deleteVersionFn) {
-      return {
-        error: "delete_timeline_version is not available on this store."
-      };
-    }
-    const seq = await loadOwnedTimelineHeader(run, params["timeline_id"]);
-    if (isToolError(seq)) return seq;
-
-    const number = versionNumber(params["version"], "list_timeline_versions");
-    if (isToolError(number)) return number;
-
-    const deleted = await deleteVersionFn({
+    return deleteVersionFn({
       userId: seq.userId,
       timelineId: seq.id,
       version: number
     });
-    if (!deleted) {
-      return {
-        error: `Timeline ${seq.id} has no version ${number}. Call list_timeline_versions to see the available ones.`
-      };
-    }
-    return {
-      ok: true,
-      timeline_id: seq.id,
-      deleted_version: number
-    };
   }
 };
+
+const {
+  list: listTimelineVersions,
+  get: getTimelineVersion,
+  create: createTimelineVersion,
+  restore: restoreTimelineVersion,
+  delete: deleteTimelineVersion
+} = versionCapabilities(timelineVersions, {
+  list: listTimelineVersionsSpec,
+  get: getTimelineVersionSpec,
+  create: createTimelineVersionSpec,
+  restore: restoreTimelineVersionSpec,
+  delete: deleteTimelineVersionSpec
+});
 
 // ---------------------------------------------------------------------------
 // edit_timeline

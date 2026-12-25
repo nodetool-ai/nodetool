@@ -69,9 +69,10 @@ import { isNonBlankString, isRecord } from "../utils/type-guards.js";
 import { editWithRename, parseRename } from "./rename.js";
 import { type ToolError, isToolError } from "./tool-error.js";
 import {
+  type VersionStore,
   parseVersionDocument,
-  versionLimit,
-  versionNumber
+  versionCapabilities,
+  versionDocument
 } from "./document-versions.js";
 
 export { MAX_JS_SCRIPT_DEPTH } from "./js-scripts.specs.js";
@@ -854,105 +855,38 @@ function toVersionListItem(version: JsScriptVersion) {
   };
 }
 
-const listJsScriptVersions: CapabilityExport = {
-  spec: listJsScriptVersionsSpec,
-  impl: async (run, params) => {
-    if (run.store !== undefined) {
-      return { error: "list_js_script_versions is not available on this store." };
-    }
-    const script = await loadScript(run, params);
-    if (isToolError(script)) return script;
-
+const jsScriptVersions: VersionStore<StoredJsScript, JsScriptVersion> = {
+  label: "JS script",
+  idKey: "js_script_id",
+  listTool: "list_js_script_versions",
+  // Versions live in the models layer, which an explicit store port bypasses.
+  unavailable: async (run) => run.store !== undefined,
+  load: loadScript,
+  id: (script) => script.id,
+  name: (script) => script.name,
+  list: async (_run, script, options) => {
     const { JsScriptVersion } = await import("@nodetool-ai/models");
-    const limit = versionLimit(params["limit"]);
-    const saveType = stringParam(params["save_type"]);
-    const options: { limit: number; saveType?: string } = { limit };
-    if (saveType) options.saveType = saveType;
-    const versions = await JsScriptVersion.listForScript(script.id, options);
-    return {
-      js_script_id: script.id,
-      name: script.name,
-      versions: versions.map(toVersionListItem)
-    };
-  }
-};
-
-const getJsScriptVersion: CapabilityExport = {
-  spec: getJsScriptVersionSpec,
-  impl: async (run, params) => {
-    if (run.store !== undefined) {
-      return { error: "get_js_script_version is not available on this store." };
-    }
-    const script = await loadScript(run, params);
-    if (isToolError(script)) return script;
-
-    const number = versionNumber(params["version"], "list_js_script_versions");
-    if (isToolError(number)) return number;
-
+    return JsScriptVersion.listForScript(script.id, options);
+  },
+  find: async (_run, script, number) => {
     const { JsScriptVersion } = await import("@nodetool-ai/models");
-    const version = await JsScriptVersion.findByVersion(script.id, number);
-    if (!version) {
-      return {
-        error: `JS script ${script.id} has no version ${number}. Call list_js_script_versions to see the available ones.`
-      };
-    }
-
-    const document = parseVersionDocument(version.document);
-    if (isToolError(document)) return document;
-
-    return {
-      js_script_id: script.id,
-      ...toVersionListItem(version),
-      document
-    };
-  }
-};
-
-const createJsScriptVersion: CapabilityExport = {
-  spec: createJsScriptVersionSpec,
-  impl: async (run, params) => {
-    if (run.store !== undefined) {
-      return { error: "create_js_script_version is not available on this store." };
-    }
-    const script = await loadScript(run, params);
-    if (isToolError(script)) return script;
-
+    return JsScriptVersion.findByVersion(script.id, number);
+  },
+  item: toVersionListItem,
+  content: versionDocument,
+  create: async (_run, script, params) => {
     const { JsScript, JsScriptVersion } = await import("@nodetool-ai/models");
     const row = await JsScript.findById(script.id);
     if (!row) return { error: `JS script ${script.id} was not found.` };
-    const version = await JsScriptVersion.snapshot(row, {
+    return JsScriptVersion.snapshot(row, {
       saveType: "manual",
       name: stringParam(params["name"]) ?? null
     });
-    return {
-      ok: true,
-      js_script_id: script.id,
-      ...toVersionListItem(version)
-    };
-  }
-};
-
-const restoreJsScriptVersion: CapabilityExport = {
-  spec: restoreJsScriptVersionSpec,
-  impl: async (run, params) => {
-    if (run.store !== undefined) {
-      return { error: "restore_js_script_version is not available on this store." };
-    }
-    const script = await loadScript(run, params);
-    if (isToolError(script)) return script;
-
-    const number = versionNumber(params["version"], "list_js_script_versions");
-    if (isToolError(number)) return number;
-
+  },
+  restore: async (run, script, version, number) => {
     const { JsScript, JsScriptVersion } = await import("@nodetool-ai/models");
     const row = await JsScript.findById(script.id);
     if (!row) return { error: `JS script ${script.id} was not found.` };
-    const version = await JsScriptVersion.findByVersion(script.id, number);
-    if (!version) {
-      return {
-        error: `JS script ${script.id} has no version ${number}. Call list_js_script_versions to see the available ones.`
-      };
-    }
 
     const document = parseVersionDocument(version.document);
     if (isToolError(document)) return document;
@@ -1002,32 +936,30 @@ const restoreJsScriptVersion: CapabilityExport = {
       updated_at: updated.updated_at,
       validation
     };
-  }
-};
-
-const deleteJsScriptVersion: CapabilityExport = {
-  spec: deleteJsScriptVersionSpec,
-  impl: async (run, params) => {
-    if (run.store !== undefined) {
-      return { error: "delete_js_script_version is not available on this store." };
-    }
-    const script = await loadScript(run, params);
-    if (isToolError(script)) return script;
-
-    const number = versionNumber(params["version"], "list_js_script_versions");
-    if (isToolError(number)) return number;
-
+  },
+  remove: async (_run, script, number) => {
     const { JsScriptVersion } = await import("@nodetool-ai/models");
     const version = await JsScriptVersion.findByVersion(script.id, number);
-    if (!version) {
-      return {
-        error: `JS script ${script.id} has no version ${number}. Call list_js_script_versions to see the available ones.`
-      };
-    }
+    if (!version) return false;
     await version.delete();
-    return { ok: true, js_script_id: script.id, version: number, deleted: true };
-  }
+    return true;
+  },
+  deleted: (number) => ({ version: number, deleted: true })
 };
+
+const {
+  list: listJsScriptVersions,
+  get: getJsScriptVersion,
+  create: createJsScriptVersion,
+  restore: restoreJsScriptVersion,
+  delete: deleteJsScriptVersion
+} = versionCapabilities(jsScriptVersions, {
+  list: listJsScriptVersionsSpec,
+  get: getJsScriptVersionSpec,
+  create: createJsScriptVersionSpec,
+  restore: restoreJsScriptVersionSpec,
+  delete: deleteJsScriptVersionSpec
+});
 
 export const JS_SCRIPT_CAPABILITIES: readonly CapabilityExport[] = [
   listJsScripts,
