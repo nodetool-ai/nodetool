@@ -26,6 +26,7 @@
 
 import { spawn } from "node:child_process";
 import { stat } from "node:fs/promises";
+import { constants as osConstants } from "node:os";
 import path from "node:path";
 import { isNumber, isObjectLike, missingRuntimePackageError, runtimePackageForBinary } from "@nodetool-ai/protocol";
 import { withTaskSpan } from "./tracing-helpers.js";
@@ -412,7 +413,7 @@ function spawnBounded(
       }
       reject(err);
     });
-    child.on("close", (code) => {
+    child.on("close", (code, closeSignal) => {
       done();
       if (aborted) {
         reject(abortReason());
@@ -438,7 +439,25 @@ function spawnBounded(
         });
         return;
       }
-      resolve({ stdout, stderr, exitCode: code ?? 0, truncated });
+      if (code === null) {
+        const signalNumber =
+          closeSignal !== null && closeSignal in osConstants.signals
+            ? osConstants.signals[closeSignal]
+            : undefined;
+        const exitCode =
+          typeof signalNumber === "number" ? 128 + signalNumber : 1;
+        const note = closeSignal
+          ? `Process terminated by signal ${closeSignal}`
+          : "Process terminated without an exit code";
+        resolve({
+          stdout,
+          stderr: stderr ? `${stderr}\n${note}` : note,
+          exitCode,
+          truncated
+        });
+        return;
+      }
+      resolve({ stdout, stderr, exitCode: code, truncated });
     });
   });
 }

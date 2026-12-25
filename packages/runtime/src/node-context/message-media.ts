@@ -19,38 +19,59 @@ import { sniffImageMime } from "../providers/image-mime.js";
 import type { MediaHost } from "./context-host.js";
 
 /**
- * Retrieve raw bytes for a media URI referenced in message content. Handles
- * the `asset://<id>` reference scheme (via `host.resolveAssetBytes`) as well
- * as opaque storage URIs (memory/file/s3) via the storage adapter.
+ * True only for a clean `/api/storage/temp/<key>` (or slash-less
+ * `api/storage/temp/<key>`) path with no traversal segments (`..`, `.`, `\`,
+ * empty segments, or percent-encoded equivalents) that could escape `temp/`.
+ */
+export function isTempStorageRoute(uri: string): boolean {
+  const prefix = uri.startsWith("/api/storage/temp/")
+    ? "/api/storage/temp/"
+    : uri.startsWith("api/storage/temp/")
+      ? "api/storage/temp/"
+      : null;
+  if (!prefix) return false;
+  const raw = uri.slice(prefix.length).split(/[?#]/, 1)[0] ?? "";
+  if (raw.length === 0) return false;
+  const hasUnsafePath = (value: string): boolean =>
+    value.includes("\\") ||
+    value.includes("\0") ||
+    value
+      .split("/")
+      .some((segment) => segment === "" || segment === "." || segment === "..");
+  if (hasUnsafePath(raw)) return false;
+  let current = raw;
+  for (let pass = 0; pass < 2; pass++) {
+    if (!current.includes("%")) break;
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(current);
+    } catch {
+      return false;
+    }
+    if (hasUnsafePath(decoded)) return false;
+    if (decoded === current) break;
+    current = decoded;
+  }
+  return true;
+}
+
+/**
+ * Retrieve raw bytes for a media URI referenced in message content. Routes
+ * every resolvable URI (`asset://`, `/api/storage/`, and direct storage URIs
+ * such as `memory://`, `file://`, `s3://`, `supabase://`) through
+ * `host.resolveAssetBytes` so multi-tenant ownership checks cannot be bypassed
+ * with raw storage URIs or `/api/storage/temp/../` traversals.
  */
 export async function retrieveMediaBytes(
   host: MediaHost,
   uri: string
 ): Promise<Uint8Array | null> {
-  // `/api/storage/<key>` (and its slash-less `api/storage/<key>` form) is the
-  // browser-facing route, not a storage-adapter uri — the InMemory/S3 adapters
-  // only accept `memory://`/`s3://`, so route it through resolveAssetBytes
-  // (which parses the key) like `asset://`.
-  if (
-    uri.startsWith("asset://") ||
-    uri.startsWith("/api/storage/") ||
-    uri.startsWith("api/storage/")
-  ) {
-    const isTempRoute =
-      uri.startsWith("/api/storage/temp/") ||
-      uri.startsWith("api/storage/temp/");
-    const { bytes } = await host.resolveAssetBytes(
-      uri,
-      isTempRoute ? undefined : { requireOwnedAsset: true }
-    );
-    return bytes;
-  }
-  for (const adapter of [host.assetStorage, host.storage]) {
-    if (!adapter) continue;
-    const bytes = await adapter.retrieve(uri);
-    if (bytes) return bytes;
-  }
-  return null;
+  const isTempRoute = isTempStorageRoute(uri);
+  const { bytes } = await host.resolveAssetBytes(
+    uri,
+    isTempRoute ? undefined : { requireOwnedAsset: true }
+  );
+  return bytes;
 }
 
 /**
@@ -90,7 +111,24 @@ export async function resolveMessageMediaUris(
     mov: "video/quicktime",
     avi: "video/x-msvideo"
   };
+  const DOCUMENT_MIME: Record<string, string> = {
+    pdf: "application/pdf",
+    txt: "text/plain",
+    md: "text/markdown",
+    csv: "text/csv",
+    html: "text/html",
+    json: "application/json",
+    doc: "application/msword",
+    docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    xls: "application/vnd.ms-excel",
+    xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+  };
 
+  // Any internal / storage / asset scheme must be intercepted here so it never
+  // reaches a provider unresolved (where `BaseProvider.resolveUri` could read
+  // `file://` or `/api/storage/` from disk without tenant checks).
+  const INTERNAL_MEDIA_URI_PREFIX_RE =
+    /^(?:asset:\/\/|\/?api\/storage\/|(?:memory|file|s3|supabase):\/\/)/i;
   // Strict, anchored sanitizer for the URIs that may flow into the asset /
   // storage retrieval path. Accept asset references, the browser-facing
   // storage route, and URIs from configured storage adapters. External URLs
@@ -98,6 +136,8 @@ export async function resolveMessageMediaUris(
   // for named owner ids such as `projects/personal:<user_id>/assets/…`.
   const RESOLVABLE_URI_RE =
     /^(?:asset:\/\/|\/?api\/storage\/|(?:memory|file|s3|supabase):\/\/)[A-Za-z0-9._~/%:-]+$/;
+  const isInternalMediaUri = (uri: string): boolean =>
+    INTERNAL_MEDIA_URI_PREFIX_RE.test(uri);
   const isResolvableUri = (uri: string): boolean =>
     RESOLVABLE_URI_RE.test(uri);
 
@@ -131,9 +171,11 @@ export async function resolveMessageMediaUris(
     if (
       part.type === "image_url" &&
       part.image.uri &&
-      isResolvableUri(part.image.uri)
+      isInternalMediaUri(part.image.uri)
     ) {
-      const bytes = await retrieveMediaBytes(host, part.image.uri);
+      const bytes = isResolvableUri(part.image.uri)
+        ? await retrieveMediaBytes(host, part.image.uri)
+        : null;
       if (bytes) {
         const ext = part.image.uri.split(".").pop()?.toLowerCase() ?? "png";
         const mimeType =
@@ -152,9 +194,11 @@ export async function resolveMessageMediaUris(
     if (
       part.type === "audio" &&
       part.audio.uri &&
-      isResolvableUri(part.audio.uri)
+      isInternalMediaUri(part.audio.uri)
     ) {
-      const bytes = await retrieveMediaBytes(host, part.audio.uri);
+      const bytes = isResolvableUri(part.audio.uri)
+        ? await retrieveMediaBytes(host, part.audio.uri)
+        : null;
       if (bytes) {
         const ext = part.audio.uri.split(".").pop()?.toLowerCase() ?? "mp3";
         const mimeType =
@@ -173,9 +217,11 @@ export async function resolveMessageMediaUris(
     if (
       part.type === "video" &&
       part.video.uri &&
-      isResolvableUri(part.video.uri)
+      isInternalMediaUri(part.video.uri)
     ) {
-      const bytes = await retrieveMediaBytes(host, part.video.uri);
+      const bytes = isResolvableUri(part.video.uri)
+        ? await retrieveMediaBytes(host, part.video.uri)
+        : null;
       if (bytes) {
         const ext = part.video.uri.split(".").pop()?.toLowerCase() ?? "mp4";
         const mimeType =
@@ -190,6 +236,42 @@ export async function resolveMessageMediaUris(
           : [block, attachedNote("video", part.video.uri)];
       }
       return [unresolvedNote("video", part.video.uri)];
+    }
+    if (
+      part.type === "document" &&
+      part.document.uri &&
+      isInternalMediaUri(part.document.uri)
+    ) {
+      const data = part.document.data;
+      const hasInlineData =
+        data instanceof Uint8Array
+          ? data.length > 0
+          : typeof data === "string" && data.length > 0;
+      if (hasInlineData) {
+        const { uri: _uri, ...restDocument } = part.document;
+        return [{ ...part, document: restDocument }];
+      }
+      const bytes = isResolvableUri(part.document.uri)
+        ? await retrieveMediaBytes(host, part.document.uri)
+        : null;
+      if (bytes) {
+        const ext = part.document.uri.split(".").pop()?.toLowerCase() ?? "pdf";
+        const mimeType =
+          DOCUMENT_MIME[ext] ?? part.document.mimeType ?? "application/pdf";
+        const b64 = encodeBase64(bytes);
+        const block: MessageContent = {
+          ...part,
+          document: {
+            ...part.document,
+            uri: `data:${mimeType};base64,${b64}`,
+            mimeType
+          }
+        };
+        return fromText
+          ? [block]
+          : [block, attachedNote("document", part.document.uri)];
+      }
+      return [unresolvedNote("document", part.document.uri)];
     }
     if (part.type === "text") {
       // Entity mentions resolve first: each `entity://<id>` becomes the
