@@ -390,6 +390,7 @@ export const MODULES = {
       isCloudProfileEnv: unavailable("server-only", "reads the server's deployment profile"),
       isCreditModelAllowed: unavailable("server-only", "reads the server's credit settings"),
       isServerEnvOnlySetting: unavailable("server-only", "reads the server's auth settings"),
+      isSharedServer: impl("shims/config.cjs"),
       loadPackageAssetBytes: unavailable("server-only", "reads package files from the server's disk instead of the packageAssets capability"),
       loadPackageAssetJson: impl("shims/config.cjs"),
       managedWorkspaceKey: unavailable("server-only", "names a server workspace"),

@@ -10,6 +10,7 @@
 
 import { DocumentShare, Storyboard } from "@nodetool-ai/models";
 import {
+  isShortResourceId,
   resolveEffectiveProductionRequirement,
   type Shot
 } from "@nodetool-ai/protocol";
@@ -49,13 +50,49 @@ function boardShots(board: Storyboard): Shot[] {
   return doc.shots.length > 0 ? doc.shots : (doc.screenplay?.shots ?? []);
 }
 
-/** The stored ref of a still or clip version, or "" when it names nothing. */
+const STORAGE_PATH = "/api/storage/";
+
+/**
+ * The asset id a stored-file ref names: the file name of an `asset://` ref or
+ * of a `/api/storage/` URL, without its extension or thumbnail suffix. Null
+ * for a ref that names no stored file (a remote URL, `data:`, `package://`).
+ */
+function storedFileIdOf(ref: string): string | null {
+  let path: string;
+  if (ref.startsWith("asset://")) {
+    path = ref.slice("asset://".length);
+  } else if (ref.includes(STORAGE_PATH)) {
+    path = ref.slice(ref.indexOf(STORAGE_PATH) + STORAGE_PATH.length);
+  } else {
+    return null;
+  }
+  const file = path.split(/[?#]/)[0].split("/").pop() ?? "";
+  return file.replace(/\.[^.]*$/, "").replace(/_(?:thumb|proxy)$/, "");
+}
+
+/**
+ * Whether a review link may serve `ref`. The owner's bytes are read as the
+ * owner, and an owner lookup also resolves a 12-character short id. A board
+ * is written by its editors too, and the rule on what an editor may add
+ * (`checkAttach`) only sees full ids, so a ref that names a stored file by
+ * its short id is not served.
+ */
+function isServableRef(ref: string): boolean {
+  const id = storedFileIdOf(ref);
+  return id === null || !isShortResourceId(id);
+}
+
+/**
+ * The stored ref of a still or clip version, or "" when it names nothing a
+ * review link may serve.
+ */
 function refOf(
   version: { uri?: string | null; asset_id?: string | null } | null | undefined
 ): string {
   if (!version) return "";
-  if (version.uri) return version.uri;
-  return version.asset_id ? `asset://${version.asset_id}` : "";
+  const ref =
+    version.uri || (version.asset_id ? `asset://${version.asset_id}` : "");
+  return ref && isServableRef(ref) ? ref : "";
 }
 
 /** The clip a shot plays. A motion-graphics shot is shown by its still. */

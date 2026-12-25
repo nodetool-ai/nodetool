@@ -156,12 +156,15 @@ Element indexes are rebuilt on every `browser_view`, so an agent views before it
 
 `extension_connected` is `null` on the local transport, where the question does not apply.
 
-**Not available on nodetool.ai.** The cloud profile drops all fourteen: the
-browser session is one page per server process, shared by every caller, which
-is a single-tenant shape — and the extension transport would put one user's own
-Chrome behind a shared server. They are offered
-where the machine belongs to its user: the desktop app, a local server, or a
-self-hosted install (`NODETOOL_NODE_PROFILE=full`).
+**Not available on nodetool.ai or on a server people sign in to.** The cloud
+profile and any server that enforces sign-in (Supabase or OIDC) drop all
+fourteen: the browser session is one page per server process, shared by every
+caller, which is a single-tenant shape — and the extension transport would put
+one user's own Chrome behind a shared server. They are offered where the
+machine belongs to its user: the desktop app, a local server, or a self-hosted
+install without enforced sign-in (`NODETOOL_NODE_PROFILE=full`). The same
+servers also refuse extension pairing: `/ws/extension` and
+`/api/extension/pair` are not mounted there.
 
 Permission-wise: reading the page (`browser_status`, `browser_view`, `browser_console_view`) is classified `read`, `browser_restart` and `browser_console_exec` are `execute`, and everything that acts on the page — a click, a keystroke, an upload — is `external`, because it lands on a third-party site inside the user's own logged-in session.
 
