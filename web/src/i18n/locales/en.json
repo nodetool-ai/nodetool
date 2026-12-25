@@ -22228,7 +22228,6 @@
       "redrawsPriced": "Draws {{images}} for what changed, about {{cost}}, keeps the rest, and rebuilds the level. The assistant then tunes it in the editor."
     },
     "app": {
-      "subline": "Describe the page, review its design, then build and test-run it.",
       "redesign": "Re-design the app",
       "creatingApp": "Creating your app",
       "describeFirst": "Describe the app first",

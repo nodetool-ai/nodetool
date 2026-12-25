@@ -22228,7 +22228,6 @@
       "redrawsPriced": "Piirtää {{images}} muuttuneista osista, noin {{cost}}, säilyttää loput ja rakentaa kentän uudelleen. Avustaja hioo sen sitten editorissa."
     },
     "app": {
-      "subline": "Kuvaile sivu, tarkista sen suunnitelma ja rakenna ja testaa se.",
       "redesign": "Suunnittele sovellus uudelleen",
       "creatingApp": "Sovellustasi luodaan",
       "describeFirst": "Kuvaile ensin sovellus",

@@ -22558,7 +22558,6 @@
       "redrawsPriced": "Dessine {{images}} pour ce qui a changé, environ {{cost}}, conserve le reste et recrée le niveau. L'assistant l'ajuste ensuite dans l'éditeur."
     },
     "app": {
-      "subline": "Décrivez la page, relisez son design, puis créez-la et testez-la.",
       "redesign": "Refaire le design de l'app",
       "creatingApp": "Création de votre app",
       "describeFirst": "Décrivez d'abord l'app",

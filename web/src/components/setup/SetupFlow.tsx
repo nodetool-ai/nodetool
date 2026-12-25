@@ -22,9 +22,11 @@ import React, {
 import { useTranslation } from "react-i18next";
 import { useMediaQuery } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
+import CheckIcon from "@mui/icons-material/Check";
 
 import {
   AlertBanner,
+  BORDER_RADIUS,
   Box,
   Caption,
   Dialog,
@@ -33,6 +35,7 @@ import {
   FlexRow,
   FONT_SIZE_SANS,
   GAP,
+  ICON_SIZE,
   PADDING,
   ScrollArea,
   SPACING,
@@ -48,6 +51,7 @@ import type {
   SetupStep
 } from "./types";
 import { refusalText } from "./refusalText";
+import { SETUP_FLOW_MAX_WIDTH } from "./layout";
 
 const GenerationEstimateLine = lazy(() =>
   import("./GenerationSummary").then((module) => ({
@@ -276,7 +280,7 @@ export function SetupFlow<Stage extends string>({
     } finally {
       setChangingFlow(false);
     }
-  }, [onChangeFlow]);
+  }, [onChangeFlow, t]);
 
   const canceled = canceledStage === stage || step?.canceled === true;
   const canceling = cancelingStage === stage;
@@ -399,7 +403,7 @@ export function SetupFlow<Stage extends string>({
         activeOperationRef.current = null;
       }
     }
-  }, [currentIndex, isCurrent, onStageChange, readOnly, step, steps]);
+  }, [currentIndex, isCurrent, onStageChange, readOnly, step, steps, t]);
 
   const handleCancel = useCallback(() => {
     if (!step || !pending) {
@@ -464,7 +468,7 @@ export function SetupFlow<Stage extends string>({
     } finally {
       setBusy(false);
     }
-  }, [currentIndex, isCurrent, onStageChange, readOnly, step, steps]);
+  }, [currentIndex, isCurrent, onStageChange, readOnly, step, steps, t]);
 
   const blocked = step?.canAdvance === false;
   const handlePrimaryAction = backToStep ? handleBackToStep : handlePrimary;
@@ -598,7 +602,9 @@ export function SetupFlow<Stage extends string>({
       fullHeight
       gap={narrow ? GAP.comfortable : GAP.spacious}
       padding={narrow ? PADDING.spacious : PADDING.section}
-      sx={{ minHeight: 0 }}
+      // A wide window does not stretch a brief field or a row of cards edge
+      // to edge: the flow keeps a reading width and centers in the rest.
+      sx={{ minHeight: 0, maxWidth: SETUP_FLOW_MAX_WIDTH, marginX: "auto" }}
     >
       {/* The flow's name is an eyebrow on the stepper's row, not a heading:
           every host already names the document above this panel, and the
@@ -634,6 +640,8 @@ export function SetupFlow<Stage extends string>({
                     label: entry.label
                   })
                 : `${index + 1}. ${entry.label}`;
+              const done = index < currentEntry;
+              const current = index === currentEntry;
               return (
                 <FlexRow
                   component="li"
@@ -647,16 +655,27 @@ export function SetupFlow<Stage extends string>({
                       sx={{
                         width: SPACING_PX.xl,
                         height: "1px",
-                        backgroundColor: "divider"
+                        backgroundColor: done || current ? "primary.main" : "divider"
                       }}
                     />
                   ) : null}
-                  {index < currentEntry ? (
+                  {done ? (
+                    // A finished step is a way back to it, so it reads as a
+                    // quiet link with a check rather than as the step in hand.
                     <EditorButton
                       variant="text"
                       onClick={() => handleRewind(entry.lastIndex)}
                       disabled={locked || readOnly || step.holdNavigation}
-                      sx={{ fontSize: FONT_SIZE_SANS.body }}
+                      startIcon={
+                        <CheckIcon
+                          sx={{ fontSize: ICON_SIZE.sm, color: "primary.main" }}
+                        />
+                      }
+                      sx={{
+                        fontSize: FONT_SIZE_SANS.body,
+                        color: "text.secondary",
+                        "&:hover": { color: "text.primary" }
+                      }}
                     >
                       {text}
                     </EditorButton>
@@ -664,11 +683,19 @@ export function SetupFlow<Stage extends string>({
                     <Text
                       size="normal"
                       component="span"
-                      color={index === currentEntry ? "primary" : "secondary"}
-                      aria-current={index === currentEntry ? "step" : undefined}
+                      color={current ? theme.vars.palette.text.primary : "secondary"}
+                      aria-current={current ? "step" : undefined}
                       sx={{
-                        fontWeight: index === currentEntry ? 500 : 400,
-                        whiteSpace: "nowrap"
+                        fontWeight: current ? 500 : 400,
+                        whiteSpace: "nowrap",
+                        // Every label keeps the pill's padding, so the row does
+                        // not shift when the current step moves on.
+                        paddingX: SPACING.md,
+                        paddingY: SPACING.xs,
+                        borderRadius: BORDER_RADIUS.pill,
+                        backgroundColor: current
+                          ? "action.selected"
+                          : "transparent"
                       }}
                     >
                       {text}
@@ -680,12 +707,6 @@ export function SetupFlow<Stage extends string>({
           </FlexRow>
         </Box>
       </FlexRow>
-
-      {labels.subline ? (
-        <Text size="normal" color="secondary">
-          {labels.subline}
-        </Text>
-      ) : null}
 
       {readOnly ? (
         <AlertBanner
@@ -834,14 +855,18 @@ export function SetupFlow<Stage extends string>({
               {/* Back sits at the primary's height and text size. It is the quieter
                 of the two, which the text variant already says; making it smaller
                 as well put it under the weight of ordinary body copy. */}
-              <EditorButton
-                variant="text"
-                size="large"
-                onClick={handleBack}
-                disabled={currentIndex === 0 || locked || step.holdNavigation}
-              >
-                {t("pass3_4.setupFlow.actions.back")}
-              </EditorButton>
+              {/* The first step has nowhere to go back to, so it shows no
+                dead Back button. */}
+              {currentIndex > 0 ? (
+                <EditorButton
+                  variant="text"
+                  size="large"
+                  onClick={handleBack}
+                  disabled={locked || step.holdNavigation}
+                >
+                  {t("pass3_4.setupFlow.actions.back")}
+                </EditorButton>
+              ) : null}
               {/* The way out of the wrong card. It stands where `Back` is dead, on
                 the first step, and only when a host can actually perform the
                 switch — an enabled control that does nothing is worse than none. */}

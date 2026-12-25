@@ -22228,7 +22228,6 @@
       "redrawsPriced": "为有变化的部分绘制 {{images}}，约 {{cost}}，保留其余素材，并重新构建关卡。之后由助手在编辑器中调整。"
     },
     "app": {
-      "subline": "描述页面，查看设计，然后构建并试运行。",
       "redesign": "重新设计应用",
       "creatingApp": "正在创建你的应用",
       "describeFirst": "请先描述应用",

@@ -22228,7 +22228,6 @@
       "redrawsPriced": "Ritar {{images}} för det som ändrats, cirka {{cost}}, behåller resten och bygger om banan. Sedan finjusterar assistenten den i redigeraren."
     },
     "app": {
-      "subline": "Beskriv sidan, granska designen och bygg och testkör den sedan.",
       "redesign": "Gör om appens design",
       "creatingApp": "Skapar din app",
       "describeFirst": "Beskriv appen först",
