@@ -165,8 +165,9 @@ export interface CreativeCanvasState extends CanvasDocument {
   /** O(1) item lookup kept in sync with `items` (never persisted). */
   itemsById: Readonly<Record<string, CanvasItem>>;
   /**
-   * Collapsed storyboard shot node ids whose child annotations remain in
-   * `items` with their relative coordinates, hidden until expanded (never persisted).
+   * Hidden storyboard shot node ids (collapsed scenes or shots filtered out of
+   * a scene-scoped strip) whose child annotations remain in `items` with their
+   * relative coordinates until visible again (never persisted).
    */
   hiddenParentIds: Readonly<Record<string, true>>;
   /**
@@ -226,12 +227,15 @@ export interface CreativeCanvasState extends CanvasDocument {
    * Reconcile the `storyboard-shot` child items owned by a strip without
    * pushing an undo snapshot. Preserves existing decision metadata, selection
    * for surviving shots, and any relationships targeting their deterministic ids.
+   * `hiddenShotIds` lists shot node ids that still exist on the board but are
+   * currently not shown in this strip (collapsed scenes or other scenes outside
+   * a scene-scoped filter), preserving their annotations until shown again.
    */
   syncStoryboardShots: (
     stripId: string,
     shots: StoryboardShotItem[],
     stripSize?: { width: number; height: number },
-    collapsedShotIds?: readonly string[]
+    hiddenShotIds?: readonly string[]
   ) => void;
   setSelection: (ids: string[]) => void;
   setTool: (tool: CanvasTool) => void;
@@ -532,10 +536,10 @@ export const createCreativeCanvasStore = (
   );
   const initialDoc: CanvasDocument =
     initialItems === doc.items ? doc : { ...doc, items: initialItems };
-  const collapsedShotIdsByStrip = new Map<string, string[]>();
+  const hiddenShotIdsByStrip = new Map<string, string[]>();
   const buildHiddenParentIds = (): Record<string, true> => {
     const next: Record<string, true> = {};
-    for (const ids of collapsedShotIdsByStrip.values()) {
+    for (const ids of hiddenShotIdsByStrip.values()) {
       for (const shotId of ids) {
         next[shotId] = true;
       }
@@ -826,9 +830,9 @@ export const createCreativeCanvasStore = (
           const item = state.itemsById[id];
           if (item?.type === "storyboard-strip") {
             removedStripIds.push(id);
-            const collapsed = collapsedShotIdsByStrip.get(id);
-            if (collapsed) {
-              seeds.push(...collapsed);
+            const hidden = hiddenShotIdsByStrip.get(id);
+            if (hidden) {
+              seeds.push(...hidden);
             }
             const prefix = `sbshot:${id}:`;
             for (const candidate of state.items) {
@@ -849,7 +853,7 @@ export const createCreativeCanvasStore = (
         let hiddenParentIdsPatch: Record<string, true> | undefined;
         if (removedStripIds.length > 0) {
           for (const stripId of removedStripIds) {
-            collapsedShotIdsByStrip.delete(stripId);
+            hiddenShotIdsByStrip.delete(stripId);
           }
           hiddenParentIdsPatch = buildHiddenParentIds();
         }
@@ -1095,7 +1099,7 @@ export const createCreativeCanvasStore = (
         });
       },
 
-      syncStoryboardShots: (stripId, shots, stripSize, collapsedShotIds = []) => {
+      syncStoryboardShots: (stripId, shots, stripSize, hiddenShotIds = []) => {
         const state = get();
         const existingShots: StoryboardShotItem[] = [];
         const existingById = new Map<string, StoryboardShotItem>();
@@ -1122,20 +1126,26 @@ export const createCreativeCanvasStore = (
         });
 
         const nextShotIds = new Set(reconciled.map((s) => s.id));
-        const collapsedShotIdSet = new Set(collapsedShotIds);
-        const prevCollapsed = collapsedShotIdsByStrip.get(stripId) ?? [];
-        const collapsedChanged =
-          prevCollapsed.length !== collapsedShotIds.length ||
-          collapsedShotIds.some((id, idx) => prevCollapsed[idx] !== id);
+        const hiddenShotIdSet = new Set(hiddenShotIds);
+        const prevHidden = hiddenShotIdsByStrip.get(stripId) ?? [];
+        const hiddenChanged =
+          prevHidden.length !== hiddenShotIds.length ||
+          hiddenShotIds.some((id, idx) => prevHidden[idx] !== id);
 
         // Identify shots that were truly deleted from the storyboard (neither
-        // visible nor currently collapsed) so their orphaned children can be
-        // removed cleanly without disturbing annotations on collapsed shots.
+        // visible in this strip nor present elsewhere on the board) so their
+        // orphaned children and arrows can be cleaned up without disturbing
+        // annotations on collapsed or filtered-out shots.
         const stripShotPrefix = `sbshot:${stripId}:`;
         const trulyDeletedShotIds = new Set<string>();
         for (const prevShot of existingShots) {
-          if (!nextShotIds.has(prevShot.id) && !collapsedShotIdSet.has(prevShot.id)) {
+          if (!nextShotIds.has(prevShot.id) && !hiddenShotIdSet.has(prevShot.id)) {
             trulyDeletedShotIds.add(prevShot.id);
+          }
+        }
+        for (const prevHiddenId of prevHidden) {
+          if (!nextShotIds.has(prevHiddenId) && !hiddenShotIdSet.has(prevHiddenId)) {
+            trulyDeletedShotIds.add(prevHiddenId);
           }
         }
         for (const item of state.items) {
@@ -1143,9 +1153,25 @@ export const createCreativeCanvasStore = (
             item.parentId &&
             item.parentId.startsWith(stripShotPrefix) &&
             !nextShotIds.has(item.parentId) &&
-            !collapsedShotIdSet.has(item.parentId)
+            !hiddenShotIdSet.has(item.parentId)
           ) {
             trulyDeletedShotIds.add(item.parentId);
+          }
+        }
+        for (const rel of state.relationships) {
+          if (
+            rel.source.startsWith(stripShotPrefix) &&
+            !nextShotIds.has(rel.source) &&
+            !hiddenShotIdSet.has(rel.source)
+          ) {
+            trulyDeletedShotIds.add(rel.source);
+          }
+          if (
+            rel.target.startsWith(stripShotPrefix) &&
+            !nextShotIds.has(rel.target) &&
+            !hiddenShotIdSet.has(rel.target)
+          ) {
+            trulyDeletedShotIds.add(rel.target);
           }
         }
         const orphanedFromDeletedShots =
@@ -1190,17 +1216,17 @@ export const createCreativeCanvasStore = (
         if (
           !sizeChanged &&
           !shotsChanged &&
-          !collapsedChanged &&
+          !hiddenChanged &&
           !hasOrphanedChildren &&
           !hasOrphanedRels
         ) {
           return;
         }
 
-        if (collapsedShotIds.length > 0) {
-          collapsedShotIdsByStrip.set(stripId, [...collapsedShotIds]);
+        if (hiddenShotIds.length > 0) {
+          hiddenShotIdsByStrip.set(stripId, [...hiddenShotIds]);
         } else {
-          collapsedShotIdsByStrip.delete(stripId);
+          hiddenShotIdsByStrip.delete(stripId);
         }
         const nextHiddenParentIds = buildHiddenParentIds();
 

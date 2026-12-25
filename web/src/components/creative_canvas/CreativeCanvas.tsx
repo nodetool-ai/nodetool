@@ -186,24 +186,59 @@ const dragClientPoint = (event: MouseEvent | TouchEvent): { x: number; y: number
   return touch ? { x: touch.clientX, y: touch.clientY } : null;
 };
 
-const INTERACTIVE_CONTROL_SELECTOR =
-  'button, a[href], select, summary, input, textarea, [contenteditable], [role="button"], [role="link"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="tab"], [role="checkbox"], [role="switch"], [role="radio"], [role="option"], [role="slider"], [role="combobox"], [role="dialog"], [role="menu"], [role="listbox"]';
+const BLOCKING_INTERACTIVE_SELECTOR =
+  'input, textarea, select, [contenteditable], [role="dialog"], [role="menu"], [role="listbox"], [role="combobox"]';
 
-const isInteractiveElement = (node: EventTarget | null | undefined): boolean => {
+const ACTIVATABLE_CONTROL_SELECTOR =
+  'button, a[href], summary, [role="button"], [role="link"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="tab"], [role="checkbox"], [role="switch"], [role="radio"], [role="option"], [role="slider"]';
+
+const isActivationKey = (event: KeyboardEvent | undefined): boolean => {
+  if (!event) {
+    return true;
+  }
+  const key = event.key.toLowerCase();
+  return key === "enter" || key === " " || key === "space" || key === "spacebar";
+};
+
+const matchesInteractiveControl = (
+  node: EventTarget | null | undefined,
+  selector: string
+): boolean => {
+  if (!(node instanceof Element)) {
+    return false;
+  }
+  if (node.classList.contains("react-flow__node")) {
+    return false;
+  }
+  return node.closest(selector) !== null;
+};
+
+const isBlockingElement = (node: EventTarget | null | undefined): boolean => {
   if (!(node instanceof Element)) {
     return false;
   }
   if (isEditableElement(node)) {
     return true;
   }
-  if (node.classList.contains("react-flow__node")) {
-    return false;
-  }
-  return node.closest(INTERACTIVE_CONTROL_SELECTOR) !== null;
+  return matchesInteractiveControl(node, BLOCKING_INTERACTIVE_SELECTOR);
 };
 
-const isInteractiveTarget = (target: EventTarget | null | undefined): boolean =>
-  isInteractiveElement(target) || isInteractiveElement(document.activeElement);
+const isInteractiveTarget = (
+  target: EventTarget | null | undefined,
+  event?: KeyboardEvent
+): boolean => {
+  if (isBlockingElement(target) || isBlockingElement(document.activeElement)) {
+    return true;
+  }
+  if (
+    isActivationKey(event) &&
+    (matchesInteractiveControl(target, ACTIVATABLE_CONTROL_SELECTOR) ||
+      matchesInteractiveControl(document.activeElement, ACTIVATABLE_CONTROL_SELECTOR))
+  ) {
+    return true;
+  }
+  return false;
+};
 
 const isEditableTarget = (target: EventTarget | null): boolean =>
   target instanceof Element && isEditableElement(target);
@@ -663,7 +698,7 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
             width: layout.width,
             height: layout.height
           },
-          layout.collapsedShotIds
+          layout.hiddenShotIds
         );
       }
     },
@@ -982,7 +1017,7 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
       if (state.editingId) {
         return false;
       }
-      return !isInteractiveTarget(event?.target ?? null);
+      return !isInteractiveTarget(event?.target ?? null, event);
     },
     [store]
   );
@@ -1044,8 +1079,8 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
   const handleEscapeShortcut = useCallback(
     (event?: KeyboardEvent) => {
       if (
-        isEditableTarget(event?.target ?? null) ||
-        isEditableTarget(document.activeElement)
+        isBlockingElement(event?.target ?? null) ||
+        isBlockingElement(document.activeElement)
       ) {
         return;
       }
@@ -1143,6 +1178,7 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
   useGlobalCombo("escape", handleEscapeShortcut, canvasComboOptions);
   useGlobalCombo("enter", handleOpenComposerShortcut, canvasComboOptions);
   useGlobalCombo("/", handleOpenComposerShortcut, canvasComboOptions);
+  useGlobalCombo("/+shift", handleOpenComposerShortcut, canvasComboOptions);
   useGlobalCombo("v", handleToolShortcut("select"), canvasComboOptions);
   useGlobalCombo("h", handleToolShortcut("hand"), canvasComboOptions);
   useGlobalCombo("t", handleToolShortcut("text"), canvasComboOptions);
@@ -1223,6 +1259,7 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
   return (
     <Box
       ref={boxRef}
+      data-workflow-editor="true"
       sx={{
         ...freshItemSx,
         // A picture takes a pin under the note tool; elsewhere text starts.

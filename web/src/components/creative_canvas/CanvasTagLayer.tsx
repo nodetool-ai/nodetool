@@ -50,11 +50,20 @@ const CanvasTagOverlay = ({
     if (hoveredItem && isCanvasItemHidden(hoveredItem, itemsById, hiddenParentIds)) {
       anchors = [];
     } else if (hoveredItem) {
-      const subset = hoveredItem.parentId && itemsById[hoveredItem.parentId]
-        ? [itemsById[hoveredItem.parentId], hoveredItem]
-        : [hoveredItem];
+      const subset = [hoveredItem];
+      const seen = new Set<string>([hoveredItem.id]);
+      let parentId = hoveredItem.parentId;
+      while (parentId && !seen.has(parentId)) {
+        seen.add(parentId);
+        const parent = itemsById[parentId];
+        if (!parent) {
+          break;
+        }
+        subset.push(parent);
+        parentId = parent.parentId;
+      }
       anchors = tagAnchors(
-        { items: subset, relationships: [], tags, selectedIds },
+        { items: subset, itemsById, hiddenParentIds, relationships: [], tags, selectedIds },
         region,
         zoom
       ).filter((anchor) => anchor.id === hoveredId);
@@ -63,7 +72,7 @@ const CanvasTagOverlay = ({
         (item) => !isCanvasItemHidden(item, itemsById, hiddenParentIds)
       );
       anchors = tagAnchors(
-        { items: visibleItems, relationships, tags, selectedIds },
+        { items: visibleItems, itemsById, hiddenParentIds, relationships, tags, selectedIds },
         region,
         zoom
       ).filter((anchor) => anchor.id === hoveredId);
@@ -81,7 +90,7 @@ const CanvasTagOverlay = ({
       }
     }
     anchors = tagAnchors(
-      { items: visibleItems, relationships, tags, selectedIds },
+      { items: visibleItems, itemsById, hiddenParentIds, relationships, tags, selectedIds },
       region,
       zoom
     ).filter((anchor) => anchor.id === hoveredId || (writing && named.has(anchor.id)));
@@ -108,7 +117,7 @@ const CanvasTagOverlay = ({
             left: 0,
             transform: `translate(${region.x + Math.max(anchor.x, 0) / zoom}px, ${region.y + Math.max(anchor.y - TAG_HEIGHT - 2, 0) / zoom}px) scale(${1 / zoom})`,
             transformOrigin: "0 0",
-            zIndex: Z_INDEX.tooltip,
+            zIndex: Z_INDEX.canvasTagOverlay,
             pointerEvents: "none",
             height: TAG_HEIGHT,
             px: SPACING.xs,

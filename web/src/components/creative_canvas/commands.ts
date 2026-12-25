@@ -278,7 +278,7 @@ const uploadCanvasImage = async (
     .getState()
     .createAsset(file, undefined, undefined, undefined, "file", projectId)
     .then((asset) => asset.id);
-  if (mediaKey && typeof trackInFlightImageUpload === "function") {
+  if (mediaKey) {
     trackInFlightImageUpload(mediaKey, assetPromise);
   }
   try {

@@ -132,6 +132,11 @@ export interface StripLayout {
   shots: StoryboardShotItem[];
   /** Deterministic node ids of shots belonging to currently collapsed scenes. */
   collapsedShotIds: string[];
+  /**
+   * Deterministic node ids of all shots present on the board that are not
+   * currently rendered in this strip (collapsed scenes or outside a scene filter).
+   */
+  hiddenShotIds: string[];
 }
 
 export const storyboardShotNodeId = (stripId: string, shotId: string): string =>
@@ -152,7 +157,8 @@ export const computeStripLayout = (
       height: Math.max(strip.height, EMPTY_STRIP_HEIGHT),
       scenes: [],
       shots: [],
-      collapsedShotIds: []
+      collapsedShotIds: [],
+      hiddenShotIds: []
     };
   }
 
@@ -236,7 +242,16 @@ export const computeStripLayout = (
       ? currentY - SCENE_GAP + STRIP_BODY_PADDING
       : EMPTY_STRIP_HEIGHT;
 
-  return { width, height, scenes, shots, collapsedShotIds };
+  const visibleShotNodeIds = new Set(shots.map((shot) => shot.id));
+  const hiddenShotIds: string[] = [];
+  for (const shot of board.shots) {
+    const nodeId = storyboardShotNodeId(strip.id, shot.id);
+    if (!visibleShotNodeIds.has(nodeId)) {
+      hiddenShotIds.push(nodeId);
+    }
+  }
+
+  return { width, height, scenes, shots, collapsedShotIds, hiddenShotIds };
 };
 
 /**
@@ -562,13 +577,13 @@ const StoryboardStripNodeInner = ({
         width: layout.width,
         height: layout.height
       },
-      layout.collapsedShotIds
+      layout.hiddenShotIds
     );
   }, [
     board,
     canvasStore,
     id,
-    layout.collapsedShotIds,
+    layout.hiddenShotIds,
     layout.height,
     layout.shots,
     layout.width

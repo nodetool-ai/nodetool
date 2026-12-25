@@ -8,7 +8,7 @@
  * Captures are for reading. No image model ever gets one.
  */
 
-import type { CreativeCanvasState } from "./CreativeCanvasStore";
+import { isCanvasItemHidden, type CreativeCanvasState } from "./CreativeCanvasStore";
 import { computeStripLayout } from "./StoryboardStripNode";
 import { sanitizeSvg } from "./SvgNodeView";
 import { resolveShotInfo } from "./canvasRemarks";
@@ -34,7 +34,20 @@ import { resolveMediaUri } from "../../utils/resolveMediaUri";
 export type CaptureState = Pick<
   CreativeCanvasState,
   "items" | "relationships" | "tags" | "selectedIds" | "frame"
->;
+> &
+  Partial<Pick<CreativeCanvasState, "itemsById" | "hiddenParentIds">>;
+
+const visibleItemsOf = (
+  state: Pick<CaptureState, "items" | "itemsById" | "hiddenParentIds">
+): CanvasItem[] => {
+  const byId =
+    state.itemsById ??
+    Object.fromEntries(state.items.map((item) => [item.id, item]));
+  const hiddenParentIds = state.hiddenParentIds ?? {};
+  return state.items.filter(
+    (item) => !isCanvasItemHidden(item, byId, hiddenParentIds)
+  );
+};
 
 const INK: Record<InkColor, string> = {
   red: "#e5484d",
@@ -99,12 +112,16 @@ export interface TagAnchor {
  * items always do; the rest only when they are large enough to point at.
  */
 export const tagAnchors = (
-  state: Pick<CaptureState, "items" | "relationships" | "tags" | "selectedIds">,
+  state: Pick<
+    CaptureState,
+    "items" | "itemsById" | "hiddenParentIds" | "relationships" | "tags" | "selectedIds"
+  >,
   region: Rect,
   scale: number
 ): TagAnchor[] => {
+  const visibleItems = visibleItemsOf(state);
   const selected = new Set(state.selectedIds);
-  const byId = new Map(state.items.map((item) => [item.id, item]));
+  const byId = new Map(visibleItems.map((item) => [item.id, item]));
   const anchors: TagAnchor[] = [];
   const push = (id: string, x: number, y: number): void => {
     const tag = state.tags[id];
@@ -112,8 +129,8 @@ export const tagAnchors = (
       anchors.push({ id, tag, x: (x - region.x) * scale, y: (y - region.y) * scale });
     }
   };
-  for (const item of state.items) {
-    const rect = absoluteRect(item, state.items);
+  for (const item of visibleItems) {
+    const rect = absoluteRect(item, visibleItems);
     if (!intersects(rect, region)) {
       continue;
     }
@@ -122,7 +139,7 @@ export const tagAnchors = (
       if (item.text) {
         // Level with the words, on the side away from the stroke: above them
         // it could cover the words of the next stroke.
-        const words = strokeWordsBox(item, state.items);
+        const words = strokeWordsBox(item, visibleItems);
         const tag = state.tags[item.id];
         if (tag !== undefined) {
           const left = (rect.x + words.x - region.x) * scale;
@@ -157,8 +174,8 @@ export const tagAnchors = (
       continue;
     }
     const { label } = arrowGeometry(
-      absoluteRect(source, state.items),
-      absoluteRect(target, state.items)
+      absoluteRect(source, visibleItems),
+      absoluteRect(target, visibleItems)
     );
     if (intersects({ ...label, width: 0, height: 0 }, region)) {
       push(rel.id, label.x, label.y - 10);
@@ -651,9 +668,11 @@ export const captureBoard = async (
 ): Promise<HTMLCanvasElement> => {
   const { region, tags = true } = options;
   const scale = captureScale(options);
+  const allVisible = visibleItemsOf(state);
+  const visibleState: CaptureState = { ...state, items: allVisible };
   // Captions, labels and leader lines reach outside their item's rectangle.
-  const visible = state.items
-    .filter((item) => intersects(absoluteRect(item, state.items), region, 60) || item.type === "note")
+  const visible = allVisible
+    .filter((item) => intersects(absoluteRect(item, allVisible), region, 60) || item.type === "note")
     .sort((a, b) => Z_ORDER[a.type] - Z_ORDER[b.type]);
   const pictures = await loadPictures(visible);
 
@@ -669,12 +688,12 @@ export const captureBoard = async (
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.setTransform(scale, 0, 0, scale, -region.x * scale, -region.y * scale);
   for (const item of visible) {
-    drawItem(ctx, state, item, pictures.get(item.id));
+    drawItem(ctx, visibleState, item, pictures.get(item.id));
   }
-  drawArrows(ctx, state);
+  drawArrows(ctx, visibleState);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   if (tags) {
-    drawTags(ctx, tagAnchors(state, region, scale), canvas);
+    drawTags(ctx, tagAnchors(visibleState, region, scale), canvas);
   }
   return canvas;
 };
@@ -696,10 +715,14 @@ export const visibleRegion = (
 };
 
 /** One item with the ink on it, and room for its tag and caption. */
-export const itemRegion = (state: Pick<CaptureState, "items">, item: CanvasItem): Rect => {
-  const rects = [item, ...state.items.filter((ink) => ink.type === "ink" && ink.parentId === item.id)]
-    .map((entry) => absoluteRect(entry, state.items));
-  const bounds = boundsOf(rects) ?? absoluteRect(item, state.items);
+export const itemRegion = (
+  state: Pick<CaptureState, "items" | "itemsById" | "hiddenParentIds">,
+  item: CanvasItem
+): Rect => {
+  const allVisible = visibleItemsOf(state);
+  const rects = [item, ...allVisible.filter((ink) => ink.type === "ink" && ink.parentId === item.id)]
+    .map((entry) => absoluteRect(entry, allVisible));
+  const bounds = boundsOf(rects) ?? absoluteRect(item, allVisible);
   const pad = Math.max(12, Math.max(bounds.width, bounds.height) * 0.06);
   return {
     x: bounds.x - pad,
@@ -710,8 +733,11 @@ export const itemRegion = (state: Pick<CaptureState, "items">, item: CanvasItem)
 };
 
 /** The whole board, or null when it is empty. */
-export const boardRegion = (state: Pick<CaptureState, "items">): Rect | null => {
-  const bounds = boundsOf(state.items.map((item) => absoluteRect(item, state.items)));
+export const boardRegion = (
+  state: Pick<CaptureState, "items" | "itemsById" | "hiddenParentIds">
+): Rect | null => {
+  const visibleItems = visibleItemsOf(state);
+  const bounds = boundsOf(visibleItems.map((item) => absoluteRect(item, visibleItems)));
   return bounds
     ? { x: bounds.x - 48, y: bounds.y - 48, width: bounds.width + 96, height: bounds.height + 96 }
     : null;

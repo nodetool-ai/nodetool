@@ -7,7 +7,7 @@
 import type { StoreApi } from "zustand";
 import { isFullResourceId, isShortResourceId, shortResourceId } from "@nodetool-ai/protocol";
 
-import type { CreativeCanvasState } from "./CreativeCanvasStore";
+import { isCanvasItemHidden, type CreativeCanvasState } from "./CreativeCanvasStore";
 import { viewCapture } from "./agentView";
 import { boardRegion, captureBoard, itemRegion, toJpeg, visibleRegion } from "./canvasCapture";
 import { idForTag } from "./canvasRemarks";
@@ -205,6 +205,12 @@ export const getCanvasAgentHandler = (id: string): CanvasAgentHandler => {
 
 const round = (n: number): number => Math.round(n);
 
+const isVisibleItem = (state: CreativeCanvasState, item: CanvasItem): boolean =>
+  !isCanvasItemHidden(item, state.itemsById, state.hiddenParentIds);
+
+const visibleItemsOf = (state: CreativeCanvasState): CanvasItem[] =>
+  state.items.filter((item) => isVisibleItem(state, item));
+
 const summarizeStoryboardStrip = (
   item: StoryboardStripItem,
   summary: ItemSummary
@@ -250,7 +256,9 @@ const summarizeStoryboardShot = (
   summary.status = item.status;
   summary.reason = item.reason;
   summary.ink_marks =
-    state.items.filter((c) => c.type === "ink" && c.parentId === item.id).length || undefined;
+    state.items.filter(
+      (c) => c.type === "ink" && c.parentId === item.id && isVisibleItem(state, c)
+    ).length || undefined;
   const board = useStoryboardStore.getState().boards[item.storyboardId];
   if (!board) {
     return;
@@ -308,7 +316,10 @@ const summarize = (state: CreativeCanvasState, item: CanvasItem): ItemSummary =>
           scene_id: item.usedInShot.sceneId
         };
       }
-      summary.ink_marks = state.items.filter((c) => c.type === "ink" && c.parentId === item.id).length || undefined;
+      summary.ink_marks =
+        state.items.filter(
+          (c) => c.type === "ink" && c.parentId === item.id && isVisibleItem(state, c)
+        ).length || undefined;
       break;
     case "svg":
       summary.title = item.title;
@@ -316,7 +327,9 @@ const summarize = (state: CreativeCanvasState, item: CanvasItem): ItemSummary =>
       summary.status = item.status;
       summary.reason = item.reason;
       summary.ink_marks =
-        state.items.filter((c) => c.type === "ink" && c.parentId === item.id).length || undefined;
+        state.items.filter(
+          (c) => c.type === "ink" && c.parentId === item.id && isVisibleItem(state, c)
+        ).length || undefined;
       break;
     case "text":
     case "note":
@@ -349,7 +362,10 @@ const summarize = (state: CreativeCanvasState, item: CanvasItem): ItemSummary =>
       if (item.kind === "asset" || item.kind === "document") {
         summary.asset_id = item.refId;
       }
-      summary.ink_marks = state.items.filter((c) => c.type === "ink" && c.parentId === item.id).length || undefined;
+      summary.ink_marks =
+        state.items.filter(
+          (c) => c.type === "ink" && c.parentId === item.id && isVisibleItem(state, c)
+        ).length || undefined;
       break;
     case "storyboard-strip":
       summarizeStoryboardStrip(item, summary);
@@ -372,18 +388,19 @@ const summarize = (state: CreativeCanvasState, item: CanvasItem): ItemSummary =>
 
 /** Resolve an item number, a full item id or a unique 12-character prefix. */
 const findItem = (state: CreativeCanvasState, id: string): CanvasItem | undefined => {
+  const visibleItems = visibleItemsOf(state);
   const named = idForTag(state, id);
   if (named !== null) {
-    return state.items.find((candidate) => candidate.id === named);
+    return visibleItems.find((candidate) => candidate.id === named);
   }
-  const exact = state.items.find((candidate) => candidate.id === id);
+  const exact = visibleItems.find((candidate) => candidate.id === id);
   if (exact) {
     return exact;
   }
   if (!isShortResourceId(id)) {
     return undefined;
   }
-  const matches = state.items.filter(
+  const matches = visibleItems.filter(
     (candidate) => isFullResourceId(candidate.id) && shortResourceId(candidate.id) === id
   );
   if (matches.length > 1) {
@@ -538,11 +555,12 @@ export const createCanvasAgentHandler = (
 ): CanvasAgentHandler => {
   const anchorFor = (placement: CanvasPlacement | undefined): Rect => {
     const state = store.getState();
+    const visibleItems = visibleItemsOf(state);
     const ids = placement?.beside?.length ? placement.beside : state.selectedIds;
     const rects = ids
       .map((id) => findItem(state, id))
       .filter((item): item is CanvasItem => Boolean(item))
-      .map((item) => absoluteRect(item, state.items));
+      .map((item) => absoluteRect(item, visibleItems));
     const bounds = boundsOf(rects);
     if (bounds) {
       return bounds;
@@ -601,21 +619,24 @@ export const createCanvasAgentHandler = (
   return {
     getState: (scope) => {
       const state = store.getState();
-      const selected = new Set(state.selectedIds);
-      let items = state.items;
+      const visibleItems = visibleItemsOf(state);
+      const visibleIds = new Set(visibleItems.map((item) => item.id));
+      const selectedIds = state.selectedIds.filter((id) => visibleIds.has(id));
+      const selected = new Set(selectedIds);
+      let items = visibleItems;
       if (scope === "selection" && selected.size > 0) {
         // The selection, the ink on it, the frames that hold it, and any
         // linked or spatially nearby storyboard strips for scene context.
         const frames = new Set(
-          state.selectedIds.map((id) => containingFrame(state, id)?.id).filter(Boolean)
+          selectedIds.map((id) => containingFrame(state, id)?.id).filter(Boolean)
         );
         const linkedStoryboardIds = new Set<string>();
         const selectedRects: Rect[] = [];
-        for (const candidate of state.items) {
+        for (const candidate of visibleItems) {
           if (!selected.has(candidate.id)) {
             continue;
           }
-          selectedRects.push(absoluteRect(candidate, state.items));
+          selectedRects.push(absoluteRect(candidate, visibleItems));
           if (candidate.type === "image" && candidate.usedInShot) {
             linkedStoryboardIds.add(candidate.usedInShot.storyboardId);
           } else if (candidate.type === "storyboard-shot" || candidate.type === "take") {
@@ -630,6 +651,9 @@ export const createCanvasAgentHandler = (
         const selectionBounds = boundsOf(selectedRects);
         const relConnected = new Set<string>();
         for (const rel of state.relationships) {
+          if (!visibleIds.has(rel.source) || !visibleIds.has(rel.target)) {
+            continue;
+          }
           if (selected.has(rel.source)) {
             relConnected.add(rel.target);
           }
@@ -637,7 +661,7 @@ export const createCanvasAgentHandler = (
             relConnected.add(rel.source);
           }
         }
-        items = state.items.filter(
+        items = visibleItems.filter(
           (item) =>
             selected.has(item.id) ||
             (item.parentId !== undefined && selected.has(item.parentId)) ||
@@ -646,18 +670,20 @@ export const createCanvasAgentHandler = (
             (item.type === "storyboard-strip" &&
               (linkedStoryboardIds.has(item.storyboardId) ||
                 (selectionBounds !== null &&
-                  rectDistance(selectionBounds, absoluteRect(item, state.items)) <=
+                  rectDistance(selectionBounds, absoluteRect(item, visibleItems)) <=
                     NEARBY_STRIP_DISTANCE)))
         );
       }
       const ids = new Set(items.map((item) => item.id));
       const relevant = (rel: CanvasRelationship): boolean =>
-        scope === "all" || ids.has(rel.source) || ids.has(rel.target);
+        visibleIds.has(rel.source) &&
+        visibleIds.has(rel.target) &&
+        (scope === "all" || ids.has(rel.source) || ids.has(rel.target));
       return {
         canvas_id: state.id,
         title: state.title,
         scope: scope === "selection" && selected.size === 0 ? "all" : scope,
-        selection: state.selectedIds,
+        selection: selectedIds,
         items: items.map((item) => summarize(state, item)),
         arrows: state.relationships
           .filter((rel) => rel.type === "annotation" && relevant(rel))
@@ -782,7 +808,13 @@ export const createCanvasAgentHandler = (
       const state = store.getState();
       const first = loaded[0];
       const cell = fitSize(first.width, first.height, 300);
-      const layout = placeGroupBeside(anchorFor(placement), loaded.length, cell, state.items, placement?.direction ?? "right");
+      const layout = placeGroupBeside(
+        anchorFor(placement),
+        loaded.length,
+        cell,
+        visibleItemsOf(state),
+        placement?.direction ?? "right"
+      );
       const useFrame = loaded.length > 1 || Boolean(title);
       const offsetX = useFrame ? 0 : FRAME_PADDING;
       const offsetY = useFrame ? 0 : FRAME_HEADER;
@@ -831,7 +863,7 @@ export const createCanvasAgentHandler = (
       const rect = placeItemBeside(
         anchorFor(placement),
         { width: clampedWidth, height: clampedHeight },
-        state.items,
+        visibleItemsOf(state),
         placement?.direction ?? "right"
       );
       const item: SvgItem = {
@@ -894,7 +926,7 @@ export const createCanvasAgentHandler = (
         const noteRect = placeItemBeside(
           anchorRect,
           { width: noteWidth, height: noteHeight },
-          state.items,
+          visibleItemsOf(state),
           "right"
         );
         const note: NoteItem = {
@@ -956,7 +988,7 @@ export const createCanvasAgentHandler = (
       const container = placeItemBeside(
         anchorFor(placement),
         { width: totalWidth, height: totalHeight },
-        state.items,
+        visibleItemsOf(state),
         placement?.direction ?? "right"
       );
 
@@ -996,7 +1028,7 @@ export const createCanvasAgentHandler = (
       const rect = placeItemBeside(
         anchorFor(placement),
         { width, height },
-        state.items,
+        visibleItemsOf(state),
         placement?.direction ?? "right"
       );
       const base = { id: newId(), ...rect, content, createdBy: "agent" as const };
@@ -1008,7 +1040,13 @@ export const createCanvasAgentHandler = (
     annotate: ({ target, text }) => {
       const state = store.getState();
       const targetItem = requireItem(state, target);
-      const layout = placeGroupBeside(anchorFor({ beside: [targetItem.id] }), 1, { width: 240, height: 110 }, state.items, "right");
+      const layout = placeGroupBeside(
+        anchorFor({ beside: [targetItem.id] }),
+        1,
+        { width: 240, height: 110 },
+        visibleItemsOf(state),
+        "right"
+      );
       const cell = layout.cells[0];
       const note: NoteItem = {
         id: newId(),
@@ -1086,20 +1124,51 @@ export const createCanvasAgentHandler = (
 
     removeItems: (itemIds) => {
       const state = store.getState();
+      const visibleIds = new Set(visibleItemsOf(state).map((item) => item.id));
       const arrowIds: string[] = [];
+      const arrowIdSet = new Set<string>();
       const resolvedIds: string[] = [];
+      const resolvedIdSet = new Set<string>();
+      const protectedShotIds: string[] = [];
       for (const id of itemIds) {
         const named = idForTag(state, id) ?? id;
-        if (state.relationships.some((rel) => rel.id === named)) {
-          arrowIds.push(named);
+        const rel = state.relationships.find(
+          (candidate) =>
+            candidate.id === named &&
+            visibleIds.has(candidate.source) &&
+            visibleIds.has(candidate.target)
+        );
+        if (rel) {
+          if (!arrowIdSet.has(rel.id)) {
+            arrowIdSet.add(rel.id);
+            arrowIds.push(rel.id);
+          }
         } else {
-          resolvedIds.push(requireItem(state, id).id);
+          const item = requireItem(state, id);
+          if (item.type === "storyboard-shot") {
+            if (!protectedShotIds.includes(item.id)) {
+              protectedShotIds.push(item.id);
+            }
+          } else if (!resolvedIdSet.has(item.id)) {
+            resolvedIdSet.add(item.id);
+            resolvedIds.push(item.id);
+          }
         }
+      }
+      if (protectedShotIds.length > 0) {
+        throw new Error(
+          `Cannot remove storyboard shot${protectedShotIds.length === 1 ? "" : "s"} directly (${protectedShotIds.join(", ")}). Remove the parent storyboard strip or delete the shot from the storyboard instead.`
+        );
       }
       if (resolvedIds.length > 0 || arrowIds.length > 0) {
         state.removeItemsAndRelationships(resolvedIds, arrowIds);
       }
-      return [...resolvedIds, ...arrowIds];
+      const after = store.getState();
+      const remainingRelIds = new Set(after.relationships.map((rel) => rel.id));
+      return [
+        ...resolvedIds.filter((id) => after.itemsById[id] === undefined),
+        ...arrowIds.filter((id) => !remainingRelIds.has(id))
+      ];
     }
   };
 };

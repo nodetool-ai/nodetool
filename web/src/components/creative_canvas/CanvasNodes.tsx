@@ -749,7 +749,6 @@ const SlotNodeView = ({ id, data }: NodeProps<CanvasNode>): React.ReactElement =
       <HiddenHandles />
       {item.error ? (
         <FlexColumn
-          className="nodrag nopan"
           sx={{
             width: "100%",
             height: "100%",
@@ -761,6 +760,7 @@ const SlotNodeView = ({ id, data }: NodeProps<CanvasNode>): React.ReactElement =
         >
           <ErrorBanner
             compact
+            className="nodrag nopan"
             report={{
               source: "provider-call",
               summary: "Canvas image generation failed",
