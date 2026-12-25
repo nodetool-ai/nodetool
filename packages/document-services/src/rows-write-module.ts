@@ -69,7 +69,7 @@ const entitySource = z.object({
 
 export const entityUpsertInput = z.object({
   ...scopeField,
-  projectId: z.string().optional(),
+  projectId: z.string().min(1).optional(),
   kind: entityKind,
   name: z.string().min(1),
   descriptor: z.string(),
@@ -162,7 +162,7 @@ export const rowsWrite = defineModule({
         const userId = ctx.caller.userId;
         const scope = writeScope(userId, scopeInput);
         await entityAsset(userId, fields.imageAssetId, scope);
-        if (fields.projectId !== undefined) scope.require(fields.projectId, "the target project");
+        if (fields.projectId) scope.require(fields.projectId, "the target project");
         // With no project the search for the row to overwrite reads every project of the caller.
         else if (scope.limited) throw new RowWriteRefusal("projectId is required under a limited scope", 400);
         return entityWrites().upsertEntity({ ...fields, userId });

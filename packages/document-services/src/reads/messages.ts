@@ -35,7 +35,7 @@ export async function listMessages(
 ): Promise<{ messages: Message[]; next: string | null } | null> {
   const thread = await Thread.get<Thread>(input.thread_id);
   if (thread && thread.user_id !== userId) return null;
-  const [messages, cursor] = await Message.paginate(input.thread_id, {
+  const [messages, cursor] = await Message.paginate(thread?.id ?? input.thread_id, {
     limit: input.limit,
     startKey: input.cursor,
     reverse: input.reverse

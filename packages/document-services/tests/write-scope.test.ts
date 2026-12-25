@@ -5,7 +5,8 @@
  */
 
 import { beforeEach, describe, expect, it } from "vitest";
-import { Project, TimelineSequence, Workflow, initTestDb } from "@nodetool-ai/models";
+import { Application, Project, TimelineSequence, Workflow, initTestDb } from "@nodetool-ai/models";
+import { createEmptyDocument } from "@nodetool-ai/app-runtime";
 import { createDocumentInScope, removeDocumentInScope } from "../src/lifecycle.js";
 import { ScopeDenied } from "../src/write-scope.js";
 
@@ -86,5 +87,30 @@ describe("document lifecycle under a project scope", () => {
       createDocumentInScope({ kind: "timeline", userId: USER, body: { name: "T", projectId, ...frame } }, inP1);
     await expect(create(p2)).rejects.toBeInstanceOf(ScopeDenied);
     expect((await create(p1)).project_id).toBe(p1);
+  });
+
+  it("normalizes padded application ids before checking limited scope", async () => {
+    const foreign = await Application.create<Application>({
+      user_id: USER,
+      project_id: p2,
+      name: "Foreign App",
+      document: JSON.stringify(createEmptyDocument())
+    });
+    await expect(
+      createDocumentInScope(
+        {
+          kind: "application",
+          userId: USER,
+          body: {
+            id: `  ${foreign.id}  `,
+            name: "Retry",
+            description: "",
+            projectId: p1,
+            document: async () => createEmptyDocument()
+          }
+        },
+        inP1
+      )
+    ).rejects.toBeInstanceOf(ScopeDenied);
   });
 });
