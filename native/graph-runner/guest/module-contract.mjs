@@ -90,6 +90,7 @@ export const MODULES = {
       RecoverableNodeError: realRuntime("recoverable-node-error.js"),
       SVG_MIME: realRuntime("providers/image-mime.js"),
       WEB_SEARCH_TOOL_NAME: realRuntime("providers/types.js"),
+      WorkspacePathError: realWorkspace,
       WorkspaceReservedPathError: realWorkspace,
       assertLocalPathIsOwn: impl("host/runtime.mjs"),
       assetRefToPromptToken: realRuntime("prompt-asset-refs"),
