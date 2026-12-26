@@ -175,6 +175,78 @@ describe("openNativeDocumentSession fallback", () => {
       reason: "binary_unavailable"
     });
   });
+
+  it("ASTRA2-8: preserves terminationUnconfirmed and exitConfirmed when startup fails with unconfirmed termination", async () => {
+    vi.resetModules();
+    const dir = makeTempDir("nt-doc-unconfirmed-");
+    const seed = join(dir, "seed.json");
+    const fakeBin = join(dir, "fake-doc-service");
+    writeFileSync(seed, JSON.stringify({ tracks: [], clips: [] }));
+    writeFileSync(fakeBin, "");
+
+    let resolveExit!: (info: { code: number | null; signal: NodeJS.Signals | null }) => void;
+    const exitConfirmed = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
+      (resolvePromise) => {
+        resolveExit = resolvePromise;
+      }
+    );
+    const startupError = new Error("Incompatible document service endpoint");
+    const terminationError = new Error("kill EPERM");
+    const unconfirmedErr = Object.assign(
+      new Error("Incompatible document service endpoint (child termination unconfirmed: kill EPERM)", {
+        cause: startupError
+      }),
+      {
+        terminationUnconfirmed: true as const,
+        terminationError,
+        startupError,
+        exitConfirmed
+      }
+    );
+
+    try {
+      vi.doMock("@nodetool-ai/service-runtime", () => ({
+        findDocumentBinary: () => fakeBin,
+        binaryName: () => "@nodetool-ai/native-runtime-darwin-arm64",
+        openDocument: async () => {
+          throw unconfirmedErr;
+        },
+        openSharedDocument: async () => {
+          throw unconfirmedErr;
+        }
+      }));
+      const fresh = await import("../src/native-session.js");
+
+      for (const shared of [false, true]) {
+        let caught: unknown = null;
+        try {
+          await fresh.openNativeDocumentSession({
+            kind: "timeline",
+            file: seed,
+            state: join(dir, `state-${String(shared)}`),
+            shared,
+            binary: fakeBin
+          });
+        } catch (err) {
+          caught = err;
+        }
+        expect(caught).toBe(unconfirmedErr);
+        expect(fresh.isUnconfirmedDocumentServiceTerminationError(caught)).toBe(true);
+        if (fresh.isUnconfirmedDocumentServiceTerminationError(caught)) {
+          expect(caught.terminationUnconfirmed).toBe(true);
+          expect(caught.exitConfirmed).toBe(exitConfirmed);
+          expect(caught.terminationError).toBe(terminationError);
+          expect(caught.startupError).toBe(startupError);
+        }
+      }
+
+      resolveExit({ code: 0, signal: null });
+      await expect(exitConfirmed).resolves.toEqual({ code: 0, signal: null });
+    } finally {
+      vi.doUnmock("@nodetool-ai/service-runtime");
+      vi.resetModules();
+    }
+  });
 });
 
 describe("openNativeAssetDraft", () => {

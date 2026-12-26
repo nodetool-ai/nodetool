@@ -1,11 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { PassThrough } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build as esbuild } from "esbuild";
 import {
@@ -309,14 +311,17 @@ test("saveToProject validates args, skips broadcast frames, unwraps script/story
   let extraEvents = [];
   const srv = await startMockDocumentServer((req, send) => {
     if (req.op === "open") {
-      send({
+      const snapshot = {
         type: "snapshot",
-        ...(currentKind === "timeline" ? {} : { kind: currentKind }),
         revision: currentSavedRevision,
         savedRevision: currentSavedRevision,
         history: { canUndo: false, canRedo: false, undoText: "", redoText: "" },
         document: currentDoc
-      });
+      };
+      if (currentKind !== "timeline") {
+        snapshot.kind = currentKind;
+      }
+      send(snapshot);
       return;
     }
     if (req.op === "read_saved") {
@@ -827,6 +832,459 @@ process.on("SIGTERM", () => {
     if (childPid !== null) {
       try { process.kill(childPid, "SIGKILL"); } catch {}
     }
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("CA-ARCH-14: launch() startup failure awaits owned child termination before rejecting", async (t) => {
+  if (process.platform === "win32") {
+    t.skip("POSIX shebang mock binary test runs on non-Windows hosts");
+    return;
+  }
+  const dir = mkdtempSync(join(tmpdir(), "nt-sr-startup-fail-"));
+  const seed = join(dir, "seed.json");
+  const state = join(dir, "checkpoint");
+  const pidPath = join(dir, "pid.txt");
+  const exitMarkerPath = join(dir, "exited.txt");
+  const delayedBin = join(dir, "fake-bad-endpoint.mjs");
+  const stubbornBin = join(dir, "fake-stubborn-bad-json.mjs");
+  writeFileSync(seed, JSON.stringify({ tracks: [], clips: [] }));
+  writeFileSync(
+    delayedBin,
+    `#!${process.execPath}
+import { writeFileSync } from "node:fs";
+writeFileSync(${JSON.stringify(pidPath)}, String(process.pid));
+process.on("SIGTERM", () => {
+  // Delay exit so launch() returning before awaiting termination leaves the child alive.
+  setTimeout(() => {
+    writeFileSync(${JSON.stringify(exitMarkerPath)}, "exited");
+    process.exit(0);
+  }, 200);
+});
+process.stdout.write(JSON.stringify({
+  service: "nodetool-document-service",
+  protocolVersion: 1,
+  kind: "timeline",
+  port: 4321,
+  token: "bad-proto",
+  persistent: true
+}) + "\\n");
+setInterval(() => {}, 10_000);
+`,
+    "utf8"
+  );
+  chmodSync(delayedBin, 0o755);
+
+  writeFileSync(
+    stubbornBin,
+    `#!${process.execPath}
+import { writeFileSync } from "node:fs";
+writeFileSync(${JSON.stringify(pidPath)}, String(process.pid));
+process.on("SIGTERM", () => {
+  // Ignore SIGTERM so launch() must escalate to SIGKILL and wait for exit.
+});
+process.stdout.write("not-valid-json\\n");
+setInterval(() => {}, 10_000);
+`,
+    "utf8"
+  );
+  chmodSync(stubbornBin, 0o755);
+
+  const pidsToKill = [];
+  try {
+    // 1. Incompatible endpoint: launch() must wait for delayed SIGTERM exit before rejecting.
+    await assert.rejects(
+      openDocument({
+        file: seed,
+        kind: "timeline",
+        state,
+        shared: false,
+        binary: delayedBin
+      }),
+      /Incompatible document service endpoint/
+    );
+    const delayedPid = Number(readFileSync(pidPath, "utf8").trim());
+    pidsToKill.push(delayedPid);
+    assert.equal(existsSync(exitMarkerPath), true, "expected child exit marker before openDocument rejected");
+    assert.throws(() => process.kill(delayedPid, 0), /ESRCH/, "expected owned child to be exited before rejection");
+
+    // 2. Malformed JSON + ignored SIGTERM: launch() must escalate to SIGKILL and await exit before rejecting.
+    await assert.rejects(
+      openDocument({
+        file: seed,
+        kind: "timeline",
+        state,
+        shared: false,
+        binary: stubbornBin
+      }),
+      SyntaxError
+    );
+    const stubbornPid = Number(readFileSync(pidPath, "utf8").trim());
+    pidsToKill.push(stubbornPid);
+    assert.throws(() => process.kill(stubbornPid, 0), /ESRCH/, "expected stubborn child to be SIGKILLed before rejection");
+  } finally {
+    for (const pid of pidsToKill) {
+      if (Number.isInteger(pid) && pid > 0) {
+        try { process.kill(pid, "SIGKILL"); } catch {}
+      }
+    }
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("F12/ASTRA-8: private child exits cleanly on stdin close during startup failure without premature SIGTERM", async (t) => {
+  if (process.platform === "win32") {
+    t.skip("POSIX shebang mock binary test runs on non-Windows hosts");
+    return;
+  }
+  const dir = mkdtempSync(join(tmpdir(), "nt-sr-startup-stdin-"));
+  const seed = join(dir, "seed.json");
+  const state = join(dir, "checkpoint");
+  const pidPath = join(dir, "pid.txt");
+  const eventsPath = join(dir, "events.ndjson");
+  const fakeBin = join(dir, "fake-stdin-startup-fail.mjs");
+  writeFileSync(seed, JSON.stringify({ tracks: [], clips: [] }));
+  writeFileSync(
+    fakeBin,
+    `#!${process.execPath}
+import { appendFileSync, writeFileSync } from "node:fs";
+writeFileSync(${JSON.stringify(pidPath)}, String(process.pid));
+const record = (event) => appendFileSync(${JSON.stringify(eventsPath)}, JSON.stringify({ event }) + "\\n");
+process.stdin.resume();
+process.stdin.once("end", () => {
+  record("stdin-end");
+  // Delay exit so premature SIGTERM (before stdin-close grace) would race and arrive first.
+  setTimeout(() => {
+    record("clean-exit");
+    process.exit(0);
+  }, 150);
+});
+process.on("SIGTERM", () => {
+  record("sigterm");
+  process.exit(143);
+});
+// Emit incompatible endpoint so launch() enters its startup-failure catch path.
+process.stdout.write(JSON.stringify({
+  service: "nodetool-document-service",
+  protocolVersion: 1,
+  kind: "timeline",
+  port: 4321,
+  token: "bad-proto",
+  persistent: true
+}) + "\\n");
+`,
+    "utf8"
+  );
+  chmodSync(fakeBin, 0o755);
+
+  let childPid = null;
+  try {
+    await assert.rejects(
+      openDocument({
+        file: seed,
+        kind: "timeline",
+        state,
+        shared: false,
+        binary: fakeBin
+      }),
+      (err) => {
+        assert.match(err.message, /Incompatible document service endpoint/);
+        assert.equal(err.terminationError, undefined);
+        assert.equal(err.terminationUnconfirmed, undefined);
+        assert.equal(err.exitConfirmed, undefined);
+        return true;
+      }
+    );
+    childPid = Number(readFileSync(pidPath, "utf8").trim());
+    const events = readFileSync(eventsPath, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line).event);
+    assert.deepEqual(
+      events,
+      ["stdin-end", "clean-exit"],
+      "expected private child to exit cleanly via stdin close on startup failure without premature SIGTERM"
+    );
+    assert.throws(() => process.kill(childPid, 0), /ESRCH/);
+    childPid = null;
+  } finally {
+    if (childPid !== null) {
+      try { process.kill(childPid, "SIGKILL"); } catch {}
+    }
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("F12/ASTRA-8: launch() startup failure surfaces failed and timed-out termination alongside the startup error", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nt-sr-term-fail-"));
+  const seedFail = join(dir, "seed-fail.json");
+  const seedTimeout = join(dir, "seed-timeout.json");
+  const fakeBin = join(dir, "fake-doc-service");
+  writeFileSync(seedFail, JSON.stringify({ tracks: [], clips: [] }));
+  writeFileSync(seedTimeout, JSON.stringify({ tracks: [], clips: [] }));
+  writeFileSync(fakeBin, "");
+
+  const bundled = await esbuild({
+    entryPoints: [fileURLToPath(new URL("./index.js", import.meta.url))],
+    bundle: true,
+    write: false,
+    platform: "node",
+    format: "esm",
+    external: ["@nodetool-ai/daemon-client"],
+    plugins: [
+      {
+        name: "mock-child-process",
+        setup(build) {
+          build.onResolve({ filter: /^node:child_process$/ }, () => ({
+            path: "mock-child-process",
+            namespace: "mock-cp"
+          }));
+          build.onLoad({ filter: /.*/, namespace: "mock-cp" }, () => ({
+            contents: "export const spawn = (...args) => globalThis.__ntMockSpawn(...args);",
+            loader: "js"
+          }));
+          build.onResolve({ filter: /^@nodetool-ai\/native-runtime$/ }, () => ({
+            path: "stub-native-runtime",
+            namespace: "stub-nr"
+          }));
+          build.onLoad({ filter: /.*/, namespace: "stub-nr" }, () => ({
+            contents:
+              'export const documentServiceBinary = () => null; export const isSupportedNativeRuntimePlatform = () => true; export const nativeRuntimePlatformPackageName = (p, a) => "@nodetool-ai/native-runtime-" + p + "-" + a;',
+            loader: "js"
+          }));
+        }
+      }
+    ]
+  });
+  const modulePath = join(dir, "service-runtime-mocked.mjs");
+  writeFileSync(modulePath, bundled.outputFiles[0].text, "utf8");
+  const prevMockSpawn = globalThis.__ntMockSpawn;
+
+  const createFakeChild = (killImpl) => {
+    const child = new EventEmitter();
+    child.pid = 99_999;
+    child.exitCode = null;
+    child.signalCode = null;
+    child.stdin = new PassThrough();
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    child.unref = () => {};
+    child.kill = killImpl;
+    process.nextTick(() => {
+      child.stdout.write(
+        JSON.stringify({
+          service: "nodetool-document-service",
+          protocolVersion: 1,
+          kind: "timeline",
+          port: 4321,
+          token: "bad-proto",
+          persistent: true
+        }) + "\n"
+      );
+    });
+    return child;
+  };
+
+  try {
+    const mod = await import(pathToFileURL(modulePath).href);
+
+    // 1. Failed termination (kill throws EPERM): preserves startup error, attaches terminationUnconfirmed + exitConfirmed.
+    const killSignals1 = [];
+    let fakeChild1 = null;
+    globalThis.__ntMockSpawn = () => {
+      fakeChild1 = createFakeChild((sig) => {
+        killSignals1.push(sig ?? "SIGTERM");
+        const err = new Error("kill EPERM");
+        err.code = "EPERM";
+        throw err;
+      });
+      return fakeChild1;
+    };
+    let err1 = null;
+    await assert.rejects(
+      mod.openSharedDocument({
+        file: seedFail,
+        kind: "timeline",
+        state: join(dir, "state-fail"),
+        binary: fakeBin
+      }),
+      (err) => {
+        err1 = err;
+        assert.match(err.message, /Incompatible document service endpoint/);
+        assert.match(err.message, /child termination unconfirmed/);
+        assert.match(err.message, /kill EPERM/);
+        assert.match(err.cause?.message ?? "", /Incompatible document service endpoint/);
+        assert.match(err.terminationError?.message ?? "", /kill EPERM/);
+        assert.equal(err.terminationUnconfirmed, true);
+        assert.ok(err.exitConfirmed instanceof Promise);
+        return true;
+      }
+    );
+    assert.deepEqual(killSignals1, ["SIGTERM", "SIGKILL"]);
+    let err1Exited = false;
+    const err1ExitWatcher = err1.exitConfirmed.then((info) => {
+      err1Exited = true;
+      return info;
+    });
+    await new Promise((r) => setImmediate(r));
+    assert.equal(err1Exited, false, "exitConfirmed must remain pending while child is alive");
+    fakeChild1.exitCode = 0;
+    fakeChild1.emit("exit", 0, null);
+    assert.deepEqual(await err1ExitWatcher, { code: 0, signal: null });
+    assert.equal(err1Exited, true);
+
+    // 2. Timed-out termination on a private child: stdin close -> SIGTERM -> SIGKILL -> deadline timeout
+    //    surfaces alongside startup error, attaches terminationUnconfirmed + exitConfirmed, and holds session slot until exit.
+    const killSignals2 = [];
+    let stdinEnded = false;
+    let fakeChild2 = null;
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    globalThis.__ntMockSpawn = () => {
+      fakeChild2 = createFakeChild((sig) => {
+        killSignals2.push(sig ?? "SIGTERM");
+        return true;
+      });
+      fakeChild2.stdin.on("finish", () => {
+        stdinEnded = true;
+      });
+      return fakeChild2;
+    };
+
+    const pending = mod.openDocument({
+      file: seedTimeout,
+      kind: "timeline",
+      state: join(dir, "state-timeout"),
+      shared: false,
+      binary: fakeBin
+    });
+    // Allow nextTick bad endpoint line and startup catch path to initiate terminateChild().
+    for (let i = 0; i < 6; i += 1) {
+      await new Promise((r) => setImmediate(r));
+    }
+    assert.equal(stdinEnded, true, "expected private child stdin to be closed before signaling");
+    assert.deepEqual(killSignals2, [], "expected no SIGTERM before stdin-close grace expires");
+
+    t.mock.timers.tick(1000);
+    assert.deepEqual(killSignals2, ["SIGTERM"]);
+    t.mock.timers.tick(2000);
+    assert.deepEqual(killSignals2, ["SIGTERM", "SIGKILL"]);
+    t.mock.timers.tick(10_000);
+
+    let err2 = null;
+    await assert.rejects(pending, (err) => {
+      err2 = err;
+      assert.match(err.message, /Incompatible document service endpoint/);
+      assert.match(err.message, /child termination unconfirmed/);
+      assert.match(err.message, /Service timeout/);
+      assert.match(err.cause?.message ?? "", /Incompatible document service endpoint/);
+      assert.match(err.terminationError?.message ?? "", /Service timeout/);
+      assert.equal(err.terminationUnconfirmed, true);
+      assert.ok(err.exitConfirmed instanceof Promise);
+      return true;
+    });
+
+    let err2Exited = false;
+    const err2ExitWatcher = err2.exitConfirmed.then((info) => {
+      err2Exited = true;
+      return info;
+    });
+    await new Promise((r) => setImmediate(r));
+    assert.equal(err2Exited, false, "exitConfirmed must remain pending until child actually exits");
+
+    // While child exit remains unconfirmed, retrying openDocument on the same seed rejects instead of spawning a second child.
+    let spawnCount = 0;
+    globalThis.__ntMockSpawn = () => {
+      spawnCount += 1;
+      throw new Error("should not spawn duplicate child while previous exit is unconfirmed");
+    };
+    await assert.rejects(
+      mod.openDocument({
+        file: seedTimeout,
+        kind: "timeline",
+        state: join(dir, "state-timeout"),
+        shared: false,
+        binary: fakeBin
+      }),
+      (err) => {
+        assert.match(err.message, /child termination unconfirmed/);
+        assert.equal(err.terminationUnconfirmed, true);
+        assert.equal(err.exitConfirmed, err2.exitConfirmed);
+        return true;
+      }
+    );
+    assert.equal(spawnCount, 0);
+    assert.equal(err2Exited, false);
+
+    // Emit late exit to resolve exitConfirmed and clear the session entry cleanly.
+    fakeChild2.exitCode = 0;
+    fakeChild2.emit("exit", 0, null);
+    assert.deepEqual(await err2ExitWatcher, { code: 0, signal: null });
+    assert.equal(err2Exited, true);
+
+    // 3. Unconfirmed termination during handle.release(): attaches terminationUnconfirmed + exitConfirmed
+    //    and resolves exitConfirmed when the child later closes.
+    t.mock.timers.reset();
+    let fakeChild3 = null;
+    globalThis.__ntMockSpawn = () => {
+      const child = new EventEmitter();
+      child.pid = 99_998;
+      child.exitCode = null;
+      child.signalCode = null;
+      child.stdin = new PassThrough();
+      child.stdout = new PassThrough();
+      child.stderr = new PassThrough();
+      child.unref = () => {};
+      child.kill = () => {
+        const err = new Error("kill EPERM");
+        err.code = "EPERM";
+        throw err;
+      };
+      child.stdin.resume();
+      process.nextTick(() => {
+        child.stdout.write(
+          JSON.stringify({
+            service: "nodetool-document-service",
+            protocolVersion: 2,
+            kind: "timeline",
+            port: 4322,
+            token: "good-proto",
+            persistent: true
+          }) + "\n"
+        );
+      });
+      fakeChild3 = child;
+      return child;
+    };
+    const handle3 = await mod.openDocument({
+      file: seedTimeout,
+      kind: "timeline",
+      state: join(dir, "state-release-fail"),
+      shared: false,
+      binary: fakeBin
+    });
+    let releaseErr = null;
+    await assert.rejects(handle3.release(), (err) => {
+      releaseErr = err;
+      assert.match(err.message, /kill EPERM/);
+      assert.equal(err.terminationUnconfirmed, true);
+      assert.ok(err.exitConfirmed instanceof Promise);
+      return true;
+    });
+    let err3Closed = false;
+    const err3Watcher = releaseErr.exitConfirmed.then((info) => {
+      err3Closed = true;
+      return info;
+    });
+    await new Promise((r) => setImmediate(r));
+    assert.equal(err3Closed, false);
+    fakeChild3.exitCode = 0;
+    fakeChild3.emit("close", 0, null);
+    assert.deepEqual(await err3Watcher, { code: 0, signal: null });
+    assert.equal(err3Closed, true);
+  } finally {
+    t.mock.timers.reset();
+    if (prevMockSpawn === undefined) delete globalThis.__ntMockSpawn;
+    else globalThis.__ntMockSpawn = prevMockSpawn;
     rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -1,6 +1,10 @@
+import { EventEmitter } from "node:events";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { PassThrough } from "node:stream";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { build as esbuild } from "esbuild";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DaemonClient } from "@nodetool-ai/daemon-client";
 import type {
@@ -1602,6 +1606,396 @@ process.on("SIGTERM", () => server.close(() => process.exit(0)));
       });
     } finally {
       vi.doUnmock("node:fs/promises");
+      vi.doUnmock("@nodetool-ai/config");
+      vi.doUnmock("@nodetool-ai/document-services/native-session");
+      vi.resetModules();
+    }
+  });
+
+  it("ASTRA2-8: defers staging directory removal until exitConfirmed settles across websocket -> document-services -> service-runtime", async () => {
+    vi.resetModules();
+    const workRoot = makeTempDir("nt-ws-astra2-8-");
+    const sessionRoot = makeTempDir("nt-ws-astra2-8-sessions-");
+    const fakeBin = join(workRoot, "fake-doc-service");
+    writeFileSync(fakeBin, "");
+
+    // Bundle real packages/service-runtime/index.js with a controllable spawn hook so
+    // this test exercises the real websocket -> document-services -> service-runtime path.
+    const serviceRuntimeEntry = resolve(
+      fileURLToPath(new URL("../../service-runtime/index.js", import.meta.url))
+    );
+    const bundled = await esbuild({
+      entryPoints: [serviceRuntimeEntry],
+      bundle: true,
+      write: false,
+      platform: "node",
+      format: "esm",
+      external: ["@nodetool-ai/daemon-client"],
+      plugins: [
+        {
+          name: "mock-child-process-for-astra2-8",
+          setup(build) {
+            build.onResolve({ filter: /^node:child_process$/ }, () => ({
+              path: "mock-child-process",
+              namespace: "mock-cp"
+            }));
+            build.onLoad({ filter: /.*/, namespace: "mock-cp" }, () => ({
+              contents: "export const spawn = (...args) => globalThis.__ntWsMockSpawn(...args);",
+              loader: "js"
+            }));
+            build.onResolve({ filter: /^@nodetool-ai\/native-runtime$/ }, () => ({
+              path: "stub-native-runtime",
+              namespace: "stub-nr"
+            }));
+            build.onLoad({ filter: /.*/, namespace: "stub-nr" }, () => ({
+              contents:
+                'export const documentServiceBinary = () => null; export const isSupportedNativeRuntimePlatform = () => true; export const nativeRuntimePlatformPackageName = (p, a) => "@nodetool-ai/native-runtime-" + p + "-" + a;',
+              loader: "js"
+            }));
+          }
+        }
+      ]
+    });
+    const mockedRuntimePath = join(workRoot, "service-runtime-mocked.mjs");
+    writeFileSync(mockedRuntimePath, bundled.outputFiles[0]!.text, "utf8");
+    const mockedRuntime = await import(pathToFileURL(mockedRuntimePath).href);
+
+    type MockChild = EventEmitter & {
+      pid: number;
+      exitCode: number | null;
+      signalCode: NodeJS.Signals | null;
+      stdin: PassThrough;
+      stdout: PassThrough;
+      stderr: PassThrough;
+      unref: () => void;
+      kill: (sig?: NodeJS.Signals) => boolean;
+    };
+
+    const makeBadEndpointChild = (killImpl: (sig?: NodeJS.Signals) => boolean): MockChild => {
+      const child = Object.assign(new EventEmitter(), {
+        pid: 99_991,
+        exitCode: null as number | null,
+        signalCode: null as NodeJS.Signals | null,
+        stdin: new PassThrough(),
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+        unref: () => {},
+        kill: killImpl
+      });
+      process.nextTick(() => {
+        child.stdout.write(
+          JSON.stringify({
+            service: "nodetool-document-service",
+            protocolVersion: 1,
+            kind: "timeline",
+            port: 4321,
+            token: "bad-proto",
+            persistent: true
+          }) + "\n"
+        );
+      });
+      return child;
+    };
+
+    const g = globalThis as typeof globalThis & {
+      __ntWsMockSpawn?: (...args: unknown[]) => MockChild;
+    };
+    const prevMockSpawn = g.__ntWsMockSpawn;
+
+    try {
+      vi.doMock("@nodetool-ai/service-runtime", () => mockedRuntime);
+      const freshMod = await import("../src/lib/native-document-sessions.js");
+      const freshModels = await import("@nodetool-ai/models");
+      freshModels.initTestDb();
+      const seq = await freshModels.TimelineSequence.create<TimelineSequence>({
+        user_id: "u1",
+        project_id: "default",
+        name: "Unconfirmed Termination Staging",
+        document: JSON.stringify({ tracks: [], clips: [], markers: [] })
+      });
+
+      const manager = freshMod.createNativeDocumentSessionManager({
+        binary: fakeBin,
+        sessionRootDir: sessionRoot
+      });
+
+      // 1. Confirmed startup failure: child exits cleanly on stdin close -> staging dir removed immediately.
+      g.__ntWsMockSpawn = () => {
+        const child = makeBadEndpointChild(() => true);
+        child.stdin.on("finish", () => {
+          child.exitCode = 0;
+          child.emit("exit", 0, null);
+        });
+        return child;
+      };
+      let confirmedErr: unknown = null;
+      try {
+        await manager.open({
+          userId: "u1",
+          kind: "timeline",
+          documentId: seq.id
+        });
+      } catch (err) {
+        confirmedErr = err;
+      }
+      expect(confirmedErr).toBeInstanceOf(Error);
+      expect((confirmedErr as Error).message).toMatch(/Incompatible document service endpoint/);
+      expect((confirmedErr as { terminationUnconfirmed?: unknown }).terminationUnconfirmed).toBeUndefined();
+      expect((confirmedErr as { exitConfirmed?: unknown }).exitConfirmed).toBeUndefined();
+      expect(readdirSync(sessionRoot)).toEqual([]);
+      expect(manager.activeCount).toBe(0);
+
+      // 2. Unconfirmed startup termination on the default (non-shared) openDocument path:
+      //    kill fails with EPERM while child stays alive.
+      //    Staging dir MUST remain intact until child actually exits and exitConfirmed settles.
+      let stubbornChild: MockChild | null = null;
+      g.__ntWsMockSpawn = () => {
+        stubbornChild = makeBadEndpointChild(() => {
+          const err = new Error("kill EPERM") as NodeJS.ErrnoException;
+          err.code = "EPERM";
+          throw err;
+        });
+        // Prevent stdin close from ending the mock child before our assertion.
+        stubbornChild.stdin.resume();
+        return stubbornChild;
+      };
+
+      let unconfirmedErr: unknown = null;
+      try {
+        await manager.open({
+          userId: "u1",
+          kind: "timeline",
+          documentId: seq.id
+        });
+      } catch (err) {
+        unconfirmedErr = err;
+      }
+
+      expect(unconfirmedErr).toBeInstanceOf(Error);
+      const typedErr = unconfirmedErr as Error & {
+        terminationUnconfirmed?: boolean;
+        exitConfirmed?: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
+      };
+      expect(typedErr.message).toMatch(/Incompatible document service endpoint/);
+      expect(typedErr.message).toMatch(/child termination unconfirmed/);
+      expect(typedErr.terminationUnconfirmed).toBe(true);
+      expect(typedErr.exitConfirmed).toBeInstanceOf(Promise);
+
+      // Staging directory and seed.json must still be intact while child is alive.
+      const stagingEntries = readdirSync(sessionRoot);
+      expect(stagingEntries).toHaveLength(1);
+      const stagingDir = join(sessionRoot, stagingEntries[0]!);
+      expect(existsSync(join(stagingDir, "seed.json"))).toBe(true);
+      expect(manager.activeCount).toBe(1);
+
+      // closeAll() must wait for deferred cleanup while child is still alive.
+      let closeAllSettled = false;
+      const closeAllPromise = manager.closeAll().then(() => {
+        closeAllSettled = true;
+      });
+      await new Promise((r) => setTimeout(r, 25));
+      expect(closeAllSettled).toBe(false);
+      expect(existsSync(stagingDir)).toBe(true);
+
+      // Once the child actually exits, exitConfirmed resolves, staging dir is removed, and closeAll() finishes.
+      expect(stubbornChild).not.toBeNull();
+      stubbornChild!.exitCode = 0;
+      stubbornChild!.emit("exit", 0, null);
+
+      await expect(typedErr.exitConfirmed).resolves.toEqual({ code: 0, signal: null });
+      await closeAllPromise;
+      expect(closeAllSettled).toBe(true);
+      expect(existsSync(stagingDir)).toBe(false);
+      expect(readdirSync(sessionRoot)).toEqual([]);
+      expect(manager.activeCount).toBe(0);
+
+      // 3. Defensive check: a rejected exitConfirmed never causes an unhandled rejection
+      //    and does not delete the staging directory while exit remains unconfirmed.
+      const rejectedRoot = makeTempDir("nt-ws-astra2-8-rejected-");
+      let rejectExit!: (reason?: unknown) => void;
+      const rejectedExitConfirmed = new Promise<never>((_resolve, reject) => {
+        rejectExit = reject;
+      });
+      const rejectedErr = Object.assign(new Error("startup failed (child termination unconfirmed)"), {
+        terminationUnconfirmed: true as const,
+        exitConfirmed: rejectedExitConfirmed
+      });
+      vi.doUnmock("@nodetool-ai/service-runtime");
+      vi.resetModules();
+      vi.doMock("@nodetool-ai/service-runtime", () => ({
+        findDocumentBinary: () => fakeBin,
+        binaryName: () => "@nodetool-ai/native-runtime-darwin-arm64",
+        openDocument: async () => {
+          throw rejectedErr;
+        }
+      }));
+      const freshMod2 = await import("../src/lib/native-document-sessions.js");
+      const freshModels2 = await import("@nodetool-ai/models");
+      freshModels2.initTestDb();
+      const seq2 = await freshModels2.TimelineSequence.create<TimelineSequence>({
+        user_id: "u1",
+        project_id: "default",
+        name: "Rejected ExitConfirmed",
+        document: JSON.stringify({ tracks: [], clips: [], markers: [] })
+      });
+      const manager2 = freshMod2.createNativeDocumentSessionManager({
+        binary: fakeBin,
+        sessionRootDir: rejectedRoot
+      });
+      await expect(
+        manager2.open({
+          userId: "u1",
+          kind: "timeline",
+          documentId: seq2.id
+        })
+      ).rejects.toBe(rejectedErr);
+      expect(readdirSync(rejectedRoot)).toHaveLength(1);
+      expect(manager2.activeCount).toBe(1);
+      rejectExit(new Error("exit observer failed"));
+      await manager2.closeAll();
+      expect(manager2.activeCount).toBe(0);
+      expect(readdirSync(rejectedRoot)).toHaveLength(1);
+    } finally {
+      if (prevMockSpawn === undefined) {
+        delete g.__ntWsMockSpawn;
+      } else {
+        g.__ntWsMockSpawn = prevMockSpawn;
+      }
+      vi.doUnmock("@nodetool-ai/service-runtime");
+      vi.resetModules();
+    }
+  });
+
+  it("OPUS-4: closeAll() completes within the bounded temp-dir cleanup timeout when a child never confirms exit", async () => {
+    vi.resetModules();
+    const sessionRoot = makeTempDir("nt-ws-opus4-");
+    const warnCalls: Array<{ msg: string; meta: unknown }> = [];
+    let confirmExit!: () => void;
+    const exitConfirmed = new Promise<void>((resolve) => {
+      confirmExit = resolve;
+    });
+
+    try {
+      vi.doMock("@nodetool-ai/config", async (importOriginal) => {
+        const actual = await importOriginal<typeof import("@nodetool-ai/config")>();
+        return {
+          ...actual,
+          createLogger: (name: string) => {
+            const inner = actual.createLogger(name);
+            return {
+              ...inner,
+              warn: (msg: string, meta?: unknown) => {
+                warnCalls.push({ msg, meta });
+              }
+            };
+          }
+        };
+      });
+      vi.doMock("@nodetool-ai/document-services/native-session", () => ({
+        probeNativeDocumentService: () => ({
+          available: true,
+          binaryPath: process.execPath,
+          reason: "available"
+        }),
+        openNativeDocumentSession: async ({ kind }: { kind: DocumentServiceKind }) =>
+          ({
+            available: true,
+            binaryPath: process.execPath,
+            kind,
+            endpoint: {
+              service: "nodetool-document-service",
+              protocolVersion: 2,
+              kind,
+              port: 12355,
+              token: "tok",
+              persistent: true
+            },
+            handle: {} as ActiveNativeDocumentSession["handle"],
+            subscribe: async () => {
+              throw new Error("unused");
+            },
+            saveToProject: async () => {
+              throw new Error("unused");
+            },
+            async release() {
+              throw Object.assign(new Error("release failed (child termination unconfirmed)"), {
+                terminationUnconfirmed: true as const,
+                exitConfirmed
+              });
+            }
+          }) satisfies ActiveNativeDocumentSession,
+        openNativeAssetDraft: async () => ({
+          active: false,
+          reason: "no_daemon",
+          get protected() {
+            return false;
+          },
+          async update() {},
+          async release() {}
+        })
+      }));
+
+      const freshMod = await import("../src/lib/native-document-sessions.js");
+      const freshModels = await import("@nodetool-ai/models");
+      freshModels.initTestDb();
+      const seq = await freshModels.TimelineSequence.create<TimelineSequence>({
+        user_id: "u1",
+        project_id: "default",
+        name: "Hung Child Cleanup",
+        document: JSON.stringify({ tracks: [], clips: [], markers: [] })
+      });
+
+      const manager = freshMod.createNativeDocumentSessionManager({
+        binary: process.execPath,
+        sessionRootDir: sessionRoot
+      });
+
+      const opened = await manager.open({
+        userId: "u1",
+        kind: "timeline",
+        documentId: seq.id
+      });
+      expect(opened.mode).toBe("native");
+      if (opened.mode !== "native") return;
+
+      const stagingEntries = readdirSync(sessionRoot);
+      expect(stagingEntries).toHaveLength(1);
+      const sessionTempDir = join(sessionRoot, stagingEntries[0]!);
+
+      // Child never confirms exit during shutdown; closeAll() must finish within the bounded wait.
+      const startedAt = Date.now();
+      await Promise.race([
+        manager.closeAll({ drainSaves: false, tempDirCleanupTimeoutMs: 50 }),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error("closeAll() hung on unconfirmed temp-dir cleanup")), 1_000)
+        )
+      ]);
+      expect(Date.now() - startedAt).toBeLessThan(1_000);
+
+      // Staging dir stays intact while exit is unconfirmed and the timeout warning records it.
+      expect(existsSync(sessionTempDir)).toBe(true);
+      expect(manager.activeCount).toBe(1);
+      expect(
+        warnCalls.some(
+          (w) =>
+            /timed out waiting for deferred temporary document session directory cleanups/i.test(w.msg) &&
+            typeof w.meta === "object" &&
+            w.meta !== null &&
+            (w.meta as { pendingCount?: number }).pendingCount === 1 &&
+            (w.meta as { timeoutMs?: number }).timeoutMs === 50 &&
+            Array.isArray((w.meta as { tempDirs?: unknown }).tempDirs) &&
+            ((w.meta as { tempDirs: string[] }).tempDirs).includes(sessionTempDir)
+        )
+      ).toBe(true);
+
+      // Once the child later confirms exit, the deferred cleanup still finishes cleanly.
+      confirmExit();
+      await new Promise((r) => setTimeout(r, 25));
+      expect(existsSync(sessionTempDir)).toBe(false);
+      expect(readdirSync(sessionRoot)).toEqual([]);
+      expect(manager.activeCount).toBe(0);
+    } finally {
+      confirmExit();
       vi.doUnmock("@nodetool-ai/config");
       vi.doUnmock("@nodetool-ai/document-services/native-session");
       vi.resetModules();

@@ -22,6 +22,7 @@ import type {
   DocumentProjectUpdateArgs,
   DocumentServiceEndpoint,
   DocumentServiceEvent,
+  DocumentServiceExitInfo,
   DocumentServiceKind,
   DocumentServiceRequest,
   DocumentSessionHandle,
@@ -33,7 +34,8 @@ import type {
   ProjectSaveModels,
   SaveToProjectResult,
   SharedDocumentHandle,
-  TimelineProjectUpdateArgs
+  TimelineProjectUpdateArgs,
+  UnconfirmedDocumentServiceTerminationError
 } from "@nodetool-ai/service-runtime";
 import { createNodeSaveHost } from "./node-host.js";
 import type { ProjectScope } from "./reads/scope.js";
@@ -119,6 +121,7 @@ export type {
   AssetDraftHandle,
   DocumentServiceEndpoint,
   DocumentServiceEvent,
+  DocumentServiceExitInfo,
   DocumentServiceKind,
   DocumentServiceRequest,
   DocumentSessionHandle,
@@ -129,8 +132,34 @@ export type {
   ProjectRowRef,
   ProjectSaveModels,
   SaveToProjectResult,
-  SharedDocumentHandle
+  SharedDocumentHandle,
+  UnconfirmedDocumentServiceTerminationError
 };
+
+/**
+ * Type guard for startup or teardown failures where `@nodetool-ai/service-runtime`
+ * could not confirm child termination and attached an `exitConfirmed` promise.
+ */
+export function isUnconfirmedDocumentServiceTerminationError(
+  cause: unknown
+): cause is UnconfirmedDocumentServiceTerminationError {
+  if (typeof cause !== "object" || cause === null) {
+    return false;
+  }
+  if (!("terminationUnconfirmed" in cause) || cause.terminationUnconfirmed !== true) {
+    return false;
+  }
+  if (!("exitConfirmed" in cause)) {
+    return false;
+  }
+  const { exitConfirmed } = cause;
+  return (
+    (typeof exitConfirmed === "object" || typeof exitConfirmed === "function") &&
+    exitConfirmed !== null &&
+    "then" in exitConfirmed &&
+    typeof exitConfirmed.then === "function"
+  );
+}
 
 /** Daemon capability required for connection-scoped draft asset protection. */
 export const DRAFT_ASSETS_CAPABILITY = "documents.draft-assets.v1";
