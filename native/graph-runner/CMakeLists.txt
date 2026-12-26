@@ -191,6 +191,32 @@ if(PROJECT_IS_TOP_LEVEL)
   nodetool_stage_graph_runner_runtime(nodetool-graph-runner)
   target_link_libraries(nodetool-graph-runner PRIVATE nodetool_graph_runner
                         nlohmann_json::nlohmann_json)
+  # Ensure sanitizer builds (including custom GCC UBSan-only build types and
+  # multi-config sanitizer configurations) always disable the CLI std::_Exit()
+  # shortcut (ASTRA-R2-GR-21, ASTRA-R3-GR-16).
+  option(NODETOOL_GRAPH_RUNNER_SANITIZER_BUILD
+    "Disable CLI std::_Exit() shortcut for sanitizer builds" OFF)
+  set(_gr_sanitizer_cfgs DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
+  if(CMAKE_BUILD_TYPE)
+    list(APPEND _gr_sanitizer_cfgs "${CMAKE_BUILD_TYPE}")
+  endif()
+  if(CMAKE_CONFIGURATION_TYPES)
+    list(APPEND _gr_sanitizer_cfgs ${CMAKE_CONFIGURATION_TYPES})
+  endif()
+  list(REMOVE_DUPLICATES _gr_sanitizer_cfgs)
+  foreach(_gr_cfg IN LISTS _gr_sanitizer_cfgs)
+    string(TOUPPER "${_gr_cfg}" _gr_cfg_upper)
+    set(_gr_cfg_flags "${CMAKE_CXX_FLAGS_${_gr_cfg_upper}} ${CMAKE_C_FLAGS_${_gr_cfg_upper}} ${CMAKE_EXE_LINKER_FLAGS_${_gr_cfg_upper}}")
+    if(_gr_cfg_flags MATCHES "-fsanitize")
+      target_compile_definitions(nodetool-graph-runner PRIVATE
+        $<$<CONFIG:${_gr_cfg}>:GR_CLI_SANITIZER_BUILD=1>)
+    endif()
+  endforeach()
+  get_directory_property(_gr_dir_compile_opts COMPILE_OPTIONS)
+  if(NODETOOL_GRAPH_RUNNER_SANITIZER_BUILD OR
+     "${CMAKE_CXX_FLAGS} ${CMAKE_C_FLAGS} ${CMAKE_EXE_LINKER_FLAGS} ${_gr_dir_compile_opts}" MATCHES "-fsanitize")
+    target_compile_definitions(nodetool-graph-runner PRIVATE GR_CLI_SANITIZER_BUILD=1)
+  endif()
   # --data-dir (and the default data folder): the runner reaches a NodeTool
   # daemon through the client library (docs/plans/native-apps/daemon.md,
   # section 10). The client needs the service interfaces only, so their local
@@ -370,8 +396,10 @@ if(PROJECT_IS_TOP_LEVEL)
   add_test(NAME gr_runner_call_tests COMMAND gr_runner_call_tests)
   # gr::ModuleRuntime: manifest, grants, query_only, cancel and shutdown.
   add_executable(tst_module_runtime unittests/module_runtime.cpp)
-  target_link_libraries(tst_module_runtime PRIVATE nodetool_graph_runner gr_sqlite Threads::Threads)
-  foreach(case IN ITEMS mismatch hash grant queryonly cancel shutdown serial folders jobguest passthrough afterreply settled)
+  target_link_libraries(tst_module_runtime PRIVATE nodetool_graph_runner gr_sqlite nlohmann_json::nlohmann_json Threads::Threads)
+  add_dependencies(tst_module_runtime nodetool-graph-runner)
+  target_compile_definitions(tst_module_runtime PRIVATE GR_RUNNER_CLI_PATH="$<TARGET_FILE:nodetool-graph-runner>")
+  foreach(case IN ITEMS mismatch hash grant queryonly cancel shutdown serial folders jobguest passthrough afterreply settled reentrant moduleserve)
     add_test(NAME module_runtime_${case} COMMAND tst_module_runtime ${case})
     set_tests_properties(module_runtime_${case} PROPERTIES TIMEOUT 60)
   endforeach()
@@ -401,7 +429,7 @@ if(PROJECT_IS_TOP_LEVEL)
       COMMAND "${GR_ESBUILD}" "${CMAKE_CURRENT_SOURCE_DIR}/unittests/sqlite-wrapper.test.mjs"
               --bundle --format=iife --platform=neutral --target=es2022 --log-level=warning
               "--outfile=${GR_SQLITE_WRAPPER_TEST}"
-      DEPENDS unittests/sqlite-wrapper.test.mjs guest/host/sqlite.mjs guest/host/sqlite-vec.mjs
+      DEPENDS unittests/sqlite-wrapper.test.mjs guest/host/sqlite.mjs guest/host/node-sqlite.mjs guest/host/sqlite-vec.mjs
       VERBATIM)
     add_custom_target(gr_sqlite_wrapper_test ALL DEPENDS "${GR_SQLITE_WRAPPER_TEST}")
     add_test(NAME gr_sqlite_tests COMMAND gr_sqlite_tests "${GR_SQLITE_WRAPPER_TEST}")
@@ -582,7 +610,7 @@ if(PROJECT_IS_TOP_LEVEL)
   add_dependencies(gr_file_handle_tests gr_file_handle_test_bundle)
   add_test(NAME gr_file_handle_tests COMMAND gr_file_handle_tests "${GR_FILE_HANDLE_TEST}")
   add_executable(gr_models_tests unittests/models.cpp)
-  target_link_libraries(gr_models_tests PRIVATE gr_kernel gr_js)
+  target_link_libraries(gr_models_tests PRIVATE gr_kernel gr_js Threads::Threads)
   set(GR_MODELS_TEST "${CMAKE_CURRENT_BINARY_DIR}/models-test.js")
   set(GR_MODELS_IMPORT_TEST "${CMAKE_CURRENT_BINARY_DIR}/models-import-test.js")
   add_custom_target(gr_models_test_bundle ALL

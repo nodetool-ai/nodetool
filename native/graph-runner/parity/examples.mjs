@@ -265,8 +265,10 @@ async function runExample(example, opts, bundle, home) {
     "--workspace", dirs.workspace, "--asset-dir", dirs.assets,
     "--sqlite-dir", dirs.sqlite, "--models-db", "models.sqlite",
     "--package-assets", PACKAGE_ASSETS, "--allow-media", "--fake-providers",
-    // The encoders the node editor grants (WorkflowSession.cpp).
-    ...["libx264", "aac", "libmp3lame", "libopus"].flatMap((name) => ["--media-encoder", name])
+    // The encoders the node editor and fallback H.264/AAC paths grant.
+    ...["libx264", "h264_videotoolbox", "h264_mf", "libopenh264", "aac", "aac_at", "libmp3lame", "libopus"].flatMap(
+      (name) => ["--media-encoder", name]
+    )
   ];
   const r = await collect(sandboxed(opts.runner, args, sandboxEnv(home, dirs.tmp)), opts.timeout);
   writeFileSync(join(runDir, "stdout.jsonl"), r.stdout);

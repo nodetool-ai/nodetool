@@ -87,6 +87,7 @@ struct LiveStats {
     std::uint64_t publishedPlans = 0;
     std::uint64_t rejectedPlans = 0;
     std::uint64_t unconsumedPlans = 0;
+    std::uint64_t coalescedPlans = 0;
     std::uint64_t retiredObjects = 0;
     std::uint64_t deviceChanges = 0;
     // DSP state blocks in the session's state store, and the nodes of the

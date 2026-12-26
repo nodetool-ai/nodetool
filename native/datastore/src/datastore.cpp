@@ -414,12 +414,32 @@ Result<std::optional<LoadedBundle>> loadBundle(const std::vector<std::uint8_t>& 
 
 } // namespace
 
-bool hasLocalWriteSchema(const std::filesystem::path& database) {
+namespace {
+
+Error classifySqliteSchemaError(int code, const std::string& action, const std::string& detail) {
+    const int primary = static_cast<int>(static_cast<unsigned>(code) & 0xFFU);
+    if (primary == SQLITE_BUSY || primary == SQLITE_LOCKED) {
+        return Error{Errc::Busy, "database is busy while " + action + ": " + detail, "database", true};
+    }
+    if (primary == SQLITE_NOTADB || primary == SQLITE_CORRUPT) {
+        return Error{Errc::Corrupt, "database is corrupt while " + action + ": " + detail, "database", false};
+    }
+    return Error{Errc::Internal, "failed while " + action + ": " + detail, "database", false};
+}
+
+} // namespace
+
+Result<bool> checkLocalWriteSchema(const std::filesystem::path& database) {
     sqlite3* raw = nullptr;
     const std::string utf8Path = pathToUtf8(database);
     const int opened = sqlite3_open_v2(utf8Path.c_str(), &raw, SQLITE_OPEN_READONLY, nullptr);
     const std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db(raw, &sqlite3_close);
-    if (opened != SQLITE_OK) return false;
+    if (opened != SQLITE_OK) {
+        const int errCode = db ? sqlite3_extended_errcode(db.get()) : opened;
+        const std::string detail = db ? sqlite3_errmsg(db.get()) : sqlite3_errstr(opened);
+        return classifySqliteSchemaError(errCode, "opening database for schema check", detail);
+    }
+    sqlite3_busy_timeout(db.get(), 5000);
 
     static constexpr std::array<std::string_view, 9> kRequiredColumns = {
         "id",
@@ -435,11 +455,14 @@ bool hasLocalWriteSchema(const std::filesystem::path& database) {
     std::array<bool, kRequiredColumns.size()> found{};
 
     sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(db.get(), "PRAGMA table_info(document_mutations)", -1, &stmt, nullptr) != SQLITE_OK) {
-        return false;
+    const int prepRc = sqlite3_prepare_v2(db.get(), "PRAGMA table_info(document_mutations)", -1, &stmt, nullptr);
+    if (prepRc != SQLITE_OK) {
+        return classifySqliteSchemaError(sqlite3_extended_errcode(db.get()), "preparing schema check",
+                                         sqlite3_errmsg(db.get()));
     }
     const std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> owned(stmt, &sqlite3_finalize);
-    while (sqlite3_step(stmt) == SQLITE_ROW) {
+    int stepRc = SQLITE_OK;
+    while ((stepRc = sqlite3_step(stmt)) == SQLITE_ROW) {
         const auto* rawName = sqlite3_column_text(stmt, 1);
         if (rawName == nullptr) continue;
         const std::string_view colName(
@@ -451,7 +474,16 @@ bool hasLocalWriteSchema(const std::filesystem::path& database) {
             }
         }
     }
+    if (stepRc != SQLITE_DONE) {
+        return classifySqliteSchemaError(sqlite3_extended_errcode(db.get()), "reading schema check",
+                                         sqlite3_errmsg(db.get()));
+    }
     return std::ranges::all_of(found, [](bool present) { return present; });
+}
+
+bool hasLocalWriteSchema(const std::filesystem::path& database) {
+    const auto checked = checkLocalWriteSchema(database);
+    return checked.has_value() && checked.value();
 }
 
 // ============================================================================
@@ -1196,7 +1228,11 @@ Result<std::shared_ptr<Datastore>> Datastore::open(DatastoreOptions options, std
         : Error{Errc::Unsupported, "local document writes are not configured", "documents"};
     std::unique_ptr<WriteLane> writeLane;
     if (auto& maybeWrite = writeBundle.value(); maybeWrite.has_value()) {
-        if (!hasLocalWriteSchema(canonicalDb)) {
+        auto schemaCheck = checkLocalWriteSchema(canonicalDb);
+        if (!schemaCheck) {
+            return schemaCheck.error();
+        }
+        if (!schemaCheck.value()) {
             writeRefusal = Error{Errc::SchemaMismatch, "the database has no compatible document_mutations schema",
                                  "database"};
         } else {

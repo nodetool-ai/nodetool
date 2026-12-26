@@ -126,24 +126,43 @@ export const workflowRequestBodySchema = z.object({
   expected_updated_at: unchecked<string>()
 });
 
-/** `POST /api/assets` — the JSON body, or the multipart `json`/`asset` field. */
+const nullableOptionalString = z
+  .preprocess(
+    (value) => (value === null ? undefined : value),
+    z.string().optional()
+  )
+  .optional();
+
+/**
+ * `POST /api/assets` and `POST /api/assets/replace` — strict validation of
+ * JSON body or multipart `json`/`asset` field (`TS-16`, `CARBON-ASSET-TS-5`).
+ *
+ * Invalid replacement targets, optimistic concurrency revisions
+ * (`expected_updated_at`), durations, sizes, provenance IDs, or metadata
+ * objects fail validation with HTTP 400 rather than silently stripping guards.
+ * Optional string metadata fields accept `null` (normalized to `undefined`)
+ * to match frontend `AssetCreatePayload`.
+ */
 export const assetCreateBodySchema = z.object({
-  replace_id: lenientString(),
-  duration: unchecked<number | null>(),
-  name: lenientString(),
-  content_type: lenientString(),
-  parent_id: lenientString(),
-  workflow_id: unchecked<string | null>(),
-  node_id: unchecked<string | null>(),
-  job_id: unchecked<string | null>(),
-  metadata: unchecked<Record<string, unknown> | null>(),
-  project_id: lenientString(),
+  replace_id: z.string().min(1).optional(),
+  expected_updated_at: z.string().min(1).optional(),
+  duration: z.number().finite().nonnegative().nullable().optional(),
+  name: nullableOptionalString,
+  content_type: nullableOptionalString,
+  parent_id: nullableOptionalString,
+  workflow_id: z.string().nullable().optional(),
+  node_id: z.string().nullable().optional(),
+  job_id: z.string().nullable().optional(),
+  timeline_id: z.string().nullable().optional(),
+  sketch_document_id: z.string().nullable().optional(),
+  metadata: z.record(z.string(), z.unknown()).nullable().optional(),
+  project_id: nullableOptionalString,
   /**
    * Directory in the project folder the file was dropped on, relative to the
    * folder. Unset, an upload goes to `Imported/`.
    */
-  directory: lenientString(),
-  size: unchecked<number | null>()
+  directory: nullableOptionalString,
+  size: z.number().int().nonnegative().nullable().optional()
 });
 
 /** The asset body as the route reads it: every field may be absent. */

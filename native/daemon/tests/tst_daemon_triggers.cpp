@@ -360,7 +360,7 @@ void testSchedulerFileWatchAndDispatcher() {
     auto runnerState = std::make_shared<RunnerState>();
 
     sched::SchedulerService::Options opts;
-    opts.client = client.get();
+    opts.client = client;
     opts.dataDir = f.dir;
     opts.backgroundSweeps = false;
     opts.nowMs = [&] { return fakeNow.load(); };
@@ -1318,7 +1318,7 @@ void testLaunchFencePreventsOrphanOnCrashBeforeCommit() {
     std::string regId;
     {
         sched::SchedulerService::Options opts;
-        opts.client = client.get();
+        opts.client = client;
         opts.dataDir = f.dir;
         opts.backgroundSweeps = false;
         auto svc = okValue(sched::SchedulerService::open(std::move(opts)), "open setup service");
@@ -1387,7 +1387,7 @@ void testLaunchFencePreventsOrphanOnCrashBeforeCommit() {
     // and the initial sweep dispatches the still-unprocessed trigger_input exactly ONCE!
     {
         sched::SchedulerService::Options opts;
-        opts.client = client.get();
+        opts.client = client;
         opts.dataDir = f.dir;
         opts.graphRunner = fakeRunner;
         opts.backgroundSweeps = false;
@@ -1448,7 +1448,7 @@ void testLaunchFencePreventsOrphanOnCrashBeforeCommit() {
 
     {
         sched::SchedulerService::Options opts;
-        opts.client = client.get();
+        opts.client = client;
         opts.dataDir = f.dir;
         opts.graphRunner = fakeRunner;
         opts.backgroundSweeps = false;
@@ -1545,7 +1545,7 @@ void testPostFenceCrashAndFailedFenceRelease() {
     std::string regId;
     {
         sched::SchedulerService::Options opts;
-        opts.client = client.get();
+        opts.client = client;
         opts.dataDir = f.dir;
         opts.backgroundSweeps = false;
         auto svc = okValue(sched::SchedulerService::open(std::move(opts)), "open setup service fs3");
@@ -1589,7 +1589,7 @@ void testPostFenceCrashAndFailedFenceRelease() {
 
     {
         sched::SchedulerService::Options opts;
-        opts.client = client.get();
+        opts.client = client;
         opts.dataDir = f.dir;
         opts.graphRunner = fakeRunner;
         opts.backgroundSweeps = false;
@@ -1609,7 +1609,7 @@ void testPostFenceCrashAndFailedFenceRelease() {
     const std::size_t runsBeforeFs4 = countLines(runLog);
     {
         sched::SchedulerService::Options opts;
-        opts.client = client.get();
+        opts.client = client;
         opts.dataDir = f.dir;
         opts.graphRunner = fakeRunner;
         opts.backgroundSweeps = false;
@@ -1628,7 +1628,7 @@ void testPostFenceCrashAndFailedFenceRelease() {
     // Recovery run with healthy fence dispatches that preserved input once.
     {
         sched::SchedulerService::Options opts;
-        opts.client = client.get();
+        opts.client = client;
         opts.dataDir = f.dir;
         opts.graphRunner = fakeRunner;
         opts.backgroundSweeps = false;
@@ -1707,7 +1707,7 @@ void testShutdownStopsDispatchBeforeJoiningJobs() {
     bool firstEntered = false;
 
     sched::SchedulerService::Options opts;
-    opts.client = client.get();
+    opts.client = client;
     opts.dataDir = f.dir;
     opts.backgroundSweeps = true;
     opts.sweepInterval = milliseconds(50);
@@ -2164,7 +2164,7 @@ void testDeliveryFailuresTruncationAndDebounceShutdown() {
     std::vector<sched::TriggerJobSpec> ran;
     auto makeOpts = [&](std::size_t snapCap = 10000) {
         sched::SchedulerService::Options opts;
-        opts.client = client.get();
+        opts.client = client;
         opts.dataDir = f.dir;
         opts.backgroundSweeps = false;
         opts.fileWatchSnapshotCap = snapCap;
@@ -2368,7 +2368,7 @@ void testStartupReconciliationFailureBlocksOpen() {
     require(!listed.has_value(), "FS-10: listInterruptedSchedulerJobs returns error on query failure");
 
     sched::SchedulerService::Options opts;
-    opts.client = client.get();
+    opts.client = client;
     opts.dataDir = f.dir;
     opts.backgroundSweeps = false;
     const auto opened = sched::SchedulerService::open(std::move(opts));
@@ -2398,7 +2398,7 @@ int main(int argc, char** argv) {
         auto childClient = Client::connect(opt);
         if (!childClient) ::_exit(91);
         sched::SchedulerService::Options opts;
-        opts.client = childClient.value().get();
+        opts.client = childClient.value();
         opts.dataDir = db.parent_path();
         opts.graphRunner = fakeRunner;
         opts.backgroundSweeps = false;

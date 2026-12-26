@@ -30,7 +30,7 @@ import {
   writeProjectManifest,
   type ProjectManifest
 } from "@nodetool-ai/execution/service";
-import { withNamedLock } from "@nodetool-ai/asset-services/folder-lock-file";
+import { withLocalSqliteNamedLock } from "@nodetool-ai/asset-services/local-sqlite-lock";
 import { Project, Workspace as WorkspaceRow } from "@nodetool-ai/models";
 import { projectFolderWatchers } from "@nodetool-ai/project-services/project-watch";
 import {
@@ -365,7 +365,7 @@ export function openProjectFolder(
  * would share one folder: deleting a file in one would delete it in both.
  */
 function withFolderOpenLock<T>(userId: string, task: () => Promise<T>): Promise<T> {
-  return withNamedLock(`project-folder-open\u0000${userId}`, task);
+  return withLocalSqliteNamedLock(`project-folder-open\u0000${userId}`, task, userId);
 }
 
 async function openFolder(

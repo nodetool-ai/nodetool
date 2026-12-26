@@ -232,10 +232,11 @@ const writeInstance = defineModule({
       output: { trusted: true },
       async run() {
         if (!grants.db) throw Object.assign(new Error("the db need has no grant"), { code: "NotGranted" });
-        const sqlite = new DatabaseSync(grants.db);
+        const sqlite = new DatabaseSync(grants.db, { timeout: 30000 });
         try {
+          // Keep the interruptible busyWait handler installed by DatabaseSync({ timeout })
+          // instead of replacing it with PRAGMA busy_timeout (ASTRA-R3-GR-12).
           sqlite.exec("PRAGMA journal_mode = WAL");
-          sqlite.exec("PRAGMA busy_timeout = 30000");
           sqlite.exec("PRAGMA synchronous = NORMAL");
           return { applied: await new MigrationRunner(new SQLiteMigrationAdapter(sqlite)).migrate() };
         } finally {

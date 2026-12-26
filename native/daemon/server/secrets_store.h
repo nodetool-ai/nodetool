@@ -29,9 +29,18 @@ struct SecretStoreOptions {
     std::unique_ptr<secrets::MasterKeyStore> keyStore;
     // <rt>/nodetool-daemon/master-key.lock (D9, first use by two daemons).
     std::filesystem::path keyLockFile;
-    unsigned readThreads = 2;
+    // 0 selects clamp(hardware_concurrency() / 2, 4, 8).
+    unsigned readThreads = 0;
     // Fault hook: each read waits this long before it runs.
     std::chrono::milliseconds readDelay{0};
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
+    // Test hook invoked on the deriving worker thread (outside the store mutex)
+    // immediately before running PBKDF2 key derivation for a cold user.
+    std::function<void(std::string_view userId)> onBeforeDerive;
+    // Test hook invoked on the opening thread right after all workers are spawned and
+    // before transferring worker handles into SecretStore (ASTRA-R3-CORE-17).
+    std::function<void()> onBeforeCommitOpenForTest;
+#endif
 };
 
 // One operation on the table. A value: the store owns it while it waits and runs.
@@ -75,6 +84,12 @@ public:
     // or on the calling thread when the load has ended already. The result is
     // kept: a failed load is not tried again in this run.
     void loadKey(std::function<void(Result<void>)> done);
+    // True when the PBKDF2-derived key for `userId` is already cached in memory.
+    [[nodiscard]] bool hasDerivedKey(const std::string& userId) const;
+    // Derives and caches the per-user key on a read worker thread (outside the
+    // global write token) before a secret write is enqueued. `done` runs on the
+    // worker thread, or on the calling thread if already cached or unavailable.
+    void ensureUserKey(std::string userId, std::function<void(std::optional<wire::WireError>)> done);
     // List and Get, on a read thread. Get answers `unavailable` before loadKey succeeded.
     void read(SecretOp op, SecretDone done);
     // Set and Remove, on the write thread. Set answers `unavailable` before loadKey succeeded.
@@ -94,6 +109,9 @@ public:
 private:
     // Shared with the threads of the store, which can run past a shutdown that timed out.
     std::shared_ptr<State> m_state;
+    // Worker handles belong exclusively to SecretStore (never State) so a worker thread can
+    // never destroy or self-join its own jthread on startup unwind (ASTRA-R3-CORE-17).
+    std::vector<std::jthread> m_workers;
 };
 
 } // namespace nodetool::daemon::server

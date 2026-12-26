@@ -73,6 +73,9 @@ struct FrameError {
 // Serializes one frame. Refuses a header that is not an object, a header above
 // 1 MiB, and a frame above bounds.maxFrameLen, with the codes the decoder uses.
 Expected<std::vector<std::byte>, FrameError> encodeFrame(const Frame& frame, FrameBounds bounds);
+// Serializes one frame from a non-owning payload span without copying the payload first.
+Expected<std::vector<std::byte>, FrameError> encodeFrame(FrameType type, const nlohmann::json& header,
+                                                         std::span<const std::byte> payload, FrameBounds bounds);
 
 // Incremental decoder of one byte stream. Not thread-safe: one owning thread,
 // normally the connection's IO thread.
@@ -94,6 +97,10 @@ public:
 
     // Bytes of the incomplete frame held now.
     std::size_t buffered() const noexcept { return m_buffer.size() - m_offset; }
+    // Payload bytes of the incomplete frame held now (excluding prefix and header).
+    std::size_t bufferedPayloadBytes() const noexcept;
+    // Current backing allocation capacity of the incomplete frame buffer.
+    std::size_t bufferCapacity() const noexcept { return m_buffer.capacity(); }
     bool failed() const noexcept { return m_error.has_value(); }
 
 private:

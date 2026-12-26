@@ -68,26 +68,34 @@ export function assetMethods(
   localPath: ((assetId: string) => Promise<string | null>) | undefined
 ): AssetMethods {
   const stage = async (args: AssetSourceParams): Promise<Staged> => {
-    if (args.directory !== undefined && args.directory !== null) {
-      throw new Error(
-        "Custom asset directory placement is not supported on a daemon-backed store."
-      );
-    }
     // A project of null names Personal, which the daemon picks for no project.
-    const params = defined({ name: args.name, contentType: args.contentType, projectId: args.projectId ?? undefined });
+    const params = defined({
+      name: args.name,
+      contentType: args.contentType,
+      projectId: args.projectId ?? undefined,
+      directory: args.directory ?? undefined
+    });
     const result = resultOf(await call("assets.stage", params));
     const staged = { handle: text(result, "handle"), assetId: text(result, "assetId"), path: text(result, "path") };
     if (!staged.handle || !staged.path) throw new Error("assets.stage answered no handle and staging file");
     return staged;
   };
-  const publish = async (handle: string, args?: StagedAssetPlacement): Promise<{ asset: AssetInfoEntry; replayed: boolean }> => {
-    // The daemon has no node column on an asset row, so `nodeId` stays out.
+  const publish = async (
+    handle: string,
+    args?: StagedAssetPlacement & { timelineId?: string | null }
+  ): Promise<{ asset: AssetInfoEntry; replayed: boolean }> => {
+    const timelineId =
+      args && "timelineId" in args && typeof args.timelineId === "string"
+        ? args.timelineId
+        : undefined;
     const params = defined({
       handle,
       parentId: args?.parentId ?? undefined,
       metadata: args?.metadata && Object.keys(args.metadata).length > 0 ? args.metadata : undefined,
       workflowId: args?.workflowId ?? undefined,
-      jobId: args?.jobId ?? undefined
+      nodeId: args?.nodeId ?? undefined,
+      jobId: args?.jobId ?? undefined,
+      timelineId
     });
     const reply = await call("assets.import", params);
     const row = payloadRow(reply);

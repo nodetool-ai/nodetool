@@ -2,9 +2,9 @@
 // 4.8 and 4.9). Readers and encoders are sessions: each is a
 // ResourceControl whose body owns its libav contexts, so the operations of
 // one session run one at a time, in submission order, on the run's CPU lane.
-// probe, packetTimes, muxAudio, encodeAudio, muxStreamCopy and runPipeline
-// are one-shot jobs on that lane that open, use and free their contexts
-// within one run. Every operation returns a promise. hasEncoder and
+// probe, packetTimes, muxAudio, encodeAudio, muxStreamCopy, concatCopy and
+// runPipeline are one-shot jobs on that lane that open, use and free their
+// contexts within one run. Every operation returns a promise. hasEncoder and
 // openEncoder stay synchronous: they only check the grant and register a
 // session.
 #pragma once
@@ -31,6 +31,12 @@ struct MediaTestHooks {
   std::function<void(const Stopped& stopped)> checkpoint;
   // When a write reaches an encoder, before it touches the codec.
   std::function<void()> encoderWrite;
+  // Optional named fault injection point returning a non-zero errno (e.g.
+  // "stage:fstat_dir", "stage:fstat_data"). Empty in production.
+  std::function<int(std::string_view point)> failErrno;
+  // Optional named lifecycle hook point (e.g. "stage:before_publish").
+  // Empty in production.
+  std::function<void(std::string_view point)> at;
 };
 // An embedder must explicitly grant media and the codecs it will permit.
 struct MediaOptions {

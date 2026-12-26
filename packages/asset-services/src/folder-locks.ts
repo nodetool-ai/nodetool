@@ -7,11 +7,7 @@
  * duration probes, thumbnail generation, or storage adapters.
  */
 
-import {
-  acquireFolderLockFile,
-  projectFolderLockDirectory,
-  projectFolderLockPath
-} from "./folder-lock-file.js";
+import { withLocalSqliteFolderLock } from "./local-sqlite-lock.js";
 
 // ── One writer per folder ───────────────────────────────────────────────────
 
@@ -57,7 +53,7 @@ export function withProjectFolderLock<T>(
   const locked = async () => {
     const hold = { key, held: true };
     try {
-      return await withFolderLockFile(userId, projectId, () => task(hold));
+      return await withLocalSqliteFolderLock(userId, projectId, () => task(hold));
     } finally {
       hold.held = false;
     }
@@ -69,24 +65,6 @@ export function withProjectFolderLock<T>(
     if (folderQueues.get(key) === settled) folderQueues.delete(key);
   });
   return next;
-}
-
-/** Run `task` while this process holds the folder's lock file, when there is one. */
-async function withFolderLockFile<T>(
-  userId: string,
-  projectId: string,
-  task: () => Promise<T>
-): Promise<T> {
-  const directory = await projectFolderLockDirectory();
-  if (directory === null) return task();
-  const held = await acquireFolderLockFile(
-    projectFolderLockPath(directory, userId, projectId)
-  );
-  try {
-    return await task();
-  } finally {
-    await held.release();
-  }
 }
 
 // ── Paths in flux ───────────────────────────────────────────────────────────

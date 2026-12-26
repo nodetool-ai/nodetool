@@ -497,7 +497,7 @@ EditDoc ClipGestureController::editDoc() const {
     const auto& typed = m_timeline->timeline();
     doc.bpm = nt::doc::tempoBpm(typed.document());
     doc.gridOffsetMs = nt::doc::tempoOffsetMs(typed.document());
-    if (m_editIndexSource != typed.clipIndex || !m_editIndex) {
+    if (m_editIndexSource.lock() != typed.clipIndex || !m_editIndex) {
         auto index = std::make_shared<QHash<QString, int>>();
         index->reserve(static_cast<int>(typed.clips.size()));
         for (size_t i = 0; i < typed.clips.size(); ++i) index->insert(QString::fromStdString(typed.clips[i].id), static_cast<int>(i));

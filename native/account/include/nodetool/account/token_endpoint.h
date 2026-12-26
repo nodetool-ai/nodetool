@@ -62,6 +62,12 @@ class TokenEndpoint {
 public:
   virtual ~TokenEndpoint() = default;
   virtual TokenResult exchangeCode(const CodeExchange& exchange) = 0;
+  // A code exchange that answers Offline soon after `stop` is requested. The
+  // default ignores `stop`, for an endpoint that never blocks.
+  virtual TokenResult exchangeCodeUntilStopped(const CodeExchange& exchange, std::stop_token stop) {
+    (void)stop;
+    return exchangeCode(exchange);
+  }
   virtual TokenResult refresh(std::string_view refreshToken) = 0;
   // A refresh that answers Offline soon after `stop` is requested. The
   // default ignores `stop`, for an endpoint that never blocks.
@@ -70,6 +76,12 @@ public:
     return refresh(refreshToken);
   }
   virtual EndSessionStatus endSession(std::string_view revocationHandle) = 0;
+  // An end-session call that answers Offline soon after `stop` is requested.
+  // The default ignores `stop`, for an endpoint that never blocks.
+  virtual EndSessionStatus endSessionUntilStopped(std::string_view revocationHandle, std::stop_token stop) {
+    (void)stop;
+    return endSession(revocationHandle);
+  }
   // The canonical HTTPS origin the calls go to, or empty for an endpoint
   // that is not HTTP, such as a test fake. A session refuses to refresh
   // through an endpoint bound to another origin.

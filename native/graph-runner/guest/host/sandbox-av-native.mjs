@@ -184,6 +184,7 @@ export function createVideoBridge(signal, maxBytes = 256 * 1024 * 1024) {
               height: frame.height,
               fps,
               input: "rgba",
+              maxOutputBytes: maxBytes,
               spec: {
                 codec: "libx264",
                 pixelFormat: "yuv420p",
@@ -191,13 +192,25 @@ export function createVideoBridge(signal, maxBytes = 256 * 1024 * 1024) {
               },
               signal
             });
-            await encoder.write(frame.rgba);
+            try {
+              await encoder.write(frame.rgba);
+            } catch (error) {
+              if (/output byte quota exceeded/i.test(String(error?.message ?? error)))
+                throw new Error("Code media output exceeds the run media limit");
+              throw error;
+            }
             frames++;
-            if (statSync(picture).size > maxBytes)
-              throw new Error("Code media output exceeds the run media limit");
           }
           if (!frames) throw new Error("video: conversion produced no frames");
-          await encoder.finish();
+          try {
+            await encoder.finish();
+          } catch (error) {
+            if (/output byte quota exceeded/i.test(String(error?.message ?? error)))
+              throw new Error("Code media output exceeds the run media limit");
+            throw error;
+          }
+          if (statSync(picture).size > maxBytes)
+            throw new Error("Code media output exceeds the run media limit");
           return read(
             await mux(
               picture,

@@ -102,6 +102,7 @@ export function documentCauseOf(context: {
 }
 
 const service = () => import("@nodetool-ai/asset-services/text-documents");
+const backendModule = () => import("@nodetool-ai/asset-services/backend");
 
 const MARKDOWN_PATH_RE = /\.(md|markdown)$/i;
 
@@ -119,26 +120,44 @@ async function findDocument(
   params: Record<string, unknown>
 ): Promise<Asset | { error: string }> {
   const userId = userIdOf(run.context);
-  const { requireTextDocument, TextDocumentError } = await service();
+  const { isMarkdownDocument, TextDocumentError } = await service();
+  const { AssetBackendError, resolveAssetBackend } = await backendModule();
+  const backend = resolveAssetBackend(userId);
   const assetId = params["asset_id"];
   const path = params["path"];
   try {
     if (isNonBlankString(assetId)) {
-      return await requireTextDocument(userId, assetId.trim());
+      const id = assetId.trim();
+      const asset = await backend.get({ userId, id });
+      if (!asset || asset.content_type === "folder") {
+        return { error: `Document ${id} was not found.` };
+      }
+      if (!isMarkdownDocument(asset)) {
+        return {
+          error: `${asset.name} is not a Markdown document (${asset.content_type}).`
+        };
+      }
+      return asset;
     }
     if (isNonBlankString(path)) {
-      const { Asset } = await import("@nodetool-ai/models");
       const projectId = await resolveReadProjectId(run, params);
-      const [row] = await Asset.findByWorkspacePath(
+      const row = await backend.findByWorkspacePath({
         userId,
         projectId,
-        normalizePath(path)
-      );
+        path: normalizePath(path)
+      });
       if (!row) return { error: `No document at ${path} in this project.` };
-      return await requireTextDocument(userId, row.id);
+      if (!isMarkdownDocument(row)) {
+        return {
+          error: `${row.name} is not a Markdown document (${row.content_type}).`
+        };
+      }
+      return row;
     }
   } catch (error) {
-    if (error instanceof TextDocumentError) return { error: error.message };
+    if (error instanceof TextDocumentError || error instanceof AssetBackendError) {
+      return { error: error.message };
+    }
     throw error;
   }
   return { error: "Pass asset_id or path." };
@@ -157,10 +176,13 @@ function describe(asset: Asset) {
 /** Run `body`, answering a document error as an `{ error }` result. */
 async function answering<T>(body: () => Promise<T>): Promise<T | { error: string }> {
   const { TextDocumentError } = await service();
+  const { AssetBackendError } = await backendModule();
   try {
     return await body();
   } catch (error) {
-    if (error instanceof TextDocumentError) return { error: error.message };
+    if (error instanceof TextDocumentError || error instanceof AssetBackendError) {
+      return { error: error.message };
+    }
     throw error;
   }
 }
@@ -173,10 +195,11 @@ const createDocument: CapabilityExport = {
     if (!isNonBlankString(name)) return { error: "name is required." };
     if (!isString(content)) return { error: "content is required." };
     const directory = params["directory"];
-    const { createTextDocument } = await service();
+    const userId = userIdOf(run.context);
+    const { resolveAssetBackend } = await backendModule();
     return answering(async () => {
-      const asset = await createTextDocument({
-        userId: userIdOf(run.context),
+      const asset = await resolveAssetBackend(userId).textDocuments.create({
+        userId,
         projectId: resolveProjectId(run, params),
         name: name.trim(),
         content,
@@ -192,14 +215,20 @@ const readDocument: CapabilityExport = {
   impl: async (run, params) => {
     const asset = await findDocument(run, params);
     if ("error" in asset) return asset;
-    const { readTextDocument } = await service();
+    const userId = userIdOf(run.context);
+    const { resolveAssetBackend } = await backendModule();
     const staged = getStagedDocumentEditHandler(run.context);
     return answering(async () => ({
       ...describe(asset),
       content:
         staged && staged.assetId === asset.id && staged.currentContent !== null
           ? staged.currentContent
-          : await readTextDocument(asset)
+          : (
+              await resolveAssetBackend(userId).textDocuments.read({
+                userId,
+                assetId: asset.id
+              })
+            ).content
     }));
   }
 };
@@ -221,14 +250,17 @@ const editDocument: CapabilityExport = {
     if (given !== 1) {
       return { error: "Pass exactly one of edits, content or append." };
     }
-    const { applyTextDocumentEdits, readTextDocument, writeTextDocument } =
-      await service();
+    const userId = userIdOf(run.context);
+    const { applyTextDocumentEdits } = await service();
+    const { resolveAssetBackend } = await backendModule();
+    const backend = resolveAssetBackend(userId);
     const isStaged = staged !== null && staged.assetId === asset.id;
     return answering(async () => {
-      const current =
+      const loaded =
         isStaged && staged.currentContent !== null
-          ? staged.currentContent
-          : await readTextDocument(asset);
+          ? { asset, content: staged.currentContent, contentHash: undefined }
+          : await backend.textDocuments.read({ userId, assetId: asset.id });
+      const current = loaded.content;
       let next: string;
       let replacements = 0;
       if (Array.isArray(edits)) {
@@ -265,8 +297,15 @@ const editDocument: CapabilityExport = {
         if (Array.isArray(edits)) result["replacements"] = replacements;
         return result;
       }
-      const saved = await writeTextDocument(asset, next, {
-        cause: documentCauseOf(run.context)
+      const saved = await backend.textDocuments.write({
+        userId,
+        assetId: asset.id,
+        content: next,
+        cause: documentCauseOf(run.context),
+        expectedUpdatedAt: loaded.asset.updated_at,
+        ...(loaded.contentHash !== undefined && {
+          expectedContentHash: loaded.contentHash
+        })
       });
       const result: Record<string, unknown> = { ...describe(saved), changed: true };
       if (Array.isArray(edits)) result["replacements"] = replacements;
@@ -280,18 +319,26 @@ const listDocumentVersions: CapabilityExport = {
   impl: async (run, params) => {
     const asset = await findDocument(run, params);
     if ("error" in asset) return asset;
-    const { TextDocumentVersion } = await import("@nodetool-ai/models");
-    const versions = await TextDocumentVersion.listForAsset(asset.id);
-    return {
-      ...describe(asset),
-      versions: versions.map((version) => ({
-        version: version.version,
-        name: version.name,
-        save_type: version.save_type,
-        cause_id: version.cause_id,
-        created_at: version.created_at
-      }))
-    };
+    const userId = userIdOf(run.context);
+    const { resolveAssetBackend } = await backendModule();
+    return answering(async () => {
+      const versions = await resolveAssetBackend(
+        userId
+      ).textDocuments.listVersions({
+        userId,
+        assetId: asset.id
+      });
+      return {
+        ...describe(asset),
+        versions: versions.map((version) => ({
+          version: version.version,
+          name: version.name,
+          save_type: version.save_type,
+          cause_id: version.cause_id,
+          created_at: version.created_at
+        }))
+      };
+    });
   }
 };
 
@@ -301,14 +348,21 @@ const createDocumentVersion: CapabilityExport = {
     const asset = await findDocument(run, params);
     if ("error" in asset) return asset;
     const name = params["name"];
-    const { readTextDocument, recordTextDocumentVersion } = await service();
+    const userId = userIdOf(run.context);
+    const { resolveAssetBackend } = await backendModule();
+    const backend = resolveAssetBackend(userId);
     return answering(async () => {
-      const version = await recordTextDocumentVersion(
-        asset,
-        await readTextDocument(asset),
-        { saveType: "manual" },
-        isNonBlankString(name) ? name.trim() : null
-      );
+      const { content } = await backend.textDocuments.read({
+        userId,
+        assetId: asset.id
+      });
+      const version = await backend.textDocuments.createVersion({
+        userId,
+        assetId: asset.id,
+        content,
+        cause: { saveType: "manual" },
+        name: isNonBlankString(name) ? name.trim() : null
+      });
       return { ...describe(asset), version: version.version };
     });
   }
@@ -328,9 +382,17 @@ const renameDocumentVersion: CapabilityExport = {
       return { error: "name must be a string or null." };
     }
     const name = isString(rawName) ? rawName.trim() || null : null;
-    const { renameTextDocumentVersion } = await service();
+    const userId = userIdOf(run.context);
+    const { resolveAssetBackend } = await backendModule();
     return answering(async () => {
-      const updated = await renameTextDocumentVersion(asset, version, name);
+      const updated = await resolveAssetBackend(
+        userId
+      ).textDocuments.renameVersion({
+        userId,
+        assetId: asset.id,
+        version,
+        name
+      });
       return { ...describe(asset), version: updated.version, name: updated.name };
     });
   }
@@ -345,9 +407,14 @@ const deleteDocumentVersion: CapabilityExport = {
     if (!Number.isInteger(version) || version < 1) {
       return { error: "version must be a positive integer." };
     }
-    const { deleteTextDocumentVersion } = await service();
+    const userId = userIdOf(run.context);
+    const { resolveAssetBackend } = await backendModule();
     return answering(async () => {
-      await deleteTextDocumentVersion(asset, version);
+      await resolveAssetBackend(userId).textDocuments.deleteVersion({
+        userId,
+        assetId: asset.id,
+        version
+      });
       return { ...describe(asset), deleted_version: version };
     });
   }
@@ -364,15 +431,27 @@ const restoreDocumentVersion: CapabilityExport = {
     if ("error" in asset) return asset;
     const version = Number(params["version"]);
     if (!Number.isInteger(version)) return { error: "version must be an integer." };
+    const userId = userIdOf(run.context);
+    const { resolveAssetBackend } = await backendModule();
+    const backend = resolveAssetBackend(userId);
     if (staged !== null && staged.assetId === asset.id) {
-      const { TextDocumentVersion } = await import("@nodetool-ai/models");
-      const { readTextDocument } = await service();
       return answering(async () => {
-        const restored = await TextDocumentVersion.findByVersion(asset.id, version);
+        const restored = await backend.textDocuments.getVersion({
+          userId,
+          assetId: asset.id,
+          version
+        });
         if (!restored) {
           return { error: `${asset.name} has no version ${version}.` };
         }
-        const current = staged.currentContent ?? (await readTextDocument(asset));
+        const current =
+          staged.currentContent ??
+          (
+            await backend.textDocuments.read({
+              userId,
+              assetId: asset.id
+            })
+          ).content;
         if (restored.content === current) {
           return {
             ...describe(asset),
@@ -399,10 +478,13 @@ const restoreDocumentVersion: CapabilityExport = {
         };
       });
     }
-    const { restoreTextDocumentVersion } = await service();
     return answering(async () => {
       const { asset: saved, restored, latest, changed } =
-        await restoreTextDocumentVersion(asset, version);
+        await backend.textDocuments.restoreVersion({
+          userId,
+          assetId: asset.id,
+          version
+        });
       return {
         ...describe(saved),
         restored_version: restored.version,

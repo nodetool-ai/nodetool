@@ -31,11 +31,11 @@ import {
   listDeletedDocuments as listDeletedDocs,
   listErrorTraces as queryErrorTraces,
   restoreDeletedDocument as restoreDeletedDoc,
-  saveAssetInProject,
   summarizeErrorTraces as summarizeTraces,
   threadHasTraceContentTools,
   type MemoryKind
 } from "@nodetool-ai/models";
+import { getServerAssetBackend } from "../lib/asset-backend.js";
 import { isFullResourceId } from "@nodetool-ai/protocol";
 import type { AssetRow } from "@nodetool-ai/protocol/api-schemas/host.js";
 import type { ProcessingContextModelInterfaces } from "@nodetool-ai/runtime";
@@ -301,35 +301,37 @@ export function chatModelInterfaces(): ChatModelInterfaces {
       return restored ? restored.toResponse() : null;
     },
     updateAsset: async ({ userId, id, name, metadata, parentId, projectId }) => {
-      const asset = await Asset.find(userId, id);
-      if (!asset) return null;
-      const refusal = Asset.systemEntityRefusal(asset);
+      const backend = getServerAssetBackend(userId);
+      const existing = await backend.get({ userId, id });
+      if (!existing) return null;
+      const refusal = Asset.systemEntityRefusal(existing);
       if (refusal) throw new Error(refusal);
-      let renamed: { commit: () => Promise<void>; undo: () => Promise<void> } | null =
-        null;
-      try {
-        if (name !== undefined) {
-          if (asset.workspace_path) {
-            const { renameProjectAssetFile } = await import(
-              "@nodetool-ai/asset-services/project-asset"
-            );
-            renamed = await renameProjectAssetFile(asset, name);
-          }
-          asset.name = name;
-        }
-        if (metadata !== undefined) asset.metadata = metadata;
-        if (parentId !== undefined) asset.parent_id = parentId;
-        if (projectId !== undefined && projectId !== null) {
-          await saveAssetInProject(asset, projectId);
-        } else {
-          await asset.save();
-        }
-      } catch (error) {
-        await renamed?.undo();
-        throw error;
+      let current = existing;
+      if (
+        name !== undefined ||
+        (metadata !== undefined && metadata !== null) ||
+        (parentId !== undefined && parentId !== null)
+      ) {
+        current = await backend.update({
+          userId,
+          id: current.id,
+          name,
+          metadata: metadata ?? undefined,
+          parentId: parentId ?? undefined
+        });
       }
-      await renamed?.commit();
-      return toAssetRow(asset);
+      if (
+        projectId !== undefined &&
+        projectId !== null &&
+        projectId !== current.project_id
+      ) {
+        current = await backend.moveToProject({
+          userId,
+          assetId: current.id,
+          projectId
+        });
+      }
+      return toAssetRow(current);
     },
     searchAssets: async ({ userId, query, projectId, contentType, limit, cursor }) => {
       const { searchAssets } = await import("@nodetool-ai/search-services");

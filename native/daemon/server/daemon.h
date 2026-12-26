@@ -28,6 +28,8 @@ struct ServeOptions {
     std::uint64_t globalCapBytes = 512ULL << 20U;
     std::uint64_t globalResumeBytes = 384ULL << 20U;
     std::uint64_t globalSmallBytes = 1ULL << 20U;
+    // Global cap across all connections' incomplete inbound frame buffers (D-PERF-1).
+    std::uint64_t globalInboundCapBytes = 256ULL << 20U;
     std::chrono::milliseconds stallTimeout{30000};
     // Step 4 of the exit (6.3).
     std::chrono::milliseconds writeWait{60000};

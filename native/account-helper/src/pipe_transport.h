@@ -19,12 +19,15 @@
 
 namespace nodetool::account_helper {
 
-// Thread affinity: thread-safe. send() blocks the calling thread. deliver()
-// and close() run on the thread that reads stdin. `mutex_` guards
-// `waiting_`, `nextId_` and `closed_`.
+// Thread affinity: thread-safe. send() blocks the calling thread on a
+// per-request condition variable. deliver() and close() run on the thread
+// that reads stdin. `mutex_` guards `waiting_`, `nextId_` and `closed_`, and
+// is never held simultaneously with `PendingRequest::mutex`.
 class PipeTransport final : public account::HttpTransport {
 public:
-  using Emit = std::function<void(const nlohmann::json&)>;
+  // Returns true when the protocol message was accepted by the output
+  // transport, or false on broken pipe / overflow / shutdown.
+  using Emit = std::function<bool(const nlohmann::json&)>;
   explicit PipeTransport(Emit emit) : emit_(std::move(emit)) {}
 
   account::HttpResponse send(const account::HttpRequest& request) override;
@@ -44,10 +47,14 @@ public:
   void close();
 
 private:
+  struct PendingRequest;
+
   Emit emit_;
   std::mutex mutex_;
-  std::condition_variable answered_;
-  std::map<uint64_t, std::optional<account::HttpResponse>> waiting_;
+  // Shared between `waiting_`, the blocked send() frame, and any stop
+  // callback registered on that stack frame so deliver()/close()/cancel
+  // can signal the request without holding `mutex_`.
+  std::map<uint64_t, std::shared_ptr<PendingRequest>> waiting_;
   uint64_t nextId_ = 1;
   bool closed_ = false;
 };

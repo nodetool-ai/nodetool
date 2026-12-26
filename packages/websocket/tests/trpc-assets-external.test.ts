@@ -22,7 +22,11 @@ vi.mock("@nodetool-ai/asset-services/storage", () => ({
 
 vi.mock("@nodetool-ai/asset-services/thumbnail", async (orig) => {
   const actual = await orig<typeof import("@nodetool-ai/asset-services/thumbnail")>();
-  return { ...actual, generateThumbnailForStoredAsset: mocks.generateThumb };
+  return {
+    ...actual,
+    generateThumbnailForStoredAsset: mocks.generateThumb,
+    storeAssetThumbnail: mocks.generateThumb
+  };
 });
 
 import { appRouter } from "../src/trpc/router.js";
@@ -38,7 +42,7 @@ import {
 } from "../src/lib/external-assets.js";
 
 const createCaller = createCallerFactory(appRouter);
-const USER = "user-1";
+const USER = "1";
 
 function makeCtx(userId = USER): Context {
   return {
@@ -123,7 +127,8 @@ describe("assets.createExternal", () => {
     expect(mocks.generateThumb).toHaveBeenCalledWith(
       USER,
       created.id,
-      "image/png"
+      "image/png",
+      { path: image }
     );
   });
 
@@ -138,7 +143,8 @@ describe("assets.createExternal", () => {
     expect(mocks.generateThumb).toHaveBeenCalledWith(
       USER,
       created.id,
-      "video/mp4"
+      "video/mp4",
+      { path: video }
     );
   });
 

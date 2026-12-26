@@ -5,7 +5,9 @@
 #include <ctime>
 #include <cstdio>
 #include <cstdlib>
+#include <cerrno>
 #include <memory>
+#include <string>
 #include <fcntl.h>
 
 #ifndef _WIN32
@@ -24,6 +26,7 @@ using Inode = ino_t;
 using ::close; using ::dup; using ::open; using ::openat;
 using ::read; using ::write; using ::pread; using ::lseek; using ::ftruncate;
 using ::stat; using ::lstat; using ::fstat; using ::fstatat;
+using ::fchmod;
 using ::readdir; using ::dirfd;
 using Directory = std::unique_ptr<Dir, int (*)(Dir*)>;
 inline Directory opendir(const char* path) { return Directory(::opendir(path), ::closedir); }
@@ -31,6 +34,36 @@ inline Directory fdopendir(int fd) { return Directory(::fdopendir(fd), ::closedi
 using ::mkdir; using ::mkdirat; using ::mkdtemp; using ::rmdir;
 using ::unlink; using ::unlinkat; using ::rename; using ::renameat;
 using ::realpath; using ::getpid;
+
+// Pre-encoded single path component for non-allocating rollback cleanup
+// (ASTRA-R4-GR-14). Thread affinity: caller-owned value type.
+struct PreparedName {
+  std::string utf8;
+  bool empty() const noexcept { return utf8.empty(); }
+  void clear() noexcept { utf8.clear(); }
+};
+inline bool prepareName(const char* name, PreparedName& out) {
+  if (name == nullptr || *name == '\0') {
+    errno = EINVAL;
+    return false;
+  }
+  out.utf8 = name;
+  return true;
+}
+inline int fstatatNoAlloc(int parent, const PreparedName& name, FileStat* out, int flags) noexcept {
+  if (name.utf8.empty()) {
+    errno = EINVAL;
+    return -1;
+  }
+  return ::fstatat(parent, name.utf8.c_str(), out, flags);
+}
+inline int unlinkatNoAlloc(int parent, const PreparedName& name, int flags) noexcept {
+  if (name.utf8.empty()) {
+    errno = EINVAL;
+    return -1;
+  }
+  return ::unlinkat(parent, name.utf8.c_str(), flags);
+}
 }
 #else
 #include <cerrno>
@@ -114,6 +147,19 @@ int unlink(const char* path);
 int unlinkat(int parent, const char* name, int flags);
 int rename(const char* from, const char* to);
 int renameat(int fromParent, const char* from, int toParent, const char* to);
+int openStagedWrite(int parent, const char* name);
+int renameHandleAt(int fd, int toParent, const char* to);
+// Pre-encoded single path component storing validated UTF-16 up front so
+// noexcept cleanup (fstatatNoAlloc / unlinkatNoAlloc) never allocates on
+// Windows (ASTRA-R4-GR-14). Thread affinity: caller-owned value type.
+struct PreparedName {
+  std::wstring wide;
+  bool empty() const noexcept { return wide.empty(); }
+  void clear() noexcept { wide.clear(); }
+};
+bool prepareName(const char* name, PreparedName& out);
+int fstatatNoAlloc(int parent, const PreparedName& name, FileStat* out, int flags) noexcept;
+int unlinkatNoAlloc(int parent, const PreparedName& name, int flags) noexcept;
 char* realpath(const char* path, char* output);
 int getpid();
 }

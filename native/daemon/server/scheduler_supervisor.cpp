@@ -7,10 +7,13 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <deque>
 #include <mutex>
+#include <string_view>
 #include <thread>
 #include <unordered_map>
 #include <utility>
@@ -95,6 +98,40 @@ struct PendingRpc {
 
 constexpr std::array<int, 6> kBackoffMs{100, 200, 500, 1000, 2000, 5000};
 constexpr std::size_t kMaxStdinBufBytes = std::size_t{16} * 1024 * 1024;
+constexpr std::size_t kMaxStdoutBufBytes = std::size_t{16} * 1024 * 1024;
+
+#if !defined(_WIN32)
+bool setFdFlagsChecked(int fd, int getCmd, int setCmd, int flag) noexcept {
+    if (fd < 0) return false;
+    int flags = -1;
+    do {
+        flags = ::fcntl(fd, getCmd, 0);
+    } while (flags < 0 && errno == EINTR);
+    if (flags < 0) return false;
+    const int desired = static_cast<int>(static_cast<unsigned int>(flags) | static_cast<unsigned int>(flag));
+    if (desired != flags) {
+        int rc = -1;
+        do {
+            rc = ::fcntl(fd, setCmd, desired);
+        } while (rc < 0 && errno == EINTR);
+        if (rc < 0) return false;
+    }
+    int verified = -1;
+    do {
+        verified = ::fcntl(fd, getCmd, 0);
+    } while (verified < 0 && errno == EINTR);
+    return verified >= 0 &&
+           (static_cast<unsigned int>(verified) & static_cast<unsigned int>(flag)) == static_cast<unsigned int>(flag);
+}
+
+bool setNonBlockingChecked(int fd) noexcept {
+    return setFdFlagsChecked(fd, F_GETFL, F_SETFL, O_NONBLOCK);
+}
+
+bool setCloexecChecked(int fd) noexcept {
+    return setFdFlagsChecked(fd, F_GETFD, F_SETFD, FD_CLOEXEC);
+}
+#endif
 
 #if defined(_WIN32)
 std::wstring quoteWindowsArg(const std::wstring& arg) {
@@ -150,10 +187,13 @@ bool createOverlappedPipePair(bool parentWrites, HANDLE& parentHandle, HANDLE& c
 
 } // namespace
 
+// Thread-safe: `mutex` guards pending RPCs, request flags, shutdown coordination, and
+// wakePipe/wakeEvent lifecycle; process/pipe I/O state is accessed only on `thread`.
 struct SchedulerSupervisor::Impl {
     Options options;
 
     std::mutex mutex;
+    std::condition_variable shutdownCv;
     std::uint64_t nextRpcId = 1;
     std::unordered_map<std::uint64_t, PendingRpc> pending;
     std::deque<std::uint64_t> sendOrder;
@@ -161,6 +201,9 @@ struct SchedulerSupervisor::Impl {
     bool initialStartRequested = false;
     bool notifyRequested = false;
     bool stopping = false;
+    bool threadJoining = false;
+    bool threadJoined = false;
+    std::thread::id threadId{}; // guarded by mutex (ASTRA-R4-CORE-6)
     Clock::time_point shutdownDeadline{};
 
     std::atomic<bool> activeWork{false};
@@ -209,17 +252,16 @@ struct SchedulerSupervisor::Impl {
     std::thread thread;
 
     void shutdownRequest(Clock::time_point deadline) {
-        {
-            const std::lock_guard lock(mutex);
-            stopping = true;
-            if (shutdownDeadline == Clock::time_point{} || deadline < shutdownDeadline) {
-                shutdownDeadline = deadline;
-            }
+        const std::lock_guard lock(mutex);
+        stopping = true;
+        if (shutdownDeadline == Clock::time_point{} || deadline < shutdownDeadline) {
+            shutdownDeadline = deadline;
         }
-        wake();
+        wakeLocked();
     }
 
-    void wake() noexcept {
+    // Must be called while holding `mutex` so wakePipe/wakeEvent cannot race with shutdown close.
+    void wakeLocked() noexcept {
 #if !defined(_WIN32)
         if (wakePipe[1] >= 0) {
             const char b = 1;
@@ -232,11 +274,34 @@ struct SchedulerSupervisor::Impl {
 #endif
     }
 
+    void closeWakeLocked() noexcept {
+#if !defined(_WIN32)
+        if (wakePipe[0] >= 0) {
+            ::close(wakePipe[0]);
+            wakePipe[0] = -1;
+        }
+        if (wakePipe[1] >= 0) {
+            ::close(wakePipe[1]);
+            wakePipe[1] = -1;
+        }
+#else
+        if (wakeEvent != nullptr) {
+            CloseHandle(wakeEvent);
+            wakeEvent = nullptr;
+        }
+#endif
+    }
+
     void drainWake() noexcept {
 #if !defined(_WIN32)
         if (wakePipe[0] < 0) return;
         std::array<char, 64> buf{};
-        while (::read(wakePipe[0], buf.data(), buf.size()) > 0) {}
+        for (;;) {
+            const ssize_t r = ::read(wakePipe[0], buf.data(), buf.size());
+            if (r > 0) continue;
+            if (r < 0 && errno == EINTR) continue;
+            break;
+        }
 #else
         if (wakeEvent != nullptr) {
             (void)ResetEvent(wakeEvent);
@@ -327,21 +392,57 @@ struct SchedulerSupervisor::Impl {
 #endif
     }
 
+    // Scans incoming stdout bytes for '\n' BEFORE enforcing the per-frame 16 MiB cap so a
+    // chunk that completes one valid frame and starts another is never rejected, and buffered
+    // incomplete bytes are never rescanned (O(N), SCH-LOCK-10, ASTRA-R3-CORE-15).
+    // Returns false only if a single frame exceeds kMaxStdoutBufBytes.
+    bool consumeStdoutBytes(const char* data, std::size_t count) {
+        std::size_t pos = 0;
+        while (pos < count) {
+            const void* found = std::memchr(data + pos, '\n', count - pos);
+            if (found == nullptr) {
+                const std::size_t rem = count - pos;
+                if (stdoutBuf.size() > kMaxStdoutBufBytes || rem > kMaxStdoutBufBytes - stdoutBuf.size()) {
+                    stdoutBuf.clear();
+                    return false;
+                }
+                stdoutBuf.append(data + pos, rem);
+                return true;
+            }
+            const std::size_t nlIdx = static_cast<std::size_t>(static_cast<const char*>(found) - data);
+            const std::size_t segLen = nlIdx - pos;
+            if (stdoutBuf.size() > kMaxStdoutBufBytes || segLen > kMaxStdoutBufBytes - stdoutBuf.size()) {
+                stdoutBuf.clear();
+                return false;
+            }
+            std::string_view lineView;
+            if (stdoutBuf.empty()) {
+                lineView = std::string_view(data + pos, segLen);
+            } else {
+                stdoutBuf.append(data + pos, segLen);
+                lineView = stdoutBuf;
+            }
+            if (!lineView.empty() && lineView.back() == '\r') {
+                lineView.remove_suffix(1);
+            }
+            pos = nlIdx + 1;
+            handleChildLine(lineView);
+            stdoutBuf.clear();
+            if (stdoutBuf.capacity() > std::size_t{256} * 1024) {
+                std::string().swap(stdoutBuf);
+            }
+            if (!childRunning) {
+                return true;
+            }
+        }
+        return true;
+    }
+
 #if defined(_WIN32)
     // Non-blocking overlapped stdout reader for Windows (W2-3).
     // Returns false on EOF or fatal pipe error.
     bool pumpChildStdoutWin() {
         if (childStdoutRead == nullptr || stdoutReadEvent == nullptr) return false;
-        auto consumeBytes = [&](DWORD count) {
-            stdoutBuf.append(winReadChunk.data(), static_cast<std::size_t>(count));
-            std::size_t nl = std::string::npos;
-            while ((nl = stdoutBuf.find('\n')) != std::string::npos) {
-                std::string line = stdoutBuf.substr(0, nl);
-                if (!line.empty() && line.back() == '\r') line.pop_back();
-                stdoutBuf.erase(0, nl + 1);
-                handleChildLine(line);
-            }
-        };
         for (;;) {
             if (stdoutReadPending) {
                 DWORD readBytes = 0;
@@ -353,7 +454,7 @@ struct SchedulerSupervisor::Impl {
                 }
                 stdoutReadPending = false;
                 if (readBytes == 0) return false;
-                consumeBytes(readBytes);
+                if (!consumeStdoutBytes(winReadChunk.data(), static_cast<std::size_t>(readBytes))) return false;
                 if (!childRunning) return true;
             }
             (void)ResetEvent(stdoutReadEvent);
@@ -362,7 +463,7 @@ struct SchedulerSupervisor::Impl {
             DWORD readBytes = 0;
             if (ReadFile(childStdoutRead, winReadChunk.data(), static_cast<DWORD>(winReadChunk.size()), &readBytes, &stdoutOv) != 0) {
                 if (readBytes == 0) return false;
-                consumeBytes(readBytes);
+                if (!consumeStdoutBytes(winReadChunk.data(), static_cast<std::size_t>(readBytes))) return false;
                 if (!childRunning) return true;
                 continue;
             }
@@ -391,6 +492,7 @@ struct SchedulerSupervisor::Impl {
     void closeChildPipes() noexcept {
         stdinBuf.clear();
         stdinOffset = 0;
+        stdoutBuf.clear();
 #if !defined(_WIN32)
         if (childStdinFd >= 0) {
             ::close(childStdinFd);
@@ -541,8 +643,16 @@ struct SchedulerSupervisor::Impl {
             scheduleBackoff(consumeFailureRetryIntent(false));
             return false;
         }
-        (void)::fcntl(inPipe[1], F_SETFD, FD_CLOEXEC);
-        (void)::fcntl(outPipe[0], F_SETFD, FD_CLOEXEC);
+        if (!setCloexecChecked(inPipe[0]) || !setCloexecChecked(inPipe[1]) ||
+            !setCloexecChecked(outPipe[0]) || !setCloexecChecked(outPipe[1])) {
+            ::close(inPipe[0]);
+            ::close(inPipe[1]);
+            ::close(outPipe[0]);
+            ::close(outPipe[1]);
+            settleAllPending(WireError::make(ErrorCode::Internal, "failed to configure scheduler control pipes"));
+            scheduleBackoff(consumeFailureRetryIntent(false));
+            return false;
+        }
 
         // Prepare everything before fork so the child only calls async-signal-safe functions
         // and never inherits writer.lock, SQLite handles, listener sockets, or status channels.
@@ -576,9 +686,28 @@ struct SchedulerSupervisor::Impl {
         (void)::setpgid(pid, pid);
         ::close(inPipe[0]);
         ::close(outPipe[1]);
-        // W2-3: both control pipes are non-blocking so stdin writes never deadlock with stdout reads.
-        (void)::fcntl(inPipe[1], F_SETFL, O_NONBLOCK);
-        (void)::fcntl(outPipe[0], F_SETFL, O_NONBLOCK);
+        // W2-3 & ASTRA-R4-CORE-12: verify nonblocking setup on both control pipes so drain/write
+        // loops can never block on a still-blocking descriptor.
+        if (!setNonBlockingChecked(inPipe[1]) || !setNonBlockingChecked(outPipe[0])) {
+            ::close(inPipe[1]);
+            ::close(outPipe[0]);
+            if (::kill(-pid, SIGTERM) != 0) (void)::kill(pid, SIGTERM);
+            int status = 0;
+            const auto killAt = Clock::now() + std::chrono::milliseconds(500);
+            for (;;) {
+                const pid_t r = ::waitpid(pid, &status, WNOHANG);
+                if (r == pid || (r < 0 && errno != EINTR)) break;
+                if (Clock::now() >= killAt) {
+                    if (::kill(-pid, SIGKILL) != 0) (void)::kill(pid, SIGKILL);
+                    (void)::waitpid(pid, &status, 0);
+                    break;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+            settleAllPending(WireError::make(ErrorCode::Internal, "failed to configure nonblocking scheduler control pipes"));
+            scheduleBackoff(consumeFailureRetryIntent(false));
+            return false;
+        }
         childPid = pid;
         childStdinFd = inPipe[1];
         childStdoutFd = outPipe[0];
@@ -692,7 +821,7 @@ struct SchedulerSupervisor::Impl {
 #endif
     }
 
-    void handleChildLine(const std::string& line) {
+    void handleChildLine(std::string_view line) {
         if (line.empty()) return;
         const Json msg = Json::parse(line, nullptr, false);
         if (!msg.is_object()) return;
@@ -807,7 +936,10 @@ struct SchedulerSupervisor::Impl {
             childProcess = nullptr;
         }
 #endif
-        const bool wasClean = childCleanExit || exitedZero;
+        // ASTRA-R4-CORE-5: an active child that exits without sending `idle_exit` is unexpected
+        // even if its exit status happens to be 0; preserve restart intent rather than clearing it.
+        const bool wasClean =
+            childCleanExit || (exitedZero && !wantRunning && !activeWork.load(std::memory_order_relaxed));
         const auto livedFor = Clock::now() - childStartedAt;
         childRunning = false;
         childReady = false;
@@ -898,7 +1030,26 @@ struct SchedulerSupervisor::Impl {
                 if (::kill(-childPid, SIGTERM) != 0) (void)::kill(childPid, SIGTERM);
                 sentTerm = true;
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(15));
+            // ASTRA-R3-CORE-13: keep draining child stdout during shutdown so a large
+            // in-flight response cannot fill the pipe buffer and stall graceful exit.
+            if (childStdoutFd >= 0) {
+                pollfd pfd{childStdoutFd, POLLIN, 0};
+                const int pr = ::poll(&pfd, 1, 15);
+                if (pr > 0) {
+                    std::array<char, 4096> discard{};
+                    for (;;) {
+                        const ssize_t n = ::read(childStdoutFd, discard.data(), discard.size());
+                        if (n > 0) continue;
+                        if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
+                            ::close(childStdoutFd);
+                            childStdoutFd = -1;
+                        }
+                        break;
+                    }
+                }
+            } else {
+                std::this_thread::sleep_for(std::chrono::milliseconds(15));
+            }
         }
         closeChildPipes();
 #else
@@ -922,9 +1073,65 @@ struct SchedulerSupervisor::Impl {
         stdinOffset = 0;
         if (childProcess != nullptr) {
             const auto killAt = std::min(deadline, Clock::now() + std::chrono::milliseconds(3000));
-            const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
-                std::max(Clock::duration::zero(), killAt - Clock::now()));
-            if (WaitForSingleObject(childProcess, static_cast<DWORD>(remaining.count())) != WAIT_OBJECT_0) {
+            bool exited = false;
+            // ASTRA-R3-CORE-13: keep draining overlapped child stdout while waiting for child exit.
+            while (!exited) {
+                if (childStdoutRead != nullptr && stdoutReadEvent != nullptr) {
+                    for (;;) {
+                        if (stdoutReadPending) {
+                            DWORD readBytes = 0;
+                            if (GetOverlappedResult(childStdoutRead, &stdoutOv, &readBytes, FALSE) == 0) {
+                                if (GetLastError() == ERROR_IO_INCOMPLETE) break;
+                                stdoutReadPending = false;
+                                CloseHandle(childStdoutRead);
+                                childStdoutRead = nullptr;
+                                break;
+                            }
+                            stdoutReadPending = false;
+                            if (readBytes == 0) {
+                                CloseHandle(childStdoutRead);
+                                childStdoutRead = nullptr;
+                                break;
+                            }
+                        }
+                        (void)ResetEvent(stdoutReadEvent);
+                        stdoutOv = OVERLAPPED{};
+                        stdoutOv.hEvent = stdoutReadEvent;
+                        DWORD readBytes = 0;
+                        if (ReadFile(childStdoutRead, winReadChunk.data(),
+                                     static_cast<DWORD>(winReadChunk.size()), &readBytes, &stdoutOv) != 0) {
+                            if (readBytes == 0) {
+                                CloseHandle(childStdoutRead);
+                                childStdoutRead = nullptr;
+                                break;
+                            }
+                            continue;
+                        }
+                        if (GetLastError() == ERROR_IO_PENDING) {
+                            stdoutReadPending = true;
+                            break;
+                        }
+                        CloseHandle(childStdoutRead);
+                        childStdoutRead = nullptr;
+                        break;
+                    }
+                }
+                const auto now = Clock::now();
+                if (now >= killAt) break;
+                const auto remMs = std::chrono::duration_cast<std::chrono::milliseconds>(killAt - now).count();
+                const DWORD waitMs = static_cast<DWORD>(std::clamp<std::int64_t>(remMs, 1, 50));
+                std::array<HANDLE, 2> handles{};
+                DWORD nHandles = 0;
+                handles[nHandles++] = childProcess;
+                if (childStdoutRead != nullptr && stdoutReadPending && stdoutReadEvent != nullptr) {
+                    handles[nHandles++] = stdoutReadEvent;
+                }
+                const DWORD wr = WaitForMultipleObjects(nHandles, handles.data(), FALSE, waitMs);
+                if (wr == WAIT_OBJECT_0) {
+                    exited = true;
+                }
+            }
+            if (!exited && WaitForSingleObject(childProcess, 0) != WAIT_OBJECT_0) {
                 TerminateProcess(childProcess, 1);
                 WaitForSingleObject(childProcess, 2000);
             }
@@ -947,6 +1154,10 @@ struct SchedulerSupervisor::Impl {
     }
 
     void loop() {
+        {
+            const std::lock_guard lock(mutex);
+            threadId = std::this_thread::get_id();
+        }
         for (;;) {
             bool doStop = false;
             Clock::time_point stopDeadline{};
@@ -1039,11 +1250,16 @@ struct SchedulerSupervisor::Impl {
                 if (childRunning && childStdoutFd >= 0 && outIdx < nfds &&
                     (fds[outIdx].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL)) != 0) {
                     bool eof = false;
+                    bool overflow = false;
                     char chunk[4096];
                     for (;;) {
                         const ssize_t n = ::read(childStdoutFd, chunk, sizeof(chunk));
                         if (n > 0) {
-                            stdoutBuf.append(chunk, static_cast<std::size_t>(n));
+                            if (!consumeStdoutBytes(chunk, static_cast<std::size_t>(n))) {
+                                overflow = true;
+                                break;
+                            }
+                            if (!childRunning) break;
                         } else if (n == 0) {
                             eof = true;
                             break;
@@ -1053,14 +1269,7 @@ struct SchedulerSupervisor::Impl {
                             break;
                         }
                     }
-                    std::size_t nl = std::string::npos;
-                    while ((nl = stdoutBuf.find('\n')) != std::string::npos) {
-                        std::string line = stdoutBuf.substr(0, nl);
-                        if (!line.empty() && line.back() == '\r') line.pop_back();
-                        stdoutBuf.erase(0, nl + 1);
-                        handleChildLine(line);
-                    }
-                    if (eof) {
+                    if (childRunning && (eof || overflow)) {
                         reapExitedChild(false);
                     }
                 }
@@ -1232,17 +1441,22 @@ Result<std::unique_ptr<SchedulerSupervisor>> SchedulerSupervisor::create(Options
     if (::pipe(impl->wakePipe) != 0) {
         return Error{Errc::Internal, "failed to create scheduler supervisor wake pipe", {}};
     }
-    (void)::fcntl(impl->wakePipe[0], F_SETFL, O_NONBLOCK);
-    (void)::fcntl(impl->wakePipe[1], F_SETFL, O_NONBLOCK);
-    (void)::fcntl(impl->wakePipe[0], F_SETFD, FD_CLOEXEC);
-    (void)::fcntl(impl->wakePipe[1], F_SETFD, FD_CLOEXEC);
+    if (!setNonBlockingChecked(impl->wakePipe[0]) || !setNonBlockingChecked(impl->wakePipe[1]) ||
+        !setCloexecChecked(impl->wakePipe[0]) || !setCloexecChecked(impl->wakePipe[1])) {
+        impl->closeWakeLocked();
+        return Error{Errc::Internal, "failed to configure scheduler supervisor wake pipe", {}};
+    }
 #else
     impl->wakeEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     if (impl->wakeEvent == nullptr) {
         return Error{Errc::Internal, "failed to create scheduler supervisor wake event", {}};
     }
 #endif
-    impl->thread = std::thread([ptr = impl.get()] { ptr->loop(); });
+    {
+        const std::lock_guard lock(impl->mutex);
+        impl->thread = std::thread([ptr = impl.get()] { ptr->loop(); });
+        impl->threadId = impl->thread.get_id();
+    }
     return std::make_unique<SchedulerSupervisor>(std::move(impl));
 }
 
@@ -1256,13 +1470,11 @@ SchedulerSupervisor::~SchedulerSupervisor() {
 
 void SchedulerSupervisor::startInitial() {
     if (!m_impl) return;
-    {
-        const std::lock_guard lock(m_impl->mutex);
-        if (m_impl->stopping) return;
-        m_impl->startRequested = true;
-        m_impl->initialStartRequested = true;
-    }
-    m_impl->wake();
+    const std::lock_guard lock(m_impl->mutex);
+    if (m_impl->stopping) return;
+    m_impl->startRequested = true;
+    m_impl->initialStartRequested = true;
+    m_impl->wakeLocked();
 }
 
 void SchedulerSupervisor::forwardRpc(std::string method, std::string userId, Json params,
@@ -1271,29 +1483,31 @@ void SchedulerSupervisor::forwardRpc(std::string method, std::string userId, Jso
         done(TriggerRpcOutcome{WireError::make(ErrorCode::Unsupported, "trigger scheduler is unavailable"), Json::object()});
         return;
     }
+    std::function<void(TriggerRpcOutcome)> rejectedDone;
     {
         const std::lock_guard lock(m_impl->mutex);
         if (m_impl->stopping) {
-            done(TriggerRpcOutcome{WireError::make(ErrorCode::ShuttingDown, "daemon is shutting down"), Json::object()});
-            return;
+            rejectedDone = std::move(done);
+        } else {
+            const std::uint64_t id = m_impl->nextRpcId++;
+            m_impl->pending.emplace(id, PendingRpc{id, std::move(method), std::move(userId), std::move(params), std::move(done), false});
+            m_impl->sendOrder.push_back(id);
+            m_impl->pendingCount.store(m_impl->pending.size(), std::memory_order_relaxed);
+            m_impl->startRequested = true;
+            m_impl->wakeLocked();
         }
-        const std::uint64_t id = m_impl->nextRpcId++;
-        m_impl->pending.emplace(id, PendingRpc{id, std::move(method), std::move(userId), std::move(params), std::move(done), false});
-        m_impl->sendOrder.push_back(id);
-        m_impl->pendingCount.store(m_impl->pending.size(), std::memory_order_relaxed);
-        m_impl->startRequested = true;
     }
-    m_impl->wake();
+    if (rejectedDone) {
+        rejectedDone(TriggerRpcOutcome{WireError::make(ErrorCode::ShuttingDown, "daemon is shutting down"), Json::object()});
+    }
 }
 
 void SchedulerSupervisor::notify() {
     if (!m_impl) return;
-    {
-        const std::lock_guard lock(m_impl->mutex);
-        if (m_impl->stopping) return;
-        m_impl->notifyRequested = true;
-    }
-    m_impl->wake();
+    const std::lock_guard lock(m_impl->mutex);
+    if (m_impl->stopping) return;
+    m_impl->notifyRequested = true;
+    m_impl->wakeLocked();
 }
 
 bool SchedulerSupervisor::hasActiveWork() const noexcept {
@@ -1314,25 +1528,41 @@ void SchedulerSupervisor::beginDrain() {
 
 ShutdownStatus SchedulerSupervisor::shutdown(Clock::time_point deadline) {
     if (!m_impl) return ShutdownStatus::Complete;
-    m_impl->shutdownRequest(deadline);
-    if (m_impl->thread.joinable()) {
-        m_impl->thread.join();
+    // ASTRA-R3-CORE-6 & ASTRA-R4-CORE-6: serialize thread join via single-joiner election so
+    // concurrent shutdown() callers never concurrently access m_impl->thread or close wake
+    // handles, and detect reentrant calls from callbacks running on Impl::thread before join
+    // election so the supervisor thread never waits for or joins itself.
+    std::thread toJoin;
+    {
+        std::unique_lock lock(m_impl->mutex);
+        m_impl->stopping = true;
+        if (m_impl->shutdownDeadline == Clock::time_point{} || deadline < m_impl->shutdownDeadline) {
+            m_impl->shutdownDeadline = deadline;
+        }
+        m_impl->wakeLocked();
+        if (m_impl->threadJoined) {
+            return ShutdownStatus::Complete;
+        }
+        if (m_impl->threadId != std::thread::id{} && std::this_thread::get_id() == m_impl->threadId) {
+            return ShutdownStatus::TimedOut;
+        }
+        if (!m_impl->threadJoining) {
+            m_impl->threadJoining = true;
+            toJoin = std::move(m_impl->thread);
+        } else {
+            const bool joined = m_impl->shutdownCv.wait_until(lock, deadline, [this] { return m_impl->threadJoined; });
+            return joined ? ShutdownStatus::Complete : ShutdownStatus::TimedOut;
+        }
     }
-#if !defined(_WIN32)
-    if (m_impl->wakePipe[0] >= 0) {
-        ::close(m_impl->wakePipe[0]);
-        m_impl->wakePipe[0] = -1;
+    if (toJoin.joinable()) {
+        toJoin.join();
     }
-    if (m_impl->wakePipe[1] >= 0) {
-        ::close(m_impl->wakePipe[1]);
-        m_impl->wakePipe[1] = -1;
+    {
+        const std::lock_guard lock(m_impl->mutex);
+        m_impl->closeWakeLocked();
+        m_impl->threadJoined = true;
     }
-#else
-    if (m_impl->wakeEvent != nullptr) {
-        CloseHandle(m_impl->wakeEvent);
-        m_impl->wakeEvent = nullptr;
-    }
-#endif
+    m_impl->shutdownCv.notify_all();
     return ShutdownStatus::Complete;
 }
 

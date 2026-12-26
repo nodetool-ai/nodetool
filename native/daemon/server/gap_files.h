@@ -76,6 +76,9 @@ enum class PlaceResult : std::uint8_t {
     Missing,    // Source does not exist; destination was not modified
     Failed,     // Failed before mutating the namespace (I/O, permission, or unsupported FS)
 };
+// Copies `from` to `to` via temp file + full sync + atomic rename + parent dir sync,
+// distinguishing SyncFailed (replaced on disk, dir sync failed) from Failed (namespace untouched).
+PlaceResult copyFileDurableChecked(const std::filesystem::path& from, const std::filesystem::path& to);
 // Atomically moves `from` to `to` on the same filesystem WITHOUT overwriting an
 // existing entry at `to` using OS atomic exclusive rename (renamex_np(RENAME_EXCL) on
 // macOS, renameat2(RENAME_NOREPLACE) on Linux, MoveFileExW(..., 0) on Windows; never
@@ -230,13 +233,37 @@ public:
     ~PinnedDir();
 
     [[nodiscard]] bool valid() const noexcept;
+    [[nodiscard]] const std::filesystem::path& path() const noexcept { return m_path; }
 
     // Opens `dir` without following symlinks/reparse points at any component
     // (allowing macOS OS root symlinks /var, /tmp, /etc).
     static std::optional<PinnedDir> openNoFollow(const std::filesystem::path& dir);
 
+    // Duplicates this pinned handle.
+    [[nodiscard]] std::optional<PinnedDir> duplicate() const;
+
     // Opens a single direct child directory without following symlinks/reparse points.
     [[nodiscard]] std::optional<PinnedDir> openChildDir(std::string_view name) const;
+
+    // Walks relative components via no-follow handles without creating missing directories.
+    // An empty relative path returns a duplicate of this handle.
+    [[nodiscard]] std::optional<PinnedDir> openRelativeDir(const std::filesystem::path& relative) const;
+
+    // Walks relative components via no-follow handles, creating missing directories along
+    // the way and refusing any symlink/reparse or non-directory component.
+    [[nodiscard]] std::optional<PinnedDir> openOrCreateRelativeDir(const std::filesystem::path& relative) const;
+
+    // Non-following stat of a direct child entry relative to this pinned handle.
+    [[nodiscard]] FileFactsResult statEntry(std::string_view name) const;
+
+    // Full durability sync of this directory handle.
+    [[nodiscard]] bool sync() const noexcept;
+
+    // Full durability sync of a direct regular child file (opened with O_NOFOLLOW).
+    [[nodiscard]] bool syncEntry(std::string_view name) const noexcept;
+
+    // Exclusively creates a new empty regular child file without following symlinks.
+    [[nodiscard]] Created createExclusiveEntry(std::string_view name) const;
 
     // Lists direct entry names in this directory (excluding "." and "..").
     [[nodiscard]] std::optional<std::vector<std::string>> listEntryNames() const;
@@ -245,9 +272,55 @@ public:
     [[nodiscard]] std::optional<std::string> readRegularFile(
         std::string_view name, std::size_t maxBytes = std::numeric_limits<std::size_t>::max()) const;
 
+    // Streams chunks of a direct regular child file opened without following symlinks.
+    [[nodiscard]] bool readRegularFileChunks(std::string_view name,
+                                             const std::function<void(const char*, std::size_t)>& chunk,
+                                             FileFacts* outFacts = nullptr) const;
+
+    // Copies `source` bytes into an existing direct regular child file and full-syncs it.
+    [[nodiscard]] bool copyIntoExistingEntry(const std::filesystem::path& source, std::string_view destName) const;
+
+    // Copies a direct regular child file of `*this` into `destDir/destName` via temp + sync + rename + dir sync.
+    [[nodiscard]] bool copyRegularEntryToFile(std::string_view srcName, const PinnedDir& destDir,
+                                              std::string_view destName) const;
+
+    // Copies `source` into `*this/destName` exclusively (no overwrite) via temp + full sync + atomic
+    // exclusive rename + dir sync. Never follows a symlink at `destName`.
+    [[nodiscard]] PlaceResult copyFileExclusive(const std::filesystem::path& source, std::string_view destName,
+                                                FileFacts* outFacts = nullptr) const;
+
+    // Copies `source` into `*this/destName` (replacing a regular file if present, refusing symlinks/dirs)
+    // via temp + full sync + atomic rename + dir sync, distinguishing SyncFailed from Failed.
+    [[nodiscard]] PlaceResult copyFileReplace(const std::filesystem::path& source, std::string_view destName,
+                                              FileFacts* outFacts = nullptr) const;
+
+    // Moves `srcDir/srcName` over `*this/destName` (refusing symlink/dir leaf at `destName`) and syncs
+    // affected directories, setting `*outCrossDevice = true` on EXDEV and distinguishing SyncFailed.
+    [[nodiscard]] PlaceResult moveFromPinnedReplace(const PinnedDir& srcDir, std::string_view srcName,
+                                                    std::string_view destName,
+                                                    bool* outCrossDevice = nullptr) const;
+
+    // Atomically renames `srcDir/srcName` to `*this/destName` without overwriting (no dir sync yet).
+    [[nodiscard]] Renamed renameFromPinnedExclusive(const PinnedDir& srcDir, std::string_view srcName,
+                                                    std::string_view destName, bool refuseForTest = false) const;
+
+    // Renames a real subdirectory `srcParent/srcName` to `*this/destName` and syncs both parents.
+    [[nodiscard]] bool renameSubdirFromPinned(const PinnedDir& srcParent, std::string_view srcName,
+                                              std::string_view destName) const;
+
+    // Verifies a direct regular child matches (device, inode) and optional SHA-256 before unlinking
+    // and syncing this directory. Preserves divergent files cleanly.
+    [[nodiscard]] DisposeResult unlinkIfIdentityMatches(std::string_view name, std::uint64_t device,
+                                                        std::uint64_t inode,
+                                                        std::string_view expectedSha256 = {}) const noexcept;
+
     // Unlinks a direct non-directory child entry without following symlinks/reparse points.
     // Returns true if removed or already absent; false on failure or if entry is a directory.
     [[nodiscard]] bool unlinkEntry(std::string_view name) const noexcept;
+
+    // Removes an empty direct child directory without following symlinks/reparse points.
+    // Returns true if removed or already absent; false if non-empty, symlink/non-directory, or failed.
+    [[nodiscard]] bool removeEmptyChildDir(std::string_view name) const noexcept;
 
     // Walks relative parent components via no-follow handles and unlinks the leaf entry
     // if it is not a directory (never following symlinks in parents or leaf).

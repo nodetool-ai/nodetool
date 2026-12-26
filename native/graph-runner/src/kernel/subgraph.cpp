@@ -372,7 +372,7 @@ public:
       }
       const Json& appJson = inputs["app_json"];
       if (!appJson.contains("graph") || !hasValidGraphShape(appJson["graph"])) {
-        if (appId.empty() && appJson.empty()) {
+        if (appId.empty()) {
           throw NodeError("Select an app to run.");
         }
         throw NodeError(

@@ -17,12 +17,11 @@ import {
   TimelineSequence,
   Workflow,
   moveDocumentToProject,
-  saveAssetInProject,
   type ProjectMemberType
 } from "@nodetool-ai/models";
+import { readEntityMarker } from "@nodetool-ai/protocol";
 import { findAssetReferences, type DocumentJson } from "./asset-references.js";
-// Installs the mover that `saveAssetInProject` needs for a file-backed asset.
-import "./project-asset.js";
+import { resolveAssetBackend } from "./backend/resolver.js";
 
 /** A row limit above any project's document count, for the list queries. */
 const ALL_ROWS = 1_000_000;
@@ -142,10 +141,11 @@ export interface MoveDocumentWithAssetsResult {
 
 /**
  * Move one document to `projectId`, as `moveDocumentToProject` does, and then
- * move the assets of its old project that only this document used.
+ * move the assets of its old project that only this document used through the
+ * active `AssetBackend.moveToProject`.
  *
- * Throws what `moveDocumentToProject` and `saveAssetInProject` throw. An
- * asset that fails to move stops the rest, and the document stays moved.
+ * Throws what `moveDocumentToProject` and `AssetBackend.moveToProject` throw.
+ * An asset that fails to move stops the rest, and the document stays moved.
  */
 export async function moveDocumentWithAssets(
   userId: string,
@@ -153,6 +153,15 @@ export async function moveDocumentWithAssets(
   id: string,
   projectId: string
 ): Promise<MoveDocumentWithAssetsResult> {
+  if (type === "entity") {
+    const backend = resolveAssetBackend(userId);
+    const asset = await backend.get({ userId, id });
+    if (!asset || !readEntityMarker(asset.metadata)) {
+      return { moved: false, movedAssetIds: [] };
+    }
+    await backend.moveToProject({ userId, assetId: asset.id, projectId });
+    return { moved: true, movedAssetIds: [] };
+  }
   const before = await snapshotDocument(userId, type, id);
   const moved = await moveDocumentToProject(userId, type, id, projectId);
   const fromProjectId = before?.projectId ?? null;
@@ -162,12 +171,20 @@ export async function moveDocumentWithAssets(
   const candidates = [...before.referenced];
   if (candidates.length === 0) return { moved, movedAssetIds: [] };
   const stillUsed = await referencesInProject(userId, fromProjectId);
+  const backend = resolveAssetBackend(userId);
   const movedAssetIds: string[] = [];
   for (let start = 0; start < candidates.length; start += 900) {
-    const rows = await Asset.findMany(userId, candidates.slice(start, start + 900));
+    const rows = await backend.getMany({
+      userId,
+      ids: candidates.slice(start, start + 900)
+    });
     for (const asset of rows) {
       if (asset.project_id !== fromProjectId || stillUsed.has(asset.id)) continue;
-      await saveAssetInProject(asset, projectId);
+      await backend.moveToProject({
+        userId,
+        assetId: asset.id,
+        projectId
+      });
       movedAssetIds.push(asset.id);
     }
   }

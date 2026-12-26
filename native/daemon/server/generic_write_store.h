@@ -26,6 +26,7 @@ namespace nodetool::daemon::server {
 
 // One accepted generic write. A value.
 namespace assetmanage { class DraftAssetReferences; }
+namespace genericwrite { struct PruneState; }
 
 struct RowWriteRequest {
     std::string method;  // "rows.write", "rows.put", "rows.patch", "rows.batch", or kEnsurePersonal
@@ -100,6 +101,8 @@ private:
     filebatch::StagedRegistry m_stagedRegistry;
     std::shared_ptr<filebatch::Hooks> m_fileHooks;
     std::shared_ptr<TestHooks> m_testHooks;
+    // Touched only on m_worker's single thread. Shared with worker closures so teardown is safe.
+    std::shared_ptr<genericwrite::PruneState> m_pruneState;
     std::unique_ptr<store::Worker> m_worker;
 };
 

@@ -32,10 +32,8 @@ import { resolveAssetExportSource } from "../lib/asset-export.js";
 import { IMAGE_HEADER_BYTES, readImageSize } from "../lib/image-size.js";
 // Installs the project folder resolver `saveProjectAsset` reaches folders through.
 import "../lib/workflow-workspace.js";
-import {
-  IMPORTED_DIRECTORY,
-  saveProjectAsset
-} from "@nodetool-ai/asset-services/project-asset";
+import { IMPORTED_DIRECTORY } from "@nodetool-ai/asset-services/project-asset";
+import { getServerAssetBackend } from "../lib/asset-backend.js";
 import {
   importTimelineBundle,
   unzipBounded,
@@ -260,12 +258,12 @@ async function storeOwnedAsset(
   projectId: string,
   file: { bytes: Uint8Array; name: string; contentType: string }
 ): Promise<{ assetId: string }> {
-  const asset = await saveProjectAsset({
+  const asset = await getServerAssetBackend(userId).save({
     projectId,
     userId,
     name: file.name,
     contentType: file.contentType,
-    bytes: file.bytes,
+    source: { kind: "bytes", bytes: file.bytes },
     directory: IMPORTED_DIRECTORY,
     parentId: userId
   });

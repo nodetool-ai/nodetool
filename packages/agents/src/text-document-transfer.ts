@@ -182,11 +182,14 @@ export async function importAssetAsDocument(args: {
   projectId?: string | null;
   name?: string;
 }): Promise<Asset> {
-  const { Asset } = await import("@nodetool-ai/models");
-  const { createTextDocument, readAssetFileBytes } = await import(
-    "@nodetool-ai/asset-services/text-documents"
+  const { resolveAssetBackend } = await import(
+    "@nodetool-ai/asset-services/backend"
   );
-  const source = await Asset.find(args.userId, args.sourceAssetId);
+  const backend = resolveAssetBackend(args.userId);
+  const source = await backend.get({
+    userId: args.userId,
+    id: args.sourceAssetId
+  });
   if (!source || source.content_type === "folder") {
     throw new DocumentTransferError(`File ${args.sourceAssetId} was not found.`);
   }
@@ -196,8 +199,17 @@ export async function importAssetAsDocument(args: {
       `${source.name} cannot be imported. Import reads .md, .txt, .html, .docx and .pdf files.`
     );
   }
-  const markdown = await markdownFromBytes(await readAssetFileBytes(source), format);
-  return createTextDocument({
+  const loaded = await backend.readBytes({
+    userId: args.userId,
+    id: source.id
+  });
+  if (!loaded) {
+    throw new DocumentTransferError(
+      `The file of ${source.name} cannot be read.`
+    );
+  }
+  const markdown = await markdownFromBytes(loaded.bytes, format);
+  return backend.textDocuments.create({
     userId: args.userId,
     projectId: source.project_id ?? args.projectId ?? null,
     name: args.name?.trim() || baseName(source.name),
@@ -212,7 +224,10 @@ export async function exportDocumentFile(
   format: ExportFileFormat,
   options?: { directory?: string; name?: string; contentOverride?: string }
 ): Promise<Asset> {
-  const { readTextDocument, saveProjectAsset } = await import("@nodetool-ai/asset-services");
+  const { resolveAssetBackend } = await import(
+    "@nodetool-ai/asset-services/backend"
+  );
+  const backend = resolveAssetBackend(document.user_id);
   const target = EXPORTS[format];
   const directory =
     options?.directory !== undefined
@@ -222,15 +237,20 @@ export async function exportDocumentFile(
   const markdown =
     options?.contentOverride !== undefined
       ? options.contentOverride
-      : await readTextDocument(document);
+      : (
+          await backend.textDocuments.read({
+            userId: document.user_id,
+            assetId: document.id
+          })
+        ).content;
   const bytes = await exportMarkdownBytes(markdown, format);
-  return saveProjectAsset({
+  return backend.save({
     userId: document.user_id,
     projectId: document.project_id,
     name: `${stem}.${target.extension}`,
     contentType: target.contentType,
     directory,
-    bytes
+    source: { kind: "bytes", bytes }
   });
 }
 
@@ -251,9 +271,11 @@ export async function importGoogleDoc(args: {
   directory?: string;
 }): Promise<Asset> {
   const { docsExportMarkdown } = await import("@nodetool-ai/runtime");
-  const { createTextDocument } = await import("@nodetool-ai/asset-services/text-documents");
+  const { resolveAssetBackend } = await import(
+    "@nodetool-ai/asset-services/backend"
+  );
   const { name, markdown } = await docsExportMarkdown(args.token, args.documentId);
-  return createTextDocument({
+  return resolveAssetBackend(args.userId).textDocuments.create({
     userId: args.userId,
     projectId: args.projectId,
     name,
@@ -270,11 +292,18 @@ export async function exportGoogleDoc(args: {
   contentOverride?: string;
 }): Promise<{ id: string; name: string; url: string | null }> {
   const { docsCreateFromMarkdown } = await import("@nodetool-ai/runtime");
-  const { readTextDocument } = await import("@nodetool-ai/asset-services/text-documents");
+  const { resolveAssetBackend } = await import(
+    "@nodetool-ai/asset-services/backend"
+  );
   const markdown =
     args.contentOverride !== undefined
       ? args.contentOverride
-      : await readTextDocument(args.document);
+      : (
+          await resolveAssetBackend(args.document.user_id).textDocuments.read({
+            userId: args.document.user_id,
+            assetId: args.document.id
+          })
+        ).content;
   const file = await docsCreateFromMarkdown(args.token, {
     name: args.title?.trim() || baseName(args.document.name),
     markdown

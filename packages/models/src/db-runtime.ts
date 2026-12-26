@@ -841,6 +841,83 @@ function isReadSqlStatement(sqlText: string): boolean {
   return false;
 }
 
+function extractPgExecuteRows(result: unknown): Record<string, unknown>[] {
+  if (Array.isArray(result)) {
+    return result as Record<string, unknown>[];
+  }
+  if (
+    result !== null &&
+    typeof result === "object" &&
+    "rows" in result &&
+    Array.isArray((result as { rows: unknown }).rows)
+  ) {
+    return (result as { rows: Record<string, unknown>[] }).rows;
+  }
+  if (
+    result !== null &&
+    typeof result === "object" &&
+    Symbol.iterator in result
+  ) {
+    return Array.from(result as Iterable<Record<string, unknown>>);
+  }
+  return [];
+}
+
+function buildParameterizedPgSql(
+  statement: string,
+  params: readonly unknown[]
+): ReturnType<typeof drizzleSql.raw> {
+  const chunks: Array<ReturnType<typeof drizzleSql.raw>> = [];
+  let textStart = 0;
+  let i = 0;
+  let inSingleQuote = false;
+  while (i < statement.length) {
+    const ch = statement[i];
+    if (inSingleQuote) {
+      if (ch === "'") {
+        if (statement[i + 1] === "'") {
+          i += 2;
+          continue;
+        }
+        inSingleQuote = false;
+      }
+      i += 1;
+      continue;
+    }
+    if (ch === "'") {
+      inSingleQuote = true;
+      i += 1;
+      continue;
+    }
+    if (ch === "$") {
+      let j = i + 1;
+      while (j < statement.length && statement[j]! >= "0" && statement[j]! <= "9") {
+        j += 1;
+      }
+      if (j > i + 1) {
+        const index = Number(statement.slice(i + 1, j));
+        if (index >= 1 && index <= params.length) {
+          if (i > textStart) {
+            chunks.push(drizzleSql.raw(statement.slice(textStart, i)));
+          }
+          chunks.push(drizzleSql`${params[index - 1]}`);
+          textStart = j;
+          i = j;
+          continue;
+        }
+      }
+    }
+    i += 1;
+  }
+  if (textStart < statement.length) {
+    chunks.push(drizzleSql.raw(statement.slice(textStart)));
+  }
+  if (chunks.length === 0) {
+    return drizzleSql.raw(statement);
+  }
+  return drizzleSql.join(chunks, drizzleSql.raw(""));
+}
+
 /**
  * Execute a read-only SQL query against the active database connection.
  * Routes to `sql.query` (forwarding the active `txId` when inside a
@@ -856,14 +933,24 @@ export async function executeRawQuery(
   }
   const connection = getDatabase();
   if (connection.dialect === "postgres") {
+    const inside = activeTransaction();
+    if (inside) {
+      const query =
+        params && params.length > 0
+          ? buildParameterizedPgSql(statement, params)
+          : drizzleSql.raw(statement);
+      const result = await connection.db.execute(query);
+      return { rows: extractPgExecuteRows(result) };
+    }
     if (dbState.executeTestRaw) {
+      if (params && params.length > 0) {
+        const result = await connection.db.execute(
+          buildParameterizedPgSql(statement, params)
+        );
+        return { rows: extractPgExecuteRows(result) };
+      }
       const result = await dbState.executeTestRaw(statement);
       return { rows: result.rows as Record<string, unknown>[] };
-    }
-    const inside = activeTransaction();
-    if (inside && (!params || params.length === 0)) {
-      const result = await connection.db.execute(drizzleSql.raw(statement));
-      return { rows: Array.from(result as Iterable<Record<string, unknown>>) };
     }
     if (!dbState.pgClient) throw new Error("PostgreSQL database not initialized.");
     const rows =
@@ -904,20 +991,33 @@ export async function executeRawWrite(
   }
   const connection = getDatabase();
   if (connection.dialect === "postgres") {
-    if (dbState.executeTestRaw) {
-      const result = await dbState.executeTestRaw(statement);
-      const rows = result.rows as Record<string, unknown>[];
-      return { rows, changes: rows.length };
-    }
     const inside = activeTransaction();
-    if (inside && (!params || params.length === 0)) {
-      const result = await connection.db.execute(drizzleSql.raw(statement));
-      const rows = Array.from(result as Iterable<Record<string, unknown>>);
-      const count = (result as { count?: unknown }).count;
+    if (inside) {
+      const query =
+        params && params.length > 0
+          ? buildParameterizedPgSql(statement, params)
+          : drizzleSql.raw(statement);
+      const result = await connection.db.execute(query);
+      const rows = extractPgExecuteRows(result);
+      const count = (result as { count?: unknown; affectedRows?: unknown }).count
+        ?? (result as { affectedRows?: unknown }).affectedRows;
       return {
         rows,
         changes: typeof count === "number" ? count : rows.length
       };
+    }
+    if (dbState.executeTestRaw) {
+      if (params && params.length > 0) {
+        const result = await connection.db.execute(
+          buildParameterizedPgSql(statement, params)
+        );
+        const rows = extractPgExecuteRows(result);
+        const count = (result as { affectedRows?: unknown }).affectedRows;
+        return { rows, changes: typeof count === "number" ? count : rows.length };
+      }
+      const result = await dbState.executeTestRaw(statement);
+      const rows = result.rows as Record<string, unknown>[];
+      return { rows, changes: rows.length };
     }
     if (!dbState.pgClient) throw new Error("PostgreSQL database not initialized.");
     const result =

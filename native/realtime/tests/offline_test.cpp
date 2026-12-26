@@ -1,5 +1,6 @@
 #include "nodetool/realtime/offline.h"
 #include <array>
+#include <atomic>
 #include <bit>
 #include <chrono>
 #include <cmath>
@@ -7,7 +8,18 @@
 #include <iostream>
 #include <iterator>
 #include <limits>
+#include <memory>
 #include <stdexcept>
+#include <thread>
+#ifndef _WIN32
+#include <cerrno>
+#include <csignal>
+#include <cstdlib>
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 namespace {
 using namespace nt::realtime;
@@ -83,11 +95,612 @@ void damperCadence(const std::filesystem::path& directory) {
         }
     }
 }
+
+void bufferedWavFidelityAndTapExclusion(const std::filesystem::path& directory) {
+    // Mono export > 64 KiB buffer (20,740 samples = 82,960 bytes) with partial final quantum trim.
+    auto mono = base();
+    mono["session"]["sampleRate"] = 48000;
+    mono["session"]["channels"] = "mono";
+    mono["params"] = {
+        {{"slot", 0}, {"node", "tone"}, {"field", "frequency"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 12000}},
+        {{"slot", 1}, {"node", "tone"}, {"field", "amplitude"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 0.5}}
+    };
+    mono["audio"]["buffers"] = {{{"id", 0}, {"channels", "mono"}}};
+    mono["audio"]["nodes"] = {{{"node", "tone"}, {"kernel", "oscillator"}, {"stateVersion", 1},
+        {"in", Plan::array()}, {"out", {0}}, {"params", {0, 1}}}};
+    mono["audio"]["sinks"] = {{{"node", "out"}, {"buffer", 0}, {"kind", "device"}, {"subgraphHash", "abcd0001"}}};
+    OfflineOptions monoOpts{"0.4321", "60", directory / "mono-buffered"};
+    const auto monoRes = runOffline(mono.dump(), monoOpts);
+    require(!monoRes.error && monoRes.samples == 20740, "Buffered mono WAV export failed");
+    const auto monoBytes = read(monoOpts.output / "audio.wav");
+    require(monoBytes.size() == 58 + 20740 * 4 && word(monoBytes, 4) == monoBytes.size() - 8,
+            "Buffered mono WAV header size mismatch");
+    constexpr std::array<double, 4> quarterSine{0.0, 1.0, 0.0, -1.0};
+    for (std::size_t s = 0; s < 20740; ++s) {
+        const auto actual = std::bit_cast<float>(word(monoBytes, 58 + s * 4));
+        const double expected = 0.5 * quarterSine[s % 4];
+        require(std::isfinite(actual) && std::abs(actual - expected) < 2e-6,
+                "Buffered mono WAV sample fidelity mismatch across 64 KiB flush boundary");
+    }
+
+    // Stereo export (> 120 KiB) with 1 device sink + 1 analysis tap sink:
+    // tap sink feeds AnalysisProcessor but must NOT export audio-1.wav.
+    auto withTap = base();
+    withTap["session"]["sampleRate"] = 48000;
+    withTap["params"] = {
+        {{"slot", 0}, {"node", "tone"}, {"field", "frequency"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 12000}},
+        {{"slot", 1}, {"node", "tone"}, {"field", "amplitude"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 0.25}}
+    };
+    withTap["audio"]["buffers"] = {{{"id", 0}, {"channels", "stereo"}}};
+    withTap["audio"]["nodes"] = {{{"node", "tone"}, {"kernel", "oscillator"}, {"stateVersion", 1},
+        {"in", Plan::array()}, {"out", {0}}, {"params", {0, 1}}}};
+    withTap["audio"]["sinks"] = {
+        {{"node", "out"}, {"buffer", 0}, {"kind", "device"}, {"subgraphHash", "abcd0001"}},
+        {{"node", "lvl-tap"}, {"buffer", 0}, {"kind", "tap"}, {"subgraphHash", "abcd0002"}}
+    };
+    withTap["analysis"] = {
+        {{"id", 0}, {"node", "lvl"}, {"tap", 1}, {"kind", "level"}, {"windowSize", 256}, {"hopSize", 128}, {"mode", "rms"}}
+    };
+    OfflineOptions tapOpts{"0.35", "60", directory / "stereo-with-tap"};
+    const auto tapRes = runOffline(withTap.dump(), tapOpts);
+    require(!tapRes.error && tapRes.samples == 16800, "Stereo buffered export with tap sink failed");
+    require(std::filesystem::exists(tapOpts.output / "audio.wav"), "Device sink WAV missing");
+    require(!std::filesystem::exists(tapOpts.output / "audio-1.wav"), "Tap sink unexpectedly exported as audio-1.wav");
+    const auto tapManifest = Plan::parse(read(tapOpts.output / "manifest.json"));
+    require(tapManifest["audioFiles"].size() == 1 && tapManifest["audioFiles"][0] == "audio.wav",
+            "Manifest audioFiles should include only device sinks");
+    require(tapManifest["analysisEntries"].get<std::uint64_t>() > 0, "Tap sink did not drive analysis");
+    const auto stereoBytes = read(tapOpts.output / "audio.wav");
+    require(stereoBytes.size() == 58 + 16800 * 8, "Buffered stereo WAV length mismatch");
+    for (std::size_t s = 0; s < 16800; ++s) {
+        const double expected = 0.25 * quarterSine[s % 4];
+        const auto left = std::bit_cast<float>(word(stereoBytes, 58 + s * 8));
+        const auto right = std::bit_cast<float>(word(stereoBytes, 58 + s * 8 + 4));
+        require(std::abs(left - expected) < 2e-6 && std::abs(right - expected) < 2e-6,
+                "Buffered stereo WAV sample fidelity mismatch across 64 KiB flush boundary");
+    }
+}
+
+void offlineCancellationLeavesNoPartialWavs(const std::filesystem::path& directory) {
+    auto heavy = base();
+    heavy["session"]["sampleRate"] = 48000;
+    heavy["params"] = {
+        {{"slot", 0}, {"node", "tone"}, {"field", "frequency"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 440}},
+        {{"slot", 1}, {"node", "tone"}, {"field", "amplitude"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 0.25}}
+    };
+    heavy["audio"]["buffers"] = {{{"id", 0}, {"channels", "stereo"}}};
+    heavy["audio"]["nodes"] = {{{"node", "tone"}, {"kernel", "oscillator"}, {"stateVersion", 1},
+        {"in", Plan::array()}, {"out", {0}}, {"params", {0, 1}}}};
+    heavy["audio"]["sinks"] = {
+        {{"node", "out0"}, {"buffer", 0}, {"kind", "device"}, {"subgraphHash", "abcd0001"}},
+        {{"node", "out1"}, {"buffer", 0}, {"kind", "device"}, {"subgraphHash", "abcd0002"}}
+    };
+    const auto planJson = heavy.dump();
+
+    // 1. Pre-cancelled atomic flag leaves no directory or files.
+    std::atomic<bool> preCancel{true};
+    OfflineOptions preOpts{"10", "60", directory / "pre-cancel", {}, {}, true, &preCancel};
+    const auto preRes = runOffline(planJson, preOpts);
+    require(preRes.error && preRes.error->reason == "cancelled" && preRes.cancelled,
+            "Pre-cancelled export did not report cancelled");
+    require(!std::filesystem::exists(preOpts.output), "Pre-cancelled export created output directory");
+
+    // 2. Concurrent mid-export cancellation removes all .partial.wav and leaves 0 .wav files.
+    // Thread-safe (atomic flag + immutable target path): shared via std::shared_ptr
+    // between the test thread and canceller jthread so no raw stack pointer is
+    // captured across threads (native rules 1, 9, 12).
+    struct MidCancelState {
+        std::filesystem::path outputDir;
+        std::atomic<bool> cancel{false};
+    };
+    auto midState = std::make_shared<MidCancelState>();
+    midState->outputDir = directory / "mid-cancel";
+    OfflineOptions midOpts{"300", "60", midState->outputDir, {}, {}, true, &midState->cancel};
+    std::jthread canceller([midState](const std::stop_token& stop) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (!stop.stop_requested() && !std::filesystem::exists(midState->outputDir) &&
+               std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        if (!stop.stop_requested()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            midState->cancel.store(true, std::memory_order_release);
+        }
+    });
+    const auto start = std::chrono::steady_clock::now();
+    const auto midRes = runOffline(planJson, midOpts);
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    canceller.request_stop();
+    canceller.join();
+    require(midRes.error && midRes.error->reason == "cancelled" && midRes.cancelled,
+            "Mid-export cancel did not report cancelled");
+    require(elapsed < std::chrono::seconds(5), "Mid-export cancel took too long to unwind");
+    require(!std::filesystem::exists(midState->outputDir / "audio.wav") &&
+            !std::filesystem::exists(midState->outputDir / "audio.partial.wav") &&
+            !std::filesystem::exists(midState->outputDir / "audio-1.wav") &&
+            !std::filesystem::exists(midState->outputDir / "audio-1.partial.wav") &&
+            !std::filesystem::exists(midState->outputDir / "manifest.json") &&
+            !std::filesystem::exists(midState->outputDir / "manifest.partial.json"),
+            "Mid-export cancel left partial WAV or manifest files behind");
+
+    // 3. ASTRA-R2-SVC-12: Cancellation checked immediately before manifest.json
+    // publication rolls back even already-renamed WAVs and reports cancelled=true.
+    {
+        std::atomic<bool> preManifestCancel{false};
+        const auto preManifestOut = directory / "pre-manifest-cancel";
+        bool sawRenamedWavs = false;
+        OfflineOptions opts{"0.1", "60", preManifestOut, {}, {}, true, &preManifestCancel};
+        opts.beforeManifestPublishForTest = [&] {
+            sawRenamedWavs = std::filesystem::exists(preManifestOut / "audio.wav") &&
+                             std::filesystem::exists(preManifestOut / "audio-1.wav") &&
+                             !std::filesystem::exists(preManifestOut / "manifest.json");
+            preManifestCancel.store(true, std::memory_order_release);
+        };
+        const auto res = runOffline(planJson, opts);
+        require(sawRenamedWavs, "Pre-manifest test hook did not observe renamed WAVs before manifest publish");
+        require(res.error && res.error->reason == "cancelled" && res.cancelled,
+                "Pre-manifest cancellation did not report cancelled");
+        require(!std::filesystem::exists(preManifestOut / "audio.wav") &&
+                !std::filesystem::exists(preManifestOut / "audio-1.wav") &&
+                !std::filesystem::exists(preManifestOut / "manifest.json") &&
+                !std::filesystem::exists(preManifestOut / "manifest.partial.json") &&
+                !std::filesystem::exists(preManifestOut),
+                "Pre-manifest cancellation failed to roll back renamed WAVs and output directory");
+    }
+
+    // 4. ASTRA-R2-SVC-12: Late cancellation arriving AFTER manifest.json commits
+    // preserves committed success (cancelled=false, no error, intact output).
+    {
+        std::atomic<bool> postCommitCancel{false};
+        const auto postCommitOut = directory / "post-commit-cancel";
+        bool sawCommittedManifest = false;
+        OfflineOptions opts{"0.1", "60", postCommitOut, {}, {}, true, &postCommitCancel};
+        opts.afterManifestPublishForTest = [&] {
+            sawCommittedManifest = std::filesystem::exists(postCommitOut / "manifest.json");
+            postCommitCancel.store(true, std::memory_order_release);
+        };
+        const auto res = runOffline(planJson, opts);
+        require(sawCommittedManifest, "Post-commit test hook did not observe committed manifest.json");
+        require(!res.error && !res.cancelled && res.samples == 4800 && res.frames == 6,
+                "Post-commit late cancellation unexpectedly failed or marked export cancelled");
+        require(std::filesystem::exists(postCommitOut / "audio.wav") &&
+                std::filesystem::exists(postCommitOut / "audio-1.wav") &&
+                std::filesystem::exists(postCommitOut / "manifest.json"),
+                "Post-commit late cancellation damaged committed export outputs");
+    }
+
+    // 5. ASTRA-R2-SVC-12: offlineMain() propagates explicit outCancelled outcome
+    // so the CLI honors exit 0 on committed success even if a late signal arrives,
+    // and returns 128 + sig only on actual pre-commit cancellation.
+    {
+        const auto cliPlanFile = directory / "cli-cancel-plan.json";
+        {
+            std::ofstream pf(cliPlanFile, std::ios::binary | std::ios::trunc);
+            pf << planJson;
+        }
+        const auto cliOutSuccess = directory / "cli-success-out";
+        std::atomic<bool> cancelFlag{false};
+        bool outCancelled = true;
+        const std::vector<std::string> okArgs{
+            cliPlanFile.string(), "--duration", "0.05", "--fps", "60", "--out", cliOutSuccess.string()};
+        const int okRc = offlineMain(okArgs, &cancelFlag, &outCancelled);
+        require(okRc == 0 && !outCancelled, "offlineMain committed export should return 0 with outCancelled=false");
+        require(std::filesystem::exists(cliOutSuccess / "manifest.json"),
+                "offlineMain committed export missing manifest.json");
+        // Simulate a late signal arriving right after commit: exit status stays 0.
+        const int simulatedLateSig = 15;
+        const int cliExitAfterLateSig = (outCancelled && simulatedLateSig > 0) ? (128 + simulatedLateSig) : okRc;
+        require(cliExitAfterLateSig == 0, "Late signal after committed offlineMain must preserve exit 0");
+
+        // Re-running against the existing directory fails with non-cancel error (outCancelled=false).
+        outCancelled = true;
+        const int existRc = offlineMain(okArgs, &cancelFlag, &outCancelled);
+        require(existRc == 1 && !outCancelled,
+                "Existing-directory error must not report outCancelled=true");
+
+        // Pre-cancelled offlineMain sets outCancelled=true so CLI returns 128 + sig.
+        cancelFlag.store(true, std::memory_order_release);
+        outCancelled = false;
+        const std::vector<std::string> cancelArgs{
+            cliPlanFile.string(), "--duration", "10", "--fps", "60", "--out",
+            (directory / "cli-precancel-out").string()};
+        const int cancelRc = offlineMain(cancelArgs, &cancelFlag, &outCancelled);
+        require(cancelRc == 1 && outCancelled,
+                "Pre-cancelled offlineMain must return 1 with outCancelled=true");
+        const int cliExitOnCancel = (outCancelled && simulatedLateSig > 0) ? (128 + simulatedLateSig) : cancelRc;
+        require(cliExitOnCancel == 128 + simulatedLateSig,
+                "Cancelled offlineMain must map to 128 + sig");
+    }
+
+#if !defined(_WIN32) && defined(NT_REALTIME_BIN)
+    // 6. ASTRA-R2-SVC-22 & SVC-12: Real POSIX SIGTERM and SIGINT sent to
+    // nodetool-realtime mid-export (using scoped signal watcher with zero
+    // mutable globals) exit 128 + sig and leave 0 partial WAV/manifest files.
+    const auto planFile = directory / "sigterm-plan.json";
+    {
+        std::ofstream pf(planFile, std::ios::binary | std::ios::trunc);
+        pf << planJson;
+    }
+    const std::string bin = NT_REALTIME_BIN;
+    const std::string planArg = planFile.string();
+    for (const int sig : {SIGTERM, SIGINT}) {
+        const auto sigOut = directory / ("signal-out-" + std::to_string(sig));
+        const std::string outArg = sigOut.string();
+        const pid_t pid = ::fork();
+        require(pid >= 0, "fork failed for signal test");
+        if (pid == 0) {
+            std::array<char*, 10> argv{
+                const_cast<char*>(bin.c_str()),
+                const_cast<char*>("live"),
+                const_cast<char*>(planArg.c_str()),
+                const_cast<char*>("--duration"),
+                const_cast<char*>("300"),
+                const_cast<char*>("--fps"),
+                const_cast<char*>("60"),
+                const_cast<char*>("--out"),
+                const_cast<char*>(outArg.c_str()),
+                nullptr
+            };
+            ::execv(bin.c_str(), argv.data());
+            ::_exit(127);
+        }
+        const auto waitDirDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (!std::filesystem::exists(sigOut) && std::chrono::steady_clock::now() < waitDirDeadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        const auto termStart = std::chrono::steady_clock::now();
+        require(::kill(pid, sig) == 0, "kill(sig) failed");
+        int status = 0;
+        bool reaped = false;
+        const auto waitExitDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (std::chrono::steady_clock::now() < waitExitDeadline) {
+            const pid_t r = ::waitpid(pid, &status, WNOHANG);
+            if (r == pid) { reaped = true; break; }
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        if (!reaped) {
+            (void)::kill(pid, SIGKILL);
+            (void)::waitpid(pid, &status, 0);
+            throw std::runtime_error("nodetool-realtime hung after signal");
+        }
+        const auto termElapsed = std::chrono::steady_clock::now() - termStart;
+        require(termElapsed < std::chrono::seconds(2), "Signal shutdown took too long");
+        require(WIFEXITED(status) && WEXITSTATUS(status) == 128 + sig,
+                "Expected graceful 128+signal exit code");
+        if (std::filesystem::exists(sigOut)) {
+            for (const auto& entry : std::filesystem::directory_iterator(sigOut)) {
+                throw std::runtime_error("Signal left artifact behind: " + entry.path().filename().string());
+            }
+        }
+    }
+
+    // 7. ASTRA-R3-CORE-20 & ASTRA-R4-CORE-15: Production nodetool-realtime must
+    // ignore NT_REALTIME_TEST_TEARDOWN_* env vars completely, while the
+    // test-enabled nodetool-realtime-test binary supports the bounded pipe
+    // teardown gate so real POSIX SIGTERM/SIGINT can be delivered directly into
+    // the post-commit teardown window (after manifest.json commits, after
+    // m_watcher joins and FDs close, immediately before ~ScopedSignalMask).
+    // Test thread only; owns one POSIX file descriptor (native rules 6, 9).
+    struct ScopedTestFd {
+        int fd = -1;
+        ScopedTestFd() = default;
+        explicit ScopedTestFd(int f) noexcept : fd(f) {}
+        ~ScopedTestFd() { reset(); }
+        ScopedTestFd(const ScopedTestFd&) = delete;
+        ScopedTestFd& operator=(const ScopedTestFd&) = delete;
+        void reset(int next = -1) noexcept {
+            if (fd >= 0) { (void)::close(fd); }
+            fd = next;
+        }
+    };
+
+    // 7a. Production binary ignores teardown gate env vars even with an open pipe.
+    {
+        const auto prodGateOut = directory / "prod-ignores-teardown-gate";
+        const std::string outArg = prodGateOut.string();
+        std::array<int, 2> readyRaw{-1, -1};
+        std::array<int, 2> gateRaw{-1, -1};
+        require(::pipe(readyRaw.data()) == 0, "pipe(ready) failed for production hook isolation test");
+        ScopedTestFd readyRead(readyRaw[0]);
+        ScopedTestFd readyWrite(readyRaw[1]);
+        require(::pipe(gateRaw.data()) == 0, "pipe(gate) failed for production hook isolation test");
+        ScopedTestFd gateRead(gateRaw[0]);
+        ScopedTestFd gateWrite(gateRaw[1]);
+
+        const pid_t pid = ::fork();
+        require(pid >= 0, "fork failed for production hook isolation test");
+        if (pid == 0) {
+            readyRead.reset();
+            gateWrite.reset();
+            const std::string readyStr = std::to_string(readyWrite.fd);
+            const std::string gateStr = std::to_string(gateRead.fd);
+            (void)::setenv("NT_REALTIME_TEST_TEARDOWN_READY_FD", readyStr.c_str(), 1);
+            (void)::setenv("NT_REALTIME_TEST_TEARDOWN_GATE_FD", gateStr.c_str(), 1);
+            std::array<char*, 10> argv{
+                const_cast<char*>(bin.c_str()),
+                const_cast<char*>("live"),
+                const_cast<char*>(planArg.c_str()),
+                const_cast<char*>("--duration"),
+                const_cast<char*>("0.05"),
+                const_cast<char*>("--fps"),
+                const_cast<char*>("60"),
+                const_cast<char*>("--out"),
+                const_cast<char*>(outArg.c_str()),
+                nullptr
+            };
+            ::execv(bin.c_str(), argv.data());
+            ::_exit(127);
+        }
+        readyWrite.reset();
+        gateRead.reset();
+
+        int status = 0;
+        bool reaped = false;
+        const auto waitStart = std::chrono::steady_clock::now();
+        const auto exitDeadline = waitStart + std::chrono::seconds(3);
+        while (std::chrono::steady_clock::now() < exitDeadline) {
+            const pid_t r = ::waitpid(pid, &status, WNOHANG);
+            if (r == pid) { reaped = true; break; }
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        if (!reaped) {
+            gateWrite.reset();
+            (void)::kill(pid, SIGKILL);
+            (void)::waitpid(pid, &status, 0);
+            throw std::runtime_error("Production nodetool-realtime waited on test teardown gate");
+        }
+        char byte = 0;
+        const ssize_t nr = ::read(readyRead.fd, &byte, 1);
+        require(nr == 0, "Production nodetool-realtime wrote to test teardown ready FD");
+        require(WIFEXITED(status) && WEXITSTATUS(status) == 0,
+                "Production nodetool-realtime did not exit 0 with test env vars set");
+        require(std::filesystem::exists(prodGateOut / "manifest.json"),
+                "Production nodetool-realtime did not commit manifest.json");
+    }
+
+#ifdef NT_REALTIME_TEST_BIN
+    const std::string testBin = NT_REALTIME_TEST_BIN;
+    // 7b. Deterministic post-commit teardown signal test against nodetool-realtime-test.
+    for (const int sig : {SIGTERM, SIGINT}) {
+        const auto postOut = directory / ("post-commit-cli-sig-" + std::to_string(sig));
+        const std::string outArg = postOut.string();
+        std::array<int, 2> readyRaw{-1, -1};
+        std::array<int, 2> gateRaw{-1, -1};
+        require(::pipe(readyRaw.data()) == 0, "pipe(ready) failed for post-commit signal test");
+        ScopedTestFd readyRead(readyRaw[0]);
+        ScopedTestFd readyWrite(readyRaw[1]);
+        require(::pipe(gateRaw.data()) == 0, "pipe(gate) failed for post-commit signal test");
+        ScopedTestFd gateRead(gateRaw[0]);
+        ScopedTestFd gateWrite(gateRaw[1]);
+
+        const pid_t pid = ::fork();
+        require(pid >= 0, "fork failed for post-commit CLI signal test");
+        if (pid == 0) {
+            readyRead.reset();
+            gateWrite.reset();
+            const std::string readyStr = std::to_string(readyWrite.fd);
+            const std::string gateStr = std::to_string(gateRead.fd);
+            (void)::setenv("NT_REALTIME_TEST_TEARDOWN_READY_FD", readyStr.c_str(), 1);
+            (void)::setenv("NT_REALTIME_TEST_TEARDOWN_GATE_FD", gateStr.c_str(), 1);
+            std::array<char*, 10> argv{
+                const_cast<char*>(testBin.c_str()),
+                const_cast<char*>("live"),
+                const_cast<char*>(planArg.c_str()),
+                const_cast<char*>("--duration"),
+                const_cast<char*>("0.05"),
+                const_cast<char*>("--fps"),
+                const_cast<char*>("60"),
+                const_cast<char*>("--out"),
+                const_cast<char*>(outArg.c_str()),
+                nullptr
+            };
+            ::execv(testBin.c_str(), argv.data());
+            ::_exit(127);
+        }
+        readyWrite.reset();
+        gateRead.reset();
+
+        bool sawReady = false;
+        const auto readyDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (!sawReady && std::chrono::steady_clock::now() < readyDeadline) {
+            struct pollfd pfd{};
+            pfd.fd = readyRead.fd;
+            pfd.events = POLLIN;
+            const int pr = ::poll(&pfd, 1, 50);
+            const unsigned revents = static_cast<unsigned>(pfd.revents);
+            if (pr > 0 && (revents & (static_cast<unsigned>(POLLIN) | static_cast<unsigned>(POLLHUP))) != 0U) {
+                char byte = 0;
+                const ssize_t nr = ::read(readyRead.fd, &byte, 1);
+                if (nr == 1 && byte == 'R') { sawReady = true; }
+                break;
+            }
+        }
+        if (!sawReady) {
+            gateWrite.reset();
+            (void)::kill(pid, SIGKILL);
+            int st = 0;
+            (void)::waitpid(pid, &st, 0);
+            throw std::runtime_error("nodetool-realtime-test did not reach post-commit teardown gate");
+        }
+
+        // Manifest is already committed and watcher already joined/closed; now
+        // deliver a real signal directly into the teardown window before exit.
+        require(std::filesystem::exists(postOut / "manifest.json"),
+                "Post-commit teardown gate reached before manifest.json existed");
+        require(::kill(pid, sig) == 0, "kill(post-commit sig) failed");
+        std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        gateWrite.reset();
+
+        int status = 0;
+        bool reaped = false;
+        const auto exitDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (std::chrono::steady_clock::now() < exitDeadline) {
+            const pid_t r = ::waitpid(pid, &status, WNOHANG);
+            if (r == pid) { reaped = true; break; }
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        if (!reaped) {
+            (void)::kill(pid, SIGKILL);
+            (void)::waitpid(pid, &status, 0);
+            throw std::runtime_error("nodetool-realtime-test hung after post-commit teardown signal");
+        }
+        require(WIFEXITED(status) && WEXITSTATUS(status) == 0,
+                "Post-commit signal during CLI teardown terminated or failed process instead of exiting 0");
+        require(std::filesystem::exists(postOut / "audio.wav") &&
+                std::filesystem::exists(postOut / "audio-1.wav") &&
+                std::filesystem::exists(postOut / "manifest.json"),
+                "Post-commit signal damaged committed CLI export files");
+    }
+
+    // 8a. ASTRA-R4-CORE-15: Teardown gate in nodetool-realtime-test enforces its
+    // internal deadline and exits cleanly even if the writer stays open.
+    {
+        const auto deadlineOut = directory / "teardown-gate-deadline";
+        const std::string outArg = deadlineOut.string();
+        std::array<int, 2> readyRaw{-1, -1};
+        std::array<int, 2> gateRaw{-1, -1};
+        require(::pipe(readyRaw.data()) == 0, "pipe(ready) failed for teardown deadline test");
+        ScopedTestFd readyRead(readyRaw[0]);
+        ScopedTestFd readyWrite(readyRaw[1]);
+        require(::pipe(gateRaw.data()) == 0, "pipe(gate) failed for teardown deadline test");
+        ScopedTestFd gateRead(gateRaw[0]);
+        ScopedTestFd gateWrite(gateRaw[1]);
+
+        const pid_t pid = ::fork();
+        require(pid >= 0, "fork failed for teardown deadline test");
+        if (pid == 0) {
+            readyRead.reset();
+            gateWrite.reset();
+            const std::string readyStr = std::to_string(readyWrite.fd);
+            const std::string gateStr = std::to_string(gateRead.fd);
+            (void)::setenv("NT_REALTIME_TEST_TEARDOWN_READY_FD", readyStr.c_str(), 1);
+            (void)::setenv("NT_REALTIME_TEST_TEARDOWN_GATE_FD", gateStr.c_str(), 1);
+            (void)::setenv("NT_REALTIME_TEST_TEARDOWN_GATE_TIMEOUT_MS", "200", 1);
+            std::array<char*, 10> argv{
+                const_cast<char*>(testBin.c_str()),
+                const_cast<char*>("live"),
+                const_cast<char*>(planArg.c_str()),
+                const_cast<char*>("--duration"),
+                const_cast<char*>("0.05"),
+                const_cast<char*>("--fps"),
+                const_cast<char*>("60"),
+                const_cast<char*>("--out"),
+                const_cast<char*>(outArg.c_str()),
+                nullptr
+            };
+            ::execv(testBin.c_str(), argv.data());
+            ::_exit(127);
+        }
+        readyWrite.reset();
+        gateRead.reset();
+
+        bool sawReady = false;
+        const auto readyDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (!sawReady && std::chrono::steady_clock::now() < readyDeadline) {
+            struct pollfd pfd{};
+            pfd.fd = readyRead.fd;
+            pfd.events = POLLIN;
+            const int pr = ::poll(&pfd, 1, 50);
+            const unsigned revents = static_cast<unsigned>(pfd.revents);
+            if (pr > 0 && (revents & (static_cast<unsigned>(POLLIN) | static_cast<unsigned>(POLLHUP))) != 0U) {
+                char byte = 0;
+                const ssize_t nr = ::read(readyRead.fd, &byte, 1);
+                if (nr == 1 && byte == 'R') { sawReady = true; }
+                break;
+            }
+        }
+        if (!sawReady) {
+            gateWrite.reset();
+            (void)::kill(pid, SIGKILL);
+            int st = 0;
+            (void)::waitpid(pid, &st, 0);
+            throw std::runtime_error("nodetool-realtime-test did not reach teardown gate for deadline test");
+        }
+
+        // Leave gateWrite open deliberately; child must exit cleanly once its deadline fires.
+        const auto gateWaitStart = std::chrono::steady_clock::now();
+        int status = 0;
+        bool reaped = false;
+        const auto exitDeadline = gateWaitStart + std::chrono::seconds(3);
+        while (std::chrono::steady_clock::now() < exitDeadline) {
+            const pid_t r = ::waitpid(pid, &status, WNOHANG);
+            if (r == pid) { reaped = true; break; }
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        const auto gateWaitElapsed = std::chrono::steady_clock::now() - gateWaitStart;
+        if (!reaped) {
+            gateWrite.reset();
+            (void)::kill(pid, SIGKILL);
+            (void)::waitpid(pid, &status, 0);
+            throw std::runtime_error("nodetool-realtime-test hung past internal teardown gate deadline");
+        }
+        require(gateWaitElapsed >= std::chrono::milliseconds(150) && gateWaitElapsed < std::chrono::seconds(3),
+                "Teardown gate deadline elapsed outside expected bounds");
+        require(WIFEXITED(status) && WEXITSTATUS(status) == 0,
+                "nodetool-realtime-test did not exit 0 after teardown gate deadline");
+    }
+
+    // 8b. ASTRA-R4-CORE-15: Teardown gate rejects non-pipe FDs (such as a regular file).
+    {
+        const auto nonPipeOut = directory / "teardown-gate-nonpipe";
+        const std::string outArg = nonPipeOut.string();
+        const auto dummyFile = directory / "nonpipe.txt";
+        {
+            std::ofstream df(dummyFile, std::ios::binary | std::ios::trunc);
+            df << "not-a-pipe\n";
+        }
+        ScopedTestFd regularFd(::open(dummyFile.c_str(), O_RDONLY));
+        require(regularFd.fd > STDERR_FILENO, "Failed to open regular file for non-pipe gate test");
+
+        const pid_t pid = ::fork();
+        require(pid >= 0, "fork failed for non-pipe teardown gate test");
+        if (pid == 0) {
+            const std::string gateStr = std::to_string(regularFd.fd);
+            (void)::setenv("NT_REALTIME_TEST_TEARDOWN_GATE_FD", gateStr.c_str(), 1);
+            std::array<char*, 10> argv{
+                const_cast<char*>(testBin.c_str()),
+                const_cast<char*>("live"),
+                const_cast<char*>(planArg.c_str()),
+                const_cast<char*>("--duration"),
+                const_cast<char*>("0.05"),
+                const_cast<char*>("--fps"),
+                const_cast<char*>("60"),
+                const_cast<char*>("--out"),
+                const_cast<char*>(outArg.c_str()),
+                nullptr
+            };
+            ::execv(testBin.c_str(), argv.data());
+            ::_exit(127);
+        }
+        regularFd.reset();
+
+        int status = 0;
+        bool reaped = false;
+        const auto exitDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        while (std::chrono::steady_clock::now() < exitDeadline) {
+            const pid_t r = ::waitpid(pid, &status, WNOHANG);
+            if (r == pid) { reaped = true; break; }
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        if (!reaped) {
+            (void)::kill(pid, SIGKILL);
+            (void)::waitpid(pid, &status, 0);
+            throw std::runtime_error("nodetool-realtime-test blocked on non-pipe teardown gate FD");
+        }
+        require(WIFEXITED(status) && WEXITSTATUS(status) == 0,
+                "nodetool-realtime-test failed on non-pipe teardown gate FD");
+    }
+#endif
+#endif
+}
 }
 int main() {
     try {
         Directory temporary;
         damperCadence(temporary.path);
+        bufferedWavFidelityAndTapExclusion(temporary.path);
+        offlineCancellationLeavesNoPartialWavs(temporary.path);
         auto plan = base();
         OfflineOptions options{"0.01", "30000/1001", temporary.path / "silent"};
         auto result = runOffline(plan.dump(), options);

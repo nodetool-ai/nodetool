@@ -29,8 +29,8 @@ function ensureSqliteDirExists(dbPath: string): void {
 export async function migrateSqliteDb(dbPath: string): Promise<string[]> {
   ensureSqliteDirExists(dbPath);
   const sqlite = new DatabaseSync(dbPath);
-  sqlite.exec("PRAGMA journal_mode = WAL");
   sqlite.exec("PRAGMA busy_timeout = 30000");
+  sqlite.exec("PRAGMA journal_mode = WAL");
   sqlite.exec("PRAGMA synchronous = NORMAL");
 
   try {

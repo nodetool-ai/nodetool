@@ -34,9 +34,16 @@
 
 #include "host/capabilities.h"
 
+#include <functional>
+
 namespace gr::host {
 
 void installSqlite(js::Engine& engine, const js::Value& object,
                    const HostOptions& options);
+
+// Test seam: invoked on the guest thread from the registered interruptible
+// busyWait handler before checking sqlite3_is_interrupted. Production leaves
+// this unset.
+void setSqliteBusyWaitHook(js::Engine& engine, std::function<void(int count)> onBusyWait);
 
 }  // namespace gr::host

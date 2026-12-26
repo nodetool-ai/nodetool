@@ -113,7 +113,11 @@ if(VSTHOST_BUILD_TESTS)
     add_test(NAME vst_scanner_lifetime
         COMMAND "${NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test/scanner-lifetime.test.mjs"
             "$<TARGET_FILE:tst_vsthostprotocol>" "${VSTHOST_TEST_PLUGIN}")
+    add_test(NAME vst_stress_regressions
+        COMMAND "${NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test/stress-regressions.test.mjs"
+            "$<TARGET_FILE:tst_vsthostprotocol>" "${VSTHOST_TEST_PLUGIN}" "${VSTHOST_TEST_EFFECT}")
     set_tests_properties(vst_scanner_lifetime PROPERTIES TIMEOUT 40)
+    set_tests_properties(vst_stress_regressions PROPERTIES TIMEOUT 60)
     set_tests_properties(vst_plugins PROPERTIES TIMEOUT 40)
     set_tests_properties(vst_editor_state PROPERTIES FIXTURES_REQUIRED vst_nondefault_state TIMEOUT 40)
 endif()

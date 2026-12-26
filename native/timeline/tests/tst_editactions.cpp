@@ -2,6 +2,7 @@
 // differential cannot reach: native refusals that must be atomic (a linked
 // unit, a group tree) and the media-track ownership guard on drops.
 #include "edit/EditActions.h"
+#include "edit/TypedEdits.h"
 #include "MusicEditRun.h"
 #include "edit/MusicMoveClip.h"
 #include "edit/MusicTypedClip.h"
@@ -12,13 +13,16 @@
 #include "midi/PatternExpand.h"
 #include "midi/StepPatternTyped.h"
 
+#include <QElapsedTimer>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <limits>
 #include <QTest>
 #include <QSet>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <thread>
 
 using namespace nt::edit;
 
@@ -57,6 +61,7 @@ QJsonArray sourceAnchoredAnimation() {
 
 }  // namespace
 
+// Thread affinity: Qt test main thread only.
 class TestEditActions : public QObject {
     Q_OBJECT
 
@@ -1708,6 +1713,243 @@ private slots:
         QCOMPARE(moveClip(doc, "g", 500, {}, true), doc.clips);
         QCOMPARE(trimClipEnd(doc, "g", 500, std::nullopt, true), doc.clips);
         QCOMPARE(deleteSelected(doc, {"g"}), doc.clips);
+    }
+
+    // TOPS-PERF-1: O(N) linked/group target traversal (eliminates O(N^3) blowup).
+    void topsPerf1_linkedClipsLinearScaling() {
+        constexpr int n = 1500;
+        EditDoc doc;
+        for (int t = 0; t < 4; ++t) {
+            doc.tracks.push_back({QString("t%1").arg(t), QStringLiteral("video"), false});
+        }
+        doc.clips.reserve(n);
+        IdSet allIds;
+        QStringList roots;
+        for (int i = 0; i < n; ++i) {
+            QJsonObject c = clip(QString("c%1").arg(i), QString("t%1").arg(i % 4), i * 1000.0, 500.0);
+            c.insert(QStringLiteral("inPointMs"), 100.0);
+            c.insert(QStringLiteral("outPointMs"), 600.0);
+            c.insert(QStringLiteral("linkId"), QStringLiteral("L_ALL"));
+            doc.clips.push_back(c);
+            allIds.insert(clipId(c));
+        }
+        roots.append(QStringLiteral("c0"));
+
+        QElapsedTimer timer;
+        timer.start();
+        QVERIFY(lockedUserTargetIds(doc).empty());
+        QCOMPARE(editableUserTargets(doc, allIds, true, true).size(), static_cast<size_t>(n));
+        QCOMPARE(moveUnitIds(doc.clips, roots, true).size(), static_cast<size_t>(n));
+        const ClipList trimmed = rippleTrimClipEnd(doc, QStringLiteral("c0"), 100.0, std::nullopt, true);
+        QCOMPARE(clipDurationMs(trimmed.front()), 600.0);
+        const qint64 elapsedMs = timer.elapsed();
+        QVERIFY2(elapsedMs < 500, qPrintable(QString("TOPS-PERF-1 N=1500 took %1 ms").arg(elapsedMs)));
+
+        // Lock one member: all 1,500 linked clips become locked in O(N).
+        doc.clips.back().insert(QStringLiteral("locked"), true);
+        QCOMPARE(lockedUserTargetIds(doc).size(), static_cast<size_t>(n));
+        QVERIFY(editableUserTargets(doc, allIds, true, true).empty());
+
+        // Directed group lock semantics: locked group does not lock its unlocked child,
+        // while a locked child locks its ancestor group and any clip linked to that group.
+        QJsonObject lockedGroup = clip(QStringLiteral("gLocked"), QStringLiteral("v1"), 0, 1000, QStringLiteral("group"));
+        lockedGroup.insert(QStringLiteral("locked"), true);
+        QJsonObject freeChild = clip(QStringLiteral("cFree"), QStringLiteral("v1"), 0, 500);
+        freeChild.insert(QStringLiteral("parentId"), QStringLiteral("gLocked"));
+        QJsonObject openGroup = clip(QStringLiteral("gOpen"), QStringLiteral("v1"), 2000, 1000, QStringLiteral("group"));
+        openGroup.insert(QStringLiteral("linkId"), QStringLiteral("L_GRP"));
+        QJsonObject linkedPartner = clip(QStringLiteral("pLinked"), QStringLiteral("a1"), 2000, 1000, QStringLiteral("audio"));
+        linkedPartner.insert(QStringLiteral("linkId"), QStringLiteral("L_GRP"));
+        QJsonObject lockedChild = clip(QStringLiteral("cLocked"), QStringLiteral("v1"), 2000, 500);
+        lockedChild.insert(QStringLiteral("parentId"), QStringLiteral("gOpen"));
+        lockedChild.insert(QStringLiteral("locked"), true);
+
+        const EditDoc directed = docOf({lockedGroup, freeChild, openGroup, linkedPartner, lockedChild});
+        const IdSet directedLocked = lockedUserTargetIds(directed);
+        QCOMPARE(directedLocked, (IdSet{QStringLiteral("gLocked"), QStringLiteral("gOpen"),
+                                        QStringLiteral("pLinked"), QStringLiteral("cLocked")}));
+
+        // Verify DocIndex (TypedEdits.cpp) agrees on both large linked sets and directed group locks.
+        QJsonArray clipsArr;
+        for (const auto& c : directed.clips) clipsArr.append(c);
+        QJsonArray tracksArr;
+        for (const auto& t : directed.tracks) {
+            tracksArr.append(QJsonObject{{"id", t.id}, {"type", t.type}, {"locked", t.locked}});
+        }
+        // DocIndex takes an immutable shared schema::Root shared across snapshots and indices (rule 1).
+        const auto root = std::make_shared<const nt::schema::Document>(
+            nt::schema::Document::fromJson({{"clips", clipsArr}, {"tracks", tracksArr}}));
+        const DocIndex idx(root);
+        QCOMPARE(idx.lockedTargetIds(), directedLocked);
+        QVERIFY(idx.editable(QStringLiteral("cFree"), true, true));
+        QVERIFY(!idx.editable(QStringLiteral("pLinked"), true, true));
+    }
+
+    // TOPS-PERF-2: bounded buildSnapPoints and unrollClip reject adversarial DoS loops.
+    void topsPerf2_snapPointsAndUnrollCaps() {
+        SnapPointSource hugeTicks;
+        hugeTicks.tickIntervalMs = 1e-6;
+        hugeTicks.maxTimeMs = 1000.0;
+        QVERIFY_THROWS_EXCEPTION(OpError, buildSnapPoints(hugeTicks));
+
+        SnapPointSource hugeMax;
+        hugeMax.tickIntervalMs = 1.0;
+        hugeMax.maxTimeMs = 1e308;
+        QVERIFY_THROWS_EXCEPTION(OpError, buildSnapPoints(hugeMax));
+
+        SnapPointSource infMax;
+        infMax.tickIntervalMs = 1.0;
+        infMax.maxTimeMs = std::numeric_limits<double>::infinity();
+        QVERIFY_THROWS_EXCEPTION(OpError, buildSnapPoints(infMax));
+
+        SnapPointSource okTicks;
+        okTicks.tickIntervalMs = 10.0;
+        okTicks.maxTimeMs = 1000.0;
+        okTicks.playheadMs = 25.0;
+        const auto pts = buildSnapPoints(okTicks);
+        QCOMPARE(pts.size(), static_cast<size_t>(102));
+        QVERIFY(std::is_sorted(pts.begin(), pts.end()));
+
+        QJsonObject looped = clip(QStringLiteral("loop"), QStringLiteral("v1"), 100.0, 1000.0);
+        looped.insert(QStringLiteral("loopLengthMs"), 1e-6);
+        const auto typedLooped = nt::schema::TimelineClip::fromJson(looped);
+        QVERIFY_THROWS_EXCEPTION(OpError, mclip::unrollClip(typedLooped, 120.0, 0.0));
+
+        const EditDoc loopedDoc = docOf({looped});
+        QCOMPARE(trimClipStart(loopedDoc, QStringLiteral("loop"), -10.0, false), loopedDoc.clips);
+
+        // ASTRA-R3-CORE-2: sub-epsilon looped clip (durationMs = 1e-6, loopLengthMs = 5e-7)
+        // must never produce an empty unrolled vector or dereference pieces.front().
+        QJsonObject subEps = clip(QStringLiteral("subEps"), QStringLiteral("v1"), 10.0, 0.000001);
+        subEps.insert(QStringLiteral("loopLengthMs"), 0.0000005);
+        const auto typedSubEps = nt::schema::TimelineClip::fromJson(subEps);
+        QVERIFY_THROWS_EXCEPTION(OpError, mclip::unrollClip(typedSubEps, 120.0, 0.0));
+
+        const EditDoc subEpsDoc = docOf({subEps});
+        QCOMPARE(trimClipStart(subEpsDoc, QStringLiteral("subEps"), -0.0000002, false), subEpsDoc.clips);
+        QCOMPARE(splitClipAtTime(subEpsDoc, QStringLiteral("subEps"), 10.0000005), subEpsDoc.clips);
+
+        // DocIndex / trimMusicClip takes an immutable shared schema::Root (rule 1).
+        const auto subEpsRoot = std::make_shared<const nt::schema::Document>(
+            nt::schema::Document::fromJson({{"clips", QJsonArray{subEps}},
+                                            {"tracks", QJsonArray{QJsonObject{{"id", "v1"}, {"type", "video"}, {"locked", false}}}}}));
+        QVERIFY_THROWS_EXCEPTION(
+            OpError, nt::edit::timing::trimMusicClip(
+                         subEpsRoot, QJsonObject{{"clipId", "subEps"}, {"startMs", 10.0000002}, {"linked", false}}, 0.0));
+
+        // Positive control: looped clip strictly above SECTION_EPS unrolls to a non-empty vector.
+        QJsonObject aboveEps = clip(QStringLiteral("aboveEps"), QStringLiteral("v1"), 10.0, 0.000003);
+        aboveEps.insert(QStringLiteral("loopLengthMs"), 0.000001);
+        const auto abovePieces = mclip::unrollClip(nt::schema::TimelineClip::fromJson(aboveEps), 120.0, 0.0);
+        QVERIFY(!abovePieces.empty());
+    }
+
+    // TOPS-LOCK-1: huge MIDI startTick under quantize must not trigger float-to-int64 UB.
+    void topsLock1_midiQuantizeHugeStartTick() {
+        QJsonObject midi = clip(QStringLiteral("m1"), QStringLiteral("v1"), 0.0, 2000.0, QStringLiteral("midi"));
+        midi.insert(QStringLiteral("quantize"), QJsonObject{{"grid", "1/16"}, {"strength", 100}});
+        midi.insert(QStringLiteral("notes"), QJsonArray{QJsonObject{
+            {"id", "n1"}, {"pitch", 60}, {"channel", 0}, {"velocity", 100},
+            {"startTick", 1e30}, {"durationTick", 480.0}}});
+        const auto [left, right] = splitClip(midi, 1000.0);
+        QCOMPARE(clipDurationMs(left), 1000.0);
+        QCOMPARE(clipDurationMs(right), 1000.0);
+        QVERIFY(!left.contains(QStringLiteral("quantize")));
+
+        const auto typedMidi = nt::schema::TimelineClip::fromJson(midi);
+        const auto [tLeft, tRight] = mclip::splitClip(typedMidi, 1000.0, 120.0, QStringLiteral("shorten"), 0.0);
+        QCOMPARE(tLeft.durationMsOr(), 1000.0);
+        QCOMPARE(tRight.durationMsOr(), 1000.0);
+    }
+
+    // TOPS-LOCK-2: finite arithmetic guards prevent silent NaN/Inf JSON null corruption.
+    void topsLock2_nonFiniteGuardsAndSliceCurves() {
+        QJsonObject img = clip(QStringLiteral("img1"), QStringLiteral("v1"), 1e308, 100.0, QStringLiteral("image"));
+        img.insert(QStringLiteral("inPointMs"), 0.0);
+        img.insert(QStringLiteral("outPointMs"), 100.0);
+        img.insert(QStringLiteral("speedMultiplier"), 2.0);
+        QVERIFY_THROWS_EXCEPTION(OpError, trimClip(img, QStringLiteral("start"), 1e308, std::nullopt));
+
+        QJsonObject slipClip = clip(QStringLiteral("s1"), QStringLiteral("v1"), 0.0, 100.0);
+        slipClip.insert(QStringLiteral("inPointMs"), 1e308);
+        slipClip.insert(QStringLiteral("outPointMs"), 1e308);
+        QVERIFY_THROWS_EXCEPTION(OpError, slipSourceWindow(slipClip, 1e308, std::nullopt));
+
+        QJsonObject zeroDur = clip(QStringLiteral("z0"), QStringLiteral("v1"), 0.0, 0.0);
+        const ClipList stretched = rateStretchClips({zeroDur}, {QStringLiteral("z0")}, QStringLiteral("z0"),
+                                                    QStringLiteral("end"), 1000.0);
+        QCOMPARE(stretched, ClipList{zeroDur});
+
+        QJsonObject huge = clip(QStringLiteral("h1"), QStringLiteral("v1"), 0.0, 1e308);
+        huge.insert(QStringLiteral("paramCurves"), QJsonArray{QJsonObject{
+            {"property", "opacity"},
+            {"keyframes", QJsonArray{QJsonObject{{"t", 0.0}, {"value", 0.0}},
+                                     QJsonObject{{"t", 1.0}, {"value", 1.0}}}}}});
+        const auto [left, right] = splitClip(huge, 1e-20);
+        const auto leftKeys = left.value(u"paramCurves").toArray()[0].toObject().value(u"keyframes").toArray();
+        QCOMPARE(leftKeys.size(), 2);
+        QCOMPARE(leftKeys[0].toObject().value(u"t").toDouble(-1.0), 0.0);
+        QCOMPARE(leftKeys[1].toObject().value(u"t").toDouble(-1.0), 1.0);
+        QVERIFY(std::isfinite(leftKeys[0].toObject().value(u"value").toDouble()));
+        QVERIFY(!right.value(u"paramCurves").toArray().isEmpty());
+    }
+
+    // TOPS-PERF-4: rippleDelete prefix-sum & frozen-track equivalence, resolveOverwrite, slideClips, rateStretchClips.
+    void topsPerf4_optimizedClipOpsEquivalence() {
+        // Multi-track disjoint rippleDelete with a straddling clip freezing v2 on one span.
+        ClipList multi{
+            clip(QStringLiteral("d0"), QStringLiteral("v1"), 0.0, 1000.0),
+            clip(QStringLiteral("k0"), QStringLiteral("v1"), 1500.0, 500.0),
+            clip(QStringLiteral("d1"), QStringLiteral("v1"), 2500.0, 1000.0),
+            clip(QStringLiteral("k1"), QStringLiteral("v1"), 4000.0, 500.0),
+            clip(QStringLiteral("blocker"), QStringLiteral("v2"), 2000.0, 1000.0), // freezes [2500, 3500) on v2
+            clip(QStringLiteral("v2tail"), QStringLiteral("v2"), 4000.0, 500.0),
+        };
+        const ClipList out = rippleDelete(multi, {QStringLiteral("d0"), QStringLiteral("d1")}, {});
+        QCOMPARE(clipStartMs(*find(out, QStringLiteral("k0"))), 500.0);
+        QCOMPARE(clipStartMs(*find(out, QStringLiteral("k1"))), 2000.0);
+        // blocker starts at 2000 (>= d0.end=1000, < d1.end=3500) -> shifts by d0 (-1000) to 1000.
+        QCOMPARE(clipStartMs(*find(out, QStringLiteral("blocker"))), 1000.0);
+        // v2tail starts at 4000: d1 is frozen on v2 by blocker, d0 is not -> shifts by -1000 to 3000.
+        QCOMPARE(clipStartMs(*find(out, QStringLiteral("v2tail"))), 3000.0);
+
+        // Large single-track disjoint rippleDelete (N=1500, 750 disjoint spans).
+        ClipList disjoint;
+        IdSet delEven;
+        for (int i = 0; i < 1500; ++i) {
+            const auto id = QString("c%1").arg(i);
+            disjoint.push_back(clip(id, QStringLiteral("v1"), i * 1200.0, 1000.0));
+            if (i % 2 == 0) delEven.insert(id);
+        }
+        QElapsedTimer timer;
+        timer.start();
+        const ClipList rippled = rippleDelete(disjoint, delEven, {});
+        QCOMPARE(rippled.size(), static_cast<size_t>(750));
+        QCOMPARE(clipStartMs(rippled.front()), 200.0);
+        QCOMPARE(clipStartMs(rippled.back()), 1499 * 1200.0 - 750 * 1000.0);
+        QVERIFY2(timer.elapsed() < 200, qPrintable(QString("rippleDelete(1500) took %1 ms").arg(timer.elapsed())));
+    }
+
+    // TOPS-LOCK-5: concurrent const EditDoc::indexOf() calls are thread-safe.
+    void topsLock5_concurrentEditDocIndexOf() {
+        EditDoc doc;
+        for (int i = 0; i < 500; ++i) {
+            doc.clips.push_back(clip(QString("c%1").arg(i), QStringLiteral("v1"), i * 100.0, 50.0));
+        }
+        std::atomic<int> failures{0};
+        std::vector<std::jthread> threads;
+        for (int t = 0; t < 4; ++t) {
+            threads.emplace_back([&doc, &failures, t] {
+                for (int i = 0; i < 500; ++i) {
+                    const int target = (i + t * 17) % 500;
+                    if (doc.indexOf(QString("c%1").arg(target)) != target) {
+                        failures.fetch_add(1, std::memory_order_relaxed);
+                    }
+                }
+            });
+        }
+        threads.clear();
+        QCOMPARE(failures.load(), 0);
     }
 };
 

@@ -7,6 +7,8 @@
 #include "test_support.h"
 
 #include <atomic>
+#include <chrono>
+#include <fstream>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -17,6 +19,8 @@
 #endif
 #include <windows.h>
 #else
+#include <csignal>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
@@ -34,15 +38,19 @@ ProjectLockHolder holder(int64_t pid, std::string host = "studio", std::string s
   return ProjectLockHolder{"timeline", pid, std::move(host), std::move(start), std::move(project)};
 }
 
-// A process table with the given processes running.
-ProcessStartTime runningProcesses(std::vector<std::pair<int64_t, std::string>> table) {
-  return [table = std::move(table)](int64_t pid) -> std::optional<std::string> {
+// A process table with the given processes running. Empty start time in the
+// table represents an Indeterminate probe for that PID.
+ProcessIdentityFn runningProcesses(std::vector<std::pair<int64_t, std::string>> table) {
+  return [table = std::move(table)](int64_t pid) -> ProcessIdentity {
     for (const auto& [id, start] : table) {
       if (id == pid) {
-        return start;
+        if (start.empty()) {
+          return {ProcessIdentityStatus::Indeterminate, {}};
+        }
+        return {ProcessIdentityStatus::Alive, start};
       }
     }
-    return std::nullopt;
+    return {ProcessIdentityStatus::ConfirmedDead, {}};
   };
 }
 
@@ -220,10 +228,14 @@ void realProcessesAreRecognized(TestContext& t) {
   CHECK(self.pid > 0);
   CHECK(!self.host.empty());
   CHECK(!self.startTime.empty());
-  CHECK(processStartTime(self.pid) == std::optional<std::string>(self.startTime));
+  const ProcessIdentity selfId = probeProcessIdentity(self.pid);
+  CHECK(selfId.status == ProcessIdentityStatus::Alive);
+  CHECK(selfId.startTime == self.startTime);
+  CHECK(probeProcessIdentity(0).status == ProcessIdentityStatus::ConfirmedDead);
+  CHECK(probeProcessIdentity(-1).status == ProcessIdentityStatus::ConfirmedDead);
   const int64_t finished = finishedProcessId();
   CHECK(finished > 0);
-  CHECK(!processStartTime(finished).has_value());
+  CHECK(probeProcessIdentity(finished).status == ProcessIdentityStatus::ConfirmedDead);
 
   // A lock left by the finished process is replaced with the real probe.
   TempDir dir;
@@ -286,6 +298,247 @@ void secondAppOpensReadOnlyUntilTheFirstEnds(TestContext& t) {
   CHECK(reopened.acquire(original.path(), kProject).outcome == ProjectLockOutcome::Acquired);
 }
 
+void zombieHolderIsReplaced(TestContext& t) {
+#ifndef _WIN32
+  TempDir dir;
+  int pipefd[2] = {-1, -1};
+  CHECK(::pipe(pipefd) == 0);
+  if (pipefd[0] < 0) {
+    return;
+  }
+  const pid_t victim = ::fork();
+  if (victim == 0) {
+    ::close(pipefd[0]);
+    const auto self = currentProcessHolder("zombie-victim", kProject);
+    const auto res = acquireProjectLock(dir.path(), self);
+    const char ok = res.outcome == ProjectLockOutcome::Acquired ? '1' : '0';
+    (void)::write(pipefd[1], &ok, 1);
+    ::close(pipefd[1]);
+    for (;;) {
+      ::pause();
+    }
+  }
+  ::close(pipefd[1]);
+  char ok = '0';
+  const ssize_t got = ::read(pipefd[0], &ok, 1);
+  ::close(pipefd[0]);
+  CHECK(got == 1 && ok == '1');
+
+  // SIGKILL without waitpid so the child remains an unreaped zombie.
+  ::kill(victim, SIGKILL);
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+
+  CHECK(probeProcessIdentity(static_cast<int64_t>(victim)).status == ProcessIdentityStatus::ConfirmedDead);
+  const auto self = currentProcessHolder("timeline", kProject);
+  const auto acquired = acquireProjectLock(dir.path(), self);
+  CHECK(acquired.outcome == ProjectLockOutcome::Acquired);
+  CHECK(onDisk(dir) == std::optional<ProjectLockHolder>(self));
+
+  int status = 0;
+  ::waitpid(victim, &status, 0);
+#else
+  (void)t;
+#endif
+}
+
+void crossUserPidWithWrongStartTimeIsReplaced(TestContext& t) {
+#ifndef _WIN32
+  TempDir dir;
+  // ASTRA-R3-OTH-15 / ASTRA-R4-OTH-12: PID 1 is always alive on POSIX and
+  // must never be classified as ConfirmedDead even when cross-user inspection
+  // fails.
+  const ProcessIdentity pid1Id = probeProcessIdentity(1);
+  CHECK(pid1Id.status != ProcessIdentityStatus::ConfirmedDead);
+
+  const auto self = currentProcessHolder("timeline", kProject);
+  const ProjectLockHolder pid1Lock{"other", 1, self.host, "wrong-start-time", kProject};
+  placeLock(dir, pid1Lock);
+  const auto acquired = acquireProjectLock(dir.path(), self);
+  if (pid1Id.status == ProcessIdentityStatus::Alive && !pid1Id.startTime.empty()) {
+    // Confirmed different start time proves PID reuse -> replace lock.
+    CHECK(acquired.outcome == ProjectLockOutcome::Acquired);
+    CHECK(onDisk(dir) == std::optional<ProjectLockHolder>(self));
+  } else {
+    // Inaccessible live process (Indeterminate) -> keep lock.
+    CHECK(acquired.outcome == ProjectLockOutcome::HeldOnThisHost);
+    CHECK(onDisk(dir) == std::optional<ProjectLockHolder>(pid1Lock));
+  }
+#else
+  (void)t;
+#endif
+}
+
+// ASTRA-R4-OTH-12: missing start-time identity on the lock holder side or an
+// indeterminate OS probe must never be mistaken for a dead owner or PID reuse.
+void missingOrIndeterminateIdentityDoesNotReplaceLock(TestContext& t) {
+  // 1. Original holder stored an empty start_time; another process later
+  // observes a valid Alive start time for the same PID. Must treat as held.
+  {
+    TempDir dir;
+    const auto original = holder(10, "studio", "");
+    placeLock(dir, original);
+    const auto res = acquireProjectLock(dir.path(), holder(20, "studio", "boot:200"),
+                                        runningProcesses({{10, "boot:100"}, {20, "boot:200"}}));
+    CHECK(res.outcome == ProjectLockOutcome::HeldOnThisHost);
+    CHECK(res.holder == std::optional<ProjectLockHolder>(original));
+    CHECK(onDisk(dir) == std::optional<ProjectLockHolder>(original));
+  }
+  // 2. Indeterminate probe result never replaces a lock even when the lock
+  // carries a non-empty start time.
+  {
+    TempDir dir;
+    const auto original = holder(10, "studio", "boot:100");
+    placeLock(dir, original);
+    const auto res = acquireProjectLock(dir.path(), holder(20, "studio", "boot:200"),
+                                        [](int64_t) -> ProcessIdentity {
+                                          return {ProcessIdentityStatus::Indeterminate, {}};
+                                        });
+    CHECK(res.outcome == ProjectLockOutcome::HeldOnThisHost);
+    CHECK(onDisk(dir) == std::optional<ProjectLockHolder>(original));
+  }
+  // 3. ConfirmedDead replaces the lock even when the lock had an empty start_time.
+  {
+    TempDir dir;
+    placeLock(dir, holder(10, "studio", ""));
+    const auto self = holder(20, "studio", "boot:200");
+    const auto res = acquireProjectLock(dir.path(), self, runningProcesses({{20, "boot:200"}}));
+    CHECK(res.outcome == ProjectLockOutcome::Acquired);
+    CHECK(onDisk(dir) == std::optional<ProjectLockHolder>(self));
+  }
+}
+
+// ASTRA-R4-OTH-13: a transient read failure on open.lock during final release
+// must retain the key in pendingDiskRelease_ so a later release or
+// ~ProjectLocks() retries cleanup once readable again.
+void unreadableLockFileRetainsPendingDiskRelease(TestContext& t) {
+#ifndef _WIN32
+  if (::geteuid() == 0) {
+    // Root bypasses chmod 000 read permissions.
+    return;
+  }
+  TempDir dir;
+  const auto selfHolder = holder(10, "studio", "boot:100");
+  const auto lockPath = projectLockPath(dir.path());
+  auto locks = std::make_unique<ProjectLocks>(selfHolder, runningProcesses({{10, "boot:100"}}));
+  CHECK(locks->acquire(dir.path(), kProject).outcome == ProjectLockOutcome::Acquired);
+  CHECK(std::filesystem::exists(lockPath));
+
+  // Make open.lock unreadable (EACCES).
+  CHECK(::chmod(lockPath.c_str(), 0) == 0);
+  CHECK(readWholeFileResult(lockPath).status == FileReadStatus::Error);
+
+  // Another acquire must fail rather than overwriting an unreadable lock file.
+  const auto other = acquireProjectLock(dir.path(), holder(20, "studio", "boot:200"),
+                                        runningProcesses({{20, "boot:200"}}));
+  CHECK(other.outcome == ProjectLockOutcome::Failed);
+
+  // Final release cannot confirm ownership because open.lock is unreadable;
+  // it must retain pendingDiskRelease_ instead of marking cleanup done.
+  locks->release(dir.path(), kProject);
+  CHECK(std::filesystem::exists(lockPath));
+
+  // Restore read permissions and destroy ProjectLocks: pending disk cleanup
+  // must retry and remove open.lock.
+  CHECK(::chmod(lockPath.c_str(), 0600) == 0);
+  locks.reset();
+  CHECK(!std::filesystem::exists(lockPath));
+#else
+  (void)t;
+#endif
+}
+
+// ASTRA-R3-OTH-17: a failed final project-lock release (for example guard
+// timeout) must consume the logical reference and track pending disk cleanup
+// separately, so a subsequent acquire + single release removes open.lock and
+// ~ProjectLocks() retries pending disk cleanup.
+void failedFinalReleaseDoesNotCreatePhantomReference(TestContext& t) {
+  {
+    TempDir dir;
+    const auto selfHolder = holder(10, "studio", "boot:100");
+    ProjectLocks locks(selfHolder, runningProcesses({{10, "boot:100"}}), std::chrono::milliseconds(50));
+    CHECK(locks.acquire(dir.path(), kProject).outcome == ProjectLockOutcome::Acquired);
+    CHECK(std::filesystem::exists(projectLockPath(dir.path())));
+
+    // Hold open.lock.guard so the final release times out on disk cleanup.
+    auto guard = AccountLock::acquire(dir.path() / ".nodetool" / "open.lock.guard", std::chrono::seconds(2));
+    CHECK(guard.has_value());
+    locks.release(dir.path(), kProject);
+    CHECK(std::filesystem::exists(projectLockPath(dir.path())));
+    guard.reset();
+
+    // A later acquire must yield logical count 1 (not 2), so one release
+    // removes the file cleanly.
+    CHECK(locks.acquire(dir.path(), kProject).outcome == ProjectLockOutcome::Acquired);
+    locks.release(dir.path(), kProject);
+    CHECK(!std::filesystem::exists(projectLockPath(dir.path())));
+  }
+  {
+    // If no subsequent acquire occurs, ~ProjectLocks() still cleans up the
+    // pending disk lock once the guard is free.
+    TempDir dir;
+    const auto selfHolder = holder(10, "studio", "boot:100");
+    auto locks = std::make_unique<ProjectLocks>(selfHolder, runningProcesses({{10, "boot:100"}}),
+                                                std::chrono::milliseconds(50));
+    CHECK(locks->acquire(dir.path(), kProject).outcome == ProjectLockOutcome::Acquired);
+    auto guard = AccountLock::acquire(dir.path() / ".nodetool" / "open.lock.guard", std::chrono::seconds(2));
+    CHECK(guard.has_value());
+    locks->release(dir.path(), kProject);
+    CHECK(std::filesystem::exists(projectLockPath(dir.path())));
+    guard.reset();
+    locks.reset();
+    CHECK(!std::filesystem::exists(projectLockPath(dir.path())));
+  }
+}
+
+void oversizedCorruptLockFileIsReplacedQuickly(TestContext& t) {
+  TempDir dir;
+  const auto lockPath = projectLockPath(dir.path());
+  std::filesystem::create_directories(lockPath.parent_path());
+  {
+    std::ofstream out(lockPath, std::ios::binary | std::ios::trunc);
+    const std::string chunk(size_t{64} * 1024, 'X');
+    for (int i = 0; i < 32; ++i) {
+      out.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
+    }
+  }
+  const auto self = currentProcessHolder("timeline", kProject);
+  const auto start = std::chrono::steady_clock::now();
+  const auto res = acquireProjectLock(dir.path(), self);
+  const auto elapsed = std::chrono::steady_clock::now() - start;
+  CHECK(res.outcome == ProjectLockOutcome::Acquired);
+  CHECK(elapsed < std::chrono::seconds(1));
+  CHECK(onDisk(dir) == std::optional<ProjectLockHolder>(self));
+}
+
+void projectLocksDoesNotSerializeUnrelatedFolders(TestContext& t) {
+  TempDir dirA;
+  TempDir dirB;
+  // Hold dirA's guard lock so ProjectLocks::acquire(dirA) waits on disk.
+  auto guardA = AccountLock::acquire(dirA.path() / ".nodetool" / "open.lock.guard", std::chrono::seconds(2));
+  CHECK(guardA.has_value());
+  ProjectLocks locks("timeline");
+  std::atomic<bool> aStarted{false};
+  ProjectLockResult resA;
+  std::thread threadA([&] {
+    aStarted.store(true);
+    resA = locks.acquire(dirA.path(), kProject);
+  });
+  while (!aStarted.load()) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(30));
+
+  const auto startB = std::chrono::steady_clock::now();
+  const auto resB = locks.acquire(dirB.path(), kProject);
+  const auto elapsedB = std::chrono::steady_clock::now() - startB;
+  CHECK(resB.outcome == ProjectLockOutcome::Acquired);
+  CHECK(elapsedB < std::chrono::seconds(1));
+
+  guardA.reset();
+  threadA.join();
+  CHECK(resA.outcome == ProjectLockOutcome::Acquired);
+}
+
 } // namespace
 
 int main() {
@@ -304,5 +557,12 @@ int main() {
       {"processCountsWindowsPerProject", processCountsWindowsPerProject},
       {"processReleasesItsLocksWhenItEnds", processReleasesItsLocksWhenItEnds},
       {"secondAppOpensReadOnlyUntilTheFirstEnds", secondAppOpensReadOnlyUntilTheFirstEnds},
+      {"zombieHolderIsReplaced", zombieHolderIsReplaced},
+      {"crossUserPidWithWrongStartTimeIsReplaced", crossUserPidWithWrongStartTimeIsReplaced},
+      {"oversizedCorruptLockFileIsReplacedQuickly", oversizedCorruptLockFileIsReplacedQuickly},
+      {"projectLocksDoesNotSerializeUnrelatedFolders", projectLocksDoesNotSerializeUnrelatedFolders},
+      {"failedFinalReleaseDoesNotCreatePhantomReference", failedFinalReleaseDoesNotCreatePhantomReference},
+      {"missingOrIndeterminateIdentityDoesNotReplaceLock", missingOrIndeterminateIdentityDoesNotReplaceLock},
+      {"unreadableLockFileRetainsPendingDiskRelease", unreadableLockFileRetainsPendingDiskRelease},
   });
 }

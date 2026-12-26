@@ -258,12 +258,14 @@ struct SpawnAttr {
 };
 
 // RAII guard for a spawned child process group. Guarantees the process group
-// is terminated and reaped on any exit path.
+// (including any TERM-ignoring descendants) is terminated and the leader is
+// reaped on any error, timeout, or cancellation exit path.
 //
 // Thread affinity: the I/O lane thread running this job.
 struct ChildProcessGuard {
   pid_t pid = -1;
-  bool reaped = false;
+  bool leaderReaped = false;
+  bool groupCleaned = false;
   int rawStatus = 0;
 
   ChildProcessGuard() = default;
@@ -272,47 +274,71 @@ struct ChildProcessGuard {
   ~ChildProcessGuard() { killAndReap(); }
 
   bool pollExited() {
-    if (reaped || pid <= 0) return true;
+    if (leaderReaped || pid <= 0) return true;
     int status = 0;
     const pid_t got = ::waitpid(pid, &status, WNOHANG);
     if (got == pid) {
       rawStatus = status;
-      reaped = true;
+      leaderReaped = true;
       return true;
     }
     if (got < 0 && errno == ECHILD) {
-      reaped = true;
+      leaderReaped = true;
       return true;
     }
     return false;
   }
 
-  void killAndReap() noexcept {
-    if (reaped || pid <= 0) return;
-    // Kill the child's entire process group (pgid == pid via POSIX_SPAWN_SETPGROUP).
-    (void)::kill(-pid, SIGTERM);
-    const auto graceEnd = std::chrono::steady_clock::now() + std::chrono::milliseconds(150);
-    while (std::chrono::steady_clock::now() < graceEnd) {
-      if (pollExited()) return;
-      std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
-    (void)::kill(-pid, SIGKILL);
+  bool processGroupGone() const noexcept {
+    if (pid <= 0) return true;
+    return ::kill(-pid, 0) < 0 && errno == ESRCH;
+  }
+
+  void reapLeaderBlocking() noexcept {
+    if (leaderReaped || pid <= 0) return;
     for (;;) {
       int status = 0;
       const pid_t got = ::waitpid(pid, &status, 0);
       if (got == pid) {
         rawStatus = status;
-        reaped = true;
+        leaderReaped = true;
         return;
       }
       if (got < 0 && errno == EINTR) continue;
-      reaped = true;
+      leaderReaped = true;
       return;
     }
   }
 
+  void killAndReap() noexcept {
+    if (groupCleaned || pid <= 0) return;
+    // Kill the child's entire process group (pgid == pid via POSIX_SPAWN_SETPGROUP).
+    // Track group cleanup separately from leader reaping so descendants that
+    // ignore SIGTERM are still escalated to SIGKILL even after the leader exits.
+    (void)::kill(-pid, SIGTERM);
+    const auto graceEnd = std::chrono::steady_clock::now() + std::chrono::milliseconds(150);
+    while (std::chrono::steady_clock::now() < graceEnd) {
+      if (!leaderReaped) (void)pollExited();
+      if (leaderReaped && processGroupGone()) {
+        groupCleaned = true;
+        return;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    (void)::kill(-pid, SIGKILL);
+    reapLeaderBlocking();
+    const auto killEnd = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+    while (!processGroupGone() && std::chrono::steady_clock::now() < killEnd) {
+      (void)::kill(-pid, SIGKILL);
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    groupCleaned = true;
+  }
+
+  void disarmAfterNormalExit() noexcept { groupCleaned = true; }
+
   int exitCode() const noexcept {
-    if (!reaped) return -1;
+    if (!leaderReaped) return -1;
     if (WIFEXITED(rawStatus)) return WEXITSTATUS(rawStatus);
     if (WIFSIGNALED(rawStatus)) return 128 + WTERMSIG(rawStatus);
     return -1;
@@ -411,6 +437,19 @@ JobOutcome runSubprocess(const ExecRequest& req, std::stop_token stop) {
   for (auto& kv : envStorage) envp.push_back(kv.data());
   envp.push_back(nullptr);
 
+  int stopFds[2] = {-1, -1};
+  if (::pipe(stopFds) != 0) throwErrno(errno, "pipe", "stop");
+  UniqueFd stopRead(stopFds[0]);
+  UniqueFd stopWrite(stopFds[1]);
+  setCloexecAndNonBlock(stopRead.get(), true);
+  setCloexecAndNonBlock(stopWrite.get(), true);
+  const int stopWriteFd = stopWrite.get();
+  // Declared after stopWrite so ~stop_callback finishes before stopWrite closes.
+  std::stop_callback onStop(stop, [stopWriteFd] {
+    const char byte = 1;
+    (void)::write(stopWriteFd, &byte, 1);
+  });
+
   ChildProcessGuard child;
   const int spawnRc =
       ::posix_spawn(&child.pid, req.binaryPath.c_str(), &actions.value, &attr.value, argv.data(), envp.data());
@@ -430,7 +469,10 @@ JobOutcome runSubprocess(const ExecRequest& req, std::stop_token stop) {
 
   auto drainPipe = [&](UniqueFd& fd, std::string& dst) {
     if (!fd) return;
-    for (;;) {
+    // Bound each drain pass so a child flooding stdout/stderr cannot starve
+    // stop-token or timeout checks in the outer loop.
+    for (int chunks = 0; chunks < 8; ++chunks) {
+      if (stop.stop_requested()) return;
       const ssize_t n = ::read(fd.get(), buf.data(), buf.size());
       if (n > 0) {
         appendBounded(dst, buf.data(), size_t(n), req.maxOutputBytes, result->truncated);
@@ -447,7 +489,7 @@ JobOutcome runSubprocess(const ExecRequest& req, std::stop_token stop) {
     }
   };
 
-  while (stdoutRead || stderrRead || !child.reaped) {
+  while (stdoutRead || stderrRead || !child.leaderReaped) {
     if (stop.stop_requested()) {
       child.killAndReap();
       return JobOutcome::stopped();
@@ -460,7 +502,7 @@ JobOutcome runSubprocess(const ExecRequest& req, std::stop_token stop) {
     const auto remainingMs = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
     const int waitMs = int(std::min<int64_t>(50, std::max<int64_t>(1, remainingMs)));
 
-    std::array<struct pollfd, 2> fds{};
+    std::array<struct pollfd, 3> fds{};
     nfds_t nfds = 0;
     int outIdx = -1;
     int errIdx = -1;
@@ -472,24 +514,32 @@ JobOutcome runSubprocess(const ExecRequest& req, std::stop_token stop) {
       errIdx = int(nfds);
       fds[nfds++] = {stderrRead.get(), POLLIN, 0};
     }
-    if (nfds > 0) {
-      const int pr = ::poll(fds.data(), nfds, waitMs);
-      if (pr > 0) {
-        const unsigned mask = static_cast<unsigned>(POLLIN) | static_cast<unsigned>(POLLHUP) |
-                              static_cast<unsigned>(POLLERR);
-        if (outIdx >= 0 && (static_cast<unsigned>(fds[outIdx].revents) & mask) != 0u) {
-          drainPipe(stdoutRead, result->stdoutData);
-        }
-        if (errIdx >= 0 && (static_cast<unsigned>(fds[errIdx].revents) & mask) != 0u) {
-          drainPipe(stderrRead, result->stderrData);
-        }
+    fds[nfds++] = {stopRead.get(), POLLIN, 0};
+    const int pollMs = (stdoutRead || stderrRead) ? waitMs : std::min(waitMs, 20);
+    const int pr = ::poll(fds.data(), nfds, pollMs);
+    if (pr > 0) {
+      if (stop.stop_requested()) {
+        child.killAndReap();
+        return JobOutcome::stopped();
       }
-    } else if (!child.reaped) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(std::min(waitMs, 20)));
+      const unsigned mask = static_cast<unsigned>(POLLIN) | static_cast<unsigned>(POLLHUP) |
+                            static_cast<unsigned>(POLLERR);
+      if (outIdx >= 0 && (static_cast<unsigned>(fds[outIdx].revents) & mask) != 0u) {
+        drainPipe(stdoutRead, result->stdoutData);
+      }
+      if (errIdx >= 0 && (static_cast<unsigned>(fds[errIdx].revents) & mask) != 0u) {
+        drainPipe(stderrRead, result->stderrData);
+      }
     }
-    (void)child.pollExited();
+    // Keep the leader unreaped while stdout/stderr pipes are still open so its
+    // PID/PGID remains pinned by the kernel if a descendant holds stdio open
+    // and cancellation later signals the process group.
+    if (!stdoutRead && !stderrRead) {
+      (void)child.pollExited();
+    }
   }
 
+  child.disarmAfterNormalExit();
   result->exitCode = child.exitCode();
   return JobOutcome::value(std::move(result));
 }
@@ -672,7 +722,8 @@ JobOutcome runSubprocess(const ExecRequest& req, std::stop_token stop) {
 
   auto drainAvailable = [&](UniqueHandle& pipe, std::string& dst) {
     if (!pipe) return;
-    for (;;) {
+    for (int chunks = 0; chunks < 8; ++chunks) {
+      if (stop.stop_requested()) return;
       DWORD avail = 0;
       if (!::PeekNamedPipe(pipe.handle, nullptr, 0, nullptr, &avail, nullptr)) {
         pipe.reset();

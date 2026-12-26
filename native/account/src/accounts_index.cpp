@@ -10,11 +10,19 @@ namespace nodetool::account {
 
 namespace {
 
+std::string stringField(const nlohmann::json& item, const char* key) {
+  const auto it = item.find(key);
+  if (it == item.end() || !it->is_string()) {
+    return {};
+  }
+  return it->get<std::string>();
+}
+
 std::optional<AccountEntry> entryFrom(const nlohmann::json& item) {
   if (!item.is_object()) {
     return std::nullopt;
   }
-  AccountEntry entry{item.value("server", ""), item.value("user_id", ""), item.value("display_name", "")};
+  AccountEntry entry{stringField(item, "server"), stringField(item, "user_id"), stringField(item, "display_name")};
   if (entry.serverOrigin.empty() || entry.userId.empty()) {
     return std::nullopt;
   }
@@ -82,8 +90,8 @@ bool AccountsIndex::write(const std::vector<AccountEntry>& entries) const {
   return writeFileAtomically(path(), j.dump(2));
 }
 
-bool AccountsIndex::upsert(const AccountEntry& entry, std::chrono::milliseconds lockTimeout) {
-  const auto lock = AccountLock::acquire(dataDir_ / "accounts.lock", lockTimeout);
+bool AccountsIndex::upsert(const AccountEntry& entry, std::chrono::milliseconds lockTimeout, std::stop_token stop) {
+  const auto lock = AccountLock::acquire(dataDir_ / "accounts.lock", lockTimeout, std::move(stop));
   if (!lock) {
     return false;
   }
@@ -100,8 +108,8 @@ bool AccountsIndex::upsert(const AccountEntry& entry, std::chrono::milliseconds 
 }
 
 bool AccountsIndex::remove(std::string_view serverOrigin, std::string_view userId,
-                           std::chrono::milliseconds lockTimeout) {
-  const auto lock = AccountLock::acquire(dataDir_ / "accounts.lock", lockTimeout);
+                           std::chrono::milliseconds lockTimeout, std::stop_token stop) {
+  const auto lock = AccountLock::acquire(dataDir_ / "accounts.lock", lockTimeout, std::move(stop));
   if (!lock) {
     return false;
   }

@@ -14,17 +14,96 @@
 namespace gr::host {
 namespace {
 using vips::VImage;
-constexpr size_t maxPixels = 16777216;
+constexpr size_t maxPixels = kMaxImagePixels;
 constexpr size_t maxEncoded = 64 * 1024 * 1024;
 constexpr size_t maxSvgBytes = 2 * 1024 * 1024;
 
 const char* formatName(ImageSpec::Format format) {
   switch (format) {
     case ImageSpec::Format::Webp: return "webp";
+    case ImageSpec::Format::Jpeg: return "jpeg";
     case ImageSpec::Format::Raw: return "raw";
     case ImageSpec::Format::Png: break;
   }
   return "png";
+}
+
+std::pair<int, int> calculateEmbedPosition(int inW, int inH, int outW, int outH,
+                                           ImageSpec::Position pos) {
+  int left = 0;
+  int top = 0;
+  switch (pos) {
+    case ImageSpec::Position::North:
+      left = (outW - inW) / 2;
+      break;
+    case ImageSpec::Position::East:
+      left = outW - inW;
+      top = (outH - inH) / 2;
+      break;
+    case ImageSpec::Position::South:
+      left = (outW - inW) / 2;
+      top = outH - inH;
+      break;
+    case ImageSpec::Position::West:
+      top = (outH - inH) / 2;
+      break;
+    case ImageSpec::Position::Northeast:
+      left = outW - inW;
+      break;
+    case ImageSpec::Position::Southeast:
+      left = outW - inW;
+      top = outH - inH;
+      break;
+    case ImageSpec::Position::Southwest:
+      top = outH - inH;
+      break;
+    case ImageSpec::Position::Northwest:
+      break;
+    case ImageSpec::Position::Centre:
+      left = (outW - inW) / 2;
+      top = (outH - inH) / 2;
+      break;
+  }
+  return {left, top};
+}
+
+std::pair<int, int> calculateCropPosition(int inW, int inH, int outW, int outH,
+                                          ImageSpec::Position pos) {
+  int left = 0;
+  int top = 0;
+  switch (pos) {
+    case ImageSpec::Position::North:
+      left = (inW - outW + 1) / 2;
+      break;
+    case ImageSpec::Position::East:
+      left = inW - outW;
+      top = (inH - outH + 1) / 2;
+      break;
+    case ImageSpec::Position::South:
+      left = (inW - outW + 1) / 2;
+      top = inH - outH;
+      break;
+    case ImageSpec::Position::West:
+      top = (inH - outH + 1) / 2;
+      break;
+    case ImageSpec::Position::Northeast:
+      left = inW - outW;
+      break;
+    case ImageSpec::Position::Southeast:
+      left = inW - outW;
+      top = inH - outH;
+      break;
+    case ImageSpec::Position::Southwest:
+      top = inH - outH;
+      break;
+    case ImageSpec::Position::Northwest:
+      break;
+    case ImageSpec::Position::Centre:
+      left = (inW - outW + 1) / 2;
+      top = (inH - outH + 1) / 2;
+      break;
+  }
+  return {left, top};
 }
 
 VipsKernel vipsKernel(ImageSpec::Kernel kernel) {
@@ -285,35 +364,34 @@ VipsOutput vipsTransform(const std::vector<uint8_t>& bytes, const ImageSpec& spe
                          const std::vector<std::vector<uint8_t>>& overlays, uint64_t maxBytes) {
   requireVips();
   auto image = open(bytes, spec);
+  if (const auto pre = spec.preResizeExtract()) {
+    image = image.extract_area(pre->left, pre->top, pre->width, pre->height);
+  }
   if (spec.greyscale) image = image.colourspace(VIPS_INTERPRETATION_B_W);
   if (spec.resize) {
-    const int w = spec.resize->width, h = spec.resize->height;
-    checkSize(w, h);
+    const ResizePlan plan = planImageResize(image.width(), image.height(), spec);
+    if (plan.exceedsLimit) throw std::runtime_error("Image exceeds native pixel limit");
     const VipsKernel kernel = vipsKernel(spec.resizeKernel);
     auto scaleImage = [&](VImage img, double hscale, double vscale) -> VImage {
       const bool hasAlpha = img.has_alpha();
       const auto originalFormat = img.format();
-      const bool premul = hasAlpha && kernel != VIPS_KERNEL_NEAREST;
-      if (premul) img = img.premultiply().cast(originalFormat);
+      // Match upstream sharp (`sharp/src/pipeline.cc`: `premultiply().cast(premultiplyFormat)`
+      // before resize and `unpremultiply().cast(premultiplyFormat)` after) for every
+      // actual resize kernel including nearest, so alpha quantization matches npm sharp.
+      if (hasAlpha) img = img.premultiply().cast(originalFormat);
       img = img.resize(hscale, VImage::option()->set("vscale", vscale)->set("kernel", kernel));
-      if (premul) img = img.unpremultiply().cast(originalFormat);
+      if (hasAlpha) img = img.unpremultiply().cast(originalFormat);
       return img;
     };
-    if (spec.resizeFit == ImageSpec::Fit::Fill) {
-      if (image.width() != w || image.height() != h) {
-        image = scaleImage(image, double(w) / image.width(), double(h) / image.height());
+    if (plan.needsScale) {
+      image = scaleImage(image, double(plan.scaledW) / image.width(), double(plan.scaledH) / image.height());
+    }
+    if (spec.resizeFit == ImageSpec::Fit::Contain) {
+      if (image.width() > plan.outputW || image.height() > plan.outputH) {
+        image = image.extract_area(0, 0, std::min(image.width(), plan.outputW),
+                                   std::min(image.height(), plan.outputH));
       }
-    } else if (spec.resizeFit == ImageSpec::Fit::Contain) {
-      const double scale = std::min(double(w) / image.width(), double(h) / image.height());
-      const int scaledW = std::max(1, std::min(w, int(std::round(image.width() * scale))));
-      const int scaledH = std::max(1, std::min(h, int(std::round(image.height() * scale))));
-      if (image.width() != scaledW || image.height() != scaledH) {
-        image = scaleImage(image, double(scaledW) / image.width(), double(scaledH) / image.height());
-      }
-      if (image.width() > w || image.height() > h) {
-        image = image.extract_area(0, 0, std::min(image.width(), w), std::min(image.height(), h));
-      }
-      if (image.width() != w || image.height() != h) {
+      if (image.width() != plan.outputW || image.height() != plan.outputH) {
         const auto& bg = spec.resizeBackground;
         if (bg.alpha < 1.0 && !image.has_alpha()) {
           if (image.bands() < 3 && !spec.greyscale) {
@@ -332,34 +410,26 @@ VipsOutput vipsTransform(const std::vector<uint8_t>& bytes, const ImageSpec& spe
         } else {
           bgColor = {bg.r, bg.g, bg.b, bg.alpha * 255.0};
         }
-        const int left = (w - image.width()) / 2;
-        const int top = (h - image.height()) / 2;
-        image = image.embed(left, top, w, h,
+        const auto [left, top] = calculateEmbedPosition(image.width(), image.height(),
+                                                        plan.outputW, plan.outputH, spec.resizePosition);
+        image = image.embed(left, top, plan.outputW, plan.outputH,
                             VImage::option()->set("extend", VIPS_EXTEND_BACKGROUND)->set("background", bgColor));
       }
     } else if (spec.resizeFit == ImageSpec::Fit::Cover) {
-      const double scale = std::max(double(w) / image.width(), double(h) / image.height());
-      const int scaledW = std::max(w, int(std::round(image.width() * scale)));
-      const int scaledH = std::max(h, int(std::round(image.height() * scale)));
-      checkSize(scaledW, scaledH);
-      if (image.width() != scaledW || image.height() != scaledH) {
-        image = scaleImage(image, double(scaledW) / image.width(), double(scaledH) / image.height());
-      }
-      if (image.width() < w || image.height() < h) {
-        const int fixW = std::max(w, image.width());
-        const int fixH = std::max(h, image.height());
+      if (image.width() < plan.outputW || image.height() < plan.outputH) {
+        const int fixW = std::max(plan.outputW, image.width());
+        const int fixH = std::max(plan.outputH, image.height());
         image = scaleImage(image, double(fixW) / image.width(), double(fixH) / image.height());
       }
-      if (image.width() > w || image.height() > h) {
-        const int left = (image.width() - w) / 2;
-        const int top = (image.height() - h) / 2;
-        image = image.crop(left, top, w, h);
+      if (image.width() > plan.outputW || image.height() > plan.outputH) {
+        const auto [left, top] = calculateCropPosition(image.width(), image.height(),
+                                                       plan.outputW, plan.outputH, spec.resizePosition);
+        image = image.crop(left, top, plan.outputW, plan.outputH);
       }
     }
   }
-  if (spec.extract) {
-    const auto& r = *spec.extract;
-    image = image.extract_area(r.left, r.top, r.width, r.height);
+  if (const auto post = spec.postResizeExtract()) {
+    image = image.extract_area(post->left, post->top, post->width, post->height);
   }
   for (const auto& overlay : overlays) {
     auto top = alpha(open(overlay, ImageSpec{}).colourspace(VIPS_INTERPRETATION_sRGB));
@@ -372,13 +442,25 @@ VipsOutput vipsTransform(const std::vector<uint8_t>& bytes, const ImageSpec& spe
   if (!(format == ImageSpec::Format::Raw && spec.greyscale)) image = image.colourspace(VIPS_INTERPRETATION_sRGB);
   if (spec.removeAlpha && image.has_alpha()) image = image.extract_band(0, VImage::option()->set("n", image.bands() - 1));
   if (spec.ensureAlpha) image = alpha(image);
+  if (format == ImageSpec::Format::Jpeg && image.has_alpha()) {
+    image = image.flatten(VImage::option()->set("background", std::vector<double>{0.0, 0.0, 0.0}));
+  }
   image = image.cast(VIPS_FORMAT_UCHAR);
   void* buffer = nullptr; size_t length = 0;
   if (format == ImageSpec::Format::Raw) {
     if (spec.greyscale) image = image[0];
     buffer = image.write_to_memory(&length);
   } else if (format == ImageSpec::Format::Png) {
-    image.write_to_buffer(".png", &buffer, &length);
+    if (spec.pngPalette) {
+      image.write_to_buffer(".png", &buffer, &length,
+                            VImage::option()->set("compression", spec.pngCompressionLevel)->set("palette", true));
+    } else {
+      image.write_to_buffer(".png", &buffer, &length,
+                            VImage::option()->set("compression", spec.pngCompressionLevel));
+    }
+  } else if (format == ImageSpec::Format::Jpeg) {
+    image.write_to_buffer(".jpg", &buffer, &length,
+                          VImage::option()->set("Q", spec.jpegQuality));
   } else {
     image.write_to_buffer(".webp", &buffer, &length,
                           VImage::option()->set("lossless", spec.webpLossless)->set("Q", spec.webpQuality));

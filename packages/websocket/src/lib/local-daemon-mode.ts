@@ -143,6 +143,44 @@ export interface ServerDatabaseBackendDecision {
 }
 
 /**
+ * Whether this server deployment is a single-user local host (R8, `TS-2`, `TS-4`).
+ *
+ * Returns `false` for PostgreSQL deployments, Supabase Auth, OIDC SSO,
+ * enforced authentication, or any `USERS_FILE` configuration with multiple
+ * users or a non-`"1"` user ID — even when running on SQLite.
+ */
+export function isSingleUserLocalDeployment(
+  input: Pick<
+    ServerDatabaseBackendInput,
+    | "postgresDatabaseUrl"
+    | "supabaseMode"
+    | "oidcMode"
+    | "enforceAuth"
+    | "apiUserIds"
+  >
+): boolean {
+  if (
+    typeof input.postgresDatabaseUrl === "string" &&
+    input.postgresDatabaseUrl.trim().length > 0
+  ) {
+    return false;
+  }
+  if (input.supabaseMode || input.oidcMode || input.enforceAuth) {
+    return false;
+  }
+  const uniqueApiUsers = new Set(
+    input.apiUserIds.filter((id) => typeof id === "string" && id.length > 0)
+  );
+  if (
+    uniqueApiUsers.size > 1 ||
+    [...uniqueApiUsers].some((id) => id !== LOCAL_DAEMON_OWNER_ID)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
  * Decide which database backend `packages/websocket` opens at startup.
  *
  * Per R8 and T12, `"daemon"` is selected ONLY for an explicitly single-user

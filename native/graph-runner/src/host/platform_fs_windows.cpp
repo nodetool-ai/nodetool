@@ -15,6 +15,7 @@
 #include <cstring>
 #include <limits>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // The user-mode SDK omits this WDK declaration. A relative rename must keep
@@ -40,9 +41,9 @@ constexpr DWORD kSettableAttributes = FILE_ATTRIBUTE_ARCHIVE | FILE_ATTRIBUTE_HI
 namespace gr::host::fsapi {
 namespace {
 // Thread affinity: one caller at a time. Owns one Windows kernel handle.
-struct HandleCloser { void operator()(void* value) const { if (value && value != INVALID_HANDLE_VALUE) CloseHandle(value); } };
+struct HandleCloser { void operator()(void* value) const noexcept { if (value && value != INVALID_HANDLE_VALUE) CloseHandle(value); } };
 using Handle = std::unique_ptr<void, HandleCloser>;
-int fail(DWORD error = GetLastError()) {
+int fail(DWORD error = GetLastError()) noexcept {
   switch (error) {
     case ERROR_FILE_NOT_FOUND: case ERROR_PATH_NOT_FOUND: errno = ENOENT; break;
     case ERROR_ALREADY_EXISTS: case ERROR_FILE_EXISTS: errno = EEXIST; break;
@@ -73,17 +74,17 @@ std::string utf8(const wchar_t* text, int size) {
   return result;
 }
 // An older Windows rejects an Ex information class, and file systems such as FAT reject it or one of its flags.
-bool unsupported(NTSTATUS code) {
+bool unsupported(NTSTATUS code) noexcept {
   const ULONG error = RtlNtStatusToDosError(code);
   return error == ERROR_INVALID_PARAMETER || error == ERROR_INVALID_FUNCTION || error == ERROR_NOT_SUPPORTED;
 }
-bool setAttributes(HANDLE value, DWORD attributes) {
+bool setAttributes(HANDLE value, DWORD attributes) noexcept {
   FILE_BASIC_INFO info{};
   info.FileAttributes = (attributes & kSettableAttributes) ? (attributes & kSettableAttributes) : FILE_ATTRIBUTE_NORMAL;
   return SetFileInformationByHandle(value, FileBasicInfo, &info, sizeof(info)) != 0;
 }
-HANDLE handle(int fd) { return reinterpret_cast<HANDLE>(_get_osfhandle(fd)); }
-bool isDirectory(HANDLE value) {
+HANDLE handle(int fd) noexcept { return reinterpret_cast<HANDLE>(_get_osfhandle(fd)); }
+bool isDirectory(HANDLE value) noexcept {
   FILE_STANDARD_INFO info{};
   return GetFileInformationByHandleEx(value, FileStandardInfo, &info, sizeof(info)) && info.Directory;
 }
@@ -92,18 +93,17 @@ int descriptor(Handle value, int flags) {
   if (fd >= 0) value.release();
   return fd;
 }
-bool component(const char* name) {
-  const std::string value(name);
-  if (value.empty() || value == "." || value == ".." || value.find_first_of("/\\:") != std::string::npos ||
+bool component(const char* name) noexcept {
+  if (name == nullptr) { errno = EACCES; return false; }
+  const std::string_view value(name);
+  if (value.empty() || value == "." || value == ".." || value.find_first_of("/\\:") != std::string_view::npos ||
       value.back() == '.' || value.back() == ' ') { errno = EACCES; return false; }
   return true;
 }
-Handle relativeHandle(int parent, const char* name, ACCESS_MASK access, ULONG disposition, ULONG options) {
-  if (!component(name)) return {};
-  auto text = wide(name);
+Handle relativeHandleWide(int parent, const std::wstring& text, ACCESS_MASK access, ULONG disposition, ULONG options) noexcept {
   if (text.empty() || text.size() * sizeof(wchar_t) > USHRT_MAX) { errno = EINVAL; return {}; }
   UNICODE_STRING string{};
-  string.Buffer = text.data();
+  string.Buffer = const_cast<wchar_t*>(text.data());
   string.Length = static_cast<USHORT>(text.size() * sizeof(wchar_t));
   string.MaximumLength = string.Length;
   OBJECT_ATTRIBUTES attributes{};
@@ -119,6 +119,12 @@ Handle relativeHandle(int parent, const char* name, ACCESS_MASK access, ULONG di
   if (code < 0) { fail(RtlNtStatusToDosError(code)); return {}; }
   return Handle(result);
 }
+Handle relativeHandle(int parent, const char* name, ACCESS_MASK access, ULONG disposition, ULONG options) {
+  if (!component(name)) return {};
+  auto text = wide(name);
+  if (text.empty() || text.size() * sizeof(wchar_t) > USHRT_MAX) { errno = EINVAL; return {}; }
+  return relativeHandleWide(parent, text, access, disposition, options);
+}
 int finishOpen(Handle value, int flags) {
   if (!value || value.get() == INVALID_HANDLE_VALUE) return fail();
   FILE_ATTRIBUTE_TAG_INFO attributes{};
@@ -132,12 +138,12 @@ ACCESS_MASK accessFor(int flags) {
   if (flags & O_DIRECTORY) return FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES;
   return (flags & O_RDWR) ? GENERIC_READ | GENERIC_WRITE : ((flags & O_WRONLY) ? GENERIC_WRITE : GENERIC_READ);
 }
-timespec timeValue(const FILETIME& value) {
+timespec timeValue(const FILETIME& value) noexcept {
   const uint64_t ticks = (uint64_t(value.dwHighDateTime) << 32) | value.dwLowDateTime;
   const int64_t nanos100 = static_cast<int64_t>(ticks) - 116444736000000000LL;
   return {nanos100 / 10000000, static_cast<long>((nanos100 % 10000000) * 100)};
 }
-int inspect(HANDLE value, FileStat* out) {
+int inspect(HANDLE value, FileStat* out) noexcept {
   BY_HANDLE_FILE_INFORMATION info{};
   if (!GetFileInformationByHandle(value, &info)) return fail();
   out->st_mode = ((info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) ? 0120000 :
@@ -159,7 +165,7 @@ Handle pathHandle(const char* path, DWORD access, DWORD disposition, DWORD attri
   if (result.get() == INVALID_HANDLE_VALUE) { fail(); return {}; }
   return result;
 }
-int removeHandle(Handle value, bool directory) {
+int removeHandle(Handle value, bool directory) noexcept {
   if (!value) return -1;
   FILE_ATTRIBUTE_TAG_INFO attributes{};
   if (!GetFileInformationByHandleEx(value.get(), FileAttributeTagInfo, &attributes, sizeof(attributes))) return fail();
@@ -291,8 +297,54 @@ char* mkdtemp(char* pattern) {
   return nullptr;
 }
 int unlinkat(int parent, const char* name, int flags) { return removeHandle(relativeHandle(parent, name, DELETE | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES, FILE_OPEN, FILE_OPEN_REPARSE_POINT), (flags & AT_REMOVEDIR) != 0); }
+bool prepareName(const char* name, PreparedName& out) {
+  if (!component(name)) return false;
+  auto text = wide(name);
+  if (text.empty() || text.size() * sizeof(wchar_t) > USHRT_MAX) { errno = EINVAL; return false; }
+  out.wide = std::move(text);
+  return true;
+}
+int fstatatNoAlloc(int parent, const PreparedName& name, FileStat* out, int flags) noexcept {
+  auto value = relativeHandleWide(parent, name.wide, FILE_READ_ATTRIBUTES, FILE_OPEN,
+      (flags & AT_SYMLINK_NOFOLLOW) ? FILE_OPEN_REPARSE_POINT : 0);
+  return value ? inspect(value.get(), out) : -1;
+}
+int unlinkatNoAlloc(int parent, const PreparedName& name, int flags) noexcept {
+  return removeHandle(
+      relativeHandleWide(parent, name.wide, DELETE | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES,
+          FILE_OPEN, FILE_OPEN_REPARSE_POINT),
+      (flags & AT_REMOVEDIR) != 0);
+}
 int unlink(const char* path) { return removeHandle(pathHandle(path, DELETE | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT), false); }
 int rmdir(const char* path) { return removeHandle(pathHandle(path, DELETE | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT), true); }
+int openStagedWrite(int parent, const char* name) {
+  auto value = relativeHandle(parent, name, GENERIC_WRITE | DELETE, FILE_CREATE,
+      FILE_NON_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT);
+  if (!value) return -1;
+  return finishOpen(std::move(value), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC);
+}
+int renameHandleAt(int fd, int toParent, const char* to) {
+  if (!component(to)) return -1;
+  const auto name = wide(to);
+  if (name.empty()) return -1;
+  const size_t size = sizeof(NativeRenameInformation) + name.size() * sizeof(wchar_t);
+  auto storage = std::make_unique<std::byte[]>(size);
+  auto* info = reinterpret_cast<NativeRenameInformation*>(storage.get());
+  // POSIX semantics replace a destination that other handles hold open, as
+  // POSIX rename does. Those handles keep reading the replaced file.
+  info->Flags = kRenameReplaceIfExists | kRenamePosixSemantics;
+  info->RootDirectory = handle(toParent);
+  info->FileNameLength = static_cast<ULONG>(name.size() * sizeof(wchar_t));
+  std::memcpy(info->FileName, name.data(), info->FileNameLength);
+  IO_STATUS_BLOCK status{};
+  NTSTATUS result = NtSetInformationFile(handle(fd), &status, info, static_cast<ULONG>(size), NativeFileInformationClass::RenameEx);
+  if (result < 0 && unsupported(result)) {
+    // The legacy class reads the first byte as ReplaceIfExists. It fails while the destination is open.
+    info->Flags = TRUE;
+    result = NtSetInformationFile(handle(fd), &status, info, static_cast<ULONG>(size), NativeFileInformationClass::Rename);
+  }
+  return result >= 0 ? 0 : fail(RtlNtStatusToDosError(result));
+}
 int renameat(int fromParent, const char* from, int toParent, const char* to) {
   if (!component(to)) return -1;
   auto source = relativeHandle(fromParent, from, DELETE, FILE_OPEN, FILE_OPEN_REPARSE_POINT);

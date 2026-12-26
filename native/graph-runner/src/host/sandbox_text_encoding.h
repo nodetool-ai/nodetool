@@ -136,12 +136,14 @@ inline bool parseEncodingLabel(std::string_view raw, EncodingKind& outKind) {
                          raw[end - 1] == '\r' || raw[end - 1] == '\f')) {
     --end;
   }
-  std::string label;
-  label.reserve(end - start);
-  for (size_t i = start; i < end; ++i) {
-    const unsigned char ch = static_cast<unsigned char>(raw[i]);
-    label.push_back(static_cast<char>(std::tolower(ch)));
+  const size_t trimmedLen = end - start;
+  std::array<char, 32> buf{};
+  if (trimmedLen == 0 || trimmedLen > buf.size()) return false;
+  for (size_t i = 0; i < trimmedLen; ++i) {
+    const unsigned char ch = static_cast<unsigned char>(raw[start + i]);
+    buf[i] = static_cast<char>(std::tolower(ch));
   }
+  const std::string_view label(buf.data(), trimmedLen);
   if (label == "utf-8" || label == "utf8" || label == "unicode-1-1-utf-8" ||
       label == "unicode11utf8" || label == "unicode20utf8" || label == "x-unicode20utf8") {
     outKind = EncodingKind::Utf8;
@@ -177,9 +179,11 @@ inline bool decodeUtf8(DecoderState& st, const uint8_t* data, size_t len, bool s
     const uint8_t b = data[i];
     if (st.bytesNeeded == 0) {
       if (b <= 0x7F) {
-        st.bomSeen = true;
-        out.push_back(static_cast<char>(b));
+        const size_t start = i;
         ++i;
+        while (i < len && data[i] <= 0x7F) ++i;
+        st.bomSeen = true;
+        out.append(reinterpret_cast<const char*>(data + start), i - start);
       } else if (b >= 0xC2 && b <= 0xDF) {
         st.bytesNeeded = 1;
         st.codePoint = b & 0x1Fu;
@@ -443,6 +447,23 @@ inline JSValue encoderCtor(JSContext* ctx, JSValueConst newTarget, int, JSValueC
   return obj;
 }
 
+// RAII owner for a UTF-8 C string returned by JS_ToCStringLen.
+// Thread affinity: QuickJS context thread only.
+class ScopedJsCString {
+public:
+  ScopedJsCString(JSContext* ctx, const char* str) noexcept : ctx_(ctx), str_(str) {}
+  ScopedJsCString(const ScopedJsCString&) = delete;
+  ScopedJsCString& operator=(const ScopedJsCString&) = delete;
+  ~ScopedJsCString() noexcept {
+    if (ctx_ && str_) JS_FreeCString(ctx_, str_);
+  }
+  const char* get() const noexcept { return str_; }
+
+private:
+  JSContext* ctx_ = nullptr;
+  const char* str_ = nullptr;
+};
+
 inline JSValue encoderEncoding(JSContext* ctx, JSValueConst, int, JSValueConst*) {
   return JS_NewString(ctx, "utf-8");
 }
@@ -454,20 +475,26 @@ inline JSValue encoderEncode(JSContext* ctx, JSValueConst, int argc, JSValueCons
   size_t len = 0;
   const char* str = JS_ToCStringLen(ctx, &len, argv[0]);
   if (!str) return JS_EXCEPTION;
+  const ScopedJsCString ownedStr(ctx, str);
   const auto* bytes = reinterpret_cast<const uint8_t*>(str);
 
   bool hasLoneSurrogate = false;
-  for (size_t i = 0; i + 2 < len; ++i) {
-    if (isWtf8Surrogate(bytes + i, len - i)) {
-      hasLoneSurrogate = true;
-      break;
+  if (len >= 3) {
+    if (const void* hit = std::memchr(bytes, 0xED, len)) {
+      const size_t start = static_cast<size_t>(static_cast<const uint8_t*>(hit) - bytes);
+      for (size_t i = start; i + 2 < len; ++i) {
+        if (isWtf8Surrogate(bytes + i, len - i)) {
+          hasLoneSurrogate = true;
+          break;
+        }
+      }
     }
   }
 
-  JSValue result = JS_UNDEFINED;
   if (!hasLoneSurrogate) {
-    result = JS_NewUint8ArrayCopy(ctx, bytes, len);
-  } else {
+    return JS_NewUint8ArrayCopy(ctx, bytes, len);
+  }
+  try {
     std::vector<uint8_t> sanitized;
     sanitized.reserve(len);
     for (size_t i = 0; i < len;) {
@@ -481,41 +508,46 @@ inline JSValue encoderEncode(JSContext* ctx, JSValueConst, int argc, JSValueCons
         ++i;
       }
     }
-    result = JS_NewUint8ArrayCopy(ctx, sanitized.data(), sanitized.size());
+    return JS_NewUint8ArrayCopy(ctx, sanitized.data(), sanitized.size());
+  } catch (const std::bad_alloc&) {
+    return JS_ThrowOutOfMemory(ctx);
   }
-  JS_FreeCString(ctx, str);
-  return result;
 }
 
 inline JSValue encoderEncodeInto(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   if (argc < 2 || JS_GetTypedArrayType(argv[1]) != JS_TYPED_ARRAY_UINT8) {
     return JS_ThrowTypeError(ctx, "TextEncoder.encodeInto: destination must be a Uint8Array");
   }
+
+  // Coerce the source string FIRST: JS_ToCStringLen can execute guest toString()
+  // hooks that transfer, detach, or resize the destination ArrayBuffer.
+  size_t srcLen = 0;
+  const char* rawSrc = nullptr;
+  if (!JS_IsUndefined(argv[0])) {
+    rawSrc = JS_ToCStringLen(ctx, &srcLen, argv[0]);
+    if (!rawSrc) return JS_EXCEPTION;
+  }
+  const ScopedJsCString ownedSrc(ctx, rawSrc);
+  const auto* src = reinterpret_cast<const uint8_t*>(rawSrc ? rawSrc : "");
+
+  // Acquire and validate destination view ONLY after source coercion, with zero
+  // intervening guest calls before the memcpy loop completes.
   size_t byteOffset = 0;
   size_t byteLen = 0;
-  JSValue backing = JS_GetTypedArrayBuffer(ctx, argv[1], &byteOffset, &byteLen, nullptr);
-  if (JS_IsException(backing)) return JS_EXCEPTION;
+  const QuickJsValueOwner backing(ctx, JS_GetTypedArrayBuffer(ctx, argv[1], &byteOffset, &byteLen, nullptr));
+  if (JS_IsException(backing.get())) return JS_EXCEPTION;
   size_t bufSize = 0;
-  uint8_t* dst = JS_GetArrayBuffer(ctx, &bufSize, backing);
-  if (JS_HasException(ctx)) {
-    JS_FreeValue(ctx, backing);
-    return JS_EXCEPTION;
-  }
+  uint8_t* dst = JS_GetArrayBuffer(ctx, &bufSize, backing.get());
+  if (JS_HasException(ctx)) return JS_EXCEPTION;
   if (byteOffset > bufSize || byteLen > bufSize - byteOffset) {
-    JS_FreeValue(ctx, backing);
     return JS_ThrowTypeError(ctx, "TextEncoder.encodeInto: invalid Uint8Array");
   }
-  if (dst) {
+  if (byteLen > 0 && !dst) {
+    return JS_ThrowTypeError(ctx, "TextEncoder.encodeInto: detached Uint8Array");
+  }
+  if (dst && byteOffset > 0) {
     dst += byteOffset;
   }
-
-  size_t srcLen = 0;
-  const char* srcStr = JS_IsUndefined(argv[0]) ? "" : JS_ToCStringLen(ctx, &srcLen, argv[0]);
-  if (!srcStr) {
-    JS_FreeValue(ctx, backing);
-    return JS_EXCEPTION;
-  }
-  const auto* src = reinterpret_cast<const uint8_t*>(srcStr);
 
   size_t read = 0;
   size_t written = 0;
@@ -555,23 +587,34 @@ inline JSValue encoderEncodeInto(JSContext* ctx, JSValueConst, int argc, JSValue
     i += seqLen;
   }
 
-  if (!JS_IsUndefined(argv[0])) JS_FreeCString(ctx, srcStr);
-  JS_FreeValue(ctx, backing);
-
-  JSValue out = JS_NewObject(ctx);
-  if (JS_IsException(out)) return JS_EXCEPTION;
-  JS_DefinePropertyValueStr(ctx, out, "read",
-                            JS_NewInt64(ctx, static_cast<int64_t>(read)),
-                            kQuickJsEnumerableWritableConfigurable);
-  JS_DefinePropertyValueStr(ctx, out, "written",
-                            JS_NewInt64(ctx, static_cast<int64_t>(written)),
-                            kQuickJsEnumerableWritableConfigurable);
-  return out;
+  QuickJsValueOwner out(ctx, JS_NewObject(ctx));
+  if (JS_IsException(out.get())) return JS_EXCEPTION;
+  if (JS_DefinePropertyValueStr(ctx, out.get(), "read",
+                                JS_NewInt64(ctx, static_cast<int64_t>(read)),
+                                kQuickJsEnumerableWritableConfigurable) < 0) {
+    return JS_EXCEPTION;
+  }
+  if (JS_DefinePropertyValueStr(ctx, out.get(), "written",
+                                JS_NewInt64(ctx, static_cast<int64_t>(written)),
+                                kQuickJsEnumerableWritableConfigurable) < 0) {
+    return JS_EXCEPTION;
+  }
+  return out.release();
 }
 
 inline void decoderFinalizer(JSRuntime*, JSValue val) {
   std::unique_ptr<DecoderState> owner(
       static_cast<DecoderState *>(JS_GetOpaque(val, JS_GetClassID(val))));
+}
+
+inline JSValue decoderSupportsLabel(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc < 1 || JS_IsUndefined(argv[0])) return JS_NewBool(ctx, 1);
+  size_t len = 0;
+  const char* raw = JS_ToCStringLen(ctx, &len, argv[0]);
+  if (!raw) return JS_EXCEPTION;
+  const ScopedJsCString ownedRaw(ctx, raw);
+  EncodingKind kind = EncodingKind::Utf8;
+  return JS_NewBool(ctx, parseEncodingLabel(std::string_view(raw, len), kind) ? 1 : 0);
 }
 
 inline JSValue decoderCtor(JSContext* ctx, JSValueConst newTarget, int argc, JSValueConst* argv,
@@ -586,13 +629,10 @@ inline JSValue decoderCtor(JSContext* ctx, JSValueConst newTarget, int argc, JSV
     size_t len = 0;
     const char* raw = JS_ToCStringLen(ctx, &len, argv[0]);
     if (!raw) return JS_EXCEPTION;
-    const bool ok = parseEncodingLabel(std::string_view(raw, len), kind);
-    if (!ok) {
-      JSValue err = JS_ThrowRangeError(ctx, "The encoding label provided ('%s') is invalid.", raw);
-      JS_FreeCString(ctx, raw);
-      return err;
+    const ScopedJsCString ownedRaw(ctx, raw);
+    if (!parseEncodingLabel(std::string_view(raw, len), kind)) {
+      return JS_ThrowRangeError(ctx, "The encoding label provided ('%s') is invalid.", raw);
     }
-    JS_FreeCString(ctx, raw);
   }
 
   bool fatal = false;
@@ -601,29 +641,34 @@ inline JSValue decoderCtor(JSContext* ctx, JSValueConst newTarget, int argc, JSV
     if (!JS_IsObject(argv[1])) {
       return JS_ThrowTypeError(ctx, "TextDecoder options must be an object");
     }
-    JSValue fatalVal = JS_GetPropertyStr(ctx, argv[1], "fatal");
-    if (JS_IsException(fatalVal)) return JS_EXCEPTION;
-    fatal = JS_ToBool(ctx, fatalVal) > 0;
-    JS_FreeValue(ctx, fatalVal);
+    const QuickJsValueOwner fatalVal(ctx, JS_GetPropertyStr(ctx, argv[1], "fatal"));
+    if (JS_IsException(fatalVal.get())) return JS_EXCEPTION;
+    const int fatalBool = JS_ToBool(ctx, fatalVal.get());
+    if (fatalBool < 0) return JS_EXCEPTION;
+    fatal = fatalBool > 0;
 
-    JSValue bomVal = JS_GetPropertyStr(ctx, argv[1], "ignoreBOM");
-    if (JS_IsException(bomVal)) return JS_EXCEPTION;
-    ignoreBom = JS_ToBool(ctx, bomVal) > 0;
-    JS_FreeValue(ctx, bomVal);
+    const QuickJsValueOwner bomVal(ctx, JS_GetPropertyStr(ctx, argv[1], "ignoreBOM"));
+    if (JS_IsException(bomVal.get())) return JS_EXCEPTION;
+    const int bomBool = JS_ToBool(ctx, bomVal.get());
+    if (bomBool < 0) return JS_EXCEPTION;
+    ignoreBom = bomBool > 0;
   }
 
-  JSValue proto = JS_GetPropertyStr(ctx, newTarget, "prototype");
-  if (JS_IsException(proto)) return JS_EXCEPTION;
-  JSValue obj = JS_NewObjectProtoClass(ctx, proto, classId);
-  JS_FreeValue(ctx, proto);
-  if (JS_IsException(obj)) return JS_EXCEPTION;
+  const QuickJsValueOwner proto(ctx, JS_GetPropertyStr(ctx, newTarget, "prototype"));
+  if (JS_IsException(proto.get())) return JS_EXCEPTION;
+  QuickJsValueOwner obj(ctx, JS_NewObjectProtoClass(ctx, proto.get(), classId));
+  if (JS_IsException(obj.get())) return JS_EXCEPTION;
 
-  auto state = std::make_unique<DecoderState>();
-  state->kind = kind;
-  state->fatal = fatal;
-  state->ignoreBom = ignoreBom;
-  JS_SetOpaque(obj, state.release());
-  return obj;
+  try {
+    auto state = std::make_unique<DecoderState>();
+    state->kind = kind;
+    state->fatal = fatal;
+    state->ignoreBom = ignoreBom;
+    JS_SetOpaque(obj.get(), state.release());
+  } catch (const std::bad_alloc&) {
+    return JS_ThrowOutOfMemory(ctx);
+  }
+  return obj.release();
 }
 
 inline DecoderState* requireDecoder(JSContext* ctx, JSValueConst thisVal, int magic) {
@@ -661,41 +706,69 @@ inline JSValue decoderDecode(JSContext* ctx, JSValueConst thisVal, int argc, JSV
     if (!JS_IsObject(argv[1])) {
       return JS_ThrowTypeError(ctx, "TextDecoder.decode options must be an object");
     }
-    JSValue streamVal = JS_GetPropertyStr(ctx, argv[1], "stream");
-    if (JS_IsException(streamVal)) return JS_EXCEPTION;
-    stream = JS_ToBool(ctx, streamVal) > 0;
-    JS_FreeValue(ctx, streamVal);
+    const QuickJsValueOwner streamVal(ctx, JS_GetPropertyStr(ctx, argv[1], "stream"));
+    if (JS_IsException(streamVal.get())) return JS_EXCEPTION;
+    const int streamBool = JS_ToBool(ctx, streamVal.get());
+    if (streamBool < 0) return JS_EXCEPTION;
+    stream = streamBool > 0;
   }
 
   const uint8_t* ptr = nullptr;
   size_t len = 0;
-  JSValue owner = JS_UNDEFINED;
-  if (argc >= 1 && !extractBufferView(ctx, argv[0], ptr, len, owner)) {
+  JSValue rawOwner = JS_UNDEFINED;
+  if (argc >= 1 && !extractBufferView(ctx, argv[0], ptr, len, rawOwner)) {
     return JS_EXCEPTION;
   }
+  const QuickJsValueOwner owner(ctx, rawOwner);
 
-  std::string out;
-  bool ok = true;
-  switch (st->kind) {
-    case EncodingKind::Utf8:
-      ok = decodeUtf8(*st, ptr, len, stream, out);
-      break;
-    case EncodingKind::Utf16Le:
-    case EncodingKind::Utf16Be:
-      ok = decodeUtf16(*st, ptr, len, stream, out);
-      break;
-    case EncodingKind::Windows1252:
-      decodeWin1252(ptr, len, out);
+  if (st->kind == EncodingKind::Utf8 && st->bytesNeeded == 0) {
+    const uint8_t* p = ptr;
+    size_t n = len;
+    bool strippedBom = false;
+    if (!st->bomSeen && !st->ignoreBom && n >= 3 && p[0] == 0xEF && p[1] == 0xBB && p[2] == 0xBF) {
+      p += 3;
+      n -= 3;
+      strippedBom = true;
+    }
+    bool allAscii = true;
+    for (size_t i = 0; i < n; ++i) {
+      if (p[i] >= 0x80) {
+        allAscii = false;
+        break;
+      }
+    }
+    if (allAscii) {
+      if (strippedBom || n > 0) st->bomSeen = true;
       if (!stream) st->reset();
-      break;
+      return JS_NewStringLen(ctx, p ? reinterpret_cast<const char*>(p) : "", n);
+    }
   }
-  if (!JS_IsUndefined(owner)) JS_FreeValue(ctx, owner);
 
-  if (!ok) {
-    return JS_ThrowTypeError(ctx, "The encoded data was not valid for encoding %s",
-                             st->canonicalName());
+  try {
+    std::string out;
+    bool ok = true;
+    switch (st->kind) {
+      case EncodingKind::Utf8:
+        ok = decodeUtf8(*st, ptr, len, stream, out);
+        break;
+      case EncodingKind::Utf16Le:
+      case EncodingKind::Utf16Be:
+        ok = decodeUtf16(*st, ptr, len, stream, out);
+        break;
+      case EncodingKind::Windows1252:
+        decodeWin1252(ptr, len, out);
+        if (!stream) st->reset();
+        break;
+    }
+
+    if (!ok) {
+      return JS_ThrowTypeError(ctx, "The encoded data was not valid for encoding %s",
+                               st->canonicalName());
+    }
+    return JS_NewStringLen(ctx, out.data(), out.size());
+  } catch (const std::bad_alloc&) {
+    return JS_ThrowOutOfMemory(ctx);
   }
-  return JS_NewStringLen(ctx, out.data(), out.size());
 }
 
 inline void defineGetter(JSContext* ctx, JSValueConst proto, const char* name, JSValue getter) {
@@ -703,6 +776,20 @@ inline void defineGetter(JSContext* ctx, JSValueConst proto, const char* name, J
   JS_DefinePropertyGetSet(ctx, proto, atom, getter, JS_UNDEFINED,
                           kQuickJsConfigurable | kQuickJsEnumerable);
   JS_FreeAtom(ctx, atom);
+}
+
+// Computes the exact WHATWG UTF-8 encoded byte length of a JS string without
+// allocating a Uint8Array. QuickJS stores valid surrogate pairs as 4-byte UTF-8
+// and lone surrogates as 3-byte WTF-8 (matching the 3-byte U+FFFD replacement).
+inline JSValue utf8ByteLength(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc < 1 || JS_IsUndefined(argv[0])) {
+    return JS_NewInt64(ctx, 0);
+  }
+  size_t len = 0;
+  const char* str = JS_ToCStringLen(ctx, &len, argv[0]);
+  if (!str) return JS_EXCEPTION;
+  JS_FreeCString(ctx, str);
+  return JS_NewInt64(ctx, static_cast<int64_t>(len));
 }
 
 inline void install(JSContext* ctx, bool publishEncoder = true, bool publishDecoder = true) {
@@ -756,6 +843,27 @@ inline void install(JSContext* ctx, bool publishEncoder = true, bool publishDeco
   JSValue decCtor = JS_NewCFunctionMagic(ctx, decoderCtor, "TextDecoder", 1,
                                          JS_CFUNC_constructor_magic, magic);
   JS_SetConstructor(ctx, decCtor, decProto);
+  // Expose native label-support probe via global symbol so guest wrappers can
+  // dispatch unsupported legacy encodings without catching unrelated guest
+  // RangeErrors raised by constructor option getters.
+  {
+    const QuickJsValueOwner symCtor(ctx, JS_GetPropertyStr(ctx, global, "Symbol"));
+    const QuickJsValueOwner symFor(ctx, JS_GetPropertyStr(ctx, symCtor.get(), "for"));
+    if (JS_IsFunction(ctx, symFor.get())) {
+      const QuickJsValueOwner key(ctx, JS_NewString(ctx, "nodetool.textDecoderSupportsLabel"));
+      JSValue keyArg = key.get();
+      const QuickJsValueOwner sym(ctx, JS_Call(ctx, symFor.get(), symCtor.get(), 1, &keyArg));
+      if (!JS_IsException(sym.get()) && JS_IsSymbol(sym.get())) {
+        JSAtom symAtom = JS_ValueToAtom(ctx, sym.get());
+        if (symAtom != JS_ATOM_NULL) {
+          JS_DefinePropertyValue(ctx, decCtor, symAtom,
+                                 JS_NewCFunction(ctx, decoderSupportsLabel, "supportsLabel", 1),
+                                 kQuickJsConfigurable);
+          JS_FreeAtom(ctx, symAtom);
+        }
+      }
+    }
+  }
   if (publishDecoder) {
     JS_DefinePropertyValueStr(ctx, global, "TextDecoder", decCtor, kQuickJsWritableConfigurable);
   } else {

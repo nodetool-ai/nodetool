@@ -95,6 +95,9 @@ using Args = const std::vector<js::Value>&;
 // jobs of the asynchronous ones on the I/O lane.
 struct Assets {
   std::vector<Root> roots;  // empty, or the asset directory
+  // Optional read-only offline package-media cache root (`<sha256><ext>`),
+  // populated only by installPackageAssets().
+  std::vector<Root> mediaCacheRoots;
 
   std::string root() const { return roots.empty() ? std::string() : roots[0].dir; }
 
@@ -126,22 +129,31 @@ struct Assets {
     return confine(roots, root(), key, access, syscall, /*noSymlinks=*/true);
   }
 
-  std::optional<std::vector<uint8_t>> read(const std::string& key) const {
+  static std::optional<std::vector<uint8_t>> readRegularFile(const std::vector<Root>& targetRoots,
+                                                             const std::string& key,
+                                                             uint64_t maxBytes,
+                                                             std::optional<uint64_t> expectedSize = std::nullopt) {
+    if (targetRoots.empty()) return std::nullopt;
+    checkKey(key);
     Resolved r;
     try {
-      r = resolve(key, Access::Read, "open");
+      r = confine(targetRoots, targetRoots[0].dir, key, Access::Read, "open", /*noSymlinks=*/true);
     } catch (const FsError& e) {
       if (e.code == "ENOENT" || e.code == "ENOTDIR") return std::nullopt;
       throw;
     }
-    UniqueFd fd(fsapi::open(r.real.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC));
+    UniqueFd fd(fsapi::open(r.real.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK));
     if (!fd) throwErrno(errno, "open", key);
     fsapi::FileStat st {};
     if (fsapi::fstat(fd.get(), &st) != 0) throwErrno(errno, "fstat", key);
     if (!S_ISREG(st.st_mode)) return std::nullopt;
     if (st.st_nlink > 1) throw FsError("EACCES", "open", key, "hard-linked file");
+    if (st.st_size < 0) return std::nullopt;
+    const auto fileSize = static_cast<uint64_t>(st.st_size);
+    if (expectedSize.has_value() && fileSize != *expectedSize) return std::nullopt;
+    if (fileSize > maxBytes) throw FsError("EFBIG", "read", key);
     std::vector<uint8_t> out;
-    out.reserve(size_t(st.st_size));
+    out.reserve(static_cast<size_t>(fileSize));
     uint8_t buf[65536];
     for (;;) {
       fsapi::Count n = fsapi::read(fd.get(), buf, sizeof buf);
@@ -150,18 +162,21 @@ struct Assets {
         throwErrno(errno, "read", key);
       }
       if (n == 0) break;
+      if (out.size() + static_cast<size_t>(n) > maxBytes) throw FsError("EFBIG", "read", key);
       out.insert(out.end(), buf, buf + n);
     }
+    if (expectedSize.has_value() && out.size() != *expectedSize) return std::nullopt;
     return out;
   }
 
-  // The first step of an asynchronous read (host/file_jobs.h): the key's
-  // file, open, with its size. Null, as read() returns null, when the key
-  // is missing or not a regular file.
-  std::unique_ptr<OpenedFile> open(const std::string& key) const {
+  static std::unique_ptr<OpenedFile> openRegularFile(const std::vector<Root>& targetRoots,
+                                                     const std::string& key,
+                                                     std::optional<uint64_t> expectedSize = std::nullopt) {
+    if (targetRoots.empty()) return nullptr;
+    checkKey(key);
     Resolved r;
     try {
-      r = resolve(key, Access::Read, "open");
+      r = confine(targetRoots, targetRoots[0].dir, key, Access::Read, "open", /*noSymlinks=*/true);
     } catch (const FsError& e) {
       if (e.code == "ENOENT" || e.code == "ENOTDIR") return nullptr;
       throw;
@@ -173,12 +188,103 @@ struct Assets {
     if (fsapi::fstat(fd.get(), &st) != 0) throwErrno(errno, "fstat", key);
     if (!S_ISREG(st.st_mode)) return nullptr;
     if (st.st_nlink > 1) throw FsError("EACCES", "open", key, "hard-linked file");
-    if (uint64_t(st.st_size) > kMaxReadBytes) throw FsError("EFBIG", "read", key);
+    if (st.st_size < 0) return nullptr;
+    const auto fileSize = static_cast<uint64_t>(st.st_size);
+    if (expectedSize.has_value() && fileSize != *expectedSize) return nullptr;
+    if (fileSize > kMaxReadBytes) throw FsError("EFBIG", "read", key);
     auto file = std::make_unique<OpenedFile>();
     file->fd = std::move(fd);
-    file->size = uint64_t(st.st_size);
+    file->size = fileSize;
     file->path = key;
     return file;
+  }
+
+  // Manifest lookup result for `<packageAssetsDir>/<pkg>.media.json`.
+  // Thread affinity: value type (stack-scoped per read/open).
+  struct PackageMediaTarget {
+    std::string cacheKey;
+    uint64_t expectedSize = 0;
+  };
+
+  static bool isLowerHex64(const std::string& s) noexcept {
+    if (s.size() != 64) return false;
+    for (const char c : s) {
+      const bool ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+      if (!ok) return false;
+    }
+    return true;
+  }
+
+  static std::string packageMediaExt(const std::string& relPath) {
+    const size_t slash = relPath.rfind('/');
+    const size_t dot = relPath.rfind('.');
+    if (dot == std::string::npos || (slash != std::string::npos && dot <= slash)) return {};
+    const size_t len = relPath.size() - dot;
+    if (len < 2 || len > 9) return {};
+    std::string ext;
+    ext.reserve(len);
+    ext.push_back('.');
+    for (size_t i = dot + 1; i < relPath.size(); ++i) {
+      const unsigned char ch = static_cast<unsigned char>(relPath[i]);
+      const char lo = (ch >= 'A' && ch <= 'Z') ? static_cast<char>(ch - 'A' + 'a') : static_cast<char>(ch);
+      if (!((lo >= '0' && lo <= '9') || (lo >= 'a' && lo <= 'z'))) return {};
+      ext.push_back(lo);
+    }
+    return ext;
+  }
+
+  std::optional<PackageMediaTarget> lookupPackageMediaCache(const std::string& key) const {
+    if (mediaCacheRoots.empty() || roots.empty()) return std::nullopt;
+    const size_t slash = key.find('/');
+    if (slash == std::string::npos || slash == 0 || slash + 1 >= key.size()) return std::nullopt;
+    const std::string packageName = key.substr(0, slash);
+    const std::string relPath = key.substr(slash + 1);
+    if (packageName == "." || packageName == "..") return std::nullopt;
+    constexpr uint64_t kMaxManifestBytes = uint64_t{16} * 1024U * 1024U;
+    const std::string manifestKey = packageName + ".media.json";
+    const auto manifestBytes = readRegularFile(roots, manifestKey, kMaxManifestBytes);
+    if (!manifestBytes) return std::nullopt;
+    const auto parsed = nlohmann::json::parse(manifestBytes->begin(), manifestBytes->end(), nullptr, false);
+    if (!parsed.is_object() || parsed.value("version", 0) != 1) return std::nullopt;
+    const auto filesIt = parsed.find("files");
+    if (filesIt == parsed.end() || !filesIt->is_object()) return std::nullopt;
+    const auto entryIt = filesIt->find(relPath);
+    if (entryIt == filesIt->end() || !entryIt->is_object()) return std::nullopt;
+    const auto shaIt = entryIt->find("sha256");
+    const auto sizeIt = entryIt->find("size");
+    if (shaIt == entryIt->end() || !shaIt->is_string() || sizeIt == entryIt->end() ||
+        (!sizeIt->is_number_integer() && !sizeIt->is_number_unsigned())) {
+      return std::nullopt;
+    }
+    const std::string sha256 = shaIt->get<std::string>();
+    if (!isLowerHex64(sha256)) return std::nullopt;
+    if (sizeIt->is_number_integer() && sizeIt->get<int64_t>() < 0) return std::nullopt;
+    const uint64_t expectedSize = sizeIt->get<uint64_t>();
+    if (expectedSize > kMaxReadBytes) return std::nullopt;
+    return PackageMediaTarget{sha256 + packageMediaExt(relPath), expectedSize};
+  }
+
+  std::optional<std::vector<uint8_t>> read(const std::string& key) const {
+    requireRoot(key);
+    auto direct = readRegularFile(roots, key, kMaxReadBytes);
+    if (direct.has_value()) return direct;
+    if (const auto cached = lookupPackageMediaCache(key); cached.has_value()) {
+      return readRegularFile(mediaCacheRoots, cached->cacheKey, kMaxReadBytes, cached->expectedSize);
+    }
+    return std::nullopt;
+  }
+
+  // The first step of an asynchronous read (host/file_jobs.h): the key's
+  // file, open, with its size. Null, as read() returns null, when the key
+  // is missing or not a regular file.
+  std::unique_ptr<OpenedFile> open(const std::string& key) const {
+    requireRoot(key);
+    auto direct = openRegularFile(roots, key);
+    if (direct != nullptr) return direct;
+    if (const auto cached = lookupPackageMediaCache(key); cached.has_value()) {
+      return openRegularFile(mediaCacheRoots, cached->cacheKey, cached->expectedSize);
+    }
+    return nullptr;
   }
 
   nlohmann::json stat(const std::string& key) const {
@@ -427,6 +533,9 @@ void installPackageAssets(js::Engine& e, const js::Value& object, const HostOpti
   // read, which may run after the install is gone. Immutable.
   auto assets = std::make_shared<Assets>();
   if (!options.packageAssetsDir.empty()) assets->roots = canonicalRoots({{options.packageAssetsDir, false}});
+  if (!options.packageMediaCacheDir.empty()) {
+    assets->mediaCacheRoots = canonicalRoots({{options.packageMediaCacheDir, false}});
+  }
   const std::shared_ptr<const Assets> store = std::move(assets);
   const std::shared_ptr<RunBinding> binding = RunBinding::of(e);
   auto requireRoot = [store](const std::string& key) {

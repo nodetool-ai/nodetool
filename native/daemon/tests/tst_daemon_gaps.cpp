@@ -4,13 +4,19 @@
 // path, the reconnect classes of 4.10 and the one event of documents.rename.
 #include "daemon_test.h"
 
+#include "folder_lock.h"
 #include "gap_files.h"
+#include "gap_names.h"
 #include "gap_store.h"
+#include "unicode_nfc.h"
 
+#include <atomic>
 #include <fstream>
+#include <thread>
 
 #if !defined(_WIN32)
 #include <sys/resource.h>
+#include <unistd.h>
 #endif
 
 using namespace dt;
@@ -67,6 +73,7 @@ void capabilities() {
     require(client->supports("assets.discard.v1"), "assets.discard.v1");
     require(client->supports("assets.localPath.v1"), "assets.localPath.v1");
     require(client->supports("assets.manage.v1"), "assets.manage.v1");
+    require(client->supports("assets.unified.v1"), "assets.unified.v1");
     require(client->supports("projects.create.v1"), "projects.create.v1");
     require(!client->supports("projects.write.v1"), "legacy projects.write.v1 removed in v2");
     require(!client->supports("documents.lifecycle.v1"), "legacy documents.lifecycle.v1 removed in v2");
@@ -1497,6 +1504,1731 @@ void fsHardeningRegressions() {
     }
 }
 
+void unifiedStageAndImport() {
+    // Direct Unicode NFC unit checks (Latin combining, Hangul Jamo, Vietnamese canonical ordering).
+    require(server::unicode::normalizeNfc("Cafe\xCC\x81") == "Caf\xC3\xA9", "NFC composes e + acute");
+    require(server::unicode::normalizeNfc("\xE1\x84\x92\xE1\x85\xA1\xE1\x86\xAB") == "\xED\x95\x9C", "NFC composes Hangul Jamo");
+    require(server::unicode::normalizeNfc("a\xCC\x82\xCC\xA3") == "\xE1\xBA\xAD", "NFC reorders+composes Vietnamese marks");
+    require(server::unicode::normalizeNfc("a\xCC\xA3\xCC\x82") == "\xE1\xBA\xAD", "NFC canonicalizes reversed marks identically");
+
+    const Fixture f = makeFixture("gaps-unified-stage-import");
+    const std::string project = f.users.at("1").at("projectId");
+    auto client = connect(f.database);
+
+    // 1. Custom directory ("Generated") and project root (""), plus invalid/nested directory refusals.
+    const Json genStaged = okValue(
+        client->call("assets.stage", {{"projectId", project}, {"name", "render.txt"}, {"contentType", "text/plain"}, {"directory", "Generated"}}).wait(),
+        "stage Generated").result;
+    writeFile(genStaged.at("path").get<std::string>(), "gen-bytes");
+    const Json genRow = payloadOf(okValue(
+        client->call("assets.import", {{"handle", genStaged.at("handle")}, {"timelineId", "tl-1"}, {"sketchDocumentId", "sk-1"}}).wait(),
+        "import Generated"));
+    require(genRow.at("workspace_path") == "Generated/render.txt", "directory=Generated lands in Generated/");
+    require(genRow.at("timeline_id") == "tl-1", "import persists timelineId");
+    require(genRow.at("sketch_document_id") == "sk-1", "import persists sketchDocumentId");
+    require(readFile(f.folder() / "Generated" / "render.txt") == "gen-bytes", "Generated file written");
+
+    const Json rootStaged = okValue(
+        client->call("assets.stage", {{"projectId", project}, {"name", "readme.txt"}, {"contentType", "text/plain"}, {"directory", ""}}).wait(),
+        "stage root").result;
+    writeFile(rootStaged.at("path").get<std::string>(), "root-bytes");
+    const Json rootRow = payloadOf(okValue(client->call("assets.import", {{"handle", rootStaged.at("handle")}}).wait(), "import root"));
+    require(rootRow.at("workspace_path") == "readme.txt", "directory='' lands in project root");
+    require(readFile(f.folder() / "readme.txt") == "root-bytes", "root file written");
+
+    fs::create_directories(f.folder() / "NestedProj" / ".nodetool");
+    refused(client->call("assets.stage", {{"projectId", project}, {"name", "x.txt"}, {"contentType", "text/plain"}, {"directory", "../outside"}}).wait(),
+            Errc::Invalid, "outside", "escape directory refused");
+    refused(client->call("assets.stage", {{"projectId", project}, {"name", "x.txt"}, {"contentType", "text/plain"}, {"directory", ".nodetool"}}).wait(),
+            Errc::Invalid, ".nodetool", ".nodetool directory refused");
+    refused(client->call("assets.stage", {{"projectId", project}, {"name", "x.txt"}, {"contentType", "text/plain"}, {"directory", "NestedProj/Sub"}}).wait(),
+            Errc::Invalid, "another project", "nested project directory refused");
+
+    // 2. Unicode NFC normalization in fileStem: NFD and NFC names produce NFC stems and collide cleanly.
+    const Json nfdStaged = okValue(
+        client->call("assets.stage", {{"projectId", project}, {"name", "Cafe\xCC\x81.txt"}, {"contentType", "text/plain"}}).wait(),
+        "stage NFD").result;
+    writeFile(nfdStaged.at("path").get<std::string>(), "nfd-1");
+    const Json nfdRow = payloadOf(okValue(client->call("assets.import", {{"handle", nfdStaged.at("handle")}}).wait(), "import NFD"));
+    require(nfdRow.at("workspace_path") == "Imported/Caf\xC3\xA9.txt",
+            "NFD filename normalized to NFC: " + nfdRow.at("workspace_path").dump());
+
+    const Json nfcStaged = okValue(
+        client->call("assets.stage", {{"projectId", project}, {"name", "Caf\xC3\xA9.txt"}, {"contentType", "text/plain"}}).wait(),
+        "stage NFC collision").result;
+    writeFile(nfcStaged.at("path").get<std::string>(), "nfc-2");
+    const Json nfcRow = payloadOf(okValue(client->call("assets.import", {{"handle", nfcStaged.at("handle")}}).wait(), "import NFC collision"));
+    require(nfcRow.at("workspace_path") == "Imported/Caf\xC3\xA9-2.txt",
+            "NFC collides with prior NFD stem: " + nfcRow.at("workspace_path").dump());
+
+    // 3. Exact-path staging and upsert (updates existing row, cleans stale thumb, FS-14 rollback on DB failure).
+    const Json exact1 = okValue(
+        client->call("assets.stage", {{"projectId", project}, {"name", "Exact.txt"}, {"contentType", "text/plain"}, {"path", "Custom/exact.txt"}}).wait(),
+        "stage exact 1").result;
+    writeFile(exact1.at("path").get<std::string>(), "exact-v1");
+    const Json exactRow1 = payloadOf(okValue(
+        client->call("assets.import", {{"handle", exact1.at("handle")}, {"timelineId", "tl-exact"}}).wait(),
+        "import exact 1"));
+    const std::string exactId = exactRow1.at("id").get<std::string>();
+    require(exactRow1.at("workspace_path") == "Custom/exact.txt", "exact path honored");
+    require(readFile(f.folder() / "Custom" / "exact.txt") == "exact-v1", "exact v1 bytes");
+
+    const fs::path exactThumb = f.dir / "assets" / "1" / (exactId + "_thumb.jpg");
+    fs::create_directories(exactThumb.parent_path());
+    writeFile(exactThumb, "stale-thumb");
+
+    const Json exact2 = okValue(
+        client->call("assets.stage", {{"projectId", project}, {"name", "Exact v2.txt"}, {"contentType", "text/plain"}, {"path", "Custom/exact.txt"}}).wait(),
+        "stage exact 2").result;
+    writeFile(exact2.at("path").get<std::string>(), "exact-v2-updated");
+    const Json exactRow2 = payloadOf(okValue(client->call("assets.import", {{"handle", exact2.at("handle")}}).wait(), "import exact upsert"));
+    require(exactRow2.at("id") == exactId, "exact-path upsert keeps existing row id");
+    require(exactRow2.at("timeline_id") == "tl-exact", "exact-path upsert preserves omitted provenance");
+    require(readFile(f.folder() / "Custom" / "exact.txt") == "exact-v2-updated", "exact v2 bytes replaced");
+    require(!fs::exists(exactThumb), "exact-path upsert unlinks stale derived thumbnail");
+    require(sqlText(f.database, "SELECT count(*) FROM nodetool_assets WHERE project_id = '" + project + "' AND workspace_path = 'Custom/exact.txt'") == "1",
+            "no duplicate row on exact-path upsert");
+
+    // FS-14 rollback on exact-path upsert DB failure.
+    sql(f.database, "CREATE TRIGGER test_exact_fail BEFORE UPDATE ON nodetool_assets BEGIN SELECT RAISE(ABORT, 'exact-boom'); END");
+    const Json exactFailStage = okValue(
+        client->call("assets.stage", {{"projectId", project}, {"name", "Exact v3.txt"}, {"contentType", "text/plain"}, {"path", "Custom/exact.txt"}}).wait(),
+        "stage exact fail").result;
+    writeFile(exactFailStage.at("path").get<std::string>(), "exact-v3-broken");
+    const auto exactFailRes = client->call("assets.import", {{"handle", exactFailStage.at("handle")}}).wait();
+    require(!exactFailRes && exactFailRes.error().code == Errc::Internal, "exact-path DB failure returns Internal");
+    require(readFile(f.folder() / "Custom" / "exact.txt") == "exact-v2-updated", "exact-path upsert restored previous bytes on DB failure");
+    sql(f.database, "DROP TRIGGER test_exact_fail");
+
+    // 4. Caller-supplied stable assetId and replay without staging file.
+    refused(client->call("assets.stage", {{"projectId", project}, {"name", "bad.txt"}, {"contentType", "text/plain"}, {"assetId", "not-32-hex"}}).wait(),
+            Errc::Invalid, "32-character", "invalid assetId refused");
+    const std::string stableId = hex32();
+    const Json stableStage = okValue(
+        client->call("assets.stage", {{"projectId", project}, {"name", "stable.txt"}, {"contentType", "text/plain"}, {"assetId", stableId}}).wait(),
+        "stage stableId").result;
+    require(stableStage.at("handle") == stableId && stableStage.at("assetId") == stableId, "stage uses caller assetId");
+    require(!stableStage.contains("replayed"), "first stage has no replayed flag");
+    writeFile(stableStage.at("path").get<std::string>(), "stable-bytes");
+    const auto firstStableImport = okValue(client->call("assets.import", {{"handle", stableId}}).wait(), "import stableId");
+    require(firstStableImport.result.at("replayed") == false, "first import not replayed");
+    require(payloadOf(firstStableImport).at("id") == stableId, "imported row has caller assetId");
+
+    const Json replayStage = okValue(
+        client->call("assets.stage", {{"projectId", project}, {"name", "stable.txt"}, {"contentType", "text/plain"}, {"assetId", stableId}}).wait(),
+        "replay stage stableId").result;
+    require(replayStage.at("handle") == stableId && replayStage.at("assetId") == stableId &&
+            replayStage.at("path") == "" && replayStage.at("replayed") == true,
+            "second stage with existing assetId returns replayed with empty path");
+    require(stagingEmpty(f), "replayed stage wrote no staging file");
+    const auto replayImport = okValue(client->call("assets.import", {{"handle", stableId}}).wait(), "replay import stableId");
+    require(replayImport.result.at("replayed") == true && payloadOf(replayImport).at("id") == stableId,
+            "import after replayed stage returns existing row with replayed: true");
+
+    close(client);
+    finish(f);
+}
+
+void unifiedReplaceBytes() {
+    const Fixture f = makeFixture("gaps-unified-replace");
+    const std::string project = f.users.at("1").at("projectId");
+    auto client = connect(f.database);
+
+    // 1. Extension change (image/png -> image/jpeg) claims new file, unlinks old file + derived files.
+    const Json s1 = okValue(
+        client->call("assets.stage", {{"projectId", project}, {"name", "Hero.png"}, {"contentType", "image/png"}, {"directory", "Generated"}}).wait(),
+        "stage png").result;
+    writeFile(s1.at("path").get<std::string>(), "png-bytes");
+    const Json r1 = payloadOf(okValue(client->call("assets.import", {{"handle", s1.at("handle")}}).wait(), "import png"));
+    const std::string assetId = r1.at("id").get<std::string>();
+    require(r1.at("workspace_path") == "Generated/Hero.png", "initial png path");
+
+    const fs::path userAssetsDir = f.dir / "assets" / "1";
+    fs::create_directories(userAssetsDir);
+    const fs::path thumb = userAssetsDir / (assetId + "_thumb.jpg");
+    const fs::path proxyMp4 = userAssetsDir / (assetId + "_proxy.mp4");
+    const fs::path proxyWebm = userAssetsDir / (assetId + "_proxy.webm");
+    const fs::path proxyJson = userAssetsDir / (assetId + "_proxy.json");
+    for (const auto& p : {thumb, proxyMp4, proxyWebm, proxyJson}) writeFile(p, "stale-derived");
+
+    const Json s2 = okValue(
+        client->call("assets.stage", {{"name", "Hero.jpg"}, {"contentType", "image/jpeg"}, {"replaceAssetId", assetId}}).wait(),
+        "stage jpg replace").result;
+    writeFile(s2.at("path").get<std::string>(), "jpeg-bytes-v2");
+    const Json r2 = payloadOf(okValue(
+        client->call("assets.replaceBytes", {{"id", assetId}, {"handle", s2.at("handle")}, {"contentType", "image/jpeg"}}).wait(),
+        "replaceBytes extension change"));
+    require(r2.at("content_type") == "image/jpeg", "content_type updated to image/jpeg");
+    require(r2.at("workspace_path") == "Generated/Hero.jpg", "workspace_path moved to same dir with .jpg");
+    require(readFile(f.folder() / "Generated" / "Hero.jpg") == "jpeg-bytes-v2", "new .jpg file written");
+    require(!fs::exists(f.folder() / "Generated" / "Hero.png"), "old .png file unlinked after commit");
+    for (const auto& p : {thumb, proxyMp4, proxyWebm, proxyJson}) {
+        require(!fs::exists(p), "stale derived file removed on replaceBytes: " + p.string());
+    }
+
+    // 2. Nested foreign project folder redirect to Imported/ without touching foreign file.
+    fs::create_directories(f.folder() / "ChildProj" / ".nodetool");
+    writeFile(f.folder() / "ChildProj" / "shot.png", "foreign-original");
+    const std::string foreignAssetId = hex32();
+    sql(f.database,
+        "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, workspace_path, size, favorite, created_at, updated_at) "
+        "VALUES ('" + foreignAssetId + "', '1', '" + project + "', '1', 'Shot.png', 'image/png', 'ChildProj/shot.png', 16, 0, "
+        "'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')");
+    const Json s3 = okValue(
+        client->call("assets.stage", {{"name", "Shot.png"}, {"contentType", "image/png"}, {"replaceAssetId", foreignAssetId}}).wait(),
+        "stage foreign replace").result;
+    writeFile(s3.at("path").get<std::string>(), "owned-replacement");
+    const Json r3 = payloadOf(okValue(
+        client->call("assets.replaceBytes", {{"id", foreignAssetId}, {"handle", s3.at("handle")}}).wait(),
+        "replaceBytes nested foreign"));
+    require(r3.at("workspace_path") == "Imported/Shot.png", "nested foreign path redirected to Imported/");
+    require(readFile(f.folder() / "Imported" / "Shot.png") == "owned-replacement", "new file in Imported/");
+    require(readFile(f.folder() / "ChildProj" / "shot.png") == "foreign-original", "foreign project file untouched");
+
+    // 3. Crash recovery for extension-change replaceBytes (CPP-11):
+    //    - Committed move with exact user/project/updated_at finishes unlinking oldTarget.
+    //    - Uncommitted move unlinks new target while preserving old file.
+    //    - Unrelated metadata update (row still points at oldTarget with newer updated_at) NEVER deletes oldTarget.
+    const std::string committedUpdatedAt = r2.at("updated_at").get<std::string>();
+    close(client);
+    stopDaemon(f.database);
+    const fs::path stagingDir = f.folder() / ".nodetool" / "staging";
+    fs::create_directories(stagingDir);
+    writeFile(f.folder() / "Generated" / "Hero-orphan.png", "old-png-bytes");
+    const std::string hCommitted = hex32();
+    writeFile(stagingDir / (hCommitted + ".json"),
+              Json{{"handle", hCommitted},
+                   {"userId", "1"},
+                   {"projectId", project},
+                   {"assetId", assetId},
+                   {"target", "Generated/Hero.jpg"},
+                   {"oldTarget", "Generated/Hero-orphan.png"},
+                   {"oldSha256", wire::sha256Hex("old-png-bytes")},
+                   {"state", "replaced"},
+                   {"existedBefore", false},
+                   {"nextUpdatedAt", committedUpdatedAt},
+                   {"newSha256", wire::sha256Hex("jpeg-bytes-v2")}}.dump());
+    writeFile(f.folder() / "Generated" / "Hero-uncommitted.webp", "uncommitted-webp");
+    const std::string hUncommitted = hex32();
+    writeFile(stagingDir / (hUncommitted + ".json"),
+              Json{{"handle", hUncommitted},
+                   {"userId", "1"},
+                   {"projectId", project},
+                   {"assetId", assetId},
+                   {"target", "Generated/Hero-uncommitted.webp"},
+                   {"oldTarget", "Generated/Hero.jpg"},
+                   {"state", "replaced"},
+                   {"existedBefore", false},
+                   {"nextUpdatedAt", "2099-01-01T00:00:00.000Z"},
+                   {"newSha256", wire::sha256Hex("uncommitted-webp")}}.dump());
+    // CPP-11: journal claiming an earlier nextUpdatedAt whose target does NOT match current workspace_path
+    // (simulating an unrelated metadata update bumping updated_at after a crash before publish).
+    const std::string hUnrelatedBump = hex32();
+    writeFile(stagingDir / (hUnrelatedBump + ".json"),
+              Json{{"handle", hUnrelatedBump},
+                   {"userId", "1"},
+                   {"projectId", project},
+                   {"assetId", assetId},
+                   {"target", "Generated/NeverPublished.webp"},
+                   {"oldTarget", "Generated/Hero.jpg"},
+                   {"oldSha256", wire::sha256Hex("jpeg-bytes-v2")},
+                   {"state", "replacing"},
+                   {"existedBefore", false},
+                   {"nextUpdatedAt", "2000-01-01T00:00:00.000Z"}}.dump());
+    {
+        auto store = okValue(server::GapStore::open({f.database, "test-replace-move-rec"}), "GapStore::open recovery");
+        store.reset();
+    }
+    require(!fs::exists(f.folder() / "Generated" / "Hero-orphan.png"), "committed move recovery unlinked orphan oldTarget");
+    require(!fs::exists(f.folder() / "Generated" / "Hero-uncommitted.webp"), "uncommitted move recovery removed new target");
+    require(readFile(f.folder() / "Generated" / "Hero.jpg") == "jpeg-bytes-v2",
+            "CPP-11: committed file preserved despite unrelated metadata-bump journal");
+    require(stagingEmpty(f), "staging cleaned after recovery");
+    finish(f);
+}
+
+void unifiedUpdateMetadataAndRelink() {
+    const Fixture f = makeFixture("gaps-unified-update-relink");
+    const std::string project = f.users.at("1").at("projectId");
+    auto client = connect(f.database);
+
+    // 1. Project-file asset: timelineId, sketchDocumentId, same-ext contentType, diff-ext refusal, tags without expectedMetadata, size ignored.
+    const Json s1 = okValue(
+        client->call("assets.stage", {{"projectId", project}, {"name", "song.mp3"}, {"contentType", "audio/mp3"}}).wait(),
+        "stage mp3").result;
+    writeFile(s1.at("path").get<std::string>(), "mp3-bytes");
+    const Json importedRow = payloadOf(okValue(
+        client->call("assets.import", {{"handle", s1.at("handle")}, {"metadata", {{"custom", 42}}}}).wait(),
+        "import mp3"));
+    const std::string id = importedRow.at("id").get<std::string>();
+
+    const Json updated1 = payloadOf(okValue(
+        client->call("assets.updateMetadata",
+                     {{"id", id},
+                      {"timelineId", "tl-9"},
+                      {"sketchDocumentId", "sk-9"},
+                      {"contentType", "audio/mpeg"},
+                      {"size", 999999},
+                      {"tags", {"  Hero ", "hero", "", "Sci-Fi"}}})
+            .wait(),
+        "updateMetadata new fields"));
+    require(updated1.at("timeline_id") == "tl-9", "timelineId updated");
+    require(updated1.at("sketch_document_id") == "sk-9", "sketchDocumentId updated");
+    require(updated1.at("content_type") == "audio/mpeg", "same-extension contentType allowed");
+    require(updated1.at("size") == 9, "size ignored on project-file asset");
+    require(updated1.at("metadata").at("custom") == 42, "tags update preserves existing metadata keys");
+    require(updated1.at("metadata").at("tags") == Json::array({"hero", "sci-fi"}), "tags normalized without requiring expectedMetadata");
+
+    // Clear timelineId & sketchDocumentId to null; refuse extension change without bytes.
+    const Json cleared = payloadOf(okValue(
+        client->call("assets.updateMetadata", {{"id", id}, {"timelineId", nullptr}, {"sketchDocumentId", nullptr}}).wait(),
+        "clear timelineId/sketchDocumentId"));
+    require(cleared.at("timeline_id").is_null() && cleared.at("sketch_document_id").is_null(), "timelineId/sketchDocumentId cleared to null");
+    refused(client->call("assets.updateMetadata", {{"id", id}, {"contentType", "audio/wav"}}).wait(),
+            Errc::Invalid, "re-uploading", "extension change without bytes refused");
+    // Raw metadata replacement still requires expectedMetadata.
+    refused(client->call("assets.updateMetadata", {{"id", id}, {"metadata", {{"a", 1}}}}).wait(),
+            Errc::Invalid, "expectedMetadata", "raw metadata still requires expectedMetadata");
+
+    // 2. Non-file, non-external metadata-only row honors `size` (int and null).
+    const std::string pendingId = hex32();
+    sql(f.database,
+        "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, size, favorite, created_at, updated_at) "
+        "VALUES ('" + pendingId + "', '1', '" + project + "', '1', 'pending.bin', 'application/octet-stream', NULL, 0, "
+        "'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')");
+    const Json sized = payloadOf(okValue(
+        client->call("assets.updateMetadata", {{"id", pendingId}, {"size", 12345}}).wait(),
+        "set size on non-file row"));
+    require(sized.at("size") == 12345, "size honored on non-file non-external row");
+    const Json unsized = payloadOf(okValue(
+        client->call("assets.updateMetadata", {{"id", pendingId}, {"size", nullptr}}).wait(),
+        "clear size on non-file row"));
+    require(unsized.at("size").is_null(), "size cleared to null");
+
+    // 3. assets.relinkExternal optional duration (number + null) on project-file and external assets.
+    const fs::path extDir = f.work / "relink-ext";
+    fs::create_directories(extDir);
+    const fs::path extAudio1 = extDir / "take1.mp3";
+    const fs::path extAudio2 = extDir / "take2.mp3";
+    writeFile(extAudio1, "audio-v1");
+    writeFile(extAudio2, "audio-v2-longer");
+
+    const Json relinkProj = payloadOf(okValue(
+        client->call("assets.relinkExternal", {{"id", id}, {"path", extAudio1.string()}, {"duration", 14.5}}).wait(),
+        "relink project asset with duration"));
+    require(relinkProj.at("duration") == 14.5, "relinkExternal persists duration on project asset");
+    const Json relinkProjNull = payloadOf(okValue(
+        client->call("assets.relinkExternal", {{"id", id}, {"path", extAudio2.string()}, {"duration", nullptr}}).wait(),
+        "relink project asset clear duration"));
+    require(relinkProjNull.at("duration").is_null(), "relinkExternal clears duration with null");
+    refused(client->call("assets.relinkExternal", {{"id", id}, {"path", extAudio1.string()}, {"duration", -1.0}}).wait(),
+            Errc::Invalid, "duration", "negative duration refused");
+
+    const Json extCreated = payloadOf(okValue(
+        client->call("assets.createExternal", {{"path", extAudio1.string()}, {"projectId", project}, {"duration", 3.25}}).wait(),
+        "createExternal for relink"));
+    const std::string extId = extCreated.at("id").get<std::string>();
+    const Json relinkExt = payloadOf(okValue(
+        client->call("assets.relinkExternal", {{"id", extId}, {"path", extAudio2.string()}, {"duration", 27.75}}).wait(),
+        "relink external asset with duration"));
+    require(relinkExt.at("duration") == 27.75, "relinkExternal persists duration on external asset");
+
+    close(client);
+    finish(f);
+}
+
+void unifiedExternalLocalPathCollect() {
+    const Fixture f = makeFixture("gaps-unified-external-collect");
+    const std::string project = f.users.at("1").at("projectId");
+    auto client = connect(f.database);
+    Watch watch;
+    watch.attach(*client, "asset", "");
+
+    const fs::path extDir = f.work / "linked-media";
+    fs::create_directories(extDir);
+    const fs::path fileA = extDir / "clipA.mp4";
+    const fs::path fileB = extDir / "clipB.mp4";
+    const fs::path fileC = extDir / "clipC.mp4";
+    writeFile(fileA, "video-bytes-A-123456");
+    writeFile(fileB, "video-bytes-B-abcdef");
+    writeFile(fileC, "video-bytes-C-offline");
+
+    // 1. assets.createExternal creates row, emits created event, deduplicates unchanged file.
+    const auto c1 = okValue(
+        client->call("assets.createExternal",
+                     {{"path", fileA.string()}, {"projectId", project}, {"duration", 9.5}, {"workflowId", "wf-1"}})
+            .wait(),
+        "createExternal A");
+    require(c1.result.at("reused") == false, "first createExternal not reused");
+    const Json rowA = payloadOf(c1);
+    const std::string idA = rowA.at("id").get<std::string>();
+    require(rowA.at("external_path") == fs::canonical(fileA).string(), "external_path canonical");
+    require(rowA.at("duration") == 9.5 && rowA.at("workflow_id") == "wf-1", "duration & workflow_id stored");
+    require(waitChange(watch, wire::Change::Created, 1), "createExternal emitted created event");
+
+    const auto c1Dup = okValue(
+        client->call("assets.createExternal", {{"path", fileA.string()}, {"projectId", project}}).wait(),
+        "createExternal A dedup");
+    require(c1Dup.result.at("reused") == true && payloadOf(c1Dup).at("id") == idA, "unchanged file deduplicated");
+
+    // 2. assets.localPath with includeExternal: true vs default false vs modified file.
+    refused(client->call("assets.localPath", {{"id", idA}}).wait(), Errc::NotFound, "cannot be reached",
+            "localPath refuses external without includeExternal");
+    const Json lpOk = okValue(client->call("assets.localPath", {{"id", idA}, {"includeExternal", true}}).wait(),
+                              "localPath includeExternal").result;
+    require(lpOk.at("path") == fs::canonical(fileA).string(), "localPath includeExternal returns verified path");
+
+    // Link B and C too.
+    const std::string idB = payloadOf(okValue(
+        client->call("assets.createExternal", {{"path", fileB.string()}, {"projectId", project}}).wait(),
+        "createExternal B")).at("id").get<std::string>();
+    const std::string idC = payloadOf(okValue(
+        client->call("assets.createExternal", {{"path", fileC.string()}, {"projectId", project}}).wait(),
+        "createExternal C")).at("id").get<std::string>();
+
+    // Modify C after linking -> offline -> localPath refuses, createExternal makes new row, collectLinked skips.
+    writeFile(fileC, "video-bytes-C-CHANGED-LONGER");
+    refused(client->call("assets.localPath", {{"id", idC}, {"includeExternal", true}}).wait(), Errc::NotFound, "cannot be reached",
+            "localPath includeExternal refuses modified external file");
+
+    // Pre-populate a valid collect_path reservation for A to verify crash-reservation reuse.
+    fs::create_directories(f.folder() / "Imported");
+    writeFile(f.folder() / "Imported" / "pre-reserved-A.mp4", "video-bytes-A-123456");
+    sql(f.database,
+        "UPDATE nodetool_assets SET metadata = json_set(metadata, '$.collect_path', 'Imported/pre-reserved-A.mp4') WHERE id = '" + idA + "'");
+
+    // 3. Collect single asset (A) reusing collect_path reservation (CPP-25: counts in result, arrays in payload).
+    const Reply singleCollectReply = okValue(
+        client->call("assets.collectLinked", {{"projectId", project}, {"assetId", idA}}).wait(),
+        "collectLinked single A");
+    require(singleCollectReply.result.at("copiedCount").get<int>() == 1 &&
+            singleCollectReply.result.at("skippedCount").get<int>() == 0 &&
+            singleCollectReply.result.at("failedCount").get<int>() == 0 &&
+            singleCollectReply.result.at("interrupted") == false,
+            "single collectLinked scalar header counts: " + singleCollectReply.result.dump());
+    const Json singleCollect = payloadOf(singleCollectReply);
+    require(singleCollect.at("copied").size() == 1 &&
+            singleCollect.at("copied")[0].at("id") == idA &&
+            singleCollect.at("copied")[0].at("workspace_path") == "Imported/pre-reserved-A.mp4",
+            "single collectLinked reused matching collect_path reservation: " + singleCollect.dump());
+    const Json afterA = assetRow(*client, idA);
+    require(afterA.at("workspace_path") == "Imported/pre-reserved-A.mp4" && afterA.at("external_path").is_null(),
+            "collected asset switched to workspace_path and cleared external_path");
+    require(!afterA.at("metadata").contains("external_size") && !afterA.at("metadata").contains("external_mtime") &&
+            !afterA.at("metadata").contains("collect_path") && afterA.at("metadata").contains("workspace_hash"),
+            "collected asset cleared link keys and wrote workspace fingerprint");
+
+    // 4. Collect all remaining linked assets in project: B copied into Imported/, C skipped as offline.
+    const Reply allCollectReply = okValue(
+        client->call("assets.collectLinked", {{"projectId", project}}).wait(),
+        "collectLinked all");
+    require(allCollectReply.result.at("copiedCount").get<int>() == 1 &&
+            allCollectReply.result.at("skippedCount").get<int>() == 1 &&
+            allCollectReply.result.at("failedCount").get<int>() == 0 &&
+            allCollectReply.result.at("interrupted") == false,
+            "collectLinked scalar header counts: " + allCollectReply.result.dump());
+    const Json allCollect = payloadOf(allCollectReply);
+    require(allCollect.at("copied").size() == 1 && allCollect.at("copied")[0].at("id") == idB,
+            "collectLinked copied B: " + allCollect.dump());
+    require(allCollect.at("skipped").size() == 1 && allCollect.at("skipped")[0].at("id") == idC,
+            "collectLinked skipped offline C: " + allCollect.dump());
+    require(allCollect.at("failed").empty(), "no failures");
+    require(readFile(f.folder() / wire::pathFromUtf8(allCollect.at("copied")[0].at("workspace_path").get<std::string>())) ==
+            "video-bytes-B-abcdef", "collected B bytes match source");
+    require(waitChange(watch, wire::Change::Updated, 2), "collectLinked emitted updated events for A and B");
+
+    close(client);
+    finish(f);
+}
+
+void unifiedCopyAndMoveProjects() {
+    const Fixture f = makeFixture("gaps-unified-copy-move");
+    const std::string projA = f.users.at("1").at("projectId");
+    auto client = connect(f.database);
+
+    // Create destination project B with its own folder.
+    const fs::path locB = f.work / "proj-b-root";
+    fs::create_directories(locB);
+    const Json projBRow = payloadOf(okValue(
+        client->call("projects.create", {{"name", "Project B"}, {"location", locB.string()}}).wait(),
+        "projects.create B"));
+    const std::string projB = projBRow.at("id").get<std::string>();
+    const fs::path folderB = wire::pathFromUtf8(sqlText(f.database,
+        "SELECT w.path FROM projects p JOIN nodetool_workspaces w ON w.id = p.workspace_id WHERE p.id = '" + projB + "'"));
+    Watch watchB;
+    watchB.attach(*client, "asset", "");
+
+    // 1. Copy entity asset with recursive reference_asset_id and lora.asset_id from A -> B.
+    const Json refStaged = stage(*client, f, "ref.png", "ref-image-bytes");
+    const std::string refId = payloadOf(okValue(client->call("assets.import", {{"handle", refStaged.at("handle")}}).wait(), "import ref")).at("id");
+    const Json loraStaged = stage(*client, f, "style.bin", "lora-weight-bytes");
+    const std::string loraId = payloadOf(okValue(client->call("assets.import", {{"handle", loraStaged.at("handle")}}).wait(), "import lora")).at("id");
+    const Json entStaged = stage(*client, f, "hero.png", "hero-avatar-bytes");
+    const Json entMeta = {{"nodetool_entity",
+                           {{"kind", "character"},
+                            {"name", "Hero"},
+                            {"reference_asset_id", " " + refId + " "},
+                            {"lora", {{"asset_id", loraId}, {"scale", 0.8}}}}}};
+    const std::string entId = payloadOf(okValue(
+        client->call("assets.import", {{"handle", entStaged.at("handle")}, {"metadata", entMeta}}).wait(),
+        "import entity")).at("id");
+
+    const auto copy1 = okValue(
+        client->call("assets.copyToProject", {{"assetId", entId}, {"projectId", projB}}).wait(),
+        "copyToProject entity A -> B");
+    require(copy1.result.at("copied") == true, "first copy reports copied=true");
+    const Json copiedEnt = payloadOf(copy1);
+    const std::string copiedEntId = copiedEnt.at("id").get<std::string>();
+    require(copiedEntId != entId && copiedEnt.at("project_id") == projB, "copied entity lives in project B");
+    require(copiedEnt.at("metadata").at("copied_from_asset_id") == entId, "copied_from_asset_id set");
+    const std::string copiedRefId = copiedEnt.at("metadata").at("nodetool_entity").at("reference_asset_id").get<std::string>();
+    const std::string copiedLoraId = copiedEnt.at("metadata").at("nodetool_entity").at("lora").at("asset_id").get<std::string>();
+    require(copiedRefId != refId && copiedLoraId != loraId, "recursive entity references remapped to project B copies");
+    require(assetRow(*client, copiedRefId).at("project_id") == projB, "copied ref lives in project B");
+    require(assetRow(*client, copiedLoraId).at("project_id") == projB, "copied lora lives in project B");
+    // Note: watchB was attached before staging ref/lora/entity in A, so count Created events specifically for project B!
+    require(waitFor([&] {
+                watchB.receiver->drain();
+                std::size_t inB = 0;
+                for (const auto& e : *watchB.events) {
+                    if (e.change == wire::Change::Created && e.projectId == projB) ++inB;
+                }
+                return inB >= 3;
+            }, milliseconds(15000)),
+            "created events emitted for entity + ref + lora in project B: " + watchB.dump());
+
+    // Second copy of unchanged entity deduplicates.
+    const auto copy2 = okValue(
+        client->call("assets.copyToProject", {{"assetId", entId}, {"projectId", projB}}).wait(),
+        "copyToProject dedup");
+    require(copy2.result.at("copied") == false && payloadOf(copy2).at("id") == copiedEntId, "unchanged source deduplicates");
+
+    // Copy into same project is a no-op returning original.
+    const auto copySame = okValue(
+        client->call("assets.copyToProject", {{"assetId", copiedEntId}, {"projectId", projB}}).wait(),
+        "copyToProject same project");
+    require(copySame.result.at("copied") == false && payloadOf(copySame).at("id") == copiedEntId, "same-project copy returns original");
+
+    // 2. moveToProject preserves subdirectory, handles collision suffix, unlinks source after commit, rolls back on DB failure.
+    const Json mvStaged = okValue(
+        client->call("assets.stage", {{"projectId", projA}, {"name", "take.txt"}, {"contentType", "text/plain"}, {"directory", "Shots"}}).wait(),
+        "stage move asset").result;
+    writeFile(mvStaged.at("path").get<std::string>(), "shot-take-1");
+    const std::string mvId = payloadOf(okValue(client->call("assets.import", {{"handle", mvStaged.at("handle")}}).wait(), "import move")).at("id");
+
+    // Pre-occupy Shots/take.txt in project B so moveToProject claims Shots/take-2.txt without overwriting.
+    fs::create_directories(folderB / "Shots");
+    writeFile(folderB / "Shots" / "take.txt", "already-here");
+
+    // Inject DB failure to verify rollback removes destination copy and preserves source.
+    sql(f.database, "CREATE TRIGGER test_move_fail BEFORE UPDATE ON nodetool_assets BEGIN SELECT RAISE(ABORT, 'move-boom'); END");
+    const auto failedMove = client->call("assets.moveToProject", {{"assetId", mvId}, {"projectId", projB}}).wait();
+    require(!failedMove && failedMove.error().code == Errc::Internal, "moveToProject DB failure returns Internal");
+    require(fs::exists(f.folder() / "Shots" / "take.txt"), "failed move preserved source file");
+    require(!fs::exists(folderB / "Shots" / "take-2.txt"), "failed move cleaned destination copy");
+    sql(f.database, "DROP TRIGGER test_move_fail");
+
+    const Json moved = payloadOf(okValue(
+        client->call("assets.moveToProject", {{"assetId", mvId}, {"projectId", projB}}).wait(),
+        "moveToProject A -> B"));
+    require(moved.at("project_id") == projB && moved.at("workspace_path") == "Shots/take-2.txt",
+            "moved asset preserved dir and suffixed collision: " + moved.dump());
+    require(readFile(folderB / "Shots" / "take-2.txt") == "shot-take-1", "moved bytes in project B");
+    require(readFile(folderB / "Shots" / "take.txt") == "already-here", "existing file in project B untouched");
+    require(!fs::exists(f.folder() / "Shots" / "take.txt"), "source file unlinked after commit");
+    require(waitChange(watchB, wire::Change::Updated, 1), "moveToProject emitted updated event");
+
+    close(client);
+    finish(f);
+}
+
+void unifiedDirectoryPaginationAndFolderLock() {
+    const Fixture f = makeFixture("gaps-unified-dirs-lock");
+    const std::string project = f.users.at("1").at("projectId");
+    // Start with a clean asset set in this project so exact page counts are deterministic.
+    sql(f.database, "DELETE FROM nodetool_assets WHERE user_id = '1' AND project_id = '" + project + "'");
+    auto client = connect(f.database);
+
+    // 1. Insert system entities (both top-level and nodetool_entity.system) and verify they are filtered from directory listing.
+    const std::string sysTop = hex32();
+    const std::string sysMarker = hex32();
+    sql(f.database,
+        "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, metadata, favorite, created_at, updated_at) "
+        "VALUES ('" + sysTop + "', '1', '" + project + "', '1', 'SysTop.png', 'image/png', '{\"system\":true}', 0, "
+        "'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')");
+    sql(f.database,
+        "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, metadata, favorite, created_at, updated_at) "
+        "VALUES ('" + sysMarker + "', '1', '" + project + "', '1', 'SysNoir.png', 'image/png', "
+        "'{\"nodetool_entity\":{\"kind\":\"style\",\"system\":true}}', 0, '2026-01-01T00:00:01.000Z', '2026-01-01T00:00:01.000Z')");
+
+    // Create 3 root files, plus nested Alpha/a.txt and Alpha/Beta/b.txt with distinct timestamps.
+    const auto insertTimedFile = [&](const std::string& name, const std::string& wsPath, const std::string& createdAt) {
+        const std::string id = hex32();
+        const fs::path full = f.folder() / wire::pathFromUtf8(wsPath);
+        fs::create_directories(full.parent_path());
+        writeFile(full, name);
+        sql(f.database,
+            "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, workspace_path, size, favorite, created_at, updated_at) "
+            "VALUES ('" + id + "', '1', '" + project + "', '1', '" + name + "', 'text/plain', '" + wsPath + "', " +
+            std::to_string(name.size()) + ", 0, '" + createdAt + "', '" + createdAt + "')");
+        return id;
+    };
+    const std::string r1 = insertTimedFile("r1.txt", "r1.txt", "2026-01-02T00:00:01.000Z");
+    const std::string r2 = insertTimedFile("r2.txt", "r2.txt", "2026-01-02T00:00:02.000Z");
+    const std::string r3 = insertTimedFile("r3.txt", "r3.txt", "2026-01-02T00:00:03.000Z");
+    const std::string a1 = insertTimedFile("a1.txt", "Alpha/a1.txt", "2026-01-02T00:00:04.000Z");
+    const std::string b1 = insertTimedFile("b1.txt", "Alpha/Beta/b1.txt", "2026-01-02T00:00:05.000Z");
+
+    // 2. Non-recursive cursor pagination on project root (page_size=2).
+    const auto p1Reply = okValue(
+        client->call("rows.list", {{"kind", "asset"}, {"query", {{"project_id", project}, {"page_size", 2}}}}).wait(),
+        "dir list page 1");
+    const Json p1 = payloadOf(p1Reply);
+    require(p1.at("next").is_string() && !p1.at("next").get<std::string>().empty(), "page 1 returns non-null next cursor");
+    require(p1Reply.result.at("hasMore") == true && p1Reply.result.at("nextCursor") == p1.at("next"), "envelope cursor matches body next");
+    std::vector<std::string> p1Folders;
+    std::vector<std::string> p1Files;
+    for (const auto& item : p1.at("assets")) {
+        const std::string iid = item.at("id").get<std::string>();
+        require(iid != sysTop && iid != sysMarker, "system entity excluded from directory listing");
+        if (item.at("content_type") == "folder") p1Folders.push_back(item.at("name").get<std::string>());
+        else p1Files.push_back(iid);
+    }
+    require(std::find(p1Folders.begin(), p1Folders.end(), "Alpha") != p1Folders.end(), "page 1 includes Alpha folder");
+    require(p1Files == std::vector<std::string>({r3, r2}), "page 1 returns 2 newest root files");
+
+    const Json p2 = payloadOf(okValue(
+        client->call("rows.list", {{"kind", "asset"}, {"query", {{"project_id", project}, {"page_size", 2}, {"cursor", p1.at("next")}}}}).wait(),
+        "dir list page 2"));
+    require(p2.at("next").is_null(), "page 2 is last page (next=null)");
+    require(p2.at("assets").size() == 1 && p2.at("assets")[0].at("id") == r1, "page 2 omits folders and returns remaining root file");
+
+    // Invalid cursor refused.
+    refused(client->call("rows.list", {{"kind", "asset"}, {"query", {{"project_id", project}, {"cursor", "!!!bad!!!"}}}}).wait(),
+            Errc::Invalid, "Invalid cursor", "invalid directory cursor refused");
+
+    // 3. Recursive listing across all depths with cursor pagination.
+    const Json rec1 = payloadOf(okValue(
+        client->call("rows.list", {{"kind", "asset"}, {"query", {{"project_id", project}, {"recursive", true}, {"page_size", 2}}}}).wait(),
+        "recursive page 1"));
+    require(rec1.at("next").is_string(), "recursive page 1 has next cursor");
+    std::set<std::string> recDirs;
+    std::vector<std::string> recFiles;
+    for (const auto& item : rec1.at("assets")) {
+        if (item.at("content_type") == "folder") recDirs.insert(item.at("id").get<std::string>());
+        else recFiles.push_back(item.at("id").get<std::string>());
+    }
+    require(recDirs.contains("dir:" + project + ":Alpha") && recDirs.contains("dir:" + project + ":Alpha%2FBeta"),
+            "recursive page 1 returns nested subdirectories");
+    require(recFiles == std::vector<std::string>({b1, a1}), "recursive page 1 returns 2 newest descendant files");
+
+    const Json rec2 = payloadOf(okValue(
+        client->call("rows.list", {{"kind", "asset"}, {"query", {{"project_id", project}, {"recursive", true}, {"page_size", 2}, {"cursor", rec1.at("next")}}}}).wait(),
+        "recursive page 2"));
+    require(rec2.at("next").is_string(), "recursive page 2 has next cursor");
+    for (const auto& item : rec2.at("assets")) {
+        require(item.at("content_type") != "folder", "recursive page 2 omits folders");
+        recFiles.push_back(item.at("id").get<std::string>());
+    }
+    const Json rec3 = payloadOf(okValue(
+        client->call("rows.list", {{"kind", "asset"}, {"query", {{"project_id", project}, {"recursive", true}, {"page_size", 2}, {"cursor", rec2.at("next")}}}}).wait(),
+        "recursive page 3"));
+    require(rec3.at("next").is_null(), "recursive page 3 ends pagination");
+    for (const auto& item : rec3.at("assets")) recFiles.push_back(item.at("id").get<std::string>());
+    require(recFiles == std::vector<std::string>({b1, a1, r3, r2, r1}), "recursive pages cover all 5 files newest-first");
+
+    // 4. Deterministic real-contention FolderLock serialization in GapStore (Q5 / CPP-33).
+    const Json lockStaged = stage(*client, f, "locked-contention.txt", "serialized-bytes-2");
+    const std::string lockHandle = lockStaged.at("handle").get<std::string>();
+    {
+        auto observer = connect(f.database);
+        std::optional<Op<Reply>> inFlightImport;
+        {
+            server::savefiles::FolderLock externalHolder(
+                f.database, "1", project, std::chrono::steady_clock::now() + std::chrono::seconds(10));
+            require(externalHolder.held(), "CPP-33: external test FolderLock acquired");
+            inFlightImport.emplace(client->call("assets.import", {{"handle", lockHandle}}));
+            // Deterministically wait until the daemon has accepted AND started running the write job
+            // on the gap worker (so it is genuinely blocked inside FolderLock::acquire).
+            require(waitFor([&] {
+                        const auto st = observer->call("daemon.status").wait();
+                        return st.has_value() && st.value().result.value("writeRunning", false);
+                    }, milliseconds(5000)),
+                    "CPP-33: daemon entered active writeRunning state while FolderLock is held");
+            // While held, the import must NOT have published the file or committed the row.
+            require(!fs::exists(imported(f, "locked-contention.txt")),
+                    "CPP-33: destination file absent while external FolderLock is held");
+            require(rowCount(f, lockHandle) == "0",
+                    "CPP-33: asset row absent while external FolderLock is held");
+            // Keep externalHolder briefly after writeRunning is observed to confirm contention holds.
+            std::this_thread::sleep_for(milliseconds(100));
+            require(!fs::exists(imported(f, "locked-contention.txt")) && rowCount(f, lockHandle) == "0",
+                    "CPP-33: import remained blocked for full contention interval");
+        }
+        // External FolderLock released: import must now complete and commit cleanly.
+        const Json lockRow = payloadOf(okValue(std::move(*inFlightImport).wait(), "CPP-33: import after FolderLock release"));
+        require(lockRow.at("workspace_path") == "Imported/locked-contention.txt", "serialized import committed cleanly");
+        require(readFile(imported(f, "locked-contention.txt")) == "serialized-bytes-2", "serialized import bytes on disk");
+        close(observer);
+    }
+    close(client);
+    finish(f);
+}
+
+void unifiedRescanReconcile() {
+    const Fixture f = makeFixture("gaps-unified-rescan");
+    const std::string project = f.users.at("1").at("projectId");
+    // Start with an empty project folder & clean rows so reconcile counts are exact.
+    sql(f.database, "DELETE FROM nodetool_assets WHERE user_id = '1' AND project_id = '" + project + "'");
+    for (const auto& entry : fs::directory_iterator(f.folder())) {
+        if (entry.path().filename() == ".nodetool") continue;
+        fs::remove_all(entry.path());
+    }
+
+    auto client = connect(f.database);
+    const auto getRow = [&](const std::string& id) {
+        return payloadOf(okValue(client->call("rows.get", {{"kind", "asset"}, {"id", id}}).wait(), "rows.get " + id));
+    };
+
+    // 1. Validate reconcile parameter type.
+    refused(client->call("assets.rescan", {{"projectId", project}, {"reconcile", "yes"}}).wait(),
+            Errc::Invalid, "boolean", "non-boolean reconcile refused");
+
+    // 2. New-file discovery + hidden/ignored/nested-foreign/symlink/non-media exclusions.
+    fs::create_directories(f.folder() / "Media" / "Sub");
+    fs::create_directories(f.folder() / ".git");
+    fs::create_directories(f.folder() / "node_modules" / "pkg");
+    fs::create_directories(f.folder() / "ForeignMarker" / ".nodetool");
+    fs::create_directories(f.folder() / "ForeignDeclared");
+    writeFile(f.folder() / "Media" / "hero.png", "png-bytes-hero-001");
+    writeFile(f.folder() / "Media" / "Sub" / "clip.mp4", "mp4-bytes-clip-002");
+    writeFile(f.folder() / "notes.txt", "plain-text-not-auto-indexed");
+    writeFile(f.folder() / "flow.workflow.json", "{}");
+    writeFile(f.folder() / ".hidden.png", "hidden-file-ignored");
+    writeFile(f.folder() / ".git" / "inside-git.png", "git-ignored");
+    writeFile(f.folder() / "node_modules" / "pkg" / "logo.png", "node-modules-ignored");
+    writeFile(f.folder() / "ForeignMarker" / "nested-marker.png", "nested-marker-ignored");
+    writeFile(f.folder() / "ForeignDeclared" / "nested-declared.png", "nested-declared-ignored");
+
+    // Register ForeignDeclared in nodetool_workspaces as another project's folder.
+    const std::string foreignWsId = hex32();
+    const std::string foreignProjId = hex32();
+    sql(f.database,
+        "INSERT INTO nodetool_workspaces (id, user_id, name, path, is_default, created_at, updated_at, project_id, origin) "
+        "VALUES ('" + foreignWsId + "', '1', 'Foreign', '" + wire::pathUtf8(f.folder() / "ForeignDeclared") +
+        "', 0, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '" + foreignProjId + "', 'created')");
+
+    // Create an escaping symlink outside the project folder.
+    const fs::path outsideFile = f.database.parent_path() / "outside-secret.png";
+    writeFile(outsideFile, "outside-bytes");
+#if !defined(_WIN32)
+    fs::create_symlink(outsideFile, f.folder() / "escape.png");
+#endif
+
+    // 2a. v1 default (`reconcile` omitted / false) must NOT auto-index new files and returns exact v1 keys.
+    const Json v1Scan = okValue(client->call("assets.rescan", {{"projectId", project}}).wait(), "v1 rescan").result;
+    require(v1Scan.at("total").get<int>() == 0 && v1Scan.at("updated").get<int>() == 0 &&
+            !v1Scan.contains("created") && !v1Scan.contains("createdAssetIds"),
+            "v1 rescan stays backward compatible: " + v1Scan.dump());
+
+    // 2b. Full reconcile discovers only the 2 owned media files (CPP-25: counts in result, ID arrays in payload).
+    const Reply rec1Reply = okValue(client->call("assets.rescan", {{"projectId", project}, {"reconcile", true}}).wait(),
+                                    "reconcile discover");
+    const Json& rec1 = rec1Reply.result;
+    const Json rec1Body = payloadOf(rec1Reply);
+    require(!rec1.contains("createdAssetIds") && !rec1.contains("updatedAssetIds") &&
+            !rec1.contains("movedAssetIds") && !rec1.contains("offlineAssetIds"),
+            "CPP-25: rescan header contains only fixed-size scalar counters: " + rec1.dump());
+    require(rec1.at("created").get<int>() == 2 && rec1Body.at("createdAssetIds").size() == 2 &&
+            rec1.at("updated").get<int>() == 0 && rec1.at("moved").get<int>() == 0 &&
+            rec1.at("offline").get<int>() == 0 && rec1.at("online").get<int>() == 0,
+            "reconcile discovered exactly 2 media files: " + rec1.dump() + " " + rec1Body.dump());
+
+    std::string heroId;
+    std::string clipId;
+    for (const auto& cid : rec1Body.at("createdAssetIds")) {
+        const Json row = getRow(cid.get<std::string>());
+        const std::string ws = row.at("workspace_path").get<std::string>();
+        if (ws == "Media/hero.png") {
+            heroId = row.at("id").get<std::string>();
+            require(row.at("content_type") == "image/png" && row.at("name") == "hero.png",
+                    "hero row metadata: " + row.dump());
+        } else if (ws == "Media/Sub/clip.mp4") {
+            clipId = row.at("id").get<std::string>();
+            require(row.at("content_type") == "video/mp4" && row.at("name") == "clip.mp4",
+                    "clip row metadata: " + row.dump());
+        } else {
+            throw std::runtime_error("unexpected discovered workspace_path: " + ws);
+        }
+    }
+    require(!heroId.empty() && !clipId.empty(), "both hero and clip indexed");
+
+    // 2c. Re-running reconcile when nothing changed is a clean no-op.
+    const Reply recNoopReply = okValue(client->call("assets.rescan", {{"projectId", project}, {"reconcile", true}}).wait(),
+                                       "reconcile noop");
+    const Json& recNoop = recNoopReply.result;
+    require(recNoop.at("created").get<int>() == 0 && recNoop.at("updated").get<int>() == 0 &&
+            recNoop.at("moved").get<int>() == 0 && recNoop.at("offline").get<int>() == 0 &&
+            recNoop.at("online").get<int>() == 0,
+            "unchanged reconcile is a no-op: " + recNoop.dump());
+
+    // 2d. Test assets.updateMetadata with duration (used by post-reconcile media hooks).
+    const Json withDur = payloadOf(okValue(
+        client->call("assets.updateMetadata", {{"id", clipId}, {"duration", 12.75}}).wait(),
+        "updateMetadata duration"));
+    require(std::abs(withDur.at("duration").get<double>() - 12.75) < 0.001,
+            "updateMetadata persisted duration: " + withDur.dump());
+
+    // 3. Changed-file fingerprint update + stale derived thumbnail cleanup.
+    const fs::path staleThumb = f.database.parent_path() / "assets" / "1" / (heroId + "_thumb.jpg");
+    fs::create_directories(staleThumb.parent_path());
+    writeFile(staleThumb, "stale-thumb");
+    writeFile(f.folder() / "Media" / "hero.png", "png-bytes-hero-001-MODIFIED-LONGER");
+    const Reply recModReply = okValue(client->call("assets.rescan", {{"projectId", project}, {"reconcile", true}}).wait(),
+                                      "reconcile modified");
+    const Json& recMod = recModReply.result;
+    const Json recModBody = payloadOf(recModReply);
+    require(recMod.at("updated").get<int>() == 1 && recModBody.at("updatedAssetIds") == Json::array({heroId}) &&
+            recMod.at("created").get<int>() == 0 && recMod.at("moved").get<int>() == 0,
+            "modified file updated in place: " + recMod.dump());
+    require(!fs::exists(staleThumb), "stale derived thumbnail removed when file fingerprint changed");
+    const Json heroAfterMod = getRow(heroId);
+    require(heroAfterMod.at("size").get<int>() == 34, "updated size recorded: " + heroAfterMod.dump());
+
+    // 4. Hash-matched move/rename keeping asset ID!
+    fs::create_directories(f.folder() / "Moved");
+    fs::rename(f.folder() / "Media" / "hero.png", f.folder() / "Moved" / "hero-renamed.png");
+    const Reply recMoveReply = okValue(client->call("assets.rescan", {{"projectId", project}, {"reconcile", true}}).wait(),
+                                       "reconcile move");
+    const Json& recMove = recMoveReply.result;
+    const Json recMoveBody = payloadOf(recMoveReply);
+    require(recMove.at("moved").get<int>() == 1 && recMoveBody.at("movedAssetIds") == Json::array({heroId}) &&
+            recMove.at("created").get<int>() == 0 && recMove.at("offline").get<int>() == 0,
+            "moved file preserved asset ID: " + recMove.dump());
+    const Json heroAfterMove = getRow(heroId);
+    require(heroAfterMove.at("workspace_path") == "Moved/hero-renamed.png" &&
+            heroAfterMove.at("name") == "hero-renamed.png",
+            "moved row updated workspace_path and name: " + heroAfterMove.dump());
+
+    // 5. Full SHA-256 tie-breaker when two >2 MiB candidates share size + partial hash (head 1 MiB + tail 1 MiB).
+    constexpr std::size_t kTieSize = std::size_t{2} * 1024 * 1024 + 64;
+    std::string bigA(kTieSize, 'x');
+    std::string bigB(kTieSize, 'x');
+    bigA.at(1024 * 1024 + 16) = 'A';
+    bigB.at(1024 * 1024 + 16) = 'B';
+    writeFile(f.folder() / "big-orig.png", bigA);
+    const Reply recBigReply = okValue(client->call("assets.rescan", {{"projectId", project}, {"reconcile", true}}).wait(),
+                                      "reconcile index bigA");
+    require(recBigReply.result.at("created").get<int>() == 1, "bigA indexed");
+    const std::string bigId = payloadOf(recBigReply).at("createdAssetIds")[0].get<std::string>();
+    const auto bigHashes = server::gapnames::hashesOf(f.folder() / "big-orig.png", kTieSize);
+    if (!bigHashes.has_value()) throw std::runtime_error("computed full SHA-256 for bigA");
+    sql(f.database, "UPDATE nodetool_assets SET content_hash = '" + bigHashes->full + "' WHERE id = '" + bigId + "'");
+    fs::rename(f.folder() / "big-orig.png", f.folder() / "big-cand-a.png");
+    writeFile(f.folder() / "big-cand-b.png", bigB);
+    const Reply recTieReply = okValue(client->call("assets.rescan", {{"projectId", project}, {"reconcile", true}}).wait(),
+                                      "reconcile full-hash tie-breaker");
+    const Json& recTie = recTieReply.result;
+    const Json recTieBody = payloadOf(recTieReply);
+    require(recTie.at("moved").get<int>() == 1 && recTieBody.at("movedAssetIds") == Json::array({bigId}) &&
+            recTie.at("created").get<int>() == 1,
+            "full SHA-256 tie-breaker matched big-cand-a and indexed big-cand-b: " + recTie.dump());
+    require(getRow(bigId).at("workspace_path") == "big-cand-a.png", "tie-breaker chose exact full-hash match");
+
+    // 6. Missing file -> workspace_offline: true (never deleted when pruneMissing is false), then return online!
+    const fs::path clipPath = f.folder() / "Media" / "Sub" / "clip.mp4";
+    const fs::path backupClip = f.database.parent_path() / "clip-backup.mp4";
+    fs::rename(clipPath, backupClip);
+    const Reply recOffReply = okValue(client->call("assets.rescan", {{"projectId", project}, {"reconcile", true}}).wait(),
+                                      "reconcile offline");
+    const Json& recOff = recOffReply.result;
+    const Json recOffBody = payloadOf(recOffReply);
+    require(recOff.at("missing").get<int>() == 1 && recOff.at("offline").get<int>() == 1 &&
+            recOffBody.at("offlineAssetIds") == Json::array({clipId}) && recOff.at("pruned").get<int>() == 0,
+            "missing file marked workspace_offline: " + recOff.dump());
+    const Json clipOffline = getRow(clipId);
+    require(clipOffline.at("metadata").at("workspace_offline") == true,
+            "row has workspace_offline=true and was not deleted: " + clipOffline.dump());
+
+    // Second reconcile while still offline does not re-emit offline.
+    const Reply recOff2Reply = okValue(client->call("assets.rescan", {{"projectId", project}, {"reconcile", true}}).wait(),
+                                       "reconcile still offline");
+    const Json& recOff2 = recOff2Reply.result;
+    const Json recOff2Body = payloadOf(recOff2Reply);
+    require(recOff2.at("missing").get<int>() == 1 && recOff2.at("offline").get<int>() == 0 &&
+            recOff2Body.at("offlineAssetIds").empty(),
+            "already-offline row not re-emitted: " + recOff2.dump());
+
+    // Bring file back with original mtime -> clears workspace_offline, increments online, includes in updatedAssetIds.
+    fs::rename(backupClip, clipPath);
+    const Reply recOnReply = okValue(client->call("assets.rescan", {{"projectId", project}, {"reconcile", true}}).wait(),
+                                     "reconcile back online");
+    const Json& recOn = recOnReply.result;
+    const Json recOnBody = payloadOf(recOnReply);
+    require(recOn.at("online").get<int>() == 1 && recOnBody.at("updatedAssetIds") == Json::array({clipId}) &&
+            recOn.at("missing").get<int>() == 0,
+            "restored file cleared workspace_offline: " + recOn.dump());
+    const Json clipOnline = getRow(clipId);
+    require(!clipOnline.at("metadata").contains("workspace_offline"),
+            "workspace_offline key cleared from metadata: " + clipOnline.dump());
+
+    // 7. pruneMissing: true with reconcile: true prunes unreferenced missing row.
+    fs::remove(clipPath);
+    const Json recPrune = okValue(
+        client->call("assets.rescan", {{"projectId", project}, {"reconcile", true}, {"pruneMissing", true}}).wait(),
+        "reconcile pruneMissing").result;
+    require(recPrune.at("missing").get<int>() == 1 && recPrune.at("pruned").get<int>() == 1 &&
+            recPrune.at("offline").get<int>() == 0,
+            "reconcile with pruneMissing pruned unreferenced missing row: " + recPrune.dump());
+    require(rowCount(f, clipId) == "0", "pruned row removed from database");
+
+    close(client);
+    finish(f);
+}
+
+void astraReviewRegressions() {
+    const Fixture f = makeFixture("gaps-astra-regressions");
+    const std::string project = f.users.at("1").at("projectId");
+    auto client = connect(f.database);
+    const auto getRow = [&](const std::string& id) {
+        return payloadOf(okValue(client->call("rows.get", {{"kind", "asset"}, {"id", id}}).wait(), "rows.get " + id));
+    };
+
+    // CPP-2: symlinked intermediate directory inside project folder must never allow escaping writes
+    // (both immediately at assets.stage AND via TOCTOU directory-to-symlink swap before assets.import).
+#if !defined(_WIN32)
+    const fs::path outsideDir = f.work / "outside-symlink-target";
+    fs::create_directories(outsideDir);
+    fs::create_symlink(outsideDir, f.folder() / "SymDir");
+    const auto symStageImmediate = client->call(
+        "assets.stage", {{"projectId", project}, {"name", "bad.txt"}, {"contentType", "text/plain"}, {"path", "SymDir/escape.txt"}}).wait();
+    require(!symStageImmediate, "CPP-2: stage immediately refuses symlinked parent directory");
+    require(!fs::exists(outsideDir / "escape.txt"), "CPP-2: no file created outside project root on stage");
+
+    fs::create_directories(f.folder() / "SwapDir");
+    const Json toctouStage = okValue(
+        client->call("assets.stage", {{"projectId", project}, {"name", "bad2.txt"}, {"contentType", "text/plain"}, {"path", "SwapDir/escape2.txt"}}).wait(),
+        "CPP-2 stage real dir before TOCTOU swap").result;
+    writeFile(toctouStage.at("path").get<std::string>(), "should-never-escape");
+    fs::remove_all(f.folder() / "SwapDir");
+    fs::create_symlink(outsideDir, f.folder() / "SwapDir");
+    const auto symImport = client->call("assets.import", {{"handle", toctouStage.at("handle")}}).wait();
+    require(!symImport, "CPP-2: import refuses TOCTOU symlinked directory");
+    require(!fs::exists(outsideDir / "escape2.txt"), "CPP-2: no file created outside project root on import");
+    (void)client->call("assets.discard", {{"handle", toctouStage.at("handle")}}).wait();
+    fs::remove(f.folder() / "SwapDir");
+
+    const auto symFolder = client->call("assets.createFolder", {{"projectId", project}, {"name", "Child"}, {"parentId", "dir:" + project + ":SymDir"}}).wait();
+    require(!symFolder, "CPP-2: createFolder under symlinked directory refused");
+    require(!fs::exists(outsideDir / "Child"), "CPP-2: no directory created outside project root");
+    fs::remove(f.folder() / "SymDir");
+#endif
+
+    // CPP-4 + CPP-10: exact-path upsert replay + case-alias ownership resolution.
+    const Json ex1 = okValue(
+        client->call("assets.stage", {{"projectId", project}, {"name", "Replay.txt"}, {"contentType", "text/plain"}, {"path", "Custom/Replay.txt"}}).wait(),
+        "CPP-10 stage initial").result;
+    writeFile(ex1.at("path").get<std::string>(), "replay-v1");
+    const std::string exactAssetId = payloadOf(okValue(client->call("assets.import", {{"handle", ex1.at("handle")}}).wait(), "CPP-10 import v1")).at("id");
+
+    const Json ex2 = okValue(
+        client->call("assets.stage", {{"projectId", project}, {"name", "Replay.txt"}, {"contentType", "text/plain"}, {"path", "Custom/Replay.txt"}}).wait(),
+        "CPP-10 stage upsert").result;
+    const std::string upsertHandle = ex2.at("handle").get<std::string>();
+    writeFile(ex2.at("path").get<std::string>(), "replay-v2");
+    const auto upFirst = okValue(client->call("assets.import", {{"handle", upsertHandle}}).wait(), "CPP-10 import v2");
+    require(upFirst.result.at("replayed") == false && payloadOf(upFirst).at("id") == exactAssetId, "CPP-10 upsert updated existing id");
+    // Replaying the exact-path upsert handle must succeed with replayed: true and return exactAssetId!
+    const auto upReplay = okValue(client->call("assets.import", {{"handle", upsertHandle}}).wait(), "CPP-10 replay upsert");
+    require(upReplay.result.at("replayed") == true && payloadOf(upReplay).at("id") == exactAssetId,
+            "CPP-10: exact-path upsert replay returns committed existing asset with replayed=true");
+#if defined(__APPLE__) || defined(_WIN32)
+    // CPP-4 / CARBON-ASSET-CPP-6: case-folded exact-path alias resolves to existing owner row
+    // on case-insensitive volumes, and creates a distinct asset on Case-Sensitive APFS volumes.
+    const Json exCase = okValue(
+        client->call("assets.stage", {{"projectId", project}, {"name", "replay.txt"}, {"contentType", "text/plain"}, {"path", "Custom/replay.txt"}}).wait(),
+        "CPP-4 stage case alias").result;
+    writeFile(exCase.at("path").get<std::string>(), "replay-v3-case");
+    const Json caseRow = payloadOf(okValue(client->call("assets.import", {{"handle", exCase.at("handle")}}).wait(), "CPP-4 import case alias"));
+#if defined(__APPLE__) && defined(_PC_CASE_SENSITIVE)
+    const bool isCaseInsensitiveVol = (::pathconf(f.folder().c_str(), _PC_CASE_SENSITIVE) == 0);
+#else
+    const bool isCaseInsensitiveVol = true;
+#endif
+    if (isCaseInsensitiveVol) {
+        require(caseRow.at("id") == exactAssetId, "CPP-4: case-folded exact-path updated existing row instead of duplicating");
+    } else {
+        require(caseRow.at("id") != exactAssetId, "CARBON-ASSET-CPP-6: Case-Sensitive APFS kept distinct case-differing asset row");
+    }
+#endif
+
+    // CPP-5: staging handle bound to replaceAssetId A cannot be consumed to replace a different asset B.
+    const Json otherStaged = stage(*client, f, "other-target.txt", "other-bytes");
+    const std::string otherAssetId =
+        payloadOf(okValue(client->call("assets.import", {{"handle", otherStaged.at("handle")}}).wait(), "CPP-5 import other"))
+            .at("id")
+            .get<std::string>();
+    const Json boundStage = okValue(
+        client->call("assets.stage", {{"name", "bound.txt"}, {"contentType", "text/plain"}, {"replaceAssetId", exactAssetId}}).wait(),
+        "CPP-5 stage bound to exactAssetId").result;
+    writeFile(boundStage.at("path").get<std::string>(), "bound-bytes");
+    refused(client->call("assets.replaceBytes", {{"id", otherAssetId}, {"handle", boundStage.at("handle")}}).wait(),
+            Errc::Invalid, "bound to a different asset", "CPP-5: replaceBytes rejects handle bound to different asset");
+    (void)client->call("assets.discard", {{"handle", boundStage.at("handle")}}).wait();
+
+    // CPP-8: ambiguous 12-hex prefix must return an error without crashing the daemon.
+    const std::string sharedPrefix = "a1b2c3d4e5f6";
+    const std::string ambig1 = sharedPrefix + "00000000000000000001";
+    const std::string ambig2 = sharedPrefix + "00000000000000000002";
+    for (const auto& aid : {ambig1, ambig2}) {
+        const Json s = okValue(
+            client->call("assets.stage", {{"projectId", project}, {"name", aid + ".txt"}, {"contentType", "text/plain"}, {"assetId", aid}}).wait(),
+            "CPP-8 stage").result;
+        writeFile(s.at("path").get<std::string>(), "ambig-bytes");
+        (void)okValue(client->call("assets.import", {{"handle", aid}}).wait(), "CPP-8 import");
+    }
+    const auto ambigStage = client->call("assets.stage", {{"name", "x.txt"}, {"contentType", "text/plain"}, {"replaceAssetId", sharedPrefix}}).wait();
+    require(!ambigStage, "CPP-8: ambiguous prefix refused on stage");
+    // Daemon must still be alive and responsive!
+    (void)okValue(client->call("daemon.status").wait(), "CPP-8: daemon stayed alive after ambiguous prefix");
+
+    // CPP-6: copyToProject refuses reading a file inside a nested child project folder.
+    const fs::path destLoc = f.work / "cpp6-dest";
+    fs::create_directories(destLoc);
+    const std::string destProj = payloadOf(okValue(
+        client->call("projects.create", {{"name", "CPP6 Dest"}, {"location", destLoc.string()}}).wait(),
+        "CPP-6 create dest project")).at("id").get<std::string>();
+    fs::create_directories(f.folder() / "NestedChild" / ".nodetool");
+    writeFile(f.folder() / "NestedChild" / "secret.png", "nested-secret");
+    const std::string nestedAssetId = hex32();
+    sql(f.database,
+        "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, workspace_path, size, favorite, created_at, updated_at) "
+        "VALUES ('" + nestedAssetId + "', '1', '" + project + "', '1', 'secret.png', 'image/png', 'NestedChild/secret.png', 13, 0, "
+        "'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')");
+    refused(client->call("assets.copyToProject", {{"assetId", nestedAssetId}, {"projectId", destProj}}).wait(),
+            Errc::Invalid, "folder of another project", "CPP-6: copyToProject refused nested-project file");
+
+    // CPP-26: legacy replaceBytes on .jpeg without contentType preserves .jpeg filename in place.
+    const Json jpegStage = okValue(
+        client->call("assets.stage", {{"projectId", project}, {"name", "photo.jpeg"}, {"contentType", "image/jpeg"}, {"path", "Photos/photo.jpeg"}}).wait(),
+        "CPP-26 stage jpeg").result;
+    writeFile(jpegStage.at("path").get<std::string>(), "jpeg-v1");
+    const std::string jpegId = payloadOf(okValue(client->call("assets.import", {{"handle", jpegStage.at("handle")}}).wait(), "CPP-26 import jpeg")).at("id");
+    const Json jpegRepStage = okValue(
+        client->call("assets.stage", {{"name", "photo.jpeg"}, {"contentType", "image/jpeg"}, {"replaceAssetId", jpegId}}).wait(),
+        "CPP-26 stage replace").result;
+    writeFile(jpegRepStage.at("path").get<std::string>(), "jpeg-v2-in-place");
+    const Json jpegReplaced = payloadOf(okValue(
+        client->call("assets.replaceBytes", {{"id", jpegId}, {"handle", jpegRepStage.at("handle")}}).wait(),
+        "CPP-26 replace without contentType"));
+    require(jpegReplaced.at("workspace_path") == "Photos/photo.jpeg",
+            "CPP-26: omitted contentType preserved .jpeg path: " + jpegReplaced.dump());
+    require(readFile(f.folder() / "Photos" / "photo.jpeg") == "jpeg-v2-in-place", "CPP-26 bytes updated in place");
+
+    // TS-19: atomic combined metadata + bytes in assets.replaceBytes (including CAS rollback on conflict).
+    const Json comboStage1 = okValue(
+        client->call("assets.stage", {{"name", "photo.jpeg"}, {"contentType", "image/jpeg"}, {"replaceAssetId", jpegId}}).wait(),
+        "TS-19 stage conflict").result;
+    writeFile(comboStage1.at("path").get<std::string>(), "jpeg-v3-aborted");
+    const auto comboConflict = client->call("assets.replaceBytes",
+                                            {{"id", jpegId},
+                                             {"handle", comboStage1.at("handle")},
+                                             {"favorite", true},
+                                             {"expectedMetadata", {{"wrong", 1}}},
+                                             {"metadata", {{"right", 2}}}})
+                                   .wait();
+    require(!comboConflict && comboConflict.error().code == Errc::Conflict,
+            "TS-19: mismatched expectedMetadata aborts combined replaceBytes");
+    require(getRow(jpegId).at("favorite") == false && readFile(f.folder() / "Photos" / "photo.jpeg") == "jpeg-v2-in-place",
+            "TS-19: neither favorite nor bytes changed after CAS conflict");
+    (void)client->call("assets.discard", {{"handle", comboStage1.at("handle")}}).wait();
+
+    const Json jpegCur = getRow(jpegId);
+    const Json comboStage2 = okValue(
+        client->call("assets.stage", {{"name", "RenamedPhoto.jpeg"}, {"contentType", "image/jpeg"}, {"replaceAssetId", jpegId}}).wait(),
+        "TS-19 stage commit").result;
+    writeFile(comboStage2.at("path").get<std::string>(), "jpeg-v3-atomic");
+    const Json comboCommitted = payloadOf(okValue(
+        client->call("assets.replaceBytes",
+                     {{"id", jpegId},
+                      {"handle", comboStage2.at("handle")},
+                      {"name", "RenamedPhoto.jpeg"},
+                      {"favorite", true},
+                      {"tags", {"\xC3\x89t\xC3\xA9", "\xC3\xA9t\xC3\xA9"}},
+                      {"timelineId", "tl-combo"},
+                      {"sketchDocumentId", "sk-combo"},
+                      {"expectedMetadata", jpegCur.at("metadata")}})
+            .wait(),
+        "TS-19 atomic combined replaceBytes"));
+    require(comboCommitted.at("favorite") == true &&
+            comboCommitted.at("timeline_id") == "tl-combo" &&
+            comboCommitted.at("sketch_document_id") == "sk-combo" &&
+            comboCommitted.at("name") == "RenamedPhoto.jpeg" &&
+            comboCommitted.at("workspace_path") == "Photos/RenamedPhoto.jpeg",
+            "TS-19: atomic combined replaceBytes updated metadata + renamed file: " + comboCommitted.dump());
+    // CPP-31: Unicode tag lowercasing deduplicated "Été" and "été" to ["été"]!
+    require(comboCommitted.at("metadata").at("tags") == Json::array({"\xC3\xA9t\xC3\xA9"}),
+            "CPP-31: Unicode tag normalization matched TS: " + comboCommitted.at("metadata").dump());
+    require(readFile(f.folder() / "Photos" / "RenamedPhoto.jpeg") == "jpeg-v3-atomic", "TS-19 bytes committed");
+    require(!fs::exists(f.folder() / "Photos" / "photo.jpeg"), "TS-19 old renamed file removed");
+
+    // CPP-31: Unicode whitespace (NBSP U+00A0) in filename collapses to '-' like TS.
+    const Json nbspStage = stage(*client, f, "Hello\xC2\xA0World.txt", "nbsp-bytes");
+    const Json nbspRow = payloadOf(okValue(client->call("assets.import", {{"handle", nbspStage.at("handle")}}).wait(), "CPP-31 import nbsp"));
+    require(nbspRow.at("workspace_path") == "Imported/Hello-World.txt",
+            "CPP-31: NBSP normalized to dash: " + nbspRow.dump());
+
+    // CPP-29: large combining-mark run normalizes quickly without quadratic stall.
+    std::string longMarks = "a";
+    for (int i = 0; i < 4000; ++i) longMarks += "\xCC\x81"; // class 230
+    for (int i = 0; i < 4000; ++i) longMarks += "\xCC\x96"; // class 220
+    longMarks += ".txt";
+    const auto nfcStart = Clock::now();
+    const Json nfcStage = okValue(
+        client->call("assets.stage", {{"projectId", project}, {"name", longMarks}, {"contentType", "text/plain"}}).wait(),
+        "CPP-29 stage long combining marks").result;
+    const auto nfcElapsedMs = std::chrono::duration_cast<milliseconds>(Clock::now() - nfcStart).count();
+    require(nfcElapsedMs < 3000, "CPP-29: NFC canonical ordering completed in bounded linear time (" + std::to_string(nfcElapsedMs) + " ms)");
+    (void)client->call("assets.discard", {{"handle", nfcStage.at("handle")}}).wait();
+
+    // CPP-27: recursive directory listing with dir: parent and content_type/favorite/folder filters.
+    const Json dirFiltered = payloadOf(okValue(
+        client->call("rows.list",
+                     {{"kind", "asset"},
+                      {"query", {{"project_id", project}, {"parent_id", "dir:" + project + ":Photos"}, {"recursive", true}, {"content_type", "image"}, {"favorite", true}}}})
+            .wait(),
+        "CPP-27 recursive filtered dir listing"));
+    require(dirFiltered.at("assets").size() == 1 && dirFiltered.at("assets")[0].at("id") == jpegId,
+            "CPP-27: filtered recursive listing under dir: parent preserved directory semantics: " + dirFiltered.dump());
+
+    // CPP-17 & CPP-18: createExternal strips caller-supplied collect_path, and failed collectLinked never deletes pre-existing files.
+    const fs::path ext18 = f.work / "cpp18-src.mp4";
+    writeFile(ext18, "cpp18-video-bytes");
+    fs::create_directories(f.folder() / "Imported");
+    writeFile(f.folder() / "Imported" / "keep-precious.mp4", "precious-unrelated-user-file");
+    const Json ext18Row = payloadOf(okValue(
+        client->call("assets.createExternal",
+                     {{"path", ext18.string()},
+                      {"projectId", project},
+                      {"metadata", {{"collect_path", "Imported/keep-precious.mp4"}, {"external_size", 1e100}}}})
+            .wait(),
+        "CPP-18/30 createExternal"));
+    require(!ext18Row.at("metadata").contains("collect_path"), "CPP-18: createExternal stripped caller collect_path");
+    // CPP-30: out-of-range float metadata size does not crash / invoke UB on dedup or rescan.
+    sql(f.database,
+        "UPDATE nodetool_assets SET metadata = json_set(metadata, '$.external_size', 1e100) WHERE id = '" +
+            ext18Row.at("id").get<std::string>() + "'");
+    const auto dedupAfterHuge = okValue(
+        client->call("assets.createExternal", {{"path", ext18.string()}, {"projectId", project}}).wait(),
+        "CPP-30 createExternal against 1e100 metadata");
+    require(dedupAfterHuge.result.at("reused") == false, "CPP-30: out-of-range float external_size safely rejected without UB");
+    require(readFile(f.folder() / "Imported" / "keep-precious.mp4") == "precious-unrelated-user-file",
+            "CPP-18: pre-existing file untouched");
+
+    // CPP-19, CPP-20, CPP-21, CPP-23, CPP-24 on a dedicated clean project folder.
+    const fs::path scanLoc = f.work / "cpp-scan-proj";
+    fs::create_directories(scanLoc);
+    const std::string scanProj = payloadOf(okValue(
+        client->call("projects.create", {{"name", "ScanChecks"}, {"location", scanLoc.string()}}).wait(),
+        "create scan project")).at("id").get<std::string>();
+    const fs::path scanFolder = wire::pathFromUtf8(sqlText(f.database,
+        "SELECT w.path FROM projects p JOIN nodetool_workspaces w ON w.id = p.workspace_id WHERE p.id = '" + scanProj + "'"));
+
+    // CPP-19: transfer_placements in-flight path is skipped by rescan reconcile.
+    writeFile(scanFolder / "in-flight.png", "transfer-in-flight");
+    sql(f.database,
+        "INSERT INTO transfer_placements (id, project_id, user_id, transfer_id, path, hash, created_at) "
+        "VALUES ('tp1', '" + scanProj + "', '1', 'tr1', 'in-flight.png', 'abc', '2026-01-01T00:00:00.000Z')");
+    const Reply rec19 = okValue(client->call("assets.rescan", {{"projectId", scanProj}, {"reconcile", true}}).wait(), "CPP-19 rescan");
+    require(rec19.result.at("created").get<int>() == 0, "CPP-19: transfer_placements file not auto-indexed: " + rec19.result.dump());
+    sql(f.database, "DELETE FROM transfer_placements WHERE id = 'tp1'");
+    fs::remove(scanFolder / "in-flight.png");
+
+    // CPP-20: symlinked workspace_path is NOT pruned as missing when pruneMissing=true.
+#if !defined(_WIN32)
+    const fs::path outsideImg = f.work / "outside-img.png";
+    writeFile(outsideImg, "outside-img");
+    fs::create_symlink(outsideImg, scanFolder / "linked.png");
+    const std::string symAssetId = hex32();
+    sql(f.database,
+        "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, workspace_path, size, favorite, created_at, updated_at) "
+        "VALUES ('" + symAssetId + "', '1', '" + scanProj + "', '1', 'linked.png', 'image/png', 'linked.png', 11, 0, "
+        "'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')");
+    const Reply rec20 = okValue(client->call("assets.rescan", {{"projectId", scanProj}, {"pruneMissing", true}}).wait(), "CPP-20 rescan");
+    require(rec20.result.at("pruned").get<int>() == 0 && rowCount(f, symAssetId) == "1",
+            "CPP-20: symlink workspace_path not pruned as missing: " + rec20.result.dump());
+    sql(f.database, "DELETE FROM nodetool_assets WHERE id = '" + symAssetId + "'");
+    fs::remove(scanFolder / "linked.png");
+#endif
+
+    // CPP-23: copy-then-delete preserves asset ID via copy grace deferral.
+    writeFile(scanFolder / "orig.png", "copy-grace-unique-payload");
+    const Reply rec23a = okValue(client->call("assets.rescan", {{"projectId", scanProj}, {"reconcile", true}}).wait(), "CPP-23 index orig");
+    const std::string origId = payloadOf(rec23a).at("createdAssetIds")[0].get<std::string>();
+    fs::copy_file(scanFolder / "orig.png", scanFolder / "copied.png");
+    const Reply rec23b = okValue(client->call("assets.rescan", {{"projectId", scanProj}, {"reconcile", true}}).wait(), "CPP-23 defer copy");
+    require(rec23b.result.at("created").get<int>() == 0, "CPP-23: duplicate copy deferred within grace window");
+    fs::remove(scanFolder / "orig.png");
+    const Reply rec23c = okValue(client->call("assets.rescan", {{"projectId", scanProj}, {"reconcile", true}}).wait(), "CPP-23 move after delete");
+    require(rec23c.result.at("moved").get<int>() == 1 && payloadOf(rec23c).at("movedAssetIds") == Json::array({origId}),
+            "CPP-23: copy-then-delete preserved asset ID: " + rec23c.result.dump());
+    require(getRow(origId).at("workspace_path") == "copied.png", "CPP-23 workspace_path updated to copied.png");
+
+    // CPP-24: single partial-hash match is REJECTED when recorded full SHA-256 differs.
+    constexpr std::size_t kBigSize = std::size_t{2} * 1024 * 1024 + 64;
+    std::string big1(kBigSize, 'M');
+    std::string big2(kBigSize, 'M');
+    big1.at(1024 * 1024 + 8) = '1';
+    big2.at(1024 * 1024 + 8) = '2';
+    writeFile(scanFolder / "fullhash-orig.png", big1);
+    const Reply rec24a = okValue(client->call("assets.rescan", {{"projectId", scanProj}, {"reconcile", true}}).wait(), "CPP-24 index big1");
+    const std::string big1Id = payloadOf(rec24a).at("createdAssetIds")[0].get<std::string>();
+    const auto big1Hashes = server::gapnames::hashesOf(scanFolder / "fullhash-orig.png", kBigSize);
+    if (!big1Hashes.has_value()) throw std::runtime_error("CPP-24 hashed big1");
+    sql(f.database, "UPDATE nodetool_assets SET content_hash = '" + big1Hashes->full + "' WHERE id = '" + big1Id + "'");
+    fs::remove(scanFolder / "fullhash-orig.png");
+    writeFile(scanFolder / "fullhash-different.png", big2);
+    const Reply rec24b = okValue(client->call("assets.rescan", {{"projectId", scanProj}, {"reconcile", true}}).wait(), "CPP-24 mismatch");
+    require(rec24b.result.at("moved").get<int>() == 0 && rec24b.result.at("offline").get<int>() == 1 &&
+            rec24b.result.at("created").get<int>() == 1,
+            "CPP-24: single partial-hash candidate with differing full SHA-256 rejected as move: " + rec24b.result.dump());
+    require(getRow(big1Id).at("workspace_path") == "fullhash-orig.png", "CPP-24 original asset kept its path (offline)");
+
+    // CPP-21: SQLite error inside rescan transaction rolls back cleanly with no partial commits.
+    writeFile(scanFolder / "rollback-trigger.png", "rollback-bytes");
+    sql(f.database, "CREATE TRIGGER test_rescan_abort BEFORE INSERT ON nodetool_assets BEGIN SELECT RAISE(ABORT, 'rescan-boom'); END");
+    const auto rec21 = client->call("assets.rescan", {{"projectId", scanProj}, {"reconcile", true}}).wait();
+    require(!rec21 && rec21.error().code == Errc::Internal, "CPP-21: rescan DB failure returns Internal");
+    sql(f.database, "DROP TRIGGER test_rescan_abort");
+    require(sqlText(f.database, "SELECT count(*) FROM nodetool_assets WHERE project_id = '" + scanProj + "' AND workspace_path = 'rollback-trigger.png'") == "0",
+            "CPP-21: aborted rescan transaction left zero partial rows");
+
+    close(client);
+    finish(f);
+}
+
+// Targeted regression coverage for Round 2 C++ findings (CARBON-ASSET-CPP-2..11).
+void carbonReviewRegressions() {
+    // CARBON-ASSET-CPP-2, CPP-10, CPP-11: startup recovery of crashed copy_project / moving_project
+    // journals (both with (dev, ino, sha256) and hash-only cross-device fallback), orphan sweep for
+    // collect-<32-hex>.part & Windows <leaf>.<32-hex>.tmp, and document_mutations receipt/op pruning.
+    {
+        const Fixture f = makeFixture("gaps-carbon-recover");
+        const std::string project = f.users.at("1").at("projectId");
+        const fs::path staging = f.folder() / ".nodetool" / "staging";
+        const fs::path importedDir = f.folder() / "Imported";
+        fs::create_directories(staging);
+        fs::create_directories(importedDir);
+
+        // (CPP-2) Uncommitted copy_project with hash-only fallback entry + stagingPart + divergent file guard.
+        const std::string copyPayload = "uncommitted-copy-payload-non-empty";
+        writeFile(importedDir / "crashed-copy-hashonly.txt", copyPayload);
+        const auto copyHash = server::gapfiles::sha256File(importedDir / "crashed-copy-hashonly.txt");
+        if (!copyHash.has_value()) throw std::runtime_error("CARBON-CPP-2 hashed crashed copy");
+        writeFile(importedDir / "divergent-keep.txt", "unrelated-user-content");
+        const std::string copyPart = hex32() + ".part";
+        writeFile(staging / copyPart, "leftover-copy-stage");
+        const std::string copyOpId = hex32();
+        const Json copyJournal = {
+            {"state", "copy_project"},
+            {"opId", copyOpId},
+            {"hasCommitMarker", true},
+            {"userId", "1"},
+            {"destProjectId", project},
+            {"destFolder", f.folder().string()},
+            {"entries",
+             Json::array({{{"assetId", hex32()}, {"target", "Imported/crashed-copy-hashonly.txt"}, {"sha256", *copyHash}, {"stagingPart", copyPart}},
+                          {{"assetId", hex32()}, {"target", "Imported/divergent-keep.txt"}, {"sha256", std::string(64, '0')}}})},
+        };
+        writeFile(staging / (copyOpId + ".json"), copyJournal.dump());
+
+        // (CPP-2) Uncommitted moving_project with hash-only cross-device fallback + stagingPart.
+        const std::string movePayload = "uncommitted-move-payload-non-empty";
+        writeFile(importedDir / "crashed-move-hashonly.txt", movePayload);
+        const auto moveHash = server::gapfiles::sha256File(importedDir / "crashed-move-hashonly.txt");
+        if (!moveHash.has_value()) throw std::runtime_error("CARBON-CPP-2 hashed crashed move");
+        const std::string moveOpId = hex32();
+        const std::string movePart = moveOpId + ".part";
+        writeFile(staging / movePart, "leftover-move-stage");
+        const Json moveJournal = {
+            {"state", "moving_project"},
+            {"opId", moveOpId},
+            {"hasCommitMarker", true},
+            {"userId", "1"},
+            {"assetId", hex32()},
+            {"srcProjectId", project},
+            {"srcFolder", f.folder().string()},
+            {"oldTarget", "Imported/source.txt"},
+            {"oldSha256", *moveHash},
+            {"destProjectId", project},
+            {"destFolder", f.folder().string()},
+            {"target", "Imported/crashed-move-hashonly.txt"},
+            {"sha256", *moveHash},
+            {"stagingPart", movePart},
+        };
+        writeFile(staging / (moveOpId + ".json"), moveJournal.dump());
+
+        // (CPP-10) Orphan staging files: collect-<32-hex>.part + Windows non-dot-prefixed .tmp + unrelated user file.
+        const std::string collectOrphan = "collect-" + hex32() + ".part";
+        const std::string winBakTmp = hex32() + ".bak." + hex32() + ".tmp";
+        const std::string winCollectTmp = "collect-" + hex32() + ".part." + hex32() + ".tmp";
+        const std::string unrelatedFile = "user-keep.txt";
+        writeFile(staging / collectOrphan, "stale-collect");
+        writeFile(staging / winBakTmp, "stale-win-bak-tmp");
+        writeFile(staging / winCollectTmp, "stale-win-collect-tmp");
+        writeFile(staging / unrelatedFile, "do-not-delete");
+
+        // (CPP-11) Seed 270 __asset_import_receipt__ rows + 3 stale __asset_op_commit__ rows.
+        for (int i = 0; i < 270; ++i) {
+            const std::string mid = hex32();
+            const std::string ts = std::string("2026-01-01T00:") + (i / 60 < 10 ? "0" : "") + std::to_string(i / 60) + ":" +
+                                   (i % 60 < 10 ? "0" : "") + std::to_string(i % 60) + ".000Z";
+            sql(f.database,
+                "INSERT INTO document_mutations (id, kind, document_id, mutation_id, result_updated_at, schema_version, "
+                "stripped_json, left_file_json, created_at) VALUES ('" + hex32() + "', '__asset_import_receipt__', '1', '" +
+                    mid + "', '" + ts + "', 1, '[]', '{\"assetId\":\"" + mid + "\",\"projectId\":\"" + project + "\"}', '" + ts + "')");
+        }
+        for (int i = 0; i < 3; ++i) {
+            const std::string mid = hex32();
+            sql(f.database,
+                "INSERT INTO document_mutations (id, kind, document_id, mutation_id, result_updated_at, schema_version, "
+                "stripped_json, left_file_json, created_at) VALUES ('" + hex32() + "', '__asset_op_commit__', '1', '" +
+                    mid + "', '2026-01-01T00:00:00.000Z', 1, '[]', '{}', '2026-01-01T00:00:00.000Z')");
+        }
+
+        auto client = connect(f.database);
+        (void)okValue(client->call("daemon.status").wait(), "CARBON recover daemon started");
+
+        // Verify CPP-2 recovery cleaned non-empty hash-only orphans + staging parts + journals, kept divergent file.
+        require(!fs::exists(importedDir / "crashed-copy-hashonly.txt"), "CARBON-CPP-2: crashed copy_project non-empty orphan removed");
+        require(!fs::exists(staging / copyPart), "CARBON-CPP-2: copy_project stagingPart removed");
+        require(!fs::exists(staging / (copyOpId + ".json")), "CARBON-CPP-2: copy_project journal removed");
+        require(readFile(importedDir / "divergent-keep.txt") == "unrelated-user-content",
+                "CARBON-CPP-2: divergent file preserved during copy_project recovery");
+        require(!fs::exists(importedDir / "crashed-move-hashonly.txt"), "CARBON-CPP-2: crashed moving_project non-empty orphan removed");
+        require(!fs::exists(staging / movePart), "CARBON-CPP-2: moving_project stagingPart removed");
+        require(!fs::exists(staging / (moveOpId + ".json")), "CARBON-CPP-2: moving_project journal removed");
+
+        // Verify CPP-10 orphan sweep.
+        require(!fs::exists(staging / collectOrphan), "CARBON-CPP-10: collect-<32-hex>.part swept on startup");
+        require(!fs::exists(staging / winBakTmp), "CARBON-CPP-10: Windows <32-hex>.bak.<32-hex>.tmp swept on startup");
+        require(!fs::exists(staging / winCollectTmp), "CARBON-CPP-10: Windows collect-*.part.<32-hex>.tmp swept on startup");
+        require(readFile(staging / unrelatedFile) == "do-not-delete", "CARBON-CPP-10: non-daemon file preserved");
+
+        // Verify CPP-11 pruning on startup AND on subsequent import.
+        const std::string receiptsAfterBoot =
+            sqlText(f.database, "SELECT count(*) FROM document_mutations WHERE kind = '__asset_import_receipt__' AND document_id = '1'");
+        const std::string commitsAfterBoot =
+            sqlText(f.database, "SELECT count(*) FROM document_mutations WHERE kind = '__asset_op_commit__'");
+        require(receiptsAfterBoot == "256", "CARBON-CPP-11: startup pruned import receipts to 256, got " + receiptsAfterBoot);
+        require(commitsAfterBoot == "0", "CARBON-CPP-11: startup pruned stale __asset_op_commit__ rows, got " + commitsAfterBoot);
+
+        const Json sNew = stage(*client, f, "prune-check.txt", "prune-bytes");
+        (void)okValue(client->call("assets.import", {{"handle", sNew.at("handle")}}).wait(), "CARBON-CPP-11 import");
+        const std::string receiptsAfterImport =
+            sqlText(f.database, "SELECT count(*) FROM document_mutations WHERE kind = '__asset_import_receipt__' AND document_id = '1'");
+        require(receiptsAfterImport == "256", "CARBON-CPP-11: import kept receipt count bounded at 256, got " + receiptsAfterImport);
+
+        close(client);
+        finish(f);
+    }
+
+    // CARBON-ASSET-CPP-3, CPP-4, CPP-6, CPP-7, CPP-8, CPP-9: confinement, pathconf, metadata stripping, rescan safety.
+    {
+        const Fixture f = makeFixture("gaps-carbon-confinement");
+        const std::string project = f.users.at("1").at("projectId");
+        auto client = connect(f.database);
+        const auto getRow = [&](const std::string& id) {
+            return payloadOf(okValue(client->call("rows.get", {{"kind", "asset"}, {"id", id}}).wait(), "rows.get " + id));
+        };
+
+        // (CPP-6) Case-sensitivity check matches actual volume pathconf + Unicode non-ASCII case folding.
+#if defined(__APPLE__) && defined(_PC_CASE_SENSITIVE)
+        const bool expectedCi = (::pathconf(f.folder().c_str(), _PC_CASE_SENSITIVE) == 0);
+        require(server::gapnames::isSameProjectPathAlias(f.folder(), "Shots/Hero.png", "Shots/hero.png") == expectedCi,
+                "CARBON-CPP-6: isSameProjectPathAlias matches pathconf(_PC_CASE_SENSITIVE)");
+#endif
+        require(server::gapfiles::foldPathCaseInsensitive("Shots/\xC3\x89t\xC3\xA9.png") ==
+                    server::gapfiles::foldPathCaseInsensitive("Shots/\xC3\xA9t\xC3\xA9.png"),
+                "CARBON-CPP-6: foldPathCaseInsensitive folds non-ASCII Unicode letters");
+
+        // (CPP-7) Metadata-only updateMetadata must strip collect_path/external_size/external_mtime from
+        // workspace assets and workspace_move_target from external assets so rescan inFluxPaths is not poisoned.
+        const Json wStaged = stage(*client, f, "ws-asset.txt", "ws-bytes");
+        const std::string wsId =
+            payloadOf(okValue(client->call("assets.import", {{"handle", wStaged.at("handle")}}).wait(), "CPP-7 import ws"))
+                .at("id").get<std::string>();
+        const Json wsUpdated = payloadOf(okValue(
+            client->call("assets.updateMetadata",
+                         {{"id", wsId},
+                          {"expectedMetadata", getRow(wsId).at("metadata")},
+                          {"metadata",
+                           {{"user_tag", "ok"},
+                            {"collect_path", "Media/poison1.png"},
+                            {"external_size", 123},
+                            {"external_mtime", 456},
+                            {"workspace_move_target", "Media/poison2.png"}}}})
+                .wait(),
+            "CPP-7 update workspace metadata"));
+        const Json& wsMeta = wsUpdated.at("metadata");
+        require(wsMeta.at("user_tag") == "ok" && !wsMeta.contains("collect_path") &&
+                    !wsMeta.contains("external_size") && !wsMeta.contains("external_mtime") &&
+                    !wsMeta.contains("workspace_move_target"),
+                "CARBON-CPP-7: workspace updateMetadata stripped reservation/external keys: " + wsMeta.dump());
+
+        const fs::path extFile = f.work / "cpp7-ext.png";
+        writeFile(extFile, "ext-bytes");
+        const std::string extId = payloadOf(okValue(
+            client->call("assets.createExternal", {{"path", extFile.string()}, {"projectId", project}}).wait(),
+            "CPP-7 create external")).at("id").get<std::string>();
+        const Json extUpdated = payloadOf(okValue(
+            client->call("assets.updateMetadata",
+                         {{"id", extId},
+                          {"expectedMetadata", getRow(extId).at("metadata")},
+                          {"metadata",
+                           {{"user_note", "ok2"},
+                            {"workspace_move_target", "Media/poison3.png"},
+                            {"collect_path", "Media/poison4.png"}}}})
+                .wait(),
+            "CPP-7 update external metadata"));
+        const Json& extMeta = extUpdated.at("metadata");
+        require(extMeta.at("user_note") == "ok2" && extMeta.contains("external_size") &&
+                    !extMeta.contains("workspace_move_target") && !extMeta.contains("collect_path"),
+                "CARBON-CPP-7: external updateMetadata stripped workspace_move_target & collect_path: " + extMeta.dump());
+
+        fs::create_directories(f.folder() / "Media");
+        writeFile(f.folder() / "Media" / "poison1.png", "poison1-bytes");
+        writeFile(f.folder() / "Media" / "poison3.png", "poison3-bytes");
+        const Reply rec7 = okValue(client->call("assets.rescan", {{"projectId", project}, {"reconcile", true}}).wait(), "CPP-7 rescan");
+        require(rec7.result.at("created").get<int>() >= 2,
+                "CARBON-CPP-7: rescan discovered Media/poison1.png & Media/poison3.png unpoisoned: " + rec7.result.dump());
+
+#if !defined(_WIN32)
+        // (CPP-3) removeEmptyDirectory & relink must never traverse symlinked parent directories or leaf symlinks.
+        const fs::path outsideTree = f.work / "cpp3-outside";
+        fs::create_directories(outsideTree / "TargetTree" / "EmptySub");
+        writeFile(outsideTree / "secret.png", "outside-secret-png");
+        fs::create_directory_symlink(outsideTree, f.folder() / "SymParent");
+        (void)okValue(client->call("assets.delete", {{"id", "dir:" + project + ":SymParent%2FTargetTree"}}).wait(),
+                      "CPP-3 delete dir through symlink parent");
+        require(fs::exists(outsideTree / "TargetTree" / "EmptySub"),
+                "CARBON-CPP-3: removeEmptyDirectory did not delete empty directory tree outside project root");
+
+        const Json relinkStaged = okValue(
+            client->call("assets.stage", {{"projectId", project}, {"name", "relink-orig.png"}, {"contentType", "image/png"}}).wait(),
+            "CPP-3 stage relink asset").result;
+        writeFile(relinkStaged.at("path").get<std::string>(), "orig-png-bytes");
+        const std::string relinkId =
+            payloadOf(okValue(client->call("assets.import", {{"handle", relinkStaged.at("handle")}}).wait(), "CPP-3 import relink asset"))
+                .at("id").get<std::string>();
+        refused(client->call("assets.relinkExternal", {{"id", relinkId}, {"path", "SymParent/secret.png"}}).wait(),
+                Errc::Invalid, "No file at", "CARBON-CPP-3: relink refused symlinked parent directory");
+        fs::create_symlink(outsideTree / "secret.png", f.folder() / "leaf-sym.png");
+        refused(client->call("assets.relinkExternal", {{"id", relinkId}, {"path", "leaf-sym.png"}}).wait(),
+                Errc::Invalid, "No file at", "CARBON-CPP-3: relink refused leaf symlink");
+        fs::remove(f.folder() / "leaf-sym.png");
+        fs::remove(f.folder() / "SymParent");
+
+        // (CPP-4) dropHandleFiles (discard & connectionClosed) and fillFrom must not follow symlinked staging dir or leaf.
+        const fs::path outsideStaging = f.work / "cpp4-outside-staging";
+        fs::create_directories(outsideStaging);
+        const Json sDiscard = okValue(
+            client->call("assets.stage", {{"projectId", project}, {"name", "d1.txt"}, {"contentType", "text/plain"}}).wait(),
+            "CPP-4 stage discard").result;
+        const std::string hDiscard = sDiscard.at("handle").get<std::string>();
+        writeFile(outsideStaging / (hDiscard + ".part"), "keep-outside-part");
+        writeFile(outsideStaging / (hDiscard + ".json"), "keep-outside-json");
+        const fs::path realStaging = f.folder() / ".nodetool" / "staging";
+        const fs::path savedStaging = f.work / "cpp4-saved-staging";
+        fs::rename(realStaging, savedStaging);
+        fs::create_directory_symlink(outsideStaging, realStaging);
+        (void)okValue(client->call("assets.discard", {{"handle", hDiscard}}).wait(), "CPP-4 discard with symlinked staging");
+        require(fs::exists(outsideStaging / (hDiscard + ".part")) && fs::exists(outsideStaging / (hDiscard + ".json")),
+                "CARBON-CPP-4: discard did not follow symlinked .nodetool/staging");
+        fs::remove(realStaging);
+        fs::rename(savedStaging, realStaging);
+
+        // fill / fillFrom against a leaf symlink target in staging.
+        const fs::path hostSrc = f.work / "cpp4-host-src.txt";
+        const fs::path outsideFillTarget = f.work / "cpp4-outside-fill-target.txt";
+        writeFile(hostSrc, "overwrite-attempt");
+        writeFile(outsideFillTarget, "must-remain-untouched");
+        const Json sFill = okValue(
+            client->call("assets.stage", {{"projectId", project}, {"name", "f1.txt"}, {"contentType", "text/plain"}}).wait(),
+            "CPP-4 stage fill").result;
+        const std::string hFill = sFill.at("handle").get<std::string>();
+        fs::remove(realStaging / (hFill + ".part"));
+        fs::create_symlink(outsideFillTarget, realStaging / (hFill + ".part"));
+        const auto fillRes = client->call("assets.import", {{"handle", hFill}, {"source", hostSrc.string()}}).wait();
+        require(!fillRes, "CARBON-CPP-4: import with source refused leaf symlink in staging");
+        require(readFile(outsideFillTarget) == "must-remain-untouched",
+                "CARBON-CPP-4: fill did not overwrite external symlink target");
+        require(!server::gapfiles::fillFrom(hostSrc, realStaging / (hFill + ".part")),
+                "CARBON-CPP-4: gapfiles::fillFrom directly refused leaf symlink");
+        require(readFile(outsideFillTarget) == "must-remain-untouched",
+                "CARBON-CPP-4: gapfiles::fillFrom left external symlink target untouched");
+        (void)client->call("assets.discard", {{"handle", hFill}}).wait();
+
+        // (CPP-8) fileInsideChecked must classify symlinked/non-dir intermediate parents as Outside/Error,
+        // NOT confirmed NotFound, so pruneMissing=true preserves the asset row and text_document_versions!
+        const fs::path cpp8Loc = f.work / "cpp8-proj";
+        fs::create_directories(cpp8Loc);
+        const std::string cpp8Proj = payloadOf(okValue(
+            client->call("projects.create", {{"name", "CPP8Proj"}, {"location", cpp8Loc.string()}}).wait(),
+            "CPP-8 create project")).at("id").get<std::string>();
+        const fs::path cpp8Folder = wire::pathFromUtf8(sqlText(f.database,
+            "SELECT w.path FROM projects p JOIN nodetool_workspaces w ON w.id = p.workspace_id WHERE p.id = '" + cpp8Proj + "'"));
+        const std::string docAssetId = hex32();
+        sql(f.database,
+            "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, workspace_path, size, favorite, created_at, updated_at) "
+            "VALUES ('" + docAssetId + "', '1', '" + cpp8Proj + "', '1', 'notes.md', 'text/markdown', 'NotesDir/notes.md', 5, 0, "
+            "'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')");
+        // Case A: intermediate parent replaced by dangling symlink to unmounted external drive.
+        fs::create_directory_symlink(f.work / "unmounted-ext-drive-absent", cpp8Folder / "NotesDir");
+        const Reply r8a = okValue(client->call("assets.rescan", {{"projectId", cpp8Proj}, {"pruneMissing", true}}).wait(), "CPP-8a v1");
+        const Reply r8b = okValue(client->call("assets.rescan", {{"projectId", cpp8Proj}, {"reconcile", true}, {"pruneMissing", true}}).wait(), "CPP-8a reconcile");
+        require(r8a.result.at("pruned").get<int>() == 0 && r8b.result.at("pruned").get<int>() == 0 && rowCount(f, docAssetId) == "1",
+                "CARBON-CPP-8: symlinked dangling intermediate parent NOT pruned: " + r8a.result.dump() + " / " + r8b.result.dump());
+        // Case B: intermediate parent replaced by a regular file (ENOTDIR).
+        fs::remove(cpp8Folder / "NotesDir");
+        writeFile(cpp8Folder / "NotesDir", "regular-file-not-a-dir");
+        const Reply r8c = okValue(client->call("assets.rescan", {{"projectId", cpp8Proj}, {"pruneMissing", true}}).wait(), "CPP-8b v1");
+        const Reply r8d = okValue(client->call("assets.rescan", {{"projectId", cpp8Proj}, {"reconcile", true}, {"pruneMissing", true}}).wait(), "CPP-8b reconcile");
+        require(r8c.result.at("pruned").get<int>() == 0 && r8d.result.at("pruned").get<int>() == 0 && rowCount(f, docAssetId) == "1",
+                "CARBON-CPP-8: non-directory intermediate parent NOT pruned: " + r8c.result.dump() + " / " + r8d.result.dump());
+        // Case C: genuine deletion of NotesDir -> confirmed NotFound -> pruned.
+        fs::remove(cpp8Folder / "NotesDir");
+        const Reply r8e = okValue(client->call("assets.rescan", {{"projectId", cpp8Proj}, {"pruneMissing", true}}).wait(), "CPP-8c genuine prune");
+        require(r8e.result.at("pruned").get<int>() == 1 && rowCount(f, docAssetId) == "0",
+                "CARBON-CPP-8: genuinely absent file IS pruned: " + r8e.result.dump());
+
+        // (CPP-9) copyToProject must refuse reading a nested child project's file through an in-project symlink Alias -> ChildProj.
+        const fs::path cpp9DestLoc = f.work / "cpp9-dest";
+        fs::create_directories(cpp9DestLoc);
+        const std::string cpp9DestProj = payloadOf(okValue(
+            client->call("projects.create", {{"name", "CPP9Dest"}, {"location", cpp9DestLoc.string()}}).wait(),
+            "CPP-9 create dest project")).at("id").get<std::string>();
+        fs::create_directories(f.folder() / "ChildProj" / ".nodetool");
+        writeFile(f.folder() / "ChildProj" / "shot.png", "child-project-secret");
+        fs::create_directory_symlink(f.folder() / "ChildProj", f.folder() / "Alias");
+        const std::string aliasAssetId = hex32();
+        sql(f.database,
+            "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, workspace_path, size, favorite, created_at, updated_at) "
+            "VALUES ('" + aliasAssetId + "', '1', '" + project + "', '1', 'shot.png', 'image/png', 'Alias/shot.png', 20, 0, "
+            "'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')");
+        refused(client->call("assets.copyToProject", {{"assetId", aliasAssetId}, {"projectId", cpp9DestProj}}).wait(),
+                Errc::Invalid, "folder of another project",
+                "CARBON-CPP-9: copyToProject refused nested child-project file reached through in-project symlink");
+        fs::remove(f.folder() / "Alias");
+#endif
+
+        // (CPP-2) End-to-end live copyToProject + moveToProject with staged-then-rename flow leaves staging empty.
+        const fs::path cpp2DestLoc = f.work / "cpp2-live-dest";
+        fs::create_directories(cpp2DestLoc);
+        const std::string cpp2DestProj = payloadOf(okValue(
+            client->call("projects.create", {{"name", "CPP2LiveDest"}, {"location", cpp2DestLoc.string()}}).wait(),
+            "CPP-2 live dest project")).at("id").get<std::string>();
+        const Json liveCopy = payloadOf(okValue(
+            client->call("assets.copyToProject", {{"assetId", wsId}, {"projectId", cpp2DestProj}}).wait(),
+            "CPP-2 live copyToProject"));
+        require(liveCopy.at("project_id") == cpp2DestProj, "CARBON-CPP-2: live copyToProject succeeded");
+        const Json liveMoved = payloadOf(okValue(
+            client->call("assets.moveToProject", {{"assetId", wsId}, {"projectId", cpp2DestProj}}).wait(),
+            "CPP-2 live moveToProject"));
+        require(liveMoved.at("project_id") == cpp2DestProj && getRow(wsId).at("project_id") == cpp2DestProj,
+                "CARBON-CPP-2: live moveToProject succeeded");
+
+        // (CARBON-ASSET-R3-CPP-2) Cross-platform nested empty directory tree deletion via assets.delete:
+        // removes multi-level directories (Outer/Mid/Inner + Outer/Sibling) without holding open parent
+        // PinnedDir handles across child/leaf removal, and emits wire::Change::Deleted for Outer.
+        fs::create_directories(f.folder() / "Outer" / "Mid" / "Inner");
+        fs::create_directories(f.folder() / "Outer" / "Sibling");
+        const std::string nestedAssetId = hex32();
+        writeFile(f.folder() / "Outer" / "Mid" / "Inner" / "clip.txt", "nested-asset-bytes");
+        sql(f.database,
+            "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, workspace_path, size, favorite, created_at, updated_at) "
+            "VALUES ('" + nestedAssetId + "', '1', '" + project + "', '1', 'clip.txt', 'text/plain', 'Outer/Mid/Inner/clip.txt', 18, 0, "
+            "'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')");
+        Watch outerWatch;
+        outerWatch.attach(*client, "asset", "dir:" + project + ":Outer");
+        (void)okValue(client->call("assets.delete", {{"id", "dir:" + project + ":Outer"}}).wait(),
+                      "R3-CPP-2 delete nested directory Outer");
+        require(!fs::exists(f.folder() / "Outer"),
+                "CARBON-R3-CPP-2: nested directory tree Outer/Mid/Inner + Outer/Sibling fully removed");
+        require(waitChange(outerWatch, wire::Change::Deleted, 1),
+                "CARBON-R3-CPP-2: wire::Change::Deleted event emitted for Outer: " + outerWatch.dump());
+
+        // Also verify a nested tree containing a child project removes empty subtrees while preserving the child project.
+        fs::create_directories(f.folder() / "KeepTree" / "SubEmpty" / "LeafEmpty");
+        fs::create_directories(f.folder() / "KeepTree" / "ChildProj2" / ".nodetool");
+        (void)okValue(client->call("assets.delete", {{"id", "dir:" + project + ":KeepTree"}}).wait(),
+                      "R3-CPP-2 delete KeepTree with nested child project");
+        require(!fs::exists(f.folder() / "KeepTree" / "SubEmpty"),
+                "CARBON-R3-CPP-2: empty subtree SubEmpty/LeafEmpty removed inside kept parent");
+        require(fs::exists(f.folder() / "KeepTree" / "ChildProj2" / ".nodetool"),
+                "CARBON-R3-CPP-2: nested child project preserved inside KeepTree");
+        fs::remove_all(f.folder() / "KeepTree");
+
+        close(client);
+        finish(f);
+    }
+
+    // CARBON-ASSET-R3-CPP-1: startup recover() must not prune __asset_op_commit__ rows when any workspace
+    // folder is unmounted or unreadable in Pass 1, so remount recovery honors committed operations.
+    {
+        const Fixture f = makeFixture("gaps-carbon-r3-unmounted");
+        const fs::path extParent = f.work / "ext-mount-parent";
+        fs::create_directories(extParent);
+        std::string extProj;
+        fs::path extFolder;
+        {
+            auto client = connect(f.database);
+            extProj = payloadOf(okValue(
+                client->call("projects.create", {{"name", "ExtVolProj"}, {"location", extParent.string()}}).wait(),
+                "R3-CPP-1 create external project")).at("id").get<std::string>();
+            extFolder = wire::pathFromUtf8(sqlText(f.database,
+                "SELECT w.path FROM projects p JOIN nodetool_workspaces w ON w.id = p.workspace_id WHERE p.id = '" + extProj + "'"));
+            close(client);
+            stopDaemon(f.database);
+        }
+
+        // Seed a committed replaceBytes journal + backup + committed file + __asset_op_commit__ marker on extFolder.
+        const fs::path extStaging = extFolder / ".nodetool" / "staging";
+        fs::create_directories(extStaging);
+        const std::string committedBytes = "committed-new-hero-bytes";
+        const std::string staleBackupBytes = "stale-old-hero-backup";
+        const fs::path heroPath = extFolder / "hero.txt";
+        writeFile(heroPath, committedBytes);
+        const auto heroFacts = server::gapfiles::factsOf(heroPath);
+        const auto heroSha = server::gapfiles::sha256File(heroPath);
+        if (!heroFacts.has_value() || !heroSha.has_value()) throw std::runtime_error("R3-CPP-1 hero facts/hash");
+        const std::string opId = hex32();
+        const std::string assetId = hex32();
+        const std::string backupName = opId + ".bak";
+        writeFile(extStaging / backupName, staleBackupBytes);
+        const auto origSha = server::gapfiles::sha256File(extStaging / backupName);
+        if (!origSha.has_value()) throw std::runtime_error("R3-CPP-1 backup hash");
+        const Json journal = {
+            {"state", "replaced"},
+            {"opId", opId},
+            {"hasCommitMarker", true},
+            {"userId", "1"},
+            {"projectId", extProj},
+            {"assetId", assetId},
+            {"target", "hero.txt"},
+            {"backup", backupName},
+            {"existedBefore", true},
+            {"newSha256", *heroSha},
+            {"origSha256", *origSha},
+            {"device", heroFacts->device},
+            {"inode", heroFacts->inode},
+            {"nextUpdatedAt", "2026-01-01T00:00:05.000Z"},
+        };
+        writeFile(extStaging / (opId + ".json"), journal.dump());
+        sql(f.database,
+            "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, workspace_path, size, favorite, created_at, updated_at) "
+            "VALUES ('" + assetId + "', '1', '" + extProj + "', '1', 'hero.txt', 'text/plain', 'hero.txt', " +
+            std::to_string(committedBytes.size()) + ", 0, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:05.000Z')");
+        sql(f.database,
+            "INSERT INTO document_mutations (id, kind, document_id, mutation_id, result_updated_at, schema_version, "
+            "stripped_json, left_file_json, created_at) VALUES ('" + hex32() + "', '__asset_op_commit__', '1', '" +
+            opId + "', '2026-01-01T00:00:05.000Z', 1, '[]', '{}', '2026-01-01T00:00:05.000Z')");
+
+        // Unmount extFolder, boot daemon, and verify __asset_op_commit__ is NOT pruned while unmounted.
+        const fs::path extUnmounted = f.work / "ext-mount-offline";
+        fs::rename(extFolder, extUnmounted);
+        {
+            auto client = connect(f.database);
+            (void)okValue(client->call("daemon.status").wait(), "R3-CPP-1 daemon boot while unmounted");
+            close(client);
+            stopDaemon(f.database);
+        }
+        const std::string commitsWhileUnmounted =
+            sqlText(f.database, "SELECT count(*) FROM document_mutations WHERE kind = '__asset_op_commit__' AND mutation_id = '" + opId + "'");
+        require(commitsWhileUnmounted == "1",
+                "CARBON-R3-CPP-1: __asset_op_commit__ preserved while workspace unmounted, got " + commitsWhileUnmounted);
+
+        // Remount extFolder, boot daemon, and verify committed bytes stay intact and journal/commit marker clean up.
+        fs::rename(extUnmounted, extFolder);
+        {
+            auto client = connect(f.database);
+            (void)okValue(client->call("daemon.status").wait(), "R3-CPP-1 daemon boot after remount");
+            close(client);
+            stopDaemon(f.database);
+        }
+        require(readFile(heroPath) == committedBytes,
+                "CARBON-R3-CPP-1: remount recovery preserved committed bytes instead of rolling back to stale backup");
+        require(!fs::exists(extStaging / (opId + ".json")) && !fs::exists(extStaging / backupName),
+                "CARBON-R3-CPP-1: remount recovery cleaned journal and backup after confirming commit");
+        const std::string commitsAfterRemount =
+            sqlText(f.database, "SELECT count(*) FROM document_mutations WHERE kind = '__asset_op_commit__'");
+        require(commitsAfterRemount == "0",
+                "CARBON-R3-CPP-1: __asset_op_commit__ pruned once all folders recovered, got " + commitsAfterRemount);
+
+        // Non-NotFound .nodetool / staging open failures in Pass 1 must also retain __asset_op_commit__ rows.
+        const std::string guardOpId = hex32();
+        sql(f.database,
+            "INSERT INTO document_mutations (id, kind, document_id, mutation_id, result_updated_at, schema_version, "
+            "stripped_json, left_file_json, created_at) VALUES ('" + hex32() + "', '__asset_op_commit__', '1', '" +
+            guardOpId + "', '2026-01-01T00:00:06.000Z', 1, '[]', '{}', '2026-01-01T00:00:06.000Z')");
+        // Case A: .nodetool/staging replaced with a regular file (stat != NotFound, openChildDir fails).
+        fs::remove_all(extStaging);
+        writeFile(extStaging, "not-a-directory");
+        {
+            auto client = connect(f.database);
+            (void)okValue(client->call("daemon.status").wait(), "R3-CPP-1 boot with non-dir staging");
+            close(client);
+            stopDaemon(f.database);
+        }
+        require(sqlText(f.database, "SELECT count(*) FROM document_mutations WHERE kind = '__asset_op_commit__' AND mutation_id = '" + guardOpId + "'") == "1",
+                "CARBON-R3-CPP-1: __asset_op_commit__ preserved when .nodetool/staging is non-directory");
+        fs::remove(extStaging);
+
+        // Case B: .nodetool replaced with a regular file (stat != NotFound, openChildDir fails).
+        fs::remove_all(extFolder / ".nodetool");
+        writeFile(extFolder / ".nodetool", "not-a-directory");
+        {
+            auto client = connect(f.database);
+            (void)okValue(client->call("daemon.status").wait(), "R3-CPP-1 boot with non-dir .nodetool");
+            close(client);
+            stopDaemon(f.database);
+        }
+        require(sqlText(f.database, "SELECT count(*) FROM document_mutations WHERE kind = '__asset_op_commit__' AND mutation_id = '" + guardOpId + "'") == "1",
+                "CARBON-R3-CPP-1: __asset_op_commit__ preserved when .nodetool is non-directory");
+        fs::remove(extFolder / ".nodetool");
+
+#if !defined(_WIN32)
+        // Case C: unreadable .nodetool/staging directory (chmod 0000 -> openChildDir/listEntryNames failure).
+        if (::geteuid() != 0) {
+            fs::create_directories(extStaging);
+            std::error_code permEc;
+            fs::permissions(extStaging, fs::perms::none, fs::perm_options::replace, permEc);
+            {
+                auto client = connect(f.database);
+                (void)okValue(client->call("daemon.status").wait(), "R3-CPP-1 boot with unreadable staging");
+                close(client);
+                stopDaemon(f.database);
+            }
+            fs::permissions(extStaging, fs::perms::owner_all, fs::perm_options::replace, permEc);
+            require(sqlText(f.database, "SELECT count(*) FROM document_mutations WHERE kind = '__asset_op_commit__' AND mutation_id = '" + guardOpId + "'") == "1",
+                    "CARBON-R3-CPP-1: __asset_op_commit__ preserved when .nodetool/staging is unreadable");
+        }
+#endif
+
+        // Once restored to healthy state, stale guardOpId is cleanly pruned on next boot.
+        {
+            auto client = connect(f.database);
+            (void)okValue(client->call("daemon.status").wait(), "R3-CPP-1 boot after restoring healthy state");
+            close(client);
+            stopDaemon(f.database);
+        }
+        require(sqlText(f.database, "SELECT count(*) FROM document_mutations WHERE kind = '__asset_op_commit__'") == "0",
+                "CARBON-R3-CPP-1: stale __asset_op_commit__ pruned after workspace restored");
+
+        finish(f);
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -1530,7 +3262,16 @@ int main(int argc, char** argv) try {
                      {"manageWrites", manageWrites},
                      {"manageRefusals", manageRefusals},
                      {"manageOracle", manageOracle},
-                     {"fsHardeningRegressions", fsHardeningRegressions}});
+                     {"fsHardeningRegressions", fsHardeningRegressions},
+                     {"unifiedStageAndImport", unifiedStageAndImport},
+                     {"unifiedReplaceBytes", unifiedReplaceBytes},
+                     {"unifiedUpdateMetadataAndRelink", unifiedUpdateMetadataAndRelink},
+                     {"unifiedExternalLocalPathCollect", unifiedExternalLocalPathCollect},
+                     {"unifiedCopyAndMoveProjects", unifiedCopyAndMoveProjects},
+                     {"unifiedDirectoryPaginationAndFolderLock", unifiedDirectoryPaginationAndFolderLock},
+                     {"unifiedRescanReconcile", unifiedRescanReconcile},
+                     {"astraReviewRegressions", astraReviewRegressions},
+                     {"carbonReviewRegressions", carbonReviewRegressions}});
 } catch (...) {
     return EXIT_FAILURE;
 }

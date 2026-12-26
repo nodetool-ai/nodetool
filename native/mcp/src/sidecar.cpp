@@ -20,6 +20,7 @@
 #include <mutex>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <stop_token>
 #include <thread>
 #include <utility>
@@ -147,6 +148,7 @@ fs::path backendFolder(const fs::path& selfDir) {
 #endif
 }
 
+// Resolved paths for launching a sidecar child process. Value.
 struct ResolvedProgram {
     fs::path node;
     fs::path script;
@@ -306,7 +308,8 @@ Result<int> freeLoopbackPort() {
     return port;
 }
 
-// Child process handle. Guarded by SidecarTools::State::mutex.
+// Child process handle. Guarded by SidecarTools::State::Shared::mutex while
+// active; ownership transfers to ProcessReaper when retired.
 struct SidecarProcess {
 #if defined(_WIN32)
     HANDLE process = nullptr;
@@ -350,18 +353,67 @@ std::optional<std::string> pollExited(SidecarProcess& proc, const fs::path& logP
 #endif
 }
 
-void stopProcess(SidecarProcess& proc) {
+// Begins a graceful stop (closes stdin pipe and sends SIGTERM on POSIX) without waiting.
+// Returns true once the process has already exited (or was not running).
+bool initiateStopProcess(SidecarProcess& proc) noexcept {
+#if defined(_WIN32)
+    if (proc.stdinWrite != nullptr) {
+        ::CloseHandle(proc.stdinWrite);
+        proc.stdinWrite = nullptr;
+    }
+    if (proc.process == nullptr) return true;
+    if (::WaitForSingleObject(proc.process, 0) == WAIT_OBJECT_0) {
+        ::CloseHandle(proc.process);
+        proc.process = nullptr;
+        return true;
+    }
+    return false;
+#else
+    if (proc.stdinWrite >= 0) {
+        (void)::close(proc.stdinWrite);
+        proc.stdinWrite = -1;
+    }
+    if (proc.pid <= 0) return true;
+    int status = 0;
+    if (::waitpid(proc.pid, &status, WNOHANG) > 0) {
+        proc.pid = -1;
+        return true;
+    }
+    (void)::kill(proc.pid, SIGTERM);
+    return false;
+#endif
+}
+
+// Non-blocking reap check. Returns true once the process is gone and cleaned up.
+bool pollReaped(SidecarProcess& proc) noexcept {
+#if defined(_WIN32)
+    if (proc.process == nullptr) return true;
+    if (::WaitForSingleObject(proc.process, 0) != WAIT_OBJECT_0) return false;
+    ::CloseHandle(proc.process);
+    proc.process = nullptr;
+    return true;
+#else
+    if (proc.pid <= 0) return true;
+    int status = 0;
+    const pid_t got = ::waitpid(proc.pid, &status, WNOHANG);
+    if (got > 0 || (got < 0 && errno == ECHILD)) {
+        proc.pid = -1;
+        return true;
+    }
+    return false;
+#endif
+}
+
+// Force-kills and reaps a process whose graceful stop deadline elapsed.
+void forceKillProcess(SidecarProcess& proc) noexcept {
 #if defined(_WIN32)
     if (proc.stdinWrite != nullptr) {
         ::CloseHandle(proc.stdinWrite);
         proc.stdinWrite = nullptr;
     }
     if (proc.process != nullptr) {
-        const DWORD wait = ::WaitForSingleObject(proc.process, static_cast<DWORD>(kStopTimeout.count() * 1000));
-        if (wait != WAIT_OBJECT_0) {
-            (void)::TerminateProcess(proc.process, 1);
-            (void)::WaitForSingleObject(proc.process, 1000);
-        }
+        (void)::TerminateProcess(proc.process, 1);
+        (void)::WaitForSingleObject(proc.process, 1000);
         ::CloseHandle(proc.process);
         proc.process = nullptr;
     }
@@ -371,20 +423,211 @@ void stopProcess(SidecarProcess& proc) {
         proc.stdinWrite = -1;
     }
     if (proc.pid <= 0) return;
-    const pid_t pid = proc.pid;
-    proc.pid = -1;
+    const pid_t pid = std::exchange(proc.pid, -1);
     int status = 0;
     if (::waitpid(pid, &status, WNOHANG) > 0) return;
-    (void)::kill(pid, SIGTERM);
-    const auto deadline = Clock::now() + kStopTimeout;
-    while (Clock::now() < deadline) {
-        if (::waitpid(pid, &status, WNOHANG) > 0) return;
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    }
     (void)::kill(pid, SIGKILL);
     while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
 #endif
 }
+
+void stopProcess(SidecarProcess& proc) {
+    if (initiateStopProcess(proc)) return;
+    const auto deadline = Clock::now() + kStopTimeout;
+    while (Clock::now() < deadline) {
+        if (pollReaped(proc)) return;
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    forceKillProcess(proc);
+}
+
+// Reaps retired child sidecars off the caller thread so dropEndpoint() never
+// holds Shared::mutex or stalls workers across the 4-second SIGTERM wait.
+// Thread-safe: `State::mutex` guards `retiring`, `stop` and lazy creation of
+// `m_thread`. If starting the reaper thread or queuing fails, `retire()` keeps
+// ownership locally and stops/reaps the child synchronously without throwing.
+// `stop()` and `~ProcessReaper()` join `m_thread` and synchronously drain any
+// remaining unassigned entries in `retiring`.
+class ProcessReaper {
+public:
+    using ThreadFactory = std::function<std::thread(std::function<void()>)>;
+
+    explicit ProcessReaper(ThreadFactory factory = {})
+        : m_state(std::make_shared<State>()), m_threadFactory(std::move(factory)) {}
+
+    ~ProcessReaper() { stop(); }
+    ProcessReaper(const ProcessReaper&) = delete;
+    ProcessReaper& operator=(const ProcessReaper&) = delete;
+
+    void retire(SidecarProcess proc) noexcept {
+        if (!proc.running()) return;
+        if (initiateStopProcess(proc)) return;
+        const auto deadline = Clock::now() + kStopTimeout;
+        bool stopDirect = false;
+        try {
+            {
+                const std::lock_guard lock(m_state->mutex);
+                if (m_state->stop) {
+                    stopDirect = true;
+                } else {
+                    m_state->retiring.reserve(m_state->retiring.size() + 1);
+                    if (!m_thread.joinable()) {
+                        // Owned by ProcessReaper; stop() and ~ProcessReaper() join before destruction.
+                        m_thread = startThread();
+                    }
+                    m_state->retiring.push_back(RetiringProcess{proc, deadline});
+                }
+            }
+        } catch (...) {
+            stopDirect = true;
+        }
+        if (stopDirect) {
+            finishOneSync(proc, deadline);
+            return;
+        }
+        m_state->cv.notify_one();
+    }
+
+    void stop() noexcept {
+        std::thread thread;
+        std::vector<RetiringProcess> leftovers;
+        try {
+            {
+                const std::lock_guard lock(m_state->mutex);
+                m_state->stop = true;
+                thread = std::move(m_thread);
+                if (!thread.joinable()) {
+                    leftovers.swap(m_state->retiring);
+                }
+            }
+            m_state->cv.notify_all();
+        } catch (...) {  // NOLINT(bugprone-empty-catch): stop/destructor must not throw
+        }
+        if (thread.joinable()) {
+            try {
+                thread.join();
+            } catch (...) {  // NOLINT(bugprone-empty-catch): join failed; drain remaining entries below
+            }
+        }
+        try {
+            const std::lock_guard lock(m_state->mutex);
+            if (!m_state->retiring.empty()) {
+                if (leftovers.empty()) {
+                    leftovers.swap(m_state->retiring);
+                } else {
+                    try {
+                        leftovers.insert(leftovers.end(), m_state->retiring.begin(), m_state->retiring.end());
+                        m_state->retiring.clear();
+                    } catch (...) {
+                        for (auto& item : m_state->retiring) forceKillProcess(item.proc);
+                        m_state->retiring.clear();
+                    }
+                }
+            }
+        } catch (...) {  // NOLINT(bugprone-empty-catch): stop/destructor must not throw
+        }
+        if (!leftovers.empty()) finishRetiringSync(leftovers);
+    }
+
+private:
+    // One retired sidecar process and its SIGKILL deadline. Value.
+    struct RetiringProcess {
+        SidecarProcess proc;
+        Clock::time_point deadline;
+    };
+
+    // Thread-safe: `mutex` guards `retiring` and `stop`. Shared between
+    // ProcessReaper and its joined reaper thread so the worker lambda never
+    // captures raw `this` (rule 12).
+    struct State {
+        std::mutex mutex;
+        std::condition_variable cv;
+        std::vector<RetiringProcess> retiring;
+        bool stop = false;
+    };
+
+    static void finishOneSync(SidecarProcess& proc, Clock::time_point deadline) noexcept {
+        try {
+            while (Clock::now() < deadline) {
+                if (pollReaped(proc)) return;
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
+        } catch (...) {  // NOLINT(bugprone-empty-catch): fallback must force-kill child
+        }
+        forceKillProcess(proc);
+    }
+
+    static void finishRetiringSync(std::vector<RetiringProcess>& active) noexcept {
+        try {
+            while (!active.empty()) {
+                const auto now = Clock::now();
+                std::erase_if(active, [now](RetiringProcess& item) {
+                    if (pollReaped(item.proc)) return true;
+                    if (now >= item.deadline) {
+                        forceKillProcess(item.proc);
+                        return true;
+                    }
+                    return false;
+                });
+                if (!active.empty()) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
+        } catch (...) {  // NOLINT(bugprone-empty-catch): fallback must force-kill remaining children
+            for (auto& item : active) forceKillProcess(item.proc);
+            active.clear();
+        }
+    }
+
+    std::thread startThread() {
+        std::shared_ptr<State> state = m_state;
+        auto entry = [state = std::move(state)] { run(state); };
+        if (m_threadFactory) {
+            std::thread started = m_threadFactory(std::move(entry));
+            if (!started.joinable()) throw std::runtime_error("reaper thread factory returned non-joinable thread");
+            return started;
+        }
+        return std::thread(std::move(entry));
+    }
+
+    static void run(const std::shared_ptr<State>& state) noexcept {
+        std::vector<RetiringProcess> active;
+        try {
+            while (true) {
+                {
+                    std::unique_lock lock(state->mutex);
+                    if (active.empty()) {
+                        state->cv.wait(lock, [&state] { return state->stop || !state->retiring.empty(); });
+                    }
+                    if (!state->retiring.empty()) {
+                        active.reserve(active.size() + state->retiring.size());
+                        for (const auto& item : state->retiring) active.push_back(item);
+                        state->retiring.clear();
+                    }
+                    if (active.empty() && state->stop) return;
+                }
+                const auto now = Clock::now();
+                std::erase_if(active, [now](RetiringProcess& item) {
+                    if (pollReaped(item.proc)) return true;
+                    if (now >= item.deadline) {
+                        forceKillProcess(item.proc);
+                        return true;
+                    }
+                    return false;
+                });
+                if (!active.empty()) {
+                    std::unique_lock lock(state->mutex);
+                    state->cv.wait_for(lock, std::chrono::milliseconds(20), [&state] { return !state->retiring.empty(); });
+                }
+            }
+        } catch (...) {  // NOLINT(bugprone-empty-catch): worker thread must not terminate; reap active children
+            finishRetiringSync(active);
+        }
+    }
+
+    // Shared with the joined reaper thread so its lambda captures no raw `this` (rule 12).
+    std::shared_ptr<State> m_state;
+    ThreadFactory m_threadFactory;
+    std::thread m_thread;
+};
 
 #if !defined(_WIN32)
 // Builds a child environment by replacing or appending `overrides` onto the
@@ -688,7 +931,13 @@ fs::path defaultDataDir() {
 #endif
 }
 
+// Relay thread creates and destroys SidecarTools::State; worker tasks run on
+// `lane` and share `shared`.
 struct SidecarTools::State {
+    // Thread-safe: `mutex` guards `stopping`, `starting`, `generation`,
+    // `process`, `baseUrl`, `token` and `activeLogPath`; `nextId` is atomic;
+    // `fallback`, `config` and `unavailable` are immutable after construction;
+    // `reaper` and `http` are internally synchronized.
     // Shared between SidecarTools::State and in-flight Lane tasks so that a
     // timed-out Lane::shutdown() cannot free this state while a worker still runs.
     // Owns no Lane, so the last shared_ptr may safely drop on a Lane worker thread.
@@ -697,13 +946,16 @@ struct SidecarTools::State {
             : fallback(std::move(fallbackIn)),
               config(std::move(configIn)),
               unavailable(std::move(unavailableIn)),
+              reaper(config.reaperThreadFactory),
               http(makeHttpClient()) {}
 
         ~Shared() {
-            beginStop();
-            http.shutdown(Clock::now() + std::chrono::seconds(2));
-            const std::lock_guard lock(mutex);
-            stopProcess(process);
+            try {
+                beginStop();
+                http.shutdown(Clock::now() + std::chrono::seconds(2));
+                stopActiveAndReaper();
+            } catch (...) {  // NOLINT(bugprone-empty-catch): destructor must not throw
+            }
         }
 
         Shared(const Shared&) = delete;
@@ -718,6 +970,23 @@ struct SidecarTools::State {
         readyCv.notify_all();
     }
 
+    void retireActive() {
+        SidecarProcess old;
+        {
+            const std::lock_guard lock(mutex);
+            old = std::exchange(process, {});
+            baseUrl.clear();
+            token.clear();
+            ++generation;
+        }
+        reaper.retire(old);
+    }
+
+    void stopActiveAndReaper() {
+        retireActive();
+        reaper.stop();
+    }
+
     static net::Client makeHttpClient() {
         net::ClientOptions options;
         options.maxConcurrent = 8;
@@ -726,17 +995,19 @@ struct SidecarTools::State {
         return net::Client(std::move(options));
     }
 
+    // Resolved sidecar HTTP endpoint snapshot. Value.
     struct Endpoint {
         std::string baseUrl;
         std::string token;
         bool external = false;
+        std::uint64_t generation = 0;
     };
 
     // Worker thread only. Returns the ready sidecar endpoint, starting the
     // sidecar process once if needed. Concurrent callers share one launch.
     Result<Endpoint> ensureReady(std::stop_token stop) {
         if (!config.endpointUrl.empty()) {
-            return Endpoint{config.endpointUrl, config.token, true};
+            return Endpoint{config.endpointUrl, config.token, true, 0};
         }
         std::unique_lock lock(mutex);
         while (true) {
@@ -749,8 +1020,9 @@ struct SidecarTools::State {
                 if (pollExited(process, activeLogPath).has_value()) {
                     baseUrl.clear();
                     token.clear();
+                    ++generation;
                 } else {
-                    return Endpoint{baseUrl, token, false};
+                    return Endpoint{baseUrl, token, false, generation};
                 }
             }
             starting = true;
@@ -762,26 +1034,40 @@ struct SidecarTools::State {
                 readyCv.notify_all();
                 return launched.error();
             }
-            process = std::move(launched.value().process);
+            if (stopping) {
+                SidecarProcess aborted = std::exchange(launched.value().process, {});
+                lock.unlock();
+                readyCv.notify_all();
+                reaper.retire(aborted);
+                return Error{Errc::Cancelled, "The relay is closing.", {}};
+            }
+            process = std::exchange(launched.value().process, {});
             baseUrl = std::move(launched.value().baseUrl);
             token = std::move(launched.value().token);
             activeLogPath = std::move(launched.value().logPath);
-            Endpoint out{baseUrl, token, false};
+            ++generation;
+            Endpoint out{baseUrl, token, false, generation};
             readyCv.notify_all();
             return out;
         }
     }
 
     // Worker thread only. Drops a sidecar that stopped answering so the next
-    // ensureReady() spawns a fresh one.
-    void dropEndpoint(const std::string& failedUrl) {
-        const std::lock_guard lock(mutex);
-        if (baseUrl != failedUrl) return;
-        stopProcess(process);
-        baseUrl.clear();
-        token.clear();
+    // ensureReady() spawns a fresh one. Never holds `mutex` across stopProcess.
+    void dropEndpoint(const std::string& failedUrl, std::uint64_t failedGeneration) {
+        SidecarProcess old;
+        {
+            const std::lock_guard lock(mutex);
+            if (generation != failedGeneration || baseUrl != failedUrl) return;
+            old = std::exchange(process, {});
+            baseUrl.clear();
+            token.clear();
+            ++generation;
+        }
+        reaper.retire(old);
     }
 
+    // Newly launched sidecar child and connection details. Value.
     struct Launched {
         SidecarProcess process;
         std::string baseUrl;
@@ -792,6 +1078,8 @@ struct SidecarTools::State {
     // Worker thread only. Waits for one buffered HTTP response using Op::forward
     // so it runs cleanly on Lane threads without hitting Op::wait's Worker-only check.
     Result<net::Response> sendSync(net::Request req, std::stop_token stop) {
+        // Thread-safe: `mutex` guards `result` and `cv`. Shared between this
+        // waiter and the libcurl completion callback.
         struct Sync {
             std::mutex mutex;
             std::condition_variable_any cv;
@@ -893,7 +1181,7 @@ struct SidecarTools::State {
             auto response = sendSync(std::move(req), stop);
             if (!response) {
                 if (attempt == 0 && !endpoint.value().external && !stop.stop_requested() && !isStopping()) {
-                    dropEndpoint(endpoint.value().baseUrl);
+                    dropEndpoint(endpoint.value().baseUrl, endpoint.value().generation);
                     continue;
                 }
                 return response.error().message;
@@ -942,10 +1230,14 @@ struct SidecarTools::State {
     std::condition_variable readyCv;
     bool stopping = false;
     bool starting = false;
+    std::uint64_t generation = 0;
     SidecarProcess process;
     std::string baseUrl;
     std::string token;
     fs::path activeLogPath;
+
+    // Stops retired sidecar children off Shared::mutex and joins in stopActiveAndReaper().
+    ProcessReaper reaper;
 
         // Destroyed after ~Shared shuts it down explicitly.
         net::Client http;
@@ -956,12 +1248,16 @@ struct SidecarTools::State {
           lane(kWorkerThreads) {}
 
     ~State() {
-        shared->beginStop();
-        lane.stop();
-        shared->http.shutdown(Clock::now() + std::chrono::seconds(2));
-        if (lane.shutdown(Clock::now() + kStopTimeout) == ShutdownStatus::Complete) {
-            const std::lock_guard lock(shared->mutex);
-            stopProcess(shared->process);
+        try {
+            shared->beginStop();
+            lane.stop();
+            shared->http.shutdown(Clock::now() + std::chrono::seconds(2));
+            // Retire the active sidecar immediately and unconditionally drain after
+            // lane.shutdown(), even if the lane timed out.
+            shared->retireActive();
+            (void)lane.shutdown(Clock::now() + kStopTimeout);
+            shared->stopActiveAndReaper();
+        } catch (...) {  // NOLINT(bugprone-empty-catch): destructor must not throw
         }
     }
 

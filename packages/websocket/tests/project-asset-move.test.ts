@@ -499,7 +499,8 @@ describe.each(["local", "cloud"] as const)(
         parent_id: null,
         name: "upload",
         content_type: "text/plain",
-        size: null
+        size: null,
+        metadata: { [Asset.PENDING_UPLOAD_KEY]: "upload-move-test" }
       });
       await mocks.adapter?.store(
         getAssetStorageKey(USER, upload.id, "text/plain"),
@@ -514,6 +515,12 @@ describe.each(["local", "cloud"] as const)(
       // finalize looks at the storage key.
       const adapter = mocks.adapter;
       if (!adapter) throw new Error("no adapter");
+      adapter.createUploadUrl ??= async (key: string) => ({
+        url: `https://uploads.test/${key}`,
+        method: "PUT",
+        headers: {},
+        expiresAt: Date.now() + 60_000
+      });
       const stat = adapter.stat.bind(adapter);
       let moveFirst = true;
       vi.spyOn(adapter, "stat").mockImplementation(async (uri) => {

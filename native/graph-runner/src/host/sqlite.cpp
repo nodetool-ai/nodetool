@@ -71,6 +71,8 @@ bool otherLiveProcess(long long pid) {
 #endif
 }
 
+// Parsed holder metadata from `writer.lock`.
+// Thread affinity: caller's stack frame only (value type).
 struct ManagedHolder {
   long long pid = 0;
   std::string appName;
@@ -123,6 +125,9 @@ std::optional<ManagedHolder> managedBy(const fs::path& path, long long owner) {
 // xFullPathname produced, which on unix has every symbolic link resolved, so a
 // link inside the directory that points out of it is refused here.
 
+// Registered per-(root, owner) SQLite VFS instance.
+// Thread affinity: immutable after registration; process-lifetime registry
+// guarded by mutex in sandboxVfs().
 struct SandboxVfs {
   sqlite3_vfs vfs{};
   sqlite3_vfs* base = nullptr;
@@ -305,34 +310,68 @@ std::string codeName(int code) {
 
 // --- state -------------------------------------------------------------------
 
+// RAII closer for a sqlite3 connection handle.
+// Thread affinity: the guest worker thread only.
+struct SqliteCloser {
+  void operator()(sqlite3* handle) const noexcept {
+    if (handle != nullptr) sqlite3_close_v2(handle);
+  }
+};
+using UniqueDb = std::unique_ptr<sqlite3, SqliteCloser>;
+
+// RAII finalizer for a sqlite3_stmt prepared statement handle.
+// Thread affinity: the guest worker thread only.
+struct SqliteStmtFinalizer {
+  void operator()(sqlite3_stmt* stmt) const noexcept {
+    if (stmt != nullptr) sqlite3_finalize(stmt);
+  }
+};
+using UniqueStmt = std::unique_ptr<sqlite3_stmt, SqliteStmtFinalizer>;
+
 // The busy wait of a connection that another thread may interrupt: SQLite's
 // own busy timeout sleeps through sqlite3_interrupt, this one stops.
 // Owned by State, destroyed after its connection closes.
+// Thread affinity: the guest worker thread only (reads sqlite3_is_interrupted,
+// which SQLite synchronizes against cross-thread sqlite3_interrupt).
 struct BusyWait {
   sqlite3* db = nullptr;
   int timeoutMs = 0;
   std::chrono::steady_clock::time_point since;
+  std::function<void(int)> onBusyWait;
 };
 
 int busyWait(void* arg, int count) {
   auto* wait = static_cast<BusyWait*>(arg);
   const auto now = std::chrono::steady_clock::now();
   if (count == 0) wait->since = now;
+  if (wait->onBusyWait) wait->onBusyWait(count);
   if (sqlite3_is_interrupted(wait->db)) return 0;
   if (now - wait->since >= std::chrono::milliseconds(wait->timeoutMs)) return 0;
   sqlite3_sleep(count < 10 ? 1 : 5);
   return 1;
 }
 
+// Engine-scoped test hook state kept until installSqlite reads it.
+// Thread affinity: guest worker thread only.
+constexpr const char* kSqliteBusyWaitHookState = "gr.sqliteBusyWaitHook";
+struct SqliteBusyWaitHookState final : js::NativePayload {
+  explicit SqliteBusyWaitHookState(std::function<void(int)> fn) : onBusyWait(std::move(fn)) {}
+  const std::function<void(int)> onBusyWait;
+};
+
+// Prepared statement entry owned by State.
+// Thread affinity: the guest worker thread only.
 struct Statement {
-  // native-rules #6: raw sqlite3_stmt finalized by hand
-  sqlite3_stmt* handle = nullptr;
+  UniqueStmt handle;
   int db = 0;
   bool reader = false;
+  bool active = false;
 };
 
 // Everything one guest context opened. Owned by the capability's functions,
 // so it closes when the engine that holds them is destroyed.
+// Thread affinity: the guest worker thread only; `connections` is shared with
+// the embedder for cross-thread interruptAll() and synchronized by its mutex.
 struct State {
   std::string root;      // canonical granted directory, or empty
   std::string given;     // the granted directory as named, lexically normal
@@ -342,24 +381,28 @@ struct State {
   bool queryOnly = false;
   // Shared with the embedder, which interrupts from another thread.
   std::shared_ptr<SqliteConnections> connections;
-  // native-rules #6: raw sqlite3 handles closed by hand in the destructor
-  std::unordered_map<int, sqlite3*> dbs;
-  std::unordered_map<int, Statement> statements;
+  // Optional test observer invoked inside busyWait on the guest thread.
+  std::function<void(int)> onBusyWait;
+  // Declaration order ensures busyWaits outlives dbs, and dbs outlives statements.
   std::unordered_map<sqlite3*, std::unique_ptr<BusyWait>> busyWaits;
+  std::unordered_map<int, UniqueDb> dbs;
+  std::unordered_map<int, Statement> statements;
   int next = 1;
 
   ~State() {
-    for (auto& [id, s] : statements) sqlite3_finalize(s.handle);
+    statements.clear();
     for (auto& [id, db] : dbs) {
-      if (connections) connections->remove(db);
-      sqlite3_close_v2(db);
+      (void)id;
+      if (connections && db) connections->remove(db.get());
     }
+    dbs.clear();
+    busyWaits.clear();
   }
 
   sqlite3* db(int id) {
     auto it = dbs.find(id);
     if (it == dbs.end()) fail("TypeError", "The database connection is not open");
-    return it->second;
+    return it->second.get();
   }
   Statement& statement(int id) {
     auto it = statements.find(id);
@@ -369,18 +412,23 @@ struct State {
   void close(int id) {
     auto it = dbs.find(id);
     if (it == dbs.end()) return;
+    for (const auto& [stmtId, s] : statements) {
+      (void)stmtId;
+      if (s.db == id && s.active) {
+        fail("SQLITE_BUSY", "Cannot close database while a statement is executing");
+      }
+    }
     for (auto s = statements.begin(); s != statements.end();) {
       if (s->second.db == id) {
-        sqlite3_finalize(s->second.handle);
         s = statements.erase(s);
       } else {
         ++s;
       }
     }
-    if (connections) connections->remove(it->second);
-    sqlite3_close_v2(it->second);
-    busyWaits.erase(it->second);
+    sqlite3* raw = it->second.get();
+    if (connections && raw != nullptr) connections->remove(raw);
     dbs.erase(it);
+    if (raw != nullptr) busyWaits.erase(raw);
   }
 };
 
@@ -396,6 +444,8 @@ fs::path pathFromUtf8(std::string_view utf8) {
 }
 
 // Resolves a guest database path inside the granted directory, or throws.
+// Rejects any symbolic link component below the canonical root BEFORE calling
+// weakly_canonical(), so same-directory symlinks cannot bypass SQLITE_OPEN_NOFOLLOW.
 std::string resolvePath(const State& state, const std::string& filename) {
   if (state.root.empty()) {
     fail("SQLITE_CANTOPEN",
@@ -403,20 +453,92 @@ std::string resolvePath(const State& state, const std::string& filename) {
   }
   if (filename.rfind("file:", 0) == 0) fail("SQLITE_CANTOPEN", "URI filenames are not supported: " + filename);
   const fs::path root = pathFromUtf8(state.root);
-  fs::path p = pathFromUtf8(filename);
-  if (p.is_relative()) p = root / p;
-  p = p.lexically_normal();
+  const fs::path given = state.given.empty() ? fs::path{} : pathFromUtf8(state.given);
+  const fs::path rawPath = pathFromUtf8(filename);
+  fs::path p = rawPath.is_relative() ? (root / rawPath) : rawPath;
+  const fs::path normalized = p.lexically_normal();
   const auto outsideOf = [](const fs::path& dir, const fs::path& candidate) {
     const fs::path rel = candidate.lexically_relative(dir);
     return rel.empty() || *rel.begin() == ".." || rel == ".";
   };
   const auto outside = [&](const fs::path& candidate) { return outsideOf(root, candidate); };
   // The directory as named can sit below a symlink, such as /var -> /private/var
-  // on macOS. The canonical check below still refuses a link that leaves it.
-  const bool outsideGiven = state.given.empty() || outsideOf(pathFromUtf8(state.given), p);
-  if (outside(p) && outsideGiven) fail("SQLITE_CANTOPEN", "database path is outside the granted directory: " + filename);
+  // on macOS. The component walk below still refuses any symlink beneath `root`.
+  const bool outsideRoot = outside(normalized);
+  const bool outsideGiven = given.empty() || outsideOf(given, normalized);
+  if (outsideRoot && outsideGiven) {
+    fail("SQLITE_CANTOPEN", "database path is outside the granted directory: " + filename);
+  }
+
+  // Determine the suffix below the granted directory before canonicalization.
+  // If `rawPath` is relative, inspect its components directly so an intermediate
+  // symlink followed by `..` is still detected. Otherwise strip the matching
+  // prefix (`root` or `given`) and inspect the unnormalized remainder if possible.
+  fs::path relBelowRoot;
+  if (rawPath.is_relative()) {
+    relBelowRoot = rawPath;
+  } else {
+    auto stripPrefix = [](const fs::path& base, const fs::path& full, fs::path& out) -> bool {
+      auto bi = base.begin();
+      auto fi = full.begin();
+      while (bi != base.end() && fi != full.end()) {
+        if (*bi == "." || bi->empty()) {
+          ++bi;
+          continue;
+        }
+        if (*fi == "." || fi->empty()) {
+          ++fi;
+          continue;
+        }
+        if (*bi != *fi) return false;
+        ++bi;
+        ++fi;
+      }
+      while (bi != base.end() && (*bi == "." || bi->empty())) ++bi;
+      if (bi != base.end()) return false;
+      fs::path suffix;
+      for (; fi != full.end(); ++fi) suffix /= *fi;
+      out = std::move(suffix);
+      return true;
+    };
+    const bool hasDirectPrefix = (!outsideRoot && stripPrefix(root, p, relBelowRoot)) ||
+                                 (!outsideGiven && stripPrefix(given, p, relBelowRoot));
+    if (!hasDirectPrefix) {
+      relBelowRoot = !outsideRoot ? normalized.lexically_relative(root) : normalized.lexically_relative(given);
+    }
+  }
+
+  fs::path cur = root;
+  for (const auto& comp : relBelowRoot) {
+    if (comp.empty() || comp == ".") continue;
+    if (comp == "..") {
+      if (cur == root) {
+        fail("SQLITE_CANTOPEN", "database path is outside the granted directory: " + filename);
+      }
+      cur = cur.parent_path();
+      continue;
+    }
+    cur /= comp;
+    std::error_code symEc;
+    const fs::file_status st = fs::symlink_status(cur, symEc);
+    if (!symEc && fs::is_symlink(st)) {
+      std::error_code canonEc;
+      const fs::path target = fs::weakly_canonical(p, canonEc);
+      if (canonEc || outside(target)) {
+        fail("SQLITE_CANTOPEN", "database path is outside the granted directory: " + filename);
+      }
+      fail("SQLITE_CANTOPEN_SYMLINK", "database path contains a symbolic link: " + filename);
+    }
+    if (symEc && symEc != std::errc::no_such_file_or_directory && symEc != std::errc::not_a_directory) {
+      fail("SQLITE_CANTOPEN", "cannot inspect database path: " + filename);
+    }
+  }
+  if (cur == root) {
+    fail("SQLITE_CANTOPEN", "database path is outside the granted directory: " + filename);
+  }
+
   std::error_code ec;
-  const fs::path real = fs::weakly_canonical(p, ec);
+  const fs::path real = fs::weakly_canonical(cur, ec);
   if (ec || outside(real)) {
     fail("SQLITE_CANTOPEN", "database path is outside the granted directory: " + filename);
   }
@@ -436,10 +558,61 @@ int toInt(js::Engine& e, const js::Value& v) {
   return static_cast<int>(d);
 }
 
-js::Value newArray(js::Engine& e) {
-  js::Value ctor = e.get(e.global(), "Array");
-  return e.call(ctor, e.undefined(), {});
-}
+// Marks a prepared statement active for the duration of a host call so
+// re-entrant JavaScript (for example during parameter coercion or BigInt
+// conversion) cannot recursively execute, finalize, or close its database.
+// Always resets and clears bindings before releasing the active flag.
+//
+// Thread affinity: the guest's thread, stack-scoped to one host call.
+class StatementResetGuard {
+public:
+  explicit StatementResetGuard(Statement& stmt) : stmt_(&stmt) {
+    if (stmt_->active) fail("SQLITE_BUSY", "Cannot execute a statement while it is already active");
+    stmt_->active = true;
+  }
+  StatementResetGuard(const StatementResetGuard&) = delete;
+  StatementResetGuard& operator=(const StatementResetGuard&) = delete;
+  ~StatementResetGuard() noexcept {
+    if (stmt_ != nullptr) {
+      if (needsReset_) {
+        sqlite3_reset(stmt_->handle.get());
+        sqlite3_clear_bindings(stmt_->handle.get());
+      } else if (needsClearBindings_) {
+        sqlite3_clear_bindings(stmt_->handle.get());
+      }
+      stmt_->active = false;
+    }
+  }
+
+  // Resets the statement without releasing the active flag (which clears only
+  // on scope exit after any trailing metadata/error reads complete). Clears
+  // bindings immediately on SQLITE_OK; on error, callers read dbError before
+  // clearBindingsNow() / destructor so SQLite's error state on `db` stays intact.
+  int resetNow() noexcept {
+    if (stmt_ == nullptr || !needsReset_) return SQLITE_OK;
+    needsReset_ = false;
+    const int rc = sqlite3_reset(stmt_->handle.get());
+    if (rc == SQLITE_OK) {
+      sqlite3_clear_bindings(stmt_->handle.get());
+      needsClearBindings_ = false;
+    } else {
+      needsClearBindings_ = true;
+    }
+    return rc;
+  }
+
+  void clearBindingsNow() noexcept {
+    if (stmt_ != nullptr && needsClearBindings_) {
+      sqlite3_clear_bindings(stmt_->handle.get());
+      needsClearBindings_ = false;
+    }
+  }
+
+private:
+  Statement* stmt_ = nullptr;
+  bool needsReset_ = true;
+  bool needsClearBindings_ = false;
+};
 
 js::Value bigInt(js::Engine& e, sqlite3_int64 v) {
   js::Value ctor = e.get(e.global(), "BigInt");
@@ -475,7 +648,7 @@ void bindValues(js::Engine& e, sqlite3* db, sqlite3_stmt* s, const js::Value& va
   }
   for (size_t i = 0; i < kinds.size(); ++i) {
     const int index = static_cast<int>(i) + 1;
-    js::Value v = e.get(values, std::to_string(i));
+    js::Value v = e.getIndex(values, i);
     int rc = SQLITE_OK;
     switch (kinds[i]) {
       case 'n':
@@ -551,41 +724,99 @@ js::Value fnOpen(State& st, js::Engine& e, Args a) {
                               : mustExist ? SQLITE_OPEN_READWRITE
                                           : (SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE)) |
                     SQLITE_OPEN_NOMUTEX | (memory ? 0 : SQLITE_OPEN_NOFOLLOW);
-  struct SqliteCloser {
-    void operator()(sqlite3* handle) const noexcept {
-      if (handle != nullptr) sqlite3_close_v2(handle);
+  // Declared before `db` so busyWaits entry is erased AFTER sqlite3_close_v2 on rollback.
+  // Thread affinity: engine worker thread only (stack-scoped RAII guard).
+  struct BusyWaitGuard {
+    State& state;
+    sqlite3* ptr = nullptr;
+    bool active = false;
+    explicit BusyWaitGuard(State& s) noexcept : state(s) {}
+    BusyWaitGuard(const BusyWaitGuard&) = delete;
+    BusyWaitGuard& operator=(const BusyWaitGuard&) = delete;
+    BusyWaitGuard(BusyWaitGuard&&) = delete;
+    BusyWaitGuard& operator=(BusyWaitGuard&&) = delete;
+    ~BusyWaitGuard() noexcept {
+      if (active && ptr != nullptr) state.busyWaits.erase(ptr);
     }
-  };
+  } busyWaitGuard(st);
+
   sqlite3* rawDb = nullptr;
   const int rc = sqlite3_open_v2(path.c_str(), &rawDb, flags, st.vfs.c_str());
-  std::unique_ptr<sqlite3, SqliteCloser> db(rawDb);
+  UniqueDb db(rawDb);
   if (rc != SQLITE_OK) {
     const std::string message = db ? sqlite3_errmsg(db.get()) : sqlite3_errstr(rc);
     const int code = db ? sqlite3_extended_errcode(db.get()) : rc;
     fail(codeName(code), message);
   }
-  sqlite3_extended_result_codes(db.get(), 1);
+  sqlite3* const dbPtr = db.get();
+  // Declared after `db` so connections registration is removed BEFORE sqlite3_close_v2 on rollback.
+  // Thread affinity: engine worker thread only (stack-scoped RAII guard).
+  struct ConnectionGuard {
+    State& state;
+    sqlite3* ptr = nullptr;
+    bool active = false;
+    ConnectionGuard(State& s, sqlite3* p) noexcept : state(s), ptr(p) {}
+    ConnectionGuard(const ConnectionGuard&) = delete;
+    ConnectionGuard& operator=(const ConnectionGuard&) = delete;
+    ConnectionGuard(ConnectionGuard&&) = delete;
+    ConnectionGuard& operator=(ConnectionGuard&&) = delete;
+    ~ConnectionGuard() noexcept {
+      if (active && state.connections && ptr != nullptr) state.connections->remove(ptr);
+    }
+  } connectionGuard(st, dbPtr);
+
+  sqlite3_extended_result_codes(dbPtr, 1);
   if (st.connections) {
-    auto wait = std::make_unique<BusyWait>(BusyWait{db.get(), timeout, {}});
-    sqlite3_busy_handler(db.get(), busyWait, wait.get());
-    st.busyWaits[db.get()] = std::move(wait);
+    auto wait = std::make_unique<BusyWait>(BusyWait{dbPtr, timeout, {}, st.onBusyWait});
+    auto [it, inserted] = st.busyWaits.try_emplace(dbPtr, std::move(wait));
+    (void)inserted;
+    busyWaitGuard.ptr = dbPtr;
+    busyWaitGuard.active = true;
+    sqlite3_busy_handler(dbPtr, busyWait, it->second.get());
   } else {
-    sqlite3_busy_timeout(db.get(), timeout);
+    sqlite3_busy_timeout(dbPtr, timeout);
   }
-  sqlite3_db_config(db.get(), SQLITE_DBCONFIG_DEFENSIVE, 1, nullptr);
+  sqlite3_db_config(dbPtr, SQLITE_DBCONFIG_DEFENSIVE, 1, nullptr);
   if (!memory && shouldGuardSqlitePath(path, st.schemaGuard)) {
-    const SqliteSchemaCheckResult check = checkSqliteSchemaVersion(db.get(), st.schemaGuard);
+    const SqliteSchemaCheckResult check = checkSqliteSchemaVersion(dbPtr, st.schemaGuard);
     if (!check.ok()) {
       fail("SQLITE_SCHEMA", check.code + ": " + check.message);
     }
   }
   if (st.queryOnly && !memory) {
-    if (sqlite3_exec(db.get(), "PRAGMA query_only = ON", nullptr, nullptr, nullptr) != SQLITE_OK) dbError(db.get());
-    sqlite3_set_authorizer(db.get(), queryOnlyAuthorizer, nullptr);
+    if (sqlite3_exec(dbPtr, "PRAGMA query_only = ON", nullptr, nullptr, nullptr) != SQLITE_OK) dbError(dbPtr);
+    sqlite3_set_authorizer(dbPtr, queryOnlyAuthorizer, nullptr);
   }
-  if (st.connections) st.connections->add(db.get());
-  const int id = st.next++;
-  st.dbs[id] = db.release();
+  // Pre-allocate the map slot BEFORE publishing dbPtr to SqliteConnections, so
+  // rehash allocation failure cannot destroy UniqueDb while registered (ASTRA-R3-GR-4).
+  const int id = st.next;
+  auto [dbSlot, slotInserted] = st.dbs.try_emplace(id);
+  (void)slotInserted;
+  // Thread affinity: engine worker thread only (stack-scoped RAII guard).
+  struct DbSlotGuard {
+    State& state;
+    std::unordered_map<int, UniqueDb>::iterator it;
+    bool active = true;
+    DbSlotGuard(State& s, std::unordered_map<int, UniqueDb>::iterator i) noexcept : state(s), it(i) {}
+    DbSlotGuard(const DbSlotGuard&) = delete;
+    DbSlotGuard& operator=(const DbSlotGuard&) = delete;
+    DbSlotGuard(DbSlotGuard&&) = delete;
+    DbSlotGuard& operator=(DbSlotGuard&&) = delete;
+    ~DbSlotGuard() noexcept {
+      if (active) state.dbs.erase(it);
+    }
+  } dbSlotGuard(st, dbSlot);
+  if (st.connections) {
+    st.connections->add(dbPtr);
+    connectionGuard.active = true;
+  }
+  // All mutations below are noexcept: UniqueDb move-assignment transfers ownership
+  // into the pre-allocated slot without allocating or throwing.
+  dbSlot->second = std::move(db);
+  ++st.next;
+  dbSlotGuard.active = false;
+  connectionGuard.active = false;
+  busyWaitGuard.active = false;
   return e.number(id);
 }
 
@@ -597,21 +828,22 @@ js::Value fnClose(State& st, js::Engine& e, Args a) {
 bool skipped(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == ';'; }
 
 js::Value fnExec(State& st, js::Engine& e, Args a) {
-  sqlite3* db = st.db(toInt(e, a.at(0)));
+  const int dbId = toInt(e, a.at(0));
   const std::string sql = e.toString(a.at(1));
+  sqlite3* db = st.db(dbId);
   const char* p = sql.c_str();
   for (;;) {
     while (skipped(*p)) ++p;
-    // native-rules #6: raw sqlite3_stmt finalized by hand, leaks if step throws
-    sqlite3_stmt* s = nullptr;
+    sqlite3_stmt* rawStmt = nullptr;
     const char* tail = nullptr;
-    if (sqlite3_prepare_v2(db, p, -1, &s, &tail) != SQLITE_OK) dbError(db);
+    if (sqlite3_prepare_v2(db, p, -1, &rawStmt, &tail) != SQLITE_OK) dbError(db);
+    UniqueStmt s(rawStmt);
     p = tail;
-    if (s == nullptr) break;
+    if (!s) break;
     int rc;
-    do rc = sqlite3_step(s);
+    do rc = sqlite3_step(s.get());
     while (rc == SQLITE_ROW);
-    if (sqlite3_finalize(s) != SQLITE_OK) dbError(db);
+    if (sqlite3_finalize(s.release()) != SQLITE_OK) dbError(db);
   }
   return e.undefined();
 }
@@ -637,39 +869,52 @@ bool onlyComments(const char* tail) {
 
 js::Value fnPrepare(State& st, js::Engine& e, Args a) {
   const int dbId = toInt(e, a.at(0));
-  sqlite3* db = st.db(dbId);
   const std::string sql = e.toString(a.at(1));
   const bool pragma = a.size() > 2 && e.toBoolean(a.at(2));
-  // native-rules #6: raw sqlite3_stmt finalized by hand on each path
-  sqlite3_stmt* s = nullptr;
+  sqlite3* db = st.db(dbId);
+  sqlite3_stmt* rawStmt = nullptr;
   const char* tail = nullptr;
   if (sqlite3_prepare_v3(db, sql.c_str(), static_cast<int>(sql.size()) + 1,
-                         pragma ? 0 : SQLITE_PREPARE_PERSISTENT, &s, &tail) != SQLITE_OK) {
+                         pragma ? 0 : SQLITE_PREPARE_PERSISTENT, &rawStmt, &tail) != SQLITE_OK) {
     dbError(db);
   }
-  if (s == nullptr) fail("RangeError", "The supplied SQL string contains no statements");
+  UniqueStmt s(rawStmt);
+  if (!s) fail("RangeError", "The supplied SQL string contains no statements");
   if (!onlyComments(tail)) {
-    sqlite3_finalize(s);
     fail("RangeError", "The supplied SQL string contains more than one statement");
   }
   const int id = st.next++;
-  const int columnCount = sqlite3_column_count(s);
-  st.statements[id] = Statement{s, dbId, columnCount >= 1 || pragma};
+  const int columnCount = sqlite3_column_count(s.get());
+  const bool isReadonly = sqlite3_stmt_readonly(s.get()) != 0;
+  std::vector<std::optional<std::string>> paramNames;
+  for (int i = 1, n = sqlite3_bind_parameter_count(s.get()); i <= n; ++i) {
+    const char* name = sqlite3_bind_parameter_name(s.get(), i);
+    paramNames.emplace_back(name ? std::optional<std::string>(name) : std::nullopt);
+  }
+  std::vector<std::string> colNames;
+  colNames.reserve(static_cast<size_t>(columnCount));
+  for (int i = 0; i < columnCount; ++i) {
+    const char* name = sqlite3_column_name(s.get(), i);
+    colNames.emplace_back(name ? name : "");
+  }
+  st.statements.try_emplace(id, Statement{std::move(s), dbId, columnCount >= 1 || pragma, false});
 
   js::Value info = e.object();
   e.set(info, "id", e.number(id));
   e.set(info, "reader", e.boolean(columnCount >= 1 || pragma));
-  e.set(info, "readonly", e.boolean(sqlite3_stmt_readonly(s) != 0));
-  js::Value params = newArray(e);
-  for (int i = 1, n = sqlite3_bind_parameter_count(s); i <= n; ++i) {
-    const char* name = sqlite3_bind_parameter_name(s, i);
-    e.set(params, std::to_string(i - 1), name ? e.string(name) : e.null());
+  e.set(info, "readonly", e.boolean(isReadonly));
+  js::Value params = e.array();
+  for (size_t i = 0; i < paramNames.size(); ++i) {
+    if (const auto& name = paramNames[i]; name.has_value()) {
+      e.setIndex(params, i, e.string(*name));
+    } else {
+      e.setIndex(params, i, e.null());
+    }
   }
   e.set(info, "params", params);
-  js::Value columns = newArray(e);
-  for (int i = 0; i < columnCount; ++i) {
-    const char* name = sqlite3_column_name(s, i);
-    e.set(columns, std::to_string(i), e.string(name ? name : ""));
+  js::Value columns = e.array();
+  for (size_t i = 0; i < colNames.size(); ++i) {
+    e.setIndex(columns, i, e.string(colNames[i]));
   }
   e.set(info, "columns", columns);
   return info;
@@ -678,11 +923,17 @@ js::Value fnPrepare(State& st, js::Engine& e, Args a) {
 js::Value fnRun(State& st, js::Engine& e, Args a) {
   Statement& stmt = st.statement(toInt(e, a.at(0)));
   sqlite3* db = st.db(stmt.db);
-  bindValues(e, db, stmt.handle, a.at(1), e.toString(a.at(2)));
+  StatementResetGuard guard(stmt);
+  bindValues(e, db, stmt.handle.get(), a.at(1), e.toString(a.at(2)));
   const bool safe = e.toBoolean(a.at(3));
   const sqlite3_int64 before = sqlite3_total_changes64(db);
-  sqlite3_step(stmt.handle);
-  if (sqlite3_reset(stmt.handle) != SQLITE_OK) dbError(db);
+  sqlite3_step(stmt.handle.get());
+  if (guard.resetNow() != SQLITE_OK) {
+    const int code = sqlite3_extended_errcode(db);
+    const std::string message = sqlite3_errmsg(db);
+    guard.clearBindingsNow();
+    fail(codeName(code), message);
+  }
   const sqlite3_int64 changes = sqlite3_total_changes64(db) == before ? 0 : sqlite3_changes64(db);
   const sqlite3_int64 rowid = sqlite3_last_insert_rowid(db);
   js::Value info = e.object();
@@ -695,23 +946,29 @@ js::Value fnQuery(State& st, js::Engine& e, Args a) {
   Statement& stmt = st.statement(toInt(e, a.at(0)));
   sqlite3* db = st.db(stmt.db);
   if (!stmt.reader) fail("TypeError", "This statement does not return data. Use run() instead");
-  bindValues(e, db, stmt.handle, a.at(1), e.toString(a.at(2)));
+  StatementResetGuard guard(stmt);
+  bindValues(e, db, stmt.handle.get(), a.at(1), e.toString(a.at(2)));
   const bool safe = e.toBoolean(a.at(3));
   const int limit = toInt(e, a.at(4));
-  js::Value out = newArray(e);
+  js::Value out = e.array();
   size_t index = 0;
   int rows = 0;
-  while ((limit <= 0 || rows < limit) && sqlite3_step(stmt.handle) == SQLITE_ROW) {
+  while ((limit <= 0 || rows < limit) && sqlite3_step(stmt.handle.get()) == SQLITE_ROW) {
     // sqlite3_step may automatically recompile after a schema change.
-    const int columns = sqlite3_column_count(stmt.handle);
-    for (int c = 0; c < columns; ++c) e.set(out, std::to_string(index++), cell(e, stmt.handle, c, safe));
+    const int columns = sqlite3_column_count(stmt.handle.get());
+    for (int c = 0; c < columns; ++c) e.setIndex(out, index++, cell(e, stmt.handle.get(), c, safe));
     ++rows;
   }
-  if (sqlite3_reset(stmt.handle) != SQLITE_OK) dbError(db);
-  js::Value columns = newArray(e);
-  for (int c = 0, n = sqlite3_column_count(stmt.handle); c < n; ++c) {
-    const char* name = sqlite3_column_name(stmt.handle, c);
-    e.set(columns, std::to_string(c), e.string(name ? name : ""));
+  if (guard.resetNow() != SQLITE_OK) {
+    const int code = sqlite3_extended_errcode(db);
+    const std::string message = sqlite3_errmsg(db);
+    guard.clearBindingsNow();
+    fail(codeName(code), message);
+  }
+  js::Value columns = e.array();
+  for (int c = 0, n = sqlite3_column_count(stmt.handle.get()); c < n; ++c) {
+    const char* name = sqlite3_column_name(stmt.handle.get(), c);
+    e.setIndex(columns, static_cast<size_t>(c), e.string(name ? name : ""));
   }
   e.set(out, "columns", columns);
   return out;
@@ -720,15 +977,15 @@ js::Value fnQuery(State& st, js::Engine& e, Args a) {
 js::Value fnColumns(State& st, js::Engine& e, Args a) {
   Statement& stmt = st.statement(toInt(e, a.at(0)));
   if (!stmt.reader) fail("TypeError", "The columns() method is only for statements that return data");
-  js::Value out = newArray(e);
+  js::Value out = e.array();
   size_t index = 0;
   const auto text = [&](const char* s) { return s ? e.string(s) : e.null(); };
-  for (int c = 0, n = sqlite3_column_count(stmt.handle); c < n; ++c) {
-    e.set(out, std::to_string(index++), text(sqlite3_column_name(stmt.handle, c)));
-    e.set(out, std::to_string(index++), text(sqlite3_column_origin_name(stmt.handle, c)));
-    e.set(out, std::to_string(index++), text(sqlite3_column_table_name(stmt.handle, c)));
-    e.set(out, std::to_string(index++), text(sqlite3_column_database_name(stmt.handle, c)));
-    e.set(out, std::to_string(index++), text(sqlite3_column_decltype(stmt.handle, c)));
+  for (int c = 0, n = sqlite3_column_count(stmt.handle.get()); c < n; ++c) {
+    e.setIndex(out, index++, text(sqlite3_column_name(stmt.handle.get(), c)));
+    e.setIndex(out, index++, text(sqlite3_column_origin_name(stmt.handle.get(), c)));
+    e.setIndex(out, index++, text(sqlite3_column_table_name(stmt.handle.get(), c)));
+    e.setIndex(out, index++, text(sqlite3_column_database_name(stmt.handle.get(), c)));
+    e.setIndex(out, index++, text(sqlite3_column_decltype(stmt.handle.get(), c)));
   }
   return out;
 }
@@ -736,7 +993,7 @@ js::Value fnColumns(State& st, js::Engine& e, Args a) {
 js::Value fnFinalize(State& st, js::Engine& e, Args a) {
   auto it = st.statements.find(toInt(e, a.at(0)));
   if (it != st.statements.end()) {
-    sqlite3_finalize(it->second.handle);
+    if (it->second.active) fail("SQLITE_BUSY", "Cannot finalize a statement while it is executing");
     st.statements.erase(it);
   }
   return e.undefined();
@@ -744,12 +1001,13 @@ js::Value fnFinalize(State& st, js::Engine& e, Args a) {
 
 js::Value fnInTransaction(State& st, js::Engine& e, Args a) {
   auto it = st.dbs.find(toInt(e, a.at(0)));
-  return e.boolean(it != st.dbs.end() && sqlite3_get_autocommit(it->second) == 0);
+  return e.boolean(it != st.dbs.end() && sqlite3_get_autocommit(it->second.get()) == 0);
 }
 
 js::Value fnLoadExtension(State& st, js::Engine& e, Args a) {
-  sqlite3* db = st.db(toInt(e, a.at(0)));
+  const int dbId = toInt(e, a.at(0));
   const std::string name = e.toString(a.at(1));
+  sqlite3* db = st.db(dbId);
   if (name != "vec0") {
     fail("SQLITE_ERROR", "only the built-in sqlite-vec extension (\"vec0\") can be loaded, not " + name);
   }
@@ -764,9 +1022,18 @@ js::Value fnLoadExtension(State& st, js::Engine& e, Args a) {
 
 }  // namespace
 
+void setSqliteBusyWaitHook(js::Engine& engine, std::function<void(int count)> onBusyWait) {
+  engine.setHostState(kSqliteBusyWaitHookState,
+                      std::make_shared<SqliteBusyWaitHookState>(std::move(onBusyWait)));
+}
+
 void installSqlite(js::Engine& engine, const js::Value& object, const HostOptions& options) {
   // native-rules #1: state shared by the sqlite host functions, no justification
   auto state = std::make_shared<State>();
+  if (auto hook = std::dynamic_pointer_cast<SqliteBusyWaitHookState>(
+          engine.hostState(kSqliteBusyWaitHookState))) {
+    state->onBusyWait = hook->onBusyWait;
+  }
   if (!options.sqliteDirectory.empty()) {
     std::error_code ec;
     const fs::path dirPath = pathFromUtf8(options.sqliteDirectory);

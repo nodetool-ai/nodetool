@@ -25,6 +25,7 @@
 #include "kernel/destination_queue.h"
 #include "kernel/host_lanes.h"
 #include "nodetool/jobs/admission.h"
+#include "nodetool/module_runtime.h"
 #include "resource_test_support.h"
 
 // The sanitizer runtimes replace malloc, so glibc's mallinfo2 sees no heap.
@@ -45,10 +46,13 @@
 #include <poll.h>
 #include <spawn.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -144,13 +148,15 @@ struct Host {
   std::shared_ptr<nodetool::jobs::RunnerAccount> runner = ledger->openRunner();
   std::unique_ptr<js::Engine> engine = js::createQuickJsEngine();
 
-  explicit Host(gr::host::FileJobHooks hooks = {}) {
-    if (hooks.at) gr::host::setFileJobHooks(*engine, std::move(hooks));
+  explicit Host(gr::host::FileJobHooks hooks = {},
+                std::shared_ptr<gr::FolderRoots> dynamicWriteRoots = {}) {
+    if (hooks.at || hooks.failErrno) gr::host::setFileJobHooks(*engine, std::move(hooks));
     fs::create_directories(dir.path("ws"));
     fs::create_directories(dir.path("assets"));
     gr::HostOptions options;
     options.workspaceDir = dir.path("ws");
     options.assetDir = dir.path("assets");
+    options.dynamicWriteRoots = std::move(dynamicWriteRoots);
     options.allowHttpFetch = true;
     js::Engine& e = *engine;
     js::Value host = e.object();
@@ -340,13 +346,15 @@ struct Pause {
   }
 };
 
-// The run's cancellation while a write runs: the write stops at its next
-// chunk, so only the chunk written before the stop reaches the file.
+// The run's cancellation while an atomic overwrite runs: the write stops at
+// its next chunk, unlinks its sibling temporary file, and leaves the existing
+// target file intact.
 void writeCancelledWhileRunning(Suite& t) {
   ThreadPoolExecutor io("io", 2);
   auto pause = std::make_shared<Pause>();
   pause->point = "write:chunk";
   Host h(pause->hooks(pause));
+  writeText(h.dir.path("ws/big.bin"), "original");
   {
     BoundRun run(*h.engine, io, nullptr, h.runner->openRun());
     h.eval("track('write', () => f.writeFileAsync('big.bin', new Uint8Array(8 * 1024 * 1024).fill(7), false));");
@@ -360,13 +368,16 @@ void writeCancelledWhileRunning(Suite& t) {
     run.end();
     CHECK(run.tracker().waitIdle(Clock::now() + std::chrono::seconds(10)));
   }
-  CHECK(fs::file_size(h.dir.path("ws/big.bin")) == 1024 * 1024);
+  CHECK(pause->arrivals == 1);
+  CHECK(readText(h.dir.path("ws/big.bin")) == "original");
+  CHECK(temporaries(h.dir.path("ws")) == 0);
   CHECK(h.released());
 }
 
 // A stop that reaches a running copy without the run's cancellation, here
 // the lane's shutdown, ends it as Stopped: its promise rejects with an
-// AbortError, not an Error, and the copy holds only what it copied.
+// AbortError, not an Error, its sibling temporary file is unlinked, and no
+// partial destination file is created.
 void copyStoppedWhileRunning(Suite& t) {
   ThreadPoolExecutor io("io", 2);
   auto pause = std::make_shared<Pause>();
@@ -387,7 +398,176 @@ void copyStoppedWhileRunning(Suite& t) {
     CHECK(run.tracker().waitIdle(Clock::now() + std::chrono::seconds(10)));
   }
   CHECK(io.awaitShutdown(Clock::now() + std::chrono::seconds(10)) == gr::HostShutdownStatus::Complete);
-  CHECK(fs::file_size(h.dir.path("ws/copy.bin")) == 256 * 1024);
+  CHECK(pause->arrivals == 1);
+  CHECK(!fs::exists(h.dir.path("ws/copy.bin")));
+  CHECK(temporaries(h.dir.path("ws")) == 0);
+  CHECK(h.released());
+}
+
+// Overlapping 2 MiB overwrites (writeFileAsync and copyFileAsync) never expose
+// empty, truncated, torn, or EFBIG reads to concurrent readFileAsync or native
+// readers, and leave no temporary files behind.
+void concurrentWritesStayWhole(Suite& t) {
+  // Verify EBUSY maps to "EBUSY" rather than "EIO" in host/paths.cpp.
+  {
+    bool caughtBusy = false;
+    try {
+      gr::host::throwErrno(EBUSY, "open", "busy.txt");
+    } catch (const gr::host::FsError& err) {
+      caughtBusy = err.code == "EBUSY" && step5::contains(err.what(), "EBUSY: resource busy or locked");
+    }
+    CHECK(caughtBusy);
+  }
+
+  ThreadPoolExecutor io("io", 8);
+  Host h;
+  constexpr size_t kSize = size_t{2} * 1024U * 1024U;
+  constexpr int kWriters = 4;  // 3 writeFileAsync + 1 copyFileAsync
+  constexpr int kRounds = 12;
+  const std::string target = h.dir.path("ws/shared.bin");
+  writeText(target, std::string(kSize, 'A'));
+  writeText(h.dir.path("ws/source-d.bin"), std::string(kSize, 'D'));
+
+  // Native reader observations. Thread-safe: atomics only, shared with
+  // reader threads joined before this function returns.
+  struct Observed {
+    std::atomic<int> ready{0};
+    std::atomic<bool> done{false};
+    std::atomic<int> reads{0};
+    std::atomic<int> empty{0};
+    std::atomic<int> truncated{0};
+    std::atomic<int> torn{0};
+  };
+  auto observed = std::make_shared<Observed>();
+  auto nativeReader = [observed, target] {
+    observed->ready.fetch_add(1, std::memory_order_release);
+    std::vector<char> buf(kSize);
+    while (!observed->done.load(std::memory_order_relaxed)) {
+      std::ifstream in(target, std::ios::binary);
+      if (!in) {
+        ++observed->empty;
+        continue;
+      }
+      in.read(buf.data(), static_cast<std::streamsize>(buf.size()));
+      const std::streamsize got = in.gcount();
+      char extra = 0;
+      const bool oversized = static_cast<bool>(in.read(&extra, 1));
+      ++observed->reads;
+      if (got == 0) {
+        ++observed->empty;
+        continue;
+      }
+      if (got != static_cast<std::streamsize>(kSize) || oversized) {
+        ++observed->truncated;
+        continue;
+      }
+      const char expected = buf[0];
+      bool valid = expected >= 'A' && expected < char('A' + kWriters);
+      if (valid) {
+        for (size_t i = 1; i < kSize; ++i) {
+          if (buf[i] != expected) {
+            valid = false;
+            break;
+          }
+        }
+      }
+      if (!valid) ++observed->torn;
+    }
+  };
+
+  std::vector<std::thread> readers;
+  readers.emplace_back(nativeReader);
+  readers.emplace_back(nativeReader);
+  while (observed->ready.load(std::memory_order_acquire) < 2) std::this_thread::yield();
+
+  try {
+    BoundRun run(*h.engine, io, nullptr, h.runner->openRun());
+    h.eval(R"JS(
+globalThis.concurrentDone = false;
+globalThis.concurrentStats = {
+  writes: 0, writeErrors: 0, reads: 0, readErrors: 0, empty: 0, truncated: 0, torn: 0
+};
+(async () => {
+  const SIZE = 2 * 1024 * 1024;
+  const ROUNDS = 12;
+  let activeWriters = 4;
+  const writer = async (idx) => {
+    const byte = 65 + idx;
+    const payload = idx < 3 ? new Uint8Array(SIZE).fill(byte) : null;
+    for (let r = 0; r < ROUNDS; ++r) {
+      try {
+        if (payload) await f.writeFileAsync('shared.bin', payload, false);
+        else await f.copyFileAsync('source-d.bin', 'shared.bin');
+        concurrentStats.writes++;
+      } catch (e) {
+        concurrentStats.writeErrors++;
+      }
+    }
+    activeWriters--;
+  };
+  const reader = async () => {
+    while (activeWriters > 0) {
+      try {
+        const bytes = await f.readFileAsync('shared.bin');
+        concurrentStats.reads++;
+        if (bytes.length === 0) {
+          concurrentStats.empty++;
+          continue;
+        }
+        if (bytes.length !== SIZE) {
+          concurrentStats.truncated++;
+          continue;
+        }
+        const first = bytes[0];
+        if (first < 65 || first >= 69) {
+          concurrentStats.torn++;
+          continue;
+        }
+        const expected32 = (first | (first << 8) | (first << 16) | (first << 24)) >>> 0;
+        const words = new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength >>> 2);
+        for (let i = 0; i < words.length; ++i) {
+          if (words[i] !== expected32) {
+            concurrentStats.torn++;
+            break;
+          }
+        }
+      } catch (e) {
+        concurrentStats.readErrors++;
+      }
+    }
+  };
+  await Promise.all([writer(0), writer(1), writer(2), writer(3), reader(), reader(), reader(), reader()]);
+  concurrentDone = true;
+})();
+)JS");
+    run.runUntilGlobal("concurrentDone");
+  } catch (...) {
+    observed->done.store(true, std::memory_order_relaxed);
+    for (auto& r : readers) r.join();
+    throw;
+  }
+  observed->done.store(true, std::memory_order_relaxed);
+  for (auto& r : readers) r.join();
+
+  CHECK(h.engine->toNumber(h.eval("concurrentStats.writes")) == kWriters * kRounds);
+  CHECK(h.engine->toNumber(h.eval("concurrentStats.writeErrors")) == 0);
+  CHECK(h.engine->toNumber(h.eval("concurrentStats.reads")) > 0);
+  CHECK(h.engine->toNumber(h.eval("concurrentStats.readErrors")) == 0);
+  CHECK(h.engine->toNumber(h.eval("concurrentStats.empty")) == 0);
+  CHECK(h.engine->toNumber(h.eval("concurrentStats.truncated")) == 0);
+  CHECK(h.engine->toNumber(h.eval("concurrentStats.torn")) == 0);
+
+  CHECK(observed->reads.load() > 0);
+  CHECK(observed->empty.load() == 0);
+  CHECK(observed->truncated.load() == 0);
+  CHECK(observed->torn.load() == 0);
+
+  const std::string finalBytes = readText(target);
+  CHECK(finalBytes.size() == kSize);
+  const char finalByte = finalBytes.empty() ? '\0' : finalBytes[0];
+  CHECK(finalByte >= 'A' && finalByte < char('A' + kWriters));
+  CHECK(std::all_of(finalBytes.begin(), finalBytes.end(), [finalByte](char c) { return c == finalByte; }));
+  CHECK(temporaries(h.dir.path("ws")) == 0);
   CHECK(h.released());
 }
 
@@ -1305,6 +1485,229 @@ track('copyMissing', () => f.copyFileAsync('nope', 'copy'));
   CHECK(h.released());
 }
 
+// Regression coverage for ASTRA-GR-2..5 and SOL-GR-3..4:
+// - Concurrent dynamic FolderRoots replacement between resolve() and openWriteParent()
+// - Ancestor directory swapped to an outside symlink between resolve() and openWriteParent()
+// - POSIX mode preservation (0600, 0755) and read-only target refusal (0444) without truncation
+void atomicWriteSecurityAndPermissions(Suite& t) {
+  ThreadPoolExecutor io("io", 4);
+
+  // 1) ASTRA-GR-2 / SOL-GR-3 / ASTRA-R2-GR-24: pause an asynchronous write at
+  //    write:resolved, replace dynamic roots, execute a real file operation on
+  //    the same host that forces RootCache::current() to drop the old vector,
+  //    then resume the write.
+  {
+    auto dyn = std::make_shared<gr::FolderRoots>();
+    TempDir extraDir;
+    fs::create_directories(extraDir.path("rootA"));
+    fs::create_directories(extraDir.path("rootB"));
+    const std::string targetA = extraDir.path("rootA/dyn.txt");
+    const std::string probeB = extraDir.path("rootB/probe.txt");
+    writeText(probeB, "root-b");
+    dyn->replace({extraDir.path("rootA")});
+
+    // Thread affinity: thread-safe gate shared between the test thread and the
+    // I/O lane hook; synchronized by `mu`/`cv` and atomic `hookHits`.
+    struct WritePauseGate {
+      std::mutex mu;
+      std::condition_variable cv;
+      bool paused = false;
+      bool resumed = false;
+      std::atomic<int> hookHits{0};
+    };
+    auto gate = std::make_shared<WritePauseGate>();
+
+    gr::host::FileJobHooks hooks;
+    hooks.at = [gate](std::string_view point, uint64_t) {
+      if (point == "write:resolved") {
+        ++gate->hookHits;
+        std::unique_lock lock(gate->mu);
+        gate->paused = true;
+        gate->cv.notify_all();
+        gate->cv.wait(lock, [&] { return gate->resumed; });
+      }
+    };
+    Host h(std::move(hooks), dyn);
+    {
+      BoundRun run(*h.engine, io, nullptr, h.runner->openRun());
+      h.eval("track('dynWrite', () => f.writeFileAsync(" + Host::quote(targetA) +
+             ", enc('safe-after-refresh'), false, false));");
+      {
+        std::unique_lock lock(gate->mu);
+        CHECK(gate->cv.wait_for(lock, std::chrono::seconds(10), [&] { return gate->paused; }));
+      }
+      // Replace dynamic roots and run real host operations that force
+      // RootCache::current() to observe the new generation and drop its own
+      // reference to the old roots vector before the paused write continues.
+      dyn->replace({extraDir.path("rootB")});
+      const std::string resolvedB = h.str("f.realpath(" + Host::quote(probeB) + ")");
+      CHECK(step5::contains(resolvedB, "probe.txt"));
+      const std::string deniedA = h.str(
+          "(() => { try { f.realpath(" + Host::quote(targetA) + "); return 'ok'; } "
+          "catch (e) { return String(e.message); } })()");
+      CHECK(step5::contains(deniedA, "EACCES"));
+
+      {
+        std::lock_guard lock(gate->mu);
+        gate->resumed = true;
+      }
+      gate->cv.notify_all();
+
+      run.runUntil([&] { return h.settled({"dynWrite"}); });
+      CHECK(h.result("dynWrite") == "ok:undefined");
+      run.end();
+      CHECK(run.tracker().waitIdle(Clock::now() + std::chrono::seconds(10)));
+    }
+    CHECK(gate->hookHits.load() == 1);
+    CHECK(readText(targetA) == "safe-after-refresh");
+    CHECK(temporaries(extraDir.path("rootA")) == 0);
+  }
+
+#ifndef _WIN32
+  // 2) ASTRA-GR-3: ancestor directory swapped to an outside symlink between
+  //    confinement and openWriteParent() is refused with ELOOP.
+  {
+    TempDir outside;
+    fs::create_directories(outside.path("escape"));
+    std::string subPath;
+    std::string escapeTarget = outside.path("escape");
+    gr::host::FileJobHooks hooks;
+    hooks.at = [&](std::string_view point, uint64_t) {
+      if (point == "write:resolved" && !subPath.empty()) {
+        std::error_code ec;
+        fs::remove_all(subPath, ec);
+        fs::create_directory_symlink(escapeTarget, subPath, ec);
+      }
+    };
+    Host h(std::move(hooks));
+    subPath = h.dir.path("ws/a");
+    fs::create_directories(h.dir.path("ws/a/b"));
+    const std::string err = h.str(
+        "(() => { try { f.writeFile('a/b/pwn.txt', enc('escaped'), false, false); return 'ok'; } "
+        "catch (e) { return String(e.message); } })()");
+    CHECK(step5::contains(err, "ELOOP"));
+    CHECK(!fs::exists(outside.path("escape/b/pwn.txt")));
+    CHECK(!fs::exists(outside.path("escape/pwn.txt")));
+  }
+
+  // 3) ASTRA-GR-4 / SOL-GR-4: POSIX mode preservation (0600, 0755) and 0444 refusal.
+  {
+    Host h;
+    const std::string secretPath = h.dir.path("ws/secret.txt");
+    const std::string execPath = h.dir.path("ws/tool.sh");
+    const std::string roPath = h.dir.path("ws/readonly.txt");
+    const std::string srcPath = h.dir.path("ws/src.txt");
+    writeText(secretPath, "old-secret");
+    writeText(execPath, "#!/bin/sh\necho old\n");
+    writeText(roPath, "immutable");
+    writeText(srcPath, "copied-bytes");
+    CHECK(::chmod(secretPath.c_str(), 0600) == 0);
+    CHECK(::chmod(execPath.c_str(), 0755) == 0);
+    CHECK(::chmod(roPath.c_str(), 0444) == 0);
+
+    // Overwriting a 0600 file preserves 0600 (never widens to 0644).
+    h.eval("f.writeFile('secret.txt', enc('new-secret'), false, false);");
+    struct stat st {};
+    CHECK(::stat(secretPath.c_str(), &st) == 0 && (static_cast<unsigned>(st.st_mode) & 0777U) == 0600U);
+    CHECK(readText(secretPath) == "new-secret");
+
+    // Overwriting a 0755 file preserves 0755 (never strips exec bits).
+    h.eval("f.writeFile('tool.sh', enc('#!/bin/sh\\necho new\\n'), false, false);");
+    CHECK(::stat(execPath.c_str(), &st) == 0 && (static_cast<unsigned>(st.st_mode) & 0777U) == 0755U);
+
+    // Streaming copy onto a 0600 target also preserves 0600.
+    {
+      BoundRun run(*h.engine, io, nullptr, h.runner->openRun());
+      h.eval("track('copy0600', () => f.copyFileAsync('src.txt', 'secret.txt'));");
+      run.runUntil([&] { return h.settled({"copy0600"}); });
+      CHECK(h.result("copy0600") == "ok:undefined");
+      run.end();
+      CHECK(run.tracker().waitIdle(Clock::now() + std::chrono::seconds(10)));
+    }
+    CHECK(::stat(secretPath.c_str(), &st) == 0 && (static_cast<unsigned>(st.st_mode) & 0777U) == 0600U);
+    CHECK(readText(secretPath) == "copied-bytes");
+
+    // ASTRA-R2-GR-22: overwriting a 0444 read-only file fails with EACCES and
+    // leaves content intact unconditionally (including under root).
+    const std::string roSyncErr = h.str(
+        "(() => { try { f.writeFile('readonly.txt', enc('clobber'), false, false); return 'ok'; } "
+        "catch (e) { return String(e.message); } })()");
+    CHECK(step5::contains(roSyncErr, "EACCES"));
+    CHECK(readText(roPath) == "immutable");
+
+    {
+      BoundRun run(*h.engine, io, nullptr, h.runner->openRun());
+      h.eval("track('roWrite', () => f.writeFileAsync('readonly.txt', enc('clobber'), false, false));");
+      h.eval("track('roCopy', () => f.copyFileAsync('src.txt', 'readonly.txt'));");
+      run.runUntil([&] { return h.settled({"roWrite", "roCopy"}); });
+      CHECK(step5::contains(h.result("roWrite"), "EACCES"));
+      CHECK(step5::contains(h.result("roCopy"), "EACCES"));
+      run.end();
+      CHECK(run.tracker().waitIdle(Clock::now() + std::chrono::seconds(10)));
+    }
+    CHECK(readText(roPath) == "immutable");
+    // Restore writable mode so TempDir cleanup succeeds cleanly.
+    (void)::chmod(roPath.c_str(), 0644);
+    CHECK(temporaries(h.dir.path("ws")) == 0);
+  }
+
+  // 4) ASTRA-R2-GR-23: initial fstat() failure on staged directory or data file
+  //    still removes the newly created staging entries and preserves target.
+  for (const char* faultPoint : {"stage:fstat_dir", "stage:fstat_data"}) {
+    gr::host::FileJobHooks hooks;
+    hooks.failErrno = [target = std::string(faultPoint)](std::string_view point) -> int {
+      return point == target ? EIO : 0;
+    };
+    Host h(std::move(hooks));
+    const std::string keepPath = h.dir.path("ws/keep.txt");
+    writeText(keepPath, "original");
+    const std::string err = h.str(
+        "(() => { try { f.writeFile('keep.txt', enc('replacement'), false, false); return 'ok'; } "
+        "catch (e) { return String(e.message); } })()");
+    CHECK(step5::contains(err, "EIO"));
+    CHECK(readText(keepPath) == "original");
+    CHECK(temporaries(h.dir.path("ws")) == 0);
+  }
+#endif
+}
+
+// ASTRA-R4-GR-9: isNestedFolder propagates directory enumeration and marker
+// metadata errors instead of treating indeterminate filesystem states as false.
+void isNestedFolderPropagatesFilesystemErrors(Suite& t) {
+  {
+    gr::host::FileJobHooks hooks;
+    hooks.failErrno = [](std::string_view point) -> int {
+      return point == "isNestedFolder:readdir" ? EIO : 0;
+    };
+    Host h(std::move(hooks));
+    fs::create_directories(h.dir.path("ws/proj/.nodetool"));
+    const std::string err = h.str(
+        "(() => { try { return String(f.isNestedFolder('proj')); } catch (e) { return e.message; } })()");
+    CHECK(step5::contains(err, "EIO"));
+  }
+  {
+    gr::host::FileJobHooks hooks;
+    hooks.failErrno = [](std::string_view point) -> int {
+      return point == "isNestedFolder:fstatat" ? EIO : 0;
+    };
+    Host h(std::move(hooks));
+    fs::create_directories(h.dir.path("ws/proj/.nodetool"));
+    const std::string err = h.str(
+        "(() => { try { return String(f.isNestedFolder('proj')); } catch (e) { return e.message; } })()");
+    CHECK(step5::contains(err, "EIO"));
+  }
+  {
+    Host h;
+    fs::create_directories(h.dir.path("ws/proj/.nodetool"));
+    fs::create_directories(h.dir.path("ws/plain"));
+    writeText(h.dir.path("ws/file.txt"), "hello");
+    CHECK(h.str("String(f.isNestedFolder('proj'))") == "true");
+    CHECK(h.str("String(f.isNestedFolder('plain'))") == "false");
+    CHECK(h.str("String(f.isNestedFolder('file.txt'))") == "false");
+    CHECK(h.str("String(f.isNestedFolder('missing'))") == "false");
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1318,6 +1721,8 @@ int main(int argc, char** argv) {
       {"readFileOfAGrowingFile", readFileOfAGrowingFile},
       {"writeCancelledWhileRunning", writeCancelledWhileRunning},
       {"copyStoppedWhileRunning", copyStoppedWhileRunning},
+      {"concurrentWritesStayWhole", concurrentWritesStayWhole},
+      {"atomicWriteSecurityAndPermissions", atomicWriteSecurityAndPermissions},
       {"removalCancelledWhileRunning", removalCancelledWhileRunning},
       {"removalMemoryIsBounded", removalMemoryIsBounded},
       {"removalIgnoresSwappedAncestor", removalIgnoresSwappedAncestor},
@@ -1338,6 +1743,7 @@ int main(int argc, char** argv) {
       {"networkLaneIsExplicit", networkLaneIsExplicit},
 #endif
       {"failureDisposal", failureDisposal},
+      {"isNestedFolderPropagatesFilesystemErrors", isNestedFolderPropagatesFilesystemErrors},
   };
   const char* only = std::getenv("GR_FILES_ASYNC_ONLY");
   for (const auto& [name, fn] : tests) {

@@ -63,6 +63,13 @@ import {
 import type { Workspace } from "@nodetool-ai/runtime";
 import { normalizeAssetContentType } from "@nodetool-ai/asset-services/asset-paths";
 import {
+  AssetNotFoundError,
+  AssetUnavailableError,
+  assertConfinedRegularFile,
+  resolveAssetBackend,
+  type RescanAssetsResult
+} from "@nodetool-ai/asset-services/backend";
+import {
   isProjectAssetPathInFlux,
   pendingCollectReservations,
   withProjectFolderLock
@@ -656,12 +663,67 @@ export async function reconcileProjectIndex(
   return (await reconcileAndScan(projectId, userId, options)).report;
 }
 
+function reportFromDaemonRescan(
+  projectId: string,
+  res: RescanAssetsResult
+): ProjectIndexReport {
+  const created = [...(res.createdAssetIds ?? [])];
+  const moved = [...(res.movedAssetIds ?? [])];
+  const offline = [...(res.offlineAssetIds ?? [])];
+  const updatedIds = [...(res.updatedAssetIds ?? [])];
+  const restored =
+    res.updated === 0 && (res.online ?? 0) > 0 ? updatedIds : [];
+  const updated = restored.length > 0 ? [] : updatedIds;
+  const changedCount =
+    res.updated + (res.online ?? 0) + moved.length + res.missing;
+  return {
+    projectId,
+    files: res.files ?? res.total,
+    unchanged: Math.max(0, res.total - changedCount),
+    updated,
+    moved,
+    offline,
+    restored,
+    created,
+    deferred: []
+  };
+}
+
 /** {@link reconcileProjectIndex}, with what it found in the folder. */
 async function reconcileAndScan(
   projectId: string | null | undefined,
   userId: string,
   options: ReconcileOptions
 ): Promise<{ report: ProjectIndexReport; scanned: ScannedFolder }> {
+  const backend = resolveAssetBackend(userId);
+  if (backend.kind === "daemon") {
+    const targetProjectId =
+      !projectId || projectId === "default" ? `personal:${userId}` : projectId;
+    let res: RescanAssetsResult;
+    try {
+      res = await backend.rescan({
+        userId,
+        projectId: targetProjectId,
+        reconcile: true
+      });
+    } catch (error) {
+      if (
+        error instanceof AssetNotFoundError ||
+        error instanceof AssetUnavailableError
+      ) {
+        throw new ProjectFolderUnavailableError(error.message);
+      }
+      throw error;
+    }
+    if (!options.paths) {
+      lastReconciled.set(scheduleKey(targetProjectId, userId), Date.now());
+    }
+    return {
+      report: reportFromDaemonRescan(targetProjectId, res),
+      scanned: { files: new Map(), places: null }
+    };
+  }
+
   const folder = await requireProjectFolder(projectId, userId);
   const { workspace } = folder;
   const project = folder.projectId;
@@ -900,6 +962,92 @@ export async function ensureAssetForPath(
   const project = folder.projectId;
   const key = workspace.key(path);
 
+  const backend = resolveAssetBackend(userId);
+  if (backend.kind === "daemon") {
+    if (await new NestedFolders(workspace).holds(key)) {
+      throw new Error(
+        `The file ${key} is in the folder of another project and gets no asset in this one`
+      );
+    }
+    const existing = await backend.findByWorkspacePath({
+      userId,
+      projectId: project,
+      path: key
+    });
+    if (existing) return existing;
+    if (workspace.localDir) {
+      const confined = await assertConfinedRegularFile(workspace.localDir, key);
+      if (!confined) {
+        throw new Error(`No file at ${key} in the project folder`);
+      }
+    }
+    const file = await statFile(workspace, key);
+    if (!file) throw new Error(`No file at ${key} in the project folder`);
+
+    // Adopt an existing file WITHOUT republishing its bytes so newer user
+    // edits on disk can never be overwritten (`TS-13`):
+    // 1. Reconcile via daemon rescan first (indexes media files under FolderLock).
+    await backend.rescan({ userId, projectId: project, reconcile: true });
+    const afterRescan = await backend.findByWorkspacePath({
+      userId,
+      projectId: project,
+      path: key
+    });
+    if (afterRescan) return afterRescan;
+
+    // Respect in-flight asset moves, pending collect reservations, and cloud
+    // transfer placements so we never create a conflicting second row (`CARBON-ASSET-TS-6`).
+    const [moving] = await Asset.findMovingTo(userId, project, key);
+    if (moving) return moving;
+    const collecting = (await pendingCollectReservations(userId, project)).get(key);
+    if (collecting) return collecting;
+    if (
+      isProjectAssetPathInFlux(userId, project, key) ||
+      (await pendingPlacementPaths(project)).has(key)
+    ) {
+      throw new Error(`The file ${key} is currently in flux and cannot be adopted yet`);
+    }
+
+    // Media files are indexed strictly by `backend.rescan`; if rescan skipped a
+    // media file (COPY_GRACE_MS copy window, daemon in-flux reservation, or
+    // PinnedDir symlink refusal), never adopt it around rescan (`CARBON-ASSET-TS-6`).
+    const contentType = contentTypeOfFile(key);
+    if (INDEXED_MEDIA.test(contentType)) {
+      throw new Error(
+        `Media file ${key} was deferred or skipped by project rescan and cannot be adopted directly`
+      );
+    }
+
+    // 2. For non-media files left unindexed until first use, re-verify
+    //    confinement, fingerprint, and insert the asset row in-place without
+    //    writing or staging file bytes.
+    if (workspace.localDir) {
+      const stillConfined = await assertConfinedRegularFile(workspace.localDir, key);
+      if (!stillConfined) {
+        throw new Error(`No file at ${key} in the project folder`);
+      }
+    }
+    const latestFile = await statFile(workspace, key);
+    if (!latestFile) throw new Error(`No file at ${key} in the project folder`);
+    const hash = await hashFile(workspace, key);
+    if (hash === null) throw new Error(`The file ${key} could not be read`);
+    if (backend.adoptWorkspaceFile) {
+      return backend.adoptWorkspaceFile({
+        userId,
+        projectId: project,
+        path: key,
+        name: fileName(key),
+        contentType,
+        size: latestFile.size,
+        modifiedAt: latestFile.modifiedAt,
+        partialHash: hash
+      });
+    }
+    throw new Error(
+      `The asset backend cannot index existing file ${key} without rewriting bytes`
+    );
+  }
+
   return withProjectFolderLock(userId, project, async () => {
     if (await new NestedFolders(workspace).holds(key)) {
       throw new Error(
@@ -976,6 +1124,40 @@ export async function reconcileInBackground(
   userId: string,
   options: ReconcileOptions = {}
 ): Promise<ProjectIndexReport> {
+  if (resolveAssetBackend(userId).kind === "daemon") {
+    // In daemon mode, nodetool-daemon owns project-folder asset reconciliation
+    // and SQLite asset writes. Never write `.nodetool/assets.json`, lock files,
+    // or Drizzle `nodetool_assets` updates directly from Node — while still
+    // keeping document-file synchronization running (`TS-14`).
+    const report = await reconcileProjectIndex(projectId, userId, options);
+    if (reportChangedRows(report)) {
+      notifyProjectFolderChanged(report.projectId, userId);
+    }
+    try {
+      await reconcileDocumentFiles(
+        [
+          workflowFileAdapter,
+          timelineFileAdapter,
+          storyboardFileAdapter,
+          scriptFileAdapter,
+          appFileAdapter,
+          jsScriptFileAdapter,
+          sketchFileAdapter
+        ],
+        report.projectId,
+        userId,
+        {
+          ...(options.paths !== undefined && { paths: options.paths }),
+          under: options.under,
+          onDeferred: () => scheduleFollowUp(report.projectId, userId)
+        }
+      );
+    } catch (error) {
+      logReconcileFailure(error);
+    }
+    return report;
+  }
+
   const { report, scanned } = await reconcileAndScan(projectId, userId, options);
   if (reportChangedRows(report)) notifyProjectFolderChanged(report.projectId, userId);
   scheduleAssetManifestWrite(report.projectId, userId);

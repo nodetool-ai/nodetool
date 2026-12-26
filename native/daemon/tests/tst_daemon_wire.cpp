@@ -299,6 +299,46 @@ void eofInsideFrame() {
     require(empty.finish().has_value(), "EOF between frames is clean");
 }
 
+void reserveCapAndZeroCopyEncode() {
+    constexpr std::size_t kKiB = 1024;
+    // D-PERF-1: a 12-byte prefix claiming a 64 MiB frame must not eagerly reserve 64 MiB.
+    {
+        FrameDecoder decoder(FrameBounds::afterWelcome());
+        auto r = decoder.feed(prefix(64U * 1024U * 1024U, 64));
+        require(r.has_value() && r.value().empty(), "64 MiB prefix waits for body");
+        require(decoder.buffered() == 12, "12 bytes buffered");
+        require(decoder.bufferedPayloadBytes() == 0, "0 payload bytes buffered");
+        require(decoder.bufferCapacity() <= 512 * kKiB,
+                "eager reserve capped near 256 KiB, got " + std::to_string(decoder.bufferCapacity()));
+    }
+    // D-PERF-1: bufferedPayloadBytes tracks only payload bytes and capacity shrinks after a large frame completes.
+    {
+        const auto largePayload = filler(512 * kKiB);
+        const json hdr = {{"id", 1}, {"method", "rows.write"}};
+        const auto encodedSpan = encodeFrame(FrameType::Request, hdr, largePayload, FrameBounds::afterWelcome());
+        require(encodedSpan.has_value(), "span encodeFrame ok");
+        const auto encodedStruct = encodeFrame(Frame{FrameType::Request, hdr, largePayload}, FrameBounds::afterWelcome());
+        require(encodedStruct.has_value() && encodedSpan.value() == encodedStruct.value(),
+                "D-PERF-5: span encodeFrame produces identical bytes");
+
+        const auto& bytes = encodedSpan.value();
+        FrameDecoder decoder(FrameBounds::afterWelcome());
+        const std::size_t headerLen = hdr.dump().size();
+        const std::size_t cut = kLengthPrefixBytes + kFrameFixedBytes + headerLen + (300 * kKiB);
+        auto partial = decoder.feed(std::span(bytes).first(cut));
+        require(partial.has_value() && partial.value().empty(), "partial large frame waits");
+        require(decoder.buffered() == cut, "buffered tracks full partial frame");
+        require(decoder.bufferedPayloadBytes() == 300 * kKiB, "bufferedPayloadBytes excludes prefix and header");
+
+        auto done = decoder.feed(std::span(bytes).subspan(cut));
+        require(done.has_value() && done.value().size() == 1, "large frame completes");
+        require(done.value()[0].payload.size() == largePayload.size(), "payload preserved");
+        require(decoder.buffered() == 0 && decoder.bufferedPayloadBytes() == 0, "decoder empty after frame");
+        require(decoder.bufferCapacity() <= 256 * kKiB,
+                "decoder released >256 KiB capacity after frame completion: " + std::to_string(decoder.bufferCapacity()));
+    }
+}
+
 void messages() {
     Hello hello;
     hello.client = {"nodetool-timeline", "0.9.0", 4211, "0.9.0"};
@@ -751,6 +791,7 @@ int main(int argc, char** argv) {
         const std::vector<std::pair<std::string, std::function<void()>>> tests = {
             {"round-trip", roundTrip}, {"bounds", frameBounds}, {"header-above-frame", headerAboveFrame},
             {"one-byte", oneByteAtATime}, {"two-frames", twoFramesOneRead}, {"eof", eofInsideFrame},
+            {"reserve-cap-and-span-encode", reserveCapAndZeroCopyEncode},
             {"messages", messages}, {"paths", paths}, {"fixtures", [] { fixtures(false); }}};
         bool ran = false;
         for (const auto& [name, run] : tests) {

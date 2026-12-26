@@ -14,7 +14,10 @@
 import {
   Asset,
   TextDocumentVersion,
+  getDbType,
+  lockAssetRowForUpdate,
   textDocumentContentHash,
+  withTransaction,
   type TextDocumentSaveType
 } from "@nodetool-ai/models";
 
@@ -210,15 +213,38 @@ export async function writeTextDocument(
     }
   }
   const bytes = encoder.encode(text);
+  const persistAsset = async (): Promise<void> => {
+    if (options.expectedUpdatedAt !== undefined) {
+      const saved = await asset.saveIfMatches({
+        expectedUpdatedAt: options.expectedUpdatedAt
+      });
+      if (!saved) {
+        throw new TextDocumentError(
+          `${asset.name} changed since it was read. Read it again and repeat the edit.`
+        );
+      }
+      return;
+    }
+    await asset.save();
+  };
   if (!asset.workspace_path) {
     const outcome = await storeLegacyAssetBytes(asset, async () => {
-      await getAssetAdapter().store(
-        getAssetStorageKey(asset.user_id, asset.id, asset.content_type),
-        bytes,
-        asset.content_type
-      );
+      const adapter = getAssetAdapter();
+      const key = getAssetStorageKey(asset.user_id, asset.id, asset.content_type);
+      const previousBytes =
+        options.expectedUpdatedAt !== undefined
+          ? await adapter.retrieve(adapter.uriForKey(key)).catch(() => null)
+          : null;
+      await adapter.store(key, bytes, asset.content_type);
       asset.size = bytes.byteLength;
-      await asset.save();
+      try {
+        await persistAsset();
+      } catch (error) {
+        if (previousBytes) {
+          await adapter.store(key, previousBytes, asset.content_type).catch(() => undefined);
+        }
+        throw error;
+      }
     });
     if (outcome === "stored") return asset;
   }
@@ -226,8 +252,35 @@ export async function writeTextDocument(
   if (!change) {
     throw new TextDocumentError(`${asset.name} has no file to write to.`);
   }
+  let pgDialect: boolean;
   try {
-    await asset.save();
+    pgDialect = getDbType() === "postgres";
+  } catch {
+    pgDialect = false;
+  }
+  if (pgDialect) {
+    try {
+      await withTransaction(async () => {
+        const locked = await lockAssetRowForUpdate(asset.user_id, asset.id);
+        if (
+          options.expectedUpdatedAt !== undefined &&
+          (!locked || locked.updated_at !== options.expectedUpdatedAt)
+        ) {
+          throw new TextDocumentError(
+            `${asset.name} changed since it was read. Read it again and repeat the edit.`
+          );
+        }
+        await persistAsset();
+        await change.commit();
+      });
+    } catch (error) {
+      await change.undo();
+      throw error;
+    }
+    return asset;
+  }
+  try {
+    await persistAsset();
   } catch (error) {
     await change.undo();
     throw error;

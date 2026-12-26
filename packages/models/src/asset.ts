@@ -157,32 +157,111 @@ export class Asset extends DBModel {
   async saveIfMetadataMatches(
     expectedMetadata: Record<string, unknown> | null
   ): Promise<boolean> {
-    this.beforeSave();
+    return this.saveIfMatches({ expectedMetadata });
+  }
+
+  /**
+   * Owner-scoped conditional database update enforcing optimistic concurrency
+   * (`expectedUpdatedAt` and/or `expectedMetadata`) atomically at the SQL
+   * `WHERE` boundary across processes (SQLite and PostgreSQL).
+   */
+  async saveIfMatches(conditions: {
+    expectedUpdatedAt?: string;
+    expectedMetadata?: Record<string, unknown> | null;
+  }): Promise<boolean> {
+    const previousUpdatedAt = this.updated_at;
     const connection = getDatabase();
     const table = connection.schema.assets;
     const owner = and(eq(table.id, this.id), eq(table.user_id, this.user_id));
-    const current = connection.dialect === "sqlite"
-      ? await connection.db.select({ metadata: connection.schema.assets.metadata })
-        .from(connection.schema.assets).where(owner).limit(1)
-      : await connection.db.select({ metadata: connection.schema.assets.metadata })
-        .from(connection.schema.assets).where(owner).limit(1);
-    if (!current[0] || !isDeepStrictEqual(current[0].metadata, expectedMetadata)) {
-      return false;
+
+    let metadataCondition:
+      | ReturnType<typeof isNull>
+      | ReturnType<typeof eq>
+      | undefined;
+    if (conditions.expectedMetadata !== undefined) {
+      const current =
+        connection.dialect === "sqlite"
+          ? await connection.db
+              .select({ metadata: connection.schema.assets.metadata })
+              .from(connection.schema.assets)
+              .where(owner)
+              .limit(1)
+          : await connection.db
+              .select({ metadata: connection.schema.assets.metadata })
+              .from(connection.schema.assets)
+              .where(owner)
+              .limit(1);
+      if (
+        !current[0] ||
+        !isDeepStrictEqual(current[0].metadata, conditions.expectedMetadata)
+      ) {
+        return false;
+      }
+      // Guard with the stored key order so an intervening write still loses the CAS.
+      const stored = current[0].metadata;
+      metadataCondition =
+        stored === null ? isNull(table.metadata) : eq(table.metadata, stored);
     }
-    // Guard with the stored key order so an intervening write still loses the CAS.
-    const stored = current[0].metadata;
-    const condition = and(owner,
-      stored === null ? isNull(table.metadata) : eq(table.metadata, stored));
+
+    this.beforeSave();
+    if (
+      conditions.expectedUpdatedAt !== undefined &&
+      this.updated_at === conditions.expectedUpdatedAt
+    ) {
+      const prevMs = Date.parse(conditions.expectedUpdatedAt);
+      this.updated_at = new Date(
+        Number.isFinite(prevMs) ? prevMs + 1 : Date.now() + 1
+      ).toISOString();
+    }
+
+    const clauses = [owner];
+    if (conditions.expectedUpdatedAt !== undefined) {
+      clauses.push(eq(table.updated_at, conditions.expectedUpdatedAt));
+    }
+    if (metadataCondition !== undefined) {
+      clauses.push(metadataCondition);
+    }
+    const condition = and(...clauses);
     const row = this.toRow();
-    const updated = connection.dialect === "sqlite"
-      ? await connection.db.update(connection.schema.assets).set(row)
-        .where(condition).returning({ id: connection.schema.assets.id })
-      : await connection.db.update(connection.schema.assets).set(row)
-        .where(condition).returning({ id: connection.schema.assets.id });
+    const updated =
+      connection.dialect === "sqlite"
+        ? await connection.db
+            .update(connection.schema.assets)
+            .set(row)
+            .where(condition)
+            .returning({ id: connection.schema.assets.id })
+        : await connection.db
+            .update(connection.schema.assets)
+            .set(row)
+            .where(condition)
+            .returning({ id: connection.schema.assets.id });
     if (updated.length === 0) {
+      this.updated_at = previousUpdatedAt;
       return false;
     }
     ModelObserver.notify(this, ModelChangeEvent.UPDATED);
+    return true;
+  }
+
+  /**
+   * Insert this asset row only if no row with `this.id` already exists.
+   *
+   * Primary keys are globally unique across tenants; insert-only semantics
+   * guarantee a caller-supplied creation ID can never overwrite another user's
+   * asset row. Returns `true` when inserted, `false` on primary-key conflict.
+   */
+  async insertIfAbsent(): Promise<boolean> {
+    this.beforeSave();
+    const row = this.toRow();
+    const inserted = await getPortableDb()
+      .insert(assets)
+      .values(row)
+      .onConflictDoNothing()
+      .returning({ id: assets.id });
+    if (inserted.length === 0) {
+      return false;
+    }
+    ModelObserver.notify(this, ModelChangeEvent.CREATED);
     return true;
   }
 
@@ -263,6 +342,21 @@ export class Asset extends DBModel {
    * when it was written. See {@link markLegacyBytesMissing}.
    */
   static readonly LEGACY_BYTES_MISSING_KEY = "legacy_bytes_missing";
+
+  /**
+   * Server-owned metadata key marking an asset row created by `createUpload`
+   * while awaiting `finalizeUpload`. Distinguishes genuine pending direct
+   * uploads from ordinary metadata-only assets.
+   */
+  static readonly PENDING_UPLOAD_KEY = "pending_upload_id";
+
+  /** Whether `asset` carries an explicit pending direct-upload marker. */
+  static isPendingUpload(asset: {
+    metadata?: Record<string, unknown> | null;
+  }): boolean {
+    const token = asset.metadata?.[Asset.PENDING_UPLOAD_KEY];
+    return typeof token === "string" && token.length > 0;
+  }
 
   /**
    * Record that the move into the project folder found no object under any
@@ -367,11 +461,15 @@ export class Asset extends DBModel {
   }
 
   /**
-   * Delete the row of a client-direct upload that was never finalized: no
-   * size yet, and its bytes, if any, still under its storage key. False when
-   * the row is gone or no longer pending. Nothing is deleted then.
+   * Delete the row of a client-direct upload that was never finalized: carries
+   * the pending-upload marker, has no size yet, and its bytes, if any, are
+   * still under its storage key. False when the row is gone, not a pending
+   * upload, or no longer pending. Nothing is deleted then.
    */
   async deleteIfPendingUpload(): Promise<boolean> {
+    if (!Asset.isPendingUpload(this)) {
+      return false;
+    }
     const deleted = await getPortableDb()
       .delete(assets)
       .where(
@@ -379,6 +477,7 @@ export class Asset extends DBModel {
           eq(assets.id, this.id),
           eq(assets.user_id, this.user_id),
           isNull(assets.size),
+          carriesPendingUploadKey(),
           bytesUnderKey()
         )
       )
@@ -1410,6 +1509,11 @@ function bytesUnderKey() {
 /** Rows whose stored metadata names `Asset.LEGACY_BYTES_MISSING_KEY`. */
 function carriesMissingBytesKey() {
   return sql`${assets.metadata} LIKE ${`%"${Asset.LEGACY_BYTES_MISSING_KEY}"%`}`;
+}
+
+/** Rows whose stored metadata carries a non-empty `Asset.PENDING_UPLOAD_KEY` marker. */
+function carriesPendingUploadKey() {
+  return sql`${assets.metadata} LIKE ${`%"${Asset.PENDING_UPLOAD_KEY}":"%`}`;
 }
 
 /**

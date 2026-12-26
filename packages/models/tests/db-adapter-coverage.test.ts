@@ -83,11 +83,104 @@ describe("SQLiteMigrationAdapter (branches)", () => {
     await adapter.execute("CREATE INDEX idx_t_name ON t(name)");
     expect(await adapter.indexExists("idx_t_name")).toBe(true);
   });
+
+  it("does not replay runtime execution failures such as OR ROLLBACK via db.exec() (ASTRA-R3-OTH-2)", async () => {
+    await adapter.execute("CREATE TABLE t (id TEXT PRIMARY KEY, v TEXT)");
+    const execSpy = vi.spyOn(adapter.rawDatabase, "exec");
+
+    await adapter.beginTransaction();
+    execSpy.mockClear();
+    await adapter.execute("INSERT INTO t (id, v) VALUES ('1', 'first')");
+    await expect(
+      adapter.execute("INSERT OR ROLLBACK INTO t (id, v) VALUES ('1', 'dup')")
+    ).rejects.toThrow();
+
+    // Must never have replayed the failing INSERT through db.exec().
+    expect(
+      execSpy.mock.calls.some(([sql]) => String(sql).includes("INSERT OR ROLLBACK"))
+    ).toBe(false);
+    expect(adapter.rawDatabase.isTransaction).toBe(false);
+    await expect(adapter.commit()).rejects.toThrow(/no longer active/i);
+    expect(await adapter.fetchall("SELECT * FROM t")).toEqual([]);
+  });
+
+  it("throws on commit() if an owned SQLite transaction was lost and restores PRAGMA foreign_keys (ASTRA-R3-OTH-2)", async () => {
+    adapter.rawDatabase.exec("PRAGMA foreign_keys = ON");
+    await adapter.beginTransaction();
+    expect(
+      (
+        adapter.rawDatabase
+          .prepare("PRAGMA foreign_keys")
+          .get() as { foreign_keys: number }
+      ).foreign_keys
+    ).toBe(0);
+
+    // Simulate SQLite rolling back the active transaction unexpectedly.
+    adapter.rawDatabase.exec("ROLLBACK");
+    await expect(adapter.commit()).rejects.toThrow(/no longer active/i);
+    expect(
+      (
+        adapter.rawDatabase
+          .prepare("PRAGMA foreign_keys")
+          .get() as { foreign_keys: number }
+      ).foreign_keys
+    ).toBe(1);
+  });
+
+  it("propagates withReadSnapshot ROLLBACK cleanup failure and poisons the adapter (ASTRA-R4-OTH-5)", async () => {
+    const origExec = adapter.rawDatabase.exec.bind(adapter.rawDatabase);
+    vi.spyOn(adapter.rawDatabase, "exec").mockImplementation((sql: string) => {
+      if (sql === "ROLLBACK") {
+        throw new Error("simulated snapshot rollback failure");
+      }
+      return origExec(sql);
+    });
+
+    await expect(
+      adapter.withReadSnapshot(async () => "snapshot-ok")
+    ).rejects.toThrow(/simulated snapshot rollback failure/);
+
+    // Connection remained in an active transaction; subsequent operations MUST
+    // reject instead of treating the leaked transaction as caller-owned.
+    expect(adapter.rawDatabase.isTransaction).toBe(true);
+    await expect(adapter.beginTransaction()).rejects.toThrow(
+      /transaction state is invalid/i
+    );
+    await expect(adapter.execute("SELECT 1")).rejects.toThrow(
+      /transaction state is invalid/i
+    );
+  });
+
+  it("preserves primary error when withReadSnapshot ROLLBACK also fails and poisons the adapter (ASTRA-R4-OTH-5)", async () => {
+    const origExec = adapter.rawDatabase.exec.bind(adapter.rawDatabase);
+    vi.spyOn(adapter.rawDatabase, "exec").mockImplementation((sql: string) => {
+      if (sql === "ROLLBACK") {
+        throw new Error("secondary rollback error");
+      }
+      return origExec(sql);
+    });
+
+    await expect(
+      adapter.withReadSnapshot(async () => {
+        throw new Error("primary query error");
+      })
+    ).rejects.toThrow(/primary query error/);
+
+    expect(adapter.rawDatabase.isTransaction).toBe(true);
+    await expect(adapter.beginTransaction()).rejects.toThrow(
+      /transaction state is invalid/i
+    );
+  });
 });
 
 // ── PostgresMigrationAdapter (pg.Pool) with a mocked client ──────────
 
-function makePgPoolMock(queryImpl: (sql: string, params: unknown[]) => any) {
+function makePgPoolMock(
+  queryImpl: (
+    sql: string,
+    params: unknown[]
+  ) => { rows: Record<string, unknown>[]; rowCount?: number | null }
+) {
   const client = {
     query: vi.fn((sql: string, params: unknown[] = []) => queryImpl(sql, params)),
     release: vi.fn()
@@ -240,7 +333,10 @@ describe("PostgresMigrationAdapter", () => {
 // ── PostgresJsMigrationAdapter (postgres.js) with a mocked sql ───────
 
 function makePostgresJsMock(
-  unsafeImpl: (sql: string, params: unknown[]) => any
+  unsafeImpl: (
+    sql: string,
+    params: unknown[]
+  ) => Record<string, unknown>[] & { count?: number }
 ) {
   const reserved = {
     unsafe: vi.fn((sql: string, params: unknown[] = []) =>
@@ -272,7 +368,7 @@ describe("PostgresJsMigrationAdapter", () => {
 
   it("execute converts placeholders and records the row count", async () => {
     const { sql, reserved } = makePostgresJsMock(() => {
-      const arr: any[] = [];
+      const arr: Record<string, unknown>[] & { count?: number } = [];
       arr.count = 5;
       return arr;
     });

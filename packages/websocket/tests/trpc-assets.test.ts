@@ -9,6 +9,11 @@ vi.mock("@nodetool-ai/models", async (orig) => {
   const actual = await orig<typeof import("@nodetool-ai/models")>();
   return {
     ...actual,
+    executeRawQuery: vi.fn(async () => ({ rows: [] })),
+    TextDocumentVersion: {
+      ...actual.TextDocumentVersion,
+      deleteForAsset: vi.fn(async () => undefined)
+    },
     Asset: {
       ...actual.Asset,
       find: vi.fn(),

@@ -147,6 +147,10 @@ std::ptrdiff_t sendSome(Handle fd, std::span<const std::byte> bytes) noexcept;
 // Takes bytes without a wait: the count, 0 at the end of the stream,
 // kIoWouldBlock or kIoBroken.
 std::ptrdiff_t recvSome(Handle fd, std::span<std::byte> bytes) noexcept;
+// Half-closes the write direction while leaving reads open so the peer can read
+// queued frames (such as Goodbye) before EOF without hitting ECONNRESET/EPIPE.
+// POSIX: shutdown(fd, SHUT_WR). Windows named pipes have no half-close (no-op).
+void shutdownWrite(Handle fd) noexcept;
 
 // The blocking calls of a client's handshake. setIoTimeout bounds each one. 0: no bound.
 void setIoTimeout(Handle fd, std::chrono::milliseconds timeout) noexcept;

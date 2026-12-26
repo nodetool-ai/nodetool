@@ -22,6 +22,11 @@ import {
   storeLegacyAssetBytes,
   type SaveProjectAssetArgs
 } from "./project-asset.js";
+import {
+  hasAssetBackendResolver,
+  resolveAssetBackend
+} from "./backend/resolver.js";
+import { AssetNotFoundError } from "./backend/types.js";
 
 export interface CreateAssetArgs {
   userId: string;
@@ -59,6 +64,38 @@ export interface CreateAssetArgs {
 export async function createAssetModelInterface(
   args: CreateAssetArgs
 ): Promise<Asset> {
+  if (hasAssetBackendResolver()) {
+    const backend = resolveAssetBackend(args.userId);
+    type MutableSaveInput = {
+      -readonly [K in keyof Parameters<typeof backend.save>[0]]: Parameters<
+        typeof backend.save
+      >[0][K];
+    };
+    const saveInput: MutableSaveInput = {
+      userId: args.userId,
+      projectId: args.projectId,
+      name: args.name,
+      contentType: args.contentType,
+      source: args.content ? { kind: "bytes", bytes: args.content } : null,
+      parentId: args.parentId ?? args.userId,
+      provenance: {
+        workflow_id: args.workflowId ?? null,
+        node_id: args.nodeId ?? null,
+        job_id: args.jobId ?? null
+      },
+      metadata:
+        args.metadata && Object.keys(args.metadata).length > 0
+          ? args.metadata
+          : null
+    };
+    if (args.path) {
+      saveInput.path = args.path;
+    }
+    if (args.directory !== undefined && args.directory !== null) {
+      saveInput.directory = args.directory;
+    }
+    return backend.save(saveInput);
+  }
   if (!args.content) return createStoredAsset(args);
   const save: SaveProjectAssetArgs = {
     projectId: args.projectId,
@@ -146,6 +183,29 @@ export interface UpdateAssetBytesArgs {
 export async function updateAssetBytesModelInterface(
   args: UpdateAssetBytesArgs
 ): Promise<AssetInfoEntry | null> {
+  if (hasAssetBackendResolver()) {
+    const backend = resolveAssetBackend(args.userId);
+    try {
+      const updated = await backend.update({
+        userId: args.userId,
+        id: args.assetId,
+        source: { kind: "bytes", bytes: args.content },
+        ...(args.contentType !== undefined && { contentType: args.contentType }),
+        ...(args.name !== undefined && { name: args.name })
+      });
+      return {
+        id: updated.id,
+        content_type: updated.content_type,
+        name: updated.name,
+        metadata: updated.metadata ?? null
+      };
+    } catch (error) {
+      if (error instanceof AssetNotFoundError) {
+        return null;
+      }
+      throw error;
+    }
+  }
   const asset = await Asset.find(args.userId, args.assetId);
   if (!asset) {
     return null;

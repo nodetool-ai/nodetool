@@ -59,6 +59,7 @@ QJsonObject trimClip(const QJsonObject& clip, const QString& edge, double deltaM
                      std::optional<double> maxDurationMs = std::nullopt);
 
 // ── splitClip.ts ──
+bool canSplitClip(const QJsonObject& clip, double atMs);
 std::pair<QJsonObject, QJsonObject> splitClip(const QJsonObject& clip, double atMs, double bpm = 120,
                                              const QString& crossing = QStringLiteral("shorten"), double gridOffsetMs = 0);
 

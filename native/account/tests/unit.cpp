@@ -9,7 +9,17 @@
 #include "test_support.h"
 
 #include <chrono>
+#include <fstream>
+#include <stop_token>
 #include <thread>
+
+#ifndef _WIN32
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -190,6 +200,142 @@ void memoryStoreIsScopedByItem(TestContext& t) {
   CHECK(keychainAccount("https://a.example", "u1") == "https://a.example#u1");
 }
 
+void lockStopTokenCancelsImmediately(TestContext& t) {
+  TempDir dir;
+  const auto path = dir.path() / "account.lock";
+  auto held = AccountLock::acquire(path, std::chrono::milliseconds(500));
+  CHECK(held.has_value());
+  std::stop_source stop;
+  std::thread canceller([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    (void)stop.request_stop();
+  });
+  const auto start = std::chrono::steady_clock::now();
+  auto waiter = AccountLock::acquire(path, std::chrono::seconds(15), stop.get_token());
+  const auto elapsed = std::chrono::steady_clock::now() - start;
+  canceller.join();
+  CHECK(!waiter.has_value());
+  CHECK(elapsed < std::chrono::seconds(2));
+}
+
+void readWholeFileCapsSize(TestContext& t) {
+  TempDir dir;
+  const auto path = dir.path() / "blob.bin";
+  const std::string payload(4096, 'Z');
+  CHECK(writeFileAtomically(path, payload));
+  CHECK(!readWholeFile(path, 2048).has_value());
+  const auto exact = readWholeFile(path, 4096);
+  CHECK(exact.has_value() && *exact == payload);
+}
+
+void writeFileAtomicallySweepsDeadPidTemps(TestContext& t) {
+#ifndef _WIN32
+  TempDir dir;
+  const pid_t child = ::fork();
+  if (child == 0) {
+    ::_exit(0);
+  }
+  CHECK(child > 0);
+  if (child <= 0) {
+    return;
+  }
+  int status = 0;
+  ::waitpid(child, &status, 0);
+
+  const auto target = dir.path() / "session.gen";
+  const auto deadTemp = dir.path() / ("session.gen.tmp-" + std::to_string(child) + "-a1b2c3d4e5f6");
+  const auto liveTemp = dir.path() / ("session.gen.tmp-" + std::to_string(::getpid()) + "-f6e5d4c3b2a1");
+  const auto pid1Temp = dir.path() / "session.gen.tmp-1-112233445566";
+  const auto otherTargetDeadTemp = dir.path() / ("other.gen.tmp-" + std::to_string(child) + "-abcdef012345");
+  const auto legacyTemp = dir.path() / "session.gen.tmp-abcdef012345";
+  for (const auto& p : {deadTemp, liveTemp, pid1Temp, otherTargetDeadTemp, legacyTemp}) {
+    std::ofstream f(p, std::ios::binary);
+    f << "temp";
+  }
+  // Backdate all non-swept files well past 60s to verify ASTRA-R3-OTH-16:
+  // age alone must never delete live, EPERM/cross-user, unrelated-basename, or
+  // legacy temp files.
+  const auto oldTime = std::filesystem::file_time_type::clock::now() - std::chrono::minutes(10);
+  for (const auto& p : {liveTemp, pid1Temp, otherTargetDeadTemp, legacyTemp}) {
+    std::error_code ec;
+    std::filesystem::last_write_time(p, oldTime, ec);
+  }
+  CHECK(std::filesystem::exists(deadTemp));
+  CHECK(std::filesystem::exists(liveTemp));
+  CHECK(std::filesystem::exists(pid1Temp));
+  CHECK(std::filesystem::exists(otherTargetDeadTemp));
+  CHECK(std::filesystem::exists(legacyTemp));
+  CHECK(writeFileAtomically(target, "fresh"));
+  CHECK(!std::filesystem::exists(deadTemp));
+  CHECK(std::filesystem::exists(liveTemp));
+  CHECK(std::filesystem::exists(pid1Temp));
+  CHECK(std::filesystem::exists(otherTargetDeadTemp));
+  CHECK(std::filesystem::exists(legacyTemp));
+  CHECK(readWholeFile(target) == std::optional<std::string>("fresh"));
+#else
+  (void)t;
+#endif
+}
+
+// ASTRA-R3-OTH-21 (account half): malformed typed fields in accounts.json,
+// entry.json, or SessionRecord JSON must return empty/nullopt instead of
+// throwing nlohmann::json::type_error.
+void malformedTypedJsonDoesNotThrow(TestContext& t) {
+  TempDir dir;
+  CHECK(writeFileAtomically(
+      dir.path() / "accounts.json",
+      R"({"version":1,"accounts":[{"server":123,"user_id":null,"display_name":[]},{"server":"https://a.example","user_id":"u1","display_name":42}]})"));
+  const auto malformedDir = dir.path() / "accounts" / "bad";
+  std::filesystem::create_directories(malformedDir);
+  CHECK(writeFileAtomically(malformedDir / "entry.json",
+                            R"({"server":["bad"],"user_id":99,"display_name":true})"));
+
+  const auto entries = AccountsIndex(dir.path()).list();
+  CHECK(entries.size() == 1);
+  if (entries.size() == 1) {
+    CHECK(entries[0].serverOrigin == "https://a.example");
+    CHECK(entries[0].userId == "u1");
+    CHECK(entries[0].displayName.empty());
+  }
+  CHECK(!SessionRecord::fromJson(R"({"version":"1","state":"signed_in"})").has_value());
+}
+
+void listenerCancelWakesSlowlorisClient(TestContext& t) {
+#ifndef _WIN32
+  auto listener = LoopbackListener::open();
+  CHECK(listener != nullptr);
+  if (!listener) {
+    return;
+  }
+  const int client = ::socket(AF_INET, SOCK_STREAM, 0);
+  CHECK(client >= 0);
+  if (client < 0) {
+    return;
+  }
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons(listener->port());
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  CHECK(::connect(client, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
+  const std::string partial = "GET /callback";
+  CHECK(::send(client, partial.data(), partial.size(), 0) == static_cast<ssize_t>(partial.size()));
+
+  std::thread canceller([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    listener->cancel();
+  });
+  const auto start = std::chrono::steady_clock::now();
+  const auto result = listener->waitForCallback("S", std::chrono::seconds(10));
+  const auto elapsed = std::chrono::steady_clock::now() - start;
+  canceller.join();
+  ::close(client);
+  CHECK(!result.has_value());
+  CHECK(elapsed < std::chrono::seconds(2));
+#else
+  (void)t;
+#endif
+}
+
 } // namespace
 
 int main() {
@@ -206,5 +352,10 @@ int main() {
       {"callbackParsing", callbackParsing},
       {"listenerCancelWakesTheWait", listenerCancelWakesTheWait},
       {"memoryStoreIsScopedByItem", memoryStoreIsScopedByItem},
+      {"lockStopTokenCancelsImmediately", lockStopTokenCancelsImmediately},
+      {"readWholeFileCapsSize", readWholeFileCapsSize},
+      {"writeFileAtomicallySweepsDeadPidTemps", writeFileAtomicallySweepsDeadPidTemps},
+      {"malformedTypedJsonDoesNotThrow", malformedTypedJsonDoesNotThrow},
+      {"listenerCancelWakesSlowlorisClient", listenerCancelWakesSlowlorisClient},
   });
 }

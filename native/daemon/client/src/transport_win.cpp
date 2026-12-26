@@ -551,6 +551,8 @@ std::ptrdiff_t recvSome(Handle fd, std::span<std::byte> bytes) noexcept {
     }
 }
 
+void shutdownWrite(Handle /*fd*/) noexcept {}
+
 void setIoTimeout(Handle fd, std::chrono::milliseconds timeout) noexcept {
     if (fd != nullptr) fd->timeout = timeout;
 }

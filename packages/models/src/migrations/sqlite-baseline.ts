@@ -946,15 +946,24 @@ export function registerSqliteBaselineAliveGuard(
   }
 }
 
-/** Compatibility columns are pinned to the baseline, never the live Drizzle schema. */
-export const TABLE_COLUMNS: Record<string, Record<string, string>> = (() => {
+let cachedTableColumns: Record<string, Record<string, string>> | null = null;
+
+/**
+ * Lazily derive compatibility columns from the frozen SQLite baseline (never
+ * the live Drizzle schema). Avoids opening an `:memory:` SQLite database and
+ * executing baseline DDL at module import time when no baseline migration runs.
+ */
+export function getTableColumns(): Record<string, Record<string, string>> {
+  if (cachedTableColumns !== null) {
+    return cachedTableColumns;
+  }
   const baseline = new DatabaseSync(":memory:");
   try {
     baseline.exec(getCreateSchemaSql());
     const tables = baseline
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
       .all() as Array<{ name: string }>;
-    return Object.fromEntries(
+    cachedTableColumns = Object.fromEntries(
       tables.map(({ name }) => {
         const columns = sqlitePragma<{
           name: string;
@@ -976,10 +985,33 @@ export const TABLE_COLUMNS: Record<string, Record<string, string>> = (() => {
         ];
       })
     );
+    return cachedTableColumns;
   } finally {
     baseline.close();
   }
-})();
+}
+
+/** Compatibility columns are pinned to the baseline, never the live Drizzle schema. */
+export const TABLE_COLUMNS: Record<string, Record<string, string>> = new Proxy(
+  {} as Record<string, Record<string, string>>,
+  {
+    get(_target, prop) {
+      if (typeof prop !== "string") {
+        return undefined;
+      }
+      return getTableColumns()[prop];
+    },
+    has(_target, prop) {
+      return typeof prop === "string" && prop in getTableColumns();
+    },
+    ownKeys() {
+      return Object.keys(getTableColumns());
+    },
+    getOwnPropertyDescriptor(_target, prop) {
+      return Object.getOwnPropertyDescriptor(getTableColumns(), prop);
+    }
+  }
+);
 
 /**
  * Apply the historical additive repair and identity constraints atomically.
@@ -998,7 +1030,7 @@ export function applySqliteBaseline(
     checkAlive?.();
     sqlite.exec(getCreateTableStatementsSql());
     checkAlive?.();
-    for (const [table, columns] of Object.entries(TABLE_COLUMNS)) {
+    for (const [table, columns] of Object.entries(getTableColumns())) {
       const existing = new Set(
         sqlitePragma<{ name: string }>(sqlite, `table_info("${table}")`).map(
           (column) => column.name

@@ -148,6 +148,8 @@ std::string popValidationErrorScope(WGPUInstance instance, WGPUDevice device) {
     wgpuDevicePopErrorScope(device, cb);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     for (;;) {
+        wgpuDevicePoll(device, false, nullptr);
+        wgpuInstanceProcessEvents(instance);
         {
             std::lock_guard lock(state->mutex);
             if (state->done) { return state->message; }
@@ -155,8 +157,7 @@ std::string popValidationErrorScope(WGPUInstance instance, WGPUDevice device) {
         if (std::chrono::steady_clock::now() >= deadline) {
             return "Timed out waiting for WebGPU validation error scope";
         }
-        wgpuDevicePoll(device, false, nullptr);
-        wgpuInstanceProcessEvents(instance);
+        std::this_thread::sleep_for(std::chrono::microseconds(100));
     }
 }
 
@@ -460,24 +461,60 @@ struct RenderConstantBinding {
     std::uint32_t width = 1;
 };
 
-// Shared between LiveRenderSession and in-flight wgpuBufferMapAsync callback.
-// Thread-safe: `state` atomic allows a lock-free fast-path check on the render
-// thread (0 = idle, 1 = requested, 2 = mapped/inflight, 3 = ready, 4 = failed).
-// When a capture is armed, `mutex` guards `rgba`, `width`, `height`,
-// `rowStride`, `inFlightStaging`, and `inFlightSelf` (a self-owning shared_ptr
-// cleared by the map callback, keeping CaptureState alive across shared
-// WGPUDevice polling even if LiveRenderSession is destroyed, with zero render-
-// thread heap allocations and a TSan-visible happens-before edge across Rust
-// wgpu-native).
-struct CaptureState {
-    std::atomic<unsigned> state{0};
-    mutable std::mutex mutex;
-    std::condition_variable cv;
+// Owned by CaptureState; each buffer slot is touched by at most one thread at a
+// time: pre-sized by readLastFrameRgba() under CaptureState::mutex while Idle,
+// written exclusively by the map callback while InFlight, and read by the
+// owning readLastFrameRgba() waiter under CaptureState::mutex once Ready.
+struct CaptureBuffer {
     std::vector<std::uint8_t> rgba;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
-    std::uint32_t rowStride = 0;
-    WGPUBuffer inFlightStaging = nullptr;
+};
+
+enum class CapturePhase : unsigned {
+    Idle = 0,
+    Requested = 1,
+    InFlight = 2,
+    Ready = 3,
+    Failed = 4,
+};
+
+// Thread-safe (synchronization via atomic `state`/flight handoff fields and
+// `mutex` + `cv`): shared via std::shared_ptr between LiveRenderSession and an
+// in-flight wgpuBufferMapAsync callback (native rules 1, 9).
+// - Render thread (lock-free, allocation-free): checks `state == Requested`,
+//   CASes Requested -> InFlight, reads `requestGeneration`, and publishes
+//   `flightGeneration`/`flightWidth`/`flightHeight`/`flightRowStride` with a
+//   release store on `flightStaging` for a TSan-visible happens-before edge
+//   across Rust wgpu-native. On pre-submit failure, stores `Failed` lock-free.
+// - Caller threads (`readLastFrameRgba`): serialized by `mutex`. Each accepted
+//   request claims a monotonic `activeGeneration` and owns its terminal Ready/
+//   Failed state exclusively until consumed, preventing a second concurrent
+//   caller from stealing or cancelling another caller's frame.
+// - Abandoned InFlight requests (waiter timed out or unwound while GPU map is
+//   pending) stay marked `abandoned = true` until the late callback finishes
+//   unmapping/releasing the buffer and returns `state` directly to `Idle` (or,
+//   for lock-free pre-submit failure, until the next caller/destructor reclaims
+//   the completed abandoned `Failed` state under `mutex`).
+struct CaptureState {
+    std::atomic<unsigned> state{static_cast<unsigned>(CapturePhase::Idle)};
+    std::atomic<std::uint64_t> requestGeneration{0};
+    std::atomic<std::uint64_t> flightGeneration{0};
+    std::atomic<WGPUBuffer> flightStaging{nullptr};
+    std::atomic<std::uint32_t> flightWidth{0};
+    std::atomic<std::uint32_t> flightHeight{0};
+    std::atomic<std::uint32_t> flightRowStride{0};
+    std::atomic<unsigned> inFlightIndex{0};
+    // Guards frontIndex, nextGeneration, activeGeneration, completedGeneration,
+    // abandoned, inFlightSelf, and cv waits.
+    mutable std::mutex mutex;
+    std::condition_variable cv;
+    std::array<CaptureBuffer, 2> buffers;
+    unsigned frontIndex = 0;
+    std::uint64_t nextGeneration = 0;
+    std::uint64_t activeGeneration = 0;
+    std::uint64_t completedGeneration = 0;
+    bool abandoned = false;
     std::shared_ptr<CaptureState> inFlightSelf;
 };
 
@@ -658,6 +695,10 @@ struct LiveRenderSession::Impl {
     std::atomic<std::uint64_t> linkedRetained{0};
     std::atomic<std::uint64_t> linkedFeedback{0};
 
+    // Published from render/prepare threads for lock-free buffer pre-sizing in readLastFrameRgba.
+    std::atomic<std::uint32_t> activeWidth{0};
+    std::atomic<std::uint32_t> activeHeight{0};
+
     // Optional one-shot capture state for headless tests. Shared with async map callback.
     std::shared_ptr<CaptureState> capture = std::make_shared<CaptureState>();
 
@@ -679,6 +720,29 @@ struct LiveRenderSession::Impl {
           paramApplier(p, a),
           scratchBlits(cfg.maxSlots),
           scratchCandidateVersions(cfg.maxSlots, 0) {}
+    ~Impl() {
+        // Render thread has already joined per section 7 teardown order. Break
+        // any non-in-flight self-reference while keeping an armed map
+        // callback's CaptureState alive and marked abandoned until poll.
+        if (capture) {
+            std::shared_ptr<CaptureState> orphan;
+            {
+                const std::lock_guard lock(capture->mutex);
+                const auto cur = static_cast<CapturePhase>(capture->state.load(std::memory_order_acquire));
+                if (cur != CapturePhase::InFlight) {
+                    orphan = std::move(capture->inFlightSelf);
+                    capture->activeGeneration = 0;
+                    capture->completedGeneration = 0;
+                    capture->abandoned = false;
+                    capture->state.store(static_cast<unsigned>(CapturePhase::Idle), std::memory_order_release);
+                } else {
+                    capture->abandoned = true;
+                }
+            }
+        }
+    }
+    Impl(const Impl&) = delete;
+    Impl& operator=(const Impl&) = delete;
 
     void recycleUnusedSlots() {
         const auto activeRev = statsLock.load().activeRevision;
@@ -1787,6 +1851,8 @@ void LiveRenderSession::commitPreparedPlan() {
     }
     built->stagedPersistent.clear();
     m_impl->hasVolatile.store(built->hasVolatilePass, std::memory_order_release);
+    m_impl->activeWidth.store(built->width, std::memory_order_release);
+    m_impl->activeHeight.store(built->height, std::memory_order_release);
     if (built->schedule) {
         m_impl->linkedRetained.store(built->schedule->linkedRetainedOutputs(), std::memory_order_relaxed);
         m_impl->linkedFeedback.store(built->schedule->linkedFeedbackPairs(), std::memory_order_relaxed);
@@ -2238,7 +2304,8 @@ bool LiveRenderSession::renderFrame(void* /*rawDevice*/,
 
     // 5. Schedule dirty passes. Always present onto the newly acquired swapchain/target view.
     const bool wantCapture =
-        impl.capture->state.load(std::memory_order_acquire) == 1 && plan->captureTextureView && plan->captureStaging;
+        impl.capture->state.load(std::memory_order_acquire) == static_cast<unsigned>(CapturePhase::Requested) &&
+        plan->captureTextureView && plan->captureStaging;
     const RenderFrameInput frameInput{
         plan->control->registers(),
         std::span<const std::uint64_t>(impl.scratchCandidateVersions.data(), slotCount),
@@ -2340,10 +2407,13 @@ bool LiveRenderSession::renderFrame(void* /*rawDevice*/,
     encodeRenderPass(encoder.get(), presentPipe, plan->presentGroups[framePlan.source].get(), targetView);
 
     WGPUBuffer captureBufRef = nullptr;
+    std::uint64_t captureGeneration = 0;
     if (wantCapture) {
         auto* rgbaPipe = plan->presentPipelineFor(WGPUTextureFormat_RGBA8Unorm);
-        unsigned expectedState = 1;
-        if (rgbaPipe && impl.capture->state.compare_exchange_strong(expectedState, 2, std::memory_order_acq_rel)) {
+        unsigned expectedState = static_cast<unsigned>(CapturePhase::Requested);
+        if (rgbaPipe && impl.capture->state.compare_exchange_strong(
+                            expectedState, static_cast<unsigned>(CapturePhase::InFlight), std::memory_order_acq_rel)) {
+            captureGeneration = impl.capture->requestGeneration.load(std::memory_order_acquire);
             encodeRenderPass(encoder.get(), rgbaPipe, plan->presentGroups[framePlan.source].get(),
                              plan->captureTextureView.get());
             WGPUTexelCopyTextureInfo src = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
@@ -2363,22 +2433,12 @@ bool LiveRenderSession::renderFrame(void* /*rawDevice*/,
 
     const auto failCapture = [&]() noexcept {
         if (!captureBufRef) { return; }
-        WGPUBuffer toRelease = captureBufRef;
+        wgpuBufferRelease(captureBufRef);
         captureBufRef = nullptr;
-        std::shared_ptr<CaptureState> dropSelf;
-        try {
-            std::lock_guard lock(impl.capture->mutex);
-            if (impl.capture->inFlightStaging == toRelease) {
-                impl.capture->inFlightStaging = nullptr;
-            }
-            dropSelf = std::move(impl.capture->inFlightSelf);
-            impl.capture->state.store(4, std::memory_order_release);
-            impl.capture->cv.notify_all();
-        } catch (...) {
-            impl.capture->state.store(4, std::memory_order_release);
-            impl.capture->cv.notify_all();
-        }
-        wgpuBufferRelease(toRelease);
+        // Lock-free on render thread: the owning waiter observes Failed and
+        // releases inFlightSelf under mutex (or, if already abandoned, the next
+        // caller or ~Impl reclaims the completed abandoned Failed state).
+        impl.capture->state.store(static_cast<unsigned>(CapturePhase::Failed), std::memory_order_release);
     };
 
     WGPUCommandBufferDescriptor cd = WGPU_COMMAND_BUFFER_DESCRIPTOR_INIT;
@@ -2408,104 +2468,138 @@ bool LiveRenderSession::renderFrame(void* /*rawDevice*/,
         plan->slotVersions[i] = impl.scratchCandidateVersions[i];
     }
     impl.renderLocalStats.slotUpdatesApplied += blitCount;
+    impl.activeWidth.store(plan->width, std::memory_order_relaxed);
+    impl.activeHeight.store(plan->height, std::memory_order_relaxed);
 
     if (captureBufRef) {
-        bool armed = false;
-        try {
-            std::lock_guard lock(impl.capture->mutex);
-            impl.capture->width = plan->width;
-            impl.capture->height = plan->height;
-            impl.capture->rowStride = plan->captureRowStride;
-            // A25: preallocate capture buffer BEFORE wgpuBufferMapAsync so the
-            // WebGPU C callback never allocates or throws across FFI.
-            impl.capture->rgba.resize(static_cast<std::size_t>(plan->width) * plan->height * 4);
-            impl.capture->inFlightStaging = captureBufRef;
-            impl.capture->inFlightSelf = impl.capture;
-            armed = true;
-        } catch (...) {
-            failCapture();
-        }
-        if (armed) {
-            WGPUBufferMapCallbackInfo cb = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
-            cb.mode = WGPUCallbackMode_AllowProcessEvents;
-            cb.userdata1 = impl.capture.get();
-            cb.callback = [](WGPUMapAsyncStatus status, WGPUStringView, void* user, void*) {
-                struct MappedBufferGuard {
-                    WGPUBuffer buf = nullptr;
-                    bool mapped = false;
-                    MappedBufferGuard() = default;
-                    MappedBufferGuard(const MappedBufferGuard&) = delete;
-                    MappedBufferGuard& operator=(const MappedBufferGuard&) = delete;
-                    MappedBufferGuard(MappedBufferGuard&&) = delete;
-                    MappedBufferGuard& operator=(MappedBufferGuard&&) = delete;
-                    ~MappedBufferGuard() {
-                        if (buf) {
-                            if (mapped) { wgpuBufferUnmap(buf); }
-                            wgpuBufferRelease(buf);
+        // Lock-free and allocation-free render-thread handoff: publish capture
+        // metadata through release store on flightStaging so the map callback
+        // reads it with a TSan-visible happens-before edge and copies pixels
+        // into the pre-sized back buffer completely outside st.mutex.
+        impl.capture->flightGeneration.store(captureGeneration, std::memory_order_relaxed);
+        impl.capture->flightWidth.store(plan->width, std::memory_order_relaxed);
+        impl.capture->flightHeight.store(plan->height, std::memory_order_relaxed);
+        impl.capture->flightRowStride.store(plan->captureRowStride, std::memory_order_relaxed);
+        impl.capture->flightStaging.store(captureBufRef, std::memory_order_release);
+
+        WGPUBufferMapCallbackInfo cb = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
+        cb.mode = WGPUCallbackMode_AllowProcessEvents;
+        cb.userdata1 = impl.capture.get();
+        cb.callback = [](WGPUMapAsyncStatus status, WGPUStringView, void* user, void*) {
+            // Map callback thread only. RAII unmap/release guard for one
+            // staging WGPUBuffer across normal and exception paths (native rules 6, 9).
+            struct MappedBufferGuard {
+                WGPUBuffer buf = nullptr;
+                bool mapped = false;
+                MappedBufferGuard() = default;
+                MappedBufferGuard(const MappedBufferGuard&) = delete;
+                MappedBufferGuard& operator=(const MappedBufferGuard&) = delete;
+                MappedBufferGuard(MappedBufferGuard&&) = delete;
+                MappedBufferGuard& operator=(MappedBufferGuard&&) = delete;
+                void release() noexcept {
+                    if (buf) {
+                        if (mapped) {
+                            wgpuBufferUnmap(buf);
+                            mapped = false;
                         }
+                        wgpuBufferRelease(buf);
+                        buf = nullptr;
                     }
-                };
-                std::shared_ptr<CaptureState> self;
-                MappedBufferGuard guard;
-                try {
-                    auto* rawState = static_cast<CaptureState*>(user);
-                    if (!rawState) { return; }
-                    std::uint32_t w = 0;
-                    std::uint32_t h = 0;
-                    std::uint32_t stride = 0;
-                    {
-                        std::lock_guard lock(rawState->mutex);
-                        self = std::move(rawState->inFlightSelf);
-                        guard.buf = std::exchange(rawState->inFlightStaging, nullptr);
-                        w = rawState->width;
-                        h = rawState->height;
-                        stride = rawState->rowStride;
-                    }
-                    if (!self) { return; }
-                    auto& st = *self;
-                    bool copied = false;
-                    if (status == WGPUMapAsyncStatus_Success && guard.buf) {
-                        guard.mapped = true;
+                }
+                ~MappedBufferGuard() { release(); }
+            };
+            std::shared_ptr<CaptureState> self;
+            MappedBufferGuard guard;
+            std::uint64_t callbackGen = 0;
+            try {
+                auto* rawState = static_cast<CaptureState*>(user);
+                if (!rawState) { return; }
+                guard.buf = rawState->flightStaging.exchange(nullptr, std::memory_order_acquire);
+                callbackGen = rawState->flightGeneration.load(std::memory_order_relaxed);
+                const std::uint32_t w = rawState->flightWidth.load(std::memory_order_relaxed);
+                const std::uint32_t h = rawState->flightHeight.load(std::memory_order_relaxed);
+                const std::uint32_t stride = rawState->flightRowStride.load(std::memory_order_relaxed);
+                const unsigned backIdx = rawState->inFlightIndex.load(std::memory_order_acquire) & 1u;
+                bool alreadyAbandoned = false;
+                {
+                    std::lock_guard lock(rawState->mutex);
+                    self = std::move(rawState->inFlightSelf);
+                    alreadyAbandoned = rawState->abandoned || rawState->activeGeneration != callbackGen;
+                }
+                if (!self) { return; }
+                auto& st = *self;
+                bool copied = false;
+                if (status == WGPUMapAsyncStatus_Success && guard.buf) {
+                    guard.mapped = true;
+                    if (!alreadyAbandoned && w > 0 && h > 0) {
                         const std::size_t mappedSize = static_cast<std::size_t>(stride) * h;
                         const std::size_t expectedBytes = static_cast<std::size_t>(w) * h * 4;
                         const auto* mapped =
                             static_cast<const std::uint8_t*>(wgpuBufferGetConstMappedRange(guard.buf, 0, mappedSize));
                         if (mapped) {
-                            std::lock_guard lock(st.mutex);
-                            if (st.rgba.size() >= expectedBytes) {
-                                for (std::uint32_t row = 0; row < h; ++row) {
-                                    std::memcpy(st.rgba.data() + static_cast<std::size_t>(row) * w * 4,
-                                                mapped + static_cast<std::size_t>(row) * stride,
-                                                static_cast<std::size_t>(w) * 4);
-                                }
-                                copied = true;
+                            // Dedicated back buffer is exclusively owned by this in-flight
+                            // capture while state == InFlight, so memcpy runs lock-free.
+                            auto& back = st.buffers[backIdx];
+                            if (back.rgba.size() != expectedBytes) {
+                                back.rgba.resize(expectedBytes);
+                            }
+                            for (std::uint32_t row = 0; row < h; ++row) {
+                                std::memcpy(back.rgba.data() + static_cast<std::size_t>(row) * w * 4,
+                                            mapped + static_cast<std::size_t>(row) * stride,
+                                            static_cast<std::size_t>(w) * 4);
+                            }
+                            back.width = w;
+                            back.height = h;
+                            copied = true;
+                        }
+                    }
+                }
+                // Always unmap and release staging buffer before publishing terminal state or Idle.
+                guard.release();
+                {
+                    std::lock_guard lock(st.mutex);
+                    if (st.activeGeneration == callbackGen) {
+                        if (st.abandoned) {
+                            // Original waiter timed out or unwound; return directly to Idle so
+                            // future captures can proceed without leaving an orphan terminal state.
+                            st.activeGeneration = 0;
+                            st.completedGeneration = 0;
+                            st.abandoned = false;
+                            st.state.store(static_cast<unsigned>(CapturePhase::Idle), std::memory_order_release);
+                        } else {
+                            if (copied) { st.frontIndex = backIdx; }
+                            st.completedGeneration = callbackGen;
+                            st.state.store(
+                                static_cast<unsigned>(copied ? CapturePhase::Ready : CapturePhase::Failed),
+                                std::memory_order_release);
+                        }
+                    }
+                }
+                st.cv.notify_all();
+            } catch (...) {
+                guard.release();
+                if (self) {
+                    {
+                        std::lock_guard lock(self->mutex);
+                        if (self->activeGeneration == callbackGen) {
+                            if (self->abandoned) {
+                                self->activeGeneration = 0;
+                                self->completedGeneration = 0;
+                                self->abandoned = false;
+                                self->state.store(static_cast<unsigned>(CapturePhase::Idle), std::memory_order_release);
+                            } else {
+                                self->completedGeneration = callbackGen;
+                                self->state.store(static_cast<unsigned>(CapturePhase::Failed),
+                                                  std::memory_order_release);
                             }
                         }
                     }
-                    // Release mapped buffer before notifying waiter.
-                    if (guard.buf) {
-                        if (guard.mapped) {
-                            wgpuBufferUnmap(guard.buf);
-                            guard.mapped = false;
-                        }
-                        wgpuBufferRelease(guard.buf);
-                        guard.buf = nullptr;
-                    }
-                    {
-                        std::lock_guard lock(st.mutex);
-                        st.state.store(copied ? 3 : 4, std::memory_order_release);
-                    }
-                    st.cv.notify_all();
-                } catch (...) {
-                    if (self) {
-                        self->state.store(4, std::memory_order_release);
-                        self->cv.notify_all();
-                    }
+                    self->cv.notify_all();
                 }
-            };
-            wgpuBufferMapAsync(captureBufRef, WGPUMapMode_Read, 0,
-                               static_cast<std::size_t>(plan->captureRowStride) * plan->height, cb);
-        }
+            }
+        };
+        wgpuBufferMapAsync(captureBufRef, WGPUMapMode_Read, 0,
+                           static_cast<std::size_t>(plan->captureRowStride) * plan->height, cb);
     }
 
     plan->schedule->completeFrame(RenderFrameOutcome::succeeded);
@@ -2569,27 +2663,140 @@ bool LiveRenderSession::readLastFrameRgba(std::vector<std::uint8_t>& outRgba,
                                           std::chrono::milliseconds timeout,
                                           std::function<void()> wakeRender) const {
     auto& st = *m_impl->capture;
+    // Caller thread only. Ensures a claimed capture generation is either
+    // cancelled back to Idle or marked abandoned if wakeRender() or result
+    // copying throws (native rule 9).
+    struct CaptureRequestGuard {
+        CaptureState& state;
+        std::uint64_t generation = 0;
+        bool armed = true;
+
+        CaptureRequestGuard(CaptureState& s, std::uint64_t gen) noexcept : state(s), generation(gen) {}
+        CaptureRequestGuard(const CaptureRequestGuard&) = delete;
+        CaptureRequestGuard& operator=(const CaptureRequestGuard&) = delete;
+
+        void releaseOrAbandonLocked() noexcept {
+            if (!armed || state.activeGeneration != generation) {
+                armed = false;
+                return;
+            }
+            const auto cur = static_cast<CapturePhase>(state.state.load(std::memory_order_acquire));
+            if (cur == CapturePhase::Requested) {
+                unsigned expected = static_cast<unsigned>(CapturePhase::Requested);
+                if (state.state.compare_exchange_strong(
+                        expected, static_cast<unsigned>(CapturePhase::Idle), std::memory_order_acq_rel)) {
+                    state.activeGeneration = 0;
+                    state.completedGeneration = 0;
+                    state.abandoned = false;
+                    state.inFlightSelf.reset();
+                } else {
+                    const auto observed = static_cast<CapturePhase>(expected);
+                    if (observed == CapturePhase::Ready || observed == CapturePhase::Failed) {
+                        state.activeGeneration = 0;
+                        state.completedGeneration = 0;
+                        state.abandoned = false;
+                        state.inFlightSelf.reset();
+                        state.state.store(static_cast<unsigned>(CapturePhase::Idle), std::memory_order_release);
+                    } else if (observed == CapturePhase::InFlight) {
+                        state.abandoned = true;
+                    }
+                }
+            } else if (cur == CapturePhase::Ready || cur == CapturePhase::Failed) {
+                state.activeGeneration = 0;
+                state.completedGeneration = 0;
+                state.abandoned = false;
+                state.inFlightSelf.reset();
+                state.state.store(static_cast<unsigned>(CapturePhase::Idle), std::memory_order_release);
+            } else if (cur == CapturePhase::InFlight) {
+                state.abandoned = true;
+            }
+            armed = false;
+        }
+
+        ~CaptureRequestGuard() {
+            if (!armed) { return; }
+            {
+                const std::lock_guard lock(state.mutex);
+                releaseOrAbandonLocked();
+            }
+            state.cv.notify_all();
+        }
+    };
+
+    std::uint64_t myGen = 0;
     {
         std::lock_guard lock(st.mutex);
-        const auto cur = st.state.load(std::memory_order_acquire);
-        if (cur == 1 || cur == 2) { return false; }
-        st.state.store(1, std::memory_order_release);
+        auto cur = static_cast<CapturePhase>(st.state.load(std::memory_order_acquire));
+        // Reclaim a completed terminal state left behind by an earlier
+        // abandoned request (for example lock-free pre-submit failCapture()).
+        if (st.abandoned && (cur == CapturePhase::Ready || cur == CapturePhase::Failed)) {
+            st.inFlightSelf.reset();
+            st.activeGeneration = 0;
+            st.completedGeneration = 0;
+            st.abandoned = false;
+            st.state.store(static_cast<unsigned>(CapturePhase::Idle), std::memory_order_release);
+            cur = CapturePhase::Idle;
+        }
+        // Only admit a new request when completely Idle; an active Ready/Failed
+        // state still belongs exclusively to its original waiting caller.
+        if (cur != CapturePhase::Idle) { return false; }
+        myGen = ++st.nextGeneration;
+        if (myGen == 0) { myGen = ++st.nextGeneration; }
+        const unsigned backIdx = 1u - (st.frontIndex & 1u);
+        const std::uint32_t expectedW = m_impl->activeWidth.load(std::memory_order_acquire);
+        const std::uint32_t expectedH = m_impl->activeHeight.load(std::memory_order_acquire);
+        if (expectedW > 0 && expectedH > 0) {
+            const std::size_t expectedBytes = static_cast<std::size_t>(expectedW) * expectedH * 4;
+            if (st.buffers[backIdx].rgba.size() != expectedBytes) {
+                st.buffers[backIdx].rgba.resize(expectedBytes);
+            }
+        }
+        st.activeGeneration = myGen;
+        st.completedGeneration = 0;
+        st.abandoned = false;
+        st.requestGeneration.store(myGen, std::memory_order_release);
+        st.inFlightIndex.store(backIdx, std::memory_order_release);
+        st.inFlightSelf = m_impl->capture;
+        st.state.store(static_cast<unsigned>(CapturePhase::Requested), std::memory_order_release);
     }
+
+    CaptureRequestGuard guard{st, myGen};
     if (wakeRender) { wakeRender(); }
+
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
     std::unique_lock lock(st.mutex);
-    const bool finished = st.cv.wait_for(lock, timeout, [&] {
-        const auto s = st.state.load(std::memory_order_acquire);
-        return s == 3 || s == 4;
-    });
-    const auto finalState = st.state.load(std::memory_order_acquire);
-    if (finished && finalState == 3) {
-        outRgba = st.rgba;
-        outWidth = st.width;
-        outHeight = st.height;
-        st.state.store(0, std::memory_order_release);
+    for (;;) {
+        const auto s = static_cast<CapturePhase>(st.state.load(std::memory_order_acquire));
+        if (s == CapturePhase::Ready || s == CapturePhase::Failed) { break; }
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= deadline) { break; }
+        const auto step = std::min<std::chrono::steady_clock::duration>(deadline - now, std::chrono::milliseconds(2));
+        st.cv.wait_for(lock, step, [&] {
+            const auto cur = static_cast<CapturePhase>(st.state.load(std::memory_order_acquire));
+            return cur == CapturePhase::Ready || cur == CapturePhase::Failed;
+        });
+    }
+    const auto finalState = static_cast<CapturePhase>(st.state.load(std::memory_order_acquire));
+    if (finalState == CapturePhase::Ready && st.activeGeneration == myGen && st.completedGeneration == myGen) {
+        const auto& front = st.buffers[st.frontIndex & 1u];
+        // Copy before releasing ownership back to Idle; if copying throws,
+        // CaptureRequestGuard cleans up and resets to Idle under lock.
+        std::vector<std::uint8_t> copied = front.rgba;
+        const std::uint32_t w = front.width;
+        const std::uint32_t h = front.height;
+        st.activeGeneration = 0;
+        st.completedGeneration = 0;
+        st.abandoned = false;
+        st.inFlightSelf.reset();
+        st.state.store(static_cast<unsigned>(CapturePhase::Idle), std::memory_order_release);
+        guard.armed = false;
+        lock.unlock();
+        outRgba = std::move(copied);
+        outWidth = w;
+        outHeight = h;
         return true;
     }
-    if (finalState == 1 || finalState == 4) { st.state.store(0, std::memory_order_release); }
+    guard.releaseOrAbandonLocked();
     return false;
 }
 

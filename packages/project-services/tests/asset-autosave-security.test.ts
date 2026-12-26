@@ -7,7 +7,8 @@ import { CLOUD_PROFILE_ENV, CLOUD_PROFILE_VALUE, NODE_ENV_VAR } from "@nodetool-
 
 const saveProjectAssetMock = vi.fn();
 
-vi.mock("@nodetool-ai/asset-services/project-asset", () => ({
+vi.mock("@nodetool-ai/asset-services/project-asset", async (orig) => ({
+  ...(await orig<typeof import("@nodetool-ai/asset-services/project-asset")>()),
   saveProjectAsset: (...args: unknown[]) => saveProjectAssetMock(...args)
 }));
 

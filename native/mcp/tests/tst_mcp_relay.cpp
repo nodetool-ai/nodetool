@@ -9,18 +9,25 @@
 #include "nodetool/mcp/sidecar.h"
 #endif
 
+#include <array>
+#include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <condition_variable>
 #include <cstdlib>
+#include <cstring>
 #include <deque>
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <iostream>
+#include <limits>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <utility>
 #include <variant>
@@ -30,8 +37,13 @@
 #include <fcntl.h>
 #include <io.h>
 #else
+#include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #endif
 
@@ -52,6 +64,34 @@ using namespace std::chrono_literals;
 void require(bool ok, const std::string& message) {
     if (!ok) throw std::runtime_error(message);
 }
+
+// Explicit environment skip (distinct from PASS and FAIL). Value.
+struct SkipCase : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+
+// Local provider serving a large configurable resource payload. Relay thread only.
+class LargeResourceTools : public mcp::ToolProvider {
+public:
+    explicit LargeResourceTools(std::size_t bytes) : m_payload(bytes, 'R') {}
+    void listTools(ToolsDone done) override { done(Json::array()); }
+    void callTool(const std::string&, Json, CallDone done) override {
+        // Deliberately leave pending when called (to verify provider grace expiry
+        // independently of already-queued stdout draining).
+        m_held.push_back(std::move(done));
+    }
+    Json resources() const override {
+        return Json::array({Json{{"uri", "test://large"}, {"name", "large"}, {"mimeType", "text/plain"}}});
+    }
+    Json readResource(const std::string& uri) const override {
+        if (uri != "test://large") return nullptr;
+        return Json::array({Json{{"uri", uri}, {"mimeType", "text/plain"}, {"text", m_payload}}});
+    }
+
+private:
+    std::string m_payload;
+    std::vector<CallDone> m_held;
+};
 
 // The owner thread's task queue. post is thread-safe and guarded by `mutex`.
 // runUntil runs on the test thread.
@@ -99,6 +139,11 @@ void closeFd(int fd) {
 #else
     ::close(fd);
 #endif
+}
+
+void closeOnce(int& fd) {
+    const int current = std::exchange(fd, -1);
+    if (current >= 0) closeFd(current);
 }
 
 std::ptrdiff_t readFd(int fd, char* buffer, std::size_t size) {
@@ -468,11 +513,12 @@ std::filesystem::path findNodeExecutable() {
 // when the relay closes.
 void sidecarServesProviderToolsWithoutApp() {
     const std::filesystem::path node = findNodeExecutable();
-    if (node.empty()) return;
+    if (node.empty()) throw SkipCase("node executable not found on PATH or NODETOOL_NODE");
 
     OwnerLoop loop;
     const Place place;
     const std::filesystem::path sandbox = place.dir / (place.app + "-sidecar");
+    // Test thread only; removes temp sandbox directory on scope exit.
     struct Cleanup {
         explicit Cleanup(std::filesystem::path d) : dir(std::move(d)) {}
         ~Cleanup() {
@@ -631,6 +677,1706 @@ process.stdin.resume();
 }
 #endif
 
+// SVC-PERF-6: an oversized frame (> kMaxMessageBytes) through runRelay yields
+// a JSON-RPC -32600 error before the follow-up ping reply.
+void oversizedFrameReturnsInvalidRequest() {
+    OwnerLoop loop;
+    const Place place;
+    mcp::CachedTools local(place.dir, place.app, testSurface());
+    int toRelay[2]{-1, -1};
+    int fromRelay[2]{-1, -1};
+    makePipe(toRelay);
+    makePipe(fromRelay);
+    mcp::RelayOptions options;
+    options.dir = place.dir;
+    options.app = place.app;
+    options.appTitle = "Test Timeline";
+    options.info = {"test-timeline", "1.0", {}};
+    options.local = &local;
+    options.input = toRelay[0];
+    options.output = fromRelay[1];
+    int status = -1;
+    std::thread relay([&] {
+        status = mcp::runRelay(options);
+        closeFd(fromRelay[1]);
+    });
+    std::vector<Json> replies;
+    std::thread reader([&] {
+        mcp::LineReader lr;
+        std::array<char, 4096> buf{};
+        while (true) {
+            const std::ptrdiff_t n = readFd(fromRelay[0], buf.data(), buf.size());
+            if (n <= 0) break;
+            for (const auto& line : lr.feed(std::string_view(buf.data(), static_cast<std::size_t>(n)))) {
+                replies.push_back(Json::parse(line));
+            }
+        }
+    });
+    const std::string over =
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\",\"params\":{\"pad\":\"" +
+        std::string(mcp::kMaxMessageBytes + 1024, 'B') + "\"}}\n";
+    const std::string ping = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}\n";
+    require(static_cast<bool>(transport::writeAllFile(toRelay[1], over)), "write oversized frame");
+    require(static_cast<bool>(transport::writeAllFile(toRelay[1], ping)), "write follow-up ping");
+    closeFd(toRelay[1]);
+    relay.join();
+    reader.join();
+    closeFd(fromRelay[0]);
+    closeFd(toRelay[0]);
+    require(status == 0, "relay exited cleanly after oversized frame");
+    require(replies.size() == 2, "expected -32600 error plus follow-up ping reply, got " + std::to_string(replies.size()));
+    require(replies[0]["id"].is_null() && replies[0]["error"]["code"] == mcp::rpc::kInvalidRequest,
+            "first reply must be -32600 invalid request: " + replies[0].dump());
+    require(replies[1]["id"] == 2 && replies[1]["result"] == Json::object(),
+            "second reply must be follow-up ping: " + replies[1].dump());
+}
+
+// SVC-LOCK-3: clean stdin EOF drains in-flight async replies within the grace window,
+// while idle stdin EOF exits immediately.
+void stdinEofDrainsInFlightAsyncReplies() {
+    class DelayedTools : public mcp::ToolProvider {
+    public:
+        DelayedTools() = default;
+        ~DelayedTools() override {
+            for (auto& t : workers) {
+                if (t.joinable()) t.join();
+            }
+        }
+        DelayedTools(const DelayedTools&) = delete;
+        DelayedTools& operator=(const DelayedTools&) = delete;
+        void listTools(ToolsDone done) override { done(Json::array()); }
+        void callTool(const std::string&, Json arguments, CallDone done) override {
+            workers.emplace_back([args = std::move(arguments), done = std::move(done)]() mutable {
+                std::this_thread::sleep_for(80ms);
+                done(mcp::jsonResult(std::move(args)));
+            });
+        }
+        std::vector<std::thread> workers;
+    };
+
+    const Place place;
+    DelayedTools local;
+    int toRelay[2]{-1, -1};
+    int fromRelay[2]{-1, -1};
+    makePipe(toRelay);
+    makePipe(fromRelay);
+    mcp::RelayOptions options;
+    options.dir = place.dir;
+    options.app = place.app;
+    options.appTitle = "Test Timeline";
+    options.info = {"test-timeline", "1.0", {}};
+    options.local = &local;
+    options.input = toRelay[0];
+    options.output = fromRelay[1];
+
+    int status = -1;
+    std::thread relay([&] {
+        status = mcp::runRelay(options);
+        closeFd(fromRelay[1]);
+    });
+    std::vector<Json> replies;
+    std::thread reader([&] {
+        mcp::LineReader lr;
+        std::array<char, 4096> buf{};
+        while (true) {
+            const std::ptrdiff_t n = readFd(fromRelay[0], buf.data(), buf.size());
+            if (n <= 0) break;
+            for (const auto& line : lr.feed(std::string_view(buf.data(), static_cast<std::size_t>(n)))) {
+                replies.push_back(Json::parse(line));
+            }
+        }
+    });
+
+    for (int i = 1; i <= 5; ++i) {
+        const std::string req =
+            Json{{"jsonrpc", "2.0"}, {"id", i}, {"method", "tools/call"}, {"params", {{"name", "slow"}, {"arguments", {{"n", i}}}}}}.dump() +
+            "\n";
+        require(static_cast<bool>(transport::writeAllFile(toRelay[1], req)), "write async call");
+    }
+    closeFd(toRelay[1]);
+    relay.join();
+    reader.join();
+    closeFd(fromRelay[0]);
+    closeFd(toRelay[0]);
+    require(status == 0, "relay exited with status 0 after draining in-flight replies");
+    require(replies.size() == 5, "expected all 5 in-flight async replies flushed, got " + std::to_string(replies.size()));
+}
+
+// ASTRA-R2-SVC-2 & ASTRA-R2-SVC-9: a large response on a stalled stdout pipe
+// exits promptly with status 1 on stdin EOF (cross-platform, including Windows).
+void stalledLargeResponseExitsOnStdinEof() {
+    const Place place;
+    LargeResourceTools local(std::size_t{512} * 1024);
+    int toRelay[2]{-1, -1};
+    int fromRelay[2]{-1, -1};
+    makePipe(toRelay);
+    makePipe(fromRelay);
+    mcp::RelayOptions options;
+    options.dir = place.dir;
+    options.app = place.app;
+    options.appTitle = "Test Timeline";
+    options.info = {"test-timeline", "1.0", {}};
+    options.local = &local;
+    options.input = toRelay[0];
+    options.output = fromRelay[1];
+
+    std::promise<int> statusPromise;
+    auto statusFuture = statusPromise.get_future();
+    std::thread relay([&] {
+        const int rc = mcp::runRelay(options);
+        closeFd(fromRelay[1]);
+        statusPromise.set_value(rc);
+    });
+
+    try {
+        const std::string readReq =
+            R"({"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"test://large"}})"
+            "\n";
+        require(static_cast<bool>(transport::writeAllFile(toRelay[1], readReq)), "write large resource request");
+        // Close stdin immediately without reading stdout: relay must stall-timeout and exit with rc=1.
+        closeFd(std::exchange(toRelay[1], -1));
+        const auto waitStatus = statusFuture.wait_for(3s);
+        require(waitStatus == std::future_status::ready, "relay hung on stalled large stdout response after stdin EOF");
+        const int rc = statusFuture.get();
+        relay.join();
+        closeFd(std::exchange(fromRelay[0], -1));
+        closeFd(std::exchange(toRelay[0], -1));
+        require(rc == 1, "discarded stalled response after stdin EOF must return status 1, got " + std::to_string(rc));
+    } catch (...) {
+        if (toRelay[1] >= 0) closeFd(std::exchange(toRelay[1], -1));
+        if (fromRelay[0] >= 0) closeFd(std::exchange(fromRelay[0], -1));
+        if (relay.joinable()) relay.join();
+        if (toRelay[0] >= 0) closeFd(std::exchange(toRelay[0], -1));
+        throw;
+    }
+}
+
+// ASTRA-R2-SVC-2: after stdin EOF, a large already-queued response continues
+// draining past the 1,500 ms provider grace deadline as long as stdout makes
+// forward progress (bounded by the EOF stall timeout, not an absolute wall cap),
+// while an unrelated hung provider call expires cleanly at the grace deadline.
+void eofDrainsSlowProgressingLargeStdoutBeyondGrace() {
+    constexpr std::size_t kPayloadBytes = std::size_t{4} * 1024 * 1024;
+    const Place place;
+    LargeResourceTools local(kPayloadBytes);
+    int toRelay[2]{-1, -1};
+    int fromRelay[2]{-1, -1};
+    makePipe(toRelay);
+    makePipe(fromRelay);
+    mcp::RelayOptions options;
+    options.dir = place.dir;
+    options.app = place.app;
+    options.appTitle = "Test Timeline";
+    options.info = {"test-timeline", "1.0", {}};
+    options.local = &local;
+    options.input = toRelay[0];
+    options.output = fromRelay[1];
+
+    int status = -1;
+    std::thread relay([&] {
+        status = mcp::runRelay(options);
+        closeFd(fromRelay[1]);
+    });
+
+    const auto started = std::chrono::steady_clock::now();
+    mcp::LineReader lr;
+    std::vector<std::string> lines;
+    std::vector<char> chunk(std::size_t{64} * 1024);
+    try {
+        // Queue a hung async provider call (id=1) first, then a 4 MiB synchronous
+        // resource read (id=2), then close stdin. The hung call must time out at
+        // kEofDrainGrace (1.5 s) while id=2's 4 MiB response drains to completion
+        // over >2 s at 64 KiB / 35 ms.
+        const std::string hungCall =
+            R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"hung","arguments":{}}})"
+            "\n";
+        const std::string readReq =
+            R"({"jsonrpc":"2.0","id":2,"method":"resources/read","params":{"uri":"test://large"}})"
+            "\n";
+        require(static_cast<bool>(transport::writeAllFile(toRelay[1], hungCall)), "write hung call");
+        require(static_cast<bool>(transport::writeAllFile(toRelay[1], readReq)), "write 4 MiB resource read");
+        closeFd(std::exchange(toRelay[1], -1));
+
+        while (true) {
+            std::size_t readThisTick = 0;
+            bool eof = false;
+            while (readThisTick < chunk.size()) {
+                const std::ptrdiff_t n = readFd(fromRelay[0], chunk.data() + readThisTick, chunk.size() - readThisTick);
+                if (n <= 0) {
+                    eof = true;
+                    break;
+                }
+                readThisTick += static_cast<std::size_t>(n);
+            }
+            if (readThisTick > 0) {
+                for (auto& line : lr.feed(std::string_view(chunk.data(), readThisTick))) {
+                    lines.push_back(std::move(line));
+                }
+            }
+            if (eof) break;
+            std::this_thread::sleep_for(35ms);
+        }
+    } catch (...) {
+        if (toRelay[1] >= 0) closeFd(std::exchange(toRelay[1], -1));
+        if (fromRelay[0] >= 0) closeFd(std::exchange(fromRelay[0], -1));
+        if (relay.joinable()) relay.join();
+        if (toRelay[0] >= 0) closeFd(std::exchange(toRelay[0], -1));
+        throw;
+    }
+    const auto elapsedMs =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
+    relay.join();
+    closeFd(fromRelay[0]);
+    closeFd(toRelay[0]);
+
+    require(elapsedMs >= 1600, "slow consumer must span beyond 1,500 ms grace deadline, elapsed " + std::to_string(elapsedMs) + "ms");
+    require(status == 0, "slow progressing EOF drain must succeed with status 0, got " + std::to_string(status));
+    require(lines.size() == 1, "expected 1 complete JSON response line, got " + std::to_string(lines.size()));
+    const Json reply = Json::parse(lines[0]);
+    require(reply["id"] == 2, "expected resource reply id=2");
+    const std::string body = reply["result"]["contents"][0]["text"].get<std::string>();
+    require(body.size() == kPayloadBytes && body.front() == 'R' && body.back() == 'R',
+            "4 MiB JSON response truncated or corrupted: size=" + std::to_string(body.size()));
+}
+
+// ASTRA-R3-CORE-18: a large response on a stalled stdout pipe while stdin stays
+// OPEN must still observe stdoutStallTimeout and exit cleanly with status 1
+// without blocking the relay thread on synchronous PeekNamedPipe.
+void stalledStdoutWithOpenStdinTimesOutWithoutBlocking() {
+    const Place place;
+    LargeResourceTools local(std::size_t{512} * 1024);
+    int toRelay[2]{-1, -1};
+    int fromRelay[2]{-1, -1};
+    makePipe(toRelay);
+    makePipe(fromRelay);
+    mcp::RelayOptions options;
+    options.dir = place.dir;
+    options.app = place.app;
+    options.appTitle = "Test Timeline";
+    options.info = {"test-timeline", "1.0", {}};
+    options.local = &local;
+    options.input = toRelay[0];
+    options.output = fromRelay[1];
+    options.stdoutStallTimeout = 300ms;
+
+    std::promise<int> statusPromise;
+    auto statusFuture = statusPromise.get_future();
+    std::thread relay([&] {
+        const int rc = mcp::runRelay(options);
+        closeOnce(fromRelay[1]);
+        statusPromise.set_value(rc);
+    });
+
+    try {
+        const std::string readReq =
+            R"({"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"test://large"}})"
+            "\n";
+        require(static_cast<bool>(transport::writeAllFile(toRelay[1], readReq)), "write large resource request");
+        // Intentionally keep toRelay[1] (stdin) OPEN and stop reading stdout.
+        // Relay must still hit stdoutStallTimeout (300 ms) and exit with status 1.
+        const auto waitStatus = statusFuture.wait_for(3s);
+        require(waitStatus == std::future_status::ready,
+                "relay blocked with open stdin and stalled stdout (ASTRA-R3-CORE-18)");
+        const int rc = statusFuture.get();
+        relay.join();
+        closeOnce(toRelay[1]);
+        closeOnce(fromRelay[0]);
+        closeOnce(toRelay[0]);
+        require(rc == 1, "stalled stdout with open stdin must return status 1, got " + std::to_string(rc));
+    } catch (...) {
+        closeOnce(toRelay[1]);
+        closeOnce(fromRelay[0]);
+        if (relay.joinable()) relay.join();
+        closeOnce(toRelay[0]);
+        throw;
+    }
+}
+
+// ASTRA-R3-CORE-19: small, frequent reads (1 KiB / 35 ms) throughout the entire
+// EOF drain must advance output progress continuously and never trigger a false
+// EOF stall (on Windows a 16 KiB synchronous WriteFile would block > 500 ms > 250 ms).
+void eofDrainsSmallFrequentReadsWithoutFalseStall() {
+    constexpr std::size_t kPayloadBytes = std::size_t{96} * 1024;
+    const Place place;
+    LargeResourceTools local(kPayloadBytes);
+    int toRelay[2]{-1, -1};
+    int fromRelay[2]{-1, -1};
+    makePipe(toRelay);
+#if defined(_WIN32)
+    // Match Win32 CreatePipe default 4 KiB buffer so backpressure starts immediately.
+    require(::_pipe(fromRelay, 4096, _O_BINARY) == 0, "small win pipe");
+#else
+    makePipe(fromRelay);
+#endif
+    mcp::RelayOptions options;
+    options.dir = place.dir;
+    options.app = place.app;
+    options.appTitle = "Test Timeline";
+    options.info = {"test-timeline", "1.0", {}};
+    options.local = &local;
+    options.input = toRelay[0];
+    options.output = fromRelay[1];
+
+    int status = -1;
+    std::thread relay([&] {
+        status = mcp::runRelay(options);
+        closeOnce(fromRelay[1]);
+    });
+
+    mcp::LineReader lr;
+    std::vector<std::string> lines;
+    std::array<char, 1024> smallBuf{};
+    try {
+        const std::string readReq =
+            R"({"jsonrpc":"2.0","id":9,"method":"resources/read","params":{"uri":"test://large"}})"
+            "\n";
+        require(static_cast<bool>(transport::writeAllFile(toRelay[1], readReq)), "write 96 KiB resource read");
+        closeOnce(toRelay[1]);
+        // Allow pipe buffer to fill and EOF to be observed before starting small reads.
+        std::this_thread::sleep_for(25ms);
+
+        while (true) {
+            const std::ptrdiff_t n = readFd(fromRelay[0], smallBuf.data(), smallBuf.size());
+            if (n <= 0) break;
+            for (auto& line : lr.feed(std::string_view(smallBuf.data(), static_cast<std::size_t>(n)))) {
+                lines.push_back(std::move(line));
+            }
+            std::this_thread::sleep_for(35ms);
+        }
+        relay.join();
+        closeOnce(fromRelay[0]);
+        closeOnce(toRelay[0]);
+    } catch (...) {
+        closeOnce(toRelay[1]);
+        closeOnce(fromRelay[0]);
+        if (relay.joinable()) relay.join();
+        closeOnce(toRelay[0]);
+        throw;
+    }
+
+    require(status == 0, "small frequent EOF reads falsely failed with status " + std::to_string(status));
+    require(lines.size() == 1, "expected 1 complete JSON response line, got " + std::to_string(lines.size()));
+    const Json reply = Json::parse(lines[0]);
+    require(reply["id"] == 9, "expected resource reply id=9");
+    const std::string body = reply["result"]["contents"][0]["text"].get<std::string>();
+    require(body.size() == kPayloadBytes && body.front() == 'R' && body.back() == 'R',
+            "96 KiB JSON response truncated or corrupted: size=" + std::to_string(body.size()));
+}
+
+// ASTRA-R4-CORE-13: verifies both sides of the documented minimum EOF drain rate
+// boundary (Windows: 16 B / 40 ms clears 64 B initial pipe chunk in 160 ms < 250 ms
+// before adapting down to 16 B; POSIX: 4 KiB / 100 ms exceeds PIPE_BUF within 250 ms)
+// and that stalling longer than eofStdoutStallTimeout fails with status 1.
+void eofDrainBoundaryRespectsMinimumRateAndStallTimeout() {
+    // Part 1: consumer draining near the documented minimum rate succeeds cleanly.
+    {
+#if defined(_WIN32)
+        constexpr std::size_t kPayloadBytes = std::size_t{2048};
+        constexpr std::size_t kReadChunk = 16;
+        constexpr auto kReadInterval = 40ms;
+#else
+        constexpr std::size_t kPayloadBytes = std::size_t{192} * 1024;
+        constexpr std::size_t kReadChunk = 4096;
+        constexpr auto kReadInterval = 80ms;
+#endif
+        const Place place;
+        LargeResourceTools local(kPayloadBytes);
+        int toRelay[2]{-1, -1};
+        int fromRelay[2]{-1, -1};
+        makePipe(toRelay);
+#if defined(_WIN32)
+        require(::_pipe(fromRelay, 4096, _O_BINARY) == 0, "small win pipe");
+#else
+        makePipe(fromRelay);
+#endif
+        mcp::RelayOptions options;
+        options.dir = place.dir;
+        options.app = place.app;
+        options.appTitle = "Test Timeline";
+        options.info = {"test-timeline", "1.0", {}};
+        options.local = &local;
+        options.input = toRelay[0];
+        options.output = fromRelay[1];
+        options.eofStdoutStallTimeout = 250ms;
+
+        int status = -1;
+        std::thread relay([&] {
+            status = mcp::runRelay(options);
+            closeOnce(fromRelay[1]);
+        });
+
+        mcp::LineReader lr;
+        std::vector<std::string> lines;
+        std::array<char, kReadChunk> buf{};
+        try {
+            const std::string readReq =
+                R"({"jsonrpc":"2.0","id":13,"method":"resources/read","params":{"uri":"test://large"}})"
+                "\n";
+            require(static_cast<bool>(transport::writeAllFile(toRelay[1], readReq)), "write boundary payload request");
+            closeOnce(toRelay[1]);
+            std::this_thread::sleep_for(25ms);
+            while (true) {
+                const std::ptrdiff_t n = readFd(fromRelay[0], buf.data(), buf.size());
+                if (n <= 0) break;
+                for (auto& line : lr.feed(std::string_view(buf.data(), static_cast<std::size_t>(n)))) {
+                    lines.push_back(std::move(line));
+                }
+                std::this_thread::sleep_for(kReadInterval);
+            }
+            relay.join();
+            closeOnce(fromRelay[0]);
+            closeOnce(toRelay[0]);
+        } catch (...) {
+            closeOnce(toRelay[1]);
+            closeOnce(fromRelay[0]);
+            if (relay.joinable()) relay.join();
+            closeOnce(toRelay[0]);
+            throw;
+        }
+        require(status == 0, "minimum-rate EOF consumer must succeed with status 0, got " + std::to_string(status));
+        require(lines.size() == 1, "expected 1 response line on boundary drain");
+        const Json reply = Json::parse(lines[0]);
+        require(reply["id"] == 13 &&
+                    reply["result"]["contents"][0]["text"].get<std::string>().size() == kPayloadBytes,
+                "boundary drain payload corrupted");
+    }
+
+    // Part 2: consumer that stops reading past eofStdoutStallTimeout must fail with status 1.
+    {
+        const Place place;
+        LargeResourceTools local(std::size_t{256} * 1024);
+        int toRelay[2]{-1, -1};
+        int fromRelay[2]{-1, -1};
+        makePipe(toRelay);
+        makePipe(fromRelay);
+        mcp::RelayOptions options;
+        options.dir = place.dir;
+        options.app = place.app;
+        options.appTitle = "Test Timeline";
+        options.info = {"test-timeline", "1.0", {}};
+        options.local = &local;
+        options.input = toRelay[0];
+        options.output = fromRelay[1];
+        options.eofStdoutStallTimeout = 150ms;
+
+        std::promise<int> rcPromise;
+        auto rcFuture = rcPromise.get_future();
+        std::thread relay([&] {
+            const int rc = mcp::runRelay(options);
+            closeOnce(fromRelay[1]);
+            rcPromise.set_value(rc);
+        });
+        try {
+            const std::string readReq =
+                R"({"jsonrpc":"2.0","id":14,"method":"resources/read","params":{"uri":"test://large"}})"
+                "\n";
+            require(static_cast<bool>(transport::writeAllFile(toRelay[1], readReq)), "write stall request");
+            closeOnce(toRelay[1]);
+            require(rcFuture.wait_for(3s) == std::future_status::ready, "stalled EOF drain must time out promptly");
+            const int rc = rcFuture.get();
+            relay.join();
+            closeOnce(fromRelay[0]);
+            closeOnce(toRelay[0]);
+            require(rc == 1, "stalled EOF drain beyond timeout must fail with status 1, got " + std::to_string(rc));
+        } catch (...) {
+            closeOnce(toRelay[1]);
+            closeOnce(fromRelay[0]);
+            if (relay.joinable()) relay.join();
+            closeOnce(toRelay[0]);
+            throw;
+        }
+    }
+}
+
+// ASTRA-R4-CORE-14: extreme stall timeout options (milliseconds::max(), 0 ms, negative)
+// must never overflow steady_clock::duration arithmetic or time_point addition.
+void maxStallTimeoutDoesNotOverflow() {
+    // Part 1: milliseconds::max() acts as effectively unlimited without signed overflow.
+    {
+        constexpr std::size_t kPayloadBytes = std::size_t{512} * 1024;
+        const Place place;
+        LargeResourceTools local(kPayloadBytes);
+        int toRelay[2]{-1, -1};
+        int fromRelay[2]{-1, -1};
+        makePipe(toRelay);
+        makePipe(fromRelay);
+        mcp::RelayOptions options;
+        options.dir = place.dir;
+        options.app = place.app;
+        options.appTitle = "Test Timeline";
+        options.info = {"test-timeline", "1.0", {}};
+        options.local = &local;
+        options.input = toRelay[0];
+        options.output = fromRelay[1];
+        options.stdoutStallTimeout = std::chrono::milliseconds::max();
+        options.eofStdoutStallTimeout = std::chrono::milliseconds::max();
+
+        int status = -1;
+        std::thread relay([&] {
+            status = mcp::runRelay(options);
+            closeOnce(fromRelay[1]);
+        });
+
+        mcp::LineReader lr;
+        std::vector<std::string> lines;
+        std::array<char, 16384> buf{};
+        try {
+            const std::string readReq =
+                R"({"jsonrpc":"2.0","id":41,"method":"resources/read","params":{"uri":"test://large"}})"
+                "\n";
+            require(static_cast<bool>(transport::writeAllFile(toRelay[1], readReq)), "write max-timeout request");
+            // Hold stdout backpressured both while stdin is open and after EOF so both
+            // checkStall() and remainingStallMs() execute with milliseconds::max().
+            std::this_thread::sleep_for(60ms);
+            closeOnce(toRelay[1]);
+            std::this_thread::sleep_for(60ms);
+            while (true) {
+                const std::ptrdiff_t n = readFd(fromRelay[0], buf.data(), buf.size());
+                if (n <= 0) break;
+                for (auto& line : lr.feed(std::string_view(buf.data(), static_cast<std::size_t>(n)))) {
+                    lines.push_back(std::move(line));
+                }
+            }
+            relay.join();
+            closeOnce(fromRelay[0]);
+            closeOnce(toRelay[0]);
+        } catch (...) {
+            closeOnce(toRelay[1]);
+            closeOnce(fromRelay[0]);
+            if (relay.joinable()) relay.join();
+            closeOnce(toRelay[0]);
+            throw;
+        }
+        require(status == 0, "milliseconds::max() stall timeout must succeed cleanly, got " + std::to_string(status));
+        require(lines.size() == 1, "expected 1 response line for max timeout");
+        const Json reply = Json::parse(lines[0]);
+        require(reply["id"] == 41 &&
+                    reply["result"]["contents"][0]["text"].get<std::string>().size() == kPayloadBytes,
+                "max-timeout response truncated or corrupted");
+    }
+
+    // Part 2: non-positive timeout clamps to 1 ms and fails promptly on stalled stdout.
+    {
+        const Place place;
+        LargeResourceTools local(std::size_t{512} * 1024);
+        int toRelay[2]{-1, -1};
+        int fromRelay[2]{-1, -1};
+        makePipe(toRelay);
+        makePipe(fromRelay);
+        mcp::RelayOptions options;
+        options.dir = place.dir;
+        options.app = place.app;
+        options.appTitle = "Test Timeline";
+        options.info = {"test-timeline", "1.0", {}};
+        options.local = &local;
+        options.input = toRelay[0];
+        options.output = fromRelay[1];
+        options.stdoutStallTimeout = std::chrono::milliseconds(-50);
+        options.eofStdoutStallTimeout = std::chrono::milliseconds(0);
+
+        std::promise<int> rcPromise;
+        auto rcFuture = rcPromise.get_future();
+        std::thread relay([&] {
+            const int rc = mcp::runRelay(options);
+            closeOnce(fromRelay[1]);
+            rcPromise.set_value(rc);
+        });
+        try {
+            const std::string readReq =
+                R"({"jsonrpc":"2.0","id":42,"method":"resources/read","params":{"uri":"test://large"}})"
+                "\n";
+            require(static_cast<bool>(transport::writeAllFile(toRelay[1], readReq)), "write clamped-timeout request");
+            require(rcFuture.wait_for(3s) == std::future_status::ready, "clamped non-positive timeout must fail promptly");
+            const int rc = rcFuture.get();
+            relay.join();
+            closeOnce(toRelay[1]);
+            closeOnce(fromRelay[0]);
+            closeOnce(toRelay[0]);
+            require(rc == 1, "clamped 1 ms stall timeout must fail with status 1, got " + std::to_string(rc));
+        } catch (...) {
+            closeOnce(toRelay[1]);
+            closeOnce(fromRelay[0]);
+            if (relay.joinable()) relay.join();
+            closeOnce(toRelay[0]);
+            throw;
+        }
+    }
+}
+
+#if !defined(_WIN32)
+// ASTRA-R2-SVC-2: shutdown via stopFd while unsent stdout response bytes are
+// still queued must return failure (status 1) instead of silently succeeding.
+void shutdownDiscardingUnsentStdoutReturnsFailure() {
+    const Place place;
+    LargeResourceTools local(std::size_t{4} * 1024 * 1024);
+    int toRelay[2]{-1, -1};
+    int fromRelay[2]{-1, -1};
+    int stopPipe[2]{-1, -1};
+    makePipe(toRelay);
+    makePipe(fromRelay);
+    makePipe(stopPipe);
+    mcp::RelayOptions options;
+    options.dir = place.dir;
+    options.app = place.app;
+    options.appTitle = "Test Timeline";
+    options.info = {"test-timeline", "1.0", {}};
+    options.local = &local;
+    options.input = toRelay[0];
+    options.output = fromRelay[1];
+    options.stopFd = stopPipe[0];
+
+    std::promise<int> statusPromise;
+    auto statusFuture = statusPromise.get_future();
+    std::thread relay([&] {
+        const int rc = mcp::runRelay(options);
+        closeFd(fromRelay[1]);
+        statusPromise.set_value(rc);
+    });
+
+    try {
+        const std::string readReq =
+            R"({"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"test://large"}})"
+            "\n";
+        require(static_cast<bool>(transport::writeAllFile(toRelay[1], readReq)), "write 4 MiB resource request");
+        // Wait until the relay has partially written into fromRelay (leaving ~3.9 MiB queued unsent).
+        pollfd pfd{fromRelay[0], POLLIN, 0};
+        require(::poll(&pfd, 1, 3000) > 0, "relay wrote initial bytes of 4 MiB response");
+
+        const char sig = 1;
+        require(::write(stopPipe[1], &sig, 1) == 1, "signal stopFd");
+        const auto waitStatus = statusFuture.wait_for(3s);
+        require(waitStatus == std::future_status::ready, "runRelay did not exit after stopFd with stalled stdout");
+        const int rc = statusFuture.get();
+        relay.join();
+        closeFd(toRelay[1]);
+        closeFd(toRelay[0]);
+        closeFd(fromRelay[0]);
+        closeFd(stopPipe[0]);
+        closeFd(stopPipe[1]);
+        require(rc == 1, "discarding unsent response bytes on stopFd shutdown must return 1, got " + std::to_string(rc));
+    } catch (...) {
+        const char sig = 1;
+        (void)::write(stopPipe[1], &sig, 1);
+        closeFd(toRelay[1]);
+        closeFd(fromRelay[0]);
+        if (relay.joinable()) relay.join();
+        closeFd(toRelay[0]);
+        closeFd(stopPipe[0]);
+        closeFd(stopPipe[1]);
+        throw;
+    }
+}
+
+// ASTRA-R2-SVC-7 / ASTRA-R3-CORE-24 / ASTRA-R4-CORE-19: sustained valid JSON-RPC
+// stdin notification traffic must not starve a ready app socket response. Uses a
+// test-only relay Inbox observation/admission gate to establish genuine multi-MiB
+// Inbox saturation (not merely kernel pipe EAGAIN) with valid JSON notifications
+// before releasing the app reply, asserts zero parse-error replies, uses a
+// cancellable nonblocking flooder, and retires every fd once.
+void stdinFloodDoesNotStarveReadyAppResponse() {
+    OwnerLoop loop;
+    const Place place;
+    App alpha(loop, place, "a", {{"project_id", "pa"}, {"project_name", "Alpha"}, {"focused", true}, {"focused_at_ms", 10}});
+    mcp::CachedTools local(place.dir, place.app, testSurface());
+
+    int toRelay[2]{-1, -1};
+    int fromRelay[2]{-1, -1};
+    int floodCancel[2]{-1, -1};
+    makePipe(toRelay);
+    makePipe(fromRelay);
+    makePipe(floodCancel);
+    mcp::RelayOptions options;
+    options.dir = place.dir;
+    options.app = place.app;
+    options.appTitle = "Test Timeline";
+    options.info = {"test-timeline", "1.0", {}};
+    options.local = &local;
+    options.input = toRelay[0];
+    options.output = fromRelay[1];
+
+    // Thread-safe: `m` guards `holdPop`, `peakBytes`, and `peakLines` across
+    // the stdin reader thread, relay thread, and test thread (Rule 1).
+    struct InboxGate {
+        std::mutex m;
+        std::condition_variable cv;
+        bool holdPop = false;
+        std::size_t peakBytes = 0;
+        std::size_t peakLines = 0;
+    };
+    // Shared between the test thread and RelayTestHooks callbacks (Rule 1).
+    auto inboxGate = std::make_shared<InboxGate>();
+
+    mcp::RelayTestHooks hooks;
+    hooks.onInboxUpdated = [inboxGate](std::size_t queuedBytes, std::size_t queuedLines) {
+        {
+            const std::lock_guard lock(inboxGate->m);
+            if (queuedBytes > inboxGate->peakBytes) inboxGate->peakBytes = queuedBytes;
+            if (queuedLines > inboxGate->peakLines) inboxGate->peakLines = queuedLines;
+        }
+        inboxGate->cv.notify_all();
+    };
+    hooks.beforePopInbox = [inboxGate]() {
+        std::unique_lock lock(inboxGate->m);
+        (void)inboxGate->cv.wait_for(lock, 5s, [&] { return !inboxGate->holdPop; });
+    };
+
+    int status = -1;
+    std::thread relay([&] {
+        status = mcp::runRelayForTest(options, &hooks);
+        closeOnce(fromRelay[1]);
+    });
+
+    std::mutex answersMutex;
+    std::vector<Json> answers;
+    std::thread reader([&] {
+        mcp::LineReader lr;
+        std::array<char, 4096> buf{};
+        while (true) {
+            const std::ptrdiff_t n = readFd(fromRelay[0], buf.data(), buf.size());
+            if (n <= 0) break;
+            for (const auto& line : lr.feed(std::string_view(buf.data(), static_cast<std::size_t>(n)))) {
+                {
+                    const std::lock_guard lock(answersMutex);
+                    answers.push_back(Json::parse(line));
+                }
+                loop.post([] {});
+            }
+        }
+    });
+
+    std::atomic<bool> stopFlood{false};
+    std::atomic<bool> flooderExited{false};
+    std::thread flooder;
+
+    auto releaseGateAndStopFlooder = [&] {
+        {
+            const std::lock_guard lock(inboxGate->m);
+            inboxGate->holdPop = false;
+        }
+        inboxGate->cv.notify_all();
+        stopFlood.store(true, std::memory_order_release);
+        if (floodCancel[1] >= 0) {
+            const char wake = 1;
+            (void)::write(floodCancel[1], &wake, 1);
+        }
+        if (flooder.joinable()) flooder.join();
+    };
+
+    try {
+        const std::string callReq =
+            Json{{"jsonrpc", "2.0"}, {"id", 7}, {"method", "tools/call"}, {"params", {{"name", "execute_code"}, {"arguments", {{"code", "await timeline.slow(); return 'fair';"}}}}}}.dump() +
+            "\n";
+        require(static_cast<bool>(transport::writeAllFile(toRelay[1], callReq)), "write slow app call");
+        require(loop.runUntil([&] { return !alpha.held.empty(); }, 5s), "slow command reached app");
+
+        // Switch toRelay[1] to O_NONBLOCK so the flooder can never deadlock on a stalled pipe.
+        const int origFlags = ::fcntl(toRelay[1], F_GETFL, 0);
+        require(origFlags >= 0 &&
+                    ::fcntl(toRelay[1], F_SETFL,
+                            static_cast<int>(static_cast<unsigned>(origFlags) | static_cast<unsigned>(O_NONBLOCK))) == 0,
+                "set toRelay[1] nonblocking");
+
+        // ASTRA-R4-CORE-19: serialize a genuinely valid JSON-RPC 2.0 notification so every
+        // flooded line parses cleanly with zero parse-error replies.
+        const std::string notif =
+            Json{{"jsonrpc", "2.0"},
+                 {"method", "notifications/progress"},
+                 {"params",
+                  {{"p", Json::array({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16})},
+                   {"pad", std::string(384, 'p')}}}}
+                .dump() +
+            "\n";
+        std::string notifBatch;
+        notifBatch.reserve(notif.size() * 128);
+        for (int i = 0; i < 128; ++i) notifBatch += notif;
+
+        // Hold relay popping while readLoop fills the relay's independent 8 MiB Inbox.
+        {
+            const std::lock_guard lock(inboxGate->m);
+            inboxGate->holdPop = true;
+        }
+
+        const int floodWriteFd = toRelay[1];
+        const int cancelReadFd = floodCancel[0];
+        flooder = std::thread([&, floodWriteFd, cancelReadFd, notifBatch] {
+            std::size_t offset = 0;
+            while (!stopFlood.load(std::memory_order_acquire)) {
+                const ssize_t n = ::write(floodWriteFd, notifBatch.data() + offset, notifBatch.size() - offset);
+                if (n > 0) {
+                    offset += static_cast<std::size_t>(n);
+                    if (offset >= notifBatch.size()) offset = 0;
+                    continue;
+                }
+                if (n < 0 && errno == EINTR) continue;
+                if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+                    std::array<pollfd, 2> pfds{{
+                        {cancelReadFd, POLLIN, 0},
+                        {floodWriteFd, POLLOUT, 0},
+                    }};
+                    const int ready = ::poll(pfds.data(), pfds.size(), 50);
+                    const int errMask = transport::pollWith(
+                        transport::pollWith(transport::kPollErr, transport::kPollHup), transport::kPollInvalid);
+                    if (ready > 0 && (pfds[0].revents != 0 || transport::pollHas(pfds[1].revents, errMask))) {
+                        break;
+                    }
+                    continue;
+                }
+                break;
+            }
+            flooderExited.store(true, std::memory_order_release);
+        });
+
+        // Wait until the relay's independent Inbox holds >= 2 MiB and >= 2,000 valid queued
+        // notifications (multiple 256-line / 256 KiB pop batches) BEFORE releasing the app reply.
+        constexpr std::size_t kTargetInboxBytes = std::size_t{2} * 1024 * 1024;
+        constexpr std::size_t kTargetInboxLines = 2000;
+        std::size_t observedBytes = 0;
+        std::size_t observedLines = 0;
+        {
+            std::unique_lock lock(inboxGate->m);
+            const bool saturated = inboxGate->cv.wait_for(lock, 5s, [&] {
+                return inboxGate->peakBytes >= kTargetInboxBytes && inboxGate->peakLines >= kTargetInboxLines;
+            });
+            observedBytes = inboxGate->peakBytes;
+            observedLines = inboxGate->peakLines;
+            require(saturated, "ASTRA-R4-CORE-19: relay Inbox did not reach multi-MiB backlog (bytes=" +
+                                   std::to_string(observedBytes) + ", lines=" + std::to_string(observedLines) + ")");
+        }
+
+        // Release the app reply first so it is ready on the app socket, then release Inbox popping
+        // while the flooder continues feeding notifications.
+        auto replyCb = std::move(alpha.held.front());
+        alpha.held.clear();
+        replyCb(Json{{"ok", true}});
+        {
+            const std::lock_guard lock(inboxGate->m);
+            inboxGate->holdPop = false;
+        }
+        inboxGate->cv.notify_all();
+
+        std::optional<Json> appAnswer;
+        const bool arrivedDuringFlood = loop.runUntil(
+            [&] {
+                const std::lock_guard lock(answersMutex);
+                for (const auto& item : answers) {
+                    if (item.contains("id") && item["id"] == 7) {
+                        appAnswer = item;
+                        return true;
+                    }
+                }
+                return false;
+            },
+            3s);
+        const bool floodStillActiveAtDelivery = !flooderExited.load(std::memory_order_acquire);
+
+        releaseGateAndStopFlooder();
+        closeOnce(toRelay[1]);
+        relay.join();
+        reader.join();
+        closeOnce(fromRelay[0]);
+        closeOnce(toRelay[0]);
+        closeOnce(floodCancel[0]);
+        closeOnce(floodCancel[1]);
+
+        std::size_t totalAnswers = 0;
+        {
+            const std::lock_guard lock(answersMutex);
+            totalAnswers = answers.size();
+        }
+        require(arrivedDuringFlood, "ready app response was starved during sustained saturated Inbox backlog");
+        require(floodStillActiveAtDelivery, "flooder exited unexpectedly before app response arrived");
+        require(totalAnswers == 1,
+                "ASTRA-R4-CORE-19: valid flooded notifications must produce 0 parse-error responses, got " +
+                    std::to_string(totalAnswers) + " total answers");
+        require(appAnswer.has_value() && (*appAnswer)["result"].value("isError", true) == false && text(*appAnswer) == "\"fair\"",
+                "unexpected app answer during flood: " + (appAnswer.has_value() ? appAnswer->dump() : std::string("<none>")));
+        require(status == 0, "relay must exit cleanly after flood test, got " + std::to_string(status));
+    } catch (...) {
+        releaseGateAndStopFlooder();
+        closeOnce(toRelay[1]);
+        if (relay.joinable()) relay.join();
+        if (reader.joinable()) reader.join();
+        closeOnce(fromRelay[0]);
+        closeOnce(toRelay[0]);
+        closeOnce(floodCancel[0]);
+        closeOnce(floodCancel[1]);
+        throw;
+    }
+}
+
+// ASTRA-R2-SVC-10: an oversized (> kMaxMessageBytes) reply from an app must
+// close the app link and settle all pending requests with an explicit error,
+// allowing subsequent requests to reconnect cleanly.
+void oversizedAppReplySettlesPendingRequestWithError() {
+    const Place place;
+    const std::string inst = place.app + "-oversized-reply";
+    const mcp::Endpoint ep = mcp::endpointIn(place.dir, inst);
+    (void)::unlink(ep.socket.c_str());
+
+    transport::Fd listener(::socket(AF_UNIX, SOCK_STREAM, 0));
+    require(listener.valid(), "create raw listener");
+    sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
+    require(ep.socket.native().size() < sizeof(addr.sun_path), "socket path fits");
+    std::memcpy(addr.sun_path, ep.socket.native().data(), ep.socket.native().size());
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): POSIX sockaddr bind
+    require(::bind(listener.get(), reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) == 0, "bind raw listener");
+    require(::listen(listener.get(), 4) == 0, "listen raw listener");
+
+    mcp::AppPresence presence(place.dir, inst, ep);
+    require(static_cast<bool>(presence.update({{"project_name", "OversizedApp"}, {"focused", true}})), "write presence");
+
+    // Test thread only; cleans up Unix socket file on scope exit.
+    struct CleanupSock {
+        explicit CleanupSock(std::filesystem::path path) : p(std::move(path)) {}
+        ~CleanupSock() {
+            try {
+                std::error_code ec;
+                std::filesystem::remove(p, ec);
+            } catch (...) {  // NOLINT(bugprone-empty-catch): test cleanup must not throw
+            }
+        }
+        CleanupSock(const CleanupSock&) = delete;
+        CleanupSock& operator=(const CleanupSock&) = delete;
+        std::filesystem::path p;
+    } cleanupSock(ep.socket);
+
+    std::atomic<bool> stopApp{false};
+    std::atomic<int> acceptedCount{0};
+    std::thread fakeApp([&] {
+        auto writeAllFd = [](int fd, std::string_view data) {
+            std::size_t off = 0;
+            while (off < data.size()) {
+                const ssize_t n = ::write(fd, data.data() + off, data.size() - off);
+                if (n < 0 && errno == EINTR) continue;
+                if (n <= 0) return false;
+                off += static_cast<std::size_t>(n);
+            }
+            return true;
+        };
+        while (!stopApp.load(std::memory_order_acquire)) {
+            pollfd pfd{listener.get(), POLLIN, 0};
+            if (::poll(&pfd, 1, 50) <= 0) continue;
+            transport::Fd conn(::accept(listener.get(), nullptr, nullptr));
+            if (!conn.valid()) continue;
+            const int connNum = acceptedCount.fetch_add(1, std::memory_order_acq_rel) + 1;
+            mcp::LineReader lr;
+            std::array<char, 8192> buf{};
+            while (!stopApp.load(std::memory_order_acquire)) {
+                pollfd cpfd{conn.get(), POLLIN, 0};
+                const int ready = ::poll(&cpfd, 1, 50);
+                if (ready == 0) continue;
+                if (ready < 0) break;
+                const ssize_t n = ::read(conn.get(), buf.data(), buf.size());
+                if (n <= 0) break;
+                for (const auto& line : lr.feed(std::string_view(buf.data(), static_cast<std::size_t>(n)))) {
+                    const Json msg = Json::parse(line, nullptr, false);
+                    if (!msg.is_object() || !msg.contains("id")) continue;
+                    const std::string method = msg.value("method", std::string());
+                    if (method == "initialize") {
+                        const std::string resp =
+                            Json{{"jsonrpc", "2.0"},
+                                 {"id", msg["id"]},
+                                 {"result", {{"protocolVersion", "2025-06-18"}, {"capabilities", Json::object()}, {"serverInfo", {{"name", "fake"}, {"version", "1"}}}}}}
+                                .dump() +
+                            "\n";
+                        if (!writeAllFd(conn.get(), resp)) break;
+                    } else if (method == "tools/call") {
+                        if (connNum == 1) {
+                            // Deliberately exceed kMaxMessageBytes (32 MiB) on connection 1.
+                            const std::string prefix =
+                                "{\"jsonrpc\":\"2.0\",\"id\":" + msg["id"].dump() +
+                                ",\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"";
+                            const std::string suffix = "\"}],\"isError\":false}}\n";
+                            const std::string pad(mcp::kMaxMessageBytes + 1024, 'Z');
+                            if (!writeAllFd(conn.get(), prefix) || !writeAllFd(conn.get(), pad) || !writeAllFd(conn.get(), suffix)) {
+                                break;
+                            }
+                        } else {
+                            const std::string resp =
+                                Json{{"jsonrpc", "2.0"},
+                                     {"id", msg["id"]},
+                                     {"result", mcp::jsonResult(Json{{"recovered", true}})}}
+                                    .dump() +
+                                "\n";
+                            if (!writeAllFd(conn.get(), resp)) break;
+                        }
+                    }
+                }
+            }
+        }
+    });
+
+    try {
+        OwnerLoop loop;
+        mcp::CachedTools local(place.dir, place.app, testSurface());
+        Client client(loop, place, local);
+        const Json oversized = client.call(1, "tools/call", {{"name", "execute_code"}, {"arguments", {{"code", "return 1;"}}}});
+        require(oversized.contains("error") && oversized["error"]["code"] == mcp::rpc::kInternalError &&
+                    oversized["error"]["message"].get<std::string>().find("maximum allowed size") != std::string::npos,
+                "oversized app reply must settle pending request with explicit error: " + oversized.dump());
+
+        const Json recovered = client.call(2, "tools/call", {{"name", "execute_code"}, {"arguments", {{"code", "return 2;"}}}});
+        require(recovered.contains("result") && recovered["result"].value("isError", true) == false &&
+                    text(recovered).find("recovered") != std::string::npos,
+                "relay must reconnect cleanly after dropping oversized app link: " + recovered.dump());
+        require(acceptedCount.load(std::memory_order_acquire) >= 2, "expected fresh reconnect after oversized link drop");
+    } catch (...) {
+        stopApp.store(true, std::memory_order_release);
+        fakeApp.join();
+        throw;
+    }
+    stopApp.store(true, std::memory_order_release);
+    fakeApp.join();
+}
+
+// SVC-LOCK-1: stalled stdout applies backpressure to stdin via bounded Inbox
+// and exits cleanly on stdin EOF instead of hanging forever.
+void stalledStdoutBackpressuresAndExitsOnStdinEof() {
+    const Place place;
+    mcp::CachedTools local(place.dir, place.app, testSurface());
+    int toRelay[2]{-1, -1};
+    int fromRelay[2]{-1, -1};
+    makePipe(toRelay);
+    makePipe(fromRelay);
+    mcp::RelayOptions options;
+    options.dir = place.dir;
+    options.app = place.app;
+    options.appTitle = "Test Timeline";
+    options.info = {"test-timeline", "1.0", {}};
+    options.local = &local;
+    options.input = toRelay[0];
+    options.output = fromRelay[1];
+
+    std::promise<int> statusPromise;
+    auto statusFuture = statusPromise.get_future();
+    std::thread relay([&] {
+        const int rc = mcp::runRelay(options);
+        closeFd(fromRelay[1]);
+        statusPromise.set_value(rc);
+    });
+
+    const int flags = ::fcntl(toRelay[1], F_GETFL, 0);
+    require(flags >= 0 && ::fcntl(toRelay[1], F_SETFL, static_cast<int>(static_cast<unsigned>(flags) | static_cast<unsigned>(O_NONBLOCK))) == 0,
+            "set stdin pipe non-blocking");
+
+    const std::string bigPing =
+        Json{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "ping"}, {"params", {{"pad", std::string(8000, 'x')}}}}.dump() + "\n";
+    bool writeBlocked = false;
+    for (int i = 0; i < 6000; ++i) {
+        pollfd pfd{toRelay[1], POLLOUT, 0};
+        const int ready = ::poll(&pfd, 1, 500);
+        if (ready == 0) {
+            writeBlocked = true;
+            break;
+        }
+        require(ready > 0, "poll on stdin pipe failed");
+        const ssize_t n = ::write(toRelay[1], bigPing.data(), bigPing.size());
+        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            writeBlocked = true;
+            break;
+        }
+        require(n > 0, "write to stdin pipe unexpectedly failed");
+    }
+    require(writeBlocked, "stalled stdout must propagate backpressure to stdin");
+
+    // Close stdin while stdout is still full and never read: relay must exit cleanly without hanging.
+    closeFd(toRelay[1]);
+    const auto waitStatus = statusFuture.wait_for(3s);
+    if (waitStatus != std::future_status::ready) {
+        closeFd(fromRelay[0]);
+        relay.join();
+        closeFd(toRelay[0]);
+        throw std::runtime_error("relay hung after stdin EOF while stdout was stalled");
+    }
+    const int rc = statusFuture.get();
+    relay.join();
+    closeFd(fromRelay[0]);
+    closeFd(toRelay[0]);
+    require(rc == 1, "stalled stdout must exit with error status 1, got " + std::to_string(rc));
+}
+
+// SVC-LOCK-3 & ASTRA-R2-SVC-8: signaling stopFd exits runRelay cleanly even
+// while stdin remains open, and ALWAYS interrupts and joins the stdin reader
+// thread before returning so a subsequent consumer on the same pipe never loses
+// bytes to a detached reader.
+void stopFdExitsRelayCleanly() {
+    const Place place;
+    mcp::CachedTools local(place.dir, place.app, testSurface());
+    int toRelay[2]{-1, -1};
+    int fromRelay[2]{-1, -1};
+    int stopPipe[2]{-1, -1};
+    makePipe(toRelay);
+    makePipe(fromRelay);
+    makePipe(stopPipe);
+    mcp::RelayOptions options;
+    options.dir = place.dir;
+    options.app = place.app;
+    options.appTitle = "Test Timeline";
+    options.info = {"test-timeline", "1.0", {}};
+    options.local = &local;
+    options.input = toRelay[0];
+    options.output = fromRelay[1];
+    options.stopFd = stopPipe[0];
+
+    std::promise<int> statusPromise;
+    auto statusFuture = statusPromise.get_future();
+    std::thread relay([&] {
+        const int rc = mcp::runRelay(options);
+        closeFd(fromRelay[1]);
+        statusPromise.set_value(rc);
+    });
+
+    try {
+        const std::string ping = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n";
+        require(static_cast<bool>(transport::writeAllFile(toRelay[1], ping)), "write ping");
+        std::array<char, 256> buf{};
+        const std::ptrdiff_t gotBytes = readFd(fromRelay[0], buf.data(), buf.size());
+        require(gotBytes > 0, "ping reply received");
+
+        // Trigger stopFd while stdin pipe writer stays open.
+        const char sig = 1;
+        require(::write(stopPipe[1], &sig, 1) == 1, "signal stopFd");
+        const auto waitStatus = statusFuture.wait_for(2s);
+        require(waitStatus == std::future_status::ready, "runRelay did not exit after stopFd fired");
+        const int rc = statusFuture.get();
+        relay.join();
+
+        // Reuse the still-open stdin pipe immediately after runRelay returned:
+        // if the reader thread had been detached, it would consume and discard this.
+        const std::string sentinel = "after-stop-next-consumer\n";
+        require(static_cast<bool>(transport::writeAllFile(toRelay[1], sentinel)), "write sentinel after stopFd");
+        std::this_thread::sleep_for(40ms);
+        pollfd pfd{toRelay[0], POLLIN, 0};
+        require(::poll(&pfd, 1, 200) > 0, "sentinel bytes must remain unread on the borrowed stdin pipe");
+        std::array<char, 64> afterBuf{};
+        const std::ptrdiff_t afterRead = readFd(toRelay[0], afterBuf.data(), afterBuf.size());
+        closeFd(std::exchange(toRelay[1], -1));
+        closeFd(std::exchange(toRelay[0], -1));
+        closeFd(std::exchange(fromRelay[0], -1));
+        closeFd(std::exchange(stopPipe[0], -1));
+        closeFd(std::exchange(stopPipe[1], -1));
+        require(rc == 0, "stopFd exit must return status 0");
+        require(afterRead == static_cast<std::ptrdiff_t>(sentinel.size()) &&
+                    std::string_view(afterBuf.data(), static_cast<std::size_t>(afterRead)) == sentinel,
+                "borrowed stdin pipe lost bytes to a still-running reader thread after runRelay returned");
+    } catch (...) {
+        const char sig = 1;
+        if (stopPipe[1] >= 0) (void)::write(stopPipe[1], &sig, 1);
+        if (toRelay[1] >= 0) closeFd(std::exchange(toRelay[1], -1));
+        if (fromRelay[0] >= 0) closeFd(std::exchange(fromRelay[0], -1));
+        if (relay.joinable()) relay.join();
+        if (toRelay[0] >= 0) closeFd(std::exchange(toRelay[0], -1));
+        if (stopPipe[0] >= 0) closeFd(std::exchange(stopPipe[0], -1));
+        if (stopPipe[1] >= 0) closeFd(std::exchange(stopPipe[1], -1));
+        throw;
+    }
+}
+
+// SVC-LOCK-4: LocalServer compacts its outbound prefix during sustained partial writes
+// and caps queued bytes; AppLinks caps Link::out at kMaxQueuedBytes and drops stalled apps.
+void appLinkQueueCapAndLocalServerCompaction() {
+    const Place place;
+
+    // Part A: LocalServer sustained partial writes (multiple 64 KiB compaction cycles).
+    {
+        const mcp::Endpoint ep = mcp::endpointIn(place.dir, place.app + "-compact");
+        std::atomic<std::uint64_t> connId{0};
+        std::atomic<bool> closed{false};
+        mcp::LocalServer::Callbacks cbs;
+        cbs.opened = [&](std::uint64_t id) { connId.store(id, std::memory_order_release); };
+        cbs.closed = [&](std::uint64_t) { closed.store(true, std::memory_order_release); };
+        auto serverRes = mcp::LocalServer::start(ep, std::move(cbs));
+        require(static_cast<bool>(serverRes), "LocalServer started");
+        auto server = std::move(serverRes).value();
+
+        auto conn = mcp::startConnectEndpoint(ep);
+        require(static_cast<bool>(conn), "startConnectEndpoint succeeded");
+        transport::Fd clientFd = std::move(conn.value().fd);
+        if (conn.value().connecting) {
+            pollfd pfd{clientFd.get(), POLLOUT, 0};
+            require(::poll(&pfd, 1, 2000) > 0, "connect poll");
+            require(static_cast<bool>(mcp::finishConnectEndpoint(clientFd.get())), "finishConnectEndpoint");
+        }
+        const auto waitOpen = std::chrono::steady_clock::now() + 2s;
+        while (connId.load(std::memory_order_acquire) == 0 && std::chrono::steady_clock::now() < waitOpen) {
+            std::this_thread::sleep_for(5ms);
+        }
+        const std::uint64_t id = connId.load(std::memory_order_acquire);
+        require(id != 0, "LocalServer accepted connection");
+
+        // Send 32 messages of 12 KiB (~384 KiB > 5x 64 KiB compaction threshold) while reading in 4 KiB chunks.
+        constexpr int kMessages = 32;
+        for (int i = 0; i < kMessages; ++i) {
+            const std::string tag = "M" + std::to_string(i) + ":";
+            server->send(id, tag + std::string(std::size_t{12} * 1024, static_cast<char>('a' + (i % 26))));
+        }
+        mcp::LineReader reader;
+        std::vector<std::string> received;
+        std::array<std::byte, 4096> chunk{};
+        const auto readDeadline = std::chrono::steady_clock::now() + 5s;
+        while (received.size() < kMessages && std::chrono::steady_clock::now() < readDeadline) {
+            pollfd pfd{clientFd.get(), POLLIN, 0};
+            if (::poll(&pfd, 1, 200) <= 0) continue;
+            const std::ptrdiff_t n = transport::recvSome(clientFd.get(), chunk);
+            if (n <= 0) continue;
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): bytes as text
+            const std::string_view sv(reinterpret_cast<const char*>(chunk.data()), static_cast<std::size_t>(n));
+            for (auto& line : reader.feed(sv)) received.push_back(std::move(line));
+        }
+        require(received.size() == kMessages, "all compacted LocalServer messages arrived intact");
+        for (int i = 0; i < kMessages; ++i) {
+            const std::string expectedPrefix = "M" + std::to_string(i) + ":";
+            require(received[static_cast<std::size_t>(i)].starts_with(expectedPrefix),
+                    "message order/content preserved across compaction at index " + std::to_string(i));
+        }
+    }
+
+    // Part B: AppLinks enforces LocalServer::kMaxQueuedBytes on Link::out when an app stops reading.
+    {
+        const std::string inst = place.app + "-stalled";
+        const mcp::Endpoint ep = mcp::endpointIn(place.dir, inst);
+        (void)::unlink(ep.socket.c_str());
+        transport::Fd listener(::socket(AF_UNIX, SOCK_STREAM, 0));
+        require(listener.valid(), "create raw listener socket");
+        sockaddr_un addr{};
+        addr.sun_family = AF_UNIX;
+        require(ep.socket.native().size() < sizeof(addr.sun_path), "socket path fits");
+        std::memcpy(addr.sun_path, ep.socket.native().data(), ep.socket.native().size());
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): POSIX sockaddr bind
+        require(::bind(listener.get(), reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) == 0, "bind raw listener");
+        require(::listen(listener.get(), 4) == 0, "listen raw listener");
+
+        mcp::AppPresence presence(place.dir, inst, ep);
+        require(static_cast<bool>(presence.update({{"project_name", "Stalled"}, {"focused", true}})), "write presence");
+
+        struct CleanupSock {
+            explicit CleanupSock(std::filesystem::path path) : p(std::move(path)) {}
+            ~CleanupSock() {
+                try {
+                    std::error_code ec;
+                    std::filesystem::remove(p, ec);
+                } catch (...) {  // NOLINT(bugprone-empty-catch): test cleanup must not throw
+                }
+            }
+            CleanupSock(const CleanupSock&) = delete;
+            CleanupSock& operator=(const CleanupSock&) = delete;
+            std::filesystem::path p;
+        };
+        const CleanupSock cleanupSock(ep.socket);
+
+        transport::Fd accepted;
+        std::thread acceptor([&] {
+            pollfd pfd{listener.get(), POLLIN, 0};
+            if (::poll(&pfd, 1, 5000) > 0) {
+                accepted = transport::Fd(::accept(listener.get(), nullptr, nullptr));
+            }
+            // Deliberately never read from `accepted` so kernel + Link::out buffers fill up.
+        });
+
+        OwnerLoop loop;
+        mcp::CachedTools local(place.dir, place.app, testSurface());
+        {
+            Client client(loop, place, local);
+            // Send 5 calls of 15 MiB (~75 MiB > 64 MiB kMaxQueuedBytes, staying under kMaxPending = 64).
+            const std::string bigArg(std::size_t{15} * 1024 * 1024, 'Q');
+            for (int i = 1; i <= 5; ++i) {
+                client.send(i, "tools/call", {{"name", "execute_code"}, {"arguments", {{"code", bigArg}}}});
+            }
+            const Json settled = client.await(1);
+            require(settled["result"]["isError"] == true && text(settled).find("closed") != std::string::npos,
+                    "stalled app link past kMaxQueuedBytes must be dropped and settle waiters: " + settled.dump());
+        }
+        acceptor.join();
+    }
+}
+#endif
+
+#if defined(NODETOOL_MCP_HAS_SIDECAR) && !defined(_WIN32)
+// SVC-LOCK-2 & SVC-LOCK-3: dropEndpoint() releases Shared::mutex before stopping
+// an unresponsive sidecar so concurrent requests do not stall 4s, and SIGTERM on
+// nodetool-mcp-relay runs ~SidecarTools leaving 0 orphaned unresponsive sidecars.
+void sidecarDropEndpointLockFreeAndSigtermNoOrphans() {
+    const std::filesystem::path node = findNodeExecutable();
+    if (node.empty()) throw SkipCase("node executable not found on PATH or NODETOOL_NODE");
+
+    OwnerLoop loop;
+    const Place place;
+    const std::filesystem::path sandbox = place.dir / (place.app + "-svc-lock");
+    // Test thread only; removes temp sandbox directory on scope exit.
+    struct Cleanup {
+        explicit Cleanup(std::filesystem::path d) : dir(std::move(d)) {}
+        ~Cleanup() {
+            std::error_code ec;
+            std::filesystem::remove_all(dir, ec);
+        }
+        Cleanup(const Cleanup&) = delete;
+        Cleanup& operator=(const Cleanup&) = delete;
+        std::filesystem::path dir;
+    } cleanup(sandbox);
+    const std::filesystem::path dataDir = sandbox / "data";
+    std::filesystem::create_directories(dataDir);
+    const std::filesystem::path pidsFile = dataDir / "spawned.pids";
+    const std::filesystem::path script = sandbox / "stub-hang-sidecar.mjs";
+    {
+        std::ofstream out(script);
+        out << R"JS(
+import { createServer } from "node:http";
+import { appendFileSync } from "node:fs";
+import { join } from "node:path";
+
+const token = process.env.NODETOOL_SIDECAR_TOKEN || "";
+const port = Number(process.env.PORT || "0");
+const idx = process.argv.indexOf("--data-dir");
+const dataDir = idx >= 0 ? process.argv[idx + 1] : "";
+const dropOnSecond = process.env.TEST_DROP_ON_SECOND === "1";
+
+// Deliberately ignore SIGTERM and stdin EOF so only relay's SIGKILL cleanup stops us.
+process.on("SIGTERM", () => {});
+process.stdin.resume();
+
+appendFileSync(join(dataDir, "spawned.pids"), String(process.pid) + "\n");
+
+let count = 0;
+const server = createServer(async (req, res) => {
+  if (req.method === "GET" && req.url === "/health") {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ ok: true }));
+    return;
+  }
+  if (req.headers.authorization !== `Bearer ${token}`) {
+    res.writeHead(401);
+    res.end();
+    return;
+  }
+  if (req.method === "POST" && req.url === "/mcp") {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    count++;
+    if (dropOnSecond && count === 2) {
+      req.socket.destroy();
+      return;
+    }
+    const msg = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({
+      jsonrpc: "2.0",
+      id: msg.id,
+      result: { content: [{ type: "text", text: JSON.stringify({ pid: process.pid, count }) }], isError: false },
+    }));
+    return;
+  }
+  res.writeHead(404);
+  res.end();
+});
+server.listen(port, "127.0.0.1");
+)JS";
+    }
+    const std::filesystem::path fakeDaemon = sandbox / "nodetool-daemon";
+    {
+        std::ofstream out(fakeDaemon);
+        out << "#!/bin/sh\nexit 0\n";
+    }
+    require(::chmod(fakeDaemon.c_str(), 0700) == 0, "chmod fake daemon");
+
+    auto readPids = [&]() {
+        std::vector<pid_t> pids;
+        std::ifstream in(pidsFile);
+        pid_t p = 0;
+        while (in >> p) {
+            if (p > 0) pids.push_back(p);
+        }
+        return pids;
+    };
+    auto reapOrKillLeftovers = [&]() {
+        for (const pid_t p : readPids()) {
+            if (::kill(p, 0) == 0) (void)::kill(p, SIGKILL);
+        }
+    };
+
+    // Part A (SVC-LOCK-2): dropEndpoint does not hold Shared::mutex across 4s stopProcess().
+    ::setenv("TEST_DROP_ON_SECOND", "1", 1);
+    try {
+        mcp::SidecarConfig config;
+        config.dataDir = dataDir;
+        config.sidecarScript = script;
+        config.nodeBinary = node;
+        config.daemonBinary = fakeDaemon;
+        mcp::SidecarTools local(mcp::CachedTools(place.dir, place.app, testSurface()), std::move(config));
+        Client client(loop, place, local);
+        const Json r1 = client.call(1, "tools/call", {{"name", "find_model"}, {"arguments", Json::object()}});
+        require(r1["result"].value("isError", true) == false, "initial call succeeded");
+
+        const auto t0 = std::chrono::steady_clock::now();
+        client.send(2, "tools/call", {{"name", "find_model"}, {"arguments", Json::object()}});
+        std::this_thread::sleep_for(60ms);
+        client.send(3, "tools/call", {{"name", "find_model"}, {"arguments", Json::object()}});
+        const Json r2 = client.await(2);
+        const Json r3 = client.await(3);
+        const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        require(r2["result"].value("isError", true) == false && r3["result"].value("isError", true) == false,
+                "both concurrent calls recovered after TCP drop");
+        require(elapsedMs < 2500, "concurrent recovery must not stall behind 4s stopProcess(), took " + std::to_string(elapsedMs) + "ms");
+    } catch (...) {
+        ::unsetenv("TEST_DROP_ON_SECOND");
+        reapOrKillLeftovers();
+        throw;
+    }
+    ::unsetenv("TEST_DROP_ON_SECOND");
+
+    const auto waitDead = std::chrono::steady_clock::now() + 2s;
+    while (std::chrono::steady_clock::now() < waitDead) {
+        bool anyAlive = false;
+        for (const pid_t p : readPids()) {
+            if (::kill(p, 0) == 0) anyAlive = true;
+        }
+        if (!anyAlive) break;
+        std::this_thread::sleep_for(25ms);
+    }
+    for (const pid_t p : readPids()) {
+        if (::kill(p, 0) == 0) {
+            reapOrKillLeftovers();
+            throw std::runtime_error("retired sidecar pid " + std::to_string(p) + " survived SidecarTools destruction");
+        }
+    }
+
+    // Part B (SVC-LOCK-3 & ASTRA-R2-SVC-20): real SIGTERM on nodetool-mcp-relay
+    // leaves 0 orphaned unresponsive sidecars. The binary path comes from CMake's
+    // target dependency so targeted builds cannot silently skip this check.
+#if defined(NODETOOL_MCP_RELAY_BIN)
+    const std::filesystem::path relayBin(NODETOOL_MCP_RELAY_BIN);
+#else
+    const std::filesystem::path relayBin = transport::selfExecutable().parent_path() / "nodetool-mcp-relay";
+#endif
+    require(std::filesystem::exists(relayBin), "required nodetool-mcp-relay binary missing at " + relayBin.string());
+    std::error_code ec;
+    std::filesystem::remove(pidsFile, ec);
+
+    int inPipe[2]{-1, -1};
+    int outPipe[2]{-1, -1};
+    makePipe(inPipe);
+    makePipe(outPipe);
+    const pid_t relayPid = ::fork();
+    require(relayPid >= 0, "fork nodetool-mcp-relay");
+    if (relayPid == 0) {
+        (void)::dup2(inPipe[0], STDIN_FILENO);
+        (void)::dup2(outPipe[1], STDOUT_FILENO);
+        closeFd(inPipe[0]);
+        closeFd(inPipe[1]);
+        closeFd(outPipe[0]);
+        closeFd(outPipe[1]);
+        ::setenv("NT_SIDECAR_SCRIPT", script.c_str(), 1);
+        ::setenv("NODETOOL_NODE", node.c_str(), 1);
+        ::setenv("NODETOOL_DAEMON_PATH", fakeDaemon.c_str(), 1);
+        ::setenv("NODETOOL_DAEMON", "0", 1);
+        const std::string appName = place.app + "-sigterm";
+        ::execl(relayBin.c_str(), relayBin.c_str(), "--app", appName.c_str(), "--data-dir", dataDir.c_str(), static_cast<char*>(nullptr));
+        ::_exit(127);
+    }
+    closeFd(inPipe[0]);
+    closeFd(outPipe[1]);
+
+    try {
+        const std::string callReq =
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"find_model\",\"arguments\":{}}}\n";
+        require(static_cast<bool>(transport::writeAllFile(inPipe[1], callReq)), "send call to relay binary");
+        mcp::LineReader lr;
+        std::string replyLine;
+        std::array<char, 4096> buf{};
+        const auto replyDeadline = std::chrono::steady_clock::now() + 10s;
+        while (replyLine.empty() && std::chrono::steady_clock::now() < replyDeadline) {
+            pollfd pfd{outPipe[0], POLLIN, 0};
+            if (::poll(&pfd, 1, 200) <= 0) continue;
+            const std::ptrdiff_t n = readFd(outPipe[0], buf.data(), buf.size());
+            require(n > 0, "relay closed stdout early");
+            auto lines = lr.feed(std::string_view(buf.data(), static_cast<std::size_t>(n)));
+            if (!lines.empty()) replyLine = std::move(lines.front());
+        }
+        require(!replyLine.empty(), "relay binary did not answer sidecar call");
+        const Json reply = Json::parse(replyLine);
+        require(reply["result"].value("isError", true) == false, "relay binary call failed: " + reply.dump());
+
+        const auto spawned = readPids();
+        require(!spawned.empty() && ::kill(spawned.back(), 0) == 0, "unresponsive sidecar is alive before SIGTERM");
+
+        require(::kill(relayPid, SIGTERM) == 0, "send SIGTERM to relay binary");
+        int wstatus = 0;
+        const auto waitRelay = std::chrono::steady_clock::now() + 10s;
+        pid_t waited = 0;
+        while (std::chrono::steady_clock::now() < waitRelay) {
+            waited = ::waitpid(relayPid, &wstatus, WNOHANG);
+            if (waited == relayPid) break;
+            std::this_thread::sleep_for(25ms);
+        }
+        if (waited != relayPid) {
+            (void)::kill(relayPid, SIGKILL);
+            (void)::waitpid(relayPid, &wstatus, 0);
+            throw std::runtime_error("nodetool-mcp-relay did not exit on SIGTERM");
+        }
+        require(WIFEXITED(wstatus) && WEXITSTATUS(wstatus) == 0, "nodetool-mcp-relay must exit cleanly on SIGTERM");
+        std::this_thread::sleep_for(150ms);
+        for (const pid_t p : readPids()) {
+            require(::kill(p, 0) != 0, "orphaned unresponsive sidecar pid " + std::to_string(p) + " survived relay SIGTERM");
+        }
+    } catch (...) {
+        (void)::kill(relayPid, SIGKILL);
+        int st = 0;
+        (void)::waitpid(relayPid, &st, 0);
+        reapOrKillLeftovers();
+        closeFd(inPipe[1]);
+        closeFd(outPipe[0]);
+        throw;
+    }
+    closeFd(inPipe[1]);
+    closeFd(outPipe[0]);
+}
+
+// ASTRA-R2-SVC-14: if ProcessReaper fails to create its reaper thread, retire()
+// must keep ownership locally and synchronously stop and reap unresponsive
+// children outside Shared::mutex, leaving zero orphans on both dropEndpoint()
+// and ~SidecarTools().
+void sidecarReaperStartFailureStillReapsUnresponsiveChild() {
+    const std::filesystem::path node = findNodeExecutable();
+    if (node.empty()) throw SkipCase("node executable not found on PATH or NODETOOL_NODE");
+
+    OwnerLoop loop;
+    const Place place;
+    const std::filesystem::path sandbox = place.dir / (place.app + "-reaper-fail");
+    // Test thread only; removes temp sandbox directory on scope exit.
+    struct Cleanup {
+        explicit Cleanup(std::filesystem::path d) : dir(std::move(d)) {}
+        ~Cleanup() {
+            std::error_code ec;
+            std::filesystem::remove_all(dir, ec);
+        }
+        Cleanup(const Cleanup&) = delete;
+        Cleanup& operator=(const Cleanup&) = delete;
+        std::filesystem::path dir;
+    } cleanup(sandbox);
+    const std::filesystem::path dataDir = sandbox / "data";
+    std::filesystem::create_directories(dataDir);
+    const std::filesystem::path pidsFile = dataDir / "spawned.pids";
+    const std::filesystem::path script = sandbox / "stub-reaper-fail.mjs";
+    {
+        std::ofstream out(script);
+        out << R"JS(
+import { createServer } from "node:http";
+import { appendFileSync } from "node:fs";
+import { join } from "node:path";
+
+const token = process.env.NODETOOL_SIDECAR_TOKEN || "";
+const port = Number(process.env.PORT || "0");
+const idx = process.argv.indexOf("--data-dir");
+const dataDir = idx >= 0 ? process.argv[idx + 1] : "";
+
+// Deliberately ignore SIGTERM and stdin EOF so only SIGKILL reaps us.
+process.on("SIGTERM", () => {});
+process.stdin.resume();
+
+appendFileSync(join(dataDir, "spawned.pids"), String(process.pid) + "\n");
+
+let count = 0;
+const server = createServer(async (req, res) => {
+  if (req.method === "GET" && req.url === "/health") {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ ok: true }));
+    return;
+  }
+  if (req.headers.authorization !== `Bearer ${token}`) {
+    res.writeHead(401);
+    res.end();
+    return;
+  }
+  if (req.method === "POST" && req.url === "/mcp") {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    count++;
+    if (count === 2) {
+      req.socket.destroy();
+      return;
+    }
+    const msg = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({
+      jsonrpc: "2.0",
+      id: msg.id,
+      result: { content: [{ type: "text", text: JSON.stringify({ pid: process.pid, count }) }], isError: false },
+    }));
+    return;
+  }
+  res.writeHead(404);
+  res.end();
+});
+server.listen(port, "127.0.0.1");
+)JS";
+    }
+    const std::filesystem::path fakeDaemon = sandbox / "nodetool-daemon";
+    {
+        std::ofstream out(fakeDaemon);
+        out << "#!/bin/sh\nexit 0\n";
+    }
+    require(::chmod(fakeDaemon.c_str(), 0700) == 0, "chmod fake daemon");
+
+    auto readPids = [&]() {
+        std::vector<pid_t> pids;
+        std::ifstream in(pidsFile);
+        pid_t p = 0;
+        while (in >> p) {
+            if (p > 0) pids.push_back(p);
+        }
+        return pids;
+    };
+    auto killLeftovers = [&]() {
+        for (const pid_t p : readPids()) {
+            if (::kill(p, 0) == 0) (void)::kill(p, SIGKILL);
+        }
+    };
+
+    // Shared with reaperThreadFactory so a late Lane worker invocation cannot
+    // access a stack variable during unwind (rules 1 and 12).
+    auto factoryCalls = std::make_shared<std::atomic<int>>(0);
+    try {
+        mcp::SidecarConfig config;
+        config.dataDir = dataDir;
+        config.sidecarScript = script;
+        config.nodeBinary = node;
+        config.daemonBinary = fakeDaemon;
+        config.reaperThreadFactory = [factoryCalls](std::function<void()>) -> std::thread {
+            factoryCalls->fetch_add(1, std::memory_order_relaxed);
+            throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again), "injected reaper start failure");
+        };
+        mcp::SidecarTools local(mcp::CachedTools(place.dir, place.app, testSurface()), std::move(config));
+        Client client(loop, place, local);
+
+        const Json r1 = client.call(1, "tools/call", {{"name", "find_model"}, {"arguments", Json::object()}});
+        require(r1["result"].value("isError", true) == false, "initial sidecar call failed: " + r1.dump());
+        const pid_t firstPid = Json::parse(text(r1)).at("pid").get<pid_t>();
+
+        // Call 2 drops socket -> dropEndpoint() -> reaper thread creation throws ->
+        // fallback synchronously stops & SIGKILLs firstPid, then restarts cleanly.
+        const Json r2 = client.call(2, "tools/call", {{"name", "find_model"}, {"arguments", Json::object()}});
+        require(r2["result"].value("isError", true) == false, "recovery after reaper start failure failed: " + r2.dump());
+        const pid_t secondPid = Json::parse(text(r2)).at("pid").get<pid_t>();
+        require(secondPid > 0 && secondPid != firstPid, "expected fresh sidecar pid after drop");
+        require(::kill(firstPid, 0) != 0, "first unresponsive sidecar survived synchronous retire fallback");
+    } catch (...) {
+        killLeftovers();
+        throw;
+    }
+
+    // Leaving the scope above destroyed SidecarTools while reaper thread creation
+    // still failed: every spawned unresponsive child must already be dead.
+    require(factoryCalls->load(std::memory_order_relaxed) >= 2,
+            "expected reaperThreadFactory failure on both dropEndpoint and teardown");
+    for (const pid_t p : readPids()) {
+        if (::kill(p, 0) == 0) {
+            killLeftovers();
+            throw std::runtime_error("unresponsive sidecar pid " + std::to_string(p) + " survived failed reaper startup");
+        }
+    }
+}
+#endif
+
 }  // namespace
 
 int main() try {
@@ -641,21 +2387,44 @@ int main() try {
         {"relayPicksTheApp", relayPicksTheApp},
         {"relayListsTheAppsToolsAndPassesListChanged", relayListsTheAppsToolsAndPassesListChanged},
         {"appThatClosesEndsTheCall", appThatClosesEndsTheCall},
+        {"oversizedFrameReturnsInvalidRequest", oversizedFrameReturnsInvalidRequest},
+        {"stdinEofDrainsInFlightAsyncReplies", stdinEofDrainsInFlightAsyncReplies},
+        {"stalledLargeResponseExitsOnStdinEof", stalledLargeResponseExitsOnStdinEof},
+        {"eofDrainsSlowProgressingLargeStdoutBeyondGrace", eofDrainsSlowProgressingLargeStdoutBeyondGrace},
+        {"stalledStdoutWithOpenStdinTimesOutWithoutBlocking", stalledStdoutWithOpenStdinTimesOutWithoutBlocking},
+        {"eofDrainsSmallFrequentReadsWithoutFalseStall", eofDrainsSmallFrequentReadsWithoutFalseStall},
+        {"eofDrainBoundaryRespectsMinimumRateAndStallTimeout", eofDrainBoundaryRespectsMinimumRateAndStallTimeout},
+        {"maxStallTimeoutDoesNotOverflow", maxStallTimeoutDoesNotOverflow},
+#if !defined(_WIN32)
+        {"shutdownDiscardingUnsentStdoutReturnsFailure", shutdownDiscardingUnsentStdoutReturnsFailure},
+        {"stdinFloodDoesNotStarveReadyAppResponse", stdinFloodDoesNotStarveReadyAppResponse},
+        {"oversizedAppReplySettlesPendingRequestWithError", oversizedAppReplySettlesPendingRequestWithError},
+        {"stalledStdoutBackpressuresAndExitsOnStdinEof", stalledStdoutBackpressuresAndExitsOnStdinEof},
+        {"stopFdExitsRelayCleanly", stopFdExitsRelayCleanly},
+        {"appLinkQueueCapAndLocalServerCompaction", appLinkQueueCapAndLocalServerCompaction},
+#endif
 #if defined(NODETOOL_MCP_HAS_SIDECAR) && !defined(_WIN32)
         {"sidecarServesProviderToolsWithoutApp", sidecarServesProviderToolsWithoutApp},
+        {"sidecarDropEndpointLockFreeAndSigtermNoOrphans", sidecarDropEndpointLockFreeAndSigtermNoOrphans},
+        {"sidecarReaperStartFailureStillReapsUnresponsiveChild", sidecarReaperStartFailureStillReapsUnresponsiveChild},
 #endif
     };
     int failed = 0;
+    int skipped = 0;
     for (const auto& [name, run] : cases) {
         try {
             run();
             std::cout << "PASS " << name << "\n";
+        } catch (const SkipCase& skip) {
+            ++skipped;
+            std::cout << "SKIP " << name << ": " << skip.what() << "\n";
         } catch (const std::exception& error) {
             ++failed;
             std::cout << "FAIL " << name << ": " << error.what() << "\n";
         }
     }
-    std::cout << (cases.size() - static_cast<std::size_t>(failed)) << " passed, " << failed << " failed\n";
+    const std::size_t passed = cases.size() - static_cast<std::size_t>(failed) - static_cast<std::size_t>(skipped);
+    std::cout << passed << " passed, " << skipped << " skipped, " << failed << " failed\n";
     return failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 } catch (const std::exception& error) {
     std::cout << "FAIL setup: " << error.what() << "\n";

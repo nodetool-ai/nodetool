@@ -69,11 +69,12 @@ function limitValue(value, fallback = 1000) {
 export function openModelRepository(databasePath, userId) {
   if (!userId) throw new Error('A resource owner is required');
   if (typeof databasePath !== 'string' || !databasePath) throw new Error('An explicit model database path is required');
-  const client = new DatabaseSync(databasePath);
+  const client = new DatabaseSync(databasePath, { timeout: 5000 });
   let db;
   try {
+    // Keep the busy handler installed by DatabaseSync({ timeout }) instead of
+    // replacing it with PRAGMA busy_timeout (ASTRA-R3-GR-12).
     client.exec('PRAGMA journal_mode = WAL');
-    client.exec('PRAGMA busy_timeout = 5000');
     applySqliteBaseline(client);
     // The execution tables (workflows, assets, jobs, secrets) take every
     // column the lean SQLite adapter migrates, from the same DDL in
