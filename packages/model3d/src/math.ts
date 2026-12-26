@@ -214,15 +214,15 @@ export function lookAtQuaternion(eye: Vec3, target: Vec3): Quat | null {
     return null;
   }
   z = z.map((value) => value / distance);
-  // Looking straight up or down leaves no horizon to level against, so the
-  // view is tipped a hair off the pole, as three.js does.
-  if (Math.abs(z[1]) > 0.999999) {
-    z[2] += 0.0001;
-    const length = Math.hypot(z[0], z[1], z[2]);
-    z = z.map((value) => value / length);
-  }
   let x = cross([0, 1, 0], z);
-  const xLength = Math.hypot(x[0], x[1], x[2]);
+  let xLength = Math.hypot(x[0], x[1], x[2]);
+  if (xLength <= 1e-12) {
+    // Looking straight up or down leaves no horizon to level against, so fall
+    // back to a horizontal reference axis without perturbing the view direction.
+    const fallbackUp: Vec3 = z[1] > 0 ? [0, 0, -1] : [0, 0, 1];
+    x = cross(fallbackUp, z);
+    xLength = Math.hypot(x[0], x[1], x[2]);
+  }
   x = x.map((value) => value / xLength);
   const y = cross(z, x);
   return decomposeMatrix([
