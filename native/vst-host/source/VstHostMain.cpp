@@ -3706,11 +3706,32 @@ private:
     std::thread thread_;
 };
 
+#if !JUCE_WINDOWS
+[[nodiscard]] bool isValidStdoutFd() noexcept {
+    struct stat st{};
+    if (::fstat(STDOUT_FILENO, &st) != 0) {
+        return false;
+    }
+    const bool supportedType =
+        S_ISFIFO(st.st_mode) || S_ISSOCK(st.st_mode) || S_ISREG(st.st_mode) || S_ISCHR(st.st_mode);
+    if (!supportedType) {
+        return false;
+    }
+    return ::fcntl(STDOUT_FILENO, F_GETFL, 0) != -1;
+}
+#endif
+
 } // namespace
 
 int main(int argc, char** argv) {
 #if !JUCE_WINDOWS
     std::signal(SIGPIPE, SIG_IGN);
+    // Validate fd 1 before macOS/JUCE GUI initialization so X11/run-loop setup on Linux
+    // cannot claim a closed STDOUT_FILENO before StdoutWriter::start() inspects it.
+    if (!isValidStdoutFd()) {
+        (void)std::fputs("NodeToolVstHost: invalid or closed stdout\n", stderr);
+        return 1;
+    }
 #endif
 #if JUCE_MAC
     initialiseMacApplication();
