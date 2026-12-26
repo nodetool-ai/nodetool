@@ -5,7 +5,7 @@
  *
  *   1. `@nodetool-ai/daemon-<target>` (hosted by `@nodetool-ai/daemon-client`)
  *      Bundles `nodetool-daemon`, `nodetool-scheduler`, `nodetool-migrate`,
- *      `nodetool-realtime`, and `nodetool-mcp-relay` across 5 targets.
+ *      and `nodetool-realtime` across 5 targets.
  *
  *   2. `@nodetool-ai/native-runtime-<target>` (hosted by `@nodetool-ai/native-runtime`)
  *      Bundles `nodetool-graph-runner` alongside its relocated `lib/` directory
@@ -45,12 +45,11 @@ export const NATIVE_SERVICES = Object.freeze([
       "nodetool-daemon",
       "nodetool-scheduler",
       "nodetool-migrate",
-      "nodetool-realtime",
-      "nodetool-mcp-relay"
+      "nodetool-realtime"
     ]),
     dataFiles: Object.freeze(["modules/descriptors.json", "modules/migrate.bin", NOTICES_FILE]),
-    description: target => `The native NodeTool daemon, realtime audio, and MCP relay binaries for ${target}`,
-    readmeBody: "the local NodeTool database daemon plus the lightweight `nodetool-realtime` and `nodetool-mcp-relay` executables. `@nodetool-ai/daemon-client` installs this package on a matching host.",
+    description: target => `The native NodeTool daemon and realtime audio binaries for ${target}`,
+    readmeBody: "the local NodeTool database daemon plus the lightweight `nodetool-realtime` executable. `@nodetool-ai/daemon-client` installs this package on a matching host.",
     manifestExtras: Object.freeze({})
   }),
   Object.freeze({

@@ -182,13 +182,12 @@ const VENDORED_BY_SERVICE = {
 export const DEFAULT_BUILD_DIRS = {
   daemon: "native/daemon/build-release",
   realtime: "native/realtime/build-release",
-  "mcp-relay": "native/mcp/build-release",
   "graph-runner": "native/graph-runner/build-release"
 };
 
 /** Default CMake build directory list inspected for each family. */
 export const DEFAULT_FAMILY_BUILD_DIRS = {
-  daemon: [DEFAULT_BUILD_DIRS.daemon, DEFAULT_BUILD_DIRS.realtime, DEFAULT_BUILD_DIRS["mcp-relay"]],
+  daemon: [DEFAULT_BUILD_DIRS.daemon, DEFAULT_BUILD_DIRS.realtime],
   "native-runtime": [DEFAULT_BUILD_DIRS["graph-runner"]]
 };
 

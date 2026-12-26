@@ -36,12 +36,7 @@ const realtime = daemonBundledBinary("nodetool-realtime");
 assert.ok(realtime?.includes(${JSON.stringify(join("node_modules", platformPackage, "bin"))}), "unexpected realtime: " + realtime);
 const rtRes = spawnSync(realtime, [], { encoding: "utf8" });
 assert.ok((rtRes.stdout + rtRes.stderr).includes("Usage:"));
-const relay = daemonBundledBinary("nodetool-mcp-relay");
-assert.ok(relay?.includes(${JSON.stringify(join("node_modules", platformPackage, "bin"))}), "unexpected mcp-relay: " + relay);
-const relayRes = spawnSync(relay, ["--help"], { encoding: "utf8" });
-assert.equal(relayRes.status, 0, relayRes.stderr);
-assert.ok(relayRes.stdout.includes("nodetool-mcp-relay"));
-console.log("ok  " + binary + " (+ realtime, mcp-relay) answered secrets.list with " + JSON.stringify(result));
+console.log("ok  " + binary + " (+ realtime) answered secrets.list with " + JSON.stringify(result));
 `;
 
 const work = mkdtempSync(join(tmpdir(), "nodetool-daemon-package-"));
@@ -66,5 +61,4 @@ runReleaseCommand("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fun
 const env = { ...process.env };
 delete env.NODETOOL_DAEMON_PATH;
 delete env.NODETOOL_REALTIME_PATH;
-delete env.NODETOOL_MCP_RELAY_PATH;
 console.log(runReleaseCommand(process.execPath, ["--input-type=module", "-e", PROBE, data], { cwd: app, env }).trim());

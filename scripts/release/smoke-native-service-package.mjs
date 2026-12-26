@@ -26,7 +26,6 @@ const ROOT = resolve(import.meta.dirname, "../..");
 const OVERRIDE_ENV_VARS = [
   "NODETOOL_DAEMON_PATH",
   "NODETOOL_REALTIME_PATH",
-  "NODETOOL_MCP_RELAY_PATH",
   "NODETOOL_GRAPH_RUNNER_PATH",
   "NODETOOL_GRAPH_RUNNER",
   "NODETOOL_GUEST_BUNDLE"
@@ -59,13 +58,7 @@ assert.ok(realtime?.includes(${JSON.stringify(expectedFragment)}), "unexpected r
 const rtRes = spawnSync(realtime, [], { encoding: "utf8" });
 assert.ok((rtRes.stdout + rtRes.stderr).includes("Usage:"));
 
-const relay = daemonBundledBinary("nodetool-mcp-relay");
-assert.ok(relay?.includes(${JSON.stringify(expectedFragment)}), "unexpected mcp-relay: " + relay);
-const relayRes = spawnSync(relay, ["--help"], { encoding: "utf8" });
-assert.equal(relayRes.status, 0, relayRes.stderr);
-assert.ok(relayRes.stdout.includes("nodetool-mcp-relay"));
-
-console.log("ok  daemon (" + binary + "), realtime, and mcp-relay verified: secrets.list=" + JSON.stringify(result));
+console.log("ok  daemon (" + binary + ") and realtime verified: secrets.list=" + JSON.stringify(result));
 `;
   }
   if (service.id === "native-runtime") {

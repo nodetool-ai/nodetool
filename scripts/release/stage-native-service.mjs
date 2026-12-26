@@ -4,7 +4,7 @@
  * clean-env smoke-test NodeTool's two native platform package families (O2):
  *
  *   - `daemon`: `nodetool-daemon`, `nodetool-scheduler`, `nodetool-migrate`,
- *     `nodetool-realtime`, and `nodetool-mcp-relay` in one bundle.
+ *     and `nodetool-realtime` in one bundle.
  *   - `native-runtime`: `nodetool-graph-runner` in one bundle with its
  *     relocated `lib/` directory.
  *
@@ -99,24 +99,6 @@ const TARGET_SPECS = {
       const combined = `${res.stdout ?? ""}\n${res.stderr ?? ""}`;
       if (!combined.includes("Usage:")) {
         throw new Error(`Clean-env smoke for ${exePath} exited ${res.status} without usage banner:\n${combined.trim()}`);
-      }
-    }
-  },
-  "mcp-relay": {
-    sourceDir: "native/mcp",
-    buildDir: DEFAULT_BUILD_DIRS["mcp-relay"],
-    target: "nodetool-mcp-relay",
-    exeBase: "nodetool-mcp-relay",
-    cmakeArgs: () => ["-DBUILD_TESTING=OFF"],
-    locate: (buildDir, exe) => [
-      path.join(buildDir, exe),
-      path.join(buildDir, "Release", exe)
-    ],
-    smokeCheck: (exePath, smokeEnv) => {
-      const res = spawnSync(exePath, ["--help"], { encoding: "utf8", env: smokeEnv });
-      assertCleanSpawn(exePath, res);
-      if (res.status !== 0 || !res.stdout.includes("nodetool-mcp-relay")) {
-        throw new Error(`Clean-env smoke for ${exePath} failed (status ${res.status}):\n${res.stdout}\n${res.stderr}`);
       }
     }
   },
@@ -350,7 +332,7 @@ export function buildAndStageNativeService({
         runner: (cmd, args, cmdEnv) => runner(cmd, args, { env: cmdEnv ?? env, cwd: repoRoot })
       });
       // 2. Build and copy companion lightweight binaries into the same bundle.
-      const companionIds = ["realtime", "mcp-relay"];
+      const companionIds = ["realtime"];
       const companionResults = companionIds.map(targetId =>
         buildOrLocateTarget({ targetId, prebuiltDir, repoRoot, platform, arch, env, runner })
       );

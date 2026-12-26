@@ -11,7 +11,7 @@ import { publishOrder, workspaceDeps } from "../publish-packages.mjs";
 const REPO = resolve(import.meta.dirname, "../..");
 const TARGETS = JSON.parse(readFileSync(join(REPO, "packages/daemon-client/platforms.json"), "utf8"));
 const filesOf = target => [
-  ...["nodetool-daemon", "nodetool-scheduler", "nodetool-migrate", "nodetool-realtime", "nodetool-mcp-relay"].map(name => target.startsWith("win32") ? `${name}.exe` : name),
+  ...["nodetool-daemon", "nodetool-scheduler", "nodetool-migrate", "nodetool-realtime"].map(name => target.startsWith("win32") ? `${name}.exe` : name),
   "modules/descriptors.json", "modules/migrate.bin", "THIRD_PARTY_NOTICES.txt"
 ];
 const roots = [];

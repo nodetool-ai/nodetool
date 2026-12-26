@@ -1,17 +1,5 @@
 import { Command } from "commander";
 import { registerMcpClientCommands } from "./commands/mcp.js";
-export {
-  NATIVE_RELAY_TARGETS,
-  findRelay,
-  mcpRelayBinary,
-  mcpRelayPlatformPackageName,
-  relayCandidates,
-  relayLaunch,
-  type McpRelayBinaryOptions,
-  type NativeRelayTarget,
-  type NativeRelayTargetId,
-  type RelaySearchOptions
-} from "./commands/timeline-relay.js";
 
 const SHUTDOWN_SIGNALS = ["SIGINT", "SIGTERM"] as const;
 
@@ -99,7 +87,7 @@ export function createProgram(): Command {
   mcp.command("serve").description("Run the NodeTool MCP server over stdio").action(async () => {
     const { refusePackInstallsInProcess } = await import("@nodetool-ai/pack-manager/packs/install-process");
     refusePackInstallsInProcess("mcp serve");
-    const { createMcpServer, createMcpStdioTransport, forwardMcpStdioToLocalServer } = await import("@nodetool-ai/websocket");
+    const { createMcpServer, createMcpStdioTransport } = await import("@nodetool-ai/websocket");
     const transport = createMcpStdioTransport();
     let transportClosed = false;
     const initialClose = transport.close?.bind(transport);
@@ -108,22 +96,6 @@ export function createProgram(): Command {
         transportClosed = true;
         await initialClose();
       };
-    }
-    let forwarded: boolean;
-    try {
-      forwarded = await forwardMcpStdioToLocalServer(undefined, transport);
-    } catch (error) {
-      await transport.close?.().catch(() => undefined);
-      throw error;
-    }
-    if (forwarded) {
-      const handle = attachMcpServeCleanup(transport);
-      if (transportClosed || handle.isClosing()) {
-        await handle.cleanup();
-        return;
-      }
-      process.stderr.write("NodeTool MCP forwarding to the local API server.\n");
-      return;
     }
     const { setupCliDb, closeLocalDb } = await import("@nodetool-ai/cli-local/local-db");
     let dbSetupStarted = false;
@@ -154,6 +126,7 @@ export function createProgram(): Command {
       await setupCliDb();
       if (shutdownRequested) {
         await (startupCleanup ?? closeDbBestEffort());
+        await transport.close?.().catch(() => undefined);
         return;
       }
       const { installLocalModelInterfaces } = await import("@nodetool-ai/cli-execution/local-model-interfaces");
@@ -170,6 +143,7 @@ export function createProgram(): Command {
       installSandboxCatalog();
       if (shutdownRequested) {
         await (startupCleanup ?? closeDbBestEffort());
+        await transport.close?.().catch(() => undefined);
         return;
       }
       const server = createMcpServer({ registry, agentToolsScope: { userId: "1", source: "stdio-local" } });
@@ -186,6 +160,7 @@ export function createProgram(): Command {
       if (runtimeCleanup) {
         await runtimeCleanup.cleanup();
       } else {
+        await transport.close?.().catch(() => undefined);
         await (startupCleanup ?? closeDbBestEffort());
       }
       throw error;

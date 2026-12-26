@@ -11,7 +11,7 @@ flowchart LR
   subgraph Clients["Clients"]
     Web["Web UI"]
     Electron["Electron Desktop"]
-    CLI["CLI (nodetool)"]
+    CLI["CLI & MCP (nodetool / nodetool-mcp)"]
     NativeApps["Native Qt Apps\n(timeline, node-editor, chat, game)"]
   end
 
@@ -27,7 +27,7 @@ flowchart LR
     Migrate["nodetool-migrate\n(schema child)"]
     Scheduler["nodetool-scheduler\n(triggers.v1 child)"]
     GraphRunner["nodetool-graph-runner\n+ guest.bin / guest.assets"]
-    Helpers["On-demand & Desktop Helpers\n(realtime, mcp-relay, timeline-ops,\ntimeline-render, VstHost, account-helper)"]
+    Helpers["On-demand & Desktop Helpers\n(realtime, timeline-ops,\ntimeline-render, VstHost, account-helper)"]
   end
 
   subgraph LocalStore["Local Persistence"]
@@ -74,25 +74,25 @@ On a local single-user host, `nodetool-daemon` holds `writer.lock` on `nodetool.
 
 ## Headless Native Binaries and Ownership Boundaries
 
-NodeTool builds ten headless C++ binaries across two npm platform package families and three standalone or desktop-bundled targets.
+NodeTool builds nine headless C++ binaries across two npm platform package families and standalone or desktop-bundled targets, plus a dev/CI-only `nodetool-mcp-relay` helper.
 
 | Binary | Source directory | npm distribution family | Launch mode | Protocol | Invoking surfaces |
 | --- | --- | --- | --- | --- | --- |
-| `nodetool-daemon` | `native/daemon/server/` | `@nodetool-ai/daemon-<target>` | Resident (auto-started on demand, idle exit) | Binary framed RPC (wire v2) over Unix socket or Windows named pipe | `@nodetool-ai/websocket`, `@nodetool-ai/cli`, `@nodetool-ai/asset-services`, `@nodetool-ai/sidecar`, Electron, Native Qt apps, `nodetool-graph-runner` |
+| `nodetool-daemon` | `native/daemon/server/` | `@nodetool-ai/daemon-<target>` | Resident (auto-started on demand, idle exit) | Binary framed RPC (wire v2) over Unix socket or Windows named pipe | `@nodetool-ai/websocket`, `@nodetool-ai/cli`, `@nodetool-ai/cli-mcp`, `@nodetool-ai/asset-services`, `@nodetool-ai/sidecar`, Electron, Native Qt apps, `nodetool-graph-runner` |
 | `nodetool-scheduler` | `native/daemon/scheduler/` | `@nodetool-ai/daemon-<target>` | Supervised child of `nodetool-daemon` | Internal supervisor channel + daemon client (`triggers.v1`) | `nodetool-daemon` (`SchedulerSupervisor`) only |
 | `nodetool-migrate` | `native/datastore/migrate/` | `@nodetool-ai/daemon-<target>` | Short-lived child (`--parent-locked`) | CLI args + exit codes (`0`..`4`), runs `modules/migrate.bin` | `nodetool-daemon` while holding `writer.lock` |
 | `nodetool-realtime` | `native/realtime/` | `@nodetool-ai/daemon-<target>` | One-shot CLI | JSON plan input, manifest + WAV output, `live bench` JSON report (`0`/`1`/`2`) | `@nodetool-ai/realtime-compiler/native`, CLI |
-| `nodetool-mcp-relay` | `native/mcp/` | `@nodetool-ai/daemon-<target>` | Stdio process owned by external MCP client | JSON-RPC MCP over stdio (relays to native app or Node sidecar) | External MCP clients configured via `@nodetool-ai/cli-mcp`, desktop bundles |
+| `nodetool-mcp-relay` | `native/mcp/` | Dev/CI only (`NODETOOL_MCP_BUILD_RELAY`; removed from `@nodetool-ai/daemon-<target>` release packaging) | Dev/CI stdio process for `NT_UI_CONTROL=1` QA harnesses | JSON-RPC MCP over stdio (relays to `TimelineMcpUiServer` behind `NT_UI_CONTROL=1`) | `native/timeline/scripts/ui-drive.mjs`, `tst_timeline_mcp_ui`, `tst_mcp_relay` |
 | `nodetool-graph-runner` (+ `guest.bin` / `guest.js`) | `native/graph-runner/` | `@nodetool-ai/native-runtime-<target>` (assets in `@nodetool-ai/native-runtime`) | One-shot CLI or `module-serve` worker | NDJSON `ProcessingMessage` stream on stdout (`0`/`1`/`2`), NDJSON module RPC | `@nodetool-ai/native-runtime`, `nodetool-scheduler`, native `gr::ModuleRuntime` hosts |
 | `timeline-ops` | `native/timeline/` (`CMakeLists.txt` target `timeline-ops`) | Standalone dev/CI conformance binary (not published to npm) | One-shot or `--jsonl` CLI | JSON / JSONL stdin and stdout over `timeline_edit_core` | `native/timeline/scripts/op-conformance.mjs`, Vitest differential suites |
-| `nodetool-timeline-render` | `native/timeline-render/` | Planned O1 addition to `@nodetool-ai/native-runtime-<target>` (desktop apps bundle CMake target directly) | One-shot CLI (`capabilities`, `probe`, `export`, `stills`, `render-audio`) or persistent `frame-server --stdio` | Versioned job manifest JSON, JSONL stderr progress, JSON stdout summary, exit codes `0`..`5` | Planned unified renderer for `nodetool-timeline`, `@nodetool-ai/cli-timeline`, `RenderTimeline`, `preview_timeline_frame` |
+| `nodetool-timeline-render` | `native/timeline-render/` | Planned O1 addition to `@nodetool-ai/native-runtime-<target>` (desktop apps bundle CMake target directly) | One-shot CLI (`capabilities`, `probe`, `export`, `stills`, `render-audio`) or persistent `frame-server --stdio` | Versioned job manifest JSON, JSONL stderr progress, JSON stdout summary, exit codes `0`..`5` | Headless MCP frame capture (`capture_frame`, `ui_timeline_capture_frame`, `preview_timeline_frame`), plus planned unified renderer for `nodetool-timeline`, `@nodetool-ai/cli-timeline`, `RenderTimeline` |
 | `NodeToolVstHost` | `native/vst-host/` | Desktop app bundle / standalone build (not in core npm families; JUCE AGPLv3/commercial) | On-demand child process (`--scan` spawns isolated scanner) | JSON-line stdin/stdout (`protocol: 1`) + file-backed `MAP_SHARED` audio/MIDI ring + Unix wakeup socket | Electron (`electron/src/vstHost.ts`), `nodetool-timeline`, `@nodetool-ai/agents` |
 | `nodetool-account-helper` | `native/account-helper/` | Signed desktop app bundle only (`electron/src/cloudAccount.ts` refuses external paths) | Resident child of Electron main | Newline-delimited JSON stdin/stdout (`protocol: 2`) forwarding HTTPS calls via Electron `net.fetch` | Electron main process (`electron/src/cloudAccount.ts`), sharing `account.lock` with native Qt apps |
 
 Ownership rules across these binaries:
 
 - `nodetool-daemon` is the only process that starts `nodetool-migrate` and `nodetool-scheduler`. Clients never spawn them directly.
-- `nodetool-mcp-relay` is owned by the external MCP client and exits on stdin EOF.
+- External MCP clients connect to one headless `nodetool` MCP server via direct-daemon stdio (`nodetool-mcp serve`), the bundled desktop `.app` or Windows `backend/runtime` stdio launcher (without `npx`), or HTTP `/mcp`. Native app MCP hosts (`EditorMcpHost`, `TimelineMcpHost`, `TimelineMcpStore`, `TimelineMcpProxy`, `TimelineMcpGenerate`) are retired. `TimelineMcpUiServer` and `nodetool-mcp-relay` stay strictly behind `NT_UI_CONTROL=1` in dev and CI.
 - `nodetool-account-helper` runs only from the signed Electron bundle because it guards OS keychain credentials and `account.lock`.
 - `nodetool-timeline-render` ships on its own gated rollout track (`A1` -> `A2` -> `A4` -> `A3` -> `A5` -> `A6`), subject to per-target packaging budgets and real encoder open-and-encode probes.
 
@@ -112,12 +112,13 @@ Every save validates optimistic concurrency (`expectedUpdatedAt` and `mutationId
 
 ### Layer 2: Unified Live Document Sessions (`documents.live.v1` and C++20 Cores)
 
-Live collaborative editing for `workflow`, `script`, `storyboard`, and `timeline` runs on Qt-free C++20 document cores under `native/document-cores/`, retiring both `timeline-document-service` and `documents.draft-assets.v1` (see [Unified Headless Document State (O1) — Specification](plans/unified-headless-document-state.md)):
+Live collaborative editing across all ten document kinds (`workflow`, `script`, `storyboard`, `timeline`, `sketch`/`image_document`, `application`, `jsscript`, `game`, `model3d`, and `text-document`) runs on Qt-free C++20 document cores under `native/document-cores/`, retiring `timeline-document-service`, `documents.draft-assets.v1`, and native app MCP hosts (see [Unified Headless Document State (O1) — Specification](plans/unified-headless-document-state.md)):
 
-- **Three compiled targets from one C++20 reducer**: `native/document-cores/` builds static native libraries linked into `nodetool-daemon` and native Qt apps, a Node N-API v8 addon (`@nodetool-ai/document-cores`) with WebAssembly fallback for Cloud / `NODETOOL_DAEMON=0`, and code-split browser WebAssembly modules (`@nodetool-ai/document-cores-wasm`: `workflow.wasm`, `script.wasm`, `storyboard.wasm`, `timeline.wasm`) for optimistic local apply.
+- **Three compiled targets from one C++20 reducer**: `native/document-cores/` builds static native libraries linked into `nodetool-daemon` and native Qt apps, a Node N-API v8 addon (`@nodetool-ai/document-cores`) with WebAssembly fallback for Cloud / `NODETOOL_DAEMON=0`, and code-split browser WebAssembly modules (`@nodetool-ai/document-cores-wasm`: `workflow.wasm`, `script.wasm`, `storyboard.wasm`, `timeline.wasm`, plus patch-engine cores for the remaining six kinds) for optimistic local apply.
 - **Shared `DocumentBackend` contract (`packages/document-services/src/backend/`, `packages/websocket/src/lib/document-backend.ts`)**: `DaemonDocumentBackend` talks to `nodetool-daemon` over `documents.live.v1` RPCs (`documents.getSnapshot`, `documents.getDeltasSince`, `documents.applyOp`, `documents.applyBatch`, `documents.commitPatch`, `documents.undo`, `documents.redo`, `documents.checkpoint`, `documents.uiHint`). `WorkspaceDocumentBackend` runs the same reducers in Node over Drizzle SQLite/PostgreSQL.
 - **Persistent shared undo/redo and incremental deltas**: Every committed live mutation records `document_undo_entries` and `document_revision_deltas` rows, supports deterministic `idSeed` ID minting, idempotent `mutationId` replay, 500 ms `groupId` coalescing, disjoint-domain `allowIndependent` rebasing (`timeline` markers vs clips), and synchronous folder + version snapshots on `checkpoint`.
 - **Undo-history asset-delete protection**: Because edits commit live to SQLite/PostgreSQL rather than holding out-of-band drafts, `documents.draft-assets.v1` is retired. Both `DaemonAssetBackend.delete` and `WorkspaceAssetBackend.delete` scan `document_undo_entries` alongside live document rows and version snapshots: live/version references return hard `409` (`in_use`), while undo-only references return structured `409` `{ reason: "undo_history_only", documents }` and allow opt-in `clearUndoReferences: true` contiguous prefix/suffix pruning with zero sequence holes.
+- **Single headless `nodetool` MCP server**: `nodetool-mcp serve` runs directly against `nodetool-daemon` over `documents.live.v1` and `assets.unified.v1`, exposing live document operations, timeline generation and clip tools, write-free advisory `uiHint` tools (`ui_focus_nodes`, `ui_timeline_seek`, `ui_switch_tab`), and headless frame capture (`capture_frame`, `ui_timeline_capture_frame`, `preview_timeline_frame`) delegated to `nodetool-timeline-render`. When global `nodetool-mcp` is absent from `PATH`, `stdioLaunch()` discovers the bundled desktop `.app` or Windows `backend/runtime` launcher without `npx`, and `nodetool mcp install` removes stale `nodetool-node-editor` and `nodetool-timeline` entries across Claude Code, Codex, OpenCode, and Antigravity.
 
 ## Unified Asset Service (`AssetBackend`, O1)
 
@@ -225,9 +226,9 @@ node parity/examples.mjs --check
 | `NODETOOL_GRAPH_RUNNER_PATH` | `nodetool-graph-runner` | Legacy alias `NODETOOL_GRAPH_RUNNER` is also read by `@nodetool-ai/native-runtime` |
 | `NODETOOL_GUEST_BUNDLE` | `guest.bin` or `guest.js` | Overrides guest bundle lookup (prefers `guest.bin` over `guest.js` when auto-discovered) |
 | `NODETOOL_REALTIME_PATH` | `nodetool-realtime` | Used by `@nodetool-ai/realtime-compiler/native` |
-| `NODETOOL_MCP_RELAY_PATH` | `nodetool-mcp-relay` | Used by `@nodetool-ai/cli-mcp` (skips ephemeral `npx`/`dlx` caches when persisting configs) |
-| `NODETOOL_VST_HOST` | `NodeToolVstHost` | Used by Electron (`electron/src/vstHost.ts`) and `nodetool-timeline` |
-| `NODETOOL_NODE` / `NT_SIDECAR_SCRIPT` | Node runtime and `sidecar.mjs` | Passed by TypeScript hosts to `nodetool-graph-runner` and `nodetool-mcp-relay` |
+| `NODETOOL_TIMELINE_RENDER_PATH` | `nodetool-timeline-render` | Explicit binary path for headless MCP frame capture and timeline rendering |
+| `NODETOOL_VST_HOST` | `NodeToolVstHost` | Used by Electron (`electron/src/vstHost.ts`), `nodetool-timeline`, `@nodetool-ai/agents` |
+| `NODETOOL_NODE` / `NT_SIDECAR_SCRIPT` | Node runtime and `sidecar.mjs` | Passed by TypeScript hosts to `nodetool-graph-runner` |
 | `NODETOOL_TIMELINE_FONTS_DIR` | Bundled timeline fonts | Reuses `modules/guest.assets/fonts/` for `nodetool-timeline-render` |
 
 ### npm Platform Package Split
@@ -236,7 +237,7 @@ node parity/examples.mjs --check
 
 | Family | Host package | Targets (`platforms.json`) | Linux glibc / libstdc++ ceilings | Bundled payloads |
 | --- | --- | --- | --- | --- |
-| `@nodetool-ai/daemon-<target>` | `@nodetool-ai/daemon-client` | `darwin-arm64`, `darwin-x64`, `linux-arm64`, `linux-x64`, `win32-x64` | `GLIBC <= 2.28`, `GLIBCXX <= 3.4.25` | `nodetool-daemon`, `nodetool-scheduler`, `nodetool-migrate`, `nodetool-realtime`, `nodetool-mcp-relay`, `modules/descriptors.json`, `modules/migrate.bin` |
+| `@nodetool-ai/daemon-<target>` | `@nodetool-ai/daemon-client` | `darwin-arm64`, `darwin-x64`, `linux-arm64`, `linux-x64`, `win32-x64` | `GLIBC <= 2.28`, `GLIBCXX <= 3.4.25` | `nodetool-daemon`, `nodetool-scheduler`, `nodetool-migrate`, `nodetool-realtime`, `modules/descriptors.json`, `modules/migrate.bin` |
 | `@nodetool-ai/native-runtime-<target>` | `@nodetool-ai/native-runtime` | `darwin-arm64`, `darwin-x64`, `linux-x64`, `win32-x64` (`protocolVersion: 2`) | `GLIBC <= 2.34`, `GLIBCXX <= 3.4.29` | `nodetool-graph-runner` and shared `bin/lib/`. Platform-independent `modules/guest.js` and `modules/guest.assets/` ship once in `@nodetool-ai/native-runtime` |
 
 On `linux-arm64` (glibc), `@nodetool-ai/daemon-linux-arm64` resolves normally while `@nodetool-ai/native-runtime` is unavailable, so triggers remain on Node while live document sessions run through `nodetool-daemon` (`documents.live.v1`).
