@@ -265,6 +265,16 @@ export const PATH_CHECKS = [
     path: /^scripts\/(?:crap-score\.mjs|__tests__\/crap-score\.test\.mjs)$/,
     steps: [{ label: "CRAP scoring", command: "node", args: ["scripts/run-vitest.mjs", "run", "--config", "vitest.config.ts", "scripts/__tests__/crap-score.test.mjs"] }]
   },
+  {
+    // Release and CI helpers that no package.json, turbo.json, composite
+    // action or other script loads. Each has its own suite, and nothing else
+    // can observe a change to them.
+    path: /^scripts\/(merge-mac-update-manifests|mutation-ci|packed-verification|release-notes|smoke-release-updater-assets|test-npm-matrix|update-windows-app-update-publisher|validate-release-assets)\.mjs$/,
+    stepsFor: (file) => {
+      const name = file.slice("scripts/".length, -".mjs".length);
+      return [{ label: `script: ${name}`, command: "node", args: ["scripts/run-vitest.mjs", "run", "--config", "vitest.config.ts", `scripts/__tests__/${name}.test.mjs`] }];
+    }
+  },
   // Any other script suite. It tests a script, not a workspace. `fallback`:
   // used only when no entry above names the file.
   { path: /^scripts\/__tests__\//, fallback: true, steps: [{ label: "script regressions", command: "npm", args: ["run", "test:scripts"] }] },
@@ -391,7 +401,7 @@ export function buildPlan(files, packages, computeAffected) {
     const specific = matching.filter((c) => !c.fallback);
     const checks = specific.length > 0 ? specific : matching;
     if (checks.length === 0) globalFiles.push(file);
-    for (const step of checks.flatMap((c) => c.steps)) pathSteps.set(step.label, step);
+    for (const step of checks.flatMap((c) => c.stepsFor?.(file) ?? c.steps)) pathSteps.set(step.label, step);
   }
   if (globalFiles.length > 0) return { steps: fullPlan(), globalFiles };
 
