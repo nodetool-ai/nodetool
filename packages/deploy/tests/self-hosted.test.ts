@@ -778,6 +778,108 @@ describe("DockerDeployer", () => {
 
       await expect(deployer.destroy()).rejects.toThrow();
     });
+
+    it("should fail and not mark destroyed when rm exits non-zero", async () => {
+      vi.mocked(execSync).mockImplementation((cmd: string) => {
+        const cmdStr = String(cmd);
+        if (cmdStr.includes(" rm ")) {
+          const err = new Error("rm failed") as any;
+          err.status = 1;
+          err.stdout = "";
+          err.stderr = "Error response from daemon: You cannot remove a running container";
+          throw err;
+        }
+        return "";
+      });
+
+      await expect(deployer.destroy()).rejects.toThrow(
+        /Failed to remove container/
+      );
+      expect(mockStateManager.updateDeploymentStatus).not.toHaveBeenCalled();
+    });
+
+    it("should log a warning when stop exits non-zero instead of claiming stopped", async () => {
+      vi.mocked(execSync).mockImplementation((cmd: string) => {
+        const cmdStr = String(cmd);
+        if (cmdStr.includes(" stop ")) {
+          const err = new Error("stop failed") as any;
+          err.status = 1;
+          err.stdout = "";
+          err.stderr = "Error response from daemon: No such container: nodetool-test";
+          throw err;
+        }
+        if (cmdStr.includes(" rm ")) {
+          const err = new Error("rm failed") as any;
+          err.status = 1;
+          err.stdout = "";
+          err.stderr = "Error response from daemon: No such container: nodetool-test";
+          throw err;
+        }
+        return "";
+      });
+
+      const result = await deployer.destroy();
+      expect(result.steps).toEqual(
+        expect.arrayContaining([
+          expect.stringMatching(/Warning: Failed to stop container:.*No such container/),
+          expect.stringMatching(/Container already absent:/)
+        ])
+      );
+      expect(result.steps).not.toEqual(
+        expect.arrayContaining([expect.stringMatching(/^Container stopped:/)])
+      );
+      expect(mockStateManager.updateDeploymentStatus).toHaveBeenCalledWith(
+        "test-deploy",
+        "destroyed"
+      );
+    });
+  });
+
+  describe("pushImageToRemote()", () => {
+    it("should preserve remote sh -lc quoting and POSIX runtime probe", () => {
+      const savedRuntime = process.env["NODETOOL_CONTAINER_RUNTIME"];
+      delete process.env["NODETOOL_CONTAINER_RUNTIME"];
+      try {
+        const remoteDeployment = makeDockerDeployment({
+          host: "203.0.113.10",
+          ssh: { user: "deploy", key_path: "/tmp/id_ed25519", port: 2222 }
+        });
+        vi.mocked(execFileSync).mockImplementation((cmd: string) => {
+          if (cmd === "getent" || cmd === "dscacheutil") {
+            throw new Error("no local match");
+          }
+          return "docker\n";
+        });
+        const capturedCmds: string[] = [];
+        vi.mocked(execSync).mockImplementation((cmd: string) => {
+          capturedCmds.push(String(cmd));
+          return "";
+        });
+
+        const remoteDeployer = new DockerDeployer(
+          "remote-push",
+          remoteDeployment,
+          mockStateManager as any
+        );
+        (remoteDeployer as any).pushImageToRemote("myimage:latest");
+
+        expect(capturedCmds).toHaveLength(1);
+        const pipeCmd = capturedCmds[0];
+        // The entire remote `sh -lc '...'` command must be quoted as a single
+        // argument to ssh so the remote shell preserves quoting on the `-c` script.
+        expect(pipeCmd).toContain(
+          "-- 'deploy@203.0.113.10' 'sh -lc '\\''$( (command -v docker"
+        );
+        expect(pipeCmd).toContain("load'\\'''");
+        expect(pipeCmd).not.toContain("$((command -v docker");
+      } finally {
+        if (savedRuntime === undefined) {
+          delete process.env["NODETOOL_CONTAINER_RUNTIME"];
+        } else {
+          process.env["NODETOOL_CONTAINER_RUNTIME"] = savedRuntime;
+        }
+      }
+    });
   });
 });
 

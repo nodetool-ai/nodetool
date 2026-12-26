@@ -111,6 +111,25 @@ describe("Expo mobile export", () => {
     expect(files["README.md"]).toContain("npx expo start");
   });
 
+  it("pauses both 2D and 3D players when the app leaves the foreground", () => {
+    const files = expoProjectFiles(expoAppMetadata(createNative3DGame("game-expo-3d")));
+    const appSource = files["App.js"] ?? "";
+    const match = /const PAUSE_SCRIPT = `([\s\S]*?)`;/.exec(appSource);
+    expect(match).not.toBeNull();
+    const runPauseScript = new Function("window", match![1]!);
+    for (const key of ["nativeGamePlayer", "nativeGame3DPlayer"] as const) {
+      let paused = 0;
+      const events: string[] = [];
+      const mockWindow: Record<string, unknown> = {
+        [key]: { pause: () => { paused += 1; } },
+        dispatchEvent: (event: Event) => { events.push(event.type); return true; }
+      };
+      runPauseScript(mockWindow);
+      expect(paused).toBe(1);
+      expect(events).toEqual(["blur"]);
+    }
+  });
+
   it("crops a custom icon to the square and insets the adaptive foreground", async () => {
     const source = createCanvas(40, 20);
     const context = source.getContext("2d");

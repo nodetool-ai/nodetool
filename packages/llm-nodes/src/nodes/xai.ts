@@ -398,7 +398,9 @@ export class ImageToText extends BaseNode {
 
 /** Output handles GenerateImage.process() emits. */
 type GenerateImageOutputs = {
-  output: { type: string; data: string } | { type: string; uri: string };
+  output:
+    | { type: string; data: string; content_type: string }
+    | { type: string; uri: string };
   revised_prompt: string;
 };
 
@@ -465,7 +467,11 @@ export class GenerateImage extends BaseNode {
     const revisedPrompt = item.revised_prompt ?? "";
     if (item.b64_json) {
       return {
-        output: { type: "image", data: `data:image/png;base64,${item.b64_json}` },
+        output: {
+          type: "image",
+          data: item.b64_json,
+          content_type: "image/png"
+        },
         revised_prompt: revisedPrompt
       };
     }

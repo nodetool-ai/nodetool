@@ -147,6 +147,12 @@
       "import": "./dist/providers/oauth/index.js",
       "default": "./dist/providers/oauth/index.js"
     },
+    "./compose-clip-edits": {
+      "nodetool-dev": "./src/compose-clip-edits.ts",
+      "types": "./dist/compose-clip-edits.d.ts",
+      "import": "./dist/compose-clip-edits.js",
+      "default": "./dist/compose-clip-edits.js"
+    },
     "./trim-video-window": {
       "nodetool-dev": "./src/trim-video-window.ts",
       "types": "./dist/trim-video-window.d.ts",

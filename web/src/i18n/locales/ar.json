@@ -1291,7 +1291,6 @@
       "deleteStop": "حذف الوقف"
     }
   },
-  "batch2_19": {},
   "batch2_2": {
     "layout": {
       "changeError": "غير قادر على تغيير التخطيط المحفوظ.",
@@ -1857,7 +1856,6 @@
       "billingAndSecurity": "تتم فوترة استخدام API مباشرةً عبر مزود الخدمة. تُشفَّر المفاتيح وتُدار في الإعدادات."
     }
   },
-  "batch2_8": {},
   "batch2_9": {
     "versionHistory": {
       "title": "الإصدارات",
@@ -3387,10 +3385,6 @@
         "deleteTooltip": "احذف هذه اللقطة",
         "edit": "تحرير",
         "editTooltip": "افتح حقول هذه اللقطة، واللقطات، وسطور النص الموجودة أسفل بطاقتها",
-        "iterate": "كرر",
-        "iterateDescription": "قم بوصف التغيير المطلوب إجراؤه. سيتم عرض المقطع الحالي مرة أخرى مع تطبيق ملاحظتك.",
-        "iterateDialogTitle": "كرر على هذا المقطع",
-        "iteratePlaceholder": "e.g. اجعلها أغمق وأضف المطر",
         "iterateTooltip": "أعد عرض هذا المقطع مع تطبيق الملاحظة",
         "noDocumentLinks": "لا شيء بعد",
         "openCutTooltip": "افتح المقطع مع تحديد مقطع هذه اللقطة",
@@ -6895,7 +6889,6 @@
         "moreStarters_few": "{{count}} أكثر",
         "moreStarters_many": "{{count}} آخرين",
         "pickSkillOrDescribe": "اختر مهارة لتبدأ منها، أو قم فقط بوصف ما تريد.",
-        "guidedFlowsRegion": "ابدأ بالتدفق الموجه",
         "newProject": "مشروع جديد",
         "newProjectHint": "ابدأ هذا في مشروع جديد، يحمل اسم prompt الخاص بك",
         "newProjectError": "لا يمكن إنشاء المشروع: {{error}}",
@@ -6967,10 +6960,6 @@
             "title": "إضافة تأثير على الصورة",
             "description": "تحويل صورة واحدة إلى مقطع قصير التأثير"
           }
-        },
-        "allTypes": {
-          "title": "المزيد من الطرق للبدء",
-          "description": "أمثلة جاهزة، مستندات فارغة، 3D، ألعاب، نصوص، القراءة بصوت عالٍ، المهارات والاستوديوهات"
         },
         "recentProjects": {
           "heading": "المشاريع الأخيرة",
@@ -7300,76 +7289,6 @@
     },
     "workflowFormModal": {
       "title": "Workflow إعدادات"
-    }
-  },
-  "pass3_38": {
-    "workflowList": {
-      "duplicateError": "لا يمكن تكرار workflow: {{error}}",
-      "renameError": "فشلت إعادة التسمية \"{{name}}\".",
-      "searchPlaceholder": "بحث workflows",
-      "loading": "تحميل workflows",
-      "loadErrorTitle": "لا يمكن تحميل workflows",
-      "loadErrorDescription": "حاول مرة أخرى لاحقًا.",
-      "retry": "أعد المحاولة",
-      "emptyFavoritesTitle": "لا يوجد مفضلة workflows",
-      "emptyFavoritesDescription": "انقر على أيقونة النجمة على workflow لإضافتها إلى المفضلة لديك.",
-      "noMatchesTitle": "لا يوجد مطابقة workflows",
-      "adjustSearchAndTags": "حاول تعديل مصطلح البحث أو عوامل تصفية العلامات.",
-      "adjustSearch": "حاول استخدام مصطلح بحث مختلف.",
-      "adjustTags": "حاول إزالة بعض عوامل تصفية العلامات.",
-      "noFilterMatches": "لا يوجد workflows مطابق للمرشحات الحالية.",
-      "emptyTitle": "لا يوجد workflows حتى الآن",
-      "emptyDescription": "أنشئ أول workflow باستخدام الزر + أعلاه."
-    },
-    "workflowListItem": {
-      "selectWorkflow": "اختر workflow {{name}}",
-      "openWorkflow": "فتح workflow {{name}}",
-      "workflowName": "Workflow الاسم",
-      "renameTooltip": "انقر نقرًا مزدوجًا لإعادة التسمية",
-      "addFavorite": "أضف إلى المفضلة",
-      "removeFavorite": "إزالة من المفضلة"
-    },
-    "workflowListView": {
-      "today": "اليوم",
-      "yesterday": "أمس",
-      "workflowsLabel": "Workflows"
-    }
-  },
-  "pass3_39": {
-    "workflowToolbar": {
-      "filterByTags": "التصفية حسب العلامات",
-      "deleteSelected_one": "حذف {{count}} محدد workflow",
-      "deleteSelected_other": "حذف {{count}} مختارة workflows",
-      "deleteSelected_zero": "حذف {{count}} محدد workflows",
-      "deleteSelected_two": "حذف {{count}} مختارة workflows",
-      "deleteSelected_few": "حذف {{count}} مختارة workflows",
-      "deleteSelected_many": "حذف {{count}} مختارة workflows",
-      "showSelectionCheckboxes": "إظهار خانات الاختيار",
-      "hideSelectionCheckboxes": "إخفاء خانات الاختيار",
-      "showAllWorkflows": "إظهار الكل workflows",
-      "showFavoritesOnly": "إظهار المفضلة فقط",
-      "showGraphPreview": "إظهار معاينة الرسم البياني",
-      "hideGraphPreview": "إخفاء معاينة الرسم البياني",
-      "sortBy": "الترتيب حسب {{field}}",
-      "date": "تاريخ",
-      "name": "اسم",
-      "sortByDate": "الترتيب حسب التاريخ",
-      "sortByName": "الترتيب حسب الاسم",
-      "clearTagFilters": "مسح جميع عوامل تصفية العلامات"
-    },
-    "workflowTriggerIndicator": {
-      "disabledAfterFailures": "تم تعطيل المشغل بعد {{count}} فشل متتالي.",
-      "disabledExpired": "تم تعطيل المشغل بسبب انتهاء صلاحيته.",
-      "disabledRunLimit": "تم تعطيل المشغل لأنه وصل إلى حد التشغيل الخاص به.",
-      "disabled": "تم تعطيل المشغل.",
-      "lastRunFailed": "الزناد مسلح، لكن الجولة الأخيرة فشلت: {{error}}",
-      "armed": "الزناد المسلحة",
-      "armedCount_one": "{{count}} مشغلات مسلحة",
-      "armedCount_other": "{{count}} مشغلات مسلحة",
-      "armedCount_zero": "{{count}} مشغلات مسلحة",
-      "armedCount_two": "{{count}} مشغلات مسلحة",
-      "armedCount_few": "{{count}} مشغلات مسلحة",
-      "armedCount_many": "{{count}} مشغلات مسلحة"
     }
   },
   "pass3_4": {
@@ -10120,8 +10039,8 @@
           "tooltip": "انتقل إلى صفحة مفاتيح الحوسبة القياسية API."
         },
         "UBERLLM_API_KEY": {
-          "button": "احصل على مفتاح UberLLM API",
-          "tooltip": "انتقل إلى صفحة المفاتيح UberLLM API"
+          "button": "احصل على مفتاح MartLLM API",
+          "tooltip": "انتقل إلى صفحة المفاتيح MartLLM API"
         },
         "MORSE_API_KEY": {
           "button": "احصل على مفتاح مورس API",
@@ -11230,7 +11149,6 @@
       "generateStill": "توليد صورة ثابتة",
       "editStill": "تحرير الصورة الثابتة",
       "closeEditStill": "إغلاق محرر الصورة الثابتة",
-      "iterate": "التطوير على المقطع…",
       "deleteShot": "حذف اللقطة",
       "stopGeneration": "إيقاف التوليد"
     },
@@ -11819,7 +11737,6 @@
       "requestCost": "{{count}} طلب · يقدر {{cost}} {{partial, select, true { ({{pricedCount}} مسعرة)} أخرى {}}}",
       "requestCountUnpriced": "{{count}} طلب · التسعير غير متوفر",
       "providerPricingNote": "الأسعار تأتي من المزود المحدد وقد تتغير.",
-      "clipPartTag": "الجزء {{position}} من {{count}} · {{window}}",
       "downloadFailed": "لا يمكن تحميل القصة المصورة: {{error}}",
       "undoTooltip": "تراجع",
       "redoTooltip": "إعادة",
@@ -15798,26 +15715,8 @@
       }
     },
     "documents": {
-      "title": "المستندات",
-      "subtitle": "فتح المستندات في المشروع الحالي.",
-      "search": "البحث في المستندات",
-      "loading": "جارٍ تحميل المستندات…",
-      "loadFailureTitle": "لا يمكن تحميل المستندات",
-      "loadFailureSummary": "فشل تحميل مستندات المشروع",
-      "tryAgainLater": "حاول مرة أخرى لاحقًا.",
-      "cloudLoadFailure": "لا يمكن إدراج المستندات السحابية: {{error}}",
-      "cloudLoadFailureSummary": "فشل إدراج المستندات السحابية في تطبيق سطح المكتب",
       "cloudWindowStarting": "NodeTool لا يزال في البداية. افتح المستند السحابي مرة أخرى بعد قليل.",
       "cloudWindowSignedOut": "قم بتسجيل الدخول إلى NodeTool Cloud لفتح هذا المستند.",
-      "noMatching": "لا توجد وثائق مطابقة",
-      "noMatchingDescription": "هذا يبحث في المستندات فقط. المحادثات موجودة في الدردشات، والتحميلات موجودة في المكتبة.",
-      "noDocuments": "لا توجد وثائق حتى الآن",
-      "emptyDescription": "Workflows، ستظهر هنا الملفات النصية والمستندات الأخرى التي تم إنشاؤها في هذا المشروع. التحميلات موجودة في المكتبة.",
-      "treeLabel": "وثائق المشروع",
-      "rename": "إعادة تسمية {{name}}",
-      "duplicate": "مكررة {{name}}",
-      "delete": "حذف {{name}}",
-      "renameAction": "إعادة تسمية",
       "collapseGroup": "طي {{group}}",
       "expandGroup": "توسيع {{group}}",
       "group": {
@@ -15843,15 +15742,10 @@
         "game": "لعبة",
         "text": "ملف نصي"
       },
-      "duplicateFailure": "لا يمكن تكرار {{name}}: {{error}}",
-      "deleteFailure": "لا يمكن حذف {{name}}: {{error}}",
-      "unknownError": "خطأ غير معروف",
       "deleteConfirmTitle": "حذف {{type}}؟",
       "deleteEntityDescription": "\"{{name}}\" سيتوقف عن كونه مرجعًا. أصولها محفوظة.",
-      "deleteDescription": "سيتم حذف \"{{name}}\" نهائيًا.",
       "deleteAction": "حذف",
-      "cancel": "إلغاء",
-      "document": "وثيقة"
+      "cancel": "إلغاء"
     },
     "logs": {
       "title": "سجلات",
@@ -19178,35 +19072,6 @@
   },
   "i18n-next65": {
     "timeline": {
-      "listPanel": {
-        "untitled": "فيديو بدون عنوان",
-        "nameLabel": "اسم الجدول الزمني",
-        "copyName": "{{name}} (نسخة)",
-        "createError": "إنشاء الجدول الزمني",
-        "importError": "استيراد الجدول الزمني",
-        "duplicateError": "تكرار الجدول الزمني",
-        "newTimeline": "جدول زمني جديد",
-        "importTimeline": "استيراد المخطط الزمني (.zip)",
-        "importTimelineTooltip": "استيراد المخطط الزمني (.zip، أو Premiere XML مضغوط مع الوسائط الخاصة به)",
-        "importTimelineArchive": "استيراد أرشيف الجدول الزمني",
-        "imported": "مستورد {{name}}",
-        "missingAssets_one": "1 الأصل لم يكن في الأرشيف",
-        "missingAssets_other": "{{count}} من الأصول لم تكن في الأرشيف",
-        "missingAssets_zero": "{{count}} الأصول لم تكن في الأرشيف",
-        "missingAssets_two": "{{count}} الأصول لم تكن في الأرشيف",
-        "missingAssets_few": "{{count}} أصول لم تكن في الأرشيف",
-        "missingAssets_many": "{{count}} أصلاً لم تكن في الأرشيف",
-        "missingClips_one": "1 تم حذف المقطع لعدم وجود الوسائط الخاصة به في zip",
-        "missingClips_other": "تم استبعاد {{count}} مقطع لأن الوسائط الخاصة بها لم تكن موجودة في zip",
-        "missingClips_zero": "تم استبعاد {{count}} مقاطع لأن الوسائط الخاصة بها لم تكن موجودة في zip",
-        "missingClips_two": "تم حذف {{count}} مقطع لعدم وجود الوسائط الخاصة بها في zip",
-        "missingClips_few": "تم استبعاد {{count}} مقاطع لعدم وجود الوسائط الخاصة بهم في zip",
-        "missingClips_many": "تم استبعاد {{count}} مقطعًا لعدم وجود الوسائط الخاصة بهم في zip",
-        "notCarriedOver": "لم يتم ترحيله من Premiere: {{warnings}}",
-        "singular": "الجدول الزمني",
-        "plural": "الجداول الزمنية",
-        "emptyDescription": "أنشئ مخططًا زمنيًا جديدًا للفيديو باستخدام الزر + أعلاه."
-      },
       "player": {
         "loading": "تسلسل التحميل",
         "notFoundTitle": "لم يتم العثور على التسلسل",
@@ -21290,7 +21155,6 @@
   "shareDocument": {
     "description": "أي شخص قام بتسجيل الدخول إلى هذا الخادم وقام بفتح رابط عرض أو تحرير، يحصل على الدور المخصص لذلك الارتباط. يمكن للمشاهدين فتح المستند. يمكن للمحررين أيضًا حفظ التغييرات. يمكنك فقط حذفه أو تغيير من لديه حق الوصول. يؤدي إلغاء الرابط إلى منع الأشخاص الجدد من الانضمام. الأشخاص الذين انضموا بالفعل يظلون مدرجين أدناه.",
     "shareAction": "مشاركة…",
-    "shareNamed": "شارك {{name}}",
     "review": {
       "role": "رابط المراجعة",
       "copyLink": "انسخ رابط المراجعة",
@@ -22338,9 +22202,6 @@
     "saveFailed": "لم يتم حفظ تفضيلات البريد الإلكتروني الخاصة بك. حاول ثانية."
   },
   "firstRun": {
-    "ariaLabel": "ابدأ بالنتيجة",
-    "heading": "اصنع شيئًا في أقل من دقيقة",
-    "subline": "يبدأ كل واحد بملئه. جرب واحدة، ثم قم بتغييرها إلى فكرتك الخاصة.",
     "firstTask": {
       "prompt": "أعطني ثلاث أفكار لمقطع فيديو مدته 30 ثانية عن ثعلب في أول تساقط للثلج، سطر واحد لكل منهما.",
       "actionConnect": "قم بتوصيل نموذج وإرساله"
@@ -22350,17 +22211,12 @@
       "description": "ثعلب يبحث عن البلوط الأخير. يفتح على التصميم بنقرة واحدة لكتابته."
     },
     "storyboard": {
-      "title": "القصة المصورة فيلم قصير",
-      "description": "حارس المنارة والروبوت الذين تقطعت بهم السبل. يفتح على السيناريو، بنقرة واحدة لكتابته.",
-      "brief": "يجد حارس المنارة روبوتًا صغيرًا جرفته الأمواج بعد عاصفة ويعلمه كيفية إبقاء الضوء مشتعلًا."
+      "description": "حارس المنارة والروبوت الذين تقطعت بهم السبل. يفتح على السيناريو، بنقرة واحدة لكتابته."
     },
     "template": {
       "title": "قم بتشغيل القالب",
-      "description": "نسخة الإعلان بثلاثة ألوان، مع تعبئة المنتج بالفعل. اضغط على \"تشغيل\".",
-      "descriptionConnect": "نسخة الإعلان بثلاثة ألوان، مع تعبئة المنتج بالفعل. يتم تشغيلها بمجرد توصيل النموذج."
-    },
-    "opening": "الافتتاح…",
-    "startFailed": "لا يمكن فتح المبدئ: {{error}}"
+      "description": "نسخة الإعلان بثلاثة ألوان، مع تعبئة المنتج بالفعل. اضغط على \"تشغيل\"."
+    }
   },
   "localAgents": {
     "ariaLabel": "الترميز الخاص بك agents",
@@ -23696,7 +23552,6 @@
       "redrawsPriced": "يسحب {{images}} لما تغير، حوالي {{cost}}، ويحتفظ بالباقي، ويعيد بناء المستوى. يقوم المساعد بعد ذلك بضبطه في المحرر."
     },
     "app": {
-      "subline": "قم بوصف الصفحة، ومراجعة تصميمها، ثم قم ببنائها واختبارها.",
       "redesign": "إعادة تصميم التطبيق",
       "creatingApp": "إنشاء التطبيق الخاص بك",
       "describeFirst": "وصف التطبيق أولا",
@@ -24218,7 +24073,6 @@
         "apps": "التطبيقات",
         "sketches": "الرسومات",
         "text": "نصوص",
-        "model3d": "3D",
         "games": "الألعاب",
         "scripts": "السكربتات"
       },
@@ -24228,11 +24082,9 @@
         "workflow": "سير عمل",
         "application": "تطبيق",
         "sketch": "رسم",
-        "svg": "SVG",
         "text": "نص",
         "script": "السيناريو",
         "jsscript": "سكربت JS",
-        "model3d": "نموذج 3D",
         "game": "لعبة"
       },
       "summaries": {
@@ -24312,5 +24164,124 @@
       "ai": "الذكاء الاصطناعي",
       "shot": "اللقطة"
     }
+  },
+  "sceneClipBracket": {
+    "noImages": "أنشئ صورًا ثابتة لهذه اللقطات، أو أضف صورة مرجعية إلى شخصية أو موقع.",
+    "protected": "إحدى لقطات مقطع المشهد هذا تحمي ملفاتها المصدرية.",
+    "batchSceneClips_one": "مقاطع المشاهد: {{count}}",
+    "batchSceneClips_other": "مقاطع المشاهد: {{count}}",
+    "batchSceneClips_zero": "مقاطع المشاهد: {{count}}",
+    "batchSceneClips_two": "مقاطع المشاهد: {{count}}",
+    "batchSceneClips_few": "مقاطع المشاهد: {{count}}",
+    "batchSceneClips_many": "مقاطع المشاهد: {{count}}",
+    "batchSingleShots_one": "اللقطات المنفردة: {{count}}",
+    "batchSingleShots_other": "اللقطات المنفردة: {{count}}",
+    "batchSingleShots_zero": "اللقطات المنفردة: {{count}}",
+    "batchSingleShots_two": "اللقطات المنفردة: {{count}}",
+    "batchSingleShots_few": "اللقطات المنفردة: {{count}}",
+    "batchSingleShots_many": "اللقطات المنفردة: {{count}}",
+    "batchBlocked": "لم تُعالَج: {{shots}}. {{reason}}",
+    "sceneModel": "نموذج مقطع المشهد",
+    "length_one": "اللقطات: {{count}} · {{duration}}",
+    "length_other": "اللقطات: {{count}} · {{duration}}",
+    "length_zero": "اللقطات: {{count}} · {{duration}}",
+    "length_two": "اللقطات: {{count}} · {{duration}}",
+    "length_few": "اللقطات: {{count}} · {{duration}}",
+    "length_many": "اللقطات: {{count}} · {{duration}}",
+    "automatic": "تلقائي",
+    "startHandle": "حرّك بداية مقطع المشهد (مفاتيح الأسهم)",
+    "endHandle": "حرّك نهاية مقطع المشهد (مفاتيح الأسهم)",
+    "menu": "إجراءات مقطع المشهد",
+    "open": "الإعدادات والمعالجة…",
+    "addPrevious": "ضم اللقطة السابقة",
+    "addNext": "ضم اللقطة التالية",
+    "removeFirst": "إزالة اللقطة الأولى",
+    "removeLast": "إزالة اللقطة الأخيرة",
+    "splitAfter": "التقسيم بعد اللقطة {{number}}",
+    "joinNext": "الدمج مع اللقطات التالية",
+    "group": "التجميع مع اللقطة التالية",
+    "leadsTo": "تقود إلى اللقطة التالية…",
+    "leadsToLabel": "كيف تقود اللقطة {{number}} إلى التالية",
+    "play": "تشغيل مقطع المشهد",
+    "pause": "إيقاف مؤقت",
+    "seek": "الموضع في مقطع المشهد",
+    "openShort": "فتح المقطع",
+    "label": "مقطع المشهد: {{length}}، {{status}}",
+    "renderAlone": "معالجة هذه اللقطة وحدها"
+  },
+  "storyboardClipEdit": {
+    "stop": "إيقاف",
+    "stopped": "توقف قبل وصول النتيجة.",
+    "retryStopped": "تم الإيقاف. بقيت النتيجة السابقة.",
+    "retryFailed": "فشلت المحاولة الجديدة. بقيت النتيجة السابقة. {{reason}}",
+    "finishNote": "وصلت إجابة النموذج. إعادة المحاولة تجهزها فقط دون تكلفة.",
+    "renderAgain": "إنشاء من جديد",
+    "overlapCovers": "أُنشئت هذه النتيجة دون تعديل محفوظ على الجزء نفسه. إذا احتفظت بها فسيُخفى ذلك الإصلاح. أعد المحاولة لتضمينه.",
+    "overlapRemoved": "ما زالت هذه النتيجة تعرض تغيير تعديل أزلته. أعد المحاولة للإنشاء بدونه.",
+    "overlapKeptCovers": "يُخفي هذا التعديل إصلاح تعديل محفوظ آخر. أزله وأنشئه من جديد للاحتفاظ بكليهما.",
+    "overlapKeptRemoved": "ما زال هذا التعديل يعرض تغيير تعديل مُزال. أزله وأنشئه من جديد.",
+    "frameCheckOnly": "لا يقبل نموذج الفيديو هذا إطارًا مرجعيًا. يوضح الإطار فقط ما إذا كانت التعليمات مفهومة.",
+    "title": "تحرير المقطع",
+    "entry": "تحرير جزء من المقطع…",
+    "playerLabel": "المقطع قيد التحرير",
+    "compareLabel": "نسخة المقارنة للنطاق",
+    "play": "تشغيل",
+    "pause": "إيقاف مؤقت",
+    "time": "{{at}} ث من {{total}} ث",
+    "tools": "أداة التعليم",
+    "pen": "رسم",
+    "note": "كتابة ملاحظة",
+    "undoMark": "التراجع عن آخر علامة",
+    "notePlaceholder": "اكتب ملاحظة ثم اضغط Enter",
+    "timeline": "الخط الزمني للمقطع",
+    "shotSegment": "اللقطة {{number}}",
+    "rangeStart": "بداية النطاق",
+    "rangeEnd": "نهاية النطاق",
+    "rangeLabel": "من {{start}} إلى {{end}}",
+    "rangeFollows": "يتبع النطاق تعليقك.",
+    "seconds": "{{value}} ث",
+    "edits": "التعديلات",
+    "newEdit": "تعديل جديد",
+    "noEdits": "أوقف التشغيل حيث يوجد خطأ. ضع دائرة حوله أو اكتب ما يجب تغييره.",
+    "marksOnly": "منطقة معلَّمة",
+    "earlierClip": "تعديلات من مقطع سابق: {{number}}",
+    "status": {
+      "open": "لم يُنفَّذ",
+      "rendering": "قيد الإنشاء",
+      "ready": "جاهز للمراجعة",
+      "kept": "محفوظ",
+      "failed": "فشل"
+    },
+    "comment": "ما الذي يجب تغييره؟",
+    "commentPlaceholder": "مثال: أزل هذا.",
+    "instruction": "التعليمات للنموذج",
+    "frameStep": "1. تحقق من الإصلاح على هذا الإطار (اختياري)",
+    "fixFrame": "إصلاح هذا الإطار",
+    "useFrame": "استخدام هذا الإطار",
+    "skipFrame": "تخطٍّ",
+    "tryAgain": "إعادة المحاولة",
+    "frameProposed": "الإطار المصحَّح",
+    "frameApproved": "تمت الموافقة على الإطار",
+    "rangeStep": "2. حرّر النطاق",
+    "renderRange": "تحرير هذا النطاق",
+    "renderingRange": "جارٍ تحرير النطاق…",
+    "sendFrame": "إرسال الإطار المصحَّح إلى نموذج الفيديو",
+    "sliceNote": "أقصر مقطع لهذا النموذج {{min}} ث. يُرسَل {{slice}} ث حول النطاق ويُستخدَم النطاق فقط.",
+    "cost": "التكلفة المقدّرة: {{cost}}",
+    "costUnknown": "لا يوجد سعر منشور لهذا النموذج.",
+    "retryCost": "تكلفة تشغيل جديد",
+    "instructionCost": "يكتب نموذج النص لديك التعليمات وتُحتسَب التكلفة بالرموز.",
+    "noVideoModel": "لا يتوفر نموذج لتحرير الفيديو. أضف مزوّدًا في الإعدادات.",
+    "compare": "المقارنة قبل وبعد",
+    "before": "قبل",
+    "after": "بعد",
+    "keep": "احتفاظ",
+    "discard": "تجاهل",
+    "remove": "إزالة التعديل",
+    "applyKept": "تطبيق التعديلات المحفوظة",
+    "notApplied": "المقطع المحدد لا يحتوي على التعديلات المحفوظة.",
+    "noClip": "لا يوجد مقطع لهذه اللقطة. أنشئه أولًا.",
+    "notLoaded": "لا يزال المقطع قيد التحميل.",
+    "failed": "تعذّر تنفيذ التعديل."
   }
 }

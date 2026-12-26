@@ -26,7 +26,7 @@ import { startHost, type SidecarHost } from "./host.js";
 import type { McpContext } from "./mcp.js";
 import type { ProviderBridgeContext } from "./provider-bridge.js";
 import type { Redactor } from "./redact.js";
-import { isTrpcPath, routeTable, serveTrpc, type RouteContext } from "./routes/index.js";
+import { createSidecarRoutes, isTrpcPath, serveTrpc, type RouteContext, type SidecarRouteSet } from "./routes/index.js";
 import { SidecarSession } from "./session.js";
 import { sidecarStoreOf } from "./store.js";
 import { wholeSourceWindow } from "./video-window.js";
@@ -59,6 +59,8 @@ export interface SidecarOptions {
   /** Timings of the daemon link, for tests. */
   link?: Pick<DaemonLinkOptions, "probeIntervalMs" | "probeTimeoutMs" | "giveUpAfterMs" | "retryMs">;
   recoveryIntervalMs?: number;
+  /** Override the tRPC route set, for tests. */
+  routes?: SidecarRouteSet;
 }
 
 export interface Sidecar {
@@ -267,7 +269,7 @@ export async function startSidecar(options: SidecarOptions): Promise<Sidecar> {
     log: (message) => log.info(message)
   });
 
-  const routes = routeTable();
+  const routeSet = options.routes ?? createSidecarRoutes();
   const host: SidecarHost = await startHost({
     port: options.config.port,
     token: options.config.token,
@@ -287,7 +289,15 @@ export async function startSidecar(options: SidecarOptions): Promise<Sidecar> {
         return true;
       }
       if (!isTrpcPath(url)) return false;
-      void serveTrpc(request, response, url, routes, connected?.routes ?? null, logError);
+      void serveTrpc(request, response, url, routeSet.routes, connected?.routes ?? null, logError).catch(
+        (error: unknown) => {
+          logError("tRPC request failed", error);
+          if (!response.headersSent && !response.writableEnded && !response.destroyed) {
+            response.writeHead(500, { "content-type": "application/json" });
+            response.end(JSON.stringify({ error: "Internal server error" }));
+          }
+        }
+      );
       return true;
     },
     log: (message) => log.warn(message)
@@ -299,6 +309,7 @@ export async function startSidecar(options: SidecarOptions): Promise<Sidecar> {
     stopped = true;
     stopping ??= (async () => {
       clearInterval(recoveryTimer);
+      await routeSet.close().catch((error: unknown) => logError("Failed to close sidecar routes", error));
       await host.close();
       await link.stop();
     })();

@@ -1259,7 +1259,6 @@
       "deleteStop": "ストップの削除"
     }
   },
-  "batch2_19": {},
   "batch2_2": {
     "layout": {
       "changeError": "保存したレイアウトを変更できません。",
@@ -1801,7 +1800,6 @@
       "billingAndSecurity": "API の利用料金はプロバイダーから直接請求されます。キーは暗号化され、設定で管理されます。"
     }
   },
-  "batch2_8": {},
   "batch2_9": {
     "versionHistory": {
       "title": "バージョン",
@@ -3271,10 +3269,6 @@
         "deleteTooltip": "このショットを削除",
         "edit": "編集",
         "editTooltip": "このショットのフィールド、テイク、カードの下のスクリプト行を開きます",
-        "iterate": "反復する",
-        "iterateDescription": "行う変更について説明します。現在のクリップは、ノートが適用された状態で再度レンダリングされます。",
-        "iterateDialogTitle": "このクリップを反復処理します",
-        "iteratePlaceholder": "例:暗くする、雨を加える",
         "iterateTooltip": "ノートを適用してこのクリップを再レンダリングします",
         "noDocumentLinks": "まだ何もありません",
         "openCutTooltip": "このショットのクリップを選択した状態でカットを開きます",
@@ -6563,7 +6557,6 @@
         "moreStarters_one": "{{count}} 詳細",
         "moreStarters_other": "{{count}} 詳細",
         "pickSkillOrDescribe": "開始するスキルを選択するか、必要なスキルを単に説明してください。",
-        "guidedFlowsRegion": "ガイド付きフローから始める",
         "newProject": "新しいプロジェクト",
         "newProjectHint": "プロンプトにちなんで名前を付けた新しいプロジェクトでこれを開始します",
         "newProjectError": "プロジェクトを作成できませんでした: {{error}}",
@@ -6631,10 +6624,6 @@
             "title": "写真に効果を追加する",
             "description": "1 枚の写真を短いエフェクトクリップに変える"
           }
-        },
-        "allTypes": {
-          "title": "ほかの始め方",
-          "description": "すぐ使えるサンプル、空のドキュメント、3D、ゲーム、スクリプト、読み上げ、スキル、スタジオ"
         },
         "recentProjects": {
           "heading": "最近のプロジェクト",
@@ -6920,68 +6909,6 @@
     },
     "workflowFormModal": {
       "title": "ワークフロー設定"
-    }
-  },
-  "pass3_38": {
-    "workflowList": {
-      "duplicateError": "ワークフローを複製できませんでした: {{error}}",
-      "renameError": "「{{name}}」の名前を変更できませんでした。",
-      "searchPlaceholder": "ワークフローを検索",
-      "loading": "ワークフローの読み込み",
-      "loadErrorTitle": "ワークフローを読み込めませんでした",
-      "loadErrorDescription": "後でもう一度試してください。",
-      "retry": "再試行",
-      "emptyFavoritesTitle": "お気に入りのワークフローはありません",
-      "emptyFavoritesDescription": "ワークフロー上の星アイコンをクリックして、ワークフローをお気に入りに追加します。",
-      "noMatchesTitle": "一致するワークフローがありません",
-      "adjustSearchAndTags": "検索語またはタグフィルターを調整してみてください。",
-      "adjustSearch": "別の検索語を試してください。",
-      "adjustTags": "いくつかのタグフィルターを削除してみてください。",
-      "noFilterMatches": "現在のフィルターに一致するワークフローはありません。",
-      "emptyTitle": "ワークフローはまだありません",
-      "emptyDescription": "上の + ボタンを使用して最初のワークフローを作成します。"
-    },
-    "workflowListItem": {
-      "selectWorkflow": "ワークフロー {{name}} を選択してください",
-      "openWorkflow": "ワークフロー {{name}} を開く",
-      "workflowName": "ワークフロー名",
-      "renameTooltip": "ダブルクリックして名前を変更します",
-      "addFavorite": "お気に入りに追加",
-      "removeFavorite": "お気に入りから削除"
-    },
-    "workflowListView": {
-      "today": "今日",
-      "yesterday": "昨日",
-      "workflowsLabel": "ワークフロー"
-    }
-  },
-  "pass3_39": {
-    "workflowToolbar": {
-      "filterByTags": "タグでフィルタリングする",
-      "deleteSelected_one": "選択した {{count}} ワークフローを削除します",
-      "deleteSelected_other": "選択した {{count}} ワークフローを削除します",
-      "showSelectionCheckboxes": "選択チェックボックスを表示",
-      "hideSelectionCheckboxes": "選択チェックボックスを非表示にする",
-      "showAllWorkflows": "すべてのワークフローを表示",
-      "showFavoritesOnly": "お気に入りのみを表示",
-      "showGraphPreview": "グラフのプレビューを表示",
-      "hideGraphPreview": "グラフのプレビューを非表示にする",
-      "sortBy": "{{field}} で並べ替え",
-      "date": "日付",
-      "name": "名前",
-      "sortByDate": "日付順に並べ替える",
-      "sortByName": "名前順に並べ替える",
-      "clearTagFilters": "すべてのタグフィルターをクリアします"
-    },
-    "workflowTriggerIndicator": {
-      "disabledAfterFailures": "{{count}} 連続失敗後、トリガーが無効になりました。",
-      "disabledExpired": "有効期限が過ぎたため、トリガーは無効になりました。",
-      "disabledRunLimit": "実行制限に達したため、トリガーが無効になりました。",
-      "disabled": "トリガーが無効になりました。",
-      "lastRunFailed": "トリガーは作動しましたが、最後の実行は失敗しました: {{error}}",
-      "armed": "トリガー装備",
-      "armedCount_one": "{{count}} トリガーが作動します",
-      "armedCount_other": "{{count}} トリガーが作動します"
     }
   },
   "pass3_4": {
@@ -9544,8 +9471,8 @@
           "tooltip": "Standard Compute プラットフォームに移動して API キーを取得します"
         },
         "UBERLLM_API_KEY": {
-          "button": "UberLLM API キーを取得する",
-          "tooltip": "UberLLM プラットフォームに移動して API キーを取得します"
+          "button": "MartLLM API キーを取得する",
+          "tooltip": "MartLLM プラットフォームに移動して API キーを取得します"
         },
         "MORSE_API_KEY": {
           "button": "Morse API キーを取得する",
@@ -10606,7 +10533,6 @@
       "generateStill": "静止画を生成",
       "editStill": "静止画を編集",
       "closeEditStill": "静止画エディターを閉じる",
-      "iterate": "クリップを再生成・調整…",
       "deleteShot": "ショットを削除",
       "stopGeneration": "生成を停止"
     },
@@ -11167,7 +11093,6 @@
       "requestCost": "{{count}} リクエスト · 推定 {{cost}}{{partial, select, true { ({{pricedCount}} 価格)} その他 {}}}",
       "requestCountUnpriced": "{{count}} リクエスト · 価格設定不可",
       "providerPricingNote": "価格は選択したプロバイダーからのものであり、変更される場合があります。",
-      "clipPartTag": "{{count}} のパート {{position}} · {{window}}",
       "downloadFailed": "絵コンテをダウンロードできませんでした: {{error}}",
       "undoTooltip": "元に戻す",
       "redoTooltip": "やり直し",
@@ -14790,26 +14715,8 @@
       }
     },
     "documents": {
-      "title": "ドキュメント",
-      "subtitle": "現在のプロジェクトでドキュメントを開きます。",
-      "search": "文書の検索",
-      "loading": "書類を読み込み中…",
-      "loadFailureTitle": "ドキュメントをロードできませんでした",
-      "loadFailureSummary": "プロジェクトドキュメントのロードに失敗しました",
-      "tryAgainLater": "後でもう一度試してください。",
-      "cloudLoadFailure": "クラウドのドキュメントを一覧表示できませんでした: {{error}}",
-      "cloudLoadFailureSummary": "Cloud documents failed to list in the desktop app",
       "cloudWindowStarting": "NodeTool はまだ起動中です。少し待ってからクラウドドキュメントをもう一度開いてください。",
       "cloudWindowSignedOut": "このドキュメントを開くには NodeTool Cloud にサインインしてください。",
-      "noMatching": "一致する文書がありません",
-      "noMatchingDescription": "ドキュメントのみを検索します。会話はチャットで、アップロードはライブラリで行われます。",
-      "noDocuments": "まだ書類がありません",
-      "emptyDescription": "このプロジェクトで作成されたワークフロー、テキスト ファイル、その他のドキュメントがここに表示されます。アップロードはライブラリにあります。",
-      "treeLabel": "プロジェクト文書",
-      "rename": "{{name}} の名前を変更します",
-      "duplicate": "{{name}} が重複しています",
-      "delete": "{{name}} を削除",
-      "renameAction": "名前の変更",
       "collapseGroup": "{{group}} を折りたたむ",
       "expandGroup": "{{group}} を展開します",
       "group": {
@@ -14835,15 +14742,10 @@
         "game": "ゲーム",
         "text": "テキストファイル"
       },
-      "duplicateFailure": "{{name}} を複製できませんでした: {{error}}",
-      "deleteFailure": "{{name}} を削除できませんでした: {{error}}",
-      "unknownError": "不明なエラー",
       "deleteConfirmTitle": "{{type}} を削除しますか?",
       "deleteEntityDescription": "「{{name}}」はリファレンスではなくなります。アセットは残ります。",
-      "deleteDescription": "「{{name}}」は完全に削除されます。",
       "deleteAction": "削除",
-      "cancel": "キャンセル",
-      "document": "文書"
+      "cancel": "キャンセル"
     },
     "logs": {
       "title": "ログ",
@@ -17962,27 +17864,6 @@
   },
   "i18n-next65": {
     "timeline": {
-      "listPanel": {
-        "untitled": "無題のビデオ",
-        "nameLabel": "タイムライン名",
-        "copyName": "{{name}} (コピー)",
-        "createError": "タイムラインを作成する",
-        "importError": "タイムラインをインポートする",
-        "duplicateError": "タイムラインを複製する",
-        "newTimeline": "新しいタイムライン",
-        "importTimeline": "タイムライン (.zip) をインポートします",
-        "importTimelineTooltip": "タイムラインをインポートします (.zip、またはメディアと一緒に圧縮された Premiere XML)",
-        "importTimelineArchive": "タイムライン アーカイブをインポートする",
-        "imported": "{{name}} をインポートしました",
-        "missingAssets_one": "1 個のアセットがアーカイブにありませんでした",
-        "missingAssets_other": "{{count}} アセットがアーカイブにありませんでした",
-        "missingClips_one": "メディアが zip に入っていなかったため、1 つのクリップが除外されました",
-        "missingClips_other": "{{count}} クリップは、メディアが zip に含まれていなかったため除外されました",
-        "notCarriedOver": "プレミアから引き継がれない: {{warnings}}",
-        "singular": "タイムライン",
-        "plural": "タイムライン",
-        "emptyDescription": "上の + ボタンで新しいビデオ タイムラインを作成します。"
-      },
       "player": {
         "loading": "ロードシーケンス",
         "notFoundTitle": "シーケンスが見つかりません",
@@ -20010,7 +19891,6 @@
   "shareDocument": {
     "description": "このサーバーにサインインし、リンクの表示または編集を開いた人は、そのリンクにロールが割り当てられます。閲覧者はドキュメントを開くことができます。編集者は変更を保存することもできます。削除したり、アクセス権を持つユーザーを変更したりできるのはあなただけです。リンクを取り消すと、新しいユーザーが参加できなくなります。すでに参加している人は引き続き以下にリストされます。",
     "shareAction": "シェア…",
-    "shareNamed": "{{name}}をシェアする",
     "review": {
       "role": "レビューリンク",
       "copyLink": "レビューリンクをコピー",
@@ -21054,9 +20934,6 @@
     "saveFailed": "メールの設定を保存できませんでした。もう一度お試しください。"
   },
   "firstRun": {
-    "ariaLabel": "結果から始める",
-    "heading": "1分以内に何かを作る",
-    "subline": "どれも入力済みです。試してから、自分のアイデアに変えてください。",
     "firstTask": {
       "prompt": "初雪の中のキツネを題材にした30秒動画のアイデアを3つ、それぞれ1行で教えて。",
       "actionConnect": "モデルを接続して送信"
@@ -21066,17 +20943,12 @@
       "description": "最後のどんぐりを探すキツネ。デザイン画面で開き、ワンクリックで書き上げます。"
     },
     "storyboard": {
-      "title": "短編映画の絵コンテを作る",
-      "description": "灯台守と漂着したロボット。脚本画面で開き、ワンクリックで書き上げます。",
-      "brief": "嵐のあと、灯台守は浜に打ち上げられた小さなロボットを見つけ、灯りを絶やさない方法を教える。"
+      "description": "灯台守と漂着したロボット。脚本画面で開き、ワンクリックで書き上げます。"
     },
     "template": {
       "title": "テンプレートを実行する",
-      "description": "3つのトーンの広告コピー。商品はすでに入力済みです。実行を押してください。",
-      "descriptionConnect": "3つのトーンの広告コピー。商品はすでに入力済みです。モデルを接続すると実行できます。"
-    },
-    "opening": "開いています…",
-    "startFailed": "スターターを開けませんでした: {{error}}"
+      "description": "3つのトーンの広告コピー。商品はすでに入力済みです。実行を押してください。"
+    }
   },
   "localAgents": {
     "ariaLabel": "コーディングエージェント",
@@ -22360,7 +22232,6 @@
       "redrawsPriced": "変更された部分について{{images}}を描き(約 {{cost}})、残りは保持してレベルを作り直します。その後アシスタントがエディターで調整します。"
     },
     "app": {
-      "subline": "ページを説明し、デザインを確認してから、ビルドしてテスト実行します。",
       "redesign": "アプリをデザインし直す",
       "creatingApp": "アプリを作成中",
       "describeFirst": "先にアプリを説明してください",
@@ -22830,7 +22701,6 @@
         "apps": "アプリ",
         "sketches": "スケッチ",
         "text": "テキスト",
-        "model3d": "3D",
         "games": "ゲーム",
         "scripts": "スクリプト"
       },
@@ -22840,11 +22710,9 @@
         "workflow": "ワークフロー",
         "application": "アプリ",
         "sketch": "スケッチ",
-        "svg": "SVG",
         "text": "テキスト",
         "script": "スクリプト",
         "jsscript": "JSスクリプト",
-        "model3d": "3Dモデル",
         "game": "ゲーム"
       },
       "summaries": {
@@ -22924,5 +22792,112 @@
       "ai": "AI",
       "shot": "ショット"
     }
+  },
+  "sceneClipBracket": {
+    "noImages": "これらのショットの静止画を生成するか、キャストまたはロケーションに参照画像を追加してください。",
+    "protected": "このシーンクリップのショットは素材を保護しています。",
+    "batchSceneClips_one": "シーンクリップ {{count}} 件",
+    "batchSceneClips_other": "シーンクリップ {{count}} 件",
+    "batchSingleShots_one": "単独ショット {{count}} 件",
+    "batchSingleShots_other": "単独ショット {{count}} 件",
+    "batchBlocked": "レンダリングされません: {{shots}}。{{reason}}",
+    "sceneModel": "シーンクリップのモデル",
+    "length_one": "{{count}} ショット · {{duration}}",
+    "length_other": "{{count}} ショット · {{duration}}",
+    "automatic": "自動",
+    "startHandle": "シーンクリップの開始位置を移動（矢印キー）",
+    "endHandle": "シーンクリップの終了位置を移動（矢印キー）",
+    "menu": "シーンクリップの操作",
+    "open": "設定とレンダリング…",
+    "addPrevious": "前のショットを含める",
+    "addNext": "次のショットを含める",
+    "removeFirst": "最初のショットを外す",
+    "removeLast": "最後のショットを外す",
+    "splitAfter": "ショット {{number}} の後で分割",
+    "joinNext": "次のショット群と結合",
+    "group": "次のショットとグループ化",
+    "leadsTo": "次のショットへのつなぎ…",
+    "leadsToLabel": "ショット {{number}} から次へのつなぎ方",
+    "play": "シーンクリップを再生",
+    "pause": "一時停止",
+    "seek": "シーンクリップの再生位置",
+    "openShort": "クリップを開く",
+    "label": "シーンクリップ: {{length}}、{{status}}",
+    "renderAlone": "このショットだけレンダリング"
+  },
+  "storyboardClipEdit": {
+    "stop": "停止",
+    "stopped": "結果が届く前に停止しました。",
+    "retryStopped": "停止しました。以前の結果は残っています。",
+    "retryFailed": "再試行に失敗しました。以前の結果は残っています。{{reason}}",
+    "finishNote": "モデルの応答は届いています。「もう一度」は無料で仕上げ処理だけを行います。",
+    "renderAgain": "再レンダリング",
+    "overlapCovers": "同じ箇所の採用済み編集を含まずに作成されています。採用するとその修正が隠れます。含めるにはもう一度実行してください。",
+    "overlapRemoved": "削除した編集の変更がまだ残っています。外すにはもう一度実行してください。",
+    "overlapKeptCovers": "この編集は別の採用済み編集の修正を隠しています。両方を残すには削除して作り直してください。",
+    "overlapKeptRemoved": "この編集には削除した編集の変更がまだ残っています。削除して作り直してください。",
+    "frameCheckOnly": "この動画モデルは参照フレームを受け取りません。フレームは指示が理解されたかを確認するだけです。",
+    "title": "クリップを編集",
+    "entry": "クリップの一部を編集…",
+    "playerLabel": "編集中のクリップ",
+    "compareLabel": "範囲の比較版",
+    "play": "再生",
+    "pause": "一時停止",
+    "time": "{{total}} 秒中 {{at}} 秒",
+    "tools": "マーカーツール",
+    "pen": "描く",
+    "note": "メモを書く",
+    "undoMark": "直前のマークを取り消す",
+    "notePlaceholder": "メモを入力して Enter を押す",
+    "timeline": "クリップのタイムライン",
+    "shotSegment": "ショット {{number}}",
+    "rangeStart": "範囲の開始",
+    "rangeEnd": "範囲の終了",
+    "rangeLabel": "{{start}} ～ {{end}}",
+    "rangeFollows": "範囲はコメントに合わせて決まります。",
+    "seconds": "{{value}} 秒",
+    "edits": "編集",
+    "newEdit": "新しい編集",
+    "noEdits": "問題のある箇所で一時停止し、丸で囲むか変更内容を書いてください。",
+    "marksOnly": "マークした領域",
+    "earlierClip": "以前のクリップの編集: {{number}}",
+    "status": {
+      "open": "未実行",
+      "rendering": "レンダリング中",
+      "ready": "確認待ち",
+      "kept": "採用済み",
+      "failed": "失敗"
+    },
+    "comment": "何を変えますか？",
+    "commentPlaceholder": "例: これを消して。",
+    "instruction": "モデルへの指示",
+    "frameStep": "1. このフレームで修正を確認 (任意)",
+    "fixFrame": "このフレームを修正",
+    "useFrame": "このフレームを使う",
+    "skipFrame": "スキップ",
+    "tryAgain": "再試行",
+    "frameProposed": "修正したフレーム",
+    "frameApproved": "フレームを承認しました",
+    "rangeStep": "2. 範囲を編集",
+    "renderRange": "この範囲を編集",
+    "renderingRange": "範囲を編集中…",
+    "sendFrame": "修正したフレームを動画モデルに送る",
+    "sliceNote": "このモデルの最短クリップは {{min}} 秒です。範囲の前後を含む {{slice}} 秒を送り、範囲だけを使います。",
+    "cost": "推定コスト: {{cost}}",
+    "costUnknown": "このモデルの公開価格はありません。",
+    "retryCost": "新しい実行の費用",
+    "instructionCost": "指示はテキストモデルが作成し、トークン単位で課金されます。",
+    "noVideoModel": "動画を編集できるモデルがありません。設定でプロバイダーを追加してください。",
+    "compare": "前後を比較",
+    "before": "変更前",
+    "after": "変更後",
+    "keep": "採用",
+    "discard": "破棄",
+    "remove": "編集を削除",
+    "applyKept": "採用した編集を適用",
+    "notApplied": "選択中のクリップに採用した編集が含まれていません。",
+    "noClip": "このショットにはクリップがありません。先にレンダリングしてください。",
+    "notLoaded": "クリップを読み込み中です。",
+    "failed": "編集を実行できませんでした。"
   }
 }

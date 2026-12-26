@@ -22,10 +22,9 @@ import { Canvas2DRuntime } from "../rendering/Canvas2DRuntime";
 
 jest.mock("../../../hooks/useResolvedMediaUri");
 
-jest.mock("../SketchAgentPanel", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../SketchAgentPanel", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 type Rgba = [number, number, number, number];
 

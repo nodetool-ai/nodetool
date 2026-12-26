@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { ProcessingContext, ScriptedProvider } from "@nodetool-ai/runtime";
 import type { ScriptedEndpointReply } from "@nodetool-ai/runtime";
 import { InMemoryStorageAdapter } from "@nodetool-ai/storage";
@@ -6,6 +6,10 @@ import {
   createTogetherNodeClass,
   type TogetherManifestEntry
 } from "../src/together-factory.js";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 /** A context whose `together` provider answers from one scripted reply. */
 function scripted(
@@ -108,10 +112,71 @@ describe("text_to_image.process", () => {
       }
     });
     expect(out.output.type).toBe("image");
-    expect(out.output.uri).toMatch(/together-image-\d+\.png$/);
+    expect(out.output.uri).toMatch(/together-image-\d+-[0-9a-f-]+\.png$/);
     expect(
       Buffer.from((await storage.retrieve(out.output.uri)) ?? []).toString()
     ).toBe("hi");
+  });
+
+  it("uses unique storage keys for concurrent generations in the same millisecond", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(1700000000000);
+    const storage = new InMemoryStorageAdapter();
+    const { context: ctxA } = scripted(
+      { output: { data: [{ b64_json: Buffer.from("first").toString("base64") }] } },
+      storage
+    );
+    const { context: ctxB } = scripted(
+      { output: { data: [{ b64_json: Buffer.from("second").toString("base64") }] } },
+      storage
+    );
+
+    const nodeA = instantiate(t2i, { prompt: "one" });
+    const nodeB = instantiate(t2i, { prompt: "two" });
+    const [outA, outB] = (await Promise.all([
+      nodeA.process(ctxA),
+      nodeB.process(ctxB)
+    ])) as Array<{ output: { type: string; uri: string } }>;
+
+    expect(outA.output.uri).not.toBe(outB.output.uri);
+    expect(Buffer.from((await storage.retrieve(outA.output.uri)) ?? []).toString()).toBe("first");
+    expect(Buffer.from((await storage.retrieve(outB.output.uri)) ?? []).toString()).toBe("second");
+  });
+
+  it("stores generated JPEG and WebP images with sniffed MIME and extension", async () => {
+    const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+    const webp = Uint8Array.from([
+      0x52, 0x49, 0x46, 0x46, 0x04, 0x00, 0x00, 0x00,
+      0x57, 0x45, 0x42, 0x50
+    ]);
+    const storedCalls: Array<{ key: string; mime?: string }> = [];
+    const storage = {
+      retrieve: vi.fn(async () => null),
+      store: vi.fn(async (key: string, _bytes: Uint8Array, mime?: string) => {
+        storedCalls.push({ key, mime });
+        return `/api/storage/${key}`;
+      })
+    };
+
+    const jpegRun = scripted({
+      output: { data: [{ b64_json: Buffer.from(jpeg).toString("base64") }] }
+    });
+    (jpegRun.context as unknown as { storage: typeof storage }).storage = storage;
+    const jpegOut = (await instantiate(t2i, { prompt: "jpeg" }).process(jpegRun.context)) as {
+      output: { uri: string };
+    };
+    expect(jpegOut.output.uri).toMatch(/\.jpg$/);
+
+    const webpRun = scripted({
+      output: { data: [{ b64_json: Buffer.from(webp).toString("base64") }] }
+    });
+    (webpRun.context as unknown as { storage: typeof storage }).storage = storage;
+    const webpOut = (await instantiate(t2i, { prompt: "webp" }).process(webpRun.context)) as {
+      output: { uri: string };
+    };
+    expect(webpOut.output.uri).toMatch(/\.webp$/);
+
+    expect(storedCalls[0]?.mime).toBe("image/jpeg");
+    expect(storedCalls[1]?.mime).toBe("image/webp");
   });
 
   it("emits a prediction for the together provider, capability and model", async () => {
@@ -147,6 +212,62 @@ describe("text_to_image.process", () => {
     const node = instantiate(t2i, { prompt: "a fox" });
     await expect(node.process(undefined as never)).rejects.toThrow(
       "requires a processing context"
+    );
+  });
+});
+
+describe("image_to_image.process", () => {
+  const i2i: TogetherManifestEntry = {
+    className: "FluxKontextImageToImage",
+    moduleName: "image",
+    modality: "image_to_image",
+    modelId: "black-forest-labs/FLUX.1-kontext-pro",
+    outputType: "image",
+    supportedTasks: ["image_to_image"],
+    title: "FLUX.1 Kontext — Image to Image",
+    description: "i2i",
+    fields: [
+      { name: "prompt", type: "str", default: "", required: true },
+      { name: "image", type: "image", required: true }
+    ]
+  };
+
+  it("encodes raw-RGBA input images as PNG data URIs and sniffs WebP inputs", async () => {
+    const { provider: rgbaProvider, context: rgbaCtx } = scripted({
+      output: { data: [{ b64_json: "aGk=" }] }
+    });
+    const rgbaNode = instantiate(i2i, {
+      prompt: "make it blue",
+      image: {
+        type: "image",
+        mimeType: "image/x-raw-rgba",
+        data: new Uint8Array([255, 0, 0, 255]),
+        width: 1,
+        height: 1
+      }
+    });
+    await rgbaNode.process(rgbaCtx);
+    const rgbaInput = rgbaProvider.endpointCalls[0]?.input as { image_url?: string } | undefined;
+    const rgbaUrl = rgbaInput?.image_url ?? "";
+    expect(rgbaUrl.startsWith("data:image/png;base64,")).toBe(true);
+    const decodedPng = Buffer.from(rgbaUrl.slice("data:image/png;base64,".length), "base64");
+    expect(Array.from(decodedPng.subarray(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47]);
+
+    const webp = Uint8Array.from([
+      0x52, 0x49, 0x46, 0x46, 0x04, 0x00, 0x00, 0x00,
+      0x57, 0x45, 0x42, 0x50
+    ]);
+    const { provider: webpProvider, context: webpCtx } = scripted({
+      output: { data: [{ b64_json: "aGk=" }] }
+    });
+    const webpNode = instantiate(i2i, {
+      prompt: "stylize",
+      image: { type: "image", data: Buffer.from(webp).toString("base64") }
+    });
+    await webpNode.process(webpCtx);
+    const webpInput = webpProvider.endpointCalls[0]?.input as { image_url?: string } | undefined;
+    expect(webpInput?.image_url).toBe(
+      `data:image/webp;base64,${Buffer.from(webp).toString("base64")}`
     );
   });
 });

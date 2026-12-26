@@ -15,6 +15,9 @@ jest.mock("../../ui_primitives", () => {
     ...actual,
     ResponsiveImage: ({ locator }: { locator: { asset_id?: string | null } }) => (
       <div data-testid="still">{locator.asset_id}</div>
+    ),
+    MediaThumbnail: ({ locator }: { locator: { asset_id?: string | null } }) => (
+      <div data-testid="frame">{locator.asset_id}</div>
     )
   };
 });
@@ -105,6 +108,96 @@ describe("ProjectDocumentPreview", () => {
       })
     );
     expect(container.textContent).toBe(TYPE_GLYPH.timeline);
+  });
+
+  it("shows a cut's frames over its tracks", () => {
+    renderPreview(
+      document({
+        type: "timeline",
+        preview: {
+          kind: "timeline",
+          durationMs: 4_000,
+          frames: [{ asset_id: "f1" }, { asset_id: "f2" }],
+          tracks: [
+            {
+              type: "video",
+              name: "V1",
+              clips: [{ startMs: 0, durationMs: 4_000 }]
+            }
+          ]
+        }
+      })
+    );
+    expect(screen.getAllByTestId("frame").map((el) => el.textContent)).toEqual([
+      "f1",
+      "f2"
+    ]);
+    expect(screen.getByTestId("preview-clip")).toBeInTheDocument();
+  });
+
+  it("shows an unrendered board's planned shots", () => {
+    renderPreview(
+      document({
+        preview: { kind: "storyboard", shots: [{ text: "A door opens" }] }
+      })
+    );
+    expect(screen.getByText(/A door opens/)).toBeInTheDocument();
+  });
+
+  it("shows the glyph for shots and lines with no text yet", () => {
+    const board = renderPreview(
+      document({ preview: { kind: "storyboard", shots: [{ text: "" }] } })
+    );
+    expect(board.container.textContent).toBe(TYPE_GLYPH.storyboard);
+    const script = renderPreview(
+      document({
+        type: "script",
+        preview: {
+          kind: "script",
+          lines: [{ speaker: "", text: "", state: "draft" }]
+        }
+      })
+    );
+    expect(script.container.textContent).toBe(TYPE_GLYPH.script);
+  });
+
+  it("draws a workflow's nodes and connections inside the view", () => {
+    const { container } = renderPreview(
+      document({
+        type: "workflow",
+        preview: {
+          kind: "workflow",
+          nodes: [
+            { type: "x.A", x: -500, y: 0, width: 200, height: 100 },
+            { type: "x.B", x: 1500, y: 900, width: 200, height: 100 }
+          ],
+          edges: [{ source: 0, target: 1 }]
+        }
+      })
+    );
+    expect(screen.getAllByTestId("preview-node")).toHaveLength(2);
+    expect(container.querySelectorAll("path.edge")).toHaveLength(1);
+    const [x, y, width, height] = (
+      container.querySelector("svg")?.getAttribute("viewBox") ?? ""
+    )
+      .split(" ")
+      .map(Number);
+    expect(x).toBeLessThan(-500);
+    expect(y).toBeLessThan(0);
+    expect(x + width).toBeGreaterThan(1700);
+    expect(y + height).toBeGreaterThan(1000);
+  });
+
+  it("shows the first lines of a JS script", () => {
+    const { container } = renderPreview(
+      document({
+        type: "jsscript",
+        preview: { kind: "code", lines: ["const a = 1;", "emit('out', a);"] }
+      })
+    );
+    expect(container.querySelector("pre")?.textContent).toBe(
+      "const a = 1;\nemit('out', a);"
+    );
   });
 
   it("falls back to the type's glyph when there is nothing to draw", () => {

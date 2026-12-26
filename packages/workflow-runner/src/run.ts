@@ -48,6 +48,9 @@ export interface RunWorkflowOptions {
   jobId?: string;
   workflowId?: string;
 
+  /** Optional message stream buffer cap; defaults to MessageStream's bounded default. */
+  messageBufferLimit?: number;
+
   /** Pre-built context. If omitted, a minimal one is created from the fields below. */
   context?: ProcessingContext;
 
@@ -152,36 +155,7 @@ export async function* runWorkflow(
         : null
     )
   });
-  opts.onRunner?.(runner);
-
-  const messages = new MessageStream(context, 0);
-
-  const request: RunJobRequest = {
-    job_id: jobId,
-    workflow_id: opts.workflowId,
-    params: opts.params
-  };
-  if (opts.triggerEvent != null) {
-    request.trigger_event = opts.triggerEvent;
-  }
-
   let finished = false;
-  let runError: unknown;
-  let result: RunResult | null = null;
-
-  const runPromise = runner
-    .run(request, graph)
-    .then((r) => {
-      result = r;
-    })
-    .catch((err) => {
-      runError = err;
-    })
-    .finally(() => {
-      finished = true;
-      messages.close();
-    });
-
   let cancelRequested = false;
   const cancelRun = (): void => {
     if (cancelRequested) {
@@ -192,13 +166,45 @@ export async function* runWorkflow(
       runner.cancel();
     }
   };
-  opts.signal?.addEventListener("abort", cancelRun, { once: true });
-  if (opts.signal?.aborted) {
-    cancelRun();
-  }
 
+  let messages: MessageStream | null = null;
+  let runPromise: Promise<void> | null = null;
+  let runError: unknown;
+  let result: RunResult | null = null;
+
+  opts.signal?.addEventListener("abort", cancelRun, { once: true });
   try {
-    for await (const message of messages) {
+    if (opts.signal?.aborted) {
+      cancelRun();
+    }
+    opts.onRunner?.(runner);
+
+    const stream = new MessageStream(context, opts.messageBufferLimit);
+    messages = stream;
+
+    const request: RunJobRequest = {
+      job_id: jobId,
+      workflow_id: opts.workflowId,
+      params: opts.params
+    };
+    if (opts.triggerEvent != null) {
+      request.trigger_event = opts.triggerEvent;
+    }
+
+    runPromise = runner
+      .run(request, graph)
+      .then((r) => {
+        result = r;
+      })
+      .catch((err) => {
+        runError = err;
+      })
+      .finally(() => {
+        finished = true;
+        stream.close();
+      });
+
+    for await (const message of stream) {
       yield message;
     }
     await runPromise;
@@ -206,7 +212,7 @@ export async function* runWorkflow(
     opts.signal?.removeEventListener("abort", cancelRun);
     cancelRun();
     await runPromise;
-    messages.close();
+    messages?.close();
   }
 
   if (runError) throw runError;

@@ -1,4 +1,4 @@
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,readdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {describe,it,expect} from 'vitest';
@@ -19,7 +19,7 @@ async function hostFixture(){
     getAssetInfo:async(user,id)=>{const asset=assets.get(String(id).replace(/^asset:\/\//,''));if(user!=='alice'||!asset){throw new Error('Asset not found');}return asset;},
     writeAsset:async(user,input)=>{if(user!=='alice'){throw new Error('Run owner mismatch');}const id=(++counter).toString(16).padStart(32,'0');const asset={id,name:input.name,content_type:input.contentType,metadata:null,uri:`asset://${id}`,bytes:input.content};assets.set(id,asset);return asset;}
   };
-  return {host,assets,close:()=>rm(directory,{recursive:true,force:true})};
+  return {host,assets,directory,close:()=>rm(directory,{recursive:true,force:true})};
 }
 describe('explicit installed legacy node adapter',()=>{
   it('enables explicitly configured browser and local inference nodes through scoped services',async()=>{
@@ -65,6 +65,52 @@ describe('explicit installed legacy node adapter',()=>{
       await expect(fixture.host.readAsset('bob',[...fixture.assets.keys()][0])).rejects.toThrow('Asset not found');
     }finally{await fixture.close();}
   });
+  it('returns workspace-relative path from SaveImage without disclosing host filesystem paths',async()=>{
+    const fixture=await hostFixture();
+    try {
+      await createInstalledPackFeature({packId:'image',nodeTypes:['nodetool.image.SaveImage']}).activate(fixture.host);
+      const data=await encodeRawRgbaToPng(solidRgba(2,2,[255,0,0,255]),2,2);
+      const result=await fixture.host.execution.run({
+        graph:{
+          nodes:[
+            {id:'save',type:'nodetool.image.SaveImage',properties:{filename:'fixture.png',image:{type:'image',data,mime_type:'image/png'}}},
+            {id:'out',type:'nodetool.output.Output',properties:{name:'saved_path'}}
+          ],
+          edges:[{source:'save',sourceHandle:'path',target:'out',targetHandle:'value'}]
+        },
+        userId:'alice',jobId:'job-path',signal:new AbortController().signal,emit:()=>undefined
+      });
+      expect(result.saved_path).toEqual(['fixture.png']);
+      expect(String(result.saved_path)).not.toContain(fixture.directory);
+    }finally{await fixture.close();}
+  });
+  it('refuses SaveImage host filesystem writes when save_to_workspace is false via properties or edges',async()=>{
+    const fixture=await hostFixture();
+    const outside=await mkdtemp(join(tmpdir(),'installed-pack-outside-'));
+    try {
+      await createInstalledPackFeature({packId:'image',nodeTypes:['nodetool.image.SaveImage']}).activate(fixture.host);
+      const data=await encodeRawRgbaToPng(solidRgba(2,2,[255,0,0,255]),2,2);
+      await expect(fixture.host.execution.run({
+        graph:{nodes:[{id:'save',type:'nodetool.image.SaveImage',properties:{save_to_workspace:false,folder:outside,filename:'escape.png',image:{type:'image',data,mime_type:'image/png'}}}],edges:[]},
+        userId:'alice',jobId:'job-prop',signal:new AbortController().signal,emit:()=>undefined
+      })).rejects.toThrow('save_to_workspace');
+      await expect(fixture.host.execution.run({
+        graph:{
+          nodes:[
+            {id:'flag',type:'nodetool.constant.Bool',properties:{value:false}},
+            {id:'save',type:'nodetool.image.SaveImage',properties:{folder:outside,filename:'escape-edge.png',image:{type:'image',data,mime_type:'image/png'}}}
+          ],
+          edges:[{source:'flag',sourceHandle:'output',target:'save',targetHandle:'save_to_workspace'}]
+        },
+        userId:'alice',jobId:'job-edge',signal:new AbortController().signal,emit:()=>undefined
+      })).rejects.toThrow('save_to_workspace');
+      expect(await readdir(outside)).toEqual([]);
+      expect(fixture.assets.size).toBe(0);
+    }finally{
+      await fixture.close();
+      await rm(outside,{recursive:true,force:true});
+    }
+  });
   it('renders an actual installed GPU image generator and persists its image output',async()=>{
     const fixture=await hostFixture();
     try {
@@ -81,6 +127,27 @@ describe('explicit installed legacy node adapter',()=>{
   });
   it('refuses legacy nodes with unaudited direct filesystem access',()=>{
     expect(()=>createInstalledPackFeature({packId:'image',nodeTypes:['nodetool.image.LoadImageFile']})).toThrow('not audited');
+  });
+  it('snapshots nodeTypes so post-construction mutation cannot admit unaudited nodes',async()=>{
+    const fixture=await hostFixture();
+    try {
+      const nodeTypes=['nodetool.text.FilterString'];
+      const feature=createInstalledPackFeature({packId:'text',nodeTypes});
+      nodeTypes.push('nodetool.text.SaveText');
+      expect(feature.descriptor.nodeTypes).toEqual(['nodetool.text.FilterString']);
+      await feature.activate(fixture.host);
+      expect(fixture.host.execution.nodeTypes()).toContain('nodetool.text.FilterString');
+      expect(fixture.host.execution.nodeTypes()).not.toContain('nodetool.text.SaveText');
+    }finally{await fixture.close();}
+  });
+  it('does not leak partial node registrations when activation fails',async()=>{
+    const fixture=await hostFixture();
+    try {
+      await createInstalledPackFeature({packId:'text',nodeTypes:['nodetool.text.FilterRegexString']}).activate(fixture.host);
+      expect(fixture.host.execution.nodeTypes()).not.toContain('nodetool.text.FilterString');
+      await expect(createInstalledPackFeature({packId:'text',nodeTypes:['nodetool.text.FilterString','nodetool.text.FilterRegexString']}).activate(fixture.host)).rejects.toThrow('Duplicate node type');
+      expect(fixture.host.execution.nodeTypes()).not.toContain('nodetool.text.FilterString');
+    }finally{await fixture.close();}
   });
   it('isolates process defaults in contexts and copied contexts',async()=>{
     process.env.NODETOOL_ISOLATION_FIXTURE='host value';

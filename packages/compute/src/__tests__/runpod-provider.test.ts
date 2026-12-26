@@ -237,6 +237,59 @@ describe("RunpodPodProvider.resume", () => {
     expect(result.status).toBe("running");
     expect(result.costUsd).toBe(0.4);
   });
+
+  it("keeps polling across pre-transition EXITED reads before the pod reaches RUNNING", async () => {
+    vi.useFakeTimers();
+    try {
+      // POST /action start, then GET returns EXITED -> STARTING -> RUNNING.
+      mockFetch
+        .mockResolvedValueOnce(jsonResponse({}))
+        .mockResolvedValueOnce(jsonResponse({ id: "pod-xyz", status: "EXITED" }))
+        .mockResolvedValueOnce(jsonResponse({ id: "pod-xyz", status: "STARTING" }))
+        .mockResolvedValueOnce(
+          jsonResponse({ id: "pod-xyz", status: "RUNNING", cost: 0.4 })
+        );
+
+      const provider = new RunpodPodProvider(API_KEY);
+      const pending = provider.resume("pod-xyz");
+      await vi.advanceTimersByTimeAsync(10_000);
+      const result = await pending;
+
+      expect(result.status).toBe("running");
+      expect(result.wsUrl).toBe("wss://pod-xyz-7777.proxy.runpod.net");
+      expect(mockFetch).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("pauses (does not delete) the pod when resume fails after start", async () => {
+    vi.useFakeTimers();
+    try {
+      mockFetch
+        .mockResolvedValueOnce(jsonResponse({}))
+        .mockResolvedValueOnce(jsonResponse({ id: "pod-xyz", status: "STARTING" }))
+        .mockResolvedValueOnce(jsonResponse({ id: "pod-xyz", status: "EXITED" }))
+        // Compensating stopPod call
+        .mockResolvedValueOnce(jsonResponse({}));
+
+      const provider = new RunpodPodProvider(API_KEY);
+      const pending = provider.resume("pod-xyz");
+      const assertion = expect(pending).rejects.toThrow(/terminal status EXITED/);
+      await vi.advanceTimersByTimeAsync(10_000);
+      await assertion;
+
+      const lastCall = mockFetch.mock.calls.at(-1);
+      const lastInit = lastCall?.[1] as RequestInit | undefined;
+      expect(lastCall?.[0]).toBe(
+        "https://api.runpod.io/v2/pods/pod-xyz/action"
+      );
+      expect(lastInit?.method).toBe("POST");
+      expect(JSON.parse(String(lastInit?.body))).toEqual({ action: "stop" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("RunpodPodProvider.list", () => {

@@ -31,14 +31,16 @@ export interface MetadataNodeEntry {
   the_model_info?: AnyRecord;
 }
 
+export interface MetadataType {
+  type: string;
+  values?: string[];
+  optional?: boolean;
+  type_args?: Array<MetadataType | string>;
+}
+
 interface MetadataProperty {
   name: string;
-  type: {
-    type: string;
-    values?: string[];
-    optional?: boolean;
-    type_args?: unknown[];
-  };
+  type: MetadataType;
   default: unknown;
   title: string;
   description: string;
@@ -47,7 +49,7 @@ interface MetadataProperty {
 }
 
 interface MetadataOutput {
-  type: { type: string; type_args?: unknown[] };
+  type: MetadataType;
   name: string;
 }
 
@@ -59,30 +61,102 @@ export interface PackageMetadata {
   nodes: MetadataNodeEntry[];
 }
 
-/**
- * Map Python metadata type strings to propType / tsType pairs.
- */
-function mapType(typeStr: string) {
-  switch (typeStr) {
-    case "str":
-      return { tsType: "string", propType: "str" };
-    case "int":
-      return { tsType: "number", propType: "int" };
-    case "float":
-      return { tsType: "number", propType: "float" };
-    case "bool":
-      return { tsType: "boolean", propType: "bool" };
-    case "image":
-      return { tsType: "image", propType: "image" };
-    case "video":
-      return { tsType: "video", propType: "video" };
-    case "audio":
-      return { tsType: "audio", propType: "audio" };
-    case "enum":
-      return { tsType: "enum", propType: "enum" };
-    default:
-      return { tsType: "any", propType: "any" };
+function splitTopLevelComma(input: string): [string, string] | null {
+  let depth = 0;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (ch === "[") {
+      depth++;
+    } else if (ch === "]") {
+      depth--;
+    } else if (ch === "," && depth === 0) {
+      return [input.slice(0, i).trim(), input.slice(i + 1).trim()];
+    }
   }
+  return null;
+}
+
+/**
+ * Map Python metadata type descriptors to propType / tsType pairs.
+ */
+function mapType(typeMeta: MetadataType | string): {
+  tsType: string;
+  propType: string;
+} {
+  if (typeof typeMeta === "string") {
+    const trimmed = typeMeta.trim();
+    if (trimmed.startsWith("list[") && trimmed.endsWith("]")) {
+      const inner = mapType(trimmed.slice(5, -1));
+      return {
+        tsType: `${inner.tsType}[]`,
+        propType: `list[${inner.propType}]`
+      };
+    }
+    if (trimmed.startsWith("dict[") && trimmed.endsWith("]")) {
+      const parts = splitTopLevelComma(trimmed.slice(5, -1));
+      if (parts) {
+        const key = mapType(parts[0]);
+        const val = mapType(parts[1]);
+        return {
+          tsType: "object",
+          propType: `dict[${key.propType}, ${val.propType}]`
+        };
+      }
+      return { tsType: "object", propType: "dict[str, any]" };
+    }
+
+    switch (trimmed) {
+      case "str":
+        return { tsType: "string", propType: "str" };
+      case "int":
+        return { tsType: "number", propType: "int" };
+      case "float":
+        return { tsType: "number", propType: "float" };
+      case "bool":
+        return { tsType: "boolean", propType: "bool" };
+      case "image":
+        return { tsType: "image", propType: "image" };
+      case "video":
+        return { tsType: "video", propType: "video" };
+      case "audio":
+        return { tsType: "audio", propType: "audio" };
+      case "enum":
+        return { tsType: "enum", propType: "enum" };
+      case "list":
+        return { tsType: "any[]", propType: "list[any]" };
+      case "dict":
+        return { tsType: "object", propType: "dict[str, any]" };
+      default:
+        return { tsType: "any", propType: "any" };
+    }
+  }
+
+  const typeStr = typeMeta.type.trim();
+  if (typeStr === "list") {
+    const itemArg = typeMeta.type_args?.[0];
+    const inner = itemArg
+      ? mapType(itemArg)
+      : { tsType: "any", propType: "any" };
+    return {
+      tsType: `${inner.tsType}[]`,
+      propType: `list[${inner.propType}]`
+    };
+  }
+
+  if (typeStr === "dict") {
+    const keyArg = typeMeta.type_args?.[0];
+    const valArg = typeMeta.type_args?.[1];
+    const key = keyArg
+      ? mapType(keyArg)
+      : { tsType: "string", propType: "str" };
+    const val = valArg ? mapType(valArg) : { tsType: "any", propType: "any" };
+    return {
+      tsType: "object",
+      propType: `dict[${key.propType}, ${val.propType}]`
+    };
+  }
+
+  return mapType(typeStr);
 }
 
 export class MetadataParser {
@@ -101,8 +175,10 @@ export class MetadataParser {
     const modelId = owner && name ? `${owner}/${name}` : "";
 
     // Determine output type from first output
-    const outputTypeStr = entry.outputs?.[0]?.type?.type ?? "str";
-    const { propType: outputType } = mapType(outputTypeStr);
+    const firstOutputType = entry.outputs?.[0]?.type;
+    const { propType: outputType } = firstOutputType
+      ? mapType(firstOutputType)
+      : { propType: "str" };
 
     return {
       endpointId: modelId, // Will be matched to config key
@@ -184,7 +260,7 @@ export class MetadataParser {
 
       const { tsType, propType } = enumRef
         ? { tsType: "enum", propType: "enum" }
-        : mapType(typeStr);
+        : mapType(prop.type);
 
       // Determine default value
       const defaultVal = this._getDefault(
@@ -224,11 +300,14 @@ export class MetadataParser {
     // If the metadata provides an explicit default, use it (but handle object refs)
     if (rawDefault !== undefined && rawDefault !== null) {
       if (typeof rawDefault === "object" && !Array.isArray(rawDefault)) {
-        // Object defaults (like image refs) → null
+        // Preserve plain object defaults for dict fields; normalize asset ref objects to null
+        if (propType === "dict" || propType.startsWith("dict[")) {
+          return rawDefault as JsonValue;
+        }
         return null;
       }
-      // SAFETY: the metadata is JSON, and the object case was just excluded,
-      // so what is left is a primitive or an array of them.
+      // SAFETY: the metadata is JSON, and non-dict objects were just excluded,
+      // so what is left is a primitive, an array, or a dict object.
       return rawDefault as JsonValue;
     }
 
@@ -239,6 +318,7 @@ export class MetadataParser {
     if (propType === "int") return 0;
     if (propType === "float") return 0.0;
     if (propType === "bool") return false;
+    if (propType === "list" || propType.startsWith("list[")) return [];
 
     return null;
   }

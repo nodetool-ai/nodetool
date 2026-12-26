@@ -90,6 +90,43 @@ describe("settings module", () => {
     expect(withSecret.settings.find((row) => row.env_var === secretRow.env_var)?.value).toBe("****");
   });
 
+  it("hides operator environment secret fallback when host.cloud is true", async () => {
+    const listed = await client.list(undefined, caller);
+    const secretRow = listed.settings.find((row) => row.is_secret);
+    if (!secretRow) return;
+
+    const localEnvClient = createNodeClient(settings, {
+      cloud: false,
+      env: (name) => (name === secretRow.env_var ? "sk-operator" : undefined)
+    });
+    expect(
+      (await localEnvClient.list(undefined, caller)).settings.find(
+        (row) => row.env_var === secretRow.env_var
+      )?.value
+    ).toBe("****");
+
+    const cloudEnvClient = createNodeClient(settings, {
+      cloud: true,
+      env: (name) => (name === secretRow.env_var ? "sk-operator" : undefined)
+    });
+    expect(
+      (await cloudEnvClient.list(undefined, caller)).settings.find(
+        (row) => row.env_var === secretRow.env_var
+      )?.value
+    ).toBeNull();
+
+    const cloudUserSecretClient = createNodeClient(settings, {
+      cloud: true,
+      env: (name) => (name === secretRow.env_var ? "sk-operator" : undefined),
+      secretKeys: async () => [secretRow.env_var]
+    });
+    expect(
+      (await cloudUserSecretClient.list(undefined, caller)).settings.find(
+        (row) => row.env_var === secretRow.env_var
+      )?.value
+    ).toBe("****");
+  });
+
   it("provides Node settings host hooks preserving getters and querying Secret", async () => {
     let cloud = false;
     const nodeHost = createNodeSettingsHost({

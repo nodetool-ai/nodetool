@@ -71,6 +71,7 @@ import {
 } from "@nodetool-ai/gpu/pool";
 import { IS_NODE } from "@nodetool-ai/config";
 import { runShaderNode, runRecipeNode, colorValueToVec4, premultiplyVec4 } from "./lib-shader-utils.js";
+import { getGpuContext } from "./gpu-device.js";
 import {
   decodeRgba,
   rawRgbaImageRef,
@@ -640,14 +641,29 @@ export class LoadImageAssetsNode extends BaseNode {
     const loader = new LoadImageFolderNode();
     loader.assign({ folder: this.folder });
     const result = await loader.process();
-    return result;
+    const path = await loadNodePath();
+    const firstPath = isString(result.path) ? result.path : "";
+    return {
+      image: result.image,
+      name: firstPath ? path.basename(firstPath) : "",
+      images: result.images
+    };
   }
 
   async *genProcess(): AsyncGenerator<Record<string, unknown>> {
     const loader = new LoadImageFolderNode();
     loader.assign({ folder: this.folder });
+    const path = await loadNodePath();
     for await (const item of loader.genProcess()) {
-      yield item;
+      if ("images" in item) {
+        yield { images: item.images };
+      } else {
+        const itemPath = isString(item.path) ? item.path : "";
+        yield {
+          image: item.image,
+          name: itemPath ? path.basename(itemPath) : ""
+        };
+      }
     }
   }
 }
@@ -878,25 +894,33 @@ export class PasteNode extends BaseNode {
   async process(context?: ProcessingContext): Promise<PasteNodeOutputs> {
     const image = this.image;
     const paste = this.paste;
-    const left = Math.max(0, this.left);
-    const top = Math.max(0, this.top);
+    const left = Number.isFinite(this.left)
+      ? Math.max(0, Math.trunc(this.left))
+      : 0;
+    const top = Number.isFinite(this.top)
+      ? Math.max(0, Math.trunc(this.top))
+      : 0;
     const base = await decodeRgba(image, context);
     if (!base.width || !base.height) return { output: image };
+    if (left >= base.width || top >= base.height) {
+      return { output: rawRgbaImageRef(base.rgba, base.width, base.height) };
+    }
     const over = await decodeRgba(paste, context);
     if (!over.width || !over.height) {
       return { output: rawRgbaImageRef(base.rgba, base.width, base.height) };
     }
 
     // Place the overlay into a base-sized canvas at (left, top): pad in UV
-    // relative to the overlay, but force the output to the base dimensions so
-    // an overlay overhanging the base edge is clipped (mirrors sharp.composite).
+    // relative to the overlay, allowing negative right/bottom padding when the
+    // overlay overhangs or exceeds the base so the shader keeps a 1:1 pixel
+    // scale and clips cleanly at the base boundary (mirrors sharp.composite).
     const placed = await runShaderNode(
       transformPadV1,
       {
         left: left / over.width,
         top: top / over.height,
-        right: Math.max(0, base.width - over.width - left) / over.width,
-        bottom: Math.max(0, base.height - over.height - top) / over.height,
+        right: (base.width - over.width - left) / over.width,
+        bottom: (base.height - over.height - top) / over.height,
         color: d.vec4f(0, 0, 0, 0)
       },
       paste,
@@ -2682,10 +2706,10 @@ export class CompositorNode extends BaseNode {
     if (IS_NODE) {
       result = await compositeImageLayers(decoded, canvasWidth, canvasHeight);
     } else {
-      const { createBrowserGPUContext, compositeLayersHeadless } = await import(
+      const { compositeLayersHeadless } = await import(
         "@nodetool-ai/gpu/webgpu"
       );
-      const ctx = await createBrowserGPUContext();
+      const ctx = await getGpuContext();
       result = await compositeLayersHeadless(
         ctx.device,
         decoded,

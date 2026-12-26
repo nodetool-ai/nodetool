@@ -79,6 +79,7 @@ import { runLoop } from "./loop.js";
 import {
   iterationRootId,
   projectLineageKey,
+  resolveOutputCorrelation,
   tryProjectLineageKey
 } from "./correlation-analysis.js";
 
@@ -997,94 +998,119 @@ export class NodeActor {
       }
     };
 
-    // Pre-seed: if any handle starts with no upstream (closed), nothing
-    // arrives. Continue and let the loop terminate.
-    for await (const [handle, envelope] of this.inbox.iterAnyWithEnvelope()) {
-      if (handle === "__control__") continue;
-      const cls = handleClass.get(handle);
-      if (cls === undefined) continue;
+    // Pull envelopes with tryPopAnyWithEnvelope() + waitForActivity() instead
+    // of iterAnyWithEnvelope(): markSourceDone() wakes waiters without
+    // queueing an envelope, and closing an empty-scope or multi-edge list
+    // handle can unblock pending max-scope keys while another handle (e.g. a
+    // Loop's `value` or a live stream) remains open.
+    for (;;) {
+      const popped = this.inbox.tryPopAnyWithEnvelope();
+      if (popped) {
+        const [handle, envelope] = popped;
+        if (handle === "__control__") continue;
+        const cls = handleClass.get(handle);
+        if (cls === undefined) continue;
 
-      if (cls === "max") {
-        const scope = handleScope.get(handle)!;
-        const key = this._projectKey(envelope, scope) ?? "";
-        const handleBuckets = maxBuckets.get(handle)!;
-        let bucket = handleBuckets.get(key);
-        if (!bucket) {
-          if (handleBuckets.size >= this.inbox.maxPendingKeys) {
-            throw new Error(
-              `Inbox for node "${this.node.id}" exceeded max_pending_keys ` +
-                `(${this.inbox.maxPendingKeys}) on handle "${handle}". ` +
-                `Likely missing upstream close — see docs/correlation-design.md §6.`
-            );
-          }
-          bucket = [];
-          handleBuckets.set(key, bucket);
-        }
-        if (bucket.length >= this.inbox.maxPendingMessagesPerKey) {
-          throw new Error(
-            `Inbox for node "${this.node.id}" exceeded ` +
-              `max_pending_messages_per_key (` +
-              `${this.inbox.maxPendingMessagesPerKey}) on handle "${handle}" ` +
-              `for key "${key}".`
-          );
-        }
-        bucket.push(envelope);
-        await tryFire([key]);
-      } else if (cls === "prefix") {
-        const parentScope = handleScope.get(handle)!;
-        const parentKey = this._projectKey(envelope, parentScope) ?? "";
-        if (isListInput(handle)) {
-          const handleBuckets = prefixListBuckets.get(handle)!;
-          let bucket = handleBuckets.get(parentKey);
+        if (cls === "max") {
+          const scope = handleScope.get(handle)!;
+          const key = this._projectKey(envelope, scope) ?? "";
+          const handleBuckets = maxBuckets.get(handle)!;
+          let bucket = handleBuckets.get(key);
           if (!bucket) {
+            if (handleBuckets.size >= this.inbox.maxPendingKeys) {
+              throw new Error(
+                `Inbox for node "${this.node.id}" exceeded max_pending_keys ` +
+                  `(${this.inbox.maxPendingKeys}) on handle "${handle}". ` +
+                  `Likely missing upstream close — see docs/correlation-design.md §6.`
+              );
+            }
             bucket = [];
-            handleBuckets.set(parentKey, bucket);
+            handleBuckets.set(key, bucket);
+          }
+          if (bucket.length >= this.inbox.maxPendingMessagesPerKey) {
+            throw new Error(
+              `Inbox for node "${this.node.id}" exceeded ` +
+                `max_pending_messages_per_key (` +
+                `${this.inbox.maxPendingMessagesPerKey}) on handle "${handle}" ` +
+                `for key "${key}".`
+            );
           }
           bucket.push(envelope);
-        } else {
-          prefixSticky.get(handle)!.set(parentKey, envelope);
-        }
-        // Try firing any max-scope keys whose parent matches this parentKey.
-        const candidates = enumerateCandidateKeysForParent(
-          maxBuckets,
-          dataHandles,
-          handleClass,
-          handleScope,
-          invocationScope.length,
-          parentKey,
-          parentScope.length
-        );
-        await tryFire(candidates);
-      } else {
-        if (isListInput(handle)) {
-          emptyListEnvelopes.get(handle)!.push(envelope);
-        } else {
-          if (emptySticky.has(handle) && !emptyStickyWarned.has(handle)) {
-            emptyStickyWarned.add(handle);
-            // Stryker disable next-line StringLiteral,ObjectLiteral: diagnostic log args only
-            log.warn(
-              `Node "${this.node.id}" handle "${handle}" received multiple ` +
-                // Stryker disable next-line StringLiteral: diagnostic log args only
-                `values at empty scope; only the last is kept. Declare ` +
-                // Stryker disable next-line StringLiteral: diagnostic log args only
-                `output_correlation (chunk/iteration) on the upstream output ` +
-                // Stryker disable next-line StringLiteral: diagnostic log args only
-                `to preserve the stream.`,
-              // Stryker disable next-line ObjectLiteral: diagnostic log args only
-              { nodeId: this.node.id, handle }
-            );
+          await tryFire([key]);
+        } else if (cls === "prefix") {
+          const parentScope = handleScope.get(handle)!;
+          const parentKey = this._projectKey(envelope, parentScope) ?? "";
+          if (isListInput(handle)) {
+            const handleBuckets = prefixListBuckets.get(handle)!;
+            let bucket = handleBuckets.get(parentKey);
+            if (!bucket) {
+              bucket = [];
+              handleBuckets.set(parentKey, bucket);
+            }
+            bucket.push(envelope);
+          } else {
+            prefixSticky.get(handle)!.set(parentKey, envelope);
           }
-          emptySticky.set(handle, envelope);
+          // Try firing any max-scope keys whose parent matches this parentKey.
+          const candidates = enumerateCandidateKeysForParent(
+            maxBuckets,
+            dataHandles,
+            handleClass,
+            handleScope,
+            invocationScope.length,
+            parentKey,
+            parentScope.length
+          );
+          await tryFire(candidates);
+        } else {
+          if (isListInput(handle)) {
+            emptyListEnvelopes.get(handle)!.push(envelope);
+          } else {
+            if (emptySticky.has(handle) && !emptyStickyWarned.has(handle)) {
+              emptyStickyWarned.add(handle);
+              // Stryker disable next-line StringLiteral,ObjectLiteral: diagnostic log args only
+              log.warn(
+                `Node "${this.node.id}" handle "${handle}" received multiple ` +
+                  // Stryker disable next-line StringLiteral: diagnostic log args only
+                  `values at empty scope; only the last is kept. Declare ` +
+                  // Stryker disable next-line StringLiteral: diagnostic log args only
+                  `output_correlation (chunk/iteration) on the upstream output ` +
+                  // Stryker disable next-line StringLiteral: diagnostic log args only
+                  `to preserve the stream.`,
+                // Stryker disable next-line ObjectLiteral: diagnostic log args only
+                { nodeId: this.node.id, handle }
+              );
+            }
+            emptySticky.set(handle, envelope);
+          }
+          // Empty-scope arrival can unblock any pending max-scope key.
+          const candidates = enumerateAllPendingKeys(maxBuckets);
+          await tryFire(candidates);
         }
-        // Empty-scope arrival can unblock any pending max-scope key.
-        const candidates = enumerateAllPendingKeys(maxBuckets);
-        await tryFire(candidates);
+        continue;
       }
-    }
 
-    // After iteration ends, every handle is closed. Multi-edge list inputs
-    // gated on close are now ready: re-fire any pending max-scope keys.
-    await tryFire(enumerateAllPendingKeys(maxBuckets));
+      // No envelope buffered right now. Re-evaluate pending keys before
+      // parking or exiting: a handle may have just closed via markSourceDone()
+      // (unblocking multi-edge list inputs or empty-scope defaults).
+      const pendingKeys = enumerateAllPendingKeys(maxBuckets);
+      if (pendingKeys.length > 0) {
+        const openSnapshot = dataHandles.map((h) => this.inbox.isOpen(h));
+        await tryFire(pendingKeys);
+        if (
+          this.inbox.hasAny() ||
+          dataHandles.some((h, i) => this.inbox.isOpen(h) !== openSnapshot[i])
+        ) {
+          continue;
+        }
+      }
+
+      if (this.inbox.isFullyDrained() || this.inbox.isClosed()) {
+        break;
+      }
+
+      await this.inbox.waitForActivity();
+    }
 
     // If the node has no max-scope inputs (all empty / prefix), fire once.
     if ([...handleClass.values()].every((c) => c !== "max") && !fired.has("")) {
@@ -1243,7 +1269,6 @@ export class NodeActor {
     emittedHandles: ReadonlyArray<string>
   ): Record<string, CorrelationLineage> | undefined {
     if (!this._correlation) return undefined;
-    const declared = this.node.output_correlation ?? {};
     const perSlot: Record<string, CorrelationLineage> = {};
     const groupTokens = new Map<string, number>();
     const invocationScope = this._correlation.invocationScope;
@@ -1252,7 +1277,7 @@ export class NodeActor {
       : "";
 
     for (const handle of emittedHandles) {
-      const corr = Object.hasOwn(declared, handle) ? declared[handle] : undefined;
+      const corr = resolveOutputCorrelation(this.node, handle);
       if (!corr) {
         perSlot[handle] = invocationLineage;
         continue;
@@ -1817,8 +1842,6 @@ export class NodeActor {
     frame: Record<string, unknown>
   ): Record<string, unknown> | null {
     if (!this._correlation) return null;
-    const declared = this.node.output_correlation;
-    if (!declared) return null;
     const invocationScope = this._correlation.invocationScope;
     const parentKey =
       invocationScope.length && this._currentInvocationLineage
@@ -1828,7 +1851,7 @@ export class NodeActor {
     // Collect groups whose handles appear in the frame.
     const groupHandles = new Map<string, string[]>(); // group root → handles
     for (const handle of Object.keys(frame)) {
-      const corr = Object.hasOwn(declared, handle) ? declared[handle] : undefined;
+      const corr = resolveOutputCorrelation(this.node, handle);
       if (!corr || corr.kind !== "iteration") continue;
       const root = iterationRootId(this.node.id, handle, corr.group);
       let arr = groupHandles.get(root);
@@ -1880,7 +1903,6 @@ export class NodeActor {
     values: Record<string, unknown>,
     callerLineage?: CorrelationLineage
   ): Promise<void> {
-    const declared = this.node.output_correlation ?? {};
     const parentLineage =
       callerLineage ?? this._computeInvocationLineage() ?? EMPTY_LINEAGE;
     const parentKey = this._correlation
@@ -1890,7 +1912,7 @@ export class NodeActor {
     const groupTokens = new Map<string, number>(); // root -> minted index
     const perSlotLineage: Record<string, CorrelationLineage> = {};
     for (const slot of Object.keys(values)) {
-      const corr = Object.hasOwn(declared, slot) ? declared[slot] : undefined;
+      const corr = resolveOutputCorrelation(this.node, slot);
       if (corr?.kind === "iteration") {
         const root = iterationRootId(this.node.id, slot, corr.group);
         let index = groupTokens.get(root);
@@ -1921,11 +1943,7 @@ export class NodeActor {
     slot: string,
     hints: OutputRoutingHints
   ): CorrelationLineage | undefined {
-    const outputCorr = this.node.output_correlation;
-    const corr =
-      outputCorr && Object.hasOwn(outputCorr, slot)
-        ? outputCorr[slot]
-        : undefined;
+    const corr = resolveOutputCorrelation(this.node, slot);
     if (!corr || corr.kind !== "aggregate") return undefined;
     if (corr.collapse !== "innermost") return undefined;
     if (!this._correlation) return undefined;
@@ -1954,11 +1972,7 @@ export class NodeActor {
     slot: string,
     hints: OutputRoutingHints
   ): CorrelationLineage | undefined {
-    const outputCorr = this.node.output_correlation;
-    const corr =
-      outputCorr && Object.hasOwn(outputCorr, slot)
-        ? outputCorr[slot]
-        : undefined;
+    const corr = resolveOutputCorrelation(this.node, slot);
     if (!corr || corr.kind !== "iteration") return undefined;
     const root = iterationRootId(this.node.id, slot, corr.group);
     const parentLineage = hints.invocationLineage ?? EMPTY_LINEAGE;

@@ -94,6 +94,50 @@ export async function uploadToFal(
   return context.uploadProviderMedia({ provider: FAL_PROVIDER, bytes, mimeType });
 }
 
+function isFalCdnUrl(uri: string): boolean {
+  try {
+    const parsed = new URL(uri);
+    if (parsed.protocol !== "https:") return false;
+    const host = parsed.hostname.toLowerCase();
+    return (
+      host === "fal.media" ||
+      host.endsWith(".fal.media") ||
+      host === "fal.run" ||
+      host.endsWith(".fal.run")
+    );
+  } catch {
+    return false;
+  }
+}
+
+function parseDataUri(
+  dataUri: string,
+  fallbackMime: string
+): { bytes: Uint8Array; mimeType: string } | null {
+  if (!dataUri.startsWith("data:")) return null;
+  const comma = dataUri.indexOf(",");
+  if (comma === -1) return null;
+  const header = dataUri.slice(5, comma);
+  const payload = dataUri.slice(comma + 1);
+  const isBase64 = header.endsWith(";base64") || header === "base64";
+  const meta = isBase64 ? header.replace(/;?base64$/, "") : header;
+  const mimeType = meta.split(";")[0]?.trim() || fallbackMime;
+  if (isBase64) {
+    return {
+      bytes: Uint8Array.from(Buffer.from(payload, "base64")),
+      mimeType
+    };
+  }
+  try {
+    return {
+      bytes: Uint8Array.from(Buffer.from(decodeURIComponent(payload), "utf8")),
+      mimeType
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function assetToFalUrl(
   ref: Record<string, unknown>,
   context: FalUploadContext | undefined
@@ -106,15 +150,25 @@ export async function assetToFalUrl(
     uri = `asset://${ref.asset_id}`;
   }
   // Only pass through URLs that FAL can definitely access (their own CDN)
-  if (uri?.includes("fal.media") || uri?.includes("fal.run")) return uri;
+  if (uri && isFalCdnUrl(uri)) return uri;
   const data = ref.data as string | undefined;
   if (data) {
+    const fallbackMime = inferContentType(ref.type as string);
+    if (data.startsWith("data:")) {
+      const parsed = parseDataUri(data, fallbackMime);
+      if (parsed) return uploadToFal(context, parsed.bytes, parsed.mimeType);
+      return null;
+    }
     const bytes = Uint8Array.from(Buffer.from(data, "base64"));
-    const contentType = inferContentType(ref.type as string);
-    return uploadToFal(context, bytes, contentType);
+    return uploadToFal(context, bytes, fallbackMime);
   }
-  // For non-HTTPS URIs (http://, file://, relative paths, etc.), try to fetch and upload
+  // For non-HTTPS URIs (data:, http://, file://, relative paths, etc.), try to decode/fetch and upload
   if (uri) {
+    if (uri.startsWith("data:")) {
+      const parsed = parseDataUri(uri, inferContentType(ref.type as string));
+      if (parsed) return uploadToFal(context, parsed.bytes, parsed.mimeType);
+      return null;
+    }
     // Asset/package reference URIs are resolved via the context's canonical
     // resolver — storage adapters only understand their own schemes and return
     // null for `asset://<id>` / `package://<pkg>/<path>` references.
@@ -179,11 +233,17 @@ export async function imageToDataUrl(
 ): Promise<string | null> {
   const data = ref.data as string | undefined;
   const mime = inferMimeFromRef(ref) ?? "image/png";
-  if (data) return `data:${mime};base64,${data}`;
+  if (data) {
+    return data.startsWith("data:") ? data : `data:${mime};base64,${data}`;
+  }
   const uri = ref.uri as string | undefined;
+  if (uri?.startsWith("data:") && uri.includes(",")) {
+    return uri;
+  }
   if (uri?.startsWith("https://")) {
     // The ref's uri is workflow data — the media-ref egress policy decides.
     const res = await fetchExternalMedia(uri);
+    if (!res.ok) return null;
     const contentType = res.headers?.get?.("content-type") ?? mime;
     const buf = Buffer.from(await res.arrayBuffer());
     return `data:${contentType};base64,${buf.toString("base64")}`;

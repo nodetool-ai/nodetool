@@ -445,6 +445,10 @@ export async function saveProjectAsset(
       }
       const replayed = await Asset.find(args.userId, args.id);
       if (replayed) return replayed;
+      const [conflict] = await Asset.getMany([args.id]);
+      if (conflict) {
+        throw new Error(`Asset id ${args.id} is already in use`);
+      }
     }
     const exactPath = args.path !== undefined ? workspace.key(args.path) : null;
     // A file the caller named may already have its asset. That row is
@@ -546,7 +550,25 @@ export async function saveProjectAsset(
       }
       asset.project_id = projectId;
       await storeAssetThumbnail(asset.user_id, asset.id, contentType, source);
-      await asset.save();
+      if (args.id !== undefined && !existing[0]) {
+        const inserted = await asset.insertIfAbsent();
+        if (!inserted) {
+          const replayed = await Asset.find(args.userId, args.id);
+          if (replayed) {
+            if (!exactPath) {
+              await removeFile(
+                workspace,
+                path,
+                "Could not remove the file of a replayed asset"
+              );
+            }
+            return replayed;
+          }
+          throw new Error(`Asset id ${args.id} is already in use`);
+        }
+      } else {
+        await asset.save();
+      }
       return asset;
     } catch (error) {
       // No row names the file. A file this call named itself is removed. A
@@ -629,7 +651,8 @@ export interface ProjectAssetFileChange {
  */
 export async function renameProjectAssetFile(
   asset: Asset,
-  name: string
+  name: string,
+  options: { under?: FolderLockHold } = {}
 ): Promise<ProjectAssetFileChange | null> {
   const file = await requireProjectAssetFile(asset);
   if (!file) return null;
@@ -644,11 +667,17 @@ export async function renameProjectAssetFile(
   }
   if (nextStem === stem) return null;
 
-  return relocateProjectAssetFile(asset, workspace, from, {
-    directory,
-    stem: nextStem,
-    extension
-  });
+  return relocateProjectAssetFile(
+    asset,
+    workspace,
+    from,
+    {
+      directory,
+      stem: nextStem,
+      extension
+    },
+    options
+  );
 }
 
 /**
@@ -664,7 +693,8 @@ export async function renameProjectAssetFile(
  */
 export async function moveProjectAssetToDirectory(
   asset: Asset,
-  directory: string
+  directory: string,
+  options: { under?: FolderLockHold } = {}
 ): Promise<ProjectAssetFileChange | null> {
   const file = await requireProjectAssetFile(asset);
   if (!file) return null;
@@ -673,11 +703,17 @@ export async function moveProjectAssetToDirectory(
   const { directory: current, stem, extension } = splitPath(from);
   const target = directory ? workspace.key(directory) : "";
   if (target === current) return null;
-  return relocateProjectAssetFile(asset, workspace, from, {
-    directory: target,
-    stem,
-    extension
-  });
+  return relocateProjectAssetFile(
+    asset,
+    workspace,
+    from,
+    {
+      directory: target,
+      stem,
+      extension
+    },
+    options
+  );
 }
 
 /**
@@ -689,59 +725,96 @@ function relocateProjectAssetFile(
   asset: Asset,
   workspace: Workspace,
   from: string,
-  to: { directory: string; stem: string; extension: string }
+  to: { directory: string; stem: string; extension: string },
+  options: { under?: FolderLockHold } = {}
 ): Promise<ProjectAssetFileChange> {
-  return withProjectFolderLock(asset.user_id, asset.project_id, async () => {
-    const copy = await claimFile(
-      workspace,
-      { userId: asset.user_id, projectId: asset.project_id },
-      to.directory,
-      to.stem,
-      to.extension,
-      await claimSourceOf(workspace, from),
-      asset.content_type
-    );
-    // Both names exist until the row is saved and the old file removed.
-    const release = holdPaths(asset.user_id, asset.project_id, [from, copy]);
-    let info: Awaited<ReturnType<Workspace["stat"]>>;
-    try {
-      info = await workspace.stat(copy);
-    } catch (error) {
-      release();
-      throw error;
-    }
-    const previous = { path: asset.workspace_path, metadata: asset.metadata };
-    asset.workspace_path = copy;
-    if (info && asset.metadata && "workspace_mtime" in asset.metadata) {
-      asset.metadata = { ...asset.metadata, workspace_mtime: info.modifiedAt };
-    }
-    return {
-      commit: async () => {
-        try {
-          await removeFile(
-            workspace,
-            from,
-            "Could not remove the old file of a renamed or moved asset"
-          );
-        } finally {
-          release();
-        }
-      },
-      undo: async () => {
-        asset.workspace_path = previous.path;
-        asset.metadata = previous.metadata;
-        try {
-          await removeFile(
-            workspace,
-            copy,
-            "Could not remove the copy of an asset whose rename or move was not saved"
-          );
-        } finally {
-          release();
-        }
+  return withProjectFolderLock(
+    asset.user_id,
+    asset.project_id,
+    async () => {
+      const copy = await claimFile(
+        workspace,
+        { userId: asset.user_id, projectId: asset.project_id },
+        to.directory,
+        to.stem,
+        to.extension,
+        await claimSourceOf(workspace, from),
+        asset.content_type
+      );
+      // Both names exist until the row is saved and the old file removed.
+      const release = holdPaths(asset.user_id, asset.project_id, [from, copy]);
+      let info: Awaited<ReturnType<Workspace["stat"]>>;
+      try {
+        info = await workspace.stat(copy);
+      } catch (error) {
+        release();
+        throw error;
       }
-    };
-  });
+      const previous = { path: asset.workspace_path, metadata: asset.metadata };
+      asset.workspace_path = copy;
+      if (info && asset.metadata && "workspace_mtime" in asset.metadata) {
+        asset.metadata = { ...asset.metadata, workspace_mtime: info.modifiedAt };
+      }
+      return {
+        commit: async () => {
+          try {
+            await removeFile(
+              workspace,
+              from,
+              "Could not remove the old file of a renamed or moved asset"
+            );
+          } finally {
+            release();
+          }
+        },
+        undo: async () => {
+          asset.workspace_path = previous.path;
+          asset.metadata = previous.metadata;
+          try {
+            await removeFile(
+              workspace,
+              copy,
+              "Could not remove the copy of an asset whose rename or move was not saved"
+            );
+          } finally {
+            release();
+          }
+        }
+      };
+    },
+    options
+  );
+}
+
+/** Maximum existing file size backed up in memory for in-place rollback. */
+const MAX_IN_PLACE_ROLLBACK_BYTES = 32 * 1024 * 1024;
+
+async function restoreInPlaceFile(
+  workspace: Workspace,
+  path: string,
+  contentType: string,
+  priorBytes: Uint8Array | null,
+  priorExisted: boolean
+): Promise<void> {
+  if (priorBytes !== null) {
+    try {
+      await workspace.write(path, priorBytes, contentType);
+    } catch (error) {
+      log.warn(
+        "Could not restore the previous file of an asset whose update was not saved",
+        {
+          path,
+          error: error instanceof Error ? error.message : String(error)
+        }
+      );
+    }
+  } else if (!priorExisted) {
+    await removeFile(
+      workspace,
+      path,
+      "Could not remove the file of an asset whose update was not saved"
+    );
+  }
 }
 
 /**
@@ -753,7 +826,9 @@ function relocateProjectAssetFile(
  * the file's, the file is overwritten in place. Otherwise the bytes go to a
  * new file with the right extension and the old file is removed on `commit`.
  * The asset's size, path and fingerprint are updated either way, and its
- * thumbnail is regenerated.
+ * thumbnail is regenerated unless `options.thumbnail` is false (so a caller
+ * holding the folder lock via `options.under` can generate it after releasing
+ * the lock).
  *
  * A row can name a file in the folder of another project inside this one.
  * That file is the other project's and stays as it is. The bytes then go to
@@ -762,17 +837,23 @@ function relocateProjectAssetFile(
  */
 export async function replaceProjectAssetBytes(
   asset: Asset,
-  bytes: Uint8Array
+  bytes: Uint8Array,
+  options: { under?: FolderLockHold; thumbnail?: boolean } = {}
 ): Promise<ProjectAssetFileChange | null> {
   const file = await locateProjectAssetFile(asset);
   if (!file) return null;
-  const change = await withProjectFolderLock(asset.user_id, asset.project_id, () =>
-    replaceFileBytes(asset, file.workspace, file.path, bytes)
+  const change = await withProjectFolderLock(
+    asset.user_id,
+    asset.project_id,
+    () => replaceFileBytes(asset, file.workspace, file.path, bytes),
+    options.under ? { under: options.under } : undefined
   );
   // Made after the lock, so a slow thumbnail holds up no other save.
-  await storeAssetThumbnail(asset.user_id, asset.id, asset.content_type, {
-    bytes
-  });
+  if (options.thumbnail !== false) {
+    await storeAssetThumbnail(asset.user_id, asset.id, asset.content_type, {
+      bytes
+    });
+  }
   return change;
 }
 
@@ -800,6 +881,8 @@ async function replaceFileBytes(
 
   const moves = from === null || extension.toLowerCase() !== wanted;
   let to = from ?? "";
+  let priorBytes: Uint8Array | null = null;
+  let priorExisted = false;
   if (moves) {
     to = await claimFile(
       workspace,
@@ -810,6 +893,14 @@ async function replaceFileBytes(
       bytes,
       asset.content_type
     );
+  } else {
+    const existing = await workspace.stat(to);
+    if (existing && !existing.isDirectory) {
+      priorExisted = true;
+      if (existing.size <= MAX_IN_PLACE_ROLLBACK_BYTES) {
+        priorBytes = await workspace.read(to);
+      }
+    }
   }
   const release = holdPaths(
     asset.user_id,
@@ -822,9 +913,13 @@ async function replaceFileBytes(
     size: asset.size,
     contentHash: asset.content_hash
   };
+  let wroteInPlace = false;
   try {
     // The asset's own file, replaced in place.
-    if (!moves) await workspace.write(to, bytes, asset.content_type);
+    if (!moves) {
+      await workspace.write(to, bytes, asset.content_type);
+      wroteInPlace = true;
+    }
     const fingerprint = await fingerprintOf(
       workspace,
       to,
@@ -835,6 +930,21 @@ async function replaceFileBytes(
     asset.metadata = withWorkspaceFingerprint(asset.metadata, fingerprint);
     asset.content_hash = null;
   } catch (error) {
+    if (moves) {
+      await removeFile(
+        workspace,
+        to,
+        "Could not remove the new file of an asset after a failed replacement"
+      );
+    } else if (wroteInPlace) {
+      await restoreInPlaceFile(
+        workspace,
+        to,
+        asset.content_type,
+        priorBytes,
+        priorExisted
+      );
+    }
     release();
     throw error;
   }
@@ -857,13 +967,20 @@ async function replaceFileBytes(
       asset.metadata = previous.metadata;
       asset.size = previous.size;
       asset.content_hash = previous.contentHash;
-      // Bytes written over the file in place cannot be taken back.
       try {
         if (moves) {
           await removeFile(
             workspace,
             to,
             "Could not remove the new file of an asset whose update was not saved"
+          );
+        } else {
+          await restoreInPlaceFile(
+            workspace,
+            to,
+            asset.content_type,
+            priorBytes,
+            priorExisted
           );
         }
       } finally {
@@ -966,28 +1083,28 @@ export async function storeLegacyAssetBytes(
  * under this lock: it names the file, records where the bytes go, and
  * deletes the legacy object. A row loaded before the lock can predate all of
  * that, and saving or deleting it would undo the move. Inside `task` the row
- * is current, and stays so until `task` returns. `task` must not take the
- * folder lock itself.
+ * is current, and stays so until `task` returns. Pass `hold` as `under` to
+ * folder-lock helpers called inside `task`.
  *
  * When the asset was moved to another project since `asset` was loaded,
  * `asset` takes the new project and the lock of that project is taken.
  */
 export async function withLockedAssetRow<T>(
   asset: Asset,
-  task: (current: Asset | null) => Promise<T>
+  task: (current: Asset | null, hold: FolderLockHold) => Promise<T>
 ): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     const projectId = asset.project_id;
     const outcome = await withProjectFolderLock(
       asset.user_id,
       projectId,
-      async (): Promise<{ value: T } | "project_changed"> => {
+      async (hold): Promise<{ value: T } | "project_changed"> => {
         const current = await Asset.find(asset.user_id, asset.id);
         if (current && current.project_id !== projectId) {
           asset.project_id = current.project_id;
           return "project_changed";
         }
-        return { value: await task(current) };
+        return { value: await task(current, hold) };
       }
     );
     if (outcome !== "project_changed") return outcome.value;
@@ -1200,6 +1317,11 @@ export async function moveProjectAssetFile(
   const source = await requireProjectAssetFile(asset);
   const destination = await requireProjectFolder(projectId, asset.user_id);
   if (!source) {
+    if (asset.workspace_path) {
+      throw new Error(
+        `The file ${asset.workspace_path} is in the folder of another project`
+      );
+    }
     asset.project_id = projectId;
     return { commit: async () => {}, undo: async () => restore() };
   }
@@ -1377,14 +1499,31 @@ async function pendingCollectPath(
   return rows.length === 0 ? path : null;
 }
 
-async function setCollectPath(asset: Asset, path: string | null): Promise<void> {
-  const current = asset.metadata?.[COLLECT_PATH_KEY];
-  if ((current ?? null) === path) return;
-  const metadata = { ...asset.metadata };
-  if (path === null) delete metadata[COLLECT_PATH_KEY];
-  else metadata[COLLECT_PATH_KEY] = path;
-  asset.metadata = metadata;
-  await asset.save();
+async function recordCollectPath(asset: Asset, path: string): Promise<void> {
+  const current = await Asset.find(asset.user_id, asset.id);
+  if (!current || current.external_path !== asset.external_path) {
+    throw new Error("The asset was relinked or deleted while it was copied");
+  }
+  if (current.metadata?.[COLLECT_PATH_KEY] === path) return;
+  const expectedMetadata = current.metadata;
+  current.metadata = { ...current.metadata, [COLLECT_PATH_KEY]: path };
+  if (!(await current.saveIfMetadataMatches(expectedMetadata))) {
+    throw new Error("The asset was relinked or deleted while it was copied");
+  }
+}
+
+async function clearCollectPath(
+  userId: string,
+  assetId: string,
+  expectedPath: string
+): Promise<void> {
+  const current = await Asset.find(userId, assetId);
+  if (!current || current.metadata?.[COLLECT_PATH_KEY] !== expectedPath) return;
+  const expectedMetadata = current.metadata;
+  const metadata = { ...current.metadata };
+  delete metadata[COLLECT_PATH_KEY];
+  current.metadata = metadata;
+  await current.saveIfMetadataMatches(expectedMetadata);
 }
 
 /** The partial content hash of a file in the project folder. */
@@ -1457,7 +1596,7 @@ async function collectOne(
         async (candidate) => hold(candidate)
       );
       path = published;
-      await setCollectPath(asset, published);
+      await recordCollectPath(asset, published);
     }
 
     const copyHash = await partialHashInFolder(workspace, path);
@@ -1475,6 +1614,7 @@ async function collectOne(
     if (!current || current.external_path !== asset.external_path) {
       throw new Error("The asset was relinked or deleted while it was copied");
     }
+    const expectedMetadata = current.metadata;
     current.workspace_path = path;
     current.external_path = null;
     current.project_id = projectId;
@@ -1483,7 +1623,9 @@ async function collectOne(
       withoutLinkKeys(current.metadata),
       fingerprint
     );
-    await current.save();
+    if (!(await current.saveIfMetadataMatches(expectedMetadata))) {
+      throw new Error("The asset was relinked or deleted while it was copied");
+    }
     return { kind: "copied", asset: { ...label, workspace_path: path } };
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
@@ -1492,7 +1634,7 @@ async function collectOne(
       // The file is the copy this collect published. No row names it.
       await removeFile(workspace, path, "Could not remove a failed collect copy");
       try {
-        await setCollectPath(asset, null);
+        await clearCollectPath(asset.user_id, asset.id, path);
       } catch (saveError) {
         log.warn("Could not clear a failed collect from its asset", {
           assetId: asset.id,

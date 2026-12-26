@@ -70,11 +70,15 @@ async function importHidden(specifier) {
 // desktop server. The server-side policy lives in @nodetool-ai/config.
 function registerUserCredentialKey() {}
 const mayUseServerCredential = () => true;
+// For the same reason the guest is never a server other people sign in to,
+// so features kept for one person's machine (browser control) stay on.
+const isSharedServer = () => false;
 
 module.exports = {
   importHidden,
   registerUserCredentialKey,
   mayUseServerCredential,
+  isSharedServer,
   importOptionalModule: importHidden,
   importNodeBuiltin: async (name) => getNodeBuiltinSync(name),
   getEnv: (key) => guestEnv()[key],

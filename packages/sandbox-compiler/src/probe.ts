@@ -50,6 +50,46 @@ import {
 const PROBE_MODULE_ID = "nodetool-probe-module";
 const DENIED_MODULE_ID = "nodetool-probe-denied";
 
+/**
+ * Globals the real guest deletes during init (mirrors `DELETED_GUEST_GLOBALS`
+ * in `@nodetool-ai/sandbox-runtime`): QuickJS's dynamic code-gen builtins and
+ * the Node/Fetch stubs `@sebastianwessel/quickjs` installs unconditionally.
+ */
+const DELETED_PROBE_GLOBALS = [
+  "eval",
+  "Function",
+  "Buffer",
+  "process",
+  "env",
+  "Headers",
+  "Request",
+  "Response",
+  "performance"
+] as const;
+
+/**
+ * Timer globals `@sebastianwessel/quickjs` re-installs on every `evalCode`
+ * call (mirrors `BLOCKED_TIMER_GLOBALS` in `@nodetool-ai/sandbox-runtime`).
+ * Stripped on line 1 of the probed module so initialization sees the same
+ * surface the guest provides.
+ */
+const BLOCKED_TIMER_GLOBALS = [
+  "setTimeout",
+  "clearTimeout",
+  "setInterval",
+  "clearInterval",
+  "setImmediate",
+  "clearImmediate"
+] as const;
+
+const DELETE_INIT_GLOBALS_STATEMENT = DELETED_PROBE_GLOBALS.map(
+  (name) => `delete globalThis.${name};`
+).join(" ");
+
+const DROP_TIMERS_STATEMENT = BLOCKED_TIMER_GLOBALS.map(
+  (name) => `delete globalThis.${name};`
+).join(" ");
+
 export interface ProbeVerdict {
   readonly ok: boolean;
   /** Export names the module produced, sorted. Empty when the probe failed. */
@@ -91,6 +131,16 @@ export async function probeBundle(source: string): Promise<ProbeVerdict> {
         phase = "guest";
         const deadline = Date.now() + NPM_PROBE_TIMEOUT_MS;
         ctx.runtime.setInterruptHandler(() => Date.now() > deadline);
+        const init = await evalCode(`${DELETE_INIT_GLOBALS_STATEMENT}\nexport default true;\n`);
+        if (!init.ok) {
+          const failure = init.error;
+          return {
+            ok: false,
+            exports: [],
+            error: `${failure.name}: ${failure.message}`,
+            logs
+          };
+        }
         const result = await evalCode(
           `import * as probed from ${JSON.stringify(PROBE_MODULE_ID)};\n` +
             "export default Object.keys(probed).sort();\n"
@@ -135,7 +185,9 @@ export async function probeBundle(source: string): Promise<ProbeVerdict> {
           const fallback = createDefaultModuleLoader(fs, runtimeOptions);
           return (moduleName, context) => {
             if (moduleName === DENIED_MODULE_ID) return { error: new Error(denial) };
-            if (moduleName === PROBE_MODULE_ID) return { value: source };
+            if (moduleName === PROBE_MODULE_ID) {
+              return { value: `${DROP_TIMERS_STATEMENT}${source}` };
+            }
             if (phase === "bootstrap") return fallback(moduleName, context);
             return { error: new Error(`Module "${moduleName}" is not available`) };
           };

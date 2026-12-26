@@ -23,6 +23,7 @@ import { safeRelativeKeyPath } from "./script-file.js";
 import {
   codeOf,
   detailsOf,
+  nextIsoAfter,
   orNull,
   payloadRow,
   removed,
@@ -187,6 +188,7 @@ export const DEFAULT_SECRET_SETTING_KEYS: ReadonlySet<string> = new Set([
   "KLING_API_KEY",
   "BFL_API_KEY",
   "GIKY_API_KEY",
+  "PIXELDOJO_API_KEY",
   "TOAPIS_API_KEY",
   "MESHY_API_KEY",
   "RODIN_API_KEY",
@@ -283,18 +285,6 @@ function projectFolderPathOf(proj: Row): string {
 function answeredProject(ownerId: string, projectId: string): string {
   if (!projectId || projectId === "default") return `personal:${ownerId}`;
   return projectId;
-}
-
-function nextIsoAfter(previous: string, now: () => Date): string {
-  const nowMs = now().getTime();
-  const prevMs = Date.parse(previous);
-  let nextMs = Number.isFinite(prevMs) && prevMs >= nowMs ? prevMs + 1 : nowMs;
-  let iso = new Date(nextMs).toISOString();
-  if (previous && iso <= previous) {
-    nextMs = Math.floor(prevMs / 1000) * 1000 + 1000;
-    iso = new Date(nextMs).toISOString();
-  }
-  return iso;
 }
 
 function validationError(message: string): Error {

@@ -194,7 +194,6 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
     itemHeight: 0
   });
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
-  const containerRef = useRef<HTMLDivElement>(null);
   const listScrollRef = useRef<HTMLDivElement>(null);
 
   const updateGridDimensions = useCallback(
@@ -305,23 +304,25 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
     [stableItemData, selectionData]
   );
 
-  useEffect(() => {
-    if (containerRef.current) {
-      const resizeObserver = new ResizeObserver((entries) => {
-        for (const entry of entries) {
-          setContainerSize({
-            width: entry.contentRect.width,
-            height: entry.contentRect.height
-          });
-        }
-      });
-
-      resizeObserver.observe(containerRef.current);
-
-      return () => {
-        resizeObserver.disconnect();
-      };
+  // A callback ref, not a mount effect: the loading and empty states render a
+  // different root element than the grid. An observer set up once kept watching
+  // the removed element, and the grid stayed at one column of zero-height tiles.
+  const containerRef = useCallback((container: HTMLDivElement | null) => {
+    if (!container) {
+      return;
     }
+    const resizeObserver = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        setContainerSize({
+          width: entry.contentRect.width,
+          height: entry.contentRect.height
+        });
+      }
+    });
+    resizeObserver.observe(container);
+    return () => {
+      resizeObserver.disconnect();
+    };
   }, []);
 
   useEffect(() => {

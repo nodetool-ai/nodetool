@@ -32,31 +32,25 @@ export interface AlternativeEntry {
 }
 
 export interface AlternativesColumnProps {
-  /** Accessible name for the column, e.g. "Other ways to start". */
-  label: string;
   /**
-   * Shows {@link AlternativesColumnProps.label} above the cards. A column that
-   * mixes kinds — two ways to bring your own file, then an escape hatch and a
-   * help link — needs to say which cards belong together; one that holds a
-   * single kind does not.
+   * The column's heading and accessible name, e.g. "Other ways to start". It
+   * is shown so the cards read as a set of other routes, not as part of the
+   * brief beside them.
    */
-  showLabel?: boolean;
+  label: string;
   alternatives: readonly AlternativeEntry[];
 }
 
 const AlternativesColumnInternal: React.FC<AlternativesColumnProps> = ({
   label,
-  showLabel = false,
   alternatives
 }) => {
   const { t } = useTranslation();
   return (
     <FlexColumn gap={GAP.comfortable}>
-      {showLabel ? (
-        <Caption component="p" color="muted">
-          {label}
-        </Caption>
-      ) : null}
+      <Caption component="p" color="secondary">
+        {label}
+      </Caption>
       <FlexColumn
         component="ul"
         aria-label={label}

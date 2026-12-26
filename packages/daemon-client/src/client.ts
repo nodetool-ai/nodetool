@@ -1276,26 +1276,30 @@ export class DaemonClient {
     const entry = this.pending.get(opened.localId);
     this.pending.delete(opened.localId);
     this.pump();
-    this.syncSocketRef();
     if (entry === undefined || entry.finished) {
+      this.syncSocketRef();
       return;
     }
-    if (response.ok) {
-      this.settle(entry, frame.payload.length > 0 ? { result: response.result, payload: frame.payload } : { result: response.result });
-      return;
+    try {
+      if (response.ok) {
+        this.settle(entry, frame.payload.length > 0 ? { result: response.result, payload: frame.payload } : { result: response.result });
+        return;
+      }
+      const error = response.error;
+      // `not_found` for the handle of a repeated import: the first delivery did not publish (4.8, 4.10).
+      if (entry.resent && error.code === "not_found") {
+        this.settle(
+          entry,
+          new DaemonError(ClientErrorCode.offline, "the connection to the NodeTool daemon was lost before the import was applied", {
+            subject: "not_applied"
+          })
+        );
+        return;
+      }
+      this.settle(entry, new DaemonError(error.code, error.message, error.data, error.retryable));
+    } finally {
+      this.syncSocketRef();
     }
-    const error = response.error;
-    // `not_found` for the handle of a repeated import: the first delivery did not publish (4.8, 4.10).
-    if (entry.resent && error.code === "not_found") {
-      this.settle(
-        entry,
-        new DaemonError(ClientErrorCode.offline, "the connection to the NodeTool daemon was lost before the import was applied", {
-          subject: "not_applied"
-        })
-      );
-      return;
-    }
-    this.settle(entry, new DaemonError(error.code, error.message, error.data, error.retryable));
   }
 
   // The connection is gone: sort the in-flight requests by the classes of 4.10.
@@ -1472,92 +1476,103 @@ export class DaemonClient {
     }
     const limits = this.welcomeValue.limits;
     const bounds = boundsAfterWelcome(limits.maxPayloadBytes);
-    for (;;) {
-      let best: Pending | undefined;
-      for (const entry of this.pending.values()) {
-        if (entry.wireId === 0 && !entry.finished && (best === undefined || entry.priority < best.priority)) {
-          best = entry;
+    let rejectedLocally = false;
+    try {
+      for (;;) {
+        let best: Pending | undefined;
+        for (const entry of this.pending.values()) {
+          if (entry.wireId === 0 && !entry.finished && (best === undefined || entry.priority < best.priority)) {
+            best = entry;
+          }
         }
-      }
-      if (best === undefined || this.open.size >= limits.maxRequests) {
-        return;
-      }
-      // The last credit is kept for a priority 0 request. A request can wait
-      // in the daemon without limit, such as a secrets.get while the master
-      // key waits for a keychain prompt, and the sidecar's liveness probe
-      // must still be sent. `best` has the lowest priority that waits.
-      if (best.priority > 0 && limits.maxRequests > 1 && this.open.size === limits.maxRequests - 1) {
-        return;
-      }
-      // A call with required capabilities must never be written to a daemon that lacks them (including after reconnect).
-      // W2-1: If the request was already transmitted on a previous connection, downgrade must report `offline`
-      // (`subject: "outcome_unknown"`) instead of `missing_capability`, so callers never fall back to a second write.
-      const missing = best.requireCapabilities.find((capability) => !this.capabilitySet.has(capability));
-      if (missing !== undefined) {
-        this.pending.delete(best.localId);
-        this.settle(
-          best,
-          best.everSent && best.repeat !== "read"
-            ? new DaemonError(
-                ClientErrorCode.offline,
-                `the reconnected daemon lacks ${missing} after the request was already sent`,
-                { subject: "outcome_unknown", capability: missing }
-              )
-            : lacks(missing)
-        );
-        continue;
-      }
-      if (best.assertWelcome !== undefined) {
-        try {
-          best.assertWelcome(this.welcomeValue);
-        } catch (error) {
+        if (best === undefined || this.open.size >= limits.maxRequests) {
+          return;
+        }
+        // The last credit is kept for a priority 0 request. A request can wait
+        // in the daemon without limit, such as a secrets.get while the master
+        // key waits for a keychain prompt, and the sidecar's liveness probe
+        // must still be sent. `best` has the lowest priority that waits.
+        if (best.priority > 0 && limits.maxRequests > 1 && this.open.size === limits.maxRequests - 1) {
+          return;
+        }
+        // A call with required capabilities must never be written to a daemon that lacks them (including after reconnect).
+        // W2-1: If the request was already transmitted on a previous connection, downgrade must report `offline`
+        // (`subject: "outcome_unknown"`) instead of `missing_capability`, so callers never fall back to a second write.
+        const missing = best.requireCapabilities.find((capability) => !this.capabilitySet.has(capability));
+        if (missing !== undefined) {
           this.pending.delete(best.localId);
-          const daemonError =
-            error instanceof DaemonError
-              ? error
-              : new DaemonError(
+          rejectedLocally = true;
+          this.settle(
+            best,
+            best.everSent && best.repeat !== "read"
+              ? new DaemonError(
                   ClientErrorCode.offline,
-                  error instanceof Error ? error.message : String(error),
-                  best.everSent && best.repeat !== "read" ? { subject: "outcome_unknown" } : undefined
-                );
-          this.settle(best, daemonError);
+                  `the reconnected daemon lacks ${missing} after the request was already sent`,
+                  { subject: "outcome_unknown", capability: missing }
+                )
+              : lacks(missing)
+          );
           continue;
         }
+        if (best.assertWelcome !== undefined) {
+          try {
+            best.assertWelcome(this.welcomeValue);
+          } catch (error) {
+            this.pending.delete(best.localId);
+            rejectedLocally = true;
+            const daemonError =
+              error instanceof DaemonError
+                ? error
+                : new DaemonError(
+                    ClientErrorCode.offline,
+                    error instanceof Error ? error.message : String(error),
+                    best.everSent && best.repeat !== "read" ? { subject: "outcome_unknown" } : undefined
+                  );
+            this.settle(best, daemonError);
+            continue;
+          }
+        }
+        // A request can wait through a reconnect to a daemon with a smaller limit.
+        if (best.payload.length > limits.maxPayloadBytes) {
+          this.pending.delete(best.localId);
+          rejectedLocally = true;
+          this.settle(
+            best,
+            new DaemonError(ClientErrorCode.tooLarge, `the payload is above the daemon's limit of ${limits.maxPayloadBytes} bytes`, {
+              limit: limits.maxPayloadBytes
+            })
+          );
+          continue;
+        }
+        if (this.open.size > 0 && this.openBytes + best.payload.length > limits.maxInboundBytes) {
+          return;
+        }
+        const wireId = this.nextWireId;
+        let parts: [Buffer, Uint8Array];
+        try {
+          parts = encodeFrameParts(FrameType.request, requestText(wireId, best.method, best.priority, best.paramsText), best.payload, bounds);
+        } catch (error) {
+          this.pending.delete(best.localId);
+          rejectedLocally = true;
+          this.settle(best, new DaemonError(ClientErrorCode.validation, `the request does not fit a frame: ${(error as Error).message}`));
+          continue;
+        }
+        this.nextWireId += 1;
+        best.wireId = wireId;
+        best.everSent = true;
+        this.open.set(wireId, { localId: best.localId, bytes: best.payload.length });
+        this.openBytes += best.payload.length;
+        socket.cork();
+        socket.write(parts[0]);
+        if (parts[1].length > 0) {
+          socket.write(parts[1]);
+        }
+        socket.uncork();
       }
-      // A request can wait through a reconnect to a daemon with a smaller limit.
-      if (best.payload.length > limits.maxPayloadBytes) {
-        this.pending.delete(best.localId);
-        this.settle(
-          best,
-          new DaemonError(ClientErrorCode.tooLarge, `the payload is above the daemon's limit of ${limits.maxPayloadBytes} bytes`, {
-            limit: limits.maxPayloadBytes
-          })
-        );
-        continue;
+    } finally {
+      if (rejectedLocally) {
+        this.syncSocketRef();
       }
-      if (this.open.size > 0 && this.openBytes + best.payload.length > limits.maxInboundBytes) {
-        return;
-      }
-      const wireId = this.nextWireId;
-      let parts: [Buffer, Uint8Array];
-      try {
-        parts = encodeFrameParts(FrameType.request, requestText(wireId, best.method, best.priority, best.paramsText), best.payload, bounds);
-      } catch (error) {
-        this.pending.delete(best.localId);
-        this.settle(best, new DaemonError(ClientErrorCode.validation, `the request does not fit a frame: ${(error as Error).message}`));
-        continue;
-      }
-      this.nextWireId += 1;
-      best.wireId = wireId;
-      best.everSent = true;
-      this.open.set(wireId, { localId: best.localId, bytes: best.payload.length });
-      this.openBytes += best.payload.length;
-      socket.cork();
-      socket.write(parts[0]);
-      if (parts[1].length > 0) {
-        socket.write(parts[1]);
-      }
-      socket.uncork();
     }
   }
 

@@ -11,6 +11,7 @@ interface Entry {
   tail: Promise<void>;
   pending: number;
   lastUsed: number;
+  releasePromise?: Promise<void>;
 }
 export class ContextCache {
   private readonly entries = new Map<string, Entry>();
@@ -36,12 +37,24 @@ export class ContextCache {
     this.timer?.unref?.();
   }
   private async release(key: string, entry: Entry): Promise<void> {
-    this.entries.delete(key);
-    await (await entry.context).release();
+    if (this.entries.get(key) === entry) {
+      this.entries.delete(key);
+    }
+    entry.releasePromise ??= (async (): Promise<void> => {
+      let context: WhisperContext;
+      try {
+        context = await entry.context;
+      } catch {
+        // Model failed to load; there is no native context to release.
+        return;
+      }
+      await context.release();
+    })();
+    await entry.releasePromise;
   }
   private async evictIdle(): Promise<void> {
     const eviction = this.admission.then(async () => {
-      for (const [key, entry] of this.entries) {
+      for (const [key, entry] of [...this.entries]) {
         if (entry.pending === 0 && Date.now() - entry.lastUsed >= this.idleMs) {
           await this.release(key, entry);
         }
@@ -54,13 +67,17 @@ export class ContextCache {
     modelPath: string,
     variant: LibVariant,
     useGpu: boolean,
-    run: (context: WhisperContext) => Promise<T>
+    run: (context: WhisperContext) => Promise<T>,
+    signal?: AbortSignal
   ): Promise<T> {
+    signal?.throwIfAborted();
     const key = JSON.stringify([modelPath, variant, useGpu]);
     const admitted = this.admission.then(async () => {
+      signal?.throwIfAborted();
       let entry = this.entries.get(key);
       if (!entry) {
         while (this.entries.size >= this.maxModels) {
+          signal?.throwIfAborted();
           // Evict the least recently used idle context. A busy context's
           // lastUsed is from before its job started, so it would otherwise
           // look oldest and make this admission wait for its whole job.
@@ -73,10 +90,12 @@ export class ContextCache {
             break;
           }
           await oldest[1].tail;
+          signal?.throwIfAborted();
           if (this.entries.get(oldest[0]) === oldest[1]) {
             await this.release(oldest[0], oldest[1]);
           }
         }
+        signal?.throwIfAborted();
         const context = loadWhisperNode().then((binding) =>
           binding.initWhisper({ filePath: modelPath, useGpu }, variant)
         );
@@ -119,10 +138,24 @@ export class ContextCache {
   }
   async dispose(): Promise<void> {
     clearInterval(this.timer);
-    for (const [key, entry] of this.entries) {
-      await entry.tail;
-      await this.release(key, entry);
-    }
+    const disposal = this.admission.then(async () => {
+      const snapshot = [...this.entries];
+      this.entries.clear();
+      let firstError: unknown;
+      for (const [key, entry] of snapshot) {
+        await entry.tail;
+        try {
+          await this.release(key, entry);
+        } catch (error) {
+          firstError ??= error;
+        }
+      }
+      if (firstError !== undefined) {
+        throw firstError;
+      }
+    });
+    this.admission = disposal.catch(() => {});
+    await disposal;
   }
 }
 export const contextCache = new ContextCache();

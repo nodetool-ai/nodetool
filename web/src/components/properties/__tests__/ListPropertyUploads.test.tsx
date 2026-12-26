@@ -39,10 +39,9 @@ jest.mock("../../../hooks/nodes/useNodeIO", () => ({
   __esModule: true,
   useUpstreamValue: () => undefined
 }));
-jest.mock("../../node/ImageDimensions", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../node/ImageDimensions", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 const { render } = nodeStoreRenderers(
   makeNodeStore({ nodes: [], edges: [], findNode: () => undefined })

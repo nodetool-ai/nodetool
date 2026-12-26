@@ -4,7 +4,13 @@
  */
 
 import { and, eq, isNotNull, like, or } from "drizzle-orm";
-import { getPortableDb, projects, searchChunks, searchItems } from "@nodetool-ai/models";
+import {
+  answeredProjectId,
+  getPortableDb,
+  projects,
+  searchChunks,
+  searchItems
+} from "@nodetool-ai/models";
 import {
   isShortResourceId,
   type SearchField,
@@ -130,7 +136,9 @@ export async function readLibraryPassage(request: LibraryReadRequest): Promise<L
   if (
     !item ||
     item.state === "excluded" ||
-    (request.projectId !== undefined && item.project_id !== request.projectId) ||
+    (request.projectId !== undefined &&
+      answeredProjectId(request.userId, item.project_id) !==
+        answeredProjectId(request.userId, request.projectId)) ||
     !(await sourceIsReadable(item))
   ) {
     return { ok: false, error: `No library item ${request.id}.` };

@@ -316,7 +316,7 @@ const WEB_LIBRARY_SUITES =
   "npm run test --workspace=web -- src/components/assets/ src/components/asset_viewer/ " +
   "src/components/collections/ src/components/workflows/ stores/__tests__/AssetStore " +
   "stores/__tests__/AssetGridStore stores/__tests__/CollectionStore.test stores/__tests__/RecentAssetsStore " +
-  "stores/__tests__/WorkflowAssetStore stores/__tests__/WorkflowListViewStore " +
+  "stores/__tests__/WorkflowAssetStore " +
   "stores/__tests__/FavoriteWorkflowsStore serverState/__tests__/useAsset";
 const WEB_MODELS_SUITES =
   "npm run test --workspace=web -- src/components/hugging_face/ src/components/model_menu/ " +
@@ -2958,7 +2958,6 @@ export const SURFACES: SurfaceEntry[] = [
       "web/src/stores/CollectionStore.ts",
       "web/src/stores/RecentAssetsStore.ts",
       "web/src/stores/WorkflowAssetStore.ts",
-      "web/src/stores/WorkflowListViewStore.ts",
       "web/src/stores/FavoriteWorkflowsStore.ts",
       "web/src/serverState/useAsset.ts",
       "web/src/serverState/useAssetById.ts",

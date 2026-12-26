@@ -15,6 +15,9 @@
  * web, agents, and nodes one contract to share.
  */
 
+import type { ClipComposition, ClipEdit } from "./clip-edits.js";
+import type { ClipTakeOrigin, TakeNote } from "./clip-takes.js";
+import type { OneTakeStep } from "./one-take.js";
 import { z } from "zod";
 
 import type { ImageRef, Provider, VideoRef } from "./api-types.js";
@@ -462,6 +465,20 @@ export interface MediaEditTakeMetadata {
 
 export type ClipVersion = VersionRef<VideoRef> & {
   mediaEdit?: MediaEditTakeMetadata;
+  /** Set when this version was composed from a base clip and its kept edits. */
+  composed_from?: ClipComposition;
+  /** Set when this version is a new take of an earlier one. */
+  take?: ClipTakeOrigin;
+  /**
+   * The shots this version holds, when it was rendered for several. Picking it
+   * again puts these windows back on the shots.
+   */
+  covers?: OneTakeStep[];
+  /**
+   * Set when this version was stored as an inactive candidate (such as a new
+   * take or stale render) that must not be auto-selected on reload.
+   */
+  waits_for_pick?: boolean;
 };
 
 /** A render model remembered on one shot for fast re-renders. */
@@ -718,6 +735,13 @@ export interface Shot {
    * several shots. Null or absent means the shot renders its own.
    */
   covered_by?: ShotCoverage | null;
+  /**
+   * Repairs of time ranges in this shot's rendered clips, in layer order. Each
+   * names the base clip it belongs to. See `clip-edits.ts`.
+   */
+  clip_edits?: ClipEdit[];
+  /** What to change in a next take, written on moments of this shot's takes. */
+  take_notes?: TakeNote[];
 }
 
 /**
@@ -753,6 +777,19 @@ export interface ShotCoverage {
 export const shotCoverage = (
   shot: Pick<Shot, "covered_by">
 ): ShotCoverage | null => shot.covered_by ?? null;
+
+/**
+ * Durable per-group lease held while a worker renders a scene clip.
+ * Stored on the storyboard document so concurrent workers coordinate ownership
+ * across processes and expire dead leases independently per group.
+ */
+export interface SceneClipClaim {
+  claim_id: string;
+  owner_shot_id: string;
+  shot_ids: string[];
+  claimed_at: number;
+  lease_until: number;
+}
 
 /** Whether a shot's length follows its linked audio or a pinned user value. */
 export type ShotDurationSource = "audio" | "manual";

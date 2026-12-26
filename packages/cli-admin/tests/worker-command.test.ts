@@ -100,12 +100,19 @@ vi.mock("@nodetool-ai/compute", () => ({
   WorkerManager: FakeWorkerManager
 }));
 
+const setupLocalDb = vi.fn(async () => {});
+const initMasterKey = vi.fn(async () => {});
+
+vi.mock("@nodetool-ai/cli-local/local-db", () => ({
+  setupLocalDb
+}));
+
 vi.mock("@nodetool-ai/models", () => ({
   initDb: vi.fn(() => {})
 }));
 
 vi.mock("@nodetool-ai/security", () => ({
-  initMasterKey: vi.fn(async () => {})
+  initMasterKey
 }));
 
 vi.mock("@nodetool-ai/runtime", () => ({ WebsocketPythonBridge: vi.fn() }));
@@ -157,7 +164,9 @@ beforeEach(() => {
     getInstance,
     status,
     stop,
-    stopAll
+    stopAll,
+    setupLocalDb,
+    initMasterKey
   ]) {
     fn.mockClear();
   }
@@ -368,6 +377,24 @@ describe("worker list", () => {
     const { out } = captured();
     const parsed = JSON.parse(out);
     expect(parsed[0].id).toBe("i1");
+  });
+
+  it("propagates local DB setup errors instead of printing a secret-store warning", async () => {
+    setupLocalDb.mockRejectedValueOnce(new Error("writer.lock is held by pid 999"));
+    await expect(run(["worker", "list"])).rejects.toThrow("__exit_1");
+    const { err } = captured();
+    expect(err).toContain("writer.lock is held by pid 999");
+    expect(err).not.toContain("Could not unlock the secret store");
+    expect(initMasterKey).not.toHaveBeenCalled();
+    expect(listInstances).not.toHaveBeenCalled();
+  });
+
+  it("warns and falls back to env vars when only initMasterKey fails", async () => {
+    initMasterKey.mockRejectedValueOnce(new Error("keychain locked"));
+    await run(["worker", "list"]);
+    const { err } = captured();
+    expect(err).toContain("Could not unlock the secret store: keychain locked");
+    expect(listInstances).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -311,7 +311,7 @@ export function readWavHeader(bytes: Uint8Array): WavHeader | null {
     const chunkId = asciiAt(bytes, offset, offset + 4);
     const chunkSize = view.getUint32(offset + 4, true);
     const body = offset + 8;
-    if (chunkId === "fmt " && body + 16 <= bytes.length) {
+    if (chunkId === "fmt " && chunkSize >= 16 && body + 16 <= bytes.length) {
       audioFormat = view.getUint16(body, true);
       numChannels = view.getUint16(body + 2, true);
       sampleRate = view.getUint32(body + 4, true);
@@ -319,7 +319,11 @@ export function readWavHeader(bytes: Uint8Array): WavHeader | null {
       // WAVE_FORMAT_EXTENSIBLE carries the real PCM/float tag in the first
       // two bytes of its SubFormat GUID (at fmt body + 24); unwrap it so
       // downstream sees a plain 1 (int) or 3 (float).
-      if (audioFormat === 0xfffe && body + 26 <= bytes.length) {
+      if (
+        audioFormat === 0xfffe &&
+        chunkSize >= 26 &&
+        body + 26 <= bytes.length
+      ) {
         audioFormat = view.getUint16(body + 24, true);
       }
     } else if (chunkId === "data") {
@@ -332,7 +336,7 @@ export function readWavHeader(bytes: Uint8Array): WavHeader | null {
     offset = body + chunkSize + (chunkSize & 1);
   }
 
-  if (dataOffset < 0) return null;
+  if (dataOffset < 0 || sampleRate <= 0 || numChannels <= 0) return null;
   const available = bytes.length - dataOffset;
   if (dataSize <= 0 || dataSize > available) dataSize = available;
   return {
@@ -362,6 +366,7 @@ export function parseWavBytes(bytes: Uint8Array): WavData | null {
   if (!header) return null;
   const { sampleRate, numChannels, bitsPerSample, audioFormat, dataOffset, dataSize } =
     header;
+  if (sampleRate <= 0 || numChannels <= 0) return null;
   const bytesPerSample = bitsPerSample / 8;
 
   // format 3 = IEEE float (32-bit only); format 1 (or a 0 tag from minimal

@@ -7,10 +7,9 @@ import { useScriptStore } from "../../../../stores/script/ScriptStore";
 // The format cards carry stills, and the real resolver needs a QueryClient.
 jest.mock("../../../../hooks/useResolvedMediaUri");
 
-jest.mock("../../../properties/LanguageModelSelect", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../../properties/LanguageModelSelect", () =>
+  jest.requireActual("../../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 it("offers the lengths as one choice, with the current one checked", () => {
   useScriptStore.getState().ensureScript("duration-radio");

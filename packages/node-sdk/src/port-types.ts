@@ -76,12 +76,41 @@ export interface PortTypeAlias {
  */
 export function portTypeAliases(type: unknown): PortTypeAlias[] {
   const found: PortTypeAlias[] = [];
+  const visitString = (raw: string): void => {
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    const open = trimmed.indexOf("[");
+    if (open > 0 && trimmed.endsWith("]")) {
+      const outer = trimmed.slice(0, open).trim();
+      const canonical = canonicalPortType(outer);
+      if (canonical) found.push({ used: outer, canonical });
+      const inner = trimmed.slice(open + 1, -1);
+      let depth = 0;
+      let start = 0;
+      for (let i = 0; i < inner.length; i++) {
+        const ch = inner[i];
+        if (ch === "[") depth++;
+        else if (ch === "]") depth--;
+        else if (ch === "," && depth === 0) {
+          visitString(inner.slice(start, i));
+          start = i + 1;
+        }
+      }
+      visitString(inner.slice(start));
+      return;
+    }
+    const canonical = canonicalPortType(trimmed);
+    if (canonical) found.push({ used: trimmed, canonical });
+  };
   const visit = (candidate: unknown): void => {
+    if (isString(candidate)) {
+      visitString(candidate);
+      return;
+    }
     if (!isObjectLike(candidate)) return;
     const meta = candidate as TypeMetaLike;
     if (isString(meta.type)) {
-      const canonical = canonicalPortType(meta.type);
-      if (canonical) found.push({ used: meta.type, canonical });
+      visitString(meta.type);
     }
     const args = Array.isArray(meta.type_args)
       ? meta.type_args

@@ -201,8 +201,12 @@ let _mockChatSpy = vi.fn();
 let _mockCancelJobSpy = vi.fn();
 let _mockGetStatusSpy = vi.fn();
 let _mockStopSpy = vi.fn();
+let _mockRespondToolApprovalSpy = vi.fn();
+let _mockRespondPlanApprovalSpy = vi.fn();
+let _mockRespondSecretRequestSpy = vi.fn();
+let _mockRespondToolResultSpy = vi.fn();
 /** What the next WebSocket chat turn streams; null keeps the default reply. */
-let _nextChatEvents: Array<{ type: string; content?: string; message?: string }> | null = null;
+let _nextChatEvents: Array<Record<string, unknown>> | null = null;
 
 vi.mock("../src/websocket-client.js", () => ({
   WebSocketChatClient: class {
@@ -211,7 +215,7 @@ vi.mock("../src/websocket-client.js", () => ({
     disconnect() {}
     async *chat(
       ...args: unknown[]
-    ): AsyncGenerator<{ type: string; content?: string }> {
+    ): AsyncGenerator<Record<string, unknown>> {
       _mockChatSpy(...args);
       if (_nextChatEvents) {
         yield* _nextChatEvents;
@@ -236,6 +240,27 @@ vi.mock("../src/websocket-client.js", () => ({
     }
     stop(threadId?: string) {
       _mockStopSpy(threadId);
+    }
+    respondToolApproval(approvalId: string, decision: string) {
+      _mockRespondToolApprovalSpy(approvalId, decision);
+    }
+    respondPlanApproval(
+      approvalId: string,
+      decision: string,
+      feedback?: string
+    ) {
+      _mockRespondPlanApprovalSpy(approvalId, decision, feedback);
+    }
+    respondSecretRequest(approvalId: string, status: string) {
+      _mockRespondSecretRequestSpy(approvalId, status);
+    }
+    respondToolResult(
+      id: string,
+      threadId: string,
+      result: unknown,
+      ok?: boolean
+    ) {
+      _mockRespondToolResultSpy(id, threadId, result, ok);
     }
   }
 }));
@@ -644,6 +669,116 @@ describe("runStdinMode — WebSocket chat", () => {
       undefined,
       { permissionMode: "auto" }
     );
+  });
+
+  it("answers approval, secret, and client-tool requests in piped mode instead of deadlocking", async () => {
+    _mockRespondToolApprovalSpy = vi.fn();
+    _mockRespondPlanApprovalSpy = vi.fn();
+    _mockRespondSecretRequestSpy = vi.fn();
+    _mockRespondToolResultSpy = vi.fn();
+    _nextLines = ["Do work"];
+    _nextChatEvents = [
+      {
+        type: "tool_approval_request",
+        approvalId: "a1",
+        threadId: "t1",
+        toolName: "delete_file",
+        category: "write",
+        message: "Delete file",
+        description: "",
+        args: { path: "x" }
+      },
+      {
+        type: "plan_approval_request",
+        approvalId: "p1",
+        threadId: "t1",
+        plan: { title: "Ship release", tasks: [] }
+      },
+      {
+        type: "secret_request",
+        approvalId: "s1",
+        threadId: "t1",
+        key: "OPENAI_API_KEY",
+        description: null,
+        reason: null,
+        helpUrl: null
+      },
+      {
+        type: "client_tool_call",
+        id: "ui1",
+        name: "ui_open",
+        args: {},
+        threadId: "t1"
+      },
+      { type: "done" }
+    ];
+    try {
+      const code = await runStdinMode({
+        provider: "openai",
+        model: "gpt-4o",
+        workspaceDir: "/tmp",
+        wsUrl: "ws://test"
+      });
+      expect(code).toBe(0);
+      expect(_mockRespondToolApprovalSpy).toHaveBeenCalledWith("a1", "deny");
+      expect(_mockRespondPlanApprovalSpy).toHaveBeenCalledWith(
+        "p1",
+        "reject",
+        expect.stringContaining("Non-interactive")
+      );
+      expect(_mockRespondSecretRequestSpy).toHaveBeenCalledWith(
+        "s1",
+        "declined"
+      );
+      expect(_mockRespondToolResultSpy).toHaveBeenCalledWith(
+        "ui1",
+        "t1",
+        expect.objectContaining({
+          error: expect.stringContaining("ui_open")
+        }),
+        false
+      );
+      const errOut = stderrLines.join("");
+      expect(errOut).toContain("delete_file");
+      expect(errOut).toContain("Ship release");
+      expect(errOut).toContain("OPENAI_API_KEY");
+      expect(errOut).toContain("ui_open");
+    } finally {
+      _nextChatEvents = null;
+    }
+  });
+
+  it("writes unstreamed assistant_message text to stdout and attachments to stderr", async () => {
+    _nextLines = ["Draw a cat"];
+    _nextChatEvents = [
+      {
+        type: "assistant_message",
+        text: "Stopped: budget reached",
+        content: [
+          { type: "text", text: "Stopped: budget reached" },
+          {
+            type: "image_url",
+            image: { asset_id: "1234567890abcdef1234567890abcdef" }
+          }
+        ]
+      },
+      { type: "done" }
+    ];
+    try {
+      const code = await runStdinMode({
+        provider: "openai",
+        model: "gpt-4o",
+        workspaceDir: "/tmp",
+        wsUrl: "ws://test"
+      });
+      expect(code).toBe(0);
+      expect(stdoutLines.join("")).toContain("Stopped: budget reached");
+      expect(stderrLines.join("")).toContain(
+        "asset://1234567890abcdef1234567890abcdef"
+      );
+    } finally {
+      _nextChatEvents = null;
+    }
   });
 });
 

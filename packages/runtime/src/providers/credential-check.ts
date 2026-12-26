@@ -154,10 +154,10 @@ const PROBES: Record<string, CredentialProbe> = {
     url: () => "https://api.stdcmpt.com/v1/models",
     headers: (v) => ({ Authorization: `Bearer ${v}` })
   },
-  // /v1/models is public on UberLLM; /v1/balance answers 401 without a valid key.
+  // /v1/models is public on MartLLM (formerly UberLLM); /v1/balance answers 401 without a valid key.
   UBERLLM_API_KEY: {
-    label: "UberLLM",
-    url: () => "https://api.uberllm.dev/v1/balance",
+    label: "MartLLM",
+    url: () => "https://api.martllm.com/v1/balance",
     headers: (v) => ({ Authorization: `Bearer ${v}` })
   },
   // /v1/models is public on Morse; /v1/key answers 401 without a valid key.
@@ -239,6 +239,13 @@ const PROBES: Record<string, CredentialProbe> = {
   GIKY_API_KEY: {
     label: "Giky",
     url: () => "https://gikyapi.com/v1/balance",
+    headers: (v) => ({ Authorization: `Bearer ${v}` })
+  },
+  // GET /api/v1/credits reads the balance and needs a valid key
+  // (https://pixeldojo.ai/llm.txt).
+  PIXELDOJO_API_KEY: {
+    label: "PixelDojo",
+    url: () => "https://pixeldojo.ai/api/v1/credits",
     headers: (v) => ({ Authorization: `Bearer ${v}` })
   },
   BYTEPLUS_ARK_API_KEY: {

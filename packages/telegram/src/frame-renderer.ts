@@ -39,7 +39,7 @@ export type ParseMode = "html" | "none";
 
 /** An asset the turn produced, to be sent as a photo or document. */
 export interface AssetAttachment {
-  /** Where the bytes live — `asset://…` or an absolute URL. */
+  /** Where the bytes live — an `asset://…` reference. */
   readonly uri: string;
   /** Display name, when the frame carried one. */
   readonly name: string | null;
@@ -131,6 +131,8 @@ export interface RendererOptions {
 export interface RendererState {
   /** Markdown for the currently open stream message. */
   readonly carry: string;
+  /** Whether any non-empty text chunk has been streamed during this turn. */
+  readonly hasStreamed: boolean;
   /** A stream message exists in the chat. */
   readonly streamOpen: boolean;
   /** Length of `carry` as last rendered, so a no-op edit is skipped. */
@@ -158,6 +160,7 @@ export const DEFAULT_EDIT_THROTTLE_MS = 1500;
 export function createRendererState(options: RendererOptions = {}): RendererState {
   return {
     carry: "",
+    hasStreamed: false,
     streamOpen: false,
     renderedLength: 0,
     lastEditMs: Number.NEGATIVE_INFINITY,
@@ -275,8 +278,8 @@ function jobLine(frame: JobUpdate): string {
  * surface. Only a *new* stream message replaces it — editing one that already
  * exists changes nothing about which message the user is watching.
  */
-function closeStatus(state: RendererState, ops: RenderOp[]): RendererState {
-  if (!state.statusOpen || state.status === null || state.streamOpen) {
+function closeStatus(state: RendererState, ops: RenderOp[], force = false): RendererState {
+  if (!state.statusOpen || state.status === null || (!force && state.streamOpen)) {
     return state;
   }
   const rendered = present(state.status);
@@ -376,7 +379,7 @@ function finishText(state: RendererState, nowMs: number): FoldResult {
       parseMode: rendered.parseMode,
       create: !next.streamOpen
     });
-    next = { ...next, streamOpen: true, renderedLength: next.carry.length, lastEditMs: nowMs };
+    next = { ...next, carry: "", streamOpen: false, renderedLength: 0, lastEditMs: nowMs };
   }
 
   return { state: next, ops };
@@ -395,10 +398,26 @@ function stringField(record: Record<string, unknown>, field: string): string | n
   return typeof value === "string" && value.length > 0 ? value : null;
 }
 
+function isAssetUri(value: string): boolean {
+  return value.startsWith("asset://") && value.length > "asset://".length;
+}
+
+function assetUriOf(record: Record<string, unknown>): string | null {
+  const uri = stringField(record, "uri") ?? stringField(record, "url");
+  if (uri !== null && isAssetUri(uri)) {
+    return uri;
+  }
+  const assetId = stringField(record, "asset_id");
+  if (assetId !== null) {
+    return `asset://${assetId}`;
+  }
+  return null;
+}
+
 /** Every asset reference nested anywhere in an `output_update` value. */
 export function collectAssetRefs(value: unknown, found: AssetAttachment[] = []): AssetAttachment[] {
   if (typeof value === "string") {
-    if (value.startsWith("asset://")) {
+    if (isAssetUri(value)) {
       found.push({ uri: value, name: null, contentType: null });
     }
     return found;
@@ -412,7 +431,7 @@ export function collectAssetRefs(value: unknown, found: AssetAttachment[] = []):
   if (!isRecord(value)) {
     return found;
   }
-  const uri = stringField(value, "uri") ?? stringField(value, "url");
+  const uri = assetUriOf(value);
   if (uri !== null) {
     found.push({
       uri,
@@ -515,7 +534,7 @@ export function foldFrame(
         ops.push({ kind: "typing" });
         next = { ...next, typingSent: true };
       }
-      next = { ...next, carry: next.carry + content };
+      next = { ...next, carry: next.carry + content, hasStreamed: true };
       const flushed = flushText(next, nowMs, frame.done === true);
       return { state: flushed.state, ops: [...ops, ...flushed.ops] };
     }
@@ -549,12 +568,12 @@ export function foldFrame(
       }
       const finalText = textOfMessage(frame as FinalMessageFrame);
       const withText =
-        seen.carry.length === 0 && finalText.length > 0
+        !seen.hasStreamed && seen.carry.length === 0 && finalText.length > 0
           ? { ...seen, carry: finalText }
           : seen;
       const finished = finishText(withText, nowMs);
       const ops: RenderOp[] = [...finished.ops];
-      const closed = closeStatus(finished.state, ops);
+      const closed = closeStatus(finished.state, ops, true);
       return { state: { ...closed, ended: true }, ops };
     }
 
@@ -584,7 +603,7 @@ export function foldFrame(
     case "generation_stopped": {
       const finished = finishText(seen, nowMs);
       const ops: RenderOp[] = [...finished.ops];
-      const closed = closeStatus(finished.state, ops);
+      const closed = closeStatus(finished.state, ops, true);
       ops.push({ kind: "stop-note", text: "⏹ stopped" });
       return { state: { ...closed, ended: true }, ops };
     }

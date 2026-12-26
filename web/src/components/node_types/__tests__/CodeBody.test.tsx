@@ -55,10 +55,9 @@ const { render } = nodeStoreRenderers(
 );
 // The script-link header owns its own tRPC queries and its own test; here it
 // is only in the way.
-jest.mock("../CodeNodeScriptLink", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../CodeNodeScriptLink", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 const mockHandleAddProperty = jest.fn();
 jest.mock("../../../hooks/nodes/useDynamicProperty", () => ({

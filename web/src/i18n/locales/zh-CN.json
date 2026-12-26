@@ -1259,7 +1259,6 @@
       "deleteStop": "删除色标"
     }
   },
-  "batch2_19": {},
   "batch2_2": {
     "layout": {
       "changeError": "无法更改已保存的布局。",
@@ -1801,7 +1800,6 @@
       "billingAndSecurity": "API 用量由你的服务商直接计费。密钥已加密，可在设置中管理。"
     }
   },
-  "batch2_8": {},
   "batch2_9": {
     "versionHistory": {
       "title": "版本",
@@ -3271,10 +3269,6 @@
         "deleteTooltip": "删除此镜头",
         "edit": "编辑",
         "editTooltip": "在镜头卡片下方编辑字段、版本和剧本行",
-        "iterate": "迭代",
-        "iterateDescription": "描述要进行的更改。系统会应用你的备注并重新渲染当前片段。",
-        "iterateDialogTitle": "迭代此片段",
-        "iteratePlaceholder": "例如：调暗画面、加入雨景",
         "iterateTooltip": "添加备注并重新渲染此片段",
         "noDocumentLinks": "暂无内容",
         "openCutTooltip": "打开剪辑并选中此镜头的片段",
@@ -6563,7 +6557,6 @@
         "moreStarters_one": "更多 {{count}} 项",
         "moreStarters_other": "更多 {{count}} 项",
         "pickSkillOrDescribe": "选择一个技能开始，或直接描述你想要的内容。",
-        "guidedFlowsRegion": "从引导式流程开始",
         "newProject": "新建项目",
         "newProjectHint": "在以提示命名的新项目中开始",
         "newProjectError": "无法创建项目：{{error}}",
@@ -6631,10 +6624,6 @@
             "title": "给照片加特效",
             "description": "把一张图片变成简短的特效视频"
           }
-        },
-        "allTypes": {
-          "title": "更多开始方式",
-          "description": "现成示例、空白文档、3D、游戏、脚本、朗读、技能和工作室"
         },
         "recentProjects": {
           "heading": "最近的项目",
@@ -6920,68 +6909,6 @@
     },
     "workflowFormModal": {
       "title": "工作流设置"
-    }
-  },
-  "pass3_38": {
-    "workflowList": {
-      "duplicateError": "无法复制工作流：{{error}}",
-      "renameError": "重命名“{{name}}”失败。",
-      "searchPlaceholder": "搜索工作流",
-      "loading": "正在加载工作流",
-      "loadErrorTitle": "无法加载工作流",
-      "loadErrorDescription": "请稍后重试。",
-      "retry": "重试",
-      "emptyFavoritesTitle": "没有收藏的工作流",
-      "emptyFavoritesDescription": "点击工作流上的星形图标即可将其添加到收藏夹。",
-      "noMatchesTitle": "没有匹配的工作流",
-      "adjustSearchAndTags": "请调整搜索词或标签筛选条件。",
-      "adjustSearch": "请尝试其他搜索词。",
-      "adjustTags": "请移除部分标签筛选条件。",
-      "noFilterMatches": "没有工作流符合当前筛选条件。",
-      "emptyTitle": "还没有工作流",
-      "emptyDescription": "点击上方的 + 按钮创建你的第一个工作流。"
-    },
-    "workflowListItem": {
-      "selectWorkflow": "选择工作流 {{name}}",
-      "openWorkflow": "打开工作流 {{name}}",
-      "workflowName": "工作流名称",
-      "renameTooltip": "双击以重命名",
-      "addFavorite": "添加到收藏夹",
-      "removeFavorite": "从收藏夹中移除"
-    },
-    "workflowListView": {
-      "today": "今天",
-      "yesterday": "昨天",
-      "workflowsLabel": "工作流"
-    }
-  },
-  "pass3_39": {
-    "workflowToolbar": {
-      "filterByTags": "按标签筛选",
-      "deleteSelected_one": "删除 {{count}} 个已选工作流",
-      "deleteSelected_other": "删除 {{count}} 个已选工作流",
-      "showSelectionCheckboxes": "显示选择框",
-      "hideSelectionCheckboxes": "隐藏选择框",
-      "showAllWorkflows": "显示所有工作流",
-      "showFavoritesOnly": "仅显示收藏的工作流",
-      "showGraphPreview": "显示工作流预览",
-      "hideGraphPreview": "隐藏工作流预览",
-      "sortBy": "按{{field}}排序",
-      "date": "日期",
-      "name": "名称",
-      "sortByDate": "按日期排序",
-      "sortByName": "按名称排序",
-      "clearTagFilters": "清除所有标签筛选"
-    },
-    "workflowTriggerIndicator": {
-      "disabledAfterFailures": "触发器因连续失败 {{count}} 次而停用。",
-      "disabledExpired": "触发器因已过期而停用。",
-      "disabledRunLimit": "触发器因达到运行次数上限而停用。",
-      "disabled": "触发器已停用。",
-      "lastRunFailed": "触发器已启用，但上次运行失败：{{error}}",
-      "armed": "触发器已启用",
-      "armedCount_one": "{{count}} 个触发器已启用",
-      "armedCount_other": "{{count}} 个触发器已启用"
     }
   },
   "pass3_4": {
@@ -9548,8 +9475,8 @@
           "tooltip": "前往 Standard Compute API 密钥页面"
         },
         "UBERLLM_API_KEY": {
-          "button": "获取 UberLLM API 密钥",
-          "tooltip": "前往 UberLLM API 密钥页面"
+          "button": "获取 MartLLM API 密钥",
+          "tooltip": "前往 MartLLM API 密钥页面"
         },
         "MORSE_API_KEY": {
           "button": "获取 Morse API 密钥",
@@ -10606,7 +10533,6 @@
       "generateStill": "生成静帧",
       "editStill": "编辑静帧",
       "closeEditStill": "关闭静帧编辑器",
-      "iterate": "继续迭代片段…",
       "deleteShot": "删除镜头",
       "stopGeneration": "停止生成"
     },
@@ -11167,7 +11093,6 @@
       "requestCost": "{{count}} 个请求 · 预计 {{cost}}{{partial, select, true {（其中 {{pricedCount}} 个已计价）} other {}}}",
       "requestCountUnpriced": "{{count}} 个请求 · 暂无价格信息",
       "providerPricingNote": "价格由所选服务商提供，可能会发生变化。",
-      "clipPartTag": "第 {{position}} 部分，共 {{count}} 部分 · {{window}}",
       "downloadFailed": "无法下载故事板：{{error}}",
       "undoTooltip": "撤销",
       "redoTooltip": "重做",
@@ -14790,26 +14715,8 @@
       }
     },
     "documents": {
-      "title": "文档",
-      "subtitle": "打开当前项目中的文档。",
-      "search": "搜索文档",
-      "loading": "正在加载文档…",
-      "loadFailureTitle": "无法加载文档",
-      "loadFailureSummary": "项目文档加载失败",
-      "tryAgainLater": "请稍后重试。",
-      "cloudLoadFailure": "无法列出云端文档：{{error}}",
-      "cloudLoadFailureSummary": "Cloud documents failed to list in the desktop app",
       "cloudWindowStarting": "NodeTool 仍在启动。请稍后再次打开云文档。",
       "cloudWindowSignedOut": "登录 NodeTool Cloud 以打开此文档。",
-      "noMatching": "没有匹配的文档",
-      "noMatchingDescription": "这里只搜索文档。对话位于聊天中，上传内容位于素材库中。",
-      "noDocuments": "还没有文档",
-      "emptyDescription": "在此项目中创建的工作流、文本文件和其他文档会显示在这里。上传的内容位于素材库中。",
-      "treeLabel": "项目文档",
-      "rename": "重命名 {{name}}",
-      "duplicate": "复制 {{name}}",
-      "delete": "删除 {{name}}",
-      "renameAction": "重命名",
       "collapseGroup": "折叠 {{group}}",
       "expandGroup": "展开 {{group}}",
       "group": {
@@ -14835,15 +14742,10 @@
         "game": "游戏",
         "text": "文本文件"
       },
-      "duplicateFailure": "无法复制 {{name}}：{{error}}",
-      "deleteFailure": "无法删除 {{name}}：{{error}}",
-      "unknownError": "未知错误",
       "deleteConfirmTitle": "删除{{type}}？",
       "deleteEntityDescription": "“{{name}}”将不再是参考。其素材会保留。",
-      "deleteDescription": "“{{name}}”将被永久删除。",
       "deleteAction": "删除",
-      "cancel": "取消",
-      "document": "文档"
+      "cancel": "取消"
     },
     "logs": {
       "title": "日志",
@@ -17962,27 +17864,6 @@
   },
   "i18n-next65": {
     "timeline": {
-      "listPanel": {
-        "untitled": "未命名视频",
-        "nameLabel": "时间线名称",
-        "copyName": "{{name}}（副本）",
-        "createError": "创建时间线",
-        "importError": "导入时间线",
-        "duplicateError": "复制时间线",
-        "newTimeline": "新建时间线",
-        "importTimeline": "导入时间线（.zip）",
-        "importTimelineTooltip": "导入时间线（.zip，或包含媒体文件的 Premiere XML 压缩包）",
-        "importTimelineArchive": "导入时间线压缩包",
-        "imported": "已导入 {{name}}",
-        "missingAssets_one": "压缩包中缺少 1 个素材",
-        "missingAssets_other": "压缩包中缺少 {{count}} 个素材",
-        "missingClips_one": "因媒体文件不在 zip 中，已有 1 个片段被省略",
-        "missingClips_other": "因媒体文件不在 zip 中，已有 {{count}} 个片段被省略",
-        "notCarriedOver": "未从 Premiere 迁移：{{warnings}}",
-        "singular": "时间线",
-        "plural": "时间线",
-        "emptyDescription": "点击上方的 + 按钮创建新的视频时间线。"
-      },
       "player": {
         "loading": "正在加载序列",
         "notFoundTitle": "找不到序列",
@@ -20010,7 +19891,6 @@
   "shareDocument": {
     "description": "登录此服务器的任何人打开查看或编辑链接后，都会获得该链接对应的角色。查看者可以打开文档，编辑者还可以保存更改。只有你可以删除文档或更改访问权限。撤销链接后，新用户将无法加入。已加入的用户仍会列在下方。",
     "shareAction": "共享…",
-    "shareNamed": "共享 {{name}}",
     "review": {
       "role": "审阅链接",
       "copyLink": "复制审阅链接",
@@ -21054,9 +20934,6 @@
     "saveFailed": "邮件偏好未保存。请重试。"
   },
   "firstRun": {
-    "ariaLabel": "从一个结果开始",
-    "heading": "一分钟内做出点东西",
-    "subline": "每一项都已填好。先试一个，再改成你自己的想法。",
     "firstTask": {
       "prompt": "给我三个关于初雪中的狐狸的 30 秒视频创意，每个一行。",
       "actionConnect": "连接模型并发送"
@@ -21066,17 +20943,12 @@
       "description": "一只狐狸在寻找最后一颗橡果。在设计步骤打开，点一下即可写好。"
     },
     "storyboard": {
-      "title": "为短片做故事板",
-      "description": "灯塔看守人和一个搁浅的机器人。在剧本步骤打开，点一下即可写好。",
-      "brief": "一场风暴过后，灯塔看守人发现一个被冲上岸的小机器人，并教它让灯光一直亮着。"
+      "description": "灯塔看守人和一个搁浅的机器人。在剧本步骤打开，点一下即可写好。"
     },
     "template": {
       "title": "运行一个模板",
-      "description": "三种语气的广告文案，产品已经填好。点击运行。",
-      "descriptionConnect": "三种语气的广告文案，产品已经填好。连接模型后即可运行。"
-    },
-    "opening": "正在打开…",
-    "startFailed": "无法打开该入门项：{{error}}"
+      "description": "三种语气的广告文案，产品已经填好。点击运行。"
+    }
   },
   "localAgents": {
     "ariaLabel": "你的编程智能体",
@@ -22360,7 +22232,6 @@
       "redrawsPriced": "为有变化的部分绘制 {{images}}，约 {{cost}}，保留其余素材，并重新构建关卡。之后由助手在编辑器中调整。"
     },
     "app": {
-      "subline": "描述页面，查看设计，然后构建并试运行。",
       "redesign": "重新设计应用",
       "creatingApp": "正在创建你的应用",
       "describeFirst": "请先描述应用",
@@ -22830,7 +22701,6 @@
         "apps": "应用",
         "sketches": "草图",
         "text": "文本",
-        "model3d": "3D",
         "games": "游戏",
         "scripts": "脚本"
       },
@@ -22840,11 +22710,9 @@
         "workflow": "工作流",
         "application": "应用",
         "sketch": "草图",
-        "svg": "SVG",
         "text": "文本",
         "script": "脚本",
         "jsscript": "JS 脚本",
-        "model3d": "3D 模型",
         "game": "游戏"
       },
       "summaries": {
@@ -22924,5 +22792,112 @@
       "ai": "AI",
       "shot": "镜头"
     }
+  },
+  "sceneClipBracket": {
+    "noImages": "请为这些镜头渲染静帧，或为角色或场景添加参考图像。",
+    "protected": "此场景片段中的镜头保护其源素材。",
+    "batchSceneClips_one": "{{count}} 个场景片段",
+    "batchSceneClips_other": "{{count}} 个场景片段",
+    "batchSingleShots_one": "{{count}} 个单独镜头",
+    "batchSingleShots_other": "{{count}} 个单独镜头",
+    "batchBlocked": "未渲染：{{shots}}。{{reason}}",
+    "sceneModel": "场景片段模型",
+    "length_one": "{{count}} 个镜头 · {{duration}}",
+    "length_other": "{{count}} 个镜头 · {{duration}}",
+    "automatic": "自动",
+    "startHandle": "移动场景片段的起点（方向键）",
+    "endHandle": "移动场景片段的终点（方向键）",
+    "menu": "场景片段操作",
+    "open": "设置并渲染…",
+    "addPrevious": "纳入上一个镜头",
+    "addNext": "纳入下一个镜头",
+    "removeFirst": "移除第一个镜头",
+    "removeLast": "移除最后一个镜头",
+    "splitAfter": "在镜头 {{number}} 后拆分",
+    "joinNext": "与后面的镜头合并",
+    "group": "与下一个镜头编组",
+    "leadsTo": "衔接到下一个镜头…",
+    "leadsToLabel": "镜头 {{number}} 如何衔接下一个",
+    "play": "播放场景片段",
+    "pause": "暂停",
+    "seek": "场景片段播放位置",
+    "openShort": "打开片段",
+    "label": "场景片段：{{length}}，{{status}}",
+    "renderAlone": "仅渲染此镜头"
+  },
+  "storyboardClipEdit": {
+    "stop": "停止",
+    "stopped": "在结果返回前已停止。",
+    "retryStopped": "已停止。之前的结果仍然保留。",
+    "retryFailed": "重试失败。之前的结果仍然保留。{{reason}}",
+    "finishNote": "模型的结果已经返回。重试只做处理，不收费。",
+    "renderAgain": "重新渲染",
+    "overlapCovers": "此结果未包含同一段落上已保留的编辑。如果保留它，该修复会被覆盖。请重试以包含该修复。",
+    "overlapRemoved": "此结果仍带有已移除编辑的改动。请重试以去掉它。",
+    "overlapKeptCovers": "此编辑覆盖了另一个已保留编辑的修复。要同时保留两者，请移除后重新制作。",
+    "overlapKeptRemoved": "此编辑仍带有已移除编辑的改动。请移除后重新制作。",
+    "frameCheckOnly": "此视频模型不接受参考帧。该帧只用于确认指令是否被理解。",
+    "title": "编辑片段",
+    "entry": "编辑片段的一部分…",
+    "playerLabel": "正在编辑的片段",
+    "compareLabel": "范围的对比版本",
+    "play": "播放",
+    "pause": "暂停",
+    "time": "{{at}} 秒，共 {{total}} 秒",
+    "tools": "标记工具",
+    "pen": "绘制",
+    "note": "写备注",
+    "undoMark": "撤销上一个标记",
+    "notePlaceholder": "输入备注后按回车",
+    "timeline": "片段时间线",
+    "shotSegment": "镜头 {{number}}",
+    "rangeStart": "范围起点",
+    "rangeEnd": "范围终点",
+    "rangeLabel": "{{start}} 至 {{end}}",
+    "rangeFollows": "范围会根据您的评论确定。",
+    "seconds": "{{value}} 秒",
+    "edits": "修改",
+    "newEdit": "新建修改",
+    "noEdits": "在出错的画面暂停，圈出问题或写下要改的内容。",
+    "marksOnly": "标记区域",
+    "earlierClip": "来自早先片段的修改：{{number}}",
+    "status": {
+      "open": "未运行",
+      "rendering": "渲染中",
+      "ready": "待审核",
+      "kept": "已保留",
+      "failed": "失败"
+    },
+    "comment": "需要改什么？",
+    "commentPlaceholder": "例如：去掉这个。",
+    "instruction": "给模型的指令",
+    "frameStep": "1. 在此帧上检查修正效果（可选）",
+    "fixFrame": "修正此帧",
+    "useFrame": "使用此帧",
+    "skipFrame": "跳过",
+    "tryAgain": "重试",
+    "frameProposed": "修正后的帧",
+    "frameApproved": "已确认此帧",
+    "rangeStep": "2. 编辑范围",
+    "renderRange": "编辑此范围",
+    "renderingRange": "正在编辑范围…",
+    "sendFrame": "将修正后的帧发送给视频模型",
+    "sliceNote": "该模型最短片段为 {{min}} 秒。将发送范围周围的 {{slice}} 秒，只使用选定范围。",
+    "cost": "预计费用：{{cost}}",
+    "costUnknown": "该模型没有公开价格。",
+    "retryCost": "新一次运行的费用",
+    "instructionCost": "指令由您的文本模型撰写，按令牌计费。",
+    "noVideoModel": "没有可编辑视频的模型。请在设置中添加服务商。",
+    "compare": "对比修改前后",
+    "before": "修改前",
+    "after": "修改后",
+    "keep": "保留",
+    "discard": "放弃",
+    "remove": "移除修改",
+    "applyKept": "应用已保留的修改",
+    "notApplied": "所选片段不包含已保留的修改。",
+    "noClip": "该镜头还没有片段。请先渲染。",
+    "notLoaded": "片段仍在加载。",
+    "failed": "无法执行此修改。"
   }
 }

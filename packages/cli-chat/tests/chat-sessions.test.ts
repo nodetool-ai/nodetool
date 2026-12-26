@@ -97,3 +97,45 @@ it("rejects invalid session identifiers before writing outside its directory", a
   await writeFile(join(path, `${newSessionId()}.json`), "{}");
   expect(await store.list(path)).toEqual([]);
 });
+
+it("serializes Node Buffer and sliced Uint8Array media payloads as base64 without ZodError", async () => {
+  const path = await mkdtemp(join(tmpdir(), "nodetool-sessions-"));
+  directories.push(path);
+  const store = new ChatSessionStore(path);
+  const backing = new Uint8Array([9, 4, 5, 6, 9]);
+  const sliced = backing.subarray(1, 4);
+  const session: ChatSession = {
+    version: 1,
+    id: newSessionId(),
+    threadId: newSessionId(),
+    title: "Inspect media",
+    updatedAt: new Date().toISOString(),
+    workspace: path,
+    provider: "openai",
+    model: "model",
+    messages: [{ id: "m1", role: "user", content: "Inspect media" }],
+    history: [
+      {
+        role: "tool",
+        toolCallId: "tc-buf",
+        content: [
+          {
+            type: "image_url",
+            image: { data: Buffer.from([1, 2, 3]), mimeType: "image/png" }
+          },
+          {
+            type: "audio",
+            audio: { data: sliced, mimeType: "audio/wav" }
+          }
+        ]
+      }
+    ]
+  };
+  await store.save(session);
+  const saved = await store.list(path);
+  expect(saved).toHaveLength(1);
+  expect(saved[0]?.history[0]?.content).toEqual([
+    { type: "image_url", image: { data: "AQID", mimeType: "image/png" } },
+    { type: "audio", audio: { data: "BAUG", mimeType: "audio/wav" } }
+  ]);
+});

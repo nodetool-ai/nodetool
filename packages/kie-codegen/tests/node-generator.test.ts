@@ -780,3 +780,58 @@ describe("Reserved field names", () => {
     expect(paramsLines.length).toBe(0);
   });
 });
+
+describe("Null/undefined defaults and description escaping", () => {
+  it("emits typed fallback defaults for int, float, and list fields when default is null or undefined", () => {
+    const code = generateModule(
+      makeModule({
+        nodes: [
+          makeNode({
+            fields: [
+              { name: "tempo", type: "int", default: null },
+              { name: "steps", type: "int" },
+              { name: "guidance", type: "float", default: null },
+              { name: "ratio", type: "float" },
+              { name: "tags", type: "list[str]", default: null },
+              { name: "mask_indexs", type: "list[int]" },
+              { name: "images", type: "list[image]", default: null }
+            ],
+            uploads: [{ field: "images", kind: "image", isList: true }]
+          })
+        ]
+      })
+    );
+
+    expect(code).toContain('@prop({ type: "int", default: 0 })');
+    expect(code).toContain('@prop({ type: "float", default: 0 })');
+    expect(code).toContain('@prop({ type: "list[str]", default: [] })');
+    expect(code).toContain('@prop({ type: "list[int]", default: [] })');
+    expect(code).toContain('@prop({ type: "list[image]", default: [] })');
+    expect(code).toContain('params["tempo"] = Number(this.tempo ?? 0);');
+    expect(code).toContain('params["steps"] = Number(this.steps ?? 0);');
+    expect(code).toContain('params["guidance"] = Number(this.guidance ?? 0);');
+    expect(code).toContain('params["ratio"] = Number(this.ratio ?? 0);');
+    expect(code).not.toContain('type: "int", default: ""');
+    expect(code).not.toContain('type: "float", default: ""');
+    expect(code).not.toContain('type: "list[str]", default: ""');
+    expect(code).not.toContain('type: "list[image]", default: null');
+  });
+
+  it("escapes backslashes and template interpolations in class description", () => {
+    const code = generateModule(
+      makeModule({
+        nodes: [
+          makeNode({
+            description:
+              "Use `asset://${assetId}` or ${process.exit(1)} and C:\\path\\trailing\\"
+          })
+        ]
+      })
+    );
+
+    expect(code).toContain(
+      "static readonly description = `Use 'asset://\\${assetId}' or \\${process.exit(1)} and C:\\\\path\\\\trailing\\\\`;"
+    );
+  });
+});
+

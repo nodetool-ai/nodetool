@@ -50,6 +50,7 @@ import type { NodeRegistry } from "@nodetool-ai/node-sdk";
 import { createProvider } from "@nodetool-ai/cli-providers";
 import { buildCliToolbelt } from "./agent-toolbelt.js";
 import { WebSocketChatClient, type JobEvent } from "./websocket-client.js";
+import { attachmentLines } from "./chat-media.js";
 import {
   isCodeAction,
   isFormattedTool,
@@ -454,6 +455,45 @@ export async function runStdinMode(opts: StdinModeOptions): Promise<number> {
       )) {
         if (event.type === "chunk") {
           process.stdout.write(event.content);
+        } else if (event.type === "assistant_message") {
+          if (event.text) {
+            process.stdout.write(event.text);
+          }
+          const attachments = attachmentLines(event.content);
+          if (attachments.length) {
+            process.stderr.write(`${attachments.join("\n")}\n`);
+          }
+        } else if (event.type === "tool_approval_request") {
+          wsClient.respondToolApproval(event.approvalId, "deny");
+          process.stderr.write(
+            `[approval] Denied ${event.toolName} (non-interactive stdin mode)\n`
+          );
+        } else if (event.type === "plan_approval_request") {
+          wsClient.respondPlanApproval(
+            event.approvalId,
+            "reject",
+            "Non-interactive stdin mode cannot approve plans."
+          );
+          process.stderr.write(
+            `[approval] Rejected plan "${event.plan.title}" (non-interactive stdin mode)\n`
+          );
+        } else if (event.type === "secret_request") {
+          wsClient.respondSecretRequest(event.approvalId, "declined");
+          process.stderr.write(
+            `[secret] Declined ${event.key} (non-interactive stdin mode)\n`
+          );
+        } else if (event.type === "client_tool_call") {
+          wsClient.respondToolResult(
+            event.id,
+            event.threadId,
+            {
+              error: `The terminal does not provide browser tool ${event.name}. Use a server tool.`
+            },
+            false
+          );
+          process.stderr.write(
+            `[tool] Unavailable client tool ${event.name}\n`
+          );
         } else if (event.type === "tool_call") {
           if (isCodeAction(event.name)) {
             process.stderr.write(

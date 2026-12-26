@@ -242,11 +242,17 @@ export async function runSketchDebug(
     if (resolved.target.name) {
       bridgeInit.name = resolved.target.name;
     }
-    if (resolved.document.canvas.width !== undefined) {
-      bridgeInit.width = resolved.document.canvas.width;
+    if (
+      resolved.document.canvas.width !== undefined &&
+      resolved.document.canvas.width >= 1
+    ) {
+      bridgeInit.width = Math.round(resolved.document.canvas.width);
     }
-    if (resolved.document.canvas.height !== undefined) {
-      bridgeInit.height = resolved.document.canvas.height;
+    if (
+      resolved.document.canvas.height !== undefined &&
+      resolved.document.canvas.height >= 1
+    ) {
+      bridgeInit.height = Math.round(resolved.document.canvas.height);
     }
     const bridge = await createBridge(bridgeInit);
     interactions.push(

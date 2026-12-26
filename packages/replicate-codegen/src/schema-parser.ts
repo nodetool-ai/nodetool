@@ -16,15 +16,27 @@ type AnyRecord = Record<string, any>;
 /** TypeScript type string plus the matching `@prop` type value. */
 export type JsonTypeInfo = { tsType: string; propType: string };
 
+/** Reference resolution context for an OpenAPI schema. */
+interface RefContext {
+  inputSchema: AnyRecord;
+  outputSchema: AnyRecord;
+  componentSchemas: AnyRecord;
+}
+
 export class SchemaParser {
   parse(schema: ReplicateSchema): NodeSpec {
     const enums: EnumDef[] = [];
+    const ctx: RefContext = {
+      inputSchema: (schema.inputSchema as AnyRecord | undefined) ?? {},
+      outputSchema: (schema.outputSchema as AnyRecord | undefined) ?? {},
+      componentSchemas: (schema.componentSchemas as AnyRecord | undefined) ?? {}
+    };
+    const resolvedInput = this._resolveSchema(ctx.inputSchema, ctx);
     const properties =
-      (schema.inputSchema.properties as AnyRecord | undefined) ?? {};
-    const required =
-      (schema.inputSchema.required as string[] | undefined) ?? [];
+      (resolvedInput.properties as AnyRecord | undefined) ?? {};
+    const required = (resolvedInput.required as string[] | undefined) ?? [];
 
-    const inputFields = this._parseProperties(properties, required, enums);
+    const inputFields = this._parseProperties(properties, required, enums, ctx);
     const className = this.generateClassName(schema.modelId);
 
     return {
@@ -40,30 +52,290 @@ export class SchemaParser {
     };
   }
 
+  private _isPlainObject(value: unknown): value is AnyRecord {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+  }
+
+  private _isNullSchema(schema: AnyRecord): boolean {
+    if (schema.type === "null") {
+      return true;
+    }
+    if (Array.isArray(schema.type)) {
+      const nonNull = schema.type.filter((t) => t !== "null");
+      return schema.type.length > 0 && nonNull.length === 0;
+    }
+    return false;
+  }
+
+  private _decodePointerSegment(segment: string): string {
+    const unescaped = segment.replace(/~1/g, "/").replace(/~0/g, "~");
+    try {
+      return decodeURIComponent(unescaped);
+    } catch {
+      return unescaped;
+    }
+  }
+
+  private _lookupRef(ref: string, ctx: RefContext): AnyRecord | undefined {
+    if (!ref.startsWith("#/")) {
+      return undefined;
+    }
+
+    const parts = ref
+      .slice(2)
+      .split("/")
+      .map((part) => this._decodePointerSegment(part));
+
+    let current: unknown;
+    let startIndex: number;
+
+    if (
+      parts[0] === "components" &&
+      parts[1] === "schemas" &&
+      parts.length >= 3
+    ) {
+      const schemaName = parts[2];
+      current =
+        ctx.componentSchemas[schemaName] ??
+        (schemaName === "Input"
+          ? ctx.inputSchema
+          : schemaName === "Output"
+            ? ctx.outputSchema
+            : undefined);
+      startIndex = 3;
+    } else if (parts[0] === "$defs" || parts[0] === "definitions") {
+      current = ctx.inputSchema[parts[0]];
+      startIndex = 1;
+    } else {
+      return undefined;
+    }
+
+    for (let i = startIndex; i < parts.length; i++) {
+      if (!this._isPlainObject(current)) {
+        return undefined;
+      }
+      current = current[parts[i]];
+    }
+
+    return this._isPlainObject(current) ? current : undefined;
+  }
+
+  private _mergeSchemaObjects(base: AnyRecord, overlay: AnyRecord): AnyRecord {
+    const merged: AnyRecord = { ...base };
+    for (const [key, value] of Object.entries(overlay)) {
+      if (value === undefined) {
+        continue;
+      }
+      if (
+        key === "properties" &&
+        this._isPlainObject(merged.properties) &&
+        this._isPlainObject(value)
+      ) {
+        merged.properties = { ...merged.properties, ...value };
+      } else if (
+        key === "required" &&
+        Array.isArray(merged.required) &&
+        Array.isArray(value)
+      ) {
+        merged.required = Array.from(
+          new Set([...(merged.required as string[]), ...(value as string[])])
+        );
+      } else {
+        merged[key] = value;
+      }
+    }
+    return merged;
+  }
+
+  private _extractEnumOptions(schema: AnyRecord): unknown[] | undefined {
+    if (Array.isArray(schema.enum)) {
+      return schema.enum.filter((v) => v !== null && v !== undefined);
+    }
+    if ("const" in schema && schema.const !== null && schema.const !== undefined) {
+      return [schema.const];
+    }
+    return undefined;
+  }
+
+  private _pickUnionVariant(variants: AnyRecord[]): AnyRecord {
+    // If all non-null variants are enums/consts, combine their options.
+    const optionLists = variants.map((v) => this._extractEnumOptions(v));
+    if (optionLists.every((opts) => opts !== undefined && opts.length > 0)) {
+      const seen = new Set<string>();
+      const combined: unknown[] = [];
+      for (const opts of optionLists) {
+        for (const value of opts!) {
+          const key = String(value);
+          if (!seen.has(key)) {
+            seen.add(key);
+            combined.push(value);
+          }
+        }
+      }
+      const { const: _ignoredConst, ...firstWithoutConst } = variants[0];
+      return { ...firstWithoutConst, enum: combined };
+    }
+
+    // Prefer a URI string variant over a plain untyped/string variant.
+    const first = variants[0];
+    const firstType = this._normalizeJsonType(first.type);
+    if (firstType === "string" && first.format !== "uri") {
+      const uriVariant = variants.find(
+        (v) => this._normalizeJsonType(v.type) === "string" && v.format === "uri"
+      );
+      if (uriVariant) {
+        return uriVariant;
+      }
+    }
+
+    // Prefer number (float) over integer when a union permits both.
+    if (
+      firstType === "integer" &&
+      variants.every((v) => {
+        const t = this._normalizeJsonType(v.type);
+        return t === "integer" || t === "number";
+      })
+    ) {
+      const numberVariant = variants.find(
+        (v) => this._normalizeJsonType(v.type) === "number"
+      );
+      if (numberVariant) {
+        return numberVariant;
+      }
+    }
+
+    return first;
+  }
+
+  private _resolveSchema(
+    node: AnyRecord,
+    ctx: RefContext,
+    visited: Set<string> = new Set()
+  ): AnyRecord {
+    if (!this._isPlainObject(node)) {
+      return {};
+    }
+
+    if (typeof node.$ref === "string") {
+      const ref = node.$ref;
+      const { $ref: _ignoredRef, ...siblings } = node;
+      if (visited.has(ref)) {
+        return siblings;
+      }
+      const target = this._lookupRef(ref, ctx);
+      if (!target) {
+        return this._resolveSchema(siblings, ctx, visited);
+      }
+      const nextVisited = new Set(visited);
+      nextVisited.add(ref);
+      const resolvedTarget = this._resolveSchema(target, ctx, nextVisited);
+      const combined = this._mergeSchemaObjects(resolvedTarget, siblings);
+      return this._resolveSchema(combined, ctx, nextVisited);
+    }
+
+    if (Array.isArray(node.allOf) && node.allOf.length > 0) {
+      const { allOf, ...siblings } = node;
+      let merged: AnyRecord = {};
+      for (const sub of allOf as AnyRecord[]) {
+        const resolvedSub = this._resolveSchema(sub, ctx, visited);
+        merged = this._mergeSchemaObjects(merged, resolvedSub);
+      }
+      const combined = this._mergeSchemaObjects(merged, siblings);
+      return this._resolveSchema(combined, ctx, visited);
+    }
+
+    const unionKey = Array.isArray(node.anyOf)
+      ? "anyOf"
+      : Array.isArray(node.oneOf)
+        ? "oneOf"
+        : null;
+
+    if (unionKey && (node[unionKey] as unknown[]).length > 0) {
+      const rawVariants = node[unionKey] as AnyRecord[];
+      const siblings: AnyRecord = {};
+      for (const [key, value] of Object.entries(node)) {
+        if (key !== unionKey && value !== undefined) {
+          siblings[key] = value;
+        }
+      }
+
+      const resolvedVariants = rawVariants.map((variant) =>
+        this._resolveSchema(variant, ctx, visited)
+      );
+      const nonNull = resolvedVariants.filter((v) => !this._isNullSchema(v));
+
+      if (nonNull.length === 0) {
+        return this._mergeSchemaObjects({ type: "null" }, siblings);
+      }
+
+      const chosen =
+        nonNull.length === 1 ? nonNull[0] : this._pickUnionVariant(nonNull);
+      return this._mergeSchemaObjects(chosen, siblings);
+    }
+
+    return node;
+  }
+
+  private _normalizeJsonType(typeVal: unknown): string | undefined {
+    if (typeof typeVal === "string") {
+      return typeVal;
+    }
+    if (Array.isArray(typeVal)) {
+      const nonNull = typeVal.filter(
+        (t): t is string => typeof t === "string" && t !== "null"
+      );
+      if (nonNull.length === 0) {
+        return "null";
+      }
+      if (nonNull.length === 1) {
+        return nonNull[0];
+      }
+      if (
+        nonNull.includes("number") &&
+        nonNull.every((t) => t === "number" || t === "integer")
+      ) {
+        return "number";
+      }
+      return nonNull[0];
+    }
+    return undefined;
+  }
+
   private _parseProperties(
     properties: AnyRecord,
     required: string[],
-    enums: EnumDef[]
+    enums: EnumDef[],
+    ctx: RefContext
   ): FieldDef[] {
     const fields: FieldDef[] = [];
 
     for (const [name, prop] of Object.entries(properties)) {
-      const propObj = prop as AnyRecord;
+      const propObj = this._resolveSchema(prop as AnyRecord, ctx);
+
+      const rawEnum = Array.isArray(propObj.enum)
+        ? (propObj.enum as unknown[]).filter(
+            (v) => v !== null && v !== undefined
+          )
+        : undefined;
 
       let enumRef: string | undefined;
-      if ("enum" in propObj) {
+      if (rawEnum && rawEnum.length > 0) {
         const enumName = this._generateEnumName(name);
-        const rawValues = propObj.enum as unknown[];
         const enumDef: EnumDef = {
           name: enumName,
-          values: rawValues.map((v) => [this.toEnumKey(String(v)), String(v)]),
+          values: rawEnum.map((v) => [this.toEnumKey(String(v)), String(v)]),
           description: (propObj.description as string | undefined) ?? ""
         };
         enums.push(enumDef);
         enumRef = enumName;
       }
 
-      const { tsType, propType } = this._jsonTypeToTs(propObj, enumRef, name);
+      const { tsType, propType } = this._jsonTypeToTs(
+        propObj,
+        enumRef,
+        name,
+        ctx
+      );
 
       const defaultVal = this._getDefaultValue(
         propObj,
@@ -81,9 +353,7 @@ export class SchemaParser {
         fieldType: "input",
         required: required.includes(name),
         enumRef,
-        enumValues: enumRef
-          ? (propObj.enum as unknown[] | undefined)?.map(String)
-          : undefined,
+        enumValues: enumRef ? rawEnum?.map(String) : undefined,
         ...(bounds.min !== undefined && { min: bounds.min }),
         ...(bounds.max !== undefined && { max: bounds.max })
       });
@@ -216,14 +486,23 @@ export class SchemaParser {
   private _jsonTypeToTs(
     prop: AnyRecord,
     enumRef: string | undefined,
-    propName: string
+    propName: string,
+    ctx: RefContext
   ): JsonTypeInfo {
     if (enumRef) {
       return { tsType: "enum", propType: "enum" };
     }
 
-    const jsonType = (prop.type as string | undefined) ?? "string";
-    const format = prop.format as string | undefined;
+    const resolved = this._resolveSchema(prop, ctx);
+    const normalizedType = this._normalizeJsonType(resolved.type);
+    const jsonType =
+      normalizedType ??
+      ("items" in resolved
+        ? "array"
+        : "properties" in resolved
+          ? "object"
+          : "string");
+    const format = resolved.format as string | undefined;
 
     if (jsonType === "string") {
       // URI format fields are media inputs (image/video/audio)
@@ -259,8 +538,8 @@ export class SchemaParser {
     }
 
     if (jsonType === "array") {
-      const items = (prop.items as AnyRecord | undefined) ?? {};
-      const inner = this._jsonTypeToTs(items, undefined, propName);
+      const items = (resolved.items as AnyRecord | undefined) ?? {};
+      const inner = this._jsonTypeToTs(items, undefined, propName, ctx);
       return {
         tsType: `${inner.tsType}[]`,
         propType: `list[${inner.propType}]`

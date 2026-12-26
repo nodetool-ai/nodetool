@@ -295,7 +295,7 @@ describe("Functions", () => {
     await user.keyboard("{Control>}a{/Control}");
 
     await user.click(screen.getByRole("button", { name: "Functions" }));
-    await user.click(await screen.findByRole("menuitem", { name: /Scale Values/ }));
+    await user.click(await screen.findByRole("menuitem", { name: /Scale values/ }));
     const field = await screen.findByLabelText(/Percent/);
     await user.clear(field);
     await user.type(field, "50");

@@ -8,7 +8,10 @@ import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { detectModel } from "../src/safetensors-inspector.js";
+import {
+  detectModel,
+  readSafetensorsHeader
+} from "../src/safetensors-inspector.js";
 
 let tmpDir: string;
 
@@ -261,5 +264,29 @@ describe("detectModel diffusion families", () => {
       0
     );
     expect(result.family).toBe("sd-or-sdxl-unknown");
+  });
+});
+
+describe("readSafetensorsHeader bounds safety", () => {
+  it("rejects truncated files shorter than 8 bytes", () => {
+    const filePath = path.join(tmpDir, "truncated.safetensors");
+    fs.writeFileSync(filePath, Buffer.from([1, 2, 3]));
+    expect(() => readSafetensorsHeader(filePath)).toThrow(/truncated/i);
+  });
+
+  it("rejects headers whose declared length exceeds file size or safety cap without allocating", () => {
+    const cases: Array<[string, bigint]> = [
+      ["max-u64.safetensors", 0xffffffffffffffffn],
+      ["four-gib.safetensors", 0x100000000n],
+      ["beyond-eof.safetensors", 1024n],
+      ["zero-len.safetensors", 0n]
+    ];
+    for (const [name, declaredLen] of cases) {
+      const filePath = path.join(tmpDir, name);
+      const buf = Buffer.alloc(16);
+      buf.writeBigUInt64LE(declaredLen, 0);
+      fs.writeFileSync(filePath, buf);
+      expect(() => readSafetensorsHeader(filePath)).toThrow(/invalid safetensors header length/i);
+    }
   });
 });

@@ -4,7 +4,7 @@
  * stays there.
  */
 import { beforeEach, describe, expect, it } from "vitest";
-import { Asset, Storyboard, initTestDb } from "@nodetool-ai/models";
+import { Asset, Storyboard, Workflow, initTestDb } from "@nodetool-ai/models";
 import { moveDocumentWithAssets } from "../src/move-document-with-assets.js";
 
 const USER = "owner";
@@ -75,6 +75,40 @@ describe("moveDocumentWithAssets", () => {
 
     expect(result.movedAssetIds).toEqual(["own"]);
     expect(await projectOf("shared")).toBe(FROM);
+    expect(await projectOf("own")).toBe(TO);
+  });
+
+  it("leaves an asset referenced by a workflow of the old project", async () => {
+    await createAsset("in-graph");
+    await createAsset("in-app");
+    await createAsset("in-thumb");
+    await createAsset("own");
+    await createBoard("board", ["in-graph", "in-app", "in-thumb", "own"]);
+    await Workflow.create<Workflow>({
+      id: "wf-1",
+      user_id: USER,
+      project_id: FROM,
+      name: "Workflow",
+      graph: {
+        nodes: [
+          {
+            id: "n1",
+            type: "image",
+            data: { image: { uri: "asset://in-graph.png", asset_id: "in-graph" } }
+          }
+        ],
+        edges: []
+      },
+      app_doc: { cover: { asset_id: "in-app" } },
+      thumbnail_url: "asset://in-thumb.png"
+    });
+
+    const result = await moveDocumentWithAssets(USER, "storyboard", "board", TO);
+
+    expect(result.movedAssetIds).toEqual(["own"]);
+    expect(await projectOf("in-graph")).toBe(FROM);
+    expect(await projectOf("in-app")).toBe(FROM);
+    expect(await projectOf("in-thumb")).toBe(FROM);
     expect(await projectOf("own")).toBe(TO);
   });
 

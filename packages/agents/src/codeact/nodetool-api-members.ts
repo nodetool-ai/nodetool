@@ -1211,6 +1211,10 @@ export const NODETOOL_API_MEMBER_SOURCES: Readonly<Record<string, string>> = {
         ),
       renderClips: (id, opts) =>
         __need("render_storyboard_clips")(__merge(opts, { storyboard_id: id })),
+      renderSceneClips: (id, opts) =>
+        __need("render_storyboard_scene_clips")(
+          __merge(opts, { storyboard_id: id })
+        ),
       reviseClip: (id, target, instruction, opts) =>
         __need("revise_storyboard_clip")(
           __merge(opts, {

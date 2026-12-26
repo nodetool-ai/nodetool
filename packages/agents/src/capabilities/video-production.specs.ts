@@ -261,8 +261,9 @@ export const acceptVideoProductionCandidatesSpec: CapabilitySpec = {
   description:
     "Explicit Use take or Use draft. Validate the complete candidate map, " +
     "authorization, current targets, revisions, and timing before routing one " +
-    "atomic manifest to the host's shared destination adapter. A destination " +
-    "without that adapter is rejected and no media is changed.",
+    "atomic manifest. Timeline clip destinations are applied: each selected " +
+    "candidate becomes its clip's media in one write. Storyboard shot and " +
+    "script line destinations are rejected and no media is changed.",
   inputSchema: ACCEPT_VIDEO_PRODUCTION_CANDIDATES_SCHEMA,
   category: "write",
   userMessage: (params) =>

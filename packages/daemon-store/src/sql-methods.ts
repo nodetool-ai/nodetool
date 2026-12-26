@@ -901,17 +901,51 @@ export function sqlBackedMethods(
     },
     async registerRunTraceParents({ runId, parents }) {
       if (parents.length === 0) return;
-      const rows = await query(
-        "SELECT parents FROM nodetool_run_traces WHERE id = ? AND user_id = ? LIMIT 1",
-        [runId, ownerId]
-      );
-      if (!rows[0]) return;
-      const current = runTraceOf(rows[0]).parents;
-      const merged = dedupeParents(current, parents);
-      await exec(
-        "UPDATE nodetool_run_traces SET parents = ? WHERE id = ? AND user_id = ?",
-        [JSON.stringify(merged), runId, ownerId]
-      );
+      const txReply = await call("sql.tx.begin", {}, undefined, { requireCapabilities: [SQL_CAPABILITY] });
+      const txId = text(resultOf(txReply), "txId");
+      let settled = false;
+      const txQuery = async (sql: string, params: readonly unknown[] = []): Promise<Row[]> =>
+        parseSqlRows(await call("sql.query", { sql, params, txId }, undefined, { requireCapabilities: [SQL_CAPABILITY] }));
+      const txExec = async (sql: string, params: readonly unknown[] = []): Promise<number> =>
+        sqlChangesOf(await call("sql.exec", { sql, params, txId }, undefined, { requireCapabilities: [SQL_CAPABILITY] }));
+
+      try {
+        const targetRows = await txQuery(
+          "SELECT trace_id FROM nodetool_run_traces WHERE id = ? AND user_id = ? LIMIT 1",
+          [runId, ownerId]
+        );
+        if (!targetRows[0]) {
+          await call("sql.tx.rollback", { txId }, undefined, { requireCapabilities: [SQL_CAPABILITY] });
+          settled = true;
+          return;
+        }
+        const traceId = text(targetRows[0], "trace_id");
+        const traceRows = await txQuery(
+          "SELECT parents, parent_run_id FROM nodetool_run_traces WHERE trace_id = ? AND user_id = ?",
+          [traceId, ownerId]
+        );
+        if (!traceRows.some((row) => textOrNull(row, "parent_run_id") === null)) {
+          await call("sql.tx.rollback", { txId }, undefined, { requireCapabilities: [SQL_CAPABILITY] });
+          settled = true;
+          return;
+        }
+        let merged: RunTraceParent[] = [];
+        for (const row of traceRows) {
+          merged = dedupeParents(merged, runTraceOf(row).parents);
+        }
+        merged = dedupeParents(merged, parents);
+        await txExec(
+          "UPDATE nodetool_run_traces SET parents = ? WHERE trace_id = ? AND user_id = ?",
+          [JSON.stringify(merged), traceId, ownerId]
+        );
+        await call("sql.tx.commit", { txId }, undefined, { requireCapabilities: [SQL_CAPABILITY] });
+        settled = true;
+      } catch (error) {
+        if (!settled && txId) {
+          await call("sql.tx.rollback", { txId }, undefined, { requireCapabilities: [SQL_CAPABILITY] }).catch(() => {});
+        }
+        throw error;
+      }
     },
     async settleRunTrace({ runId, outcome }) {
       const endedAt = now().toISOString();

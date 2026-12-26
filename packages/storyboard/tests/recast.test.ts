@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { currentRenderInputs, stampRenderInputs } from "@nodetool-ai/protocol";
+import {
+  currentRenderInputs,
+  shortResourceId,
+  stampRenderInputs
+} from "@nodetool-ai/protocol";
 import type { Entity, Shot } from "@nodetool-ai/protocol";
 import type { StoryboardDocument } from "../src/document.js";
 import { recastStoryboard } from "../src/recast.js";
@@ -129,6 +133,64 @@ describe("recastStoryboard targeting", () => {
     });
     expect(result.substitutions).toEqual([]);
     expect(result.appended).toEqual([prop]);
+  });
+
+  it("resolves a unique 12-char short resource id in `replaces`", () => {
+    const fullId = "a1b2c3d4e5f600001111222233334444";
+    const fullNova = entity({ id: fullId, name: "Nova" });
+    const template = doc(
+      [shot({ id: "s1", index: 0, action: "Nova waits" })],
+      { entityIds: [fullId] }
+    );
+    const result = recastStoryboard({
+      document: template,
+      boardEntities: [fullNova, kai],
+      cast: [{ entity: vera, replaces: shortResourceId(fullId) }]
+    });
+    expect(result.substitutions).toEqual([{ from: fullNova, to: vera }]);
+    expect(result.recastKey).toBe(`${fullId}>x1`);
+    expect(result.document.shots[0].action).toBe("Vera waits");
+    expect(result.document.entityIds).toEqual(["x1"]);
+  });
+
+  it("throws an ambiguity error when a 12-char `replaces` prefix matches multiple entities", () => {
+    const first = entity({
+      id: "a1b2c3d4e5f600001111222233334444",
+      name: "Nova"
+    });
+    const second = entity({
+      id: "a1b2c3d4e5f6ffff1111222233334444",
+      name: "Kai"
+    });
+    const template = doc(
+      [shot({ id: "s1", index: 0, action: "Nova greets Kai" })],
+      { entityIds: [first.id, second.id] }
+    );
+    expect(() =>
+      recastStoryboard({
+        document: template,
+        boardEntities: [first, second],
+        cast: [{ entity: vera, replaces: "a1b2c3d4e5f6" }]
+      })
+    ).toThrow(/matches more than one/);
+  });
+
+  it("does not prefix-match a string shorter than 12 hex characters", () => {
+    const fullNova = entity({
+      id: "a1b2c3d4e5f600001111222233334444",
+      name: "Nova"
+    });
+    const template = doc(
+      [shot({ id: "s1", index: 0, action: "Nova waits" })],
+      { entityIds: [fullNova.id] }
+    );
+    const result = recastStoryboard({
+      document: template,
+      boardEntities: [fullNova, kai],
+      cast: [{ entity: vera, replaces: "a1b2c3d4" }]
+    });
+    expect(result.substitutions).toEqual([]);
+    expect(result.appended).toEqual([vera]);
   });
 });
 
@@ -686,5 +748,450 @@ describe("recastStoryboard reuse against the render record", () => {
       cast: [{ entity: restyled, replaces: "x1" }]
     });
     expect(fresh.invalidatedShotIds).toEqual(["s1", "s3"]);
+  });
+});
+
+describe("recastStoryboard covered_by invalidation and cleanup", () => {
+  const nova = entity({ id: "a1", name: "Nova" });
+  const vera = entity({ id: "x1", name: "Vera" });
+  const clip = (assetId: string) => ({
+    type: "video" as const,
+    asset_id: assetId,
+    uri: `asset://${assetId}`
+  });
+
+  it("clears covered_by and invalidates a follower shot whose own prompt moved", () => {
+    const template = doc(
+      [
+        shot({
+          id: "s1",
+          index: 0,
+          action: "Rain on the window",
+          clip: clip("c1"),
+          clip_versions: [clip("c1")],
+          status: "rendered"
+        }),
+        shot({
+          id: "s2",
+          index: 1,
+          action: "Nova steps forward",
+          keyframe: still("k2"),
+          keyframe_versions: [still("k2")],
+          covered_by: { shot_id: "s1", start_seconds: 2, end_seconds: 4 },
+          status: "rendered"
+        })
+      ],
+      { entityIds: ["a1"] }
+    );
+    const result = recastStoryboard({
+      document: template,
+      boardEntities: [nova],
+      cast: [{ entity: vera, replaces: "a1" }]
+    });
+    expect(result.keptShotIds).toEqual(["s1"]);
+    expect(result.invalidatedShotIds).toEqual(["s2"]);
+    expect(result.document.shots[0].clip?.asset_id).toBe("c1");
+    expect(result.document.shots[1].covered_by).toBeUndefined();
+    expect(result.document.shots[1].keyframe).toBeUndefined();
+    expect(result.document.shots[1].status).toBe("planned");
+  });
+
+  it("clears covered_by on a follower when only its motion moved and keeps its still", () => {
+    const ana = entity({ id: "a2", name: "Ana" });
+    const template = doc(
+      [
+        shot({
+          id: "s1",
+          index: 0,
+          action: "A quiet hallway",
+          entity_ids: ["a2"],
+          clip: clip("c1"),
+          clip_versions: [clip("c1")],
+          status: "rendered"
+        }),
+        shot({
+          id: "s2",
+          index: 1,
+          action: "A quiet doorway",
+          motion: "Nova walks past",
+          entity_ids: ["a2"],
+          keyframe: still("k2"),
+          keyframe_versions: [still("k2")],
+          covered_by: { shot_id: "s1", start_seconds: 2, end_seconds: 4 },
+          status: "rendered"
+        })
+      ],
+      { entityIds: ["a1", "a2"] }
+    );
+    const result = recastStoryboard({
+      document: template,
+      boardEntities: [nova, ana],
+      cast: [{ entity: vera, replaces: "a1" }]
+    });
+    expect(result.invalidatedShotIds).toEqual(["s2"]);
+    expect(result.document.shots[1].covered_by).toBeUndefined();
+    expect(result.document.shots[1].keyframe?.asset_id).toBe("k2");
+    expect(result.document.shots[1].status).toBe("keyframe_ready");
+  });
+
+  it("clears orphaned covered_by when the covering owner loses its clip", () => {
+    const template = doc(
+      [
+        shot({
+          id: "s1",
+          index: 0,
+          action: "Nova opens the door",
+          clip: clip("c1"),
+          clip_versions: [clip("c1")],
+          status: "rendered"
+        }),
+        shot({
+          id: "s2",
+          index: 1,
+          action: "Rain on the window",
+          keyframe: still("k2"),
+          keyframe_versions: [still("k2")],
+          covered_by: { shot_id: "s1", start_seconds: 2, end_seconds: 4 },
+          status: "rendered"
+        })
+      ],
+      { entityIds: ["a1"] }
+    );
+    const result = recastStoryboard({
+      document: template,
+      boardEntities: [nova],
+      cast: [{ entity: vera, replaces: "a1" }]
+    });
+    expect(result.invalidatedShotIds).toEqual(["s1", "s2"]);
+    expect(result.keptShotIds).toEqual([]);
+    expect(result.document.shots[0].clip).toBeUndefined();
+    expect(result.document.shots[1].covered_by).toBeUndefined();
+    expect(result.document.shots[1].keyframe?.asset_id).toBe("k2");
+    expect(result.document.shots[1].status).toBe("keyframe_ready");
+  });
+
+  it("clears orphaned covered_by when the covering owner was dropped on reuse", () => {
+    const existing = doc(
+      [
+        shot({
+          id: "s1",
+          index: 0,
+          action: "Rain on the window",
+          clip: clip("c1"),
+          clip_versions: [clip("c1")],
+          status: "rendered"
+        }),
+        shot({
+          id: "s2",
+          index: 1,
+          action: "An empty chair",
+          covered_by: { shot_id: "s1", start_seconds: 2, end_seconds: 4 },
+          status: "rendered"
+        })
+      ],
+      { entityIds: ["x1"] }
+    );
+    const updatedTemplate = doc(
+      [shot({ id: "s2", index: 0, action: "An empty chair" })],
+      { entityIds: ["a1"] }
+    );
+    const result = recastStoryboard({
+      document: updatedTemplate,
+      sourceId: "board-1",
+      boardEntities: [nova],
+      cast: [{ entity: vera, replaces: "a1" }],
+      existing
+    });
+    expect(result.droppedShotIds).toEqual(["s1"]);
+    expect(result.invalidatedShotIds).toEqual(["s2"]);
+    expect(result.keptShotIds).toEqual([]);
+    expect(result.document.shots[0].covered_by).toBeUndefined();
+    expect(result.document.shots[0].status).toBe("planned");
+  });
+
+  it("keeps covered_by and rendered status when neither owner nor follower moved", () => {
+    const template = doc(
+      [
+        shot({
+          id: "s1",
+          index: 0,
+          action: "Rain on the window",
+          clip: clip("c1"),
+          clip_versions: [clip("c1")],
+          status: "rendered"
+        }),
+        shot({
+          id: "s2",
+          index: 1,
+          action: "An empty chair",
+          covered_by: { shot_id: "s1", start_seconds: 2, end_seconds: 4 },
+          status: "rendered"
+        })
+      ],
+      { entityIds: ["a1"] }
+    );
+    const result = recastStoryboard({
+      document: template,
+      boardEntities: [nova],
+      cast: [{ entity: vera, replaces: "a1" }]
+    });
+    expect(result.invalidatedShotIds).toEqual([]);
+    expect(result.keptShotIds).toEqual(["s1", "s2"]);
+    expect(result.document.shots[1].covered_by).toEqual({
+      shot_id: "s1",
+      start_seconds: 2,
+      end_seconds: 4
+    });
+    expect(result.document.shots[1].status).toBe("rendered");
+  });
+});
+
+describe("recastStoryboard production reference_bindings and local_direction", () => {
+  const widget = entity({
+    id: "p1",
+    kind: "prop",
+    name: "Widget",
+    descriptor: "red bottle",
+    reference_images: [{ type: "image", asset_id: "widget-img" }]
+  });
+  const gizmo = entity({
+    id: "p2",
+    kind: "prop",
+    name: "Gizmo",
+    descriptor: "blue can",
+    reference_images: [{ type: "image", asset_id: "gizmo-img" }]
+  });
+  const ana = entity({ id: "a1", name: "Ana" });
+  const clip = (assetId: string) => ({
+    type: "video" as const,
+    asset_id: assetId,
+    uri: `asset://${assetId}`
+  });
+
+  it("remaps shot and creative_context reference_bindings and renames local_direction", () => {
+    const template = doc(
+      [
+        shot({
+          id: "s1",
+          index: 0,
+          action: "Tabletop shot",
+          entity_ids: ["a1"],
+          production: {
+            schema_version: 1,
+            speech_mode: "none",
+            requested_take_count: 1,
+            local_direction: "Keep Widget label sharp",
+            reference_bindings: [
+              {
+                kind: "product",
+                entity_id: "p1",
+                asset_id: "widget-img",
+                label: "Widget front"
+              },
+              {
+                kind: "style",
+                asset_id: "style-keep",
+                label: "Warm studio"
+              }
+            ]
+          }
+        })
+      ],
+      {
+        entityIds: ["a1", "p1"],
+        creative_context: {
+          schema_version: 1,
+          reference_bindings: [
+            { kind: "product", asset_id: "widget-img", label: "Widget hero" }
+          ]
+        }
+      }
+    );
+
+    const result = recastStoryboard({
+      document: template,
+      boardEntities: [ana, widget],
+      cast: [{ entity: gizmo, replaces: "p1" }]
+    });
+
+    expect(result.document.shots[0].production?.local_direction).toBe(
+      "Keep Gizmo label sharp"
+    );
+    expect(result.document.shots[0].production?.reference_bindings).toEqual([
+      {
+        kind: "product",
+        entity_id: "p2",
+        asset_id: "gizmo-img",
+        label: "Gizmo front"
+      },
+      {
+        kind: "style",
+        asset_id: "style-keep",
+        label: "Warm studio"
+      }
+    ]);
+    expect(result.document.creative_context?.reference_bindings).toEqual([
+      { kind: "product", asset_id: "gizmo-img", label: "Gizmo hero" }
+    ]);
+  });
+
+  it("drops stale entity reference bindings when the replacement has no reference images", () => {
+    const bareGizmo = entity({
+      id: "p2",
+      kind: "prop",
+      name: "Gizmo",
+      descriptor: "blue can"
+    });
+    const template = doc(
+      [
+        shot({
+          id: "s1",
+          index: 0,
+          action: "Tabletop shot",
+          production: {
+            schema_version: 1,
+            speech_mode: "none",
+            requested_take_count: 1,
+            reference_bindings: [
+              { kind: "product", entity_id: "p1", asset_id: "widget-img" }
+            ]
+          }
+        })
+      ],
+      {
+        entityIds: ["p1"],
+        creative_context: {
+          schema_version: 1,
+          reference_bindings: [{ kind: "product", asset_id: "widget-img" }]
+        }
+      }
+    );
+    const result = recastStoryboard({
+      document: template,
+      boardEntities: [widget],
+      cast: [{ entity: bareGizmo, replaces: "p1" }]
+    });
+    expect(result.document.shots[0].production?.reference_bindings).toEqual([]);
+    expect(result.document.creative_context?.reference_bindings).toEqual([]);
+  });
+
+  it("invalidates only the clip when local_direction changes and leaves the still intact", () => {
+    const template = doc(
+      [
+        shot({
+          id: "s1",
+          index: 0,
+          action: "A quiet studio table",
+          entity_ids: ["a1"],
+          keyframe: still("k1"),
+          keyframe_versions: [still("k1")],
+          clip: clip("c1"),
+          clip_versions: [clip("c1")],
+          status: "rendered",
+          production: {
+            schema_version: 1,
+            speech_mode: "none",
+            requested_take_count: 1,
+            local_direction: "Hold on Widget for two beats"
+          }
+        })
+      ],
+      { entityIds: ["a1", "p1"] }
+    );
+    const result = recastStoryboard({
+      document: template,
+      boardEntities: [ana, widget],
+      cast: [{ entity: gizmo, replaces: "p1" }]
+    });
+    expect(result.invalidatedShotIds).toEqual(["s1"]);
+    expect(result.document.shots[0].keyframe?.asset_id).toBe("k1");
+    expect(result.document.shots[0].clip).toBeUndefined();
+    expect(result.document.shots[0].status).toBe("keyframe_ready");
+  });
+
+  it("invalidates the clip when reference_bindings remap on fresh recast and on reuse", () => {
+    const template = doc(
+      [
+        shot({
+          id: "s1",
+          index: 0,
+          action: "A quiet studio table",
+          render_mode: "direct",
+          entity_ids: ["a1"],
+          keyframe: still("k1"),
+          keyframe_versions: [still("k1")],
+          clip: clip("c1"),
+          clip_versions: [clip("c1")],
+          status: "rendered",
+          production: {
+            schema_version: 1,
+            speech_mode: "none",
+            requested_take_count: 1,
+            reference_bindings: [
+              { kind: "product", entity_id: "p1", asset_id: "widget-img" }
+            ]
+          }
+        })
+      ],
+      { entityIds: ["a1", "p1"] }
+    );
+
+    const fresh = recastStoryboard({
+      document: template,
+      sourceId: "board-1",
+      boardEntities: [ana, widget],
+      cast: [{ entity: gizmo, replaces: "p1" }]
+    });
+    expect(fresh.invalidatedShotIds).toEqual(["s1"]);
+    expect(fresh.document.shots[0].keyframe?.asset_id).toBe("k1");
+    expect(fresh.document.shots[0].clip).toBeUndefined();
+
+    // Stamp a rendered clip on the copy, then swap gizmo's reference image on reuse.
+    const board = boardRenderContext(fresh.document, [ana, gizmo]);
+    const stampedClip = {
+      ...clip("c2"),
+      render_inputs: stampRenderInputs(
+        currentRenderInputs(fresh.document.shots[0], {
+          ...board,
+          reference_asset_ids: []
+        }, "clip")
+      )
+    };
+    const existing: StoryboardDocument = {
+      ...fresh.document,
+      shots: [
+        {
+          ...fresh.document.shots[0],
+          clip: stampedClip,
+          clip_versions: [stampedClip],
+          status: "rendered"
+        }
+      ]
+    };
+
+    const unchangedReuse = recastStoryboard({
+      document: template,
+      sourceId: "board-1",
+      boardEntities: [ana, widget],
+      cast: [{ entity: gizmo, replaces: "p1" }],
+      existing
+    });
+    expect(unchangedReuse.invalidatedShotIds).toEqual([]);
+    expect(unchangedReuse.document.shots[0].clip?.asset_id).toBe("c2");
+
+    const updatedGizmo = entity({
+      ...gizmo,
+      reference_images: [{ type: "image", asset_id: "gizmo-img-v2" }]
+    });
+    const changedReuse = recastStoryboard({
+      document: template,
+      sourceId: "board-1",
+      boardEntities: [ana, widget],
+      cast: [{ entity: updatedGizmo, replaces: "p1" }],
+      existing
+    });
+    expect(changedReuse.invalidatedShotIds).toEqual(["s1"]);
+    expect(changedReuse.document.shots[0].clip).toBeUndefined();
+    expect(changedReuse.document.shots[0].status).toBe("keyframe_ready");
   });
 });

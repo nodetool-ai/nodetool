@@ -532,10 +532,14 @@ export class CodexProvider extends OpenAIProvider {
     for (const m of args.messages) {
       if (m.role === "system") continue;
       if (m.role === "tool") {
+        const parts = codexInputParts(m.content);
+        const hasImage = parts.some((p) => p.type === "input_image");
         input.push({
           type: "function_call_output",
           call_id: m.toolCallId ?? "",
-          output: sanitizeCodexControlTokens(textOf(m.content))
+          output: hasImage
+            ? parts
+            : sanitizeCodexControlTokens(textOf(m.content))
         });
         continue;
       }
@@ -551,17 +555,26 @@ export class CodexProvider extends OpenAIProvider {
           });
         }
       }
+      if (m.role === "user") {
+        const parts = codexInputParts(m.content);
+        if (parts.length === 0) continue;
+        input.push({
+          type: "message",
+          role: "user",
+          content: parts
+        });
+        continue;
+      }
       // Skip empty message items: an assistant tool-call round carries its
       // payload in the function_call items above and has no text of its own.
       // Emitting an empty output_text on every round-trip both bloats the
       // request and can confuse the backend.
       const text = sanitizeCodexControlTokens(textOf(m.content));
       if (!text) continue;
-      const partType = m.role === "assistant" ? "output_text" : "input_text";
       input.push({
         type: "message",
         role: m.role,
-        content: [{ type: partType, text }]
+        content: [{ type: "output_text", text }]
       });
     }
 
@@ -822,6 +835,39 @@ export class CodexProvider extends OpenAIProvider {
 }
 
 /** Flatten a message's content to plain text. */
+function codexInputParts(
+  content: Message["content"]
+): Array<Record<string, unknown>> {
+  if (content == null) return [];
+  if (isString(content)) {
+    const text = sanitizeCodexControlTokens(content);
+    return text ? [{ type: "input_text", text }] : [];
+  }
+  const parts: Array<Record<string, unknown>> = [];
+  for (const part of content) {
+    if (part.type === "text") {
+      const text = sanitizeCodexControlTokens(part.text);
+      if (text) parts.push({ type: "input_text", text });
+    } else if (part.type === "image_url") {
+      const img = part.image;
+      let imageUrl: string | undefined;
+      if (isString(img.uri) && img.uri) {
+        imageUrl = img.uri;
+      } else if (isString(img.data) && img.data) {
+        imageUrl = img.data.startsWith("data:")
+          ? img.data
+          : `data:${img.mimeType ?? "image/jpeg"};base64,${img.data}`;
+      } else if (img.data instanceof Uint8Array && img.data.length > 0) {
+        imageUrl = `data:${img.mimeType ?? "image/jpeg"};base64,${Buffer.from(img.data).toString("base64")}`;
+      }
+      if (imageUrl) {
+        parts.push({ type: "input_image", image_url: imageUrl });
+      }
+    }
+  }
+  return parts;
+}
+
 function textOf(content: Message["content"]): string {
   if (content == null) return "";
   if (isString(content)) return content;

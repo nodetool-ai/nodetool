@@ -102,6 +102,10 @@ reacts and how, and give the reaction its own shot or its own time inside the
 shot. A reaction is a beat too: something lands, the character takes it, and
 something changes in their behaviour.
 
+At the turn of the scene, write the change itself in steps: what the eyes,
+breath and mouth do before it lands, what stops, and what they do after. The
+start and end expressions alone give the model a jump between two faces.
+
 ## Scale of performance
 
 Performance size matches shot size. A wide can carry a large gesture; a

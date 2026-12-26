@@ -95,8 +95,7 @@ import type {
   CapabilityModule,
   CapabilityRun
 } from "./types.js";
-
-type ToolError = { error: string };
+import { type ToolError, isToolError } from "./tool-error.js";
 
 /** Seconds of media one call decodes when the caller names no cap. */
 const DEFAULT_MAX_SECONDS = 600;
@@ -174,11 +173,6 @@ async function loadMedia(
   }
   return bytes;
 }
-
-const isError = (value: unknown): value is ToolError =>
-  typeof value === "object" &&
-  value !== null &&
-  typeof (value as ToolError).error === "string";
 
 /**
  * Decimate a series to at most `budget` points by keeping the entry each
@@ -389,7 +383,7 @@ async function loadAudio(
   field: string
 ): Promise<{ audio: DecodedAudio; bytes: Uint8Array } | ToolError> {
   const bytes = await loadMedia(run, params[field], field);
-  if (isError(bytes)) return bytes;
+  if (isToolError(bytes)) return bytes;
   const maxSeconds = clamp(params["max_seconds"], DEFAULT_MAX_SECONDS, 1, 3600);
   let audio: DecodedAudio | null;
   try {
@@ -430,7 +424,7 @@ const analyzeAudio: CapabilityExport = {
   spec: analyzeAudioSpec,
   impl: async (run, params) => {
     const loaded = await loadAudio(run, params, "audio");
-    if (isError(loaded)) return loaded;
+    if (isToolError(loaded)) return loaded;
     const { audio } = loaded;
 
     const frameMs = clamp(params["frame_ms"], 50, 5, 1000);
@@ -519,7 +513,7 @@ const analyzeAudioSpectrum: CapabilityExport = {
   spec: analyzeAudioSpectrumSpec,
   impl: async (run, params) => {
     const loaded = await loadAudio(run, params, "audio");
-    if (isError(loaded)) return loaded;
+    if (isToolError(loaded)) return loaded;
     const { audio } = loaded;
 
     const mono = toMono(audio.samples, audio.channels);
@@ -652,7 +646,7 @@ const detectAudioEvents: CapabilityExport = {
   spec: detectAudioEventsSpec,
   impl: async (run, params) => {
     const loaded = await loadAudio(run, params, "audio");
-    if (isError(loaded)) return loaded;
+    if (isToolError(loaded)) return loaded;
     const { audio } = loaded;
 
     const sensitivity = clamp(params["onset_sensitivity"], 1.5, 0.1, 10);
@@ -854,7 +848,7 @@ async function loadVideo(
   params: Record<string, unknown>
 ): Promise<{ bytes: Uint8Array; info: ContainerInfo } | ToolError> {
   const bytes = await loadMedia(run, params["video"], "video");
-  if (isError(bytes)) return bytes;
+  if (isToolError(bytes)) return bytes;
   let info: ContainerInfo;
   try {
     info = await probeContainer(bytes);
@@ -879,7 +873,7 @@ const analyzeVideo: CapabilityExport = {
   spec: analyzeVideoSpec,
   impl: async (run, params) => {
     const loaded = await loadVideo(run, params);
-    if (isError(loaded)) return loaded;
+    if (isToolError(loaded)) return loaded;
     const { bytes, info } = loaded;
 
     const sampleFps = clamp(params["sample_fps"], DEFAULT_SAMPLE_FPS, 0.1, 30);
@@ -981,7 +975,7 @@ const detectVideoScenes: CapabilityExport = {
   spec: detectVideoScenesSpec,
   impl: async (run, params) => {
     const loaded = await loadVideo(run, params);
-    if (isError(loaded)) return loaded;
+    if (isToolError(loaded)) return loaded;
     const { bytes, info } = loaded;
 
     const sampleFps = clamp(

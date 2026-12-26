@@ -24,7 +24,7 @@ describe("tabCanRename", () => {
 });
 
 
-it.each(["storyboard", "script"] as const)("advertises a persisted rename strategy for %s", (type) => {
+it.each(["storyboard", "script", "canvas"] as const)("advertises a persisted rename strategy for %s", (type) => {
   expect(tabCanRename(type)).toBe(true);
   expect(renameStrategy(type)).toBe(type);
 });

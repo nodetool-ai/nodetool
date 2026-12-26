@@ -340,13 +340,16 @@ export class NodeRegistry {
     if (!NodeClass) {
       throw new Error(`Unknown node type: ${descriptor.type}`);
     }
-    const properties =
-      descriptor.properties ?? {};
+    const properties = descriptor.dynamic_properties
+      ? { ...(descriptor.properties ?? {}), ...descriptor.dynamic_properties }
+      : (descriptor.properties ?? {});
     // Slot declarations must be visible to `assign()` before it stores the
     // dynamic values, so they can be coerced against their declared type.
+    // Place `_dynamic_inputs` last so a stale entry in `properties` or
+    // `dynamic_properties` cannot override `descriptor.dynamic_inputs`.
     const instance = new NodeClass(
       descriptor.dynamic_inputs
-        ? { _dynamic_inputs: descriptor.dynamic_inputs, ...properties }
+        ? { ...properties, _dynamic_inputs: descriptor.dynamic_inputs }
         : properties
     );
     instance.__node_id = descriptor.id;
@@ -616,9 +619,13 @@ export function hydrateGraphNodeFlags(
   registry: Pick<NodeRegistry, "getClass" | "resolveMetadata">
 ): HydratedGraphData {
   const nodes = graph.nodes.map((node) => {
-    const cls = registry.getClass(node.type);
-    // Fall back to loaded metadata only for class-less (Python) nodes.
+    let cls = registry.getClass(node.type);
+    // Fall back to loaded metadata for class-less (Python) nodes and legacy
+    // `...Node` suffixes whose canonical class is registered under `meta.node_type`.
     const meta = cls ? undefined : registry.resolveMetadata(node.type);
+    if (!cls && meta?.node_type && meta.node_type !== node.type) {
+      cls = registry.getClass(meta.node_type);
+    }
     const derivedSlots = cls?.resolveDynamicSlots?.(node);
     const dynamicInputs = mergeDerivedSlots(
       derivedSlots?.dynamic_inputs,
@@ -733,7 +740,8 @@ export function createGraphNodeTypeResolver(
       // whose mode lives in its own properties, so the closure travels to the
       // merge site instead. Absent for every class without the hook, which
       // keeps `Graph.loadFromDict` on exactly today's path.
-      const cls = registry.getClass(nodeType);
+      const cls =
+        registry.getClass(nodeType) ?? registry.getClass(metadata.node_type);
       const resolveStreamingInput = cls?.resolveStreamingInput;
       const resolveDynamicSlots = cls?.resolveDynamicSlots;
 

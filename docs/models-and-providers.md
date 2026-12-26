@@ -66,7 +66,7 @@ Most people need one row from the first table. The other tables are for running 
 | Cheaper Inference | Claude, GPT, Gemini, DeepSeek, and more |
 | Runcrate | DeepSeek, Qwen, GLM, Kimi, GPT-OSS, and other downloadable models |
 | Standard Compute | Downloadable and commercial models, plus a `StandardCompute` model that picks one for you |
-| UberLLM | Claude, GPT, Gemini, DeepSeek, Qwen, and more, plus image models such as FLUX, Seedream, and Qwen Image |
+| MartLLM (formerly UberLLM) | Claude, Gemini, DeepSeek, Qwen, and more, plus image models such as FLUX, Seedream, and Qwen Image |
 | Morse | GLM, DeepSeek, Qwen, Kimi, and other downloadable models, including uncensored variants |
 | Atlara | DeepSeek, GLM, Qwen, and other downloadable models, plus Claude, GPT, and Gemini |
 | bf16.ai | Uncensored DeepSeek, GLM, Qwen, and Kimi models, plus `bf16/auto*` smart router aliases |

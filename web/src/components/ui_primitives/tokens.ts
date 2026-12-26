@@ -242,6 +242,8 @@ export const Z_INDEX = {
   modal: 200,
   tooltip: 300,
   toast: 400,
+  /** Above React Flow's 1000 selected-node z-index boost inside the viewport. */
+  canvasTagOverlay: 2000,
 } as const;
 
 /**

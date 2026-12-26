@@ -14,6 +14,7 @@ import {
   type AppDocMeta,
   type BindableWorkflow
 } from "../src/doc-ops.js";
+import { operationTarget, type OperationBinding } from "../src/document.js";
 
 const workflow: BindableWorkflow = {
   inputs: [{ nodeId: "in-1", name: "prompt", label: "Prompt" }],
@@ -308,6 +309,51 @@ describe("bindingTargets", () => {
     expect(targets.operations[1].outputs[0].binding).toBe("op:version-2/out:newOutput");
   });
 
+  it("resolves IO and workflowId from an explicit workflow target", () => {
+    const meta: AppDocMeta = {
+      ...EMPTY_DOC_META,
+      operations: [
+        {
+          id: "host_explicit",
+          name: "Host explicit",
+          workflowId: "",
+          target: { kind: "workflow", workflowId: "wf-1" },
+          inputs: {},
+          outputs: {},
+          policy: "replace"
+        },
+        {
+          id: "other_explicit",
+          name: "Other explicit",
+          workflowId: "wf-stale",
+          target: { kind: "workflow", workflowId: "wf-9", workflowVersion: 2 },
+          inputs: {},
+          outputs: {},
+          policy: "replace"
+        }
+      ]
+    };
+    const targets = bindingTargets(
+      meta,
+      "wf-1",
+      workflow,
+      undefined,
+      new Map([["wf-9", other]])
+    );
+    expect(targets.operations[0]).toMatchObject({
+      operationId: "host_explicit",
+      workflowId: "wf-1",
+      ioAvailable: true
+    });
+    expect(targets.operations[0].inputs[0].binding).toBe("op:host_explicit/in:in-1");
+    expect(targets.operations[1]).toMatchObject({
+      operationId: "other_explicit",
+      workflowId: "wf-9",
+      ioAvailable: true
+    });
+    expect(targets.operations[1].inputs[0].binding).toBe("op:other_explicit/in:in-9");
+  });
+
   it("includes declared variables and the graph's SetVariable channels", () => {
     const { meta } = declareVariable(EMPTY_DOC_META, {
       id: "lang",
@@ -378,5 +424,65 @@ describe("updateOperation retargeting", () => {
       workflowVersion: 7
     });
     expect(operation?.inputs).toEqual({ "node-1": { from: "widget" } });
+  });
+
+  it("updates and clears an explicit workflow target cleanly", () => {
+    const explicit: OperationBinding = {
+      ...mapped,
+      workflowId: "",
+      target: { kind: "workflow", workflowId: "wf-1", workflowVersion: 2 }
+    };
+
+    const versionOnly = updateOperation(withOp(explicit), "main", {
+      workflowVersion: 5
+    }).operation!;
+    expect(operationTarget(versionOnly)).toEqual({
+      kind: "workflow",
+      workflowId: "wf-1",
+      workflowVersion: 5
+    });
+    expect(versionOnly.inputs).toEqual({ "node-1": { from: "widget" } });
+
+    const switched = updateOperation(withOp(explicit), "main", {
+      workflowId: "wf-2"
+    }).operation!;
+    expect(switched.workflowId).toBe("wf-2");
+    expect(switched.target).toBeUndefined();
+    expect(operationTarget(switched)).toEqual({
+      kind: "workflow",
+      workflowId: "wf-2"
+    });
+    expect(switched.inputs).toEqual({});
+    expect(switched.outputs).toEqual({});
+
+    const viaTarget = updateOperation(withOp(mapped), "main", {
+      target: { kind: "workflow", workflowId: "wf-3", workflowVersion: 4 }
+    }).operation!;
+    expect(viaTarget.workflowId).toBe("wf-3");
+    expect(viaTarget.workflowVersion).toBe(4);
+    expect(operationTarget(viaTarget)).toEqual({
+      kind: "workflow",
+      workflowId: "wf-3",
+      workflowVersion: 4
+    });
+    expect(viaTarget.inputs).toEqual({});
+  });
+
+  it("clears a script target when patched to a workflowId", () => {
+    const scriptOp: OperationBinding = {
+      ...mapped,
+      workflowId: "",
+      target: { kind: "script", scriptId: "s-1", scriptVersion: 1 }
+    };
+    const switched = updateOperation(withOp(scriptOp), "main", {
+      workflowId: "wf-2"
+    }).operation!;
+    expect(switched.target).toBeUndefined();
+    expect(operationTarget(switched)).toEqual({
+      kind: "workflow",
+      workflowId: "wf-2"
+    });
+    expect(switched.inputs).toEqual({});
+    expect(switched.outputs).toEqual({});
   });
 });

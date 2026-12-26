@@ -253,7 +253,9 @@ export function focusedUiToolNames(
         ? "ui_3d_"
         : uiContext?.source === "game_assistant"
           ? "ui_game_"
-          : null;
+          : uiContext?.source === "canvas_assistant"
+            ? "ui_canvas_"
+            : null;
     return prefix === null ? [] : [...toolNames].filter((name) => name.startsWith(prefix));
   }
 
@@ -448,7 +450,8 @@ const UI_SURFACE_LABELS = {
   document: "Markdown document",
   entity: "reference",
   chat: "chat",
-  app_run: "running chat app"
+  app_run: "running chat app",
+  canvas: "creative canvas"
 } satisfies Record<UiSurfaceType, string>;
 
 /** Longest selected text quoted to the agent, in characters. */
@@ -471,7 +474,8 @@ const CHAT_SOURCE_LABELS = {
   audio_assistant: "audio editor assistant",
   document_assistant: "document editor assistant",
   entity_assistant: "reference assistant",
-  app_run: "chat app"
+  app_run: "chat app",
+  canvas_assistant: "creative canvas assistant"
 } satisfies Record<ChatSource, string>;
 
 /**
@@ -617,6 +621,7 @@ export function buildUiGuidanceSection(
     open.length === 0 &&
     source !== "timeline_assistant" &&
     source !== "entity_assistant" &&
+    source !== "canvas_assistant" &&
     !hasNativeGameHostTools
   ) {
     return "";
@@ -726,7 +731,37 @@ export function buildUiGuidanceSection(
     open.some((ref) => ref.type === "storyboard");
   if (hasStoryboard) {
     lines.push(
-      "To render a storyboard, do not author a workflow: `render_storyboard_stills` then `render_storyboard_clips` call the image/video model per shot and save the results onto the board, and `assemble_storyboard_timeline` lays the rendered clips into a timeline sequence. Stills are cheap and clips are not — render the stills, look at them, then spend."
+      "To render a storyboard, do not author a workflow: `render_storyboard_stills` renders each shot's still and `render_storyboard_scene_clips` renders neighboring shots of a scene as one video (`render_storyboard_clips` only for the lone shots it reports), saving the results onto the board, and `assemble_storyboard_timeline` lays the rendered clips into a timeline sequence. Stills are cheap and clips are not — render the stills, look at them, then spend."
+    );
+  }
+
+  const hasCanvas =
+    source === "canvas_assistant" ||
+    focused?.type === "canvas" ||
+    open.some((ref) => ref.type === "canvas");
+  if (hasCanvas) {
+    lines.push(
+      "A creative canvas is a shared visual board and your PRIMARY way to respond. The chat panel is hidden by default, so never leave explanations, options, breakdowns, or questions only in chat text. Every substantive response must be placed on the canvas."
+    );
+    lines.push(
+      "Respond visually first, not with walls of prose:\n" +
+        "- Use `ui_canvas_add_svg` for diagrams, flowcharts, lighting or camera plots, scene blocking, wireframes, story arcs, character proportions, icons, and visual schematics.\n" +
+        "- Use `generate_image` (or image editing tools after `ui_canvas_export_items`) + `ui_canvas_add_images` for concept art, visual directions, moodboards, and variations, with a short caption per image explaining how it differs.\n" +
+        "- Use `ui_canvas_draw` to circle, highlight, point to, or sketch directly over images or on the board.\n" +
+        "- Use `ui_canvas_add_cards` to lay out 2–6 concepts or options side-by-side in a clean frame instead of stacking overlapping text blocks.\n" +
+        "- Use `ui_canvas_add_text` for concise captions, notes, or questions, `ui_canvas_annotate` for a short note or question next to a specific item, and `ui_canvas_connect` + `ui_canvas_group` to express spatial structure and relationships."
+    );
+    lines.push(
+      "Before you write, develop or repair the story of a film, scene, ad, social video, documentary or brand film, load the `film-story-structure` skill, unless its instructions are already in this conversation. That covers concepts, scripts, beat sheets and shot breakdowns. Load it before the first card or image. Skip it for moodboards, single images, diagrams and layout work."
+    );
+    lines.push(
+      "Maintain high spatial awareness: a message from the canvas carries a picture of what the user sees, with a yellow number on each item, and lists the selection, the remarks attached to it, and what changed since the last message. The numbers are the items' names for you and the user, and the canvas tools accept them as ids. Notes, strokes and arrows attached to an item are part of the request about that item. Call `ui_canvas_get_state` for items the message does not list, and `ui_canvas_view_items` to look closer, to look elsewhere, or to check your own work after you place it. A picture of the canvas is for reading only: to edit an image, use its asset. Place new work beside or below the relevant selection or frame using `beside` placement rather than guessing raw pixel coordinates, connect derived items with labeled arrows (`ui_canvas_connect`), and call `ui_canvas_focus` on what you added. Do not remove or move the user's items unless asked, and record a choice with `ui_canvas_set_decision` only when the user states it."
+    );
+    lines.push(
+      "Linked items (`type: \"linked\"`) carry `linked_kind` and `ref_id` (and `shot_id` for shots): when the user asks to edit a linked document, script, storyboard, sketch, timeline, or asset in place, edit the underlying resource directly with its server tool (`edit_document`, `edit_script`, `edit_storyboard`, `edit_sketch`, `edit_timeline`, etc.) so the linked card updates live."
+    );
+    lines.push(
+      "Keep your final chat reply minimal: one short sentence summarizing what you put on the canvas."
     );
   }
   return lines.join("\n");

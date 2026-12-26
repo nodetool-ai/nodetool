@@ -234,11 +234,14 @@ export async function createNativeRenderer3D(
     uploadedModelTextureVariants: 0,
     softDepthPasses: 0
   };
+  let contextGeneration = 0;
+  let restoreChain: Promise<void> = Promise.resolve();
   const dispose = (): void => {
     if (disposed) {
       return;
     }
     disposed = true;
+    contextGeneration += 1;
     options.canvas.removeEventListener("webglcontextlost", contextLost);
     options.canvas.removeEventListener("webglcontextrestored", contextRestored);
     for (const instance of instances.values()) {
@@ -278,11 +281,15 @@ export async function createNativeRenderer3D(
   };
   const contextLost = (event: Event): void => {
     event.preventDefault();
+    contextGeneration += 1;
     lost = true;
     stats.contextLost = true;
     options.onContextLost?.();
   };
-  const restoreResources = async (): Promise<void> => {
+  const restoreResources = async (generation: number): Promise<void> => {
+    if (disposed || generation !== contextGeneration) {
+      return;
+    }
     for (const texture of textures) {
       texture.needsUpdate = true;
     }
@@ -293,7 +300,7 @@ export async function createNativeRenderer3D(
     post?.dispose();
     post = undefined;
     await environment.contextRestored();
-    if (disposed) {
+    if (disposed || generation !== contextGeneration) {
       return;
     }
     const rebuilt = environment.environments.size
@@ -303,7 +310,7 @@ export async function createNativeRenderer3D(
           resolveNativeBuiltin
         )
       : undefined;
-    if (disposed) {
+    if (disposed || generation !== contextGeneration) {
       rebuilt?.dispose();
       return;
     }
@@ -316,16 +323,25 @@ export async function createNativeRenderer3D(
     options.onContextRestored?.();
   };
   const contextRestored = (): void => {
-    void restoreResources().catch((error) => {
-      const failure = error instanceof Error ? error : new Error(String(error));
-      if (options.onError) {
-        options.onError(failure);
-      } else {
-        queueMicrotask(() => {
-          throw failure;
-        });
-      }
-    });
+    if (disposed) {
+      return;
+    }
+    const generation = ++contextGeneration;
+    restoreChain = restoreChain
+      .then(() => restoreResources(generation))
+      .catch((error: unknown) => {
+        if (disposed || generation !== contextGeneration) {
+          return;
+        }
+        const failure = error instanceof Error ? error : new Error(String(error));
+        if (options.onError) {
+          options.onError(failure);
+        } else {
+          queueMicrotask(() => {
+            throw failure;
+          });
+        }
+      });
   };
   const render = (frame: NativeFrame): void => {
     if (disposed) {

@@ -1070,7 +1070,9 @@ export class Asset extends DBModel {
       // Prefix match, like searchAssetsGlobal: a "image" filter must find
       // "image/png". Exact equality only matched legacy bare-type rows.
       const sanitizedType = contentType.replace(/[%_\\]/g, "\\$&");
-      conditions.push(like(assets.content_type, `${sanitizedType}%`));
+      conditions.push(
+        sql`${assets.content_type} LIKE ${`${sanitizedType}%`} ESCAPE '\\'`
+      );
     }
     if (workflowId) {
       conditions.push(eq(assets.workflow_id, workflowId));
@@ -1178,11 +1180,13 @@ export class Asset extends DBModel {
 
     const conditions = [
       eq(assets.user_id, userId),
-      like(assets.name, `%${sanitized}%`)
+      sql`${assets.name} LIKE ${`%${sanitized}%`} ESCAPE '\\'`
     ];
     if (contentType) {
       const sanitizedType = contentType.replace(/[%_\\]/g, "\\$&");
-      conditions.push(like(assets.content_type, `${sanitizedType}%`));
+      conditions.push(
+        sql`${assets.content_type} LIKE ${`${sanitizedType}%`} ESCAPE '\\'`
+      );
     }
     if (projectId) {
       conditions.push(eq(assets.project_id, projectId));
@@ -1373,7 +1377,7 @@ export class Asset extends DBModel {
     }
 
     const folderDict = folder.toRow();
-    folderDict.children = await recursiveFetch(folderId);
+    folderDict.children = await recursiveFetch(folder.id);
 
     return { assets: [folderDict] };
   }

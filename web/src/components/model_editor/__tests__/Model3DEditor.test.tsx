@@ -88,15 +88,13 @@ jest.mock("three/examples/jsm/exporters/USDZExporter.js", () => ({ USDZExporter:
 
 jest.mock("../../../utils/downloadResponse", () => ({ saveBlobAsFile: jest.fn() }));
 
-jest.mock("../Model3DChatPanel", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../Model3DChatPanel", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
-jest.mock("../AiRenderPanel", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../AiRenderPanel", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 const renderEditor = (
   props: Partial<React.ComponentProps<typeof Model3DEditor>> = {},

@@ -9,6 +9,7 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
 import { Command } from "commander";
 import {
+  createTimelineVersionStore,
   registerTimelineVersionsCommands,
   toVersionListItem,
   parseVersionNumber,
@@ -402,4 +403,114 @@ describe("timeline versions helpers", () => {
       expect(() => parseVersionNumber(bad)).toThrow(/positive integer/);
     }
   });
+});
+
+describe("timeline versions short timeline IDs", () => {
+  const fullId = "0196a1b2c3d4e5f6a7b8c9d0e1f2a3b4";
+  const shortId = fullId.slice(0, 12);
+
+  function buildShortIdProgram() {
+    const deletedVersions: number[] = [];
+    const seqRow: TimelineSequenceRow = { ...sequence(), id: fullId };
+    const verRow: TimelineVersionRow & { delete: () => Promise<void> } = {
+      ...versionRow({ timeline_id: fullId, version: 2 }),
+      delete: vi.fn(async () => {
+        deletedVersions.push(2);
+      })
+    };
+    const findSequenceById = vi.fn(async (id: string) =>
+      id === fullId || id === shortId ? seqRow : null
+    );
+    const listForTimeline = vi.fn(async (timelineId: string) =>
+      timelineId === fullId ? [verRow] : []
+    );
+    const findByVersion = vi.fn(async (timelineId: string, version: number) =>
+      timelineId === fullId && version === 2 ? verRow : null
+    );
+    const snapshotModel = vi.fn(async () =>
+      versionRow({ id: "ver-3", timeline_id: fullId, version: 3, save_type: "restore" })
+    );
+    const updateFieldsIfUnchanged = vi.fn(async (id: string) =>
+      id === fullId ? { ...seqRow, fps: 24, width: 1280, height: 720, duration_ms: 4000 } : null
+    );
+
+    const shortStore = createTimelineVersionStore({
+      findSequenceById,
+      listForTimeline,
+      findByVersion,
+      snapshot: snapshotModel,
+      updateFieldsIfUnchanged
+    });
+
+    const program = new Command();
+    program.exitOverride();
+    const timeline = program.command("timeline");
+    registerTimelineVersionsCommands(timeline, {
+      store: async () => shortStore,
+      validate: vi.fn().mockResolvedValue(clean),
+      confirmDelete: vi.fn().mockResolvedValue(true)
+    });
+
+    return {
+      program,
+      listForTimeline,
+      findByVersion,
+      updateFieldsIfUnchanged,
+      deletedVersions
+    };
+  }
+
+  it("lists versions when given a 12-character short timeline id", async () => {
+    const { program, listForTimeline } = buildShortIdProgram();
+    const { stdout, exitCode } = await captureOutput(() =>
+      program.parseAsync(["node", "cli", "timeline", "versions", "list", shortId, "--json"])
+    );
+    expect(exitCode).toBeNull();
+    expect(listForTimeline).toHaveBeenCalledWith(fullId, {});
+    const parsed = JSON.parse(stdout.trim()) as { versions: Array<{ version: number; timelineId: string }> };
+    expect(parsed.versions).toHaveLength(1);
+    expect(parsed.versions[0]).toMatchObject({ version: 2, timelineId: fullId });
+  });
+
+  it("shows a version when given a 12-character short timeline id", async () => {
+    const { program, findByVersion } = buildShortIdProgram();
+    const { stdout, exitCode } = await captureOutput(() =>
+      program.parseAsync(["node", "cli", "timeline", "versions", "show", shortId, "2", "--json"])
+    );
+    expect(exitCode).toBeNull();
+    expect(findByVersion).toHaveBeenCalledWith(fullId, 2);
+    expect(JSON.parse(stdout.trim())).toMatchObject({ version: 2, timelineId: fullId });
+  });
+
+  it("restores a version when given a 12-character short timeline id", async () => {
+    const { program, findByVersion, updateFieldsIfUnchanged } = buildShortIdProgram();
+    const { stdout, exitCode } = await captureOutput(() =>
+      program.parseAsync(["node", "cli", "timeline", "versions", "restore", shortId, "2", "--json"])
+    );
+    expect(exitCode).toBe(0);
+    expect(findByVersion).toHaveBeenCalledWith(fullId, 2);
+    expect(updateFieldsIfUnchanged).toHaveBeenCalledWith(
+      fullId,
+      seqRowTimestamp(),
+      expect.objectContaining({ fps: 24, width: 1280, height: 720, duration_ms: 4000 })
+    );
+    expect(JSON.parse(stdout.trim())).toMatchObject({
+      restored: { version: 2, timelineId: fullId }
+    });
+  });
+
+  it("deletes a version when given a 12-character short timeline id", async () => {
+    const { program, findByVersion, deletedVersions } = buildShortIdProgram();
+    const { stdout, exitCode } = await captureOutput(() =>
+      program.parseAsync(["node", "cli", "timeline", "versions", "delete", shortId, "2", "--yes", "--json"])
+    );
+    expect(exitCode).toBeNull();
+    expect(findByVersion).toHaveBeenCalledWith(fullId, 2);
+    expect(deletedVersions).toEqual([2]);
+    expect(JSON.parse(stdout.trim())).toMatchObject({ version: 2, deleted: true });
+  });
+
+  function seqRowTimestamp(): string {
+    return sequence().updated_at;
+  }
 });

@@ -104,74 +104,13 @@ type NodeProperties = ReturnType<BaseNode["serialize"]>;
 /** One value on a node handle: a property, a dynamic input, or a stream item. */
 type NodeValue = NodeProperties[string];
 
-/** JS keywords that cannot be used as variable names. */
-const JS_RESERVED = new Set([
-  "abstract",
-  "arguments",
-  "await",
-  "boolean",
-  "break",
-  "byte",
-  "case",
-  "catch",
-  "char",
-  "class",
-  "const",
-  "continue",
-  "debugger",
-  "default",
-  "delete",
-  "do",
-  "double",
-  "else",
-  "enum",
-  "eval",
-  "export",
-  "extends",
-  "false",
-  "final",
-  "finally",
-  "float",
-  "for",
-  "function",
-  "goto",
-  "if",
-  "implements",
-  "import",
-  "in",
-  "instanceof",
-  "int",
-  "interface",
-  "let",
-  "long",
-  "native",
-  "new",
-  "null",
-  "package",
-  "private",
-  "protected",
-  "public",
-  "return",
-  "short",
-  "static",
-  "super",
-  "switch",
-  "synchronized",
-  "this",
-  "throw",
-  "throws",
-  "transient",
-  "true",
-  "try",
-  "typeof",
-  "undefined",
-  "var",
-  "void",
-  "volatile",
-  "while",
-  "with",
-  "yield"
-]);
+/**
+ * Largest timeout safe to hand to Node's 32-bit `setTimeout` after the
+ * sandbox worker adds its own deadline margin. Used both to cap huge
+ * timeouts and to represent `timeout: 0` ("no limit") without letting
+ * `runInSandbox` fall back to its 30s default.
+ */
+export const MAX_SAFE_TIMEOUT_MS = 2_147_483_647 - 60_000;
 
 // ---------------------------------------------------------------------------
 // The `nodetool` object model — toolbelt bridge
@@ -283,9 +222,10 @@ function codeNodeGate(
  */
 async function toolBridgeGlobals(
   context: ProcessingContext | undefined,
-  code: string
+  code: string,
+  signal?: AbortSignal
 ): Promise<SandboxGlobals> {
-  if (!context) return NO_TOOLS_GLOBALS;
+  if (!context || signal?.aborted) return NO_TOOLS_GLOBALS;
   const mod = await loadAgentsModule();
   if (!mod) return NO_TOOLS_GLOBALS;
   const gate = codeNodeGate(mod, context);
@@ -298,6 +238,7 @@ async function toolBridgeGlobals(
   const tools = [...(toolOverride ?? assembleToolbelt(mod)), ...(external?.tools ?? [])];
   const run = mod.capabilityRunForTools(tools, context, {
     gate,
+    ...(signal && { signal }),
     ...(external && { overrides: external.capabilities })
   });
   return mod.buildToolBridge({ tools, invoke: run.invoke }).globals;
@@ -386,17 +327,19 @@ class InputStreamBridge {
   private readonly chains = new Map<string | null, Promise<SandboxInputTake>>();
   private readonly cancelled: Promise<IteratorReturnResult<undefined>>;
 
-  constructor(private readonly inputs: StreamingInputs) {
+  constructor(
+    private readonly inputs: StreamingInputs,
+    private readonly signal: AbortSignal = inputs.signal
+  ) {
     // A cancelled run must not leave the guest parked on a take that can no
     // longer be answered: every pending and future take resolves as EOS, the
     // body unwinds, and the sandbox's own abort ends the run.
     this.cancelled = new Promise<IteratorReturnResult<undefined>>((resolve) => {
-      const signal = inputs.signal;
-      if (signal.aborted) {
+      if (this.signal.aborted) {
         resolve(CANCELLED_RESULT);
         return;
       }
-      signal.addEventListener("abort", () => resolve(CANCELLED_RESULT), {
+      this.signal.addEventListener("abort", () => resolve(CANCELLED_RESULT), {
         once: true
       });
     });
@@ -423,7 +366,7 @@ class InputStreamBridge {
   }
 
   private async pull(handle: string | null): Promise<SandboxInputTake> {
-    if (this.inputs.signal.aborted) return END_OF_STREAM;
+    if (this.signal.aborted) return END_OF_STREAM;
     if (handle === null) {
       const iterator = (this.anyIterator ??= this.inputs.any());
       const result = await Promise.race([iterator.next(), this.cancelled]);
@@ -779,7 +722,8 @@ export class CodeNode extends BaseNode {
   private async sandboxGlobals(
     context: ProcessingContext | undefined,
     code: string,
-    needsToolbelt: boolean
+    needsToolbelt: boolean,
+    signal?: AbortSignal
   ): Promise<SandboxGlobals> {
     const allInputs = {
       ...this.serialize(),
@@ -790,16 +734,17 @@ export class CodeNode extends BaseNode {
       state: this._state
     };
     if (needsToolbelt) {
-      Object.assign(globals, await toolBridgeGlobals(context, code));
+      Object.assign(globals, await toolBridgeGlobals(context, code, signal));
     }
     return globals;
   }
 
-  /** Milliseconds the guest may run, or undefined for no limit. */
+  /** Milliseconds the guest may run, clamped to the 32-bit timer ceiling. */
   private timeoutMs(envelope: CodeEnvelope): number | undefined {
-    return envelope.timeoutSeconds > 0
-      ? envelope.timeoutSeconds * 1000
-      : undefined;
+    const seconds = envelope.timeoutSeconds;
+    if (Number.isNaN(seconds)) return undefined;
+    if (seconds <= 0) return MAX_SAFE_TIMEOUT_MS;
+    return Math.min(seconds * 1000, MAX_SAFE_TIMEOUT_MS);
   }
 
   /**
@@ -828,13 +773,19 @@ export class CodeNode extends BaseNode {
   private async sandboxOptions(
     code: string,
     envelope: CodeEnvelope,
-    context: ProcessingContext | undefined
+    context: ProcessingContext | undefined,
+    signal?: AbortSignal
   ): Promise<RunSandboxOptions> {
+    const effectiveSignal = signal ?? context?.signal;
     const prepared = prepareNodetoolModules(envelope.code);
     if (!prepared.ok) {
       throw new Error(prepared.error);
     }
-    const baseCapabilities = await this.resolveCapabilities(envelope.code, context);
+    const baseCapabilities = await this.resolveCapabilities(
+      code,
+      context,
+      effectiveSignal
+    );
     const capabilities = mergeCapabilityFacades(
       baseCapabilities,
       prepared.facades
@@ -842,11 +793,13 @@ export class CodeNode extends BaseNode {
     return {
       code: `${prepared.imports}${code}`,
       context,
+      ...(effectiveSignal && { signal: effectiveSignal }),
       timeoutMs: this.timeoutMs(envelope),
       globals: await this.sandboxGlobals(
         context,
         envelope.code,
-        prepared.needsToolbelt
+        prepared.needsToolbelt,
+        effectiveSignal
       ),
       limits: this.sandboxLimits(envelope),
       onProgress: this.progressSink(context),
@@ -870,9 +823,10 @@ export class CodeNode extends BaseNode {
    */
   private async resolveCapabilities(
     code: string,
-    context: ProcessingContext | undefined
+    context: ProcessingContext | undefined,
+    signal?: AbortSignal
   ): Promise<SandboxCapabilityMount | undefined> {
-    if (!context) return undefined;
+    if (!context || signal?.aborted) return undefined;
     // Fast path: capability modules are reached via static `import`, and
     // bare-name misuse checks only apply to registered capability names
     // (all snake_case with `_`, plus the 4 bare names search/browser/glob/grep).
@@ -892,10 +846,14 @@ export class CodeNode extends BaseNode {
       code,
       mod.createCapabilityRun({
         context,
+        ...(signal && { signal }),
         gate,
         availableSecrets: mod.contextSecretAvailability(context)
       }),
-      external?.session ? { session: [external.session] } : {}
+      {
+        ...(external?.session && { session: [external.session] }),
+        ...(signal && { signal })
+      }
     );
     if (!mounted.ok) {
       throw new Error(
@@ -964,18 +922,23 @@ export class CodeNode extends BaseNode {
       );
     }
 
-    const bridge = new InputStreamBridge(inputs);
     const abort = new AbortController();
     const onCancel = () => abort.abort();
-    if (inputs.signal.aborted) {
+    const contextSignal =
+      context?.signal && context.signal !== inputs.signal
+        ? context.signal
+        : undefined;
+    if (inputs.signal.aborted || contextSignal?.aborted) {
       abort.abort();
     } else {
       inputs.signal.addEventListener("abort", onCancel, { once: true });
+      contextSignal?.addEventListener("abort", onCancel, { once: true });
     }
+    const bridge = new InputStreamBridge(inputs, abort.signal);
 
     try {
       const result = await runInSandbox({
-        ...(await this.sandboxOptions(code, envelope, context)),
+        ...(await this.sandboxOptions(code, envelope, context, abort.signal)),
         signal: abort.signal,
         // Awaited, so a downstream inbox at its bound blocks the guest's
         // `emit` — the same backpressure the buffered pump gets from its
@@ -989,7 +952,7 @@ export class CodeNode extends BaseNode {
 
       // A cancelled run has nothing to report: the takes were unparked as
       // end-of-stream and the body unwound on a signal it did not choose.
-      if (inputs.signal.aborted) return;
+      if (abort.signal.aborted) return;
       if (!result.success) {
         throw sandboxRunError(result);
       }
@@ -1001,6 +964,7 @@ export class CodeNode extends BaseNode {
       }
     } finally {
       inputs.signal.removeEventListener("abort", onCancel);
+      contextSignal?.removeEventListener("abort", onCancel);
       abort.abort();
     }
   }
@@ -1050,6 +1014,16 @@ export class CodeNode extends BaseNode {
   ): AsyncGenerator<CodeOutputs> {
     const channel = new BoundedChannel<CodeOutputs>(EMIT_CHANNEL_CAPACITY);
     const abort = new AbortController();
+    const contextSignal = context?.signal;
+    const onCancel = () => {
+      abort.abort();
+      channel.close();
+    };
+    if (contextSignal?.aborted) {
+      onCancel();
+    } else {
+      contextSignal?.addEventListener("abort", onCancel, { once: true });
+    }
 
     let result: RunSandboxResult | undefined;
     let failure: unknown;
@@ -1058,7 +1032,12 @@ export class CodeNode extends BaseNode {
     const run = (async () => {
       try {
         result = await runInSandbox({
-          ...(await this.sandboxOptions(envelope.code, envelope, context)),
+          ...(await this.sandboxOptions(
+            envelope.code,
+            envelope,
+            context,
+            abort.signal
+          )),
           signal: abort.signal,
           onEmit: (name, value) => channel.push({ [name]: value })
         });
@@ -1073,6 +1052,7 @@ export class CodeNode extends BaseNode {
 
     try {
       for (;;) {
+        if (abort.signal.aborted) break;
         const bag = await channel.take();
         if (!bag) break;
         yield bag;
@@ -1080,6 +1060,9 @@ export class CodeNode extends BaseNode {
 
       await run;
       if (failure) throw failure;
+      if (abort.signal.aborted) {
+        throw new Error("Execution cancelled");
+      }
       if (!result || !result.success) {
         throw sandboxRunError(result);
       }
@@ -1093,6 +1076,7 @@ export class CodeNode extends BaseNode {
       // routing error, or a `break`). Aborting unblocks the guest, closing the
       // channel releases any `emit` waiting for room, and awaiting the run
       // leaves nothing in flight behind us.
+      contextSignal?.removeEventListener("abort", onCancel);
       abort.abort();
       channel.close();
       await run;
@@ -1126,6 +1110,9 @@ export class CodeNode extends BaseNode {
       ? result.result
       : [];
     for (const item of items) {
+      if (context?.signal?.aborted) {
+        throw new Error("Execution cancelled");
+      }
       if (item !== null && item !== undefined) {
         yield normalizeCodeOutput(item);
       }
@@ -1160,7 +1147,7 @@ function consoleSeverity(level: SandboxLogLevel): "info" | "warning" | "error" {
   return "info";
 }
 
-/** Extract dynamic inputs, filtering reserved/invalid keys. */
+/** Extract dynamic inputs, filtering node properties and internal keys. */
 function extractDynamicInputs(inputs: NodeProperties): NodeProperties {
   const reserved = new Set([
     "code",
@@ -1177,9 +1164,7 @@ function extractDynamicInputs(inputs: NodeProperties): NodeProperties {
   ]);
   const result: NodeProperties = {};
   for (const [key, value] of Object.entries(inputs)) {
-    if (reserved.has(key) || key.startsWith("_")) continue;
-    if (!/^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(key)) continue;
-    if (JS_RESERVED.has(key)) continue;
+    if (key === "" || reserved.has(key) || key.startsWith("_")) continue;
     result[key] = value;
   }
   return result;
@@ -1227,6 +1212,24 @@ function jsonSafe(value: NodeValue): JsonSafeValue {
   }
 }
 
+/** Encode raw bytes as base64 on both Node and browser/Edge runtimes. */
+function encodeBase64(bytes: Uint8Array): string {
+  if (typeof Buffer !== "undefined") {
+    return Buffer.from(
+      bytes.buffer,
+      bytes.byteOffset,
+      bytes.byteLength
+    ).toString("base64");
+  }
+  const CHUNK_SIZE = 0x4000;
+  const parts: string[] = [];
+  for (let i = 0; i < bytes.length; i += CHUNK_SIZE) {
+    const chunk = bytes.subarray(i, i + CHUNK_SIZE);
+    parts.push(String.fromCharCode(...chunk));
+  }
+  return btoa(parts.join(""));
+}
+
 /**
  * JSON replacer that writes a media ref's byte `data` as raw base64, the form
  * `media.*` reads. Without it a `Uint8Array` serializes to an index-keyed
@@ -1241,7 +1244,7 @@ function bytesAsBase64(
   const raw = this[key];
   const isRefData = key === "data" && isString(this["type"]);
   return isRefData && raw instanceof Uint8Array
-    ? Buffer.from(raw).toString("base64")
+    ? encodeBase64(raw)
     : serialized;
 }
 

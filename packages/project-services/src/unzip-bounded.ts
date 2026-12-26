@@ -8,29 +8,37 @@ const MAX_BUNDLE_UNCOMPRESSED_BYTES = 512 * 1024 * 1024; // 512 MB
 const MAX_BUNDLE_ENTRIES = 10_000;
 
 /**
- * Inflate an uploaded zip with bounds: `unzipSync` otherwise inflates every
- * entry into memory with no size limit, so a small highly-compressible upload
- * can expand to tens of GB and OOM the server. The filter runs per entry with
- * the header-declared uncompressed size, before that entry is inflated.
+ * Inflate an uploaded zip with bounds: `unzipSync` reads the ZIP central
+ * directory (so nested ZIPs such as `.sketch` files extract intact), checks
+ * header-declared sizes before inflating, and verifies actual inflated byte
+ * totals afterwards so forged headers cannot bypass `maxBytes`.
  */
 export function unzipBounded(
   zipBytes: Uint8Array,
-  limits: { maxBytes?: number; maxEntries?: number } = {}
+  limits: {
+    maxBytes?: number;
+    maxEntries?: number;
+    filter?: (name: string) => boolean;
+  } = {}
 ): Record<string, Uint8Array> {
   const maxBytes = limits.maxBytes ?? MAX_BUNDLE_UNCOMPRESSED_BYTES;
   const maxEntries = limits.maxEntries ?? MAX_BUNDLE_ENTRIES;
-  let totalUncompressed = 0;
+  let totalHeaderUncompressed = 0;
   let entryCount = 0;
-  return unzipSync(zipBytes, {
+  const entries = unzipSync(zipBytes, {
     filter: (file) => {
+      if (limits.filter && !limits.filter(file.name)) return false;
       entryCount += 1;
       if (entryCount > maxEntries) {
         throw new Error(
           `Bundle rejected: too many entries (limit ${maxEntries})`
         );
       }
-      totalUncompressed += file.originalSize;
-      if (totalUncompressed > maxBytes) {
+      if (file.originalSize < 0) {
+        throw new Error("Bundle rejected: invalid entry size");
+      }
+      totalHeaderUncompressed += file.originalSize;
+      if (totalHeaderUncompressed > maxBytes) {
         throw new Error(
           `Bundle rejected: decompressed size exceeds ${maxBytes} bytes`
         );
@@ -38,4 +46,14 @@ export function unzipBounded(
       return true;
     }
   });
+  let totalActualUncompressed = 0;
+  for (const data of Object.values(entries)) {
+    totalActualUncompressed += data.byteLength;
+    if (totalActualUncompressed > maxBytes) {
+      throw new Error(
+        `Bundle rejected: decompressed size exceeds ${maxBytes} bytes`
+      );
+    }
+  }
+  return entries;
 }

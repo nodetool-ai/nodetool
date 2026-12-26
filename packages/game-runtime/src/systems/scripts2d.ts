@@ -197,8 +197,11 @@ export function stepScripts2D(context: GameSystemContext2D): void {
         if (command.kind === "sceneTransition" && !context.document.scenes.some((candidate) => candidate.id === command.sceneId)) {
           throw new Error(`Game script uses missing scene ${command.sceneId}`);
         }
-        if (command.kind === "playAnimation" && !byId.get(item.entityId)?.definition.animator?.clips?.[command.clip]) {
-          throw new Error(`Game script plays missing animation clip ${command.clip} on ${item.entityId}`);
+        if (command.kind === "playAnimation") {
+          const clips = byId.get(item.entityId)?.definition.animator?.clips;
+          if (!clips || !Object.hasOwn(clips, command.clip)) {
+            throw new Error(`Game script plays missing animation clip ${command.clip} on ${item.entityId}`);
+          }
         }
         if (command.kind === "hud" && command.fontId && context.document.assets[command.fontId]?.mediaKind !== "font") {
           throw new Error(`Game script uses missing font ${command.fontId}`);

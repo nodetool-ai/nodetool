@@ -21,8 +21,10 @@ function openCommand(platform: NodeJS.Platform) {
     case "darwin":
       return { cmd: "open", args: [] };
     case "win32":
-      // `start` is a cmd builtin; the empty "" is the (ignored) window title.
-      return { cmd: "cmd", args: ["/c", "start", ""] };
+      // `rundll32 url.dll,FileProtocolHandler` avoids `cmd /c start`, which
+      // interprets `&`, `|`, `^`, and `%VAR%` in OAuth query strings as shell
+      // metacharacters.
+      return { cmd: "rundll32", args: ["url.dll,FileProtocolHandler"] };
     default:
       return { cmd: "xdg-open", args: [] };
   }
@@ -39,6 +41,17 @@ export class DefaultBrowserLauncher implements BrowserLauncher {
   }
 
   async open(url: string): Promise<void> {
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch (err) {
+      throw new BrowserLaunchError(`Invalid authorization URL: ${url}`, { cause: err });
+    }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      throw new BrowserLaunchError(
+        `Refusing to open non-HTTP(S) URL in browser: ${parsed.protocol}`
+      );
+    }
     const { cmd, args } = openCommand(this.platform);
     await new Promise<void>((resolve, reject) => {
       const child = spawn(cmd, [...args, url], { stdio: "ignore", detached: true });

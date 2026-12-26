@@ -1267,7 +1267,6 @@
       "deleteStop": "Elimina fermata"
     }
   },
-  "batch2_19": {},
   "batch2_2": {
     "layout": {
       "changeError": "Impossibile modificare il layout salvato.",
@@ -1815,7 +1814,6 @@
       "billingAndSecurity": "L'utilizzo dell'API viene fatturato direttamente dal tuo provider. Le chiavi sono crittografate e gestite nelle Impostazioni."
     }
   },
-  "batch2_8": {},
   "batch2_9": {
     "versionHistory": {
       "title": "Versioni",
@@ -3300,10 +3298,6 @@
         "deleteTooltip": "Elimina questo scatto",
         "edit": "Modifica",
         "editTooltip": "Apri i campi, le riprese e le righe della sceneggiatura di questa ripresa sotto la relativa scheda",
-        "iterate": "Iterare",
-        "iterateDescription": "Descrivi la modifica da apportare. La clip corrente verrà nuovamente renderizzata con la nota applicata.",
-        "iterateDialogTitle": "Ripeti su questa clip",
-        "iteratePlaceholder": "ad es. rendilo più scuro, aggiungi la pioggia",
         "iterateTooltip": "Eseguire nuovamente il rendering di questa clip con una nota applicata",
         "noDocumentLinks": "Niente ancora",
         "openCutTooltip": "Apri il taglio con la clip di questa ripresa selezionata",
@@ -6642,7 +6636,6 @@
         "moreStarters_one": "{{count}} altro",
         "moreStarters_other": "{{count}} altro",
         "pickSkillOrDescribe": "Scegli un'abilità da cui iniziare o descrivi semplicemente ciò che desideri.",
-        "guidedFlowsRegion": "Inizia con un flusso guidato",
         "newProject": "Nuovo progetto",
         "newProjectHint": "Inizialo in un nuovo progetto, che prende il nome dal tuo prompt",
         "newProjectError": "Impossibile creare il progetto: {{error}}",
@@ -6710,10 +6703,6 @@
             "title": "Aggiungi un effetto a una foto",
             "description": "Trasforma un'immagine in una breve clip con effetti"
           }
-        },
-        "allTypes": {
-          "title": "Altri modi per iniziare",
-          "description": "Esempi pronti, documenti vuoti, 3D, giochi, copioni, lettura ad alta voce, competenze e studi"
         },
         "recentProjects": {
           "heading": "Progetti recenti",
@@ -7015,70 +7004,6 @@
     },
     "workflowFormModal": {
       "title": "Impostazioni del flusso di lavoro"
-    }
-  },
-  "pass3_38": {
-    "workflowList": {
-      "duplicateError": "Impossibile duplicare il flusso di lavoro: {{error}}",
-      "renameError": "Impossibile rinominare \"{{name}}\".",
-      "searchPlaceholder": "Cerca flussi di lavoro",
-      "loading": "Caricamento dei flussi di lavoro",
-      "loadErrorTitle": "Impossibile caricare i flussi di lavoro",
-      "loadErrorDescription": "Riprova più tardi.",
-      "retry": "Riprova",
-      "emptyFavoritesTitle": "Nessun flusso di lavoro preferito",
-      "emptyFavoritesDescription": "Fai clic sull'icona a forma di stella su un flusso di lavoro per aggiungerlo ai tuoi preferiti.",
-      "noMatchesTitle": "Nessun flusso di lavoro corrispondente",
-      "adjustSearchAndTags": "Prova a modificare il termine di ricerca o i filtri dei tag.",
-      "adjustSearch": "Prova un termine di ricerca diverso.",
-      "adjustTags": "Prova a rimuovere alcuni filtri dei tag.",
-      "noFilterMatches": "Nessun flusso di lavoro corrisponde ai filtri attuali.",
-      "emptyTitle": "Nessun flusso di lavoro ancora",
-      "emptyDescription": "Crea il tuo primo flusso di lavoro con il pulsante + in alto."
-    },
-    "workflowListItem": {
-      "selectWorkflow": "Seleziona flusso di lavoro {{name}}",
-      "openWorkflow": "Apri flusso di lavoro {{name}}",
-      "workflowName": "Nome del flusso di lavoro",
-      "renameTooltip": "Fare doppio clic per rinominare",
-      "addFavorite": "Aggiungi ai preferiti",
-      "removeFavorite": "Rimuovi dai preferiti"
-    },
-    "workflowListView": {
-      "today": "Oggi",
-      "yesterday": "Ieri",
-      "workflowsLabel": "Flussi di lavoro"
-    }
-  },
-  "pass3_39": {
-    "workflowToolbar": {
-      "filterByTags": "Filtra per tag",
-      "deleteSelected_one": "Elimina {{count}} flusso di lavoro selezionato",
-      "deleteSelected_other": "Elimina {{count}} flussi di lavoro selezionati",
-      "showSelectionCheckboxes": "Mostra le caselle di controllo di selezione",
-      "hideSelectionCheckboxes": "Nascondi le caselle di selezione",
-      "showAllWorkflows": "Mostra tutti i flussi di lavoro",
-      "showFavoritesOnly": "Mostra solo i preferiti",
-      "showGraphPreview": "Mostra l'anteprima del grafico",
-      "hideGraphPreview": "Nascondi l'anteprima del grafico",
-      "sortBy": "Ordina per {{field}}",
-      "date": "data",
-      "name": "nome",
-      "sortByDate": "Ordina per data",
-      "sortByName": "Ordina per nome",
-      "clearTagFilters": "Cancella tutti i filtri dei tag",
-      "deleteSelected_many": "Elimina {{count}} flussi di lavoro selezionati"
-    },
-    "workflowTriggerIndicator": {
-      "disabledAfterFailures": "Trigger disabilitato dopo {{count}} errori consecutivi.",
-      "disabledExpired": "Trigger disabilitato perché la sua scadenza è scaduta.",
-      "disabledRunLimit": "Trigger disabilitato perché ha raggiunto il limite di esecuzione.",
-      "disabled": "Trigger disabilitato.",
-      "lastRunFailed": "Trigger armato, ma l'ultima esecuzione non è riuscita: {{error}}",
-      "armed": "Grilletto armato",
-      "armedCount_one": "{{count}} attiva i trigger armati",
-      "armedCount_other": "{{count}} attiva i trigger armati",
-      "armedCount_many": "{{count}} attiva i trigger armati"
     }
   },
   "pass3_4": {
@@ -9687,8 +9612,8 @@
           "tooltip": "Vai alla piattaforma Standard Compute per ottenere la tua chiave API"
         },
         "UBERLLM_API_KEY": {
-          "button": "Ottieni la chiave API UberLLM",
-          "tooltip": "Vai alla piattaforma UberLLM per ottenere la tua chiave API"
+          "button": "Ottieni la chiave API MartLLM",
+          "tooltip": "Vai alla piattaforma MartLLM per ottenere la tua chiave API"
         },
         "MORSE_API_KEY": {
           "button": "Ottieni la chiave API Morse",
@@ -10762,7 +10687,6 @@
       "generateStill": "Genera fotogramma",
       "editStill": "Modifica fotogramma",
       "closeEditStill": "Chiudi editor fotogramma",
-      "iterate": "Crea variante della clip…",
       "deleteShot": "Elimina inquadratura",
       "stopGeneration": "Interrompi generazione"
     },
@@ -11330,7 +11254,6 @@
       "requestCost": "{{count}} richieste · stima {{cost}}{{partial, select, true { ({{pricedCount}} prezzo)} altro {}}}",
       "requestCountUnpriced": "{{count}} richieste · prezzo non disponibile",
       "providerPricingNote": "I prezzi provengono dal fornitore selezionato e possono cambiare.",
-      "clipPartTag": "Parte {{position}} di {{count}} · {{window}}",
       "downloadFailed": "Impossibile scaricare lo storyboard: {{error}}",
       "undoTooltip": "Annulla",
       "redoTooltip": "Rifare",
@@ -15042,26 +14965,8 @@
       }
     },
     "documents": {
-      "title": "Documenti",
-      "subtitle": "Apri i documenti nel progetto corrente.",
-      "search": "Cerca documenti",
-      "loading": "Caricamento documenti...",
-      "loadFailureTitle": "Impossibile caricare i documenti",
-      "loadFailureSummary": "Impossibile caricare i documenti del progetto",
-      "tryAgainLater": "Riprova più tardi.",
-      "cloudLoadFailure": "Impossibile elencare i documenti cloud: {{error}}",
-      "cloudLoadFailureSummary": "Cloud documents failed to list in the desktop app",
       "cloudWindowStarting": "NodeTool è ancora in avvio. Riapri il documento cloud tra un momento.",
       "cloudWindowSignedOut": "Accedi a NodeTool Cloud per aprire questo documento.",
-      "noMatching": "Nessun documento corrispondente",
-      "noMatchingDescription": "Questa ricerca avviene solo sui documenti. Le conversazioni sono nelle chat e i caricamenti sono nella Libreria.",
-      "noDocuments": "Nessun documento ancora",
-      "emptyDescription": "I flussi di lavoro, i file di testo e gli altri documenti creati in questo progetto appariranno qui. I caricamenti sono nella Libreria.",
-      "treeLabel": "Documenti di progetto",
-      "rename": "Rinomina {{name}}",
-      "duplicate": "Duplicato {{name}}",
-      "delete": "Elimina {{name}}",
-      "renameAction": "Rinominare",
       "collapseGroup": "Comprimi {{group}}",
       "expandGroup": "Espandi {{group}}",
       "group": {
@@ -15087,15 +14992,10 @@
         "game": "Gioco",
         "text": "File di testo"
       },
-      "duplicateFailure": "Impossibile duplicare {{name}}: {{error}}",
-      "deleteFailure": "Impossibile eliminare {{name}}: {{error}}",
-      "unknownError": "Errore sconosciuto",
       "deleteConfirmTitle": "Eliminare {{type}}?",
       "deleteEntityDescription": "\"{{name}}\" non sarà più un riferimento. Il suo asset viene mantenuto.",
-      "deleteDescription": "\"{{name}}\" verrà eliminato definitivamente.",
       "deleteAction": "Elimina",
-      "cancel": "Annulla",
-      "document": "documento"
+      "cancel": "Annulla"
     },
     "logs": {
       "title": "Registri",
@@ -18266,29 +18166,6 @@
   },
   "i18n-next65": {
     "timeline": {
-      "listPanel": {
-        "untitled": "Video senza titolo",
-        "nameLabel": "Nome della sequenza temporale",
-        "copyName": "{{name}} (copia)",
-        "createError": "creare la sequenza temporale",
-        "importError": "importare la sequenza temporale",
-        "duplicateError": "duplicare la sequenza temporale",
-        "newTimeline": "Nuova cronologia",
-        "importTimeline": "Importa sequenza temporale (.zip)",
-        "importTimelineTooltip": "Importa timeline (.zip o un file XML Premiere compresso con i relativi contenuti multimediali)",
-        "importTimelineArchive": "Importa l'archivio della sequenza temporale",
-        "imported": "Importato {{name}}",
-        "missingAssets_one": "1 risorsa non era nell'archivio",
-        "missingAssets_other": "Le risorse {{count}} non erano nell'archivio",
-        "missingClips_one": "1 clip è stata tralasciata perché il relativo supporto non era nello zip",
-        "missingClips_other": "I clip {{count}} sono stati omessi perché i relativi contenuti multimediali non erano nello zip",
-        "notCarriedOver": "Non riportato da Premiere: {{warnings}}",
-        "singular": "sequenza temporale",
-        "plural": "linee temporali",
-        "emptyDescription": "Crea una nuova timeline video con il pulsante + in alto.",
-        "missingAssets_many": "Le risorse {{count}} non erano nell'archivio",
-        "missingClips_many": "I clip {{count}} sono stati omessi perché i relativi contenuti multimediali non erano nello zip"
-      },
       "player": {
         "loading": "Sequenza di caricamento",
         "notFoundTitle": "Sequenza non trovata",
@@ -20330,7 +20207,6 @@
   "shareDocument": {
     "description": "Chiunque abbia effettuato l'accesso a questo server e apra un collegamento di visualizzazione o modifica ottiene il ruolo assegnato a quel collegamento. I visualizzatori possono aprire il documento. Gli editor possono anche salvare le modifiche. Solo tu puoi eliminarlo o modificare chi ha accesso. La revoca di un collegamento impedisce a nuove persone di unirsi. Le persone che hanno già aderito rimangono elencate di seguito.",
     "shareAction": "Condividi…",
-    "shareNamed": "Condividi {{name}}",
     "review": {
       "role": "Link di revisione",
       "copyLink": "Copia link di revisione",
@@ -21375,9 +21251,6 @@
     "saveFailed": "La preferenza email non è stata salvata. Riprova."
   },
   "firstRun": {
-    "ariaLabel": "Inizia da un risultato",
-    "heading": "Crea qualcosa in meno di un minuto",
-    "subline": "È tutto già compilato. Provane uno, poi adattalo alla tua idea.",
     "firstTask": {
       "prompt": "Dammi tre idee per un video di 30 secondi su una volpe nella prima neve, una riga ciascuna.",
       "actionConnect": "Collega un modello e invia"
@@ -21387,17 +21260,12 @@
       "description": "Una volpe cerca l'ultima ghianda. Si apre sul design, un clic per scriverlo."
     },
     "storyboard": {
-      "title": "Fai lo storyboard di un corto",
-      "description": "Un guardiano del faro e un robot arenato. Si apre sulla sceneggiatura, un clic per scriverla.",
-      "brief": "Un guardiano del faro trova un piccolo robot portato a riva da una tempesta e gli insegna a tenere accesa la luce."
+      "description": "Un guardiano del faro e un robot arenato. Si apre sulla sceneggiatura, un clic per scriverla."
     },
     "template": {
       "title": "Esegui un modello",
-      "description": "Testi pubblicitari in tre toni, con il prodotto già inserito. Premi Esegui.",
-      "descriptionConnect": "Testi pubblicitari in tre toni, con il prodotto già inserito. Si esegue appena un modello è collegato."
-    },
-    "opening": "Apertura…",
-    "startFailed": "Impossibile aprire l'esempio: {{error}}"
+      "description": "Testi pubblicitari in tre toni, con il prodotto già inserito. Premi Esegui."
+    }
   },
   "localAgents": {
     "ariaLabel": "I tuoi agenti di codice",
@@ -22694,7 +22562,6 @@
       "redrawsPriced": "Disegna {{images}} per ciò che è cambiato, circa {{cost}}, mantiene il resto e ricrea il livello. Poi l'assistente lo rifinisce nell'editor."
     },
     "app": {
-      "subline": "Descrivi la pagina, rivedi il progetto, poi creala e provala.",
       "redesign": "Riprogetta l'app",
       "creatingApp": "Creazione dell'app",
       "describeFirst": "Descrivi prima l'app",
@@ -23177,7 +23044,6 @@
         "apps": "App",
         "sketches": "Schizzi",
         "text": "Testo",
-        "model3d": "3D",
         "games": "Giochi",
         "scripts": "Script"
       },
@@ -23187,11 +23053,9 @@
         "workflow": "Workflow",
         "application": "App",
         "sketch": "Schizzo",
-        "svg": "SVG",
         "text": "Testo",
         "script": "Script",
         "jsscript": "Script JS",
-        "model3d": "Modello 3D",
         "game": "Gioco"
       },
       "summaries": {
@@ -23271,5 +23135,115 @@
       "ai": "IA",
       "shot": "Inquadratura"
     }
+  },
+  "sceneClipBracket": {
+    "noImages": "Genera i fotogrammi di queste inquadrature o aggiungi un'immagine di riferimento a un personaggio o un luogo.",
+    "protected": "Un'inquadratura in questa clip di scena protegge le sue risorse di origine.",
+    "batchSceneClips_one": "{{count}} clip di scena",
+    "batchSceneClips_other": "{{count}} clip di scena",
+    "batchSceneClips_many": "{{count}} clip di scena",
+    "batchSingleShots_one": "{{count}} inquadratura singola",
+    "batchSingleShots_other": "{{count}} inquadrature singole",
+    "batchSingleShots_many": "{{count}} inquadrature singole",
+    "batchBlocked": "Non renderizzate: {{shots}}. {{reason}}",
+    "sceneModel": "Modello per clip di scena",
+    "length_one": "{{count}} inquadratura · {{duration}}",
+    "length_other": "{{count}} inquadrature · {{duration}}",
+    "length_many": "{{count}} inquadrature · {{duration}}",
+    "automatic": "automatica",
+    "startHandle": "Sposta l'inizio di questa clip di scena (tasti freccia)",
+    "endHandle": "Sposta la fine di questa clip di scena (tasti freccia)",
+    "menu": "Azioni della clip di scena",
+    "open": "Impostazioni e render…",
+    "addPrevious": "Includi l'inquadratura precedente",
+    "addNext": "Includi l'inquadratura successiva",
+    "removeFirst": "Rimuovi la prima inquadratura",
+    "removeLast": "Rimuovi l'ultima inquadratura",
+    "splitAfter": "Dividi dopo l'inquadratura {{number}}",
+    "joinNext": "Unisci alle inquadrature successive",
+    "group": "Raggruppa con l'inquadratura successiva",
+    "leadsTo": "Porta all'inquadratura successiva…",
+    "leadsToLabel": "Come l'inquadratura {{number}} porta alla successiva",
+    "play": "Riproduci clip di scena",
+    "pause": "Pausa",
+    "seek": "Posizione nella clip di scena",
+    "openShort": "Apri clip",
+    "label": "Clip di scena: {{length}}, {{status}}",
+    "renderAlone": "Renderizza solo questa inquadratura"
+  },
+  "storyboardClipEdit": {
+    "stop": "Interrompi",
+    "stopped": "Interrotto prima che arrivasse un risultato.",
+    "retryStopped": "Interrotto. Il risultato precedente resta.",
+    "retryFailed": "Il nuovo tentativo non è riuscito. Il risultato precedente resta. {{reason}}",
+    "finishNote": "La risposta del modello è arrivata. Riprova la prepara soltanto, senza costi.",
+    "renderAgain": "Genera di nuovo",
+    "overlapCovers": "È stato creato senza una modifica mantenuta sulla stessa parte. Se lo mantieni, quella correzione viene nascosta. Riprova per includerla.",
+    "overlapRemoved": "Mostra ancora il cambiamento di una modifica rimossa. Riprova per generare senza.",
+    "overlapKeptCovers": "Questa modifica nasconde la correzione di un'altra modifica mantenuta. Rimuovila e rifalla per tenerle entrambe.",
+    "overlapKeptRemoved": "Questa modifica mostra ancora il cambiamento di una modifica rimossa. Rimuovila e rifalla.",
+    "frameCheckOnly": "Questo modello video non accetta un fotogramma di riferimento. Il fotogramma mostra solo se l'istruzione è compresa.",
+    "title": "Modifica clip",
+    "entry": "Modifica una parte del clip…",
+    "playerLabel": "Clip in modifica",
+    "compareLabel": "Versione a confronto dell'intervallo",
+    "play": "Riproduci",
+    "pause": "Pausa",
+    "time": "{{at}} s di {{total}} s",
+    "tools": "Strumento di marcatura",
+    "pen": "Disegna",
+    "note": "Scrivi una nota",
+    "undoMark": "Annulla l'ultimo segno",
+    "notePlaceholder": "Scrivi una nota e premi Invio",
+    "timeline": "Timeline del clip",
+    "shotSegment": "Inquadratura {{number}}",
+    "rangeStart": "Inizio dell'intervallo",
+    "rangeEnd": "Fine dell'intervallo",
+    "rangeLabel": "Da {{start}} a {{end}}",
+    "rangeFollows": "L'intervallo segue il tuo commento.",
+    "seconds": "{{value}} s",
+    "edits": "Modifiche",
+    "newEdit": "Nuova modifica",
+    "noEdits": "Metti in pausa dove qualcosa non va. Cerchialo o scrivi cosa cambiare.",
+    "marksOnly": "Area segnata",
+    "earlierClip": "Modifiche di un clip precedente: {{number}}",
+    "status": {
+      "open": "Non eseguita",
+      "rendering": "Rendering in corso",
+      "ready": "Da controllare",
+      "kept": "Mantenuta",
+      "failed": "Non riuscita"
+    },
+    "comment": "Cosa deve cambiare?",
+    "commentPlaceholder": "Per esempio: rimuovi questo.",
+    "instruction": "Istruzione per il modello",
+    "frameStep": "1. Controlla la correzione su questo fotogramma (facoltativo)",
+    "fixFrame": "Correggi questo fotogramma",
+    "useFrame": "Usa questo fotogramma",
+    "skipFrame": "Salta",
+    "tryAgain": "Riprova",
+    "frameProposed": "Fotogramma corretto",
+    "frameApproved": "Fotogramma approvato",
+    "rangeStep": "2. Modifica l'intervallo",
+    "renderRange": "Modifica questo intervallo",
+    "renderingRange": "Modifica dell'intervallo…",
+    "sendFrame": "Invia il fotogramma corretto al modello video",
+    "sliceNote": "Il clip più breve di questo modello dura {{min}} s. Vengono inviati {{slice}} s attorno all'intervallo. Si usa solo l'intervallo.",
+    "cost": "Costo stimato: {{cost}}",
+    "costUnknown": "Nessun prezzo pubblicato per questo modello.",
+    "retryCost": "Costo di una nuova esecuzione",
+    "instructionCost": "L'istruzione è scritta dal tuo modello di testo e fatturata a token.",
+    "noVideoModel": "Nessun modello di modifica video disponibile. Aggiungi un provider nelle impostazioni.",
+    "compare": "Confronta prima e dopo",
+    "before": "Prima",
+    "after": "Dopo",
+    "keep": "Mantieni",
+    "discard": "Scarta",
+    "remove": "Rimuovi modifica",
+    "applyKept": "Applica le modifiche mantenute",
+    "notApplied": "Il clip selezionato non contiene le modifiche mantenute.",
+    "noClip": "Questa inquadratura non ha un clip. Generalo prima.",
+    "notLoaded": "Il clip è ancora in caricamento.",
+    "failed": "Impossibile eseguire la modifica."
   }
 }

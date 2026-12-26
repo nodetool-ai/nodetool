@@ -47,6 +47,7 @@ import {
   isRecord,
   isString
 } from "../utils/type-guards.js";
+import { isToolError } from "./tool-error.js";
 
 type ToolError = {
   readonly error: string;
@@ -63,9 +64,6 @@ type NativeVideoTask =
   | "lip_sync";
 
 const RECORDED_VOICE_OPERATION = "recorded_voice_replacement" as const;
-
-const isError = (value: unknown): value is ToolError =>
-  isRecord(value) && isString(value.error);
 
 function failure(error: string, code?: string): ToolError {
   return code === undefined ? { error } : { error, code };
@@ -121,7 +119,7 @@ function optionalInteger(
   label: string
 ): ValueOrError<number | undefined> {
   const result = optionalNumber(value, label);
-  if (isError(result) || result === undefined) return result;
+  if (isToolError(result) || result === undefined) return result;
   return Number.isInteger(result)
     ? result
     : failure(`${label} must be an integer.`, "invalid_request");
@@ -130,7 +128,7 @@ function optionalInteger(
 function requestId(value: unknown, action: string): ValueOrError<string> {
   if (value === undefined) return randomUUID();
   const result = requiredString(value, "request_id");
-  return isError(result) ? failure(`${action}: ${result.error}`, result.code) : result;
+  return isToolError(result) ? failure(`${action}: ${result.error}`, result.code) : result;
 }
 
 async function loadOwnedTimeline(
@@ -138,7 +136,7 @@ async function loadOwnedTimeline(
   value: unknown
 ): Promise<ValueOrError<TimelineSequence>> {
   const timelineId = requiredString(value, "timeline_id");
-  if (isError(timelineId)) return timelineId;
+  if (isToolError(timelineId)) return timelineId;
   const { TimelineSequence } = await import("@nodetool-ai/models");
   const sequence = await TimelineSequence.findById(timelineId);
   if (!sequence || sequence.user_id !== run.context.userId) {
@@ -152,7 +150,7 @@ function findClip(
   value: unknown
 ): ValueOrError<TimelineClip> {
   const target = requiredString(value, "clip_id");
-  if (isError(target)) return target;
+  if (isToolError(target)) return target;
   const normalized = target.toLowerCase();
   const clip = document.clips.find(
     (candidate) =>
@@ -197,9 +195,9 @@ export async function selectVideoModel(
   task: NativeVideoTask
 ): Promise<ValueOrError<{ provider: BaseProvider; model: VideoModel }>> {
   const providerId = requiredString(providerValue, "provider");
-  if (isError(providerId)) return providerId;
+  if (isToolError(providerId)) return providerId;
   const modelId = requiredString(modelValue, "model");
-  if (isError(modelId)) return modelId;
+  if (isToolError(modelId)) return modelId;
 
   let provider: BaseProvider;
   try {
@@ -244,9 +242,9 @@ async function selectAudioTransformModel(
   modelValue: unknown
 ): Promise<ValueOrError<{ provider: BaseProvider; model: AudioToAudioModel }>> {
   const providerId = requiredString(providerValue, "provider");
-  if (isError(providerId)) return providerId;
+  if (isToolError(providerId)) return providerId;
   const modelId = requiredString(modelValue, "model");
-  if (isError(modelId)) return modelId;
+  if (isToolError(modelId)) return modelId;
 
   let provider: BaseProvider;
   try {
@@ -413,9 +411,9 @@ async function dispatchGeneration(
   try {
     if (["outpaint_video", "upscale_video", "lip_sync"].includes(request.capability)) {
       const sequence = await loadOwnedTimeline(run, request.destination?.document_id);
-      if (isError(sequence)) { return sequence; }
+      if (isToolError(sequence)) { return sequence; }
       const clip = findClip(sequence.toDocument(), request.destination?.target_id);
-      if (isError(clip)) { return clip; }
+      if (isToolError(clip)) { return clip; }
       const policyError = await videoProductionPolicyError(run, sequence, clip);
       if (policyError) { return policyError; }
     }
@@ -509,18 +507,18 @@ function readSpatialOptions(
   readonly creativity?: number;
 }> {
   const prompt = optionalString(params["prompt"], "prompt");
-  if (isError(prompt)) return prompt;
+  if (isToolError(prompt)) return prompt;
   const negativePrompt = optionalString(
     firstValue(params, ["negative_prompt", "negativePrompt"]),
     "negative_prompt"
   );
-  if (isError(negativePrompt)) return negativePrompt;
+  if (isToolError(negativePrompt)) return negativePrompt;
   const resolution = optionalString(params["resolution"], "resolution");
-  if (isError(resolution)) return resolution;
+  if (isToolError(resolution)) return resolution;
 
   if (action === "expand_frame") {
     const expandRatio = optionalNumber(params["expand_ratio"], "expand_ratio");
-    if (isError(expandRatio)) return expandRatio;
+    if (isToolError(expandRatio)) return expandRatio;
     return {
       ...(prompt !== undefined && { prompt }),
       ...(negativePrompt !== undefined && { negativePrompt }),
@@ -530,9 +528,9 @@ function readSpatialOptions(
   }
 
   const scale = optionalNumber(params["scale"], "scale");
-  if (isError(scale)) return scale;
+  if (isToolError(scale)) return scale;
   const creativity = optionalNumber(params["creativity"], "creativity");
-  if (isError(creativity)) return creativity;
+  if (isToolError(creativity)) return creativity;
   return {
     ...(prompt !== undefined && { prompt }),
     ...(scale !== undefined && { scale }),
@@ -544,11 +542,11 @@ const expandFrame: CapabilityExport = {
   spec: expandFrameSpec,
   impl: async (run, params) => {
     const sequence = await loadOwnedTimeline(run, params["timeline_id"]);
-    if (isError(sequence)) return sequence;
+    if (isToolError(sequence)) return sequence;
     const clip = findClip(sequence.toDocument(), params["clip_id"]);
-    if (isError(clip)) return clip;
+    if (isToolError(clip)) return clip;
     const source = captureVideoSource(sequence.id, clip);
-    if (isError(source)) return source;
+    if (isToolError(source)) return source;
     const policyError = await videoProductionPolicyError(run, sequence, clip);
     if (policyError) { return policyError; }
     const sourcePinError = checkSourcePin(params, source.sourceAssetId);
@@ -560,18 +558,18 @@ const expandFrame: CapabilityExport = {
       params["model"],
       "outpaint_video"
     );
-    if (isError(providerModel)) return providerModel;
+    if (isToolError(providerModel)) return providerModel;
     const targetAspectRatio = requiredString(
       params["target_aspect_ratio"],
       "target_aspect_ratio"
     );
-    if (isError(targetAspectRatio)) return targetAspectRatio;
+    if (isToolError(targetAspectRatio)) return targetAspectRatio;
     const padding = readPadding(params["padding"]);
-    if (isError(padding)) return padding;
+    if (isToolError(padding)) return padding;
     const options = readSpatialOptions(params, "expand_frame");
-    if (isError(options)) return options;
+    if (isToolError(options)) return options;
     const id = requestId(params["request_id"], "expand_frame");
-    if (isError(id)) return id;
+    if (isToolError(id)) return id;
 
     let request;
     try {
@@ -604,7 +602,7 @@ const expandFrame: CapabilityExport = {
       "video",
       request.sourceContext.sourceAssetId
     );
-    if (isError(bytes)) return bytes;
+    if (isToolError(bytes)) return bytes;
     const providerRequest = spatialVideoProviderRequest(request);
     const generation = await dispatchGeneration(
       run,
@@ -619,7 +617,7 @@ const expandFrame: CapabilityExport = {
         clipId: clip.id
       })
     );
-    if (isError(generation)) return generation;
+    if (isToolError(generation)) return generation;
     const assetId = generationAssetId(generation);
     if (!assetId) {
       return failure(
@@ -632,7 +630,7 @@ const expandFrame: CapabilityExport = {
       createdAt: new Date().toISOString()
     });
     const candidate = candidateVersion(clip, request.requestId, landed);
-    if (isError(candidate)) return candidate;
+    if (isToolError(candidate)) return candidate;
     return candidateResponse({
       action: request.action,
       timelineId: sequence.id,
@@ -657,11 +655,11 @@ const upscaleVideo: CapabilityExport = {
   spec: upscaleVideoSpec,
   impl: async (run, params) => {
     const sequence = await loadOwnedTimeline(run, params["timeline_id"]);
-    if (isError(sequence)) return sequence;
+    if (isToolError(sequence)) return sequence;
     const clip = findClip(sequence.toDocument(), params["clip_id"]);
-    if (isError(clip)) return clip;
+    if (isToolError(clip)) return clip;
     const source = captureVideoSource(sequence.id, clip);
-    if (isError(source)) return source;
+    if (isToolError(source)) return source;
     const policyError = await videoProductionPolicyError(run, sequence, clip);
     if (policyError) { return policyError; }
     const sourcePinError = checkSourcePin(params, source.sourceAssetId);
@@ -673,18 +671,18 @@ const upscaleVideo: CapabilityExport = {
       params["model"],
       "upscale_video"
     );
-    if (isError(providerModel)) return providerModel;
+    if (isToolError(providerModel)) return providerModel;
     const targetResolution = requiredString(
       params["target_resolution"],
       "target_resolution"
     );
-    if (isError(targetResolution)) return targetResolution;
+    if (isToolError(targetResolution)) return targetResolution;
     const options = readSpatialOptions(params, "upscale");
-    if (isError(options)) return options;
+    if (isToolError(options)) return options;
     const seed = optionalInteger(params["seed"], "seed");
-    if (isError(seed)) return seed;
+    if (isToolError(seed)) return seed;
     const id = requestId(params["request_id"], "upscale_video");
-    if (isError(id)) return id;
+    if (isToolError(id)) return id;
 
     let request;
     try {
@@ -711,7 +709,7 @@ const upscaleVideo: CapabilityExport = {
       "video",
       request.sourceContext.sourceAssetId
     );
-    if (isError(bytes)) return bytes;
+    if (isToolError(bytes)) return bytes;
     const providerRequest = spatialVideoProviderRequest(request);
     const generationParams: Record<string, unknown> = {
       video: bytes,
@@ -731,7 +729,7 @@ const upscaleVideo: CapabilityExport = {
         clipId: clip.id
       })
     );
-    if (isError(generation)) return generation;
+    if (isToolError(generation)) return generation;
     const assetId = generationAssetId(generation);
     if (!assetId) {
       return failure(
@@ -744,7 +742,7 @@ const upscaleVideo: CapabilityExport = {
       createdAt: new Date().toISOString()
     });
     const candidate = candidateVersion(clip, request.requestId, landed);
-    if (isError(candidate)) return candidate;
+    if (isToolError(candidate)) return candidate;
     return candidateResponse({
       action: request.action,
       timelineId: sequence.id,
@@ -771,7 +769,7 @@ async function sourceDurationMs(
   value: unknown
 ): Promise<ValueOrError<number>> {
   const explicit = optionalNumber(value, "source_duration_ms");
-  if (isError(explicit)) return explicit;
+  if (isToolError(explicit)) return explicit;
   if (explicit !== undefined) {
     return explicit > 0
       ? Math.round(explicit)
@@ -806,31 +804,31 @@ const videoToAudio: CapabilityExport = {
   spec: videoToAudioSpec,
   impl: async (run, params) => {
     const sequence = await loadOwnedTimeline(run, params["timeline_id"]);
-    if (isError(sequence)) return sequence;
+    if (isToolError(sequence)) return sequence;
     const clip = findClip(sequence.toDocument(), params["clip_id"]);
-    if (isError(clip)) return clip;
+    if (isToolError(clip)) return clip;
     const source = captureVideoSource(sequence.id, clip);
-    if (isError(source)) return source;
+    if (isToolError(source)) return source;
     const sourcePinError = checkSourcePin(params, source.sourceAssetId);
     if (sourcePinError) return sourcePinError;
     const sceneContext = requiredString(
       firstValue(params, ["scene_context", "sceneContext"]),
       "scene_context"
     );
-    if (isError(sceneContext)) return sceneContext;
+    if (isToolError(sceneContext)) return sceneContext;
     const providerModel = await selectVideoModel(
       run.context,
       params["provider"],
       params["model"],
       "video_to_audio"
     );
-    if (isError(providerModel)) return providerModel;
+    if (isToolError(providerModel)) return providerModel;
     const durationMs = await sourceDurationMs(
       run.context,
       source.sourceAssetId,
       params["source_duration_ms"]
     );
-    if (isError(durationMs)) return durationMs;
+    if (isToolError(durationMs)) return durationMs;
     if (durationMs < source.sourceEndMs) {
       return failure(
         `Source asset ${source.sourceAssetId} is shorter than the captured clip window.`,
@@ -838,13 +836,13 @@ const videoToAudio: CapabilityExport = {
       );
     }
     const id = requestId(params["request_id"], "video_to_audio");
-    if (isError(id)) return id;
+    if (isToolError(id)) return id;
     const bytes = await sourceBytes(
       run.context,
       "video",
       source.sourceAssetId
     );
-    if (isError(bytes)) return bytes;
+    if (isToolError(bytes)) return bytes;
 
     const generation = await dispatchGeneration(
       run,
@@ -868,7 +866,7 @@ const videoToAudio: CapabilityExport = {
         clipId: clip.id
       })
     );
-    if (isError(generation)) return generation;
+    if (isToolError(generation)) return generation;
     const assetId = generationAssetId(generation);
     if (!assetId) {
       return failure(
@@ -916,12 +914,12 @@ function readSpeechSource(value: unknown): ValueOrError<RecordedSpeechSource> {
     );
   }
   const kind = requiredString(value["kind"], "source.kind");
-  if (isError(kind)) return kind;
+  if (isToolError(kind)) return kind;
   const assetId = requiredString(
     firstValue(value, ["asset_id", "assetId"]),
     "source.asset_id"
   );
-  if (isError(assetId)) return assetId;
+  if (isToolError(assetId)) return assetId;
   if (kind !== "clean_speech" && kind !== "isolated_speech") {
     return failure(
       "source.kind must be clean_speech or isolated_speech.",
@@ -935,7 +933,7 @@ function readSpeechSource(value: unknown): ValueOrError<RecordedSpeechSource> {
     firstValue(value, ["isolation_request_id", "isolationRequestId"]),
     "source.isolation_request_id"
   );
-  if (isError(isolationRequestId)) return isolationRequestId;
+  if (isToolError(isolationRequestId)) return isolationRequestId;
   return {
     kind,
     assetId,
@@ -951,13 +949,13 @@ function readVoiceTarget(value: unknown): ValueOrError<VoiceReplacementTargetInp
     );
   }
   const kind = requiredString(value["kind"], "target.kind");
-  if (isError(kind)) return kind;
+  if (isToolError(kind)) return kind;
   if (kind === "reference_audio") {
     const assetId = requiredString(
       firstValue(value, ["asset_id", "assetId"]),
       "target.asset_id"
     );
-    if (isError(assetId)) return assetId;
+    if (isToolError(assetId)) return assetId;
     return { kind, assetId };
   }
   if (kind !== "voice") {
@@ -970,7 +968,7 @@ function readVoiceTarget(value: unknown): ValueOrError<VoiceReplacementTargetInp
     firstValue(value, ["voice_id", "voiceId"]),
     "target.voice_id"
   );
-  if (isError(voiceId)) return voiceId;
+  if (isToolError(voiceId)) return voiceId;
   return { kind, voiceId };
 }
 
@@ -978,9 +976,9 @@ const recordedVoiceReplacement: CapabilityExport = {
   spec: recordedVoiceReplacementSpec,
   impl: async (run, params) => {
     const sequence = await loadOwnedTimeline(run, params["timeline_id"]);
-    if (isError(sequence)) return sequence;
+    if (isToolError(sequence)) return sequence;
     const clip = findClip(sequence.toDocument(), params["clip_id"]);
-    if (isError(clip)) return clip;
+    if (isToolError(clip)) return clip;
     if (clip.mediaType !== "audio" && clip.mediaType !== "video") {
       return failure(
         "Recorded voice replacement requires an audio or video dialogue clip.",
@@ -991,7 +989,7 @@ const recordedVoiceReplacement: CapabilityExport = {
       params["target_current_asset_id"],
       "target_current_asset_id"
     );
-    if (isError(targetCurrentAssetId)) return targetCurrentAssetId;
+    if (isToolError(targetCurrentAssetId)) return targetCurrentAssetId;
     if (
       targetCurrentAssetId !== undefined &&
       targetCurrentAssetId !== clip.currentAssetId
@@ -1002,19 +1000,19 @@ const recordedVoiceReplacement: CapabilityExport = {
       );
     }
     const source = readSpeechSource(params["source"]);
-    if (isError(source)) return source;
+    if (isToolError(source)) return source;
     const target = readVoiceTarget(params["target"]);
-    if (isError(target)) return target;
+    if (isToolError(target)) return target;
     const providerModel = await selectAudioTransformModel(
       run.context,
       params["provider"],
       params["model"]
     );
-    if (isError(providerModel)) return providerModel;
+    if (isToolError(providerModel)) return providerModel;
     const declaredOperations = operationListFromValue(
       params["supported_operations"]
     );
-    if (isError(declaredOperations)) return declaredOperations;
+    if (isToolError(declaredOperations)) return declaredOperations;
     const supportedOperations =
       operationListFromModel(providerModel.model) ??
       declaredOperations;
@@ -1025,7 +1023,7 @@ const recordedVoiceReplacement: CapabilityExport = {
       );
     }
     const id = requestId(params["request_id"], RECORDED_VOICE_OPERATION);
-    if (isError(id)) return id;
+    if (isToolError(id)) return id;
 
     const requestResult = createRecordedVoiceReplacementRequest({
       requestId: id,
@@ -1040,7 +1038,7 @@ const recordedVoiceReplacement: CapabilityExport = {
     }
     const request = requestResult.request;
     const bytes = await sourceBytes(run.context, "audio", request.source.assetId);
-    if (isError(bytes)) return bytes;
+    if (isToolError(bytes)) return bytes;
     const generation = await dispatchGeneration(
       run,
       generationRequest({
@@ -1059,7 +1057,7 @@ const recordedVoiceReplacement: CapabilityExport = {
         clipId: clip.id
       })
     );
-    if (isError(generation)) return generation;
+    if (isToolError(generation)) return generation;
     const assetId = generationAssetId(generation);
     if (!assetId) {
       return failure(
@@ -1121,7 +1119,7 @@ function readAcceptedReplacementAudio(
     firstValue(value, ["asset_id", "assetId"]),
     "replacement_audio.asset_id"
   );
-  if (isError(assetId)) return assetId;
+  if (isToolError(assetId)) return assetId;
   if (assetId !== undefined) replacement.assetId = assetId;
   const status = value["status"];
   if (status !== undefined && status !== null) {
@@ -1145,12 +1143,12 @@ function readAcceptedReplacementAudio(
       firstValue(provenanceValue, ["request_id", "requestId"]),
       "replacement_audio.provenance.request_id"
     );
-    if (isError(requestId)) return requestId;
+    if (isToolError(requestId)) return requestId;
     const operation = optionalString(
       provenanceValue["operation"],
       "replacement_audio.provenance.operation"
     );
-    if (isError(operation)) return operation;
+    if (isToolError(operation)) return operation;
     const provenance: {
       requestId?: string;
       operation?: string;
@@ -1166,11 +1164,11 @@ const lipSync: CapabilityExport = {
   spec: lipSyncSpec,
   impl: async (run, params) => {
     const sequence = await loadOwnedTimeline(run, params["timeline_id"]);
-    if (isError(sequence)) return sequence;
+    if (isToolError(sequence)) return sequence;
     const clip = findClip(sequence.toDocument(), params["clip_id"]);
-    if (isError(clip)) return clip;
+    if (isToolError(clip)) return clip;
     const source = captureVideoSource(sequence.id, clip);
-    if (isError(source)) return source;
+    if (isToolError(source)) return source;
     const policyError = await videoProductionPolicyError(run, sequence, clip);
     if (policyError) { return policyError; }
     const sourcePinError = checkSourcePin(params, source.sourceAssetId);
@@ -1178,16 +1176,16 @@ const lipSync: CapabilityExport = {
     const replacementAudio = readAcceptedReplacementAudio(
       params["replacement_audio"]
     );
-    if (isError(replacementAudio)) return replacementAudio;
+    if (isToolError(replacementAudio)) return replacementAudio;
     const providerModel = await selectVideoModel(
       run.context,
       params["provider"],
       params["model"],
       "lip_sync"
     );
-    if (isError(providerModel)) return providerModel;
+    if (isToolError(providerModel)) return providerModel;
     const id = requestId(params["request_id"], "lip_sync");
-    if (isError(id)) return id;
+    if (isToolError(id)) return id;
     const requestResult = createLipSyncCandidateRequest({
       requestId: id,
       sequenceId: sequence.id,
@@ -1204,10 +1202,10 @@ const lipSync: CapabilityExport = {
       sourceBytes(run.context, "video", request.sourceVideoAssetId),
       sourceBytes(run.context, "audio", request.replacementAudio.assetId)
     ]);
-    if (isError(video)) return video;
-    if (isError(audio)) return audio;
+    if (isToolError(video)) return video;
+    if (isToolError(audio)) return audio;
     const seed = optionalInteger(params["seed"], "seed");
-    if (isError(seed)) return seed;
+    if (isToolError(seed)) return seed;
     const paramsForGeneration: Record<string, unknown> = {
       video,
       audio
@@ -1226,7 +1224,7 @@ const lipSync: CapabilityExport = {
         clipId: clip.id
       })
     );
-    if (isError(generation)) return generation;
+    if (isToolError(generation)) return generation;
     const assetId = generationAssetId(generation);
     if (!assetId) {
       return failure(

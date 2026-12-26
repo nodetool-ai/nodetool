@@ -619,4 +619,54 @@ describe("Built-in migrations", () => {
     expect(status.pending).toHaveLength(0);
     expect(status.applied.length).toBe(EXPECTED_BUILT_IN_MIGRATION_COUNT);
   });
+
+  it("does not release a lock that was taken over by another runner", async () => {
+    const adapter = createInMemoryAdapter();
+    const takeoverOwner = "other-runner:deadbeef";
+    const takeoverTime = new Date().toISOString();
+
+    const slowMigrations: MigrationDef[] = [
+      {
+        version: "001",
+        name: "create_items",
+        createsTables: ["items"],
+        modifiesTables: [],
+        async up(db) {
+          await db.execute("CREATE TABLE items (id TEXT PRIMARY KEY)");
+          // Simulate another runner taking over a stale lock while this runner
+          // is still executing.
+          await db.execute(
+            `UPDATE ${MIGRATION_LOCK_TABLE}
+             SET locked_at = ?, locked_by = ?
+             WHERE id = 1`,
+            [takeoverTime, takeoverOwner]
+          );
+        },
+        async down(db) {
+          await db.execute("DROP TABLE IF EXISTS items");
+        }
+      }
+    ];
+
+    const runner = new MigrationRunner(adapter, slowMigrations);
+    await runner.migrate();
+
+    const lockRow = await adapter.fetchone(
+      `SELECT locked_at, locked_by FROM ${MIGRATION_LOCK_TABLE} WHERE id = 1`
+    );
+    expect(lockRow?.locked_by).toBe(takeoverOwner);
+    expect(lockRow?.locked_at).toBe(takeoverTime);
+  });
+
+  it("releases its own lock normally after migration completes", async () => {
+    const adapter = createInMemoryAdapter();
+    const runner = new MigrationRunner(adapter, testMigrations);
+    await runner.migrate();
+
+    const lockRow = await adapter.fetchone(
+      `SELECT locked_at, locked_by FROM ${MIGRATION_LOCK_TABLE} WHERE id = 1`
+    );
+    expect(lockRow?.locked_at).toBeNull();
+    expect(lockRow?.locked_by).toBeNull();
+  });
 });

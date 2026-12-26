@@ -167,19 +167,41 @@ export async function runNativeCppProcess(executable: string, args: readonly str
       if (process.env[name] !== undefined) { environment[name] = process.env[name]; }
     }
     const child = spawn(executable, [...args], { signal, env: environment, stdio: ["ignore", "pipe", "pipe"] });
-    const timeout = setTimeout(() => { child.kill("SIGKILL"); reject(new Error("Native process exceeded 120 second budget")); }, 120_000);
+    let settled = false;
     let abortKill: ReturnType<typeof setTimeout> | undefined;
-    const abort = (): void => { abortKill = setTimeout(() => child.kill("SIGKILL"), 250); };
+    const cleanup = (clearAbortKill = true): void => {
+      clearTimeout(timeout);
+      if (clearAbortKill) { clearTimeout(abortKill); }
+      signal?.removeEventListener("abort", abort);
+    };
+    const settleResolve = (value: string): void => {
+      if (settled) { return; }
+      settled = true;
+      cleanup();
+      resolve(value);
+    };
+    const settleReject = (error: unknown, clearAbortKill = true): void => {
+      if (settled) { return; }
+      settled = true;
+      cleanup(clearAbortKill);
+      reject(error);
+    };
+    const timeout = setTimeout(() => { child.kill("SIGKILL"); settleReject(new Error("Native process exceeded 120 second budget")); }, 120_000);
+    const abort = (): void => { abortKill = setTimeout(() => child.kill("SIGKILL"), 250); abortKill.unref(); };
     signal?.addEventListener("abort", abort, { once: true });
-    child.once("close", () => { clearTimeout(timeout); clearTimeout(abortKill); signal?.removeEventListener("abort", abort); });
     let output = "", diagnostics = "";
     child.stdout.on("data", (chunk: Buffer) => {
-      if (Buffer.byteLength(output) + chunk.length > 1_048_576) { child.kill("SIGKILL"); reject(new Error("Native process output exceeds limit")); return; }
+      if (settled) { return; }
+      if (Buffer.byteLength(output) + chunk.length > 1_048_576) { child.kill("SIGKILL"); settleReject(new Error("Native process output exceeds limit")); return; }
       output += chunk.toString();
     });
     child.stderr.on("data", (chunk: Buffer) => { diagnostics = (diagnostics + chunk.toString()).slice(-8192); });
-    child.on("error", reject);
-    child.on("exit", (code, exitSignal) => code === 0 ? resolve(output) : reject(new Error(`Native process failed (${exitSignal ?? code}): ${diagnostics}`)));
+    child.on("error", (error) => { settleReject(error, child.pid === undefined); });
+    child.once("close", (code, exitSignal) => {
+      clearTimeout(abortKill);
+      if (code === 0) { settleResolve(output); }
+      else { settleReject(new Error(`Native process failed (${exitSignal ?? code}): ${diagnostics}`)); }
+    });
   });
 }
 export async function captureNativeCppGame(document: NativeGameDocument, options: { readonly assetsDir?: string; readonly out: string; readonly ticks?: number; readonly seed?: number; readonly inputs?: readonly Readonly<Record<string, unknown>>[]; readonly signal?: AbortSignal; readonly executable?: string }): Promise<Readonly<Record<string, unknown>>> {

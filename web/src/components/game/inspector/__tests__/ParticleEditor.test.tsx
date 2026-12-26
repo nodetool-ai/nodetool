@@ -12,7 +12,9 @@ import ParticleEditor from "../editors/ParticleEditor";
 import GameInspector from "../../panels/inspector/GameInspector";
 import GameInspector3D from "../../panels/inspector/GameInspector3D";
 
-jest.mock("../editors/ParticlePreview", () => ({ __esModule: true, default: () => null }));
+jest.mock("../editors/ParticlePreview", () =>
+  jest.requireActual("../../../../test-utils/nullComponentMock").nullComponentMock()
+);
 const PARTICLE_FIELDS = gameSchemaFields(gameParticles);
 
 function fixture(dimension: "2d" | "3d"): AnyGameDocument {

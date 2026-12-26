@@ -4,8 +4,12 @@
  * processing context, so node code never holds the API key.
  */
 
-import { fetchExternalMedia } from "@nodetool-ai/runtime";
-import type { GenerationRequest } from "@nodetool-ai/runtime";
+import {
+  encodeRawImageRef,
+  fetchExternalMedia,
+  loadMediaRefBytes
+} from "@nodetool-ai/runtime";
+import type { GenerationRequest, MediaRefContext } from "@nodetool-ai/runtime";
 import { isCallable, isNonEmptyString, isString } from "@nodetool-ai/node-sdk";
 import type { NodeValue } from "@nodetool-ai/node-sdk";
 
@@ -70,8 +74,12 @@ export function isRefSet(ref: NodeValue): ref is ReplicateAssetRef {
   if (!isRefLike(ref)) return false;
   // A library-picked or freshly-generated ref carries only `asset_id` (with an
   // empty `uri`); it still resolves to bytes via the upload context, so treat a
-  // non-empty `asset_id` as a source. `null`/`""` stay unset.
-  return Boolean(ref.data || ref.uri || ref.asset_id);
+  // non-empty `asset_id` as a source. `null`/`""`/empty Uint8Array stay unset.
+  const hasData =
+    ref.data instanceof Uint8Array
+      ? ref.data.byteLength > 0
+      : Boolean(ref.data);
+  return Boolean(hasData || ref.uri || ref.asset_id);
 }
 
 /** Anything `typeof` calls "object" except `null` — arrays carry no ref keys. */
@@ -84,7 +92,8 @@ interface UploadContext {
     retrieve(uri: string): Promise<Uint8Array | null | undefined>;
   } | null;
   resolveAssetBytes?: (
-    uri: string
+    uri: string,
+    options?: { requireOwnedAsset?: boolean }
   ) => Promise<{ bytes: Uint8Array | null }>;
   uploadProviderMedia?: (args: {
     provider: string;
@@ -92,9 +101,35 @@ interface UploadContext {
     mimeType: string;
     filename?: string;
   }) => Promise<string>;
+  workspace?: MediaRefContext["workspace"];
+  workspaceDir?: MediaRefContext["workspaceDir"];
 }
 
 type Upload = (bytes: Uint8Array, mimeType: string, filename: string) => Promise<string>;
+
+const STORAGE_SCHEME_RE = /^(?:memory|file|s3|supabase):\/\//;
+const SAFE_TEMP_STORAGE_ROUTE_RE =
+  /^\/?api\/storage\/temp\/[A-Za-z0-9_-][A-Za-z0-9_.-]*$/;
+/** Maximum bytes read from an external media response (100 MB). */
+const MAX_EXTERNAL_MEDIA_BYTES = 100 * 1024 * 1024;
+
+function toMediaRefContext(context: UploadContext): MediaRefContext {
+  const storage = context.storage;
+  return {
+    storage: storage
+      ? {
+          retrieve: async (uri: string): Promise<Uint8Array | null> =>
+            (await storage.retrieve(uri)) ?? null
+        }
+      : null,
+    resolveAssetBytes: context.resolveAssetBytes
+      ? (uri: string, options?: { requireOwnedAsset?: boolean }) =>
+          context.resolveAssetBytes!(uri, options)
+      : undefined,
+    workspace: context.workspace,
+    workspaceDir: context.workspaceDir
+  };
+}
 
 /**
  * Convert an asset ref to a Replicate-accessible URL.
@@ -150,49 +185,150 @@ export async function assetToUrl(
     // must go through resolveAssetBytes (asset://<id>, package://<pkg>/<path>).
     if (
       upload &&
-      context?.resolveAssetBytes &&
       (uri.startsWith("asset://") || uri.startsWith("package://"))
     ) {
-      const { bytes } = await context.resolveAssetBytes(uri);
+      if (!context?.resolveAssetBytes) return null;
+      const { bytes } = await context.resolveAssetBytes(uri, {
+        requireOwnedAsset: true
+      });
       if (bytes) {
-        return upload(bytes, inferMime(ref), filenameForMime(inferMime(ref)));
+        const mime = inferMime(ref);
+        return upload(bytes, mime, filenameForMime(mime));
       }
+      // An unresolved or unowned internal ref is useless to Replicate — omit
+      // it rather than sending an unfetchable URI.
+      return null;
     }
-    // Local/relative paths: resolve via context storage or asset resolver and upload
-    if (upload && uri.startsWith("/")) {
-      const bytes = await context?.storage?.retrieve(uri);
-      if (bytes) {
-        return upload(bytes, inferMime(ref), filenameForMime(inferMime(ref)));
-      }
-      if (
-        /^\/api\/storage\/[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(uri) &&
-        context?.resolveAssetBytes
-      ) {
+    // Browser-facing storage routes (`/api/storage/...` or `api/storage/...`):
+    // enforce ownership via resolveAssetBytes before touching raw storage.
+    if (
+      upload &&
+      (uri.startsWith("/api/storage/") || uri.startsWith("api/storage/"))
+    ) {
+      if (context?.resolveAssetBytes) {
         try {
-          const { bytes: resolved } = await context.resolveAssetBytes(uri);
+          const isTempRoute = SAFE_TEMP_STORAGE_ROUTE_RE.test(uri);
+          const { bytes: resolved } = await context.resolveAssetBytes(
+            uri,
+            isTempRoute ? undefined : { requireOwnedAsset: true }
+          );
           if (resolved) {
-            return await upload(
-              resolved,
-              inferMime(ref),
-              filenameForMime(inferMime(ref))
-            );
+            const mime = inferMime(ref);
+            return await upload(resolved, mime, filenameForMime(mime));
           }
         } catch {
           return null;
         }
+        return null;
       }
-      // A relative path is useless to Replicate — omit it rather than
-      // handing the model a URL it cannot fetch.
+      const bytes = await context?.storage?.retrieve(uri);
+      if (bytes) {
+        const mime = inferMime(ref);
+        return upload(bytes, mime, filenameForMime(mime));
+      }
+      return null;
+    }
+    // Storage-adapter URIs (`memory://`, `file://`, `s3://`, `supabase://`)
+    // and local/relative paths: resolve bytes via the shared media-ref loader
+    // (which enforces cloud-profile and workspace boundaries) and upload.
+    if (upload && (STORAGE_SCHEME_RE.test(uri) || uri.startsWith("/"))) {
+      const bytes = await loadMediaRefBytes(
+        { uri, type: isString(ref.type) ? ref.type : undefined },
+        context ? toMediaRefContext(context) : undefined
+      );
+      if (bytes && bytes.byteLength > 0) {
+        const mime = inferMime(ref);
+        return upload(bytes, mime, filenameForMime(mime));
+      }
+      // Internal storage URIs and relative paths are useless to Replicate —
+      // omit them rather than handing the model a URL it cannot fetch.
       return null;
     }
     return uri;
   }
+
+  if (ref.data instanceof Uint8Array) {
+    if (ref.data.byteLength === 0) return null;
+    const encoded = await encodeRawImageRef(ref);
+    const bytes = encoded.data;
+    if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0) return null;
+    const mime =
+      encoded !== ref && isNonEmptyString(encoded.mimeType)
+        ? encoded.mimeType
+        : inferMime(ref);
+    if (upload) {
+      return upload(bytes, mime, filenameForMime(mime));
+    }
+    const b64 = Buffer.from(
+      bytes.buffer,
+      bytes.byteOffset,
+      bytes.byteLength
+    ).toString("base64");
+    return `data:${mime};base64,${b64}`;
+  }
+
   const data = isNonEmptyString(ref.data) ? ref.data : undefined;
   if (data) {
+    if (data.startsWith("data:")) {
+      return data;
+    }
     const mime = inferMime(ref);
     return `data:${mime};base64,${data}`;
   }
   return null;
+}
+
+/**
+ * Stream a `Response` body into a `Uint8Array` while enforcing `maxBytes`.
+ * Cancels the body and throws as soon as the limit is exceeded.
+ */
+async function readBoundedResponseBytes(
+  response: Response,
+  maxBytes = MAX_EXTERNAL_MEDIA_BYTES
+): Promise<Uint8Array> {
+  const declared = Number(response.headers?.get("content-length") ?? "");
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await response.body?.cancel().catch(() => {});
+    throw new Error(
+      `External media response exceeds ${maxBytes}-byte limit (${declared} bytes)`
+    );
+  }
+  if (!response.body) {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > maxBytes) {
+      throw new Error(
+        `External media response exceeds ${maxBytes}-byte limit (${bytes.byteLength} bytes)`
+      );
+    }
+    return bytes;
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error(
+          `External media response exceeds ${maxBytes}-byte limit`
+        );
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const result = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return result;
 }
 
 /**
@@ -203,11 +339,14 @@ async function fetchAndUpload(upload: Upload, sourceUrl: string): Promise<string
   // sourceUrl comes off a media ref in the graph, so the media-ref egress
   // policy decides whether this host fetches it.
   const res = await fetchExternalMedia(sourceUrl);
-  if (!res.ok) throw new Error(`Failed to fetch ${sourceUrl}: ${res.status}`);
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => {});
+    throw new Error(`Failed to fetch ${sourceUrl}: ${res.status}`);
+  }
 
-  const bytes = new Uint8Array(await res.arrayBuffer());
+  const bytes = await readBoundedResponseBytes(res);
   const contentType =
-    res.headers.get("content-type") || "application/octet-stream";
+    res.headers?.get("content-type") || "application/octet-stream";
   const ext = contentType.split("/")[1]?.split(";")[0] || "bin";
 
   return upload(bytes, contentType, `upload.${ext}`);

@@ -257,4 +257,24 @@ export function createRuntimeRoutes(
   ];
 }
 
+export interface ManagedRuntimeRoutes {
+  readonly routes: readonly TrpcRoute[];
+  /** Cancel any running runtime install or remove job. */
+  cancel(): void;
+}
+
+/** Build the runtime and pack routes along with a shutdown cancel handle. */
+export function createManagedRuntimeRoutes(
+  manager: RuntimeJobManager = new RuntimeJobManager(createDefaultRegistry)
+): ManagedRuntimeRoutes {
+  return {
+    routes: createRuntimeRoutes(manager),
+    cancel: (): void => {
+      if (manager.snapshot().status === "running") {
+        manager.cancel();
+      }
+    }
+  };
+}
+
 export const runtimeRoutes: readonly TrpcRoute[] = createRuntimeRoutes();

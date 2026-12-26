@@ -359,10 +359,24 @@ export class S3StorageAdapter implements StorageAdapter {
     opts: { delimiter?: string } = {}
   ): Promise<StorageListResult> {
     const delimiter = opts.delimiter ?? undefined;
-    const normalizedPrefix = prefix ? normalizeStorageKey(prefix) : "";
+    let normalizedPrefix = "";
+    if (prefix && prefix !== "" && prefix !== "/") {
+      try {
+        normalizedPrefix = normalizeStorageKey(prefix);
+      } catch {
+        return { entries: [], commonPrefixes: [] };
+      }
+    }
     // Always end the prefix with `/` when hierarchical, so S3 lists children
-    // not the directory marker itself.
-    const s3Prefix = joinStorageKey(this.prefix ?? undefined, normalizedPrefix);
+    // not the directory marker itself. When listing the adapter's root with a
+    // configured prefix, include the trailing `/` even in flat mode so sibling
+    // prefixes do not leak into this adapter's root.
+    let s3Prefix = "";
+    if (normalizedPrefix) {
+      s3Prefix = joinStorageKey(this.prefix ?? undefined, normalizedPrefix);
+    } else if (this.prefix) {
+      s3Prefix = `${this.prefix}/`;
+    }
     const s3PrefixWithSlash =
       delimiter && s3Prefix && !s3Prefix.endsWith("/")
         ? `${s3Prefix}/`

@@ -58,6 +58,51 @@ describe("operation targets", () => {
     expect(operationTarget(parsed!.operations[0])).toEqual({ kind: "workflow", workflowId: "wf1", workflowVersion: 7 });
   });
 
+  it("prefers an explicit workflow target over empty or stale legacy workflow fields", () => {
+    const withEmptyLegacy = parseApplicationDocument(
+      {
+        schemaVersion: 4,
+        ui: createEmptyPuckData(),
+        operations: [
+          {
+            id: "main",
+            name: "Run",
+            workflowId: "",
+            target: { kind: "workflow", workflowId: "wf-explicit", workflowVersion: 7 }
+          }
+        ]
+      },
+      { hostWorkflowId: "wf-host" }
+    );
+    expect(withEmptyLegacy!.operations[0].workflowId).toBe("wf-explicit");
+    expect(withEmptyLegacy!.operations[0].workflowVersion).toBe(7);
+    expect(operationTarget(withEmptyLegacy!.operations[0])).toEqual({
+      kind: "workflow",
+      workflowId: "wf-explicit",
+      workflowVersion: 7
+    });
+
+    const withStaleLegacy = parseApplicationDocument({
+      schemaVersion: 4,
+      ui: createEmptyPuckData(),
+      operations: [
+        {
+          id: "main",
+          name: "Run",
+          workflowId: "wf-old",
+          workflowVersion: 1,
+          target: { kind: "workflow", workflowId: "wf-new" }
+        }
+      ]
+    });
+    expect(withStaleLegacy!.operations[0].workflowId).toBe("wf-new");
+    expect(withStaleLegacy!.operations[0].workflowVersion).toBeUndefined();
+    expect(operationTarget(withStaleLegacy!.operations[0])).toEqual({
+      kind: "workflow",
+      workflowId: "wf-new"
+    });
+  });
+
   it("reads a v3 operation as a workflow target", () => {
     const parsed = parseApplicationDocument({
       schemaVersion: 3,

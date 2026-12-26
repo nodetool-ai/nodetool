@@ -48,7 +48,7 @@ export function pageOf(reply: DaemonReply): Page {
   const found = isRecord(body) ? Object.values(body).find((value) => Array.isArray(value)) : undefined;
   const rows = Array.isArray(found) ? found.filter(isRecord) : [];
   const cursor = resultOf(reply).nextCursor;
-  const fromBody = isRecord(body) ? body.next ?? body.next_cursor : undefined;
+  const fromBody = isRecord(body) ? body.next ?? body.next_start_key ?? body.next_cursor ?? body.nextCursor : undefined;
   const next = typeof cursor === "string" && cursor ? cursor : typeof fromBody === "string" && fromBody ? fromBody : null;
   return { rows, next };
 }
@@ -233,7 +233,7 @@ export function rowMethodsWithWriters(
   };
   const list = async (kind: string, query: Record<string, unknown>, cursor?: string | null): Promise<Page> => {
     const paged: Record<string, unknown> = { ...query };
-    if (cursor) paged.cursor = cursor;
+    if (cursor) paged[kind === "job" ? "start_key" : "cursor"] = cursor;
     return pageOf(await call("rows.list", { kind, query: paged }));
   };
   // The list of a document kind takes the project as `projectId`, and the list of a row kind as `project_id`.
@@ -298,7 +298,7 @@ export function rowMethodsWithWriters(
 
   const listDocuments = async (kind: string, projectId: string | undefined, limit: number | undefined, timelineId?: string): Promise<PersistedRecordLike[]> => {
     const query: Record<string, unknown> = { limit: limit ?? 50 };
-    if (timelineId) query.timeline_id = timelineId;
+    if (timelineId) query.timelineId = timelineId;
     return trusted<PersistedRecordLike[]>((await list(kind, scoped(kind, projectId, query))).rows);
   };
 
@@ -397,12 +397,19 @@ export function rowMethodsWithWriters(
     deleteProject: genericOps.deleteProject,
 
     async findRecastStoryboard({ projectId, templateId, recastKey }) {
-      const page = await list("storyboard", scoped("storyboard", projectId, { limit: 1000 }));
+      const page = await list(
+        "storyboard",
+        scoped("storyboard", projectId, { recastOf: { templateId, recastKey } })
+      );
       const found = page.rows.find((board) => {
-        const document = isRecord(board.document) ? board.document : {};
-        return document.templateId === templateId && document.recastKey === recastKey;
+        if (!isRecord(board.document)) return true;
+        return board.document.templateId === templateId && board.document.recastKey === recastKey;
       });
-      return trusted<PersistedRecordLike | null>(found ?? null);
+      if (!found) return null;
+      if (isRecord(found.document)) return trusted<PersistedRecordLike>(found);
+      const id = text(found, "id");
+      if (!id) return null;
+      return load("storyboard", id);
     },
 
     async getEntity({ id }) {

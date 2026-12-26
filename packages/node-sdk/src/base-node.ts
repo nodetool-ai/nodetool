@@ -839,6 +839,38 @@ export abstract class BaseNode {
   }
 
   toExecutor(): NodeExecutor {
+    const applyExecutionInternals = (
+      secrets: unknown,
+      controlContext: unknown
+    ): (() => void) => {
+      const hadSecrets = this._internalProps.has("_secrets");
+      const prevSecrets = this._internalProps.get("_secrets");
+      const hadControl = this._internalProps.has("_control_context");
+      const prevControl = this._internalProps.get("_control_context");
+      if (secrets !== undefined) {
+        this.setDynamic("_secrets", secrets);
+      } else {
+        this._internalProps.delete("_secrets");
+      }
+      if (controlContext !== undefined) {
+        this.setDynamic("_control_context", controlContext);
+      } else {
+        this._internalProps.delete("_control_context");
+      }
+      return () => {
+        if (hadSecrets) {
+          this._internalProps.set("_secrets", prevSecrets);
+        } else {
+          this._internalProps.delete("_secrets");
+        }
+        if (hadControl) {
+          this._internalProps.set("_control_context", prevControl);
+        } else {
+          this._internalProps.delete("_control_context");
+        }
+      };
+    };
+
     const executor: NodeExecutor = {
       process: async (
         inputs: Record<string, unknown>,
@@ -846,12 +878,16 @@ export abstract class BaseNode {
       ) => {
         const merged = await this._injectSecrets(inputs, context);
         const { _secrets, _control_context, ...props } = merged;
-        // Stryker disable next-line ConditionalExpression: storing an undefined internal is indistinguishable from not storing it — getDynamic returns undefined either way and the getters coalesce to {} (equivalent).
-        if (_secrets) this.setDynamic("_secrets", _secrets);
-        // Stryker disable next-line ConditionalExpression: storing an undefined internal is indistinguishable from not storing it (equivalent).
-        if (_control_context) this.setDynamic("_control_context", _control_context);
-        this.assign(props);
-        return this.process(context);
+        const restoreInternals = applyExecutionInternals(
+          _secrets,
+          _control_context
+        );
+        try {
+          this.assign(props);
+          return await this.process(context);
+        } finally {
+          restoreInternals();
+        }
       },
       genProcess: async function* (
         this: BaseNode,
@@ -860,12 +896,16 @@ export abstract class BaseNode {
       ) {
         const merged = await this._injectSecrets(inputs, context);
         const { _secrets, _control_context, ...props } = merged;
-        // Stryker disable next-line ConditionalExpression: storing an undefined internal is indistinguishable from not storing it — getDynamic returns undefined either way and the getters coalesce to {} (equivalent).
-        if (_secrets) this.setDynamic("_secrets", _secrets);
-        // Stryker disable next-line ConditionalExpression: storing an undefined internal is indistinguishable from not storing it (equivalent).
-        if (_control_context) this.setDynamic("_control_context", _control_context);
-        this.assign(props);
-        yield* this.genProcess(context);
+        const restoreInternals = applyExecutionInternals(
+          _secrets,
+          _control_context
+        );
+        try {
+          this.assign(props);
+          yield* this.genProcess(context);
+        } finally {
+          restoreInternals();
+        }
       }.bind(this) as NodeExecutor["genProcess"],
       // Live parameter path: assign() only touches the supplied declared
       // properties, so a running run() loop that reads `this.<prop>` per
@@ -889,10 +929,20 @@ export abstract class BaseNode {
         // run() receives StreamingInputs rather than a property bag, so
         // secrets can't ride along on the inputs — store them on the
         // instance so this._secrets works inside run() like in process().
-        // Always overwrite so secrets from a previous execution can't leak into
-        // a later run() call on the same instance.
+        // Restore in finally so secrets from one execution never linger or
+        // leak into a later call on the same instance.
+        const hadSecrets = this._internalProps.has("_secrets");
+        const prevSecrets = this._internalProps.get("_secrets");
         this.setDynamic("_secrets", await this._resolveSecrets(context));
-        return this.run!(inputs, outputs, context);
+        try {
+          return await this.run!(inputs, outputs, context);
+        } finally {
+          if (hadSecrets) {
+            this._internalProps.set("_secrets", prevSecrets);
+          } else {
+            this._internalProps.delete("_secrets");
+          }
+        }
       };
     }
     return executor;

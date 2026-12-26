@@ -60,12 +60,12 @@ export function hasToken(header: string | string[] | undefined, token: string): 
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
-function urlOf(request: IncomingMessage): URL {
-  return new URL(request.url ?? "/", "http://127.0.0.1");
-}
-
-function pathOf(request: IncomingMessage): string {
-  return urlOf(request).pathname;
+function urlOf(request: IncomingMessage): URL | null {
+  try {
+    return new URL(request.url ?? "/", "http://127.0.0.1");
+  } catch {
+    return null;
+  }
 }
 
 function answer(response: ServerResponse, status: number, body: unknown): void {
@@ -79,6 +79,8 @@ function answer(response: ServerResponse, status: number, body: unknown): void {
 }
 
 function refuseUpgrade(socket: Duplex, status: number, reason: string): void {
+  socket.on("error", () => undefined);
+  if (socket.destroyed) return;
   const body = JSON.stringify({ error: reason });
   socket.end(
     `HTTP/1.1 ${status} ${reason}\r\nconnection: close\r\ncontent-type: application/json\r\n` +
@@ -90,10 +92,17 @@ function refuseUpgrade(socket: Duplex, status: number, reason: string): void {
 export function startHost(options: HostOptions): Promise<SidecarHost> {
   const sockets = new Set<WebSocket>();
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES });
+  wss.on("error", (error) => {
+    options.log(`WebSocket server error: ${error.message}`);
+  });
 
   const server: Server = createServer((request, response) => {
-    const path = pathOf(request);
-    if (request.method === "GET" && path === "/health") {
+    const url = urlOf(request);
+    if (url === null) {
+      answer(response, 400, { error: "Bad Request" });
+      return;
+    }
+    if (request.method === "GET" && url.pathname === "/health") {
       if (options.healthy()) {
         answer(response, 200, HEALTH_BODY);
       } else {
@@ -105,7 +114,7 @@ export function startHost(options: HostOptions): Promise<SidecarHost> {
       answer(response, 401, { error: "Unauthorized" });
       return;
     }
-    if (options.serveHttp?.(request, response, urlOf(request))) return;
+    if (options.serveHttp?.(request, response, url)) return;
     answer(response, 404, { error: "Not found" });
   });
 
@@ -115,12 +124,20 @@ export function startHost(options: HostOptions): Promise<SidecarHost> {
       refuseUpgrade(socket, 401, "Unauthorized");
       return;
     }
-    if (pathOf(request) !== "/ws") {
+    const url = urlOf(request);
+    if (url === null) {
+      refuseUpgrade(socket, 400, "Bad Request");
+      return;
+    }
+    if (url.pathname !== "/ws") {
       refuseUpgrade(socket, 404, "Not Found");
       return;
     }
     wss.handleUpgrade(request, socket, head, (ws) => {
       sockets.add(ws);
+      ws.on("error", (error) => {
+        options.log(`WebSocket error: ${error.message}`);
+      });
       ws.on("close", () => sockets.delete(ws));
       options.onConnection(ws);
     });

@@ -26,10 +26,9 @@ jest.mock("../useGamePlaySession", () => ({
   })
 }));
 
-jest.mock("../../support/ReportBugButton", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../support/ReportBugButton", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 const document = {
   scenes: [

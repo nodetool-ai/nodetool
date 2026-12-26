@@ -4,6 +4,7 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ZodError } from "zod";
 import {
   getAntigravityBinaryPath,
   getAntigravityPlatform,
@@ -92,6 +93,12 @@ describe.skipIf(process.platform === "win32")("managed installation", () => {
     await expect(installAntigravity()).rejects.toThrow(
       "official Antigravity release URL"
     );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects malformed manifest URLs with a ZodError before downloading", async () => {
+    const fetchMock = mockDownload("not-a-url");
+    await expect(installAntigravity()).rejects.toBeInstanceOf(ZodError);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 

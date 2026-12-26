@@ -98,6 +98,46 @@ describe("segmentImage", () => {
     });
     expect(masks.map((m) => m.label)).toEqual(["a"]);
   });
+
+  it("forwards threshold to the segmentation pipeline so masks below 0.5 are kept", async () => {
+    const pipeline = vi.fn(async (_img: unknown, opts?: { threshold?: number }) => {
+      const threshold = opts?.threshold ?? 0.5;
+      return [
+        { label: "a", score: 0.8, mask: mask(255) },
+        { label: "b", score: 0.3, mask: mask(255) },
+        { label: "c", score: 0.1, mask: mask(255) }
+      ].filter((s) => s.score >= threshold);
+    });
+    mocks.getPipeline.mockResolvedValue(pipeline);
+
+    const low = await segmentImage({
+      image: new Uint8Array(),
+      model: "seg",
+      minConfidence: 0.2
+    });
+    expect(pipeline).toHaveBeenCalledWith(expect.anything(), { threshold: 0.2 });
+    expect(low.map((m) => m.label)).toEqual(["a", "b"]);
+
+    const all = await segmentImage({
+      image: new Uint8Array(),
+      model: "seg"
+    });
+    expect(pipeline).toHaveBeenLastCalledWith(expect.anything(), { threshold: 0 });
+    expect(all.map((m) => m.label)).toEqual(["a", "b", "c"]);
+  });
+
+  it("returns zero masks when maxMasks is 0", async () => {
+    mocks.getPipeline.mockResolvedValue(async () => [
+      { label: "a", score: 0.9, mask: mask(255) },
+      { label: "b", score: 0.8, mask: mask(255) }
+    ]);
+    const masks = await segmentImage({
+      image: new Uint8Array(),
+      model: "seg",
+      maxMasks: 0
+    });
+    expect(masks).toEqual([]);
+  });
 });
 
 describe("upscaleImage", () => {

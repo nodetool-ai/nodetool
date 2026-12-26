@@ -261,7 +261,10 @@ const BASE_URL = "${EXPO_GAME_BASE_URL}";
 const GAME_PAGE = require("./${EXPO_GAME_HTML}");
 
 const PAUSE_SCRIPT = \`(function () {
-  try { if (window.nativeGamePlayer) { window.nativeGamePlayer.pause(); } } catch (error) { /* not started */ }
+  try {
+    var player = window.nativeGame3DPlayer || window.nativeGamePlayer;
+    if (player && typeof player.pause === "function") { player.pause(); }
+  } catch (error) { /* not started */ }
   window.dispatchEvent(new Event("blur"));
 })();
 true;\`;

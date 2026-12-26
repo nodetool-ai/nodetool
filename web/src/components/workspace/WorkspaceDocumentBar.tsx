@@ -44,7 +44,8 @@ export const SUPPORTS_BOTH_MODES = {
   "guided-flow": false,
   "project-new": false,
   entity: false,
-  create: false
+  create: false,
+  canvas: false
 } satisfies Record<WorkspaceTabType, boolean>;
 
 interface ViewEditSwitchProps {

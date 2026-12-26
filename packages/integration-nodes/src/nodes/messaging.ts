@@ -1,6 +1,98 @@
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import type { InputMode, OutputCorrelation } from "@nodetool-ai/protocol";
 import { tagAsServer } from "@nodetool-ai/nodes-utils";
+import type { ProcessingContext } from "@nodetool-ai/runtime";
+
+const TOKEN_VALIDATION_TIMEOUT_MS = 15_000;
+const MAX_ERROR_BODY_BYTES = 4096;
+const DISCORD_TOKEN_RE = /^[!-~]+$/;
+
+async function withAbortTimeout<T>(
+  parentSignal: AbortSignal | undefined,
+  timeoutMs: number,
+  run: (signal: AbortSignal) => Promise<T>
+): Promise<T> {
+  const controller = new AbortController();
+  const onParentAbort = (): void => {
+    controller.abort(parentSignal?.reason);
+  };
+  if (parentSignal) {
+    if (parentSignal.aborted) {
+      controller.abort(parentSignal.reason);
+    } else {
+      parentSignal.addEventListener("abort", onParentAbort, { once: true });
+    }
+  }
+  const timer = setTimeout(() => {
+    const err = new Error(`Request timed out after ${timeoutMs}ms`);
+    err.name = "TimeoutError";
+    controller.abort(err);
+  }, timeoutMs);
+  try {
+    return await run(controller.signal);
+  } finally {
+    clearTimeout(timer);
+    parentSignal?.removeEventListener("abort", onParentAbort);
+  }
+}
+
+async function readBoundedErrorBody(
+  resp: Response,
+  maxBytes = MAX_ERROR_BODY_BYTES
+): Promise<string> {
+  const body = resp.body;
+  if (body && typeof body.getReader === "function") {
+    const reader = body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    let truncated = false;
+    try {
+      while (total < maxBytes) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value || value.byteLength === 0) continue;
+        const remaining = maxBytes - total;
+        if (value.byteLength > remaining) {
+          chunks.push(value.subarray(0, remaining));
+          total = maxBytes;
+          truncated = true;
+          break;
+        }
+        chunks.push(value);
+        total += value.byteLength;
+      }
+      if (!truncated && total >= maxBytes) {
+        const extra = await reader.read();
+        if (!extra.done && extra.value && extra.value.byteLength > 0) {
+          truncated = true;
+        }
+      }
+      if (truncated) {
+        await reader.cancel().catch(() => {
+          // Ignore stream cancel errors after reaching the error body limit.
+        });
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    const text = new TextDecoder().decode(merged);
+    return truncated ? `${text}...` : text;
+  }
+  if (typeof resp.text === "function") {
+    const text = await resp.text();
+    if (text.length > maxBytes) {
+      return `${text.slice(0, maxBytes)}...`;
+    }
+    return text;
+  }
+  return "";
+}
 
 export class DiscordBotTrigger extends BaseNode {
   static readonly nodeType = "messaging.discord.DiscordBotTrigger";
@@ -59,30 +151,51 @@ export class DiscordBotTrigger extends BaseNode {
   })
   declare allow_bot_messages: boolean;
 
-  async process(): Promise<Record<string, unknown>> {
+  async process(
+    context?: ProcessingContext
+  ): Promise<Record<string, unknown>> {
     const secrets = this._secrets;
-    const token = this.token || secrets.DISCORD_BOT_TOKEN || "";
+    const token =
+      (this.token ?? "").trim() || secrets.DISCORD_BOT_TOKEN?.trim() || "";
     const channelId = this.channel_id ?? "";
     const allowBotMessages = this.allow_bot_messages;
 
     if (!token) {
       throw new Error("Discord bot token is required");
     }
-
-    // Validate the bot token by fetching the bot user info
-    const resp = await fetch("https://discord.com/api/v10/users/@me", {
-      headers: { Authorization: `Bot ${token}` },
-      redirect: "error"
-    });
-
-    if (!resp.ok) {
-      const body = await resp.text();
+    if (!DISCORD_TOKEN_RE.test(token)) {
       throw new Error(
-        `Discord token validation failed (${resp.status}): ${body}`
+        "Invalid Discord bot token: token must contain only printable non-whitespace ASCII characters."
       );
     }
 
-    const botUser = (await resp.json()) as Record<string, unknown>;
+    // Validate the bot token by fetching the bot user info
+    const botUser = await withAbortTimeout(
+      context?.signal,
+      TOKEN_VALIDATION_TIMEOUT_MS,
+      async (signal) => {
+        const init = {
+          headers: { Authorization: `Bot ${token}` },
+          redirect: "error" as const,
+          signal
+        };
+        const resp = context?.host?.io
+          ? await context.host.io.fetch(
+              "https://discord.com/api/v10/users/@me",
+              init
+            )
+          : await fetch("https://discord.com/api/v10/users/@me", init);
+
+        if (!resp.ok) {
+          const body = await readBoundedErrorBody(resp);
+          throw new Error(
+            `Discord token validation failed (${resp.status}): ${body}`
+          );
+        }
+
+        return (await resp.json()) as Record<string, unknown>;
+      }
+    );
 
     // NOTE: Real-time message listening requires a Discord Gateway WebSocket
     // connection (wss://gateway.discord.gg), which is not implemented here.
@@ -176,9 +289,12 @@ export class TelegramBotTrigger extends BaseNode {
   })
   declare include_edited_messages: boolean;
 
-  async process(): Promise<Record<string, unknown>> {
+  async process(
+    context?: ProcessingContext
+  ): Promise<Record<string, unknown>> {
     const secrets = this._secrets;
-    const token = this.token || secrets.TELEGRAM_BOT_TOKEN || "";
+    const token =
+      (this.token ?? "").trim() || secrets.TELEGRAM_BOT_TOKEN?.trim() || "";
     const chatId = this.chat_id;
     const allowBotMessages = this.allow_bot_messages;
     const includeEditedMessages = this.include_edited_messages;
@@ -193,18 +309,31 @@ export class TelegramBotTrigger extends BaseNode {
     }
 
     // Validate the bot token by calling getMe
-    const resp = await fetch(`https://api.telegram.org/bot${token}/getMe`, {
-      redirect: "error"
-    });
+    const data = await withAbortTimeout(
+      context?.signal,
+      TOKEN_VALIDATION_TIMEOUT_MS,
+      async (signal) => {
+        const init = {
+          redirect: "error" as const,
+          signal
+        };
+        const resp = context?.host?.io
+          ? await context.host.io.fetch(
+              `https://api.telegram.org/bot${token}/getMe`,
+              init
+            )
+          : await fetch(`https://api.telegram.org/bot${token}/getMe`, init);
 
-    if (!resp.ok) {
-      const body = await resp.text();
-      throw new Error(
-        `Telegram token validation failed (${resp.status}): ${body}`
-      );
-    }
+        if (!resp.ok) {
+          const body = await readBoundedErrorBody(resp);
+          throw new Error(
+            `Telegram token validation failed (${resp.status}): ${body}`
+          );
+        }
 
-    const data = (await resp.json()) as Record<string, unknown>;
+        return (await resp.json()) as Record<string, unknown>;
+      }
+    );
     if (!data.ok) {
       throw new Error(`Telegram getMe failed: ${JSON.stringify(data)}`);
     }

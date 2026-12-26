@@ -2010,10 +2010,6 @@
       "status": "partial",
       "note": "The toolbar control in a Comfy workflow opens Comfy Cloud, the running workers and the ComfyUI server, and a change reloads the target's nodes. The menu also shows the saved server's status. The server URL is typed in a dialog instead of a field inside the menu."
     },
-    "web/src/components/panels/DocumentsTree.tsx": {
-      "missing": "Native rail Documents opens the workflow browser, which lists workflows only.",
-      "inventory": "C7"
-    },
     "web/src/components/panels/FloatingToolBar.tsx": {
       "native": [
         "native/node-editor/qml/Toolbar.qml"
@@ -2025,15 +2021,6 @@
         "native/node-editor/src/ui/EditorChatTools.cpp"
       ],
       "inventory": "F36"
-    },
-    "web/src/components/panels/generations/GenerationsPanel.tsx": {
-      "native": [
-        "native/node-editor/qml/GenerationsPanel.qml",
-        "native/node-editor/src/interfaces/GenerationActivity.cpp"
-      ],
-      "status": "partial",
-      "note": "Lists workflow-run predictions and the generations.list history, not chat media turns or generate_media requests, which the native editor does not send.",
-      "inventory": "C8"
     },
     "web/src/components/panels/generations/GenerationTile.tsx": {
       "native": [
@@ -2063,23 +2050,6 @@
       "status": "partial",
       "note": "History rows show the status tile, short job id, duration, output count and output thumbnails, open their workflow on click and offer Report on failure. Thumbnails open the output in the browser, as the web opens a new tab.",
       "inventory": "F24"
-    },
-    "web/src/components/panels/jobs/QueuePanel.tsx": {
-      "native": [
-        "native/node-editor/qml/QueuePanel.qml",
-        "native/node-editor/qml/QueueOverlay.qml"
-      ],
-      "status": "partial",
-      "note": "The status bar Queue tab opens the panel in the bottom dock at any time, with the Active and History sections, filters, day groups and the Could not load jobs state. It shows no loading spinner before the first jobs page.",
-      "inventory": "C11"
-    },
-    "web/src/components/panels/LogPanel.tsx": {
-      "native": [
-        "native/node-editor/qml/TraceLogList.qml"
-      ],
-      "status": "partial",
-      "note": "The stored-log list is open.",
-      "inventory": "F32"
     },
     "web/src/components/panels/MobileRailLauncher.tsx": {
       "accepted": "Mobile layout. The native editor is desktop only."
@@ -2130,10 +2100,6 @@
       "status": "partial",
       "note": "The drag, the grip's keys, the canvas clamp and the stored position match. Pinned focus and acceptance are open.",
       "inventory": "F24"
-    },
-    "web/src/components/panels/RailAppMenu.tsx": {
-      "missing": "The native logo has no menu.",
-      "inventory": "C6"
     },
     "web/src/components/panels/SettingsHeaderButton.tsx": {
       "native": [
@@ -2675,14 +2641,6 @@
       ],
       "inventory": "F37"
     },
-    "web/src/components/examples/ExamplesPanel.tsx": {
-      "native": [
-        "native/node-editor/qml/ExamplesPanel.qml",
-        "native/node-editor/src/interfaces/ExampleGallery.cpp"
-      ],
-      "status": "partial",
-      "note": "Workflow and ComfyUI examples, plus the native bundled examples. Apps, storyboard, timeline, sketch, 3D model and game examples are left out, since only workflow examples belong in the node editor. Dragging a card onto the canvas pastes a copy of its graph with the first node at the drop point."
-    },
     "web/src/components/workspaces/WorkspaceTree.tsx": {
       "native": [
         "native/files/qml/FilesPanel.qml",
@@ -3079,14 +3037,6 @@
       "status": "partial",
       "note": "Search, date groups and delete. Thread headings follow the web eyebrow style."
     },
-    "web/src/components/workflows/CreateWorkflowButton.tsx": {
-      "native": [
-        "native/node-editor/qml/WorkflowBrowser.qml"
-      ],
-      "status": "partial",
-      "note": "The browser's name field and Create button make an empty workflow in the list's project and open it. The web button creates an untitled workflow in one click.",
-      "inventory": "F34"
-    },
     "web/src/components/workflows/SendToWorkflowMenu.tsx": {
       "missing": "The native library has no Send to workflow entry. Its storyboard, script and timeline callers are out of scope.",
       "inventory": "F34"
@@ -3122,56 +3072,12 @@
       "note": "The settings form opens inside the browser above the list instead of in a dialog.",
       "inventory": "F34"
     },
-    "web/src/components/workflows/WorkflowList.tsx": {
-      "native": [
-        "native/node-editor/qml/WorkflowBrowser.qml",
-        "native/node-editor/src/server/WorkflowBrowser.cpp"
-      ],
-      "status": "match",
-      "note": "Name search, project filter, favorites only, tag filters that need every tag, the empty states, Retry, duplicate as Name (n), rename and bulk delete. Native loads pages of 100 with Load more where the web loads 1000 at once, and keeps a create field in the panel.",
-      "inventory": "F34"
-    },
-    "web/src/components/workflows/WorkflowListItem.tsx": {
-      "native": [
-        "native/node-editor/qml/WorkflowBrowser.qml",
-        "native/node-editor/src/server/WorkflowBrowser.cpp"
-      ],
-      "status": "partial",
-      "note": "Click opens after the double-click interval, double-click renames in place, the checkbox in selection mode, the favorite star, the relative date in name order and the current-workflow highlight. The hover tooltip shows the name, description and tags as text, without the web's tag chips and mini graph.",
-      "inventory": "F34"
-    },
-    "web/src/components/workflows/WorkflowListView.tsx": {
-      "native": [
-        "native/node-editor/qml/WorkflowBrowser.qml",
-        "native/node-editor/src/server/WorkflowBrowser.cpp"
-      ],
-      "status": "match",
-      "note": "Newest first with Today, Yesterday, N days ago and relative week, month and year headers, or by name without headers, and the graph preview mode.",
-      "inventory": "F34"
-    },
     "web/src/components/workflows/WorkflowShareDialogHost.tsx": {
       "native": [
         "native/node-editor/qml/WorkflowDetails.qml"
       ],
       "status": "partial",
       "note": "The Share workflow command opens sharing for the open workflow. Nothing opens it for another workflow.",
-      "inventory": "F34"
-    },
-    "web/src/components/workflows/WorkflowToolbar.tsx": {
-      "native": [
-        "native/node-editor/qml/WorkflowBrowser.qml"
-      ],
-      "status": "match",
-      "note": "Tag filter menu, delete selected, selection checkboxes, favorites only, graph preview and the sort menu, then the active tag chips with Clear all. Sort, preview, tags and favorites persist in QSettings.",
-      "inventory": "F34"
-    },
-    "web/src/components/workflows/WorkflowTriggerIndicator.tsx": {
-      "native": [
-        "native/node-editor/qml/WorkflowBrowser.qml",
-        "native/node-editor/src/server/WorkflowBrowser.cpp"
-      ],
-      "status": "match",
-      "note": "The badge and its label from jobs.triggersRunning, in the error tone when a trigger failed or was disarmed.",
       "inventory": "F34"
     }
   }
