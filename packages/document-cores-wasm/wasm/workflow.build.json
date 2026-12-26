@@ -1,0 +1,23 @@
+{
+  "target": "workflow",
+  "compiler": "emcc (Emscripten gcc/clang-like replacement + linker emulating GNU ld) 7.0.0-git",
+  "flags": [
+    "-std=c++20",
+    "-O2",
+    "-fexceptions",
+    "-fno-fast-math",
+    "-ffp-contract=off",
+    "-Wall",
+    "-Wextra",
+    "-Werror"
+  ],
+  "sources": [
+    "common/save_json.cpp",
+    "common/id_seed.cpp",
+    "workflow/code_inference.cpp",
+    "workflow/workflow_core.cpp",
+    "workflow/workflow_c_abi.cpp"
+  ],
+  "wasmBytes": 685443,
+  "jsBytes": 16350
+}

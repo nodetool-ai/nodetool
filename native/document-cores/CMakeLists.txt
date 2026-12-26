@@ -10,7 +10,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 option(NODETOOL_DOCUMENT_CORES_BUILD_NAPI "Build the Node-API v8 native addon (.node)" ${PROJECT_IS_TOP_LEVEL})
-option(NODETOOL_DOCUMENT_CORES_BUILD_CLI "Build the static C++20 smoke CLI harness" ${PROJECT_IS_TOP_LEVEL})
+option(NODETOOL_DOCUMENT_CORES_BUILD_CLI "Build the static C++20 smoke and workflow CLI harnesses" ${PROJECT_IS_TOP_LEVEL})
 option(NODETOOL_DOCUMENT_CORES_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 
 if(PROJECT_IS_TOP_LEVEL AND NODETOOL_DOCUMENT_CORES_SANITIZE)
@@ -56,6 +56,19 @@ if(NOT MSVC)
     target_compile_options(nodetool_document_cores_common PRIVATE -Wall -Wextra -Werror)
 endif()
 
+# Qt-free C++20 workflow document core + zero-dependency ECMAScript code inference.
+add_library(nodetool_workflow_core STATIC
+    workflow/code_inference.cpp
+    workflow/workflow_core.cpp
+    workflow/workflow_c_abi.cpp)
+target_include_directories(nodetool_workflow_core
+    PUBLIC "${CMAKE_CURRENT_LIST_DIR}")
+target_compile_features(nodetool_workflow_core PUBLIC cxx_std_20)
+target_link_libraries(nodetool_workflow_core PUBLIC nodetool_document_cores_common)
+if(NOT MSVC)
+    target_compile_options(nodetool_workflow_core PRIVATE -Wall -Wextra -Werror)
+endif()
+
 if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
     add_executable(tst_document_cores_common tests/tst_document_cores_common.cpp)
     target_link_libraries(tst_document_cores_common PRIVATE nodetool_document_cores_common)
@@ -63,6 +76,13 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
         target_compile_options(tst_document_cores_common PRIVATE -Wall -Wextra -Werror)
     endif()
     add_test(NAME document_cores_common COMMAND tst_document_cores_common)
+
+    add_executable(tst_workflow_core tests/tst_workflow_core.cpp)
+    target_link_libraries(tst_workflow_core PRIVATE nodetool_workflow_core)
+    if(NOT MSVC)
+        target_compile_options(tst_workflow_core PRIVATE -Wall -Wextra -Werror)
+    endif()
+    add_test(NAME workflow_core COMMAND tst_workflow_core)
 endif()
 
 if(NODETOOL_DOCUMENT_CORES_BUILD_CLI)
@@ -70,6 +90,12 @@ if(NODETOOL_DOCUMENT_CORES_BUILD_CLI)
     target_link_libraries(document_cores_smoke_cli PRIVATE nodetool_document_cores_common)
     if(NOT MSVC)
         target_compile_options(document_cores_smoke_cli PRIVATE -Wall -Wextra -Werror)
+    endif()
+
+    add_executable(document_cores_workflow_cli tests/workflow_cli.cpp)
+    target_link_libraries(document_cores_workflow_cli PRIVATE nodetool_workflow_core)
+    if(NOT MSVC)
+        target_compile_options(document_cores_workflow_cli PRIVATE -Wall -Wextra -Werror)
     endif()
 endif()
 
@@ -91,7 +117,9 @@ if(NODETOOL_DOCUMENT_CORES_BUILD_NAPI)
     endif()
 
     add_library(nodetool_document_cores_napi MODULE napi/document_cores_napi.cpp)
-    target_link_libraries(nodetool_document_cores_napi PRIVATE nodetool_document_cores_common)
+    target_link_libraries(nodetool_document_cores_napi PRIVATE
+        nodetool_document_cores_common
+        nodetool_workflow_core)
     target_include_directories(nodetool_document_cores_napi SYSTEM PRIVATE "${NODETOOL_NODE_INCLUDE_DIR}")
     set_target_properties(nodetool_document_cores_napi PROPERTIES
         PREFIX ""

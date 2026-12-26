@@ -17,6 +17,8 @@ export interface SmokeCallResult {
   readonly json: string;
 }
 
+export type DocumentCoreCallResult = SmokeCallResult;
+
 export interface SmokeDocumentHandle {
   applyOp(opJson: string, idSeed: string, batchOpIndex?: number): SmokeCallResult;
   getSnapshot(indent?: number): SmokeCallResult;
@@ -42,18 +44,64 @@ export interface DocumentCoreModule {
   ): SmokeCallResult;
 }
 
+export interface WorkflowDocumentHandle {
+  applyOp(
+    opJson: string,
+    idSeed: string,
+    batchOpIndex?: number,
+    contractsJson?: string
+  ): DocumentCoreCallResult;
+  applyBatch(
+    opsJson: string,
+    idSeed: string,
+    contractsJson?: string
+  ): DocumentCoreCallResult;
+  applyDelta(deltaJson: string): DocumentCoreCallResult;
+  getSnapshot(indent?: number): DocumentCoreCallResult;
+  analyzeCode(code: string): DocumentCoreCallResult;
+  isDisposed(): boolean;
+  dispose(): void;
+}
+
+export interface WorkflowCoreModule {
+  readonly backend: DocumentCoreBackendKind;
+  readonly abiVersion: number;
+  createWorkflowHandle(initialJson?: string): WorkflowDocumentHandle;
+  evaluateWorkflowOp(
+    initialJson: string,
+    opJson: string,
+    idSeed: string,
+    batchOpIndex?: number,
+    contractsJson?: string
+  ): DocumentCoreCallResult;
+  evaluateWorkflowBatch(
+    initialJson: string,
+    opsJson: string,
+    idSeed: string,
+    contractsJson?: string
+  ): DocumentCoreCallResult;
+  applyWorkflowDelta(
+    initialJson: string,
+    deltaJson: string
+  ): DocumentCoreCallResult;
+  analyzeCode(code: string): DocumentCoreCallResult;
+}
+
 export interface LoadWasmCoreOptions {
   /** Optional pre-fetched `.wasm` bytes (for browsers or custom bundlers). */
   readonly wasmBinary?: Uint8Array;
 }
 
-interface EmscriptenSmokeInstance {
+interface EmscriptenMemoryRuntime {
   readonly HEAPU8: Uint8Array;
   UTF8ToString(ptr: number, maxBytesToRead?: number): string;
   stringToUTF8(str: string, outPtr: number, maxBytesToWrite: number): void;
   lengthBytesUTF8(str: string): number;
   _malloc(bytes: number): number;
   _free(ptr: number): void;
+}
+
+interface EmscriptenSmokeInstance extends EmscriptenMemoryRuntime {
   _nt_doc_create(): number;
   _nt_doc_dispose(handlePtr: number): void;
   _nt_doc_destroy(handlePtr: number): void;
@@ -86,32 +134,64 @@ interface EmscriptenSmokeInstance {
   _nt_doc_last_output_len(handlePtr: number): number;
 }
 
-type EmscriptenFactory = (moduleArg?: {
+interface EmscriptenWorkflowInstance extends EmscriptenMemoryRuntime {
+  _nt_wf_create(): number;
+  _nt_wf_dispose(handlePtr: number): void;
+  _nt_wf_destroy(handlePtr: number): void;
+  _nt_wf_is_disposed(handlePtr: number): number;
+  _nt_wf_init(handlePtr: number, jsonPtr: number, jsonLen: number): number;
+  _nt_wf_apply_op(
+    handlePtr: number,
+    opPtr: number,
+    opLen: number,
+    seedPtr: number,
+    seedLen: number,
+    batchOpIndex: bigint,
+    contractsPtr: number,
+    contractsLen: number
+  ): number;
+  _nt_wf_apply_batch(
+    handlePtr: number,
+    opsPtr: number,
+    opsLen: number,
+    seedPtr: number,
+    seedLen: number,
+    contractsPtr: number,
+    contractsLen: number
+  ): number;
+  _nt_wf_apply_delta(handlePtr: number, deltaPtr: number, deltaLen: number): number;
+  _nt_wf_get_snapshot(handlePtr: number, indent: number): number;
+  _nt_wf_analyze_code(handlePtr: number, codePtr: number, codeLen: number): number;
+  _nt_wf_last_output_ptr(handlePtr: number): number;
+  _nt_wf_last_output_len(handlePtr: number): number;
+}
+
+type EmscriptenFactory<T> = (moduleArg?: {
   wasmBinary?: Uint8Array;
   locateFile?: (path: string) => string;
-}) => Promise<EmscriptenSmokeInstance>;
+}) => Promise<T>;
 
 const DISPOSED_JSON =
   '{"ok":false,"error":{"code":"handle_disposed","message":"Document handle has been disposed"}}';
 
-interface HandleFinalizerToken {
-  readonly instance: EmscriptenSmokeInstance;
+interface FinalizerToken {
+  readonly destroy: (ptr: number) => void;
   ptr: number;
 }
 
-const handleRegistry: FinalizationRegistry<HandleFinalizerToken> | null =
+const handleRegistry: FinalizationRegistry<FinalizerToken> | null =
   globalThis.FinalizationRegistry
-    ? new globalThis.FinalizationRegistry<HandleFinalizerToken>((token) => {
+    ? new globalThis.FinalizationRegistry<FinalizerToken>((token) => {
         if (token.ptr !== 0) {
           const ptr = token.ptr;
           token.ptr = 0;
-          token.instance._nt_doc_destroy(ptr);
+          token.destroy(ptr);
         }
       })
     : null;
 
 function withUtf8Buffer<T>(
-  instance: EmscriptenSmokeInstance,
+  instance: EmscriptenMemoryRuntime,
   text: string,
   fn: (ptr: number, byteLen: number) => T
 ): T {
@@ -128,9 +208,18 @@ function withUtf8Buffer<T>(
   }
 }
 
-function readOutput(instance: EmscriptenSmokeInstance, handlePtr: number): string {
+function readSmokeOutput(instance: EmscriptenSmokeInstance, handlePtr: number): string {
   const outPtr = instance._nt_doc_last_output_ptr(handlePtr);
   const outLen = instance._nt_doc_last_output_len(handlePtr);
+  if (outPtr === 0 || outLen === 0) {
+    return "";
+  }
+  return instance.UTF8ToString(outPtr, outLen);
+}
+
+function readWorkflowOutput(instance: EmscriptenWorkflowInstance, handlePtr: number): string {
+  const outPtr = instance._nt_wf_last_output_ptr(handlePtr);
+  const outLen = instance._nt_wf_last_output_len(handlePtr);
   if (outPtr === 0 || outLen === 0) {
     return "";
   }
@@ -144,7 +233,7 @@ function toNonNegativeBigInt(value: number, name: string): bigint {
   return BigInt(value);
 }
 
-function createWasmHandle(
+function createSmokeWasmHandle(
   instance: EmscriptenSmokeInstance,
   initialJson?: string
 ): SmokeDocumentHandle {
@@ -158,13 +247,16 @@ function createWasmHandle(
       instance._nt_doc_smoke_init(ptr, jsonPtr, jsonLen)
     );
     if (initStatus !== NT_DOC_STATUS.OK) {
-      const errJson = readOutput(instance, ptr);
+      const errJson = readSmokeOutput(instance, ptr);
       instance._nt_doc_destroy(ptr);
       throw new Error(errJson);
     }
   }
 
-  const token: HandleFinalizerToken = { instance, ptr };
+  const token: FinalizerToken = {
+    destroy: (p) => instance._nt_doc_destroy(p),
+    ptr,
+  };
 
   const handle: SmokeDocumentHandle = {
     applyOp(opJson: string, idSeed: string, batchOpIndex = 0): SmokeCallResult {
@@ -182,7 +274,7 @@ function createWasmHandle(
             seedLen,
             batchBig
           );
-          return { status, json: readOutput(instance, token.ptr) };
+          return { status, json: readSmokeOutput(instance, token.ptr) };
         })
       );
     },
@@ -192,7 +284,7 @@ function createWasmHandle(
         return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
       }
       const status = instance._nt_doc_smoke_get_snapshot(token.ptr, indent);
-      return { status, json: readOutput(instance, token.ptr) };
+      return { status, json: readSmokeOutput(instance, token.ptr) };
     },
 
     mintId(idSeed: string, batchOpIndex: number, mintOrdinal: number): SmokeCallResult {
@@ -209,7 +301,7 @@ function createWasmHandle(
           batchBig,
           ordinalBig
         );
-        return { status, json: readOutput(instance, token.ptr) };
+        return { status, json: readSmokeOutput(instance, token.ptr) };
       });
     },
 
@@ -224,7 +316,7 @@ function createWasmHandle(
           jsonLen,
           indent
         );
-        return { status, json: readOutput(instance, token.ptr) };
+        return { status, json: readSmokeOutput(instance, token.ptr) };
       });
     },
 
@@ -233,7 +325,7 @@ function createWasmHandle(
         return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
       }
       const status = instance._nt_doc_smoke_js_number(token.ptr, value);
-      return { status, json: readOutput(instance, token.ptr) };
+      return { status, json: readSmokeOutput(instance, token.ptr) };
     },
 
     isDisposed(): boolean {
@@ -255,8 +347,136 @@ function createWasmHandle(
   return handle;
 }
 
-async function readDefaultWasmBinary(): Promise<Uint8Array> {
-  const wasmUrl = new URL("../wasm/smoke.wasm", import.meta.url);
+function createWorkflowWasmHandle(
+  instance: EmscriptenWorkflowInstance,
+  initialJson?: string
+): WorkflowDocumentHandle {
+  const ptr = instance._nt_wf_create();
+  if (ptr === 0) {
+    throw new Error("Failed to allocate WASM workflow handle");
+  }
+
+  if (initialJson !== undefined && initialJson.length > 0) {
+    const initStatus = withUtf8Buffer(instance, initialJson, (jsonPtr, jsonLen) =>
+      instance._nt_wf_init(ptr, jsonPtr, jsonLen)
+    );
+    if (initStatus !== NT_DOC_STATUS.OK) {
+      const errJson = readWorkflowOutput(instance, ptr);
+      instance._nt_wf_destroy(ptr);
+      throw new Error(errJson);
+    }
+  }
+
+  const token: FinalizerToken = {
+    destroy: (p) => instance._nt_wf_destroy(p),
+    ptr,
+  };
+
+  const handle: WorkflowDocumentHandle = {
+    applyOp(
+      opJson: string,
+      idSeed: string,
+      batchOpIndex = 0,
+      contractsJson = ""
+    ): DocumentCoreCallResult {
+      if (token.ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      const batchBig = toNonNegativeBigInt(batchOpIndex, "batchOpIndex");
+      return withUtf8Buffer(instance, opJson, (opPtr, opLen) =>
+        withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) =>
+          withUtf8Buffer(instance, contractsJson, (cPtr, cLen) => {
+            const status = instance._nt_wf_apply_op(
+              token.ptr,
+              opPtr,
+              opLen,
+              seedPtr,
+              seedLen,
+              batchBig,
+              cPtr,
+              cLen
+            );
+            return { status, json: readWorkflowOutput(instance, token.ptr) };
+          })
+        )
+      );
+    },
+
+    applyBatch(
+      opsJson: string,
+      idSeed: string,
+      contractsJson = ""
+    ): DocumentCoreCallResult {
+      if (token.ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, opsJson, (opsPtr, opsLen) =>
+        withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) =>
+          withUtf8Buffer(instance, contractsJson, (cPtr, cLen) => {
+            const status = instance._nt_wf_apply_batch(
+              token.ptr,
+              opsPtr,
+              opsLen,
+              seedPtr,
+              seedLen,
+              cPtr,
+              cLen
+            );
+            return { status, json: readWorkflowOutput(instance, token.ptr) };
+          })
+        )
+      );
+    },
+
+    applyDelta(deltaJson: string): DocumentCoreCallResult {
+      if (token.ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, deltaJson, (dPtr, dLen) => {
+        const status = instance._nt_wf_apply_delta(token.ptr, dPtr, dLen);
+        return { status, json: readWorkflowOutput(instance, token.ptr) };
+      });
+    },
+
+    getSnapshot(indent = 0): DocumentCoreCallResult {
+      if (token.ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      const status = instance._nt_wf_get_snapshot(token.ptr, indent);
+      return { status, json: readWorkflowOutput(instance, token.ptr) };
+    },
+
+    analyzeCode(code: string): DocumentCoreCallResult {
+      if (token.ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, code, (codePtr, codeLen) => {
+        const status = instance._nt_wf_analyze_code(token.ptr, codePtr, codeLen);
+        return { status, json: readWorkflowOutput(instance, token.ptr) };
+      });
+    },
+
+    isDisposed(): boolean {
+      return token.ptr === 0 || instance._nt_wf_is_disposed(token.ptr) !== 0;
+    },
+
+    dispose(): void {
+      if (token.ptr === 0) {
+        return;
+      }
+      const currentPtr = token.ptr;
+      token.ptr = 0;
+      handleRegistry?.unregister(token);
+      instance._nt_wf_destroy(currentPtr);
+    },
+  };
+
+  handleRegistry?.register(handle, token, token);
+  return handle;
+}
+
+async function readDefaultWasmBinary(fileName: string): Promise<Uint8Array> {
+  const wasmUrl = new URL(`../wasm/${fileName}`, import.meta.url);
   const isNode = Boolean(globalThis.process?.versions?.node);
 
   if (isNode && wasmUrl.protocol === "file:") {
@@ -269,48 +489,51 @@ async function readDefaultWasmBinary(): Promise<Uint8Array> {
 
   const response = await fetch(wasmUrl);
   if (!response.ok) {
-    throw new Error(`Failed to fetch smoke.wasm (${response.status} ${response.statusText})`);
+    throw new Error(`Failed to fetch ${fileName} (${response.status} ${response.statusText})`);
   }
   return new Uint8Array(await response.arrayBuffer());
 }
 
-let cachedInstancePromise: Promise<EmscriptenSmokeInstance> | null = null;
+let cachedSmokeInstancePromise: Promise<EmscriptenSmokeInstance> | null = null;
+let cachedWorkflowInstancePromise: Promise<EmscriptenWorkflowInstance> | null = null;
 
-async function instantiateSmokeWasm(options?: LoadWasmCoreOptions): Promise<EmscriptenSmokeInstance> {
-  const factoryUrl = new URL("../wasm/smoke.mjs", import.meta.url).href;
-  // SAFETY: ../wasm/smoke.mjs is generated by native/document-cores/wasm/build_wasm.py with a default EmscriptenFactory export.
-  const imported = (await import(factoryUrl)) as { default: EmscriptenFactory };
-  const wasmBinary = options?.wasmBinary ?? (await readDefaultWasmBinary());
+async function instantiateWasm<T>(
+  jsName: string,
+  wasmName: string,
+  options?: LoadWasmCoreOptions
+): Promise<T> {
+  const factoryUrl = new URL(`../wasm/${jsName}`, import.meta.url).href;
+  // SAFETY: ../wasm/<name>.mjs is generated by native/document-cores/wasm/build_wasm.py with a default EmscriptenFactory export.
+  const imported = (await import(factoryUrl)) as { default: EmscriptenFactory<T> };
+  const wasmBinary = options?.wasmBinary ?? (await readDefaultWasmBinary(wasmName));
   return imported.default({ wasmBinary });
 }
 
 /**
  * Loads the Phase 0 smoke WebAssembly document core module.
- * All stateless helpers create and dispose a transient handle inside `finally`
- * so server WASM fallback never leaks resident handles in linear memory.
  */
 export async function loadSmokeWasmCore(
   options?: LoadWasmCoreOptions
 ): Promise<DocumentCoreModule> {
   let instancePromise: Promise<EmscriptenSmokeInstance>;
   if (options?.wasmBinary) {
-    instancePromise = instantiateSmokeWasm(options);
+    instancePromise = instantiateWasm<EmscriptenSmokeInstance>("smoke.mjs", "smoke.wasm", options);
   } else {
-    cachedInstancePromise ??= instantiateSmokeWasm();
-    instancePromise = cachedInstancePromise;
+    cachedSmokeInstancePromise ??= instantiateWasm<EmscriptenSmokeInstance>("smoke.mjs", "smoke.wasm");
+    instancePromise = cachedSmokeInstancePromise;
   }
   const instance = await instancePromise;
 
-  const moduleApi: DocumentCoreModule = {
+  return {
     backend: "wasm",
     abiVersion: 8,
 
     createHandle(initialJson?: string): SmokeDocumentHandle {
-      return createWasmHandle(instance, initialJson);
+      return createSmokeWasmHandle(instance, initialJson);
     },
 
     formatJson(jsonText: string, indent = 0): SmokeCallResult {
-      const handle = createWasmHandle(instance);
+      const handle = createSmokeWasmHandle(instance);
       try {
         return handle.formatJson(jsonText, indent);
       } finally {
@@ -319,7 +542,7 @@ export async function loadSmokeWasmCore(
     },
 
     jsNumber(value: number): SmokeCallResult {
-      const handle = createWasmHandle(instance);
+      const handle = createSmokeWasmHandle(instance);
       try {
         return handle.jsNumber(value);
       } finally {
@@ -328,7 +551,7 @@ export async function loadSmokeWasmCore(
     },
 
     mintId(idSeed: string, batchOpIndex: number, mintOrdinal: number): SmokeCallResult {
-      const handle = createWasmHandle(instance);
+      const handle = createSmokeWasmHandle(instance);
       try {
         return handle.mintId(idSeed, batchOpIndex, mintOrdinal);
       } finally {
@@ -342,7 +565,7 @@ export async function loadSmokeWasmCore(
       idSeed: string,
       batchOpIndex = 0
     ): SmokeCallResult {
-      const handle = createWasmHandle(instance, initialJson.length > 0 ? initialJson : undefined);
+      const handle = createSmokeWasmHandle(instance, initialJson.length > 0 ? initialJson : undefined);
       try {
         return handle.applyOp(opJson, idSeed, batchOpIndex);
       } finally {
@@ -350,6 +573,124 @@ export async function loadSmokeWasmCore(
       }
     },
   };
+}
 
-  return moduleApi;
+/**
+ * Loads the code-split Phase 1 workflow WebAssembly document core module (`workflow.wasm`).
+ * All stateless helpers create and dispose a transient handle inside `finally`
+ * so server WASM fallback never leaks resident handles in linear memory.
+ */
+export async function loadWorkflowWasmCore(
+  options?: LoadWasmCoreOptions
+): Promise<WorkflowCoreModule> {
+  let instancePromise: Promise<EmscriptenWorkflowInstance>;
+  if (options?.wasmBinary) {
+    instancePromise = instantiateWasm<EmscriptenWorkflowInstance>("workflow.mjs", "workflow.wasm", options);
+  } else {
+    cachedWorkflowInstancePromise ??= instantiateWasm<EmscriptenWorkflowInstance>("workflow.mjs", "workflow.wasm");
+    instancePromise = cachedWorkflowInstancePromise;
+  }
+  const instance = await instancePromise;
+
+  return {
+    backend: "wasm",
+    abiVersion: 8,
+
+    createWorkflowHandle(initialJson?: string): WorkflowDocumentHandle {
+      return createWorkflowWasmHandle(instance, initialJson);
+    },
+
+    evaluateWorkflowOp(
+      initialJson: string,
+      opJson: string,
+      idSeed: string,
+      batchOpIndex = 0,
+      contractsJson = ""
+    ): DocumentCoreCallResult {
+      const handle = createWorkflowWasmHandle(instance, initialJson.length > 0 ? initialJson : undefined);
+      try {
+        return handle.applyOp(opJson, idSeed, batchOpIndex, contractsJson);
+      } finally {
+        handle.dispose();
+      }
+    },
+
+    evaluateWorkflowBatch(
+      initialJson: string,
+      opsJson: string,
+      idSeed: string,
+      contractsJson = ""
+    ): DocumentCoreCallResult {
+      const handle = createWorkflowWasmHandle(instance, initialJson.length > 0 ? initialJson : undefined);
+      try {
+        return handle.applyBatch(opsJson, idSeed, contractsJson);
+      } finally {
+        handle.dispose();
+      }
+    },
+
+    applyWorkflowDelta(initialJson: string, deltaJson: string): DocumentCoreCallResult {
+      const handle = createWorkflowWasmHandle(instance, initialJson.length > 0 ? initialJson : undefined);
+      try {
+        return handle.applyDelta(deltaJson);
+      } finally {
+        handle.dispose();
+      }
+    },
+
+    analyzeCode(code: string): DocumentCoreCallResult {
+      const handle = createWorkflowWasmHandle(instance);
+      try {
+        return handle.analyzeCode(code);
+      } finally {
+        handle.dispose();
+      }
+    },
+  };
+}
+
+export async function loadWorkflowCore(
+  options?: LoadWasmCoreOptions
+): Promise<WorkflowCoreModule> {
+  return loadWorkflowWasmCore(options);
+}
+
+export async function createWorkflowHandle(
+  initialJson?: string,
+  options?: LoadWasmCoreOptions
+): Promise<WorkflowDocumentHandle> {
+  const mod = await loadWorkflowWasmCore(options);
+  return mod.createWorkflowHandle(initialJson);
+}
+
+export async function evaluateWorkflowOp(
+  initialJson: string,
+  opJson: string,
+  idSeed: string,
+  batchOpIndex = 0,
+  contractsJson = "",
+  options?: LoadWasmCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadWorkflowWasmCore(options);
+  return mod.evaluateWorkflowOp(initialJson, opJson, idSeed, batchOpIndex, contractsJson);
+}
+
+export async function evaluateWorkflowBatch(
+  initialJson: string,
+  opsJson: string,
+  idSeed: string,
+  contractsJson = "",
+  options?: LoadWasmCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadWorkflowWasmCore(options);
+  return mod.evaluateWorkflowBatch(initialJson, opsJson, idSeed, contractsJson);
+}
+
+export async function applyWorkflowDelta(
+  initialJson: string,
+  deltaJson: string,
+  options?: LoadWasmCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadWorkflowWasmCore(options);
+  return mod.applyWorkflowDelta(initialJson, deltaJson);
 }
