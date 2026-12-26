@@ -3,10 +3,14 @@
  * the run goes green without ever loading the changed code — so each rule is
  * pinned against a synthetic package graph, plus the real app names.
  */
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { computeAffected } from "../../packages/cli-harness/src/affected/affected.ts";
-import { buildGateArgv, buildPlan, DOC_ONLY, MOBILE_DEPS, NATIVE_CTEST } from "../test-affected.mjs";
+import { buildGateArgv, buildPlan, DOC_ONLY, MOBILE_DEPS, NATIVE_CTEST, PATH_CHECKS } from "../test-affected.mjs";
 
 /** web and electron are named after the product, not their directories. */
 const PACKAGES = [
@@ -600,6 +604,35 @@ describe("DOC_ONLY", () => {
       "packages/system-skills/api-agents/SKILL.md"
     ]) {
       expect(DOC_ONLY.test(code), code).toBe(false);
+    }
+  });
+});
+
+describe("self-contained script entries", () => {
+  const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+  const entry = PATH_CHECKS.find((check) => check.stepsFor);
+  const names = entry.path.source.match(/\(([^)]+)\)/)[1].split("|");
+
+  it("runs only the changed script's own suite", () => {
+    expect(names.length).toBeGreaterThan(0);
+    for (const name of names) {
+      const result = buildPlan([`scripts/${name}.mjs`], PACKAGES, computeAffected);
+      expect(result.globalFiles, name).toEqual([]);
+      expect(result.steps.map((step) => step.args.at(-1)), name).toEqual([`scripts/__tests__/${name}.test.mjs`]);
+      expect(existsSync(resolve(repoRoot, `scripts/__tests__/${name}.test.mjs`)), name).toBe(true);
+    }
+  });
+
+  it("lists only scripts that no manifest, composite action or other source loads", () => {
+    // Workflows run these scripts on their own, and prose only names them.
+    const loaders = (file) => {
+      const result = spawnSync("git", ["grep", "-l", "-F", file, "--", ".", ":!*.md", ":!docs/", ":!.github/workflows/", ":!scripts/__tests__/"], { cwd: repoRoot, encoding: "utf8" });
+      expect([0, 1], result.stderr).toContain(result.status);
+      return result.stdout.split("\n").filter((hit) => hit && hit !== `scripts/${file}`);
+    };
+    expect(loaders("run-vitest.mjs").length).toBeGreaterThan(0);
+    for (const name of names) {
+      expect(loaders(`${name}.mjs`), name).toEqual([]);
     }
   });
 });
