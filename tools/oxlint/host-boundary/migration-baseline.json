@@ -49,13 +49,7 @@
     {
       "kind": "fetch",
       "target": "fetch",
-      "statement": "fetch(\"https://discord.com/api/v10/users/@me\", {\n      headers: { Authorization: `Bot ${token}` },\n      redirect: \"error\"\n    })",
-      "count": 1
-    },
-    {
-      "kind": "fetch",
-      "target": "fetch",
-      "statement": "fetch(`https://api.telegram.org/bot${token}/getMe`, {\n      redirect: \"error\"\n    })",
+      "statement": "fetch(url, init)",
       "count": 1
     }
   ],
