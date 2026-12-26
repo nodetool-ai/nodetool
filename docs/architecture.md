@@ -237,6 +237,7 @@ See [Python Bridge Protocol](python-bridge-protocol.md) for the full wire protoc
 
 ## Related
 
+- [Native Runtime & Asset Service Architecture](native-runtime-architecture.md) -- Headless native binaries, two-layer document sessions, unified `AssetBackend`, and `nodetool-graph-runner`
 - [Key Concepts](key-concepts.md) -- High-level overview of workflows, nodes, and models
 - [API Reference](api-reference.md) -- REST and WebSocket API documentation
 - [Python Bridge Protocol](python-bridge-protocol.md) -- TS ↔ Python worker transport and message schemas
