@@ -260,9 +260,12 @@ export async function assertSaveTargetIsOwn(
   // once the root exists, without creating the root as a side effect of
   // checking it. When the root does not exist yet, lexical checks still
   // refuse reserved paths like `.nodetool/`.
-  const rootExists = await fs
-    .stat(root)
-    .then((info) => info.isDirectory(), () => false);
+  let rootExists = false;
+  try {
+    rootExists = (await fs.stat(root)).isDirectory();
+  } catch {
+    // Root does not exist yet or cannot be stat'd; keep rootExists false.
+  }
   const workspace = run?.workspace?.isNestedFolder
     ? { isNestedFolder: run.workspace.isNestedFolder.bind(run.workspace) }
     : rootExists
@@ -302,15 +305,23 @@ async function assertResolvedTargetIsOwn(
   const fs = await loadNodeFsPromises();
   const path = await loadNodePath();
   const resolvedRoot = path.resolve(root);
-  const realRoot = await fs.realpath(resolvedRoot).catch(() => resolvedRoot);
+  let realRoot = resolvedRoot;
+  try {
+    realRoot = await fs.realpath(resolvedRoot);
+  } catch {
+    // Fall back to lexical root when realpath is unavailable.
+  }
   const resolvedOriginal = path.resolve(originalTarget);
   const originalInsideRoot =
     isStrictlyWithinDir(resolvedRoot, resolvedOriginal, path) ||
     isStrictlyWithinDir(realRoot, resolvedOriginal, path);
   if (!originalInsideRoot) return;
-  const realResolved = await fs
-    .realpath(resolvedTarget)
-    .catch(() => path.resolve(resolvedTarget));
+  let realResolved = path.resolve(resolvedTarget);
+  try {
+    realResolved = await fs.realpath(resolvedTarget);
+  } catch {
+    // Fall back to lexical target when realpath is unavailable.
+  }
   if (!isStrictlyWithinDir(realRoot, realResolved, path)) {
     throw new WorkspacePathError(originalTarget);
   }
