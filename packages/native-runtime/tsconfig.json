@@ -5,6 +5,7 @@
     "rootDir": "src"
   },
   "references": [
+    { "path": "../daemon-client" },
     { "path": "../native-services" }
   ],
   "include": [

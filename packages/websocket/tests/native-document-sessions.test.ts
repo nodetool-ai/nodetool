@@ -99,6 +99,88 @@ describe("NativeDocumentSessionManager", () => {
     expect(manager.activeCount).toBe(0);
   });
 
+  it("OP-ARCH-22: declares @nodetool-ai/service-runtime as an optional peer + devDependency and degrades gracefully when absent", async () => {
+    const manifest = JSON.parse(
+      readFileSync(resolve(import.meta.dirname, "../package.json"), "utf8")
+    ) as {
+      dependencies?: Record<string, string>;
+      optionalDependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+      peerDependencies?: Record<string, string>;
+      peerDependenciesMeta?: Record<string, { optional?: boolean }>;
+    };
+    expect(manifest.dependencies?.["@nodetool-ai/service-runtime"]).toBeUndefined();
+    expect(manifest.optionalDependencies?.["@nodetool-ai/service-runtime"]).toBeUndefined();
+    expect(manifest.peerDependencies?.["@nodetool-ai/service-runtime"]).toBe("*");
+    expect(manifest.peerDependenciesMeta?.["@nodetool-ai/service-runtime"]).toEqual({
+      optional: true
+    });
+    expect(manifest.devDependencies?.["@nodetool-ai/service-runtime"]).toBe("*");
+
+    vi.resetModules();
+    try {
+      vi.doMock("@nodetool-ai/service-runtime", () => {
+        throw Object.assign(
+          new Error(
+            "Cannot find package '@nodetool-ai/service-runtime' imported from native-session.js"
+          ),
+          { code: "ERR_MODULE_NOT_FOUND" }
+        );
+      });
+      const freshMod = await import("../src/lib/native-document-sessions.js");
+      const freshModels = await import("@nodetool-ai/models");
+      freshModels.initTestDb();
+      const seq = await freshModels.TimelineSequence.create<TimelineSequence>({
+        user_id: "1",
+        project_id: "default",
+        name: "Optional Peer Fallback",
+        document: JSON.stringify({ tracks: [], clips: [], markers: [] })
+      });
+      const daemon: NativeAssetDraftDaemon<{ capabilities: string[] }> = {
+        welcome: { capabilities: [DRAFT_ASSETS_CAPABILITY] },
+        capabilities: new Set([DRAFT_ASSETS_CAPABILITY]),
+        connected: true,
+        onReconnect: () => () => {},
+        async call() {
+          return { result: { ok: true } };
+        }
+      };
+
+      const manager = freshMod.createNativeDocumentSessionManager({
+        getDaemonClient: () => daemon
+      });
+
+      const status = await manager.status();
+      expect(status.available).toBe(false);
+      expect(status.binaryPath).toBeNull();
+      expect(status.reason).toBe("binary_unavailable");
+
+      const opened = await manager.open({
+        userId: "1",
+        kind: "timeline",
+        documentId: seq.id
+      });
+      expect(opened.mode).toBe("fallback");
+      if (opened.mode === "fallback") {
+        expect(opened.reason).toBe("binary_unavailable");
+        expect(opened.documentId).toBe(seq.id);
+      }
+
+      const draft = await manager.openDraftProtection({
+        userId: "1",
+        draftId: "missing-peer-draft",
+        kind: "storyboard",
+        document: { shots: [] }
+      });
+      expect(draft.active).toBe(false);
+      expect(draft.protected).toBe(false);
+      expect(manager.activeCount).toBe(0);
+    } finally {
+      vi.doUnmock("@nodetool-ai/service-runtime");
+      vi.resetModules();
+    }
+  });
+
   it("refuses unauthorized or foreign users before launching or falling back", async () => {
     const seq = await TimelineSequence.create<TimelineSequence>({
       user_id: "u1",
