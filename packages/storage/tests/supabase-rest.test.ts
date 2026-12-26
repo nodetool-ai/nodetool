@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { createSupabaseStorageClient } from "../src/supabase-rest.js";
+import {
+  createSupabaseStorageClient,
+  hasDotSegment
+} from "../src/supabase-rest.js";
 import { createAssetUrlBuilder } from "../src/url-builder.js";
 import { SIGNED_URL_TTL } from "@nodetool-ai/config";
 
@@ -180,6 +183,46 @@ describe("createSupabaseStorageClient", () => {
       "https://xyz.supabase.co/storage/v1/object/public/uploads/a/b.png"
     );
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("getPublicUrl percent-encodes segments and rejects dot segments", () => {
+    const { data } = client()
+      .storage.from("uploads")
+      .getPublicUrl("u/my file #1?v=2.png");
+    expect(data.publicUrl).toBe(
+      "https://xyz.supabase.co/storage/v1/object/public/uploads/u/my%20file%20%231%3Fv%3D2.png"
+    );
+    expect(() =>
+      client().storage.from("uploads").getPublicUrl("a/../b.png")
+    ).toThrow("Invalid storage key");
+    expect(() =>
+      client().storage.from("uploads").getPublicUrl("a\\..\\b.png")
+    ).toThrow("Invalid storage key");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("drains response bodies on successful upload, remove, and copy", async () => {
+    const uploadRes = jsonResponse({ Key: "uploads/a.png" });
+    fetchMock.mockResolvedValueOnce(uploadRes);
+    const uploadResult = await client()
+      .storage.from("uploads")
+      .upload("a.png", new Uint8Array([1]));
+    expect(uploadResult.error).toBeNull();
+    expect(uploadRes.bodyUsed).toBe(true);
+
+    const removeRes = jsonResponse([{ name: "a.png" }]);
+    fetchMock.mockResolvedValueOnce(removeRes);
+    const removeResult = await client().storage.from("uploads").remove(["a.png"]);
+    expect(removeResult.error).toBeNull();
+    expect(removeRes.bodyUsed).toBe(true);
+
+    const copyRes = jsonResponse({ Key: "uploads/b.png" });
+    fetchMock.mockResolvedValueOnce(copyRes);
+    const copyResult = await client()
+      .storage.from("uploads")
+      .copy("a.png", "b.png");
+    expect(copyResult.error).toBeNull();
+    expect(copyRes.bodyUsed).toBe(true);
   });
 });
 
@@ -499,6 +542,12 @@ describe("transient failures", () => {
     await expect(
       client().storage.from("assets").download("a/./b.png")
     ).rejects.toThrow("Invalid storage key");
+    await expect(
+      client().storage.from("assets").download("projects/p/..\\../victim/a.png")
+    ).rejects.toThrow("Invalid storage key");
+    expect(hasDotSegment("a\\..\\b")).toBe(true);
+    expect(hasDotSegment("a\\.\\b")).toBe(true);
+    expect(hasDotSegment("a\\b.png")).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

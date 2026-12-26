@@ -310,6 +310,74 @@ describe("S3StorageAdapter list", () => {
     await adapter.list("dir");
     expect(client.listObjectsV2).toHaveBeenCalledWith({ bucket: "b", prefix: "dir" });
   });
+
+  it("lists root for '' and '/' without an adapter prefix", async () => {
+    const client = makeClient({
+      listObjectsV2: vi.fn(async () => ({
+        contents: [{ key: "top.txt", size: 1, lastModified: new Date(1) }],
+        commonPrefixes: ["sub/"],
+        isTruncated: false
+      }))
+    });
+    const adapter = new S3StorageAdapter({ bucket: "b", client });
+
+    for (const rootPrefix of ["", "/"]) {
+      const flat = await adapter.list(rootPrefix);
+      expect(flat.entries.map((e) => e.key)).toEqual(["top.txt"]);
+      expect(client.listObjectsV2).toHaveBeenLastCalledWith({ bucket: "b" });
+
+      const hier = await adapter.list(rootPrefix, { delimiter: "/" });
+      expect(hier.entries.map((e) => e.key)).toEqual(["top.txt"]);
+      expect(hier.commonPrefixes).toEqual(["sub/"]);
+      expect(client.listObjectsV2).toHaveBeenLastCalledWith({
+        bucket: "b",
+        delimiter: "/"
+      });
+    }
+  });
+
+  it("scopes root listing to '<prefix>/' when an adapter prefix is configured", async () => {
+    const client = makeClient({
+      listObjectsV2: vi.fn(async () => ({
+        contents: [{ key: "runs/r1/a.txt", size: 1, lastModified: new Date(1) }],
+        commonPrefixes: ["runs/r1/sub/"],
+        isTruncated: false
+      }))
+    });
+    const adapter = new S3StorageAdapter({ bucket: "b", prefix: "runs/r1", client });
+
+    for (const rootPrefix of ["", "/"]) {
+      const flat = await adapter.list(rootPrefix);
+      expect(flat.entries.map((e) => e.key)).toEqual(["a.txt"]);
+      expect(client.listObjectsV2).toHaveBeenLastCalledWith({
+        bucket: "b",
+        prefix: "runs/r1/"
+      });
+
+      const hier = await adapter.list(rootPrefix, { delimiter: "/" });
+      expect(hier.entries.map((e) => e.key)).toEqual(["a.txt"]);
+      expect(hier.commonPrefixes).toEqual(["sub/"]);
+      expect(client.listObjectsV2).toHaveBeenLastCalledWith({
+        bucket: "b",
+        prefix: "runs/r1/",
+        delimiter: "/"
+      });
+    }
+  });
+
+  it("returns an empty result for an invalid prefix without calling S3", async () => {
+    const client = makeClient();
+    const adapter = new S3StorageAdapter({ bucket: "b", client });
+    expect(await adapter.list("../escape")).toEqual({
+      entries: [],
+      commonPrefixes: []
+    });
+    expect(await adapter.list("../escape", { delimiter: "/" })).toEqual({
+      entries: [],
+      commonPrefixes: []
+    });
+    expect(client.listObjectsV2).not.toHaveBeenCalled();
+  });
 });
 
 describe("S3StorageAdapter stat", () => {
