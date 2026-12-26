@@ -15,9 +15,12 @@ vi.mock("@nodetool-ai/asset-services/project-asset", async (original) => ({
   ...await original<typeof import("@nodetool-ai/asset-services/project-asset")>(),
   saveProjectAsset
 }));
-vi.mock("@nodetool-ai/asset-services/thumbnail", () => ({
+vi.mock("@nodetool-ai/asset-services/thumbnail", async (orig) => ({
+  ...(await orig<typeof import("@nodetool-ai/asset-services/thumbnail")>()),
   storeAssetWithThumbnail: vi.fn(),
   storeAssetFileWithThumbnail: vi.fn(),
+  storeAssetThumbnail: vi.fn(),
+  refreshAssetThumbnail: vi.fn(),
   generateThumbnailForStoredAsset: vi.fn(),
   thumbnailKey: (id: string) => `${id}_thumb.jpg`
 }));
@@ -53,7 +56,7 @@ describe("local asset uploads", () => {
     // project folder absorbs it. A move, so the large case does not hold the
     // file twice on disk; the handler removes what is left of the stage.
     saveProjectAsset.mockImplementation(async (args: {
-      name: string; contentType: string; directory: string; localPath: string;
+      userId: string; name: string; contentType: string; directory: string; localPath: string;
     }) => {
       const workspacePath = `${args.directory}/${args.name}`;
       const target = join(projectDir, workspacePath);
@@ -61,6 +64,7 @@ describe("local asset uploads", () => {
       await rename(args.localPath, target);
       return {
         id: "asset-1",
+        user_id: args.userId,
         name: args.name,
         content_type: args.contentType,
         size: (await stat(target)).size,

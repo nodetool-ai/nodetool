@@ -12,7 +12,13 @@ import {
 } from "@nodetool-ai/protocol";
 import { encodeRawRgbaToPng, fetchExternalMedia } from "@nodetool-ai/runtime";
 import { getAssetFileName } from "@nodetool-ai/asset-services/asset-paths";
-import { saveProjectAsset } from "@nodetool-ai/asset-services/project-asset";
+import {
+  WorkspaceAssetBackend,
+  hasAssetBackendResolver,
+  resolveAssetBackend,
+  withAssetMediaHooks,
+  type AssetBackend
+} from "@nodetool-ai/asset-services/backend";
 import {
   isNonEmptyString,
   isObjectLike,
@@ -21,6 +27,15 @@ import {
 } from "@nodetool-ai/protocol";
 
 const log = createLogger("nodetool.websocket.runner");
+
+let fallbackAutoSaveBackend: AssetBackend | null = null;
+function assetBackendForAutoSave(userId: string): AssetBackend {
+  if (hasAssetBackendResolver()) {
+    return resolveAssetBackend(userId);
+  }
+  fallbackAutoSaveBackend ??= withAssetMediaHooks(new WorkspaceAssetBackend());
+  return fallbackAutoSaveBackend;
+}
 
 // ---------------------------------------------------------------------------
 // Auto-save assets — persists generated media as Asset records
@@ -444,12 +459,12 @@ export async function autoSaveAssets(
     }
 
     try {
-      const asset = await saveProjectAsset({
+      const asset = await assetBackendForAutoSave(opts.userId).save({
         projectId: opts.projectId,
         userId: opts.userId,
         name: outputAssetName(assetType, opts),
         contentType,
-        bytes,
+        source: { kind: "bytes", bytes },
         provenance,
         metadata: mediaMeta
       });
@@ -493,12 +508,12 @@ export async function autoSaveAssets(
         bytes.slice(0, TEXT_GENERATION_PREVIEW_CAP)
       );
       try {
-        await saveProjectAsset({
+        await assetBackendForAutoSave(opts.userId).save({
           projectId: opts.projectId,
           userId: opts.userId,
           name: outputAssetName("text", opts),
           contentType: "text/plain",
-          bytes,
+          source: { kind: "bytes", bytes },
           provenance,
           metadata:
             opts.generationIndex != null
@@ -528,7 +543,7 @@ export async function autoSaveAssets(
       if (value !== null && value !== undefined) structured[key] = value;
     }
     if (Object.keys(structured).length > 0) {
-      let serialized: string | null = null;
+      let serialized: string | null;
       try {
         serialized = JSON.stringify(structured);
       } catch {
@@ -552,12 +567,12 @@ export async function autoSaveAssets(
           metadata.generation_index = opts.generationIndex;
         }
         try {
-          await saveProjectAsset({
+          await assetBackendForAutoSave(opts.userId).save({
             projectId: opts.projectId,
             userId: opts.userId,
             name: outputAssetName("json", opts),
             contentType: "application/json",
-            bytes,
+            source: { kind: "bytes", bytes },
             provenance,
             metadata
           });

@@ -39,7 +39,6 @@ import {
 import {
   LOOSE_PROJECT_ID,
   Project,
-  Asset,
   Thread,
   Workspace,
   Workflow,
@@ -93,6 +92,10 @@ import { toAssetResponse } from "../../lib/asset-response.js";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
 import { throwApiError } from "../error-formatter.js";
+import {
+  getServerAssetBackend,
+  rethrowAssetBackendTrpcError
+} from "../../lib/asset-backend.js";
 import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import { moveDocumentWithAssets } from "@nodetool-ai/asset-services/move-document-with-assets";
 import {
@@ -176,7 +179,10 @@ async function isOwnedRestorableTab(
   switch (tab.type) {
     case "document":
       row = tab.ref.startsWith("asset://")
-        ? await Asset.find(userId, tab.ref.slice("asset://".length))
+        ? await getServerAssetBackend(userId).get({
+            userId,
+            id: tab.ref.slice("asset://".length)
+          })
         : null;
       break;
     case "workflow":
@@ -188,7 +194,7 @@ async function isOwnedRestorableTab(
     case "audio":
     case "text":
     case "model3d":
-      row = await Asset.find(userId, tab.ref);
+      row = await getServerAssetBackend(userId).get({ userId, id: tab.ref });
       break;
     case "sketch":
       row = await ImageDocument.findById(tab.ref);
@@ -521,7 +527,7 @@ export const projectsRouter = router({
         if (error instanceof WorkspacePathError) {
           throwApiError(ApiErrorCode.INVALID_INPUT, error.message);
         }
-        throw error;
+        rethrowAssetBackendTrpcError(error);
       }
     }),
 

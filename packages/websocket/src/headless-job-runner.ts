@@ -38,7 +38,8 @@ import {
 } from "@nodetool-ai/runtime";
 import { FileStorageAdapter } from "@nodetool-ai/storage";
 import { createRunSupervisor } from "./run-supervisor.js";
-import { textDocumentModelInterfaces } from "@nodetool-ai/asset-services/text-documents";
+import { backendTextDocumentModelInterfaces } from "@nodetool-ai/asset-services/backend";
+import { getServerAssetBackend } from "./lib/asset-backend.js";
 import { documentModelInterfaces } from "@nodetool-ai/document-services";
 import { resolveProjectWorkspace } from "./lib/workflow-workspace.js";
 import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
@@ -220,7 +221,7 @@ export async function startHeadlessJob(
   });
   context.setModelInterfaces({
     ...documentModelInterfaces(),
-    ...textDocumentModelInterfaces(),
+    ...backendTextDocumentModelInterfaces(getServerAssetBackend),
     convertDocumentToMarkdown: async (args) => {
       const { convertDocumentBytesToMarkdown } = await import(
         "@nodetool-ai/agents/text-document-transfer"

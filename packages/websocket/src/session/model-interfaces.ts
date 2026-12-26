@@ -1,14 +1,15 @@
 import {
-  Asset,
   Message,
   Secret,
   Setting,
   Thread,
   clearSecretCache,
   entityFromAsset,
-  isOperatorOnlySetting
+  isOperatorOnlySetting,
+  type Asset
 } from "@nodetool-ai/models";
 import { ENTITY_METADATA_KEY } from "@nodetool-ai/protocol";
+import type { AssetRow } from "@nodetool-ai/protocol/api-schemas/host.js";
 import { getDefaultAssetsPath } from "@nodetool-ai/config";
 import {
   DAEMON_STORE_CALLS,
@@ -31,7 +32,12 @@ import {
   createAssetModelInterface,
   updateAssetBytesModelInterface
 } from "../lib/asset-model-interface.js";
-import { textDocumentModelInterfaces } from "@nodetool-ai/asset-services/text-documents";
+import {
+  AssetNotFoundError,
+  backendTextDocumentModelInterfaces,
+  hasAssetBackendResolver
+} from "@nodetool-ai/asset-services/backend";
+import { getServerAssetBackend } from "../lib/asset-backend.js";
 import {
   createFalGenerationLifecycleHooks,
   runTraceModelInterfaces
@@ -45,13 +51,40 @@ import { gateModelInterfaces } from "./gate-model-interfaces.js";
 import { generationModelInterfaces } from "./generation-model-interfaces.js";
 import { handlerModelInterfaces } from "./handler-model-interfaces.js";
 
+function toHostAssetRow(asset: Asset): AssetRow {
+  const info: AssetRow = {
+    id: asset.id,
+    user_id: asset.user_id,
+    workflow_id: asset.workflow_id ?? null,
+    parent_id: asset.parent_id ?? null,
+    name: asset.name,
+    content_type: asset.content_type,
+    size: asset.size ?? null,
+    metadata: asset.metadata ?? null,
+    sketch_document_id: asset.sketch_document_id ?? null,
+    created_at: asset.created_at,
+    updated_at: asset.updated_at,
+    duration: asset.duration ?? null,
+    node_id: asset.node_id ?? null,
+    job_id: asset.job_id ?? null,
+    timeline_id: asset.timeline_id ?? null,
+    project_id: asset.project_id,
+    favorite: asset.favorite
+  };
+  if (asset.workspace_path) {
+    info.workspace_path = asset.workspace_path;
+  }
+  return info;
+}
+
 async function persistEntityLoraAndPalette(
   userId: string,
   entityId: string,
   lora: unknown,
   palette: unknown
 ) {
-  const asset = await Asset.find(userId, entityId);
+  const backend = getServerAssetBackend(userId);
+  const asset = await backend.get({ userId, id: entityId });
   if (!asset) return null;
   const rawMeta =
     asset.metadata && typeof asset.metadata === "object" && !Array.isArray(asset.metadata)
@@ -70,12 +103,16 @@ async function persistEntityLoraAndPalette(
     if (palette === null) delete marker["palette"];
     else marker["palette"] = palette;
   }
-  asset.metadata = {
-    ...rawMeta,
-    [ENTITY_METADATA_KEY]: marker
-  };
-  await asset.save();
-  return entityFromAsset(asset);
+  const updated = await backend.update({
+    userId,
+    id: asset.id,
+    metadata: {
+      ...rawMeta,
+      [ENTITY_METADATA_KEY]: marker
+    },
+    expectedMetadata: asset.metadata ?? null
+  });
+  return entityFromAsset(updated);
 }
 
 /**
@@ -106,11 +143,10 @@ export function serverModelInterfaces(): ProcessingContextModelInterfaces {
       const [stored] = await Secret.listForUser(userId, 1000);
       return stored.map((row) => row.key);
     },
-    // Shared with MCP sessions and workflow runs (lib/asset-model-interface):
-    // one persistence path, one home-folder default.
+    // Shared with MCP sessions and workflow runs: one AssetBackend persistence path.
     createAsset: createAssetModelInterface,
     updateAssetBytes: updateAssetBytesModelInterface,
-    ...textDocumentModelInterfaces(),
+    ...backendTextDocumentModelInterfaces(getServerAssetBackend),
     createMessage: async ({ userId, req }) => {
       // Persist an AgentNode thread message. `content` / `tool_calls` are stored
       // raw — the `content` column is a jsonText type that serializes them, so
@@ -150,7 +186,8 @@ export function serverModelInterfaces(): ProcessingContextModelInterfaces {
       };
     },
     listFolderAssets: async ({ userId, folderId }) => {
-      const folder = await Asset.find(userId, folderId);
+      const backend = getServerAssetBackend(userId);
+      const folder = await backend.get({ userId, id: folderId });
       if (!folder || folder.content_type !== "folder") return null;
       const out: Array<{ id: string; content_type: string; name: string }> = [];
       const seen = new Set<string>();
@@ -158,14 +195,15 @@ export function serverModelInterfaces(): ProcessingContextModelInterfaces {
         if (seen.has(parentId)) return; // guard against cyclic parent links
         seen.add(parentId);
         const seenCursors = new Set<string>();
-        let startKey: string | undefined;
+        let cursor: string | undefined;
         for (;;) {
-          const [children, nextCursor] = await Asset.paginate(userId, {
+          const page = await backend.list({
+            userId,
             parentId,
-            limit: 1000,
-            startKey
+            pageSize: 1000,
+            cursor
           });
-          for (const child of children) {
+          for (const child of page.assets) {
             if (child.content_type === "folder") {
               await visit(child.id);
             } else {
@@ -176,12 +214,12 @@ export function serverModelInterfaces(): ProcessingContextModelInterfaces {
               });
             }
           }
-          if (!nextCursor || seenCursors.has(nextCursor)) break;
-          seenCursors.add(nextCursor);
-          startKey = nextCursor;
+          if (!page.next || seenCursors.has(page.next)) break;
+          seenCursors.add(page.next);
+          cursor = page.next;
         }
       };
-      await visit(folderId);
+      await visit(folder.id);
       out.sort((a, b) => a.name.localeCompare(b.name));
       return out;
     },
@@ -291,6 +329,70 @@ export function createDaemonServerModelInterfaces(
     }
   }
   const merged = mergedRecord as ProcessingContextModelInterfaces;
+
+  // When a process-wide `AssetBackend` resolver is installed (local daemon mode
+  // wired to `DaemonAssetBackend` + `withAssetMediaHooks`), keep asset I/O on
+  // the unified `AssetBackend` so every surface shares media hooks, staging,
+  // and reference checks on `nodetool-server-assets`.
+  if (hasAssetBackendResolver()) {
+    merged.createAsset = base.createAsset;
+    merged.updateAssetBytes = base.updateAssetBytes;
+    merged.createAssetFromFile = base.createAssetFromFile;
+    merged.createAssetFromStream = base.createAssetFromStream;
+    merged.importStagedAsset = base.importStagedAsset;
+    merged.readAssetBytes = base.readAssetBytes;
+    merged.deleteAsset = base.deleteAsset;
+    merged.writeTextDocument = base.writeTextDocument;
+    merged.findProjectAsset = base.findProjectAsset;
+    merged.getAssetInfo = base.getAssetInfo;
+    merged.listFolderAssets = base.listFolderAssets;
+    merged.getAsset = async ({ userId, id }) => {
+      const asset = await getServerAssetBackend(userId).get({ userId, id });
+      return asset ? toHostAssetRow(asset) : null;
+    };
+    merged.listAssets = async ({ userId, projectId, query, cursor }) => {
+      const page = await getServerAssetBackend(userId).list({
+        userId,
+        parentId: query?.parent_id,
+        projectId: projectId ?? undefined,
+        contentType: query?.content_type,
+        workflowId: query?.workflow_id,
+        jobId: query?.job_id,
+        pageSize: query?.page_size,
+        cursor: cursor ?? undefined
+      });
+      return {
+        rows: page.assets.map(toHostAssetRow),
+        next: page.next
+      };
+    };
+    merged.updateAsset = async ({ userId, id, name, metadata, parentId, projectId }) => {
+      const backend = getServerAssetBackend(userId);
+      try {
+        let current = await backend.get({ userId, id });
+        if (!current) return null;
+        if (projectId !== undefined && projectId !== null && projectId !== current.project_id) {
+          current = await backend.moveToProject({ userId, assetId: current.id, projectId });
+        }
+        if (name !== undefined || parentId !== undefined || metadata !== undefined) {
+          current = await backend.update({
+            userId,
+            id: current.id,
+            ...(name !== undefined && { name }),
+            ...(parentId !== undefined && parentId !== null && { parentId }),
+            ...(metadata !== undefined && {
+              metadata: metadata ?? {},
+              expectedMetadata: current.metadata ?? null
+            })
+          });
+        }
+        return toHostAssetRow(current);
+      } catch (error) {
+        if (error instanceof AssetNotFoundError) return null;
+        throw error;
+      }
+    };
+  }
   if (daemon.getSetting) {
     const daemonGetSetting = daemon.getSetting;
     merged.getSetting = async (args) => {

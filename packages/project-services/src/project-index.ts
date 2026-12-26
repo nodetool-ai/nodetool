@@ -63,6 +63,12 @@ import {
 import type { Workspace } from "@nodetool-ai/runtime";
 import { normalizeAssetContentType } from "@nodetool-ai/asset-services/asset-paths";
 import {
+  AssetNotFoundError,
+  AssetUnavailableError,
+  resolveAssetBackend,
+  type RescanAssetsResult
+} from "@nodetool-ai/asset-services/backend";
+import {
   isProjectAssetPathInFlux,
   pendingCollectReservations,
   withProjectFolderLock
@@ -656,12 +662,67 @@ export async function reconcileProjectIndex(
   return (await reconcileAndScan(projectId, userId, options)).report;
 }
 
+function reportFromDaemonRescan(
+  projectId: string,
+  res: RescanAssetsResult
+): ProjectIndexReport {
+  const created = [...(res.createdAssetIds ?? [])];
+  const moved = [...(res.movedAssetIds ?? [])];
+  const offline = [...(res.offlineAssetIds ?? [])];
+  const updatedIds = [...(res.updatedAssetIds ?? [])];
+  const restored =
+    res.updated === 0 && (res.online ?? 0) > 0 ? updatedIds : [];
+  const updated = restored.length > 0 ? [] : updatedIds;
+  const changedCount =
+    res.updated + (res.online ?? 0) + moved.length + res.missing;
+  return {
+    projectId,
+    files: res.files ?? res.total,
+    unchanged: Math.max(0, res.total - changedCount),
+    updated,
+    moved,
+    offline,
+    restored,
+    created,
+    deferred: []
+  };
+}
+
 /** {@link reconcileProjectIndex}, with what it found in the folder. */
 async function reconcileAndScan(
   projectId: string | null | undefined,
   userId: string,
   options: ReconcileOptions
 ): Promise<{ report: ProjectIndexReport; scanned: ScannedFolder }> {
+  const backend = resolveAssetBackend(userId);
+  if (backend.kind === "daemon") {
+    const targetProjectId =
+      !projectId || projectId === "default" ? `personal:${userId}` : projectId;
+    let res: RescanAssetsResult;
+    try {
+      res = await backend.rescan({
+        userId,
+        projectId: targetProjectId,
+        reconcile: true
+      });
+    } catch (error) {
+      if (
+        error instanceof AssetNotFoundError ||
+        error instanceof AssetUnavailableError
+      ) {
+        throw new ProjectFolderUnavailableError(error.message);
+      }
+      throw error;
+    }
+    if (!options.paths) {
+      lastReconciled.set(scheduleKey(targetProjectId, userId), Date.now());
+    }
+    return {
+      report: reportFromDaemonRescan(targetProjectId, res),
+      scanned: { files: new Map(), places: null }
+    };
+  }
+
   const folder = await requireProjectFolder(projectId, userId);
   const { workspace } = folder;
   const project = folder.projectId;
@@ -900,6 +961,44 @@ export async function ensureAssetForPath(
   const project = folder.projectId;
   const key = workspace.key(path);
 
+  const backend = resolveAssetBackend(userId);
+  if (backend.kind === "daemon") {
+    if (await new NestedFolders(workspace).holds(key)) {
+      throw new Error(
+        `The file ${key} is in the folder of another project and gets no asset in this one`
+      );
+    }
+    const existing = await backend.findByWorkspacePath({
+      userId,
+      projectId: project,
+      path: key
+    });
+    if (existing) return existing;
+    const file = await statFile(workspace, key);
+    if (!file) throw new Error(`No file at ${key} in the project folder`);
+    let source: { kind: "file"; localPath: string } | { kind: "bytes"; bytes: Uint8Array };
+    try {
+      if (workspace.localDir !== null) {
+        source = { kind: "file", localPath: await workspace.materialize(key) };
+      } else {
+        const bytes = await workspace.read(key);
+        if (!bytes) throw new Error(`The file ${key} could not be read`);
+        source = { kind: "bytes", bytes };
+      }
+      return await backend.save({
+        userId,
+        projectId: project,
+        name: fileName(key),
+        contentType: contentTypeOfFile(key),
+        path: key,
+        parentId: userId,
+        source
+      });
+    } finally {
+      await workspace.cleanupScratch?.();
+    }
+  }
+
   return withProjectFolderLock(userId, project, async () => {
     if (await new NestedFolders(workspace).holds(key)) {
       throw new Error(
@@ -976,6 +1075,17 @@ export async function reconcileInBackground(
   userId: string,
   options: ReconcileOptions = {}
 ): Promise<ProjectIndexReport> {
+  if (resolveAssetBackend(userId).kind === "daemon") {
+    // In daemon mode, nodetool-daemon owns project-folder reconciliation and
+    // SQLite asset writes. Never write `.nodetool/assets.json`, lock files,
+    // or Drizzle `nodetool_assets` updates directly from Node.
+    const report = await reconcileProjectIndex(projectId, userId, options);
+    if (reportChangedRows(report)) {
+      notifyProjectFolderChanged(report.projectId, userId);
+    }
+    return report;
+  }
+
   const { report, scanned } = await reconcileAndScan(projectId, userId, options);
   if (reportChangedRows(report)) notifyProjectFolderChanged(report.projectId, userId);
   scheduleAssetManifestWrite(report.projectId, userId);

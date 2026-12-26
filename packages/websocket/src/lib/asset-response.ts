@@ -39,7 +39,8 @@ import {
   directoryFolderId,
   directoryName,
   listsByDirectory,
-  parentDirectory
+  parentDirectory,
+  parseProjectDirectoryId
 } from "@nodetool-ai/protocol";
 
 /**
@@ -158,9 +159,11 @@ export async function toAssetResponse(
     node_id: asset.node_id ?? null,
     job_id: asset.job_id ?? null,
     timeline_id: asset.timeline_id ?? null,
-    project_id: asset.project_id,
-    favorite: asset.favorite
+    project_id: asset.project_id
   };
+  if (!parseProjectDirectoryId(asset.id)) {
+    response.favorite = asset.favorite;
+  }
   if (asset.workspace_path) response.workspace_path = asset.workspace_path;
   // Only assets that reference a file in place carry the flag, and an asset
   // whose file the reconciler found missing from its project folder.

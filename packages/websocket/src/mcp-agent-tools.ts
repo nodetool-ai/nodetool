@@ -108,11 +108,9 @@ import { resolveSessionModelInterfaces } from "./session/model-interfaces.js";
 import { generationAdmissionFor } from "./lib/generation-admission.js";
 import { registerDslFlowBackend } from "./flow-backend.js";
 import { normalizeAssetContentType } from "@nodetool-ai/asset-services/asset-paths";
+import { getServerAssetBackend } from "./lib/asset-backend.js";
 import { toAssetResponse } from "./lib/asset-response.js";
-import {
-  saveProjectAsset,
-  uploadDirectory
-} from "@nodetool-ai/asset-services/project-asset";
+import { uploadDirectory } from "@nodetool-ai/asset-services/project-asset";
 import type { McpServerOptions } from "./mcp-server.js";
 import type { FrontendRendererService } from "./frontend-renderer-registry.js";
 import { isRecord, isString } from "./lib/wire-values.js";
@@ -596,14 +594,14 @@ class ImportAssetTool extends Tool {
         context.projectId
       );
       // An imported file: copied once into `Imported/` (or the named subfolder) of the project.
-      const asset = await saveProjectAsset({
+      const asset = await getServerAssetBackend(context.userId).save({
         projectId: targetProjectId,
         userId: context.userId,
         name,
         contentType: isString(params["content_type"])
           ? params["content_type"]
           : "",
-        localPath: path,
+        source: { kind: "file", localPath: path },
         directory,
         parentId: context.userId
       });
@@ -816,12 +814,12 @@ class RenderDemoSurfaceTool extends Tool {
           maxBuffer: 2 * 1024 * 1024
         }
       );
-      const asset = await saveProjectAsset({
+      const asset = await getServerAssetBackend(context.userId).save({
         projectId: context.projectId,
         userId: context.userId,
         name: `${surface}-surface.mp4`,
         contentType: "video/mp4",
-        localPath: output,
+        source: { kind: "file", localPath: output },
         parentId: context.userId
       });
       return {
@@ -1582,7 +1580,7 @@ export function registerAgentMcpTools(
           ? await readFile(file_path)
           : Buffer.from(content_base64 ?? "", "base64");
         // An upload: one file in `Imported/` (or the named subfolder) of the target project (or Personal).
-        const asset = await saveProjectAsset({
+        const asset = await getServerAssetBackend(scope.userId).save({
           projectId: targetProjectId,
           userId: scope.userId,
           name: assetName,
@@ -1590,7 +1588,7 @@ export function registerAgentMcpTools(
             content_type ?? "",
             file_path ?? assetName
           ),
-          bytes,
+          source: { kind: "bytes", bytes },
           directory: uploadDirectory(directory),
           parentId: scope.userId
         });

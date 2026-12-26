@@ -214,7 +214,13 @@ const LOCAL_USER_ID = "1";
 /** How long an MCP OAuth client nobody ever approved is kept before the
  * periodic cleanup deletes it. */
 const UNUSED_OAUTH_CLIENT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-import { createAssetConnection } from "@nodetool-ai/daemon-store/node";
+import { clearAssetBackendResolver } from "@nodetool-ai/asset-services/backend";
+import {
+  connectServerAssetBackend,
+  createServerWorkspaceAssetBackend,
+  installServerAssetBackendResolver,
+  type ServerAssetBackendHandle
+} from "./lib/asset-backend.js";
 import { createNativeDocumentSessionManager } from "./lib/native-document-sessions.js";
 import type { AllProjectSaveModels, DocumentServiceSavedRow } from "@nodetool-ai/document-services/native-session";
 import type { SdkV1RouteApiOptions } from "./routes/sdk-v1.js";
@@ -841,7 +847,7 @@ let closeDbPromise: Promise<void> | null = null;
 let pendingPostgresOpen: Promise<void> | null = null;
 let pendingDaemonConnect: Promise<DaemonClient | null> | null = null;
 let activeDaemonClient: DaemonClient | null = null;
-let assetConnection: ReturnType<typeof createAssetConnection> | null = null;
+let assetBackendHandle: ServerAssetBackendHandle | null = null;
 const nativeDocumentSessions = createNativeDocumentSessionManager({
   getDaemonClient: (userId) =>
     usingDaemonDb && userId === LOCAL_DAEMON_OWNER_ID
@@ -1062,7 +1068,7 @@ const closeParentDb = (): Promise<void> => {
     !pendingPostgresOpen &&
     !pendingDaemonConnect &&
     !activeDaemonClient &&
-    !assetConnection &&
+    !assetBackendHandle &&
     nativeDocumentSessions.activeCount === 0 &&
     !pendingDaemonChangeFeedOpen &&
     !daemonChangeFeedBridge &&
@@ -1079,7 +1085,7 @@ const closeParentDb = (): Promise<void> => {
     !pendingPostgresOpen &&
     !pendingDaemonConnect &&
     !activeDaemonClient &&
-    !assetConnection &&
+    !assetBackendHandle &&
     nativeDocumentSessions.activeCount === 0 &&
     !pendingDaemonChangeFeedOpen &&
     !daemonChangeFeedBridge &&
@@ -1088,6 +1094,7 @@ const closeParentDb = (): Promise<void> => {
     !openedResourceChangeChannel
   ) {
     let rawClose: Promise<void>;
+    clearAssetBackendResolver();
     try {
       rawClose = closeDb();
     } catch (err) {
@@ -1114,7 +1121,7 @@ const closeParentDb = (): Promise<void> => {
     !pendingPostgresOpen &&
     !pendingDaemonConnect &&
     !activeDaemonClient &&
-    !assetConnection &&
+    !assetBackendHandle &&
     !pendingDaemonChangeFeedOpen &&
     !daemonChangeFeedBridge &&
     !daemonModelFlushBridge &&
@@ -1122,6 +1129,7 @@ const closeParentDb = (): Promise<void> => {
     !openedResourceChangeChannel
   ) {
     const closeNative = nativeDocumentSessions.closeAll({ drainSaves: false });
+    clearAssetBackendResolver();
     let rawClose: Promise<void>;
     if (dbOpened) {
       try {
@@ -1160,9 +1168,10 @@ const closeParentDb = (): Promise<void> => {
       await pendingDaemonConnect.catch(() => undefined);
     }
     await nativeDocumentSessions.closeAll({ drainSaves: !writerLockLost });
-    const assets = assetConnection;
-    assetConnection = null;
-    await assets?.close();
+    const assets = assetBackendHandle;
+    assetBackendHandle = null;
+    clearAssetBackendResolver();
+    await assets?.close().catch(() => undefined);
     await closeDaemonBridgesIfAny();
     await closeResourceChangeChannelIfAny();
     if (dbOpened) {
@@ -1732,13 +1741,21 @@ async function initializeDatabaseAndServices(
     activeDaemonClient = client;
     initDaemonDb(client, { ownsClient: true });
     dbOpened = true;
-    assetConnection = createAssetConnection(() => DaemonClient.connect({
+    const connectedAssets = await connectServerAssetBackend({
       database: effectiveDbPath,
-      identity: { kind: "trusted", name: "nodetool-server-assets" },
-      want: [DaemonCapability.rowsRead, DaemonCapability.changes],
       start: false
-    }));
+    });
+    if (isTeardownActive()) {
+      await connectedAssets.close().catch(() => undefined);
+      throw new Error("Server shutting down after connecting asset backend");
+    }
+    assetBackendHandle = connectedAssets;
     usingDaemonDb = true;
+    installServerAssetBackendResolver({
+      usingDaemonDb: () => usingDaemonDb,
+      daemonBackend: connectedAssets.daemonBackend,
+      workspaceBackend: connectedAssets.workspaceBackend
+    });
     localTriggerOwnership = resolveDaemonTriggerOwnership(client);
     setActiveDaemonStoreClient(client);
     const vectorDecision = shouldUseDaemonVectorStore(client, expectedVectorDbPath);
@@ -1920,6 +1937,14 @@ async function initializeDatabaseAndServices(
   // before reinstalling resource-change observers and library index hooks.
   assertWriterLockHealthy("before starting resource change feeds");
   startResourceChangeFeeds();
+  if (!assetBackendHandle) {
+    installServerAssetBackendResolver({
+      usingDaemonDb: () => usingDaemonDb,
+      daemonBackend: null,
+      workspaceBackend: createServerWorkspaceAssetBackend()
+    });
+  }
+
   if (activeDaemonClient) {
     daemonModelFlushBridge = startDaemonModelFlushBridge(activeDaemonClient);
     const rawFeedBridge = startDaemonChangeFeedBridge(activeDaemonClient, {
@@ -3312,9 +3337,6 @@ const sdkModelDownloadService = createSdkV1ModelDownloadService({
 });
 
 const apiOptions: SdkV1RouteApiOptions = {
-  nativeAssets: (userId) => usingDaemonDb && assetConnection && userId === LOCAL_DAEMON_OWNER_ID
-    ? assetConnection.service()
-    : undefined,
   nativeDocumentSessions,
   metadataRoots,
   registry,
