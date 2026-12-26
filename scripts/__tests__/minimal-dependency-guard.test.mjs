@@ -73,8 +73,10 @@ describe("minimal dependency guard", () => {
         "index.js": [
           'import "@nodetool-ai/native-services";',
           'import "@nodetool-ai/native-services/catalog";',
+          'import "@nodetool-ai/native-services/backend-selection";',
           'import "@nodetool-ai/native-services/locator";',
           'import "@nodetool-ai/native-services/process";',
+          'import "@nodetool-ai/native-services/diagnostics";',
           'import "@nodetool-ai/native-services/catalog.json" with { type: "json" };',
           "export const ok = true;"
         ].join("\n"),

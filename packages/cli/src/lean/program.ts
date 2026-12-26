@@ -5,7 +5,35 @@ import { z } from "zod";
 import { Command, InvalidArgumentError } from "commander";
 import { existsSync, readFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
-import { resolve, extname, basename } from "node:path";
+import { resolve, extname, basename, dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { getDefaultDbPath } from "@nodetool-ai/config";
+import { classifySqliteTarget } from "@nodetool-ai/config/writer-lock";
+import {
+  ClientErrorCode,
+  DaemonCapability,
+  DaemonClient,
+  DaemonError,
+  SHIPPED_DAEMON_VERSION,
+  WIRE_VERSION
+} from "@nodetool-ai/daemon-client";
+import {
+  isPostgresConnectionUrl,
+  type ConfiguredUsersStatus
+} from "@nodetool-ai/native-services/backend-selection";
+import {
+  readConfiguredUserIdsReadOnly,
+  resolveHostAnchorMetadata,
+  resolveHostPackageVersion
+} from "@nodetool-ai/native-services/locator";
+import {
+  collectNativeDiagnostics,
+  compareCanonicalPathsReadOnly,
+  formatNativeDiagnosticsSummary,
+  type CollectNativeDiagnosticsOptions,
+  type LiveDaemonProbeResult,
+  type NativeDiagnosticsFamilyAnchor
+} from "@nodetool-ai/native-services/diagnostics";
 import { createMinimalServer, OPTIONAL_FEATURE_CATALOG, resolveMinimalServerBackend, type MinimalServerOptions } from "@nodetool-ai/server-minimal";
 import { createCoreExecutionHost, type SavedGraph } from "@nodetool-ai/nodes-core";
 import { OpenAITextProvider, isSafePublicHttpsUrl, type TextUsage } from "@nodetool-ai/runtime-core";
@@ -32,6 +60,8 @@ export interface CliOptions {
   /** Env files applied at startup, so `nodetool env check` can name each variable's source. */
   readonly envLoad?: EnvLoadResult;
   readonly cwd?: string;
+  /** Optional read-only diagnostics overrides for deterministic cross-platform tests. */
+  readonly nativeDiagnostics?: Partial<CollectNativeDiagnosticsOptions>;
 }
 /** Default model for `nodetool text` when neither --model nor NODETOOL_TEXT_MODEL is set. */
 export const DEFAULT_TEXT_MODEL = "gpt-4.1-mini";
@@ -426,13 +456,431 @@ export function createProgram(options: CliOptions = {}): Command {
     return state.requires.startsWith("pack ") || state.requires.startsWith("runtime ") ? "not installed" : "not set";
   };
   const usableProviders = async (): Promise<ProviderState[]> => (await currentProviderStates()).filter(state => state.usable);
+  const daemonSecretsListSchema = z.object({
+    secrets: z.array(z.object({ name: z.string() }).passthrough())
+  });
+  const sqliteSecretRowSchema = z.object({
+    key: z.string(),
+    encrypted_value: z.string()
+  });
+  const incompatibleProtocolSchema = z.object({
+    protocol: z.number().int().optional()
+  });
+  interface ReadOnlyDaemonInspection {
+    readonly probe: LiveDaemonProbeResult;
+    readonly secretNames: ReadonlySet<string> | null;
+  }
+  interface LocalDbTargetClassification {
+    readonly transient: boolean;
+    readonly invalid: boolean;
+  }
+  function classifyLocalDbTarget(): LocalDbTargetClassification {
+    try {
+      return {
+        transient: classifySqliteTarget(getDefaultDbPath(env)).transient,
+        invalid: false
+      };
+    } catch {
+      return { transient: false, invalid: true };
+    }
+  }
+  function redactedLocalSecretStoreLabel(): string {
+    try {
+      const target = classifySqliteTarget(getDefaultDbPath(env));
+      if (target.transient) {
+        return target.sqlitePath;
+      }
+    } catch {
+      return "";
+    }
+    if (env.DB_PATH !== undefined && env.DB_PATH.trim().length > 0) {
+      return "<env:DB_PATH>";
+    }
+    if (env.DATABASE_URL?.trim() && !isPostgresConnectionUrl(env.DATABASE_URL)) {
+      return "<env:DATABASE_URL>";
+    }
+    if (process.platform === "win32" && env.APPDATA?.trim()) {
+      return "<env:APPDATA>";
+    }
+    if (process.platform !== "win32" && env.XDG_DATA_HOME?.trim()) {
+      return "<env:XDG_DATA_HOME>";
+    }
+    try {
+      return localSecretStorePath(env);
+    } catch {
+      return "";
+    }
+  }
+  interface InfoConfiguredUsersResult {
+    readonly configuredUserIds?: readonly string[];
+    readonly configuredUsersStatus?: ConfiguredUsersStatus;
+  }
+  interface DefaultFamilyAnchors {
+    readonly daemon: NativeDiagnosticsFamilyAnchor;
+    readonly "native-runtime": NativeDiagnosticsFamilyAnchor;
+  }
+  function resolveConfiguredUsersForInfo(
+    overrides: Partial<CollectNativeDiagnosticsOptions> | undefined
+  ): InfoConfiguredUsersResult {
+    if (
+      overrides?.configuredUserIds !== undefined ||
+      overrides?.apiUserIds !== undefined ||
+      overrides?.configuredUsersStatus !== undefined
+    ) {
+      return {};
+    }
+    const targetPlatform = overrides?.platform ?? process.platform;
+    const homeFromEnv =
+      targetPlatform === "win32"
+        ? (env.USERPROFILE?.trim() || undefined)
+        : (env.HOME?.trim() || undefined);
+    const resolvedHome = overrides?.home ?? homeFromEnv;
+    const readResult = readConfiguredUserIdsReadOnly({
+      env,
+      platform: targetPlatform,
+      ...(resolvedHome !== undefined ? { home: resolvedHome } : undefined),
+      ...(overrides?.usersFile !== undefined ? { usersFile: overrides.usersFile } : undefined),
+      ...(overrides?.usersConfigDir !== undefined
+        ? { configDir: overrides.usersConfigDir }
+        : undefined)
+    });
+    return {
+      configuredUserIds: readResult.status === "known" ? readResult.userIds : [],
+      configuredUsersStatus: readResult.status
+    };
+  }
+  function collectInstalledFeatureAnchors(
+    snapshot: Awaited<ReturnType<typeof loadCliPackSnapshot>> | null
+  ): readonly string[] {
+    const anchors: string[] = [];
+    const seen = new Set<string>();
+    const addDirAnchor = (dir: string | null | undefined): void => {
+      if (!dir) {
+        return;
+      }
+      const manifest = join(dir, "package.json");
+      if (!seen.has(manifest) && existsSync(manifest)) {
+        seen.add(manifest);
+        anchors.push(manifest);
+      }
+    };
+    if (snapshot !== null) {
+      addDirAnchor(snapshot.projectRoot);
+      for (const pack of snapshot.packs) {
+        addDirAnchor(pack.packageRoot);
+        for (const provided of pack.providedPackages) {
+          addDirAnchor(provided.packageRoot);
+        }
+      }
+    }
+    const optionalModules = env.NODETOOL_OPTIONAL_NODE_MODULES?.trim();
+    if (optionalModules) {
+      addDirAnchor(dirname(optionalModules));
+      addDirAnchor(optionalModules);
+    }
+    return anchors;
+  }
+  function buildDefaultFamilyAnchors(
+    additionalRuntimeAnchors: readonly string[]
+  ): DefaultFamilyAnchors {
+    const daemonMeta = resolveHostAnchorMetadata("daemon", { resolveFrom: import.meta.url });
+    const daemonExpectedVersion =
+      daemonMeta.expectedVersion ??
+      (daemonMeta.resolveFrom !== undefined
+        ? resolveHostPackageVersion(daemonMeta.resolveFrom, {
+            packageName: daemonMeta.hostPackage
+          })
+        : undefined);
+    const runtimeMeta = resolveHostAnchorMetadata("native-runtime", {
+      resolveFrom: import.meta.url,
+      ...(additionalRuntimeAnchors.length > 0
+        ? { additionalResolveFrom: additionalRuntimeAnchors }
+        : undefined)
+    });
+    const runtimeExpectedVersion =
+      runtimeMeta.expectedVersion ??
+      (runtimeMeta.resolveFrom !== undefined
+        ? resolveHostPackageVersion(runtimeMeta.resolveFrom, {
+            packageName: runtimeMeta.hostPackage
+          })
+        : undefined);
+    return {
+      daemon: {
+        ...(daemonMeta.resolveFrom !== undefined
+          ? { resolveFrom: daemonMeta.resolveFrom }
+          : undefined),
+        ...(daemonMeta.hostPackageDir !== null
+          ? { hostPackageDir: daemonMeta.hostPackageDir }
+          : undefined),
+        ...(daemonExpectedVersion !== undefined
+          ? { expectedVersion: daemonExpectedVersion }
+          : undefined)
+      },
+      "native-runtime": {
+        ...(runtimeMeta.resolveFrom !== undefined
+          ? { resolveFrom: runtimeMeta.resolveFrom }
+          : undefined),
+        ...(runtimeMeta.hostPackageDir !== null
+          ? { hostPackageDir: runtimeMeta.hostPackageDir }
+          : undefined),
+        ...(runtimeExpectedVersion !== undefined
+          ? { expectedVersion: runtimeExpectedVersion }
+          : undefined),
+        ...(additionalRuntimeAnchors.length > 0
+          ? { additionalResolveFrom: additionalRuntimeAnchors }
+          : undefined)
+      }
+    };
+  }
+  /**
+   * Inspect an already-running local daemon strictly read-only (`start: false`).
+   * Relies on `DaemonClient.connect({ start: false })` (`endpointFor(..., { createDir: false })`)
+   * so zero directories are ever created even if the data directory is missing or
+   * vanishes concurrently (`ASTRA2-16`). Computes canonical path match booleans
+   * privately and drops raw live `database`/`dataDir` paths (`ASTRA2-15`).
+   */
+  async function inspectLocalDaemonReadOnly(readSecretNames: boolean): Promise<ReadOnlyDaemonInspection> {
+    if (env.NODETOOL_DAEMON === "0") {
+      return {
+        probe: { state: "skipped", errorCode: "disabled_by_env" },
+        secretNames: null
+      };
+    }
+    let rawDiskPath: string;
+    try {
+      const targetSpec = classifySqliteTarget(getDefaultDbPath(env));
+      if (targetSpec.transient) {
+        return {
+          probe: { state: "skipped", errorCode: "transient_database" },
+          secretNames: null
+        };
+      }
+      rawDiskPath = targetSpec.rawDiskPath;
+    } catch {
+      return {
+        probe: { state: "skipped", errorCode: "invalid_database" },
+        secretNames: null
+      };
+    }
+    try {
+      const client = await DaemonClient.connect({
+        database: rawDiskPath,
+        identity: { kind: "trusted", name: "nodetool-cli-info" },
+        start: false,
+        want: [],
+        unrefWhenIdle: true
+      });
+      try {
+        const welcome = client.welcome;
+        let secretNames: Set<string> | null = null;
+        if (readSecretNames && client.capabilities.has(DaemonCapability.secrets)) {
+          try {
+            const reply = await client.call("secrets.list", {});
+            const parsed = daemonSecretsListSchema.safeParse(reply.result);
+            if (parsed.success) {
+              secretNames = new Set<string>();
+              for (const entry of parsed.data.secrets) {
+                secretNames.add(entry.name);
+              }
+            }
+          } catch {
+            // Best-effort read-only key listing; fall through to read-only SQLite when unavailable.
+          }
+        }
+        const databaseMatchesTarget = compareCanonicalPathsReadOnly(welcome.database, rawDiskPath);
+        const dataDirMatchesTarget = compareCanonicalPathsReadOnly(
+          welcome.dataDir,
+          dirname(rawDiskPath)
+        );
+        return {
+          probe: {
+            state: "running",
+            identity: {
+              pid: welcome.daemon.pid,
+              protocolVersion: welcome.protocol,
+              version: welcome.daemon.version,
+              capabilities: [...welcome.capabilities],
+              databaseMatchesTarget,
+              dataDirMatchesTarget
+            }
+          },
+          secretNames
+        };
+      } finally {
+        await client.close();
+      }
+    } catch (error) {
+      if (error instanceof DaemonError) {
+        if (
+          error.code === ClientErrorCode.noDaemon ||
+          (error.code === ClientErrorCode.validation && error.message.includes("not a directory"))
+        ) {
+          return {
+            probe: { state: "not-running", errorCode: "not_running" },
+            secretNames: null
+          };
+        }
+        if (error.code === "incompatible") {
+          const parsedDetails = incompatibleProtocolSchema.safeParse(error.details);
+          const protocol = parsedDetails.success ? parsedDetails.data.protocol : undefined;
+          return {
+            probe: {
+              state: "incompatible",
+              errorCode: "incompatible",
+              ...(protocol !== undefined ? { protocol } : undefined)
+            },
+            secretNames: null
+          };
+        }
+        if (error.code === ClientErrorCode.timeout) {
+          return {
+            probe: { state: "unreachable", errorCode: "timeout" },
+            secretNames: null
+          };
+        }
+        return {
+          probe: { state: "unreachable", errorCode: "connection_failed" },
+          secretNames: null
+        };
+      }
+      return {
+        probe: { state: "unreachable", errorCode: "inspection_error" },
+        secretNames: null
+      };
+    }
+  }
+  function tryUseDaemonLocalSecretStore(): boolean {
+    try {
+      return usesDaemonLocalSecretStore(env, owner());
+    } catch {
+      // Keep `nodetool info` non-throwing when a daemon override or installation is invalid;
+      // `collectNativeDiagnostics()` reports the invalid status and remediation below.
+      return false;
+    }
+  }
+  /** Read stored secret names strictly read-only without launching daemons, locking, or migrating. */
+  function readOnlyStoredKeyNames(
+    useDaemonSecrets: boolean,
+    daemonSecretNames: ReadonlySet<string> | null
+  ): ReadonlySet<string> {
+    if (useDaemonSecrets && daemonSecretNames !== null) {
+      return daemonSecretNames;
+    }
+    let dbPath: string;
+    try {
+      dbPath = localSecretStorePath(env);
+    } catch {
+      return new Set<string>();
+    }
+    if (!dbPath || dbPath === ":memory:" || !existsSync(dbPath)) {
+      return new Set<string>();
+    }
+    try {
+      const db = new DatabaseSync(dbPath, { readOnly: true });
+      try {
+        const table = db
+          .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'nodetool_secrets'")
+          .get();
+        if (!table) {
+          return new Set<string>();
+        }
+        const userId = owner();
+        const masterKey = env.SECRETS_MASTER_KEY;
+        const rows = db
+          .prepare("SELECT key, encrypted_value FROM nodetool_secrets WHERE user_id = ?")
+          .all(userId);
+        const found = new Set<string>();
+        for (const row of rows) {
+          const parsed = sqliteSecretRowSchema.safeParse(row);
+          if (!parsed.success) {
+            continue;
+          }
+          if (masterKey) {
+            try {
+              decrypt(masterKey, userId, parsed.data.encrypted_value);
+              found.add(parsed.data.key);
+            } catch {
+              // Stored under another master key; skip unreadable secret.
+            }
+          } else {
+            found.add(parsed.data.key);
+          }
+        }
+        return found;
+      } finally {
+        db.close();
+      }
+    } catch {
+      return new Set<string>();
+    }
+  }
   program.command("info").description("Display system and environment information").option("--json", "Output as JSON").action(async (flags: { json?: boolean }) => {
-    const states = await currentProviderStates();
+    const overrides = options.nativeDiagnostics;
+    const hasCustomResolution =
+      overrides?.resolvePackageDir !== undefined ||
+      overrides?.resolveFrom !== undefined ||
+      overrides?.familyAnchors !== undefined;
+    const isSimulatedTarget =
+      overrides?.platform !== undefined ||
+      overrides?.arch !== undefined ||
+      hasCustomResolution;
+    const useDaemonSecrets = isSimulatedTarget ? false : tryUseDaemonLocalSecretStore();
+
+    let liveDaemon = overrides?.liveDaemon;
+    let daemonSecretNames: ReadonlySet<string> | null = null;
+    if (liveDaemon === undefined && overrides?.inspectDaemon === undefined && !isSimulatedTarget) {
+      const inspected = await inspectLocalDaemonReadOnly(useDaemonSecrets);
+      liveDaemon = inspected.probe;
+      daemonSecretNames = inspected.secretNames;
+    }
+
+    let packSnapshot: Awaited<ReturnType<typeof loadCliPackSnapshot>> | null;
+    try {
+      packSnapshot = await loadCliPackSnapshot();
+    } catch {
+      packSnapshot = null;
+    }
+
+    const dbTarget = classifyLocalDbTarget();
+    const configuredUsers = resolveConfiguredUsersForInfo(overrides);
+    const defaultFamilyAnchors = hasCustomResolution
+      ? undefined
+      : buildDefaultFamilyAnchors(collectInstalledFeatureAnchors(packSnapshot));
+
+    const nativeReport = await collectNativeDiagnostics({
+      env,
+      userId: owner(),
+      transientDatabase: dbTarget.transient,
+      invalidDatabaseTarget: dbTarget.invalid,
+      ...(configuredUsers.configuredUserIds !== undefined
+        ? { configuredUserIds: configuredUsers.configuredUserIds }
+        : undefined),
+      ...(configuredUsers.configuredUsersStatus !== undefined
+        ? { configuredUsersStatus: configuredUsers.configuredUsersStatus }
+        : undefined),
+      ...(!hasCustomResolution ? { resolveFrom: import.meta.url } : undefined),
+      ...(defaultFamilyAnchors !== undefined ? { familyAnchors: defaultFamilyAnchors } : undefined),
+      expectedDaemonProtocol: WIRE_VERSION,
+      expectedDaemonVersion: SHIPPED_DAEMON_VERSION,
+      requiredDaemonCapabilities: useDaemonSecrets ? [DaemonCapability.secrets] : [],
+      ...(liveDaemon !== undefined ? { liveDaemon } : undefined),
+      ...overrides,
+      // Default `nodetool info` is strictly read-only and never runs binary probes.
+      probe: false
+    });
+
+    const storedKeys = isSimulatedTarget
+      ? new Set<string>()
+      : readOnlyStoredKeyNames(useDaemonSecrets, daemonSecretNames);
+    const packIds = new Set(packSnapshot?.packs.map(pack => pack.id) ?? []);
+    const states = providerStates({ env, storedKeys, installedPacks: packIds });
     const names = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "MISTRAL_API_KEY", "GROQ_API_KEY", "OLLAMA_API_URL", "SERPAPI_API_KEY", "HF_TOKEN"];
-    const data = { version, node_version: process.version, platform: process.platform, arch: process.arch, secrets_store: localSecretStorePath(env),
+    const secretsStore = redactedLocalSecretStoreLabel();
+    const data = { version, node_version: process.version, platform: process.platform, arch: process.arch, secrets_store: secretsStore,
       api_keys: Object.fromEntries(names.map(name => [name, env[name] ? "configured" : "not set"])),
       providers: states.map(state => ({ id: state.id, requires: state.requires, status: credentialStatus(state) })),
-      environment: { ENV: env.ENV ?? "development", LOG_LEVEL: env.LOG_LEVEL ?? "INFO", PORT: env.PORT ?? "7777" }
+      environment: { ENV: env.ENV ?? "development", LOG_LEVEL: env.LOG_LEVEL ?? "INFO", PORT: env.PORT ?? "7777" },
+      native: nativeReport
     };
     if (flags.json) { print(data); return; }
     output("\nNodeTool System Information\n\n");
@@ -443,7 +891,7 @@ export function createProgram(options: CliOptions = {}): Command {
     printTable(data.providers);
     output("\nEnvironment:\n");
     printTable(Object.entries(data.environment).map(([variable, value]) => ({ variable, value })));
-    output("\n");
+    output(`\n${formatNativeDiagnosticsSummary(nativeReport)}\n`);
   });
   program.command("nodes").description("List the built-in node types usable by `run` without installing packs (JSON)").option("--example", "Print a runnable example workflow instead").option("-m, --model <id>", "Model for the example workflow", env.NODETOOL_TEXT_MODEL ?? DEFAULT_TEXT_MODEL).action((flags: { example?: boolean; model: string }) => {
     if (flags.example) { print(exampleWorkflow(flags.model)); return; }

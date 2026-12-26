@@ -28,7 +28,9 @@ import {
   bundleMacRuntimeLibs,
   bundleWindowsRuntimeLibs,
   cleanSmokeEnv,
+  resolveStageMarkerMetadata,
   STAGE_MARKER_FILE,
+  STAGE_MARKER_SCHEMA_VERSION,
   swapStagedDirectory,
   validateStageDir,
   verifyStagedExecutables,
@@ -39,7 +41,13 @@ import { writeGuestNotices } from "../../native/graph-runner/guest/module-build.
 import { DEFAULT_BUILD_DIRS, DEFAULT_FAMILY_BUILD_DIRS } from "./native-service-notices.mjs";
 import { executablesForTarget, NATIVE_SERVICES, nativeServiceById, NOTICES_FILE } from "./native-services.mjs";
 
-export { STAGE_MARKER_FILE, swapStagedDirectory, validateStageDir, writeStageMarker };
+export {
+  STAGE_MARKER_FILE,
+  STAGE_MARKER_SCHEMA_VERSION,
+  swapStagedDirectory,
+  validateStageDir,
+  writeStageMarker
+};
 
 const DAEMON_SERVICE = nativeServiceById("daemon");
 const NATIVE_RUNTIME_SERVICE = nativeServiceById("native-runtime");
@@ -351,6 +359,22 @@ export function resolveMacosMaxMinOs(service, env = process.env) {
   return fromService || null;
 }
 
+function normalizeTargetArch(arch) {
+  if (!arch) { return process.arch; }
+  if (arch === "x86_64" || arch === "x64") { return "x64"; }
+  if (arch === "aarch64" || arch === "arm64") { return "arm64"; }
+  return arch;
+}
+
+function stageMarkerMetadataForFamily(service, { repoRoot, target, version }) {
+  const base = resolveStageMarkerMetadata(service.id, {
+    repoRoot,
+    version,
+    noticesFile: NOTICES_FILE
+  });
+  return { ...base, target };
+}
+
 export function buildAndStageNativeService({
   service: serviceOrId,
   stageDir,
@@ -358,6 +382,7 @@ export function buildAndStageNativeService({
   repoRoot = ROOT,
   platform = process.platform,
   arch = null,
+  version = null,
   bundleLibs = true,
   strip = true,
   verify = false,
@@ -369,7 +394,8 @@ export function buildAndStageNativeService({
   const service = typeof serviceOrId === "string" ? nativeServiceById(serviceOrId) : serviceOrId;
   const familyBuildDirs = (DEFAULT_FAMILY_BUILD_DIRS[service.id] ?? []).map(rel => path.join(repoRoot, rel));
   validateStageDir({ stageDir, repoRoot, prebuiltDir, buildDirs: familyBuildDirs });
-  const target = `${platform}-${arch || process.arch}`;
+  const target = `${platform}-${normalizeTargetArch(arch)}`;
+  const markerMetadata = stageMarkerMetadataForFamily(service, { repoRoot, target, version });
   const allExecutables = executablesForTarget(service, target);
   const linuxCeilings = LINUX_SYMBOL_CEILINGS[service.id];
   const maxGlibc = env.NT_LINUX_MAX_GLIBC ?? linuxCeilings?.maxGlibc ?? null;
@@ -420,7 +446,7 @@ export function buildAndStageNativeService({
           bundledLibs = bundleWindowsRuntimeLibs({ stageDir: tmpStage, sourceDir: daemonRes.sourceDir, stagedBinaries: allExecutables, env, libSearchDirs: extraSearchDirs });
         }
       }
-      writeStageMarker(tmpStage, { service: service.id });
+      writeStageMarker(tmpStage, markerMetadata);
       if (verify) {
         verifyStagedExecutables({
           stageDir: tmpStage,
@@ -519,7 +545,7 @@ export function buildAndStageNativeService({
       assertLgplFfmpegBundle(tmpStage);
     }
 
-    writeStageMarker(tmpStage, { service: service.id });
+    writeStageMarker(tmpStage, markerMetadata);
 
     if (verify) {
       verifyStagedExecutables({
