@@ -49,73 +49,155 @@ interface ImageEncoder {
   model: ClipVisionModel;
 }
 
-/** The loaded encoder of each side. A different model replaces it and frees the old one. */
-let textCache: { model: string; encoder: Promise<TextEncoder> } | null = null;
-let imageCache: { model: string; encoder: Promise<ImageEncoder> } | null = null;
-
-function release(encoder: Promise<{ model: { dispose?(): Promise<void> } }>): void {
-  void encoder.then((loaded) => loaded.model.dispose?.()).catch(() => undefined);
+interface DisposableEncoder {
+  model: { dispose?(): Promise<void> };
 }
 
-function textEncoder(model: string): Promise<TextEncoder> {
-  if (textCache?.model === model) return textCache.encoder;
-  if (textCache) release(textCache.encoder);
+interface CacheEntry<T extends DisposableEncoder> {
+  model: string;
+  encoder: Promise<T>;
+  active: number;
+  evicted: boolean;
+  disposed: boolean;
+}
+
+interface AcquiredEncoder<T> {
+  encoder: Promise<T>;
+  release(): void;
+}
+
+/** The loaded encoder of each side. A different model replaces it and frees the old one once idle. */
+let textCache: CacheEntry<TextEncoder> | null = null;
+let imageCache: CacheEntry<ImageEncoder> | null = null;
+
+function disposeEntry<T extends DisposableEncoder>(entry: CacheEntry<T>): void {
+  if (entry.disposed) return;
+  entry.disposed = true;
+  void entry.encoder.then((loaded) => loaded.model.dispose?.()).catch(() => undefined);
+}
+
+function evictEntry<T extends DisposableEncoder>(entry: CacheEntry<T>): void {
+  entry.evicted = true;
+  if (entry.active === 0) {
+    disposeEntry(entry);
+  }
+}
+
+function acquireEntry<T extends DisposableEncoder>(entry: CacheEntry<T>): AcquiredEncoder<T> {
+  entry.active += 1;
+  let released = false;
+  return {
+    encoder: entry.encoder,
+    release: (): void => {
+      if (released) return;
+      released = true;
+      entry.active -= 1;
+      if (entry.evicted && entry.active === 0) {
+        disposeEntry(entry);
+      }
+    }
+  };
+}
+
+async function loadPair<H, M extends { dispose?(): Promise<void> }>(
+  loadHelper: () => Promise<H>,
+  loadModel: () => Promise<M>
+): Promise<[H, M]> {
+  const helperPromise = loadHelper();
+  let modelPromise: Promise<M> | undefined;
+  try {
+    modelPromise = loadModel();
+    return await Promise.all([helperPromise, modelPromise]);
+  } catch (error) {
+    void helperPromise.catch(() => undefined);
+    void modelPromise?.then((loaded) => loaded.dispose?.()).catch(() => undefined);
+    throw error;
+  }
+}
+
+function acquireTextEncoder(model: string): AcquiredEncoder<TextEncoder> {
+  if (textCache?.model === model) return acquireEntry(textCache);
+  if (textCache) evictEntry(textCache);
   const encoder = (async (): Promise<TextEncoder> => {
     const { CLIPTokenizer, CLIPTextModelWithProjection } = await loadTransformers();
     if (!CLIPTokenizer || !CLIPTextModelWithProjection) throw new Error(NO_CLIP);
     return trackModelLoad(model, async (progress_callback) => {
-      const [tokenizer, loaded] = await Promise.all([
-        CLIPTokenizer.from_pretrained(model, { progress_callback }),
-        CLIPTextModelWithProjection.from_pretrained(model, { dtype: CLIP_DTYPE, progress_callback })
-      ]);
+      const [tokenizer, loaded] = await loadPair(
+        () => CLIPTokenizer.from_pretrained(model, { progress_callback }),
+        () => CLIPTextModelWithProjection.from_pretrained(model, { dtype: CLIP_DTYPE, progress_callback })
+      );
       return { tokenizer, model: loaded };
     });
   })();
-  textCache = { model, encoder };
+  const entry: CacheEntry<TextEncoder> = {
+    model,
+    encoder,
+    active: 0,
+    evicted: false,
+    disposed: false
+  };
+  textCache = entry;
   encoder.catch(() => {
-    if (textCache?.encoder === encoder) textCache = null;
+    if (textCache === entry) textCache = null;
   });
-  return encoder;
+  return acquireEntry(entry);
 }
 
-function imageEncoder(model: string): Promise<ImageEncoder> {
-  if (imageCache?.model === model) return imageCache.encoder;
-  if (imageCache) release(imageCache.encoder);
+function acquireImageEncoder(model: string): AcquiredEncoder<ImageEncoder> {
+  if (imageCache?.model === model) return acquireEntry(imageCache);
+  if (imageCache) evictEntry(imageCache);
   const encoder = (async (): Promise<ImageEncoder> => {
     const { CLIPImageProcessor, CLIPVisionModelWithProjection } = await loadTransformers();
     if (!CLIPImageProcessor || !CLIPVisionModelWithProjection) throw new Error(NO_CLIP);
     return trackModelLoad(model, async (progress_callback) => {
-      const [processor, loaded] = await Promise.all([
-        CLIPImageProcessor.from_pretrained(model, { progress_callback }),
-        CLIPVisionModelWithProjection.from_pretrained(model, { dtype: CLIP_DTYPE, progress_callback })
-      ]);
+      const [processor, loaded] = await loadPair(
+        () => CLIPImageProcessor.from_pretrained(model, { progress_callback }),
+        () => CLIPVisionModelWithProjection.from_pretrained(model, { dtype: CLIP_DTYPE, progress_callback })
+      );
       return { processor, model: loaded };
     });
   })();
-  imageCache = { model, encoder };
+  const entry: CacheEntry<ImageEncoder> = {
+    model,
+    encoder,
+    active: 0,
+    evicted: false,
+    disposed: false
+  };
+  imageCache = entry;
   encoder.catch(() => {
-    if (imageCache?.encoder === encoder) imageCache = null;
+    if (imageCache === entry) imageCache = null;
   });
-  return encoder;
+  return acquireEntry(entry);
 }
 
 /** Embed texts with CLIP's text encoder, in the space of its image embeddings. */
 export async function clipTextEmbedding(texts: string[], model: string): Promise<number[][]> {
-  const encoder = await textEncoder(model);
-  // CLIP's text encoder reads at most 77 tokens; longer input is cut there.
-  const inputs = encoder.tokenizer(texts, { padding: true, truncation: true });
-  const { text_embeds } = await encoder.model(inputs);
-  return text_embeds.tolist();
+  const { encoder: encoderPromise, release } = acquireTextEncoder(model);
+  try {
+    const encoder = await encoderPromise;
+    // CLIP's text encoder reads at most 77 tokens; longer input is cut there.
+    const inputs = encoder.tokenizer(texts, { padding: true, truncation: true });
+    const { text_embeds } = await encoder.model(inputs);
+    return text_embeds.tolist();
+  } finally {
+    release();
+  }
 }
 
 /** Embed images with CLIP's vision encoder. */
 export async function clipImageEmbedding(images: EmbeddingImage[], model: string): Promise<number[][]> {
   if (images.length === 0) return [];
-  const encoder = await imageEncoder(model);
-  const raw = await Promise.all(images.map((image) => bytesToRawImage(image.data, image.mimeType)));
-  const inputs = await encoder.processor(raw);
-  const { image_embeds } = await encoder.model(inputs);
-  return image_embeds.tolist();
+  const { encoder: encoderPromise, release } = acquireImageEncoder(model);
+  try {
+    const encoder = await encoderPromise;
+    const raw = await Promise.all(images.map((image) => bytesToRawImage(image.data, image.mimeType)));
+    const inputs = await encoder.processor(raw);
+    const { image_embeds } = await encoder.model(inputs);
+    return image_embeds.tolist();
+  } finally {
+    release();
+  }
 }
 
 /** Drop the loaded encoders. Intended for tests. */

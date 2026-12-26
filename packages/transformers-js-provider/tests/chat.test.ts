@@ -289,6 +289,141 @@ describe("generateMessages", () => {
     await expect(gen.next()).rejects.toThrow(/abort/i);
     expect(interrupt).toHaveBeenCalledTimes(1);
   });
+
+  it("propagates a mid-stream pipeline rejection without triggering unhandledRejection", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+
+    let failPipeline: (err: Error) => void = () => {};
+    fakePipeline.mockImplementation(
+      async (_msgs: unknown, opts: { streamer?: { cb?: (t: string) => void } }) => {
+        opts.streamer?.cb?.("partial ");
+        await new Promise<void>((_resolve, reject) => {
+          failPipeline = reject;
+        });
+        return [{ generated_text: "" }];
+      }
+    );
+    Object.assign(fakePipeline, { tokenizer: { apply_chat_template: () => "PROMPT" } });
+
+    try {
+      const gen = generateMessages({
+        messages: [{ role: "user", content: "hi" }],
+        model: "fake-model"
+      });
+      const first = await gen.next();
+      expect(first.value).toMatchObject({ content: "partial ", done: false });
+
+      // Pipeline fails while the consumer is paused between pulls.
+      failPipeline(new Error("onnx runtime crash"));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(unhandled).toEqual([]);
+
+      await expect(gen.next()).rejects.toThrow("onnx runtime crash");
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  it("interrupts generation on early consumer exit even without an AbortSignal", async () => {
+    let releaseGeneration: () => void = () => {};
+    const generationDone = new Promise<void>((resolve) => {
+      releaseGeneration = resolve;
+    });
+    const interrupt = vi.fn(() => releaseGeneration());
+
+    loadTransformers.mockImplementationOnce(async () => ({
+      TextStreamer: class {
+        cb?: (t: string) => void;
+        constructor(
+          _tokenizer: unknown,
+          opts: { callback_function?: (t: string) => void }
+        ) {
+          this.cb = opts.callback_function;
+        }
+      },
+      InterruptableStoppingCriteria: class {
+        interrupt = interrupt;
+      }
+    }));
+
+    fakePipeline.mockImplementation(
+      async (
+        _msgs: unknown,
+        opts: {
+          streamer?: { cb?: (t: string) => void };
+          stopping_criteria?: { interrupt(): void };
+        }
+      ) => {
+        expect(opts.stopping_criteria).toBeDefined();
+        opts.streamer?.cb?.("first");
+        await generationDone;
+        return [{ generated_text: "first" }];
+      }
+    );
+    Object.assign(fakePipeline, { tokenizer: { apply_chat_template: () => "PROMPT" } });
+
+    const seen: string[] = [];
+    for await (const item of generateMessages({
+      messages: [{ role: "user", content: "hi" }],
+      model: "fake-model"
+    })) {
+      if (item.type === "chunk" && item.content) {
+        seen.push(item.content);
+        break;
+      }
+    }
+    expect(seen).toEqual(["first"]);
+    expect(interrupt).toHaveBeenCalledTimes(1);
+  });
+
+  it("interrupts generation on early consumer exit when an AbortSignal is present but not aborted", async () => {
+    let releaseGeneration: () => void = () => {};
+    const generationDone = new Promise<void>((resolve) => {
+      releaseGeneration = resolve;
+    });
+    const interrupt = vi.fn(() => releaseGeneration());
+
+    loadTransformers.mockImplementationOnce(async () => ({
+      TextStreamer: class {
+        cb?: (t: string) => void;
+        constructor(
+          _tokenizer: unknown,
+          opts: { callback_function?: (t: string) => void }
+        ) {
+          this.cb = opts.callback_function;
+        }
+      },
+      InterruptableStoppingCriteria: class {
+        interrupt = interrupt;
+      }
+    }));
+
+    fakePipeline.mockImplementation(
+      async (_msgs: unknown, opts: { streamer?: { cb?: (t: string) => void } }) => {
+        opts.streamer?.cb?.("first");
+        await generationDone;
+        throw new Error("interrupted");
+      }
+    );
+    Object.assign(fakePipeline, { tokenizer: { apply_chat_template: () => "PROMPT" } });
+
+    const controller = new AbortController();
+    for await (const item of generateMessages({
+      messages: [{ role: "user", content: "hi" }],
+      model: "fake-model",
+      signal: controller.signal
+    })) {
+      if (item.type === "chunk") {
+        break;
+      }
+    }
+    expect(interrupt).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("TeapotLLM chat", () => {
