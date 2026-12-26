@@ -166,11 +166,14 @@ export class NodeGenerator {
    * Apply config overrides to a NodeSpec (returns new spec, does not mutate).
    */
   applyConfig(spec: NodeSpec, config: NodeConfig): NodeSpec {
-    // Shallow clone to avoid mutating caller's spec
+    // Clone mutable arrays and EnumDef entries to avoid mutating caller's spec
     spec = {
       ...spec,
       inputFields: [...spec.inputFields],
-      enums: [...spec.enums]
+      enums: spec.enums.map((e) => ({
+        ...e,
+        values: e.values.map(([key, val]): [string, string] => [key, val])
+      }))
     };
 
     if (config.className !== undefined) spec.className = config.className;
@@ -256,9 +259,11 @@ export class NodeGenerator {
     lines.push(`export class ${spec.className} extends FalNode {`);
     lines.push(`  static readonly nodeType = ${JSON.stringify(nodeType)};`);
     lines.push(`  static readonly title = ${JSON.stringify(title)};`);
-    lines.push(
-      `  static readonly description = \`${description.replace(/`/g, "'")}\`;`
-    );
+    const safeDescription = description
+      .replace(/\\/g, "\\\\")
+      .replace(/`/g, "'")
+      .replace(/\$\{/g, "\\${");
+    lines.push(`  static readonly description = \`${safeDescription}\`;`);
     lines.push(`  static readonly requiredSettings = ["FAL_API_KEY"];`);
 
     if (spec.outputType === "model_3d") {
