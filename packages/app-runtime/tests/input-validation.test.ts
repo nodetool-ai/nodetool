@@ -7,60 +7,19 @@ import {
 } from "../src/input-validation.js";
 
 describe("required media admission", () => {
-  it("rejects empty and unset required media values", () => {
+  it("rejects empty required media values", () => {
     expect(
       isMissingRequiredMediaValue("nodetool.input.ImageInput", undefined)
     ).toBe(true);
     expect(
       isMissingRequiredMediaValue("nodetool.input.VideoListInput", [])
     ).toBe(true);
-    expect(
-      isMissingRequiredMediaValue("nodetool.input.ImageInput", {
-        type: "image",
-        uri: "",
-        asset_id: null,
-        data: null,
-        metadata: null
-      })
-    ).toBe(true);
-    expect(
-      isMissingRequiredMediaValue("nodetool.input.VideoInput", {
-        type: "video",
-        uri: "   ",
-        asset_id: "",
-        temp_id: null,
-        data: new Uint8Array(0)
-      })
-    ).toBe(true);
-    expect(
-      isMissingRequiredMediaValue("nodetool.input.ImageListInput", [
-        { type: "image", uri: "", asset_id: null, data: null }
-      ])
-    ).toBe(true);
   });
 
-  it("accepts populated media references and leaves non-media inputs alone", () => {
+  it("accepts media references and leaves non-media inputs alone", () => {
     expect(
       isMissingRequiredMediaValue("nodetool.input.ImageInput", {
         asset_id: "asset-1"
-      })
-    ).toBe(false);
-    expect(
-      isMissingRequiredMediaValue("nodetool.input.ImageInput", {
-        type: "image",
-        temp_id: "temp-1"
-      })
-    ).toBe(false);
-    expect(
-      isMissingRequiredMediaValue("nodetool.input.DocumentInput", {
-        type: "document",
-        id: "doc-1"
-      })
-    ).toBe(false);
-    expect(
-      isMissingRequiredMediaValue("nodetool.input.ImageInput", {
-        type: "image",
-        data: new Uint8Array([1, 2, 3])
       })
     ).toBe(false);
     expect(

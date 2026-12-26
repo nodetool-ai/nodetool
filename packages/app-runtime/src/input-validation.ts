@@ -13,49 +13,11 @@ const REQUIRED_MEDIA_NODE_TYPES = new Set([
   "nodetool.input.DocumentInput"
 ]);
 
-const hasNonEmptyText = (value: unknown): boolean =>
-  isString(value) && value.trim().length > 0;
-
-const isBlob = (value: unknown): value is Blob =>
-  typeof Blob === "function" && value instanceof Blob;
-
-const hasInlineData = (value: unknown): boolean => {
-  if (value == null) return false;
-  if (isString(value)) return value.trim().length > 0;
-  if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) {
-    return value.byteLength > 0;
-  }
-  if (isBlob(value)) return value.size > 0;
-  if (Array.isArray(value)) return value.length > 0;
-  if (isRecord(value)) return Object.keys(value).length > 0;
-  return true;
-};
-
-const isEmptyMediaRefRecord = (value: Record<string, unknown>): boolean =>
-  !(
-    hasNonEmptyText(value.uri) ||
-    hasNonEmptyText(value.asset_id) ||
-    hasNonEmptyText(value.temp_id) ||
-    hasNonEmptyText(value.id) ||
-    hasNonEmptyText(value.text) ||
-    hasInlineData(value.data) ||
-    isRecord(value.texture) ||
-    isRecord(value.bitmap)
-  );
-
 const isEmptyValue = (value: unknown): boolean => {
   if (value == null) return true;
   if (isString(value)) return value.trim().length === 0;
-  if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) {
-    return value.byteLength === 0;
-  }
-  if (isBlob(value)) return value.size === 0;
-  if (Array.isArray(value)) {
-    return value.length === 0 || value.every(isEmptyValue);
-  }
-  if (isRecord(value)) {
-    return Object.keys(value).length === 0 || isEmptyMediaRefRecord(value);
-  }
+  if (Array.isArray(value)) return value.length === 0;
+  if (isRecord(value)) return Object.keys(value).length === 0;
   return false;
 };
 
