@@ -28,6 +28,8 @@
     "@nodetool-ai/app-runtime": "*",
     "@nodetool-ai/base-nodes": "*",
     "@nodetool-ai/core-nodes": "*",
+    "@nodetool-ai/document-cores-wasm": "*",
+    "@nodetool-ai/document-services": "*",
     "@nodetool-ai/game-renderer": "*",
     "@nodetool-ai/game-runtime": "*",
     "@nodetool-ai/gpu": "*",

@@ -354,7 +354,7 @@ export interface AssetSearchResult {
 
 export interface ResourceChangeUpdate {
   type: "resource_change";
-  event: "created" | "updated" | "deleted";
+  event: "created" | "updated" | "deleted" | "ui_hint";
   resource_type: string;
   resource: {
     id: string;
@@ -367,6 +367,37 @@ export interface ResourceChangeUpdate {
    * editor holding a dirty draft.
    */
   ops?: DocumentOp[];
+  /** Editing instance id of the writer (for self-echo settlement). */
+  writer_instance?: string;
+  schema_version?: number;
+  /** Monotonic integer revision produced by a live document transition. */
+  revision?: number;
+  /** Document revision immediately preceding this live transition. */
+  base_revision?: number;
+  /** Originating 32-hex mutation id for optimistic self-echo settlement. */
+  mutation_id?: string;
+  /** Structured incremental document delta emitted on live transitions. */
+  delta?: Record<string, unknown>;
+  /** True when delta exceeded cap and clients must catch up via getDeltasSince / getSnapshot. */
+  delta_omitted?: boolean;
+  /** Authoritative undo/redo stack summary after this transition. */
+  history?: {
+    canUndo: boolean;
+    canRedo: boolean;
+    undoLabel: string;
+    redoLabel: string;
+    undoDepth: number;
+    redoDepth: number;
+    topUndoSeq?: number;
+    topRedoSeq?: number;
+    topUndoMutationId?: string;
+    topRedoMutationId?: string;
+  };
+  /** Ephemeral advisory UI hint (never persisted or buffered in Feed::m_ring). */
+  ui_hint?: {
+    hintType: "focus_nodes" | "timeline_seek" | "switch_tab";
+    payload: Record<string, unknown>;
+  };
 }
 
 // ---------------------------------------------------------------------------
