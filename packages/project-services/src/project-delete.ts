@@ -55,6 +55,7 @@ import {
   nodetoolDirFromRow,
   workspaceFromRow
 } from "@nodetool-ai/execution/service";
+import { withDocumentFolder } from "./document-file-sync.js";
 import { trashFolder } from "./folder-trash.js";
 
 const log = createLogger("nodetool.project-services.delete");
@@ -284,7 +285,7 @@ export async function deleteProjectForUser(
     assetIds: assets.map((asset) => asset.id)
   });
   if (documentRetentionDays() !== null) {
-    const purgeAt = await keepProjectForRestore(userId, target);
+    const purgeAt = await keepProjectForRestore(userId, target, folderRow);
     return { outcome: "deleted", folder: { action: "none", path: null }, restorableUntil: purgeAt };
   }
   return removeProjectContent(userId, id, assets, folderRow);
@@ -316,7 +317,11 @@ async function removeProjectContent(
  * resolves. Assets, threads, the folder and the other rows stay behind the
  * tombstone until the purge. Returns the purge time.
  */
-async function keepProjectForRestore(userId: string, project: Project): Promise<string> {
+async function keepProjectForRestore(
+  userId: string,
+  project: Project,
+  folderRow: Workspace | null
+): Promise<string> {
   const id = project.id;
   // The project's record is kept first, and each document records the delete
   // that moved it, so a delete that stops part way loses no member: a retry
@@ -331,16 +336,27 @@ async function keepProjectForRestore(userId: string, project: Project): Promise<
     name: project.name,
     payload: { row: project.toRow(), dependents: {}, members: [] }
   });
-  for (const workflow of await Workflow.listForProjects(userId, [id])) {
-    await Workflow.deleteOwned(userId, workflow.id, { deletedWithProject: id });
-  }
-  // listByProject pages, so it is read until empty.
-  for (;;) {
-    const timelines = await TimelineSequence.listByProject(id, userId, 200);
-    if (timelines.length === 0) break;
-    for (const timeline of timelines) {
-      await TimelineSequence.deleteOwned(userId, timeline.id, { deletedWithProject: id });
+  const deleteDocuments = async () => {
+    for (const workflow of await Workflow.listForProjects(userId, [id])) {
+      await Workflow.deleteOwned(userId, workflow.id, { deletedWithProject: id });
     }
+    // listByProject pages, so it is read until empty.
+    for (;;) {
+      const timelines = await TimelineSequence.listByProject(id, userId, 200);
+      if (timelines.length === 0) break;
+      for (const timeline of timelines) {
+        await TimelineSequence.deleteOwned(userId, timeline.id, { deletedWithProject: id });
+      }
+    }
+  };
+  // The project is already tombstoned, so `Project.findOwned` no longer finds
+  // it. Hand the folder directly to document-file sync so each document's file
+  // is removed with its row and does not linger to collide on restore.
+  const workspace = folderRow?.isAccessible() ? workspaceFromRow(folderRow) : null;
+  if (workspace) {
+    await withDocumentFolder(id, workspace, deleteDocuments);
+  } else {
+    await deleteDocuments();
   }
   return purgeAt ?? new Date().toISOString();
 }
