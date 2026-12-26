@@ -16,6 +16,7 @@ import type { TimelineExportDiagnostic } from "@nodetool-ai/video-nodes/nodes/ti
 import { printCommandError } from "@nodetool-ai/pack-manager/command-errors";
 import { trimHyphens } from "@nodetool-ai/cli-common/trimHyphens";
 import type { TimelineSequenceRecord } from "../timeline-debug/target.js";
+import { closeLocalDbSafely } from "./local-db-cleanup.js";
 
 /** A contact sheet past this many frames has cells too small to review. */
 const MAX_SHEET_FRAMES = 60;
@@ -274,9 +275,13 @@ export async function localAssetResolver(
     const { ProcessingContext } = await import("@nodetool-ai/runtime");
     const { FileStorageAdapter } = await import("@nodetool-ai/storage");
     const { AssetFiles } = await importPack<typeof import("@nodetool-ai/video-nodes/nodes/timeline/assetFiles")>("video", "@nodetool-ai/video-nodes/nodes/timeline/assetFiles");
+    const { installLocalModelInterfaces } = await import(
+      "@nodetool-ai/cli-execution/local-model-interfaces"
+    );
     const { checkoutPackageAssetsDir } = await import("@nodetool-ai/cli-common/package-assets");
     const packageAssets = checkoutPackageAssetsDir();
     await setupLocalDb({ unlockSecrets: false });
+    await installLocalModelInterfaces();
     const context = new ProcessingContext({
       jobId: `timeline-render-${Date.now()}`,
       workflowId: null,
@@ -335,6 +340,7 @@ export function registerTimelineRenderCommand(
     .option("--bitrate <bps>", "Video bitrate in bits per second")
     .option("--json", "Print the result as JSON")
     .action(async (ref: string, opts: TimelineRenderCliOptions) => {
+      let exitCode: number;
       try {
         const result = await runTimelineRender(ref, opts, await loadSequence(), renderComposited);
         if (opts.json) {
@@ -362,10 +368,13 @@ export function registerTimelineRenderCommand(
             );
           }
         }
-        process.exit(result.complete || result.stills ? 0 : 1);
+        exitCode = result.complete || result.stills ? 0 : 1;
       } catch (e) {
-        process.exit(printCommandError(e, opts.json));
+        exitCode = printCommandError(e, opts.json);
+      } finally {
+        await closeLocalDbSafely();
       }
+      process.exit(exitCode);
     });
 }
 
