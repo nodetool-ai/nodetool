@@ -911,6 +911,11 @@ sec(
   "Reve API key for image creation, editing, and remix. Get yours at https://api.reve.com/"
 );
 sec(
+  "IMAGINE_API_KEY",
+  "ImagineArt",
+  "ImagineArt API key for image and video generation. Get yours at https://platform.imagine.art"
+);
+sec(
   "ATLASCLOUD_API_KEY",
   "AtlasCloud",
   "AtlasCloud.ai API key for chat models (DeepSeek, Qwen, GPT, Claude, Gemini) plus hosted image (GPT Image, Nano Banana, Seedream) and video (Seedance, Veo, Kling, Wan) generation. Get yours at https://www.atlascloud.ai/"

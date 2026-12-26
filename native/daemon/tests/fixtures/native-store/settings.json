@@ -1511,6 +1511,15 @@
                 },
                 {
                   "package_name": "nodetool",
+                  "env_var": "IMAGINE_API_KEY",
+                  "group": "ImagineArt",
+                  "description": "ImagineArt API key for image and video generation. Get yours at https://platform.imagine.art",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
                   "env_var": "ATLASCLOUD_API_KEY",
                   "group": "AtlasCloud",
                   "description": "AtlasCloud.ai API key for chat models (DeepSeek, Qwen, GPT, Claude, Gemini) plus hosted image (GPT Image, Nano Banana, Seedream) and video (Seedance, Veo, Kling, Wan) generation. Get yours at https://www.atlascloud.ai/",
@@ -3218,6 +3227,15 @@
                   "env_var": "REVE_API_KEY",
                   "group": "Reve",
                   "description": "Reve API key for image creation, editing, and remix. Get yours at https://api.reve.com/",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "IMAGINE_API_KEY",
+                  "group": "ImagineArt",
+                  "description": "ImagineArt API key for image and video generation. Get yours at https://platform.imagine.art",
                   "enum": null,
                   "value": null,
                   "is_secret": true
@@ -5013,6 +5031,15 @@
                   "env_var": "REVE_API_KEY",
                   "group": "Reve",
                   "description": "Reve API key for image creation, editing, and remix. Get yours at https://api.reve.com/",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "IMAGINE_API_KEY",
+                  "group": "ImagineArt",
+                  "description": "ImagineArt API key for image and video generation. Get yours at https://platform.imagine.art",
                   "enum": null,
                   "value": null,
                   "is_secret": true

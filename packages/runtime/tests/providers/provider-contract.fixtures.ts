@@ -48,6 +48,8 @@ export const MEDIA_ONLY_EXEMPTIONS: Record<string, string> = {
   assemblyai: "Speech-to-text and text-to-speech provider; generateMessage(s) always throws.",
   topaz: "Image upscaling provider; generateMessage(s) always throws.",
   reve: "Image generation provider; generateMessage(s) always throws.",
+  imagineart:
+    "Image and video generation provider; generateMessage(s) always throws.",
   wangp: "Wan2GP video and image generation over MCP; generateMessage(s) always throws.",
   comfy:
     "ComfyUI workflow execution provider (local server, Comfy Cloud, worker); generateMessage(s) always throws.",

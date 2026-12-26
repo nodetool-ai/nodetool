@@ -97,6 +97,7 @@ Image, video, audio, 3D, and embedding services, including the aggregators that 
 | [AssemblyAI](#assemblyai) | | | | ✅ | ✅ | | |
 | [Topaz](#topaz) | | ✅⁴ | | | | | |
 | [Reve](#reve) | | ✅ | | | | | |
+| [ImagineArt](#imagineart) | | ✅ | ✅ | | | | |
 | [AtlasCloud](#atlascloud) | | ✅ | ✅ | ✅ | ✅ | | ✅ |
 | [Higgsfield](#higgsfield) | | ✅ | ✅ | | | | |
 | [UseAPI](#useapi) | | ✅ | ✅ | | | | |
@@ -347,6 +348,10 @@ Topaz enhances existing images and video (upscale, sharpen, denoise, restore) ra
 ### Reve
 
 Reve creates, edits, and remixes images through three dedicated nodes: Create Image, Edit Image, and Remix Image. Create and edit also appear in the generic image picker. Cloud only, keyed by `REVE_API_KEY`. See the [Reve provider guide](developer/providers/reve.md).
+
+### ImagineArt
+
+ImagineArt generates images with ImagineArt 2.0 and video with Happy Wan through the generic image and video pickers. Generation is asynchronous: the provider submits, polls until the generation completes, and downloads the result. Cloud only, keyed by `IMAGINE_API_KEY`.
 
 ### AtlasCloud
 

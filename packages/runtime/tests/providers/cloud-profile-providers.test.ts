@@ -27,6 +27,7 @@ const CLOUD = [
   "minimax",
   "topaz",
   "reve",
+  "imagineart",
   "atlascloud",
   "cohere",
   "voyage",
