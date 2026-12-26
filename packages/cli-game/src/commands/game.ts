@@ -106,6 +106,7 @@ interface BuildOptions {
 const MEDIA_TYPES: Readonly<Record<string, string>> = {
   png: "image/png",
   jpg: "image/jpeg",
+  jpeg: "image/jpeg",
   webp: "image/webp",
   wav: "audio/wav",
   ogg: "audio/ogg",
@@ -129,7 +130,7 @@ async function readPackageAsset(uri: string): Promise<{ bytes: Uint8Array; mimeT
   return { bytes: await readFile(path), mimeType: MEDIA_TYPES[extname(path).slice(1).toLowerCase()] ?? "application/octet-stream" };
 }
 
-async function readBuildAsset(directory: string | undefined, sourceAssetId: string): Promise<{ bytes: Uint8Array; mimeType: string } | null> {
+export async function readBuildAsset(directory: string | undefined, sourceAssetId: string): Promise<{ bytes: Uint8Array; mimeType: string } | null> {
   if (sourceAssetId.startsWith("builtin:")) return null;
   if (sourceAssetId.startsWith("package://")) return readPackageAsset(sourceAssetId);
   if (!directory) return null;
