@@ -133,8 +133,10 @@ set_tests_properties(realtime-live-bench-gpu PROPERTIES TIMEOUT 120)
 add_executable(realtime-custom-shader-gpu-test tests/custom_shader_gpu_test.cpp)
 target_link_libraries(realtime-custom-shader-gpu-test PRIVATE nodetool_realtime_offline_gpu nodetool_realtime_live nt_realtime_wgpu)
 add_test(NAME realtime-custom-shader-gpu COMMAND realtime-custom-shader-gpu-test)
+# The live feedback case polls the device on a second thread while the main
+# thread renders, so it needs the wgpu-native suppressions.
 set_tests_properties(realtime-custom-shader-gpu PROPERTIES TIMEOUT 180
-  ENVIRONMENT "TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1")
+  ENVIRONMENT "TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1:suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tools/tsan-wgpu.supp")
 if(CMAKE_CXX_FLAGS MATCHES "-fsanitize=[^ ]*thread")
   set_property(TEST realtime-custom-shader-gpu APPEND PROPERTY
     ENVIRONMENT "LP_NUM_THREADS=0" "MESA_SHADER_CACHE_DISABLE=true")
