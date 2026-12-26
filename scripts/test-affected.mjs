@@ -93,6 +93,12 @@ function websocketTest(name) {
  * suite reads its files.
  */
 const NATIVE_GAME_CHECK = { label: "native game: build and CTest", command: "node", args: ["scripts/check-native-game.mjs"] };
+/**
+ * The worker binary alone, for TypeScript suites that spawn it when no native
+ * game source changed. The full check adds the test executables and ctest.
+ */
+export const NATIVE_GAME_WORKER = { label: "native game: build worker", command: "node", args: ["scripts/check-native-game.mjs", "--worker"] };
+const NATIVE_GAME_SOURCES = /^(?:packages\/protocol\/(?:src\/native-game\.ts|scripts\/generate-native-game-schema\.ts|tests\/fixtures\/native-game\/)|native\/game\/|scripts\/check-native-game\.mjs$)/;
 const NATIVE_GAME_STAGING_CHECK = { label: "native game delivery: staging regressions", command: "node", args: ["scripts/run-vitest.mjs", "run", "--config", "vitest.config.ts", "scripts/__tests__/native-game-delivery.test.mjs"] };
 
 export const PATH_CHECKS = [
@@ -405,9 +411,11 @@ export function buildPlan(files, packages, computeAffected) {
 
   const steps = [];
   const backend = result.affected.filter((n) => !appNames.has(n));
-  if (backend.some((name) => ["@nodetool-ai/websocket", "@nodetool-ai/game-runtime", "@nodetool-ai/cli-game", "@nodetool-ai/agents"].includes(name)) || files.some((file) => /^(?:packages\/protocol\/(?:src\/native-game\.ts|scripts\/generate-native-game-schema\.ts|tests\/fixtures\/native-game\/)|native\/game\/|scripts\/check-native-game\.mjs$)/.test(file))) {
+  if (files.some((file) => NATIVE_GAME_SOURCES.test(file))) {
     steps.push(NATIVE_GAME_CHECK);
     pathSteps.delete(NATIVE_GAME_CHECK.label);
+  } else if (backend.some((name) => ["@nodetool-ai/websocket", "@nodetool-ai/game-runtime", "@nodetool-ai/cli-game", "@nodetool-ai/agents"].includes(name))) {
+    steps.push(NATIVE_GAME_WORKER);
   }
   if (backend.length > 0) {
     steps.push({

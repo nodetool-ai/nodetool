@@ -600,7 +600,7 @@ jobs:
 
       - name: Prepare native game worker for isolated test shards
         if: ${{ !(inputs.skip-tests && matrix.is-test == 'true') && (matrix.check == 'test-packages-websocket' || matrix.check == 'test-packages-agents' || matrix.check == 'test-packages-game') }}
-        run: node scripts/check-native-game.mjs
+        run: node scripts/check-native-game.mjs --worker
 
       - name: Run ${{ matrix.check }}
         env:
@@ -920,7 +920,7 @@ jobs:
       # worker too. The plan says whether this diff selects one of them.
       - name: Prepare native game worker for isolated test shards
         if: ${{ !(inputs.skip-tests && matrix.is-test == 'true') && (matrix.check == 'test-packages-websocket' || matrix.check == 'test-packages-agents' || matrix.check == 'test-packages-game' || matrix.game-worker == 'true') }}
-        run: node scripts/check-native-game.mjs
+        run: node scripts/check-native-game.mjs --worker
 
       - name: Run ${{ matrix.check }}
         # skip-tests drops the package + app test legs without touching the
