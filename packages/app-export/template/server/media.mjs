@@ -133,7 +133,8 @@ export function createInputResolver(storage, { workspaceRelative = false } = {})
     const out = {};
     for (const [key, entry] of Object.entries(value)) {
       if (key === "uri" && typeof entry === "string") {
-        if (entry.startsWith(PREFIX)) out[key] = resolveUri(entry);
+        if (entry === "") out[key] = "";
+        else if (entry.startsWith(PREFIX)) out[key] = resolveUri(entry);
         else if (/^(https?:|data:|asset:|package:)/i.test(entry)) out[key] = entry;
         else throw new Error("Input media must use an uploaded storage handle or a supported media URI");
       } else out[key] = resolve(entry, depth + 1);
