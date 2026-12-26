@@ -364,11 +364,14 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "Together asset resolution",
     "isSafeHttpUrl judges the initial URL; the protected fetch judges the hops."
   ),
-  guardedMedia(
-    "packages/atlascloud-nodes/src/atlascloud-factory.ts",
-    "AtlasCloud media pass-through",
-    "Same pairing: local predicate first, protected fetch for the request itself."
-  ),
+  {
+    ...guardedMedia(
+      "packages/atlascloud-nodes/src/atlascloud-factory.ts",
+      "AtlasCloud media pass-through",
+      "Screens pass-through URLs with isBlockedIpLiteral and delegates non-HTTP ref resolution to loadMediaRefBytes."
+    ),
+    guardedBy: ["isBlockedIpLiteral", "loadMediaRefBytes"]
+  },
   {
     ...guardedMedia(
       "packages/websocket/src/websocket-client-session.ts",
