@@ -365,6 +365,9 @@ export function registerMcpClientCommands(mcp: Command): void {
               : "Client not found";
         } catch {
           status = "Unreadable config";
+          if (opts.check) {
+            process.exitCode = 1;
+          }
         }
         if (launch && opts.check) {
           try {
