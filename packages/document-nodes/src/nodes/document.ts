@@ -1,28 +1,38 @@
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
-import type {
-  InputMode,
-  OutputCorrelation,
-  Platform
+import {
+  CLOUD_PROFILE_ENV,
+  NODE_ENV_VAR,
+  isCloudProfileActive,
+  type InputMode,
+  type OutputCorrelation,
+  type Platform
 } from "@nodetool-ai/protocol";
 import {
   isProjectRelativePath,
   projectDocumentRef,
-  tagAsServer
-} from "@nodetool-ai/nodes-utils";
-import {
+  tagAsServer,
   loadNodeFsPromises,
   loadNodeOs,
   loadNodePath,
+  loadNodeUrl,
   assertSaveTargetIsOwn,
+  saveFilename,
+  savedMediaRef,
   writeSaveTargetFile,
-  writeSavedFile,
+  writeSavedFileAsset,
   workspaceFolderOf,
   type FolderValue,
   VISIBLE_WHEN_NOT_SAVING_TO_WORKSPACE,
   SAVE_TO_WORKSPACE_DESCRIPTION,
   SAVE_TO_WORKSPACE_TITLE
 } from "@nodetool-ai/nodes-utils";
-import { loadMediaRefBytes } from "@nodetool-ai/runtime";
+import {
+  WorkspacePathError,
+  WorkspaceReservedPathError,
+  assertLocalPathIsOwn,
+  createLocalWorkspace,
+  loadMediaRefBytes
+} from "@nodetool-ai/runtime";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
 
 const NODE_ONLY: readonly Platform[] = ["node"];
@@ -30,45 +40,129 @@ const NODE_ONLY: readonly Platform[] = ["node"];
 type DocumentRefLike = {
   uri?: string;
   asset_id?: string | null;
-  data?: Uint8Array | string;
-  text?: string;
+  data?: Uint8Array | string | null;
+  text?: string | null;
 };
 
-function asBytes(data: Uint8Array | string | undefined): Uint8Array {
+function asBytes(data: Uint8Array | string | null | undefined): Uint8Array {
   if (!data) return new Uint8Array();
   if (data instanceof Uint8Array) return data;
   return Uint8Array.from(Buffer.from(data, "base64"));
 }
 
+function isCloudProfileOn(): boolean {
+  const env = globalThis.process?.env;
+  if (!env) return false;
+  return isCloudProfileActive(env[CLOUD_PROFILE_ENV], env[NODE_ENV_VAR]);
+}
+
+function isVirtualWorkspace(context: ProcessingContext | undefined): boolean {
+  return context?.workspace != null && context.workspace.localDir === null;
+}
+
+function isHostFilesystemDenied(context: ProcessingContext | undefined): boolean {
+  return isVirtualWorkspace(context) || isCloudProfileOn();
+}
+
+function isLocalHostRef(uri: string): boolean {
+  if (uri.startsWith("file://")) return true;
+  const isAbsolute =
+    /^[A-Za-z]:[\\/]/.test(uri) || uri.startsWith("\\\\") || uri.startsWith("/");
+  return (
+    isAbsolute && !/^\/api\/storage\/[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(uri)
+  );
+}
+
 /**
- * Bytes behind a document ref's `uri` or `asset_id`: `asset://`, storage and
- * http(s) refs through the shared media-ref resolver, then a relative or
- * `file://` path read from disk.
+ * Refuse a local path inside the run's workspace that targets `.nodetool/`
+ * or another nested project folder.
+ */
+async function assertLocalReadIsOwn(
+  context: ProcessingContext | undefined,
+  target: string,
+  shown: string
+): Promise<void> {
+  const root = context?.workspace?.localDir ?? context?.workspaceDir ?? null;
+  if (!root) return;
+  const fs = await loadNodeFsPromises();
+  try {
+    await fs.stat(root);
+  } catch {
+    return;
+  }
+  const workspace = context?.workspace?.isNestedFolder
+    ? { isNestedFolder: context.workspace.isNestedFolder.bind(context.workspace) }
+    : createLocalWorkspace(root);
+  await assertLocalPathIsOwn(workspace, root, target, shown);
+}
+
+/**
+ * Bytes behind a document ref's `uri` or `asset_id`: project-relative paths
+ * through `context.workspace.read` when a workspace exists, and `asset://`,
+ * storage, `file://`, and `http(s)` refs through the shared media-ref resolver.
  */
 async function documentRefBytes(
   document: DocumentRefLike,
   context?: ProcessingContext
 ): Promise<Uint8Array> {
-  const resolved = await loadMediaRefBytes(
-    { uri: document.uri, asset_id: document.asset_id, type: "document" },
-    context
-  );
-  if (resolved !== null) return resolved;
   const uri = document.uri ?? "";
-  if (!uri || uri.startsWith("asset://") || /^https?:/.test(uri)) {
-    throw new Error(
-      `SaveDocument: cannot read document '${uri || `asset://${document.asset_id}`}'`
+  const hostDenied = isHostFilesystemDenied(context);
+  if (uri && isProjectRelativePath(uri)) {
+    if (context?.workspace) {
+      const bytes = await context.workspace.read(uri);
+      if (bytes !== null) return bytes;
+      throw new Error(`SaveDocument: cannot read document '${uri}'`);
+    }
+    if (!hostDenied) {
+      const path = await loadNodePath();
+      const full = path.resolve(uri);
+      await assertLocalReadIsOwn(context, full, uri);
+      const fs = await loadNodeFsPromises();
+      return new Uint8Array(await fs.readFile(full));
+    }
+    throw new Error(`SaveDocument: cannot read document '${uri}'`);
+  }
+  if (uri && isLocalHostRef(uri) && !hostDenied) {
+    const path = await loadNodePath();
+    await assertLocalReadIsOwn(
+      context,
+      path.resolve(await toFilePath(uri)),
+      uri
     );
   }
-  const fs = await loadNodeFsPromises();
-  return new Uint8Array(await fs.readFile(toFilePath(uri)));
+  const resolved = await loadMediaRefBytes(
+    { uri: document.uri, asset_id: document.asset_id, type: "document" },
+    context,
+    hostDenied ? { allowLocalFile: false } : {}
+  );
+  if (resolved !== null) return resolved;
+  throw new Error(
+    `SaveDocument: cannot read document '${uri || `asset://${document.asset_id}`}'`
+  );
 }
 
-function toFilePath(uriOrPath: string): string {
+async function toFilePath(uriOrPath: string): Promise<string> {
   if (uriOrPath.startsWith("file://")) {
-    return uriOrPath.slice("file://".length);
+    try {
+      const { fileURLToPath } = await loadNodeUrl();
+      return fileURLToPath(new URL(uriOrPath));
+    } catch {
+      return uriOrPath.slice("file://".length);
+    }
   }
   return uriOrPath;
+}
+
+function dateName(name: string): string {
+  const now = new Date();
+  const pad = (v: number): string => String(v).padStart(2, "0");
+  return name
+    .replaceAll("%Y", String(now.getFullYear()))
+    .replaceAll("%m", pad(now.getMonth() + 1))
+    .replaceAll("%d", pad(now.getDate()))
+    .replaceAll("%H", pad(now.getHours()))
+    .replaceAll("%M", pad(now.getMinutes()))
+    .replaceAll("%S", pad(now.getSeconds()));
 }
 
 /**
@@ -86,7 +180,7 @@ async function expandUser(p: string): Promise<string> {
 
 function wildcardToRegExp(pattern: string): RegExp {
   const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`^${escaped.replaceAll("*", ".*")}$`);
+  return new RegExp(`^${escaped.replaceAll("*", ".*").replaceAll("?", ".")}$`);
 }
 
 /** Output handles LoadDocumentFileNode.process() emits. */
@@ -119,16 +213,26 @@ export class LoadDocumentFileNode extends BaseNode {
   ): Promise<LoadDocumentFileNodeOutputs> {
     // A path in the project reads the project's document through the
     // workspace, so cloud projects work too (PRD R23).
-    const project = await projectDocumentRef(this.path, context);
-    if (project && context?.workspace) {
-      const bytes = await context.workspace.read(this.path);
-      if (bytes) {
+    if (context?.workspace && isProjectRelativePath(this.path)) {
+      const project = await projectDocumentRef(this.path, context);
+      const bytes = project ? await context.workspace.read(this.path) : null;
+      if (project && bytes !== null) {
         return {
           output: { ...project, data: Buffer.from(bytes).toString("base64") }
         };
       }
+      throw new Error(
+        `LoadDocumentFile: document '${this.path}' was not found in the workspace.`
+      );
     }
-    const full = toFilePath(this.path);
+    if (isHostFilesystemDenied(context)) {
+      throw new Error(
+        "LoadDocumentFile cannot read host filesystem paths in a cloud workspace. Use a path relative to the workspace instead."
+      );
+    }
+    const full = await toFilePath(this.path);
+    const path = await loadNodePath();
+    await assertLocalReadIsOwn(context, path.resolve(full), this.path);
     const fs = await loadNodeFsPromises();
     const bytes = new Uint8Array(await fs.readFile(full));
     return {
@@ -278,7 +382,7 @@ export class SaveDocumentNode extends BaseNode {
     let bytes: Uint8Array | string;
     if (this.text) {
       bytes = this.text;
-    } else if (document.data !== undefined && document.data.length > 0) {
+    } else if (document.data != null && document.data.length > 0) {
       bytes = asBytes(document.data);
     } else if (document.text != null) {
       bytes = document.text;
@@ -290,17 +394,26 @@ export class SaveDocumentNode extends BaseNode {
 
     // A caller (or an older graph) that pinned a full `path` keeps writing
     // exactly there; everything else goes through folder + filename.
-    const pinned = toFilePath(this.path ?? "");
+    const pinned = await toFilePath(this.path ?? "");
     if (pinned) {
+      if (isHostFilesystemDenied(context)) {
+        throw new Error(
+          'SaveDocument cannot write to a host path in a cloud workspace. Turn on "Save to workspace" to write into the workspace instead.'
+        );
+      }
       await assertSaveTargetIsOwn(context, path.resolve(pinned));
       await fs.mkdir(path.dirname(pinned), { recursive: true });
       await writeSaveTargetFile(context, path.resolve(pinned), bytes);
       return { output: savedFileRef(pinned), path: pinned };
     }
 
-    const full = await writeSavedFile({
+    const filename = saveFilename({
+      filename: dateName(this.filename ?? ""),
+      fallback: "document.txt"
+    });
+    const { path: full, asset_id } = await writeSavedFileAsset({
       folder: this.folder,
-      filename: this.filename || "document.txt",
+      filename,
       workspaceFolder: await workspaceFolderOf(this.folder, context),
       saveToWorkspace: this.save_to_workspace,
       workspace: context?.workspace,
@@ -309,7 +422,16 @@ export class SaveDocumentNode extends BaseNode {
       overwrite: this.overwrite,
       bytes
     });
-    return { output: savedFileRef(full), path: full };
+    const workspace = context?.workspace;
+    const baseRef: SavedDocumentRef = {
+      type: "document",
+      uri:
+        this.save_to_workspace && workspace && workspace.localDir === null
+          ? workspace.uri(full)
+          : `file://${full}`,
+      asset_id: null
+    };
+    return { output: savedMediaRef(baseRef, asset_id), path: full };
   }
 
   /** Write into the target project document and return its asset. */
@@ -324,7 +446,7 @@ export class SaveDocumentNode extends BaseNode {
     let content: string;
     if (this.text) {
       content = this.text;
-    } else if (document.data !== undefined && document.data.length > 0) {
+    } else if (document.data != null && document.data.length > 0) {
       content = decodeText(asBytes(document.data));
     } else if (document.text != null) {
       content = document.text;
@@ -479,16 +601,39 @@ export class ListDocumentsNode extends BaseNode {
       yield* this._listProjectDocuments(context);
       return;
     }
-    const folder = await expandUser(this.folder);
+    if (isHostFilesystemDenied(context)) {
+      throw new Error(
+        "ListDocuments cannot scan host filesystem folders in a cloud workspace. Use a folder path relative to the workspace instead."
+      );
+    }
+    const folder = await expandUser(await toFilePath(this.folder));
+    const path = await loadNodePath();
+    await assertLocalReadIsOwn(context, path.resolve(folder), this.folder);
     const recursive = this.recursive;
     const allowed = LISTED_EXTENSIONS;
     const matches = wildcardToRegExp(this.pattern);
     const fs = await loadNodeFsPromises();
-    const path = await loadNodePath();
+    const isOwnEntry = async (candidate: string): Promise<boolean> => {
+      try {
+        await assertLocalReadIsOwn(context, path.resolve(candidate), candidate);
+        return true;
+      } catch (error) {
+        if (
+          error instanceof WorkspaceReservedPathError ||
+          error instanceof WorkspacePathError
+        ) {
+          return false;
+        }
+        throw error;
+      }
+    };
     const visit = async function* (dir: string): AsyncGenerator<string> {
       const entries = await fs.readdir(dir, { withFileTypes: true });
       for (const entry of entries) {
         const full = path.join(dir, entry.name);
+        if (!(await isOwnEntry(full))) {
+          continue;
+        }
         if (entry.isDirectory()) {
           if (recursive) {
             yield* visit(full);
