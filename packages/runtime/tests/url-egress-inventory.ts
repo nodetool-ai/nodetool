@@ -371,6 +371,14 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
   ),
   {
     ...guardedMedia(
+      "packages/kie-nodes/src/kie-base.ts",
+      "KIE media input upload",
+      "Screens pass-through http(s) URLs with isBlockedIpLiteral and loads all other media refs through loadMediaRefBytes."
+    ),
+    guardedBy: ["isBlockedIpLiteral", "loadMediaRefBytes"]
+  },
+  {
+    ...guardedMedia(
       "packages/websocket/src/websocket-client-session.ts",
       "chat source images",
       "Held a third copy of the address table and screened only the first URL; both sites now take the shared policy."
