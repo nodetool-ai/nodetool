@@ -17,6 +17,8 @@ export interface SmokeCallResult {
   readonly json: string;
 }
 
+export type DocumentCoreCallResult = SmokeCallResult;
+
 export interface SmokeDocumentHandle {
   applyOp(opJson: string, idSeed: string, batchOpIndex?: number): SmokeCallResult;
   getSnapshot(indent?: number): SmokeCallResult;
@@ -40,6 +42,49 @@ export interface DocumentCoreModule {
     idSeed: string,
     batchOpIndex?: number
   ): SmokeCallResult;
+}
+
+export interface WorkflowDocumentHandle {
+  applyOp(
+    opJson: string,
+    idSeed: string,
+    batchOpIndex?: number,
+    contractsJson?: string
+  ): DocumentCoreCallResult;
+  applyBatch(
+    opsJson: string,
+    idSeed: string,
+    contractsJson?: string
+  ): DocumentCoreCallResult;
+  applyDelta(deltaJson: string): DocumentCoreCallResult;
+  getSnapshot(indent?: number): DocumentCoreCallResult;
+  analyzeCode(code: string): DocumentCoreCallResult;
+  isDisposed(): boolean;
+  dispose(): void;
+}
+
+export interface WorkflowCoreModule {
+  readonly backend: DocumentCoreBackendKind;
+  readonly abiVersion: number;
+  createWorkflowHandle(initialJson?: string): WorkflowDocumentHandle;
+  evaluateWorkflowOp(
+    initialJson: string,
+    opJson: string,
+    idSeed: string,
+    batchOpIndex?: number,
+    contractsJson?: string
+  ): DocumentCoreCallResult;
+  evaluateWorkflowBatch(
+    initialJson: string,
+    opsJson: string,
+    idSeed: string,
+    contractsJson?: string
+  ): DocumentCoreCallResult;
+  applyWorkflowDelta(
+    initialJson: string,
+    deltaJson: string
+  ): DocumentCoreCallResult;
+  analyzeCode(code: string): DocumentCoreCallResult;
 }
 
 export interface LoadDocumentCoreOptions {

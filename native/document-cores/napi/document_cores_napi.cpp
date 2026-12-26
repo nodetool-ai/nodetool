@@ -2,6 +2,7 @@
 #include <node_api.h>
 
 #include "common/c_abi.h"
+#include "workflow/workflow_c_abi.h"
 
 #include <cstdint>
 #include <memory>
@@ -16,16 +17,31 @@ struct DocHandleDeleter {
     }
 };
 
-using UniqueDocHandle = std::unique_ptr<nt_doc_handle_t, DocHandleDeleter>;
+struct WorkflowHandleDeleter {
+    void operator()(nt_wf_handle_t* handle) const noexcept {
+        nt_wf_destroy(handle);
+    }
+};
 
-// Owned by the JS handle wrapper via napi_wrap and reclaimed by finalizeHandleBox.
+using UniqueDocHandle = std::unique_ptr<nt_doc_handle_t, DocHandleDeleter>;
+using UniqueWorkflowHandle = std::unique_ptr<nt_wf_handle_t, WorkflowHandleDeleter>;
+
+// Owned by the JS smoke handle wrapper via napi_wrap and reclaimed by finalizeHandleBox.
 // Thread affinity: Node-API JavaScript main/worker isolate thread only.
 struct NapiHandleBox {
     UniqueDocHandle handle;
 };
 
+// Owned by the JS workflow handle wrapper via napi_wrap and reclaimed by finalizeWorkflowHandleBox.
+// Thread affinity: Node-API JavaScript main/worker isolate thread only.
+struct NapiWorkflowHandleBox {
+    UniqueWorkflowHandle handle;
+};
+
 constexpr std::string_view kDisposedJson =
     R"({"ok":false,"error":{"code":"handle_disposed","message":"Document handle has been disposed"}})";
+constexpr std::string_view kOomJson =
+    R"({"ok":false,"error":{"code":"out_of_memory","message":"Allocation failed"}})";
 
 bool readUtf8String(napi_env env, napi_value value, std::string& out) {
     napi_valuetype type = napi_undefined;
@@ -48,6 +64,21 @@ bool readUtf8String(napi_env env, napi_value value, std::string& out) {
     return true;
 }
 
+bool readOptionalUtf8String(napi_env env, size_t argc, const napi_value* argv, size_t idx, std::string& out) {
+    out.clear();
+    if (idx >= argc) {
+        return true;
+    }
+    napi_valuetype type = napi_undefined;
+    if (napi_typeof(env, argv[idx], &type) != napi_ok) {
+        return false;
+    }
+    if (type == napi_undefined || type == napi_null) {
+        return true;
+    }
+    return readUtf8String(env, argv[idx], out);
+}
+
 bool readNonNegativeUint64(napi_env env, napi_value value, std::uint64_t& out) {
     napi_valuetype type = napi_undefined;
     if (napi_typeof(env, value, &type) != napi_ok || type != napi_number) {
@@ -61,6 +92,21 @@ bool readNonNegativeUint64(napi_env env, napi_value value, std::uint64_t& out) {
     }
     out = static_cast<std::uint64_t>(raw);
     return true;
+}
+
+bool readOptionalUint64(napi_env env, size_t argc, const napi_value* argv, size_t idx, std::uint64_t defaultVal, std::uint64_t& out) {
+    out = defaultVal;
+    if (idx >= argc) {
+        return true;
+    }
+    napi_valuetype type = napi_undefined;
+    if (napi_typeof(env, argv[idx], &type) != napi_ok) {
+        return false;
+    }
+    if (type == napi_undefined || type == napi_null) {
+        return true;
+    }
+    return readNonNegativeUint64(env, argv[idx], out);
 }
 
 bool readInt32OrDefault(napi_env env, size_t argc, const napi_value* argv, size_t idx, std::int32_t defaultVal, std::int32_t& out) {
@@ -106,8 +152,19 @@ napi_value makeResultFromHandle(napi_env env, nt_doc_status_t status, const nt_d
         std::string_view(nt_doc_last_output_ptr(handle), nt_doc_last_output_len(handle)));
 }
 
+napi_value makeResultFromWorkflowHandle(napi_env env, nt_doc_status_t status, const nt_wf_handle_t* handle) {
+    return makeCallResult(
+        env,
+        status,
+        std::string_view(nt_wf_last_output_ptr(handle), nt_wf_last_output_len(handle)));
+}
+
 void finalizeHandleBox(napi_env /*env*/, void* finalizeData, void* /*finalizeHint*/) {
     std::unique_ptr<NapiHandleBox> owned(static_cast<NapiHandleBox*>(finalizeData));
+}
+
+void finalizeWorkflowHandleBox(napi_env /*env*/, void* finalizeData, void* /*finalizeHint*/) {
+    std::unique_ptr<NapiWorkflowHandleBox> owned(static_cast<NapiWorkflowHandleBox*>(finalizeData));
 }
 
 NapiHandleBox* unwrapBox(napi_env env, napi_value thisArg) {
@@ -117,6 +174,16 @@ NapiHandleBox* unwrapBox(napi_env env, napi_value thisArg) {
     }
     return static_cast<NapiHandleBox*>(raw);
 }
+
+NapiWorkflowHandleBox* unwrapWorkflowBox(napi_env env, napi_value thisArg) {
+    void* raw = nullptr;
+    if (napi_unwrap(env, thisArg, &raw) != napi_ok) {
+        return nullptr;
+    }
+    return static_cast<NapiWorkflowHandleBox*>(raw);
+}
+
+// ── Phase 0 Smoke handle methods ────────────────────────────────────────────
 
 napi_value handleApplyOp(napi_env env, napi_callback_info info) {
     size_t argc = 3;
@@ -135,17 +202,11 @@ napi_value handleApplyOp(napi_env env, napi_callback_info info) {
     }
     std::string opJson;
     std::string idSeed;
-    if (!readUtf8String(env, argv[0], opJson) || !readUtf8String(env, argv[1], idSeed)) {
-        return nullptr;
-    }
     std::uint64_t batchOpIndex = 0;
-    if (argc >= 3U) {
-        napi_valuetype type = napi_undefined;
-        if (napi_typeof(env, argv[2], &type) == napi_ok && type != napi_undefined && type != napi_null) {
-            if (!readNonNegativeUint64(env, argv[2], batchOpIndex)) {
-                return nullptr;
-            }
-        }
+    if (!readUtf8String(env, argv[0], opJson) ||
+        !readUtf8String(env, argv[1], idSeed) ||
+        !readOptionalUint64(env, argc, argv, 2U, 0, batchOpIndex)) {
+        return nullptr;
     }
     const nt_doc_status_t status = nt_doc_smoke_apply_op(
         box->handle.get(), opJson.data(), opJson.size(), idSeed.data(), idSeed.size(), batchOpIndex);
@@ -271,7 +332,6 @@ napi_value handleDispose(napi_env env, napi_callback_info info) {
     }
     NapiHandleBox* box = unwrapBox(env, thisArg);
     if (box != nullptr && box->handle) {
-        // Idempotent release of C++ handle state and memory immediately on dispose().
         box->handle.reset();
     }
     napi_value undef = nullptr;
@@ -285,28 +345,16 @@ napi_value createHandle(napi_env env, napi_callback_info info) {
     if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
         return nullptr;
     }
-
     std::string initialJson;
-    bool hasInitialJson = false;
-    if (argc >= 1U) {
-        napi_valuetype type = napi_undefined;
-        if (napi_typeof(env, argv[0], &type) != napi_ok) {
-            return nullptr;
-        }
-        if (type != napi_undefined && type != napi_null) {
-            if (!readUtf8String(env, argv[0], initialJson)) {
-                return nullptr;
-            }
-            hasInitialJson = true;
-        }
+    if (!readOptionalUtf8String(env, argc, argv, 0U, initialJson)) {
+        return nullptr;
     }
-
     UniqueDocHandle rawHandle(nt_doc_create());
     if (!rawHandle) {
         napi_throw_error(env, "ERR_OUT_OF_MEMORY", "Failed to allocate native document handle");
         return nullptr;
     }
-    if (hasInitialJson) {
+    if (!initialJson.empty()) {
         const nt_doc_status_t initStatus = nt_doc_smoke_init(
             rawHandle.get(), initialJson.data(), initialJson.size());
         if (initStatus != NT_DOC_OK) {
@@ -322,7 +370,6 @@ napi_value createHandle(napi_env env, napi_callback_info info) {
     if (napi_create_object(env, &jsHandle) != napi_ok) {
         return nullptr;
     }
-
     const napi_property_descriptor methods[] = {
         {"applyOp", nullptr, handleApplyOp, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"getSnapshot", nullptr, handleGetSnapshot, nullptr, nullptr, nullptr, napi_default, nullptr},
@@ -362,7 +409,7 @@ napi_value statelessFormatJson(napi_env env, napi_callback_info info) {
     }
     UniqueDocHandle handle(nt_doc_create());
     if (!handle) {
-        return makeCallResult(env, NT_DOC_ERR_OUT_OF_MEMORY, R"({"ok":false,"error":{"code":"out_of_memory","message":"Allocation failed"}})");
+        return makeCallResult(env, NT_DOC_ERR_OUT_OF_MEMORY, kOomJson);
     }
     const nt_doc_status_t status = nt_doc_smoke_format_json(
         handle.get(), jsonText.data(), jsonText.size(), indent);
@@ -390,7 +437,7 @@ napi_value statelessJsNumber(napi_env env, napi_callback_info info) {
     }
     UniqueDocHandle handle(nt_doc_create());
     if (!handle) {
-        return makeCallResult(env, NT_DOC_ERR_OUT_OF_MEMORY, R"({"ok":false,"error":{"code":"out_of_memory","message":"Allocation failed"}})");
+        return makeCallResult(env, NT_DOC_ERR_OUT_OF_MEMORY, kOomJson);
     }
     const nt_doc_status_t status = nt_doc_smoke_js_number(handle.get(), value);
     return makeResultFromHandle(env, status, handle.get());
@@ -416,7 +463,7 @@ napi_value statelessMintId(napi_env env, napi_callback_info info) {
     }
     UniqueDocHandle handle(nt_doc_create());
     if (!handle) {
-        return makeCallResult(env, NT_DOC_ERR_OUT_OF_MEMORY, R"({"ok":false,"error":{"code":"out_of_memory","message":"Allocation failed"}})");
+        return makeCallResult(env, NT_DOC_ERR_OUT_OF_MEMORY, kOomJson);
     }
     const nt_doc_status_t status = nt_doc_smoke_mint_id(
         handle.get(), idSeed.data(), idSeed.size(), batchOpIndex, mintOrdinal);
@@ -436,23 +483,16 @@ napi_value statelessApplyOp(napi_env env, napi_callback_info info) {
     std::string initialJson;
     std::string opJson;
     std::string idSeed;
+    std::uint64_t batchOpIndex = 0;
     if (!readUtf8String(env, argv[0], initialJson) ||
         !readUtf8String(env, argv[1], opJson) ||
-        !readUtf8String(env, argv[2], idSeed)) {
+        !readUtf8String(env, argv[2], idSeed) ||
+        !readOptionalUint64(env, argc, argv, 3U, 0, batchOpIndex)) {
         return nullptr;
-    }
-    std::uint64_t batchOpIndex = 0;
-    if (argc >= 4U) {
-        napi_valuetype type = napi_undefined;
-        if (napi_typeof(env, argv[3], &type) == napi_ok && type != napi_undefined && type != napi_null) {
-            if (!readNonNegativeUint64(env, argv[3], batchOpIndex)) {
-                return nullptr;
-            }
-        }
     }
     UniqueDocHandle handle(nt_doc_create());
     if (!handle) {
-        return makeCallResult(env, NT_DOC_ERR_OUT_OF_MEMORY, R"({"ok":false,"error":{"code":"out_of_memory","message":"Allocation failed"}})");
+        return makeCallResult(env, NT_DOC_ERR_OUT_OF_MEMORY, kOomJson);
     }
     if (!initialJson.empty()) {
         const nt_doc_status_t initStatus = nt_doc_smoke_init(handle.get(), initialJson.data(), initialJson.size());
@@ -463,6 +503,350 @@ napi_value statelessApplyOp(napi_env env, napi_callback_info info) {
     const nt_doc_status_t status = nt_doc_smoke_apply_op(
         handle.get(), opJson.data(), opJson.size(), idSeed.data(), idSeed.size(), batchOpIndex);
     return makeResultFromHandle(env, status, handle.get());
+}
+
+// ── Phase 1 Workflow handle methods & stateless evaluators ──────────────────
+
+napi_value wfHandleApplyOp(napi_env env, napi_callback_info info) {
+    size_t argc = 4;
+    napi_value argv[4] = {nullptr, nullptr, nullptr, nullptr};
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, &argc, argv, &thisArg, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    NapiWorkflowHandleBox* box = unwrapWorkflowBox(env, thisArg);
+    if (box == nullptr || !box->handle) {
+        return makeCallResult(env, NT_DOC_ERR_DISPOSED, kDisposedJson);
+    }
+    if (argc < 2U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "applyOp(opJson, idSeed, batchOpIndex?, contractsJson?) requires at least 2 arguments");
+        return nullptr;
+    }
+    std::string opJson;
+    std::string idSeed;
+    std::uint64_t batchOpIndex = 0;
+    std::string contractsJson;
+    if (!readUtf8String(env, argv[0], opJson) ||
+        !readUtf8String(env, argv[1], idSeed) ||
+        !readOptionalUint64(env, argc, argv, 2U, 0, batchOpIndex) ||
+        !readOptionalUtf8String(env, argc, argv, 3U, contractsJson)) {
+        return nullptr;
+    }
+    const nt_doc_status_t status = nt_wf_apply_op(
+        box->handle.get(),
+        opJson.data(), opJson.size(),
+        idSeed.data(), idSeed.size(),
+        batchOpIndex,
+        contractsJson.data(), contractsJson.size());
+    return makeResultFromWorkflowHandle(env, status, box->handle.get());
+}
+
+napi_value wfHandleApplyBatch(napi_env env, napi_callback_info info) {
+    size_t argc = 3;
+    napi_value argv[3] = {nullptr, nullptr, nullptr};
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, &argc, argv, &thisArg, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    NapiWorkflowHandleBox* box = unwrapWorkflowBox(env, thisArg);
+    if (box == nullptr || !box->handle) {
+        return makeCallResult(env, NT_DOC_ERR_DISPOSED, kDisposedJson);
+    }
+    if (argc < 2U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "applyBatch(opsJson, idSeed, contractsJson?) requires at least 2 arguments");
+        return nullptr;
+    }
+    std::string opsJson;
+    std::string idSeed;
+    std::string contractsJson;
+    if (!readUtf8String(env, argv[0], opsJson) ||
+        !readUtf8String(env, argv[1], idSeed) ||
+        !readOptionalUtf8String(env, argc, argv, 2U, contractsJson)) {
+        return nullptr;
+    }
+    const nt_doc_status_t status = nt_wf_apply_batch(
+        box->handle.get(),
+        opsJson.data(), opsJson.size(),
+        idSeed.data(), idSeed.size(),
+        contractsJson.data(), contractsJson.size());
+    return makeResultFromWorkflowHandle(env, status, box->handle.get());
+}
+
+napi_value wfHandleApplyDelta(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value argv[1] = {nullptr};
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, &argc, argv, &thisArg, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    NapiWorkflowHandleBox* box = unwrapWorkflowBox(env, thisArg);
+    if (box == nullptr || !box->handle) {
+        return makeCallResult(env, NT_DOC_ERR_DISPOSED, kDisposedJson);
+    }
+    if (argc < 1U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "applyDelta(deltaJson) requires 1 argument");
+        return nullptr;
+    }
+    std::string deltaJson;
+    if (!readUtf8String(env, argv[0], deltaJson)) {
+        return nullptr;
+    }
+    const nt_doc_status_t status = nt_wf_apply_delta(
+        box->handle.get(), deltaJson.data(), deltaJson.size());
+    return makeResultFromWorkflowHandle(env, status, box->handle.get());
+}
+
+napi_value wfHandleGetSnapshot(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value argv[1] = {nullptr};
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, &argc, argv, &thisArg, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    NapiWorkflowHandleBox* box = unwrapWorkflowBox(env, thisArg);
+    if (box == nullptr || !box->handle) {
+        return makeCallResult(env, NT_DOC_ERR_DISPOSED, kDisposedJson);
+    }
+    std::int32_t indent = 0;
+    if (!readInt32OrDefault(env, argc, argv, 0U, 0, indent)) {
+        return nullptr;
+    }
+    const nt_doc_status_t status = nt_wf_get_snapshot(box->handle.get(), indent);
+    return makeResultFromWorkflowHandle(env, status, box->handle.get());
+}
+
+napi_value wfHandleAnalyzeCode(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value argv[1] = {nullptr};
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, &argc, argv, &thisArg, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    NapiWorkflowHandleBox* box = unwrapWorkflowBox(env, thisArg);
+    if (box == nullptr || !box->handle) {
+        return makeCallResult(env, NT_DOC_ERR_DISPOSED, kDisposedJson);
+    }
+    if (argc < 1U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "analyzeCode(code) requires 1 argument");
+        return nullptr;
+    }
+    std::string code;
+    if (!readUtf8String(env, argv[0], code)) {
+        return nullptr;
+    }
+    const nt_doc_status_t status = nt_wf_analyze_code(box->handle.get(), code.data(), code.size());
+    return makeResultFromWorkflowHandle(env, status, box->handle.get());
+}
+
+napi_value wfHandleIsDisposed(napi_env env, napi_callback_info info) {
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, nullptr, nullptr, &thisArg, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    NapiWorkflowHandleBox* box = unwrapWorkflowBox(env, thisArg);
+    const bool disposed = (box == nullptr || !box->handle || nt_wf_is_disposed(box->handle.get()) != 0);
+    napi_value result = nullptr;
+    (void)napi_get_boolean(env, disposed, &result);
+    return result;
+}
+
+napi_value wfHandleDispose(napi_env env, napi_callback_info info) {
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, nullptr, nullptr, &thisArg, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    NapiWorkflowHandleBox* box = unwrapWorkflowBox(env, thisArg);
+    if (box != nullptr && box->handle) {
+        box->handle.reset();
+    }
+    napi_value undef = nullptr;
+    (void)napi_get_undefined(env, &undef);
+    return undef;
+}
+
+napi_value createWorkflowHandle(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value argv[1] = {nullptr};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    std::string initialJson;
+    if (!readOptionalUtf8String(env, argc, argv, 0U, initialJson)) {
+        return nullptr;
+    }
+    UniqueWorkflowHandle rawHandle(nt_wf_create());
+    if (!rawHandle) {
+        napi_throw_error(env, "ERR_OUT_OF_MEMORY", "Failed to allocate native workflow handle");
+        return nullptr;
+    }
+    if (!initialJson.empty()) {
+        const nt_doc_status_t initStatus = nt_wf_init(
+            rawHandle.get(), initialJson.data(), initialJson.size());
+        if (initStatus != NT_DOC_OK) {
+            const std::string errMsg(
+                nt_wf_last_output_ptr(rawHandle.get()),
+                nt_wf_last_output_len(rawHandle.get()));
+            napi_throw_error(env, "ERR_INVALID_DOCUMENT", errMsg.c_str());
+            return nullptr;
+        }
+    }
+
+    napi_value jsHandle = nullptr;
+    if (napi_create_object(env, &jsHandle) != napi_ok) {
+        return nullptr;
+    }
+    const napi_property_descriptor methods[] = {
+        {"applyOp", nullptr, wfHandleApplyOp, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"applyBatch", nullptr, wfHandleApplyBatch, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"applyDelta", nullptr, wfHandleApplyDelta, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"getSnapshot", nullptr, wfHandleGetSnapshot, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"analyzeCode", nullptr, wfHandleAnalyzeCode, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"isDisposed", nullptr, wfHandleIsDisposed, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"dispose", nullptr, wfHandleDispose, nullptr, nullptr, nullptr, napi_default, nullptr},
+    };
+    if (napi_define_properties(env, jsHandle, sizeof(methods) / sizeof(methods[0]), methods) != napi_ok) {
+        return nullptr;
+    }
+
+    auto box = std::make_unique<NapiWorkflowHandleBox>();
+    box->handle = std::move(rawHandle);
+    if (napi_wrap(env, jsHandle, box.get(), finalizeWorkflowHandleBox, nullptr, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    (void)box.release();
+    return jsHandle;
+}
+
+napi_value statelessEvaluateWorkflowOp(napi_env env, napi_callback_info info) {
+    size_t argc = 5;
+    napi_value argv[5] = {nullptr, nullptr, nullptr, nullptr, nullptr};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    if (argc < 3U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "evaluateWorkflowOp(initialJson, opJson, idSeed, batchOpIndex?, contractsJson?) requires at least 3 arguments");
+        return nullptr;
+    }
+    std::string initialJson;
+    std::string opJson;
+    std::string idSeed;
+    std::uint64_t batchOpIndex = 0;
+    std::string contractsJson;
+    if (!readUtf8String(env, argv[0], initialJson) ||
+        !readUtf8String(env, argv[1], opJson) ||
+        !readUtf8String(env, argv[2], idSeed) ||
+        !readOptionalUint64(env, argc, argv, 3U, 0, batchOpIndex) ||
+        !readOptionalUtf8String(env, argc, argv, 4U, contractsJson)) {
+        return nullptr;
+    }
+    UniqueWorkflowHandle handle(nt_wf_create());
+    if (!handle) {
+        return makeCallResult(env, NT_DOC_ERR_OUT_OF_MEMORY, kOomJson);
+    }
+    if (!initialJson.empty()) {
+        const nt_doc_status_t initStatus = nt_wf_init(handle.get(), initialJson.data(), initialJson.size());
+        if (initStatus != NT_DOC_OK) {
+            return makeResultFromWorkflowHandle(env, initStatus, handle.get());
+        }
+    }
+    const nt_doc_status_t status = nt_wf_apply_op(
+        handle.get(),
+        opJson.data(), opJson.size(),
+        idSeed.data(), idSeed.size(),
+        batchOpIndex,
+        contractsJson.data(), contractsJson.size());
+    return makeResultFromWorkflowHandle(env, status, handle.get());
+}
+
+napi_value statelessEvaluateWorkflowBatch(napi_env env, napi_callback_info info) {
+    size_t argc = 4;
+    napi_value argv[4] = {nullptr, nullptr, nullptr, nullptr};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    if (argc < 3U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "evaluateWorkflowBatch(initialJson, opsJson, idSeed, contractsJson?) requires at least 3 arguments");
+        return nullptr;
+    }
+    std::string initialJson;
+    std::string opsJson;
+    std::string idSeed;
+    std::string contractsJson;
+    if (!readUtf8String(env, argv[0], initialJson) ||
+        !readUtf8String(env, argv[1], opsJson) ||
+        !readUtf8String(env, argv[2], idSeed) ||
+        !readOptionalUtf8String(env, argc, argv, 3U, contractsJson)) {
+        return nullptr;
+    }
+    UniqueWorkflowHandle handle(nt_wf_create());
+    if (!handle) {
+        return makeCallResult(env, NT_DOC_ERR_OUT_OF_MEMORY, kOomJson);
+    }
+    if (!initialJson.empty()) {
+        const nt_doc_status_t initStatus = nt_wf_init(handle.get(), initialJson.data(), initialJson.size());
+        if (initStatus != NT_DOC_OK) {
+            return makeResultFromWorkflowHandle(env, initStatus, handle.get());
+        }
+    }
+    const nt_doc_status_t status = nt_wf_apply_batch(
+        handle.get(),
+        opsJson.data(), opsJson.size(),
+        idSeed.data(), idSeed.size(),
+        contractsJson.data(), contractsJson.size());
+    return makeResultFromWorkflowHandle(env, status, handle.get());
+}
+
+napi_value statelessApplyWorkflowDelta(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value argv[2] = {nullptr, nullptr};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    if (argc < 2U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "applyWorkflowDelta(initialJson, deltaJson) requires 2 arguments");
+        return nullptr;
+    }
+    std::string initialJson;
+    std::string deltaJson;
+    if (!readUtf8String(env, argv[0], initialJson) ||
+        !readUtf8String(env, argv[1], deltaJson)) {
+        return nullptr;
+    }
+    UniqueWorkflowHandle handle(nt_wf_create());
+    if (!handle) {
+        return makeCallResult(env, NT_DOC_ERR_OUT_OF_MEMORY, kOomJson);
+    }
+    if (!initialJson.empty()) {
+        const nt_doc_status_t initStatus = nt_wf_init(handle.get(), initialJson.data(), initialJson.size());
+        if (initStatus != NT_DOC_OK) {
+            return makeResultFromWorkflowHandle(env, initStatus, handle.get());
+        }
+    }
+    const nt_doc_status_t status = nt_wf_apply_delta(
+        handle.get(), deltaJson.data(), deltaJson.size());
+    return makeResultFromWorkflowHandle(env, status, handle.get());
+}
+
+napi_value statelessAnalyzeCode(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value argv[1] = {nullptr};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    if (argc < 1U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "analyzeCode(code) requires 1 argument");
+        return nullptr;
+    }
+    std::string code;
+    if (!readUtf8String(env, argv[0], code)) {
+        return nullptr;
+    }
+    UniqueWorkflowHandle handle(nt_wf_create());
+    if (!handle) {
+        return makeCallResult(env, NT_DOC_ERR_OUT_OF_MEMORY, kOomJson);
+    }
+    const nt_doc_status_t status = nt_wf_analyze_code(handle.get(), code.data(), code.size());
+    return makeResultFromWorkflowHandle(env, status, handle.get());
 }
 
 napi_value initAddon(napi_env env, napi_value exports) {
@@ -480,6 +864,11 @@ napi_value initAddon(napi_env env, napi_value exports) {
         {"jsNumber", nullptr, statelessJsNumber, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"mintId", nullptr, statelessMintId, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"applyOpStateless", nullptr, statelessApplyOp, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"createWorkflowHandle", nullptr, createWorkflowHandle, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"evaluateWorkflowOp", nullptr, statelessEvaluateWorkflowOp, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"evaluateWorkflowBatch", nullptr, statelessEvaluateWorkflowBatch, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"applyWorkflowDelta", nullptr, statelessApplyWorkflowDelta, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"analyzeCode", nullptr, statelessAnalyzeCode, nullptr, nullptr, nullptr, napi_default, nullptr},
     };
     if (napi_define_properties(env, exports, sizeof(props) / sizeof(props[0]), props) != napi_ok) {
         return nullptr;

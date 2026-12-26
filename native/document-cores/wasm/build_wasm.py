@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the Phase 0 wasm32 smoke document core from native/document-cores/common/."""
+"""Build code-split wasm32 document cores (smoke and workflow) from native/document-cores/."""
 import argparse
 import json
 import os
@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import sys
 
-EXPORTED_FUNCTIONS = [
+SMOKE_EXPORTED_FUNCTIONS = [
     "_malloc",
     "_free",
     "_nt_doc_create",
@@ -25,11 +25,36 @@ EXPORTED_FUNCTIONS = [
     "_nt_doc_last_output_len",
 ]
 
-CORE_SOURCES = [
+SMOKE_SOURCES = [
     "common/save_json.cpp",
     "common/id_seed.cpp",
     "common/smoke_core.cpp",
     "common/c_abi.cpp",
+]
+
+WORKFLOW_EXPORTED_FUNCTIONS = [
+    "_malloc",
+    "_free",
+    "_nt_wf_create",
+    "_nt_wf_dispose",
+    "_nt_wf_destroy",
+    "_nt_wf_is_disposed",
+    "_nt_wf_init",
+    "_nt_wf_apply_op",
+    "_nt_wf_apply_batch",
+    "_nt_wf_apply_delta",
+    "_nt_wf_get_snapshot",
+    "_nt_wf_analyze_code",
+    "_nt_wf_last_output_ptr",
+    "_nt_wf_last_output_len",
+]
+
+WORKFLOW_SOURCES = [
+    "common/save_json.cpp",
+    "common/id_seed.cpp",
+    "workflow/code_inference.cpp",
+    "workflow/workflow_core.cpp",
+    "workflow/workflow_c_abi.cpp",
 ]
 
 COMPILE_FLAGS = [
@@ -80,26 +105,19 @@ def resolve_nlohmann_include(repo_root: Path, explicit: Path | None) -> Path:
     )
 
 
-def main() -> int:
-    core_root = Path(__file__).resolve().parents[1]
-    repo_root = core_root.parents[1]
-
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--sdk", type=Path, default=None, help="Path to pinned emsdk directory (optional if em++ is installed)")
-    parser.add_argument("--nlohmann-include", type=Path, default=None, help="Include directory containing nlohmann/json.hpp")
-    parser.add_argument(
-        "--out",
-        type=Path,
-        default=repo_root / "packages/document-cores-wasm/wasm",
-        help="Output directory for smoke.mjs and smoke.wasm",
-    )
-    args = parser.parse_args()
-
-    nlohmann_inc = resolve_nlohmann_include(repo_root, args.nlohmann_include)
-    out_dir = args.out.resolve()
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    compiler, env = resolve_compiler(args.sdk)
+def build_target(
+    *,
+    name: str,
+    sources: list[str],
+    exported_functions: list[str],
+    manifest_name: str,
+    compiler: list[str],
+    env: dict[str, str],
+    core_root: Path,
+    nlohmann_inc: Path,
+    out_dir: Path,
+    version_line: str,
+) -> int:
     command = [
         *compiler,
         *COMPILE_FLAGS,
@@ -112,13 +130,13 @@ def main() -> int:
         "-sFILESYSTEM=0",
         "-sDYNAMIC_EXECUTION=0",
         "-sTEXTDECODER=1",
-        "-sEXPORTED_FUNCTIONS=" + json.dumps(EXPORTED_FUNCTIONS),
+        "-sEXPORTED_FUNCTIONS=" + json.dumps(exported_functions),
         '-sEXPORTED_RUNTIME_METHODS=["HEAPU8","UTF8ToString","stringToUTF8","lengthBytesUTF8"]',
         f"-I{core_root}",
         f"-I{nlohmann_inc}",
-        *[str(core_root / rel) for rel in CORE_SOURCES],
+        *[str(core_root / rel) for rel in sources],
         "-o",
-        str(out_dir / "smoke.mjs"),
+        str(out_dir / f"{name}.mjs"),
     ]
 
     result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=600)
@@ -129,19 +147,82 @@ def main() -> int:
             sys.stderr.write(result.stderr)
         return result.returncode
 
-    version_proc = subprocess.run([*compiler, "--version"], env=env, capture_output=True, text=True, check=True)
-    version_line = version_proc.stdout.splitlines()[0] if version_proc.stdout else "unknown"
-    wasm_path = out_dir / "smoke.wasm"
-    js_path = out_dir / "smoke.mjs"
+    wasm_path = out_dir / f"{name}.wasm"
+    js_path = out_dir / f"{name}.mjs"
     manifest = {
+        "target": name,
         "compiler": version_line,
         "flags": COMPILE_FLAGS,
-        "sources": CORE_SOURCES,
+        "sources": sources,
         "wasmBytes": wasm_path.stat().st_size,
         "jsBytes": js_path.stat().st_size,
     }
-    (out_dir / "build.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    (out_dir / manifest_name).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print(f"Built {wasm_path} ({manifest['wasmBytes']} bytes) and {js_path} ({manifest['jsBytes']} bytes)")
+    return 0
+
+
+def main() -> int:
+    core_root = Path(__file__).resolve().parents[1]
+    repo_root = core_root.parents[1]
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sdk", type=Path, default=None, help="Path to pinned emsdk directory (optional if em++ is installed)")
+    parser.add_argument("--nlohmann-include", type=Path, default=None, help="Include directory containing nlohmann/json.hpp")
+    parser.add_argument(
+        "--target",
+        choices=("all", "smoke", "workflow"),
+        default="all",
+        help="Which code-split wasm module(s) to build (default: all)",
+    )
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=repo_root / "packages/document-cores-wasm/wasm",
+        help="Output directory for generated .mjs/.wasm/.json artifacts",
+    )
+    args = parser.parse_args()
+
+    nlohmann_inc = resolve_nlohmann_include(repo_root, args.nlohmann_include)
+    out_dir = args.out.resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    compiler, env = resolve_compiler(args.sdk)
+    version_proc = subprocess.run([*compiler, "--version"], env=env, capture_output=True, text=True, check=True)
+    version_line = version_proc.stdout.splitlines()[0] if version_proc.stdout else "unknown"
+
+    if args.target in ("all", "smoke"):
+        rc = build_target(
+            name="smoke",
+            sources=SMOKE_SOURCES,
+            exported_functions=SMOKE_EXPORTED_FUNCTIONS,
+            manifest_name="build.json",
+            compiler=compiler,
+            env=env,
+            core_root=core_root,
+            nlohmann_inc=nlohmann_inc,
+            out_dir=out_dir,
+            version_line=version_line,
+        )
+        if rc != 0:
+            return rc
+
+    if args.target in ("all", "workflow"):
+        rc = build_target(
+            name="workflow",
+            sources=WORKFLOW_SOURCES,
+            exported_functions=WORKFLOW_EXPORTED_FUNCTIONS,
+            manifest_name="workflow.build.json",
+            compiler=compiler,
+            env=env,
+            core_root=core_root,
+            nlohmann_inc=nlohmann_inc,
+            out_dir=out_dir,
+            version_line=version_line,
+        )
+        if rc != 0:
+            return rc
+
     return 0
 
 
