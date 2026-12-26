@@ -81,6 +81,10 @@ import {
   requireProjectFolder
 } from "@nodetool-ai/asset-services/project-asset-file";
 import {
+  getDocumentFolderOverride,
+  withDocumentFolder
+} from "./document-folder-override.js";
+import {
   COPY_GRACE_MS,
   NestedFolders,
   isAtOrUnder,
@@ -388,6 +392,8 @@ function isLooseProject(projectId: string | null | undefined): boolean {
   return !projectId || projectId === LOOSE_PROJECT_ID;
 }
 
+export { withDocumentFolder };
+
 /**
  * The folder the documents of `projectId` have their files in, or null when
  * they have none: no project folders on this host, or a loose document of a
@@ -401,6 +407,8 @@ async function documentFolder(
   projectId: string | null | undefined
 ): Promise<{ projectId: string; workspace: Workspace } | null> {
   if (!getProjectFolderResolver()) return null;
+  const override = getDocumentFolderOverride();
+  if (override && projectId === override.projectId) return override;
   let id = projectId;
   if (isLooseProject(projectId)) {
     const personal = await Project.findOwned(userId, `personal:${userId}`);

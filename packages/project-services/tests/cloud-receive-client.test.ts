@@ -8,7 +8,7 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -757,5 +757,26 @@ describe("receiving a cloud project", { timeout: 30_000 }, () => {
     expect(await cancelled).toBe("applied");
     expect(Buffer.from((await folder.read("media/still.png"))!).length).toBe(16);
   });
+
+  it("places a received asset file beside a colliding local directory instead of throwing EISDIR", async () => {
+    const bytes = Buffer.from("received-asset-bytes");
+    const document = cloud.putWorkflow("Edit", { bytes, name: "still.png", path: "media/still.png" });
+    await mkdir(join(root, PROJECT, "media", "still.png"), { recursive: true });
+    await writeFile(join(root, PROJECT, "media", "still.png", "keep.txt"), "dir content");
+
+    const review = await captureReceive(cloud, link);
+    const outcome = await runReceive(cloud, review.setId);
+    expect(outcome.status).toBe("finished");
+    if (outcome.status !== "finished") return;
+
+    expect(outcome.result.keptBeside).toHaveLength(1);
+    const keptPath = outcome.result.keptBeside[0]!.keptPath;
+    expect(keptPath).toMatch(/^media\/still \(cloud \d{4}-\d{2}-\d{2}\)\.png$/);
+    expect(Buffer.from((await folder.read(keptPath))!)).toEqual(bytes);
+    expect((await stat(join(root, PROJECT, "media", "still.png"))).isDirectory()).toBe(true);
+    expect(await readFile(join(root, PROJECT, "media", "still.png", "keep.txt"), "utf8")).toBe("dir content");
+    expect(await Workflow.get<Workflow>(document.id)).not.toBeNull();
+  });
 });
+
 
