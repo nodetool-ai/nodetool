@@ -25,6 +25,7 @@ import type {
   ApplyDocumentOpRequest,
   DocumentMutationOutcome,
   DocumentSnapshotResult,
+  DocumentUiHintRequest,
   LiveDocumentKind
 } from "@nodetool-ai/protocol";
 import type { PermissionGateOptions } from "../tools/tool-permissions.js";
@@ -190,6 +191,7 @@ export interface WorkflowDocumentBackendPort {
   }): Promise<DocumentSnapshotResult<TDoc>>;
   applyOp(req: ApplyDocumentOpRequest): Promise<DocumentMutationOutcome>;
   applyBatch(req: ApplyDocumentBatchRequest): Promise<DocumentMutationOutcome>;
+  emitUiHint?(req: DocumentUiHintRequest): Promise<void>;
 }
 
 /** Everything a capability call needs that only exists per run. */

@@ -33,7 +33,9 @@ import { Agent as UndiciAgent } from "undici";
 import { MCP_SERVER_INSTRUCTIONS } from "@nodetool-ai/agents";
 import { createLogger } from "@nodetool-ai/config";
 import type { NodeRegistry } from "@nodetool-ai/node-sdk";
+import type { DocumentBackend } from "@nodetool-ai/document-services/backend";
 import type { FrontendRendererService } from "./frontend-renderer-registry.js";
+import type { TimelineRenderOptions } from "./lib/timeline-render-binary.js";
 import { registerAgentMcpTools } from "./mcp-agent-tools.js";
 
 export interface McpServerOptions {
@@ -43,6 +45,10 @@ export interface McpServerOptions {
   frontendRendererRegistry?: FrontendRendererService;
   /** Static example workflows directory — same as HttpApiOptions.examplesDir. */
   examplesDir?: string;
+  /** Optional `DocumentBackend` override for headless MCP tool calls and tests. */
+  documentBackend?: DocumentBackend;
+  /** Optional `nodetool-timeline-render` locator/exec override for headless frame capture. */
+  timelineRenderOptions?: TimelineRenderOptions;
   /**
    * User scope for the session. Required: every capability runs against one
    * user's secrets and assets, so a session that cannot name a user has no

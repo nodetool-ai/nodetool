@@ -116,7 +116,26 @@ import type { FrontendRendererService } from "./frontend-renderer-registry.js";
 import { isRecord, isString } from "./lib/wire-values.js";
 import { registerSkillPrompts } from "./mcp-skill-prompts.js";
 import { registerMiniAppMcpTools, MINI_APP_TOOL_NAMES } from "./mcp-apps.js";
+import {
+  MCP_DOCUMENT_LIVE_TOOL_NAMES,
+  MCP_TIMELINE_DIRECT_TOOL_NAMES,
+  MCP_UI_HINT_TOOL_NAMES,
+  TIMELINE_MCP_GENERATE_DIRECT_TOOLS,
+  TIMELINE_MCP_HOST_PARITY_TOOLS,
+  emitAdvisoryUiHint,
+  handleHeadlessTimelineFrameCapture,
+  registerPhase6McpParityTools
+} from "./mcp-timeline-parity.js";
+import { getServerDocumentBackend } from "./lib/document-backend.js";
 import { getWorkflowRuntimeEnvironment } from "./http-api.js";
+
+export {
+  MCP_DOCUMENT_LIVE_TOOL_NAMES,
+  MCP_TIMELINE_DIRECT_TOOL_NAMES,
+  MCP_UI_HINT_TOOL_NAMES,
+  TIMELINE_MCP_GENERATE_DIRECT_TOOLS,
+  TIMELINE_MCP_HOST_PARITY_TOOLS
+};
 
 const log = createLogger("nodetool.websocket.mcp-agent-tools");
 const execFile = promisify(execFileCallback);
@@ -162,7 +181,8 @@ export const MCP_SKILL_TOOL_NAMES: ReadonlySet<string> = new Set([
 export const MCP_GENERATION_TOOL_NAMES: ReadonlySet<string> = new Set([
   "list_generations",
   "get_generation",
-  "await_generation"
+  "await_generation",
+  "cancel_generation"
 ]);
 
 /**
@@ -1346,13 +1366,39 @@ export function registerAgentMcpTools(
           }
 
           // Workflow document tools have a server-side implementation and use the
-          // live editor when one is available. Other editor tools only exist in a
-          // connected renderer, so report the missing target clearly.
+          // live editor when one is available. Write-free advisory uiHint tools
+          // emit ephemeral `documents.uiHint` events when headless (zero DB
+          // writes). Other editor tools only exist in a connected renderer.
           if (isFrontendTool && !isWorkflowDocumentTool) {
+            if (MCP_UI_HINT_TOOL_NAMES.has(tool.name)) {
+              const backend =
+                options.documentBackend ?? getServerDocumentBackend(scope.userId);
+              return emitAdvisoryUiHint(backend, {
+                userId: scope.userId,
+                toolName: tool.name as
+                  | "ui_focus_nodes"
+                  | "ui_timeline_seek"
+                  | "ui_switch_tab",
+                rawArgs: args
+              });
+            }
             throw new Error(
               `${tool.name} needs a connected NodeTool editor; none is open.`
             );
           }
+        }
+        if (tool.name === "preview_timeline_frame") {
+          return handleHeadlessTimelineFrameCapture(
+            {
+              userId: scope.userId,
+              documentBackend: options.documentBackend,
+              timelineRenderOptions: options.timelineRenderOptions,
+              executeFrontend: (name, frontendArgs) =>
+                executeFrontendTool(options, scope.userId, name, frontendArgs)
+            },
+            tool.name,
+            args
+          );
         }
         const { renderer_id: _rendererId, ...serverArgs } = args;
         return entry.impl(run, serverArgs);
@@ -1528,6 +1574,20 @@ export function registerAgentMcpTools(
   // The rest of the direct set, for parity with every other entrance.
   for (const tool of promotedDirect) register(tool);
 
+  // Phase 6 parity: direct timeline authoring/music/generation tools,
+  // headless nodetool-timeline-render frame capture, write-free uiHint tools,
+  // and live document read/edit/undo/redo across all 10 kinds.
+  const phase6DirectTools = registerPhase6McpParityTools({
+    server,
+    userId: scope.userId,
+    capabilityRun,
+    documentBackend: options.documentBackend,
+    timelineRenderOptions: options.timelineRenderOptions,
+    executeFrontend: (toolName, args) =>
+      executeFrontendTool(options, scope.userId, toolName, args),
+    ensureProviders
+  });
+
   // Pack installs change this machine, so only a local session gets them.
   if (localFilePathsAllowed) registerPackMcpTools(server);
 
@@ -1664,6 +1724,7 @@ export function registerAgentMcpTools(
     (catalog ??= buildCapabilityCatalog(belt, [
       session.providerTool.name,
       ...directToolNames,
+      ...phase6DirectTools,
       "upload_asset",
       "download_asset"
     ]));
