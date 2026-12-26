@@ -53,6 +53,10 @@ import {
   createStorageHandler,
   type StorageHandlerOptions
 } from "./storage-api.js";
+import {
+  handleDocumentsLiveRequest,
+  isDocumentsLiveAction
+} from "./lib/documents-live-http.js";
 import { handleFileRequest } from "./file-api.js";
 import { extractAudio } from "./lib/media.js";
 import {
@@ -1718,6 +1722,23 @@ export async function handleApiRequest(
     );
     if (!workflowId) return errorResponse(404, "Not found");
     return handlePublicWorkflowById(request, workflowId);
+  }
+
+  // ── Unified live document routes ──────────────────────────────────
+  // Pattern: /api/documents/live/:kind/:id/{snapshot,deltas,op,batch,patch,undo,redo,checkpoint,ui-hint}
+  {
+    const liveDocMatch = pathname.match(
+      /^\/api\/documents\/live\/([^/]+)\/([^/]+)\/([a-z-]+)$/
+    );
+    if (liveDocMatch && isDocumentsLiveAction(liveDocMatch[3])) {
+      return handleDocumentsLiveRequest(
+        request,
+        decodeURIComponent(liveDocMatch[1]),
+        decodeURIComponent(liveDocMatch[2]),
+        liveDocMatch[3],
+        options
+      );
+    }
   }
 
   // ── Interactive debug sessions ─────────────────────────────────────

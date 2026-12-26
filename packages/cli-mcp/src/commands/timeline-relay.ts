@@ -1,9 +1,11 @@
 /**
  * Registration of `nodetool-mcp-relay`, the stdio MCP program of native
- * NodeTool apps (NodeTool Timeline and NodeTool Node Editor), in the config
- * files of local agent clients. Each app has its own entry name
- * (`nodetool-timeline`, `nodetool-node-editor`), so it sits beside the
- * NodeTool server entry that `@nodetool-ai/websocket/mcp-client-config` writes.
+ * NodeTool Timeline, in the config files of local agent clients
+ * (`nodetool-timeline`), sitting beside the NodeTool server entry that
+ * `@nodetool-ai/websocket/mcp-client-config` writes.
+ *
+ * `nodetool-node-editor` was retired in Phase 2 once headless workflow live
+ * ops and `run_workflow` moved onto the single `nodetool` MCP server.
  */
 import { accessSync, constants, existsSync, readFileSync, statSync } from "node:fs";
 import {
@@ -31,7 +33,7 @@ import {
   writeMcpClientEntry
 } from "@nodetool-ai/websocket/mcp-client-config";
 
-export type NativeRelayTargetId = "timeline" | "node-editor";
+export type NativeRelayTargetId = "timeline";
 
 export interface NativeRelayTarget {
   id: NativeRelayTargetId;
@@ -47,14 +49,6 @@ export interface NativeRelayTarget {
 export const TIMELINE_SERVER_NAME = "nodetool-timeline";
 export const TIMELINE_RELAY_ARGS = ["--app", "timeline"];
 
-export const NODE_EDITOR_SERVER_NAME = "nodetool-node-editor";
-export const NODE_EDITOR_RELAY_ARGS = [
-  "--app",
-  "node-editor",
-  "--title",
-  "NodeTool Node Editor"
-];
-
 export const NATIVE_RELAY_TARGETS = {
   timeline: {
     id: "timeline",
@@ -64,16 +58,6 @@ export const NATIVE_RELAY_TARGETS = {
     windowsDir: "NodeTool Timeline",
     relayArgs: TIMELINE_RELAY_ARGS,
     nativeDir: "timeline",
-    buildDirs: ["build-release", "build"]
-  },
-  "node-editor": {
-    id: "node-editor",
-    serverName: NODE_EDITOR_SERVER_NAME,
-    appTitle: "NodeTool Node Editor",
-    appBundle: "NodeTool Node Editor.app",
-    windowsDir: "NodeTool Node Editor",
-    relayArgs: NODE_EDITOR_RELAY_ARGS,
-    nativeDir: "node-editor",
     buildDirs: ["build-release", "build"]
   }
 } satisfies Record<NativeRelayTargetId, NativeRelayTarget>;

@@ -21,6 +21,7 @@
 import { createHash } from "node:crypto";
 import { basename, dirname } from "node:path";
 import { and, asc, desc, eq, gt, inArray, max } from "drizzle-orm";
+import { setDocumentBackendPortResolver } from "@nodetool-ai/agents";
 import { createLogger } from "@nodetool-ai/config";
 import {
   DaemonCapability,
@@ -1894,6 +1895,7 @@ export function installServerDocumentBackendResolver(
       ? args.daemonBackend
       : workspaceBackend;
   });
+  setDocumentBackendPortResolver((userId) => resolveDocumentBackend(userId));
 }
 
 /**
@@ -1924,33 +1926,60 @@ export function resetServerDocumentBackendDefaults(): void {
 // ── Typed Error Mapping (tRPC & HTTP) ───────────────────────────────────────
 
 export function rethrowDocumentBackendTrpcError(error: unknown): never {
+  if (!(error instanceof DocumentBackendError)) {
+    throw error;
+  }
+  const data = {
+    ...(error.conflictCode !== undefined && {
+      conflictCode: error.conflictCode
+    }),
+    ...(error.currentRevision !== undefined && {
+      currentRevision: error.currentRevision
+    }),
+    ...(error.currentUpdatedAt !== undefined && {
+      currentUpdatedAt: error.currentUpdatedAt
+    }),
+    ...(error.failedIndex !== undefined && {
+      failedIndex: error.failedIndex
+    }),
+    ...(error.details !== undefined && {
+      details: error.details as Record<string, unknown>
+    })
+  };
   if (error instanceof DocumentPayloadTooLargeError) {
     throwApiError(
       ApiErrorCode.INVALID_INPUT,
       error.message,
-      "PAYLOAD_TOO_LARGE"
+      "PAYLOAD_TOO_LARGE",
+      data
     );
   }
   if (error instanceof DocumentConflictError) {
-    throwApiError(ApiErrorCode.ALREADY_EXISTS, error.message, "CONFLICT");
+    throwApiError(ApiErrorCode.ALREADY_EXISTS, error.message, "CONFLICT", data);
   }
   if (error instanceof DocumentNotFoundError) {
-    throwApiError(ApiErrorCode.NOT_FOUND, error.message, "NOT_FOUND");
+    throwApiError(ApiErrorCode.NOT_FOUND, error.message, "NOT_FOUND", data);
   }
   if (error instanceof DocumentValidationError) {
-    throwApiError(ApiErrorCode.INVALID_INPUT, error.message, "BAD_REQUEST");
+    throwApiError(
+      ApiErrorCode.INVALID_INPUT,
+      error.message,
+      "BAD_REQUEST",
+      data
+    );
   }
   if (error instanceof DocumentForbiddenError) {
-    throwApiError(ApiErrorCode.FORBIDDEN, error.message, "FORBIDDEN");
+    throwApiError(ApiErrorCode.FORBIDDEN, error.message, "FORBIDDEN", data);
   }
   if (error instanceof DocumentUnsupportedError) {
-    throwApiError(ApiErrorCode.FORBIDDEN, error.message, "FORBIDDEN");
+    throwApiError(ApiErrorCode.FORBIDDEN, error.message, "FORBIDDEN", data);
   }
   if (error instanceof DocumentUnavailableError) {
     throwApiError(
       ApiErrorCode.SERVICE_UNAVAILABLE,
       error.message,
-      "PRECONDITION_FAILED"
+      "PRECONDITION_FAILED",
+      data
     );
   }
   throw error;
