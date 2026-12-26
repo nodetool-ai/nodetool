@@ -387,6 +387,92 @@ describe("daemon change-feed bridge", () => {
     ).toBeNull();
   });
 
+  it("forwards documents.live.v1 revision, base_revision, mutation_id, delta, history, ui_hint and normalizes sketch -> image_document", () => {
+    const deltaSignal = daemonChangeEventToResourceBusSignal(
+      {
+        kind: "sketch",
+        id: "sk_1",
+        projectId: "proj_1",
+        change: "updated",
+        revision: {
+          updatedAt: "2026-12-26T12:00:00.000Z",
+          schemaVersion: 1,
+          rev: 12
+        },
+        writerInstance: "native-sketch",
+        ownerId: "1",
+        baseRev: 11,
+        mutationId: "a".repeat(32),
+        deltaJson: JSON.stringify({ kind: "sketch", layers: ["l1"] }),
+        deltaOmitted: false,
+        history: {
+          canUndo: true,
+          canRedo: false,
+          undoLabel: "Paint",
+          redoLabel: "",
+          undoDepth: 4,
+          redoDepth: 0
+        }
+      },
+      "server-self"
+    );
+
+    expect(deltaSignal).toEqual({
+      resource_type: "imagedocument",
+      event: "updated",
+      resource: {
+        id: "sk_1",
+        project_id: "proj_1",
+        updated_at: "2026-12-26T12:00:00.000Z"
+      },
+      owner_user_id: "1",
+      writer_instance: "native-sketch",
+      schema_version: 1,
+      revision: 12,
+      base_revision: 11,
+      mutation_id: "a".repeat(32),
+      delta: { kind: "image_document", layers: ["l1"] },
+      delta_omitted: false,
+      history: {
+        canUndo: true,
+        canRedo: false,
+        undoLabel: "Paint",
+        redoLabel: "",
+        undoDepth: 4,
+        redoDepth: 0
+      }
+    });
+
+    const uiHintSignal = daemonChangeEventToResourceBusSignal(
+      {
+        kind: "workflow",
+        id: "wf_1",
+        projectId: "proj_1",
+        change: "ui_hint",
+        revision: null,
+        writerInstance: "mcp-agent",
+        ownerId: "1",
+        uiHint: {
+          hintType: "focus_nodes",
+          payload: { nodeIds: ["n1"] }
+        }
+      },
+      "server-self"
+    );
+
+    expect(uiHintSignal).toEqual({
+      resource_type: "workflow",
+      event: "ui_hint",
+      resource: { id: "wf_1", project_id: "proj_1" },
+      owner_user_id: "1",
+      writer_instance: "mcp-agent",
+      ui_hint: {
+        hintType: "focus_nodes",
+        payload: { nodeIds: ["n1"] }
+      }
+    });
+  });
+
   it("TSB11: coalesces a synchronous 13-kind resync burst into one resource_resync bus notification", async () => {
     const bus = new ResourceChangeBus("test-origin");
     const received: ResourceBusSignal[] = [];

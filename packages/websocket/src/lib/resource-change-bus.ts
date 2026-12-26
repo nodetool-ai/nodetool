@@ -2,6 +2,10 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { createLogger } from "@nodetool-ai/config";
 import {
+  documentHistorySummarySchema,
+  documentUiHintTypeSchema
+} from "@nodetool-ai/protocol";
+import {
   ModelObserver,
   type DBModel,
   type ModelChangeEvent,
@@ -15,7 +19,7 @@ import {
 const log = createLogger("nodetool.resource-change-bus");
 export const resourceChangePayloadSchema = z.object({
   resource_type: z.string(),
-  event: z.enum(["created", "updated", "deleted"]),
+  event: z.enum(["created", "updated", "deleted", "ui_hint"]),
   resource: z.record(z.string(), z.unknown()),
   ops: z.array(z.unknown()).optional(),
   owner_user_id: z.string().nullable().optional(),
@@ -27,7 +31,26 @@ export const resourceChangePayloadSchema = z.object({
   // last content write.
   writer_instance: z.string().optional(),
   // The schema version the stored document has.
-  schema_version: z.number().int().optional()
+  schema_version: z.number().int().optional(),
+  // Monotonic integer revision produced by a live document transition (D2 §5).
+  revision: z.number().int().nonnegative().optional(),
+  // Document revision immediately preceding this live transition.
+  base_revision: z.number().int().nonnegative().optional(),
+  // Originating 32-hex mutation id for optimistic self-echo settlement.
+  mutation_id: z.string().optional(),
+  // Structured incremental document delta emitted on live transitions.
+  delta: z.record(z.string(), z.unknown()).optional(),
+  // True when delta exceeded cap and clients must catch up via getDeltasSince / getSnapshot.
+  delta_omitted: z.boolean().optional(),
+  // Authoritative undo/redo stack summary after this transition.
+  history: documentHistorySummarySchema.optional(),
+  // Ephemeral advisory UI hint (never persisted or buffered in Feed::m_ring).
+  ui_hint: z
+    .object({
+      hintType: documentUiHintTypeSchema,
+      payload: z.record(z.string(), z.unknown())
+    })
+    .optional()
 });
 export type ResourceChange = z.infer<typeof resourceChangePayloadSchema>;
 export type ResourceBusSignal = ResourceChange | { type: "resource_resync" };

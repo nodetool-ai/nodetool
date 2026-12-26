@@ -1,0 +1,2003 @@
+/**
+ * Host `DocumentBackend` wiring and Drizzle SQLite/PostgreSQL persistence
+ * adapter for `packages/websocket` (D1, D2 §1, D2 §4–5, R8).
+ *
+ * Centralizes:
+ * - `DrizzleDocumentPersistence`: real SQLite/PostgreSQL persistence for
+ *   all 10 live document kinds (`revision`, `document_undo_entries` with
+ *   `actor_user_id` + 500 ms `groupId` coalescing + 100/30 entry & 16 MiB caps,
+ *   `document_revision_deltas` append-only log pruned to 64, and
+ *   `document_mutations` replay metadata pruned to 128).
+ * - `WorkspaceDocumentBackend` host security & side-effect hooks
+ *   (`lockDocumentRow`, `lockAccessEpochs`, `WorkflowCollaborator` +
+ *   `DocumentCollaborator` `mayEdit`, `checkSaveAttach`, `publishSave`,
+ *   `host.workflowSaved` for `TriggerService`, and `ResourceChangeBus` delta +
+ *   `ui_hint` broadcast).
+ * - Single-backend `DaemonDocumentBackend` connection with §6.5 `retire`
+ *   upgrade handoff and whole-backend fallback to `WorkspaceDocumentBackend`.
+ * - R8 process-wide resolver (`installServerDocumentBackendResolver`,
+ *   `getServerDocumentBackend`) and injectable `DocumentCoreEvaluator`.
+ */
+import { createHash } from "node:crypto";
+import { basename, dirname } from "node:path";
+import { and, asc, desc, eq, gt, inArray, max } from "drizzle-orm";
+import { createLogger } from "@nodetool-ai/config";
+import {
+  DaemonCapability,
+  DaemonClient,
+  endpointFor,
+  requestRetire,
+  SHIPPED_DAEMON_VERSION,
+  type ConnectOptions
+} from "@nodetool-ai/daemon-client";
+import {
+  DaemonDocumentBackend,
+  DocumentBackendError,
+  DocumentConflictError,
+  DocumentForbiddenError,
+  DocumentNotFoundError,
+  DocumentPayloadTooLargeError,
+  DocumentUnavailableError,
+  DocumentUnsupportedError,
+  DocumentValidationError,
+  WorkspaceDocumentBackend,
+  connectDaemonDocumentBackendWithFallback,
+  hasDocumentBackendResolver,
+  resolveDocumentBackend,
+  setDocumentBackendResolver,
+  shouldUseDaemonDocumentBackend,
+  type CommitCheckpointArgs,
+  type CommitLiveMutationArgs,
+  type CommitLiveMutationResult,
+  type DocumentBackend,
+  type DocumentCoreEvaluator,
+  type DocumentDaemonClient,
+  type DocumentPatchReducerRegistry,
+  type LiveDocumentRow,
+  type StoredDocumentMutation,
+  type StoredUndoEntry,
+  type WorkspaceDocumentPersistenceAdapter,
+  type WorkspaceDocumentSecurityHooks
+} from "@nodetool-ai/document-services/backend";
+import {
+  checkSaveAttach as refsCheckSaveAttach,
+  currentContent,
+  publishSave as refsPublishSave,
+  type DocumentContent
+} from "@nodetool-ai/document-services/refs";
+import { isDocumentSaveRefusal } from "@nodetool-ai/document-services/save-rules";
+import {
+  saveDocument,
+  type SaveDocumentRequest,
+  type SaveDocumentResult,
+  type SaveHost
+} from "@nodetool-ai/document-services/save";
+import {
+  Application,
+  Asset,
+  ImageDocument,
+  ImageDocumentVersion,
+  JsScript,
+  JsScriptVersion,
+  Script,
+  Storyboard,
+  TextDocumentVersion,
+  TimelineSequence,
+  TimelineSequenceVersion,
+  Workflow,
+  WorkflowVersion,
+  answeredProjectId,
+  applications,
+  assets,
+  createTimeOrderedUuid,
+  documentMutations,
+  documentRevisionDeltas,
+  documentUndoEntries,
+  games,
+  getDbType,
+  getPortableDb,
+  imageDocuments,
+  jsScripts,
+  lockAccessEpochs,
+  lockDocumentRow as modelsLockDocumentRow,
+  scripts,
+  storyboards,
+  timelineSequences,
+  withHeldEffects,
+  workflows
+} from "@nodetool-ai/models";
+import { forUpdate } from "@nodetool-ai/models/documents";
+import {
+  DEFAULT_DOCUMENT_UNDO_LIMIT,
+  DOCUMENT_COALESCE_WINDOW_MS,
+  DOCUMENT_LIVE_REQUIRED_CAPABILITIES,
+  DOCUMENT_MAX_QUEUE_BYTES,
+  EMPTY_DOCUMENT_HISTORY_SUMMARY,
+  SKETCH_DOCUMENT_UNDO_LIMIT,
+  isDraftVersionedKind,
+  isRecord,
+  isString,
+  normalizeLiveDocumentKind,
+  toRefDocumentKind,
+  type DocumentChangeEvent,
+  type DocumentCheckpointOutcome,
+  type DocumentDelta,
+  type DocumentHistorySummary,
+  type DocumentMutationOutcome,
+  type DocumentRevisionDeltaEntry,
+  type DocumentTransitionType,
+  type DocumentUiHintEvent,
+  type DocumentUndoPayloadFormat,
+  type LiveDocumentKind,
+  type RefDocumentKind
+} from "@nodetool-ai/protocol";
+import { ApiErrorCode, apiError } from "../error-codes.js";
+import { throwApiError } from "../trpc/error-formatter.js";
+import {
+  createNativeDocumentCoreEvaluator,
+  type NativeDocumentCoreEvaluator,
+  type NativeDocumentCoreEvaluatorOptions
+} from "./document-core-evaluator.js";
+import { documentSaveHost } from "./document-save-host.js";
+import {
+  LOCAL_DAEMON_OWNER_ID,
+  daemonKindToResourceType
+} from "./local-daemon-mode.js";
+import {
+  resourceChangeBus,
+  type ResourceChange,
+  type ResourceChangeBus
+} from "./resource-change-bus.js";
+import { syncTriggerRegistrations } from "./workflow-service.js";
+
+const log = createLogger("nodetool.websocket.document-backend");
+
+const MAX_DELTA_LOG_ENTRIES = 64;
+const MAX_MUTATION_RECORDS = 128;
+
+const utf8Encoder = new TextEncoder();
+
+function utf8ByteLength(value: string): number {
+  return utf8Encoder.encode(value).byteLength;
+}
+
+function sha256HexBytes(data: string | Uint8Array): string {
+  return createHash("sha256").update(data).digest("hex");
+}
+
+function parseJsonSafe(raw: unknown, fallback: unknown = {}): unknown {
+  if (typeof raw !== "string") {
+    return raw ?? fallback;
+  }
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+}
+
+function isWorkflowGraphLike(
+  value: unknown
+): value is { nodes: Record<string, unknown>[]; edges: Record<string, unknown>[] } {
+  return (
+    isRecord(value) &&
+    Array.isArray(value["nodes"]) &&
+    Array.isArray(value["edges"])
+  );
+}
+
+/**
+ * Normalize a stored `Workflow` row into the canonical live workflow document
+ * envelope (`{ id, name, description, tags, settings, access, graph }`).
+ */
+function buildWorkflowLiveDocument(row: typeof workflows.$inferSelect): Record<string, unknown> {
+  const graph = parseJsonSafe(row.graph, { nodes: [], edges: [] });
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description ?? "",
+    tags: Array.isArray(row.tags) ? row.tags : [],
+    settings: row.settings ?? null,
+    access: row.access,
+    graph
+  };
+}
+
+/**
+ * Extract the `graph` (and optional workflow metadata updates) from a committed
+ * `nextDocument` value, accepting either a full workflow envelope or a bare graph.
+ */
+function extractWorkflowRowUpdate(
+  nextDocument: unknown,
+  nextDocumentJson: string
+): {
+  graph: { nodes: Record<string, unknown>[]; edges: Record<string, unknown>[] };
+  name?: string;
+  description?: string;
+  tags?: string[] | null;
+  settings?: Record<string, unknown> | null;
+  access?: string;
+} {
+  const parsed = isRecord(nextDocument) ? nextDocument : parseJsonSafe(nextDocumentJson, {});
+  if (isRecord(parsed) && isWorkflowGraphLike(parsed["graph"])) {
+    const out: {
+      graph: { nodes: Record<string, unknown>[]; edges: Record<string, unknown>[] };
+      name?: string;
+      description?: string;
+      tags?: string[] | null;
+      settings?: Record<string, unknown> | null;
+      access?: string;
+    } = {
+      graph: parsed["graph"]
+    };
+    if (typeof parsed["name"] === "string") {
+      out.name = parsed["name"];
+    }
+    if (typeof parsed["description"] === "string") {
+      out.description = parsed["description"];
+    } else if (parsed["description"] === null) {
+      out.description = "";
+    }
+    if (Array.isArray(parsed["tags"])) {
+      out.tags = parsed["tags"].filter((t): t is string => typeof t === "string");
+    } else if (parsed["tags"] === null) {
+      out.tags = null;
+    }
+    if (isRecord(parsed["settings"]) || parsed["settings"] === null) {
+      out.settings = parsed["settings"] as Record<string, unknown> | null;
+    }
+    if (parsed["access"] === "public" || parsed["access"] === "private") {
+      out.access = parsed["access"];
+    }
+    return out;
+  }
+  if (isWorkflowGraphLike(parsed)) {
+    return { graph: parsed };
+  }
+  return { graph: { nodes: [], edges: [] } };
+}
+
+function asPayloadFormat(raw: string): DocumentUndoPayloadFormat {
+  if (raw === "delta" || raw === "patch" || raw === "snapshot_ref") {
+    return raw;
+  }
+  return "delta";
+}
+
+function asTransitionType(raw: string): DocumentTransitionType {
+  if (raw === "apply" || raw === "undo" || raw === "redo" || raw === "legacy_save") {
+    return raw;
+  }
+  return "apply";
+}
+
+function mapUndoRow(row: typeof documentUndoEntries.$inferSelect): StoredUndoEntry {
+  return {
+    id: row.id,
+    kind: row.kind as LiveDocumentKind,
+    documentId: row.document_id,
+    userId: row.user_id,
+    actorUserId: row.actor_user_id,
+    seq: row.seq,
+    state: row.state === "undone" ? "undone" : "applied",
+    ...(row.group_id !== null && { groupId: row.group_id }),
+    ...(row.mutation_id !== null && { mutationId: row.mutation_id }),
+    baseRevision: row.base_revision,
+    resultRevision: row.result_revision,
+    label: row.label,
+    actorInstance: row.actor_instance,
+    payloadFormat: asPayloadFormat(row.payload_format),
+    forwardPayload: row.forward_payload,
+    inversePayload: row.inverse_payload,
+    payloadBytes: row.payload_bytes,
+    createdAt: row.created_at
+  };
+}
+
+// ── Drizzle SQLite / PostgreSQL Persistence Adapter ─────────────────────────
+
+export interface DrizzleDocumentPersistenceOptions {
+  /** Clock override (for deterministic 500 ms `groupId` coalescing tests). */
+  readonly now?: () => number;
+  /** Per-document undo payload byte cap (defaults to `DOCUMENT_MAX_QUEUE_BYTES` = 16 MiB). */
+  readonly undoByteBudget?: number;
+  /** Maximum append-only delta rows kept per document (defaults to 64). */
+  readonly deltaLogLimit?: number;
+  /** Maximum idempotency mutation records kept per document (defaults to 128). */
+  readonly mutationRecordLimit?: number;
+}
+
+interface CommittedRowBroadcastMeta {
+  readonly ownerUserId: string;
+  readonly projectId: string;
+  readonly updatedAt: string;
+  readonly schemaVersion: number;
+}
+
+/**
+ * Production Drizzle persistence adapter for `WorkspaceDocumentBackend`.
+ * Uses `getPortableDb()` and Drizzle query builders so every read, write,
+ * lock, undo/redo transition, delta log append, and mutation replay works
+ * uniformly across both SQLite and PostgreSQL.
+ */
+export class DrizzleDocumentPersistence
+  implements WorkspaceDocumentPersistenceAdapter
+{
+  private readonly now: () => number;
+  private readonly undoByteBudget: number;
+  private readonly deltaLogLimit: number;
+  private readonly mutationRecordLimit: number;
+  private readonly recentRowMeta = new Map<string, CommittedRowBroadcastMeta>();
+
+  constructor(options: DrizzleDocumentPersistenceOptions = {}) {
+    this.now = options.now ?? (() => Date.now());
+    this.undoByteBudget = options.undoByteBudget ?? DOCUMENT_MAX_QUEUE_BYTES;
+    this.deltaLogLimit = options.deltaLogLimit ?? MAX_DELTA_LOG_ENTRIES;
+    this.mutationRecordLimit =
+      options.mutationRecordLimit ?? MAX_MUTATION_RECORDS;
+  }
+
+  /** Retrieve metadata captured on the latest commit for `ResourceChangeBus` fanout. */
+  consumeBroadcastMeta(
+    kind: LiveDocumentKind,
+    id: string
+  ): CommittedRowBroadcastMeta | undefined {
+    const key = `${kind}:${id}`;
+    const meta = this.recentRowMeta.get(key);
+    this.recentRowMeta.delete(key);
+    return meta;
+  }
+
+  async withTransaction<T>(run: () => Promise<T>): Promise<T> {
+    const { result } = await withHeldEffects(run);
+    return result;
+  }
+
+  async loadRow(
+    kind: LiveDocumentKind,
+    id: string
+  ): Promise<LiveDocumentRow | null> {
+    const db = getPortableDb();
+    switch (kind) {
+      case "workflow": {
+        const [row] = await db
+          .select()
+          .from(workflows)
+          .where(eq(workflows.id, id))
+          .limit(1);
+        if (!row) return null;
+        return {
+          id: row.id,
+          kind,
+          userId: row.user_id,
+          projectId: answeredProjectId(row.user_id, row.project_id),
+          revision: row.revision ?? 0,
+          updatedAt: row.updated_at,
+          schemaVersion: row.schema_version ?? 1,
+          document: buildWorkflowLiveDocument(row),
+          rawRow: new Workflow(row as Record<string, unknown>)
+        };
+      }
+      case "timeline": {
+        const [row] = await db
+          .select()
+          .from(timelineSequences)
+          .where(eq(timelineSequences.id, id))
+          .limit(1);
+        if (!row) return null;
+        return {
+          id: row.id,
+          kind,
+          userId: row.user_id,
+          projectId: answeredProjectId(row.user_id, row.project_id),
+          revision: row.revision ?? 0,
+          updatedAt: row.updated_at,
+          schemaVersion: row.schema_version ?? 1,
+          document: parseJsonSafe(row.document, {}),
+          rawRow: new TimelineSequence(row as Record<string, unknown>)
+        };
+      }
+      case "script": {
+        const [row] = await db
+          .select()
+          .from(scripts)
+          .where(eq(scripts.id, id))
+          .limit(1);
+        if (!row) return null;
+        return {
+          id: row.id,
+          kind,
+          userId: row.user_id,
+          projectId: answeredProjectId(row.user_id, row.project_id),
+          revision: row.revision ?? 0,
+          updatedAt: row.updated_at,
+          schemaVersion: 1,
+          document: parseJsonSafe(row.document, {}),
+          rawRow: new Script(row as Record<string, unknown>)
+        };
+      }
+      case "storyboard": {
+        const [row] = await db
+          .select()
+          .from(storyboards)
+          .where(eq(storyboards.id, id))
+          .limit(1);
+        if (!row) return null;
+        return {
+          id: row.id,
+          kind,
+          userId: row.user_id,
+          projectId: answeredProjectId(row.user_id, row.project_id),
+          revision: row.revision ?? 0,
+          updatedAt: row.updated_at,
+          schemaVersion: 1,
+          document: parseJsonSafe(row.document, {}),
+          rawRow: new Storyboard(row as Record<string, unknown>)
+        };
+      }
+      case "image_document": {
+        const [row] = await db
+          .select()
+          .from(imageDocuments)
+          .where(eq(imageDocuments.id, id))
+          .limit(1);
+        if (!row) return null;
+        return {
+          id: row.id,
+          kind,
+          userId: row.user_id,
+          projectId: answeredProjectId(row.user_id, row.project_id),
+          revision: row.revision ?? 0,
+          updatedAt: row.updated_at,
+          schemaVersion: 1,
+          document: parseJsonSafe(row.document, {}),
+          rawRow: new ImageDocument(row as Record<string, unknown>)
+        };
+      }
+      case "application": {
+        const [row] = await db
+          .select()
+          .from(applications)
+          .where(eq(applications.id, id))
+          .limit(1);
+        if (!row) return null;
+        return {
+          id: row.id,
+          kind,
+          userId: row.user_id,
+          projectId: answeredProjectId(row.user_id, row.project_id),
+          revision: row.revision ?? 0,
+          updatedAt: row.updated_at,
+          schemaVersion: 1,
+          document: parseJsonSafe(row.document, {}),
+          rawRow: new Application(row as Record<string, unknown>)
+        };
+      }
+      case "jsscript": {
+        const [row] = await db
+          .select()
+          .from(jsScripts)
+          .where(eq(jsScripts.id, id))
+          .limit(1);
+        if (!row) return null;
+        return {
+          id: row.id,
+          kind,
+          userId: row.user_id,
+          projectId: answeredProjectId(row.user_id, row.project_id),
+          revision: row.revision ?? 0,
+          updatedAt: row.updated_at,
+          schemaVersion: 1,
+          document: parseJsonSafe(row.document, {}),
+          rawRow: new JsScript(row as Record<string, unknown>)
+        };
+      }
+      case "game": {
+        const [row] = await db
+          .select()
+          .from(games)
+          .where(eq(games.id, id))
+          .limit(1);
+        if (!row) return null;
+        return {
+          id: row.id,
+          kind,
+          userId: row.user_id,
+          projectId: answeredProjectId(row.user_id, row.project_id),
+          revision: row.revision ?? 0,
+          updatedAt: row.updated_at,
+          schemaVersion: 1,
+          document: {
+            id: row.id,
+            name: row.name,
+            source_root: row.source_root,
+            current_revision: row.current_revision,
+            draft_updated_at: row.draft_updated_at,
+            draft_base_revision: row.draft_base_revision,
+            draft_version_id: row.draft_version_id
+          },
+          rawRow: row
+        };
+      }
+      case "model3d":
+      case "text-document": {
+        const [row] = await db
+          .select()
+          .from(assets)
+          .where(eq(assets.id, id))
+          .limit(1);
+        if (!row) return null;
+        return {
+          id: row.id,
+          kind,
+          userId: row.user_id,
+          projectId: answeredProjectId(row.user_id, row.project_id),
+          revision: row.revision ?? 0,
+          updatedAt: row.updated_at,
+          schemaVersion: 1,
+          document: {
+            id: row.id,
+            name: row.name,
+            content_type: row.content_type,
+            metadata: row.metadata ?? null,
+            workspace_path: row.workspace_path,
+            content_hash: row.content_hash
+          },
+          rawRow: new Asset(row as Record<string, unknown>)
+        };
+      }
+    }
+  }
+
+  async findMutation(
+    kind: LiveDocumentKind,
+    documentId: string,
+    mutationId: string
+  ): Promise<StoredDocumentMutation | null> {
+    const db = getPortableDb();
+    const [row] = await db
+      .select()
+      .from(documentMutations)
+      .where(
+        and(
+          eq(documentMutations.kind, kind),
+          eq(documentMutations.document_id, documentId),
+          eq(documentMutations.mutation_id, mutationId)
+        )
+      )
+      .limit(1);
+    if (!row || row.request_hash === null || row.outcome_json === null) {
+      return null;
+    }
+    try {
+      const outcome = JSON.parse(row.outcome_json) as DocumentMutationOutcome;
+      return {
+        mutationId: row.mutation_id,
+        requestHash: row.request_hash,
+        resultRevision: row.result_revision,
+        outcome
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async getHistorySummary(
+    kind: LiveDocumentKind,
+    documentId: string
+  ): Promise<DocumentHistorySummary> {
+    const db = getPortableDb();
+    const rows = await db
+      .select({
+        seq: documentUndoEntries.seq,
+        state: documentUndoEntries.state,
+        label: documentUndoEntries.label,
+        mutation_id: documentUndoEntries.mutation_id
+      })
+      .from(documentUndoEntries)
+      .where(
+        and(
+          eq(documentUndoEntries.kind, kind),
+          eq(documentUndoEntries.document_id, documentId)
+        )
+      )
+      .orderBy(asc(documentUndoEntries.seq));
+
+    if (rows.length === 0) {
+      return EMPTY_DOCUMENT_HISTORY_SUMMARY;
+    }
+
+    let undoDepth = 0;
+    let redoDepth = 0;
+    let topUndo: (typeof rows)[number] | undefined;
+    let topRedo: (typeof rows)[number] | undefined;
+
+    for (const row of rows) {
+      if (row.state === "applied") {
+        undoDepth += 1;
+        topUndo = row; // rows sorted asc -> last applied has max seq
+      } else if (row.state === "undone") {
+        redoDepth += 1;
+        if (topRedo === undefined) {
+          topRedo = row; // rows sorted asc -> first undone has min seq
+        }
+      }
+    }
+
+    return {
+      canUndo: undoDepth > 0,
+      canRedo: redoDepth > 0,
+      undoLabel: topUndo?.label ?? "",
+      redoLabel: topRedo?.label ?? "",
+      undoDepth,
+      redoDepth,
+      ...(topUndo !== undefined && { topUndoSeq: topUndo.seq }),
+      ...(topRedo !== undefined && { topRedoSeq: topRedo.seq }),
+      ...(topUndo?.mutation_id !== null &&
+        topUndo?.mutation_id !== undefined && {
+          topUndoMutationId: topUndo.mutation_id
+        }),
+      ...(topRedo?.mutation_id !== null &&
+        topRedo?.mutation_id !== undefined && {
+          topRedoMutationId: topRedo.mutation_id
+        })
+    };
+  }
+
+  async getTopUndoEntry(
+    kind: LiveDocumentKind,
+    documentId: string
+  ): Promise<StoredUndoEntry | null> {
+    const db = getPortableDb();
+    const [row] = await db
+      .select()
+      .from(documentUndoEntries)
+      .where(
+        and(
+          eq(documentUndoEntries.kind, kind),
+          eq(documentUndoEntries.document_id, documentId),
+          eq(documentUndoEntries.state, "applied")
+        )
+      )
+      .orderBy(desc(documentUndoEntries.seq))
+      .limit(1);
+    return row ? mapUndoRow(row) : null;
+  }
+
+  async getTopRedoEntry(
+    kind: LiveDocumentKind,
+    documentId: string
+  ): Promise<StoredUndoEntry | null> {
+    const db = getPortableDb();
+    const [row] = await db
+      .select()
+      .from(documentUndoEntries)
+      .where(
+        and(
+          eq(documentUndoEntries.kind, kind),
+          eq(documentUndoEntries.document_id, documentId),
+          eq(documentUndoEntries.state, "undone")
+        )
+      )
+      .orderBy(asc(documentUndoEntries.seq))
+      .limit(1);
+    return row ? mapUndoRow(row) : null;
+  }
+
+  async listRevisionDeltasSince(
+    kind: LiveDocumentKind,
+    documentId: string,
+    fromRevision: number
+  ): Promise<{
+    readonly deltas: readonly DocumentRevisionDeltaEntry[];
+    readonly fullReloadRequired: boolean;
+  }> {
+    const row = await this.loadRow(kind, documentId);
+    if (!row) {
+      return { deltas: [], fullReloadRequired: true };
+    }
+    if (fromRevision === row.revision) {
+      return { deltas: [], fullReloadRequired: false };
+    }
+    if (fromRevision > row.revision) {
+      return { deltas: [], fullReloadRequired: true };
+    }
+
+    const db = getPortableDb();
+    const entries = await db
+      .select()
+      .from(documentRevisionDeltas)
+      .where(
+        and(
+          eq(documentRevisionDeltas.kind, kind),
+          eq(documentRevisionDeltas.document_id, documentId),
+          gt(documentRevisionDeltas.revision, fromRevision)
+        )
+      )
+      .orderBy(asc(documentRevisionDeltas.revision));
+
+    if (entries.length === 0 || entries[0].base_revision !== fromRevision) {
+      return { deltas: [], fullReloadRequired: true };
+    }
+
+    const deltas: DocumentRevisionDeltaEntry[] = [];
+    let expectedBase = fromRevision;
+    for (const entry of entries) {
+      if (entry.base_revision !== expectedBase || entry.delta_omitted !== 0) {
+        return { deltas: [], fullReloadRequired: true };
+      }
+      let parsedDelta: DocumentDelta | undefined;
+      if (entry.delta_json !== null) {
+        try {
+          parsedDelta = JSON.parse(entry.delta_json) as DocumentDelta;
+        } catch {
+          return { deltas: [], fullReloadRequired: true };
+        }
+      }
+      deltas.push({
+        baseRevision: entry.base_revision,
+        revision: entry.revision,
+        transitionType: asTransitionType(entry.transition_type),
+        ...(entry.mutation_id !== null && { mutationId: entry.mutation_id }),
+        actorInstance: entry.actor_instance,
+        ...(parsedDelta !== undefined && { delta: parsedDelta })
+      });
+      expectedBase = entry.revision;
+    }
+
+    if (expectedBase !== row.revision) {
+      return { deltas: [], fullReloadRequired: true };
+    }
+    return { deltas, fullReloadRequired: false };
+  }
+
+  async commitMutation(
+    args: CommitLiveMutationArgs
+  ): Promise<CommitLiveMutationResult> {
+    const db = getPortableDb();
+    const nowMs = this.now();
+    const updatedAt = new Date(nowMs).toISOString();
+    const nextRevision = args.baseRevision + 1;
+
+    // 1. Update the authoritative document row (marking file_hash = NULL for column-backed JSON + sketch kinds).
+    await this.updateDocumentRow(args, nextRevision, updatedAt);
+
+    // 2. Update `document_undo_entries` (stack + 500 ms groupId coalescing + retention/byte pruning).
+    if (args.transitionType === "apply" && args.undoEntry) {
+      // Clear undone redo branch on new forward apply.
+      await db
+        .delete(documentUndoEntries)
+        .where(
+          and(
+            eq(documentUndoEntries.kind, args.kind),
+            eq(documentUndoEntries.document_id, args.id),
+            eq(documentUndoEntries.state, "undone")
+          )
+        );
+
+      const topApplied = await this.getTopUndoEntry(args.kind, args.id);
+      const canCoalesce =
+        topApplied !== null &&
+        args.undoEntry.groupId !== undefined &&
+        args.undoEntry.groupId.length > 0 &&
+        topApplied.groupId === args.undoEntry.groupId &&
+        topApplied.actorUserId === args.actorUserId &&
+        topApplied.actorInstance === args.actorInstance &&
+        nowMs - Date.parse(topApplied.createdAt) <= DOCUMENT_COALESCE_WINDOW_MS;
+
+      if (canCoalesce && topApplied) {
+        const nextForward = args.undoEntry.composeForward
+          ? args.undoEntry.composeForward(topApplied.forwardPayload)
+          : args.undoEntry.forwardPayload;
+        const payloadBytes =
+          utf8ByteLength(nextForward) +
+          utf8ByteLength(topApplied.inversePayload);
+        await db
+          .update(documentUndoEntries)
+          .set({
+            mutation_id: args.mutationId,
+            result_revision: nextRevision,
+            label: args.undoEntry.label || topApplied.label,
+            forward_payload: nextForward,
+            payload_bytes: payloadBytes,
+            created_at: updatedAt
+          })
+          .where(eq(documentUndoEntries.id, topApplied.id));
+      } else {
+        const [maxRow] = await db
+          .select({ maxSeq: max(documentUndoEntries.seq) })
+          .from(documentUndoEntries)
+          .where(
+            and(
+              eq(documentUndoEntries.kind, args.kind),
+              eq(documentUndoEntries.document_id, args.id)
+            )
+          );
+        const nextSeq = Number(maxRow?.maxSeq ?? 0) + 1;
+        const payloadBytes =
+          utf8ByteLength(args.undoEntry.forwardPayload) +
+          utf8ByteLength(args.undoEntry.inversePayload);
+
+        await db.insert(documentUndoEntries).values({
+          id: createTimeOrderedUuid(),
+          kind: args.kind,
+          document_id: args.id,
+          user_id: args.ownerUserId,
+          actor_user_id: args.actorUserId,
+          seq: nextSeq,
+          state: "applied",
+          group_id: args.undoEntry.groupId ?? null,
+          mutation_id: args.mutationId,
+          base_revision: args.baseRevision,
+          result_revision: nextRevision,
+          label: args.undoEntry.label,
+          actor_instance: args.actorInstance,
+          payload_format: args.undoEntry.payloadFormat,
+          forward_payload: args.undoEntry.forwardPayload,
+          inverse_payload: args.undoEntry.inversePayload,
+          payload_bytes: payloadBytes,
+          created_at: updatedAt
+        });
+      }
+
+      await this.pruneUndoEntries(args.kind, args.id);
+    } else if (
+      (args.transitionType === "undo" || args.transitionType === "redo") &&
+      args.flipUndoEntrySeq !== undefined
+    ) {
+      const targetState = args.transitionType === "undo" ? "undone" : "applied";
+      await db
+        .update(documentUndoEntries)
+        .set({ state: targetState })
+        .where(
+          and(
+            eq(documentUndoEntries.kind, args.kind),
+            eq(documentUndoEntries.document_id, args.id),
+            eq(documentUndoEntries.seq, args.flipUndoEntrySeq)
+          )
+        );
+    }
+
+    // 3. Append strictly monotonic row to `document_revision_deltas` and prune to newest 64.
+    const serializedDelta =
+      args.delta !== undefined && !args.deltaOmitted
+        ? JSON.stringify(args.delta)
+        : null;
+    await db.insert(documentRevisionDeltas).values({
+      kind: args.kind,
+      document_id: args.id,
+      user_id: args.ownerUserId,
+      revision: nextRevision,
+      base_revision: args.baseRevision,
+      transition_type: args.transitionType,
+      mutation_id: args.mutationId,
+      actor_instance: args.actorInstance,
+      delta_json: serializedDelta,
+      delta_omitted: args.deltaOmitted ? 1 : 0,
+      delta_bytes: args.deltaBytes,
+      created_at: updatedAt
+    });
+    await this.pruneRevisionDeltas(args.kind, args.id);
+
+    // 4. Reload updated row, compute history, and persist `document_mutations` replay envelope (prune to 128).
+    const updatedRow = await this.loadRow(args.kind, args.id);
+    if (!updatedRow) {
+      throw new DocumentNotFoundError(`Document ${args.kind}:${args.id} not found`);
+    }
+    const history = await this.getHistorySummary(args.kind, args.id);
+
+    const replayOutcome: DocumentMutationOutcome = {
+      kind: args.kind,
+      id: args.id,
+      baseRevision: args.baseRevision,
+      revision: nextRevision,
+      ...(args.rebasedFrom !== undefined && { rebasedFrom: args.rebasedFrom }),
+      updatedAt,
+      ...(!args.replayDeltaOmitted &&
+        args.delta !== undefined && { delta: args.delta }),
+      ...(args.replayDeltaOmitted && { deltaOmitted: true }),
+      history,
+      ...(args.idMap !== undefined && { idMap: args.idMap }),
+      replayed: false
+    };
+
+    await db.insert(documentMutations).values({
+      id: createTimeOrderedUuid(),
+      kind: args.kind,
+      document_id: args.id,
+      mutation_id: args.mutationId,
+      result_updated_at: updatedAt,
+      schema_version: updatedRow.schemaVersion,
+      stripped_json: "[]",
+      left_file_json: null,
+      result_revision: nextRevision,
+      request_hash: args.requestHash,
+      outcome_json: JSON.stringify(replayOutcome),
+      created_at: updatedAt
+    });
+    await this.pruneMutations(args.kind, args.id);
+
+    this.recentRowMeta.set(`${args.kind}:${args.id}`, {
+      ownerUserId: updatedRow.userId,
+      projectId: updatedRow.projectId,
+      updatedAt,
+      schemaVersion: updatedRow.schemaVersion
+    });
+
+    return {
+      revision: nextRevision,
+      updatedAt,
+      history,
+      updatedRow
+    };
+  }
+
+  async commitCheckpoint(
+    args: CommitCheckpointArgs
+  ): Promise<DocumentCheckpointOutcome> {
+    const row = await this.loadRow(args.kind, args.id);
+    if (!row) {
+      throw new DocumentNotFoundError(`Document ${args.kind}:${args.id} not found`);
+    }
+    if (
+      args.expectedRevision !== undefined &&
+      row.revision !== args.expectedRevision
+    ) {
+      throw new DocumentConflictError(
+        "revision_conflict",
+        `Expected revision ${args.expectedRevision}, current revision is ${row.revision}`,
+        { currentRevision: row.revision, currentUpdatedAt: row.updatedAt }
+      );
+    }
+
+    const fileHash =
+      args.materializedFileHash ??
+      (args.materializedFileBytes
+        ? sha256HexBytes(args.materializedFileBytes)
+        : sha256HexBytes(JSON.stringify(row.document)));
+
+    await this.updateDocumentFileHash(args.kind, args.id, fileHash);
+
+    let versionId: string | undefined;
+    if (isDraftVersionedKind(args.kind)) {
+      versionId = await this.createDraftVersionRow(row, args);
+    }
+
+    return {
+      kind: args.kind,
+      id: args.id,
+      revision: row.revision,
+      updatedAt: row.updatedAt,
+      fileHash,
+      ...(versionId !== undefined && { versionId })
+    };
+  }
+
+  /**
+   * Ensure a completed non-replayed `saveLegacy` monotonically increments the
+   * document's integer `revision` column (for tables whose legacy model update
+   * does not already bump `revision`) and appends a `legacy_save` entry with
+   * `delta_omitted = 1` to `document_revision_deltas` (D1 §1, D2 §5).
+   */
+  async recordLegacySaveRevision(args: {
+    readonly kind: LiveDocumentKind;
+    readonly id: string;
+    readonly ownerUserId: string;
+    readonly beforeRevision: number;
+    readonly currentRevision: number;
+    readonly mutationId?: string;
+    readonly actorInstance: string;
+    readonly updatedAt: string;
+  }): Promise<number> {
+    const nextRevision =
+      args.currentRevision > args.beforeRevision
+        ? args.currentRevision
+        : args.beforeRevision + 1;
+
+    if (args.currentRevision <= args.beforeRevision) {
+      await this.updateDocumentRevisionOnly(args.kind, args.id, nextRevision);
+    }
+
+    const db = getPortableDb();
+    await db
+      .insert(documentRevisionDeltas)
+      .values({
+        kind: args.kind,
+        document_id: args.id,
+        user_id: args.ownerUserId,
+        revision: nextRevision,
+        base_revision: args.beforeRevision,
+        transition_type: "legacy_save",
+        mutation_id: args.mutationId ?? null,
+        actor_instance: args.actorInstance,
+        delta_json: null,
+        delta_omitted: 1,
+        delta_bytes: 0,
+        created_at: args.updatedAt
+      })
+      .onConflictDoNothing();
+    await this.pruneRevisionDeltas(args.kind, args.id);
+
+    return nextRevision;
+  }
+
+  private async updateDocumentRevisionOnly(
+    kind: LiveDocumentKind,
+    id: string,
+    nextRevision: number
+  ): Promise<void> {
+    const db = getPortableDb();
+    switch (kind) {
+      case "workflow":
+        await db
+          .update(workflows)
+          .set({ revision: nextRevision })
+          .where(eq(workflows.id, id));
+        return;
+      case "timeline":
+        await db
+          .update(timelineSequences)
+          .set({ revision: nextRevision })
+          .where(eq(timelineSequences.id, id));
+        return;
+      case "script":
+        await db
+          .update(scripts)
+          .set({ revision: nextRevision })
+          .where(eq(scripts.id, id));
+        return;
+      case "storyboard":
+        await db
+          .update(storyboards)
+          .set({ revision: nextRevision })
+          .where(eq(storyboards.id, id));
+        return;
+      case "image_document":
+        await db
+          .update(imageDocuments)
+          .set({ revision: nextRevision })
+          .where(eq(imageDocuments.id, id));
+        return;
+      case "application":
+        await db
+          .update(applications)
+          .set({ revision: nextRevision })
+          .where(eq(applications.id, id));
+        return;
+      case "jsscript":
+        await db
+          .update(jsScripts)
+          .set({ revision: nextRevision })
+          .where(eq(jsScripts.id, id));
+        return;
+      case "game":
+        await db
+          .update(games)
+          .set({ revision: nextRevision })
+          .where(eq(games.id, id));
+        return;
+      case "model3d":
+      case "text-document":
+        await db
+          .update(assets)
+          .set({ revision: nextRevision })
+          .where(eq(assets.id, id));
+        return;
+    }
+  }
+
+  private async updateDocumentRow(
+    args: CommitLiveMutationArgs,
+    nextRevision: number,
+    updatedAt: string
+  ): Promise<void> {
+    const db = getPortableDb();
+    const writer = args.actorInstance.length > 0 ? args.actorInstance : null;
+
+    switch (args.kind) {
+      case "workflow": {
+        const update = extractWorkflowRowUpdate(
+          args.nextDocument,
+          args.nextDocumentJson
+        );
+        await db
+          .update(workflows)
+          .set({
+            graph: update.graph,
+            ...(update.name !== undefined && { name: update.name }),
+            ...(update.description !== undefined && {
+              description: update.description
+            }),
+            ...(update.tags !== undefined && { tags: update.tags }),
+            ...(update.settings !== undefined && { settings: update.settings }),
+            ...(update.access !== undefined && { access: update.access }),
+            revision: nextRevision,
+            updated_at: updatedAt,
+            file_hash: null,
+            last_writer_instance: writer
+          })
+          .where(eq(workflows.id, args.id));
+        return;
+      }
+      case "timeline": {
+        await db
+          .update(timelineSequences)
+          .set({
+            document: args.nextDocumentJson,
+            revision: nextRevision,
+            updated_at: updatedAt,
+            file_hash: null,
+            last_writer_instance: writer
+          })
+          .where(eq(timelineSequences.id, args.id));
+        return;
+      }
+      case "script": {
+        await db
+          .update(scripts)
+          .set({
+            document: args.nextDocumentJson,
+            revision: nextRevision,
+            updated_at: updatedAt,
+            file_hash: null
+          })
+          .where(eq(scripts.id, args.id));
+        return;
+      }
+      case "storyboard": {
+        await db
+          .update(storyboards)
+          .set({
+            document: args.nextDocumentJson,
+            revision: nextRevision,
+            updated_at: updatedAt,
+            file_hash: null
+          })
+          .where(eq(storyboards.id, args.id));
+        return;
+      }
+      case "image_document": {
+        await db
+          .update(imageDocuments)
+          .set({
+            document: args.nextDocumentJson,
+            revision: nextRevision,
+            updated_at: updatedAt,
+            file_hash: null
+          })
+          .where(eq(imageDocuments.id, args.id));
+        return;
+      }
+      case "application": {
+        await db
+          .update(applications)
+          .set({
+            document: args.nextDocumentJson,
+            revision: nextRevision,
+            updated_at: updatedAt,
+            file_hash: null
+          })
+          .where(eq(applications.id, args.id));
+        return;
+      }
+      case "jsscript": {
+        await db
+          .update(jsScripts)
+          .set({
+            document: args.nextDocumentJson,
+            revision: nextRevision,
+            updated_at: updatedAt,
+            file_hash: null
+          })
+          .where(eq(jsScripts.id, args.id));
+        return;
+      }
+      case "game": {
+        await db
+          .update(games)
+          .set({
+            revision: nextRevision,
+            draft_updated_at: updatedAt,
+            updated_at: updatedAt
+          })
+          .where(eq(games.id, args.id));
+        return;
+      }
+      case "model3d":
+      case "text-document": {
+        const nextHash = args.fileBytes
+          ? sha256HexBytes(args.fileBytes)
+          : undefined;
+        await db
+          .update(assets)
+          .set({
+            revision: nextRevision,
+            updated_at: updatedAt,
+            ...(nextHash !== undefined && { content_hash: nextHash })
+          })
+          .where(eq(assets.id, args.id));
+      }
+    }
+  }
+
+  private async updateDocumentFileHash(
+    kind: LiveDocumentKind,
+    id: string,
+    fileHash: string
+  ): Promise<void> {
+    const db = getPortableDb();
+    switch (kind) {
+      case "workflow":
+        await db
+          .update(workflows)
+          .set({ file_hash: fileHash })
+          .where(eq(workflows.id, id));
+        return;
+      case "timeline":
+        await db
+          .update(timelineSequences)
+          .set({ file_hash: fileHash })
+          .where(eq(timelineSequences.id, id));
+        return;
+      case "script":
+        await db
+          .update(scripts)
+          .set({ file_hash: fileHash })
+          .where(eq(scripts.id, id));
+        return;
+      case "storyboard":
+        await db
+          .update(storyboards)
+          .set({ file_hash: fileHash })
+          .where(eq(storyboards.id, id));
+        return;
+      case "image_document":
+        await db
+          .update(imageDocuments)
+          .set({ file_hash: fileHash })
+          .where(eq(imageDocuments.id, id));
+        return;
+      case "application":
+        await db
+          .update(applications)
+          .set({ file_hash: fileHash })
+          .where(eq(applications.id, id));
+        return;
+      case "jsscript":
+        await db
+          .update(jsScripts)
+          .set({ file_hash: fileHash })
+          .where(eq(jsScripts.id, id));
+        return;
+      case "model3d":
+      case "text-document":
+        await db
+          .update(assets)
+          .set({ content_hash: fileHash })
+          .where(eq(assets.id, id));
+        return;
+      case "game":
+        return;
+    }
+  }
+
+  private async createDraftVersionRow(
+    row: LiveDocumentRow,
+    args: CommitCheckpointArgs
+  ): Promise<string | undefined> {
+    const saveType = args.saveType === "autosave" ? "autosave" : "manual";
+    switch (row.kind) {
+      case "workflow": {
+        const wf = row.rawRow as Workflow;
+        const version = await WorkflowVersion.nextVersion(wf.id);
+        const created = await WorkflowVersion.create<WorkflowVersion>({
+          id: createTimeOrderedUuid(),
+          workflow_id: wf.id,
+          user_id: wf.user_id,
+          name: args.name ?? wf.name,
+          description: wf.description ?? null,
+          graph: wf.graph,
+          version,
+          save_type: args.saveType ?? "checkpoint",
+          created_at: new Date(this.now()).toISOString()
+        });
+        return created.id;
+      }
+      case "timeline": {
+        const seq = row.rawRow as TimelineSequence;
+        const created = await TimelineSequenceVersion.snapshot(seq, {
+          saveType,
+          name: args.name ?? null
+        });
+        return created.id;
+      }
+      case "image_document": {
+        const img = row.rawRow as ImageDocument;
+        const created = await ImageDocumentVersion.snapshot(img, {
+          saveType,
+          name: args.name ?? null
+        });
+        return created.id;
+      }
+      case "jsscript": {
+        const script = row.rawRow as JsScript;
+        const created = await JsScriptVersion.snapshot(script, {
+          saveType,
+          name: args.name ?? null
+        });
+        return created.id;
+      }
+      case "text-document": {
+        const content = args.materializedFileBytes
+          ? new TextDecoder("utf-8").decode(args.materializedFileBytes)
+          : JSON.stringify(row.document);
+        const created = await TextDocumentVersion.snapshot({
+          assetId: row.id,
+          userId: row.userId,
+          content,
+          saveType,
+          name: args.name ?? null
+        });
+        return created.id;
+      }
+      default:
+        return undefined;
+    }
+  }
+
+  private async pruneUndoEntries(
+    kind: LiveDocumentKind,
+    documentId: string
+  ): Promise<void> {
+    const db = getPortableDb();
+    const maxEntries =
+      kind === "image_document"
+        ? SKETCH_DOCUMENT_UNDO_LIMIT
+        : DEFAULT_DOCUMENT_UNDO_LIMIT;
+    const applied = await db
+      .select({
+        id: documentUndoEntries.id,
+        payload_bytes: documentUndoEntries.payload_bytes
+      })
+      .from(documentUndoEntries)
+      .where(
+        and(
+          eq(documentUndoEntries.kind, kind),
+          eq(documentUndoEntries.document_id, documentId),
+          eq(documentUndoEntries.state, "applied")
+        )
+      )
+      .orderBy(asc(documentUndoEntries.seq));
+
+    const toDelete: string[] = [];
+    let startIdx = 0;
+    while (applied.length - startIdx > maxEntries && applied.length - startIdx > 1) {
+      toDelete.push(applied[startIdx].id);
+      startIdx += 1;
+    }
+    let totalBytes = 0;
+    for (let i = startIdx; i < applied.length; i += 1) {
+      totalBytes += applied[i].payload_bytes;
+    }
+    while (totalBytes > this.undoByteBudget && applied.length - startIdx > 1) {
+      totalBytes -= applied[startIdx].payload_bytes;
+      toDelete.push(applied[startIdx].id);
+      startIdx += 1;
+    }
+
+    if (toDelete.length > 0) {
+      await db
+        .delete(documentUndoEntries)
+        .where(inArray(documentUndoEntries.id, toDelete));
+    }
+  }
+
+  private async pruneRevisionDeltas(
+    kind: LiveDocumentKind,
+    documentId: string
+  ): Promise<void> {
+    const db = getPortableDb();
+    const rows = await db
+      .select({ revision: documentRevisionDeltas.revision })
+      .from(documentRevisionDeltas)
+      .where(
+        and(
+          eq(documentRevisionDeltas.kind, kind),
+          eq(documentRevisionDeltas.document_id, documentId)
+        )
+      )
+      .orderBy(desc(documentRevisionDeltas.revision));
+
+    if (rows.length <= this.deltaLogLimit) {
+      return;
+    }
+    const excessRevs = rows
+      .slice(this.deltaLogLimit)
+      .map((row) => row.revision);
+    if (excessRevs.length > 0) {
+      await db
+        .delete(documentRevisionDeltas)
+        .where(
+          and(
+            eq(documentRevisionDeltas.kind, kind),
+            eq(documentRevisionDeltas.document_id, documentId),
+            inArray(documentRevisionDeltas.revision, excessRevs)
+          )
+        );
+    }
+  }
+
+  private async pruneMutations(
+    kind: LiveDocumentKind,
+    documentId: string
+  ): Promise<void> {
+    const db = getPortableDb();
+    const rows = await db
+      .select({ id: documentMutations.id })
+      .from(documentMutations)
+      .where(
+        and(
+          eq(documentMutations.kind, kind),
+          eq(documentMutations.document_id, documentId)
+        )
+      )
+      .orderBy(desc(documentMutations.created_at), desc(documentMutations.id));
+
+    if (rows.length <= this.mutationRecordLimit) {
+      return;
+    }
+    const excessIds = rows.slice(this.mutationRecordLimit).map((row) => row.id);
+    if (excessIds.length > 0) {
+      await db
+        .delete(documentMutations)
+        .where(inArray(documentMutations.id, excessIds));
+    }
+  }
+}
+
+// ── Host Security, Trigger, and ResourceChangeBus Hooks ─────────────────────
+
+async function lockLiveDocumentRow(
+  kind: LiveDocumentKind,
+  id: string
+): Promise<void> {
+  const refKind = toRefDocumentKind(kind);
+  if (refKind !== null) {
+    await modelsLockDocumentRow(refKind, id);
+    return;
+  }
+  if (getDbType() !== "postgres") {
+    return;
+  }
+  const db = getPortableDb();
+  if (kind === "game") {
+    await forUpdate(db.select({ id: games.id }).from(games).where(eq(games.id, id)));
+  } else {
+    await forUpdate(db.select({ id: assets.id }).from(assets).where(eq(assets.id, id)));
+  }
+}
+
+function buildAttachContentForKind(
+  kind: LiveDocumentKind,
+  row: LiveDocumentRow,
+  nextDocument: unknown,
+  nextDocumentJson: string
+): DocumentContent {
+  if (kind === "workflow") {
+    return extractWorkflowRowUpdate(nextDocument, nextDocumentJson)
+      .graph as DocumentContent;
+  }
+  if (kind === "image_document") {
+    const img = row.rawRow as ImageDocument | undefined;
+    return {
+      document: (isRecord(nextDocument)
+        ? nextDocument
+        : parseJsonSafe(nextDocumentJson, {})) as DocumentContent,
+      thumbnail_asset_id: img?.thumbnail_asset_id ?? null
+    } as DocumentContent;
+  }
+  return nextDocumentJson as DocumentContent;
+}
+
+export interface CreateServerWorkspaceDocumentBackendOptions
+  extends DrizzleDocumentPersistenceOptions {
+  /** Injectable C++20 N-API/WASM evaluator (wired to `@nodetool-ai/document-cores`). */
+  readonly evaluator?: DocumentCoreEvaluator;
+  /** Optional DI registry for Stage-A patch reducers. */
+  readonly reducers?: DocumentPatchReducerRegistry;
+  /** Override `ResourceChangeBus` instance (defaults to process-wide `resourceChangeBus`). */
+  readonly bus?: ResourceChangeBus;
+  /** Override `workflowSaved` hook (defaults to `syncTriggerRegistrations`). */
+  readonly workflowSaved?: SaveHost["workflowSaved"];
+  /** Optional extra hook overrides for tests. */
+  readonly hooks?: Partial<WorkspaceDocumentSecurityHooks>;
+}
+
+/**
+ * Construct a `WorkspaceDocumentBackend` wired with `DrizzleDocumentPersistence`,
+ * SQLite/Postgres row + access-epoch locking, `checkSaveAttach` / `publishSave`,
+ * `TriggerService` (`syncTriggerRegistrations`), and `ResourceChangeBus` delta
+ * + `ui_hint` broadcasting.
+ */
+export function createServerWorkspaceDocumentBackend(
+  options: CreateServerWorkspaceDocumentBackendOptions = {}
+): WorkspaceDocumentBackend {
+  const persistence = new DrizzleDocumentPersistence(options);
+  const bus = options.bus ?? resourceChangeBus;
+
+  const publishLiveChange = async (event: DocumentChangeEvent): Promise<void> => {
+    const meta = persistence.consumeBroadcastMeta(event.kind, event.id);
+    const loaded = meta ? null : await persistence.loadRow(event.kind, event.id);
+    const ownerUserId = meta?.ownerUserId ?? loaded?.userId ?? null;
+    const projectId = meta?.projectId ?? loaded?.projectId;
+    const updatedAt = meta?.updatedAt ?? loaded?.updatedAt;
+    const schemaVersion = meta?.schemaVersion ?? loaded?.schemaVersion;
+
+    const resource: Record<string, unknown> = { id: event.id };
+    if (projectId) {
+      resource["project_id"] = projectId;
+    }
+    if (updatedAt) {
+      resource["updated_at"] = updatedAt;
+    }
+    const payload: ResourceChange = {
+      resource_type: daemonKindToResourceType(event.kind),
+      event: "updated",
+      resource,
+      owner_user_id: ownerUserId,
+      revision: event.revision,
+      base_revision: event.baseRevision,
+      ...(event.mutationId !== undefined && { mutation_id: event.mutationId }),
+      ...(event.writerInstance !== undefined &&
+        event.writerInstance.length > 0 && {
+          writer_instance: event.writerInstance
+        }),
+      ...(schemaVersion !== undefined && { schema_version: schemaVersion }),
+      ...(event.delta !== undefined &&
+        !event.deltaOmitted && {
+          delta: event.delta as Record<string, unknown>
+        }),
+      ...(event.deltaOmitted && { delta_omitted: true }),
+      ...(event.history !== undefined && { history: event.history })
+    };
+    bus.publish(payload);
+  };
+
+  const publishLiveUiHint = async (event: DocumentUiHintEvent): Promise<void> => {
+    const loaded = await persistence.loadRow(event.kind, event.id);
+    const resource: Record<string, unknown> = { id: event.id };
+    if (loaded?.projectId) {
+      resource["project_id"] = loaded.projectId;
+    }
+    const payload: ResourceChange = {
+      resource_type: daemonKindToResourceType(event.kind),
+      event: "ui_hint",
+      resource,
+      owner_user_id: loaded?.userId ?? null,
+      ...(event.writerInstance !== undefined &&
+        event.writerInstance.length > 0 && {
+          writer_instance: event.writerInstance
+        }),
+      ui_hint: {
+        hintType: event.hintType,
+        payload: { ...event.payload }
+      }
+    };
+    bus.publish(payload);
+  };
+
+  const hooks: WorkspaceDocumentSecurityHooks = {
+    lockDocumentRow: lockLiveDocumentRow,
+    lockAccessEpochs: async (keys) => {
+      await lockAccessEpochs(keys);
+    },
+    checkSaveAttach: async ({ kind, row, userId, nextDocument, nextDocumentJson }) => {
+      const refKind = toRefDocumentKind(kind);
+      if (refKind === null || row.rawRow === undefined) {
+        return { toAdmit: [] };
+      }
+      const rawRowWithOwner = row.rawRow as { id: string; user_id: string };
+      const before = currentContent(refKind, rawRowWithOwner);
+      const nextContent = buildAttachContentForKind(
+        kind,
+        row,
+        nextDocument,
+        nextDocumentJson
+      );
+      try {
+        return await refsCheckSaveAttach(
+          refKind,
+          { id: row.id, user_id: row.userId, before },
+          userId,
+          nextContent
+        );
+      } catch (error) {
+        if (isDocumentSaveRefusal(error) && error.code === ApiErrorCode.FILE_NOT_READABLE) {
+          throw new DocumentForbiddenError(error.message, {
+            details: { apiCode: ApiErrorCode.FILE_NOT_READABLE },
+            cause: error
+          });
+        }
+        throw error;
+      }
+    },
+    publishSave: async ({ kind, row, refs }) => {
+      const refKind = toRefDocumentKind(kind);
+      if (refKind === null || row.rawRow === undefined) {
+        return;
+      }
+      const rawRowWithOwner = row.rawRow as { id: string; user_id: string };
+      await refsPublishSave(refKind, rawRowWithOwner, [], refs);
+    },
+    publishChangeEvent: publishLiveChange,
+    publishUiHint: publishLiveUiHint,
+    ...options.hooks
+  };
+
+  const saveHost: SaveHost = {
+    ...documentSaveHost,
+    workflowSaved: options.workflowSaved ?? syncTriggerRegistrations
+  };
+
+  const evaluator =
+    options.evaluator ??
+    defaultServerDocumentCoreEvaluator ??
+    getDefaultNativeDocumentCoreEvaluator();
+
+  const saveLegacy = async <K extends RefDocumentKind>(
+    req: SaveDocumentRequest<K>
+  ): Promise<SaveDocumentResult<K>> => {
+    const liveKind = normalizeLiveDocumentKind(req.kind);
+    const beforeRow = await persistence.loadRow(liveKind, req.id);
+    const result = await saveDocument({
+      ...req,
+      host: req.host ?? saveHost
+    });
+    if (!result.replayed) {
+      const afterRow = await persistence.loadRow(liveKind, result.row.id);
+      if (afterRow !== null) {
+        const beforeRevision = beforeRow?.revision ?? Math.max(0, afterRow.revision - 1);
+        const nextRevision = await persistence.recordLegacySaveRevision({
+          kind: liveKind,
+          id: afterRow.id,
+          ownerUserId: afterRow.userId,
+          beforeRevision,
+          currentRevision: afterRow.revision,
+          mutationId: req.mutationId,
+          actorInstance: req.editingInstance ?? "",
+          updatedAt: result.revision.updatedAt
+        });
+        if ("revision" in result.row) {
+          (result.row as { revision: number }).revision = nextRevision;
+        }
+      }
+    }
+    return result;
+  };
+
+  return new WorkspaceDocumentBackend({
+    persistence,
+    evaluator,
+    reducers: options.reducers,
+    hooks,
+    host: saveHost,
+    saveLegacy
+  });
+}
+
+// ── Daemon Connection with §6.5 Retire Upgrade Handoff ──────────────────────
+
+export interface ConnectServerDocumentBackendOptions
+  extends CreateServerWorkspaceDocumentBackendOptions {
+  readonly database: string;
+  readonly start?: boolean;
+  readonly daemonArgs?: readonly string[];
+  readonly daemonPath?: string;
+  /** Optional custom connector for tests (defaults to `DaemonClient.connect`). */
+  readonly connectClient?: (
+    options: Omit<ConnectOptions, "identity"> & {
+      readonly identity: ConnectOptions["identity"];
+    }
+  ) => Promise<DocumentDaemonClient>;
+  /** Optional §6.5 retire trigger for tests (defaults to `requestRetire`). */
+  readonly retireDaemon?: (database: string) => Promise<void>;
+}
+
+export interface ServerDocumentBackendHandle {
+  readonly mode: "daemon" | "workspace_fallback";
+  readonly client: DocumentDaemonClient | null;
+  readonly daemonBackend: DaemonDocumentBackend | null;
+  readonly workspaceBackend: WorkspaceDocumentBackend;
+  readonly retired: boolean;
+  close(): Promise<void>;
+}
+
+/**
+ * Connect the dedicated `nodetool-server-documents` `DaemonDocumentBackend`
+ * requiring `documents.live.v1` (+ companion capabilities) with §6.5 `retire`
+ * upgrade handoff and whole-backend fallback to `WorkspaceDocumentBackend` (D2 §1).
+ */
+export async function connectServerDocumentBackend(
+  options: ConnectServerDocumentBackendOptions
+): Promise<ServerDocumentBackendHandle> {
+  const workspaceBackend = createServerWorkspaceDocumentBackend(options);
+  const connectClient =
+    options.connectClient ??
+    ((opts: ConnectOptions) => DaemonClient.connect(opts));
+  const identity = {
+    kind: "trusted" as const,
+    name: "nodetool-server-documents"
+  };
+
+  const openClient = async (): Promise<DocumentDaemonClient> =>
+    connectClient({
+      database: options.database,
+      identity,
+      start: options.start ?? true,
+      ...(options.daemonArgs !== undefined && {
+        daemonArgs: [...options.daemonArgs]
+      }),
+      ...(options.daemonPath !== undefined && {
+        daemonPath: options.daemonPath
+      })
+    });
+
+  let initialClient: DocumentDaemonClient;
+  try {
+    initialClient = await openClient();
+  } catch (error) {
+    if (
+      isRecord(error) &&
+      (error["code"] === "missing_capability" || error["code"] === "unsupported")
+    ) {
+      log.warn(
+        "Connected nodetool-daemon lacks documents.live.v1; falling back to WorkspaceDocumentBackend as a whole",
+        { error: isString(error["message"]) ? error["message"] : String(error) }
+      );
+      return {
+        mode: "workspace_fallback",
+        client: null,
+        daemonBackend: null,
+        workspaceBackend,
+        retired: false,
+        async close() {}
+      };
+    }
+    throw error;
+  }
+
+  const resolved = await connectDaemonDocumentBackendWithFallback({
+    client: initialClient,
+    retireAndReconnect: async (staleClient) => {
+      try {
+        if (options.retireDaemon) {
+          await options.retireDaemon(options.database);
+        } else if (typeof staleClient.retire === "function") {
+          await staleClient.retire("upgrade");
+        } else {
+          const endpoint = await endpointFor(
+            dirname(options.database),
+            basename(options.database)
+          );
+          await requestRetire(endpoint, SHIPPED_DAEMON_VERSION);
+        }
+      } finally {
+        await staleClient.close?.().catch(() => undefined);
+      }
+      return openClient();
+    },
+    fallbackBackend: () => workspaceBackend
+  });
+
+  if (resolved.mode === "workspace-fallback") {
+    await initialClient.close?.().catch(() => undefined);
+    log.warn(
+      "nodetool-daemon lacks required live document capabilities after upgrade check; falling back to WorkspaceDocumentBackend",
+      {
+        missingCapabilities: resolved.missingCapabilities,
+        required: [...DOCUMENT_LIVE_REQUIRED_CAPABILITIES]
+      }
+    );
+    return {
+      mode: "workspace_fallback",
+      client: null,
+      daemonBackend: null,
+      workspaceBackend,
+      retired: resolved.retired,
+      async close() {}
+    };
+  }
+
+  return {
+    mode: "daemon",
+    client: resolved.client,
+    daemonBackend: resolved.backend,
+    workspaceBackend,
+    retired: resolved.retired,
+    async close() {
+      await resolved.client.close?.();
+    }
+  };
+}
+
+// ── Process-Wide R8 Resolver & Injectable Core Evaluator ────────────────────
+
+let defaultNativeDocumentCoreEvaluator: NativeDocumentCoreEvaluator | null =
+  null;
+let defaultServerDocumentCoreEvaluator: DocumentCoreEvaluator | undefined;
+let defaultServerWorkspaceDocumentBackend: WorkspaceDocumentBackend | null =
+  null;
+
+function getDefaultNativeDocumentCoreEvaluator(): NativeDocumentCoreEvaluator {
+  defaultNativeDocumentCoreEvaluator ??= createNativeDocumentCoreEvaluator();
+  return defaultNativeDocumentCoreEvaluator;
+}
+
+/**
+ * Register (or clear) the process-wide `DocumentCoreEvaluator` override.
+ * When unset, `createServerWorkspaceDocumentBackend` and
+ * `getServerDocumentBackend` default to `createNativeDocumentCoreEvaluator()`
+ * (`@nodetool-ai/document-cores` C++20 N-API addon with WASM fallback).
+ * Resets the lazily constructed default `WorkspaceDocumentBackend`.
+ */
+export function setServerDocumentCoreEvaluator(
+  evaluator: DocumentCoreEvaluator | undefined
+): void {
+  defaultServerDocumentCoreEvaluator = evaluator;
+  defaultServerWorkspaceDocumentBackend = null;
+}
+
+/** Return the active default `DocumentCoreEvaluator` (override or native C++20 core). */
+export function getServerDocumentCoreEvaluator(): DocumentCoreEvaluator {
+  return (
+    defaultServerDocumentCoreEvaluator ??
+    getDefaultNativeDocumentCoreEvaluator()
+  );
+}
+
+export interface InstallServerDocumentBackendResolverOptions {
+  readonly usingDaemonDb: () => boolean;
+  readonly daemonBackend: DaemonDocumentBackend | null;
+  readonly workspaceBackend?: WorkspaceDocumentBackend;
+  readonly daemonDisabled?: () => boolean;
+  readonly enforceAuth?: () => boolean;
+  readonly isMultiTenant?: () => boolean;
+  readonly authProvider?: () => string | undefined;
+}
+
+/**
+ * Install the process-wide `DocumentBackend` resolver enforcing rule R8:
+ * `DaemonDocumentBackend` is selected ONLY when the daemon backend is active,
+ * `userId === LOCAL_DAEMON_OWNER_ID` (`"1"`), and `documents.live.v1` connected;
+ * every other caller resolves to `WorkspaceDocumentBackend`.
+ */
+export function installServerDocumentBackendResolver(
+  args: InstallServerDocumentBackendResolverOptions
+): void {
+  const workspaceBackend =
+    args.workspaceBackend ??
+    createServerWorkspaceDocumentBackend({
+      evaluator: getServerDocumentCoreEvaluator()
+    });
+  setDocumentBackendResolver((userId) => {
+    const useDaemon =
+      args.daemonBackend !== null &&
+      shouldUseDaemonDocumentBackend({
+        databaseBackend: args.usingDaemonDb() ? "daemon" : "sqlite",
+        userId,
+        daemonDisabled: args.daemonDisabled?.(),
+        enforceAuth: args.enforceAuth?.(),
+        isMultiTenant: args.isMultiTenant?.(),
+        authProvider: args.authProvider?.()
+      });
+    return useDaemon && args.daemonBackend !== null
+      ? args.daemonBackend
+      : workspaceBackend;
+  });
+}
+
+/**
+ * Resolve the active `DocumentBackend` for `userId` (rule R8).
+ *
+ * Uses the installed process-wide resolver when present; otherwise lazily
+ * creates the default Drizzle-backed `WorkspaceDocumentBackend` wired to the
+ * active `DocumentCoreEvaluator` (defaulting to `@nodetool-ai/document-cores`
+ * N-API/WASM).
+ */
+export function getServerDocumentBackend(userId: string): DocumentBackend {
+  if (hasDocumentBackendResolver()) {
+    return resolveDocumentBackend(userId);
+  }
+  defaultServerWorkspaceDocumentBackend ??= createServerWorkspaceDocumentBackend({
+    evaluator: getServerDocumentCoreEvaluator()
+  });
+  return defaultServerWorkspaceDocumentBackend;
+}
+
+/** Reset lazy default workspace backend and evaluator overrides (for tests). */
+export function resetServerDocumentBackendDefaults(): void {
+  defaultServerWorkspaceDocumentBackend = null;
+  defaultServerDocumentCoreEvaluator = undefined;
+  defaultNativeDocumentCoreEvaluator = null;
+}
+
+// ── Typed Error Mapping (tRPC & HTTP) ───────────────────────────────────────
+
+export function rethrowDocumentBackendTrpcError(error: unknown): never {
+  if (error instanceof DocumentPayloadTooLargeError) {
+    throwApiError(
+      ApiErrorCode.INVALID_INPUT,
+      error.message,
+      "PAYLOAD_TOO_LARGE"
+    );
+  }
+  if (error instanceof DocumentConflictError) {
+    throwApiError(ApiErrorCode.ALREADY_EXISTS, error.message, "CONFLICT");
+  }
+  if (error instanceof DocumentNotFoundError) {
+    throwApiError(ApiErrorCode.NOT_FOUND, error.message, "NOT_FOUND");
+  }
+  if (error instanceof DocumentValidationError) {
+    throwApiError(ApiErrorCode.INVALID_INPUT, error.message, "BAD_REQUEST");
+  }
+  if (error instanceof DocumentForbiddenError) {
+    throwApiError(ApiErrorCode.FORBIDDEN, error.message, "FORBIDDEN");
+  }
+  if (error instanceof DocumentUnsupportedError) {
+    throwApiError(ApiErrorCode.FORBIDDEN, error.message, "FORBIDDEN");
+  }
+  if (error instanceof DocumentUnavailableError) {
+    throwApiError(
+      ApiErrorCode.SERVICE_UNAVAILABLE,
+      error.message,
+      "PRECONDITION_FAILED"
+    );
+  }
+  throw error;
+}
+
+export function documentBackendErrorToHttpResponse(
+  error: unknown
+): Response | null {
+  if (!(error instanceof DocumentBackendError)) {
+    return null;
+  }
+  const code =
+    error instanceof DocumentPayloadTooLargeError ||
+    error instanceof DocumentValidationError
+      ? ApiErrorCode.INVALID_INPUT
+      : error instanceof DocumentConflictError
+        ? ApiErrorCode.ALREADY_EXISTS
+        : error instanceof DocumentNotFoundError
+          ? ApiErrorCode.NOT_FOUND
+          : error instanceof DocumentForbiddenError ||
+              error instanceof DocumentUnsupportedError
+            ? ApiErrorCode.FORBIDDEN
+            : ApiErrorCode.SERVICE_UNAVAILABLE;
+
+  const body: Record<string, unknown> = {
+    ...apiError(code, error.message),
+    ...(error.conflictCode !== undefined && { conflictCode: error.conflictCode }),
+    ...(error.currentRevision !== undefined && {
+      currentRevision: error.currentRevision
+    }),
+    ...(error.currentUpdatedAt !== undefined && {
+      currentUpdatedAt: error.currentUpdatedAt
+    }),
+    ...(error.failedIndex !== undefined && { failedIndex: error.failedIndex }),
+    ...(error.details !== undefined && { details: error.details })
+  };
+
+  return new Response(JSON.stringify(body), {
+    status: error.status,
+    headers: { "content-type": "application/json" }
+  });
+}
+
+export {
+  DaemonCapability,
+  LOCAL_DAEMON_OWNER_ID,
+  createNativeDocumentCoreEvaluator,
+  type NativeDocumentCoreEvaluator,
+  type NativeDocumentCoreEvaluatorOptions
+};

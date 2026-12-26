@@ -20,6 +20,7 @@ export const DaemonCapability = {
   mutations: "mutations.v1",
   documentsLifecycle: "documents.lifecycle.v1",
   documentsOps: "documents.ops.v1",
+  documentsLive: "documents.live.v1",
   projectsCreate: "projects.create.v1",
   projectsWrite: "projects.write.v1",
   assetsWrite: "assets.write.v1",
@@ -109,11 +110,18 @@ export interface Retire {
   successorVersion: string;
 }
 
-export type ChangeKind = "created" | "updated" | "deleted" | "resync" | "revoked";
+export type WriteChangeKind = "created" | "updated" | "deleted" | "resync" | "revoked";
+export type ChangeKind = WriteChangeKind | "ui_hint";
 
 export interface ChangeRevision {
   updatedAt: string;
   schemaVersion?: number | null;
+  rev?: number | null;
+}
+
+export interface ChangeUiHint {
+  hintType: string;
+  payload: Record<string, unknown>;
 }
 
 /** Shared write-event envelope sent on `rows.write`, `sql.exec`, `sql.batch` and `sql.tx.commit`. */
@@ -121,7 +129,7 @@ export interface WriteEvent {
   kind: string;
   id: string;
   projectId?: string | null;
-  change: ChangeKind;
+  change: WriteChangeKind;
   revision?: ChangeRevision | null;
   ops?: unknown[];
 }
@@ -136,6 +144,12 @@ export interface ChangeEvent {
   writerInstance: string;
   ownerId: string;
   ops?: unknown[];
+  baseRev?: number;
+  mutationId?: string;
+  deltaJson?: string;
+  history?: Record<string, unknown>;
+  deltaOmitted?: boolean;
+  uiHint?: ChangeUiHint;
 }
 
 export interface FeedCursor {
@@ -207,7 +221,7 @@ const KNOWN_CODES = new Set([
   "internal"
 ]);
 
-const CHANGE_KINDS = new Set<ChangeKind>(["created", "updated", "deleted", "resync", "revoked"]);
+const CHANGE_KINDS = new Set<ChangeKind>(["created", "updated", "deleted", "resync", "revoked", "ui_hint"]);
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -500,6 +514,12 @@ export function parseChangeEvent(value: unknown): ChangeEvent {
           ? null
           : int(rev.schemaVersion, "revision.schemaVersion");
     }
+    if ("rev" in rev) {
+      parsedRev.rev =
+        rev.rev === null || rev.rev === undefined
+          ? null
+          : int(rev.rev, "revision.rev");
+    }
     revision = parsedRev;
   }
   const writerInstance =
@@ -524,6 +544,31 @@ export function parseChangeEvent(value: unknown): ChangeEvent {
       throw new WireShapeError("event.ops", "must be a list");
     }
     out.ops = event.ops;
+  }
+  if ("baseRev" in event && event.baseRev !== null && event.baseRev !== undefined) {
+    out.baseRev = int(event.baseRev, "event.baseRev");
+  }
+  if ("mutationId" in event && event.mutationId !== null && event.mutationId !== undefined) {
+    out.mutationId = str(event.mutationId, "event.mutationId");
+  }
+  if ("deltaJson" in event && event.deltaJson !== null && event.deltaJson !== undefined) {
+    out.deltaJson = str(event.deltaJson, "event.deltaJson");
+  }
+  if ("history" in event && event.history !== null && event.history !== undefined) {
+    out.history = object(event.history, "event.history");
+  }
+  if ("deltaOmitted" in event && event.deltaOmitted !== null && event.deltaOmitted !== undefined) {
+    if (typeof event.deltaOmitted !== "boolean") {
+      throw new WireShapeError("event.deltaOmitted", "expected a boolean");
+    }
+    out.deltaOmitted = event.deltaOmitted;
+  }
+  if ("uiHint" in event && event.uiHint !== null && event.uiHint !== undefined) {
+    const rawHint = object(event.uiHint, "event.uiHint");
+    out.uiHint = {
+      hintType: str(need(rawHint, "hintType"), "event.uiHint.hintType"),
+      payload: object(need(rawHint, "payload"), "event.uiHint.payload")
+    };
   }
   return out;
 }
