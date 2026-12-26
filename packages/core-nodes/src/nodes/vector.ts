@@ -822,9 +822,14 @@ export class IndexStringNode extends BaseNode {
     if (!documentId.trim()) throw new Error("The document ID cannot be empty");
 
     const text = String(this.text ?? "");
+    const flat = flattenMetadata(this.metadata ?? {});
+    const record: VectorRecord =
+      Object.keys(flat).length > 0
+        ? { id: documentId, document: text, metadata: flat }
+        : { id: documentId, document: text };
 
     const collection = await getCollectionByName(name);
-    await collection.upsert([{ id: documentId, document: text }]);
+    await collection.upsert([record]);
 
     return { output: { type: "collection", name } };
   }
