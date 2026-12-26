@@ -78,6 +78,25 @@ describe("Blender version floor", () => {
     expect((err as Error).message).toContain("4.2.3");
     expect((err as Error).message).toContain("5.2.0");
   });
+
+  it("scrubs process.env secrets when probing a candidate binary", async () => {
+    const savedSecret = process.env["NODETOOL_PROBE_SECRET"];
+    process.env["NODETOOL_PROBE_SECRET"] = "top-secret-token";
+    try {
+      const probeBin = join(dir, "blender-env-check");
+      writeFileSync(
+        probeBin,
+        `#!/bin/sh\nif [ -n "$NODETOOL_PROBE_SECRET" ]; then echo "LEAKED=$NODETOOL_PROBE_SECRET" >&2; exit 1; fi\necho "Blender 5.2.1 (hash deadbeef)"\n`
+      );
+      chmodSync(probeBin, 0o755);
+      const binary = await resolveBlenderBinary({ configuredPath: probeBin });
+      expect(binary.path).toBe(probeBin);
+      expect(binary.version).toEqual([5, 2, 1]);
+    } finally {
+      if (savedSecret === undefined) delete process.env["NODETOOL_PROBE_SECRET"];
+      else process.env["NODETOOL_PROBE_SECRET"] = savedSecret;
+    }
+  });
 });
 
 describe("Package Manager Blender", () => {

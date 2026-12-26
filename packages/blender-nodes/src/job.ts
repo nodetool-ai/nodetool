@@ -16,10 +16,16 @@ import { z } from "zod";
 /** Version both halves agree on. `run_job.py` rejects anything else. */
 export const BLENDER_JOB_VERSION = 1 as const;
 
-/** A bare file name: no separator, no `..`, no leading dot. */
+/** Control files owned by the runner protocol; never valid input/output names. */
+const RESERVED_JOB_FILE_NAMES = new Set(["job.json", "result.json"]);
+
+/** A bare file name: no separator, no `..`, no leading dot, and not a reserved control file. */
 export const jobFileNameSchema = z
   .string()
-  .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/);
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/)
+  .refine((name) => !RESERVED_JOB_FILE_NAMES.has(name.toLowerCase()), {
+    message: "Reserved Blender control file name."
+  });
 
 export type CameraMode = "auto" | "scene" | "orbit";
 
