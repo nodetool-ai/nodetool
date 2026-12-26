@@ -8,9 +8,9 @@
  * storyboard shows each shot's selected still and take from the local asset
  * store. The page follows edits to the file or the row.
  */
-import { randomBytes } from "node:crypto";
 import type { Command } from "commander";
 import { printCommandError } from "@nodetool-ai/pack-manager/command-errors";
+import { isLoopbackHost, previewToken } from "@nodetool-ai/cli-common/preview-access";
 import type { TimelineSequenceRecord } from "../timeline-debug/target.js";
 import type { PreviewRenderer } from "../preview/server.js";
 import type { StoryboardRecord } from "../preview/source.js";
@@ -25,23 +25,6 @@ interface TimelinePreviewCliOptions {
   scale: string;
   token?: string;
   json?: boolean;
-}
-
-/** Whether `host` only accepts connections from this machine. */
-export function isLoopbackHost(host: string): boolean {
-  return host === "localhost" || host === "::1" || /^127\.\d+\.\d+\.\d+$/.test(host);
-}
-
-/**
- * The access token: the one given, or a random one when the server listens
- * beyond loopback. A loopback server without `--token` needs none.
- */
-export function previewToken(host: string, given: string | undefined): string | undefined {
-  if (given !== undefined) {
-    if (given.trim() === "") throw new Error("--token must not be empty.");
-    return given;
-  }
-  return isLoopbackHost(host) ? undefined : randomBytes(16).toString("hex");
 }
 
 export function parsePort(value: string): number {
