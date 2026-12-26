@@ -1,5 +1,7 @@
 #include "gap_files.h"
 
+#include "unicode_nfc.h"
+
 #include "nodetool/daemon/transport.h"
 #include "nodetool/daemon/wire/paths.h"
 
@@ -164,12 +166,13 @@ bool copyBytes(const fs::path& from, const fs::path& to) {
 }
 
 bool fillFrom(const fs::path& source, const fs::path& staging) {
-#if defined(__APPLE__)
-    (void)::unlink(staging.c_str());
-    if (::clonefile(source.c_str(), staging.c_str(), 0) == 0) return ::chmod(staging.c_str(), 0644) == 0;
-#endif
-    const File out(::open(staging.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644));
-    return out.valid() && copyInto(source, out.get());
+    // CARBON-ASSET-CPP-4: open existing staging regular file with O_NOFOLLOW so a leaf
+    // symlink cannot redirect the write outside the staging directory.
+    const File out(::open(staging.c_str(), O_WRONLY | O_TRUNC | O_NOFOLLOW | O_CLOEXEC));
+    if (!out.valid()) return false;
+    struct stat st {};
+    if (::fstat(out.get(), &st) != 0 || !S_ISREG(st.st_mode)) return false;
+    return copyInto(source, out.get());
 }
 
 bool writeFileAtomic(const fs::path& path, const std::string& text) {
@@ -591,11 +594,8 @@ std::string foldPathCaseInsensitive(std::string_view utf8) {
         }
     }
 #endif
-    std::string folded(utf8);
-    for (char& ch : folded) {
-        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-    }
-    return folded;
+    // CARBON-ASSET-CPP-6: Unicode NFC + Unicode Simple_Lowercase_Mapping fallback for Linux casefold dirs.
+    return unicode::toLowerUnicode(unicode::normalizeNfc(utf8));
 }
 
 std::string foldPathLowercase(std::string_view utf8) {
@@ -1312,6 +1312,26 @@ bool PinnedDir::unlinkEntry(std::string_view name) const noexcept {
         }
         if (S_ISDIR(st.st_mode)) return false;
         return ::unlinkat(static_cast<int>(m_handle), entryName.c_str(), 0) == 0 || errno == ENOENT;
+    } catch (...) {
+        return false;
+    }
+}
+
+bool PinnedDir::removeEmptyChildDir(std::string_view name) const noexcept {
+    if (!valid() || !isPlainChildName(name)) return false;
+    try {
+        const int dirFd = static_cast<int>(m_handle);
+        const std::string childName(name);
+        struct stat st {};
+        if (::fstatat(dirFd, childName.c_str(), &st, AT_SYMLINK_NOFOLLOW) != 0) {
+            return errno == ENOENT;
+        }
+        if (!S_ISDIR(st.st_mode)) return false;
+        if (::unlinkat(dirFd, childName.c_str(), AT_REMOVEDIR) == 0 || errno == ENOENT) {
+            (void)fullSyncFd(dirFd);
+            return true;
+        }
+        return false;
     } catch (...) {
         return false;
     }

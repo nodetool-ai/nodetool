@@ -33,6 +33,9 @@
 #include <sstream>
 #include <thread>
 #include <utility>
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
 
 
 namespace nodetool::daemon::server {
@@ -53,6 +56,7 @@ constexpr int kMaxFolderSuffix = 1000;
 constexpr std::int64_t kCopyGraceMs = 10000;
 constexpr std::string_view kImportReceiptKind = "__asset_import_receipt__";
 constexpr std::string_view kAssetOpCommitKind = "__asset_op_commit__";
+constexpr std::int64_t kImportReceiptsKeptPerUser = 256;
 
 // ---- small values ----------------------------------------------------------
 
@@ -683,18 +687,38 @@ wire::ChangeEvent eventOf(std::string kind, std::string id, std::string projectI
 constexpr std::array<std::string_view, 7> kWorkspaceServerKeys{"workspace_size", "workspace_mtime", "workspace_hash", "workspace_offline",
                                                                 "workspace_move_target", "workspace_move_source",
                                                                 "workspace_move_published"};
+constexpr std::array<std::string_view, 3> kExternalServerKeys{"external_size", "external_mtime", "collect_path"};
 constexpr std::array<std::string_view, 2> kCopySourceKeys{"copied_from_asset_id", "copied_from_hash"};
 
-// keepFingerprint: `next` without the owned keys, then each owned key the row has.
-Ordered keepOwned(const Ordered& next, const Ordered& current, bool withCopyKeys) {
-    std::vector<std::string_view> owned(kWorkspaceServerKeys.begin(), kWorkspaceServerKeys.end());
-    if (withCopyKeys) owned.insert(owned.end(), kCopySourceKeys.begin(), kCopySourceKeys.end());
-    Ordered merged = Ordered::object();
-    for (const auto& [key, value] : next.items()) {
-        if (std::find(owned.begin(), owned.end(), key) == owned.end()) merged[key] = value;
+Ordered stripAllServerOwnedKeys(const Ordered& metadata) {
+    Ordered out = Ordered::object();
+    if (!metadata.is_object()) return out;
+    const auto isOwned = [](std::string_view key) noexcept {
+        return std::find(kWorkspaceServerKeys.begin(), kWorkspaceServerKeys.end(), key) != kWorkspaceServerKeys.end() ||
+               std::find(kExternalServerKeys.begin(), kExternalServerKeys.end(), key) != kExternalServerKeys.end() ||
+               std::find(kCopySourceKeys.begin(), kCopySourceKeys.end(), key) != kCopySourceKeys.end();
+    };
+    for (const auto& [k, v] : metadata.items()) {
+        if (!isOwned(k)) out[k] = v;
     }
-    for (const std::string_view key : owned) {
-        if (current.is_object() && current.contains(key)) merged[std::string(key)] = current[std::string(key)];
+    return out;
+}
+
+// keepFingerprint: `next` without any server-owned key (including external/collect reservation keys,
+// CARBON-ASSET-CPP-7), then each workspace/copy owned key the row already has.
+Ordered keepOwned(const Ordered& next, const Ordered& current, bool withCopyKeys) {
+    Ordered merged = stripAllServerOwnedKeys(next);
+    if (current.is_object()) {
+        for (const std::string_view key : kWorkspaceServerKeys) {
+            const std::string k(key);
+            if (current.contains(k)) merged[k] = current[k];
+        }
+        if (withCopyKeys) {
+            for (const std::string_view key : kCopySourceKeys) {
+                const std::string k(key);
+                if (current.contains(k)) merged[k] = current[k];
+            }
+        }
     }
     return merged;
 }
@@ -744,10 +768,48 @@ InsideResult fileInsideChecked(const fs::path& folder, const fs::path& path) {
     std::error_code ec;
     const fs::path root = fs::canonical(folder, ec);
     if (ec) return {InsideStatus::Error, {}};
-    const gapfiles::FileFactsResult factRes = gapfiles::factsOfChecked(path);
+
+    // CARBON-ASSET-CPP-8: walk intermediate parent components via PinnedDir so a symlinked
+    // or non-directory intermediate parent returns Outside/Error instead of confirmed NotFound.
+    fs::path rel = path.lexically_relative(folder);
+    if (rel.empty() || rel == "." || *rel.begin() == "..") {
+        rel = path.lexically_relative(root);
+    }
+    if (rel.empty() || rel == "." || *rel.begin() == "..") {
+        return {InsideStatus::Outside, {}};
+    }
+    std::vector<std::string> parts;
+    for (const auto& part : rel) {
+        const std::string name = wire::pathUtf8(part);
+        if (name.empty() || name == ".") continue;
+        if (name == "..") return {InsideStatus::Outside, {}};
+        parts.push_back(name);
+    }
+    if (parts.empty()) return {InsideStatus::Outside, {}};
+
+    const auto rootDir = gapfiles::PinnedDir::openNoFollow(root);
+    if (!rootDir) return {InsideStatus::Error, {}};
+    std::optional<gapfiles::PinnedDir> curDir = rootDir->duplicate();
+    if (!curDir) return {InsideStatus::Error, {}};
+
+    for (std::size_t i = 0; i + 1 < parts.size(); ++i) {
+        const gapfiles::FileFactsResult parentStat = curDir->statEntry(parts[i]);
+        if (parentStat.status == gapfiles::FileFactsStatus::NotFound) {
+            return {InsideStatus::NotFound, {}};
+        }
+        if (parentStat.status == gapfiles::FileFactsStatus::Error) {
+            return {InsideStatus::Error, {}};
+        }
+        auto nextDir = curDir->openChildDir(parts[i]);
+        if (!nextDir) {
+            // Existing intermediate entry is a symlink/reparse point or regular file (not a real directory).
+            return {InsideStatus::Outside, {}};
+        }
+        curDir = std::move(nextDir);
+    }
+
+    const gapfiles::FileFactsResult factRes = curDir->statEntry(parts.back());
     if (factRes.status == gapfiles::FileFactsStatus::NotFound) {
-        std::error_code dirEc;
-        if (!fs::is_directory(root, dirEc) || dirEc) return {InsideStatus::Error, {}};
         return {InsideStatus::NotFound, {}};
     }
     if (factRes.status == gapfiles::FileFactsStatus::Error) {
@@ -756,7 +818,8 @@ InsideResult fileInsideChecked(const fs::path& folder, const fs::path& path) {
     if (!factRes.facts.regular) {
         return {InsideStatus::Outside, {}};
     }
-    fs::path real = fs::canonical(path, ec);
+    const fs::path leafPath = curDir->path() / wire::pathFromUtf8(parts.back());
+    fs::path real = fs::canonical(leafPath, ec);
     if (ec) {
         if (ec == std::errc::no_such_file_or_directory || ec == std::errc::not_a_directory) {
             return {InsideStatus::NotFound, {}};
@@ -912,23 +975,19 @@ std::optional<std::int64_t> parseNonNegativeInt64(const Ordered& value) {
 }
 
 Ordered stripServerOwnedKeys(const Ordered& metadata) {
-    static constexpr std::array<std::string_view, 12> kAllOwned{
-        "workspace_size", "workspace_mtime", "workspace_hash", "workspace_offline",
-        "workspace_move_target", "workspace_move_source", "workspace_move_published",
-        "external_size", "external_mtime", "collect_path",
-        "copied_from_asset_id", "copied_from_hash"};
-    Ordered out = Ordered::object();
-    if (!metadata.is_object()) return out;
-    for (const auto& [k, v] : metadata.items()) {
-        if (std::find(kAllOwned.begin(), kAllOwned.end(), k) == kAllOwned.end()) out[k] = v;
-    }
-    return out;
+    return stripAllServerOwnedKeys(metadata);
 }
 
 bool isCaseInsensitiveRoot(const fs::path& root) noexcept {
-#if defined(__APPLE__) || defined(_WIN32)
+#if defined(_WIN32)
     (void)root;
     return true;
+#elif defined(__APPLE__) && defined(_PC_CASE_SENSITIVE)
+    // CARBON-ASSET-CPP-6: query actual APFS/HFS+ volume case sensitivity rather than hardcoding true.
+    const long cs = ::pathconf(root.c_str(), _PC_CASE_SENSITIVE);
+    if (cs == 0) return true;
+    if (cs == 1) return false;
+    return false;
 #else
     return gapfiles::isLinuxCasefoldDir(root);
 #endif
@@ -982,6 +1041,20 @@ void deleteAssetOpCommit(sqlite3* db, const std::string& userId, const std::stri
     (void)del.text(std::string(kAssetOpCommitKind)).text(userId).text(opId).done();
 }
 
+void pruneImportReceipts(sqlite3* db, const std::string& userId) {
+    if (userId.empty() || !hasDocumentMutationsTable(db)) return;
+    Statement prune(db,
+                    "DELETE FROM document_mutations WHERE kind = ? AND document_id = ? AND id NOT IN ("
+                    "SELECT id FROM document_mutations WHERE kind = ? AND document_id = ? "
+                    "ORDER BY created_at DESC, id DESC LIMIT ?)");
+    (void)prune.text(std::string(kImportReceiptKind))
+        .text(userId)
+        .text(std::string(kImportReceiptKind))
+        .text(userId)
+        .integer(kImportReceiptsKeptPerUser)
+        .done();
+}
+
 bool recordImportReceipt(sqlite3* db, const std::string& userId, const std::string& handle,
                          const std::string& assetId, const std::string& projectId, const std::string& updatedAt) {
     if (!hasDocumentMutationsTable(db)) return true;
@@ -990,7 +1063,7 @@ bool recordImportReceipt(sqlite3* db, const std::string& userId, const std::stri
                   "INSERT OR REPLACE INTO document_mutations "
                   "(id, kind, document_id, mutation_id, result_updated_at, schema_version, stripped_json, left_file_json, created_at) "
                   "VALUES (?, ?, ?, ?, ?, 1, '[]', ?, ?)");
-    return ins.text(transport::randomHex32())
+    const bool ok = ins.text(transport::randomHex32())
         .text(std::string(kImportReceiptKind))
         .text(userId)
         .text(handle)
@@ -998,6 +1071,9 @@ bool recordImportReceipt(sqlite3* db, const std::string& userId, const std::stri
         .text(payload)
         .text(updatedAt)
         .done();
+    // CARBON-ASSET-CPP-11: bound per-user import receipt retention atomically with each import.
+    if (ok) pruneImportReceipts(db, userId);
+    return ok;
 }
 
 struct ImportReceipt {
@@ -1228,9 +1304,15 @@ Json journalOf(const Handle& handle, const std::string& instanceId, std::string_
             {"staging", wire::pathUtf8(handle.staging)}, {"state", state}, {"daemon", instanceId}};
 }
 
-void dropHandleFiles(const fs::path& journal, const fs::path& staging) {
-    gapfiles::removeFile(staging);
-    gapfiles::removeFile(journal);
+// CARBON-ASSET-CPP-4: unlink handle staging files strictly through PinnedDir no-follow handles
+// so symlinked .nodetool/staging ancestors can never redirect deletion outside the project root.
+void dropHandleFiles(const fs::path& folder, const std::string& handleId) {
+    if (folder.empty() || handleId.empty()) return;
+    const auto rootDir = gapfiles::PinnedDir::openNoFollow(folder);
+    const auto stagingDir = rootDir ? rootDir->openRelativeDir(wire::pathFromUtf8(kStagingDir)) : std::nullopt;
+    if (!stagingDir) return;
+    (void)stagingDir->unlinkEntry(handleId + ".part");
+    (void)stagingDir->unlinkEntry(handleId + ".json");
 }
 
 bool isHex32(std::string_view s) noexcept {
@@ -1242,16 +1324,18 @@ bool isDaemonOwnedStagingOrphan(std::string_view name) {
     // <32-hex>.part or <32-hex>.bak
     if (name.size() == 37U && isHex32(name.substr(0, 32U)) && name.ends_with(".part")) return true;
     if (name.size() == 36U && isHex32(name.substr(0, 32U)) && name.ends_with(".bak")) return true;
-    // <32-hex>.json.<32-hex>.tmp or <32-hex>.part.<32-hex>.tmp
-    if (name.size() == 74U && isHex32(name.substr(0, 32U)) &&
-        (name.substr(32U, 6U) == ".json." || name.substr(32U, 6U) == ".part.") &&
-        isHex32(name.substr(38U, 32U)) && name.ends_with(".tmp")) {
+    // CARBON-ASSET-CPP-10: collect-<32-hex>.part created by Write::collectLinked.
+    if (name.size() == 45U && name.starts_with("collect-") && isHex32(name.substr(8U, 32U)) &&
+        name.ends_with(".part")) {
         return true;
     }
-    // PinnedDir::writeRelativeDurable temp: .<leaf>.<32-hex>.tmp
-    if (name.size() > 38U && name.front() == '.' && name.ends_with(".tmp")) {
+    // CARBON-ASSET-CPP-10: daemon temp files: .<leaf>.<32-hex>.tmp (POSIX PinnedDir) and
+    // <leaf>.<32-hex>.tmp (Windows/writeFileDurable, including .json/.part/.bak temps).
+    if (name.size() > 37U && name.ends_with(".tmp")) {
         const std::size_t suffixStart = name.size() - 37U;
-        if (name[suffixStart] == '.' && isHex32(name.substr(suffixStart + 1U, 32U))) return true;
+        if (name[suffixStart] == '.' && isHex32(name.substr(suffixStart + 1U, 32U))) {
+            if (suffixStart > 1U || (suffixStart == 1U && name[0] != '.')) return true;
+        }
     }
     return false;
 }
@@ -1318,6 +1402,13 @@ void recover(sqlite3* db, const fs::path& database) {
                name.find('\0') == std::string_view::npos &&
                name != "." && name != "..";
     };
+    const auto isSafePartName = [](std::string_view name) noexcept {
+        return name.size() > 5 && name.ends_with(".part") &&
+               name.find('/') == std::string_view::npos &&
+               name.find('\\') == std::string_view::npos &&
+               name.find('\0') == std::string_view::npos &&
+               name != "." && name != "..";
+    };
     const auto uintFrom = [](const Json& obj, const char* key) -> std::optional<std::uint64_t> {
         if (!obj.is_object()) return std::nullopt;
         const auto it = obj.find(key);
@@ -1340,12 +1431,15 @@ void recover(sqlite3* db, const fs::path& database) {
         Json entry;
     };
     std::vector<DeferredMoveJournal> deferredMoves;
+    bool anyFolderSkipped = false;
+    std::set<std::string> retainedOpIds;
 
     for (const auto& [_, target] : targetsByKey) {
         const fs::path& folder = target.folder;
         gapnames::FolderLockSet folderLocks;
         if (!target.lockTargets.empty() && !folderLocks.acquire(database, target.lockTargets)) {
             // Another process holds the project folder lock; never race with an active writer.
+            anyFolderSkipped = true;
             continue;
         }
         const auto rootDir = gapfiles::PinnedDir::openNoFollow(folder);
@@ -1372,6 +1466,11 @@ void recover(sqlite3* db, const fs::path& database) {
             // defer until after this single-folder lock is released to preserve strict lock ordering.
             if (state == "moving_project" || state == "moved_project_staged") {
                 retainedNames.insert(name);
+                if (const std::string sp = stringOf(entry, "stagingPart"); isSafePartName(sp)) {
+                    retainedNames.insert(sp);
+                } else {
+                    retainedNames.insert(partName);
+                }
                 deferredMoves.push_back({folder, name, entry});
                 continue;
             }
@@ -1432,6 +1531,24 @@ void recover(sqlite3* db, const fs::path& database) {
                             if (disposed == gapfiles::DisposeResult::Busy || disposed == gapfiles::DisposeResult::Failed) {
                                 keepJournal = true;
                             }
+                        } else if (!sha.empty()) {
+                            // CARBON-ASSET-CPP-2: cross-device copy fallback recorded sha256 without (device, inode);
+                            // verify exact content hash before unlinking so uncommitted files are never orphaned.
+                            const auto st = pDir->statEntry(leaf);
+                            if (st.status == gapfiles::FileFactsStatus::Ok && st.facts.regular) {
+                                FileFacts curFacts{};
+                                const auto curH = hashesOfEntry(*pDir, leaf, &curFacts);
+                                if (!curH) {
+                                    keepJournal = true;
+                                } else if (curH->full == sha) {
+                                    const auto disposed = pDir->unlinkIfIdentityMatches(leaf, curFacts.device, curFacts.inode, sha);
+                                    if (disposed == gapfiles::DisposeResult::Busy || disposed == gapfiles::DisposeResult::Failed) {
+                                        keepJournal = true;
+                                    }
+                                }
+                            } else if (st.status == gapfiles::FileFactsStatus::Error) {
+                                keepJournal = true;
+                            }
                         } else {
                             const auto st = pDir->statEntry(leaf);
                             if (st.status == gapfiles::FileFactsStatus::Ok && st.facts.regular && st.facts.size == 0) {
@@ -1443,7 +1560,22 @@ void recover(sqlite3* db, const fs::path& database) {
                 }
                 if (keepJournal) {
                     retainedNames.insert(name);
+                    if (!opId.empty()) retainedOpIds.insert(opId);
+                    if (entry.is_object() && entry.contains("entries") && entry["entries"].is_array()) {
+                        for (const auto& item : entry["entries"]) {
+                            if (const std::string sp = stringOf(item, "stagingPart"); isSafePartName(sp)) {
+                                retainedNames.insert(sp);
+                            }
+                        }
+                    }
                 } else {
+                    if (entry.is_object() && entry.contains("entries") && entry["entries"].is_array()) {
+                        for (const auto& item : entry["entries"]) {
+                            if (const std::string sp = stringOf(item, "stagingPart"); isSafePartName(sp)) {
+                                (void)stagingDir->unlinkEntry(sp);
+                            }
+                        }
+                    }
                     if (committed && !opId.empty() && !userId.empty()) deleteAssetOpCommit(db, userId, opId);
                     (void)stagingDir->unlinkEntry(name);
                 }
@@ -1608,6 +1740,7 @@ void recover(sqlite3* db, const fs::path& database) {
                     retainedNames.insert(name);
                     retainedNames.insert(partName);
                     if (isSafeBackupName(backupName)) retainedNames.insert(backupName);
+                    if (!opId.empty()) retainedOpIds.insert(opId);
                 } else {
                     if (committed && !opId.empty() && !userId.empty()) deleteAssetOpCommit(db, userId, opId);
                     (void)stagingDir->unlinkEntry(partName);
@@ -1686,11 +1819,17 @@ void recover(sqlite3* db, const fs::path& database) {
         if (!userId.empty() && !srcProjectId.empty()) lockTargets.emplace(userId, srcProjectId);
         if (!userId.empty() && !destProjectId.empty()) lockTargets.emplace(userId, destProjectId);
         gapnames::FolderLockSet moveLocks;
-        if (!lockTargets.empty() && !moveLocks.acquire(database, lockTargets)) continue;
+        if (!lockTargets.empty() && !moveLocks.acquire(database, lockTargets)) {
+            anyFolderSkipped = true;
+            continue;
+        }
 
         const auto destRoot = gapfiles::PinnedDir::openNoFollow(move.destFolder);
         const auto destStaging = destRoot ? destRoot->openRelativeDir(wire::pathFromUtf8(kStagingDir)) : std::nullopt;
-        if (!destRoot || !destStaging) continue;
+        if (!destRoot || !destStaging) {
+            anyFolderSkipped = true;
+            continue;
+        }
 
         bool committed = false;
         bool keepJournal = false;
@@ -1744,6 +1883,24 @@ void recover(sqlite3* db, const fs::path& database) {
                         if (disposed == gapfiles::DisposeResult::Busy || disposed == gapfiles::DisposeResult::Failed) {
                             keepJournal = true;
                         }
+                    } else if (!newSha256.empty()) {
+                        // CARBON-ASSET-CPP-2: cross-device fallback recorded sha256 without (device, inode);
+                        // verify exact content hash before unlinking so uncommitted files are never orphaned.
+                        const auto st = dstParent->statEntry(leaf);
+                        if (st.status == gapfiles::FileFactsStatus::Ok && st.facts.regular) {
+                            FileFacts curFacts{};
+                            const auto curH = hashesOfEntry(*dstParent, leaf, &curFacts);
+                            if (!curH) {
+                                keepJournal = true;
+                            } else if (curH->full == newSha256) {
+                                const auto disposed = dstParent->unlinkIfIdentityMatches(leaf, curFacts.device, curFacts.inode, newSha256);
+                                if (disposed == gapfiles::DisposeResult::Busy || disposed == gapfiles::DisposeResult::Failed) {
+                                    keepJournal = true;
+                                }
+                            }
+                        } else if (st.status == gapfiles::FileFactsStatus::Error) {
+                            keepJournal = true;
+                        }
                     } else {
                         const auto st = dstParent->statEntry(leaf);
                         if (st.status == gapfiles::FileFactsStatus::Ok && st.facts.regular && st.facts.size == 0) {
@@ -1754,9 +1911,45 @@ void recover(sqlite3* db, const fs::path& database) {
                 }
             }
         }
-        if (!keepJournal) {
+        if (keepJournal) {
+            if (!opId.empty()) retainedOpIds.insert(opId);
+        } else {
+            if (const std::string sp = stringOf(entry, "stagingPart"); isSafePartName(sp)) {
+                (void)destStaging->unlinkEntry(sp);
+            }
             if (committed && !opId.empty() && !userId.empty()) deleteAssetOpCommit(db, userId, opId);
             (void)destStaging->unlinkEntry(move.journalName);
+        }
+    }
+
+    // CARBON-ASSET-CPP-11: bound __asset_import_receipt__ retention per user and prune
+    // stale __asset_op_commit__ rows once recovery has confirmed no journal still references them.
+    if (hasDocumentMutationsTable(db)) {
+        std::vector<std::string> receiptUsers;
+        {
+            Statement q(db, "SELECT DISTINCT document_id FROM document_mutations WHERE kind = ?");
+            q.text(std::string(kImportReceiptKind));
+            while (q.row()) {
+                const std::string uid = q.columnText(0);
+                if (!uid.empty()) receiptUsers.push_back(uid);
+            }
+        }
+        for (const std::string& uid : receiptUsers) {
+            pruneImportReceipts(db, uid);
+        }
+        if (!anyFolderSkipped) {
+            std::string sql = "DELETE FROM document_mutations WHERE kind = ?";
+            if (!retainedOpIds.empty()) {
+                sql += " AND mutation_id NOT IN (";
+                for (std::size_t i = 0; i < retainedOpIds.size(); ++i) {
+                    sql += (i == 0 ? "?" : ", ?");
+                }
+                sql += ")";
+            }
+            Statement del(db, sql.c_str());
+            del.text(std::string(kAssetOpCommitKind));
+            for (const std::string& op : retainedOpIds) del.text(op);
+            (void)del.done();
         }
     }
 }
@@ -1824,7 +2017,8 @@ struct GapStore::Shared {
     GapOutcome rescanAssets(const GapRequest& request);
     GapOutcome createProject(const GapRequest& request);
     GapOutcome disposeProjectFolder(const GapRequest& request);
-    std::optional<Refusal> fill(Handle& handle, const Json& params, bool trusted);
+    std::optional<Refusal> fill(const gapfiles::PinnedDir& stagingPinned, std::string_view partName,
+                                const Json& params, bool trusted);
 };
 
 namespace {
@@ -2110,8 +2304,10 @@ GapOutcome GapStore::Shared::stage(const GapRequest& request) {
     return out;
 }
 
-// The fill of 4.8 for a `source`: the daemon copies it into the staging file.
-std::optional<Refusal> GapStore::Shared::fill(Handle& handle, const Json& params, bool trusted) {
+// The fill of 4.8 for a `source`: the daemon copies it into the staging file
+// through the already-pinned staging directory handle without following symlinks (CARBON-ASSET-CPP-4).
+std::optional<Refusal> GapStore::Shared::fill(const gapfiles::PinnedDir& stagingPinned, std::string_view partName,
+                                              const Json& params, bool trusted) {
     const std::string source = stringOf(params, "source");
     if (source.empty()) return std::nullopt;
     if (!trusted) {
@@ -2122,7 +2318,7 @@ std::optional<Refusal> GapStore::Shared::fill(Handle& handle, const Json& params
     if (!sourcePath.is_absolute() || !facts || !facts->regular) {
         return refuse(ErrorCode::NotFound, "the source is not a file on this machine", {{"source", source}});
     }
-    if (!gapfiles::fillFrom(sourcePath, handle.staging)) {
+    if (!stagingPinned.copyIntoExistingEntry(sourcePath, partName)) {
         return refuse(ErrorCode::Internal, "cannot copy the source into the staging file: " + gapfiles::lastError());
     }
     return std::nullopt;
@@ -2238,7 +2434,7 @@ GapOutcome GapStore::Shared::importAsset(const GapRequest& request) {
     const std::string partName = handle.handle + ".part";
     const std::string journalName = handle.handle + ".json";
 
-    if (auto refusal = fill(handle, params, request.trusted)) return failed(std::move(*refusal));
+    if (auto refusal = fill(*stagingPinned, partName, params, request.trusted)) return failed(std::move(*refusal));
     // CPP-15: durably sync client-written/filled staging bytes BEFORE publishing to the project namespace.
     if (!stagingPinned->syncEntry(partName)) {
         const auto st = stagingPinned->statEntry(partName);
@@ -2621,7 +2817,7 @@ GapOutcome GapStore::Shared::discard(const GapRequest& request) {
     const auto found = handles.find(id);
     if (found != handles.end() && found->second.userId == request.userId) {
         if (!Limit::of(params).covers(request.userId, found->second.projectId)) return failed(outsideScope("Project " + found->second.projectId));
-        dropHandleFiles(found->second.journal, found->second.staging);
+        dropHandleFiles(found->second.folder, found->second.handle);
         unregisterStaged(found->first);
         handles.erase(found);
         return {};
@@ -2960,7 +3156,7 @@ GapOutcome GapStore::Shared::replaceBytes(const GapRequest& request) {
         }
     }
 
-    if (auto refusal = fill(handle, params, request.trusted)) return failed(std::move(*refusal));
+    if (auto refusal = fill(*handleStagingPinned, partName, params, request.trusted)) return failed(std::move(*refusal));
     // CPP-15: sync staged file bytes BEFORE publishing.
     if (!handleStagingPinned->syncEntry(partName)) {
         const auto st = handleStagingPinned->statEntry(partName);
@@ -3817,18 +4013,23 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
     {
         Statement q(db.get(),
                     isPersonal
-                        ? "SELECT metadata FROM nodetool_assets WHERE user_id = ? AND (project_id = ? OR project_id = 'default') "
-                          "AND metadata IS NOT NULL"
-                        : "SELECT metadata FROM nodetool_assets WHERE user_id = ? AND project_id = ? AND metadata IS NOT NULL");
+                        ? "SELECT metadata, COALESCE(external_path, '') FROM nodetool_assets WHERE user_id = ? "
+                          "AND (project_id = ? OR project_id = 'default') AND metadata IS NOT NULL"
+                        : "SELECT metadata, COALESCE(external_path, '') FROM nodetool_assets WHERE user_id = ? "
+                          "AND project_id = ? AND metadata IS NOT NULL");
         q.text(request.userId).text(folder->projectId);
         while (q.row()) {
             const Ordered meta = metadataOf(q.column(0));
             if (!meta.is_object()) continue;
-            for (const char* key : {"workspace_move_target", "collect_path"}) {
-                if (const auto it = meta.find(key); it != meta.end() && it->is_string()) {
-                    const std::string path = it->get<std::string>();
-                    if (!path.empty()) inFluxPaths.insert(path);
-                }
+            // CARBON-ASSET-CPP-7: restrict reservation extraction to the matching asset kind.
+            const bool isExternal = !q.columnText(1).empty();
+            if (const auto it = meta.find("workspace_move_target");
+                !isExternal && it != meta.end() && it->is_string() && !it->get_ref<const std::string&>().empty()) {
+                inFluxPaths.insert(it->get<std::string>());
+            }
+            if (const auto it = meta.find("collect_path");
+                isExternal && it != meta.end() && it->is_string() && !it->get_ref<const std::string&>().empty()) {
+                inFluxPaths.insert(it->get<std::string>());
             }
         }
         if (q.failed()) return failed(refuse(ErrorCode::Internal, std::string("failed to read in-flux reservations: ") + sqlite3_errmsg(db.get())));
@@ -4739,7 +4940,7 @@ void GapStore::connectionClosed(std::uint64_t connection) {
                 ++it;
                 continue;
             }
-            dropHandleFiles(it->second.journal, it->second.staging);
+            dropHandleFiles(it->second.folder, it->second.handle);
             shared->unregisterStaged(it->first);
             it = shared->handles.erase(it);
         }
