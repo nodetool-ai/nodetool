@@ -32,7 +32,7 @@ import type {
 import {
   lookupProjectAssetFile,
   type KeyedProjectAssetFile
-} from "./external-asset-lookup.js";
+} from "./project-asset-lookup.js";
 import { localProjectAssetPath } from "./project-asset-file.js";
 
 /** Maps a storage key to the project folder file behind it. */

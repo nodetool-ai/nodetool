@@ -17,10 +17,12 @@
   "scripts": {
     "build": "node ../../scripts/build-typescript-workspace.mjs",
     "test": "node ../../scripts/run-vitest.mjs run",
+    "test:loopback": "node ../../scripts/run-vitest.mjs run --config vitest.loopback.config.ts",
     "lint": "node ../../scripts/run-tsc.mjs --noEmit"
   },
   "dependencies": {
     "@nodetool-ai/config": "*",
+    "@nodetool-ai/daemon-client": "*",
     "@nodetool-ai/models": "*",
     "@nodetool-ai/protocol": "*",
     "@nodetool-ai/runtime": "*",
@@ -70,6 +72,12 @@
       "types": "./dist/folder-locks.d.ts",
       "import": "./dist/folder-locks.js",
       "default": "./dist/folder-locks.js"
+    },
+    "./local-sqlite-lock": {
+      "nodetool-dev": "./src/local-sqlite-lock.ts",
+      "types": "./dist/local-sqlite-lock.d.ts",
+      "import": "./dist/local-sqlite-lock.js",
+      "default": "./dist/local-sqlite-lock.js"
     },
     "./project-folder-cache": {
       "nodetool-dev": "./src/project-folder-cache.ts",
@@ -122,6 +130,11 @@
       "types": "./dist/project-asset-storage.d.ts",
       "import": "./dist/project-asset-storage.js"
     },
+    "./project-asset-lookup": {
+      "nodetool-dev": "./src/project-asset-lookup.ts",
+      "types": "./dist/project-asset-lookup.d.ts",
+      "import": "./dist/project-asset-lookup.js"
+    },
     "./external-asset-lookup": {
       "nodetool-dev": "./src/external-asset-lookup.ts",
       "types": "./dist/external-asset-lookup.d.ts",
@@ -141,6 +154,11 @@
       "nodetool-dev": "./src/text-documents.ts",
       "types": "./dist/text-documents.d.ts",
       "import": "./dist/text-documents.js"
+    },
+    "./backend": {
+      "nodetool-dev": "./src/backend/index.ts",
+      "types": "./dist/backend/index.d.ts",
+      "import": "./dist/backend/index.js"
     }
   },
   "license": "MIT",

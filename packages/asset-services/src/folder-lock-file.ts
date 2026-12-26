@@ -622,6 +622,14 @@ export function acquireFolderLockFile(
 /** Not resolved yet, a directory, or null for no lock between processes. */
 let lockDirectory: string | null | undefined;
 
+const LOCK_DIRECTORY_OVERRIDE_SYMBOL = Symbol.for(
+  "nodetool.assetServices.localSqliteLockDirectory"
+);
+
+type GlobalWithLockOverride = typeof globalThis & {
+  [LOCK_DIRECTORY_OVERRIDE_SYMBOL]?: string | null;
+};
+
 /**
  * Set the directory the project folder locks are kept in. Null keeps the
  * lock within the process. Undefined goes back to the default, which
@@ -631,6 +639,14 @@ export function setProjectFolderLockDirectory(
   directory: string | null | undefined
 ): void {
   lockDirectory = directory;
+  // SAFETY: globalThis supports symbol-keyed properties; GlobalWithLockOverride
+  // only adds our module-private Symbol.for override slot.
+  const target = globalThis as GlobalWithLockOverride;
+  if (directory === undefined) {
+    delete target[LOCK_DIRECTORY_OVERRIDE_SYMBOL];
+  } else {
+    target[LOCK_DIRECTORY_OVERRIDE_SYMBOL] = directory;
+  }
 }
 
 /**
@@ -644,7 +660,13 @@ export function setProjectFolderLockDirectory(
  * the process only.
  */
 export async function projectFolderLockDirectory(): Promise<string | null> {
-  if (lockDirectory !== undefined) return lockDirectory;
+  // SAFETY: globalThis supports symbol-keyed properties; reading our
+  // Symbol.for override slot yields string | null | undefined.
+  const override =
+    lockDirectory !== undefined
+      ? lockDirectory
+      : (globalThis as GlobalWithLockOverride)[LOCK_DIRECTORY_OVERRIDE_SYMBOL];
+  if (override !== undefined) return override;
   let file: string | null;
   try {
     if (getDbType() !== "sqlite") return null;
