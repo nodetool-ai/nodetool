@@ -275,6 +275,16 @@ export function useAudioThumbnail(
   return useRepairedThumbnail(thumbUrl, assetId).url;
 }
 
+/**
+ * A stored picture that nothing on the server can repair: its URL while it
+ * loads or once it did, and whether it is missing. Without a URL it is missing.
+ */
+export function useStoredPicture(
+  url: string | null | undefined
+): { url: string | null; failed: boolean } {
+  return useRepairedThumbnail(url, null);
+}
+
 /** Test seam: forget probe results, repaired URLs, and pending repair polls. */
 export function resetVideoThumbnailProbes(): void {
   probes.clear();

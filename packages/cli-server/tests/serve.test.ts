@@ -71,3 +71,13 @@ it("refuses an empty or malformed port before starting the server", async () => 
     await expect(program.parseAsync(["serve", "--port", bad], { from: "user" })).rejects.toMatchObject({ code: "commander.invalidArgument" });
   }
 });
+
+it("refuses an empty or whitespace host before starting the server", async () => {
+  for (const bad of ["", "   ", "\t\n", "127.0.0.1 8080"]) {
+    const program = createProgram();
+    for (const command of [program, ...program.commands]) {
+      command.exitOverride().configureOutput({ writeErr: () => undefined });
+    }
+    await expect(program.parseAsync(["serve", "--host", bad], { from: "user" })).rejects.toMatchObject({ code: "commander.invalidArgument" });
+  }
+});

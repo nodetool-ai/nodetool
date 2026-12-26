@@ -11,12 +11,17 @@
 import React, { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
+import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
 import DownloadIcon from "@mui/icons-material/Download";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import PaletteOutlinedIcon from "@mui/icons-material/PaletteOutlined";
 
 import { useInStudio } from "../../studio/StudioContext";
+import { openStoryboardOnCanvas } from "../creative_canvas/openStoryboardCanvas";
 import { SendToWorkflowMenu } from "../workflows/SendToWorkflowMenu";
+import { useNotificationStore } from "../../stores/NotificationStore";
+import { useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
+import { getErrorMessage } from "../../utils/errorHandling";
 import {
   Divider,
   EditorMenu,
@@ -26,6 +31,9 @@ import {
 import type { WorkflowMediaItem } from "../../hooks/handlers/useGenerationToCanvas";
 
 interface BoardActionsMenuProps {
+  storyboardId?: string;
+  title?: string;
+  projectId?: string;
   onChangeStyle: () => void;
   onDownloadZip: () => void;
   /** True while the archive is being packed; the item waits for it. */
@@ -38,6 +46,9 @@ interface BoardActionsMenuProps {
 }
 
 const BoardActionsMenu: React.FC<BoardActionsMenuProps> = ({
+  storyboardId,
+  title,
+  projectId,
   onChangeStyle,
   onDownloadZip,
   downloading,
@@ -66,6 +77,34 @@ const BoardActionsMenu: React.FC<BoardActionsMenuProps> = ({
     setMenuOpen(false);
     setSendOpen(true);
   }, []);
+  const openOnCanvas = useCallback(() => {
+    setMenuOpen(false);
+    const activeTab = useWorkspaceTabsStore.getState().getActiveTab();
+    const resolvedStoryboardId =
+      storyboardId ??
+      (activeTab?.type === "storyboard" ? activeTab.ref : undefined);
+    if (!resolvedStoryboardId) {
+      return;
+    }
+    const resolvedProjectId = projectId ?? activeTab?.projectId;
+    const resolvedTitle =
+      title ??
+      (activeTab?.type === "storyboard" && activeTab.title
+        ? `${activeTab.title} Canvas`
+        : undefined);
+    void openStoryboardOnCanvas({
+      storyboardId: resolvedStoryboardId,
+      title: resolvedTitle,
+      projectId: resolvedProjectId
+    }).catch((error: unknown) => {
+      useNotificationStore.getState().addNotification({
+        type: "error",
+        alert: true,
+        dismissable: true,
+        content: getErrorMessage(error, "Could not open storyboard on canvas")
+      });
+    });
+  }, [storyboardId, title, projectId]);
 
   return (
     <>
@@ -92,6 +131,13 @@ const BoardActionsMenu: React.FC<BoardActionsMenuProps> = ({
           ...leadingItems(closeMenu),
           <Divider key="leading-divider" />
         ]}
+        <MenuItemPrimitive
+          label={t("screens4_11.storyboard.boardActions.openOnCanvas", {
+            defaultValue: "Open on canvas"
+          })}
+          icon={<DashboardOutlinedIcon fontSize="small" />}
+          onClick={openOnCanvas}
+        />
         <MenuItemPrimitive
           label={t("screens4_11.storyboard.boardActions.changeStyle")}
           icon={<PaletteOutlinedIcon fontSize="small" />}

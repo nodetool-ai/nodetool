@@ -13,9 +13,11 @@
  * transpilation of its own.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+import { WorkflowRunner } from "@nodetool-ai/kernel";
 import { BaseNode } from "@nodetool-ai/node-sdk";
 import type { Platform, ProcessingMessage } from "@nodetool-ai/protocol";
+import { ProcessingContext } from "@nodetool-ai/runtime/context";
 import { ALL_BROWSER_NODES } from "@nodetool-ai/base-nodes/platforms/browser";
 import {
   createBrowserRegistry,
@@ -204,5 +206,91 @@ describe("runBrowserWorkflow", () => {
     }
     expect(result.status).toBe("completed");
     expect(result.outputs.fired).toEqual([{ ok: true }]);
+  });
+
+  it("closes the inner generator, cancels the runner, and detaches listeners on early exit", async () => {
+    let nodeAborted = false;
+    let markStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+
+    class BlockingNode extends BaseNode {
+      static readonly nodeType = "browsertest.Blocking";
+      static readonly platforms: readonly Platform[] = ["browser"];
+      async process(
+        context: ProcessingContext
+      ): Promise<Record<string, unknown>> {
+        markStarted();
+        await new Promise<void>((resolve) => {
+          if (context.signal?.aborted) {
+            nodeAborted = true;
+            resolve();
+            return;
+          }
+          context.signal?.addEventListener(
+            "abort",
+            () => {
+              nodeAborted = true;
+              resolve();
+            },
+            { once: true }
+          );
+        });
+        return {};
+      }
+    }
+
+    const cancelSpy = vi.spyOn(WorkflowRunner.prototype, "cancel");
+    const context = new ProcessingContext({
+      jobId: "job-early-exit",
+      retainMessageQueue: false
+    });
+    const detach = vi.fn();
+    const addListener = context.addMessageListener.bind(context);
+    vi.spyOn(context, "addMessageListener").mockImplementation((listener) => {
+      const unsubscribe = addListener(listener);
+      return () => {
+        detach();
+        unsubscribe();
+      };
+    });
+
+    const controller = new AbortController();
+    const removeSignalListener = vi.spyOn(
+      controller.signal,
+      "removeEventListener"
+    );
+
+    try {
+      const registry = createBrowserRegistry([BlockingNode], "browser");
+      const gen = runBrowserWorkflow({
+        graph: {
+          nodes: [{ id: "b1", type: BlockingNode.nodeType }],
+          edges: []
+        },
+        registry,
+        context,
+        signal: controller.signal,
+        workflowId: "wf-early-exit",
+        jobId: "job-early-exit"
+      });
+
+      for await (const msg of gen) {
+        expect(msg.type).toBe("job_update");
+        await started;
+        break;
+      }
+
+      expect(nodeAborted).toBe(true);
+      expect(cancelSpy).toHaveBeenCalledTimes(1);
+      expect(detach).toHaveBeenCalledTimes(1);
+      expect(removeSignalListener).toHaveBeenCalledWith(
+        "abort",
+        expect.any(Function)
+      );
+    } finally {
+      cancelSpy.mockRestore();
+    }
   });
 });

@@ -95,6 +95,14 @@ describe("runAcpTurn", () => {
     expect(cli.permissionReplies).toEqual([{ outcome: { outcome: "selected", optionId: "deny" } }]);
     const opts = [{ optionId: "allow", kind: "allow_once" }, { optionId: "deny", kind: "reject_once" }];
     expect(permissionOutcome({ toolCall: { name: "mcp_nodetool_a" }, options: opts })).toEqual({ outcome: "selected", optionId: "allow" });
+    expect(permissionOutcome({
+      toolCall: { name: "call_mcp_tool", rawInput: { ServerName: "nodetool", ToolName: "execute_code" } },
+      options: opts
+    })).toEqual({ outcome: "selected", optionId: "allow" });
+    expect(permissionOutcome({
+      toolCall: { name: "call_mcp_tool", rawInput: { ServerName: "other", ToolName: "run" } },
+      options: opts
+    })).toEqual({ outcome: "selected", optionId: "deny" });
     expect(permissionOutcome({ toolCall: { name: "run_command" }, options: [] })).toEqual({ outcome: "cancelled" });
   });
 

@@ -537,7 +537,7 @@ export const videoGenerateConfig: ModuleConfig = {
       className: "Video_Erase_Object",
       returnType: "video",
       fieldOverrides: {
-        mask_url: { propType: "image" },
+        mask_url: { propType: "video" },
         video_url: { propType: "video" }
       }
     },
@@ -561,9 +561,7 @@ export const videoGenerateConfig: ModuleConfig = {
       className: "Ovi_I2v",
       returnType: "video",
       fieldOverrides: {
-        image: { propType: "image" },
-        audio_negative_prompt: { propType: "audio" },
-        video_negative_prompt: { propType: "video" }
+        image: { propType: "image" }
       }
     },
     "easel/ai-avatars": {
@@ -581,7 +579,7 @@ export const videoGenerateConfig: ModuleConfig = {
     },
     "fofr/kontext-ps1": {
       className: "Kontext_Ps1",
-      returnType: "video",
+      returnType: "image",
       fieldOverrides: { input_image: { propType: "image" } }
     },
     "google/veo-3.1-fast": {

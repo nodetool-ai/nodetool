@@ -13,10 +13,9 @@ jest.mock("../ScriptSurface", () => ({
   default: () => <div>Script surface</div>
 }));
 // The file notice queries the project's documents over tRPC, which this test does not provide.
-jest.mock("../DocumentFileNotice", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../DocumentFileNotice", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 import TabContent from "../TabContent";
 

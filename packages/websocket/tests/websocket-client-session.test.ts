@@ -1006,10 +1006,27 @@ describe("WebSocketClientSession image tool results", () => {
     }, ctx);
     const result = out as { frames: Array<{ image_id: string }> };
     const handle = result.frames[0]!.image_id;
-    expect(await toolForCapabilityName("view_image").process(ctx, { image_id: handle })).toMatchObject({
+    const viewed = (await toolForCapabilityName("view_image").process(ctx, { image_id: handle })) as {
+      ok: boolean;
+      image_content: { uri: string; mimeType: string };
+    };
+    expect(viewed).toMatchObject({
       ok: true,
       image_content: { uri: `/api/storage/${handle}`, mimeType: "image/png" }
     });
+    const resolved = await ctx.resolveMessageMediaUris([
+      { role: "user", content: [{ type: "image_url", image: viewed.image_content }] }
+    ]);
+    expect(resolved[0]!.content).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "image_url",
+          image: expect.objectContaining({
+            uri: expect.stringContaining(`;base64,${png}`)
+          })
+        })
+      ])
+    );
   });
 
   function makeCtx() {

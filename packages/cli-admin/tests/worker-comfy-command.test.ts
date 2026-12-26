@@ -24,6 +24,9 @@ vi.mock("@nodetool-ai/compute", () => ({
   comfyEndpointFromWsUrl: (url: string) => url.replace("wss:", "https:"),
   waitForComfyServer
 }));
+vi.mock("@nodetool-ai/cli-local/local-db", () => ({
+  setupLocalDb: vi.fn(async () => {})
+}));
 vi.mock("@nodetool-ai/models", () => ({ initDb: vi.fn() }));
 vi.mock("@nodetool-ai/security", () => ({ initMasterKey: vi.fn(async () => {}) }));
 vi.mock("@nodetool-ai/runtime", () => ({ WebsocketPythonBridge: vi.fn() }));

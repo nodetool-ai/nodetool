@@ -10,7 +10,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import { basename, dirname, join, relative, resolve } from "node:path";
 
@@ -112,13 +112,23 @@ export async function bundleNpmModule(
   packDir: string,
   npmName: string
 ): Promise<BundleOutcome> {
-  const withDefault = await runBuild(packDir, npmName, true);
+  const resolvedPackDir = canonicalPackDir(packDir);
+  const withDefault = await runBuild(resolvedPackDir, npmName, true);
   if (withDefault.status === "bundled") return withDefault;
   if (withDefault.failure.code !== "npm-module-bundle-failed") return withDefault;
   // A real ESM package without a default export rejects `export { default }`.
   // Re-export only the named bindings rather than call the package unusable.
-  const namedOnly = await runBuild(packDir, npmName, false);
+  const namedOnly = await runBuild(resolvedPackDir, npmName, false);
   return namedOnly.status === "bundled" ? namedOnly : withDefault;
+}
+
+function canonicalPackDir(packDir: string): string {
+  const absolute = resolve(packDir);
+  try {
+    return realpathSync(absolute);
+  } catch {
+    return absolute;
+  }
 }
 
 async function runBuild(
@@ -287,7 +297,7 @@ function hashResolution(
 }
 
 function isSyntheticEntry(packDir: string, inputPath: string): boolean {
-  return resolve(packDir, inputPath) === join(packDir, `${NAMESPACE}.js`);
+  return resolve(packDir, inputPath) === resolve(packDir, `${NAMESPACE}.js`);
 }
 
 /**
@@ -298,12 +308,13 @@ function isSyntheticEntry(packDir: string, inputPath: string): boolean {
  * the pack itself for a file the pack ships.
  */
 function manifestsGoverning(packDir: string, file: string): string[] {
+  const rootDir = resolve(packDir);
   const manifests: string[] = [];
   let dir = dirname(file);
   while (basename(dir) !== "node_modules") {
     manifests.push(join(dir, "package.json"));
     const parent = dirname(dir);
-    if (parent === dir || dir === packDir) break;
+    if (parent === dir || dir === rootDir) break;
     dir = parent;
   }
   return manifests;
@@ -319,7 +330,7 @@ function manifestsGoverning(packDir: string, file: string): string[] {
 function shadowCandidates(packDir: string, npmName: string): string[] {
   const segments = npmName.split("/");
   const candidates: string[] = [];
-  let dir = packDir;
+  let dir = resolve(packDir);
   for (;;) {
     if (basename(dir) !== "node_modules") {
       candidates.push(join(dir, "node_modules", ...segments, "package.json"));

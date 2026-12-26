@@ -91,9 +91,13 @@ const readNullableString = (value: unknown): string | null =>
  * recover what can be recovered. A server too old to know the command, or a
  * socket that will not connect, yields an empty map and the caller falls back
  * to subscribing — which is exactly the behaviour it had before this existed.
+ *
+ * `onFailure` reports a batch that got no answer, for a caller that must tell
+ * "no row" from "could not ask".
  */
 export async function lookupGenerations(
-  requestIds: readonly string[]
+  requestIds: readonly string[],
+  onFailure?: () => void
 ): Promise<Map<string, GenerationLookup>> {
   const found = new Map<string, GenerationLookup>();
   if (requestIds.length === 0) {
@@ -113,6 +117,7 @@ export async function lookupGenerations(
       );
     } catch {
       // A failed lookup leaves this batch unresolved for the next poll.
+      onFailure?.();
       continue;
     }
     const rows = Array.isArray(result.generations) ? result.generations : [];

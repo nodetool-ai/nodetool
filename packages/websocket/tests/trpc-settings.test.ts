@@ -6,6 +6,7 @@ import type {
 import { appRouter } from "../src/trpc/router.js";
 import { createCallerFactory } from "../src/trpc/index.js";
 import type { Context } from "../src/trpc/context.js";
+import { GAME_PLAY_SIGNING_SECRET_NAME } from "../src/lib/game-play-token.js";
 
 // Mock @nodetool-ai/models for Setting/Secret and cache helpers.
 vi.mock("@nodetool-ai/models", async (orig) => {
@@ -332,6 +333,26 @@ describe("settings router", () => {
       await expect(
         caller.settings.update({ settings: { FOO: "bar" } })
       ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    });
+
+    it("refuses overwriting GAME_PLAY_SIGNING_SECRET_NAME via secrets or settings", async () => {
+      const caller = createCaller(makeCtx());
+      await expect(
+        caller.settings.update({
+          settings: { VLLM_BASE_URL: "http://localhost:8000" },
+          secrets: { [GAME_PLAY_SIGNING_SECRET_NAME]: "forged-key" }
+        })
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      expect(Setting.upsert).not.toHaveBeenCalled();
+      expect(Secret.upsert).not.toHaveBeenCalled();
+
+      await expect(
+        caller.settings.update({
+          settings: { [GAME_PLAY_SIGNING_SECRET_NAME]: "forged-key" }
+        })
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      expect(Setting.upsert).not.toHaveBeenCalled();
+      expect(Secret.upsert).not.toHaveBeenCalled();
     });
   });
 

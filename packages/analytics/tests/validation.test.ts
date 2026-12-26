@@ -237,6 +237,20 @@ describe("validateEnvelope", () => {
     expect(reason(envelope({ timestamp: "2026-10-17T21:13:07.000Z" }))).toBe(
       "timestamp_invalid"
     );
+    expect(reason(envelope({ timestamp: "2026-02-29T00:00:00.000Z" }))).toBe(
+      "timestamp_invalid"
+    );
+    expect(reason(envelope({ timestamp: "2026-02-30T00:00:00.000Z" }))).toBe(
+      "timestamp_invalid"
+    );
+    expect(reason(envelope({ timestamp: "2026-04-31T00:00:00.000Z" }))).toBe(
+      "timestamp_invalid"
+    );
+    expect(reason(envelope({ timestamp: "2026-10-17T24:00:00.000Z" }))).toBe(
+      "timestamp_invalid"
+    );
+    expect(reason(envelope({ timestamp: "2024-02-29T00:00:00.000Z" }))).toBe("ok");
+    expect(reason(envelope({ timestamp: "2026-10-17T23:00:00.000Z" }))).toBe("ok");
     const now = new Date("2026-10-17T21:30:00Z");
     expect(
       validateEnvelope(envelope({ timestamp: "2026-10-18T03:00:00.000Z" }), { now })

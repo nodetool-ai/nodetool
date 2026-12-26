@@ -220,13 +220,23 @@ const MAX_BUNDLE_UNCOMPRESSED_BYTES = 512 * 1024 * 1024; // 512 MB
 /** Max number of entries in a bundle. */
 const MAX_BUNDLE_ENTRIES = 10_000;
 
-export function unpackWorkflowBundle(zipBytes: Uint8Array): UnpackedBundle {
-  // Bound decompression: `unzipSync` otherwise inflates every entry into memory
-  // with no size limit, so a small highly-compressible upload (a deflate run of
-  // zeros) can expand to tens of GB and OOM the whole server (decompression
-  // bomb). The filter runs per entry with the header-declared uncompressed size
-  // before that entry is inflated, so we reject over-budget archives up front.
-  let totalUncompressed = 0;
+function isSafeBundleAssetFileName(name: string): boolean {
+  if (
+    !name ||
+    name === "." ||
+    name === ".." ||
+    name.includes("/") ||
+    name.includes("\\") ||
+    name.includes("\0") ||
+    name.includes("..")
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function unzipBundleBounded(zipBytes: Uint8Array): Record<string, Uint8Array> {
+  let totalHeaderUncompressed = 0;
   let entryCount = 0;
   const entries = unzipSync(zipBytes, {
     filter: (file) => {
@@ -236,8 +246,18 @@ export function unpackWorkflowBundle(zipBytes: Uint8Array): UnpackedBundle {
           `Bundle rejected: too many entries (limit ${MAX_BUNDLE_ENTRIES})`
         );
       }
-      totalUncompressed += file.originalSize;
-      if (totalUncompressed > MAX_BUNDLE_UNCOMPRESSED_BYTES) {
+      if (
+        !Number.isFinite(file.originalSize) ||
+        !Number.isFinite(file.size) ||
+        file.originalSize < 0 ||
+        file.size < 0
+      ) {
+        throw new Error("Bundle rejected: invalid entry size");
+      }
+      // fflate slices `file.size` bytes for STORE entries regardless of
+      // `file.originalSize`, so bound against the larger of the two headers.
+      totalHeaderUncompressed += Math.max(file.originalSize, file.size);
+      if (totalHeaderUncompressed > MAX_BUNDLE_UNCOMPRESSED_BYTES) {
         throw new Error(
           `Bundle rejected: decompressed size exceeds ${MAX_BUNDLE_UNCOMPRESSED_BYTES} bytes`
         );
@@ -245,6 +265,20 @@ export function unpackWorkflowBundle(zipBytes: Uint8Array): UnpackedBundle {
       return true;
     }
   });
+  let totalActualUncompressed = 0;
+  for (const data of Object.values(entries)) {
+    totalActualUncompressed += data.byteLength;
+    if (totalActualUncompressed > MAX_BUNDLE_UNCOMPRESSED_BYTES) {
+      throw new Error(
+        `Bundle rejected: decompressed size exceeds ${MAX_BUNDLE_UNCOMPRESSED_BYTES} bytes`
+      );
+    }
+  }
+  return entries;
+}
+
+export function unpackWorkflowBundle(zipBytes: Uint8Array): UnpackedBundle {
+  const entries = unzipBundleBounded(zipBytes);
 
   const manifestEntry = entries["manifest.json"];
   if (!manifestEntry) {
@@ -275,21 +309,30 @@ export function unpackWorkflowBundle(zipBytes: Uint8Array): UnpackedBundle {
   };
 
   const workflows: BundledWorkflow[] = [];
-  const workflowPaths = Object.keys(entries).filter(
-    (p) => p.startsWith("workflows/") && p.endsWith(".json")
-  );
+  const workflowPaths = Object.keys(entries).filter((p) => {
+    if (!p.startsWith("workflows/") || !p.endsWith(".json")) {
+      return false;
+    }
+    return isSafeBundleAssetFileName(p.slice("workflows/".length));
+  });
   if (workflowPaths.length > 0) {
+    const workflowPathSet = new Set(workflowPaths);
     // Preserve manifest order, then append any entries the manifest omitted.
     const seen = new Set<string>();
-    const ordered = (manifest.workflows ?? [])
-      .map((w) => w.file)
-      .filter((f) => entries[f]);
-    for (const path of ordered) {
-      workflows.push(parseWorkflow(path));
+    const manifestWorkflows = Array.isArray(manifest.workflows)
+      ? manifest.workflows
+      : [];
+    for (const entry of manifestWorkflows) {
+      const path = entry?.file;
+      if (!isString(path) || !workflowPathSet.has(path) || seen.has(path)) {
+        continue;
+      }
       seen.add(path);
+      workflows.push(parseWorkflow(path));
     }
     for (const path of workflowPaths.sort()) {
       if (!seen.has(path)) {
+        seen.add(path);
         workflows.push(parseWorkflow(path));
       }
     }
@@ -302,9 +345,16 @@ export function unpackWorkflowBundle(zipBytes: Uint8Array): UnpackedBundle {
   }
 
   const assets = new Map<string, Uint8Array>();
-  for (const [path, bytes] of Object.entries(entries)) {
-    if (path.startsWith("assets/")) {
-      assets.set(path.slice("assets/".length), bytes);
+  for (const [entryPath, bytes] of Object.entries(entries)) {
+    if (entryPath === "assets/" && bytes.byteLength === 0) {
+      continue;
+    }
+    if (entryPath.startsWith("assets/")) {
+      const fileName = entryPath.slice("assets/".length);
+      if (!isSafeBundleAssetFileName(fileName)) {
+        throw new Error(`Invalid bundle asset path: ${entryPath}`);
+      }
+      assets.set(fileName, bytes);
     }
   }
   const thumbnail = entries["thumbnail.jpg"] ?? null;
@@ -315,17 +365,35 @@ export function unpackWorkflowBundle(zipBytes: Uint8Array): UnpackedBundle {
 /** Verify each asset's bytes against the manifest sha256. Returns mismatches. */
 export function verifyBundleChecksums(bundle: UnpackedBundle): string[] {
   const mismatches: string[] = [];
-  for (const entry of bundle.manifest.assets) {
+  const listedFiles = new Set<string>();
+  const manifestAssets = Array.isArray(bundle.manifest.assets)
+    ? bundle.manifest.assets
+    : [];
+  for (const entry of manifestAssets) {
+    if (!entry || !isString(entry.file)) {
+      mismatches.push("(invalid manifest asset)");
+      continue;
+    }
     const fileName = entry.file.startsWith("assets/")
       ? entry.file.slice("assets/".length)
       : entry.file;
+    listedFiles.add(fileName);
     const bytes = bundle.assets.get(fileName);
     if (!bytes) {
       mismatches.push(`${entry.file} (missing)`);
       continue;
     }
-    if (entry.sha256 && sha256Hex(bytes) !== entry.sha256) {
+    if (
+      !isString(entry.sha256) ||
+      !entry.sha256 ||
+      sha256Hex(bytes) !== entry.sha256
+    ) {
       mismatches.push(`${entry.file} (checksum)`);
+    }
+  }
+  for (const fileName of [...bundle.assets.keys()].sort()) {
+    if (!listedFiles.has(fileName)) {
+      mismatches.push(`assets/${fileName} (unlisted)`);
     }
   }
   return mismatches;
@@ -386,6 +454,9 @@ export async function importWorkflowBundle(
       return;
     }
     const fileName = uri.slice(WORKFLOW_BUNDLE_SCHEME.length);
+    if (!isSafeBundleAssetFileName(fileName)) {
+      throw new Error(`Invalid bundle asset reference: ${uri}`);
+    }
     const bytes = bundle.assets.get(fileName);
     if (!bytes) {
       missing.add(fileName);

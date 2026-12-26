@@ -34,8 +34,50 @@ describe("sqlite-vec partition key", () => {
 
   it("refuses a partition on a collection without a partition key", async () => {
     const collection = await provider.createCollection({ name: "flat" });
-    await collection.upsert([{ id: "x", embedding: [1, 0] }]);
+    await collection.upsert([{ id: "x", embedding: [1, 0], document: "hello", uri: "file:///a" }]);
     await expect(collection.query({ embedding: [1, 0], partition: "a" })).rejects.toThrow(/no partition key/);
+    await expect(collection.query({ text: "hello", partition: "a" })).rejects.toThrow(/no partition key/);
+    await expect(collection.query({ uri: "file:///", partition: "a" })).rejects.toThrow(/no partition key/);
+  });
+
+  it("enforces partition isolation on keyword search without embeddings", async () => {
+    const collection = await provider.createCollection({ name: "kw-parts", partitionKey: "project_id" });
+    await collection.upsert([
+      { id: "b1", document: "shared keyword alpha", metadata: { project_id: "b" } },
+      { id: "b2", document: "shared keyword beta", metadata: { project_id: "b" } },
+      { id: "a1", document: "shared keyword gamma", metadata: { project_id: "a" } },
+      { id: "num1", document: "shared keyword delta", metadata: { project_id: 42 } },
+      { id: "empty1", document: "shared keyword epsilon", metadata: {} }
+    ]);
+
+    const inA = await collection.query({ text: "shared keyword", topK: 1, partition: "a" });
+    expect(inA.map((m) => m.id)).toEqual(["a1"]);
+
+    const inNum = await collection.query({ text: "shared keyword", topK: 5, partition: "42" });
+    expect(inNum.map((m) => m.id)).toEqual(["num1"]);
+
+    const inEmpty = await collection.query({ text: "shared keyword", topK: 5, partition: "" });
+    expect(inEmpty.map((m) => m.id)).toEqual(["empty1"]);
+  });
+
+  it("enforces partition isolation and document filters on URI search", async () => {
+    const collection = await provider.createCollection({ name: "uri-parts", partitionKey: "project_id" });
+    await collection.upsert([
+      { id: "b1", document: "cat note", uri: "file:///shared/1.txt", metadata: { project_id: "b" } },
+      { id: "a1", document: "cat note", uri: "file:///shared/2.txt", metadata: { project_id: "a" } },
+      { id: "a2", document: "dog note", uri: "file:///shared/3.txt", metadata: { project_id: "a" } }
+    ]);
+
+    const inA = await collection.query({ uri: "file:///shared/", topK: 5, partition: "a" });
+    expect(inA.map((m) => m.id)).toEqual(["a1", "a2"]);
+
+    const filteredInA = await collection.query({
+      uri: "file:///shared/",
+      topK: 5,
+      partition: "a",
+      filter: { $document: { $contains: "dog" } }
+    });
+    expect(filteredInA.map((m) => m.id)).toEqual(["a2"]);
   });
 });
 

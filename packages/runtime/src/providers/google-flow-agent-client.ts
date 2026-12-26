@@ -71,6 +71,8 @@ export const FLOW_AGENT_CONTRACT = {
   chatGallerySelector: "flow-chat-media-gallery",
   permissionCardSelector: "flow-permission-message",
   planCardSelector: "flow-plan-card",
+  chatTurnSelector: "flow-chat-feed section.feed-section",
+  failedTileSelector: "flow-error-tile",
   questionCardSelector: "flow-question-card",
   uploadRpcId: "maseQ",
   mediaRpcId: "as29s",
@@ -6760,6 +6762,7 @@ export class FlowAgentClient {
         captchaVisible: boolean;
         unexpectedCards: { kind: string; text: string }[];
         galleryMediaUrls: Record<string, string>;
+        failedTileTexts?: string[];
       };
       try {
         domState = await this.evalTab<{
@@ -6767,6 +6770,7 @@ export class FlowAgentClient {
           captchaVisible: boolean;
           unexpectedCards: { kind: string; text: string }[];
           galleryMediaUrls: Record<string, string>;
+          failedTileTexts?: string[];
         }>(
           `/*nt:flow-agent:poll-dom*/ (() => {
             const c = ${JSON.stringify(FLOW_AGENT_CONTRACT)};
@@ -6799,11 +6803,32 @@ export class FlowAgentClient {
                 galleryMediaUrls[id] = src;
               }
             }
+            // Only the chat turn that carries this batch's markers. The message is
+            // visually hidden in small tiles, so read textContent, never innerText.
+            const markers = ${JSON.stringify(params.composed.itemMarkers)};
+            const failedTileTexts = [];
+            for (const turn of document.querySelectorAll(c.chatTurnSelector)) {
+              const turnText = turn.textContent || "";
+              if (!markers.some((m) => turnText.includes(m))) continue;
+              for (const tile of turn.querySelectorAll(c.failedTileSelector)) {
+                const read = (sel) => {
+                  const el = tile.querySelector(sel);
+                  if (!el) return "";
+                  const copy = el.cloneNode(true);
+                  for (const link of copy.querySelectorAll("a, button")) link.remove();
+                  return (copy.textContent || "").replace(/\\s+/g, " ").trim();
+                };
+                failedTileTexts.push(
+                  [read(".error-message-text"), read(".disclaimer-message")].filter(Boolean).join(" ").slice(0, 500)
+                );
+              }
+            }
             return {
               isStreaming: Boolean(stopEl && isVisible(stopEl)),
               captchaVisible,
               unexpectedCards,
-              galleryMediaUrls
+              galleryMediaUrls,
+              failedTileTexts
             };
           })()`,
           signal
@@ -6841,6 +6866,26 @@ export class FlowAgentClient {
           )
         );
         break;
+      }
+
+      // A scheduled video can fail after the chat stream ended. Flow then says so
+      // only on the result tile, and drops the text on the next page load. A tile
+      // names no media id, so wait until the failed tiles cover every open item.
+      const failedTileTexts = domState.failedTileTexts ?? [];
+      if (failedTileTexts.length > 0) {
+        const known = [...reduceMucEvents(allMucEvents).values()];
+        const open = known.filter(isUnresolvedPendingOrScheduled);
+        const alreadyFailed = known.filter((m) => m.status === "failed").length;
+        if (open.length > 0 && failedTileTexts.length >= open.length + alreadyFailed) {
+          const reason = [...new Set(failedTileTexts.filter(Boolean))].join(" ");
+          for (const m of open) {
+            allMucEvents.push({
+              ...m,
+              status: "failed",
+              errorMessage: `Google Flow generation failed${reason ? `: ${reason}` : ""}`
+            });
+          }
+        }
       }
 
       const reduced = reduceMucEvents(allMucEvents);

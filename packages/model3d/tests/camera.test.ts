@@ -47,8 +47,39 @@ describe("lookAtQuaternion", () => {
 
   it("handles a straight-down view and rejects a zero-length one", () => {
     const direction = forward(lookAtQuaternion([0, 5, 0], [0, 0, 0])!);
-    expect(direction[1]).toBeCloseTo(-1, 3);
+    expect(direction[1]).toBeCloseTo(-1, 6);
     expect(lookAtQuaternion([1, 2, 3], [1, 2, 3])).toBeNull();
+  });
+
+  it("handles a straight-up view and near-pole views without NaN or 180-degree flips", () => {
+    const upForward = forward(lookAtQuaternion([0, -5, 0], [0, 0, 0])!);
+    expect(upForward[0]).toBeCloseTo(0, 6);
+    expect(upForward[1]).toBeCloseTo(1, 6);
+    expect(upForward[2]).toBeCloseTo(0, 6);
+
+    // Previously z[2] = -0.0001 cancelled out with `z[2] += 0.0001` to produce NaN,
+    // and z[2] = -0.00005 flipped sign and rotated the camera 180 degrees around Y.
+    const exactCancelZ = -0.0001 / Math.sqrt(1 - 0.0001 * 0.0001);
+    for (const eye of [
+      [0, 1, exactCancelZ] as Vec3,
+      [0, 1, -0.00005] as Vec3,
+      [0, -1, exactCancelZ] as Vec3
+    ]) {
+      const rotation = lookAtQuaternion(eye, [0, 0, 0])!;
+      expect(rotation).not.toBeNull();
+      expect(rotation.every((n) => Number.isFinite(n))).toBe(true);
+
+      const dir = forward(rotation);
+      const len = Math.hypot(eye[0], eye[1], eye[2]);
+      expect(dir[0]).toBeCloseTo(-eye[0] / len, 6);
+      expect(dir[1]).toBeCloseTo(-eye[1] / len, 6);
+      expect(dir[2]).toBeCloseTo(-eye[2] / len, 6);
+
+      // With eye at z < 0 looking toward origin, the camera's +X axis points to -X
+      // (not flipped to +X).
+      const right = transformPoint(composeMatrix([0, 0, 0], rotation, [1, 1, 1]), [1, 0, 0]);
+      expect(right[0]).toBeCloseTo(-1, 6);
+    }
   });
 });
 
@@ -178,5 +209,48 @@ describe("camera objects", () => {
     const file = fresh([{ op: "add_object", kind: "camera" }]);
     (file.json.cameras as GltfCamera[])[0].perspective!.yfov = 0;
     expect(validateModel3D(file.json).errors.map((issue) => issue.path)).toEqual(["cameras[0]"]);
+  });
+
+  it("does not mutate lens, shared camera list, or node transform when position or lookAt fails", () => {
+    const file = fresh([{ op: "add_object", kind: "camera", name: "cam_a" }]);
+    // Share camera entry 0 with a second node so a lens edit would append to json.cameras.
+    file.json.nodes!.push({ name: "cam_b", camera: 0, extras: { nodetool_id: "cam-b" } });
+    file.json.scenes![0].nodes!.push(1);
+    // Give cam_a a matrix transform to verify matrix/TRS are untouched on failure.
+    const node = file.json.nodes![0];
+    delete node.translation;
+    delete node.rotation;
+    delete node.scale;
+    node.matrix = composeMatrix([1, 2, 3], [0, 0, 0, 1], [1, 1, 1]);
+
+    const snapshot = JSON.stringify(file.json);
+
+    expect(() =>
+      applyOperations(file, [
+        { op: "set_camera", target: "cam_a", fovDeg: 25, position: [Number.NaN, 0, 0] }
+      ])
+    ).toThrow(/position must be three finite numbers/);
+    expect(JSON.stringify(file.json)).toBe(snapshot);
+
+    expect(() =>
+      applyOperations(file, [
+        { op: "set_camera", target: "cam_a", fovDeg: 25, position: [4, 5, 6], lookAt: [4, 5, 6] }
+      ])
+    ).toThrow(/own position/);
+    expect(JSON.stringify(file.json)).toBe(snapshot);
+
+    expect(() =>
+      applyOperations(file, [
+        { op: "set_camera", target: "cam_a", fovDeg: 25, lookAt: [1, 2, 3] }
+      ])
+    ).toThrow(/own position/);
+    expect(JSON.stringify(file.json)).toBe(snapshot);
+
+    expect(() =>
+      applyOperations(file, [
+        { op: "set_camera", target: "cam_a", fovDeg: 25, lookAt: [Number.NaN, 0, 0] }
+      ])
+    ).toThrow(/lookAt must be three finite numbers/);
+    expect(JSON.stringify(file.json)).toBe(snapshot);
   });
 });

@@ -17,6 +17,7 @@ import {
   loadNodeFsPromises,
   loadNodePath,
   assertSaveTargetIsOwn,
+  saveFilename,
   writeSaveTargetFile,
   writeSavedFileAsset,
   savedMediaRef,
@@ -36,13 +37,13 @@ import {
   decodeAudioToWav,
   encodePcm16Wav,
   encodeWav,
-  parseWavBytes,
   readWavHeader,
   requireAudioBytes,
   toBytes,
   uriToPath,
   type WavData
 } from "../lib/audio-wav.js";
+import { f32leToFloat32 } from "../lib/cv.js";
 import {
   isNonEmptyString,
   isObjectLike,
@@ -154,6 +155,120 @@ function dateName(name: string): string {
     .replaceAll("%H", pad(now.getHours()))
     .replaceAll("%M", pad(now.getMinutes()))
     .replaceAll("%S", pad(now.getSeconds()));
+}
+
+/** Detect an audio container MIME type from leading magic bytes. */
+function sniffAudioMimeFromBytes(bytes: Uint8Array): string | null {
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x41 &&
+    bytes[10] === 0x56 &&
+    bytes[11] === 0x45
+  ) {
+    return "audio/wav";
+  }
+  if (
+    bytes.length >= 4 &&
+    bytes[0] === 0x66 &&
+    bytes[1] === 0x4c &&
+    bytes[2] === 0x61 &&
+    bytes[3] === 0x43
+  ) {
+    return "audio/flac";
+  }
+  if (
+    bytes.length >= 4 &&
+    bytes[0] === 0x4f &&
+    bytes[1] === 0x67 &&
+    bytes[2] === 0x67 &&
+    bytes[3] === 0x53
+  ) {
+    return "audio/ogg";
+  }
+  if (
+    bytes.length >= 3 &&
+    bytes[0] === 0x49 &&
+    bytes[1] === 0x44 &&
+    bytes[2] === 0x33
+  ) {
+    return "audio/mpeg";
+  }
+  if (bytes.length >= 2 && bytes[0] === 0xff && (bytes[1] & 0xf6) === 0xf0) {
+    return "audio/aac";
+  }
+  if (bytes.length >= 2 && bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0) {
+    return "audio/mpeg";
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes[4] === 0x66 &&
+    bytes[5] === 0x74 &&
+    bytes[6] === 0x79 &&
+    bytes[7] === 0x70
+  ) {
+    return "audio/mp4";
+  }
+  if (
+    bytes.length >= 4 &&
+    bytes[0] === 0x1a &&
+    bytes[1] === 0x45 &&
+    bytes[2] === 0xdf &&
+    bytes[3] === 0xa3
+  ) {
+    return "audio/webm";
+  }
+  return null;
+}
+
+/** The file extension the audio bytes themselves indicate. */
+function audioExtension(bytes: Uint8Array): string {
+  switch (sniffAudioMimeFromBytes(bytes)) {
+    case "audio/mpeg":
+      return ".mp3";
+    case "audio/flac":
+      return ".flac";
+    case "audio/ogg":
+      return ".ogg";
+    case "audio/mp4":
+      return ".m4a";
+    case "audio/aac":
+      return ".aac";
+    case "audio/webm":
+      return ".webm";
+    default:
+      return ".wav";
+  }
+}
+
+/** Infer an audio MIME type from magic bytes first, then filename extension. */
+function inferAudioMime(filename: string, bytes: Uint8Array): string {
+  const sniffed = sniffAudioMimeFromBytes(bytes);
+  if (sniffed) return sniffed;
+  const lower = filename.toLowerCase();
+  if (lower.endsWith(".mp3")) return "audio/mpeg";
+  if (lower.endsWith(".flac")) return "audio/flac";
+  if (lower.endsWith(".ogg")) return "audio/ogg";
+  if (lower.endsWith(".m4a") || lower.endsWith(".mp4")) return "audio/mp4";
+  if (lower.endsWith(".aac")) return "audio/aac";
+  if (lower.endsWith(".webm")) return "audio/webm";
+  return "audio/wav";
+}
+
+function isPcm16ChunkMetadata(encoding: string, format: string): boolean {
+  return (
+    encoding === "pcm16le" ||
+    encoding === "pcm16" ||
+    encoding === "pcm" ||
+    encoding === "s16le" ||
+    format === "pcm" ||
+    format === "pcm16" ||
+    format.startsWith("pcm_")
+  );
 }
 
 function getModelConfig(props: Record<string, unknown>) {
@@ -450,14 +565,20 @@ export class SaveAudioNode extends BaseNode {
 
   async process(context?: ProcessingContext): Promise<SaveAudioNodeOutputs> {
     const bytes = await audioBytesAsync(this.audio, context);
+    const filename = saveFilename({
+      filename: dateName(String(this.filename ?? "")),
+      fallback: dateName("audio_%Y-%m-%d_%H-%M-%S"),
+      extension: audioExtension(bytes)
+    });
     const { path: p, asset_id } = await writeSavedFileAsset({
       folder: this.folder,
-      filename: dateName(String(this.filename || "audio.wav")),
+      filename,
       workspaceFolder: await workspaceFolderOf(this.folder, context),
       saveToWorkspace: this.save_to_workspace,
       workspace: context?.workspace,
       workspaceDir: context?.workspaceDir,
       context: context ?? null,
+      contentType: inferAudioMime(filename, bytes),
       overwrite: this.overwrite,
       bytes
     });
@@ -706,10 +827,14 @@ export class RemoveSilenceNode extends BaseNode {
   declare min_silence_between_parts: number;
 
   async process(context?: ProcessingContext): Promise<RemoveSilenceNodeOutputs> {
-    const bytes = await audioBytesAsync(this.audio, context);
-    const wav = parseWavBytes(bytes);
-    if (!wav || wav.samples.length === 0) {
-      return { output: audioRefFromBytes(bytes) };
+    const bytes = await requireAudioBytes(this.audio, context);
+    const wav = await decodeAudioToWav(bytes);
+    if (wav.samples.length === 0) {
+      return {
+        output: audioRefFromWav(
+          encodeWav(wav.samples, wav.sampleRate, wav.numChannels)
+        )
+      };
     }
 
     const { sampleRate, numChannels } = wav;
@@ -960,17 +1085,9 @@ export class StereoToMonoNode extends BaseNode {
   declare method: string;
 
   async process(context?: ProcessingContext): Promise<StereoToMonoNodeOutputs> {
-    const bytes = await audioBytesAsync(this.audio, context);
+    const bytes = await requireAudioBytes(this.audio, context);
     const method = this.method;
-    const wav = parseWavBytes(bytes);
-    if (!wav) {
-      // Non-WAV fallback: keep every other byte.
-      const out = new Uint8Array(Math.ceil(bytes.length / 2));
-      for (let i = 0, j = 0; i < bytes.length; i += 2, j += 1) {
-        out[j] = bytes[i];
-      }
-      return { output: audioRefFromBytes(out) };
-    }
+    const wav = await decodeAudioToWav(bytes);
     const numChannels = wav.numChannels;
     // Already mono: pass through unchanged.
     if (numChannels <= 1) {
@@ -1027,12 +1144,8 @@ export class ReverseAudioNode extends BaseNode {
   declare audio: AudioRef;
 
   async process(context?: ProcessingContext): Promise<ReverseAudioNodeOutputs> {
-    const bytes = await audioBytesAsync(this.audio, context);
-    const wav = parseWavBytes(bytes);
-    if (!wav) {
-      // Non-WAV fallback: reverse raw bytes.
-      return { output: audioRefFromBytes(new Uint8Array([...bytes].reverse())) };
-    }
+    const bytes = await requireAudioBytes(this.audio, context);
+    const wav = await decodeAudioToWav(bytes);
     const { sampleRate, numChannels } = wav;
     const frames = wavFrameCount(wav);
     const out = new Float32Array(wav.samples.length);
@@ -1209,17 +1322,9 @@ export class RepeatAudioNode extends BaseNode {
   declare loops: number;
 
   async process(context?: ProcessingContext): Promise<RepeatAudioNodeOutputs> {
-    const bytes = await audioBytesAsync(this.audio, context);
+    const bytes = await requireAudioBytes(this.audio, context);
     const count = Math.max(1, Math.floor(this.loops));
-    const wav = parseWavBytes(bytes);
-    if (!wav) {
-      // Non-WAV fallback: repeat raw bytes.
-      return {
-        output: audioRefFromBytes(
-          concatBytes(Array.from({ length: count }, () => bytes))
-        )
-      };
-    }
+    const wav = await decodeAudioToWav(bytes);
     const out = new Float32Array(wav.samples.length * count);
     for (let r = 0; r < count; r += 1) {
       out.set(wav.samples, r * wav.samples.length);
@@ -2053,18 +2158,67 @@ export class ChunkToAudioNode extends BaseNode {
     const chunk = this.chunk;
     if (isObjectLike(chunk)) {
       const c = chunk as {
-        data?: Uint8Array | string;
+        data?: Uint8Array | string | null;
         uri?: string;
         content?: unknown;
         content_type?: string;
+        content_metadata?: unknown;
       };
-      // Audio chunks (e.g. from streaming TTS providers) carry base64 bytes
-      // in `content` with content_type "audio"; legacy refs use `data`/`uri`.
-      if (c.data) {
-        return { audio: audioRefFromBytes(toBytes(c.data)) };
+      // Legacy refs may carry bytes in `data`; ignore empty buffers so they
+      // do not shadow `content` or `uri`.
+      if (c.data !== undefined && c.data !== null) {
+        const dataBytes = toBytes(c.data);
+        if (dataBytes.length > 0) {
+          return { audio: audioRefFromBytes(dataBytes) };
+        }
       }
-      if (c.content_type === "audio" && isNonEmptyString(c.content)) {
-        return { audio: audioRefFromBytes(toBytes(c.content)) };
+      if (c.content_type === "audio") {
+        const meta = isObjectLike(c.content_metadata)
+          ? (c.content_metadata as {
+              encoding?: unknown;
+              format?: unknown;
+              sample_rate?: unknown;
+              channels?: unknown;
+            })
+          : {};
+        const sampleRate = isPositiveNumber(meta.sample_rate)
+          ? Math.round(meta.sample_rate)
+          : 24000;
+        const channels = isPositiveNumber(meta.channels)
+          ? Math.max(1, Math.round(meta.channels))
+          : 1;
+        // In-process signal chunks carry native Float32Array samples.
+        if (c.content instanceof Float32Array && c.content.length > 0) {
+          return {
+            audio: audioRefFromWav(encodeWav(c.content, sampleRate, channels))
+          };
+        }
+        if (isNonEmptyString(c.content)) {
+          const bytes = toBytes(c.content);
+          if (bytes.length > 0) {
+            const encoding = isString(meta.encoding)
+              ? meta.encoding.toLowerCase()
+              : "";
+            const format = isString(meta.format)
+              ? meta.format.toLowerCase()
+              : "";
+            if (encoding === "f32le" || format === "f32le") {
+              return {
+                audio: audioRefFromWav(
+                  encodeWav(f32leToFloat32(bytes), sampleRate, channels)
+                )
+              };
+            }
+            if (isPcm16ChunkMetadata(encoding, format)) {
+              return {
+                audio: audioRefFromWav(
+                  encodePcm16Wav(bytes, sampleRate, channels)
+                )
+              };
+            }
+            return { audio: audioRefFromBytes(bytes) };
+          }
+        }
       }
       if (isNonEmptyString(c.uri)) {
         return { audio: { type: "audio", uri: c.uri, data: "" } };

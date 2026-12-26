@@ -252,4 +252,171 @@ describe("createNodeClient", () => {
     expect((error as ServiceModuleError).issues?.[0]?.path).toEqual(["id"]);
     expect(loads).toBe(2);
   });
+
+  it("answers Cancelled before checking input when already aborted", async () => {
+    let parsed = 0;
+    const module = defineModule({
+      name: "preabort",
+      version: 1,
+      hostApi: 1,
+      concurrency: "concurrent",
+      needs: {},
+      procedures: {
+        check: {
+          shape: "call",
+          effect: "read",
+          input: {
+            parse(value: unknown) {
+              parsed++;
+              return saveInput.parse(value);
+            }
+          },
+          output: { trusted: true },
+          run: () => Promise.resolve("ok")
+        }
+      }
+    });
+    const abort = new AbortController();
+    abort.abort();
+    const error = await createNodeClient(module, undefined)
+      .check({ bad: true } as never, caller, { signal: abort.signal })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ServiceModuleError);
+    expect((error as ServiceModuleError).code).toBe("Cancelled");
+    expect(parsed).toBe(0);
+  });
+
+  it("rolls back a transaction and answers Cancelled when aborted mid-call", async () => {
+    const db = fakeDatabase();
+    let release!: () => void;
+    let entered!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const module = defineModule({
+      name: "txcancel",
+      version: 1,
+      hostApi: 1,
+      concurrency: "serial",
+      needs: { db: "write" },
+      procedures: {
+        save: {
+          shape: "call",
+          effect: "write",
+          transaction: true,
+          input: { trusted: true },
+          output: { trusted: true },
+          async run() {
+            db.write("k", "v");
+            entered();
+            await new Promise<void>((resolve) => {
+              release = resolve;
+            });
+            return { saved: true };
+          }
+        },
+        failOnAbort: {
+          shape: "call",
+          effect: "write",
+          transaction: true,
+          input: { trusted: true },
+          output: { trusted: true },
+          async run(_input, ctx) {
+            db.write("k2", "v2");
+            await new Promise<void>((_resolve, reject) => {
+              ctx.signal.addEventListener("abort", () => reject(new Error("interrupted")));
+            });
+            return { saved: true };
+          }
+        }
+      }
+    });
+    const client = createNodeClient(module, undefined, { transaction: db.runner });
+
+    const abort1 = new AbortController();
+    const pending1 = client.save({}, caller, { signal: abort1.signal }).catch((e: unknown) => e);
+    await ready;
+    abort1.abort();
+    release();
+    const error1 = await pending1;
+    expect(error1).toBeInstanceOf(ServiceModuleError);
+    expect((error1 as ServiceModuleError).code).toBe("Cancelled");
+    expect(db.committed.size).toBe(0);
+
+    const abort2 = new AbortController();
+    const pending2 = client
+      .failOnAbort({}, caller, { signal: abort2.signal })
+      .catch((e: unknown) => e);
+    await Promise.resolve();
+    abort2.abort();
+    const error2 = await pending2;
+    expect(error2).toBeInstanceOf(ServiceModuleError);
+    expect((error2 as ServiceModuleError).code).toBe("Cancelled");
+    expect(db.committed.size).toBe(0);
+  });
+
+  it("yields undefined stream items without dropping or stalling", async () => {
+    const module = defineModule({
+      name: "undef",
+      version: 1,
+      hostApi: 1,
+      concurrency: "concurrent",
+      needs: {},
+      procedures: {
+        items: {
+          shape: "stream",
+          effect: "read",
+          input: { trusted: true },
+          output: { trusted: true },
+          item: z.string().optional(),
+          async run(_input, ctx) {
+            ctx.emit(undefined);
+            ctx.emit("a");
+            await Promise.resolve();
+            ctx.emit(undefined);
+            return "done";
+          }
+        }
+      }
+    });
+    const stream = createNodeClient(module, undefined).items({}, caller);
+    const items: (string | undefined)[] = [];
+    for await (const item of stream) items.push(item);
+    expect(items).toEqual([undefined, "a", undefined]);
+    await expect(stream.result).resolves.toBe("done");
+  });
+
+  it("ignores ctx.emit after procedure.run settles", async () => {
+    let emitLater!: (item: number) => void;
+    const module = defineModule({
+      name: "lateemit",
+      version: 1,
+      hostApi: 1,
+      concurrency: "concurrent",
+      needs: {},
+      procedures: {
+        stream: {
+          shape: "stream",
+          effect: "read",
+          input: { trusted: true },
+          output: { trusted: true },
+          item: z.number(),
+          async run(_input, ctx) {
+            emitLater = (n) => ctx.emit(n);
+            ctx.emit(1);
+            ctx.afterReply(async () => {
+              ctx.emit(2);
+            });
+            return "done";
+          }
+        }
+      }
+    });
+    const stream = createNodeClient(module, undefined).stream({}, caller);
+    const items: number[] = [];
+    for await (const item of stream) items.push(item);
+    emitLater(3);
+    expect(items).toEqual([1]);
+    await expect(stream.result).resolves.toBe("done");
+  });
 });

@@ -4,6 +4,7 @@ import {
 } from "@nodetool-ai/protocol";
 import { compileMediaPresets, mediaPresetSettings, presetIdsSchema } from "@nodetool-ai/presets";
 import { presetCatalog } from "./presets.js";
+import { editClipRangeCapability } from "./storyboard-clip-edits.js";
 import { finishStoryboard, layoutStoryboard, previewStoryboardDesign } from "./finish-storyboard.js";
 /**
  * The `storyboards` capability module.
@@ -68,7 +69,7 @@ import {
   linkBeatsToShots,
   productionRequirement
 } from "@nodetool-ai/protocol";
-import type { ScriptAssemblyInput } from "@nodetool-ai/timeline";
+import type { ScriptAssemblyInput, TimelineClip } from "@nodetool-ai/timeline";
 import { createLogger } from "@nodetool-ai/config";
 import type {
   RenderShotsOptions,
@@ -83,6 +84,14 @@ import type {
   CapabilityRun
 } from "./types.js";
 import { modelFromRecord } from "./model-args.js";
+import {
+  createRenderStoryboardSceneClips,
+  type SceneClipFollowerExpectation,
+  type SceneClipTimelineOutcome,
+  type SceneClipTimelineSyncGroup,
+  type SceneClipTimelineSyncResult,
+  type TimelineSourceWindow
+} from "./storyboard-scene-clips.js";
 import { stampScriptStoryboardId } from "./script-link.js";
 import {
   listStoryboardsSpec,
@@ -114,6 +123,7 @@ import { resolveProjectId } from "./project-scope.js";
 import { requireCapabilityMethod } from "./store-port.js";
 import { localizeProjectAssets, withCopiedAssets } from "./project-asset-copies.js";
 import { editWithRename, parseRename, renameOwned } from "./rename.js";
+import { type ToolError, isToolError } from "./tool-error.js";
 /** Shots one call may render, so a stray `targets: "all"` cannot bankrupt a run. */
 const MAX_SHOTS_PER_CALL = 24;
 /** Attempts to land a document write: the first try plus one re-read-and-reapply (ADR 0001). */
@@ -138,13 +148,6 @@ interface BoardHandle {
   row: Storyboard;
   doc: StoryboardDocument;
 }
-
-type ToolError = { error: string };
-
-const isError = (value: unknown): value is ToolError =>
-  !!value &&
-  typeof value === "object" &&
-  typeof (value as ToolError).error === "string";
 
 async function loadBoard(
   run: CapabilityRun,
@@ -448,7 +451,9 @@ async function renderMedia(
   context: ProcessingContext,
   req: Omit<GenerationRequest, "origin" | "persist">,
   namePrefix: string,
-  mime?: string
+  mime?: string,
+  /** Lets another client find this render and cancel it. */
+  requestId?: string
 ): Promise<
   | { assetId: string; uri: string; generationId: string; output: unknown }
   | ToolError
@@ -460,7 +465,10 @@ async function renderMedia(
   const result = await context.runGeneration({
     ...req,
     id,
-    origin: { surface: "capability" },
+    origin: {
+      surface: "capability",
+      ...(requestId && { request_id: requestId })
+    },
     persist
   });
   const asset = result.assets[0];
@@ -758,7 +766,7 @@ const getStoryboard: CapabilityExport = {
       };
     } else {
       const board = await loadBoard(run, params["storyboard_id"]);
-      if (isError(board)) return board;
+      if (isToolError(board)) return board;
       row = board.row;
       doc = board.doc;
     }
@@ -862,15 +870,27 @@ function renderHost(context: ProcessingContext): StoryboardRenderHost {
         ? { document: row.toDocument(), updatedAt: row.updated_at }
         : null;
     },
-    updateStoryboard: async ({ id, document, baseUpdatedAt, shotId }) => {
+    updateStoryboard: async ({
+      id,
+      document,
+      baseUpdatedAt,
+      shotId,
+      touchedShotIds
+    }) => {
       const { Storyboard } = await import("@nodetool-ai/models");
+      const ids = touchedShotIds?.length ? touchedShotIds : [shotId];
       const saved = await Storyboard.updateFieldsIfUnchanged(
         id,
         baseUpdatedAt,
         { document: JSON.stringify(document) },
-        // One update_shot per write, so an open editor merges this into its
-        // draft per shot instead of treating the board as replaced.
-        { ops: [{ tool: "update_shot", input: { id: shotId } }] }
+        // One update_shot per modified shot, so an open editor merges this into
+        // its draft per shot instead of treating the board as replaced.
+        {
+          ops: ids.map((touchedId) => ({
+            tool: "update_shot",
+            input: { id: touchedId }
+          }))
+        }
       );
       return saved ? { document, updatedAt: saved.updated_at } : null;
     },
@@ -886,47 +906,216 @@ function renderHost(context: ProcessingContext): StoryboardRenderHost {
   };
 }
 
+const SHOT_SOURCE_ELEMENT_IDS = new Set<string | undefined>([
+  undefined,
+  "$source",
+  "$source-audio"
+]);
+
+interface RetargetShotTarget {
+  boardId: string;
+  shotId: string;
+  assetId: string;
+  sourceWindow?: TimelineSourceWindow | null;
+}
+
+const isShotSourceTimelineClip = (
+  clip: TimelineClip,
+  boardId: string,
+  shotId: string
+): boolean =>
+  clip.storyboardShotId === shotId &&
+  clip.storyboardBoardId === boardId &&
+  !clip.scriptLineId &&
+  SHOT_SOURCE_ELEMENT_IDS.has(clip.storyboardElementId) &&
+  (clip.mediaType === "video" || clip.mediaType === "audio");
+
+const clipMatchesSourceWindow = (
+  clip: TimelineClip,
+  sourceWindow: TimelineSourceWindow
+): boolean => {
+  const startMs = Math.max(0, Math.round(sourceWindow.startSeconds * 1000));
+  const endMs = Math.max(startMs, Math.round(sourceWindow.endSeconds * 1000));
+  const expectedDurationMs = endMs - startMs;
+  const actualInMs = clip.inPointMs ?? 0;
+  const actualOutMs = clip.outPointMs ?? actualInMs + clip.durationMs;
+  return (
+    clip.durationMs === expectedDurationMs &&
+    actualInMs === startMs &&
+    actualOutMs === endMs
+  );
+};
+
+const retargetOutcomeClips = (
+  retarget: (
+    clips: readonly TimelineClip[],
+    target: RetargetShotTarget
+  ) => TimelineClip[],
+  clips: TimelineClip[],
+  boardId: string,
+  outcome: SceneClipTimelineOutcome & { assetId: string }
+): TimelineClip[] => {
+  const target: RetargetShotTarget = {
+    boardId,
+    shotId: outcome.shotId,
+    assetId: outcome.assetId
+  };
+  if (outcome.sourceWindow !== undefined) {
+    target.sourceWindow = outcome.sourceWindow;
+  }
+  return retarget(clips, target);
+};
+
 /**
  * Point the board's assembled cut at the clips a render just landed, the way
  * the editor does when its own render lands. Returns the shots whose timeline
- * clips moved. A miss is logged and never fails the render: the clips are on
- * the board, and a re-assemble picks them up.
+ * clips moved along with any cleared former followers that leave the linked
+ * timeline needing reassembly. A miss is logged and never fails the render:
+ * the clips are on the board, and a re-assemble picks them up.
  */
-async function syncRenderedClipsToTimeline(
+async function syncRenderedClipsToTimelineWithReassembly(
   context: ProcessingContext,
   row: { id: string; timeline_id: string | null },
-  outcomes: readonly ShotRenderOutcome[]
-): Promise<string[]> {
+  outcomes: readonly SceneClipTimelineOutcome[]
+): Promise<SceneClipTimelineSyncResult> {
+  const empty: SceneClipTimelineSyncResult = {
+    syncedShotIds: [],
+    reassemblyNeeded: false,
+    reassemblyShotIds: []
+  };
   const landed = outcomes.filter(
-    (outcome): outcome is ShotRenderOutcome & { assetId: string } =>
+    (outcome): outcome is SceneClipTimelineOutcome & { assetId: string } =>
       outcome.ok && outcome.kind === "clip" && outcome.assetId !== undefined
   );
-  if (!row.timeline_id || landed.length === 0) return [];
-  const { TimelineSequence } = await import("@nodetool-ai/models");
-  const { retargetShotSourceClips } = await import("@nodetool-ai/timeline");
+  const clearedFollowerShotIds = [
+    ...new Set(
+      outcomes
+        .filter((outcome) => outcome.kind === "clip")
+        .flatMap((outcome) => outcome.clearedFollowerShotIds ?? [])
+    )
+  ];
+  if (
+    !row.timeline_id ||
+    (landed.length === 0 && clearedFollowerShotIds.length === 0)
+  ) {
+    return empty;
+  }
+  const { Storyboard: Boards, TimelineSequence } = await import(
+    "@nodetool-ai/models"
+  );
+  const { layoutShot, retargetShotSourceClips, shotSources } = await import(
+    "@nodetool-ai/timeline"
+  );
+  const resolveWindow = (
+    shot: Shot,
+    sources: ReadonlyMap<
+      string,
+      ReturnType<typeof shotSources> extends Map<string, infer V> ? V : never
+    >
+  ): TimelineSourceWindow | null | undefined => {
+    const source = sources.get(shot.id) ?? null;
+    if (!source) return undefined;
+    if (
+      source.sourceShotId === shot.id &&
+      source.windowMs === null &&
+      source.inPointMs === 0
+    ) {
+      // Standalone clip: explicitly clear any obsolete scene-clip trim.
+      return null;
+    }
+    if (
+      source.windowMs !== null &&
+      source.availableMs !== null &&
+      source.availableMs > 0
+    ) {
+      return {
+        startSeconds: source.inPointMs / 1000,
+        endSeconds: (source.inPointMs + source.availableMs) / 1000
+      };
+    }
+    if (shot.covered_by) {
+      const layout = layoutShot(shot, source);
+      if (
+        layout.inPointMs !== undefined &&
+        layout.outPointMs !== undefined &&
+        layout.outPointMs > layout.inPointMs
+      ) {
+        return {
+          startSeconds: layout.inPointMs / 1000,
+          endSeconds: layout.outPointMs / 1000
+        };
+      }
+    }
+    return undefined;
+  };
   try {
     for (let attempt = 0; attempt < TIMELINE_SYNC_ATTEMPTS; attempt++) {
       const sequence = await TimelineSequence.findById(row.timeline_id);
-      if (!sequence || sequence.user_id !== context.userId) return [];
+      if (!sequence || sequence.user_id !== context.userId) return empty;
+      const board = await Boards.findById(row.id);
+      if (
+        board &&
+        board.user_id === context.userId &&
+        board.timeline_id !== sequence.id
+      ) {
+        return empty;
+      }
+      const boardShots =
+        board && board.user_id === context.userId
+          ? board.toDocument().shots
+          : null;
+      const shotById = boardShots
+        ? new Map(boardShots.map((shot) => [shot.id, shot]))
+        : null;
+      const sources = boardShots ? shotSources(boardShots) : null;
       const document = sequence.toDocument();
       const synced: string[] = [];
       let clips = document.clips;
       for (const outcome of landed) {
-        const next = retargetShotSourceClips(clips, {
-          boardId: row.id,
-          shotId: outcome.shotId,
-          assetId: outcome.assetId
-        });
+        let resolvedOutcome = outcome;
+        if (outcome.sourceWindow === undefined && shotById && sources) {
+          const shot = shotById.get(outcome.shotId);
+          if (shot) {
+            const sourceWindow = resolveWindow(shot, sources);
+            if (sourceWindow !== undefined) {
+              resolvedOutcome = { ...outcome, sourceWindow };
+            }
+          }
+        }
+        const next = retargetOutcomeClips(
+          retargetShotSourceClips,
+          clips,
+          row.id,
+          resolvedOutcome
+        );
         if (next !== clips) synced.push(outcome.shotId);
         clips = next;
       }
-      if (synced.length === 0) return [];
+      const syncedSet = new Set(synced);
+      const reassemblyShotIds = clearedFollowerShotIds.filter(
+        (id) => !syncedSet.has(id)
+      );
+      if (synced.length === 0) {
+        return {
+          timelineId: sequence.id,
+          syncedShotIds: [],
+          reassemblyNeeded: reassemblyShotIds.length > 0,
+          reassemblyShotIds
+        };
+      }
       const saved = await TimelineSequence.updateDocumentIfUnchanged(
         sequence.id,
         sequence.updated_at,
         { ...document, clips }
       );
-      if (saved) return synced;
+      if (saved) {
+        return {
+          timelineId: sequence.id,
+          syncedShotIds: synced,
+          reassemblyNeeded: reassemblyShotIds.length > 0,
+          reassemblyShotIds
+        };
+      }
     }
     log.warn("Storyboard timeline sync lost every write attempt", {
       storyboardId: row.id,
@@ -939,7 +1128,377 @@ async function syncRenderedClipsToTimeline(
       error: error instanceof Error ? error.message : String(error)
     });
   }
-  return [];
+  return {
+    timelineId: row.timeline_id,
+    syncedShotIds: [],
+    reassemblyNeeded: clearedFollowerShotIds.length > 0,
+    reassemblyShotIds: clearedFollowerShotIds
+  };
+}
+
+async function syncRenderedClipsToTimeline(
+  context: ProcessingContext,
+  row: { id: string; timeline_id: string | null },
+  outcomes: readonly SceneClipTimelineOutcome[]
+): Promise<string[]> {
+  const result = await syncRenderedClipsToTimelineWithReassembly(
+    context,
+    row,
+    outcomes
+  );
+  return result.syncedShotIds;
+}
+
+const WINDOW_EPSILON_SECONDS = 1e-6;
+
+const approxEqualSeconds = (
+  a: number | null | undefined,
+  b: number
+): boolean =>
+  typeof a === "number" &&
+  Number.isFinite(a) &&
+  Math.abs(a - b) <= WINDOW_EPSILON_SECONDS;
+
+interface ActiveSceneClipSyncGroup {
+  ownerShotId?: string;
+  timelineId?: string | null;
+  outcomes: readonly (SceneClipTimelineOutcome & { assetId: string })[];
+  expectedFollowers?: readonly SceneClipFollowerExpectation[];
+  uncoveredShotIds: readonly string[];
+}
+
+function sceneClipSyncGroupMatchesBoard(
+  doc: StoryboardDocument,
+  group: ActiveSceneClipSyncGroup
+): boolean {
+  const ownerShotId = group.ownerShotId ?? group.outcomes[0]?.shotId;
+  const expectedAssetId = group.outcomes[0]?.assetId;
+  if (!ownerShotId || !expectedAssetId) {
+    return false;
+  }
+  if (group.outcomes.some((outcome) => outcome.assetId !== expectedAssetId)) {
+    return false;
+  }
+
+  const shotById = new Map(doc.shots.map((shot) => [shot.id, shot]));
+  const owner = shotById.get(ownerShotId);
+  if (
+    !owner ||
+    owner.covered_by != null ||
+    owner.clip?.asset_id !== expectedAssetId
+  ) {
+    return false;
+  }
+
+  const outcomeShotIds = new Set(group.outcomes.map((outcome) => outcome.shotId));
+  if (!outcomeShotIds.has(ownerShotId)) {
+    return false;
+  }
+
+  const expectedFollowerById = new Map(
+    (group.expectedFollowers ?? []).map((follower) => [
+      follower.shotId,
+      follower
+    ])
+  );
+
+  for (const outcome of group.outcomes) {
+    if (outcome.shotId === ownerShotId) {
+      if (owner.clip.covers && outcome.sourceWindow) {
+        const ownerCover = owner.clip.covers.find(
+          (step) => step.shot_id === ownerShotId
+        );
+        if (
+          !ownerCover ||
+          !approxEqualSeconds(
+            ownerCover.start_seconds,
+            outcome.sourceWindow.startSeconds
+          )
+        ) {
+          return false;
+        }
+        const expectedCoverEnd =
+          typeof owner.clip.duration === "number" &&
+          owner.clip.duration < ownerCover.end_seconds
+            ? Math.max(ownerCover.start_seconds, owner.clip.duration)
+            : ownerCover.end_seconds;
+        if (
+          !approxEqualSeconds(expectedCoverEnd, outcome.sourceWindow.endSeconds)
+        ) {
+          return false;
+        }
+      }
+      continue;
+    }
+
+    const follower = shotById.get(outcome.shotId);
+    if (!follower || follower.clip != null || !follower.covered_by) {
+      return false;
+    }
+    if (follower.covered_by.shot_id !== ownerShotId) {
+      return false;
+    }
+    const expectedFollower = expectedFollowerById.get(outcome.shotId);
+    if (expectedFollower) {
+      if (
+        !approxEqualSeconds(
+          follower.covered_by.start_seconds,
+          expectedFollower.startSeconds
+        ) ||
+        !approxEqualSeconds(
+          follower.covered_by.end_seconds,
+          expectedFollower.endSeconds
+        )
+      ) {
+        return false;
+      }
+    } else if (outcome.sourceWindow) {
+      if (
+        !approxEqualSeconds(
+          follower.covered_by.start_seconds,
+          outcome.sourceWindow.startSeconds
+        ) ||
+        !approxEqualSeconds(
+          follower.covered_by.end_seconds,
+          outcome.sourceWindow.endSeconds
+        )
+      ) {
+        return false;
+      }
+    }
+  }
+
+  const hasUnexpectedFollower = doc.shots.some(
+    (shot) =>
+      !outcomeShotIds.has(shot.id) &&
+      shot.clip == null &&
+      shot.covered_by?.shot_id === ownerShotId
+  );
+  if (hasUnexpectedFollower) {
+    return false;
+  }
+
+  return true;
+}
+
+/**
+ * Synchronize landed scene clips onto the board's assembled timeline as atomic
+ * per-group updates so covered shots never stay pointed at stale footage while
+ * their owner updates. Before each attempt (attempt 0 and retries), re-read
+ * the storyboard so superseded group outcomes never overwrite newer selections.
+ * Groups whose timeline layout changed (missing shot, dropped follower still on
+ * the timeline, duration mismatch, or unapplied source window) are left
+ * untouched and reported as needing reassembly.
+ */
+async function syncSceneClipsToTimeline(
+  context: ProcessingContext,
+  row: { id: string; timeline_id: string | null },
+  groups: readonly SceneClipTimelineSyncGroup[]
+): Promise<SceneClipTimelineSyncResult> {
+  const empty: SceneClipTimelineSyncResult = {
+    syncedShotIds: [],
+    reassemblyNeeded: false,
+    reassemblyShotIds: []
+  };
+  const activeGroups: ActiveSceneClipSyncGroup[] = groups
+    .map((group) => ({
+      ownerShotId: group.ownerShotId,
+      timelineId: group.timelineId,
+      outcomes: group.outcomes.filter(
+        (outcome): outcome is SceneClipTimelineOutcome & { assetId: string } =>
+          outcome.ok && outcome.kind === "clip" && outcome.assetId !== undefined
+      ),
+      expectedFollowers: group.expectedFollowers,
+      uncoveredShotIds: group.uncoveredShotIds
+    }))
+    .filter((group) => group.outcomes.length > 0);
+  const hasAnyTimeline =
+    Boolean(row.timeline_id) ||
+    activeGroups.some((group) => Boolean(group.timelineId));
+  if (!hasAnyTimeline || activeGroups.length === 0) {
+    return empty;
+  }
+  const { Storyboard: Boards, TimelineSequence } = await import(
+    "@nodetool-ai/models"
+  );
+  const { retargetShotSourceClips } = await import("@nodetool-ai/timeline");
+  let lastTimelineId: string | null = null;
+  let lastPendingShotIds: string[] = [];
+  const fallbackTimelineId =
+    row.timeline_id ??
+    activeGroups.find((group) => Boolean(group.timelineId))?.timelineId ??
+    null;
+  const pendingFallback = (): string[] =>
+    lastPendingShotIds.length > 0
+      ? lastPendingShotIds
+      : [
+          ...new Set(
+            activeGroups.flatMap((group) => [
+              ...group.outcomes.map((outcome) => outcome.shotId),
+              ...group.uncoveredShotIds
+            ])
+          )
+        ];
+  try {
+    for (let attempt = 0; attempt < TIMELINE_SYNC_ATTEMPTS; attempt++) {
+      const initialBoard = await Boards.findById(row.id);
+      if (
+        !initialBoard ||
+        initialBoard.user_id !== context.userId ||
+        !initialBoard.timeline_id
+      ) {
+        return empty;
+      }
+      const hasTimelineMatch = activeGroups.some((group) => {
+        const expectedTimelineId =
+          group.timelineId !== undefined ? group.timelineId : row.timeline_id;
+        return expectedTimelineId === initialBoard.timeline_id;
+      });
+      if (!hasTimelineMatch) {
+        return empty;
+      }
+
+      const sequence = await TimelineSequence.findById(
+        initialBoard.timeline_id
+      );
+      if (!sequence || sequence.user_id !== context.userId) {
+        return empty;
+      }
+
+      // Re-read the storyboard after loading the timeline sequence so any
+      // storyboard-then-timeline selection change that committed before
+      // `sequence` was loaded is seen here instead of slipping past CAS.
+      const board = await Boards.findById(row.id);
+      if (
+        !board ||
+        board.user_id !== context.userId ||
+        !board.timeline_id
+      ) {
+        return empty;
+      }
+      if (board.timeline_id !== sequence.id) {
+        lastTimelineId = board.timeline_id;
+        continue;
+      }
+      const boardDoc = board.toDocument();
+      const currentGroups = activeGroups.filter((group) => {
+        const expectedTimelineId =
+          group.timelineId !== undefined ? group.timelineId : row.timeline_id;
+        if (expectedTimelineId !== board.timeline_id) {
+          return false;
+        }
+        return sceneClipSyncGroupMatchesBoard(boardDoc, group);
+      });
+      if (currentGroups.length === 0) {
+        return empty;
+      }
+
+      const document = sequence.toDocument();
+      let clips = document.clips;
+      const synced: string[] = [];
+      const reassemblyShotIds = new Set<string>();
+
+      for (const group of currentGroups) {
+        const uncoveredOnTimeline = group.uncoveredShotIds.filter((shotId) =>
+          clips.some((clip) => isShotSourceTimelineClip(clip, row.id, shotId))
+        );
+        const groupShotIds = group.outcomes.map((outcome) => outcome.shotId);
+        const missingShot = group.outcomes.some(
+          (outcome) =>
+            !clips.some((clip) =>
+              isShotSourceTimelineClip(clip, row.id, outcome.shotId)
+            )
+        );
+        if (uncoveredOnTimeline.length > 0 || missingShot) {
+          for (const id of [...groupShotIds, ...uncoveredOnTimeline]) {
+            reassemblyShotIds.add(id);
+          }
+          continue;
+        }
+
+        let candidateClips = clips;
+        const groupSynced: string[] = [];
+        for (const outcome of group.outcomes) {
+          const next = retargetOutcomeClips(
+            retargetShotSourceClips,
+            candidateClips,
+            row.id,
+            outcome
+          );
+          if (next !== candidateClips) {
+            groupSynced.push(outcome.shotId);
+          }
+          candidateClips = next;
+        }
+
+        const layoutValid = group.outcomes.every((outcome) => {
+          const matching = candidateClips.filter((clip) =>
+            isShotSourceTimelineClip(clip, row.id, outcome.shotId)
+          );
+          return (
+            matching.length > 0 &&
+            matching.every(
+              (clip) =>
+                clip.currentAssetId === outcome.assetId &&
+                (!outcome.sourceWindow ||
+                  clipMatchesSourceWindow(clip, outcome.sourceWindow))
+            )
+          );
+        });
+        if (!layoutValid) {
+          for (const id of groupShotIds) {
+            reassemblyShotIds.add(id);
+          }
+          continue;
+        }
+
+        clips = candidateClips;
+        synced.push(...groupSynced);
+      }
+
+      const result: SceneClipTimelineSyncResult = {
+        timelineId: board.timeline_id,
+        syncedShotIds: synced,
+        reassemblyNeeded: reassemblyShotIds.size > 0,
+        reassemblyShotIds: [...reassemblyShotIds]
+      };
+      if (synced.length === 0) {
+        return result;
+      }
+      lastTimelineId = board.timeline_id;
+      lastPendingShotIds = [...new Set([...synced, ...reassemblyShotIds])];
+      const saved = await TimelineSequence.updateDocumentIfUnchanged(
+        sequence.id,
+        sequence.updated_at,
+        { ...document, clips }
+      );
+      if (saved) {
+        return result;
+      }
+    }
+    log.warn("Storyboard scene-clip timeline sync lost every write attempt", {
+      storyboardId: row.id,
+      timelineId: lastTimelineId ?? fallbackTimelineId
+    });
+    return {
+      timelineId: lastTimelineId ?? fallbackTimelineId,
+      syncedShotIds: [],
+      reassemblyNeeded: true,
+      reassemblyShotIds: pendingFallback()
+    };
+  } catch (error) {
+    log.warn("Storyboard scene-clip timeline sync failed", {
+      storyboardId: row.id,
+      timelineId: lastTimelineId ?? fallbackTimelineId,
+      error: error instanceof Error ? error.message : String(error)
+    });
+    return {
+      timelineId: lastTimelineId ?? fallbackTimelineId,
+      syncedShotIds: [],
+      reassemblyNeeded: true,
+      reassemblyShotIds: pendingFallback()
+    };
+  }
 }
 
 /** The per-shot result row a render capability answers with. */
@@ -1107,7 +1666,7 @@ const renderStoryboardStills: CapabilityExport = {
   impl: async (run, params) => {
     const context = run.context;
     const board = await loadBoard(run, params["storyboard_id"]);
-    if (isError(board)) return board;
+    if (isToolError(board)) return board;
     const { row, doc } = board;
 
     const { shotRenderMode } = await import("@nodetool-ai/protocol");
@@ -1122,7 +1681,7 @@ const renderStoryboardStills: CapabilityExport = {
         shotRenderMode(s) !== "direct" &&
         !shotHasPicture(s, doc.shots)
     );
-    if (isError(selected)) return selected;
+    if (isToolError(selected)) return selected;
     const entities = await loadBoardEntities(context, doc);
     const fresh = await filterStale(
       selected,
@@ -1161,7 +1720,7 @@ const renderStoryboardStills: CapabilityExport = {
     // override is the point — a version rendered against something other than
     // the board's settings reads stale against the board, correctly.
     const planOptions = modelOverrides(params);
-    if (isError(planOptions)) return planOptions;
+    if (isToolError(planOptions)) return planOptions;
     if (isString(params["style"])) {
       planOptions.style = params["style"];
     }
@@ -1233,7 +1792,7 @@ const renderStoryboardClips: CapabilityExport = {
   impl: async (run, params) => {
     const context = run.context;
     const board = await loadBoard(run, params["storyboard_id"]);
-    if (isError(board)) return board;
+    if (isToolError(board)) return board;
     const { row, doc } = board;
 
     const override = params["mode"];
@@ -1252,14 +1811,14 @@ const renderStoryboardClips: CapabilityExport = {
         (params["stale_only"] === true ? !!shot.clip : !shotHasPicture(shot, doc.shots)) &&
         !shot.covered_by?.shot_id
     );
-    if (isError(candidates)) {
+    if (isToolError(candidates)) {
       return candidates;
     }
     const entities = await loadBoardEntities(context, doc);
     const { planShotRenders, renderShots } =
       await import("@nodetool-ai/storyboard");
     const readinessOptions = modelOverrides(params);
-    if (isError(readinessOptions)) return readinessOptions;
+    if (isToolError(readinessOptions)) return readinessOptions;
     if (override !== undefined) {
       readinessOptions.mode = override;
     }
@@ -1355,7 +1914,7 @@ const renderStoryboardClips: CapabilityExport = {
       return rendered;
     });
     const results = outcomes.map((outcome) => outcomeRow(outcome, true));
-    const timelineSynced = await syncRenderedClipsToTimeline(
+    const timelineSync = await syncRenderedClipsToTimelineWithReassembly(
       context,
       row,
       outcomes
@@ -1367,21 +1926,46 @@ const renderStoryboardClips: CapabilityExport = {
       rendered: results.filter((r) => r.ok).length,
       failed: results.filter((r) => !r.ok).length,
       skipped,
-      ...(timelineSynced.length > 0 && {
-        timeline_id: row.timeline_id,
-        timeline_synced_shot_ids: timelineSynced
+      ...((timelineSync.syncedShotIds.length > 0 ||
+        timelineSync.reassemblyNeeded) && {
+        timeline_id: timelineSync.timelineId ?? row.timeline_id
+      }),
+      ...(timelineSync.syncedShotIds.length > 0 && {
+        timeline_synced_shot_ids: timelineSync.syncedShotIds
+      }),
+      ...(timelineSync.reassemblyNeeded && {
+        timeline_reassembly_needed: true,
+        timeline_reassembly_shot_ids: timelineSync.reassemblyShotIds
       }),
       results
     };
   }
 };
 
+const renderStoryboardSceneClips = createRenderStoryboardSceneClips({
+  loadBoard,
+  loadBoardEntities,
+  modelOverrides,
+  selectShots,
+  shotHasPicture,
+  scriptLines: async (run, row, doc) => {
+    const { scriptLinesById } = await import("@nodetool-ai/timeline");
+    const script = await loadLinkedScript(
+      boardScreenplay(row, doc),
+      run.context.userId,
+      run
+    );
+    return scriptLinesById(script?.sections ?? []);
+  },
+  syncSceneClipsToTimeline
+});
+
 const reviseStoryboardClip: CapabilityExport = {
   spec: reviseStoryboardClipSpec,
   impl: async (run, params) => {
     const context = run.context;
     const board = await loadBoard(run, params["storyboard_id"]);
-    if (isError(board)) return board;
+    if (isToolError(board)) return board;
     const { row, doc } = board;
 
     const instruction = String(params["instruction"] ?? "").trim();
@@ -1413,7 +1997,7 @@ const reviseStoryboardClip: CapabilityExport = {
       "clip",
       "video_to_video"
     );
-    if (isError(model)) return model;
+    if (isToolError(model)) return model;
 
     const { loadMediaRefBytes } = await import("@nodetool-ai/runtime");
     try {
@@ -1425,7 +2009,7 @@ const reviseStoryboardClip: CapabilityExport = {
         };
       }
       const current = await loadBoard(run, row.id);
-      if (isError(current)) return current;
+      if (isToolError(current)) return current;
       const currentShot = current.doc.shots.find((value) => value.id === shot.id);
       if (!currentShot) return { error: `Shot ${shot.id} no longer exists.` };
       assertProductionGenerationAllowed(currentShot.production, "video_to_video");
@@ -1440,7 +2024,7 @@ const reviseStoryboardClip: CapabilityExport = {
         `shot-${shot.index + 1}-revision`,
         "video/mp4"
       );
-      if (isError(saved)) return saved;
+      if (isToolError(saved)) return saved;
 
       const clip = renderedVideoRef(saved);
       const updated = await patchShot(row.id, shot.id, (current) => {
@@ -1453,7 +2037,7 @@ const reviseStoryboardClip: CapabilityExport = {
           status: "rendered"
         };
       });
-      if (isError(updated)) return updated;
+      if (isToolError(updated)) return updated;
       return {
         ok: true,
         shot_id: shot.id,
@@ -1469,6 +2053,14 @@ const reviseStoryboardClip: CapabilityExport = {
   }
 };
 
+const editStoryboardClipRange: CapabilityExport = editClipRangeCapability({
+  loadBoard,
+  findShot,
+  patchShot,
+  renderMedia,
+  syncTimeline: syncRenderedClipsToTimeline
+});
+
 // ---------------------------------------------------------------------------
 // assemble_storyboard_timeline
 // ---------------------------------------------------------------------------
@@ -1478,7 +2070,7 @@ const assembleStoryboardTimeline: CapabilityExport = {
   impl: async (run, params) => {
     const context = run.context;
     const board = await loadBoard(run, params["storyboard_id"]);
-    if (isError(board)) return board;
+    if (isToolError(board)) return board;
     const { row, doc } = board;
 
     const { Storyboard, TimelineSequence } =
@@ -3248,7 +3840,7 @@ const editStoryboard: CapabilityExport = {
   spec: editStoryboardSpec,
   impl: async (run, params) => {
     const name = parseRename(params["name"]);
-    if (isError(name)) return name;
+    if (isToolError(name)) return name;
     return editWithRename({
       ops: params["ops"],
       name,
@@ -3256,7 +3848,7 @@ const editStoryboard: CapabilityExport = {
       applyOps: () => applyStoryboardEdit(run, params),
       rename: async (next) => {
         const board = await loadBoard(run, params["storyboard_id"]);
-        if (isError(board)) return board;
+        if (isToolError(board)) return board;
         // With ops, the op script already checked expected_revision and bumped
         // the revision, so checking again here would refuse the call's own edit.
         const opsRan = params["ops"] !== undefined && params["ops"] !== null;
@@ -3289,14 +3881,14 @@ async function applyStoryboardEdit(
   params: Record<string, unknown>
 ): Promise<Record<string, unknown>> {
   const parsedOps = parseBoardOps(params["ops"]);
-  if (isError(parsedOps)) return parsedOps;
+  if (isToolError(parsedOps)) return parsedOps;
 
   const { Storyboard } = await import("@nodetool-ai/models");
 
   // Stills given as markup, a sketch or an edit become assets once, before
   // the CAS loop, so a retried write does not save them twice.
   const initial = await loadBoard(run, params["storyboard_id"]);
-  if (isError(initial)) return initial;
+  if (isToolError(initial)) return initial;
   if (params["expected_revision"] !== undefined && params["expected_revision"] !== initial.row.revision) {
     return boardRevisionConflict("expected_revision", params["expected_revision"], initial.row.revision);
   }
@@ -3308,7 +3900,7 @@ async function applyStoryboardEdit(
 
   for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
     const board = await loadBoard(run, params["storyboard_id"]);
-    if (isError(board)) return board;
+    if (isToolError(board)) return board;
     const { row, doc } = board;
     if (params["expected_revision"] !== undefined && params["expected_revision"] !== row.revision) {
       return boardRevisionConflict("expected_revision", params["expected_revision"], row.revision);
@@ -3400,7 +3992,7 @@ async function applyStoryboardEdit(
       ops: resolvedOps,
       records
     });
-    if (isError(local)) return local;
+    if (isToolError(local)) return local;
     const saved = await Storyboard.updateFieldsIfUnchanged(
       row.id,
       row.updated_at,
@@ -3515,7 +4107,7 @@ const deriveShotFromClip: CapabilityExport = {
       };
     }
     const board = await loadBoard(run, boardId);
-    if (isError(board)) return board;
+    if (isToolError(board)) return board;
     const sourceShot = board.doc.shots.find((shot) => shot.id === sourceShotId);
     if (!sourceShot) {
       return {
@@ -3577,7 +4169,7 @@ const deriveShotFromClip: CapabilityExport = {
     let shot: Shot | undefined;
     for (let attempt = 0; attempt < CAS_ATTEMPTS && !shot; attempt++) {
       const current = await loadBoard(run, boardId);
-      if (isError(current)) return current;
+      if (isToolError(current)) return current;
       const { row, doc } = current;
       let shotId: string;
       try {
@@ -3685,7 +4277,7 @@ const directStoryboard: CapabilityExport = {
   impl: async (run, params) => {
     const context = run.context;
     const board = await loadBoard(run, params["storyboard_id"]);
-    if (isError(board)) return board;
+    if (isToolError(board)) return board;
     const { row, doc } = board;
 
     const brief = doc.brief.trim();
@@ -3706,7 +4298,7 @@ const directStoryboard: CapabilityExport = {
       "director",
       "generate_text"
     );
-    if (isError(model)) return model;
+    if (isToolError(model)) return model;
 
     const {
       DIRECTOR_SYSTEM_PROMPT,
@@ -3796,7 +4388,7 @@ const directStoryboard: CapabilityExport = {
     const { Storyboard } = await import("@nodetool-ai/models");
     for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
       const current = await loadBoard(run, row.id);
-      if (isError(current)) return current;
+      if (isToolError(current)) return current;
       const next = current.doc;
       // A screenplay describes direction. Its media can predate renders made
       // while the Director ran, so a retained shot keeps its own.
@@ -3887,7 +4479,7 @@ const extractScriptFromStoryboard: CapabilityExport = {
   impl: async (run, params) => {
     const context = run.context;
     const board = await loadBoard(run, params["storyboard_id"]);
-    if (isError(board)) return board;
+    if (isToolError(board)) return board;
     const { row, doc } = board;
 
     const relink = params["relink"] === true;
@@ -4012,7 +4604,7 @@ const extractScriptFromStoryboard: CapabilityExport = {
         current.id,
         context.userId
       );
-      if (isError(stamped)) {
+      if (isToolError(stamped)) {
         return {
           error: `Storyboard ${current.id} links script ${scriptId}, but the script's back-pointer could not be written: ${stamped.error} The board is valid; the script reads as unlinked until this is retried with relink: true.`,
           storyboard_id: current.id,
@@ -4237,7 +4829,7 @@ const getStoryboardOneTake: CapabilityExport = {
   spec: getStoryboardOneTakeSpec,
   impl: async (run, params) => {
     const board = await loadBoard(run, params["storyboard_id"]);
-    if (isError(board)) return board;
+    if (isToolError(board)) return board;
     return oneTakeSummary(run.context, board.row, board.doc);
   }
 };
@@ -4276,7 +4868,7 @@ const updateStoryboardOneTake: CapabilityExport = {
 
     for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
       const board = await loadBoard(run, params["storyboard_id"]);
-      if (isError(board)) return board;
+      if (isToolError(board)) return board;
       const { row } = board;
       const doc: OneTakeDoc = board.doc;
       if (
@@ -4367,7 +4959,9 @@ export const STORYBOARD_CAPABILITIES: readonly CapabilityExport[] = [
   getStoryboard,
   renderStoryboardStills,
   renderStoryboardClips,
+  renderStoryboardSceneClips,
   reviseStoryboardClip,
+  editStoryboardClipRange,
   assembleStoryboardTimeline,
   deriveShotFromClip,
   editStoryboard,
@@ -4392,7 +4986,9 @@ export {
   getStoryboard,
   renderStoryboardStills,
   renderStoryboardClips,
+  renderStoryboardSceneClips,
   reviseStoryboardClip,
+  editStoryboardClipRange,
   assembleStoryboardTimeline,
   deriveShotFromClip,
   editStoryboard,

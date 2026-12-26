@@ -40,10 +40,9 @@ const createApplication = jest.fn();
 jest.mock("../../../../hooks/useApplications", () => ({
   useCreateApplication: () => ({ mutateAsync: createApplication })
 }));
-jest.mock("../../../support/ReportBugButton", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../../support/ReportBugButton", () =>
+  jest.requireActual("../../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 const buildApplication = jest.fn();
 const specifyApplication = jest.fn();

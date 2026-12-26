@@ -1,8 +1,12 @@
 // Mock heavy transitive imports to avoid React resolution issues in tests
 jest.mock("../NodeInputs", () => ({ NodeInputs: () => null }));
 jest.mock("../NodeOutputs", () => ({ NodeOutputs: () => null }));
-jest.mock("../NodeProgress", () => ({ __esModule: true, default: () => null }));
-jest.mock("../NodePropertyForm", () => ({ __esModule: true, default: () => null }));
+jest.mock("../NodeProgress", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
+jest.mock("../NodePropertyForm", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../../../hooks/nodes/useDynamicProperty", () => ({
   useDynamicProperty: () => ({ handleAddProperty: jest.fn() })
 }));

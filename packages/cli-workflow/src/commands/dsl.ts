@@ -122,9 +122,15 @@ export async function pushDslWorkflow(
   const registry = new NodeRegistry();
   await registerCliPacks(registry, CLI_LOCAL_BUILTIN_PACK_POLICY);
 
-  const projectId = options.projectId ?? (await ensurePersonalProject(userId)).id;
-  if (options.projectId && !(await Project.findOwned(userId, options.projectId))) {
-    throw new Error(`Project ${options.projectId} was not found.`);
+  let projectId: string;
+  if (options.projectId) {
+    const project = await Project.findOwned(userId, options.projectId);
+    if (!project) {
+      throw new Error(`Project ${options.projectId} was not found.`);
+    }
+    projectId = project.id;
+  } else {
+    projectId = (await ensurePersonalProject(userId)).id;
   }
 
   const byId = options.id ? await ownedWorkflow(Workflow, userId, options.id) : null;

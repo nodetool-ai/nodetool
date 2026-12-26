@@ -5,8 +5,14 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { PythonBridge } from "@nodetool-ai/runtime";
-import { executeBlender, HostBinaryMissingError } from "@nodetool-ai/runtime";
+import type { PythonBridge, PythonBridgeOptions } from "@nodetool-ai/runtime";
+import {
+  createLocalWorkspace,
+  createPythonBridge,
+  executeBlender,
+  HostBinaryMissingError,
+  ProcessingContext
+} from "@nodetool-ai/runtime";
 import { resetBlenderBinaryCache } from "../src/blender-binary.js";
 import { BLENDER_JOB_VERSION, type BlenderJob } from "../src/job.js";
 import {
@@ -18,12 +24,17 @@ import {
 import {
   __setBlenderBinaryResolverForTesting,
   __setBlenderRunnerForTesting,
-  resolveBlenderRunner
+  resolveBlenderRunner,
+  runBlenderJob
 } from "../src/run-job.js";
 
 vi.mock("@nodetool-ai/runtime", async (importOriginal) => {
   const runtime = await importOriginal<typeof import("@nodetool-ai/runtime")>();
-  return { ...runtime, executeBlender: vi.fn(runtime.executeBlender) };
+  return {
+    ...runtime,
+    createPythonBridge: vi.fn(runtime.createPythonBridge),
+    executeBlender: vi.fn(runtime.executeBlender)
+  };
 });
 
 const imageJob = (): BlenderJob => ({
@@ -93,12 +104,14 @@ async function filesBelow(root: string, dir = root): Promise<string[]> {
 describe("WorkerBlenderRunner", () => {
   let savedBlenderPath: string | undefined;
   let savedWorkerUrl: string | undefined;
+  let savedWorkerToken: string | undefined;
   const temporaryDirectories: string[] = [];
 
   beforeEach(() => {
     vi.clearAllMocks();
     savedBlenderPath = process.env["BLENDER_PATH"];
     savedWorkerUrl = process.env["NODETOOL_WORKER_URL"];
+    savedWorkerToken = process.env["NODETOOL_WORKER_TOKEN"];
     resetBlenderBinaryCache();
   });
 
@@ -110,6 +123,8 @@ describe("WorkerBlenderRunner", () => {
     else process.env["BLENDER_PATH"] = savedBlenderPath;
     if (savedWorkerUrl === undefined) delete process.env["NODETOOL_WORKER_URL"];
     else process.env["NODETOOL_WORKER_URL"] = savedWorkerUrl;
+    if (savedWorkerToken === undefined) delete process.env["NODETOOL_WORKER_TOKEN"];
+    else process.env["NODETOOL_WORKER_TOKEN"] = savedWorkerToken;
     await Promise.all(
       temporaryDirectories.splice(0).map((dir) =>
         rm(dir, { recursive: true, force: true })
@@ -311,5 +326,112 @@ describe("WorkerBlenderRunner", () => {
     expect((err as BlenderJobError).code).toBe("worker_unavailable");
     expect((err as Error).message).toContain("NODETOOL_WORKER_URL");
     expect(stub.closed()).toBe(true);
+  });
+
+  it("forwards options.workerUrl and options.workerToken even when process.env is unset", async () => {
+    delete process.env["NODETOOL_WORKER_URL"];
+    delete process.env["NODETOOL_WORKER_TOKEN"];
+    const stub = workerBridge();
+    const bridgeSpy = vi.mocked(createPythonBridge);
+    bridgeSpy.mockImplementation(() => stub.bridge as ReturnType<typeof createPythonBridge>);
+    __setBlenderBinaryResolverForTesting(async () => {
+      throw new HostBinaryMissingError("blender");
+    });
+
+    const runner = await resolveBlenderRunner(null, {
+      workerUrl: "ws://override.worker.test:7777",
+      workerToken: "secret-token-1"
+    });
+    expect(runner.kind).toBe("worker");
+    expect(bridgeSpy).toHaveBeenCalledWith({
+      wsUrl: "ws://override.worker.test:7777",
+      workerToken: "secret-token-1"
+    });
+
+    const result = await runner.run(
+      imageJob(),
+      { model: new Uint8Array([1, 2, 3]) },
+      { timeoutMs: 6000 }
+    );
+    expect(result.outputs["image"]).toEqual(new Uint8Array([5, 0x50, 0x4e, 0x47]));
+    expect(bridgeSpy).toHaveBeenLastCalledWith({
+      wsUrl: "ws://override.worker.test:7777",
+      workerToken: "secret-token-1"
+    });
+  });
+
+  it("forwards context.environment NODETOOL_WORKER_URL and NODETOOL_WORKER_TOKEN from runBlenderJob", async () => {
+    process.env["NODETOOL_WORKER_URL"] = "ws://host.worker.test:7777";
+    process.env["NODETOOL_WORKER_TOKEN"] = "host-secret";
+    const stub = workerBridge();
+    const seenOptions: Array<PythonBridgeOptions | undefined> = [];
+    __setBlenderBinaryResolverForTesting(async () => {
+      throw new HostBinaryMissingError("blender");
+    });
+    __setWorkerBlenderBridgeFactoryForTesting((opts) => {
+      seenOptions.push(opts);
+      return stub.bridge;
+    });
+    const dir = await mkdtemp(path.join(os.tmpdir(), "blender-worker-ctx-"));
+    temporaryDirectories.push(dir);
+    const context = new ProcessingContext({
+      jobId: "worker-ctx-1",
+      userId: "user-1",
+      workspace: createLocalWorkspace(dir),
+      inheritHostDefaults: false,
+      environment: {
+        NODETOOL_WORKER_URL: "ws://ctx.worker.test:8888",
+        NODETOOL_WORKER_TOKEN: "ctx-token"
+      }
+    });
+
+    await runBlenderJob(
+      context,
+      new Uint8Array([1, 2, 3]),
+      imageJob().job,
+      { image: "render.png" },
+      { timeoutMs: 6000 }
+    );
+    expect(seenOptions).toEqual([
+      { wsUrl: "ws://ctx.worker.test:8888", workerToken: "ctx-token" },
+      { wsUrl: "ws://ctx.worker.test:8888", workerToken: "ctx-token" }
+    ]);
+  });
+
+  it("does not leak host NODETOOL_WORKER_TOKEN on an isolated context without a token", async () => {
+    process.env["NODETOOL_WORKER_URL"] = "ws://host.worker.test:7777";
+    process.env["NODETOOL_WORKER_TOKEN"] = "host-secret";
+    const stub = workerBridge();
+    const seenOptions: Array<PythonBridgeOptions | undefined> = [];
+    __setBlenderBinaryResolverForTesting(async () => {
+      throw new HostBinaryMissingError("blender");
+    });
+    __setWorkerBlenderBridgeFactoryForTesting((opts) => {
+      seenOptions.push(opts);
+      return stub.bridge;
+    });
+    const dir = await mkdtemp(path.join(os.tmpdir(), "blender-worker-ctx-"));
+    temporaryDirectories.push(dir);
+    const context = new ProcessingContext({
+      jobId: "worker-ctx-2",
+      userId: "user-1",
+      workspace: createLocalWorkspace(dir),
+      inheritHostDefaults: false,
+      environment: {
+        NODETOOL_WORKER_URL: "ws://ctx-notoken.worker.test:8888"
+      }
+    });
+
+    await runBlenderJob(
+      context,
+      new Uint8Array([1, 2, 3]),
+      imageJob().job,
+      { image: "render.png" },
+      { timeoutMs: 6000 }
+    );
+    expect(seenOptions).toEqual([
+      { wsUrl: "ws://ctx-notoken.worker.test:8888", workerToken: "" },
+      { wsUrl: "ws://ctx-notoken.worker.test:8888", workerToken: "" }
+    ]);
   });
 });

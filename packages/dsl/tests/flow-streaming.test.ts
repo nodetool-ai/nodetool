@@ -192,3 +192,114 @@ describe("backpressure", () => {
     expect(items).toHaveLength(50);
   });
 });
+
+describe("undrained async iterable inputs", () => {
+  test("does not deadlock when run() returns without draining a hanging async iterable", async () => {
+    let returnCalled = false;
+    const hangingSource: AsyncIterable<string> = {
+      [Symbol.asyncIterator]() {
+        let count = 0;
+        return {
+          next() {
+            if (count === 0) {
+              count++;
+              return Promise.resolve({ value: "first", done: false });
+            }
+            return new Promise<IteratorResult<string>>(() => {
+              // Intentionally never settles.
+            });
+          },
+          return() {
+            returnCalled = true;
+            return Promise.resolve({ value: undefined, done: true });
+          }
+        };
+      }
+    };
+
+    const items = await collect(
+      invokeRunStream(
+        "nodetool.flowtest.TakeFirst",
+        { items: hangingSource, limit: 1 },
+        { flow }
+      )
+    );
+    expect(items).toEqual([{ slot: "value", value: "first" }]);
+    expect(returnCalled).toBe(true);
+  });
+
+  test("does not deadlock when run() returns without draining an endless async generator", async () => {
+    let cleanedUp = false;
+    async function* endless(): AsyncGenerator<string> {
+      try {
+        for (let i = 0; ; i++) {
+          await new Promise((resolve) => setTimeout(resolve, 1));
+          yield `item-${i}`;
+        }
+      } finally {
+        cleanedUp = true;
+      }
+    }
+
+    const items = await collect(
+      invokeRunStream(
+        "nodetool.flowtest.TakeFirst",
+        { items: endless(), limit: 2 },
+        { flow }
+      )
+    );
+    expect(items).toEqual([
+      { slot: "value", value: "item-0" },
+      { slot: "value", value: "item-1" }
+    ]);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(cleanedUp).toBe(true);
+  });
+
+  test("does not deadlock when the consumer breaks early on a hanging async iterable", async () => {
+    const hangingSource: AsyncIterable<string> = {
+      [Symbol.asyncIterator]() {
+        let count = 0;
+        return {
+          next() {
+            if (count === 0) {
+              count++;
+              return Promise.resolve({ value: "one", done: false });
+            }
+            return new Promise<IteratorResult<string>>(() => {
+              // Intentionally never settles.
+            });
+          }
+        };
+      }
+    };
+
+    const received: StreamEmission[] = [];
+    for await (const item of invokeRunStream(
+      "nodetool.flowtest.UppercaseStream",
+      { items: hangingSource },
+      { flow }
+    )) {
+      received.push(item);
+      break;
+    }
+    expect(received).toEqual([{ slot: "line", value: "ONE" }]);
+  });
+
+  test("still surfaces errors thrown by a failing async iterable source", async () => {
+    async function* failing(): AsyncGenerator<string> {
+      yield "ok";
+      throw new Error("source exploded");
+    }
+
+    await expect(
+      collect(
+        invokeRunStream(
+          "nodetool.flowtest.UppercaseStream",
+          { items: failing() },
+          { flow }
+        )
+      )
+    ).rejects.toThrow("source exploded");
+  });
+});

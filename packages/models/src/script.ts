@@ -294,9 +294,9 @@ export class Script extends DBModel {
    * Missing and not-yours are the same answer, so a caller cannot probe ids.
    */
   static async deleteOwned(userId: string, id: string): Promise<boolean> {
-    return changingAccess([{ kind: "script", id }], async () => {
-      const row = await Script.getForUser<Script>(userId, id);
-      if (!row) return false;
+    const row = await Script.getForUser<Script>(userId, id);
+    if (!row) return false;
+    return changingAccess([{ kind: "script", id: row.id }], async () => {
       await row.delete();
       await removeDocumentSharing("script", row.id);
       return true;

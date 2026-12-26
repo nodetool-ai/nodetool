@@ -125,4 +125,55 @@ describe("Blender settings", () => {
     await runBlenderJob(handle.context, new Uint8Array([1]), op, {}, { timeoutMs: 1000 });
     expect(reads).toBe(0);
   });
+
+  it("does not read a stored path on an isolated context under the host cloud profile", async () => {
+    process.env["NODETOOL_NODE_PROFILE"] = "cloud";
+    const handle = createFakeContext();
+    cleanups.push(() => handle.cleanup());
+    let reads = 0;
+    const isolated = new ProcessingContext({
+      jobId: "job-isolated",
+      userId: "user-cloud",
+      workspace: createLocalWorkspace(handle.workspaceDir),
+      inheritHostDefaults: false
+    });
+    isolated.setModelInterfaces({
+      getSetting: async () => {
+        reads++;
+        return "/arbitrary/user/path";
+      }
+    });
+    __setBlenderRunnerForTesting({
+      kind: "local",
+      run: async () => ({ outputs: {}, stats: { blender_version: "5.2.0", render_seconds: 0 } })
+    });
+    await runBlenderJob(isolated, new Uint8Array([1]), op, {}, { timeoutMs: 1000 });
+    expect(reads).toBe(0);
+  });
+
+  it("does not read a stored path on an isolated context when host NODETOOL_ENV=production", async () => {
+    delete process.env["NODETOOL_NODE_PROFILE"];
+    process.env["NODETOOL_ENV"] = "production";
+    const handle = createFakeContext();
+    cleanups.push(() => handle.cleanup());
+    let reads = 0;
+    const isolated = new ProcessingContext({
+      jobId: "job-prod-isolated",
+      userId: "user-cloud",
+      workspace: createLocalWorkspace(handle.workspaceDir),
+      inheritHostDefaults: false
+    });
+    isolated.setModelInterfaces({
+      getSetting: async () => {
+        reads++;
+        return "/arbitrary/user/path";
+      }
+    });
+    __setBlenderRunnerForTesting({
+      kind: "local",
+      run: async () => ({ outputs: {}, stats: { blender_version: "5.2.0", render_seconds: 0 } })
+    });
+    await runBlenderJob(isolated, new Uint8Array([1]), op, {}, { timeoutMs: 1000 });
+    expect(reads).toBe(0);
+  });
 });

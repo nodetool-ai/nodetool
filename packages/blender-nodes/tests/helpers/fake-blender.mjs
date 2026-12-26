@@ -15,7 +15,12 @@
 
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import {
+  readFileSync,
+  writeFileSync,
+  mkdirSync,
+  symlinkSync
+} from "node:fs";
 
 const argv = process.argv.slice(2);
 if (argv.includes("--version")) {
@@ -149,6 +154,21 @@ switch (mode) {
     // Four directories; the test caps the sum at 100 bytes.
     writeDeclaredDirs();
     writeResult({ ok: true, produced: Object.keys(outputs), stats: okStats() });
+    break;
+  }
+  case "symlink-output": {
+    // Point the declared output at a file outside cwd via a symlink.
+    const outsideTarget = path.resolve("..", "symlink-target-secret.txt");
+    for (const file of Object.values(outputs)) {
+      symlinkSync(outsideTarget, file);
+    }
+    writeResult({ ok: true, produced: Object.keys(outputs), stats: okStats() });
+    break;
+  }
+  case "symlink-result": {
+    writeDeclared(32);
+    const outsideResult = path.resolve("..", "symlink-result.json");
+    symlinkSync(outsideResult, "result.json");
     break;
   }
   default: {

@@ -347,8 +347,4 @@ export const module: CapabilityModule = {
 
 export { sandboxPackageDocs, sandboxPackageList };
 
-export type SandboxPackageDocsResult =
-  | SandboxPackageDocs
-  | { error: string; message: string };
-
 export type { SandboxPackageListingResult };

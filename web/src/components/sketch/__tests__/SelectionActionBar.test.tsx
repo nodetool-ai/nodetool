@@ -23,10 +23,9 @@ import { useSketchCanvasRefStore } from "../../../stores/sketch/SketchCanvasRefS
 import { createEmptyMask } from "../selection";
 
 // Heavy model picker — stub to keep model-fetching deps out of jsdom.
-jest.mock("../../properties/ImageModelSelect", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../properties/ImageModelSelect", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 // Avoid pulling the real inpaint hook (trpc + image-editor deps) into jsdom.
 const mockInpaint = jest.fn();

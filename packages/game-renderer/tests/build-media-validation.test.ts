@@ -8,6 +8,7 @@ import { createNative3DGame, createTopDownRoomGame, validateGame, validateGame3D
 import { afterEach, describe, expect, it } from "vitest";
 import { buildStandaloneGame } from "../src/build.js";
 import { buildStandaloneGame3D } from "../src/build3d.js";
+import { musicWav } from "./fixtures/music-wav.js";
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -121,5 +122,34 @@ describe("standalone export media decoding", () => {
     await buildStandaloneGame3D({ document: game, outputDir: paths.outputDir,
       resolveAsset: async () => ({ bytes, mimeType: "font/ttf" }) });
     expect(await readFile(join(paths.outputDir, "assets", `${digest(bytes)}.ttf`))).toEqual(bytes);
+  });
+
+  it.each([
+    "audio/wav",
+    "audio/x-wav",
+    "audio/wave",
+    "AUDIO/WAV",
+    "audio/x-wav; charset=binary",
+    " Audio/Wav ; codecs=1 "
+  ])("exports valid 3D WAV audio with MIME type %s", async (mimeType) => {
+    const paths = await output();
+    const bytes = musicWav();
+    const hash = digest(bytes);
+    const game = createNative3DGame("valid-audio-mime");
+    game.assets.audio = { assetId: "valid-audio", digest: hash, mediaKind: "audio", required: true };
+    const built = await buildStandaloneGame3D({ document: game, outputDir: paths.outputDir,
+      resolveAsset: async () => ({ bytes, mimeType }) });
+    expect(built.assetPaths.audio).toBe(`./assets/${hash}.wav`);
+    expect(await readFile(join(paths.outputDir, "assets", `${hash}.wav`))).toEqual(bytes);
+  });
+
+  it("still rejects unsupported 3D audio MIME types", async () => {
+    const paths = await output();
+    const bytes = musicWav();
+    const game = createNative3DGame("unsupported-audio-mime");
+    game.assets.audio = { assetId: "unsupported-audio", digest: digest(bytes), mediaKind: "audio", required: true };
+    await expect(buildStandaloneGame3D({ document: game, outputDir: paths.outputDir,
+      resolveAsset: async () => ({ bytes, mimeType: "audio/flac" }) })).rejects.toThrow("Unsupported export audio");
+    expect(await readdir(paths.root)).toEqual([]);
   });
 });

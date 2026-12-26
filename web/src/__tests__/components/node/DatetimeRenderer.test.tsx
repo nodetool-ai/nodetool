@@ -7,10 +7,9 @@ import { formatDateTime } from "../../../utils/formatUtils";
 import mockTheme from "../../../__mocks__/themeMock";
 
 // Mock the Actions component to avoid complex theme requirements
-jest.mock("../../../components/node/output/Actions", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../../components/node/output/Actions", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 const renderWithTheme = (component: React.ReactElement) => {
   return render(<ThemeProvider theme={mockTheme}>{component}</ThemeProvider>);

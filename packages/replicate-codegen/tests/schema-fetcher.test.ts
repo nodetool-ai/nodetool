@@ -167,6 +167,74 @@ describe("SchemaFetcher", () => {
 
       expect(result.version).toBe("abc123def456");
     });
+
+    it("preserves additional components.schemas entries for $ref resolution", async () => {
+      vi.resetAllMocks();
+      readFileMock.mockRejectedValue(
+        Object.assign(new Error("ENOENT"), { code: "ENOENT" })
+      );
+      writeFileMock.mockResolvedValue(undefined);
+      mkdirMock.mockResolvedValue(undefined);
+
+      const versionWithRefs = {
+        openapi_schema: {
+          components: {
+            schemas: {
+              Input: {
+                type: "object",
+                properties: {
+                  scheduler: {
+                    allOf: [{ $ref: "#/components/schemas/scheduler" }],
+                    default: "K_EULER"
+                  }
+                }
+              },
+              Output: { type: "string", format: "uri" },
+              scheduler: {
+                type: "string",
+                enum: ["DDIM", "K_EULER"]
+              }
+            }
+          }
+        }
+      };
+
+      fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          statusText: "OK",
+          text: async () => "",
+          json: async () => FAKE_MODEL_RESPONSE
+        } as unknown as Response)
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          statusText: "OK",
+          text: async () => "",
+          json: async () => versionWithRefs
+        } as unknown as Response);
+      vi.stubGlobal("fetch", fetchMock);
+
+      const fetcher = new SchemaFetcher("test-token", "/tmp/test-cache");
+      const result = await fetcher.fetchSchema(MODEL_ID);
+
+      expect(result.componentSchemas).toEqual({
+        scheduler: {
+          type: "string",
+          enum: ["DDIM", "K_EULER"]
+        }
+      });
+
+      const [, writtenContent] = writeFileMock.mock.calls[0] as [
+        unknown,
+        string
+      ];
+      expect(JSON.parse(writtenContent).componentSchemas).toEqual(
+        result.componentSchemas
+      );
+    });
   });
 
   // -------------------------------------------------------------------------

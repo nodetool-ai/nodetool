@@ -197,14 +197,17 @@ async function runCodeBodyImpl(
         prepared.facades
       );
       if (prepared.needsToolbelt) {
-        const { assembleJsScriptToolbelt, sandboxToolBridgeGlobals } =
-          await import("../sandbox-toolbelt.js");
+        const [{ assembleJsScriptToolbelt, sandboxToolBridgeGlobals }, { gateFromContext }] =
+          await Promise.all([
+            import("../sandbox-toolbelt.js"),
+            import("./gate-from-context.js")
+          ]);
         Object.assign(
           globals,
           sandboxToolBridgeGlobals(
             context,
             await assembleJsScriptToolbelt(context),
-            { signal }
+            { signal, gate: gateFromContext(context, "JS script") }
           )
         );
       }

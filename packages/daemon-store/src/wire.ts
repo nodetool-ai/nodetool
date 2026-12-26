@@ -139,8 +139,8 @@ export function nextIsoAfter(previous: string, now: () => Date): string {
   const prevMs = Date.parse(previous);
   let nextMs = Number.isFinite(prevMs) && prevMs >= nowMs ? prevMs + 1 : nowMs;
   let iso = new Date(nextMs).toISOString();
-  if (previous && iso <= previous) {
-    nextMs = Math.floor(prevMs / 1000) * 1000 + 1000;
+  if (previous && Number.isFinite(prevMs) && iso <= previous) {
+    nextMs = Math.max(nextMs, Math.floor(prevMs / 1000) * 1000 + 1000);
     iso = new Date(nextMs).toISOString();
   }
   return iso;

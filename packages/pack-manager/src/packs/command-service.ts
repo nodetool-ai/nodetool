@@ -18,7 +18,7 @@ import { readInstalledPacks, type InstalledPackSnapshot } from "./installed.js";
 import { readInstallTree, type TreePackage } from "./install-tree.js";
 import { projectPins, verifyProjectTree } from "./install-verification.js";
 import { currentProject, failedGenerations, directoryBytes, otherCoreVersionProjects, projectPointerIssue, readProjectSelection } from "./project.js";
-import { readdir, rm } from "node:fs/promises";
+import { readdir, rm, rmdir } from "node:fs/promises";
 import { acquireInstallLock } from "../install-lock.js";
 import { installerNpmVersion } from "../npm-runner.js";
 import { loadInstalledCommandFeature, type WorkflowPackResolver } from "../cli-feature.js";
@@ -190,7 +190,11 @@ export async function createPackCommandServices(context: PackCommandServiceOptio
             if (entry !== ".nodetool-packs.lock" && entry !== ".nodetool-packs.lock.guard") { await rm(join(other.path, entry), { recursive: true, force: true }); }
           }
         } finally { await release(); }
-        await rm(other.path, { recursive: true, force: true });
+        await rmdir(other.path).catch((error: unknown) => {
+          if (!(error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTEMPTY" || error.code === "EEXIST" || error.code === "EBUSY"))) {
+            throw error;
+          }
+        });
         removed.push({ ...other, bytes });
       }
       return { removed };

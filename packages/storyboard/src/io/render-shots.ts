@@ -96,6 +96,8 @@ export interface StoryboardRenderHost {
     document: StoryboardDocument;
     baseUpdatedAt: string;
     shotId: string;
+    /** Additional shot ids modified in the same save (e.g. cleared followers). */
+    touchedShotIds?: string[];
   }): Promise<StoryboardSnapshot | null>;
   /** Read a stored still back as bytes — the seed a keyframe-mode clip animates. */
   loadMedia?(ref: KeyframeVersion | ImageRef): Promise<Uint8Array | null>;
@@ -141,11 +143,18 @@ export interface ShotRenderOutcome {
   /** The ledger row for this render; `get_generation` reads its cost. */
   generationId?: string;
   status?: string;
+  /** Former follower shot IDs whose `covered_by` pointer was cleared by this render. */
+  clearedFollowerShotIds?: string[];
   error?: string;
 }
 
 interface PatchError {
   error: string;
+}
+
+interface PatchShotResult {
+  shot: Shot;
+  clearedFollowerShotIds: string[];
 }
 
 /**
@@ -158,7 +167,11 @@ const CAS_ATTEMPTS = 5;
 
 /** The status a shot rests on when no render is running. */
 const restingStatus = (shot: Shot): Shot["status"] =>
-  shot.clip ? "rendered" : shot.keyframe ? "keyframe_ready" : "planned";
+  shot.clip || shot.covered_by
+    ? "rendered"
+    : shot.keyframe
+      ? "keyframe_ready"
+      : "planned";
 
 /** Run `task` over `items`, at most `limit` in flight. */
 async function mapWithConcurrency<T, R>(
@@ -207,8 +220,9 @@ async function patchShot(
   host: StoryboardRenderHost,
   storyboardId: string,
   shotId: string,
-  patch: (shot: Shot) => Shot
-): Promise<Shot | PatchError> {
+  patch: (shot: Shot) => Shot,
+  options?: { clearFollowers?: boolean }
+): Promise<PatchShotResult | PatchError> {
   for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
     const snapshot = await host.getStoryboard(storyboardId);
     if (!snapshot) {
@@ -220,22 +234,43 @@ async function patchShot(
       return { error: `Shot ${shotId} is no longer on the board.` };
     }
     const updated = patch(document.shots[index]);
-    const shots = [...document.shots];
-    shots[index] = updated;
+    const clearedFollowerShotIds: string[] = [];
+    const shots = document.shots.map((candidate, candidateIndex) => {
+      if (candidateIndex === index) {
+        return updated;
+      }
+      if (
+        options?.clearFollowers &&
+        candidate.covered_by?.shot_id === shotId
+      ) {
+        clearedFollowerShotIds.push(candidate.id);
+        const cleared: Shot = {
+          ...candidate,
+          covered_by: null
+        };
+        if (candidate.status === "rendered" && !candidate.clip) {
+          cleared.status = restingStatus(cleared);
+        }
+        return cleared;
+      }
+      return candidate;
+    });
+    const touchedShotIds = [shotId, ...clearedFollowerShotIds];
     const saved = await host.updateStoryboard({
       id: storyboardId,
       document: { ...document, shots },
       baseUpdatedAt: updatedAt,
-      shotId
+      shotId,
+      ...(touchedShotIds.length > 1 && { touchedShotIds })
     });
-    if (saved) return updated;
+    if (saved) return { shot: updated, clearedFollowerShotIds };
   }
   return {
     error: `Storyboard ${storyboardId} is being modified concurrently; the render finished but could not be saved. Retry the call.`
   };
 }
 
-const isError = (value: Shot | PatchError): value is PatchError =>
+const isError = (value: PatchShotResult | PatchError): value is PatchError =>
   "error" in value;
 
 const hasReferenceImages = (plan: ShotRenderPlan): boolean =>
@@ -274,8 +309,12 @@ export async function renderShots(
       ? options.batchScope.trim() || undefined
       : undefined;
   const serialize = serialQueue();
-  const writeShot = (shotId: string, patch: (shot: Shot) => Shot) =>
-    serialize(() => patchShot(host, ref.id, shotId, patch));
+  const writeShot = (
+    shotId: string,
+    patch: (shot: Shot) => Shot,
+    patchOptions?: { clearFollowers?: boolean }
+  ) =>
+    serialize(() => patchShot(host, ref.id, shotId, patch, patchOptions));
   return mapWithConcurrency(plans, options.concurrency ?? 1, async (plan) => {
     const base: ShotRenderOutcome = {
       shotId: plan.shotId,
@@ -299,6 +338,13 @@ export async function renderShots(
           'Shot has no still to animate. Run render_storyboard_stills first, or set its render_mode to "direct".'
       };
     }
+    const clearedFollowerIds = new Set<string>();
+    const withClearedFollowers = (
+      result: ShotRenderOutcome
+    ): ShotRenderOutcome =>
+      clearedFollowerIds.size > 0
+        ? { ...result, clearedFollowerShotIds: [...clearedFollowerIds] }
+        : result;
     try {
       const params: RenderParams = {
         ...plan.presetParams,
@@ -454,11 +500,11 @@ export async function renderShots(
             ...shot,
             status: restingStatus(shot)
           }));
-          return {
+          return withClearedFollowers({
             ...base,
             error:
               "The render succeeded but could not be saved as an asset, so it cannot be attached to the shot. This host has no asset storage wired."
-          };
+          });
         }
         const assetId = asset.asset_id;
         const assetUri = asset.uri ?? "";
@@ -478,12 +524,13 @@ export async function renderShots(
                 current.keyframe_versions ??
                 (current.keyframe ? [current.keyframe] : []);
               const { failure_reason: _cleared, ...rest } = current;
-              return {
+              const next: Shot = {
                 ...rest,
                 keyframe,
-                keyframe_versions: [...versions, keyframe],
-                status: "keyframe_ready"
+                keyframe_versions: [...versions, keyframe]
               };
+              next.status = restingStatus(next);
+              return next;
             }
             const clip: ClipVersion = storyboardRenderVersion(
               {
@@ -503,32 +550,46 @@ export async function renderShots(
             const { failure_reason: _cleared, ...rest } = current;
             return {
               ...rest,
+              ...(current.covered_by && { covered_by: null }),
               clip,
               clip_versions: [...versions, clip],
               status: "rendered"
             };
-          }
+          },
+          plan.kind === "clip" ? { clearFollowers: true } : undefined
         );
-        if (isError(updated)) return { ...base, error: updated.error };
-        outcome = {
+        if (isError(updated)) {
+          return withClearedFollowers({ ...base, error: updated.error });
+        }
+        for (const id of updated.clearedFollowerShotIds) {
+          clearedFollowerIds.add(id);
+        }
+        outcome = withClearedFollowers({
           ...base,
           ok: true,
           assetId,
           assetUri,
           generationId,
-          status: updated.status
-        };
+          status: updated.shot.status
+        });
       }
       return outcome;
     } catch (e) {
       const reason = e instanceof Error ? e.message : String(e);
-      await writeShot(plan.shotId, (current) => ({
-        ...current,
-        status: "failed",
-        // Saved on the shot so the board can say why after the call returns.
-        failure_reason: reason
-      }));
-      return { ...base, error: `${capability} failed: ${reason}` };
+      try {
+        await writeShot(plan.shotId, (current) => ({
+          ...current,
+          status: "failed",
+          // Saved on the shot so the board can say why after the call returns.
+          failure_reason: reason
+        }));
+      } catch {
+        // Best-effort status persistence; do not abort sibling renders in the batch.
+      }
+      return withClearedFollowers({
+        ...base,
+        error: `${capability} failed: ${reason}`
+      });
     }
   });
 }

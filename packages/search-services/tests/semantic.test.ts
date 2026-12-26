@@ -557,6 +557,75 @@ describe.each(dialects)("library search by meaning on %s", (_name, init) => {
       .where(eq(searchChunks.embedding_space, "fake:concepts-v1"));
     expect(chunks).toEqual([]);
   });
+
+  it("includes loose default items when semantic search is scoped to personal:<userId>", async () => {
+    await init();
+    setLibraryEmbedder(fakeEmbedder([]));
+    const personalId = `personal:${USER}`;
+    const now = new Date().toISOString();
+    await getPortableDb()
+      .insert(projects)
+      .values([
+        { id: personalId, user_id: USER, name: "Personal", created_at: now, updated_at: now },
+        { id: "proj-other", user_id: USER, name: "Other", created_at: now, updated_at: now }
+      ]);
+    files.set("loose-pup.txt", "A puppy running on the lawn.");
+    files.set("personal-hound.txt", "A hound by the fireplace.");
+    files.set("other-canine.txt", "A canine in another project.");
+    const loose = await Asset.create({ user_id: USER, name: "loose-pup.txt", content_type: "text/plain" });
+    const personal = await Asset.create({
+      user_id: USER,
+      project_id: personalId,
+      name: "personal-hound.txt",
+      content_type: "text/plain"
+    });
+    const other = await Asset.create({
+      user_id: USER,
+      project_id: "proj-other",
+      name: "other-canine.txt",
+      content_type: "text/plain"
+    });
+    stopLibraryIndexWrites();
+    await reconcileLibraryIndex();
+    await runIndexerPass();
+    await runEmbedPass();
+
+    const scoped = await searchLibrary({
+      userId: USER,
+      query: "dog",
+      projectId: personalId,
+      mode: "semantic"
+    });
+    expect(scoped.hits.map((hit) => hit.resourceId).sort()).toEqual([loose.id, personal.id].sort());
+    expect(scoped.hits.map((hit) => hit.resourceId)).not.toContain(other.id);
+  });
+
+  it("removes vectors when an embedded item moves into an excluded project", async () => {
+    await init();
+    setLibraryEmbedder(fakeEmbedder([]));
+    const { dog } = await seed();
+    await runEmbedPass();
+    const [collection] = await libraryCollections(USER);
+    const beforeCount = await (await vectors.getCollection({ name: collection!.name })).count();
+
+    const now = new Date().toISOString();
+    await getPortableDb()
+      .insert(projects)
+      .values({ id: "proj-secret", user_id: USER, name: "Secret", created_at: now, updated_at: now });
+    process.env.NODETOOL_SEARCH_EXCLUDED_PROJECTS = "proj-secret";
+
+    dog.project_id = "proj-secret";
+    await dog.save();
+    await reconcileLibraryIndex();
+    await runEmbedPass();
+
+    const afterCount = await (await vectors.getCollection({ name: collection!.name })).count();
+    expect(afterCount).toBeLessThan(beforeCount);
+    expect((await searchLibrary({ userId: USER, query: "dog", mode: "semantic" })).hits).toEqual([]);
+    expect((await searchLibrary({ userId: USER, query: "puppy", mode: "keyword" })).hits.map((h) => h.resourceId)).toEqual([
+      dog.id
+    ]);
+  });
 });
 
 describe.each(dialects)("library index status on %s", (_name, init) => {

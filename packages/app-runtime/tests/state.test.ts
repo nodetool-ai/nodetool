@@ -9,7 +9,9 @@ import {
   liveInvocations,
   operationActivity,
   operationError,
-  operationProgress
+  operationNodeRuns,
+  operationProgress,
+  operationTranscript
 } from "../src/state.js";
 
 describe("namespaces", () => {
@@ -141,6 +143,140 @@ describe("invocations", () => {
     });
     expect(settled.invocations["pending-1"].status).toBe("completed");
     expect(isOperationRunning(settled, "main")).toBe(false);
+  });
+
+  it("resolves aliases in outputValue, setVariable, failure cleanup, and operation selectors", () => {
+    let state = applyEvents(createInstanceState(), [
+      {
+        type: "runStarted",
+        invocation: {
+          id: "pending-1",
+          operationId: "main",
+          status: "pending",
+          startedAt: 1
+        },
+        outputKeys: ["main:out"],
+        variableKeys: ["draft"]
+      },
+      {
+        type: "runStarted",
+        invocation: {
+          id: "job-1",
+          operationId: "main",
+          status: "running",
+          startedAt: 1
+        },
+        outputKeys: []
+      },
+      {
+        type: "invocationAlias",
+        aliasId: "pending-1",
+        invocationId: "job-1"
+      },
+      {
+        type: "outputValue",
+        key: "main:out",
+        invocationId: "pending-1",
+        value: "Hel",
+        disposition: "append"
+      },
+      {
+        type: "outputValue",
+        key: "main:out",
+        invocationId: "job-1",
+        value: "lo",
+        disposition: "append",
+        done: true
+      },
+      {
+        type: "setVariable",
+        variableId: "draft",
+        value: "Par",
+        disposition: "append",
+        invocationId: "pending-1"
+      },
+      {
+        type: "setVariable",
+        variableId: "draft",
+        value: "tial",
+        disposition: "append",
+        invocationId: "job-1"
+      },
+      { type: "invocationProgress", invocationId: "pending-1", progress: 0.4 },
+      { type: "invocationError", invocationId: "pending-1", error: "warn" },
+      { type: "invocationActivity", invocationId: "pending-1", label: "Working" },
+      {
+        type: "invocationNode",
+        invocationId: "pending-1",
+        nodeId: "n1",
+        status: "running",
+        progress: 0.5
+      },
+      {
+        type: "invocationTranscript",
+        invocationId: "pending-1",
+        entry: { kind: "text", text: "step 1" }
+      }
+    ]);
+
+    expect(state.outputs["main:out"].value).toBe("Hello");
+    expect(state.outputs["main:out"].invocationId).toBe("job-1");
+    expect(state.variables.draft).toBe("Partial");
+    expect(state.variableWriters.draft).toBe("job-1");
+
+    // Simulate state where activeInvocation still holds the reservation alias.
+    const withAliasedActive = {
+      ...state,
+      activeInvocation: { ...state.activeInvocation, main: "pending-1" }
+    };
+    expect(operationProgress(withAliasedActive, "main")).toBe(0.4);
+    expect(operationError(withAliasedActive, "main")).toBe("warn");
+    expect(operationActivity(withAliasedActive, "main")).toBe("Working");
+    expect(operationNodeRuns(withAliasedActive, "main")).toEqual({
+      n1: { status: "running", progress: 0.5 }
+    });
+    expect(operationTranscript(withAliasedActive, "main")).toEqual([
+      { kind: "text", text: "step 1" }
+    ]);
+
+    // Failing via either id clears mapped variables whose keys came from the reservation.
+    state = applyEvent(state, {
+      type: "invocationStatus",
+      invocationId: "pending-1",
+      status: "failed",
+      error: "boom"
+    });
+    expect(state.variables.draft).toBeUndefined();
+    expect(state.variableWriters.draft).toBeUndefined();
+  });
+
+  it("drops late aliased variable writes from a superseded run", () => {
+    const state = applyEvents(createInstanceState(), [
+      {
+        type: "runStarted",
+        invocation: { id: "pending-1", operationId: "main", status: "pending", startedAt: 1 },
+        outputKeys: []
+      },
+      {
+        type: "runStarted",
+        invocation: { id: "job-1", operationId: "main", status: "running", startedAt: 1 },
+        outputKeys: []
+      },
+      { type: "invocationAlias", aliasId: "pending-1", invocationId: "job-1" },
+      {
+        type: "runStarted",
+        invocation: { id: "job-2", operationId: "main", status: "running", startedAt: 2 },
+        outputKeys: []
+      },
+      {
+        type: "setVariable",
+        variableId: "draft",
+        value: "stale",
+        disposition: "replace",
+        invocationId: "pending-1"
+      }
+    ]);
+    expect(state.variables.draft).toBeUndefined();
   });
 
   it("ignores updates for an unknown invocation", () => {

@@ -1,12 +1,16 @@
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import type { NodeClass } from "@nodetool-ai/node-sdk";
 import {
+  normalizeTestTimeScaling,
   postprocessingArray,
   refToBase64,
   reveGenerate,
   reveImageToRef,
   REVE_ASPECT_RATIOS,
   REVE_POSTPROCESSING,
+  REVE_TEST_TIME_SCALING_DEFAULT,
+  REVE_TEST_TIME_SCALING_MAX,
+  REVE_TEST_TIME_SCALING_MIN,
   type ReveImageRef
 } from "../reve-base.js";
 
@@ -45,7 +49,7 @@ export class RemixImageNode extends BaseNode {
   declare prompt: any;
 
   @prop({
-    type: "list",
+    type: "list[image]",
     default: [],
     title: "Reference Images",
     description: "1-6 reference images to remix."
@@ -87,11 +91,11 @@ export class RemixImageNode extends BaseNode {
 
   @prop({
     type: "int",
-    default: 1,
+    default: REVE_TEST_TIME_SCALING_DEFAULT,
     title: "Test Time Scaling",
     description: "Effort multiplier for quality (1-15). Higher costs more.",
-    min: 1,
-    max: 15
+    min: REVE_TEST_TIME_SCALING_MIN,
+    max: REVE_TEST_TIME_SCALING_MAX
   })
   declare test_time_scaling: any;
 
@@ -101,9 +105,12 @@ export class RemixImageNode extends BaseNode {
     const prompt = String(this.prompt ?? "");
     if (!prompt) throw new Error("Prompt is required");
 
-    const refs = Array.isArray(this.reference_images)
-      ? this.reference_images
-      : [];
+    const rawRefs = this.reference_images;
+    const refs = Array.isArray(rawRefs)
+      ? rawRefs
+      : rawRefs != null
+        ? [rawRefs]
+        : [];
     if (refs.length === 0) {
       throw new Error("At least one reference image is required");
     }
@@ -111,14 +118,15 @@ export class RemixImageNode extends BaseNode {
       throw new Error("Remix accepts at most 6 reference images");
     }
 
+    if (!context) {
+      throw new Error("Reve Remix Image requires a processing context");
+    }
+
     const referenceImages = await Promise.all(
       refs.map((ref) => refToBase64(ref, context))
     );
 
     const aspectRatio = String(this.aspect_ratio ?? "none");
-    if (!context) {
-      throw new Error("Reve Remix Image requires a processing context");
-    }
     const result = await reveGenerate(
       context,
       "remix",
@@ -128,7 +136,7 @@ export class RemixImageNode extends BaseNode {
         aspect_ratio: aspectRatio === "none" ? undefined : aspectRatio,
         version: String(this.version ?? "latest"),
         postprocessing: postprocessingArray(this.postprocessing),
-        test_time_scaling: Number(this.test_time_scaling ?? 1)
+        test_time_scaling: normalizeTestTimeScaling(this.test_time_scaling)
       },
       this.__node_id || undefined
     );

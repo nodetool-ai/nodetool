@@ -1356,9 +1356,14 @@ export class CodeActExecutor {
     yield* ui.drain();
 
     // Unschema'd steps also finalize from a no-tool-call assistant message —
-    // the same prose-mode rule StepExecutor has.
+    // the same prose-mode rule StepExecutor has — only when the run finished
+    // cleanly without error, cancellation, or a provider/budget stop.
     if (
       !this.step.completed &&
+      !generationError &&
+      !abort.signal.aborted &&
+      !deadlineStop &&
+      !providerStop &&
       this.resultSchema === null &&
       lastAssistant &&
       (!lastAssistant.toolCalls || lastAssistant.toolCalls.length === 0) &&
@@ -1383,13 +1388,15 @@ export class CodeActExecutor {
         ? `Step failed: ${generationError.message}`
         : budgetStop
           ? `Step failed: ${this.stopDetail(budgetStop)}${this.paidWorkToRecover(bridge.generationIds())}`
-          : exhaustedIterations
-            ? `Step failed: exceeded ${this.maxIterations} iterations without completion`
-            : this.resultSchema !== null
-              ? `Step failed: ended after ${this.actionCount} action(s) without ` +
-                `calling finish().${lastProseHint(lastAssistant)}`
-              : `Step failed: ended after ${this.actionCount} action(s) with no ` +
-                `final message to use as the result.`;
+          : abort.signal.aborted
+            ? "Step failed: step was cancelled"
+            : exhaustedIterations
+              ? `Step failed: exceeded ${this.maxIterations} iterations without completion`
+              : this.resultSchema !== null
+                ? `Step failed: ended after ${this.actionCount} action(s) without ` +
+                  `calling finish().${lastProseHint(lastAssistant)}`
+                : `Step failed: ended after ${this.actionCount} action(s) with no ` +
+                  `final message to use as the result.`;
       this.step.failed = true;
       this.step.error = message;
       const errorResult = { error: message };

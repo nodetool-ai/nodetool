@@ -63,7 +63,16 @@ describe("blenderResultSchema", () => {
 });
 
 describe("jobFileNameSchema", () => {
-  it.each(["../x.png", "/tmp/x.png", ".hidden", ""])(
+  it.each([
+    "../x.png",
+    "/tmp/x.png",
+    ".hidden",
+    "",
+    "job.json",
+    "result.json",
+    "JOB.JSON",
+    "Result.JSON"
+  ])(
     "rejects %j",
     (name) => {
       expect(jobFileNameSchema.safeParse(name).success).toBe(false);
@@ -110,6 +119,26 @@ describe("runBlenderJob validation", () => {
       cleanup();
     }
   });
+
+  it.each(["job.json", "result.json", "JOB.JSON"])(
+    "refuses reserved control output file name %j",
+    async (reserved) => {
+      const { context, cleanup } = blenderTestContext();
+      try {
+        await expect(
+          runBlenderJob(
+            context,
+            new Uint8Array([1]),
+            renderImageOp(),
+            { image: reserved },
+            { timeoutMs: 1000 }
+          )
+        ).rejects.toMatchObject({ name: "BlenderJobError", code: "bad_job" });
+      } finally {
+        cleanup();
+      }
+    }
+  );
 
   it("refuses empty model bytes before touching Blender", async () => {
     const { context, cleanup } = blenderTestContext();

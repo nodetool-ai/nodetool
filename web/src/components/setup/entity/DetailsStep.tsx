@@ -133,6 +133,8 @@ export const DetailsStep = ({
               onChange({ ...value, kind: selected.id });
             }
           }}
+          // Four kinds: two columns keep them a 2×2 block instead of a row of
+          // three with one left over.
           minColumnWidth={SETUP_OPTION_MIN_WIDTH}
         />
 

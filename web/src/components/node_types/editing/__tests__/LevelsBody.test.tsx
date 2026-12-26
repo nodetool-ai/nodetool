@@ -12,15 +12,13 @@ import { ContextMenuProvider } from "../../../../providers/ContextMenuProvider";
 // by hooks/__tests__/useResolvedMediaUri.test.tsx).
 jest.mock("../../../../hooks/useResolvedMediaUri");
 
-jest.mock("../../../node/ImageView", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../../node/ImageView", () =>
+  jest.requireActual("../../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
-jest.mock("../../../node/HandleColumn", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../../node/HandleColumn", () =>
+  jest.requireActual("../../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 jest.mock("../../../node/NodeOutputs", () => ({
   __esModule: true,

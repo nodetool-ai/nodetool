@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
 import { createSqliteRepository } from "../src/index.js";
+import { migrateSqliteCore } from "../src/migrations.js";
 
 describe("SQLite repository", () => {
   it("preserves unavailable node documents across restart in the legacy workflow table", async () => {
@@ -256,6 +257,252 @@ describe("SQLite repository", () => {
     } finally {
       tracing = false;
       prepareSpy.mockRestore();
+      repository.close();
+    }
+  });
+
+  it("filters 12-char prefix lookups to exact or lowercase 32-hex matches without LIMIT 2 collisions", async () => {
+    const repository = createSqliteRepository(":memory:");
+    try {
+      const prefix = "abcdef123456";
+      const validFirst = `${prefix}00000000000000000000`;
+      const validSecond = `${prefix}11111111111111111111`;
+
+      // Uppercase and non-32-hex IDs sort ahead of lowercase 32-hex IDs under LIKE.
+      await repository.put("workflows", "alice", { id: "ABCDEF12345600000000000000000000", graph: { nodes: [], edges: [] } });
+      await repository.put("workflows", "alice", { id: `${prefix}-custom-a`, graph: { nodes: [], edges: [] } });
+      await repository.put("workflows", "alice", { id: `${prefix}-custom-b`, graph: { nodes: [], edges: [] } });
+      await repository.put("workflows", "alice", { id: validFirst, graph: { nodes: [], edges: [] } });
+
+      // Must not return false null when two non-matching LIKE rows sort ahead of the sole valid match.
+      expect(await repository.get("workflows", "alice", prefix)).toMatchObject({ id: validFirst });
+
+      // Adding a second valid 32-hex match must trigger AMBIGUOUS_RESOURCE_ID instead of being hidden by non-hex rows.
+      await repository.put("workflows", "alice", { id: validSecond, graph: { nodes: [], edges: [] } });
+      await expect(repository.get("workflows", "alice", prefix)).rejects.toMatchObject({ code: "AMBIGUOUS_RESOURCE_ID" });
+
+      // An exact 12-char legacy ID stored after >= 2 valid 32-hex matches must still resolve to the exact row.
+      const directory = mkdtempSync(join(tmpdir(), "lean-prefix-db-"));
+      const dbPath = join(directory, "db.sqlite");
+      const exactRepo = createSqliteRepository(dbPath);
+      try {
+        await exactRepo.put("workflows", "alice", { id: validFirst, graph: { nodes: [], edges: [] } });
+        await exactRepo.put("workflows", "alice", { id: validSecond, graph: { nodes: [], edges: [] } });
+        const raw = new DatabaseSync(dbPath);
+        try {
+          const now = new Date().toISOString();
+          raw
+            .prepare("INSERT INTO nodetool_workflows (id, user_id, graph, created_at, updated_at) VALUES (?, ?, ?, ?, ?)")
+            .run(prefix, "alice", JSON.stringify({ nodes: [], edges: [] }), now, now);
+        } finally {
+          raw.close();
+        }
+        expect(await exactRepo.get("workflows", "alice", prefix)).toMatchObject({ id: prefix });
+      } finally {
+        exactRepo.close();
+        rmSync(directory, { recursive: true, force: true });
+      }
+
+      // 32-char IDs with non-hex or uppercase characters must not match a 12-char prefix.
+      await repository.put("workflows", "bob", { id: "123456abcdefgggggggggggggggggggg", graph: { nodes: [], edges: [] } });
+      await repository.put("workflows", "bob", { id: "123456abcdef0000000000000000000G", graph: { nodes: [], edges: [] } });
+      expect(await repository.get("workflows", "bob", "123456abcdef")).toBeNull();
+    } finally {
+      repository.close();
+    }
+  });
+
+  it("sets busy_timeout before journal_mode = WAL and closes the handle if initialization PRAGMAs fail", () => {
+    const executed: string[] = [];
+    const origExec = DatabaseSync.prototype.exec;
+    const execSpy = vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (
+      this: DatabaseSync,
+      source: string
+    ) {
+      executed.push(source);
+      return origExec.call(this, source);
+    });
+    try {
+      const repository = createSqliteRepository(":memory:");
+      repository.close();
+      const busyIndex = executed.indexOf("PRAGMA busy_timeout = 5000");
+      const walIndex = executed.indexOf("PRAGMA journal_mode = WAL");
+      expect(busyIndex).toBeGreaterThanOrEqual(0);
+      expect(walIndex).toBeGreaterThan(busyIndex);
+    } finally {
+      execSpy.mockRestore();
+    }
+
+    const origExecForFailure = DatabaseSync.prototype.exec;
+    const failExecSpy = vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (
+      this: DatabaseSync,
+      source: string
+    ) {
+      if (source === "PRAGMA journal_mode = WAL") {
+        throw new Error("SQLITE_BUSY");
+      }
+      return origExecForFailure.call(this, source);
+    });
+    try {
+      expect(() => createSqliteRepository(":memory:")).toThrow("SQLite execution database migration failed");
+      const openedClient = failExecSpy.mock.contexts[0] as DatabaseSync | undefined;
+      expect(openedClient).toBeDefined();
+      expect(openedClient?.isOpen).toBe(false);
+    } finally {
+      failExecSpy.mockRestore();
+    }
+
+    // If beforeDriverOp closes the client before throwing, catch must not fail with a secondary close error.
+    const origExecCapture = DatabaseSync.prototype.exec;
+    const captureSpy = vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (
+      this: DatabaseSync,
+      source: string
+    ) {
+      return origExecCapture.call(this, source);
+    });
+    let guardCalls = 0;
+    try {
+      expect(() =>
+        createSqliteRepository(":memory:", {
+          beforeDriverOp: () => {
+            guardCalls += 1;
+            if (guardCalls === 2) {
+              const client = captureSpy.mock.contexts[0] as DatabaseSync | undefined;
+              client?.close();
+              throw new Error("Lock lost during init");
+            }
+          }
+        })
+      ).toThrow("SQLite execution database migration failed");
+    } finally {
+      captureSpy.mockRestore();
+    }
+  });
+
+  it("runs migrateSqliteCore inside a BEGIN IMMEDIATE transaction", () => {
+    const executed: string[] = [];
+    const sqlite = new DatabaseSync(":memory:");
+    const origExec = sqlite.exec.bind(sqlite);
+    const execSpy = vi.spyOn(sqlite, "exec").mockImplementation((source: string) => {
+      executed.push(source);
+      return origExec(source);
+    });
+    try {
+      migrateSqliteCore(sqlite);
+      expect(executed).toContain("BEGIN IMMEDIATE");
+      expect(executed).not.toContain("BEGIN DEFERRED");
+    } finally {
+      execSpy.mockRestore();
+      sqlite.close();
+    }
+  });
+
+  it("serializes concurrent put() updates without lost fields and returns true only once on concurrent delete()", async () => {
+    const repository = createSqliteRepository(":memory:");
+    try {
+      const created = await repository.put("workflows", "alice", {
+        name: "initial",
+        description: "initial-desc",
+        graph: { nodes: [], edges: [] }
+      });
+
+      await Promise.all([
+        repository.put("workflows", "alice", { id: created.id, name: "renamed" }),
+        repository.put("workflows", "alice", { id: created.id, description: "updated-desc" })
+      ]);
+
+      expect(await repository.get("workflows", "alice", created.id)).toMatchObject({
+        id: created.id,
+        name: "renamed",
+        description: "updated-desc"
+      });
+
+      const deleteResults = await Promise.all([
+        repository.delete("workflows", "alice", created.id),
+        repository.delete("workflows", "alice", created.id)
+      ]);
+      expect(deleteResults).toEqual([true, false]);
+
+      // Verify delete() checks result.changes rather than unconditionally returning true.
+      const recreated = await repository.put("workflows", "alice", {
+        name: "changes-check",
+        graph: { nodes: [], edges: [] }
+      });
+      const origPrepare = DatabaseSync.prototype.prepare;
+      const prepareSpy = vi.spyOn(DatabaseSync.prototype, "prepare").mockImplementation(function (
+        this: DatabaseSync,
+        source: string
+      ) {
+        const stmt = origPrepare.call(this, source);
+        if (/^delete\s+from\b/i.test(source.trim())) {
+          stmt.run = (() => ({ changes: 0, lastInsertRowid: 0 })) as typeof stmt.run;
+        }
+        return stmt;
+      });
+      try {
+        expect(await repository.delete("workflows", "alice", recreated.id)).toBe(false);
+      } finally {
+        prepareSpy.mockRestore();
+      }
+    } finally {
+      repository.close();
+    }
+  });
+
+  it("ignores undefined properties and generates a 32-hex id when document.id is empty", async () => {
+    const repository = createSqliteRepository(":memory:");
+    try {
+      const created = await repository.put("workflows", "alice", {
+        id: "",
+        name: "empty-id",
+        description: "kept-description",
+        file_error: "initial-error",
+        project_id: undefined,
+        schema_version: undefined,
+        graph: { nodes: [], edges: [] }
+      });
+      expect(created.id).toMatch(/^[0-9a-f]{32}$/);
+      expect(created).toMatchObject({
+        name: "empty-id",
+        description: "kept-description",
+        file_error: "initial-error",
+        project_id: "default",
+        schema_version: 1
+      });
+
+      const second = await repository.put("workflows", "alice", {
+        id: "",
+        name: "second-empty-id",
+        graph: { nodes: [], edges: [] }
+      });
+      expect(second.id).toMatch(/^[0-9a-f]{32}$/);
+      expect(second.id).not.toBe(created.id);
+
+      // Undefined fields on update must preserve existing values; explicit null must clear nullable columns.
+      const updated = await repository.put("workflows", "alice", {
+        id: created.id,
+        name: "renamed",
+        description: undefined,
+        file_error: undefined
+      });
+      expect(updated).toMatchObject({
+        id: created.id,
+        name: "renamed",
+        description: "kept-description",
+        file_error: "initial-error"
+      });
+
+      const cleared = await repository.put("workflows", "alice", {
+        id: created.id,
+        file_error: null
+      });
+      expect(cleared).toMatchObject({
+        id: created.id,
+        name: "renamed",
+        description: "kept-description",
+        file_error: null
+      });
+    } finally {
       repository.close();
     }
   });

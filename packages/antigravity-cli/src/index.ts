@@ -20,7 +20,12 @@ const RELEASE_SERVER =
 const manifestSchema = z.object({
   version: z.string().min(1),
   url: z.url().refine((value) => {
-    const url = new URL(value);
+    let url: URL;
+    try {
+      url = new URL(value);
+    } catch {
+      return false;
+    }
     return (
       url.protocol === "https:" &&
       url.hostname === "storage.googleapis.com" &&

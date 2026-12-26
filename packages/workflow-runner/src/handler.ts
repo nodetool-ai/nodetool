@@ -91,8 +91,12 @@ export function createWorkflowHandler(
       return jsonError(400, "invalid_json");
     }
 
-    if (!isObjectBody(body) || !body.graph) {
+    if (!isObjectBody(body) || body.graph == null) {
       return jsonError(400, "missing_graph");
+    }
+
+    if (!isValidGraph(body.graph)) {
+      return jsonError(400, "invalid_graph");
     }
 
     try {
@@ -101,7 +105,22 @@ export function createWorkflowHandler(
       return jsonError(400, "before_run_failed");
     }
 
+    if (!isObjectBody(body) || !isValidGraph(body.graph)) {
+      return jsonError(400, "invalid_graph");
+    }
+
     const context = (await opts.createContext?.(req)) ?? undefined;
+    const streamAbort = new AbortController();
+    const reqSignal: AbortSignal | undefined = req.signal;
+    const onReqAbort = (): void => {
+      streamAbort.abort(reqSignal?.reason);
+    };
+    if (reqSignal?.aborted) {
+      streamAbort.abort(reqSignal.reason);
+    } else {
+      reqSignal?.addEventListener("abort", onReqAbort, { once: true });
+    }
+
     const runOpts: RunWorkflowOptions = {
       graph: body.graph,
       registry: opts.registry,
@@ -109,38 +128,90 @@ export function createWorkflowHandler(
       workflowId: body.workflow_id,
       jobId: body.job_id,
       context: context instanceof ProcessingContext ? context : undefined,
-      signal: req.signal,
+      signal: streamAbort.signal,
       platform: opts.platform
+    };
+
+    let cancelled = false;
+    let genDone = false;
+    let gen: ReturnType<typeof runWorkflow> | null = null;
+    let closePromise: Promise<void> | null = null;
+
+    const cleanupSignal = (): void => {
+      reqSignal?.removeEventListener("abort", onReqAbort);
+    };
+
+    const closeGenerator = (): Promise<void> => {
+      if (!closePromise) {
+        streamAbort.abort();
+        closePromise = (async (): Promise<void> => {
+          try {
+            // SAFETY: early cancellation discards the generator return value.
+            await gen?.return(undefined as never);
+          } catch {
+            // Best-effort cleanup on client disconnect or stream error.
+          }
+        })();
+      }
+      return closePromise;
     };
 
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
         const enc = new TextEncoder();
-        const write = (chunk: string): void => {
-          controller.enqueue(enc.encode(chunk));
+        const write = (chunk: string): boolean => {
+          if (cancelled) return false;
+          try {
+            controller.enqueue(enc.encode(chunk));
+            return true;
+          } catch {
+            cancelled = true;
+            return false;
+          }
         };
         try {
-          const gen = runWorkflow(runOpts);
-          while (true) {
+          if (cancelled) return;
+          gen = runWorkflow(runOpts);
+          while (!cancelled) {
             const { value, done } = await gen.next();
             if (done) {
-              write(formatSse("result", value));
+              genDone = true;
+              if (!cancelled) {
+                write(formatSse("result", value));
+              }
               break;
             }
-            write(formatSse(null, value));
+            if (cancelled) break;
+            if (!write(formatSse(null, value))) {
+              break;
+            }
           }
         } catch {
-          write(
-            formatSse("error", {
-              message: "Workflow execution failed"
-            })
-          );
+          if (!cancelled) {
+            write(
+              formatSse("error", {
+                message: "Workflow execution failed"
+              })
+            );
+          }
         } finally {
-          controller.close();
+          if (!genDone) {
+            await closeGenerator();
+          }
+          cleanupSignal();
+          if (!cancelled) {
+            try {
+              controller.close();
+            } catch {
+              // Controller already closed or errored.
+            }
+          }
         }
       },
-      cancel() {
-        // Request aborted — runWorkflow honours opts.signal.
+      async cancel() {
+        cancelled = true;
+        cleanupSignal();
+        await closeGenerator();
       }
     });
 
@@ -156,9 +227,43 @@ export function createWorkflowHandler(
   };
 }
 
-/** Whether a decoded JSON body arrived as an object at all. */
+/** Whether a decoded JSON value arrived as a plain (non-array) object. */
 function isObjectBody<T>(body: T): body is T & object {
-  return typeof body === "object" && body !== null;
+  return typeof body === "object" && body !== null && !Array.isArray(body);
+}
+
+function isString<T>(value: T): value is T & string {
+  return typeof value === "string";
+}
+
+function isNonEmptyString<T>(value: T): value is T & string {
+  return typeof value === "string" && value.length > 0;
+}
+
+function isValidGraph(graph: GraphData): boolean {
+  if (!isObjectBody(graph)) {
+    return false;
+  }
+  if (!Array.isArray(graph.nodes) || !Array.isArray(graph.edges)) {
+    return false;
+  }
+  const nodesValid = graph.nodes.every(
+    (node) =>
+      isObjectBody(node) &&
+      isNonEmptyString(node.id) &&
+      isNonEmptyString(node.type)
+  );
+  if (!nodesValid) {
+    return false;
+  }
+  return graph.edges.every(
+    (edge) =>
+      isObjectBody(edge) &&
+      isString(edge.source) &&
+      isString(edge.sourceHandle) &&
+      isString(edge.target) &&
+      isString(edge.targetHandle)
+  );
 }
 
 /** Everything this handler streams: run messages, the final result, an error. */
@@ -174,6 +279,10 @@ const ERROR_MESSAGES = new Map<string, string>([
   ["method_not_allowed", "POST required"],
   ["invalid_json", "Body must be valid JSON"],
   ["missing_graph", "Body must include a `graph`"],
+  [
+    "invalid_graph",
+    "Body `graph` must be an object with valid `nodes` and `edges` arrays"
+  ],
   ["before_run_failed", "beforeRun hook failed"]
 ]);
 

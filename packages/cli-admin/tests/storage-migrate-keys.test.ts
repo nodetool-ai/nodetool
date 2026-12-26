@@ -9,6 +9,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   allForMigration: vi.fn(),
   objects: new Map<string, Uint8Array>(),
+  storedContentTypes: new Map<string, string | undefined>(),
   /** When set, `store` silently drops the write (simulates a backend fault). */
   dropWrites: { value: false }
 }));
@@ -29,8 +30,11 @@ vi.mock("@nodetool-ai/storage", async (orig) => {
       uriForKey: (key: string) => `mem://${key}`,
       exists: async (uri: string) => mocks.objects.has(uri.slice(6)),
       retrieve: async (uri: string) => mocks.objects.get(uri.slice(6)) ?? null,
-      store: async (key: string, bytes: Uint8Array) => {
-        if (!mocks.dropWrites.value) mocks.objects.set(key, bytes);
+      store: async (key: string, bytes: Uint8Array, contentType?: string) => {
+        if (!mocks.dropWrites.value) {
+          mocks.objects.set(key, bytes);
+          mocks.storedContentTypes.set(key, contentType);
+        }
         return `mem://${key}`;
       },
       delete: async (uri: string) => mocks.objects.delete(uri.slice(6))
@@ -46,6 +50,7 @@ function asset(id: string, userId: string, contentType = "image/png") {
 
 beforeEach(() => {
   mocks.objects.clear();
+  mocks.storedContentTypes.clear();
   mocks.dropWrites.value = false;
   mocks.allForMigration.mockReset();
 });
@@ -63,15 +68,18 @@ describe("migrateStorageKeys", () => {
     expect([...mocks.objects.get("user-1/a1.png")!]).toEqual([1, 2, 3]);
   });
 
-  it("moves the thumbnail alongside the object", async () => {
-    mocks.objects.set("a1.png", new Uint8Array([1]));
+  it("moves the thumbnail alongside the object and preserves Content-Type", async () => {
+    mocks.objects.set("a1.mp4", new Uint8Array([1]));
     mocks.objects.set("a1_thumb.jpg", new Uint8Array([2]));
-    mocks.allForMigration.mockResolvedValue([asset("a1", "user-1")]);
+    mocks.allForMigration.mockResolvedValue([asset("a1", "user-1", "video/mp4")]);
 
     const report = await migrateStorageKeys();
 
     expect(report.moved).toBe(2);
+    expect(mocks.objects.has("user-1/a1.mp4")).toBe(true);
     expect(mocks.objects.has("user-1/a1_thumb.jpg")).toBe(true);
+    expect(mocks.storedContentTypes.get("user-1/a1.mp4")).toBe("video/mp4");
+    expect(mocks.storedContentTypes.get("user-1/a1_thumb.jpg")).toBe("image/jpeg");
   });
 
   it("writes nothing on a dry run", async () => {

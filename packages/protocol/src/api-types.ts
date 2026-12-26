@@ -826,6 +826,7 @@ export interface UiDocumentRef {
    * `jsscript`, `workflows.id` for `workflow`, `applications.id` for
    * `app`, `assets.id` for `svg`, `audio`, `document` and `entity`, and the app run id (the app
    * instance, else the application) for `app_run`, a chat app being run.
+   * A `canvas` id names a creative canvas board, which lives in the browser.
    */
   id: string;
   title?: string | null;
@@ -845,7 +846,8 @@ export type UiSurfaceType =
   | "document"
   | "entity"
   | "chat"
-  | "app_run";
+  | "app_run"
+  | "canvas";
 
 /**
  * Chat surface that sent a turn. Distinct from {@link UiContext.focused}: the
@@ -868,7 +870,8 @@ export type ChatSource =
   | "audio_assistant"
   | "document_assistant"
   | "entity_assistant"
-  | "app_run";
+  | "app_run"
+  | "canvas_assistant";
 
 export interface UiRunReference {
   run_id: string;
@@ -889,6 +892,8 @@ export interface UiContext {
     line_ids?: string[] | null;
     component_ids?: string[] | null;
     entity_ids?: string[] | null;
+    /** Items selected on a creative canvas. */
+    item_ids?: string[] | null;
     behavior_index?: number | null;
     /** The text selected in a Markdown document. */
     text?: string | null;
@@ -1322,6 +1327,7 @@ export const PROVIDER_IDS = {
   KLING: "kling",
   BFL: "bfl",
   GIKY: "giky",
+  PIXELDOJO: "pixeldojo",
   AKI: "aki",
   MESHY: "meshy",
   RODIN: "rodin",
@@ -1379,7 +1385,7 @@ export const CODEX_DEFAULT_ORIGINATOR = "codex_cli_rs";
  * "model not supported" on `/responses`. Must be ≥ the served models'
  * `minimal_client_version`. Override via `CODEX_CLIENT_VERSION`.
  */
-export const CODEX_CLIENT_VERSION = "0.162.1";
+export const CODEX_CLIENT_VERSION = "0.179.0";
 /** Loopback port/path the Codex client's redirect URI is registered against. */
 export const CODEX_CALLBACK_PORT = 1455;
 export const CODEX_CALLBACK_PATH = "/auth/callback";

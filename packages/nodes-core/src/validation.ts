@@ -3,6 +3,21 @@ import { TypeMetadata } from '@nodetool-ai/protocol';
 import type { CoreNodeDefinition, SavedGraph, ValidationIssue } from './index.js';
 import { isBoolean, isModelReference, isNumber, isText } from './values.js';
 
+function getOwn<T>(record: Readonly<Record<string, T>> | undefined, key: string): T | undefined {
+  return record && Object.hasOwn(record, key) ? record[key] : undefined;
+}
+
+function isEdgeTypeCompatible(sourceType: string, targetType: string): boolean {
+  const sourceMeta = TypeMetadata.fromString(sourceType);
+  const targetMeta = TypeMetadata.fromString(targetType);
+  if (sourceMeta.isCompatibleWith(targetMeta)) { return true; }
+  return (
+    targetMeta.isListType() &&
+    !sourceMeta.isListType() &&
+    (targetMeta.args.length === 0 || sourceMeta.isCompatibleWith(targetMeta.args[0]))
+  );
+}
+
 /** Validates the saved graph without executing nodes or dropping unavailable data. */
 export function validateCoreGraph(graph: SavedGraph, definitions: ReadonlyMap<string,CoreNodeDefinition>, nodeFeatures: Readonly<Record<string,readonly string[]>> = {}): ValidationIssue[] {
   let parsed: Graph;
@@ -19,7 +34,7 @@ export function validateCoreGraph(graph: SavedGraph, definitions: ReadonlyMap<st
     seen.add(node.id);
     const definition = definitions.get(node.type);
     if (!definition) {
-      const featureIds = nodeFeatures[node.type] ?? (node.type === 'nodetool.code.Code' ? ['sandbox'] : []);
+      const featureIds = getOwn(nodeFeatures, node.type) ?? (node.type === 'nodetool.code.Code' ? ['sandbox'] : []);
       issues.push({nodeId:node.id,nodeType:node.type,code:featureIds.length ? 'FEATURE_NOT_INSTALLED' : 'UNKNOWN_NODE_TYPE',featureIds,message:`Node type is unavailable: ${node.type}`});
     }
   }
@@ -31,11 +46,11 @@ export function validateCoreGraph(graph: SavedGraph, definitions: ReadonlyMap<st
     if (edge.edge_type === 'control') { continue; }
     const connected = incoming.get(target.id) ?? new Set<string>();connected.add(edge.targetHandle);incoming.set(target.id,connected);
     const sourceDefinition=definitions.get(source.type)?.type;const targetDefinition=definitions.get(target.type)?.type;
-    const sourceType=sourceDefinition?.outputs?.[edge.sourceHandle];
-    const targetType=targetDefinition?.propertyTypes?.[edge.targetHandle];
+    const sourceType=getOwn(sourceDefinition?.outputs, edge.sourceHandle);
+    const targetType=getOwn(targetDefinition?.propertyTypes, edge.targetHandle);
     if (sourceDefinition && !sourceType && !definitions.get(source.type)?.dynamicOutputs) { issues.push({nodeId:source.id,code:'UNKNOWN_OUTPUT',message:`Unknown output handle: ${source.type}.${edge.sourceHandle}`}); }
     if (targetDefinition && !targetType && !targetDefinition.supportsDynamicInputs) { issues.push({nodeId:target.id,code:'UNKNOWN_INPUT',message:`Unknown input handle: ${target.type}.${edge.targetHandle}`}); }
-    if (sourceType && targetType && !TypeMetadata.fromString(sourceType).isCompatibleWith(TypeMetadata.fromString(targetType))) { issues.push({nodeId:target.id,code:'TYPE_MISMATCH',message:`Cannot connect ${sourceType} to ${targetType}: ${edge.source} -> ${edge.target}`}); }
+    if (sourceType && targetType && !isEdgeTypeCompatible(sourceType, targetType)) { issues.push({nodeId:target.id,code:'TYPE_MISMATCH',message:`Cannot connect ${sourceType} to ${targetType}: ${edge.source} -> ${edge.target}`}); }
   }
   const ready=[...degree].filter(([,count])=>count===0).map(([id])=>id);
   for(let index=0;index<ready.length;index++) {
@@ -45,12 +60,12 @@ export function validateCoreGraph(graph: SavedGraph, definitions: ReadonlyMap<st
   for(const node of parsed.nodes) {
     const definition=definitions.get(node.type);
     for(const property of definition?.required ?? []) {
-      const value=node.properties?.[property];
+      const value=getOwn(node.properties, property);
       const unselectedModel = property === 'model' && isModelReference(value) && !(isText(value.id) && value.id.length > 0);
       if(!incoming.get(node.id)?.has(property) && (value===undefined || value===null || value==='' || unselectedModel)) { issues.push({nodeId:node.id,code:'MISSING_PROPERTY',message:`Missing required property: ${node.type}.${property}`}); }
     }
     for(const [property,type] of Object.entries(definition?.type.propertyTypes ?? {})) {
-      const value=node.properties?.[property];
+      const value=getOwn(node.properties, property);
       if(value===null || value===undefined){continue;}
       const valid=type==='str' ? isText(value) : type==='bool' ? isBoolean(value) : type==='int' ? isNumber(value) && Number.isInteger(value) : type==='float' ? isNumber(value) && Number.isFinite(value) : true;
       if(!valid) { issues.push({nodeId:node.id,code:'INVALID_PROPERTY',message:`Property ${node.type}.${property} must be ${type}`}); }

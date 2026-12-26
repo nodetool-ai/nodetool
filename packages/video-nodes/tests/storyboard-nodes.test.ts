@@ -1379,6 +1379,29 @@ describe("CreateStoryboardNode", () => {
     expect(out.storyboard.id).not.toBe("board-hand");
   });
 
+  it("reuses an existing board in a non-default context project when project prop is empty", async () => {
+    h.withBoardListing();
+    Object.defineProperty(h.context, "projectId", {
+      value: "proj-custom",
+      configurable: true
+    });
+
+    const first = new CreateStoryboardNode();
+    first.assign({ screenplay, name: "Pier" });
+    const made = await first.process(h.context);
+
+    expect(made.created).toBe(true);
+    expect(h.boards.get(made.storyboard.id!)?.projectId).toBe("proj-custom");
+
+    const again = new CreateStoryboardNode();
+    again.assign({ screenplay, name: "Pier" });
+    const reused = await again.process(h.context);
+
+    expect(reused.created).toBe(false);
+    expect(reused.storyboard.id).toBe(made.storyboard.id);
+    expect(h.boards.size).toBe(1);
+  });
+
   it("refuses a screenplay with no shots", async () => {
     const node = new CreateStoryboardNode();
     node.assign({ screenplay: { title: "Empty", shots: [] }, reuse_existing: false });

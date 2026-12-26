@@ -110,8 +110,8 @@ export const newStoryboardSetupDocument = (
 });
 
 /**
- * The flow's name, above the stepper. Each step body carries its own heading
- * and subline (PRD § 7.1–7.3), so this says what is being made and no more.
+ * The flow's name, beside the stepper. Each step body carries its own heading
+ * and description (PRD § 7.1–7.3), so this says what is being made and no more.
  */
 
 /** What the Beat Sheet outline pass is allowed to answer with, for the cost estimate. */

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { decrypt, decryptFernet, encrypt, encryptFernet } from "../src/index.js";
+import {
+  decrypt,
+  decryptFernet,
+  encrypt,
+  encryptFernet,
+  isValidMasterKey
+} from "../src/index.js";
 
 describe("persisted secret compatibility", () => {
   it("decrypts AES-GCM and Fernet values produced by the original security package", () => {
@@ -25,5 +31,34 @@ describe("persisted secret compatibility", () => {
     expect(encrypted).not.toMatch(/[+/]/);
     expect(decryptFernet("master", "tenant-a", encrypted)).toBe("secret");
     expect(() => decryptFernet("master", "tenant-b", encrypted)).toThrow();
+  });
+});
+
+describe("isValidMasterKey", () => {
+  it("validates AES-GCM encrypted values", () => {
+    const encrypted = encrypt("master", "tenant-a", "secret");
+    expect(isValidMasterKey("master", encrypted, "tenant-a")).toBe(true);
+    expect(isValidMasterKey("wrong-master", encrypted, "tenant-a")).toBe(false);
+    expect(isValidMasterKey("master", encrypted, "tenant-b")).toBe(false);
+  });
+
+  it("validates Fernet encrypted values", () => {
+    const encrypted = encryptFernet("master", "tenant-a", "secret");
+    expect(isValidMasterKey("master", encrypted, "tenant-a")).toBe(true);
+    expect(isValidMasterKey("wrong-master", encrypted, "tenant-a")).toBe(false);
+    expect(isValidMasterKey("master", encrypted, "tenant-b")).toBe(false);
+
+    const persistedFernet =
+      "gAAAAABq4-CcHi2dZ4iX8SSUbV6uV1kBm7iR_QL8U6jAKVeBySH2RU2zJqkPz4rRDJR9SPM9-h5LNoWwsxaCdh2T6gzBsY3sxw==";
+    expect(isValidMasterKey("fixed-master-key", persistedFernet, "tenant-a")).toBe(true);
+    expect(isValidMasterKey("wrong-master", persistedFernet, "tenant-a")).toBe(false);
+  });
+
+  it("returns false for corrupted or malformed values", () => {
+    const encrypted = encryptFernet("master", "tenant-a", "secret");
+    const tampered = encrypted.slice(0, -4) + "AAAA";
+    expect(isValidMasterKey("master", tampered, "tenant-a")).toBe(false);
+    expect(isValidMasterKey("master", "", "tenant-a")).toBe(false);
+    expect(isValidMasterKey("master", "not-valid-ciphertext", "tenant-a")).toBe(false);
   });
 });

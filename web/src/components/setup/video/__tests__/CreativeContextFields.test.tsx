@@ -10,10 +10,9 @@ import mockTheme from "../../../../__mocks__/themeMock";
 import CreativeContextFields from "../CreativeContextFields";
 
 jest.mock("../../../../hooks/useResolvedMediaUri");
-jest.mock("../../../entities/EntityAssetPickerDialog", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../../../entities/EntityAssetPickerDialog", () =>
+  jest.requireActual("../../../../test-utils/nullComponentMock").nullComponentMock()
+);
 
 describe("CreativeContextFields", () => {
   it("keeps typed text when the step leaves without a blur", async () => {

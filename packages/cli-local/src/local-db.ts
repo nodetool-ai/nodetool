@@ -235,6 +235,7 @@ async function teardownLocalDb(options: {
         heldWriterLock = null;
       }
     }
+    activeOnUnexpectedLockLossExit = null;
   })();
 
   const tracked = run.finally(() => {
@@ -273,9 +274,6 @@ async function handleUnexpectedLocalWriterLockLoss(
   await teardownLocalDb(
     control ? { reason, forceTerminate: true, control } : { reason, forceTerminate: true }
   );
-  if (activeOnUnexpectedLockLossExit === onExit) {
-    activeOnUnexpectedLockLossExit = null;
-  }
   if (onExit) {
     onExit(1);
   } else if (!process.env["VITEST"]) {
@@ -306,10 +304,8 @@ function openLocalSqliteDb(options: SetupLocalDbOptions = {}): Promise<void> {
       )
     );
   }
-  if (options.onUnexpectedLockLossExit !== undefined) {
-    activeOnUnexpectedLockLossExit = options.onUnexpectedLockLossExit;
-  }
   if (dbOpenReady === null) {
+    activeOnUnexpectedLockLossExit = options.onUnexpectedLockLossExit ?? null;
     const attempt: Promise<void> = (async () => {
       localWriterLockLost = false;
       let resolveBodyDone!: () => void;
@@ -456,6 +452,7 @@ function openLocalSqliteDb(options: SetupLocalDbOptions = {}): Promise<void> {
             initDb(effectiveDbPath);
             localDbOpened = true;
             await assertLockHealthyAsync("while opening database");
+            assertLockHealthySync("while opening database");
           }
           heldWriterLock = acquiredLock;
           if (acquiredLock) {
@@ -504,6 +501,8 @@ function openLocalSqliteDb(options: SetupLocalDbOptions = {}): Promise<void> {
       throw err;
     });
     dbOpenReady = attempt;
+  } else if (options.onUnexpectedLockLossExit !== undefined) {
+    activeOnUnexpectedLockLossExit = options.onUnexpectedLockLossExit;
   }
   return dbOpenReady;
 }
@@ -576,7 +575,6 @@ export async function closeLocalDb(): Promise<void> {
     reason: "local database closed",
     forceTerminate: localWriterLockLost || lostWriterLockControl !== null
   });
-  activeOnUnexpectedLockLossExit = null;
 }
 
 /** Migrate a standalone command database before unlocking its local credentials. */

@@ -97,6 +97,10 @@ Uniform pacing reads as flat regardless of content.
 | Climax | 1–2 beats | Shortest | The drop, the biggest visual, the ramp |
 | Resolve | One long hold | Longest | The end card breathes after the peak |
 
+When a person carries the piece, the reaction at the turn is exempt from the
+climax row. Cut tighter up to it, then hold the face until the change is
+complete. `film-story-structure` says where the turn is.
+
 ## Hide the seam
 
 A cut is invisible when motion carries the eye across it. Cut during a movement,

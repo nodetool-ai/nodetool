@@ -1,9 +1,11 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadPreviewSource, previewMediaOf, type PreviewSource } from "../src/preview/source.js";
-import { startPreviewServer, stripFrames, type PreviewRenderer, type StartedPreviewServer } from "../src/preview/server.js";
+import { createPreviewHandler, startPreviewServer, stripFrames, type PreviewRenderer, type StartedPreviewServer } from "../src/preview/server.js";
 import { isLoopbackHost, parsePort, previewToken, timelinePreviewRenderer } from "../src/commands/timeline-preview.js";
 import type { runTimelineRender } from "../src/commands/timeline-render.js";
 
@@ -252,6 +254,81 @@ describe("preview server errors", () => {
       expect(response.status).toBe(500);
       expect((await response.json()).error).not.toContain("secret");
       expect(lines.join("\n")).toContain("/home/me/secret.json");
+    } finally {
+      await started.close();
+    }
+  });
+
+  it("returns 400 on malformed request URLs without rejecting or crashing the server", async () => {
+    const source = await loadPreviewSource(await write("t.json", timelineFile), noRows);
+    const handler = createPreviewHandler({
+      scale: 0.5,
+      load: async () => source,
+      render: { frames: async () => new Map(), video: async () => "" },
+      assetPath: async () => null
+    });
+
+    let status = 0;
+    let body = "";
+    const req = { method: "GET", url: "http://[invalid", headers: {} } as IncomingMessage;
+    const res = {
+      headersSent: false,
+      writeHead(code: number) {
+        status = code;
+        this.headersSent = true;
+        return this;
+      },
+      end(chunk?: unknown) {
+        if (chunk !== undefined) {
+          body += String(chunk);
+        }
+        return this;
+      }
+    } as unknown as ServerResponse;
+
+    await expect(handler(req, res)).resolves.toBeUndefined();
+    expect(status).toBe(400);
+    expect(JSON.parse(body)).toMatchObject({ error: /Malformed request URL/ });
+
+    const started = await startPreviewServer({
+      host: "127.0.0.1", port: 0, scale: 0.5,
+      load: async () => source,
+      render: { frames: async () => new Map(), video: async () => "" },
+      assetPath: async () => null
+    });
+    try {
+      const rawResponse = await new Promise<string>((resolve, reject) => {
+        const socket = connect(started.port, "127.0.0.1", () => {
+          socket.write("GET http://[invalid HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
+        });
+        let data = "";
+        socket.on("data", (chunk) => { data += chunk.toString("utf8"); });
+        socket.on("end", () => resolve(data));
+        socket.on("error", reject);
+      });
+      expect(rawResponse).toMatch(/^HTTP\/1\.1 400 /);
+      expect((await fetch(`http://127.0.0.1:${started.port}/api/source`)).status).toBe(200);
+    } finally {
+      await started.close();
+    }
+  });
+
+  it("returns 401 instead of 500 when the preview cookie has malformed percent-encoding", async () => {
+    const source = await loadPreviewSource(await write("t.json", timelineFile), noRows);
+    const lines: string[] = [];
+    const started = await startPreviewServer({
+      host: "127.0.0.1", port: 0, scale: 0.5, token: "secret",
+      load: async () => source,
+      render: { frames: async () => new Map(), video: async () => "" },
+      assetPath: async () => null,
+      onLog: (line) => lines.push(line)
+    });
+    try {
+      const response = await fetch(`http://127.0.0.1:${started.port}/api/source`, {
+        headers: { cookie: "nodetool_preview=%E0%A4%A" }
+      });
+      expect(response.status).toBe(401);
+      expect(lines).toEqual([]);
     } finally {
       await started.close();
     }

@@ -22,12 +22,10 @@ import mockTheme from "../../../__mocks__/themeMock";
 
 const generateKeyframeMock = jest.fn(async () => undefined);
 const generateClipMock = jest.fn(async () => undefined);
-const generateRevisedClipMock = jest.fn(async () => undefined);
 jest.mock("../../../hooks/storyboard/useGenerateShot", () => ({
   useGenerateShot: () => ({
     generateKeyframe: generateKeyframeMock,
-    generateClip: generateClipMock,
-    generateRevisedClip: generateRevisedClipMock
+    generateClip: generateClipMock
   })
 }));
 
@@ -253,7 +251,6 @@ beforeEach(() => {
   onShotChange.mockClear();
   generateKeyframeMock.mockClear();
   generateClipMock.mockClear();
-  generateRevisedClipMock.mockClear();
   mockCostShot = null;
   lineIsVoiced = true;
 });
@@ -499,35 +496,6 @@ describe("ShotEditPanel overflow actions", () => {
     expect(generateClipMock).toHaveBeenCalledWith(
       BOARD,
       expect.objectContaining({ action: "A lighthouse at dawn" })
-    );
-  });
-
-  it("runs Iterate on clip from the overflow menu", async () => {
-    seed([
-      baseShot({
-        status: "rendered",
-        clip: { type: "video", uri: "asset://clip-1", asset_id: "clip-1" }
-      })
-    ]);
-    renderPanel();
-
-    await openOverflow();
-    await userEvent.click(
-      await screen.findByRole("menuitem", { name: "Iterate on clip…" })
-    );
-    const dialog = await screen.findByRole("dialog");
-    await userEvent.type(
-      within(dialog).getByRole("textbox"),
-      "add heavy rain"
-    );
-    await userEvent.click(
-      within(dialog).getByRole("button", { name: "Iterate" })
-    );
-
-    expect(generateRevisedClipMock).toHaveBeenCalledWith(
-      BOARD,
-      expect.objectContaining({ id: "shot-1" }),
-      "add heavy rain"
     );
   });
 });

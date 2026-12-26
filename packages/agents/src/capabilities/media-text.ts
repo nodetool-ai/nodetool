@@ -16,8 +16,12 @@ import type { ASRResult, ProcessingContext } from "@nodetool-ai/runtime";
 import { transcribeSpeech } from "@nodetool-ai/runtime/speech-audio";
 import { modelFromRecord, type ModelArgs } from "./model-args.js";
 import { isNonEmptyString, isRecord, isString } from "../utils/type-guards.js";
-import type { CapabilityExport } from "./types.js";
+import type { CapabilityExport, CapabilityRun } from "./types.js";
 import { generateTextSpec, transcribeAudioSpec } from "./media.specs.js";
+import {
+  isStorageReference,
+  ownedStorageReference
+} from "./storage-reference.js";
 
 export const MAX_INLINE_TEXT_PREVIEW = 500;
 
@@ -63,8 +67,14 @@ export const generateText: CapabilityExport = {
     if (images.length !== (imageValues ?? []).length) {
       return { error: "images must contain only non-empty strings" };
     }
+    const resolvedImages: string[] = [];
+    for (const image of images) {
+      const owned = await resolveOwnedMediaSource(run, image);
+      if (!owned.ok) return { error: owned.error };
+      resolvedImages.push(owned.uri);
+    }
     const content: MessageContent[] = [
-      ...images.map(imagePart),
+      ...resolvedImages.map(imagePart),
       textPart(prompt)
     ];
     const messages: Message[] = [];
@@ -254,10 +264,39 @@ export function normalizeMediaSource(source: string): string {
   return `asset://${trimmed}`;
 }
 
+/**
+ * Validate caller-supplied media sources against the tenant storage ownership
+ * rule before normalizing for provider resolution.
+ */
+export async function resolveOwnedMediaSource(
+  run: CapabilityRun,
+  source: string
+): Promise<{ ok: true; uri: string } | { ok: false; error: string }> {
+  const trimmed = source.trim();
+  const owned = await ownedStorageReference(
+    run.context,
+    trimmed,
+    run.projectId
+  );
+  if (!owned.ok) return owned;
+  return {
+    ok: true,
+    uri: isStorageReference(owned.ref)
+      ? owned.ref
+      : normalizeMediaSource(owned.ref)
+  };
+}
+
 export function imagePart(source: string): MessageContent {
+  const trimmed = source.trim();
   return {
     type: "image_url",
-    image: { type: "image", uri: normalizeMediaSource(source) }
+    image: {
+      type: "image",
+      uri: isStorageReference(trimmed)
+        ? trimmed
+        : normalizeMediaSource(trimmed)
+    }
   };
 }
 

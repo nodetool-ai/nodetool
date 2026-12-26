@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { shortResourceId } from "@nodetool-ai/protocol";
 import { ModelObserver } from "../src/base-model.js";
 import { initTestDb } from "../src/db.js";
 import { Asset } from "../src/asset.js";
@@ -398,6 +399,58 @@ describe("Asset.searchAssetsGlobal", () => {
     expect(page2.map((asset) => asset.id)).toEqual(["same-ts-1"]);
     expect(cursor2).toBe("");
   });
+
+  it("matches literal underscore, percent, and backslash characters in name and contentType", async () => {
+    const underscored = await Asset.create<Asset>({
+      user_id: "u1",
+      name: "my_photo.png",
+      content_type: "image/x_custom"
+    });
+    await Asset.create<Asset>({
+      user_id: "u1",
+      name: "myXphoto.png",
+      content_type: "image/xZcustom"
+    });
+    const percented = await Asset.create<Asset>({
+      user_id: "u1",
+      name: "sale_100%_off.png",
+      content_type: "application/x%special"
+    });
+    await Asset.create<Asset>({
+      user_id: "u1",
+      name: "sale_1000_off.png",
+      content_type: "application/xANYspecial"
+    });
+    const backslashed = await Asset.create<Asset>({
+      user_id: "u1",
+      name: "dir\\file.txt",
+      content_type: "text/plain"
+    });
+
+    const [underscoreMatches] = await Asset.searchAssetsGlobal("u1", "my_photo");
+    expect(underscoreMatches.map((a) => a.id)).toEqual([underscored.id]);
+
+    const [percentMatches] = await Asset.searchAssetsGlobal("u1", "100%");
+    expect(percentMatches.map((a) => a.id)).toEqual([percented.id]);
+
+    const [backslashMatches] = await Asset.searchAssetsGlobal("u1", "dir\\file");
+    expect(backslashMatches.map((a) => a.id)).toEqual([backslashed.id]);
+
+    const [searchTypeMatches] = await Asset.searchAssetsGlobal("u1", "photo", {
+      contentType: "image/x_custom"
+    });
+    expect(searchTypeMatches.map((a) => a.id)).toEqual([underscored.id]);
+
+    const [paginateUnderscore] = await Asset.paginate("u1", {
+      contentType: "image/x_custom"
+    });
+    expect(paginateUnderscore.map((a) => a.id)).toEqual([underscored.id]);
+
+    const [paginatePercent] = await Asset.paginate("u1", {
+      contentType: "application/x%special"
+    });
+    expect(paginatePercent.map((a) => a.id)).toEqual([percented.id]);
+  });
 });
 
 describe("Asset.getAssetPathInfo", () => {
@@ -588,6 +641,48 @@ describe("Asset.getAssetsRecursive", () => {
     } finally {
       paginateSpy.mockRestore();
     }
+  });
+
+  it("fetches children when invoked with a 12-character short folder id", async () => {
+    const folder = await Asset.create<Asset>({
+      user_id: "u1",
+      name: "Short ID Root",
+      content_type: "folder"
+    });
+    const subfolder = await Asset.create<Asset>({
+      user_id: "u1",
+      name: "Nested Sub",
+      content_type: "folder",
+      parent_id: folder.id
+    });
+    const childFile = await Asset.create<Asset>({
+      user_id: "u1",
+      name: "child.txt",
+      content_type: "text/plain",
+      parent_id: folder.id
+    });
+    const deepFile = await Asset.create<Asset>({
+      user_id: "u1",
+      name: "deep.txt",
+      content_type: "text/plain",
+      parent_id: subfolder.id
+    });
+
+    const shortId = shortResourceId(folder.id);
+    expect(shortId).toHaveLength(12);
+
+    const result = await Asset.getAssetsRecursive("u1", shortId);
+    expect(result.assets).toHaveLength(1);
+    expect(result.assets[0]!.id).toBe(folder.id);
+    const children = result.assets[0]!.children as Record<string, unknown>[];
+    expect(children.map((c) => c.id).sort()).toEqual(
+      [subfolder.id, childFile.id].sort()
+    );
+    const subNode = children.find((c) => c.id === subfolder.id);
+    expect(subNode).toBeDefined();
+    expect((subNode!.children as Record<string, unknown>[]).map((c) => c.id)).toEqual([
+      deepFile.id
+    ]);
   });
 });
 

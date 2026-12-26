@@ -50,6 +50,7 @@ const mockMoveShot = jest.fn();
 const mockSetSetup = jest.fn();
 const mockSetStylePreset = jest.fn();
 const mockSetImageModel = jest.fn();
+const mockSetSceneClip = jest.fn();
 const mockSetVideoModel = jest.fn();
 jest.mock("../../../stores/storyboard/StoryboardStore", () => ({
   useBoard: () => ({
@@ -95,7 +96,7 @@ jest.mock("../../../stores/storyboard/StoryboardStore", () => ({
     }) => T
   ) =>
     selector({
-      boards: { "board-1": boardModels },
+      boards: { "board-1": { ...boardModels, shots: mockShots } },
       setTitle: jest.fn(),
       setBrief: jest.fn(),
       setStyle: jest.fn(),
@@ -115,7 +116,10 @@ jest.mock("../../../stores/storyboard/StoryboardStore", () => ({
     }),
     {
       // A batch render reads each shot as its turn comes.
-      getState: () => ({ getBoard: () => ({ shots: mockShots }) })
+      getState: () => ({
+        getBoard: () => ({ shots: mockShots }),
+        setSceneClip: mockSetSceneClip
+      })
     }
   ),
   useStoryboardCanUndo: () => false,
@@ -282,7 +286,7 @@ jest.mock("../ShotCard", () => ({
   default: ({
     shot,
     caption,
-    sceneClipTag,
+    inSceneClip,
     selected,
     onSelect,
     draggable,
@@ -295,7 +299,7 @@ jest.mock("../ShotCard", () => ({
   }: {
     shot: Shot;
     caption?: string;
-    sceneClipTag?: string;
+    inSceneClip?: boolean;
     renderContext?: import("@nodetool-ai/protocol").BoardRenderContext | null;
     selected?: boolean;
     onSelect?: (id: string, event?: React.MouseEvent) => void;
@@ -310,7 +314,7 @@ jest.mock("../ShotCard", () => ({
       data-testid="shot-card"
       data-shot-id={shot.id}
       data-caption={caption}
-      data-scene-clip={sceneClipTag}
+      data-scene-clip={inSceneClip ? "yes" : undefined}
       // The board owns deriving this and handing it to every card; without it
       // a stale still shows no marker and nothing else would notice.
       data-stale={
@@ -369,6 +373,13 @@ jest.mock("../ShotEditPanel", () => ({
         Step to s2
       </button>
     </div>
+  )
+}));
+// The scene clip dialog has its own suite; here only what the board hands it matters.
+jest.mock("../SceneClipDialog", () => ({
+  __esModule: true,
+  default: ({ clip }: { clip: { shot_ids: string[] } }) => (
+    <div data-testid="scene-clip-dialog">{clip.shot_ids.join(" ")}</div>
   )
 }));
 // The real preview mounts the timeline compositor — not viable under jsdom.
@@ -1255,27 +1266,55 @@ describe("StoryboardBoard scene clips", () => {
     renderBoard(jest.fn());
     const headers = screen.getAllByRole("group", { name: /^Scene \d$/ });
     expect(
-      within(headers[0]).queryByRole("button", { name: /scene clip/i })
+      within(headers[0]).queryByRole("button", { name: "Scene clip…" })
     ).not.toBeInTheDocument();
     expect(
-      within(headers[1]).getByRole("button", { name: /scene clip/i })
+      within(headers[1]).getByRole("button", { name: "Scene clip…" })
     ).toBeInTheDocument();
   });
 
-  it("names a saved scene clip in its header and tags its cards", () => {
+  it("brackets a saved scene clip's cards in place of a header chip", () => {
     mockShots = [makeShot("s1"), makeShot("s2"), makeShot("s3")];
     boardModels = {
       ...boardModels,
       sceneClips: [{ id: "clip-1", prompt: "", shot_ids: ["s2", "s3"] }]
     };
     renderBoard(jest.fn());
-    expect(
-      screen.getByRole("button", { name: "Open scene clip for Shots 2–3, status: not rendered" })
-    ).toBeInTheDocument();
+    // The bracket says what the header chip said.
+    expect(screen.queryByTestId("scene-clip-button")).not.toBeInTheDocument();
     const tags = screen
       .getAllByTestId("shot-card")
       .map((card) => card.getAttribute("data-scene-clip"));
-    expect(tags).toEqual([null, "Part 1 of 2 · 0-5s", "Part 2 of 2 · 5-10s"]);
+    expect(tags).toEqual([null, "yes", "yes"]);
+    expect(screen.getAllByTestId("scene-clip-bracket")).toHaveLength(2);
+  });
+
+  it("opens a rendered clip in its scene clip dialog", async () => {
+    mockShots = [
+      {
+        ...makeShot("s1"),
+        status: "rendered",
+        clip: { type: "video", uri: "asset://clip", asset_id: "clip", duration: 6 }
+      },
+      {
+        ...makeShot("s2"),
+        status: "rendered",
+        covered_by: { shot_id: "s1", start_seconds: 3, end_seconds: 6 }
+      }
+    ];
+    boardModels = {
+      ...boardModels,
+      sceneClips: [{ id: "clip-1", prompt: "", shot_ids: ["s1", "s2"] }]
+    };
+    const user = userEvent.setup();
+    renderBoard(jest.fn());
+
+    await user.click(
+      screen.getByRole("button", { name: "Open clip" })
+    );
+    expect(await screen.findByTestId("scene-clip-dialog")).toHaveTextContent(
+      "s1 s2"
+    );
   });
 });
 

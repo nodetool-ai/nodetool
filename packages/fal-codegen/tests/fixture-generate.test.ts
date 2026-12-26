@@ -1,12 +1,13 @@
 import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   FIXTURES_DIR,
   generateFalFixtureOutputs,
   readFalGeneratorManifest
 } from "../src/fixture-generate.js";
+import { NodeGenerator } from "../src/node-generator.js";
 
 describe("FAL fixture-mode generation", () => {
   it("produces every output the generator manifest declares", async () => {
@@ -40,6 +41,17 @@ describe("FAL fixture-mode generation", () => {
     const first = await generateFalFixtureOutputs();
     const second = await generateFalFixtureOutputs();
     expect([...second.entries()]).toEqual([...first.entries()]);
+  });
+
+  it("applies NodeConfig once per fixture rather than twice", async () => {
+    const manifest = await readFalGeneratorManifest();
+    const spy = vi.spyOn(NodeGenerator.prototype, "applyConfig");
+    try {
+      await generateFalFixtureOutputs();
+      expect(spy).toHaveBeenCalledTimes(manifest.fixtures.length);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("fails when a declared schema fixture is absent", async () => {

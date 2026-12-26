@@ -55,6 +55,8 @@ framing. Applying the result is a separate, explicit step:
    `action` is `use_take` or `use_draft`. Each entry in `targets` carries
    `expected_target_revision`, which the server rechecks before the apply, so a
    document that moved underneath is refused rather than overwritten.
+   Only `timeline_clip` destinations can be accepted. A `storyboard_shot` or
+   `script_line` destination returns `unsupported_acceptance_destination`.
 
 Report the candidate ids and what each one is, then let the user choose. Never
 describe a candidate as applied before an `accept` returned.

@@ -76,8 +76,7 @@ export class ProviderEmbeddingFunction implements EmbeddingFunction {
   private secretResolver?: EmbeddingSecretResolver;
   private explicitApiKey?: string | null;
   private explicitBaseUrl?: string | null;
-  private _apiKey: string | null = null;
-  private _keyResolved = false;
+  private _apiKeyPromise: Promise<string | null> | null = null;
 
   constructor(opts: ProviderEmbeddingOptions) {
     this.provider = opts.provider;
@@ -90,17 +89,22 @@ export class ProviderEmbeddingFunction implements EmbeddingFunction {
     this.name = `${opts.provider}/${opts.model}`;
   }
 
-  private async resolveApiKey(): Promise<string | null> {
-    if (this._keyResolved) return this._apiKey;
-    this._keyResolved = true;
+  private resolveApiKey(): Promise<string | null> {
+    if (!this._apiKeyPromise) {
+      this._apiKeyPromise = this._loadApiKey().catch((err) => {
+        this._apiKeyPromise = null;
+        throw err;
+      });
+    }
+    return this._apiKeyPromise;
+  }
 
+  private async _loadApiKey(): Promise<string | null> {
     if (this.provider === "ollama" && this.explicitBaseUrl) {
-      this._apiKey = this.explicitBaseUrl;
-      return this._apiKey;
+      return this.explicitBaseUrl;
     }
     if (this.explicitApiKey) {
-      this._apiKey = this.explicitApiKey;
-      return this._apiKey;
+      return this.explicitApiKey;
     }
 
     const envKeyMap = {
@@ -122,8 +126,7 @@ export class ProviderEmbeddingFunction implements EmbeddingFunction {
 
     if (this.secretResolver) {
       const resolved = await this.secretResolver(envKey, this.userId).catch(() => null);
-      this._apiKey = resolved || envFallback;
-      return this._apiKey;
+      return resolved || envFallback;
     }
 
     // Per-user secret first via dynamic import (hidden from static bundlers so
@@ -142,8 +145,7 @@ export class ProviderEmbeddingFunction implements EmbeddingFunction {
       // Models package unavailable outside the full Node server; rely on env.
     }
 
-    this._apiKey = fromStore ?? envFallback;
-    return this._apiKey;
+    return fromStore ?? envFallback;
   }
 
   async generate(texts: string[]): Promise<number[][]> {

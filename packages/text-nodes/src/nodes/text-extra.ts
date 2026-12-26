@@ -178,7 +178,8 @@ function embeddingParams(text: string[], dimensions: number): EmbeddingParams {
 
 /** Split `text` into `chunk_size`-character pieces; never yields an empty list. */
 function chunkText(text: string, chunkSize: number): string[] {
-  const size = chunkSize > 0 ? Math.trunc(chunkSize) : text.length;
+  const truncated = Math.trunc(chunkSize);
+  const size = truncated > 0 ? truncated : text.length;
   const chunks: string[] = [];
   for (let i = 0; i < text.length; i += size) {
     chunks.push(text.slice(i, i + size));
@@ -201,10 +202,38 @@ function averageVectors(vectors: number[][]): number[] {
   return mean;
 }
 
-/** `*` wildcard match, anchored to the whole name. */
-function wildcardToRegExp(pattern: string): RegExp {
-  const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`^${escaped.replaceAll("*", ".*")}$`);
+/**
+ * Match `*` (any sequence of characters) and `?` (any single character) globs
+ * anchored to the whole name, without regex compilation or exponential
+ * backtracking.
+ */
+function matchesWildcard(value: string, pattern: string): boolean {
+  let valueIndex = 0;
+  let patternIndex = 0;
+  let starIndex = -1;
+  let matchIndex = 0;
+
+  while (valueIndex < value.length) {
+    const token = pattern[patternIndex];
+    if (token === "*") {
+      starIndex = patternIndex++;
+      matchIndex = valueIndex;
+    } else if (token === "?" || token === value[valueIndex]) {
+      valueIndex++;
+      patternIndex++;
+    } else if (starIndex >= 0) {
+      valueIndex = ++matchIndex;
+      patternIndex = starIndex + 1;
+    } else {
+      return false;
+    }
+  }
+
+  while (pattern[patternIndex] === "*") {
+    patternIndex++;
+  }
+
+  return patternIndex === pattern.length;
 }
 
 /** Output handles AutomaticSpeechRecognitionNode.process() emits. */
@@ -667,7 +696,7 @@ export class LoadTextFolderNode extends BaseNode {
     const folder = this.folder;
     const includeSubdirs = this.include_subdirectories;
     const extensions = this.extensions.map((ext) => String(ext).toLowerCase());
-    const matches = this.pattern ? wildcardToRegExp(this.pattern) : null;
+    const pattern = this.pattern;
 
     if (!folder) {
       throw new Error("folder cannot be empty");
@@ -693,7 +722,7 @@ export class LoadTextFolderNode extends BaseNode {
       if (!extensions.includes(path.extname(filePath).toLowerCase())) {
         continue;
       }
-      if (matches && !matches.test(path.basename(filePath))) {
+      if (pattern && !matchesWildcard(path.basename(filePath), pattern)) {
         continue;
       }
       const text = await fs.readFile(filePath, "utf-8");
@@ -981,16 +1010,17 @@ export class FilterRegexStringNode extends BaseNode {
 
     let regex: RegExp;
     try {
+      // Validate the raw pattern first so unmatched parentheses cannot become
+      // valid once wrapped in `^(?:...)$`.
       regex = new RegExp(this._pattern);
+      if (this._fullMatch) {
+        regex = new RegExp(`^(?:${this._pattern})$`);
+      }
     } catch {
       return {};
     }
 
-    const matched = this._fullMatch
-      ? (value.match(regex)?.[0] ?? "") === value
-      : regex.test(value);
-
-    if (!matched) {
+    if (!regex.test(value)) {
       return {};
     }
     return { output: value };
@@ -1179,18 +1209,27 @@ export class TemplateTextNode extends BaseNode {
   declare string: string;
 
   async process(): Promise<TemplateTextNodeOutputs> {
-    let result = this.string;
     const props = tokenizeAssetVars(this.dynamicProps);
-
-    for (const [key, value] of Object.entries(props)) {
-      const strValue = String(value ?? "");
-      const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const jinja = new RegExp(`\\{\\{\\s*${escapedKey}\\s*\\}\\}`, "g");
-      result = result.replace(jinja, () => strValue);
-      const single = new RegExp(`(?<!\\{)\\{${escapedKey}\\}(?!\\})`, "g");
-      result = result.replace(single, () => strValue);
+    if (Object.keys(props).length === 0) {
+      return { output: this.string };
     }
-    return { output: result };
+    // Substitute all placeholders in a single pass over the original template
+    // so substituted values are never re-parsed as placeholders.
+    const output = this.string.replace(
+      /\{\{([^{}]+)\}\}|(?<!\{)\{([^{}]+)\}(?!\})/g,
+      (
+        match: string,
+        doubleExpr: string | undefined,
+        singleExpr: string | undefined
+      ): string => {
+        const key = doubleExpr !== undefined ? doubleExpr.trim() : singleExpr;
+        if (key !== undefined && Object.hasOwn(props, key)) {
+          return String(props[key] ?? "");
+        }
+        return match;
+      }
+    );
+    return { output };
   }
 }
 

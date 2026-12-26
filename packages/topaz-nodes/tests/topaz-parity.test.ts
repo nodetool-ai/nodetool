@@ -202,6 +202,13 @@ describe("Topaz wire parity", () => {
       { method: "GET", url: "https://api.topazlabs.com/video/req-1/status", headers: { "x-api-key": "tk" }, body: null },
       { method: "GET", url: "https://cdn.topaz.example/result.mp4", headers: {}, body: null }
     ]);
-    expect(out).toEqual({ output: { type: "video", uri: "", data: Buffer.from([7, 7, 7]).toString("base64") } });
+    expect(out).toEqual({
+      output: {
+        type: "video",
+        uri: "",
+        data: Buffer.from([7, 7, 7]).toString("base64"),
+        format: "mp4"
+      }
+    });
   });
 });

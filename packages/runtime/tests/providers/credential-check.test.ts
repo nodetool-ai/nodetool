@@ -204,6 +204,10 @@ describe("checkCredential region settings", () => {
     expect(await probedUrl("GIKY_API_KEY", {})).toBe("https://gikyapi.com/v1/balance");
   });
 
+  it("probes the PixelDojo balance", async () => {
+    expect(await probedUrl("PIXELDOJO_API_KEY", {})).toBe("https://pixeldojo.ai/api/v1/credits");
+  });
+
   it("falls back to the environment when the setting cannot be read", async () => {
     const fetchImpl = vi.fn().mockResolvedValue(respond(401));
     const result = await checkCredential("DASHSCOPE_API_KEY", "k", {

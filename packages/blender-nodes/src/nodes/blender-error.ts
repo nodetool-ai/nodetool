@@ -33,19 +33,22 @@ export async function runBlenderNodeStep<T>(
     if (step.signal?.aborted) throw error;
     if (error instanceof BlenderJobError) {
       if (error.code === "timeout") {
-        throw new BlenderJobError("timeout", step.timeoutMessage);
+        throw new BlenderJobError("timeout", step.timeoutMessage, {
+          cause: error
+        });
       }
       // A refusal that already carries the node name (empty passes,
       // unknown export format) passes through unchanged.
       if (error.message.startsWith(step.nodeName)) throw error;
       throw new BlenderJobError(
         error.code,
-        `${step.nodeName}: ${error.message}`
+        `${step.nodeName}: ${error.message}`,
+        { cause: error }
       );
     }
     if (error instanceof Error) {
-      throw new Error(`${step.nodeName}: ${error.message}`);
+      throw new Error(`${step.nodeName}: ${error.message}`, { cause: error });
     }
-    throw new Error(`${step.nodeName}: ${String(error)}`);
+    throw new Error(`${step.nodeName}: ${String(error)}`, { cause: error });
   }
 }

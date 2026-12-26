@@ -2,6 +2,7 @@ import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import type { NodeClass } from "@nodetool-ai/node-sdk";
 import {
   hfPipelineJson,
+  isRefSet,
   jsonArray,
   jsonObject,
   jsonString,
@@ -80,7 +81,7 @@ export class AutomaticSpeechRecognitionNode extends BaseNode {
     context?: Parameters<BaseNode["process"]>[0]
   ): Promise<AutomaticSpeechRecognitionNodeOutputs> {
     const audio = this.audio;
-    if (!audio || (!audio.uri && !audio.data)) {
+    if (!isRefSet(audio)) {
       throw new Error("Input audio is required");
     }
 
@@ -154,7 +155,7 @@ export class AudioClassificationNode extends BaseNode {
     context?: Parameters<BaseNode["process"]>[0]
   ): Promise<AudioClassificationNodeOutputs> {
     const audio = this.audio;
-    if (!audio || (!audio.uri && !audio.data)) {
+    if (!isRefSet(audio)) {
       throw new Error("Input audio is required");
     }
 

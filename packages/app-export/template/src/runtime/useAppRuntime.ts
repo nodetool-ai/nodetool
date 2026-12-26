@@ -25,6 +25,7 @@ import {
   resolveOperationParams,
   stateKey,
   type AppAction,
+  type AppInstanceState,
   type ApplicationBundle,
   type BindingRef,
   type BindingScope,
@@ -57,6 +58,22 @@ interface StartedRun {
 }
 
 const PERSIST_DEBOUNCE_MS = 300;
+
+/** Extract one operation's bound node-property overrides as `{ value }` entries. */
+export function collectPropertyOverrides(
+  inputs: AppInstanceState["inputs"],
+  operationId: string
+): Record<string, { value: unknown }> {
+  const propertyOverrides: Record<string, { value: unknown }> = {};
+  for (const [key, slot] of Object.entries(inputs)) {
+    if (slot.value === undefined) continue;
+    const ref = parseInputStateKey(key);
+    if (ref?.operationId === operationId && ref.property !== undefined) {
+      propertyOverrides[`${ref.nodeId}#${ref.property}`] = { value: slot.value };
+    }
+  }
+  return propertyOverrides;
+}
 
 export function useAppRuntime(bundle: ApplicationBundle, instanceKey: string): AppRuntime {
   const document = bundle.app;
@@ -290,13 +307,7 @@ export function useAppRuntime(bundle: ApplicationBundle, instanceKey: string): A
         inputNodeIds: io.inputs.map((input) => input.nodeId),
         inputName: (nodeId) => io.inputs.find((input) => input.nodeId === nodeId)?.name
       });
-      const propertyOverrides: Record<string, { value: unknown }> = {};
-      for (const [key, value] of Object.entries(store.getState().inputs)) {
-        const ref = parseInputStateKey(key);
-        if (ref?.operationId === operation.id && ref.property !== undefined) {
-          propertyOverrides[`${ref.nodeId}#${ref.property}`] = { value };
-        }
-      }
+      const propertyOverrides = collectPropertyOverrides(store.getState().inputs, operation.id);
 
       const invocationId = crypto.randomUUID();
       const runState: StartedRun = {

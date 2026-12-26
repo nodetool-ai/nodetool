@@ -14,10 +14,9 @@ jest.mock("../AssetGridContent", () => ({
   __esModule: true,
   default: () => <div>Project folder contents</div>
 }));
-jest.mock("../AssetTypeFilterBar", () => ({
-  __esModule: true,
-  default: () => null
-}));
+jest.mock("../AssetTypeFilterBar", () =>
+  jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
+);
 jest.mock("../GlobalSearchResults", () => ({
   __esModule: true,
   default: ({

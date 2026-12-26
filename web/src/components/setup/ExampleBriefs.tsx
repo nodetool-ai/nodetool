@@ -96,8 +96,12 @@ export function ExampleBriefs({
           key={text}
           variant="text"
           onClick={() => apply(text)}
+          // Quiet rows rather than a stack of blue links: the examples are
+          // a nudge beside the brief, not the loudest thing on the step.
           sx={{
             ...TYPOGRAPHY.sans.body,
+            color: "text.secondary",
+            "&:hover": { color: "text.primary" },
             height: "auto",
             paddingY: SPACING.sm,
             justifyContent: "flex-start",

@@ -107,6 +107,7 @@ export { BaseProvider } from "guest-real:@nodetool-ai/runtime/providers/base-pro
 export { creditBlockReason } from "guest-real:@nodetool-ai/runtime/providers/provider-credits.js";
 export {
   RESERVED_WORKSPACE_DIR,
+  WorkspacePathError,
   WorkspaceReservedPathError,
   setProjectFolderResolver
 } from "guest-real:@nodetool-ai/runtime-core/workspace.js";

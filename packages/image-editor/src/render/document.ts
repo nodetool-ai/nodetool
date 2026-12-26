@@ -248,19 +248,27 @@ interface OutputSize {
   height: number;
 }
 
+function positiveFinite(value: number | undefined): number | undefined {
+  return value !== undefined && Number.isFinite(value) && value > 0
+    ? value
+    : undefined;
+}
+
 function outputSize(doc: RenderDocument, options: SketchRenderOptions): OutputSize {
   const cw = Math.max(1, Math.round(doc.canvas.width));
   const ch = Math.max(1, Math.round(doc.canvas.height));
-  const w = options.width && options.width > 0 ? options.width : undefined;
-  const h = options.height && options.height > 0 ? options.height : undefined;
-  if (w && h) {
-    return { width: Math.round(w), height: Math.round(h) };
+  const w = positiveFinite(options.width);
+  const h = positiveFinite(options.height);
+  if (w !== undefined && h !== undefined) {
+    return { width: Math.max(1, Math.round(w)), height: Math.max(1, Math.round(h)) };
   }
-  if (w) {
-    return { width: Math.round(w), height: Math.max(1, Math.round((w * ch) / cw)) };
+  if (w !== undefined) {
+    const rw = Math.max(1, Math.round(w));
+    return { width: rw, height: Math.max(1, Math.round((rw * ch) / cw)) };
   }
-  if (h) {
-    return { width: Math.max(1, Math.round((h * cw) / ch)), height: Math.round(h) };
+  if (h !== undefined) {
+    const rh = Math.max(1, Math.round(h));
+    return { width: Math.max(1, Math.round((rh * cw) / ch)), height: rh };
   }
   return { width: cw, height: ch };
 }

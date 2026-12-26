@@ -38,8 +38,7 @@ import {
   MOVABLE_PROJECT_ITEM_TYPES
 } from "./projects.specs.js";
 import { isNonBlankString, isString } from "../utils/type-guards.js";
-
-type ToolError = { error: string };
+import { type ToolError, isToolError } from "./tool-error.js";
 
 /** Rows `search_projects` reads before it filters. */
 const SEARCH_SCAN_LIMIT = 500;
@@ -49,11 +48,6 @@ function userOf(run: CapabilityRun): string | ToolError {
   if (!userId) return { error: "No user is bound to this session." };
   return userId;
 }
-
-const isError = (value: unknown): value is ToolError =>
-  !!value &&
-  typeof value === "object" &&
-  typeof (value as ToolError).error === "string";
 
 function clamp(value: unknown, fallback: number, max: number): number {
   const n = Math.floor(Number(value));
@@ -95,7 +89,7 @@ const listProjects: CapabilityExport = {
   spec: listProjectsSpec,
   impl: async (run, params) => {
     const userId = userOf(run);
-    if (isError(userId)) return userId;
+    if (isToolError(userId)) return userId;
     const listProjectsFn = await requireCapabilityMethod(run, "listProjects");
     const limit = clamp(params["limit"], 50, MAX_PROJECTS_PER_CALL);
     const rows = await listProjectsFn({
@@ -113,7 +107,7 @@ const searchProjects: CapabilityExport = {
   spec: searchProjectsSpec,
   impl: async (run, params) => {
     const userId = userOf(run);
-    if (isError(userId)) return userId;
+    if (isToolError(userId)) return userId;
     const query = params["query"];
     const words = isString(query)
       ? query.toLowerCase().split(/\s+/).filter((word) => word !== "")
@@ -185,9 +179,9 @@ const getProject: CapabilityExport = {
   spec: getProjectSpec,
   impl: async (run, params) => {
     const userId = userOf(run);
-    if (isError(userId)) return userId;
+    if (isToolError(userId)) return userId;
     const id = projectIdOf(params);
-    if (isError(id)) return id;
+    if (isToolError(id)) return id;
     if (run.store !== undefined) {
       const getProjectFn = await requireCapabilityMethod(run, "getProject");
       const project = await getProjectFn({ userId, id });
@@ -226,7 +220,7 @@ const summarizeProjects: CapabilityExport = {
   spec: summarizeProjectsSpec,
   impl: async (run, params) => {
     const userId = userOf(run);
-    if (isError(userId)) return userId;
+    if (isToolError(userId)) return userId;
     if (run.store !== undefined) {
       return {
         error: "summarize_projects is not available on this store."
@@ -263,9 +257,9 @@ const updateProject: CapabilityExport = {
   spec: updateProjectSpec,
   impl: async (run, params) => {
     const userId = userOf(run);
-    if (isError(userId)) return userId;
+    if (isToolError(userId)) return userId;
     const id = projectIdOf(params);
-    if (isError(id)) return id;
+    if (isToolError(id)) return id;
 
     const fields: { name?: string; kind?: string } = {};
     const name = params["name"];
@@ -339,7 +333,7 @@ const createProject: CapabilityExport = {
   spec: createProjectSpec,
   impl: async (run, params) => {
     const userId = userOf(run);
-    if (isError(userId)) return userId;
+    if (isToolError(userId)) return userId;
     const name = params["name"];
     if (!isString(name) || name.trim() === "" || name.length > 200) {
       return { error: "name must be 1 to 200 characters." };
@@ -420,9 +414,9 @@ const moveToProject: CapabilityExport = {
   spec: moveToProjectSpec,
   impl: async (run, params) => {
     const userId = userOf(run);
-    if (isError(userId)) return userId;
+    if (isToolError(userId)) return userId;
     const named = projectIdOf(params);
-    if (isError(named)) return named;
+    if (isToolError(named)) return named;
     const type = params["type"];
     if (!isMovableType(type)) {
       return {
@@ -565,9 +559,9 @@ const deleteProject: CapabilityExport = {
   spec: deleteProjectSpec,
   impl: async (run, params) => {
     const userId = userOf(run);
-    if (isError(userId)) return userId;
+    if (isToolError(userId)) return userId;
     const named = projectIdOf(params);
-    if (isError(named)) return named;
+    if (isToolError(named)) return named;
     // The model names projects by the 12-char prefix CodeAct hands it. Resolve
     // the row once, so the guard and the host compare and delete the full id.
     let id: string;

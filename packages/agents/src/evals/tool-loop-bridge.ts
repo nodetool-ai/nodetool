@@ -82,8 +82,6 @@ export const DEFAULT_TOOL_NAMES = [
   "ui_get_graph"
 ] as const;
 
-export type DefaultToolName = (typeof DEFAULT_TOOL_NAMES)[number];
-
 interface CreateBridgeOptions {
   toolNames?: readonly string[];
 }

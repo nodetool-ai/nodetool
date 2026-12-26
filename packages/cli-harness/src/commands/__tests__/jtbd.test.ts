@@ -148,4 +148,80 @@ describe("registerJtbdCommand", () => {
 
     expect(initializeSecrets).not.toHaveBeenCalled();
   });
+
+  it("emits a valid empty JSON array for jtbd optimize --json when every run is clean", async () => {
+    const bundle = await mkdtemp(join(tmpdir(), "nodetool-jtbd-clean-"));
+    const runDir = join(bundle, "job");
+    const { program } = createProgram();
+    const lines: string[] = [];
+    const logSpy = vi.spyOn(console, "log").mockImplementation((...args) => {
+      lines.push(args.map(String).join(" "));
+    });
+
+    try {
+      await mkdir(runDir);
+      await writeFile(
+        join(runDir, "report.json"),
+        JSON.stringify({ achieved: true, friction: [], jobId: "job" })
+      );
+
+      await program.parseAsync(
+        [
+          "node",
+          "nodetool",
+          "jtbd",
+          "optimize",
+          "--provider",
+          "openai",
+          "--model",
+          "test",
+          "--bundle",
+          bundle,
+          "--json"
+        ],
+        { from: "node" }
+      );
+
+      expect(JSON.parse(lines.join("\n"))).toEqual([]);
+      expect(process.exitCode).toBe(originalExitCode);
+    } finally {
+      logSpy.mockRestore();
+      await rm(bundle, { recursive: true, force: true });
+    }
+  });
+
+  it("reports a missing bundle directory cleanly instead of throwing ENOENT", async () => {
+    const missing = join(
+      tmpdir(),
+      `nodetool-jtbd-missing-${process.pid}-${Date.now()}`
+    );
+    const { program } = createProgram();
+    const errors: string[] = [];
+    const errSpy = vi.spyOn(console, "error").mockImplementation((...args) => {
+      errors.push(args.map(String).join(" "));
+    });
+
+    try {
+      await program.parseAsync(
+        [
+          "node",
+          "nodetool",
+          "jtbd",
+          "optimize",
+          "--provider",
+          "openai",
+          "--model",
+          "test",
+          "--bundle",
+          missing
+        ],
+        { from: "node" }
+      );
+
+      expect(process.exitCode).toBe(1);
+      expect(errors.join("\n")).toContain("No run bundles found under");
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
 });

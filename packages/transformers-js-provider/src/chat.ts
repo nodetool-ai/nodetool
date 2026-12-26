@@ -288,21 +288,31 @@ export async function* generateMessages(
     callback_function: (text: string) => enqueue(text)
   });
 
-  // Cooperative cancellation: interrupt the model loop when the signal aborts
-  // so an aborted stream stops generating instead of running to completion.
-  const stopper = makeStopper(transformers, args.signal);
+  // Cooperative cancellation: interrupt the model loop on abort or early
+  // consumer exit so generation stops instead of running to completion.
+  const stopper = makeStopper(transformers, args.signal, false);
   const genOpts: ChatPipelineOptions = { ...opts, streamer };
   if (stopper.criteria) genOpts.stopping_criteria = stopper.criteria;
 
-  // Kick off generation; resolve the iterator when complete.
-  const generation = pipeline(prepared.input, genOpts)
-    .then(() => enqueue(null))
-    .catch((err) => {
-      enqueue(null);
-      throw err;
-    });
+  type GenerationOutcome = { ok: true } | { ok: false; reason: unknown };
+  let outcome: GenerationOutcome = { ok: true };
+  let endedNaturally = false;
+  let generation: Promise<GenerationOutcome> | null = null;
 
   try {
+    // Kick off generation; resolve the iterator when complete and capture any
+    // rejection immediately so a mid-stream failure never becomes unhandled.
+    generation = pipeline(prepared.input, genOpts).then(
+      (): GenerationOutcome => {
+        enqueue(null);
+        return { ok: true };
+      },
+      (reason): GenerationOutcome => {
+        enqueue(null);
+        return { ok: false, reason };
+      }
+    );
+
     for (;;) {
       // `pending` only ever holds tokens, so `undefined` means it is empty.
       const buffered = pending.shift();
@@ -313,7 +323,10 @@ export async function* generateMessages(
             })
           : buffered;
       if (args.signal?.aborted) throw makeAbortError();
-      if (next === null) break;
+      if (next === null) {
+        endedNaturally = true;
+        break;
+      }
       const text = filter ? filter.push(next) : next;
       if (!text) continue;
       shown += text;
@@ -326,17 +339,17 @@ export async function* generateMessages(
       yield chunk;
     }
   } finally {
-    stopper.cleanup();
-    if (args.signal?.aborted) {
-      // Unwinding due to abort: the interrupt makes `generation` settle
-      // promptly; swallow its (expected) error so the AbortError surfaces.
-      await generation.catch(() => {});
-    } else {
-      // Surface any generation error after the loop ends.
-      await generation.catch((err) => {
-        throw err;
-      });
+    if (!endedNaturally) {
+      stopper.interrupt();
     }
+    stopper.cleanup();
+    if (generation) {
+      outcome = await generation;
+    }
+  }
+
+  if (!outcome.ok) {
+    throw outcome.reason;
   }
 
   let rest = "";
@@ -361,32 +374,46 @@ export async function* generateMessages(
 
 interface Stopper {
   criteria?: { interrupt(): void };
+  interrupt(): void;
   cleanup(): void;
 }
 
 /**
  * Build an `InterruptableStoppingCriteria` (when the runtime exposes one) and
- * interrupt the model's generation loop the moment `signal` aborts. Without
- * this, transformers.js runs the full generation regardless of the abort and
- * the caller blocks until it finishes. Returns a no-op stopper when either the
- * criteria class or the signal is unavailable.
+ * interrupt the model's generation loop on abort or early stream exit. Without
+ * this, transformers.js runs the full generation regardless of cancellation and
+ * the caller blocks until it finishes. Returns a no-op stopper when the
+ * criteria class is unavailable, or when `requireSignal` is true and no signal
+ * is provided.
  */
 function makeStopper(
   transformers: TransformersModule,
-  signal: AbortSignal | undefined
+  signal: AbortSignal | undefined,
+  requireSignal = true
 ): Stopper {
   const Ctor = transformers.InterruptableStoppingCriteria;
-  if (!Ctor || !signal) return { cleanup: () => {} };
-  const criteria = new Ctor();
-  if (signal.aborted) {
-    criteria.interrupt();
-    return { criteria, cleanup: () => {} };
+  if (!Ctor || (requireSignal && !signal)) {
+    return { interrupt: () => {}, cleanup: () => {} };
   }
-  const onAbort = () => criteria.interrupt();
-  signal.addEventListener("abort", onAbort, { once: true });
+  const criteria = new Ctor();
+  let interrupted = false;
+  const interrupt = (): void => {
+    if (interrupted) return;
+    interrupted = true;
+    criteria.interrupt();
+  };
+  if (!signal) {
+    return { criteria, interrupt, cleanup: () => {} };
+  }
+  if (signal.aborted) {
+    interrupt();
+    return { criteria, interrupt, cleanup: () => {} };
+  }
+  signal.addEventListener("abort", interrupt, { once: true });
   return {
     criteria,
-    cleanup: () => signal.removeEventListener("abort", onAbort)
+    interrupt,
+    cleanup: () => signal.removeEventListener("abort", interrupt)
   };
 }
 

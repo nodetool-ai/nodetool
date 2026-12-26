@@ -43,6 +43,7 @@ import {
 import { userIdOf } from "../tools/mcp-tool-support.js";
 import { isRecord, isString } from "../utils/type-guards.js";
 import { DEFAULT_PROJECT_ID, resolveProjectId } from "./project-scope.js";
+import { type ToolError, isToolError } from "./tool-error.js";
 
 export { ENTITY_KINDS, ENTITY_METADATA_KEY };
 
@@ -52,8 +53,6 @@ export { ENTITY_KINDS, ENTITY_METADATA_KEY };
  * marker, so the entity id — which boards and scripts store — never moves.
  */
 export const REFERENCE_ASSET_KEY = "reference_asset_id";
-
-type ToolError = { error: string };
 
 const stringArray = (value: unknown): string[] | undefined =>
   Array.isArray(value)
@@ -151,9 +150,6 @@ export async function loadEntities(
   return listEntitiesFn(listArgs);
 }
 
-const isError = (value: unknown): value is ToolError =>
-  isRecord(value) && isString((value as ToolError).error);
-
 /** The summary shape `list_entities` returns, one row per entity. */
 const entityRow = (entity: Entity) => ({
   id: entity.id,
@@ -192,7 +188,7 @@ const listEntities: CapabilityExport = {
     }
 
     const entities = await loadEntities(run, filter);
-    if (isError(entities)) return entities;
+    if (isToolError(entities)) return entities;
 
     const matched = entities.filter((entity) => {
       if (kind && entity.kind !== kind) return false;
@@ -275,7 +271,7 @@ const applyEntities: CapabilityExport = {
       }
     } else {
       const loaded = await loadEntities(run);
-      if (isError(loaded)) return loaded;
+      if (isToolError(loaded)) return loaded;
       entities = loaded;
     }
 
@@ -410,7 +406,7 @@ const createEntity: CapabilityExport = {
     const fields = requireKindNameDescriptor(params);
     if ("error" in fields) return fields;
     const project = projectForWrite(run, params, true);
-    if (isError(project)) return project;
+    if (isToolError(project)) return project;
 
     const assetId = params["asset_id"];
     if (!isString(assetId) || assetId.trim() === "") {
@@ -501,7 +497,7 @@ const updateEntity: CapabilityExport = {
     }
 
     const project = projectForWrite(run, params, false);
-    if (isError(project)) return project;
+    if (isToolError(project)) return project;
 
     // A swap changes which picture the entity shows, never which asset carries
     // the marker: boards and scripts store the entity id, and moving it would

@@ -85,30 +85,27 @@ function hslToRgb(
   };
 }
 
-function boxBlurChannel(
-  src: Uint8ClampedArray,
-  dest: Uint8ClampedArray,
+function boxBlurFloat(
+  plane: Float32Array,
+  tmp: Float32Array,
   width: number,
   height: number,
-  radius: number,
-  channel: number
+  r: number
 ): void {
-  const r = Math.max(1, Math.round(radius));
   const window = r * 2 + 1;
   // Horizontal
-  const tmp = new Float32Array(width * height);
   for (let y = 0; y < height; y += 1) {
     let sum = 0;
     const row = y * width;
     for (let x = -r; x <= r; x += 1) {
       const xx = Math.max(0, Math.min(width - 1, x));
-      sum += src[(row + xx) * 4 + channel];
+      sum += plane[row + xx];
     }
     for (let x = 0; x < width; x += 1) {
       tmp[row + x] = sum / window;
       const leave = Math.max(0, Math.min(width - 1, x - r));
       const enter = Math.max(0, Math.min(width - 1, x + r + 1));
-      sum += src[(row + enter) * 4 + channel] - src[(row + leave) * 4 + channel];
+      sum += plane[row + enter] - plane[row + leave];
     }
   }
   // Vertical
@@ -119,7 +116,7 @@ function boxBlurChannel(
       sum += tmp[yy * width + x];
     }
     for (let y = 0; y < height; y += 1) {
-      dest[(y * width + x) * 4 + channel] = clampByte(sum / window);
+      plane[y * width + x] = sum / window;
       const leave = Math.max(0, Math.min(height - 1, y - r));
       const enter = Math.max(0, Math.min(height - 1, y + r + 1));
       sum += tmp[enter * width + x] - tmp[leave * width + x];
@@ -187,12 +184,44 @@ export function adjustImage(
     }
   }
 
-  if (blur > 0) {
-    const dest = new Uint8ClampedArray(data);
-    for (let c = 0; c < 4; c += 1) {
-      boxBlurChannel(data, dest, width, height, blur, c);
+  if (Number.isFinite(blur) && blur > 0 && width > 0 && height > 0) {
+    const r = Math.max(1, Math.round(blur));
+    const pixelCount = width * height;
+    const rPlane = new Float32Array(pixelCount);
+    const gPlane = new Float32Array(pixelCount);
+    const bPlane = new Float32Array(pixelCount);
+    const aPlane = new Float32Array(pixelCount);
+    for (let i = 0; i < pixelCount; i += 1) {
+      const p = i * 4;
+      const a = data[p + 3];
+      const alpha = a / 255;
+      rPlane[i] = data[p] * alpha;
+      gPlane[i] = data[p + 1] * alpha;
+      bPlane[i] = data[p + 2] * alpha;
+      aPlane[i] = a;
     }
-    data.set(dest);
+    const tmp = new Float32Array(pixelCount);
+    boxBlurFloat(rPlane, tmp, width, height, r);
+    boxBlurFloat(gPlane, tmp, width, height, r);
+    boxBlurFloat(bPlane, tmp, width, height, r);
+    boxBlurFloat(aPlane, tmp, width, height, r);
+    for (let i = 0; i < pixelCount; i += 1) {
+      const p = i * 4;
+      const outA = aPlane[i];
+      const roundedA = clampByte(Math.round(outA));
+      if (roundedA === 0) {
+        data[p] = 0;
+        data[p + 1] = 0;
+        data[p + 2] = 0;
+        data[p + 3] = 0;
+        continue;
+      }
+      const invAlpha = 255 / outA;
+      data[p] = clampByte(Math.round(rPlane[i] * invAlpha));
+      data[p + 1] = clampByte(Math.round(gPlane[i] * invAlpha));
+      data[p + 2] = clampByte(Math.round(bPlane[i] * invAlpha));
+      data[p + 3] = roundedA;
+    }
   }
 }
 

@@ -408,6 +408,244 @@ describe("type mapping via parse()", () => {
       enumValues: ["5", "10"]
     });
   });
+
+  it("resolves $ref and allOf enum schemas from componentSchemas", () => {
+    const schema: ReplicateSchema = {
+      modelId: "test/model",
+      owner: "test",
+      name: "model",
+      version: "v1",
+      description: "",
+      inputSchema: {
+        type: "object",
+        properties: {
+          aspect_ratio: {
+            allOf: [{ $ref: "#/components/schemas/aspect_ratio" }],
+            default: "16:9",
+            description: "Output aspect ratio"
+          },
+          direct_mode: {
+            $ref: "#/components/schemas/mode"
+          }
+        },
+        required: []
+      },
+      outputSchema: {},
+      componentSchemas: {
+        aspect_ratio: {
+          type: "string",
+          enum: ["1:1", "16:9", "9:16"],
+          description: "An enumeration."
+        },
+        mode: {
+          type: "string",
+          enum: ["fast", "quality"],
+          description: "Generation mode"
+        }
+      }
+    };
+
+    const spec = parser.parse(schema);
+    const ratio = spec.inputFields.find((f) => f.name === "aspect_ratio")!;
+    expect(ratio).toMatchObject({
+      propType: "enum",
+      tsType: "enum",
+      enumRef: "AspectRatio",
+      enumValues: ["1:1", "16:9", "9:16"],
+      default: "16:9",
+      description: "Output aspect ratio"
+    });
+    expect(spec.enums.find((e) => e.name === "AspectRatio")?.values).toEqual([
+      ["RATIO_1_1", "1:1"],
+      ["RATIO_16_9", "16:9"],
+      ["RATIO_9_16", "9:16"]
+    ]);
+
+    const mode = spec.inputFields.find((f) => f.name === "direct_mode")!;
+    expect(mode).toMatchObject({
+      propType: "enum",
+      enumRef: "DirectMode",
+      enumValues: ["fast", "quality"],
+      description: "Generation mode"
+    });
+  });
+
+  it("resolves nullable anyOf and oneOf schemas including $ref, media URIs, and const unions", () => {
+    const schema: ReplicateSchema = {
+      modelId: "test/model",
+      owner: "test",
+      name: "model",
+      version: "v1",
+      description: "",
+      inputSchema: {
+        type: "object",
+        properties: {
+          steps: {
+            anyOf: [
+              { type: "integer", minimum: 1, maximum: 50 },
+              { type: "null" }
+            ],
+            default: null
+          },
+          input_video: {
+            oneOf: [{ type: "string", format: "uri" }, { type: "null" }]
+          },
+          resolution: {
+            anyOf: [
+              { $ref: "#/components/schemas/resolution" },
+              { type: "null" }
+            ],
+            default: "720p"
+          },
+          preset: {
+            oneOf: [{ const: "low" }, { const: "high" }, { type: "null" }]
+          }
+        },
+        required: []
+      },
+      outputSchema: {},
+      componentSchemas: {
+        resolution: {
+          type: "string",
+          enum: ["480p", "720p", "1080p"]
+        }
+      }
+    };
+
+    const spec = parser.parse(schema);
+    expect(spec.inputFields.find((f) => f.name === "steps")).toMatchObject({
+      propType: "int",
+      tsType: "number",
+      default: null,
+      min: 1,
+      max: 50
+    });
+    expect(
+      spec.inputFields.find((f) => f.name === "input_video")
+    ).toMatchObject({
+      propType: "video",
+      tsType: "video",
+      default: null
+    });
+    expect(spec.inputFields.find((f) => f.name === "resolution")).toMatchObject(
+      {
+        propType: "enum",
+        enumRef: "Resolution",
+        enumValues: ["480p", "720p", "1080p"],
+        default: "720p"
+      }
+    );
+    expect(spec.inputFields.find((f) => f.name === "preset")).toMatchObject({
+      propType: "enum",
+      enumRef: "Preset",
+      enumValues: ["low", "high"]
+    });
+  });
+
+  it("handles OpenAPI 3.1 union type arrays and nullable enums", () => {
+    const schema: ReplicateSchema = {
+      modelId: "test/model",
+      owner: "test",
+      name: "model",
+      version: "v1",
+      description: "",
+      inputSchema: {
+        type: "object",
+        properties: {
+          seed: {
+            type: ["integer", "null"],
+            description: "Random seed"
+          },
+          guidance: {
+            type: ["integer", "number", "null"],
+            default: 3.5
+          },
+          enable_safety: {
+            type: ["boolean", "null"],
+            default: true
+          },
+          audio_track: {
+            type: ["string", "null"],
+            format: "uri"
+          },
+          reference_images: {
+            type: ["array", "null"],
+            items: { type: ["string", "null"], format: "uri" }
+          },
+          format: {
+            type: ["string", "null"],
+            enum: ["png", "webp", null]
+          }
+        },
+        required: []
+      },
+      outputSchema: {}
+    };
+
+    const spec = parser.parse(schema);
+    expect(spec.inputFields.find((f) => f.name === "seed")).toMatchObject({
+      propType: "int",
+      tsType: "number",
+      default: -1
+    });
+    expect(spec.inputFields.find((f) => f.name === "guidance")).toMatchObject({
+      propType: "float",
+      tsType: "number",
+      default: 3.5
+    });
+    expect(
+      spec.inputFields.find((f) => f.name === "enable_safety")
+    ).toMatchObject({
+      propType: "bool",
+      tsType: "boolean",
+      default: true
+    });
+    expect(
+      spec.inputFields.find((f) => f.name === "audio_track")
+    ).toMatchObject({
+      propType: "audio",
+      tsType: "audio",
+      default: null
+    });
+    expect(
+      spec.inputFields.find((f) => f.name === "reference_images")
+    ).toMatchObject({
+      propType: "list[image]",
+      tsType: "image[]",
+      default: []
+    });
+    expect(spec.inputFields.find((f) => f.name === "format")).toMatchObject({
+      propType: "enum",
+      enumValues: ["png", "webp"]
+    });
+  });
+
+  it("terminates cleanly on cyclic $ref definitions", () => {
+    const schema: ReplicateSchema = {
+      modelId: "test/model",
+      owner: "test",
+      name: "model",
+      version: "v1",
+      description: "",
+      inputSchema: {
+        type: "object",
+        properties: {
+          node: { $ref: "#/components/schemas/Node" }
+        },
+        required: []
+      },
+      outputSchema: {},
+      componentSchemas: {
+        Node: { $ref: "#/components/schemas/Node", type: "object" }
+      }
+    };
+
+    const spec = parser.parse(schema);
+    expect(spec.inputFields.find((f) => f.name === "node")).toMatchObject({
+      propType: "dict[str, any]",
+      tsType: "object"
+    });
+  });
 });
 
 // ---------------------------------------------------------------------------

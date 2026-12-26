@@ -25,7 +25,7 @@ jest.mock("../../useModelsByProvider", () => ({
   useVideoModelsByProvider: () => ({ models: [] })
 }));
 jest.mock("../../../trpc/client", () => ({
-  trpc: {},
+  trpc: { scripts: { get: { useQuery: () => ({ data: undefined }) } } },
   trpcClient: {}
 }));
 

@@ -549,6 +549,55 @@ describe("SupabaseProvider — record operations", () => {
     });
   });
 
+  it("query enforces partition filter on keywordSearch and uriSearch", async () => {
+    fake.on((c) => c.table === "nodetool_vec_collections" && c.op === "insert", {
+      data: null,
+      error: null
+    });
+    fake.on((c) => c.table === "nodetool_vec_records" && c.op === "select", {
+      data: [],
+      error: null
+    });
+
+    const col = await provider.createCollection({ name: "library", partitionKey: "project_id" });
+
+    await col.query({ text: "alpha", partition: "p1", filter: { kind: "note" } });
+    const kwSelect = fake.find(
+      (c) =>
+        c.table === "nodetool_vec_records" &&
+        c.op === "select" &&
+        c.filters.some(([op, field]) => op === "ilike" && field === "document")
+    );
+    expect(kwSelect.filters).toContainEqual([
+      "contains",
+      "metadata",
+      { kind: "note", project_id: "p1" }
+    ]);
+
+    await col.query({ uri: "/shared/", partition: "p2" });
+    const uriSelect = fake.find(
+      (c) =>
+        c.table === "nodetool_vec_records" &&
+        c.op === "select" &&
+        c.filters.some(([op, field]) => op === "ilike" && field === "uri")
+    );
+    expect(uriSelect.filters).toContainEqual([
+      "contains",
+      "metadata",
+      { project_id: "p2" }
+    ]);
+  });
+
+  it("query rejects partition on unpartitioned collection for keyword and URI searches", async () => {
+    const col = await provider.getCollection({ name: "docs" });
+    await expect(col.query({ text: "alpha", partition: "p1" })).rejects.toThrow(
+      /no partition key/
+    );
+    await expect(col.query({ uri: "/a", partition: "p1" })).rejects.toThrow(
+      /no partition key/
+    );
+  });
+
   it("query rejects $or and rich operators loudly", async () => {
     fake.on((c) => c.rpc === "nodetool_vec_match", { data: [], error: null });
     const col = await provider.getCollection({ name: "docs" });

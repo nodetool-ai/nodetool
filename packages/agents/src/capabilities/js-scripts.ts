@@ -61,14 +61,19 @@ import {
   createJsScriptVersionSpec,
   restoreJsScriptVersionSpec,
   deleteJsScriptVersionSpec,
-  DEFAULT_VERSION_LIMIT,
-  MAX_VERSION_LIMIT,
   MAX_JS_SCRIPT_DEPTH,
   MAX_JS_SCRIPT_TIMEOUT_SECONDS,
   deleteJsScriptSpec
 } from "./js-scripts.specs.js";
 import { isNonBlankString, isRecord } from "../utils/type-guards.js";
 import { editWithRename, parseRename } from "./rename.js";
+import { type ToolError, isToolError } from "./tool-error.js";
+import {
+  type VersionStore,
+  parseVersionDocument,
+  versionCapabilities,
+  versionDocument
+} from "./document-versions.js";
 
 export { MAX_JS_SCRIPT_DEPTH } from "./js-scripts.specs.js";
 
@@ -85,13 +90,6 @@ export const JS_SCRIPT_CHAIN_KEY = "__js_script_chain";
  * narrow the envelope, never widen it.
  */
 export const JS_SCRIPT_SECRET_ALLOWANCE_KEY = "__js_script_secret_allowance";
-
-type ToolError = { error: string };
-
-const isError = (value: unknown): value is ToolError =>
-  !!value &&
-  typeof value === "object" &&
-  typeof (value as ToolError).error === "string";
 
 const stringParam = (value: unknown): string | undefined =>
   isNonBlankString(value) ? value.trim() : undefined;
@@ -412,7 +410,7 @@ const getJsScript: CapabilityExport = {
   spec: getJsScriptSpec,
   impl: async (run, params) => {
     const script = await loadScript(run, params);
-    if (isError(script)) return script;
+    if (isToolError(script)) return script;
     return {
       id: script.id,
       name: script.name,
@@ -601,7 +599,7 @@ const editJsScript: CapabilityExport = {
   spec: editJsScriptSpec,
   impl: async (run, params) => {
     const name = parseRename(params["name"]);
-    if (isError(name)) return name;
+    if (isToolError(name)) return name;
     // `name` here is the new name, never a lookup key: the script is the one
     // js_script_id names.
     const target = { js_script_id: params["js_script_id"] };
@@ -612,7 +610,7 @@ const editJsScript: CapabilityExport = {
       applyOps: () => applyJsScriptEdit(run, params, target),
       rename: async (next) => {
         const script = await loadScript(run, target);
-        if (isError(script)) return script;
+        if (isToolError(script)) return script;
         const userId = run.context.userId;
         if (!userId) return { error: "No user is bound to this session." };
         const expectedUpdatedAt =
@@ -662,14 +660,14 @@ async function applyJsScriptEdit(
   target: Record<string, unknown>
 ): Promise<Record<string, unknown>> {
   const script = await loadScript(run, target);
-  if (isError(script)) return script;
+  if (isToolError(script)) return script;
 
   const ops = parseJsScriptEditOps(params["ops"]);
-  if (isError(ops)) return ops;
+  if (isToolError(ops)) return ops;
 
   const document = script.document;
   const applied = applyJsScriptEditOps(document.code, ops);
-  if (isError(applied)) return applied;
+  if (isToolError(applied)) return applied;
 
   const nextDocument = { ...document, code: applied.code };
   const validation = await validateDocument(run, nextDocument);
@@ -723,7 +721,7 @@ const validateJsScript: CapabilityExport = {
 
     if (document === undefined && params["js_script_id"] !== undefined) {
       const script = await loadScript(run, params);
-      if (isError(script)) return script;
+      if (isToolError(script)) return script;
       document = script.document;
       scriptId = script.id;
       name = script.name;
@@ -759,7 +757,7 @@ const runJsScript: CapabilityExport = {
   spec: runJsScriptSpec,
   impl: async (run, params) => {
     const script = await loadScript(run, params);
-    if (isError(script)) return script;
+    if (isToolError(script)) return script;
 
     const document = script.document;
     const staged = inputStreamBag(params["input_streams"]);
@@ -793,7 +791,7 @@ const testJsScript: CapabilityExport = {
   spec: testJsScriptSpec,
   impl: async (run, params) => {
     const script = await loadScript(run, params);
-    if (isError(script)) return script;
+    if (isToolError(script)) return script;
 
     const document = script.document;
     if (document.tests.length === 0) {
@@ -857,136 +855,41 @@ function toVersionListItem(version: JsScriptVersion) {
   };
 }
 
-/**
- * A snapshot's document is JSON text on SQLite and an object on Postgres, so
- * parse only when it is a string. A row that is neither is corrupt, and saying
- * so beats handing back a string the caller will treat as a document.
- */
-function parseVersionDocument(raw: unknown): unknown | ToolError {
-  if (typeof raw !== "string") return raw;
-  try {
-    return JSON.parse(raw) as unknown;
-  } catch {
-    return { error: "The stored version document is not valid JSON." };
-  }
-}
-
-function versionNumber(value: unknown): number | ToolError {
-  const n = Number(value);
-  if (!Number.isInteger(n) || n < 1) {
-    return {
-      error:
-        "version must be a positive integer (use list_js_script_versions to see the available ones)."
-    };
-  }
-  return n;
-}
-
-const listJsScriptVersions: CapabilityExport = {
-  spec: listJsScriptVersionsSpec,
-  impl: async (run, params) => {
-    if (run.store !== undefined) {
-      return { error: "list_js_script_versions is not available on this store." };
-    }
-    const script = await loadScript(run, params);
-    if (isError(script)) return script;
-
+const jsScriptVersions: VersionStore<StoredJsScript, JsScriptVersion> = {
+  label: "JS script",
+  idKey: "js_script_id",
+  listTool: "list_js_script_versions",
+  // Versions live in the models layer, which an explicit store port bypasses.
+  unavailable: async (run) => run.store !== undefined,
+  load: loadScript,
+  id: (script) => script.id,
+  name: (script) => script.name,
+  list: async (_run, script, options) => {
     const { JsScriptVersion } = await import("@nodetool-ai/models");
-    const limit = Math.max(
-      1,
-      Math.min(Number(params["limit"]) || DEFAULT_VERSION_LIMIT, MAX_VERSION_LIMIT)
-    );
-    const saveType = stringParam(params["save_type"]);
-    const options: { limit: number; saveType?: string } = { limit };
-    if (saveType) options.saveType = saveType;
-    const versions = await JsScriptVersion.listForScript(script.id, options);
-    return {
-      js_script_id: script.id,
-      name: script.name,
-      versions: versions.map(toVersionListItem)
-    };
-  }
-};
-
-const getJsScriptVersion: CapabilityExport = {
-  spec: getJsScriptVersionSpec,
-  impl: async (run, params) => {
-    if (run.store !== undefined) {
-      return { error: "get_js_script_version is not available on this store." };
-    }
-    const script = await loadScript(run, params);
-    if (isError(script)) return script;
-
-    const number = versionNumber(params["version"]);
-    if (isError(number)) return number;
-
+    return JsScriptVersion.listForScript(script.id, options);
+  },
+  find: async (_run, script, number) => {
     const { JsScriptVersion } = await import("@nodetool-ai/models");
-    const version = await JsScriptVersion.findByVersion(script.id, number);
-    if (!version) {
-      return {
-        error: `JS script ${script.id} has no version ${number}. Call list_js_script_versions to see the available ones.`
-      };
-    }
-
-    const document = parseVersionDocument(version.document);
-    if (isError(document)) return document;
-
-    return {
-      js_script_id: script.id,
-      ...toVersionListItem(version),
-      document
-    };
-  }
-};
-
-const createJsScriptVersion: CapabilityExport = {
-  spec: createJsScriptVersionSpec,
-  impl: async (run, params) => {
-    if (run.store !== undefined) {
-      return { error: "create_js_script_version is not available on this store." };
-    }
-    const script = await loadScript(run, params);
-    if (isError(script)) return script;
-
+    return JsScriptVersion.findByVersion(script.id, number);
+  },
+  item: toVersionListItem,
+  content: versionDocument,
+  create: async (_run, script, params) => {
     const { JsScript, JsScriptVersion } = await import("@nodetool-ai/models");
     const row = await JsScript.findById(script.id);
     if (!row) return { error: `JS script ${script.id} was not found.` };
-    const version = await JsScriptVersion.snapshot(row, {
+    return JsScriptVersion.snapshot(row, {
       saveType: "manual",
       name: stringParam(params["name"]) ?? null
     });
-    return {
-      ok: true,
-      js_script_id: script.id,
-      ...toVersionListItem(version)
-    };
-  }
-};
-
-const restoreJsScriptVersion: CapabilityExport = {
-  spec: restoreJsScriptVersionSpec,
-  impl: async (run, params) => {
-    if (run.store !== undefined) {
-      return { error: "restore_js_script_version is not available on this store." };
-    }
-    const script = await loadScript(run, params);
-    if (isError(script)) return script;
-
-    const number = versionNumber(params["version"]);
-    if (isError(number)) return number;
-
+  },
+  restore: async (run, script, version, number) => {
     const { JsScript, JsScriptVersion } = await import("@nodetool-ai/models");
     const row = await JsScript.findById(script.id);
     if (!row) return { error: `JS script ${script.id} was not found.` };
-    const version = await JsScriptVersion.findByVersion(script.id, number);
-    if (!version) {
-      return {
-        error: `JS script ${script.id} has no version ${number}. Call list_js_script_versions to see the available ones.`
-      };
-    }
 
     const document = parseVersionDocument(version.document);
-    if (isError(document)) return document;
+    if (isToolError(document)) return document;
 
     // An old document is restored against today's schema, so what it used to
     // pass is not what it passes now. Errors refuse the restore; warnings ride
@@ -1033,32 +936,30 @@ const restoreJsScriptVersion: CapabilityExport = {
       updated_at: updated.updated_at,
       validation
     };
-  }
-};
-
-const deleteJsScriptVersion: CapabilityExport = {
-  spec: deleteJsScriptVersionSpec,
-  impl: async (run, params) => {
-    if (run.store !== undefined) {
-      return { error: "delete_js_script_version is not available on this store." };
-    }
-    const script = await loadScript(run, params);
-    if (isError(script)) return script;
-
-    const number = versionNumber(params["version"]);
-    if (isError(number)) return number;
-
+  },
+  remove: async (_run, script, number) => {
     const { JsScriptVersion } = await import("@nodetool-ai/models");
     const version = await JsScriptVersion.findByVersion(script.id, number);
-    if (!version) {
-      return {
-        error: `JS script ${script.id} has no version ${number}. Call list_js_script_versions to see the available ones.`
-      };
-    }
+    if (!version) return false;
     await version.delete();
-    return { ok: true, js_script_id: script.id, version: number, deleted: true };
-  }
+    return true;
+  },
+  deleted: (number) => ({ version: number, deleted: true })
 };
+
+const {
+  list: listJsScriptVersions,
+  get: getJsScriptVersion,
+  create: createJsScriptVersion,
+  restore: restoreJsScriptVersion,
+  delete: deleteJsScriptVersion
+} = versionCapabilities(jsScriptVersions, {
+  list: listJsScriptVersionsSpec,
+  get: getJsScriptVersionSpec,
+  create: createJsScriptVersionSpec,
+  restore: restoreJsScriptVersionSpec,
+  delete: deleteJsScriptVersionSpec
+});
 
 export const JS_SCRIPT_CAPABILITIES: readonly CapabilityExport[] = [
   listJsScripts,

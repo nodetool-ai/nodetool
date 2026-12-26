@@ -171,6 +171,21 @@ describe("runHostBinary", () => {
       await rm(cwd, { recursive: true, force: true });
     }
   });
+
+  it("reports a non-zero exit code when a child is terminated by a signal", async () => {
+    const cwd = await mkdtemp(path.join(tmpdir(), "nt-host-bin-"));
+    try {
+      const result = await runHostBinary(
+        process.execPath,
+        ["-e", "process.kill(process.pid, 'SIGKILL')"],
+        { cwd, timeoutMs: 5000 }
+      );
+      expect(result.exitCode).toBeGreaterThan(0);
+      expect(result.stderr).toContain("SIGKILL");
+    } finally {
+      await rm(cwd, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("runHostBinary abort signal", () => {

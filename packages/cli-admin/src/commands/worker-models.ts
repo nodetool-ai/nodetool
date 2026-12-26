@@ -196,15 +196,23 @@ function registerDownload(
       ) => {
         const manager = await getManager();
         let bridge: WebsocketPythonBridge | null = null;
+        let failureMessage: string | null = null;
         try {
           bridge = await openBridge(manager, workerId);
 
           let lastLine = "";
           let errorMessage: string | null = null;
+          let cancelledMessage: string | null = null;
 
           const render = (u: ModelDownloadUpdate) => {
             if (u.status === "error") {
-              errorMessage = u.error ?? "download failed";
+              errorMessage =
+                u.error?.trim() || u.message?.trim() || "download failed";
+            } else if (u.status === "cancelled") {
+              cancelledMessage =
+                u.error?.trim() ||
+                u.message?.trim() ||
+                `Download of '${opts.repoId}' was cancelled.`;
             }
             const pct =
               u.total_bytes > 0
@@ -242,12 +250,18 @@ function registerDownload(
           );
 
           if (errorMessage) {
-            console.error(errorMessage);
-            process.exit(1);
+            failureMessage = errorMessage;
+          } else if (cancelledMessage) {
+            failureMessage = cancelledMessage;
+          } else {
+            console.log(`Downloaded '${opts.repoId}' to worker cache.`);
           }
-          console.log(`Downloaded '${opts.repoId}' to worker cache.`);
         } finally {
           bridge?.close();
+        }
+        if (failureMessage) {
+          console.error(failureMessage);
+          process.exit(1);
         }
       }
     );

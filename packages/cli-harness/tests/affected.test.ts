@@ -1,6 +1,14 @@
 import { describe, it, expect, vi } from "vitest";
 import { Command } from "commander";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -128,6 +136,40 @@ describe("computeAffected", () => {
     expect(r.changed).toEqual(["@nodetool-ai/reliability-harness"]);
     expect(r.unmatched).toEqual([]);
   });
+
+  it("includes web, electron, and mobile dependents with top-level commands when manifest names differ from dirs", () => {
+    const pkgs: PackageInfo[] = [
+      ...PKGS,
+      {
+        name: "nodetool",
+        dir: "web",
+        internalDeps: ["@nodetool-ai/protocol"]
+      },
+      {
+        name: "nodetool-electron",
+        dir: "electron",
+        internalDeps: ["@nodetool-ai/protocol"]
+      },
+      {
+        name: "mobile",
+        dir: "mobile",
+        internalDeps: ["@nodetool-ai/protocol"]
+      }
+    ];
+    const r = computeAffected(["packages/protocol/src/index.ts"], pkgs);
+    expect(r.affected).toEqual(
+      expect.arrayContaining(["nodetool", "nodetool-electron", "mobile"])
+    );
+    expect(r.commands).toEqual(
+      expect.arrayContaining([
+        "cd web && npm run typecheck && npm test",
+        "cd electron && npm run typecheck && npm test",
+        "cd mobile && npm run typecheck && npm test"
+      ])
+    );
+    expect(r.commands).not.toContain("npm run test --workspace=web");
+    expect(r.commands).not.toContain("npm run test --workspace=electron");
+  });
 });
 
 describe("EXTRA_WORKSPACE_PATHS", () => {
@@ -191,6 +233,123 @@ describe("nodetool affected --base", () => {
       err.mockRestore();
       log.mockRestore();
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("includes web, electron, and mobile dependents when a shared package changes", async () => {
+    const { registerAffectedCommand } = await import(
+      "../src/commands/affected.js"
+    );
+    const lines: string[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation((...args) => {
+      lines.push(args.map(String).join(" "));
+    });
+    try {
+      const program = new Command();
+      program.exitOverride();
+      registerAffectedCommand(program);
+      await program.parseAsync(
+        ["affected", "packages/protocol/src/index.ts", "--json"],
+        { from: "user" }
+      );
+      const parsed = JSON.parse(lines.join("\n")) as {
+        affected: string[];
+        commands: string[];
+      };
+      expect(parsed.affected).toEqual(
+        expect.arrayContaining(["nodetool", "nodetool-electron", "mobile"])
+      );
+      expect(parsed.commands).toEqual(
+        expect.arrayContaining([
+          "cd web && npm run typecheck && npm test",
+          "cd electron && npm run typecheck && npm test",
+          "cd mobile && npm run typecheck && npm test"
+        ])
+      );
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("handles git renames and non-ASCII paths in both working-tree and --base modes", async () => {
+    const { registerAffectedCommand } = await import(
+      "../src/commands/affected.js"
+    );
+    const repo = mkdtempSync(join(tmpdir(), "affected-git-"));
+    const git = (...args: string[]): string =>
+      execFileSync("git", args, { cwd: repo, encoding: "utf8" });
+    const runAffectedJson = async (args: string[]) => {
+      const lines: string[] = [];
+      const log = vi.spyOn(console, "log").mockImplementation((...a) => {
+        lines.push(a.map(String).join(" "));
+      });
+      try {
+        const program = new Command();
+        program.exitOverride();
+        registerAffectedCommand(program, { repoRoot: repo });
+        await program.parseAsync(["affected", ...args, "--json"], {
+          from: "user"
+        });
+        return JSON.parse(lines.join("\n")) as {
+          changed: string[];
+          affected: string[];
+          unmatched: string[];
+        };
+      } finally {
+        log.mockRestore();
+      }
+    };
+
+    try {
+      mkdirSync(join(repo, "packages/a/src"), { recursive: true });
+      mkdirSync(join(repo, "packages/b/src"), { recursive: true });
+      mkdirSync(join(repo, "web/src"), { recursive: true });
+      writeFileSync(
+        join(repo, "package.json"),
+        JSON.stringify({ workspaces: ["packages/*", "web"] })
+      );
+      writeFileSync(
+        join(repo, "packages/a/package.json"),
+        JSON.stringify({ name: "@nodetool-ai/a" })
+      );
+      writeFileSync(
+        join(repo, "packages/b/package.json"),
+        JSON.stringify({ name: "@nodetool-ai/b" })
+      );
+      writeFileSync(
+        join(repo, "web/package.json"),
+        JSON.stringify({
+          name: "nodetool",
+          dependencies: { "@nodetool-ai/a": "*" }
+        })
+      );
+      writeFileSync(join(repo, "packages/a/src/old.ts"), "export const x = 1;\n");
+
+      git("init", "-q");
+      git("config", "user.email", "test@example.invalid");
+      git("config", "user.name", "Affected test");
+      git("add", ".");
+      git("commit", "-qm", "initial");
+      const base = git("rev-parse", "HEAD").trim();
+
+      // Staged rename across packages + untracked non-ASCII file
+      git("mv", "packages/a/src/old.ts", "packages/b/src/new.ts");
+      writeFileSync(join(repo, "packages/a/src/café.ts"), "export const c = 1;\n");
+
+      const workingTree = await runAffectedJson([]);
+      expect(workingTree.changed).toEqual(["@nodetool-ai/a", "@nodetool-ai/b"]);
+      expect(workingTree.affected).toContain("nodetool");
+      expect(workingTree.unmatched).toEqual([]);
+
+      git("add", ".");
+      git("commit", "-qm", "rename and unicode");
+
+      const againstBase = await runAffectedJson(["--base", base]);
+      expect(againstBase.changed).toEqual(["@nodetool-ai/a", "@nodetool-ai/b"]);
+      expect(againstBase.affected).toContain("nodetool");
+      expect(againstBase.unmatched).toEqual([]);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
     }
   });
 });

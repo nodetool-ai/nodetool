@@ -16,7 +16,14 @@ type DepthEstimationPipelineFn = (
   image: RawImage
 ) => Promise<{ depth: RawImage }>;
 
-type ImageSegmentationPipelineFn = (image: RawImage) => Promise<
+interface ImageSegmentationPipelineOptions {
+  threshold?: number;
+}
+
+type ImageSegmentationPipelineFn = (
+  image: RawImage,
+  options?: ImageSegmentationPipelineOptions
+) => Promise<
   Array<{ label: string | null; score: number | null; mask: RawImage }>
 >;
 
@@ -132,12 +139,15 @@ export async function segmentImage(args: {
     task: "image-segmentation",
     model: args.model
   });
-  const segments = await pipeline(input);
   const minConfidence = args.minConfidence ?? 0;
+  const segments = await pipeline(input, { threshold: minConfidence });
   const kept = segments.filter(
     (s) => s.score === null || s.score >= minConfidence
   );
-  const limited = args.maxMasks ? kept.slice(0, args.maxMasks) : kept;
+  const limited =
+    args.maxMasks != null
+      ? kept.slice(0, Math.max(0, args.maxMasks))
+      : kept;
   return Promise.all(
     limited.map(async (s) => ({
       mask: await encode(s.mask),
