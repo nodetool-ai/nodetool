@@ -50,3 +50,16 @@ The server keeps the latest 32 results of a document, for at most 24 hours.
 
 A timeline or sketch save makes an autosave version when the newest one is at
 least five minutes old, and keeps the newest 20.
+
+## Live operation sessions
+
+Server-backed workflows synchronize through
+[`web/src/stores/workflowLiveSession.ts`](https://github.com/nodetool-ai/nodetool/blob/main/web/src/stores/workflowLiveSession.ts)
+instead of `documentSync.ts`. Local edits apply immediately against the
+lazy-loaded `@nodetool-ai/document-cores-wasm` handle and commit through the
+`documents.live.*` tRPC procedures (`getSnapshot`, `getDeltasSince`, `applyOp`,
+`applyBatch`, `commitPatch`, `undo`, `redo`, `checkpoint`, `uiHint`) and
+matching `/api/documents/live/:kind/:id/*` REST endpoints. Remote updates arrive
+as incremental deltas over the resource change feed, and explicit saves call
+`documents.live.checkpoint`. Offline scratch workflows stay local to
+`NodeStore.ts` and `workflowMerge.ts`.

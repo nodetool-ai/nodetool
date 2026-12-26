@@ -23,6 +23,12 @@ import {
   apiError,
   type ApiErrorResponse
 } from "../error-codes.js";
+import { bridge } from "../lib/bridge.js";
+import {
+  handleDocumentsLiveRequest,
+  isDocumentsLiveAction
+} from "../lib/documents-live-http.js";
+import type { HttpApiOptions } from "../http-api.js";
 
 const log = createLogger("nodetool.websocket.documents");
 
@@ -154,7 +160,55 @@ async function extract(kind: DocumentKind, bytes: Buffer): Promise<Outcome> {
   return { status: 200, body: { text } };
 }
 
-const documentsRoutes: FastifyPluginAsync = async (app) => {
+const documentsRoutes: FastifyPluginAsync<{ apiOptions?: HttpApiOptions }> = async (
+  app,
+  opts
+) => {
+  const apiOptions = opts.apiOptions ?? {};
+
+  app.get("/api/documents/live/:kind/:id/:action", async (req, reply) => {
+    const { kind, id, action } = req.params as {
+      kind: string;
+      id: string;
+      action: string;
+    };
+    if (!isDocumentsLiveAction(action)) {
+      return reply
+        .status(404)
+        .send(apiError(ApiErrorCode.NOT_FOUND, "Unknown live document action"));
+    }
+    await bridge(req, reply, (request) =>
+      handleDocumentsLiveRequest(
+        request,
+        decodeURIComponent(kind),
+        decodeURIComponent(id),
+        action,
+        apiOptions
+      )
+    );
+  });
+
+  app.post("/api/documents/live/:kind/:id/:action", async (req, reply) => {
+    const { kind, id, action } = req.params as {
+      kind: string;
+      id: string;
+      action: string;
+    };
+    if (!isDocumentsLiveAction(action)) {
+      return reply
+        .status(404)
+        .send(apiError(ApiErrorCode.NOT_FOUND, "Unknown live document action"));
+    }
+    await bridge(req, reply, (request) =>
+      handleDocumentsLiveRequest(
+        request,
+        decodeURIComponent(kind),
+        decodeURIComponent(id),
+        action,
+        apiOptions
+      )
+    );
+  });
   // Fastify refuses an oversize body while it is still arriving, so nothing
   // past the cap is ever buffered. Its own 413 says only "Request body is too
   // large"; this restates it with the cap the client has to respect.

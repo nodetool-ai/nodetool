@@ -47,6 +47,11 @@ export const MCP_CLIENT_LABELS = {
 /** The name the server has in every client config. */
 const SERVER_NAME = "nodetool";
 
+/** Retired MCP server entries removed automatically during `nodetool mcp install`. */
+export const STALE_MCP_SERVER_NAMES: readonly string[] = [
+  "nodetool-node-editor"
+];
+
 /** The independently installed MCP command package. */
 const CLI_PACKAGE = "@nodetool-ai/cli-mcp";
 const CLI_COMMAND = "nodetool-mcp";
@@ -437,6 +442,23 @@ export function removeMcpClientEntry(
       return true;
     }
   }
+}
+
+/**
+ * Remove retired MCP server entries (such as `nodetool-node-editor`) from a
+ * client config. Returns the names that were present and removed.
+ */
+export function removeStaleMcpClientEntries(
+  client: McpClientId,
+  home: string
+): string[] {
+  const removed: string[] = [];
+  for (const staleName of STALE_MCP_SERVER_NAMES) {
+    if (removeMcpClientEntry(client, home, staleName)) {
+      removed.push(staleName);
+    }
+  }
+  return removed;
 }
 
 export interface McpProbeResult {

@@ -20,6 +20,13 @@ import type {
 import type { ZodType } from "zod";
 import type { NodeRegistry } from "@nodetool-ai/node-sdk";
 import type { VectorCollection } from "@nodetool-ai/vectorstore";
+import type {
+  ApplyDocumentBatchRequest,
+  ApplyDocumentOpRequest,
+  DocumentMutationOutcome,
+  DocumentSnapshotResult,
+  LiveDocumentKind
+} from "@nodetool-ai/protocol";
 import type { PermissionGateOptions } from "../tools/tool-permissions.js";
 import type { PermissionCategory } from "../tools/tool-permissions.js";
 import type { SubAgentToolRuntime } from "../subagent.js";
@@ -170,6 +177,21 @@ export interface CapabilityLoaders {
   sketch?: SketchLoader;
 }
 
+/**
+ * Minimal structural `DocumentBackend` port consumed by `ui_*` workflow
+ * capabilities so `@nodetool-ai/agents` stays free of a direct
+ * `@nodetool-ai/document-services` dependency.
+ */
+export interface WorkflowDocumentBackendPort {
+  getSnapshot<TDoc = unknown>(req: {
+    userId: string;
+    kind: LiveDocumentKind;
+    id: string;
+  }): Promise<DocumentSnapshotResult<TDoc>>;
+  applyOp(req: ApplyDocumentOpRequest): Promise<DocumentMutationOutcome>;
+  applyBatch(req: ApplyDocumentBatchRequest): Promise<DocumentMutationOutcome>;
+}
+
 /** Everything a capability call needs that only exists per run. */
 export interface CapabilityRun {
   readonly context: ProcessingContext;
@@ -234,6 +256,12 @@ export interface CapabilityRun {
   readonly vectorCollection?: VectorCollection;
   readonly workflowEnvironment?: WorkflowEnvironmentProvider;
   readonly loaders?: CapabilityLoaders;
+  /**
+   * Optional per-run live `DocumentBackend` port for `ui_*` workflow tools.
+   * Falls back to the process-wide resolver registered by the host
+   * (`setDocumentBackendPortResolver`), then to `run.store` save fallback.
+   */
+  readonly documentBackend?: WorkflowDocumentBackendPort;
   /**
    * Persistence store port for this run (`daemon-store` locally / in the sidecar,
    * Drizzle on Postgres). When supplied, capabilities stay strictly on this port

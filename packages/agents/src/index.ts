@@ -10,6 +10,12 @@ export {
   registerFlowBackend,
   type FlowBackend
 } from "./capabilities/flow.js";
+export {
+  getDocumentBackendPort,
+  setDocumentBackendPortResolver,
+  type DocumentBackendPortResolver
+} from "./capabilities/ui.js";
+export type { WorkflowDocumentBackendPort } from "./capabilities/types.js";
 export { GAME_ASSET_NODE_RUNNER_CONTEXT_KEY, type GameAssetNodeRunner } from "./capabilities/game-asset-source.js";
 export {
   STAGED_DOCUMENT_EDITS_CONTEXT_KEY,

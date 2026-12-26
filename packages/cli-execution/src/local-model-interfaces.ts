@@ -1,6 +1,6 @@
 /**
- * The persistence a local (no-server) run gets: assets and timeline sequences,
- * against the same database `setupDb()` opens.
+ * The persistence a local (no-server) run gets: assets, live documents, and
+ * timeline sequences, against the same database `setupDb()` opens.
  *
  * Installed process-wide by each command that runs a graph, so every context
  * built downstream answers the same way. Wiring it per-entrance is what let
@@ -13,16 +13,22 @@
  * `nodetool-daemon`, else `WorkspaceAssetBackend`) wrapped in
  * `withAssetMediaHooks` so CLI-generated assets get the same `Generated/`
  * layout, provenance, duration probing, and thumbnails as the server.
+ *
+ * Live document mutations (and headless `ui_*` agent/MCP calls) route through
+ * `DaemonDocumentBackend` when `getActiveDaemonClient()` advertises
+ * `documents.live.v1`, with clean fallback when no capable daemon is attached.
  */
 
 import type { ProcessingContextModelInterfaces } from "@nodetool-ai/runtime";
 import { setDefaultModelInterfaces } from "@nodetool-ai/runtime";
 import type { AssetBackend } from "@nodetool-ai/asset-services/backend";
+import type { DocumentBackend } from "@nodetool-ai/document-services/backend";
 
 const CLI_DAEMON_OWNER_ID = "1";
 
 let cliWorkspaceBackend: AssetBackend | null = null;
 const cliDaemonBackends = new WeakMap<object, AssetBackend | null>();
+const cliDaemonDocumentBackends = new WeakMap<object, DocumentBackend | null>();
 
 export async function localModelInterfaces(): Promise<ProcessingContextModelInterfaces> {
   const {
@@ -39,6 +45,16 @@ export async function localModelInterfaces(): Promise<ProcessingContextModelInte
     setAssetBackendResolver,
     withAssetMediaHooks
   } = await import("@nodetool-ai/asset-services/backend");
+  const {
+    DaemonDocumentBackend,
+    DocumentUnsupportedError,
+    hasDocumentBackendResolver,
+    setDocumentBackendResolver
+  } = await import("@nodetool-ai/document-services/backend");
+  const { DOCUMENT_LIVE_CAPABILITY } = await import("@nodetool-ai/protocol");
+  const { setDocumentBackendPortResolver } = await import(
+    "@nodetool-ai/agents"
+  );
   const { getActiveDaemonClient } = await import(
     "@nodetool-ai/cli-local/local-db"
   );
@@ -84,6 +100,56 @@ export async function localModelInterfaces(): Promise<ProcessingContextModelInte
       }
       return getWorkspaceBackend();
     });
+  }
+
+  const resolveCliDaemonDocumentBackend = (
+    userId: string
+  ): DocumentBackend | null => {
+    if (userId !== CLI_DAEMON_OWNER_ID) {
+      return null;
+    }
+    const client = getActiveDaemonClient();
+    if (!client) {
+      return null;
+    }
+    if (!cliDaemonDocumentBackends.has(client)) {
+      if (!client.capabilities?.has(DOCUMENT_LIVE_CAPABILITY)) {
+        cliDaemonDocumentBackends.set(client, null);
+        return null;
+      }
+      try {
+        cliDaemonDocumentBackends.set(
+          client,
+          new DaemonDocumentBackend(client)
+        );
+      } catch (error) {
+        if (error instanceof DocumentUnsupportedError) {
+          cliDaemonDocumentBackends.set(client, null);
+        } else {
+          throw error;
+        }
+      }
+    }
+    return cliDaemonDocumentBackends.get(client) ?? null;
+  };
+
+  setDocumentBackendPortResolver(resolveCliDaemonDocumentBackend);
+
+  if (!hasDocumentBackendResolver()) {
+    const initialDaemonDocs = resolveCliDaemonDocumentBackend(
+      CLI_DAEMON_OWNER_ID
+    );
+    if (initialDaemonDocs) {
+      setDocumentBackendResolver((userId) => {
+        const backend = resolveCliDaemonDocumentBackend(userId);
+        if (!backend) {
+          throw new Error(
+            "DaemonDocumentBackend is unavailable for this user or daemon session."
+          );
+        }
+        return backend;
+      });
+    }
   }
 
   // Storyboards, the entity library and the game templates, from the same

@@ -37,7 +37,6 @@ interface TargetOptions {
 
 interface NativeRelayOptions {
   timeline?: boolean;
-  nodeEditor?: boolean;
   relay?: string;
 }
 
@@ -87,28 +86,15 @@ function addLaunchOptions(command: Command): Command {
 
 const TIMELINE_HELP =
   "Register the native timeline app's MCP relay (entry nodetool-timeline) instead of the NodeTool server";
-const NODE_EDITOR_HELP =
-  "Register the native node editor's MCP relay (entry nodetool-node-editor) instead of the NodeTool server";
 
 function addNativeRelayOptions(command: Command, verb: string): Command {
-  return command
-    .option("--timeline", `${TIMELINE_HELP}. ${verb}`)
-    .option("--node-editor", `${NODE_EDITOR_HELP}. ${verb}`);
+  return command.option("--timeline", `${TIMELINE_HELP}. ${verb}`);
 }
 
 function selectedNativeTarget(
-  opts: Pick<NativeRelayOptions, "timeline" | "nodeEditor">
-): NativeRelayTargetId | null | "conflict" {
-  if (opts.timeline && opts.nodeEditor) {
-    return "conflict";
-  }
-  if (opts.timeline) {
-    return "timeline";
-  }
-  if (opts.nodeEditor) {
-    return "node-editor";
-  }
-  return null;
+  opts: Pick<NativeRelayOptions, "timeline">
+): NativeRelayTargetId | null {
+  return opts.timeline ? "timeline" : null;
 }
 
 async function installNativeRelay(
@@ -210,20 +196,14 @@ export function registerMcpClientCommands(mcp: Command): void {
     )
   )
     .option("--timeline", TIMELINE_HELP)
-    .option("--node-editor", NODE_EDITOR_HELP)
     .option("--no-verify", "Write the config without starting the server first")
     .option(
       "--relay <path>",
-      "Path to nodetool-mcp-relay, with --timeline or --node-editor. " +
+      "Path to nodetool-mcp-relay, with --timeline. " +
         "Default: NODETOOL_MCP_RELAY_PATH, installed app, bundled @nodetool-ai/daemon-<target>, or dev checkout build"
     )
     .action(async (opts: InstallOptions) => {
       const nativeTarget = selectedNativeTarget(opts);
-      if (nativeTarget === "conflict") {
-        console.error("Choose either --timeline or --node-editor, not both.");
-        process.exitCode = 1;
-        return;
-      }
       if (nativeTarget !== null) {
         await installNativeRelay(nativeTarget, opts);
         return;
@@ -234,6 +214,7 @@ export function registerMcpClientCommands(mcp: Command): void {
         describeLaunch,
         isMcpClientPresent,
         probeMcpLaunch,
+        removeStaleMcpClientEntries,
         writeMcpClientEntry
       } = await loadConfig();
       const home = homedir();
@@ -276,7 +257,15 @@ export function registerMcpClientCommands(mcp: Command): void {
       const results = targets.map((id) => {
         try {
           const path = writeMcpClientEntry(id, launch, home);
-          return { target: MCP_CLIENT_LABELS[id], status: `Installed → ${path}` };
+          const removedStale = removeStaleMcpClientEntries(id, home);
+          const staleNote =
+            removedStale.length > 0
+              ? ` (removed stale ${removedStale.join(", ")})`
+              : "";
+          return {
+            target: MCP_CLIENT_LABELS[id],
+            status: `Installed → ${path}${staleNote}`
+          };
         } catch (error) {
           process.exitCode = 1;
           return { target: MCP_CLIENT_LABELS[id], status: `Error: ${String(error)}` };
@@ -300,11 +289,6 @@ export function registerMcpClientCommands(mcp: Command): void {
     "Removes only that entry."
   ).action(async (opts: TargetOptions & NativeRelayOptions) => {
     const nativeTarget = selectedNativeTarget(opts);
-    if (nativeTarget === "conflict") {
-      console.error("Choose either --timeline or --node-editor, not both.");
-      process.exitCode = 1;
-      return;
-    }
     const { MCP_CLIENT_IDS, MCP_CLIENT_LABELS, removeMcpClientEntry } =
       await loadConfig();
     const remove =
@@ -336,14 +320,8 @@ export function registerMcpClientCommands(mcp: Command): void {
     .description("Show where NodeTool is registered as an MCP server")
     .option("--check", "Start each registered server and list its tools")
     .option("--timeline", "List the nodetool-timeline relay entries instead")
-    .option("--node-editor", "List the nodetool-node-editor relay entries instead")
-    .action(async (opts: { check?: boolean; timeline?: boolean; nodeEditor?: boolean }) => {
+    .action(async (opts: { check?: boolean; timeline?: boolean }) => {
       const nativeTarget = selectedNativeTarget(opts);
-      if (nativeTarget === "conflict") {
-        console.error("Choose either --timeline or --node-editor, not both.");
-        process.exitCode = 1;
-        return;
-      }
       const {
         MCP_CLIENT_IDS,
         MCP_CLIENT_LABELS,
