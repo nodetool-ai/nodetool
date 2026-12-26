@@ -306,4 +306,62 @@ describe("a run with a terminal", () => {
     await new Promise((resolve) => setImmediate(resolve));
     expect(input.readableLength).toBeGreaterThan(0);
   });
+
+  it("serializes concurrent terminal prompts and routes each answer to the right tool", async () => {
+    const notices = recorder();
+    const input = fakeStdin();
+    const gate = createCliPermissionGate({
+      hostName: "nodetool agent run",
+      interactive: true,
+      write: notices.write,
+      input
+    });
+
+    const first = gate.requestApproval(request("update_workflow"));
+    const second = gate.requestApproval(request("delete_workflow"));
+
+    await new Promise((resolve) => setImmediate(resolve));
+    // Only the first prompt is shown while waiting for the user's answer.
+    expect(notices.lines).toHaveLength(1);
+    expect(notices.lines[0]).toContain("update_workflow (write)");
+
+    // An unrecognized answer re-prompts the first tool, without letting the
+    // second tool steal the next line.
+    input.write("what?\n");
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(notices.lines).toHaveLength(2);
+    expect(notices.lines[1]).toContain("update_workflow (write)");
+
+    input.write("n\n");
+    await expect(first).resolves.toBe("deny");
+
+    // Now the second tool prompts and receives the next answer.
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(notices.lines).toHaveLength(3);
+    expect(notices.lines[2]).toContain("delete_workflow (write)");
+
+    input.write("y\n");
+    await expect(second).resolves.toBe("allow");
+  });
+
+  it("denies all queued prompts when stdin closes mid-prompt without printing extra prompts", async () => {
+    const notices = recorder();
+    const input = fakeStdin();
+    const gate = createCliPermissionGate({
+      hostName: "nodetool agent run",
+      interactive: true,
+      write: notices.write,
+      input
+    });
+
+    const first = gate.requestApproval(request("update_workflow"));
+    const second = gate.requestApproval(request("delete_workflow"));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(notices.lines).toHaveLength(1);
+
+    input.end();
+    await expect(first).resolves.toBe("deny");
+    await expect(second).resolves.toBe("deny");
+    expect(notices.lines).toHaveLength(1);
+  });
 });
