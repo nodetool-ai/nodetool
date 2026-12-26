@@ -1,7 +1,8 @@
-import { IS_NODE, importHidden } from "@nodetool-ai/config";
+import { IS_NODE, importHidden, isAuthEnforced } from "@nodetool-ai/config";
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import { bytesToBase64, tagAsServer } from "@nodetool-ai/nodes-utils";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
+import { isSafePublicHttpsUrl } from "@nodetool-ai/runtime/safe-url";
 
 /** The single `output` slot `lib.browser.Screenshot` declares: a PNG image ref. */
 type ScreenshotLibNodeOutputs = {
@@ -84,6 +85,26 @@ export class ScreenshotLibNode extends BaseNode {
       throw new Error("URL is required");
     }
     context?.signal?.throwIfAborted();
+
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(url);
+    } catch {
+      throw new Error(`Invalid URL: ${url}`);
+    }
+    if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+      throw new Error(`Only http and https URLs are allowed: ${url}`);
+    }
+    if (isAuthEnforced()) {
+      if (!isSafePublicHttpsUrl(url)) {
+        throw new Error(
+          `Refusing to screenshot an unsafe URL (must be https to a public host): ${url}`
+        );
+      }
+      if (parsedUrl.username || parsedUrl.password) {
+        throw new Error("Browser URL must not contain credentials");
+      }
+    }
 
     let browserProvider: BrowserScreenshotProvider | null = null;
     let providerError: Error | null = null;

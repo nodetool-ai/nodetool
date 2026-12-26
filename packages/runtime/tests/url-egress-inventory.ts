@@ -480,6 +480,19 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     note: "Screens only the initial URL before navigation and rejects URL credentials. The administrator-configured browser resolves DNS and follows redirects and subresources itself; deployment egress controls must restrict those requests."
   },
 
+  {
+    file: "packages/automation-nodes/src/nodes/lib-browser.ts",
+    owner: "lib.browser.Screenshot node",
+    inputSource: "workflow",
+    schemes: ["http", "https"],
+    authScope: "none",
+    redirects: "runtime-follows",
+    dnsRebinding: "deployment-egress",
+    policy: "guarded",
+    guardedBy: ["isSafePublicHttpsUrl"],
+    note: "Restricts URLs to http and https on all installs. When isAuthEnforced() is active, requires isSafePublicHttpsUrl and rejects embedded URL credentials before navigation. Redirects and DNS resolution happen inside the browser and rely on deployment egress controls."
+  },
+
   // -------------------------------------------- guarded (provider result URLs)
   guardedMedia(
     "packages/runtime/src/providers/base-provider.ts",
