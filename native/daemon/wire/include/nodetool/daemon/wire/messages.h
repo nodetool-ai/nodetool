@@ -31,6 +31,8 @@ inline constexpr std::string_view kSecretsIfAbsent = "secrets.if_absent.v1";
 inline constexpr std::string_view kDocumentsLifecycle = "documents.lifecycle.v1";
 // The one `updated` event of a timeline save carries the ops of the save (G2).
 inline constexpr std::string_view kDocumentsOps = "documents.ops.v1";
+// Live document operations, shared undo/redo, revision deltas, and write-free UI hints (D2 §4).
+inline constexpr std::string_view kDocumentsLive = "documents.live.v1";
 inline constexpr std::string_view kProjectsWrite = "projects.write.v1";
 // Folder-creating projects.create RPC (stays in gap_store in v2 after legacy projects.write.v1 removal).
 inline constexpr std::string_view kProjectsCreate = "projects.create.v1";
@@ -190,12 +192,13 @@ struct UnsubscribeParams {
     std::uint64_t sub = 0;
 };
 
-enum class Change : std::uint8_t { Created, Updated, Deleted, Resync, Revoked };
+enum class Change : std::uint8_t { Created, Updated, Deleted, Resync, Revoked, UiHint };
 std::string_view toString(Change change) noexcept;
 
 struct Revision {
     std::string updatedAt;
-    std::optional<std::int64_t> schemaVersion;
+    std::optional<std::int64_t> schemaVersion = std::nullopt;
+    std::optional<std::int64_t> rev = std::nullopt;
 };
 
 // The fields of datastore::ChangeEvent.
@@ -210,6 +213,14 @@ struct ChangeEvent {
     // The ops of the write, a list of {tool, input}, when the writer sent
     // them (G2). Absent: the change replaces the whole document.
     std::optional<nlohmann::json> ops;
+    // Live document transition metadata (documents.live.v1, D2 §5).
+    std::optional<std::int64_t> baseRev;
+    std::string mutationId;
+    // Pre-serialized UTF-8 delta JSON stored directly in Feed::m_ring (capped at 256 KiB per event / 16 MiB ring budget).
+    std::optional<std::string> deltaJson;
+    nlohmann::json history;
+    bool deltaOmitted = false;
+    nlohmann::json uiHint;
 };
 
 // event == nullopt is a mark: no change, it moves the applied cursor to seq.

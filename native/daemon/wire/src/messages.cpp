@@ -60,7 +60,7 @@ Cursor readCursor(const json& j) {
 }
 
 std::optional<Change> parseChange(std::string_view text) {
-    for (auto c : {Change::Created, Change::Updated, Change::Deleted, Change::Resync, Change::Revoked}) {
+    for (auto c : {Change::Created, Change::Updated, Change::Deleted, Change::Resync, Change::Revoked, Change::UiHint}) {
         if (toString(c) == text) return c;
     }
     return std::nullopt;
@@ -77,8 +77,9 @@ ChangeEvent readChangeEvent(const json& j) {
     e.change = *change;
     if (const json* r = find(j, "revision"); r && !r->is_null()) {
         object(*r, "event.revision");
-        Revision rev{str(require(*r, "updatedAt"), "revision.updatedAt"), std::nullopt};
+        Revision rev{str(require(*r, "updatedAt"), "revision.updatedAt"), std::nullopt, std::nullopt};
         if (const json* sv = find(*r, "schemaVersion"); sv && !sv->is_null()) rev.schemaVersion = i64(*sv, "revision.schemaVersion");
+        if (const json* rv = find(*r, "rev"); rv && !rv->is_null()) rev.rev = i64(*rv, "revision.rev");
         e.revision = std::move(rev);
     }
     if (const json* w = find(j, "writerInstance"); w && !w->is_null()) e.writerInstance = str(*w, "event.writerInstance");
@@ -86,6 +87,17 @@ ChangeEvent readChangeEvent(const json& j) {
     if (const json* ops = find(j, "ops"); ops && !ops->is_null()) {
         if (!ops->is_array()) fail("event.ops", "must be a list");
         e.ops = *ops;
+    }
+    if (const json* br = find(j, "baseRev"); br && !br->is_null()) e.baseRev = i64(*br, "event.baseRev");
+    if (const json* mut = find(j, "mutationId"); mut && !mut->is_null()) e.mutationId = str(*mut, "event.mutationId");
+    if (const json* dj = find(j, "deltaJson"); dj && !dj->is_null()) e.deltaJson = str(*dj, "event.deltaJson");
+    if (const json* hist = find(j, "history"); hist && !hist->is_null()) e.history = object(*hist, "event.history");
+    if (const json* dom = find(j, "deltaOmitted"); dom && !dom->is_null()) e.deltaOmitted = boolean(*dom, "event.deltaOmitted");
+    if (const json* hint = find(j, "uiHint"); hint && !hint->is_null()) {
+        const json& rawHint = object(*hint, "event.uiHint");
+        const std::string hintType = str(require(rawHint, "hintType"), "event.uiHint.hintType");
+        const json& payload = object(require(rawHint, "payload"), "event.uiHint.payload");
+        e.uiHint = {{"hintType", hintType}, {"payload", payload}};
     }
     return e;
 }
@@ -98,12 +110,13 @@ ChangeEvent readWriteEvent(const json& j) {
     e.id = str(require(j, "id"), "event.id");
     e.projectId = optStr(j, "projectId");
     const auto change = parseChange(str(require(j, "change"), "event.change"));
-    if (!change) fail("event.change", "unknown change");
+    if (!change || *change == Change::UiHint) fail("event.change", "unknown change");
     e.change = *change;
     if (const json* r = find(j, "revision"); r && !r->is_null()) {
         object(*r, "event.revision");
-        Revision rev{str(require(*r, "updatedAt"), "revision.updatedAt"), std::nullopt};
+        Revision rev{str(require(*r, "updatedAt"), "revision.updatedAt"), std::nullopt, std::nullopt};
         if (const json* sv = find(*r, "schemaVersion"); sv && !sv->is_null()) rev.schemaVersion = i64(*sv, "revision.schemaVersion");
+        if (const json* rv = find(*r, "rev"); rv && !rv->is_null()) rev.rev = i64(*rv, "revision.rev");
         e.revision = std::move(rev);
     }
     if (const json* ops = find(j, "ops"); ops && !ops->is_null()) {
@@ -140,6 +153,7 @@ std::string_view toString(Change change) noexcept {
     case Change::Deleted: return "deleted";
     case Change::Resync: return "resync";
     case Change::Revoked: return "revoked";
+    case Change::UiHint: return "ui_hint";
     }
     return "updated";
 }
@@ -236,11 +250,18 @@ json toJson(const ChangeEvent& v) {
     if (v.revision) {
         revision = {{"updatedAt", v.revision->updatedAt}, {"schemaVersion", nullptr}};
         if (v.revision->schemaVersion) revision["schemaVersion"] = *v.revision->schemaVersion;
+        if (v.revision->rev) revision["rev"] = *v.revision->rev;
     }
     json out = {{"kind", v.kind}, {"id", v.id}, {"projectId", v.projectId ? json(*v.projectId) : json(nullptr)},
                 {"change", toString(v.change)}, {"revision", std::move(revision)},
                 {"writerInstance", v.writerInstance}, {"ownerId", v.ownerId}};
     if (v.ops) out["ops"] = *v.ops;
+    if (v.baseRev) out["baseRev"] = *v.baseRev;
+    if (!v.mutationId.empty()) out["mutationId"] = v.mutationId;
+    if (v.deltaJson) out["deltaJson"] = *v.deltaJson;
+    if (v.history.is_object()) out["history"] = v.history;
+    if (v.deltaOmitted) out["deltaOmitted"] = true;
+    if (v.uiHint.is_object()) out["uiHint"] = v.uiHint;
     return out;
 }
 

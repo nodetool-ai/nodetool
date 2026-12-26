@@ -1,6 +1,7 @@
 #include "daemon.h"
 
 #include "descriptor_registry.h"
+#include "document_live_store.h"
 #include "feed.h"
 #include "file_batch.h"
 #include "gap_store.h"
@@ -89,6 +90,8 @@ constexpr std::string_view kGenericWriteProcedure = "\x01generic";
 // The procedure name of a project list that first makes the owner's Personal
 // project on the generic write worker, then reads (genericstore::kEnsurePersonal).
 constexpr std::string_view kPersonalProcedure = "\x01personal";
+// The procedure name of a debounced dirty column-backed JSON row flush.
+constexpr std::string_view kFlushDirtyJsonProcedure = "\x01flushdirty";
 // The procedure names of sql.v1 and mutations.v1 write-lane jobs (T8, NEW1).
 constexpr std::string_view kSqlExecProcedure = "\x01sqlexec";
 constexpr std::string_view kSqlBatchProcedure = "\x01sqlbatch";
@@ -146,8 +149,7 @@ bool isVersionNewer(std::string_view candidate, std::string_view current) noexce
 }
 
 bool isDocumentKind(std::string_view kind) noexcept {
-    return kind == "workflow" || kind == "script" || kind == "storyboard" || kind == "image_document" || kind == "timeline" ||
-           kind == "jsscript" || kind == "application";
+    return documentlive::isLiveDocumentKind(kind);
 }
 
 // The read module's prefix of a row kind (native/rows/src/rows.cpp, then jsscript, application, entity and
@@ -163,7 +165,7 @@ std::string_view rowPrefix(std::string_view kind) noexcept {
     return {};
 }
 
-bool isRowKind(std::string_view kind) noexcept { return !rowPrefix(kind).empty() || kind == "entity" || kind == "setting"; }
+bool isRowKind(std::string_view kind) noexcept { return !rowPrefix(kind).empty() || isDocumentKind(kind) || kind == "entity" || kind == "setting"; }
 
 bool hex32(std::string_view text) noexcept {
     return text.size() == 32 && std::all_of(text.begin(), text.end(), [](char c) {
@@ -475,6 +477,7 @@ public:
         m_readStore = std::move(parts.reads);
         m_capabilities.emplace_back(wire::capability::kRowsRead);
         m_capabilities.emplace_back(wire::capability::kChanges);
+        m_capabilities.emplace_back(wire::capability::kDocumentsLive);
         m_gap = std::move(parts.gap);
         if (m_gap) {
             m_capabilities.emplace_back(wire::capability::kAssetsWrite);
@@ -556,6 +559,7 @@ private:
         std::string kind;
         std::string database = "main";
         wire::Cursor cursor;
+        std::string writerInstance;
         bool heavy = false;  // true if dispatched while connection already had >= globalSmallBytes queued
     };
     struct AfterCommitRecord {
@@ -598,6 +602,9 @@ private:
     void handleRequest(Connection& conn, wire::Frame frame);
     void dispatch(Connection& conn, const wire::Request& request, std::vector<std::byte> payload);
     void acceptRead(Connection& conn, const wire::Request& request);
+    void acceptDocumentLiveRead(Connection& conn, const wire::Request& request);
+    void acceptDocumentLiveWrite(Connection& conn, const wire::Request& request, std::vector<std::byte> payload);
+    void enqueueDueDirtyFlushes();
     // rows.put, rows.patch and rows.batch (7.2, gap C14).
     void acceptGenericWrite(Connection& conn, const wire::Request& request, std::vector<std::byte> payload);
     // rows.write (store.generic.v1, T2 + T3).
@@ -741,6 +748,13 @@ private:
     std::deque<AfterCommitRecord> m_afterCommit;
     std::string m_crashBeforeCommit;  // fault hook: a mutationId
     std::string m_crashAtGap;         // fault hook: a method of the C++ store
+
+    // Pending 500 ms debounced project-folder flushes for dirty column-backed JSON rows (IO thread only).
+    struct DirtyJsonPending {
+        std::string userId;
+        Clock::time_point due;
+    };
+    std::map<std::pair<std::string, std::string>, DirtyJsonPending> m_dirtyJsonDocs;
 
     const Clock::time_point m_started = Clock::now();
     std::optional<Clock::time_point> m_idleSince = Clock::now();
@@ -1279,12 +1293,17 @@ void Daemon::dispatch(Connection& conn, const wire::Request& request, std::vecto
             if (rule->grant == GrantRule::SettingsReadAny || rule->grant == GrantRule::SecretsReadAny) open->second.filter = conn.grants;
         }
     }
-    const bool takesPayload = rowgeneric::serves(method) || method == "rows.write" || method == "documents.draft.register";
+    const bool takesPayload = rowgeneric::serves(method) || method == "rows.write" || method == "documents.draft.register" ||
+                              method == "documents.commitPatch" || method == "documents.checkpoint";
     if (!takesPayload && !payload.empty()) {
         refuse(conn.id, request.id, WireError::make(ErrorCode::TooLarge, method + " takes no payload", {{"limit", 0}}));
         return;
     }
-    if (method == "rows.write") {
+    if (documentlive::servesRead(method)) {
+        acceptDocumentLiveRead(conn, request);
+    } else if (documentlive::servesWrite(method)) {
+        acceptDocumentLiveWrite(conn, request, std::move(payload));
+    } else if (method == "rows.write") {
         acceptRowsWrite(conn, request, std::move(payload));
     } else if (rowgeneric::serves(method)) {
         acceptGenericWrite(conn, request, std::move(payload));
@@ -1309,11 +1328,12 @@ void Daemon::dispatch(Connection& conn, const wire::Request& request, std::vecto
             refuse(conn.id, request.id, WireError::make(ErrorCode::Validation, "changes.subscribe needs kinds"));
             return;
         }
-        for (const auto& kind : subscribe.value().kinds) {
+        for (auto& kind : subscribe.value().kinds) {
             if (!isRowKind(kind)) {
                 refuse(conn.id, request.id, WireError::make(ErrorCode::Validation, "unknown kind " + kind));
                 return;
             }
+            if (kind == "sketch") kind = "image_document";
         }
         auto subscribed = m_feed.subscribe(conn.id, conn.hello.userId, subscribe.value(), eventGate());
         // The response is queued before the replay, so the client knows the id of every frame.
@@ -1538,6 +1558,120 @@ void Daemon::acceptRowsWrite(Connection& conn, const wire::Request& request, std
     job.mutationId = std::move(mutationId);
     job.refreshRoots = hasFiles;
     (void)m_scheduler.enqueue(std::move(job));
+}
+
+void applyEffectiveLiveScope(const Scope& sessionScope, const Json& requestParams, Json& targetInput) {
+    targetInput.erase("scope");
+    if (!sessionScope.all) {
+        if (requestParams.is_object() && requestParams.contains("scope") && !requestParams["scope"].is_null()) {
+            const store::Scope requested = store::Scope::of(requestParams);
+            if (!requested.valid) {
+                targetInput["scope"] = requestParams["scope"];
+                return;
+            }
+            if (!requested.all) {
+                Json narrowed = Json::array();
+                for (const auto& pid : requested.projects) {
+                    if (sessionScope.covers(pid)) narrowed.push_back(pid);
+                }
+                targetInput["scope"] = {{"projects", std::move(narrowed)}};
+                return;
+            }
+        }
+        targetInput["scope"] = sessionScope.toJson();
+        return;
+    }
+    if (requestParams.is_object() && requestParams.contains("scope") && !requestParams["scope"].is_null()) {
+        targetInput["scope"] = requestParams["scope"];
+    }
+}
+
+void Daemon::acceptDocumentLiveRead(Connection& conn, const wire::Request& request) {
+    if (!request.params.is_object()) {
+        refuse(conn.id, request.id, WireError::make(ErrorCode::Validation, request.method + " params must be a JSON object"));
+        return;
+    }
+    Json input = request.params;
+    applyEffectiveLiveScope(scopeOf(conn), request.params, input);
+    const wire::Cursor cursor = m_feed.cursor();
+    if (request.method == "documents.getSnapshot") {
+        input["__cursor"] = wire::toJson(cursor);
+    }
+    ReadJob job;
+    job.connection = conn.id;
+    job.requestId = request.id;
+    job.priority = request.priority;
+    job.method = request.method;
+    job.procedure = request.method;
+    job.userId = conn.hello.userId;
+    job.kind = stringOf(request.params, "kind");
+    job.writerInstance = conn.hello.instance;
+    job.input = input.dump();
+    job.seq = m_nextRead++;
+    job.cursor = cursor;
+    m_reads.push_back(std::move(job));
+}
+
+void Daemon::acceptDocumentLiveWrite(Connection& conn, const wire::Request& request, std::vector<std::byte> payload) {
+    if (!request.params.is_object()) {
+        refuse(conn.id, request.id, WireError::make(ErrorCode::Validation, request.method + " params must be a JSON object"));
+        return;
+    }
+    nlohmann::ordered_json body = nlohmann::ordered_json::parse(request.params.dump());
+    Json scopedCarrier = Json::object();
+    applyEffectiveLiveScope(scopeOf(conn), request.params, scopedCarrier);
+    body.erase("scope");
+    if (scopedCarrier.contains("scope")) {
+        body["scope"] = nlohmann::ordered_json::parse(scopedCarrier["scope"].dump());
+    }
+    const std::string rawKind = stringOf(request.params, "kind");
+    const std::string canonicalKind(documentlive::normalizeKind(rawKind).value_or(rawKind));
+    const std::string id = stringOf(request.params, "id");
+    const std::string editingInstance = stringOf(request.params, "editingInstance");
+
+    WriteJob job;
+    job.connection = conn.id;
+    job.requestId = request.id;
+    job.key = (!canonicalKind.empty() && !id.empty()) ? (canonicalKind + ":" + id) : std::string("doclive");
+    job.priority = request.priority;
+    job.payloadOperation = true;
+    job.method = request.method;
+    job.procedure = std::string(kGenericWriteProcedure);
+    job.userId = conn.hello.userId;
+    job.input = body.dump();
+    job.writerInstance = editingInstance.empty() ? conn.hello.instance : editingInstance;
+    job.mutationId = stringOf(request.params, "mutationId");
+    job.refreshRoots = request.method == "documents.checkpoint" || documentlive::isFileAuthoritativeKind(canonicalKind) ||
+                       !payload.empty();
+    if (!payload.empty()) {
+        const std::string_view view = textOf(payload);
+        job.payload.assign(view.data(), view.size());
+    }
+    (void)m_scheduler.enqueue(std::move(job));
+}
+
+void Daemon::enqueueDueDirtyFlushes() {
+    if (m_draining || m_dirtyJsonDocs.empty()) return;
+    const auto now = Clock::now();
+    for (auto it = m_dirtyJsonDocs.begin(); it != m_dirtyJsonDocs.end();) {
+        if (now < it->second.due) {
+            ++it;
+            continue;
+        }
+        WriteJob job;
+        job.connection = 0;
+        job.requestId = 0;
+        job.key = "flush:" + it->first.first + ":" + it->first.second;
+        job.priority = Priority::Background;
+        job.payloadOperation = false;
+        job.method = std::string(genericstore::kFlushDirtyJson);
+        job.procedure = std::string(kFlushDirtyJsonProcedure);
+        job.userId = it->second.userId;
+        job.input = Json{{"kind", it->first.first}, {"id", it->first.second}}.dump();
+        job.refreshRoots = true;
+        (void)m_scheduler.enqueue(std::move(job));
+        it = m_dirtyJsonDocs.erase(it);
+    }
 }
 
 void Daemon::acceptRead(Connection& conn, const wire::Request& request) {
@@ -2605,16 +2739,24 @@ void Daemon::startWrite() {
     if (m_running->procedure == kPersonalProcedure) {
         // The worker posts the outcome to this thread. The job keeps the token until then (D12).
         RowWriteRequest request{std::string(genericstore::kEnsurePersonal), m_running->userId, "{}", m_options.limits.maxPayloadBytes,
-                                m_running->writerInstance, nullptr};
+                                m_running->writerInstance, nullptr, {}};
         m_genericWrites->submit(std::move(request), [mailbox = m_mailbox](RowWriteOutcome outcome) {
             mailbox->post([outcome = std::move(outcome)](Daemon& self) mutable { self.onPersonalDone(std::move(outcome)); });
+        });
+        return;
+    }
+    if (m_running->procedure == kFlushDirtyJsonProcedure) {
+        RowWriteRequest request{std::string(genericstore::kFlushDirtyJson), m_running->userId, m_running->input,
+                                m_options.limits.maxPayloadBytes, m_running->writerInstance, nullptr, {}};
+        m_genericWrites->submit(std::move(request), [mailbox = m_mailbox](RowWriteOutcome outcome) {
+            mailbox->post([outcome = std::move(outcome)](Daemon& self) mutable { self.onRowWriteDone(std::move(outcome)); });
         });
         return;
     }
     if (m_running->procedure == kGenericWriteProcedure) {
         // The worker posts the outcome to this thread. The job keeps the token until then (D12).
         RowWriteRequest request{m_running->method, m_running->userId, m_running->input, m_options.limits.maxPayloadBytes,
-                                m_running->writerInstance, m_gap ? m_gap->drafts() : nullptr};
+                                m_running->writerInstance, m_gap ? m_gap->drafts() : nullptr, m_running->payload};
         m_genericWrites->submit(std::move(request), [mailbox = m_mailbox](RowWriteOutcome outcome) {
             mailbox->post([outcome = std::move(outcome)](Daemon& self) mutable { self.onRowWriteDone(std::move(outcome)); });
         });
@@ -2711,11 +2853,19 @@ void Daemon::startVectorWrite() {
 }
 
 // The generic write store's worker ended the write (`rows.write`, `rows.put`,
-// `rows.patch`, `rows.batch`). The response is queued before the events of the write.
+// `rows.patch`, `rows.batch`, `documents.*` live ops, or internal dirty flush).
+// The response is queued before the events of the write.
 void Daemon::onRowWriteDone(RowWriteOutcome outcome) {
     if (!m_running) return;
     WriteJob job = std::move(*m_running);
     m_running.reset();
+    if (job.procedure == kFlushDirtyJsonProcedure) {
+        if (!outcome.fileFailure.empty()) {
+            m_log.line("warn", "debounced dirty row flush " + job.key + ": " + outcome.fileFailure);
+        }
+        m_scheduler.settled();
+        return;
+    }
     if (outcome.error) {
         refuse(job.connection, job.requestId, std::move(*outcome.error));
     } else {
@@ -2724,10 +2874,18 @@ void Daemon::onRowWriteDone(RowWriteOutcome outcome) {
         respond(job.connection, job.requestId, std::move(result), bytesOf(outcome.payload));
         if (!outcome.replayed) {
             for (auto& event : outcome.events) {
-                if (job.method == "rows.write") event.ownerId = job.userId;
-                event.writerInstance = job.writerInstance;
+                if (job.method == "rows.write" || documentlive::servesWrite(job.method)) {
+                    if (event.ownerId.empty()) event.ownerId = job.userId;
+                }
+                if (event.writerInstance.empty()) event.writerInstance = job.writerInstance;
                 publish(event);
             }
+            if (outcome.dirtyJsonDoc && !m_draining) {
+                m_dirtyJsonDocs[*outcome.dirtyJsonDoc] = {job.userId, Clock::now() + std::chrono::milliseconds(500)};
+            }
+        }
+        if (outcome.flushedJsonDoc) {
+            m_dirtyJsonDocs.erase(*outcome.flushedJsonDoc);
         }
         if (m_triggers && !outcome.replayed) m_triggers->notify();
     }
@@ -2836,6 +2994,28 @@ void Daemon::onReadDone(ReadJob job, std::optional<WireError> error, std::string
         return;
     }
     const auto body = std::as_bytes(std::span<const char>(text));
+    if (job.method == "documents.getSnapshot" || job.method == "documents.getDeltasSince") {
+        respond(job.connection, job.requestId, Json::object(), body);
+        return;
+    }
+    if (job.method == "documents.uiHint") {
+        respond(job.connection, job.requestId, Json::object());
+        const Json meta = resultJson.empty() ? Json() : Json::parse(resultJson, nullptr, false);
+        if (meta.is_object()) {
+            wire::ChangeEvent ev;
+            ev.kind = stringOf(meta, "kind");
+            ev.id = stringOf(meta, "id");
+            if (const std::string proj = stringOf(meta, "projectId"); !proj.empty()) ev.projectId = proj;
+            ev.change = wire::Change::UiHint;
+            const std::string inst = stringOf(meta, "editingInstance");
+            ev.writerInstance = inst.empty() ? job.writerInstance : inst;
+            ev.ownerId = job.userId;
+            ev.uiHint = {{"hintType", stringOf(meta, "hintType")},
+                         {"payload", meta.contains("payload") && meta["payload"].is_object() ? meta["payload"] : Json::object()}};
+            publish(ev);
+        }
+        return;
+    }
     if (job.method == "sql.query") {
         Json result = resultJson.empty() ? Json{{"columns", Json::array()}} : Json::parse(resultJson, nullptr, false);
         respond(job.connection, job.requestId, std::move(result), body);
@@ -2935,8 +3115,11 @@ void Daemon::beginDrain(const std::string& reason) {
     // 2. Delete daemon.json.
     removeDaemonRecord(m_endpoint.dbDir);
     // 3. Stop the schedulers. They accept no write, and the waiting ones are refused.
+    m_dirtyJsonDocs.clear();
     const WireError shutting = WireError::make(ErrorCode::ShuttingDown, "the daemon is shutting down", {{"reason", reason}});
-    for (const auto& job : m_scheduler.stop()) refuse(job.connection, job.requestId, shutting);
+    for (const auto& job : m_scheduler.stop()) {
+        if (job.connection != 0) refuse(job.connection, job.requestId, shutting);
+    }
     for (const auto& job : m_vectorScheduler.stop()) refuse(job.connection, job.requestId, shutting);
     for (const auto& job : std::exchange(m_reads, {})) refuse(job.connection, job.requestId, shutting);
     if (m_activeSqlTx && !m_activeSqlTx->cancelling) cancelActiveSqlTx(false, shutting);
@@ -2983,6 +3166,13 @@ int Daemon::run() {
             const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
             waitMs = static_cast<int>(std::clamp<long long>(left, 0, waitMs));
         }
+        if (!m_draining && !m_dirtyJsonDocs.empty()) {
+            const auto now = Clock::now();
+            for (const auto& [_, entry] : m_dirtyJsonDocs) {
+                const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(entry.due - now).count();
+                waitMs = static_cast<int>(std::clamp<long long>(left, 0, waitMs));
+            }
+        }
         if (m_draining) waitMs = std::min(waitMs, 50);
         const int ready = transport::pollStreams(fds, waitMs);
         if (ready < 0) {
@@ -3008,6 +3198,7 @@ int Daemon::run() {
             }
         }
         if (!m_draining) {
+            enqueueDueDirtyFlushes();
             pumpWrites();
             pumpReads();
         }
@@ -3028,6 +3219,7 @@ int Daemon::run() {
         m_log.flushIfDue(now);
         // A start of a payload operation can become possible when a queue drained or a connection left.
         if (!m_draining) {
+            enqueueDueDirtyFlushes();
             pumpWrites();
             pumpReads();
         }
@@ -3229,6 +3421,36 @@ int Daemon::finish(bool writeSettled) {
         ::_exit(kExitDrainTimedOut);
     }
     m_readStore.reset();
+    // Flush any pending 500 ms debounced dirty JSON rows (`file_path IS NOT NULL AND file_hash IS NULL`)
+    // synchronously under FolderLock BEFORE shutting down GenericWriteStore (D2 §4, Testing Decisions §6).
+    if (m_genericWrites) {
+        {
+            std::string rootErr;
+            if (store::Db rootDb = store::openDb(m_endpoint.database, true, &rootErr)) {
+                std::vector<fs::path> folders;
+                std::vector<filebatch::RegisteredWorkspace> registered;
+                savesql::Statement q(rootDb.get(), "SELECT id, path FROM nodetool_workspaces WHERE path IS NOT NULL AND path != ''");
+                while (q.row()) {
+                    const auto row = q.all();
+                    const std::string id = savesql::textOf(row, "id");
+                    const std::string p = savesql::textOf(row, "path");
+                    if (!p.empty()) {
+                        folders.push_back(wire::pathFromUtf8(p));
+                        if (!id.empty()) registered.push_back({id, wire::pathFromUtf8(p)});
+                    }
+                }
+                if (m_pinnedRoots) m_pinnedRoots->reconcileRegistered(registered);
+                if (m_roots) (void)m_roots->replace(std::move(folders));
+            }
+        }
+        std::vector<std::string> flushWarnings;
+        if (!m_genericWrites->flushAllDirtyJsonRows(Clock::now() + std::chrono::seconds(10), &flushWarnings)) {
+            m_log.line("warn", "drain dirty JSON row flush timed out");
+        }
+        for (const auto& w : flushWarnings) {
+            m_log.line("warn", "drain dirty JSON row flush: " + w);
+        }
+    }
     if (m_genericWrites && m_genericWrites->shutdown(Clock::now() + std::chrono::seconds(10)) != ShutdownStatus::Complete) {
         m_log.line("error", "the generic write store did not stop before the exit deadline");
         ::_exit(kExitDrainTimedOut);
@@ -3493,28 +3715,46 @@ int serve(ServeOptions options) {
 #endif
     auto pinnedRoots = std::make_shared<filebatch::PinnedRoots>();
     {
-        // N3: pre-seed pinned workspace root identities at daemon startup so any
-        // replacement/redirection of a registered workspace directory is detected even
-        // before the first workspaces.folders refresh.
+        // N3: pre-seed pinned workspace root identities and FolderRoots at daemon startup so any
+        // replacement/redirection of a registered workspace directory is detected and startup
+        // dirty JSON row recovery can publish files under FolderLock.
         std::string seedErr;
         if (store::Db seedDb = store::openDb(endpoint.value().database, true, &seedErr)) {
             std::vector<filebatch::RegisteredWorkspace> initialRegistered;
+            std::vector<fs::path> initialFolders;
             savesql::Statement q(seedDb.get(), "SELECT id, path FROM nodetool_workspaces WHERE path IS NOT NULL AND path != ''");
             while (q.row()) {
                 const auto row = q.all();
                 const std::string id = savesql::textOf(row, "id");
                 const std::string p = savesql::textOf(row, "path");
                 if (!id.empty() && !p.empty()) {
-                    initialRegistered.push_back({id, wire::pathFromUtf8(p)});
+                    const fs::path folderPath = wire::pathFromUtf8(p);
+                    initialRegistered.push_back({id, folderPath});
+                    initialFolders.push_back(folderPath);
                 }
             }
             pinnedRoots->reconcileRegistered(initialRegistered);
+            (void)roots->replace(std::move(initialFolders));
         }
     }
     filebatch::StagedRegistry stagedRegistry = gap.value()->stagedRegistry();
     stagedRegistry.rootIdentity = [pinnedRoots](const fs::path& folder) {
         return pinnedRoots->lookup(folder);
     };
+
+    // Startup recovery: repair any dirty column-backed JSON rows (`file_path IS NOT NULL AND file_hash IS NULL`)
+    // left behind by a crash before the 500 ms debounced folder flush completed (D2 §4, Testing Decisions §6).
+    {
+        std::vector<std::string> dirtyWarnings;
+        const std::size_t repaired = documentlive::recoverDirtyJsonRowsOnStartup(
+            endpoint.value().database, *roots, stagedRegistry, fileHooks, &dirtyWarnings);
+        if (repaired > 0) {
+            log.line("info", "startup recovered " + std::to_string(repaired) + " dirty JSON project file(s)");
+        }
+        for (const auto& w : dirtyWarnings) {
+            log.line("warn", "startup dirty JSON row recovery: " + w);
+        }
+    }
 
     // The shared generic write worker (`rows.write`, `rows.generic.v1`, `kEnsurePersonal`; T2/T3/T13).
     auto genericWrites = GenericWriteStore::open(endpoint.value().database, descriptors, roots, stagedRegistry, fileHooks, writeVfsName);

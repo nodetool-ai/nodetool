@@ -29,12 +29,13 @@ namespace assetmanage { class DraftAssetReferences; }
 namespace genericwrite { struct PruneState; }
 
 struct RowWriteRequest {
-    std::string method;  // "rows.write", "rows.put", "rows.patch", "rows.batch", or kEnsurePersonal
+    std::string method;  // "rows.write", "rows.put", "rows.patch", "rows.batch", documents.* live ops, kEnsurePersonal, or kFlushDirtyJson
     std::string userId;
     std::string input;
     std::uint64_t maxReplyBytes = wire::Limits{}.maxPayloadBytes;
     std::string writerInstance;
     std::shared_ptr<const assetmanage::DraftAssetReferences> drafts;
+    std::string binaryPayload = {};
 };
 
 // What the write ended with. A value, built on the store's worker and read on the IO thread.
@@ -44,12 +45,16 @@ struct RowWriteOutcome {
     std::string result;
     // The response payload. Empty: no payload.
     std::string payload;
-    // Events emitted by the write (e.g. Personal project creation).
+    // Events emitted by the write (e.g. Personal project creation or live document mutations).
     std::vector<wire::ChangeEvent> events;
     // Non-fatal file warning text if any.
     std::string fileFailure;
-    // True when rows.write replayed an already-committed mutationId (emits no new events).
+    // True when rows.write or live op replayed an already-committed mutationId (emits no new events).
     bool replayed = false;
+    // Column-backed JSON document dirtied (file_hash = NULL) to schedule 500 ms debounced folder flush.
+    std::optional<std::pair<std::string, std::string>> dirtyJsonDoc;
+    // Column-backed JSON document flushed synchronously (e.g. checkpoint) to clear pending debounce entry.
+    std::optional<std::pair<std::string, std::string>> flushedJsonDoc;
 };
 
 namespace genericstore {
@@ -57,6 +62,8 @@ namespace genericstore {
 // Internal daemon write that ensures the owner's Personal project row exists
 // before the first `rows.list` of kind `project`. No client can send this directly.
 inline constexpr std::string_view kEnsurePersonal = "\x01personal";
+// Internal daemon write flushing one dirty column-backed JSON row under FolderLock.
+inline constexpr std::string_view kFlushDirtyJson = "\x01flushdirty";
 
 // Runs `kEnsurePersonal` or `rowgeneric::write` directly on `db` (for tests or worker).
 RowWriteOutcome run(sqlite3* db, const RowWriteRequest& request, const DescriptorRegistry* registry = nullptr);
@@ -85,6 +92,10 @@ public:
 
     // Runs the write on the store's thread. `done` runs there, once.
     void submit(RowWriteRequest request, std::function<void(RowWriteOutcome)> done);
+    // Synchronously flushes all dirty column-backed JSON rows (`file_path IS NOT NULL AND file_hash IS NULL`)
+    // on the worker thread under FolderLock before shutdown (Daemon::beginDrain).
+    // Returns true if flush completed before `deadline`.
+    bool flushAllDirtyJsonRows(std::chrono::steady_clock::time_point deadline, std::vector<std::string>* warnings = nullptr);
     // Ends the thread. Complete: it is joined and the connection is closed.
     ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline);
 #if defined(NODETOOL_DAEMON_TEST_HOOKS)

@@ -15,11 +15,20 @@ using Json = nlohmann::json;
 using wire::ErrorCode;
 using wire::WireError;
 
-constexpr std::array<std::string_view, 7> kDocumentKinds{"workflow", "script", "storyboard", "image_document", "timeline", "jsscript", "application"};
+constexpr std::array<std::string_view, 10> kDocumentKinds{
+    "workflow", "script", "storyboard", "image_document", "timeline", "jsscript", "application", "game", "model3d", "text-document"};
 // The row kinds of rows::Kind that are not document kinds (5.1).
 constexpr std::array<std::string_view, 7> kRowKinds{"asset", "job", "thread", "message", "entity", "project", "setting"};
 constexpr std::array<std::string_view, 5> kWriteRowKinds{"project", "thread", "message", "workflow", "entity"};
 constexpr std::array<std::string_view, 3> kAssetParts{"import", "metadata", "bytes"};
+
+std::string_view normalizeDocumentKind(std::string_view kind) noexcept {
+    return kind == "sketch" ? std::string_view("image_document") : kind;
+}
+
+bool isAssetBackedDocumentKind(std::string_view kind) noexcept {
+    return kind == "model3d" || kind == "text-document";
+}
 
 template<std::size_t N> bool oneOf(const std::array<std::string_view, N>& values, std::string_view value) noexcept {
     return std::find(values.begin(), values.end(), value) != values.end();
@@ -46,7 +55,8 @@ std::string stringOf(const Json& object, const char* key) {
 // The string list at object[key]. Missing: empty. `allowed` empty: any string.
 template<std::size_t N>
 Result<std::vector<std::string>> listOf(const Json& object, const char* key, const std::string& where,
-                                        const std::array<std::string_view, N>& allowed) {
+                                        const std::array<std::string_view, N>& allowed,
+                                        bool normalizeDocKinds = false) {
     std::vector<std::string> out;
     if (!object.is_object()) return out;
     const auto it = object.find(key);
@@ -57,6 +67,10 @@ Result<std::vector<std::string>> listOf(const Json& object, const char* key, con
             return Error{Errc::Invalid, where + "." + key + " must be an array of strings", {}};
         }
         auto value = item.get<std::string>();
+        if (normalizeDocKinds) {
+            const std::string_view canonical = normalizeDocumentKind(value);
+            if (canonical != value) value = std::string(canonical);
+        }
         if (N != 0 && !oneOf(allowed, value)) return Error{Errc::Invalid, where + "." + key + " names the unknown value " + value, {}};
         if (!has(out, value)) out.push_back(std::move(value));
     }
@@ -78,8 +92,17 @@ WireError denied(std::string message) { return WireError::make(ErrorCode::GrantD
 using enum MethodClass;
 // Ordered as section 7. A method that is not in this table is refused.
 constexpr std::array kRules{
-    // 7.1 Documents (read-only in v2; writes use rows.write)
+    // 7.1 Documents (read-only legacy documents.load + live documents.live.v1 RPCs)
     MethodRule{"documents.load", ProjectScoped, GrantRule::DocumentsRead, {}, ScopeRule::OperationInput},
+    MethodRule{"documents.getSnapshot", ProjectScoped, GrantRule::DocumentsRead, {}, ScopeRule::OperationInput},
+    MethodRule{"documents.getDeltasSince", ProjectScoped, GrantRule::DocumentsRead, {}, ScopeRule::OperationInput},
+    MethodRule{"documents.applyOp", ProjectScoped, GrantRule::DocumentsWrite, {}, ScopeRule::OperationInput},
+    MethodRule{"documents.applyBatch", ProjectScoped, GrantRule::DocumentsWrite, {}, ScopeRule::OperationInput},
+    MethodRule{"documents.commitPatch", ProjectScoped, GrantRule::DocumentsWrite, {}, ScopeRule::OperationInput},
+    MethodRule{"documents.undo", ProjectScoped, GrantRule::DocumentsWrite, {}, ScopeRule::OperationInput},
+    MethodRule{"documents.redo", ProjectScoped, GrantRule::DocumentsWrite, {}, ScopeRule::OperationInput},
+    MethodRule{"documents.checkpoint", ProjectScoped, GrantRule::DocumentsWrite, {}, ScopeRule::OperationInput},
+    MethodRule{"documents.uiHint", ProjectScoped, GrantRule::DocumentsRead, {}, ScopeRule::OperationInput},
     // 7.2 Rows
     MethodRule{"rows.get", ProjectScoped, GrantRule::KindRead, {}, ScopeRule::OperationInput},
     MethodRule{"rows.getMany", ProjectScoped, GrantRule::KindRead, {}, ScopeRule::OperationInput},
@@ -218,7 +241,7 @@ Result<GrantSet> GrantSet::fromManifest(std::string_view manifestText) {
         const std::string at = where + "." + field.section;
         Result<std::vector<std::string>> list = std::vector<std::string>{};
         switch (field.allowed) {
-        case 1: list = listOf(section.value(), field.verb, at, kDocumentKinds); break;
+        case 1: list = listOf(section.value(), field.verb, at, kDocumentKinds, true); break;
         case 2: list = listOf(section.value(), field.verb, at, kRowKinds); break;
         case 3: list = listOf(section.value(), field.verb, at, kWriteRowKinds); break;
         case 4: list = listOf(section.value(), field.verb, at, kAssetParts); break;
@@ -257,14 +280,17 @@ Json GrantSet::toJson(std::string_view sessionProject) const {
 }
 
 bool GrantSet::readsDocument(std::string_view kind) const noexcept {
-    return oneOf(kDocumentKinds, kind) && (m_trusted || has(m_readDocuments, kind));
+    const std::string_view canonical = normalizeDocumentKind(kind);
+    return oneOf(kDocumentKinds, canonical) && (m_trusted || has(m_readDocuments, canonical));
 }
 bool GrantSet::writesDocument(std::string_view kind) const noexcept {
-    return oneOf(kDocumentKinds, kind) && (m_trusted || has(m_writeDocuments, kind));
+    const std::string_view canonical = normalizeDocumentKind(kind);
+    return oneOf(kDocumentKinds, canonical) && (m_trusted || has(m_writeDocuments, canonical));
 }
 bool GrantSet::readsKind(std::string_view kind) const noexcept {
+    const std::string_view canonical = normalizeDocumentKind(kind);
     // A row read of a document kind returns the whole document, so only documents.read opens it.
-    if (oneOf(kDocumentKinds, kind)) return readsDocument(kind);
+    if (oneOf(kDocumentKinds, canonical)) return readsDocument(canonical);
     return m_trusted || has(m_readRows, kind);
 }
 bool GrantSet::writesRow(std::string_view kind) const noexcept { return m_trusted || has(m_writeRows, kind); }
@@ -304,18 +330,29 @@ std::optional<WireError> authorize(const GrantSet& grants, const Scope& scope, c
     case GrantRule::None: granted = true; break;
     case GrantRule::TrustedOnly: what = "a trusted session"; break;
     case GrantRule::MiniOnly: granted = true; break;
-    case GrantRule::DocumentsRead:
-        granted = grants.readsDocument(kind);
-        what = "documents.read on " + kind;
+    case GrantRule::DocumentsRead: {
+        const std::string canonical(normalizeDocumentKind(kind));
+        granted = grants.readsDocument(canonical);
+        what = "documents.read on " + canonical;
         break;
-    case GrantRule::DocumentsWrite:
-        granted = grants.writesDocument(kind);
-        what = "documents.write on " + kind;
+    }
+    case GrantRule::DocumentsWrite: {
+        const std::string canonical(normalizeDocumentKind(kind));
+        if (isAssetBackedDocumentKind(canonical)) {
+            granted = grants.writesDocument(canonical) && grants.writesAsset("bytes");
+            what = "documents.write on " + canonical + " and assets.write on bytes";
+        } else {
+            granted = grants.writesDocument(canonical);
+            what = "documents.write on " + canonical;
+        }
         break;
-    case GrantRule::KindRead:
-        granted = grants.readsKind(kind);
-        what = (oneOf(kDocumentKinds, kind) ? "documents.read on " : "rows.read on ") + kind;
+    }
+    case GrantRule::KindRead: {
+        const std::string canonical(normalizeDocumentKind(kind));
+        granted = grants.readsKind(canonical);
+        what = (oneOf(kDocumentKinds, canonical) ? "documents.read on " : "rows.read on ") + canonical;
         break;
+    }
     case GrantRule::RowsRead:
         granted = grants.readsKind(rule.arg);
         what = "rows.read on " + std::string(rule.arg);
@@ -413,7 +450,8 @@ std::optional<WireError> authorize(const GrantSet& grants, const Scope& scope, c
         for (const auto& name : filter.value().kinds) {
             if (grants.readsKind(name)) continue;
             granted = false;
-            what = (oneOf(kDocumentKinds, name) ? "documents.read on " : "rows.read on ") + name;
+            const std::string canonical(normalizeDocumentKind(name));
+            what = (oneOf(kDocumentKinds, canonical) ? "documents.read on " : "rows.read on ") + canonical;
             break;
         }
         const std::optional<std::string> project = filter.value().projectId;

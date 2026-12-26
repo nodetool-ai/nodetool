@@ -101,6 +101,9 @@ daemon_test(generic_write)
 target_compile_definitions(tst_daemon_generic_write PRIVATE
     NODETOOL_DAEMON_DESCRIPTORS_JSON="${CMAKE_CURRENT_LIST_DIR}/../server/descriptors.json")
 
+# Phase 1 Wave 2A: documents.live.v1 RPCs, Feed 16 MiB cap, grants alignment, syncWorkflowTriggers, drain & startup recovery.
+daemon_test(documents_live)
+
 # Regression suite covering all 10 stress-test findings (D-LOCK-1..5, D-PERF-1..5)
 # and Astra R2 daemon findings (ASTRA-R2-SVC-1, 4, 13, 17, 18, 19).
 daemon_test(stress_fixes nodetool_secret_crypto)

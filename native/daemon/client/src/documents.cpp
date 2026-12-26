@@ -1936,6 +1936,7 @@ public:
                 case wire::Change::Deleted: out.event = ChangeEvent::Deleted; break;
                 case wire::Change::Resync:
                 case wire::Change::Revoked: out.event = ChangeEvent::Resync; break;
+                case wire::Change::UiHint: return;
                 }
                 if (event.revision) {
                     out.revision.updatedAt = event.revision->updatedAt;
