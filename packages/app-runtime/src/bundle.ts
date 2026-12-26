@@ -195,9 +195,14 @@ const rewriteOperations = (
             target: { ...target, scriptId: replacement }
           };
     }
-    const replacement = workflowMap.get(operation.workflowId);
-    return replacement === undefined
-      ? operation
+    const replacement = workflowMap.get(target.workflowId);
+    if (replacement === undefined) return operation;
+    return operation.target?.kind === "workflow"
+      ? {
+          ...operation,
+          workflowId: replacement,
+          target: { ...target, workflowId: replacement }
+        }
       : { ...operation, workflowId: replacement };
   })
 });

@@ -230,8 +230,10 @@ export const messageToEvents = (
 
     case "chunk": {
       // Only text chunks fold into a display value; audio/video chunks are
-      // consumed by their own players.
+      // consumed by their own players, and thinking chunks are internal
+      // reasoning rather than user-facing output.
       if (message.content_type && message.content_type !== "text") return [];
+      if (message.thinking === true) return [];
       const text = str(message.content);
       const events = valueEvents(
         ctx,
@@ -241,7 +243,7 @@ export const messageToEvents = (
         "append",
         message.done === true
       );
-      if (text && message.thinking !== true) {
+      if (text) {
         const source = sourceOf(message);
         events.push({
           type: "invocationTranscript",
