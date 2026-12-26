@@ -516,8 +516,8 @@
         "dynamic_outputs": {}
       },
       {
-        "id": "fills",
-        "type": "nodetool.control.Collect",
+        "id": "one_fill",
+        "type": "nodetool.control.Last",
         "data": {},
         "ui_properties": {
           "position": {
@@ -527,7 +527,24 @@
           "zIndex": 0,
           "width": 220,
           "selectable": true,
-          "title": "28  One list of fills"
+          "title": "28  Unwrap slot fill"
+        },
+        "dynamic_properties": {},
+        "dynamic_outputs": {}
+      },
+      {
+        "id": "fills",
+        "type": "nodetool.control.Collect",
+        "data": {},
+        "ui_properties": {
+          "position": {
+            "x": 2140,
+            "y": 300
+          },
+          "zIndex": 0,
+          "width": 220,
+          "selectable": true,
+          "title": "29  One list of fills"
         },
         "dynamic_properties": {},
         "dynamic_outputs": {}
@@ -541,13 +558,13 @@
         },
         "ui_properties": {
           "position": {
-            "x": 2140,
+            "x": 2400,
             "y": 300
           },
           "zIndex": 0,
           "width": 240,
           "selectable": true,
-          "title": "29  Stage game assets"
+          "title": "30  Stage game assets"
         },
         "dynamic_properties": {},
         "dynamic_outputs": {}
@@ -872,6 +889,13 @@
       {
         "id": "x6",
         "source": "each_fill",
+        "sourceHandle": "output",
+        "target": "one_fill",
+        "targetHandle": "input_item"
+      },
+      {
+        "id": "x6b",
+        "source": "one_fill",
         "sourceHandle": "output",
         "target": "fills",
         "targetHandle": "input_item"
