@@ -1,0 +1,52 @@
+export type DocumentCoreBackendKind = "napi" | "wasm";
+
+export const NT_DOC_STATUS = {
+  OK: 0,
+  ERR_INVALID_ARGUMENT: 1,
+  ERR_OUT_OF_MEMORY: 2,
+  ERR_INTERNAL: 3,
+  ERR_UNKNOWN: 4,
+  ERR_DISPOSED: 5,
+  ERR_NOT_FOUND: 6,
+} as const;
+
+export type NtDocStatus = (typeof NT_DOC_STATUS)[keyof typeof NT_DOC_STATUS];
+
+export interface SmokeCallResult {
+  readonly status: number;
+  readonly json: string;
+}
+
+export interface SmokeDocumentHandle {
+  applyOp(opJson: string, idSeed: string, batchOpIndex?: number): SmokeCallResult;
+  getSnapshot(indent?: number): SmokeCallResult;
+  mintId(idSeed: string, batchOpIndex: number, mintOrdinal: number): SmokeCallResult;
+  formatJson(jsonText: string, indent?: number): SmokeCallResult;
+  jsNumber(value: number): SmokeCallResult;
+  isDisposed(): boolean;
+  dispose(): void;
+}
+
+export interface DocumentCoreModule {
+  readonly backend: DocumentCoreBackendKind;
+  readonly abiVersion: number;
+  createHandle(initialJson?: string): SmokeDocumentHandle;
+  formatJson(jsonText: string, indent?: number): SmokeCallResult;
+  jsNumber(value: number): SmokeCallResult;
+  mintId(idSeed: string, batchOpIndex: number, mintOrdinal: number): SmokeCallResult;
+  applyOpStateless(
+    initialJson: string,
+    opJson: string,
+    idSeed: string,
+    batchOpIndex?: number
+  ): SmokeCallResult;
+}
+
+export interface LoadDocumentCoreOptions {
+  /** Force a specific backend instead of N-API with WASM fallback. */
+  readonly preferBackend?: DocumentCoreBackendKind;
+  /** Explicit path to a built `nodetool_document_cores_napi.node` binary. */
+  readonly napiPath?: string;
+  /** Optional pre-fetched `.wasm` bytes forwarded to `@nodetool-ai/document-cores-wasm`. */
+  readonly wasmBinary?: Uint8Array;
+}

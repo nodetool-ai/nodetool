@@ -1,0 +1,105 @@
+cmake_minimum_required(VERSION 3.24)
+project(NodeToolDocumentCores LANGUAGES CXX)
+
+if(PROJECT_IS_TOP_LEVEL)
+    include(CTest)
+endif()
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+option(NODETOOL_DOCUMENT_CORES_BUILD_NAPI "Build the Node-API v8 native addon (.node)" ${PROJECT_IS_TOP_LEVEL})
+option(NODETOOL_DOCUMENT_CORES_BUILD_CLI "Build the static C++20 smoke CLI harness" ${PROJECT_IS_TOP_LEVEL})
+option(NODETOOL_DOCUMENT_CORES_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+
+if(PROJECT_IS_TOP_LEVEL AND NODETOOL_DOCUMENT_CORES_SANITIZE)
+    if(MSVC)
+        add_compile_options(/fsanitize=address)
+    else()
+        add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined)
+        add_link_options(-fsanitize=address,undefined)
+    endif()
+endif()
+
+# Reuse nlohmann_json::nlohmann_json if a parent project (such as native/daemon)
+# already declared it. Otherwise reuse the cached local daemon checkout when
+# present, falling back to FetchContent at the same pinned v3.11.3 version.
+if(NOT TARGET nlohmann_json::nlohmann_json)
+    set(_cached_nlohmann "${CMAKE_CURRENT_LIST_DIR}/../daemon/build-release/_deps/nlohmann_json-src")
+    if(EXISTS "${_cached_nlohmann}/include/nlohmann/json.hpp")
+        add_library(nlohmann_json INTERFACE)
+        add_library(nlohmann_json::nlohmann_json ALIAS nlohmann_json)
+        target_include_directories(nlohmann_json SYSTEM INTERFACE "${_cached_nlohmann}/include")
+    else()
+        include(FetchContent)
+        FetchContent_Declare(nlohmann_json
+            URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+            URL_HASH SHA256=d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d
+            EXCLUDE_FROM_ALL)
+        FetchContent_MakeAvailable(nlohmann_json)
+    endif()
+endif()
+
+# Qt-free C++20 common document core library shared across static native targets,
+# Node N-API addon, and Emscripten WASM.
+add_library(nodetool_document_cores_common STATIC
+    common/save_json.cpp
+    common/id_seed.cpp
+    common/smoke_core.cpp
+    common/c_abi.cpp)
+target_include_directories(nodetool_document_cores_common
+    PUBLIC "${CMAKE_CURRENT_LIST_DIR}")
+target_compile_features(nodetool_document_cores_common PUBLIC cxx_std_20)
+target_link_libraries(nodetool_document_cores_common PUBLIC nlohmann_json::nlohmann_json)
+if(NOT MSVC)
+    target_compile_options(nodetool_document_cores_common PRIVATE -Wall -Wextra -Werror)
+endif()
+
+if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
+    add_executable(tst_document_cores_common tests/tst_document_cores_common.cpp)
+    target_link_libraries(tst_document_cores_common PRIVATE nodetool_document_cores_common)
+    if(NOT MSVC)
+        target_compile_options(tst_document_cores_common PRIVATE -Wall -Wextra -Werror)
+    endif()
+    add_test(NAME document_cores_common COMMAND tst_document_cores_common)
+endif()
+
+if(NODETOOL_DOCUMENT_CORES_BUILD_CLI)
+    add_executable(document_cores_smoke_cli tests/smoke_cli.cpp)
+    target_link_libraries(document_cores_smoke_cli PRIVATE nodetool_document_cores_common)
+    if(NOT MSVC)
+        target_compile_options(document_cores_smoke_cli PRIVATE -Wall -Wextra -Werror)
+    endif()
+endif()
+
+if(NODETOOL_DOCUMENT_CORES_BUILD_NAPI)
+    if(NOT NODETOOL_NODE_INCLUDE_DIR)
+        find_program(_node_exe NAMES node REQUIRED)
+        execute_process(
+            COMMAND "${_node_exe}" -p "require('path').resolve(require('path').dirname(process.execPath), '..', 'include', 'node')"
+            OUTPUT_VARIABLE _detected_node_include
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            RESULT_VARIABLE _node_include_rc)
+        if(_node_include_rc EQUAL 0 AND EXISTS "${_detected_node_include}/node_api.h")
+            set(NODETOOL_NODE_INCLUDE_DIR "${_detected_node_include}" CACHE PATH "Path to Node.js headers containing node_api.h")
+        endif()
+    endif()
+
+    if(NOT EXISTS "${NODETOOL_NODE_INCLUDE_DIR}/node_api.h")
+        message(FATAL_ERROR "node_api.h not found in NODETOOL_NODE_INCLUDE_DIR='${NODETOOL_NODE_INCLUDE_DIR}'. Pass -DNODETOOL_NODE_INCLUDE_DIR=<path>.")
+    endif()
+
+    add_library(nodetool_document_cores_napi MODULE napi/document_cores_napi.cpp)
+    target_link_libraries(nodetool_document_cores_napi PRIVATE nodetool_document_cores_common)
+    target_include_directories(nodetool_document_cores_napi SYSTEM PRIVATE "${NODETOOL_NODE_INCLUDE_DIR}")
+    set_target_properties(nodetool_document_cores_napi PROPERTIES
+        PREFIX ""
+        SUFFIX ".node")
+    if(APPLE)
+        target_link_options(nodetool_document_cores_napi PRIVATE "-undefined" "dynamic_lookup")
+    endif()
+    if(NOT MSVC)
+        target_compile_options(nodetool_document_cores_napi PRIVATE -Wall -Wextra -Werror)
+    endif()
+endif()

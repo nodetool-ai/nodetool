@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""Build the Phase 0 wasm32 smoke document core from native/document-cores/common/."""
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+EXPORTED_FUNCTIONS = [
+    "_malloc",
+    "_free",
+    "_nt_doc_create",
+    "_nt_doc_dispose",
+    "_nt_doc_destroy",
+    "_nt_doc_is_disposed",
+    "_nt_doc_smoke_init",
+    "_nt_doc_smoke_apply_op",
+    "_nt_doc_smoke_get_snapshot",
+    "_nt_doc_smoke_mint_id",
+    "_nt_doc_smoke_format_json",
+    "_nt_doc_smoke_js_number",
+    "_nt_doc_last_output_ptr",
+    "_nt_doc_last_output_len",
+]
+
+CORE_SOURCES = [
+    "common/save_json.cpp",
+    "common/id_seed.cpp",
+    "common/smoke_core.cpp",
+    "common/c_abi.cpp",
+]
+
+COMPILE_FLAGS = [
+    "-std=c++20",
+    "-O2",
+    "-fexceptions",
+    "-fno-fast-math",
+    "-ffp-contract=off",
+    "-Wall",
+    "-Wextra",
+    "-Werror",
+]
+
+
+def resolve_compiler(sdk: Path | None) -> tuple[list[str], dict[str, str]]:
+    env = dict(os.environ)
+    if sdk is not None:
+        sdk = sdk.resolve()
+        emxx = sdk / "upstream/emscripten/em++.py"
+        if not emxx.is_file():
+            raise RuntimeError(f"Emscripten compiler not found under SDK: {emxx}")
+        env["EM_CONFIG"] = str(sdk / ".emscripten")
+        env["EMSDK_PYTHON"] = sys.executable
+        return [sys.executable, str(emxx)], env
+    for candidate in ("/opt/homebrew/bin/em++", shutil.which("em++")):
+        if candidate and Path(candidate).is_file():
+            return [candidate], env
+    raise RuntimeError("em++ not found in PATH or /opt/homebrew/bin/em++; pass --sdk <emsdk-dir> or install Emscripten")
+
+
+def resolve_nlohmann_include(repo_root: Path, explicit: Path | None) -> Path:
+    if explicit is not None:
+        inc = explicit.resolve()
+        if (inc / "nlohmann/json.hpp").is_file():
+            return inc
+        raise RuntimeError(f"Missing nlohmann/json.hpp in {inc}")
+    candidates = [
+        repo_root / "native/document-cores/build/_deps/nlohmann_json-src/include",
+        repo_root / "native/daemon/build-release/_deps/nlohmann_json-src/include",
+        repo_root / "native/daemon/build-asan/_deps/nlohmann_json-src/include",
+    ]
+    for candidate in candidates:
+        if (candidate / "nlohmann/json.hpp").is_file():
+            return candidate
+    raise RuntimeError(
+        "nlohmann/json.hpp not found in native/document-cores/build or native/daemon/build-release; "
+        "configure native/document-cores first or pass --nlohmann-include"
+    )
+
+
+def main() -> int:
+    core_root = Path(__file__).resolve().parents[1]
+    repo_root = core_root.parents[1]
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sdk", type=Path, default=None, help="Path to pinned emsdk directory (optional if em++ is installed)")
+    parser.add_argument("--nlohmann-include", type=Path, default=None, help="Include directory containing nlohmann/json.hpp")
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=repo_root / "packages/document-cores-wasm/wasm",
+        help="Output directory for smoke.mjs and smoke.wasm",
+    )
+    args = parser.parse_args()
+
+    nlohmann_inc = resolve_nlohmann_include(repo_root, args.nlohmann_include)
+    out_dir = args.out.resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    compiler, env = resolve_compiler(args.sdk)
+    command = [
+        *compiler,
+        *COMPILE_FLAGS,
+        "-sMODULARIZE=1",
+        "-sEXPORT_ES6=1",
+        "-sENVIRONMENT=web,worker,node",
+        "-sALLOW_MEMORY_GROWTH=1",
+        "-sINITIAL_MEMORY=16777216",
+        "-sSTACK_SIZE=262144",
+        "-sFILESYSTEM=0",
+        "-sDYNAMIC_EXECUTION=0",
+        "-sTEXTDECODER=1",
+        "-sEXPORTED_FUNCTIONS=" + json.dumps(EXPORTED_FUNCTIONS),
+        '-sEXPORTED_RUNTIME_METHODS=["HEAPU8","UTF8ToString","stringToUTF8","lengthBytesUTF8"]',
+        f"-I{core_root}",
+        f"-I{nlohmann_inc}",
+        *[str(core_root / rel) for rel in CORE_SOURCES],
+        "-o",
+        str(out_dir / "smoke.mjs"),
+    ]
+
+    result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=600)
+    if result.returncode != 0:
+        if result.stdout:
+            sys.stderr.write(result.stdout)
+        if result.stderr:
+            sys.stderr.write(result.stderr)
+        return result.returncode
+
+    version_proc = subprocess.run([*compiler, "--version"], env=env, capture_output=True, text=True, check=True)
+    version_line = version_proc.stdout.splitlines()[0] if version_proc.stdout else "unknown"
+    wasm_path = out_dir / "smoke.wasm"
+    js_path = out_dir / "smoke.mjs"
+    manifest = {
+        "compiler": version_line,
+        "flags": COMPILE_FLAGS,
+        "sources": CORE_SOURCES,
+        "wasmBytes": wasm_path.stat().st_size,
+        "jsBytes": js_path.stat().st_size,
+    }
+    (out_dir / "build.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    print(f"Built {wasm_path} ({manifest['wasmBytes']} bytes) and {js_path} ({manifest['jsBytes']} bytes)")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+        print(error, file=sys.stderr)
+        sys.exit(1)

@@ -119,6 +119,8 @@
     { "path": "packages/asset-services" },
     { "path": "packages/service-module" },
     { "path": "packages/document-services" },
+    { "path": "packages/document-cores-wasm" },
+    { "path": "packages/document-cores" },
     { "path": "packages/search-services" },
     { "path": "packages/pack-host" },
     { "path": "packages/workflow-services" },
