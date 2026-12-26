@@ -7,6 +7,8 @@
 
 #include "nodetool/daemon/transport.h"
 #include "nodetool/daemon/wire/paths.h"
+#include "script/script_core.h"
+#include "storyboard/storyboard_core.h"
 #include "workflow/workflow_core.h"
 
 #include <algorithm>
@@ -32,6 +34,8 @@ using savesql::Statement;
 using store::Json;
 using store::Refusal;
 using wire::ErrorCode;
+using script_core = nodetool::document_cores::script::ScriptDocumentCore;
+using storyboard_core = nodetool::document_cores::storyboard::StoryboardDocumentCore;
 using workflow_core = nodetool::document_cores::workflow::WorkflowDocumentCore;
 
 constexpr std::string_view kLiveFileMutationKind = "__doc_live_file__";
@@ -248,6 +252,43 @@ std::string fileRelPathForAuthoritative(std::string_view canonicalKind, const Ro
     return savesql::textOf(row, "workspace_path");
 }
 
+Ordered unwrapInnerDocument(std::string_view kind, const Ordered& parsed) {
+    if (kind == "script") {
+        if (parsed.contains("document") && parsed["document"].is_object() &&
+            !(parsed.contains("sections") && parsed["sections"].is_array())) {
+            return parsed["document"];
+        }
+        return parsed;
+    }
+    if (kind == "storyboard") {
+        if (parsed.contains("document") && parsed["document"].is_object() &&
+            !(parsed.contains("shots") && parsed["shots"].is_array())) {
+            return parsed["document"];
+        }
+        return parsed;
+    }
+    return parsed;
+}
+
+Ordered buildCoreEnvelope(const LoadedDoc& loaded, const Ordered& innerDoc) {
+    Ordered env = Ordered::object();
+    env["name"] = savesql::textOf(loaded.row, "name");
+    if (const auto tl = savesql::optionalText(loaded.row, "timeline_id")) {
+        env["timelineId"] = *tl;
+    } else {
+        env["timelineId"] = nullptr;
+    }
+    if (loaded.kind == "script") {
+        if (const auto sb = savesql::optionalText(loaded.row, "storyboard_id")) {
+            env["storyboardId"] = *sb;
+        } else {
+            env["storyboardId"] = nullptr;
+        }
+    }
+    env["document"] = innerDoc;
+    return env;
+}
+
 // Builds the live `document` object for a loaded row.
 Ordered documentPayloadOf(sqlite3* db, const std::string& userId, const LoadedDoc& loaded) {
     if (loaded.kind == "workflow") {
@@ -300,11 +341,25 @@ Ordered documentPayloadOf(sqlite3* db, const std::string& userId, const LoadedDo
         return doc;
     }
     const std::string bodyText = savesql::textOf(loaded.row, "document");
-    Ordered doc = bodyText.empty() ? Ordered::object() : Ordered::parse(bodyText, nullptr, false);
+    if (bodyText.empty()) {
+        if (loaded.kind == "script") {
+            Ordered def = Ordered::object();
+            def["cast"] = Ordered::array();
+            def["sections"] = Ordered::array();
+            return def;
+        }
+        if (loaded.kind == "storyboard") {
+            Ordered def = Ordered::object();
+            def["shots"] = Ordered::array();
+            return def;
+        }
+        return Ordered::object();
+    }
+    Ordered doc = Ordered::parse(bodyText, nullptr, false);
     if (doc.is_discarded() || !doc.is_object()) {
         throw store::refuse(ErrorCode::Corrupt, loaded.kind + " " + loaded.id + " document column is not valid JSON");
     }
-    return doc;
+    return unwrapInnerDocument(loaded.kind, doc);
 }
 
 // Queries `DocumentHistorySummary` from `document_undo_entries`.
@@ -452,6 +507,210 @@ std::string composeWorkflowDeltaJson(std::string_view firstJson, std::string_vie
     for (const auto& k : metaUnsetOrder) unsetArr.push_back(k);
     meta["unset"] = std::move(unsetArr);
     out["meta"] = std::move(meta);
+    return savejson::stringify(out, 0);
+}
+
+// ---- Script & Storyboard Delta Composition (for 500 ms groupId coalescing) -
+
+Ordered composeMetaPatch(const Ordered& a, const Ordered& b) {
+    Ordered setObj = Ordered::object();
+    std::vector<std::string> unsetOrder;
+    std::unordered_set<std::string> unsetSet;
+    for (const Ordered* m : {&a, &b}) {
+        if (!m->is_object()) continue;
+        if (const auto uIt = m->find("unset"); uIt != m->end() && uIt->is_array()) {
+            for (const auto& k : *uIt) {
+                if (!k.is_string()) continue;
+                const std::string key = k.get<std::string>();
+                setObj.erase(key);
+                if (unsetSet.insert(key).second) unsetOrder.push_back(key);
+            }
+        }
+        if (const auto sIt = m->find("set"); sIt != m->end() && sIt->is_object()) {
+            for (const auto& [k, v] : sIt->items()) {
+                if (unsetSet.erase(k) > 0) std::erase(unsetOrder, k);
+                setObj[k] = v;
+            }
+        }
+    }
+    Ordered out = Ordered::object();
+    out["set"] = std::move(setObj);
+    Ordered unsetArr = Ordered::array();
+    for (const auto& k : unsetOrder) unsetArr.push_back(k);
+    out["unset"] = std::move(unsetArr);
+    return out;
+}
+
+Ordered composeFieldRowDelta(const Ordered& a, const Ordered& b, bool isShots) {
+    struct FieldEdits {
+        Ordered setObj = Ordered::object();
+        std::vector<std::string> unsetOrder;
+        std::unordered_set<std::string> unsetSet;
+    };
+    std::vector<std::string> removedOrder;
+    std::unordered_set<std::string> removedSet;
+    std::vector<std::string> fieldOrder;
+    std::unordered_map<std::string, FieldEdits> fieldMap;
+
+    for (const Ordered* d : {&a, &b}) {
+        if (!d->is_object()) continue;
+        if (const auto rIt = d->find("removed"); rIt != d->end() && rIt->is_array()) {
+            for (const auto& idVal : *rIt) {
+                if (!idVal.is_string()) continue;
+                const std::string id = idVal.get<std::string>();
+                if (fieldMap.erase(id) > 0) std::erase(fieldOrder, id);
+                if (removedSet.insert(id).second) removedOrder.push_back(id);
+            }
+        }
+        if (const auto fIt = d->find("fields"); fIt != d->end() && fIt->is_array()) {
+            for (const auto& entry : *fIt) {
+                if (!entry.is_object() || !entry.contains("id") || !entry["id"].is_string()) continue;
+                const std::string id = entry["id"].get<std::string>();
+                if (removedSet.erase(id) > 0) std::erase(removedOrder, id);
+                if (fieldMap.find(id) == fieldMap.end()) fieldOrder.push_back(id);
+                FieldEdits& edits = fieldMap[id];
+                if (const auto uIt = entry.find("unset"); uIt != entry.end() && uIt->is_array()) {
+                    for (const auto& k : *uIt) {
+                        if (!k.is_string()) continue;
+                        const std::string key = k.get<std::string>();
+                        edits.setObj.erase(key);
+                        if (edits.unsetSet.insert(key).second) edits.unsetOrder.push_back(key);
+                    }
+                }
+                if (const auto sIt = entry.find("set"); sIt != entry.end() && sIt->is_object()) {
+                    for (const auto& [k, v] : sIt->items()) {
+                        if (edits.unsetSet.erase(k) > 0) std::erase(edits.unsetOrder, k);
+                        edits.setObj[k] = v;
+                    }
+                }
+            }
+        }
+    }
+
+    Ordered out = Ordered::object();
+    if (!removedOrder.empty()) {
+        Ordered rem = Ordered::array();
+        for (const auto& id : removedOrder) rem.push_back(id);
+        out["removed"] = std::move(rem);
+    }
+    if (!fieldOrder.empty()) {
+        Ordered fields = Ordered::array();
+        for (const auto& id : fieldOrder) {
+            auto& edits = fieldMap.at(id);
+            Ordered entry = Ordered::object();
+            entry["id"] = id;
+            entry["set"] = std::move(edits.setObj);
+            Ordered unsetArr = Ordered::array();
+            for (const auto& k : edits.unsetOrder) unsetArr.push_back(k);
+            entry["unset"] = std::move(unsetArr);
+            fields.push_back(std::move(entry));
+        }
+        out["fields"] = std::move(fields);
+    }
+    if (isShots) {
+        if (b.is_object() && b.contains("orderIds")) out["orderIds"] = b["orderIds"];
+        else if (a.is_object() && a.contains("orderIds")) out["orderIds"] = a["orderIds"];
+        if (b.is_object() && b.contains("order")) out["order"] = b["order"];
+        else if (a.is_object() && a.contains("order")) out["order"] = a["order"];
+    } else {
+        if (b.is_object() && b.contains("order")) out["order"] = b["order"];
+        else if (a.is_object() && a.contains("order")) out["order"] = a["order"];
+    }
+    if (b.is_object() && b.contains("present")) out["present"] = b["present"];
+    else if (a.is_object() && a.contains("present")) out["present"] = a["present"];
+    return out;
+}
+
+std::string composeScriptDeltaJson(std::string_view firstJson, std::string_view secondJson) {
+    const Ordered a = Ordered::parse(firstJson, nullptr, false);
+    const Ordered b = Ordered::parse(secondJson, nullptr, false);
+    if (!a.is_object() || a.empty()) return std::string(secondJson);
+    if (!b.is_object() || b.empty()) return std::string(firstJson);
+
+    const auto getObj = [](const Ordered& o, const char* k) -> Ordered {
+        const auto it = o.find(k);
+        return (it != o.end() && it->is_object()) ? *it : Ordered::object();
+    };
+    Ordered out = Ordered::object();
+    out["kind"] = "script";
+
+    Ordered sections = composeFieldRowDelta(getObj(a, "sections"), getObj(b, "sections"), false);
+    if (!sections.empty()) out["sections"] = std::move(sections);
+    Ordered lines = composeFieldRowDelta(getObj(a, "lines"), getObj(b, "lines"), false);
+    if (!lines.empty()) out["lines"] = std::move(lines);
+    Ordered cast = composeFieldRowDelta(getObj(a, "cast"), getObj(b, "cast"), false);
+    if (!cast.empty()) out["cast"] = std::move(cast);
+
+    std::vector<std::string> lineOrderKeys;
+    std::unordered_map<std::string, Ordered> lineOrderMap;
+    for (const Ordered* d : {&a, &b}) {
+        const auto loIt = d->find("lineOrder");
+        if (loIt == d->end() || !loIt->is_array()) continue;
+        for (const auto& entry : *loIt) {
+            if (!entry.is_object() || !entry.contains("sectionId") || !entry["sectionId"].is_string()) continue;
+            const std::string sid = entry["sectionId"].get<std::string>();
+            if (lineOrderMap.find(sid) == lineOrderMap.end()) lineOrderKeys.push_back(sid);
+            lineOrderMap[sid] = entry;
+        }
+    }
+    if (!lineOrderKeys.empty()) {
+        Ordered lineOrder = Ordered::array();
+        for (const auto& sid : lineOrderKeys) lineOrder.push_back(lineOrderMap.at(sid));
+        out["lineOrder"] = std::move(lineOrder);
+    }
+
+    if (a.contains("meta") || b.contains("meta")) {
+        Ordered meta = composeMetaPatch(getObj(a, "meta"), getObj(b, "meta"));
+        if (!meta["set"].empty() || !meta["unset"].empty()) out["meta"] = std::move(meta);
+    }
+    return savejson::stringify(out, 0);
+}
+
+std::string composeStoryboardDeltaJson(std::string_view firstJson, std::string_view secondJson) {
+    const Ordered a = Ordered::parse(firstJson, nullptr, false);
+    const Ordered b = Ordered::parse(secondJson, nullptr, false);
+    if (!a.is_object() || a.empty()) return std::string(secondJson);
+    if (!b.is_object() || b.empty()) return std::string(firstJson);
+
+    const auto getObj = [](const Ordered& o, const char* k) -> Ordered {
+        const auto it = o.find(k);
+        return (it != o.end() && it->is_object()) ? *it : Ordered::object();
+    };
+    Ordered out = Ordered::object();
+    out["kind"] = "storyboard";
+
+    Ordered shots = composeFieldRowDelta(getObj(a, "shots"), getObj(b, "shots"), true);
+    if (!shots.empty()) out["shots"] = std::move(shots);
+    Ordered scenes = composeFieldRowDelta(getObj(a, "scenes"), getObj(b, "scenes"), false);
+    if (!scenes.empty()) out["scenes"] = std::move(scenes);
+    Ordered beats = composeFieldRowDelta(getObj(a, "beats"), getObj(b, "beats"), false);
+    if (!beats.empty()) out["beats"] = std::move(beats);
+    Ordered sceneClips = composeFieldRowDelta(getObj(a, "sceneClips"), getObj(b, "sceneClips"), false);
+    if (!sceneClips.empty()) out["sceneClips"] = std::move(sceneClips);
+
+    if (a.contains("screenplay") || b.contains("screenplay")) {
+        const Ordered aSp = getObj(a, "screenplay");
+        const Ordered bSp = getObj(b, "screenplay");
+        if (bSp.contains("present") && bSp["present"].is_boolean() && !bSp["present"].get<bool>()) {
+            Ordered sp = Ordered::object();
+            sp["set"] = Ordered::object();
+            sp["unset"] = Ordered::array();
+            sp["present"] = false;
+            out["screenplay"] = std::move(sp);
+        } else {
+            Ordered sp = composeMetaPatch(aSp, bSp);
+            if (bSp.contains("present")) sp["present"] = bSp["present"];
+            else if (aSp.contains("present")) sp["present"] = aSp["present"];
+            if (!sp["set"].empty() || !sp["unset"].empty() || sp.contains("present")) {
+                out["screenplay"] = std::move(sp);
+            }
+        }
+    }
+
+    if (a.contains("meta") || b.contains("meta")) {
+        Ordered meta = composeMetaPatch(getObj(a, "meta"), getObj(b, "meta"));
+        if (!meta["set"].empty() || !meta["unset"].empty()) out["meta"] = std::move(meta);
+    }
     return savejson::stringify(out, 0);
 }
 
@@ -963,6 +1222,12 @@ void pushUndoEntry(sqlite3* db, std::string_view canonicalKind, const std::strin
                 if (payloadFormat == "delta" && canonicalKind == "workflow") {
                     composedForward = composeWorkflowDeltaJson(savesql::textOf(prev, "forward_payload"), forwardPayload);
                     composedInverse = composeWorkflowDeltaJson(inversePayload, savesql::textOf(prev, "inverse_payload"));
+                } else if (payloadFormat == "delta" && canonicalKind == "script") {
+                    composedForward = composeScriptDeltaJson(savesql::textOf(prev, "forward_payload"), forwardPayload);
+                    composedInverse = composeScriptDeltaJson(inversePayload, savesql::textOf(prev, "inverse_payload"));
+                } else if (payloadFormat == "delta" && canonicalKind == "storyboard") {
+                    composedForward = composeStoryboardDeltaJson(savesql::textOf(prev, "forward_payload"), forwardPayload);
+                    composedInverse = composeStoryboardDeltaJson(inversePayload, savesql::textOf(prev, "inverse_payload"));
                 } else if (payloadFormat == "patch") {
                     const Ordered prevF = Ordered::parse(savesql::textOf(prev, "forward_payload"), nullptr, false);
                     const Ordered nextF = Ordered::parse(forwardPayload, nullptr, false);
@@ -1157,6 +1422,87 @@ void persistWorkflowRow(sqlite3* db, const Row& priorRow, const std::string& use
     syncDocumentAssetRefs(db, "workflow", docId, graphJson, nextUpdatedAt);
 }
 
+void persistScriptRow(sqlite3* db, const Row& priorRow, const std::string& userId, const std::string& docId,
+                      const Ordered& nextDoc, std::int64_t nextRev, const std::string& nextUpdatedAt) {
+    const std::string name = nextDoc.contains("name") && nextDoc["name"].is_string()
+                                 ? nextDoc["name"].get<std::string>()
+                                 : savesql::textOf(priorRow, "name");
+    std::optional<std::string> timelineId = savesql::optionalText(priorRow, "timeline_id");
+    if (const auto it = nextDoc.find("timelineId"); it != nextDoc.end()) {
+        if (it->is_null()) timelineId = std::nullopt;
+        else if (it->is_string()) timelineId = it->get<std::string>();
+    }
+    std::optional<std::string> storyboardId = savesql::optionalText(priorRow, "storyboard_id");
+    if (const auto it = nextDoc.find("storyboardId"); it != nextDoc.end()) {
+        if (it->is_null()) storyboardId = std::nullopt;
+        else if (it->is_string()) storyboardId = it->get<std::string>();
+    }
+
+    std::string innerJson;
+    if (nextDoc.contains("document") && nextDoc["document"].is_object() &&
+        !(nextDoc.contains("sections") && nextDoc["sections"].is_array())) {
+        innerJson = savejson::stringify(nextDoc["document"], 0);
+    } else if (nextDoc.contains("name") || nextDoc.contains("timelineId") || nextDoc.contains("storyboardId")) {
+        Ordered clean = Ordered::object();
+        for (const auto& [k, v] : nextDoc.items()) {
+            if (k == "name" || k == "timelineId" || k == "storyboardId") continue;
+            clean[k] = v;
+        }
+        innerJson = savejson::stringify(clean, 0);
+    } else {
+        innerJson = savejson::stringify(nextDoc, 0);
+    }
+
+    Statement upd(db, "UPDATE scripts SET name = ?, document = ?, timeline_id = ?, storyboard_id = ?, "
+                      "revision = ?, updated_at = ?, file_hash = NULL, file_error = NULL WHERE id = ? AND user_id = ?");
+    upd.text(name).text(innerJson);
+    if (timelineId) upd.text(*timelineId);
+    else upd.cell(nullptr);
+    if (storyboardId) upd.text(*storyboardId);
+    else upd.cell(nullptr);
+    if (!upd.integer(nextRev).text(nextUpdatedAt).text(docId).text(userId).done()) {
+        throw store::refuse(ErrorCode::Internal, std::string("failed updating script row: ") + sqlite3_errmsg(db));
+    }
+    syncDocumentAssetRefs(db, "script", docId, innerJson, nextUpdatedAt);
+}
+
+void persistStoryboardRow(sqlite3* db, const Row& priorRow, const std::string& userId, const std::string& docId,
+                          const Ordered& nextDoc, std::int64_t nextRev, const std::string& nextUpdatedAt) {
+    const std::string name = nextDoc.contains("name") && nextDoc["name"].is_string()
+                                 ? nextDoc["name"].get<std::string>()
+                                 : savesql::textOf(priorRow, "name");
+    std::optional<std::string> timelineId = savesql::optionalText(priorRow, "timeline_id");
+    if (const auto it = nextDoc.find("timelineId"); it != nextDoc.end()) {
+        if (it->is_null()) timelineId = std::nullopt;
+        else if (it->is_string()) timelineId = it->get<std::string>();
+    }
+
+    std::string innerJson;
+    if (nextDoc.contains("document") && nextDoc["document"].is_object() &&
+        !(nextDoc.contains("shots") && nextDoc["shots"].is_array())) {
+        innerJson = savejson::stringify(nextDoc["document"], 0);
+    } else if (nextDoc.contains("name") || nextDoc.contains("timelineId")) {
+        Ordered clean = Ordered::object();
+        for (const auto& [k, v] : nextDoc.items()) {
+            if (k == "name" || k == "timelineId") continue;
+            clean[k] = v;
+        }
+        innerJson = savejson::stringify(clean, 0);
+    } else {
+        innerJson = savejson::stringify(nextDoc, 0);
+    }
+
+    Statement upd(db, "UPDATE storyboards SET name = ?, document = ?, timeline_id = ?, "
+                      "revision = ?, updated_at = ?, file_hash = NULL, file_error = NULL WHERE id = ? AND user_id = ?");
+    upd.text(name).text(innerJson);
+    if (timelineId) upd.text(*timelineId);
+    else upd.cell(nullptr);
+    if (!upd.integer(nextRev).text(nextUpdatedAt).text(docId).text(userId).done()) {
+        throw store::refuse(ErrorCode::Internal, std::string("failed updating storyboard row: ") + sqlite3_errmsg(db));
+    }
+    syncDocumentAssetRefs(db, "storyboard", docId, innerJson, nextUpdatedAt);
+}
+
 void persistColumnDocumentRow(sqlite3* db, const LoadedDoc& loaded, const std::string& userId,
                               const std::string& nextDocJson, std::int64_t nextRev,
                               const std::string& nextUpdatedAt, const std::string& actorInstance) {
@@ -1166,6 +1512,22 @@ void persistColumnDocumentRow(sqlite3* db, const LoadedDoc& loaded, const std::s
             throw store::refuse(ErrorCode::Validation, "workflow document must be a JSON object");
         }
         persistWorkflowRow(db, loaded.row, userId, loaded.id, parsed, nextRev, nextUpdatedAt, actorInstance);
+        return;
+    }
+    if (loaded.kind == "script") {
+        const Ordered parsed = Ordered::parse(nextDocJson, nullptr, false);
+        if (!parsed.is_object()) {
+            throw store::refuse(ErrorCode::Validation, "script document must be a JSON object");
+        }
+        persistScriptRow(db, loaded.row, userId, loaded.id, parsed, nextRev, nextUpdatedAt);
+        return;
+    }
+    if (loaded.kind == "storyboard") {
+        const Ordered parsed = Ordered::parse(nextDocJson, nullptr, false);
+        if (!parsed.is_object()) {
+            throw store::refuse(ErrorCode::Validation, "storyboard document must be a JSON object");
+        }
+        persistStoryboardRow(db, loaded.row, userId, loaded.id, parsed, nextRev, nextUpdatedAt);
         return;
     }
     std::string sql = "UPDATE " + loaded.table + " SET document = ?, revision = ?, updated_at = ?, file_hash = NULL, file_error = NULL";
@@ -1408,6 +1770,26 @@ void mapWorkflowCoreFailure(const nodetool::document_cores::workflow::WorkflowOp
                         std::move(data));
 }
 
+void mapScriptCoreFailure(const nodetool::document_cores::script::ScriptOpOutcome& res) {
+    Json data = {{"code", res.errorCode}};
+    if (res.failedIndex) {
+        data["failedIndex"] = *res.failedIndex;
+    }
+    throw store::refuse(ErrorCode::Validation,
+                        res.errorMessage.empty() ? ("script op failed: " + res.errorCode) : res.errorMessage,
+                        std::move(data));
+}
+
+void mapStoryboardCoreFailure(const nodetool::document_cores::storyboard::StoryboardOpOutcome& res) {
+    Json data = {{"code", res.errorCode}};
+    if (res.failedIndex) {
+        data["failedIndex"] = *res.failedIndex;
+    }
+    throw store::refuse(ErrorCode::Validation,
+                        res.errorMessage.empty() ? ("storyboard op failed: " + res.errorCode) : res.errorMessage,
+                        std::move(data));
+}
+
 RowWriteOutcome handleApplyOpOrBatch(sqlite3* db, const WriteRequest& request, bool isBatch) {
     const Ordered body = request.input.empty() ? Ordered::object() : Ordered::parse(request.input, nullptr, false);
     if (!body.is_object()) {
@@ -1512,41 +1894,81 @@ RowWriteOutcome handleApplyOpOrBatch(sqlite3* db, const WriteRequest& request, b
                              {"currentUpdatedAt", loaded.updatedAt}});
     }
 
-    if (kind != "workflow") {
+    if (kind != "workflow" && kind != "script" && kind != "storyboard") {
         throw store::refuse(ErrorCode::Unsupported,
                             "No native C++ document core registered yet for kind \"" + std::string(kind) +
                                 "\"; use documents.commitPatch");
     }
 
     const Ordered currentDoc = documentPayloadOf(db, request.userId, loaded);
-    workflow_core core;
-    const auto initRes = core.init(savejson::stringify(currentDoc, 0));
-    if (!initRes.ok) {
-        throw store::refuse(ErrorCode::Corrupt, "failed initializing workflow core: " + initRes.errorMessage);
-    }
-    const auto res = isBatch ? core.applyBatch(opOrOpsJson, idSeed, contractsJson)
-                             : core.applyOp(opOrOpsJson, idSeed, 0, contractsJson);
-    if (!res.ok) {
-        mapWorkflowCoreFailure(res);
-    }
-
     const std::int64_t nextRev = loaded.revision + 1;
     const std::string nextUpdatedAt = store::nextIsoAfter(loaded.updatedAt);
-    const std::string forwardDelta = savejson::stringify(res.delta, 0);
-    const std::string inverseDelta = savejson::stringify(res.inverseDelta, 0);
-    const bool deltaOmitted = forwardDelta.size() > kMaxInlineDeltaBytes;
+    std::string forwardDelta;
+    std::string inverseDelta;
+    std::optional<Json> idMap;
 
-    persistWorkflowRow(db, loaded.row, request.userId, loaded.id, res.document, nextRev, nextUpdatedAt, actorInstance);
+    if (kind == "workflow") {
+        workflow_core core;
+        const auto initRes = core.init(savejson::stringify(currentDoc, 0));
+        if (!initRes.ok) {
+            throw store::refuse(ErrorCode::Corrupt, "failed initializing workflow core: " + initRes.errorMessage);
+        }
+        const auto res = isBatch ? core.applyBatch(opOrOpsJson, idSeed, contractsJson)
+                                 : core.applyOp(opOrOpsJson, idSeed, 0, contractsJson);
+        if (!res.ok) {
+            mapWorkflowCoreFailure(res);
+        }
+        forwardDelta = savejson::stringify(res.delta, 0);
+        inverseDelta = savejson::stringify(res.inverseDelta, 0);
+        if (res.idMap.is_object() && !res.idMap.empty()) {
+            idMap = Json::parse(savejson::stringify(res.idMap, 0));
+        }
+        persistWorkflowRow(db, loaded.row, request.userId, loaded.id, res.document, nextRev, nextUpdatedAt, actorInstance);
+    } else if (kind == "script") {
+        const Ordered env = buildCoreEnvelope(loaded, currentDoc);
+        script_core core;
+        const auto initRes = core.init(savejson::stringify(env, 0));
+        if (!initRes.ok) {
+            throw store::refuse(ErrorCode::Corrupt, "failed initializing script core: " + initRes.errorMessage);
+        }
+        const auto res = isBatch ? core.applyBatch(opOrOpsJson, idSeed)
+                                 : core.applyOp(opOrOpsJson, idSeed, 0);
+        if (!res.ok) {
+            mapScriptCoreFailure(res);
+        }
+        forwardDelta = savejson::stringify(res.delta, 0);
+        inverseDelta = savejson::stringify(res.inverseDelta, 0);
+        if (res.idMap.is_object() && !res.idMap.empty()) {
+            idMap = Json::parse(savejson::stringify(res.idMap, 0));
+        }
+        persistScriptRow(db, loaded.row, request.userId, loaded.id, res.document, nextRev, nextUpdatedAt);
+    } else {
+        const Ordered env = buildCoreEnvelope(loaded, currentDoc);
+        storyboard_core core;
+        const auto initRes = core.init(savejson::stringify(env, 0));
+        if (!initRes.ok) {
+            throw store::refuse(ErrorCode::Corrupt, "failed initializing storyboard core: " + initRes.errorMessage);
+        }
+        const auto res = isBatch ? core.applyBatch(opOrOpsJson, idSeed)
+                                 : core.applyOp(opOrOpsJson, idSeed, 0);
+        if (!res.ok) {
+            mapStoryboardCoreFailure(res);
+        }
+        forwardDelta = savejson::stringify(res.delta, 0);
+        inverseDelta = savejson::stringify(res.inverseDelta, 0);
+        if (res.idMap.is_object() && !res.idMap.empty()) {
+            idMap = Json::parse(savejson::stringify(res.idMap, 0));
+        }
+        persistStoryboardRow(db, loaded.row, request.userId, loaded.id, res.document, nextRev, nextUpdatedAt);
+    }
+
+    const bool deltaOmitted = forwardDelta.size() > kMaxInlineDeltaBytes;
     pushUndoEntry(db, kind, loaded.id, request.userId, request.userId, actorInstance, mutationId,
                   loaded.revision, nextRev, label, groupId, "delta", forwardDelta, inverseDelta, nextUpdatedAt);
     appendRevisionDelta(db, kind, loaded.id, request.userId, loaded.revision, nextRev, "apply",
                         mutationId, actorInstance, forwardDelta, deltaOmitted, forwardDelta.size(), nextUpdatedAt);
 
     const Json history = queryHistorySummary(db, kind, loaded.id);
-    std::optional<Json> idMap;
-    if (res.idMap.is_object() && !res.idMap.empty()) {
-        idMap = Json::parse(savejson::stringify(res.idMap, 0));
-    }
     auto built = buildMutationReply(loaded, nextRev, nextUpdatedAt, mutationId, actorInstance,
                                     request.userId, forwardDelta, history, idMap);
     recordLiveMutation(db, kind, loaded.id, mutationId, nextRev, nextUpdatedAt, loaded.schemaVersion,
@@ -1916,6 +2338,36 @@ RowWriteOutcome handleUndoOrRedo(sqlite3* db, const fs::path& database, const Fo
                                     "failed applying workflow " + direction + " delta: " + deltaRes.errorMessage);
             }
             persistWorkflowRow(db, loaded.row, request.userId, loaded.id, deltaRes.document, nextRev, nextUpdatedAt, actorInstance);
+            emittedDelta = applyPayload;
+        } else if (payloadFormat == "delta" && kind == "script") {
+            const Ordered currentDoc = documentPayloadOf(db, request.userId, loaded);
+            const Ordered env = buildCoreEnvelope(loaded, currentDoc);
+            script_core core;
+            const auto initRes = core.init(savejson::stringify(env, 0));
+            if (!initRes.ok) {
+                throw store::refuse(ErrorCode::Corrupt, "failed initializing script core: " + initRes.errorMessage);
+            }
+            const auto deltaRes = core.applyDelta(applyPayload);
+            if (!deltaRes.ok) {
+                throw store::refuse(ErrorCode::Validation,
+                                    "failed applying script " + direction + " delta: " + deltaRes.errorMessage);
+            }
+            persistScriptRow(db, loaded.row, request.userId, loaded.id, deltaRes.document, nextRev, nextUpdatedAt);
+            emittedDelta = applyPayload;
+        } else if (payloadFormat == "delta" && kind == "storyboard") {
+            const Ordered currentDoc = documentPayloadOf(db, request.userId, loaded);
+            const Ordered env = buildCoreEnvelope(loaded, currentDoc);
+            storyboard_core core;
+            const auto initRes = core.init(savejson::stringify(env, 0));
+            if (!initRes.ok) {
+                throw store::refuse(ErrorCode::Corrupt, "failed initializing storyboard core: " + initRes.errorMessage);
+            }
+            const auto deltaRes = core.applyDelta(applyPayload);
+            if (!deltaRes.ok) {
+                throw store::refuse(ErrorCode::Validation,
+                                    "failed applying storyboard " + direction + " delta: " + deltaRes.errorMessage);
+            }
+            persistStoryboardRow(db, loaded.row, request.userId, loaded.id, deltaRes.document, nextRev, nextUpdatedAt);
             emittedDelta = applyPayload;
         } else if (payloadFormat == "patch") {
             if (isFileAuthoritativeKind(kind)) {

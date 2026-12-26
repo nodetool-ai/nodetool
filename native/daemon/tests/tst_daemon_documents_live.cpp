@@ -792,6 +792,475 @@ void drainFlushAndStartupCrashRecovery() {
     finish(f);
 }
 
+// 7. Phase 3 Wave 2A: native "script" live RPCs (applyOp, applyBatch + failedIndex rollback,
+//    idSeed minting, envelope SQL column sync, undo/redo + getDeltasSince contiguity,
+//    groupId 500 ms coalescing, checkpoint folder flush with zero version row, uiHint, asset-ref sync).
+void scriptLiveEndToEnd() {
+    const Fixture f = makeFixture("doclive-script", 1);
+    const std::string projId = f.users.at("1").at("projectId").get<std::string>();
+    const std::string scriptId = hex32();
+    const std::string tlId = hex32();
+    const std::string sbId = hex32();
+    const std::string audioAssetId = hex32();
+    const std::string now = "2026-12-26T11:00:00.000Z";
+    const fs::path diskPath = f.folder("1") / "Scripts" / "Demo.script.json";
+    fs::create_directories(diskPath.parent_path());
+    {
+        std::ofstream out(diskPath, std::ios::binary);
+        out << R"({"format":"nodetool.script","version":1,"id":")" << scriptId << R"(","document":{"cast":[],"sections":[]}})" << "\n";
+    }
+    const std::string initialHash = wire::sha256Hex(readFile(diskPath));
+    execSql(f.database,
+            "INSERT INTO scripts (id, user_id, project_id, name, document, timeline_id, storyboard_id, "
+            "file_path, file_hash, revision, created_at, updated_at) VALUES ('" +
+                scriptId + "', '1', '" + projId + "', 'Original Script', '{\"cast\":[],\"sections\":[]}', NULL, NULL, "
+                "'Scripts/Demo.script.json', '" + initialHash + "', 0, '" + now + "', '" + now + "');");
+
+    auto client = connect(f.database);
+    Watch watch;
+    watch.attach(*client, "script", scriptId);
+    require(watch.waitCount(1), "script initial resync");
+    const std::size_t baseEvents = watch.events->size();
+
+    // getSnapshot returns clean bare inner document.
+    const Json snap0 = decodeReply(okValue(client->call("documents.getSnapshot", {{"kind", "script"}, {"id", scriptId}}).wait(), "script snap0"));
+    require(snap0.at("kind") == "script" && snap0.at("revision") == 0, "script snap0 rev 0");
+    require(snap0.at("document").contains("sections") && !snap0.at("document").contains("document"), "script snapshot returns clean inner doc");
+
+    // 1. applyOp with idSeed minting (creates section + line deterministically).
+    const std::string tabA = hex32();
+    const std::string mut1 = hex32();
+    const Json op1 = decodeReply(okValue(client->call("documents.applyOp",
+                                                      {{"kind", "script"},
+                                                       {"id", scriptId},
+                                                       {"op", {{"op", "addScriptLine"}}},
+                                                       {"expectedRevision", 0},
+                                                       {"mutationId", mut1},
+                                                       {"idSeed", mut1},
+                                                       {"label", "Add line"},
+                                                       {"editingInstance", tabA}}).wait(),
+                                         "script addScriptLine"));
+    require(op1.at("revision") == 1 && op1.at("baseRevision") == 0 && op1.at("replayed") == false, "script rev 0->1");
+    require(op1.contains("idMap") && op1.at("idMap").contains("line") && op1.at("idMap").contains("section"),
+            "script addScriptLine minted line & section IDs");
+    const std::string lineId = op1.at("idMap").at("line").get<std::string>();
+    const std::string sectionId = op1.at("idMap").at("section").get<std::string>();
+    require(lineId.size() == 32 && sectionId.size() == 32, "script minted 32-hex IDs");
+    require(querySqlText(f.database, "SELECT file_hash FROM scripts WHERE id = '" + scriptId + "'").empty(),
+            "script live commit set file_hash = NULL");
+
+    // Replay same mutationId -> replayed=true with identical idMap.
+    const Json op1Replay = decodeReply(okValue(client->call("documents.applyOp",
+                                                            {{"kind", "script"},
+                                                             {"id", scriptId},
+                                                             {"op", {{"op", "addScriptLine"}}},
+                                                             {"expectedRevision", 0},
+                                                             {"mutationId", mut1},
+                                                             {"idSeed", mut1},
+                                                             {"label", "Add line"},
+                                                             {"editingInstance", tabA}}).wait(),
+                                               "script replay"));
+    require(op1Replay.at("replayed") == true && op1Replay.at("idMap").at("line") == lineId, "script idempotent replay");
+
+    // 2. groupId 500 ms coalescing: two text edits fold into 1 undo entry, 2 revision deltas!
+    const std::string mut2 = hex32();
+    const std::string mut3 = hex32();
+    (void)okValue(client->call("documents.applyOp",
+                               {{"kind", "script"},
+                                {"id", scriptId},
+                                {"op", {{"op", "patchScriptLineText"}, {"lineId", lineId}, {"text", "Hel"}}},
+                                {"expectedRevision", 1},
+                                {"mutationId", mut2},
+                                {"groupId", "line:" + lineId},
+                                {"label", "Type line"},
+                                {"editingInstance", tabA}}).wait(),
+                  "script coalesce 1");
+    const Json op3 = decodeReply(okValue(client->call("documents.applyOp",
+                                                      {{"kind", "script"},
+                                                       {"id", scriptId},
+                                                       {"op", {{"op", "patchScriptLineText"}, {"lineId", lineId}, {"text", "Hello world"}}},
+                                                       {"expectedRevision", 2},
+                                                       {"mutationId", mut3},
+                                                       {"groupId", "line:" + lineId},
+                                                       {"label", "Type line"},
+                                                       {"editingInstance", tabA}}).wait(),
+                                         "script coalesce 2"));
+    require(op3.at("revision") == 3 && op3.at("history").at("undoDepth") == 2,
+            "script 500 ms groupId coalesced into 1 undo entry (depth 2)");
+
+    // 3. applyBatch failure rolls back atomically and reports failedIndex!
+    {
+        Raw rawCheck = Raw::open(f.database);
+        const auto badId = rawCheck.request("documents.applyBatch",
+                                            {{"kind", "script"},
+                                             {"id", scriptId},
+                                             {"ops",
+                                              {{{"op", "setScriptMeta"}, {"name", "RolledBack"}},
+                                               {{"op", "patchScriptLineText"}, {"lineId", "nonexistent"}, {"text", "nope"}}}},
+                                             {"expectedRevision", 3},
+                                             {"mutationId", hex32()}});
+        const wire::Response badResp = rawCheck.response(badId);
+        require(!badResp.ok() && badResp.error.has_value(), "script invalid batch rejected");
+        require(badResp.error->data.contains("failedIndex") && badResp.error->data.at("failedIndex") == 1,
+                "script failed batch reports failedIndex=1");
+    }
+    require(querySqlText(f.database, "SELECT name FROM scripts WHERE id = '" + scriptId + "'") == "Original Script",
+            "script failed batch rolled back SQL name");
+
+    // 4. applyBatch valid: syncs SQL name/timeline_id/storyboard_id AND appends take with assetId (syncDocumentAssetRefs)!
+    const std::string mut4 = hex32();
+    const Json batchRes = decodeReply(okValue(client->call("documents.applyBatch",
+                                                           {{"kind", "script"},
+                                                            {"id", scriptId},
+                                                            {"ops",
+                                                             {{{"op", "setScriptMeta"},
+                                                               {"name", "Renamed Script"},
+                                                               {"timelineId", tlId},
+                                                               {"storyboardId", sbId}},
+                                                              {{"op", "appendScriptTake"},
+                                                               {"lineId", lineId},
+                                                               {"take",
+                                                                {{"id", "take-1"},
+                                                                 {"assetId", audioAssetId},
+                                                                 {"durationMs", 1500},
+                                                                 {"textSnapshot", "Hello world"}}}}}},
+                                                            {"expectedRevision", 3},
+                                                            {"mutationId", mut4},
+                                                            {"label", "Link & voice"}}).wait(),
+                                              "script applyBatch"));
+    require(batchRes.at("revision") == 4 && batchRes.at("history").at("undoDepth") == 3, "script batch rev 4");
+    require(querySqlText(f.database, "SELECT name FROM scripts WHERE id = '" + scriptId + "'") == "Renamed Script",
+            "script SQL name synced");
+    require(querySqlText(f.database, "SELECT timeline_id FROM scripts WHERE id = '" + scriptId + "'") == tlId,
+            "script SQL timeline_id synced");
+    require(querySqlText(f.database, "SELECT storyboard_id FROM scripts WHERE id = '" + scriptId + "'") == sbId,
+            "script SQL storyboard_id synced");
+    const Json storedDocJson = Json::parse(querySqlText(f.database, "SELECT document FROM scripts WHERE id = '" + scriptId + "'"));
+    require(!storedDocJson.contains("name") && !storedDocJson.contains("timelineId") && !storedDocJson.contains("storyboardId") &&
+                !storedDocJson.contains("document") && storedDocJson.contains("sections"),
+            "scripts.document column stores clean inner document JSON");
+    require(querySqlText(f.database,
+                         "SELECT COUNT(*) FROM nodetool_document_refs WHERE document_type = 'script' AND document_id = '" +
+                             scriptId + "' AND file = '" + audioAssetId + "'") == "2",
+            "script syncDocumentAssetRefs recorded viewer+editor refs for take assetId");
+
+    // 5. Undo reverts SQL metadata + take + asset refs; undo again reverts entire coalesced text burst!
+    const Json undo1 = decodeReply(okValue(client->call("documents.undo",
+                                                        {{"kind", "script"},
+                                                         {"id", scriptId},
+                                                         {"expectedRevision", 4},
+                                                         {"mutationId", hex32()}}).wait(),
+                                           "script undo batch"));
+    require(undo1.at("revision") == 5 && undo1.at("history").at("canRedo") == true, "script undo rev 5");
+    require(querySqlText(f.database, "SELECT name FROM scripts WHERE id = '" + scriptId + "'") == "Original Script",
+            "script undo restored SQL name");
+    require(querySqlText(f.database, "SELECT COALESCE(timeline_id, '') FROM scripts WHERE id = '" + scriptId + "'").empty(),
+            "script undo restored SQL timeline_id=NULL");
+    require(querySqlText(f.database, "SELECT COALESCE(storyboard_id, '') FROM scripts WHERE id = '" + scriptId + "'").empty(),
+            "script undo restored SQL storyboard_id=NULL");
+    require(querySqlText(f.database,
+                         "SELECT COUNT(*) FROM nodetool_document_refs WHERE document_type = 'script' AND document_id = '" +
+                             scriptId + "' AND file = '" + audioAssetId + "'") == "0",
+            "script undo removed audioAssetId from nodetool_document_refs");
+
+    const Json undo2 = decodeReply(okValue(client->call("documents.undo",
+                                                        {{"kind", "script"},
+                                                         {"id", scriptId},
+                                                         {"expectedRevision", 5},
+                                                         {"mutationId", hex32()}}).wait(),
+                                           "script undo coalesced"));
+    require(undo2.at("revision") == 6, "script undo coalesced rev 6");
+    const Json snapAfterUndo2 = decodeReply(okValue(client->call("documents.getSnapshot", {{"kind", "script"}, {"id", scriptId}}).wait(), "snap undo2"));
+    require(snapAfterUndo2.at("document").at("sections")[0].at("lines")[0].at("text") == "",
+            "undoing coalesced groupId reverted all typed text to empty");
+
+    // 6. Redo x2 restores coalesced text AND batch metadata + asset refs!
+    const Json redo1 = decodeReply(okValue(client->call("documents.redo",
+                                                        {{"kind", "script"},
+                                                         {"id", scriptId},
+                                                         {"expectedRevision", 6},
+                                                         {"mutationId", hex32()}}).wait(),
+                                           "script redo 1"));
+    require(redo1.at("revision") == 7, "script redo 1 rev 7");
+    const Json snapAfterRedo1 = decodeReply(okValue(client->call("documents.getSnapshot", {{"kind", "script"}, {"id", scriptId}}).wait(), "snap redo1"));
+    require(snapAfterRedo1.at("document").at("sections")[0].at("lines")[0].at("text") == "Hello world",
+            "redoing coalesced groupId restored final typed text");
+
+    const Json redo2 = decodeReply(okValue(client->call("documents.redo",
+                                                        {{"kind", "script"},
+                                                         {"id", scriptId},
+                                                         {"expectedRevision", 7},
+                                                         {"mutationId", hex32()}}).wait(),
+                                           "script redo 2"));
+    require(redo2.at("revision") == 8, "script redo 2 rev 8");
+    require(querySqlText(f.database, "SELECT name FROM scripts WHERE id = '" + scriptId + "'") == "Renamed Script",
+            "script redo restored SQL name");
+    require(querySqlText(f.database, "SELECT timeline_id FROM scripts WHERE id = '" + scriptId + "'") == tlId,
+            "script redo restored SQL timeline_id");
+    require(querySqlText(f.database,
+                         "SELECT COUNT(*) FROM nodetool_document_refs WHERE document_type = 'script' AND document_id = '" +
+                             scriptId + "' AND file = '" + audioAssetId + "'") == "2",
+            "script redo restored asset refs");
+
+    // 7. getDeltasSince(0) is strictly contiguous across 1..8 (apply + undo + redo)!
+    const Json deltas = decodeReply(okValue(client->call("documents.getDeltasSince",
+                                                         {{"kind", "script"}, {"id", scriptId}, {"fromRevision", 0}}).wait(),
+                                            "script getDeltasSince"));
+    require(deltas.at("fullReloadRequired") == false && deltas.at("currentRevision") == 8, "script contiguous deltas 0..8");
+    require(deltas.at("deltas").size() == 8, "script 8 contiguous deltas");
+    require(deltas.at("deltas")[4].at("transitionType") == "undo" &&
+                deltas.at("deltas")[7].at("transitionType") == "redo",
+            "script delta transitionTypes preserved");
+
+    // 8. uiHint live fanout without advancing head.
+    const std::uint64_t headBeforeHint = status(*client).at("head").get<std::uint64_t>();
+    Raw rawSub = Raw::open(f.database);
+    (void)rawSub.call("changes.subscribe", {{"kinds", {"script"}}, {"id", scriptId}});
+    (void)okValue(client->call("documents.uiHint",
+                               {{"kind", "script"},
+                                {"id", scriptId},
+                                {"hintType", "switch_tab"},
+                                {"payload", {{"tab", "script"}}},
+                                {"editingInstance", tabA}}).wait(),
+                  "script uiHint");
+    const wire::Frame hintFrame = need(rawSub.read(milliseconds(5000)), "script live uiHint frame");
+    const auto parsedHint = okValue(wire::parseEventFrame(hintFrame.header), "parse script uiHint");
+    require(parsedHint.event && parsedHint.event->change == wire::Change::UiHint && parsedHint.event->kind == "script",
+            "script uiHint event received");
+    require(status(*client).at("head").get<std::uint64_t>() == headBeforeHint, "script uiHint did not advance feed head");
+
+    // 9. checkpoint flushes folder file synchronously with NO versionId (no draft version table).
+    const Json cp = decodeReply(okValue(client->call("documents.checkpoint",
+                                                     {{"kind", "script"}, {"id", scriptId}, {"expectedRevision", 8}}).wait(),
+                                        "script checkpoint"));
+    require(cp.at("revision") == 8 && cp.contains("fileHash") && !cp.contains("versionId"),
+            "script checkpoint flushed file and omitted versionId");
+    const std::string diskText = readFile(diskPath);
+    require(diskText.find("Hello world") != std::string::npos && diskText.find(audioAssetId) != std::string::npos,
+            "script checkpoint wrote latest document to disk");
+    require(querySqlText(f.database, "SELECT file_hash FROM scripts WHERE id = '" + scriptId + "'") ==
+                cp.at("fileHash").get<std::string>(),
+            "script checkpoint updated file_hash");
+    (void)baseEvents;
+
+    close(client);
+    finish(f);
+}
+
+// 8. Phase 3 Wave 2A: native "storyboard" live RPCs (applyOp, applyBatch + failedIndex rollback,
+//    idSeed minting, envelope SQL column sync, undo/redo + getDeltasSince contiguity,
+//    groupId 500 ms coalescing, checkpoint folder flush with zero version row, uiHint, asset-ref sync).
+void storyboardLiveEndToEnd() {
+    const Fixture f = makeFixture("doclive-storyboard", 1);
+    const std::string projId = f.users.at("1").at("projectId").get<std::string>();
+    const std::string sbId = hex32();
+    const std::string tlId = hex32();
+    const std::string keyframeAssetId = hex32();
+    const std::string now = "2026-12-26T11:10:00.000Z";
+    const fs::path diskPath = f.folder("1") / "Storyboards" / "Demo.storyboard.json";
+    fs::create_directories(diskPath.parent_path());
+    {
+        std::ofstream out(diskPath, std::ios::binary);
+        out << R"({"format":"nodetool.storyboard","version":1,"id":")" << sbId << R"(","document":{"shots":[]}})" << "\n";
+    }
+    const std::string initialHash = wire::sha256Hex(readFile(diskPath));
+    execSql(f.database,
+            "INSERT INTO storyboards (id, user_id, project_id, name, document, timeline_id, "
+            "file_path, file_hash, revision, created_at, updated_at) VALUES ('" +
+                sbId + "', '1', '" + projId + "', 'Original Board', '{\"shots\":[]}', NULL, "
+                "'Storyboards/Demo.storyboard.json', '" + initialHash + "', 0, '" + now + "', '" + now + "');");
+
+    auto client = connect(f.database);
+    const std::string tabA = hex32();
+
+    // 1. applyOp createScene with idSeed minting (mints scene + shot IDs deterministically).
+    const std::string mut1 = hex32();
+    const Json op1 = decodeReply(okValue(client->call("documents.applyOp",
+                                                      {{"kind", "storyboard"},
+                                                       {"id", sbId},
+                                                       {"op", {{"op", "createScene"}, {"slugline", "INT. STUDIO - DAY"}}},
+                                                       {"expectedRevision", 0},
+                                                       {"mutationId", mut1},
+                                                       {"idSeed", mut1},
+                                                       {"label", "Create scene"},
+                                                       {"editingInstance", tabA}}).wait(),
+                                         "storyboard createScene"));
+    require(op1.at("revision") == 1 && op1.at("replayed") == false, "storyboard rev 0->1");
+    require(op1.contains("idMap") && op1.at("idMap").contains("scene") && op1.at("idMap").contains("shot"),
+            "storyboard createScene minted scene & shot IDs");
+    const std::string sceneId = op1.at("idMap").at("scene").get<std::string>();
+    const std::string shot1Id = op1.at("idMap").at("shot").get<std::string>();
+    require(sceneId.size() == 32 && shot1Id.size() == 32, "storyboard minted 32-hex IDs");
+    require(querySqlText(f.database, "SELECT file_hash FROM storyboards WHERE id = '" + sbId + "'").empty(),
+            "storyboard live commit set file_hash = NULL");
+
+    // 2. groupId 500 ms coalescing across two different fields (action + slug) on the same shot!
+    const std::string mut2 = hex32();
+    const std::string mut3 = hex32();
+    (void)okValue(client->call("documents.applyOp",
+                               {{"kind", "storyboard"},
+                                {"id", sbId},
+                                {"op", {{"op", "patchShotField"}, {"shotId", shot1Id}, {"field", "action"}, {"value", "Camera glides in"}}},
+                                {"expectedRevision", 1},
+                                {"mutationId", mut2},
+                                {"groupId", "shot:" + shot1Id},
+                                {"label", "Edit shot"},
+                                {"editingInstance", tabA}}).wait(),
+                  "storyboard coalesce 1");
+    const Json op3 = decodeReply(okValue(client->call("documents.applyOp",
+                                                      {{"kind", "storyboard"},
+                                                       {"id", sbId},
+                                                       {"op", {{"op", "patchShotField"}, {"shotId", shot1Id}, {"field", "slug"}, {"value", "Opening"}}},
+                                                       {"expectedRevision", 2},
+                                                       {"mutationId", mut3},
+                                                       {"groupId", "shot:" + shot1Id},
+                                                       {"label", "Edit shot"},
+                                                       {"editingInstance", tabA}}).wait(),
+                                         "storyboard coalesce 2"));
+    require(op3.at("revision") == 3 && op3.at("history").at("undoDepth") == 2,
+            "storyboard 500 ms groupId coalesced into 1 undo entry (depth 2)");
+
+    // 3. applyBatch failure rolls back atomically with failedIndex!
+    {
+        Raw rawCheck = Raw::open(f.database);
+        const auto badId = rawCheck.request("documents.applyBatch",
+                                            {{"kind", "storyboard"},
+                                             {"id", sbId},
+                                             {"ops",
+                                              {{{"op", "setBoardMeta"}, {"name", "ShouldRollback"}},
+                                               {{"op", "removeShot"}, {"shotId", "missing-shot"}}}},
+                                             {"expectedRevision", 3},
+                                             {"mutationId", hex32()}});
+        const wire::Response badResp = rawCheck.response(badId);
+        require(!badResp.ok() && badResp.error.has_value() && badResp.error->data.contains("failedIndex") &&
+                    badResp.error->data.at("failedIndex") == 1,
+                "storyboard failed batch rolled back with failedIndex=1");
+    }
+    require(querySqlText(f.database, "SELECT name FROM storyboards WHERE id = '" + sbId + "'") == "Original Board",
+            "storyboard failed batch left SQL name untouched");
+
+    // 4. applyBatch valid: updates SQL name + timeline_id, adds shot2, assigns keyframe asset (syncDocumentAssetRefs)!
+    const std::string mut4 = hex32();
+    const Json batchRes = decodeReply(okValue(client->call("documents.applyBatch",
+                                                           {{"kind", "storyboard"},
+                                                            {"id", sbId},
+                                                            {"ops",
+                                                             {{{"op", "setBoardMeta"}, {"name", "Director Cut"}, {"timelineId", tlId}},
+                                                              {{"op", "insertShot"}, {"afterShotId", shot1Id}},
+                                                              {{"op", "assignShotMedia"},
+                                                               {"shotId", shot1Id},
+                                                               {"mediaKind", "image"},
+                                                               {"assetId", keyframeAssetId},
+                                                               {"uri", "asset://" + keyframeAssetId}}}},
+                                                            {"expectedRevision", 3},
+                                                            {"mutationId", mut4},
+                                                            {"idSeed", mut4},
+                                                            {"label", "Board update"}}).wait(),
+                                              "storyboard applyBatch"));
+    require(batchRes.at("revision") == 4 && batchRes.at("history").at("undoDepth") == 3, "storyboard batch rev 4");
+    require(batchRes.contains("idMap") && batchRes.at("idMap").contains("shot"), "storyboard batch minted shot2 id");
+    require(querySqlText(f.database, "SELECT name FROM storyboards WHERE id = '" + sbId + "'") == "Director Cut",
+            "storyboard SQL name synced");
+    require(querySqlText(f.database, "SELECT timeline_id FROM storyboards WHERE id = '" + sbId + "'") == tlId,
+            "storyboard SQL timeline_id synced");
+    const Json storedDoc = Json::parse(querySqlText(f.database, "SELECT document FROM storyboards WHERE id = '" + sbId + "'"));
+    require(!storedDoc.contains("name") && !storedDoc.contains("timelineId") && !storedDoc.contains("document") &&
+                storedDoc.at("shots").size() == 2,
+            "storyboards.document column stores clean inner document JSON");
+    require(querySqlText(f.database,
+                         "SELECT COUNT(*) FROM nodetool_document_refs WHERE document_type = 'storyboard' AND document_id = '" +
+                             sbId + "' AND file = '" + keyframeAssetId + "'") == "2",
+            "storyboard syncDocumentAssetRefs recorded viewer+editor refs for keyframe asset");
+
+    // 5. Undo reverts batch (name, timeline_id, shot2, asset ref); undo again reverts BOTH coalesced fields (action + slug)!
+    const Json undo1 = decodeReply(okValue(client->call("documents.undo",
+                                                        {{"kind", "storyboard"},
+                                                         {"id", sbId},
+                                                         {"expectedRevision", 4},
+                                                         {"mutationId", hex32()}}).wait(),
+                                           "storyboard undo batch"));
+    require(undo1.at("revision") == 5, "storyboard undo 1 rev 5");
+    require(querySqlText(f.database, "SELECT name FROM storyboards WHERE id = '" + sbId + "'") == "Original Board",
+            "storyboard undo restored SQL name");
+    require(querySqlText(f.database, "SELECT COALESCE(timeline_id, '') FROM storyboards WHERE id = '" + sbId + "'").empty(),
+            "storyboard undo restored SQL timeline_id=NULL");
+    require(querySqlText(f.database,
+                         "SELECT COUNT(*) FROM nodetool_document_refs WHERE document_type = 'storyboard' AND document_id = '" +
+                             sbId + "' AND file = '" + keyframeAssetId + "'") == "0",
+            "storyboard undo cleared keyframe asset ref");
+
+    const Json undo2 = decodeReply(okValue(client->call("documents.undo",
+                                                        {{"kind", "storyboard"},
+                                                         {"id", sbId},
+                                                         {"expectedRevision", 5},
+                                                         {"mutationId", hex32()}}).wait(),
+                                           "storyboard undo coalesced"));
+    require(undo2.at("revision") == 6, "storyboard undo 2 rev 6");
+    const Json snapUndo2 = decodeReply(okValue(client->call("documents.getSnapshot", {{"kind", "storyboard"}, {"id", sbId}}).wait(), "sb snap undo2"));
+    require(snapUndo2.at("document").at("shots")[0].at("action") == "" &&
+                !snapUndo2.at("document").at("shots")[0].contains("slug"),
+            "storyboard coalesced undo reverted both action and slug");
+
+    // 6. Redo x2 restores BOTH coalesced fields AND batch!
+    (void)okValue(client->call("documents.redo",
+                               {{"kind", "storyboard"}, {"id", sbId}, {"expectedRevision", 6}, {"mutationId", hex32()}}).wait(),
+                  "storyboard redo 1");
+    const Json snapRedo1 = decodeReply(okValue(client->call("documents.getSnapshot", {{"kind", "storyboard"}, {"id", sbId}}).wait(), "sb snap redo1"));
+    require(snapRedo1.at("document").at("shots")[0].at("action") == "Camera glides in" &&
+                snapRedo1.at("document").at("shots")[0].at("slug") == "Opening",
+            "storyboard coalesced redo restored both action and slug");
+
+    (void)okValue(client->call("documents.redo",
+                               {{"kind", "storyboard"}, {"id", sbId}, {"expectedRevision", 7}, {"mutationId", hex32()}}).wait(),
+                  "storyboard redo 2");
+    require(querySqlText(f.database, "SELECT name FROM storyboards WHERE id = '" + sbId + "'") == "Director Cut",
+            "storyboard redo restored SQL name");
+    require(querySqlText(f.database,
+                         "SELECT COUNT(*) FROM nodetool_document_refs WHERE document_type = 'storyboard' AND document_id = '" +
+                             sbId + "' AND file = '" + keyframeAssetId + "'") == "2",
+            "storyboard redo restored keyframe asset ref");
+
+    // 7. getDeltasSince(0) contiguity across 1..8!
+    const Json deltas = decodeReply(okValue(client->call("documents.getDeltasSince",
+                                                         {{"kind", "storyboard"}, {"id", sbId}, {"fromRevision", 0}}).wait(),
+                                            "storyboard getDeltasSince"));
+    require(deltas.at("fullReloadRequired") == false && deltas.at("currentRevision") == 8 && deltas.at("deltas").size() == 8,
+            "storyboard 8 contiguous deltas across apply/undo/redo");
+
+    // 8. uiHint live fanout without advancing head.
+    const std::uint64_t headBeforeHint = status(*client).at("head").get<std::uint64_t>();
+    Raw rawSub = Raw::open(f.database);
+    (void)rawSub.call("changes.subscribe", {{"kinds", {"storyboard"}}, {"id", sbId}});
+    (void)okValue(client->call("documents.uiHint",
+                               {{"kind", "storyboard"},
+                                {"id", sbId},
+                                {"hintType", "switch_tab"},
+                                {"payload", {{"tab", "storyboard"}}},
+                                {"editingInstance", tabA}}).wait(),
+                  "storyboard uiHint");
+    const wire::Frame hintFrame = need(rawSub.read(milliseconds(5000)), "storyboard live uiHint frame");
+    const auto parsedHint = okValue(wire::parseEventFrame(hintFrame.header), "parse storyboard uiHint");
+    require(parsedHint.event && parsedHint.event->change == wire::Change::UiHint && parsedHint.event->kind == "storyboard",
+            "storyboard uiHint event received");
+    require(status(*client).at("head").get<std::uint64_t>() == headBeforeHint, "storyboard uiHint did not advance feed head");
+
+    // 9. checkpoint flushes folder file synchronously with NO versionId (no draft version table).
+    const Json cp = decodeReply(okValue(client->call("documents.checkpoint",
+                                                     {{"kind", "storyboard"}, {"id", sbId}, {"expectedRevision", 8}}).wait(),
+                                        "storyboard checkpoint"));
+    require(cp.at("revision") == 8 && cp.contains("fileHash") && !cp.contains("versionId"),
+            "storyboard checkpoint flushed file and omitted versionId");
+    const std::string diskText = readFile(diskPath);
+    require(diskText.find("Camera glides in") != std::string::npos && diskText.find(keyframeAssetId) != std::string::npos,
+            "storyboard checkpoint wrote latest document to disk");
+    require(querySqlText(f.database, "SELECT file_hash FROM storyboards WHERE id = '" + sbId + "'") ==
+                cp.at("fileHash").get<std::string>(),
+            "storyboard checkpoint updated file_hash");
+
+    close(client);
+    finish(f);
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -800,7 +1269,9 @@ int main(int argc, char** argv) try {
                                  {"workflow-live-e2e", workflowLiveEndToEnd},
                                  {"commit-patch-and-storage-authority", commitPatchAndStorageAuthority},
                                  {"legacy-rows-write-compat", legacyRowsWriteCompatibility},
-                                 {"drain-flush-and-startup-recovery", drainFlushAndStartupCrashRecovery}});
+                                 {"drain-flush-and-startup-recovery", drainFlushAndStartupCrashRecovery},
+                                 {"script-live-e2e", scriptLiveEndToEnd},
+                                 {"storyboard-live-e2e", storyboardLiveEndToEnd}});
 } catch (...) {
     return EXIT_FAILURE;
 }

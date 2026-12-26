@@ -11,6 +11,14 @@ endif()
 if(NOT TARGET nodetool_model_picker)
     add_subdirectory(../model-picker ${CMAKE_CURRENT_BINARY_DIR}/model-picker)
 endif()
+if(NOT TARGET nodetool_storyboard_core)
+    set(_storyboard_dc_saved_build_testing "${BUILD_TESTING}")
+    set(BUILD_TESTING OFF)
+    set(NODETOOL_DOCUMENT_CORES_BUILD_NAPI OFF CACHE BOOL "" FORCE)
+    set(NODETOOL_DOCUMENT_CORES_BUILD_CLI OFF CACHE BOOL "" FORCE)
+    add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../document-cores ${CMAKE_CURRENT_BINARY_DIR}/document_cores EXCLUDE_FROM_ALL)
+    set(BUILD_TESTING "${_storyboard_dc_saved_build_testing}")
+endif()
 # The storyboard Markdown grammar needs only QtCore, so its oracle and tests
 # build without Qt Quick.
 qt_add_library(nodetool_storyboard_markdown STATIC src/StoryboardMarkdown.h src/StoryboardMarkdown.cpp)
@@ -39,7 +47,7 @@ qt_add_qml_module(nodetool_storyboard
         src/StoryDrafts.cpp
         src/StoryWorkspace.h
         src/StoryWorkspace.cpp)
-target_link_libraries(nodetool_storyboard PRIVATE nodetool_document_service_client PUBLIC
+target_link_libraries(nodetool_storyboard PRIVATE nodetool_document_service_client nodetool_storyboard_core nodetool_script_core PUBLIC
     nodetool_ui_primitives
     nodetool_media
     nodetool_model_picker
