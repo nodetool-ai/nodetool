@@ -88,7 +88,7 @@ export async function compileNpmModule(
     resolutionDigests: bundle.resolutionDigests
   });
   const hit = cache?.read(key);
-  if (hit !== undefined) {
+  if (hit !== undefined && hit.probeOk) {
     // Re-point even on a hit: a pack whose dependency was updated back to a
     // previously-compiled state must still resolve synchronously.
     cache?.writePointer(packDir, npmName, key);
