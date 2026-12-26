@@ -19,8 +19,9 @@ import {
   DaemonCapability,
   DaemonClient,
   LOCAL_USER_ID as DAEMON_LOCAL_USER_ID,
-  daemonBinary
+  hasDaemonBinaryOrThrow
 } from "@nodetool-ai/daemon-client";
+import { shouldUseDaemonForLocalSecrets } from "@nodetool-ai/native-services/backend-selection";
 import { createSqliteRepository } from "@nodetool-ai/database-sqlite";
 import { decrypt } from "@nodetool-ai/security-core";
 import { isCallable, isNonNullObject } from "./predicates.js";
@@ -34,32 +35,30 @@ type Repository = ReturnType<typeof createSqliteRepository>;
  *
  * Uses the daemon only for the single local owner (`"1"`), on a persistent
  * disk database, when `NODETOOL_DAEMON !== "0"` and either
- * `NODETOOL_DAEMON === "1"` or `daemonBinary(...)` locates `nodetool-daemon`.
+ * `NODETOOL_DAEMON === "1"` or `hasDaemonBinaryOrThrow(...)` locates a valid
+ * `nodetool-daemon` (failing closed on an `invalid` override or installation).
  */
 export function usesDaemonLocalSecretStore(
   env: NodeJS.ProcessEnv,
   userId: string,
   daemonPath?: string
 ): boolean {
-  if (env.NODETOOL_DAEMON === "0") {
-    return false;
+  let sqliteTransient = false;
+  let invalidDatabaseTarget = false;
+  if (env.NODETOOL_DAEMON !== "0" && userId === DAEMON_LOCAL_USER_ID) {
+    try {
+      sqliteTransient = classifySqliteTarget(getDefaultDbPath(env)).transient;
+    } catch {
+      invalidDatabaseTarget = true;
+    }
   }
-  if (userId !== DAEMON_LOCAL_USER_ID) {
-    return false;
-  }
-  let targetSpec: ReturnType<typeof classifySqliteTarget>;
-  try {
-    targetSpec = classifySqliteTarget(getDefaultDbPath(env));
-  } catch {
-    return false;
-  }
-  if (targetSpec.transient) {
-    return false;
-  }
-  if (env.NODETOOL_DAEMON === "1") {
-    return true;
-  }
-  return daemonBinary(daemonPath, { env }) !== null;
+  return shouldUseDaemonForLocalSecrets({
+    daemonEnv: env.NODETOOL_DAEMON,
+    userId,
+    sqliteTransient,
+    invalidDatabaseTarget,
+    hasDaemonBinary: () => hasDaemonBinaryOrThrow(daemonPath, { env })
+  });
 }
 
 /**

@@ -24,6 +24,7 @@ on:
       - "packages/daemon-client/package.json"
       - "packages/daemon-client/platforms.json"
       - "packages/daemon-client/src/launch.ts"
+      - "packages/native-services/**"
       - "packages/realtime-compiler/src/native.ts"
       - "packages/cli-mcp/src/commands/timeline-relay.ts"
       - "native/daemon/licenses/**"
@@ -36,6 +37,7 @@ on:
       - "scripts/release/native-service-notices.mjs"
       - "scripts/release/stage-native-service.mjs"
       - "scripts/release/smoke-daemon-package.mjs"
+      - "scripts/release/smoke-native-service-package.mjs"
 
 permissions:
   contents: read

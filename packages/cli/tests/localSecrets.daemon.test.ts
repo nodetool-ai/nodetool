@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, unlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, unlink, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -111,8 +111,21 @@ describe("local secret store daemon mode", () => {
     legacyDir = join(root, "nodetool-data");
     legacyPath = join(legacyDir, "nodetool.db");
     sharedPath = join(root, "xdg", "nodetool", "nodetool.sqlite3");
-    fakeDaemonBinary = join(root, "nodetool-daemon");
-    await writeFile(fakeDaemonBinary, "", "utf8");
+    fakeDaemonBinary = join(
+      root,
+      process.platform === "win32" ? "nodetool-daemon.exe" : "nodetool-daemon"
+    );
+    const migrateName =
+      process.platform === "win32" ? "nodetool-migrate.exe" : "nodetool-migrate";
+    await mkdir(join(root, "modules"), { recursive: true });
+    await writeFile(fakeDaemonBinary, "#!/bin/sh\nexit 0\n", "utf8");
+    await writeFile(join(root, migrateName), "#!/bin/sh\nexit 0\n", "utf8");
+    await writeFile(join(root, "modules", "descriptors.json"), "{}", "utf8");
+    await writeFile(join(root, "modules", "migrate.bin"), "", "utf8");
+    if (process.platform !== "win32") {
+      await chmod(fakeDaemonBinary, 0o755);
+      await chmod(join(root, migrateName), 0o755);
+    }
   });
 
   afterEach(async () => {
@@ -135,17 +148,31 @@ describe("local secret store daemon mode", () => {
     };
   }
 
-  it("detects when daemon mode applies and falls back for NODETOOL_DAEMON=0, :memory:, non-local user, or missing binary", () => {
+  it("detects when daemon mode applies, falls back for NODETOOL_DAEMON=0/:memory:/non-local user, and fails closed on invalid NODETOOL_DAEMON_PATH", () => {
     expect(usesDaemonLocalSecretStore(daemonEnv(), "1")).toBe(true);
     expect(usesDaemonLocalSecretStore(daemonEnv({ NODETOOL_DAEMON: "0" }), "1")).toBe(false);
     expect(usesDaemonLocalSecretStore(daemonEnv({ DB_PATH: ":memory:" }), "1")).toBe(false);
     expect(usesDaemonLocalSecretStore(daemonEnv(), "alice")).toBe(false);
+    expect(() =>
+      usesDaemonLocalSecretStore(
+        {
+          NODETOOL_DATA_DIR: legacyDir,
+          XDG_DATA_HOME: join(root, "xdg"),
+          APPDATA: join(root, "xdg"),
+          NODETOOL_DAEMON_PATH: join(root, "missing-nodetool-daemon"),
+          PATH: ""
+        },
+        "1"
+      )
+    ).toThrow(DaemonError);
     expect(
       usesDaemonLocalSecretStore(
         {
           NODETOOL_DATA_DIR: legacyDir,
           XDG_DATA_HOME: join(root, "xdg"),
           APPDATA: join(root, "xdg"),
+          NODETOOL_DAEMON: "0",
+          NODETOOL_DAEMON_PATH: join(root, "missing-nodetool-daemon"),
           PATH: ""
         },
         "1"

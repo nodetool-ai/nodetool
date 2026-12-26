@@ -49,6 +49,10 @@ export interface EndpointPlatformDeps {
   folderIdentity?: (dir: string) => Promise<FolderIdentity | null>;
   realpath?: (dir: string) => Promise<string>;
   mkdir?: (dir: string) => Promise<void>;
+  /** When false, never creates the data folder; fails closed if it does not exist (default true). */
+  createDir?: boolean;
+  /** Optional environment snapshot for `XDG_RUNTIME_DIR` / `SystemRoot` lookup (`ASTRA2-3`). */
+  env?: Readonly<NodeJS.ProcessEnv>;
 }
 
 /** The first 16 hex characters of SHA-256 over "<volume>\n<file>", with "<sid>\n" first when given. */
@@ -132,7 +136,7 @@ export function currentUserSid(platform: NodeJS.Platform = process.platform, opt
  * is not used, because a caller can change it and would then compute another
  * endpoint than the native apps.
  */
-export function runtimeDir(): string {
+export function runtimeDir(env: Readonly<Record<string, string | undefined>> = process.env): string {
   if (process.platform === "darwin") {
     const text = execFileSync("/usr/bin/getconf", ["DARWIN_USER_TEMP_DIR"], { encoding: "utf8" }).trim();
     if (!text) {
@@ -143,7 +147,7 @@ export function runtimeDir(): string {
   if (process.platform === "win32") {
     throw new DaemonError(ClientErrorCode.unsupported, "Windows uses a named pipe, not a runtime folder");
   }
-  const xdg = process.env.XDG_RUNTIME_DIR;
+  const xdg = env.XDG_RUNTIME_DIR;
   if (xdg) {
     return xdg;
   }
@@ -222,7 +226,11 @@ export function sameFileName(a: string, b: string, rule: CaseRule): boolean {
   return rule === "fold" && (a.toLowerCase() === b.toLowerCase() || a.toUpperCase() === b.toUpperCase());
 }
 
-/** Creates the data folder when it is missing and computes its endpoint. */
+/**
+ * Computes the daemon endpoint for `dataDir`. Creates `dataDir` when missing
+ * unless `deps.createDir === false`, in which case no directory is ever created
+ * and a missing folder rejects with `no_daemon`.
+ */
 export async function endpointFor(
   dataDir: string,
   fileName = DATABASE_FILE_NAME,
@@ -231,20 +239,77 @@ export async function endpointFor(
   const platform = deps?.platform ?? process.platform;
   const pathOps = platform === "win32" ? win32Path : platform === process.platform ? { join, resolve } : posixPath;
   const absolute = pathOps.resolve(dataDir);
-  const ensureDir = deps?.mkdir ?? (async (dir: string) => { await mkdir(dir, { recursive: true }); });
-  try {
-    await ensureDir(absolute);
-  } catch (error) {
-    throw new DaemonError(ClientErrorCode.validation, `the data folder ${absolute} cannot be created: ${(error as Error).message}`);
+  const createDir = deps?.createDir !== false;
+  if (createDir) {
+    const ensureDir = deps?.mkdir ?? (async (dir: string): Promise<void> => {
+      await mkdir(dir, { recursive: true });
+    });
+    try {
+      await ensureDir(absolute);
+    } catch (error) {
+      throw new DaemonError(ClientErrorCode.validation, `the data folder ${absolute} cannot be created: ${(error as Error).message}`);
+    }
   }
   const readIdentity = deps?.folderIdentity ?? folderIdentity;
-  const identity = await readIdentity(absolute);
-  if (identity === null) {
-    throw new DaemonError(ClientErrorCode.validation, `${absolute} is not a directory`);
+  let identity: FolderIdentity | null;
+  if (!createDir && deps?.folderIdentity === undefined) {
+    try {
+      const info = await stat(absolute, { bigint: true });
+      if (!info.isDirectory()) {
+        throw new DaemonError(ClientErrorCode.validation, `${absolute} is not a directory`);
+      }
+      identity = { volume: info.dev, file: info.ino };
+    } catch (error) {
+      if (error instanceof DaemonError) {
+        throw error;
+      }
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "ENOENT") {
+        throw new DaemonError(
+          ClientErrorCode.noDaemon,
+          `no NodeTool daemon serves ${pathOps.join(absolute, fileName)}`,
+          { subject: "missing_data_dir" },
+          true
+        );
+      }
+      if (code === "ENOTDIR") {
+        throw new DaemonError(ClientErrorCode.validation, `${absolute} is not a directory`);
+      }
+      throw new DaemonError(ClientErrorCode.validation, `cannot inspect data folder ${absolute}: ${(error as Error).message}`);
+    }
+  } else {
+    identity = await readIdentity(absolute);
+    if (identity === null) {
+      if (!createDir) {
+        throw new DaemonError(
+          ClientErrorCode.noDaemon,
+          `no NodeTool daemon serves ${pathOps.join(absolute, fileName)}`,
+          { subject: "missing_data_dir" },
+          true
+        );
+      }
+      throw new DaemonError(ClientErrorCode.validation, `${absolute} is not a directory`);
+    }
   }
-  const dbDir = await (deps?.realpath ?? realpath)(absolute);
+  let dbDir: string;
+  try {
+    dbDir = await (deps?.realpath ?? realpath)(absolute);
+  } catch (error) {
+    if (!createDir && (error as NodeJS.ErrnoException).code === "ENOENT") {
+      throw new DaemonError(
+        ClientErrorCode.noDaemon,
+        `no NodeTool daemon serves ${pathOps.join(absolute, fileName)}`,
+        { subject: "missing_data_dir" },
+        true
+      );
+    }
+    throw error;
+  }
   if (platform === "win32") {
-    const sid = (deps?.currentUserSid ?? (() => currentUserSid(platform)))();
+    const sid = (
+      deps?.currentUserSid ??
+      ((): string => currentUserSid(platform, deps?.env !== undefined ? { env: deps.env } : undefined))
+    )();
     if (!sid || !WINDOWS_SID_PATTERN.test(sid)) {
       throw new DaemonError(ClientErrorCode.validation, "invalid Windows user SID for named pipe endpoint");
     }
@@ -258,7 +323,7 @@ export async function endpointFor(
       socket: pipeName(endpointKey(identity, sid))
     };
   }
-  const runtime = (deps?.runtimeDir ?? runtimeDir)();
+  const runtime = (deps?.runtimeDir ?? ((): string => runtimeDir(deps?.env)))();
   return {
     dbDir,
     database: pathOps.join(dbDir, fileName),

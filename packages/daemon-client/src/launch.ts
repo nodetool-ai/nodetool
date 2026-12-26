@@ -13,15 +13,30 @@
 
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { createRequire } from "node:module";
+import { accessSync, constants, existsSync, readFileSync, realpathSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { dirname, join, posix as posixPath, win32 as win32Path } from "node:path";
 import type { Readable } from "node:stream";
+import {
+  binaryFilename,
+  platformPackageName
+} from "@nodetool-ai/native-services/catalog";
+import {
+  resolvePackageDirFrom,
+  resolveService,
+  type ResolvedService
+} from "@nodetool-ai/native-services/locator";
+import {
+  isDaemonAbsolutePathEnvKey,
+  isSidecarCredentialEnvKey,
+  isValidAbsoluteEnvPath
+} from "@nodetool-ai/native-services/process";
 
 import { ClientErrorCode, DaemonError } from "./errors.js";
 
-export const DAEMON_EXECUTABLE_NAME = process.platform === "win32" ? "nodetool-daemon.exe" : "nodetool-daemon";
+export type { ResolvedService };
+
+export const DAEMON_EXECUTABLE_NAME = binaryFilename("nodetool-daemon", process.platform);
 export const STATUS_PIPE_PREFIX = "\\\\.\\pipe\\nodetool-daemon-status-";
 const WINDOWS_EXIT_ACCEPT_GRACE_MS = 250;
 
@@ -32,9 +47,40 @@ export interface DaemonBinaryOptions {
   platform?: NodeJS.Platform;
   arch?: string;
   execPath?: string;
-  env?: NodeJS.ProcessEnv;
+  env?: Readonly<NodeJS.ProcessEnv>;
+  invocationDir?: string;
+  expectedVersion?: string;
   exists?: (path: string) => boolean;
+  isFile?: (path: string) => boolean;
+  isDirectory?: (path: string) => boolean;
+  isExecutable?: (path: string) => boolean;
+  readFile?: (path: string) => string;
   resolvePackageDir?: (packageName: string) => string | null;
+}
+
+/** Options accepted by the strict typed `resolveDaemonService()` adapter. */
+export interface ResolveDaemonServiceOptions extends DaemonBinaryOptions {
+  readonly managedHostRoot?: string;
+  readonly managedHostExecutable?: string;
+  readonly home?: string;
+  readonly requireCompanionAssets?: boolean;
+}
+
+/** Options accepted by `discoverOptionalNativeRuntime()`. */
+export type DiscoverOptionalNativeRuntimeOptions = Pick<
+  DaemonBinaryOptions,
+  "platform" | "arch" | "expectedVersion" | "exists" | "isFile" | "isDirectory" | "isExecutable" | "readFile" | "resolvePackageDir"
+> & {
+  /** Optional explicit or adjacent `nodetool-graph-runner` executable to validate as a complete compatibility unit. */
+  readonly graphRunnerPath?: string;
+  /** Optional explicit `NODETOOL_GUEST_BUNDLE` override validated alongside its sibling `<stem>.assets/` directory. */
+  readonly guestBundle?: string;
+};
+
+/** Options accepted by `daemonLaunchEnv()` and `launchDaemon()`. */
+export interface DaemonLaunchEnvOptions extends DiscoverOptionalNativeRuntimeOptions {
+  readonly env?: Readonly<NodeJS.ProcessEnv>;
+  readonly daemonPath?: string;
 }
 
 /** Paths discovered from an optionally installed `@nodetool-ai/native-runtime` package. */
@@ -43,9 +89,23 @@ export interface OptionalNativeRuntimePaths {
   readonly guestBundle: string | null;
 }
 
+function pathOpsFor(platform: NodeJS.Platform): {
+  dirname: (p: string) => string;
+  join: (...parts: string[]) => string;
+} {
+  return platform === "win32"
+    ? win32Path
+    : platform === process.platform
+      ? { dirname, join }
+      : posixPath;
+}
+
 /** Optional npm package name holding the prebuilt daemon bundle for one platform/arch pair. */
-export function daemonPlatformPackageName(platform: NodeJS.Platform = process.platform, arch: string = process.arch): string {
-  return `@nodetool-ai/daemon-${platform}-${arch}`;
+export function daemonPlatformPackageName(
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch
+): string {
+  return platformPackageName("daemon", platform, arch);
 }
 
 /** Resolve the installed `@nodetool-ai/daemon-<platform>-<arch>` directory, or null when absent. */
@@ -64,8 +124,8 @@ export function daemonBundledBinary(
 ): string | null {
   const platform = options?.platform ?? process.platform;
   const arch = options?.arch ?? process.arch;
-  const exe = platform === "win32" ? `${baseName}.exe` : baseName;
-  const pathOps = platform === "win32" ? win32Path : platform === process.platform ? { dirname, join } : posixPath;
+  const exe = binaryFilename(baseName, platform);
+  const pathOps = pathOpsFor(platform);
   const exists = options?.exists ?? existsSync;
   const pkgDir = daemonPackageDir(platform, arch, options?.resolvePackageDir);
   if (pkgDir !== null) {
@@ -81,136 +141,207 @@ export function daemonBundledBinary(
   return null;
 }
 
-function executableNameFor(platform: NodeJS.Platform): string {
-  return platform === "win32" ? "nodetool-daemon.exe" : "nodetool-daemon";
-}
-
-function findPackageRoot(entryPath: string, packageName: string): string | null {
-  let dir = dirname(entryPath);
-  for (;;) {
-    const manifest = join(dir, "package.json");
-    if (existsSync(manifest)) {
-      try {
-        const parsed = JSON.parse(readFileSync(manifest, "utf8")) as { name?: unknown };
-        if (parsed.name === packageName) {
-          return dir;
-        }
-      } catch {
-        // Keep walking if an intermediate directory has an unreadable package.json.
-      }
-    }
-    const parent = dirname(dir);
-    if (parent === dir) {
-      return null;
-    }
-    dir = parent;
-  }
-}
-
-export function defaultResolvePackageDirFrom(fromPath: string | URL, packageName: string): string | null {
-  const req = createRequire(fromPath);
-  try {
-    return dirname(req.resolve(`${packageName}/package.json`));
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException | null)?.code;
-    if (code !== "ERR_PACKAGE_PATH_NOT_EXPORTED") {
-      // Optional package may not be installed.
-      return null;
-    }
-  }
-  try {
-    return findPackageRoot(req.resolve(packageName), packageName);
-  } catch {
-    return null;
-  }
+export function defaultResolvePackageDirFrom(
+  fromPath: string | URL,
+  packageName: string
+): string | null {
+  return resolvePackageDirFrom(fromPath, packageName);
 }
 
 function defaultResolvePackageDir(packageName: string): string | null {
-  return defaultResolvePackageDirFrom(import.meta.url, packageName);
+  return resolvePackageDirFrom(import.meta.url, packageName);
+}
+
+function hasSurroundingWhitespace(value: string): boolean {
+  return value.length > 0 && value !== value.trim();
+}
+
+function readEnvValue(
+  env: Readonly<NodeJS.ProcessEnv>,
+  key: string,
+  platform: NodeJS.Platform
+): string | undefined {
+  if (platform !== "win32") {
+    return env[key];
+  }
+  const lower = key.toLowerCase();
+  let matched: string | undefined;
+  for (const [entryKey, entryValue] of Object.entries(env)) {
+    if (entryKey.toLowerCase() === lower) {
+      matched = entryValue;
+    }
+  }
+  return matched;
+}
+
+function deleteEnvKey(
+  target: NodeJS.ProcessEnv,
+  key: string,
+  platform: NodeJS.Platform
+): void {
+  if (platform !== "win32") {
+    delete target[key];
+    return;
+  }
+  const lower = key.toLowerCase();
+  for (const existing of Object.keys(target)) {
+    if (existing.toLowerCase() === lower) {
+      delete target[existing];
+    }
+  }
+}
+
+function pathsEqualForPlatform(a: string, b: string, platform: NodeJS.Platform): boolean {
+  const normA = a.replaceAll("\\", "/");
+  const normB = b.replaceAll("\\", "/");
+  if (platform === "win32") {
+    if (normA.toLowerCase() === normB.toLowerCase()) {
+      return true;
+    }
+  } else if (normA === normB) {
+    return true;
+  }
+  if (platform === process.platform) {
+    try {
+      const realA = realpathSync(a);
+      const realB = realpathSync(b);
+      return platform === "win32"
+        ? realA.toLowerCase() === realB.toLowerCase()
+        : realA === realB;
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }
 
 /**
- * Optionally locate `nodetool-graph-runner` and `modules/guest.js` from an
- * installed `@nodetool-ai/native-runtime` family without declaring a runtime
- * dependency on `@nodetool-ai/native-runtime`.
+ * Optionally locate or validate `nodetool-graph-runner`, its matching guest
+ * bundle, and sibling `<stem>.assets/` directory as one strict compatibility
+ * unit without declaring a runtime dependency on `@nodetool-ai/native-runtime`.
+ *
+ * When `options.graphRunnerPath` is supplied, validates that executable with
+ * its own companion guest + `guest.assets/` (or its matching npm host guest
+ * when pointing to the installed npm package runner); an independent guest is
+ * permitted ONLY via an explicit validated `options.guestBundle`.
+ *
+ * Returns `{ graphRunner: null, guestBundle: null }` whenever the runner or
+ * guest is absent, whitespace-padded, relative, non-executable, mismatched,
+ * missing its companion guest bundle, or missing `<stem>.assets/`.
  */
 export function discoverOptionalNativeRuntime(
-  options?: Pick<DaemonBinaryOptions, "platform" | "arch" | "exists" | "resolvePackageDir">
+  options?: DiscoverOptionalNativeRuntimeOptions
 ): OptionalNativeRuntimePaths {
   const platform = options?.platform ?? process.platform;
   const arch = options?.arch ?? process.arch;
-  const pathOps = platform === "win32" ? win32Path : platform === process.platform ? { dirname, join } : posixPath;
-  const exists = options?.exists ?? existsSync;
-  const resolvePkg = options?.resolvePackageDir ?? defaultResolvePackageDir;
-
-  const hostPkgDir = resolvePkg("@nodetool-ai/native-runtime");
-  const platformPkgName = `@nodetool-ai/native-runtime-${platform}-${arch}`;
-  const platformPkgDir = options?.resolvePackageDir
-    ? options.resolvePackageDir(platformPkgName)
-    : (hostPkgDir !== null
-        ? defaultResolvePackageDirFrom(pathOps.join(hostPkgDir, "package.json"), platformPkgName)
-        : null) ?? defaultResolvePackageDir(platformPkgName);
-
-  let graphRunner: string | null = null;
-  if (platformPkgDir !== null) {
-    const runnerExe = platform === "win32" ? "nodetool-graph-runner.exe" : "nodetool-graph-runner";
-    const inBin = pathOps.join(platformPkgDir, "bin", runnerExe);
-    const atRoot = pathOps.join(platformPkgDir, runnerExe);
-    if (exists(inBin)) {
-      graphRunner = inBin;
-    } else if (exists(atRoot)) {
-      graphRunner = atRoot;
+  const explicitGuest = options?.guestBundle;
+  if (explicitGuest !== undefined && explicitGuest.length > 0) {
+    if (!isValidAbsoluteEnvPath(explicitGuest, platform)) {
+      return { graphRunner: null, guestBundle: null };
+    }
+  }
+  const explicitRunner = options?.graphRunnerPath;
+  if (explicitRunner !== undefined && explicitRunner.length > 0) {
+    if (!isValidAbsoluteEnvPath(explicitRunner, platform)) {
+      return { graphRunner: null, guestBundle: null };
     }
   }
 
-  let guestBundle: string | null = null;
-  if (hostPkgDir !== null) {
-    for (const name of ["guest.bin", "guest.js"]) {
-      const candidate = pathOps.join(hostPkgDir, "modules", name);
-      if (exists(candidate)) {
-        guestBundle = candidate;
-        break;
+  const normalizedGuest =
+    explicitGuest !== undefined && explicitGuest.length > 0 ? explicitGuest : undefined;
+  const normalizedRunner =
+    explicitRunner !== undefined && explicitRunner.length > 0 ? explicitRunner : undefined;
+
+  const baseResolveOptions = {
+    platform,
+    arch,
+    execPath: "",
+    env: {},
+    resolveFrom: import.meta.url,
+    resolvePackageDir: options?.resolvePackageDir,
+    expectedVersion: options?.expectedVersion,
+    requireCompanionAssets: true,
+    requireGuestAssets: true,
+    exists: options?.exists,
+    isFile: options?.isFile,
+    isDirectory: options?.isDirectory,
+    isExecutable: options?.isExecutable,
+    readFile: options?.readFile
+  };
+
+  if (normalizedRunner !== undefined) {
+    const resolved = resolveService("nodetool-graph-runner", {
+      ...baseResolveOptions,
+      explicitPath: normalizedRunner,
+      guestBundle: normalizedGuest
+    });
+    if (resolved.status === "found") {
+      const guestBundle = resolved.assets["guestBundle"] ?? null;
+      const guestAssets = resolved.assets["guestAssets"] ?? null;
+      if (guestBundle !== null && guestAssets !== null) {
+        return {
+          graphRunner: resolved.executable,
+          guestBundle
+        };
       }
     }
-  }
-  if (guestBundle === null && platformPkgDir !== null) {
-    for (const candidate of [
-      pathOps.join(platformPkgDir, "bin", "guest.bin"),
-      pathOps.join(platformPkgDir, "bin", "guest.js"),
-      pathOps.join(platformPkgDir, "bin", "modules", "guest.bin"),
-      pathOps.join(platformPkgDir, "bin", "modules", "guest.js")
-    ]) {
-      if (exists(candidate)) {
-        guestBundle = candidate;
-        break;
+    // When explicit runner points directly at the installed npm platform
+    // package binary and no explicit guest override was given, accept the
+    // matching npm compatibility unit (host modules/guest.{bin,js} + guest.assets/).
+    if (normalizedGuest === undefined) {
+      const npmResolved = resolveService("nodetool-graph-runner", baseResolveOptions);
+      if (npmResolved.status === "found") {
+        const guestBundle = npmResolved.assets["guestBundle"] ?? null;
+        const guestAssets = npmResolved.assets["guestAssets"] ?? null;
+        if (
+          guestBundle !== null &&
+          guestAssets !== null &&
+          pathsEqualForPlatform(normalizedRunner, npmResolved.executable, platform)
+        ) {
+          return {
+            graphRunner: npmResolved.executable,
+            guestBundle
+          };
+        }
       }
     }
+    return { graphRunner: null, guestBundle: null };
   }
 
-  return { graphRunner, guestBundle };
+  const resolved = resolveService("nodetool-graph-runner", {
+    ...baseResolveOptions,
+    guestBundle: normalizedGuest
+  });
+  if (resolved.status !== "found") {
+    return { graphRunner: null, guestBundle: null };
+  }
+  const guestBundle = resolved.assets["guestBundle"] ?? null;
+  const guestAssets = resolved.assets["guestAssets"] ?? null;
+  if (guestBundle === null || guestAssets === null) {
+    return { graphRunner: null, guestBundle: null };
+  }
+  return {
+    graphRunner: resolved.executable,
+    guestBundle
+  };
 }
 
 function hasExplicitGraphRunnerArg(extra: readonly string[]): boolean {
   return extra.some((arg) => arg === "--graph-runner" || arg.startsWith("--graph-runner="));
 }
 
-function hasAdjacentGraphRunnerOrAppBundle(
-  daemonPath: string | undefined,
-  platform: NodeJS.Platform,
-  pathOps: { dirname: (p: string) => string; join: (...parts: string[]) => string },
-  exists: (path: string) => boolean
-): boolean {
-  if (!daemonPath) {
-    return false;
-  }
-  let resolvedDaemonPath = daemonPath;
+function resolveCanonicalDaemonPath(daemonPath: string, platform: NodeJS.Platform): string {
   if (platform === process.platform) {
     try {
-      resolvedDaemonPath = realpathSync(daemonPath);
+      return realpathSync(daemonPath);
     } catch {
-      resolvedDaemonPath = daemonPath;
+      return daemonPath;
     }
   }
+  return daemonPath;
+}
+
+function isAppBundledDaemonPath(resolvedDaemonPath: string, platform: NodeJS.Platform): boolean {
   const normalized = resolvedDaemonPath.replaceAll("\\", "/");
   const normalizedLower = platform === "win32" ? normalized.toLowerCase() : normalized;
   if (platform === "darwin" && normalized.includes(".app/Contents/")) {
@@ -222,6 +353,14 @@ function hasAdjacentGraphRunnerOrAppBundle(
   ) {
     return true;
   }
+  return false;
+}
+
+function adjacentGraphRunnerCandidates(
+  resolvedDaemonPath: string,
+  platform: NodeJS.Platform,
+  pathOps: { dirname: (p: string) => string; join: (...parts: string[]) => string }
+): readonly string[] {
   const runnerExe = platform === "win32" ? "nodetool-graph-runner.exe" : "nodetool-graph-runner";
   const daemonDir = pathOps.dirname(resolvedDaemonPath);
   const candidates = [
@@ -233,140 +372,362 @@ function hasAdjacentGraphRunnerOrAppBundle(
     pathOps.join(daemonDir, "..", "..", "node-editor", "build-release", "graph-runner", runnerExe)
   ];
   if (platform === "darwin") {
-    candidates.push(pathOps.join(daemonDir, "..", "Helpers", runnerExe));
+    candidates.push(
+      pathOps.join(daemonDir, "..", "Helpers", runnerExe),
+      pathOps.join(daemonDir, "..", "..", "Helpers", runnerExe)
+    );
   }
-  return candidates.some((candidate) => exists(candidate));
+  return candidates;
+}
+
+function isExecutableOnDisk(filePath: string, platform: NodeJS.Platform): boolean {
+  if (!existsSync(filePath)) {
+    return false;
+  }
+  if (platform === "win32") {
+    return true;
+  }
+  try {
+    accessSync(filePath, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
- * Build the environment for spawning `nodetool-daemon`. When triggers are not
- * disabled and the caller did not override `--graph-runner`, fills
- * `NODETOOL_GRAPH_RUNNER_PATH` and `NODETOOL_GUEST_BUNDLE` from an installed
- * `@nodetool-ai/native-runtime` so `nodetool-daemon` advertises `triggers.v1`.
- * Skips injection when launching an app-bundled daemon or a daemon with an
- * adjacent `nodetool-graph-runner`.
+ * Build the environment for spawning `nodetool-daemon`. Strips sidecar
+ * credentials and rejects runtime path overrides with surrounding whitespace
+ * or non-absolute paths (`ASTRA2-18`). When triggers are enabled and
+ * `--graph-runner` is not passed, validates the complete runner + guest +
+ * `<stem>.assets/` compatibility unit through `discoverOptionalNativeRuntime()`
+ * before forwarding `NODETOOL_GRAPH_RUNNER_PATH` and `NODETOOL_GUEST_BUNDLE`,
+ * allowing an independent guest only via an explicit validated
+ * `NODETOOL_GUEST_BUNDLE` (`ASTRA2-7`).
  */
 export function daemonLaunchEnv(
   extra: readonly string[] = [],
-  options?: Pick<DaemonBinaryOptions, "platform" | "arch" | "env" | "exists" | "resolvePackageDir"> & {
-    daemonPath?: string;
-  }
+  options?: DaemonLaunchEnvOptions
 ): NodeJS.ProcessEnv {
   const baseEnv = options?.env ?? process.env;
-  const env: NodeJS.ProcessEnv = { ...baseEnv };
-  delete env.NODETOOL_SIDECAR_TOKEN;
-  delete env.NODETOOL_SIDECAR_URL;
+  const platform = options?.platform ?? process.platform;
+  const env: NodeJS.ProcessEnv = {};
+
+  for (const [key, value] of Object.entries(baseEnv)) {
+    if (value === undefined || isSidecarCredentialEnvKey(key)) {
+      continue;
+    }
+    if (isDaemonAbsolutePathEnvKey(key) && !isValidAbsoluteEnvPath(value, platform)) {
+      continue;
+    }
+    env[key] = value;
+  }
+
   if (
     extra.includes("--disable-triggers") ||
-    baseEnv.NODETOOL_DISABLE_TRIGGERS === "1" ||
+    readEnvValue(baseEnv, "NODETOOL_DISABLE_TRIGGERS", platform) === "1" ||
     hasExplicitGraphRunnerArg(extra)
   ) {
     return env;
   }
 
-  const explicitRunner = baseEnv.NODETOOL_GRAPH_RUNNER_PATH?.trim() || undefined;
-  const legacyRunner = baseEnv.NODETOOL_GRAPH_RUNNER?.trim() || undefined;
-  const explicitGuest = baseEnv.NODETOOL_GUEST_BUNDLE?.trim() || undefined;
+  const rawPrimaryRunner = readEnvValue(baseEnv, "NODETOOL_GRAPH_RUNNER_PATH", platform);
+  const rawLegacyRunner = readEnvValue(baseEnv, "NODETOOL_GRAPH_RUNNER", platform);
+  const rawGuest = readEnvValue(baseEnv, "NODETOOL_GUEST_BUNDLE", platform);
 
-  if (explicitRunner !== undefined) {
-    if (explicitGuest === undefined) {
-      const discovered = discoverOptionalNativeRuntime(options);
-      if (discovered.graphRunner === explicitRunner && discovered.guestBundle !== null) {
-        env.NODETOOL_GUEST_BUNDLE = discovered.guestBundle;
-      }
+  // Clear trigger runtime vars up front; forward them ONLY after validating the complete unit.
+  deleteEnvKey(env, "NODETOOL_GRAPH_RUNNER_PATH", platform);
+  deleteEnvKey(env, "NODETOOL_GRAPH_RUNNER", platform);
+  deleteEnvKey(env, "NODETOOL_GUEST_BUNDLE", platform);
+
+  let validatedGuestOverride: string | undefined;
+  if (rawGuest !== undefined && rawGuest.length > 0) {
+    if (!isValidAbsoluteEnvPath(rawGuest, platform)) {
+      return env;
+    }
+    validatedGuestOverride = rawGuest;
+  }
+
+  const hasPrimaryRunner = rawPrimaryRunner !== undefined && rawPrimaryRunner.length > 0;
+  const hasLegacyRunner = rawLegacyRunner !== undefined && rawLegacyRunner.length > 0;
+  if (hasPrimaryRunner || hasLegacyRunner) {
+    const rawRunner = hasPrimaryRunner ? rawPrimaryRunner : rawLegacyRunner;
+    if (rawRunner === undefined || !isValidAbsoluteEnvPath(rawRunner, platform)) {
+      return env;
+    }
+    const unit = discoverOptionalNativeRuntime({
+      ...options,
+      graphRunnerPath: rawRunner,
+      guestBundle: validatedGuestOverride
+    });
+    if (unit.graphRunner !== null && unit.guestBundle !== null) {
+      env.NODETOOL_GRAPH_RUNNER_PATH = unit.graphRunner;
+      env.NODETOOL_GUEST_BUNDLE = unit.guestBundle;
     }
     return env;
   }
 
-  if (legacyRunner !== undefined) {
-    env.NODETOOL_GRAPH_RUNNER_PATH = legacyRunner;
-    if (explicitGuest === undefined) {
-      const discovered = discoverOptionalNativeRuntime(options);
-      if (discovered.graphRunner === legacyRunner && discovered.guestBundle !== null) {
-        env.NODETOOL_GUEST_BUNDLE = discovered.guestBundle;
+  const pathOps = pathOpsFor(platform);
+  const rawOptionDaemonPath = options?.daemonPath;
+  const rawEnvDaemonPath = readEnvValue(baseEnv, "NODETOOL_DAEMON_PATH", platform);
+  const effectiveDaemonPath =
+    rawOptionDaemonPath !== undefined && isValidAbsoluteEnvPath(rawOptionDaemonPath, platform)
+      ? rawOptionDaemonPath
+      : rawEnvDaemonPath !== undefined && isValidAbsoluteEnvPath(rawEnvDaemonPath, platform)
+        ? rawEnvDaemonPath
+        : undefined;
+
+  if (effectiveDaemonPath !== undefined) {
+    const resolvedDaemonPath = resolveCanonicalDaemonPath(effectiveDaemonPath, platform);
+    const checkPresent =
+      options?.isFile ??
+      options?.exists ??
+      ((candidate: string): boolean => existsSync(candidate));
+    const existingAdjacentRunners = adjacentGraphRunnerCandidates(
+      resolvedDaemonPath,
+      platform,
+      pathOps
+    ).filter((candidate) => checkPresent(candidate));
+
+    if (existingAdjacentRunners.length > 0) {
+      for (const candidate of existingAdjacentRunners) {
+        const unit = discoverOptionalNativeRuntime({
+          ...options,
+          graphRunnerPath: candidate,
+          guestBundle: validatedGuestOverride
+        });
+        if (unit.graphRunner !== null && unit.guestBundle !== null) {
+          env.NODETOOL_GRAPH_RUNNER_PATH = unit.graphRunner;
+          env.NODETOOL_GUEST_BUNDLE = unit.guestBundle;
+          return env;
+        }
       }
+      // Incomplete adjacent runner must neither be forwarded nor cross-paired with an unrelated npm runner.
+      return env;
     }
-    return env;
+
+    if (isAppBundledDaemonPath(resolvedDaemonPath, platform)) {
+      return env;
+    }
   }
 
-  const platform = options?.platform ?? process.platform;
-  const pathOps = platform === "win32" ? win32Path : platform === process.platform ? { dirname, join } : posixPath;
-  const exists = options?.exists ?? existsSync;
-  const effectiveDaemonPath = options?.daemonPath?.trim() || baseEnv.NODETOOL_DAEMON_PATH?.trim() || undefined;
-  if (hasAdjacentGraphRunnerOrAppBundle(effectiveDaemonPath, platform, pathOps, exists)) {
-    return env;
-  }
-
-  const discovered = discoverOptionalNativeRuntime(options);
-  if (discovered.graphRunner !== null) {
+  const discovered = discoverOptionalNativeRuntime({
+    ...options,
+    guestBundle: validatedGuestOverride
+  });
+  if (discovered.graphRunner !== null && discovered.guestBundle !== null) {
     env.NODETOOL_GRAPH_RUNNER_PATH = discovered.graphRunner;
-    if (explicitGuest === undefined && discovered.guestBundle !== null) {
-      env.NODETOOL_GUEST_BUNDLE = discovered.guestBundle;
-    }
+    env.NODETOOL_GUEST_BUNDLE = discovered.guestBundle;
   }
   return env;
 }
 
 /**
- * The binary to start: the given path, then NODETOOL_DAEMON_PATH, then
- * `nodetool-daemon` beside this process's executable, then
- * `../Helpers/nodetool-daemon` of a macOS bundle, then the optional platform
- * package `@nodetool-ai/daemon-<platform>-<arch>`, then an installed macOS
- * `Nodetool.app` bundle (`/Applications` or `~/Applications`). Null: none
- * exists. In a sidecar the executable is the Node runtime, not the app, so the
- * sidecar must pass `daemonPath` or set NODETOOL_DAEMON_PATH.
+ * Resolve `nodetool-daemon` and its companion assets (`modules/descriptors.json`,
+ * `modules/migrate.bin`, `nodetool-migrate`) as one typed compatibility unit
+ * via `@nodetool-ai/native-services/locator`.
+ */
+export function resolveDaemonService(
+  daemonPath?: string,
+  options?: ResolveDaemonServiceOptions
+): ResolvedService {
+  const platform = options?.platform ?? process.platform;
+  const env = options?.env ?? process.env;
+  if (daemonPath !== undefined && hasSurroundingWhitespace(daemonPath)) {
+    return {
+      status: "invalid",
+      service: "nodetool-daemon",
+      source: "explicit",
+      executable: daemonPath,
+      assets: {},
+      reason: "invalid_override",
+      detail: `Explicit nodetool-daemon path must not have leading or trailing whitespace: ${daemonPath}`
+    };
+  }
+  if (daemonPath === undefined || daemonPath.length === 0) {
+    const rawEnvDaemon = readEnvValue(env, "NODETOOL_DAEMON_PATH", platform);
+    if (rawEnvDaemon !== undefined && hasSurroundingWhitespace(rawEnvDaemon)) {
+      return {
+        status: "invalid",
+        service: "nodetool-daemon",
+        source: "env",
+        executable: rawEnvDaemon,
+        assets: {},
+        reason: "invalid_override",
+        detail: `Environment override NODETOOL_DAEMON_PATH must not have leading or trailing whitespace: ${rawEnvDaemon}`
+      };
+    }
+  }
+  return resolveService("nodetool-daemon", {
+    explicitPath: daemonPath,
+    invocationDir: options?.invocationDir,
+    managedHostRoot: options?.managedHostRoot,
+    managedHostExecutable: options?.managedHostExecutable,
+    platform,
+    arch: options?.arch,
+    execPath: options?.execPath,
+    home:
+      options?.home ??
+      (options?.env !== undefined ? (options.env.HOME ?? options.env.USERPROFILE ?? "") : undefined),
+    env,
+    resolveFrom: import.meta.url,
+    resolvePackageDir: options?.resolvePackageDir,
+    expectedVersion: options?.expectedVersion,
+    requireCompanionAssets: options?.requireCompanionAssets ?? true,
+    exists: options?.exists,
+    isFile: options?.isFile,
+    isDirectory: options?.isDirectory,
+    isExecutable: options?.isExecutable,
+    readFile: options?.readFile
+  });
+}
+
+/**
+ * The validated binary to start: explicit `daemonPath`, then
+ * `NODETOOL_DAEMON_PATH`, then `nodetool-daemon` beside this process's
+ * executable, then `../Helpers/nodetool-daemon` of a macOS bundle, then the
+ * optional platform package `@nodetool-ai/daemon-<platform>-<arch>`, then an
+ * installed macOS `Nodetool.app` bundle (`/Applications` or `~/Applications`).
+ *
+ * Fails closed (`null`) on missing, relative, bare, non-executable, or
+ * companion-incomplete installations without falling through from invalid
+ * overrides.
  */
 export function daemonBinary(daemonPath?: string, options?: DaemonBinaryOptions): string | null {
-  if (daemonPath) {
-    return daemonPath;
+  if (options?.exists === undefined) {
+    const resolved = resolveDaemonService(daemonPath, {
+      ...options,
+      requireCompanionAssets: true
+    });
+    return resolved.status === "found" ? resolved.executable : null;
   }
+
+  const env = options.env ?? process.env;
+  const platform = options.platform ?? process.platform;
+  if (daemonPath !== undefined && hasSurroundingWhitespace(daemonPath)) {
+    return null;
+  }
+  if (daemonPath === undefined || daemonPath.length === 0) {
+    const rawEnvDaemon = readEnvValue(env, "NODETOOL_DAEMON_PATH", platform);
+    if (rawEnvDaemon !== undefined && hasSurroundingWhitespace(rawEnvDaemon)) {
+      return null;
+    }
+  }
+  const arch = options.arch ?? process.arch;
+  const pathOps = pathOpsFor(platform);
+  const exists = options.exists;
+  const exe = binaryFilename("nodetool-daemon", platform);
+  const expectedPkgName = daemonPlatformPackageName(platform, arch);
+  const rawResolvePkg = options.resolvePackageDir ?? defaultResolvePackageDir;
+  let syntheticManifestPath: string | null = null;
+
+  const compatResolvePackageDir = (packageName: string): string | null => {
+    const dir = rawResolvePkg(packageName);
+    if (dir === null) {
+      return null;
+    }
+    if (!exists(pathOps.join(dir, "bin", exe)) && !exists(pathOps.join(dir, exe))) {
+      return null;
+    }
+    const manifestPath = pathOps.join(dir, "package.json");
+    if (!exists(manifestPath)) {
+      syntheticManifestPath = manifestPath;
+    }
+    return dir;
+  };
+
+  const resolved = resolveService("nodetool-daemon", {
+    explicitPath: daemonPath,
+    invocationDir: options.invocationDir,
+    platform,
+    arch,
+    execPath: options.execPath ?? process.execPath,
+    env,
+    home: env.HOME ?? "",
+    resolveFrom: import.meta.url,
+    resolvePackageDir: compatResolvePackageDir,
+    expectedVersion: options.expectedVersion,
+    requireCompanionAssets: false,
+    isFile:
+      options.isFile ??
+      ((filePath: string): boolean => filePath === syntheticManifestPath || exists(filePath)),
+    isDirectory: options.isDirectory ?? ((filePath: string): boolean => exists(filePath)),
+    isExecutable: options.isExecutable ?? ((filePath: string): boolean => exists(filePath)),
+    readFile:
+      options.readFile ??
+      ((filePath: string): string =>
+        filePath === syntheticManifestPath
+          ? JSON.stringify({ name: expectedPkgName })
+          : readFileSync(filePath, "utf8"))
+  });
+
+  return resolved.status === "found" ? resolved.executable : null;
+}
+
+/**
+ * Build the structured `DaemonError` for a non-`found` `resolveDaemonService()`
+ * result (`invalid` installation/override or `unavailable` service).
+ */
+export function daemonResolutionError(
+  resolved: Exclude<ResolvedService, { readonly status: "found" }>
+): DaemonError {
+  if (resolved.status === "invalid") {
+    const details: Record<string, string> = {
+      subject: "invalid_daemon_installation",
+      service: resolved.service,
+      source: resolved.source,
+      reason: resolved.reason,
+      detail: resolved.detail
+    };
+    if (resolved.executable !== undefined) {
+      details.executable = resolved.executable;
+    }
+    return new DaemonError(
+      ClientErrorCode.daemonNotFound,
+      `invalid nodetool-daemon installation (${resolved.reason}): ${resolved.detail}`,
+      details
+    );
+  }
+  return new DaemonError(
+    ClientErrorCode.daemonNotFound,
+    resolved.detail,
+    {
+      subject: "daemon_unavailable",
+      service: resolved.service,
+      reason: resolved.reason
+    }
+  );
+}
+
+/**
+ * Check whether a validated `nodetool-daemon` installation is available for
+ * backend selection, failing closed on an `invalid` override or broken
+ * installation (`OPUS-3`).
+ *
+ * Returns `false` without probing or throwing when `NODETOOL_DAEMON === "0"`.
+ * Otherwise returns `true` for `"found"`, `false` for `"unavailable"`, and
+ * throws `daemonResolutionError(resolved)` for `"invalid"`.
+ */
+export function hasDaemonBinaryOrThrow(
+  daemonPath?: string,
+  options?: ResolveDaemonServiceOptions
+): boolean {
   const env = options?.env ?? process.env;
-  const fromEnv = env.NODETOOL_DAEMON_PATH;
-  if (fromEnv) {
-    return fromEnv;
-  }
   const platform = options?.platform ?? process.platform;
-  const arch = options?.arch ?? process.arch;
-  const exe = executableNameFor(platform);
-  const pathOps = platform === "win32" ? win32Path : platform === process.platform ? { dirname, join } : posixPath;
-  const exists = options?.exists ?? existsSync;
-  const self = pathOps.dirname(options?.execPath ?? process.execPath);
-  const beside = pathOps.join(self, exe);
-  if (exists(beside)) {
-    return beside;
+  if (readEnvValue(env, "NODETOOL_DAEMON", platform) === "0") {
+    return false;
   }
-  if (platform === "darwin") {
-    // <App>.app/Contents/MacOS/<exe> -> <App>.app/Contents/Helpers/nodetool-daemon
-    const helper = pathOps.join(pathOps.dirname(self), "Helpers", exe);
-    if (exists(helper)) {
-      return helper;
-    }
+  const resolved = resolveDaemonService(daemonPath, {
+    ...options,
+    requireCompanionAssets: options?.requireCompanionAssets ?? true
+  });
+  if (resolved.status === "found") {
+    return true;
   }
-  const pkgName = daemonPlatformPackageName(platform, arch);
-  const pkgDir = (options?.resolvePackageDir ?? defaultResolvePackageDir)(pkgName);
-  if (pkgDir !== null) {
-    const inBin = pathOps.join(pkgDir, "bin", exe);
-    if (exists(inBin)) {
-      return inBin;
-    }
-    const atRoot = pathOps.join(pkgDir, exe);
-    if (exists(atRoot)) {
-      return atRoot;
-    }
+  if (resolved.status === "invalid") {
+    throw daemonResolutionError(resolved);
   }
-  if (platform === "darwin") {
-    const systemApp = pathOps.join("/Applications/Nodetool.app/Contents/Resources/daemon", exe);
-    if (exists(systemApp)) {
-      return systemApp;
-    }
-    if (env.HOME) {
-      const userApp = pathOps.join(env.HOME, "Applications/Nodetool.app/Contents/Resources/daemon", exe);
-      if (exists(userApp)) {
-        return userApp;
-      }
-    }
-  }
-  return null;
+  return false;
 }
 
 /** The text a status channel carried, as a launch result. Null: no line. */
@@ -384,21 +745,47 @@ export function parseLaunchLine(text: string): LaunchResult | null {
   }
 }
 
+function validateLaunchBinaryPath(binary: string): DaemonError | null {
+  if (!isValidAbsoluteEnvPath(binary, process.platform)) {
+    return new DaemonError(
+      ClientErrorCode.daemonNotFound,
+      `the nodetool-daemon executable path must be absolute without surrounding whitespace: ${binary}`,
+      { subject: "invalid_override", reason: "invalid_override", executable: binary }
+    );
+  }
+  if (!existsSync(binary)) {
+    return new DaemonError(
+      ClientErrorCode.daemonNotFound,
+      `the nodetool-daemon executable ${binary} does not exist`,
+      { subject: "invalid_override", reason: "invalid_override", executable: binary }
+    );
+  }
+  if (!isExecutableOnDisk(binary, process.platform)) {
+    return new DaemonError(
+      ClientErrorCode.daemonNotFound,
+      `the nodetool-daemon executable ${binary} is not executable`,
+      { subject: "not_executable", reason: "not_executable", executable: binary }
+    );
+  }
+  return null;
+}
+
 function launchDaemonWindows(
   binary: string,
   database: string,
   extra: readonly string[],
   deadline: number,
   signal?: AbortSignal,
-  options?: Pick<DaemonBinaryOptions, "platform" | "arch" | "env" | "exists" | "resolvePackageDir">
+  options?: Omit<DaemonLaunchEnvOptions, "daemonPath">
 ): Promise<LaunchResult | null> {
   return new Promise((resolvePromise, rejectPromise) => {
     if (signal?.aborted) {
       rejectPromise(stopped());
       return;
     }
-    if (!existsSync(binary)) {
-      rejectPromise(new DaemonError(ClientErrorCode.daemonNotFound, `the nodetool-daemon executable ${binary} does not exist`));
+    const pathProblem = validateLaunchBinaryPath(binary);
+    if (pathProblem !== null) {
+      rejectPromise(pathProblem);
       return;
     }
     const childEnv = daemonLaunchEnv(extra, { ...options, daemonPath: binary });
@@ -511,7 +898,7 @@ export function launchDaemon(
   extra: readonly string[],
   deadline: number,
   signal?: AbortSignal,
-  options?: Pick<DaemonBinaryOptions, "platform" | "arch" | "env" | "exists" | "resolvePackageDir">
+  options?: Omit<DaemonLaunchEnvOptions, "daemonPath">
 ): Promise<LaunchResult | null> {
   if (process.platform === "win32") {
     return launchDaemonWindows(binary, database, extra, deadline, signal, options);
@@ -521,8 +908,9 @@ export function launchDaemon(
       rejectPromise(stopped());
       return;
     }
-    if (!existsSync(binary)) {
-      rejectPromise(new DaemonError(ClientErrorCode.daemonNotFound, `the nodetool-daemon executable ${binary} does not exist`));
+    const pathProblem = validateLaunchBinaryPath(binary);
+    if (pathProblem !== null) {
+      rejectPromise(pathProblem);
       return;
     }
     const childEnv = daemonLaunchEnv(extra, { ...options, daemonPath: binary });

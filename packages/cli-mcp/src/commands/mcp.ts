@@ -126,10 +126,17 @@ async function installNativeRelay(
   const home = homedir();
   let relay: string;
   let relaySource: string;
+  let launch: McpLaunch;
   try {
-    const resolved = resolveRelay({ target: targetId, explicit: opts.relay, home });
+    const resolved = resolveRelay({
+      target: targetId,
+      explicit: opts.relay,
+      invocationDir: process.cwd(),
+      home
+    });
     relay = resolved.path;
     relaySource = resolved.source;
+    launch = relayLaunch(relay, targetId);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
@@ -147,7 +154,6 @@ async function installNativeRelay(
     process.exitCode = 1;
     return;
   }
-  const launch = relayLaunch(relay, targetId);
   console.log(`\n${target.appTitle} MCP relay (${relaySource}): ${describeLaunch(launch)}`);
   if (opts.verify) {
     console.log("Starting the relay to check it…");

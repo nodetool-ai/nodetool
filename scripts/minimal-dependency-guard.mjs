@@ -37,6 +37,9 @@ export function assertMinimalDependency(name, source, { entryPackageName, profil
   if ((name === "@nodetool-ai/cli" || name.startsWith("@nodetool-ai/cli/")) && entryPackageName === "@nodetool-ai/cli") { return; }
   const packageName = name.startsWith("@") ? name.split("/").slice(0, 2).join("/") : name.split("/")[0];
   if (profile === "sandbox" && SANDBOX_PACKAGES.has(packageName)) { return; }
+  // `@nodetool-ai/native-services` is a zero-dependency leaf catalog/locator/process package
+  // allowed in minimal graphs, while `@nodetool-ai/native-runtime*` and `@nodetool-ai/service-runtime` stay forbidden.
+  if (packageName === "@nodetool-ai/native-services") { return; }
   if (!name.startsWith(".") && !name.startsWith("node:") && (packageName.startsWith("@nodetool-ai/cli-") || packageName.startsWith("@nodetool-ai/native-runtime-") || FORBIDDEN_PACKAGES.has(packageName) || FORBIDDEN.test(packageName) || BROAD_INTERNAL.test(name))) {
     throw new Error(`Forbidden minimal dependency ${name} in ${source}`);
   }

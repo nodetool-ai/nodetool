@@ -10,24 +10,32 @@ import { binaryName as documentServiceBinaryName } from "../../packages/service-
 import { resolveWorkspaceDeps } from "../prepare-publish.mjs";
 import { isRateLimitError, publishOrder, rateLimitRetryDelayMs, workspaceDeps } from "../publish-packages.mjs";
 import {
+  CATALOG_FILE,
   executablesForTarget,
+  loadNativeServicesCatalog,
   NATIVE_SERVICES,
+  NATIVE_SERVICES_CATALOG,
+  NOTICES_FILE,
   serviceBundleDirName,
+  serviceManifest,
   servicePackageDirName,
   servicePackageName,
   supportedTargets,
   writeAllNativeServicePackages,
   writeNativeServicePackages
 } from "../release/native-services.mjs";
+import { NOTICES_FILE as DAEMON_NOTICES_FILE } from "../release/daemon-notices.mjs";
+import { daemonManifest } from "../release/daemon-packages.mjs";
 import { sourcePackageNames } from "../release/recover-staging.mjs";
 import {
   assertLgplFfmpegBundle,
   buildAndStageNativeService,
   buildTargetCmakeArgs,
   LINUX_SYMBOL_CEILINGS,
+  resolveMacosMaxMinOs,
   validateStageDir
 } from "../release/stage-native-service.mjs";
-import { probeSource, stripNonTargetPlatformOptionalDeps } from "../release/smoke-native-service-package.mjs";
+import { packWorkspaceClosure, probeSource, stripNonTargetPlatformOptionalDeps } from "../release/smoke-native-service-package.mjs";
 import {
   findVcRedistDirs,
   isWindowsSystemDll,
@@ -841,13 +849,20 @@ describe("native services npm platform packages (O2)", () => {
     expect(workflow).not.toContain("ffmpeg-btbn-source.json");
     expect(workflow).toContain("mp3lame opus libvpx");
 
-    // SOL2-9 + OP56-8: PR paths cover fetch-qt.py, native/net/**, timeline src/**, daemon, core, commands.mjs
+    // SOL2-9 + OP56-8 + PR2: PR paths cover fetch-qt.py, native/net/**, timeline src/**, daemon, core, commands.mjs, native-services
     expect(workflow).toContain('"native/timeline/scripts/fetch-qt.py"');
     expect(workflow).toContain('"native/net/**"');
     expect(workflow).toContain('"native/timeline/src/**"');
     expect(workflow).toContain('"native/daemon/**"');
     expect(workflow).toContain('"native/core/**"');
     expect(workflow).toContain('"scripts/release/commands.mjs"');
+    expect(workflow).toContain('"packages/native-services/**"');
+
+    const daemonWorkflow = readFileSync(join(REPO, ".github/workflows/daemon-packages.yml"), "utf8");
+    expect(daemonWorkflow).toContain('"packages/native-services/**"');
+    expect(daemonWorkflow).toContain('"scripts/release/smoke-native-service-package.mjs"');
+    const daemonSmoke = readFileSync(join(REPO, "scripts/release/smoke-daemon-package.mjs"), "utf8");
+    expect(daemonSmoke).toContain("smokeNativeServicePackage");
 
     // OP56-9: Windows FFmpeg path refresh, pacman -Sy, failure log upload, pwsh->MSYS2 isolation, and build script checks
     expect(workflow).toContain("Program Files\\NASM");
@@ -924,7 +939,6 @@ describe("native services npm platform packages (O2)", () => {
     expect(workflow).not.toContain("pipx run aqtinstall==");
 
     // OPUS-7: daemon-packages.yml enforces macOS 11.0 minimum-version verification
-    const daemonWorkflow = readFileSync(join(REPO, ".github/workflows/daemon-packages.yml"), "utf8");
     expect(daemonWorkflow).toMatch(/NT_MACOS_MAX_MINOS:\s*\$\{\{\s*runner\.os == 'macOS' && '11\.0' \|\| ''\s*\}\}/);
 
     // CB2-18 broken LICENSE.md link fixed to LICENSE.txt
@@ -954,5 +968,222 @@ describe("native services npm platform packages (O2)", () => {
     );
     const res14 = spawnSync("bash", ["-c", `root=${JSON.stringify(root)}\n${snippetMatch[1]}\nexport_codecs_configured`], { env, encoding: "utf8" });
     expect(res14.status).toBe(0);
+  });
+
+  it("derives release metadata from packages/native-services/catalog.json and works before npm ci (PR2)", () => {
+    expect(CATALOG_FILE).toBe("packages/native-services/catalog.json");
+    const rawCatalog = JSON.parse(readFileSync(join(REPO, CATALOG_FILE), "utf8"));
+    expect(NATIVE_SERVICES_CATALOG).toEqual(rawCatalog);
+    expect(loadNativeServicesCatalog(REPO)).toEqual(rawCatalog);
+    expect(NOTICES_FILE).toBe(rawCatalog.noticesFile);
+    expect(NOTICES_FILE).toBe(DAEMON_NOTICES_FILE);
+
+    const catalogFamilies = Object.values(rawCatalog.families);
+    expect(NATIVE_SERVICES.map(s => s.id)).toEqual(catalogFamilies.map(f => f.id));
+    for (const family of catalogFamilies) {
+      const service = NATIVE_SERVICES.find(s => s.id === family.id);
+      expect(service).toBeDefined();
+      expect(service.packagePrefix).toBe(family.packagePrefix);
+      expect(service.bundlePrefix).toBe(family.bundlePrefix);
+      expect(service.hostPackage).toBe(family.hostPackage);
+      expect(service.hostDir).toBe(family.hostDir);
+      expect(service.platformsFile).toBe(family.platformsFile);
+      expect(service.repoDirectory).toBe(family.repoDirectory);
+      expect(service.targets).toEqual(family.targets);
+      expect(service.executables).toEqual(family.executables);
+      expect(service.dataFiles).toEqual(family.dataFiles);
+      expect(service.hostAssets).toEqual(family.hostAssets);
+      expect(service.sharedLibDir).toBe(family.sharedLibDir);
+      expect(service.linuxLibc).toBe(family.linuxLibc);
+      expect(service.linuxSymbolCeilings).toEqual(family.linuxSymbolCeilings);
+      expect(service.macosMinOs).toBe(family.macosMinOs);
+      expect(service.protocolVersion).toBe(family.protocolVersion);
+      expect(service.descriptionTemplate).toBe(family.descriptionTemplate);
+      expect(service.readmeBody).toBe(family.readmeBody);
+      expect(service.manifestExtras).toEqual(family.manifestExtras);
+      expect(LINUX_SYMBOL_CEILINGS[family.id]).toEqual(family.linuxSymbolCeilings);
+      expect(supportedTargets(family.id, REPO)).toEqual(family.targets);
+      expect(JSON.parse(readFileSync(join(REPO, family.platformsFile), "utf8"))).toEqual(family.targets);
+    }
+
+    // Release scripts must not duplicate catalog family tables or Linux symbol ceilings.
+    const releaseSource = readFileSync(join(REPO, "scripts/release/native-services.mjs"), "utf8");
+    expect(releaseSource).toContain("packages/native-services/catalog.json");
+    expect(releaseSource).not.toContain('"nodetool-graph-runner"');
+    expect(releaseSource).not.toContain('"nodetool-mcp-relay"');
+    expect(releaseSource).not.toContain('"THIRD_PARTY_NOTICES.txt"');
+
+    const stageSource = readFileSync(join(REPO, "scripts/release/stage-native-service.mjs"), "utf8");
+    expect(stageSource).not.toContain('"2.28"');
+    expect(stageSource).not.toContain('"3.4.25"');
+    expect(stageSource).not.toContain('"2.34"');
+    expect(stageSource).not.toContain('"3.4.29"');
+
+    // OPUS-7: stage-native-service defaults macOS minOS ceiling to catalog service.macosMinOs
+    const daemonFamily = NATIVE_SERVICES.find(s => s.id === "daemon");
+    const runtimeFamily = NATIVE_SERVICES.find(s => s.id === "native-runtime");
+    expect(resolveMacosMaxMinOs(daemonFamily, {})).toBe("11.0");
+    expect(resolveMacosMaxMinOs(runtimeFamily, {})).toBe("15.0");
+    expect(resolveMacosMaxMinOs(daemonFamily, { NT_MACOS_MAX_MINOS: " 12.0 " })).toBe("12.0");
+    expect(resolveMacosMaxMinOs(daemonFamily, { NT_MACOS_MAX_MINOS: "   " })).toBe("11.0");
+    expect(resolveMacosMaxMinOs({ id: "custom" }, {})).toBeNull();
+    expect(stageSource).not.toContain("maxMinOs: env.NT_MACOS_MAX_MINOS || null");
+
+    // Simulate CI `plan` job before `npm ci` (no node_modules, no platforms.json).
+    const preCiRoot = mkdtempSync(join(tmpdir(), "pre-ci-plan-"));
+    roots.push(preCiRoot);
+    for (const rel of [
+      CATALOG_FILE,
+      "scripts/release/native-services.mjs",
+      "electron/scripts/stage-daemon.mjs"
+    ]) {
+      const dst = join(preCiRoot, rel);
+      mkdirSync(dirname(dst), { recursive: true });
+      writeFileSync(dst, readFileSync(join(REPO, rel)));
+    }
+    const probe = spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        'import { NATIVE_SERVICES, supportedTargets } from "./scripts/release/native-services.mjs"; console.log(JSON.stringify(Object.fromEntries(NATIVE_SERVICES.map(s => [s.id, supportedTargets(s.id)]))));'
+      ],
+      { cwd: preCiRoot, encoding: "utf8" }
+    );
+    expect(probe.status, probe.stderr).toBe(0);
+    expect(JSON.parse(probe.stdout)).toEqual({
+      daemon: rawCatalog.families.daemon.targets,
+      "native-runtime": rawCatalog.families["native-runtime"].targets
+    });
+
+    // Fail closed if legacy platforms.json ever drifts from catalog.json.
+    const driftPlatforms = join(preCiRoot, rawCatalog.families["native-runtime"].platformsFile);
+    mkdirSync(dirname(driftPlatforms), { recursive: true });
+    writeFileSync(driftPlatforms, JSON.stringify(["darwin-arm64"]));
+    expect(() => supportedTargets("native-runtime", preCiRoot)).toThrow(/disagrees with packages\/native-services\/catalog\.json/);
+  });
+
+  it("keeps every generated platform manifest and README byte-for-byte identical to PR0 (PR2)", () => {
+    const hostByFamily = {
+      daemon: {
+        version: "0.8.21",
+        repository: { type: "git", url: "https://github.com/nodetool-ai/nodetool.git", directory: "packages/daemon-client" }
+      },
+      "native-runtime": {
+        version: "0.8.21",
+        repository: { type: "git", url: "https://github.com/nodetool-ai/nodetool.git", directory: "packages/native-runtime" }
+      }
+    };
+    const expectedManifest = (familyId, target) => {
+      const [os, cpu] = target.split("-");
+      const isDaemon = familyId === "daemon";
+      const manifest = {
+        name: isDaemon ? `@nodetool-ai/daemon-${target}` : `@nodetool-ai/native-runtime-${target}`,
+        version: "0.8.21",
+        description: isDaemon
+          ? `The native NodeTool daemon, realtime audio, and MCP relay binaries for ${target}`
+          : `The native NodeTool graph runner and shared document service binaries for ${target}`,
+        license: "AGPL-3.0-only",
+        repository: {
+          type: "git",
+          url: "https://github.com/nodetool-ai/nodetool.git",
+          directory: isDaemon ? "native/daemon" : "native/graph-runner"
+        },
+        os: [os],
+        cpu: [cpu]
+      };
+      if (os === "linux") {
+        manifest.libc = ["glibc"];
+      }
+      if (!isDaemon) {
+        manifest.protocolVersion = 2;
+      }
+      manifest.files = ["bin", "LICENSE", "README.md"];
+      manifest.publishConfig = { access: "public" };
+      return manifest;
+    };
+
+    const { root, bundles } = createMultiServiceFixture();
+    for (const service of NATIVE_SERVICES) {
+      const hostPath = join(root, service.hostDir, "package.json");
+      const host = JSON.parse(readFileSync(hostPath, "utf8"));
+      host.version = hostByFamily[service.id].version;
+      writeFileSync(hostPath, `${JSON.stringify(host, null, 2)}\n`);
+    }
+    writeAllNativeServicePackages({ bundles, root });
+
+    for (const [familyId, targets] of [
+      ["daemon", ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64", "win32-x64"]],
+      ["native-runtime", ["darwin-arm64", "darwin-x64", "linux-x64", "win32-x64"]]
+    ]) {
+      for (const target of targets) {
+        const expectedText = `${JSON.stringify(expectedManifest(familyId, target), null, 2)}\n`;
+        const generated = `${JSON.stringify(serviceManifest(familyId, target, hostByFamily[familyId]), null, 2)}\n`;
+        expect(generated, `${familyId}/${target} serviceManifest`).toBe(expectedText);
+        if (familyId === "daemon") {
+          expect(`${JSON.stringify(daemonManifest(target, hostByFamily.daemon), null, 2)}\n`).toBe(expectedText);
+        }
+        const writtenPath = join(root, "packages", servicePackageDirName(familyId, target), "package.json");
+        expect(readFileSync(writtenPath, "utf8"), `${familyId}/${target} written package.json`).toBe(expectedText);
+      }
+    }
+
+    expect(readFileSync(join(root, "packages/daemon-linux-x64/README.md"), "utf8")).toBe(
+      "# @nodetool-ai/daemon-linux-x64\n\n" +
+      "Native executables (`nodetool-daemon`, `nodetool-scheduler`, `nodetool-migrate`, `nodetool-realtime`, `nodetool-mcp-relay`) for linux-x64, " +
+      "the local NodeTool database daemon plus the lightweight `nodetool-realtime` and `nodetool-mcp-relay` executables. " +
+      "`@nodetool-ai/daemon-client` installs this package on a matching host. Do not install it directly.\n\n" +
+      "These binaries are distributed under `AGPL-3.0-only`; see `LICENSE`. " +
+      "The licenses of the bundled third-party software are in `bin/THIRD_PARTY_NOTICES.txt`.\n"
+    );
+    expect(readFileSync(join(root, "packages/native-runtime-linux-x64/README.md"), "utf8")).toBe(
+      "# @nodetool-ai/native-runtime-linux-x64\n\n" +
+      "Native executables (`nodetool-graph-runner`, `timeline-document-service`) for linux-x64, " +
+      "the `nodetool-graph-runner` and `timeline-document-service` executables sharing one runtime library directory. " +
+      "`@nodetool-ai/native-runtime` installs this package on a matching host. Do not install it directly.\n\n" +
+      "These binaries are distributed under `AGPL-3.0-only`; see `LICENSE`. " +
+      "The licenses of the bundled third-party software are in `bin/THIRD_PARTY_NOTICES.txt`.\n"
+    );
+  });
+
+  it("packs @nodetool-ai/native-services offline for daemon and native-runtime smokes and hashes catalog.json in turbo build (PR2)", { timeout: 60_000 }, () => {
+    const work = mkdtempSync(join(tmpdir(), "smoke-closure-"));
+    roots.push(work);
+
+    const daemonService = NATIVE_SERVICES.find(s => s.id === "daemon");
+    const daemonClosure = packWorkspaceClosure(
+      [join(REPO, daemonService.hostDir)],
+      work,
+      { service: daemonService, platformPackage: servicePackageName(daemonService, "linux-x64") }
+    );
+    expect(daemonClosure.hasExternalDeps).toBe(false);
+    expect(Object.keys(daemonClosure.tarballs).sort()).toEqual([
+      "@nodetool-ai/daemon-client",
+      "@nodetool-ai/native-services"
+    ]);
+
+    const runtimeService = NATIVE_SERVICES.find(s => s.id === "native-runtime");
+    const runtimeClosure = packWorkspaceClosure(
+      [join(REPO, runtimeService.hostDir), join(REPO, "packages/service-runtime")],
+      work,
+      { service: runtimeService, platformPackage: servicePackageName(runtimeService, "linux-x64") }
+    );
+    expect(runtimeClosure.hasExternalDeps).toBe(false);
+    expect(Object.keys(runtimeClosure.tarballs).sort()).toEqual([
+      "@nodetool-ai/native-runtime",
+      "@nodetool-ai/native-services",
+      "@nodetool-ai/service-runtime"
+    ]);
+
+    const dry = spawnSync(
+      process.execPath,
+      ["scripts/run-turbo.mjs", "run", "build", "--filter=@nodetool-ai/native-services", "--dry=json"],
+      { cwd: REPO, encoding: "utf8", timeout: 30_000 }
+    );
+    expect(dry.status, dry.stderr).toBe(0);
+    const plan = JSON.parse(dry.stdout);
+    const task = plan.tasks.find(entry => entry.taskId === "@nodetool-ai/native-services#build");
+    expect(task).toBeDefined();
+    expect(Object.hasOwn(task.inputs, "catalog.json")).toBe(true);
   });
 });

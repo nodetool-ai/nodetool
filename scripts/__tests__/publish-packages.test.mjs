@@ -103,6 +103,50 @@ describe("publishOrder", () => {
       ])
     ).toThrow(/cycle among: a, b/);
   });
+
+  it("schedules zero-dependency @nodetool-ai/native-services before every host and consumer package", () => {
+    const manifests = [
+      { name: "@nodetool-ai/native-services" },
+      { name: "@nodetool-ai/daemon-linux-x64" },
+      { name: "@nodetool-ai/native-runtime-linux-x64" },
+      {
+        name: "@nodetool-ai/daemon-client",
+        dependencies: { "@nodetool-ai/native-services": "*" },
+        optionalDependencies: { "@nodetool-ai/daemon-linux-x64": "*" }
+      },
+      {
+        name: "@nodetool-ai/native-runtime",
+        dependencies: { "@nodetool-ai/native-services": "*" },
+        optionalDependencies: { "@nodetool-ai/native-runtime-linux-x64": "*" }
+      },
+      {
+        name: "@nodetool-ai/realtime-compiler",
+        dependencies: { "@nodetool-ai/native-services": "*" }
+      },
+      {
+        name: "@nodetool-ai/cli-mcp",
+        dependencies: { "@nodetool-ai/daemon-client": "*", "@nodetool-ai/native-services": "*" }
+      },
+      {
+        name: "@nodetool-ai/cli",
+        dependencies: { "@nodetool-ai/daemon-client": "*" }
+      }
+    ];
+    const names = new Set(manifests.map(pkg => pkg.name));
+    const order = publishOrder(manifests.map(pkg => ({ name: pkg.name, deps: workspaceDeps(pkg, names) }))).map(pkg => pkg.name);
+    const leafIdx = order.indexOf("@nodetool-ai/native-services");
+    for (const dependent of [
+      "@nodetool-ai/daemon-client",
+      "@nodetool-ai/native-runtime",
+      "@nodetool-ai/realtime-compiler",
+      "@nodetool-ai/cli-mcp",
+      "@nodetool-ai/cli"
+    ]) {
+      expect(leafIdx, dependent).toBeLessThan(order.indexOf(dependent));
+    }
+    expect(order.indexOf("@nodetool-ai/daemon-linux-x64")).toBeLessThan(order.indexOf("@nodetool-ai/daemon-client"));
+    expect(order.indexOf("@nodetool-ai/native-runtime-linux-x64")).toBeLessThan(order.indexOf("@nodetool-ai/native-runtime"));
+  });
 });
 
 describe("unmetDeps", () => {
@@ -188,6 +232,10 @@ describe("public package metadata", () => {
 
   it("inspects the public workspace packages", () => {
     expect(manifests.length).toBeGreaterThan(10);
+    const nativeServices = manifests.find(pkg => pkg.name === "@nodetool-ai/native-services");
+    expect(nativeServices).toBeDefined();
+    expect(nativeServices.dependencies).toBeUndefined();
+    expect(nativeServices.optionalDependencies).toBeUndefined();
   });
 
   it.each(manifests.map(pkg => [pkg.name, pkg]))("%s names the release repository for provenance", (_name, pkg) => {

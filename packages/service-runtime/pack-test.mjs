@@ -19,7 +19,8 @@ try {
   writeFileSync(join(root,"platform","package.json"),JSON.stringify({name:binaryName(),version:pkg.version,private:true,os:[process.platform],cpu:[process.arch],protocolVersion:2}));
   writeFileSync(join(root,"package.json"),'{"private":true}');
   const nativeRuntimeDir=resolve(import.meta.dirname,"../native-runtime");
-  const archives=[pack(import.meta.dirname),pack(nativeRuntimeDir),pack(join(root,"platform"))];
+  const nativeServicesDir=resolve(import.meta.dirname,"../native-services");
+  const archives=[pack(import.meta.dirname),pack(nativeRuntimeDir),pack(nativeServicesDir),pack(join(root,"platform"))];
   npm("install","--offline","--ignore-scripts",...archives);
   const api=await import(pathToFileURL(join(root,"node_modules",pkg.name,"index.js")));
   assert.deepEqual(readFileSync(api.documentBinary()),readFileSync(bin));

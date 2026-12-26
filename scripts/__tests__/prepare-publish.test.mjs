@@ -38,6 +38,32 @@ describe("resolveWorkspaceDeps", () => {
     expect(resolveWorkspaceDeps(pkg, versions)).toEqual([]);
     expect(pkg.dependencies).toEqual({ "@nodetool-ai/unknown": "*", ws: "*" });
   });
+
+  it("exact-pins @nodetool-ai/native-services alongside native platform optionalDependencies", () => {
+    const releaseVersions = new Map([
+      ["@nodetool-ai/native-services", "0.8.21"],
+      ["@nodetool-ai/daemon-linux-x64", "0.8.21"],
+      ["@nodetool-ai/native-runtime-linux-x64", "0.8.21"]
+    ]);
+    const daemonClient = {
+      dependencies: { "@nodetool-ai/native-services": "*" },
+      optionalDependencies: { "@nodetool-ai/daemon-linux-x64": "*" }
+    };
+    const nativeRuntime = {
+      dependencies: { "@nodetool-ai/native-services": "*" },
+      optionalDependencies: { "@nodetool-ai/native-runtime-linux-x64": "*" }
+    };
+    resolveWorkspaceDeps(daemonClient, releaseVersions);
+    resolveWorkspaceDeps(nativeRuntime, releaseVersions);
+    expect(daemonClient).toEqual({
+      dependencies: { "@nodetool-ai/native-services": "0.8.21" },
+      optionalDependencies: { "@nodetool-ai/daemon-linux-x64": "0.8.21" }
+    });
+    expect(nativeRuntime).toEqual({
+      dependencies: { "@nodetool-ai/native-services": "0.8.21" },
+      optionalDependencies: { "@nodetool-ai/native-runtime-linux-x64": "0.8.21" }
+    });
+  });
 });
 
 

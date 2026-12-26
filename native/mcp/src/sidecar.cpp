@@ -127,9 +127,22 @@ fs::path findOnPath(std::string_view executable) {
     return {};
 }
 
+std::string trimAscii(std::string_view input) {
+    std::size_t begin = 0;
+    while (begin < input.size() && std::isspace(static_cast<unsigned char>(input[begin])) != 0) {
+        ++begin;
+    }
+    std::size_t end = input.size();
+    while (end > begin && std::isspace(static_cast<unsigned char>(input[end - 1])) != 0) {
+        --end;
+    }
+    return std::string(input.substr(begin, end - begin));
+}
+
 fs::path backendFolder(const fs::path& selfDir) {
-    if (const std::string env = wire::envUtf8("NT_BUNDLED_BACKEND_DIR"); !env.empty()) {
-        return wire::pathFromUtf8(env);
+    if (const std::string env = trimAscii(wire::envUtf8("NT_BUNDLED_BACKEND_DIR")); !env.empty()) {
+        const fs::path candidate = wire::pathFromUtf8(env);
+        return candidate.is_absolute() ? candidate : fs::path();
     }
     if (selfDir.empty()) return {};
 #if defined(__APPLE__)
@@ -184,13 +197,29 @@ ResolvedProgram resolveProgram(const SidecarConfig& config) {
     }
 
     const fs::path bundledNode = backend.empty() ? fs::path() : (backend / "runtime" / wire::pathFromUtf8(kNodeName));
+    const fs::path adjacentNode = selfDir.empty() ? fs::path() : (selfDir / wire::pathFromUtf8(kNodeName));
     if (!config.nodeBinary.empty()) {
+        if (!config.nodeBinary.is_absolute()) {
+            out.error = "Configured Node runtime path for the provider sidecar must be an absolute path.";
+            return out;
+        }
         out.node = config.nodeBinary;
-    } else if (const std::string envNode = wire::envUtf8("NODETOOL_NODE"); !envNode.empty()) {
-        out.node = wire::pathFromUtf8(envNode);
+    } else if (const std::string envNode = trimAscii(wire::envUtf8("NODETOOL_NODE")); !envNode.empty()) {
+        const fs::path candidate = wire::pathFromUtf8(envNode);
+        if (!candidate.is_absolute()) {
+            out.error = "NODETOOL_NODE must be an absolute path to a Node executable.";
+            return out;
+        }
+        if (!isExecutableFile(candidate)) {
+            out.error = "NODETOOL_NODE does not point to an executable Node runtime. Run `nodetool mcp install` again.";
+            return out;
+        }
+        out.node = candidate;
     } else if (isExecutableFile(bundledNode)) {
         out.node = bundledNode;
-    } else {
+    } else if (isExecutableFile(adjacentNode)) {
+        out.node = adjacentNode;
+    } else if (trimAscii(wire::envUtf8("NODETOOL_ALLOW_PATH_NODE")) == "1") {
         out.node = findOnPath(kNodeName);
     }
 
@@ -228,7 +257,9 @@ ResolvedProgram resolveProgram(const SidecarConfig& config) {
         return out;
     }
     if (!isExecutableFile(out.node)) {
-        out.error = "No Node runtime was found for the provider sidecar. Set NODETOOL_NODE or install node on PATH.";
+        out.error =
+            "No Node runtime was found for the provider sidecar. Set NODETOOL_NODE to an absolute path "
+            "(or set NODETOOL_ALLOW_PATH_NODE=1 in a development run).";
         return out;
     }
     if (!isExecutableFile(out.daemon)) {

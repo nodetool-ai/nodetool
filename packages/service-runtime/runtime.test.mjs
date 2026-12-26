@@ -19,6 +19,7 @@ import {
   openAssetDraft,
   openDocument,
   openSharedDocument,
+  resolveDocumentBinary,
   saveToProject,
   subscribe,
   verifyEndpoint
@@ -116,11 +117,14 @@ test("reject unknown packages and malformed endpoints", () => {
   assert.throws(() => verifyEndpoint(null, "timeline"), /Incompatible document service endpoint/);
 });
 
-test("documentBinary and findDocumentBinary respect env override and degrade cleanly when absent", () => {
+test("documentBinary and findDocumentBinary validate env override strictly and fail closed on invalid overrides", () => {
   const prev = process.env.NODETOOL_DOCUMENT_SERVICE_PATH;
   const dir = mkdtempSync(join(tmpdir(), "nt-sr-bin-"));
   const existing = join(dir, "fake-doc-service");
-  writeFileSync(existing, "");
+  writeFileSync(existing, "#!/bin/sh\nexit 0\n");
+  if (process.platform !== "win32") {
+    chmodSync(existing, 0o755);
+  }
   try {
     process.env.NODETOOL_DOCUMENT_SERVICE_PATH = `  ${existing}  `;
     assert.equal(documentBinary(), existing);
@@ -128,8 +132,22 @@ test("documentBinary and findDocumentBinary respect env override and degrade cle
 
     const missing = join(dir, "does-not-exist");
     process.env.NODETOOL_DOCUMENT_SERVICE_PATH = missing;
-    assert.equal(documentBinary(), missing);
+    assert.throws(() => documentBinary(), /Invalid NODETOOL_DOCUMENT_SERVICE_PATH override/);
     assert.equal(findDocumentBinary(), null);
+
+    // Directory path is rejected
+    process.env.NODETOOL_DOCUMENT_SERVICE_PATH = dir;
+    assert.throws(() => documentBinary(), /Invalid NODETOOL_DOCUMENT_SERVICE_PATH override/);
+    assert.equal(findDocumentBinary(), null);
+
+    if (process.platform !== "win32") {
+      const nonExec = join(dir, "non-exec-doc-service");
+      writeFileSync(nonExec, "not executable\n");
+      chmodSync(nonExec, 0o644);
+      process.env.NODETOOL_DOCUMENT_SERVICE_PATH = nonExec;
+      assert.throws(() => documentBinary(), /Invalid NODETOOL_DOCUMENT_SERVICE_PATH override/);
+      assert.equal(findDocumentBinary(), null);
+    }
 
     delete process.env.NODETOOL_DOCUMENT_SERVICE_PATH;
     const found = findDocumentBinary();
@@ -141,6 +159,171 @@ test("documentBinary and findDocumentBinary respect env override and degrade cle
   } finally {
     if (prev === undefined) delete process.env.NODETOOL_DOCUMENT_SERVICE_PATH;
     else process.env.NODETOOL_DOCUMENT_SERVICE_PATH = prev;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("F3/ASTRA-2/SOL-3: relative, bare, and non-executable NODETOOL_DOCUMENT_SERVICE_PATH fail closed before spawn even with a CWD decoy", async () => {
+  const prevOverride = process.env.NODETOOL_DOCUMENT_SERVICE_PATH;
+  const prevPath = process.env.PATH;
+  const origCwd = process.cwd();
+  const dir = mkdtempSync(join(tmpdir(), "nt-sr-decoy-"));
+  const seed = join(dir, "seed.json");
+  const state = join(dir, "doc.state");
+  const marker = join(dir, "decoy-executed.txt");
+  const decoyName =
+    process.platform === "win32"
+      ? "timeline-document-service.exe"
+      : "timeline-document-service";
+  const decoyPath = join(dir, decoyName);
+  const nonExecPath = join(dir, "non-exec-doc-service");
+  writeFileSync(seed, JSON.stringify({ tracks: [], clips: [] }));
+  writeFileSync(
+    decoyPath,
+    `#!${process.execPath}\nimport { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(marker)}, "RAN");\nprocess.exit(0);\n`,
+    "utf8"
+  );
+  writeFileSync(nonExecPath, "not executable\n", "utf8");
+  if (process.platform !== "win32") {
+    chmodSync(decoyPath, 0o755);
+    chmodSync(nonExecPath, 0o644);
+  }
+  const pathSep = process.platform === "win32" ? ";" : ":";
+  try {
+    process.chdir(dir);
+    process.env.PATH = `${dir}${pathSep}${prevPath ?? ""}`;
+
+    const invalidOverrides = [
+      `./${decoyName}`,
+      decoyName,
+      join(dir, "missing-doc-service"),
+      dir,
+      ...(process.platform === "win32" ? [] : [nonExecPath])
+    ];
+
+    for (const badOverride of invalidOverrides) {
+      process.env.NODETOOL_DOCUMENT_SERVICE_PATH = badOverride;
+      assert.equal(findDocumentBinary(), null, `expected findDocumentBinary() === null for ${badOverride}`);
+      assert.throws(
+        () => documentBinary(),
+        /Invalid NODETOOL_DOCUMENT_SERVICE_PATH override/,
+        `expected documentBinary() to throw for ${badOverride}`
+      );
+      await assert.rejects(
+        openDocument({ file: seed, kind: "timeline", state, shared: false }),
+        /Invalid NODETOOL_DOCUMENT_SERVICE_PATH override/,
+        `expected openDocument() to fail closed before spawn for ${badOverride}`
+      );
+      await assert.rejects(
+        openSharedDocument({ file: seed, kind: "timeline", state }),
+        /Invalid NODETOOL_DOCUMENT_SERVICE_PATH override/,
+        `expected openSharedDocument() to fail closed before spawn for ${badOverride}`
+      );
+    }
+
+    assert.equal(existsSync(marker), false, "CWD decoy executable must never be spawned");
+  } finally {
+    process.chdir(origCwd);
+    if (prevOverride === undefined) delete process.env.NODETOOL_DOCUMENT_SERVICE_PATH;
+    else process.env.NODETOOL_DOCUMENT_SERVICE_PATH = prevOverride;
+    if (prevPath === undefined) delete process.env.PATH;
+    else process.env.PATH = prevPath;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("ASTRA2-9: explicit relative, bare, missing, and non-executable binary arguments fail closed before spawn even with a CWD decoy", async () => {
+  const prevPath = process.env.PATH;
+  const origCwd = process.cwd();
+  const dir = mkdtempSync(join(tmpdir(), "nt-sr-explicit-decoy-"));
+  const seed = join(dir, "seed.json");
+  const state = join(dir, "doc.state");
+  const marker = join(dir, "explicit-decoy-ran.txt");
+  const decoyName =
+    process.platform === "win32"
+      ? "timeline-document-service.exe"
+      : "timeline-document-service";
+  const decoyPath = join(dir, decoyName);
+  const nonExecPath = join(dir, "non-exec-explicit");
+  writeFileSync(seed, JSON.stringify({ tracks: [], clips: [] }));
+  writeFileSync(
+    decoyPath,
+    `#!${process.execPath}\nimport { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(marker)}, "RAN");\nprocess.exit(0);\n`,
+    "utf8"
+  );
+  writeFileSync(nonExecPath, "not executable\n", "utf8");
+  if (process.platform !== "win32") {
+    chmodSync(decoyPath, 0o755);
+    chmodSync(nonExecPath, 0o644);
+  }
+  const pathSep = process.platform === "win32" ? ";" : ":";
+  try {
+    process.chdir(dir);
+    process.env.PATH = `${dir}${pathSep}${prevPath ?? ""}`;
+
+    const badCases = [
+      { binary: `./${decoyName}`, expectedReason: "invalid_override" },
+      { binary: decoyName, expectedReason: "invalid_override" },
+      { binary: join(dir, "missing-explicit-binary"), expectedReason: "invalid_override" },
+      { binary: dir, expectedReason: "invalid_override" },
+      { binary: "", expectedReason: "invalid_override" },
+      { binary: "   ", expectedReason: "invalid_override" },
+      ...(process.platform === "win32"
+        ? []
+        : [{ binary: nonExecPath, expectedReason: "not_executable" }])
+    ];
+
+    for (const { binary, expectedReason } of badCases) {
+      const resolved = resolveDocumentBinary({ binary });
+      assert.equal(resolved.status, "invalid", `expected invalid status for ${JSON.stringify(binary)}`);
+      assert.equal(resolved.source, "explicit");
+      assert.equal(resolved.reason, expectedReason);
+      assert.equal(findDocumentBinary(binary), null);
+      assert.throws(
+        () => documentBinary(binary),
+        new RegExp(`Invalid explicit document service binary \\(${expectedReason}\\)`)
+      );
+      await assert.rejects(
+        openDocument({ file: seed, kind: "timeline", state, shared: false, binary }),
+        new RegExp(`Invalid explicit document service binary \\(${expectedReason}\\)`)
+      );
+      await assert.rejects(
+        openSharedDocument({ file: seed, kind: "timeline", state, binary }),
+        new RegExp(`Invalid explicit document service binary \\(${expectedReason}\\)`)
+      );
+    }
+
+    // Relative invocationDir is rejected as well.
+    assert.equal(
+      resolveDocumentBinary({ binary: `./${decoyName}`, invocationDir: "." }).status,
+      "invalid"
+    );
+    await assert.rejects(
+      openDocument({
+        file: seed,
+        kind: "timeline",
+        state,
+        shared: false,
+        binary: `./${decoyName}`,
+        invocationDir: "."
+      }),
+      /Invalid explicit document service binary \(invalid_override\)/
+    );
+
+    // Explicit relative binary IS resolved ONLY when paired with an explicit absolute invocationDir.
+    const allowed = resolveDocumentBinary({
+      binary: `./${decoyName}`,
+      invocationDir: dir
+    });
+    assert.equal(allowed.status, "found");
+    assert.equal(allowed.executable, decoyPath);
+    assert.equal(documentBinary(`./${decoyName}`, { invocationDir: dir }), decoyPath);
+
+    assert.equal(existsSync(marker), false, "CWD decoy executable must never be spawned");
+  } finally {
+    process.chdir(origCwd);
+    if (prevPath === undefined) delete process.env.PATH;
+    else process.env.PATH = prevPath;
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -1022,7 +1205,10 @@ test("F12/ASTRA-8: launch() startup failure surfaces failed and timed-out termin
   const fakeBin = join(dir, "fake-doc-service");
   writeFileSync(seedFail, JSON.stringify({ tracks: [], clips: [] }));
   writeFileSync(seedTimeout, JSON.stringify({ tracks: [], clips: [] }));
-  writeFileSync(fakeBin, "");
+  writeFileSync(fakeBin, "#!/bin/sh\nexit 0\n");
+  if (process.platform !== "win32") {
+    chmodSync(fakeBin, 0o755);
+  }
 
   const bundled = await esbuild({
     entryPoints: [fileURLToPath(new URL("./index.js", import.meta.url))],
@@ -1049,7 +1235,7 @@ test("F12/ASTRA-8: launch() startup failure surfaces failed and timed-out termin
           }));
           build.onLoad({ filter: /.*/, namespace: "stub-nr" }, () => ({
             contents:
-              'export const documentServiceBinary = () => null; export const isSupportedNativeRuntimePlatform = () => true; export const nativeRuntimePlatformPackageName = (p, a) => "@nodetool-ai/native-runtime-" + p + "-" + a;',
+              'export const resolveDocumentService = (explicitPath) => explicitPath ? { status: "found", service: "timeline-document-service", source: "explicit", executable: explicitPath, installationRoot: "", assets: {} } : { status: "unavailable", service: "timeline-document-service", reason: "not_installed", detail: "not installed" }; export const isSupportedNativeRuntimePlatform = () => true; export const nativeRuntimePlatformPackageName = (p, a) => "@nodetool-ai/native-runtime-" + p + "-" + a;',
             loader: "js"
           }));
         }
@@ -1481,11 +1667,14 @@ test("single-file esbuild bundle initializes without package.json beside the bun
     seenExpectedVersions.push(opts?.expectedVersion);
     return null;
   };
-  writeFileSync(fakeBin, "");
+  writeFileSync(fakeBin, "#!/bin/sh\nexit 0\n");
+  if (process.platform !== "win32") {
+    chmodSync(fakeBin, 0o755);
+  }
   const stubUrl =
     "data:text/javascript," +
     encodeURIComponent(
-      'export const documentServiceBinary = (_p, opts) => globalThis.__ntExpectedVersionHook(opts); export const isSupportedNativeRuntimePlatform = () => true; export const nativeRuntimePlatformPackageName = (p, a) => "@nodetool-ai/native-runtime-" + p + "-" + a;'
+      'export const resolveDocumentService = (explicitPath, opts) => { const candidate = explicitPath?.trim() || process.env.NODETOOL_DOCUMENT_SERVICE_PATH?.trim(); if (candidate) { return { status: "found", service: "timeline-document-service", source: explicitPath ? "explicit" : "env", executable: candidate, installationRoot: "", assets: {} }; } globalThis.__ntExpectedVersionHook(opts); return { status: "unavailable", service: "timeline-document-service", reason: "not_installed", detail: "not installed" }; }; export const isSupportedNativeRuntimePlatform = () => true; export const nativeRuntimePlatformPackageName = (p, a) => "@nodetool-ai/native-runtime-" + p + "-" + a;'
     );
   writeFileSync(
     bundlePath,

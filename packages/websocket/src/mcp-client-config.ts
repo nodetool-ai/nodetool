@@ -27,7 +27,12 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 export type McpClientId = "claude" | "codex" | "opencode" | "antigravity";
 
 export type McpLaunch =
-  | { transport: "stdio"; command: string; args: string[] }
+  | {
+      transport: "stdio";
+      command: string;
+      args: string[];
+      env?: Record<string, string>;
+    }
   | { transport: "http"; url: string };
 
 export const MCP_CLIENT_IDS: readonly McpClientId[] = [
@@ -52,11 +57,29 @@ const CLI_PACKAGE = "@nodetool-ai/cli-mcp";
 const CLI_COMMAND = "nodetool-mcp";
 
 /**
+ * Environment variables managed by NodeTool when writing stdio MCP client
+ * entries. Managed keys are updated or removed when a launch changes, while
+ * unrelated user-defined environment variables are preserved.
+ */
+export const MANAGED_MCP_ENV_KEYS = [
+  "NODETOOL_NODE",
+  "ELECTRON_RUN_AS_NODE"
+] as const;
+
+const MANAGED_MCP_ENV_KEY_SET: ReadonlySet<string> = new Set(MANAGED_MCP_ENV_KEYS);
+
+const CODEX_SERVER_NAME_PATTERN = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/;
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
  * The marked Codex block of one server. The default name keeps the original
  * markers. Another name adds itself to both, so blocks never overlap.
  */
 function codexMarkers(name: string): { begin: string; end: string; block: RegExp } {
-  if (!/^[A-Za-z0-9_-]+$/.test(name)) {
+  if (!CODEX_SERVER_NAME_PATTERN.test(name)) {
     throw new Error(`Invalid MCP server name: ${name}`);
   }
   const suffix = name === SERVER_NAME ? "" : ` ${name}`;
@@ -65,7 +88,10 @@ function codexMarkers(name: string): { begin: string; end: string; block: RegExp
   return {
     begin,
     end,
-    block: new RegExp(`^${begin}$[\\s\\S]*?^${end}$\\n?`, "m")
+    block: new RegExp(
+      `^${escapeRegExp(begin)}\\r?$[\\s\\S]*?^${escapeRegExp(end)}\\r?$(?:\\r?\\n)?`,
+      "m"
+    )
   };
 }
 
@@ -139,10 +165,16 @@ export function describeLaunch(launch: McpLaunch): string {
 
 /** The `mcpServers` JSON block most MCP clients accept. */
 export function mcpServersSnippet(launch: McpLaunch): string {
-  const server =
-    launch.transport === "stdio"
-      ? { command: launch.command, args: launch.args }
-      : { type: "http", url: launch.url };
+  let server: JsonObject;
+  if (launch.transport === "stdio") {
+    server = { command: launch.command, args: launch.args };
+    const env = normalizeEnv(launch.env);
+    if (env) {
+      server["env"] = env;
+    }
+  } else {
+    server = { type: "http", url: launch.url };
+  }
   return JSON.stringify({ mcpServers: { [SERVER_NAME]: server } }, null, 2);
 }
 
@@ -225,6 +257,68 @@ function stringArray(value: unknown): string[] {
     : [];
 }
 
+function normalizeEnv(
+  env: Readonly<Record<string, string>> | undefined
+): Record<string, string> | undefined {
+  if (!env) {
+    return undefined;
+  }
+  const out: Record<string, string> = {};
+  let count = 0;
+  for (const [key, value] of Object.entries(env)) {
+    if (key.length > 0 && typeof value === "string") {
+      out[key] = value;
+      count += 1;
+    }
+  }
+  return count > 0 ? out : undefined;
+}
+
+function stringRecord(value: unknown): Record<string, string> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const out: Record<string, string> = {};
+  let count = 0;
+  for (const [key, entryValue] of Object.entries(value as JsonObject)) {
+    if (key.length > 0 && typeof entryValue === "string") {
+      out[key] = entryValue;
+      count += 1;
+    }
+  }
+  return count > 0 ? out : undefined;
+}
+
+function mergeManagedEnv(
+  existingEnv: Readonly<Record<string, string>> | undefined,
+  nextEnv: Readonly<Record<string, string>> | undefined
+): Record<string, string> | undefined {
+  const merged: Record<string, string> = {};
+  let count = 0;
+  if (existingEnv) {
+    for (const [key, value] of Object.entries(existingEnv)) {
+      if (key.length > 0 && !MANAGED_MCP_ENV_KEY_SET.has(key)) {
+        merged[key] = value;
+        count += 1;
+      }
+    }
+  }
+  const normalizedNext = normalizeEnv(nextEnv);
+  if (normalizedNext) {
+    for (const [key, value] of Object.entries(normalizedNext)) {
+      if (!(key in merged)) {
+        count += 1;
+      }
+      merged[key] = value;
+    }
+  }
+  return count > 0 ? merged : undefined;
+}
+
+function formatTomlKey(key: string): string {
+  return /^[A-Za-z0-9_-]+$/.test(key) ? key : JSON.stringify(key);
+}
+
 /**
  * Earlier installers wrote the Claude Code entry under `projects[<home>]`. That
  * is the local scope of the home directory, so the server appeared only in
@@ -243,49 +337,119 @@ function removeLegacyClaudeEntry(config: JsonObject, home: string): boolean {
   return true;
 }
 
-function claudeEntry(launch: McpLaunch): JsonObject {
-  return launch.transport === "stdio"
-    ? { type: "stdio", command: launch.command, args: launch.args, env: {} }
-    : { type: "http", url: launch.url };
+function claudeEntry(launch: McpLaunch, existing?: JsonObject): JsonObject {
+  const entry: JsonObject = existing ? { ...existing } : {};
+  if (launch.transport === "http") {
+    delete entry["command"];
+    delete entry["args"];
+    delete entry["env"];
+    entry["type"] = "http";
+    entry["url"] = launch.url;
+    return entry;
+  }
+  delete entry["url"];
+  const mergedEnv = mergeManagedEnv(stringRecord(entry["env"]), launch.env);
+  entry["type"] = "stdio";
+  entry["command"] = launch.command;
+  entry["args"] = launch.args;
+  entry["env"] = mergedEnv ?? {};
+  return entry;
 }
 
-function opencodeEntry(launch: McpLaunch): JsonObject {
-  const timeout = STARTUP_TIMEOUT_SEC * 1000;
-  return launch.transport === "stdio"
-    ? {
-        type: "local",
-        command: [launch.command, ...launch.args],
-        enabled: true,
-        timeout
-      }
-    : { type: "remote", url: launch.url, enabled: true, timeout };
+function opencodeEntry(launch: McpLaunch, existing?: JsonObject): JsonObject {
+  const entry: JsonObject = existing ? { ...existing } : {};
+  if (!("enabled" in entry)) {
+    entry["enabled"] = true;
+  }
+  if (!("timeout" in entry)) {
+    entry["timeout"] = STARTUP_TIMEOUT_SEC * 1000;
+  }
+  if (launch.transport === "http") {
+    delete entry["command"];
+    delete entry["environment"];
+    entry["type"] = "remote";
+    entry["url"] = launch.url;
+    return entry;
+  }
+  delete entry["url"];
+  const mergedEnv = mergeManagedEnv(stringRecord(entry["environment"]), launch.env);
+  entry["type"] = "local";
+  entry["command"] = [launch.command, ...launch.args];
+  if (mergedEnv) {
+    entry["environment"] = mergedEnv;
+  } else {
+    delete entry["environment"];
+  }
+  return entry;
+}
+
+/** Antigravity names the Streamable HTTP endpoint `serverUrl`. */
+function antigravityEntry(launch: McpLaunch, existing?: JsonObject): JsonObject {
+  const entry: JsonObject = existing ? { ...existing } : {};
+  if (!("timeoutSeconds" in entry)) {
+    entry["timeoutSeconds"] = TOOL_TIMEOUT_SEC;
+  }
+  if (launch.transport === "http") {
+    delete entry["command"];
+    delete entry["args"];
+    delete entry["env"];
+    delete entry["url"];
+    entry["serverUrl"] = launch.url;
+    return entry;
+  }
+  delete entry["serverUrl"];
+  delete entry["url"];
+  const mergedEnv = mergeManagedEnv(stringRecord(entry["env"]), launch.env);
+  entry["command"] = launch.command;
+  entry["args"] = launch.args;
+  if (mergedEnv) {
+    entry["env"] = mergedEnv;
+  } else {
+    delete entry["env"];
+  }
+  return entry;
 }
 
 /** TOML basic strings accept JSON string escaping, so quotes cannot break out. */
-/** Antigravity names the Streamable HTTP endpoint `serverUrl`. */
-function antigravityEntry(launch: McpLaunch): JsonObject {
-  return launch.transport === "stdio"
-    ? { command: launch.command, args: launch.args, timeoutSeconds: TOOL_TIMEOUT_SEC }
-    : { serverUrl: launch.url, timeoutSeconds: TOOL_TIMEOUT_SEC };
+function formatCodexEnvLines(
+  name: string,
+  env: Readonly<Record<string, string>>
+): string[] {
+  const lines = [`[mcp_servers.${formatTomlKey(name)}.env]`];
+  for (const [key, value] of Object.entries(env)) {
+    lines.push(`${formatTomlKey(key)} = ${JSON.stringify(value)}`);
+  }
+  return lines;
 }
 
-function codexBlock(launch: McpLaunch, name: string): string {
+function codexBlock(
+  launch: McpLaunch,
+  name: string,
+  envOverride?: Readonly<Record<string, string>>
+): string {
   const { begin, end } = codexMarkers(name);
-  const location =
-    launch.transport === "stdio"
-      ? [
-          `command = ${JSON.stringify(launch.command)}`,
-          `args = ${JSON.stringify(launch.args)}`
-        ]
-      : [`url = ${JSON.stringify(launch.url)}`];
-  return [
-    begin,
-    `[mcp_servers.${name}]`,
-    ...location,
+  const tableKey = formatTomlKey(name);
+  const lines = [begin, `[mcp_servers.${tableKey}]`];
+  if (launch.transport === "stdio") {
+    lines.push(
+      `command = ${JSON.stringify(launch.command)}`,
+      `args = ${JSON.stringify(launch.args)}`
+    );
+  } else {
+    lines.push(`url = ${JSON.stringify(launch.url)}`);
+  }
+  lines.push(
     `startup_timeout_sec = ${STARTUP_TIMEOUT_SEC}`,
-    `tool_timeout_sec = ${TOOL_TIMEOUT_SEC}`,
-    end
-  ].join("\n");
+    `tool_timeout_sec = ${TOOL_TIMEOUT_SEC}`
+  );
+  if (launch.transport === "stdio") {
+    const env = envOverride ?? normalizeEnv(launch.env);
+    if (env) {
+      lines.push(...formatCodexEnvLines(name, env));
+    }
+  }
+  lines.push(end);
+  return lines.join("\n");
 }
 
 function launchFromEntry(entry: JsonObject): McpLaunch | null {
@@ -293,26 +457,1146 @@ function launchFromEntry(entry: JsonObject): McpLaunch | null {
   if (typeof url === "string") {
     return { transport: "http", url };
   }
+  const env = stringRecord(entry["env"]) ?? stringRecord(entry["environment"]);
   const command = entry["command"];
   if (typeof command === "string") {
-    return { transport: "stdio", command, args: stringArray(entry["args"]) };
+    const launch: McpLaunch = {
+      transport: "stdio",
+      command,
+      args: stringArray(entry["args"])
+    };
+    if (env) {
+      launch.env = env;
+    }
+    return launch;
   }
   // OpenCode stores the command and its arguments as one array.
   const [head, ...rest] = stringArray(command);
-  return head ? { transport: "stdio", command: head, args: rest } : null;
+  if (!head) {
+    return null;
+  }
+  const launch: McpLaunch = { transport: "stdio", command: head, args: rest };
+  if (env) {
+    launch.env = env;
+  }
+  return launch;
 }
 
-function parseCodexLaunch(block: string): McpLaunch | null {
-  const url = /^url\s*=\s*(".*")\s*$/m.exec(block)?.[1];
-  if (url) return { transport: "http", url: JSON.parse(url) as string };
-  const command = /^command\s*=\s*(".*")\s*$/m.exec(block)?.[1];
-  if (!command) return null;
-  const args = /^args\s*=\s*(\[.*\])\s*$/m.exec(block)?.[1];
+interface TomlScanState {
+  bracketDepth: number;
+  braceDepth: number;
+  multilineQuote: '"""' | "'''" | null;
+}
+
+interface CodexStatement {
+  readonly keys: readonly string[];
+  readonly rawValue: string;
+  readonly startLine: number;
+  readonly endLine: number;
+}
+
+interface CodexSection {
+  readonly kind: "table" | "array";
+  readonly keys: readonly string[];
+  readonly headerLine: number;
+  readonly bodyEndLine: number;
+  readonly statements: readonly CodexStatement[];
+}
+
+interface CodexMarkerRange {
+  readonly name: string;
+  readonly beginLine: number;
+  readonly endLine: number;
+}
+
+interface CodexDocument {
+  readonly lines: string[];
+  readonly sections: readonly CodexSection[];
+  readonly markers: readonly CodexMarkerRange[];
+}
+
+interface LineEdit {
+  readonly startLine: number;
+  readonly endLine: number;
+  readonly replacement: readonly string[] | null;
+}
+
+const CODEX_MARKER_LINE_PATTERN =
+  /^# (BEGIN|END) NODETOOL MCP(?: ([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*))?$/;
+
+function skipSpacesTabs(input: string, start: number): number {
+  let pos = start;
+  while (pos < input.length && (input[pos] === " " || input[pos] === "\t")) {
+    pos += 1;
+  }
+  return pos;
+}
+
+function skipTomlWhitespaceAndComments(input: string, start: number): number {
+  let pos = start;
+  while (pos < input.length) {
+    const ch = input[pos];
+    if (ch === " " || ch === "\t" || ch === "\r" || ch === "\n") {
+      pos += 1;
+      continue;
+    }
+    if (ch === "#") {
+      while (pos < input.length && input[pos] !== "\n") {
+        pos += 1;
+      }
+      continue;
+    }
+    break;
+  }
+  return pos;
+}
+
+function isOnlySpacesTabsOrComment(input: string, start: number): boolean {
+  const pos = skipSpacesTabs(input, start);
+  return pos >= input.length || input[pos] === "#";
+}
+
+function parseTomlBasicString(
+  input: string,
+  start: number
+): { value: string; next: number } | null {
+  if (input[start] !== '"') {
+    return null;
+  }
+  let out = "";
+  let i = start + 1;
+  while (i < input.length) {
+    const ch = input[i]!;
+    if (ch === '"') {
+      return { value: out, next: i + 1 };
+    }
+    if (ch === "\n" || ch === "\r") {
+      return null;
+    }
+    if (ch === "\\") {
+      const esc = input[i + 1];
+      if (esc === undefined) {
+        return null;
+      }
+      switch (esc) {
+        case '"':
+          out += '"';
+          i += 2;
+          break;
+        case "\\":
+          out += "\\";
+          i += 2;
+          break;
+        case "b":
+          out += "\b";
+          i += 2;
+          break;
+        case "f":
+          out += "\f";
+          i += 2;
+          break;
+        case "n":
+          out += "\n";
+          i += 2;
+          break;
+        case "r":
+          out += "\r";
+          i += 2;
+          break;
+        case "t":
+          out += "\t";
+          i += 2;
+          break;
+        case "u": {
+          const hex = input.slice(i + 2, i + 6);
+          if (!/^[0-9A-Fa-f]{4}$/.test(hex)) {
+            return null;
+          }
+          const code = parseInt(hex, 16);
+          if (code >= 0xd800 && code <= 0xdfff) {
+            return null;
+          }
+          out += String.fromCodePoint(code);
+          i += 6;
+          break;
+        }
+        case "U": {
+          const hex = input.slice(i + 2, i + 10);
+          if (!/^[0-9A-Fa-f]{8}$/.test(hex)) {
+            return null;
+          }
+          const code = parseInt(hex, 16);
+          if (code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) {
+            return null;
+          }
+          out += String.fromCodePoint(code);
+          i += 10;
+          break;
+        }
+        default:
+          return null;
+      }
+      continue;
+    }
+    out += ch;
+    i += 1;
+  }
+  return null;
+}
+
+function parseTomlLiteralString(
+  input: string,
+  start: number
+): { value: string; next: number } | null {
+  if (input[start] !== "'") {
+    return null;
+  }
+  for (let i = start + 1; i < input.length; i += 1) {
+    const ch = input[i]!;
+    if (ch === "\n" || ch === "\r") {
+      return null;
+    }
+    if (ch === "'") {
+      return { value: input.slice(start + 1, i), next: i + 1 };
+    }
+  }
+  return null;
+}
+
+function readTomlKeySegment(
+  input: string,
+  start: number
+): { key: string; next: number } | null {
+  const pos = skipSpacesTabs(input, start);
+  if (pos >= input.length) {
+    return null;
+  }
+  if (input[pos] === '"') {
+    const parsed = parseTomlBasicString(input, pos);
+    return parsed ? { key: parsed.value, next: parsed.next } : null;
+  }
+  if (input[pos] === "'") {
+    const parsed = parseTomlLiteralString(input, pos);
+    return parsed ? { key: parsed.value, next: parsed.next } : null;
+  }
+  let end = pos;
+  while (end < input.length && /[A-Za-z0-9_-]/.test(input[end]!)) {
+    end += 1;
+  }
+  if (end === pos) {
+    return null;
+  }
+  return { key: input.slice(pos, end), next: end };
+}
+
+function parseTomlDottedKey(
+  input: string,
+  start: number
+): { keys: string[]; next: number } | null {
+  const first = readTomlKeySegment(input, start);
+  if (!first) {
+    return null;
+  }
+  const keys = [first.key];
+  let pos = first.next;
+  while (pos < input.length) {
+    const nextPos = skipSpacesTabs(input, pos);
+    if (input[nextPos] !== ".") {
+      return { keys, next: pos };
+    }
+    const seg = readTomlKeySegment(input, nextPos + 1);
+    if (!seg) {
+      return null;
+    }
+    keys.push(seg.key);
+    pos = seg.next;
+  }
+  return { keys, next: pos };
+}
+
+function parseTomlTableHeader(
+  line: string
+): { kind: "table" | "array"; keys: string[] } | null {
+  let pos = skipSpacesTabs(line, 0);
+  if (line[pos] !== "[") {
+    return null;
+  }
+  const isArray = line[pos + 1] === "[";
+  pos += isArray ? 2 : 1;
+  const parsed = parseTomlDottedKey(line, pos);
+  if (!parsed) {
+    return null;
+  }
+  pos = skipSpacesTabs(line, parsed.next);
+  if (isArray) {
+    if (line.slice(pos, pos + 2) !== "]]") {
+      return null;
+    }
+    pos += 2;
+  } else {
+    if (line[pos] !== "]") {
+      return null;
+    }
+    pos += 1;
+  }
+  if (!isOnlySpacesTabsOrComment(line, pos)) {
+    return null;
+  }
+  return { kind: isArray ? "array" : "table", keys: parsed.keys };
+}
+
+function parseTomlAssignment(
+  line: string
+): { keys: string[]; valueStart: number } | null {
+  const pos = skipSpacesTabs(line, 0);
+  if (pos >= line.length || line[pos] === "#" || line[pos] === "[") {
+    return null;
+  }
+  const parsed = parseTomlDottedKey(line, pos);
+  if (!parsed) {
+    return null;
+  }
+  const eqPos = skipSpacesTabs(line, parsed.next);
+  if (line[eqPos] !== "=") {
+    return null;
+  }
+  return { keys: parsed.keys, valueStart: skipSpacesTabs(line, eqPos + 1) };
+}
+
+function advanceTomlValueState(text: string, state: TomlScanState): void {
+  let i = 0;
+  while (i < text.length) {
+    if (state.multilineQuote === '"""') {
+      if (text[i] === "\\") {
+        i += 2;
+        continue;
+      }
+      if (text.startsWith('"""', i)) {
+        let run = 3;
+        while (run < 5 && text[i + run] === '"') {
+          run += 1;
+        }
+        state.multilineQuote = null;
+        i += run;
+        continue;
+      }
+      i += 1;
+      continue;
+    }
+    if (state.multilineQuote === "'''") {
+      if (text.startsWith("'''", i)) {
+        let run = 3;
+        while (run < 5 && text[i + run] === "'") {
+          run += 1;
+        }
+        state.multilineQuote = null;
+        i += run;
+        continue;
+      }
+      i += 1;
+      continue;
+    }
+    const ch = text[i]!;
+    if (ch === "#") {
+      break;
+    }
+    if (text.startsWith('"""', i)) {
+      state.multilineQuote = '"""';
+      i += 3;
+      continue;
+    }
+    if (text.startsWith("'''", i)) {
+      state.multilineQuote = "'''";
+      i += 3;
+      continue;
+    }
+    if (ch === '"') {
+      const parsed = parseTomlBasicString(text, i);
+      if (!parsed) {
+        break;
+      }
+      i = parsed.next;
+      continue;
+    }
+    if (ch === "'") {
+      const parsed = parseTomlLiteralString(text, i);
+      if (!parsed) {
+        break;
+      }
+      i = parsed.next;
+      continue;
+    }
+    if (ch === "[") {
+      state.bracketDepth += 1;
+    } else if (ch === "]") {
+      state.bracketDepth = Math.max(0, state.bracketDepth - 1);
+    } else if (ch === "{") {
+      state.braceDepth += 1;
+    } else if (ch === "}") {
+      state.braceDepth = Math.max(0, state.braceDepth - 1);
+    }
+    i += 1;
+  }
+}
+
+function isTomlValueIncomplete(state: TomlScanState): boolean {
+  return (
+    state.bracketDepth > 0 ||
+    state.braceDepth > 0 ||
+    state.multilineQuote !== null
+  );
+}
+
+function parseTomlScalarString(rawValue: string): string | null {
+  const pos = skipSpacesTabs(rawValue, 0);
+  if (pos >= rawValue.length) {
+    return null;
+  }
+  const parsed =
+    rawValue[pos] === '"'
+      ? parseTomlBasicString(rawValue, pos)
+      : rawValue[pos] === "'"
+        ? parseTomlLiteralString(rawValue, pos)
+        : null;
+  if (!parsed) {
+    return null;
+  }
+  if (!isOnlySpacesTabsOrComment(rawValue, parsed.next)) {
+    return null;
+  }
+  return parsed.value;
+}
+
+function parseTomlStringArrayValue(rawValue: string): string[] | null {
+  let pos = skipTomlWhitespaceAndComments(rawValue, 0);
+  if (rawValue[pos] !== "[") {
+    return null;
+  }
+  pos += 1;
+  const items: string[] = [];
+  for (;;) {
+    pos = skipTomlWhitespaceAndComments(rawValue, pos);
+    if (pos >= rawValue.length) {
+      return null;
+    }
+    if (rawValue[pos] === "]") {
+      return isOnlySpacesTabsOrComment(rawValue, pos + 1) ? items : null;
+    }
+    const parsed =
+      rawValue[pos] === '"'
+        ? parseTomlBasicString(rawValue, pos)
+        : rawValue[pos] === "'"
+          ? parseTomlLiteralString(rawValue, pos)
+          : null;
+    if (!parsed) {
+      return null;
+    }
+    items.push(parsed.value);
+    pos = skipTomlWhitespaceAndComments(rawValue, parsed.next);
+    if (rawValue[pos] === ",") {
+      pos += 1;
+      continue;
+    }
+    if (rawValue[pos] === "]") {
+      return isOnlySpacesTabsOrComment(rawValue, pos + 1) ? items : null;
+    }
+    return null;
+  }
+}
+
+function parseTomlInlineEnvTable(rawValue: string): Record<string, string> | null {
+  let pos = skipTomlWhitespaceAndComments(rawValue, 0);
+  if (rawValue[pos] !== "{") {
+    return null;
+  }
+  pos += 1;
+  const out: Record<string, string> = {};
+  for (;;) {
+    pos = skipTomlWhitespaceAndComments(rawValue, pos);
+    if (pos >= rawValue.length) {
+      return null;
+    }
+    if (rawValue[pos] === "}") {
+      return isOnlySpacesTabsOrComment(rawValue, pos + 1) ? out : null;
+    }
+    const keySeg = readTomlKeySegment(rawValue, pos);
+    if (!keySeg) {
+      return null;
+    }
+    pos = skipSpacesTabs(rawValue, keySeg.next);
+    if (rawValue[pos] !== "=") {
+      return null;
+    }
+    pos = skipSpacesTabs(rawValue, pos + 1);
+    const valParsed =
+      rawValue[pos] === '"'
+        ? parseTomlBasicString(rawValue, pos)
+        : rawValue[pos] === "'"
+          ? parseTomlLiteralString(rawValue, pos)
+          : null;
+    if (!valParsed) {
+      return null;
+    }
+    if (keySeg.key.length > 0) {
+      out[keySeg.key] = valParsed.value;
+    }
+    pos = skipTomlWhitespaceAndComments(rawValue, valParsed.next);
+    if (rawValue[pos] === ",") {
+      pos += 1;
+      continue;
+    }
+    if (rawValue[pos] === "}") {
+      return isOnlySpacesTabsOrComment(rawValue, pos + 1) ? out : null;
+    }
+    return null;
+  }
+}
+
+function parseCodexMarkerLine(
+  line: string
+): { kind: "begin" | "end"; name: string } | null {
+  const match = CODEX_MARKER_LINE_PATTERN.exec(line);
+  if (!match) {
+    return null;
+  }
   return {
-    transport: "stdio",
-    command: JSON.parse(command) as string,
-    args: args ? stringArray(JSON.parse(args)) : []
+    kind: match[1] === "BEGIN" ? "begin" : "end",
+    name: match[2] ?? SERVER_NAME
   };
+}
+
+function computeSectionBodyEnd(
+  lines: readonly string[],
+  headerLine: number,
+  statements: readonly CodexStatement[],
+  rawEndLine: number
+): number {
+  const lastStatementOrHeader =
+    statements.length > 0
+      ? statements[statements.length - 1]!.endLine
+      : headerLine;
+  let end = rawEndLine;
+  while (end > headerLine && lines[end]!.trim() === "") {
+    end -= 1;
+  }
+  // Keep a trailing comment block that sits after a blank line attached to the
+  // section that follows instead of treating it as part of this section.
+  if (end > lastStatementOrHeader && lines[end]!.trim().startsWith("#")) {
+    let k = end;
+    while (k > lastStatementOrHeader && lines[k]!.trim().startsWith("#")) {
+      k -= 1;
+    }
+    if (k > lastStatementOrHeader && lines[k]!.trim() === "") {
+      end = k;
+      while (end > lastStatementOrHeader && lines[end]!.trim() === "") {
+        end -= 1;
+      }
+    }
+  }
+  return end;
+}
+
+function parseCodexDocument(content: string): CodexDocument {
+  const rawLines = content.length === 0 ? [] : content.split(/\r?\n/);
+  if (rawLines.length > 0 && rawLines[rawLines.length - 1] === "") {
+    rawLines.pop();
+  }
+  const sections: CodexSection[] = [];
+  const markers: CodexMarkerRange[] = [];
+  const openMarkers = new Map<string, number>();
+
+  let currentHeader: {
+    kind: "table" | "array";
+    keys: readonly string[];
+    headerLine: number;
+    statements: CodexStatement[];
+  } | null = null;
+
+  const closeCurrent = (rawEndLine: number): void => {
+    if (!currentHeader) {
+      return;
+    }
+    const bodyEndLine = computeSectionBodyEnd(
+      rawLines,
+      currentHeader.headerLine,
+      currentHeader.statements,
+      rawEndLine
+    );
+    sections.push({
+      kind: currentHeader.kind,
+      keys: currentHeader.keys,
+      headerLine: currentHeader.headerLine,
+      bodyEndLine,
+      statements: currentHeader.statements
+    });
+    currentHeader = null;
+  };
+
+  for (let i = 0; i < rawLines.length; i += 1) {
+    const line = rawLines[i]!;
+    const marker = parseCodexMarkerLine(line);
+    if (marker) {
+      closeCurrent(i - 1);
+      if (marker.kind === "begin") {
+        openMarkers.set(marker.name, i);
+      } else {
+        const beginLine = openMarkers.get(marker.name);
+        if (beginLine !== undefined) {
+          markers.push({ name: marker.name, beginLine, endLine: i });
+          openMarkers.delete(marker.name);
+        }
+      }
+      continue;
+    }
+    const header = parseTomlTableHeader(line);
+    if (header) {
+      closeCurrent(i - 1);
+      currentHeader = {
+        kind: header.kind,
+        keys: header.keys,
+        headerLine: i,
+        statements: []
+      };
+      continue;
+    }
+    const assignment = parseTomlAssignment(line);
+    if (!assignment) {
+      continue;
+    }
+    const startLine = i;
+    let rawValue = line.slice(assignment.valueStart);
+    const state: TomlScanState = {
+      bracketDepth: 0,
+      braceDepth: 0,
+      multilineQuote: null
+    };
+    advanceTomlValueState(rawValue, state);
+    while (isTomlValueIncomplete(state) && i + 1 < rawLines.length) {
+      i += 1;
+      const nextLine = rawLines[i]!;
+      rawValue += "\n" + nextLine;
+      advanceTomlValueState(nextLine, state);
+    }
+    if (currentHeader) {
+      currentHeader.statements.push({
+        keys: assignment.keys,
+        rawValue,
+        startLine,
+        endLine: i
+      });
+    }
+  }
+  closeCurrent(rawLines.length - 1);
+
+  return { lines: rawLines, sections, markers };
+}
+
+function isCodexServerTable(keys: readonly string[], name: string): boolean {
+  return keys.length === 2 && keys[0] === "mcp_servers" && keys[1] === name;
+}
+
+function isCodexServerEnvTable(keys: readonly string[], name: string): boolean {
+  return (
+    keys.length === 3 &&
+    keys[0] === "mcp_servers" &&
+    keys[1] === name &&
+    keys[2] === "env"
+  );
+}
+
+function extractCodexEnvFromSections(
+  mainSection: CodexSection | undefined,
+  envSection: CodexSection | undefined
+): Record<string, string> | undefined {
+  const out: Record<string, string> = {};
+  let count = 0;
+  if (mainSection) {
+    for (const stmt of mainSection.statements) {
+      if (stmt.keys.length === 1 && stmt.keys[0] === "env") {
+        const inlineEnv = parseTomlInlineEnvTable(stmt.rawValue);
+        if (inlineEnv) {
+          for (const [k, v] of Object.entries(inlineEnv)) {
+            if (!(k in out)) {
+              count += 1;
+            }
+            out[k] = v;
+          }
+        }
+      } else if (stmt.keys.length === 2 && stmt.keys[0] === "env") {
+        const key = stmt.keys[1]!;
+        const value = parseTomlScalarString(stmt.rawValue);
+        if (key.length > 0 && value !== null) {
+          if (!(key in out)) {
+            count += 1;
+          }
+          out[key] = value;
+        }
+      }
+    }
+  }
+  if (envSection) {
+    for (const stmt of envSection.statements) {
+      if (stmt.keys.length !== 1) {
+        continue;
+      }
+      const key = stmt.keys[0]!;
+      const value = parseTomlScalarString(stmt.rawValue);
+      if (key.length > 0 && value !== null) {
+        if (!(key in out)) {
+          count += 1;
+        }
+        out[key] = value;
+      }
+    }
+  }
+  return count > 0 ? out : undefined;
+}
+
+function readCodexEntry(content: string, name: string): McpLaunch | null {
+  codexMarkers(name);
+  const doc = parseCodexDocument(content);
+  const mainSection = doc.sections.find(
+    (section) => section.kind === "table" && isCodexServerTable(section.keys, name)
+  );
+  if (!mainSection) {
+    return null;
+  }
+  const envSection = doc.sections.find(
+    (section) => section.kind === "table" && isCodexServerEnvTable(section.keys, name)
+  );
+
+  let url: string | null = null;
+  let command: string | null = null;
+  let args: string[] = [];
+  for (const stmt of mainSection.statements) {
+    if (stmt.keys.length !== 1) {
+      continue;
+    }
+    const key = stmt.keys[0]!;
+    if (key === "url") {
+      url = parseTomlScalarString(stmt.rawValue);
+    } else if (key === "command") {
+      command = parseTomlScalarString(stmt.rawValue);
+    } else if (key === "args") {
+      const parsedArgs = parseTomlStringArrayValue(stmt.rawValue);
+      if (parsedArgs !== null) {
+        args = parsedArgs;
+      }
+    }
+  }
+
+  if (url !== null) {
+    return { transport: "http", url };
+  }
+  if (command === null) {
+    return null;
+  }
+  const launch: McpLaunch = {
+    transport: "stdio",
+    command,
+    args
+  };
+  const env = extractCodexEnvFromSections(mainSection, envSection);
+  if (env) {
+    launch.env = env;
+  }
+  return launch;
+}
+
+function rebuildCodexMainSection(
+  lines: readonly string[],
+  section: CodexSection,
+  launch: McpLaunch
+): string[] {
+  const statementByStart = new Map<number, CodexStatement>();
+  for (const stmt of section.statements) {
+    statementByStart.set(stmt.startLine, stmt);
+  }
+
+  const bodyLines: string[] = [];
+  let wroteCommand = false;
+  let wroteArgs = false;
+  let wroteUrl = false;
+  let hasStartupTimeout = false;
+  let hasToolTimeout = false;
+
+  for (let i = section.headerLine + 1; i <= section.bodyEndLine; i += 1) {
+    const stmt = statementByStart.get(i);
+    if (!stmt) {
+      bodyLines.push(lines[i]!);
+      continue;
+    }
+    i = stmt.endLine;
+    const isSingle = stmt.keys.length === 1;
+    const firstKey = stmt.keys[0];
+
+    if (firstKey === "env") {
+      // Inline or dotted `env` moves into `[mcp_servers.<name>.env]` (or is dropped for HTTP).
+      continue;
+    }
+    if (isSingle && firstKey === "startup_timeout_sec") {
+      hasStartupTimeout = true;
+      for (let lineIdx = stmt.startLine; lineIdx <= stmt.endLine; lineIdx += 1) {
+        bodyLines.push(lines[lineIdx]!);
+      }
+      continue;
+    }
+    if (isSingle && firstKey === "tool_timeout_sec") {
+      hasToolTimeout = true;
+      for (let lineIdx = stmt.startLine; lineIdx <= stmt.endLine; lineIdx += 1) {
+        bodyLines.push(lines[lineIdx]!);
+      }
+      continue;
+    }
+
+    if (launch.transport === "stdio") {
+      if (isSingle && firstKey === "url") {
+        continue;
+      }
+      if (isSingle && firstKey === "command") {
+        if (!wroteCommand) {
+          bodyLines.push(`command = ${JSON.stringify(launch.command)}`);
+          wroteCommand = true;
+        }
+        continue;
+      }
+      if (isSingle && firstKey === "args") {
+        if (!wroteArgs) {
+          bodyLines.push(`args = ${JSON.stringify(launch.args)}`);
+          wroteArgs = true;
+        }
+        continue;
+      }
+    } else {
+      if (isSingle && (firstKey === "command" || firstKey === "args")) {
+        continue;
+      }
+      if (isSingle && firstKey === "url") {
+        if (!wroteUrl) {
+          bodyLines.push(`url = ${JSON.stringify(launch.url)}`);
+          wroteUrl = true;
+        }
+        continue;
+      }
+    }
+
+    for (let lineIdx = stmt.startLine; lineIdx <= stmt.endLine; lineIdx += 1) {
+      bodyLines.push(lines[lineIdx]!);
+    }
+  }
+
+  const prefixLines: string[] = [];
+  if (launch.transport === "stdio") {
+    if (!wroteCommand) {
+      prefixLines.push(`command = ${JSON.stringify(launch.command)}`);
+    }
+    if (!wroteArgs) {
+      prefixLines.push(`args = ${JSON.stringify(launch.args)}`);
+    }
+  } else if (!wroteUrl) {
+    prefixLines.push(`url = ${JSON.stringify(launch.url)}`);
+  }
+
+  if (!hasStartupTimeout) {
+    bodyLines.push(`startup_timeout_sec = ${STARTUP_TIMEOUT_SEC}`);
+  }
+  if (!hasToolTimeout) {
+    bodyLines.push(`tool_timeout_sec = ${TOOL_TIMEOUT_SEC}`);
+  }
+
+  return [lines[section.headerLine]!, ...prefixLines, ...bodyLines];
+}
+
+function rebuildCodexEnvSection(
+  lines: readonly string[],
+  section: CodexSection,
+  mergedEnv: Readonly<Record<string, string>>,
+  nextLaunchEnv: Readonly<Record<string, string>> | undefined
+): string[] {
+  const statementByStart = new Map<number, CodexStatement>();
+  for (const stmt of section.statements) {
+    statementByStart.set(stmt.startLine, stmt);
+  }
+
+  const out: string[] = [lines[section.headerLine]!];
+  const writtenKeys = new Set<string>();
+
+  for (let i = section.headerLine + 1; i <= section.bodyEndLine; i += 1) {
+    const stmt = statementByStart.get(i);
+    if (!stmt) {
+      out.push(lines[i]!);
+      continue;
+    }
+    i = stmt.endLine;
+    if (stmt.keys.length !== 1) {
+      for (let lineIdx = stmt.startLine; lineIdx <= stmt.endLine; lineIdx += 1) {
+        out.push(lines[lineIdx]!);
+      }
+      continue;
+    }
+    const key = stmt.keys[0]!;
+    if (MANAGED_MCP_ENV_KEY_SET.has(key)) {
+      const nextValue = mergedEnv[key];
+      if (nextValue !== undefined && !writtenKeys.has(key)) {
+        out.push(`${formatTomlKey(key)} = ${JSON.stringify(nextValue)}`);
+        writtenKeys.add(key);
+      }
+      continue;
+    }
+    if (
+      nextLaunchEnv &&
+      Object.prototype.hasOwnProperty.call(nextLaunchEnv, key) &&
+      mergedEnv[key] !== undefined
+    ) {
+      if (!writtenKeys.has(key)) {
+        out.push(`${formatTomlKey(key)} = ${JSON.stringify(mergedEnv[key])}`);
+        writtenKeys.add(key);
+      }
+      continue;
+    }
+    for (let lineIdx = stmt.startLine; lineIdx <= stmt.endLine; lineIdx += 1) {
+      out.push(lines[lineIdx]!);
+    }
+    writtenKeys.add(key);
+  }
+
+  for (const [key, value] of Object.entries(mergedEnv)) {
+    if (!writtenKeys.has(key)) {
+      out.push(`${formatTomlKey(key)} = ${JSON.stringify(value)}`);
+    }
+  }
+
+  return out;
+}
+
+function applyCodexLineEdits(
+  lines: readonly string[],
+  edits: readonly LineEdit[]
+): string[] {
+  const out = [...lines];
+  const sorted = [...edits].sort((a, b) => b.startLine - a.startLine);
+  for (const edit of sorted) {
+    if (edit.replacement !== null) {
+      out.splice(
+        edit.startLine,
+        edit.endLine - edit.startLine + 1,
+        ...edit.replacement
+      );
+      continue;
+    }
+    let start = edit.startLine;
+    let end = edit.endLine;
+    const prevBlank = start > 0 && out[start - 1]!.trim() === "";
+    const nextLine = end + 1 < out.length ? out[end + 1]! : undefined;
+    const nextBlank = nextLine !== undefined && nextLine.trim() === "";
+    const nextIsMarkerEnd =
+      nextLine !== undefined && parseCodexMarkerLine(nextLine)?.kind === "end";
+    if (prevBlank && nextBlank) {
+      end += 1;
+    } else if (start === 0 && nextBlank) {
+      end += 1;
+    } else if (prevBlank && (end === out.length - 1 || nextIsMarkerEnd)) {
+      start -= 1;
+    }
+    out.splice(start, end - start + 1);
+  }
+  return out;
+}
+
+function finalizeCodexLines(lines: readonly string[]): string {
+  let start = 0;
+  let end = lines.length;
+  while (start < end && lines[start]!.trim() === "") {
+    start += 1;
+  }
+  while (end > start && lines[end - 1]!.trim() === "") {
+    end -= 1;
+  }
+  if (start >= end) {
+    return "";
+  }
+  return lines.slice(start, end).join("\n") + "\n";
+}
+
+function updateCodexConfig(
+  content: string,
+  launch: McpLaunch,
+  name: string
+): string {
+  const markers = codexMarkers(name);
+  const doc = parseCodexDocument(content);
+  const mainSection = doc.sections.find(
+    (section) => section.kind === "table" && isCodexServerTable(section.keys, name)
+  );
+  const envSection = doc.sections.find(
+    (section) => section.kind === "table" && isCodexServerEnvTable(section.keys, name)
+  );
+  const markerRange = doc.markers.find((range) => range.name === name);
+
+  if (!mainSection) {
+    const existingEnv = extractCodexEnvFromSections(undefined, envSection);
+    const mergedEnv =
+      launch.transport === "stdio"
+        ? mergeManagedEnv(existingEnv, launch.env)
+        : undefined;
+    const block = codexBlock(launch, name, mergedEnv);
+
+    if (markerRange && !envSection) {
+      return content.replace(markers.block, () => block + "\n");
+    }
+
+    const baseContent = envSection
+      ? finalizeCodexLines(
+          applyCodexLineEdits(doc.lines, [
+            {
+              startLine: envSection.headerLine,
+              endLine: envSection.bodyEndLine,
+              replacement: null
+            }
+          ])
+        )
+      : content;
+
+    if (markers.block.test(baseContent)) {
+      return baseContent.replace(markers.block, () => block + "\n");
+    }
+    return (
+      (baseContent.trim() ? baseContent.trimEnd() + "\n\n" : "") + block + "\n"
+    );
+  }
+
+  const existingEnv = extractCodexEnvFromSections(mainSection, envSection);
+  const mergedEnv =
+    launch.transport === "stdio"
+      ? mergeManagedEnv(existingEnv, launch.env)
+      : undefined;
+  const updatedMainLines = rebuildCodexMainSection(doc.lines, mainSection, launch);
+  const edits: LineEdit[] = [];
+
+  if (envSection) {
+    edits.push({
+      startLine: mainSection.headerLine,
+      endLine: mainSection.bodyEndLine,
+      replacement: updatedMainLines
+    });
+    if (mergedEnv) {
+      const normalizedLaunchEnv =
+        launch.transport === "stdio" ? normalizeEnv(launch.env) : undefined;
+      edits.push({
+        startLine: envSection.headerLine,
+        endLine: envSection.bodyEndLine,
+        replacement: rebuildCodexEnvSection(
+          doc.lines,
+          envSection,
+          mergedEnv,
+          normalizedLaunchEnv
+        )
+      });
+    } else {
+      edits.push({
+        startLine: envSection.headerLine,
+        endLine: envSection.bodyEndLine,
+        replacement: null
+      });
+    }
+  } else if (mergedEnv) {
+    const mainInsideMarkers =
+      markerRange !== undefined &&
+      mainSection.headerLine > markerRange.beginLine &&
+      mainSection.bodyEndLine < markerRange.endLine;
+    const newEnvLines = formatCodexEnvLines(name, mergedEnv);
+    edits.push({
+      startLine: mainSection.headerLine,
+      endLine: mainSection.bodyEndLine,
+      replacement: mainInsideMarkers
+        ? [...updatedMainLines, ...newEnvLines]
+        : [...updatedMainLines, "", ...newEnvLines]
+    });
+  } else {
+    edits.push({
+      startLine: mainSection.headerLine,
+      endLine: mainSection.bodyEndLine,
+      replacement: updatedMainLines
+    });
+  }
+
+  return finalizeCodexLines(applyCodexLineEdits(doc.lines, edits));
+}
+
+function mergeRanges(
+  ranges: readonly { startLine: number; endLine: number }[]
+): { startLine: number; endLine: number }[] {
+  if (ranges.length === 0) {
+    return [];
+  }
+  const sorted = [...ranges].sort((a, b) => a.startLine - b.startLine);
+  const merged: { startLine: number; endLine: number }[] = [
+    { ...sorted[0]! }
+  ];
+  for (let i = 1; i < sorted.length; i += 1) {
+    const current = sorted[i]!;
+    const prev = merged[merged.length - 1]!;
+    if (current.startLine <= prev.endLine + 1) {
+      prev.endLine = Math.max(prev.endLine, current.endLine);
+    } else {
+      merged.push({ ...current });
+    }
+  }
+  return merged;
+}
+
+function removeCodexConfig(
+  content: string,
+  name: string
+): { removed: boolean; content: string } {
+  codexMarkers(name);
+  const doc = parseCodexDocument(content);
+  const matchingSections = doc.sections.filter(
+    (section) =>
+      section.kind === "table" &&
+      (isCodexServerTable(section.keys, name) ||
+        isCodexServerEnvTable(section.keys, name))
+  );
+  const markerRanges = doc.markers.filter((range) => range.name === name);
+
+  if (matchingSections.length === 0 && markerRanges.length === 0) {
+    return { removed: false, content };
+  }
+
+  const rawDeletes: { startLine: number; endLine: number }[] = [];
+  for (const section of matchingSections) {
+    rawDeletes.push({
+      startLine: section.headerLine,
+      endLine: section.bodyEndLine
+    });
+  }
+
+  for (const marker of markerRanges) {
+    const hasUnrelatedInside = doc.sections.some(
+      (section) =>
+        section.headerLine > marker.beginLine &&
+        section.headerLine < marker.endLine &&
+        !(
+          section.kind === "table" &&
+          (isCodexServerTable(section.keys, name) ||
+            isCodexServerEnvTable(section.keys, name))
+        )
+    );
+    if (!hasUnrelatedInside) {
+      rawDeletes.push({ startLine: marker.beginLine, endLine: marker.endLine });
+    } else {
+      rawDeletes.push({ startLine: marker.beginLine, endLine: marker.beginLine });
+      rawDeletes.push({ startLine: marker.endLine, endLine: marker.endLine });
+    }
+  }
+
+  const edits: LineEdit[] = mergeRanges(rawDeletes).map((range) => ({
+    startLine: range.startLine,
+    endLine: range.endLine,
+    replacement: null
+  }));
+  const next = finalizeCodexLines(applyCodexLineEdits(doc.lines, edits));
+  return { removed: true, content: next };
 }
 
 /** The NodeTool entry the client has now, or null. Throws on unreadable config. */
@@ -329,8 +1613,7 @@ export function readMcpClientEntry(
       return launchFromEntry(asObject(servers[name]));
     }
     case "codex": {
-      const block = codexMarkers(name).block.exec(readFileSync(path, "utf8"))?.[0];
-      return block ? parseCodexLaunch(block) : null;
+      return readCodexEntry(readFileSync(path, "utf8"), name);
     }
     case "opencode": {
       const servers = asObject(readJson(path)["mcp"]);
@@ -357,19 +1640,15 @@ export function writeMcpClientEntry(
       const config = readJson(path);
       if (name === SERVER_NAME) removeLegacyClaudeEntry(config, home);
       const servers = asObject(config["mcpServers"]);
-      servers[name] = claudeEntry(launch);
+      servers[name] = claudeEntry(launch, asObject(servers[name]));
       config["mcpServers"] = servers;
       writeJson(path, config);
       return path;
     }
     case "codex": {
       mkdirSync(codexHome(home), { recursive: true });
-      const block = codexBlock(launch, name);
-      const pattern = codexMarkers(name).block;
       const content = existsSync(path) ? readFileSync(path, "utf8") : "";
-      const next = pattern.test(content)
-        ? content.replace(pattern, block + "\n")
-        : (content.trim() ? content.trimEnd() + "\n\n" : "") + block + "\n";
+      const next = updateCodexConfig(content, launch, name);
       writeFileSync(path, next);
       return path;
     }
@@ -377,7 +1656,7 @@ export function writeMcpClientEntry(
       mkdirSync(join(home, ".config", "opencode"), { recursive: true });
       const config = readJson(path);
       const servers = asObject(config["mcp"]);
-      servers[name] = opencodeEntry(launch);
+      servers[name] = opencodeEntry(launch, asObject(servers[name]));
       config["mcp"] = servers;
       writeJson(path, config);
       return path;
@@ -386,7 +1665,7 @@ export function writeMcpClientEntry(
       mkdirSync(antigravityConfigDir(home), { recursive: true });
       const config = readJson(path);
       const servers = asObject(config["mcpServers"]);
-      servers[name] = antigravityEntry(launch);
+      servers[name] = antigravityEntry(launch, asObject(servers[name]));
       config["mcpServers"] = servers;
       writeJson(path, config);
       return path;
@@ -415,9 +1694,9 @@ export function removeMcpClientEntry(
     }
     case "codex": {
       const content = readFileSync(path, "utf8");
-      const pattern = codexMarkers(name).block;
-      if (!pattern.test(content)) return false;
-      writeFileSync(path, content.replace(pattern, "").trimEnd() + "\n");
+      const result = removeCodexConfig(content, name);
+      if (!result.removed) return false;
+      writeFileSync(path, result.content);
       return true;
     }
     case "opencode": {
@@ -480,11 +1759,21 @@ export async function probeMcpLaunch(
   let transport: Transport;
   let httpTransport: StreamableHTTPClientTransport | undefined;
   if (launch.transport === "stdio") {
-    const stdio = new StdioClientTransport({
-      command: launch.command,
-      args: launch.args,
-      stderr: "pipe"
-    });
+    const env = normalizeEnv(launch.env);
+    const stdio = new StdioClientTransport(
+      env
+        ? {
+            command: launch.command,
+            args: launch.args,
+            env,
+            stderr: "pipe"
+          }
+        : {
+            command: launch.command,
+            args: launch.args,
+            stderr: "pipe"
+          }
+    );
     stdio.stderr?.on("data", (chunk: Buffer) => {
       stderr = (stderr + chunk.toString()).slice(-2000);
     });
