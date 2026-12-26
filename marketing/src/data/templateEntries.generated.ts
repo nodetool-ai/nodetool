@@ -24137,6 +24137,11 @@ export const templateEntries: TemplateEntry[] = [
         "count": 1
       },
       {
+        "type": "nodetool.control.Last",
+        "label": "Last",
+        "count": 1
+      },
+      {
         "type": "nodetool.game.LoadGameTemplate",
         "label": "Load Game Template",
         "count": 1
@@ -24172,7 +24177,7 @@ export const templateEntries: TemplateEntry[] = [
         "count": 1
       }
     ],
-    "nodeCount": 29,
+    "nodeCount": 30,
     "thumbnail": null,
     "graph": {
       "nodes": [
@@ -24402,10 +24407,18 @@ export const templateEntries: TemplateEntry[] = [
           "width": 220
         },
         {
+          "id": "one_fill",
+          "type": "nodetool.control.Last",
+          "title": "Last",
+          "x": 2280,
+          "y": 985,
+          "width": 220
+        },
+        {
           "id": "fills",
           "type": "nodetool.control.Collect",
           "title": "Collect",
-          "x": 2280,
+          "x": 2600,
           "y": 985,
           "width": 220
         },
@@ -24413,7 +24426,7 @@ export const templateEntries: TemplateEntry[] = [
           "id": "export",
           "type": "nodetool.game.StageGameAssets",
           "title": "Stage Game Assets",
-          "x": 2600,
+          "x": 2920,
           "y": 860,
           "width": 240
         }
@@ -24694,6 +24707,13 @@ export const templateEntries: TemplateEntry[] = [
         },
         {
           "source": "each_fill",
+          "sourceHandle": "output",
+          "target": "one_fill",
+          "targetHandle": "input_item",
+          "color": "any"
+        },
+        {
+          "source": "one_fill",
           "sourceHandle": "output",
           "target": "fills",
           "targetHandle": "input_item",
