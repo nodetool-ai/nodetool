@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { computeAffected, EXTRA_WORKSPACE_PATHS } from "../packages/cli-harness/src/affected/affected.ts";
 import { shardOf } from "./ci-plan.mjs";
-import { buildPlan, changedFiles, readPackages } from "./test-affected.mjs";
+import { buildPlan, changedFiles, NATIVE_GAME_WORKER, readPackages } from "./test-affected.mjs";
 import { packageManagerInvocation } from "./package-manager.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -36,6 +36,10 @@ export function partitionPlan(steps, packages, scripts) {
   for (const step of steps) {
     const full = step.command === "npm" && JSON.stringify(step.args) === '["run","test:packages"]';
     const turbo = step.command === "node" && TURBO_PREFIX.every((arg, index) => step.args[index] === arg);
+    // Every job that runs a worker-spawning suite builds the worker itself.
+    if (step.label === NATIVE_GAME_WORKER.label) {
+      continue;
+    }
     if (!full && !turbo) {
       add("apps-and-path-checks", step);
       continue;
@@ -75,7 +79,7 @@ export function partitionPlan(steps, packages, scripts) {
       // Packed jobs have isolated filesystems, so the worker must be built in
       // the same job that exercises native runtime, CLI, or agent integration.
       if (filters.some((filter) => ["@nodetool-ai/websocket", "@nodetool-ai/game-runtime", "@nodetool-ai/cli-game", "@nodetool-ai/agents"].some((name) => filter === `--filter=${name}`))) {
-        add(id, { label: "native game worker prerequisite", command: "node", args: ["scripts/check-native-game.mjs"] });
+        add(id, { ...NATIVE_GAME_WORKER, label: "native game worker prerequisite" });
       }
       add(id, { label: id, command: "node", args: [...TURBO_PREFIX, ...filters] });
     }

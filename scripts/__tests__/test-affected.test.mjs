@@ -97,7 +97,8 @@ describe("buildPlan", () => {
     const dir = `packages/${name.split("/")[1]}`;
     const packages = [...PACKAGES, { name, dir, internalDeps: [] }];
     const result = buildPlan([`${dir}/src/probe.ts`], packages, computeAffected);
-    expect(result.steps[0].label).toBe("native game: build and CTest");
+    expect(result.steps[0]).toEqual({ label: "native game: build worker", command: "node", args: ["scripts/check-native-game.mjs", "--worker"] });
+    expect(result.steps.map((step) => step.label)).not.toContain("native game: build and CTest");
   });
   it.each(["native/game/src/render/Viewport.cpp", "native/game/src/assets/Manifest.cpp", "scripts/check-native-game-player.mjs"])("verifies the native player for %s", (file) => {
     expect(plan([file]).globalFiles).toEqual([]);
@@ -106,8 +107,14 @@ describe("buildPlan", () => {
   it("builds the worker before websocket integration tests", () => {
     const packages = [...PACKAGES, { name: "@nodetool-ai/websocket", dir: "packages/websocket", internalDeps: ["@nodetool-ai/protocol"] }];
     const result = buildPlan(["packages/websocket/src/lib/native-game-worker.ts"], packages, computeAffected);
-    expect(result.steps[0].label).toBe("native game: build and CTest");
+    expect(result.steps[0].label).toBe("native game: build worker");
     expect(result.steps[1].args).toContain("--filter=@nodetool-ai/websocket");
+  });
+  it("runs the full native check when native sources change alongside a worker-spawning package", () => {
+    const packages = [...PACKAGES, { name: "@nodetool-ai/websocket", dir: "packages/websocket", internalDeps: ["@nodetool-ai/protocol"] }];
+    const labelsFor = buildPlan(["native/game/src/host/Worker.cpp", "packages/websocket/src/lib/native-game-worker.ts"], packages, computeAffected).steps.map((step) => step.label);
+    expect(labelsFor).toContain("native game: build and CTest");
+    expect(labelsFor).not.toContain("native game: build worker");
   });
   it("builds the native contract before protocol package tests", () => {
     expect(plan(["packages/protocol/src/native-game.ts"]).steps[0].label).toBe("native game: build and CTest");
