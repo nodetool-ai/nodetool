@@ -12,7 +12,7 @@ export interface CreateNodetoolClientOptions {
   baseUrl: string;
   /**
    * Optional bearer token. Sent as `Authorization: Bearer <token>` on every
-   * tRPC and REST call, and appended as `?token=<token>` on the chat WebSocket.
+   * tRPC and REST call, and appended as `?api_key=<token>` on the chat WebSocket.
    */
   authToken?: string | null;
   /**
@@ -69,7 +69,7 @@ function defaultFetch(): typeof fetch {
       "No global `fetch` available — pass `fetch` in CreateNodetoolClientOptions"
     );
   }
-  return fetch;
+  return fetch.bind(globalThis);
 }
 
 export function createNodetoolClient(
