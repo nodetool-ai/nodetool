@@ -100,6 +100,15 @@ function agentEnvInt(key: string, fallback: number): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
+async function resolveMessageMedia(
+  context: ProcessingContext,
+  messages: Message[]
+): Promise<Message[]> {
+  return isCallable(context.resolveMessageMediaUris)
+    ? context.resolveMessageMediaUris(messages)
+    : messages;
+}
+
 const DEFAULT_SYSTEM_PROMPT = "You are a friendly assistant";
 const AGENT_DEFAULT_MAX_TOKENS = 16_384;
 const EXTRACTOR_SYSTEM_PROMPT = [
@@ -282,18 +291,19 @@ export class SummarizerNode extends BaseNode {
             text: null
           }
         : null;
+    const messages = await resolveMessageMedia(context, [
+      { role: "system", content: systemPrompt },
+      userMessageWithMedia(
+        `Summarize the following text in about ${maxSentences} sentence(s):\n\n${text}`,
+        this.image,
+        this.audio
+      )
+    ]);
     let full = "";
     const spend = meterProviderSpend(context, provider, modelId);
     try {
       for await (const item of streamProviderMessages(provider, {
-        messages: [
-          { role: "system", content: systemPrompt },
-          userMessageWithMedia(
-            `Summarize the following text in about ${maxSentences} sentence(s):\n\n${text}`,
-            this.image,
-            this.audio
-          )
-        ],
+        messages,
         model: modelId,
         maxTokens: Math.max(64, maxSentences * 128)
       })) {
@@ -646,20 +656,21 @@ export class ExtractorNode extends BaseNode {
       required: ["output"],
       additionalProperties: true
     };
+    const messages = await resolveMessageMedia(context, [
+      {
+        role: "system",
+        content:
+          asText(this.system_prompt ?? "").trim() || EXTRACTOR_SYSTEM_PROMPT
+      },
+      userMessageWithMedia(text, this.image, this.audio)
+    ]);
     const spend = meterProviderSpend(context, provider, modelId);
     let result: Record<string, unknown> | null;
     try {
       result = await generateStructured(provider, {
         model: modelId,
         maxTokens: Number(this.max_tokens ?? 1024),
-        messages: [
-          {
-            role: "system",
-            content:
-              asText(this.system_prompt ?? "").trim() || EXTRACTOR_SYSTEM_PROMPT
-          },
-          userMessageWithMedia(text, this.image, this.audio)
-        ],
+        messages,
         toolName: "extraction_result",
         toolDescription: "Submit the extracted data.",
         schema
@@ -793,24 +804,25 @@ export class ClassifierNode extends BaseNode {
     }
 
     const provider = await context.getProvider(providerId);
+    const messages = await resolveMessageMedia(context, [
+      {
+        role: "system",
+        content:
+          asText(this.system_prompt ?? "").trim() || CLASSIFIER_SYSTEM_PROMPT
+      },
+      userMessageWithMedia(
+        `Allowed categories: ${categories.join(", ")}\n\nText: ${text}`,
+        this.image,
+        this.audio
+      )
+    ]);
     const spend = meterProviderSpend(context, provider, modelId);
     let result: Record<string, unknown> | null;
     try {
       result = await generateStructured(provider, {
         model: modelId,
         maxTokens: Number(this.max_tokens ?? 256),
-        messages: [
-          {
-            role: "system",
-            content:
-              asText(this.system_prompt ?? "").trim() || CLASSIFIER_SYSTEM_PROMPT
-          },
-          userMessageWithMedia(
-            `Allowed categories: ${categories.join(", ")}\n\nText: ${text}`,
-            this.image,
-            this.audio
-          )
-        ],
+        messages,
         toolName: "classification_result",
         toolDescription: "Submit the classification result.",
         schema: {
@@ -1012,20 +1024,21 @@ export class DecisionNode extends BaseNode {
       : `Question: ${question}`;
 
     const provider = await context.getProvider(providerId);
+    const messages = await resolveMessageMedia(context, [
+      {
+        role: "system",
+        content:
+          asText(this.system_prompt ?? "").trim() || DECISION_SYSTEM_PROMPT
+      },
+      userMessageWithMedia(userText, inputs.images, inputs.audios)
+    ]);
     const spend = meterProviderSpend(context, provider, modelId);
     let result: Record<string, unknown> | null;
     try {
       result = await generateStructured(provider, {
         model: modelId,
         maxTokens: Number(this.max_tokens ?? DECISION_MAX_TOKENS),
-        messages: [
-          {
-            role: "system",
-            content:
-              asText(this.system_prompt ?? "").trim() || DECISION_SYSTEM_PROMPT
-          },
-          userMessageWithMedia(userText, inputs.images, inputs.audios)
-        ],
+        messages,
         toolName: "decision_result",
         toolDescription: "Submit the yes/no decision and its reason.",
         schema: {
