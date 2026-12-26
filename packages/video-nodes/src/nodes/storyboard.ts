@@ -820,7 +820,7 @@ export class CreateStoryboardNode extends BaseNode {
     }
     const screenplay = parseScreenplay(raw, { shotCount: rawShots.length });
     const name = String(this.name ?? "").trim() || screenplay.title;
-    const projectId = String(this.project ?? "").trim() || "default";
+    const projectId = String(this.project ?? "").trim() || ctx.projectId || "default";
     const key = createdBoardKey(name);
 
     if (this.reuse_existing) {

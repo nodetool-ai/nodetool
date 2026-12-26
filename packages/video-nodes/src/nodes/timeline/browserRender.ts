@@ -292,7 +292,7 @@ async function sniffContentType(file: string): Promise<string> {
 }
 
 /** Serve `file`, honouring a single `bytes=` range. */
-async function sendFile(
+export async function sendFile(
   request: IncomingMessage,
   response: ServerResponse,
   file: string,
@@ -322,11 +322,25 @@ async function sendFile(
   };
   if (range) headers["content-range"] = `bytes ${start}-${end}/${size}`;
   response.writeHead(range ? 206 : 200, headers);
-  if (request.method === "HEAD") {
+  if (request.method === "HEAD" || size === 0) {
     response.end();
     return;
   }
-  createReadStream(file, { start, end }).pipe(response);
+  const stream = createReadStream(file, { start, end });
+  stream.on("error", () => {
+    if (!response.headersSent) {
+      response.writeHead(500, { "content-type": "text/plain" });
+    }
+    if (!response.writableEnded) {
+      response.destroy();
+    }
+  });
+  response.once("close", () => {
+    if (!stream.destroyed) {
+      stream.destroy();
+    }
+  });
+  stream.pipe(response);
 }
 
 async function readBody(request: IncomingMessage): Promise<Buffer> {
@@ -545,8 +559,10 @@ async function renderTimelineInBrowserAdmitted(
     handle(request, response).catch((error: unknown) => {
       if (!response.headersSent) {
         response.writeHead(500, { "content-type": "text/plain" });
+        response.end(error instanceof Error ? error.message : String(error));
+      } else if (!response.writableEnded) {
+        response.destroy();
       }
-      response.end(error instanceof Error ? error.message : String(error));
     });
   });
   let browser: PlaywrightBrowser | null = null;
