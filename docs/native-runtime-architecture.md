@@ -122,6 +122,8 @@ For `timeline`, `script`, and `storyboard` documents, hosts can attach an option
 - **Open-draft asset protection (`documents.draft-assets.v1`)**: While a draft session is open on a daemon-backed host, the host registers the draft's referenced assets via `documents.draft.register` pinned to the client's `connectionGeneration()`. `nodetool-daemon` validates that referenced rows and files exist, refuses `assets.delete`, `rows.write` asset deletions, and `assets.rescan` pruning with `in_use` while the draft is live, and clears registrations on `documents.draft.release` or disconnect.
 - **Graceful fallback**: `NativeDocumentSessionManager` lazy-imports `@nodetool-ai/document-services/native-session`. When `timeline-document-service` is absent (such as Docker, cloud, or `linux-arm64`), sessions return `{ mode: "fallback" }` and edits save through Layer 1 directly. When the daemon does not advertise `documents.draft-assets.v1`, draft protection degrades to a no-op handle without blocking startup.
 
+For the planned consolidation of live document state, shared undo/redo, incremental deltas, and headless MCP onto one `DocumentBackend` and `nodetool-daemon`, see [Unified Headless Document State (O1) — Specification](plans/unified-headless-document-state.md).
+
 ## Unified Asset Service (`AssetBackend`, O1)
 
 All asset reads, uploads, generated outputs, metadata edits, byte replacements, deletes, external links, cross-project transfers, folder rescans, and Markdown text-document versions run through one `AssetBackend` interface exported from `@nodetool-ai/asset-services/backend` (`packages/asset-services/src/backend/index.ts`).
@@ -272,6 +274,7 @@ npm run check
 
 - [Architecture & Lifecycle](architecture.md) -- Packages, actor-based workflow engine, job messages, providers, and API server modules
 - [Project folders](workspaces.md) -- Project directory layout, generated vs imported assets, and external edits
+- [Unified Headless Document State (O1) — Specification](plans/unified-headless-document-state.md) -- Planned consolidation of live document state, shared undo/redo, incremental deltas, and headless MCP onto `DocumentBackend` and `nodetool-daemon`
 - [Native Runtime and Binary Management Architecture](https://github.com/nodetool-ai/nodetool/blob/main/docs/plans/native-runtime-management.md) -- Unified locator plan (`@nodetool-ai/native-services`), process primitives, diagnostics, and rollout phases
 - [Native Service Distribution Architecture](https://github.com/nodetool-ai/nodetool/blob/main/docs/research/native-service-distribution-architecture.md) -- Platform package sizing, licensing boundaries, and distribution trade-offs
 - [Standalone Timeline Renderer Binary Architecture](https://github.com/nodetool-ai/nodetool/blob/main/docs/research/timeline-renderer-binary-architecture.md) -- `nodetool-timeline-render` extraction boundary, D2 codec matrix, and `A1`–`A6` gates
