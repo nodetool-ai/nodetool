@@ -11,12 +11,12 @@
  */
 import { createReadStream, type ReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
-import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname } from "node:path";
 import { pipeline } from "node:stream/promises";
 import type { Command } from "commander";
 import { isRecord, isString } from "@nodetool-ai/cli-common/predicates";
+import { hasPreviewAccess, isLoopbackHost, previewToken } from "@nodetool-ai/cli-common/preview-access";
 
 export const DEFAULT_GALLERY_PORT = 7792;
 const COOKIE = "nodetool_gallery";
@@ -70,26 +70,6 @@ const FILE_TYPES: Record<string, string> = {
   ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime",
   ".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg", ".m4a": "audio/mp4", ".flac": "audio/flac"
 };
-
-function sameToken(given: string, expected: string): boolean {
-  const a = Buffer.from(given);
-  const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
-function cookieToken(req: IncomingMessage): string | undefined {
-  for (const part of (req.headers.cookie ?? "").split(";")) {
-    const [name, ...rest] = part.trim().split("=");
-    if (name === COOKIE) {
-      try {
-        return decodeURIComponent(rest.join("="));
-      } catch {
-        return undefined;
-      }
-    }
-  }
-  return undefined;
-}
 
 function send(res: ServerResponse, status: number, body: string, type: string): void {
   res.writeHead(status, { "Content-Type": type, "Content-Length": String(Buffer.byteLength(body)), "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
@@ -180,17 +160,9 @@ export function createGalleryHandler(options: GalleryServerOptions): (req: Incom
         sendJson(res, 405, { error: "The gallery only answers GET." });
         return;
       }
-      if (options.token !== undefined) {
-        const given = url.searchParams.get("token");
-        if (given !== null && sameToken(given, options.token)) {
-          res.setHeader("Set-Cookie", `${COOKIE}=${encodeURIComponent(options.token)}; HttpOnly; SameSite=Strict; Path=/`);
-        } else {
-          const cookie = cookieToken(req);
-          if (cookie === undefined || !sameToken(cookie, options.token)) {
-            sendJson(res, 401, { error: "Open the URL the gallery command printed: it carries the access token." });
+      if (options.token !== undefined && !hasPreviewAccess(req, res, url, options.token, COOKIE)) {
+        sendJson(res, 401, { error: "Open the URL the gallery command printed: it carries the access token." });
             return;
-          }
-        }
       }
       if (url.pathname === "/") {
         send(res, 200, galleryPage(options.title), "text/html; charset=utf-8");
@@ -256,11 +228,6 @@ export async function startGalleryServer(
     port,
     close: () => new Promise((done) => { server.close(() => done()); server.closeAllConnections(); })
   };
-}
-
-/** Whether `host` only accepts connections from this machine. */
-export function isLoopbackHost(host: string): boolean {
-  return host === "localhost" || host === "::1" || /^127\.\d+\.\d+\.\d+$/.test(host);
 }
 
 function galleryPage(title: string): string {
@@ -407,10 +374,7 @@ export function registerGenerationsPreviewCommand(
         if (!Number.isInteger(port) || port < 0 || port > 65535) {
           throw new Error(`--port must be a whole number from 0 to 65535 (got "${opts.port}").`);
         }
-        if (opts.token !== undefined && opts.token.trim() === "") {
-          throw new Error("--token must not be empty.");
-        }
-        const token = opts.token ?? (isLoopbackHost(opts.host) ? undefined : randomBytes(16).toString("hex"));
+        const token = previewToken(opts.host, opts.token);
         const deps = await createDeps({
           limit,
           ...(opts.status && { status: opts.status }),
