@@ -31,6 +31,7 @@ add_library(nodetool_daemon_server STATIC
     row_generic.cpp
     save_json.cpp
     store_common.cpp
+    unicode_nfc.cpp
     secrets_store.cpp
     secrets_service.cpp
     trigger_store.cpp

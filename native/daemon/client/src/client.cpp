@@ -340,8 +340,11 @@ struct Client::State : std::enable_shared_from_this<Client::State> {
             entry.requireCapabilities = std::move(callOptions.requireCapabilities);
             auto timeout = callOptions.timeout;
             if (timeout.count() <= 0) {
-                timeout = (method == "assets.import" || method == "rows.write") ? options.saveTimeout
-                                                                                : options.requestTimeout;
+                timeout = (method == "assets.import" || method == "rows.write" ||
+                           method == "assets.copyToProject" || method == "assets.moveToProject" ||
+                           method == "assets.collectLinked" || method == "assets.rescan")
+                              ? options.saveTimeout
+                              : options.requestTimeout;
             }
             entry.deadline = Clock::now() + timeout;
             entry.method = std::move(method);

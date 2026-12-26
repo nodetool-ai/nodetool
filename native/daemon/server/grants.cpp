@@ -113,6 +113,12 @@ constexpr std::array kRules{
     MethodRule{"assets.relinkExternal", ProjectScoped, GrantRule::TrustedOnly, {}, ScopeRule::OperationInput},
     // The path of the file of an asset (G5). A path is for a host that reads the file itself.
     MethodRule{"assets.localPath", ProjectScoped, GrantRule::TrustedOnly, {}, ScopeRule::OperationInput},
+    // Unified asset operations (assets.unified.v1): linking/collecting host files require a trusted session;
+    // cross-project copy/move follow the import/bytes asset grants.
+    MethodRule{"assets.createExternal", ProjectScoped, GrantRule::TrustedOnly, {}, ScopeRule::OperationInput},
+    MethodRule{"assets.copyToProject", ProjectScoped, GrantRule::AssetsWrite, "import", ScopeRule::OperationInput},
+    MethodRule{"assets.moveToProject", ProjectScoped, GrantRule::AssetsWrite, "bytes", ScopeRule::OperationInput},
+    MethodRule{"assets.collectLinked", ProjectScoped, GrantRule::TrustedOnly, {}, ScopeRule::OperationInput},
     // 7.6 Projects (folder creation, disposal + file lookup kept in v2; project updates/deletes use rows.write / sql.tx.*)
     MethodRule{"projects.documentByFile", ProjectScoped, GrantRule::RowsRead, "project", ScopeRule::OperationInput},
     MethodRule{"projects.create", ProjectScoped, GrantRule::RowsWrite, "project", ScopeRule::OperationInput},

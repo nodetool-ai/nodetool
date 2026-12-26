@@ -102,7 +102,7 @@ export interface ConnectOptions {
 
 export interface CallOptions {
   signal?: AbortSignal;
-  /** The client deadline (4.7). Default, also for 0 or less: 30 s, and 60 s for documents.save and assets.import. */
+  /** The client deadline (4.7). Default, also for 0 or less: 30 s, and 60 s for long file/write operations. */
   timeoutMs?: number;
   /** 0 interactive, 1 default, 2 background. */
   priority?: Priority;
@@ -196,6 +196,16 @@ const MAX_TIMER_MS = 2_147_483_647;
 // How the client treats an in-flight request when the connection is lost (4.10).
 type Repeat = "read" | "save" | "import" | "write" | "internal";
 
+const SAVE_TIMEOUT_METHODS = new Set([
+  "documents.save",
+  "assets.import",
+  "rows.write",
+  "assets.copyToProject",
+  "assets.moveToProject",
+  "assets.collectLinked",
+  "assets.rescan"
+]);
+
 const READ_METHODS = new Set([
   "documents.load",
   "documents.versions",
@@ -206,8 +216,6 @@ const READ_METHODS = new Set([
   "daemon.status",
   "secrets.list",
   "secrets.get",
-  "assets.textVersions",
-  "assets.textVersion",
   "assets.localPath",
   "projects.documentByFile",
   "rows.get",
@@ -582,7 +590,7 @@ export class DaemonClient {
       const timeout =
         requested > 0
           ? Math.min(requested, MAX_TIMER_MS)
-          : method === "documents.save" || method === "assets.import" || method === "rows.write"
+          : SAVE_TIMEOUT_METHODS.has(method)
             ? SAVE_TIMEOUT_MS
             : REQUEST_TIMEOUT_MS;
       entry.timer = setTimeout(() => this.end(localId, new DaemonError(ClientErrorCode.timeout, "the daemon did not answer in time")), timeout);

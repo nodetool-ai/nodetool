@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <map>
 #include <optional>
@@ -259,6 +260,9 @@ struct Asset {
     std::optional<std::string> externalPath;
     bool favorite = false;
     std::optional<std::int64_t> size;
+    std::optional<double> duration;
+    std::optional<std::string> timelineId;
+    std::optional<std::string> sketchDocumentId;
 
     bool isFolder() const { return contentType == "folder"; }
     // Boolean(asset.workspace_path) of the server.
@@ -282,6 +286,13 @@ Asset assetOf(const Row& row) {
     asset.externalPath = savesql::optionalText(row, "external_path");
     asset.favorite = savesql::integerOf(row, "favorite") != 0;
     if (const auto size = savesql::cellOf(row, "size"); !std::holds_alternative<std::nullptr_t>(size)) asset.size = savesql::integerOf(row, "size");
+    if (const auto dur = savesql::cellOf(row, "duration"); const auto* d = std::get_if<double>(&dur)) {
+        asset.duration = *d;
+    } else if (const auto* i = std::get_if<std::int64_t>(&dur)) {
+        asset.duration = static_cast<double>(*i);
+    }
+    asset.timelineId = savesql::optionalText(row, "timeline_id");
+    asset.sketchDocumentId = savesql::optionalText(row, "sketch_document_id");
     return asset;
 }
 
@@ -322,10 +333,7 @@ bool tableExists(sqlite3* db, const char* table) {
 
 // Asset.systemEntityRefusal: a shipped style preset is never changed.
 void refuseSystem(const Asset& asset) {
-    const Ordered metadata = metadataOf(asset.metadata);
-    if (!metadata.is_object()) return;
-    const auto system = metadata.find("system");
-    if (system == metadata.end() || !system->is_boolean() || !system->get<bool>()) return;
+    if (!gapnames::isSystemEntityMetadata(metadataOf(asset.metadata))) return;
     throw refuse(ErrorCode::Validation, "\"" + (asset.name.empty() ? asset.id : asset.name) +
                                             "\" is a shipped style preset and cannot be changed. Use \"Add your own style\" to make an editable copy.");
 }
@@ -342,9 +350,9 @@ bool ownsProject(sqlite3* db, const std::string& userId, const std::string& proj
 // The state of one write. Gap store worker thread only.
 class Write {
 public:
-    Write(sqlite3* db, const fs::path& assetsDir, const GapRequest& request)
-        : m_db(db), m_assetsDir(assetsDir), m_userId(request.userId), m_params(request.params), m_scope(store::Scope::of(request.params)),
-          m_trusted(request.trusted), m_drafts(request.drafts.get()) {}
+    Write(sqlite3* db, const fs::path& database, const fs::path& assetsDir, const GapRequest& request)
+        : m_db(db), m_database(database), m_assetsDir(assetsDir), m_userId(request.userId), m_params(request.params),
+          m_scope(store::Scope::of(request.params)), m_trusted(request.trusted), m_drafts(request.drafts.get()) {}
 
     GapOutcome run(std::string_view method);
 
@@ -408,6 +416,24 @@ private:
     GapOutcome updateDirectory(const DirectoryRef& ref);
     GapOutcome remove();
     GapOutcome relink();
+    GapOutcome createExternal();
+    GapOutcome copyToProject();
+    GapOutcome moveToProject();
+    GapOutcome collectLinked();
+
+    // Folder lock helpers (Q5): always acquired BEFORE opening SQLite transactions,
+    // in deterministic sorted (userId, projectId) order.
+    std::string lockProjectIdFor(const std::string& projectId) const;
+    gapnames::FolderLockSet lockProjects(const std::set<std::string>& projectIds) const;
+
+    struct CopyResult {
+        std::string assetId;
+        bool copied = false;
+    };
+    void collectCopyProjects(const std::string& assetId, std::set<std::string>& visited, std::set<std::string>& projects) const;
+    std::optional<fs::path> locateSourceBytes(const Asset& source) const;
+    CopyResult copyAssetRecursive(const std::string& assetId, const Index& destIndex, std::set<std::string>& visiting,
+                                  FileChanges& changes, std::vector<wire::ChangeEvent>& createdEvents);
 
     // Reads and checks.
     void requireScope(const std::string& projectId, const std::string& what) const;
@@ -459,6 +485,7 @@ private:
     Json directoryEntry(const std::string& projectId, const std::string& path, std::int64_t modifiedMs) const;
 
     sqlite3* m_db;
+    const fs::path& m_database;
     const fs::path& m_assetsDir;
     const std::string& m_userId;
     const Json& m_params;
@@ -472,7 +499,28 @@ GapOutcome Write::run(std::string_view method) {
     if (method == "assets.createFolder") return createFolder();
     if (method == "assets.delete") return remove();
     if (method == "assets.relinkExternal") return relink();
+    if (method == "assets.createExternal") return createExternal();
+    if (method == "assets.copyToProject") return copyToProject();
+    if (method == "assets.moveToProject") return moveToProject();
+    if (method == "assets.collectLinked") return collectLinked();
     return update();
+}
+
+std::string Write::lockProjectIdFor(const std::string& projectId) const {
+    if (const auto folder = store::folderOf(m_db, m_userId, projectId)) return folder->projectId;
+    return projectId;
+}
+
+gapnames::FolderLockSet Write::lockProjects(const std::set<std::string>& projectIds) const {
+    std::set<std::pair<std::string, std::string>> targets;
+    for (const std::string& projectId : projectIds) {
+        if (!projectId.empty()) targets.emplace(m_userId, lockProjectIdFor(projectId));
+    }
+    gapnames::FolderLockSet locks;
+    if (!locks.acquire(m_database, targets)) {
+        throw refuse(ErrorCode::Busy, "the project folder lock was not taken");
+    }
+    return locks;
 }
 
 void Write::requireScope(const std::string& projectId, const std::string& what) const {
@@ -840,20 +888,7 @@ std::string Write::moveProjectDirectory(const std::string& projectId, const std:
 // the video proxy, and with `withStoredBytes` the stored file of an old
 // server asset. Both key shapes, best effort (deleteAssetObjects).
 void Write::deleteDerivedFiles(const Asset& asset, bool withStoredBytes) const {
-    std::vector<std::string> names{asset.id + "_thumb.jpg", asset.id + "_proxy.mp4", asset.id + "_proxy.webm", asset.id + "_proxy.json"};
-    std::vector<fs::path> files;
-    const auto plain = [](const std::string& part) { return !part.empty() && part.find_first_of("/\\") == std::string::npos && part != "." && part != ".."; };
-    for (const std::string& name : names) {
-        if (!plain(name)) continue;
-        if (plain(asset.userId)) files.push_back(m_assetsDir / wire::pathFromUtf8(asset.userId) / wire::pathFromUtf8(name));
-        files.push_back(m_assetsDir / wire::pathFromUtf8(name));
-    }
-    if (withStoredBytes) {
-        for (fs::path& file : gapnames::legacyFiles(m_assetsDir, asset.userId, asset.id, asset.contentType)) files.push_back(std::move(file));
-    }
-    for (const fs::path& file : files) {
-        if (gapnames::fileInside(m_assetsDir, file)) gapfiles::removeFile(file);
-    }
+    gapnames::deleteDerivedFiles(m_assetsDir, asset.userId, asset.id, asset.contentType, withStoredBytes);
 }
 
 // deleteAssetWithObjects of the router: the file in the project folder first,
@@ -992,6 +1027,7 @@ GapOutcome Write::createFolder() {
     if (projectId != "default" && !ownsProject(m_db, m_userId, projectId)) throw refuse(ErrorCode::Validation, "Project not found");
     requireScope(projectId, "Project " + projectId);
     if (listsByDirectory(projectId)) {
+        const auto folderLocks = lockProjects({projectId});
         const Index index = loadIndex(projectId);
         const std::string path = createProjectDirectory(index, directoryOfParent(index, parentId), *name);
         const auto now = transport::nowMs();
@@ -1013,7 +1049,21 @@ GapOutcome Write::createFolder() {
     return std::move(m_out);
 }
 
-// assets.update of the router with name, parent_id, favorite and metadata.
+// normalizeSearchTags of @nodetool-ai/protocol: trimmed, lowercase, no empties, deduplicated in order.
+Ordered normalizeTagsArray(const Json& rawTags) {
+    if (!rawTags.is_array()) throw refuse(ErrorCode::Validation, "tags must be an array of strings");
+    Ordered out = Ordered::array();
+    std::set<std::string> seen;
+    for (const auto& entry : rawTags) {
+        if (!entry.is_string()) throw refuse(ErrorCode::Validation, "tags must be an array of strings");
+        const std::string normalized = gapnames::lower(trimmed(entry.get<std::string>()));
+        if (!normalized.empty() && seen.insert(normalized).second) out.push_back(normalized);
+    }
+    return out;
+}
+
+// assets.update of the router with name, parent_id, favorite, metadata, tags,
+// timelineId, sketchDocumentId, contentType, and size.
 GapOutcome Write::update() {
     const auto id = optionalString("id");
     if (!id || id->empty()) throw refuse(ErrorCode::Validation, "assets.updateMetadata needs an id");
@@ -1029,9 +1079,88 @@ GapOutcome Write::update() {
     if (withMetadata && (!sentMetadata->is_object() || !m_params.contains("expectedMetadata"))) {
         throw refuse(ErrorCode::Validation, "assets.updateMetadata needs expectedMetadata with a metadata object");
     }
+    const auto sentTags = m_params.find("tags");
+    const bool withTags = sentTags != m_params.end();
+    Ordered normalizedTags = withTags ? normalizeTagsArray(*sentTags) : Ordered();
+
+    bool withTimelineId = false;
+    std::optional<std::string> timelineId;
+    if (const auto it = m_params.find("timelineId"); it != m_params.end()) {
+        withTimelineId = true;
+        if (it->is_null()) {
+            timelineId = std::nullopt;
+        } else if (it->is_string()) {
+            timelineId = it->get<std::string>();
+        } else {
+            throw refuse(ErrorCode::Validation, "timelineId must be a string or null");
+        }
+    }
+
+    bool withSketchDocumentId = false;
+    std::optional<std::string> sketchDocumentId;
+    if (const auto it = m_params.find("sketchDocumentId"); it != m_params.end()) {
+        withSketchDocumentId = true;
+        if (it->is_null()) {
+            sketchDocumentId = std::nullopt;
+        } else if (it->is_string()) {
+            sketchDocumentId = it->get<std::string>();
+        } else {
+            throw refuse(ErrorCode::Validation, "sketchDocumentId must be a string or null");
+        }
+    }
+
+    std::optional<std::string> contentType;
+    if (const auto it = m_params.find("contentType"); it != m_params.end()) {
+        if (!it->is_string() || it->get_ref<const std::string&>().empty()) {
+            throw refuse(ErrorCode::Validation, "contentType must be a non-empty string");
+        }
+        contentType = it->get<std::string>();
+    }
+
+    bool withSize = false;
+    std::optional<std::int64_t> sizeValue;
+    if (const auto it = m_params.find("size"); it != m_params.end()) {
+        withSize = true;
+        if (it->is_null()) {
+            sizeValue = std::nullopt;
+        } else if (it->is_number_integer()) {
+            const std::int64_t v = it->get<std::int64_t>();
+            if (v < 0) throw refuse(ErrorCode::Validation, "size must be a non-negative integer or null");
+            sizeValue = v;
+        } else {
+            throw refuse(ErrorCode::Validation, "size must be a non-negative integer or null");
+        }
+    }
+
+    bool withDuration = false;
+    std::optional<double> durationValue;
+    if (const auto it = m_params.find("duration"); it != m_params.end()) {
+        withDuration = true;
+        if (it->is_null()) {
+            durationValue = std::nullopt;
+        } else if (it->is_number()) {
+            const double v = it->get<double>();
+            if (!std::isfinite(v) || v < 0.0) {
+                throw refuse(ErrorCode::Validation, "duration must be a non-negative finite number or null");
+            }
+            durationValue = v;
+        } else {
+            throw refuse(ErrorCode::Validation, "duration must be a non-negative finite number or null");
+        }
+    }
+
     if (const auto ref = parseDirectoryId(*id)) return updateDirectory(*ref);
-    if (!name && !parentId && !favorite && !withMetadata) {
-        throw refuse(ErrorCode::Validation, "assets.updateMetadata needs a name, a parentId, a favorite or a metadata object");
+    if (!name && !parentId && !favorite && !withMetadata && !withTags &&
+        !withTimelineId && !withSketchDocumentId && !contentType && !withSize && !withDuration) {
+        throw refuse(ErrorCode::Validation, "assets.updateMetadata needs at least one field to update");
+    }
+
+    // Lock ordering (Q5): acquire FolderLock BEFORE opening SQLite BEGIN IMMEDIATE transaction.
+    gapnames::FolderLockSet folderLocks;
+    if (name || parentId) {
+        if (const auto preview = findAsset(m_db, m_userId, *id); preview && preview->hasProjectFile()) {
+            folderLocks = lockProjects({preview->projectId});
+        }
     }
 
     savesql::Transaction transaction(m_db);
@@ -1041,13 +1170,23 @@ GapOutcome Write::update() {
     if (const auto expected = optionalString("expectedUpdatedAt"); expected && *expected != asset.updatedAt) {
         throw refuse(ErrorCode::Conflict, "Asset changed. Reload it and try again.");
     }
+    if (contentType) {
+        if (gapnames::fileExtension(*contentType) != gapnames::fileExtension(asset.contentType)) {
+            throw refuse(ErrorCode::Validation,
+                         "Changing content_type to a different file type requires re-uploading the asset data");
+        }
+        asset.contentType = *contentType;
+    }
+
     const Ordered current = metadataOf(asset.metadata);
     Ordered metadata = current;
-    if (withMetadata) {
+    if (m_params.contains("expectedMetadata")) {
         // isDeepStrictEqual of the server: the same keys and values, in any key order.
         if (Json::parse(current.dump()) != m_params["expectedMetadata"]) {
             throw refuse(ErrorCode::Conflict, "Asset metadata changed. Reload it and try again.");
         }
+    }
+    if (withMetadata) {
         const Ordered sent = Ordered::parse(sentMetadata->dump(), nullptr, false);
         Ordered ordered = Ordered::object();
         if (current.is_object()) {
@@ -1064,6 +1203,10 @@ GapOutcome Write::update() {
             metadata = gapnames::keepOwned(ordered, current, asset.hasProjectFile());
         }
     }
+    if (withTags) {
+        if (!metadata.is_object()) metadata = Ordered::object();
+        metadata["tags"] = std::move(normalizedTags);
+    }
 
     // applyUpdateFields: inside a project a move names a directory. An asset
     // with a file there moves its file, any other asset is filed under it.
@@ -1077,6 +1220,10 @@ GapOutcome Write::update() {
         else asset.parentId = parseDirectoryId(*parentId) ? m_userId : resolveValidParent(asset, *parentId);
     }
     if (favorite) asset.favorite = *favorite;
+    if (withTimelineId) asset.timelineId = timelineId;
+    if (withSketchDocumentId) asset.sketchDocumentId = sketchDocumentId;
+    if (withSize && !asset.hasProjectFile() && !asset.isExternal()) asset.size = sizeValue;
+    if (withDuration) asset.duration = durationValue;
 
     // updateFolderAsset: the file moves first, then takes the new name. Each
     // copy is undone when the row is not saved.
@@ -1110,11 +1257,18 @@ GapOutcome Write::update() {
     const std::string updatedAt = store::nextIsoAfter(asset.updatedAt);
     const std::optional<std::string> storedMetadata = metadata.is_null() ? std::nullopt : std::optional<std::string>(metadata.dump());
     execute(m_db,
-            "UPDATE nodetool_assets SET name = ?, parent_id = ?, favorite = ?, metadata = ?, workspace_path = ?, updated_at = ? "
+            "UPDATE nodetool_assets SET name = ?, parent_id = ?, favorite = ?, metadata = ?, workspace_path = ?, "
+            "content_type = ?, size = ?, duration = ?, timeline_id = ?, sketch_document_id = ?, updated_at = ? "
             "WHERE id = ? AND user_id = ?",
             {asset.name, asset.parentId ? savesql::Cell(*asset.parentId) : savesql::Cell(nullptr), std::int64_t{asset.favorite ? 1 : 0},
              storedMetadata ? savesql::Cell(*storedMetadata) : savesql::Cell(nullptr),
-             asset.workspacePath ? savesql::Cell(asset.file()) : savesql::Cell(nullptr), updatedAt, asset.id, m_userId},
+             asset.workspacePath ? savesql::Cell(asset.file()) : savesql::Cell(nullptr),
+             asset.contentType,
+             asset.size ? savesql::Cell(*asset.size) : savesql::Cell(nullptr),
+             asset.duration ? savesql::Cell(*asset.duration) : savesql::Cell(nullptr),
+             asset.timelineId ? savesql::Cell(*asset.timelineId) : savesql::Cell(nullptr),
+             asset.sketchDocumentId ? savesql::Cell(*asset.sketchDocumentId) : savesql::Cell(nullptr),
+             updatedAt, asset.id, m_userId},
             "the asset row");
     if (!transaction.commit()) throw refuse(ErrorCode::Internal, "the asset row was not written");
     changes.commit();
@@ -1128,6 +1282,7 @@ GapOutcome Write::update() {
 GapOutcome Write::updateDirectory(const DirectoryRef& ref) {
     if (!ownsProject(m_db, m_userId, ref.projectId)) throw refuse(ErrorCode::NotFound, "Folder not found");
     requireScope(ref.projectId, "Folder");
+    const auto folderLocks = lockProjects({ref.projectId});
     const auto name = optionalString("name");
     const auto parentId = optionalString("parentId");
     const std::optional<std::string> parent = parentId ? directoryOfNewParent(ref.projectId, *parentId) : std::optional(parentDirectory(ref.path));
@@ -1150,12 +1305,16 @@ GapOutcome Write::remove() {
     if (const auto ref = parseDirectoryId(*id)) {
         if (!ownsProject(m_db, m_userId, ref->projectId)) throw refuse(ErrorCode::NotFound, "Folder not found");
         requireScope(ref->projectId, "Folder");
+        const auto folderLocks = lockProjects({ref->projectId});
         deleted = deleteProjectDirectory(*ref);
         deleted.push_back(*id);
     } else {
-        const Asset asset = requireAsset(*id);
-        refuseSystem(asset);
-        if (asset.isFolder() && listsByDirectory(asset.projectId)) {
+        const Asset preview = requireAsset(*id);
+        refuseSystem(preview);
+        if (preview.isFolder() && listsByDirectory(preview.projectId)) {
+            const auto folderLocks = lockProjects({preview.projectId});
+            const Asset asset = requireAsset(preview.id);
+            refuseSystem(asset);
             // Inside a project a folder row stands for the directory its chain spells.
             Index index;
             index.projectId = asset.projectId;
@@ -1168,7 +1327,17 @@ GapOutcome Write::remove() {
             store::requireOk(m_db, query, "the read of the folder rows");
             std::set<std::string> seen;
             deleted = deleteProjectDirectory({asset.projectId, pathOfFolder(index, asset.id, seen)});
-        } else if (asset.isFolder()) {
+        } else if (preview.isFolder()) {
+            std::set<std::string> previewVisited;
+            std::vector<Asset> previewTree;
+            collectFolderTree(preview, previewVisited, previewTree);
+            std::set<std::string> projectsToLock;
+            for (const auto& member : previewTree) {
+                if (member.hasProjectFile()) projectsToLock.insert(member.projectId);
+            }
+            const auto folderLocks = lockProjects(projectsToLock);
+            const Asset asset = requireAsset(preview.id);
+            refuseSystem(asset);
             std::set<std::string> visited;
             std::vector<Asset> tree;
             collectFolderTree(asset, visited, tree);
@@ -1189,6 +1358,10 @@ GapOutcome Write::remove() {
                 deleted.push_back(member.id);
             }
         } else {
+            gapnames::FolderLockSet folderLocks;
+            if (preview.hasProjectFile()) folderLocks = lockProjects({preview.projectId});
+            const Asset asset = requireAsset(preview.id);
+            refuseSystem(asset);
             requireAssetsUnreferenced(m_db, m_userId, {asset.id}, m_drafts);
             deleteAssetWithObjects(asset);
             deleted.push_back(asset.id);
@@ -1230,6 +1403,29 @@ std::string baseName(const std::string& path) {
     return directoryName(unified);
 }
 
+// Parses optional `duration` (non-negative finite number or null).
+void parseOptionalDuration(const Json& params, bool& present, std::optional<double>& out) {
+    const auto it = params.find("duration");
+    if (it == params.end()) {
+        present = false;
+        out = std::nullopt;
+        return;
+    }
+    present = true;
+    if (it->is_null()) {
+        out = std::nullopt;
+        return;
+    }
+    if (!it->is_number()) {
+        throw refuse(ErrorCode::Validation, "duration must be a non-negative finite number or null");
+    }
+    const double value = it->get<double>();
+    if (!std::isfinite(value) || value < 0.0) {
+        throw refuse(ErrorCode::Validation, "duration must be a non-negative finite number or null");
+    }
+    out = value;
+}
+
 // relinkExternal of the router: an asset with a file in its project folder
 // takes another file of the folder, or a copy of a file outside it. An
 // external asset takes the new path. The id stays.
@@ -1238,7 +1434,15 @@ GapOutcome Write::relink() {
     const auto id = optionalString("id");
     const auto path = optionalString("path");
     if (!id || id->empty() || !path) throw refuse(ErrorCode::Validation, "assets.relinkExternal needs an id and a path");
-    Asset asset = requireAsset(*id);
+    bool withDuration = false;
+    std::optional<double> duration;
+    parseOptionalDuration(m_params, withDuration, duration);
+
+    const Asset preview = requireAsset(*id);
+    refuseSystem(preview);
+    gapnames::FolderLockSet folderLocks;
+    if (preview.hasProjectFile()) folderLocks = lockProjects({preview.projectId});
+    Asset asset = requireAsset(preview.id);
     refuseSystem(asset);
     Ordered metadata = metadataOf(asset.metadata);
     std::int64_t size = 0;
@@ -1307,8 +1511,18 @@ GapOutcome Write::relink() {
         asset.workspacePath = to;
         size = static_cast<std::int64_t>(facts->size);
         metadata = gapnames::withFingerprint(metadata, *facts, hashes->partial);
-        execute(m_db, "UPDATE nodetool_assets SET workspace_path = ?, size = ?, metadata = ?, content_hash = NULL, updated_at = ? WHERE id = ? AND user_id = ?",
-                {to, size, metadata.dump(), updatedAt, asset.id, m_userId}, "the asset row");
+        if (withDuration) {
+            execute(m_db,
+                    "UPDATE nodetool_assets SET workspace_path = ?, size = ?, duration = ?, metadata = ?, content_hash = NULL, updated_at = ? "
+                    "WHERE id = ? AND user_id = ?",
+                    {to, size, duration ? savesql::Cell(*duration) : savesql::Cell(nullptr), metadata.dump(), updatedAt, asset.id, m_userId},
+                    "the asset row");
+        } else {
+            execute(m_db,
+                    "UPDATE nodetool_assets SET workspace_path = ?, size = ?, metadata = ?, content_hash = NULL, updated_at = ? "
+                    "WHERE id = ? AND user_id = ?",
+                    {to, size, metadata.dump(), updatedAt, asset.id, m_userId}, "the asset row");
+        }
     } else if (!asset.isExternal()) {
         throw refuse(ErrorCode::Validation, "Only an asset that references a file in place can be relinked");
     } else {
@@ -1318,8 +1532,19 @@ GapOutcome Write::relink() {
         next["external_size"] = file.facts.size;
         next["external_mtime"] = file.facts.mtimeMs;
         size = static_cast<std::int64_t>(file.facts.size);
-        execute(m_db, "UPDATE nodetool_assets SET external_path = ?, size = ?, metadata = ?, updated_at = ? WHERE id = ? AND user_id = ?",
-                {wire::pathUtf8(file.path), size, next.dump(), updatedAt, asset.id, m_userId}, "the asset row");
+        if (withDuration) {
+            execute(m_db,
+                    "UPDATE nodetool_assets SET external_path = ?, size = ?, duration = ?, metadata = ?, updated_at = ? "
+                    "WHERE id = ? AND user_id = ?",
+                    {wire::pathUtf8(file.path), size, duration ? savesql::Cell(*duration) : savesql::Cell(nullptr), next.dump(), updatedAt,
+                     asset.id, m_userId},
+                    "the asset row");
+        } else {
+            execute(m_db,
+                    "UPDATE nodetool_assets SET external_path = ?, size = ?, metadata = ?, updated_at = ? "
+                    "WHERE id = ? AND user_id = ?",
+                    {wire::pathUtf8(file.path), size, next.dump(), updatedAt, asset.id, m_userId}, "the asset row");
+        }
     }
     // The row names the new file: no copy is undone, and no old file is removed.
     copies.commit();
@@ -1330,16 +1555,588 @@ GapOutcome Write::relink() {
     return std::move(m_out);
 }
 
+// assets.createExternal: link a local host file in place, deduplicating by
+// (user_id, project_id, external_path, external_size, external_mtime).
+GapOutcome Write::createExternal() {
+    if (!m_trusted) throw refuse(ErrorCode::GrantDenied, "assets.createExternal requires a trusted session");
+    const auto path = optionalString("path");
+    if (!path || path->empty()) throw refuse(ErrorCode::Validation, "assets.createExternal needs a path");
+    const ExternalFile file = resolveExternalFile(*path);
+    const std::string resolvedPath = wire::pathUtf8(file.path);
+
+    std::string projectId = "default";
+    if (const auto it = m_params.find("projectId"); it != m_params.end() && !it->is_null()) {
+        if (!it->is_string()) throw refuse(ErrorCode::Validation, "projectId must be a string or null");
+        const std::string value = it->get<std::string>();
+        if (!value.empty()) projectId = value;
+    }
+    if (projectId != "default" && !ownsProject(m_db, m_userId, projectId)) {
+        throw refuse(ErrorCode::NotFound, "Project not found");
+    }
+    requireScope(projectId, "Project " + projectId);
+
+    std::string name = baseName(resolvedPath);
+    if (const auto it = m_params.find("name"); it != m_params.end() && !it->is_null()) {
+        if (!it->is_string()) throw refuse(ErrorCode::Validation, "name must be a string");
+        if (!it->get_ref<const std::string&>().empty()) name = it->get<std::string>();
+    }
+    std::string rawType;
+    if (const auto it = m_params.find("contentType"); it != m_params.end() && !it->is_null()) {
+        if (!it->is_string()) throw refuse(ErrorCode::Validation, "contentType must be a string");
+        rawType = it->get<std::string>();
+    }
+    const std::string contentType = gapnames::normalizeContentType(rawType, name);
+
+    std::string parentId = m_userId;
+    if (const auto it = m_params.find("parentId"); it != m_params.end() && !it->is_null()) {
+        if (!it->is_string()) throw refuse(ErrorCode::Validation, "parentId must be a string or null");
+        if (!it->get_ref<const std::string&>().empty()) parentId = it->get<std::string>();
+    }
+    std::optional<std::string> workflowId;
+    if (const auto it = m_params.find("workflowId"); it != m_params.end() && !it->is_null()) {
+        if (!it->is_string()) throw refuse(ErrorCode::Validation, "workflowId must be a string or null");
+        if (!it->get_ref<const std::string&>().empty()) workflowId = it->get<std::string>();
+    }
+    bool withDuration = false;
+    std::optional<double> duration;
+    parseOptionalDuration(m_params, withDuration, duration);
+
+    Ordered metadata = Ordered::object();
+    if (const auto it = m_params.find("metadata"); it != m_params.end() && !it->is_null()) {
+        if (!it->is_object()) throw refuse(ErrorCode::Validation, "metadata must be an object");
+        metadata = Ordered::parse(it->dump(), nullptr, false);
+    }
+
+    const std::string answeredTarget = store::answeredProject(m_userId, projectId);
+    for (const Asset& existing :
+         selectAssets(m_db, "SELECT * FROM nodetool_assets WHERE user_id = ? AND external_path = ?", {m_userId, resolvedPath})) {
+        if (existing.projectId != projectId && store::answeredProject(m_userId, existing.projectId) != answeredTarget) continue;
+        const Ordered meta = metadataOf(existing.metadata);
+        if (!meta.is_object()) continue;
+        const auto szIt = meta.find("external_size");
+        const auto mtIt = meta.find("external_mtime");
+        if (szIt == meta.end() || !szIt->is_number() || mtIt == meta.end() || !mtIt->is_number()) continue;
+        const double recSize = szIt->get<double>();
+        const double recMtime = mtIt->get<double>();
+        if (std::isfinite(recSize) && recSize >= 0.0 && static_cast<std::uint64_t>(recSize) == file.facts.size &&
+            std::isfinite(recMtime) && std::trunc(recMtime) == std::trunc(file.facts.mtimeMs)) {
+            m_out.result = {{"reused", true}};
+            answerRow(existing.id);
+            return std::move(m_out);
+        }
+    }
+
+    metadata["external_size"] = file.facts.size;
+    metadata["external_mtime"] = file.facts.mtimeMs;
+    const std::string id = transport::randomHex32();
+    const std::string now = store::nowIso();
+    execute(m_db,
+            "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, external_path, size, duration, "
+            "metadata, workflow_id, favorite, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
+            {id, m_userId, projectId, parentId, name, contentType, resolvedPath, static_cast<std::int64_t>(file.facts.size),
+             duration ? savesql::Cell(*duration) : savesql::Cell(nullptr), metadata.dump(),
+             workflowId ? savesql::Cell(*workflowId) : savesql::Cell(nullptr), now, now},
+            "the external asset row");
+    Asset created;
+    created.id = id;
+    created.projectId = projectId;
+    event(created, wire::Change::Created, now);
+    m_out.result = {{"reused", false}};
+    answerRow(id);
+    return std::move(m_out);
+}
+
+// Collect all projects reachable from `assetId` via entity marker references
+// so FolderLocks can be acquired upfront in deterministic sorted order.
+void Write::collectCopyProjects(const std::string& assetId, std::set<std::string>& visited, std::set<std::string>& projects) const {
+    const auto found = findAsset(m_db, m_userId, assetId);
+    if (!found || !visited.insert(found->id).second) return;
+    projects.insert(found->projectId);
+    const Ordered meta = metadataOf(found->metadata);
+    if (!meta.is_object()) return;
+    const auto markerIt = meta.find("nodetool_entity");
+    if (markerIt == meta.end() || !markerIt->is_object()) return;
+    if (const auto refIt = markerIt->find("reference_asset_id"); refIt != markerIt->end() && refIt->is_string()) {
+        const std::string ref = trimmed(refIt->get<std::string>());
+        if (!ref.empty()) collectCopyProjects(ref, visited, projects);
+    }
+    if (const auto loraIt = markerIt->find("lora"); loraIt != markerIt->end() && loraIt->is_object()) {
+        if (const auto loraAsset = loraIt->find("asset_id"); loraAsset != loraIt->end() && loraAsset->is_string()) {
+            const std::string ref = loraAsset->get<std::string>();
+            if (!ref.empty()) collectCopyProjects(ref, visited, projects);
+        }
+    }
+}
+
+std::optional<fs::path> Write::locateSourceBytes(const Asset& source) const {
+    if (source.hasProjectFile()) {
+        if (const auto folder = store::folderOf(m_db, m_userId, source.projectId)) {
+            if (const auto stored = gapnames::pathUnder(folder->folder, source.file())) {
+                if (auto real = gapnames::fileInside(folder->folder, *stored)) return real;
+            }
+        }
+    }
+    if (source.externalPath && !source.externalPath->empty()) {
+        if (auto real = gapnames::verifiedExternalPath(*source.externalPath, metadataOf(source.metadata))) return real;
+    }
+    for (const fs::path& candidate : gapnames::legacyFiles(m_assetsDir, source.userId, source.id, source.contentType)) {
+        if (auto real = gapnames::fileInside(m_assetsDir, candidate)) return real;
+    }
+    return std::nullopt;
+}
+
+Write::CopyResult Write::copyAssetRecursive(const std::string& assetId, const Index& destIndex, std::set<std::string>& visiting,
+                                            FileChanges& changes, std::vector<wire::ChangeEvent>& createdEvents) {
+    const Asset source = requireAsset(assetId);
+    // Already belongs to destination project (including Personal alias resolution).
+    if (source.projectId == destIndex.projectId) return {source.id, false};
+    if (const auto srcFolder = store::folderOf(m_db, m_userId, source.projectId);
+        srcFolder && srcFolder->projectId == destIndex.projectId) {
+        return {source.id, false};
+    }
+    if (source.isFolder()) {
+        throw refuse(ErrorCode::Validation, (source.name.empty() ? source.id : source.name) + " is a folder; only files can be copied into a project");
+    }
+    if (visiting.contains(source.id)) {
+        throw refuse(ErrorCode::Validation, "Asset " + source.id + " references itself");
+    }
+
+    const auto sourceFile = locateSourceBytes(source);
+    const auto sourceFacts = sourceFile ? gapfiles::factsOf(*sourceFile) : std::nullopt;
+    const auto sourceHashes = (sourceFacts && sourceFacts->regular) ? gapnames::hashesOf(*sourceFile, sourceFacts->size) : std::nullopt;
+    if (!sourceFile || !sourceFacts || !sourceHashes) {
+        throw refuse(ErrorCode::Validation, (source.name.empty() ? source.id : source.name) + " has no stored media to copy");
+    }
+    const std::string& hash = sourceHashes->partial;
+
+    // Deduplicate against an earlier copy of the same unchanged source in the destination project.
+    {
+        Statement q(m_db,
+                    "SELECT id, metadata FROM nodetool_assets WHERE user_id = ? AND project_id = ? "
+                    "AND metadata IS NOT NULL AND instr(metadata, 'copied_from_asset_id') > 0");
+        q.text(m_userId).text(destIndex.projectId);
+        while (q.row()) {
+            const Row row = q.all();
+            const Ordered meta = metadataOf(savesql::optionalText(row, "metadata"));
+            if (!meta.is_object()) continue;
+            const auto fromIt = meta.find("copied_from_asset_id");
+            const auto hashIt = meta.find("copied_from_hash");
+            if (fromIt != meta.end() && fromIt->is_string() && fromIt->get_ref<const std::string&>() == source.id &&
+                hashIt != meta.end() && hashIt->is_string() && hashIt->get_ref<const std::string&>() == hash) {
+                return {savesql::textOf(row, "id"), false};
+            }
+        }
+        store::requireOk(m_db, q, "copy deduplication lookup");
+    }
+
+    static constexpr std::array<std::string_view, 12> kSourceFileKeys{
+        "workspace_size", "workspace_mtime", "workspace_hash", "workspace_offline",
+        "workspace_move_target", "workspace_move_source", "workspace_move_published",
+        "external_size", "external_mtime", "collect_path",
+        "copied_from_asset_id", "copied_from_hash"};
+    Ordered nextMeta = Ordered::object();
+    if (const Ordered srcMeta = metadataOf(source.metadata); srcMeta.is_object()) {
+        for (const auto& [k, v] : srcMeta.items()) {
+            if (std::find(kSourceFileKeys.begin(), kSourceFileKeys.end(), k) == kSourceFileKeys.end()) {
+                nextMeta[k] = v;
+            }
+        }
+    }
+
+    // Recursively copy assets named by entity markers (reference_asset_id, lora.asset_id).
+    if (const auto markerIt = nextMeta.find("nodetool_entity"); markerIt != nextMeta.end() && markerIt->is_object()) {
+        std::set<std::string> inside = visiting;
+        inside.insert(source.id);
+        if (const auto refIt = markerIt->find("reference_asset_id"); refIt != markerIt->end() && refIt->is_string()) {
+            const std::string ref = trimmed(refIt->get<std::string>());
+            if (!ref.empty()) {
+                (*markerIt)["reference_asset_id"] =
+                    copyAssetRecursive(ref, destIndex, inside, changes, createdEvents).assetId;
+            }
+        }
+        if (const auto loraIt = markerIt->find("lora"); loraIt != markerIt->end() && loraIt->is_object()) {
+            if (const auto loraAsset = loraIt->find("asset_id"); loraAsset != loraIt->end() && loraAsset->is_string()) {
+                const std::string ref = loraAsset->get<std::string>();
+                if (!ref.empty()) {
+                    (*loraIt)["asset_id"] =
+                        copyAssetRecursive(ref, destIndex, inside, changes, createdEvents).assetId;
+                }
+            }
+        }
+    }
+
+    nextMeta["copied_from_asset_id"] = source.id;
+    nextMeta["copied_from_hash"] = hash;
+
+    const std::string stem = gapnames::fileStem(source.name, source.contentType);
+    const std::string ext = gapnames::fileExtension(source.contentType);
+    const std::string claimed = claimFile(destIndex, destIndex.projectId, std::string(kImportedDir), stem, ext, *sourceFile);
+    const fs::path copiedFile = underRoot(destIndex.folder(), claimed);
+    changes.add({}, copiedFile);
+    const auto placedFacts = gapfiles::factsOf(copiedFile);
+    if (!placedFacts || !placedFacts->regular) {
+        throw refuse(ErrorCode::Internal, "The copied file " + claimed + " is not reachable after copy");
+    }
+
+    const std::string finalMeta = gapnames::withFingerprint(nextMeta, *placedFacts, hash).dump();
+    const std::string newId = transport::randomHex32();
+    const std::string now = store::nowIso();
+    execute(m_db,
+            "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, workspace_path, size, duration, "
+            "metadata, favorite, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
+            {newId, m_userId, destIndex.projectId, m_userId, source.name, source.contentType, claimed,
+             static_cast<std::int64_t>(placedFacts->size),
+             source.duration ? savesql::Cell(*source.duration) : savesql::Cell(nullptr),
+             finalMeta, now, now},
+            "the copied asset row");
+    createdEvents.push_back(gapnames::eventOf("asset", newId, destIndex.projectId, wire::Change::Created, now, m_userId));
+    return {newId, true};
+}
+
+// assets.copyToProject: copy an asset into target project's Imported/ with
+// copied_from_asset_id/copied_from_hash dedup and recursive entity-marker copying.
+GapOutcome Write::copyToProject() {
+    auto assetId = optionalString("assetId");
+    if (!assetId || assetId->empty()) assetId = optionalString("id");
+    const auto projectId = optionalString("projectId");
+    if (!assetId || assetId->empty() || !projectId || projectId->empty()) {
+        throw refuse(ErrorCode::Validation, "assets.copyToProject needs an assetId and a projectId");
+    }
+    if (*projectId != "default" && !ownsProject(m_db, m_userId, *projectId)) {
+        throw refuse(ErrorCode::NotFound, "Project not found");
+    }
+    const auto destFolder = store::folderOf(m_db, m_userId, *projectId);
+    if (!destFolder) throw refuse(ErrorCode::Unavailable, std::string(kFolderUnreachable));
+    requireScope(destFolder->projectId, "Project " + destFolder->projectId);
+
+    // Acquire FolderLocks for destination + all transitively referenced source projects in sorted order.
+    std::set<std::string> visitedProjects;
+    std::set<std::string> projectsToLock{destFolder->projectId};
+    collectCopyProjects(*assetId, visitedProjects, projectsToLock);
+    const auto folderLocks = lockProjects(projectsToLock);
+
+    Index destIndex;
+    destIndex.projectId = destFolder->projectId;
+    destIndex.root = destFolder->folder;
+    destIndex.declared = declaredNested(destIndex.folder());
+
+    FileChanges changes;
+    std::vector<wire::ChangeEvent> createdEvents;
+    savesql::Transaction transaction(m_db);
+    if (!transaction.open()) throw refuse(ErrorCode::Busy, "the database is busy");
+    std::set<std::string> visiting;
+    const CopyResult copied = copyAssetRecursive(*assetId, destIndex, visiting, changes, createdEvents);
+    if (!transaction.commit()) throw refuse(ErrorCode::Internal, "the copied asset rows were not committed");
+    changes.commit();
+    for (auto& ev : createdEvents) m_out.events.push_back(std::move(ev));
+    m_out.result = {{"copied", copied.copied}};
+    answerRow(copied.assetId);
+    return std::move(m_out);
+}
+
+// assets.moveToProject: copy the asset's project file into the destination
+// project's matching directory with exclusive create, update project_id and
+// workspace_path in one transaction, unlink source file after commit.
+GapOutcome Write::moveToProject() {
+    auto assetId = optionalString("assetId");
+    if (!assetId || assetId->empty()) assetId = optionalString("id");
+    const auto projectId = optionalString("projectId");
+    if (!assetId || assetId->empty() || !projectId || projectId->empty()) {
+        throw refuse(ErrorCode::Validation, "assets.moveToProject needs an assetId and a projectId");
+    }
+    const Asset preview = requireAsset(*assetId);
+    refuseSystem(preview);
+    if (*projectId != "default" && !ownsProject(m_db, m_userId, *projectId)) {
+        throw refuse(ErrorCode::NotFound, "Project not found");
+    }
+    const auto destFolder = store::folderOf(m_db, m_userId, *projectId);
+    if (!destFolder) throw refuse(ErrorCode::Unavailable, std::string(kFolderUnreachable));
+    requireScope(destFolder->projectId, "Project " + destFolder->projectId);
+
+    // Deterministic sorted (userId, projectId) locking across source and destination projects.
+    const auto folderLocks = lockProjects({preview.projectId, destFolder->projectId});
+
+    Asset asset = requireAsset(preview.id);
+    refuseSystem(asset);
+    if (!asset.hasProjectFile()) {
+        if (asset.projectId != destFolder->projectId) {
+            savesql::Transaction transaction(m_db);
+            if (!transaction.open()) throw refuse(ErrorCode::Busy, "the database is busy");
+            const std::string updatedAt = store::nextIsoAfter(asset.updatedAt);
+            execute(m_db, "UPDATE nodetool_assets SET project_id = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+                    {destFolder->projectId, updatedAt, asset.id, m_userId}, "the asset row");
+            if (!transaction.commit()) throw refuse(ErrorCode::Internal, "the asset row was not written");
+            asset.projectId = destFolder->projectId;
+            event(asset, wire::Change::Updated, updatedAt);
+        }
+        answerRow(asset.id);
+        return std::move(m_out);
+    }
+
+    const auto srcFolder = store::folderOf(m_db, m_userId, asset.projectId);
+    if (!srcFolder) throw refuse(ErrorCode::Unavailable, std::string(kFolderUnreachable));
+    if (srcFolder->projectId == destFolder->projectId) {
+        if (asset.projectId != destFolder->projectId) {
+            savesql::Transaction transaction(m_db);
+            if (!transaction.open()) throw refuse(ErrorCode::Busy, "the database is busy");
+            const std::string updatedAt = store::nextIsoAfter(asset.updatedAt);
+            execute(m_db, "UPDATE nodetool_assets SET project_id = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+                    {destFolder->projectId, updatedAt, asset.id, m_userId}, "the asset row");
+            if (!transaction.commit()) throw refuse(ErrorCode::Internal, "the asset row was not written");
+            asset.projectId = destFolder->projectId;
+            event(asset, wire::Change::Updated, updatedAt);
+        }
+        answerRow(asset.id);
+        return std::move(m_out);
+    }
+
+    Index srcIndex;
+    srcIndex.projectId = srcFolder->projectId;
+    srcIndex.root = srcFolder->folder;
+    srcIndex.declared = declaredNested(srcIndex.folder());
+    const std::string oldPath = asset.file();
+    if (holds(srcIndex, oldPath)) {
+        throw refuse(ErrorCode::Validation, "The file " + oldPath + " is in the folder of another project");
+    }
+    const auto srcStored = gapnames::pathUnder(srcFolder->folder, oldPath);
+    const auto srcReal = srcStored ? gapnames::fileInside(srcFolder->folder, *srcStored) : std::nullopt;
+    if (!srcReal) {
+        throw refuse(ErrorCode::NotFound, "The file " + oldPath + " is not in the project folder");
+    }
+
+    Index destIndex;
+    destIndex.projectId = destFolder->projectId;
+    destIndex.root = destFolder->folder;
+    destIndex.declared = declaredNested(destIndex.folder());
+
+    const SplitPath at = splitPath(oldPath);
+    FileChanges changes;
+    const std::string newPath = claimFile(destIndex, destFolder->projectId, at.directory, at.stem, at.extension, *srcReal);
+    const fs::path copiedFile = underRoot(destFolder->folder, newPath);
+    // Keep empty `from` so commit() does not raw-unlink; we unlink source via PinnedDir no-follow below.
+    changes.add({}, copiedFile);
+
+    Ordered metadata = metadataOf(asset.metadata);
+    if (metadata.is_object() && metadata.contains("workspace_mtime")) {
+        if (const auto info = gapfiles::factsOf(copiedFile)) metadata["workspace_mtime"] = info->mtimeMs;
+    }
+    const std::optional<std::string> storedMetadata = metadata.is_null() ? std::nullopt : std::optional<std::string>(metadata.dump());
+    const std::string updatedAt = store::nextIsoAfter(asset.updatedAt);
+
+    {
+        savesql::Transaction transaction(m_db);
+        if (!transaction.open()) throw refuse(ErrorCode::Busy, "the database is busy");
+        execute(m_db,
+                "UPDATE nodetool_assets SET project_id = ?, workspace_path = ?, metadata = ?, updated_at = ? "
+                "WHERE id = ? AND user_id = ?",
+                {destFolder->projectId, newPath,
+                 storedMetadata ? savesql::Cell(*storedMetadata) : savesql::Cell(nullptr),
+                 updatedAt, asset.id, m_userId},
+                "the moved asset row");
+        if (!transaction.commit()) throw refuse(ErrorCode::Internal, "the moved asset row was not committed");
+    }
+    changes.commit();
+    if (const auto srcRootDir = gapfiles::PinnedDir::openNoFollow(srcFolder->folder)) {
+        (void)srcRootDir->unlinkRelativeNoFollow(wire::pathFromUtf8(oldPath));
+    }
+    asset.projectId = destFolder->projectId;
+    asset.workspacePath = newPath;
+    event(asset, wire::Change::Updated, updatedAt);
+    answerRow(asset.id);
+    return std::move(m_out);
+}
+
+// assets.collectLinked: copy one or all linked (external_path) assets of a
+// project into Imported/ with collect_path crash reservation, verify partial
+// hash, switch row to workspace_path, and clear external_path and link keys.
+GapOutcome Write::collectLinked() {
+    if (!m_trusted) throw refuse(ErrorCode::GrantDenied, "assets.collectLinked requires a trusted session");
+    const auto projectId = optionalString("projectId");
+    if (!projectId || projectId->empty()) {
+        throw refuse(ErrorCode::Validation, "assets.collectLinked needs a projectId");
+    }
+    std::optional<std::string> singleAssetId;
+    if (const auto it = m_params.find("assetId"); it != m_params.end() && !it->is_null()) {
+        if (!it->is_string() || it->get_ref<const std::string&>().empty()) {
+            throw refuse(ErrorCode::Validation, "assetId must be a non-empty string or null");
+        }
+        singleAssetId = it->get<std::string>();
+    }
+    if (*projectId != "default" && !ownsProject(m_db, m_userId, *projectId)) {
+        throw refuse(ErrorCode::NotFound, "Project not found");
+    }
+    const auto folder = store::folderOf(m_db, m_userId, *projectId);
+    if (!folder) throw refuse(ErrorCode::Unavailable, std::string(kFolderUnreachable));
+    requireScope(folder->projectId, "Project " + folder->projectId);
+
+    const auto folderLocks = lockProjects({folder->projectId});
+
+    std::vector<Asset> linked;
+    if (singleAssetId) {
+        Asset one = requireAsset(*singleAssetId);
+        const std::string answeredTarget = store::answeredProject(m_userId, folder->projectId);
+        if (one.projectId != folder->projectId && one.projectId != *projectId &&
+            store::answeredProject(m_userId, one.projectId) != answeredTarget) {
+            throw refuse(ErrorCode::NotFound, "Asset not found in project");
+        }
+        if (one.isExternal() && !one.isFolder()) linked.push_back(std::move(one));
+    } else {
+        std::vector<std::string> projectValues;
+        const std::string projectClause = store::projectCondition("project_id", m_userId, folder->projectId, projectValues);
+        std::vector<std::string> params{m_userId};
+        params.insert(params.end(), projectValues.begin(), projectValues.end());
+        linked = selectAssets(m_db,
+                              "SELECT * FROM nodetool_assets WHERE user_id = ? AND " + projectClause +
+                                  " AND external_path IS NOT NULL AND external_path != '' AND content_type != 'folder' "
+                                  "ORDER BY created_at ASC, id ASC",
+                              params);
+    }
+
+    Index destIndex;
+    destIndex.projectId = folder->projectId;
+    destIndex.root = folder->folder;
+    destIndex.declared = declaredNested(destIndex.folder());
+
+    Json copied = Json::array();
+    Json skipped = Json::array();
+    Json failedArr = Json::array();
+
+    const auto setCollectPath = [&](const std::string& id, const std::optional<std::string>& relPath) {
+        const auto cur = findAsset(m_db, m_userId, id);
+        if (!cur) return;
+        Ordered meta = metadataOf(cur->metadata);
+        if (!meta.is_object()) meta = Ordered::object();
+        if (relPath) meta["collect_path"] = *relPath;
+        else meta.erase("collect_path");
+        execute(m_db, "UPDATE nodetool_assets SET metadata = ? WHERE id = ? AND user_id = ?",
+                {meta.dump(), id, m_userId}, "collect_path reservation");
+    };
+
+    for (const Asset& candidate : linked) {
+        const auto fresh = findAsset(m_db, m_userId, candidate.id);
+        if (!fresh || !fresh->isExternal()) continue;
+
+        const Ordered freshMeta = metadataOf(fresh->metadata);
+        const auto sourcePath = gapnames::verifiedExternalPath(*fresh->externalPath, freshMeta);
+        if (!sourcePath) {
+            skipped.push_back({{"id", fresh->id},
+                               {"name", fresh->name},
+                               {"reason", "The linked file is missing or changed since it was linked"}});
+            continue;
+        }
+
+        std::string targetRel;
+        try {
+            const auto sourceFacts = gapfiles::factsOf(*sourcePath);
+            const auto sourceHashes =
+                (sourceFacts && sourceFacts->regular) ? gapnames::hashesOf(*sourcePath, sourceFacts->size) : std::nullopt;
+            if (!sourceFacts || !sourceHashes) {
+                throw refuse(ErrorCode::Internal, "Could not read linked source file");
+            }
+
+            // Reuse a crash-reserved `collect_path` copy if it still matches the linked source hash.
+            if (freshMeta.is_object()) {
+                if (const auto cpIt = freshMeta.find("collect_path");
+                    cpIt != freshMeta.end() && cpIt->is_string() && !cpIt->get_ref<const std::string&>().empty()) {
+                    if (const auto key = workspaceKey(cpIt->get<std::string>())) {
+                        Statement owners(m_db, "SELECT 1 FROM nodetool_assets WHERE user_id = ? AND project_id = ? AND workspace_path = ?");
+                        if (!owners.text(m_userId).text(folder->projectId).text(*key).row()) {
+                            if (const auto stored = gapnames::pathUnder(folder->folder, *key)) {
+                                if (const auto real = gapnames::fileInside(folder->folder, *stored)) {
+                                    const auto pFacts = gapfiles::factsOf(*real);
+                                    const auto pHashes = (pFacts && pFacts->regular) ? gapnames::hashesOf(*real, pFacts->size) : std::nullopt;
+                                    if (pHashes && pHashes->partial == sourceHashes->partial) {
+                                        targetRel = *key;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (targetRel.empty()) {
+                const std::string stem = gapnames::fileStem(fresh->name, fresh->contentType);
+                const std::string ext = gapnames::fileExtension(fresh->contentType);
+                targetRel = claimFile(destIndex, folder->projectId, std::string(kImportedDir), stem, ext, *sourcePath);
+                setCollectPath(fresh->id, targetRel);
+            }
+
+            const fs::path targetFull = underRoot(folder->folder, targetRel);
+            const auto copyFacts = gapfiles::factsOf(targetFull);
+            const auto copyHashes =
+                (copyFacts && copyFacts->regular) ? gapnames::hashesOf(targetFull, copyFacts->size) : std::nullopt;
+            if (!copyFacts || !copyHashes || copyHashes->partial != sourceHashes->partial) {
+                throw refuse(ErrorCode::Internal, "The copy does not match the linked file");
+            }
+            const auto recheckedSource = gapnames::verifiedExternalPath(*fresh->externalPath, freshMeta);
+            if (!recheckedSource || *recheckedSource != *sourcePath) {
+                throw refuse(ErrorCode::Conflict, "The linked file changed while it was copied");
+            }
+
+            savesql::Transaction transaction(m_db);
+            if (!transaction.open()) throw refuse(ErrorCode::Busy, "the database is busy");
+            const auto current = findAsset(m_db, m_userId, fresh->id);
+            if (!current || current->externalPath != fresh->externalPath) {
+                throw refuse(ErrorCode::Conflict, "The asset was relinked or deleted while it was copied");
+            }
+            Ordered cleaned = Ordered::object();
+            if (const Ordered curMeta = metadataOf(current->metadata); curMeta.is_object()) {
+                for (const auto& [k, v] : curMeta.items()) {
+                    if (k != "external_size" && k != "external_mtime" && k != "collect_path") cleaned[k] = v;
+                }
+            }
+            const std::string finalMeta = gapnames::withFingerprint(cleaned, *copyFacts, copyHashes->partial).dump();
+            const std::string updatedAt = store::nextIsoAfter(current->updatedAt);
+            execute(m_db,
+                    "UPDATE nodetool_assets SET workspace_path = ?, external_path = NULL, project_id = ?, size = ?, "
+                    "metadata = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+                    {targetRel, folder->projectId, static_cast<std::int64_t>(copyFacts->size), finalMeta, updatedAt,
+                     current->id, m_userId},
+                    "collected asset row");
+            if (!transaction.commit()) throw refuse(ErrorCode::Internal, "the collected asset row was not committed");
+
+            Asset updatedAsset = *current;
+            updatedAsset.projectId = folder->projectId;
+            updatedAsset.workspacePath = targetRel;
+            updatedAsset.externalPath = std::nullopt;
+            event(updatedAsset, wire::Change::Updated, updatedAt);
+            copied.push_back({{"id", current->id}, {"name", current->name}, {"workspace_path", targetRel}});
+        } catch (const std::exception& error) {
+            if (!targetRel.empty()) {
+                if (const auto targetFull = gapnames::pathUnder(folder->folder, targetRel)) {
+                    gapfiles::removeFile(*targetFull);
+                }
+                try {
+                    setCollectPath(fresh->id, std::nullopt);
+                } catch (...) {  // NOLINT(bugprone-empty-catch): best-effort reservation cleanup after collect failure
+                }
+            }
+            failedArr.push_back({{"id", fresh->id}, {"name", fresh->name}, {"reason", error.what()}});
+        }
+    }
+
+    m_out.result = {{"copied", std::move(copied)},
+                    {"skipped", std::move(skipped)},
+                    {"failed", std::move(failedArr)},
+                    {"interrupted", false}};
+    return std::move(m_out);
+}
+
 } // namespace
 
 bool handles(std::string_view method) {
     return method == "assets.createFolder" || method == "assets.delete" || method == "assets.relinkExternal" ||
-           method == "assets.updateMetadata";
+           method == "assets.updateMetadata" || method == "assets.createExternal" ||
+           method == "assets.copyToProject" || method == "assets.moveToProject" ||
+           method == "assets.collectLinked";
 }
 
-GapOutcome run(sqlite3* db, const std::filesystem::path& assetsDir, const GapRequest& request) {
+GapOutcome run(sqlite3* db, const std::filesystem::path& database, const std::filesystem::path& assetsDir,
+               const GapRequest& request) {
     try {
-        Write write(db, assetsDir, request);
+        Write write(db, database, assetsDir, request);
         return write.run(request.method);
     } catch (const store::Refusal& refusal) {
         GapOutcome out;

@@ -673,14 +673,24 @@ std::optional<std::string> fromBase64Url(const std::string& encoded) {
 
 // ---- lists ------------------------------------------------------------------
 
-Json listAssets(sqlite3* db, const Kind& kind, const std::string& userId, const Json& query, const std::optional<std::string>& project) {
+Json listAssets(sqlite3* db, const Kind& kind, const std::string& userId, const Json& query, const std::optional<std::string>& project,
+                const Scope& scope) {
+    std::optional<std::string> effectiveProject = project;
+    if (!effectiveProject) {
+        if (const auto parent = truthy(query, "parent_id")) {
+            if (const auto dir = assetdirs::parseDirectoryId(*parent)) {
+                if (!scope.all && !scope.covers(userId, dir->projectId)) throw outside(kind);
+                effectiveProject = dir->projectId;
+            }
+        }
+    }
     const auto contentType = truthy(query, "content_type");
     const auto search = truthy(query, "search");
     const bool crossFolder = search.has_value() || truthy(query, "workflow_id").has_value() || truthy(query, "node_id").has_value() ||
                              truthy(query, "job_id").has_value() || truthy(query, "timeline_id").has_value() ||
                              flag(query, "favorite") || (contentType && *contentType != "folder");
-    if (project && assetdirs::listsByDirectory(*project) && !crossFolder) {
-        return assetdirs::listProjectDirectoryAssets(db, userId, *project, query, limitOf(query, "page_size", 10000), assetOf);
+    if (effectiveProject && assetdirs::listsByDirectory(*effectiveProject) && !crossFolder) {
+        return assetdirs::listProjectDirectoryAssets(db, userId, *effectiveProject, query, limitOf(query, "page_size", 10000), assetOf);
     }
     Where where;
     where.equals("user_id", userId);
@@ -1079,7 +1089,7 @@ Json list(sqlite3* db, const Kind& kind, const std::string& userId, const Json& 
     if (kind.prefix == "projects") return listProjects(db, kind, userId, query, scope);
     if (kind.prefix == "workspaces") return listWorkspaces(db, kind, userId, scope);
     const auto project = listProject(kind, scope, query);
-    if (kind.prefix == "assets") return listAssets(db, kind, userId, query, project);
+    if (kind.prefix == "assets") return listAssets(db, kind, userId, query, project, scope);
     if (kind.prefix == "workflows") return listWorkflows(db, kind, userId, query, project);
     if (kind.prefix == "jobs") return listJobs(db, kind, userId, query, project);
     if (kind.prefix == "threads") return listThreads(db, kind, userId, query, project);

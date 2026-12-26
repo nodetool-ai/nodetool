@@ -164,6 +164,23 @@ void grantRows() {
     require(!allowed(allAssets, "assets.relinkExternal", {{"id", "a"}, {"path", "/etc/hosts"}}) &&
             allowed(GrantSet::trusted(), "assets.relinkExternal", {{"id", "a"}, {"path", "/etc/hosts"}}),
             "assets.relinkExternal is trusted-only");
+    // Unified asset operations (assets.unified.v1)
+    require(!allowed(allAssets, "assets.createExternal", {{"path", "/etc/hosts"}}) &&
+            allowed(GrantSet::trusted(), "assets.createExternal", {{"path", "/etc/hosts"}}),
+            "assets.createExternal is trusted-only");
+    require(!allowed(allAssets, "assets.collectLinked", {{"projectId", "P1"}}) &&
+            allowed(GrantSet::trusted(), "assets.collectLinked", {{"projectId", "P1"}}),
+            "assets.collectLinked is trusted-only");
+    const GrantSet importOnly = grantsOf({{"projects", "*"}, {"assets", {{"write", {"import"}}}}});
+    const GrantSet bytesOnly = grantsOf({{"projects", "*"}, {"assets", {{"write", {"bytes"}}}}});
+    require(allowed(importOnly, "assets.copyToProject", {{"assetId", "a"}, {"projectId", "P1"}}) &&
+            !allowed(bytesOnly, "assets.copyToProject", {{"assetId", "a"}, {"projectId", "P1"}}) &&
+            !allowed(star, "assets.copyToProject", {{"assetId", "a"}, {"projectId", "P1"}}),
+            "assets.copyToProject requires assets.write import");
+    require(allowed(bytesOnly, "assets.moveToProject", {{"assetId", "a"}, {"projectId", "P1"}}) &&
+            !allowed(importOnly, "assets.moveToProject", {{"assetId", "a"}, {"projectId", "P1"}}) &&
+            !allowed(star, "assets.moveToProject", {{"assetId", "a"}, {"projectId", "P1"}}),
+            "assets.moveToProject requires assets.write bytes");
     // secrets.read
     require(allowed(limited, "secrets.get", {{"name", "FAL_API_KEY"}}) && !allowed(limited, "secrets.get", {{"name", "OPENAI_API_KEY"}}) &&
             allowed(limited, "secrets.list") && !allowed(grantsOf(Json::object()), "secrets.list"), "secrets.read");
