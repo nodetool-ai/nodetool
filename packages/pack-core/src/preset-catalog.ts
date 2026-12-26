@@ -16,7 +16,15 @@ export const installedPresetPackSchema = z.strictObject({
 
 /** Read on each request so removal cannot leave a stale server catalogue. */
 export function readPresetPacks(store = presetPackStore()): z.infer<typeof installedPresetPackSchema>[] {
-  return presetPackFiles(store).map(file => readPresetPackFile(store, file));
+  const packs: z.infer<typeof installedPresetPackSchema>[] = [];
+  for (const file of presetPackFiles(store)) {
+    try {
+      packs.push(readPresetPackFile(store, file));
+    } catch (error) {
+      log.warn("Skipping an invalid preset pack", { file, error: String(error) });
+    }
+  }
+  return packs;
 }
 
 function presetPackFiles(store: string): string[] {
@@ -41,11 +49,11 @@ export function builtinPresetCatalog(): Catalog {
 /** One bad pack is skipped, so it cannot take the built-in catalogue or other packs down with it. */
 export function runtimePresetCatalog(store = presetPackStore()): Catalog {
   let catalog = builtinPresetCatalog();
-  for (const file of presetPackFiles(store)) {
+  for (const pack of readPresetPacks(store)) {
     try {
-      catalog = mergePresetPacks(catalog, [readPresetPackFile(store, file).presets]);
+      catalog = mergePresetPacks(catalog, [pack.presets]);
     } catch (error) {
-      log.warn("Skipping an invalid preset pack", { file, error: String(error) });
+      log.warn("Skipping an invalid preset pack", { file: `${pack.manifest.id}.json`, error: String(error) });
     }
   }
   return catalog;
