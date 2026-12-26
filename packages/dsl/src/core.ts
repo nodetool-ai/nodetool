@@ -42,7 +42,12 @@ export interface SingleOutputNode<T> {
   readonly defaultOutputHandle: OutputHandle<T>;
 }
 
-export type Connectable<T> = T | OutputHandle<T> | SingleOutputNode<T>;
+type Wire<T> = OutputHandle<T> | SingleOutputNode<T>;
+
+export type Connectable<T> =
+  | T
+  | Wire<T>
+  | (T extends readonly (infer E)[] ? Wire<E> | readonly Wire<E>[] : never);
 
 export type SingleOutput<T, TSlot extends string = "output"> = {
   readonly [K in TSlot]: T;
@@ -276,6 +281,7 @@ export type CreateNodeOptions<
   outputNames?: readonly OutputSlot<TOutputs>[];
   defaultOutput?: TDefault;
   multiOutput?: boolean;
+  supportsDynamicOutputs?: boolean;
   outputTypes?: Record<string, string>;
   dynamicOutputs?: Record<string, { type: string; type_args: never[] }>;
   inputMode?: import("@nodetool-ai/protocol").InputMode;
@@ -307,7 +313,10 @@ export function createNode<
   inputs = Object.fromEntries(
     Object.entries(inputs).map(([key, value]) => [
       key,
-      resolveConnection(value) ?? value
+      resolveConnection(value) ??
+        (Array.isArray(value)
+          ? value.map((item) => resolveConnection(item) ?? item)
+          : value)
     ])
   );
   const streaming = opts?.streaming ?? false;
@@ -344,13 +353,21 @@ export function createNode<
   };
   nodeRegistry.set(nodeId, descriptor);
 
-  const knownOutputs = new Set<string>(outputNames);
+  const knownOutputs = new Set<string>([
+    ...outputNames,
+    ...Object.keys(opts?.dynamicOutputs ?? {})
+  ]);
+  const allowDynamicOutputs = opts?.supportsDynamicOutputs === true;
   const output = Object.freeze(((slot?: string) => {
     const resolvedSlot = slot ?? defaultOutput;
     if (!resolvedSlot) {
       throw new Error(`Node ${nodeType} requires an explicit output slot`);
     }
-    if (knownOutputs.size > 0 && !knownOutputs.has(resolvedSlot)) {
+    if (
+      !allowDynamicOutputs &&
+      knownOutputs.size > 0 &&
+      !knownOutputs.has(resolvedSlot)
+    ) {
       throw new Error(
         `Unknown output slot '${resolvedSlot}' for node type ${nodeType}`
       );
@@ -433,15 +450,43 @@ function findNestedHandlePath(
 }
 
 /**
- * Refuse a prop that buries a node reference where no edge can be drawn from
- * it. The message names the one shape that works: a handle per input, which
- * for a node with dynamic inputs means one named slot per source.
+ * Classify one input value for edge wiring.
+ *
+ * A single handle wires one edge, and an array whose every element is a handle
+ * wires one edge per element (list fan-in). A mixed array or a handle buried
+ * deeper in an object or nested array is refused with the path named.
  */
-function assertNoNestedHandles(desc: RegisteredNodeDescriptor): void {
-  for (const [inputName, value] of Object.entries(desc.inputs)) {
-    if (isOutputHandle(value)) continue;
-    const path = findNestedHandlePath(value, new Set());
-    if (path === null) continue;
+function wiredHandlesForInput(
+  desc: RegisteredNodeDescriptor,
+  inputName: string,
+  value: unknown
+): OutputHandle<unknown>[] | null {
+  if (isOutputHandle(value)) {
+    return [value];
+  }
+  if (Array.isArray(value)) {
+    const handles: OutputHandle<unknown>[] = [];
+    let sawLiteral = false;
+    for (const item of value) {
+      if (isOutputHandle(item)) {
+        handles.push(item);
+      } else {
+        sawLiteral = true;
+      }
+    }
+    if (handles.length > 0) {
+      if (sawLiteral) {
+        throw new Error(
+          `${desc.nodeType} input "${inputName}" mixes wired outputs and ` +
+            `literal values in one array. Wire the whole list — every element ` +
+            `an output() handle — or pass plain values only.`
+        );
+      }
+      return handles;
+    }
+  }
+  const path = findNestedHandlePath(value, new Set());
+  if (path !== null) {
     throw new Error(
       `${desc.nodeType} input "${inputName}" holds a node output at ` +
         `"${inputName}${path}". A connection is only made from a handle ` +
@@ -451,6 +496,7 @@ function assertNoNestedHandles(desc: RegisteredNodeDescriptor): void {
         `b.output()}) instead of a list.`
     );
   }
+  return null;
 }
 
 export function workflow(...terminals: WorkflowTerminal[]): Workflow {
@@ -461,6 +507,7 @@ export function workflow(...terminals: WorkflowTerminal[]): Workflow {
   const visited = new Map<string, RegisteredNodeDescriptor>();
   const edges: WorkflowEdge[] = [];
   const queue: string[] = [];
+  const wiredInputs = new Set<string>();
 
   for (const terminal of terminals) {
     const desc = nodeRegistry.get(terminal.nodeId);
@@ -478,34 +525,36 @@ export function workflow(...terminals: WorkflowTerminal[]): Workflow {
   for (let queueIndex = 0; queueIndex < queue.length; queueIndex++) {
     const currentId = queue[queueIndex]!;
     const desc = visited.get(currentId)!;
-    assertNoNestedHandles(desc);
 
     for (const [inputName, value] of Object.entries(desc.inputs)) {
-      if (isOutputHandle(value)) {
+      const handles = wiredHandlesForInput(desc, inputName, value);
+      if (!handles) continue;
+      wiredInputs.add(`${currentId}\u0000${inputName}`);
+      for (const handle of handles) {
         if (
-          handleDescriptors.has(value) &&
-          handleDescriptors.get(value) !== nodeRegistry.get(value.nodeId)
+          handleDescriptors.has(handle) &&
+          handleDescriptors.get(handle) !== nodeRegistry.get(handle.nodeId)
         ) {
           throw new Error(
-            `Node not found: ${value.nodeId} — this handle belongs to a previous workflow() build`
+            `Node not found: ${handle.nodeId} — this handle belongs to a previous workflow() build`
           );
         }
         edges.push({
-          source: value.nodeId,
-          sourceHandle: value.slot,
+          source: handle.nodeId,
+          sourceHandle: handle.slot,
           target: currentId,
           targetHandle: inputName
         });
 
-        if (!visited.has(value.nodeId)) {
-          const sourceDesc = nodeRegistry.get(value.nodeId);
+        if (!visited.has(handle.nodeId)) {
+          const sourceDesc = nodeRegistry.get(handle.nodeId);
           if (!sourceDesc) {
             throw new Error(
-              `Node not found: ${value.nodeId} — this handle may belong to a previous workflow() build`
+              `Node not found: ${handle.nodeId} — this handle may belong to a previous workflow() build`
             );
           }
-          visited.set(value.nodeId, sourceDesc);
-          queue.push(value.nodeId);
+          visited.set(handle.nodeId, sourceDesc);
+          queue.push(handle.nodeId);
         }
       }
     }
@@ -546,7 +595,7 @@ export function workflow(...terminals: WorkflowTerminal[]): Workflow {
     const desc = visited.get(id)!;
     const data: Record<string, unknown> = {};
     for (const [key, val] of Object.entries(desc.inputs)) {
-      if (!isOutputHandle(val)) {
+      if (!wiredInputs.has(`${desc.nodeId}\u0000${key}`)) {
         data[key] = val;
       }
     }

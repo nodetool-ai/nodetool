@@ -30,7 +30,7 @@ export interface RunWorkflowOutputs {
  * - Embed ComfyUI generation inside a NodeTool workflow
  */
 export function runWorkflow(inputs: RunWorkflowInputs, options?: NodeOptions): NodeWithOutputs<RunWorkflowOutputs, "output"> {
-  return createNode("lib.comfy.RunWorkflow", inputs, { id: options?.id, outputNames: ["output"], outputTypes: {"output":"dict[str, any]"}, defaultOutput: "output", streaming: true });
+  return createNode("lib.comfy.RunWorkflow", inputs, { id: options?.id, outputNames: ["output"], outputTypes: {"output":"dict[str, any]"}, defaultOutput: "output", supportsDynamicOutputs: true, streaming: true });
 }
 
 // Run ComfyUI Workflow (Worker) — lib.comfy.RunWorkflowOnWorker
@@ -62,7 +62,7 @@ export interface RunWorkflowOnWorkerOutputs {
  * - Drive a RunPod ComfyUI worker from inside a NodeTool workflow
  */
 export function runWorkflowOnWorker(inputs: RunWorkflowOnWorkerInputs, options?: NodeOptions): NodeWithOutputs<RunWorkflowOnWorkerOutputs, "output"> {
-  return createNode("lib.comfy.RunWorkflowOnWorker", inputs, { id: options?.id, outputNames: ["output"], outputTypes: {"output":"dict[str, any]"}, defaultOutput: "output", streaming: true });
+  return createNode("lib.comfy.RunWorkflowOnWorker", inputs, { id: options?.id, outputNames: ["output"], outputTypes: {"output":"dict[str, any]"}, defaultOutput: "output", supportsDynamicOutputs: true, streaming: true });
 }
 
 // Run ComfyUI Workflow (Comfy Cloud) — lib.comfy.RunWorkflowOnCloud
@@ -91,7 +91,7 @@ export interface RunWorkflowOnCloudOutputs {
  * - Embed Comfy Cloud generation inside a NodeTool workflow
  */
 export function runWorkflowOnCloud(inputs: RunWorkflowOnCloudInputs, options?: NodeOptions): NodeWithOutputs<RunWorkflowOnCloudOutputs, "output"> {
-  return createNode("lib.comfy.RunWorkflowOnCloud", inputs, { id: options?.id, outputNames: ["output"], outputTypes: {"output":"dict[str, any]"}, defaultOutput: "output", streaming: true });
+  return createNode("lib.comfy.RunWorkflowOnCloud", inputs, { id: options?.id, outputNames: ["output"], outputTypes: {"output":"dict[str, any]"}, defaultOutput: "output", supportsDynamicOutputs: true, streaming: true });
 }
 
 // Run Comfy Workflow — lib.comfy.RunComfyGraphOnCloud
@@ -117,5 +117,5 @@ export interface RunComfyGraphOnCloudOutputs {
  * comfy, comfyui, cloud, workflow
  */
 export function runComfyGraphOnCloud(inputs: RunComfyGraphOnCloudInputs, options?: NodeOptions): NodeWithOutputs<RunComfyGraphOnCloudOutputs, "output"> {
-  return createNode("lib.comfy.RunComfyGraphOnCloud", inputs, { id: options?.id, outputNames: ["output"], outputTypes: {"output":"dict[str, any]"}, defaultOutput: "output", streaming: true });
+  return createNode("lib.comfy.RunComfyGraphOnCloud", inputs, { id: options?.id, outputNames: ["output"], outputTypes: {"output":"dict[str, any]"}, defaultOutput: "output", supportsDynamicOutputs: true, streaming: true });
 }

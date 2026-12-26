@@ -20,5 +20,5 @@ export interface AppOutputs {
  * app, mini app, sub-workflow, reuse
  */
 export function app(inputs: AppInputs, options?: NodeOptions): NodeWithOutputs<AppOutputs> {
-  return createNode("nodetool.workflows.app_node.App", inputs, { id: options?.id, outputNames: [], outputTypes: {}, streaming: true, inputMode: "buffered" });
+  return createNode("nodetool.workflows.app_node.App", inputs, { id: options?.id, outputNames: [], outputTypes: {}, supportsDynamicOutputs: true, streaming: true, inputMode: "buffered" });
 }

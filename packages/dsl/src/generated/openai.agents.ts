@@ -31,7 +31,7 @@ export interface RealtimeAgentOutputs {
  * realtime, streaming, openai, audio-input, text-output, websocket
  */
 export function realtimeAgent(inputs: RealtimeAgentInputs, options?: NodeOptions): NodeWithOutputs<RealtimeAgentOutputs> {
-  return createNode("openai.agents.RealtimeAgent", inputs, { id: options?.id, outputNames: ["chunk", "audio", "text"], outputTypes: {"chunk":"chunk","audio":"audio","text":"str"}, streamingInput: true });
+  return createNode("openai.agents.RealtimeAgent", inputs, { id: options?.id, outputNames: ["chunk", "audio", "text"], outputTypes: {"chunk":"chunk","audio":"audio","text":"str"}, supportsDynamicOutputs: true, streamingInput: true });
 }
 
 // Realtime Transcription — openai.agents.RealtimeTranscription

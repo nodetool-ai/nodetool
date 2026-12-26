@@ -123,7 +123,7 @@ export interface ExtractorOutputs {
  * - Creating structured records from natural language content
  */
 export function extractor(inputs: ExtractorInputs, options?: NodeOptions): NodeWithOutputs<ExtractorOutputs> {
-  return createNode("nodetool.agents.Extractor", inputs, { id: options?.id, outputNames: [], outputTypes: {} });
+  return createNode("nodetool.agents.Extractor", inputs, { id: options?.id, outputNames: [], outputTypes: {}, supportsDynamicOutputs: true });
 }
 
 // Classifier — nodetool.agents.Classifier
@@ -241,5 +241,5 @@ export interface AgentOutputs {
  * agent, llm, chat, text-generation, tools, streaming
  */
 export function agent(inputs: AgentInputs, options?: NodeOptions): NodeWithOutputs<AgentOutputs> {
-  return createNode("nodetool.agents.Agent", inputs, { id: options?.id, outputNames: ["text", "chunk", "thinking", "audio"], outputTypes: {"text":"str","chunk":"chunk","thinking":"chunk","audio":"audio"}, streaming: true, outputCorrelation: {"text":{"kind":"single","source":"__execution__"},"chunk":{"kind":"iteration","source":"__execution__","group":"stream"},"thinking":{"kind":"iteration","source":"__execution__","group":"stream"},"audio":{"kind":"iteration","source":"__execution__","group":"stream"}} });
+  return createNode("nodetool.agents.Agent", inputs, { id: options?.id, outputNames: ["text", "chunk", "thinking", "audio"], outputTypes: {"text":"str","chunk":"chunk","thinking":"chunk","audio":"audio"}, supportsDynamicOutputs: true, streaming: true, outputCorrelation: {"text":{"kind":"single","source":"__execution__"},"chunk":{"kind":"iteration","source":"__execution__","group":"stream"},"thinking":{"kind":"iteration","source":"__execution__","group":"stream"},"audio":{"kind":"iteration","source":"__execution__","group":"stream"}} });
 }

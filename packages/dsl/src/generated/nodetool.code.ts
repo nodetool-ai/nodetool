@@ -30,5 +30,5 @@ export interface CodeOutputs {
  * code, javascript, script, function, dynamic, custom, logic, parse, transform, convert, format, compute, calculate, filter, map, merge, extract, json, csv, text, string, math, pdf, document, read document, image bytes, audio, video, file, media
  */
 export function code(inputs: CodeInputs, options?: NodeOptions): NodeWithOutputs<CodeOutputs> {
-  return createNode("nodetool.code.Code", inputs, { id: options?.id, outputNames: [], outputTypes: {}, streaming: true });
+  return createNode("nodetool.code.Code", inputs, { id: options?.id, outputNames: [], outputTypes: {}, supportsDynamicOutputs: true, streaming: true });
 }

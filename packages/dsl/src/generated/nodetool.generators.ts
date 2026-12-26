@@ -36,7 +36,7 @@ export interface StructuredOutputGeneratorOutputs {
  * - Producing consistent structured outputs for testing
  */
 export function structuredOutputGenerator(inputs: StructuredOutputGeneratorInputs, options?: NodeOptions): NodeWithOutputs<StructuredOutputGeneratorOutputs> {
-  return createNode("nodetool.generators.StructuredOutputGenerator", inputs, { id: options?.id, outputNames: [], outputTypes: {} });
+  return createNode("nodetool.generators.StructuredOutputGenerator", inputs, { id: options?.id, outputNames: [], outputTypes: {}, supportsDynamicOutputs: true });
 }
 
 // Data Generator — nodetool.generators.DataGenerator

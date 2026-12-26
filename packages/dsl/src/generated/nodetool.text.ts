@@ -275,7 +275,7 @@ export interface PromptOutputs {
  * prompt, text, template, variable, llm, agent
  */
 export function prompt(inputs: PromptInputs, options?: NodeOptions): NodeWithOutputs<PromptOutputs, "output"> {
-  return createNode("nodetool.text.Prompt", inputs, { id: options?.id, outputNames: ["output"], outputTypes: {"output":"str"}, defaultOutput: "output" });
+  return createNode("nodetool.text.Prompt", inputs, { id: options?.id, outputNames: ["output"], outputTypes: {"output":"str"}, defaultOutput: "output", supportsDynamicOutputs: true });
 }
 
 // Template — nodetool.text.Template
