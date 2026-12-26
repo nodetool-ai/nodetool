@@ -7,21 +7,6 @@ const TOKEN_VALIDATION_TIMEOUT_MS = 15_000;
 const MAX_ERROR_BODY_BYTES = 4096;
 const DISCORD_TOKEN_RE = /^[!-~]+$/;
 
-function fetchWithHost(
-  context: ProcessingContext | undefined,
-  url: string,
-  init: {
-    headers?: HeadersInit;
-    redirect: RequestRedirect;
-    signal: AbortSignal;
-  }
-): Promise<Response> {
-  if (context?.host?.io) {
-    return context.host.io.fetch(url, init);
-  }
-  return fetch(url, init);
-}
-
 async function withAbortTimeout<T>(
   parentSignal: AbortSignal | undefined,
   timeoutMs: number,
@@ -189,15 +174,17 @@ export class DiscordBotTrigger extends BaseNode {
       context?.signal,
       TOKEN_VALIDATION_TIMEOUT_MS,
       async (signal) => {
-        const resp = await fetchWithHost(
-          context,
-          "https://discord.com/api/v10/users/@me",
-          {
-            headers: { Authorization: `Bot ${token}` },
-            redirect: "error",
-            signal
-          }
-        );
+        const init = {
+          headers: { Authorization: `Bot ${token}` },
+          redirect: "error" as const,
+          signal
+        };
+        const resp = context?.host?.io
+          ? await context.host.io.fetch(
+              "https://discord.com/api/v10/users/@me",
+              init
+            )
+          : await fetch("https://discord.com/api/v10/users/@me", init);
 
         if (!resp.ok) {
           const body = await readBoundedErrorBody(resp);
@@ -326,14 +313,16 @@ export class TelegramBotTrigger extends BaseNode {
       context?.signal,
       TOKEN_VALIDATION_TIMEOUT_MS,
       async (signal) => {
-        const resp = await fetchWithHost(
-          context,
-          `https://api.telegram.org/bot${token}/getMe`,
-          {
-            redirect: "error",
-            signal
-          }
-        );
+        const init = {
+          redirect: "error" as const,
+          signal
+        };
+        const resp = context?.host?.io
+          ? await context.host.io.fetch(
+              `https://api.telegram.org/bot${token}/getMe`,
+              init
+            )
+          : await fetch(`https://api.telegram.org/bot${token}/getMe`, init);
 
         if (!resp.ok) {
           const body = await readBoundedErrorBody(resp);
