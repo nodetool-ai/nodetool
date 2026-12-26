@@ -160,4 +160,24 @@ describe("DelegatedTokenProvider", () => {
   it("refuses to mint without a user id", () => {
     expect(() => mintDelegatedToken(KEY, "", 3600)).toThrow();
   });
+
+  it("returns not-ok without leaking when the signing key accessor throws", async () => {
+    const { token } = mintDelegatedToken(KEY, "user-a", 3600);
+
+    const throwing = new DelegatedTokenProvider(() => {
+      throw new Error("master key missing");
+    });
+    expect(await throwing.verifyToken(token)).toEqual({
+      ok: false,
+      error: "Delegated token signing key unavailable"
+    });
+
+    const invalidKey = new DelegatedTokenProvider(
+      () => null as unknown as string
+    );
+    expect(await invalidKey.verifyToken(token)).toEqual({
+      ok: false,
+      error: "Delegated token signing key unavailable"
+    });
+  });
 });
