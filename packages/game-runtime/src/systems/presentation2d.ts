@@ -36,7 +36,7 @@ function animationFrame(state: EntityState, tick: number): GameRenderFrame["spri
   if (!animator) {
     return undefined;
   }
-  const clip = (state.animation !== undefined ? animator.clips?.[state.animation] : undefined) ?? animator;
+  const clip = (state.animation !== undefined && animator.clips && Object.hasOwn(animator.clips, state.animation) ? animator.clips[state.animation] : undefined) ?? animator;
   const age = tick - (state.animation !== undefined ? (state.animationTick ?? state.spawnTick) : state.spawnTick);
   const index = Math.floor(Math.max(0, age) / clip.ticksPerFrame);
   return clip.frames[clip.loop ? index % clip.frames.length : Math.min(index, clip.frames.length - 1)];
