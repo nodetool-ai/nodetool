@@ -106,7 +106,14 @@ export function kiePricingPageUrlFromAnchor(anchor: string): string | undefined 
 function normalizeBillingUnit(creditUnit: string): string {
   const trimmed = creditUnit.trim();
   if (trimmed !== "") {
-    return trimmed.replace(/^per\s+/i, "").trim() || trimmed;
+    const stripped = trimmed.replace(/^per\s+/i, "").trim() || trimmed;
+    if (/^(?:1\s*)?million\s+tokens?$/i.test(stripped)) {
+      return "1m tokens";
+    }
+    if (/^(?:1\s*)?thousand\s+tokens?$/i.test(stripped)) {
+      return "1k_tokens";
+    }
+    return stripped;
   }
   return "run";
 }
@@ -263,22 +270,24 @@ const KIE_MODEL_ID_ALIAS_MAP = new Map<string, string>(Object.entries(KIE_MODEL_
  *   1. exact key, 2. curated alias, 3. a unique normalized-key match.
  * Returns undefined when nothing matches or a normalized match is ambiguous.
  */
-export function resolveKiePricing(
-  catalog: Record<string, KieModelPricingSummary>,
+export function resolveKiePricing<T = KieModelPricingSummary>(
+  catalog: Readonly<Record<string, T>>,
   modelId: string,
-): KieModelPricingSummary | undefined {
-  const exact = catalog[modelId];
-  if (exact) {
-    return exact;
+): T | undefined {
+  if (Object.hasOwn(catalog, modelId)) {
+    return catalog[modelId];
   }
 
   const aliased = KIE_MODEL_ID_ALIAS_MAP.get(modelId);
-  if (aliased && catalog[aliased]) {
+  if (aliased && Object.hasOwn(catalog, aliased)) {
     return catalog[aliased];
   }
 
   const target = normalizeKieModelId(modelId);
-  let match: KieModelPricingSummary | undefined;
+  if (!target) {
+    return undefined;
+  }
+  let match: T | undefined;
   let count = 0;
   for (const [key, summary] of Object.entries(catalog)) {
     if (normalizeKieModelId(key) === target) {
