@@ -86,6 +86,7 @@ export interface AssetProvenance {
   node_id?: string | null;
   job_id?: string | null;
   timeline_id?: string | null;
+  sketch_document_id?: string | null;
 }
 
 export type SaveProjectAssetArgs = {
@@ -130,6 +131,13 @@ export type SaveProjectAssetArgs = {
    * asset. Not with `asset`.
    */
   id?: string;
+  /** Pre-probed duration in seconds, or null. Skips internal duration probing when set. */
+  duration?: number | null;
+  /**
+   * Skip inline duration probing and thumbnail generation when an outer
+   * `withAssetMediaHooks` wrapper owns derived media. Defaults to false.
+   */
+  skipMediaDerivation?: boolean;
 } & ({ bytes: Uint8Array } | { localPath: string });
 
 /** The extension an asset of `contentType` is stored with. */
@@ -471,7 +479,10 @@ export async function saveProjectAsset(
         throw new Error(`Asset ${current.id} moved to another project`);
       }
       if (current.workspace_path) {
-        return fillAssetFile(current, workspace, source, contentType);
+        return fillAssetFile(current, workspace, source, contentType, {
+          duration: args.duration,
+          skipMediaDerivation: args.skipMediaDerivation
+        });
       }
       // The move recorded a target and may have put its copy there. A second
       // file would leave that copy with no row once the move finishes.
@@ -528,7 +539,12 @@ export async function saveProjectAsset(
       asset.content_type = contentType;
       asset.workspace_path = path;
       asset.size = fingerprint.workspace_size;
-      asset.duration = await probeAssetDurationSeconds(contentType, source);
+      asset.duration =
+        args.duration !== undefined
+          ? args.duration
+          : args.skipMediaDerivation
+            ? null
+            : await probeAssetDurationSeconds(contentType, source);
       asset.metadata = withWorkspaceFingerprint(
         { ...(existing[0]?.metadata ?? {}), ...(args.metadata ?? {}) },
         fingerprint
@@ -548,8 +564,13 @@ export async function saveProjectAsset(
       if (!existing[0] || provenance.timeline_id !== undefined) {
         asset.timeline_id = provenance.timeline_id ?? null;
       }
+      if (!existing[0] || provenance.sketch_document_id !== undefined) {
+        asset.sketch_document_id = provenance.sketch_document_id ?? null;
+      }
       asset.project_id = projectId;
-      await storeAssetThumbnail(asset.user_id, asset.id, contentType, source);
+      if (!args.skipMediaDerivation) {
+        await storeAssetThumbnail(asset.user_id, asset.id, contentType, source);
+      }
       if (args.id !== undefined && !existing[0]) {
         const inserted = await asset.insertIfAbsent();
         if (!inserted) {
@@ -596,7 +617,8 @@ async function fillAssetFile(
   asset: Asset,
   workspace: Workspace,
   source: ThumbnailSource,
-  contentType: string
+  contentType: string,
+  options: { duration?: number | null; skipMediaDerivation?: boolean } = {}
 ): Promise<Asset> {
   const path = asset.workspace_path;
   if (!path || !("bytes" in source)) {
@@ -614,8 +636,15 @@ async function fillAssetFile(
   asset.content_type = contentType;
   const change = await replaceFileBytes(asset, workspace, path, source.bytes);
   try {
-    asset.duration = await probeAssetDurationSeconds(contentType, source);
-    await storeAssetThumbnail(asset.user_id, asset.id, contentType, source);
+    asset.duration =
+      options.duration !== undefined
+        ? options.duration
+        : options.skipMediaDerivation
+          ? null
+          : await probeAssetDurationSeconds(contentType, source);
+    if (!options.skipMediaDerivation) {
+      await storeAssetThumbnail(asset.user_id, asset.id, contentType, source);
+    }
     await asset.save();
   } catch (error) {
     await change.undo();
@@ -838,7 +867,7 @@ async function restoreInPlaceFile(
 export async function replaceProjectAssetBytes(
   asset: Asset,
   bytes: Uint8Array,
-  options: { under?: FolderLockHold; thumbnail?: boolean } = {}
+  options: { under?: FolderLockHold; thumbnail?: boolean; skipThumbnail?: boolean } = {}
 ): Promise<ProjectAssetFileChange | null> {
   const file = await locateProjectAssetFile(asset);
   if (!file) return null;
@@ -848,8 +877,8 @@ export async function replaceProjectAssetBytes(
     () => replaceFileBytes(asset, file.workspace, file.path, bytes),
     options.under ? { under: options.under } : undefined
   );
-  // Made after the lock, so a slow thumbnail holds up no other save.
-  if (options.thumbnail !== false) {
+  if (!options.skipThumbnail && options.thumbnail !== false) {
+    // Made after the lock, so a slow thumbnail holds up no other save.
     await storeAssetThumbnail(asset.user_id, asset.id, asset.content_type, {
       bytes
     });
@@ -1173,7 +1202,8 @@ function baseName(path: string): string {
  */
 export async function relinkProjectAsset(
   asset: Asset,
-  source: ProjectAssetRelinkSource
+  source: ProjectAssetRelinkSource,
+  options: { duration?: number | null; skipDurationProbe?: boolean } = {}
 ): Promise<boolean> {
   const file = await locateProjectAssetFile(asset);
   if (!file) return false;
@@ -1249,12 +1279,17 @@ export async function relinkProjectAsset(
       );
       asset.workspace_path = to;
       asset.size = fingerprint.workspace_size;
-      asset.duration = await probeAssetDurationSeconds(asset.content_type, {
-        path:
-          "localPath" in source
-            ? source.localPath
-            : await workspace.materialize(to)
-      });
+      asset.duration =
+        options.duration !== undefined
+          ? options.duration
+          : options.skipDurationProbe
+            ? null
+            : await probeAssetDurationSeconds(asset.content_type, {
+                path:
+                  "localPath" in source
+                    ? source.localPath
+                    : await workspace.materialize(to)
+              });
       asset.metadata = withWorkspaceFingerprint(asset.metadata, fingerprint);
       asset.content_hash = null;
       await asset.save();

@@ -12,6 +12,7 @@
 import { Asset } from "@nodetool-ai/models";
 import { ENTITY_METADATA_KEY, isRecord, isString } from "@nodetool-ai/protocol";
 import { getProjectFolderResolver } from "@nodetool-ai/runtime";
+import type { StorageAdapter } from "@nodetool-ai/storage";
 import { retrieveAssetBytes } from "./asset-paths.js";
 import { EXTERNAL_FINGERPRINT_KEYS } from "./external-asset-lookup.js";
 import { IMPORTED_DIRECTORY, saveProjectAsset } from "./project-asset.js";
@@ -51,6 +52,10 @@ export interface CopyAssetToProjectArgs {
   assetId: string;
   /** The project the asset is used in. */
   projectId: string;
+  /** Optional storage adapter override (defaults to `getAssetAdapter()`). */
+  adapter?: StorageAdapter;
+  /** Skip inline media derivation when called under `withAssetMediaHooks`. */
+  skipMediaDerivation?: boolean;
 }
 
 export interface CopiedAsset {
@@ -176,7 +181,7 @@ async function copyInto(
   const lockKey = `${args.userId}\u0000${destination.projectId}\u0000${source.id}`;
   return withCopyLock(lockKey, async () => {
     const bytes = await retrieveAssetBytes(
-      getAssetAdapter(),
+      args.adapter ?? getAssetAdapter(),
       source.user_id,
       source.id,
       source.content_type
@@ -219,7 +224,7 @@ async function copyInto(
     metadata[COPIED_FROM_ASSET_KEY] = source.id;
     metadata[COPIED_FROM_HASH_KEY] = hash;
 
-    const asset = await saveProjectAsset({
+    const saveArgs: Parameters<typeof saveProjectAsset>[0] = {
       projectId: destination.projectId,
       userId: args.userId,
       name: source.name,
@@ -229,7 +234,12 @@ async function copyInto(
       // The source's folder row belongs to its own project.
       parentId: args.userId,
       metadata
-    });
+    };
+    if (args.skipMediaDerivation) {
+      saveArgs.duration = source.duration ?? null;
+      saveArgs.skipMediaDerivation = true;
+    }
+    const asset = await saveProjectAsset(saveArgs);
     return { asset, copied: true };
   });
 }

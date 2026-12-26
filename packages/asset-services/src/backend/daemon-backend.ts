@@ -1,0 +1,1992 @@
+/**
+ * `DaemonAssetBackend` — implements the full `AssetBackend` contract against
+ * `nodetool-daemon` (`assets.unified.v1`, D1/D3/D4/D6/Q3).
+ *
+ * Used on single-user local installs where `nodetool-daemon` owns SQLite and
+ * project folders. Enforces deterministic Q3 capability gating (`assets.unified.v1`
+ * and required asset/generic capabilities) so older daemons never degrade into
+ * silent partial routing splits.
+ */
+import { randomBytes } from "node:crypto";
+import { copyFile, open, readFile, unlink, writeFile } from "node:fs/promises";
+import { isAbsolute, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import {
+  DaemonCapability,
+  DaemonClient,
+  LOCAL_USER_ID,
+  encodeSqlParams,
+  type CallOptions,
+  type CallResult,
+  type ConnectOptions,
+  type RowsWriteFileOp,
+  type SubscribeOptions,
+  type Subscription,
+  type Welcome,
+  type WriteEvent
+} from "@nodetool-ai/daemon-client";
+import { Asset, createTimeOrderedUuid } from "@nodetool-ai/models";
+import {
+  directoryFolderId,
+  isBoolean,
+  isNumber,
+  isRecord,
+  isString,
+  isSystemEntityMetadata,
+  listsByDirectory,
+  parentDirectory,
+  parseProjectDirectoryId
+} from "@nodetool-ai/protocol";
+import {
+  assetFileNameCandidates,
+  normalizeAssetContentType,
+  videoProxyFileNames
+} from "../asset-paths.js";
+import type { AssetReferenceHit } from "../asset-references.js";
+import { thumbnailKey } from "../thumbnail.js";
+import { createDaemonTextDocumentBackend } from "./daemon-text-documents.js";
+import { pageAssetTree } from "./tree-pages.js";
+import {
+  AssetBackendError,
+  AssetConflictError,
+  AssetForbiddenError,
+  AssetInUseError,
+  AssetNotFoundError,
+  AssetUnavailableError,
+  AssetUnsupportedError,
+  AssetValidationError,
+  type AssetBackend,
+  type AssetBytesSource,
+  type CollectLinkedAssetsResult,
+  type CommitStagedAssetInput,
+  type CreateExternalAssetInput,
+  type ListAssetsInput,
+  type ListRecursiveAssetsInput,
+  type RescanAssetsResult,
+  type SaveAssetInput,
+  type StageAssetInput,
+  type StagedAssetHandle,
+  type TextDocumentBackend,
+  type UpdateAssetInput
+} from "./types.js";
+
+/** Required capabilities for `DaemonAssetBackend` (D3 / D4 / Q3). */
+export const DAEMON_ASSET_BACKEND_CAPABILITIES = [
+  DaemonCapability.rowsRead,
+  DaemonCapability.changes,
+  DaemonCapability.assetsWrite,
+  DaemonCapability.assetsManage,
+  DaemonCapability.assetsDiscard,
+  DaemonCapability.assetsLocalPath,
+  DaemonCapability.storeGeneric,
+  DaemonCapability.assetsUnified
+] as const;
+
+/** Structural client interface satisfied by `@nodetool-ai/daemon-client`'s `DaemonClient`. */
+export interface AssetDaemonClient {
+  readonly welcome: Welcome;
+  readonly capabilities: ReadonlySet<string>;
+  call(
+    method: string,
+    params?: Record<string, unknown>,
+    payload?: Uint8Array,
+    options?: CallOptions
+  ): Promise<CallResult>;
+  subscribe?(options: SubscribeOptions): Promise<Subscription>;
+  close?(): Promise<void>;
+}
+
+export interface DaemonAssetBackendOptions {
+  /** Single local user id served by this daemon connection (defaults to `LOCAL_USER_ID` = `"1"`). */
+  readonly ownerUserId?: string;
+  /**
+   * Optional host policy validator for local external file paths (such as
+   * `resolveLocalPath` in `packages/websocket`).
+   */
+  readonly validateExternalPath?: (path: string) => Promise<string>;
+}
+
+export interface CreateDaemonAssetBackendConnectionOptions
+  extends Omit<ConnectOptions, "identity">,
+    DaemonAssetBackendOptions {
+  /** Dedicated trusted daemon identity (defaults to `{ kind: "trusted", name: "nodetool-server-assets" }`). */
+  readonly identity?: ConnectOptions["identity"];
+}
+
+export interface DaemonAssetBackendConnection {
+  readonly backend: DaemonAssetBackend;
+  readonly client: DaemonClient;
+  close(): Promise<void>;
+}
+
+interface StagedHandleMeta {
+  readonly stagingPath: string | null;
+  readonly replaceAssetId?: string;
+}
+
+const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
+const utf8Encoder = new TextEncoder();
+
+function defined<T extends Record<string, unknown>>(obj: T): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(obj)) {
+    if (value !== undefined) {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
+type DaemonReplyBody =
+  | Record<string, unknown>
+  | unknown[]
+  | string
+  | number
+  | boolean
+  | null
+  | undefined;
+
+const ASSET_REFERENCE_SOURCE_KINDS: ReadonlySet<string> = new Set([
+  "storyboard",
+  "script",
+  "timeline",
+  "timeline_version",
+  "sketch",
+  "sketch_version",
+  "js_script",
+  "js_script_version",
+  "application",
+  "application_version",
+  "workflow",
+  "workflow_version",
+  "text_document_version",
+  "markdown_file",
+  "entity",
+  "game",
+  "draft",
+  "saved_document"
+]);
+
+function isAssetReferenceSourceKind(
+  value: string
+): value is AssetReferenceHit["kind"] {
+  return ASSET_REFERENCE_SOURCE_KINDS.has(value);
+}
+
+function errnoCode(cause: unknown): string | undefined {
+  return isRecord(cause) && isString(cause["code"]) ? cause["code"] : undefined;
+}
+
+function replyBody(reply: CallResult): DaemonReplyBody {
+  if (reply.payload && reply.payload.byteLength > 0) {
+    // SAFETY: JSON.parse of a daemon UTF-8 payload returns a JSON value covered by DaemonReplyBody.
+    return JSON.parse(utf8Decoder.decode(reply.payload)) as DaemonReplyBody;
+  }
+  const raw = reply.result;
+  if (
+    raw === null ||
+    raw === undefined ||
+    isRecord(raw) ||
+    Array.isArray(raw) ||
+    isString(raw) ||
+    isNumber(raw) ||
+    isBoolean(raw)
+  ) {
+    return raw;
+  }
+  return undefined;
+}
+
+function answeredProject(userId: string, projectId: string): string {
+  if (!projectId || projectId === "default") {
+    return `personal:${userId}`;
+  }
+  return projectId;
+}
+
+function homeFolderAsset(userId: string, projectId?: string): Asset {
+  return new Asset({
+    id: userId,
+    user_id: userId,
+    parent_id: "",
+    name: "Home",
+    content_type: "folder",
+    project_id: projectId ?? "default",
+    size: null,
+    duration: null,
+    metadata: null,
+    created_at: "",
+    updated_at: ""
+  });
+}
+
+function toAsset(raw: DaemonReplyBody, ownerUserId: string): Asset {
+  if (!isRecord(raw) || !isString(raw["id"])) {
+    throw new AssetUnavailableError("The daemon answered no asset row");
+  }
+  const normalized: Record<string, unknown> = { ...raw };
+  if (isString(normalized["metadata"])) {
+    try {
+      const parsed: unknown = JSON.parse(normalized["metadata"]);
+      normalized["metadata"] = isRecord(parsed) ? parsed : null;
+    } catch {
+      normalized["metadata"] = null;
+    }
+  }
+  if (!isString(normalized["user_id"]) || !normalized["user_id"]) {
+    normalized["user_id"] = ownerUserId;
+  }
+  const uid = String(normalized["user_id"]);
+  const rawProject = isString(normalized["project_id"])
+    ? normalized["project_id"]
+    : "default";
+  const projectId = answeredProject(uid, rawProject);
+  normalized["project_id"] = projectId;
+  const wsPath = isString(normalized["workspace_path"])
+    ? normalized["workspace_path"]
+    : "";
+  if (wsPath && listsByDirectory(projectId)) {
+    normalized["parent_id"] = directoryFolderId(
+      uid,
+      projectId,
+      parentDirectory(wsPath)
+    );
+  }
+  return new Asset(normalized);
+}
+
+function advertisedCapabilitiesOf(
+  client: Pick<AssetDaemonClient, "capabilities" | "welcome">
+): ReadonlySet<string> {
+  if (client.capabilities && client.capabilities.size > 0) {
+    return client.capabilities;
+  }
+  const list = client.welcome?.capabilities;
+  return new Set(Array.isArray(list) ? list : []);
+}
+
+/**
+ * Enforce Q3 deterministic capability gating: verify the connected daemon
+ * advertises `assets.unified.v1` and all required asset/generic capabilities.
+ */
+export function assertDaemonAssetCapabilities(
+  client: Pick<AssetDaemonClient, "capabilities" | "welcome">
+): void {
+  const advertised = advertisedCapabilitiesOf(client);
+  const missing = DAEMON_ASSET_BACKEND_CAPABILITIES.filter(
+    (cap) => !advertised.has(cap)
+  );
+  if (missing.length > 0) {
+    throw new AssetUnsupportedError(
+      `nodetool-daemon is missing required unified asset capabilities: ${missing.join(", ")}`,
+      { missingCapabilities: missing }
+    );
+  }
+}
+
+function parseReferenceHits(
+  details: Record<string, unknown> | undefined,
+  message: string,
+  assetId?: string
+): AssetReferenceHit[] {
+  const rawRefs = details?.["references"];
+  if (Array.isArray(rawRefs)) {
+    const parsed: AssetReferenceHit[] = [];
+    for (const item of rawRefs) {
+      if (
+        isRecord(item) &&
+        isString(item["kind"]) &&
+        isString(item["sourceId"])
+      ) {
+        const ids = Array.isArray(item["assetIds"])
+          ? item["assetIds"].filter(isString)
+          : assetId
+            ? [assetId]
+            : [];
+        parsed.push({
+          kind: isAssetReferenceSourceKind(item["kind"])
+            ? item["kind"]
+            : "saved_document",
+          sourceId: item["sourceId"],
+          sourceName: isString(item["sourceName"]) ? item["sourceName"] : null,
+          assetIds: ids
+        });
+      }
+    }
+    if (parsed.length > 0) {
+      return parsed;
+    }
+  }
+
+  const lower = message.toLowerCase();
+  const assetIds = assetId ? [assetId] : [];
+  if (lower.includes("open draft")) {
+    return [
+      {
+        kind: "draft",
+        sourceId: "open-draft",
+        sourceName: "Open draft",
+        assetIds
+      }
+    ];
+  }
+  if (lower.includes("entity")) {
+    return [
+      {
+        kind: "entity",
+        sourceId: "entity",
+        sourceName: "Entity",
+        assetIds
+      }
+    ];
+  }
+  return [
+    {
+      kind: "saved_document",
+      sourceId: "saved-document",
+      sourceName: "Saved document",
+      assetIds
+    }
+  ];
+}
+
+/** Map a daemon `WireError` / `DaemonError` to the typed `AssetBackendError` hierarchy. */
+export function mapDaemonError(
+  cause: unknown,
+  context?: { assetId?: string }
+): never {
+  if (cause instanceof AssetBackendError) {
+    throw cause;
+  }
+  if (!isRecord(cause)) {
+    throw cause;
+  }
+  const code = isString(cause["code"]) ? cause["code"] : undefined;
+  if (!code) {
+    throw cause;
+  }
+  const message =
+    isString(cause["message"]) && cause["message"].length > 0
+      ? cause["message"]
+      : `Daemon request failed (${code})`;
+  const details = isRecord(cause["details"])
+    ? cause["details"]
+    : isRecord(cause["data"])
+      ? cause["data"]
+      : undefined;
+  const retryable = cause["retryable"] === true;
+
+  switch (code) {
+    case "in_use":
+      throw new AssetInUseError(
+        message,
+        parseReferenceHits(details, message, context?.assetId)
+      );
+    case "conflict":
+    case "file_changed":
+      throw new AssetConflictError(message, details);
+    case "not_found":
+      throw new AssetNotFoundError(message, details);
+    case "validation":
+    case "too_large":
+      if (message.includes("shipped style preset")) {
+        throw new AssetForbiddenError(message, details);
+      }
+      if (message.includes("already exists")) {
+        throw new AssetConflictError(message, details);
+      }
+      throw new AssetValidationError(message, details);
+    case "grant_denied":
+    case "unauthorized":
+      throw new AssetForbiddenError(message, details);
+    case "unsupported":
+    case "missing_capability":
+    case "incompatible":
+    case "schema_too_new":
+    case "schema_downgrade":
+      throw new AssetUnsupportedError(message, details);
+    case "unavailable":
+    case "offline":
+    case "busy":
+    case "shutting_down":
+    case "timeout":
+    case "closed":
+    case "no_daemon":
+    case "daemon_not_found":
+    case "start_failed":
+    case "writer_locked":
+    case "server_owns":
+    case "manifest_mismatch":
+    case "other_database":
+    case "wrong_database":
+    case "endpoint_dir":
+      throw new AssetUnavailableError(message, details);
+    case "cancelled":
+      throw cause;
+    default:
+      if (retryable) {
+        throw new AssetUnavailableError(message, details);
+      }
+      throw cause;
+  }
+}
+
+// ── Abort-aware stream writer for daemon staging files ──────────────────────
+
+async function nextChunkWithAbort(
+  iterator: AsyncIterator<Uint8Array>,
+  signal?: AbortSignal
+): Promise<IteratorResult<Uint8Array>> {
+  if (!signal) {
+    return iterator.next();
+  }
+  signal.throwIfAborted();
+  let onAbort: (() => void) | null = null;
+  const abortPromise = new Promise<never>((_resolve, reject) => {
+    onAbort = () => {
+      reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([iterator.next(), abortPromise]);
+  } catch (error) {
+    await iterator.return?.().catch(() => undefined);
+    throw error;
+  } finally {
+    if (onAbort) {
+      signal.removeEventListener("abort", onAbort);
+    }
+  }
+}
+
+async function writeStreamToStagingFile(
+  targetPath: string,
+  stream: AsyncIterable<Uint8Array>,
+  signal?: AbortSignal
+): Promise<void> {
+  signal?.throwIfAborted();
+  const iterator = stream[Symbol.asyncIterator]();
+  const handle = await open(targetPath, "w");
+  try {
+    for (;;) {
+      const step = await nextChunkWithAbort(iterator, signal);
+      if (step.done) {
+        break;
+      }
+      if (step.value.byteLength > 0) {
+        await handle.write(step.value);
+      }
+    }
+    signal?.throwIfAborted();
+  } finally {
+    await handle.close();
+  }
+}
+
+async function writeSourceToStagingFile(
+  stagingPath: string,
+  source: AssetBytesSource
+): Promise<void> {
+  if (source.kind === "bytes") {
+    await writeFile(stagingPath, source.bytes);
+    return;
+  }
+  if (source.kind === "file") {
+    await copyFile(source.localPath, stagingPath);
+    return;
+  }
+  await writeStreamToStagingFile(stagingPath, source.stream, source.signal);
+}
+
+// ── DaemonAssetBackend ──────────────────────────────────────────────────────
+
+export class DaemonAssetBackend implements AssetBackend {
+  readonly kind = "daemon" as const;
+  readonly textDocuments: TextDocumentBackend;
+
+  private readonly client: AssetDaemonClient;
+  private readonly ownerUserId: string;
+  private readonly validateExternalPath?: (path: string) => Promise<string>;
+  private readonly stagedHandles = new Map<string, StagedHandleMeta>();
+
+  constructor(
+    client: AssetDaemonClient,
+    options: DaemonAssetBackendOptions = {}
+  ) {
+    assertDaemonAssetCapabilities(client);
+    this.client = client;
+    this.ownerUserId = options.ownerUserId ?? LOCAL_USER_ID;
+    this.validateExternalPath = options.validateExternalPath;
+    this.textDocuments = createDaemonTextDocumentBackend({
+      ownerUserId: this.ownerUserId,
+      call: (method, params, payload, callOptions) =>
+        this.callDaemon(method, params, payload, callOptions),
+      getAsset: (args) => this.get(args),
+      saveAsset: (input) => this.save(input),
+      resolveProjectFolder: (projectId) => this.resolveProjectFolder(projectId),
+      mapError: (error, context) => mapDaemonError(error, context)
+    });
+  }
+
+  private assertOwnerOrNotFound(userId: string): void {
+    if (userId !== this.ownerUserId) {
+      throw new AssetNotFoundError("Asset not found");
+    }
+  }
+
+  private assertOwnerOrForbidden(userId: string): void {
+    if (userId !== this.ownerUserId) {
+      throw new AssetForbiddenError(
+        `DaemonAssetBackend only serves local owner "${this.ownerUserId}"`
+      );
+    }
+  }
+
+  private pinnedCallOptions(extra: CallOptions = {}): CallOptions {
+    const pinnedWelcome = this.client.welcome;
+    const reqCaps = [
+      DaemonCapability.assetsUnified,
+      ...(extra.requireCapabilities ?? [])
+    ];
+    return {
+      ...extra,
+      requireCapabilities: [...new Set(reqCaps)],
+      assertWelcome(welcome) {
+        if (welcome !== pinnedWelcome) {
+          throw new AssetUnavailableError(
+            "The asset daemon reconnected during staging"
+          );
+        }
+        extra.assertWelcome?.(welcome);
+      }
+    };
+  }
+
+  private async callDaemon(
+    method: string,
+    params?: Record<string, unknown>,
+    payload?: Uint8Array,
+    options: CallOptions = {}
+  ): Promise<CallResult> {
+    const reqCaps = [
+      DaemonCapability.assetsUnified,
+      ...(options.requireCapabilities ?? [])
+    ];
+    return this.client.call(method, params ?? {}, payload, {
+      ...options,
+      requireCapabilities: [...new Set(reqCaps)]
+    });
+  }
+
+  private async discardQuietly(
+    handle: string,
+    options?: CallOptions
+  ): Promise<void> {
+    if (!handle) {
+      return;
+    }
+    this.stagedHandles.delete(handle);
+    await this.callDaemon("assets.discard", { handle }, undefined, {
+      ...options,
+      priority: 2
+    }).catch(() => undefined);
+  }
+
+  private async resolveProjectFolder(projectId: string): Promise<string> {
+    const personalId = `personal:${this.ownerUserId}`;
+    const extractFolder = (proj: DaemonReplyBody): string | null => {
+      if (!isRecord(proj)) {
+        return null;
+      }
+      const folder = proj["folder"];
+      if (
+        isRecord(folder) &&
+        isString(folder["path"]) &&
+        folder["path"].length > 0 &&
+        folder["is_accessible"] === true
+      ) {
+        return folder["path"];
+      }
+      return null;
+    };
+
+    try {
+      const reply = await this.callDaemon("rows.get", {
+        kind: "project",
+        id: projectId
+      });
+      const proj = replyBody(reply);
+      const direct = extractFolder(proj);
+      if (direct) {
+        return direct;
+      }
+      if ((proj === null || proj === undefined) && projectId === personalId) {
+        const listReply = await this.callDaemon("rows.list", {
+          kind: "project"
+        });
+        const listed = replyBody(listReply);
+        const rows = Array.isArray(listed)
+          ? listed
+          : isRecord(listed) && Array.isArray(listed["projects"])
+            ? listed["projects"]
+            : isRecord(listed) && Array.isArray(listed["rows"])
+              ? listed["rows"]
+              : [];
+        for (const item of rows) {
+          if (isRecord(item) && item["kind"] === "personal") {
+            const folder = extractFolder(item);
+            if (folder) {
+              return folder;
+            }
+          }
+        }
+      }
+    } catch (error) {
+      mapDaemonError(error);
+    }
+    throw new AssetUnavailableError(
+      "The file cannot be reached in its project folder."
+    );
+  }
+
+  // ── Reads ───────────────────────────────────────────────────────────────
+
+  async get(args: {
+    userId: string;
+    id: string;
+    projectId?: string;
+  }): Promise<Asset | null> {
+    if (args.userId !== this.ownerUserId) {
+      return null;
+    }
+    if (args.id === args.userId) {
+      return homeFolderAsset(args.userId, args.projectId);
+    }
+    let body: DaemonReplyBody;
+    try {
+      body = replyBody(
+        await this.callDaemon("rows.get", { kind: "asset", id: args.id })
+      );
+    } catch (error) {
+      if (isRecord(error) && error["code"] === "not_found") {
+        return null;
+      }
+      mapDaemonError(error, { assetId: args.id });
+    }
+    if (body === null || body === undefined) {
+      return null;
+    }
+    const asset = toAsset(body, this.ownerUserId);
+    if (args.projectId !== undefined) {
+      const wanted = answeredProject(this.ownerUserId, args.projectId);
+      const actual = answeredProject(this.ownerUserId, asset.project_id);
+      if (actual !== wanted) {
+        return null;
+      }
+    }
+    return asset;
+  }
+
+  async getMany(args: {
+    userId: string;
+    ids: readonly string[];
+  }): Promise<Asset[]> {
+    if (args.userId !== this.ownerUserId || args.ids.length === 0) {
+      return [];
+    }
+    const rowIds: string[] = [];
+    const dirIds: string[] = [];
+    for (const id of args.ids) {
+      if (parseProjectDirectoryId(id)) {
+        dirIds.push(id);
+      } else {
+        rowIds.push(id);
+      }
+    }
+
+    const byId = new Map<string, Asset>();
+    if (rowIds.length > 0) {
+      try {
+        const body = replyBody(
+          await this.callDaemon("rows.getMany", {
+            kind: "asset",
+            ids: rowIds
+          })
+        );
+        if (Array.isArray(body)) {
+          for (const raw of body) {
+            const asset = toAsset(
+              isRecord(raw) ? raw : null,
+              this.ownerUserId
+            );
+            byId.set(asset.id, asset);
+          }
+        }
+      } catch (error) {
+        mapDaemonError(error);
+      }
+    }
+
+    for (const dirId of dirIds) {
+      if (!byId.has(dirId)) {
+        const dirAsset = await this.get({ userId: args.userId, id: dirId });
+        if (dirAsset) {
+          byId.set(dirId, dirAsset);
+        }
+      }
+    }
+
+    const ordered: Asset[] = [];
+    for (const id of args.ids) {
+      const found = byId.get(id);
+      if (found) {
+        ordered.push(found);
+      }
+    }
+    return ordered;
+  }
+
+  async list(
+    args: ListAssetsInput
+  ): Promise<{ assets: Asset[]; next: string | null }> {
+    if (args.userId !== this.ownerUserId) {
+      return { assets: [], next: null };
+    }
+    const pageSize = args.pageSize ?? 50;
+    if (!Number.isInteger(pageSize) || pageSize < 1) {
+      throw new AssetValidationError("pageSize must be a positive integer");
+    }
+
+    const query = defined({
+      parent_id: args.parentId,
+      project_id: args.projectId,
+      content_type: args.contentType,
+      workflow_id: args.workflowId,
+      node_id: args.nodeId,
+      job_id: args.jobId,
+      timeline_id: args.timelineId,
+      favorite: args.favorite,
+      search: args.search,
+      cursor: args.cursor,
+      page_size: pageSize
+    });
+
+    let body: unknown;
+    try {
+      body = replyBody(
+        await this.callDaemon("rows.list", { kind: "asset", query })
+      );
+    } catch (error) {
+      mapDaemonError(error);
+    }
+
+    if (
+      !isRecord(body) ||
+      !Array.isArray(body["assets"]) ||
+      (body["next"] !== null && !isString(body["next"]))
+    ) {
+      throw new AssetUnavailableError("The daemon answered no asset page");
+    }
+
+    const assets = body["assets"]
+      .map((row) => toAsset(isRecord(row) ? row : null, this.ownerUserId))
+      .filter((asset) => !isSystemEntityMetadata(asset.metadata));
+    const next = isString(body["next"]) ? body["next"] : null;
+    return { assets, next };
+  }
+
+  async listRecursive(
+    args: ListRecursiveAssetsInput
+  ): Promise<{ assets: Asset[]; next?: string | null }> {
+    if (args.userId !== this.ownerUserId) {
+      return { assets: [], next: null };
+    }
+    if (
+      args.pageSize !== undefined &&
+      (!Number.isInteger(args.pageSize) || args.pageSize < 1)
+    ) {
+      throw new AssetValidationError("pageSize must be a positive integer");
+    }
+
+    const directory = parseProjectDirectoryId(args.id);
+    const projectId = directory?.projectId ?? args.projectId;
+    if (listsByDirectory(projectId)) {
+      if (directory) {
+        const check = await this.get({ userId: args.userId, id: args.id });
+        if (!check) {
+          throw new AssetNotFoundError("Folder not found");
+        }
+      }
+      const query = defined({
+        project_id: projectId,
+        parent_id: args.id,
+        recursive: true,
+        cursor: args.cursor,
+        page_size: args.pageSize ?? 10_000
+      });
+      let body: unknown;
+      try {
+        body = replyBody(
+          await this.callDaemon("rows.list", {
+            kind: "asset",
+            recursive: true,
+            query
+          })
+        );
+      } catch (error) {
+        mapDaemonError(error);
+      }
+      if (!isRecord(body) || !Array.isArray(body["assets"])) {
+        throw new AssetUnavailableError("The daemon answered no asset tree");
+      }
+      const assets = body["assets"]
+        .map((row) => toAsset(isRecord(row) ? row : null, this.ownerUserId))
+        .filter((asset) => !isSystemEntityMetadata(asset.metadata));
+      const next = isString(body["next"]) ? body["next"] : null;
+      return { assets, next };
+    }
+
+    // Legacy non-directory ("default") project recursive walk
+    const visited = new Set<string>([args.id]);
+    const pending: string[] = [args.id];
+    const collected: Asset[] = [];
+    while (pending.length > 0) {
+      const parentId = pending.shift()!;
+      let cursor: string | undefined;
+      for (;;) {
+        const page = await this.list({
+          userId: args.userId,
+          parentId,
+          projectId: args.projectId,
+          cursor,
+          pageSize: 1000
+        });
+        for (const item of page.assets) {
+          collected.push(item);
+          if (item.content_type === "folder" && !visited.has(item.id)) {
+            visited.add(item.id);
+            pending.push(item.id);
+          }
+        }
+        if (!page.next || page.next === cursor) {
+          break;
+        }
+        cursor = page.next;
+      }
+    }
+    if (args.pageSize === undefined) {
+      return { assets: collected, next: null };
+    }
+    const paged = pageAssetTree(collected, args.pageSize, args.cursor);
+    return { assets: paged.items, next: paged.next };
+  }
+
+  async findByWorkspacePath(args: {
+    userId: string;
+    projectId: string;
+    path: string;
+  }): Promise<Asset | null> {
+    if (args.userId !== this.ownerUserId) {
+      return null;
+    }
+    const normalized = args.path
+      .replaceAll("\\", "/")
+      .replace(/^(\.\/)+/, "")
+      .replace(/^\/+/, "");
+    if (!normalized || normalized.split("/").includes("..")) {
+      return null;
+    }
+    const personalId = `personal:${this.ownerUserId}`;
+    const projectFilter =
+      args.projectId === "default" || args.projectId === personalId
+        ? { column: "project_id", op: "in", value: ["default", personalId] }
+        : { column: "project_id", op: "=", value: args.projectId };
+
+    let body: unknown;
+    try {
+      body = replyBody(
+        await this.callDaemon(
+          "rows.list",
+          {
+            kind: "asset",
+            where: [
+              projectFilter,
+              { column: "workspace_path", op: "=", value: normalized }
+            ],
+            limit: 1
+          },
+          undefined,
+          { requireCapabilities: [DaemonCapability.storeGeneric] }
+        )
+      );
+    } catch (error) {
+      mapDaemonError(error);
+    }
+    const rows =
+      isRecord(body) && Array.isArray(body["rows"])
+        ? body["rows"].filter(isRecord)
+        : Array.isArray(body)
+          ? body.filter(isRecord)
+          : [];
+    const match = rows[0];
+    if (!match) {
+      return null;
+    }
+    return toAsset(match, this.ownerUserId);
+  }
+
+  async localPath(args: {
+    userId: string;
+    id: string;
+    includeExternal?: boolean;
+  }): Promise<string | null> {
+    if (args.userId !== this.ownerUserId) {
+      return null;
+    }
+    try {
+      const reply = await this.callDaemon("assets.localPath", {
+        id: args.id,
+        includeExternal: args.includeExternal === true
+      });
+      const result = isRecord(reply.result) ? reply.result : {};
+      const path = isString(result["path"]) ? result["path"] : "";
+      return path || null;
+    } catch (error) {
+      if (isRecord(error) && error["code"] === "not_found") {
+        return null;
+      }
+      mapDaemonError(error, { assetId: args.id });
+    }
+  }
+
+  async readBytes(args: {
+    userId: string;
+    id: string;
+  }): Promise<{ asset: Asset; bytes: Uint8Array } | null> {
+    if (args.userId !== this.ownerUserId) {
+      return null;
+    }
+    const asset = await this.get({ userId: args.userId, id: args.id });
+    if (!asset || asset.content_type === "folder") {
+      return null;
+    }
+    const path = await this.localPath({
+      userId: args.userId,
+      id: asset.id,
+      includeExternal: true
+    });
+    if (!path) {
+      return null;
+    }
+    try {
+      const buf = await readFile(path);
+      return {
+        asset,
+        bytes: new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)
+      };
+    } catch (error) {
+      const code = errnoCode(error);
+      if (code === "ENOENT" || code === "ENOTDIR") {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  // ── Create / stage / commit ─────────────────────────────────────────────
+
+  async stage(input: StageAssetInput): Promise<StagedAssetHandle> {
+    this.assertOwnerOrForbidden(input.userId);
+    const contentType = normalizeAssetContentType(
+      input.contentType,
+      input.name
+    );
+    const rawParams: Record<string, unknown> = {
+      name: input.name,
+      contentType,
+      projectId: input.projectId ?? undefined,
+      replaceAssetId: input.replaceAssetId,
+      assetId: input.assetId
+    };
+    if (input.replaceAssetId === undefined) {
+      if (input.path !== undefined) {
+        rawParams["path"] = input.path;
+      } else {
+        rawParams["directory"] = input.directory ?? "Generated";
+      }
+    }
+    const params = defined(rawParams);
+
+    let reply: CallResult;
+    try {
+      reply = await this.callDaemon("assets.stage", params);
+    } catch (error) {
+      mapDaemonError(error, { assetId: input.replaceAssetId ?? input.assetId });
+    }
+
+    const result = isRecord(reply.result) ? reply.result : {};
+    const handle = isString(result["handle"]) ? result["handle"] : "";
+    const assetId = isString(result["assetId"]) ? result["assetId"] : handle;
+    const rawPath = isString(result["path"]) ? result["path"] : "";
+    const replayed = result["replayed"] === true;
+
+    if (!handle || (!replayed && !rawPath)) {
+      throw new AssetUnavailableError(
+        "The daemon answered no asset staging handle or path"
+      );
+    }
+
+    const stagingPath = rawPath || null;
+    if (!replayed) {
+      this.stagedHandles.set(handle, {
+        stagingPath,
+        replaceAssetId: input.replaceAssetId
+      });
+    }
+
+    const staged: StagedAssetHandle = {
+      handle,
+      assetId,
+      stagingPath
+    };
+    if (replayed) {
+      return { ...staged, replayed: true };
+    }
+    return staged;
+  }
+
+  async commitStaged(
+    input: CommitStagedAssetInput
+  ): Promise<{ asset: Asset; replayed: boolean }> {
+    this.assertOwnerOrNotFound(input.userId);
+    const tracked = this.stagedHandles.get(input.handle);
+    if (input.source && tracked?.stagingPath) {
+      await writeSourceToStagingFile(tracked.stagingPath, input.source);
+    }
+
+    if (tracked?.replaceAssetId) {
+      const params = defined({
+        id: tracked.replaceAssetId,
+        handle: input.handle,
+        expectedUpdatedAt: input.expectedUpdatedAt,
+        contentType: input.contentType,
+        metadata: input.metadata ?? undefined,
+        duration: input.duration
+      });
+      try {
+        const reply = await this.callDaemon("assets.replaceBytes", params);
+        this.stagedHandles.delete(input.handle);
+        return {
+          asset: toAsset(replyBody(reply), this.ownerUserId),
+          replayed: false
+        };
+      } catch (error) {
+        mapDaemonError(error, { assetId: tracked.replaceAssetId });
+      }
+    }
+
+    const params = defined({
+      handle: input.handle,
+      parentId: input.parentId ?? undefined,
+      metadata: input.metadata ?? undefined,
+      duration: input.duration,
+      workflowId: input.provenance?.workflow_id,
+      nodeId: input.provenance?.node_id,
+      jobId: input.provenance?.job_id,
+      timelineId: input.provenance?.timeline_id,
+      sketchDocumentId: input.provenance?.sketch_document_id
+    });
+    try {
+      const reply = await this.callDaemon("assets.import", params);
+      this.stagedHandles.delete(input.handle);
+      const result = isRecord(reply.result) ? reply.result : {};
+      return {
+        asset: toAsset(replyBody(reply), this.ownerUserId),
+        replayed: result["replayed"] === true
+      };
+    } catch (error) {
+      mapDaemonError(error);
+    }
+  }
+
+  async discardStaged(args: { userId: string; handle: string }): Promise<void> {
+    this.assertOwnerOrNotFound(args.userId);
+    this.stagedHandles.delete(args.handle);
+    try {
+      await this.callDaemon("assets.discard", { handle: args.handle });
+    } catch (error) {
+      mapDaemonError(error);
+    }
+  }
+
+  async save(input: SaveAssetInput): Promise<Asset> {
+    this.assertOwnerOrForbidden(input.userId);
+
+    // Row-only metadata asset (no file bytes) via store.generic.v1 `rows.write`.
+    if (input.source === null || input.source === undefined) {
+      if (input.id !== undefined) {
+        const existing = await this.get({
+          userId: input.userId,
+          id: input.id
+        });
+        if (existing) {
+          return existing;
+        }
+      }
+      const id = input.id ?? createTimeOrderedUuid();
+      const now = new Date().toISOString();
+      const projectId = input.projectId ?? "default";
+      const contentType = normalizeAssetContentType(
+        input.contentType,
+        input.name
+      );
+      const rowValues: Record<string, unknown> = {
+        id,
+        user_id: input.userId,
+        parent_id: input.parentId ?? input.userId,
+        file_id: null,
+        name: input.name,
+        content_type: contentType,
+        size: input.size ?? null,
+        duration: input.duration ?? null,
+        metadata: input.metadata ?? null,
+        sketch_document_id: input.provenance?.sketch_document_id ?? null,
+        workflow_id: input.provenance?.workflow_id ?? null,
+        node_id: input.provenance?.node_id ?? null,
+        job_id: input.provenance?.job_id ?? null,
+        timeline_id: input.provenance?.timeline_id ?? null,
+        project_id: projectId,
+        external_path: null,
+        workspace_path: null,
+        content_hash: null,
+        favorite: false,
+        created_at: now,
+        updated_at: now
+      };
+      const mutationId = randomBytes(16).toString("hex");
+      const body = {
+        mutationId,
+        ops: [{ put: "asset", values: rowValues }],
+        events: [
+          {
+            kind: "asset",
+            id,
+            projectId: answeredProject(this.ownerUserId, projectId),
+            change: "created",
+            revision: { updatedAt: now }
+          } satisfies WriteEvent
+        ]
+      };
+      try {
+        await this.callDaemon(
+          "rows.write",
+          { mutationId },
+          utf8Encoder.encode(JSON.stringify(body)),
+          { requireCapabilities: [DaemonCapability.storeGeneric] }
+        );
+      } catch (error) {
+        mapDaemonError(error, { assetId: id });
+      }
+      return toAsset(rowValues, this.ownerUserId);
+    }
+
+    if (input.existingAssetId) {
+      return this.update({
+        userId: input.userId,
+        id: input.existingAssetId,
+        contentType: input.contentType,
+        source: input.source,
+        duration: input.duration,
+        metadata: input.metadata ?? undefined
+      });
+    }
+
+    const opts = this.pinnedCallOptions();
+    const contentType = normalizeAssetContentType(
+      input.contentType,
+      input.name
+    );
+    const stageParams = defined({
+      name: input.name,
+      contentType,
+      projectId: input.projectId ?? undefined,
+      ...(input.path !== undefined
+        ? { path: input.path }
+        : { directory: input.directory ?? "Generated" }),
+      assetId: input.id
+    });
+
+    let stageReply: CallResult;
+    try {
+      stageReply = await this.callDaemon(
+        "assets.stage",
+        stageParams,
+        undefined,
+        opts
+      );
+    } catch (error) {
+      if (input.source.kind === "stream") {
+        await input.source.stream[Symbol.asyncIterator]().return?.().catch(() => undefined);
+      }
+      mapDaemonError(error, { assetId: input.id });
+    }
+
+    const stageResult = isRecord(stageReply.result) ? stageReply.result : {};
+    const handle = isString(stageResult["handle"]) ? stageResult["handle"] : "";
+    const assetId = isString(stageResult["assetId"])
+      ? stageResult["assetId"]
+      : handle;
+    const stagingPath =
+      isString(stageResult["path"]) && stageResult["path"].length > 0
+        ? stageResult["path"]
+        : null;
+    const replayed = stageResult["replayed"] === true;
+
+    if (!handle || (!replayed && !stagingPath)) {
+      throw new AssetUnavailableError(
+        "The daemon answered no asset staging handle or path"
+      );
+    }
+
+    if (replayed) {
+      if (input.source.kind === "stream") {
+        await input.source.stream[Symbol.asyncIterator]().return?.().catch(() => undefined);
+      }
+      try {
+        const importReply = await this.callDaemon(
+          "assets.import",
+          { handle },
+          undefined,
+          opts
+        );
+        return toAsset(replyBody(importReply), this.ownerUserId);
+      } catch (error) {
+        mapDaemonError(error, { assetId });
+      }
+    }
+
+    try {
+      await writeSourceToStagingFile(stagingPath!, input.source);
+      if (input.onStaged) {
+        await input.onStaged({ handle, assetId, stagingPath });
+      }
+    } catch (error) {
+      await this.discardQuietly(handle, opts);
+      throw error;
+    }
+
+    const importParams = defined({
+      handle,
+      parentId: input.parentId ?? undefined,
+      metadata: input.metadata ?? undefined,
+      duration: input.duration,
+      workflowId: input.provenance?.workflow_id,
+      nodeId: input.provenance?.node_id,
+      jobId: input.provenance?.job_id,
+      timelineId: input.provenance?.timeline_id,
+      sketchDocumentId: input.provenance?.sketch_document_id
+    });
+    try {
+      const importReply = await this.callDaemon(
+        "assets.import",
+        importParams,
+        undefined,
+        opts
+      );
+      return toAsset(replyBody(importReply), this.ownerUserId);
+    } catch (error) {
+      const code = isRecord(error) ? error["code"] : undefined;
+      if (code !== "offline" && code !== "timeout") {
+        await this.discardQuietly(handle, opts);
+      }
+      mapDaemonError(error, { assetId });
+    }
+  }
+
+  async createFolder(args: {
+    userId: string;
+    projectId?: string | null;
+    parentId: string;
+    name: string;
+  }): Promise<Asset> {
+    this.assertOwnerOrForbidden(args.userId);
+    try {
+      const reply = await this.callDaemon(
+        "assets.createFolder",
+        defined({
+          name: args.name,
+          parentId: args.parentId,
+          projectId: args.projectId ?? undefined
+        })
+      );
+      return toAsset(replyBody(reply), this.ownerUserId);
+    } catch (error) {
+      mapDaemonError(error);
+    }
+  }
+
+  // ── Mutate / delete ─────────────────────────────────────────────────────
+
+  async update(input: UpdateAssetInput): Promise<Asset> {
+    this.assertOwnerOrNotFound(input.userId);
+
+    const hasMetaUpdates =
+      input.name !== undefined ||
+      input.parentId !== undefined ||
+      input.favorite !== undefined ||
+      input.tags !== undefined ||
+      input.metadata !== undefined ||
+      input.timelineId !== undefined ||
+      input.sketchDocumentId !== undefined ||
+      input.size !== undefined;
+
+    if (!input.source) {
+      let expectedMetadata = input.expectedMetadata;
+      if (input.metadata !== undefined && expectedMetadata === undefined) {
+        const current = await this.get({
+          userId: input.userId,
+          id: input.id
+        });
+        if (!current) {
+          throw new AssetNotFoundError("Asset not found");
+        }
+        expectedMetadata = current.metadata ?? null;
+      }
+      const params = defined({
+        id: input.id,
+        name: input.name,
+        parentId: input.parentId,
+        favorite: input.favorite,
+        tags: input.tags !== undefined ? [...input.tags] : undefined,
+        metadata: input.metadata,
+        expectedMetadata,
+        expectedUpdatedAt: input.expectedUpdatedAt,
+        contentType: input.contentType,
+        timelineId: input.timelineId,
+        sketchDocumentId: input.sketchDocumentId,
+        size: input.size,
+        duration: input.duration
+      });
+      try {
+        const reply = await this.callDaemon("assets.updateMetadata", params);
+        return toAsset(replyBody(reply), this.ownerUserId);
+      } catch (error) {
+        mapDaemonError(error, { assetId: input.id });
+      }
+    }
+
+    // Combined or pure byte replacement (`input.source` is present).
+    let current = await this.get({ userId: input.userId, id: input.id });
+    if (!current) {
+      if (input.source.kind === "stream") {
+        await input.source.stream[Symbol.asyncIterator]().return?.().catch(() => undefined);
+      }
+      throw new AssetNotFoundError("Asset not found");
+    }
+    if (isSystemEntityMetadata(current.metadata)) {
+      if (input.source.kind === "stream") {
+        await input.source.stream[Symbol.asyncIterator]().return?.().catch(() => undefined);
+      }
+      throw new AssetForbiddenError(
+        `"${current.name || current.id}" is a shipped style preset and cannot be changed.`
+      );
+    }
+
+    let expectedUpdatedAt = input.expectedUpdatedAt;
+    if (hasMetaUpdates) {
+      const expectedMetadata =
+        input.metadata !== undefined && input.expectedMetadata === undefined
+          ? (current.metadata ?? null)
+          : input.expectedMetadata;
+      const metaParams = defined({
+        id: current.id,
+        name: input.name,
+        parentId: input.parentId,
+        favorite: input.favorite,
+        tags: input.tags !== undefined ? [...input.tags] : undefined,
+        metadata: input.metadata,
+        expectedMetadata,
+        expectedUpdatedAt,
+        timelineId: input.timelineId,
+        sketchDocumentId: input.sketchDocumentId
+      });
+      try {
+        const metaReply = await this.callDaemon(
+          "assets.updateMetadata",
+          metaParams
+        );
+        current = toAsset(replyBody(metaReply), this.ownerUserId);
+        expectedUpdatedAt = current.updated_at;
+      } catch (error) {
+        if (input.source.kind === "stream") {
+          await input.source.stream[Symbol.asyncIterator]().return?.().catch(() => undefined);
+        }
+        mapDaemonError(error, { assetId: current.id });
+      }
+    } else if (
+      input.expectedMetadata !== undefined &&
+      !isDeepStrictEqual(current.metadata ?? null, input.expectedMetadata)
+    ) {
+      if (input.source.kind === "stream") {
+        await input.source.stream[Symbol.asyncIterator]().return?.().catch(() => undefined);
+      }
+      throw new AssetConflictError(
+        "Asset metadata changed. Reload it and try again."
+      );
+    }
+
+    const opts = this.pinnedCallOptions();
+    const nextContentType = input.contentType
+      ? normalizeAssetContentType(input.contentType, current.name)
+      : current.content_type;
+
+    let stageReply: CallResult;
+    try {
+      stageReply = await this.callDaemon(
+        "assets.stage",
+        defined({
+          name: current.name || "asset",
+          contentType: nextContentType,
+          projectId: current.project_id,
+          replaceAssetId: current.id
+        }),
+        undefined,
+        opts
+      );
+    } catch (error) {
+      if (input.source.kind === "stream") {
+        await input.source.stream[Symbol.asyncIterator]().return?.().catch(() => undefined);
+      }
+      mapDaemonError(error, { assetId: current.id });
+    }
+
+    const stageResult = isRecord(stageReply.result) ? stageReply.result : {};
+    const handle = isString(stageResult["handle"]) ? stageResult["handle"] : "";
+    const stagingPath = isString(stageResult["path"])
+      ? stageResult["path"]
+      : "";
+    if (!handle || !stagingPath) {
+      throw new AssetUnavailableError(
+        "The daemon answered no asset staging path for replaceBytes"
+      );
+    }
+
+    try {
+      await writeSourceToStagingFile(stagingPath, input.source);
+    } catch (error) {
+      await this.discardQuietly(handle, opts);
+      throw error;
+    }
+
+    const replaceParams = defined({
+      id: current.id,
+      handle,
+      expectedUpdatedAt,
+      contentType: input.contentType ? nextContentType : undefined,
+      duration: input.duration
+    });
+    try {
+      const reply = await this.callDaemon(
+        "assets.replaceBytes",
+        replaceParams,
+        undefined,
+        opts
+      );
+      return toAsset(replyBody(reply), this.ownerUserId);
+    } catch (error) {
+      const code = isRecord(error) ? error["code"] : undefined;
+      if (code !== "offline" && code !== "timeout") {
+        await this.discardQuietly(handle, opts);
+      }
+      mapDaemonError(error, { assetId: current.id });
+    }
+  }
+
+  async delete(args: {
+    userId: string;
+    id: string;
+    force?: boolean;
+  }): Promise<{ deleted_asset_ids: string[] }> {
+    this.assertOwnerOrNotFound(args.userId);
+    try {
+      const reply = await this.callDaemon("assets.delete", { id: args.id });
+      const raw = replyBody(reply);
+      if (
+        !isRecord(raw) ||
+        !Array.isArray(raw["deleted_asset_ids"]) ||
+        !raw["deleted_asset_ids"].every(
+          (item): item is string => typeof item === "string"
+        )
+      ) {
+        throw new AssetUnavailableError(
+          "The daemon answered no deleted_asset_ids"
+        );
+      }
+      return { deleted_asset_ids: raw["deleted_asset_ids"] };
+    } catch (error) {
+      if (
+        args.force === true &&
+        isRecord(error) &&
+        error["code"] === "in_use"
+      ) {
+        return this.forceDeleteReferenced(args.userId, args.id);
+      }
+      mapDaemonError(error, { assetId: args.id });
+    }
+  }
+
+  private async forceDeleteReferenced(
+    userId: string,
+    id: string
+  ): Promise<{ deleted_asset_ids: string[] }> {
+    const caps = advertisedCapabilitiesOf(this.client);
+    if (!caps.has(DaemonCapability.sql)) {
+      throw new AssetUnsupportedError(
+        "Forced deletion of a referenced asset requires sql.v1 on the daemon"
+      );
+    }
+
+    const dirRef = parseProjectDirectoryId(id);
+    const targets: Asset[] = [];
+    if (dirRef) {
+      const tree = await this.listRecursive({ userId, id });
+      for (const item of tree.assets) {
+        if (item.content_type !== "folder") {
+          targets.push(item);
+        }
+      }
+    } else {
+      const asset = await this.get({ userId, id });
+      if (!asset) {
+        throw new AssetNotFoundError("Asset not found");
+      }
+      if (asset.content_type === "folder") {
+        const tree = await this.listRecursive({
+          userId,
+          id: asset.id,
+          projectId: asset.project_id
+        });
+        for (const item of tree.assets) {
+          targets.push(item);
+        }
+        targets.push(asset);
+      } else {
+        targets.push(asset);
+      }
+    }
+
+    for (const target of targets) {
+      if (isSystemEntityMetadata(target.metadata)) {
+        throw new AssetForbiddenError(
+          `"${target.name || target.id}" is a shipped style preset and cannot be deleted.`
+        );
+      }
+    }
+
+    const statements: Array<{ sql: string; params: unknown[] }> = [];
+    const files: RowsWriteFileOp[] = [];
+    const events: WriteEvent[] = [];
+    const deletedIds: string[] = [];
+
+    for (const target of targets) {
+      if (target.workspace_path) {
+        const local = await this.localPath({ userId, id: target.id });
+        if (local) {
+          files.push({ remove: local });
+        }
+      }
+      statements.push({
+        sql: "DELETE FROM text_document_versions WHERE asset_id = ?",
+        params: encodeSqlParams([target.id])
+      });
+      statements.push({
+        sql: "DELETE FROM nodetool_assets WHERE id = ? AND user_id = ?",
+        params: encodeSqlParams([target.id, this.ownerUserId])
+      });
+      events.push({
+        kind: "asset",
+        id: target.id,
+        projectId: answeredProject(this.ownerUserId, target.project_id),
+        change: "deleted"
+      });
+      deletedIds.push(target.id);
+    }
+
+    if (dirRef) {
+      deletedIds.push(id);
+    }
+
+    if (statements.length > 0) {
+      try {
+        await this.callDaemon(
+          "sql.batch",
+          defined({
+            statements,
+            files: files.length > 0 ? files : undefined,
+            events: events.length > 0 ? events : undefined
+          }),
+          undefined,
+          { requireCapabilities: [DaemonCapability.sql] }
+        );
+      } catch (error) {
+        mapDaemonError(error, { assetId: id });
+      }
+    }
+
+    // Best-effort cleanup of derived preview artifacts under <dataDir>/assets.
+    const dataDir = this.client.welcome?.dataDir;
+    if (dataDir) {
+      const assetsDir = join(dataDir, "assets");
+      for (const target of targets) {
+        if (target.content_type === "folder") {
+          continue;
+        }
+        const names = [
+          thumbnailKey(target.id),
+          ...videoProxyFileNames(target.id),
+          ...(!target.external_path && !target.workspace_path
+            ? assetFileNameCandidates(target.id, target.content_type)
+            : [])
+        ];
+        for (const name of names) {
+          await unlink(join(assetsDir, this.ownerUserId, name)).catch(
+            () => undefined
+          );
+          await unlink(join(assetsDir, name)).catch(() => undefined);
+        }
+      }
+    }
+
+    return { deleted_asset_ids: deletedIds };
+  }
+
+  // ── External & cross-project ────────────────────────────────────────────
+
+  async createExternal(input: CreateExternalAssetInput): Promise<Asset> {
+    this.assertOwnerOrForbidden(input.userId);
+    const resolvedPath = this.validateExternalPath
+      ? await this.validateExternalPath(input.path)
+      : input.path;
+    const params = defined({
+      path: resolvedPath,
+      projectId: input.projectId ?? undefined,
+      name: input.name,
+      contentType: input.contentType,
+      parentId: input.parentId ?? undefined,
+      workflowId: input.workflowId,
+      duration: input.duration,
+      metadata: input.metadata ?? undefined
+    });
+    try {
+      const reply = await this.callDaemon("assets.createExternal", params);
+      return toAsset(replyBody(reply), this.ownerUserId);
+    } catch (error) {
+      mapDaemonError(error);
+    }
+  }
+
+  async relink(args: {
+    userId: string;
+    id: string;
+    path: string;
+    duration?: number | null;
+  }): Promise<Asset> {
+    this.assertOwnerOrNotFound(args.userId);
+    const targetPath =
+      this.validateExternalPath && isAbsolute(args.path)
+        ? await this.validateExternalPath(args.path)
+        : args.path;
+    const params = defined({
+      id: args.id,
+      path: targetPath,
+      duration: args.duration
+    });
+    try {
+      const reply = await this.callDaemon("assets.relinkExternal", params);
+      return toAsset(replyBody(reply), this.ownerUserId);
+    } catch (error) {
+      mapDaemonError(error, { assetId: args.id });
+    }
+  }
+
+  async collectLinked(args: {
+    userId: string;
+    projectId: string;
+    signal?: AbortSignal;
+  }): Promise<CollectLinkedAssetsResult> {
+    this.assertOwnerOrForbidden(args.userId);
+    if (args.signal?.aborted) {
+      return { copied: [], skipped: [], failed: [], interrupted: true };
+    }
+    let reply: CallResult;
+    try {
+      reply = await this.callDaemon(
+        "assets.collectLinked",
+        { projectId: args.projectId },
+        undefined,
+        { signal: args.signal }
+      );
+    } catch (error) {
+      if (args.signal?.aborted) {
+        return { copied: [], skipped: [], failed: [], interrupted: true };
+      }
+      mapDaemonError(error);
+    }
+    const result = isRecord(reply.result) ? reply.result : {};
+    const copied: CollectLinkedAssetsResult["copied"] = [];
+    if (Array.isArray(result["copied"])) {
+      for (const item of result["copied"]) {
+        if (
+          isRecord(item) &&
+          isString(item["id"]) &&
+          isString(item["name"]) &&
+          isString(item["workspace_path"])
+        ) {
+          copied.push({
+            id: item["id"],
+            name: item["name"],
+            workspace_path: item["workspace_path"]
+          });
+        }
+      }
+    }
+    const skipped: CollectLinkedAssetsResult["skipped"] = [];
+    if (Array.isArray(result["skipped"])) {
+      for (const item of result["skipped"]) {
+        if (
+          isRecord(item) &&
+          isString(item["id"]) &&
+          isString(item["name"]) &&
+          isString(item["reason"])
+        ) {
+          skipped.push({
+            id: item["id"],
+            name: item["name"],
+            reason: item["reason"]
+          });
+        }
+      }
+    }
+    const failed: CollectLinkedAssetsResult["failed"] = [];
+    if (Array.isArray(result["failed"])) {
+      for (const item of result["failed"]) {
+        if (
+          isRecord(item) &&
+          isString(item["id"]) &&
+          isString(item["name"]) &&
+          isString(item["reason"])
+        ) {
+          failed.push({
+            id: item["id"],
+            name: item["name"],
+            reason: item["reason"]
+          });
+        }
+      }
+    }
+    const interrupted = result["interrupted"] === true;
+    return { copied, skipped, failed, interrupted };
+  }
+
+  async copyToProject(args: {
+    userId: string;
+    assetId: string;
+    projectId: string;
+  }): Promise<{ asset: Asset; copied: boolean }> {
+    this.assertOwnerOrNotFound(args.userId);
+    try {
+      const reply = await this.callDaemon("assets.copyToProject", {
+        assetId: args.assetId,
+        projectId: args.projectId
+      });
+      const result = isRecord(reply.result) ? reply.result : {};
+      return {
+        asset: toAsset(replyBody(reply), this.ownerUserId),
+        copied: result["copied"] === true
+      };
+    } catch (error) {
+      mapDaemonError(error, { assetId: args.assetId });
+    }
+  }
+
+  async moveToProject(args: {
+    userId: string;
+    assetId: string;
+    projectId: string;
+  }): Promise<Asset> {
+    this.assertOwnerOrNotFound(args.userId);
+    try {
+      const reply = await this.callDaemon("assets.moveToProject", {
+        assetId: args.assetId,
+        projectId: args.projectId
+      });
+      return toAsset(replyBody(reply), this.ownerUserId);
+    } catch (error) {
+      mapDaemonError(error, { assetId: args.assetId });
+    }
+  }
+
+  // ── Maintenance ─────────────────────────────────────────────────────────
+
+  async rescan(args: {
+    userId: string;
+    projectId: string;
+    pruneMissing?: boolean;
+    reconcile?: boolean;
+  }): Promise<RescanAssetsResult> {
+    this.assertOwnerOrForbidden(args.userId);
+
+    // Delegate the full scan (including optional `reconcile: true` discovery,
+    // hash-matched moves, workspace_offline marking, and reference-checked
+    // pruning under FolderLock) directly to `nodetool-daemon`.
+    let reply: CallResult;
+    try {
+      reply = await this.callDaemon(
+        "assets.rescan",
+        defined({
+          projectId: args.projectId,
+          pruneMissing: args.pruneMissing === true,
+          reconcile: args.reconcile === true ? true : undefined
+        })
+      );
+    } catch (error) {
+      mapDaemonError(error);
+    }
+
+    const result = isRecord(reply.result) ? reply.result : {};
+    const asNumber = (key: string): number => {
+      const value = result[key];
+      return isNumber(value) ? value : 0;
+    };
+    const asOptionalNumber = (key: string): number | undefined => {
+      const value = result[key];
+      return isNumber(value) ? value : undefined;
+    };
+    const asOptionalIds = (key: string): string[] | undefined => {
+      const value = result[key];
+      if (!Array.isArray(value)) {
+        return undefined;
+      }
+      return value.filter(isString);
+    };
+
+    const out: {
+      updated: number;
+      missing: number;
+      pruned: number;
+      errors: number;
+      total: number;
+      files?: number;
+      created?: number;
+      moved?: number;
+      offline?: number;
+      online?: number;
+      createdAssetIds?: string[];
+      updatedAssetIds?: string[];
+      movedAssetIds?: string[];
+      offlineAssetIds?: string[];
+    } = {
+      updated: asNumber("updated"),
+      missing: asNumber("missing"),
+      pruned: asNumber("pruned"),
+      errors: asNumber("errors"),
+      total: asNumber("total")
+    };
+    const files = asOptionalNumber("files");
+    if (files !== undefined) {
+      out.files = files;
+    }
+    const created = asOptionalNumber("created");
+    if (created !== undefined) {
+      out.created = created;
+    }
+    const moved = asOptionalNumber("moved");
+    if (moved !== undefined) {
+      out.moved = moved;
+    }
+    const offline = asOptionalNumber("offline");
+    if (offline !== undefined) {
+      out.offline = offline;
+    }
+    const online = asOptionalNumber("online");
+    if (online !== undefined) {
+      out.online = online;
+    }
+    const createdAssetIds = asOptionalIds("createdAssetIds");
+    if (createdAssetIds !== undefined) {
+      out.createdAssetIds = createdAssetIds;
+    }
+    const updatedAssetIds = asOptionalIds("updatedAssetIds");
+    if (updatedAssetIds !== undefined) {
+      out.updatedAssetIds = updatedAssetIds;
+    }
+    const movedAssetIds = asOptionalIds("movedAssetIds");
+    if (movedAssetIds !== undefined) {
+      out.movedAssetIds = movedAssetIds;
+    }
+    const offlineAssetIds = asOptionalIds("offlineAssetIds");
+    if (offlineAssetIds !== undefined) {
+      out.offlineAssetIds = offlineAssetIds;
+    }
+    return out;
+  }
+}
+
+/**
+ * Open a dedicated `DaemonClient` connection (`nodetool-server-assets` by
+ * default) enforcing Q3 capability gating (`assets.unified.v1` + all required
+ * capabilities) and return a ready-to-use `DaemonAssetBackend` plus `close()`.
+ */
+export async function createDaemonAssetBackendConnection(
+  options: CreateDaemonAssetBackendConnectionOptions
+): Promise<DaemonAssetBackendConnection> {
+  const {
+    ownerUserId,
+    validateExternalPath,
+    identity,
+    want,
+    requireCapabilities,
+    ...connectRest
+  } = options;
+
+  const mergedCaps = [
+    ...new Set([
+      ...DAEMON_ASSET_BACKEND_CAPABILITIES,
+      ...(want ?? []),
+      ...(requireCapabilities ?? [])
+    ])
+  ];
+
+  let client: DaemonClient;
+  try {
+    client = await DaemonClient.connect({
+      ...connectRest,
+      identity: identity ?? {
+        kind: "trusted",
+        name: "nodetool-server-assets"
+      },
+      want: mergedCaps,
+      requireCapabilities: mergedCaps
+    });
+  } catch (error) {
+    mapDaemonError(error);
+  }
+
+  try {
+    const backend = new DaemonAssetBackend(client, {
+      ownerUserId,
+      validateExternalPath
+    });
+    return {
+      backend,
+      client,
+      async close(): Promise<void> {
+        await client.close();
+      }
+    };
+  } catch (error) {
+    await client.close().catch(() => undefined);
+    throw error;
+  }
+}
