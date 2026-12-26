@@ -1,16 +1,18 @@
 // Connect errors that the fake daemon cannot produce, through a node:net
 // whose createConnection fails a set number of times.
 
+import { EventEmitter } from "node:events";
 import { chmod, rm, unlink, writeFile } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { discover, handshake } from "../src/discovery.js";
+import { discover, handshake, requestRetire } from "../src/discovery.js";
 import { endpointFor } from "../src/endpoint.js";
 import { ClientErrorCode, DaemonClient, DaemonError } from "../src/index.js";
 import { WIRE_VERSION } from "../src/messages.js";
+import type { DaemonSocket } from "../src/windows-pipe.js";
 import { makeDataDir, startFakeDaemon, type FakeDaemon } from "./fake-daemon.js";
 
 const failures = vi.hoisted(() => ({ code: "", left: 0, redirectFrom: "", redirectTo: "" }));
@@ -150,5 +152,110 @@ describe("discovery", () => {
     expect(connected.welcome.protocol).toBe(WIRE_VERSION);
     expect(daemon.connections.at(-1)?.socket.bytesRead).toBeGreaterThan(0);
     connected.socket.destroy();
+  });
+
+  it("requestRetire treats missing socketDir as retired and retries or times out on BACKLOG_FULL without leaking internal codes", async () => {
+    const missingRoot = await makeDataDir("daemon-client-retire-missing");
+    dirs.push(missingRoot);
+    const missingEndpoint = await endpointFor(join(missingRoot, "data"));
+    // Remove socketDir so checkEndpointDir throws NOT_LISTENING.
+    await rm(missingEndpoint.socketDir, { recursive: true, force: true });
+    await expect(requestRetire(missingEndpoint, "1.0.0", 200)).resolves.toEqual({ outcome: "retired" });
+
+    // Backlog full retries until the daemon accepts and retires.
+    const daemon = await startFakeDaemon({
+      onRetire: (_retire, conn) => {
+        conn.socket.end();
+      }
+    });
+    fakes.push(daemon);
+    const endpoint = await endpointFor(daemon.dataDir);
+    failures.code = "EAGAIN";
+    failures.left = 2;
+    await expect(requestRetire(endpoint, "1.0.0", 500)).resolves.toEqual({ outcome: "retired" });
+    expect(failures.left).toBe(0);
+
+    // Persistent backlog full returns { outcome: "timeout" } instead of throwing internal backlog_full.
+    failures.code = "EAGAIN";
+    failures.left = 50;
+    await expect(requestRetire(endpoint, "1.0.0", 40)).resolves.toEqual({ outcome: "timeout" });
+    failures.left = 0;
+  });
+
+  it("handshake and requestRetire fail fast on pre-aborted signals and already-destroyed sockets", async () => {
+    const daemon = await startFakeDaemon();
+    fakes.push(daemon);
+    const endpoint = await endpointFor(daemon.dataDir);
+    const hello = {
+      protocol: { min: WIRE_VERSION, max: WIRE_VERSION },
+      client: { name: "sidecar", version: "", pid: process.pid, daemonVersion: "" },
+      database: endpoint.database,
+      instance: "0".repeat(32),
+      userId: "1",
+      app: { kind: "trusted" as const, name: "sidecar" },
+      want: []
+    };
+
+    const aborted = new AbortController();
+    aborted.abort();
+
+    const startHandshakeAbort = performance.now();
+    await expect(handshake(endpoint, hello, aborted.signal)).rejects.toMatchObject({ code: ClientErrorCode.closed });
+    expect(performance.now() - startHandshakeAbort).toBeLessThan(500);
+
+    const startRetireAbort = performance.now();
+    await expect(requestRetire(endpoint, "1.0.0", 75_000, aborted.signal)).rejects.toMatchObject({ code: ClientErrorCode.closed });
+    expect(performance.now() - startRetireAbort).toBeLessThan(500);
+    expect(daemon.connections).toHaveLength(0);
+
+    // Already-destroyed socket returned by connector must not hang handshake (5s) or requestRetire (75s).
+    const makeDestroyedSocket = (): DaemonSocket => {
+      const sock = new EventEmitter() as DaemonSocket;
+      Object.assign(sock, {
+        destroyed: true,
+        write: () => false,
+        end: () => sock,
+        pause: () => sock,
+        resume: () => sock,
+        cork: () => undefined,
+        uncork: () => undefined,
+        ref: () => sock,
+        unref: () => sock,
+        destroy: () => sock
+      });
+      return sock;
+    };
+    const pipeEndpoint = {
+      ...endpoint,
+      socket: "\\\\.\\pipe\\nodetool-daemon-fedcba9876543210"
+    };
+
+    const startHandshakeDestroyed = performance.now();
+    await expect(
+      handshake(pipeEndpoint, hello, undefined, async () => makeDestroyedSocket())
+    ).rejects.toMatchObject({ code: ClientErrorCode.offline, retryable: true });
+    expect(performance.now() - startHandshakeDestroyed).toBeLessThan(500);
+
+    const startRetireDestroyed = performance.now();
+    await expect(
+      requestRetire(pipeEndpoint, "1.0.0", 75_000, undefined, async () => makeDestroyedSocket())
+    ).resolves.toEqual({ outcome: "retired" });
+    expect(performance.now() - startRetireDestroyed).toBeLessThan(500);
+
+    // Signal aborted while connector is in flight must reject immediately before waiting on the socket.
+    const midAbort = new AbortController();
+    const startRetireMidAbort = performance.now();
+    await expect(
+      requestRetire(pipeEndpoint, "1.0.0", 75_000, midAbort.signal, async () => {
+        const sock = await new Promise<DaemonSocket>((resolvePromise, rejectPromise) => {
+          const realSock = createConnection({ path: endpoint.socket });
+          realSock.once("connect", () => resolvePromise(realSock));
+          realSock.once("error", rejectPromise);
+        });
+        midAbort.abort();
+        return sock;
+      })
+    ).rejects.toMatchObject({ code: ClientErrorCode.closed });
+    expect(performance.now() - startRetireMidAbort).toBeLessThan(500);
   });
 });

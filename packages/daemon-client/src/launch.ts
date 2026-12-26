@@ -23,6 +23,7 @@ import { ClientErrorCode, DaemonError } from "./errors.js";
 
 export const DAEMON_EXECUTABLE_NAME = process.platform === "win32" ? "nodetool-daemon.exe" : "nodetool-daemon";
 export const STATUS_PIPE_PREFIX = "\\\\.\\pipe\\nodetool-daemon-status-";
+const WINDOWS_EXIT_ACCEPT_GRACE_MS = 250;
 
 /** One launch result: `{result: "serving" | "lost_race" | ..., ...}`. */
 export type LaunchResult = Record<string, unknown>;
@@ -155,6 +156,7 @@ function launchDaemonWindows(
     let statusSocket: Socket | null = null;
     let childProcess: ReturnType<typeof spawn> | null = null;
     let server: Server | null = null;
+    let exitTimer: NodeJS.Timeout | undefined;
 
     const timer = setTimeout(
       () => finish(new DaemonError(ClientErrorCode.startFailed, "the daemon did not report its start in time", { subject: "start_timeout" }, true)),
@@ -169,6 +171,7 @@ function launchDaemonWindows(
       }
       settled = true;
       clearTimeout(timer);
+      clearTimeout(exitTimer);
       signal?.removeEventListener("abort", onAbort);
       statusSocket?.destroy();
       server?.close();
@@ -186,6 +189,8 @@ function launchDaemonWindows(
         return;
       }
       connected = true;
+      clearTimeout(exitTimer);
+      exitTimer = undefined;
       statusSocket = socket;
       socket.setEncoding("utf8");
       socket.on("data", (chunk: string) => {
@@ -225,8 +230,13 @@ function launchDaemonWindows(
         );
       });
       childProcess.once("exit", () => {
-        if (!connected) {
-          setImmediate(() => finish(parseLaunchLine(text)));
+        if (!connected && !settled) {
+          const graceMs = Math.min(WINDOWS_EXIT_ACCEPT_GRACE_MS, Math.max(0, deadline - performance.now()));
+          exitTimer = setTimeout(() => {
+            if (!connected && !settled) {
+              finish(parseLaunchLine(text));
+            }
+          }, graceMs);
         }
       });
     });
