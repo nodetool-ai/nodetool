@@ -9490,6 +9490,10 @@
           "button": "Get bf16.ai API key",
           "tooltip": "Go to bf16.ai API keys page"
         },
+        "SIDEHOP_API_KEY": {
+          "button": "Get Sidehop API key",
+          "tooltip": "Go to Sidehop API keys page"
+        },
         "HF_TOKEN": {
           "button": "Get Hugging Face token",
           "tooltip": "Go to Hugging Face tokens page"

@@ -52,6 +52,8 @@ describe("providerDisplay", () => {
       expect(getProviderDisplayName("node_llama_cpp")).toBe("llama.cpp");
       expect(getProviderDisplayName("bf16")).toBe("bf16.ai");
       expect(getProviderUrl("bf16")).toBe("https://bf16.ai");
+      expect(getProviderDisplayName("sidehop")).toBe("Sidehop");
+      expect(getProviderUrl("sidehop")).toBe("https://sidehop.com/");
       expect(getProviderDisplayName(undefined)).toBe("");
     });
   });

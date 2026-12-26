@@ -185,6 +185,7 @@ const STUB_PROVIDER_SECRET_KEYS: Record<string, string | null> = {
   morse: "MORSE_API_KEY",
   atlara: "ATLARA_API_KEY",
   bf16: "BF16_API_KEY",
+  sidehop: "SIDEHOP_API_KEY",
   huggingface: "HF_TOKEN",
   replicate: "REPLICATE_API_TOKEN",
   kie: "KIE_API_KEY",

@@ -841,6 +841,15 @@ export const PROVIDER_META: ProviderMeta[] = [
     docsUrl: "https://bf16.ai/docs"
   },
   {
+    key: "SIDEHOP_API_KEY",
+    providerId: PROVIDER_IDS.SIDEHOP,
+    name: "Sidehop",
+    description: "Open and uncensored chat models on one key through an OpenAI-compatible API.",
+    section: "gateways",
+    makes: ["chat"],
+    docsUrl: "https://sidehop.com/docs/"
+  },
+  {
     key: "SERPAPI_API_KEY",
     name: "SerpAPI",
     description: "Web search via SerpAPI.",

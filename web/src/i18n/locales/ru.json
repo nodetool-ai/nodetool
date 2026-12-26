@@ -9772,6 +9772,10 @@
           "button": "Получить API-ключ bf16.ai",
           "tooltip": "Перейти на страницу API-ключей bf16.ai"
         },
+        "SIDEHOP_API_KEY": {
+          "button": "Получить API-ключ Sidehop",
+          "tooltip": "Перейти на страницу API-ключей Sidehop"
+        },
         "HF_TOKEN": {
           "button": "Получить токен Hugging Face",
           "tooltip": "Перейти на страницу токенов Hugging Face"
