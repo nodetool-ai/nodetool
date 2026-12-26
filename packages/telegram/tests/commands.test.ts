@@ -52,6 +52,7 @@ function deps(options: {
     currentThreadId: ReturnType<typeof vi.fn>;
     queueDepth: ReturnType<typeof vi.fn>;
     isRunning: ReturnType<typeof vi.fn>;
+    invalidateSession: ReturnType<typeof vi.fn>;
   };
 } {
   const identity = {
@@ -73,7 +74,8 @@ function deps(options: {
       options.threadId === undefined ? "telegram-55-abcd1234-1" : options.threadId
     ),
     queueDepth: vi.fn(() => options.queueDepth ?? 0),
-    isRunning: vi.fn(() => options.running ?? false)
+    isRunning: vi.fn(() => options.running ?? false),
+    invalidateSession: vi.fn()
   };
   const fetchImpl = (options.health ??
     (async () =>
@@ -106,6 +108,17 @@ describe("parseCommand", () => {
     expect(parseCommand("what is 10/5")).toBeNull();
     expect(parseCommand("hello")).toBeNull();
   });
+
+  it("does not misparse file paths or non-whitespace suffixes as commands", () => {
+    expect(parseCommand("/unlink/notes.txt")).toBeNull();
+    expect(
+      parseCommand("/unlink/notes.txt", [{ type: "bot_command", offset: 0, length: 7 }])
+    ).toBeNull();
+    expect(parseCommand("/etc/hosts")).toBeNull();
+    expect(parseCommand("/new-feature")).toBeNull();
+    expect(parseCommand("/stop:now")).toBeNull();
+    expect(parseCommand("/start@NodeToolBot/extra")).toBeNull();
+  });
 });
 
 describe("isAllowedUser", () => {
@@ -125,11 +138,12 @@ describe("/start", () => {
     expect(outcome.replies[0]).toContain("Linked to NodeTool user user-7");
   });
 
-  it("completes a deep-link code the server accepts", async () => {
+  it("completes a deep-link code the server accepts and invalidates any existing session", async () => {
     const d = deps({ deepLink: { ok: true } });
     const outcome = await handleCommand(d, { command: "start", args: "code-1", ...INPUT });
 
     expect(d.identity.completeDeepLink).toHaveBeenCalledWith("12345", "code-1");
+    expect(d.router.invalidateSession).toHaveBeenCalledWith("12345");
     expect(outcome.replies[0]).toContain("Linked.");
   });
 
@@ -176,16 +190,18 @@ describe("/link and /unlink", () => {
     expect(outcome.replies[0]).toContain("single-user");
   });
 
-  it("unlinks, and says so when there was nothing to unlink", async () => {
+  it("unlinks, drops the router session, and says so when there was nothing to unlink", async () => {
     const linked = deps({});
     expect((await handleCommand(linked, { command: "unlink", args: "", ...INPUT })).replies[0]).toContain(
       "Unlinked."
     );
+    expect(linked.router.invalidateSession).toHaveBeenCalledWith("12345");
 
     const never = deps({ unlinked: false });
     expect((await handleCommand(never, { command: "unlink", args: "", ...INPUT })).replies[0]).toContain(
       "was not linked"
     );
+    expect(never.router.invalidateSession).toHaveBeenCalledWith("12345");
   });
 });
 
