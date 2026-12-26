@@ -365,6 +365,8 @@ export function buildAndStageNativeService({
     const tmpStage = fs.mkdtempSync(path.join(path.dirname(resolvedStageDir), `.${path.basename(resolvedStageDir)}.tmp-`));
     try {
       // 1. Build and stage nodetool-daemon, nodetool-scheduler, nodetool-migrate + modules.
+      // Defer runtime library bundling until after stripStagedBinaries so patchelf/codesign
+      // runs once on stripped binaries rather than before strip.
       // buildAndStageDaemon invokes runner(cmd, args, env), so adapt it to { env, cwd }.
       const daemonRes = buildAndStageDaemon({
         prebuiltDir,
@@ -373,6 +375,7 @@ export function buildAndStageNativeService({
         repoRoot,
         platform,
         arch,
+        bundleLibs: false,
         verify: false,
         skipSmoke: true,
         env,
