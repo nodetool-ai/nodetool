@@ -82,16 +82,129 @@ describe("applyConfig()", () => {
     expect(result.inputFields[0].default).toBe(-1);
   });
 
-  it("applies field override — propType change", () => {
+  it("applies field override — propType change to media updates tsType and default", () => {
     const spec = makeSpec({
       inputFields: [
-        makeField({ name: "image_path", propType: "str", default: "" })
+        makeField({
+          name: "image_path",
+          propType: "str",
+          tsType: "string",
+          default: ""
+        }),
+        makeField({
+          name: "video_url",
+          propType: "str",
+          tsType: "string",
+          default: "https://example.com/clip.mp4"
+        }),
+        makeField({
+          name: "audio_url",
+          propType: "str",
+          tsType: "string",
+          default: ""
+        })
       ]
     });
     const result = applyConfig(spec, {
-      fieldOverrides: { image_path: { propType: "image" } }
+      fieldOverrides: {
+        image_path: { propType: "image" },
+        video_url: { propType: "video" },
+        audio_url: { propType: "audio" }
+      }
     });
-    expect(result.inputFields[0].propType).toBe("image");
+    expect(result.inputFields[0]).toMatchObject({
+      propType: "image",
+      tsType: "image",
+      default: null
+    });
+    expect(result.inputFields[1]).toMatchObject({
+      propType: "video",
+      tsType: "video",
+      default: null
+    });
+    expect(result.inputFields[2]).toMatchObject({
+      propType: "audio",
+      tsType: "audio",
+      default: null
+    });
+  });
+
+  it("applies field override — propType change to list updates tsType and default", () => {
+    const spec = makeSpec({
+      inputFields: [
+        makeField({
+          name: "image_input",
+          propType: "list[str]",
+          tsType: "string[]",
+          default: ["https://example.com/a.png"]
+        }),
+        makeField({
+          name: "videos",
+          propType: "str",
+          tsType: "string",
+          default: ""
+        })
+      ]
+    });
+    const result = applyConfig(spec, {
+      fieldOverrides: {
+        image_input: { propType: "list[image]" },
+        videos: { propType: "list[video]" }
+      }
+    });
+    expect(result.inputFields[0]).toMatchObject({
+      propType: "list[image]",
+      tsType: "image[]",
+      default: []
+    });
+    expect(result.inputFields[1]).toMatchObject({
+      propType: "list[video]",
+      tsType: "video[]",
+      default: []
+    });
+  });
+
+  it("preserves explicit default and tsType when provided alongside propType override", () => {
+    const spec = makeSpec({
+      inputFields: [
+        makeField({ name: "mask", propType: "str", tsType: "string", default: "" })
+      ]
+    });
+    const result = applyConfig(spec, {
+      fieldOverrides: {
+        mask: { propType: "image", tsType: "custom", default: "explicit" }
+      }
+    });
+    expect(result.inputFields[0]).toMatchObject({
+      propType: "image",
+      tsType: "custom",
+      default: "explicit"
+    });
+  });
+
+  it("clears stale enumRef and enumValues when overriding enum propType to non-enum", () => {
+    const spec = makeSpec({
+      inputFields: [
+        makeField({
+          name: "source",
+          propType: "enum",
+          tsType: "enum",
+          default: "a",
+          enumRef: "Source",
+          enumValues: ["a", "b"]
+        })
+      ]
+    });
+    const result = applyConfig(spec, {
+      fieldOverrides: { source: { propType: "image" } }
+    });
+    expect(result.inputFields[0]).toMatchObject({
+      propType: "image",
+      tsType: "image",
+      default: null
+    });
+    expect(result.inputFields[0].enumRef).toBeUndefined();
+    expect(result.inputFields[0].enumValues).toBeUndefined();
   });
 
   it("renames enum via enumOverrides", () => {

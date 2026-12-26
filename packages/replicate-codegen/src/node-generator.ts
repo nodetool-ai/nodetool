@@ -3,7 +3,78 @@
  * onto a parsed NodeSpec so the manifest reflects per-model customisations.
  */
 
-import type { NodeSpec, NodeConfig } from "./types.js";
+import type { FieldDef, NodeSpec, NodeConfig } from "./types.js";
+
+const MEDIA_PROP_TYPES = new Set(["image", "video", "audio"]);
+
+function tsTypeForPropType(propType: string): string {
+  if (propType.startsWith("list[") && propType.endsWith("]")) {
+    const inner = propType.slice(5, -1).trim();
+    return `${tsTypeForPropType(inner)}[]`;
+  }
+  if (propType === "list") return "any[]";
+  if (propType === "dict" || propType.startsWith("dict[")) return "object";
+
+  switch (propType) {
+    case "str":
+      return "string";
+    case "int":
+    case "float":
+      return "number";
+    case "bool":
+      return "boolean";
+    case "image":
+      return "image";
+    case "video":
+      return "video";
+    case "audio":
+      return "audio";
+    case "enum":
+      return "enum";
+    default:
+      return "any";
+  }
+}
+
+function defaultForOverriddenPropType(
+  propType: string,
+  currentDefault: FieldDef["default"]
+): FieldDef["default"] {
+  if (MEDIA_PROP_TYPES.has(propType)) {
+    return null;
+  }
+  if (propType === "list" || propType.startsWith("list[")) {
+    return [];
+  }
+  if (propType === "dict" || propType.startsWith("dict[")) {
+    return currentDefault !== null &&
+      typeof currentDefault === "object" &&
+      !Array.isArray(currentDefault)
+      ? currentDefault
+      : null;
+  }
+  if (propType === "str") {
+    return typeof currentDefault === "string" || currentDefault === null
+      ? currentDefault
+      : "";
+  }
+  if (propType === "int") {
+    return typeof currentDefault === "number" || currentDefault === null
+      ? currentDefault
+      : 0;
+  }
+  if (propType === "float") {
+    return typeof currentDefault === "number" || currentDefault === null
+      ? currentDefault
+      : 0.0;
+  }
+  if (propType === "bool") {
+    return typeof currentDefault === "boolean" || currentDefault === null
+      ? currentDefault
+      : false;
+  }
+  return currentDefault;
+}
 
 export function applyConfig(spec: NodeSpec, config: NodeConfig): NodeSpec {
   spec = {
@@ -60,6 +131,25 @@ export function applyConfig(spec: NodeSpec, config: NodeConfig): NodeSpec {
       const override = config.fieldOverrides![f.name];
       if (!override) return f;
       const merged = { ...f, ...override };
+      if (override.propType !== undefined && override.propType !== f.propType) {
+        if (override.tsType === undefined) {
+          merged.tsType = tsTypeForPropType(override.propType);
+        }
+        if (!("default" in override)) {
+          merged.default = defaultForOverriddenPropType(
+            override.propType,
+            f.default
+          );
+        }
+        if (override.propType !== "enum" && f.propType === "enum") {
+          if (!("enumRef" in override)) {
+            delete merged.enumRef;
+          }
+          if (!("enumValues" in override)) {
+            delete merged.enumValues;
+          }
+        }
+      }
       if (override.enumRef) {
         const enumDef = spec.enums.find((e) => e.name === override.enumRef);
         if (enumDef) {
