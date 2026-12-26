@@ -1,20 +1,16 @@
 /**
- * The Drizzle side of the store port's generation, asset-source, timeline
- * and key methods (docs/plans/native-apps/sidecar.md, section 3.4). The
- * generation record methods live in `@nodetool-ai/execution`, so a host
- * without this server reaches them too. The daemon side of the same methods
- * is `packages/daemon-store`. Each method's contract and its daemon mapping
- * are on the port, in `@nodetool-ai/runtime-core`.
+ * Generation, asset-source, timeline, and key methods on the server store port
+ * (docs/plans/native-apps/sidecar.md, section 3.4).
+ *
+ * Asset creation from files, streams, and staged imports routes through
+ * `AssetBackend` (`getServerAssetBackend(userId)`) so both `DaemonAssetBackend`
+ * and `WorkspaceAssetBackend` share identical placement, provenance, duration
+ * probing, thumbnails, and proxy scheduling.
  */
-// `saveProjectAsset` resolves the project folder through the server's
+// `WorkspaceAssetBackend` resolves project folders through the server's
 // resolver, which loading this module installs.
 import "../lib/workflow-workspace.js";
-import { createWriteStream } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { pipeline } from "node:stream/promises";
-import { Asset, TimelineSequence, getSecret } from "@nodetool-ai/models";
+import { type Asset, TimelineSequence, getSecret } from "@nodetool-ai/models";
 import {
   drizzleGenerationRecords,
   type DrizzleGenerationRecords
@@ -27,7 +23,8 @@ import type {
   WriteRefusal
 } from "@nodetool-ai/runtime";
 import { getMaxLocalUploadBytes, UploadTooLargeError } from "@nodetool-ai/storage";
-import { saveProjectAsset } from "@nodetool-ai/asset-services/project-asset";
+import { AssetNotFoundError } from "@nodetool-ai/asset-services/backend";
+import { getServerAssetBackend } from "../lib/asset-backend.js";
 
 type GenerationModelInterfaces = DrizzleGenerationRecords &
   Pick<
@@ -117,11 +114,11 @@ async function* boundedChunks(
 }
 
 /**
- * Save a local file as an asset in its project folder. The folder copies the
- * file with a bounded streaming copy, and the caller keeps the file.
+ * Save a local file as an asset in its project folder through `AssetBackend`.
  */
 async function assetFromFile(args: AssetFromFileParams): Promise<AssetInfoEntry> {
-  const asset = await saveProjectAsset({
+  const backend = getServerAssetBackend(args.userId);
+  const asset = await backend.save({
     projectId: args.projectId,
     userId: args.userId,
     name: args.name,
@@ -131,8 +128,6 @@ async function assetFromFile(args: AssetFromFileParams): Promise<AssetInfoEntry>
       node_id: args.nodeId ?? null,
       job_id: args.jobId ?? null
     },
-    // No explicit parent means the user's home folder, as `createAsset` and
-    // the upload path default it.
     parentId: args.parentId ?? args.userId,
     ...(args.directory !== undefined &&
       args.directory !== null && { directory: args.directory }),
@@ -141,7 +136,7 @@ async function assetFromFile(args: AssetFromFileParams): Promise<AssetInfoEntry>
       args.metadata && Object.keys(args.metadata).length > 0
         ? args.metadata
         : null,
-    localPath: args.filePath
+    source: { kind: "file", localPath: args.filePath }
   });
   return assetInfo(asset);
 }
@@ -151,43 +146,90 @@ export function generationModelInterfaces(): GenerationModelInterfaces {
     ...drizzleGenerationRecords(),
     createAssetFromFile: assetFromFile,
     createAssetFromStream: async (args) => {
-      // Drizzle stages nothing, so `onStaged` never runs and the output's
-      // `pending_import` stays null. The bytes go to a scratch file chunk by
-      // chunk, and the project folder copies that file the same way. A
-      // replay of a stable id answers the stored asset without a read.
-      if (args.id !== undefined) {
-        const replayed = await Asset.find(args.userId, args.id);
-        if (replayed) return assetInfo(replayed);
+      const backend = getServerAssetBackend(args.userId);
+      const chunks = boundedChunks(args.stream, args.name, args.signal);
+      const streamSource: {
+        kind: "stream";
+        stream: AsyncIterable<Uint8Array>;
+        signal?: AbortSignal;
+      } = {
+        kind: "stream",
+        stream: chunks
+      };
+      if (args.signal) {
+        streamSource.signal = args.signal;
       }
-      const dir = await mkdtemp(join(tmpdir(), "nodetool-asset-stream-"));
+      type MutableSaveInput = {
+        -readonly [K in keyof Parameters<typeof backend.save>[0]]: Parameters<
+          typeof backend.save
+        >[0][K];
+      };
+      const saveInput: MutableSaveInput = {
+        userId: args.userId,
+        projectId: args.projectId,
+        name: args.name,
+        contentType: args.contentType,
+        parentId: args.parentId ?? args.userId,
+        provenance: {
+          workflow_id: args.workflowId ?? null,
+          node_id: args.nodeId ?? null,
+          job_id: args.jobId ?? null
+        },
+        metadata:
+          args.metadata && Object.keys(args.metadata).length > 0
+            ? args.metadata
+            : null,
+        source: streamSource
+      };
+      if (args.id !== undefined) {
+        saveInput.id = args.id;
+      }
+      if (args.directory !== undefined && args.directory !== null) {
+        saveInput.directory = args.directory;
+      }
+      // `onStaged` records `pending_import` lease handoff on daemon-staged
+      // uploads; workspace-backed saves stage no external daemon handle.
+      if (backend.kind === "daemon" && args.onStaged) {
+        const onStaged = args.onStaged;
+        saveInput.onStaged = async (staged) => {
+          await onStaged({
+            handle: staged.handle,
+            assetId: staged.assetId
+          });
+        };
+      }
+      const asset = await backend.save(saveInput);
+      return assetInfo(asset);
+    },
+    importStagedAsset: async (args): Promise<StagedAssetImportResult> => {
+      const backend = getServerAssetBackend(args.userId);
       try {
-        const filePath = join(dir, "bytes");
-        const chunks = boundedChunks(args.stream, args.name, args.signal);
-        const file = createWriteStream(filePath, { flags: "wx" });
-        if (args.signal) await pipeline(chunks, file, { signal: args.signal });
-        else await pipeline(chunks, file);
-        return await assetFromFile({
-          ...(args.id !== undefined && { id: args.id }),
+        const committed = await backend.commitStaged({
           userId: args.userId,
-          projectId: args.projectId,
-          workflowId: args.workflowId,
-          jobId: args.jobId,
-          nodeId: args.nodeId,
-          name: args.name,
-          contentType: args.contentType,
+          handle: args.handle,
           parentId: args.parentId,
-          ...(args.directory !== undefined && { directory: args.directory }),
-          metadata: args.metadata,
-          filePath
+          metadata:
+            args.metadata && Object.keys(args.metadata).length > 0
+              ? args.metadata
+              : null,
+          provenance: {
+            workflow_id: args.workflowId ?? null,
+            node_id: args.nodeId ?? null,
+            job_id: args.jobId ?? null
+          }
         });
-      } finally {
-        await rm(dir, { recursive: true, force: true });
+        return {
+          ok: true,
+          asset: assetInfo(committed.asset),
+          replayed: committed.replayed
+        };
+      } catch (error) {
+        if (error instanceof AssetNotFoundError) {
+          return { ok: false, error: "not_found" };
+        }
+        throw error;
       }
     },
-    importStagedAsset: async (): Promise<StagedAssetImportResult> => ({
-      ok: false,
-      error: "not_found"
-    }),
     loadTimelineDocument: async ({ userId, id }) => {
       const sequence = await TimelineSequence.findById(id);
       if (!sequence || sequence.user_id !== userId) return null;

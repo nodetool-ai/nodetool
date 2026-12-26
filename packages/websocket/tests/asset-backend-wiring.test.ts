@@ -1,0 +1,600 @@
+/**
+ * Phase 4 Asset Service Unification (O1) wiring tests for `packages/websocket`:
+ *  (a) Q4 direct-to-staging multipart upload when `json` precedes `file` on
+ *      `DaemonAssetBackend`, discard on error/truncation, and `/tmp` fallback
+ *      when `file` precedes `json` or on `WorkspaceAssetBackend`.
+ *  (b) Q3 full-backend fallback to `WorkspaceAssetBackend` when a pinned older
+ *      daemon lacks `assets.unified.v1` (`AssetUnsupportedError`).
+ *  (c) R8 multi-tenant isolation (`WorkspaceAssetBackend` always selected for
+ *      non-`"1"` users and whenever `usingDaemonDb` is false).
+ *  (d) `POST /api/assets/replace` working on `WorkspaceAssetBackend` (no longer
+ *      returning 501), including optimistic `expected_updated_at` conflict 409.
+ *  (e) Typed `AssetBackendError` mapping on tRPC `assets.*` routes.
+ */
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import Fastify, { type FastifyInstance } from "fastify";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Asset, ModelObserver, closeDb, initTestDb } from "@nodetool-ai/models";
+import {
+  AssetConflictError,
+  AssetForbiddenError,
+  AssetInUseError,
+  AssetNotFoundError,
+  AssetUnsupportedError,
+  AssetValidationError,
+  WorkspaceAssetBackend,
+  clearAssetBackendResolver,
+  resolveAssetBackend,
+  setAssetBackendResolver,
+  type AssetBackend,
+  type CommitStagedAssetInput,
+  type SaveAssetInput,
+  type StageAssetInput,
+  type StagedAssetHandle
+} from "@nodetool-ai/asset-services/backend";
+import {
+  createLocalWorkspace,
+  setProjectFolderResolver
+} from "@nodetool-ai/runtime";
+import {
+  FileStorageAdapter,
+  InMemoryStorageAdapter,
+  type StorageAdapter
+} from "@nodetool-ai/storage";
+
+const storageMocks = vi.hoisted(() => ({
+  adapter: null as StorageAdapter | null
+}));
+
+vi.mock("@nodetool-ai/asset-services/storage", async (orig) => {
+  const actual = await orig<typeof import("@nodetool-ai/asset-services/storage")>();
+  return {
+    ...actual,
+    getAssetAdapter: () => storageMocks.adapter ?? actual.getAssetAdapter()
+  };
+});
+
+import assetsRoutes from "../src/routes/assets.js";
+import {
+  connectServerAssetBackend,
+  installServerAssetBackendResolver
+} from "../src/lib/asset-backend.js";
+import { handleAssetsRoot } from "../src/http-api.js";
+import { LOCAL_DAEMON_OWNER_ID } from "../src/lib/local-daemon-mode.js";
+import { appRouter } from "../src/trpc/router.js";
+import { createCallerFactory } from "../src/trpc/index.js";
+import type { Context } from "../src/trpc/context.js";
+
+const createCaller = createCallerFactory(appRouter);
+
+function makeTrpcContext(userId = "1"): Context {
+  return {
+    userId,
+    registry: {} as never,
+    apiOptions: { metadataRoots: [], registry: {} as never } as never,
+    pythonBridge: {} as never,
+    getPythonBridgeReady: () => false
+  } as Context;
+}
+
+/** Build a multipart body with parts in exact caller-specified order. */
+function orderedMultipartBody(
+  boundary: string,
+  parts: Array<
+    | { kind: "field"; name: string; value: string }
+    | {
+        kind: "file";
+        name: string;
+        filename: string;
+        contentType: string;
+        bytes: Uint8Array;
+      }
+  >
+): Buffer {
+  const chunks: Buffer[] = [];
+  for (const part of parts) {
+    chunks.push(Buffer.from(`--${boundary}\r\n`));
+    if (part.kind === "field") {
+      chunks.push(
+        Buffer.from(
+          `Content-Disposition: form-data; name="${part.name}"\r\n\r\n${part.value}\r\n`
+        )
+      );
+    } else {
+      chunks.push(
+        Buffer.from(
+          `Content-Disposition: form-data; name="${part.name}"; filename="${part.filename}"\r\nContent-Type: ${part.contentType}\r\n\r\n`
+        )
+      );
+      chunks.push(Buffer.from(part.bytes));
+      chunks.push(Buffer.from("\r\n"));
+    }
+  }
+  chunks.push(Buffer.from(`--${boundary}--\r\n`));
+  return Buffer.concat(chunks);
+}
+
+describe("Phase 4 AssetBackend wiring (Q3, Q4, R8, replace)", () => {
+  let tmpRoot: string;
+
+  beforeEach(async () => {
+    tmpRoot = await mkdtemp(join(tmpdir(), "nodetool-p4-wiring-"));
+    clearAssetBackendResolver();
+    initTestDb();
+  });
+
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    clearAssetBackendResolver();
+    setProjectFolderResolver(null);
+    storageMocks.adapter = null;
+    ModelObserver.clear();
+    await closeDb().catch(() => undefined);
+    await rm(tmpRoot, { recursive: true, force: true });
+  });
+
+  describe("Q3 full-backend fallback & R8 multi-tenant isolation", () => {
+    it("falls back cleanly as a whole to WorkspaceAssetBackend when daemon lacks assets.unified.v1 (Q3)", async () => {
+      const connect = vi.fn(async () => {
+        throw new AssetUnsupportedError(
+          "Daemon lacks required asset capabilities: assets.unified.v1"
+        );
+      });
+
+      const handle = await connectServerAssetBackend({
+        database: join(tmpRoot, "nodetool.sqlite3"),
+        start: false,
+        connect
+      });
+
+      expect(connect).toHaveBeenCalledTimes(1);
+      expect(handle.mode).toBe("workspace_fallback");
+      expect(handle.connection).toBeNull();
+      expect(handle.daemonBackend).toBeNull();
+      expect(handle.workspaceBackend.kind).toBe("workspace");
+
+      installServerAssetBackendResolver({
+        usingDaemonDb: () => true,
+        daemonBackend: handle.daemonBackend,
+        workspaceBackend: handle.workspaceBackend
+      });
+
+      // Every caller — including local owner "1" — resolves to the unified WorkspaceAssetBackend.
+      expect(resolveAssetBackend(LOCAL_DAEMON_OWNER_ID).kind).toBe("workspace");
+      expect(resolveAssetBackend("user-2").kind).toBe("workspace");
+      await handle.close();
+    });
+
+    it("selects DaemonAssetBackend ONLY for local owner '1' when usingDaemonDb is true, and WorkspaceAssetBackend for all other tenants (R8)", async () => {
+      const close = vi.fn(async () => undefined);
+      const fakeDaemonBackend = {
+        kind: "daemon" as const,
+        textDocuments: {} as AssetBackend["textDocuments"]
+      } as unknown as AssetBackend;
+
+      const handle = await connectServerAssetBackend({
+        database: join(tmpRoot, "nodetool.sqlite3"),
+        start: false,
+        connect: async () => ({
+          backend: fakeDaemonBackend as never,
+          client: {} as never,
+          close
+        })
+      });
+
+      expect(handle.mode).toBe("daemon");
+      expect(handle.daemonBackend?.kind).toBe("daemon");
+
+      let daemonActive = true;
+      installServerAssetBackendResolver({
+        usingDaemonDb: () => daemonActive,
+        daemonBackend: handle.daemonBackend,
+        workspaceBackend: handle.workspaceBackend
+      });
+
+      // Local owner "1" in daemon mode gets DaemonAssetBackend.
+      expect(resolveAssetBackend(LOCAL_DAEMON_OWNER_ID).kind).toBe("daemon");
+      // Any other user (multi-tenant, API user, guest) ALWAYS gets WorkspaceAssetBackend.
+      expect(resolveAssetBackend("user-2").kind).toBe("workspace");
+      expect(resolveAssetBackend("guest_ana").kind).toBe("workspace");
+      expect(resolveAssetBackend("10").kind).toBe("workspace");
+
+      // Multi-tenant / Postgres / SQLite (usingDaemonDb = false) ALWAYS gets WorkspaceAssetBackend even for "1".
+      daemonActive = false;
+      expect(resolveAssetBackend(LOCAL_DAEMON_OWNER_ID).kind).toBe("workspace");
+      expect(resolveAssetBackend("user-2").kind).toBe("workspace");
+
+      await handle.close();
+      expect(close).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("Q4 direct-to-staging multipart uploads", () => {
+    let app: FastifyInstance;
+    let stagingDir: string;
+    let stageCalls: StageAssetInput[];
+    let commitCalls: CommitStagedAssetInput[];
+    let discardCalls: Array<{ userId: string; handle: string }>;
+    let saveCalls: SaveAssetInput[];
+    let stagedBytesByHandle: Map<string, Buffer>;
+
+    beforeEach(async () => {
+      stagingDir = join(tmpRoot, "daemon-staging");
+      const storageDir = join(tmpRoot, "storage");
+      storageMocks.adapter = new FileStorageAdapter(storageDir);
+
+      stageCalls = [];
+      commitCalls = [];
+      discardCalls = [];
+      saveCalls = [];
+      stagedBytesByHandle = new Map();
+
+      let nextHandle = 0;
+      const fakeDaemon: Partial<AssetBackend> = {
+        kind: "daemon",
+        async stage(input: StageAssetInput): Promise<StagedAssetHandle> {
+          stageCalls.push(input);
+          nextHandle += 1;
+          const handle = `stage-${nextHandle}`;
+          const assetId = `${String(nextHandle).padStart(32, "0")}`;
+          const stagingPath = join(tmpRoot, `${handle}.part`);
+          // Match C++ `assets.stage` which pre-creates the empty `.part` file.
+          await writeFile(stagingPath, new Uint8Array(0));
+          return { handle, assetId, stagingPath };
+        },
+        async commitStaged(input: CommitStagedAssetInput) {
+          commitCalls.push(input);
+          const stagingPath = join(tmpRoot, `${input.handle}.part`);
+          const bytes = await readFile(stagingPath);
+          stagedBytesByHandle.set(input.handle, bytes);
+          const asset = new Asset({
+            id: "a".repeat(32),
+            user_id: input.userId,
+            project_id: "default",
+            parent_id: input.parentId ?? input.userId,
+            name: "clip.txt",
+            content_type: input.contentType ?? "text/plain",
+            size: bytes.byteLength,
+            workspace_path: "Imported/clip.txt",
+            metadata: input.metadata ?? null
+          });
+          return { asset, replayed: false };
+        },
+        async discardStaged(args) {
+          discardCalls.push(args);
+          await rm(join(tmpRoot, `${args.handle}.part`), { force: true });
+        },
+        async save(input: SaveAssetInput) {
+          saveCalls.push(input);
+          let size = 0;
+          if (input.source?.kind === "file") {
+            size = (await readFile(input.source.localPath)).byteLength;
+          } else if (input.source?.kind === "bytes") {
+            size = input.source.bytes.byteLength;
+          }
+          return new Asset({
+            id: "b".repeat(32),
+            user_id: input.userId,
+            project_id: input.projectId ?? "default",
+            parent_id: input.parentId ?? input.userId,
+            name: input.name,
+            content_type: input.contentType,
+            size,
+            workspace_path: `${input.directory ?? "Imported"}/${input.name}`,
+            metadata: input.metadata ?? null
+          });
+        }
+      };
+
+      setAssetBackendResolver(() => fakeDaemon as AssetBackend);
+
+      app = Fastify();
+      app.addContentTypeParser("*", { parseAs: "buffer" }, (_req, body, done) =>
+        done(null, body)
+      );
+      app.addHook("onRequest", async (req) => {
+        req.userId = LOCAL_DAEMON_OWNER_ID;
+      });
+      await app.register(assetsRoutes, { apiOptions: {} });
+      void stagingDir;
+    });
+
+    afterEach(async () => {
+      await app?.close();
+    });
+
+    it("streams directly into daemon stagingPath when json arrives before file (no /tmp double-copy)", async () => {
+      const boundary = "q4-json-first";
+      const payloadBytes = Buffer.from("direct-staged-multipart-bytes");
+      const payload = orderedMultipartBody(boundary, [
+        {
+          kind: "field",
+          name: "json",
+          value: JSON.stringify({
+            name: "clip.txt",
+            content_type: "text/plain",
+            parent_id: LOCAL_DAEMON_OWNER_ID,
+            directory: "Imported/Shots"
+          })
+        },
+        {
+          kind: "file",
+          name: "file",
+          filename: "clip.txt",
+          contentType: "text/plain",
+          bytes: payloadBytes
+        }
+      ]);
+
+      const res = await app.inject({
+        method: "POST",
+        url: "/api/assets",
+        headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
+        payload
+      });
+
+      expect(res.statusCode, res.body).toBe(200);
+      expect(stageCalls).toHaveLength(1);
+      expect(stageCalls[0]).toMatchObject({
+        userId: LOCAL_DAEMON_OWNER_ID,
+        name: "clip.txt",
+        contentType: "text/plain",
+        directory: "Imported/Shots"
+      });
+      expect(commitCalls).toHaveLength(1);
+      expect(commitCalls[0]?.handle).toBe("stage-1");
+      expect(saveCalls).toHaveLength(0);
+      expect(discardCalls).toHaveLength(0);
+      expect(stagedBytesByHandle.get("stage-1")?.toString("utf8")).toBe(
+        "direct-staged-multipart-bytes"
+      );
+    });
+
+    it("falls back cleanly to /tmp staging + backend.save when file arrives before json", async () => {
+      const boundary = "q4-file-first";
+      const payloadBytes = Buffer.from("file-before-json-bytes");
+      const payload = orderedMultipartBody(boundary, [
+        {
+          kind: "file",
+          name: "file",
+          filename: "late.txt",
+          contentType: "text/plain",
+          bytes: payloadBytes
+        },
+        {
+          kind: "field",
+          name: "json",
+          value: JSON.stringify({
+            name: "late.txt",
+            content_type: "text/plain",
+            parent_id: LOCAL_DAEMON_OWNER_ID
+          })
+        }
+      ]);
+
+      const res = await app.inject({
+        method: "POST",
+        url: "/api/assets",
+        headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
+        payload
+      });
+
+      expect(res.statusCode, res.body).toBe(200);
+      expect(stageCalls).toHaveLength(0);
+      expect(commitCalls).toHaveLength(0);
+      expect(saveCalls).toHaveLength(1);
+      expect(saveCalls[0]).toMatchObject({
+        userId: LOCAL_DAEMON_OWNER_ID,
+        name: "late.txt",
+        contentType: "text/plain",
+        directory: "Imported",
+        source: { kind: "file", localPath: expect.any(String) }
+      });
+    });
+
+    it("discards the direct-staged handle when upload exceeds max bytes", async () => {
+      vi.stubEnv("NODETOOL_MAX_UPLOAD_BYTES", "8");
+      const boundary = "q4-oversize";
+      const payload = orderedMultipartBody(boundary, [
+        {
+          kind: "field",
+          name: "json",
+          value: JSON.stringify({
+            name: "huge.txt",
+            content_type: "text/plain",
+            parent_id: LOCAL_DAEMON_OWNER_ID
+          })
+        },
+        {
+          kind: "file",
+          name: "file",
+          filename: "huge.txt",
+          contentType: "text/plain",
+          bytes: Buffer.alloc(64, 65)
+        }
+      ]);
+
+      const res = await app.inject({
+        method: "POST",
+        url: "/api/assets",
+        headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
+        payload
+      });
+
+      expect(res.statusCode).toBe(413);
+      expect(stageCalls).toHaveLength(1);
+      expect(commitCalls).toHaveLength(0);
+      expect(discardCalls).toEqual([
+        { userId: LOCAL_DAEMON_OWNER_ID, handle: "stage-1" }
+      ]);
+    });
+  });
+
+  describe("POST /api/assets/replace on WorkspaceAssetBackend (no longer 501)", () => {
+    it("replaces asset bytes over HTTP on WorkspaceAssetBackend and honors expected_updated_at CAS", async () => {
+      const storageDir = join(tmpRoot, "storage");
+      const projectDir = join(tmpRoot, "personal");
+      storageMocks.adapter = new FileStorageAdapter(storageDir);
+      setProjectFolderResolver(async () => ({
+        ok: true,
+        projectId: "default",
+        workspace: createLocalWorkspace(projectDir)
+      }));
+
+      const workspaceBackend = new WorkspaceAssetBackend();
+      setAssetBackendResolver(() => workspaceBackend);
+
+      const original = await workspaceBackend.save({
+        userId: "user-1",
+        projectId: "default",
+        name: "notes.txt",
+        contentType: "text/plain",
+        directory: "Imported",
+        source: { kind: "bytes", bytes: new TextEncoder().encode("v1 bytes") }
+      });
+
+      const app = Fastify();
+      app.addContentTypeParser("*", { parseAs: "buffer" }, (_req, body, done) =>
+        done(null, body)
+      );
+      app.addHook("onRequest", async (req) => {
+        req.userId = "user-1";
+      });
+      await app.register(assetsRoutes, { apiOptions: {} });
+
+      try {
+        const boundary = "replace-ws-test";
+        const body = orderedMultipartBody(boundary, [
+          {
+            kind: "field",
+            name: "json",
+            value: JSON.stringify({
+              replace_id: original.id,
+              name: "notes.txt",
+              content_type: "text/plain",
+              parent_id: "user-1",
+              expected_updated_at: original.updated_at
+            })
+          },
+          {
+            kind: "file",
+            name: "file",
+            filename: "notes.txt",
+            contentType: "text/plain",
+            bytes: Buffer.from("v2 replaced bytes")
+          }
+        ]);
+
+        const res = await app.inject({
+          method: "POST",
+          url: "/api/assets/replace",
+          headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
+          payload: body
+        });
+
+        expect(res.statusCode, res.body).toBe(200);
+        const json = res.json() as { id: string; size: number };
+        expect(json.id).toBe(original.id);
+        expect(json.size).toBe(Buffer.byteLength("v2 replaced bytes"));
+
+        const readBack = await workspaceBackend.readBytes({
+          userId: "user-1",
+          id: original.id
+        });
+        expect(new TextDecoder().decode(readBack?.bytes)).toBe("v2 replaced bytes");
+
+        // Stale expected_updated_at returns 409 Conflict cleanly.
+        const stale = await app.inject({
+          method: "POST",
+          url: "/api/assets/replace",
+          headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
+          payload: body
+        });
+        expect(stale.statusCode).toBe(409);
+      } finally {
+        await app.close();
+      }
+    });
+
+    it("supports /api/assets/replace on cloud/non-local FormData requests too", async () => {
+      const mem = new InMemoryStorageAdapter();
+      storageMocks.adapter = mem;
+      const projectDir = join(tmpRoot, "cloud-project");
+      setProjectFolderResolver(async () => ({
+        ok: true,
+        projectId: "default",
+        workspace: createLocalWorkspace(projectDir)
+      }));
+
+      const workspaceBackend = new WorkspaceAssetBackend();
+      setAssetBackendResolver(() => workspaceBackend);
+
+      const original = await workspaceBackend.save({
+        userId: "user-cloud",
+        projectId: "default",
+        name: "draft.txt",
+        contentType: "text/plain",
+        directory: "Imported",
+        source: { kind: "bytes", bytes: new TextEncoder().encode("old") }
+      });
+
+      const form = new FormData();
+      form.append(
+        "json",
+        JSON.stringify({
+          replace_id: original.id,
+          name: "draft.txt",
+          content_type: "text/plain",
+          parent_id: "user-cloud"
+        })
+      );
+      form.append("file", new File(["new cloud content"], "draft.txt", { type: "text/plain" }));
+
+      const res = await handleAssetsRoot(
+        new Request("http://localhost/api/assets/replace", {
+          method: "POST",
+          headers: { "x-user-id": "user-cloud" },
+          body: form
+        }),
+        {}
+      );
+      expect(res.status).toBe(200);
+      const readBack = await workspaceBackend.readBytes({
+        userId: "user-cloud",
+        id: original.id
+      });
+      expect(new TextDecoder().decode(readBack?.bytes)).toBe("new cloud content");
+    });
+  });
+
+  describe("AssetBackendError mapping on tRPC assets router", () => {
+    it("maps in_use, conflict, not_found, validation, forbidden, and unsupported to exact tRPC codes", async () => {
+      const cases: Array<{ error: Error; code: string }> = [
+        { error: new AssetInUseError("Referenced by storyboard"), code: "CONFLICT" },
+        { error: new AssetConflictError("Stale updated_at"), code: "CONFLICT" },
+        { error: new AssetNotFoundError("Missing asset"), code: "NOT_FOUND" },
+        { error: new AssetValidationError("Invalid name"), code: "BAD_REQUEST" },
+        { error: new AssetForbiddenError("System preset"), code: "FORBIDDEN" },
+        { error: new AssetUnsupportedError("Unsupported on cloud"), code: "FORBIDDEN" }
+      ];
+
+      for (const { error, code } of cases) {
+        setAssetBackendResolver(
+          () =>
+            ({
+              kind: "workspace",
+              async delete() {
+                throw error;
+              }
+            }) as unknown as AssetBackend
+        );
+        const caller = createCaller(makeTrpcContext("user-1"));
+        await expect(caller.assets.delete({ id: "a".repeat(32) })).rejects.toMatchObject({
+          code
+        });
+      }
+    });
+  });
+});

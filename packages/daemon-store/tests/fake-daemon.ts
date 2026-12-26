@@ -398,16 +398,37 @@ export class FakeDaemon {
         const key = `asset:${id}`;
         const existing = this.objects.get(key);
         if (!existing) throw refusal("not_found");
-        if (!params.metadata || typeof params.metadata !== "object" || Array.isArray(params.metadata)) {
-          throw refusal("validation", "assets.updateMetadata needs a metadata object");
+        const next: Row = { ...existing };
+        if (typeof params.name === "string") {
+          next.name = params.name;
         }
-        const currentMeta = record(existing.metadata);
-        if (JSON.stringify(currentMeta) !== JSON.stringify(record(params.expectedMetadata))) {
-          throw refusal("conflict", "Asset metadata changed");
+        if (typeof params.parentId === "string") {
+          next.parent_id = params.parentId;
         }
-        const updated = { ...existing, metadata: structuredClone(params.metadata) };
-        this.objects.set(key, updated);
-        return { result: {}, payload: updated };
+        if (typeof params.favorite === "boolean") {
+          next.favorite = params.favorite;
+        }
+        if (params.metadata !== undefined) {
+          if (!params.metadata || typeof params.metadata !== "object" || Array.isArray(params.metadata)) {
+            throw refusal("validation", "assets.updateMetadata needs a metadata object");
+          }
+          const currentMeta = record(existing.metadata);
+          if (JSON.stringify(currentMeta) !== JSON.stringify(record(params.expectedMetadata))) {
+            throw refusal("conflict", "Asset metadata changed");
+          }
+          next.metadata = structuredClone(params.metadata);
+        }
+        this.objects.set(key, next);
+        return { result: {}, payload: next };
+      }
+      case "assets.moveToProject": {
+        const id = str(params.assetId ?? params.id);
+        const key = `asset:${id}`;
+        const existing = this.objects.get(key);
+        if (!existing) throw refusal("not_found");
+        const next: Row = { ...existing, project_id: str(params.projectId) };
+        this.objects.set(key, next);
+        return { result: {}, payload: next };
       }
       case "secrets.get": {
         const name = str(params.name);

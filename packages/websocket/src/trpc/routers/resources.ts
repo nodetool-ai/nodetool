@@ -15,7 +15,6 @@
 
 import { z } from "zod";
 import {
-  Asset,
   ImageDocument,
   LOOSE_PROJECT_ID,
   Project,
@@ -23,12 +22,11 @@ import {
   TimelineSequence
 } from "@nodetool-ai/models";
 import type { ResourceKind } from "@nodetool-ai/app-runtime";
+import { AssetNotFoundError } from "@nodetool-ai/asset-services/backend";
 import {
-  withLockedAssetRow,
-  renameProjectAssetFile,
-  type ProjectAssetFileChange
-} from "@nodetool-ai/asset-services/project-asset";
-import { requireProjectAssetFile } from "@nodetool-ai/asset-services/project-asset-file";
+  getServerAssetBackend,
+  rethrowAssetBackendTrpcError
+} from "../../lib/asset-backend.js";
 import {
   createResourceInput,
   deleteResourceInput,
@@ -182,7 +180,11 @@ function documentProvider(
  */
 const assetProvider: ResourceProvider = {
   async list(userId, projectId, limit) {
-    const [assets] = await Asset.paginate(userId, { projectId, limit });
+    const { assets } = await getServerAssetBackend(userId).list({
+      userId,
+      projectId,
+      pageSize: limit
+    });
     return assets.map((asset) => ({
       ref: { kind: "asset" as const, id: asset.id },
       name: asset.name,
@@ -192,7 +194,7 @@ const assetProvider: ResourceProvider = {
     }));
   },
   async read(userId, id) {
-    const asset = await Asset.find(userId, id);
+    const asset = await getServerAssetBackend(userId).get({ userId, id });
     if (!asset) return null;
     return {
       ref: { kind: "asset", id: asset.id },
@@ -211,46 +213,34 @@ const assetProvider: ResourceProvider = {
     );
   },
   async update(userId, id, _revision, fields) {
-    const asset = await Asset.find(userId, id);
-    if (!asset) return null;
-    // An asset that is a file in its project folder has the file renamed
-    // with it. The old file goes only after the row is saved.
-    let renamed: ProjectAssetFileChange | null = null;
-    if (fields.name !== undefined) {
-      asset.name = fields.name;
-      renamed = await renameProjectAssetFile(asset, fields.name);
-    }
+    const backend = getServerAssetBackend(userId);
     try {
-      await asset.save();
+      const asset =
+        fields.name !== undefined
+          ? await backend.update({ userId, id, name: fields.name })
+          : await backend.get({ userId, id });
+      if (!asset) return null;
+      return {
+        ref: { kind: "asset", id: asset.id },
+        name: asset.name,
+        projectId: asset.project_id,
+        contentType: asset.content_type,
+        updatedAt: asset.updated_at,
+        document: asset.metadata ?? {}
+      };
     } catch (error) {
-      await renamed?.undo();
-      throw error;
+      if (error instanceof AssetNotFoundError) return null;
+      rethrowAssetBackendTrpcError(error);
     }
-    await renamed?.commit();
-    return {
-      ref: { kind: "asset", id: asset.id },
-      name: asset.name,
-      projectId: asset.project_id,
-      contentType: asset.content_type,
-      updatedAt: asset.updated_at,
-      document: asset.metadata ?? {}
-    };
   },
   async delete(userId, id) {
-    const asset = await Asset.find(userId, id);
-    if (!asset) return false;
-    // The file in the project folder goes with its row, and goes first, so
-    // a failure never leaves a file without one. The row is read again under
-    // the folder lock: a move into the folder may have given it a file since.
-    return withLockedAssetRow(asset, async (current) => {
-      if (!current) return false;
-      // The lock is held, so the file is removed directly rather than through
-      // `deleteProjectAssetFile`, which takes the lock itself.
-      const file = await requireProjectAssetFile(current);
-      if (file) await file.workspace.delete(file.path);
-      await current.delete();
+    try {
+      await getServerAssetBackend(userId).delete({ userId, id });
       return true;
-    });
+    } catch (error) {
+      if (error instanceof AssetNotFoundError) return false;
+      rethrowAssetBackendTrpcError(error);
+    }
   }
 };
 

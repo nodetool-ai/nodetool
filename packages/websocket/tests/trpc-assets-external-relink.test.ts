@@ -31,7 +31,14 @@ vi.mock("@nodetool-ai/asset-services/storage", () => ({
 
 vi.mock("@nodetool-ai/asset-services/thumbnail", async (orig) => {
   const actual = await orig<typeof import("@nodetool-ai/asset-services/thumbnail")>();
-  return { ...actual, generateThumbnailForStoredAsset: mocks.generateThumb };
+  return {
+    ...actual,
+    generateThumbnailForStoredAsset: mocks.generateThumb,
+    refreshAssetThumbnail: vi.fn(async (userId: string, assetId: string, contentType: string, source: unknown) => {
+      await actual.refreshAssetThumbnail(userId, assetId, contentType, source as never);
+      await mocks.generateThumb(userId, assetId, contentType);
+    })
+  };
 });
 
 import { appRouter } from "../src/trpc/router.js";

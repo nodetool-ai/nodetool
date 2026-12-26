@@ -7,7 +7,7 @@
  * advertised or when an unsent request hits a `missing_capability` reconnect
  * downgrade (never falling back on `offline` / `outcome_unknown`).
  */
-import { ENTITY_METADATA_KEY, getAssetFileName, isRecord, readEntityMarker } from "@nodetool-ai/protocol";
+import { ENTITY_METADATA_KEY, isRecord, readEntityMarker } from "@nodetool-ai/protocol";
 import type { Entity } from "@nodetool-ai/protocol";
 import type {
   AssetRow,
@@ -19,7 +19,6 @@ import type { AssetSearchResult, ProcessingContextModelInterfaces } from "@nodet
 
 import type { DaemonStoreFiles } from "./assets.js";
 import { STORE_GENERIC_CAPABILITY } from "./document-writer.js";
-import { safeRelativeKeyPath } from "./script-file.js";
 import {
   codeOf,
   detailsOf,
@@ -198,88 +197,9 @@ export const DEFAULT_SECRET_SETTING_KEYS: ReadonlySet<string> = new Set([
 
 const ENTITY_KINDS = new Set(["character", "location", "style", "prop"]);
 const GENERIC_CAPABILITIES = [STORE_GENERIC_CAPABILITY] as const;
-const MAX_ASSET_FILE_STEM = 100;
-const MAX_ASSET_FILE_SUFFIX = 100_000;
-const MAX_ASSET_RENAME_ATTEMPTS = 8;
 const LEGACY_ASSET_PAGE_SIZE = 10_000;
 const MAX_LEGACY_PAGES_PER_FOLDER = 1000;
-const WINDOWS_RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
 const utf8Encoder = new TextEncoder();
-
-function assetFileExtension(contentType: string): string {
-  const fileName = getAssetFileName("x", contentType);
-  const dot = fileName.lastIndexOf(".");
-  return dot >= 0 ? fileName.slice(dot + 1).toLowerCase() : "bin";
-}
-
-function projectAssetFileStem(name: string, contentType: string): string {
-  const extension = assetFileExtension(contentType);
-  let cleaned = name
-    .normalize("NFC")
-    // eslint-disable-next-line no-control-regex -- stripping control chars for portable filenames
-    .replace(/[\u0000-\u001f\u007f<>:"/\\|?*]/g, " ")
-    .trim();
-  const dot = cleaned.lastIndexOf(".");
-  if (dot > 0) {
-    const carried = cleaned.slice(dot + 1).toLowerCase();
-    if (carried === extension || (extension === "jpg" && carried === "jpeg")) {
-      cleaned = cleaned.slice(0, dot);
-    }
-  }
-  const stem = Array.from(cleaned.replace(/\s+/g, "-").replace(/^[.-]+/, ""))
-    .slice(0, MAX_ASSET_FILE_STEM)
-    .join("")
-    .replace(/[.-]+$/, "");
-  if (!stem) return "asset";
-  const firstDot = stem.indexOf(".");
-  const head = firstDot === -1 ? stem : stem.slice(0, firstDot);
-  return WINDOWS_RESERVED.test(head) ? `${head}-file${stem.slice(head.length)}` : stem;
-}
-
-function splitAssetPath(path: string): { directory: string; stem: string; extension: string } {
-  const slash = path.lastIndexOf("/");
-  const directory = slash >= 0 ? path.slice(0, slash) : "";
-  const fileName = path.slice(slash + 1);
-  const dot = fileName.lastIndexOf(".");
-  return dot > 0
-    ? { directory, stem: fileName.slice(0, dot), extension: fileName.slice(dot + 1) }
-    : { directory, stem: fileName, extension: "" };
-}
-
-function isAbsoluteFolderPath(rawPath: string): boolean {
-  if (!rawPath) return false;
-  if (rawPath.startsWith("/")) return true;
-  if (/^[a-zA-Z]:[\\/]/.test(rawPath)) return true;
-  if (rawPath.startsWith("\\\\")) return true;
-  return false;
-}
-
-function joinFolderPath(folder: string, parts: readonly string[]): string {
-  const sep = folder.includes("\\") && !folder.includes("/") ? "\\" : "/";
-  const trimmed = folder.replace(/[\\/]+$/, "");
-  return parts.length > 0 ? `${trimmed}${sep}${parts.join(sep)}` : trimmed;
-}
-
-function projectFolderPathOf(proj: Row): string {
-  if (isRecord(proj.folder)) {
-    const rawPath = typeof proj.folder.path === "string" ? proj.folder.path : "";
-    if (!rawPath || !isAbsoluteFolderPath(rawPath)) return "";
-    if (proj.folder.is_accessible !== true) {
-      throw Object.assign(new Error(`the folder of the project is not available: ${rawPath}`), {
-        code: "not_found",
-        details: { subject: "folder" }
-      });
-    }
-    return rawPath;
-  }
-  if (text(proj, "workspace_id")) {
-    throw Object.assign(new Error("the folder of the project is not available: workspace row missing"), {
-      code: "not_found",
-      details: { subject: "folder" }
-    });
-  }
-  return "";
-}
 
 function answeredProject(ownerId: string, projectId: string): string {
   if (!projectId || projectId === "default") return `personal:${ownerId}`;
@@ -427,16 +347,6 @@ export function createGenericRowOps(ctx: GenericRowOpsContext): GenericRowOpsMet
     const payload = payloadRow(reply);
     const results = payload && Array.isArray(payload.results) ? payload.results : [];
     return results.filter(isRecord);
-  };
-
-  const resolveProjectFolderPath = async (targetProjectId: string): Promise<string> => {
-    const effectiveId = answeredProject(ownerId, targetProjectId);
-    let proj = await row("project", effectiveId);
-    if (!proj && effectiveId === `personal:${ownerId}`) {
-      const page = await list("project", {});
-      proj = page.rows.find((entry) => text(entry, "kind") === "personal") ?? null;
-    }
-    return proj ? projectFolderPathOf(proj) : "";
   };
 
   const ensurePersonalProject = async (): Promise<void> => {
@@ -1649,221 +1559,90 @@ export function createGenericRowOps(ctx: GenericRowOpsContext): GenericRowOpsMet
     }
   };
 
-  const updateAssetLegacy = async (
-    args: Parameters<NonNullable<GenericRowOpsMethods["updateAsset"]>>[0]
-  ): Promise<AssetRow | null> => {
-    const asset = await row("asset", assetIdOf(args.id));
+  const updateAsset: NonNullable<GenericRowOpsMethods["updateAsset"]> = async (args) => {
+    let asset = await row("asset", assetIdOf(args.id));
     if (!asset) return null;
     const fullId = text(asset, "id") || args.id;
     const refusal = systemEntityRefusalMessage(asset, fullId);
     if (refusal) throw new Error(refusal);
-    if (args.metadata !== undefined && args.name === undefined && args.parentId === undefined && args.projectId === undefined) {
-      const expectedMetadata = parseJsonObject(asset.metadata);
-      await call("assets.updateMetadata", {
-        id: fullId,
-        expectedMetadata,
-        metadata: args.metadata
-      });
-      return trusted<AssetRow | null>(await row("asset", fullId));
+
+    if (args.name !== undefined && !args.name.trim()) {
+      throw validationError("Asset name must be a non-empty string");
     }
-    throw Object.assign(new Error("updateAsset requires daemon capability store.generic.v1"), {
-      code: "missing_capability"
-    });
-  };
 
-  const updateAsset: NonNullable<GenericRowOpsMethods["updateAsset"]> = async (args) => {
-    if (!canUseGeneric()) return updateAssetLegacy(args);
-    try {
-      const asset = await row("asset", assetIdOf(args.id));
-      if (!asset) return null;
-      const fullId = text(asset, "id") || args.id;
-      const refusal = systemEntityRefusalMessage(asset, fullId);
-      if (refusal) throw new Error(refusal);
-
-      const set: Row = {};
-      if (args.name !== undefined) {
-        if (!args.name.trim()) throw validationError("Asset name must be a non-empty string");
-        set.name = args.name;
-      }
-      if (args.metadata !== undefined) {
-        set.metadata = args.metadata;
-      }
-      if (args.parentId !== undefined) {
-        set.parent_id = args.parentId;
-      }
-      const currentProjectId = text(asset, "project_id") || "default";
-      let nextProjectId = currentProjectId;
-      if (args.projectId !== undefined && args.projectId !== null) {
-        if (text(asset, "workspace_path") && currentProjectId !== args.projectId) {
+    const currentProjectId = text(asset, "project_id") || "default";
+    if (
+      args.projectId !== undefined &&
+      args.projectId !== null &&
+      args.projectId !== currentProjectId
+    ) {
+      if (text(asset, "workspace_path")) {
+        if (supports("assets.unified.v1")) {
+          const moved = await call("assets.moveToProject", {
+            assetId: fullId,
+            projectId: args.projectId
+          });
+          asset = payloadRow(moved) ?? (await row("asset", fullId)) ?? asset;
+        } else {
           throw new Error(
             `Asset ${fullId} is a file in its project folder and cannot change project on this host: no asset file mover is installed`
           );
         }
+      } else if (canUseGeneric()) {
         await guardProjectActive(args.projectId);
-        set.project_id = args.projectId;
-        nextProjectId = args.projectId;
-      }
-
-      // W3-14 / W3P2-5: When renaming a folder-backed asset, move its file on disk
-      // with `expectDestHash: null` and update `workspace_path` atomically in the same
-      // `rows.write` transaction (Drizzle parity). On a concurrent destination collision
-      // (`file_changed` or `conflict` on destination), retry with the next free suffix (-2, -3, ...).
-      const currentWorkspacePath = text(asset, "workspace_path");
-      let renameContext: {
-        folderPath: string;
-        fromAbs: string;
-        directory: string;
-        nextStem: string;
-        extension: string;
-        takenNamesLower: Set<string>;
-        recordedPathsLower: Set<string>;
-      } | null = null;
-
-      if (args.name !== undefined && currentWorkspacePath) {
-        const fromParts = safeRelativeKeyPath(currentWorkspacePath);
-        if (fromParts) {
-          const { directory, stem, extension } = splitAssetPath(currentWorkspacePath);
-          let nextStem = projectAssetFileStem(args.name, text(asset, "content_type"));
-          if (extension && nextStem.toLowerCase().endsWith(`.${extension.toLowerCase()}`)) {
-            nextStem = nextStem.slice(0, -(extension.length + 1)) || nextStem;
-          }
-          if (nextStem !== stem) {
-            const folderPath = await resolveProjectFolderPath(nextProjectId);
-            if (folderPath) {
-              const takenNamesLower = new Set<string>();
-              if (ctx.files?.listDir) {
-                const dirParts = directory ? safeRelativeKeyPath(directory) : [];
-                if (dirParts) {
-                  const entries = await ctx.files.listDir(joinFolderPath(folderPath, dirParts));
-                  for (const entry of entries) takenNamesLower.add(entry.toLowerCase());
-                }
-              }
-              const recordedPathsLower = new Set<string>();
-              let cursor: string | null = null;
-              do {
-                const page = await genericList(
-                  "asset",
-                  [{ column: "project_id", op: "=", value: currentProjectId }],
-                  1000,
-                  cursor
-                );
-                for (const entry of page.rows) {
-                  if (text(entry, "id") === fullId) continue;
-                  const wp = text(entry, "workspace_path");
-                  if (wp) recordedPathsLower.add(wp.toLowerCase());
-                }
-                cursor = page.next;
-              } while (cursor);
-
-              renameContext = {
-                folderPath,
-                fromAbs: joinFolderPath(folderPath, fromParts),
-                directory,
-                nextStem,
-                extension,
-                takenNamesLower,
-                recordedPathsLower
-              };
-            }
-          }
-        }
-      }
-
-      if (Object.keys(set).length === 0 && !renameContext) {
-        return trusted<AssetRow>(asset);
-      }
-
-      const nextIso = nextIsoAfter(text(asset, "updated_at"), now);
-      const expect = assetExpect(asset);
-      const triedPathsLower = new Set<string>();
-      const maxAttempts = renameContext ? MAX_ASSET_RENAME_ATTEMPTS : 1;
-
-      for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-        const attemptSet: Row = { ...set, updated_at: nextIso };
-        const fileOps: Row[] = [];
-        let destAbs = "";
-        let candidateWorkspacePath = "";
-
-        if (renameContext) {
-          let toParts: string[] | null = null;
-          for (let n = 1; n <= MAX_ASSET_FILE_SUFFIX; n += 1) {
-            const candidateStem = n === 1 ? renameContext.nextStem : `${renameContext.nextStem}-${n}`;
-            const fileName = renameContext.extension
-              ? `${candidateStem}.${renameContext.extension}`
-              : candidateStem;
-            const candidateRel = renameContext.directory
-              ? `${renameContext.directory}/${fileName}`
-              : fileName;
-            const candidateParts = safeRelativeKeyPath(candidateRel);
-            if (!candidateParts) continue;
-            if (renameContext.takenNamesLower.has(fileName.toLowerCase())) continue;
-            if (renameContext.recordedPathsLower.has(candidateRel.toLowerCase())) continue;
-            if (triedPathsLower.has(candidateRel.toLowerCase())) continue;
-            candidateWorkspacePath = candidateRel;
-            toParts = candidateParts;
-            break;
-          }
-          if (!candidateWorkspacePath || !toParts) {
-            throw Object.assign(new Error(`No free file name for "${renameContext.nextStem}"`), {
-              code: "conflict"
-            });
-          }
-          destAbs = joinFolderPath(renameContext.folderPath, toParts);
-          attemptSet.workspace_path = candidateWorkspacePath;
-          fileOps.push({
-            move: renameContext.fromAbs,
-            to: destAbs,
-            expectDestHash: null
-          });
-        }
-
-        const patchOp: Row = { patch: "asset", id: fullId, set: attemptSet };
+        const nextIso = nextIsoAfter(text(asset, "updated_at"), now);
+        const expect = assetExpect(asset);
+        const patchOp: Row = {
+          patch: "asset",
+          id: fullId,
+          set: { project_id: args.projectId, updated_at: nextIso }
+        };
         if (expect) patchOp.expect = expect;
-
-        try {
-          const results = await genericWrite(
-            [patchOp],
-            [
-              {
-                kind: "asset",
-                id: fullId,
-                projectId: answeredProject(ownerId, nextProjectId),
-                change: "updated"
-              }
-            ],
-            fileOps
-          );
-          return trusted<AssetRow>(results[0] ?? { ...asset, ...attemptSet });
-        } catch (writeError) {
-          const errCode = codeOf(writeError);
-          const errDetails = detailsOf(writeError);
-          const errOperand = errDetails && typeof errDetails.operand === "string" ? errDetails.operand : undefined;
-          const errPath = errDetails && typeof errDetails.path === "string" ? errDetails.path : undefined;
-          const isDestFileChanged =
-            errCode === "file_changed" &&
-            (errOperand !== undefined
-              ? errOperand === "destination"
-              : !errPath || errPath === destAbs);
-          const isDestCollision =
-            Boolean(renameContext && destAbs) &&
-            (isDestFileChanged ||
-              (errCode === "conflict" && (errOperand === "destination" || errPath === destAbs)));
-          if (isDestCollision && attempt + 1 < maxAttempts) {
-            triedPathsLower.add(candidateWorkspacePath.toLowerCase());
-            continue;
-          }
-          const message = writeError instanceof Error ? writeError.message : String(writeError);
-          if (errCode === "not_found" && !message.includes("move source does not exist")) {
-            return null;
-          }
-          throw writeError;
-        }
+        const results = await genericWrite(
+          [patchOp],
+          [
+            {
+              kind: "asset",
+              id: fullId,
+              projectId: answeredProject(ownerId, args.projectId),
+              change: "updated"
+            }
+          ]
+        );
+        asset = results[0] ?? { ...asset, project_id: args.projectId, updated_at: nextIso };
+      } else {
+        throw Object.assign(
+          new Error("updateAsset projectId change requires daemon capability store.generic.v1"),
+          { code: "missing_capability" }
+        );
       }
-      throw Object.assign(new Error("Destination file collided repeatedly during asset rename"), {
-        code: "conflict"
-      });
+    }
+
+    const hasMetadataPatch =
+      args.name !== undefined ||
+      args.parentId !== undefined ||
+      args.metadata !== undefined;
+    if (!hasMetadataPatch) {
+      return trusted<AssetRow>(asset);
+    }
+
+    const updateParams: Record<string, unknown> = { id: fullId };
+    if (args.name !== undefined) {
+      updateParams.name = args.name;
+    }
+    if (args.parentId !== undefined && args.parentId !== null) {
+      updateParams.parentId = args.parentId;
+    }
+    if (args.metadata !== undefined) {
+      updateParams.expectedMetadata = parseJsonObject(asset.metadata);
+      updateParams.metadata = args.metadata ?? {};
+    }
+    try {
+      const reply = await call("assets.updateMetadata", updateParams);
+      const updated = payloadRow(reply) ?? (await row("asset", fullId));
+      return trusted<AssetRow | null>(updated);
     } catch (error) {
-      if (codeOf(error) === "missing_capability") return updateAssetLegacy(args);
+      if (codeOf(error) === "not_found") return null;
       throw error;
     }
   };

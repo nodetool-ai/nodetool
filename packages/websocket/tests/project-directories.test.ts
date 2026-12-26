@@ -256,7 +256,7 @@ describe.each(["local", "cloud"] as const)(
           parent_id: USER,
           project_id: project.id
         });
-        expect(again.status).toBe(400);
+        expect(again.status).toBe(409);
       }
       const hidden = await postFolder({
         name: ".nodetool",

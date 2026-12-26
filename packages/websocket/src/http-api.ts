@@ -1,5 +1,3 @@
-import type { NativeAssetService } from "@nodetool-ai/daemon-store/node";
-import { codeOf } from "@nodetool-ai/daemon-store";
 import type { NativeDocumentSessionManager } from "./lib/native-document-sessions.js";
 import { getUserId } from "./lib/http-user-id.js";
 import {
@@ -24,8 +22,8 @@ import {
   Workflow,
   WorkflowCollaborator,
   Job,
-  Asset,
-  Project
+  Project,
+  type Asset
 } from "@nodetool-ai/models";
 import {
   loadPythonPackageMetadata,
@@ -37,11 +35,7 @@ import {
   createWorkflowRuntimeEnvironment,
   type WorkflowRuntimeEnvironment
 } from "@nodetool-ai/project-services/workflow-runtime-environment";
-import {
-  loadMediaModule,
-  WorkspacePathError,
-  WorkspaceReservedPathError
-} from "@nodetool-ai/runtime";
+import { loadMediaModule } from "@nodetool-ai/runtime";
 import { verdictSchema } from "@nodetool-ai/protocol";
 import * as sync from "@nodetool-ai/protocol/api-schemas/sync.js";
 import {
@@ -60,7 +54,6 @@ import {
   type StorageHandlerOptions
 } from "./storage-api.js";
 import { handleFileRequest } from "./file-api.js";
-import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import { extractAudio } from "./lib/media.js";
 import {
   packWorkflowsBundle,
@@ -100,28 +93,24 @@ const log = createLogger("nodetool.websocket.http");
 import {
   getAssetFileName,
   getAssetStoragePath,
-  retrieveAssetBytes,
-  localAssetPath,
   normalizeAssetContentType
 } from "@nodetool-ai/asset-services/asset-paths";
+import {
+  isTimedMedia,
+  probeAssetDurationSeconds
+} from "@nodetool-ai/asset-services/asset-duration";
+import { AssetUnavailableError } from "@nodetool-ai/asset-services/backend";
 import { resolveAssetBytesForExport } from "./lib/asset-export.js";
+import { toAssetResponse } from "./lib/asset-response.js";
 import {
-  directoryFolderResponse,
-  toAssetResponse
-} from "./lib/asset-response.js";
-import {
-  ProjectDirectoryError,
-  createProjectDirectory,
-  loadProjectDirectoryIndex
-} from "@nodetool-ai/asset-services/project-asset-directories";
-import { directoryOfParentId, listsByDirectory } from "@nodetool-ai/protocol";
-import { scheduleVideoProxy } from "./lib/video-proxy.js";
+  assetBackendErrorToHttpResponse,
+  getServerAssetBackend
+} from "./lib/asset-backend.js";
+import { directoryOfParentId } from "@nodetool-ai/protocol";
 import {
   IMPORTED_DIRECTORY,
-  saveProjectAsset,
   uploadDirectory
 } from "@nodetool-ai/asset-services/project-asset";
-import { ProjectFolderUnavailableError } from "@nodetool-ai/asset-services/project-asset-file";
 import { isJsonContentType } from "./lib/json-body.js";
 
 export { toAssetResponse };
@@ -130,8 +119,6 @@ export { getAssetFileName, getAssetStoragePath };
 type JsonObject = Record<string, unknown>;
 
 export interface HttpApiOptions {
-  /** Asset operations for the owner of the active daemon-backed database. */
-  nativeAssets?: (userId: string) => NativeAssetService | Promise<NativeAssetService> | undefined;
   /** Server-managed native document sessions (`timeline-document-service`) and draft asset protection. */
   nativeDocumentSessions?: NativeDocumentSessionManager;
   metadataRoots?: string[];
@@ -937,12 +924,12 @@ export async function handleWorkflowImportBundle(
     result = await importWorkflowBundle(zipBytes, {
       // A bundle's media are imports: files in `Imported/` of the project.
       storeAsset: async ({ bytes, fileName, contentType: assetType }) => {
-        const asset = await saveProjectAsset({
+        const asset = await getServerAssetBackend(userId).save({
           projectId: projectId !== "default" ? projectId : null,
           userId,
           name: fileName,
           contentType: assetType,
-          bytes,
+          source: { kind: "bytes", bytes },
           directory: IMPORTED_DIRECTORY,
           parentId: userId
         });
@@ -1165,43 +1152,26 @@ export interface StagedAssetUpload {
     readonly contentType: string;
     readonly size: number;
   };
+  /**
+   * Present when Q4 direct-to-staging streamed the multipart file directly into
+   * the daemon's `.part` staging file without copying through `/tmp`.
+   */
+  readonly directStaged?: {
+    readonly handle: string;
+    readonly assetId: string;
+    readonly path: string;
+    readonly name: string;
+    readonly contentType: string;
+    readonly size: number;
+  };
+  /** Invoked once `directStaged` has been committed so cleanup skips `discardStaged`. */
+  readonly markCommitted?: () => void;
 }
 
 /**
- * Handle multipart file upload at POST /api/assets. JSON-only creation has
- * moved to the tRPC `assets.create` procedure.
+ * Handle multipart file upload at POST /api/assets and byte replacement at
+ * POST /api/assets/replace. JSON-only creation has moved to tRPC `assets.create`.
  */
-/**
- * Make the directory `name` under the folder `parentId` names in the folder of
- * `projectId`, and answer with its folder entry.
- */
-async function createDirectoryFolder(
-  userId: string,
-  projectId: string,
-  parentId: string,
-  name: string
-): Promise<Response> {
-  try {
-    const index = await loadProjectDirectoryIndex(userId, projectId);
-    const parent = index.resolver.directoryOfParent(parentId);
-    const path = await createProjectDirectory(userId, projectId, parent, name);
-    return jsonResponse(
-      directoryFolderResponse(userId, projectId, {
-        path,
-        modifiedAt: Date.now()
-      })
-    );
-  } catch (error) {
-    if (error instanceof ProjectDirectoryError) {
-      return errorResponse(400, error.message);
-    }
-    if (error instanceof ProjectFolderUnavailableError) {
-      return errorResponse(503, error.message);
-    }
-    throw error;
-  }
-}
-
 export async function handleAssetsRoot(
   request: Request,
   options: HttpApiOptions,
@@ -1220,14 +1190,15 @@ export async function handleAssetsRoot(
 
   if (staged) {
     body = parseBodyValue(staged.metadata, assetCreateBodySchema);
-    if (staged.file) {
+    const stagedPart = staged.directStaged ?? staged.file;
+    if (stagedPart) {
       body = {
         ...body,
-        name: body?.name || staged.file.name,
-        content_type: body?.content_type || staged.file.contentType,
+        name: body?.name || stagedPart.name,
+        content_type: body?.content_type || stagedPart.contentType,
         parent_id: body?.parent_id || userId
       };
-      fileSize = staged.file.size;
+      fileSize = stagedPart.size;
     }
   } else if (contentType.toLowerCase().includes("multipart/form-data")) {
     try {
@@ -1276,40 +1247,65 @@ export async function handleAssetsRoot(
   }
 
   const metadata: Record<string, unknown> = body.metadata ?? {};
-
+  const backend = getServerAssetBackend(userId);
   const replace = new URL(request.url).pathname === "/api/assets/replace";
-  if (replace && !body.replace_id) return errorResponse(400, "Replacement requires an asset id");
-  if (!replace && body.replace_id) return errorResponse(400, "Send replacements to /api/assets/replace");
-  const native = await options.nativeAssets?.(userId);
-  const directoryUpload = body.directory !== undefined || directoryOfParentId(body.parent_id, body.project_id) != null;
-  if (native && (body.replace_id || body.content_type === "folder" || (!directoryUpload && (fileBuffer || staged?.file)))) {
+  if (replace && !body.replace_id) {
+    return errorResponse(400, "Replacement requires an asset id");
+  }
+  if (!replace && body.replace_id) {
+    return errorResponse(400, "Send replacements to /api/assets/replace");
+  }
+
+  const hasFile = Boolean(staged?.directStaged || staged?.file || fileBuffer);
+  const assetContentType = normalizeAssetContentType(
+    body.content_type,
+    body.name
+  );
+
+  // Replacement works uniformly on both DaemonAssetBackend and WorkspaceAssetBackend.
+  if (body.replace_id) {
+    if (!hasFile) {
+      return errorResponse(400, "Replacement requires a file");
+    }
     try {
-      const source = staged?.file ? { path: staged.file.path } : fileBuffer ? { bytes: fileBuffer } : null;
-      if (body.replace_id && !source) return errorResponse(400, "Replacement requires a file");
-      const row = body.replace_id && source
-        ? await native.replaceFile(body.replace_id, source)
-        : source
-          ? await native.importFile(source, {
-              name: body.name,
-              contentType: body.content_type,
-              projectId: body.project_id,
-              parentId: body.parent_id,
-              workflowId: body.workflow_id ?? undefined,
-              nodeId: body.node_id ?? undefined,
-              jobId: body.job_id ?? undefined,
-              metadata,
-              duration: body.duration ?? undefined
-            })
-          : await native.createFolder(body.name, body.project_id, body.parent_id);
-      return jsonResponse(await toAssetResponse(new Asset(row)), { status: 201 });
+      let asset: Asset;
+      if (staged?.directStaged) {
+        const duration =
+          body.duration !== undefined
+            ? body.duration
+            : isTimedMedia(assetContentType)
+              ? await probeAssetDurationSeconds(assetContentType, {
+                  path: staged.directStaged.path
+                })
+              : undefined;
+        const committed = await backend.commitStaged({
+          userId,
+          handle: staged.directStaged.handle,
+          contentType: body.content_type ? assetContentType : undefined,
+          expectedUpdatedAt: body.expected_updated_at,
+          duration
+        });
+        staged.markCommitted?.();
+        asset = committed.asset;
+      } else {
+        asset = await backend.update({
+          userId,
+          id: body.replace_id,
+          contentType: body.content_type ? assetContentType : undefined,
+          expectedUpdatedAt: body.expected_updated_at,
+          duration: body.duration ?? undefined,
+          source: staged?.file
+            ? { kind: "file", localPath: staged.file.path }
+            : { kind: "bytes", bytes: new Uint8Array(fileBuffer!) }
+        });
+      }
+      return jsonResponse(await toAssetResponse(asset));
     } catch (error) {
-      const code = codeOf(error);
-      const status = code === "not_found" ? 404 : code === "grant_denied" ? 403 :
-        code === "validation" ? 400 : code === "in_use" || code === "conflict" ? 409 : 503;
-      return errorResponse(status, error instanceof Error ? error.message : String(error));
+      const mapped = assetBackendErrorToHttpResponse(error);
+      if (mapped) return mapped;
+      throw error;
     }
   }
-  if (body.replace_id) return errorResponse(501, "Asset replacement requires a daemon-backed server");
 
   // The project comes from the client, and only a project the caller owns is
   // accepted: the file is written into that project's folder.
@@ -1321,68 +1317,85 @@ export async function handleAssetsRoot(
     }
   }
 
-  // Inside a project a new folder is a directory of the project folder. No
-  // folder row is created there.
-  if (
-    body.content_type === "folder" &&
-    listsByDirectory(body.project_id) &&
-    !fileBuffer &&
-    !staged?.file
-  ) {
-    return createDirectoryFolder(
-      userId,
-      body.project_id,
-      body.parent_id,
-      body.name
-    );
+  // Folder creation routes through `backend.createFolder` for both directory-backed
+  // projects and legacy folder rows in `"default"`.
+  if (body.content_type === "folder" && !hasFile) {
+    try {
+      const folder = await backend.createFolder({
+        userId,
+        projectId: body.project_id,
+        parentId: body.parent_id,
+        name: body.name
+      });
+      return jsonResponse(await toAssetResponse(folder));
+    } catch (error) {
+      const mapped = assetBackendErrorToHttpResponse(error);
+      if (mapped) return mapped;
+      throw error;
+    }
   }
 
-  const assetContentType = normalizeAssetContentType(
-    body.content_type,
-    body.name
-  );
+  const provenance = {
+    workflow_id: body.workflow_id ?? null,
+    node_id: body.node_id ?? null,
+    job_id: body.job_id ?? null,
+    timeline_id: body.timeline_id ?? null,
+    sketch_document_id: body.sketch_document_id ?? null
+  };
 
   // A file becomes one file in the project folder plus its row: in the
   // directory it was dropped on in the Files tree, otherwise in `Imported/`.
-  if (fileBuffer || staged?.file) {
+  if (hasFile) {
     let asset: Asset;
     try {
-      asset = await saveProjectAsset({
-        projectId:
-          body.project_id && body.project_id !== "default"
-            ? body.project_id
-            : null,
-        userId,
-        name: body.name,
-        contentType: assetContentType,
-        // A file dropped into a directory folder of the asset browser goes
-        // to that directory.
-        directory: uploadDirectory(
-          body.directory ?? directoryOfParentId(body.parent_id, body.project_id)
-        ),
-        parentId: body.parent_id,
-        metadata: Object.keys(metadata).length > 0 ? metadata : null,
-        provenance: {
-          workflow_id: body.workflow_id ?? null,
-          node_id: body.node_id ?? null,
-          job_id: body.job_id ?? null
-        },
-        ...(staged?.file
-          ? { localPath: staged.file.path }
-          : { bytes: new Uint8Array(fileBuffer ?? new Uint8Array()) })
-      });
+      if (staged?.directStaged) {
+        const duration =
+          body.duration !== undefined
+            ? body.duration
+            : isTimedMedia(assetContentType)
+              ? await probeAssetDurationSeconds(assetContentType, {
+                  path: staged.directStaged.path
+                })
+              : undefined;
+        const committed = await backend.commitStaged({
+          userId,
+          handle: staged.directStaged.handle,
+          parentId: body.parent_id,
+          provenance,
+          metadata: Object.keys(metadata).length > 0 ? metadata : null,
+          duration
+        });
+        staged.markCommitted?.();
+        asset = committed.asset;
+      } else {
+        asset = await backend.save({
+          projectId:
+            body.project_id && body.project_id !== "default"
+              ? body.project_id
+              : null,
+          userId,
+          name: body.name,
+          contentType: assetContentType,
+          // A file dropped into a directory folder of the asset browser goes
+          // to that directory.
+          directory: uploadDirectory(
+            body.directory ?? directoryOfParentId(body.parent_id, body.project_id)
+          ),
+          parentId: body.parent_id,
+          metadata: Object.keys(metadata).length > 0 ? metadata : null,
+          provenance,
+          ...(body.duration !== undefined && { duration: body.duration }),
+          source: staged?.file
+            ? { kind: "file", localPath: staged.file.path }
+            : { kind: "bytes", bytes: new Uint8Array(fileBuffer!) }
+        });
+      }
     } catch (error) {
-      if (error instanceof ProjectFolderUnavailableError) {
+      if (error instanceof AssetUnavailableError) {
         return errorResponse(409, error.message);
       }
-      // A directory that leaves the folder, names `.nodetool/`, or is in
-      // the folder of another project.
-      if (
-        error instanceof WorkspacePathError ||
-        error instanceof WorkspaceReservedPathError
-      ) {
-        return errorResponse(400, error.message);
-      }
+      const mapped = assetBackendErrorToHttpResponse(error);
+      if (mapped) return mapped;
       throw error instanceof Error ? error : new Error(String(error));
     }
     log.info("asset upload (multipart)", {
@@ -1391,26 +1404,30 @@ export async function handleAssetsRoot(
       contentType: asset.content_type,
       bytes: fileSize
     });
-    scheduleVideoProxy(asset);
     return jsonResponse(await toAssetResponse(asset));
   }
 
-  const asset = (await Asset.create({
-    user_id: userId,
-    name: body.name,
-    content_type: assetContentType,
-    parent_id: body.parent_id,
-    workflow_id: body.workflow_id ?? null,
-    node_id: body.node_id ?? null,
-    job_id: body.job_id ?? null,
-    metadata:
-      Object.keys(metadata).length > 0 ? metadata : (body.metadata ?? null),
-    project_id: body.project_id ?? "default",
-    size: body.size ?? null,
-    duration: null
-  })) as Asset;
-
-  return jsonResponse(await toAssetResponse(asset));
+  // Row-only metadata asset (JSON POST without file bytes).
+  try {
+    const asset = await backend.save({
+      userId,
+      projectId: body.project_id ?? "default",
+      name: body.name,
+      contentType: assetContentType,
+      parentId: body.parent_id,
+      provenance,
+      metadata:
+        Object.keys(metadata).length > 0 ? metadata : (body.metadata ?? null),
+      duration: body.duration ?? null,
+      size: body.size ?? null,
+      source: null
+    });
+    return jsonResponse(await toAssetResponse(asset));
+  } catch (error) {
+    const mapped = assetBackendErrorToHttpResponse(error);
+    if (mapped) return mapped;
+    throw error;
+  }
 }
 
 /**
@@ -1427,13 +1444,10 @@ export async function handleExtractAudio(
   assetId: string
 ): Promise<Response> {
   const userId = getUserId(request, options.userIdHeader ?? "x-user-id");
+  const backend = getServerAssetBackend(userId);
 
-  const source = (await Asset.get(assetId)) as Asset | null;
-  if (!source) {
-    return errorResponse(404, "Asset not found");
-  }
-  // Ownership guard: in multi-user mode an asset is only visible to its owner.
-  if (source.user_id !== userId) {
+  const source = await backend.get({ userId, id: assetId });
+  if (!source || source.user_id !== userId) {
     return errorResponse(404, "Asset not found");
   }
   if (!source.content_type.startsWith("video/")) {
@@ -1442,29 +1456,22 @@ export async function handleExtractAudio(
 
   // libav reads a local file (managed or external) in place. Only a backend
   // with no local file has its bytes loaded and written to a temp input.
-  const adapter = getAssetAdapter();
   const dir = await fsp.mkdtemp(
     nodePath.join(os.tmpdir(), "nodetool-extract-")
   );
   try {
-    let inputPath = await localAssetPath(
-      adapter,
-      source.user_id,
-      source.id,
-      source.content_type
-    );
+    let inputPath = await backend.localPath({
+      userId,
+      id: source.id,
+      includeExternal: true
+    });
     if (!inputPath) {
-      const videoBytes = await retrieveAssetBytes(
-        adapter,
-        source.user_id,
-        source.id,
-        source.content_type
-      );
-      if (!videoBytes) {
+      const read = await backend.readBytes({ userId, id: source.id });
+      if (!read) {
         return errorResponse(404, "Asset bytes not found");
       }
       inputPath = nodePath.join(dir, "input");
-      await fsp.writeFile(inputPath, videoBytes);
+      await fsp.writeFile(inputPath, read.bytes);
     }
 
     // The WAV stays on disk: it is stored from the file and thumbnailed from
@@ -1479,12 +1486,12 @@ export async function handleExtractAudio(
 
     // The audio track is a new file in `Generated/` of the video's project,
     // filed under the video.
-    const audioAsset = await saveProjectAsset({
+    const audioAsset = await backend.save({
       projectId: source.project_id,
       userId,
       name: `${source.name} (audio)`,
       contentType: "audio/wav",
-      localPath: wavPath,
+      source: { kind: "file", localPath: wavPath },
       parentId: source.id,
       provenance: { workflow_id: source.workflow_id ?? null }
     });
@@ -1493,6 +1500,10 @@ export async function handleExtractAudio(
       has_audio: true,
       asset: await toAssetResponse(audioAsset)
     });
+  } catch (error) {
+    const mapped = assetBackendErrorToHttpResponse(error);
+    if (mapped) return mapped;
+    throw error;
   } finally {
     await fsp.rm(dir, { recursive: true, force: true });
   }

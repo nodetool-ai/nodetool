@@ -129,6 +129,7 @@ export const workflowRequestBodySchema = z.object({
 /** `POST /api/assets` — the JSON body, or the multipart `json`/`asset` field. */
 export const assetCreateBodySchema = z.object({
   replace_id: lenientString(),
+  expected_updated_at: lenientString(),
   duration: unchecked<number | null>(),
   name: lenientString(),
   content_type: lenientString(),
@@ -136,6 +137,8 @@ export const assetCreateBodySchema = z.object({
   workflow_id: unchecked<string | null>(),
   node_id: unchecked<string | null>(),
   job_id: unchecked<string | null>(),
+  timeline_id: unchecked<string | null>(),
+  sketch_document_id: unchecked<string | null>(),
   metadata: unchecked<Record<string, unknown> | null>(),
   project_id: lenientString(),
   /**

@@ -8,7 +8,7 @@
  * `metadata.openverse`, so the asset keeps its attribution wherever it is used.
  */
 
-import { Asset, Project } from "@nodetool-ai/models";
+import { Project } from "@nodetool-ai/models";
 import { getMaxUploadBytes } from "@nodetool-ai/storage";
 import {
   importInput,
@@ -23,10 +23,8 @@ import { protectedProcedure } from "../middleware.js";
 import { throwApiError } from "../error-formatter.js";
 // Installs the project folder resolver `saveProjectAsset` reaches folders through.
 import "../../lib/workflow-workspace.js";
-import {
-  IMPORTED_DIRECTORY,
-  saveProjectAsset
-} from "@nodetool-ai/asset-services/project-asset";
+import { IMPORTED_DIRECTORY } from "@nodetool-ai/asset-services/project-asset";
+import { getServerAssetBackend } from "../../lib/asset-backend.js";
 import { toAssetResponse } from "../../lib/asset-response.js";
 import {
   OpenverseError,
@@ -75,9 +73,13 @@ export const openverseRouter = router({
         }
         projectId = project.id;
       }
+      const backend = getServerAssetBackend(ctx.userId);
       let parentId = ctx.userId;
       if (input.parent_id && input.parent_id !== ctx.userId) {
-        const parent = await Asset.find(ctx.userId, input.parent_id);
+        const parent = await backend.get({
+          userId: ctx.userId,
+          id: input.parent_id
+        });
         if (!parent || parent.content_type !== "folder") {
           throwApiError(ApiErrorCode.INVALID_INPUT, "Folder not found");
         }
@@ -107,11 +109,11 @@ export const openverseRouter = router({
             source: item.source
           };
           // An Openverse pick is an import: a file in `Imported/`.
-          const asset = await saveProjectAsset({
+          const asset = await backend.save({
             userId: ctx.userId,
             name: openverseAssetName(item, contentType),
             contentType,
-            bytes,
+            source: { kind: "bytes", bytes },
             directory: IMPORTED_DIRECTORY,
             parentId,
             projectId,
