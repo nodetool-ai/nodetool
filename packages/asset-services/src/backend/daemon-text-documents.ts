@@ -18,7 +18,6 @@ import {
 } from "@nodetool-ai/daemon-client";
 import {
   Asset,
-  TEXT_DOCUMENT_SAVE_TYPES,
   TextDocumentVersion,
   textDocumentContentHash,
   type TextDocumentSaveType
@@ -47,7 +46,13 @@ import {
 } from "./types.js";
 
 const MAX_VERSION_NAME_LENGTH = 200;
-const VALID_SAVE_TYPES: ReadonlySet<string> = new Set(TEXT_DOCUMENT_SAVE_TYPES);
+const VALID_SAVE_TYPES: ReadonlySet<string> = new Set<TextDocumentSaveType>([
+  "agent_turn",
+  "workflow_run",
+  "manual",
+  "autosave",
+  "restore"
+]);
 const UTF8_BOM = "\uFEFF";
 
 const textEncoder = new TextEncoder();

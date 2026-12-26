@@ -887,7 +887,7 @@ export class WorkspaceAssetBackend implements AssetBackend {
     }
     return localAssetPath(
       this.getAdapter(),
-      asset.user_id,
+      asset.user_id || args.userId,
       asset.id,
       asset.content_type
     );
@@ -922,7 +922,7 @@ export class WorkspaceAssetBackend implements AssetBackend {
     }
     const bytes = await retrieveAssetBytes(
       this.getAdapter(),
-      asset.user_id,
+      asset.user_id || args.userId,
       asset.id,
       asset.content_type
     );

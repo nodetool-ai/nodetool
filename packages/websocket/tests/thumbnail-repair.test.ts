@@ -64,7 +64,7 @@ import {
 } from "../src/lib/thumbnail-repair.js";
 
 const createCaller = createCallerFactory(appRouter);
-const USER = "user-1";
+const USER = "1";
 const JPEG_MAGIC = [0xff, 0xd8, 0xff];
 
 function makeCtx(userId = USER): Context {

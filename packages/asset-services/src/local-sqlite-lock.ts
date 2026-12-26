@@ -15,7 +15,7 @@
  */
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { getDbType, getRawDb } from "@nodetool-ai/models/documents";
+import { getDbType, getRawDb } from "@nodetool-ai/models/db-sqlite";
 import { getInstalledAssetBackendResolver } from "./backend/resolver-state.js";
 
 /**
