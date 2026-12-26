@@ -16,8 +16,11 @@ vi.mock("@nodetool-ai/node-catalog", () => ({
   MissingPackError: class extends Error {}
 }));
 
+const settingFind = vi.hoisted(() => vi.fn<(...args: unknown[]) => Promise<{ getValue: () => unknown } | null>>(async () => null));
+
 vi.mock("@nodetool-ai/models", () => ({
-  getSecret: vi.fn(async (key: string) => process.env[key] ?? null)
+  getSecret: vi.fn(async (key: string) => process.env[key] ?? null),
+  Setting: { find: settingFind }
 }));
 
 // The CLI provider factory delegates construction and credential wiring to the
@@ -26,7 +29,7 @@ vi.mock("@nodetool-ai/models", () => ({
 // records the id it was built for.
 vi.mock("@nodetool-ai/runtime", () => {
   class FakeProvider {
-    constructor(public readonly id: string) {}
+    constructor(public readonly id: string = "fake") {}
     getCapabilities() {
       return ["text_generation", "image_generation"];
     }
@@ -115,6 +118,7 @@ vi.mock("@nodetool-ai/runtime", () => {
 
   return {
     BaseProvider: FakeProvider,
+    FakeProvider,
     PythonProvider: class FakePythonProvider extends FakeProvider {
       constructor(opts: { _id: string }) {
         super(opts._id);
@@ -125,6 +129,8 @@ vi.mock("@nodetool-ai/runtime", () => {
       REGISTERED.add(id);
       if (!(id in SECRET_KEYS)) SECRET_KEYS[id] = null;
     }),
+    unregisterProvider: vi.fn((id: string) => REGISTERED.delete(id)),
+    syncCustomProviders: vi.fn(),
     listRegisteredProviderIds: vi.fn(() => Array.from(REGISTERED)),
     getProviderSecretKey: vi.fn((id: string) => SECRET_KEYS[id] ?? null),
     isProviderConfigured: vi.fn(async (id: string) => {
@@ -347,6 +353,14 @@ describe("DEFAULT_MODELS", () => {
     const { DEFAULT_MODELS } = await import("../src/index.js");
     expect(DEFAULT_MODELS["anthropic"]).toMatch(/claude/);
   });
+
+  it("defaultModelFor matches provider ids case-insensitively", async () => {
+    vi.resetModules();
+    const { defaultModelFor } = await import("../src/index.js");
+    expect(defaultModelFor("OPENAI")).toBe("gpt-5.4");
+    expect(defaultModelFor("Anthropic")).toBe("claude-sonnet-4-6");
+    expect(defaultModelFor("unknown-provider")).toBeUndefined();
+  });
 });
 
 // ─── createProvider ───────────────────────────────────────────────────────────
@@ -519,6 +533,20 @@ describe("direct provider model commands", () => {
         type: "image_model",
         supported_tasks: ["text_to_image"],
         aspect_ratios: ["1:1"]
+      })
+    ]);
+  });
+
+  it("listProviderModels accepts uppercase 'FAKE' for llm discovery", async () => {
+    const { listProviderModels } = await import("../src/index.js");
+
+    const models = await listProviderModels("FAKE", "llm");
+
+    expect(models).toEqual([
+      expect.objectContaining({
+        id: "fake-chat",
+        provider: "fake",
+        type: "language_model"
       })
     ]);
   });
@@ -704,35 +732,59 @@ describe("WebSocketProvider", () => {
     await provider.generateMessage({ messages: [], model: "" });
     expect(capturedModel).toBe("my-default-model");
   });
+
+  it("generateMessage preserves tool_call events alongside chunk content", async () => {
+    vi.resetModules();
+    const { WebSocketProvider } = await import("../src/index.js");
+
+    const fakeClient = {
+      inference: vi.fn(async function* () {
+        yield { type: "chunk", content: "Checking file..." };
+        yield {
+          type: "tool_call",
+          id: "tc1",
+          name: "read_file",
+          args: { path: "a.txt" }
+        };
+        yield {
+          type: "tool_call",
+          id: "tc2",
+          name: "list_dir",
+          args: { path: "." }
+        };
+        yield { type: "done" };
+      })
+    };
+
+    const provider = new WebSocketProvider(
+      fakeClient as never,
+      "gpt-4o",
+      "openai"
+    );
+    const msg = await provider.generateMessage({
+      messages: [],
+      model: "gpt-4o"
+    });
+    expect(msg).toEqual({
+      role: "assistant",
+      content: "Checking file...",
+      toolCalls: [
+        { id: "tc1", name: "read_file", args: { path: "a.txt" } },
+        { id: "tc2", name: "list_dir", args: { path: "." } }
+      ]
+    });
+  });
 });
 
 describe("the Python worker in CLI listings", () => {
-  // Earlier tests register mlx and start a worker. Stop that worker and
-  // hide mlx until the next worker registers it again.
-  let restore: (() => void) | null = null;
-
   async function freshModules() {
     const runtime = await import("@nodetool-ai/runtime");
     const providers = await import("../src/index.js");
     providers.closePythonProviders();
-    const original = vi.mocked(runtime.listRegisteredProviderIds).getMockImplementation()!;
-    restore = () => vi.mocked(runtime.listRegisteredProviderIds).mockImplementation(original);
-    const ids = original();
-    let registered = false;
-    vi.mocked(runtime.listRegisteredProviderIds).mockImplementation(() =>
-      ids.filter((id) => id !== "mlx" || registered)
-    );
-    vi.mocked(runtime.registerProvider).mockReset().mockImplementation(() => {
-      registered = true;
-    });
+    runtime.unregisterProvider("mlx");
     vi.mocked(runtime.createPythonBridge).mockClear();
     return { runtime, providers };
   }
-
-  afterEach(() => {
-    restore?.();
-    restore = null;
-  });
 
   it("awaits admitted execution-host initialization before creating the Python bridge", async () => {
     const { runtime, providers } = await freshModules();
@@ -801,5 +853,155 @@ describe("the Python worker in CLI listings", () => {
     expect(ids).not.toContain("mlx");
     expect(error).toHaveBeenCalledWith(expect.stringMatching(/Python providers skipped.*no Python environment/));
     error.mockRestore();
+  });
+
+  it("unregisters Python-registered providers on close so a later call starts a fresh bridge", async () => {
+    vi.resetModules();
+    const runtime = await import("@nodetool-ai/runtime");
+    const providers = await import("../src/index.js");
+    providers.closePythonProviders();
+    vi.mocked(runtime.createPythonBridge).mockClear();
+    vi.mocked(runtime.unregisterProvider).mockClear();
+
+    const firstBridge = {
+      connect: vi.fn(async () => undefined),
+      listProviders: vi.fn(async () => [{ id: "mlx" }, { id: "huggingface" }]),
+      close: vi.fn()
+    };
+    const secondBridge = {
+      connect: vi.fn(async () => undefined),
+      listProviders: vi.fn(async () => [{ id: "mlx" }]),
+      close: vi.fn()
+    };
+    vi.mocked(runtime.createPythonBridge)
+      .mockReturnValueOnce(firstBridge as never)
+      .mockReturnValueOnce(secondBridge as never);
+
+    await providers.createProviderStrict("mlx");
+    expect(runtime.listRegisteredProviderIds()).toContain("mlx");
+    expect(runtime.listRegisteredProviderIds()).toContain("huggingface");
+
+    providers.closePythonProviders();
+    expect(firstBridge.close).toHaveBeenCalledTimes(1);
+    expect(runtime.listRegisteredProviderIds()).not.toContain("mlx");
+    // Built-in TS providers that Python also advertised must stay registered.
+    expect(runtime.listRegisteredProviderIds()).toContain("huggingface");
+
+    await providers.createProviderStrict("mlx");
+    expect(runtime.createPythonBridge).toHaveBeenCalledTimes(2);
+    expect(secondBridge.connect).toHaveBeenCalledTimes(1);
+    expect(runtime.listRegisteredProviderIds()).toContain("mlx");
+    providers.closePythonProviders();
+    expect(secondBridge.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not spawn a bridge when closed while execution-host initialization is pending", async () => {
+    vi.resetModules();
+    const runtime = await import("@nodetool-ai/runtime");
+    const providers = await import("../src/index.js");
+    providers.closePythonProviders();
+    vi.mocked(runtime.createPythonBridge).mockClear();
+
+    let releaseInit!: () => void;
+    const initGate = new Promise<void>((resolve) => { releaseInit = resolve; });
+    executionHost.initialize.mockClear();
+    // First call is the pre-flight check in createProviderStrict; second is inside ensurePythonProvidersRegistered.
+    executionHost.initialize
+      .mockImplementationOnce(async () => undefined)
+      .mockImplementationOnce(async () => { await initGate; });
+
+    const pending = providers.createProviderStrict("mlx");
+    await vi.waitFor(() => {
+      expect(executionHost.initialize).toHaveBeenCalledTimes(2);
+    });
+    providers.closePythonProviders();
+    releaseInit();
+
+    await expect(pending).rejects.toThrow(/closed during startup/i);
+    expect(runtime.createPythonBridge).not.toHaveBeenCalled();
+    expect(runtime.listRegisteredProviderIds()).not.toContain("mlx");
+  });
+
+  it("prevents a stale startup from registering providers or clobbering a newer bridge after close", async () => {
+    vi.resetModules();
+    const runtime = await import("@nodetool-ai/runtime");
+    const providers = await import("../src/index.js");
+    providers.closePythonProviders();
+    vi.mocked(runtime.createPythonBridge).mockClear();
+
+    let resolveConnect1!: () => void;
+    const bridge1 = {
+      connect: vi.fn(() => new Promise<void>((resolve) => { resolveConnect1 = resolve; })),
+      listProviders: vi.fn(async () => [{ id: "mlx" }]),
+      close: vi.fn()
+    };
+    const bridge2 = {
+      connect: vi.fn(async () => undefined),
+      listProviders: vi.fn(async () => [{ id: "mlx" }]),
+      close: vi.fn()
+    };
+    vi.mocked(runtime.createPythonBridge)
+      .mockReturnValueOnce(bridge1 as never)
+      .mockReturnValueOnce(bridge2 as never);
+
+    const staleCall = providers.createProviderStrict("mlx");
+    await vi.waitFor(() => {
+      expect(bridge1.connect).toHaveBeenCalledOnce();
+    });
+
+    providers.closePythonProviders();
+    expect(bridge1.close).toHaveBeenCalledTimes(1);
+
+    // Start a fresh bridge before bridge1's connect settles.
+    await providers.createProviderStrict("mlx");
+    expect(bridge2.connect).toHaveBeenCalledOnce();
+
+    // Settling bridge1 must fail the stale call without closing or unregistering bridge2.
+    resolveConnect1();
+    await expect(staleCall).rejects.toThrow(/closed during startup/i);
+    expect(bridge1.listProviders).not.toHaveBeenCalled();
+    expect(bridge2.close).not.toHaveBeenCalled();
+    expect(runtime.listRegisteredProviderIds()).toContain("mlx");
+
+    providers.closePythonProviders();
+    expect(bridge2.close).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ensureCustomProvidersRegistered", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    settingFind.mockReset();
+    settingFind.mockResolvedValue(null);
+  });
+
+  it("retries loading custom providers after a transient DB error", async () => {
+    const runtime = await import("@nodetool-ai/runtime");
+    const { ensureCustomProvidersRegistered } = await import("../src/index.js");
+    vi.mocked(runtime.syncCustomProviders).mockClear();
+
+    settingFind
+      .mockRejectedValueOnce(new Error("database unavailable"))
+      .mockResolvedValueOnce({
+        getValue: () => [
+          {
+            id: "my_custom",
+            name: "My Custom",
+            base_url: "https://example.invalid/v1",
+            api_key_secret: "MY_CUSTOM_KEY"
+          }
+        ]
+      });
+
+    await expect(ensureCustomProvidersRegistered()).resolves.toBeUndefined();
+    expect(runtime.syncCustomProviders).not.toHaveBeenCalled();
+
+    await expect(ensureCustomProvidersRegistered()).resolves.toBeUndefined();
+    expect(settingFind).toHaveBeenCalledTimes(2);
+    expect(runtime.syncCustomProviders).toHaveBeenCalledTimes(1);
+
+    // Subsequent calls reuse the cached successful load.
+    await ensureCustomProvidersRegistered();
+    expect(settingFind).toHaveBeenCalledTimes(2);
   });
 });
