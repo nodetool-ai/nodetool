@@ -201,12 +201,15 @@ jobs:
   #   runners — without it the shader-backed base-nodes tests fail with
   #   "No WebGPU adapter available (Node/Dawn)". Every shard runs in the
   #   same image, so a package that moves between shards keeps its driver.
-  #   Media tests need no ffmpeg: libav runs in process.
+  #   The image also ships the ffmpeg CLI that `@nodetool-ai/runtime/media`
+  #   spawns for media tests.
   #
   # `test-packages-nodes`:
   #   `--concurrency=4`: one package per core of the runner. Without a
   #   limit turbo ran up to ten packages at once, each with a vitest worker
-  #   per core. Their tests then timed out against wall-clock limits, their
+  #   per core. NODETOOL_TEST_WORKERS=1 gives each of those four packages
+  #   one vitest worker, so the leg runs four test processes on four cores
+  #   instead of sixteen. Their tests then timed out against wall-clock limits, their
   #   workers failed to stop in time, and the runner sometimes stopped
   #   reporting until the job timeout.
   #   CI installs no Blender, so the Blender integration suites
@@ -938,7 +941,7 @@ jobs:
           CI_BASE_SHA: ${{ inputs.base-sha }}
           NODETOOL_HARNESS_INCLUDE_SUITES: ${{ inputs.skip-tests && '--include-suites' || '' }}
           # Avoid competing file workers around game script wall-clock budgets.
-          NODETOOL_TEST_WORKERS: ${{ (matrix.check == 'harness-gate' || matrix.check == 'test-packages-core' || matrix.check == 'test-packages-cli' || matrix.check == 'test-packages-engine' || matrix.check == 'test-packages-game' || matrix.check == 'test-packages-agents') && '1' || '' }}
+          NODETOOL_TEST_WORKERS: ${{ (matrix.check == 'harness-gate' || matrix.check == 'test-packages-core' || matrix.check == 'test-packages-cli' || matrix.check == 'test-packages-engine' || matrix.check == 'test-packages-game' || matrix.check == 'test-packages-agents' || matrix.check == 'test-packages-nodes') && '1' || '' }}
           NODETOOL_CHECK_COMMAND: ${{ matrix.command }}
           NODETOOL_GAME_GOLDEN_ARTIFACTS: ${{ (matrix.check == 'harness-gate' || matrix.check == 'test-packages-game') && format('{0}/native-game-golden-diagnostics', runner.temp) || '' }}
         run: |
