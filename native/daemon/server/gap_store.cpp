@@ -1355,12 +1355,14 @@ std::optional<std::string> recordedHashInMeta(const Ordered& meta) {
 // CPP-11: verifies exact commit markers / row identity before unlinking old targets.
 // CPP-16: recovers interrupted cross-project copy and move journals.
 void recover(sqlite3* db, const fs::path& database) {
+    bool anyFolderSkipped = false;
     bool wsHasProjectId = false;
     {
         Statement pragma(db, "PRAGMA table_info(nodetool_workspaces)");
         while (pragma.row()) {
             if (pragma.columnText(1) == "project_id") wsHasProjectId = true;
         }
+        if (pragma.failed()) anyFolderSkipped = true;
     }
     struct WorkspaceTarget {
         fs::path folder;
@@ -1393,6 +1395,7 @@ void recover(sqlite3* db, const fs::path& database) {
             target.folder = effective;
             if (!userId.empty() && !projId.empty()) target.lockTargets.emplace(userId, projId);
         }
+        if (query.failed()) anyFolderSkipped = true;
     }
 
     const auto isSafeBackupName = [](std::string_view name) noexcept {
@@ -1431,7 +1434,6 @@ void recover(sqlite3* db, const fs::path& database) {
         Json entry;
     };
     std::vector<DeferredMoveJournal> deferredMoves;
-    bool anyFolderSkipped = false;
     std::set<std::string> retainedOpIds;
 
     for (const auto& [_, target] : targetsByKey) {
@@ -1442,19 +1444,48 @@ void recover(sqlite3* db, const fs::path& database) {
             anyFolderSkipped = true;
             continue;
         }
+        // CARBON-ASSET-R3-CPP-1: mark anyFolderSkipped on every Pass 1 failure that can leave an
+        // unmounted or unreadable workspace's staging journals uninspected, so __asset_op_commit__
+        // rows are never pruned before the folder returns.
         const auto rootDir = gapfiles::PinnedDir::openNoFollow(folder);
-        if (!rootDir) continue;
+        if (!rootDir) {
+            anyFolderSkipped = true;
+            continue;
+        }
         const auto nodetoolDir = rootDir->openChildDir(".nodetool");
-        if (!nodetoolDir) continue;
+        if (!nodetoolDir) {
+            if (rootDir->statEntry(".nodetool").status != gapfiles::FileFactsStatus::NotFound) {
+                anyFolderSkipped = true;
+            }
+            continue;
+        }
         const auto stagingDir = nodetoolDir->openChildDir("staging");
-        if (!stagingDir) continue;
+        if (!stagingDir) {
+            if (nodetoolDir->statEntry("staging").status != gapfiles::FileFactsStatus::NotFound) {
+                anyFolderSkipped = true;
+            }
+            continue;
+        }
         const auto entryNames = stagingDir->listEntryNames();
-        if (!entryNames) continue;
+        if (!entryNames) {
+            anyFolderSkipped = true;
+            continue;
+        }
 
         std::set<std::string> retainedNames;
         for (const std::string& name : *entryNames) {
             if (name.size() <= 5 || !name.ends_with(".json")) continue;
             const auto content = stagingDir->readRegularFile(name);
+            if (!content) {
+                const auto st = stagingDir->statEntry(name);
+                if (st.status == gapfiles::FileFactsStatus::Error ||
+                    (st.status == gapfiles::FileFactsStatus::Ok && st.facts.regular)) {
+                    anyFolderSkipped = true;
+                    retainedNames.insert(name);
+                    retainedNames.insert(name.substr(0, name.size() - 5) + ".part");
+                    continue;
+                }
+            }
             const Json entry = content ? Json::parse(*content, nullptr, false) : Json();
             const std::string stem = name.substr(0, name.size() - 5);
             const std::string partName = stem + ".part";
