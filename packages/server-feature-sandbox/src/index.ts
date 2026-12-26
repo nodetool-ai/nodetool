@@ -10,12 +10,83 @@ import type { SandboxLimits } from "@nodetool-ai/sandbox-runtime";
 import type { ServerFeature } from "@nodetool-ai/server-features";
 import type { MinimalFeatureHost } from "@nodetool-ai/server-minimal";
 
+const RESERVED_INPUT_KEYS: ReadonlySet<string> = new Set([
+  "code",
+  "script",
+  "packages",
+  "secrets",
+  "timeout",
+  "max_response_mb",
+  "allow_local_network",
+  "allow_host_filesystem"
+]);
+
+type RegisteredNodeDefinition = Parameters<
+  MinimalFeatureHost["execution"]["register"]
+>[0];
+type RegisteredNodeExecutor = ReturnType<RegisteredNodeDefinition["create"]>;
+type RegisteredNodeInputs = Parameters<RegisteredNodeExecutor["process"]>[0];
+type RegisteredNodeInputValue = RegisteredNodeInputs[string];
+
+type JsonSafeValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | JsonSafeValue[]
+  | JsonSafeObject;
+
+type JsonSafeObject = { [key: string]: JsonSafeValue };
+
 function isString<T>(value: T): value is T & string {
   return typeof value === "string";
 }
 
 function isNumber<T>(value: T): value is T & number {
   return typeof value === "number" && Number.isFinite(value);
+}
+
+function normalizeSecretNames<T>(values: readonly T[]): string[] {
+  return values
+    .filter(isString)
+    .map((name) => name.trim())
+    .filter((name) => name.length > 0);
+}
+
+function bytesAsBase64(
+  this: RegisteredNodeInputs,
+  key: string,
+  serialized: JsonSafeValue
+): JsonSafeValue {
+  const raw = this[key];
+  const isRefData = key === "data" && isString(this.type);
+  return isRefData && raw instanceof Uint8Array
+    ? Buffer.from(raw).toString("base64")
+    : serialized;
+}
+
+function cloneGuestValue(value: RegisteredNodeInputValue): JsonSafeValue {
+  if (value === null || value === undefined) {
+    return value;
+  }
+  try {
+    const serialized = JSON.stringify(value, bytesAsBase64);
+    if (serialized === undefined) {
+      return null;
+    }
+    return JSON.parse(serialized);
+  } catch {
+    return null;
+  }
+}
+
+function buildGuestInputs(inputs: RegisteredNodeInputs): JsonSafeObject {
+  return Object.fromEntries(
+    Object.entries(inputs)
+      .filter(([key]) => !RESERVED_INPUT_KEYS.has(key) && !key.startsWith("_"))
+      .map(([key, value]) => [key, cloneGuestValue(value)])
+  );
 }
 
 /** Explicitly installed QuickJS execution. Host JavaScript is never a fallback. */
@@ -40,7 +111,11 @@ export function createSandboxFeature(
           nodeType: "nodetool.code.Code",
           supportsDynamicInputs: true,
           outputs: {},
-          descriptorDefaults: { input_mode: "buffered" }
+          descriptorDefaults: {
+            input_mode: "buffered",
+            is_streaming_input: false,
+            is_streaming_output: false
+          }
         },
         create: (node, request) => {
           const state = {};
@@ -54,12 +129,11 @@ export function createSandboxFeature(
                 modern || hasReturnStatement(inputs.code)
                   ? inputs.code
                   : wrapImplicitReturn(inputs.code);
-              const declaredSecrets = Array.isArray(inputs.secrets)
-                ? inputs.secrets.filter(
-                    (value): value is string =>
-                      isString(value) && value.length > 0
-                  )
-                : null;
+              const normalizedDeclared = Array.isArray(inputs.secrets)
+                ? normalizeSecretNames(inputs.secrets)
+                : [];
+              const declaredSecrets =
+                normalizedDeclared.length > 0 ? normalizedDeclared : null;
               const timeoutSeconds =
                 isNumber(inputs.timeout) && inputs.timeout > 0
                   ? inputs.timeout
@@ -68,9 +142,12 @@ export function createSandboxFeature(
                 isNumber(inputs.max_response_mb) && inputs.max_response_mb > 0
                   ? inputs.max_response_mb
                   : 1;
-              const hostScope = options.limits?.secretScope;
+              const rawHostScope = options.limits?.secretScope;
+              const hostScope = Array.isArray(rawHostScope)
+                ? normalizeSecretNames(rawHostScope)
+                : null;
               const secretScope =
-                hostScope == null
+                hostScope === null
                   ? declaredSecrets
                   : declaredSecrets !== null
                     ? declaredSecrets.filter((name) => hostScope.includes(name))
@@ -83,10 +160,11 @@ export function createSandboxFeature(
                       options.limits.maxResponseBodyBytes,
                       requestedResponseBytes
                     );
+              const guestInputs = buildGuestInputs(inputs);
               const result = await runInSandbox({
                 code,
                 modules: options.modules,
-                globals: { inputs, state },
+                globals: { inputs: guestInputs, state },
                 signal: request.signal,
                 timeoutMs:
                   timeoutSeconds > 0 ? timeoutSeconds * 1000 : undefined,

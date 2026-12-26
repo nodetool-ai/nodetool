@@ -119,3 +119,229 @@ it("preserves buffered state and configured limits and forwards tenant-scoped br
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+describe("sandbox feature regression tests", () => {
+  async function createRegisteredExecutor(
+    options: Parameters<
+      typeof import("../src/index.js")["createSandboxFeature"]
+    >[0] = {},
+    readSecret: (owner: string, name: string) => Promise<string | undefined> =
+      async (_owner, name) => `secret:${name}`
+  ) {
+    const { createSandboxFeature } = await import("../src/index.js");
+    const execution = createCoreExecutionHost();
+    let definition:
+      | import("@nodetool-ai/nodes-core").CoreNodeDefinition
+      | undefined;
+    const register = execution.register;
+    execution.register = (node) => {
+      definition = node;
+      register(node);
+    };
+    await createSandboxFeature(options).activate({
+      execution,
+      readSecret,
+      readAsset: async () => new Uint8Array()
+    });
+    if (!definition) {
+      throw new Error("Code node was not registered");
+    }
+    const executor = definition.create(
+      { id: "code", type: "nodetool.code.Code" },
+      {
+        graph: {},
+        userId: "alice",
+        jobId: "regression",
+        signal: new AbortController().signal,
+        emit: () => {}
+      }
+    );
+    return { definition, executor, execution };
+  }
+
+  it("clones guest inputs and strips _control_context and reserved properties without mutating host inputs", async () => {
+    const { executor } = await createRegisteredExecutor();
+    const nested = { count: 1 };
+    const controlContext = { downstream: { node_type: "secret.Node" } };
+    const hostInputs: Record<string, unknown> = {
+      code: [
+        'const keys = Object.keys(inputs).sort();',
+        'const before = { value: inputs.value, count: inputs.nested.count, hasControl: "_control_context" in inputs, hasInternal: "_internal" in inputs, hasCode: "code" in inputs, hasSecrets: "secrets" in inputs, fn: inputs.fn, refData: inputs.mediaRef.data };',
+        'inputs.value = "mutated";',
+        'inputs.nested.count = 999;',
+        'inputs.injected = "extra";',
+        'delete inputs.mediaRef;',
+        'await output("keys", keys);',
+        'await output("before", before);'
+      ].join("\n"),
+      secrets: [],
+      timeout: 5,
+      max_response_mb: 2,
+      _control_context: controlContext,
+      _internal: "hidden",
+      value: "original",
+      nested,
+      fn: () => "host-fn",
+      mediaRef: { type: "document", data: new Uint8Array([65, 66, 67]) }
+    };
+
+    const result = await executor.process(hostInputs);
+    expect(result).toEqual({
+      keys: ["fn", "mediaRef", "nested", "value"],
+      before: {
+        value: "original",
+        count: 1,
+        hasControl: false,
+        hasInternal: false,
+        hasCode: false,
+        hasSecrets: false,
+        fn: null,
+        refData: "QUJD"
+      }
+    });
+    expect(hostInputs.value).toBe("original");
+    expect(hostInputs.nested).toBe(nested);
+    expect(nested.count).toBe(1);
+    expect("injected" in hostInputs).toBe(false);
+    expect(hostInputs._control_context).toBe(controlContext);
+    expect(hostInputs.mediaRef).toBeDefined();
+    expect(typeof hostInputs.code).toBe("string");
+  });
+
+  it("overrides saved streaming flags so connected inputs are delivered instead of dropped", async () => {
+    const { definition, execution } = await createRegisteredExecutor();
+    expect(definition.type.descriptorDefaults).toMatchObject({
+      input_mode: "buffered",
+      is_streaming_input: false,
+      is_streaming_output: false
+    });
+
+    const events: unknown[] = [];
+    const outputs = await execution.run({
+      graph: {
+        nodes: [
+          {
+            id: "src",
+            type: "nodetool.constant.String",
+            data: { value: "hello-from-edge" },
+            properties: { value: "hello-from-edge" }
+          },
+          {
+            id: "code",
+            type: "nodetool.code.Code",
+            is_streaming_input: true,
+            is_streaming_output: true,
+            data: {
+              code: 'await output("result", `got:${inputs.text}`);'
+            },
+            properties: {
+              code: 'await output("result", `got:${inputs.text}`);'
+            }
+          },
+          {
+            id: "out",
+            type: "nodetool.output.Output",
+            data: { name: "result" },
+            properties: { name: "result" }
+          }
+        ],
+        edges: [
+          {
+            id: "e1",
+            source: "src",
+            sourceHandle: "output",
+            target: "code",
+            targetHandle: "text"
+          },
+          {
+            id: "e2",
+            source: "code",
+            sourceHandle: "result",
+            target: "out",
+            targetHandle: "value"
+          }
+        ]
+      },
+      userId: "alice",
+      jobId: "streaming-flag-override",
+      signal: new AbortController().signal,
+      emit: (event) => events.push(event)
+    });
+
+    expect(outputs).toEqual({ result: ["got:hello-from-edge"] });
+    expect(JSON.stringify(events)).not.toContain("silently dropped");
+  });
+
+  it("treats default empty node secrets as unscoped, trims secret names, and preserves empty host secretScope", async () => {
+    const { executor: unscopedHost } = await createRegisteredExecutor();
+    expect(
+      await unscopedHost.process({
+        code: 'return { value: await getSecret("API_KEY") };',
+        secrets: []
+      })
+    ).toEqual({ value: "secret:API_KEY" });
+    expect(
+      await unscopedHost.process({
+        code: 'return { value: await getSecret("API_KEY") };',
+        secrets: ["   "]
+      })
+    ).toEqual({ value: "secret:API_KEY" });
+    expect(
+      await unscopedHost.process({
+        code: 'return { value: await getSecret("API_KEY") };',
+        secrets: [" API_KEY "]
+      })
+    ).toEqual({ value: "secret:API_KEY" });
+    await expect(
+      unscopedHost.process({
+        code: 'return { value: await getSecret("OTHER_KEY") };',
+        secrets: [" API_KEY "]
+      })
+    ).rejects.toThrow("scope");
+
+    const { executor: hostScoped } = await createRegisteredExecutor({
+      limits: { secretScope: [" allowed "] }
+    });
+    expect(
+      await hostScoped.process({
+        code: 'return { value: await getSecret("allowed") };',
+        secrets: []
+      })
+    ).toEqual({ value: "secret:allowed" });
+    expect(
+      await hostScoped.process({
+        code: 'return { value: await getSecret("allowed") };',
+        secrets: [" allowed ", "   "]
+      })
+    ).toEqual({ value: "secret:allowed" });
+    await expect(
+      hostScoped.process({
+        code: 'return { value: await getSecret("denied") };',
+        secrets: []
+      })
+    ).rejects.toThrow("scope");
+    await expect(
+      hostScoped.process({
+        code: 'return { value: await getSecret("allowed") };',
+        secrets: ["other"]
+      })
+    ).rejects.toThrow("scope");
+
+    const { executor: denyAllHost } = await createRegisteredExecutor({
+      limits: { secretScope: [] }
+    });
+    await expect(
+      denyAllHost.process({
+        code: 'return { value: await getSecret("allowed") };',
+        secrets: []
+      })
+    ).rejects.toThrow("scope");
+    await expect(
+      denyAllHost.process({
+        code: 'return { value: await getSecret("allowed") };',
+        secrets: ["allowed"]
+      })
+    ).rejects.toThrow("scope");
+  });
+});
+
