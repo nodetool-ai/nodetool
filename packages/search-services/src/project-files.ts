@@ -9,6 +9,7 @@
  * neither added nor removed.
  */
 
+import { personalProjectId } from "@nodetool-ai/models";
 import type { SearchMetadata } from "@nodetool-ai/protocol";
 import { assetContentFormat, type ExtractedItem } from "./extract.js";
 
@@ -69,10 +70,27 @@ export function projectFileResourceId(projectId: string, path: string): string {
   return `${projectId}:${path}`;
 }
 
-/** Split a resource id into project and path. Project ids never hold a colon. */
-export function parseProjectFileResourceId(resourceId: string): { projectId: string; path: string } | null {
-  const at = resourceId.indexOf(":");
-  if (at <= 0 || at === resourceId.length - 1) return null;
+const PERSONAL_PROJECT_PREFIX = "personal:";
+
+/**
+ * Split a resource id into project and path. Named `personal:<user id>`
+ * project ids hold a colon; other project ids do not.
+ */
+export function parseProjectFileResourceId(
+  resourceId: string,
+  userId?: string
+): { projectId: string; path: string } | null {
+  if (userId) {
+    const personal = personalProjectId(userId);
+    const prefix = `${personal}:`;
+    if (resourceId.startsWith(prefix)) {
+      const path = resourceId.slice(prefix.length);
+      return path.length > 0 ? { projectId: personal, path } : null;
+    }
+  }
+  const start = resourceId.startsWith(PERSONAL_PROJECT_PREFIX) ? PERSONAL_PROJECT_PREFIX.length : 0;
+  const at = resourceId.indexOf(":", start);
+  if (at <= start || at === resourceId.length - 1) return null;
   return { projectId: resourceId.slice(0, at), path: resourceId.slice(at + 1) };
 }
 
