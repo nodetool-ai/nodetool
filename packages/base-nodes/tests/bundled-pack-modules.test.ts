@@ -9,9 +9,17 @@ const manifest = JSON.parse(readFileSync(join(root, "packages/base-nodes/package
   dependencies: Record<string, string>;
 };
 const catalog = JSON.parse(readFileSync(join(root, "packages/node-catalog/data/index.json"), "utf8")) as {
-  packs: { id: string; npm: { name: string } }[];
+  packs: { id: string; npm: { name: string }; provides?: string[] }[];
 };
 const npmById = new Map(catalog.packs.map((pack) => [pack.id, pack.npm.name]));
+const compiledInPackages = new Set(Object.keys(manifest.dependencies));
+for (const pack of catalog.packs) {
+  if (compiledInPackages.has(pack.npm.name)) {
+    for (const provided of pack.provides ?? []) {
+      compiledInPackages.add(provided);
+    }
+  }
+}
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -55,7 +63,9 @@ describe("bundled pack modules", () => {
   it("covers every importPack target in a package the bundled source compiles in", () => {
     const targets = [...importPackTargets()];
     expect(targets).toContain("@nodetool-ai/integration-nodes");
-    const compiledIn = targets.filter((target) => manifest.dependencies[packageName(target)]);
+    expect(targets).toContain("@nodetool-ai/game-renderer");
+    expect(targets).toContain("@nodetool-ai/game-renderer/preparation3d");
+    const compiledIn = targets.filter((target) => compiledInPackages.has(packageName(target)));
     expect(compiledIn.filter((target) => !(target in BUNDLED_PACK_MODULES))).toEqual([]);
   });
 
@@ -63,5 +73,18 @@ describe("bundled pack modules", () => {
     const integration = await BUNDLED_PACK_MODULES["@nodetool-ai/integration-nodes"]();
     expect(integration).toHaveProperty("resolveComfyWorkflow", expect.any(Function));
     expect(integration).toHaveProperty("resolveKieDynamicSchema", expect.any(Function));
+  });
+
+  it("loads the whisper-cpp pack module", async () => {
+    const whisper = await BUNDLED_PACK_MODULES["@nodetool-ai/whisper-cpp"]();
+    expect(whisper).toHaveProperty("registerWhisperCppProviders", expect.any(Function));
+    expect(whisper).toHaveProperty("registerWhisperCppNodes", expect.any(Function));
+  });
+
+  it("loads game-renderer and its subpaths provided by the game pack", async () => {
+    const renderer = await BUNDLED_PACK_MODULES["@nodetool-ai/game-renderer"]();
+    expect(renderer).toHaveProperty("GameParticles3D", expect.any(Function));
+    const preparation = await BUNDLED_PACK_MODULES["@nodetool-ai/game-renderer/preparation3d"]();
+    expect(preparation).toHaveProperty("normalizeGameModel3D", expect.any(Function));
   });
 });
