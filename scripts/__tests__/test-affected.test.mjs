@@ -36,6 +36,18 @@ const plan = (files) => buildPlan(files, PACKAGES, computeAffected);
 const labels = (files) => plan(files).steps.map((s) => s.label);
 
 describe("buildPlan", () => {
+  it("runs only the owning package for a changed test file", () => {
+    expect(labels(["packages/protocol/tests/schema.test.ts"])).toEqual([
+      "packages (1): @nodetool-ai/protocol"
+    ]);
+  });
+  it("keeps the downstream closure for a changed test helper", () => {
+    expect(labels(["packages/protocol/tests/helpers.ts"])[0]).toMatch(/^packages \(2\): @nodetool-ai\/kernel, @nodetool-ai\/protocol/);
+    expect(labels(["packages/protocol/tests/helpers.ts"])).toContain("web: full suite (depends on @nodetool-ai/kernel, @nodetool-ai/protocol)");
+  });
+  it("keeps the downstream closure when a source file changes with a test file", () => {
+    expect(labels(["packages/protocol/src/a.ts", "packages/protocol/tests/a.test.ts"])[0]).toMatch(/^packages \(2\)/);
+  });
   it("selects the native GUI isolation check without requiring a Qt build", () => {
     const result = plan(["scripts/__tests__/native-game-wrapper.test.mjs"]);
     expect(result.globalFiles).toEqual([]);

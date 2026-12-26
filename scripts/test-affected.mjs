@@ -361,6 +361,9 @@ export function fullPlan() {
   ];
 }
 
+/** A test file, as distinct from a helper or fixture other suites may import. */
+const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
+
 const PACK_CORE_SHARED_INPUTS = new Set([
   "packages/node-catalog/data/index.json",
   "packages/node-catalog/data/nodes.ndjson"
@@ -377,7 +380,20 @@ export function buildPlan(files, packages, computeAffected) {
     PACK_CORE_SHARED_INPUTS.has(file.replace(/^\.\//, "").replace(/\\/g, "/"))
   );
   const packCore = sharedCatalogChanged ? packages.find((pkg) => pkg.name === "@nodetool-ai/pack-core") : undefined;
-  const result = computeAffected(packCore ? [...files, packCore.dir] : files, packages);
+  // A changed test file can only change its own package's result: no source
+  // or other suite imports a `*.test.*` file. Its package runs without the
+  // downstream closure a source change selects.
+  const testOnly = new Map();
+  for (const file of files) {
+    const owner = packages.find((pkg) => pkg.dir.startsWith("packages/") && file.startsWith(`${pkg.dir}/tests/`));
+    if (owner && TEST_FILE.test(file)) testOnly.set(file, owner.name);
+  }
+  const rest = files.filter((file) => !testOnly.has(file));
+  const closure = computeAffected(packCore ? [...rest, packCore.dir] : rest, packages);
+  const result = {
+    ...closure,
+    affected: [...new Set([...closure.affected, ...testOnly.values()])].sort()
+  };
   const pathSteps = new Map();
   const globalFiles = [];
   // Export scripts are workspace-owned, but their artifact admission tests live at the root.
