@@ -12,6 +12,33 @@ import { recordStagedGameCandidate } from "../staged-candidates.js";
 const TEMPLATE_IDS = listNativeTemplates().map((template) => template.id);
 const trimmed = (value: string | undefined): string => isString(value) ? value.trim() : "";
 
+async function loadFontRefBytes(
+  uri: string,
+  context: ProcessingContext
+): Promise<Uint8Array | null> {
+  const direct = await loadMediaRefBytes({ type: "asset", uri }, context);
+  if (direct) {
+    return direct;
+  }
+  if (!uri.startsWith("asset://")) {
+    return null;
+  }
+  const lastSegment = uri.slice("asset://".length).split("/").pop() ?? "";
+  if (lastSegment === "" || /[.?#]/.test(lastSegment)) {
+    return null;
+  }
+  for (const extension of ["ttf", "otf"]) {
+    const candidate = await loadMediaRefBytes(
+      { type: "asset", uri: `${uri}.${extension}` },
+      context
+    );
+    if (candidate) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
 type LoadGameTemplateOutputs = { manifest: GameAssetManifest; slots: GameSlotSpec[]; slot: GameSlotSpec };
 
 export class LoadGameTemplateNode extends BaseNode {
@@ -116,7 +143,9 @@ export class StageGameAssetsNode extends BaseNode {
       if (!spec) throw new Error(`Unknown template slot ${slot.slot_id}`);
       const problems = checkSlotFill(spec, slot.fill);
       if (problems.length > 0) throw new Error(`Invalid fill for ${slot.slot_id}: ${problems.join("; ")}`);
-      if (bindings[slot.slot_id]) throw new Error(`Slot ${slot.slot_id} is filled twice`);
+      if (Object.hasOwn(bindings, slot.slot_id)) {
+        throw new Error(`Slot ${slot.slot_id} is filled twice`);
+      }
       const ref = resolved.refs.get(slot.asset.asset_id);
       if (!ref) throw new Error(`Missing media reference for ${slot.slot_id}`);
       const sourceBytes = await loadMediaRefBytes(ref, context);
@@ -163,19 +192,26 @@ export class StageGameAssetsNode extends BaseNode {
       await recordStagedGameCandidate(context.workspace, `games/${gameId}`, { digest, slot: slot.slot_id, binding, source: "stage" });
     }
     for (const [fontId, uri] of Object.entries(this.fonts ?? {})) {
-      if (!/^[a-z][a-z0-9_.-]*$/.test(fontId) || !isString(uri) || !uri.trim()) {
+      const fontUri = trimmed(uri);
+      if (!/^[a-z][a-z0-9_.-]*$/.test(fontId) || !fontUri) {
         throw new Error(`Invalid font source for ${fontId}`);
       }
-      if (bindings[fontId]) throw new Error(`Font ID conflicts with a template slot: ${fontId}`);
-      const bytes = await loadMediaRefBytes({ type: "image", uri }, context);
-      if (!bytes || bytes.length < 4) throw new Error(`Cannot read font bytes for ${fontId}`);
+      if (specs.has(fontId) || Object.hasOwn(bindings, fontId)) {
+        throw new Error(`Font ID conflicts with a template slot: ${fontId}`);
+      }
+      const bytes = await loadFontRefBytes(fontUri, context);
+      if (!bytes || bytes.length < 4) {
+        throw new Error(`Cannot read font bytes for ${fontId}`);
+      }
       const fontFormat = gameFontFormat(bytes);
-      if (!fontFormat) throw new Error(`Font ${fontId} must be a TrueType or OpenType font`);
+      if (!fontFormat) {
+        throw new Error(`Font ${fontId} must be a TrueType or OpenType font`);
+      }
       const digest = createHash("sha256").update(bytes).digest("hex");
       const path = `games/${gameId}/assets/${digest}.${fontFormat}`;
       await context.workspace.write(path, bytes);
       paths.push(path);
-      bindings[fontId] = { assetId: uri, digest, mediaKind: "font", fontFormat, width: 1, height: 1,
+      bindings[fontId] = { assetId: fontUri, digest, mediaKind: "font", fontFormat, width: 1, height: 1,
         pivot: { x: 0.5, y: 0.5 }, sampling: "nearest", required: true,
         provenance: `font:${fontId}` };
       await recordStagedGameCandidate(context.workspace, `games/${gameId}`, { digest, slot: fontId, binding: bindings[fontId], source: "stage" });
