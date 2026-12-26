@@ -9,6 +9,7 @@
  * run writes a generation record.
  */
 
+import { randomUUID } from "node:crypto";
 import {
   applyContentCardBody,
   assetKindOf,
@@ -21,11 +22,11 @@ import {
 } from "@nodetool-ai/node-sdk";
 import type { NodeClass, NodeValue, PropOptions } from "@nodetool-ai/node-sdk";
 import {
-  fetchExternalMedia,
   loadMediaRefBytes,
   mapPromptAssetsToInputs,
   pickOutputUrl
 } from "@nodetool-ai/runtime";
+import { isBlockedIpLiteral } from "@nodetool-ai/runtime/safe-url";
 import type {
   AtlasModality,
   AtlasPollResult,
@@ -142,7 +143,10 @@ type ProcessContext = Parameters<BaseNode["process"]>[0] & {
   // Canonical asset resolver on ProcessingContext. Resolves asset://<id> and
   // package://<pkg>/<path> reference URIs that storage adapters return null for.
   // SSRF-safe — it performs no unguarded outbound fetches.
-  resolveAssetBytes?: (uri: string) => Promise<{ bytes: Uint8Array | null }>;
+  resolveAssetBytes?: (
+    uri: string,
+    options?: { requireOwnedAsset?: boolean }
+  ) => Promise<{ bytes: Uint8Array | null }>;
 };
 
 /** The JSON body posted to AtlasCloud's submit endpoint. */
@@ -234,99 +238,26 @@ function isSafeHttpUrl(uri: string): boolean {
   return !isPrivateOrLocalHost(u.hostname);
 }
 
-/** Parse a single inet_aton component: decimal, 0x-hex, or 0-prefixed octal. */
-function parseIpComponent(part: string): number | null {
-  if (/^0x[0-9a-f]+$/i.test(part)) return parseInt(part.slice(2), 16);
-  if (/^0[0-7]+$/.test(part)) return parseInt(part, 8);
-  if (/^[0-9]+$/.test(part)) return parseInt(part, 10);
-  return null;
-}
-
-/**
- * Parse `host` as IPv4 using inet_aton semantics, which `getaddrinfo` (and thus
- * `fetch`) honors: `a.b.c.d`, the short forms `a.b.c` / `a.b` / `a`, and each
- * component in decimal, hex (`0x7f`), or octal (`0177`). Returns the four
- * octets, or null when the host isn't a numeric IPv4 in any of these forms.
- */
-function ipv4ToOctets(host: string): [number, number, number, number] | null {
-  const parts = host.split(".");
-  if (parts.length === 0 || parts.length > 4) return null;
-  const nums: number[] = [];
-  for (const part of parts) {
-    const n = parseIpComponent(part);
-    if (n === null || n < 0) return null;
-    nums.push(n);
-  }
-  // Every component but the last must fit in one octet; the final component
-  // absorbs all remaining low-order octets (e.g. "127.1" → 127.0.0.1).
-  const n = nums.length;
-  for (let i = 0; i < n - 1; i++) {
-    if (nums[i] > 0xff) return null;
-  }
-  const tailOctets = 4 - (n - 1);
-  const tail = nums[n - 1];
-  if (tail < 0 || tail > 0xffffffff || tail >= 2 ** (tailOctets * 8))
-    return null;
-  let value = tail;
-  for (let i = 0; i < n - 1; i++) {
-    value += nums[i] * 256 ** (3 - i);
-  }
-  return [
-    (value >>> 24) & 0xff,
-    (value >>> 16) & 0xff,
-    (value >>> 8) & 0xff,
-    value & 0xff
-  ];
-}
-
-/** Extract the embedded IPv4 from an IPv4-mapped / -compatible IPv6 address. */
-function mappedIpv4ToOctets(
-  host: string
-): [number, number, number, number] | null {
-  // Dotted tail: ::ffff:127.0.0.1 or the deprecated compat form ::127.0.0.1
-  const dotted = /^::(?:ffff:)?(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/i.exec(
-    host
-  );
-  if (dotted) return ipv4ToOctets(dotted[1]);
-  // Hex tail: ::ffff:7f00:1
-  const hex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(host);
-  if (hex) {
-    const hi = parseInt(hex[1], 16);
-    const lo = parseInt(hex[2], 16);
-    return [(hi >> 8) & 0xff, hi & 0xff, (lo >> 8) & 0xff, lo & 0xff];
-  }
-  return null;
-}
-
-function isPrivateV4(octets: [number, number, number, number]): boolean {
-  const [o1, o2] = octets;
-  if (o1 === 0) return true; // 0.0.0.0/8 — "this network"
-  if (o1 === 10) return true; // RFC1918
-  if (o1 === 127) return true; // loopback
-  if (o1 === 169 && o2 === 254) return true; // link-local incl. cloud metadata
-  if (o1 === 172 && o2 >= 16 && o2 <= 31) return true; // RFC1918
-  if (o1 === 192 && o2 === 168) return true; // RFC1918
-  if (o1 === 100 && o2 >= 64 && o2 <= 127) return true; // CGNAT
-  return false;
-}
-
 function isPrivateOrLocalHost(hostname: string): boolean {
-  // URL.hostname returns IPv6 wrapped in brackets ("[::1]") on Node — strip
-  // before pattern matching so the v6 cases below work on the bare form.
-  let h = hostname.toLowerCase();
-  if (h.startsWith("[") && h.endsWith("]")) h = h.slice(1, -1);
-  if (h === "" || h === "localhost" || h.endsWith(".localhost")) return true;
-
-  // IPv4 in any inet_aton-accepted spelling, or embedded in a mapped IPv6.
-  const octets = ipv4ToOctets(h) ?? mappedIpv4ToOctets(h);
-  if (octets) return isPrivateV4(octets);
-
-  // Pure IPv6 — URL.hostname returns bracket-stripped form ("::1", "fe80::1").
-  if (h === "::1" || h === "::") return true;
-  if (h.startsWith("fe80:") || h.startsWith("fe80::")) return true; // link-local
-  // ULA range fc00::/7 — first nibble is f, second is c or d
-  if (/^f[cd][0-9a-f]{2}:/i.test(h)) return true;
-  return false;
+  // Strip IPv6 brackets and trailing dots (e.g. "localhost.") without a
+  // backtracking regex, then check reserved local hostnames and the shared
+  // non-public IP literal table.
+  const bare = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  let end = bare.length;
+  while (end > 0 && bare[end - 1] === ".") end -= 1;
+  const host = bare.slice(0, end);
+  if (!host) return true;
+  if (
+    host === "localhost" ||
+    host === "ip6-localhost" ||
+    host === "ip6-loopback" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal")
+  ) {
+    return true;
+  }
+  return isBlockedIpLiteral(host);
 }
 
 function bytesToDataUri(bytes: Uint8Array, mime: string): string {
@@ -468,61 +399,39 @@ export async function resolveAssetForAtlas(
     const apiStorage = /^\/?api\/storage\/(.+)$/.exec(u);
     return apiStorage ? apiStorage[1].split(/[?#]/)[0] || null : null;
   };
-  if (context?.resolveAssetBytes) {
+  if (!isRawRgba(r) && context?.resolveAssetBytes) {
     const candidate =
       (uri !== undefined ? internalRefCandidate(uri) : null) ??
       (assetId ? `asset://${assetId}` : null);
     if (candidate) {
-      const { bytes } = await context.resolveAssetBytes(candidate);
+      const { bytes } = await context.resolveAssetBytes(candidate, {
+        requireOwnedAsset: true
+      });
       if (bytes && bytes.byteLength > 0) {
         return bytesToDataUri(
           new Uint8Array(bytes),
           guessMime(r, defaultMimeFor(fieldType))
         );
       }
-    }
-  }
-
-  if (r.uri && context?.storage) {
-    try {
-      const bytes = await context.storage.retrieve(r.uri);
-      if (bytes && bytes.byteLength > 0) {
-        return bytesToDataUri(
-          new Uint8Array(bytes),
-          guessMime(r, defaultMimeFor(fieldType))
-        );
-      }
-    } catch {
-      /* fall through to direct fetch */
+      // Ownership denial or miss on an internal reference must not fall through
+      // to raw storage or loadMediaRefBytes, which would bypass the ownership check.
+      throw new Error(
+        `Cannot resolve ${fieldType} asset for AtlasCloud — no usable uri or inline data`
+      );
     }
   }
 
   // Canonical resolver fallback — it understands ref shapes the bespoke
   // branches above miss: `file://` URIs and absolute local paths, raw-RGBA
-  // in-flight images (PNG-encoded on the way out), and `asset_id` →
-  // `/api/storage/<id>.<ext>` storage candidates.
+  // in-flight images (PNG-encoded on the way out), and storage-only contexts
+  // without resolveAssetBytes (with cloud-profile and workspace boundary checks).
   //
   // Skipped for http(s) URIs: a safe one already passed through at the top, so
-  // anything still here is a private/loopback/metadata host, and
-  // loadMediaRefBytes downloads http(s) unguarded. Routing those through it
-  // would hand back the SSRF hole isSafeHttpUrl exists to close.
+  // anything still here is a private/loopback/metadata host.
   if (!isHttpUri(r.uri)) {
     const bytes = await loadMediaRefBytes(r, context);
     if (bytes && bytes.byteLength > 0) {
       return bytesToDataUri(bytes, resolvedMime(r, fieldType));
-    }
-  }
-
-  // Direct fetch fallback. Use the same private-host guard as the
-  // pass-through path so a workflow can't trick the worker into proxying
-  // requests to internal services / cloud metadata endpoints.
-  if (r.uri && isSafeHttpUrl(r.uri)) {
-    // The predicate judged the initial URL; the protected fetch judges every
-    // redirect hop and applies the media-ref egress policy.
-    const res = await fetchExternalMedia(r.uri);
-    if (res.ok) {
-      const bytes = new Uint8Array(await res.arrayBuffer());
-      return bytesToDataUri(bytes, guessMime(r, defaultMimeFor(fieldType)));
     }
   }
 
@@ -566,14 +475,14 @@ async function uploadVideoInput(
 function coerceScalar(v: NodeValue, type: AtlasFieldType): NodeValue {
   switch (type) {
     case "int": {
-      if (isNumberValue(v)) return Math.trunc(v);
-      const n = parseInt(String(v), 10);
-      return Number.isNaN(n) ? null : n;
+      if (isNumberValue(v)) return Number.isFinite(v) ? Math.trunc(v) : null;
+      const n = Number.parseInt(String(v), 10);
+      return Number.isFinite(n) ? n : null;
     }
     case "float": {
-      if (isNumberValue(v)) return v;
-      const f = parseFloat(String(v));
-      return Number.isNaN(f) ? null : f;
+      if (isNumberValue(v)) return Number.isFinite(v) ? v : null;
+      const f = Number.parseFloat(String(v));
+      return Number.isFinite(f) ? f : null;
     }
     case "bool": {
       if (isBooleanValue(v)) return v;
@@ -583,6 +492,32 @@ function coerceScalar(v: NodeValue, type: AtlasFieldType): NodeValue {
     default:
       return v;
   }
+}
+
+/**
+ * Match a property value against a field's declared allowed values, tolerating
+ * numeric dropdowns serialized as strings by the UI (e.g. `"5"` -> `5`).
+ */
+function matchAllowedValue(
+  value: NodeValue,
+  values: Array<string | number>
+): string | number | undefined {
+  const exact = values.find((allowed) => allowed === value);
+  if (exact !== undefined) return exact;
+  if (isStringValue(value)) {
+    const trimmed = value.trim();
+    if (trimmed !== "") {
+      const parsed = Number(trimmed);
+      if (Number.isFinite(parsed)) {
+        return values.find((allowed) => allowed === parsed);
+      }
+    }
+  }
+  if (isNumberValue(value) && Number.isFinite(value)) {
+    const asString = String(value);
+    return values.find((allowed) => allowed === asString);
+  }
+  return undefined;
 }
 
 function computeFieldClassification(fields: AtlasFieldDef[]) {
@@ -712,19 +647,18 @@ export function createAtlasNodeClass(spec: AtlasManifestEntry): NodeClass {
           continue;
         }
 
-        if (v === undefined || v === null) continue;
-
         const listKind = listAssetKind(f.type);
         if (listKind) {
           const inner = listKind;
-          if (!Array.isArray(v)) continue;
           const resolved: string[] = [];
-          for (const item of v) {
-            const r = await resolveAssetForAtlas(item, context, inner);
-            if (r !== null) {
-              resolved.push(
-                inner === "video" ? await uploadVideoInput(context, r) : r
-              );
+          if (Array.isArray(v)) {
+            for (const item of v) {
+              const r = await resolveAssetForAtlas(item, context, inner);
+              if (r !== null) {
+                resolved.push(
+                  inner === "video" ? await uploadVideoInput(context, r) : r
+                );
+              }
             }
           }
           if (f.maxItems !== undefined && resolved.length > f.maxItems) {
@@ -738,35 +672,45 @@ export function createAtlasNodeClass(spec: AtlasManifestEntry): NodeClass {
             } else {
               input[f.name] = resolved;
             }
+          } else if (f.required && !f.wrapInto) {
+            throw new Error(
+              `${specRef.title}: the ${inner} input "${f.title ?? f.name}" is empty — connect or upload at least one ${inner}`
+            );
           }
           continue;
         }
 
+        if (v === undefined || v === null) continue;
+
         if (v === "") continue;
-        if (
-          f.type === "enum" &&
-          f.values?.length &&
-          !f.values.some((allowed) => allowed === v)
-        ) {
-          // A model switch can leave a stale enum value in a persisted app.
-          // Use the declared model default when it is valid instead of sending
-          // a parameter that the selected AtlasCloud model cannot accept.
-          if (
+        const coerced = coerceScalar(v, f.type);
+        if (f.values?.length) {
+          const matched = matchAllowedValue(coerced, f.values);
+          if (matched !== undefined) {
+            input[f.name] = matched;
+          } else if (
             f.default !== undefined &&
             f.default !== null &&
             f.values.some((allowed) => allowed === f.default)
           ) {
+            // A model switch can leave a stale option value in a persisted app.
+            // Use the declared model default when it is valid instead of sending
+            // a parameter that the selected AtlasCloud model cannot accept.
             // SAFETY: The preceding membership check proves the manifest default is an allowed NodeValue.
             input[f.name] = f.default as NodeValue;
           }
           continue;
         }
-        input[f.name] = coerceScalar(v, f.type);
+        if (coerced === null) continue;
+        input[f.name] = coerced;
       }
 
       const requiredGroups = new Set(
         specRef.fields
-          .filter((field) => field.requiredGroup && field.wrapInto)
+          .filter(
+            (field) =>
+              (field.requiredGroup || field.required) && field.wrapInto
+          )
           .map((field) => field.wrapInto!)
       );
       for (const group of requiredGroups) {
@@ -848,7 +792,7 @@ export function createAtlasNodeClass(spec: AtlasManifestEntry): NodeClass {
           ? "jpg"
           : imageFormat;
       const mime = isVideo ? "video/mp4" : `image/${imageFormat}`;
-      const filename = `atlascloud-${specRef.outputType}-${Date.now()}.${ext}`;
+      const filename = `atlascloud-${specRef.outputType}-${Date.now()}-${randomUUID()}.${ext}`;
 
       const storage = context?.storage;
       if (storage?.store) {
