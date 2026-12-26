@@ -9,6 +9,7 @@ import {
   getPostgresDatabaseUrl,
   getDefaultVectorstoreDbPath,
   getDefaultAssetsPath,
+  getDefaultTransformersJsCacheDir,
   getHfHubCacheDir,
   getLlamaCppCacheDir,
   buildAssetUrl
@@ -371,6 +372,14 @@ describe("getDefaultVectorstoreDbPath", () => {
       join(getNodetoolDataDir(), "vectorstore.db")
     );
   });
+
+  it.each(["", "   "])("ignores a blank VECTORSTORE_DB_PATH (%j)", (value) => {
+    saved.VECTORSTORE_DB_PATH = process.env.VECTORSTORE_DB_PATH;
+    process.env.VECTORSTORE_DB_PATH = value;
+    expect(getDefaultVectorstoreDbPath()).toBe(
+      join(getNodetoolDataDir(), "vectorstore.db")
+    );
+  });
 });
 
 describe("getDefaultAssetsPath", () => {
@@ -399,12 +408,53 @@ describe("getDefaultAssetsPath", () => {
     expect(getDefaultAssetsPath()).toBe("/storage/path");
   });
 
+  it("falls back to STORAGE_PATH when ASSET_FOLDER is blank", () => {
+    saved.ASSET_FOLDER = process.env.ASSET_FOLDER;
+    saved.STORAGE_PATH = process.env.STORAGE_PATH;
+    process.env.ASSET_FOLDER = "   ";
+    process.env.STORAGE_PATH = "/storage/path";
+    expect(getDefaultAssetsPath()).toBe("/storage/path");
+  });
+
+  it.each(["", "   "])("ignores blank ASSET_FOLDER and STORAGE_PATH (%j)", (value) => {
+    saved.ASSET_FOLDER = process.env.ASSET_FOLDER;
+    saved.STORAGE_PATH = process.env.STORAGE_PATH;
+    process.env.ASSET_FOLDER = value;
+    process.env.STORAGE_PATH = value;
+    expect(getDefaultAssetsPath()).toBe(join(getNodetoolDataDir(), "assets"));
+  });
+
   it("defaults to assets inside data dir", () => {
     saved.ASSET_FOLDER = process.env.ASSET_FOLDER;
     saved.STORAGE_PATH = process.env.STORAGE_PATH;
     delete process.env.ASSET_FOLDER;
     delete process.env.STORAGE_PATH;
     expect(getDefaultAssetsPath()).toBe(join(getNodetoolDataDir(), "assets"));
+  });
+});
+
+describe("getDefaultTransformersJsCacheDir", () => {
+  const saved: Record<string, string | undefined> = {};
+
+  afterEach(() => {
+    for (const [key, val] of Object.entries(saved)) {
+      if (val === undefined) delete process.env[key];
+      else process.env[key] = val;
+    }
+  });
+
+  it("uses TRANSFORMERS_JS_CACHE_DIR env var when set", () => {
+    saved.TRANSFORMERS_JS_CACHE_DIR = process.env.TRANSFORMERS_JS_CACHE_DIR;
+    process.env.TRANSFORMERS_JS_CACHE_DIR = "/override/tjs-cache";
+    expect(getDefaultTransformersJsCacheDir()).toBe("/override/tjs-cache");
+  });
+
+  it.each(["", "   "])("ignores a blank TRANSFORMERS_JS_CACHE_DIR (%j)", (value) => {
+    saved.TRANSFORMERS_JS_CACHE_DIR = process.env.TRANSFORMERS_JS_CACHE_DIR;
+    process.env.TRANSFORMERS_JS_CACHE_DIR = value;
+    expect(getDefaultTransformersJsCacheDir()).toBe(
+      join(getNodetoolDataDir(), "transformers-js-cache")
+    );
   });
 });
 

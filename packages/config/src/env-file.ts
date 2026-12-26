@@ -46,9 +46,19 @@ function stripInlineComment(raw: string): string {
   const value = raw.trim();
   const quote = value[0];
 
-  if (quote === "'" || quote === '"') {
+  if (quote === "'") {
+    const end = value.indexOf("'", 1);
+    if (end !== -1) {
+      const comment = value.indexOf("#", end + 1);
+      return comment === -1 ? value : value.slice(0, comment).trim();
+    }
+  } else if (quote === '"') {
     for (let index = 1; index < value.length; index += 1) {
-      if (value[index] === quote && value[index - 1] !== "\\") {
+      if (value[index] === "\\") {
+        index += 1;
+        continue;
+      }
+      if (value[index] === '"') {
         const comment = value.indexOf("#", index + 1);
         return comment === -1 ? value : value.slice(0, comment).trim();
       }
