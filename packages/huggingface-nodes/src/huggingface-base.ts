@@ -81,66 +81,171 @@ export interface MediaRef {
   metadata?: HfJsonObject | null;
 }
 
-/** True when a media ref actually carries bytes or a URI to fetch. */
+/** Maximum bytes read from an external media URL response (100 MB). */
+const MAX_MEDIA_BYTES = 100 * 1024 * 1024;
+
+/** True when a media ref actually carries bytes, a URI, or an asset id. */
 export function isRefSet(ref: MediaRef | undefined | null): ref is MediaRef {
-  return !!ref && (!!ref.uri || !!ref.data);
+  if (!ref) return false;
+  const hasData =
+    ref.data instanceof Uint8Array
+      ? ref.data.length > 0
+      : isString(ref.data) && ref.data.length > 0;
+  const hasUri = isString(ref.uri) && ref.uri.trim().length > 0;
+  const hasAssetId = isString(ref.asset_id) && ref.asset_id.trim().length > 0;
+  return hasData || hasUri || hasAssetId;
 }
 
 /**
  * Minimal structural view of the ProcessingContext that a node's `process()`
  * receives. `refToBytes` needs only `resolveAssetBytes`, which resolves
- * NodeTool's own reference schemes (`asset://<id>`, `package://<pkg>/<path>`,
- * storage URIs).
+ * NodeTool's own reference schemes (`asset://<id>`, `package://<pkg>/<path>`).
  */
 export type AssetResolveContext =
   | {
       resolveAssetBytes?: (
-        uri: string
+        uri: string,
+        options?: { requireOwnedAsset?: boolean }
       ) => Promise<{ bytes: Uint8Array | null }>;
     }
   | undefined;
 
-/** Read the raw bytes behind an image/audio/video ref (data URI, base64, or URL). */
+function isAllowedAssetRefUri(uri: string): boolean {
+  if (uri.startsWith("asset://")) {
+    return uri.length > "asset://".length;
+  }
+  if (uri.startsWith("package://")) {
+    const rest = uri.slice("package://".length);
+    const slash = rest.indexOf("/");
+    return slash > 0 && rest.slice(slash + 1).replace(/^\/+/, "").length > 0;
+  }
+  return false;
+}
+
+function decodeBase64Payload(input: string): Uint8Array {
+  if (/^data:/i.test(input)) {
+    const comma = input.indexOf(",");
+    if (comma < 0) {
+      throw new Error("Invalid data URI: missing comma separator");
+    }
+    return new Uint8Array(Buffer.from(input.slice(comma + 1), "base64"));
+  }
+  return new Uint8Array(Buffer.from(input, "base64"));
+}
+
+async function readBoundedResponseBytes(
+  res: Response,
+  uri: string
+): Promise<Uint8Array> {
+  const declared = Number(res.headers?.get("content-length") ?? "");
+  if (Number.isFinite(declared) && declared > MAX_MEDIA_BYTES) {
+    await res.body?.cancel().catch(() => {
+      // Best-effort cancellation on oversized response.
+    });
+    throw new Error(
+      `Media from ${uri} exceeds ${MAX_MEDIA_BYTES}-byte limit`
+    );
+  }
+  if (!res.body) {
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes.byteLength > MAX_MEDIA_BYTES) {
+      throw new Error(
+        `Media from ${uri} exceeds ${MAX_MEDIA_BYTES}-byte limit`
+      );
+    }
+    return bytes;
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > MAX_MEDIA_BYTES) {
+        await reader.cancel().catch(() => {
+          // Best-effort cancellation on oversized response.
+        });
+        throw new Error(
+          `Media from ${uri} exceeds ${MAX_MEDIA_BYTES}-byte limit`
+        );
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
+/** Read the raw bytes behind an image/audio/video ref (data URI, base64, asset, or URL). */
 export async function refToBytes(
   ref: MediaRef,
   context?: AssetResolveContext
 ): Promise<Uint8Array> {
   const data = ref.data;
-  // A zero-length buffer is "no inline data": fall through to `uri`.
+  // A zero-length buffer is "no inline data": fall through to `uri` / `asset_id`.
   if (data instanceof Uint8Array) {
     if (data.length > 0) {
       return data;
     }
   } else if (data != null && data.length > 0) {
-    const base64 = data.startsWith("data:")
-      ? data.slice(data.indexOf(",") + 1)
-      : data;
-    return new Uint8Array(Buffer.from(base64, "base64"));
+    return decodeBase64Payload(data);
   }
-  const uri = ref.uri;
-  if (uri != null && uri.length > 0) {
-    if (uri.startsWith("data:")) {
-      const base64 = uri.slice(uri.indexOf(",") + 1);
-      return new Uint8Array(Buffer.from(base64, "base64"));
+  const uri = isString(ref.uri) ? ref.uri.trim() : "";
+  if (uri.length > 0) {
+    if (/^data:/i.test(uri)) {
+      return decodeBase64Payload(uri);
     }
-    const isHttp = uri.startsWith("http://") || uri.startsWith("https://");
-    // NodeTool reference schemes (asset://, package://) and storage URIs are
-    // not fetchable directly — resolve them through the ProcessingContext.
-    if (!isHttp && context?.resolveAssetBytes) {
-      const { bytes } = await context.resolveAssetBytes(uri);
+    if (isAllowedAssetRefUri(uri)) {
+      if (!context?.resolveAssetBytes) {
+        throw new Error(`Failed to resolve media from ${uri}`);
+      }
+      const { bytes } = await context.resolveAssetBytes(uri, {
+        requireOwnedAsset: true
+      });
       if (bytes) {
         return bytes;
       }
       throw new Error(`Failed to resolve media from ${uri}`);
     }
-    if (isHttp) {
+    if (/^https?:\/\//i.test(uri)) {
       // Caller-supplied media uri — the media-ref egress policy decides.
       const res = await fetchExternalMedia(uri);
       if (!res.ok) {
+        await res.body?.cancel().catch(() => {
+          // Best-effort cancellation on HTTP error response.
+        });
         throw new Error(`Failed to fetch media from ${uri}: ${res.status}`);
       }
-      return new Uint8Array(await res.arrayBuffer());
+      return readBoundedResponseBytes(res, uri);
     }
+    throw new Error(`Unsupported media URI: ${uri}`);
+  }
+  const assetId = isString(ref.asset_id) ? ref.asset_id.trim() : "";
+  if (assetId.length > 0) {
+    if (assetId.includes("://")) {
+      throw new Error(`Unsupported media asset_id: ${assetId}`);
+    }
+    const assetUri = `asset://${assetId}`;
+    if (!context?.resolveAssetBytes) {
+      throw new Error(`Failed to resolve media from ${assetUri}`);
+    }
+    const { bytes } = await context.resolveAssetBytes(assetUri, {
+      requireOwnedAsset: true
+    });
+    if (bytes) {
+      return bytes;
+    }
+    throw new Error(`Failed to resolve media from ${assetUri}`);
   }
   throw new Error("Media input is empty — provide an image/audio/video.");
 }
@@ -169,6 +274,29 @@ export interface VideoRefOutput {
   format: string;
 }
 
+const MIME_ESSENCE_RE = /^[a-z0-9][a-z0-9.+-]*\/[a-z0-9][a-z0-9.+-]*$/;
+
+/**
+ * Extract the lowercased `type/subtype` essence from a Content-Type header
+ * (dropping `; parameters`), falling back when empty, malformed, or not
+ * matching `requiredPrefix`.
+ */
+export function normalizeMediaMimeType(
+  raw: string | undefined,
+  fallback: string,
+  requiredPrefix?: string
+): string {
+  const essence = (raw ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+  if (
+    !MIME_ESSENCE_RE.test(essence) ||
+    essence.includes("..") ||
+    (requiredPrefix !== undefined && !essence.startsWith(requiredPrefix))
+  ) {
+    return fallback;
+  }
+  return essence;
+}
+
 /**
  * Wrap generated image bytes into an ImageRef-shaped output.
  *
@@ -184,7 +312,7 @@ export function imageRefFromBytes(
   return {
     type: "image",
     data: Buffer.from(bytes).toString("base64"),
-    content_type: mimeType
+    content_type: normalizeMediaMimeType(mimeType, "image/png", "image/")
   };
 }
 
@@ -193,11 +321,12 @@ export function videoRefFromBytes(
   bytes: Uint8Array,
   mimeType = "video/mp4"
 ): VideoRefOutput {
+  const contentType = normalizeMediaMimeType(mimeType, "video/mp4", "video/");
   return {
     type: "video",
     data: Buffer.from(bytes).toString("base64"),
-    content_type: mimeType,
-    format: mimeType.split("/")[1] ?? "mp4"
+    content_type: contentType,
+    format: contentType.slice("video/".length) || "mp4"
   };
 }
 
@@ -206,10 +335,14 @@ export function imageRefFromBase64(
   base64: string,
   mimeType = "image/png"
 ): ImageRefOutput {
-  const clean = base64.startsWith("data:")
+  const clean = /^data:/i.test(base64)
     ? base64.slice(base64.indexOf(",") + 1)
     : base64;
-  return { type: "image", data: clean, content_type: mimeType };
+  return {
+    type: "image",
+    data: clean,
+    content_type: normalizeMediaMimeType(mimeType, "image/png", "image/")
+  };
 }
 
 /** Provider parameters for a pipeline task. Entries with no value are dropped. */
@@ -287,6 +420,51 @@ export interface HfTaskCall<Body> {
   body: Body;
 }
 
+const MODEL_SEGMENT_RE = /^[A-Za-z0-9._-]+$/;
+const PROVIDER_SUFFIX_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+
+/**
+ * Validate a Hugging Face model repo id before passing it to the provider.
+ * Accepts `repo` or `owner/repo` (plus an optional `:provider` routing suffix
+ * for chat completions), rejecting path traversal, extra path segments,
+ * percent-encoding, whitespace, and query/fragment characters.
+ */
+export function validateHfModelId(
+  model: string,
+  allowProviderSuffix = false
+): string {
+  if (!isString(model) || model.length === 0) {
+    throw new Error("Hugging Face model id cannot be empty");
+  }
+  let repoPart = model;
+  if (allowProviderSuffix) {
+    const colonIndex = model.indexOf(":");
+    if (colonIndex !== -1) {
+      const suffix = model.slice(colonIndex + 1);
+      if (!PROVIDER_SUFFIX_RE.test(suffix)) {
+        throw new Error(`Invalid Hugging Face model id: "${model}"`);
+      }
+      repoPart = model.slice(0, colonIndex);
+    }
+  }
+  const segments = repoPart.split("/");
+  if (segments.length < 1 || segments.length > 2) {
+    throw new Error(`Invalid Hugging Face model id: "${model}"`);
+  }
+  for (const segment of segments) {
+    if (
+      segment.length === 0 ||
+      segment === "." ||
+      segment === ".." ||
+      segment.includes("..") ||
+      !MODEL_SEGMENT_RE.test(segment)
+    ) {
+      throw new Error(`Invalid Hugging Face model id: "${model}"`);
+    }
+  }
+  return model;
+}
+
 async function callTask(
   call: HfTaskCall<HfPipelineRequest | HfChatRequest>
 ): Promise<EndpointCallResult> {
@@ -294,10 +472,11 @@ async function callTask(
   if (!context) {
     throw new Error("Hugging Face nodes need a processing context to run");
   }
+  const model = validateHfModelId(call.model, call.task === "chat-completion");
   const request: Parameters<ProcessingContext["callProviderEndpoint"]>[0] = {
     provider: HF_PROVIDER_ID,
     capability: TASK_CAPABILITY[call.task],
-    model: call.model,
+    model,
     route: call.task,
     input: { ...call.body }
   };
@@ -337,9 +516,10 @@ export async function hfPipelineBinary(
   }
   return {
     bytes: output.data,
-    mimeType: isString(output.mimeType)
-      ? output.mimeType
-      : "application/octet-stream"
+    mimeType: normalizeMediaMimeType(
+      isString(output.mimeType) ? output.mimeType : undefined,
+      "application/octet-stream"
+    )
   };
 }
 
