@@ -348,25 +348,15 @@ async function closeRow(
     }
     const opened = await findRow(options.store, options.userId, msg.id);
     if (!opened) return;
-    if (opened.lifecycle_owner === "durable") return;
+    if (opened.lifecycle_owner === "durable") {
+      await recordDurableCost(opened, msg, options, stated);
+      return;
+    }
     await finishRow(opened, msg, options, stated);
     return;
   }
   if (row.lifecycle_owner === "durable") {
-    if (appRunIdOf(row)) {
-      if (stated) {
-        await updateRow(options.store, row, {
-          cost: stated.amount,
-          currency: stated.currency ?? "USD",
-          reconciled_at: new Date().toISOString()
-        }).catch(() => null);
-        await refreshAppRunCost(row, options.appRuns);
-      } else if (row.provider_request_id) {
-        void reconcileRow(options.store, row, options.resolveSecret, options.appRuns).catch(
-          () => undefined
-        );
-      }
-    }
+    await recordDurableCost(row, msg, options, stated);
     return;
   }
   if (row.metadata?.app_run_finalized === true) {
@@ -374,6 +364,100 @@ async function closeRow(
     return;
   }
   await finishRow(row, msg, options, stated);
+}
+
+/**
+ * Record accounting fields for a durable row without touching its durable
+ * lifecycle state, then kick off background billing reconciliation.
+ */
+async function recordDurableCost(
+  row: GenerationRecord,
+  msg: PredictionMessage,
+  options: GenerationTrackerOptions,
+  stated: NonNullable<GenerationReceipt["cost"]> | null
+): Promise<void> {
+  const now = new Date().toISOString();
+  const metadata = rowMetadata(row);
+  let metadataChanged = false;
+  const update: GenerationRecordUpdate = {};
+  if (msg.duration != null && row.duration == null) {
+    update.duration = msg.duration / 1000;
+  }
+  const providerRequestId =
+    row.provider_request_id ?? msg.receipt?.provider_request_id ?? null;
+  if (!row.provider_request_id && providerRequestId) {
+    update.provider_request_id = providerRequestId;
+  }
+  if ((row.reconciled_at ?? null) === null) {
+    if (stated) {
+      update.cost = stated.amount;
+      update.reconciled_at = now;
+      update.currency = stated.currency ?? "USD";
+      update.billing_unit = stated.billing_unit ?? null;
+      update.quantity = stated.quantity ?? null;
+      update.unit_price = stated.unit_price ?? null;
+      metadata.price_source = "provider";
+      metadata.unpriced_reason = null;
+      metadataChanged = true;
+    } else if (
+      msg.status === "completed" &&
+      msg.provider &&
+      msg.model &&
+      row.cost == null
+    ) {
+      const quantity = Math.max(
+        1,
+        msg.asset_ids?.length || row.asset_ids?.length || 1
+      );
+      const priced = priceGeneration({
+        userId: options.userId,
+        provider: msg.provider,
+        model: msg.model,
+        capability: msg.capability ?? row.capability ?? undefined,
+        quantity,
+        params: msg.params ?? {}
+      });
+      if (priced) {
+        update.cost = priced.cost;
+        update.currency = priced.currency;
+        update.billing_unit = priced.billing_unit;
+        update.quantity = priced.quantity;
+        update.unit_price = priced.unit_price;
+        metadata.price_source = "model-catalog";
+        if (priced.breakdown) metadata.price_breakdown = priced.breakdown;
+        if (priced.assumptions) metadata.price_assumptions = priced.assumptions;
+        metadataChanged = true;
+      } else {
+        update.cost = null;
+        update.billing_unit = msg.capability ?? row.capability ?? null;
+        metadata.unpriced_reason = `No unit price for ${msg.provider}/${msg.model} in the model catalogs`;
+        metadataChanged = true;
+      }
+    }
+  }
+  if (metadataChanged) {
+    update.metadata = metadata as Record<string, unknown>;
+  }
+  let current = row;
+  if (Object.keys(update).length > 0) {
+    current =
+      (await updateRow(options.store, row, update).catch(() => null)) ?? row;
+  }
+  if (appRunIdOf(current)) {
+    await refreshAppRunCost(current, options.appRuns);
+  }
+  if (
+    !stated &&
+    current.provider_request_id &&
+    (current.reconciled_at ?? null) === null
+  ) {
+    void reconcileRow(
+      options.store,
+      current,
+      options.resolveSecret,
+      options.appRuns
+    ).catch(() => undefined);
+  }
 }
 
 async function finishRow(
