@@ -109,7 +109,10 @@ import { isRunBudget } from "../turn-budget.js";
 import { estimatePromptTokens, withEstimateMargin } from "../token-counter.js";
 import { fetchExternalMedia } from "../external-media-fetch.js";
 import {
+  CLOUD_PROFILE_ENV,
+  NODE_ENV_VAR,
   isCallable,
+  isCloudProfileActive,
   isObjectLike,
   isRecord,
   isString
@@ -2395,7 +2398,20 @@ export abstract class BaseProvider {
       return await fsP.readFile(realPath);
     };
 
-    if (uri.startsWith("file://")) {
+    const cloudProfile =
+      typeof process !== "undefined" &&
+      isCloudProfileActive(
+        process.env[CLOUD_PROFILE_ENV],
+        process.env[NODE_ENV_VAR]
+      );
+
+    if (/^file:\/\//i.test(uri)) {
+      if (cloudProfile) {
+        throw new Error(
+          `Unresolved asset reference reached the model provider: ${uri}. ` +
+            `Local file asset URIs are not permitted under the cloud profile.`
+        );
+      }
       const urlMod =
         await importNodeBuiltin<typeof import("node:url")>("node:url");
       if (!urlMod) {
@@ -2409,8 +2425,14 @@ export abstract class BaseProvider {
     }
 
     // Legacy: old messages stored with browser-facing /api/storage/ path
-    if (uri.startsWith("/api/storage/")) {
-      const key = uri.slice("/api/storage/".length);
+    if (/^\/?api\/storage\//i.test(uri)) {
+      if (cloudProfile) {
+        throw new Error(
+          `Unresolved asset reference reached the model provider: ${uri}. ` +
+            `Storage routes must be resolved before reaching the model provider.`
+        );
+      }
+      const key = uri.replace(/^\/?api\/storage\//i, "");
       try {
         const assetsRoot = await getAssetsRoot();
         const decodedKey = decodeURIComponent(key);
@@ -2428,7 +2450,8 @@ export abstract class BaseProvider {
           throw error;
         }
         // Remote deployment: file not local, fall back to absolute HTTP
-        return `http://127.0.0.1:${process.env.PORT ?? 7777}${uri}`;
+        const normalizedPath = uri.startsWith("/") ? uri : `/${uri}`;
+        return `http://127.0.0.1:${process.env.PORT ?? 7777}${normalizedPath}`;
       }
     }
 
@@ -2437,7 +2460,9 @@ export abstract class BaseProvider {
     // that, instead of handing `asset://…` to `fetch` and reporting the SSRF
     // guard's "Refusing to fetch unsafe URL" — which names neither the asset
     // nor the real cause.
-    if (uri.startsWith("asset://") || uri.startsWith("package://")) {
+    if (
+      /^(?:asset|package|memory|s3|supabase):\/\//i.test(uri)
+    ) {
       throw new Error(
         `Unresolved asset reference reached the model provider: ${uri}. ` +
           `The asset bytes could not be loaded from storage.`
