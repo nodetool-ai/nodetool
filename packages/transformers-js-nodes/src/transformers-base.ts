@@ -508,6 +508,53 @@ async function decodeToMonoSamples(
  *      resampling gives much better quality than the linear resampler used
  *      for the WAV path.
  */
+/**
+ * Inspect a RIFF/WAVE `fmt ` chunk when `parseWavBytes` returns null so
+ * malformed WAV headers with zero channel count or zero sample rate fail with
+ * a clear error instead of falling through to ffmpeg. Valid compressed WAVs
+ * (where both fields are positive) still fall through to `decodeToMonoSamples`.
+ */
+function assertValidRiffWaveFmt(bytes: Uint8Array): void {
+  if (bytes.byteLength < 12) return;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (
+    view.getUint8(0) !== 0x52 ||
+    view.getUint8(1) !== 0x49 ||
+    view.getUint8(2) !== 0x46 ||
+    view.getUint8(3) !== 0x46 ||
+    view.getUint8(8) !== 0x57 ||
+    view.getUint8(9) !== 0x41 ||
+    view.getUint8(10) !== 0x56 ||
+    view.getUint8(11) !== 0x45
+  ) {
+    return;
+  }
+  let offset = 12;
+  while (offset + 8 <= bytes.byteLength) {
+    const chunkSize = view.getUint32(offset + 4, true);
+    const body = offset + 8;
+    if (
+      view.getUint8(offset) === 0x66 && // 'f'
+      view.getUint8(offset + 1) === 0x6d && // 'm'
+      view.getUint8(offset + 2) === 0x74 && // 't'
+      view.getUint8(offset + 3) === 0x20 && // ' '
+      chunkSize >= 16 &&
+      body + 16 <= bytes.byteLength
+    ) {
+      const numChannels = view.getUint16(body + 2, true);
+      const sampleRate = view.getUint32(body + 4, true);
+      if (numChannels <= 0) {
+        throw new Error(`Invalid WAV channel count: ${numChannels}`);
+      }
+      if (sampleRate <= 0) {
+        throw new Error(`Invalid WAV sample rate: ${sampleRate}`);
+      }
+      return;
+    }
+    offset = body + chunkSize + (chunkSize & 1);
+  }
+}
+
 export async function decodeAudioBytesToSamples(
   bytes: Uint8Array,
   samplingRate: number
@@ -520,7 +567,10 @@ export async function decodeAudioBytesToSamples(
   }
 
   const wav = parseWavBytes(bytes);
-  if (!wav) return decodeToMonoSamples(bytes, samplingRate);
+  if (!wav) {
+    assertValidRiffWaveFmt(bytes);
+    return decodeToMonoSamples(bytes, samplingRate);
+  }
   if (!Number.isFinite(wav.sampleRate) || wav.sampleRate <= 0) {
     throw new Error(`Invalid WAV sample rate: ${wav.sampleRate}`);
   }
