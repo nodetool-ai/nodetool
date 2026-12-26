@@ -139,10 +139,12 @@ async function ensurePythonRuntimeAvailable(host: RuntimeInstallHost): Promise<v
       `Open the Runtimes panel and install Python manually, then retry.`
     );
   }
-  // The install may report success yet land something unexpected.
-  if (!(await fileExists(uvPath))) {
+  // The install may report success yet land something unexpected, or the
+  // host may have chosen a new conda env path during setup.
+  const installedUvPath = condaUvPath(host.condaEnvPath(), host.platform);
+  if (!(await fileExists(installedUvPath))) {
     throw new Error(
-      `Python runtime install reported success but uv was not found at ${uvPath}. ` +
+      `Python runtime install reported success but uv was not found at ${installedUvPath}. ` +
       `Open the Runtimes panel and reinstall Python.`
     );
   }
@@ -464,6 +466,11 @@ async function changePythonPack(
       } else {
         announce(host, `Updating ${packageName} to v${displayVersion}...`);
       }
+
+      // Ensure Python + uv + nodetool-core exist before snapshotting installed
+      // packages and detecting the GPU platform, both of which run against the
+      // conda environment's Python and uv.
+      await ensurePythonRuntimeAvailable(host);
 
       const pipPackages = await readPipPackages(host, true);
       const installed = toInstalledPythonPacks(pipPackages);
