@@ -1,4 +1,3 @@
-#include "mcp/EditorMcpHost.h"
 #include "server/BundledServer.h"
 #include <nodetool/app_host/quit_signals.h>
 #include "ui/EditorWindow.h"
@@ -304,13 +303,6 @@ int runEditor(QApplication &app, const QCommandLineParser &parser, GraphicsStart
   if (qEnvironmentVariableIsSet(kSoftwareRetry)) {
     window.notify("warning", QCoreApplication::translate("EditorWindow",
         "The graphics renderer could not start. The editor is using software rendering."));
-  }
-  // Interactive launches expose the editor's MCP server on a local endpoint for
-  // nodetool-mcp-relay. Declared after `window` so it tears down first.
-  std::unique_ptr<nodetool::node_editor::mcp::EditorMcpHost> mcpHost;
-  if (!headless) {
-    mcpHost = std::make_unique<nodetool::node_editor::mcp::EditorMcpHost>(
-        QStringLiteral("node-editor"), window);
   }
   window.show();
   if (headless) {

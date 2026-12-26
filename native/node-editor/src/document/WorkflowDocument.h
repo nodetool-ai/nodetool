@@ -11,6 +11,7 @@
 #include <vector>
 
 namespace nodetool::node_editor {
+class OptimisticWorkflowSession;
 struct EditResult {
     bool ok = false;
     QString error;
@@ -78,9 +79,18 @@ public:
     [[nodiscard]] QString readOnlyReason() const { return readOnlyReason_; }
     QUndoStack* undoStack() { return &undo_; }
     const QUndoStack* undoStack() const { return &undo_; }
+
+    // Live-op mode (D4 §3): binds an in-process OptimisticWorkflowSession when
+    // the active Documents backend advertises supportsLiveOps(). Offline --file
+    // scratch mode and NODETOOL_DAEMON=0 hosts leave this null and keep QUndoStack.
+    void setLiveSession(OptimisticWorkflowSession* session) noexcept { liveSession_ = session; }
+    [[nodiscard]] OptimisticWorkflowSession* liveSession() const noexcept { return liveSession_; }
+    [[nodiscard]] bool isLiveMode() const noexcept;
+    [[nodiscard]] EditResult applyDeltaJson(std::string_view deltaJson);
+    [[nodiscard]] std::string buildNodeTypeContractsJson(const QStringList& nodeTypes = {}) const;
 public slots:
-    void undo() { undo_.undo(); }
-    void redo() { undo_.redo(); }
+    void undo();
+    void redo();
 signals:
     void replaced();
     void changed();
@@ -107,5 +117,8 @@ private:
     std::optional<QJsonObject> readOnlySnapshot_; // json-boundary: preserves malformed read-only import verbatim
     QString readOnlyReason_;
     QUndoStack undo_;
+    // Non-owning pointer; UI thread only. Owned by WorkflowStore or host controller.
+    OptimisticWorkflowSession* liveSession_ = nullptr;
+    bool applyingLiveDelta_ = false;
 };
 }

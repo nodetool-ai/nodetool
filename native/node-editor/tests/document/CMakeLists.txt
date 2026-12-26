@@ -7,8 +7,22 @@ endif()
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Test)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/CodeInference.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/Schema.cmake)
+if(NOT TARGET nodetool_documents)
+    set(_saved_local "${NODETOOL_DOCUMENTS_BUILD_LOCAL}")
+    set(_saved_server "${NODETOOL_DOCUMENTS_BUILD_SERVER}")
+    set(_saved_testing "${BUILD_TESTING}")
+    set(NODETOOL_DOCUMENTS_BUILD_LOCAL OFF CACHE BOOL "" FORCE)
+    set(NODETOOL_DOCUMENTS_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+    set(BUILD_TESTING OFF)
+    add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../../../documents ${CMAKE_BINARY_DIR}/documents EXCLUDE_FROM_ALL)
+    set(BUILD_TESTING "${_saved_testing}")
+    set(NODETOOL_DOCUMENTS_BUILD_LOCAL "${_saved_local}" CACHE BOOL "" FORCE)
+    set(NODETOOL_DOCUMENTS_BUILD_SERVER "${_saved_server}" CACHE BOOL "" FORCE)
+endif()
 set(CMAKE_AUTOMOC ON)
 add_library(node_editor_document STATIC
+    ../../src/document/OptimisticWorkflowSession.cpp
+    ../../src/document/OptimisticWorkflowSession.h
     ../../src/document/WorkflowDocument.cpp
     ../../src/document/WorkflowDocument.h
     ../../src/document/WorkflowMerge.cpp
@@ -16,13 +30,16 @@ add_library(node_editor_document STATIC
 node_editor_use_code_inference(node_editor_document)
 target_compile_features(node_editor_document PUBLIC cxx_std_20)
 target_include_directories(node_editor_document PUBLIC ../../src)
-target_link_libraries(node_editor_document PUBLIC node_editor_schema Qt6::Core Qt6::Gui)
+target_link_libraries(node_editor_document PUBLIC node_editor_schema nodetool_documents nodetool_workflow_core Qt6::Core Qt6::Gui)
 add_executable(node_editor_document_tests WorkflowDocumentTest.cpp)
 target_link_libraries(node_editor_document_tests PRIVATE node_editor_document Qt6::Test)
 add_test(NAME node_editor_document COMMAND node_editor_document_tests)
 add_executable(node_editor_workflow_merge_tests WorkflowMergeTest.cpp)
 target_link_libraries(node_editor_workflow_merge_tests PRIVATE node_editor_document Qt6::Test)
 add_test(NAME node_editor_workflow_merge COMMAND node_editor_workflow_merge_tests)
+add_executable(node_editor_optimistic_session_tests OptimisticWorkflowSessionTest.cpp)
+target_link_libraries(node_editor_optimistic_session_tests PRIVATE node_editor_document Qt6::Test)
+add_test(NAME node_editor_optimistic_session COMMAND node_editor_optimistic_session_tests)
 
 if(NOT COMMAND nodetool_node_editor_test_sanitizers)
     include(../../cmake/sanitizers/Tests.cmake)

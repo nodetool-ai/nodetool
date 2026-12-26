@@ -29,6 +29,7 @@ inline constexpr std::array<DocumentKind, 7> kDocumentKinds = {
 struct Revision {
     std::string updatedAt;
     int schemaVersion = 0;
+    std::optional<std::int64_t> rev = std::nullopt;
 };
 
 enum class ChangeEvent : std::uint8_t { Created, Updated, Deleted, Resync };
@@ -40,6 +41,162 @@ struct DocumentEvent {
     Revision revision;           // empty for Deleted
     std::string writerInstance;  // equal to own instanceId(): an echo. Empty: never an echo
     Bytes ops;                   // document ops as JSON, or empty
+    // Live document transition metadata (documents.live.v1, D2 §5).
+    std::optional<std::int64_t> baseRevision = std::nullopt;
+    std::string mutationId;
+    std::optional<std::string> deltaJson = std::nullopt;
+    std::string historyJson;
+    bool deltaOmitted = false;
+    std::string uiHintJson;
+    bool isUiHint = false;
+};
+
+struct LiveHistorySummary {
+    bool canUndo = false;
+    bool canRedo = false;
+    std::string undoLabel;
+    std::string redoLabel;
+    std::int64_t undoDepth = 0;
+    std::int64_t redoDepth = 0;
+    std::optional<std::int64_t> topUndoSeq = std::nullopt;
+    std::optional<std::int64_t> topRedoSeq = std::nullopt;
+    std::string topUndoMutationId;
+    std::string topRedoMutationId;
+};
+
+struct LiveSnapshotResult {
+    std::string kind;
+    std::string id;
+    std::string projectId;
+    std::string documentJson;
+    std::int64_t revision = 0;
+    std::string updatedAt;
+    int schemaVersion = 0;
+    LiveHistorySummary history;
+    std::string cursorEpoch;
+    std::optional<std::uint64_t> cursorSeq = std::nullopt;
+};
+
+struct LiveDeltaEntry {
+    std::int64_t baseRevision = 0;
+    std::int64_t revision = 0;
+    std::string transitionType;  // "apply" | "undo" | "redo" | "legacy_save"
+    std::string mutationId;
+    std::string actorInstance;
+    std::optional<std::string> deltaJson = std::nullopt;
+    bool deltaOmitted = false;
+};
+
+struct LiveDeltasSinceResult {
+    std::string kind;
+    std::string id;
+    std::int64_t currentRevision = 0;
+    std::string updatedAt;
+    bool fullReloadRequired = false;
+    std::vector<LiveDeltaEntry> deltas;
+    LiveHistorySummary history;
+};
+
+struct LiveApplyOpRequest {
+    std::string kind;
+    std::string id;
+    std::string opJson;
+    std::int64_t expectedRevision = 0;
+    std::string mutationId;
+    std::string idSeed;
+    std::string label;
+    std::string groupId;
+    bool allowIndependent = false;
+    std::string requiresMutationId;
+    std::string editingInstance;
+    std::string nodeTypeContractsJson;
+    std::string projectId;
+};
+
+struct LiveApplyBatchRequest {
+    std::string kind;
+    std::string id;
+    std::string opsJson;
+    std::int64_t expectedRevision = 0;
+    std::string mutationId;
+    std::string idSeed;
+    std::string label;
+    std::string groupId;
+    std::string editingInstance;
+    std::string nodeTypeContractsJson;
+    std::string projectId;
+};
+
+struct LiveCommitPatchRequest {
+    std::string kind;
+    std::string id;
+    std::int64_t expectedRevision = 0;
+    std::string mutationId;
+    std::string payloadFormat;  // "patch" | "snapshot_ref"
+    std::string nextDocumentJson;
+    Bytes fileBytes;
+    std::string forwardPayload;
+    std::string inversePayload;
+    std::string deltaJson;
+    std::string label;
+    std::string groupId;
+    std::string editingInstance;
+    std::string projectId;
+};
+
+struct LiveUndoRequest {
+    std::string kind;
+    std::string id;
+    std::int64_t expectedRevision = 0;
+    std::string mutationId;
+    std::optional<std::int64_t> targetSeq = std::nullopt;
+    std::string targetMutationId;
+    bool allowCrossUserUndo = false;
+    std::string editingInstance;
+    std::string projectId;
+};
+
+struct LiveCheckpointRequest {
+    std::string kind;
+    std::string id;
+    std::optional<std::int64_t> expectedRevision = std::nullopt;
+    std::string name;
+    std::string saveType;  // "autosave" | "manual" | "checkpoint"
+    Bytes materializedFileBytes;
+    std::string materializedFileHash;
+    std::string projectId;
+};
+
+struct LiveCheckpointOutcome {
+    std::string kind;
+    std::string id;
+    std::int64_t revision = 0;
+    std::string updatedAt;
+    std::string fileHash;
+    std::string versionId;
+};
+
+struct LiveUiHintRequest {
+    std::string kind;
+    std::string id;
+    std::string hintType;  // "focus_nodes" | "timeline_seek" | "switch_tab"
+    std::string payloadJson;
+    std::string editingInstance;
+    std::string projectId;
+};
+
+struct LiveMutationOutcome {
+    std::string kind;
+    std::string id;
+    std::int64_t baseRevision = 0;
+    std::int64_t revision = 0;
+    std::optional<std::int64_t> rebasedFrom = std::nullopt;
+    std::string updatedAt;
+    std::optional<std::string> deltaJson = std::nullopt;
+    bool deltaOmitted = false;
+    LiveHistorySummary history;
+    std::string idMapJson;
+    bool replayed = false;
 };
 
 using Change = DocumentEvent;
@@ -117,6 +274,9 @@ std::string_view trpcRouterName(DocumentKind kind) noexcept;
 
 // The kind with this documentKindName, or nullopt.
 std::optional<DocumentKind> documentKindFromName(std::string_view name) noexcept;
+
+// Normalizes any of the 10 live document kinds (mapping "sketch" -> "image_document").
+std::string_view normalizeLiveDocumentKind(std::string_view kind) noexcept;
 
 // Native C++ strict validation backed by nodetool_protocol (Qt-free, QuickJS-free,
 // stateless, thread-safe). validateSaveRequest checks the save input of a timeline,
@@ -196,6 +356,76 @@ public:
         Completion<Bytes> out;
         auto op = out.operation();
         out.complete(Error{Errc::Unsupported, "this backend has no workflow versions", {}});
+        return op;
+    }
+
+    // Live document operations (documents.live.v1, D2 §1 & D2 §4).
+    // Returns true when this backend supports incremental live ops, shared undo/redo,
+    // and revision deltas. False on non-live hosts (e.g. NODETOOL_DAEMON=0 fallback).
+    virtual bool supportsLiveOps() const noexcept { return false; }
+
+    virtual Op<LiveSnapshotResult> getSnapshot(std::string kind, std::string id, std::string projectId = {}) {
+        (void)kind; (void)id; (void)projectId;
+        Completion<LiveSnapshotResult> out;
+        auto op = out.operation();
+        out.complete(Error{Errc::Unsupported, "this backend does not support live document operations", {}});
+        return op;
+    }
+    virtual Op<LiveDeltasSinceResult> getDeltasSince(std::string kind, std::string id, std::int64_t fromRevision,
+                                                     std::string projectId = {}) {
+        (void)kind; (void)id; (void)fromRevision; (void)projectId;
+        Completion<LiveDeltasSinceResult> out;
+        auto op = out.operation();
+        out.complete(Error{Errc::Unsupported, "this backend does not support live document operations", {}});
+        return op;
+    }
+    virtual Op<LiveMutationOutcome> applyOp(LiveApplyOpRequest request) {
+        (void)request;
+        Completion<LiveMutationOutcome> out;
+        auto op = out.operation();
+        out.complete(Error{Errc::Unsupported, "this backend does not support live document operations", {}});
+        return op;
+    }
+    virtual Op<LiveMutationOutcome> applyBatch(LiveApplyBatchRequest request) {
+        (void)request;
+        Completion<LiveMutationOutcome> out;
+        auto op = out.operation();
+        out.complete(Error{Errc::Unsupported, "this backend does not support live document operations", {}});
+        return op;
+    }
+    virtual Op<LiveMutationOutcome> commitPatch(LiveCommitPatchRequest request) {
+        (void)request;
+        Completion<LiveMutationOutcome> out;
+        auto op = out.operation();
+        out.complete(Error{Errc::Unsupported, "this backend does not support live document operations", {}});
+        return op;
+    }
+    virtual Op<LiveMutationOutcome> undo(LiveUndoRequest request) {
+        (void)request;
+        Completion<LiveMutationOutcome> out;
+        auto op = out.operation();
+        out.complete(Error{Errc::Unsupported, "this backend does not support live document operations", {}});
+        return op;
+    }
+    virtual Op<LiveMutationOutcome> redo(LiveUndoRequest request) {
+        (void)request;
+        Completion<LiveMutationOutcome> out;
+        auto op = out.operation();
+        out.complete(Error{Errc::Unsupported, "this backend does not support live document operations", {}});
+        return op;
+    }
+    virtual Op<LiveCheckpointOutcome> checkpoint(LiveCheckpointRequest request) {
+        (void)request;
+        Completion<LiveCheckpointOutcome> out;
+        auto op = out.operation();
+        out.complete(Error{Errc::Unsupported, "this backend does not support live document operations", {}});
+        return op;
+    }
+    virtual Op<void> emitUiHint(LiveUiHintRequest request) {
+        (void)request;
+        Completion<void> out;
+        auto op = out.operation();
+        out.complete(Error{Errc::Unsupported, "this backend does not support live document operations", {}});
         return op;
     }
     virtual Subscription watch(DocumentKind kind, std::string id, std::shared_ptr<Receiver> on,

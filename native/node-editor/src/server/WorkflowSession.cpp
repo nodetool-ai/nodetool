@@ -189,6 +189,7 @@ WorkflowSession::WorkflowSession(QObject *parent)
     return merged;
   });
   connect(&m_store, &WorkflowStore::opened, this, &WorkflowSession::storeOpened);
+  connect(&m_store, &WorkflowStore::liveDelta, this, &WorkflowSession::liveDelta);
   connect(&m_store, &WorkflowStore::changed, this, &WorkflowSession::syncStore);
   connect(&m_store, &WorkflowStore::merged, this, &WorkflowSession::storeMerged);
   connect(&m_store, &WorkflowStore::saved, this, [this] { syncStore(); emit saved(m_id); });

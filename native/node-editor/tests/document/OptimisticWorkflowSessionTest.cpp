@@ -1,0 +1,367 @@
+#include "document/OptimisticWorkflowSession.h"
+#include "document/WorkflowDocument.h"
+#include "properties/CodeInference.h"
+
+#include <nodetool/documents/documents.h>
+
+#include <QCoreApplication>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QtTest>
+
+#include <deque>
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+using namespace nodetool;
+using namespace nodetool::documents;
+using namespace nodetool::node_editor;
+
+namespace {
+
+class InlineReceiver final : public Receiver {
+public:
+    void post(std::function<void()> fn) override {
+        if (fn) fn();
+    }
+};
+
+struct RecordedCall {
+    std::string kind;
+    std::string mutationId;
+    std::string idSeed;
+    std::int64_t expectedRevision = 0;
+    std::string payloadJson;
+    std::string groupId;
+    std::optional<std::int64_t> targetSeq;
+    std::string targetMutationId;
+};
+
+class ScriptedLiveDocuments final : public Documents {
+public:
+    bool supportsLiveOps() const noexcept override { return true; }
+
+    Op<DocumentEnvelope> load(DocumentKind, std::string, Priority) override {
+        return fail<DocumentEnvelope>(Errc::Unsupported, "unused");
+    }
+    Op<DocumentEnvelope> create(DocumentKind, Bytes) override {
+        return fail<DocumentEnvelope>(Errc::Unsupported, "unused");
+    }
+    Op<SaveResult> save(SaveRequest) override {
+        return fail<SaveResult>(Errc::Unsupported, "unused");
+    }
+    Op<void> remove(DocumentKind, std::string) override {
+        return fail<void>(Errc::Unsupported, "unused");
+    }
+    Subscription watch(DocumentKind, std::string, std::shared_ptr<Receiver>,
+                       std::function<void(const DocumentEvent&)>) override {
+        return {};
+    }
+    std::string_view backend() const noexcept override { return "scripted-live"; }
+    std::string_view instanceId() const noexcept override { return "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"; }
+    DocumentGrants grants() const override { return {}; }
+    void setProject(std::string) override {}
+    ShutdownStatus shutdown(std::chrono::steady_clock::time_point) override { return ShutdownStatus::Complete; }
+
+    Op<LiveSnapshotResult> getSnapshot(std::string, std::string id, std::string) override {
+        Completion<LiveSnapshotResult> c;
+        auto op = c.operation();
+        pendingSnapshots.push_back(std::move(c));
+        (void)id;
+        return op;
+    }
+    Op<LiveDeltasSinceResult> getDeltasSince(std::string, std::string, std::int64_t, std::string) override {
+        Completion<LiveDeltasSinceResult> c;
+        auto op = c.operation();
+        pendingDeltas.push_back(std::move(c));
+        return op;
+    }
+    Op<LiveMutationOutcome> applyOp(LiveApplyOpRequest req) override {
+        calls.push_back({"op", req.mutationId, req.idSeed, req.expectedRevision, req.opJson, req.groupId, std::nullopt, {}});
+        Completion<LiveMutationOutcome> c;
+        auto op = c.operation();
+        pendingMutations.push_back(std::move(c));
+        return op;
+    }
+    Op<LiveMutationOutcome> applyBatch(LiveApplyBatchRequest req) override {
+        calls.push_back({"batch", req.mutationId, req.idSeed, req.expectedRevision, req.opsJson, req.groupId, std::nullopt, {}});
+        Completion<LiveMutationOutcome> c;
+        auto op = c.operation();
+        pendingMutations.push_back(std::move(c));
+        return op;
+    }
+    Op<LiveMutationOutcome> undo(LiveUndoRequest req) override {
+        calls.push_back({"undo", req.mutationId, {}, req.expectedRevision, {}, {}, req.targetSeq, req.targetMutationId});
+        Completion<LiveMutationOutcome> c;
+        auto op = c.operation();
+        pendingMutations.push_back(std::move(c));
+        return op;
+    }
+    Op<LiveMutationOutcome> redo(LiveUndoRequest req) override {
+        calls.push_back({"redo", req.mutationId, {}, req.expectedRevision, {}, {}, req.targetSeq, req.targetMutationId});
+        Completion<LiveMutationOutcome> c;
+        auto op = c.operation();
+        pendingMutations.push_back(std::move(c));
+        return op;
+    }
+
+    std::vector<RecordedCall> calls;
+    std::deque<Completion<LiveMutationOutcome>> pendingMutations;
+    std::deque<Completion<LiveDeltasSinceResult>> pendingDeltas;
+    std::deque<Completion<LiveSnapshotResult>> pendingSnapshots;
+
+protected:
+    std::shared_ptr<Lane> codecLane() const override { return nullptr; }
+    std::function<Op<SaveResult>(SaveRequest)> saver() const override { return {}; }
+
+private:
+    template<class T> static Op<T> fail(Errc code, std::string msg) {
+        Completion<T> c;
+        auto op = c.operation();
+        c.complete(Error{code, std::move(msg), {}});
+        return op;
+    }
+};
+
+LiveSnapshotResult makeSnapshot(std::string docJson = R"({"id":"wf1","name":"Initial","graph":{"nodes":[],"edges":[]}})",
+                                std::int64_t rev = 1) {
+    LiveSnapshotResult snap;
+    snap.kind = "workflow";
+    snap.id = "wf1";
+    snap.projectId = "personal:1";
+    snap.documentJson = std::move(docJson);
+    snap.revision = rev;
+    snap.updatedAt = "2026-12-26T00:00:01Z";
+    return snap;
+}
+
+std::string textContractJson() {
+    return R"({"nodetool.constant.Text":{"properties":[{"name":"value","type":{"type":"str"},"default":""}],"outputs":[{"name":"output","type":{"type":"str"}}],"inline_fields":["value"],"input_fields":[],"supports_dynamic_inputs":false,"supports_dynamic_outputs":false,"allowed_dynamic_slot_types":[]}})";
+}
+
+std::string addNodeOp(const std::string& id, double x = 10, double y = 20) {
+    return R"({"op":"addNode","node":{"id":")" + id +
+           R"(","type":"nodetool.constant.Text","ui_properties":{"position":{"x":)" + std::to_string(x) +
+           R"(,"y":)" + std::to_string(y) + R"(}},"data":{"value":"hi"}}})";
+}
+
+} // namespace
+
+class OptimisticWorkflowSessionTest final : public QObject {
+    Q_OBJECT
+
+private slots:
+    void singleInFlightAndGroupCoalescing() {
+        auto receiver = std::make_shared<InlineReceiver>();
+        auto docs = std::make_shared<ScriptedLiveDocuments>();
+        std::int64_t clockMs = 1000;
+        OptimisticWorkflowCallbacks cb;
+        cb.nowMs = [&clockMs] { return clockMs; };
+
+        OptimisticWorkflowSession session(receiver, std::move(cb));
+        session.setDocuments(docs);
+        session.open(makeSnapshot());
+
+        // First op dispatches immediately as inFlight.
+        const auto r1 = session.submitOp(addNodeOp("n1"), textContractJson(), "Add n1");
+        QVERIFY2(r1.ok && r1.changed && r1.dispatched, r1.errorMessage.c_str());
+        QCOMPARE(docs->calls.size(), std::size_t{1});
+        QVERIFY(session.hasInFlight());
+        QCOMPARE(session.pendingCount(), std::size_t{0});
+
+        // Two distinct ungrouped edits remain separate pending entries (never collapsed!).
+        clockMs += 50;
+        QVERIFY(session.submitOp(addNodeOp("n2"), textContractJson(), "Add n2").ok);
+        clockMs += 50;
+        QVERIFY(session.submitOp(addNodeOp("n3"), textContractJson(), "Add n3").ok);
+        QCOMPARE(docs->calls.size(), std::size_t{1});
+        QCOMPARE(session.pendingCount(), std::size_t{2});
+
+        // Two edits sharing non-empty groupId within 500 ms coalesce into one pending batch.
+        const std::string move1 = R"({"op":"moveNodes","positions":{"n3":{"x":30,"y":40}}})";
+        const std::string move2 = R"({"op":"moveNodes","positions":{"n3":{"x":50,"y":60}}})";
+        clockMs += 20;
+        QVERIFY(session.submitOp(move1, {}, "Move", "drag:n3").ok);
+        clockMs += 100;
+        QVERIFY(session.submitOp(move2, {}, "Move", "drag:n3").ok);
+        QCOMPARE(session.pendingCount(), std::size_t{3}); // n2, n3, coalesced batch
+    }
+
+    void preserveIdSeedAcrossConflictRetry() {
+        auto receiver = std::make_shared<InlineReceiver>();
+        auto docs = std::make_shared<ScriptedLiveDocuments>();
+        OptimisticWorkflowSession session(receiver);
+        session.setDocuments(docs);
+        session.open(makeSnapshot());
+
+        const std::string seed = "11111111111111111111111111111111";
+        const auto r1 = session.submitOp(addNodeOp("n1"), textContractJson(), "Add n1", {}, seed);
+        QVERIFY2(r1.ok && r1.idSeed == seed, r1.errorMessage.c_str());
+        QCOMPARE(docs->calls.size(), std::size_t{1});
+        const std::string firstMutId = docs->calls[0].mutationId;
+        QCOMPARE(docs->calls[0].idSeed, seed);
+
+        // Server rejects with 409 revision_conflict.
+        auto first = std::move(docs->pendingMutations.front());
+        docs->pendingMutations.pop_front();
+        first.complete(Error{Errc::Conflict, "stale", R"({"conflictCode":"revision_conflict","currentRevision":2})"});
+
+        // Session enters single-flight catch-up; supply one contiguous remote delta (rev 1 -> 2).
+        QCOMPARE(docs->pendingDeltas.size(), std::size_t{1});
+        LiveDeltasSinceResult catchUp;
+        catchUp.kind = "workflow";
+        catchUp.id = "wf1";
+        catchUp.currentRevision = 2;
+        catchUp.updatedAt = "2026-12-26T00:00:02Z";
+        LiveDeltaEntry entry;
+        entry.baseRevision = 1;
+        entry.revision = 2;
+        entry.transitionType = "apply";
+        entry.deltaJson = R"({"kind":"workflow","nodes":{"removed":[],"upserted":[{"id":"remote1","type":"nodetool.constant.Text","data":{}}]},"edges":{"removed":[],"upserted":[]},"links":{"removed":[],"upserted":[]},"meta":{"set":{},"unset":[]}})";
+        catchUp.deltas.push_back(std::move(entry));
+        auto d = std::move(docs->pendingDeltas.front());
+        docs->pendingDeltas.pop_front();
+        d.complete(std::move(catchUp));
+
+        // Retried RPC must use expectedRevision=2, a FRESH mutationId, and the SAME idSeed!
+        QCOMPARE(docs->calls.size(), std::size_t{2});
+        QCOMPARE(docs->calls[1].expectedRevision, std::int64_t{2});
+        QVERIFY(docs->calls[1].mutationId != firstMutId);
+        QCOMPARE(docs->calls[1].idSeed, seed);
+    }
+
+    void earlyWsEchoAndRemoteUndoPreview() {
+        auto receiver = std::make_shared<InlineReceiver>();
+        auto docs = std::make_shared<ScriptedLiveDocuments>();
+        OptimisticWorkflowSession session(receiver);
+        session.setDocuments(docs);
+        session.open(makeSnapshot());
+
+        const auto r1 = session.submitOp(addNodeOp("n1"), textContractJson(), "Add n1");
+        QVERIFY2(r1.ok, r1.errorMessage.c_str());
+        QCOMPARE(docs->calls.size(), std::size_t{1});
+
+        // Early WS self-echo settles inFlight before HTTP reply arrives.
+        DocumentEvent echo;
+        echo.kind = DocumentKind::Workflow;
+        echo.id = "wf1";
+        echo.event = ChangeEvent::Updated;
+        echo.revision.rev = 2;
+        echo.baseRevision = 1;
+        echo.mutationId = docs->calls[0].mutationId;
+        echo.deltaJson = r1.deltaJson;
+        session.onRemoteEvent(echo);
+        QCOMPARE(session.confirmedRevision(), std::int64_t{2});
+
+        // Duplicate echo is ignored idempotently.
+        session.onRemoteEvent(echo);
+        QCOMPARE(session.confirmedRevision(), std::int64_t{2});
+
+        // HTTP reply finishes cleanly without double-applying.
+        LiveMutationOutcome outcome;
+        outcome.kind = "workflow";
+        outcome.id = "wf1";
+        outcome.baseRevision = 1;
+        outcome.revision = 2;
+        outcome.deltaJson = r1.deltaJson;
+        outcome.history.canUndo = true;
+        outcome.history.undoDepth = 1;
+        outcome.history.topUndoSeq = 1;
+        auto m = std::move(docs->pendingMutations.front());
+        docs->pendingMutations.pop_front();
+        m.complete(std::move(outcome));
+        QCOMPARE(session.confirmedRevision(), std::int64_t{2});
+        QVERIFY(!session.hasInFlight());
+
+        // Remote agent edit arrives contiguously (rev 2 -> 3).
+        DocumentEvent remote;
+        remote.kind = DocumentKind::Workflow;
+        remote.id = "wf1";
+        remote.event = ChangeEvent::Updated;
+        remote.revision.rev = 3;
+        remote.baseRevision = 2;
+        remote.mutationId = "22222222222222222222222222222222";
+        remote.deltaJson = R"({"kind":"workflow","nodes":{"removed":[],"upserted":[{"id":"agent1","type":"nodetool.constant.Text","data":{}}]},"edges":{"removed":[],"upserted":[]},"links":{"removed":[],"upserted":[]},"meta":{"set":{},"unset":[]}})";
+        session.onRemoteEvent(remote);
+        QCOMPARE(session.confirmedRevision(), std::int64_t{3});
+        QVERIFY(session.optimisticSnapshotJson().find("agent1") != std::string::npos);
+
+        // 0 ms optimistic Cmd+Z previews undoing the remote agent edit!
+        const auto undone = session.undo();
+        QVERIFY(undone.ok && undone.changed && undone.dispatched);
+        QVERIFY(session.optimisticSnapshotJson().find("agent1") == std::string::npos);
+        QCOMPARE(docs->calls.back().kind, std::string("undo"));
+
+        // Unsent pending undo cancelled by redo (0 extra RPCs!).
+        QVERIFY(session.submitOp(addNodeOp("local1"), textContractJson(), "Add local1").ok);
+        const std::size_t callsBefore = docs->calls.size();
+        const auto cancelPending = session.undo();
+        QVERIFY(cancelPending.ok && cancelPending.changed && !cancelPending.dispatched);
+        QCOMPARE(docs->calls.size(), callsBefore);
+        const auto restorePending = session.redo();
+        QVERIFY(restorePending.ok && restorePending.changed);
+        QCOMPARE(docs->calls.size(), callsBefore);
+    }
+
+    void workflowDocumentLivePatchAndUndoDelegation() {
+        auto receiver = std::make_shared<InlineReceiver>();
+        auto docs = std::make_shared<ScriptedLiveDocuments>();
+        WorkflowDocument doc;
+        doc.setNodeMetadata(QJsonArray{QJsonObject{
+            {"node_type", "nodetool.constant.Text"},
+            {"title", "Text"},
+            {"properties", QJsonArray{QJsonObject{{"name", "value"}, {"type", QJsonObject{{"type", "str"}}}, {"default", ""}}}},
+            {"outputs", QJsonArray{QJsonObject{{"name", "output"}, {"type", QJsonObject{{"type", "str"}}}}}},
+            {"inline_fields", QJsonArray{"value"}},
+            {"supports_dynamic_inputs", false},
+            {"supports_dynamic_outputs", false},
+        }});
+        std::string lastDelta;
+        OptimisticWorkflowSession session(receiver, {
+            .onDocumentChanged = [&](std::string_view, std::string_view delta, bool full) {
+                lastDelta = std::string(delta);
+                if (!full && !delta.empty()) {
+                    const auto res = doc.applyDeltaJson(delta);
+                    QVERIFY2(res.ok, res.error.toUtf8().constData());
+                }
+            },
+        });
+        session.setDocuments(docs);
+        session.open(makeSnapshot());
+        doc.setLiveSession(&session);
+
+        QVERIFY(doc.isLiveMode());
+        const auto addRes = doc.applyCommand(QJsonDocument::fromJson(QByteArray::fromStdString(addNodeOp("liveN1"))).object());
+        QVERIFY2(addRes.ok, addRes.error.toUtf8().constData());
+        QVERIFY2(doc.typedNode(QStringLiteral("liveN1")) != nullptr,
+                 qPrintable(QString("lastDelta=%1 opt=%2").arg(QString::fromStdString(lastDelta), QString::fromStdString(session.optimisticSnapshotJson()))));
+        QCOMPARE(doc.undoStack()->count(), 0); // QUndoStack untouched in live mode!
+
+        // In-place remote delta patches WorkflowDocument directly by node ID.
+        const auto err = doc.applyDeltaJson(
+            R"({"kind":"workflow","nodes":{"removed":[],"upserted":[{"id":"remoteN2","type":"nodetool.constant.Text","data":{"value":"ok"}}]},"edges":{"removed":[],"upserted":[]},"links":{"removed":[],"upserted":[]},"meta":{"set":{"name":"Renamed"},"unset":[]}})");
+        QVERIFY(err.ok);
+        QVERIFY(doc.typedNode(QStringLiteral("remoteN2")) != nullptr);
+        QCOMPARE(doc.workflowName(), QStringLiteral("Renamed"));
+    }
+
+    void codeInferenceRunsWithoutQJsEngine() {
+        QJsonObject node{
+            {"id", "code"},
+            {"type", "nodetool.code.Code"},
+            {"data", QJsonObject{{"code", "return {out: inputs.alpha, other: inputs['beta-1']};"}}},
+        };
+        const auto inferred = withInferredCodePorts(node);
+        const auto inputs = inferred.value(QStringLiteral("dynamic_properties")).toObject();
+        const auto outputs = inferred.value(QStringLiteral("dynamic_outputs")).toObject();
+        QVERIFY(inputs.contains(QStringLiteral("alpha")));
+        QVERIFY(inputs.contains(QStringLiteral("beta-1")));
+        QVERIFY(outputs.contains(QStringLiteral("out")));
+        QVERIFY(outputs.contains(QStringLiteral("other")));
+    }
+};
+
+QTEST_MAIN(OptimisticWorkflowSessionTest)
+#include "OptimisticWorkflowSessionTest.moc"

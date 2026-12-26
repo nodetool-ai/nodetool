@@ -1,18 +1,8 @@
 #include "CodeInference.h"
-#include <QDebug>
-#include <QFile>
-#include <QHash>
-#include <QJSEngine>
-#include <QStringList>
+#include "workflow/code_inference.h"
 #include <immer/flex_vector_transient.hpp>
 
 namespace nodetool::node_editor {
-namespace {
-struct InferredCodePorts {
-    QStringList inputs;
-    QStringList outputs;
-};
-} // namespace
 
 schema::GraphNode withVisibleCodePorts(schema::GraphNode node) {
     if (node.type != QLatin1String("nodetool.code.Code")) { return node; }
@@ -27,52 +17,27 @@ schema::GraphNode withVisibleCodePorts(schema::GraphNode node) {
 
 schema::GraphNode withInferredCodePorts(schema::GraphNode node, const schema::Rows<schema::GraphEdge>& edges) {
     if (node.type != QLatin1String("nodetool.code.Code")) { return node; }
-    // The parser is local and never evaluates the user's source.
-    // native-rules #14: thread_local mutable engine and init flag
-    thread_local QJSEngine engine;
-    thread_local bool initialized = false;
-    if (!initialized) {
-        for (const auto& path : {":/editor/code/acorn.js", ":/editor/code/inference.js"}) {
-            QFile file(path);
-            if (!file.open(QIODevice::ReadOnly)) { qWarning() << file.errorString(); return node; }
-            auto script = QString::fromUtf8(file.readAll());
-            // QV4 tail-call optimization drops Acorn's returned property assignment.
-            // Sloppy mode disables that optimization without changing parsed syntax.
-            if (QString::fromLatin1(path).endsWith(QLatin1String("acorn.js"))) { script.replace(QLatin1String("'use strict';"), QString{}); }
-            const auto loaded = engine.evaluate(script, path);
-            if (loaded.isError()) { qWarning() << loaded.toString(); return node; }
-        }
-        initialized = true;
-    }
-    // Graph projection asks for every card on each refresh, so parse each source once.
-    // native-rules #14: thread_local mutable parse cache
-    thread_local QHash<QString, InferredCodePorts> parsed;
-    const auto source = node.data.has_value() ? node.data->toObject().value(QLatin1String("code")).toString() : QString{};
-    auto cached = parsed.constFind(source);
-    if (cached == parsed.constEnd()) {
-        const auto result = engine.globalObject().property(QStringLiteral("infer")).call({source});
-        if (result.isError()) { qWarning() << result.toString() << result.property(QStringLiteral("stack")).toString(); return node; }
-        if (parsed.size() >= 256) { parsed.clear(); }
-        const auto map = result.toVariant().toMap();
-        InferredCodePorts ports;
-        ports.inputs = map.value(QStringLiteral("inputs")).toStringList();
-        ports.outputs = map.value(QStringLiteral("outputs")).toStringList();
-        cached = parsed.insert(source, std::move(ports));
-    }
-    const auto& inferred = cached.value();
+    const QByteArray sourceUtf8 =
+        node.data.has_value() ? node.data->toObject().value(QLatin1String("code")).toString().toUtf8() : QByteArray{};
+    const auto analysis = nodetool::document_cores::workflow::analyzeCodeBody(
+        std::string_view(sourceUtf8.constData(), static_cast<std::size_t>(sourceUtf8.size())));
+    if (!analysis.parseOk) { return node; }
+
     auto inputs = node.dynamic_properties().has_value() ? node.dynamic_properties()->toObject() : QJsonObject{}; // json-boundary: dynamic property values map
-    for (const auto& key : inferred.inputs) {
+    for (const auto& keyStd : analysis.inferredInputs) {
+        const QString key = QString::fromUtf8(keyStd.data(), static_cast<qsizetype>(keyStd.size()));
         if (!inputs.contains(key)) { inputs.insert(key, QString{}); }
     }
     auto outputs = node.dynamic_outputs().value_or(schema::Map<schema::PropertyTypeMetadata>{});
-    if (!inferred.outputs.isEmpty()) {
+    if (!analysis.inferredOutputs.empty()) {
         schema::Map<schema::PropertyTypeMetadata> next;
         schema::PropertyTypeMetadata defaultAny;
         defaultAny.omittedFields_.set();
         defaultAny = defaultAny.withType(QStringLiteral("any"));
         defaultAny.type_args = schema::List<schema::Indirect<schema::PropertyTypeMetadata>>{};
         defaultAny.optional = false;
-        for (const auto& key : inferred.outputs) {
+        for (const auto& keyStd : analysis.inferredOutputs) {
+            const QString key = QString::fromUtf8(keyStd.data(), static_cast<qsizetype>(keyStd.size()));
             const auto found = outputs.find(key);
             next.insert_or_assign(key, found != outputs.end() ? found->second : defaultAny);
         }

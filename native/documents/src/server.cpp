@@ -49,6 +49,180 @@ bool jsonBool(const Json& obj, std::string_view key, bool fallback = false) {
     return it->get<bool>();
 }
 
+std::int64_t jsonInt64(const Json& obj, std::string_view key, std::int64_t fallback = 0) {
+    if (!obj.is_object()) return fallback;
+    const auto it = obj.find(key);
+    if (it == obj.end() || !it->is_number_integer()) return fallback;
+    return it->get<std::int64_t>();
+}
+
+std::string base64Encode(std::span<const std::byte> data) {
+    static constexpr char kAlphabet[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    out.reserve(((data.size() + 2) / 3) * 4);
+    std::size_t i = 0;
+    while (i + 2 < data.size()) {
+        const auto a = static_cast<std::uint32_t>(data[i]);
+        const auto b = static_cast<std::uint32_t>(data[i + 1]);
+        const auto c = static_cast<std::uint32_t>(data[i + 2]);
+        const std::uint32_t triple = (a << 16U) | (b << 8U) | c;
+        out.push_back(kAlphabet[(triple >> 18U) & 0x3FU]);
+        out.push_back(kAlphabet[(triple >> 12U) & 0x3FU]);
+        out.push_back(kAlphabet[(triple >> 6U) & 0x3FU]);
+        out.push_back(kAlphabet[triple & 0x3FU]);
+        i += 3;
+    }
+    if (i < data.size()) {
+        const auto a = static_cast<std::uint32_t>(data[i]);
+        const bool hasSecond = (i + 1 < data.size());
+        const auto b = hasSecond ? static_cast<std::uint32_t>(data[i + 1]) : 0U;
+        const std::uint32_t triple = (a << 16U) | (b << 8U);
+        out.push_back(kAlphabet[(triple >> 18U) & 0x3FU]);
+        out.push_back(kAlphabet[(triple >> 12U) & 0x3FU]);
+        out.push_back(hasSecond ? kAlphabet[(triple >> 6U) & 0x3FU] : '=');
+        out.push_back('=');
+    }
+    return out;
+}
+
+LiveHistorySummary parseHistorySummary(const Json& obj) {
+    LiveHistorySummary out;
+    if (!obj.is_object()) return out;
+    out.canUndo = jsonBool(obj, "canUndo", false);
+    out.canRedo = jsonBool(obj, "canRedo", false);
+    out.undoLabel = jsonString(obj, "undoLabel");
+    out.redoLabel = jsonString(obj, "redoLabel");
+    out.undoDepth = jsonInt64(obj, "undoDepth", 0);
+    out.redoDepth = jsonInt64(obj, "redoDepth", 0);
+    if (const auto it = obj.find("topUndoSeq"); it != obj.end() && it->is_number_integer()) {
+        out.topUndoSeq = it->get<std::int64_t>();
+    }
+    if (const auto it = obj.find("topRedoSeq"); it != obj.end() && it->is_number_integer()) {
+        out.topRedoSeq = it->get<std::int64_t>();
+    }
+    out.topUndoMutationId = jsonString(obj, "topUndoMutationId");
+    out.topRedoMutationId = jsonString(obj, "topRedoMutationId");
+    return out;
+}
+
+LiveMutationOutcome parseMutationOutcome(const Json& obj) {
+    LiveMutationOutcome out;
+    out.kind = jsonString(obj, "kind");
+    out.id = jsonString(obj, "id");
+    out.baseRevision = jsonInt64(obj, "baseRevision", 0);
+    out.revision = jsonInt64(obj, "revision", 0);
+    if (const auto it = obj.find("rebasedFrom"); it != obj.end() && it->is_number_integer()) {
+        out.rebasedFrom = it->get<std::int64_t>();
+    }
+    out.updatedAt = jsonString(obj, "updatedAt");
+    if (const auto it = obj.find("delta"); it != obj.end() && !it->is_null()) {
+        out.deltaJson = it->is_string() ? it->get<std::string>() : it->dump();
+    }
+    out.deltaOmitted = jsonBool(obj, "deltaOmitted", false);
+    if (const auto it = obj.find("history"); it != obj.end()) {
+        out.history = parseHistorySummary(*it);
+    }
+    if (const auto it = obj.find("idMap"); it != obj.end() && it->is_object()) {
+        out.idMapJson = it->dump();
+    }
+    out.replayed = jsonBool(obj, "replayed", false);
+    return out;
+}
+
+Error liveRestError(const Json& obj, int status) {
+    const std::string code = jsonString(obj, "code");
+    std::string detail = jsonString(obj, "detail");
+    if (detail.empty()) detail = jsonString(obj, "message");
+    Json meta = Json::object();
+    if (const auto it = obj.find("conflictCode"); it != obj.end() && it->is_string()) {
+        meta["conflictCode"] = *it;
+    }
+    if (const auto it = obj.find("currentRevision"); it != obj.end() && it->is_number_integer()) {
+        meta["currentRevision"] = *it;
+    }
+    if (const auto it = obj.find("currentUpdatedAt"); it != obj.end() && it->is_string()) {
+        meta["currentUpdatedAt"] = *it;
+    }
+    if (const auto it = obj.find("failedIndex"); it != obj.end() && it->is_number_integer()) {
+        meta["failedIndex"] = *it;
+    }
+    const std::string subject = meta.empty() ? code : meta.dump();
+    if (status == 409 || code == "CONFLICT") {
+        return {Errc::Conflict, std::move(detail), subject};
+    }
+    if (status == 404 || code == "NOT_FOUND") {
+        return {Errc::NotFound, std::move(detail), subject};
+    }
+    if (status == 401 || code == "UNAUTHORIZED") {
+        return {Errc::Unauthorized, std::move(detail), subject};
+    }
+    if (status == 403 || code == "FORBIDDEN") {
+        return {Errc::NotGranted, std::move(detail), subject};
+    }
+    if (status == 400 || status == 413 || code == "BAD_REQUEST" || code == "PAYLOAD_TOO_LARGE") {
+        return {Errc::Invalid, std::move(detail), subject};
+    }
+    if (status == 501 || code == "NOT_IMPLEMENTED") {
+        return {Errc::Unsupported, std::move(detail), subject};
+    }
+    if (status == 0) {
+        return {Errc::Offline, std::move(detail), {}, true};
+    }
+    if (status == 408 || status == 429 || status >= 500) {
+        return {Errc::Internal, std::move(detail), subject, true};
+    }
+    return {Errc::Invalid, std::move(detail), subject};
+}
+
+Result<Json> liveRestReply(Result<Response> response) {
+    if (!response) return response.error();
+    const int status = response.value().status;
+    const Json parsed = Json::parse(response.value().body, nullptr, false);
+    if (status < 200 || status >= 300) {
+        return liveRestError(parsed.is_object() ? parsed : Json::object(), status);
+    }
+    if (parsed.is_discarded() || !parsed.is_object()) {
+        return Error{Errc::Corrupt, "live documents REST reply is not a JSON object", {}};
+    }
+    return parsed;
+}
+
+std::string liveBasePath(std::string_view baseUrl, std::string_view rawKind, std::string_view id,
+                         std::string_view action) {
+    const std::string_view norm = normalizeLiveDocumentKind(rawKind);
+    const std::string_view kind = norm.empty() ? rawKind : norm;
+    std::string url(baseUrl);
+    while (!url.empty() && url.back() == '/') url.pop_back();
+    url += "/api/documents/live/";
+    url += session::percentEncode(kind);
+    url += '/';
+    url += session::percentEncode(id);
+    url += '/';
+    url += action;
+    return url;
+}
+
+Json parseOptionalObjectJson(std::string_view raw, const char* label, Result<void>& status) {
+    if (raw.empty()) return Json();
+    Json parsed = Json::parse(raw, nullptr, false);
+    if (parsed.is_discarded() || !parsed.is_object()) {
+        status = Error{Errc::Invalid, std::string(label) + " must be a JSON object", {}};
+        return Json();
+    }
+    return parsed;
+}
+
+Json parseOptionalArrayJson(std::string_view raw, const char* label, Result<void>& status) {
+    if (raw.empty()) return Json();
+    Json parsed = Json::parse(raw, nullptr, false);
+    if (parsed.is_discarded() || !parsed.is_array()) {
+        status = Error{Errc::Invalid, std::string(label) + " must be a JSON array", {}};
+        return Json();
+    }
+    return parsed;
+}
+
 // A document procedure's error. Conflict names the current revision in subject.
 // Cancelled, Timeout, Offline and a retryable Internal leave the outcome unknown.
 Error documentError(const Json& error, int status) {
@@ -535,11 +709,294 @@ public:
                 if (docEvent.event != ChangeEvent::Deleted) {
                     docEvent.revision.updatedAt = ev.updatedAt;
                     docEvent.revision.schemaVersion = ev.schemaVersion;
+                    docEvent.revision.rev = ev.revision;
                 }
                 docEvent.writerInstance = ev.writerInstance;
                 docEvent.ops = ev.ops;
+                docEvent.baseRevision = ev.baseRevision;
+                docEvent.mutationId = ev.mutationId;
+                docEvent.deltaJson = ev.deltaJson;
+                docEvent.historyJson = ev.historyJson;
+                docEvent.deltaOmitted = ev.deltaOmitted;
+                docEvent.uiHintJson = ev.uiHintJson;
+                docEvent.isUiHint = !ev.uiHintJson.empty();
                 fn(docEvent);
             });
+    }
+
+    bool supportsLiveOps() const noexcept override { return true; }
+
+    Op<LiveSnapshotResult> getSnapshot(std::string kind, std::string id, std::string projectId) override {
+        (void)projectId;
+        Completion<LiveSnapshotResult> completion;
+        auto op = completion.operation();
+        m_state->track(completion);
+        const std::string url = liveBasePath(m_state->baseUrl, kind, id, "snapshot");
+        m_state->request(
+            Request{url, {}, Priority::Interactive, false, false, {}, {}},
+            [completion](Result<Response> response) {
+                auto data = liveRestReply(std::move(response));
+                if (!data) {
+                    completion.complete(data.error());
+                    return;
+                }
+                const Json& obj = data.value();
+                LiveSnapshotResult out;
+                out.kind = jsonString(obj, "kind");
+                out.id = jsonString(obj, "id");
+                out.projectId = jsonString(obj, "projectId");
+                if (const auto it = obj.find("document"); it != obj.end()) {
+                    out.documentJson = it->is_string() ? it->get<std::string>() : it->dump();
+                }
+                out.revision = jsonInt64(obj, "revision", 0);
+                out.updatedAt = jsonString(obj, "updatedAt");
+                out.schemaVersion = jsonInt(obj, "schemaVersion", 0);
+                if (const auto it = obj.find("history"); it != obj.end()) {
+                    out.history = parseHistorySummary(*it);
+                }
+                if (const auto it = obj.find("cursor"); it != obj.end() && it->is_object()) {
+                    out.cursorEpoch = jsonString(*it, "epoch");
+                    if (const auto seqIt = it->find("seq"); seqIt != it->end() && seqIt->is_number_unsigned()) {
+                        out.cursorSeq = seqIt->get<std::uint64_t>();
+                    }
+                }
+                completion.complete(std::move(out));
+            },
+            completion.stopToken(), !m_state->expectedInstance.empty());
+        return op;
+    }
+
+    Op<LiveDeltasSinceResult> getDeltasSince(std::string kind, std::string id, std::int64_t fromRevision,
+                                             std::string projectId) override {
+        (void)projectId;
+        Completion<LiveDeltasSinceResult> completion;
+        auto op = completion.operation();
+        m_state->track(completion);
+        const std::string url = liveBasePath(m_state->baseUrl, kind, id, "deltas") +
+                                "?fromRevision=" + std::to_string(std::max<std::int64_t>(0, fromRevision));
+        m_state->request(
+            Request{url, {}, Priority::Interactive, false, false, {}, {}},
+            [completion](Result<Response> response) {
+                auto data = liveRestReply(std::move(response));
+                if (!data) {
+                    completion.complete(data.error());
+                    return;
+                }
+                const Json& obj = data.value();
+                LiveDeltasSinceResult out;
+                out.kind = jsonString(obj, "kind");
+                out.id = jsonString(obj, "id");
+                out.currentRevision = jsonInt64(obj, "currentRevision", 0);
+                out.updatedAt = jsonString(obj, "updatedAt");
+                out.fullReloadRequired = jsonBool(obj, "fullReloadRequired", false);
+                if (const auto it = obj.find("deltas"); it != obj.end() && it->is_array()) {
+                    for (const auto& item : *it) {
+                        if (!item.is_object()) continue;
+                        LiveDeltaEntry entry;
+                        entry.baseRevision = jsonInt64(item, "baseRevision", 0);
+                        entry.revision = jsonInt64(item, "revision", 0);
+                        entry.transitionType = jsonString(item, "transitionType");
+                        entry.mutationId = jsonString(item, "mutationId");
+                        entry.actorInstance = jsonString(item, "actorInstance");
+                        if (const auto dIt = item.find("delta"); dIt != item.end() && !dIt->is_null()) {
+                            entry.deltaJson = dIt->is_string() ? dIt->get<std::string>() : dIt->dump();
+                        }
+                        entry.deltaOmitted = jsonBool(item, "deltaOmitted", false);
+                        out.deltas.push_back(std::move(entry));
+                    }
+                }
+                if (const auto it = obj.find("history"); it != obj.end()) {
+                    out.history = parseHistorySummary(*it);
+                }
+                completion.complete(std::move(out));
+            },
+            completion.stopToken(), !m_state->expectedInstance.empty());
+        return op;
+    }
+
+    Op<LiveMutationOutcome> applyOp(LiveApplyOpRequest request) override {
+        Completion<LiveMutationOutcome> completion;
+        auto op = completion.operation();
+        m_state->track(completion);
+        if (!detail::mutationIdValid(request.mutationId)) {
+            completion.complete(Error{Errc::Invalid, "applyOp requires a 32-hex mutationId", "mutationId"});
+            return op;
+        }
+        Result<void> ok;
+        Json opJson = parseOptionalObjectJson(request.opJson, "op", ok);
+        if (!ok || opJson.is_null()) {
+            completion.complete(ok ? Error{Errc::Invalid, "op is required", "op"} : ok.error());
+            return op;
+        }
+        Json contracts = parseOptionalObjectJson(request.nodeTypeContractsJson, "nodeTypeContracts", ok);
+        if (!ok) {
+            completion.complete(ok.error());
+            return op;
+        }
+        Json body{
+            {"op", std::move(opJson)},
+            {"expectedRevision", request.expectedRevision},
+            {"mutationId", request.mutationId},
+            {"editingInstance", request.editingInstance.empty() ? m_instance : request.editingInstance},
+        };
+        if (!request.idSeed.empty()) body["idSeed"] = request.idSeed;
+        if (!request.label.empty()) body["label"] = request.label;
+        if (!request.groupId.empty()) body["groupId"] = request.groupId;
+        if (request.allowIndependent) body["allowIndependent"] = true;
+        if (!request.requiresMutationId.empty()) body["requiresMutationId"] = request.requiresMutationId;
+        if (!contracts.is_null()) body["nodeTypeContracts"] = std::move(contracts);
+        if (!request.projectId.empty()) body["scope"] = Json{{"projectId", request.projectId}};
+        postMutation(liveBasePath(m_state->baseUrl, request.kind, request.id, "op"), std::move(body),
+                     std::move(completion));
+        return op;
+    }
+
+    Op<LiveMutationOutcome> applyBatch(LiveApplyBatchRequest request) override {
+        Completion<LiveMutationOutcome> completion;
+        auto op = completion.operation();
+        m_state->track(completion);
+        if (!detail::mutationIdValid(request.mutationId)) {
+            completion.complete(Error{Errc::Invalid, "applyBatch requires a 32-hex mutationId", "mutationId"});
+            return op;
+        }
+        Result<void> ok;
+        Json opsJson = parseOptionalArrayJson(request.opsJson, "ops", ok);
+        if (!ok || opsJson.is_null() || opsJson.empty()) {
+            completion.complete(ok ? Error{Errc::Invalid, "ops must be a non-empty array", "ops"} : ok.error());
+            return op;
+        }
+        Json contracts = parseOptionalObjectJson(request.nodeTypeContractsJson, "nodeTypeContracts", ok);
+        if (!ok) {
+            completion.complete(ok.error());
+            return op;
+        }
+        Json body{
+            {"ops", std::move(opsJson)},
+            {"expectedRevision", request.expectedRevision},
+            {"mutationId", request.mutationId},
+            {"editingInstance", request.editingInstance.empty() ? m_instance : request.editingInstance},
+        };
+        if (!request.idSeed.empty()) body["idSeed"] = request.idSeed;
+        if (!request.label.empty()) body["label"] = request.label;
+        if (!request.groupId.empty()) body["groupId"] = request.groupId;
+        if (!contracts.is_null()) body["nodeTypeContracts"] = std::move(contracts);
+        if (!request.projectId.empty()) body["scope"] = Json{{"projectId", request.projectId}};
+        postMutation(liveBasePath(m_state->baseUrl, request.kind, request.id, "batch"), std::move(body),
+                     std::move(completion));
+        return op;
+    }
+
+    Op<LiveMutationOutcome> commitPatch(LiveCommitPatchRequest request) override {
+        Completion<LiveMutationOutcome> completion;
+        auto op = completion.operation();
+        m_state->track(completion);
+        if (!detail::mutationIdValid(request.mutationId)) {
+            completion.complete(Error{Errc::Invalid, "commitPatch requires a 32-hex mutationId", "mutationId"});
+            return op;
+        }
+        Json body{
+            {"expectedRevision", request.expectedRevision},
+            {"mutationId", request.mutationId},
+            {"payloadFormat", request.payloadFormat},
+            {"forwardPayload", request.forwardPayload},
+            {"inversePayload", request.inversePayload},
+            {"editingInstance", request.editingInstance.empty() ? m_instance : request.editingInstance},
+        };
+        if (!request.nextDocumentJson.empty()) body["nextDocumentJson"] = request.nextDocumentJson;
+        if (!request.fileBytes.empty()) body["fileBytesBase64"] = base64Encode(request.fileBytes.view());
+        if (!request.deltaJson.empty()) {
+            Json delta = Json::parse(request.deltaJson, nullptr, false);
+            if (!delta.is_discarded()) body["delta"] = std::move(delta);
+        }
+        if (!request.label.empty()) body["label"] = request.label;
+        if (!request.groupId.empty()) body["groupId"] = request.groupId;
+        if (!request.projectId.empty()) body["scope"] = Json{{"projectId", request.projectId}};
+        postMutation(liveBasePath(m_state->baseUrl, request.kind, request.id, "patch"), std::move(body),
+                     std::move(completion));
+        return op;
+    }
+
+    Op<LiveMutationOutcome> undo(LiveUndoRequest request) override {
+        return sendUndoRedo("undo", std::move(request));
+    }
+
+    Op<LiveMutationOutcome> redo(LiveUndoRequest request) override {
+        return sendUndoRedo("redo", std::move(request));
+    }
+
+    Op<LiveCheckpointOutcome> checkpoint(LiveCheckpointRequest request) override {
+        Completion<LiveCheckpointOutcome> completion;
+        auto op = completion.operation();
+        m_state->track(completion);
+        Json body = Json::object();
+        if (request.expectedRevision) body["expectedRevision"] = *request.expectedRevision;
+        if (!request.name.empty()) body["name"] = request.name;
+        if (!request.saveType.empty()) body["saveType"] = request.saveType;
+        if (!request.materializedFileBytes.empty()) {
+            body["materializedFileBytesBase64"] = base64Encode(request.materializedFileBytes.view());
+        }
+        if (!request.materializedFileHash.empty()) body["materializedFileHash"] = request.materializedFileHash;
+        if (!request.projectId.empty()) body["scope"] = Json{{"projectId", request.projectId}};
+        Request post{liveBasePath(m_state->baseUrl, request.kind, request.id, "checkpoint"),
+                     {{"content-type", "application/json"}},
+                     Priority::Interactive,
+                     false,
+                     true,
+                     body.dump(),
+                     {}};
+        m_state->request(
+            std::move(post),
+            [completion](Result<Response> response) {
+                auto data = liveRestReply(std::move(response));
+                if (!data) {
+                    completion.complete(data.error());
+                    return;
+                }
+                const Json& obj = data.value();
+                LiveCheckpointOutcome out;
+                out.kind = jsonString(obj, "kind");
+                out.id = jsonString(obj, "id");
+                out.revision = jsonInt64(obj, "revision", 0);
+                out.updatedAt = jsonString(obj, "updatedAt");
+                out.fileHash = jsonString(obj, "fileHash");
+                out.versionId = jsonString(obj, "versionId");
+                completion.complete(std::move(out));
+            },
+            completion.stopToken(), !m_state->expectedInstance.empty());
+        return op;
+    }
+
+    Op<void> emitUiHint(LiveUiHintRequest request) override {
+        Completion<void> completion;
+        auto op = completion.operation();
+        m_state->track(completion);
+        Result<void> ok;
+        Json payload = parseOptionalObjectJson(request.payloadJson, "payload", ok);
+        if (!ok || payload.is_null()) {
+            completion.complete(ok ? Error{Errc::Invalid, "payload is required", "payload"} : ok.error());
+            return op;
+        }
+        Json body{
+            {"hintType", request.hintType},
+            {"payload", std::move(payload)},
+            {"editingInstance", request.editingInstance.empty() ? m_instance : request.editingInstance},
+        };
+        if (!request.projectId.empty()) body["scope"] = Json{{"projectId", request.projectId}};
+        Request post{liveBasePath(m_state->baseUrl, request.kind, request.id, "ui-hint"),
+                     {{"content-type", "application/json"}},
+                     Priority::Interactive,
+                     false,
+                     true,
+                     body.dump(),
+                     {}};
+        m_state->request(
+            std::move(post),
+            [completion](Result<Response> response) {
+                auto data = liveRestReply(std::move(response));
+                completion.complete(data ? Result<void>() : Result<void>(data.error()));
+            },
+            completion.stopToken(), !m_state->expectedInstance.empty());
+        return op;
     }
 
     std::string_view backend() const noexcept override { return "server"; }
@@ -616,6 +1073,50 @@ protected:
     }
 
 private:
+    void postMutation(std::string url, Json body, Completion<LiveMutationOutcome> completion) {
+        const auto stopTok = completion.stopToken();
+        Request post{std::move(url),
+                     {{"content-type", "application/json"}},
+                     Priority::Interactive,
+                     false,
+                     true,
+                     body.dump(),
+                     {}};
+        m_state->request(
+            std::move(post),
+            [completion = std::move(completion)](Result<Response> response) {
+                auto data = liveRestReply(std::move(response));
+                if (!data) {
+                    completion.complete(data.error());
+                    return;
+                }
+                completion.complete(parseMutationOutcome(data.value()));
+            },
+            stopTok, !m_state->expectedInstance.empty());
+    }
+
+    Op<LiveMutationOutcome> sendUndoRedo(const char* action, LiveUndoRequest request) {
+        Completion<LiveMutationOutcome> completion;
+        auto op = completion.operation();
+        m_state->track(completion);
+        if (!detail::mutationIdValid(request.mutationId)) {
+            completion.complete(Error{Errc::Invalid, "undo/redo requires a 32-hex mutationId", "mutationId"});
+            return op;
+        }
+        Json body{
+            {"expectedRevision", request.expectedRevision},
+            {"mutationId", request.mutationId},
+            {"editingInstance", request.editingInstance.empty() ? m_instance : request.editingInstance},
+        };
+        if (request.targetSeq) body["targetSeq"] = *request.targetSeq;
+        if (!request.targetMutationId.empty()) body["targetMutationId"] = request.targetMutationId;
+        if (request.allowCrossUserUndo) body["allowCrossUserUndo"] = true;
+        if (!request.projectId.empty()) body["scope"] = Json{{"projectId", request.projectId}};
+        postMutation(liveBasePath(m_state->baseUrl, request.kind, request.id, action), std::move(body),
+                     std::move(completion));
+        return op;
+    }
+
     static std::optional<Error> denied(State& state, DocumentKind kind, bool write) {
         std::lock_guard lock(state.mutex);
         const bool ok = write

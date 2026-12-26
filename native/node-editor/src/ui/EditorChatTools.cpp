@@ -7,11 +7,11 @@
 #include "canvas/CanvasStyle.h"
 #include "graph/NodeCreation.h"
 #include "properties/CodeInference.h"
+#include "workflow/code_inference.h"
 #include <QApplication>
 #include <QClipboard>
 #include <QCryptographicHash>
 #include <QFile>
-#include <QJSEngine>
 #include <QJsonDocument> // json-boundary: chat tool JSON protocol and HTTP wire codec
 #include "host/HostCall.h"
 #include <nodetool/app_host/services.h>
@@ -175,25 +175,9 @@ QString documentRevision(const node_editor::WorkflowDocument &document) {
     return "graph:" + QString::fromLatin1(digest.toHex());
 }
 bool parsesCode(const QString &code) {
-    // native-rules #14: thread_local mutable parser and init flag
-    thread_local QJSEngine parser;
-    thread_local bool initialized = false;
-    if (!initialized) {
-        QFile file(":/editor/code/acorn.js");
-        if (!file.open(QIODevice::ReadOnly)) {
-            return true;
-        }
-        auto source = QString::fromUtf8(file.readAll());
-        source.replace("'use strict';", "");
-        parser.evaluate(source);
-        parser.evaluate("function parsesBody(code) { var opts = "
-                        "{ecmaVersion:'latest',sourceType:'module',allowReturnOutsideFunction:true,"
-                        "allowAwaitOutsideFunction:true}; try { acorn.parse(code, opts); return true; } "
-                        "catch(e) { try { acorn.parse('(async function(){'+code+'})()',opts); return true; } "
-                        "catch(e) { return false; } } }");
-        initialized = true;
-    }
-    return parser.globalObject().property("parsesBody").call({code}).toBool();
+    const QByteArray utf8 = code.toUtf8();
+    return nodetool::document_cores::workflow::analyzeCodeBody(
+        std::string_view(utf8.constData(), static_cast<std::size_t>(utf8.size()))).parseOk;
 }
 QJsonObject graphResult(node_editor::WorkflowDocument &document, // json-boundary: chat tool ui_get_graph output
                         const QHash<QString, node_editor::schema::NodeMetadata> &metadataByType) {

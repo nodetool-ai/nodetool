@@ -81,6 +81,42 @@ WorkflowStore::WorkflowStore(QObject *parent) : QObject(parent) {
     if (!result.conflicts.isEmpty()) { return std::nullopt; }
     return result.snapshot.toJson();
   };
+  OptimisticWorkflowCallbacks liveCallbacks;
+  liveCallbacks.onDocumentChanged = [self = QPointer(this)](std::string_view optimisticDocJson,
+                                                            std::string_view deltaJson,
+                                                            bool fullReplace) {
+    if (!self) { return; }
+    const auto parsed = QJsonDocument::fromJson(
+        QByteArray(optimisticDocJson.data(), static_cast<qsizetype>(optimisticDocJson.size()))); // json-boundary: live workflow snapshot
+    if (parsed.isObject()) {
+      self->m_snapshot = parsed.object();
+      if (!self->m_id.isEmpty()) { self->m_snapshot.insert(QStringLiteral("id"), self->m_id); }
+    }
+    self->m_dirty = self->m_liveSession && self->m_liveSession->isDirty();
+    self->setState(self->m_dirty ? QStringLiteral("unsaved") : QStringLiteral("saved"));
+    emit self->liveDelta(self->m_snapshot,
+                         QByteArray(deltaJson.data(), static_cast<qsizetype>(deltaJson.size())),
+                         fullReplace);
+    emit self->changed();
+  };
+  liveCallbacks.onConflict = [self = QPointer(this)](std::string_view conflictCode, std::string_view message) {
+    if (!self) { return; }
+    self->m_error = QString::fromUtf8(message.data(), static_cast<qsizetype>(message.size()));
+    if (conflictCode == "cross_user_undo_confirmation_required" || conflictCode == "undo_target_changed") {
+      emit self->conflict();
+    }
+    emit self->failed(self->m_error);
+    emit self->changed();
+  };
+  liveCallbacks.onStateChanged = [self = QPointer(this)]() {
+    if (!self || !self->m_liveSession) { return; }
+    self->m_dirty = self->m_liveSession->isDirty();
+    self->m_saving = self->m_liveSession->hasInFlight();
+    self->setState(self->m_saving ? QStringLiteral("saving")
+                                  : (self->m_dirty ? QStringLiteral("unsaved") : QStringLiteral("saved")));
+    emit self->changed();
+  };
+  m_liveSession = std::make_unique<OptimisticWorkflowSession>(m_receiver, std::move(liveCallbacks));
 }
 WorkflowStore::~WorkflowStore() = default;
 
@@ -116,6 +152,7 @@ void WorkflowStore::setDocuments(std::shared_ptr<docs::Documents> documents) {
   ++m_epoch;
   ++m_openSerial;
   m_load = {};
+  m_liveLoad = {};
   const bool wasSaving = m_saving;
   const bool wasComparing = m_comparing || m_compareAgain || m_pendingWithoutOps || !m_pendingOps.isEmpty();
   auto done = std::exchange(m_saveDone, {});
@@ -124,12 +161,16 @@ void WorkflowStore::setDocuments(std::shared_ptr<docs::Documents> documents) {
   dropRemoteWork();
   auto waiting = std::exchange(m_waitingCheckpoints, {});
   m_documents = std::move(documents);
+  if (m_liveSession) {
+    m_liveSession->setDocuments(m_documents);
+    if (!m_documents || !m_documents->supportsLiveOps()) { m_liveSession->detach(); }
+  }
   if (wasSaving) { setState(m_dirty ? QStringLiteral("unsaved") : QStringLiteral("saved")); }
-  watch();
+  if (!isLiveMode()) { watch(); }
   // A save the switch dropped runs again on the new host with its mutationId.
-  if (m_documents && m_dirty && writable() && m_autosaveEnabled) { scheduleAutosave(); }
+  if (!isLiveMode() && m_documents && m_dirty && writable() && m_autosaveEnabled) { scheduleAutosave(); }
   // The switch cancelled the comparison, so the new host compares again.
-  if (wasComparing && m_documents && !m_id.isEmpty()) { compareRemote(std::nullopt); }
+  if (!isLiveMode() && wasComparing && m_documents && !m_id.isEmpty()) { compareRemote(std::nullopt); }
   emit changed();
   if (done) { done(false); }
   for (auto &callback : waiting) { callback(false); }
@@ -149,6 +190,53 @@ void WorkflowStore::open(const QString &id) {
   if (!m_documents) { m_error = tr("Connect to a server to open the workflow."); emit failed(m_error); return; }
   // The bound document keeps saving until the load succeeds, so a failed open leaves it as it was.
   const auto serial = ++m_openSerial;
+  if (m_documents->supportsLiveOps() && m_liveSession) {
+    m_liveLoad = m_documents->getSnapshot("workflow", id.toStdString()).then(
+        m_receiver, [self = QPointer(this), serial](nodetool::Result<docs::LiveSnapshotResult> loaded) {
+          if (!self || serial != self->m_openSerial) { return; }
+          if (!loaded) {
+            self->m_error = QString::fromStdString(loaded.error().message);
+            emit self->failed(self->m_error);
+            emit self->openFailed();
+            return;
+          }
+          const auto &snap = loaded.value();
+          const auto parsed = QJsonDocument::fromJson(
+              QByteArray(snap.documentJson.data(), static_cast<qsizetype>(snap.documentJson.size()))); // json-boundary: live snapshot decode
+          if (!parsed.isObject()) {
+            self->m_error = tr("Invalid workflow response");
+            emit self->failed(self->m_error);
+            emit self->openFailed();
+            return;
+          }
+          ++self->m_epoch;
+          self->m_autosave.stop();
+          auto done = std::exchange(self->m_saveDone, {});
+          self->m_save = {};
+          self->m_saving = false;
+          self->dropRemoteWork();
+          auto waiting = std::exchange(self->m_waitingCheckpoints, {});
+          self->m_id = QString::fromStdString(snap.id);
+          self->m_revision = QString::fromStdString(snap.updatedAt);
+          QJsonObject body = parsed.object();
+          body.insert(QStringLiteral("id"), self->m_id);
+          body.insert(QStringLiteral("updated_at"), self->m_revision);
+          body.insert(QStringLiteral("revision"), static_cast<qint64>(snap.revision));
+          self->m_snapshot = self->m_persisted = body;
+          self->m_remote = {};
+          self->m_dirty = self->m_conflict = self->m_deleted = false;
+          self->m_sentBody.clear();
+          self->m_sentMutation.clear();
+          self->m_error.clear();
+          self->setState(QStringLiteral("saved"));
+          self->m_liveSession->open(snap);
+          emit self->opened();
+          emit self->changed();
+          if (done) { done(false); }
+          for (auto &callback : waiting) { callback(false); }
+        });
+    return;
+  }
   m_load = m_documents->load(docs::DocumentKind::Workflow, id.toStdString()).then(m_receiver, [self = QPointer(this), serial](nodetool::Result<docs::DocumentEnvelope> loaded) {
     if (!self || serial != self->m_openSerial) { return; }
     if (!loaded) { self->m_error = QString::fromStdString(loaded.error().message); emit self->failed(self->m_error); emit self->openFailed(); return; }
@@ -190,6 +278,12 @@ void WorkflowStore::open(const QString &id) {
 }
 
 void WorkflowStore::edit(const QJsonObject &snapshot) { // json-boundary: workflow snapshot
+  if (isLiveMode()) {
+    m_snapshot = snapshot;
+    ++m_edit;
+    emit changed();
+    return;
+  }
   m_snapshot = snapshot;
   ++m_edit;
   m_dirty = true;
@@ -199,6 +293,10 @@ void WorkflowStore::edit(const QJsonObject &snapshot) { // json-boundary: workfl
 }
 
 void WorkflowStore::markEdited() {
+  if (isLiveMode()) {
+    ++m_edit;
+    return;
+  }
   ++m_edit;
   m_dirty = true;
   if (m_state != "conflict" && m_state != "deleted") { setState(QStringLiteral("unsaved")); }
@@ -206,12 +304,14 @@ void WorkflowStore::markEdited() {
 }
 
 void WorkflowStore::flush() {
+  if (isLiveMode()) { return; }
   if (!m_autosaveEnabled || !m_dirty || !writable() || !m_documents) { return; }
   if (m_saving || m_comparing) { m_flushAgain = true; return; }
   submit({QStringLiteral("autosave").toStdString(), false, {}, 10}, {});
 }
 
 void WorkflowStore::compare() {
+  if (isLiveMode()) { return; }
   if (m_saving || m_comparing) { m_compareAgain = true; return; }
   compareRemote(std::nullopt);
 }
@@ -220,6 +320,8 @@ void WorkflowStore::detach() {
   ++m_epoch;
   ++m_openSerial;
   m_load = {};
+  m_liveLoad = {};
+  if (m_liveSession) { m_liveSession->detach(); }
   auto done = std::exchange(m_saveDone, {});
   m_save = {};
   dropRemoteWork();
@@ -316,6 +418,18 @@ void WorkflowStore::save() {
 }
 
 void WorkflowStore::checkpoint(std::function<void(bool)> done) {
+  if (isLiveMode()) {
+    m_save = m_liveSession->checkpoint("Before execution", "checkpoint").then(
+        m_receiver, [self = QPointer(this), done = std::move(done)](nodetool::Result<docs::LiveCheckpointOutcome> res) {
+          if (self && res) {
+            self->m_revision = QString::fromStdString(res.value().updatedAt);
+            emit self->saved(self->m_revision);
+            emit self->changed();
+          }
+          if (done) { done(bool(res)); }
+        });
+    return;
+  }
   // The checkpoint queues behind a save or comparison in flight, so it sends the revision that work leaves.
   if ((m_saving || m_comparing) && m_documents && writable()) {
     m_waitingCheckpoints.append(std::move(done));

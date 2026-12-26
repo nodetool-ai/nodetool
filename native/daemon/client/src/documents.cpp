@@ -1638,6 +1638,58 @@ bool has(const std::vector<DocumentKind>& kinds, DocumentKind kind) {
 
 // Thread-safe. m_mutex guards m_grants, the one mutable field. The watcher
 // table, the subscriptions and the cursors live in the Client (11.2).
+namespace {
+
+LiveHistorySummary parseLiveHistory(const Json& obj) {
+    LiveHistorySummary out;
+    if (!obj.is_object()) return out;
+    out.canUndo = obj.value("canUndo", false);
+    out.canRedo = obj.value("canRedo", false);
+    out.undoLabel = jsonString(obj, "undoLabel");
+    out.redoLabel = jsonString(obj, "redoLabel");
+    out.undoDepth = jsonInt64(obj, "undoDepth").value_or(0);
+    out.redoDepth = jsonInt64(obj, "redoDepth").value_or(0);
+    out.topUndoSeq = jsonInt64(obj, "topUndoSeq");
+    out.topRedoSeq = jsonInt64(obj, "topRedoSeq");
+    out.topUndoMutationId = jsonString(obj, "topUndoMutationId");
+    out.topRedoMutationId = jsonString(obj, "topRedoMutationId");
+    return out;
+}
+
+LiveMutationOutcome parseLiveMutation(const Json& obj) {
+    LiveMutationOutcome out;
+    out.kind = jsonString(obj, "kind");
+    out.id = jsonString(obj, "id");
+    out.baseRevision = jsonInt64(obj, "baseRevision").value_or(0);
+    out.revision = jsonInt64(obj, "revision").value_or(0);
+    out.rebasedFrom = jsonInt64(obj, "rebasedFrom");
+    out.updatedAt = jsonString(obj, "updatedAt");
+    if (const auto it = obj.find("delta"); it != obj.end() && !it->is_null()) {
+        out.deltaJson = it->is_string() ? it->get<std::string>() : it->dump();
+    }
+    out.deltaOmitted = obj.value("deltaOmitted", false);
+    if (const auto it = obj.find("history"); it != obj.end()) {
+        out.history = parseLiveHistory(*it);
+    }
+    if (const auto it = obj.find("idMap"); it != obj.end() && it->is_object()) {
+        out.idMapJson = it->dump();
+    }
+    out.replayed = obj.value("replayed", false);
+    return out;
+}
+
+Result<Json> parseLiveReplyObject(const Reply& reply) {
+    const std::string text = daemon::detail::textOf(reply.payload);
+    if (!text.empty()) {
+        Json parsed = Json::parse(text, nullptr, false);
+        if (parsed.is_object()) return parsed;
+    }
+    if (reply.result.is_object()) return reply.result;
+    return Error{Errc::Corrupt, "daemon live document reply is not a JSON object", {}};
+}
+
+} // namespace
+
 class DaemonDocuments final : public Documents {
 public:
     DaemonDocuments(std::shared_ptr<Client> client, DocumentGrants grants, std::shared_ptr<Lane> work)
@@ -1936,16 +1988,297 @@ public:
                 case wire::Change::Deleted: out.event = ChangeEvent::Deleted; break;
                 case wire::Change::Resync:
                 case wire::Change::Revoked: out.event = ChangeEvent::Resync; break;
-                case wire::Change::UiHint: return;
+                case wire::Change::UiHint:
+                    out.event = ChangeEvent::Updated;
+                    out.isUiHint = true;
+                    out.writerInstance = event.writerInstance;
+                    out.uiHintJson = event.uiHint.is_object() ? event.uiHint.dump() : std::string("{}");
+                    fn(out);
+                    return;
                 }
                 if (event.revision) {
                     out.revision.updatedAt = event.revision->updatedAt;
                     out.revision.schemaVersion = static_cast<int>(event.revision->schemaVersion.value_or(0));
+                    out.revision.rev = event.revision->rev;
                 }
                 out.writerInstance = event.writerInstance;
                 if (event.ops) out.ops = detail::bytesOf(event.ops->dump());
+                out.baseRevision = event.baseRev;
+                out.mutationId = event.mutationId;
+                out.deltaJson = event.deltaJson;
+                out.historyJson = event.history.is_object() ? event.history.dump() : std::string{};
+                out.deltaOmitted = event.deltaOmitted;
                 fn(out);
             });
+    }
+
+    bool supportsLiveOps() const noexcept override {
+        return m_client->supports(wire::capability::kDocumentsLive);
+    }
+
+    Op<LiveSnapshotResult> getSnapshot(std::string kind, std::string id, std::string projectId) override {
+        (void)projectId;
+        if (!supportsLiveOps()) {
+            return detail::failedOp<LiveSnapshotResult>(
+                Error{Errc::Unsupported, "daemon does not advertise documents.live.v1",
+                      std::string(wire::capability::kDocumentsLive)});
+        }
+        CallOptions opts;
+        opts.priority = Priority::Interactive;
+        opts.requireCapabilities = {std::string(wire::capability::kDocumentsLive)};
+        Json params{{"kind", std::move(kind)}, {"id", std::move(id)}};
+        return detail::mapReply<LiveSnapshotResult>(
+            m_client->call("documents.getSnapshot", std::move(params), {}, std::move(opts)),
+            [](Reply reply) -> Result<LiveSnapshotResult> {
+                auto obj = parseLiveReplyObject(reply);
+                if (!obj) return obj.error();
+                const Json& v = obj.value();
+                LiveSnapshotResult out;
+                out.kind = jsonString(v, "kind");
+                out.id = jsonString(v, "id");
+                out.projectId = jsonString(v, "projectId");
+                if (const auto it = v.find("document"); it != v.end()) {
+                    out.documentJson = it->is_string() ? it->get<std::string>() : it->dump();
+                }
+                out.revision = jsonInt64(v, "revision").value_or(0);
+                out.updatedAt = jsonString(v, "updatedAt");
+                out.schemaVersion = static_cast<int>(jsonInt64(v, "schemaVersion").value_or(0));
+                if (const auto it = v.find("history"); it != v.end()) out.history = parseLiveHistory(*it);
+                if (const auto it = v.find("cursor"); it != v.end() && it->is_object()) {
+                    out.cursorEpoch = jsonString(*it, "epoch");
+                    if (const auto seqIt = it->find("seq"); seqIt != it->end() && seqIt->is_number_unsigned()) {
+                        out.cursorSeq = seqIt->get<std::uint64_t>();
+                    }
+                }
+                return out;
+            });
+    }
+
+    Op<LiveDeltasSinceResult> getDeltasSince(std::string kind, std::string id, std::int64_t fromRevision,
+                                             std::string projectId) override {
+        (void)projectId;
+        if (!supportsLiveOps()) {
+            return detail::failedOp<LiveDeltasSinceResult>(
+                Error{Errc::Unsupported, "daemon does not advertise documents.live.v1",
+                      std::string(wire::capability::kDocumentsLive)});
+        }
+        CallOptions opts;
+        opts.priority = Priority::Interactive;
+        opts.requireCapabilities = {std::string(wire::capability::kDocumentsLive)};
+        Json params{{"kind", std::move(kind)}, {"id", std::move(id)},
+                    {"fromRevision", std::max<std::int64_t>(0, fromRevision)}};
+        return detail::mapReply<LiveDeltasSinceResult>(
+            m_client->call("documents.getDeltasSince", std::move(params), {}, std::move(opts)),
+            [](Reply reply) -> Result<LiveDeltasSinceResult> {
+                auto obj = parseLiveReplyObject(reply);
+                if (!obj) return obj.error();
+                const Json& v = obj.value();
+                LiveDeltasSinceResult out;
+                out.kind = jsonString(v, "kind");
+                out.id = jsonString(v, "id");
+                out.currentRevision = jsonInt64(v, "currentRevision").value_or(0);
+                out.updatedAt = jsonString(v, "updatedAt");
+                out.fullReloadRequired = v.value("fullReloadRequired", false);
+                if (const auto it = v.find("deltas"); it != v.end() && it->is_array()) {
+                    for (const auto& item : *it) {
+                        if (!item.is_object()) continue;
+                        LiveDeltaEntry entry;
+                        entry.baseRevision = jsonInt64(item, "baseRevision").value_or(0);
+                        entry.revision = jsonInt64(item, "revision").value_or(0);
+                        entry.transitionType = jsonString(item, "transitionType");
+                        entry.mutationId = jsonString(item, "mutationId");
+                        entry.actorInstance = jsonString(item, "actorInstance");
+                        if (const auto dIt = item.find("delta"); dIt != item.end() && !dIt->is_null()) {
+                            entry.deltaJson = dIt->is_string() ? dIt->get<std::string>() : dIt->dump();
+                        }
+                        entry.deltaOmitted = item.value("deltaOmitted", false);
+                        out.deltas.push_back(std::move(entry));
+                    }
+                }
+                if (const auto it = v.find("history"); it != v.end()) out.history = parseLiveHistory(*it);
+                return out;
+            });
+    }
+
+    Op<LiveMutationOutcome> applyOp(LiveApplyOpRequest request) override {
+        if (!supportsLiveOps()) {
+            return detail::failedOp<LiveMutationOutcome>(
+                Error{Errc::Unsupported, "daemon does not advertise documents.live.v1",
+                      std::string(wire::capability::kDocumentsLive)});
+        }
+        Json opJson = Json::parse(request.opJson, nullptr, false);
+        if (opJson.is_discarded() || !opJson.is_object()) {
+            return detail::failedOp<LiveMutationOutcome>(Error{Errc::Invalid, "opJson must be a JSON object", "op"});
+        }
+        Json params{
+            {"kind", std::move(request.kind)},
+            {"id", std::move(request.id)},
+            {"op", std::move(opJson)},
+            {"expectedRevision", request.expectedRevision},
+            {"mutationId", std::move(request.mutationId)},
+            {"editingInstance", request.editingInstance.empty() ? std::string(m_client->instanceId())
+                                                                : std::move(request.editingInstance)},
+        };
+        if (!request.idSeed.empty()) params["idSeed"] = std::move(request.idSeed);
+        if (!request.label.empty()) params["label"] = std::move(request.label);
+        if (!request.groupId.empty()) params["groupId"] = std::move(request.groupId);
+        if (request.allowIndependent) params["allowIndependent"] = true;
+        if (!request.requiresMutationId.empty()) params["requiresMutationId"] = std::move(request.requiresMutationId);
+        if (!request.nodeTypeContractsJson.empty()) {
+            Json contracts = Json::parse(request.nodeTypeContractsJson, nullptr, false);
+            if (!contracts.is_discarded() && contracts.is_object()) params["nodeTypeContracts"] = std::move(contracts);
+        }
+        CallOptions opts;
+        opts.priority = Priority::Interactive;
+        opts.requireCapabilities = {std::string(wire::capability::kDocumentsLive)};
+        return detail::mapReply<LiveMutationOutcome>(
+            m_client->call("documents.applyOp", std::move(params), {}, std::move(opts)),
+            [](Reply reply) -> Result<LiveMutationOutcome> {
+                auto obj = parseLiveReplyObject(reply);
+                if (!obj) return obj.error();
+                return parseLiveMutation(obj.value());
+            });
+    }
+
+    Op<LiveMutationOutcome> applyBatch(LiveApplyBatchRequest request) override {
+        if (!supportsLiveOps()) {
+            return detail::failedOp<LiveMutationOutcome>(
+                Error{Errc::Unsupported, "daemon does not advertise documents.live.v1",
+                      std::string(wire::capability::kDocumentsLive)});
+        }
+        Json opsJson = Json::parse(request.opsJson, nullptr, false);
+        if (opsJson.is_discarded() || !opsJson.is_array() || opsJson.empty()) {
+            return detail::failedOp<LiveMutationOutcome>(
+                Error{Errc::Invalid, "opsJson must be a non-empty JSON array", "ops"});
+        }
+        Json params{
+            {"kind", std::move(request.kind)},
+            {"id", std::move(request.id)},
+            {"ops", std::move(opsJson)},
+            {"expectedRevision", request.expectedRevision},
+            {"mutationId", std::move(request.mutationId)},
+            {"editingInstance", request.editingInstance.empty() ? std::string(m_client->instanceId())
+                                                                : std::move(request.editingInstance)},
+        };
+        if (!request.idSeed.empty()) params["idSeed"] = std::move(request.idSeed);
+        if (!request.label.empty()) params["label"] = std::move(request.label);
+        if (!request.groupId.empty()) params["groupId"] = std::move(request.groupId);
+        if (!request.nodeTypeContractsJson.empty()) {
+            Json contracts = Json::parse(request.nodeTypeContractsJson, nullptr, false);
+            if (!contracts.is_discarded() && contracts.is_object()) params["nodeTypeContracts"] = std::move(contracts);
+        }
+        CallOptions opts;
+        opts.priority = Priority::Interactive;
+        opts.requireCapabilities = {std::string(wire::capability::kDocumentsLive)};
+        return detail::mapReply<LiveMutationOutcome>(
+            m_client->call("documents.applyBatch", std::move(params), {}, std::move(opts)),
+            [](Reply reply) -> Result<LiveMutationOutcome> {
+                auto obj = parseLiveReplyObject(reply);
+                if (!obj) return obj.error();
+                return parseLiveMutation(obj.value());
+            });
+    }
+
+    Op<LiveMutationOutcome> commitPatch(LiveCommitPatchRequest request) override {
+        if (!supportsLiveOps()) {
+            return detail::failedOp<LiveMutationOutcome>(
+                Error{Errc::Unsupported, "daemon does not advertise documents.live.v1",
+                      std::string(wire::capability::kDocumentsLive)});
+        }
+        Json params{
+            {"kind", std::move(request.kind)},
+            {"id", std::move(request.id)},
+            {"expectedRevision", request.expectedRevision},
+            {"mutationId", std::move(request.mutationId)},
+            {"payloadFormat", std::move(request.payloadFormat)},
+            {"forwardPayload", std::move(request.forwardPayload)},
+            {"inversePayload", std::move(request.inversePayload)},
+            {"editingInstance", request.editingInstance.empty() ? std::string(m_client->instanceId())
+                                                                : std::move(request.editingInstance)},
+        };
+        if (!request.nextDocumentJson.empty()) params["nextDocumentJson"] = std::move(request.nextDocumentJson);
+        if (!request.deltaJson.empty()) {
+            Json delta = Json::parse(request.deltaJson, nullptr, false);
+            if (!delta.is_discarded()) params["delta"] = std::move(delta);
+        }
+        if (!request.label.empty()) params["label"] = std::move(request.label);
+        if (!request.groupId.empty()) params["groupId"] = std::move(request.groupId);
+        CallOptions opts;
+        opts.priority = Priority::Interactive;
+        opts.requireCapabilities = {std::string(wire::capability::kDocumentsLive)};
+        return detail::mapReply<LiveMutationOutcome>(
+            m_client->call("documents.commitPatch", std::move(params), std::move(request.fileBytes), std::move(opts)),
+            [](Reply reply) -> Result<LiveMutationOutcome> {
+                auto obj = parseLiveReplyObject(reply);
+                if (!obj) return obj.error();
+                return parseLiveMutation(obj.value());
+            });
+    }
+
+    Op<LiveMutationOutcome> undo(LiveUndoRequest request) override {
+        return callUndoRedo("documents.undo", std::move(request));
+    }
+
+    Op<LiveMutationOutcome> redo(LiveUndoRequest request) override {
+        return callUndoRedo("documents.redo", std::move(request));
+    }
+
+    Op<LiveCheckpointOutcome> checkpoint(LiveCheckpointRequest request) override {
+        if (!supportsLiveOps()) {
+            return detail::failedOp<LiveCheckpointOutcome>(
+                Error{Errc::Unsupported, "daemon does not advertise documents.live.v1",
+                      std::string(wire::capability::kDocumentsLive)});
+        }
+        Json params{{"kind", std::move(request.kind)}, {"id", std::move(request.id)}};
+        if (request.expectedRevision) params["expectedRevision"] = *request.expectedRevision;
+        if (!request.name.empty()) params["name"] = std::move(request.name);
+        if (!request.saveType.empty()) params["saveType"] = std::move(request.saveType);
+        if (!request.materializedFileHash.empty()) params["materializedFileHash"] = std::move(request.materializedFileHash);
+        CallOptions opts;
+        opts.priority = Priority::Interactive;
+        opts.requireCapabilities = {std::string(wire::capability::kDocumentsLive)};
+        return detail::mapReply<LiveCheckpointOutcome>(
+            m_client->call("documents.checkpoint", std::move(params), std::move(request.materializedFileBytes),
+                           std::move(opts)),
+            [](Reply reply) -> Result<LiveCheckpointOutcome> {
+                auto obj = parseLiveReplyObject(reply);
+                if (!obj) return obj.error();
+                const Json& v = obj.value();
+                LiveCheckpointOutcome out;
+                out.kind = jsonString(v, "kind");
+                out.id = jsonString(v, "id");
+                out.revision = jsonInt64(v, "revision").value_or(0);
+                out.updatedAt = jsonString(v, "updatedAt");
+                out.fileHash = jsonString(v, "fileHash");
+                out.versionId = jsonString(v, "versionId");
+                return out;
+            });
+    }
+
+    Op<void> emitUiHint(LiveUiHintRequest request) override {
+        if (!supportsLiveOps()) {
+            return detail::failedOp<void>(
+                Error{Errc::Unsupported, "daemon does not advertise documents.live.v1",
+                      std::string(wire::capability::kDocumentsLive)});
+        }
+        Json payload = Json::parse(request.payloadJson, nullptr, false);
+        if (payload.is_discarded() || !payload.is_object()) {
+            return detail::failedOp<void>(Error{Errc::Invalid, "payloadJson must be a JSON object", "payload"});
+        }
+        Json params{
+            {"kind", std::move(request.kind)},
+            {"id", std::move(request.id)},
+            {"hintType", std::move(request.hintType)},
+            {"payload", std::move(payload)},
+            {"editingInstance", request.editingInstance.empty() ? std::string(m_client->instanceId())
+                                                                : std::move(request.editingInstance)},
+        };
+        CallOptions opts;
+        opts.priority = Priority::Interactive;
+        opts.requireCapabilities = {std::string(wire::capability::kDocumentsLive)};
+        return detail::mapReply<void>(
+            m_client->call("documents.uiHint", std::move(params), {}, std::move(opts)),
+            [](Reply) -> Result<void> { return {}; });
     }
 
     std::string_view backend() const noexcept override { return "daemon"; }
@@ -1970,6 +2303,35 @@ protected:
     }
 
 private:
+    Op<LiveMutationOutcome> callUndoRedo(const char* method, LiveUndoRequest request) {
+        if (!supportsLiveOps()) {
+            return detail::failedOp<LiveMutationOutcome>(
+                Error{Errc::Unsupported, "daemon does not advertise documents.live.v1",
+                      std::string(wire::capability::kDocumentsLive)});
+        }
+        Json params{
+            {"kind", std::move(request.kind)},
+            {"id", std::move(request.id)},
+            {"expectedRevision", request.expectedRevision},
+            {"mutationId", std::move(request.mutationId)},
+            {"editingInstance", request.editingInstance.empty() ? std::string(m_client->instanceId())
+                                                                : std::move(request.editingInstance)},
+        };
+        if (request.targetSeq) params["targetSeq"] = *request.targetSeq;
+        if (!request.targetMutationId.empty()) params["targetMutationId"] = std::move(request.targetMutationId);
+        if (request.allowCrossUserUndo) params["allowCrossUserUndo"] = true;
+        CallOptions opts;
+        opts.priority = Priority::Interactive;
+        opts.requireCapabilities = {std::string(wire::capability::kDocumentsLive)};
+        return detail::mapReply<LiveMutationOutcome>(
+            m_client->call(method, std::move(params), {}, std::move(opts)),
+            [](Reply reply) -> Result<LiveMutationOutcome> {
+                auto obj = parseLiveReplyObject(reply);
+                if (!obj) return obj.error();
+                return parseLiveMutation(obj.value());
+            });
+    }
+
     static Op<SaveResult> saveVia(const std::shared_ptr<Client>& client, const std::shared_ptr<Lane>& work,
                                   SaveRequest request) {
         if (!documents::detail::mutationIdValid(request.mutationId)) {

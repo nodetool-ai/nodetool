@@ -1,5 +1,6 @@
 #include "properties/CodeInference.h"
 #include "WorkflowDocument.h"
+#include "OptimisticWorkflowSession.h"
 #include "ChildPorts.h"
 #include "ConnectionTypes.h"
 #include "properties/PropertyFields.h"
@@ -2063,6 +2064,10 @@ void WorkflowDocument::restoreGraph(const schema::Graph& value) {
 EditResult WorkflowDocument::addNodeTyped(schema::GraphNode node, const QString& label) {
     if (isReadOnly()) { return failure(readOnlyReason_); }
     if (node.id.isEmpty()) { node = node.withId(newId()); }
+    if (isLiveMode() && !applyingLiveDelta_) {
+        const auto op = QJsonObject{{"op", "addNode"}, {"node", node.toJson()}}; // json-boundary: live op payload
+        return applyCommand(op, label.isEmpty() ? QStringLiteral("addNode") : label);
+    }
     if (nodeIndices_.contains(node.id)) { return failure(QStringLiteral("Node ID already exists")); }
     const auto parent = parentIdOf(node);
     if (!parent.isEmpty() && !nodeIndices_.contains(parent)) { return failure(QStringLiteral("Missing parent node")); }
@@ -2086,6 +2091,10 @@ EditResult WorkflowDocument::addEdgeTyped(schema::GraphEdge edge, const QString&
     if (edgeIdOf(edge).isEmpty()) {
         edge.id = schema::Nullable<QString>{newId()};
         edge.extras.remove(QLatin1String("id"));
+    }
+    if (isLiveMode() && !applyingLiveDelta_) {
+        const auto op = QJsonObject{{"op", "addEdge"}, {"edge", edge.toJson()}}; // json-boundary: live op payload
+        return applyCommand(op, title);
     }
     if (edgeIndices_.contains(edgeIdOf(edge))) { return failure(QStringLiteral("Edge ID already exists")); }
     const auto* srcNode = typedNode(edge.source);
@@ -2154,6 +2163,19 @@ EditResult WorkflowDocument::addEdgeTyped(schema::GraphEdge edge, const QString&
 
 EditResult WorkflowDocument::moveNodesTyped(const QHash<QString, QPointF>& positions, bool absolute, const QString& label) {
     if (isReadOnly()) { return failure(readOnlyReason_); }
+    if (isLiveMode() && !applyingLiveDelta_) {
+        QJsonObject rawPositions; // json-boundary: live op payload
+        for (auto it = positions.cbegin(); it != positions.cend(); ++it) {
+            if (!std::isfinite(it.value().x()) || !std::isfinite(it.value().y())) {
+                return failure(QStringLiteral("Invalid node position"));
+            }
+            rawPositions.insert(it.key(), QJsonObject{{"x", it.value().x()}, {"y", it.value().y()}});
+        }
+        const QJsonObject cmd{{"op", "moveNodes"},
+                              {"positions", rawPositions},
+                              {"space", absolute ? QStringLiteral("absolute") : QStringLiteral("relative")}};
+        return applyCommand(cmd, label.isEmpty() ? QStringLiteral("Move nodes") : label);
+    }
     NodeDeltaEdit::NodeMap before;
     NodeDeltaEdit::NodeMap after;
     QHash<QString, QPointF> absCache;
@@ -2205,6 +2227,61 @@ EditResult WorkflowDocument::applyCommand(const QJsonObject& command, const QStr
     if (isReadOnly()) { return failure(readOnlyReason_); }
     const auto op = command.value("op").toString();
     const auto title = label.isEmpty() ? op : label;
+    if (isLiveMode() && !applyingLiveDelta_) {
+        QStringList touchedTypes;
+        auto collectType = [&](const QJsonObject& nodeObj) {
+            const QString t = nodeObj.value(QLatin1String("type")).toString();
+            if (!t.isEmpty() && !touchedTypes.contains(t)) { touchedTypes.append(t); }
+        };
+        if (command.value(QLatin1String("node")).isObject()) {
+            collectType(command.value(QLatin1String("node")).toObject());
+        }
+        if (command.value(QLatin1String("fragment")).isObject()) {
+            for (const auto& v : command.value(QLatin1String("fragment")).toObject().value(QLatin1String("nodes")).toArray()) {
+                if (v.isObject()) { collectType(v.toObject()); }
+            }
+        }
+        std::string groupId;
+        if (op == QLatin1String("setProperty")) {
+            groupId = QStringLiteral("prop:%1:%2")
+                          .arg(command.value(QLatin1String("id")).toString(),
+                               command.value(QLatin1String("name")).toString())
+                          .toStdString();
+        } else if (op == QLatin1String("renameNode")) {
+            groupId = QStringLiteral("rename:%1").arg(command.value(QLatin1String("id")).toString()).toStdString();
+        } else if (op == QLatin1String("setComment")) {
+            groupId = QStringLiteral("comment:%1").arg(command.value(QLatin1String("id")).toString()).toStdString();
+        }
+        const std::string contractsJson = buildNodeTypeContractsJson(touchedTypes);
+        OptimisticEditResult liveRes;
+        if (op == QLatin1String("batch")) {
+            const auto cmds = command.value(QLatin1String("commands")).toArray();
+            for (const auto& item : cmds) {
+                if (item.isObject() && item.toObject().value(QLatin1String("node")).isObject()) {
+                    collectType(item.toObject().value(QLatin1String("node")).toObject());
+                }
+            }
+            const std::string batchContracts = buildNodeTypeContractsJson(touchedTypes);
+            const QByteArray opsUtf8 = QJsonDocument(cmds).toJson(QJsonDocument::Compact); // json-boundary: live batch payload
+            liveRes = liveSession_->submitBatch(
+                std::string(opsUtf8.constData(), static_cast<std::size_t>(opsUtf8.size())),
+                batchContracts, title.toStdString(), groupId);
+        } else {
+            const QByteArray opUtf8 = QJsonDocument(command).toJson(QJsonDocument::Compact); // json-boundary: live op payload
+            liveRes = liveSession_->submitOp(
+                std::string(opUtf8.constData(), static_cast<std::size_t>(opUtf8.size())),
+                contractsJson, title.toStdString(), groupId);
+        }
+        if (!liveRes.ok) {
+            return failure(QString::fromStdString(liveRes.errorMessage.empty() ? liveRes.errorCode : liveRes.errorMessage));
+        }
+        EditResult out = success();
+        if (!liveRes.idMapJson.empty()) {
+            const auto parsed = QJsonDocument::fromJson(QByteArray::fromStdString(liveRes.idMapJson)); // json-boundary: live idMap decode
+            if (parsed.isObject()) { out.idMap = parsed.object(); }
+        }
+        return out;
+    }
     if (op == QLatin1String("addNode")) {
         auto rawNode = command.value("node").toObject();
         if (rawNode.value("id").toString().isEmpty()) { rawNode.insert(QStringLiteral("id"), newId()); }
@@ -2324,5 +2401,232 @@ QJsonObject WorkflowDocument::copy(const QStringList& ids) const { // json-bound
 
 EditResult WorkflowDocument::duplicate(const QStringList& ids) {
     return applyCommand(QJsonObject{{"op", "paste"}, {"fragment", copy(ids)}}, QStringLiteral("Duplicate nodes")); // json-boundary: delegates to paste command
+}
+
+bool WorkflowDocument::isLiveMode() const noexcept {
+    return liveSession_ != nullptr && liveSession_->isOpen();
+}
+
+void WorkflowDocument::undo() {
+    if (isLiveMode()) {
+        (void)liveSession_->undo();
+        return;
+    }
+    undo_.undo();
+}
+
+void WorkflowDocument::redo() {
+    if (isLiveMode()) {
+        (void)liveSession_->redo();
+        return;
+    }
+    undo_.redo();
+}
+
+std::string WorkflowDocument::buildNodeTypeContractsJson(const QStringList& nodeTypes) const {
+    QSet<QString> wanted(nodeTypes.begin(), nodeTypes.end());
+    for (const auto& box : nodeValues_) {
+        if (!box.get().type.isEmpty()) { wanted.insert(box.get().type); }
+    }
+    QJsonObject contracts; // json-boundary: NodeTypeContract map for workflow core
+    for (const auto& type : wanted) {
+        const auto it = metadata_.constFind(type);
+        if (it == metadata_.cend()) { continue; }
+        const auto& meta = *it;
+        QJsonObject c;
+        QJsonArray props;
+        if (meta.properties.has_value()) {
+            for (const auto& p : *meta.properties) { props.append(p.toJson()); }
+        }
+        QJsonArray outputs;
+        if (meta.outputs.has_value()) {
+            for (const auto& o : *meta.outputs) { outputs.append(o.toJson()); }
+        }
+        c.insert(QStringLiteral("properties"), props);
+        c.insert(QStringLiteral("outputs"), outputs);
+        if (meta.inline_fields.has_value()) {
+            QJsonArray arr;
+            for (const auto& f : *meta.inline_fields) { arr.append(f); }
+            c.insert(QStringLiteral("inline_fields"), arr);
+        }
+        if (meta.input_fields.has_value()) {
+            QJsonArray arr;
+            for (const auto& f : *meta.input_fields) { arr.append(f); }
+            c.insert(QStringLiteral("input_fields"), arr);
+        }
+        c.insert(QStringLiteral("supports_dynamic_inputs"), meta.supports_dynamic_inputs.value_or(false));
+        c.insert(QStringLiteral("supports_dynamic_outputs"), meta.supports_dynamic_outputs.value_or(false));
+        if (meta.allowed_dynamic_slot_types.has_value()) {
+            QJsonArray arr;
+            for (const auto& t : *meta.allowed_dynamic_slot_types) { arr.append(t.toJson()); }
+            c.insert(QStringLiteral("allowed_dynamic_slot_types"), arr);
+        }
+        contracts.insert(type, c);
+    }
+    const QByteArray bytes = QJsonDocument(contracts).toJson(QJsonDocument::Compact); // json-boundary: NodeTypeContract encode
+    return std::string(bytes.constData(), static_cast<std::size_t>(bytes.size()));
+}
+
+EditResult WorkflowDocument::applyDeltaJson(std::string_view deltaJson) {
+    if (deltaJson.empty()) { return success(); }
+    QJsonParseError err{};
+    const auto doc = QJsonDocument::fromJson(
+        QByteArray(deltaJson.data(), static_cast<qsizetype>(deltaJson.size())), &err); // json-boundary: live workflow delta decode
+    if (err.error != QJsonParseError::NoError || !doc.isObject()) {
+        return failure(QStringLiteral("Invalid workflow delta JSON"));
+    }
+    const QJsonObject delta = doc.object();
+    const bool prevGuard = applyingLiveDelta_;
+    applyingLiveDelta_ = true;
+    struct GuardReset {
+        bool& flag;
+        bool prev;
+        ~GuardReset() { flag = prev; }
+    } reset{applyingLiveDelta_, prevGuard};
+
+    bool anyChanged = false;
+    // Patch nodes in place by ID (preserves canvas viewport, selection, and drag overlays).
+    if (const auto nodesVal = delta.value(QLatin1String("nodes")); nodesVal.isObject()) {
+        const auto nodesObj = nodesVal.toObject();
+        for (const auto& idVal : nodesObj.value(QLatin1String("removed")).toArray()) {
+            const QString id = idVal.toString();
+            if (!id.isEmpty() && nodeIndices_.contains(id)) {
+                writeNode(id, std::nullopt);
+                anyChanged = true;
+            }
+        }
+        for (const auto& nodeVal : nodesObj.value(QLatin1String("upserted")).toArray()) {
+            if (!nodeVal.isObject()) { continue; }
+            auto typed = schema::GraphNode::fromJson(nodeVal.toObject());
+            const QString nodeId = typed.id;
+            if (nodeId.isEmpty()) { continue; }
+            writeNode(nodeId, schema::Box<schema::GraphNode>{std::move(typed)});
+            anyChanged = true;
+        }
+    }
+
+    // Patch edges in place by ID.
+    if (const auto edgesVal = delta.value(QLatin1String("edges")); edgesVal.isObject()) {
+        const auto edgesObj = edgesVal.toObject();
+        QSet<QString> removedIds;
+        for (const auto& idVal : edgesObj.value(QLatin1String("removed")).toArray()) {
+            const QString id = idVal.toString();
+            if (!id.isEmpty()) { removedIds.insert(id); }
+        }
+        QHash<QString, schema::Box<schema::GraphEdge>> upserted;
+        for (const auto& edgeVal : edgesObj.value(QLatin1String("upserted")).toArray()) {
+            if (!edgeVal.isObject()) { continue; }
+            auto typed = schema::GraphEdge::fromJson(edgeVal.toObject());
+            const QString id = edgeIdOf(typed);
+            if (!id.isEmpty()) { upserted.insert(id, schema::Box<schema::GraphEdge>{std::move(typed)}); }
+        }
+        if (!removedIds.isEmpty() || !upserted.isEmpty()) {
+            std::vector<schema::Box<schema::GraphEdge>> nextEdges;
+            nextEdges.reserve(edgeValues_.size() + static_cast<size_t>(upserted.size()));
+            QSet<QString> seen;
+            for (const auto& box : edgeValues_) {
+                const QString id = edgeIdOf(box.get());
+                if (removedIds.contains(id)) { anyChanged = true; continue; }
+                const auto it = upserted.constFind(id);
+                if (it != upserted.cend()) {
+                    nextEdges.push_back(*it);
+                    seen.insert(id);
+                    anyChanged = true;
+                } else {
+                    nextEdges.push_back(box);
+                }
+            }
+            for (auto it = upserted.cbegin(); it != upserted.cend(); ++it) {
+                if (!seen.contains(it.key())) {
+                    nextEdges.push_back(*it);
+                    anyChanged = true;
+                }
+            }
+            edgeValues_ = std::move(nextEdges);
+            edgeIndices_.clear();
+            outgoing_.clear();
+            for (size_t i = 0; i < edgeValues_.size(); ++i) {
+                const auto& e = edgeValues_[i].get();
+                edgeIndices_.insert(edgeIdOf(e), static_cast<qsizetype>(i));
+                outgoing_[e.source].append(static_cast<qsizetype>(i));
+            }
+            graphDirty_ = true;
+        }
+    }
+
+    // Patch links in place by ID.
+    if (const auto linksVal = delta.value(QLatin1String("links")); linksVal.isObject()) {
+        const auto linksObj = linksVal.toObject();
+        const auto removedArr = linksObj.value(QLatin1String("removed")).toArray();
+        const auto upsertedArr = linksObj.value(QLatin1String("upserted")).toArray();
+        if (!removedArr.isEmpty() || !upsertedArr.isEmpty()) {
+            flushGraph();
+            auto g = workflow_.graph.has_value() && workflow_.graph->value.has_value()
+                         ? workflow_.graph->value->get()
+                         : emptyGraph();
+            QSet<QString> removedIds;
+            for (const auto& v : removedArr) { removedIds.insert(v.toString()); }
+            QHash<QString, schema::GraphLink> upserted;
+            for (const auto& v : upsertedArr) {
+                if (!v.isObject()) { continue; }
+                auto link = schema::GraphLink::fromJson(v.toObject());
+                if (!link.id.isEmpty()) { upserted.insert(link.id, std::move(link)); }
+            }
+            auto t = schema::List<schema::GraphLink>{}.transient();
+            QSet<QString> seen;
+            if (g.links.has_value()) {
+                for (const auto& link : *g.links) {
+                    if (removedIds.contains(link.id)) { anyChanged = true; continue; }
+                    const auto it = upserted.constFind(link.id);
+                    if (it != upserted.cend()) {
+                        t.push_back(*it);
+                        seen.insert(link.id);
+                        anyChanged = true;
+                    } else {
+                        t.push_back(link);
+                    }
+                }
+            }
+            for (auto it = upserted.cbegin(); it != upserted.cend(); ++it) {
+                if (!seen.contains(it.key())) {
+                    t.push_back(*it);
+                    anyChanged = true;
+                }
+            }
+            g.links = t.persistent();
+            workflow_.graph = schema::Nullable<schema::Box<schema::Graph>>{schema::Box<schema::Graph>{std::move(g)}};
+        }
+    }
+
+    // Patch workflow metadata.
+    if (const auto metaVal = delta.value(QLatin1String("meta")); metaVal.isObject()) {
+        const auto metaObj = metaVal.toObject();
+        const auto setObj = metaObj.value(QLatin1String("set")).toObject();
+        for (auto it = setObj.begin(); it != setObj.end(); ++it) {
+            if (it.key() == QLatin1String("name")) { workflow_.name = it.value().toString(); anyChanged = true; }
+            else if (it.key() == QLatin1String("description")) {
+                workflow_.editCold([&](auto& cold) { cold.description = schema::Nullable<QString>{it.value().toString()}; });
+                anyChanged = true;
+            }
+            else if (it.key() == QLatin1String("access")) {
+                workflow_.editCold([&](auto& cold) { cold.access = it.value().toString(); });
+                anyChanged = true;
+            }
+            else { workflow_.extras.insert(it.key(), it.value()); anyChanged = true; }
+        }
+        for (const auto& unsetVal : metaObj.value(QLatin1String("unset")).toArray()) {
+            const QString key = unsetVal.toString();
+            if (key == QLatin1String("description")) {
+                workflow_.editCold([&](auto& cold) { cold.description.reset(); });
+                anyChanged = true;
+            }
+            else { workflow_.extras.remove(key); anyChanged = true; }
+        }
+    }
+
+    if (anyChanged) {
+        emit changed();
+    }
+    return success();
 }
 }
