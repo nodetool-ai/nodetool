@@ -1,8 +1,12 @@
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import type { NodeClass } from "@nodetool-ai/node-sdk";
-import { assertLocalPathIsOwn } from "@nodetool-ai/runtime";
-import type { ProcessingContext } from "@nodetool-ai/runtime";
-import { isAbsolute, join, relative } from "node:path";
+import { loadNodeFsPromises } from "@nodetool-ai/nodes-utils";
+import {
+  assertLocalPathIsOwn,
+  createLocalWorkspace
+} from "@nodetool-ai/runtime";
+import type { ProcessingContext, Workspace } from "@nodetool-ai/runtime";
+import { isAbsolute, join, relative, sep } from "node:path";
 
 /**
  * The real path of the database `databaseName` in the run's workspace.
@@ -30,20 +34,37 @@ async function resolveDbPath(
   }
   const dbPath = join(workspaceDir, databaseName);
   const inside = relative(workspaceDir, dbPath);
-  if (!inside || inside.startsWith("..") || isAbsolute(inside)) {
+  if (
+    !inside ||
+    inside === ".." ||
+    inside.startsWith(`..${sep}`) || // key-boundary-ok: sep anchors the parent path component of a path.relative result.
+    isAbsolute(inside)
+  ) {
     throw new Error(
       `The database name "${databaseName}" resolves outside the workspace. ` +
         `Name a file inside it.`
     );
   }
+  let workspace: Pick<Workspace, "isNestedFolder">;
   if (context?.workspace) {
-    await assertLocalPathIsOwn(
-      context.workspace,
-      workspaceDir,
-      dbPath,
-      databaseName
-    );
+    workspace = context.workspace;
+  } else {
+    const fs = await loadNodeFsPromises();
+    const dirExists = await fs
+      .stat(workspaceDir)
+      .then(() => true)
+      .catch(() => false);
+    workspace = dirExists
+      ? createLocalWorkspace(workspaceDir)
+      : { isNestedFolder: async (): Promise<boolean> => false };
   }
+  await assertLocalPathIsOwn(
+    workspace,
+    workspaceDir,
+    dbPath,
+    databaseName,
+    { write: true }
+  );
   return dbPath;
 }
 

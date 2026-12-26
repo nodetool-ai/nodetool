@@ -121,6 +121,7 @@ Everything here fetches a URL somebody else chose, through the protected fetch.
 | OpenAI provider image URI fetch | `packages/runtime/src/providers/openai-provider.ts` | workflow |
 | Ollama provider image URI fetch | `packages/runtime/src/providers/ollama-provider.ts` | workflow |
 | Local headless Chrome screenshot capture | `packages/agents/src/capabilities/local-browser.ts` | model |
+| `lib.browser.Screenshot` node | `packages/automation-nodes/src/nodes/lib-browser.ts` | workflow (http/https only, plus `isSafePublicHttpsUrl` and no URL credentials when `isAuthEnforced()`) |
 | Together asset resolution | `packages/together-nodes/src/together-base.ts` | workflow |
 | AtlasCloud media pass-through | `packages/atlascloud-nodes/src/atlascloud-factory.ts` | workflow |
 | AtlasCloud prediction downloads | `packages/runtime/src/providers/atlascloud-transport.ts` | provider response |
