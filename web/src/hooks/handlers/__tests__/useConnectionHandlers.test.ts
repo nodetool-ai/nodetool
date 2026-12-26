@@ -176,12 +176,29 @@ const rerouteNodeMetadata: NodeMetadata = {
             required_settings: []
 };
 
+interface ConnectEndClosestResult {
+  dataset?: { id?: string };
+  className?: string;
+}
+
+interface ConnectEndTargetDouble {
+  classList: { contains: (token: string) => boolean };
+  closest: (selector: string) => ConnectEndClosestResult | null;
+  parentElement: null;
+}
+
+interface ConnectEndEventDouble {
+  target: ConnectEndTargetDouble | EventTarget | null;
+  clientX: number;
+  clientY: number;
+}
+
 /**
  * The end-of-drag handler reads `target.classList`, `target.closest`,
  * `target.parentElement` and `clientX/Y`. Each test supplies those members on
  * a fake target, which `stub` cannot check against a real `Element`.
  */
-const asConnectEndEvent = (event: object): MouseEvent =>
+const asConnectEndEvent = (event: ConnectEndEventDouble): MouseEvent =>
   // SAFETY: the double carries every member the handler reads, see above.
   event as MouseEvent;
 
