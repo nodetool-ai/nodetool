@@ -599,13 +599,38 @@ function findPackageRoot(entryPath: string, packageName: string): string | null 
   }
 }
 
+function createRequireForAnchor(anchor: string | URL): NodeRequire | null {
+  try {
+    return createRequire(anchor);
+  } catch (error) {
+    const code = error instanceof Error && hasErrnoCode(error) ? error.code : undefined;
+    if (code !== "ERR_INVALID_ARG_VALUE" || typeof anchor !== "string") {
+      throw error;
+    }
+    if (anchor.includes("\\")) {
+      const posixNormalized = anchor.replaceAll("\\", "/");
+      if (posixNormalized.startsWith("/")) {
+        try {
+          return createRequire(posixNormalized);
+        } catch {
+          return null;
+        }
+      }
+    }
+    return null;
+  }
+}
+
 /**
  * Resolve an installed npm package directory anchored at `anchor` (file path
  * or `file://` URL) via `createRequire(anchor)`. Falls back to walking up from
  * the package entry when `./package.json` is not in `exports`.
  */
 export function resolvePackageDirFrom(anchor: string | URL, packageName: string): string | null {
-  const req = createRequire(anchor);
+  const req = createRequireForAnchor(anchor);
+  if (req === null) {
+    return null;
+  }
   try {
     return dirname(req.resolve(`${packageName}/package.json`));
   } catch (error) {

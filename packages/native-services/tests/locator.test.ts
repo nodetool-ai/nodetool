@@ -1022,6 +1022,24 @@ describe("resolveService — per-service order, companion units, and failure sem
     if (foundStrict !== null) {
       expect(await realpath(foundStrict)).toBe(await realpath(strictPkg));
     }
+
+    // Backslash-normalized POSIX paths (from win32Path.join on a POSIX host when
+    // targeting platform: "win32") and synthetic Windows drive paths must not throw
+    // ERR_INVALID_ARG_VALUE from createRequire on POSIX hosts.
+    if (process.platform !== "win32") {
+      const backslashAnchor = join(root, "package.json").replaceAll("/", "\\");
+      const foundFromBackslash = resolvePackageDirFrom(
+        backslashAnchor,
+        "@nodetool-ai/strict-exports-pkg"
+      );
+      expect(foundFromBackslash).not.toBeNull();
+      if (foundFromBackslash !== null) {
+        expect(await realpath(foundFromBackslash)).toBe(await realpath(strictPkg));
+      }
+      expect(
+        resolvePackageDirFrom("C:\\nonexistent\\package.json", "@nodetool-ai/strict-exports-pkg")
+      ).toBeNull();
+    }
   });
 
   it("detects ephemeral AppImage mount paths", () => {
