@@ -16,12 +16,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Asset, ModelObserver, closeDb, initTestDb } from "@nodetool-ai/models";
+import { Asset, ModelObserver, Project, closeDb, initTestDb } from "@nodetool-ai/models";
 import {
   AssetConflictError,
   AssetForbiddenError,
   AssetInUseError,
   AssetNotFoundError,
+  AssetPayloadTooLargeError,
   AssetUnsupportedError,
   AssetValidationError,
   WorkspaceAssetBackend,
@@ -62,6 +63,7 @@ import {
   installServerAssetBackendResolver
 } from "../src/lib/asset-backend.js";
 import { handleAssetsRoot } from "../src/http-api.js";
+import { setExternalAssetsSingleUserLocal } from "../src/lib/external-assets.js";
 import { LOCAL_DAEMON_OWNER_ID } from "../src/lib/local-daemon-mode.js";
 import { appRouter } from "../src/trpc/router.js";
 import { createCallerFactory } from "../src/trpc/index.js";
@@ -127,6 +129,7 @@ describe("Phase 4 AssetBackend wiring (Q3, Q4, R8, replace)", () => {
 
   afterEach(async () => {
     vi.unstubAllEnvs();
+    setExternalAssetsSingleUserLocal(null);
     clearAssetBackendResolver();
     setProjectFolderResolver(null);
     storageMocks.adapter = null;
@@ -445,6 +448,11 @@ describe("Phase 4 AssetBackend wiring (Q3, Q4, R8, replace)", () => {
 
       const workspaceBackend = new WorkspaceAssetBackend();
       setAssetBackendResolver(() => workspaceBackend);
+      await Project.create({
+        id: "proj-nested",
+        user_id: "user-1",
+        name: "Nested Project"
+      });
 
       const original = await workspaceBackend.save({
         userId: "user-1",
@@ -530,6 +538,11 @@ describe("Phase 4 AssetBackend wiring (Q3, Q4, R8, replace)", () => {
 
       const workspaceBackend = new WorkspaceAssetBackend();
       setAssetBackendResolver(() => workspaceBackend);
+      await Project.create({
+        id: "proj-nested",
+        user_id: "user-1",
+        name: "Nested Project"
+      });
 
       const original = await workspaceBackend.save({
         userId: "user-cloud",
@@ -570,13 +583,14 @@ describe("Phase 4 AssetBackend wiring (Q3, Q4, R8, replace)", () => {
   });
 
   describe("AssetBackendError mapping on tRPC assets router", () => {
-    it("maps in_use, conflict, not_found, validation, forbidden, and unsupported to exact tRPC codes", async () => {
+    it("maps in_use, conflict, not_found, validation, forbidden, payload_too_large, and unsupported to exact tRPC codes (TS-31)", async () => {
       const cases: Array<{ error: Error; code: string }> = [
         { error: new AssetInUseError("Referenced by storyboard"), code: "CONFLICT" },
         { error: new AssetConflictError("Stale updated_at"), code: "CONFLICT" },
         { error: new AssetNotFoundError("Missing asset"), code: "NOT_FOUND" },
         { error: new AssetValidationError("Invalid name"), code: "BAD_REQUEST" },
         { error: new AssetForbiddenError("System preset"), code: "FORBIDDEN" },
+        { error: new AssetPayloadTooLargeError("Over upload cap", 1024), code: "PAYLOAD_TOO_LARGE" },
         { error: new AssetUnsupportedError("Unsupported on cloud"), code: "FORBIDDEN" }
       ];
 
@@ -595,6 +609,206 @@ describe("Phase 4 AssetBackend wiring (Q3, Q4, R8, replace)", () => {
           code
         });
       }
+    });
+  });
+
+  describe("ASTRA-ASSET-TS-2, TS-15, TS-16, TS-21, TS-29, TS-31 regressions", () => {
+    it("TS-21: connectServerAssetBackend defaults start to true and forwards daemonArgs for §6.5 retire upgrade handoff", async () => {
+      let seenOptions: Record<string, unknown> | undefined;
+      const connect = vi.fn(async (opts: Record<string, unknown>) => {
+        seenOptions = opts;
+        throw new AssetUnsupportedError("Daemon lacks assets.unified.v1");
+      });
+
+      const handle = await connectServerAssetBackend({
+        database: join(tmpRoot, "nodetool.sqlite3"),
+        daemonArgs: ["--data-dir", tmpRoot],
+        connect: connect as never
+      });
+
+      expect(handle.mode).toBe("workspace_fallback");
+      expect(seenOptions?.["start"]).toBe(true);
+      expect(seenOptions?.["daemonArgs"]).toEqual(["--data-dir", tmpRoot]);
+      await handle.close();
+    });
+
+    it("TS-2: multi-tenant server denies externalImportConfig and createExternal even on local SQLite", async () => {
+      setExternalAssetsSingleUserLocal(false);
+      const callerOwner = createCaller(makeTrpcContext(LOCAL_DAEMON_OWNER_ID));
+      const callerOther = createCaller(makeTrpcContext("user-2"));
+
+      expect((await callerOwner.assets.externalImportConfig()).enabled).toBe(false);
+      expect((await callerOther.assets.externalImportConfig()).enabled).toBe(false);
+      await expect(
+        callerOwner.assets.createExternal({
+          path: join(tmpRoot, "outside.mp4"),
+          name: "outside.mp4",
+          content_type: "video/mp4",
+          parent_id: LOCAL_DAEMON_OWNER_ID
+        })
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    });
+
+    it("TS-15 & TS-16: rejects duplicate json/asset multipart fields (discarding staged handle) and malformed expected_updated_at with HTTP 400", async () => {
+      const storageDir = join(tmpRoot, "storage-dup");
+      storageMocks.adapter = new FileStorageAdapter(storageDir);
+      const discardCalls: string[] = [];
+      let stageCount = 0;
+
+      setAssetBackendResolver(
+        () =>
+          ({
+            kind: "daemon",
+            async stage() {
+              stageCount += 1;
+              const handle = `dup-stage-${stageCount}`;
+              const stagingPath = join(tmpRoot, `${handle}.part`);
+              await writeFile(stagingPath, new Uint8Array(0));
+              return { handle, assetId: "e".repeat(32), stagingPath };
+            },
+            async discardStaged(args: { handle: string }) {
+              discardCalls.push(args.handle);
+            },
+            async commitStaged() {
+              throw new Error("commitStaged must not run on duplicate/malformed metadata");
+            }
+          }) as unknown as AssetBackend
+      );
+
+      const app = Fastify();
+      app.addContentTypeParser("*", { parseAs: "buffer" }, (_req, body, done) =>
+        done(null, body)
+      );
+      app.addHook("onRequest", async (req) => {
+        req.userId = LOCAL_DAEMON_OWNER_ID;
+      });
+      await app.register(assetsRoutes, { apiOptions: {} });
+
+      try {
+        // TS-15: duplicate json + asset metadata parts on direct-staged upload.
+        const dupBoundary = "ts15-dup";
+        const dupPayload = orderedMultipartBody(dupBoundary, [
+          {
+            kind: "field",
+            name: "json",
+            value: JSON.stringify({
+              name: "a.txt",
+              content_type: "text/plain",
+              parent_id: LOCAL_DAEMON_OWNER_ID
+            })
+          },
+          {
+            kind: "file",
+            name: "file",
+            filename: "a.txt",
+            contentType: "text/plain",
+            bytes: Buffer.from("hello")
+          },
+          {
+            kind: "field",
+            name: "asset",
+            value: JSON.stringify({
+              name: "evil.txt",
+              content_type: "text/plain",
+              parent_id: LOCAL_DAEMON_OWNER_ID
+            })
+          }
+        ]);
+        const dupRes = await app.inject({
+          method: "POST",
+          url: "/api/assets",
+          headers: { "content-type": `multipart/form-data; boundary=${dupBoundary}` },
+          payload: dupPayload
+        });
+        expect(dupRes.statusCode).toBe(400);
+        expect(discardCalls).toEqual(["dup-stage-1"]);
+
+        // TS-16: malformed expected_updated_at (number instead of string) MUST fail 400, not silently drop CAS.
+        const badCasBoundary = "ts16-bad-cas";
+        const badCasPayload = orderedMultipartBody(badCasBoundary, [
+          {
+            kind: "field",
+            name: "json",
+            value: JSON.stringify({
+              replace_id: "e".repeat(32),
+              name: "a.txt",
+              content_type: "text/plain",
+              parent_id: LOCAL_DAEMON_OWNER_ID,
+              expected_updated_at: 12345
+            })
+          },
+          {
+            kind: "file",
+            name: "file",
+            filename: "a.txt",
+            contentType: "text/plain",
+            bytes: Buffer.from("hello")
+          }
+        ]);
+        const badCasRes = await app.inject({
+          method: "POST",
+          url: "/api/assets/replace",
+          headers: { "content-type": `multipart/form-data; boundary=${badCasBoundary}` },
+          payload: badCasPayload
+        });
+        expect(badCasRes.statusCode).toBe(400);
+      } finally {
+        await app.close();
+      }
+    });
+
+    it("TS-29: resources.list for kind='asset' includes nested project assets and respects limit", async () => {
+      const storageDir = join(tmpRoot, "storage-res");
+      const projectDir = join(tmpRoot, "project-res");
+      storageMocks.adapter = new FileStorageAdapter(storageDir);
+      setProjectFolderResolver(async () => ({
+        ok: true,
+        projectId: "proj-nested",
+        workspace: createLocalWorkspace(projectDir)
+      }));
+
+      const workspaceBackend = new WorkspaceAssetBackend();
+      setAssetBackendResolver(() => workspaceBackend);
+      await Project.create({
+        id: "proj-nested",
+        user_id: "user-1",
+        name: "Nested Project"
+      });
+
+      await workspaceBackend.save({
+        userId: "user-1",
+        projectId: "proj-nested",
+        name: "deep-1.png",
+        contentType: "image/png",
+        directory: "Imported/Shots/A",
+        source: { kind: "bytes", bytes: new Uint8Array([1, 2, 3]) }
+      });
+      await workspaceBackend.save({
+        userId: "user-1",
+        projectId: "proj-nested",
+        name: "deep-2.png",
+        contentType: "image/png",
+        directory: "Imported/Shots/B",
+        source: { kind: "bytes", bytes: new Uint8Array([4, 5, 6]) }
+      });
+
+      const caller = createCaller(makeTrpcContext("user-1"));
+      const all = await caller.resources.list({
+        kind: "asset",
+        projectId: "proj-nested",
+        limit: 10
+      });
+      expect(all.map((item) => item.name).sort()).toEqual([
+        "deep-1.png",
+        "deep-2.png"
+      ]);
+
+      const capped = await caller.resources.list({
+        kind: "asset",
+        projectId: "proj-nested",
+        limit: 1
+      });
+      expect(capped).toHaveLength(1);
     });
   });
 });

@@ -16,6 +16,7 @@ import {
   AssetForbiddenError,
   AssetInUseError,
   AssetNotFoundError,
+  AssetPayloadTooLargeError,
   AssetUnavailableError,
   AssetUnsupportedError,
   AssetValidationError,
@@ -104,7 +105,7 @@ export function createServerWorkspaceAssetBackend(): AssetBackend {
   return withAssetMediaHooks(
     new WorkspaceAssetBackend({
       validateExternalPath: validateWebsocketExternalPath,
-      allowExternalPaths: externalAssetsAvailable
+      allowExternalPaths: (userId) => externalAssetsAvailable(userId)
     }),
     websocketAssetMediaHooks()
   );
@@ -112,7 +113,14 @@ export function createServerWorkspaceAssetBackend(): AssetBackend {
 
 export interface ConnectServerAssetBackendOptions {
   readonly database: string;
+  /**
+   * Whether connecting may start or §6.5-retire an older daemon lacking
+   * `assets.unified.v1` when an upgraded binary is installed (`TS-21`).
+   * Defaults to `true`.
+   */
   readonly start?: boolean;
+  readonly daemonArgs?: readonly string[];
+  readonly daemonPath?: string;
   readonly connect?: typeof createDaemonAssetBackendConnection;
 }
 
@@ -128,9 +136,11 @@ export interface ServerAssetBackendHandle {
  * Connect the dedicated `nodetool-server-assets` `DaemonAssetBackend` enforcing
  * Q3 (all 8 capabilities including `assets.unified.v1`).
  *
- * When an older pinned daemon rejects the capability handshake with
- * `AssetUnsupportedError`, falls back cleanly as a whole to
- * `WorkspaceAssetBackend` with zero partial per-route splits.
+ * Allows §6.5 `retire` upgrade handoff when an older daemon is running and a
+ * newer binary is installed (`TS-21`). When no upgraded binary is available and
+ * the daemon rejects the capability handshake with `AssetUnsupportedError`,
+ * falls back cleanly as a whole to `WorkspaceAssetBackend` with zero partial
+ * per-route splits.
  */
 export async function connectServerAssetBackend(
   options: ConnectServerAssetBackendOptions
@@ -139,7 +149,7 @@ export async function connectServerAssetBackend(
   const workspaceBackend = withAssetMediaHooks(
     new WorkspaceAssetBackend({
       validateExternalPath: validateWebsocketExternalPath,
-      allowExternalPaths: externalAssetsAvailable
+      allowExternalPaths: (userId) => externalAssetsAvailable(userId)
     }),
     hooks
   );
@@ -147,7 +157,13 @@ export async function connectServerAssetBackend(
   try {
     const connection = await connectFn({
       database: options.database,
-      start: options.start ?? false,
+      start: options.start ?? true,
+      ...(options.daemonArgs !== undefined && {
+        daemonArgs: [...options.daemonArgs]
+      }),
+      ...(options.daemonPath !== undefined && {
+        daemonPath: options.daemonPath
+      }),
       validateExternalPath: validateWebsocketExternalPath
     });
     const daemonBackend = withAssetMediaHooks(connection.backend, hooks);
@@ -226,6 +242,13 @@ export function rethrowAssetBackendTrpcError(error: unknown): never {
       "PAYLOAD_TOO_LARGE"
     );
   }
+  if (error instanceof AssetPayloadTooLargeError) {
+    throwApiError(
+      ApiErrorCode.INVALID_INPUT,
+      error.message,
+      "PAYLOAD_TOO_LARGE"
+    );
+  }
   if (error instanceof AssetInUseError || error instanceof AssetConflictError) {
     throwApiError(ApiErrorCode.ALREADY_EXISTS, error.message, "CONFLICT");
   }
@@ -268,7 +291,10 @@ export function assetBackendErrorToHttpResponse(
   }
   let status: number;
   let code: ApiErrorCode;
-  if (error instanceof AssetInUseError || error instanceof AssetConflictError) {
+  if (error instanceof AssetPayloadTooLargeError) {
+    status = 413;
+    code = ApiErrorCode.INVALID_INPUT;
+  } else if (error instanceof AssetInUseError || error instanceof AssetConflictError) {
     status = 409;
     code = ApiErrorCode.ALREADY_EXISTS;
   } else if (error instanceof AssetNotFoundError) {

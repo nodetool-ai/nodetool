@@ -976,27 +976,39 @@ export async function ensureAssetForPath(
     if (existing) return existing;
     const file = await statFile(workspace, key);
     if (!file) throw new Error(`No file at ${key} in the project folder`);
-    let source: { kind: "file"; localPath: string } | { kind: "bytes"; bytes: Uint8Array };
-    try {
-      if (workspace.localDir !== null) {
-        source = { kind: "file", localPath: await workspace.materialize(key) };
-      } else {
-        const bytes = await workspace.read(key);
-        if (!bytes) throw new Error(`The file ${key} could not be read`);
-        source = { kind: "bytes", bytes };
-      }
-      return await backend.save({
+
+    // Adopt an existing file WITHOUT republishing its bytes so newer user
+    // edits on disk can never be overwritten (`TS-13`):
+    // 1. Reconcile via daemon rescan first (indexes media files under FolderLock).
+    await backend.rescan({ userId, projectId: project, reconcile: true });
+    const afterRescan = await backend.findByWorkspacePath({
+      userId,
+      projectId: project,
+      path: key
+    });
+    if (afterRescan) return afterRescan;
+
+    // 2. For non-media files left unindexed until first use, fingerprint and
+    //    insert the asset row in-place without writing or staging file bytes.
+    const latestFile = await statFile(workspace, key);
+    if (!latestFile) throw new Error(`No file at ${key} in the project folder`);
+    const hash = await hashFile(workspace, key);
+    if (hash === null) throw new Error(`The file ${key} could not be read`);
+    if (backend.adoptWorkspaceFile) {
+      return backend.adoptWorkspaceFile({
         userId,
         projectId: project,
+        path: key,
         name: fileName(key),
         contentType: contentTypeOfFile(key),
-        path: key,
-        parentId: userId,
-        source
+        size: latestFile.size,
+        modifiedAt: latestFile.modifiedAt,
+        partialHash: hash
       });
-    } finally {
-      await workspace.cleanupScratch?.();
     }
+    throw new Error(
+      `The asset backend cannot index existing file ${key} without rewriting bytes`
+    );
   }
 
   return withProjectFolderLock(userId, project, async () => {
@@ -1076,12 +1088,35 @@ export async function reconcileInBackground(
   options: ReconcileOptions = {}
 ): Promise<ProjectIndexReport> {
   if (resolveAssetBackend(userId).kind === "daemon") {
-    // In daemon mode, nodetool-daemon owns project-folder reconciliation and
-    // SQLite asset writes. Never write `.nodetool/assets.json`, lock files,
-    // or Drizzle `nodetool_assets` updates directly from Node.
+    // In daemon mode, nodetool-daemon owns project-folder asset reconciliation
+    // and SQLite asset writes. Never write `.nodetool/assets.json`, lock files,
+    // or Drizzle `nodetool_assets` updates directly from Node — while still
+    // keeping document-file synchronization running (`TS-14`).
     const report = await reconcileProjectIndex(projectId, userId, options);
     if (reportChangedRows(report)) {
       notifyProjectFolderChanged(report.projectId, userId);
+    }
+    try {
+      await reconcileDocumentFiles(
+        [
+          workflowFileAdapter,
+          timelineFileAdapter,
+          storyboardFileAdapter,
+          scriptFileAdapter,
+          appFileAdapter,
+          jsScriptFileAdapter,
+          sketchFileAdapter
+        ],
+        report.projectId,
+        userId,
+        {
+          ...(options.paths !== undefined && { paths: options.paths }),
+          under: options.under,
+          onDeferred: () => scheduleFollowUp(report.projectId, userId)
+        }
+      );
+    } catch (error) {
+      logReconcileFailure(error);
     }
     return report;
   }

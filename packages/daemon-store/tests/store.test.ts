@@ -4058,6 +4058,19 @@ describe("Wave-3 T6 generic rows.* & Task 4 port methods", () => {
       assetId,
       projectId: "p2"
     });
+
+    // TS-30: nullable parentId: null translates to root ownerId instead of an empty { id } updateMetadata call.
+    const resetParent = await required(store.updateAsset, "updateAsset")({
+      userId: OWNER,
+      id: assetId,
+      parentId: null
+    });
+    expect(resetParent?.parent_id).toBe(OWNER);
+    expect(daemon.sent("assets.updateMetadata")).toHaveLength(2);
+    expect(daemon.sent("assets.updateMetadata")[1]?.params).toEqual({
+      id: assetId,
+      parentId: OWNER
+    });
   });
 
   it("W3P2-9: carries resolved full ID through post-lookup and early legacy fallbacks (incl. folder-backed sketch without codec)", async () => {

@@ -50,7 +50,7 @@ import { lookupExternalAssetPath } from "@nodetool-ai/asset-services/external-as
 import projectArchiveRoutes from "../src/routes/project-archive.js";
 
 const createCaller = createCallerFactory(appRouter);
-const USER = "user-1";
+const USER = "1";
 
 function makeCtx(userId = USER): Context {
   return {

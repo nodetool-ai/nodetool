@@ -50,7 +50,7 @@ import { retrieveAssetBytes } from "@nodetool-ai/asset-services/asset-paths";
 import { createStorageHandler } from "../src/storage-api.js";
 
 const createCaller = createCallerFactory(appRouter);
-const USER = "user-1";
+const USER = "1";
 const CONTENT = "external file contents";
 
 function makeCtx(userId = USER): Context {
@@ -368,18 +368,19 @@ describe("assets.createExternal dedupe (R4)", () => {
     expect(await Asset.findByExternalPath(USER, externalFile)).toHaveLength(1);
   });
 
-  it("creates a new row once the file changed, for another user, or another project", async () => {
+  it("creates a new row once the file changed or in another project, and forbids non-owner users (R8)", async () => {
     const first = await importText();
 
     await fs.writeFile(externalFile, "changed contents");
     const afterChange = await importText();
     expect(afterChange.id).not.toBe(first.id);
 
-    const otherUser = await createCaller(makeCtx("user-2")).assets.createExternal(
-      { path: externalFile, content_type: "text/plain" }
-    );
-    expect(otherUser.id).not.toBe(afterChange.id);
-    expect(otherUser.user_id).toBe("user-2");
+    await expect(
+      createCaller(makeCtx("user-2")).assets.createExternal({
+        path: externalFile,
+        content_type: "text/plain"
+      })
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
 
     await Project.create<Project>({ id: "p1", user_id: USER, name: "Film" });
     const projectImport = await createCaller(makeCtx()).assets.createExternal({

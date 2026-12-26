@@ -137,7 +137,7 @@ export const storageRouter = router({
     .input(localPathsInput)
     .output(localPathsOutput)
     .query(async ({ ctx, input }) => {
-      if (!externalAssetsAvailable()) {
+      if (!externalAssetsAvailable(ctx.userId)) {
         throwApiError(
           ApiErrorCode.FORBIDDEN,
           "Local file paths are available only on a local server with file storage"

@@ -216,11 +216,15 @@ export const WORKSPACE_MOVE_KEYS = [
   WORKSPACE_MOVE_PUBLISHED_KEY
 ] as const;
 
+/** Server-owned metadata key marking an unfinalized client-direct upload. */
+export const PENDING_UPLOAD_METADATA_KEY = "pending_upload_id";
+
 /** Every metadata key the server owns on an asset in a project folder. */
 export const WORKSPACE_SERVER_KEYS = [
   ...WORKSPACE_FINGERPRINT_KEYS,
   WORKSPACE_OFFLINE_KEY,
-  ...WORKSPACE_MOVE_KEYS
+  ...WORKSPACE_MOVE_KEYS,
+  PENDING_UPLOAD_METADATA_KEY
 ] as const;
 
 /**

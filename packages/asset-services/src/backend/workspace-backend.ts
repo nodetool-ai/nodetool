@@ -7,7 +7,8 @@
  * Contains zero daemon imports and refuses local-only external-path operations
  * with `AssetUnsupportedError` when the workspace is virtual / cloud.
  */
-import { lstat, mkdir, open, readFile, realpath, rm, stat } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { lstat, mkdir, open, readFile, realpath, rename, rm, stat } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { createLogger } from "@nodetool-ai/config";
@@ -16,8 +17,10 @@ import {
   TextDocumentVersion,
   createTimeOrderedUuid,
   executeRawQuery,
+  getDatabase,
   getDbType,
-  moveTargetOf
+  moveTargetOf,
+  withTransaction
 } from "@nodetool-ai/models";
 import {
   PROJECT_DIRECTORY_ID_PREFIX,
@@ -53,8 +56,11 @@ import {
   videoProxyFileNames
 } from "../asset-paths.js";
 import {
+  AssetReferenceCheckUnavailableError,
   findSavedAssetReferences,
-  formatAssetInUseMessage
+  findSavedDbAssetReferences,
+  formatAssetInUseMessage,
+  scanSavedFilesystemAssetReferences
 } from "../asset-references.js";
 import {
   AssetCopyError,
@@ -65,8 +71,10 @@ import {
   EXTERNAL_FINGERPRINT_KEYS,
   verifiedExternalPath
 } from "../external-asset-lookup.js";
+import { withProjectFolderLock } from "../folder-locks.js";
 import {
   COLLECT_PATH_KEY,
+  ProjectAssetIdConflictError,
   ProjectAssetRelinkError,
   collectLinkedAssets,
   moveProjectAssetFile,
@@ -102,14 +110,15 @@ import {
   projectAssetFile,
   requireProjectAssetFile,
   requireProjectFolder,
-  withWorkspaceFingerprint
+  withWorkspaceFingerprint,
+  type ProjectAssetFile
 } from "../project-asset-file.js";
 import { getAssetAdapter } from "../storage.js";
 import {
   TextDocumentError,
   createTextDocument,
   deleteTextDocumentVersion,
-  readTextDocument,
+  readAssetFileBytes,
   recordTextDocumentVersion,
   renameTextDocumentVersion,
   requireTextDocument,
@@ -117,6 +126,12 @@ import {
   writeTextDocument
 } from "../text-documents.js";
 import { thumbnailKey } from "../thumbnail.js";
+import {
+  assertStrictAssetId,
+  copyFileToSafeStagingFile,
+  writeBytesToSafeStagingFile,
+  writeStreamToSafeStagingFile
+} from "./safe-staging.js";
 import { pageAssetTree } from "./tree-pages.js";
 import {
   AssetBackendError,
@@ -163,10 +178,11 @@ export interface WorkspaceAssetBackendOptions {
   readonly validateExternalPath?: (path: string) => Promise<string>;
   /**
    * Explicit toggle for external local-file operations (`createExternal`,
-   * `collectLinked`, absolute-path `relink`). When omitted, permitted only when
-   * the resolved project folder is local (`workspace.localDir !== null`).
+   * `collectLinked`, absolute-path `relink`, and external `localPath` /
+   * `readBytes`). Defaults to `false` (deny) unless explicitly enabled for a
+   * local single-user host (`TS-2`, R8).
    */
-  readonly allowExternalPaths?: boolean | (() => boolean);
+  readonly allowExternalPaths?: boolean | ((userId: string) => boolean);
 }
 
 interface InternalStagedHandle {
@@ -279,30 +295,6 @@ async function collectStreamBytes(
   return merged;
 }
 
-async function writeStreamToFile(
-  targetPath: string,
-  stream: AsyncIterable<Uint8Array>,
-  signal?: AbortSignal
-): Promise<void> {
-  signal?.throwIfAborted();
-  const iterator = stream[Symbol.asyncIterator]();
-  const handle = await open(targetPath, "w");
-  try {
-    for (;;) {
-      const step = await nextChunkWithAbort(iterator, signal);
-      if (step.done) {
-        break;
-      }
-      if (step.value.byteLength > 0) {
-        await handle.write(step.value);
-      }
-    }
-    signal?.throwIfAborted();
-  } finally {
-    await handle.close();
-  }
-}
-
 async function sourceToBytes(source: AssetBytesSource): Promise<Uint8Array> {
   if (source.kind === "bytes") {
     return source.bytes;
@@ -403,7 +395,13 @@ function mapFolderError(cause: unknown): never {
   if (cause instanceof AssetBackendError) {
     throw cause;
   }
-  if (cause instanceof ProjectFolderUnavailableError) {
+  if (cause instanceof ProjectAssetIdConflictError) {
+    throw new AssetConflictError(cause.message);
+  }
+  if (
+    cause instanceof ProjectFolderUnavailableError ||
+    cause instanceof AssetReferenceCheckUnavailableError
+  ) {
     throw new AssetUnavailableError(cause.message);
   }
   if (cause instanceof ProjectDirectoryError) {
@@ -505,6 +503,22 @@ async function ensureLocalStagingDir(localDir: string): Promise<string> {
   return stagingDir;
 }
 
+function isDatabaseInitialized(): boolean {
+  try {
+    getDatabase();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function runInDbTransaction<T>(body: () => Promise<T>): Promise<T> {
+  if (!isDatabaseInitialized()) {
+    return body();
+  }
+  return withTransaction(body);
+}
+
 // ── WorkspaceAssetBackend ───────────────────────────────────────────────────
 
 export class WorkspaceAssetBackend implements AssetBackend {
@@ -513,7 +527,7 @@ export class WorkspaceAssetBackend implements AssetBackend {
 
   private readonly getAdapter: () => StorageAdapter;
   private readonly validateExternalPath?: (path: string) => Promise<string>;
-  private readonly allowExternalPaths?: boolean | (() => boolean);
+  private readonly allowExternalPaths?: boolean | ((userId: string) => boolean);
   private readonly stagedHandles = new Map<string, InternalStagedHandle>();
   private readonly committedHandles = new Map<
     string,
@@ -527,21 +541,33 @@ export class WorkspaceAssetBackend implements AssetBackend {
     this.textDocuments = this.createTextDocumentBackend();
   }
 
-  private resolvedAllowExternalPaths(): boolean | undefined {
-    return isCallable(this.allowExternalPaths)
-      ? this.allowExternalPaths()
-      : this.allowExternalPaths;
+  private isExternalPathsAllowed(
+    userId: string,
+    folderLocalDir?: string | null
+  ): boolean {
+    if (isCallable(this.allowExternalPaths)) {
+      return this.allowExternalPaths(userId) === true;
+    }
+    if (this.allowExternalPaths !== true) {
+      return false;
+    }
+    if (folderLocalDir === null) {
+      return false;
+    }
+    return true;
   }
 
   private assertExternalPathsAllowed(
+    userId: string,
     folderLocalDir: string | null | undefined,
     message: string
   ): void {
-    const allowed = this.resolvedAllowExternalPaths();
-    if (allowed === false) {
-      throw new AssetUnsupportedError(message);
-    }
-    if (allowed === undefined && folderLocalDir === null) {
+    if (!this.isExternalPathsAllowed(userId, folderLocalDir)) {
+      if (process.env["NODETOOL_ENV"] === "production") {
+        throw new AssetForbiddenError(
+          "External asset references need the local file store and are disabled in production"
+        );
+      }
       throw new AssetUnsupportedError(message);
     }
   }
@@ -652,7 +678,8 @@ export class WorkspaceAssetBackend implements AssetBackend {
     }
 
     const crossFolder = Boolean(
-      args.workflowId ||
+      args.flat ||
+        args.workflowId ||
         args.nodeId ||
         args.jobId ||
         args.timelineId ||
@@ -829,7 +856,10 @@ export class WorkspaceAssetBackend implements AssetBackend {
       return file ? localProjectAssetPath(file) : null;
     }
     if (asset.external_path) {
-      if (!args.includeExternal || this.resolvedAllowExternalPaths() === false) {
+      if (
+        !args.includeExternal ||
+        !this.isExternalPathsAllowed(args.userId, undefined)
+      ) {
         return null;
       }
       return verifiedExternalPath(asset);
@@ -859,7 +889,7 @@ export class WorkspaceAssetBackend implements AssetBackend {
       return bytes ? { asset, bytes } : null;
     }
     if (asset.external_path) {
-      if (this.resolvedAllowExternalPaths() === false) {
+      if (!this.isExternalPathsAllowed(args.userId, undefined)) {
         return null;
       }
       const verified = await verifiedExternalPath(asset);
@@ -881,6 +911,13 @@ export class WorkspaceAssetBackend implements AssetBackend {
   // ── Create / stage / commit ─────────────────────────────────────────────
 
   async save(input: SaveAssetInput): Promise<Asset> {
+    const { asset } = await this.saveDetailed(input);
+    return asset;
+  }
+
+  async saveDetailed(
+    input: SaveAssetInput
+  ): Promise<{ asset: Asset; replayed: boolean }> {
     if (!input.name || input.name.trim().length === 0) {
       throw new AssetValidationError("Asset name is required");
     }
@@ -889,6 +926,9 @@ export class WorkspaceAssetBackend implements AssetBackend {
         "Pass either existingAssetId or id, not both"
       );
     }
+    if (input.id !== undefined) {
+      assertStrictAssetId(input.id, "id");
+    }
     const contentType = normalizeAssetContentType(input.contentType, input.name);
 
     // Row-only metadata asset (no bytes).
@@ -896,7 +936,7 @@ export class WorkspaceAssetBackend implements AssetBackend {
       if (input.id !== undefined) {
         const replayed = await Asset.find(input.userId, input.id);
         if (replayed) {
-          return replayed;
+          return { asset: replayed, replayed: true };
         }
       }
       const provenance = input.provenance ?? {};
@@ -916,8 +956,21 @@ export class WorkspaceAssetBackend implements AssetBackend {
         sketch_document_id: provenance.sketch_document_id ?? null,
         metadata: input.metadata ?? null
       });
+      if (input.id !== undefined) {
+        // Insert-only for caller-supplied stable IDs so a PK conflict can never
+        // overwrite another tenant's asset row (TS-1).
+        const inserted = await asset.insertIfAbsent();
+        if (!inserted) {
+          const ownedReplay = await Asset.find(input.userId, input.id);
+          if (ownedReplay) {
+            return { asset: ownedReplay, replayed: true };
+          }
+          throw new AssetConflictError("Asset id is already in use");
+        }
+        return { asset, replayed: false };
+      }
       await asset.save();
-      return asset;
+      return { asset, replayed: false };
     }
 
     // Fast idempotent replay check before consuming streams or staging files.
@@ -927,7 +980,7 @@ export class WorkspaceAssetBackend implements AssetBackend {
         if (input.source.kind === "stream") {
           await input.source.stream[Symbol.asyncIterator]().return?.();
         }
-        return replayed;
+        return { asset: replayed, replayed: true };
       }
     }
 
@@ -946,11 +999,10 @@ export class WorkspaceAssetBackend implements AssetBackend {
         if (input.source.kind === "stream") {
           await input.source.stream[Symbol.asyncIterator]().return?.();
         }
-        const { asset } = await this.commitStaged({
+        return this.commitStaged({
           userId: input.userId,
           handle: staged.handle
         });
-        return asset;
       }
       let commitSource: AssetBytesSource | undefined;
       try {
@@ -969,7 +1021,7 @@ export class WorkspaceAssetBackend implements AssetBackend {
         throw error;
       }
       try {
-        const { asset } = await this.commitStaged({
+        return await this.commitStaged({
           userId: input.userId,
           handle: staged.handle,
           source: commitSource,
@@ -978,7 +1030,6 @@ export class WorkspaceAssetBackend implements AssetBackend {
           metadata: input.metadata,
           duration: input.duration
         });
-        return asset;
       } catch (error) {
         await this.discardStaged({
           userId: input.userId,
@@ -1012,7 +1063,9 @@ export class WorkspaceAssetBackend implements AssetBackend {
         if (folder.workspace.localDir) {
           const stagingDir = await ensureLocalStagingDir(folder.workspace.localDir);
           tempStagingPath = join(stagingDir, `${createTimeOrderedUuid()}.part`);
-          await writeStreamToFile(
+          const createdHandle = await open(tempStagingPath, "wx", 0o600);
+          await createdHandle.close();
+          await writeStreamToSafeStagingFile(
             tempStagingPath,
             input.source.stream,
             input.source.signal
@@ -1027,6 +1080,7 @@ export class WorkspaceAssetBackend implements AssetBackend {
         }
       }
 
+      let replayed = false;
       const saveArgs: SaveProjectAssetArgs = {
         ...fileArg,
         projectId: input.projectId,
@@ -1041,9 +1095,13 @@ export class WorkspaceAssetBackend implements AssetBackend {
         ...(input.id !== undefined && { id: input.id }),
         ...(existingAsset !== undefined && { asset: existingAsset }),
         duration: input.duration ?? null,
-        skipMediaDerivation: true
+        skipMediaDerivation: true,
+        onReplayed: () => {
+          replayed = true;
+        }
       };
-      return await saveProjectAsset(saveArgs);
+      const asset = await saveProjectAsset(saveArgs);
+      return { asset, replayed };
     } catch (error) {
       return mapFolderError(error);
     } finally {
@@ -1056,6 +1114,9 @@ export class WorkspaceAssetBackend implements AssetBackend {
   async stage(input: StageAssetInput): Promise<StagedAssetHandle> {
     if (!input.name || input.name.trim().length === 0) {
       throw new AssetValidationError("Stage requires a non-empty asset name");
+    }
+    if (input.assetId !== undefined) {
+      assertStrictAssetId(input.assetId, "assetId");
     }
     const contentType = normalizeAssetContentType(input.contentType, input.name);
 
@@ -1099,7 +1160,7 @@ export class WorkspaceAssetBackend implements AssetBackend {
     if (folder.workspace.localDir) {
       const stagingDir = await ensureLocalStagingDir(folder.workspace.localDir);
       stagingPath = join(stagingDir, `${handle}.part`);
-      const fileHandle = await open(stagingPath, "wx");
+      const fileHandle = await open(stagingPath, "wx", 0o600);
       await fileHandle.close();
     }
 
@@ -1128,12 +1189,16 @@ export class WorkspaceAssetBackend implements AssetBackend {
       if (committed && committed.userId === input.userId) {
         const replayed = await Asset.find(input.userId, committed.assetId);
         if (replayed) {
-          return { asset: replayed, replayed: true };
+          const replayResult = { asset: replayed, replayed: true };
+          input.onCommitted?.(replayResult);
+          return replayResult;
         }
       }
       const existing = await Asset.find(input.userId, input.handle);
       if (existing) {
-        return { asset: existing, replayed: true };
+        const replayResult = { asset: existing, replayed: true };
+        input.onCommitted?.(replayResult);
+        return replayResult;
       }
       throw new AssetNotFoundError("No staged file has this handle");
     }
@@ -1154,6 +1219,7 @@ export class WorkspaceAssetBackend implements AssetBackend {
     }
 
     let asset: Asset;
+    let replayed = false;
     if (entry.replaceAssetId) {
       asset = await this.update({
         userId: input.userId,
@@ -1186,7 +1252,10 @@ export class WorkspaceAssetBackend implements AssetBackend {
         ...(input.metadata !== undefined && { metadata: input.metadata }),
         id: entry.assetId,
         duration: input.duration ?? null,
-        skipMediaDerivation: true
+        skipMediaDerivation: true,
+        onReplayed: () => {
+          replayed = true;
+        }
       };
       try {
         asset = await saveProjectAsset(saveArgs);
@@ -1200,7 +1269,9 @@ export class WorkspaceAssetBackend implements AssetBackend {
     if (entry.stagingPath) {
       await rm(entry.stagingPath, { force: true }).catch(() => undefined);
     }
-    return { asset, replayed: false };
+    const result = { asset, replayed };
+    input.onCommitted?.(result);
+    return result;
   }
 
   async discardStaged(args: { userId: string; handle: string }): Promise<void> {
@@ -1344,15 +1415,21 @@ export class WorkspaceAssetBackend implements AssetBackend {
       }
 
       let targetDirectory: string | null = null;
-      if (input.parentId !== undefined) {
+      const normalizedParentId =
+        input.parentId === null ? input.userId : input.parentId;
+      if (normalizedParentId !== undefined) {
         targetDirectory = listsByDirectory(asset.project_id)
-          ? await directoryOfNewParent(input.userId, asset.project_id, input.parentId)
+          ? await directoryOfNewParent(
+              input.userId,
+              asset.project_id,
+              normalizedParentId
+            )
           : null;
         if (targetDirectory === null) {
           asset.parent_id = await resolveValidParent(
             input.userId,
             asset,
-            input.parentId
+            normalizedParentId
           );
         } else if (!hasProjectFile) {
           asset.parent_id = directoryFolderId(
@@ -1361,9 +1438,13 @@ export class WorkspaceAssetBackend implements AssetBackend {
             targetDirectory
           );
         } else {
-          asset.parent_id = parseProjectDirectoryId(input.parentId)
+          asset.parent_id = parseProjectDirectoryId(normalizedParentId)
             ? input.userId
-            : await resolveValidParent(input.userId, asset, input.parentId);
+            : await resolveValidParent(
+                input.userId,
+                asset,
+                normalizedParentId
+              );
         }
       }
 
@@ -1405,16 +1486,27 @@ export class WorkspaceAssetBackend implements AssetBackend {
 
       const saveRow = async (): Promise<void> => {
         await waitForNextMillisecond(previousUpdatedAt);
-        if (input.expectedMetadata === undefined) {
-          await asset.save();
-          return;
+        if (
+          input.expectedUpdatedAt !== undefined ||
+          input.expectedMetadata !== undefined
+        ) {
+          const saveIfMatches = asset.saveIfMatches;
+          if (saveIfMatches) {
+            const saved = await saveIfMatches.call(asset, {
+              expectedUpdatedAt: input.expectedUpdatedAt,
+              expectedMetadata: input.expectedMetadata
+            });
+            if (!saved) {
+              throw new AssetConflictError(
+                input.expectedMetadata !== undefined
+                  ? "Asset metadata changed. Reload it and try again."
+                  : "Asset was modified since last read (optimistic concurrency conflict)"
+              );
+            }
+            return;
+          }
         }
-        const saved = await asset.saveIfMetadataMatches(input.expectedMetadata);
-        if (!saved) {
-          throw new AssetConflictError(
-            "Asset metadata changed. Reload it and try again."
-          );
-        }
+        await asset.save();
       };
 
       if (bytes !== null) {
@@ -1430,13 +1522,30 @@ export class WorkspaceAssetBackend implements AssetBackend {
       if (!hasProjectFile && !isExternal) {
         if (bytes !== null) {
           const outcome = await storeLegacyAssetBytes(asset, async () => {
-            await this.getAdapter().store(
-              getAssetStorageKey(asset.user_id, asset.id, asset.content_type),
-              bytes,
+            const adapter = this.getAdapter();
+            const key = getAssetStorageKey(
+              asset.user_id,
+              asset.id,
               asset.content_type
             );
+            const hasCas =
+              input.expectedUpdatedAt !== undefined ||
+              input.expectedMetadata !== undefined;
+            const previousBytes = hasCas
+              ? await adapter.retrieve(adapter.uriForKey(key)).catch(() => null)
+              : null;
+            await adapter.store(key, bytes, asset.content_type);
             asset.size = bytes.byteLength;
-            await saveRow();
+            try {
+              await saveRow();
+            } catch (error) {
+              if (previousBytes) {
+                await adapter
+                  .store(key, previousBytes, asset.content_type)
+                  .catch(() => undefined);
+              }
+              throw error;
+            }
           });
           if (outcome === "stored") {
             await this.deleteDerivedObjects(asset);
@@ -1557,16 +1666,8 @@ export class WorkspaceAssetBackend implements AssetBackend {
       }
 
       return await withAssetLock(args.userId, found.id, async () => {
-        const fresh = await Asset.find(args.userId, found.id);
-        if (!fresh) {
-          throw new AssetNotFoundError("Asset not found");
-        }
-        assertWritable(fresh);
-        if (!force) {
-          await this.assertAssetsUnreferenced(args.userId, [fresh.id]);
-        }
-        await this.deleteAssetWithObjects(fresh);
-        return { deleted_asset_ids: [fresh.id] };
+        const deletedId = await this.deleteAssetAtomically(found, force);
+        return { deleted_asset_ids: [deletedId] };
       });
     } catch (error) {
       mapFolderError(error);
@@ -1576,12 +1677,11 @@ export class WorkspaceAssetBackend implements AssetBackend {
   // ── External & cross-project ────────────────────────────────────────────
 
   async createExternal(input: CreateExternalAssetInput): Promise<Asset> {
-    if (!this.validateExternalPath) {
-      this.assertExternalPathsAllowed(
-        undefined,
-        "External asset references are not supported on virtual or cloud workspaces"
-      );
-    }
+    this.assertExternalPathsAllowed(
+      input.userId,
+      undefined,
+      "External asset references are not supported on virtual, cloud, or multi-tenant workspaces"
+    );
     const projectId = input.projectId ?? "default";
     if (projectId !== "default") {
       await requireOwnProject(input.userId, projectId);
@@ -1589,18 +1689,13 @@ export class WorkspaceAssetBackend implements AssetBackend {
     const folder = await requireProjectFolder(projectId, input.userId).catch(
       () => null
     );
-    if (!this.validateExternalPath) {
-      this.assertExternalPathsAllowed(
-        folder ? folder.workspace.localDir : undefined,
-        "External asset references are not supported on virtual or cloud workspaces"
-      );
-    }
+    this.assertExternalPathsAllowed(
+      input.userId,
+      folder ? folder.workspace.localDir : undefined,
+      "External asset references are not supported on virtual, cloud, or multi-tenant workspaces"
+    );
 
     const file = await this.resolveLocalExternalFile(input.path);
-    this.assertExternalPathsAllowed(
-      folder ? folder.workspace.localDir : undefined,
-      "External asset references are not supported on virtual or cloud workspaces"
-    );
 
     for (const existing of await Asset.findByExternalPath(
       input.userId,
@@ -1672,16 +1767,18 @@ export class WorkspaceAssetBackend implements AssetBackend {
         }
       } else if (asset.external_path) {
         this.assertExternalPathsAllowed(
+          args.userId,
           undefined,
-          "External asset relinking is not supported on virtual or cloud workspaces"
+          "External asset relinking is not supported on virtual, cloud, or multi-tenant workspaces"
         );
         const folder = await requireProjectFolder(
           asset.project_id,
           args.userId
         ).catch(() => null);
         this.assertExternalPathsAllowed(
+          args.userId,
           folder ? folder.workspace.localDir : undefined,
-          "External asset relinking is not supported on virtual or cloud workspaces"
+          "External asset relinking is not supported on virtual, cloud, or multi-tenant workspaces"
         );
         const file = await this.resolveLocalExternalFile(args.path);
         assertSameMediaKind(asset, basename(file.path));
@@ -1712,15 +1809,17 @@ export class WorkspaceAssetBackend implements AssetBackend {
     signal?: AbortSignal;
   }): Promise<CollectLinkedAssetsResult> {
     this.assertExternalPathsAllowed(
+      args.userId,
       undefined,
-      "Collecting linked external files is not supported on virtual or cloud workspaces"
+      "Collecting linked external files is not supported on virtual, cloud, or multi-tenant workspaces"
     );
     const folder = await requireProjectFolder(args.projectId, args.userId).catch(
       (error) => mapFolderError(error)
     );
     this.assertExternalPathsAllowed(
+      args.userId,
       folder.workspace.localDir,
-      "Collecting linked external files is not supported on virtual or cloud workspaces"
+      "Collecting linked external files is not supported on virtual, cloud, or multi-tenant workspaces"
     );
     try {
       return await collectLinkedAssets({
@@ -1850,12 +1949,27 @@ export class WorkspaceAssetBackend implements AssetBackend {
       if (!info) {
         missing += 1;
         if (args.pruneMissing) {
-          const refs = await findSavedAssetReferences(args.userId, [row.id]);
+          let refs;
+          try {
+            refs = await findSavedAssetReferences(args.userId, [row.id]);
+          } catch (error) {
+            if (error instanceof AssetReferenceCheckUnavailableError) {
+              errors += 1;
+              continue;
+            }
+            throw error;
+          }
           if (refs.length === 0) {
+            await runInDbTransaction(async () => {
+              const txDb = await findSavedDbAssetReferences(args.userId, [row.id]);
+              if (txDb.hits.length > 0) {
+                return;
+              }
+              await TextDocumentVersion.deleteForAsset(row.id);
+              await row.delete();
+              pruned += 1;
+            });
             await this.deleteDerivedObjects(row);
-            await TextDocumentVersion.deleteForAsset(row.id);
-            await row.delete();
-            pruned += 1;
           }
         }
         continue;
@@ -1929,19 +2043,14 @@ export class WorkspaceAssetBackend implements AssetBackend {
     source: AssetBytesSource
   ): Promise<void> {
     if (source.kind === "stream") {
-      await writeStreamToFile(stagingPath, source.stream, source.signal);
+      await writeStreamToSafeStagingFile(stagingPath, source.stream, source.signal);
       return;
     }
-    const bytes =
-      source.kind === "bytes"
-        ? source.bytes
-        : new Uint8Array(await readFile(source.localPath));
-    const handle = await open(stagingPath, "w");
-    try {
-      await handle.write(bytes);
-    } finally {
-      await handle.close();
+    if (source.kind === "file") {
+      await copyFileToSafeStagingFile(source.localPath, stagingPath);
+      return;
     }
+    await writeBytesToSafeStagingFile(stagingPath, source.bytes);
   }
 
   private async resolveLocalExternalFile(
@@ -1972,22 +2081,24 @@ export class WorkspaceAssetBackend implements AssetBackend {
     if (!isAbsolute(inputPath)) {
       return { path: inputPath };
     }
-    if (this.allowExternalPaths === false) {
-      throw new AssetUnsupportedError(
-        "Absolute-path relink is not supported on virtual or cloud workspaces"
-      );
-    }
+    this.assertExternalPathsAllowed(
+      asset.user_id,
+      undefined,
+      "Absolute-path relink is not supported on virtual, cloud, or multi-tenant workspaces"
+    );
     const { workspace } = await requireProjectFolder(
       asset.project_id,
       asset.user_id
     );
-    if (!workspace.localDir) {
-      throw new AssetUnsupportedError(
-        "Absolute-path relink is not supported on virtual or cloud workspaces"
-      );
-    }
+    this.assertExternalPathsAllowed(
+      asset.user_id,
+      workspace.localDir,
+      "Absolute-path relink is not supported on virtual, cloud, or multi-tenant workspaces"
+    );
     const file = await this.resolveLocalExternalFile(inputPath);
-    const folderDir = await realpath(workspace.localDir).catch(() => null);
+    const folderDir = workspace.localDir
+      ? await realpath(workspace.localDir).catch(() => null)
+      : null;
     const inFolder = folderDir ? relative(folderDir, file.path) : "";
     if (inFolder && !inFolder.startsWith("..") && !isAbsolute(inFolder)) {
       return { path: inFolder.split(sep).join("/") };
@@ -2002,9 +2113,11 @@ export class WorkspaceAssetBackend implements AssetBackend {
   ): Promise<Asset> {
     await requireOwnProject(userId, ref.projectId);
     try {
+      const normalizedParentId =
+        input.parentId === null ? userId : input.parentId;
       const parent =
-        input.parentId !== undefined
-          ? await directoryOfNewParent(userId, ref.projectId, input.parentId)
+        normalizedParentId !== undefined
+          ? await directoryOfNewParent(userId, ref.projectId, normalizedParentId)
           : parentDirectory(ref.path);
       if (parent === null) {
         throw new AssetValidationError("Parent folder not found");
@@ -2024,16 +2137,6 @@ export class WorkspaceAssetBackend implements AssetBackend {
       });
     } catch (error) {
       mapFolderError(error);
-    }
-  }
-
-  private async assertAssetsUnreferenced(
-    userId: string,
-    assetIds: readonly string[]
-  ): Promise<void> {
-    const hits = await findSavedAssetReferences(userId, assetIds);
-    if (hits.length > 0) {
-      throw new AssetInUseError(formatAssetInUseMessage(hits), hits);
     }
   }
 
@@ -2086,19 +2189,112 @@ export class WorkspaceAssetBackend implements AssetBackend {
     }
   }
 
-  private async deleteAssetWithObjects(asset: Asset): Promise<void> {
+  private async stageReversibleFileDelete(
+    file: ProjectAssetFile
+  ): Promise<{ commit(): Promise<void>; undo(): Promise<void> }> {
+    if (file.workspace.localDir) {
+      const exists = await file.workspace.exists(file.path);
+      if (!exists) {
+        return {
+          commit: async () => undefined,
+          undo: async () => undefined
+        };
+      }
+      const absPath = await file.workspace.materialize(file.path);
+      const stagingDir = await ensureLocalStagingDir(file.workspace.localDir);
+      const backupPath = join(stagingDir, `.del-${createTimeOrderedUuid()}.tmp`);
+      await rename(absPath, backupPath);
+      return {
+        commit: async () => {
+          await rm(backupPath, { force: true }).catch(() => undefined);
+        },
+        undo: async () => {
+          await rename(backupPath, absPath).catch(() => undefined);
+        }
+      };
+    }
+    const previous = await file.workspace.read(file.path);
+    if (previous === null) {
+      return {
+        commit: async () => undefined,
+        undo: async () => undefined
+      };
+    }
+    await file.workspace.delete(file.path);
+    return {
+      commit: async () => undefined,
+      undo: async () => {
+        await file.workspace.write(file.path, previous).catch(() => undefined);
+      }
+    };
+  }
+
+  private async deleteAssetAtomically(
+    asset: Asset,
+    force: boolean
+  ): Promise<string> {
+    let committedRow: Asset | null = null;
     await withLockedAssetRow(asset, async (current) => {
       if (!current) {
-        return;
+        throw new AssetNotFoundError("Asset not found");
       }
+      assertWritable(current);
+      if (!force) {
+        const preDb = await findSavedDbAssetReferences(current.user_id, [
+          current.id
+        ]);
+        if (preDb.hits.length > 0) {
+          throw new AssetInUseError(
+            formatAssetInUseMessage(preDb.hits),
+            preDb.hits
+          );
+        }
+        const preFs = await scanSavedFilesystemAssetReferences(
+          current.user_id,
+          preDb
+        );
+        if (preFs.length > 0) {
+          throw new AssetInUseError(formatAssetInUseMessage(preFs), preFs);
+        }
+      }
+
       const file = await requireProjectAssetFile(current);
-      if (file) {
-        await file.workspace.delete(file.path);
+      const stagedFile = file
+        ? await this.stageReversibleFileDelete(file)
+        : null;
+      try {
+        await runInDbTransaction(async () => {
+          const txCurrent = await Asset.find(current.user_id, current.id);
+          if (!txCurrent) {
+            throw new AssetNotFoundError("Asset not found");
+          }
+          assertWritable(txCurrent);
+          if (!force && isDatabaseInitialized()) {
+            const txDb = await findSavedDbAssetReferences(txCurrent.user_id, [
+              txCurrent.id
+            ]);
+            if (txDb.hits.length > 0) {
+              throw new AssetInUseError(
+                formatAssetInUseMessage(txDb.hits),
+                txDb.hits
+              );
+            }
+          }
+          await TextDocumentVersion.deleteForAsset(txCurrent.id);
+          await txCurrent.delete();
+        });
+      } catch (error) {
+        await stagedFile?.undo();
+        throw error;
       }
-      await this.deleteAssetObjects(current);
-      await TextDocumentVersion.deleteForAsset(current.id);
-      await current.delete();
+      await stagedFile?.commit();
+      committedRow = current;
     });
+
+    if (committedRow) {
+      await this.deleteAssetObjects(committedRow);
+    }
+    return asset.id;
   }
 
   private async deleteProjectDirectory(
@@ -2106,32 +2302,86 @@ export class WorkspaceAssetBackend implements AssetBackend {
     ref: ProjectDirectoryRef,
     force: boolean
   ): Promise<string[]> {
-    const index = await loadProjectDirectoryIndex(userId, ref.projectId);
-    const { assets } = await listProjectDirectoryTree(index, ref.path);
-    for (const asset of assets) {
-      assertWritable(asset);
-    }
-    const matchingFolders = index.folders.filter(({ path }) =>
-      isWithinDirectory(path, ref.path)
-    );
-    const deletingIds = [
-      ...assets.map((asset) => asset.id),
-      ...matchingFolders.map(({ row }) => row.id)
-    ];
-    if (!force && deletingIds.length > 0) {
-      await this.assertAssetsUnreferenced(userId, deletingIds);
-    }
+    const { deleted, deletedAssets, hasWorkspace } = await withProjectFolderLock(
+      userId,
+      ref.projectId,
+      async () => {
+        const index = await loadProjectDirectoryIndex(userId, ref.projectId);
+        const { assets } = await listProjectDirectoryTree(index, ref.path);
+        for (const asset of assets) {
+          assertWritable(asset);
+        }
+        const matchingFolders = index.folders.filter(({ path }) =>
+          isWithinDirectory(path, ref.path)
+        );
+        const deletingIds = [
+          ...assets.map((asset) => asset.id),
+          ...matchingFolders.map(({ row }) => row.id)
+        ];
+        if (!force && deletingIds.length > 0) {
+          const preDb = await findSavedDbAssetReferences(userId, deletingIds);
+          if (preDb.hits.length > 0) {
+            throw new AssetInUseError(
+              formatAssetInUseMessage(preDb.hits),
+              preDb.hits
+            );
+          }
+          const preFs = await scanSavedFilesystemAssetReferences(userId, preDb);
+          if (preFs.length > 0) {
+            throw new AssetInUseError(formatAssetInUseMessage(preFs), preFs);
+          }
+        }
 
-    const deleted: string[] = [];
-    for (const asset of assets) {
-      await this.deleteAssetWithObjects(asset);
-      deleted.push(asset.id);
+        const stagedFiles: Array<{
+          commit(): Promise<void>;
+          undo(): Promise<void>;
+        }> = [];
+        try {
+          for (const asset of assets) {
+            const file = await requireProjectAssetFile(asset);
+            if (file) {
+              stagedFiles.push(await this.stageReversibleFileDelete(file));
+            }
+          }
+          await runInDbTransaction(async () => {
+            if (!force && deletingIds.length > 0 && isDatabaseInitialized()) {
+              const txDb = await findSavedDbAssetReferences(userId, deletingIds);
+              if (txDb.hits.length > 0) {
+                throw new AssetInUseError(
+                  formatAssetInUseMessage(txDb.hits),
+                  txDb.hits
+                );
+              }
+            }
+            for (const asset of assets) {
+              await TextDocumentVersion.deleteForAsset(asset.id);
+              await asset.delete();
+            }
+            for (const { row } of matchingFolders) {
+              await row.delete();
+            }
+          });
+        } catch (error) {
+          for (const staged of stagedFiles.reverse()) {
+            await staged.undo();
+          }
+          throw error;
+        }
+        for (const staged of stagedFiles) {
+          await staged.commit();
+        }
+        return {
+          deleted: deletingIds,
+          deletedAssets: assets,
+          hasWorkspace: Boolean(index.workspace)
+        };
+      }
+    );
+
+    for (const asset of deletedAssets) {
+      await this.deleteAssetObjects(asset);
     }
-    for (const { row } of matchingFolders) {
-      await row.delete();
-      deleted.push(row.id);
-    }
-    if (index.workspace) {
+    if (hasWorkspace) {
       await removeEmptyProjectDirectory(userId, ref.projectId, ref.path);
     }
     return deleted;
@@ -2166,23 +2416,66 @@ export class WorkspaceAssetBackend implements AssetBackend {
     for (const member of tree) {
       assertWritable(member);
     }
-    if (!force && tree.length > 0) {
-      await this.assertAssetsUnreferenced(
-        userId,
-        tree.map((member) => member.id)
-      );
+    const deletingIds = tree.map((member) => member.id);
+    if (!force && deletingIds.length > 0) {
+      const preDb = await findSavedDbAssetReferences(userId, deletingIds);
+      if (preDb.hits.length > 0) {
+        throw new AssetInUseError(
+          formatAssetInUseMessage(preDb.hits),
+          preDb.hits
+        );
+      }
+      const preFs = await scanSavedFilesystemAssetReferences(userId, preDb);
+      if (preFs.length > 0) {
+        throw new AssetInUseError(formatAssetInUseMessage(preFs), preFs);
+      }
     }
 
-    const deletedIds: string[] = [];
-    for (const member of tree) {
-      if (member.content_type === "folder") {
-        await member.delete();
-      } else {
-        await this.deleteAssetWithObjects(member);
+    const stagedFiles: Array<{
+      commit(): Promise<void>;
+      undo(): Promise<void>;
+    }> = [];
+    try {
+      for (const member of tree) {
+        if (member.content_type !== "folder") {
+          const file = await requireProjectAssetFile(member);
+          if (file) {
+            stagedFiles.push(await this.stageReversibleFileDelete(file));
+          }
+        }
       }
-      deletedIds.push(member.id);
+      await runInDbTransaction(async () => {
+        if (!force && deletingIds.length > 0 && isDatabaseInitialized()) {
+          const txDb = await findSavedDbAssetReferences(userId, deletingIds);
+          if (txDb.hits.length > 0) {
+            throw new AssetInUseError(
+              formatAssetInUseMessage(txDb.hits),
+              txDb.hits
+            );
+          }
+        }
+        for (const member of tree) {
+          if (member.content_type !== "folder") {
+            await TextDocumentVersion.deleteForAsset(member.id);
+          }
+          await member.delete();
+        }
+      });
+    } catch (error) {
+      for (const staged of stagedFiles.reverse()) {
+        await staged.undo();
+      }
+      throw error;
     }
-    return deletedIds;
+    for (const staged of stagedFiles) {
+      await staged.commit();
+    }
+    for (const member of tree) {
+      if (member.content_type !== "folder") {
+        await this.deleteAssetObjects(member);
+      }
+    }
+    return deletingIds;
   }
 
   private async collectLegacyRecursive(
@@ -2256,8 +2549,10 @@ export class WorkspaceAssetBackend implements AssetBackend {
       async read(args) {
         try {
           const asset = await requireTextDocument(args.userId, args.assetId);
-          const content = await readTextDocument(asset);
-          return { asset, content };
+          const rawBytes = await readAssetFileBytes(asset);
+          const contentHash = createHash("sha256").update(rawBytes).digest("hex");
+          const content = new TextDecoder().decode(rawBytes);
+          return { asset, content, contentHash };
         } catch (error) {
           mapTextDocumentError(error);
         }
@@ -2281,6 +2576,19 @@ export class WorkspaceAssetBackend implements AssetBackend {
               throw new AssetConflictError(
                 `${asset.name} changed since it was read. Read it again and repeat the edit.`
               );
+            }
+            if (args.expectedContentHash !== undefined) {
+              const currentBytes = await readAssetFileBytes(asset).catch(
+                () => null
+              );
+              const currentHash = currentBytes
+                ? createHash("sha256").update(currentBytes).digest("hex")
+                : null;
+              if (currentHash !== args.expectedContentHash) {
+                throw new AssetConflictError(
+                  `${asset.name} changed since it was read. Read it again and repeat the edit.`
+                );
+              }
             }
             if (args.metadata !== undefined && args.metadata !== null) {
               asset.metadata = keepFingerprint(

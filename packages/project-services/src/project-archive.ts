@@ -98,9 +98,10 @@ import {
   retrieveAssetBytes
 } from "@nodetool-ai/asset-services/asset-paths";
 import {
-  collectLinkedAssets,
+  resolveAssetBackend,
+  type AssetBackend,
   type CollectLinkedAssetsResult
-} from "@nodetool-ai/asset-services/project-asset";
+} from "@nodetool-ai/asset-services/backend";
 import {
   partialContentHash,
   withWorkspaceFingerprint
@@ -298,6 +299,7 @@ export async function prepareProjectExport(options: {
   userId: string;
   projectId: string;
   linkedFiles: LinkedFilesChoice;
+  backend?: AssetBackend;
 }): Promise<CollectLinkedAssetsResult | null> {
   const { userId, projectId } = options;
   const linked = await linkedProjectFiles(userId, projectId);
@@ -305,7 +307,11 @@ export async function prepareProjectExport(options: {
   if (options.linkedFiles === "refuse") {
     throw new ProjectLinkedFilesError(linked);
   }
-  const collected = await collectLinkedAssets({ userId, projectId });
+  const backend = options.backend ?? resolveAssetBackend(userId);
+  const collected = await backend.collectLinked({
+    userId,
+    projectId
+  });
   const remaining = await linkedProjectFiles(userId, projectId);
   if (remaining.length > 0) throw new ProjectLinkedFilesError(remaining);
   return collected;

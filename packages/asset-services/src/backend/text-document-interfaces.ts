@@ -7,6 +7,9 @@ import {
   type WriteTextDocumentInterfaceArgs
 } from "../text-documents.js";
 import { resolveAssetBackend, type AssetBackendResolver } from "./resolver.js";
+import { AssetConflictError } from "./types.js";
+
+const MAX_WORKFLOW_WRITE_CAS_ATTEMPTS = 5;
 
 /**
  * Return `getAssetInfo`, `writeTextDocument`, and `findProjectAsset` backed by
@@ -72,39 +75,64 @@ export function backendTextDocumentModelInterfaces(
       if (!found) {
         return null;
       }
-      const { asset, content: previous } = await backend.textDocuments.read({
-        userId: args.userId,
-        assetId: found.id
-      });
-      const next =
-        args.mode === "append"
-          ? previous + appendSeparator(previous) + args.content
-          : args.content;
-      const metadata = args.provenance
-        ? {
-            ...(asset.metadata ?? {}),
-            written_by: {
-              workflow_id: args.provenance.workflowId ?? null,
-              node_id: args.provenance.nodeId ?? null,
-              job_id: args.provenance.jobId ?? null,
-              written_at: new Date().toISOString()
+      // Optimistic CAS retry loop so concurrent user or external disk edits are
+      // never silently discarded by a workflow append (`TS-20`).
+      for (let attempt = 0; attempt < MAX_WORKFLOW_WRITE_CAS_ATTEMPTS; attempt += 1) {
+        const {
+          asset,
+          content: previous,
+          contentHash
+        } = await backend.textDocuments.read({
+          userId: args.userId,
+          assetId: found.id
+        });
+        const next =
+          args.mode === "append"
+            ? previous + appendSeparator(previous) + args.content
+            : args.content;
+        const metadata = args.provenance
+          ? {
+              ...(asset.metadata ?? {}),
+              written_by: {
+                workflow_id: args.provenance.workflowId ?? null,
+                node_id: args.provenance.nodeId ?? null,
+                job_id: args.provenance.jobId ?? null,
+                written_at: new Date().toISOString()
+              }
             }
+          : undefined;
+        try {
+          const saved = await backend.textDocuments.write({
+            userId: args.userId,
+            assetId: asset.id,
+            content: next,
+            cause: { saveType: "workflow_run", causeId: args.causeId },
+            expectedUpdatedAt: asset.updated_at,
+            ...(contentHash !== undefined && {
+              expectedContentHash: contentHash
+            }),
+            ...(metadata !== undefined && { metadata })
+          });
+          return {
+            id: saved.id,
+            content_type: saved.content_type,
+            name: saved.name,
+            metadata: saved.metadata ?? null,
+            workspace_path: saved.workspace_path ?? null
+          };
+        } catch (error) {
+          if (
+            error instanceof AssetConflictError &&
+            attempt + 1 < MAX_WORKFLOW_WRITE_CAS_ATTEMPTS
+          ) {
+            continue;
           }
-        : undefined;
-      const saved = await backend.textDocuments.write({
-        userId: args.userId,
-        assetId: asset.id,
-        content: next,
-        cause: { saveType: "workflow_run", causeId: args.causeId },
-        ...(metadata !== undefined && { metadata })
-      });
-      return {
-        id: saved.id,
-        content_type: saved.content_type,
-        name: saved.name,
-        metadata: saved.metadata ?? null,
-        workspace_path: saved.workspace_path ?? null
-      };
+          throw error;
+        }
+      }
+      throw new AssetConflictError(
+        "Document changed repeatedly during concurrent write"
+      );
     },
 
     async findProjectAsset(args) {

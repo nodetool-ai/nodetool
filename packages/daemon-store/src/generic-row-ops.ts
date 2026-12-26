@@ -1630,8 +1630,10 @@ export function createGenericRowOps(ctx: GenericRowOpsContext): GenericRowOpsMet
     if (args.name !== undefined) {
       updateParams.name = args.name;
     }
-    if (args.parentId !== undefined && args.parentId !== null) {
-      updateParams.parentId = args.parentId;
+    if (args.parentId !== undefined) {
+      // Translate explicit `parentId: null` to the canonical root parent (`ownerId`)
+      // so parent-clearing updates never send an empty `{ id }` daemon mutation (`TS-30`).
+      updateParams.parentId = args.parentId === null ? ownerId : args.parentId;
     }
     if (args.metadata !== undefined) {
       updateParams.expectedMetadata = parseJsonObject(asset.metadata);

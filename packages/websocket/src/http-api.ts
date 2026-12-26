@@ -1146,6 +1146,7 @@ export function toJobResponse(job: Job) {
 
 export interface StagedAssetUpload {
   readonly metadata: unknown;
+  readonly hasMetadata?: boolean;
   readonly file?: {
     readonly path: string;
     readonly name: string;
@@ -1163,6 +1164,8 @@ export interface StagedAssetUpload {
     readonly name: string;
     readonly contentType: string;
     readonly size: number;
+    readonly replaceAssetId?: string;
+    readonly expectedUpdatedAt?: string;
   };
   /** Invoked once `directStaged` has been committed so cleanup skips `discardStaged`. */
   readonly markCommitted?: () => void;
@@ -1190,13 +1193,23 @@ export async function handleAssetsRoot(
 
   if (staged) {
     body = parseBodyValue(staged.metadata, assetCreateBodySchema);
+    if (body === null) {
+      return errorResponse(400, "Invalid asset metadata");
+    }
+    if (
+      staged.directStaged &&
+      (staged.directStaged.replaceAssetId !== body.replace_id ||
+        staged.directStaged.expectedUpdatedAt !== body.expected_updated_at)
+    ) {
+      return errorResponse(400, "Staged replacement metadata mismatch");
+    }
     const stagedPart = staged.directStaged ?? staged.file;
     if (stagedPart) {
       body = {
         ...body,
-        name: body?.name || stagedPart.name,
-        content_type: body?.content_type || stagedPart.contentType,
-        parent_id: body?.parent_id || userId
+        name: body.name || stagedPart.name,
+        content_type: body.content_type || stagedPart.contentType,
+        parent_id: body.parent_id || userId
       };
       fileSize = stagedPart.size;
     }
@@ -1204,10 +1217,27 @@ export async function handleAssetsRoot(
     try {
       const fd = await request.formData();
       const file = fd.get("file") as File | null;
+      const jsonParts = fd.getAll("json");
+      const assetParts = fd.getAll("asset");
+      if (jsonParts.length + assetParts.length > 1) {
+        return errorResponse(400, "Duplicate asset metadata field");
+      }
       // Frontend sends metadata as "json" field
-      const assetJson = fd.get("json") ?? fd.get("asset");
-      if (isNonEmptyString(assetJson)) {
-        body = parseBodyValue(JSON.parse(assetJson), assetCreateBodySchema);
+      const assetJson = jsonParts[0] ?? assetParts[0] ?? null;
+      if (assetJson !== null) {
+        if (!isNonEmptyString(assetJson)) {
+          return errorResponse(400, "Invalid asset metadata");
+        }
+        let parsedJson: unknown;
+        try {
+          parsedJson = JSON.parse(assetJson);
+        } catch {
+          return errorResponse(400, "Invalid asset metadata JSON");
+        }
+        body = parseBodyValue(parsedJson, assetCreateBodySchema);
+        if (body === null) {
+          return errorResponse(400, "Invalid asset metadata");
+        }
       }
       if (file) {
         const arrayBuffer = await file.arrayBuffer();
@@ -1283,7 +1313,8 @@ export async function handleAssetsRoot(
           handle: staged.directStaged.handle,
           contentType: body.content_type ? assetContentType : undefined,
           expectedUpdatedAt: body.expected_updated_at,
-          duration
+          duration,
+          onCommitted: () => staged.markCommitted?.()
         });
         staged.markCommitted?.();
         asset = committed.asset;
@@ -1363,7 +1394,8 @@ export async function handleAssetsRoot(
           parentId: body.parent_id,
           provenance,
           metadata: Object.keys(metadata).length > 0 ? metadata : null,
-          duration
+          duration,
+          onCommitted: () => staged.markCommitted?.()
         });
         staged.markCommitted?.();
         asset = committed.asset;

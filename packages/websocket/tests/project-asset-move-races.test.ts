@@ -121,7 +121,10 @@ async function legacyNotes(projectId: string, size: number | null): Promise<Asse
     parent_id: null,
     name: "notes",
     content_type: "text/plain",
-    size
+    size,
+    ...(size === null
+      ? { metadata: { [Asset.PENDING_UPLOAD_KEY]: "upload-race-test" } }
+      : {})
   });
   await store().store(
     getAssetStorageKey(USER, asset.id, "text/plain"),
@@ -352,6 +355,12 @@ describe.each(["local", "cloud"] as const)(
       // The finalize recorded the size and reads the object. A move runs
       // first and stops with its copy in the folder and no file on the row.
       const adapter = store();
+      adapter.createUploadUrl ??= async (key: string) => ({
+        url: `https://uploads.test/${key}`,
+        method: "PUT",
+        headers: {},
+        expiresAt: Date.now() + 60_000
+      });
       const retrieve = adapter.retrieve.bind(adapter);
       let started = false;
       let report: ProjectAssetMoveReport | null = null;
@@ -397,6 +406,12 @@ describe.each(["local", "cloud"] as const)(
         // The finalize recorded the size and reads the object. The move runs
         // first, and the object the finalize reads is `uploaded`.
         const adapter = store();
+        adapter.createUploadUrl ??= async (key: string) => ({
+          url: `https://uploads.test/${key}`,
+          method: "PUT",
+          headers: {},
+          expiresAt: Date.now() + 60_000
+        });
         const retrieve = adapter.retrieve.bind(adapter);
         let started = false;
         let report: ProjectAssetMoveReport | null = null;

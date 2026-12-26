@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { normalizeAssetContentType } from "@nodetool-ai/asset-services/asset-paths";
+import { openSafeStagingWriteStream } from "@nodetool-ai/asset-services/backend";
 import { uploadDirectory } from "@nodetool-ai/asset-services/project-asset";
 import { directoryOfParentId } from "@nodetool-ai/protocol";
 import { getMaxLocalUploadBytes } from "@nodetool-ai/storage";
@@ -134,13 +135,21 @@ export async function handleLocalAssetUpload(
                 path: handle.stagingPath,
                 name: part.filename,
                 contentType: part.mimetype,
-                size: 0
+                size: 0,
+                ...(replace &&
+                  parsedMeta.replace_id !== undefined && {
+                    replaceAssetId: parsedMeta.replace_id
+                  }),
+                ...(parsedMeta.expected_updated_at !== undefined && {
+                  expectedUpdatedAt: parsedMeta.expected_updated_at
+                })
               };
-              await pipeline(
-                part.file,
-                createWriteStream(handle.stagingPath, { flags: "w", mode: 0o600 }),
-                { signal: controller.signal }
+              const safeStream = await openSafeStagingWriteStream(
+                handle.stagingPath
               );
+              await pipeline(part.file, safeStream, {
+                signal: controller.signal
+              });
               if (part.file.truncated) {
                 throw Object.assign(new Error("Upload exceeds maximum size"), {
                   statusCode: 413
@@ -172,6 +181,13 @@ export async function handleLocalAssetUpload(
             size: (await stat(path)).size
           };
         } else if (part.fieldname === "json" || part.fieldname === "asset") {
+          if (hasMetadata) {
+            // Reject duplicate metadata across `json` and `asset` aliases so a
+            // second part cannot redirect a staged replacement (`TS-15`).
+            throw Object.assign(new Error("Duplicate asset metadata field"), {
+              statusCode: 400
+            });
+          }
           if (part.valueTruncated) {
             throw Object.assign(new Error("Asset metadata is too large"), { statusCode: 413 });
           }
@@ -180,8 +196,16 @@ export async function handleLocalAssetUpload(
           } catch {
             throw Object.assign(new Error("Invalid asset metadata JSON"), { statusCode: 400 });
           }
+          const validated = parseMetadataFields(metadata);
+          if (!validated) {
+            // Strict metadata validation (`TS-16`): reject malformed fields
+            // instead of silently dropping `expected_updated_at` or other guards.
+            throw Object.assign(new Error("Invalid asset metadata"), {
+              statusCode: 400
+            });
+          }
           hasMetadata = true;
-          parsedMeta = parseMetadataFields(metadata);
+          parsedMeta = validated;
         }
       }
       controller.signal.throwIfAborted();
@@ -189,6 +213,7 @@ export async function handleLocalAssetUpload(
         -readonly [K in keyof StagedAssetUpload]: StagedAssetUpload[K];
       } = {
         metadata,
+        hasMetadata,
         markCommitted: () => {
           stagedCommitted = true;
         }

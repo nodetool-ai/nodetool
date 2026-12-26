@@ -112,7 +112,8 @@ async function createWorkspaceHarness(
   );
 
   const backend = new WorkspaceAssetBackend({
-    getAdapter: () => assetStore
+    getAdapter: () => assetStore,
+    allowExternalPaths: mode === "local"
   });
 
   return {
@@ -377,7 +378,8 @@ describe("withAssetMediaHooks", () => {
     });
 
     baseBackend = new WorkspaceAssetBackend({
-      getAdapter: () => assetStore
+      getAdapter: () => assetStore,
+      allowExternalPaths: true
     });
   });
 

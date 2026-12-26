@@ -14,6 +14,10 @@
 import type { FastifyPluginAsync } from "fastify";
 import { Project } from "@nodetool-ai/models";
 import { bridge, streamedResponse } from "../lib/bridge.js";
+import {
+  assetBackendErrorToHttpResponse,
+  getServerAssetBackend
+} from "../lib/asset-backend.js";
 import { getUserId, type HttpApiOptions } from "../http-api.js";
 import { ProjectFolderUnavailableError } from "@nodetool-ai/asset-services/project-asset-file";
 import {
@@ -112,7 +116,8 @@ const projectArchiveRoutes: FastifyPluginAsync<RouteOptions> = async (
         await prepareProjectExport({
           userId,
           projectId: project.id,
-          linkedFiles: linked === "collect" ? "collect" : "refuse"
+          linkedFiles: linked === "collect" ? "collect" : "refuse",
+          backend: getServerAssetBackend(userId)
         });
       } catch (error) {
         if (error instanceof ProjectLinkedFilesError) {
@@ -128,6 +133,10 @@ const projectArchiveRoutes: FastifyPluginAsync<RouteOptions> = async (
         }
         if (error instanceof ProjectFolderUnavailableError) {
           return jsonError(503, error.message);
+        }
+        const mapped = assetBackendErrorToHttpResponse(error);
+        if (mapped) {
+          return mapped;
         }
         throw error;
       }
