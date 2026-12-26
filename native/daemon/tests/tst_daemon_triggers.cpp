@@ -152,6 +152,7 @@ fs::path makeDummyGraphRunner(const fs::path& dir, const std::string& baseName) 
         require(static_cast<bool>(out), "failed to write guest.js in " + dir.string());
         out << "// dummy guest bundle for trigger tests\n";
     }
+    fs::create_directories(dir / "guest.assets");
     return runner;
 }
 
@@ -661,8 +662,18 @@ void testRestartAndCrashRecoveryNoEditor() {
             std::ofstream out(f.work / "guest.js", std::ios::binary | std::ios::trunc);
             out << "// test guest bundle\n";
         }
+        // ASTRA2-7: guest.js without sibling guest.assets/ directory must still hide triggers.v1.
+        {
+            auto incomplete = connect(f.database, "1", {"--idle-timeout-ms", "2000", "--graph-runner", bundledRunner.string()});
+            require(!incomplete->supports(wire::capability::kTriggers),
+                    "ASTRA2-7: graph-runner with guest.js missing guest.assets/ hides triggers.v1");
+            close(incomplete);
+            stopDaemon(f.database);
+        }
+        fs::create_directories(f.work / "guest.assets");
         auto client = connect(f.database, "1", {"--idle-timeout-ms", "2000", "--graph-runner", bundledRunner.string()});
-        require(client->supports(wire::capability::kTriggers), "T13-6: graph-runner with sibling guest.js advertises triggers.v1");
+        require(client->supports(wire::capability::kTriggers),
+                "T13-6/ASTRA2-7: graph-runner with sibling guest.js and guest.assets/ advertises triggers.v1");
         close(client);
         finish(f);
     }
@@ -704,6 +715,7 @@ void testRestartAndCrashRecoveryNoEditor() {
             std::ofstream out(f.work / "guest.js", std::ios::binary | std::ios::trunc);
             out << "// test guest bundle\n";
         }
+        fs::create_directories(f.work / "guest.assets");
 
         auto client = connect(f.database, "1",
                               {"--idle-timeout-ms", "5000", "--trigger-sweep-ms", "150", "--graph-runner", fakeRunner.string()});
@@ -971,6 +983,7 @@ void testOrphanRunnerCrashReconciliation() {
         std::ofstream out(f.dir / "guest.js", std::ios::binary | std::ios::trunc);
         out << "// test guest bundle\n";
     }
+    fs::create_directories(f.dir / "guest.assets");
 
     auto client = connect(f.database, "1",
                           {"--idle-timeout-ms", "15000", "--trigger-sweep-ms", "200", "--graph-runner", fakeRunner.string()});
@@ -1097,6 +1110,7 @@ void testMultiOwnerTriggers() {
         std::ofstream out(f.dir / "guest.js", std::ios::binary | std::ios::trunc);
         out << "// test guest bundle\n";
     }
+    fs::create_directories(f.dir / "guest.assets");
 
     auto alice = connect(f.database, "alice",
                          {"--idle-timeout-ms", "15000", "--trigger-sweep-ms", "150", "--graph-runner", fakeRunner.string()});

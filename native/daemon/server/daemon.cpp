@@ -95,54 +95,112 @@ constexpr std::string_view kSqlBatchProcedure = "\x01sqlbatch";
 constexpr std::string_view kSqlTxBeginProcedure = "\x01sqltxbegin";
 constexpr std::string_view kMutationsWriteProcedure = "\x01mutations";
 
-// Semver comparison for section 6.5 upgrade handoff (`retire` frame):
-// true iff `candidate` is strictly newer than `current`.
-bool isVersionNewer(std::string_view candidate, std::string_view current) noexcept {
+// Strict SemVer 2.0.0 comparison for section 6.5 upgrade handoff (`retire` frame, ASTRA2-17):
+// requires valid 3-part MAJOR.MINOR.PATCH cores without leading zeroes, ignores valid +build
+// metadata, and compares numeric prerelease identifiers numerically.
+// Returns true iff both inputs are valid and `candidate` is strictly newer than `current`.
+bool isVersionNewer(std::string_view candidate, std::string_view current) {
+    struct PrereleaseId {
+        std::string_view text;
+        bool numeric = false;
+    };
     struct ParsedVersion {
-        std::vector<std::uint64_t> core;
-        std::string_view prerelease;
+        std::array<std::uint64_t, 3> core{0, 0, 0};
+        std::vector<PrereleaseId> prerelease;
         bool valid = false;
     };
-    const auto parse = [](std::string_view text) -> ParsedVersion {
+    const auto isAsciiDigit = [](char c) noexcept { return c >= '0' && c <= '9'; };
+    const auto isIdentChar = [](char c) noexcept {
+        return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '-';
+    };
+    const auto isAsciiSpace = [](char c) noexcept {
+        return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\v' || c == '\f';
+    };
+    const auto parse = [&](std::string_view text) -> ParsedVersion {
         ParsedVersion out;
-        if (text.empty()) return out;
-        // Strip optional build metadata (+...).
+        if (text.empty() || isAsciiSpace(text.front()) || isAsciiSpace(text.back())) return out;
+        // Validate and strip optional build metadata (+...).
         if (const std::size_t plus = text.find('+'); plus != std::string_view::npos) {
+            const std::string_view build = text.substr(plus + 1);
+            if (build.empty()) return out;
+            std::size_t pos = 0;
+            while (true) {
+                const std::size_t dot = std::min(build.find('.', pos), build.size());
+                const std::string_view seg = build.substr(pos, dot - pos);
+                if (seg.empty()) return out;
+                for (char c : seg) {
+                    if (!isIdentChar(c)) return out;
+                }
+                if (dot == build.size()) break;
+                pos = dot + 1;
+            }
             text = text.substr(0, plus);
         }
         std::string_view corePart = text;
         if (const std::size_t dash = text.find('-'); dash != std::string_view::npos) {
             corePart = text.substr(0, dash);
-            out.prerelease = text.substr(dash + 1);
+            const std::string_view prePart = text.substr(dash + 1);
+            if (prePart.empty()) return out;
+            std::size_t pos = 0;
+            while (true) {
+                const std::size_t dot = std::min(prePart.find('.', pos), prePart.size());
+                const std::string_view seg = prePart.substr(pos, dot - pos);
+                if (seg.empty()) return out;
+                bool allDigits = true;
+                for (char c : seg) {
+                    if (!isIdentChar(c)) return out;
+                    if (!isAsciiDigit(c)) allDigits = false;
+                }
+                if (allDigits && seg.size() > 1 && seg.front() == '0') return out;
+                out.prerelease.push_back(PrereleaseId{seg, allDigits});
+                if (dot == prePart.size()) break;
+                pos = dot + 1;
+            }
         }
         if (corePart.empty()) return out;
+        std::size_t segIndex = 0;
         std::size_t pos = 0;
-        while (pos <= corePart.size()) {
+        while (true) {
+            if (segIndex >= 3) return out;
             const std::size_t dot = std::min(corePart.find('.', pos), corePart.size());
             const std::string_view seg = corePart.substr(pos, dot - pos);
-            if (seg.empty()) return out;
+            if (seg.empty() || (seg.size() > 1 && seg.front() == '0')) return out;
+            for (char c : seg) {
+                if (!isAsciiDigit(c)) return out;
+            }
             std::uint64_t num = 0;
             const auto [end, ec] = std::from_chars(seg.data(), seg.data() + seg.size(), num);
             if (ec != std::errc() || end != seg.data() + seg.size()) return out;
-            out.core.push_back(num);
+            out.core[segIndex++] = num;
             if (dot == corePart.size()) break;
             pos = dot + 1;
         }
-        out.valid = !out.core.empty();
+        out.valid = (segIndex == 3);
         return out;
     };
     const ParsedVersion a = parse(candidate);
     const ParsedVersion b = parse(current);
     if (!a.valid || !b.valid) return false;
-    const std::size_t count = std::max(a.core.size(), b.core.size());
-    for (std::size_t i = 0; i < count; ++i) {
-        const std::uint64_t av = i < a.core.size() ? a.core[i] : 0;
-        const std::uint64_t bv = i < b.core.size() ? b.core[i] : 0;
-        if (av != bv) return av > bv;
+    for (std::size_t i = 0; i < 3; ++i) {
+        if (a.core[i] != b.core[i]) return a.core[i] > b.core[i];
     }
     // Equal core: release (no prerelease) is newer than any prerelease.
-    if (a.prerelease.empty() != b.prerelease.empty()) return a.prerelease.empty();
-    return a.prerelease > b.prerelease;
+    if (a.prerelease.empty() && b.prerelease.empty()) return false;
+    if (a.prerelease.empty()) return true;
+    if (b.prerelease.empty()) return false;
+    const std::size_t shared = std::min(a.prerelease.size(), b.prerelease.size());
+    for (std::size_t i = 0; i < shared; ++i) {
+        const auto& ai = a.prerelease[i];
+        const auto& bi = b.prerelease[i];
+        if (ai.text == bi.text) continue;
+        if (ai.numeric && bi.numeric) {
+            if (ai.text.size() != bi.text.size()) return ai.text.size() > bi.text.size();
+            return ai.text > bi.text;
+        }
+        if (ai.numeric != bi.numeric) return !ai.numeric;
+        return ai.text > bi.text;
+    }
+    return a.prerelease.size() > b.prerelease.size();
 }
 
 bool isDocumentKind(std::string_view kind) noexcept {
@@ -845,7 +903,8 @@ void Daemon::handleHello(Connection& conn, const wire::Frame& frame) {
     const auto version = wire::negotiate(hello.value().protocol, wire::ProtocolRange{});
     if (!version) {
         goodbye(ErrorCode::Incompatible, "no common protocol version",
-                {{"daemon", {{"min", wire::kWireVersion}, {"max", wire::kWireVersion}}}});
+                {{"daemon", {{"min", wire::kWireVersion}, {"max", wire::kWireVersion}}},
+                 {"daemonVersion", std::string(kDaemonVersion)}});
         return;
     }
     if (!transport::namesDatabase(m_endpoint, wire::pathFromUtf8(hello.value().database))) {
@@ -1046,6 +1105,53 @@ void Daemon::dispatch(Connection& conn, const wire::Request& request, std::vecto
         respond(conn.id, request.id, status());
     } else if (method == "daemon.stop") {
         // The exit of 6.3 on request, for the `stop` subcommand and for tests.
+        // ASTRA2-1: when expectedInstanceId and/or expectedPid are supplied, bind
+        // shutdown strictly to this running instance so a replacement daemon on
+        // the same endpoint cannot be stopped by mistake.
+        if (params.is_object()) {
+            std::optional<std::string> expectedInstanceId;
+            std::optional<std::int64_t> expectedPid;
+            if (const auto it = params.find("expectedInstanceId"); it != params.end() && !it->is_null()) {
+                if (!it->is_string() || it->get<std::string>().empty()) {
+                    refuse(conn.id, request.id,
+                           WireError::make(ErrorCode::Validation,
+                                           "daemon.stop expectedInstanceId must be a non-empty string"));
+                    return;
+                }
+                expectedInstanceId = it->get<std::string>();
+            }
+            if (const auto it = params.find("expectedPid"); it != params.end() && !it->is_null()) {
+                if (!it->is_number_integer() || it->get<std::int64_t>() <= 0) {
+                    refuse(conn.id, request.id,
+                           WireError::make(ErrorCode::Validation, "daemon.stop expectedPid must be a positive integer"));
+                    return;
+                }
+                expectedPid = it->get<std::int64_t>();
+            }
+            const std::int64_t actualPid = static_cast<std::int64_t>(transport::selfPid());
+            if (expectedInstanceId.has_value() && *expectedInstanceId != m_instanceId) {
+                refuse(conn.id, request.id,
+                       WireError::make(ErrorCode::Conflict,
+                                       "daemon.stop refused: expectedInstanceId " + *expectedInstanceId +
+                                           " does not match running instance " + m_instanceId,
+                                       {{"subject", "instance_mismatch"},
+                                        {"expectedInstanceId", *expectedInstanceId},
+                                        {"actualInstanceId", m_instanceId},
+                                        {"actualPid", actualPid}}));
+                return;
+            }
+            if (expectedPid.has_value() && *expectedPid != actualPid) {
+                refuse(conn.id, request.id,
+                       WireError::make(ErrorCode::Conflict,
+                                       "daemon.stop refused: expectedPid " + std::to_string(*expectedPid) +
+                                           " does not match running pid " + std::to_string(actualPid),
+                                       {{"subject", "instance_mismatch"},
+                                        {"expectedPid", *expectedPid},
+                                        {"actualPid", actualPid},
+                                        {"actualInstanceId", m_instanceId}}));
+                return;
+            }
+        }
         respond(conn.id, request.id, Json::object());
         beginDrain("stop");
     } else if (!handleHook(conn, request)) {

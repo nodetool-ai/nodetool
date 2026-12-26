@@ -3,6 +3,7 @@
 #include "daemon_test.h"
 
 #include "descriptor_registry.h"
+#include "scheduler_supervisor.h"
 #include "schema_check.h"
 
 #include <array>
@@ -619,8 +620,10 @@ void retireUpgradeHandoff() {
         }
     };
 
-    // 1. Older and equal successorVersion must be refused with incompatible; daemon stays alive.
-    for (const std::string badVer : {"0.0.1", "0.1.0", "0.2.1"}) {
+    // 1. Older, equal, incomplete-core, leading-zero, and malformed successorVersions
+    //    must be refused with incompatible; daemon stays alive (T13-1 / ASTRA2-17).
+    for (const std::string badVer : {"0.0.1", "0.1.0", "0.2.1", "0.2.1+build.9", "0.2.1-rc.10", "1.2", "1", "01.0.0",
+                                     "0.3.0-", "0.3.0+", " 0.3.0", "0.3.0 "}) {
         const auto ep = okValue(transport::endpointFor(f.database), "endpoint");
         auto fd = okValue(transport::connectEndpoint(ep), "connectEndpoint");
         sendFrame(fd, wire::Frame{wire::FrameType::Retire, wire::toJson(wire::Retire{"upgrade", badVer}), {}});
@@ -690,6 +693,204 @@ void retireUpgradeHandoff() {
     finish(f);
 }
 
+// ASTRA2-1: daemon.stop RPC and `nodetool-daemon stop` CLI enforce optional
+// expectedInstanceId and expectedPid so an updater cannot stop a replacement daemon.
+void instanceBoundDaemonStop() {
+    const Fixture f = makeFixture("life-bound-stop", 0);
+    auto live = connect(f.database);
+    const std::string liveInstance = live->welcome().daemon.instanceId;
+    const std::int64_t livePid = live->welcome().daemon.pid;
+    require(!liveInstance.empty() && livePid > 0, "live daemon has valid instanceId and pid");
+    const std::string wrongInstance = hex32();
+    const std::int64_t wrongPid = livePid + 1;
+
+    // 1. RPC mismatches must refuse with Errc::Conflict and leave daemon serving.
+    for (const Json& badParams : std::vector<Json>{
+             Json{{"expectedInstanceId", wrongInstance}},
+             Json{{"expectedPid", wrongPid}},
+             Json{{"expectedInstanceId", liveInstance}, {"expectedPid", wrongPid}},
+             Json{{"expectedInstanceId", wrongInstance}, {"expectedPid", livePid}},
+         }) {
+        const auto res = live->call("daemon.stop", badParams).wait();
+        require(!res && res.error().code == Errc::Conflict,
+                "mismatched daemon.stop must return Conflict for " + badParams.dump() + ", got: " +
+                    (res ? std::string("ok") : describe(res.error())));
+        require(status(*live).at("instanceId") == liveInstance, "daemon stayed alive after mismatched stop");
+    }
+
+    // 2. Invalid parameter shapes must refuse with Errc::Invalid and leave daemon serving.
+    for (const Json& invalidParams : std::vector<Json>{
+             Json{{"expectedInstanceId", ""}},
+             Json{{"expectedInstanceId", 123}},
+             Json{{"expectedPid", 0}},
+             Json{{"expectedPid", -5}},
+             Json{{"expectedPid", "123"}},
+         }) {
+        const auto res = live->call("daemon.stop", invalidParams).wait();
+        require(!res && res.error().code == Errc::Invalid,
+                "invalid daemon.stop params must return Invalid for " + invalidParams.dump() + ", got: " +
+                    (res ? std::string("ok") : describe(res.error())));
+        require(status(*live).at("instanceId") == liveInstance, "daemon stayed alive after invalid stop params");
+    }
+
+    // 3. CLI `nodetool-daemon stop --expected-instance-id / --expected-pid`: mismatches exit non-zero & keep daemon alive.
+    const int cliWrongId = runProcess(
+        {NODETOOL_DAEMON_BIN, "stop", "--database", f.database.string(), "--expected-instance-id", wrongInstance,
+         "--expected-pid", std::to_string(livePid)});
+    require(cliWrongId != 0, "CLI stop with wrong expected-instance-id must fail");
+    require(status(*live).at("instanceId") == liveInstance, "daemon stayed alive after CLI wrong expected-instance-id");
+
+    const int cliWrongPid = runProcess(
+        {NODETOOL_DAEMON_BIN, "stop", "--database", f.database.string(), "--expected-instance-id", liveInstance,
+         "--expected-pid", std::to_string(wrongPid)});
+    require(cliWrongPid != 0, "CLI stop with wrong expected-pid must fail");
+    require(status(*live).at("instanceId") == liveInstance, "daemon stayed alive after CLI wrong expected-pid");
+
+    // 4. Matching CLI stop shuts down the exact verified daemon cleanly.
+    const int cliMatch = runProcess(
+        {NODETOOL_DAEMON_BIN, "stop", "--database", f.database.string(), "--expected-instance-id", liveInstance,
+         "--expected-pid", std::to_string(livePid)});
+    require(cliMatch == 0, "CLI stop with matching expected-instance-id and expected-pid must succeed");
+    close(live);
+    require(waitFor([&] { return !lockHeld(f.dir); }, milliseconds(30000)),
+            "daemon drained and released writer.lock after matching bound stop");
+    finish(f);
+}
+
+// ASTRA2-7: SchedulerSupervisor validates the complete trigger runtime unit
+// (absolute executable runner + own-unit guest or explicit validated NODETOOL_GUEST_BUNDLE
+// + sibling <stem>.assets/ directory) and rejects relative/whitespace/incomplete installations.
+void schedulerTriggerUnitValidation() {
+    const fs::path root = freshDir("life-astra2-7-trigger-unit");
+
+    struct EnvGuard {
+        std::vector<std::pair<std::string, std::optional<std::string>>> saved;
+        ~EnvGuard() {
+            for (auto it = saved.rbegin(); it != saved.rend(); ++it) {
+                if (it->second.has_value()) setEnv(it->first.c_str(), *it->second);
+                else unsetEnv(it->first.c_str());
+            }
+        }
+        void record(const char* name) {
+            const char* prev = std::getenv(name);  // NOLINT(concurrency-mt-unsafe): test thread
+            saved.emplace_back(name, prev != nullptr ? std::optional<std::string>(prev) : std::nullopt);
+        }
+        void clear(const char* name) {
+            record(name);
+            unsetEnv(name);
+        }
+        void put(const char* name, const std::string& value) {
+            record(name);
+            setEnv(name, value);
+        }
+    } guard;
+
+    guard.clear("NODETOOL_SCHEDULER_PATH");
+    guard.clear("NODETOOL_GRAPH_RUNNER_PATH");
+    guard.clear("NODETOOL_GRAPH_RUNNER");
+    guard.clear("NODETOOL_GUEST_BUNDLE");
+
+    const auto makeExec = [](const fs::path& p) {
+        fs::create_directories(p.parent_path());
+        std::ofstream(p, std::ios::binary | std::ios::trunc) << "#!/bin/sh\nexit 0\n";
+#if !defined(_WIN32)
+        fs::permissions(p, fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec);
+#endif
+    };
+
+    const fs::path fakeSched = root / "sched" / "nodetool-scheduler";
+    makeExec(fakeSched);
+
+    // 1. Complete own-unit installation: runner + guest.bin + guest.assets/ succeeds.
+    const fs::path completeDir = root / "complete";
+    const fs::path completeRunner = completeDir / "nodetool-graph-runner";
+    makeExec(completeRunner);
+    {
+        std::ofstream(completeDir / "guest.bin", std::ios::binary | std::ios::trunc) << "guest";
+    }
+    // Missing guest.assets/ MUST be rejected!
+    require(server::SchedulerSupervisor::discoverGuestBundle(completeRunner).empty(),
+            "ASTRA2-7: guest.bin without sibling guest.assets/ must be rejected");
+    {
+        server::SchedulerSupervisor::Options opts;
+        opts.database = root / "nodetool.sqlite3";
+        opts.schedulerPath = fakeSched;
+        opts.graphRunner = completeRunner;
+        const auto created = server::SchedulerSupervisor::create(opts);
+        require(!created.has_value(), "ASTRA2-7: SchedulerSupervisor::create must reject missing guest.assets/");
+    }
+
+    // Adding guest.assets/ completes the unit and succeeds.
+    fs::create_directories(completeDir / "guest.assets");
+    require(!server::SchedulerSupervisor::discoverGuestBundle(completeRunner).empty(),
+            "ASTRA2-7: guest.bin with sibling guest.assets/ must succeed");
+    {
+        server::SchedulerSupervisor::Options opts;
+        opts.database = root / "nodetool.sqlite3";
+        opts.schedulerPath = fakeSched;
+        opts.graphRunner = completeRunner;
+        auto created = server::SchedulerSupervisor::create(opts);
+        require(created.has_value(), "ASTRA2-7: SchedulerSupervisor::create accepts complete unit");
+        (void)created.value()->shutdown(Clock::now() + std::chrono::seconds(2));
+    }
+
+    // 2. Relative and whitespace-padded runner/guest overrides MUST be rejected even when CWD has a complete unit.
+    struct CwdGuard {
+        fs::path prev = fs::current_path();
+        ~CwdGuard() {
+            std::error_code ec;
+            fs::current_path(prev, ec);
+        }
+    } cwdGuard;
+    fs::current_path(completeDir);
+
+    require(server::SchedulerSupervisor::discoverGraphRunner("./nodetool-graph-runner").empty(),
+            "ASTRA2-7: relative explicit graphRunner must be rejected");
+    require(server::SchedulerSupervisor::discoverGraphRunner(" " + completeRunner.string()).empty(),
+            "ASTRA2-7: whitespace-padded explicit graphRunner must be rejected");
+    guard.put("NODETOOL_GRAPH_RUNNER_PATH", "./nodetool-graph-runner");
+    require(server::SchedulerSupervisor::discoverGraphRunner().empty(),
+            "ASTRA2-7: relative NODETOOL_GRAPH_RUNNER_PATH must be rejected");
+    guard.put("NODETOOL_GRAPH_RUNNER_PATH", completeRunner.string() + " ");
+    require(server::SchedulerSupervisor::discoverGraphRunner().empty(),
+            "ASTRA2-7: whitespace-padded NODETOOL_GRAPH_RUNNER_PATH must be rejected");
+    guard.clear("NODETOOL_GRAPH_RUNNER_PATH");
+
+    // 3. Unrelated sibling/parent dev tree guest (../graph-runner/guest.js + guest.assets/) MUST NOT pair with custom runner.
+    const fs::path unrelatedRoot = root / "unrelated";
+    const fs::path customRunner = unrelatedRoot / "custom" / "nodetool-graph-runner";
+    makeExec(customRunner);
+    fs::create_directories(unrelatedRoot / "graph-runner" / "guest.assets");
+    {
+        std::ofstream(unrelatedRoot / "graph-runner" / "guest.js", std::ios::binary | std::ios::trunc) << "// unrelated";
+    }
+    require(server::SchedulerSupervisor::discoverGuestBundle(customRunner).empty(),
+            "ASTRA2-7: custom runner must not pair with unrelated ../graph-runner/guest.js");
+
+    // 4. Independent guest works ONLY via explicit validated absolute NODETOOL_GUEST_BUNDLE with <stem>.assets/.
+    const fs::path overrideDir = root / "override-guest";
+    fs::create_directories(overrideDir);
+    const fs::path overrideBundle = overrideDir / "custom.bin";
+    {
+        std::ofstream(overrideBundle, std::ios::binary | std::ios::trunc) << "guest";
+    }
+    guard.put("NODETOOL_GUEST_BUNDLE", "./guest.bin");
+    require(server::SchedulerSupervisor::discoverGuestBundle(customRunner).empty(),
+            "ASTRA2-7: relative NODETOOL_GUEST_BUNDLE must be rejected");
+    guard.put("NODETOOL_GUEST_BUNDLE", " " + overrideBundle.string());
+    require(server::SchedulerSupervisor::discoverGuestBundle(customRunner).empty(),
+            "ASTRA2-7: whitespace-padded NODETOOL_GUEST_BUNDLE must be rejected");
+    guard.put("NODETOOL_GUEST_BUNDLE", overrideBundle.string());
+    require(server::SchedulerSupervisor::discoverGuestBundle(customRunner).empty(),
+            "ASTRA2-7: NODETOOL_GUEST_BUNDLE without custom.assets/ must be rejected");
+    fs::create_directories(overrideDir / "custom.assets");
+    require(!server::SchedulerSupervisor::discoverGuestBundle(customRunner).empty(),
+            "ASTRA2-7: validated absolute NODETOOL_GUEST_BUNDLE with custom.assets/ succeeds");
+
+    guard.clear("NODETOOL_GUEST_BUNDLE");
+    fs::remove_all(root);
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -706,7 +907,9 @@ int main(int argc, char** argv) try {
                                  {"helper-killed-mid-migration", helperKilledMidMigration},
                                  {"inherited-descriptors", inheritedDescriptors},
                                  {"incompatible-v1-client-refused", incompatibleV1ClientRefused},
-                                 {"retire-upgrade-handoff", retireUpgradeHandoff}});
+                                 {"retire-upgrade-handoff", retireUpgradeHandoff},
+                                 {"instance-bound-daemon-stop", instanceBoundDaemonStop},
+                                 {"scheduler-trigger-unit-validation", schedulerTriggerUnitValidation}});
 } catch (...) {
     return EXIT_FAILURE;
 }
