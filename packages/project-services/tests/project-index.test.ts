@@ -1265,10 +1265,9 @@ describe("reconcileProjectIndex daemon mode delegation (Q2)", () => {
     clearAssetBackendResolver();
   });
 
-  it("delegates reconcileProjectIndex and reconcileInBackground directly to DaemonAssetBackend.rescan({ reconcile: true })", async () => {
+  it("delegates reconcileProjectIndex and reconcileInBackground directly to DaemonAssetBackend.rescan({ reconcile: true }) while keeping document sync active (TS-14)", async () => {
     const workspace = folder("local");
     await workspace.write("external.png", PNG);
-    const listSpy = vi.spyOn(workspace, "list");
 
     const rescan = vi.fn(async () => ({
       updated: 1,
@@ -1304,7 +1303,6 @@ describe("reconcileProjectIndex daemon mode delegation (Q2)", () => {
         projectId: PROJECT,
         reconcile: true
       });
-      expect(listSpy).not.toHaveBeenCalled();
       expect(report).toEqual({
         projectId: PROJECT,
         files: 4,
@@ -1317,6 +1315,7 @@ describe("reconcileProjectIndex daemon mode delegation (Q2)", () => {
         deferred: []
       });
       expect(changes).toEqual([{ projectId: PROJECT, userId: USER }]);
+      // Daemon owns the asset index — Node never writes `nodetool_assets` directly.
       expect(await rowsOf()).toEqual([]);
     } finally {
       stop();
@@ -1337,11 +1336,11 @@ describe("reconcileProjectIndex daemon mode delegation (Q2)", () => {
     );
   });
 
-  it("delegates ensureAssetForPath to DaemonAssetBackend in daemon mode", async () => {
+  it("delegates ensureAssetForPath to DaemonAssetBackend without republishing file bytes (TS-13)", async () => {
     const workspace = folder("local");
     await workspace.write("notes.md", new TextEncoder().encode("# hello"));
 
-    const savedAsset = new Asset({
+    const adoptedAsset = new Asset({
       id: "11111111222222223333333344444444",
       user_id: USER,
       project_id: PROJECT,
@@ -1352,30 +1351,42 @@ describe("reconcileProjectIndex daemon mode delegation (Q2)", () => {
       size: 7
     });
     const findByWorkspacePath = vi.fn(async () => null);
-    const save = vi.fn(async () => savedAsset);
+    const rescan = vi.fn(async () => ({
+      updated: 0,
+      missing: 0,
+      pruned: 0,
+      errors: 0,
+      total: 0
+    }));
+    const adoptWorkspaceFile = vi.fn(async () => adoptedAsset);
+    const save = vi.fn();
     const fakeDaemon = {
       kind: "daemon",
       findByWorkspacePath,
+      rescan,
+      adoptWorkspaceFile,
       save
     } as unknown as AssetBackend;
     setAssetBackendResolver(() => fakeDaemon);
 
     const ensured = await ensureAssetForPath(PROJECT, USER, "notes.md");
-    expect(ensured.id).toBe(savedAsset.id);
-    expect(findByWorkspacePath).toHaveBeenCalledWith({
+    expect(ensured.id).toBe(adoptedAsset.id);
+    expect(rescan).toHaveBeenCalledWith({
       userId: USER,
       projectId: PROJECT,
-      path: "notes.md"
+      reconcile: true
     });
-    expect(save).toHaveBeenCalledWith(
+    expect(adoptWorkspaceFile).toHaveBeenCalledWith(
       expect.objectContaining({
         userId: USER,
         projectId: PROJECT,
         name: "notes.md",
         contentType: "text/markdown",
-        path: "notes.md"
+        path: "notes.md",
+        size: 7
       })
     );
+    expect(save).not.toHaveBeenCalled();
     expect(await rowsOf()).toEqual([]);
   });
 });

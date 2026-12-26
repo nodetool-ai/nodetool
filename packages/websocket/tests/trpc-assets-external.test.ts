@@ -42,7 +42,7 @@ import {
 } from "../src/lib/external-assets.js";
 
 const createCaller = createCallerFactory(appRouter);
-const USER = "user-1";
+const USER = "1";
 
 function makeCtx(userId = USER): Context {
   return {

@@ -752,10 +752,25 @@ export function createServerStepPatternLibrary(
         updates.push(patch);
       }
 
-      await Asset.applyBatch(userId, {
-        updates,
-        deleteIds: deleteAssets.map((a) => a.id)
-      });
+      if (deleteAssets.length > 0) {
+        const { AssetNotFoundError, resolveAssetBackend } = await import(
+          "@nodetool-ai/asset-services/backend"
+        );
+        const backend = resolveAssetBackend(userId);
+        for (const deleted of deleteAssets) {
+          try {
+            await backend.delete({ userId, id: deleted.id });
+          } catch (error) {
+            if (!(error instanceof AssetNotFoundError)) {
+              throw error;
+            }
+          }
+        }
+      }
+
+      if (updates.length > 0) {
+        await Asset.applyBatch(userId, { updates });
+      }
     } catch (error) {
       for (const move of stagedMoves.reverse()) {
         await move.undo().catch(() => undefined);
@@ -769,36 +784,6 @@ export function createServerStepPatternLibrary(
     for (const write of stagedWrites) {
       if (write.nextEnvelope !== null) {
         await tryUpdateBytes(write.asset.id, write.nextEnvelope);
-      }
-    }
-    for (const deleted of deleteAssets) {
-      if (deleted.workspace_path) {
-        try {
-          const { deleteProjectAssetFile } = await import(
-            "@nodetool-ai/asset-services/project-asset"
-          );
-          await deleteProjectAssetFile(deleted);
-        } catch {
-          // Best-effort project file removal after the DB transaction committed.
-        }
-      }
-      if (run.context.assetStorage) {
-        try {
-          const { getAssetStorageKey } = await import(
-            "@nodetool-ai/asset-services/asset-paths"
-          );
-          const key = getAssetStorageKey(
-            userId,
-            deleted.id,
-            deleted.content_type
-          );
-          const uri = run.context.assetStorage.uriForKey(key);
-          if (await run.context.assetStorage.exists(uri)) {
-            await run.context.assetStorage.delete(uri);
-          }
-        } catch {
-          // Best-effort storage object removal after the DB transaction committed.
-        }
       }
     }
   };

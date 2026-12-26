@@ -5,14 +5,11 @@
  * and invalidation (`thumbnail.ts`), and host proxy / thumbnail-repair hooks
  * in one wrapper above both `WorkspaceAssetBackend` and `DaemonAssetBackend`.
  */
-import { open } from "node:fs/promises";
-import { basename, isAbsolute } from "node:path";
 import { createLogger } from "@nodetool-ai/config";
 import type { Asset } from "@nodetool-ai/models";
 import { isString, parseProjectDirectoryId } from "@nodetool-ai/protocol";
 import { isTimedMedia, probeAssetDurationSeconds } from "../asset-duration.js";
 import { normalizeAssetContentType } from "../asset-paths.js";
-import { requireProjectFolder } from "../project-asset-file.js";
 import {
   THUMBNAIL_SOURCE_MAX_BYTES,
   assetHasRasterThumbnail,
@@ -21,14 +18,17 @@ import {
   storeAssetThumbnail,
   type ThumbnailSource
 } from "../thumbnail.js";
-import type {
-  AssetBackend,
-  AssetBytesSource,
-  AssetMediaHooks,
-  CommitStagedAssetInput,
-  CreateExternalAssetInput,
-  SaveAssetInput,
-  UpdateAssetInput
+import { writeStreamToSafeStagingFile } from "./safe-staging.js";
+import {
+  AssetConflictError,
+  AssetUnavailableError,
+  type AssetBackend,
+  type AssetBytesSource,
+  type AssetMediaHooks,
+  type CommitStagedAssetInput,
+  type CreateExternalAssetInput,
+  type SaveAssetInput,
+  type UpdateAssetInput
 } from "./types.js";
 
 const log = createLogger("nodetool.asset-services.media-hooks");
@@ -88,28 +88,11 @@ async function collectStream(
   return out;
 }
 
-async function writeStreamToPath(
-  targetPath: string,
-  stream: AsyncIterable<Uint8Array>,
-  signal?: AbortSignal
-): Promise<void> {
-  signal?.throwIfAborted();
-  const iterator = stream[Symbol.asyncIterator]();
-  const handle = await open(targetPath, "w");
-  try {
-    for (;;) {
-      const step = await nextChunkWithAbort(iterator, signal);
-      if (step.done) {
-        break;
-      }
-      if (step.value.byteLength > 0) {
-        await handle.write(step.value);
-      }
-    }
-    signal?.throwIfAborted();
-  } finally {
-    await handle.close();
-  }
+function isUnknownOutcomeError(cause: unknown): boolean {
+  return (
+    cause instanceof AssetUnavailableError &&
+    cause.details?.["outcomeUnknown"] === true
+  );
 }
 
 async function resolveThumbnailSource(
@@ -139,36 +122,25 @@ async function resolveThumbnailSource(
   return null;
 }
 
-async function probeRelinkDuration(
+async function probeAuthorizedAssetDuration(
+  backend: AssetBackend,
   probe: NonNullable<AssetMediaHooks["probeDuration"]>,
   userId: string,
-  asset: Asset,
-  targetPath: string
+  asset: Asset
 ): Promise<number | null> {
-  if (isAbsolute(targetPath)) {
-    return probe(asset.content_type, { path: targetPath });
+  const local = await backend
+    .localPath({ userId, id: asset.id, includeExternal: true })
+    .catch(() => null);
+  if (local) {
+    return probe(asset.content_type, { path: local }).catch(() => null);
   }
-  if (!asset.workspace_path) {
-    return null;
+  const read = await backend
+    .readBytes({ userId, id: asset.id })
+    .catch(() => null);
+  if (read) {
+    return probe(asset.content_type, { bytes: read.bytes }).catch(() => null);
   }
-  try {
-    const { workspace } = await requireProjectFolder(asset.project_id, userId);
-    const key = workspace.key(targetPath);
-    if (workspace.localDir) {
-      try {
-        return await probe(asset.content_type, {
-          path: await workspace.materialize(key)
-        });
-      } finally {
-        await workspace.cleanupScratch?.();
-      }
-    }
-    const bytes = await workspace.read(key);
-    return bytes ? probe(asset.content_type, { bytes }) : null;
-  } catch {
-    // Let the underlying backend report path validation or folder errors.
-    return null;
-  }
+  return null;
 }
 
 async function collectDeleteIds(
@@ -225,81 +197,245 @@ export function withAssetMediaHooks(
     invalidateExistingThumbnail: boolean;
   }): Promise<void> {
     const { userId, asset, source, invalidateExistingThumbnail } = args;
-    await hooks.cancelThumbnailRepair?.(asset.id);
+    try {
+      await hooks.cancelThumbnailRepair?.(asset.id);
+    } catch (error) {
+      log.warn("Post-commit cancelThumbnailRepair hook failed", {
+        assetId: asset.id,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    }
 
     const contentType = isString(asset.content_type) ? asset.content_type : "";
     const hasRaster = contentType ? assetHasRasterThumbnail(contentType) : false;
-    if (invalidateExistingThumbnail) {
-      const thumbSource = hasRaster
-        ? await resolveThumbnailSource(backend, userId, asset, source)
-        : null;
-      if (hooks.refreshThumbnail) {
-        await hooks.refreshThumbnail(
-          userId,
-          asset.id,
-          asset.content_type,
-          thumbSource
-        );
-      } else if (hooks.storeThumbnail) {
-        await refreshAssetThumbnail(userId, asset.id, asset.content_type, null);
-        if (thumbSource) {
-          await hooks.storeThumbnail(
+    try {
+      if (invalidateExistingThumbnail) {
+        const thumbSource = hasRaster
+          ? await resolveThumbnailSource(backend, userId, asset, source)
+          : null;
+        if (hooks.refreshThumbnail) {
+          await hooks.refreshThumbnail(
+            userId,
+            asset.id,
+            asset.content_type,
+            thumbSource
+          );
+        } else if (hooks.storeThumbnail) {
+          await refreshAssetThumbnail(
+            userId,
+            asset.id,
+            asset.content_type,
+            null
+          );
+          if (thumbSource) {
+            await hooks.storeThumbnail(
+              userId,
+              asset.id,
+              asset.content_type,
+              thumbSource
+            );
+          }
+        } else {
+          await refreshAssetThumbnail(
             userId,
             asset.id,
             asset.content_type,
             thumbSource
           );
         }
-      } else {
-        await refreshAssetThumbnail(
+      } else if (hasRaster) {
+        const thumbSource = await resolveThumbnailSource(
+          backend,
           userId,
-          asset.id,
-          asset.content_type,
-          thumbSource
+          asset,
+          source
         );
+        if (hooks.storeThumbnail && thumbSource) {
+          await hooks.storeThumbnail(
+            userId,
+            asset.id,
+            asset.content_type,
+            thumbSource
+          );
+        } else if (thumbSource) {
+          await storeAssetThumbnail(
+            userId,
+            asset.id,
+            asset.content_type,
+            thumbSource
+          );
+        } else if (hooks.generateThumbnailForStored) {
+          await hooks.generateThumbnailForStored(
+            userId,
+            asset.id,
+            asset.content_type
+          );
+        } else {
+          await generateThumbnailForStoredAsset(
+            userId,
+            asset.id,
+            asset.content_type
+          );
+        }
       }
-    } else if (hasRaster) {
-      const thumbSource = await resolveThumbnailSource(
-        backend,
-        userId,
-        asset,
-        source
-      );
-      if (hooks.storeThumbnail && thumbSource) {
-        await hooks.storeThumbnail(
-          userId,
-          asset.id,
-          asset.content_type,
-          thumbSource
-        );
-      } else if (thumbSource) {
-        await storeAssetThumbnail(
-          userId,
-          asset.id,
-          asset.content_type,
-          thumbSource
-        );
-      } else if (hooks.generateThumbnailForStored) {
-        await hooks.generateThumbnailForStored(
-          userId,
-          asset.id,
-          asset.content_type
-        );
-      } else {
-        await generateThumbnailForStoredAsset(
-          userId,
-          asset.id,
-          asset.content_type
-        );
-      }
+    } catch (error) {
+      log.warn("Post-commit thumbnail hook failed", {
+        assetId: asset.id,
+        error: error instanceof Error ? error.message : String(error)
+      });
     }
 
     if (contentType.startsWith("video/")) {
-      await hooks.onVideoWritten?.(asset);
+      try {
+        await hooks.onVideoWritten?.(asset);
+      } catch (error) {
+        log.warn("Post-commit onVideoWritten hook failed", {
+          assetId: asset.id,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      }
     }
   }
 
-  return {
+  async function saveDetailedInternal(
+    input: SaveAssetInput
+  ): Promise<{ asset: Asset; replayed: boolean }> {
+    if (input.id !== undefined) {
+      const existing = await backend.get({
+        userId: input.userId,
+        id: input.id
+      });
+      if (existing) {
+        if (input.source?.kind === "stream") {
+          await input.source.stream[Symbol.asyncIterator]().return?.();
+        }
+        return { asset: existing, replayed: true };
+      }
+    }
+    const normalizedType = normalizeAssetContentType(
+      input.contentType,
+      input.name
+    );
+    const needsProbe =
+      input.source != null &&
+      input.duration === undefined &&
+      isTimedMedia(normalizedType);
+
+    // Stream timed media through stage -> probe -> commit so duration is
+    // persisted atomically on the row without buffering large local files.
+    if (needsProbe && input.source?.kind === "stream" && !input.existingAssetId) {
+      const staged = await backend.stage({
+        userId: input.userId,
+        projectId: input.projectId,
+        name: input.name,
+        contentType: normalizedType,
+        directory: input.directory,
+        path: input.path,
+        assetId: input.id
+      });
+      if (staged.replayed) {
+        await input.source.stream[Symbol.asyncIterator]().return?.();
+        const { asset } = await backend.commitStaged({
+          userId: input.userId,
+          handle: staged.handle
+        });
+        return { asset, replayed: true };
+      }
+
+      let commitSource: AssetBytesSource | undefined;
+      let committedResult: { asset: Asset; replayed: boolean };
+      // Single lifetime guard covering staging write, probe, onStaged, AND commitStaged (TS-25).
+      try {
+        let duration: number | null;
+        if (staged.stagingPath) {
+          await writeStreamToSafeStagingFile(
+            staged.stagingPath,
+            input.source.stream,
+            input.source.signal
+          );
+          duration = await probe(normalizedType, {
+            path: staged.stagingPath
+          });
+        } else {
+          const bytes = await collectStream(
+            input.source.stream,
+            input.source.signal
+          );
+          duration = await probe(normalizedType, { bytes });
+          commitSource = { kind: "bytes", bytes };
+        }
+        await input.onStaged?.(staged);
+        committedResult = await backend.commitStaged({
+          userId: input.userId,
+          handle: staged.handle,
+          source: commitSource,
+          parentId: input.parentId,
+          provenance: input.provenance,
+          metadata: input.metadata,
+          duration
+        });
+      } catch (error) {
+        if (!isUnknownOutcomeError(error)) {
+          await backend
+            .discardStaged({ userId: input.userId, handle: staged.handle })
+            .catch(() => undefined);
+        }
+        throw error;
+      }
+
+      if (!committedResult.replayed) {
+        await runPostWrite({
+          userId: input.userId,
+          asset: committedResult.asset,
+          source: commitSource,
+          invalidateExistingThumbnail: input.path !== undefined
+        });
+      }
+      return committedResult;
+    }
+
+    let effectiveInput = input;
+    if (needsProbe && input.source) {
+      if (input.source.kind === "bytes") {
+        const duration = await probe(normalizedType, {
+          bytes: input.source.bytes
+        });
+        effectiveInput = { ...input, duration };
+      } else if (input.source.kind === "file") {
+        const duration = await probe(normalizedType, {
+          path: input.source.localPath
+        });
+        effectiveInput = { ...input, duration };
+      } else {
+        const bytes = await collectStream(
+          input.source.stream,
+          input.source.signal
+        );
+        const duration = await probe(normalizedType, { bytes });
+        effectiveInput = {
+          ...input,
+          source: { kind: "bytes", bytes },
+          duration
+        };
+      }
+    }
+
+    const result = backend.saveDetailed
+      ? await backend.saveDetailed(effectiveInput)
+      : { asset: await backend.save(effectiveInput), replayed: false };
+    if (effectiveInput.source && !result.replayed) {
+      await runPostWrite({
+        userId: input.userId,
+        asset: result.asset,
+        source: effectiveInput.source,
+        invalidateExistingThumbnail:
+          input.path !== undefined || input.existingAssetId !== undefined
+      });
+    }
+    return result;
+  }
+
+  const decorated: AssetBackend = {
     kind: backend.kind,
     textDocuments: backend.textDocuments,
 
@@ -336,7 +472,23 @@ export function withAssetMediaHooks(
       }
       const updatedSet = new Set(updatedIds);
       const allIds = [...new Set([...createdIds, ...updatedIds])];
-      const assets = await backend.getMany({ userId: args.userId, ids: allIds });
+      const POST_RECONCILE_BATCH_SIZE = 200;
+      const assets: Asset[] = [];
+      for (let i = 0; i < allIds.length; i += POST_RECONCILE_BATCH_SIZE) {
+        const batchIds = allIds.slice(i, i + POST_RECONCILE_BATCH_SIZE);
+        try {
+          const batch = await backend.getMany({
+            userId: args.userId,
+            ids: batchIds
+          });
+          assets.push(...batch);
+        } catch (error) {
+          log.warn("Post-reconcile getMany batch failed", {
+            batchSize: batchIds.length,
+            error: error instanceof Error ? error.message : String(error)
+          });
+        }
+      }
       for (const asset of assets) {
         const isUpdated = updatedSet.has(asset.id);
         let current = asset;
@@ -347,8 +499,11 @@ export function withAssetMediaHooks(
           if (
             contentType &&
             isTimedMedia(contentType) &&
-            (isUpdated || current.duration === null || current.duration === undefined)
+            (isUpdated ||
+              current.duration === null ||
+              current.duration === undefined)
           ) {
+            const expectedUpdatedAt = current.updated_at;
             const local = await backend
               .localPath({
                 userId: args.userId,
@@ -361,13 +516,32 @@ export function withAssetMediaHooks(
                 () => null
               );
               if (probed !== null && probed !== current.duration) {
-                current = await backend
-                  .update({
+                try {
+                  current = await backend.update({
                     userId: args.userId,
                     id: current.id,
-                    duration: probed
-                  })
-                  .catch(() => current);
+                    duration: probed,
+                    expectedUpdatedAt
+                  });
+                } catch (updateError) {
+                  if (updateError instanceof AssetConflictError) {
+                    // Asset changed while probing; treat this probe as stale (`TS-27`).
+                    const fresh = await backend
+                      .get({ userId: args.userId, id: current.id })
+                      .catch(() => null);
+                    if (fresh) {
+                      current = fresh;
+                    }
+                  } else {
+                    log.warn("Post-reconcile duration update failed", {
+                      assetId: current.id,
+                      error:
+                        updateError instanceof Error
+                          ? updateError.message
+                          : String(updateError)
+                    });
+                  }
+                }
               }
             }
           }
@@ -388,132 +562,11 @@ export function withAssetMediaHooks(
     },
 
     async save(input: SaveAssetInput): Promise<Asset> {
-      if (input.id !== undefined) {
-        const existing = await backend.get({
-          userId: input.userId,
-          id: input.id
-        });
-        if (existing) {
-          if (input.source?.kind === "stream") {
-            await input.source.stream[Symbol.asyncIterator]().return?.();
-          }
-          return existing;
-        }
-      }
-      const normalizedType = normalizeAssetContentType(
-        input.contentType,
-        input.name
-      );
-      const needsProbe =
-        input.source != null &&
-        input.duration === undefined &&
-        isTimedMedia(normalizedType);
-
-      // Stream timed media through stage -> probe -> commit so duration is
-      // persisted atomically on the row without buffering large local files.
-      if (needsProbe && input.source?.kind === "stream" && !input.existingAssetId) {
-        const staged = await backend.stage({
-          userId: input.userId,
-          projectId: input.projectId,
-          name: input.name,
-          contentType: normalizedType,
-          directory: input.directory,
-          path: input.path,
-          assetId: input.id
-        });
-        if (staged.replayed) {
-          await input.source.stream[Symbol.asyncIterator]().return?.();
-          const { asset } = await backend.commitStaged({
-            userId: input.userId,
-            handle: staged.handle
-          });
-          return asset;
-        }
-        let duration: number | null;
-        let commitSource: AssetBytesSource | undefined;
-        try {
-          if (staged.stagingPath) {
-            await writeStreamToPath(
-              staged.stagingPath,
-              input.source.stream,
-              input.source.signal
-            );
-            duration = await probe(normalizedType, {
-              path: staged.stagingPath
-            });
-          } else {
-            const bytes = await collectStream(
-              input.source.stream,
-              input.source.signal
-            );
-            duration = await probe(normalizedType, { bytes });
-            commitSource = { kind: "bytes", bytes };
-          }
-          await input.onStaged?.(staged);
-        } catch (error) {
-          await backend
-            .discardStaged({ userId: input.userId, handle: staged.handle })
-            .catch(() => undefined);
-          throw error;
-        }
-        const { asset, replayed } = await backend.commitStaged({
-          userId: input.userId,
-          handle: staged.handle,
-          source: commitSource,
-          parentId: input.parentId,
-          provenance: input.provenance,
-          metadata: input.metadata,
-          duration
-        });
-        if (!replayed) {
-          await runPostWrite({
-            userId: input.userId,
-            asset,
-            source: commitSource,
-            invalidateExistingThumbnail: input.path !== undefined
-          });
-        }
-        return asset;
-      }
-
-      let effectiveInput = input;
-      if (needsProbe && input.source) {
-        if (input.source.kind === "bytes") {
-          const duration = await probe(normalizedType, {
-            bytes: input.source.bytes
-          });
-          effectiveInput = { ...input, duration };
-        } else if (input.source.kind === "file") {
-          const duration = await probe(normalizedType, {
-            path: input.source.localPath
-          });
-          effectiveInput = { ...input, duration };
-        } else {
-          const bytes = await collectStream(
-            input.source.stream,
-            input.source.signal
-          );
-          const duration = await probe(normalizedType, { bytes });
-          effectiveInput = {
-            ...input,
-            source: { kind: "bytes", bytes },
-            duration
-          };
-        }
-      }
-
-      const asset = await backend.save(effectiveInput);
-      if (effectiveInput.source) {
-        await runPostWrite({
-          userId: input.userId,
-          asset,
-          source: effectiveInput.source,
-          invalidateExistingThumbnail:
-            input.path !== undefined || input.existingAssetId !== undefined
-        });
-      }
+      const { asset } = await saveDetailedInternal(input);
       return asset;
     },
+
+    saveDetailed: saveDetailedInternal,
 
     async commitStaged(
       input: CommitStagedAssetInput
@@ -537,7 +590,18 @@ export function withAssetMediaHooks(
           effectiveInput = { ...input, duration };
         }
       }
-      const result = await backend.commitStaged(effectiveInput);
+      let committedNotified = false;
+      const wrappedInput: CommitStagedAssetInput = {
+        ...effectiveInput,
+        onCommitted: (committed) => {
+          committedNotified = true;
+          input.onCommitted?.(committed);
+        }
+      };
+      const result = await backend.commitStaged(wrappedInput);
+      if (!committedNotified) {
+        input.onCommitted?.(result);
+      }
       if (!result.replayed) {
         await runPostWrite({
           userId: input.userId,
@@ -602,20 +666,50 @@ export function withAssetMediaHooks(
     },
 
     async createExternal(input: CreateExternalAssetInput): Promise<Asset> {
-      const contentType = normalizeAssetContentType(
-        input.contentType ?? "",
-        input.name ?? basename(input.path)
-      );
-      let effectiveInput = input;
-      if (input.duration === undefined && isTimedMedia(contentType)) {
-        const duration = await probe(contentType, { path: input.path });
-        effectiveInput = { ...input, duration };
+      // Authorize and canonicalize via the backend FIRST before any host media
+      // probing or thumbnail generation (`TS-3`).
+      let asset = await backend.createExternal(input);
+      const authorizedPath =
+        (await backend
+          .localPath({
+            userId: input.userId,
+            id: asset.id,
+            includeExternal: true
+          })
+          .catch(() => null)) ?? asset.external_path;
+
+      if (
+        input.duration === undefined &&
+        isTimedMedia(asset.content_type) &&
+        (asset.duration === null || asset.duration === undefined) &&
+        authorizedPath
+      ) {
+        const expectedUpdatedAt = asset.updated_at;
+        const duration = await probe(asset.content_type, {
+          path: authorizedPath
+        }).catch(() => null);
+        if (duration !== null) {
+          try {
+            asset = await backend.update({
+              userId: input.userId,
+              id: asset.id,
+              duration,
+              expectedUpdatedAt
+            });
+          } catch (error) {
+            log.warn("Post-createExternal duration update failed", {
+              assetId: asset.id,
+              error: error instanceof Error ? error.message : String(error)
+            });
+          }
+        }
       }
-      const asset = await backend.createExternal(effectiveInput);
       await runPostWrite({
         userId: input.userId,
         asset,
-        source: { kind: "file", localPath: input.path },
+        source: authorizedPath
+          ? { kind: "file", localPath: authorizedPath }
+          : null,
         invalidateExistingThumbnail: false
       });
       return asset;
@@ -627,22 +721,32 @@ export function withAssetMediaHooks(
       path: string;
       duration?: number | null;
     }): Promise<Asset> {
-      let effectiveArgs = args;
-      if (args.duration === undefined) {
-        const existing = await backend
-          .get({ userId: args.userId, id: args.id })
-          .catch(() => null);
-        if (existing && isTimedMedia(existing.content_type)) {
-          const duration = await probeRelinkDuration(
-            probe,
-            args.userId,
-            existing,
-            args.path
-          );
-          effectiveArgs = { ...args, duration };
+      // Authorize and canonicalize via the backend FIRST before probing (`TS-3`).
+      let asset = await backend.relink(args);
+      if (args.duration === undefined && isTimedMedia(asset.content_type)) {
+        const expectedUpdatedAt = asset.updated_at;
+        const duration = await probeAuthorizedAssetDuration(
+          backend,
+          probe,
+          args.userId,
+          asset
+        );
+        if (duration !== null && duration !== asset.duration) {
+          try {
+            asset = await backend.update({
+              userId: args.userId,
+              id: asset.id,
+              duration,
+              expectedUpdatedAt
+            });
+          } catch (error) {
+            log.warn("Post-relink duration update failed", {
+              assetId: asset.id,
+              error: error instanceof Error ? error.message : String(error)
+            });
+          }
         }
       }
-      const asset = await backend.relink(effectiveArgs);
       await runPostWrite({
         userId: args.userId,
         asset,
@@ -664,4 +768,10 @@ export function withAssetMediaHooks(
       return backend.delete(args);
     }
   };
+
+  if (backend.adoptWorkspaceFile) {
+    const adopt = backend.adoptWorkspaceFile;
+    decorated.adoptWorkspaceFile = (args) => adopt.call(backend, args);
+  }
+  return decorated;
 }

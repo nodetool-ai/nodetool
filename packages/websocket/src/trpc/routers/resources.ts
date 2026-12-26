@@ -183,9 +183,10 @@ const assetProvider: ResourceProvider = {
     const { assets } = await getServerAssetBackend(userId).list({
       userId,
       projectId,
+      flat: true,
       pageSize: limit
     });
-    return assets.map((asset) => ({
+    return assets.slice(0, limit).map((asset) => ({
       ref: { kind: "asset" as const, id: asset.id },
       name: asset.name,
       projectId: asset.project_id,

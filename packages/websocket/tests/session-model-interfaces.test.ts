@@ -20,8 +20,15 @@ import {
 import { ENTITY_METADATA_KEY, readEntityMarker } from "@nodetool-ai/protocol";
 import type { ProcessingContextModelInterfaces } from "@nodetool-ai/runtime";
 import {
+  clearAssetBackendResolver,
+  setAssetBackendResolver,
+  WorkspaceAssetBackend
+} from "@nodetool-ai/asset-services/backend";
+import {
   createRuntimeContext,
-  serverModelInterfaces
+  resolveSessionModelInterfaces,
+  serverModelInterfaces,
+  setActiveDaemonStoreClient
 } from "../src/session/model-interfaces.js";
 
 const USER = "user-1";
@@ -803,5 +810,65 @@ describe("createRuntimeContext", () => {
     expect(ctx.authToken).toBe("tok");
     expect(ctx.assetOutputMode).toBe("data_uri");
     expect(ctx.persistOutputAssets).toBe(false);
+  });
+});
+
+describe("TS-22: workspace fallback routes session entity and asset search interfaces through WorkspaceAssetBackend", () => {
+  afterEach(() => {
+    setActiveDaemonStoreClient(null);
+    clearAssetBackendResolver();
+  });
+
+  it("never calls daemon-store for upsertEntity, updateEntity, deleteEntity, or searchAssets when asset backend is in workspace fallback", async () => {
+    const daemonCalls: string[] = [];
+    const fakeClient = {
+      capabilities: new Set(["rows.read.v1", "rows.write.v1", "store.generic.v1"]),
+      call: async (method: string) => {
+        daemonCalls.push(method);
+        return { result: {} };
+      }
+    };
+
+    const wsBackend = new WorkspaceAssetBackend();
+    setAssetBackendResolver(() => wsBackend);
+    setActiveDaemonStoreClient(fakeClient as never);
+
+    await Asset.create({
+      id: "e1".padEnd(32, "0"),
+      user_id: "1",
+      project_id: "default",
+      name: "nova-hero.png",
+      content_type: "image/png"
+    });
+
+    const port = resolveSessionModelInterfaces("1");
+    const upserted = await port.upsertEntity!({
+      userId: "1",
+      imageAssetId: "e1".padEnd(32, "0"),
+      kind: "character",
+      name: "Nova",
+      descriptor: "pilot"
+    });
+    expect(upserted.entity.id).toBe("e1".padEnd(32, "0"));
+
+    const updated = await port.updateEntity!({
+      userId: "1",
+      id: upserted.entity.id,
+      descriptor: "senior pilot"
+    });
+    expect(updated?.descriptor).toBe("senior pilot");
+
+    const searched = await port.searchAssets!({
+      userId: "1",
+      query: "nova"
+    });
+    expect(searched.assets.map((a) => a.id)).toContain(upserted.entity.id);
+
+    const deleted = await port.deleteEntity!({
+      userId: "1",
+      id: upserted.entity.id
+    });
+    expect(deleted).toBe(true);
+    expect(daemonCalls).toEqual([]);
   });
 });

@@ -27,15 +27,64 @@ import { getInstalledAssetBackendResolver } from "./backend/resolver-state.js";
 const LOCK_DIRECTORY_OVERRIDE_SYMBOL = Symbol.for(
   "nodetool.assetServices.localSqliteLockDirectory"
 );
+const LOCK_LOCALITY_OVERRIDE_SYMBOL = Symbol.for(
+  "nodetool.assetServices.localSqliteLockLocality"
+);
+
+/** The single owner ID eligible for cross-process local SQLite `.locks/` files. */
+const LOCAL_SQLITE_LOCK_OWNER_ID = "1";
 
 type GlobalWithLockOverride = typeof globalThis & {
   [LOCK_DIRECTORY_OVERRIDE_SYMBOL]?: string | null;
+  [LOCK_LOCALITY_OVERRIDE_SYMBOL]?: boolean | null;
 };
 
 function getLockDirectoryOverride(): string | null | undefined {
   // SAFETY: globalThis supports symbol-keyed properties; reading our
   // Symbol.for override slot yields string | null | undefined.
   return (globalThis as GlobalWithLockOverride)[LOCK_DIRECTORY_OVERRIDE_SYMBOL];
+}
+
+function getLockLocalityOverride(): boolean | null | undefined {
+  // SAFETY: globalThis supports symbol-keyed properties; reading our
+  // Symbol.for override slot yields boolean | null | undefined.
+  return (globalThis as GlobalWithLockOverride)[LOCK_LOCALITY_OVERRIDE_SYMBOL];
+}
+
+/**
+ * Inform the local SQLite lock gate whether the current host deployment is a
+ * single-user local installation (`true`), a multi-tenant / shared server
+ * (`false`), or unset (`null` / `undefined` to fall back to environment checks).
+ *
+ * Multi-tenant SQLite servers NEVER create local `.locks/` files on disk (TS-4).
+ */
+export function setLocalSqliteLockLocality(
+  eligible: boolean | null | undefined
+): void {
+  // SAFETY: globalThis supports symbol-keyed properties; GlobalWithLockOverride
+  // only adds our module-private Symbol.for override slots.
+  const target = globalThis as GlobalWithLockOverride;
+  if (eligible === undefined || eligible === null) {
+    delete target[LOCK_LOCALITY_OVERRIDE_SYMBOL];
+  } else {
+    target[LOCK_LOCALITY_OVERRIDE_SYMBOL] = eligible;
+  }
+}
+
+function isMultiTenantEnvironment(): boolean {
+  if (process.env["NODETOOL_ENV"] === "production") {
+    return true;
+  }
+  if (process.env["ENFORCE_AUTH"] === "true") {
+    return true;
+  }
+  if (process.env["SUPABASE_URL"] && process.env["SUPABASE_KEY"]) {
+    return true;
+  }
+  if (process.env["OIDC_ISSUER"] && process.env["OIDC_CLIENT_ID"]) {
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -70,12 +119,23 @@ function isDaemonBackendActiveForUser(userId?: string): boolean {
 
 /**
  * Whether cross-process local SQLite lock files are active for `userId`.
- * Returns `false` on PostgreSQL, `:memory:` SQLite, and daemon mode.
+ * Returns `false` on PostgreSQL, `:memory:` SQLite, daemon mode, multi-tenant
+ * deployments, and any non-owner `userId !== "1"`.
  */
 export function isLocalSqliteLockEnabled(userId?: string): boolean {
   const override = getLockDirectoryOverride();
   if (override !== undefined) {
     return override !== null;
+  }
+  if (userId !== undefined && userId !== LOCAL_SQLITE_LOCK_OWNER_ID) {
+    return false;
+  }
+  const locality = getLockLocalityOverride();
+  if (locality === false) {
+    return false;
+  }
+  if (locality === undefined && isMultiTenantEnvironment()) {
+    return false;
   }
   if (isDaemonBackendActiveForUser(userId)) {
     return false;

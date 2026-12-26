@@ -12,7 +12,12 @@
 
 import { Buffer } from "node:buffer";
 import { z } from "zod";
-import { AmbiguousResourceIdError, Asset, Project } from "@nodetool-ai/models";
+import {
+  AmbiguousResourceIdError,
+  Asset,
+  Project,
+  createTimeOrderedUuid
+} from "@nodetool-ai/models";
 import type { Asset as AssetModel } from "@nodetool-ai/models";
 import { createLogger } from "@nodetool-ai/config";
 import { searchAssets, type AssetSearchOptions } from "@nodetool-ai/search-services";
@@ -31,10 +36,10 @@ import {
   parseProjectDirectoryId
 } from "@nodetool-ai/protocol";
 import {
-  saveProjectAsset,
   uploadDirectory,
   withProjectFolderLock
 } from "@nodetool-ai/asset-services/project-asset";
+import { PENDING_UPLOAD_METADATA_KEY } from "@nodetool-ai/asset-services/project-asset-file";
 import {
   assetHasRasterThumbnail,
   assetThumbnailIsClientDrawn,
@@ -137,8 +142,18 @@ async function requireOwnedProject(
  * for it and this server keeps asset files on local disk, the same rule as
  * `storage.localPaths`.
  */
-function readResponseOptions(ctx: { localPaths?: boolean }): AssetResponseOptions {
-  return { localPath: ctx.localPaths === true && externalAssetsAvailable() };
+function isPendingDirectUpload(asset: {
+  metadata?: Record<string, unknown> | null;
+}): boolean {
+  const token = asset.metadata?.[PENDING_UPLOAD_METADATA_KEY];
+  return typeof token === "string" && token.length > 0;
+}
+
+function readResponseOptions(ctx: {
+  userId?: string;
+  localPaths?: boolean;
+}): AssetResponseOptions {
+  return { localPath: ctx.localPaths === true && externalAssetsAvailable(ctx.userId) };
 }
 
 /**
@@ -402,7 +417,8 @@ export const assetsRouter = router({
         );
       }
 
-      if (!adapter.createUploadUrl) {
+      const backend = getServerAssetBackend(ctx.userId);
+      if (backend.kind !== "workspace" || !adapter.createUploadUrl) {
         return { asset_id: "", key: "", upload: null };
       }
 
@@ -420,7 +436,10 @@ export const assetsRouter = router({
         node_id: input.node_id ?? null,
         job_id: input.job_id ?? null,
         timeline_id: input.timeline_id ?? null,
-        metadata: input.metadata ?? null,
+        metadata: {
+          ...(input.metadata ?? {}),
+          [PENDING_UPLOAD_METADATA_KEY]: createTimeOrderedUuid()
+        },
         project_id: input.project_id ?? "default",
         size: null
       });
@@ -452,12 +471,29 @@ export const assetsRouter = router({
     .input(finalizeUploadInput)
     .output(finalizeUploadOutput)
     .mutation(async ({ ctx, input }) => {
+      const backend = getServerAssetBackend(ctx.userId);
+      const adapter = getAssetAdapter();
+      if (backend.kind !== "workspace" || !adapter.createUploadUrl) {
+        throwApiError(
+          ApiErrorCode.FORBIDDEN,
+          "Direct upload finalization is not supported on this backend"
+        );
+      }
+
       const asset = await Asset.find(ctx.userId, input.asset_id);
       if (!asset) {
         throwApiError(ApiErrorCode.NOT_FOUND, "Asset not found");
       }
 
-      const adapter = getAssetAdapter();
+      // Only rows explicitly created by `createUpload` may be finalized or
+      // cleaned up as pending uploads (never ordinary metadata assets, `TS-12`).
+      if (!isPendingDirectUpload(asset)) {
+        throwApiError(
+          ApiErrorCode.INVALID_INPUT,
+          "Asset is not a pending direct upload"
+        );
+      }
+
       const key = getAssetStorageKey(
         asset.user_id,
         asset.id,
@@ -490,22 +526,28 @@ export const assetsRouter = router({
       }
 
       const uri = adapter.uriForKey(key);
+      const cleanedMetadata: Record<string, unknown> = {
+        ...(asset.metadata ?? {})
+      };
+      delete cleanedMetadata[PENDING_UPLOAD_METADATA_KEY];
       let finalized: AssetModel;
       try {
         const bytes = await adapter.retrieve(uri);
         if (!bytes) throw new Error("The uploaded object is not readable");
-        finalized = await saveProjectAsset({
-          asset,
+        finalized = await backend.save({
+          existingAssetId: asset.id,
           projectId: asset.project_id,
           userId: asset.user_id,
           name: asset.name,
           contentType: asset.content_type,
-          bytes,
+          source: { kind: "bytes", bytes },
           directory: uploadDirectory(
             input.directory ??
               directoryOfParentId(asset.parent_id, asset.project_id)
           ),
-          parentId: asset.parent_id
+          parentId: asset.parent_id,
+          metadata:
+            Object.keys(cleanedMetadata).length > 0 ? cleanedMetadata : null
         });
       } catch (error) {
         log.warn("upload kept under its storage key", {
@@ -537,8 +579,8 @@ export const assetsRouter = router({
    */
   externalImportConfig: protectedProcedure
     .output(externalImportConfigOutput)
-    .query(async () => ({
-      enabled: externalAssetsAvailable(),
+    .query(async ({ ctx }) => ({
+      enabled: externalAssetsAvailable(ctx.userId),
       threshold_bytes: await getExternalAssetThresholdBytes()
     })),
 
@@ -884,7 +926,7 @@ export const assetsRouter = router({
     .input(resolveInput)
     .output(resolveOutput)
     .query(async ({ ctx, input }) => {
-      const withPaths = externalAssetsAvailable();
+      const withPaths = externalAssetsAvailable(ctx.userId);
       const backend = getServerAssetBackend(ctx.userId);
       const batch =
         backend.kind === "workspace"

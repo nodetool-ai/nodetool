@@ -13,6 +13,7 @@ import {
   textDocumentContentHash,
   workflowsReferencingDocument
 } from "@nodetool-ai/models";
+import { AssetBackendError } from "@nodetool-ai/asset-services/backend";
 import {
   TextDocumentError,
   isMarkdownDocument
@@ -92,6 +93,9 @@ async function transferring<T>(body: () => Promise<T>): Promise<T> {
   } catch (error) {
     if (error instanceof DocumentTransferError || error instanceof TextDocumentError) {
       throwApiError(ApiErrorCode.INVALID_INPUT, error.message);
+    }
+    if (error instanceof AssetBackendError) {
+      rethrowAssetBackendTrpcError(error);
     }
     throw error;
   }

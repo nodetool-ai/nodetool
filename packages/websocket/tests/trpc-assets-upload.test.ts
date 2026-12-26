@@ -70,7 +70,7 @@ function pendingAsset(overrides: Record<string, unknown> = {}) {
     name: "pic.png",
     content_type: "image/png",
     size: null,
-    metadata: null,
+    metadata: { pending_upload_id: "upload-session-1" },
     workflow_id: null,
     node_id: null,
     job_id: null,
@@ -304,5 +304,16 @@ describe("assets.finalizeUpload", () => {
 
     await createCaller(makeCtx()).assets.finalizeUpload({ asset_id: "a1" });
     expect(generateThumb).toHaveBeenCalledWith("user-1", "a1", "image/png");
+  });
+
+  it("TS-12: refuses to finalize or delete an ordinary metadata asset that lacks the pending upload marker", async () => {
+    const ordinary = pendingAsset({ metadata: { custom: true } });
+    assetFind.mockResolvedValue(ordinary);
+
+    await expect(
+      createCaller(makeCtx()).assets.finalizeUpload({ asset_id: "a1" })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(ordinary.deleteIfPendingUpload).not.toHaveBeenCalled();
+    expect(adapter.stat).not.toHaveBeenCalled();
   });
 });

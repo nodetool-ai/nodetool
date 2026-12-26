@@ -458,25 +458,25 @@ const deleteComposition: CapabilityExport = {
     const userId = userIdOf(run.context);
     if (!userId) return { error: "No user is bound to this session." };
 
-    const { Asset } = await import("@nodetool-ai/models");
-    const asset = await Asset.find(userId, id);
+    const {
+      AssetBackendError,
+      resolveAssetBackend
+    } = await import("@nodetool-ai/asset-services/backend");
+    const backend = resolveAssetBackend(userId);
+    const asset = await backend.get({ userId, id });
     if (!asset || !isRecord(asset.metadata?.[COMPOSITION_METADATA_KEY])) {
       return { error: `Composition ${id} was not found.` };
     }
-    // A composition saved as a file in its project folder loses the file
-    // first. An unreachable folder throws and keeps the row, so the file is
-    // never left behind without one.
+    // Route deletion through the unified `AssetBackend` so Q1 reference
+    // protection, pre-delete hooks, and daemon ownership are enforced (`TS-10`).
     try {
-      if (asset.workspace_path) {
-        const { deleteProjectAssetFile } = await import(
-          "@nodetool-ai/asset-services/project-asset"
-        );
-        await deleteProjectAssetFile(asset);
-      }
+      await backend.delete({ userId, id: asset.id });
     } catch (error) {
+      if (error instanceof AssetBackendError) {
+        return { error: error.message };
+      }
       return { error: error instanceof Error ? error.message : String(error) };
     }
-    await asset.delete();
     return { ok: true, composition_id: id };
   }
 };

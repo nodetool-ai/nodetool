@@ -68,7 +68,7 @@ import {
 } from "../src/lib/video-proxy.js";
 
 const createCaller = createCallerFactory(appRouter);
-const USER = "user-1";
+const USER = "1";
 
 function makeCtx(userId = USER): Context {
   return {

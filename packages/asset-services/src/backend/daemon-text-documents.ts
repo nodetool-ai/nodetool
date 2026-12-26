@@ -7,7 +7,6 @@
  * without touching SQLite or project folders directly outside the daemon.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { lstat, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import {
   DaemonCapability,
@@ -33,8 +32,14 @@ import {
   type TextDocumentCause
 } from "../text-documents.js";
 import {
+  readConfinedRegularFile,
+  writeBytesToSafeStagingFile
+} from "./safe-staging.js";
+import {
   AssetConflictError,
+  AssetForbiddenError,
   AssetNotFoundError,
+  AssetUnavailableError,
   AssetUnsupportedError,
   AssetValidationError,
   type SaveAssetInput,
@@ -63,8 +68,20 @@ export interface DaemonTextDocumentContext {
   mapError(cause: unknown, context?: { assetId?: string }): never;
 }
 
-function errnoCode(cause: unknown): string | undefined {
-  return isRecord(cause) && isString(cause["code"]) ? cause["code"] : undefined;
+function isUnknownOutcomeError(cause: unknown): boolean {
+  if (
+    cause instanceof AssetUnavailableError &&
+    cause.details?.["outcomeUnknown"] === true
+  ) {
+    return true;
+  }
+  if (isRecord(cause)) {
+    const code = cause["code"];
+    if (code === "offline" || code === "timeout") {
+      return true;
+    }
+  }
+  return false;
 }
 
 function randomHex32(): string {
@@ -138,38 +155,10 @@ function assertValidSaveType(saveType: string): asserts saveType is TextDocument
   }
 }
 
-function appendAutosavePruneOps(
-  ops: RowsWriteOp[],
-  existingVersionsDesc: readonly Record<string, unknown>[],
-  keepAfterInsert: number
-): void {
-  const autosaveIds: string[] = [];
-  // Iterate oldest first (existingVersionsDesc is ordered version DESC).
-  for (let i = existingVersionsDesc.length - 1; i >= 0; i -= 1) {
-    const row = existingVersionsDesc[i];
-    if (
-      row &&
-      row["save_type"] === "autosave" &&
-      isString(row["id"]) &&
-      row["id"].length > 0
-    ) {
-      autosaveIds.push(row["id"]);
-    }
-  }
-  const allowedExisting = Math.max(0, keepAfterInsert - 1);
-  for (let i = 0; i + allowedExisting < autosaveIds.length; i += 1) {
-    const id = autosaveIds[i]!;
-    ops.push({
-      delete: "text_document_version",
-      id,
-      expect: { id }
-    });
-  }
-}
-
 async function readMarkdownOnDisk(
   asset: Asset,
-  absPath: string
+  projectRoot: string,
+  relSegments: readonly string[]
 ): Promise<{ text: string; rawBytes: Uint8Array } | null> {
   if (asset.metadata && asset.metadata["workspace_offline"] === true) {
     throw new AssetNotFoundError(
@@ -177,27 +166,16 @@ async function readMarkdownOnDisk(
     );
   }
   try {
-    const stats = await lstat(absPath);
-    if (stats.isSymbolicLink() || !stats.isFile()) {
+    const rawBytes = await readConfinedRegularFile(projectRoot, relSegments);
+    if (rawBytes === null) {
+      return null;
+    }
+    return { text: decodeMarkdownBytes(rawBytes), rawBytes };
+  } catch (error) {
+    if (error instanceof AssetForbiddenError) {
       throw new AssetNotFoundError(
         `The file of ${asset.name} cannot be reached in its project folder.`
       );
-    }
-  } catch (error) {
-    const code = errnoCode(error);
-    if (code === "ENOENT" || code === "ENOTDIR") {
-      return null;
-    }
-    throw error;
-  }
-  try {
-    const raw = await readFile(absPath);
-    const rawBytes = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
-    return { text: decodeMarkdownBytes(rawBytes), rawBytes };
-  } catch (error) {
-    const code = errnoCode(error);
-    if (code === "ENOENT" || code === "ENOTDIR") {
-      return null;
     }
     throw error;
   }
@@ -240,6 +218,7 @@ export function createDaemonTextDocumentBackend(
 
   async function resolveMarkdownPath(asset: Asset): Promise<{
     projectId: string;
+    folder: string;
     relSegments: string[];
     absPath: string;
   }> {
@@ -254,6 +233,7 @@ export function createDaemonTextDocumentBackend(
     const folder = await ctx.resolveProjectFolder(projectId);
     return {
       projectId,
+      folder,
       relSegments,
       absPath: join(folder, ...relSegments)
     };
@@ -318,18 +298,85 @@ export function createDaemonTextDocumentBackend(
     }
   }
 
+  /**
+   * Paginate all `autosave` versions in descending version order so pruning
+   * stays accurate even when >100 manual/other versions sit between autosaves (`TS-32`).
+   */
+  async function collectAutosavePruneOps(
+    assetId: string,
+    keepAfterInsert: number
+  ): Promise<RowsWriteOp[]> {
+    const autosaveIdsNewestFirst: string[] = [];
+    let beforeVersion: number | undefined;
+    const pageLimit = 100;
+    for (;;) {
+      const where: Record<string, unknown>[] = [
+        { column: "save_type", op: "=", value: "autosave" }
+      ];
+      if (beforeVersion !== undefined) {
+        where.push({ column: "version", op: "<", value: beforeVersion });
+      }
+      const rows = await listVersionRows(assetId, {
+        where,
+        order: [{ column: "version", direction: "desc" }],
+        limit: pageLimit,
+        columns: ["id", "version"]
+      });
+      if (rows.length === 0) {
+        break;
+      }
+      let minVersion: number | undefined;
+      for (const row of rows) {
+        if (isString(row["id"]) && row["id"].length > 0) {
+          autosaveIdsNewestFirst.push(row["id"]);
+        }
+        if (isNumber(row["version"])) {
+          minVersion =
+            minVersion === undefined
+              ? row["version"]
+              : Math.min(minVersion, row["version"]);
+        }
+      }
+      if (
+        rows.length < pageLimit ||
+        minVersion === undefined ||
+        (beforeVersion !== undefined && minVersion >= beforeVersion)
+      ) {
+        break;
+      }
+      beforeVersion = minVersion;
+    }
+    const allowedExisting = Math.max(0, keepAfterInsert - 1);
+    const ops: RowsWriteOp[] = [];
+    for (let i = allowedExisting; i < autosaveIdsNewestFirst.length; i += 1) {
+      const id = autosaveIdsNewestFirst[i];
+      if (id) {
+        ops.push({
+          delete: "text_document_version",
+          id,
+          expect: { id }
+        });
+      }
+    }
+    return ops;
+  }
+
   return {
     async read(args: {
       userId: string;
       assetId: string;
-    }): Promise<{ asset: Asset; content: string }> {
+    }): Promise<{ asset: Asset; content: string; contentHash?: string }> {
       const asset = await requireMarkdownAsset(args.userId, args.assetId);
-      const { absPath } = await resolveMarkdownPath(asset);
-      const onDisk = await readMarkdownOnDisk(asset, absPath);
+      const { folder, relSegments } = await resolveMarkdownPath(asset);
+      const onDisk = await readMarkdownOnDisk(asset, folder, relSegments);
       if (onDisk === null) {
         throw new AssetNotFoundError(`The file of ${asset.name} is missing.`);
       }
-      return { asset, content: onDisk.text };
+      return {
+        asset,
+        content: onDisk.text,
+        contentHash: sha256Hex(onDisk.rawBytes)
+      };
     },
 
     async create(args: {
@@ -359,6 +406,7 @@ export function createDaemonTextDocumentBackend(
       content: string;
       cause?: TextDocumentCause;
       expectedUpdatedAt?: string;
+      expectedContentHash?: string;
       metadata?: Record<string, unknown> | null;
     }): Promise<Asset> {
       if (args.cause) {
@@ -375,63 +423,25 @@ export function createDaemonTextDocumentBackend(
         );
       }
 
-      const { projectId, relSegments, absPath } =
+      const { projectId, folder, relSegments, absPath } =
         await resolveMarkdownPath(asset);
-      const current = await readMarkdownOnDisk(asset, absPath);
+      const current = await readMarkdownOnDisk(asset, folder, relSegments);
       const previousText = current?.text ?? null;
       const expectHash = current ? sha256Hex(current.rawBytes) : null;
+      if (
+        args.expectedContentHash !== undefined &&
+        expectHash !== args.expectedContentHash
+      ) {
+        throw new AssetConflictError(
+          `${asset.name} changed since it was read. Read it again and repeat the edit.`
+        );
+      }
       const previousTextHash =
         previousText !== null ? textDocumentContentHash(previousText) : null;
 
-      const existingVersions = args.cause
-        ? await listVersionRows(asset.id, {
-            order: [{ column: "version", direction: "desc" }],
-            limit: 100,
-            columns: [
-              "id",
-              "version",
-              "name",
-              "save_type",
-              "cause_id",
-              "content_hash",
-              "created_at"
-            ]
-          })
-        : [];
-
-      const stageName =
-        basename(relSegments[relSegments.length - 1] ?? "") || "document.md";
-      let handle = "";
-      let stagePath = "";
-      try {
-        const stageReply = await ctx.call(
-          "assets.stage",
-          {
-            projectId,
-            name: stageName,
-            contentType: MARKDOWN_CONTENT_TYPE
-          },
-          undefined,
-          { priority: 0 }
-        );
-        const result = isRecord(stageReply.result) ? stageReply.result : {};
-        handle = isString(result["handle"]) ? result["handle"] : "";
-        stagePath = isString(result["path"]) ? result["path"] : "";
-        if (!handle || !stagePath) {
-          throw new Error("assets.stage returned no handle or path");
-        }
-      } catch (error) {
-        ctx.mapError(error, { assetId: asset.id });
-      }
-
+      // Run all version and autosave-prune reads BEFORE staging so no post-stage
+      // await can fail outside the staging handle's discard guard (TS-25, TS-32).
       const nextBytes = textEncoder.encode(args.content);
-      try {
-        await writeFile(stagePath, nextBytes);
-      } catch (error) {
-        await discardQuietly(handle);
-        throw error;
-      }
-
       const pHash = partialContentHash(nextBytes);
       const baseMeta: Record<string, unknown> =
         args.metadata !== undefined
@@ -462,13 +472,18 @@ export function createDaemonTextDocumentBackend(
         previousTextHash !== null &&
         previousText !== args.content
       ) {
+        const newestRows = await listVersionRows(asset.id, {
+          order: [{ column: "version", direction: "desc" }],
+          limit: 1,
+          columns: ["id", "version", "save_type", "cause_id", "content_hash"]
+        });
+        const newest = newestRows[0];
         const causeId = args.cause.causeId ?? null;
         let foundCause = false;
         if (causeId) {
-          foundCause = existingVersions.some(
-            (row) => row["cause_id"] === causeId
-          );
-          if (!foundCause && existingVersions.length >= 100) {
+          if (newest?.["cause_id"] === causeId) {
+            foundCause = true;
+          } else {
             const byCause = await listVersionRows(asset.id, {
               where: [{ column: "cause_id", op: "=", value: causeId }],
               limit: 1,
@@ -481,7 +496,6 @@ export function createDaemonTextDocumentBackend(
           const automatic =
             args.cause.saveType === "agent_turn" ||
             args.cause.saveType === "autosave";
-          const newest = existingVersions[0];
           const dupNewest =
             automatic &&
             newest !== undefined &&
@@ -505,17 +519,45 @@ export function createDaemonTextDocumentBackend(
               }
             });
             if (args.cause.saveType === "autosave") {
-              appendAutosavePruneOps(
-                ops,
-                existingVersions,
-                KEPT_AUTOSAVE_VERSIONS
+              ops.push(
+                ...(await collectAutosavePruneOps(
+                  asset.id,
+                  KEPT_AUTOSAVE_VERSIONS
+                ))
               );
             }
           }
         }
       }
 
+      const stageName =
+        basename(relSegments[relSegments.length - 1] ?? "") || "document.md";
+      let handle = "";
+      let stagePath = "";
       try {
+        const stageReply = await ctx.call(
+          "assets.stage",
+          {
+            projectId,
+            name: stageName,
+            contentType: MARKDOWN_CONTENT_TYPE
+          },
+          undefined,
+          { priority: 0 }
+        );
+        const result = isRecord(stageReply.result) ? stageReply.result : {};
+        handle = isString(result["handle"]) ? result["handle"] : "";
+        stagePath = isString(result["path"]) ? result["path"] : "";
+        if (!handle || !stagePath) {
+          throw new Error("assets.stage returned no handle or path");
+        }
+      } catch (error) {
+        ctx.mapError(error, { assetId: asset.id });
+      }
+
+      // Single post-stage lifetime guard covering safe write and publication (TS-17, TS-25).
+      try {
+        await writeBytesToSafeStagingFile(stagePath, nextBytes);
         await sendRowsWrite({
           mutationId: randomHex32(),
           ops,
@@ -531,7 +573,9 @@ export function createDaemonTextDocumentBackend(
           ]
         });
       } catch (error) {
-        await discardQuietly(handle);
+        if (!isUnknownOutcomeError(error)) {
+          await discardQuietly(handle);
+        }
         throw error;
       }
 
@@ -606,12 +650,12 @@ export function createDaemonTextDocumentBackend(
         }
       }
 
-      const existingVersions = await listVersionRows(asset.id, {
+      const newestRows = await listVersionRows(asset.id, {
         order: [{ column: "version", direction: "desc" }],
-        limit: 100,
-        columns: ["id", "version", "save_type", "content_hash"]
+        limit: 1,
+        columns: ["id", "version"]
       });
-      const newest = existingVersions[0];
+      const newest = newestRows[0];
       const nextVer =
         newest && isNumber(newest["version"]) ? newest["version"] + 1 : 1;
       const verRow: Record<string, unknown> = {
@@ -630,7 +674,9 @@ export function createDaemonTextDocumentBackend(
         { put: "text_document_version", values: verRow }
       ];
       if (args.cause.saveType === "autosave") {
-        appendAutosavePruneOps(ops, existingVersions, KEPT_AUTOSAVE_VERSIONS);
+        ops.push(
+          ...(await collectAutosavePruneOps(asset.id, KEPT_AUTOSAVE_VERSIONS))
+        );
       }
 
       await sendRowsWrite({
@@ -739,7 +785,7 @@ export function createDaemonTextDocumentBackend(
       }
       const asset = await requireMarkdownAsset(args.userId, args.assetId);
       const baseAt = asset.updated_at;
-      const { projectId, relSegments, absPath } =
+      const { projectId, folder, relSegments, absPath } =
         await resolveMarkdownPath(asset);
 
       // Query requested version directly by (asset_id, version) so retained manual
@@ -765,7 +811,7 @@ export function createDaemonTextDocumentBackend(
       const newestNum = newest ? newest.version : 0;
       const newestHash = newest ? newest.content_hash : "";
 
-      const current = await readMarkdownOnDisk(asset, absPath);
+      const current = await readMarkdownOnDisk(asset, folder, relSegments);
       const currentText = current?.text ?? null;
       if (currentText !== null && currentText === restored.content) {
         return {
@@ -806,13 +852,6 @@ export function createDaemonTextDocumentBackend(
       }
 
       const restoredBytes = textEncoder.encode(restored.content);
-      try {
-        await writeFile(stagePath, restoredBytes);
-      } catch (error) {
-        await discardQuietly(handle);
-        throw error;
-      }
-
       const pHash = partialContentHash(restoredBytes);
       const restoredHash = textDocumentContentHash(restored.content);
       const nextMeta: Record<string, unknown> = { ...(asset.metadata ?? {}) };
@@ -879,6 +918,7 @@ export function createDaemonTextDocumentBackend(
       });
 
       try {
+        await writeBytesToSafeStagingFile(stagePath, restoredBytes);
         await sendRowsWrite({
           mutationId: randomHex32(),
           ops,
@@ -894,7 +934,9 @@ export function createDaemonTextDocumentBackend(
           ]
         });
       } catch (error) {
-        await discardQuietly(handle);
+        if (!isUnknownOutcomeError(error)) {
+          await discardQuietly(handle);
+        }
         throw error;
       }
 

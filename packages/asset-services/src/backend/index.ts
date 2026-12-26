@@ -4,6 +4,7 @@
  * backend resolver.
  */
 export * from "./types.js";
+export * from "./safe-staging.js";
 export * from "./tree-pages.js";
 export * from "./workspace-backend.js";
 export * from "./daemon-text-documents.js";

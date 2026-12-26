@@ -126,27 +126,34 @@ export const workflowRequestBodySchema = z.object({
   expected_updated_at: unchecked<string>()
 });
 
-/** `POST /api/assets` — the JSON body, or the multipart `json`/`asset` field. */
+/**
+ * `POST /api/assets` and `POST /api/assets/replace` — strict validation of
+ * JSON body or multipart `json`/`asset` field (`TS-16`).
+ *
+ * Invalid replacement targets, optimistic concurrency revisions
+ * (`expected_updated_at`), durations, sizes, provenance IDs, or metadata
+ * objects fail validation with HTTP 400 rather than silently stripping guards.
+ */
 export const assetCreateBodySchema = z.object({
-  replace_id: lenientString(),
-  expected_updated_at: lenientString(),
-  duration: unchecked<number | null>(),
-  name: lenientString(),
-  content_type: lenientString(),
-  parent_id: lenientString(),
-  workflow_id: unchecked<string | null>(),
-  node_id: unchecked<string | null>(),
-  job_id: unchecked<string | null>(),
-  timeline_id: unchecked<string | null>(),
-  sketch_document_id: unchecked<string | null>(),
-  metadata: unchecked<Record<string, unknown> | null>(),
-  project_id: lenientString(),
+  replace_id: z.string().min(1).optional(),
+  expected_updated_at: z.string().min(1).optional(),
+  duration: z.number().finite().nonnegative().nullable().optional(),
+  name: z.string().optional(),
+  content_type: z.string().optional(),
+  parent_id: z.string().optional(),
+  workflow_id: z.string().nullable().optional(),
+  node_id: z.string().nullable().optional(),
+  job_id: z.string().nullable().optional(),
+  timeline_id: z.string().nullable().optional(),
+  sketch_document_id: z.string().nullable().optional(),
+  metadata: z.record(z.string(), z.unknown()).nullable().optional(),
+  project_id: z.string().optional(),
   /**
    * Directory in the project folder the file was dropped on, relative to the
    * folder. Unset, an upload goes to `Imported/`.
    */
-  directory: lenientString(),
-  size: unchecked<number | null>()
+  directory: z.string().optional(),
+  size: z.number().int().nonnegative().nullable().optional()
 });
 
 /** The asset body as the route reads it: every field may be absent. */

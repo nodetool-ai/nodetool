@@ -8,9 +8,8 @@
  * silent partial routing splits.
  */
 import { randomBytes } from "node:crypto";
-import { copyFile, open, readFile, unlink, writeFile } from "node:fs/promises";
+import { readFile, unlink } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
-import { isDeepStrictEqual } from "node:util";
 import {
   DaemonCapability,
   DaemonClient,
@@ -45,6 +44,12 @@ import {
 import type { AssetReferenceHit } from "../asset-references.js";
 import { thumbnailKey } from "../thumbnail.js";
 import { createDaemonTextDocumentBackend } from "./daemon-text-documents.js";
+import {
+  assertStrictAssetId,
+  copyFileToSafeStagingFile,
+  writeBytesToSafeStagingFile,
+  writeStreamToSafeStagingFile
+} from "./safe-staging.js";
 import { pageAssetTree } from "./tree-pages.js";
 import {
   AssetBackendError,
@@ -52,6 +57,7 @@ import {
   AssetForbiddenError,
   AssetInUseError,
   AssetNotFoundError,
+  AssetPayloadTooLargeError,
   AssetUnavailableError,
   AssetUnsupportedError,
   AssetValidationError,
@@ -177,6 +183,19 @@ function errnoCode(cause: unknown): string | undefined {
   return isRecord(cause) && isString(cause["code"]) ? cause["code"] : undefined;
 }
 
+function extractWelcomeOwner(welcome: Welcome | undefined): string | undefined {
+  if (!isRecord(welcome)) {
+    return undefined;
+  }
+  if (isString(welcome["owner"]) && welcome["owner"].length > 0) {
+    return welcome["owner"];
+  }
+  if (isString(welcome["userId"]) && welcome["userId"].length > 0) {
+    return welcome["userId"];
+  }
+  return undefined;
+}
+
 function replyBody(reply: CallResult): DaemonReplyBody {
   if (reply.payload && reply.payload.byteLength > 0) {
     // SAFETY: JSON.parse of a daemon UTF-8 payload returns a JSON value covered by DaemonReplyBody.
@@ -233,10 +252,14 @@ function toAsset(raw: DaemonReplyBody, ownerUserId: string): Asset {
       normalized["metadata"] = null;
     }
   }
-  if (!isString(normalized["user_id"]) || !normalized["user_id"]) {
-    normalized["user_id"] = ownerUserId;
+  const rawUserId = normalized["user_id"];
+  if (isString(rawUserId) && rawUserId.length > 0 && rawUserId !== ownerUserId) {
+    throw new AssetForbiddenError(
+      `Daemon returned an asset row belonging to user "${rawUserId}" instead of local owner "${ownerUserId}"`
+    );
   }
-  const uid = String(normalized["user_id"]);
+  normalized["user_id"] = ownerUserId;
+  const uid = ownerUserId;
   const rawProject = isString(normalized["project_id"])
     ? normalized["project_id"]
     : "default";
@@ -253,6 +276,18 @@ function toAsset(raw: DaemonReplyBody, ownerUserId: string): Asset {
     );
   }
   return new Asset(normalized);
+}
+
+function optionalPayloadRecord(reply: CallResult): Record<string, unknown> | null {
+  if (!reply.payload || reply.payload.byteLength === 0) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(utf8Decoder.decode(reply.payload));
+    return isRecord(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
 }
 
 function advertisedCapabilitiesOf(
@@ -387,8 +422,9 @@ export function mapDaemonError(
       throw new AssetConflictError(message, details);
     case "not_found":
       throw new AssetNotFoundError(message, details);
-    case "validation":
     case "too_large":
+      throw new AssetPayloadTooLargeError(message, details);
+    case "validation":
       if (message.includes("shipped style preset")) {
         throw new AssetForbiddenError(message, details);
       }
@@ -405,11 +441,16 @@ export function mapDaemonError(
     case "schema_too_new":
     case "schema_downgrade":
       throw new AssetUnsupportedError(message, details);
-    case "unavailable":
     case "offline":
+    case "timeout":
+      throw new AssetUnavailableError(message, {
+        ...(details ?? {}),
+        daemonCode: code,
+        outcomeUnknown: true
+      });
+    case "unavailable":
     case "busy":
     case "shutting_down":
-    case "timeout":
     case "closed":
     case "no_daemon":
     case "daemon_not_found":
@@ -419,8 +460,14 @@ export function mapDaemonError(
     case "manifest_mismatch":
     case "other_database":
     case "wrong_database":
-    case "endpoint_dir":
-      throw new AssetUnavailableError(message, details);
+    case "endpoint_dir": {
+      const outcomeUnknown = details?.["subject"] === "outcome_unknown";
+      throw new AssetUnavailableError(message, {
+        ...(details ?? {}),
+        daemonCode: code,
+        ...(outcomeUnknown && { outcomeUnknown: true })
+      });
+    }
     case "cancelled":
       throw cause;
     default:
@@ -431,72 +478,41 @@ export function mapDaemonError(
   }
 }
 
-// ── Abort-aware stream writer for daemon staging files ──────────────────────
-
-async function nextChunkWithAbort(
-  iterator: AsyncIterator<Uint8Array>,
-  signal?: AbortSignal
-): Promise<IteratorResult<Uint8Array>> {
-  if (!signal) {
-    return iterator.next();
-  }
-  signal.throwIfAborted();
-  let onAbort: (() => void) | null = null;
-  const abortPromise = new Promise<never>((_resolve, reject) => {
-    onAbort = () => {
-      reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
-    };
-    signal.addEventListener("abort", onAbort, { once: true });
-  });
-  try {
-    return await Promise.race([iterator.next(), abortPromise]);
-  } catch (error) {
-    await iterator.return?.().catch(() => undefined);
-    throw error;
-  } finally {
-    if (onAbort) {
-      signal.removeEventListener("abort", onAbort);
-    }
-  }
-}
-
-async function writeStreamToStagingFile(
-  targetPath: string,
-  stream: AsyncIterable<Uint8Array>,
-  signal?: AbortSignal
-): Promise<void> {
-  signal?.throwIfAborted();
-  const iterator = stream[Symbol.asyncIterator]();
-  const handle = await open(targetPath, "w");
-  try {
-    for (;;) {
-      const step = await nextChunkWithAbort(iterator, signal);
-      if (step.done) {
-        break;
-      }
-      if (step.value.byteLength > 0) {
-        await handle.write(step.value);
-      }
-    }
-    signal?.throwIfAborted();
-  } finally {
-    await handle.close();
-  }
-}
-
 async function writeSourceToStagingFile(
   stagingPath: string,
   source: AssetBytesSource
 ): Promise<void> {
   if (source.kind === "bytes") {
-    await writeFile(stagingPath, source.bytes);
+    await writeBytesToSafeStagingFile(stagingPath, source.bytes);
     return;
   }
   if (source.kind === "file") {
-    await copyFile(source.localPath, stagingPath);
+    await copyFileToSafeStagingFile(source.localPath, stagingPath);
     return;
   }
-  await writeStreamToStagingFile(stagingPath, source.stream, source.signal);
+  await writeStreamToSafeStagingFile(stagingPath, source.stream, source.signal);
+}
+
+function isUnknownOutcomeDaemonError(cause: unknown): boolean {
+  if (
+    cause instanceof AssetUnavailableError &&
+    cause.details?.["outcomeUnknown"] === true
+  ) {
+    return true;
+  }
+  if (!isRecord(cause)) {
+    return false;
+  }
+  const code = cause["code"];
+  if (code === "offline" || code === "timeout") {
+    return true;
+  }
+  const data = isRecord(cause["data"])
+    ? cause["data"]
+    : isRecord(cause["details"])
+      ? cause["details"]
+      : undefined;
+  return data?.["subject"] === "outcome_unknown";
 }
 
 // ── DaemonAssetBackend ──────────────────────────────────────────────────────
@@ -514,9 +530,23 @@ export class DaemonAssetBackend implements AssetBackend {
     client: AssetDaemonClient,
     options: DaemonAssetBackendOptions = {}
   ) {
+    if (
+      options.ownerUserId !== undefined &&
+      options.ownerUserId !== LOCAL_USER_ID
+    ) {
+      throw new AssetForbiddenError(
+        `DaemonAssetBackend only serves local owner "${LOCAL_USER_ID}" (got "${options.ownerUserId}")`
+      );
+    }
     assertDaemonAssetCapabilities(client);
+    const welcomeOwner = extractWelcomeOwner(client.welcome);
+    if (welcomeOwner !== undefined && welcomeOwner !== LOCAL_USER_ID) {
+      throw new AssetForbiddenError(
+        `Daemon welcome owner "${welcomeOwner}" does not match local owner "${LOCAL_USER_ID}"`
+      );
+    }
     this.client = client;
-    this.ownerUserId = options.ownerUserId ?? LOCAL_USER_ID;
+    this.ownerUserId = LOCAL_USER_ID;
     this.validateExternalPath = options.validateExternalPath;
     this.textDocuments = createDaemonTextDocumentBackend({
       ownerUserId: this.ownerUserId,
@@ -556,6 +586,42 @@ export class DaemonAssetBackend implements AssetBackend {
         if (welcome !== pinnedWelcome) {
           throw new AssetUnavailableError(
             "The asset daemon reconnected during staging"
+          );
+        }
+        extra.assertWelcome?.(welcome);
+      }
+    };
+  }
+
+  /**
+   * Call options for committed-handle import replay (`TS-23`): verifies the
+   * reconnected daemon serves the exact same database and required
+   * capabilities instead of rejecting a new `Welcome` object by identity.
+   */
+  private sameDatabaseCallOptions(extra: CallOptions = {}): CallOptions {
+    const expectedDatabase = this.client.welcome?.database;
+    const expectedOwner = this.ownerUserId;
+    const reqCaps = [
+      DaemonCapability.assetsUnified,
+      ...(extra.requireCapabilities ?? [])
+    ];
+    return {
+      ...extra,
+      requireCapabilities: [...new Set(reqCaps)],
+      assertWelcome(welcome) {
+        if (
+          expectedDatabase &&
+          welcome.database &&
+          welcome.database !== expectedDatabase
+        ) {
+          throw new AssetUnavailableError(
+            "The asset daemon reconnected to a different database"
+          );
+        }
+        const owner = extractWelcomeOwner(welcome);
+        if (owner !== undefined && owner !== expectedOwner) {
+          throw new AssetForbiddenError(
+            `Daemon welcome owner "${owner}" does not match local owner "${expectedOwner}"`
           );
         }
         extra.assertWelcome?.(welcome);
@@ -758,6 +824,120 @@ export class DaemonAssetBackend implements AssetBackend {
       throw new AssetValidationError("pageSize must be a positive integer");
     }
 
+    // Explicit flat project-wide listing across all folders (omits synthetic
+    // directories so resource providers see nested project files, `TS-29`).
+    if (args.flat && !args.search) {
+      const where: Record<string, unknown>[] = [];
+      if (args.projectId !== undefined) {
+        const personalId = `personal:${this.ownerUserId}`;
+        if (args.projectId === "default" || args.projectId === personalId) {
+          where.push({
+            column: "project_id",
+            op: "in",
+            value: ["default", personalId]
+          });
+        } else {
+          where.push({
+            column: "project_id",
+            op: "=",
+            value: args.projectId
+          });
+        }
+      }
+      if (args.parentId !== undefined) {
+        where.push({ column: "parent_id", op: "=", value: args.parentId });
+      }
+      if (args.workflowId !== undefined) {
+        where.push({ column: "workflow_id", op: "=", value: args.workflowId });
+      }
+      if (args.nodeId !== undefined) {
+        where.push({ column: "node_id", op: "=", value: args.nodeId });
+      }
+      if (args.jobId !== undefined) {
+        where.push({ column: "job_id", op: "=", value: args.jobId });
+      }
+      if (args.timelineId !== undefined) {
+        where.push({ column: "timeline_id", op: "=", value: args.timelineId });
+      }
+      if (args.favorite !== undefined) {
+        where.push({ column: "favorite", op: "=", value: args.favorite });
+      }
+      if (args.contentType !== undefined && !args.contentType.endsWith("/")) {
+        where.push({
+          column: "content_type",
+          op: "=",
+          value: args.contentType
+        });
+      }
+
+      const collected: Asset[] = [];
+      let cursor = args.cursor;
+      let nextCursor: string | null = null;
+      const seenCursors = new Set<string>();
+      for (;;) {
+        const remaining = pageSize - collected.length;
+        const limit = Math.min(Math.max(remaining, 1), 1000);
+        let body: unknown;
+        try {
+          body = replyBody(
+            await this.callDaemon(
+              "rows.list",
+              defined({
+                kind: "asset",
+                where: where.length > 0 ? where : undefined,
+                order: [{ column: "created_at", direction: "desc" }],
+                limit,
+                cursor
+              }),
+              undefined,
+              { requireCapabilities: [DaemonCapability.storeGeneric] }
+            )
+          );
+        } catch (error) {
+          mapDaemonError(error);
+        }
+        const rawRows =
+          isRecord(body) && Array.isArray(body["rows"])
+            ? body["rows"].filter(isRecord)
+            : Array.isArray(body)
+              ? body.filter(isRecord)
+              : [];
+        const rawNext =
+          isRecord(body) && isString(body["next"]) && body["next"].length > 0
+            ? body["next"]
+            : null;
+        for (const row of rawRows) {
+          const asset = toAsset(row, this.ownerUserId);
+          if (isSystemEntityMetadata(asset.metadata)) {
+            continue;
+          }
+          if (
+            args.contentType !== undefined &&
+            args.contentType.endsWith("/") &&
+            !asset.content_type.startsWith(args.contentType)
+          ) {
+            continue;
+          }
+          collected.push(asset);
+          if (collected.length >= pageSize) {
+            break;
+          }
+        }
+        nextCursor = rawNext;
+        if (
+          collected.length >= pageSize ||
+          !nextCursor ||
+          seenCursors.has(nextCursor) ||
+          rawRows.length === 0
+        ) {
+          break;
+        }
+        seenCursors.add(nextCursor);
+        cursor = nextCursor;
+      }
+      return { assets: collected, next: nextCursor };
+    }
+
     const query = defined({
       parent_id: args.parentId,
       project_id: args.projectId,
@@ -818,12 +998,58 @@ export class DaemonAssetBackend implements AssetBackend {
           throw new AssetNotFoundError("Folder not found");
         }
       }
+      // Unpaged recursive traversal drains all native continuation cursors
+      // rather than silently stopping at 10,000 files (`TS-28`).
+      if (args.pageSize === undefined) {
+        const allAssets: Asset[] = [];
+        const seenCursors = new Set<string>();
+        let cursor = args.cursor;
+        for (;;) {
+          const query = defined({
+            project_id: projectId,
+            parent_id: args.id,
+            recursive: true,
+            cursor,
+            page_size: 10_000
+          });
+          let body: unknown;
+          try {
+            body = replyBody(
+              await this.callDaemon("rows.list", {
+                kind: "asset",
+                recursive: true,
+                query
+              })
+            );
+          } catch (error) {
+            mapDaemonError(error);
+          }
+          if (!isRecord(body) || !Array.isArray(body["assets"])) {
+            throw new AssetUnavailableError("The daemon answered no asset tree");
+          }
+          const pageAssets = body["assets"]
+            .map((row) => toAsset(isRecord(row) ? row : null, this.ownerUserId))
+            .filter((asset) => !isSystemEntityMetadata(asset.metadata));
+          allAssets.push(...pageAssets);
+          const next =
+            isString(body["next"]) && body["next"].length > 0
+              ? body["next"]
+              : null;
+          if (!next || seenCursors.has(next)) {
+            break;
+          }
+          seenCursors.add(next);
+          cursor = next;
+        }
+        return { assets: allAssets, next: null };
+      }
+
       const query = defined({
         project_id: projectId,
         parent_id: args.id,
         recursive: true,
         cursor: args.cursor,
-        page_size: args.pageSize ?? 10_000
+        page_size: args.pageSize
       });
       let body: unknown;
       try {
@@ -998,6 +1224,9 @@ export class DaemonAssetBackend implements AssetBackend {
 
   async stage(input: StageAssetInput): Promise<StagedAssetHandle> {
     this.assertOwnerOrForbidden(input.userId);
+    if (input.assetId !== undefined) {
+      assertStrictAssetId(input.assetId, "assetId");
+    }
     const contentType = normalizeAssetContentType(
       input.contentType,
       input.name
@@ -1077,10 +1306,12 @@ export class DaemonAssetBackend implements AssetBackend {
       try {
         const reply = await this.callDaemon("assets.replaceBytes", params);
         this.stagedHandles.delete(input.handle);
-        return {
+        const committed = {
           asset: toAsset(replyBody(reply), this.ownerUserId),
           replayed: false
         };
+        input.onCommitted?.(committed);
+        return committed;
       } catch (error) {
         mapDaemonError(error, { assetId: tracked.replaceAssetId });
       }
@@ -1098,13 +1329,20 @@ export class DaemonAssetBackend implements AssetBackend {
       sketchDocumentId: input.provenance?.sketch_document_id
     });
     try {
-      const reply = await this.callDaemon("assets.import", params);
+      const reply = await this.callDaemon(
+        "assets.import",
+        params,
+        undefined,
+        this.sameDatabaseCallOptions()
+      );
       this.stagedHandles.delete(input.handle);
       const result = isRecord(reply.result) ? reply.result : {};
-      return {
+      const committed = {
         asset: toAsset(replyBody(reply), this.ownerUserId),
         replayed: result["replayed"] === true
       };
+      input.onCommitted?.(committed);
+      return committed;
     } catch (error) {
       mapDaemonError(error);
     }
@@ -1120,8 +1358,103 @@ export class DaemonAssetBackend implements AssetBackend {
     }
   }
 
+  async adoptWorkspaceFile(args: {
+    userId: string;
+    projectId: string;
+    path: string;
+    name: string;
+    contentType: string;
+    size: number;
+    modifiedAt: number;
+    partialHash: string;
+  }): Promise<Asset> {
+    this.assertOwnerOrForbidden(args.userId);
+    const existing = await this.findByWorkspacePath({
+      userId: args.userId,
+      projectId: args.projectId,
+      path: args.path
+    });
+    if (existing) {
+      return existing;
+    }
+    const id = createTimeOrderedUuid();
+    const now = new Date().toISOString();
+    const contentType = normalizeAssetContentType(args.contentType, args.name);
+    const projectId = answeredProject(this.ownerUserId, args.projectId);
+    const rowValues: Record<string, unknown> = {
+      id,
+      user_id: this.ownerUserId,
+      parent_id: this.ownerUserId,
+      file_id: null,
+      name: args.name,
+      content_type: contentType,
+      size: args.size,
+      duration: null,
+      metadata: {
+        workspace_size: args.size,
+        workspace_mtime: args.modifiedAt,
+        workspace_hash: args.partialHash
+      },
+      sketch_document_id: null,
+      workflow_id: null,
+      node_id: null,
+      job_id: null,
+      timeline_id: null,
+      project_id: projectId,
+      external_path: null,
+      workspace_path: args.path,
+      content_hash: null,
+      favorite: false,
+      created_at: now,
+      updated_at: now
+    };
+    const mutationId = randomBytes(16).toString("hex");
+    const body = {
+      mutationId,
+      ops: [{ put: "asset", values: rowValues }],
+      events: [
+        {
+          kind: "asset",
+          id,
+          projectId,
+          change: "created",
+          revision: { updatedAt: now }
+        } satisfies WriteEvent
+      ]
+    };
+    try {
+      await this.callDaemon(
+        "rows.write",
+        { mutationId },
+        utf8Encoder.encode(JSON.stringify(body)),
+        { requireCapabilities: [DaemonCapability.storeGeneric] }
+      );
+    } catch (error) {
+      const raced = await this.findByWorkspacePath({
+        userId: args.userId,
+        projectId: args.projectId,
+        path: args.path
+      }).catch(() => null);
+      if (raced) {
+        return raced;
+      }
+      mapDaemonError(error, { assetId: id });
+    }
+    return toAsset(rowValues, this.ownerUserId);
+  }
+
   async save(input: SaveAssetInput): Promise<Asset> {
+    const { asset } = await this.saveDetailed(input);
+    return asset;
+  }
+
+  async saveDetailed(
+    input: SaveAssetInput
+  ): Promise<{ asset: Asset; replayed: boolean }> {
     this.assertOwnerOrForbidden(input.userId);
+    if (input.id !== undefined) {
+      assertStrictAssetId(input.id, "id");
+    }
 
     // Row-only metadata asset (no file bytes) via store.generic.v1 `rows.write`.
     if (input.source === null || input.source === undefined) {
@@ -1131,7 +1464,7 @@ export class DaemonAssetBackend implements AssetBackend {
           id: input.id
         });
         if (existing) {
-          return existing;
+          return { asset: existing, replayed: true };
         }
       }
       const id = input.id ?? createTimeOrderedUuid();
@@ -1188,11 +1521,11 @@ export class DaemonAssetBackend implements AssetBackend {
       } catch (error) {
         mapDaemonError(error, { assetId: id });
       }
-      return toAsset(rowValues, this.ownerUserId);
+      return { asset: toAsset(rowValues, this.ownerUserId), replayed: false };
     }
 
     if (input.existingAssetId) {
-      return this.update({
+      const updated = await this.update({
         userId: input.userId,
         id: input.existingAssetId,
         contentType: input.contentType,
@@ -1200,9 +1533,11 @@ export class DaemonAssetBackend implements AssetBackend {
         duration: input.duration,
         metadata: input.metadata ?? undefined
       });
+      return { asset: updated, replayed: false };
     }
 
-    const opts = this.pinnedCallOptions();
+    const stageOpts = this.pinnedCallOptions();
+    const importOpts = this.sameDatabaseCallOptions();
     const contentType = normalizeAssetContentType(
       input.contentType,
       input.name
@@ -1223,7 +1558,7 @@ export class DaemonAssetBackend implements AssetBackend {
         "assets.stage",
         stageParams,
         undefined,
-        opts
+        stageOpts
       );
     } catch (error) {
       if (input.source.kind === "stream") {
@@ -1258,22 +1593,15 @@ export class DaemonAssetBackend implements AssetBackend {
           "assets.import",
           { handle },
           undefined,
-          opts
+          importOpts
         );
-        return toAsset(replyBody(importReply), this.ownerUserId);
+        return {
+          asset: toAsset(replyBody(importReply), this.ownerUserId),
+          replayed: true
+        };
       } catch (error) {
         mapDaemonError(error, { assetId });
       }
-    }
-
-    try {
-      await writeSourceToStagingFile(stagingPath!, input.source);
-      if (input.onStaged) {
-        await input.onStaged({ handle, assetId, stagingPath });
-      }
-    } catch (error) {
-      await this.discardQuietly(handle, opts);
-      throw error;
     }
 
     const importParams = defined({
@@ -1287,18 +1615,37 @@ export class DaemonAssetBackend implements AssetBackend {
       timelineId: input.provenance?.timeline_id,
       sketchDocumentId: input.provenance?.sketch_document_id
     });
+
+    // Single lifetime guard covering staging write, `onStaged`, and `assets.import` (TS-23, TS-25).
     try {
+      if (!stagingPath) {
+        throw new AssetUnavailableError(
+          "The daemon answered no asset staging path"
+        );
+      }
+      await writeSourceToStagingFile(stagingPath, input.source);
+      if (input.onStaged) {
+        await input.onStaged({ handle, assetId, stagingPath });
+      }
       const importReply = await this.callDaemon(
         "assets.import",
         importParams,
         undefined,
-        opts
+        importOpts
       );
-      return toAsset(replyBody(importReply), this.ownerUserId);
+      const importResult = isRecord(importReply.result)
+        ? importReply.result
+        : {};
+      return {
+        asset: toAsset(replyBody(importReply), this.ownerUserId),
+        replayed: importResult["replayed"] === true
+      };
     } catch (error) {
-      const code = isRecord(error) ? error["code"] : undefined;
-      if (code !== "offline" && code !== "timeout") {
-        await this.discardQuietly(handle, opts);
+      if (!isUnknownOutcomeDaemonError(error)) {
+        await this.discardQuietly(handle, importOpts);
+      }
+      if (error instanceof AssetBackendError) {
+        throw error;
       }
       mapDaemonError(error, { assetId });
     }
@@ -1330,16 +1677,8 @@ export class DaemonAssetBackend implements AssetBackend {
 
   async update(input: UpdateAssetInput): Promise<Asset> {
     this.assertOwnerOrNotFound(input.userId);
-
-    const hasMetaUpdates =
-      input.name !== undefined ||
-      input.parentId !== undefined ||
-      input.favorite !== undefined ||
-      input.tags !== undefined ||
-      input.metadata !== undefined ||
-      input.timelineId !== undefined ||
-      input.sketchDocumentId !== undefined ||
-      input.size !== undefined;
+    const normalizedParentId =
+      input.parentId === null ? this.ownerUserId : input.parentId;
 
     if (!input.source) {
       let expectedMetadata = input.expectedMetadata;
@@ -1356,7 +1695,7 @@ export class DaemonAssetBackend implements AssetBackend {
       const params = defined({
         id: input.id,
         name: input.name,
-        parentId: input.parentId,
+        parentId: normalizedParentId,
         favorite: input.favorite,
         tags: input.tags !== undefined ? [...input.tags] : undefined,
         metadata: input.metadata,
@@ -1377,68 +1716,41 @@ export class DaemonAssetBackend implements AssetBackend {
     }
 
     // Combined or pure byte replacement (`input.source` is present).
-    let current = await this.get({ userId: input.userId, id: input.id });
-    if (!current) {
-      if (input.source.kind === "stream") {
+    // Stage bytes FIRST and send ALL metadata + byte updates in ONE single
+    // atomic `assets.replaceBytes` call so partial commits are impossible (`TS-19`).
+    const closeStream = async (): Promise<void> => {
+      if (input.source?.kind === "stream") {
         await input.source.stream[Symbol.asyncIterator]().return?.().catch(() => undefined);
       }
+    };
+
+    const current = await this.get({ userId: input.userId, id: input.id });
+    if (!current) {
+      await closeStream();
       throw new AssetNotFoundError("Asset not found");
     }
     if (isSystemEntityMetadata(current.metadata)) {
-      if (input.source.kind === "stream") {
-        await input.source.stream[Symbol.asyncIterator]().return?.().catch(() => undefined);
-      }
+      await closeStream();
       throw new AssetForbiddenError(
         `"${current.name || current.id}" is a shipped style preset and cannot be changed.`
       );
     }
-
-    let expectedUpdatedAt = input.expectedUpdatedAt;
-    if (hasMetaUpdates) {
-      const expectedMetadata =
-        input.metadata !== undefined && input.expectedMetadata === undefined
-          ? (current.metadata ?? null)
-          : input.expectedMetadata;
-      const metaParams = defined({
-        id: current.id,
-        name: input.name,
-        parentId: input.parentId,
-        favorite: input.favorite,
-        tags: input.tags !== undefined ? [...input.tags] : undefined,
-        metadata: input.metadata,
-        expectedMetadata,
-        expectedUpdatedAt,
-        timelineId: input.timelineId,
-        sketchDocumentId: input.sketchDocumentId
-      });
-      try {
-        const metaReply = await this.callDaemon(
-          "assets.updateMetadata",
-          metaParams
-        );
-        current = toAsset(replyBody(metaReply), this.ownerUserId);
-        expectedUpdatedAt = current.updated_at;
-      } catch (error) {
-        if (input.source.kind === "stream") {
-          await input.source.stream[Symbol.asyncIterator]().return?.().catch(() => undefined);
-        }
-        mapDaemonError(error, { assetId: current.id });
-      }
-    } else if (
-      input.expectedMetadata !== undefined &&
-      !isDeepStrictEqual(current.metadata ?? null, input.expectedMetadata)
-    ) {
-      if (input.source.kind === "stream") {
-        await input.source.stream[Symbol.asyncIterator]().return?.().catch(() => undefined);
-      }
-      throw new AssetConflictError(
-        "Asset metadata changed. Reload it and try again."
+    if (current.external_path) {
+      await closeStream();
+      throw new AssetValidationError(
+        "This asset references a file in place. Relink it to another file instead of replacing its data"
       );
     }
 
+    const expectedMetadata =
+      input.metadata !== undefined && input.expectedMetadata === undefined
+        ? (current.metadata ?? null)
+        : input.expectedMetadata;
+
     const opts = this.pinnedCallOptions();
+    const nextName = input.name ?? current.name;
     const nextContentType = input.contentType
-      ? normalizeAssetContentType(input.contentType, current.name)
+      ? normalizeAssetContentType(input.contentType, nextName)
       : current.content_type;
 
     let stageReply: CallResult;
@@ -1446,7 +1758,7 @@ export class DaemonAssetBackend implements AssetBackend {
       stageReply = await this.callDaemon(
         "assets.stage",
         defined({
-          name: current.name || "asset",
+          name: nextName || "asset",
           contentType: nextContentType,
           projectId: current.project_id,
           replaceAssetId: current.id
@@ -1455,9 +1767,7 @@ export class DaemonAssetBackend implements AssetBackend {
         opts
       );
     } catch (error) {
-      if (input.source.kind === "stream") {
-        await input.source.stream[Symbol.asyncIterator]().return?.().catch(() => undefined);
-      }
+      await closeStream();
       mapDaemonError(error, { assetId: current.id });
     }
 
@@ -1467,26 +1777,31 @@ export class DaemonAssetBackend implements AssetBackend {
       ? stageResult["path"]
       : "";
     if (!handle || !stagingPath) {
+      await closeStream();
       throw new AssetUnavailableError(
         "The daemon answered no asset staging path for replaceBytes"
       );
     }
 
-    try {
-      await writeSourceToStagingFile(stagingPath, input.source);
-    } catch (error) {
-      await this.discardQuietly(handle, opts);
-      throw error;
-    }
-
+    // Caller-supplied derived `size` is intentionally ignored during byte replacement (`TS-19`).
     const replaceParams = defined({
       id: current.id,
       handle,
-      expectedUpdatedAt,
+      expectedUpdatedAt: input.expectedUpdatedAt,
       contentType: input.contentType ? nextContentType : undefined,
-      duration: input.duration
+      duration: input.duration,
+      name: input.name,
+      parentId: normalizedParentId,
+      favorite: input.favorite,
+      tags: input.tags !== undefined ? [...input.tags] : undefined,
+      metadata: input.metadata,
+      expectedMetadata,
+      timelineId: input.timelineId,
+      sketchDocumentId: input.sketchDocumentId
     });
+
     try {
+      await writeSourceToStagingFile(stagingPath, input.source);
       const reply = await this.callDaemon(
         "assets.replaceBytes",
         replaceParams,
@@ -1495,9 +1810,11 @@ export class DaemonAssetBackend implements AssetBackend {
       );
       return toAsset(replyBody(reply), this.ownerUserId);
     } catch (error) {
-      const code = isRecord(error) ? error["code"] : undefined;
-      if (code !== "offline" && code !== "timeout") {
+      if (!isUnknownOutcomeDaemonError(error)) {
         await this.discardQuietly(handle, opts);
+      }
+      if (error instanceof AssetBackendError) {
+        throw error;
       }
       mapDaemonError(error, { assetId: current.id });
     }
@@ -1734,9 +2051,12 @@ export class DaemonAssetBackend implements AssetBackend {
       mapDaemonError(error);
     }
     const result = isRecord(reply.result) ? reply.result : {};
+    const payloadObj = optionalPayloadRecord(reply);
+    const arraysSource = payloadObj ?? result;
     const copied: CollectLinkedAssetsResult["copied"] = [];
-    if (Array.isArray(result["copied"])) {
-      for (const item of result["copied"]) {
+    const rawCopied = arraysSource["copied"] ?? result["copied"];
+    if (Array.isArray(rawCopied)) {
+      for (const item of rawCopied) {
         if (
           isRecord(item) &&
           isString(item["id"]) &&
@@ -1752,8 +2072,9 @@ export class DaemonAssetBackend implements AssetBackend {
       }
     }
     const skipped: CollectLinkedAssetsResult["skipped"] = [];
-    if (Array.isArray(result["skipped"])) {
-      for (const item of result["skipped"]) {
+    const rawSkipped = arraysSource["skipped"] ?? result["skipped"];
+    if (Array.isArray(rawSkipped)) {
+      for (const item of rawSkipped) {
         if (
           isRecord(item) &&
           isString(item["id"]) &&
@@ -1769,8 +2090,9 @@ export class DaemonAssetBackend implements AssetBackend {
       }
     }
     const failed: CollectLinkedAssetsResult["failed"] = [];
-    if (Array.isArray(result["failed"])) {
-      for (const item of result["failed"]) {
+    const rawFailed = arraysSource["failed"] ?? result["failed"];
+    if (Array.isArray(rawFailed)) {
+      for (const item of rawFailed) {
         if (
           isRecord(item) &&
           isString(item["id"]) &&
@@ -1855,6 +2177,7 @@ export class DaemonAssetBackend implements AssetBackend {
     }
 
     const result = isRecord(reply.result) ? reply.result : {};
+    const payloadObj = optionalPayloadRecord(reply);
     const asNumber = (key: string): number => {
       const value = result[key];
       return isNumber(value) ? value : 0;
@@ -1864,7 +2187,7 @@ export class DaemonAssetBackend implements AssetBackend {
       return isNumber(value) ? value : undefined;
     };
     const asOptionalIds = (key: string): string[] | undefined => {
-      const value = result[key];
+      const value = payloadObj?.[key] ?? result[key];
       if (!Array.isArray(value)) {
         return undefined;
       }
@@ -1949,6 +2272,12 @@ export async function createDaemonAssetBackendConnection(
     requireCapabilities,
     ...connectRest
   } = options;
+
+  if (ownerUserId !== undefined && ownerUserId !== LOCAL_USER_ID) {
+    throw new AssetForbiddenError(
+      `DaemonAssetBackend only serves local owner "${LOCAL_USER_ID}" (got "${ownerUserId}")`
+    );
+  }
 
   const mergedCaps = [
     ...new Set([

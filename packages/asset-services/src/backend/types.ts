@@ -23,6 +23,7 @@ export type AssetBackendErrorCode =
   | "conflict"
   | "not_found"
   | "validation"
+  | "payload_too_large"
   | "forbidden"
   | "unavailable";
 
@@ -92,6 +93,14 @@ export class AssetValidationError extends AssetBackendError {
   constructor(message: string, details?: Record<string, unknown>) {
     super("validation", message, details);
     this.name = "AssetValidationError";
+  }
+}
+
+/** Raised when a daemon request, upload, or response payload exceeds size limits (HTTP 413). */
+export class AssetPayloadTooLargeError extends AssetBackendError {
+  constructor(message: string, details?: Record<string, unknown>) {
+    super("payload_too_large", message, details);
+    this.name = "AssetPayloadTooLargeError";
   }
 }
 
@@ -195,13 +204,15 @@ export interface CommitStagedAssetInput {
   readonly expectedUpdatedAt?: string;
   /** Optional updated content type when committing a staged replacement. */
   readonly contentType?: string;
+  /** Invoked immediately after persistent commit succeeds, before post-commit media hooks. */
+  readonly onCommitted?: (result: { asset: Asset; replayed: boolean }) => void;
 }
 
 export interface UpdateAssetInput {
   readonly userId: string;
   readonly id: string;
   readonly name?: string;
-  readonly parentId?: string;
+  readonly parentId?: string | null;
   readonly favorite?: boolean;
   readonly tags?: readonly string[];
   readonly metadata?: Record<string, unknown>;
@@ -226,6 +237,8 @@ export interface ListAssetsInput {
   readonly timelineId?: string;
   readonly favorite?: boolean;
   readonly search?: string;
+  /** When true, return a flat project-wide list across all folders (omitting synthetic directory rows). */
+  readonly flat?: boolean;
   readonly cursor?: string;
   readonly pageSize?: number;
 }
@@ -270,13 +283,19 @@ export interface RescanAssetsResult {
 // ── Text documents (Markdown + version history) ─────────────────────────────
 
 export interface TextDocumentBackend {
-  read(args: { userId: string; assetId: string }): Promise<{ asset: Asset; content: string }>;
+  read(args: { userId: string; assetId: string }): Promise<{
+    asset: Asset;
+    content: string;
+    /** SHA-256 hex digest of the raw file bytes read from storage, when available. */
+    contentHash?: string;
+  }>;
   write(args: {
     userId: string;
     assetId: string;
     content: string;
     cause?: TextDocumentCause;
     expectedUpdatedAt?: string;
+    expectedContentHash?: string;
     metadata?: Record<string, unknown> | null;
   }): Promise<Asset>;
   create(args: {
@@ -378,6 +397,22 @@ export interface AssetBackend {
 
   // Create / stage / commit
   save(input: SaveAssetInput): Promise<Asset>;
+  /** Optional save returning whether an existing stable-ID asset was replayed without new writes. */
+  saveDetailed?(input: SaveAssetInput): Promise<{ asset: Asset; replayed: boolean }>;
+  /**
+   * Index an existing project file without rewriting or republishing its bytes
+   * on disk (used by `ensureAssetForPath` in daemon mode, `TS-13`).
+   */
+  adoptWorkspaceFile?(args: {
+    userId: string;
+    projectId: string;
+    path: string;
+    name: string;
+    contentType: string;
+    size: number;
+    modifiedAt: number;
+    partialHash: string;
+  }): Promise<Asset>;
   stage(input: StageAssetInput): Promise<StagedAssetHandle>;
   commitStaged(input: CommitStagedAssetInput): Promise<{ asset: Asset; replayed: boolean }>;
   discardStaged(args: { userId: string; handle: string }): Promise<void>;

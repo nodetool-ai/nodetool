@@ -138,6 +138,8 @@ export type SaveProjectAssetArgs = {
    * `withAssetMediaHooks` wrapper owns derived media. Defaults to false.
    */
   skipMediaDerivation?: boolean;
+  /** Invoked when a caller-supplied `id` replayed an already-owned asset row. */
+  onReplayed?: () => void;
 } & ({ bytes: Uint8Array } | { localPath: string });
 
 /** The extension an asset of `contentType` is stored with. */
@@ -437,9 +439,21 @@ async function removeFile(
  * Throws when the project folder is missing or unreachable. The bytes are
  * never written anywhere else.
  */
-export async function saveProjectAsset(
+/** Thrown when a caller-supplied stable creation ID collides with another tenant's asset. */
+export class ProjectAssetIdConflictError extends Error {
+  constructor(message = "Asset id is already in use") {
+    super(message);
+    this.name = "ProjectAssetIdConflictError";
+  }
+}
+
+/**
+ * Create an asset as one file in its project's folder plus an index row,
+ * also reporting whether an existing owned row with `args.id` was replayed.
+ */
+export async function saveProjectAssetWithStatus(
   args: SaveProjectAssetArgs
-): Promise<Asset> {
+): Promise<{ asset: Asset; replayed: boolean }> {
   const folder = await requireProjectFolder(args.projectId, args.userId);
   const { workspace, projectId } = folder;
   const contentType = normalizeAssetContentType(args.contentType, args.name);
@@ -452,11 +466,7 @@ export async function saveProjectAsset(
         throw new Error("Pass either an asset or a new asset id, not both");
       }
       const replayed = await Asset.find(args.userId, args.id);
-      if (replayed) return replayed;
-      const [conflict] = await Asset.getMany([args.id]);
-      if (conflict) {
-        throw new Error(`Asset id ${args.id} is already in use`);
-      }
+      if (replayed) return { asset: replayed, replayed: true };
     }
     const exactPath = args.path !== undefined ? workspace.key(args.path) : null;
     // A file the caller named may already have its asset. That row is
@@ -479,10 +489,11 @@ export async function saveProjectAsset(
         throw new Error(`Asset ${current.id} moved to another project`);
       }
       if (current.workspace_path) {
-        return fillAssetFile(current, workspace, source, contentType, {
+        const filled = await fillAssetFile(current, workspace, source, contentType, {
           duration: args.duration,
           skipMediaDerivation: args.skipMediaDerivation
         });
+        return { asset: filled, replayed: false };
       }
       // The move recorded a target and may have put its copy there. A second
       // file would leave that copy with no row once the move finishes.
@@ -545,10 +556,13 @@ export async function saveProjectAsset(
           : args.skipMediaDerivation
             ? null
             : await probeAssetDurationSeconds(contentType, source);
-      asset.metadata = withWorkspaceFingerprint(
-        { ...(existing[0]?.metadata ?? {}), ...(args.metadata ?? {}) },
-        fingerprint
-      );
+      const mergedMetadata: Record<string, unknown> = {
+        ...(existing[0]?.metadata ?? {}),
+        ...(args.metadata ?? {})
+      };
+      // Finalizing bytes into a project file clears any pending direct-upload marker.
+      delete mergedMetadata[Asset.PENDING_UPLOAD_KEY];
+      asset.metadata = withWorkspaceFingerprint(mergedMetadata, fingerprint);
       // New bytes: the full hash is the background hash job's to compute.
       asset.content_hash = null;
       const provenance = args.provenance ?? {};
@@ -568,29 +582,34 @@ export async function saveProjectAsset(
         asset.sketch_document_id = provenance.sketch_document_id ?? null;
       }
       asset.project_id = projectId;
+      if (!existing[0] && args.id !== undefined) {
+        // Insert-only semantics for caller-supplied creation IDs so a PK
+        // collision can never overwrite another tenant's asset row (TS-1).
+        const inserted = await asset.insertIfAbsent();
+        if (!inserted) {
+          if (!exactPath) {
+            await removeFile(
+              workspace,
+              path,
+              "Could not remove the file of a conflicting asset id"
+            );
+          }
+          const ownedReplay = await Asset.find(args.userId, args.id);
+          if (ownedReplay) {
+            return { asset: ownedReplay, replayed: true };
+          }
+          throw new ProjectAssetIdConflictError();
+        }
+        if (!args.skipMediaDerivation) {
+          await storeAssetThumbnail(asset.user_id, asset.id, contentType, source);
+        }
+        return { asset, replayed: false };
+      }
       if (!args.skipMediaDerivation) {
         await storeAssetThumbnail(asset.user_id, asset.id, contentType, source);
       }
-      if (args.id !== undefined && !existing[0]) {
-        const inserted = await asset.insertIfAbsent();
-        if (!inserted) {
-          const replayed = await Asset.find(args.userId, args.id);
-          if (replayed) {
-            if (!exactPath) {
-              await removeFile(
-                workspace,
-                path,
-                "Could not remove the file of a replayed asset"
-              );
-            }
-            return replayed;
-          }
-          throw new Error(`Asset id ${args.id} is already in use`);
-        }
-      } else {
-        await asset.save();
-      }
-      return asset;
+      await asset.save();
+      return { asset, replayed: false };
     } catch (error) {
       // No row names the file. A file this call named itself is removed. A
       // path the caller chose is left alone: it is the caller's file.
@@ -604,6 +623,16 @@ export async function saveProjectAsset(
       throw error;
     }
   });
+}
+
+export async function saveProjectAsset(
+  args: SaveProjectAssetArgs
+): Promise<Asset> {
+  const { asset, replayed } = await saveProjectAssetWithStatus(args);
+  if (replayed) {
+    args.onReplayed?.();
+  }
+  return asset;
 }
 
 /**
