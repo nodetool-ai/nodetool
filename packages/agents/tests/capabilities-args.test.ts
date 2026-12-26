@@ -265,3 +265,68 @@ describe("optional argument types", () => {
     );
   });
 });
+
+describe("habitual key aliases", () => {
+  const CREATE_STORYBOARD = {
+    name: "create_storyboard",
+    inputSchema: {
+      type: "object",
+      properties: { name: { type: "string" }, brief: { type: "string" } },
+      required: ["name"]
+    } as JsonSchema
+  };
+  const GENERATE_IMAGE = {
+    name: "generate_image",
+    inputSchema: {
+      type: "object",
+      properties: {
+        provider: { type: "string" },
+        model: { type: "string" },
+        prompt: { type: "string" }
+      },
+      required: ["provider", "model", "prompt"]
+    } as JsonSchema
+  };
+  const SEARCH_NODES = {
+    name: "search_nodes",
+    inputSchema: {
+      type: "object",
+      properties: { query: { type: "array", items: { type: "string" } } },
+      required: ["query"]
+    } as JsonSchema
+  };
+
+  it("reads title as a required name", () => {
+    expect(
+      coerceCapabilityArgs(CREATE_STORYBOARD, [{ title: "Fox" }])
+    ).toEqual({ name: "Fox" });
+  });
+
+  it("reads model_id as a required model", () => {
+    expect(
+      coerceCapabilityArgs(GENERATE_IMAGE, [
+        { prompt: "fox", provider: "fal_ai", model_id: "flux" }
+      ])
+    ).toEqual({ prompt: "fox", provider: "fal_ai", model: "flux" });
+  });
+
+  it("keeps title when the schema declares it", () => {
+    const withTitle = {
+      name: "x",
+      inputSchema: {
+        type: "object",
+        properties: { name: { type: "string" }, title: { type: "string" } },
+        required: ["name"]
+      } as JsonSchema
+    };
+    expect(() => coerceCapabilityArgs(withTitle, [{ title: "T" }])).toThrow(
+      /missing required argument name/
+    );
+  });
+
+  it("fills a required string-array field from a lone string", () => {
+    expect(coerceCapabilityArgs(SEARCH_NODES, ["image resize"])).toEqual({
+      query: "image resize"
+    });
+  });
+});

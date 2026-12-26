@@ -82,6 +82,8 @@ export interface RunChatJobOptions {
    * workflow validation answer that no registry is available.
    */
   nodeRegistry?: NodeRegistry;
+  /** Sees every frame the session sends for the job's thread. */
+  onFrame?: (frame: Record<string, unknown>) => void;
 }
 
 /**
@@ -276,6 +278,7 @@ export async function runChatJob(
 
   const socket = new BridgeSocket((frame) => {
     if (frame.thread_id !== undefined && frame.thread_id !== threadId) return;
+    opts.onFrame?.(frame);
     if (frame.type === "tool_call") {
       void answer(frame);
     } else if (frame.type === "message") {
