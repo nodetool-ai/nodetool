@@ -1175,7 +1175,6 @@ void Daemon::handleHello(Connection& conn, const wire::Frame& frame) {
     if (grants.isTrusted()) {
         sessionCapabilities.emplace_back(wire::capability::kStoreGeneric);
         sessionCapabilities.emplace_back(wire::capability::kRowsReplaceRefs);
-        if (m_gap) sessionCapabilities.emplace_back(wire::capability::kDraftAssetReferences);
         if (m_sql) {
             sessionCapabilities.emplace_back(wire::capability::kSql);
             sessionCapabilities.emplace_back(wire::capability::kMutations);
@@ -1293,7 +1292,7 @@ void Daemon::dispatch(Connection& conn, const wire::Request& request, std::vecto
             if (rule->grant == GrantRule::SettingsReadAny || rule->grant == GrantRule::SecretsReadAny) open->second.filter = conn.grants;
         }
     }
-    const bool takesPayload = rowgeneric::serves(method) || method == "rows.write" || method == "documents.draft.register" ||
+    const bool takesPayload = rowgeneric::serves(method) || method == "rows.write" ||
                               method == "documents.commitPatch" || method == "documents.checkpoint";
     if (!takesPayload && !payload.empty()) {
         refuse(conn.id, request.id, WireError::make(ErrorCode::TooLarge, method + " takes no payload", {{"limit", 0}}));
@@ -1803,12 +1802,8 @@ void Daemon::acceptGap(Connection& conn, const wire::Request& request, std::stri
     WriteJob job;
     job.connection = conn.id;
     job.requestId = request.id;
-    if (method == "documents.draft.register" || method == "documents.draft.release") {
-        job.key = "draft:" + std::to_string(conn.id);
-        job.payload = payload;
-    } else {
-        job.key = GapStore::keyOf(method, request.params);
-    }
+    job.key = GapStore::keyOf(method, request.params);
+    (void)payload;
     job.priority = request.priority;
     job.payloadOperation = method == "assets.updateMetadata" || method == "assets.import" || method == "assets.replaceBytes" ||
                            method == "assets.createFolder" || method == "assets.relinkExternal" ||
@@ -2650,7 +2645,7 @@ void Daemon::releaseRunning() {
         if (!m_crashAtGap.empty() && m_running->method == m_crashAtGap) ::_exit(70);
 #endif
         m_gap->submit(GapRequest{m_running->connection, m_running->method, m_running->userId, Json::parse(m_running->input, nullptr, false),
-                                 m_running->trusted, {}, std::move(m_running->payload), m_running->canWriteBytes, m_running->canWriteMetadata},
+                                 m_running->trusted, std::move(m_running->payload), m_running->canWriteBytes, m_running->canWriteMetadata},
                       [mailbox = m_mailbox](GapOutcome outcome) {
                           mailbox->post([outcome = std::move(outcome)](Daemon& self) mutable { self.onGapDone(std::move(outcome)); });
                       });
@@ -2739,7 +2734,7 @@ void Daemon::startWrite() {
     if (m_running->procedure == kPersonalProcedure) {
         // The worker posts the outcome to this thread. The job keeps the token until then (D12).
         RowWriteRequest request{std::string(genericstore::kEnsurePersonal), m_running->userId, "{}", m_options.limits.maxPayloadBytes,
-                                m_running->writerInstance, nullptr, {}};
+                                m_running->writerInstance, {}};
         m_genericWrites->submit(std::move(request), [mailbox = m_mailbox](RowWriteOutcome outcome) {
             mailbox->post([outcome = std::move(outcome)](Daemon& self) mutable { self.onPersonalDone(std::move(outcome)); });
         });
@@ -2747,7 +2742,7 @@ void Daemon::startWrite() {
     }
     if (m_running->procedure == kFlushDirtyJsonProcedure) {
         RowWriteRequest request{std::string(genericstore::kFlushDirtyJson), m_running->userId, m_running->input,
-                                m_options.limits.maxPayloadBytes, m_running->writerInstance, nullptr, {}};
+                                m_options.limits.maxPayloadBytes, m_running->writerInstance, {}};
         m_genericWrites->submit(std::move(request), [mailbox = m_mailbox](RowWriteOutcome outcome) {
             mailbox->post([outcome = std::move(outcome)](Daemon& self) mutable { self.onRowWriteDone(std::move(outcome)); });
         });
@@ -2756,7 +2751,7 @@ void Daemon::startWrite() {
     if (m_running->procedure == kGenericWriteProcedure) {
         // The worker posts the outcome to this thread. The job keeps the token until then (D12).
         RowWriteRequest request{m_running->method, m_running->userId, m_running->input, m_options.limits.maxPayloadBytes,
-                                m_running->writerInstance, m_gap ? m_gap->drafts() : nullptr, m_running->payload};
+                                m_running->writerInstance, m_running->payload};
         m_genericWrites->submit(std::move(request), [mailbox = m_mailbox](RowWriteOutcome outcome) {
             mailbox->post([outcome = std::move(outcome)](Daemon& self) mutable { self.onRowWriteDone(std::move(outcome)); });
         });

@@ -1147,21 +1147,6 @@ std::uint64_t Client::connectionGeneration() const {
     return m_state->connected ? m_state->connects : 0;
 }
 
-Op<Reply> Client::registerDraftAssets(std::uint64_t generation, std::string draftId, std::string kind, Bytes document) {
-    CallOptions options;
-    options.requireCapabilities.emplace_back(wire::capability::kDraftAssetReferences);
-    options.connectionGeneration = generation;
-    return call("documents.draft.register", {{"draftId", std::move(draftId)}, {"kind", std::move(kind)}},
-                std::move(document), std::move(options));
-}
-
-Op<Reply> Client::releaseDraftAssets(std::uint64_t generation, std::string draftId) {
-    CallOptions options;
-    options.requireCapabilities.emplace_back(wire::capability::kDraftAssetReferences);
-    options.connectionGeneration = generation;
-    return call("documents.draft.release", {{"draftId", std::move(draftId)}}, {}, std::move(options));
-}
-
 Op<SqlQueryResult> Client::sqlQuery(SqlQueryRequest request, CallOptions options) {
     return nodetool::daemon::sqlQuery(*this, std::move(request), options);
 }

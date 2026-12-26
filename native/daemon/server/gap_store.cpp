@@ -2000,9 +2000,6 @@ struct GapStore::Shared {
     std::mutex stagedMutex;
     std::map<std::string, GapStore::StagedHandleInfo> stagedRegistry;  // guarded by stagedMutex
 
-    // Gap operations and the separate generic write worker share this registry.
-    const std::shared_ptr<assetmanage::DraftAssetReferences> drafts = std::make_shared<assetmanage::DraftAssetReferences>();
-
     // Worker thread only from here.
     Db db;
     fs::path database;
@@ -2074,24 +2071,6 @@ GapOutcome assetOutcome(const std::string& id, std::string projectId, wire::Chan
 GapOutcome GapStore::Shared::run(const GapRequest& request) {
     try {
         // The Library writes (assets.manage.v1): a rename, a move, a favorite, a folder, a delete and a relink.
-        if (request.method == "documents.draft.register" || request.method == "documents.draft.release") {
-            if (!request.trusted) return failed(refuse(ErrorCode::GrantDenied, "Draft asset registration requires a trusted session"));
-            const auto id = stringOf(request.params, "draftId");
-            if (id.empty() || id.size() > 256) return failed(refuse(ErrorCode::Validation, "A draft needs a draftId of at most 256 bytes"));
-            if (request.method == "documents.draft.release") {
-                drafts->release(request.connection, id);
-            } else {
-                const auto kind = stringOf(request.params, "kind");
-                if (kind.empty() || !Json::accept(request.payload)) {
-                    return failed(refuse(ErrorCode::Validation, "A draft needs a kind and a JSON document payload"));
-                }
-                auto refs = assetmanage::documentAssetReferences(request.payload, kind == "storyboard");
-                // Look-preset slugs and legacy location names can share these fields.
-                std::erase_if(refs, [](const std::string& ref) { return !protocol::isAssetId(ref); });
-                drafts->replace(db.get(), assetsDir, request.connection, request.userId, id, {refs.begin(), refs.end()});
-            }
-            return {};
-        }
         if (assetmanage::handles(request.method)) return assetmanage::run(db.get(), database, assetsDir, request);
         if (request.method == "assets.stage") return stage(request);
         if (request.method == "assets.import") return importAsset(request);
@@ -3737,10 +3716,9 @@ std::optional<std::string> recordedHashOf(const Ordered& meta) {
     return val.empty() ? std::nullopt : std::optional<std::string>(val);
 }
 
-bool isAssetUnreferenced(sqlite3* db, const std::string& userId, const std::string& id,
-                         const assetmanage::DraftAssetReferences* drafts) {
+bool isAssetUnreferenced(sqlite3* db, const std::string& userId, const std::string& id) {
     try {
-        assetmanage::requireAssetsUnreferenced(db, userId, {id}, drafts);
+        (void)assetmanage::requireAssetsUnreferenced(db, userId, {id});
         return true;
     } catch (const store::Refusal&) {
         return false;
@@ -3951,7 +3929,7 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
             if (!pruneMissing) return std::nullopt;
             const Ordered meta = metadataOf(entry.metadata);
             if (isSystemEntityMetadata(meta)) return std::nullopt;
-            if (!isAssetUnreferenced(db.get(), request.userId, entry.id, drafts.get())) return std::nullopt;
+            if (!isAssetUnreferenced(db.get(), request.userId, entry.id)) return std::nullopt;
             Transaction tx(db.get());
             if (!tx.open()) return refuse(ErrorCode::Busy, "the database is busy");
             std::set<std::string> livePlacements;
@@ -4420,7 +4398,7 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
 
         for (const auto& p : plannedPrunes) {
             if (livePlacements.contains(p.workspacePath)) continue;
-            if (!isAssetUnreferenced(db.get(), request.userId, p.id, drafts.get())) continue;
+            if (!isAssetUnreferenced(db.get(), request.userId, p.id)) continue;
             if (!deleteTextDocumentVersionsIfPresent(db.get(), p.id)) {
                 return failed(refuse(ErrorCode::Internal, std::string("reconciliation version delete failed: ") + sqlite3_errmsg(db.get())));
             }
@@ -4924,8 +4902,7 @@ bool GapStore::serves(std::string_view method) noexcept {
            method == "assets.createFolder" || method == "assets.delete" || method == "assets.relinkExternal" ||
            method == "assets.createExternal" || method == "assets.copyToProject" ||
            method == "assets.moveToProject" || method == "assets.collectLinked" ||
-           method == "projects.create" || method == "projects.disposeFolder" ||
-           method == "documents.draft.register" || method == "documents.draft.release";
+           method == "projects.create" || method == "projects.disposeFolder";
 }
 
 std::string GapStore::keyOf(std::string_view method, const nlohmann::json& params) {
@@ -4949,13 +4926,8 @@ std::string GapStore::keyOf(std::string_view method, const nlohmann::json& param
     return "asset:stage";
 }
 
-std::shared_ptr<const assetmanage::DraftAssetReferences> GapStore::drafts() const {
-    return m_shared->drafts;
-}
-
 void GapStore::submit(GapRequest request, std::function<void(GapOutcome)> done) {
     // The closure holds the shared state, never this object (rule 12).
-    request.drafts = m_shared->drafts;
     m_shared->post([weak = std::weak_ptr<Shared>(m_shared), request = std::move(request), done = std::move(done)] {
         if (const auto shared = weak.lock()) done(shared->run(request));
     });
@@ -4965,7 +4937,6 @@ void GapStore::connectionClosed(std::uint64_t connection) {
     m_shared->post([weak = std::weak_ptr<Shared>(m_shared), connection] {
         const auto shared = weak.lock();
         if (!shared) return;
-        shared->drafts->disconnect(connection);
         for (auto it = shared->handles.begin(); it != shared->handles.end();) {
             if (it->second.connection != connection) {
                 ++it;

@@ -1215,7 +1215,7 @@ RowWriteOutcome run(sqlite3* db, const std::filesystem::path& database, const De
         }
 
         // Use the final row state and refuse before publishing any file operations.
-        assetmanage::requireAssetsUnreferenced(db, request.userId, deletedAssets, request.drafts.get());
+        (void)assetmanage::requireAssetsUnreferenced(db, request.userId, deletedAssets);
 
         // 3. Bound reply payload against maxReplyBytes BEFORE touching files or committing.
         std::string payload = Json{{"results", std::move(results)}}.dump();

@@ -51,7 +51,7 @@ target_compile_features(nodetool_daemon_server PUBLIC cxx_std_20)
 # nodetool_writer_lock is WriterLock alone. The daemon links no Datastore, no
 # graph runner, no libvips and no JavaScript engine (Q24, T13).
 target_link_libraries(nodetool_daemon_server
-    PUBLIC nodetool_daemon_wire nodetool_daemon_client_core nodetool_writer_lock nodetool_core nodetool_trigger_cron nodetool_document_cores_common nodetool_workflow_core nodetool_script_core nodetool_storyboard_core
+    PUBLIC nodetool_daemon_wire nodetool_daemon_client_core nodetool_writer_lock nodetool_core nodetool_trigger_cron nodetool_document_cores_common nodetool_workflow_core nodetool_script_core nodetool_storyboard_core nodetool_timeline_core
     PRIVATE gr_sqlite nodetool_secret_crypto nodetool_protocol Threads::Threads)
 if(APPLE)
     target_link_libraries(nodetool_daemon_server PRIVATE "-framework CoreFoundation")

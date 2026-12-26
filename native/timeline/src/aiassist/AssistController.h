@@ -113,14 +113,6 @@ signals:
 private:
     struct LineDraft { QString text; bool remove = false; };
     bool call(bool write, const QString& procedure, const QJsonObject& input, std::uint64_t draftGeneration = 0);
-    struct DraftLease {
-        // Shared with the active host and daemon operations.
-        std::shared_ptr<nodetool::daemon::Client> client;
-        QByteArray payload;
-        std::uint64_t generation = 0;
-        bool pending = false;
-    };
-    QHash<QString, DraftLease> m_draftLeases;
     void confirmScriptDrafts(const QJsonObject& submitted, const QJsonObject& confirmed);
     QPointer<TimelineModel> m_model;
     Call m_call;

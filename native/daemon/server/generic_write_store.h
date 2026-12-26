@@ -25,7 +25,6 @@
 namespace nodetool::daemon::server {
 
 // One accepted generic write. A value.
-namespace assetmanage { class DraftAssetReferences; }
 namespace genericwrite { struct PruneState; }
 
 struct RowWriteRequest {
@@ -34,7 +33,6 @@ struct RowWriteRequest {
     std::string input;
     std::uint64_t maxReplyBytes = wire::Limits{}.maxPayloadBytes;
     std::string writerInstance;
-    std::shared_ptr<const assetmanage::DraftAssetReferences> drafts;
     std::string binaryPayload = {};
 };
 

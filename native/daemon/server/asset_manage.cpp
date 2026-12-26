@@ -348,7 +348,7 @@ class Write {
 public:
     Write(sqlite3* db, const fs::path& database, const fs::path& assetsDir, const GapRequest& request)
         : m_db(db), m_database(database), m_assetsDir(assetsDir), m_userId(request.userId), m_params(request.params),
-          m_scope(store::Scope::of(request.params)), m_trusted(request.trusted), m_drafts(request.drafts.get()) {}
+          m_scope(store::Scope::of(request.params)), m_trusted(request.trusted) {}
 
     GapOutcome run(std::string_view method);
 
@@ -520,7 +520,7 @@ private:
     std::optional<std::string> relocate(const Index& index, Asset& asset, const SplitPath& to, Ordered& metadata, FileChanges& changes) const;
     std::string createProjectDirectory(const Index& index, const std::string& parent, const std::string& name) const;
     std::string moveProjectDirectory(const std::string& projectId, const std::string& from, const std::string& to);
-    std::vector<std::string> deleteProjectDirectory(const DirectoryRef& ref);
+    std::vector<std::string> deleteProjectDirectory(const DirectoryRef& ref, bool clearUndoReferences);
     void collectFolderTree(const Asset& folder, std::set<std::string>& visited, std::vector<Asset>& tree);
     void requireDeletable(const Asset& asset) const;
     struct PendingFileDeletion {
@@ -555,7 +555,6 @@ private:
     const Json& m_params;
     store::Scope m_scope;
     bool m_trusted = false;
-    const DraftAssetReferences* m_drafts;
     GapOutcome m_out;
 };
 
@@ -1040,6 +1039,14 @@ void Write::deleteAssetRowInTx(const Asset& asset) {
     if (tableExists(m_db, "text_document_versions")) {
         execute(m_db, "DELETE FROM text_document_versions WHERE asset_id = ?", {asset.id}, "the versions");
     }
+    for (const char* histTable : {"document_undo_entries", "document_revision_deltas", "document_mutations"}) {
+        if (tableExists(m_db, histTable)) {
+            execute(m_db,
+                    std::string("DELETE FROM ") + histTable +
+                        " WHERE kind IN ('model3d', 'text-document') AND document_id = ?",
+                    {asset.id}, std::string("the self-owned ") + histTable + " rows");
+        }
+    }
     execute(m_db, "DELETE FROM nodetool_assets WHERE id = ? AND user_id = ?", {asset.id, m_userId}, "the delete of the asset");
 }
 
@@ -1143,7 +1150,7 @@ void Write::removeEmptyDirectory(const Index& index, const std::string& path) co
 // deleteProjectDirectory of the router: every asset under the directory with
 // its file, the folder rows that spell it, and the directory when nothing is
 // left in it.
-std::vector<std::string> Write::deleteProjectDirectory(const DirectoryRef& ref) {
+std::vector<std::string> Write::deleteProjectDirectory(const DirectoryRef& ref, bool clearUndoReferences) {
     const Index index = loadIndex(ref.projectId);
     std::vector<const Asset*> tree;
     for (const Asset& asset : index.assets) {
@@ -1165,13 +1172,16 @@ std::vector<std::string> Write::deleteProjectDirectory(const DirectoryRef& ref) 
             foldersToDelete.push_back(&row);
         }
     }
-    requireAssetsUnreferenced(m_db, m_userId, ids, m_drafts);
+    const auto undoHits = requireAssetsUnreferenced(m_db, m_userId, ids, clearUndoReferences);
 
     // CPP-32: commit SQLite deletions atomically FIRST; unlink files only after commit.
     std::vector<std::string> deleted;
     {
         savesql::Transaction transaction(m_db);
         if (!transaction.open()) throw refuse(ErrorCode::Busy, "the database is busy");
+        if (clearUndoReferences && !undoHits.empty()) {
+            pruneDocumentUndoReferences(m_db, m_userId, undoHits);
+        }
         for (const auto& [asset, _] : prepared) {
             deleteAssetRowInTx(*asset);
             deleted.push_back(asset->id);
@@ -1511,12 +1521,17 @@ GapOutcome Write::updateDirectory(const DirectoryRef& ref) {
 GapOutcome Write::remove() {
     const auto id = optionalString("id");
     if (!id || id->empty()) throw refuse(ErrorCode::Validation, "assets.delete needs an id");
+    bool clearUndoReferences = false;
+    if (const auto clearIt = m_params.find("clearUndoReferences"); clearIt != m_params.end() && !clearIt->is_null()) {
+        if (!clearIt->is_boolean()) throw refuse(ErrorCode::Validation, "clearUndoReferences must be a boolean");
+        clearUndoReferences = clearIt->get<bool>();
+    }
     std::vector<std::string> deleted;
     if (const auto ref = parseDirectoryId(*id)) {
         if (!ownsProject(m_db, m_userId, ref->projectId)) throw refuse(ErrorCode::NotFound, "Folder not found");
         requireScope(ref->projectId, "Folder");
         const auto folderLocks = lockProjects({ref->projectId});
-        deleted = deleteProjectDirectory(*ref);
+        deleted = deleteProjectDirectory(*ref, clearUndoReferences);
         deleted.push_back(*id);
     } else {
         // CPP-7: acquire & reverify folder locks covering the live asset / folder tree membership.
@@ -1549,7 +1564,7 @@ GapOutcome Write::remove() {
             }
             store::requireOk(m_db, query, "the read of the folder rows");
             std::set<std::string> seen;
-            deleted = deleteProjectDirectory({asset.projectId, pathOfFolder(index, asset.id, seen)});
+            deleted = deleteProjectDirectory({asset.projectId, pathOfFolder(index, asset.id, seen)}, clearUndoReferences);
         } else if (asset.isFolder()) {
             std::set<std::string> visited;
             std::vector<Asset> tree;
@@ -1562,10 +1577,13 @@ GapOutcome Write::remove() {
                 ids.insert(member.id);
                 prepared.emplace_back(member, member.isFolder() ? std::nullopt : prepareAssetFileDeletion(member));
             }
-            requireAssetsUnreferenced(m_db, m_userId, ids, m_drafts);
+            const auto undoHits = requireAssetsUnreferenced(m_db, m_userId, ids, clearUndoReferences);
             {
                 savesql::Transaction transaction(m_db);
                 if (!transaction.open()) throw refuse(ErrorCode::Busy, "the database is busy");
+                if (clearUndoReferences && !undoHits.empty()) {
+                    pruneDocumentUndoReferences(m_db, m_userId, undoHits);
+                }
                 for (const auto& [member, _] : prepared) {
                     if (member.isFolder()) {
                         execute(m_db, "DELETE FROM nodetool_assets WHERE id = ? AND user_id = ?", {member.id, m_userId},
@@ -1583,10 +1601,13 @@ GapOutcome Write::remove() {
             }
         } else {
             const auto fileDel = prepareAssetFileDeletion(asset);
-            requireAssetsUnreferenced(m_db, m_userId, {asset.id}, m_drafts);
+            const auto undoHits = requireAssetsUnreferenced(m_db, m_userId, {asset.id}, clearUndoReferences);
             {
                 savesql::Transaction transaction(m_db);
                 if (!transaction.open()) throw refuse(ErrorCode::Busy, "the database is busy");
+                if (clearUndoReferences && !undoHits.empty()) {
+                    pruneDocumentUndoReferences(m_db, m_userId, undoHits);
+                }
                 deleteAssetRowInTx(asset);
                 if (!transaction.commit()) throw refuse(ErrorCode::Internal, "the asset deletion was not committed");
             }

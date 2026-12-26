@@ -152,15 +152,3 @@ target_compile_definitions(tst_daemon_asset_references PRIVATE
     NODETOOL_DAEMON_ASSET_REFERENCE_DESCRIPTORS="${CMAKE_CURRENT_LIST_DIR}/../server/descriptors.json")
 target_link_libraries(tst_daemon_asset_references PRIVATE nodetool_daemon_server gr_sqlite nlohmann_json::nlohmann_json)
 add_test(NAME daemon_asset_references COMMAND tst_daemon_asset_references)
-# Optional host integration check. Native-only builds remain independent of Node.
-find_program(NT_ASSET_TEST_NODE node)
-if(NT_ASSET_TEST_NODE AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../../packages/service-runtime/asset-check.mjs")
-    execute_process(COMMAND "${NT_ASSET_TEST_NODE}" -p "process.versions.node.split('.')[0]"
-        OUTPUT_VARIABLE NT_ASSET_TEST_NODE_MAJOR OUTPUT_STRIP_TRAILING_WHITESPACE)
-    if(NT_ASSET_TEST_NODE_MAJOR GREATER_EQUAL 24)
-        add_test(NAME daemon_asset_typescript
-            COMMAND "${NT_ASSET_TEST_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/../../../packages/service-runtime/asset-check.mjs"
-                $<TARGET_FILE:tst_daemon_asset_references>)
-        set_tests_properties(daemon_asset_typescript PROPERTIES TIMEOUT 30)
-    endif()
-endif()

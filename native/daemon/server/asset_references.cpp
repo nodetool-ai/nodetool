@@ -63,6 +63,27 @@ bool AssetReferenceCheck::targetsDeletion(const std::vector<std::string>& refs) 
     return std::any_of(refs.begin(), refs.end(), [this](const std::string& id) { return m_deleting.contains(id); });
 }
 
+void AssetReferenceCheck::collectMatches(const std::vector<std::string>& refs, std::set<std::string>& out) const {
+    const auto isShortHex12 = [](std::string_view s) noexcept {
+        return s.size() == 12 && std::all_of(s.begin(), s.end(), [](char c) {
+            return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+        });
+    };
+    for (const std::string& candidate : refs) {
+        if (m_deleting.contains(candidate)) {
+            out.insert(candidate);
+            continue;
+        }
+        if (isShortHex12(candidate)) {
+            for (const std::string& id : m_deleting) {
+                if (id.size() == 32 && std::string_view(id).starts_with(candidate)) {
+                    out.insert(id);
+                }
+            }
+        }
+    }
+}
+
 std::vector<std::string> documentAssetReferences(std::string_view payload, bool storyboard) {
     auto refs = protocol::refsOf(payload);
     // Markdown and HTML can put an asset locator inside a larger text field.
@@ -89,6 +110,18 @@ bool AssetReferenceCheck::documentReferences(std::string_view payload, bool stor
         const auto entity = m_entities.find(id);
         return entity != m_entities.end() && targetsDeletion(entity->second);
     });
+}
+
+std::vector<std::string> AssetReferenceCheck::matchedAssets(std::string_view payload, bool storyboard) const {
+    const auto refs = documentAssetReferences(payload, storyboard);
+    std::set<std::string> matched;
+    collectMatches(refs, matched);
+    for (const std::string& id : refs) {
+        if (const auto entity = m_entities.find(id); entity != m_entities.end()) {
+            collectMatches(entity->second, matched);
+        }
+    }
+    return {matched.begin(), matched.end()};
 }
 
 bool AssetReferenceCheck::entityReferences() const {

@@ -1261,6 +1261,333 @@ void storyboardLiveEndToEnd() {
     finish(f);
 }
 
+// 9. Phase 4 Wave 2A: native "timeline" live RPCs (applyOp, applyBatch + failedIndex rollback,
+//    idSeed minting, timeline_sequences SQL column sync, allowIndependent disjoint markers <-> clips
+//    rebase + overlapping conflict rejection, requiresMutationId, groupId 500 ms coalescing,
+//    undo/redo + getDeltasSince contiguity, checkpoint creating timeline_sequence_versions row, uiHint).
+void timelineLiveEndToEnd() {
+    const Fixture f = makeFixture("doclive-timeline", 1);
+    const std::string projId = f.users.at("1").at("projectId").get<std::string>();
+    const std::string tlId = hex32();
+    const std::string clipAssetId = hex32();
+    const std::string now = "2026-12-26T11:20:00.000Z";
+    const fs::path diskPath = f.folder("1") / "Timelines" / "Demo.timeline.json";
+    fs::create_directories(diskPath.parent_path());
+    {
+        std::ofstream out(diskPath, std::ios::binary);
+        out << R"({"format":"nodetool.timeline","version":1,"id":")" << tlId
+            << R"(","fps":30,"width":1920,"height":1080,"duration_ms":0,"document":{"tracks":[],"clips":[],"markers":[]}})" << "\n";
+    }
+    const std::string initialHash = wire::sha256Hex(readFile(diskPath));
+    execSql(f.database,
+            "INSERT INTO timeline_sequences (id, user_id, project_id, name, fps, width, height, duration_ms, document, "
+            "file_path, file_hash, schema_version, revision, created_at, updated_at) VALUES ('" +
+                tlId + "', '1', '" + projId + "', 'Initial Cut', 30, 1920, 1080, 0, "
+                "'{\"tracks\":[],\"clips\":[],\"markers\":[]}', 'Timelines/Demo.timeline.json', '" + initialHash +
+                "', 1, 0, '" + now + "', '" + now + "');");
+
+    auto client = connect(f.database);
+    const std::string tabA = hex32();
+
+    // 1. getSnapshot hydrates SQL columns (name, fps, width, height, durationMs) onto document.
+    const Json snap0 = decodeReply(okValue(client->call("documents.getSnapshot", {{"kind", "timeline"}, {"id", tlId}}).wait(), "timeline snap0"));
+    require(snap0.at("kind") == "timeline" && snap0.at("revision") == 0, "timeline snap0 rev 0");
+    require(snap0.at("document").at("name") == "Initial Cut" && snap0.at("document").at("fps") == 30 &&
+                snap0.at("document").at("width") == 1920 && snap0.at("document").at("height") == 1080 &&
+                snap0.at("document").at("durationMs") == 0,
+            "timeline snapshot hydrated SQL metadata columns");
+
+    // 2. applyOp createTrack with deterministic idSeed minting -> rev 1.
+    const std::string mutTrack = hex32();
+    const Json trackRes = decodeReply(okValue(client->call("documents.applyOp",
+                                                           {{"kind", "timeline"},
+                                                            {"id", tlId},
+                                                            {"op", {{"op", "createTrack"}, {"type", "video"}, {"name", "V1"}}},
+                                                            {"expectedRevision", 0},
+                                                            {"mutationId", mutTrack},
+                                                            {"idSeed", mutTrack},
+                                                            {"label", "Create V1"},
+                                                            {"editingInstance", tabA}}).wait(),
+                                              "timeline createTrack"));
+    require(trackRes.at("revision") == 1 && trackRes.at("replayed") == false, "timeline track rev 0->1");
+    require(trackRes.contains("idMap") && trackRes.at("idMap").contains("track"), "createTrack minted track id");
+    const std::string trackId = trackRes.at("idMap").at("track").get<std::string>();
+    require(trackId.size() == 32, "minted trackId is 32-hex");
+    require(querySqlText(f.database, "SELECT file_hash FROM timeline_sequences WHERE id = '" + tlId + "'").empty(),
+            "timeline live commit set file_hash = NULL");
+
+    // 3. requiresMutationId: missing -> dependency_failed Conflict; present -> addClip succeeds (rev 2)!
+    const auto depMissing = client->call("documents.applyOp",
+                                         {{"kind", "timeline"},
+                                          {"id", tlId},
+                                          {"op", {{"op", "markers.add"}, {"timeMs", 100}, {"label", "Intro"}}},
+                                          {"expectedRevision", 1},
+                                          {"mutationId", hex32()},
+                                          {"requiresMutationId", hex32()}}).wait();
+    require(!depMissing && depMissing.error().code == Errc::Conflict, "timeline missing requiresMutationId rejected");
+
+    const std::string mutClip1 = hex32();
+    const Json clip1Res = decodeReply(okValue(client->call("documents.applyOp",
+                                                           {{"kind", "timeline"},
+                                                            {"id", tlId},
+                                                            {"op",
+                                                             {{"op", "addClip"},
+                                                              {"clip",
+                                                               {{"trackId", trackId},
+                                                                {"mediaType", "video"},
+                                                                {"name", "Shot 1"},
+                                                                {"startMs", 0},
+                                                                {"durationMs", 2500},
+                                                                {"assetId", clipAssetId}}}}},
+                                                            {"expectedRevision", 1},
+                                                            {"mutationId", mutClip1},
+                                                            {"idSeed", mutClip1},
+                                                            {"requiresMutationId", mutTrack},
+                                                            {"label", "Add Shot 1"},
+                                                            {"editingInstance", tabA}}).wait(),
+                                              "timeline addClip"));
+    require(clip1Res.at("revision") == 2 && clip1Res.contains("idMap") && clip1Res.at("idMap").contains("clip"),
+            "addClip rev 2 + minted clip id");
+    const std::string clip1Id = clip1Res.at("idMap").at("clip").get<std::string>();
+    require(querySqlText(f.database, "SELECT duration_ms FROM timeline_sequences WHERE id = '" + tlId + "'") == "2500",
+            "addClip synced timeline_sequences.duration_ms=2500");
+    require(querySqlText(f.database,
+                         "SELECT COUNT(*) FROM nodetool_document_refs WHERE document_type = 'timeline' AND document_id = '" +
+                             tlId + "' AND file = '" + clipAssetId + "'") == "2",
+            "timeline syncDocumentAssetRefs recorded viewer+editor refs");
+
+    // 4. allowIndependent disjoint-domain rebase (`markers` over intervening `clips` at stale expectedRevision=1 -> rev 3)!
+    const std::string mutMarkerRebase = hex32();
+    const Json rebaseRes = decodeReply(okValue(client->call("documents.applyOp",
+                                                            {{"kind", "timeline"},
+                                                             {"id", tlId},
+                                                             {"op", {{"op", "markers.add"}, {"timeMs", 1000}, {"label", "Beat 1"}}},
+                                                             {"expectedRevision", 1},
+                                                             {"mutationId", mutMarkerRebase},
+                                                             {"idSeed", mutMarkerRebase},
+                                                             {"allowIndependent", true},
+                                                             {"label", "Add marker"}}).wait(),
+                                               "timeline allowIndependent marker rebase"));
+    require(rebaseRes.at("baseRevision") == 2 && rebaseRes.at("revision") == 3 && rebaseRes.at("rebasedFrom") == 1,
+            "disjoint markers.add rebased cleanly from expectedRevision=1 onto rev 2 -> rev 3");
+    require(rebaseRes.contains("idMap") && rebaseRes.at("idMap").contains("marker"), "rebased marker minted id");
+    const std::string marker1Id = rebaseRes.at("idMap").at("marker").get<std::string>();
+
+    // Idempotent replay of rebased mutation restores rebasedFrom and idMap!
+    const Json rebaseReplay = decodeReply(okValue(client->call("documents.applyOp",
+                                                               {{"kind", "timeline"},
+                                                                {"id", tlId},
+                                                                {"op", {{"op", "markers.add"}, {"timeMs", 1000}, {"label", "Beat 1"}}},
+                                                                {"expectedRevision", 1},
+                                                                {"mutationId", mutMarkerRebase},
+                                                                {"idSeed", mutMarkerRebase},
+                                                                {"allowIndependent", true},
+                                                                {"label", "Add marker"}}).wait(),
+                                                  "timeline rebased replay"));
+    require(rebaseReplay.at("replayed") == true && rebaseReplay.at("rebasedFrom") == 1 &&
+                rebaseReplay.at("idMap").at("marker") == marker1Id,
+            "rebased replay preserved rebasedFrom and marker idMap");
+
+    // Reverse direction: clips op at stale expectedRevision=2 rebases cleanly over intervening markers edit (rev 3 -> rev 4)!
+    const std::string mutClipRebase = hex32();
+    const Json clipRebaseRes = decodeReply(okValue(client->call("documents.applyOp",
+                                                                {{"kind", "timeline"},
+                                                                 {"id", tlId},
+                                                                 {"op", {{"op", "patchClip"}, {"clipId", clip1Id}, {"patch", {{"name", "Shot 1A"}}}}},
+                                                                 {"expectedRevision", 2},
+                                                                 {"mutationId", mutClipRebase},
+                                                                 {"allowIndependent", true},
+                                                                 {"groupId", "clip-rename:" + clip1Id},
+                                                                 {"label", "Rename clip"},
+                                                                 {"editingInstance", tabA}}).wait(),
+                                                   "timeline allowIndependent clip rebase"));
+    require(clipRebaseRes.at("baseRevision") == 3 && clipRebaseRes.at("revision") == 4 && clipRebaseRes.at("rebasedFrom") == 2,
+            "disjoint patchClip rebased cleanly from expectedRevision=2 onto rev 3 -> rev 4");
+
+    // Overlapping domain conflict rejection even with allowIndependent: true!
+    // (a) markers op at stale expectedRevision=1 spans rev 2 (clips) AND rev 3 (markers) -> overlapping!
+    const auto overlapMarker = client->call("documents.applyOp",
+                                            {{"kind", "timeline"},
+                                             {"id", tlId},
+                                             {"op", {{"op", "markers.add"}, {"timeMs", 2000}, {"label", "Overlap"}}},
+                                             {"expectedRevision", 1},
+                                             {"mutationId", hex32()},
+                                             {"allowIndependent", true}}).wait();
+    require(!overlapMarker && overlapMarker.error().code == Errc::Conflict,
+            "overlapping markers rebase refused with Conflict");
+    // (b) clips op at stale expectedRevision=3 spans rev 4 (clips) -> overlapping!
+    const auto overlapClip = client->call("documents.applyOp",
+                                          {{"kind", "timeline"},
+                                           {"id", tlId},
+                                           {"op", {{"op", "patchClip"}, {"clipId", clip1Id}, {"patch", {{"name", "Overlap"}}}}},
+                                           {"expectedRevision", 3},
+                                           {"mutationId", hex32()},
+                                           {"allowIndependent", true}}).wait();
+    require(!overlapClip && overlapClip.error().code == Errc::Conflict,
+            "overlapping clips rebase refused with Conflict");
+    // (c) tracks op is never independent even when intervening rev 4 is clips!
+    const auto nonIndepTrack = client->call("documents.applyOp",
+                                            {{"kind", "timeline"},
+                                             {"id", tlId},
+                                             {"op", {{"op", "createTrack"}, {"type", "audio"}, {"name", "A1"}}},
+                                             {"expectedRevision", 3},
+                                             {"mutationId", hex32()},
+                                             {"allowIndependent", true}}).wait();
+    require(!nonIndepTrack && nonIndepTrack.error().code == Errc::Conflict,
+            "tracks op refused for allowIndependent rebase");
+
+    // 5. groupId 500 ms coalescing: second rename on same groupId folds into rev 4's undo entry -> rev 5, undoDepth stays 4!
+    const Json coalescedRename = decodeReply(okValue(client->call("documents.applyOp",
+                                                                  {{"kind", "timeline"},
+                                                                   {"id", tlId},
+                                                                   {"op", {{"op", "patchClip"}, {"clipId", clip1Id}, {"patch", {{"name", "Shot 1 Final"}}}}},
+                                                                   {"expectedRevision", 4},
+                                                                   {"mutationId", hex32()},
+                                                                   {"groupId", "clip-rename:" + clip1Id},
+                                                                   {"label", "Rename clip"},
+                                                                   {"editingInstance", tabA}}).wait(),
+                                                     "timeline coalesced rename"));
+    require(coalescedRename.at("revision") == 5 && coalescedRename.at("history").at("undoDepth") == 4,
+            "timeline 500 ms groupId coalesced into 1 undo entry (depth 4)");
+
+    // 6. applyBatch failure rolls back atomically with failedIndex=1!
+    {
+        Raw rawCheck = Raw::open(f.database);
+        const auto badId = rawCheck.request("documents.applyBatch",
+                                            {{"kind", "timeline"},
+                                             {"id", tlId},
+                                             {"ops",
+                                              {{{"op", "setTimelineMeta"}, {"name", "RolledBackCut"}, {"fps", 60}},
+                                               {{"op", "patchClip"}, {"clipId", "missing-clip"}, {"patch", {{"name", "Nope"}}}}}},
+                                             {"expectedRevision", 5},
+                                             {"mutationId", hex32()}});
+        const wire::Response badResp = rawCheck.response(badId);
+        require(!badResp.ok() && badResp.error.has_value() && badResp.error->data.contains("failedIndex") &&
+                    badResp.error->data.at("failedIndex") == 1,
+                "timeline failed batch rolled back with failedIndex=1");
+    }
+    require(querySqlText(f.database, "SELECT name FROM timeline_sequences WHERE id = '" + tlId + "'") == "Initial Cut" &&
+                querySqlText(f.database, "SELECT fps FROM timeline_sequences WHERE id = '" + tlId + "'") == "30",
+            "timeline failed batch left SQL name/fps untouched");
+
+    // 7. Valid applyBatch updates SQL columns (name, fps, width, height, duration_ms) & stores clean inner JSON!
+    const std::string mutBatch = hex32();
+    const Json batchRes = decodeReply(okValue(client->call("documents.applyBatch",
+                                                           {{"kind", "timeline"},
+                                                            {"id", tlId},
+                                                            {"ops",
+                                                             {{{"op", "setTimelineMeta"},
+                                                               {"name", "Director Cut"},
+                                                               {"fps", 24},
+                                                               {"width", 3840},
+                                                               {"height", 2160}},
+                                                              {{"op", "addClip"},
+                                                               {"clip",
+                                                                {{"trackId", trackId},
+                                                                 {"mediaType", "video"},
+                                                                 {"name", "Shot 2"},
+                                                                 {"startMs", 2500},
+                                                                 {"durationMs", 1500}}}}}},
+                                                            {"expectedRevision", 5},
+                                                            {"mutationId", mutBatch},
+                                                            {"idSeed", mutBatch},
+                                                            {"label", "4K & Shot 2"}}).wait(),
+                                              "timeline applyBatch"));
+    require(batchRes.at("revision") == 6 && batchRes.at("history").at("undoDepth") == 5, "timeline batch rev 6");
+    require(querySqlText(f.database, "SELECT name FROM timeline_sequences WHERE id = '" + tlId + "'") == "Director Cut" &&
+                querySqlText(f.database, "SELECT fps FROM timeline_sequences WHERE id = '" + tlId + "'") == "24" &&
+                querySqlText(f.database, "SELECT width FROM timeline_sequences WHERE id = '" + tlId + "'") == "3840" &&
+                querySqlText(f.database, "SELECT height FROM timeline_sequences WHERE id = '" + tlId + "'") == "2160" &&
+                querySqlText(f.database, "SELECT duration_ms FROM timeline_sequences WHERE id = '" + tlId + "'") == "4000",
+            "timeline batch synced all SQL metadata columns");
+    const Json storedDoc = Json::parse(querySqlText(f.database, "SELECT document FROM timeline_sequences WHERE id = '" + tlId + "'"));
+    require(!storedDoc.contains("name") && !storedDoc.contains("fps") && !storedDoc.contains("width") &&
+                !storedDoc.contains("height") && !storedDoc.contains("durationMs") && storedDoc.at("clips").size() == 2,
+            "timeline_sequences.document stores clean inner JSON");
+
+    // 8. Undo x2 reverts batch (SQL metadata + Shot 2) and entire coalesced clip rename!
+    const Json undo1 = decodeReply(okValue(client->call("documents.undo",
+                                                        {{"kind", "timeline"}, {"id", tlId}, {"expectedRevision", 6}, {"mutationId", hex32()}}).wait(),
+                                           "timeline undo batch"));
+    require(undo1.at("revision") == 7, "timeline undo 1 rev 7");
+    require(querySqlText(f.database, "SELECT name FROM timeline_sequences WHERE id = '" + tlId + "'") == "Initial Cut" &&
+                querySqlText(f.database, "SELECT fps FROM timeline_sequences WHERE id = '" + tlId + "'") == "30" &&
+                querySqlText(f.database, "SELECT duration_ms FROM timeline_sequences WHERE id = '" + tlId + "'") == "2500",
+            "timeline undo restored SQL columns");
+
+    const Json undo2 = decodeReply(okValue(client->call("documents.undo",
+                                                        {{"kind", "timeline"}, {"id", tlId}, {"expectedRevision", 7}, {"mutationId", hex32()}}).wait(),
+                                           "timeline undo coalesced"));
+    require(undo2.at("revision") == 8, "timeline undo 2 rev 8");
+    const Json snapUndo2 = decodeReply(okValue(client->call("documents.getSnapshot", {{"kind", "timeline"}, {"id", tlId}}).wait(), "tl snap undo2"));
+    require(snapUndo2.at("document").at("clips")[0].at("name") == "Shot 1",
+            "undoing coalesced groupId reverted both clip renames back to Shot 1");
+
+    // Redo x2 restores coalesced rename AND batch!
+    (void)okValue(client->call("documents.redo",
+                               {{"kind", "timeline"}, {"id", tlId}, {"expectedRevision", 8}, {"mutationId", hex32()}}).wait(),
+                  "timeline redo 1");
+    const Json snapRedo1 = decodeReply(okValue(client->call("documents.getSnapshot", {{"kind", "timeline"}, {"id", tlId}}).wait(), "tl snap redo1"));
+    require(snapRedo1.at("document").at("clips")[0].at("name") == "Shot 1 Final",
+            "redoing coalesced groupId restored Shot 1 Final");
+
+    (void)okValue(client->call("documents.redo",
+                               {{"kind", "timeline"}, {"id", tlId}, {"expectedRevision", 9}, {"mutationId", hex32()}}).wait(),
+                  "timeline redo 2");
+    require(querySqlText(f.database, "SELECT name FROM timeline_sequences WHERE id = '" + tlId + "'") == "Director Cut" &&
+                querySqlText(f.database, "SELECT duration_ms FROM timeline_sequences WHERE id = '" + tlId + "'") == "4000",
+            "timeline redo 2 restored SQL metadata and duration_ms=4000");
+
+    // 9. getDeltasSince(0) contiguity across 1..10 (apply + rebase + undo + redo)!
+    const Json deltas = decodeReply(okValue(client->call("documents.getDeltasSince",
+                                                         {{"kind", "timeline"}, {"id", tlId}, {"fromRevision", 0}}).wait(),
+                                            "timeline getDeltasSince"));
+    require(deltas.at("fullReloadRequired") == false && deltas.at("currentRevision") == 10 && deltas.at("deltas").size() == 10,
+            "timeline 10 contiguous deltas across apply/rebase/undo/redo");
+
+    // 10. uiHint (timeline_seek) live fanout without advancing feed head!
+    const std::uint64_t headBeforeHint = status(*client).at("head").get<std::uint64_t>();
+    Raw rawSub = Raw::open(f.database);
+    (void)rawSub.call("changes.subscribe", {{"kinds", {"timeline"}}, {"id", tlId}});
+    (void)okValue(client->call("documents.uiHint",
+                               {{"kind", "timeline"},
+                                {"id", tlId},
+                                {"hintType", "timeline_seek"},
+                                {"payload", {{"timeMs", 1500}}},
+                                {"editingInstance", tabA}}).wait(),
+                  "timeline uiHint");
+    const wire::Frame hintFrame = need(rawSub.read(milliseconds(5000)), "timeline live uiHint frame");
+    const auto parsedHint = okValue(wire::parseEventFrame(hintFrame.header), "parse timeline uiHint");
+    require(parsedHint.event && parsedHint.event->change == wire::Change::UiHint && parsedHint.event->kind == "timeline" &&
+                parsedHint.event->uiHint.at("hintType") == "timeline_seek",
+            "timeline uiHint received live");
+    require(status(*client).at("head").get<std::uint64_t>() == headBeforeHint, "timeline uiHint did not advance feed head");
+
+    // 11. checkpoint flushes folder file synchronously AND creates a timeline_sequence_versions row returning versionId!
+    const Json cp = decodeReply(okValue(client->call("documents.checkpoint",
+                                                     {{"kind", "timeline"},
+                                                      {"id", tlId},
+                                                      {"expectedRevision", 10},
+                                                      {"name", "Cut v1"},
+                                                      {"saveType", "checkpoint"}}).wait(),
+                                        "timeline checkpoint"));
+    require(cp.at("revision") == 10 && cp.contains("fileHash") && cp.contains("versionId"),
+            "timeline checkpoint flushed file and returned versionId");
+    const std::string verId = cp.at("versionId").get<std::string>();
+    require(querySqlText(f.database, "SELECT COUNT(*) FROM timeline_sequence_versions WHERE id = '" + verId +
+                                         "' AND timeline_id = '" + tlId + "' AND name = 'Cut v1' AND fps = 24 AND duration_ms = 4000") == "1",
+            "timeline checkpoint inserted timeline_sequence_versions draft row");
+    const std::string diskText = readFile(diskPath);
+    require(diskText.find("Shot 1 Final") != std::string::npos && diskText.find(clipAssetId) != std::string::npos,
+            "timeline checkpoint wrote latest document to disk");
+    require(querySqlText(f.database, "SELECT file_hash FROM timeline_sequences WHERE id = '" + tlId + "'") ==
+                cp.at("fileHash").get<std::string>(),
+            "timeline checkpoint updated file_hash");
+
+    close(client);
+    finish(f);
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -1271,7 +1598,8 @@ int main(int argc, char** argv) try {
                                  {"legacy-rows-write-compat", legacyRowsWriteCompatibility},
                                  {"drain-flush-and-startup-recovery", drainFlushAndStartupCrashRecovery},
                                  {"script-live-e2e", scriptLiveEndToEnd},
-                                 {"storyboard-live-e2e", storyboardLiveEndToEnd}});
+                                 {"storyboard-live-e2e", storyboardLiveEndToEnd},
+                                 {"timeline-live-e2e", timelineLiveEndToEnd}});
 } catch (...) {
     return EXIT_FAILURE;
 }

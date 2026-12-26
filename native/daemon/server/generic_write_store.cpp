@@ -204,7 +204,7 @@ void GenericWriteStore::submit(RowWriteRequest request, std::function<void(RowWr
             const FolderRoots& activeRoots = roots ? *roots : emptyRoots;
             RowWriteOutcome out = genericwrite::run(
                 db, database, *registry, activeRoots,
-                genericwrite::Request{request.userId, request.writerInstance, request.input, request.maxReplyBytes, request.drafts},
+                genericwrite::Request{request.userId, request.writerInstance, request.input, request.maxReplyBytes},
                 stagedRegistry, fileHooks, pruneState.get());
             runPostCommitTestHooks(out);
             done(std::move(out));

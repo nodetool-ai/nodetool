@@ -9,11 +9,13 @@
 #include "nodetool/daemon/wire/paths.h"
 #include "script/script_core.h"
 #include "storyboard/storyboard_core.h"
+#include "timeline/timeline_core.h"
 #include "workflow/workflow_core.h"
 
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -36,6 +38,7 @@ using store::Refusal;
 using wire::ErrorCode;
 using script_core = nodetool::document_cores::script::ScriptDocumentCore;
 using storyboard_core = nodetool::document_cores::storyboard::StoryboardDocumentCore;
+using timeline_core = nodetool::document_cores::timeline::TimelineDocumentCore;
 using workflow_core = nodetool::document_cores::workflow::WorkflowDocumentCore;
 
 constexpr std::string_view kLiveFileMutationKind = "__doc_live_file__";
@@ -267,6 +270,13 @@ Ordered unwrapInnerDocument(std::string_view kind, const Ordered& parsed) {
         }
         return parsed;
     }
+    if (kind == "timeline") {
+        if (parsed.contains("document") && parsed["document"].is_object() &&
+            !(parsed.contains("clips") && parsed["clips"].is_array())) {
+            return parsed["document"];
+        }
+        return parsed;
+    }
     return parsed;
 }
 
@@ -341,6 +351,31 @@ Ordered documentPayloadOf(sqlite3* db, const std::string& userId, const LoadedDo
         return doc;
     }
     const std::string bodyText = savesql::textOf(loaded.row, "document");
+    if (loaded.kind == "timeline") {
+        Ordered doc = Ordered::object();
+        if (!bodyText.empty()) {
+            Ordered parsed = Ordered::parse(bodyText, nullptr, false);
+            if (parsed.is_discarded() || !parsed.is_object()) {
+                throw store::refuse(ErrorCode::Corrupt, loaded.kind + " " + loaded.id + " document column is not valid JSON");
+            }
+            doc = unwrapInnerDocument(loaded.kind, parsed);
+        }
+        if (!doc.contains("tracks") || !doc["tracks"].is_array()) doc["tracks"] = Ordered::array();
+        if (!doc.contains("clips") || !doc["clips"].is_array()) doc["clips"] = Ordered::array();
+        if (!doc.contains("markers") || !doc["markers"].is_array()) doc["markers"] = Ordered::array();
+        if (!doc.contains("name") || !doc["name"].is_string()) doc["name"] = savesql::textOf(loaded.row, "name");
+        const std::int64_t rowFps = savesql::integerOf(loaded.row, "fps");
+        const std::int64_t rowWidth = savesql::integerOf(loaded.row, "width");
+        const std::int64_t rowHeight = savesql::integerOf(loaded.row, "height");
+        const std::int64_t rowDurationMs = savesql::integerOf(loaded.row, "duration_ms");
+        if (!doc.contains("fps") || !doc["fps"].is_number()) doc["fps"] = rowFps > 0 ? rowFps : 30;
+        if (!doc.contains("width") || !doc["width"].is_number()) doc["width"] = rowWidth > 0 ? rowWidth : 1920;
+        if (!doc.contains("height") || !doc["height"].is_number()) doc["height"] = rowHeight > 0 ? rowHeight : 1080;
+        if (!doc.contains("durationMs") || !doc["durationMs"].is_number()) {
+            doc["durationMs"] = rowDurationMs >= 0 ? rowDurationMs : 0;
+        }
+        return doc;
+    }
     if (bodyText.empty()) {
         if (loaded.kind == "script") {
             Ordered def = Ordered::object();
@@ -1191,7 +1226,9 @@ void pushUndoEntry(sqlite3* db, std::string_view canonicalKind, const std::strin
                    std::int64_t baseRev, std::int64_t resultRev, const std::string& label,
                    const std::string& groupId, std::string_view payloadFormat,
                    const std::string& forwardPayload, const std::string& inversePayload,
-                   const std::string& nowIso) {
+                   const std::string& nowIso,
+                   const Ordered* beforeDoc = nullptr,
+                   const Ordered* afterDoc = nullptr) {
     // 1. Clear redo branch.
     {
         Statement clearRedo(db, "DELETE FROM document_undo_entries WHERE kind = ? AND document_id = ? AND state = 'undone'");
@@ -1228,6 +1265,18 @@ void pushUndoEntry(sqlite3* db, std::string_view canonicalKind, const std::strin
                 } else if (payloadFormat == "delta" && canonicalKind == "storyboard") {
                     composedForward = composeStoryboardDeltaJson(savesql::textOf(prev, "forward_payload"), forwardPayload);
                     composedInverse = composeStoryboardDeltaJson(inversePayload, savesql::textOf(prev, "inverse_payload"));
+                } else if (payloadFormat == "delta" && canonicalKind == "timeline" &&
+                           beforeDoc != nullptr && afterDoc != nullptr) {
+                    timeline_core prevCore;
+                    if (prevCore.init(savejson::stringify(*beforeDoc, 0)).ok) {
+                        const auto undone = prevCore.applyDelta(savesql::textOf(prev, "inverse_payload"));
+                        if (undone.ok) {
+                            composedForward = savejson::stringify(
+                                timeline_core::computeDelta(undone.document, *afterDoc, false), 0);
+                            composedInverse = savejson::stringify(
+                                timeline_core::computeDelta(*afterDoc, undone.document, false), 0);
+                        }
+                    }
                 } else if (payloadFormat == "patch") {
                     const Ordered prevF = Ordered::parse(savesql::textOf(prev, "forward_payload"), nullptr, false);
                     const Ordered nextF = Ordered::parse(forwardPayload, nullptr, false);
@@ -1503,6 +1552,110 @@ void persistStoryboardRow(sqlite3* db, const Row& priorRow, const std::string& u
     syncDocumentAssetRefs(db, "storyboard", docId, innerJson, nextUpdatedAt);
 }
 
+void persistTimelineRow(sqlite3* db, const Row& priorRow, const std::string& userId, const std::string& docId,
+                        const Ordered& nextDoc, std::int64_t nextRev, const std::string& nextUpdatedAt,
+                        const std::string& actorInstance) {
+    const std::string name = nextDoc.contains("name") && nextDoc["name"].is_string()
+                                 ? nextDoc["name"].get<std::string>()
+                                 : savesql::textOf(priorRow, "name");
+    const auto positiveIntOr = [](const Ordered& obj, const char* key, std::int64_t fallback) -> std::int64_t {
+        const auto it = obj.find(key);
+        if (it != obj.end() && it->is_number()) {
+            const double v = it->get<double>();
+            if (std::isfinite(v) && v > 0.0) return static_cast<std::int64_t>(std::llround(v));
+        }
+        return fallback;
+    };
+    const auto nonNegIntOpt = [](const Ordered& obj, const char* key) -> std::optional<std::int64_t> {
+        const auto it = obj.find(key);
+        if (it != obj.end() && it->is_number()) {
+            const double v = it->get<double>();
+            if (std::isfinite(v) && v >= 0.0) return static_cast<std::int64_t>(std::llround(v));
+        }
+        return std::nullopt;
+    };
+
+    const std::int64_t priorFps = savesql::integerOf(priorRow, "fps");
+    const std::int64_t priorWidth = savesql::integerOf(priorRow, "width");
+    const std::int64_t priorHeight = savesql::integerOf(priorRow, "height");
+    const std::int64_t priorDurationMs = savesql::integerOf(priorRow, "duration_ms");
+
+    const std::int64_t fps = positiveIntOr(nextDoc, "fps", priorFps > 0 ? priorFps : 30);
+    const std::int64_t width = positiveIntOr(nextDoc, "width", priorWidth > 0 ? priorWidth : 1920);
+    const std::int64_t height = positiveIntOr(nextDoc, "height", priorHeight > 0 ? priorHeight : 1080);
+
+    std::optional<std::int64_t> durationMs = nonNegIntOpt(nextDoc, "durationMs");
+    if (!durationMs) durationMs = nonNegIntOpt(nextDoc, "duration_ms");
+
+    const auto computeClipsDuration = [](const Ordered& obj) -> std::optional<std::int64_t> {
+        const auto it = obj.find("clips");
+        if (it == obj.end() || !it->is_array()) return std::nullopt;
+        double maxEnd = 0.0;
+        for (const auto& clip : *it) {
+            if (!clip.is_object()) continue;
+            double start = 0.0;
+            double dur = 0.0;
+            if (const auto sIt = clip.find("startMs"); sIt != clip.end() && sIt->is_number()) {
+                const double v = sIt->get<double>();
+                if (std::isfinite(v)) start = v;
+            }
+            if (const auto dIt = clip.find("durationMs"); dIt != clip.end() && dIt->is_number()) {
+                const double v = dIt->get<double>();
+                if (std::isfinite(v)) dur = v;
+            }
+            const double end = start + dur;
+            if (end > maxEnd) maxEnd = end;
+        }
+        return static_cast<std::int64_t>(std::llround(maxEnd));
+    };
+
+    std::string innerJson;
+    if (nextDoc.contains("document") && nextDoc["document"].is_object() &&
+        !(nextDoc.contains("clips") && nextDoc["clips"].is_array())) {
+        const Ordered& innerDoc = nextDoc["document"];
+        innerJson = savejson::stringify(innerDoc, 0);
+        if (const auto computed = computeClipsDuration(innerDoc);
+            computed && (!durationMs || *durationMs == priorDurationMs)) {
+            durationMs = *computed;
+        }
+    } else {
+        if (const auto computed = computeClipsDuration(nextDoc);
+            computed && (!durationMs || *durationMs == priorDurationMs)) {
+            durationMs = *computed;
+        }
+        Ordered clean = Ordered::object();
+        for (const auto& [k, v] : nextDoc.items()) {
+            if (k == "name" || k == "fps" || k == "width" || k == "height" ||
+                k == "durationMs" || k == "duration_ms") {
+                continue;
+            }
+            clean[k] = v;
+        }
+        innerJson = savejson::stringify(clean, 0);
+    }
+
+    const std::int64_t finalDurationMs = durationMs.value_or(priorDurationMs >= 0 ? priorDurationMs : 0);
+
+    Statement upd(db, "UPDATE timeline_sequences SET name = ?, fps = ?, width = ?, height = ?, duration_ms = ?, "
+                      "document = ?, revision = ?, updated_at = ?, last_writer_instance = ?, "
+                      "file_hash = NULL, file_error = NULL WHERE id = ? AND user_id = ?");
+    if (!upd.text(name)
+             .integer(fps)
+             .integer(width)
+             .integer(height)
+             .integer(finalDurationMs)
+             .text(innerJson)
+             .integer(nextRev)
+             .text(nextUpdatedAt)
+             .text(actorInstance)
+             .text(docId)
+             .text(userId)
+             .done()) {
+        throw store::refuse(ErrorCode::Internal, std::string("failed updating timeline row: ") + sqlite3_errmsg(db));
+    }
+    syncDocumentAssetRefs(db, "timeline", docId, innerJson, nextUpdatedAt);
+}
+
 void persistColumnDocumentRow(sqlite3* db, const LoadedDoc& loaded, const std::string& userId,
                               const std::string& nextDocJson, std::int64_t nextRev,
                               const std::string& nextUpdatedAt, const std::string& actorInstance) {
@@ -1528,6 +1681,14 @@ void persistColumnDocumentRow(sqlite3* db, const LoadedDoc& loaded, const std::s
             throw store::refuse(ErrorCode::Validation, "storyboard document must be a JSON object");
         }
         persistStoryboardRow(db, loaded.row, userId, loaded.id, parsed, nextRev, nextUpdatedAt);
+        return;
+    }
+    if (loaded.kind == "timeline") {
+        const Ordered parsed = Ordered::parse(nextDocJson, nullptr, false);
+        if (!parsed.is_object()) {
+            throw store::refuse(ErrorCode::Validation, "timeline document must be a JSON object");
+        }
+        persistTimelineRow(db, loaded.row, userId, loaded.id, parsed, nextRev, nextUpdatedAt, actorInstance);
         return;
     }
     std::string sql = "UPDATE " + loaded.table + " SET document = ?, revision = ?, updated_at = ?, file_hash = NULL, file_error = NULL";
@@ -1556,7 +1717,8 @@ struct BuiltMutationReply {
 BuiltMutationReply buildMutationReply(const LoadedDoc& loaded, std::int64_t newRev, const std::string& updatedAt,
                                       const std::string& mutationId, const std::string& actorInstance,
                                       const std::string& userId, const std::optional<std::string>& rawDeltaJson,
-                                      const Json& history, const std::optional<Json>& idMap) {
+                                      const Json& history, const std::optional<Json>& idMap,
+                                      std::optional<std::int64_t> rebasedFrom = std::nullopt) {
     BuiltMutationReply built;
     const std::size_t deltaBytes = rawDeltaJson ? rawDeltaJson->size() : 0U;
     const bool inlineOmitted = rawDeltaJson.has_value() && deltaBytes > kMaxInlineDeltaBytes;
@@ -1571,6 +1733,9 @@ BuiltMutationReply buildMutationReply(const LoadedDoc& loaded, std::int64_t newR
         {"history", history},
         {"replayed", false},
     };
+    if (rebasedFrom) {
+        outcome["rebasedFrom"] = *rebasedFrom;
+    }
     if (idMap && idMap->is_object() && !idMap->empty()) {
         outcome["idMap"] = *idMap;
     }
@@ -1790,6 +1955,64 @@ void mapStoryboardCoreFailure(const nodetool::document_cores::storyboard::Storyb
                         std::move(data));
 }
 
+void mapTimelineCoreFailure(const nodetool::document_cores::timeline::TimelineOpOutcome& res) {
+    Json data = {{"code", res.errorCode}};
+    if (res.failedIndex) {
+        data["failedIndex"] = *res.failedIndex;
+    }
+    throw store::refuse(ErrorCode::Validation,
+                        res.errorMessage.empty() ? ("timeline op failed: " + res.errorCode) : res.errorMessage,
+                        std::move(data));
+}
+
+std::string_view representativeOpForTimelineDomain(nodetool::document_cores::timeline::MutationDomain domain) noexcept {
+    using nodetool::document_cores::timeline::MutationDomain;
+    switch (domain) {
+        case MutationDomain::Markers: return "markers.add";
+        case MutationDomain::Clips: return "addClip";
+        case MutationDomain::Tracks: return "createTrack";
+        case MutationDomain::Meta: return "setTimelineMeta";
+        case MutationDomain::Global: return "replaceTimeline";
+    }
+    return "replaceTimeline";
+}
+
+bool canRebaseTimelineIndependent(sqlite3* db, const LoadedDoc& loaded, std::int64_t expectedRevision,
+                                  const Ordered& opObj) {
+    if (expectedRevision < 0 || expectedRevision >= loaded.revision) return false;
+    const auto opNameIt = opObj.find("op");
+    if (opNameIt == opObj.end() || !opNameIt->is_string()) return false;
+    const std::string& incomingOpName = opNameIt->get_ref<const std::string&>();
+
+    std::vector<std::string_view> interveningRepOps;
+    Statement q(db, "SELECT base_revision, revision, delta_json, delta_omitted FROM document_revision_deltas "
+                    "WHERE kind = 'timeline' AND document_id = ? AND revision > ? ORDER BY revision ASC");
+    q.text(loaded.id).integer(expectedRevision);
+    std::int64_t expectedBase = expectedRevision;
+    while (q.row()) {
+        const Row r = q.all();
+        const std::int64_t baseRev = savesql::integerOf(r, "base_revision");
+        const std::int64_t rev = savesql::integerOf(r, "revision");
+        const bool omitted = savesql::integerOf(r, "delta_omitted") != 0;
+        const auto rawDelta = savesql::optionalText(r, "delta_json");
+        if (baseRev != expectedBase || omitted || !rawDelta || rawDelta->empty()) {
+            return false;
+        }
+        const Ordered parsedDelta = Ordered::parse(*rawDelta, nullptr, false);
+        if (parsedDelta.is_discarded() || !parsedDelta.is_object()) {
+            return false;
+        }
+        const auto domain = nodetool::document_cores::timeline::classifyDeltaDomain(parsedDelta);
+        interveningRepOps.push_back(representativeOpForTimelineDomain(domain));
+        expectedBase = rev;
+    }
+    store::requireOk(db, q, "allowIndependent timeline delta lookup");
+    if (expectedBase != loaded.revision || interveningRepOps.empty()) {
+        return false;
+    }
+    return nodetool::document_cores::timeline::canRebaseIndependent(incomingOpName, interveningRepOps);
+}
+
 RowWriteOutcome handleApplyOpOrBatch(sqlite3* db, const WriteRequest& request, bool isBatch) {
     const Ordered body = request.input.empty() ? Ordered::object() : Ordered::parse(request.input, nullptr, false);
     if (!body.is_object()) {
@@ -1884,17 +2107,23 @@ RowWriteOutcome handleApplyOpOrBatch(sqlite3* db, const WriteRequest& request, b
         }
     }
 
+    std::optional<std::int64_t> rebasedFrom;
     if (loaded.revision != expectedRevision) {
-        throw store::refuse(ErrorCode::Conflict,
-                            "Expected revision " + std::to_string(expectedRevision) + ", current revision is " +
-                                std::to_string(loaded.revision),
-                            {{"code", "revision_conflict"},
-                             {"conflictCode", "revision_conflict"},
-                             {"currentRevision", loaded.revision},
-                             {"currentUpdatedAt", loaded.updatedAt}});
+        if (!isBatch && allowIndependent && kind == "timeline" &&
+            canRebaseTimelineIndependent(db, loaded, expectedRevision, body.at("op"))) {
+            rebasedFrom = expectedRevision;
+        } else {
+            throw store::refuse(ErrorCode::Conflict,
+                                "Expected revision " + std::to_string(expectedRevision) + ", current revision is " +
+                                    std::to_string(loaded.revision),
+                                {{"code", "revision_conflict"},
+                                 {"conflictCode", "revision_conflict"},
+                                 {"currentRevision", loaded.revision},
+                                 {"currentUpdatedAt", loaded.updatedAt}});
+        }
     }
 
-    if (kind != "workflow" && kind != "script" && kind != "storyboard") {
+    if (kind != "workflow" && kind != "script" && kind != "storyboard" && kind != "timeline") {
         throw store::refuse(ErrorCode::Unsupported,
                             "No native C++ document core registered yet for kind \"" + std::string(kind) +
                                 "\"; use documents.commitPatch");
@@ -1906,6 +2135,9 @@ RowWriteOutcome handleApplyOpOrBatch(sqlite3* db, const WriteRequest& request, b
     std::string forwardDelta;
     std::string inverseDelta;
     std::optional<Json> idMap;
+    Ordered nextTimelineDoc;
+    const Ordered* beforeDocForCoalesce = nullptr;
+    const Ordered* afterDocForCoalesce = nullptr;
 
     if (kind == "workflow") {
         workflow_core core;
@@ -1942,7 +2174,7 @@ RowWriteOutcome handleApplyOpOrBatch(sqlite3* db, const WriteRequest& request, b
             idMap = Json::parse(savejson::stringify(res.idMap, 0));
         }
         persistScriptRow(db, loaded.row, request.userId, loaded.id, res.document, nextRev, nextUpdatedAt);
-    } else {
+    } else if (kind == "storyboard") {
         const Ordered env = buildCoreEnvelope(loaded, currentDoc);
         storyboard_core core;
         const auto initRes = core.init(savejson::stringify(env, 0));
@@ -1960,17 +2192,38 @@ RowWriteOutcome handleApplyOpOrBatch(sqlite3* db, const WriteRequest& request, b
             idMap = Json::parse(savejson::stringify(res.idMap, 0));
         }
         persistStoryboardRow(db, loaded.row, request.userId, loaded.id, res.document, nextRev, nextUpdatedAt);
+    } else {
+        timeline_core core;
+        const auto initRes = core.init(savejson::stringify(currentDoc, 0));
+        if (!initRes.ok) {
+            throw store::refuse(ErrorCode::Corrupt, "failed initializing timeline core: " + initRes.errorMessage);
+        }
+        const auto res = isBatch ? core.applyBatch(opOrOpsJson, idSeed)
+                                 : core.applyOp(opOrOpsJson, idSeed, 0);
+        if (!res.ok) {
+            mapTimelineCoreFailure(res);
+        }
+        forwardDelta = savejson::stringify(res.delta, 0);
+        inverseDelta = savejson::stringify(res.inverseDelta, 0);
+        if (res.idMap.is_object() && !res.idMap.empty()) {
+            idMap = Json::parse(savejson::stringify(res.idMap, 0));
+        }
+        nextTimelineDoc = res.document;
+        beforeDocForCoalesce = &currentDoc;
+        afterDocForCoalesce = &nextTimelineDoc;
+        persistTimelineRow(db, loaded.row, request.userId, loaded.id, nextTimelineDoc, nextRev, nextUpdatedAt, actorInstance);
     }
 
     const bool deltaOmitted = forwardDelta.size() > kMaxInlineDeltaBytes;
     pushUndoEntry(db, kind, loaded.id, request.userId, request.userId, actorInstance, mutationId,
-                  loaded.revision, nextRev, label, groupId, "delta", forwardDelta, inverseDelta, nextUpdatedAt);
+                  loaded.revision, nextRev, label, groupId, "delta", forwardDelta, inverseDelta, nextUpdatedAt,
+                  beforeDocForCoalesce, afterDocForCoalesce);
     appendRevisionDelta(db, kind, loaded.id, request.userId, loaded.revision, nextRev, "apply",
                         mutationId, actorInstance, forwardDelta, deltaOmitted, forwardDelta.size(), nextUpdatedAt);
 
     const Json history = queryHistorySummary(db, kind, loaded.id);
     auto built = buildMutationReply(loaded, nextRev, nextUpdatedAt, mutationId, actorInstance,
-                                    request.userId, forwardDelta, history, idMap);
+                                    request.userId, forwardDelta, history, idMap, rebasedFrom);
     recordLiveMutation(db, kind, loaded.id, mutationId, nextRev, nextUpdatedAt, loaded.schemaVersion,
                        requestHash, built.replayOutcome, nextUpdatedAt);
 
@@ -2368,6 +2621,20 @@ RowWriteOutcome handleUndoOrRedo(sqlite3* db, const fs::path& database, const Fo
                                     "failed applying storyboard " + direction + " delta: " + deltaRes.errorMessage);
             }
             persistStoryboardRow(db, loaded.row, request.userId, loaded.id, deltaRes.document, nextRev, nextUpdatedAt);
+            emittedDelta = applyPayload;
+        } else if (payloadFormat == "delta" && kind == "timeline") {
+            const Ordered currentDoc = documentPayloadOf(db, request.userId, loaded);
+            timeline_core core;
+            const auto initRes = core.init(savejson::stringify(currentDoc, 0));
+            if (!initRes.ok) {
+                throw store::refuse(ErrorCode::Corrupt, "failed initializing timeline core: " + initRes.errorMessage);
+            }
+            const auto deltaRes = core.applyDelta(applyPayload);
+            if (!deltaRes.ok) {
+                throw store::refuse(ErrorCode::Validation,
+                                    "failed applying timeline " + direction + " delta: " + deltaRes.errorMessage);
+            }
+            persistTimelineRow(db, loaded.row, request.userId, loaded.id, deltaRes.document, nextRev, nextUpdatedAt, actorInstance);
             emittedDelta = applyPayload;
         } else if (payloadFormat == "patch") {
             if (isFileAuthoritativeKind(kind)) {

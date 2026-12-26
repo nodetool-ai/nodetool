@@ -44,7 +44,6 @@ inline constexpr std::string_view kAssetsLocalPath = "assets.localPath.v1";
 // The Library writes of the server's assets router (gap C1): assets.createFolder,
 // assets.delete, assets.relinkExternal, and the name, parentId and favorite of
 // assets.updateMetadata, also on a directory id.
-inline constexpr std::string_view kDraftAssetReferences = "documents.draft-assets.v1";
 inline constexpr std::string_view kAssetsManage = "assets.manage.v1";
 // Unified asset operations (O1): extended stage/import/replaceBytes/updateMetadata/
 // relinkExternal/localPath/rescan, createExternal/copyToProject/moveToProject/collectLinked,
