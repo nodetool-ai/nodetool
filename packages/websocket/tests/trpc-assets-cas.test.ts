@@ -262,10 +262,11 @@ describe.each(["local", "cloud"] as const)(
         bytes: originalBytes
       });
 
-      const originalSave = Asset.prototype.save;
-      vi.spyOn(Asset.prototype, "save").mockImplementationOnce(async () => {
-        throw new Error("simulated db failure");
-      });
+      const saveSpy = vi
+        .spyOn(Asset.prototype, "saveIfMatches")
+        .mockImplementationOnce(async () => {
+          throw new Error("simulated db failure");
+        });
 
       const caller = createCaller(makeCtx());
       await expect(
@@ -276,7 +277,7 @@ describe.each(["local", "cloud"] as const)(
         })
       ).rejects.toThrow("simulated db failure");
 
-      Asset.prototype.save = originalSave;
+      saveSpy.mockRestore();
 
       const diskBytes = await folderOf(folder).read(initial.workspace_path!);
       expect(diskBytes).not.toBeNull();
@@ -301,7 +302,7 @@ describe.each(["local", "cloud"] as const)(
       });
       const initialPath = initial.workspace_path!;
 
-      vi.spyOn(Asset.prototype, "save").mockImplementationOnce(async () => {
+      vi.spyOn(Asset.prototype, "saveIfMatches").mockImplementationOnce(async () => {
         throw new Error("simulated extension change db failure");
       });
 

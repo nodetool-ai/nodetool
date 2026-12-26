@@ -674,12 +674,12 @@ describe.each(["local", "storage"] as const)(
 
     it("does not overwrite another user's asset on a concurrent id collision", async () => {
       const stableId = "raced-stable-id";
-      const originalGetMany = Asset.getMany.bind(Asset);
+      const originalFind = Asset.find.bind(Asset);
       let raced = false;
-      vi.spyOn(Asset, "getMany").mockImplementation(async (keys) => {
-        if (!raced && keys.includes(stableId)) {
+      vi.spyOn(Asset, "find").mockImplementation(async (userId, id) => {
+        if (!raced && userId === "other-user" && id === stableId) {
           raced = true;
-          // Simulate another user winning the primary key right after our pre-check.
+          // Simulate another user winning the primary key right after our replay check.
           await Asset.create<Asset>({
             id: stableId,
             user_id: USER,
@@ -689,9 +689,9 @@ describe.each(["local", "storage"] as const)(
             content_type: "image/png",
             workspace_path: "Generated/winner.png"
           });
-          return [];
+          return null;
         }
-        return originalGetMany(keys);
+        return originalFind(userId, id);
       });
 
       await expect(

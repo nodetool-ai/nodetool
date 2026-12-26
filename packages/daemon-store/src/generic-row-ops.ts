@@ -21,7 +21,6 @@ import type { DaemonStoreFiles } from "./assets.js";
 import { STORE_GENERIC_CAPABILITY } from "./document-writer.js";
 import {
   codeOf,
-  detailsOf,
   nextIsoAfter,
   orNull,
   payloadRow,

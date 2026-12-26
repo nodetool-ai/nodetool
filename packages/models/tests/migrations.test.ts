@@ -637,20 +637,31 @@ describe("Built-in migrations", () => {
         modifiesTables: [],
         async up(db) {
           await db.execute("CREATE TABLE items (id TEXT PRIMARY KEY)");
-          // Simulate another runner taking over a stale lock while this runner
-          // is still executing.
-          await db.execute(
-            `UPDATE ${MIGRATION_LOCK_TABLE}
-             SET locked_at = ?, locked_by = ?
-             WHERE id = 1`,
-            [takeoverTime, takeoverOwner]
-          );
         },
         async down(db) {
           await db.execute("DROP TABLE IF EXISTS items");
         }
       }
     ];
+
+    // Simulate another runner taking over the lock immediately after migration
+    // 001 commits (outside the rolled-back/committed migration transaction)
+    // right before `finally { releaseLock(lockId) }` runs.
+    const origCommit = adapter.commit.bind(adapter);
+    let commitCount = 0;
+    vi.spyOn(adapter, "commit").mockImplementation(async () => {
+      await origCommit();
+      commitCount += 1;
+      // Commit #1 = createTrackingTables, #2 = acquireLock, #3 = migration 001.
+      if (commitCount === 3) {
+        await adapter.execute(
+          `UPDATE ${MIGRATION_LOCK_TABLE}
+           SET locked_at = ?, locked_by = ?
+           WHERE id = 1`,
+          [takeoverTime, takeoverOwner]
+        );
+      }
+    });
 
     const runner = new MigrationRunner(adapter, slowMigrations);
     await runner.migrate();

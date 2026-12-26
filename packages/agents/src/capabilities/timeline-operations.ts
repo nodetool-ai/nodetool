@@ -713,20 +713,12 @@ export function createServerStepPatternLibrary(
       previousParentId: string | null;
       previousMetadata: Record<string, unknown>;
     }> = [];
+    const appliedDeletes: Array<{
+      asset: AssetModelInstance;
+      bytes: Uint8Array;
+    }> = [];
 
     try {
-      // Delete folder markers FIRST through AssetBackend so a reference block
-      // or DB error leaves every pattern in its original folder.
-      for (const deleted of deleteAssets) {
-        try {
-          await backend.delete({ userId, id: deleted.id });
-        } catch (error) {
-          if (!(error instanceof AssetNotFoundError)) {
-            throw error;
-          }
-        }
-      }
-
       for (const write of stagedWrites) {
         const fresh =
           (await backend.get({ userId, id: write.asset.id })) ?? write.asset;
@@ -759,7 +751,62 @@ export function createServerStepPatternLibrary(
           previousMetadata
         });
       }
+
+      for (const deleted of deleteAssets) {
+        const snapshot =
+          (await backend.get({ userId, id: deleted.id })) ?? deleted;
+        let snapshotBytes: Uint8Array = new Uint8Array(0);
+        if (typeof run.context.resolveAssetBytes === "function") {
+          const resolved = await run.context
+            .resolveAssetBytes(`asset://${snapshot.id}`)
+            .catch(() => null);
+          if (resolved?.bytes) {
+            snapshotBytes = resolved.bytes;
+          }
+        }
+        try {
+          await backend.delete({ userId, id: deleted.id });
+          appliedDeletes.push({ asset: snapshot, bytes: snapshotBytes });
+        } catch (error) {
+          if (!(error instanceof AssetNotFoundError)) {
+            throw error;
+          }
+        }
+      }
     } catch (error) {
+      for (const { asset: deleted, bytes } of appliedDeletes.reverse()) {
+        try {
+          if (backend.kind === "daemon" || deleted.workspace_path) {
+            await backend.save({
+              userId,
+              projectId: stepPatternProjectIdForAsset(userId, deleted.project_id),
+              id: deleted.id,
+              name: deleted.name,
+              contentType: deleted.content_type,
+              ...(deleted.parent_id !== null && { parentId: deleted.parent_id }),
+              ...(deleted.workspace_path !== null && {
+                path: deleted.workspace_path
+              }),
+              ...(isRecord(deleted.metadata) && { metadata: deleted.metadata }),
+              source: { kind: "bytes", bytes }
+            });
+          } else {
+            const { Asset } = await import("@nodetool-ai/models");
+            await Asset.create({
+              id: deleted.id,
+              user_id: userId,
+              project_id: deleted.project_id,
+              name: deleted.name,
+              content_type: deleted.content_type,
+              parent_id: deleted.parent_id ?? null,
+              metadata: isRecord(deleted.metadata) ? deleted.metadata : null,
+              size: deleted.size ?? bytes.byteLength
+            });
+          }
+        } catch {
+          // Best-effort compensating restore on rollback.
+        }
+      }
       for (const applied of appliedUpdates.reverse()) {
         await backend
           .update({

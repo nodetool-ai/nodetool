@@ -46,7 +46,6 @@ function makeServerAssetContext(projectId = "proj-atomic") {
         name: args.name,
         content_type: args.contentType,
         parent_id: args.parentId ?? null,
-        workspace_path: args.path ?? null,
         metadata: args.metadata ?? null
       })) as Asset;
       bytesById.set(asset.id, args.content);
