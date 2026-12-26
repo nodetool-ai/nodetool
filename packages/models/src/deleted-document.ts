@@ -28,7 +28,10 @@ import {
   withTransaction,
   type DbTransaction
 } from "./db-runtime.js";
-import { DocumentMutations } from "./document-mutations.js";
+import {
+  DocumentMutations,
+  canonicalLiveDocumentKind
+} from "./document-mutations.js";
 import { deletedDocuments } from "./schema/deleted-documents.js";
 import { projects } from "./schema/projects.js";
 import {
@@ -37,6 +40,8 @@ import {
   documentRefs
 } from "./schema/document-refs.js";
 import { documentMutations } from "./schema/document-mutations.js";
+import { documentUndoEntries } from "./schema/document-undo-entries.js";
+import { documentRevisionDeltas } from "./schema/document-revision-deltas.js";
 
 /** The rows of one table that belong to a deleted document. */
 export type RetainedRows = Record<string, unknown>[];
@@ -282,9 +287,12 @@ export async function deleteDocumentKeeping(
     for (const { table, where } of spec.dependents) {
       yield runOf(tx.delete(table).where(where));
     }
-    // Save results are never kept: a restored document starts without them.
+    // Save results and live undo/delta history are never kept: a restored
+    // document starts without them.
+    const docId = spec.describe(row).documentId;
+    const liveKind = canonicalLiveDocumentKind(spec.kind);
     if (isDaemonDb()) {
-      yield runOf(DocumentMutations.removeDocument(spec.kind, spec.describe(row).documentId));
+      yield runOf(DocumentMutations.removeDocument(spec.kind, docId));
     } else {
       yield runOf(
         tx
@@ -292,11 +300,31 @@ export async function deleteDocumentKeeping(
           .where(
             and(
               eq(documentMutations.kind, spec.kind),
-              eq(documentMutations.document_id, spec.describe(row).documentId)
+              eq(documentMutations.document_id, docId)
             )
           )
       );
     }
+    yield runOf(
+      tx
+        .delete(documentUndoEntries)
+        .where(
+          and(
+            eq(documentUndoEntries.kind, liveKind),
+            eq(documentUndoEntries.document_id, docId)
+          )
+        )
+    );
+    yield runOf(
+      tx
+        .delete(documentRevisionDeltas)
+        .where(
+          and(
+            eq(documentRevisionDeltas.kind, liveKind),
+            eq(documentRevisionDeltas.document_id, docId)
+          )
+        )
+    );
     yield runOf(tx.delete(spec.table).where(spec.where));
     return { row, sharedWith };
   });

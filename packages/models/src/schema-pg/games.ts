@@ -1,4 +1,4 @@
-import { index, pgTable, text } from "drizzle-orm/pg-core";
+import { index, integer, pgTable, text } from "drizzle-orm/pg-core";
 
 export const games = pgTable(
   "games",
@@ -13,6 +13,8 @@ export const games = pgTable(
     draft_updated_at: text("draft_updated_at").notNull().default(""),
     draft_base_revision: text("draft_base_revision").notNull().default(""),
     draft_version_id: text("draft_version_id").notNull().default(""),
+    /** Monotonic live revision counter — see schema/games.ts. */
+    revision: integer("revision").notNull().default(0),
     created_at: text("created_at").notNull(),
     updated_at: text("updated_at").notNull()
   },

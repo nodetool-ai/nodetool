@@ -91,8 +91,16 @@ const sqliteTables = new Map<
 for (const exported of Object.values(sqliteSchema)) {
   if (!is(exported, SQLiteTable)) continue;
   const config = sqliteTableConfig(exported);
+  const compositePk = new Set(
+    config.primaryKeys.flatMap((pk) => pk.columns.map((c) => c.name))
+  );
   sqliteTables.set(config.name, {
-    columns: new Map(config.columns.map((c) => [c.name, facts(c)])),
+    columns: new Map(
+      config.columns.map((c) => [
+        c.name,
+        { ...facts(c), primary: c.primary || compositePk.has(c.name) }
+      ])
+    ),
     indexes: new Set(config.indexes.map((i) => i.config.name))
   });
 }
@@ -104,8 +112,16 @@ const pgTables = new Map<
 for (const exported of Object.values(pgSchema)) {
   if (!is(exported, PgTable)) continue;
   const config = pgTableConfig(exported);
+  const compositePk = new Set(
+    config.primaryKeys.flatMap((pk) => pk.columns.map((c) => c.name))
+  );
   pgTables.set(config.name, {
-    columns: new Map(config.columns.map((c) => [c.name, facts(c)])),
+    columns: new Map(
+      config.columns.map((c) => [
+        c.name,
+        { ...facts(c), primary: c.primary || compositePk.has(c.name) }
+      ])
+    ),
     indexes: new Set(config.indexes.map((i) => i.config.name))
   });
 }

@@ -8,7 +8,7 @@ import {
   createTimeOrderedUuid,
   nextUpdatedAtAfter
 } from "./base-model.js";
-import { getPortableDb } from "./db-runtime.js";
+import { getPortableDb, withTransaction } from "./db-runtime.js";
 import { scripts } from "./schema/scripts.js";
 import { removeDocumentSharing } from "./document-sharing.js";
 import {
@@ -16,7 +16,10 @@ import {
   etagWithoutFileState,
   type DocumentFileFields
 } from "./document-file-binding.js";
-import { DocumentMutations } from "./document-mutations.js";
+import {
+  DocumentMutations,
+  removeDocumentLiveHistory
+} from "./document-mutations.js";
 import type {
   DocumentFileLocation,
   DocumentFileSync
@@ -155,6 +158,8 @@ export class Script extends DBModel {
   declare document: string;
   declare timeline_id: string | null;
   declare storyboard_id: string | null;
+  /** Monotonic live revision counter incremented on accepted edits. */
+  declare revision: number;
   /** The script's file, relative to its project's folder. */
   declare file_path: string | null;
   /**
@@ -176,6 +181,7 @@ export class Script extends DBModel {
     this.document ??= JSON.stringify(emptyScriptDocument());
     this.timeline_id ??= null;
     this.storyboard_id ??= null;
+    this.revision ??= 0;
     this.created_at ??= now;
     this.file_path ??= null;
     this.file_hash ??= null;
@@ -186,8 +192,12 @@ export class Script extends DBModel {
 
   override async delete(): Promise<void> {
     await scriptFiles.deleting(this, async () => {
-      await super.delete();
-      await DocumentMutations.removeDocument("script", this.id);
+      await withTransaction(async () => {
+        await getPortableDb().delete(scripts).where(eq(scripts.id, this.id));
+        await DocumentMutations.removeDocument("script", this.id);
+        await removeDocumentLiveHistory("script", this.id);
+      });
+      ModelObserver.notify(this, ModelChangeEvent.DELETED);
       return this;
     });
   }

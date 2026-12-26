@@ -93,6 +93,8 @@ import { projectBlobs } from "./schema/project-blobs.js";
 import { projectErasedFiles, projectMissingFiles, projectWorkspaceHashes } from "./schema/project-file-lists.js";
 import { recoveryCopies, transferPlacements, transferredConversations } from "./schema/transfer-files.js";
 import { documentActivity } from "./schema/document-activity.js";
+import { documentUndoEntries } from "./schema/document-undo-entries.js";
+import { documentRevisionDeltas } from "./schema/document-revision-deltas.js";
 import { revisionSetEntries, revisionSetFiles, revisionSets, revisionSetWorkspaceFiles } from "./schema/revision-sets.js";
 import {
   cloudLinkDocuments,
@@ -602,6 +604,8 @@ export const ERASURE_STEPS: readonly ErasureStep[] = [
   directStep("recovery_copies", recoveryCopies, recoveryCopies.user_id),
   directStep("transferred_conversations", transferredConversations, transferredConversations.user_id),
   directStep("document_activity", documentActivity, documentActivity.user_id),
+  directStep("document_undo_entries", documentUndoEntries, documentUndoEntries.user_id),
+  directStep("document_revision_deltas", documentRevisionDeltas, documentRevisionDeltas.user_id),
   directStep("revision_set_files", revisionSetFiles, revisionSetFiles.user_id),
   directStep("revision_set_workspace_files", revisionSetWorkspaceFiles, revisionSetWorkspaceFiles.user_id),
   directStep("revision_set_entries", revisionSetEntries, revisionSetEntries.user_id),

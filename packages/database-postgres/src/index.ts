@@ -3,7 +3,7 @@ import postgres from "postgres";
 import { and, eq, getTableColumns, isNotNull, isNull, like, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { getTableConfig, pgTable, pgSchema, text, type PgDatabase, type PgQueryResultHKT } from "drizzle-orm/pg-core";
-import { postgresAssets, postgresJobs, postgresSecrets, postgresWorkflows, resolveResourceId, SQLITE_CORE_BASELINE_SQL, JOB_TRACE_MARKER_DDL, ASSET_FAVORITE_DDL, ASSET_WORKSPACE_PATH_DDL, ASSET_CONTENT_HASH_DDL, WORKFLOW_FILE_PATH_DDL, WORKFLOW_FILE_HASH_DDL, WORKFLOW_FILE_ERROR_DDL, WORKFLOW_LAST_WRITER_DDL, WORKFLOW_SCHEMA_VERSION_DDL, type Repository, type ResourceDocument, type ResourceKind } from "@nodetool-ai/models-core";
+import { postgresAssets, postgresJobs, postgresSecrets, postgresWorkflows, resolveResourceId, SQLITE_CORE_BASELINE_SQL, JOB_TRACE_MARKER_DDL, ASSET_FAVORITE_DDL, ASSET_WORKSPACE_PATH_DDL, ASSET_CONTENT_HASH_DDL, ASSET_REVISION_DDL, WORKFLOW_FILE_PATH_DDL, WORKFLOW_FILE_HASH_DDL, WORKFLOW_FILE_ERROR_DDL, WORKFLOW_LAST_WRITER_DDL, WORKFLOW_SCHEMA_VERSION_DDL, WORKFLOW_REVISION_DDL, type Repository, type ResourceDocument, type ResourceKind } from "@nodetool-ai/models-core";
 
 const tables = { workflows: postgresWorkflows, assets: postgresAssets, jobs: postgresJobs, secrets: postgresSecrets };
 const tracking = pgTable("_nodetool_core_migrations", { version: text("version").primaryKey(), applied_at: text("applied_at").notNull() });
@@ -82,7 +82,10 @@ async function migrate<T extends PgQueryResultHKT>(database: PgDatabase<T>): Pro
       // The editing instance that wrote the stored revision, and the document
       // schema version it was written in.
       ["20261128_000000", "nodetool_workflows", "last_writer_instance", WORKFLOW_LAST_WRITER_DDL],
-      ["20261128_000001", "nodetool_workflows", "schema_version", WORKFLOW_SCHEMA_VERSION_DDL]
+      ["20261128_000001", "nodetool_workflows", "schema_version", WORKFLOW_SCHEMA_VERSION_DDL],
+      // Monotonic live revision counters for workflow and asset-backed documents.
+      ["20261214_000001", "nodetool_workflows", "revision", WORKFLOW_REVISION_DDL],
+      ["20261214_000002", "nodetool_assets", "revision", ASSET_REVISION_DDL]
     ]) {
       if (!version || !table || !column || !declaration || applied.has(version)) { continue; }
       const existing = await db.select().from(informationColumns).where(and(eq(informationColumns.table_schema, "public"), eq(informationColumns.table_name, table), eq(informationColumns.column_name, column)));

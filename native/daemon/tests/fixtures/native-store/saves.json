@@ -292,7 +292,8 @@
           "app_doc": null,
           "project_id": "@a",
           "last_writer_instance": "1:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-          "schema_version": 1
+          "schema_version": 1,
+          "revision": 0
         },
         "versions": [
           {
@@ -364,7 +365,8 @@
           "app_doc": null,
           "project_id": "@a",
           "last_writer_instance": "1:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-          "schema_version": 1
+          "schema_version": 1,
+          "revision": 0
         },
         "versions": [
           {
@@ -436,7 +438,8 @@
           "app_doc": null,
           "project_id": "@b",
           "last_writer_instance": "1:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-          "schema_version": 1
+          "schema_version": 1,
+          "revision": 0
         },
         "versions": [
           {
@@ -583,7 +586,8 @@
             "sections": []
           },
           "timeline_id": null,
-          "storyboard_id": null
+          "storyboard_id": null,
+          "revision": 0
         },
         "versions": [],
         "refSets": 0
@@ -625,7 +629,8 @@
             "secrets": [],
             "timeoutSeconds": 30,
             "tests": []
-          }
+          },
+          "revision": 0
         },
         "versions": [],
         "refSets": 1
@@ -662,7 +667,8 @@
             "operations": [],
             "resources": [],
             "variables": []
-          }
+          },
+          "revision": 0
         },
         "versions": [],
         "refSets": 0
@@ -690,7 +696,8 @@
             "sections": []
           },
           "timeline_id": null,
-          "storyboard_id": null
+          "storyboard_id": null,
+          "revision": 0
         },
         "versions": [],
         "refSets": 0
@@ -762,7 +769,8 @@
             "sections": []
           },
           "timeline_id": null,
-          "storyboard_id": null
+          "storyboard_id": null,
+          "revision": 0
         },
         "versions": [],
         "refSets": 0
@@ -843,7 +851,8 @@
           "app_doc": null,
           "project_id": "@a",
           "last_writer_instance": null,
-          "schema_version": 1
+          "schema_version": 1,
+          "revision": 0
         },
         "versions": [],
         "refSets": 0
@@ -978,7 +987,8 @@
           "app_doc": null,
           "project_id": "@a",
           "last_writer_instance": null,
-          "schema_version": 1
+          "schema_version": 1,
+          "revision": 0
         },
         "versions": [],
         "refSets": 0
@@ -1009,7 +1019,8 @@
             "sections": []
           },
           "timeline_id": null,
-          "storyboard_id": null
+          "storyboard_id": null,
+          "revision": 0
         },
         "versions": [],
         "refSets": 0
@@ -1103,7 +1114,8 @@
           "app_doc": null,
           "project_id": "@a",
           "last_writer_instance": null,
-          "schema_version": 1
+          "schema_version": 1,
+          "revision": 0
         },
         "versions": [],
         "refSets": 0
@@ -1202,7 +1214,8 @@
           "app_doc": null,
           "project_id": "@a",
           "last_writer_instance": null,
-          "schema_version": 3
+          "schema_version": 3,
+          "revision": 0
         },
         "versions": [],
         "refSets": 0
@@ -1294,7 +1307,8 @@
           "app_doc": null,
           "project_id": "@a",
           "last_writer_instance": null,
-          "schema_version": 1
+          "schema_version": 1,
+          "revision": 0
         },
         "versions": [],
         "refSets": 0
@@ -1363,7 +1377,8 @@
             "sections": []
           },
           "timeline_id": null,
-          "storyboard_id": null
+          "storyboard_id": null,
+          "revision": 0
         },
         "versions": [],
         "refSets": 0

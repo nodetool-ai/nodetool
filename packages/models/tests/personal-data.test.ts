@@ -211,6 +211,9 @@ async function seedUser(userId: string, tag: string): Promise<void> {
     if (entry.table === "nodetool_user_subscriptions") {
       row.user_id = userId;
     }
+    if (entry.table === "document_undo_entries") {
+      row.state = "applied";
+    }
 
     await db.insert(table).values(row);
   }
@@ -573,6 +576,8 @@ describe("exportPersonalData", () => {
       "cloud_transfers",
       "document_activity",
       "document_mutations",
+      "document_revision_deltas",
+      "document_undo_entries",
       "mcp_oauth_clients",
       "mcp_oauth_tokens",
       "nodetool_analytics_daily",

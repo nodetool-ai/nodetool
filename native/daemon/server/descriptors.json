@@ -152,7 +152,8 @@
     "20261210_000001",
     "20261211_000001",
     "20261212_000001",
-    "20261213_000001"
+    "20261213_000001",
+    "20261214_000001"
   ],
   "tables": [
     {
@@ -1204,6 +1205,14 @@
           "shortText": true
         },
         {
+          "name": "revision",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        },
+        {
           "name": "file_path",
           "type": "Text",
           "notNull": false,
@@ -1245,6 +1254,7 @@
         }
       ],
       "revision": "updated_at",
+      "liveRevisionColumn": "revision",
       "children": [
         {
           "table": "nodetool_document_collaborators",
@@ -1280,6 +1290,18 @@
           "table": "nodetool_document_admitted_files",
           "column": "document_id",
           "filterColumn": "document_type",
+          "filterValue": "script"
+        },
+        {
+          "table": "document_undo_entries",
+          "column": "document_id",
+          "filterColumn": "kind",
+          "filterValue": "script"
+        },
+        {
+          "table": "document_revision_deltas",
+          "column": "document_id",
+          "filterColumn": "kind",
           "filterValue": "script"
         }
       ]
@@ -1444,6 +1466,7 @@
         }
       ],
       "revision": "updated_at",
+      "liveRevisionColumn": "revision",
       "schemaVersion": "schema_version",
       "writer": "last_writer_instance",
       "versions": {
@@ -1499,6 +1522,18 @@
           "table": "nodetool_document_admitted_files",
           "column": "document_id",
           "filterColumn": "document_type",
+          "filterValue": "timeline"
+        },
+        {
+          "table": "document_undo_entries",
+          "column": "document_id",
+          "filterColumn": "kind",
+          "filterValue": "timeline"
+        },
+        {
+          "table": "document_revision_deltas",
+          "column": "document_id",
+          "filterColumn": "kind",
           "filterValue": "timeline"
         }
       ]
@@ -1615,6 +1650,7 @@
         }
       ],
       "revision": "updated_at",
+      "liveRevisionColumn": "revision",
       "children": [
         {
           "table": "nodetool_document_collaborators",
@@ -1650,6 +1686,18 @@
           "table": "nodetool_document_admitted_files",
           "column": "document_id",
           "filterColumn": "document_type",
+          "filterValue": "storyboard"
+        },
+        {
+          "table": "document_undo_entries",
+          "column": "document_id",
+          "filterColumn": "kind",
+          "filterValue": "storyboard"
+        },
+        {
+          "table": "document_revision_deltas",
+          "column": "document_id",
+          "filterColumn": "kind",
           "filterValue": "storyboard"
         }
       ]
@@ -1798,6 +1846,7 @@
         }
       ],
       "revision": "updated_at",
+      "liveRevisionColumn": "revision",
       "versions": {
         "table": "image_document_versions",
         "foreignKey": "image_document_id",
@@ -1851,6 +1900,18 @@
           "column": "document_id",
           "filterColumn": "document_type",
           "filterValue": "sketch"
+        },
+        {
+          "table": "document_undo_entries",
+          "column": "document_id",
+          "filterColumn": "kind",
+          "filterValue": "image_document"
+        },
+        {
+          "table": "document_revision_deltas",
+          "column": "document_id",
+          "filterColumn": "kind",
+          "filterValue": "image_document"
         }
       ]
     },
@@ -1909,6 +1970,14 @@
           "shortText": false
         },
         {
+          "name": "revision",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        },
+        {
           "name": "file_path",
           "type": "Text",
           "notNull": false,
@@ -1950,6 +2019,7 @@
         }
       ],
       "revision": "updated_at",
+      "liveRevisionColumn": "revision",
       "versions": {
         "table": "js_script_versions",
         "foreignKey": "js_script_id",
@@ -1999,6 +2069,18 @@
           "table": "nodetool_document_admitted_files",
           "column": "document_id",
           "filterColumn": "document_type",
+          "filterValue": "jsscript"
+        },
+        {
+          "table": "document_undo_entries",
+          "column": "document_id",
+          "filterColumn": "kind",
+          "filterValue": "jsscript"
+        },
+        {
+          "table": "document_revision_deltas",
+          "column": "document_id",
+          "filterColumn": "kind",
           "filterValue": "jsscript"
         }
       ]
@@ -2066,6 +2148,14 @@
           "shortText": false
         },
         {
+          "name": "revision",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        },
+        {
           "name": "file_path",
           "type": "Text",
           "notNull": false,
@@ -2107,6 +2197,7 @@
         }
       ],
       "revision": "updated_at",
+      "liveRevisionColumn": "revision",
       "children": [
         {
           "table": "application_versions",
@@ -2146,6 +2237,18 @@
           "table": "nodetool_document_admitted_files",
           "column": "document_id",
           "filterColumn": "document_type",
+          "filterValue": "application"
+        },
+        {
+          "table": "document_undo_entries",
+          "column": "document_id",
+          "filterColumn": "kind",
+          "filterValue": "application"
+        },
+        {
+          "table": "document_revision_deltas",
+          "column": "document_id",
+          "filterColumn": "kind",
           "filterValue": "application"
         }
       ]
@@ -2357,6 +2460,14 @@
           "shortText": false
         },
         {
+          "name": "revision",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        },
+        {
           "name": "created_at",
           "type": "Text",
           "notNull": true,
@@ -2374,6 +2485,7 @@
         }
       ],
       "revision": "updated_at",
+      "liveRevisionColumn": "revision",
       "schemaVersion": "schema_version",
       "writer": "last_writer_instance",
       "versions": {
@@ -2426,6 +2538,18 @@
           "table": "nodetool_document_admitted_files",
           "column": "document_id",
           "filterColumn": "document_type",
+          "filterValue": "workflow"
+        },
+        {
+          "table": "document_undo_entries",
+          "column": "document_id",
+          "filterColumn": "kind",
+          "filterValue": "workflow"
+        },
+        {
+          "table": "document_revision_deltas",
+          "column": "document_id",
+          "filterColumn": "kind",
           "filterValue": "workflow"
         }
       ]
@@ -3270,6 +3394,14 @@
           "shortText": false
         },
         {
+          "name": "revision",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        },
+        {
           "name": "created_at",
           "type": "Text",
           "notNull": true,
@@ -3286,10 +3418,35 @@
           "shortText": true
         }
       ],
+      "liveRevisionColumn": "revision",
       "children": [
         {
           "table": "text_document_versions",
           "column": "asset_id"
+        },
+        {
+          "table": "document_undo_entries",
+          "column": "document_id",
+          "filterColumn": "kind",
+          "filterValue": "model3d"
+        },
+        {
+          "table": "document_revision_deltas",
+          "column": "document_id",
+          "filterColumn": "kind",
+          "filterValue": "model3d"
+        },
+        {
+          "table": "document_undo_entries",
+          "column": "document_id",
+          "filterColumn": "kind",
+          "filterValue": "text-document"
+        },
+        {
+          "table": "document_revision_deltas",
+          "column": "document_id",
+          "filterColumn": "kind",
+          "filterValue": "text-document"
         }
       ]
     },
@@ -3558,6 +3715,14 @@
           "shortText": true
         },
         {
+          "name": "revision",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        },
+        {
           "name": "created_at",
           "type": "Text",
           "notNull": true,
@@ -3574,7 +3739,22 @@
           "shortText": true
         }
       ],
-      "revision": "updated_at"
+      "revision": "updated_at",
+      "liveRevisionColumn": "revision",
+      "children": [
+        {
+          "table": "document_undo_entries",
+          "column": "document_id",
+          "filterColumn": "kind",
+          "filterValue": "game"
+        },
+        {
+          "table": "document_revision_deltas",
+          "column": "document_id",
+          "filterColumn": "kind",
+          "filterValue": "game"
+        }
+      ]
     },
     {
       "kind": "thread",
@@ -4189,6 +4369,277 @@
         },
         {
           "name": "written_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        }
+      ]
+    },
+    {
+      "kind": "document_undo_entry",
+      "table": "document_undo_entries",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "patch",
+        "delete"
+      ],
+      "legacyGeneric": false,
+      "child": false,
+      "link": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "kind",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "document_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "user_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "actor_user_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "seq",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "state",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "group_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "mutation_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "base_revision",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "result_revision",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "label",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "actor_instance",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "payload_format",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "forward_payload",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "inverse_payload",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "payload_bytes",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "created_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        }
+      ]
+    },
+    {
+      "kind": "document_revision_delta",
+      "table": "document_revision_deltas",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "delete"
+      ],
+      "legacyGeneric": false,
+      "child": false,
+      "link": null,
+      "columns": [
+        {
+          "name": "kind",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "document_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "user_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "revision",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": false
+        },
+        {
+          "name": "base_revision",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "transition_type",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "mutation_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "actor_instance",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "delta_json",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "delta_omitted",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "delta_bytes",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "created_at",
           "type": "Text",
           "notNull": true,
           "fallback": null,

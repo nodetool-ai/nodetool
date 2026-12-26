@@ -61,13 +61,16 @@ function drizzleTables(): Map<string, ReturnType<typeof getTableConfig>> {
 function drizzleColumns(
   config: ReturnType<typeof getTableConfig>
 ): Map<string, ColumnFacts> {
+  const compositePrimaryKey = new Set(
+    config.primaryKeys.flatMap((pk) => pk.columns.map((column) => column.name))
+  );
   return new Map(
     config.columns.map((column) => [
       column.name,
       {
         type: column.getSQLType().toLowerCase(),
         notNull: column.notNull,
-        primaryKey: column.primary,
+        primaryKey: column.primary || compositePrimaryKey.has(column.name),
         defaultValue: column.hasDefault
           ? normalizeDefault(column.default)
           : null

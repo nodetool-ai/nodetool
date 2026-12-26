@@ -24,10 +24,14 @@ import {
 import {
   allowLegacyProjectWritesForTests,
   getPortableDb,
-  heldNotifications
+  heldNotifications,
+  withTransaction
 } from "./db-runtime.js";
 import { projects } from "./schema/projects.js";
-import { DocumentMutations } from "./document-mutations.js";
+import {
+  DocumentMutations,
+  removeDocumentLiveHistory
+} from "./document-mutations.js";
 import { timelineSequences } from "./schema/timeline-sequences.js";
 import { timelineSequenceVersions } from "./schema/timeline-sequence-versions.js";
 import { saveKeepingRevision, type KeepRevision } from "./kept-revision.js";
@@ -254,8 +258,14 @@ export class TimelineSequence extends DBModel {
 
   override async delete(): Promise<void> {
     await deleteWithFile(timelineFileSync, this, async () => {
-      await super.delete();
-      await DocumentMutations.removeDocument("timeline", this.id);
+      await withTransaction(async () => {
+        await getPortableDb()
+          .delete(timelineSequences)
+          .where(eq(timelineSequences.id, this.id));
+        await DocumentMutations.removeDocument("timeline", this.id);
+        await removeDocumentLiveHistory("timeline", this.id);
+      });
+      ModelObserver.notify(this, ModelChangeEvent.DELETED);
       return this;
     });
   }

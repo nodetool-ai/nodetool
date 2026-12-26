@@ -9,6 +9,7 @@ import { createSqliteRepository } from "@nodetool-ai/database-sqlite";
 import {
   ASSET_CONTENT_HASH_DDL,
   ASSET_FAVORITE_DDL,
+  ASSET_REVISION_DDL,
   ASSET_WORKSPACE_PATH_DDL,
   JOB_TRACE_MARKER_DDL,
   SQLITE_CORE_BASELINE_SQL,
@@ -16,6 +17,7 @@ import {
   WORKFLOW_FILE_HASH_DDL,
   WORKFLOW_FILE_PATH_DDL,
   WORKFLOW_LAST_WRITER_DDL,
+  WORKFLOW_REVISION_DDL,
   WORKFLOW_SCHEMA_VERSION_DDL
 } from "@nodetool-ai/models-core";
 import { createMinimalServer, isSingleUserLocalTokens, resolveMinimalServerBackend, type MinimalFeatureHost } from "../src/index.js";
@@ -48,11 +50,13 @@ function createInMemoryDaemonClient(initialSecrets: Record<string, string> = {})
     ASSET_FAVORITE_DDL,
     ASSET_WORKSPACE_PATH_DDL,
     ASSET_CONTENT_HASH_DDL,
+    ASSET_REVISION_DDL,
     WORKFLOW_FILE_PATH_DDL,
     WORKFLOW_FILE_HASH_DDL,
     WORKFLOW_FILE_ERROR_DDL,
     WORKFLOW_LAST_WRITER_DDL,
-    WORKFLOW_SCHEMA_VERSION_DDL
+    WORKFLOW_SCHEMA_VERSION_DDL,
+    WORKFLOW_REVISION_DDL
   ]) {
     db.exec(ddl);
   }

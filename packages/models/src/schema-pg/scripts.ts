@@ -1,4 +1,4 @@
-import { pgTable, text, index } from "drizzle-orm/pg-core";
+import { pgTable, text, integer, index } from "drizzle-orm/pg-core";
 
 export const scripts = pgTable(
   "scripts",
@@ -12,6 +12,8 @@ export const scripts = pgTable(
     timeline_id: text("timeline_id"),
     /** Storyboard this script is linked to, if any. */
     storyboard_id: text("storyboard_id"),
+    /** Monotonic live revision counter — see schema/scripts.ts. */
+    revision: integer("revision").notNull().default(0),
     // File in the project folder and the hash last synced — see
     // schema/scripts.ts.
     file_path: text("file_path"),

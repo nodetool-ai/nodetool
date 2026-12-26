@@ -15,7 +15,7 @@ import {
   ModelObserver,
   createTimeOrderedUuid
 } from "./base-model.js";
-import { getPortableDb, getDbType } from "./db-runtime.js";
+import { getPortableDb, getDbType, withTransaction } from "./db-runtime.js";
 import { storyboards } from "./schema/storyboards.js";
 import { removeDocumentSharing } from "./document-sharing.js";
 import {
@@ -23,7 +23,10 @@ import {
   etagWithoutFileState,
   type DocumentFileFields
 } from "./document-file-binding.js";
-import { DocumentMutations } from "./document-mutations.js";
+import {
+  DocumentMutations,
+  removeDocumentLiveHistory
+} from "./document-mutations.js";
 import type {
   DocumentFileLocation,
   DocumentFileSync
@@ -180,8 +183,14 @@ export class Storyboard extends DBModel {
 
   override async delete(): Promise<void> {
     await storyboardFiles.deleting(this, async () => {
-      await super.delete();
-      await DocumentMutations.removeDocument("storyboard", this.id);
+      await withTransaction(async () => {
+        await getPortableDb()
+          .delete(storyboards)
+          .where(eq(storyboards.id, this.id));
+        await DocumentMutations.removeDocument("storyboard", this.id);
+        await removeDocumentLiveHistory("storyboard", this.id);
+      });
+      ModelObserver.notify(this, ModelChangeEvent.DELETED);
       return this;
     });
   }

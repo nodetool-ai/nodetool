@@ -1,4 +1,4 @@
-import { index, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 export const games = sqliteTable(
   "games",
@@ -13,6 +13,8 @@ export const games = sqliteTable(
     draft_updated_at: text("draft_updated_at").notNull().default(""),
     draft_base_revision: text("draft_base_revision").notNull().default(""),
     draft_version_id: text("draft_version_id").notNull().default(""),
+    /** Monotonic live revision counter incremented on accepted draft edits. */
+    revision: integer("revision").notNull().default(0),
     created_at: text("created_at").notNull(),
     updated_at: text("updated_at").notNull()
   },

@@ -18,11 +18,15 @@ import {
 import {
   allowLegacyProjectWritesForTests,
   getPortableDb,
-  heldNotifications
+  heldNotifications,
+  withTransaction
 } from "./db-runtime.js";
 import { projects } from "./schema/projects.js";
 import { eraseRunTraceParentForModelDeletion } from "./run-trace.js";
-import { DocumentMutations } from "./document-mutations.js";
+import {
+  DocumentMutations,
+  removeDocumentLiveHistory
+} from "./document-mutations.js";
 import { workflows } from "./schema/workflows.js";
 import { workflowVersions } from "./schema/workflow-versions.js";
 import { saveKeepingRevision, type KeepRevision } from "./kept-revision.js";
@@ -177,14 +181,20 @@ export class Workflow extends DBModel {
   declare last_writer_instance: string | null;
   /** The document schema version the stored revision was written in. */
   declare schema_version: number;
+  /** Monotonic live revision counter incremented on accepted live edits. */
+  declare revision: number;
   declare created_at: string;
   declare updated_at: string;
 
   override async delete(): Promise<void> {
     await eraseRunTraceParentForModelDeletion({ kind: "workflow", id: this.id });
     await deleteWithFile(workflowFileSync, this, async () => {
-      await super.delete();
-      await DocumentMutations.removeDocument("workflow", this.id);
+      await withTransaction(async () => {
+        await getPortableDb().delete(workflows).where(eq(workflows.id, this.id));
+        await DocumentMutations.removeDocument("workflow", this.id);
+        await removeDocumentLiveHistory("workflow", this.id);
+      });
+      ModelObserver.notify(this, ModelChangeEvent.DELETED);
       return this;
     });
     await eraseRunTraceParentForModelDeletion({ kind: "workflow", id: this.id });
@@ -392,6 +402,7 @@ export class Workflow extends DBModel {
     this.file_error ??= null;
     this.last_writer_instance ??= null;
     this.schema_version ??= 1;
+    this.revision ??= 0;
     this.rememberFileProject();
     this.created_at ??= now;
     this.updated_at ??= now;

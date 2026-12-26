@@ -128,3 +128,7 @@ export const WORKFLOW_FILE_ERROR_DDL = "ALTER TABLE nodetool_workflows ADD COLUM
 export const WORKFLOW_LAST_WRITER_DDL = "ALTER TABLE nodetool_workflows ADD COLUMN last_writer_instance TEXT";
 /** The document schema version the stored graph was written in. */
 export const WORKFLOW_SCHEMA_VERSION_DDL = "ALTER TABLE nodetool_workflows ADD COLUMN schema_version INTEGER NOT NULL DEFAULT 1";
+/** Monotonic live revision counter incremented on accepted workflow edits. */
+export const WORKFLOW_REVISION_DDL = "ALTER TABLE nodetool_workflows ADD COLUMN revision INTEGER NOT NULL DEFAULT 0";
+/** Monotonic live revision counter for content-changing asset-backed document edits. */
+export const ASSET_REVISION_DDL = "ALTER TABLE nodetool_assets ADD COLUMN revision INTEGER NOT NULL DEFAULT 0";

@@ -16,6 +16,8 @@ export const applications = pgTable(
     name: text("name").notNull(),
     description: text("description").notNull(),
     document: text("document").notNull(),
+    /** Monotonic live revision counter — see schema/applications.ts. */
+    revision: integer("revision").notNull().default(0),
     // File in the project folder and the hash last synced — see
     // schema/applications.ts.
     file_path: text("file_path"),

@@ -1,4 +1,4 @@
-import { sqliteTable, text, index } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, index } from "drizzle-orm/sqlite-core";
 
 export const scripts = sqliteTable(
   "scripts",
@@ -12,6 +12,8 @@ export const scripts = sqliteTable(
     timeline_id: text("timeline_id"),
     /** Storyboard this script is linked to, if any. */
     storyboard_id: text("storyboard_id"),
+    /** Monotonic live revision counter incremented on accepted edits. */
+    revision: integer("revision").notNull().default(0),
     // Path of the script's file, relative to the folder of the project in
     // `project_id`: `Scripts/<name>.script.json`. Null until the file is first written.
     file_path: text("file_path"),
