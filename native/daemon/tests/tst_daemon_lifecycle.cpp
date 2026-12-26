@@ -598,7 +598,7 @@ void incompatibleV1ClientRefused() {
 void retireUpgradeHandoff() {
     const Fixture f = makeFixture("life-retire-upgrade", 1);
     auto keeper = connect(f.database);
-    require(keeper->welcome().daemon.version == "0.2.1", "T13-1: v2 daemon reports version 0.2.1: " + keeper->welcome().daemon.version);
+    require(keeper->welcome().daemon.version == "0.2.2", "T13-1: v2 daemon reports version 0.2.2: " + keeper->welcome().daemon.version);
     const std::string firstInstance = keeper->welcome().daemon.instanceId;
     Raw watcher = Raw::open(f.database);
     close(keeper);
@@ -620,7 +620,7 @@ void retireUpgradeHandoff() {
     };
 
     // 1. Older and equal successorVersion must be refused with incompatible; daemon stays alive.
-    for (const std::string badVer : {"0.0.1", "0.1.0", "0.2.1"}) {
+    for (const std::string badVer : {"0.0.1", "0.1.0", "0.2.1", "0.2.2"}) {
         const auto ep = okValue(transport::endpointFor(f.database), "endpoint");
         auto fd = okValue(transport::connectEndpoint(ep), "connectEndpoint");
         sendFrame(fd, wire::Frame{wire::FrameType::Retire, wire::toJson(wire::Retire{"upgrade", badVer}), {}});

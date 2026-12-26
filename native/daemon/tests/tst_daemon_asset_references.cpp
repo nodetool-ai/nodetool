@@ -115,6 +115,7 @@ void verifyDelete(bool stdio) {
         CREATE TABLE text_document_versions (asset_id TEXT, user_id TEXT, content TEXT);
         CREATE TABLE timeline_sequence_versions (user_id TEXT, document TEXT);
         CREATE TABLE games (id TEXT, user_id TEXT, project_id TEXT, workspace_id TEXT, name TEXT, source_root TEXT, current_revision TEXT, draft_version_id TEXT);
+        CREATE TABLE game_draft_changes (id TEXT, game_id TEXT, user_id TEXT, before_digest TEXT, after_digest TEXT);
         INSERT INTO projects VALUES ('project', 'owner', 'workspace', NULL, 'project', '');
     )");
     savesql::Statement workspace(raw, "INSERT INTO nodetool_workspaces VALUES ('workspace', 'owner', ?)");
@@ -327,6 +328,16 @@ void verifyDelete(bool stdio) {
     }
     blocked(remove(image), "saved document");
     fs::remove(project / "games" / "g1" / "drafts" / "d1.json");
+    // CPP-22: retained undo draft version referenced via game_draft_changes.before_digest blocks deletion.
+    {
+        std::ofstream gUndo(project / "games" / "g1" / "drafts" / "undo1.json");
+        gUndo << R"({"id":"g1","undoSprite":"asset://)" << image << R"(.png"})";
+        check(bool(gUndo), "write web game undo draft");
+    }
+    sql(raw, "INSERT INTO game_draft_changes VALUES ('chg1', 'g1', 'owner', 'undo1', 'd1')");
+    blocked(remove(image), "saved document");
+    fs::remove(project / "games" / "g1" / "drafts" / "undo1.json");
+    sql(raw, "DELETE FROM game_draft_changes");
     sql(raw, "DELETE FROM games WHERE id = 'g1'");
 
     {

@@ -453,34 +453,75 @@ std::optional<Json> getDirectoryAsset(sqlite3* db, const std::string& userId, co
 Json listProjectDirectoryAssets(sqlite3* db, const std::string& userId, const std::string& projectId, const Json& query, std::int64_t limit,
                                 const std::function<Json(const Row&)>& formatAsset) {
     const Index index = loadIndex(db, userId, projectId);
-    const auto contentType =
-        query.contains("content_type") && query["content_type"].is_string() ? std::optional<std::string>(query["content_type"].get<std::string>())
-                                                                            : std::nullopt;
+    const auto truthyStr = [&](const char* key) -> std::optional<std::string> {
+        if (!query.contains(key) || !query[key].is_string()) return std::nullopt;
+        const std::string& v = query[key].get_ref<const std::string&>();
+        return v.empty() ? std::nullopt : std::optional<std::string>(v);
+    };
+    const auto contentType = truthyStr("content_type");
+    const auto parentId =
+        query.contains("parent_id") && query["parent_id"].is_string() ? std::optional<std::string>(query["parent_id"].get<std::string>())
+                                                                      : std::nullopt;
+    const bool recursive = query.contains("recursive") && query["recursive"].is_boolean() && query["recursive"].get<bool>();
+    const std::string path = directoryOfParent(index, parentId);
+
     if (contentType && *contentType == "folder") {
         const std::set<std::string> fromRows = rowDirectories(index);
-        const std::vector<Directory> directories =
-            mergeDirectories(allDiskDirectories(index), std::vector<std::string>(fromRows.begin(), fromRows.end()));
+        std::vector<Directory> directories;
+        if (parentId && !parentId->empty() && *parentId != userId) {
+            if (recursive) {
+                for (Directory& dir : mergeDirectories(allDiskDirectories(index),
+                                                       std::vector<std::string>(fromRows.begin(), fromRows.end()))) {
+                    if (dir.path != path && isWithinDirectory(dir.path, path)) {
+                        directories.push_back(std::move(dir));
+                    }
+                }
+            } else {
+                std::vector<std::string> directFromRows;
+                for (const std::string& dir : fromRows) {
+                    if (parentDirectory(dir) == path) directFromRows.push_back(dir);
+                }
+                directories = mergeDirectories(diskSubdirectories(index, path), directFromRows);
+            }
+        } else {
+            directories = mergeDirectories(allDiskDirectories(index),
+                                           std::vector<std::string>(fromRows.begin(), fromRows.end()));
+        }
         Json assets = Json::array();
         for (const Directory& dir : directories) assets.push_back(directoryFolderEntry(userId, projectId, dir.path, dir.modifiedMs));
         return {{"assets", std::move(assets)}, {"next", nullptr}};
     }
 
-    const auto parentId =
-        query.contains("parent_id") && query["parent_id"].is_string() ? std::optional<std::string>(query["parent_id"].get<std::string>())
-                                                                      : std::nullopt;
-    const auto cursor =
-        query.contains("cursor") && query["cursor"].is_string() && !query["cursor"].get_ref<const std::string&>().empty()
-            ? std::optional<std::string>(query["cursor"].get<std::string>())
-            : std::nullopt;
-    const bool recursive = query.contains("recursive") && query["recursive"].is_boolean() && query["recursive"].get<bool>();
-    const std::string path = directoryOfParent(index, parentId);
+    const auto cursor = truthyStr("cursor");
+    const auto search = truthyStr("search");
+    const std::string searchLower = search ? gapnames::lower(*search) : std::string();
+    const auto workflowId = truthyStr("workflow_id");
+    const auto nodeId = truthyStr("node_id");
+    const auto jobId = truthyStr("job_id");
+    const auto timelineId = truthyStr("timeline_id");
+    const bool favoriteOnly = query.contains("favorite") && query["favorite"].is_boolean() && query["favorite"].get<bool>();
+    const bool hasFileFilters = search.has_value() || workflowId.has_value() || nodeId.has_value() ||
+                                jobId.has_value() || timelineId.has_value() || favoriteOnly ||
+                                (contentType && *contentType != "folder");
 
     std::vector<std::size_t> fileIndices;
     for (std::size_t i = 0; i < index.assets.size(); ++i) {
-        const std::string rowDir = directoryOfRow(index, index.assets[i]);
-        if (recursive ? isWithinDirectory(rowDir, path) : (rowDir == path)) {
-            fileIndices.push_back(i);
+        const Row& row = index.assets[i];
+        const std::string rowDir = directoryOfRow(index, row);
+        if (!(recursive ? isWithinDirectory(rowDir, path) : (rowDir == path))) continue;
+        if (contentType && *contentType != "folder") {
+            const std::string rowType = savesql::textOf(row, "content_type");
+            if (!rowType.starts_with(*contentType)) continue;
         }
+        if (search) {
+            if (gapnames::lower(savesql::textOf(row, "name")).find(searchLower) == std::string::npos) continue;
+        }
+        if (workflowId && savesql::textOf(row, "workflow_id") != *workflowId) continue;
+        if (nodeId && savesql::textOf(row, "node_id") != *nodeId) continue;
+        if (jobId && savesql::textOf(row, "job_id") != *jobId) continue;
+        if (timelineId && savesql::textOf(row, "timeline_id") != *timelineId) continue;
+        if (favoriteOnly && savesql::integerOf(row, "favorite") == 0) continue;
+        fileIndices.push_back(i);
     }
     std::sort(fileIndices.begin(), fileIndices.end(), [&index](std::size_t a, std::size_t b) {
         const std::string ca = savesql::textOf(index.assets[a], "created_at");
@@ -505,7 +546,7 @@ Json listProjectDirectoryAssets(sqlite3* db, const std::string& userId, const st
     }
 
     Json assets = Json::array();
-    if (!cursor) {
+    if (!cursor && !hasFileFilters) {
         std::vector<Directory> directories;
         if (recursive) {
             const std::set<std::string> fromRows = rowDirectories(index);

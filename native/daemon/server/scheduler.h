@@ -40,6 +40,9 @@ struct WriteJob {
     bool refreshRoots = false;
     // Whether the session that submitted this job is trusted (5.1).
     bool trusted = false;
+    // Whether the session holds assets.write "bytes" / "metadata" grants (for exact-path overwrite & atomic replace).
+    bool canWriteBytes = false;
+    bool canWriteMetadata = false;
     // Target SQL database for sql.v1 operations ("main" or "vectors", Q6).
     std::string database = "main";
     // Pre-validated write events published in request order after commit (T1/T8).

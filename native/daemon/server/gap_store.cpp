@@ -1,5 +1,6 @@
 #include "gap_store.h"
 
+#include "asset_directories.h"
 #include "asset_manage.h"
 #include "asset_reference_store.h"
 #include "folder_lock.h"
@@ -25,6 +26,7 @@
 #include <ctime>
 #include <deque>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <set>
@@ -48,6 +50,9 @@ constexpr std::string_view kImportedDir = "Imported";
 constexpr std::size_t kPartialHashSpan = std::size_t{1024} * 1024;
 constexpr int kMaxFileSuffix = 100000;
 constexpr int kMaxFolderSuffix = 1000;
+constexpr std::int64_t kCopyGraceMs = 10000;
+constexpr std::string_view kImportReceiptKind = "__asset_import_receipt__";
+constexpr std::string_view kAssetOpCommitKind = "__asset_op_commit__";
 
 // ---- small values ----------------------------------------------------------
 
@@ -260,6 +265,38 @@ std::optional<Hashes> hashesOf(const fs::path& path, std::uint64_t size) {
     return Hashes{full.hex(), partial.hex()};
 }
 
+// One pass over a regular file opened directly beneath a pinned directory handle (O_NOFOLLOW).
+std::optional<Hashes> hashesOfEntry(const gapfiles::PinnedDir& dir, std::string_view name, FileFacts* outFacts) {
+    FileFacts facts{};
+    const auto statRes = dir.statEntry(name);
+    if (statRes.status != gapfiles::FileFactsStatus::Ok || !statRes.facts.regular) return std::nullopt;
+    const std::uint64_t expectedSize = statRes.facts.size;
+    const std::uint64_t headEnd = std::min<std::uint64_t>(expectedSize, kPartialHashSpan);
+    const std::uint64_t tailStart =
+        std::max<std::uint64_t>(headEnd, expectedSize > kPartialHashSpan ? expectedSize - kPartialHashSpan : 0);
+    Sha256 full;
+    Sha256 partial;
+    std::uint64_t offset = 0;
+    const bool whole = dir.readRegularFileChunks(
+        name,
+        [&](const char* data, std::size_t count) {
+            full.update(data, count);
+            const std::uint64_t end = offset + count;
+            if (offset < headEnd) partial.update(data, std::min(end, headEnd) - offset);
+            if (end > tailStart && tailStart < expectedSize) {
+                const std::uint64_t from = std::max(offset, tailStart);
+                partial.update(data + (from - offset), end - from);
+            }
+            offset = end;
+        },
+        &facts);
+    if (!whole || !facts.regular || offset != expectedSize || facts.size != expectedSize) return std::nullopt;
+    const std::string suffix = ":" + std::to_string(expectedSize);
+    partial.update(suffix.data(), suffix.size());
+    if (outFacts != nullptr) *outFacts = facts;
+    return Hashes{full.hex(), partial.hex()};
+}
+
 // Fast partial hash matching hashesOf().partial and partialContentHashOfFile:
 // reads only the first and last kPartialHashSpan bytes plus ":<size>".
 std::optional<std::string> partialHashOf(const fs::path& path, std::uint64_t size) {
@@ -295,11 +332,6 @@ std::optional<std::string> partialHashOf(const fs::path& path, std::uint64_t siz
 }
 
 bool writeFileAtomic(const fs::path& path, const std::string& text) { return gapfiles::writeFileAtomic(path, text); }
-
-// The exclusive rename of 4.8, or `Refused` for the test hook of the copy path.
-Renamed renameExclusive(const fs::path& from, const fs::path& to, bool refuseForTest) {
-    return refuseForTest ? Renamed::Refused : gapfiles::renameExclusive(from, to);
-}
 
 // ---- names, as packages/asset-services and packages/protocol build them ----
 
@@ -405,10 +437,10 @@ bool windowsReserved(const std::string& head) {
     return name.size() == 4 && (name.starts_with("com") || name.starts_with("lpt")) && name[3] >= '0' && name[3] <= '9';
 }
 
-// projectAssetFileStem of project-asset.ts, with Unicode NFC normalization.
+// projectAssetFileStem of project-asset.ts, with Unicode NFC normalization and Unicode whitespace.
 std::string fileStem(const std::string& name, const std::string& contentType) {
     const std::string extension = fileExtension(contentType);
-    std::string cleaned = trimmed(withoutRefused(unicode::normalizeNfc(name)));
+    std::string cleaned = unicode::trimUnicode(withoutRefused(unicode::normalizeNfc(name)));
     const std::size_t dot = cleaned.rfind('.');
     if (dot != std::string::npos && dot > 0) {
         const std::string carried = lower(cleaned.substr(dot + 1));
@@ -417,13 +449,8 @@ std::string fileStem(const std::string& name, const std::string& contentType) {
             cleaned.resize(dot);
         }
     }
-    // Each run of whitespace becomes one dash.
-    std::string dashed;
-    for (std::size_t i = 0; i < cleaned.size(); ++i) {
-        if (!isSpace(cleaned[i])) dashed.push_back(cleaned[i]);
-        else if (dashed.empty() || dashed.back() != '\x01') dashed.push_back('\x01');
-    }
-    std::replace(dashed.begin(), dashed.end(), '\x01', '-');
+    // Each run of ECMAScript Unicode whitespace becomes one dash.
+    const std::string dashed = unicode::replaceUnicodeWhitespaceWithDash(cleaned);
     std::size_t lead = 0;
     while (lead < dashed.size() && (dashed[lead] == '.' || dashed[lead] == '-')) ++lead;
     std::string stem;
@@ -470,6 +497,8 @@ public:
         if (sqlite3_prepare_v2(db, sql, -1, &m_raw, nullptr) != SQLITE_OK) {
             m_error = sqlite3_errmsg(db);
             m_raw = nullptr;
+            m_failed = true;
+            m_lastCode = SQLITE_ERROR;
         }
     }
     Statement(const Statement&) = delete;
@@ -477,29 +506,43 @@ public:
     ~Statement() { (void)sqlite3_finalize(m_raw); }
 
     Statement& text(const std::string& value) {
-        if (m_raw != nullptr) (void)sqlite3_bind_text(m_raw, ++m_index, value.c_str(), static_cast<int>(value.size()), SQLITE_TRANSIENT);
+        if (m_raw != nullptr &&
+            sqlite3_bind_text(m_raw, ++m_index, value.c_str(), static_cast<int>(value.size()), SQLITE_TRANSIENT) != SQLITE_OK) {
+            m_failed = true;
+        }
         return *this;
     }
     Statement& textOrNull(const std::optional<std::string>& value) {
         if (value) return text(*value);
-        if (m_raw != nullptr) (void)sqlite3_bind_null(m_raw, ++m_index);
+        if (m_raw != nullptr && sqlite3_bind_null(m_raw, ++m_index) != SQLITE_OK) m_failed = true;
         return *this;
     }
     Statement& integer(std::int64_t value) {
-        if (m_raw != nullptr) (void)sqlite3_bind_int64(m_raw, ++m_index, value);
+        if (m_raw != nullptr && sqlite3_bind_int64(m_raw, ++m_index, value) != SQLITE_OK) m_failed = true;
         return *this;
     }
     Statement& realOrNull(const std::optional<double>& value) {
         if (m_raw != nullptr) {
-            if (value) (void)sqlite3_bind_double(m_raw, ++m_index, *value);
-            else (void)sqlite3_bind_null(m_raw, ++m_index);
+            const int rc = value ? sqlite3_bind_double(m_raw, ++m_index, *value) : sqlite3_bind_null(m_raw, ++m_index);
+            if (rc != SQLITE_OK) m_failed = true;
         }
         return *this;
     }
     // SQLITE_ROW, SQLITE_DONE or an error code.
-    int step() { return m_raw == nullptr ? SQLITE_ERROR : sqlite3_step(m_raw); }
+    int step() {
+        if (m_raw == nullptr || m_failed) {
+            m_failed = true;
+            m_lastCode = SQLITE_ERROR;
+            return SQLITE_ERROR;
+        }
+        m_lastCode = sqlite3_step(m_raw);
+        if (m_lastCode != SQLITE_ROW && m_lastCode != SQLITE_DONE) m_failed = true;
+        return m_lastCode;
+    }
     bool row() { return step() == SQLITE_ROW; }
     bool done() { return step() == SQLITE_DONE; }
+    [[nodiscard]] bool failed() const noexcept { return m_failed; }
+    [[nodiscard]] int lastCode() const noexcept { return m_lastCode; }
     std::optional<std::string> column(int index) const {
         if (sqlite3_column_type(m_raw, index) == SQLITE_NULL) return std::nullopt;
         const auto* value = sqlite3_column_text(m_raw, index);
@@ -507,10 +550,13 @@ public:
         return std::string(reinterpret_cast<const char*>(value), static_cast<std::size_t>(sqlite3_column_bytes(m_raw, index)));
     }
     std::string columnText(int index) const { return column(index).value_or(std::string()); }
+    std::int64_t columnInt64(int index) const { return sqlite3_column_int64(m_raw, index); }
 
 private:
     sqlite3_stmt* m_raw = nullptr;
     int m_index = 0;
+    bool m_failed = false;
+    int m_lastCode = SQLITE_OK;
     std::string m_error;
 };
 
@@ -548,6 +594,10 @@ struct AssetRow {
     std::optional<std::string> workspacePath;
     std::optional<std::string> externalPath;
     std::string updatedAt;
+    std::optional<std::string> parentId;
+    bool favorite = false;
+    std::optional<std::string> timelineId;
+    std::optional<std::string> sketchDocumentId;
 };
 
 bool isShortPrefix12(std::string_view id) noexcept {
@@ -555,23 +605,34 @@ bool isShortPrefix12(std::string_view id) noexcept {
     return std::all_of(id.begin(), id.end(), [](unsigned char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
 }
 
+AssetRow assetRowFromStatement(const Statement& s) {
+    return AssetRow{s.columnText(0), s.columnText(1), s.columnText(2), s.columnText(3),
+                    s.column(4),     s.column(5),     s.column(6),     s.columnText(7),
+                    s.column(8),     s.columnInt64(9) != 0, s.column(10), s.column(11)};
+}
+
 std::optional<AssetRow> findAsset(sqlite3* db, const std::string& userId, const std::string& id) {
-    Statement query(db, "SELECT id, project_id, name, content_type, metadata, workspace_path, external_path, updated_at "
+    Statement query(db, "SELECT id, project_id, name, content_type, metadata, workspace_path, external_path, updated_at, "
+                        "parent_id, COALESCE(favorite, 0), timeline_id, sketch_document_id "
                         "FROM nodetool_assets WHERE id = ? AND user_id = ?");
     if (query.text(id).text(userId).row()) {
-        return AssetRow{query.columnText(0), query.columnText(1), query.columnText(2), query.columnText(3),
-                        query.column(4), query.column(5), query.column(6), query.columnText(7)};
+        return assetRowFromStatement(query);
     }
+    if (query.failed()) throw refuse(ErrorCode::Internal, std::string("failed to read asset: ") + sqlite3_errmsg(db));
     if (!isShortPrefix12(id)) return std::nullopt;
     std::string upper = id;
     upper.back() = static_cast<char>(upper.back() + 1);
-    Statement prefix(db, "SELECT id, project_id, name, content_type, metadata, workspace_path, external_path, updated_at "
+    Statement prefix(db, "SELECT id, project_id, name, content_type, metadata, workspace_path, external_path, updated_at, "
+                         "parent_id, COALESCE(favorite, 0), timeline_id, sketch_document_id "
                          "FROM nodetool_assets WHERE user_id = ? AND id >= ? AND id < ? LIMIT 2");
     prefix.text(userId).text(id).text(upper);
-    if (!prefix.row()) return std::nullopt;
-    AssetRow first{prefix.columnText(0), prefix.columnText(1), prefix.columnText(2), prefix.columnText(3),
-                   prefix.column(4), prefix.column(5), prefix.column(6), prefix.columnText(7)};
+    if (!prefix.row()) {
+        if (prefix.failed()) throw refuse(ErrorCode::Internal, std::string("failed to resolve asset prefix: ") + sqlite3_errmsg(db));
+        return std::nullopt;
+    }
+    AssetRow first = assetRowFromStatement(prefix);
     if (prefix.row()) throw refuse(ErrorCode::Conflict, "ambiguous 12-character asset id prefix");
+    if (prefix.failed()) throw refuse(ErrorCode::Internal, std::string("failed to resolve asset prefix: ") + sqlite3_errmsg(db));
     return first;
 }
 
@@ -827,6 +888,192 @@ bool coversNested(const fs::path& root, const std::set<std::string>& declared, c
     return holdsNested(root, declared, key) || isNestedDir(root, declared, key);
 }
 
+std::optional<std::uint64_t> parseNonNegativeUint64(const Ordered& value) {
+    if (value.is_number_unsigned()) return value.get<std::uint64_t>();
+    if (value.is_number_integer()) {
+        const std::int64_t v = value.get<std::int64_t>();
+        return v >= 0 ? std::optional<std::uint64_t>(static_cast<std::uint64_t>(v)) : std::nullopt;
+    }
+    if (value.is_number_float()) {
+        const double v = value.get<double>();
+        // 2^64 is exactly representable as IEEE 754 double (18446744073709551616.0).
+        // Any finite integral double in [0, 2^64) converts to uint64_t without UB.
+        constexpr double kTwoPow64 = 18446744073709551616.0;
+        if (!std::isfinite(v) || v < 0.0 || v >= kTwoPow64 || std::trunc(v) != v) return std::nullopt;
+        return static_cast<std::uint64_t>(v);
+    }
+    return std::nullopt;
+}
+
+std::optional<std::int64_t> parseNonNegativeInt64(const Ordered& value) {
+    const auto u = parseNonNegativeUint64(value);
+    if (!u || *u > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) return std::nullopt;
+    return static_cast<std::int64_t>(*u);
+}
+
+Ordered stripServerOwnedKeys(const Ordered& metadata) {
+    static constexpr std::array<std::string_view, 12> kAllOwned{
+        "workspace_size", "workspace_mtime", "workspace_hash", "workspace_offline",
+        "workspace_move_target", "workspace_move_source", "workspace_move_published",
+        "external_size", "external_mtime", "collect_path",
+        "copied_from_asset_id", "copied_from_hash"};
+    Ordered out = Ordered::object();
+    if (!metadata.is_object()) return out;
+    for (const auto& [k, v] : metadata.items()) {
+        if (std::find(kAllOwned.begin(), kAllOwned.end(), k) == kAllOwned.end()) out[k] = v;
+    }
+    return out;
+}
+
+bool isCaseInsensitiveRoot(const fs::path& root) noexcept {
+#if defined(__APPLE__) || defined(_WIN32)
+    (void)root;
+    return true;
+#else
+    return gapfiles::isLinuxCasefoldDir(root);
+#endif
+}
+
+bool isSameProjectPathAlias(const fs::path& root, std::string_view a, std::string_view b) {
+    if (a == b) return true;
+    if (unicode::normalizeNfc(a) == unicode::normalizeNfc(b)) return true;
+    if (isCaseInsensitiveRoot(root)) {
+        return gapfiles::foldPathCaseInsensitive(a) == gapfiles::foldPathCaseInsensitive(b);
+    }
+    return false;
+}
+
+bool hasDocumentMutationsTable(sqlite3* db) {
+    Statement q(db, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'document_mutations'");
+    return q.row();
+}
+
+bool recordAssetOpCommit(sqlite3* db, const std::string& userId, const std::string& opId,
+                         const std::string& assetId, const std::string& projectId,
+                         const std::string& target, const std::string& updatedAt) {
+    if (!hasDocumentMutationsTable(db)) return true;
+    const std::string payload = Json{{"assetId", assetId}, {"projectId", projectId}, {"target", target}}.dump();
+    Statement ins(db,
+                  "INSERT OR REPLACE INTO document_mutations "
+                  "(id, kind, document_id, mutation_id, result_updated_at, schema_version, stripped_json, left_file_json, created_at) "
+                  "VALUES (?, ?, ?, ?, ?, 1, '[]', ?, ?)");
+    return ins.text(transport::randomHex32())
+        .text(std::string(kAssetOpCommitKind))
+        .text(userId)
+        .text(opId)
+        .text(updatedAt)
+        .text(payload)
+        .text(updatedAt)
+        .done();
+}
+
+gapnames::CommitCheck checkAssetOpCommit(sqlite3* db, const std::string& userId, const std::string& opId) {
+    if (!hasDocumentMutationsTable(db)) return gapnames::CommitCheck::NotCommitted;
+    Statement q(db, "SELECT 1 FROM document_mutations WHERE kind = ? AND document_id = ? AND mutation_id = ? LIMIT 1");
+    const int rc = q.text(std::string(kAssetOpCommitKind)).text(userId).text(opId).step();
+    if (rc == SQLITE_ROW) return gapnames::CommitCheck::Committed;
+    if (rc == SQLITE_DONE) return gapnames::CommitCheck::NotCommitted;
+    return gapnames::CommitCheck::Error;
+}
+
+void deleteAssetOpCommit(sqlite3* db, const std::string& userId, const std::string& opId) {
+    if (!hasDocumentMutationsTable(db)) return;
+    Statement del(db, "DELETE FROM document_mutations WHERE kind = ? AND document_id = ? AND mutation_id = ?");
+    (void)del.text(std::string(kAssetOpCommitKind)).text(userId).text(opId).done();
+}
+
+bool recordImportReceipt(sqlite3* db, const std::string& userId, const std::string& handle,
+                         const std::string& assetId, const std::string& projectId, const std::string& updatedAt) {
+    if (!hasDocumentMutationsTable(db)) return true;
+    const std::string payload = Json{{"assetId", assetId}, {"projectId", projectId}}.dump();
+    Statement ins(db,
+                  "INSERT OR REPLACE INTO document_mutations "
+                  "(id, kind, document_id, mutation_id, result_updated_at, schema_version, stripped_json, left_file_json, created_at) "
+                  "VALUES (?, ?, ?, ?, ?, 1, '[]', ?, ?)");
+    return ins.text(transport::randomHex32())
+        .text(std::string(kImportReceiptKind))
+        .text(userId)
+        .text(handle)
+        .text(updatedAt)
+        .text(payload)
+        .text(updatedAt)
+        .done();
+}
+
+struct ImportReceipt {
+    std::string assetId;
+    std::string projectId;
+};
+
+std::optional<ImportReceipt> findImportReceipt(sqlite3* db, const std::string& userId, const std::string& handle) {
+    if (handle.empty() || !hasDocumentMutationsTable(db)) return std::nullopt;
+    Statement q(db, "SELECT left_file_json FROM document_mutations WHERE kind = ? AND document_id = ? AND mutation_id = ? LIMIT 1");
+    if (!q.text(std::string(kImportReceiptKind)).text(userId).text(handle).row()) {
+        if (q.failed()) throw refuse(ErrorCode::Internal, std::string("failed to read import receipt: ") + sqlite3_errmsg(db));
+        return std::nullopt;
+    }
+    const Json parsed = Json::parse(q.columnText(0), nullptr, false);
+    if (!parsed.is_object()) return std::nullopt;
+    const std::string assetId = stringOf(parsed, "assetId");
+    const std::string projectId = stringOf(parsed, "projectId");
+    if (assetId.empty()) return std::nullopt;
+    return ImportReceipt{assetId, projectId};
+}
+
+std::vector<AssetRow> findExistingExactPathOwners(sqlite3* db, const std::string& userId,
+                                                  const std::string& canonicalProjectId, const fs::path& root,
+                                                  const std::string& targetKey,
+                                                  const std::optional<FileFacts>& diskFacts) {
+    std::vector<std::string> projVals;
+    const std::string projClause = store::projectCondition("project_id", userId, canonicalProjectId, projVals);
+    const std::string sql =
+        "SELECT id, project_id, name, content_type, metadata, workspace_path, external_path, updated_at, "
+        "parent_id, COALESCE(favorite, 0), timeline_id, sketch_document_id "
+        "FROM nodetool_assets WHERE user_id = ? AND " +
+        projClause + " AND workspace_path IS NOT NULL AND workspace_path != '' AND content_type != 'folder'";
+    Statement q(db, sql.c_str());
+    q.text(userId);
+    for (const auto& v : projVals) q.text(v);
+    std::vector<AssetRow> matches;
+    while (q.row()) {
+        AssetRow row = assetRowFromStatement(q);
+        if (!row.workspacePath || row.workspacePath->empty()) continue;
+        bool matched = isSameProjectPathAlias(root, *row.workspacePath, targetKey);
+        if (!matched && diskFacts && diskFacts->regular) {
+            if (const auto otherPath = pathUnder(root, *row.workspacePath)) {
+                if (const auto otherFacts = factsOf(*otherPath);
+                    otherFacts && otherFacts->regular &&
+                    otherFacts->device == diskFacts->device && otherFacts->inode == diskFacts->inode) {
+                    matched = true;
+                }
+            }
+        }
+        if (matched) matches.push_back(std::move(row));
+    }
+    if (q.failed()) throw refuse(ErrorCode::Internal, std::string("failed to check path ownership: ") + sqlite3_errmsg(db));
+    return matches;
+}
+
+bool projectHasPathOwner(sqlite3* db, const std::string& userId, const std::string& canonicalProjectId,
+                         const fs::path& root, const std::string& targetKey,
+                         const std::string& excludeAssetId = {}) {
+    std::vector<std::string> projVals;
+    const std::string projClause = store::projectCondition("project_id", userId, canonicalProjectId, projVals);
+    const std::string sql =
+        "SELECT id, workspace_path FROM nodetool_assets WHERE user_id = ? AND " + projClause +
+        " AND workspace_path IS NOT NULL AND workspace_path != '' AND content_type != 'folder'";
+    Statement q(db, sql.c_str());
+    q.text(userId);
+    for (const auto& v : projVals) q.text(v);
+    while (q.row()) {
+        const std::string rid = q.columnText(0);
+        if (!excludeAssetId.empty() && rid == excludeAssetId) continue;
+        if (isSameProjectPathAlias(root, q.columnText(1), targetKey)) return true;
+    }
+    if (q.failed()) return true; // Fail closed on DB error so recovery/claim never deletes an owned file.
+    return false;
+}
+
 std::optional<fs::path> verifiedExternalPath(const std::string& externalPath, const Ordered& metadata) {
     if (externalPath.empty()) return std::nullopt;
     const fs::path given = wire::pathFromUtf8(externalPath);
@@ -838,8 +1085,8 @@ std::optional<fs::path> verifiedExternalPath(const std::string& externalPath, co
     if (!facts || !facts->regular) return std::nullopt;
     if (metadata.is_object()) {
         if (const auto it = metadata.find("external_size"); it != metadata.end() && it->is_number()) {
-            const double recorded = it->get<double>();
-            if (!std::isfinite(recorded) || recorded < 0.0 || static_cast<std::uint64_t>(recorded) != facts->size) {
+            const auto recorded = parseNonNegativeUint64(*it);
+            if (!recorded || *recorded != facts->size) {
                 return std::nullopt;
             }
         }
@@ -878,6 +1125,7 @@ void deleteDerivedFiles(const fs::path& assetsDir, const std::string& userId, co
 // The helpers above, for asset_manage.cpp (gap_names.h).
 namespace gapnames {
 std::string lower(std::string text) { return server::lower(std::move(text)); }
+std::string normalizeTag(std::string_view raw) { return unicode::toLowerUnicode(unicode::trimUnicode(raw)); }
 std::string isoOf(std::int64_t ms) { return server::isoOf(ms); }
 std::string normalizeContentType(const std::string& contentType, const std::string& fileName) {
     return server::normalizeContentType(contentType, fileName);
@@ -886,14 +1134,41 @@ std::string fileExtension(const std::string& contentType) { return server::fileE
 std::string fileStem(const std::string& name, const std::string& contentType) { return server::fileStem(name, contentType); }
 bool isSystemEntityMetadata(const Ordered& metadata) { return server::isSystemEntityMetadata(metadata); }
 std::optional<std::string> workspaceKey(const std::string& path) { return server::workspaceKey(path); }
+std::optional<std::uint64_t> parseNonNegativeUint64(const Ordered& value) {
+    return server::parseNonNegativeUint64(value);
+}
+std::optional<std::int64_t> parseNonNegativeInt64(const Ordered& value) {
+    return server::parseNonNegativeInt64(value);
+}
 std::optional<Hashes> hashesOf(const fs::path& path, std::uint64_t size) {
     auto hashes = server::hashesOf(path, size);
     if (!hashes) return std::nullopt;
     return Hashes{std::move(hashes->full), std::move(hashes->partial)};
 }
+std::optional<Hashes> hashesOfEntry(const gapfiles::PinnedDir& dir, std::string_view name, gapfiles::FileFacts* outFacts) {
+    auto hashes = server::hashesOfEntry(dir, name, outFacts);
+    if (!hashes) return std::nullopt;
+    return Hashes{std::move(hashes->full), std::move(hashes->partial)};
+}
 Ordered keepOwned(const Ordered& next, const Ordered& current, bool withCopyKeys) { return server::keepOwned(next, current, withCopyKeys); }
+Ordered stripServerOwnedKeys(const Ordered& metadata) { return server::stripServerOwnedKeys(metadata); }
 Ordered withFingerprint(const Ordered& metadata, const FileFacts& facts, const std::string& partialHash) {
     return server::withFingerprint(metadata, facts, partialHash);
+}
+bool isSameProjectPathAlias(const fs::path& root, std::string_view a, std::string_view b) {
+    return server::isSameProjectPathAlias(root, a, b);
+}
+bool hasDocumentMutationsTable(sqlite3* db) { return server::hasDocumentMutationsTable(db); }
+bool recordAssetOpCommit(sqlite3* db, const std::string& userId, const std::string& opId,
+                         const std::string& assetId, const std::string& projectId,
+                         const std::string& target, const std::string& updatedAt) {
+    return server::recordAssetOpCommit(db, userId, opId, assetId, projectId, target, updatedAt);
+}
+CommitCheck checkAssetOpCommit(sqlite3* db, const std::string& userId, const std::string& opId) {
+    return server::checkAssetOpCommit(db, userId, opId);
+}
+void deleteAssetOpCommit(sqlite3* db, const std::string& userId, const std::string& opId) {
+    server::deleteAssetOpCommit(db, userId, opId);
 }
 wire::ChangeEvent eventOf(std::string kind, std::string id, std::string projectId, wire::Change change, const std::string& updatedAt,
                           const std::string& ownerId) {
@@ -937,6 +1212,7 @@ struct Handle {
     std::uint64_t connection = 0;
     std::string userId;
     std::string projectId;
+    std::string replaceAssetId;  // non-empty when staged specifically to replace this asset
     fs::path folder;
     std::string target;  // workspace path of the import, relative to `folder`
     bool exactPath = false;
@@ -952,31 +1228,89 @@ Json journalOf(const Handle& handle, const std::string& instanceId, std::string_
             {"staging", wire::pathUtf8(handle.staging)}, {"state", state}, {"daemon", instanceId}};
 }
 
-bool writeJournal(const Handle& handle, const Json& entry) { return writeFileAtomic(handle.journal, entry.dump()); }
-
-// Removes `path` only while it is the file with this identity: a file that
-// another process put under the name stays.
-void removeIfSame(const fs::path& path, std::uint64_t device, std::uint64_t inode) {
-    const auto facts = factsOf(path);
-    if (facts && facts->regular && facts->device == device && facts->inode == inode) gapfiles::removeFile(path);
-}
-
 void dropHandleFiles(const fs::path& journal, const fs::path& staging) {
     gapfiles::removeFile(staging);
     gapfiles::removeFile(journal);
 }
 
+bool isHex32(std::string_view s) noexcept {
+    if (s.size() != 32U) return false;
+    return std::all_of(s.begin(), s.end(), [](unsigned char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+}
+
+bool isDaemonOwnedStagingOrphan(std::string_view name) {
+    // <32-hex>.part or <32-hex>.bak
+    if (name.size() == 37U && isHex32(name.substr(0, 32U)) && name.ends_with(".part")) return true;
+    if (name.size() == 36U && isHex32(name.substr(0, 32U)) && name.ends_with(".bak")) return true;
+    // <32-hex>.json.<32-hex>.tmp or <32-hex>.part.<32-hex>.tmp
+    if (name.size() == 74U && isHex32(name.substr(0, 32U)) &&
+        (name.substr(32U, 6U) == ".json." || name.substr(32U, 6U) == ".part.") &&
+        isHex32(name.substr(38U, 32U)) && name.ends_with(".tmp")) {
+        return true;
+    }
+    // PinnedDir::writeRelativeDurable temp: .<leaf>.<32-hex>.tmp
+    if (name.size() > 38U && name.front() == '.' && name.ends_with(".tmp")) {
+        const std::size_t suffixStart = name.size() - 37U;
+        if (name[suffixStart] == '.' && isHex32(name.substr(suffixStart + 1U, 32U))) return true;
+    }
+    return false;
+}
+
+std::optional<std::string> recordedHashInMeta(const Ordered& meta) {
+    if (!meta.is_object()) return std::nullopt;
+    const auto it = meta.find("workspace_hash");
+    if (it == meta.end() || !it->is_string()) return std::nullopt;
+    const std::string val = it->get<std::string>();
+    return val.empty() ? std::nullopt : std::optional<std::string>(val);
+}
+
 // The recovery of 4.8, for every entry an earlier daemon run left in the
 // staging folder of a workspace row.
-// FS-11: opens folder/.nodetool/staging via pinned no-follow directory handles
-// and reads/unlinks entries relative to the verified handle.
-// FS-14: restores unfinished assets.replaceBytes backups when SQLite did not commit.
-void recover(sqlite3* db) {
-    std::vector<fs::path> folders;
+// FS-11 / CPP-2: opens folder/.nodetool/staging via pinned no-follow directory handles.
+// CPP-12: acquires cross-process FolderLockSet before touching any folder.
+// CPP-11: verifies exact commit markers / row identity before unlinking old targets.
+// CPP-16: recovers interrupted cross-project copy and move journals.
+void recover(sqlite3* db, const fs::path& database) {
+    bool wsHasProjectId = false;
     {
-        Statement query(db, "SELECT DISTINCT path FROM nodetool_workspaces");
-        while (query.row()) folders.push_back(wire::pathFromUtf8(query.columnText(0)));
+        Statement pragma(db, "PRAGMA table_info(nodetool_workspaces)");
+        while (pragma.row()) {
+            if (pragma.columnText(1) == "project_id") wsHasProjectId = true;
+        }
     }
+    struct WorkspaceTarget {
+        fs::path folder;
+        std::set<std::pair<std::string, std::string>> lockTargets;
+    };
+    std::map<std::string, WorkspaceTarget> targetsByKey;
+    {
+        const char* sql = wsHasProjectId
+            ? "SELECT w.path, COALESCE(w.user_id, ''), COALESCE(NULLIF(w.project_id, ''), p.id, ''), COALESCE(p.kind, '') "
+              "FROM nodetool_workspaces w "
+              "LEFT JOIN projects p ON p.workspace_id = w.id AND p.user_id = w.user_id AND p.deleted_at IS NULL "
+              "WHERE w.path IS NOT NULL AND w.path != ''"
+            : "SELECT w.path, COALESCE(w.user_id, ''), COALESCE(p.id, ''), COALESCE(p.kind, '') "
+              "FROM nodetool_workspaces w "
+              "LEFT JOIN projects p ON p.workspace_id = w.id AND p.user_id = w.user_id AND p.deleted_at IS NULL "
+              "WHERE w.path IS NOT NULL AND w.path != ''";
+        Statement query(db, sql);
+        while (query.row()) {
+            const fs::path folder = wire::pathFromUtf8(query.columnText(0));
+            if (!folder.is_absolute()) continue;
+            const std::string userId = query.columnText(1);
+            std::string projId = query.columnText(2);
+            const std::string kind = query.columnText(3);
+            if (projId.empty() && kind == "personal" && !userId.empty()) projId = "personal:" + userId;
+            std::error_code ec;
+            const fs::path canon = fs::canonical(folder, ec);
+            const fs::path effective = ec ? folder : canon;
+            const std::string mapKey = wire::pathUtf8(effective);
+            auto& target = targetsByKey[mapKey];
+            target.folder = effective;
+            if (!userId.empty() && !projId.empty()) target.lockTargets.emplace(userId, projId);
+        }
+    }
+
     const auto isSafeBackupName = [](std::string_view name) noexcept {
         return name.size() > 4 && name.ends_with(".bak") &&
                name.find('/') == std::string_view::npos &&
@@ -984,8 +1318,36 @@ void recover(sqlite3* db) {
                name.find('\0') == std::string_view::npos &&
                name != "." && name != "..";
     };
-    for (const fs::path& folder : folders) {
-        if (!folder.is_absolute()) continue;
+    const auto uintFrom = [](const Json& obj, const char* key) -> std::optional<std::uint64_t> {
+        if (!obj.is_object()) return std::nullopt;
+        const auto it = obj.find(key);
+        if (it == obj.end()) return std::nullopt;
+        if (it->is_number_unsigned()) return it->get<std::uint64_t>();
+        if (it->is_number_integer() && it->get<std::int64_t>() >= 0) {
+            return static_cast<std::uint64_t>(it->get<std::int64_t>());
+        }
+        return std::nullopt;
+    };
+    const auto doubleFrom = [](const Json& obj, const char* key) -> std::optional<double> {
+        if (!obj.is_object()) return std::nullopt;
+        const auto it = obj.find(key);
+        return it != obj.end() && it->is_number() ? std::optional(it->get<double>()) : std::nullopt;
+    };
+
+    struct DeferredMoveJournal {
+        fs::path destFolder;
+        std::string journalName;
+        Json entry;
+    };
+    std::vector<DeferredMoveJournal> deferredMoves;
+
+    for (const auto& [_, target] : targetsByKey) {
+        const fs::path& folder = target.folder;
+        gapnames::FolderLockSet folderLocks;
+        if (!target.lockTargets.empty() && !folderLocks.acquire(database, target.lockTargets)) {
+            // Another process holds the project folder lock; never race with an active writer.
+            continue;
+        }
         const auto rootDir = gapfiles::PinnedDir::openNoFollow(folder);
         if (!rootDir) continue;
         const auto nodetoolDir = rootDir->openChildDir(".nodetool");
@@ -1006,41 +1368,154 @@ void recover(sqlite3* db) {
             const std::string assetId = stringOf(entry, "assetId");
             const std::string targetStr = stringOf(entry, "target");
 
-            const auto uintOf = [&](const char* key) -> std::optional<std::uint64_t> {
-                if (!entry.is_object()) return std::nullopt;
-                const auto it = entry.find(key);
-                if (it == entry.end()) return std::nullopt;
-                if (it->is_number_unsigned()) return it->get<std::uint64_t>();
-                if (it->is_number_integer() && it->get<std::int64_t>() >= 0) {
-                    return static_cast<std::uint64_t>(it->get<std::int64_t>());
+            // Cross-project moves need locks on BOTH source and destination in sorted order;
+            // defer until after this single-folder lock is released to preserve strict lock ordering.
+            if (state == "moving_project" || state == "moved_project_staged") {
+                retainedNames.insert(name);
+                deferredMoves.push_back({folder, name, entry});
+                continue;
+            }
+
+            if (state == "copy_project") {
+                const std::string opId = stringOf(entry, "opId");
+                const std::string userId = stringOf(entry, "userId");
+                const std::string destProjectId = stringOf(entry, "destProjectId");
+                const bool hasCommitMarker = entry.is_object() && entry.value("hasCommitMarker", false);
+                bool committed = false;
+                bool keepJournal = false;
+                if (hasCommitMarker && !opId.empty() && !userId.empty() && hasDocumentMutationsTable(db)) {
+                    const auto chk = checkAssetOpCommit(db, userId, opId);
+                    if (chk == gapnames::CommitCheck::Error) keepJournal = true;
+                    else committed = (chk == gapnames::CommitCheck::Committed);
+                } else if (entry.is_object() && entry.contains("entries") && entry["entries"].is_array() && !entry["entries"].empty()) {
+                    bool allPresent = true;
+                    for (const auto& item : entry["entries"]) {
+                        const std::string eid = stringOf(item, "assetId");
+                        const std::string etarget = stringOf(item, "target");
+                        if (eid.empty() || etarget.empty()) {
+                            keepJournal = true;
+                            break;
+                        }
+                        Statement q(db, "SELECT workspace_path FROM nodetool_assets WHERE id = ? AND user_id = ? LIMIT 1");
+                        const int rc = q.text(eid).text(userId).step();
+                        if (rc == SQLITE_ROW) {
+                            if (q.columnText(0) != etarget) allPresent = false;
+                        } else if (rc == SQLITE_DONE) {
+                            allPresent = false;
+                        } else {
+                            keepJournal = true;
+                            break;
+                        }
+                    }
+                    if (!keepJournal) committed = allPresent;
+                } else {
+                    keepJournal = true;
                 }
-                return std::nullopt;
-            };
-            const auto doubleOf = [&](const char* key) -> std::optional<double> {
-                if (!entry.is_object()) return std::nullopt;
-                const auto it = entry.find(key);
-                return it != entry.end() && it->is_number() ? std::optional(it->get<double>()) : std::nullopt;
-            };
+
+                if (!keepJournal && !committed && entry.is_object() && entry.contains("entries") && entry["entries"].is_array()) {
+                    for (const auto& item : entry["entries"]) {
+                        const std::string etarget = stringOf(item, "target");
+                        if (etarget.empty()) continue;
+                        if (!userId.empty() && !destProjectId.empty() &&
+                            projectHasPathOwner(db, userId, destProjectId, folder, etarget)) {
+                            continue;
+                        }
+                        const auto relParent = parentDirOf(etarget);
+                        const std::string leaf = wire::pathUtf8(wire::pathFromUtf8(etarget).filename());
+                        const auto pDir = rootDir->openRelativeDir(relParent.empty() ? fs::path() : wire::pathFromUtf8(relParent));
+                        if (!pDir) continue;
+                        const auto dev = uintFrom(item, "device");
+                        const auto ino = uintFrom(item, "inode");
+                        const std::string sha = stringOf(item, "sha256");
+                        if (dev && ino && !sha.empty()) {
+                            const auto disposed = pDir->unlinkIfIdentityMatches(leaf, *dev, *ino, sha);
+                            if (disposed == gapfiles::DisposeResult::Busy || disposed == gapfiles::DisposeResult::Failed) {
+                                keepJournal = true;
+                            }
+                        } else {
+                            const auto st = pDir->statEntry(leaf);
+                            if (st.status == gapfiles::FileFactsStatus::Ok && st.facts.regular && st.facts.size == 0) {
+                                if (!pDir->unlinkEntry(leaf)) keepJournal = true;
+                                else (void)pDir->sync();
+                            }
+                        }
+                    }
+                }
+                if (keepJournal) {
+                    retainedNames.insert(name);
+                } else {
+                    if (committed && !opId.empty() && !userId.empty()) deleteAssetOpCommit(db, userId, opId);
+                    (void)stagingDir->unlinkEntry(name);
+                }
+                continue;
+            }
 
             if (state == "replacing" || state == "replaced") {
                 const std::string backupName = stringOf(entry, "backup");
                 const std::string nextUpdatedAt = stringOf(entry, "nextUpdatedAt");
+                const std::string userId = stringOf(entry, "userId");
+                const std::string projectId = stringOf(entry, "projectId");
+                const std::string opId = stringOf(entry, "opId");
+                const std::string oldTargetStr = stringOf(entry, "oldTarget");
+                const std::string oldSha256 = stringOf(entry, "oldSha256");
+                const std::string newPartialHash = stringOf(entry, "newPartialHash");
+                const bool hasCommitMarker = entry.is_object() && entry.value("hasCommitMarker", false);
+                const bool isMovingReplace = !oldTargetStr.empty() && oldTargetStr != targetStr;
                 bool committed = false;
                 bool keepJournal = false;
-                if (!assetId.empty() && !nextUpdatedAt.empty()) {
-                    Statement query(db, "SELECT updated_at FROM nodetool_assets WHERE id = ?");
+                std::string resolvedOwner = userId;
+                std::string resolvedProject = projectId;
+
+                if (hasCommitMarker && !opId.empty() && !userId.empty() && hasDocumentMutationsTable(db)) {
+                    const auto chk = checkAssetOpCommit(db, userId, opId);
+                    if (chk == gapnames::CommitCheck::Error) keepJournal = true;
+                    else committed = (chk == gapnames::CommitCheck::Committed);
+                } else if (!assetId.empty() && !nextUpdatedAt.empty()) {
+                    Statement query(db, "SELECT user_id, project_id, workspace_path, updated_at, metadata FROM nodetool_assets WHERE id = ?");
                     const int rc = query.text(assetId).step();
                     if (rc == SQLITE_ROW) {
-                        const std::string curUpdatedAt = query.columnText(0);
-                        const std::int64_t curMs = msOfIso(curUpdatedAt);
-                        const std::int64_t nextMs = msOfIso(nextUpdatedAt);
-                        committed = (curUpdatedAt == nextUpdatedAt) || (curMs >= 0 && nextMs >= 0 && curMs >= nextMs);
+                        const std::string rowUser = query.columnText(0);
+                        const std::string rowProj = query.columnText(1);
+                        const std::string rowWs = query.columnText(2);
+                        const std::string curUpdatedAt = query.columnText(3);
+                        const Ordered rowMeta = metadataOf(query.column(4));
+                        if (resolvedOwner.empty()) resolvedOwner = rowUser;
+                        if (resolvedProject.empty()) resolvedProject = rowProj;
+
+                        const bool ownerOk = userId.empty() || rowUser == userId;
+                        const bool projectOk = projectId.empty() || rowProj == projectId ||
+                                               store::answeredProject(rowUser, rowProj) == store::answeredProject(rowUser, projectId);
+                        if (!ownerOk || !projectOk) {
+                            keepJournal = true;
+                        } else {
+                            const std::int64_t curMs = msOfIso(curUpdatedAt);
+                            const std::int64_t nextMs = msOfIso(nextUpdatedAt);
+                            const bool exactTime = (curUpdatedAt == nextUpdatedAt);
+                            const bool laterTime = (curMs >= 0 && nextMs >= 0 && curMs > nextMs);
+                            if (isMovingReplace) {
+                                // An extension-changing move only committed if the row actually points at targetStr.
+                                committed = (rowWs == targetStr) && (exactTime || laterTime);
+                            } else if (rowWs == targetStr && exactTime) {
+                                committed = true;
+                            } else if (rowWs == targetStr && laterTime) {
+                                const auto recHash = recordedHashInMeta(rowMeta);
+                                if (!newPartialHash.empty() && recHash) {
+                                    committed = (*recHash == newPartialHash);
+                                } else {
+                                    // Unrelated later update without commit marker or hash proof: retain journal.
+                                    keepJournal = true;
+                                }
+                            } else {
+                                committed = false;
+                            }
+                        }
                     } else if (rc != SQLITE_DONE) {
-                        // F3: indeterminate DB/prepare error — retain journal and skip rollback
-                        // rather than risking overwriting committed bytes with a stale backup.
                         keepJournal = true;
                     }
+                } else {
+                    keepJournal = true;
                 }
+
                 if (!keepJournal && !committed && !targetStr.empty()) {
                     const auto stored = pathUnder(folder, targetStr);
                     const bool existedBefore = entry.is_object() && entry.value("existedBefore", false);
@@ -1055,13 +1530,11 @@ void recover(sqlite3* db) {
                                 keepJournal = true;
                             } else {
                                 const bool alreadyOriginal = existedBefore && !origSha256.empty() && hashes->full == origSha256;
-                                const auto device = uintOf("device");
-                                const auto inode = uintOf("inode");
+                                const auto device = uintFrom(entry, "device");
+                                const auto inode = uintFrom(entry, "inode");
                                 const bool hasIdentity = device.has_value() && inode.has_value();
                                 const bool identityMatch = hasIdentity && *device == facts->device && *inode == facts->inode;
                                 const bool hashMatch = !newSha256.empty() && hashes->full == newSha256;
-                                // F4: require content hash match (and identity match when recorded)
-                                // so an external in-place edit sharing the same inode is never clobbered.
                                 const bool isOurReplacement = hashMatch && (!hasIdentity || identityMatch);
                                 if (alreadyOriginal) {
                                     // Already at original bytes: safe to clean journal.
@@ -1074,13 +1547,15 @@ void recover(sqlite3* db) {
                                             keepJournal = true;
                                         }
                                     } else {
-                                        if (!rootDir->unlinkRelativeNoFollow(wire::pathFromUtf8(targetStr))) {
+                                        const std::string relParent = parentDirOf(targetStr);
+                                        const std::string leaf = wire::pathUtf8(wire::pathFromUtf8(targetStr).filename());
+                                        const auto pDir = rootDir->openRelativeDir(relParent.empty() ? fs::path() : wire::pathFromUtf8(relParent));
+                                        if (!pDir || pDir->unlinkIfIdentityMatches(leaf, facts->device, facts->inode, newSha256) !=
+                                                         gapfiles::DisposeResult::Clean) {
                                             keepJournal = true;
                                         }
                                     }
                                 } else {
-                                    // Target diverged (e.g. external in-place or replacing edit):
-                                    // preserve the file and retain journal + backup.
                                     keepJournal = true;
                                 }
                             }
@@ -1096,22 +1571,35 @@ void recover(sqlite3* db) {
                         }
                     }
                 }
-                if (!keepJournal && committed) {
-                    // When a contentType-changing replaceBytes committed the new workspace_path
-                    // but crashed before unlinking the previous file, finish removing oldTarget.
-                    const std::string oldTargetStr = stringOf(entry, "oldTarget");
-                    const std::string oldSha256 = stringOf(entry, "oldSha256");
-                    if (!oldTargetStr.empty() && oldTargetStr != targetStr) {
-                        if (const auto oldStored = pathUnder(folder, oldTargetStr)) {
-                            const InsideResult oldChecked = fileInsideChecked(folder, *oldStored);
-                            if (oldChecked.status == InsideStatus::Ok) {
-                                const auto oldFacts = factsOf(oldChecked.path);
-                                const auto oldHashes = (oldFacts && oldFacts->regular)
-                                                           ? hashesOf(oldChecked.path, oldFacts->size)
-                                                           : std::nullopt;
-                                if (oldSha256.empty() || (oldHashes && oldHashes->full == oldSha256)) {
-                                    (void)rootDir->unlinkRelativeNoFollow(wire::pathFromUtf8(oldTargetStr));
+                if (!keepJournal && committed && isMovingReplace) {
+                    // Require non-empty oldSha256 and confirm no current row owns oldTargetStr before unlinking.
+                    if (oldSha256.empty()) {
+                        keepJournal = true;
+                    } else if (!resolvedOwner.empty() && !resolvedProject.empty() &&
+                               projectHasPathOwner(db, resolvedOwner, resolvedProject, folder, oldTargetStr)) {
+                        // A current row owns oldTargetStr: never delete it.
+                    } else {
+                        const std::string relParent = parentDirOf(oldTargetStr);
+                        const std::string leaf = wire::pathUtf8(wire::pathFromUtf8(oldTargetStr).filename());
+                        const auto pDir = rootDir->openRelativeDir(relParent.empty() ? fs::path() : wire::pathFromUtf8(relParent));
+                        if (pDir) {
+                            const auto oldDev = uintFrom(entry, "oldDevice");
+                            const auto oldIno = uintFrom(entry, "oldInode");
+                            gapfiles::DisposeResult disposed = gapfiles::DisposeResult::Clean;
+                            if (oldDev && oldIno) {
+                                disposed = pDir->unlinkIfIdentityMatches(leaf, *oldDev, *oldIno, oldSha256);
+                            } else {
+                                FileFacts oldFacts{};
+                                if (const auto oldH = hashesOfEntry(*pDir, leaf, &oldFacts)) {
+                                    if (oldH->full == oldSha256) {
+                                        disposed = pDir->unlinkIfIdentityMatches(leaf, oldFacts.device, oldFacts.inode, oldSha256);
+                                    } else {
+                                        disposed = gapfiles::DisposeResult::Divergent;
+                                    }
                                 }
+                            }
+                            if (disposed == gapfiles::DisposeResult::Busy || disposed == gapfiles::DisposeResult::Failed) {
+                                keepJournal = true;
                             }
                         }
                     }
@@ -1121,6 +1609,7 @@ void recover(sqlite3* db) {
                     retainedNames.insert(partName);
                     if (isSafeBackupName(backupName)) retainedNames.insert(backupName);
                 } else {
+                    if (committed && !opId.empty() && !userId.empty()) deleteAssetOpCommit(db, userId, opId);
                     (void)stagingDir->unlinkEntry(partName);
                     if (isSafeBackupName(backupName)) (void)stagingDir->unlinkEntry(backupName);
                     (void)stagingDir->unlinkEntry(name);
@@ -1143,30 +1632,23 @@ void recover(sqlite3* db) {
                 continue;
             }
             if (published && !rowExists && !targetStr.empty()) {
-                // The crash was after the publication and before the commit: the
-                // target leaves only when it is the file this daemon published
-                // and lies strictly inside the project folder.
                 const auto stored = pathUnder(folder, targetStr);
-                const auto target = stored ? fileInside(folder, *stored) : std::nullopt;
-                if (target) {
-                    const auto facts = factsOf(*target);
+                const auto targetPath = stored ? fileInside(folder, *stored) : std::nullopt;
+                if (targetPath) {
+                    const auto facts = factsOf(*targetPath);
                     bool ours = false;
                     if (facts && facts->regular && entry.is_object()) {
                         if (state == "copied") {
-                            const auto hashes = hashesOf(*target, facts->size);
-                            const auto size = uintOf("size");
-                            const auto mtimeMs = doubleOf("mtimeMs");
+                            const auto hashes = hashesOf(*targetPath, facts->size);
+                            const auto size = uintFrom(entry, "size");
+                            const auto mtimeMs = doubleFrom(entry, "mtimeMs");
                             ours = size && *size == facts->size && mtimeMs && *mtimeMs == facts->mtimeMs &&
                                    hashes && hashes->full == stringOf(entry, "sha256");
                         } else if (state == "copying" && !entry.contains("inode")) {
-                            // The crash was between the creation of the target and the
-                            // entry with its identity. This daemon's target is empty
-                            // then, so only an empty file leaves.
                             ours = facts->size == 0;
                         } else {
-                            // `copying` names the identity of the target this daemon created.
-                            const auto device = uintOf("device");
-                            const auto inode = uintOf("inode");
+                            const auto device = uintFrom(entry, "device");
+                            const auto inode = uintFrom(entry, "inode");
                             ours = device && *device == facts->device && inode && *inode == facts->inode;
                         }
                     }
@@ -1176,12 +1658,105 @@ void recover(sqlite3* db) {
             (void)stagingDir->unlinkEntry(partName);
             (void)stagingDir->unlinkEntry(name);
         }
-        // A temporary journal name or orphan staging/backup file of a write that did not finish.
+        // Only sweep unrecognized inactive daemon-owned temp/staging/backup files.
         for (const std::string& name : *entryNames) {
             if (retainedNames.contains(name)) continue;
-            if (name.ends_with(".tmp") || name.ends_with(".part") || name.ends_with(".bak")) {
+            if (isDaemonOwnedStagingOrphan(name)) {
                 (void)stagingDir->unlinkEntry(name);
             }
+        }
+    }
+
+    // Pass 2: recover cross-project move journals under deterministic sorted (userId, projectId) lock sets.
+    for (const auto& move : deferredMoves) {
+        const Json& entry = move.entry;
+        const std::string opId = stringOf(entry, "opId");
+        const std::string userId = stringOf(entry, "userId");
+        const std::string assetId = stringOf(entry, "assetId");
+        const std::string srcProjectId = stringOf(entry, "srcProjectId");
+        const std::string destProjectId = stringOf(entry, "destProjectId");
+        const fs::path srcFolder = wire::pathFromUtf8(stringOf(entry, "srcFolder"));
+        const std::string oldTarget = stringOf(entry, "oldTarget");
+        const std::string oldSha256 = stringOf(entry, "oldSha256");
+        const std::string targetStr = stringOf(entry, "target");
+        const std::string newSha256 = stringOf(entry, "sha256");
+        const bool hasCommitMarker = entry.is_object() && entry.value("hasCommitMarker", false);
+
+        std::set<std::pair<std::string, std::string>> lockTargets;
+        if (!userId.empty() && !srcProjectId.empty()) lockTargets.emplace(userId, srcProjectId);
+        if (!userId.empty() && !destProjectId.empty()) lockTargets.emplace(userId, destProjectId);
+        gapnames::FolderLockSet moveLocks;
+        if (!lockTargets.empty() && !moveLocks.acquire(database, lockTargets)) continue;
+
+        const auto destRoot = gapfiles::PinnedDir::openNoFollow(move.destFolder);
+        const auto destStaging = destRoot ? destRoot->openRelativeDir(wire::pathFromUtf8(kStagingDir)) : std::nullopt;
+        if (!destRoot || !destStaging) continue;
+
+        bool committed = false;
+        bool keepJournal = false;
+        if (hasCommitMarker && !opId.empty() && !userId.empty() && hasDocumentMutationsTable(db)) {
+            const auto chk = checkAssetOpCommit(db, userId, opId);
+            if (chk == gapnames::CommitCheck::Error) keepJournal = true;
+            else committed = (chk == gapnames::CommitCheck::Committed);
+        } else if (!assetId.empty() && !userId.empty() && !destProjectId.empty() && !targetStr.empty()) {
+            Statement q(db, "SELECT project_id, workspace_path FROM nodetool_assets WHERE id = ? AND user_id = ? LIMIT 1");
+            const int rc = q.text(assetId).text(userId).step();
+            if (rc == SQLITE_ROW) {
+                committed = (q.columnText(0) == destProjectId && q.columnText(1) == targetStr);
+            } else if (rc != SQLITE_DONE) {
+                keepJournal = true;
+            }
+        } else {
+            keepJournal = true;
+        }
+
+        if (!keepJournal && committed) {
+            // Committed move: finish safely unlinking source file if it still matches identity + hash and is unowned.
+            if (!oldTarget.empty() && !srcFolder.empty() && !oldSha256.empty()) {
+                if (!projectHasPathOwner(db, userId, srcProjectId, srcFolder, oldTarget)) {
+                    const auto srcRoot = gapfiles::PinnedDir::openNoFollow(srcFolder);
+                    const std::string relParent = parentDirOf(oldTarget);
+                    const std::string leaf = wire::pathUtf8(wire::pathFromUtf8(oldTarget).filename());
+                    const auto srcParent =
+                        srcRoot ? srcRoot->openRelativeDir(relParent.empty() ? fs::path() : wire::pathFromUtf8(relParent))
+                                : std::nullopt;
+                    const auto oldDev = uintFrom(entry, "oldDevice");
+                    const auto oldIno = uintFrom(entry, "oldInode");
+                    if (srcParent && oldDev && oldIno) {
+                        const auto disposed = srcParent->unlinkIfIdentityMatches(leaf, *oldDev, *oldIno, oldSha256);
+                        if (disposed == gapfiles::DisposeResult::Busy || disposed == gapfiles::DisposeResult::Failed) {
+                            keepJournal = true;
+                        }
+                    }
+                }
+            }
+        } else if (!keepJournal && !committed) {
+            // Uncommitted move: remove destination copy if it matches identity + hash and is unowned.
+            if (!targetStr.empty() && !projectHasPathOwner(db, userId, destProjectId, move.destFolder, targetStr)) {
+                const std::string relParent = parentDirOf(targetStr);
+                const std::string leaf = wire::pathUtf8(wire::pathFromUtf8(targetStr).filename());
+                const auto dstParent = destRoot->openRelativeDir(relParent.empty() ? fs::path() : wire::pathFromUtf8(relParent));
+                if (dstParent) {
+                    const auto dev = uintFrom(entry, "device");
+                    const auto ino = uintFrom(entry, "inode");
+                    if (dev && ino && !newSha256.empty()) {
+                        const auto disposed = dstParent->unlinkIfIdentityMatches(leaf, *dev, *ino, newSha256);
+                        if (disposed == gapfiles::DisposeResult::Busy || disposed == gapfiles::DisposeResult::Failed) {
+                            keepJournal = true;
+                        }
+                    } else {
+                        const auto st = dstParent->statEntry(leaf);
+                        if (st.status == gapfiles::FileFactsStatus::Ok && st.facts.regular && st.facts.size == 0) {
+                            if (!dstParent->unlinkEntry(leaf)) keepJournal = true;
+                            else (void)dstParent->sync();
+                        }
+                    }
+                }
+            }
+        }
+        if (!keepJournal) {
+            if (committed && !opId.empty() && !userId.empty()) deleteAssetOpCommit(db, userId, opId);
+            (void)destStaging->unlinkEntry(move.journalName);
         }
     }
 }
@@ -1211,6 +1786,8 @@ struct GapStore::Shared {
     // <data folder>/assets: the files of old server assets, stored by id.
     fs::path assetsDir;
     std::map<std::string, Handle> handles;
+    // Copy-then-delete move grace tracker (CPP-23): per "<userId>:<projectId>", maps "<rel>\0<partialHash>" -> firstSeenMs.
+    std::map<std::string, std::map<std::string, std::int64_t>> waitingCopies;
     bool refuseRename = false;
     ImportCrash crashAt = ImportCrash::None;
 
@@ -1270,12 +1847,12 @@ GapOutcome assetOutcome(const std::string& id, std::string projectId, wire::Chan
 } // namespace
 
 GapOutcome GapStore::Shared::run(const GapRequest& request) {
-    // The Library writes (assets.manage.v1): a rename, a move, a favorite, a folder, a delete and a relink.
-    if (request.method == "documents.draft.register" || request.method == "documents.draft.release") {
-        if (!request.trusted) return failed(refuse(ErrorCode::GrantDenied, "Draft asset registration requires a trusted session"));
-        const auto id = stringOf(request.params, "draftId");
-        if (id.empty() || id.size() > 256) return failed(refuse(ErrorCode::Validation, "A draft needs a draftId of at most 256 bytes"));
-        try {
+    try {
+        // The Library writes (assets.manage.v1): a rename, a move, a favorite, a folder, a delete and a relink.
+        if (request.method == "documents.draft.register" || request.method == "documents.draft.release") {
+            if (!request.trusted) return failed(refuse(ErrorCode::GrantDenied, "Draft asset registration requires a trusted session"));
+            const auto id = stringOf(request.params, "draftId");
+            if (id.empty() || id.size() > 256) return failed(refuse(ErrorCode::Validation, "A draft needs a draftId of at most 256 bytes"));
             if (request.method == "documents.draft.release") {
                 drafts->release(request.connection, id);
             } else {
@@ -1289,22 +1866,32 @@ GapOutcome GapStore::Shared::run(const GapRequest& request) {
                 drafts->replace(db.get(), assetsDir, request.connection, request.userId, id, {refs.begin(), refs.end()});
             }
             return {};
-        } catch (const store::Refusal& error) {
-            GapOutcome out;
-            out.error = error.error;
-            return out;
         }
+        if (assetmanage::handles(request.method)) return assetmanage::run(db.get(), database, assetsDir, request);
+        if (request.method == "assets.stage") return stage(request);
+        if (request.method == "assets.import") return importAsset(request);
+        if (request.method == "assets.discard") return discard(request);
+        if (request.method == "assets.localPath") return localPath(request);
+        if (request.method == "assets.replaceBytes") return replaceBytes(request);
+        if (request.method == "assets.rescan") return rescanAssets(request);
+        if (request.method == "projects.create") return createProject(request);
+        if (request.method == "projects.disposeFolder") return disposeProjectFolder(request);
+        return failed(refuse(ErrorCode::Unsupported, "unknown method " + request.method, {{"capability", nullptr}}));
+    } catch (const Refusal& error) {
+        return failed(error);
+    } catch (const store::Refusal& error) {
+        GapOutcome out;
+        out.error = error.error;
+        return out;
+    } catch (const std::exception& error) {
+        GapOutcome out;
+        out.error = WireError::make(ErrorCode::Internal, error.what());
+        return out;
+    } catch (...) {
+        GapOutcome out;
+        out.error = WireError::make(ErrorCode::Internal, "unexpected internal error in gap store");
+        return out;
     }
-    if (assetmanage::handles(request.method)) return assetmanage::run(db.get(), database, assetsDir, request);
-    if (request.method == "assets.stage") return stage(request);
-    if (request.method == "assets.import") return importAsset(request);
-    if (request.method == "assets.discard") return discard(request);
-    if (request.method == "assets.localPath") return localPath(request);
-    if (request.method == "assets.replaceBytes") return replaceBytes(request);
-    if (request.method == "assets.rescan") return rescanAssets(request);
-    if (request.method == "projects.create") return createProject(request);
-    if (request.method == "projects.disposeFolder") return disposeProjectFolder(request);
-    return failed(refuse(ErrorCode::Unsupported, "unknown method " + request.method, {{"capability", nullptr}}));
 }
 
 // assets.stage (4.8): a staging file in the file system of the target, and its journal entry.
@@ -1314,10 +1901,15 @@ GapOutcome GapStore::Shared::stage(const GapRequest& request) {
     if (name.empty()) return failed(refuse(ErrorCode::Validation, "assets.stage needs a name"));
     std::string projectId = stringOf(params, "projectId");
     const std::string replaceId = stringOf(params, "replaceAssetId");
+    std::string resolvedReplaceId;
     if (!replaceId.empty()) {
         const auto asset = findAsset(db.get(), request.userId, replaceId);
         if (!asset) return failed(refuse(ErrorCode::NotFound, "Asset not found"));
+        if (!Limit::of(params).covers(request.userId, asset->projectId)) {
+            return failed(outsideScope("Asset " + asset->id));
+        }
         projectId = asset->projectId;
+        resolvedReplaceId = asset->id;
     }
 
     std::optional<std::string> requestedAssetId;
@@ -1329,7 +1921,7 @@ GapOutcome GapStore::Shared::stage(const GapRequest& request) {
             return failed(refuse(ErrorCode::Validation, "assets.stage cannot combine assetId and replaceAssetId"));
         }
         requestedAssetId = it->get<std::string>();
-        // Exact-id replay check: if the owner already has a row with this ID, return replayed without staging bytes.
+        // Exact-id replay check (direct row OR exact-path import receipt): return replayed without staging bytes.
         Statement existing(db.get(), "SELECT id, project_id FROM nodetool_assets WHERE id = ? AND user_id = ?");
         if (existing.text(*requestedAssetId).text(request.userId).row()) {
             const std::string existingProject = existing.columnText(1);
@@ -1339,6 +1931,16 @@ GapOutcome GapStore::Shared::stage(const GapRequest& request) {
             GapOutcome out;
             out.result = {{"handle", *requestedAssetId}, {"assetId", *requestedAssetId}, {"path", ""}, {"replayed", true}};
             return out;
+        }
+        if (const auto receipt = findImportReceipt(db.get(), request.userId, *requestedAssetId)) {
+            if (const auto row = findAsset(db.get(), request.userId, receipt->assetId)) {
+                if (!Limit::of(params).covers(request.userId, row->projectId)) {
+                    return failed(outsideScope("Asset " + row->id));
+                }
+                GapOutcome out;
+                out.result = {{"handle", *requestedAssetId}, {"assetId", row->id}, {"path", ""}, {"replayed", true}};
+                return out;
+            }
         }
         if (handles.contains(*requestedAssetId)) {
             return failed(refuse(ErrorCode::Conflict, "a staged file with this assetId is already active",
@@ -1353,17 +1955,47 @@ GapOutcome GapStore::Shared::stage(const GapRequest& request) {
     std::error_code ec;
     const fs::path root = fs::canonical(folder->folder, ec);
     if (ec) return failed(refuse(ErrorCode::NotFound, "the project folder cannot be reached on this machine"));
+    const auto rootDir = gapfiles::PinnedDir::openNoFollow(root);
+    if (!rootDir) return failed(refuse(ErrorCode::GrantDenied, "the project folder cannot be opened safely without symlinks"));
     const std::set<std::string> declared = declaredNested(db.get(), request.userId, root);
+
+    // Helper: walk existing ancestors of `relDir` beneath `rootDir` with O_NOFOLLOW so no symlinked
+    // ancestor can ever redirect destination creation or publication outside the project (CPP-2).
+    const auto validateAncestorsNoSymlink = [&](const std::string& relDir) -> std::optional<Refusal> {
+        if (relDir.empty()) return std::nullopt;
+        std::optional<gapfiles::PinnedDir> cur = rootDir->duplicate();
+        if (!cur) return refuse(ErrorCode::Internal, "cannot duplicate project root handle");
+        std::size_t pos = 0;
+        while (pos < relDir.size()) {
+            const std::size_t slash = std::min(relDir.find('/', pos), relDir.size());
+            const std::string part = relDir.substr(pos, slash - pos);
+            pos = slash + 1;
+            if (part.empty()) continue;
+            const auto st = cur->statEntry(part);
+            if (st.status == gapfiles::FileFactsStatus::NotFound) return std::nullopt; // Remaining dirs will be created via PinnedDir.
+            if (st.status == gapfiles::FileFactsStatus::Error) {
+                return refuse(ErrorCode::Validation, "Path '" + relDir + "' cannot be inspected safely");
+            }
+            auto child = cur->openChildDir(part);
+            if (!child) {
+                return refuse(ErrorCode::Validation, "Path '" + relDir + "' traverses a symlink or non-directory");
+            }
+            cur = std::move(child);
+        }
+        return std::nullopt;
+    };
 
     Handle handle;
     handle.handle = requestedAssetId.value_or(transport::randomHex32());
     handle.connection = request.connection;
     handle.userId = request.userId;
     handle.projectId = folder->projectId;
-    handle.folder = folder->folder;
+    handle.replaceAssetId = std::move(resolvedReplaceId);
+    handle.folder = root;
     handle.name = name;
     handle.contentType = normalizeContentType(stringOf(params, "contentType"), name);
 
+    const bool hasBytesGrant = request.trusted || request.canWriteBytes;
     const auto pathIt = params.find("path");
     const bool hasExactPath = pathIt != params.end() && !pathIt->is_null();
     if (hasExactPath) {
@@ -1381,13 +2013,29 @@ GapOutcome GapStore::Shared::stage(const GapRequest& request) {
         if (coversNested(root, declared, *key)) {
             return failed(refuse(ErrorCode::Validation, "Path '" + *key + "' is in the folder of another project inside this one"));
         }
-        const auto targetPath = pathUnder(root, *key);
-        if (!targetPath) {
-            return failed(refuse(ErrorCode::Validation, "Path '" + rawPath + "' is outside the workspace"));
+        const std::string parentRel = parentDirOf(*key);
+        if (auto ancErr = validateAncestorsNoSymlink(parentRel)) return failed(std::move(*ancErr));
+        const std::string leafName = wire::pathUtf8(wire::pathFromUtf8(*key).filename());
+        std::optional<FileFacts> diskFacts;
+        if (const auto parentDir = rootDir->openRelativeDir(parentRel.empty() ? fs::path() : wire::pathFromUtf8(parentRel))) {
+            const auto leafStat = parentDir->statEntry(leafName);
+            if (leafStat.status == gapfiles::FileFactsStatus::Ok) {
+                if (!leafStat.facts.regular) {
+                    return failed(refuse(ErrorCode::Validation, "Path '" + *key + "' is not a regular file path"));
+                }
+                diskFacts = leafStat.facts;
+            } else if (leafStat.status == gapfiles::FileFactsStatus::Error) {
+                return failed(refuse(ErrorCode::Validation, "Path '" + *key + "' cannot be inspected safely"));
+            }
         }
-        const fs::file_status targetStatus = fs::symlink_status(*targetPath, ec);
-        if (!ec && (fs::is_directory(targetStatus) || fs::is_symlink(targetStatus))) {
-            return failed(refuse(ErrorCode::Validation, "Path '" + *key + "' is not a regular file path"));
+        const auto existingOwners =
+            findExistingExactPathOwners(db.get(), request.userId, handle.projectId, root, *key, diskFacts);
+        if (existingOwners.size() > 1U) {
+            return failed(refuse(ErrorCode::Conflict, "Path '" + *key + "' matches multiple existing assets"));
+        }
+        if ((diskFacts.has_value() || !existingOwners.empty()) && !hasBytesGrant) {
+            return failed(refuse(ErrorCode::GrantDenied,
+                                 "overwriting an existing file or asset via exact path requires assets.write on bytes"));
         }
         handle.target = *key;
         handle.exactPath = true;
@@ -1410,62 +2058,49 @@ GapOutcome GapStore::Shared::stage(const GapRequest& request) {
                     return failed(refuse(ErrorCode::Validation,
                                          "Path '" + *validated + "' is in the folder of another project inside this one"));
                 }
-                const auto dirPath = pathUnder(root, *validated);
-                if (!dirPath) {
-                    return failed(refuse(ErrorCode::Validation, "Path '" + rawDir + "' is outside the workspace"));
-                }
-                const fs::file_status dirStatus = fs::symlink_status(*dirPath, ec);
-                if (!ec && (fs::is_symlink(dirStatus) || !fs::is_directory(dirStatus))) {
-                    return failed(refuse(ErrorCode::Validation, "Path '" + *validated + "' is not a directory"));
-                }
                 dirKey = *validated;
             }
         }
+        if (auto ancErr = validateAncestorsNoSymlink(dirKey)) return failed(std::move(*ancErr));
 
         // The first free name, as claimFile of asset-services picks it: not a
         // name in the directory, not the file of a row, not the target of a handle.
         std::set<std::string> taken;
-        const fs::path scanDir = dirKey.empty() ? handle.folder : handle.folder / wire::pathFromUtf8(dirKey);
-        ec.clear();
-        for (const auto& item : fs::directory_iterator(scanDir, ec)) {
-            taken.insert(lower(wire::pathUtf8(item.path().filename())));
+        if (const auto scanPinned = rootDir->openRelativeDir(dirKey.empty() ? fs::path() : wire::pathFromUtf8(dirKey))) {
+            if (const auto names = scanPinned->listEntryNames()) {
+                for (const auto& entryName : *names) taken.insert(gapfiles::foldPathCaseInsensitive(entryName));
+            }
         }
         for (const auto& [key, other] : handles) {
             if (other.folder == handle.folder && parentDirOf(other.target) == dirKey) {
-                taken.insert(lower(wire::pathUtf8(wire::pathFromUtf8(other.target).filename())));
+                taken.insert(gapfiles::foldPathCaseInsensitive(wire::pathUtf8(wire::pathFromUtf8(other.target).filename())));
             }
         }
         const std::string stem = fileStem(name, handle.contentType);
         const std::string suffix = "." + fileExtension(handle.contentType);
         for (int n = 1; n <= kMaxFileSuffix && handle.target.empty(); ++n) {
             const std::string fileName = (n == 1 ? stem : stem + "-" + std::to_string(n)) + suffix;
-            if (taken.contains(lower(fileName))) continue;
+            if (taken.contains(gapfiles::foldPathCaseInsensitive(fileName))) continue;
             const std::string path = dirKey.empty() ? fileName : dirKey + "/" + fileName;
-            Statement query(db.get(), "SELECT 1 FROM nodetool_assets WHERE user_id = ? AND project_id = ? AND workspace_path = ?");
-            if (query.text(request.userId).text(handle.projectId).text(path).row()) continue;
+            if (projectHasPathOwner(db.get(), request.userId, handle.projectId, root, path)) continue;
             handle.target = path;
         }
         if (handle.target.empty()) return failed(refuse(ErrorCode::InUse, "no free file name for " + stem + suffix));
     }
 
-    const fs::path nodetoolDir = handle.folder / ".nodetool";
-    const fs::path stagingDir = handle.folder / kStagingDir;
-    if (fs::symlink_status(nodetoolDir, ec).type() == fs::file_type::symlink ||
-        fs::symlink_status(stagingDir, ec).type() == fs::file_type::symlink) {
-        return failed(refuse(ErrorCode::GrantDenied, "staging directory cannot be a symlink"));
+    const auto stagingPinned = rootDir->openOrCreateRelativeDir(wire::pathFromUtf8(kStagingDir));
+    if (!stagingPinned) {
+        return failed(refuse(ErrorCode::GrantDenied, "staging directory cannot be opened or created safely without symlinks"));
     }
-    fs::create_directories(stagingDir, ec);
-    if (fs::symlink_status(nodetoolDir, ec).type() == fs::file_type::symlink ||
-        fs::symlink_status(stagingDir, ec).type() == fs::file_type::symlink) {
-        return failed(refuse(ErrorCode::GrantDenied, "staging directory cannot be a symlink"));
-    }
-    handle.staging = stagingDir / (handle.handle + ".part");
-    handle.journal = stagingDir / (handle.handle + ".json");
-    if (gapfiles::createExclusive(handle.staging) != Created::Done) {
+    const std::string partName = handle.handle + ".part";
+    const std::string journalName = handle.handle + ".json";
+    handle.staging = stagingPinned->path() / wire::pathFromUtf8(partName);
+    handle.journal = stagingPinned->path() / wire::pathFromUtf8(journalName);
+    if (stagingPinned->createExclusiveEntry(partName) != Created::Done) {
         return failed(refuse(ErrorCode::Internal, "cannot create the staging file: " + gapfiles::lastError()));
     }
-    if (!writeJournal(handle, journalOf(handle, instanceId, "staged"))) {
-        gapfiles::removeFile(handle.staging);
+    if (!stagingPinned->writeRelativeDurable(wire::pathFromUtf8(journalName), journalOf(handle, instanceId, "staged").dump())) {
+        (void)stagingPinned->unlinkEntry(partName);
         return failed(refuse(ErrorCode::Internal, "cannot write the journal entry"));
     }
     GapOutcome out;
@@ -1499,7 +2134,8 @@ GapOutcome GapStore::Shared::importAsset(const GapRequest& request) {
     const std::string id = stringOf(params, "handle");
     const auto found = handles.find(id);
     if (found == handles.end() || found->second.userId != request.userId) {
-        // A repeat after the commit (or an assetId replay from assets.stage): the staged asset id is the handle.
+        // A repeat after the commit (or an assetId replay from assets.stage):
+        // check direct row (handle == assetId) first, then durable exact-path import receipt (CPP-10).
         if (const auto row = findAsset(db.get(), request.userId, id)) {
             if (!Limit::of(params).covers(request.userId, row->projectId)) return failed(outsideScope("Asset " + id));
             GapOutcome out;
@@ -1507,6 +2143,16 @@ GapOutcome GapStore::Shared::importAsset(const GapRequest& request) {
             out.payloadProcedure = "assets.get";
             out.payloadInput = Json{{"id", row->id}}.dump();
             return out;
+        }
+        if (const auto receipt = findImportReceipt(db.get(), request.userId, id)) {
+            if (const auto row = findAsset(db.get(), request.userId, receipt->assetId)) {
+                if (!Limit::of(params).covers(request.userId, row->projectId)) return failed(outsideScope("Asset " + row->id));
+                GapOutcome out;
+                out.result = {{"replayed", true}};
+                out.payloadProcedure = "assets.get";
+                out.payloadInput = Json{{"id", row->id}}.dump();
+                return out;
+            }
         }
         return failed(refuse(ErrorCode::NotFound, "no staged file has this handle", {{"handle", id}}));
     }
@@ -1550,7 +2196,7 @@ GapOutcome GapStore::Shared::importAsset(const GapRequest& request) {
     if (auto err = validateOptionalString("sketchDocumentId", hasSketchDocumentId, sketchDocumentId)) return failed(std::move(*err));
 
     const Ordered sent = params.contains("metadata") && params["metadata"].is_object()
-                             ? Ordered::parse(params["metadata"].dump(), nullptr, false)
+                             ? stripServerOwnedKeys(Ordered::parse(params["metadata"].dump(), nullptr, false))
                              : Ordered::object();
     bool hasDurationParam = false;
     std::optional<double> duration;
@@ -1581,70 +2227,94 @@ GapOutcome GapStore::Shared::importAsset(const GapRequest& request) {
         return failed(refuse(ErrorCode::Busy, "the folder lock of project " + handle.projectId + " was not taken"));
     }
 
+    std::error_code ec;
+    const fs::path root = fs::canonical(handle.folder, ec);
+    if (ec) return failed(refuse(ErrorCode::NotFound, "the project folder cannot be reached on this machine"));
+    const auto rootDir = gapfiles::PinnedDir::openNoFollow(root);
+    const auto stagingPinned = rootDir ? rootDir->openRelativeDir(wire::pathFromUtf8(kStagingDir)) : std::nullopt;
+    if (!rootDir || !stagingPinned) {
+        return failed(refuse(ErrorCode::GrantDenied, "project or staging directory cannot be opened safely without symlinks"));
+    }
+    const std::string partName = handle.handle + ".part";
+    const std::string journalName = handle.handle + ".json";
+
     if (auto refusal = fill(handle, params, request.trusted)) return failed(std::move(*refusal));
-    const auto staged = factsOf(handle.staging);
-    if (!staged || !staged->regular) return failed(refuse(ErrorCode::NotFound, "the staging file is gone", {{"handle", id}}));
-    const auto hashes = hashesOf(handle.staging, staged->size);
-    if (!hashes) return failed(refuse(ErrorCode::Internal, "cannot read the staging file"));
+    // CPP-15: durably sync client-written/filled staging bytes BEFORE publishing to the project namespace.
+    if (!stagingPinned->syncEntry(partName)) {
+        const auto st = stagingPinned->statEntry(partName);
+        if (st.status == gapfiles::FileFactsStatus::NotFound) {
+            return failed(refuse(ErrorCode::NotFound, "the staging file is gone", {{"handle", id}}));
+        }
+        return failed(refuse(ErrorCode::Internal, "cannot sync the staging file before publication"));
+    }
+    FileFacts stagedFacts{};
+    const auto hashes = hashesOfEntry(*stagingPinned, partName, &stagedFacts);
+    if (!hashes) return failed(refuse(ErrorCode::NotFound, "the staging file is gone or unreadable", {{"handle", id}}));
+
+    const std::string parentRel = parentDirOf(handle.target);
+    const std::string leafName = wire::pathUtf8(wire::pathFromUtf8(handle.target).filename());
 
     if (handle.exactPath) {
-        std::error_code ec;
-        const fs::path root = fs::canonical(handle.folder, ec);
-        if (ec) return failed(refuse(ErrorCode::NotFound, "the project folder cannot be reached on this machine"));
         const std::set<std::string> declared = declaredNested(db.get(), handle.userId, root);
         if (coversNested(root, declared, handle.target)) {
             return failed(refuse(ErrorCode::Validation, "Path '" + handle.target + "' is in the folder of another project inside this one"));
         }
-        const auto stored = pathUnder(handle.folder, handle.target);
-        if (!stored) return failed(refuse(ErrorCode::Validation, "the target path leaves the project folder"));
-        const fs::file_status st = fs::symlink_status(*stored, ec);
-        if (!ec && !fs::is_regular_file(st)) {
+        const auto destParent = rootDir->openOrCreateRelativeDir(parentRel.empty() ? fs::path() : wire::pathFromUtf8(parentRel));
+        if (!destParent) {
+            return failed(refuse(ErrorCode::Validation, "the target path traverses a symlink or leaves the project folder"));
+        }
+        const auto beforeStat = destParent->statEntry(leafName);
+        if (beforeStat.status == gapfiles::FileFactsStatus::Error ||
+            (beforeStat.status == gapfiles::FileFactsStatus::Ok && !beforeStat.facts.regular)) {
             return failed(refuse(ErrorCode::Validation, "the target path is not a regular file inside the project folder"));
         }
-        const fs::path target = fs::weakly_canonical(*stored, ec);
-        const fs::path relative = ec ? fs::path() : target.lexically_relative(root);
-        if (ec || relative.empty() || relative == "." || *relative.begin() == "..") {
-            return failed(refuse(ErrorCode::Validation, "the target path leaves the project folder"));
-        }
+        const bool existedBefore = (beforeStat.status == gapfiles::FileFactsStatus::Ok);
+        const std::optional<FileFacts> beforeFacts = existedBefore ? std::optional<FileFacts>(beforeStat.facts) : std::nullopt;
 
-        // Check whether a row already owns (user_id, project_id, workspace_path).
-        std::optional<AssetRow> existingRow;
-        {
-            Statement q(db.get(),
-                        "SELECT id, project_id, name, content_type, metadata, workspace_path, external_path, updated_at "
-                        "FROM nodetool_assets WHERE user_id = ? AND project_id = ? AND workspace_path = ? LIMIT 1");
-            if (q.text(handle.userId).text(handle.projectId).text(handle.target).row()) {
-                existingRow = AssetRow{q.columnText(0), q.columnText(1), q.columnText(2), q.columnText(3),
-                                       q.column(4), q.column(5), q.column(6), q.columnText(7)};
-            }
+        // CPP-4: filesystem-aware ownership resolution across canonical project + case/Unicode/inode aliases.
+        const auto owners = findExistingExactPathOwners(db.get(), handle.userId, handle.projectId, root, handle.target, beforeFacts);
+        if (owners.size() > 1U) {
+            return failed(refuse(ErrorCode::Conflict, "Path '" + handle.target + "' matches multiple existing assets"));
         }
+        std::optional<AssetRow> existingRow = owners.empty() ? std::nullopt : std::optional<AssetRow>(owners.front());
         if (existingRow && isSystemEntityMetadata(metadataOf(existingRow->metadata))) {
             return failed(refuse(ErrorCode::Validation, "A shipped style preset cannot be changed"));
         }
+        // CPP-1: overwriting an existing asset row OR an existing unindexed file requires bytes-write grant.
+        if ((existingRow || existedBefore) && !(request.trusted || request.canWriteBytes)) {
+            return failed(refuse(ErrorCode::GrantDenied,
+                                 "overwriting an existing file or asset via exact path requires assets.write on bytes"));
+        }
 
-        const auto beforeFacts = factsOf(target);
-        const bool existedBefore = beforeFacts && beforeFacts->regular;
         std::optional<Hashes> beforeHashes;
         if (existedBefore) {
-            beforeHashes = hashesOf(target, beforeFacts->size);
-            if (!beforeHashes) return failed(refuse(ErrorCode::Internal, "cannot read existing asset file before replacement"));
+            FileFacts readFacts{};
+            beforeHashes = hashesOfEntry(*destParent, leafName, &readFacts);
+            if (!beforeHashes || readFacts.device != beforeFacts->device || readFacts.inode != beforeFacts->inode) {
+                return failed(refuse(ErrorCode::Internal, "cannot read existing asset file before replacement"));
+            }
         }
 
         const std::string backupName = handle.handle + ".bak";
-        const fs::path backupFile = handle.staging.parent_path() / backupName;
-        if (existedBefore && !gapfiles::copyFileDurable(target, backupFile)) {
+        if (existedBefore && !destParent->copyRegularEntryToFile(leafName, *stagingPinned, backupName)) {
             return failed(refuse(ErrorCode::Internal, "cannot back up existing asset file: " + gapfiles::lastError()));
         }
 
         const std::string targetAssetId = existingRow ? existingRow->id : handle.handle;
+        const std::string effectiveWorkspacePath = (existingRow && existedBefore && existingRow->workspacePath)
+                                                       ? *existingRow->workspacePath
+                                                       : handle.target;
         const std::string updatedAt = existingRow ? nextIsoAfter(existingRow->updatedAt) : nowIso();
+        const bool commitMarker = hasDocumentMutationsTable(db.get());
         Json replaceEntry = {
             {"handle", handle.handle},
+            {"opId", handle.handle},
+            {"hasCommitMarker", commitMarker},
             {"assetId", targetAssetId},
             {"userId", handle.userId},
             {"projectId", handle.projectId},
-            {"folder", wire::pathUtf8(handle.folder)},
-            {"target", handle.target},
+            {"folder", wire::pathUtf8(root)},
+            {"target", effectiveWorkspacePath},
             {"exactPath", true},
             {"state", "replacing"},
             {"existedBefore", existedBefore},
@@ -1652,56 +2322,68 @@ GapOutcome GapStore::Shared::importAsset(const GapRequest& request) {
             {"prevUpdatedAt", existingRow ? existingRow->updatedAt : std::string()},
             {"nextUpdatedAt", updatedAt},
             {"newSha256", hashes->full},
+            {"newPartialHash", hashes->partial},
             {"origSha256", beforeHashes ? beforeHashes->full : std::string()},
             {"daemon", instanceId},
         };
-        if (!gapfiles::writeFileDurable(handle.journal, replaceEntry.dump())) {
-            if (existedBefore) gapfiles::removeFile(backupFile);
+        if (!stagingPinned->writeRelativeDurable(wire::pathFromUtf8(journalName), replaceEntry.dump())) {
+            if (existedBefore) (void)stagingPinned->unlinkEntry(backupName);
             return failed(refuse(ErrorCode::Internal, "cannot write the replacement journal entry"));
         }
 
         const auto rollbackTarget = [&](const std::optional<FileFacts>& placedOpt) -> bool {
-            const auto curFacts = factsOf(target);
-            if (!curFacts || !curFacts->regular) return false;
-            const auto curH = hashesOf(target, curFacts->size);
+            FileFacts curFacts{};
+            const auto curH = hashesOfEntry(*destParent, leafName, &curFacts);
             if (!curH) return false;
             if (existedBefore && beforeHashes && curH->full == beforeHashes->full) return true;
-            const bool identityOk = !placedOpt || (curFacts->device == placedOpt->device && curFacts->inode == placedOpt->inode);
+            const bool identityOk = !placedOpt || (curFacts.device == placedOpt->device && curFacts.inode == placedOpt->inode);
             if (curH->full != hashes->full || !identityOk) return false;
-            if (existedBefore) return gapfiles::copyFileDurable(backupFile, target);
-            return gapfiles::unlinkFile(target) && gapfiles::syncDirectory(target.parent_path());
+            if (existedBefore) return stagingPinned->copyRegularEntryToFile(backupName, *destParent, leafName);
+            return destParent->unlinkIfIdentityMatches(leafName, curFacts.device, curFacts.inode, hashes->full) ==
+                   gapfiles::DisposeResult::Clean;
         };
 
-        fs::create_directories(target.parent_path(), ec);
-        const gapfiles::PlaceResult placedRes = gapfiles::replaceFileDurable(handle.staging, target);
+        bool crossDevice = false;
+        gapfiles::PlaceResult placedRes = destParent->moveFromPinnedReplace(*stagingPinned, partName, leafName, &crossDevice);
+        if (placedRes == gapfiles::PlaceResult::Failed && crossDevice) {
+            // CPP-14: copy fallback also returns PlaceResult distinguishing SyncFailed from pre-publish Failed.
+            placedRes = destParent->copyFileReplace(handle.staging, leafName);
+        }
         if (placedRes == gapfiles::PlaceResult::SyncFailed) {
-            const auto placedOpt = factsOf(target);
+            const auto afterStat = destParent->statEntry(leafName);
+            const auto placedOpt = afterStat.status == gapfiles::FileFactsStatus::Ok
+                                       ? std::optional<FileFacts>(afterStat.facts)
+                                       : std::nullopt;
             const bool restored = rollbackTarget(placedOpt);
             if (restored) {
-                if (existedBefore) gapfiles::removeFile(backupFile);
-                dropHandleFiles(handle.journal, handle.staging);
+                if (existedBefore) (void)stagingPinned->unlinkEntry(backupName);
+                (void)stagingPinned->unlinkEntry(partName);
+                (void)stagingPinned->unlinkEntry(journalName);
             } else {
-                gapfiles::removeFile(handle.staging);
+                (void)stagingPinned->unlinkEntry(partName);
             }
             unregisterStaged(handle.handle);
             handles.erase(found);
             return failed(refuse(ErrorCode::Internal, "cannot sync directory after writing exact-path asset"));
         }
-        if (placedRes != gapfiles::PlaceResult::Done && !gapfiles::copyFileDurable(handle.staging, target)) {
+        if (placedRes != gapfiles::PlaceResult::Done) {
             const std::string why = gapfiles::lastError();
-            if (existedBefore) gapfiles::removeFile(backupFile);
-            (void)writeJournal(handle, journalOf(handle, instanceId, "staged"));
+            if (existedBefore) (void)stagingPinned->unlinkEntry(backupName);
+            (void)stagingPinned->writeRelativeDurable(wire::pathFromUtf8(journalName), journalOf(handle, instanceId, "staged").dump());
             return failed(refuse(ErrorCode::Internal, "cannot write exact-path asset: " + why));
         }
 
-        const auto placedOpt = factsOf(target);
-        const FileFacts placed = placedOpt.value_or(*staged);
+        const auto afterStat = destParent->statEntry(leafName);
+        const std::optional<FileFacts> placedOpt = afterStat.status == gapfiles::FileFactsStatus::Ok
+                                                       ? std::optional<FileFacts>(afterStat.facts)
+                                                       : std::nullopt;
+        const FileFacts placed = placedOpt.value_or(stagedFacts);
         replaceEntry["state"] = "replaced";
         replaceEntry["device"] = placed.device;
         replaceEntry["inode"] = placed.inode;
         replaceEntry["size"] = placed.size;
         replaceEntry["mtimeMs"] = placed.mtimeMs;
-        (void)gapfiles::writeFileDurable(handle.journal, replaceEntry.dump());
+        (void)stagingPinned->writeRelativeDurable(wire::pathFromUtf8(journalName), replaceEntry.dump());
 
         bool written = false;
         bool changed = false;
@@ -1716,7 +2398,8 @@ GapOutcome GapStore::Shared::importAsset(const GapRequest& request) {
                     const std::string metadata = withFingerprint(merged, placed, hashes->partial).dump();
 
                     std::string sql =
-                        "UPDATE nodetool_assets SET name = ?, content_type = ?, size = ?, metadata = ?, content_hash = NULL, updated_at = ?";
+                        "UPDATE nodetool_assets SET name = ?, content_type = ?, workspace_path = ?, size = ?, metadata = ?, "
+                        "content_hash = NULL, updated_at = ?";
                     if (hasDurationParam) sql += ", duration = ?";
                     if (hasWorkflowId) sql += ", workflow_id = ?";
                     if (hasNodeId) sql += ", node_id = ?";
@@ -1725,7 +2408,8 @@ GapOutcome GapStore::Shared::importAsset(const GapRequest& request) {
                     if (hasSketchDocumentId) sql += ", sketch_document_id = ?";
                     sql += " WHERE id = ? AND user_id = ?";
                     Statement update(db.get(), sql.c_str());
-                    update.text(handle.name).text(handle.contentType).integer(static_cast<std::int64_t>(placed.size))
+                    update.text(handle.name).text(handle.contentType).text(effectiveWorkspacePath)
+                        .integer(static_cast<std::int64_t>(placed.size))
                         .text(metadata).text(updatedAt);
                     if (hasDurationParam) update.realOrNull(duration);
                     if (hasWorkflowId) update.textOrNull(workflowId);
@@ -1744,31 +2428,40 @@ GapOutcome GapStore::Shared::importAsset(const GapRequest& request) {
                                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)");
                     written = insert.text(handle.handle).text(handle.userId).text(handle.projectId)
                                   .text(parentId.empty() ? handle.userId : parentId)
-                                  .text(handle.name).text(handle.contentType).text(handle.target)
+                                  .text(handle.name).text(handle.contentType).text(effectiveWorkspacePath)
                                   .integer(static_cast<std::int64_t>(placed.size)).realOrNull(duration)
                                   .text(metadata).textOrNull(workflowId).textOrNull(nodeId).textOrNull(jobId)
                                   .textOrNull(timelineId).textOrNull(sketchDocumentId)
                                   .text(updatedAt).text(updatedAt).done();
                     changed = written;
                 }
-                if (changed) written = tx.commit();
+                // CPP-10 & CPP-11: persist replay receipt (handle -> targetAssetId) and op commit marker in the exact same transaction.
+                if (changed) {
+                    written = recordImportReceipt(db.get(), handle.userId, handle.handle, targetAssetId, handle.projectId, updatedAt) &&
+                              recordAssetOpCommit(db.get(), handle.userId, handle.handle, targetAssetId, handle.projectId,
+                                                  effectiveWorkspacePath, updatedAt);
+                }
+                if (written && changed) written = tx.commit();
             }
         }
         if (!written || !changed) {
             const bool restored = rollbackTarget(placedOpt);
             if (restored) {
-                if (existedBefore) gapfiles::removeFile(backupFile);
-                dropHandleFiles(handle.journal, handle.staging);
+                if (existedBefore) (void)stagingPinned->unlinkEntry(backupName);
+                (void)stagingPinned->unlinkEntry(partName);
+                (void)stagingPinned->unlinkEntry(journalName);
             } else {
-                gapfiles::removeFile(handle.staging);
+                (void)stagingPinned->unlinkEntry(partName);
             }
             unregisterStaged(handle.handle);
             handles.erase(found);
             return failed(refuse(ErrorCode::Internal, "the asset row was not written"));
         }
 
-        if (existedBefore) gapfiles::removeFile(backupFile);
-        dropHandleFiles(handle.journal, handle.staging);
+        if (existedBefore) (void)stagingPinned->unlinkEntry(backupName);
+        (void)stagingPinned->unlinkEntry(partName);
+        (void)stagingPinned->unlinkEntry(journalName);
+        deleteAssetOpCommit(db.get(), handle.userId, handle.handle);
         if (existingRow) {
             deleteDerivedFiles(assetsDir, handle.userId, existingRow->id, handle.contentType, false);
         }
@@ -1781,28 +2474,33 @@ GapOutcome GapStore::Shared::importAsset(const GapRequest& request) {
         return out;
     }
 
-    // Publish. The journal first names what is about to appear at the target.
+    // Publish (non-exact-path): pin destination parent without following symlinks (CPP-2).
+    const auto destParent = rootDir->openOrCreateRelativeDir(parentRel.empty() ? fs::path() : wire::pathFromUtf8(parentRel));
+    if (!destParent) {
+        return failed(refuse(ErrorCode::Validation, "the destination directory traverses a symlink or cannot be created safely"));
+    }
+
     Json entry = journalOf(handle, instanceId, "publishing");
-    entry["device"] = staged->device;
-    entry["inode"] = staged->inode;
-    entry["size"] = staged->size;
-    entry["mtimeMs"] = staged->mtimeMs;
+    entry["device"] = stagedFacts.device;
+    entry["inode"] = stagedFacts.inode;
+    entry["size"] = stagedFacts.size;
+    entry["mtimeMs"] = stagedFacts.mtimeMs;
     entry["sha256"] = hashes->full;
-    if (!writeJournal(handle, entry)) return failed(refuse(ErrorCode::Internal, "cannot write the journal entry"));
+    if (!stagingPinned->writeRelativeDurable(wire::pathFromUtf8(journalName), entry.dump())) {
+        return failed(refuse(ErrorCode::Internal, "cannot write the journal entry"));
+    }
     crashIf(ImportCrash::BeforePublish);
 
-    const fs::path target = handle.folder / wire::pathFromUtf8(handle.target);
-    std::error_code ec;
-    fs::create_directories(target.parent_path(), ec);
-    // A failed write leaves the entry of the publication. Recovery then finds
-    // no target with the identity it names, and removes only the entry.
-    const auto backToStaged = [&] { (void)writeJournal(handle, journalOf(handle, instanceId, "staged")); };
-    // The identity of the file this call puts under the target name.
-    std::uint64_t ownDevice = staged->device;
-    std::uint64_t ownInode = staged->inode;
-    switch (renameExclusive(handle.staging, target, refuseRename)) {
+    const auto backToStaged = [&] {
+        (void)stagingPinned->writeRelativeDurable(wire::pathFromUtf8(journalName), journalOf(handle, instanceId, "staged").dump());
+    };
+    std::uint64_t ownDevice = stagedFacts.device;
+    std::uint64_t ownInode = stagedFacts.inode;
+    bool dirSyncFailed = false;
+    switch (destParent->renameFromPinnedExclusive(*stagingPinned, partName, leafName, refuseRename)) {
     case Renamed::Done:
         entry["state"] = "published";
+        if (!destParent->sync() || !stagingPinned->sync()) dirSyncFailed = true;
         break;
     case Renamed::Exists:
         backToStaged();
@@ -1811,84 +2509,101 @@ GapOutcome GapStore::Shared::importAsset(const GapRequest& request) {
         backToStaged();
         return failed(refuse(ErrorCode::Internal, "cannot publish the staging file: " + gapfiles::lastError()));
     case Renamed::Refused: {
-        // The fallback of packages/storage/src/safe-root.ts: create the target
-        // exclusively, copy, sync, then remove the staging file. The journal
-        // says `copying` before the target exists, with no identity yet:
-        // recovery then removes the target only while it is empty.
         entry["state"] = "copying";
         entry.erase("device");
         entry.erase("inode");
-        if (!writeJournal(handle, entry)) {
+        if (!stagingPinned->writeRelativeDurable(wire::pathFromUtf8(journalName), entry.dump())) {
             backToStaged();
             return failed(refuse(ErrorCode::Internal, "cannot write the journal entry"));
         }
         crashIf(ImportCrash::BeforeCopyTarget);
-        if (const Created made = gapfiles::createExclusive(target); made != Created::Done) {
+        if (const Created made = destParent->createExclusiveEntry(leafName); made != Created::Done) {
             const std::string why = gapfiles::lastError();
             backToStaged();
             return failed(made == Created::Exists ? refuse(ErrorCode::InUse, "a file with the target name exists", {{"path", handle.target}})
                                                   : refuse(ErrorCode::Internal, "cannot create the target: " + why));
         }
-        // The target is this daemon's file until the copy is whole: recovery knows it by identity.
         crashIf(ImportCrash::AfterCopyTarget);
-        const auto made = factsOf(target);
-        if (made) {
-            ownDevice = made->device;
-            ownInode = made->inode;
-            entry["device"] = made->device;
-            entry["inode"] = made->inode;
+        const auto madeStat = destParent->statEntry(leafName);
+        if (madeStat.status == gapfiles::FileFactsStatus::Ok && madeStat.facts.regular) {
+            ownDevice = madeStat.facts.device;
+            ownInode = madeStat.facts.inode;
+            entry["device"] = ownDevice;
+            entry["inode"] = ownInode;
         }
-        if (!made || !writeJournal(handle, entry)) {
-            // Without the identity on disk the copy does not start: the target is still empty.
-            if (made) removeIfSame(target, ownDevice, ownInode);
+        if (madeStat.status != gapfiles::FileFactsStatus::Ok ||
+            !stagingPinned->writeRelativeDurable(wire::pathFromUtf8(journalName), entry.dump())) {
+            if (madeStat.status == gapfiles::FileFactsStatus::Ok) {
+                (void)destParent->unlinkIfIdentityMatches(leafName, ownDevice, ownInode);
+            }
             backToStaged();
             return failed(refuse(ErrorCode::Internal, "cannot write the journal entry"));
         }
-        if (!gapfiles::copyBytes(handle.staging, target)) {
+        if (!destParent->copyIntoExistingEntry(handle.staging, leafName)) {
             const std::string why = gapfiles::lastError();
-            removeIfSame(target, ownDevice, ownInode);
+            (void)destParent->unlinkIfIdentityMatches(leafName, ownDevice, ownInode);
             backToStaged();
             return failed(refuse(ErrorCode::Internal, "cannot copy the staging file to the target: " + why));
         }
-        const auto copied = factsOf(target);
+        if (!destParent->sync()) dirSyncFailed = true;
+        const auto copiedStat = destParent->statEntry(leafName);
         entry["state"] = "copied";
-        entry["size"] = copied ? copied->size : staged->size;
-        entry["mtimeMs"] = copied ? copied->mtimeMs : staged->mtimeMs;
-        gapfiles::removeFile(handle.staging);
+        entry["size"] = copiedStat.status == gapfiles::FileFactsStatus::Ok ? copiedStat.facts.size : stagedFacts.size;
+        entry["mtimeMs"] = copiedStat.status == gapfiles::FileFactsStatus::Ok ? copiedStat.facts.mtimeMs : stagedFacts.mtimeMs;
+        if (!dirSyncFailed) (void)stagingPinned->unlinkEntry(partName);
         break;
     }
     }
-    // A failed write is not an error of the import: the entry on disk still
-    // names the target by its identity, which the rename and the copy keep,
-    // so recovery finds the file by it.
-    (void)writeJournal(handle, entry);
+    if (dirSyncFailed) {
+        const auto disposed = destParent->unlinkIfIdentityMatches(leafName, ownDevice, ownInode, hashes->full);
+        if (disposed == gapfiles::DisposeResult::Clean) {
+            (void)stagingPinned->unlinkEntry(partName);
+            (void)stagingPinned->unlinkEntry(journalName);
+        } else {
+            (void)stagingPinned->unlinkEntry(partName);
+        }
+        unregisterStaged(handle.handle);
+        handles.erase(found);
+        return failed(refuse(ErrorCode::Internal, "cannot sync destination directory after publishing staging file"));
+    }
+    (void)stagingPinned->writeRelativeDurable(wire::pathFromUtf8(journalName), entry.dump());
     crashIf(ImportCrash::AfterPublish);
 
-    // Commit: the row with the staged asset id.
-    const auto placed = factsOf(target).value_or(*staged);
+    const auto placedStat = destParent->statEntry(leafName);
+    const FileFacts placed = placedStat.status == gapfiles::FileFactsStatus::Ok ? placedStat.facts : stagedFacts;
     const std::string metadata = withFingerprint(sent, placed, hashes->partial).dump();
     const std::string now = nowIso();
     const std::string parentId = stringOf(params, "parentId");
-    Statement insert(db.get(),
-                     "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, workspace_path, size, duration, "
-                     "metadata, workflow_id, node_id, job_id, timeline_id, sketch_document_id, favorite, created_at, updated_at) "
-                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)");
-    insert.text(handle.handle).text(handle.userId).text(handle.projectId).text(parentId.empty() ? handle.userId : parentId)
-        .text(handle.name).text(handle.contentType).text(handle.target).integer(static_cast<std::int64_t>(placed.size))
-        .realOrNull(duration)
-        .text(metadata).textOrNull(workflowId).textOrNull(nodeId).textOrNull(jobId)
-        .textOrNull(timelineId).textOrNull(sketchDocumentId).text(now).text(now);
-    if (!insert.done()) {
-        // No row names the file, so the file this call published leaves again,
-        // while it is still that file.
-        removeIfSame(target, ownDevice, ownInode);
-        dropHandleFiles(handle.journal, handle.staging);
+    bool committed = false;
+    {
+        Transaction tx(db.get());
+        if (tx.open()) {
+            Statement insert(db.get(),
+                             "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, workspace_path, size, duration, "
+                             "metadata, workflow_id, node_id, job_id, timeline_id, sketch_document_id, favorite, created_at, updated_at) "
+                             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)");
+            insert.text(handle.handle).text(handle.userId).text(handle.projectId).text(parentId.empty() ? handle.userId : parentId)
+                .text(handle.name).text(handle.contentType).text(handle.target).integer(static_cast<std::int64_t>(placed.size))
+                .realOrNull(duration)
+                .text(metadata).textOrNull(workflowId).textOrNull(nodeId).textOrNull(jobId)
+                .textOrNull(timelineId).textOrNull(sketchDocumentId).text(now).text(now);
+            if (insert.done() &&
+                recordImportReceipt(db.get(), handle.userId, handle.handle, handle.handle, handle.projectId, now)) {
+                committed = tx.commit();
+            }
+        }
+    }
+    if (!committed) {
+        const auto disposed = destParent->unlinkIfIdentityMatches(leafName, ownDevice, ownInode, hashes->full);
+        (void)stagingPinned->unlinkEntry(partName);
+        if (disposed == gapfiles::DisposeResult::Clean) (void)stagingPinned->unlinkEntry(journalName);
         unregisterStaged(handle.handle);
         handles.erase(found);
         return failed(refuse(ErrorCode::Internal, "the asset row was not written"));
     }
     crashIf(ImportCrash::AfterRow);
-    dropHandleFiles(handle.journal, handle.staging);
+    (void)stagingPinned->unlinkEntry(partName);
+    (void)stagingPinned->unlinkEntry(journalName);
     GapOutcome out = assetOutcome(handle.handle, handle.projectId, wire::Change::Created, now, handle.userId);
     out.result = {{"replayed", false}};
     unregisterStaged(handle.handle);
@@ -1913,7 +2628,13 @@ GapOutcome GapStore::Shared::discard(const GapRequest& request) {
     }
     if (const auto row = findAsset(db.get(), request.userId, id)) {
         if (!Limit::of(params).covers(request.userId, row->projectId)) return failed(outsideScope("Asset " + id));
-        return failed(refuse(ErrorCode::Conflict, "the handle reached an import", {{"handle", id}, {"assetId", id}}));
+        return failed(refuse(ErrorCode::Conflict, "the handle reached an import", {{"handle", id}, {"assetId", row->id}}));
+    }
+    if (const auto receipt = findImportReceipt(db.get(), request.userId, id)) {
+        if (const auto row = findAsset(db.get(), request.userId, receipt->assetId)) {
+            if (!Limit::of(params).covers(request.userId, row->projectId)) return failed(outsideScope("Asset " + row->id));
+            return failed(refuse(ErrorCode::Conflict, "the handle reached an import", {{"handle", id}, {"assetId", row->id}}));
+        }
     }
     return failed(refuse(ErrorCode::NotFound, "no staged file has this handle", {{"handle", id}}));
 }
@@ -1961,19 +2682,17 @@ GapOutcome GapStore::Shared::localPath(const GapRequest& request) const {
     return out;
 }
 
-// assets.replaceBytes: the staged bytes replace the file of an asset in its project folder.
+// assets.replaceBytes: the staged bytes replace the file of an asset in its project folder,
+// optionally updating name, parentId, favorite, tags, metadata (+ expectedMetadata CAS),
+// contentType, duration, timelineId, and sketchDocumentId in the exact same SQLite transaction (TS-19).
 GapOutcome GapStore::Shared::replaceBytes(const GapRequest& request) {
     const Json& params = request.params;
     const std::string id = stringOf(params, "id");
-    const auto initialRow = findAsset(db.get(), request.userId, id);
-    if (!initialRow) return failed(refuse(ErrorCode::NotFound, "Asset not found"));
-    if (!Limit::of(params).covers(request.userId, initialRow->projectId)) return failed(outsideScope("Asset " + id));
-    const auto folder = folderOf(db.get(), request.userId, initialRow->projectId);
-    if (!initialRow->workspacePath || !folder) {
-        return failed(refuse(ErrorCode::Unsupported, "the asset has no file in a project folder", {{"capability", nullptr}}));
-    }
+    const std::string handleId = stringOf(params, "handle");
+    if (id.empty()) return failed(refuse(ErrorCode::Validation, "assets.replaceBytes needs an id"));
+    if (handleId.empty()) return failed(refuse(ErrorCode::Validation, "assets.replaceBytes needs a handle"));
 
-    // Validate optional contentType and duration parameters before locking.
+    // Validate all optional parameters before acquiring folder locks.
     std::optional<std::string> requestedContentType;
     if (const auto it = params.find("contentType"); it != params.end() && !it->is_null()) {
         if (!it->is_string() || it->get_ref<const std::string&>().empty()) {
@@ -1997,16 +2716,117 @@ GapOutcome GapStore::Shared::replaceBytes(const GapRequest& request) {
             return failed(refuse(ErrorCode::Validation, "duration must be a non-negative finite number or null"));
         }
     }
-
-    // Q5: acquire FolderLock before re-reading row and mutating files or SQLite.
-    gapnames::FolderLockSet folderLocks;
-    if (!folderLocks.acquire(database, {{request.userId, folder->projectId}})) {
-        return failed(refuse(ErrorCode::Busy, "the folder lock of project " + folder->projectId + " was not taken"));
+    std::optional<std::string> requestedName;
+    if (const auto it = params.find("name"); it != params.end()) {
+        if (!it->is_string()) return failed(refuse(ErrorCode::Validation, "name must be a string"));
+        requestedName = it->get<std::string>();
+    }
+    bool hasParentIdParam = false;
+    std::optional<std::string> requestedParentId;
+    if (const auto it = params.find("parentId"); it != params.end()) {
+        hasParentIdParam = true;
+        if (it->is_null()) {
+            requestedParentId = std::nullopt;
+        } else if (it->is_string()) {
+            requestedParentId = it->get<std::string>();
+        } else {
+            return failed(refuse(ErrorCode::Validation, "parentId must be a string or null"));
+        }
+    }
+    std::optional<bool> requestedFavorite;
+    if (const auto it = params.find("favorite"); it != params.end()) {
+        if (!it->is_boolean()) return failed(refuse(ErrorCode::Validation, "favorite must be true or false"));
+        requestedFavorite = it->get<bool>();
+    }
+    bool hasTagsParam = false;
+    Ordered normalizedTags;
+    if (const auto it = params.find("tags"); it != params.end()) {
+        if (!it->is_array()) return failed(refuse(ErrorCode::Validation, "tags must be an array of strings"));
+        hasTagsParam = true;
+        normalizedTags = Ordered::array();
+        std::set<std::string> seen;
+        for (const auto& entry : *it) {
+            if (!entry.is_string()) return failed(refuse(ErrorCode::Validation, "tags must be an array of strings"));
+            const std::string norm = gapnames::normalizeTag(entry.get_ref<const std::string&>());
+            if (!norm.empty() && seen.insert(norm).second) normalizedTags.push_back(norm);
+        }
+    }
+    bool hasTimelineIdParam = false;
+    std::optional<std::string> requestedTimelineId;
+    if (const auto it = params.find("timelineId"); it != params.end()) {
+        hasTimelineIdParam = true;
+        if (it->is_null()) requestedTimelineId = std::nullopt;
+        else if (it->is_string()) requestedTimelineId = it->get<std::string>();
+        else return failed(refuse(ErrorCode::Validation, "timelineId must be a string or null"));
+    }
+    bool hasSketchDocumentIdParam = false;
+    std::optional<std::string> requestedSketchDocumentId;
+    if (const auto it = params.find("sketchDocumentId"); it != params.end()) {
+        hasSketchDocumentIdParam = true;
+        if (it->is_null()) requestedSketchDocumentId = std::nullopt;
+        else if (it->is_string()) requestedSketchDocumentId = it->get<std::string>();
+        else return failed(refuse(ErrorCode::Validation, "sketchDocumentId must be a string or null"));
+    }
+    const bool hasExpectedMetadata = params.contains("expectedMetadata");
+    const bool hasMetadataParam = params.contains("metadata") && params["metadata"].is_object();
+    if (params.contains("metadata") && !params["metadata"].is_object()) {
+        return failed(refuse(ErrorCode::Validation, "metadata must be an object"));
+    }
+    const bool hasMetadataOnlyUpdates = requestedName.has_value() || hasParentIdParam || requestedFavorite.has_value() ||
+                                        hasTagsParam || hasExpectedMetadata || hasTimelineIdParam || hasSketchDocumentIdParam;
+    if (hasMetadataOnlyUpdates && !(request.trusted || request.canWriteMetadata)) {
+        return failed(refuse(ErrorCode::GrantDenied,
+                             "combined metadata updates on assets.replaceBytes require assets.write on metadata"));
     }
 
-    const auto row = findAsset(db.get(), request.userId, initialRow->id);
-    if (!row) return failed(refuse(ErrorCode::NotFound, "Asset not found"));
-    if (!Limit::of(params).covers(request.userId, row->projectId)) return failed(outsideScope("Asset " + id));
+    // CPP-5 & CPP-7: lock-and-reverify loop acquiring sorted FolderLocks over BOTH the asset's
+    // live project AND the staging handle's project, retrying if the asset moved concurrently.
+    const Limit scopeLimit = Limit::of(params);
+    std::set<std::string> lockedProjects;
+    gapnames::FolderLockSet folderLocks;
+    std::optional<AssetRow> row;
+    std::optional<ProjectFolder> folder;
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        auto current = findAsset(db.get(), request.userId, id);
+        if (!current) return failed(refuse(ErrorCode::NotFound, "Asset not found"));
+        if (!scopeLimit.covers(request.userId, current->projectId)) return failed(outsideScope("Asset " + id));
+        auto currentFolder = folderOf(db.get(), request.userId, current->projectId);
+        if (!current->workspacePath || current->workspacePath->empty() || !currentFolder) {
+            return failed(refuse(ErrorCode::Unsupported, "the asset has no file in a project folder", {{"capability", nullptr}}));
+        }
+
+        const auto hCheck = handles.find(handleId);
+        if (hCheck == handles.end() || hCheck->second.userId != request.userId) {
+            return failed(refuse(ErrorCode::NotFound, "no staged file has this handle", {{"handle", handleId}}));
+        }
+        // CPP-5: validate staging handle's project against caller scope and asset binding.
+        if (!scopeLimit.covers(request.userId, hCheck->second.projectId)) {
+            return failed(outsideScope("Staged handle " + handleId));
+        }
+        if (!hCheck->second.replaceAssetId.empty() && hCheck->second.replaceAssetId != current->id) {
+            return failed(refuse(ErrorCode::Validation, "staged handle is bound to a different asset"));
+        }
+
+        std::set<std::string> needed{currentFolder->projectId};
+        if (!hCheck->second.projectId.empty()) needed.insert(hCheck->second.projectId);
+        if (needed == lockedProjects && !lockedProjects.empty()) {
+            row = std::move(current);
+            folder = std::move(currentFolder);
+            break;
+        }
+        folderLocks = gapnames::FolderLockSet{};
+        lockedProjects.clear();
+        std::set<std::pair<std::string, std::string>> lockTargets;
+        for (const auto& pid : needed) lockTargets.emplace(request.userId, pid);
+        if (!folderLocks.acquire(database, lockTargets)) {
+            return failed(refuse(ErrorCode::Busy, "the project folder lock was not taken"));
+        }
+        lockedProjects = std::move(needed);
+    }
+    if (!row || !folder) {
+        return failed(refuse(ErrorCode::Busy, "asset project membership changed concurrently; try again"));
+    }
+
     if (const auto expected = params.find("expectedUpdatedAt"); expected != params.end()) {
         if (!expected->is_string()) return failed(refuse(ErrorCode::Validation, "expectedUpdatedAt must be text"));
         if (*expected != row->updatedAt) return failed(refuse(ErrorCode::Conflict, "Asset changed. Reload it and try again."));
@@ -2015,76 +2835,223 @@ GapOutcome GapStore::Shared::replaceBytes(const GapRequest& request) {
     if (isSystemEntityMetadata(currentMetadata)) {
         return failed(refuse(ErrorCode::Validation, "A shipped style preset cannot be changed"));
     }
-    const auto found = handles.find(stringOf(params, "handle"));
+    if (hasExpectedMetadata) {
+        if (Json::parse(currentMetadata.dump()) != params["expectedMetadata"]) {
+            return failed(refuse(ErrorCode::Conflict, "Asset metadata changed. Reload it and try again."));
+        }
+    }
+    const auto found = handles.find(handleId);
     if (found == handles.end() || found->second.userId != request.userId) {
-        return failed(refuse(ErrorCode::NotFound, "no staged file has this handle", {{"handle", stringOf(params, "handle")}}));
+        return failed(refuse(ErrorCode::NotFound, "no staged file has this handle", {{"handle", handleId}}));
     }
     Handle& handle = found->second;
-    if (!row->workspacePath || row->workspacePath->empty()) {
-        return failed(refuse(ErrorCode::Unsupported, "the asset has no file in a project folder", {{"capability", nullptr}}));
-    }
-    const auto stored = pathUnder(folder->folder, *row->workspacePath);
-    if (!stored) {
-        return failed(refuse(ErrorCode::Validation, "the asset path leaves the project folder"));
-    }
+
     std::error_code ec;
     const fs::path root = fs::canonical(folder->folder, ec);
     if (ec) return failed(refuse(ErrorCode::NotFound, "the project folder cannot be reached on this machine"));
+    const auto rootDir = gapfiles::PinnedDir::openNoFollow(root);
+    if (!rootDir) return failed(refuse(ErrorCode::GrantDenied, "the project folder cannot be opened safely without symlinks"));
     const std::set<std::string> declared = declaredNested(db.get(), request.userId, root);
+
+    // Pin the handle's staging directory before filling/reading so symlinks cannot redirect staging.
+    const fs::path handleRootCanon = fs::canonical(handle.folder, ec);
+    if (ec) return failed(refuse(ErrorCode::NotFound, "the staging folder cannot be reached on this machine"));
+    const auto handleRootDir = gapfiles::PinnedDir::openNoFollow(handleRootCanon);
+    const auto handleStagingPinned = handleRootDir ? handleRootDir->openRelativeDir(wire::pathFromUtf8(kStagingDir)) : std::nullopt;
+    if (!handleRootDir || !handleStagingPinned) {
+        return failed(refuse(ErrorCode::GrantDenied, "staging directory cannot be opened safely without symlinks"));
+    }
+    const std::string partName = handle.handle + ".part";
+    const std::string handleJournalName = handle.handle + ".json";
+
     const bool foreign = holdsNested(root, declared, *row->workspacePath);
+    const SplitPath currentSplit = splitPath(*row->workspacePath);
+    const std::string oldLeafName = wire::pathUtf8(wire::pathFromUtf8(*row->workspacePath).filename());
+    std::optional<gapfiles::PinnedDir> currentParentPinned;
     if (!foreign) {
-        const fs::file_status st = fs::symlink_status(*stored, ec);
-        if (!ec && !fs::is_regular_file(st)) {
-            return failed(refuse(ErrorCode::Validation, "the asset path is not a regular file inside the project folder"));
-        }
-        const fs::path checkedTarget = fs::weakly_canonical(*stored, ec);
-        const fs::path relative = ec ? fs::path() : checkedTarget.lexically_relative(root);
-        if (ec || relative.empty() || relative == "." || *relative.begin() == "..") {
+        if (!pathUnder(root, *row->workspacePath)) {
             return failed(refuse(ErrorCode::Validation, "the asset path leaves the project folder"));
         }
+        currentParentPinned =
+            rootDir->openRelativeDir(currentSplit.directory.empty() ? fs::path() : wire::pathFromUtf8(currentSplit.directory));
+        if (currentParentPinned) {
+            const auto st = currentParentPinned->statEntry(oldLeafName);
+            if (st.status == gapfiles::FileFactsStatus::Error ||
+                (st.status == gapfiles::FileFactsStatus::Ok && !st.facts.regular)) {
+                return failed(refuse(ErrorCode::Validation, "the asset path is not a regular file inside the project folder"));
+            }
+        }
     }
+
+    // Resolve optional parentId & target directory (TS-19) before touching disk.
+    std::optional<std::string> targetDirectory;
+    std::optional<std::string> nextParentId = row->parentId;
+    if (hasParentIdParam) {
+        const bool byDir = assetdirs::listsByDirectory(row->projectId);
+        if (!requestedParentId || requestedParentId->empty()) {
+            if (byDir) {
+                targetDirectory = std::string();
+                nextParentId = request.userId;
+            } else {
+                nextParentId = std::nullopt;
+            }
+        } else if (*requestedParentId == request.userId) {
+            if (byDir) targetDirectory = std::string();
+            nextParentId = request.userId;
+        } else if (const auto dirRef = assetdirs::parseDirectoryId(*requestedParentId)) {
+            if (byDir) {
+                if (dirRef->projectId != row->projectId &&
+                    store::answeredProject(request.userId, dirRef->projectId) != store::answeredProject(request.userId, row->projectId)) {
+                    return failed(refuse(ErrorCode::Validation, "That folder belongs to another project"));
+                }
+                targetDirectory = dirRef->path;
+                nextParentId = request.userId;
+            } else {
+                return failed(refuse(ErrorCode::Validation, "Parent folder not found"));
+            }
+        } else {
+            // Legacy folder row validation (same rules as asset_manage.cpp::resolveValidParent).
+            if (*requestedParentId == row->id) {
+                return failed(refuse(ErrorCode::Validation, "An asset cannot be its own parent"));
+            }
+            const auto parentRow = findAsset(db.get(), request.userId, *requestedParentId);
+            if (!parentRow) return failed(refuse(ErrorCode::Validation, "Parent folder not found"));
+            if (parentRow->id == row->id) return failed(refuse(ErrorCode::Validation, "An asset cannot be its own parent"));
+            if (parentRow->contentType != "folder") return failed(refuse(ErrorCode::Validation, "Parent must be a folder"));
+            std::set<std::string> seenAnc{parentRow->id};
+            std::optional<std::string> curAnc = parentRow->parentId;
+            while (curAnc && !curAnc->empty() && *curAnc != request.userId) {
+                if (*curAnc == row->id) {
+                    return failed(refuse(ErrorCode::Validation, "Cannot move an asset into one of its own descendants"));
+                }
+                if (!seenAnc.insert(*curAnc).second) break;
+                const auto ancRow = findAsset(db.get(), request.userId, *curAnc);
+                if (!ancRow) break;
+                curAnc = ancRow->parentId;
+            }
+            nextParentId = parentRow->id;
+            if (byDir) {
+                // Compute legacy folder chain path.
+                std::vector<std::string> segs;
+                std::set<std::string> seenPath;
+                std::optional<std::string> curF = parentRow->id;
+                while (curF && !curF->empty() && *curF != request.userId && seenPath.insert(*curF).second) {
+                    if (const auto dref = assetdirs::parseDirectoryId(*curF)) {
+                        if (!dref->path.empty()) segs.push_back(dref->path);
+                        break;
+                    }
+                    const auto fRow = findAsset(db.get(), request.userId, *curF);
+                    if (!fRow || fRow->contentType != "folder") break;
+                    std::string seg = trimmed(fRow->name);
+                    for (char& ch : seg) {
+                        const auto b = static_cast<unsigned char>(ch);
+                        if (b < 0x20 || b == 0x7F || std::string_view("<>:\"/\\|?*").find(ch) != std::string_view::npos) ch = '-';
+                    }
+                    while (!seg.empty() && (seg.back() == '.' || seg.back() == ' ')) seg.pop_back();
+                    if (seg.empty()) seg = "_";
+                    segs.push_back(std::move(seg));
+                    curF = fRow->parentId;
+                }
+                std::reverse(segs.begin(), segs.end());
+                std::string joined;
+                for (const auto& s : segs) joined += joined.empty() ? s : "/" + s;
+                targetDirectory = std::move(joined);
+            }
+        }
+    }
+
     if (auto refusal = fill(handle, params, request.trusted)) return failed(std::move(*refusal));
-    const auto staged = factsOf(handle.staging);
-    if (!staged || !staged->regular) return failed(refuse(ErrorCode::NotFound, "the staging file is gone"));
-    const auto hashes = hashesOf(handle.staging, staged->size);
-    if (!hashes) return failed(refuse(ErrorCode::Internal, "cannot read the staging file"));
-
-    const std::string nextContentType =
-        requestedContentType ? normalizeContentType(*requestedContentType, row->name) : row->contentType;
-    const SplitPath currentSplit = splitPath(*row->workspacePath);
-    const std::string wantedExt = fileExtension(nextContentType);
-    const bool moves = foreign || lower(currentSplit.extension) != lower(wantedExt);
-
-    const bool sameStagingFolder = (handle.folder == folder->folder);
-    fs::path replaceStagingDir = handle.staging.parent_path();
-    fs::path replaceJournal = handle.journal;
-    if (!sameStagingFolder) {
-        const fs::path nd = folder->folder / ".nodetool";
-        const fs::path stDir = folder->folder / kStagingDir;
-        if (fs::symlink_status(nd, ec).type() == fs::file_type::symlink ||
-            fs::symlink_status(stDir, ec).type() == fs::file_type::symlink) {
-            return failed(refuse(ErrorCode::GrantDenied, "staging directory cannot be a symlink"));
+    // CPP-15: sync staged file bytes BEFORE publishing.
+    if (!handleStagingPinned->syncEntry(partName)) {
+        const auto st = handleStagingPinned->statEntry(partName);
+        if (st.status == gapfiles::FileFactsStatus::NotFound) {
+            return failed(refuse(ErrorCode::NotFound, "the staging file is gone"));
         }
-        fs::create_directories(stDir, ec);
-        if (ec || fs::symlink_status(nd, ec).type() == fs::file_type::symlink ||
-            fs::symlink_status(stDir, ec).type() == fs::file_type::symlink) {
-            return failed(refuse(ErrorCode::GrantDenied, "staging directory cannot be a symlink"));
-        }
-        replaceStagingDir = stDir;
-        replaceJournal = stDir / (handle.handle + ".json");
+        return failed(refuse(ErrorCode::Internal, "cannot sync staging file before replacement"));
     }
+    FileFacts stagedFacts{};
+    const auto hashes = hashesOfEntry(*handleStagingPinned, partName, &stagedFacts);
+    if (!hashes) return failed(refuse(ErrorCode::NotFound, "the staging file is gone or unreadable"));
+
+    const std::string nextName = requestedName.value_or(row->name);
+    const std::string nextContentType =
+        requestedContentType ? normalizeContentType(*requestedContentType, nextName) : row->contentType;
+    const bool nextFavorite = requestedFavorite.value_or(row->favorite);
+    const std::optional<std::string> nextTimelineId = hasTimelineIdParam ? requestedTimelineId : row->timelineId;
+    const std::optional<std::string> nextSketchDocumentId =
+        hasSketchDocumentIdParam ? requestedSketchDocumentId : row->sketchDocumentId;
+
+    // CPP-26: only change extension when contentType was explicitly supplied AND maps to a different extension.
+    const std::string wantedExt = fileExtension(nextContentType);
+    const bool extensionChanged =
+        requestedContentType.has_value() &&
+        lower(currentSplit.extension) != lower(wantedExt) &&
+        fileExtension(normalizeContentType("", "x." + currentSplit.extension)) != wantedExt;
+
+    std::string destDir = foreign ? std::string(kImportedDir) : currentSplit.directory;
+    if (!foreign && targetDirectory) {
+        if (!targetDirectory->empty()) {
+            const auto validatedDir = workspaceKey(*targetDirectory);
+            if (!validatedDir) return failed(refuse(ErrorCode::Validation, "target directory is outside the workspace or inside .nodetool/"));
+            destDir = *validatedDir;
+        } else {
+            destDir.clear();
+        }
+    }
+    const std::string destExt = extensionChanged
+                                    ? wantedExt
+                                    : (foreign && currentSplit.extension.empty() ? wantedExt : currentSplit.extension);
+    std::string destStem = foreign ? fileStem(nextName, nextContentType) : currentSplit.stem;
+    if (!foreign && requestedName) {
+        std::string nextStem = fileStem(*requestedName, nextContentType);
+        const std::string dotted = "." + lower(destExt);
+        if (!destExt.empty() && lower(nextStem).ends_with(dotted) && nextStem.size() > dotted.size()) {
+            nextStem.resize(nextStem.size() - dotted.size());
+        }
+        destStem = std::move(nextStem);
+    }
+    const bool moves = foreign || extensionChanged || (destDir != currentSplit.directory) || (destStem != currentSplit.stem);
+
+    const bool sameStagingFolder = (handleRootCanon == root);
+    std::optional<gapfiles::PinnedDir> replaceStagingPinned;
+    if (sameStagingFolder) {
+        replaceStagingPinned = handleStagingPinned->duplicate();
+    } else {
+        replaceStagingPinned = rootDir->openOrCreateRelativeDir(wire::pathFromUtf8(kStagingDir));
+    }
+    if (!replaceStagingPinned) {
+        return failed(refuse(ErrorCode::GrantDenied, "staging directory cannot be opened or created safely without symlinks"));
+    }
+    const std::string replaceJournalName = handle.handle + ".json";
 
     // New bytes are a new version: updated_at moves forward even inside one millisecond.
     const std::string updatedAt = nextIsoAfter(row->updatedAt);
     const std::string& resolvedId = row->id;
+    const bool commitMarker = hasDocumentMutationsTable(db.get());
 
-    Ordered merged = metadataOf(row->metadata);
-    if (!merged.is_object()) merged = Ordered::object();
-    if (params.contains("metadata") && params["metadata"].is_object()) {
+    Ordered merged = currentMetadata;
+    if (hasMetadataParam) {
         const Ordered incoming = Ordered::parse(params["metadata"].dump(), nullptr, false);
-        if (incoming.is_object()) {
-            for (const auto& [k, v] : incoming.items()) merged[k] = v;
+        if (hasExpectedMetadata) {
+            Ordered ordered = Ordered::object();
+            if (currentMetadata.is_object()) {
+                for (const auto& [key, value] : currentMetadata.items()) {
+                    if (incoming.contains(key)) ordered[key] = incoming[key];
+                }
+            }
+            for (const auto& [key, value] : incoming.items()) {
+                if (!ordered.contains(key)) ordered[key] = value;
+            }
+            merged = keepOwned(ordered, currentMetadata, true);
+        } else {
+            if (!merged.is_object()) merged = Ordered::object();
+            const Ordered cleanedIncoming = stripServerOwnedKeys(incoming);
+            for (const auto& [k, v] : cleanedIncoming.items()) merged[k] = v;
         }
+    }
+    if (hasTagsParam) {
+        if (!merged.is_object()) merged = Ordered::object();
+        merged["tags"] = normalizedTags;
     }
     std::optional<double> duration = explicitDuration;
     if (!hasDurationParam) {
@@ -2104,79 +3071,81 @@ GapOutcome GapStore::Shared::replaceBytes(const GapRequest& request) {
         Transaction tx(db.get());
         written = tx.open();
         if (written) {
-            if (hasDurationParam) {
-                Statement update(db.get(),
-                                 "UPDATE nodetool_assets SET content_type = ?, workspace_path = ?, size = ?, duration = ?, "
-                                 "metadata = ?, content_hash = NULL, updated_at = ? WHERE id = ? AND user_id = ?");
-                written = update.text(nextContentType).text(nextWorkspacePath).integer(static_cast<std::int64_t>(placed.size))
-                              .realOrNull(duration).text(metadata).text(updatedAt)
-                              .text(resolvedId).text(request.userId).done();
-            } else {
-                Statement update(db.get(),
-                                 "UPDATE nodetool_assets SET content_type = ?, workspace_path = ?, size = ?, "
-                                 "metadata = ?, content_hash = NULL, updated_at = ? WHERE id = ? AND user_id = ?");
-                written = update.text(nextContentType).text(nextWorkspacePath).integer(static_cast<std::int64_t>(placed.size))
-                              .text(metadata).text(updatedAt)
-                              .text(resolvedId).text(request.userId).done();
-            }
+            const char* sql = hasDurationParam
+                ? "UPDATE nodetool_assets SET name = ?, parent_id = ?, favorite = ?, content_type = ?, "
+                  "workspace_path = ?, size = ?, duration = ?, metadata = ?, content_hash = NULL, "
+                  "timeline_id = ?, sketch_document_id = ?, updated_at = ? "
+                  "WHERE id = ? AND user_id = ? AND project_id = ? AND COALESCE(updated_at, '') = ?"
+                : "UPDATE nodetool_assets SET name = ?, parent_id = ?, favorite = ?, content_type = ?, "
+                  "workspace_path = ?, size = ?, metadata = ?, content_hash = NULL, "
+                  "timeline_id = ?, sketch_document_id = ?, updated_at = ? "
+                  "WHERE id = ? AND user_id = ? AND project_id = ? AND COALESCE(updated_at, '') = ?";
+            Statement update(db.get(), sql);
+            update.text(nextName).textOrNull(nextParentId).integer(nextFavorite ? 1 : 0).text(nextContentType)
+                .text(nextWorkspacePath).integer(static_cast<std::int64_t>(placed.size));
+            if (hasDurationParam) update.realOrNull(duration);
+            update.text(metadata).textOrNull(nextTimelineId).textOrNull(nextSketchDocumentId).text(updatedAt)
+                .text(resolvedId).text(request.userId).text(row->projectId).text(row->updatedAt);
+            written = update.done();
             changed = written && sqlite3_changes(db.get()) > 0;
-            if (changed) written = tx.commit();
+            if (changed) {
+                written = recordAssetOpCommit(db.get(), request.userId, handle.handle, resolvedId, row->projectId,
+                                              nextWorkspacePath, updatedAt);
+            }
+            if (written && changed) written = tx.commit();
         }
         return {written, changed};
     };
 
     if (moves) {
-        // Extension changed or file resides in a nested foreign project folder: claim a new file,
-        // journal the move before publish, commit row with new content_type + workspace_path, then
-        // unlink old file (when not foreign) and stale derived files.
-        const std::string destDir = foreign ? std::string(kImportedDir) : currentSplit.directory;
-        const std::string destStem = foreign ? fileStem(row->name, nextContentType) : currentSplit.stem;
         if (!destDir.empty() && coversNested(root, declared, destDir)) {
             return failed(refuse(ErrorCode::Validation, "Path '" + destDir + "' is in the folder of another project inside this one"));
         }
+        const auto destParentPinned = rootDir->openOrCreateRelativeDir(destDir.empty() ? fs::path() : wire::pathFromUtf8(destDir));
+        if (!destParentPinned) {
+            return failed(refuse(ErrorCode::Validation, "the destination directory traverses a symlink or cannot be created safely"));
+        }
 
+        // CPP-13: capture original file identity + SHA-256 through the pinned handle before publishing.
+        std::optional<FileFacts> oldFacts;
         std::string oldSha256;
-        if (!foreign) {
-            const auto oldInside = fileInside(folder->folder, *stored);
-            if (oldInside) {
-                if (const auto oldFacts = factsOf(*oldInside); oldFacts && oldFacts->regular) {
-                    if (const auto oldH = hashesOf(*oldInside, oldFacts->size)) oldSha256 = oldH->full;
-                }
+        if (!foreign && currentParentPinned) {
+            FileFacts readOldFacts{};
+            if (const auto oldH = hashesOfEntry(*currentParentPinned, oldLeafName, &readOldFacts)) {
+                oldFacts = readOldFacts;
+                oldSha256 = oldH->full;
             }
         }
 
         std::set<std::string> taken;
-        const fs::path scanDir = destDir.empty() ? folder->folder : folder->folder / wire::pathFromUtf8(destDir);
-        ec.clear();
-        for (const auto& item : fs::directory_iterator(scanDir, ec)) {
-            taken.insert(lower(wire::pathUtf8(item.path().filename())));
+        if (const auto names = destParentPinned->listEntryNames()) {
+            for (const auto& entryName : *names) taken.insert(gapfiles::foldPathCaseInsensitive(entryName));
         }
         for (const auto& [k, other] : handles) {
-            if (other.handle != handle.handle && other.folder == folder->folder && parentDirOf(other.target) == destDir) {
-                taken.insert(lower(wire::pathUtf8(wire::pathFromUtf8(other.target).filename())));
+            if (other.handle != handle.handle && other.folder == root && parentDirOf(other.target) == destDir) {
+                taken.insert(gapfiles::foldPathCaseInsensitive(wire::pathUtf8(wire::pathFromUtf8(other.target).filename())));
             }
         }
-        const std::string suffix = "." + wantedExt;
+        const std::string suffix = destExt.empty() ? std::string() : "." + destExt;
         std::string claimedRel;
-        fs::path claimedTarget;
+        std::string claimedLeaf;
+        FileFacts claimedFacts{};
         Json replaceEntry;
         for (int n = 1; n <= kMaxFileSuffix && claimedRel.empty(); ++n) {
             const std::string fileName = (n == 1 ? destStem : destStem + "-" + std::to_string(n)) + suffix;
-            if (taken.contains(lower(fileName))) continue;
-            taken.insert(lower(fileName));
+            if (taken.contains(gapfiles::foldPathCaseInsensitive(fileName))) continue;
+            taken.insert(gapfiles::foldPathCaseInsensitive(fileName));
             const std::string candidateRel = destDir.empty() ? fileName : destDir + "/" + fileName;
-            Statement existsRow(db.get(), "SELECT 1 FROM nodetool_assets WHERE user_id = ? AND project_id = ? AND workspace_path = ?");
-            if (existsRow.text(request.userId).text(row->projectId).text(candidateRel).row()) continue;
-            const auto candidatePath = pathUnder(folder->folder, candidateRel);
-            if (!candidatePath) continue;
+            if (projectHasPathOwner(db.get(), request.userId, row->projectId, root, candidateRel)) continue;
 
-            fs::create_directories(candidatePath->parent_path(), ec);
             Json entry = {
                 {"handle", handle.handle},
+                {"opId", handle.handle},
+                {"hasCommitMarker", commitMarker},
                 {"assetId", resolvedId},
                 {"userId", request.userId},
                 {"projectId", row->projectId},
-                {"folder", wire::pathUtf8(folder->folder)},
+                {"folder", wire::pathUtf8(root)},
                 {"target", candidateRel},
                 {"oldTarget", foreign ? std::string() : *row->workspacePath},
                 {"oldSha256", oldSha256},
@@ -2186,123 +3155,189 @@ GapOutcome GapStore::Shared::replaceBytes(const GapRequest& request) {
                 {"prevUpdatedAt", row->updatedAt},
                 {"nextUpdatedAt", updatedAt},
                 {"newSha256", hashes->full},
+                {"newPartialHash", hashes->partial},
                 {"origSha256", std::string()},
                 {"daemon", instanceId},
             };
-            if (!gapfiles::writeFileDurable(replaceJournal, entry.dump())) {
+            if (oldFacts) {
+                entry["oldDevice"] = oldFacts->device;
+                entry["oldInode"] = oldFacts->inode;
+            }
+            if (!replaceStagingPinned->writeRelativeDurable(wire::pathFromUtf8(replaceJournalName), entry.dump())) {
                 return failed(refuse(ErrorCode::Internal, "cannot write the replacement journal entry"));
             }
-            const Renamed renamed = renameExclusive(handle.staging, *candidatePath, refuseRename);
+
+            const auto resetJournalBeforePublish = [&]() {
+                if (sameStagingFolder) {
+                    (void)handleStagingPinned->writeRelativeDurable(wire::pathFromUtf8(handleJournalName),
+                                                                    journalOf(handle, instanceId, "staged").dump());
+                } else {
+                    (void)replaceStagingPinned->unlinkEntry(replaceJournalName);
+                }
+            };
+
+            const Renamed renamed =
+                destParentPinned->renameFromPinnedExclusive(*handleStagingPinned, partName, fileName, refuseRename);
             if (renamed == Renamed::Done) {
-                (void)gapfiles::syncDirectory(candidatePath->parent_path());
+                if (!destParentPinned->sync() || !handleStagingPinned->sync()) {
+                    const auto placedStat = destParentPinned->statEntry(fileName);
+                    bool restored = false;
+                    if (placedStat.status == gapfiles::FileFactsStatus::Ok && placedStat.facts.regular) {
+                        restored = destParentPinned->unlinkIfIdentityMatches(fileName, placedStat.facts.device,
+                                                                             placedStat.facts.inode, hashes->full) ==
+                                   gapfiles::DisposeResult::Clean;
+                    }
+                    if (restored) {
+                        if (!sameStagingFolder) (void)replaceStagingPinned->unlinkEntry(replaceJournalName);
+                        (void)handleStagingPinned->unlinkEntry(partName);
+                        (void)handleStagingPinned->unlinkEntry(handleJournalName);
+                    } else {
+                        if (!sameStagingFolder) (void)handleStagingPinned->unlinkEntry(handleJournalName);
+                        (void)handleStagingPinned->unlinkEntry(partName);
+                    }
+                    unregisterStaged(handle.handle);
+                    handles.erase(found);
+                    return failed(refuse(ErrorCode::Internal, "cannot sync destination directory after replacing asset"));
+                }
+                const auto st = destParentPinned->statEntry(fileName);
+                claimedFacts = st.status == gapfiles::FileFactsStatus::Ok ? st.facts : stagedFacts;
                 claimedRel = candidateRel;
-                claimedTarget = *candidatePath;
+                claimedLeaf = fileName;
                 replaceEntry = std::move(entry);
                 break;
             }
             if (renamed == Renamed::Exists) continue;
-            if (renamed == Renamed::Refused) {
-                const Created made = gapfiles::createExclusive(*candidatePath);
-                if (made == Created::Exists) continue;
-                if (made != Created::Done) {
-                    const std::string why = gapfiles::lastError();
-                    if (replaceJournal == handle.journal) (void)writeJournal(handle, journalOf(handle, instanceId, "staged"));
-                    else gapfiles::removeFile(replaceJournal);
-                    return failed(refuse(ErrorCode::Internal, "cannot create replacement target: " + why));
+            if (renamed == Renamed::Refused || renamed == Renamed::Failed) {
+                FileFacts copiedFacts{};
+                const gapfiles::PlaceResult copyRes =
+                    destParentPinned->copyFileExclusive(handle.staging, fileName, &copiedFacts);
+                if (copyRes == gapfiles::PlaceResult::Exists) continue;
+                if (copyRes == gapfiles::PlaceResult::SyncFailed) {
+                    const bool restored =
+                        destParentPinned->unlinkIfIdentityMatches(fileName, copiedFacts.device, copiedFacts.inode, hashes->full) ==
+                        gapfiles::DisposeResult::Clean;
+                    if (restored) {
+                        if (!sameStagingFolder) (void)replaceStagingPinned->unlinkEntry(replaceJournalName);
+                        (void)handleStagingPinned->unlinkEntry(partName);
+                        (void)handleStagingPinned->unlinkEntry(handleJournalName);
+                    } else {
+                        if (!sameStagingFolder) (void)handleStagingPinned->unlinkEntry(handleJournalName);
+                        (void)handleStagingPinned->unlinkEntry(partName);
+                    }
+                    unregisterStaged(handle.handle);
+                    handles.erase(found);
+                    return failed(refuse(ErrorCode::Internal, "cannot sync destination directory after copying replacement"));
                 }
-                if (!gapfiles::copyBytes(handle.staging, *candidatePath)) {
+                if (copyRes != gapfiles::PlaceResult::Done) {
                     const std::string why = gapfiles::lastError();
-                    gapfiles::removeFile(*candidatePath);
-                    if (replaceJournal == handle.journal) (void)writeJournal(handle, journalOf(handle, instanceId, "staged"));
-                    else gapfiles::removeFile(replaceJournal);
-                    return failed(refuse(ErrorCode::Internal, "cannot copy replacement bytes: " + why));
+                    resetJournalBeforePublish();
+                    return failed(refuse(ErrorCode::Internal, "cannot publish replacement file: " + why));
                 }
-                (void)gapfiles::syncDirectory(candidatePath->parent_path());
-                gapfiles::removeFile(handle.staging);
+                (void)handleStagingPinned->unlinkEntry(partName);
+                claimedFacts = copiedFacts;
                 claimedRel = candidateRel;
-                claimedTarget = *candidatePath;
+                claimedLeaf = fileName;
                 replaceEntry = std::move(entry);
                 break;
             }
-            const std::string why = gapfiles::lastError();
-            if (replaceJournal == handle.journal) (void)writeJournal(handle, journalOf(handle, instanceId, "staged"));
-            else gapfiles::removeFile(replaceJournal);
-            return failed(refuse(ErrorCode::Internal, "cannot publish replacement file: " + why));
         }
         if (claimedRel.empty()) {
-            if (replaceJournal == handle.journal) (void)writeJournal(handle, journalOf(handle, instanceId, "staged"));
-            else gapfiles::removeFile(replaceJournal);
+            if (sameStagingFolder) {
+                (void)handleStagingPinned->writeRelativeDurable(wire::pathFromUtf8(handleJournalName),
+                                                                journalOf(handle, instanceId, "staged").dump());
+            } else {
+                (void)replaceStagingPinned->unlinkEntry(replaceJournalName);
+            }
             return failed(refuse(ErrorCode::InUse, "no free file name for " + destStem + suffix));
         }
 
-        const auto placedOpt = factsOf(claimedTarget);
-        const FileFacts placed = placedOpt.value_or(*staged);
         replaceEntry["state"] = "replaced";
-        replaceEntry["device"] = placed.device;
-        replaceEntry["inode"] = placed.inode;
-        replaceEntry["size"] = placed.size;
-        replaceEntry["mtimeMs"] = placed.mtimeMs;
-        (void)gapfiles::writeFileDurable(replaceJournal, replaceEntry.dump());
+        replaceEntry["device"] = claimedFacts.device;
+        replaceEntry["inode"] = claimedFacts.inode;
+        replaceEntry["size"] = claimedFacts.size;
+        replaceEntry["mtimeMs"] = claimedFacts.mtimeMs;
+        (void)replaceStagingPinned->writeRelativeDurable(wire::pathFromUtf8(replaceJournalName), replaceEntry.dump());
 
-        const auto [written, changed] = commitRow(claimedRel, placed);
+        const auto [written, changed] = commitRow(claimedRel, claimedFacts);
         if (!written || !changed) {
-            bool restored = false;
-            if (const auto curFacts = factsOf(claimedTarget); curFacts && curFacts->regular) {
-                const auto curH = hashesOf(claimedTarget, curFacts->size);
-                const bool identityOk = !placedOpt || (curFacts->device == placedOpt->device && curFacts->inode == placedOpt->inode);
-                if (curH && curH->full == hashes->full && identityOk) {
-                    restored = gapfiles::unlinkFile(claimedTarget) && gapfiles::syncDirectory(claimedTarget.parent_path());
-                }
-            }
+            const bool restored = destParentPinned->unlinkIfIdentityMatches(claimedLeaf, claimedFacts.device,
+                                                                            claimedFacts.inode, hashes->full) ==
+                                  gapfiles::DisposeResult::Clean;
             if (restored) {
-                if (replaceJournal != handle.journal) gapfiles::removeFile(replaceJournal);
-                dropHandleFiles(handle.journal, handle.staging);
+                if (!sameStagingFolder) (void)replaceStagingPinned->unlinkEntry(replaceJournalName);
+                (void)handleStagingPinned->unlinkEntry(partName);
+                (void)handleStagingPinned->unlinkEntry(handleJournalName);
             } else {
-                if (replaceJournal != handle.journal) dropHandleFiles(handle.journal, handle.staging);
-                else gapfiles::removeFile(handle.staging);
+                if (!sameStagingFolder) (void)handleStagingPinned->unlinkEntry(handleJournalName);
+                (void)handleStagingPinned->unlinkEntry(partName);
             }
             unregisterStaged(handle.handle);
             handles.erase(found);
             if (!written) return failed(refuse(ErrorCode::Internal, "the asset row was not written"));
-            return failed(refuse(ErrorCode::NotFound, "Asset not found"));
+            return failed(refuse(ErrorCode::Conflict, "Asset changed. Reload it and try again."));
         }
 
-        // Committed: remove old file (when owned by this project) and stale derived previews.
-        if (!foreign && *row->workspacePath != claimedRel) {
-            if (const auto rootDir = gapfiles::PinnedDir::openNoFollow(root)) {
-                (void)rootDir->unlinkRelativeNoFollow(wire::pathFromUtf8(*row->workspacePath));
+        // CPP-13: committed — verify old source still matches original identity & hash and is unreferenced before unlink.
+        bool keepDeferredJournal = false;
+        if (!foreign && *row->workspacePath != claimedRel && currentParentPinned && oldFacts && !oldSha256.empty()) {
+            if (!projectHasPathOwner(db.get(), request.userId, row->projectId, root, *row->workspacePath)) {
+                const auto disposed =
+                    currentParentPinned->unlinkIfIdentityMatches(oldLeafName, oldFacts->device, oldFacts->inode, oldSha256);
+                if (disposed == gapfiles::DisposeResult::Busy || disposed == gapfiles::DisposeResult::Failed) {
+                    keepDeferredJournal = true;
+                }
             }
         }
         deleteDerivedFiles(assetsDir, request.userId, resolvedId, nextContentType, false);
-        if (replaceJournal != handle.journal) gapfiles::removeFile(replaceJournal);
-        dropHandleFiles(handle.journal, handle.staging);
+        (void)handleStagingPinned->unlinkEntry(partName);
+        if (!sameStagingFolder) (void)handleStagingPinned->unlinkEntry(handleJournalName);
+        if (!keepDeferredJournal) {
+            (void)replaceStagingPinned->unlinkEntry(replaceJournalName);
+            deleteAssetOpCommit(db.get(), request.userId, handle.handle);
+        }
         unregisterStaged(handle.handle);
         handles.erase(found);
         return assetOutcome(resolvedId, row->projectId, wire::Change::Updated, updatedAt, request.userId);
     }
 
-    // In-place replacement (FS-14): back up existing target bytes and journal before overwriting.
-    const fs::path target = fs::weakly_canonical(*stored, ec);
-    const auto beforeFacts = factsOf(target);
-    const bool existedBefore = beforeFacts && beforeFacts->regular;
+    // In-place replacement (CPP-3, FS-14): pin destination parent once and retain it through
+    // backup, identity verification, replacement, and rollback.
+    if (!currentParentPinned) {
+        currentParentPinned =
+            rootDir->openOrCreateRelativeDir(currentSplit.directory.empty() ? fs::path() : wire::pathFromUtf8(currentSplit.directory));
+        if (!currentParentPinned) {
+            return failed(refuse(ErrorCode::Validation, "the asset path traverses a symlink or leaves the project folder"));
+        }
+    }
+    const auto beforeStat = currentParentPinned->statEntry(oldLeafName);
+    if (beforeStat.status == gapfiles::FileFactsStatus::Error ||
+        (beforeStat.status == gapfiles::FileFactsStatus::Ok && !beforeStat.facts.regular)) {
+        return failed(refuse(ErrorCode::Validation, "the asset path is not a regular file inside the project folder"));
+    }
+    const bool existedBefore = (beforeStat.status == gapfiles::FileFactsStatus::Ok);
+    const std::optional<FileFacts> beforeFacts = existedBefore ? std::optional<FileFacts>(beforeStat.facts) : std::nullopt;
     std::optional<Hashes> beforeHashes;
     if (existedBefore) {
-        beforeHashes = hashesOf(target, beforeFacts->size);
-        if (!beforeHashes) return failed(refuse(ErrorCode::Internal, "cannot read existing asset file before replacement"));
+        FileFacts readFacts{};
+        beforeHashes = hashesOfEntry(*currentParentPinned, oldLeafName, &readFacts);
+        if (!beforeHashes || readFacts.device != beforeFacts->device || readFacts.inode != beforeFacts->inode) {
+            return failed(refuse(ErrorCode::Internal, "cannot read existing asset file before replacement"));
+        }
     }
 
     const std::string backupName = handle.handle + ".bak";
-    const fs::path backupFile = replaceStagingDir / backupName;
-    if (existedBefore && !gapfiles::copyFileDurable(target, backupFile)) {
+    if (existedBefore && !currentParentPinned->copyRegularEntryToFile(oldLeafName, *replaceStagingPinned, backupName)) {
         return failed(refuse(ErrorCode::Internal, "cannot back up existing asset file: " + gapfiles::lastError()));
     }
 
     Json replaceEntry = {
         {"handle", handle.handle},
+        {"opId", handle.handle},
+        {"hasCommitMarker", commitMarker},
         {"assetId", resolvedId},
         {"userId", request.userId},
         {"projectId", row->projectId},
-        {"folder", wire::pathUtf8(folder->folder)},
+        {"folder", wire::pathUtf8(root)},
         {"target", *row->workspacePath},
         {"state", "replacing"},
         {"existedBefore", existedBefore},
@@ -2310,95 +3345,116 @@ GapOutcome GapStore::Shared::replaceBytes(const GapRequest& request) {
         {"prevUpdatedAt", row->updatedAt},
         {"nextUpdatedAt", updatedAt},
         {"newSha256", hashes->full},
+        {"newPartialHash", hashes->partial},
         {"origSha256", beforeHashes ? beforeHashes->full : std::string()},
         {"daemon", instanceId},
     };
-    if (!gapfiles::writeFileDurable(replaceJournal, replaceEntry.dump())) {
-        if (existedBefore) gapfiles::removeFile(backupFile);
+    if (!replaceStagingPinned->writeRelativeDurable(wire::pathFromUtf8(replaceJournalName), replaceEntry.dump())) {
+        if (existedBefore) (void)replaceStagingPinned->unlinkEntry(backupName);
         return failed(refuse(ErrorCode::Internal, "cannot write the replacement journal entry"));
     }
 
     const auto rollbackTarget = [&](const std::optional<FileFacts>& placedOpt) -> bool {
-        const auto curFacts = factsOf(target);
-        if (!curFacts || !curFacts->regular) return false;
-        const auto curH = hashesOf(target, curFacts->size);
+        FileFacts curFacts{};
+        const auto curH = hashesOfEntry(*currentParentPinned, oldLeafName, &curFacts);
         if (!curH) return false;
-        if (existedBefore && beforeHashes && curH->full == beforeHashes->full) {
-            return true;
-        }
-        // F4: require content hash match (and identity match when captured) so an external
-        // in-place edit sharing the same inode is never clobbered; on divergence return false
-        // so the file is preserved and the journal + backup are retained.
-        const bool identityOk = !placedOpt || (curFacts->device == placedOpt->device && curFacts->inode == placedOpt->inode);
-        if (curH->full != hashes->full || !identityOk) {
-            return false;
-        }
-        if (existedBefore) {
-            return gapfiles::copyFileDurable(backupFile, target);
-        }
-        return gapfiles::unlinkFile(target) && gapfiles::syncDirectory(target.parent_path());
+        if (existedBefore && beforeHashes && curH->full == beforeHashes->full) return true;
+        const bool identityOk = !placedOpt || (curFacts.device == placedOpt->device && curFacts.inode == placedOpt->inode);
+        if (curH->full != hashes->full || !identityOk) return false;
+        if (existedBefore) return replaceStagingPinned->copyRegularEntryToFile(backupName, *currentParentPinned, oldLeafName);
+        return currentParentPinned->unlinkIfIdentityMatches(oldLeafName, curFacts.device, curFacts.inode, hashes->full) ==
+               gapfiles::DisposeResult::Clean;
     };
 
-    if (!existedBefore) {
-        fs::create_directories(target.parent_path(), ec);
+    // CPP-3: verify original file identity immediately before replacing in the pinned parent.
+    if (existedBefore) {
+        const auto recheck = currentParentPinned->statEntry(oldLeafName);
+        if (recheck.status != gapfiles::FileFactsStatus::Ok || !recheck.facts.regular ||
+            recheck.facts.device != beforeFacts->device || recheck.facts.inode != beforeFacts->inode) {
+            (void)replaceStagingPinned->unlinkEntry(backupName);
+            if (sameStagingFolder) {
+                (void)handleStagingPinned->writeRelativeDurable(wire::pathFromUtf8(handleJournalName),
+                                                                journalOf(handle, instanceId, "staged").dump());
+            } else {
+                (void)replaceStagingPinned->unlinkEntry(replaceJournalName);
+            }
+            return failed(refuse(ErrorCode::Conflict, "the target file changed before replacement"));
+        }
     }
-    const gapfiles::PlaceResult replacedRes = gapfiles::replaceFileDurable(handle.staging, target);
+
+    bool crossDevice = false;
+    gapfiles::PlaceResult replacedRes =
+        currentParentPinned->moveFromPinnedReplace(*handleStagingPinned, partName, oldLeafName, &crossDevice);
+    if (replacedRes == gapfiles::PlaceResult::Failed && crossDevice) {
+        // CPP-14: copy fallback returns PlaceResult distinguishing SyncFailed from Failed.
+        replacedRes = currentParentPinned->copyFileReplace(handle.staging, oldLeafName);
+    }
     if (replacedRes == gapfiles::PlaceResult::SyncFailed) {
-        const auto placedOpt = factsOf(target);
+        const auto afterStat = currentParentPinned->statEntry(oldLeafName);
+        const auto placedOpt = afterStat.status == gapfiles::FileFactsStatus::Ok
+                                   ? std::optional<FileFacts>(afterStat.facts)
+                                   : std::nullopt;
         const bool restored = rollbackTarget(placedOpt);
         if (restored) {
-            if (existedBefore) gapfiles::removeFile(backupFile);
-            if (replaceJournal != handle.journal) gapfiles::removeFile(replaceJournal);
-            dropHandleFiles(handle.journal, handle.staging);
+            if (existedBefore) (void)replaceStagingPinned->unlinkEntry(backupName);
+            if (!sameStagingFolder) (void)replaceStagingPinned->unlinkEntry(replaceJournalName);
+            (void)handleStagingPinned->unlinkEntry(partName);
+            (void)handleStagingPinned->unlinkEntry(handleJournalName);
         } else {
-            if (replaceJournal != handle.journal) dropHandleFiles(handle.journal, handle.staging);
-            else gapfiles::removeFile(handle.staging);
+            if (!sameStagingFolder) (void)handleStagingPinned->unlinkEntry(handleJournalName);
+            (void)handleStagingPinned->unlinkEntry(partName);
         }
         unregisterStaged(handle.handle);
         handles.erase(found);
         return failed(refuse(ErrorCode::Internal, "cannot sync directory after replacing the file"));
     }
-    if (replacedRes != gapfiles::PlaceResult::Done && !gapfiles::copyFileDurable(handle.staging, target)) {
+    if (replacedRes != gapfiles::PlaceResult::Done) {
         const std::string why = gapfiles::lastError();
-        if (existedBefore) gapfiles::removeFile(backupFile);
-        if (replaceJournal == handle.journal) {
-            (void)writeJournal(handle, journalOf(handle, instanceId, "staged"));
+        if (existedBefore) (void)replaceStagingPinned->unlinkEntry(backupName);
+        if (sameStagingFolder) {
+            (void)handleStagingPinned->writeRelativeDurable(wire::pathFromUtf8(handleJournalName),
+                                                            journalOf(handle, instanceId, "staged").dump());
         } else {
-            gapfiles::removeFile(replaceJournal);
+            (void)replaceStagingPinned->unlinkEntry(replaceJournalName);
         }
         return failed(refuse(ErrorCode::Internal, "cannot replace the file: " + why));
     }
 
-    const auto placedOpt = factsOf(target);
-    const FileFacts placed = placedOpt.value_or(*staged);
+    const auto afterStat = currentParentPinned->statEntry(oldLeafName);
+    const std::optional<FileFacts> placedOpt = afterStat.status == gapfiles::FileFactsStatus::Ok
+                                                   ? std::optional<FileFacts>(afterStat.facts)
+                                                   : std::nullopt;
+    const FileFacts placed = placedOpt.value_or(stagedFacts);
     replaceEntry["state"] = "replaced";
     replaceEntry["device"] = placed.device;
     replaceEntry["inode"] = placed.inode;
     replaceEntry["size"] = placed.size;
     replaceEntry["mtimeMs"] = placed.mtimeMs;
-    (void)gapfiles::writeFileDurable(replaceJournal, replaceEntry.dump());
+    (void)replaceStagingPinned->writeRelativeDurable(wire::pathFromUtf8(replaceJournalName), replaceEntry.dump());
 
     const auto [written, changed] = commitRow(*row->workspacePath, placed);
     if (!written || !changed) {
         const bool restored = rollbackTarget(placedOpt);
         if (restored) {
-            if (existedBefore) gapfiles::removeFile(backupFile);
-            if (replaceJournal != handle.journal) gapfiles::removeFile(replaceJournal);
-            dropHandleFiles(handle.journal, handle.staging);
+            if (existedBefore) (void)replaceStagingPinned->unlinkEntry(backupName);
+            if (!sameStagingFolder) (void)replaceStagingPinned->unlinkEntry(replaceJournalName);
+            (void)handleStagingPinned->unlinkEntry(partName);
+            (void)handleStagingPinned->unlinkEntry(handleJournalName);
         } else {
-            // Retain backup and replacement journal so next startup recovery can retry restoration.
-            if (replaceJournal != handle.journal) dropHandleFiles(handle.journal, handle.staging);
-            else gapfiles::removeFile(handle.staging);
+            if (!sameStagingFolder) (void)handleStagingPinned->unlinkEntry(handleJournalName);
+            (void)handleStagingPinned->unlinkEntry(partName);
         }
         unregisterStaged(handle.handle);
         handles.erase(found);
         if (!written) return failed(refuse(ErrorCode::Internal, "the asset row was not written"));
-        return failed(refuse(ErrorCode::NotFound, "Asset not found"));
+        return failed(refuse(ErrorCode::Conflict, "Asset changed. Reload it and try again."));
     }
     deleteDerivedFiles(assetsDir, request.userId, resolvedId, nextContentType, false);
-    if (existedBefore) gapfiles::removeFile(backupFile);
-    if (replaceJournal != handle.journal) gapfiles::removeFile(replaceJournal);
-    dropHandleFiles(handle.journal, handle.staging);
+    if (existedBefore) (void)replaceStagingPinned->unlinkEntry(backupName);
+    if (!sameStagingFolder) (void)replaceStagingPinned->unlinkEntry(replaceJournalName);
+    (void)handleStagingPinned->unlinkEntry(partName);
+    (void)handleStagingPinned->unlinkEntry(handleJournalName);
+    deleteAssetOpCommit(db.get(), request.userId, handle.handle);
     unregisterStaged(handle.handle);
     handles.erase(found);
     return assetOutcome(resolvedId, row->projectId, wire::Change::Updated, updatedAt, request.userId);
@@ -2429,12 +3485,8 @@ bool isOfflineMetadata(const Ordered& meta) {
 std::optional<std::int64_t> recordedSizeOf(const Ordered& meta) {
     if (!meta.is_object()) return std::nullopt;
     const auto it = meta.find("workspace_size");
-    if (it == meta.end() || !it->is_number()) return std::nullopt;
-    if (it->is_number_integer()) return it->get<std::int64_t>();
-    if (it->is_number_unsigned()) return static_cast<std::int64_t>(it->get<std::uint64_t>());
-    const double v = it->get<double>();
-    if (!std::isfinite(v) || v < 0.0) return std::nullopt;
-    return static_cast<std::int64_t>(std::trunc(v));
+    if (it == meta.end()) return std::nullopt;
+    return parseNonNegativeInt64(*it);
 }
 
 std::optional<double> recordedMtimeOf(const Ordered& meta) {
@@ -2468,11 +3520,56 @@ bool isAssetUnreferenced(sqlite3* db, const std::string& userId, const std::stri
     }
 }
 
-void deleteTextDocumentVersionsIfPresent(sqlite3* db, const std::string& assetId) {
+bool deleteTextDocumentVersionsIfPresent(sqlite3* db, const std::string& assetId) {
     Statement hasTable(db, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'text_document_versions'");
-    if (!hasTable.row()) return;
+    const bool present = hasTable.row();
+    if (hasTable.failed()) return false;
+    if (!present) return true;
     Statement del(db, "DELETE FROM text_document_versions WHERE asset_id = ?");
-    (void)del.text(assetId).done();
+    return del.text(assetId).done();
+}
+
+void collectPendingTransferPlacements(sqlite3* db, const std::string& userId, const std::string& canonicalProjectId,
+                                      std::set<std::string>& outPaths) {
+    Statement hasTable(db, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'transfer_placements'");
+    if (!hasTable.row()) {
+        if (hasTable.failed()) throw refuse(ErrorCode::Internal, std::string("failed to inspect transfer_placements: ") + sqlite3_errmsg(db));
+        return;
+    }
+    std::vector<std::string> projVals;
+    const std::string projClause = store::projectCondition("project_id", userId, canonicalProjectId, projVals);
+    const std::string sql =
+        "SELECT path FROM transfer_placements WHERE user_id = ? AND " + projClause + " AND path IS NOT NULL AND path != ''";
+    Statement q(db, sql.c_str());
+    q.text(userId);
+    for (const auto& v : projVals) q.text(v);
+    while (q.row()) {
+        const std::string p = q.columnText(0);
+        if (!p.empty()) outPaths.insert(p);
+    }
+    if (q.failed()) throw refuse(ErrorCode::Internal, std::string("failed to read transfer_placements: ") + sqlite3_errmsg(db));
+}
+
+void collectJournalInFluxPaths(const fs::path& root, std::set<std::string>& outPaths) {
+    const auto rootDir = gapfiles::PinnedDir::openNoFollow(root);
+    const auto stagingDir = rootDir ? rootDir->openRelativeDir(wire::pathFromUtf8(kStagingDir)) : std::nullopt;
+    if (!stagingDir) return;
+    const auto names = stagingDir->listEntryNames();
+    if (!names) return;
+    for (const auto& name : *names) {
+        if (name.size() <= 5 || !name.ends_with(".json")) continue;
+        const auto text = stagingDir->readRegularFile(name, std::size_t{1024} * std::size_t{1024});
+        if (!text) continue;
+        const Json entry = Json::parse(*text, nullptr, false);
+        if (!entry.is_object()) continue;
+        if (const std::string t = stringOf(entry, "target"); !t.empty()) outPaths.insert(t);
+        if (const std::string o = stringOf(entry, "oldTarget"); !o.empty()) outPaths.insert(o);
+        if (entry.contains("entries") && entry["entries"].is_array()) {
+            for (const auto& item : entry["entries"]) {
+                if (const std::string t = stringOf(item, "target"); !t.empty()) outPaths.insert(t);
+            }
+        }
+    }
 }
 
 struct DiscoveredFile {
@@ -2607,7 +3704,12 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
             e.updatedAt = q.columnText(8);
             if (!e.id.empty() && !e.workspacePath.empty()) rows.push_back(std::move(e));
         }
+        if (q.failed()) return failed(refuse(ErrorCode::Internal, std::string("failed to read project assets: ") + sqlite3_errmsg(db.get())));
     }
+
+    // CPP-19: pending transfer placements are in-flux on both v1 and reconcile modes.
+    std::set<std::string> pendingPlacements;
+    collectPendingTransferPlacements(db.get(), request.userId, folder->projectId, pendingPlacements);
 
     // Default v1 behavior (`reconcile: false`): 100% backward-compatible with v1 callers.
     if (!reconcile) {
@@ -2616,27 +3718,42 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
         int pruned = 0;
         int errors = 0;
         GapOutcome out;
-        const auto recordMissing = [&](const Entry& entry) {
+        std::vector<std::pair<std::string, std::string>> derivedToClean;
+        const auto recordMissing = [&](const Entry& entry) -> std::optional<Refusal> {
             ++missing;
-            if (!pruneMissing) return;
+            if (!pruneMissing) return std::nullopt;
             const Ordered meta = metadataOf(entry.metadata);
-            if (isSystemEntityMetadata(meta)) return;
-            if (!isAssetUnreferenced(db.get(), request.userId, entry.id, drafts.get())) return;
-            deleteTextDocumentVersionsIfPresent(db.get(), entry.id);
+            if (isSystemEntityMetadata(meta)) return std::nullopt;
+            if (!isAssetUnreferenced(db.get(), request.userId, entry.id, drafts.get())) return std::nullopt;
+            Transaction tx(db.get());
+            if (!tx.open()) return refuse(ErrorCode::Busy, "the database is busy");
+            std::set<std::string> livePlacements;
+            collectPendingTransferPlacements(db.get(), request.userId, folder->projectId, livePlacements);
+            if (livePlacements.contains(entry.workspacePath)) return std::nullopt;
+            if (!deleteTextDocumentVersionsIfPresent(db.get(), entry.id)) {
+                return refuse(ErrorCode::Internal, std::string("failed to delete text versions: ") + sqlite3_errmsg(db.get()));
+            }
             Statement del(db.get(), "DELETE FROM nodetool_assets WHERE id = ? AND user_id = ?");
-            if (del.text(entry.id).text(request.userId).done()) {
+            if (!del.text(entry.id).text(request.userId).done()) {
+                return refuse(ErrorCode::Internal, std::string("failed to prune missing asset: ") + sqlite3_errmsg(db.get()));
+            }
+            const bool deleted = sqlite3_changes(db.get()) > 0;
+            if (!tx.commit()) return refuse(ErrorCode::Internal, "the prune transaction could not commit");
+            if (deleted) {
                 ++pruned;
-                deleteDerivedFiles(assetsDir, request.userId, entry.id, entry.contentType, false);
+                derivedToClean.emplace_back(entry.id, entry.contentType);
                 out.events.push_back(eventOf("asset", entry.id, folder->projectId, wire::Change::Deleted, nowIso(), request.userId));
             }
+            return std::nullopt;
         };
         for (const auto& entry : rows) {
+            if (pendingPlacements.contains(entry.workspacePath)) continue;
             const auto stored = pathUnder(folder->folder, entry.workspacePath);
             if (!stored) {
                 ++errors;
                 continue;
             }
-            // FS-15: distinguish confirmed absence (ENOENT/ENOTDIR) from permission, I/O,
+            // FS-15 / CPP-20: distinguish confirmed absence (ENOENT/ENOTDIR) from permission, I/O,
             // ELOOP, or symlink/non-regular errors so pruneMissing never deletes rows on
             // indeterminate filesystem errors.
             const InsideResult checked = fileInsideChecked(folder->folder, *stored);
@@ -2645,12 +3762,12 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
                 continue;
             }
             if (checked.status == InsideStatus::NotFound) {
-                recordMissing(entry);
+                if (auto err = recordMissing(entry)) return failed(std::move(*err));
                 continue;
             }
             const gapfiles::FileFactsResult factRes = gapfiles::factsOfChecked(checked.path);
             if (factRes.status == gapfiles::FileFactsStatus::NotFound) {
-                recordMissing(entry);
+                if (auto err = recordMissing(entry)) return failed(std::move(*err));
                 continue;
             }
             if (factRes.status != gapfiles::FileFactsStatus::Ok || !factRes.facts.regular) {
@@ -2667,10 +3784,16 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
             const std::string updatedAt = nextIsoAfter(entry.updatedAt);
             Statement up(db.get(), "UPDATE nodetool_assets SET size = ?, metadata = ?, content_hash = NULL, updated_at = ? "
                                    "WHERE id = ? AND user_id = ?");
-            if (up.integer(static_cast<std::int64_t>(facts.size)).text(nextMeta).text(updatedAt).text(entry.id).text(request.userId).done()) {
+            if (!up.integer(static_cast<std::int64_t>(facts.size)).text(nextMeta).text(updatedAt).text(entry.id).text(request.userId).done()) {
+                return failed(refuse(ErrorCode::Internal, std::string("failed to update asset fingerprint: ") + sqlite3_errmsg(db.get())));
+            }
+            if (sqlite3_changes(db.get()) > 0) {
                 ++updated;
                 out.events.push_back(eventOf("asset", entry.id, folder->projectId, wire::Change::Updated, updatedAt, request.userId));
             }
+        }
+        for (const auto& [did, dtype] : derivedToClean) {
+            deleteDerivedFiles(assetsDir, request.userId, did, dtype, false);
         }
         out.result = {{"updated", updated}, {"missing", missing}, {"pruned", pruned}, {"errors", errors}, {"total", static_cast<int>(rows.size())}};
         return out;
@@ -2684,12 +3807,13 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
     }
     const std::set<std::string> declared = declaredNested(db.get(), request.userId, root);
 
-    // Collect in-flux/reserved paths (active staged handles, unfinished legacy moves, collect reservations)
-    // so reconciliation never double-indexes an in-flight transfer.
-    std::set<std::string> inFluxPaths;
+    // Collect in-flux/reserved paths (active staged handles, unresolved journals, pending transfer_placements,
+    // unfinished legacy moves, collect reservations) so reconciliation never double-indexes or prunes them.
+    std::set<std::string> inFluxPaths = pendingPlacements;
     for (const auto& [k, handle] : handles) {
-        if (handle.folder == folder->folder && !handle.target.empty()) inFluxPaths.insert(handle.target);
+        if (handle.folder == root && !handle.target.empty()) inFluxPaths.insert(handle.target);
     }
+    collectJournalInFluxPaths(root, inFluxPaths);
     {
         Statement q(db.get(),
                     isPersonal
@@ -2707,6 +3831,7 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
                 }
             }
         }
+        if (q.failed()) return failed(refuse(ErrorCode::Internal, std::string("failed to read in-flux reservations: ") + sqlite3_errmsg(db.get())));
     }
 
     int errors = 0;
@@ -2749,11 +3874,13 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
     };
     struct PlannedOffline {
         std::string id;
+        std::string workspacePath;
         std::string metadataJson;
         std::string updatedAt;
     };
     struct PlannedPrune {
         std::string id;
+        std::string workspacePath;
         std::string contentType;
     };
     struct PlannedCreate {
@@ -2772,6 +3899,9 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
     std::vector<PlannedCreate> plannedCreates;
     std::set<std::string> indexedPaths;
     std::vector<const Entry*> missingRows;
+    // Live indexed files by (size, partialHash) -> recorded full content_hash (empty if unknown)
+    // for CPP-23 copy-then-delete grace matching with CPP-24 full-hash discrimination.
+    std::map<std::pair<std::uint64_t, std::string>, std::vector<std::string>> liveIndexedFingerprints;
 
     // Step (b) pass 1: compare existing workspace_path rows against discovered files.
     for (const auto& entry : rows) {
@@ -2782,7 +3912,15 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
         if (const auto it = discovered.find(entry.workspacePath); it != discovered.end()) {
             presentFile = it->second;
         } else if (holdsNested(root, declared, entry.workspacePath)) {
-            missingRows.push_back(&entry);
+            // CPP-20: nested foreign project boundary is protected; never prune as missing.
+            Ordered meta = metadataOf(entry.metadata);
+            if (!meta.is_object()) meta = Ordered::object();
+            if (!pruneMissing && !isOfflineMetadata(meta)) {
+                meta["workspace_offline"] = true;
+                plannedOfflines.push_back(PlannedOffline{entry.id, entry.workspacePath, meta.dump(), nextIsoAfter(entry.updatedAt)});
+            } else {
+                ++errors;
+            }
             continue;
         } else {
             const auto stored = pathUnder(folder->folder, entry.workspacePath);
@@ -2791,26 +3929,26 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
                 continue;
             }
             const InsideResult checked = fileInsideChecked(root, *stored);
-            if (checked.status == InsideStatus::Error) {
+            // CPP-20: restrict missingRows strictly to confirmed NotFound; unsafe/symlink/non-regular/error
+            // paths are recorded as errors and protected from pruning.
+            if (checked.status == InsideStatus::Error || checked.status == InsideStatus::Outside) {
                 ++errors;
                 continue;
             }
-            if (checked.status == InsideStatus::Ok) {
-                const gapfiles::FileFactsResult factRes = gapfiles::factsOfChecked(checked.path);
-                if (factRes.status == gapfiles::FileFactsStatus::Error) {
-                    ++errors;
-                    continue;
-                }
-                if (factRes.status == gapfiles::FileFactsStatus::Ok && factRes.facts.regular) {
-                    presentFile = DiscoveredFile{entry.workspacePath, checked.path, factRes.facts};
-                } else {
-                    missingRows.push_back(&entry);
-                    continue;
-                }
-            } else {
+            if (checked.status == InsideStatus::NotFound) {
                 missingRows.push_back(&entry);
                 continue;
             }
+            const gapfiles::FileFactsResult factRes = gapfiles::factsOfChecked(checked.path);
+            if (factRes.status == gapfiles::FileFactsStatus::NotFound) {
+                missingRows.push_back(&entry);
+                continue;
+            }
+            if (factRes.status == gapfiles::FileFactsStatus::Error || !factRes.facts.regular) {
+                ++errors;
+                continue;
+            }
+            presentFile = DiscoveredFile{entry.workspacePath, checked.path, factRes.facts};
         }
 
         indexedPaths.insert(entry.workspacePath);
@@ -2824,6 +3962,7 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
                                      recMtime.has_value() && std::trunc(*recMtime) == std::trunc(presentFile->facts.mtimeMs) &&
                                      recHash.has_value();
         if (sameFingerprint) {
+            liveIndexedFingerprints[{presentFile->facts.size, *recHash}].push_back(entry.contentHash.value_or(std::string()));
             if (!wasOffline) continue;
             const std::string nextMeta = withFingerprint(meta, presentFile->facts, *recHash).dump();
             plannedUpdates.push_back(PlannedUpdate{entry.id, entry.contentType, entry.name, entry.workspacePath,
@@ -2837,14 +3976,15 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
             ++errors;
             continue;
         }
+        liveIndexedFingerprints[{presentFile->facts.size, *pHash}].push_back(std::string());
         const std::string nextMeta = withFingerprint(meta, presentFile->facts, *pHash).dump();
         plannedUpdates.push_back(PlannedUpdate{entry.id, entry.contentType, entry.name, entry.workspacePath,
                                                static_cast<std::int64_t>(presentFile->facts.size), nextMeta, true,
                                                nextIsoAfter(entry.updatedAt), true, false, wasOffline, true});
     }
 
-    // Step (b) pass 2: detect moved/renamed files by size + partial hash (+ full SHA-256 tie-breaker);
-    // mark remaining missing rows workspace_offline = true (or prune unreferenced rows when pruneMissing = true).
+    // Step (b) pass 2: detect moved/renamed files by size + partial hash (+ mandatory full SHA-256 verification
+    // whenever content_hash is recorded, including the single-candidate branch — CPP-24).
     int missing = 0;
     if (!missingRows.empty()) {
         std::map<std::uint64_t, std::vector<const DiscoveredFile*>> unindexedBySize;
@@ -2875,10 +4015,11 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
                 const auto h = getPartialHash(*candidate);
                 if (h && *h == *recHash) partialMatches.push_back(candidate);
             }
-            if (partialMatches.size() == 1) {
-                proposals.emplace(entry->id, MoveProposal{partialMatches.front(), *recHash, false});
-                claims[partialMatches.front()->rel] += 1;
-            } else if (partialMatches.size() >= 2 && entry->contentHash && !entry->contentHash->empty()) {
+            if (partialMatches.empty()) continue;
+
+            const bool hasRecordedFullHash = entry->contentHash.has_value() && !entry->contentHash->empty();
+            if (hasRecordedFullHash) {
+                // CPP-24: always verify full SHA-256 against recorded content_hash, even for 1 candidate.
                 std::vector<const DiscoveredFile*> fullMatches;
                 for (const DiscoveredFile* candidate : partialMatches) {
                     const auto fh = getFullHash(*candidate);
@@ -2888,6 +4029,9 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
                     proposals.emplace(entry->id, MoveProposal{fullMatches.front(), *recHash, true});
                     claims[fullMatches.front()->rel] += 1;
                 }
+            } else if (partialMatches.size() == 1) {
+                proposals.emplace(entry->id, MoveProposal{partialMatches.front(), *recHash, false});
+                claims[partialMatches.front()->rel] += 1;
             }
         }
 
@@ -2896,6 +4040,8 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
             if (prop != proposals.end() && claims[prop->second.target->rel] == 1) {
                 const DiscoveredFile* target = prop->second.target;
                 indexedPaths.insert(target->rel);
+                liveIndexedFingerprints[{target->facts.size, prop->second.partialHash}].push_back(
+                    prop->second.verifiedFull ? entry->contentHash.value_or(std::string()) : std::string());
                 Ordered meta = metadataOf(entry->metadata);
                 if (!meta.is_object()) meta = Ordered::object();
                 const bool wasOffline = isOfflineMetadata(meta);
@@ -2912,16 +4058,21 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
             if (!meta.is_object()) meta = Ordered::object();
             if (pruneMissing) {
                 if (!isSystemEntityMetadata(meta)) {
-                    plannedPrunes.push_back(PlannedPrune{entry->id, entry->contentType});
+                    plannedPrunes.push_back(PlannedPrune{entry->id, entry->workspacePath, entry->contentType});
                 }
             } else if (!isOfflineMetadata(meta)) {
                 meta["workspace_offline"] = true;
-                plannedOfflines.push_back(PlannedOffline{entry->id, meta.dump(), nextIsoAfter(entry->updatedAt)});
+                plannedOfflines.push_back(PlannedOffline{entry->id, entry->workspacePath, meta.dump(), nextIsoAfter(entry->updatedAt)});
             }
         }
     }
 
-    // Step (c): index remaining unindexed discovered media files (matching reconcileProjectIndex rules).
+    // Step (c): index remaining unindexed discovered media files, applying COPY_GRACE_MS deferral (CPP-23)
+    // when a newly discovered file matches a live indexed original (copy-then-delete move in progress).
+    const std::string projectKey = request.userId + ":" + folder->projectId;
+    const auto prevWaitIt = waitingCopies.find(projectKey);
+    const std::int64_t nowMs = transport::nowMs();
+    std::map<std::string, std::int64_t> stillWaiting;
     for (const auto& [rel, file] : discovered) {
         if (indexedPaths.contains(rel) || inFluxPaths.contains(rel)) continue;
         const std::string name = fileNameOf(rel);
@@ -2932,13 +4083,46 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
             ++errors;
             continue;
         }
+        bool matchesLiveCopy = false;
+        if (const auto liveIt = liveIndexedFingerprints.find({file.facts.size, *pHash});
+            liveIt != liveIndexedFingerprints.end()) {
+            for (const std::string& liveFull : liveIt->second) {
+                if (liveFull.empty()) {
+                    matchesLiveCopy = true;
+                    break;
+                }
+                const auto candFull = getFullHash(file);
+                if (candFull && *candFull == liveFull) {
+                    matchesLiveCopy = true;
+                    break;
+                }
+            }
+        }
+        if (matchesLiveCopy) {
+            std::string waitKey = rel;
+            waitKey.push_back('\0');
+            waitKey += *pHash;
+            std::int64_t since = nowMs;
+            if (prevWaitIt != waitingCopies.end()) {
+                if (const auto wit = prevWaitIt->second.find(waitKey); wit != prevWaitIt->second.end()) {
+                    since = wit->second;
+                }
+            }
+            if (nowMs - since < kCopyGraceMs) {
+                stillWaiting.emplace(std::move(waitKey), since);
+                continue;
+            }
+        }
         const std::string newId = transport::randomHex32();
         const std::string now = nowIso();
         const std::string metaJson = withFingerprint(Ordered::object(), file.facts, *pHash).dump();
         plannedCreates.push_back(PlannedCreate{newId, name, contentType, rel,
                                                static_cast<std::int64_t>(file.facts.size), metaJson, now});
         indexedPaths.insert(rel);
+        liveIndexedFingerprints[{file.facts.size, *pHash}].push_back(std::string());
     }
+    if (stillWaiting.empty()) waitingCopies.erase(projectKey);
+    else waitingCopies[projectKey] = std::move(stillWaiting);
 
     int updated = 0;
     int pruned = 0;
@@ -2958,16 +4142,23 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
         Transaction tx(db.get());
         if (!tx.open()) return failed(refuse(ErrorCode::Busy, "the database is busy"));
 
+        // CPP-19: recheck pending transfer placements inside the write transaction before mutating rows.
+        std::set<std::string> livePlacements;
+        collectPendingTransferPlacements(db.get(), request.userId, folder->projectId, livePlacements);
+
         for (const auto& u : plannedUpdates) {
+            if (livePlacements.contains(u.workspacePath)) continue;
             Statement stmt(db.get(),
                            u.clearContentHash
                                ? "UPDATE nodetool_assets SET name = ?, workspace_path = ?, size = ?, metadata = ?, "
                                  "content_hash = NULL, updated_at = ? WHERE id = ? AND user_id = ?"
                                : "UPDATE nodetool_assets SET name = ?, workspace_path = ?, size = ?, metadata = ?, "
                                  "updated_at = ? WHERE id = ? AND user_id = ?");
-            if (stmt.text(u.name).text(u.workspacePath).integer(u.size).text(u.metadataJson)
-                    .text(u.updatedAt).text(u.id).text(request.userId).done() &&
-                sqlite3_changes(db.get()) > 0) {
+            if (!stmt.text(u.name).text(u.workspacePath).integer(u.size).text(u.metadataJson)
+                     .text(u.updatedAt).text(u.id).text(request.userId).done()) {
+                return failed(refuse(ErrorCode::Internal, std::string("reconciliation update failed: ") + sqlite3_errmsg(db.get())));
+            }
+            if (sqlite3_changes(db.get()) > 0) {
                 pendingEvents.push_back(eventOf("asset", u.id, folder->projectId, wire::Change::Updated, u.updatedAt, request.userId));
                 if (u.isMove) {
                     ++moved;
@@ -2983,9 +4174,12 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
         }
 
         for (const auto& o : plannedOfflines) {
+            if (livePlacements.contains(o.workspacePath)) continue;
             Statement stmt(db.get(), "UPDATE nodetool_assets SET metadata = ?, updated_at = ? WHERE id = ? AND user_id = ?");
-            if (stmt.text(o.metadataJson).text(o.updatedAt).text(o.id).text(request.userId).done() &&
-                sqlite3_changes(db.get()) > 0) {
+            if (!stmt.text(o.metadataJson).text(o.updatedAt).text(o.id).text(request.userId).done()) {
+                return failed(refuse(ErrorCode::Internal, std::string("reconciliation offline update failed: ") + sqlite3_errmsg(db.get())));
+            }
+            if (sqlite3_changes(db.get()) > 0) {
                 ++offline;
                 offlineAssetIds.push_back(o.id);
                 pendingEvents.push_back(eventOf("asset", o.id, folder->projectId, wire::Change::Updated, o.updatedAt, request.userId));
@@ -2993,10 +4187,16 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
         }
 
         for (const auto& p : plannedPrunes) {
+            if (livePlacements.contains(p.workspacePath)) continue;
             if (!isAssetUnreferenced(db.get(), request.userId, p.id, drafts.get())) continue;
-            deleteTextDocumentVersionsIfPresent(db.get(), p.id);
+            if (!deleteTextDocumentVersionsIfPresent(db.get(), p.id)) {
+                return failed(refuse(ErrorCode::Internal, std::string("reconciliation version delete failed: ") + sqlite3_errmsg(db.get())));
+            }
             Statement del(db.get(), "DELETE FROM nodetool_assets WHERE id = ? AND user_id = ?");
-            if (del.text(p.id).text(request.userId).done() && sqlite3_changes(db.get()) > 0) {
+            if (!del.text(p.id).text(request.userId).done()) {
+                return failed(refuse(ErrorCode::Internal, std::string("reconciliation prune delete failed: ") + sqlite3_errmsg(db.get())));
+            }
+            if (sqlite3_changes(db.get()) > 0) {
                 ++pruned;
                 derivedToClean.emplace_back(p.id, p.contentType);
                 pendingEvents.push_back(eventOf("asset", p.id, folder->projectId, wire::Change::Deleted, nowIso(), request.userId));
@@ -3004,17 +4204,19 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
         }
 
         for (const auto& c : plannedCreates) {
+            if (livePlacements.contains(c.workspacePath)) continue;
             Statement ins(db.get(),
                           "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, "
                           "workspace_path, size, metadata, favorite, created_at, updated_at) "
                           "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)");
-            if (ins.text(c.id).text(request.userId).text(folder->projectId).text(request.userId)
+            if (!ins.text(c.id).text(request.userId).text(folder->projectId).text(request.userId)
                     .text(c.name).text(c.contentType).text(c.workspacePath).integer(c.size)
                     .text(c.metadataJson).text(c.createdAt).text(c.createdAt).done()) {
-                ++created;
-                createdAssetIds.push_back(c.id);
-                pendingEvents.push_back(eventOf("asset", c.id, folder->projectId, wire::Change::Created, c.createdAt, request.userId));
+                return failed(refuse(ErrorCode::Internal, std::string("reconciliation insert failed: ") + sqlite3_errmsg(db.get())));
             }
+            ++created;
+            createdAssetIds.push_back(c.id);
+            pendingEvents.push_back(eventOf("asset", c.id, folder->projectId, wire::Change::Created, c.createdAt, request.userId));
         }
 
         if (!tx.commit()) return failed(refuse(ErrorCode::Internal, "the rescan transaction could not commit"));
@@ -3024,6 +4226,8 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
         deleteDerivedFiles(assetsDir, request.userId, id, contentType, false);
     }
 
+    // CPP-25: keep only fixed-size scalar counters in the frame result header and place
+    // variable-length asset ID arrays into the frame payload JSON.
     GapOutcome out;
     out.events = std::move(pendingEvents);
     out.result = {
@@ -3037,11 +4241,13 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
         {"moved", moved},
         {"offline", offline},
         {"online", online},
+    };
+    out.responsePayload = Json{
         {"createdAssetIds", createdAssetIds},
         {"updatedAssetIds", updatedAssetIds},
         {"movedAssetIds", movedAssetIds},
         {"offlineAssetIds", offlineAssetIds},
-    };
+    }.dump();
     return out;
 }
 
@@ -3445,7 +4651,7 @@ Result<std::unique_ptr<GapStore>> GapStore::open(Options options) {
     (void)sqlite3_busy_timeout(db.get(), 30000);
     (void)exec(db.get(), "PRAGMA journal_mode = WAL");
     (void)exec(db.get(), "PRAGMA synchronous = NORMAL");
-    recover(db.get());
+    recover(db.get(), options.database);
 
     // Shared with the worker thread, which can outlive this call's frame.
     auto shared = std::make_shared<Shared>();
