@@ -382,6 +382,14 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
   },
   {
     ...guardedMedia(
+      "packages/higgsfield-nodes/src/higgsfield-base.ts",
+      "Higgsfield media input upload",
+      "Screens pass-through URLs with isSafePublicHttpsUrl and loads all other media refs through loadMediaRefBytes."
+    ),
+    guardedBy: ["isSafePublicHttpsUrl", "loadMediaRefBytes"]
+  },
+  {
+    ...guardedMedia(
       "packages/websocket/src/websocket-client-session.ts",
       "chat source images",
       "Held a third copy of the address table and screened only the first URL; both sites now take the shared policy."
