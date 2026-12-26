@@ -17,6 +17,7 @@ const mockResetDocumentStores = jest.fn();
 const mockGoogleConfigure = jest.fn();
 const mockGoogleHasPlayServices = jest.fn();
 const mockGoogleSignIn = jest.fn();
+const mockWsServiceDisconnect = jest.fn();
 
 jest.mock('../services/supabase', () => ({
   supabase: {
@@ -44,6 +45,12 @@ jest.mock('@react-native-google-signin/google-signin', () => ({
 
 jest.mock('../documents/documentStore', () => ({
   resetDocumentStores: () => mockResetDocumentStores(),
+}));
+
+jest.mock('../services/WebSocketService', () => ({
+  webSocketService: {
+    disconnect: () => mockWsServiceDisconnect(),
+  },
 }));
 
 import { useAuthStore } from './AuthStore';
@@ -170,7 +177,7 @@ describe('AuthStore', () => {
     expect(useAuthStore.getState().error).toBeNull();
   });
 
-  it('signOut clears cached document stores', async () => {
+  it('signOut clears cached document stores and disconnects webSocketService', async () => {
     mockSignOut.mockResolvedValue({ error: null });
 
     await act(async () => {
@@ -178,6 +185,40 @@ describe('AuthStore', () => {
     });
 
     expect(mockResetDocumentStores).toHaveBeenCalled();
+    expect(mockWsServiceDisconnect).toHaveBeenCalled();
+  });
+
+  it('receives TOKEN_REFRESHED after signOut and re-login with Google', async () => {
+    mockGetSession.mockResolvedValue({ data: { session: null }, error: null });
+    await act(async () => {
+      await useAuthStore.getState().initialize();
+    });
+
+    mockSignOut.mockResolvedValue({ error: null });
+    await act(async () => {
+      await useAuthStore.getState().signOut();
+    });
+
+    const initialSession = { access_token: 'first', user: { id: 'g1' } };
+    mockGoogleHasPlayServices.mockResolvedValue(true);
+    mockGoogleSignIn.mockResolvedValue({ data: { idToken: 'google-tok' } });
+    mockSignInWithIdToken.mockResolvedValue({
+      data: { session: initialSession, user: initialSession.user },
+      error: null,
+    });
+
+    await act(async () => {
+      await useAuthStore.getState().signInWithGoogle();
+    });
+
+    expect(authChangeCallback).not.toBeNull();
+    const refreshedSession = { access_token: 'refreshed', user: { id: 'g1' } };
+    act(() => {
+      authChangeCallback!('TOKEN_REFRESHED', refreshedSession);
+    });
+
+    expect(useAuthStore.getState().session).toEqual(refreshedSession);
+    expect(useAuthStore.getState().state).toBe('logged_in');
   });
 
   it('initialize binds token auto-refresh to AppState once', async () => {
@@ -251,7 +292,42 @@ describe('AuthStore', () => {
     expect(useAuthStore.getState().state).toBe('logged_out');
   });
 
-  it('cleanup unsubscribes from auth changes', async () => {
+  it('handleSessionExpired disconnects webSocketService and re-subscribes on re-login', async () => {
+    mockGetSession.mockResolvedValue({
+      data: { session: { access_token: 'old', user: { id: 'u1' } } },
+      error: null,
+    });
+    await act(async () => {
+      await useAuthStore.getState().initialize();
+    });
+
+    await act(async () => {
+      useAuthStore.getState().handleSessionExpired();
+    });
+
+    expect(mockWsServiceDisconnect).toHaveBeenCalled();
+    expect(mockUnbindAuthRefresh).toHaveBeenCalled();
+
+    const newSession = { access_token: 'relogged', user: { id: 'u1' } };
+    mockGoogleHasPlayServices.mockResolvedValue(true);
+    mockGoogleSignIn.mockResolvedValue({ data: { idToken: 'google-tok' } });
+    mockSignInWithIdToken.mockResolvedValue({
+      data: { session: newSession, user: newSession.user },
+      error: null,
+    });
+
+    await act(async () => {
+      await useAuthStore.getState().signInWithGoogle();
+    });
+
+    const refreshedSession = { access_token: 'refreshed-2', user: { id: 'u1' } };
+    act(() => {
+      authChangeCallback!('TOKEN_REFRESHED', refreshedSession);
+    });
+    expect(useAuthStore.getState().session).toEqual(refreshedSession);
+  });
+
+  it('cleanup unsubscribes from auth changes and unbinds AppState refresh listener', async () => {
     mockGetSession.mockResolvedValue({ data: { session: null }, error: null });
 
     await act(async () => {
@@ -259,12 +335,15 @@ describe('AuthStore', () => {
     });
 
     expect(useAuthStore.getState()._authSubscription).not.toBeNull();
+    mockUnbindAuthRefresh.mockClear();
 
     act(() => {
       useAuthStore.getState().cleanup();
+      useAuthStore.getState().cleanup();
     });
 
-    expect(mockUnsubscribe).toHaveBeenCalled();
+    expect(mockUnsubscribe).toHaveBeenCalledTimes(1);
+    expect(mockUnbindAuthRefresh).toHaveBeenCalledTimes(1);
     expect(useAuthStore.getState()._authSubscription).toBeNull();
   });
 
