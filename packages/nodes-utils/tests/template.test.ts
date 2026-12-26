@@ -63,4 +63,27 @@ describe("renderTemplate", () => {
   it("returns the template unchanged when there are no variables", () => {
     expect(renderTemplate("plain {{ x }} {y}", {})).toBe("plain {{ x }} {y}");
   });
+
+  it("ignores prototype-chain properties when not own keys of vars", () => {
+    expect(
+      renderTemplate(
+        "{{ toString }} {{ constructor }} {{ valueOf }} {toString} {constructor}",
+        { name: "Ada" }
+      )
+    ).toBe(
+      "{{ toString }} {{ constructor }} {{ valueOf }} {toString} {constructor}"
+    );
+    const nullProtoVars = Object.assign(Object.create(null), { name: "Ada" });
+    expect(renderTemplate("{{ name }} {name}", nullProtoVars)).toBe("Ada Ada");
+  });
+
+  it("substitutes in a single pass without cascading into replaced values", () => {
+    expect(renderTemplate("{{ a }}", { a: "{b}", b: "secret" })).toBe("{b}");
+    expect(renderTemplate("{a}", { a: "{b}", b: "secret" })).toBe("{b}");
+    expect(renderTemplate("{a}", { a: "{{ b }}", b: "secret" })).toBe("{{ b }}");
+    expect(renderTemplate("{{ a }}", { a: "{{ b }}", b: "secret" })).toBe(
+      "{{ b }}"
+    );
+    expect(renderTemplate("{{{ a }}}", { a: "b", b: "secret" })).toBe("{b}");
+  });
 });

@@ -9,12 +9,14 @@ import {
   rm,
   stat,
   symlink,
+  unlink,
   writeFile
 } from "node:fs/promises";
 import { existsSync, promises as fsPromises } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  assertSaveTargetIsOwn,
   folderPathOf,
   resolveSaveFolder,
   resolveSaveTarget,
@@ -440,5 +442,127 @@ describe("a save with Save to workspace off in a run with a workspace", () => {
         expect(await readFile(theirs, "utf8")).toBe("their bytes");
       }
     );
+
+    it("refuses a link at the name swapped to point outside the workspace", async () => {
+      const victim = path.join(outside, "victim.txt");
+      await writeFile(victim, "outside bytes");
+      const target = path.join(dir, "out.txt");
+      await symlink(victim, target);
+      await expect(writeSaveTargetFile(run(), target, "new")).rejects.toThrow(
+        WorkspacePathError
+      );
+      expect(await readFile(victim, "utf8")).toBe("outside bytes");
+    });
+
+    it.runIf(existsSync("/proc/self/fd"))(
+      "refuses a parent directory swapped to point outside the workspace",
+      async () => {
+        await mkdir(path.join(dir, "renders"));
+        await rename(path.join(dir, "renders"), path.join(dir, "renders-moved"));
+        await symlink(outside, path.join(dir, "renders"), "dir");
+
+        const freshTarget = path.join(dir, "renders", "fresh.png");
+        for (const exclusive of [true, false]) {
+          await expect(
+            writeSaveTargetFile(run(), freshTarget, "new", { exclusive })
+          ).rejects.toThrow(WorkspacePathError);
+          expect(existsSync(path.join(outside, "fresh.png"))).toBe(false);
+        }
+
+        const existingOutside = path.join(outside, "victim.png");
+        await writeFile(existingOutside, "outside bytes");
+        const existingTarget = path.join(dir, "renders", "victim.png");
+        await expect(
+          writeSaveTargetFile(run(), existingTarget, "new")
+        ).rejects.toThrow(WorkspacePathError);
+        expect(await readFile(existingOutside, "utf8")).toBe("outside bytes");
+      }
+    );
+
+    it("does not create a file in a reserved directory when an existing file's parent is swapped before open", async () => {
+      await mkdir(path.join(dir, "renders"));
+      const target = path.join(dir, "renders", "a.png");
+      await writeFile(target, "old");
+
+      const realLstat = fsPromises.lstat.bind(fsPromises);
+      const spy = vi.spyOn(fsPromises, "lstat").mockImplementation((async (
+        p: string
+      ) => {
+        const looked = await realLstat(p);
+        if (p === target) {
+          await rename(path.join(dir, "renders"), path.join(dir, "renders-moved"));
+          await symlink(
+            path.join(dir, ".nodetool"),
+            path.join(dir, "renders"),
+            "dir"
+          );
+        }
+        return looked;
+      }) as typeof fsPromises.lstat);
+      try {
+        await expect(writeSaveTargetFile(run(), target, "new")).rejects.toThrow(
+          WorkspaceReservedPathError
+        );
+      } finally {
+        spy.mockRestore();
+      }
+      expect(existsSync(path.join(dir, ".nodetool", "a.png"))).toBe(false);
+    });
+
+    it("retries cleanly when an existing file is removed before non-exclusive open", async () => {
+      await mkdir(path.join(dir, "renders"));
+      const target = path.join(dir, "renders", "vanished.txt");
+      await writeFile(target, "old");
+
+      const realLstat = fsPromises.lstat.bind(fsPromises);
+      let unlinkedOnce = false;
+      const spy = vi.spyOn(fsPromises, "lstat").mockImplementation((async (
+        p: string
+      ) => {
+        const looked = await realLstat(p);
+        if (p === target && !unlinkedOnce) {
+          unlinkedOnce = true;
+          await unlink(target);
+        }
+        return looked;
+      }) as typeof fsPromises.lstat);
+      try {
+        expect(await writeSaveTargetFile(run(), target, "recreated")).toBe(true);
+      } finally {
+        spy.mockRestore();
+      }
+      expect(await readFile(target, "utf8")).toBe("recreated");
+    });
+  });
+
+  describe("when the workspace root does not exist yet", () => {
+    it("still refuses .nodetool/ without creating the workspace root", async () => {
+      const missingRoot = path.join(dir, "not-created-yet");
+      await expect(
+        assertSaveTargetIsOwn(
+          { workspaceDir: missingRoot },
+          path.join(missingRoot, ".nodetool", "project.json")
+        )
+      ).rejects.toThrow(WorkspaceReservedPathError);
+      expect(existsSync(missingRoot)).toBe(false);
+
+      await expect(
+        resolveSaveTarget({
+          folder: "",
+          filename: ".nodetool/project.json",
+          saveToWorkspace: false,
+          workspaceDir: missingRoot
+        })
+      ).rejects.toThrow(WorkspaceReservedPathError);
+      expect(existsSync(missingRoot)).toBe(false);
+
+      await expect(
+        assertSaveTargetIsOwn(
+          { workspaceDir: missingRoot },
+          path.join(missingRoot, "renders", "out.txt")
+        )
+      ).resolves.toBeUndefined();
+      expect(existsSync(missingRoot)).toBe(false);
+    });
   });
 });

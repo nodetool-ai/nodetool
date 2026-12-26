@@ -14,6 +14,7 @@
  *    other. `uniqueFilePath` numbers them `name_1.ext`, `name_2.ext`, …
  */
 import {
+  WorkspacePathError,
   assertLocalPathIsOwn,
   createLocalWorkspace,
   saveRunFileAsset,
@@ -254,19 +255,65 @@ export async function assertSaveTargetIsOwn(
 ): Promise<void> {
   const root = run?.workspace?.localDir ?? run?.workspaceDir ?? null;
   if (!root) return;
-  // Nothing can be nested in a folder that does not exist yet, and the check
-  // must not create it.
   const fs = await loadNodeFsPromises();
-  try {
-    await fs.stat(root);
-  } catch {
-    return;
-  }
-  // A run with only a directory still learns of a folder by its mark.
+  // A run with only a directory still learns of a nested folder by its mark
+  // once the root exists, without creating the root as a side effect of
+  // checking it. When the root does not exist yet, lexical checks still
+  // refuse reserved paths like `.nodetool/`.
+  const rootExists = await fs
+    .stat(root)
+    .then((info) => info.isDirectory(), () => false);
   const workspace = run?.workspace?.isNestedFolder
     ? { isNestedFolder: run.workspace.isNestedFolder.bind(run.workspace) }
-    : createLocalWorkspace(root);
+    : rootExists
+      ? createLocalWorkspace(root)
+      : { isNestedFolder: async (): Promise<boolean> => false };
   await assertLocalPathIsOwn(workspace, root, target, target, { write: true });
+}
+
+function isStrictlyWithinDir(
+  dir: string,
+  candidate: string,
+  path: Awaited<ReturnType<typeof loadNodePath>>
+): boolean {
+  const rel = path.relative(dir, candidate);
+  return (
+    rel !== "" &&
+    rel !== ".." &&
+    !rel.startsWith(`..${path.sep}`) && // key-boundary-ok: sep anchors the parent path component of a path.relative result.
+    !path.isAbsolute(rel)
+  );
+}
+
+/**
+ * Re-check a target after symlink resolution or opening via `/proc/self/fd`.
+ * In addition to refusing reserved/nested workspace paths at `resolvedTarget`,
+ * a target that was lexically inside the workspace root must stay inside the
+ * real workspace root rather than escaping through a swapped symlink.
+ */
+async function assertResolvedTargetIsOwn(
+  run: Pick<SaveFolderOptions, "workspace" | "workspaceDir"> | null | undefined,
+  originalTarget: string,
+  resolvedTarget: string
+): Promise<void> {
+  await assertSaveTargetIsOwn(run, resolvedTarget);
+  const root = run?.workspace?.localDir ?? run?.workspaceDir ?? null;
+  if (!root) return;
+  const fs = await loadNodeFsPromises();
+  const path = await loadNodePath();
+  const resolvedRoot = path.resolve(root);
+  const realRoot = await fs.realpath(resolvedRoot).catch(() => resolvedRoot);
+  const resolvedOriginal = path.resolve(originalTarget);
+  const originalInsideRoot =
+    isStrictlyWithinDir(resolvedRoot, resolvedOriginal, path) ||
+    isStrictlyWithinDir(realRoot, resolvedOriginal, path);
+  if (!originalInsideRoot) return;
+  const realResolved = await fs
+    .realpath(resolvedTarget)
+    .catch(() => path.resolve(resolvedTarget));
+  if (!isStrictlyWithinDir(realRoot, realResolved, path)) {
+    throw new WorkspacePathError(originalTarget);
+  }
 }
 
 /** Whether `error` is a Node system error with `code`. */
@@ -361,25 +408,24 @@ export async function writeSaveTargetFile(
             `not create a file through a link. Choose another name.`
         );
       }
-      await assertSaveTargetIsOwn(run, opening);
+      await assertResolvedTargetIsOwn(run, target, opening);
       existed = "file";
     }
     const creates = exclusive || existed === "none";
     const flags =
       constants.O_WRONLY |
-      constants.O_CREAT |
       (constants.O_NOFOLLOW ?? 0) |
-      (creates ? constants.O_EXCL : 0);
+      (creates ? constants.O_CREAT | constants.O_EXCL : 0);
     let handle: FileHandle;
     try {
       handle = await fs.open(opening, flags, 0o666);
     } catch (error) {
       if (!(error instanceof Error)) throw error;
-      if (hasCode(error, "EEXIST")) {
+      if (hasCode(error, "EEXIST") || (!creates && hasCode(error, "ENOENT"))) {
         if (exclusive) return false;
         if (attempt < SAVE_OPEN_ATTEMPTS) {
-          // A file appeared at the name since it was found absent. The path
-          // may lead somewhere else now, so it is checked again.
+          // A file appeared or vanished at the name since it was checked. The
+          // path may lead somewhere else now, so it is checked again.
           await assertSaveTargetIsOwn(run, target);
           continue;
         }
@@ -403,7 +449,7 @@ export async function writeSaveTargetFile(
         .catch(() => null);
       if (opened !== null && opened !== opening) {
         try {
-          await assertSaveTargetIsOwn(run, opened);
+          await assertResolvedTargetIsOwn(run, target, opened);
         } catch (refusal) {
           if (creates) await removeCreatedFile(fs, handle, opened);
           throw refusal;
