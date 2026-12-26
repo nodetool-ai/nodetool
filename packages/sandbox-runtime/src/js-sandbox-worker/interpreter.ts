@@ -126,25 +126,56 @@ export function registerTypedArraySerializers(): void {
     "Int32Array",
     "Uint32Array",
     "Float32Array",
-    "Float64Array"
+    "Float64Array",
+    "BigInt64Array",
+    "BigUint64Array"
   ];
   for (const name of typedArrayNames) {
     addSerializer(name, (ctx, handle) => {
-      const bufferHandle = ctx.getProp(handle, "buffer");
+      let bufferHandle: ReturnType<typeof ctx.getProp> | undefined;
+      let byteOffsetHandle: ReturnType<typeof ctx.getProp> | undefined;
+      let byteLengthHandle: ReturnType<typeof ctx.getProp> | undefined;
       try {
+        bufferHandle = ctx.getProp(handle, "buffer");
+        byteOffsetHandle = ctx.getProp(handle, "byteOffset");
+        byteLengthHandle = ctx.getProp(handle, "byteLength");
+        if (
+          ctx.typeof(bufferHandle) !== "object" ||
+          ctx.typeof(byteOffsetHandle) !== "number" ||
+          ctx.typeof(byteLengthHandle) !== "number"
+        ) {
+          return undefined;
+        }
+        const byteOffset = ctx.getNumber(byteOffsetHandle);
+        const byteLength = ctx.getNumber(byteLengthHandle);
+        if (
+          !Number.isInteger(byteOffset) ||
+          !Number.isInteger(byteLength) ||
+          byteOffset < 0 ||
+          byteLength < 0
+        ) {
+          return undefined;
+        }
         // `getArrayBuffer` hands back a Lifetime that owns a view into the
         // guest heap, not a plain value. Dropping it leaks the underlying
         // object, and enough leaks trip `list_empty(&rt->gc_obj_list)` in
         // JS_FreeRuntime — an Emscripten abort that kills the run *after* it
-        // produced its answer. Copy out, then release.
+        // produced its answer. Copy out the view's slice, then release.
         const ab = ctx.getArrayBuffer(bufferHandle);
         try {
-          return Uint8Array.from(ab.value);
+          if (byteOffset + byteLength > ab.value.byteLength) {
+            return undefined;
+          }
+          return ab.value.slice(byteOffset, byteOffset + byteLength);
         } finally {
           ab.dispose();
         }
+      } catch {
+        return undefined;
       } finally {
-        bufferHandle.dispose();
+        byteLengthHandle?.dispose();
+        byteOffsetHandle?.dispose();
+        bufferHandle?.dispose();
       }
     });
   }
@@ -1501,6 +1532,24 @@ ${skippedGlobalNames
   .join("\n")}`
 }
 ${DELETED_GUEST_GLOBALS.map((n) => `delete globalThis.${n};`).join("\n")}
+{
+  const __disabledCodeGen = function () {
+    throw new TypeError("Dynamic code generation is disabled in the sandbox");
+  };
+  for (const __fnProto of [
+    Object.getPrototypeOf(function () {}),
+    Object.getPrototypeOf(async function () {}),
+    Object.getPrototypeOf(function* () {}),
+    Object.getPrototypeOf(async function* () {})
+  ]) {
+    Object.defineProperty(__fnProto, "constructor", {
+      value: __disabledCodeGen,
+      writable: false,
+      enumerable: false,
+      configurable: false
+    });
+  }
+}
 ${
   wasmCall === undefined
     ? ""
@@ -1564,9 +1613,12 @@ export default true;`,
       // place. CodeNode relies on this to make its `state` object persist
       // across invocations.
       let syncedGlobals: Record<string, unknown> | undefined;
-      if (syncTargetNames.length > 0) {
+      const safeSyncTargetNames = syncTargetNames.filter(
+        (name) => name !== "__proto__"
+      );
+      if (safeSyncTargetNames.length > 0) {
         const syncStartedAt = performance.now();
-        const extractor = `export default globalThis.${GUEST_MARSHAL_GLOBAL}({${syncTargetNames
+        const extractor = `export default globalThis.${GUEST_MARSHAL_GLOBAL}({${safeSyncTargetNames
           .map(
             (n) =>
               `${n}: (typeof ${n} !== 'undefined' && ${n} !== null) ? ${n} : null`
@@ -1576,7 +1628,18 @@ export default true;`,
         if (syncResp.ok) {
           const decoded = decodeGuestPayload(syncResp.data);
           if (isObjectLike(decoded)) {
-            syncedGlobals = decoded;
+            const filtered: Record<string, unknown> = {};
+            for (const name of safeSyncTargetNames) {
+              if (Object.hasOwn(decoded, name)) {
+                Object.defineProperty(filtered, name, {
+                  value: decoded[name],
+                  writable: true,
+                  enumerable: true,
+                  configurable: true
+                });
+              }
+            }
+            syncedGlobals = filtered;
           }
         }
         syncMs = performance.now() - syncStartedAt;
