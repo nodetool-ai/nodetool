@@ -55,7 +55,7 @@ import {
   nodetoolDirFromRow,
   workspaceFromRow
 } from "@nodetool-ai/execution/service";
-import { withDocumentFolder } from "./document-file-sync.js";
+import { withDocumentFolder } from "./document-folder-override.js";
 import { trashFolder } from "./folder-trash.js";
 
 const log = createLogger("nodetool.project-services.delete");
