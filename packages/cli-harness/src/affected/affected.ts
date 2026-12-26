@@ -137,6 +137,9 @@ export interface AffectedResult {
   commands: string[];
 }
 
+/** A test file, as distinct from a helper or fixture other suites may import. */
+const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
+
 /** Top-level non-package workspaces that consume packages but have no dependents. */
 export const TOP_LEVEL_WORKSPACES = ["web", "electron", "mobile"] as const;
 
@@ -187,17 +190,29 @@ export function computeAffected(
   const dependents = buildDependents(packages);
 
   const changed = new Set<string>();
+  // Workspaces with a change other packages can observe. A test file under
+  // `packages/<pkg>/tests/` is a leaf: no source or other suite imports a
+  // `*.test.*` file, so it selects its own package and no dependents.
+  const seeds = new Set<string>();
   const unmatched: string[] = [];
   for (const file of changedFiles) {
     const ws = matchWorkspace(file, packages);
-    if (ws) changed.add(ws);
-    else unmatched.push(file);
+    if (!ws) {
+      unmatched.push(file);
+      continue;
+    }
+    changed.add(ws);
+    const norm = file.replace(/^\.\//, "").replace(/\\/g, "/");
+    const dir = byName.get(ws)?.dir;
+    const testFile = dir !== undefined && dir.startsWith("packages/") &&
+      norm.startsWith(`${dir}/tests/`) && TEST_FILE.test(norm);
+    if (!testFile) seeds.add(ws);
   }
 
   // Downstream closure: a change to X affects X and everything that depends on
   // X (transitively). Top-level workspaces (web/electron) have no dependents.
   const affected = new Set<string>(changed);
-  const queue = [...changed];
+  const queue = [...seeds];
   while (queue.length > 0) {
     const name = queue.shift()!;
     for (const dependent of dependents.get(name) ?? []) {
