@@ -7,6 +7,7 @@ export * from "./missing-runtime-package.js";
 export * from "./runtime-npm-packages.js";
 export * from "./local-providers.js";
 export type { DocumentOp } from "./document-ops.js";
+export * from "./document-ops/index.js";
 export * from "./supervisor.js";
 export * from "./ws-commands.js";
 export * from "./bridge-frames.js";

@@ -60,6 +60,18 @@
       "import": "./dist/app-document-saves.js",
       "default": "./dist/app-document-saves.js"
     },
+    "./backend": {
+      "nodetool-dev": "./src/backend/index.ts",
+      "types": "./dist/backend/index.d.ts",
+      "import": "./dist/backend/index.js",
+      "default": "./dist/backend/index.js"
+    },
+    "./optimistic": {
+      "nodetool-dev": "./src/optimistic/index.ts",
+      "types": "./dist/optimistic/index.d.ts",
+      "import": "./dist/optimistic/index.js",
+      "default": "./dist/optimistic/index.js"
+    },
     "./chat-module": {
       "nodetool-dev": "./src/chat-module.ts",
       "types": "./dist/chat-module.d.ts",
