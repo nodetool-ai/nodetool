@@ -560,8 +560,6 @@ function generateFile(namespace: string, nodes: NodeInfo[]): string {
     baseOpts.push(`outputNames: [${outputNames}]`);
     baseOpts.push(`outputTypes: ${JSON.stringify(Object.fromEntries(meta.outputs.map((out) => [out.name, typeMetaToString(out.type)])))}`);
     if (defaultOutput) baseOpts.push(`defaultOutput: ${defaultOutput}`);
-    if (meta.supports_dynamic_outputs)
-      baseOpts.push("supportsDynamicOutputs: true");
     if (meta.is_streaming_output) baseOpts.push("streaming: true");
     if (meta.is_streaming_input) baseOpts.push("streamingInput: true");
     if (meta.input_mode) baseOpts.push(`inputMode: ${JSON.stringify(meta.input_mode)}`);

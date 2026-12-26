@@ -1,7 +1,7 @@
 // Built from @nodetool-ai/dsl by scripts/build.mjs — do not edit
 import { createNode } from "../core.js";
 function structuredOutputGenerator(inputs, options) {
-  return createNode("nodetool.generators.StructuredOutputGenerator", inputs, { id: options?.id, outputNames: [], outputTypes: {}, supportsDynamicOutputs: true });
+  return createNode("nodetool.generators.StructuredOutputGenerator", inputs, { id: options?.id, outputNames: [], outputTypes: {} });
 }
 function dataGenerator(inputs, options) {
   return createNode("nodetool.generators.DataGenerator", inputs, { id: options?.id, outputNames: ["record", "dataframe", "index"], outputTypes: { "record": "dict", "dataframe": "dataframe", "index": "int" }, streaming: true, inputMode: "buffered", outputCorrelation: { "record": { "kind": "iteration", "source": "__execution__", "group": "items" }, "index": { "kind": "iteration", "source": "__execution__", "group": "items" }, "dataframe": { "kind": "single", "source": "__execution__" } } });

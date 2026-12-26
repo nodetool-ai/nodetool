@@ -34,7 +34,7 @@ function document(inputs, options) {
   return createNode("nodetool.constant.Document", inputs, { id: options?.id, outputNames: ["output", "text"], outputTypes: { "output": "document", "text": "str" } });
 }
 function sketch(inputs, options) {
-  return createNode("nodetool.constant.Sketch", inputs, { id: options?.id, outputNames: ["output", "image", "mask", "layers"], outputTypes: { "output": "sketch", "image": "image", "mask": "image", "layers": "list[image]" }, supportsDynamicOutputs: true });
+  return createNode("nodetool.constant.Sketch", inputs, { id: options?.id, outputNames: ["output", "image", "mask", "layers"], outputTypes: { "output": "sketch", "image": "image", "mask": "image", "layers": "list[image]" } });
 }
 function timeline(inputs, options) {
   return createNode("nodetool.constant.Timeline", inputs, { id: options?.id, outputNames: ["output"], outputTypes: { "output": "timeline" }, defaultOutput: "output" });

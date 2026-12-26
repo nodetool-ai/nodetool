@@ -14,5 +14,5 @@ export interface SubgraphOutputs {
 
 /** Execute an inline sub-graph as an isolated workflow. Inputs/outputs are derived from inner Input/Output nodes. */
 export function subgraph(inputs: SubgraphInputs, options?: NodeOptions): NodeWithOutputs<SubgraphOutputs> {
-  return createNode("nodetool.workflows.subgraph.Subgraph", inputs, { id: options?.id, outputNames: [], outputTypes: {}, supportsDynamicOutputs: true, streaming: true, inputMode: "buffered", outputCorrelation: {"output":{"kind":"single","source":"__execution__"}} });
+  return createNode("nodetool.workflows.subgraph.Subgraph", inputs, { id: options?.id, outputNames: [], outputTypes: {}, streaming: true, inputMode: "buffered", outputCorrelation: {"output":{"kind":"single","source":"__execution__"}} });
 }

@@ -285,7 +285,7 @@ export interface SketchOutputs {
  * - Expose flattened image, mask, and layer outputs for downstream nodes
  */
 export function sketch(inputs: SketchInputs, options?: NodeOptions): NodeWithOutputs<SketchOutputs> {
-  return createNode("nodetool.constant.Sketch", inputs, { id: options?.id, outputNames: ["output", "image", "mask", "layers"], outputTypes: {"output":"sketch","image":"image","mask":"image","layers":"list[image]"}, supportsDynamicOutputs: true });
+  return createNode("nodetool.constant.Sketch", inputs, { id: options?.id, outputNames: ["output", "image", "mask", "layers"], outputTypes: {"output":"sketch","image":"image","mask":"image","layers":"list[image]"} });
 }
 
 // Timeline — nodetool.constant.Timeline

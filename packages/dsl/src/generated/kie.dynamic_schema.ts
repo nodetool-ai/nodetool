@@ -24,5 +24,5 @@ export interface KieAIOutputs {
  * - Access the full kie.ai catalog dynamically
  */
 export function kieAI(inputs: KieAIInputs, options?: NodeOptions): NodeWithOutputs<KieAIOutputs> {
-  return createNode("kie.dynamic_schema.KieAI", inputs, { id: options?.id, outputNames: [], outputTypes: {}, supportsDynamicOutputs: true });
+  return createNode("kie.dynamic_schema.KieAI", inputs, { id: options?.id, outputNames: [], outputTypes: {} });
 }

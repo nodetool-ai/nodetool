@@ -16,10 +16,24 @@ import type {
   NodeDescriptor as GraphNodeDescriptor,
   NodeUpdate
 } from "@nodetool-ai/protocol";
+import { readCatalogNodes } from "@nodetool-ai/node-catalog";
 import { MissingPackError, MissingRuntimePackageError } from "@nodetool-ai/protocol";
 
 /** The one node type whose streaming-input mode is decided per instance. */
 const CODE_NODE_TYPE = "nodetool.code.Code";
+
+let cachedDynamicOutputNodeTypes: Set<string> | null = null;
+
+function catalogSupportsDynamicOutputs(nodeType: string): boolean {
+  if (cachedDynamicOutputNodeTypes === null) {
+    cachedDynamicOutputNodeTypes = new Set(
+      readCatalogNodes()
+        .filter((entry) => entry.metadata.supports_dynamic_outputs)
+        .map((entry) => entry.node_type)
+    );
+  }
+  return cachedDynamicOutputNodeTypes.has(nodeType);
+}
 
 export interface OutputHandle<T> {
   readonly __brand: "OutputHandle";
@@ -357,7 +371,8 @@ export function createNode<
     ...outputNames,
     ...Object.keys(opts?.dynamicOutputs ?? {})
   ]);
-  const allowDynamicOutputs = opts?.supportsDynamicOutputs === true;
+  const allowDynamicOutputs =
+    opts?.supportsDynamicOutputs ?? catalogSupportsDynamicOutputs(nodeType);
   const output = Object.freeze(((slot?: string) => {
     const resolvedSlot = slot ?? defaultOutput;
     if (!resolvedSlot) {
