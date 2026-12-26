@@ -104,7 +104,12 @@ export async function instantiateWasmKernels(
             params.push(0);
           } else {
             const array = "in" in arg ? arg.in : "out" in arg ? arg.out : arg.inout;
-            const ptr = malloc(Math.max(1, array.byteLength)) ?? 0;
+            if (array.byteLength > 0xffffffff) {
+              throw new RangeError(
+                `Buffer exceeds 32-bit WebAssembly address space (${array.byteLength} bytes)`
+              );
+            }
+            const ptr = (malloc(Math.max(1, array.byteLength)) ?? 0) >>> 0;
             if (ptr === 0) {
               throw new Error(`The kernel module is out of memory (${array.byteLength} bytes)`);
             }

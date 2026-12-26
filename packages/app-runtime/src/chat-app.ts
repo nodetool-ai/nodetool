@@ -528,12 +528,43 @@ export const previewAppValue = (value: unknown): unknown => {
   return String(value);
 };
 
+const hasNonEmptyText = (value: unknown): boolean =>
+  isString(value) && value.trim().length > 0;
+
+const hasInlineData = (value: unknown): boolean => {
+  if (value == null) return false;
+  if (isString(value)) return value.trim().length > 0;
+  if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) {
+    return value.byteLength > 0;
+  }
+  if (Array.isArray(value)) return value.length > 0;
+  if (isRecord(value)) return Object.keys(value).length > 0;
+  return true;
+};
+
+const isEmptyTypedRef = (value: Record<string, unknown>): boolean => {
+  if (value.type === "color") {
+    return !hasNonEmptyText(value.value);
+  }
+  return !(
+    hasNonEmptyText(value.uri) ||
+    hasNonEmptyText(value.asset_id) ||
+    hasNonEmptyText(value.temp_id) ||
+    hasNonEmptyText(value.id) ||
+    hasNonEmptyText(value.text) ||
+    hasInlineData(value.data) ||
+    isRecord(value.texture) ||
+    isRecord(value.bitmap)
+  );
+};
+
 const isEmptyValue = (value: unknown): boolean =>
   value === undefined ||
   value === null ||
-  value === "" ||
-  (Array.isArray(value) && value.length === 0) ||
-  (isRecord(value) && isString(value.type) && !value.uri && !value.asset_id && !value.data);
+  (isString(value) && value.trim().length === 0) ||
+  (Array.isArray(value) &&
+    (value.length === 0 || value.every(isEmptyValue))) ||
+  (isRecord(value) && isString(value.type) && isEmptyTypedRef(value));
 
 export interface ChatAppOperationState {
   id: string;

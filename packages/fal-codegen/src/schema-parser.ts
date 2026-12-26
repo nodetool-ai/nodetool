@@ -282,36 +282,65 @@ export class SchemaParser {
         }
       }
 
-      // Check for enum — either top-level or inside anyOf/oneOf variants
+      // Check for enum — top-level, via $ref, or inside anyOf/oneOf variants
       let enumRef: string | undefined;
-      let enumValues: string[] | undefined;
-      const declaredOptions = (schema: AnyRecord): string[] | undefined => {
-        if ("enum" in schema) return schema["enum"] as string[];
+      const extractEnumValues = (
+        schema: AnyRecord,
+        seen: Set<AnyRecord> = new Set()
+      ): string[] | undefined => {
+        if (!schema || typeof schema !== "object") return undefined;
+        const resolved =
+          "$ref" in schema ? this._resolveRef(this._rootSchema, schema) : schema;
+        if (!resolved || typeof resolved !== "object" || seen.has(resolved)) {
+          return undefined;
+        }
+        seen.add(resolved);
+
+        if ("enum" in resolved && Array.isArray(resolved["enum"])) {
+          const valid = (resolved["enum"] as unknown[]).filter(
+            (v): v is string => v !== null && v !== undefined
+          );
+          if (valid.length > 0) return valid;
+        }
         // JSON Schema `const` is an enum of one, and FAL uses it where an
         // endpoint accepts a single value: `fal-ai/veo3.1/reference-to-video`
         // declares `duration: {const: "8s"}` where its image-to-video sibling
         // declares `enum: ["4s", "6s", "8s"]`. Read as no options at all, the
         // endpoint looked unconstrained and the app offered clip lengths FAL
         // does not sell there.
-        if ("const" in schema) return [schema["const"] as string];
-        return undefined;
-      };
-      enumValues = declaredOptions(prop as AnyRecord);
-      if (!enumValues) {
-        // Look for enum inside anyOf/oneOf (common FAL pattern:
+        if (
+          "const" in resolved &&
+          resolved["const"] !== null &&
+          resolved["const"] !== undefined
+        ) {
+          return [resolved["const"] as string];
+        }
+
+        // Look for enum/const options inside anyOf/oneOf (common FAL pattern:
         // anyOf: [{$ref: "#/.../ImageSize"}, {type: "string", enum: [...]}])
-        const variants = ((prop as AnyRecord)["anyOf"] ??
-          (prop as AnyRecord)["oneOf"]) as AnyRecord[] | undefined;
-        if (variants) {
+        const variants = (resolved["anyOf"] ?? resolved["oneOf"]) as
+          | AnyRecord[]
+          | undefined;
+        if (Array.isArray(variants)) {
+          const collected: string[] = [];
+          const seenValues = new Set<unknown>();
           for (const variant of variants) {
-            const options = declaredOptions(variant);
+            const options = extractEnumValues(variant, seen);
             if (options) {
-              enumValues = options;
-              break;
+              for (const opt of options) {
+                if (!seenValues.has(opt)) {
+                  seenValues.add(opt);
+                  collected.push(opt);
+                }
+              }
             }
           }
+          if (collected.length > 0) return collected;
         }
-      }
+
+        return undefined;
+      };
+      const enumValues = extractEnumValues(prop as AnyRecord);
       if (enumValues) {
         const enumName = this._generateEnumName(name);
         const enumDef: EnumDef = {
@@ -622,16 +651,15 @@ export class SchemaParser {
 
     for (const [key, subProp] of Object.entries(properties)) {
       const keyLower = key.toLowerCase();
-      if (keyLower.endsWith("_url")) {
-        if (keyLower.includes("video")) {
-          nestedAssetKey = key;
-        } else if (keyLower.includes("image")) {
-          nestedAssetKey = key;
-        } else if (keyLower.includes("audio")) {
-          nestedAssetKey = key;
-        }
+      if (
+        nestedAssetKey === null &&
+        keyLower.endsWith("_url") &&
+        this._assetKindFromKey(key) !== null
+      ) {
+        nestedAssetKey = key;
       } else {
-        // Collect non-asset fields to add as separate node fields
+        // Collect non-asset fields (including non-media *_url and additional
+        // media *_url sub-fields) to add as separate node fields
         const subType =
           ((subProp as AnyRecord)["type"] as string | undefined) ?? "string";
         let tsType: string;
@@ -886,6 +914,7 @@ export class SchemaParser {
   /** Map "image_url" / "video_url" / "audio_url" style fields to asset fields. */
   normalizeAssetUrlFields(fields: FieldDef[]): FieldDef[] {
     return fields.map((f) => {
+      if (f.parentField) return f;
       const lower = f.name.toLowerCase();
       if (lower.endsWith("_url")) {
         if (lower.includes("image")) {
@@ -933,6 +962,7 @@ export class SchemaParser {
 
   normalizeImageUrlsFields(fields: FieldDef[]): FieldDef[] {
     return fields.map((f) => {
+      if (f.parentField) return f;
       const lower = f.name.toLowerCase();
       if (lower.endsWith("_urls") && lower.includes("image")) {
         const shortName = f.name.replace(/_urls$/i, "s");

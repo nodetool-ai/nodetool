@@ -17,6 +17,7 @@ import type {
 } from "@nodetool-ai/runtime";
 import { imageRefFromBytes } from "@nodetool-ai/runtime/provider-transport";
 import type { EncodedImageRef } from "@nodetool-ai/runtime/provider-transport";
+import { isBlockedIpLiteral } from "@nodetool-ai/runtime/safe-url";
 
 const KIE = "kie";
 
@@ -30,16 +31,33 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-function isRemoteHttpUrl(uri: string | undefined): uri is string {
-  return !!uri && /^https?:\/\//.test(uri);
-}
-
-function isLocalHttpUrl(uri: string): boolean {
-  return (
-    uri.includes("localhost") ||
-    uri.includes("127.0.0.1") ||
-    uri.includes("[::1]")
-  );
+function isPublicHttpUrl(uri: unknown): uri is string {
+  if (typeof uri !== "string" || !uri) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(uri);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return false;
+  }
+  const bare = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  let end = bare.length;
+  while (end > 0 && bare[end - 1] === ".") end -= 1;
+  const host = bare.slice(0, end);
+  if (
+    !host ||
+    host === "localhost" ||
+    host === "ip6-localhost" ||
+    host === "ip6-loopback" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal")
+  ) {
+    return false;
+  }
+  return !isBlockedIpLiteral(host);
 }
 
 function requireContext(
@@ -79,8 +97,8 @@ async function uploadMediaInput(
   const label = KIND_LABEL[kind];
   if (!ref || typeof ref !== "object") throw new Error(`${label} is required`);
   const media = ref as Record<string, unknown>;
-  const uri = media.uri as string | undefined;
-  if (isRemoteHttpUrl(uri) && !isLocalHttpUrl(uri)) {
+  const uri = media.uri;
+  if (isPublicHttpUrl(uri)) {
     return uri;
   }
   const bytes = await loadMediaRefBytes(media, context);
@@ -202,14 +220,42 @@ async function downloadResult(
   return Buffer.from(bytes).toString("base64");
 }
 
+function parseResultJson(
+  output: Record<string, unknown>,
+  taskId: string
+): Record<string, unknown> {
+  const raw = asRecord(output.data)?.resultJson;
+  if (raw === undefined || raw === null || raw === "") {
+    throw new Error(withTaskId("No resultJson in response", taskId));
+  }
+  if (typeof raw !== "string") {
+    throw new Error(withTaskId("Invalid resultJson in response", taskId));
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    throw new Error(withTaskId("Invalid resultJson in response", taskId), {
+      cause: err
+    });
+  }
+  const record = asRecord(parsed);
+  if (!record) {
+    throw new Error(withTaskId("Invalid resultJson in response", taskId));
+  }
+  return record;
+}
+
 /** Read the first result URL out of a finished `recordInfo` body. */
 function jobResultUrl(output: Record<string, unknown>, taskId: string): string {
-  const resultJsonStr = asRecord(output.data)?.resultJson as string;
-  if (!resultJsonStr) throw new Error(withTaskId("No resultJson in response", taskId));
-  const resultData = JSON.parse(resultJsonStr) as Record<string, unknown>;
-  const resultUrls = resultData.resultUrls as string[];
-  if (!resultUrls?.length) throw new Error(withTaskId("No resultUrls in resultJson", taskId));
-  return resultUrls[0];
+  const resultData = parseResultJson(output, taskId);
+  const firstUrl = Array.isArray(resultData.resultUrls)
+    ? resultData.resultUrls[0]
+    : undefined;
+  if (typeof firstUrl !== "string" || !firstUrl.trim()) {
+    throw new Error(withTaskId("No resultUrls in resultJson", taskId));
+  }
+  return firstUrl;
 }
 
 function jobResultText(
@@ -217,9 +263,7 @@ function jobResultText(
   taskId: string,
   resultObjectKey: string
 ): string {
-  const resultJsonStr = asRecord(output.data)?.resultJson as string;
-  if (!resultJsonStr) throw new Error(withTaskId("No resultJson in response", taskId));
-  const resultData = JSON.parse(resultJsonStr) as Record<string, unknown>;
+  const resultData = parseResultJson(output, taskId);
   const resultObject = asRecord(resultData.resultObject) ?? resultData;
   const value = resultObject[resultObjectKey];
   if (typeof value === "string" && value) {
@@ -263,12 +307,14 @@ export async function kieExecute(
   }
 
   if (req.sunoEndpoint) {
-    const sunoData = asRecord(asRecord(output.data)?.response)?.sunoData as
-      | Array<Record<string, unknown>>
-      | undefined;
-    if (!sunoData?.length) throw new Error("No sunoData in Suno response");
-    const audioUrl = sunoData[0].audioUrl as string;
-    if (!audioUrl) throw new Error("No audioUrl in Suno response");
+    const sunoData = asRecord(asRecord(output.data)?.response)?.sunoData;
+    if (!Array.isArray(sunoData) || sunoData.length === 0) {
+      throw new Error("No sunoData in Suno response");
+    }
+    const audioUrl = asRecord(sunoData[0])?.audioUrl;
+    if (typeof audioUrl !== "string" || !audioUrl.trim()) {
+      throw new Error("No audioUrl in Suno response");
+    }
     const b64 = await downloadResult(ctx, audioUrl, "Failed to download audio");
     return { data: b64, items: [b64], taskId, creditsConsumed };
   }

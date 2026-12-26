@@ -273,6 +273,17 @@ type LayerColorFilter = readonly [
   amount: number
 ];
 
+function pushNonNegativeFilter(
+  filters: LayerColorFilter[],
+  kind: "brightness" | "contrast" | "saturate",
+  amount: number
+): void {
+  if (!Number.isFinite(amount)) {
+    return;
+  }
+  filters.push([kind, Math.max(0, amount)]);
+}
+
 /** The ordered sRGB filter operations shared by Canvas 2D and WebGPU. */
 export function layerColorFilters(
   effects: readonly RenderLayerEffect[] | null | undefined
@@ -288,31 +299,31 @@ export function layerColorFilters(
     switch (effect.type) {
       case "brightness_contrast": {
         const { brightness, contrast } = effect.params;
-        if (brightness !== 0) {
-          filters.push(["brightness", 1 + brightness]);
+        if (Number.isFinite(brightness) && brightness !== 0) {
+          pushNonNegativeFilter(filters, "brightness", 1 + brightness);
         }
-        if (contrast !== 0) {
-          filters.push(["contrast", 1 + contrast]);
+        if (Number.isFinite(contrast) && contrast !== 0) {
+          pushNonNegativeFilter(filters, "contrast", 1 + contrast);
         }
         break;
       }
       case "hue_saturation": {
         const { hueDegrees, saturation, lightness } = effect.params;
-        if (hueDegrees !== 0) {
+        if (Number.isFinite(hueDegrees) && hueDegrees !== 0) {
           filters.push(["hue-rotate", hueDegrees]);
         }
-        if (saturation !== 0) {
-          filters.push(["saturate", 1 + saturation]);
+        if (Number.isFinite(saturation) && saturation !== 0) {
+          pushNonNegativeFilter(filters, "saturate", 1 + saturation);
         }
-        if (lightness !== 0) {
-          filters.push(["brightness", 1 + lightness]);
+        if (Number.isFinite(lightness) && lightness !== 0) {
+          pushNonNegativeFilter(filters, "brightness", 1 + lightness);
         }
         break;
       }
       case "exposure": {
         const { exposureStops } = effect.params;
-        if (exposureStops !== 0) {
-          filters.push(["brightness", Math.pow(2, exposureStops)]);
+        if (Number.isFinite(exposureStops) && exposureStops !== 0) {
+          pushNonNegativeFilter(filters, "brightness", Math.pow(2, exposureStops));
         }
         break;
       }

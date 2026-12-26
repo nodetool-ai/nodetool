@@ -5,7 +5,7 @@
  */
 
 import { existsSync, readFileSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 
 /** Absolute file path -> covered 1-based lines. */
 export type CoverageMap = Map<string, Set<number>>;
@@ -61,9 +61,9 @@ export function parseLcov(text: string, baseDir: string): CoverageMap {
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
     if (line.startsWith("SF:")) {
-      const file = line.slice(3);
-      current = new Set();
-      map.set(isAbsolute(file) ? file : resolve(baseDir, file), current);
+      const path = resolve(baseDir, line.slice(3));
+      current = map.get(path) ?? new Set();
+      map.set(path, current);
     } else if (line.startsWith("DA:") && current !== null) {
       const [lineNo, hits] = line.slice(3).split(",");
       if (Number(hits) > 0) {

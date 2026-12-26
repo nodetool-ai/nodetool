@@ -521,17 +521,24 @@ export function createProgram(options: CliOptions = {}): Command {
   });
   const providers = program.command("providers").description("Inspect providers and their credential state");
   providers.command("list").description("List usable providers: a key, pack, local runtime or logged-in CLI enables them").option("--all", "Include providers that are not usable yet").action(async (flags: { all?: boolean }) => print(flags.all ? await currentProviderStates() : await usableProviders()));
-  providers.command("info [provider]").action(async (providerId = "openai") => {
+  providers.command("info [provider]").option("--json", "Output JSON (the default)").action(async (providerId = "openai", flags: { json?: boolean }) => {
     if (providerId === "openai" || providerId === "stable_diffusion_cpp") { print((await currentProviderStates()).find(state => state.id === providerId)); return; }
     const feature = await loadInstalledCommandFeature(import.meta.url, "cli-models");
-    await feature.run((options.argv ?? process.argv).slice(2));
+    const delegated = ["providers", "info", providerId];
+    if (flags.json) { delegated.push("--json"); }
+    await feature.run(delegated);
   });
   const models = program.command("models").description("List remote models using a tenant's configured provider");
   models.command("providers").description("List usable providers (same as `nodetool providers list`)").action(async () => print(await usableProviders()));
-  models.command("list").option("-p, --provider <provider>", "Remote provider", "openai").option("--json", "Output JSON (the default)").action(async (flags: { provider: string }) => {
+  models.command("list").option("-p, --provider <provider>", "Remote provider", "openai").option("--json", "Output JSON (the default)").action(async (flags: { provider: string; json?: boolean }) => {
     if (flags.provider !== "openai") {
       const feature = await loadInstalledCommandFeature(import.meta.url, "cli-models");
-      await feature.run((options.argv ?? process.argv).slice(2));
+      const delegated = ["models", "list", "--provider", flags.provider];
+      if (flags.json) { delegated.push("--json"); }
+      if (program.getOptionValueSource("apiUrl") === "cli") {
+        delegated.push("--api-url", program.opts<{ apiUrl: string }>().apiUrl);
+      }
+      await feature.run(delegated);
       return;
     }
     const controller = new AbortController();
@@ -747,6 +754,33 @@ export async function runsOnCoreHost(command: "run" | "validate", rest: readonly
   const coreTypes = new Set(createCoreExecutionHost({}).nodeTypes());
   return graph.data.nodes.every(node => coreTypes.has(node.type));
 }
+const RUN_VALUE_OPTIONS = new Set([
+  "--params",
+  "--max-decisions",
+  "--max-retries",
+  "--supervisor-cost-cap",
+  "--supervisor-model",
+  "--asset-output-mode",
+  "--workspace",
+  "--trigger-event",
+  "--trace-file"
+]);
+/** Positional arguments after `run`/`validate`, skipping known value-flag arguments. */
+function commandPositionals(args: readonly string[]): string[] {
+  const positionals: string[] = [];
+  for (let index = 0; index < args.length; index++) {
+    const argument = args[index] ?? "";
+    if (argument === "--") { positionals.push(...args.slice(index + 1)); break; }
+    if (RUN_VALUE_OPTIONS.has(argument)) { index++; continue; }
+    if (argument === "--trace-stdout") {
+      if (["pretty", "json"].includes(args[index + 1] ?? "")) { index++; }
+      continue;
+    }
+    if (argument.startsWith("-")) { continue; }
+    positionals.push(argument);
+  }
+  return positionals;
+}
 /** Dispatch native commands or one explicitly installed command feature. */
 export async function runCli(input: readonly string[] = process.argv, env: NodeJS.ProcessEnv = process.env, cwd: string = process.cwd()): Promise<void> {
   const extracted = extractEnvFileFlag(input);
@@ -770,14 +804,14 @@ export async function runCli(input: readonly string[] = process.argv, env: NodeJ
     await feature.run(delegated.slice(2));
     return;
   }
-  // Positional arguments after the command, without the values of --api-url and --token.
-  const positionals = hoisted.slice(commandPosition(hoisted).commandIndex + 1).filter(argument => !argument.startsWith("-"));
-  if ((command === "run" || command === "validate" || command === "workflows" && argv[commandIndex + 1] === "run") && (workflowTrace || positionals.some(isAuthoredSource))) {
+  // Positional arguments after the command, without the values of --api-url, --token, or run value flags.
+  const positionals = commandPositionals(hoisted.slice(commandPosition(hoisted).commandIndex + 1));
+  const hasAuthoredSource = positionals.some(isAuthoredSource);
+  if ((command === "run" || command === "validate" || command === "workflows" && argv[commandIndex + 1] === "run") && (workflowTrace || hasAuthoredSource)) {
     const feature = await loadInstalledCommandFeature(import.meta.url, "cli-workflow");
     // The feature's `run <file>` runs authored source only. A JSON workflow
     // runs through its `workflows run`, which also takes --params.
-    const file = positionals[0];
-    const jsonRun = command === "run" && file !== undefined && !isAuthoredSource(file);
+    const jsonRun = command === "run" && !hasAuthoredSource && positionals.length > 0;
     await feature.run(jsonRun ? [...argv.slice(2, commandIndex), "workflows", ...argv.slice(commandIndex)] : argv.slice(2));
     return;
   }
@@ -819,4 +853,8 @@ export async function runCli(input: readonly string[] = process.argv, env: NodeJ
     return;
   }
   await program.parseAsync(hoisted);
+}
+/** Run the `nodetool-chat` entry point with the same env loading and `--env-file` handling as `nodetool chat`. */
+export async function runChatCli(input: readonly string[] = process.argv, env: NodeJS.ProcessEnv = process.env, cwd: string = process.cwd()): Promise<void> {
+  await runCli([input[0] ?? "node", input[1] ?? "nodetool-chat", "chat", ...input.slice(2)], env, cwd);
 }

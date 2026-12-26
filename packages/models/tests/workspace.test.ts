@@ -14,7 +14,11 @@ import { Workflow } from "../src/workflow.js";
 import * as os from "node:os";
 import { existsSync, rmSync, mkdtempSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { getManagedWorkspacesDir } from "@nodetool-ai/config";
+import {
+  getManagedWorkspaceDir,
+  getManagedWorkspacesDir,
+  managedWorkspaceKey
+} from "@nodetool-ai/config";
 
 const { forceAccessSyncThrow } = vi.hoisted(() => {
   return { forceAccessSyncThrow: { value: false } };
@@ -342,5 +346,31 @@ describe("Workspace model", () => {
   it("treats an absolute path as a local workspace", async () => {
     const local = await createWorkspace("u-local", "Mine", "/tmp/mine");
     expect(local.isVirtual()).toBe(false);
+  });
+
+  it("isManaged accepts direct managed project paths and rejects traversal or intermediate segments", () => {
+    const userId = "u-managed";
+    const dir = getManagedWorkspaceDir(userId);
+    const key = managedWorkspaceKey(userId);
+    const hex64 = "a".repeat(64);
+    const make = (path: string) =>
+      new Workspace({ id: "ws-1", user_id: userId, name: "ws", path });
+
+    expect(make(`${dir}/projects/${hex64}`).isManaged()).toBe(true);
+    expect(make(`${dir}\\projects\\${hex64}`).isManaged()).toBe(true);
+    expect(make(`${key}/projects/${hex64}`).isManaged()).toBe(true);
+
+    // Path traversal or extra segments before /projects/<hash> must fail.
+    expect(make(`${dir}/../other/projects/${hex64}`).isManaged()).toBe(false);
+    expect(make(`${dir}/../../etc/projects/${hex64}`).isManaged()).toBe(false);
+    expect(make(`${dir}/nested/projects/${hex64}`).isManaged()).toBe(false);
+    expect(make(`${dir}evil/projects/${hex64}`).isManaged()).toBe(false);
+    expect(make(`${dir}/projects/${hex64}/extra`).isManaged()).toBe(false);
+
+    // Virtual key traversal, intermediate segments, or backslashes must fail.
+    expect(make(`${key}/../other/projects/${hex64}`).isManaged()).toBe(false);
+    expect(make(`${key}/nested/projects/${hex64}`).isManaged()).toBe(false);
+    expect(make(`${key}evil/projects/${hex64}`).isManaged()).toBe(false);
+    expect(make(`${key}\\projects\\${hex64}`).isManaged()).toBe(false);
   });
 });

@@ -147,4 +147,164 @@ describe("generateKieConfigs", () => {
 
     expect(nodes).toEqual([previous]);
   });
+
+  it("records previous fallback signatures so later duplicate pages are skipped", async () => {
+    const duplicateLlms = `## API Docs
+- Image Models > Demo [Demo Model](https://docs.kie.ai/market/demo/en.md): Demo
+- Image Models > Demo [Demo Model CN](https://docs.kie.ai/market/demo/cn-title.md): Demo
+`;
+    const demoPage = `# Demo Model
+
+\`\`\`yaml
+openapi: 3.0.1
+paths:
+  /api/v1/jobs/createTask:
+    post:
+      operationId: demo-model-cn
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                model:
+                  type: string
+                  enum:
+                    - demo/model
+                input:
+                  type: object
+                  properties:
+                    prompt:
+                      type: string
+\`\`\`
+`;
+    stubDocs({
+      "https://docs.kie.ai/llms.txt": duplicateLlms,
+      "https://docs.kie.ai/market/demo/cn-title.md": demoPage
+    });
+    const previous: NodeConfig = {
+      className: "DemoModel",
+      modelId: "demo/model",
+      title: "Demo Model",
+      description: "",
+      outputType: "image",
+      fields: [{ name: "prompt", type: "str", default: "" }]
+    };
+
+    const nodes = await generateKieConfigs({
+      useCache: false,
+      previous: [previous]
+    });
+
+    expect(nodes.map((node) => node.className)).toEqual(["DemoModel"]);
+  });
+
+  it("checks seenSignatures before restoring a previous fallback", async () => {
+    const duplicateLlms = `## API Docs
+- Image Models > Demo [Demo Model](https://docs.kie.ai/market/demo/en.md): Demo
+- Image Models > Demo [Demo Model Alias](https://docs.kie.ai/market/demo/alias.md): Demo
+`;
+    const demoPage = `# Demo Model
+
+\`\`\`yaml
+openapi: 3.0.1
+paths:
+  /api/v1/jobs/createTask:
+    post:
+      operationId: demo-model
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                model:
+                  type: string
+                  enum:
+                    - demo/model
+                input:
+                  type: object
+                  properties:
+                    prompt:
+                      type: string
+\`\`\`
+`;
+    stubDocs({
+      "https://docs.kie.ai/llms.txt": duplicateLlms,
+      "https://docs.kie.ai/market/demo/en.md": demoPage
+    });
+    const previousAlias: NodeConfig = {
+      className: "DemoModelAlias",
+      modelId: "demo/model",
+      title: "Demo Model Alias",
+      description: "",
+      outputType: "image",
+      fields: [{ name: "prompt", type: "str", default: "" }]
+    };
+
+    const nodes = await generateKieConfigs({
+      useCache: false,
+      previous: [previousAlias]
+    });
+
+    expect(nodes.map((node) => node.className)).toEqual(["DemoModel"]);
+  });
+
+  it("registers suffixed class names in seenClassNames to prevent collisions", async () => {
+    const makeDoc = (operationId: string, modelId: string, fieldName: string) => `# ${operationId}
+
+\`\`\`yaml
+openapi: 3.0.1
+paths:
+  /api/v1/jobs/createTask:
+    post:
+      operationId: ${operationId}
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                model:
+                  type: string
+                  enum:
+                    - ${modelId}
+                input:
+                  type: object
+                  properties:
+                    ${fieldName}:
+                      type: string
+\`\`\`
+`;
+    const collisionLlms = `## API Docs
+- Image Models > Demo [Foo A](https://docs.kie.ai/market/demo/foo-a.md): A
+- Image Models > Demo [Foo B](https://docs.kie.ai/market/demo/foo-b.md): B
+- Image Models > Demo [Foo 2 Direct](https://docs.kie.ai/market/demo/foo-2.md): C
+- Image Models > Demo [Foo 2 Fallback](https://docs.kie.ai/market/demo/foo-2-fallback.md): D
+`;
+    stubDocs({
+      "https://docs.kie.ai/llms.txt": collisionLlms,
+      "https://docs.kie.ai/market/demo/foo-a.md": makeDoc("foo", "demo/a", "a"),
+      "https://docs.kie.ai/market/demo/foo-b.md": makeDoc("foo", "demo/b", "b"),
+      "https://docs.kie.ai/market/demo/foo-2.md": makeDoc("foo2", "demo/c", "c")
+    });
+    const previousFoo2: NodeConfig = {
+      className: "Foo2",
+      modelId: "demo/d",
+      title: "Foo 2 Fallback",
+      description: "",
+      outputType: "image",
+      fields: [{ name: "d", type: "str", default: "" }]
+    };
+
+    const nodes = await generateKieConfigs({
+      useCache: false,
+      previous: [previousFoo2]
+    });
+
+    const classNames = nodes.map((node) => node.className);
+    expect(new Set(classNames).size).toBe(classNames.length);
+    expect(classNames).toEqual(["Foo", "Foo2", "Foo22"]);
+  });
 });
+

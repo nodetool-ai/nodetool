@@ -177,6 +177,37 @@ describe("previewJson", () => {
     );
   });
 
+  it("describes Buffers without invoking Buffer.prototype.toJSON", () => {
+    const toJsonSpy = vi.spyOn(Buffer.prototype, "toJSON");
+    try {
+      expect(previewJson({ data: Buffer.alloc(4_194_304) })).toBe(
+        '{"data":"<4194304 bytes>"}'
+      );
+      expect(previewJson(Buffer.alloc(128))).toBe('"<128 bytes>"');
+      expect(previewJson({ frames: [Buffer.alloc(16), { raw: Buffer.alloc(32) }] })).toBe(
+        '{"frames":["<16 bytes>",{"raw":"<32 bytes>"}]}'
+      );
+      expect(toJsonSpy).not.toHaveBeenCalled();
+    } finally {
+      toJsonSpy.mockRestore();
+    }
+  });
+
+  it("preserves Date.toJSON while still summarizing Buffers returned by custom toJSON", () => {
+    const started = new Date("2026-08-24T00:00:00.000Z");
+    const wrapped = {
+      started,
+      custom: {
+        toJSON() {
+          return { payload: Buffer.alloc(64) };
+        }
+      }
+    };
+    expect(previewJson(wrapped)).toBe(
+      '{"started":"2026-08-24T00:00:00.000Z","custom":{"payload":"<64 bytes>"}}'
+    );
+  });
+
   it("truncates to maxChars", () => {
     expect(previewJson({ text: "x".repeat(100) }, 10)).toBe('{"text":"x…');
   });

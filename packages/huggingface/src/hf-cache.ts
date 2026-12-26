@@ -152,7 +152,7 @@ export class HfFastCache {
    * Return the cache directory for a given repo, or `null` if not present.
    */
   async repoRoot(repoId: string, repoType?: string): Promise<string | null> {
-    const state = await this._ensureRepoState(repoId, repoType, false);
+    const state = await this._ensureRepoState(repoId, repoType);
     return state != null ? state.repoDir : null;
   }
 
@@ -206,8 +206,7 @@ export class HfFastCache {
 
   private async _ensureRepoState(
     repoId: string,
-    repoType?: string,
-    createIfMissing = true
+    repoType?: string
   ): Promise<_RepoState | null> {
     const keyCandidates = _candidateRepoKeys(repoId, repoType);
 
@@ -223,8 +222,6 @@ export class HfFastCache {
         return state;
       }
     }
-
-    if (!createIfMissing) return null;
 
     // Try to discover on disk
     for (const key of keyCandidates) {

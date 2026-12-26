@@ -78,7 +78,7 @@ export function trimClip(
   const isPatternHead = clip.pattern !== undefined && edge === "start";
   // An end trim of a looped clip changes how many repeats play. It reads no
   // more source, so the source bound does not apply (CE3).
-  const loopedEnd = edge === "end" && activeLoopMs(clip) !== undefined;
+  const loopedEnd = edge === "end" && loopMs !== undefined;
   const sourceDeltaMs = hold || loopedEnd ? 0 : deltaMs * rate;
   if (hold || loopedEnd) maxDurationMs = undefined;
   const nextStartMs = edge === "start" ? clip.startMs - deltaMs : clip.startMs;
@@ -135,6 +135,7 @@ export function trimClip(
     startMs: nextStartMs,
     durationMs: nextDurationMs
   };
+  let effectiveOutPointMs = nextOutPointMs;
   if (!hold) {
     next.inPointMs = nextInPointMs;
     next.outPointMs = nextOutPointMs;
@@ -149,8 +150,9 @@ export function trimClip(
   if (next.loopLengthMs !== undefined && activeLoopMs(next) === undefined) {
     // Trimmed to the window or less: nothing repeats any more.
     delete next.loopLengthMs;
-    if (clip.outPointMs !== undefined) {
-      next.outPointMs = nextInPointMs + nextDurationMs * rate;
+    if (!hold) {
+      effectiveOutPointMs = nextInPointMs + nextDurationMs * rate;
+      next.outPointMs = effectiveOutPointMs;
     }
   }
   if (clip.caption && edge === "start") {
@@ -162,7 +164,7 @@ export function trimClip(
       resliceSourceAnimations(
         clip.animations,
         nextInPointMs,
-        nextOutPointMs,
+        effectiveOutPointMs,
         nextDurationMs
       ),
       clip.durationMs,

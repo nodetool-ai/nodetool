@@ -75,6 +75,7 @@ import {
   HybridSearchNode,
   IndexAggregatedTextNode,
   IndexEmbeddingNode,
+  IndexStringNode,
   QueryImageNode,
   QueryTextNode
 } from "../src/nodes/vector.js";
@@ -263,3 +264,56 @@ describe("IndexAggregatedTextNode", () => {
     expect(getSetting).toHaveBeenCalledWith("OLLAMA_API_URL");
   });
 });
+
+describe("IndexStringNode", () => {
+  it("flattens and passes metadata to collection.upsert", async () => {
+    h.upsert.mockResolvedValue(undefined);
+    const node = new IndexStringNode();
+    node.assign({
+      collection: { name: "c" },
+      document_id: "doc-1",
+      text: "hello world",
+      metadata: {
+        source: "wiki",
+        page: 3,
+        verified: true,
+        ignored: null,
+        extra: { tag: "x" }
+      }
+    });
+
+    const out = await node.process();
+
+    expect(out).toEqual({ output: { type: "collection", name: "c" } });
+    expect(h.upsert).toHaveBeenCalledWith([
+      {
+        id: "doc-1",
+        document: "hello world",
+        metadata: {
+          source: "wiki",
+          page: 3,
+          verified: true,
+          extra: "[object Object]"
+        }
+      }
+    ]);
+  });
+
+  it("omits metadata when empty or unset", async () => {
+    h.upsert.mockResolvedValue(undefined);
+    const node = new IndexStringNode();
+    node.assign({
+      collection: { name: "c" },
+      document_id: "doc-2",
+      text: "plain",
+      metadata: {}
+    });
+
+    await node.process();
+
+    expect(h.upsert).toHaveBeenCalledWith([
+      { id: "doc-2", document: "plain" }
+    ]);
+  });
+});
+

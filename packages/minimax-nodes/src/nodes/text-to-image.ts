@@ -1,5 +1,11 @@
-import { BaseNode, prop } from "@nodetool-ai/node-sdk";
-import type { NodeClass } from "@nodetool-ai/node-sdk";
+import {
+  BaseNode,
+  isBoolean,
+  isNumber,
+  isString,
+  prop
+} from "@nodetool-ai/node-sdk";
+import type { NodeClass, NodeValue } from "@nodetool-ai/node-sdk";
 import { MINIMAX_H3_IMAGE_MODELS, type ProcessingContext } from "@nodetool-ai/runtime";
 import {
   callMinimax,
@@ -11,6 +17,23 @@ import {
 type MinimaxTextToImageNodeOutputs = {
   output: { type: string; data: string; mimeType: string };
 };
+
+function parseBool(value: NodeValue, fallback: boolean): boolean {
+  if (isBoolean(value)) return value;
+  if (isNumber(value)) return Number.isFinite(value) ? value !== 0 : fallback;
+  if (isString(value)) {
+    const text = value.trim().toLowerCase();
+    if (text === "") return fallback;
+    if (text === "true" || text === "1" || text === "yes" || text === "on") {
+      return true;
+    }
+    if (text === "false" || text === "0" || text === "no" || text === "off") {
+      return false;
+    }
+    return fallback;
+  }
+  return fallback;
+}
 
 export class MinimaxTextToImageNode extends BaseNode {
   static readonly nodeType = "minimax.TextToImage";
@@ -84,7 +107,7 @@ export class MinimaxTextToImageNode extends BaseNode {
       : basePrompt;
 
     const model = String(this.model ?? "image-01") || "image-01";
-    const optimize = Boolean(this.prompt_optimizer ?? true);
+    const optimize = parseBool(this.prompt_optimizer, true);
     const body = {
       model,
       prompt,

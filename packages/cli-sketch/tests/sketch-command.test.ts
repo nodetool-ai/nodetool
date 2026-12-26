@@ -3,7 +3,7 @@
  * and its human-readable validation output. Heavy dependencies are only
  * imported lazily inside the actions, so registration is testable without them.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Command } from "commander";
 import {
   registerSketchCommands,
@@ -104,5 +104,59 @@ describe("renderSketchValidation", () => {
       ]
     });
     expect(lines[1]).toContain("⚠️ 0 error(s), 1 warning(s)");
+  });
+});
+
+describe("sketch command DB cleanup", () => {
+  it("closes the local DB before process.exit on validate and debug DB-id targets", async () => {
+    const events: string[] = [];
+    vi.doMock("@nodetool-ai/cli-local/local-db", () => ({
+      setupLocalDb: async () => {
+        events.push("setupLocalDb");
+      },
+      closeLocalDb: async () => {
+        events.push("closeLocalDb");
+      }
+    }));
+    vi.doMock("@nodetool-ai/models", () => ({
+      ImageDocument: {
+        findById: async () => null
+      }
+    }));
+
+    const runAction = async (args: string[]) => {
+      events.length = 0;
+      const program = new Command();
+      registerSketchCommands(program);
+      const origExit = process.exit;
+      const origLog = console.log;
+      const origErr = console.error;
+      console.log = () => {};
+      console.error = () => {};
+      process.exit = ((code?: number) => {
+        events.push(`exit:${code ?? 0}`);
+        throw new Error(`__EXIT__${code ?? 0}`);
+      }) as typeof process.exit;
+      try {
+        await program.parseAsync(["node", "cli", "sketch", ...args]);
+      } catch (e) {
+        if (!(e instanceof Error) || !e.message.startsWith("__EXIT__")) throw e;
+      } finally {
+        process.exit = origExit;
+        console.log = origLog;
+        console.error = origErr;
+      }
+    };
+
+    try {
+      await runAction(["validate", "nonexistent-id-12345"]);
+      expect(events).toEqual(["setupLocalDb", "closeLocalDb", "exit:1"]);
+
+      await runAction(["debug", "nonexistent-id-12345"]);
+      expect(events).toEqual(["setupLocalDb", "closeLocalDb", "exit:1"]);
+    } finally {
+      vi.doUnmock("@nodetool-ai/cli-local/local-db");
+      vi.doUnmock("@nodetool-ai/models");
+    }
   });
 });

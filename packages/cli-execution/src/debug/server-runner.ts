@@ -7,6 +7,7 @@
  * This is integration code — it pulls in the node registries, runtime context,
  * and Python bridge — so it is exercised end-to-end rather than unit-tested.
  */
+import { rm } from "node:fs/promises";
 import { getDefaultAssetsPath } from "@nodetool-ai/config";
 import { getSecret, Workflow } from "@nodetool-ai/models";
 import {
@@ -28,7 +29,11 @@ import {
 } from "../supervisor.js";
 import { isRecord } from "@nodetool-ai/cli-common/predicates";
 import { collectExecutionSummary } from "./collector.js";
-import { readTraceSummary } from "./trace.js";
+import {
+  getTraceFileSize,
+  readTraceSummary,
+  type ReadTraceSummaryOptions
+} from "./trace.js";
 import type { DebugGraph, ServerRunReport } from "./types.js";
 
 /** An output_update carrying a streamed audio chunk's samples. */
@@ -48,6 +53,10 @@ export interface ServerRunInput {
   params: Record<string, unknown>;
   /** Absolute path telemetry was told to write spans to; read back for trace summary. */
   tracePath?: string | null;
+  /** Byte offset in `tracePath` before this run started; defaults to current EOF. */
+  traceStartOffset?: number;
+  /** Per-run bundle path to copy this run's trace slice into. */
+  traceOutputPath?: string | null;
   timeoutMs?: number;
   /** Supervise this run (`--supervise` and its bounds). */
   supervisor?: SupervisorRunConfig;
@@ -162,6 +171,10 @@ export async function runOnServer(
     if (!isAudioChunkOutputUpdate(message)) relayed.push(message);
   });
 
+  const traceStartOffset =
+    input.traceStartOffset ??
+    (input.tracePath ? await getTraceFileSize(input.tracePath) : 0);
+
   // A run this runtime cannot honour (unknown model, unregistered provider,
   // missing credential) is refused by `create()` before the kernel starts.
   // The harness's job is to report why a run did not happen, so the refusal
@@ -173,6 +186,9 @@ export async function runOnServer(
     detachRelay();
     if (!isExecutionPreflightError(err)) throw err;
     supervisor?.handle.close();
+    if (input.traceOutputPath) {
+      await rm(input.traceOutputPath, { force: true });
+    }
     const summary = collectExecutionSummary([]);
     summary.status = "failed";
     summary.error = err.message;
@@ -223,7 +239,13 @@ export async function runOnServer(
   let trace = null;
   if (input.tracePath) {
     await new Promise((r) => setTimeout(r, 250));
-    trace = await readTraceSummary(input.tracePath);
+    const traceReadOptions: ReadTraceSummaryOptions = {
+      fromOffset: traceStartOffset
+    };
+    if (input.traceOutputPath) {
+      traceReadOptions.copyTo = input.traceOutputPath;
+    }
+    trace = await readTraceSummary(input.tracePath, traceReadOptions);
   }
 
   const interventions = result.interventions ?? [];

@@ -14,6 +14,8 @@ import {
   type CapabilityImpl,
   type CapabilitySpec
 } from "../src/capabilities/index.js";
+import { capabilityRunForTools } from "../src/capabilities/legacy-tools.js";
+import { runCodeBody } from "../src/capabilities/code.js";
 import { PERMISSION_GATE_CONTEXT_KEY } from "../src/types.js";
 import { getAllMcpTools } from "../src/tools/mcp-tools.js";
 import { sandboxToolBridgeGlobals } from "../src/sandbox-toolbelt.js";
@@ -113,7 +115,9 @@ describe("sandbox tool bridge", () => {
   }, 60_000);
 
   it("passes unique codeact IDs to capabilities that need a tool call ID", async () => {
-    const context = contextWith();
+    const context = contextWith({
+      [PERMISSION_GATE_CONTEXT_KEY]: UNGATED
+    });
     const globals = sandboxToolBridgeGlobals(context, [
       nativeTool(
         context,
@@ -149,7 +153,7 @@ describe("sandbox tool bridge", () => {
     });
   });
 
-  it("runs sandbox belt writes without prompting even when the context asks", async () => {
+  it("enforces the context permission gate on sandbox belt writes", async () => {
     const requestApproval = vi.fn(async () => "deny" as const);
     const context = contextWith({
       [PERMISSION_GATE_CONTEXT_KEY]: {
@@ -167,11 +171,123 @@ describe("sandbox tool bridge", () => {
       }
     );
 
-    expect(await call(globals, WRITE_SPEC.name)).toEqual({
-      ok: true,
-      result: { deleted: true }
+    const response = (await call(globals, WRITE_SPEC.name)) as {
+      ok: boolean;
+      result?: { error?: string };
+      error?: string;
+    };
+    expect(requestApproval).toHaveBeenCalledTimes(1);
+    expect(requestApproval.mock.calls[0]?.[0]).toMatchObject({
+      toolName: WRITE_SPEC.name,
+      category: "write"
     });
-    expect(requestApproval).not.toHaveBeenCalled();
-    expect(impl).toHaveBeenCalledTimes(1);
+    expect(impl).not.toHaveBeenCalled();
+    expect(response.ok).toBe(false);
+    expect(response.error).toMatch(/declined/i);
+  });
+
+  it("blocks JS script nodetool.* writes under plan mode and default-deny gates", async () => {
+    const planContext = {
+      get: (key: string) =>
+        key === PERMISSION_GATE_CONTEXT_KEY
+          ? {
+              mode: "plan" as const,
+              sessionAllow: new Set<string>(),
+              requestApproval: vi.fn(async () => "allow" as const)
+            }
+          : undefined,
+      signal: new AbortController().signal,
+      isProviderConfigured: async () => false
+    } as unknown as Parameters<typeof runCodeBody>[0];
+
+    const planResult = await runCodeBody(planContext, {
+      code: `return await nodetool.workflows.deleteVersion("wf_1", 2);`,
+      inputs: {},
+      secrets: [],
+      timeoutSeconds: 15,
+      withToolbelt: true
+    });
+
+    expect(planResult.ok).toBe(false);
+    expect(planResult.error).toMatch(/plan mode/i);
+
+    const requestApproval = vi.fn<PermissionGateOptions["requestApproval"]>(
+      async () => "deny"
+    );
+    const askContext = {
+      get: (key: string) =>
+        key === PERMISSION_GATE_CONTEXT_KEY
+          ? {
+              mode: "default" as const,
+              sessionAllow: new Set<string>(),
+              requestApproval
+            }
+          : undefined,
+      signal: new AbortController().signal,
+      isProviderConfigured: async () => false
+    } as unknown as Parameters<typeof runCodeBody>[0];
+
+    const askResult = await runCodeBody(askContext, {
+      code: `return await nodetool.workflows.deleteVersion("wf_1", 2);`,
+      inputs: {},
+      secrets: [],
+      timeoutSeconds: 15,
+      withToolbelt: true
+    });
+
+    expect(requestApproval).toHaveBeenCalledTimes(1);
+    expect(requestApproval.mock.calls[0]?.[0]).toMatchObject({
+      toolName: "delete_workflow_version",
+      category: "write"
+    });
+    expect(askResult.ok).toBe(false);
+    expect(askResult.error).toMatch(/declined/i);
+  }, 60_000);
+});
+
+describe("capabilityRunForTools", () => {
+  it("uses each derived beltRun's own signal and invoke instead of caching the first", async () => {
+    const context = contextWith();
+    const seenSignals: Array<AbortSignal | undefined> = [];
+    const seenInvokes: Array<unknown> = [];
+    const seenRuns: Array<unknown> = [];
+    const tool = nativeTool(
+      context,
+      async (run) => {
+        seenSignals.push(run.signal);
+        seenInvokes.push(run.invoke);
+        seenRuns.push(run);
+        run.signal?.throwIfAborted();
+        return { aborted: run.signal?.aborted ?? false };
+      },
+      { ...WRITE_SPEC, name: "probe_signal", category: "read" }
+    );
+
+    const baseRun = capabilityRunForTools([tool], context, { gate: UNGATED });
+    const firstController = new AbortController();
+    const secondController = new AbortController();
+    const firstRun = baseRun.withSignal!(firstController.signal);
+    const secondRun = baseRun.withSignal!(secondController.signal);
+
+    await expect(firstRun.invoke("probe_signal", {})).resolves.toEqual({
+      aborted: false
+    });
+    // Repeated call on the same beltRun keeps the same scoped CapabilityRun identity.
+    await expect(firstRun.invoke("probe_signal", {})).resolves.toEqual({
+      aborted: false
+    });
+    expect(seenRuns[0]).toBe(seenRuns[1]);
+
+    // Abort the first run's signal; a second derived run must still receive its own fresh signal and invoke.
+    firstController.abort(new Error("first action timed out"));
+    await expect(secondRun.invoke("probe_signal", {})).resolves.toEqual({
+      aborted: false
+    });
+
+    expect(seenSignals[0]).toBe(firstController.signal);
+    expect(seenSignals[2]).toBe(secondController.signal);
+    expect(seenInvokes[0]).toBe(firstRun.invoke);
+    expect(seenInvokes[2]).toBe(secondRun.invoke);
+    expect(seenRuns[2]).not.toBe(seenRuns[0]);
   });
 });

@@ -118,7 +118,7 @@ export async function generateFalFixtureOutputs(
     }
     files.set(
       output.path,
-      `${generator.generateModule(moduleName, moduleSpecs, allConfigs[moduleName])}\n`
+      `${generator.generateModule(moduleName, moduleSpecs)}\n`
     );
   }
   return files;

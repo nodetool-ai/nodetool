@@ -33,8 +33,11 @@ it("recognizes every shipped Dreamina Seedance 2.x id", () => {
   expect(ids.length).toBeGreaterThan(0);
   for (const id of ids) { expect(modelFamily(id)).toBe("seedance"); }
 });
-it.each(["kling-image", "kling-v2.1", "seedance-20", "veo-30", "wan-2.6/text-to-image", "wan-2.6/image-edit", "fal-ai/ltx23-trainer-v2/outpaint", "unknown", "seedream-4.5", "dreamina_seedance_400"])("rejects unrelated model %s", (id) => {
+it.each(["kling-image", "kling-v2.1", "seedance-20", "veo-30", "wan-2.6/text-to-image", "wan-2.6/image-edit", "alibaba/wan-2.60/text-to-video", "wan-video/wan-2.6.1-i2v", "wan2.60-i2v", "swan-2.6", "openai/sora-3", "fal-ai/sora-3/text-to-video", "openai/sora-1", "openai/sora-20", "openai/sora-2.5", "openai/sora/3", "sora_v3", "sora-v3", "sora3", "fal-ai/ltx23-trainer-v2/outpaint", "unknown", "seedream-4.5", "dreamina_seedance_400"])("rejects unrelated model %s", (id) => {
   expect(modelFamily(id)).toBeNull();
+});
+it.each(["sora", "openai/sora", "sora-2", "openai/sora-2-pro", "sora-2-2025-12-08"])("keeps valid sora id %s on sora", (id) => {
+  expect(modelFamily(id)).toBe("sora");
 });
 it("reserves explicit default and local-wan selectors", () => {
   expect(modelFamily("default")).toBe("default");

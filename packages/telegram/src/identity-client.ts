@@ -233,6 +233,7 @@ export class IdentityClient {
       code
     });
     if (status === 200) {
+      this.cache.delete(telegramUserId);
       return { ok: true };
     }
     if (status === 410) {

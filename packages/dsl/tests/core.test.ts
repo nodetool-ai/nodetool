@@ -118,23 +118,94 @@ describe("createNode", () => {
     expect(a.nodeId).not.toBe(b.nodeId);
     workflow(a, b);
   });
+
+  test("allows arbitrary output slots when supportsDynamicOutputs is true alongside static outputs", () => {
+    const node = createNode<{ output: string; [name: string]: unknown }, "output">(
+      "nodetool.text.Prompt",
+      { prompt: "hello" },
+      {
+        outputNames: ["output"],
+        defaultOutput: "output",
+        supportsDynamicOutputs: true
+      }
+    );
+    expect(node.output().slot).toBe("output");
+    expect(node.output("output").slot).toBe("output");
+    expect(node.output("custom_field").slot).toBe("custom_field");
+    workflow(node);
+  });
+
+  test("allows declared dynamicOutputs alongside static outputNames while rejecting unknown slots", () => {
+    const node = createNode<Record<string, unknown>>(
+      "custom.StaticPlusDynamic",
+      {},
+      {
+        outputNames: ["output"],
+        dynamicOutputs: { extra: { type: "str", type_args: [] } }
+      }
+    );
+    expect(node.output("output").slot).toBe("output");
+    expect(node.output("extra").slot).toBe("extra");
+    expect(() => node.output("bogus")).toThrow("Unknown output slot 'bogus'");
+    workflow(node);
+  });
 });
 
 describe("workflow", () => {
-  test("refuses a node output buried in an array prop", () => {
+  test("wires an array of handles as multi-edge fan-in and strips the prop from data", () => {
     const a = createNode<SingleOutput<string>>("nodetool.constant.String", {
       value: "a"
     });
     const b = createNode<SingleOutput<string>>("nodetool.constant.String", {
       value: "b"
     });
-    const sink = createNode<SingleOutput<string>>("nodetool.video.Concat", {
-      videos: [a.output(), b.output()]
+    const sink = createNode<SingleOutput<string>>("nodetool.text.Rerank", {
+      query: "q",
+      documents: [a.output(), b]
     });
-    // Before this check the array was written into the node's data verbatim,
-    // no edge was drawn, and both constants were dropped — a one-node graph
-    // that validated clean.
-    expect(() => workflow(sink)).toThrow(/videos\[0\]/);
+    const wf = workflow(sink);
+    expect(wf.nodes.map((node) => node.id)).toEqual(
+      expect.arrayContaining([a.nodeId, b.nodeId, sink.nodeId])
+    );
+    expect(wf.edges).toEqual([
+      {
+        source: a.nodeId,
+        sourceHandle: "output",
+        target: sink.nodeId,
+        targetHandle: "documents"
+      },
+      {
+        source: b.nodeId,
+        sourceHandle: "output",
+        target: sink.nodeId,
+        targetHandle: "documents"
+      }
+    ]);
+    const sinkNode = wf.nodes.find((node) => node.id === sink.nodeId)!;
+    expect(sinkNode.data).toEqual({ query: "q" });
+    expect(sinkNode.data).not.toHaveProperty("documents");
+  });
+
+  test("refuses an array mixing wired handles and literal values", () => {
+    const a = createNode<SingleOutput<string>>("nodetool.constant.String", {
+      value: "a"
+    });
+    const sink = createNode<SingleOutput<string>>("nodetool.text.Rerank", {
+      documents: [a.output(), "literal"]
+    });
+    expect(() => workflow(sink)).toThrow(/mixes wired outputs and literal/);
+    workflow(a);
+  });
+
+  test("refuses a node output nested deeper inside an array prop", () => {
+    const a = createNode<SingleOutput<string>>("nodetool.constant.String", {
+      value: "a"
+    });
+    const sink = createNode<SingleOutput<string>>("nodetool.video.Concat", {
+      videos: [{ source: a.output() }]
+    });
+    expect(() => workflow(sink)).toThrow(/videos\[0\]\.source/);
+    workflow(a);
   });
 
   test("refuses a node output buried under an object key", () => {

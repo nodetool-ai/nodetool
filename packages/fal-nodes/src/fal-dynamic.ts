@@ -27,10 +27,11 @@ import {
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import type { NodeValue } from "@nodetool-ai/node-sdk";
 import {
+  assetToFalUrl,
   callFalEndpoint,
   falCapabilityForOutputType,
   imageToDataUrl,
-  uploadToFal
+  isRefSet
 } from "./fal-base.js";
 import { reportFalCost } from "./fal-cost.js";
 
@@ -374,6 +375,25 @@ type FalResponseValue =
   | FalResponseValue[]
   | { [key: string]: FalResponseValue };
 
+function isAssetRefObject(value: Record<string, unknown>): boolean {
+  if (!("uri" in value || "data" in value || "asset_id" in value)) {
+    return false;
+  }
+  const uriOk =
+    value.uri === undefined ||
+    value.uri === null ||
+    typeof value.uri === "string";
+  const dataOk =
+    value.data === undefined ||
+    value.data === null ||
+    typeof value.data === "string";
+  const assetIdOk =
+    value.asset_id === undefined ||
+    value.asset_id === null ||
+    typeof value.asset_id === "string";
+  return uriOk && dataOk && assetIdOk;
+}
+
 async function coerceInputValue(
   context: ProcessingContext | undefined,
   openapi: Record<string, unknown>,
@@ -382,32 +402,20 @@ async function coerceInputValue(
 ): Promise<NodeValue> {
   const resolved = resolveSchemaRef(openapi, propSchema);
 
-  // Check for asset ref (has .uri or .data)
+  // Check for asset ref (has .uri, .data, or .asset_id)
   if (value && typeof value === "object" && !Array.isArray(value)) {
     const ref = value as Record<string, unknown>;
-    if (ref.uri !== undefined || ref.data !== undefined) {
+    if (isAssetRefObject(ref)) {
+      if (!isRefSet(ref)) return null;
       // Inline images as data URIs. Only images — `imageToDataUrl` always tags
       // the payload with an image MIME type, so routing video/audio through it
       // would mislabel them (e.g. an MP4 sent as `data:image/png`).
       if (ref.type === "image") {
-        const dataUrl = await imageToDataUrl(ref);
+        const dataUrl = await imageToDataUrl(ref, context);
         if (dataUrl) return dataUrl;
       }
-      const uri = ref.uri as string | undefined;
-      if (uri?.startsWith("https://") && !uri.includes("localhost")) return uri;
-      const data = ref.data as string | undefined;
-      if (data) {
-        const contentType =
-          ref.type === "video"
-            ? "video/mp4"
-            : ref.type === "audio"
-              ? "audio/mp3"
-              : ref.type === "document"
-                ? "application/pdf"
-                : "application/octet-stream";
-        const bytes = Uint8Array.from(Buffer.from(data, "base64"));
-        return uploadToFal(context, bytes, contentType);
-      }
+      const falUrl = await assetToFalUrl(ref, context);
+      if (falUrl) return falUrl;
       return null;
     }
   }
@@ -415,9 +423,14 @@ async function coerceInputValue(
   // Arrays
   if (resolved.type === "array" && Array.isArray(value)) {
     const itemSchema = (resolved.items as Record<string, unknown>) ?? {};
-    return Promise.all(
+    const coerced = await Promise.all(
       value.map((item) => coerceInputValue(context, openapi, itemSchema, item))
     );
+    const filtered = coerced.filter(
+      (item, index) => item !== null || value[index] === null
+    );
+    if (value.length > 0 && filtered.length === 0) return null;
+    return filtered;
   }
 
   return value;
@@ -635,22 +648,39 @@ export class FalDynamicNode extends BaseNode {
 
     const args: Record<string, unknown> = {};
 
-    // First pass: schema-declared properties
+    // First pass: schema-declared properties (read only user dynamic inputs,
+    // never BaseNode internals/methods or framework _-prefixed properties).
     for (const [name, propSchema] of Object.entries(schemaProps)) {
-      const value = this.getDynamic(name) ?? (this as any)[name];
+      const value =
+        SKIP_KEYS.has(name) || name.startsWith("_")
+          ? undefined
+          : this.dynamicProps.get(name);
       if (value === undefined || value === null) {
         if (required.has(name)) {
           throw new Error(`Missing required input: ${name}`);
         }
         continue;
       }
-      args[name] = await coerceInputValue(context, openapi, propSchema, value);
+      const coerced = await coerceInputValue(
+        context,
+        openapi,
+        propSchema,
+        // SAFETY: dynamicProps holds user-provided node property values.
+        value as NodeValue
+      );
+      if (coerced === undefined || coerced === null) {
+        if (required.has(name)) {
+          throw new Error(`Missing required input: ${name}`);
+        }
+        continue;
+      }
+      args[name] = coerced;
     }
 
     // Second pass: any extra dynamic properties not in schema are forwarded as-is
     for (const [key, value] of this.dynamicProps.entries()) {
-      if (SKIP_KEYS.has(key)) continue;
-      if (key in args) continue; // already handled
+      if (SKIP_KEYS.has(key) || key.startsWith("_")) continue;
+      if (Object.hasOwn(schemaProps, key)) continue; // already handled
       if (value !== undefined && value !== null) args[key] = value;
     }
 

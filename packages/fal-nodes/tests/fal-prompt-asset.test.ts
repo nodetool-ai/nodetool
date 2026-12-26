@@ -298,3 +298,116 @@ describe("FAL omni reference-to-video mapping", () => {
     expect(args.prompt).toBe("drive video_url with audio_url and image_url");
   });
 });
+
+describe("FAL required asset inputs with inline prompt mentions", () => {
+  beforeEach(() => {
+    endpointCall.mockReset();
+    endpointCall.mockResolvedValue({ images: [{ url: "out" }] });
+  });
+
+  function makeRequiredImageNode(list = false) {
+    return createFalNodeClass({
+      endpointId: "fal-ai/flux/dev/image-to-image",
+      className: list ? "RequiredListImageNode" : "RequiredImageNode",
+      moduleName: "image_to_image",
+      docstring: "test",
+      tags: [],
+      useCases: [],
+      outputType: "image",
+      outputFields: [{ name: "images", propType: "list[image]" }],
+      enums: [],
+      inputFields: [
+        {
+          name: "prompt",
+          propType: "str",
+          tsType: "string",
+          default: "",
+          description: "",
+          fieldType: "input",
+          required: true
+        },
+        {
+          name: list ? "image_urls" : "image",
+          apiParamName: list ? "image_urls" : "image_url",
+          propType: list ? "list[image]" : "image",
+          tsType: list ? "image[]" : "image",
+          default: list ? [] : null,
+          description: "",
+          fieldType: "input",
+          required: true
+        }
+      ]
+    });
+  }
+
+  it("accepts an inline asset:// mention for a required single image input", async () => {
+    const NodeClass = makeRequiredImageNode(false);
+    const node = new (NodeClass as new () => InstanceType<typeof NodeClass>)();
+    node.assign({ prompt: "restyle asset://hero.png as watercolor" });
+
+    await node.process(ctx as never);
+
+    expect(endpointCall).toHaveBeenCalledTimes(1);
+    const args = endpointCall.mock.calls[0][1] as Record<string, unknown>;
+    expect(args.image_url).toBe(`data:image/png;base64,${b64}`);
+    expect(args.prompt).toBe("restyle image_url as watercolor");
+  });
+
+  it("accepts an inline asset:// mention for a required list[image] input", async () => {
+    const NodeClass = makeRequiredImageNode(true);
+    const node = new (NodeClass as new () => InstanceType<typeof NodeClass>)();
+    node.assign({ prompt: "combine asset://a.png and asset://b.png" });
+
+    await node.process(ctx as never);
+
+    expect(endpointCall).toHaveBeenCalledTimes(1);
+    const args = endpointCall.mock.calls[0][1] as Record<string, unknown>;
+    expect(args.image_urls).toEqual([`falcdn:${b64}`, `falcdn:${b64}`]);
+  });
+
+  it("accepts an inline entity:// mention for a required image input", async () => {
+    const NodeClass = makeRequiredImageNode(false);
+    const node = new (NodeClass as new () => InstanceType<typeof NodeClass>)();
+    node.assign({ prompt: "portrait of entity://hero-entity in rain" });
+
+    const entityCtx = {
+      resolveAssetBytes: async () => ({ bytes: assetBytes }),
+      getAssetInfo: async (id: string) => {
+        if (id === "hero-entity") {
+          return {
+            content_type: "application/json",
+            metadata: {
+              nodetool_entity: {
+                name: "Aria",
+                descriptor: "silver jacket",
+                reference_asset_id: "hero-ref"
+              }
+            }
+          };
+        }
+        if (id === "hero-ref") {
+          return { content_type: "image/png", metadata: null };
+        }
+        return null;
+      }
+    };
+
+    await node.process(entityCtx as never);
+
+    expect(endpointCall).toHaveBeenCalledTimes(1);
+    const args = endpointCall.mock.calls[0][1] as Record<string, unknown>;
+    expect(args.image_url).toBe(`data:image/png;base64,${b64}`);
+    expect(String(args.prompt)).toContain("Aria");
+  });
+
+  it("still throws when a required image input has neither property nor mention", async () => {
+    const NodeClass = makeRequiredImageNode(false);
+    const node = new (NodeClass as new () => InstanceType<typeof NodeClass>)();
+    node.assign({ prompt: "no media mention here" });
+
+    await expect(node.process(ctx as never)).rejects.toThrow(
+      "Required Image Node: image is not set"
+    );
+    expect(endpointCall).not.toHaveBeenCalled();
+  });
+});

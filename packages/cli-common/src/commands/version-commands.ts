@@ -149,8 +149,8 @@ interface ListOptions extends JsonOption {
 }
 
 export function registerVersionCommands<
-  Doc,
-  Row,
+  Doc extends { id: string },
+  Row extends { version: number; save_type: string; document?: unknown },
   Item,
   V extends Validation,
   Counts,
@@ -210,7 +210,7 @@ export function registerVersionCommands<
         const saveType =
           opts.saveType === undefined ? undefined : parseSaveType(opts.saveType);
         const store = await openStore();
-        await requireDocument(store, documentId);
+        const doc = await requireDocument(store, documentId);
         const query: Parameters<typeof store.listVersions>[1] = {};
         if (opts.limit !== undefined) {
           query.limit = opts.limit;
@@ -218,11 +218,11 @@ export function registerVersionCommands<
         if (saveType) {
           query.saveType = saveType;
         }
-        const rows = await store.listVersions(documentId, query);
+        const rows = await store.listVersions(doc.id, query);
         const items = rows.map(spec.toItem);
 
         if (opts.json) {
-          asJson({ [spec.idKey]: documentId, versions: items });
+          asJson({ [spec.idKey]: doc.id, versions: items });
           return;
         }
         printTable(items.map(spec.tableRow));
@@ -239,12 +239,10 @@ export function registerVersionCommands<
       try {
         const number = parseVersionNumber(version);
         const store = await openStore();
-        await requireDocument(store, documentId);
-        const row = await requireVersion(store, documentId, number);
+        const doc = await requireDocument(store, documentId);
+        const row = await requireVersion(store, doc.id, number);
         const item = spec.toItem(row);
-        const document = parseVersionDocument(
-          (row as { document?: unknown }).document
-        );
+        const document = parseVersionDocument(row.document);
 
         if (opts.json) {
           asJson({ ...item, document });
@@ -299,7 +297,7 @@ export function registerVersionCommands<
         const number = parseVersionNumber(version);
         const store = await openStore();
         const doc = await requireDocument(store, documentId);
-        const target = await requireVersion(store, documentId, number);
+        const target = await requireVersion(store, doc.id, number);
 
         // Snapshot what is about to be overwritten first, so the restore is
         // itself undoable — same order the tRPC router uses.
@@ -308,17 +306,25 @@ export function registerVersionCommands<
           name: `Before restore to v${number}`
         });
 
-        const updated = await store.restore(doc, target);
-        if (!updated) throw new Error(spec.conflict);
+        let updated: Doc | null;
+        try {
+          updated = await store.restore(doc, target);
+          if (!updated) throw new Error(spec.conflict);
+        } catch (restoreErr) {
+          try {
+            await store.deleteVersion(doc.id, backup.version);
+          } catch {
+            // Preserve the original restore or conflict error if cleanup fails.
+          }
+          throw restoreErr;
+        }
 
-        const document = parseVersionDocument(
-          (target as { document?: unknown }).document
-        );
+        const document = parseVersionDocument(target.document);
         const validation = await validate(document, spec.validateMeta(target));
 
         if (opts.json) {
           asJson({
-            [spec.idKey]: documentId,
+            [spec.idKey]: doc.id,
             restored: spec.toItem(target),
             snapshot: spec.toItem(backup),
             ...spec.restoreJsonExtra(updated),
@@ -327,15 +333,14 @@ export function registerVersionCommands<
         } else {
           console.log(
             spec.restoreSummary(
-              documentId,
+              doc.id,
               number,
               spec.counts(document),
               target
             )
           );
-          const meta = backup as { version: number; save_type: string };
           console.log(
-            `  pre-restore state saved as v${meta.version} (${meta.save_type})`
+            `  pre-restore state saved as v${backup.version} (${backup.save_type})`
           );
           console.log(spec.renderValidation(validation).join("\n"));
         }
@@ -361,18 +366,18 @@ export function registerVersionCommands<
         try {
           const number = parseVersionNumber(version);
           const store = await openStore();
-          await requireDocument(store, documentId);
-          await requireVersion(store, documentId, number);
+          const doc = await requireDocument(store, documentId);
+          await requireVersion(store, doc.id, number);
 
           const ok = await confirmDelete(
-            spec.confirmDelete(documentId, number),
+            spec.confirmDelete(doc.id, number),
             opts.yes
           );
           if (!ok) {
             aborted = true;
             if (opts.json) {
               asJson({
-                [spec.idKey]: documentId,
+                [spec.idKey]: doc.id,
                 version: number,
                 deleted: false,
                 aborted: true
@@ -381,15 +386,15 @@ export function registerVersionCommands<
               console.error("Aborted.");
             }
           } else {
-            await store.deleteVersion(documentId, number);
+            await store.deleteVersion(doc.id, number);
             if (opts.json) {
               asJson({
-                [spec.idKey]: documentId,
+                [spec.idKey]: doc.id,
                 version: number,
                 deleted: true
               });
             } else {
-              console.log(spec.deleted(documentId, number));
+              console.log(spec.deleted(doc.id, number));
             }
           }
         } catch (e) {

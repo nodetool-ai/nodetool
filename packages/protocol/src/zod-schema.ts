@@ -356,6 +356,10 @@ export function parseWithTypeCoercion<TSchema extends ZodType>(
     throw withAcceptedKeys(parsed.error, schema);
   }
 
-  return schema.parse(coercedArgs);
+  const reparsed = schema.safeParse(coercedArgs);
+  if (!reparsed.success) {
+    throw withAcceptedKeys(reparsed.error, schema);
+  }
+  return reparsed.data;
 }
 

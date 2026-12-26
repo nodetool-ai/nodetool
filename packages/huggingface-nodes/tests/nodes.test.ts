@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ProcessingContext,
   ScriptedProvider,
@@ -10,8 +10,17 @@ import {
   TextClassificationNode,
   ZeroShotClassificationNode
 } from "../src/nodes/text.js";
-import { TextToImageNode, ObjectDetectionNode } from "../src/nodes/image.js";
-import { AutomaticSpeechRecognitionNode } from "../src/nodes/audio.js";
+import {
+  ImageClassificationNode,
+  ImageSegmentationNode,
+  ImageToImageNode,
+  ObjectDetectionNode,
+  TextToImageNode
+} from "../src/nodes/image.js";
+import {
+  AudioClassificationNode,
+  AutomaticSpeechRecognitionNode
+} from "../src/nodes/audio.js";
 import { TextToVideoNode } from "../src/nodes/video.js";
 
 let provider: ScriptedProvider;
@@ -237,5 +246,117 @@ describe("AutomaticSpeechRecognitionNode", () => {
   it("throws when audio is missing", async () => {
     const node = new AutomaticSpeechRecognitionNode({});
     await expect(node.process(ctx)).rejects.toThrow(/audio is required/);
+  });
+});
+
+describe("asset_id-only media refs across all 6 media-input nodes", () => {
+  it("resolves asset_id-only refs and rejects zero-length Uint8Array refs", async () => {
+    const sampleBytes = Uint8Array.from([1, 2, 3, 4]);
+    const expectedBase64 = Buffer.from(sampleBytes).toString("base64");
+    const resolveSpy = vi
+      .spyOn(ctx, "resolveAssetBytes")
+      .mockResolvedValue({ bytes: sampleBytes, attempts: [] });
+
+    const assetOnlyImage = {
+      type: "image",
+      uri: "",
+      asset_id: "img-asset-1",
+      data: null
+    };
+    const assetOnlyAudio = {
+      type: "audio",
+      uri: "",
+      asset_id: "aud-asset-1",
+      data: null
+    };
+
+    reply({ output: { data: new Uint8Array([9]), mimeType: "IMAGE/JPEG; charset=utf-8" } });
+    const img2img = await new ImageToImageNode({
+      image: assetOnlyImage,
+      prompt: "snow"
+    }).process(ctx);
+    expect(img2img.output.content_type).toBe("image/jpeg");
+    expect(request(0).input).toMatchObject({ inputs: expectedBase64 });
+
+    reply({ output: [{ label: "cat", score: 0.9 }] });
+    const imgCls = await new ImageClassificationNode({
+      image: assetOnlyImage
+    }).process(ctx);
+    expect(imgCls.output).toBe("cat");
+    expect(request(1).input).toMatchObject({ inputs: expectedBase64 });
+
+    reply({ output: [{ label: "sky", score: 0.8, mask: "QUJD" }] });
+    const imgSeg = await new ImageSegmentationNode({
+      image: assetOnlyImage
+    }).process(ctx);
+    expect(imgSeg.output[0]?.label).toBe("sky");
+    expect(request(2).input).toMatchObject({ inputs: expectedBase64 });
+
+    reply({ output: [{ label: "dog", score: 0.95 }] });
+    const objDet = await new ObjectDetectionNode({
+      image: assetOnlyImage
+    }).process(ctx);
+    expect(objDet.output).toHaveLength(1);
+    expect(request(3).input).toMatchObject({ inputs: expectedBase64 });
+
+    reply({ output: { text: "transcribed" } });
+    const asr = await new AutomaticSpeechRecognitionNode({
+      audio: assetOnlyAudio
+    }).process(ctx);
+    expect(asr.output).toBe("transcribed");
+    expect(request(4).input).toMatchObject({ inputs: expectedBase64 });
+
+    reply({ output: [{ label: "speech", score: 0.99 }] });
+    const audCls = await new AudioClassificationNode({
+      audio: assetOnlyAudio
+    }).process(ctx);
+    expect(audCls.output).toBe("speech");
+    expect(request(5).input).toMatchObject({ inputs: expectedBase64 });
+
+    expect(resolveSpy).toHaveBeenCalledTimes(6);
+    for (const call of resolveSpy.mock.calls) {
+      expect(call[1]).toEqual({ requireOwnedAsset: true });
+    }
+
+    const emptyBufferImage = { type: "image", uri: "", data: new Uint8Array(0) };
+    const emptyBufferAudio = { type: "audio", uri: "", data: new Uint8Array(0) };
+    await expect(
+      new ImageToImageNode({ image: emptyBufferImage }).process(ctx)
+    ).rejects.toThrow(/Input image is required/);
+    await expect(
+      new ImageClassificationNode({ image: emptyBufferImage }).process(ctx)
+    ).rejects.toThrow(/Input image is required/);
+    await expect(
+      new ImageSegmentationNode({ image: emptyBufferImage }).process(ctx)
+    ).rejects.toThrow(/Input image is required/);
+    await expect(
+      new ObjectDetectionNode({ image: emptyBufferImage }).process(ctx)
+    ).rejects.toThrow(/Input image is required/);
+    await expect(
+      new AutomaticSpeechRecognitionNode({ audio: emptyBufferAudio }).process(ctx)
+    ).rejects.toThrow(/Input audio is required/);
+    await expect(
+      new AudioClassificationNode({ audio: emptyBufferAudio }).process(ctx)
+    ).rejects.toThrow(/Input audio is required/);
+  });
+});
+
+describe("Content-Type normalization in binary output nodes", () => {
+  it("normalizes uppercase/parameterized image and video Content-Type headers", async () => {
+    reply({
+      output: { data: new Uint8Array([1, 2]), mimeType: "IMAGE/WEBP; charset=binary" }
+    });
+    const imgOut = await new TextToImageNode({ prompt: "a cat" }).process(ctx);
+    expect(imgOut.output.content_type).toBe("image/webp");
+
+    reply({
+      output: {
+        data: new Uint8Array([0, 0, 0, 24]),
+        mimeType: 'VIDEO/WEBM; codecs="vp9"'
+      }
+    });
+    const vidOut = await new TextToVideoNode({ prompt: "a dog" }).process(ctx);
+    expect(vidOut.output.content_type).toBe("video/webm");
+    expect(vidOut.output.format).toBe("webm");
   });
 });

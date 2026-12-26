@@ -92,6 +92,16 @@ describe("EmbeddingNode (OpenAI)", () => {
     expect(output[0]).toBeCloseTo(3.0);
     expect(output[1]).toBeCloseTo(5.0);
   });
+
+  it("rejects chunk_size <= 0 or NaN instead of hanging", async () => {
+    for (const badSize of [0, -4, Number.NaN]) {
+      const node = new EmbeddingNode();
+      node.assign({ input: "hello", chunk_size: badSize });
+      node.setDynamic("_secrets", { OPENAI_API_KEY: "k" });
+      await expect(node.process()).rejects.toThrow(/positive integer/i);
+    }
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
 });
 
 // ---------------------------------------------------------------------------

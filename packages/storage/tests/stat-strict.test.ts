@@ -8,17 +8,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/** A `stat` that fails the way a file system fails it, when a test sets one. */
+/** An `lstat` that fails the way a file system fails it, when a test sets one. */
 const fsFaults = vi.hoisted(() => ({
-  stat: null as null | (() => Promise<never>)
+  lstat: null as null | (() => Promise<never>)
 }));
 
 vi.mock("node:fs/promises", async (original) => {
   const actual = await original<typeof import("node:fs/promises")>();
   return {
     ...actual,
-    stat: ((...args: Parameters<typeof actual.stat>) =>
-      fsFaults.stat ? fsFaults.stat() : actual.stat(...args)) as typeof actual.stat
+    lstat: ((...args: Parameters<typeof actual.lstat>) =>
+      fsFaults.lstat ? fsFaults.lstat() : actual.lstat(...args)) as typeof actual.lstat
   };
 });
 import { FileStorageAdapter } from "../src/file-storage-adapter.js";
@@ -113,13 +113,13 @@ describe("FileStorageAdapter.statStrict", () => {
     const adapter = new FileStorageAdapter(root, { externalPathLookup: null });
     await writeFile(join(root, "a.png"), "abc");
     const uri = adapter.uriForKey("a.png");
-    fsFaults.stat = () =>
+    fsFaults.lstat = () =>
       Promise.reject(Object.assign(new Error("EIO: i/o error"), { code: "EIO" }));
     try {
       await expect(adapter.statStrict(uri)).rejects.toThrow(/EIO/);
       await expect(adapter.stat(uri)).resolves.toBeNull();
     } finally {
-      fsFaults.stat = null;
+      fsFaults.lstat = null;
     }
   });
 });

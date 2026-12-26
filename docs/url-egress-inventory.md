@@ -111,6 +111,7 @@ Everything here fetches a URL somebody else chose, through the protected fetch.
 | Apify run artifacts → assets | `packages/agents/src/apify/assets.ts` | provider response |
 | `render_sketch` / `nodetool sketch render` layer images | `packages/agents/src/capabilities/sketches.ts`, `packages/cli-sketch/src/commands/sketch-render.ts` | sketch document |
 | Google Fonts family resolution (timeline) | `packages/timeline/src/fonts/google-fonts-fetch.ts` | workflow |
+| SpeechT5 speaker embeddings | `packages/transformers-js-nodes/src/nodes/text-to-speech.ts` | workflow |
 | Reve reference image | `packages/reve-nodes/src/reve-base.ts` | workflow |
 | HF pipeline media input | `packages/huggingface-nodes/src/huggingface-base.ts` | workflow |
 | FAL media upload | `packages/fal-nodes/src/fal-base.ts` | workflow |
@@ -121,6 +122,7 @@ Everything here fetches a URL somebody else chose, through the protected fetch.
 | OpenAI provider image URI fetch | `packages/runtime/src/providers/openai-provider.ts` | workflow |
 | Ollama provider image URI fetch | `packages/runtime/src/providers/ollama-provider.ts` | workflow |
 | Local headless Chrome screenshot capture | `packages/agents/src/capabilities/local-browser.ts` | model |
+| `lib.browser.Screenshot` node | `packages/automation-nodes/src/nodes/lib-browser.ts` | workflow (http/https only, plus `isSafePublicHttpsUrl` and no URL credentials when `isAuthEnforced()`) |
 | Together asset resolution | `packages/together-nodes/src/together-base.ts` | workflow |
 | AtlasCloud media pass-through | `packages/atlascloud-nodes/src/atlascloud-factory.ts` | workflow |
 | AtlasCloud prediction downloads | `packages/runtime/src/providers/atlascloud-transport.ts` | provider response |
@@ -136,6 +138,7 @@ Everything here fetches a URL somebody else chose, through the protected fetch.
 | PixelDojo image and video result downloads | `packages/runtime/src/providers/pixeldojo-provider.ts` | provider response |
 | BytePlus Seedance video result downloads | `packages/runtime/src/providers/byteplus-provider.ts` | provider response |
 | KIE endpoint result downloads (`downloadMedia`) | `packages/runtime/src/providers/kie-endpoint.ts` | provider response |
+| KIE media input upload | `packages/kie-nodes/src/kie-base.ts` | workflow |
 | Topaz result downloads and video part uploads | `packages/runtime/src/providers/topaz-provider.ts` | provider response |
 | Gemini node video download | `packages/llm-nodes/src/nodes/gemini.ts` | provider response |
 | Mistral API nodes | `packages/llm-nodes/src/nodes/mistral.ts` | fixed host (`api.mistral.ai` via `host.io.fetch` / `safeFetch`) |

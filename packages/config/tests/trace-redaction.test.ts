@@ -38,6 +38,31 @@ describe("redactTraceText", () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toBe("[REDACTED:private-key]");
   }, 10_000);
+
+  it("redacts full quoted credential values containing spaces, commas, semicolons, and escaped quotes", () => {
+    expect(redactTraceText('password="my secret pass" user=alice'))
+      .toBe("password=[REDACTED:credential] user=alice");
+    expect(redactTraceText('cookie="session=abc; csrf=xyz" ok=1'))
+      .toBe("cookie=[REDACTED:credential] ok=1");
+    expect(redactTraceText("api_key='hello world, part 2; end' next=2"))
+      .toBe("api_key=[REDACTED:credential] next=2");
+    expect(redactTraceText('{"password": "a \\"quoted\\" secret", "user": "alice"}'))
+      .toBe('{"password": [REDACTED:credential], "user": "alice"}');
+    expect(redactTraceText('password="unterminated secret value\nuser=alice'))
+      .toBe("password=[REDACTED:credential]\nuser=alice");
+  });
+
+  it("avoids quadratic backtracking on long non-matching identifier runs", () => {
+    const module = new URL("../src/trace-redaction.ts", import.meta.url).href;
+    const result = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e",
+      `import { redactTraceText } from ${JSON.stringify(module)};
+      const input = "a".repeat(60_000) + "!";
+      process.stdout.write(redactTraceText(input));`
+    ], { encoding: "utf8", timeout: 5000 });
+    expect(result.error).toBeUndefined();
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe("[REDACTED:blob]!");
+  }, 10_000);
 });
 
 describe("createTraceTextRedactor", () => {

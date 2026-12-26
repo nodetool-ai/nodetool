@@ -111,6 +111,86 @@ describe("Janus", () => {
     const stopper = generateOptions?.stopping_criteria as FakeStopper;
     expect(stopper.interrupted).toBe(true);
   });
+
+  it("does not start generate_images if aborted while processor is running", async () => {
+    const controller = new AbortController();
+    const generateImages = vi.fn(async () => [IMAGE]);
+    const janus = {
+      processor: Object.assign(
+        async () => {
+          controller.abort();
+          return { input_ids: [1] };
+        },
+        { num_image_tokens: 576 }
+      ),
+      model: {
+        generate_images: generateImages,
+        dispose: async () => undefined
+      }
+    };
+
+    await expect(
+      generateJanusImage(janus, "a fox", controller.signal)
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(generateImages).not.toHaveBeenCalled();
+  });
+
+  it("keeps an active Janus model from being disposed mid-generation", async () => {
+    let now = 1_000;
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => now);
+    const disposed: string[] = [];
+    let release: (() => void) | undefined;
+    generateGate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const processor = Object.assign(
+      async (conversation: unknown, options: unknown) => ({
+        conversation,
+        options
+      }),
+      { num_image_tokens: 576 }
+    );
+    __setTransformersModuleForTesting({
+      pipeline: async () => () => null,
+      InterruptableStoppingCriteria: FakeStopper,
+      AutoProcessor: { from_pretrained: async () => processor },
+      MultiModalityCausalLM: {
+        from_pretrained: async (repo: string) => ({
+          generate_images: async (options: Record<string, unknown>) => {
+            generateOptions = options;
+            await generateGate;
+            return [IMAGE];
+          },
+          dispose: async () => {
+            disposed.push(repo);
+          }
+        })
+      }
+    } as never);
+
+    try {
+      const first = await getJanus("onnx-community/Janus-first", undefined, undefined);
+      const run = generateJanusImage(first, "a fox");
+      await vi.waitFor(() => expect(generateOptions).toBeDefined());
+
+      now += 60_000;
+      await getJanus("onnx-community/Janus-second", undefined, undefined);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(disposed).toEqual([]);
+
+      release?.();
+      await run;
+
+      now += 60_000;
+      await getJanus("onnx-community/Janus-third", undefined, undefined);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(disposed).toContain("onnx-community/Janus-first");
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
 });
 
 describe("a Janus download", () => {

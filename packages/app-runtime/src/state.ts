@@ -236,6 +236,31 @@ export const appendValue = (previous: unknown, next: unknown) => {
   return [previous, next];
 };
 
+/** Resolve client reservation aliases to their canonical invocation id. */
+const resolveInvocationId = (
+  state: AppInstanceState,
+  invocationId: string
+): string => {
+  let current = invocationId;
+  const visited = new Set<string>();
+  while (hasOwn(state.invocationAliases, current) && !visited.has(current)) {
+    visited.add(current);
+    const next = getOwn(state.invocationAliases, current);
+    if (!next) break;
+    current = next;
+  }
+  return current;
+};
+
+/** Resolve an operation's active invocation id through any reservation alias. */
+const activeInvocationId = (
+  state: AppInstanceState,
+  operationId: string
+): string | undefined => {
+  const id = getOwn(state.activeInvocation, operationId);
+  return id === undefined ? undefined : resolveInvocationId(state, id);
+};
+
 /**
  * Whether `candidate` has been superseded by `incumbent`, the run that
  * currently owns a slot. Decidable only when this instance knows both runs;
@@ -246,9 +271,12 @@ const isSupersededBy = (
   candidateId: string,
   incumbentId: string | undefined
 ): boolean => {
-  if (incumbentId === undefined || incumbentId === candidateId) return false;
-  const candidate = getOwn(state.invocations, candidateId);
-  const incumbent = getOwn(state.invocations, incumbentId);
+  if (incumbentId === undefined) return false;
+  const resolvedCandidate = resolveInvocationId(state, candidateId);
+  const resolvedIncumbent = resolveInvocationId(state, incumbentId);
+  if (resolvedIncumbent === resolvedCandidate) return false;
+  const candidate = getOwn(state.invocations, resolvedCandidate);
+  const incumbent = getOwn(state.invocations, resolvedIncumbent);
   if (!candidate || !incumbent) return false;
   return candidate.startedAt < incumbent.startedAt;
 };
@@ -328,19 +356,25 @@ export const applyEvent = (
     }
 
     case "setVariable": {
-      const writer = getOwn(state.variableWriters, event.variableId);
+      const canonicalId =
+        event.invocationId === undefined
+          ? undefined
+          : resolveInvocationId(state, event.invocationId);
+      const rawWriter = getOwn(state.variableWriters, event.variableId);
+      const writer =
+        rawWriter === undefined ? undefined : resolveInvocationId(state, rawWriter);
       // Execution-originated writes use the same ownership rule for both
       // dispositions. A late replacement must not bypass the guard that
       // protects streamed appends from a superseded invocation.
-      if (event.invocationId !== undefined) {
-        const operationId = getOwn(state.invocations, event.invocationId)?.operationId;
+      if (canonicalId !== undefined) {
+        const operationId = getOwn(state.invocations, canonicalId)?.operationId;
         const active =
           operationId === undefined
             ? undefined
-            : getOwn(state.activeInvocation, operationId);
+            : activeInvocationId(state, operationId);
         if (
-          isSupersededBy(state, event.invocationId, writer) ||
-          isSupersededBy(state, event.invocationId, active)
+          isSupersededBy(state, canonicalId, writer) ||
+          isSupersededBy(state, canonicalId, active)
         ) {
           return state;
         }
@@ -353,9 +387,9 @@ export const applyEvent = (
           ...state,
           variables: { ...state.variables, [event.variableId]: event.value },
           variableWriters:
-            event.invocationId === undefined
+            canonicalId === undefined
               ? variableWriters
-              : { ...variableWriters, [event.variableId]: event.invocationId }
+              : { ...variableWriters, [event.variableId]: canonicalId }
         };
       }
       // Run identity, the rule the `outputValue` case applies to output slots:
@@ -367,7 +401,7 @@ export const applyEvent = (
       // only ordering the reducer has; when either run is unknown to this
       // instance there is nothing to compare and the write counts as a new run
       // starting a fresh value.
-      const sameRun = event.invocationId !== undefined && writer === event.invocationId;
+      const sameRun = canonicalId !== undefined && writer === canonicalId;
       const previous = sameRun ? getOwn(state.variables, event.variableId) : undefined;
       return {
         ...state,
@@ -376,11 +410,11 @@ export const applyEvent = (
           [event.variableId]: appendValue(previous, event.value)
         },
         variableWriters:
-          event.invocationId === undefined
+          canonicalId === undefined
             ? state.variableWriters
             : {
                 ...state.variableWriters,
-                [event.variableId]: event.invocationId
+                [event.variableId]: canonicalId
               }
       };
     }
@@ -442,38 +476,81 @@ export const applyEvent = (
     }
 
     case "invocationAlias": {
+      const canonicalId = resolveInvocationId(state, event.invocationId);
       if (
+        event.aliasId === canonicalId ||
         !hasOwn(state.invocations, event.aliasId) ||
-        !hasOwn(state.invocations, event.invocationId)
+        !hasOwn(state.invocations, canonicalId)
       ) {
         return state;
       }
       const outputs = Object.fromEntries(
         Object.entries(state.outputs).map(([key, slot]) =>
           slot.invocationId === event.aliasId
-            ? [key, { ...slot, invocationId: event.invocationId }]
+            ? [key, { ...slot, invocationId: canonicalId }]
             : [key, slot]
         )
       );
       const variableWriters = Object.fromEntries(
         Object.entries(state.variableWriters).map(([key, writer]) =>
-          writer === event.aliasId ? [key, event.invocationId] : [key, writer]
+          writer === event.aliasId ? [key, canonicalId] : [key, writer]
         )
       );
+      const activeInvocation = Object.fromEntries(
+        Object.entries(state.activeInvocation).map(([opId, activeId]) =>
+          activeId === event.aliasId ? [opId, canonicalId] : [opId, activeId]
+        )
+      );
+      const invocationAliases = Object.fromEntries(
+        Object.entries(state.invocationAliases).map(([id, target]) =>
+          target === event.aliasId ? [id, canonicalId] : [id, target]
+        )
+      );
+      setOwn(invocationAliases, event.aliasId, canonicalId);
+      const aliasInvocation = getOwn(state.invocations, event.aliasId);
+      const targetInvocation = getOwn(state.invocations, canonicalId);
+      const invocations =
+        aliasInvocation?.variableKeys &&
+        !targetInvocation?.variableKeys &&
+        targetInvocation
+          ? {
+              ...state.invocations,
+              [canonicalId]: {
+                ...targetInvocation,
+                variableKeys: aliasInvocation.variableKeys
+              }
+            }
+          : state.invocations;
+      const aliasActivity = getOwn(state.activity, event.aliasId);
+      const activity =
+        aliasActivity !== undefined && !hasOwn(state.activity, canonicalId)
+          ? { ...state.activity, [canonicalId]: aliasActivity }
+          : state.activity;
+      const aliasTranscript = getOwn(state.transcripts, event.aliasId);
+      const transcripts =
+        aliasTranscript !== undefined && !hasOwn(state.transcripts, canonicalId)
+          ? { ...state.transcripts, [canonicalId]: aliasTranscript }
+          : state.transcripts;
+      const aliasNodeRuns = getOwn(state.nodeRuns, event.aliasId);
+      const nodeRuns =
+        aliasNodeRuns !== undefined && !hasOwn(state.nodeRuns, canonicalId)
+          ? { ...state.nodeRuns, [canonicalId]: aliasNodeRuns }
+          : state.nodeRuns;
       return {
         ...state,
         outputs,
         variableWriters,
-        invocationAliases: {
-          ...state.invocationAliases,
-          [event.aliasId]: event.invocationId
-        }
+        activeInvocation,
+        invocationAliases,
+        invocations,
+        activity,
+        transcripts,
+        nodeRuns
       };
     }
 
     case "invocationStatus": {
-      const canonicalId =
-        getOwn(state.invocationAliases, event.invocationId) ?? event.invocationId;
+      const canonicalId = resolveInvocationId(state, event.invocationId);
       const invocation = getOwn(state.invocations, canonicalId);
       if (!invocation) return state;
       const nextInvocation = {
@@ -488,17 +565,30 @@ export const applyEvent = (
       };
       const variables = { ...state.variables };
       const variableWriters = { ...state.variableWriters };
+      const aliasIds = Object.keys(state.invocationAliases).filter(
+        (id) => resolveInvocationId(state, id) === canonicalId
+      );
       if (event.status === "failed" || event.status === "cancelled") {
-        for (const key of invocation.variableKeys ?? []) {
-          if (getOwn(variableWriters, key) !== canonicalId) continue;
+        const variableKeys = new Set<string>(invocation.variableKeys ?? []);
+        for (const aliasId of aliasIds) {
+          for (const key of getOwn(state.invocations, aliasId)?.variableKeys ?? []) {
+            variableKeys.add(key);
+          }
+        }
+        for (const key of variableKeys) {
+          const writer = getOwn(variableWriters, key);
+          if (
+            writer === undefined ||
+            resolveInvocationId(state, writer) !== canonicalId
+          ) {
+            continue;
+          }
           delete variables[key];
           delete variableWriters[key];
         }
       }
       const aliases = Object.fromEntries(
-        Object.keys(state.invocationAliases)
-          .filter((id) => state.invocationAliases[id] === canonicalId)
-          .map((id) => [id, nextInvocation])
+        aliasIds.map((id) => [id, nextInvocation])
       );
       return {
         ...state,
@@ -513,14 +603,13 @@ export const applyEvent = (
     }
 
     case "invocationProgress": {
-      const canonicalId =
-        getOwn(state.invocationAliases, event.invocationId) ?? event.invocationId;
+      const canonicalId = resolveInvocationId(state, event.invocationId);
       const invocation = getOwn(state.invocations, canonicalId);
       if (!invocation) return state;
       const nextInvocation = { ...invocation, progress: event.progress };
       const aliases = Object.fromEntries(
         Object.keys(state.invocationAliases)
-          .filter((id) => state.invocationAliases[id] === canonicalId)
+          .filter((id) => resolveInvocationId(state, id) === canonicalId)
           .map((id) => [id, nextInvocation])
       );
       return {
@@ -534,14 +623,13 @@ export const applyEvent = (
     }
 
     case "invocationError": {
-      const canonicalId =
-        getOwn(state.invocationAliases, event.invocationId) ?? event.invocationId;
+      const canonicalId = resolveInvocationId(state, event.invocationId);
       const invocation = getOwn(state.invocations, canonicalId);
       if (!invocation) return state;
       const nextInvocation = { ...invocation, error: event.error };
       const aliases = Object.fromEntries(
         Object.keys(state.invocationAliases)
-          .filter((id) => state.invocationAliases[id] === canonicalId)
+          .filter((id) => resolveInvocationId(state, id) === canonicalId)
           .map((id) => [id, nextInvocation])
       );
       return {
@@ -555,8 +643,7 @@ export const applyEvent = (
     }
 
     case "invocationActivity": {
-      const canonicalId =
-        getOwn(state.invocationAliases, event.invocationId) ?? event.invocationId;
+      const canonicalId = resolveInvocationId(state, event.invocationId);
       if (!hasOwn(state.invocations, canonicalId)) return state;
       if (getOwn(state.activity, canonicalId) === event.label) return state;
       return {
@@ -566,8 +653,7 @@ export const applyEvent = (
     }
 
     case "invocationNode": {
-      const canonicalId =
-        getOwn(state.invocationAliases, event.invocationId) ?? event.invocationId;
+      const canonicalId = resolveInvocationId(state, event.invocationId);
       if (!hasOwn(state.invocations, canonicalId)) return state;
       const nodes = getOwn(state.nodeRuns, canonicalId) ?? {};
       const previous = getOwn(nodes, event.nodeId);
@@ -593,8 +679,7 @@ export const applyEvent = (
     }
 
     case "invocationTranscript": {
-      const canonicalId =
-        getOwn(state.invocationAliases, event.invocationId) ?? event.invocationId;
+      const canonicalId = resolveInvocationId(state, event.invocationId);
       if (!hasOwn(state.invocations, canonicalId)) return state;
       return {
         ...state,
@@ -612,13 +697,17 @@ export const applyEvent = (
       // Run identity is the whole point: a message from an invocation this
       // instance did not start, or from one superseded by a newer run on the
       // same slot, is dropped rather than folded in.
-      if (!hasOwn(state.invocations, event.invocationId)) return state;
+      const canonicalId = resolveInvocationId(state, event.invocationId);
+      if (!hasOwn(state.invocations, canonicalId)) return state;
       const slot = getOwn(state.outputs, event.key);
-      if (slot && slot.invocationId && slot.invocationId !== event.invocationId) {
+      const slotOwner = slot?.invocationId
+        ? resolveInvocationId(state, slot.invocationId)
+        : null;
+      if (slotOwner && slotOwner !== canonicalId) {
         return state;
       }
       const previous =
-        slot && slot.invocationId === event.invocationId ? slot.value : undefined;
+        slot && slotOwner === canonicalId ? slot.value : undefined;
       return {
         ...state,
         outputs: {
@@ -628,7 +717,7 @@ export const applyEvent = (
               event.disposition === "replace"
                 ? event.value
                 : appendValue(previous, event.value),
-            invocationId: event.invocationId,
+            invocationId: canonicalId,
             status: event.done ? "done" : "streaming",
             revision: (slot?.revision ?? 0) + 1
           }
@@ -679,7 +768,7 @@ export const operationProgress = (
   state: AppInstanceState,
   operationId: string
 ): number | undefined => {
-  const id = getOwn(state.activeInvocation, operationId);
+  const id = activeInvocationId(state, operationId);
   return id ? getOwn(state.invocations, id)?.progress : undefined;
 };
 
@@ -687,7 +776,7 @@ export const operationError = (
   state: AppInstanceState,
   operationId: string
 ): string | undefined => {
-  const id = getOwn(state.activeInvocation, operationId);
+  const id = activeInvocationId(state, operationId);
   return id ? getOwn(state.invocations, id)?.error : undefined;
 };
 
@@ -702,7 +791,7 @@ export const operationNodeRuns = (
   state: AppInstanceState,
   operationId: string
 ): Record<string, NodeRunState> => {
-  const id = getOwn(state.activeInvocation, operationId);
+  const id = activeInvocationId(state, operationId);
   return (id ? getOwn(state.nodeRuns, id) : undefined) ?? NO_NODE_RUNS;
 };
 
@@ -710,7 +799,7 @@ export const operationTranscript = (
   state: AppInstanceState,
   operationId: string
 ): ReadonlyArray<ActivityEntry> => {
-  const id = getOwn(state.activeInvocation, operationId);
+  const id = activeInvocationId(state, operationId);
   return (id ? getOwn(state.transcripts, id) : undefined) ?? NO_TRANSCRIPT;
 };
 
@@ -719,6 +808,6 @@ export const operationActivity = (
   state: AppInstanceState,
   operationId: string
 ): string | undefined => {
-  const id = getOwn(state.activeInvocation, operationId);
+  const id = activeInvocationId(state, operationId);
   return id ? getOwn(state.activity, id) : undefined;
 };

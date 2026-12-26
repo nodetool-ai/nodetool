@@ -52,6 +52,7 @@ describe("models feature provider filter", () => {
   it("filters the actual child CLI's cached list and preserves the unfiltered output", async () => {
     expect(JSON.parse(await list([]))).toEqual(rows);
     expect(JSON.parse(await list(["--provider", "fal"]))).toEqual([rows[0]]);
+    expect(JSON.parse(await list(["-p", "fal"]))).toEqual([rows[0]]);
   });
 
   it("applies the same filter to remote server rows", async () => {

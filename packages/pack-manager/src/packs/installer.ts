@@ -125,7 +125,10 @@ export async function runPackTransaction(request: InstallPacksRequest, authoriza
     const unchanged = operation !== "repair" && selection.current !== null &&
       sameIds(selection.requested.packs, selection.active.packs) && sameIds(selection.requested.runtimeLibraries, selection.active.runtimeLibraries) &&
       selection.packs.every((pack) => selection.installedIds.includes(pack.id));
-    if (unchanged || (operation === "remove" && selection.current === null)) {
+    if (operation === "remove" && selection.current === null) {
+      return { desired: selection.previous, selection };
+    }
+    if (unchanged) {
       await writeDesiredState(request.stateFile, desired);
       return { desired, selection };
     }
@@ -133,7 +136,7 @@ export async function runPackTransaction(request: InstallPacksRequest, authoriza
     const generation = await createGeneration(selection.root);
     try {
       await writeFile(join(generation, "package.json"), JSON.stringify(projectManifest(selection.requested, pins.roots), null, 2) + "\n");
-      if (selection.current) {
+      if (selection.current && operation !== "repair") {
         await copyFile(join(selection.current, "package-lock.json"), join(generation, "package-lock.json")).catch((error: unknown) => {
           if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) { throw error; }
         });

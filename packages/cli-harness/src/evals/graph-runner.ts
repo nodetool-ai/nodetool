@@ -14,7 +14,11 @@ import { getDefaultAssetsPath } from "@nodetool-ai/config";
 import { setupLocalDb } from "@nodetool-ai/cli-local/local-db";
 import { getSecret } from "@nodetool-ai/models";
 import { ExecutionSession, toRawGraphInput } from "@nodetool-ai/execution";
-import type { GraphRunner, GraphRunOutput } from "@nodetool-ai/agents";
+import type {
+  GraphRunner,
+  GraphRunOutput,
+  GraphRunResult
+} from "@nodetool-ai/agents";
 import type { ProcessingMessage } from "@nodetool-ai/protocol";
 import { ProcessingContext, getProvider } from "@nodetool-ai/runtime";
 import type { BaseProvider } from "@nodetool-ai/runtime";
@@ -75,6 +79,15 @@ export async function createEvalGraphRunner(
   return async ({ graph, params: givenParams, triggerPayload, timeoutMs, signal }) => {
     let params = givenParams;
     const startedAt = Date.now();
+    const abortedResult = (): GraphRunResult => ({
+      ok: false,
+      status: "cancelled",
+      error: "run aborted",
+      outputs: [],
+      nodeErrors: [],
+      durationMs: Date.now() - startedAt
+    });
+    if (signal?.aborted) return abortedResult();
     const jobId = `eval-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
     const context = new ProcessingContext({
@@ -100,6 +113,7 @@ export async function createEvalGraphRunner(
     }
 
     if (fake) params = await inlineFakeMedia(params, fake);
+    if (signal?.aborted) return abortedResult();
 
     const session = await ExecutionSession.create({
       graph: toRawGraphInput(graph),
@@ -118,8 +132,9 @@ export async function createEvalGraphRunner(
       limits: { runTimeoutMs: timeoutMs }
     });
 
-    const abort = () => session.cancel("aborted");
+    const abort = (): void => session.cancel("aborted");
     signal?.addEventListener("abort", abort, { once: true });
+    if (signal?.aborted) abort();
 
     let result;
     try {
@@ -133,13 +148,18 @@ export async function createEvalGraphRunner(
     const messages = result.messages ?? [];
     const outputs = collectOutputs(messages, result.outputs);
     const timedOut = session.cancelReason === "timeout";
+    const aborted = session.cancelReason === "aborted";
 
     return {
       ok: result.status === "completed",
       status: result.status,
       error:
         result.error ??
-        (timedOut ? `run exceeded timeout (${timeoutMs}ms)` : undefined),
+        (timedOut
+          ? `run exceeded timeout (${timeoutMs}ms)`
+          : aborted
+            ? "run aborted"
+            : undefined),
       outputs,
       nodeErrors: collectNodeErrors(messages),
       durationMs: Date.now() - startedAt

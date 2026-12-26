@@ -356,4 +356,292 @@ describe("TurnRouter", () => {
     expect(sockets[0].connected).toBe(false);
     expect(sockets[1].sent.map((s) => s.text)).toEqual(["second"]);
   });
+
+  it("defers sending until an async socket finishes opening", async () => {
+    class AsyncSocket extends FakeSocket {
+      state = "idle";
+
+      override connect(): void {
+        this.state = "connecting";
+        this.emitState("connecting");
+      }
+
+      open(): void {
+        this.connected = true;
+        this.state = "connected";
+        this.emitState("connected");
+      }
+
+      override send(options: BridgeSendOptions): void {
+        if (this.state !== "connected") {
+          throw new Error("WebSocket is not connected");
+        }
+        super.send(options);
+      }
+
+      override stop(threadId: string): void {
+        if (this.state !== "connected") {
+          throw new Error("WebSocket is not connected");
+        }
+        super.stop(threadId);
+      }
+
+      override resume(threadId: string, lastSeq: number): void {
+        if (this.state !== "connected") {
+          throw new Error("WebSocket is not connected");
+        }
+        super.resume(threadId, lastSeq);
+      }
+
+      getState(): string {
+        return this.state;
+      }
+
+      emitState(next: string): void {
+        this.state = next;
+        // Access parent listeners via a dedicated state emitter helper below.
+        for (const listener of this.asyncStateListeners) {
+          listener(next);
+        }
+      }
+
+      private readonly asyncStateListeners = new Set<(state: string) => void>();
+
+      override onStateChange(listener: (state: string) => void): () => void {
+        this.asyncStateListeners.add(listener);
+        return () => this.asyncStateListeners.delete(listener);
+      }
+    }
+
+    const sockets: AsyncSocket[] = [];
+    const delivered: { context: DeliveryContext; ops: readonly RenderOp[] }[] = [];
+    const invalidated: string[] = [];
+    const router = new TurnRouter({
+      identity: {
+        resolve: async () => ({
+          unlinked: false as const,
+          token: "tok-1",
+          userId: "user-1",
+          expiresAtMs: 10_000_000
+        }),
+        invalidate: (id) => {
+          invalidated.push(id);
+        }
+      },
+      makeClient: () => {
+        const socket = new AsyncSocket();
+        sockets.push(socket);
+        return { socket, listThreadIds: async () => [] };
+      },
+      config: { editThrottleMs: 1500, maxQueuedTurns: 3 },
+      executeOps: (context, ops) => {
+        delivered.push({ context, ops });
+      },
+      nowMs: () => 0
+    });
+
+    const started = await router.submit({ telegramUserId: "1", chatId: "55", text: "hello" });
+    expect(started).toEqual({ status: "started", threadId: `telegram-55-${UID8}-1` });
+    expect(sockets[0].sent).toEqual([]);
+    expect(router.isRunning("55")).toBe(true);
+
+    sockets[0].open();
+    expect(sockets[0].sent.map((s) => s.text)).toEqual(["hello"]);
+
+    // Reconnect exhaustion mid-turn fails the turn, drops the dead socket, and unwedges the chat.
+    await router.submit({ telegramUserId: "1", chatId: "55", text: "queued" });
+    expect(router.queueDepth("55")).toBe(1);
+
+    sockets[0].emitState("reconnecting");
+    sockets[0].emitState("error");
+    await tick();
+
+    expect(router.isRunning("55")).toBe(false);
+    expect(router.queueDepth("55")).toBe(0);
+    expect(invalidated).toEqual(["1"]);
+    expect(delivered.at(-1)?.ops.some((op) => op.kind === "finalize" && op.target === "status")).toBe(
+      true
+    );
+
+    // Next message opens a fresh socket rather than reusing the dead one.
+    await router.submit({ telegramUserId: "1", chatId: "55", text: "retry" });
+    expect(sockets).toHaveLength(2);
+    sockets[1].open();
+    expect(sockets[1].sent.map((s) => s.text)).toEqual(["retry"]);
+
+    // Stopping a turn before the socket opens cancels locally without throwing.
+    sockets[1].emit(finalMessage(`telegram-55-${UID8}-1`, 1));
+    sockets[1].emitState("reconnecting");
+    await router.submit({ telegramUserId: "1", chatId: "55", text: "pending-stop" });
+    expect(router.stop("55")).toBe(true);
+    expect(sockets[1].stopped).toEqual([]);
+    expect(router.isRunning("55")).toBe(false);
+    await tick();
+    expect(delivered.at(-1)?.ops.some((op) => op.kind === "stop-note")).toBe(true);
+  });
+
+  it("drops an idle dead session after reconnect exhaustion so the next turn opens a new socket", async () => {
+    const sockets: FakeSocket[] = [];
+    const stateListeners = new Map<FakeSocket, Set<(state: string) => void>>();
+    const router = new TurnRouter({
+      identity: {
+        resolve: async () => ({
+          unlinked: false as const,
+          token: "tok-1",
+          userId: "user-1",
+          expiresAtMs: 10_000_000
+        }),
+        invalidate: () => undefined
+      },
+      makeClient: () => {
+        const listeners = new Set<(state: string) => void>();
+        const socket = new FakeSocket();
+        const origOnState = socket.onStateChange.bind(socket);
+        socket.onStateChange = (listener) => {
+          listeners.add(listener);
+          const off = origOnState(listener);
+          return () => {
+            listeners.delete(listener);
+            off();
+          };
+        };
+        sockets.push(socket);
+        stateListeners.set(socket, listeners);
+        return { socket, listThreadIds: async () => [] };
+      },
+      config: { editThrottleMs: 1500, maxQueuedTurns: 3 },
+      executeOps: () => undefined,
+      nowMs: () => 0
+    });
+
+    await router.submit({ telegramUserId: "1", chatId: "55", text: "first" });
+    sockets[0].emit(finalMessage(`telegram-55-${UID8}-1`, 1));
+
+    for (const listener of stateListeners.get(sockets[0]) ?? []) {
+      listener("reconnecting");
+    }
+    for (const listener of stateListeners.get(sockets[0]) ?? []) {
+      listener("error");
+    }
+
+    await router.submit({ telegramUserId: "1", chatId: "55", text: "after-outage" });
+    expect(sockets).toHaveLength(2);
+    expect(sockets[1].sent.map((s) => s.text)).toEqual(["after-outage"]);
+  });
+
+  it("rolls back running state if socket.send throws synchronously", async () => {
+    let failOnce = true;
+    const sockets: FakeSocket[] = [];
+    const router = new TurnRouter({
+      identity: {
+        resolve: async () => ({
+          unlinked: false as const,
+          token: "tok-1",
+          userId: "user-1",
+          expiresAtMs: 10_000_000
+        }),
+        invalidate: () => undefined
+      },
+      makeClient: () => {
+        const socket = new FakeSocket();
+        const origSend = socket.send.bind(socket);
+        socket.send = (opts) => {
+          if (failOnce) {
+            failOnce = false;
+            throw new Error("WebSocket is not connected");
+          }
+          origSend(opts);
+        };
+        sockets.push(socket);
+        return { socket, listThreadIds: async () => [] };
+      },
+      config: { editThrottleMs: 1500, maxQueuedTurns: 3 },
+      executeOps: () => undefined,
+      nowMs: () => 0
+    });
+
+    await expect(
+      router.submit({ telegramUserId: "1", chatId: "55", text: "boom" })
+    ).rejects.toThrow("WebSocket is not connected");
+    expect(router.isRunning("55")).toBe(false);
+
+    const retry = await router.submit({ telegramUserId: "1", chatId: "55", text: "works" });
+    expect(retry.status).toBe("started");
+    expect(sockets[0].sent.map((s) => s.text)).toEqual(["works"]);
+  });
+
+  it("clears running turns, queues and conversations on invalidateSession", async () => {
+    const invalidated: string[] = [];
+    const sockets: FakeSocket[] = [];
+    const router = new TurnRouter({
+      identity: {
+        resolve: async () => ({
+          unlinked: false as const,
+          token: "tok-1",
+          userId: "user-1",
+          expiresAtMs: 10_000_000
+        }),
+        invalidate: (id) => {
+          invalidated.push(id);
+        }
+      },
+      makeClient: () => {
+        const socket = new FakeSocket();
+        sockets.push(socket);
+        return { socket, listThreadIds: async () => [] };
+      },
+      config: { editThrottleMs: 1500, maxQueuedTurns: 3 },
+      executeOps: () => undefined,
+      nowMs: () => 0
+    });
+
+    await router.submit({ telegramUserId: "1", chatId: "55", text: "first" });
+    await router.submit({ telegramUserId: "1", chatId: "55", text: "queued" });
+    expect(router.isRunning("55")).toBe(true);
+    expect(router.queueDepth("55")).toBe(1);
+
+    router.invalidateSession("1");
+    expect(sockets[0].connected).toBe(false);
+    expect(sockets[0].stopped).toEqual([`telegram-55-${UID8}-1`]);
+    expect(router.isRunning("55")).toBe(false);
+    expect(router.queueDepth("55")).toBe(0);
+    expect(router.currentThreadId("55")).toBeNull();
+    expect(invalidated).toEqual(["1"]);
+  });
+
+  it("resets recovered thread state when a Telegram account re-links to a different NodeTool user", async () => {
+    const uidA = userHash8("user-a");
+    const uidB = userHash8("user-b");
+    let current = { token: "tok-a", userId: "user-a" };
+    const threadIdsByUser: Record<string, string[]> = {
+      "user-a": [`telegram-55-${uidA}-5`],
+      "user-b": [`telegram-55-${uidB}-9`]
+    };
+
+    const router = new TurnRouter({
+      identity: {
+        resolve: async () => ({
+          unlinked: false as const,
+          token: current.token,
+          userId: current.userId,
+          expiresAtMs: 10_000_000
+        }),
+        invalidate: () => undefined
+      },
+      makeClient: ({ userId }) => ({
+        socket: new FakeSocket(),
+        listThreadIds: async () => threadIdsByUser[userId] ?? []
+      }),
+      config: { editThrottleMs: 1500, maxQueuedTurns: 3 },
+      executeOps: () => undefined,
+      nowMs: () => 0
+    });
+
+    const first = await router.submit({ telegramUserId: "1", chatId: "55", text: "as A" });
+    expect(first).toEqual({ status: "started", threadId: `telegram-55-${uidA}-5` });
+
+    current = { token: "tok-b", userId: "user-b" };
+    const second = await router.submit({ telegramUserId: "1", chatId: "55", text: "as B" });
+    expect(second).toEqual({ status: "started", threadId: `telegram-55-${uidB}-9` });
+  });
 });

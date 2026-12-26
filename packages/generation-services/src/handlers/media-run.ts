@@ -263,7 +263,7 @@ export function createGenerationRun(
       if (receiptAfterPersist) {
         runOptions.receiptAfterPersist = receiptAfterPersist;
       }
-      if (lifecycleHooks) {
+      if (lifecycleHooks && persist != null) {
         Object.assign(runOptions, lifecycleHooks);
       }
       // A resource id of 32 lowercase hexadecimal characters: the daemon
@@ -414,6 +414,7 @@ export interface SpeechRequest {
   instructions?: string;
   /** The container the caller asked for, already validated. */
   audioFormat?: string | null;
+  signal?: AbortSignal;
 }
 
 export interface GeneratedAudioBytes {
@@ -428,7 +429,7 @@ export async function generateMusicBytes(
   cancelled?: () => boolean
 ): Promise<GeneratedAudioBytes | null> {
   const encoded = await provider.textToMusic(request);
-  if (cancelled?.()) return null;
+  if (cancelled?.() || request.signal?.aborted) return null;
   if (!encoded.data.length) throw new Error("Provider returned no audio data");
   return {
     bytes: encoded.data,
@@ -461,6 +462,7 @@ export async function generateSpeechBytes(
     ...(request.instructions !== undefined && {
       instructions: request.instructions
     }),
+    ...(request.signal !== undefined && { signal: request.signal }),
     audioFormat: requestedFormat ?? undefined
   };
 
@@ -481,7 +483,7 @@ export async function generateSpeechBytes(
         }
       );
     }
-    if (cancelled?.()) return null;
+    if (cancelled?.() || request.signal?.aborted) return null;
     return { bytes: encoded.data, mimeType: encoded.mimeType, ext };
   }
 
@@ -489,7 +491,7 @@ export async function generateSpeechBytes(
   let totalBytes = 0;
   let sampleRate = 24000;
   for await (const chunk of provider.textToSpeech(providerRequest)) {
-    if (cancelled?.()) return null;
+    if (cancelled?.() || request.signal?.aborted) return null;
     if (!chunk?.samples) continue;
     if (chunk.sampleRate) sampleRate = chunk.sampleRate;
     const copy = new Uint8Array(
@@ -508,7 +510,7 @@ export async function generateSpeechBytes(
     merged.set(c, offset);
     offset += c.byteLength;
   }
-  if (cancelled?.()) return null;
+  if (cancelled?.() || request.signal?.aborted) return null;
 
   if (requestedFormat === "pcm") {
     return { bytes: merged, mimeType: "audio/pcm", ext: "pcm" };

@@ -364,11 +364,22 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "Together asset resolution",
     "isSafeHttpUrl judges the initial URL; the protected fetch judges the hops."
   ),
-  guardedMedia(
-    "packages/atlascloud-nodes/src/atlascloud-factory.ts",
-    "AtlasCloud media pass-through",
-    "Same pairing: local predicate first, protected fetch for the request itself."
-  ),
+  {
+    ...guardedMedia(
+      "packages/atlascloud-nodes/src/atlascloud-factory.ts",
+      "AtlasCloud media pass-through",
+      "Screens pass-through URLs with isBlockedIpLiteral and delegates non-HTTP ref resolution to loadMediaRefBytes."
+    ),
+    guardedBy: ["isBlockedIpLiteral", "loadMediaRefBytes"]
+  },
+  {
+    ...guardedMedia(
+      "packages/kie-nodes/src/kie-base.ts",
+      "KIE media input upload",
+      "Screens pass-through http(s) URLs with isBlockedIpLiteral and loads all other media refs through loadMediaRefBytes."
+    ),
+    guardedBy: ["isBlockedIpLiteral", "loadMediaRefBytes"]
+  },
   {
     ...guardedMedia(
       "packages/websocket/src/websocket-client-session.ts",
@@ -478,6 +489,19 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     policy: "guarded",
     guardedBy: ["assertSafePublicHttpsUrl"],
     note: "Screens only the initial URL before navigation and rejects URL credentials. The administrator-configured browser resolves DNS and follows redirects and subresources itself; deployment egress controls must restrict those requests."
+  },
+
+  {
+    file: "packages/automation-nodes/src/nodes/lib-browser.ts",
+    owner: "lib.browser.Screenshot node",
+    inputSource: "workflow",
+    schemes: ["http", "https"],
+    authScope: "none",
+    redirects: "runtime-follows",
+    dnsRebinding: "deployment-egress",
+    policy: "guarded",
+    guardedBy: ["isSafePublicHttpsUrl"],
+    note: "Restricts URLs to http and https on all installs. When isAuthEnforced() is active, requires isSafePublicHttpsUrl and rejects embedded URL credentials before navigation. Redirects and DNS resolution happen inside the browser and rely on deployment egress controls."
   },
 
   // -------------------------------------------- guarded (provider result URLs)
@@ -645,6 +669,12 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "Google Fonts family resolution (timeline)",
     "workflow",
     "Resolves a document- or browser-authored fontFamily not in the bundled catalog against the google/fonts GitHub repo; assertGoogleFontsUrlAllowed narrows every URL to raw.githubusercontent.com before safeFetch runs its own check."
+  ),
+  guardedSafeFetch(
+    "packages/transformers-js-nodes/src/nodes/text-to-speech.ts",
+    "SpeechT5 speaker embeddings fetch",
+    "workflow",
+    "Fetches workflow-supplied SpeechT5 speaker embedding URLs as bounded float32 bytes through safeFetch before passing a Float32Array to Transformers.js."
   ),
   guardedSafeFetch(
     "packages/runtime/src/providers/anthropic-provider.ts",

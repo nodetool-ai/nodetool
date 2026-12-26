@@ -1,16 +1,22 @@
 import { describe, it, expect, vi } from "vitest";
 import { ProcessingContext, ScriptedProvider } from "@nodetool-ai/runtime";
 import {
+  probeVideoMetadata,
   refToBytes,
   sourceContainerFromRef,
   topazExecuteImageTask,
   topazExecuteVideoTask,
   topazImageFields,
+  topazVideoCreateBody,
   type TopazVideoMetadata
 } from "../src/topaz-base.js";
 
-function contextWith(provider: ScriptedProvider): ProcessingContext {
+function contextWith(
+  provider: ScriptedProvider,
+  signal?: AbortSignal
+): ProcessingContext {
   const ctx = new ProcessingContext({ jobId: "job-1" });
+  if (signal) ctx.signal = signal;
   ctx.setProviderResolver(() => provider);
   return ctx;
 }
@@ -130,12 +136,52 @@ describe("topazExecuteImageTask", () => {
       topazExecuteImageTask(contextWith(provider), { modelId: "topaz/image/enhance" }, {}, Uint8Array.from([1]))
     ).rejects.toThrow("No download URL in response");
   });
+  it("forwards context.signal to result downloads and in-scope endpoint calls", async () => {
+    const provider = new ScriptedProvider([], {
+      providerId: "topaz",
+      endpoints: {
+        "*": { output: { download_url: "https://cdn.topaz/result.png" } }
+      },
+      downloads: { "https://cdn.topaz/result.png": Uint8Array.from([42]) }
+    });
+    const controller = new AbortController();
+    const ctx = contextWith(provider, controller.signal);
+
+    await ctx.runGenerationWith(
+      {
+        provider: "topaz",
+        capability: "upscale_image",
+        model: "topaz/image/enhance",
+        params: {},
+        origin: { surface: "workflow" }
+      },
+      async () =>
+        topazExecuteImageTask(
+          ctx,
+          { modelId: "topaz/image/enhance" },
+          { model: "Standard V2" },
+          Uint8Array.from([1, 2, 3])
+        )
+    );
+
+    expect(provider.endpointCalls[0]?.signal).toBe(controller.signal);
+    expect(provider.downloadCalls[0]?.signal).toBe(controller.signal);
+  });
 });
 
 describe("topazImageFields", () => {
-  it("drops empty values and zero output dimensions, and keeps the rest typed", () => {
+  it("drops empty values and non-positive output dimensions, and keeps the rest typed", () => {
     expect(
-      topazImageFields({ a: "", b: null, c: undefined, output_width: 0, output_height: 0, sharpen: 0, crop: false, model: "x" })
+      topazImageFields({
+        a: "",
+        b: null,
+        c: undefined,
+        output_width: 0,
+        output_height: -120,
+        sharpen: 0,
+        crop: false,
+        model: "x"
+      })
     ).toEqual({ sharpen: 0, crop: false, model: "x" });
   });
 });
@@ -161,9 +207,11 @@ describe("sourceContainerFromRef", () => {
     );
   });
 
-  it("falls back to mp4 when nothing matches", () => {
+  it("falls back to mp4 when nothing matches or format is blank", () => {
     expect(sourceContainerFromRef({})).toBe("mp4");
     expect(sourceContainerFromRef({ uri: "/no/ext" })).toBe("mp4");
+    expect(sourceContainerFromRef({ format: "   ", uri: "/tmp/clip.mkv" })).toBe("mkv");
+    expect(sourceContainerFromRef({ format: "." })).toBe("mp4");
     expect(sourceContainerFromRef(null)).toBe("mp4");
   });
 });
@@ -245,10 +293,104 @@ describe("topazExecuteVideoTask", () => {
       sourceMeta
     );
 
+    expect(provider.endpointCalls[0]?.input.output).toMatchObject({
+      frameRate: 60
+    });
     expect(provider.endpointCalls[0]?.input.filters).toEqual([
       { model: "apo-8", slowmo: 2, fps: 60, duplicate: true, duplicateThreshold: 0.1 }
     ]);
     expect(predictions(ctx).at(-1)).toMatchObject({ capability: "interpolate_video" });
+  });
+
+  it("maps EnhanceVideo output_frame_rate onto interpolation filter.fps and output.frameRate", () => {
+    const body = topazVideoCreateBody(
+      "upscale",
+      { model: "apo-8", output_frame_rate: 60 },
+      sourceMeta
+    );
+    expect(body.output).toMatchObject({ frameRate: 60 });
+    expect(body.filters).toEqual([{ model: "apo-8", fps: 60 }]);
+  });
+
+  it("ignores non-positive dimensions, frame rates, slowmo <= 0, and empty container/encoder overrides", () => {
+    const body = topazVideoCreateBody(
+      "interpolate",
+      {
+        model: "apo-8",
+        output_width: -640,
+        output_height: -360,
+        output_frame_rate: -24,
+        fps: -60,
+        slowmo: 0,
+        duplicate: true,
+        duplicate_threshold: -0.1,
+        output_container: "",
+        video_encoder: "   ",
+        dynamic_compression_level: ""
+      },
+      sourceMeta
+    );
+    expect(body.output).toEqual({
+      resolution: { width: 1920, height: 1080 },
+      frameRate: 30,
+      container: "mp4",
+      videoEncoder: "H264",
+      dynamicCompressionLevel: "Mid",
+      audioTransfer: "Copy",
+      audioCodec: "AAC"
+    });
+    expect(body.filters).toEqual([{ model: "apo-8", duplicate: true }]);
+
+    const negSlowmo = topazVideoCreateBody(
+      "interpolate",
+      { model: "apo-8", slowmo: -2 },
+      sourceMeta
+    );
+    expect(negSlowmo.filters).toEqual([{ model: "apo-8" }]);
+  });
+
+  it("preserves negative upscale tuning controls in [-1, 1]", () => {
+    const body = topazVideoCreateBody(
+      "upscale",
+      { model: "prob-4", compression: -0.5, details: -0.25 },
+      sourceMeta
+    );
+    expect(body.filters).toEqual([
+      { model: "prob-4", compression: -0.5, details: -0.25 }
+    ]);
+  });
+
+  it("forwards context.signal to video downloads and in-scope endpoint calls", async () => {
+    const provider = new ScriptedProvider([], {
+      providerId: "topaz",
+      endpoints: {
+        "*": { output: { status: "complete", download: { url: "https://cdn.topaz/v.mp4" } } }
+      },
+      downloads: { "https://cdn.topaz/v.mp4": Uint8Array.from([9]) }
+    });
+    const controller = new AbortController();
+    const ctx = contextWith(provider, controller.signal);
+
+    await ctx.runGenerationWith(
+      {
+        provider: "topaz",
+        capability: "upscale_video",
+        model: "topaz/video/enhance",
+        params: {},
+        origin: { surface: "workflow" }
+      },
+      async () =>
+        topazExecuteVideoTask(
+          ctx,
+          { modelId: "topaz/video/enhance", videoKind: "upscale" },
+          { model: "prob-4" },
+          Uint8Array.from([1, 2]),
+          sourceMeta
+        )
+    );
+
+    expect(provider.endpointCalls[0]?.signal).toBe(controller.signal);
+    expect(provider.downloadCalls[0]?.signal).toBe(controller.signal);
   });
 
   it("throws when the final status names no download URL", async () => {
@@ -281,5 +423,16 @@ describe("topazExecuteVideoTask", () => {
       )
     ).rejects.toThrow("Topaz create failed: 503");
     expect(provider.downloadCalls).toEqual([]);
+  });
+});
+
+describe("probeVideoMetadata abort signal", () => {
+  it("propagates an already-aborted signal without wrapping it as a probe error", async () => {
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(
+      probeVideoMetadata(new Uint8Array(16), "mp4", controller.signal)
+    ).rejects.toMatchObject({ name: "AbortError" });
   });
 });

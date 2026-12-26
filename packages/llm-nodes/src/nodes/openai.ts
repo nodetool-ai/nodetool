@@ -211,7 +211,10 @@ export class EmbeddingNode extends BaseNode {
     if (!context?.getProvider) getApiKey(this._secrets);
     const text = this.input;
     const model = modelIdOf(this.model);
-    const chunkSize = this.chunk_size;
+    const chunkSize = Math.floor(Number(this.chunk_size));
+    if (!Number.isFinite(chunkSize) || chunkSize < 1) {
+      throw new Error("Chunk size must be a positive integer");
+    }
 
     const chunks: string[] = [];
     for (let i = 0; i < text.length; i += chunkSize) {
@@ -1363,31 +1366,54 @@ export class RealtimeAgentNode extends BaseNode {
     // Consumer: listen for response events
     let fullText = "";
     let consumerDone = false;
+    let failure: Error | null = null;
+    let hasPendingAudio = false;
+    let hasSentInput = false;
     let resolveResponseDone!: () => void;
     const responseDonePromise = new Promise<void>((resolve) => {
       resolveResponseDone = resolve;
     });
+    let resolveClosed!: () => void;
+    const closedPromise = new Promise<void>((resolve) => {
+      resolveClosed = resolve;
+    });
+    const fail = (err: Error): void => {
+      failure ??= err;
+      resolveResponseDone();
+      resolveClosed();
+    };
 
-    const consumerPromise = new Promise<void>((resolve, reject) => {
-      ws.on("message", async (data: Buffer | Uint8Array | string) => {
-        try {
-          const msg = JSON.parse(wsMessageText(data)) as Record<string, unknown>;
-          const msgType = String(msg.type ?? "");
+    // Emits run sequentially so chunk order matches arrival order and all
+    // pending deltas settle before the final done chunk and full text.
+    let emitQueue = Promise.resolve();
+    const enqueueEmit = (fn: () => Promise<void>): void => {
+      emitQueue = emitQueue.then(fn).catch((err: unknown) => {
+        fail(err instanceof Error ? err : new Error(String(err)));
+      });
+    };
 
-          if (msgType === "response.text.delta") {
-            const delta = String(msg.delta ?? "");
-            if (delta) {
-              fullText += delta;
+    ws.on("message", (data: Buffer | Uint8Array | string) => {
+      try {
+        const msg = JSON.parse(wsMessageText(data)) as Record<string, unknown>;
+        const msgType = String(msg.type ?? "");
+
+        if (msgType === "response.text.delta") {
+          const delta = String(msg.delta ?? "");
+          if (delta) {
+            fullText += delta;
+            enqueueEmit(async () => {
               await outputs.emit("chunk", {
                 type: "chunk",
                 content: delta,
                 done: false,
                 content_type: "text"
               });
-            }
-          } else if (msgType === "response.audio.delta") {
-            const audioB64 = String(msg.delta ?? "");
-            if (audioB64) {
+            });
+          }
+        } else if (msgType === "response.audio.delta") {
+          const audioB64 = String(msg.delta ?? "");
+          if (audioB64) {
+            enqueueEmit(async () => {
               await outputs.emit("chunk", {
                 type: "chunk",
                 content: audioB64,
@@ -1406,37 +1432,48 @@ export class RealtimeAgentNode extends BaseNode {
               await outputs.emit("audio", {
                 data: new Uint8Array(Buffer.from(audioB64, "base64"))
               });
-            }
-          } else if (msgType === "response.audio_transcript.delta") {
-            const delta = String(msg.delta ?? "");
-            if (delta) fullText += delta;
-          } else if (msgType === "response.done") {
-            resolveResponseDone();
-          } else if (msgType === "error") {
-            const errMsg =
-              (msg.error as Record<string, unknown> | undefined)?.message ??
-              "Unknown realtime error";
-            reject(new Error(`OpenAI Realtime error: ${errMsg}`));
+            });
           }
-        } catch (err) {
-          if (!consumerDone) reject(err);
+        } else if (msgType === "response.audio_transcript.delta") {
+          const delta = String(msg.delta ?? "");
+          if (delta) fullText += delta;
+        } else if (
+          msgType === "input_audio_buffer.committed" ||
+          msgType === "input_audio_buffer.cleared"
+        ) {
+          hasPendingAudio = false;
+        } else if (msgType === "response.done") {
+          resolveResponseDone();
+        } else if (msgType === "error") {
+          const errMsg =
+            (msg.error as Record<string, unknown> | undefined)?.message ??
+            "Unknown realtime error";
+          if (!consumerDone) {
+            fail(new Error(`OpenAI Realtime error: ${errMsg}`));
+          }
         }
-      });
+      } catch (err) {
+        if (!consumerDone) {
+          fail(err instanceof Error ? err : new Error(String(err)));
+        }
+      }
+    });
 
-      ws.on("error", (err: Error) => {
-        if (!consumerDone) reject(err);
-      });
+    ws.on("error", (err: Error) => {
+      if (!consumerDone) fail(err);
+    });
 
-      ws.on("close", () => {
-        consumerDone = true;
-        resolve();
-      });
+    ws.on("close", () => {
+      consumerDone = true;
+      resolveResponseDone();
+      resolveClosed();
     });
 
     // Producer: read streaming input and forward to WebSocket
     try {
       for await (const [handle, item] of inputs.any()) {
         if (handle === "__control__") continue;
+        if (failure) break;
 
         const chunk = item as Record<string, unknown> | string;
         let done = false;
@@ -1450,6 +1487,8 @@ export class RealtimeAgentNode extends BaseNode {
                 audio: chunk
               })
             );
+            hasPendingAudio = true;
+            hasSentInput = true;
           }
           continue;
         }
@@ -1470,6 +1509,8 @@ export class RealtimeAgentNode extends BaseNode {
                 audio: content
               })
             );
+            hasPendingAudio = true;
+            hasSentInput = true;
           }
         } else {
           // Text chunk → create conversation item and trigger response
@@ -1485,29 +1526,43 @@ export class RealtimeAgentNode extends BaseNode {
               })
             );
             ws.send(JSON.stringify({ type: "response.create" }));
+            hasSentInput = true;
           }
         }
       }
+      if (failure) throw failure;
 
-      // Commit any remaining audio buffer
-      if (ws.readyState === WS_OPEN) {
+      // Commit only when audio was appended and not yet committed; sending an
+      // empty commit causes OpenAI Realtime to reject text-only sessions.
+      if (hasPendingAudio && ws.readyState === WS_OPEN) {
         ws.send(JSON.stringify({ type: "input_audio_buffer.commit" }));
+        hasPendingAudio = false;
       }
 
       // Wait for response.done with timeout
-      await Promise.race([
-        responseDonePromise,
-        consumerPromise,
-        new Promise<void>((resolve) => setTimeout(resolve, 10000))
-      ]);
+      if (hasSentInput) {
+        let waitTimer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.race([
+            responseDonePromise,
+            closedPromise,
+            new Promise<void>((resolve) => {
+              waitTimer = setTimeout(resolve, 10000);
+            })
+          ]);
+        } finally {
+          clearTimeout(waitTimer);
+        }
+      }
     } finally {
+      consumerDone = true;
       if (ws.readyState === WS_OPEN || ws.readyState === WS_CONNECTING) {
         ws.close();
       }
-      consumerDone = true;
     }
 
-    await consumerPromise;
+    await emitQueue;
+    if (failure) throw failure;
 
     // Emit final done chunks
     await outputs.emit("chunk", {
@@ -1617,64 +1672,96 @@ export class RealtimeTranscriptionNode extends BaseNode {
     // Consumer: listen for transcription events
     let fullText = "";
     let consumerDone = false;
+    let failure: Error | null = null;
+    let hasPendingAudio = false;
+    let pendingTranscriptions = 0;
     let resolveLastTranscript!: () => void;
     const lastTranscriptPromise = new Promise<void>((resolve) => {
       resolveLastTranscript = resolve;
     });
+    let resolveClosed!: () => void;
+    const closedPromise = new Promise<void>((resolve) => {
+      resolveClosed = resolve;
+    });
     let finalizeRequested = false;
+    const fail = (err: Error): void => {
+      failure ??= err;
+      resolveLastTranscript();
+      resolveClosed();
+    };
 
-    const consumerPromise = new Promise<void>((resolve, reject) => {
-      ws.on("message", async (data: Buffer | Uint8Array | string) => {
-        try {
-          const msg = JSON.parse(wsMessageText(data)) as Record<string, unknown>;
-          const msgType = String(msg.type ?? "");
+    // Emits run sequentially so transcript chunks settle in order before the
+    // final done chunk and full text.
+    let emitQueue = Promise.resolve();
+    const enqueueEmit = (fn: () => Promise<void>): void => {
+      emitQueue = emitQueue.then(fn).catch((err: unknown) => {
+        fail(err instanceof Error ? err : new Error(String(err)));
+      });
+    };
 
-          if (
-            msgType ===
-            "conversation.item.input_audio_transcription.completed"
-          ) {
-            const text = String(msg.transcript ?? "");
-            if (text) {
-              fullText += (fullText ? " " : "") + text;
+    ws.on("message", (data: Buffer | Uint8Array | string) => {
+      try {
+        const msg = JSON.parse(wsMessageText(data)) as Record<string, unknown>;
+        const msgType = String(msg.type ?? "");
+
+        if (
+          msgType === "conversation.item.input_audio_transcription.completed"
+        ) {
+          if (pendingTranscriptions > 0) pendingTranscriptions -= 1;
+          const text = String(msg.transcript ?? "");
+          if (text) {
+            fullText += (fullText ? " " : "") + text;
+            enqueueEmit(async () => {
               await outputs.emit("chunk", {
                 type: "chunk",
                 content: text,
                 done: false,
                 content_type: "text"
               });
-              if (finalizeRequested) {
-                resolveLastTranscript();
-              }
-            }
-          } else if (msgType === "response.done") {
-            if (finalizeRequested) {
-              resolveLastTranscript();
-            }
-          } else if (msgType === "error") {
-            const errMsg =
-              (msg.error as Record<string, unknown> | undefined)?.message ??
-              "Unknown realtime error";
-            reject(new Error(`OpenAI Realtime error: ${errMsg}`));
+            });
           }
-        } catch (err) {
-          if (!consumerDone) reject(err);
+          if (finalizeRequested && pendingTranscriptions === 0) {
+            resolveLastTranscript();
+          }
+        } else if (msgType === "input_audio_buffer.committed") {
+          hasPendingAudio = false;
+          pendingTranscriptions += 1;
+        } else if (msgType === "input_audio_buffer.cleared") {
+          hasPendingAudio = false;
+        } else if (msgType === "response.done") {
+          if (finalizeRequested && pendingTranscriptions === 0) {
+            resolveLastTranscript();
+          }
+        } else if (msgType === "error") {
+          const errMsg =
+            (msg.error as Record<string, unknown> | undefined)?.message ??
+            "Unknown realtime error";
+          if (!consumerDone) {
+            fail(new Error(`OpenAI Realtime error: ${errMsg}`));
+          }
         }
-      });
+      } catch (err) {
+        if (!consumerDone) {
+          fail(err instanceof Error ? err : new Error(String(err)));
+        }
+      }
+    });
 
-      ws.on("error", (err: Error) => {
-        if (!consumerDone) reject(err);
-      });
+    ws.on("error", (err: Error) => {
+      if (!consumerDone) fail(err);
+    });
 
-      ws.on("close", () => {
-        consumerDone = true;
-        resolve();
-      });
+    ws.on("close", () => {
+      consumerDone = true;
+      resolveLastTranscript();
+      resolveClosed();
     });
 
     // Producer: read streaming audio input and forward to WebSocket
     try {
       for await (const [handle, item] of inputs.any()) {
         if (handle === "__control__") continue;
+        if (failure) break;
 
         const chunk = item as Record<string, unknown> | string;
         let audioB64: string;
@@ -1698,29 +1785,44 @@ export class RealtimeTranscriptionNode extends BaseNode {
               audio: audioB64
             })
           );
+          hasPendingAudio = true;
         }
       }
+      if (failure) throw failure;
 
-      // Commit remaining audio
+      // Commit remaining audio only when uncommitted audio was appended
       finalizeRequested = true;
-      if (ws.readyState === WS_OPEN) {
+      let shouldWait = pendingTranscriptions > 0;
+      if (hasPendingAudio && ws.readyState === WS_OPEN) {
         ws.send(JSON.stringify({ type: "input_audio_buffer.commit" }));
+        hasPendingAudio = false;
+        shouldWait = true;
       }
 
       // Wait for final transcript
-      await Promise.race([
-        lastTranscriptPromise,
-        consumerPromise,
-        new Promise<void>((resolve) => setTimeout(resolve, 5000))
-      ]);
+      if (shouldWait) {
+        let waitTimer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.race([
+            lastTranscriptPromise,
+            closedPromise,
+            new Promise<void>((resolve) => {
+              waitTimer = setTimeout(resolve, 5000);
+            })
+          ]);
+        } finally {
+          clearTimeout(waitTimer);
+        }
+      }
     } finally {
+      consumerDone = true;
       if (ws.readyState === WS_OPEN || ws.readyState === WS_CONNECTING) {
         ws.close();
       }
-      consumerDone = true;
     }
 
-    await consumerPromise;
+    await emitQueue;
+    if (failure) throw failure;
 
     // Emit final done chunk and full text
     await outputs.emit("chunk", {

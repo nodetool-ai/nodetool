@@ -123,13 +123,26 @@ export class CompiledModuleCache {
       this.evict(key);
       return undefined;
     }
+    if (!isPlainRecord(parsed)) {
+      this.evict(key);
+      return undefined;
+    }
     const entry = parsed as Partial<CachedCompilation>;
     if (
       entry.key !== key ||
       entry.compilerVersion !== SANDBOX_COMPILER_VERSION ||
       typeof entry.source !== "string" ||
       typeof entry.npmName !== "string" ||
-      typeof entry.probeOk !== "boolean"
+      typeof entry.probeOk !== "boolean" ||
+      (entry.esbuildVersion !== undefined && typeof entry.esbuildVersion !== "string") ||
+      (entry.optionsDigest !== undefined && typeof entry.optionsDigest !== "string") ||
+      (entry.inputsDigest !== undefined && typeof entry.inputsDigest !== "string") ||
+      (entry.bytes !== undefined &&
+        (typeof entry.bytes !== "number" || !Number.isFinite(entry.bytes) || entry.bytes < 0)) ||
+      (entry.inputDigests !== undefined && !isDigestArray(entry.inputDigests)) ||
+      (entry.resolutionDigests !== undefined && !isDigestArray(entry.resolutionDigests)) ||
+      (entry.scanWarnings !== undefined && !isScanFindingArray(entry.scanWarnings)) ||
+      (entry.probeExports !== undefined && !isStringArray(entry.probeExports))
     ) {
       this.evict(key);
       return undefined;
@@ -169,12 +182,12 @@ export class CompiledModuleCache {
    * counts as changed.
    */
   readForPack(packDir: string, npmName: string): CachedCompilation | undefined {
-    const pointerPath = this.pointerPathFor(packDir, npmName);
-    if (pointerPath === undefined) return undefined;
+    const pointer = this.pointerFor(packDir, npmName);
+    if (pointer === undefined) return undefined;
     let key: unknown;
     try {
-      key = (JSON.parse(readFileSync(pointerPath, "utf8")) as { key?: unknown })
-        .key;
+      const parsed: unknown = JSON.parse(readFileSync(pointer.path, "utf8"));
+      key = isPlainRecord(parsed) ? parsed["key"] : undefined;
     } catch {
       // No pointer, or an unreadable one: compile again.
       return undefined;
@@ -182,21 +195,21 @@ export class CompiledModuleCache {
     if (typeof key !== "string") return undefined;
     const entry = this.read(key);
     if (entry === undefined) return undefined;
-    if (!inputsUnchanged(packDir, entry.inputDigests)) return undefined;
-    return resolutionUnchanged(packDir, entry.resolutionDigests)
+    if (!inputsUnchanged(pointer.realDir, entry.inputDigests)) return undefined;
+    return resolutionUnchanged(pointer.realDir, entry.resolutionDigests)
       ? entry
       : undefined;
   }
 
   /** Record where a pack's dependency compiled to, for {@link readForPack}. */
   writePointer(packDir: string, npmName: string, key: string): void {
-    const pointerPath = this.pointerPathFor(packDir, npmName);
-    if (pointerPath === undefined || !KEY_PATTERN.test(key)) return;
-    const temporary = `${pointerPath}.${randomBytes(8).toString("hex")}.tmp`;
+    const pointer = this.pointerFor(packDir, npmName);
+    if (pointer === undefined || !KEY_PATTERN.test(key)) return;
+    const temporary = `${pointer.path}.${randomBytes(8).toString("hex")}.tmp`;
     try {
       mkdirSync(join(this.root, "index"), { recursive: true });
       writeFileSync(temporary, JSON.stringify({ key }), "utf8");
-      renameSync(temporary, pointerPath);
+      renameSync(temporary, pointer.path);
     } catch {
       try {
         rmSync(temporary, { force: true });
@@ -206,10 +219,13 @@ export class CompiledModuleCache {
     }
   }
 
-  private pointerPathFor(packDir: string, npmName: string): string | undefined {
+  private pointerFor(
+    packDir: string,
+    npmName: string
+  ): { readonly realDir: string; readonly path: string } | undefined {
     let realDir: string;
     try {
-      realDir = realpathSync(packDir);
+      realDir = realpathSync(resolve(packDir));
     } catch {
       // A pack directory that no longer exists has nothing to point at.
       return undefined;
@@ -223,7 +239,7 @@ export class CompiledModuleCache {
         })
       )
       .digest("hex");
-    return join(this.root, "index", `${digest}.json`);
+    return { realDir, path: join(this.root, "index", `${digest}.json`) };
   }
 
   /**
@@ -266,6 +282,42 @@ export class CompiledModuleCache {
     if (!KEY_PATTERN.test(key)) return undefined;
     return join(this.root, `${key}.json`);
   }
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isDigestArray(value: unknown): value is readonly InputDigest[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (item) =>
+        isPlainRecord(item) &&
+        typeof item["path"] === "string" &&
+        typeof item["sha256"] === "string"
+    )
+  );
+}
+
+function isScanFindingArray(value: unknown): value is readonly CachedScanFinding[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (item) =>
+        isPlainRecord(item) &&
+        typeof item["name"] === "string" &&
+        typeof item["line"] === "number" &&
+        Number.isFinite(item["line"]) &&
+        typeof item["column"] === "number" &&
+        Number.isFinite(item["column"]) &&
+        (item["kind"] === "hard" || item["kind"] === "feature-detected")
+    )
+  );
+}
+
+function isStringArray(value: unknown): value is readonly string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
 
 /** Re-hash every recorded input and report whether all of them still match. */

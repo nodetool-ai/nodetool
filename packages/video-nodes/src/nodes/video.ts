@@ -30,10 +30,7 @@ import {
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import {
-  audioBytesAsync,
-  toBytes
-} from "@nodetool-ai/audio-nodes";
+import { audioBytesAsync } from "@nodetool-ai/audio-nodes";
 import {
   concatCopy,
   concatSegments,
@@ -144,7 +141,9 @@ function imageRefHasSource(image: unknown): boolean {
   if (!isObjectLike(image)) return false;
   const ref = image as ImageRefLike & { asset_id?: unknown };
   if (isString(ref.uri) && ref.uri.trim() !== "") return true;
-  if (ref.data != null && ref.data !== "") return true;
+  if (ref.data instanceof Uint8Array ? ref.data.length > 0 : ref.data != null && ref.data !== "") {
+    return true;
+  }
   return ref.asset_id != null && ref.asset_id !== "";
 }
 
@@ -211,57 +210,72 @@ async function detectCrop(filePath: string, filter: string): Promise<string | nu
  */
 async function combineFramesToVideo(
   frames: unknown[],
-  fps: number
+  fps: number,
+  context?: ProcessingContext
 ): Promise<Uint8Array> {
-  const isUsable = (f: unknown): boolean => {
-    if (!isObjectLike(f)) return false;
-    if (isRawRgbaImage(f)) return f.data.length > 0;
-    return toBytes((f as { data?: Uint8Array | string }).data).length > 0;
-  };
-  const first = frames.find(isUsable);
-  if (!first) return new Uint8Array();
+  let outputDir: string | null = null;
+  let encoder: Awaited<ReturnType<typeof openVideoFrameEncoder>> | null = null;
+  let size: { width: number; height: number } | null = null;
+  let written = 0;
+  let finished = false;
 
-  const outputDir = await fs.mkdtemp(path.join(os.tmpdir(), "nodetool-ftv-out-"));
-  const outputPath = path.join(outputDir, "output.mp4");
   try {
-    const size = isRawRgbaImage(first) ? { width: first.width, height: first.height } : null;
-    const encoder = await openVideoFrameEncoder({
-      outPath: outputPath,
-      fps,
-      input: size ? "rgba" : "png",
-      width: size?.width,
-      height: size?.height,
-      spec: { codec: "libx264", pixelFormat: "yuv420p" }
-    });
-    let written = 0;
-    try {
-      for (const f of frames) {
-        if (size) {
-          // 300 frames of 1080p RGBA is ~2.5 GB, so each frame goes to the
-          // encoder as it is visited rather than into one buffer.
-          if (isRawRgbaImage(f) && f.data.length > 0 && f.width === size.width && f.height === size.height) {
-            await encoder.write(f.data);
-            written += 1;
-          }
-        } else if (isObjectLike(f) && !isRawRgbaImage(f)) {
-          const frameBytes = toBytes((f as { data?: Uint8Array | string }).data);
-          if (frameBytes.length === 0) continue;
-          await encoder.write(frameBytes);
+    for (const f of frames) {
+      if (!isObjectLike(f)) continue;
+      if (encoder === null) {
+        let firstBytes: Uint8Array;
+        if (isRawRgbaImage(f)) {
+          if (f.data.length === 0) continue;
+          size = { width: f.width, height: f.height };
+          firstBytes = f.data;
+        } else {
+          firstBytes = await imageBytesAsync(f, context);
+          if (firstBytes.length === 0) continue;
+        }
+        outputDir = await fs.mkdtemp(path.join(os.tmpdir(), "nodetool-ftv-out-"));
+        const outputPath = path.join(outputDir, "output.mp4");
+        encoder = await openVideoFrameEncoder({
+          outPath: outputPath,
+          fps,
+          input: size ? "rgba" : "png",
+          width: size?.width,
+          height: size?.height,
+          spec: { codec: "libx264", pixelFormat: "yuv420p" }
+        });
+        await encoder.write(firstBytes);
+        written += 1;
+        continue;
+      }
+
+      if (size) {
+        // 300 frames of 1080p RGBA is ~2.5 GB, so each frame goes to the
+        // encoder as it is visited rather than into one buffer.
+        if (isRawRgbaImage(f) && f.data.length > 0 && f.width === size.width && f.height === size.height) {
+          await encoder.write(f.data);
           written += 1;
         }
+      } else if (!isRawRgbaImage(f)) {
+        const frameBytes = await imageBytesAsync(f, context);
+        if (frameBytes.length === 0) continue;
+        await encoder.write(frameBytes);
+        written += 1;
       }
-      if (written === 0) {
-        await encoder.abort();
-        return new Uint8Array();
-      }
-      await encoder.finish();
-    } catch (error) {
-      await encoder.abort();
-      throw error;
     }
-    return new Uint8Array(await fs.readFile(outputPath));
+
+    if (!encoder || !outputDir || written === 0) {
+      if (encoder) await encoder.abort();
+      return new Uint8Array();
+    }
+    await encoder.finish();
+    finished = true;
+    return new Uint8Array(await fs.readFile(path.join(outputDir, "output.mp4")));
+  } catch (error) {
+    if (encoder && !finished) await encoder.abort();
+    throw error;
   } finally {
-    await fs.rm(outputDir, { recursive: true, force: true });
+    if (outputDir) {
+      await fs.rm(outputDir, { recursive: true, force: true });
+    }
   }
 }
 
@@ -654,19 +668,20 @@ export class ImageToVideoNode extends BaseNode {
     // composer's @-mention) supplies the source frame when none is wired in,
     // and is stripped from the textual instruction. Same mechanism as the
     // image-to-image / provider video nodes.
+    const hasImageSource = images.some(imageRefHasSource);
     const overrides = await mapPromptAssetsToInputs(
       [{ name: "prompt", value: prompt }],
       [
         {
           name: "image",
           kind: "image",
-          hasSource: images.some(imageRefHasSource)
+          hasSource: hasImageSource
         }
       ],
       context
     );
     if (isString(overrides.prompt)) prompt = overrides.prompt;
-    if (overrides.image && images.length === 0) {
+    if (overrides.image && !hasImageSource) {
       images = [overrides.image as ImageRefLike];
     }
 
@@ -1264,7 +1279,7 @@ export class FrameToVideoNode extends BaseNode {
   async run(
     inputs: StreamingInputs,
     outputs: StreamingOutputs,
-    _context?: ProcessingContext
+    context?: ProcessingContext
   ): Promise<void> {
     const frames: unknown[] = [];
     let fps = Math.max(1, Number(this.fps ?? 30));
@@ -1282,7 +1297,7 @@ export class FrameToVideoNode extends BaseNode {
     }
 
     try {
-      const result = await combineFramesToVideo(frames, fps);
+      const result = await combineFramesToVideo(frames, fps, context);
       await outputs.emit("output", videoRef(result));
     } catch (error) {
       throw new Error(
@@ -1293,14 +1308,14 @@ export class FrameToVideoNode extends BaseNode {
     }
   }
 
-  async process(): Promise<FrameToVideoNodeOutputs> {
+  async process(context?: ProcessingContext): Promise<FrameToVideoNodeOutputs> {
     // Legacy fallback for non-streaming usage (e.g., direct array input)
     const frames = Array.isArray(this.frame) ? (this.frame as unknown[]) : [];
     if (frames.length === 0) return { output: videoRef(new Uint8Array()) };
 
     const fps = Math.max(1, Number(this.fps ?? 30));
     try {
-      const result = await combineFramesToVideo(frames, fps);
+      const result = await combineFramesToVideo(frames, fps, context);
       return { output: videoRef(result) };
     } catch (error) {
       throw new Error(

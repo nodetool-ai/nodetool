@@ -17,14 +17,19 @@ import {
   bundleFromApplication,
   operationTarget,
   parseApplicationBundle,
+  pinScriptVersions,
   serializeApplicationBundle,
   type ApplicationBundle,
+  type ApplicationDocument,
   type BundleWorkflowSource,
   type BundleJsScriptSource
 } from "@nodetool-ai/app-runtime";
 import {
   Application,
   ApplicationDeployment,
+  JsScript,
+  JsScriptVersion,
+  Project,
   Workflow,
   listApplicationVersions,
   publishApplication,
@@ -38,7 +43,11 @@ import {
 import { checkoutPackageAssetsDir } from "@nodetool-ai/cli-common/package-assets";
 
 import { asJson, printTable } from "@nodetool-ai/pack-manager/commands/output";
-import { setupLocalDb, LOCAL_USER_ID } from "@nodetool-ai/cli-local/local-db";
+import {
+  setupLocalDb,
+  closeLocalDb,
+  LOCAL_USER_ID
+} from "@nodetool-ai/cli-local/local-db";
 import { readMissingPackageMedia } from "@nodetool-ai/config";
 
 function fail(message: string): never {
@@ -46,12 +55,62 @@ function fail(message: string): never {
   process.exit(1);
 }
 
+/**
+ * Run a DB-backed action and close SQLite / release `writer.lock` before
+ * returning or propagating an error (so `fail()` never exits with an open DB).
+ * Calls `setupLocalDb()` before entering `try/finally` so a failed lock
+ * acquisition never closes an incumbent in-process DB connection.
+ */
+async function withLocalDb<T>(fn: () => Promise<T>): Promise<T> {
+  await setupLocalDb();
+  try {
+    return await fn();
+  } finally {
+    await closeLocalDb().catch(() => undefined);
+  }
+}
+
 async function loadApp(id: string): Promise<Application> {
-  const app = await Application.findById(id);
-  if (!app || app.user_id !== LOCAL_USER_ID) {
+  const app = await Application.getForUser<Application>(LOCAL_USER_ID, id);
+  if (!app) {
     throw new Error(`Application not found: ${id}`);
   }
   return app;
+}
+
+/**
+ * Strip workflow version pins carried from the exporting install. An import
+ * writes no workflow version rows, so those numbers name nothing here.
+ */
+function unpinWorkflowVersions(
+  document: ApplicationDocument
+): ApplicationDocument {
+  return {
+    ...document,
+    operations: document.operations.map((operation) => {
+      const { workflowVersion: _workflowVersion, ...unpinned } = operation;
+      if (unpinned.target?.kind !== "workflow") {
+        return unpinned;
+      }
+      const { workflowVersion: _targetVersion, ...target } = unpinned.target;
+      return { ...unpinned, target };
+    })
+  };
+}
+
+/**
+ * Resolve `--project` (full id or exact 12-character prefix) within
+ * `LOCAL_USER_ID`'s scope before writing any workflows, scripts, or app rows.
+ */
+async function resolveImportProjectId(projectRef?: string): Promise<string> {
+  if (!projectRef || projectRef === "default") {
+    return "default";
+  }
+  const project = await Project.findOwned(LOCAL_USER_ID, projectRef);
+  if (!project) {
+    throw new Error(`Project not found: ${projectRef}`);
+  }
+  return project.id;
 }
 
 /** One published version as the commands print it. */
@@ -92,7 +151,9 @@ async function collectAppBundle(
   app: Application,
   released: boolean
 ): Promise<ApplicationBundle> {
-  const release = released ? await releasedApplicationRelease(app.id) : null;
+  const release = released
+    ? await releasedApplicationRelease(app.id, app.user_id)
+    : null;
   if (released && !release) {
     throw new Error(`Application ${app.id} has no released version`);
   }
@@ -172,18 +233,19 @@ export function registerAppsCommands(program: Command): void {
     .option("--json", "Output as JSON")
     .action(async (opts: { json?: boolean }) => {
       try {
-        await setupLocalDb();
-        const rows = (await Application.listByUser(LOCAL_USER_ID)).map((a) => ({
-          id: a.id,
-          name: a.name,
-          operations: a.toDocument().operations.length,
-          updated_at: a.updated_at
-        }));
-        if (opts.json) {
-          asJson(rows);
-          return;
-        }
-        printTable(rows, ["id", "name", "operations", "updated_at"]);
+        await withLocalDb(async () => {
+          const rows = (await Application.listByUser(LOCAL_USER_ID)).map((a) => ({
+            id: a.id,
+            name: a.name,
+            operations: a.toDocument().operations.length,
+            updated_at: a.updated_at
+          }));
+          if (opts.json) {
+            asJson(rows);
+            return;
+          }
+          printTable(rows, ["id", "name", "operations", "updated_at"]);
+        });
       } catch (e) {
         fail(e instanceof Error ? e.message : String(e));
       }
@@ -201,16 +263,17 @@ export function registerAppsCommands(program: Command): void {
     .option("--json", "Output as JSON")
     .action(async (id: string, opts: { json?: boolean }) => {
       try {
-        await setupLocalDb();
-        const app = await loadApp(id);
-        await refuseLiveLink(app.id);
-        const release = await publishApplication(app);
-        const row = versionRow(release);
-        if (opts.json) {
-          asJson(row);
-          return;
-        }
-        console.log(`Published ${app.name} as version ${release.version}.`);
+        await withLocalDb(async () => {
+          const app = await loadApp(id);
+          await refuseLiveLink(app.id);
+          const release = await publishApplication(app);
+          const row = versionRow(release);
+          if (opts.json) {
+            asJson(row);
+            return;
+          }
+          console.log(`Published ${app.name} as version ${release.version}.`);
+        });
       } catch (e) {
         fail(e instanceof Error ? e.message : String(e));
       }
@@ -222,16 +285,17 @@ export function registerAppsCommands(program: Command): void {
     .option("--json", "Output as JSON")
     .action(async (id: string, opts: { json?: boolean }) => {
       try {
-        await setupLocalDb();
-        const app = await loadApp(id);
-        const rows = (
-          await listApplicationVersions(app.id, undefined, app.user_id)
-        ).map(versionRow);
-        if (opts.json) {
-          asJson(rows);
-          return;
-        }
-        printTable(rows, ["version", "released", "operations", "created_at"]);
+        await withLocalDb(async () => {
+          const app = await loadApp(id);
+          const rows = (
+            await listApplicationVersions(app.id, undefined, app.user_id)
+          ).map(versionRow);
+          if (opts.json) {
+            asJson(rows);
+            return;
+          }
+          printTable(rows, ["version", "released", "operations", "created_at"]);
+        });
       } catch (e) {
         fail(e instanceof Error ? e.message : String(e));
       }
@@ -249,22 +313,23 @@ export function registerAppsCommands(program: Command): void {
         if (!/^\d+$/.test(version) || !Number.isSafeInteger(number) || number < 1) {
           throw new Error(`version must be a positive integer, got '${version}'`);
         }
-        await setupLocalDb();
-        const app = await loadApp(id);
-        await refuseLiveLink(app.id);
-        const released = await releaseApplicationVersion(
-          app.id,
-          number,
-          app.user_id
-        );
-        if (!released) {
-          throw new Error(`Application ${app.id} has no version ${number}`);
-        }
-        if (opts.json) {
-          asJson(versionRow(released));
-          return;
-        }
-        console.log(`${app.name} now serves version ${released.version}.`);
+        await withLocalDb(async () => {
+          const app = await loadApp(id);
+          await refuseLiveLink(app.id);
+          const released = await releaseApplicationVersion(
+            app.id,
+            number,
+            app.user_id
+          );
+          if (!released) {
+            throw new Error(`Application ${app.id} has no version ${number}`);
+          }
+          if (opts.json) {
+            asJson(versionRow(released));
+            return;
+          }
+          console.log(`${app.name} now serves version ${released.version}.`);
+        });
       } catch (e) {
         fail(e instanceof Error ? e.message : String(e));
       }
@@ -284,10 +349,13 @@ export function registerAppsCommands(program: Command): void {
     .action(async (id: string, opts: { output?: string; released?: boolean }) => {
       try {
         const { writeFile } = await import("node:fs/promises");
-        await setupLocalDb();
-        const app = await loadApp(id);
-
-        const bundle = await collectAppBundle(app, opts.released === true);
+        const { app, bundle } = await withLocalDb(async () => {
+          const loaded = await loadApp(id);
+          return {
+            app: loaded,
+            bundle: await collectAppBundle(loaded, opts.released === true)
+          };
+        });
         const outPath =
           opts.output ?? `${safeFileName(app.name)}.app.json`;
         await writeFile(outPath, serializeApplicationBundle(bundle), "utf8");
@@ -343,10 +411,8 @@ export function registerAppsCommands(program: Command): void {
               throw new Error(`Not a valid application bundle: ${source}`);
             }
           } else {
-            await setupLocalDb();
-            bundle = await collectAppBundle(
-              await loadApp(source),
-              opts.released === true
+            bundle = await withLocalDb(async () =>
+              collectAppBundle(await loadApp(source), opts.released === true)
             );
           }
 
@@ -421,7 +487,6 @@ export function registerAppsCommands(program: Command): void {
       ) => {
         try {
           const { readFile } = await import("node:fs/promises");
-          await setupLocalDb();
 
           const bundle = parseApplicationBundle(
             JSON.parse(await readFile(bundleFile, "utf8"))
@@ -429,61 +494,120 @@ export function registerAppsCommands(program: Command): void {
           if (!bundle) {
             throw new Error(`Not a valid application bundle: ${bundleFile}`);
           }
-          // A workflow carrying a `sourceId` gets a row id derived from it, so
-          // importing two bundles that ship the same workflow — two example
-          // apps binding one template — reuses the row instead of duplicating
-          // it. Without a `sourceId` every import creates fresh workflows.
-          const result = applyBundle(bundle, {
-            newWorkflowId: (workflow) =>
-              workflow.sourceId
-                ? createStableUuid(LOCAL_USER_ID, workflow.sourceId)
-                : createTimeOrderedUuid()
-          });
 
-          // Workflows first, so the app never references a row that does not
-          // exist yet.
-          let reused = 0;
-          for (const workflow of result.workflows) {
-            if (
-              workflow.sourceId &&
-              (await Workflow.find(LOCAL_USER_ID, workflow.id))
-            ) {
-              reused += 1;
-              continue;
+          await withLocalDb(async () => {
+            // Resolve and validate `--project` before creating any workflows or
+            // scripts so a short, missing, or foreign project id never leaks rows.
+            const projectId = await resolveImportProjectId(opts.project);
+
+            // A workflow or script carrying a `sourceId` gets a row id derived
+            // from it, so importing two bundles that ship the same template
+            // reuses the row instead of duplicating it. Without a `sourceId`
+            // every import creates fresh rows.
+            const result = applyBundle(bundle, {
+              newWorkflowId: (workflow) =>
+                workflow.sourceId
+                  ? createStableUuid(LOCAL_USER_ID, workflow.sourceId)
+                  : createTimeOrderedUuid(),
+              newScriptId: (script) =>
+                script.sourceId
+                  ? createStableUuid(LOCAL_USER_ID, script.sourceId)
+                  : createTimeOrderedUuid()
+            });
+
+            // Workflows and scripts first, so the app never references a row
+            // that does not exist yet.
+            let reused = 0;
+            for (const workflow of result.workflows) {
+              if (
+                workflow.sourceId &&
+                (await Workflow.find(LOCAL_USER_ID, workflow.id))
+              ) {
+                reused += 1;
+                continue;
+              }
+              await Workflow.create<Workflow>({
+                id: workflow.id,
+                user_id: LOCAL_USER_ID,
+                project_id: projectId,
+                name: workflow.name,
+                description: workflow.description ?? "",
+                access: "private",
+                graph: workflow.graph
+              });
             }
-            await Workflow.create<Workflow>({
-              id: workflow.id,
-              user_id: LOCAL_USER_ID,
-              name: workflow.name,
-              description: workflow.description ?? "",
-              access: "private",
-              graph: workflow.graph
-            });
-          }
-          const app = await Application.create<Application>({
-            user_id: LOCAL_USER_ID,
-            project_id: opts.project ?? "default",
-            name: result.app.name,
-            description: result.app.description,
-            document: JSON.stringify(result.app.document)
-          });
 
-          console.error(
-            `  imported app '${app.name}' with ${result.workflows.length} workflow(s)` +
-              (reused > 0 ? ` (${reused} already present, reused)` : "")
-          );
-          if (opts.json) {
-            asJson({
-              id: app.id,
-              name: app.name,
-              workflows: result.workflows.map((w) => ({
-                id: w.id,
-                name: w.name
-              }))
+            // A script row has its own version numbering, so the number the
+            // export pinned means nothing here: every carried script is
+            // snapshotted and operations are re-pinned to the created version.
+            const scriptVersions = new Map<string, number>();
+            for (const script of result.scripts) {
+              const existing = script.sourceId
+                ? await JsScript.getForUser<JsScript>(LOCAL_USER_ID, script.id)
+                : null;
+              const row =
+                existing ??
+                (await JsScript.create<JsScript>({
+                  id: script.id,
+                  user_id: LOCAL_USER_ID,
+                  project_id: projectId,
+                  name: script.name,
+                  document: JSON.stringify(script.document)
+                }));
+              const version = await JsScriptVersion.snapshot(
+                {
+                  id: row.id,
+                  user_id: row.user_id,
+                  document: JSON.stringify(script.document)
+                },
+                {
+                  saveType: "manual",
+                  name: `Imported with ${result.app.name}`
+                }
+              );
+              scriptVersions.set(script.id, version.version);
+            }
+
+            const importedDocument = unpinWorkflowVersions(result.app.document);
+            const document =
+              scriptVersions.size > 0
+                ? pinScriptVersions(importedDocument, scriptVersions)
+                : importedDocument;
+
+            const app = await Application.create<Application>({
+              user_id: LOCAL_USER_ID,
+              project_id: projectId,
+              name: result.app.name,
+              description: result.app.description,
+              document: JSON.stringify(document)
             });
-          } else {
-            console.log(app.id);
-          }
+
+            const scriptSummary =
+              result.scripts.length > 0
+                ? ` and ${result.scripts.length} script(s)`
+                : "";
+            console.error(
+              `  imported app '${app.name}' with ${result.workflows.length} workflow(s)${scriptSummary}` +
+                (reused > 0 ? ` (${reused} already present, reused)` : "")
+            );
+            if (opts.json) {
+              asJson({
+                id: app.id,
+                name: app.name,
+                workflows: result.workflows.map((w) => ({
+                  id: w.id,
+                  name: w.name
+                })),
+                scripts: result.scripts.map((s) => ({
+                  id: s.id,
+                  name: s.name,
+                  version: scriptVersions.get(s.id) ?? null
+                }))
+              });
+            } else {
+              console.log(app.id);
+            }
+          });
         } catch (e) {
           fail(e instanceof Error ? e.message : String(e));
         }

@@ -163,7 +163,12 @@ export class DelegatedTokenProvider extends AuthProvider {
     }
     const material = token.slice(0, separator);
     const presented = Buffer.from(token.slice(separator + 1), "utf-8");
-    const expected = Buffer.from(sign(this.signingKey(), material), "utf-8");
+    let expected: Buffer;
+    try {
+      expected = Buffer.from(sign(this.signingKey(), material), "utf-8");
+    } catch {
+      return { ok: false, error: "Delegated token signing key unavailable" };
+    }
     if (
       presented.length !== expected.length ||
       !timingSafeEqual(presented, expected)

@@ -227,6 +227,36 @@ describe("applyBundle", () => {
       "wf-2"
     ]);
   });
+
+  it("rewrites explicit workflow targets on export and apply", () => {
+    const explicitOp: OperationBinding = {
+      id: "draft",
+      name: "Draft",
+      workflowId: "",
+      target: { kind: "workflow", workflowId: "wf-1", workflowVersion: 3 },
+      inputs: {},
+      outputs: {},
+      policy: "replace"
+    };
+    const bundle = bundleFromApplication(
+      { name: "Explicit", document: document(explicitOp) },
+      [sources[0]]
+    );
+    expect(bundle.app.operations[0].workflowId).toBe("draft-copy");
+    expect(bundle.app.operations[0].target).toEqual({
+      kind: "workflow",
+      workflowId: "draft-copy",
+      workflowVersion: 3
+    });
+
+    const applied = applyBundle(bundle, { newWorkflowId: () => "new-1" });
+    expect(applied.app.document.operations[0].workflowId).toBe("new-1");
+    expect(applied.app.document.operations[0].target).toEqual({
+      kind: "workflow",
+      workflowId: "new-1",
+      workflowVersion: 3
+    });
+  });
 });
 
 describe("parseApplicationBundle", () => {

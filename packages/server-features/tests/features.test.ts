@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { configureFeatures, FeatureNotInstalledError, type ConfiguredFeature, featureRecovery } from "../src/index.js";
+import {
+  configureFeatures,
+  FeatureConfigurationError,
+  FeatureInitializationError,
+  FeatureNotInstalledError,
+  type ConfiguredFeature,
+  type FeatureDescriptor,
+  type ServerFeature,
+  featureRecovery
+} from "../src/index.js";
 
 function feature(id: string, requires: readonly string[] = []): ConfiguredFeature<string[]> {
   return {
@@ -117,6 +126,228 @@ describe("configured features", () => {
     }
     expect(stored.properties).toEqual({ source: "return 1" });
     expect(() => host.requireNode("unknown")).toThrow("Unknown node type");
+  });
+
+  it("does not leak catalog nodeTypes, capabilities, or requires into loaded features and preserves catalog package metadata", async () => {
+    const catalog: readonly FeatureDescriptor[] = [{
+      id: "provider-anthropic",
+      apiVersion: 1,
+      packageName: "@nodetool-ai/provider-anthropic",
+      packId: null,
+      requires: ["missing-prereq"],
+      capabilities: ["catalog:only"],
+      nodeTypes: ["anthropic.text.ChatComplete", "anthropic.text.Other"]
+    }];
+    const host = await configureFeatures([{
+      id: "provider-anthropic",
+      load: async () => ({
+        descriptor: {
+          id: "provider-anthropic",
+          apiVersion: 1,
+          packageName: undefined,
+          packId: undefined
+        },
+        activate: () => {}
+      })
+    }], {}, catalog);
+    expect(host.capabilities).toEqual([]);
+    expect(host.features[0]).toMatchObject({
+      id: "provider-anthropic",
+      packageName: "@nodetool-ai/provider-anthropic",
+      packId: null,
+      requires: [],
+      capabilities: [],
+      nodeTypes: []
+    });
+    expect(() => host.requireNode("anthropic.text.ChatComplete")).toThrow(
+      expect.objectContaining({
+        code: "FEATURE_NOT_CONFIGURED",
+        featureIds: ["provider-anthropic"],
+        recovery: [expect.objectContaining({
+          packageName: "@nodetool-ai/provider-anthropic",
+          packId: null,
+          installCommand: "npm install @nodetool-ai/provider-anthropic"
+        })]
+      })
+    );
+    await host.close();
+
+    await expect(configureFeatures([{
+      id: "provider-anthropic",
+      load: async () => ({
+        descriptor: {
+          id: "provider-anthropic",
+          apiVersion: 1,
+          packageName: undefined,
+          packId: undefined
+        },
+        activate: () => { throw new Error("boom"); }
+      })
+    }], {}, catalog)).rejects.toMatchObject({
+      code: "FEATURE_INITIALIZATION_FAILED",
+      recovery: [expect.objectContaining({
+        packageName: "@nodetool-ai/provider-anthropic",
+        packId: null,
+        installCommand: "npm install @nodetool-ai/provider-anthropic"
+      })]
+    });
+  });
+
+  it("serializes concurrent FeatureHost.close calls in strict LIFO order", async () => {
+    const events: string[] = [];
+    let releaseRender!: () => void;
+    const renderPending = new Promise<void>((resolve) => {
+      releaseRender = resolve;
+    });
+    const host = await configureFeatures([
+      {
+        id: "core",
+        load: async () => ({
+          descriptor: { id: "core", apiVersion: 1 },
+          activate: () => {
+            events.push("activate:core");
+            return async () => {
+              events.push("close:core:start");
+              await Promise.resolve();
+              events.push("close:core:end");
+            };
+          }
+        })
+      },
+      {
+        id: "render",
+        load: async () => ({
+          descriptor: { id: "render", apiVersion: 1, requires: ["core"] },
+          activate: () => {
+            events.push("activate:render");
+            return async () => {
+              events.push("close:render:start");
+              await renderPending;
+              events.push("close:render:end");
+            };
+          }
+        })
+      }
+    ], {});
+
+    const first = host.close();
+    const second = host.close();
+    await Promise.resolve();
+    expect(events).toEqual(["activate:core", "activate:render", "close:render:start"]);
+    releaseRender();
+    await Promise.all([first, second]);
+    expect(events).toEqual([
+      "activate:core",
+      "activate:render",
+      "close:render:start",
+      "close:render:end",
+      "close:core:start",
+      "close:core:end"
+    ]);
+  });
+
+  it("propagates teardown failures to all concurrent close callers", async () => {
+    const events: string[] = [];
+    let releaseRender!: () => void;
+    const renderPending = new Promise<void>((resolve) => {
+      releaseRender = resolve;
+    });
+    const teardownError = new Error("render close failed");
+    const host = await configureFeatures([
+      {
+        id: "core",
+        load: async () => ({
+          descriptor: { id: "core", apiVersion: 1 },
+          activate: () => () => { events.push("close:core"); }
+        })
+      },
+      {
+        id: "render",
+        load: async () => ({
+          descriptor: { id: "render", apiVersion: 1, requires: ["core"] },
+          activate: () => async () => {
+            events.push("close:render:start");
+            await renderPending;
+            throw teardownError;
+          }
+        })
+      }
+    ], {});
+
+    const first = host.close();
+    const second = host.close();
+    await Promise.resolve();
+    releaseRender();
+    const results = await Promise.allSettled([first, second]);
+    expect(results[0]?.status).toBe("rejected");
+    expect(results[1]?.status).toBe("rejected");
+    if (results[0]?.status === "rejected" && results[1]?.status === "rejected") {
+      expect(results[0].reason).toBeInstanceOf(AggregateError);
+      expect(results[1].reason).toBe(results[0].reason);
+    }
+    expect(events).toEqual(["close:render:start", "close:core"]);
+  });
+
+  it("rejects malformed loader output and missing activate before activating earlier features", async () => {
+    const events: string[] = [];
+    const badLoad = (value: unknown): ConfiguredFeature<string[]> => ({
+      id: "broken",
+      load: async () => value as ServerFeature<string[]>
+    });
+
+    await expect(configureFeatures([badLoad(null)], events)).rejects.toBeInstanceOf(FeatureConfigurationError);
+    await expect(configureFeatures([badLoad({})], events)).rejects.toBeInstanceOf(FeatureConfigurationError);
+    await expect(configureFeatures([badLoad({
+      descriptor: { id: "broken", apiVersion: 1, nodeTypes: "not-an-array" },
+      activate: () => {}
+    })], events)).rejects.toBeInstanceOf(FeatureConfigurationError);
+
+    await expect(configureFeatures([
+      feature("core"),
+      badLoad({ descriptor: { id: "broken", apiVersion: 1 } })
+    ], events)).rejects.toBeInstanceOf(FeatureConfigurationError);
+    expect(events).toEqual([]);
+
+    await expect(configureFeatures([
+      feature("core"),
+      badLoad({
+        descriptor: { id: "broken", apiVersion: 1, requires: ["core"] },
+        activate: () => "not-a-function"
+      })
+    ], events)).rejects.toBeInstanceOf(FeatureInitializationError);
+    expect(events).toEqual(["core", "close:core"]);
+  });
+
+  it("validates catalog and duplicate configured IDs before calling any feature loader", async () => {
+    const loads: string[] = [];
+    const tracked = (id: string): ConfiguredFeature<string[]> => ({
+      id,
+      load: async () => {
+        loads.push(id);
+        return feature(id).load();
+      }
+    });
+
+    await expect(configureFeatures([tracked("a"), tracked("b"), tracked("a")], []))
+      .rejects.toThrow("more than once");
+    expect(loads).toEqual([]);
+
+    await expect(configureFeatures([tracked("a")], [], [
+      { id: "dup", apiVersion: 1 },
+      { id: "dup", apiVersion: 1 }
+    ])).rejects.toThrow("appears more than once in the catalog");
+    expect(loads).toEqual([]);
+
+    await expect(configureFeatures([tracked("a")], [], [
+      { id: "bad", apiVersion: 2 }
+    ])).rejects.toThrow("unsupported API");
+    expect(loads).toEqual([]);
+
+    await expect(configureFeatures([tracked("a")], [], [
+      { id: "first", apiVersion: 1, nodeTypes: ["shared.Node"] },
+      { id: "second", apiVersion: 1, nodeTypes: ["shared.Node"] }
+    ])).rejects.toThrow("declared by both");
+    expect(loads).toEqual([]);
   });
 });
 

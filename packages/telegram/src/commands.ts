@@ -28,6 +28,7 @@ export interface CommandRouter {
   currentThreadId(chatId: string): string | null;
   queueDepth(chatId: string): number;
   isRunning(chatId: string): boolean;
+  invalidateSession?(telegramUserId: string): void;
 }
 
 export interface CommandDeps {
@@ -138,11 +139,11 @@ export function parseCommand(
   if (!isCommand) {
     return null;
   }
-  const match = /^\/([A-Za-z0-9_]+)(?:@[A-Za-z0-9_]+)?\s*([\s\S]*)$/.exec(text.trim());
+  const match = /^\/([A-Za-z0-9_]+)(?:@[A-Za-z0-9_]+)?(?:$|\s+([\s\S]*))$/.exec(text.trim());
   if (!match) {
     return null;
   }
-  return { command: match[1].toLowerCase(), args: match[2].trim() };
+  return { command: match[1].toLowerCase(), args: (match[2] ?? "").trim() };
 }
 
 async function handleStart(deps: CommandDeps, input: CommandInput): Promise<CommandOutcome> {
@@ -153,6 +154,7 @@ async function handleStart(deps: CommandDeps, input: CommandInput): Promise<Comm
 
   const result = await deps.identity.completeDeepLink(input.telegramUserId, input.args);
   if (result.ok) {
+    deps.router.invalidateSession?.(input.telegramUserId);
     return { replies: ["Linked. Send me a message and I will run it on your account."] };
   }
   if (result.reason === "expired") {
@@ -186,6 +188,7 @@ async function handleLink(deps: CommandDeps, input: CommandInput): Promise<Comma
 
 async function handleUnlink(deps: CommandDeps, input: CommandInput): Promise<CommandOutcome> {
   const unlinked = await deps.identity.unlink(input.telegramUserId);
+  deps.router.invalidateSession?.(input.telegramUserId);
   return {
     replies: [unlinked ? "Unlinked. Send /link to connect again." : "This account was not linked."]
   };

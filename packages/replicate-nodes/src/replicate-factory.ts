@@ -156,11 +156,21 @@ async function buildArgs(
         if (url) args[apiName] = url;
       }
     } else {
-      args[apiName] = unsetZeroBelowMin(
+      const coerced = unsetZeroBelowMin(
         coerceManifestScalar(value, field.propType, field.enumValues, "parsed"),
         field.min,
         field.default
       );
+      // Codegen fills optional `seed` fields with `-1` as an unset sentinel.
+      // Omit it when the model's schema forbids values below `field.min`
+      // (e.g. `min: 0`), while preserving `-1` when allowed or unconstrained.
+      args[apiName] =
+        coerced === -1 &&
+        field.default === -1 &&
+        field.min !== undefined &&
+        field.min > -1
+          ? null
+          : coerced;
     }
   }
 
@@ -290,10 +300,12 @@ export function createReplicateNodeClass(
   });
 
   // Register declared properties. num_outputs is internal-only (pinned to 1)
-  // and not exposed in the UI.
+  // and EXCLUDED_FIELDS are stripped from classification and args, so neither
+  // is exposed in the UI.
   for (const field of spec.inputFields) {
     if (field.parentField) continue;
     if (field.name === "num_outputs") continue;
+    if (EXCLUDED_FIELDS.has(field.name)) continue;
 
     // Numeric enums must register numeric options and a numeric default so the
     // value stays an integer end-to-end (UI selection + API arg). Otherwise the

@@ -176,4 +176,43 @@ describe("resolveTimelineTarget", () => {
       resolveTimelineTarget(file, { loadSequence: noSequences })
     ).rejects.toThrow(/is not valid JSON/);
   });
+
+  it.each([0, -1, 1.5, "2", null])(
+    "does not throw a ZodError on invalid workingColorSpaceVersion %j",
+    async (workingColorSpaceVersion) => {
+      const file = writeJson("bad-colorspace.json", {
+        ...document,
+        workingColorSpaceVersion
+      });
+      const resolved = await resolveTimelineTarget(file, {
+        loadSequence: noSequences
+      });
+      expect(resolved.raw).toMatchObject({ workingColorSpaceVersion });
+      expect(resolved.document.workingColorSpaceVersion).toBe(
+        workingColorSpaceVersion
+      );
+    }
+  );
+
+  it("preserves master and music audio fields on the resolved document", async () => {
+    const master = {
+      volumeDb: -6,
+      pan: 0.25,
+      effects: [{ id: "fx-1", type: "gain", enabled: true, gainDb: -3 }]
+    };
+    const music = {
+      autoCrossfadeMs: 15,
+      promptHistory: []
+    };
+    const file = writeJson("music-project.json", {
+      ...document,
+      master,
+      music
+    });
+    const resolved = await resolveTimelineTarget(file, {
+      loadSequence: noSequences
+    });
+    expect(resolved.document.master).toEqual(master);
+    expect(resolved.document.music).toEqual(music);
+  });
 });

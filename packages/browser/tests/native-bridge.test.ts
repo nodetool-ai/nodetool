@@ -3,7 +3,7 @@
  * real unix socket, a fake extension on its stdio, and the production socket
  * channel and CDP client as the clients.
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import net from "node:net";
 import { PassThrough } from "node:stream";
 import { mkdtempSync, rmSync, statSync } from "node:fs";
@@ -447,5 +447,110 @@ describe("native bridge", () => {
         "2.2.0"
       )
     ).toBeNull();
+  });
+
+  it("does not deadlock when a probe client disconnects before a legacy extension replies attached", async () => {
+    const a = createSocketChannel();
+    const b = createSocketChannel();
+    const gotB: unknown[] = [];
+    b.onMessage((frame) => gotB.push(frame));
+
+    a.send({ kind: "attach", sessionId: "probe-a", urlMatch: "a.example" });
+    b.send({ kind: "attach", sessionId: "waiter-b", urlMatch: "b.example" });
+    await wait(80);
+    expect(received.filter((f) => f.kind === "attach")).toHaveLength(1);
+
+    // Probe client closes before the extension replies.
+    a.close();
+    await wait(80);
+
+    // Legacy extension omits sessionId on attached.
+    extensionSend({ kind: "attached", tabId: 77 });
+    await wait(80);
+
+    // Host must issue a legacy detach for the dead owner.
+    const lastDetach = received.filter((f) => f.kind === "detach").at(-1);
+    expect(lastDetach).toMatchObject({ kind: "detach", reason: "Client disconnected" });
+    expect(lastDetach?.sessionId).toBeUndefined();
+
+    // Once extension acknowledges detach, waiter B attaches.
+    extensionSend({ kind: "detach" });
+    await wait(80);
+    const attaches = received.filter((f) => f.kind === "attach");
+    expect(attaches).toHaveLength(2);
+    expect(attaches[1].urlMatch).toBe("b.example");
+    expect(attaches[1].sessionId).toBeUndefined();
+
+    extensionSend({ kind: "attached", tabId: 78 });
+    await wait(80);
+    expect(gotB).toContainEqual({ kind: "attached", tabId: 78 });
+    b.close();
+  });
+
+  it("recovers from a legacy release timeout so subsequent clients can attach", async () => {
+    const waitFor = async (predicate: () => boolean): Promise<void> => {
+      for (let i = 0; i < 200; i++) {
+        if (predicate()) return;
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      throw new Error("Condition did not become true");
+    };
+
+    const a = createSocketChannel();
+    const b = createSocketChannel();
+    const gotA: unknown[] = [];
+    const gotB: unknown[] = [];
+    a.onMessage((frame) => gotA.push(frame));
+    b.onMessage((frame) => gotB.push(frame));
+
+    a.send({ kind: "attach", urlMatch: "a.example" });
+    await wait(80);
+    extensionSend({ kind: "attached", tabId: 10 });
+    await wait(80);
+    expect(gotA).toContainEqual({ kind: "attached", tabId: 10 });
+
+    b.send({ kind: "attach", urlMatch: "b.example" });
+    await wait(80);
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      a.send({ kind: "detach" });
+      await waitFor(() => received.some((f) => f.kind === "detach"));
+
+      // Extension never acknowledges detach -> release timeout fires.
+      vi.advanceTimersByTime(5_000);
+      await waitFor(() =>
+        gotB.some((f) => (f as { kind?: string }).kind === "error")
+      );
+      expect(gotB).toContainEqual(
+        expect.objectContaining({
+          kind: "error",
+          message: expect.stringContaining("did not acknowledge tab release")
+        })
+      );
+
+      // Subsequent client C must be able to attach cleanly without deadlock.
+      const c = createSocketChannel();
+      const gotC: unknown[] = [];
+      c.onMessage((frame) => gotC.push(frame));
+      c.send({ kind: "attach", urlMatch: "c.example" });
+      await waitFor(
+        () => received.filter((f) => f.kind === "attach").length === 2
+      );
+      expect(received.filter((f) => f.kind === "attach")[1].urlMatch).toBe(
+        "c.example"
+      );
+
+      extensionSend({ kind: "attached", tabId: 11 });
+      await waitFor(() =>
+        gotC.some((f) => (f as { kind?: string }).kind === "attached")
+      );
+      expect(gotC).toContainEqual({ kind: "attached", tabId: 11 });
+      c.close();
+    } finally {
+      vi.useRealTimers();
+      a.close();
+      b.close();
+    }
   });
 });

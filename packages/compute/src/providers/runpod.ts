@@ -113,16 +113,24 @@ export class RunpodPodProvider implements WorkerProvider {
     options?: { comfyPort?: number }
   ): Promise<ProvisionResult> {
     await startPod(this.apiKey, ref);
-    const { pod, wsUrl } = await waitForPodEndpoint(this.apiKey, ref, {
-      internalPort: options?.comfyPort ?? WORKER_PORT,
-      exposure: EXPOSURE,
-    });
-    return {
-      providerRef: ref,
-      wsUrl,
-      status: "running",
-      costUsd: pod.cost,
-    };
+    try {
+      const { pod, wsUrl } = await waitForPodEndpoint(this.apiKey, ref, {
+        internalPort: options?.comfyPort ?? WORKER_PORT,
+        exposure: EXPOSURE,
+        allowInitialExited: true,
+      });
+      return {
+        providerRef: ref,
+        wsUrl,
+        status: "running",
+        costUsd: pod.cost,
+      };
+    } catch (err) {
+      // Pause (do not terminate — keep the volume) so a pod that finished
+      // starting after polling failed or timed out does not leak GPU billing.
+      await stopPod(this.apiKey, ref).catch(() => {});
+      throw err;
+    }
   }
 
   /** Destroy the pod and its volume — real teardown, stops all billing. */

@@ -13,7 +13,11 @@ import {
   FadeOutAudioNode,
   NormalizeAudioNode,
   MonoToStereoNode,
+  RemoveSilenceNode,
+  RepeatAudioNode,
+  ReverseAudioNode,
   SliceAudioNode,
+  StereoToMonoNode,
   TrimAudioNode,
   encodeWav,
   parseWavBytes,
@@ -115,6 +119,61 @@ describe("AUDIO_NODES transforms decode their input", () => {
     expect(out).not.toBeNull();
     expect(out!.samples.length).toBe(SAMPLE_RATE);
   });
+
+  it("RemoveSilence removes silence in sample space", async () => {
+    const samples = new Float32Array([0.5, 0.5, 0, 0, 0, 0, 0.5, 0.5]);
+    const out = outputWav(
+      await new RemoveSilenceNode({
+        audio: { type: "audio", uri: "", data: encodeWav(samples, SAMPLE_RATE, 1) },
+        min_length: 0,
+        min_silence_between_parts: 0,
+        crossfade: 0
+      }).process()
+    );
+    expect(out).not.toBeNull();
+    expect(out!.samples.length).toBe(4);
+  });
+
+  it("StereoToMono downmixes stereo WAV in sample space", async () => {
+    const stereo = new Float32Array([0.2, 0.6, -0.4, 0.4]);
+    const out = outputWav(
+      await new StereoToMonoNode({
+        audio: { type: "audio", uri: "", data: encodeWav(stereo, SAMPLE_RATE, 2) },
+        method: "average"
+      }).process()
+    );
+    expect(out).not.toBeNull();
+    expect(out!.numChannels).toBe(1);
+    expect(out!.samples.length).toBe(2);
+    expect(out!.samples[0]).toBeCloseTo(0.4, 3);
+    expect(out!.samples[1]).toBeCloseTo(0, 3);
+  });
+
+  it("Reverse reverses WAV frames in sample space", async () => {
+    const samples = new Float32Array([0.1, 0.5, 0.9]);
+    const out = outputWav(
+      await new ReverseAudioNode({
+        audio: { type: "audio", uri: "", data: encodeWav(samples, SAMPLE_RATE, 1) }
+      }).process()
+    );
+    expect(out).not.toBeNull();
+    expect(out!.samples[0]).toBeCloseTo(0.9, 3);
+    expect(out!.samples[2]).toBeCloseTo(0.1, 3);
+  });
+
+  it("Repeat loops WAV frames in sample space", async () => {
+    const samples = new Float32Array([0.25, -0.25]);
+    const out = outputWav(
+      await new RepeatAudioNode({
+        audio: { type: "audio", uri: "", data: encodeWav(samples, SAMPLE_RATE, 1) },
+        loops: 3
+      }).process()
+    );
+    expect(out).not.toBeNull();
+    expect(out!.samples.length).toBe(6);
+    expect(out!.samples[4]).toBeCloseTo(0.25, 3);
+    expect(out!.samples[5]).toBeCloseTo(-0.25, 3);
+  });
 });
 
 describe("undecodable mp3 input throws instead of passing through", () => {
@@ -158,5 +217,41 @@ describe("undecodable mp3 input throws instead of passing through", () => {
     await expect(
       new MonoToStereoNode({ audio: undecodableRef() }).process()
     ).rejects.toThrow("Could not decode audio");
+  });
+
+  it("RemoveSilence rejects undecodable and empty input", async () => {
+    await expect(
+      new RemoveSilenceNode({ audio: undecodableRef() }).process()
+    ).rejects.toThrow("Could not decode audio");
+    await expect(
+      new RemoveSilenceNode({ audio: { type: "audio", uri: "" } }).process()
+    ).rejects.toThrow("No audio connected");
+  });
+
+  it("StereoToMono rejects undecodable and empty input", async () => {
+    await expect(
+      new StereoToMonoNode({ audio: undecodableRef() }).process()
+    ).rejects.toThrow("Could not decode audio");
+    await expect(
+      new StereoToMonoNode({ audio: { type: "audio", uri: "" } }).process()
+    ).rejects.toThrow("No audio connected");
+  });
+
+  it("Reverse rejects undecodable and empty input", async () => {
+    await expect(
+      new ReverseAudioNode({ audio: undecodableRef() }).process()
+    ).rejects.toThrow("Could not decode audio");
+    await expect(
+      new ReverseAudioNode({ audio: { type: "audio", uri: "" } }).process()
+    ).rejects.toThrow("No audio connected");
+  });
+
+  it("Repeat rejects undecodable and empty input", async () => {
+    await expect(
+      new RepeatAudioNode({ audio: undecodableRef(), loops: 2 }).process()
+    ).rejects.toThrow("Could not decode audio");
+    await expect(
+      new RepeatAudioNode({ audio: { type: "audio", uri: "" }, loops: 2 }).process()
+    ).rejects.toThrow("No audio connected");
   });
 });

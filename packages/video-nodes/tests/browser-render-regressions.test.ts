@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { promises as fs } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import type { TimelineSequence } from "@nodetool-ai/timeline";
@@ -27,7 +29,7 @@ vi.mock("../src/nodes/timeline/renderPage.js", () => ({
   loadTimelineRenderPage: async () => "window.__noop = true;"
 }));
 
-const { renderTimelineInBrowser } = await import("../src/nodes/timeline/browserRender.js");
+const { renderTimelineInBrowser, sendFile } = await import("../src/nodes/timeline/browserRender.js");
 const { resolveTimelineOutput } = await import("../src/nodes/timeline/outputFormats.js");
 
 const dirs: string[] = [];
@@ -83,5 +85,63 @@ describe("browserRender regressions", () => {
     resolveLaunch({ close });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("sendFile serves a 0-byte file cleanly without ERR_OUT_OF_RANGE", async () => {
+    const workDir = await fs.mkdtemp(path.join(os.tmpdir(), "nodetool-sendfile-empty-"));
+    dirs.push(workDir);
+    const emptyFile = path.join(workDir, "empty.bin");
+    await fs.writeFile(emptyFile, Buffer.alloc(0));
+
+    const server = createServer((req, res) => {
+      sendFile(req, res, emptyFile, "application/octet-stream").catch((error: unknown) => {
+        if (!res.headersSent) {
+          res.writeHead(500, { "content-type": "text/plain" });
+          res.end(error instanceof Error ? error.message : String(error));
+        } else if (!res.writableEnded) {
+          res.destroy();
+        }
+      });
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const { port } = server.address() as AddressInfo;
+      const response = await fetch(`http://127.0.0.1:${port}/empty`);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-length")).toBe("0");
+      expect(new Uint8Array(await response.arrayBuffer())).toHaveLength(0);
+
+      const ranged = await fetch(`http://127.0.0.1:${port}/empty`, {
+        headers: { range: "bytes=0-0" }
+      });
+      expect(ranged.status).toBe(416);
+      expect(ranged.headers.get("content-range")).toBe("bytes */0");
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it("sendFile handles read stream errors without crashing the process", async () => {
+    const workDir = await fs.mkdtemp(path.join(os.tmpdir(), "nodetool-sendfile-err-"));
+    dirs.push(workDir);
+    // On POSIX, stat(directory) has size > 0 and createReadStream(directory) emits EISDIR.
+    const dirStat = await fs.stat(workDir);
+    if (dirStat.size === 0) return;
+
+    const server = createServer((req, res) => {
+      sendFile(req, res, workDir, "application/octet-stream").catch(() => {
+        if (!res.writableEnded) res.destroy();
+      });
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const { port } = server.address() as AddressInfo;
+      // The server catches the EISDIR stream error and destroys the response rather than crashing.
+      await expect(fetch(`http://127.0.0.1:${port}/dir`)).rejects.toThrow();
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });

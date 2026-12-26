@@ -5,6 +5,7 @@ import {
   getDefaultStore,
   resetDefaultStore
 } from "../src/sqlite-vec-store.js";
+import { UnsupportedFilterError } from "../src/provider.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { unlinkSync } from "node:fs";
@@ -181,6 +182,88 @@ describe("SqliteVecStore", () => {
       expect(result.documents[0]).toBe("updated");
     });
 
+    it("upsert preserves existing records when embedding generation fails", async () => {
+      let shouldFail = false;
+      const flakyEf = {
+        generate: async (texts: string[]) => {
+          if (shouldFail) throw new Error("embedding service down");
+          return texts.map(() => [1, 0, 0]);
+        }
+      };
+
+      const col = await store.createCollection({
+        name: "upsert-embed-fail",
+        embeddingFunction: flakyEf
+      });
+      await col.add({ ids: ["a"], documents: ["original"] });
+
+      shouldFail = true;
+      await expect(
+        col.upsert({ ids: ["a"], documents: ["replacement"] })
+      ).rejects.toThrow("embedding service down");
+
+      const result = await col.get({ ids: ["a"], includeEmbeddings: true });
+      expect(result.ids).toEqual(["a"]);
+      expect(result.documents).toEqual(["original"]);
+      expect(result.embeddings).toEqual([[1, 0, 0]]);
+
+      const vecRes = await col.query({ queryEmbeddings: [[1, 0, 0]], nResults: 5 });
+      expect(vecRes.ids[0]).toEqual(["a"]);
+    });
+
+    it("upsert preserves existing records when dimension validation fails", async () => {
+      const col = await store.createCollection({ name: "upsert-dim-fail" });
+      await col.add({
+        ids: ["a"],
+        documents: ["original"],
+        embeddings: [[1, 0, 0]]
+      });
+
+      await expect(
+        col.upsert({
+          ids: ["a"],
+          documents: ["bad-dim"],
+          embeddings: [[1, 0]]
+        })
+      ).rejects.toThrow(/3-dimension/);
+
+      const result = await col.get({ ids: ["a"] });
+      expect(result.ids).toEqual(["a"]);
+      expect(result.documents).toEqual(["original"]);
+
+      const vecRes = await col.query({ queryEmbeddings: [[1, 0, 0]], nResults: 5 });
+      expect(vecRes.ids[0]).toEqual(["a"]);
+    });
+
+    it("upsert rolls back delete if insert fails mid-transaction", async () => {
+      const col = await store.createCollection({ name: "upsert-tx-rollback" });
+      await col.add({
+        ids: ["a"],
+        documents: ["original"],
+        embeddings: [[1, 0, 0]]
+      });
+
+      // Duplicate doc_id triggers UNIQUE constraint failure during insert.
+      await expect(
+        col.upsert({
+          ids: ["a", "a"],
+          documents: ["first", "second"],
+          embeddings: [
+            [0, 1, 0],
+            [0, 0, 1]
+          ]
+        })
+      ).rejects.toThrow();
+
+      const result = await col.get({ ids: ["a"], includeEmbeddings: true });
+      expect(result.ids).toEqual(["a"]);
+      expect(result.documents).toEqual(["original"]);
+      expect(result.embeddings).toEqual([[1, 0, 0]]);
+
+      const vecRes = await col.query({ queryEmbeddings: [[1, 0, 0]], nResults: 5 });
+      expect(vecRes.ids[0]).toEqual(["a"]);
+    });
+
     it("add with URIs", async () => {
       const col = await store.createCollection({ name: "uris" });
       await col.add({
@@ -333,6 +416,36 @@ describe("SqliteVecStore", () => {
         }
       });
       expect(result.ids[0].sort()).toEqual(["d1", "d3"]);
+    });
+
+    it("supports whereDocument $and, escapes LIKE wildcards, and rejects unsupported operators", async () => {
+      const col = await store.createCollection({ name: "kw-and-escape" });
+      await col.add({
+        ids: ["d1", "d2", "d3"],
+        documents: ["50% off apple_pie", "500 off appleXpie", "50% off banana"],
+        embeddings: [
+          [1, 0, 0],
+          [0, 1, 0],
+          [0, 0, 1]
+        ]
+      });
+
+      const both = await col.query({
+        queryEmbeddings: [[0.3, 0.3, 0.3]],
+        nResults: 5,
+        whereDocument: {
+          $and: [{ $contains: "50%" }, { $contains: "apple_pie" }]
+        }
+      });
+      expect(both.ids[0]).toEqual(["d1"]);
+
+      await expect(
+        col.query({
+          queryEmbeddings: [[0.3, 0.3, 0.3]],
+          nResults: 5,
+          whereDocument: { $not_contains: "banana" }
+        })
+      ).rejects.toBeInstanceOf(UnsupportedFilterError);
     });
   });
 

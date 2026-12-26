@@ -100,6 +100,7 @@ export class RealtimeAudioWorkletCore {
   private activeChannels = 2;
   private activeQuantum = 128;
   private sharedReadContended = 0;
+  private paramEpoch = 0;
   private ready = false;
   private failed = false;
 
@@ -126,8 +127,15 @@ export class RealtimeAudioWorkletCore {
   }
 
   private async initialize(options: RealtimeAudioProcessorOptions): Promise<void> {
+    let rejectInstantiate: ((reason: unknown) => void) | undefined;
     try {
       const { wasmModule, wasmBinary } = options;
+      const instantiateFailed =
+        wasmModule === undefined && wasmBinary !== undefined
+          ? new Promise<never>((_resolve, reject) => {
+              rejectInstantiate = reject;
+            })
+          : undefined;
       const moduleArg =
         wasmModule !== undefined || wasmBinary !== undefined
           ? {
@@ -139,20 +147,39 @@ export class RealtimeAudioWorkletCore {
                   const instance = new WebAssembly.Instance(wasmModule, imports);
                   receiveInstance(instance);
                 } else if (wasmBinary !== undefined) {
-                  const buffer =
-                    wasmBinary instanceof ArrayBuffer
-                      ? wasmBinary
-                      : wasmBinary.slice().buffer;
-                  void WebAssembly.instantiate(buffer, imports).then((result) => {
-                    receiveInstance(result.instance);
-                  });
+                  try {
+                    const buffer =
+                      wasmBinary instanceof ArrayBuffer
+                        ? wasmBinary
+                        : wasmBinary.slice().buffer;
+                    WebAssembly.instantiate(buffer, imports).then(
+                      (result) => {
+                        try {
+                          receiveInstance(result.instance);
+                        } catch (error) {
+                          rejectInstantiate?.(error);
+                        }
+                      },
+                      (error) => {
+                        rejectInstantiate?.(error);
+                      },
+                    );
+                  } catch (error) {
+                    rejectInstantiate?.(error);
+                  }
                 }
                 return {};
               },
             }
           : undefined;
 
-      this.wasm = await this.wasmFactory(moduleArg);
+      this.wasm =
+        instantiateFailed !== undefined
+          ? await Promise.race([
+              Promise.resolve().then(() => this.wasmFactory(moduleArg)),
+              instantiateFailed,
+            ])
+          : await this.wasmFactory(moduleArg);
       this.engine = this.wasm._nt_rt_audio_create();
       if (this.engine === 0) {
         throw new Error("Failed to allocate realtime audio engine in WebAssembly memory");
@@ -165,8 +192,11 @@ export class RealtimeAudioWorkletCore {
       this.port.postMessage({ type: "ready" });
     } catch (error) {
       this.failed = true;
+      this.pendingMessages.length = 0;
       const message = error instanceof Error ? error.message : String(error);
       this.port.postMessage({ type: "error", message });
+    } finally {
+      rejectInstantiate = undefined;
     }
   }
 
@@ -201,9 +231,14 @@ export class RealtimeAudioWorkletCore {
       case "reset":
         this.wasm._nt_rt_audio_reset(this.engine);
         this.fifo?.reset();
-        this.sharedReader?.resetCursor();
+        this.paramEpoch = (this.paramEpoch + 1) | 0;
+        this.sharedReader?.resetCursor(this.paramEpoch);
         this.sharedReadContended = 0;
-        this.port.postMessage({ type: "reset-done", requestId: message.requestId });
+        this.port.postMessage({
+          type: "reset-done",
+          requestId: message.requestId,
+          paramEpoch: this.paramEpoch,
+        });
         break;
       case "set-tempo":
         this.wasm._nt_rt_audio_set_tempo(this.engine, message.beatsPerSecond);
@@ -349,7 +384,8 @@ export class RealtimeAudioWorkletCore {
       this.activeQuantum = quantum;
       this.fifo = new AudioQuantumFifo(channels, quantum, this.fifoCapacity);
     }
-    this.sharedReader?.resetCursor();
+    this.paramEpoch = (this.paramEpoch + 1) | 0;
+    this.sharedReader?.resetCursor(this.paramEpoch);
 
     const report: PlanLoadReport = {
       sampleRate,
@@ -360,7 +396,13 @@ export class RealtimeAudioWorkletCore {
       paramSlots,
       linkedStates,
     };
-    this.port.postMessage({ type: "plan-loaded", requestId, ok: true, report });
+    this.port.postMessage({
+      type: "plan-loaded",
+      requestId,
+      ok: true,
+      report,
+      paramEpoch: this.paramEpoch,
+    });
   }
 
   private resolvePlaybackSinkIndex(wasm: RealtimeAudioWasmModule, planJson: string): number {

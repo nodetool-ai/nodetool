@@ -6,7 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { DaemonClient, DaemonError, type ConnectOptions, type Priority } from "../src/index.js";
+import { ClientErrorCode, DaemonClient, DaemonError, type ConnectOptions, type Priority } from "../src/index.js";
 import { boundsAfterWelcome, encodeFrame, FrameType, MAX_PAYLOAD_BYTES_LIMIT } from "../src/frame.js";
 import { makeDataDir, startFakeDaemon, type FakeDaemon, type FakeOptions, type FakeRequest } from "./fake-daemon.js";
 
@@ -488,6 +488,76 @@ describe("DaemonClient against a fake daemon", () => {
     expect(reply.result).toEqual({ echo: "daemon.status" });
     expect(refSpy).toHaveBeenCalled();
     expect(unrefSpy).toHaveBeenCalled();
+    await client.close();
+  });
+
+  it("unrefs the socket after local rejections in pump() and failed subscribe responses when unrefWhenIdle is true", async () => {
+    let subscribeMode: "error" | "malformed" = "error";
+    const daemon = await fake({
+      onRequest: (req, conn) => {
+        if (req.method === "changes.subscribe") {
+          if (subscribeMode === "error") {
+            conn.refuse(req.id, "unsupported", "change feed disabled");
+          } else {
+            conn.respond(req.id, { bad: true });
+          }
+          return;
+        }
+        conn.respond(req.id, { echo: req.method });
+      }
+    });
+    const client = await connect(daemon, { unrefWhenIdle: true });
+    const socket = (client as unknown as { socket: import("node:net").Socket }).socket;
+    let isRefd = false;
+    vi.spyOn(socket, "ref").mockImplementation(() => {
+      isRefd = true;
+      return socket;
+    });
+    vi.spyOn(socket, "unref").mockImplementation(() => {
+      isRefd = false;
+      return socket;
+    });
+
+    // 1. Local reject via requireCapabilities in pump()
+    const missingCapErr = await failure(
+      client.call("daemon.status", {}, undefined, { requireCapabilities: ["nonexistent.v1"] })
+    );
+    expect(missingCapErr.code).toBe("missing_capability");
+    expect(isRefd).toBe(false);
+
+    // 2. Local reject via assertWelcome in pump()
+    const assertErr = await failure(
+      client.call("daemon.status", {}, undefined, {
+        assertWelcome: () => {
+          throw new DaemonError(ClientErrorCode.validation, "welcome mismatch");
+        }
+      })
+    );
+    expect(assertErr.code).toBe("validation");
+    expect(isRefd).toBe(false);
+
+    // 3. Subscribe rejected by daemon error
+    subscribeMode = "error";
+    const subErr = await failure(
+      client.subscribe({
+        kinds: ["workflow"],
+        onEvent: () => undefined
+      })
+    );
+    expect(subErr.code).toBe("unsupported");
+    expect(isRefd).toBe(false);
+
+    // 4. Subscribe rejected due to malformed daemon subscribe answer
+    subscribeMode = "malformed";
+    const badSubErr = await failure(
+      client.subscribe({
+        kinds: ["workflow"],
+        onEvent: () => undefined
+      })
+    );
+    expect(badSubErr.code).toBe("protocol");
+    expect(isRefd).toBe(false);
+
     await client.close();
   });
 

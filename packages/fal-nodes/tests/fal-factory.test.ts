@@ -789,6 +789,31 @@ describe("FAL factory scalar coercion", () => {
     }
   });
 
+  it("keeps genuine str fields with OpenAPI length bounds as strings and preserves '0'", async () => {
+    for (const field of [
+      { name: "prompt", propType: "str", min: 1, max: 1000 },
+      {
+        name: "text_style_prompt",
+        propType: "str",
+        max: 600,
+        description: "Describe your desired texture style. Maximum 600 characters."
+      },
+      { name: "song_id", propType: "str", min: 1 },
+      { name: "caption", propType: "str", min: 1, max: 600 }
+    ]) {
+      const NodeClass = scalarNode(field);
+      for (const value of ["0", "42", "007"]) {
+        endpointCall.mockClear();
+        const instance = new NodeClass({});
+        (instance as unknown as Record<string, unknown>)[field.name] = value;
+        await instance.process();
+        expect(endpointCall).toHaveBeenCalledWith("fal-ai/test", {
+          [field.name]: value
+        });
+      }
+    }
+  });
+
   it("truncates a fractional value in an int field", async () => {
     const NodeClass = scalarNode({ name: "steps", propType: "int" });
     const instance = new NodeClass({});

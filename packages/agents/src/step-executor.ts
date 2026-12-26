@@ -13,12 +13,14 @@ import type {
   ProcessingContext,
   Message,
   MessageContent,
+  ProviderStop,
   ToolCall
 } from "@nodetool-ai/runtime";
 import type { TurnBudget } from "@nodetool-ai/runtime";
 import {
   ACTIVE_MODEL_CONTEXT_KEY,
   isChunk,
+  isProviderStop,
   isToolCall,
   memoryKeys,
   withAgentSpanGen,
@@ -750,6 +752,7 @@ export class StepExecutor {
     // network, tool-schema error) so the failure path reports the actual cause
     // instead of misattributing it to iteration exhaustion.
     let generationError: Error | null = null;
+    let providerStop: ProviderStop | null = null;
 
     const emitCompletion = (normalizedResult: unknown): void => {
       this.storeCompletionResult(normalizedResult);
@@ -888,6 +891,11 @@ export class StepExecutor {
       });
 
       for await (const item of stream) {
+        if (isProviderStop(item)) {
+          providerStop = item;
+          yield* ui.drain();
+          continue;
+        }
         if (isToolCall(item)) {
           yield {
             type: "tool_call_update",
@@ -937,8 +945,15 @@ export class StepExecutor {
 
     yield* ui.drain();
 
-    // Unstructured steps finalize from the final assistant text (no finish_step).
-    if (!this.step.completed) {
+    // Unstructured steps finalize from the final assistant text (no finish_step)
+    // only when the run ended cleanly without error, cancellation, or stop.
+    if (
+      !this.step.completed &&
+      !generationError &&
+      !abort.signal.aborted &&
+      !this.acceptanceError &&
+      !providerStop
+    ) {
       const [done, normalizedResult] =
         this.maybeFinalizeFromMessage(lastAssistant);
       if (done && normalizedResult !== null && normalizedResult !== undefined) {
@@ -965,13 +980,17 @@ export class StepExecutor {
         ? `Step failed: result rejected after ${MAX_REPAIR_ROUNDS} attempts — ${this.acceptanceError}`
         : generationError
           ? `Step failed: ${generationError.message}`
-          : this.iterations >= this.maxIterations
-            ? `Step failed: exceeded ${this.maxIterations} iterations without completion`
-            : this.resultSchema !== null
-              ? `Step failed: ended after ${this.iterations} model turn(s) ` +
-                `without calling finish_step.${lastProseHint(lastAssistant)}`
-              : `Step failed: ended after ${this.iterations} model turn(s) ` +
-                `with no final message to use as the result.`;
+          : providerStop && providerStop.reason !== "iterations"
+            ? `Step failed: stopped due to ${providerStop.reason}`
+            : abort.signal.aborted
+              ? "Step failed: step was cancelled"
+              : this.iterations >= this.maxIterations
+                ? `Step failed: exceeded ${this.maxIterations} iterations without completion`
+                : this.resultSchema !== null
+                  ? `Step failed: ended after ${this.iterations} model turn(s) ` +
+                    `without calling finish_step.${lastProseHint(lastAssistant)}`
+                  : `Step failed: ended after ${this.iterations} model turn(s) ` +
+                    `with no final message to use as the result.`;
       this.step.failed = true;
       this.step.error = message;
 

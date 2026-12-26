@@ -11,6 +11,7 @@
  */
 
 import * as fs from "node:fs";
+import { createRequire } from "node:module";
 import * as path from "node:path";
 import * as os from "node:os";
 import { createLogger } from "@nodetool-ai/config";
@@ -111,7 +112,7 @@ export function _setClientCtorForTest(
 function getClientCtor(): SSH2ClientConstructor {
   if (!_ClientCtor) {
     try {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const require = createRequire(import.meta.url);
       const ssh2 = require("ssh2") as { Client: SSH2ClientConstructor };
       _ClientCtor = ssh2.Client;
     } catch {

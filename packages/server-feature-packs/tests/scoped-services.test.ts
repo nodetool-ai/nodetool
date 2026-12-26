@@ -121,3 +121,77 @@ it.each(['file:///etc/passwd','http://localhost:7777','https://127.0.0.1','https
   await expect(executeScopedNode('lib.browser.Screenshot',{url},context(),{openBrowser})).rejects.toThrow();
   expect(openBrowser).not.toHaveBeenCalled();
 });
+
+it('rejects screenshot instead of capturing Chrome error page when CDP Fetch blocks an SSRF redirect', async () => {
+  const {isolatedBrowserService} = await import('../src/scoped-services.js');
+  const listeners = new Map<string, (params: Record<string, unknown>) => void>();
+  let resolveFail!: () => void;
+  const failSent = new Promise<void>(resolve => { resolveFail = resolve; });
+  const send = vi.fn(async (method: string) => {
+    if (method === 'Fetch.failRequest') { resolveFail(); }
+  });
+  const client = {
+    send,
+    on: (event: string, listener: (params: Record<string, unknown>) => void) => { listeners.set(event, listener); }
+  };
+  const close = vi.fn(async () => undefined);
+  const screenshot = vi.fn(async () => new Uint8Array([9, 9]));
+  const create = vi.fn(async () => ({
+    goto: async () => {
+      const onPaused = listeners.get('Fetch.requestPaused');
+      onPaused?.({ requestId: 'req-1', frameId: 'main', resourceType: 'Document', request: { url: 'https://93.184.216.34/' } });
+      onPaused?.({ requestId: 'req-2', frameId: 'main', resourceType: 'Document', redirectedRequestId: 'req-1', request: { url: 'http://169.254.169.254/latest/meta-data/' } });
+      await failSent;
+      return { status: null };
+    },
+    waitForSelector: async () => undefined,
+    screenshot,
+    screenshotOfElement: async () => new Uint8Array([8])
+  }));
+  const openBrowser = isolatedBrowserService({ launchBrowser: async () => ({ client, close }), CdpPage: { create } });
+  await expect(
+    executeScopedNode('lib.browser.Screenshot', { url: 'https://93.184.216.34/' }, context(), { openBrowser })
+  ).rejects.toThrow('unsafe URL');
+  expect(send).toHaveBeenCalledWith('Fetch.failRequest', { requestId: 'req-2', errorReason: 'BlockedByClient' });
+  expect(screenshot).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it('blocks unsafe subresources and subframes via CDP Fetch without failing a safe main-frame screenshot', async () => {
+  const {isolatedBrowserService} = await import('../src/scoped-services.js');
+  const listeners = new Map<string, (params: Record<string, unknown>) => void>();
+  let blockedCount = 0;
+  let resolveBlocked!: () => void;
+  const bothBlocked = new Promise<void>(resolve => { resolveBlocked = resolve; });
+  const send = vi.fn(async (method: string) => {
+    if (method === 'Fetch.failRequest') {
+      blockedCount += 1;
+      if (blockedCount === 2) { resolveBlocked(); }
+    }
+  });
+  const client = {
+    send,
+    on: (event: string, listener: (params: Record<string, unknown>) => void) => { listeners.set(event, listener); }
+  };
+  const close = vi.fn(async () => undefined);
+  const create = vi.fn(async () => ({
+    goto: async () => {
+      const onPaused = listeners.get('Fetch.requestPaused');
+      onPaused?.({ requestId: 'req-1', frameId: 'main', resourceType: 'Document', request: { url: 'https://93.184.216.34/' } });
+      onPaused?.({ requestId: 'req-2', frameId: 'main', resourceType: 'Image', request: { url: 'http://127.0.0.1/pixel.png' } });
+      onPaused?.({ requestId: 'req-3', frameId: 'child-iframe', resourceType: 'Document', request: { url: 'http://169.254.169.254/latest/meta-data/' } });
+      await bothBlocked;
+      return { status: 200 };
+    },
+    waitForSelector: async () => undefined,
+    screenshot: async () => new Uint8Array([1, 2]),
+    screenshotOfElement: async () => new Uint8Array([3])
+  }));
+  const openBrowser = isolatedBrowserService({ launchBrowser: async () => ({ client, close }), CdpPage: { create } });
+  await expect(
+    executeScopedNode('lib.browser.Screenshot', { url: 'https://93.184.216.34/' }, context(), { openBrowser })
+  ).resolves.toEqual({ output: { type: 'image', data: 'AQI=', mime_type: 'image/png' } });
+  expect(send).toHaveBeenCalledWith('Fetch.failRequest', { requestId: 'req-2', errorReason: 'BlockedByClient' });
+  expect(send).toHaveBeenCalledWith('Fetch.failRequest', { requestId: 'req-3', errorReason: 'BlockedByClient' });
+  expect(close).toHaveBeenCalledOnce();
+});

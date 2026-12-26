@@ -86,4 +86,32 @@ describe("MinimaxTextToImageNode", () => {
       makeNode({ prompt: "a fox" }).process(context)
     ).rejects.toThrow("MiniMax image_generation returned no image data");
   });
+
+  it("parses string prompt_optimizer 'false' as false and keeps empty string default true", async () => {
+    const { provider, context } = scriptedMinimax(OK);
+    await makeNode({ prompt: "a fox", prompt_optimizer: "false" }).process(
+      context
+    );
+    await makeNode({ prompt: "a fox", prompt_optimizer: "" }).process(context);
+    await makeNode({ prompt: "a fox", prompt_optimizer: "true" }).process(
+      context
+    );
+
+    expect(provider.endpointCalls[0].input.prompt_optimizer).toBe(false);
+    expect(provider.endpointCalls[1].input.prompt_optimizer).toBe(true);
+    expect(provider.endpointCalls[2].input.prompt_optimizer).toBe(true);
+  });
+
+  it("maps string prompt_optimizer 'false' to disable_prompt_enhanced true on H3 models", async () => {
+    const { provider, context } = scriptedMinimax({
+      output: { data: [{ b64_json: pngB64 }] }
+    });
+    await makeNode({
+      model: "MiniMax-H3-Image-Highspeed",
+      prompt: "a fox",
+      prompt_optimizer: "false"
+    }).process(context);
+
+    expect(provider.endpointCalls[0].input.disable_prompt_enhanced).toBe(true);
+  });
 });

@@ -248,6 +248,127 @@ export function usesStreamInputContract(code: string): boolean {
 }
 
 /**
+ * Remove a trailing `//...` line comment from a single line without touching
+ * `//` inside strings, template literals, block comments, or regex literals.
+ */
+function stripTrailingLineComment(line: string): string {
+  const n = line.length;
+  let i = 0;
+  const templates: number[] = [];
+  let braces = 0;
+  let prev = "";
+  let prevWord = "";
+
+  const setPrev = (char: string, word = ""): void => {
+    prev = char;
+    prevWord = word;
+  };
+
+  const skipTemplateText = (): void => {
+    while (i < n) {
+      if (line[i] === "\\") {
+        i += 2;
+        continue;
+      }
+      if (line[i] === "`") {
+        i++;
+        braces = templates.pop() ?? 0;
+        setPrev("`");
+        return;
+      }
+      if (line.startsWith("${", i)) {
+        i += 2;
+        setPrev("{");
+        return;
+      }
+      i++;
+    }
+  };
+
+  const opensRegex = (): boolean => {
+    if (prev === "") return true;
+    if (/[\w$]/.test(prev)) return REGEX_AFTER_KEYWORD.has(prevWord);
+    return !")]}`".includes(prev);
+  };
+
+  while (i < n) {
+    const char = line[i];
+    if (line.startsWith("//", i)) {
+      return line.slice(0, i);
+    }
+    if (line.startsWith("/*", i)) {
+      i += 2;
+      while (i < n && !line.startsWith("*/", i)) i++;
+      i = Math.min(n, i + 2);
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      i++;
+      while (i < n && line[i] !== char) {
+        i += line[i] === "\\" ? 2 : 1;
+      }
+      if (line[i] === char) i++;
+      setPrev(char);
+      continue;
+    }
+    if (char === "`") {
+      i++;
+      templates.push(braces);
+      braces = 0;
+      skipTemplateText();
+      continue;
+    }
+    if (char === "}" && templates.length > 0 && braces === 0) {
+      i++;
+      setPrev("}");
+      skipTemplateText();
+      continue;
+    }
+    if (char === "/" && opensRegex()) {
+      const start = i;
+      i++;
+      let inClass = false;
+      let closed = false;
+      while (i < n) {
+        const inner = line[i];
+        if (inner === "\\") {
+          i += 2;
+          continue;
+        }
+        if (inner === "[") inClass = true;
+        else if (inner === "]") inClass = false;
+        else if (inner === "/" && !inClass) {
+          i++;
+          closed = true;
+          break;
+        }
+        i++;
+      }
+      if (closed) {
+        while (i < n && /[a-z]/.test(line[i])) i++;
+        setPrev(")");
+        continue;
+      }
+      i = start;
+    }
+    if (/[\w$]/.test(char)) {
+      let j = i;
+      while (j < n && /[\w$]/.test(line[j])) j++;
+      const word = line.slice(i, j);
+      setPrev(word.slice(-1), word);
+      i = j;
+      continue;
+    }
+    if (char === "{") braces++;
+    if (char === "}") braces = Math.max(0, braces - 1);
+    if (!/\s/.test(char)) setPrev(char);
+    i++;
+  }
+
+  return line;
+}
+
+/**
  * Wrap the last expression with `return(...)` for implicit return support.
  */
 export function wrapImplicitReturn(code: string): string {
@@ -268,12 +389,16 @@ export function wrapImplicitReturn(code: string): string {
     last.startsWith('"') ||
     last.startsWith("'") ||
     last.startsWith("`") ||
-    last.startsWith(".") ||
+    /^\.[0-9]/.test(last) ||
     /^[0-9]/.test(last) ||
     /^(true|false|null|undefined|NaN|Infinity)\b/.test(last) ||
     /^[a-zA-Z_$][a-zA-Z0-9_$.]*(\s*[({[])?/.test(last)
   ) {
-    lines[lastIdx] = `return (${lines[lastIdx]})`;
+    const expr = stripTrailingLineComment(lines[lastIdx])
+      .trim()
+      .replace(/(?:\s*;)+\s*$/, "");
+    if (!expr) return code;
+    lines[lastIdx] = `return (${expr})`;
     return lines.join("\n");
   }
 

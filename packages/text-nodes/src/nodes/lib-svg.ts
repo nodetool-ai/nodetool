@@ -55,7 +55,7 @@ function elementToString(el: SvgElementLike): string {
     .join(" ");
   const open = attrs ? `<${el.name} ${attrs}>` : `<${el.name}>`;
   const children = (el.children ?? []).map(elementToString).join("");
-  const content = escapeXmlText(el.content ?? "");
+  const content = escapeXmlText(String(el.content ?? ""));
   return `${open}${content}${children}</${el.name}>`;
 }
 
@@ -65,7 +65,10 @@ function svgDocument(
   height: number,
   viewBox: string
 ): string {
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${viewBox}">${content}</svg>`;
+  const escapedWidth = escapeXmlAttribute(String(width));
+  const escapedHeight = escapeXmlAttribute(String(height));
+  const escapedViewBox = escapeXmlAttribute(String(viewBox ?? ""));
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${escapedWidth}" height="${escapedHeight}" viewBox="${escapedViewBox}">${content}</svg>`;
 }
 
 function normalizeContent(content: SvgContent): string {

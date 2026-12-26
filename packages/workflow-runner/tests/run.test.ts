@@ -330,4 +330,101 @@ describe("runWorkflow", () => {
     ]);
     expect(settled).toMatchObject({ status: "cancelled" });
   });
+
+  it("latches cancellation before runner.run() when onRunner aborts the signal", async () => {
+    const controller = new AbortController();
+    const context = new ProcessingContext({
+      jobId: "abort-during-onrunner",
+      retainMessageQueue: false
+    });
+    let abortedInInitialize: boolean | undefined;
+
+    const gen = runWorkflow({
+      graph: {
+        nodes: [{ id: "n", type: "test.Init" }],
+        edges: []
+      },
+      context,
+      signal: controller.signal,
+      onRunner: () => controller.abort(),
+      registry: fakeRegistry(() => ({
+        async initialize() {
+          abortedInInitialize = context.signal?.aborted;
+        },
+        async process() {
+          return {};
+        }
+      }))
+    });
+
+    let result;
+    for (;;) {
+      const next = await gen.next();
+      if (next.done) {
+        result = next.value;
+        break;
+      }
+    }
+
+    expect(abortedInInitialize).toBe(true);
+    expect(result.status).toBe("cancelled");
+  });
+
+  it("cancels synchronously when AbortSignal fires during synchronous runner setup", async () => {
+    const controller = new AbortController();
+    const context = new ProcessingContext({
+      jobId: "abort-during-resolve",
+      retainMessageQueue: false
+    });
+    let abortedInInitialize: boolean | undefined;
+
+    const gen = runWorkflow({
+      graph: {
+        nodes: [{ id: "n", type: "test.ResolveAbort" }],
+        edges: []
+      },
+      context,
+      signal: controller.signal,
+      registry: fakeRegistry(() => {
+        controller.abort();
+        return {
+          async initialize() {
+            abortedInInitialize = context.signal?.aborted;
+          },
+          async process() {
+            return {};
+          }
+        };
+      })
+    });
+
+    let result;
+    for (;;) {
+      const next = await gen.next();
+      if (next.done) {
+        result = next.value;
+        break;
+      }
+    }
+
+    expect(abortedInInitialize).toBe(true);
+    expect(result.status).toBe("cancelled");
+  });
+
+  it("removes the AbortSignal listener if onRunner throws", async () => {
+    const controller = new AbortController();
+    const removeSpy = vi.spyOn(controller.signal, "removeEventListener");
+
+    const gen = runWorkflow({
+      graph: { nodes: [], edges: [] },
+      registry: fakeRegistry(),
+      signal: controller.signal,
+      onRunner: () => {
+        throw new Error("onRunner boom");
+      }
+    });
+
+    await expect(gen.next()).rejects.toThrow("onRunner boom");
+    expect(removeSpy).toHaveBeenCalledWith("abort", expect.any(Function));
+  });
 });

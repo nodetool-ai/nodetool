@@ -58,26 +58,36 @@ describe("CodeNode — dynamic inputs", () => {
     // A ref whose `data` is a byte array (an in-process node's output)
     // must reach the guest as base64, the form `media.*` reads.
     const bytes = new Uint8Array([137, 80, 78, 71]);
-    const r = await run("return { data: inputs.img.data }", {
-      img: { type: "image", data: bytes },
-      buf: { type: "image", data: Buffer.from(bytes) }
-    });
-    expect(r).toEqual({ data: "iVBORw==" });
+    const padded = new Uint8Array([0, 137, 80, 78, 71, 0]);
+    const r = await run(
+      "return { data: inputs.img.data, slice: inputs.sub.data }",
+      {
+        img: { type: "image", data: bytes },
+        sub: { type: "image", data: padded.subarray(1, 5) },
+        buf: { type: "image", data: Buffer.from(bytes) }
+      }
+    );
+    expect(r).toEqual({ data: "iVBORw==", slice: "iVBORw==" });
     const fromBuffer = await run("return { data: inputs.buf.data }", {
       buf: { type: "image", data: Buffer.from(bytes) }
     });
     expect(fromBuffer).toEqual({ data: "iVBORw==" });
   });
 
-  it("skips inputs with invalid JS identifier names", async () => {
-    const r = await run("return { ok: true }", { "my-input": 1, "2fast": 2 });
-    expect(r).toEqual({ ok: true });
+  it("preserves inputs with non-identifier names on the inputs object", async () => {
+    const r = await run(
+      'return { hyphen: inputs["my-input"], digit: inputs["2fast"] }',
+      { "my-input": 1, "2fast": 2 }
+    );
+    expect(r).toEqual({ hyphen: 1, digit: 2 });
   });
 
-  it("skips JS reserved words as input names", async () => {
-    // "class" is a reserved word — should not become a parameter
-    const r = await run("return { ok: true }", { class: 1, for: 2, if: 3 });
-    expect(r).toEqual({ ok: true });
+  it("preserves JS reserved words as input names on the inputs object", async () => {
+    const r = await run(
+      "return { def: inputs.default, inVal: inputs.in, cls: inputs.class, forVal: inputs.for, ifVal: inputs.if }",
+      { default: "d", in: "i", class: 1, for: 2, if: 3 }
+    );
+    expect(r).toEqual({ def: "d", inVal: "i", cls: 1, forVal: 2, ifVal: 3 });
   });
 
   it("works with no dynamic inputs", async () => {
@@ -278,6 +288,52 @@ describe("CodeNode — timeout", () => {
     const node = new CodeNode({ code: "return { ok: true }", timeout: 0 });
     const r = await node.process();
     expect(r).toEqual({ ok: true });
+  });
+
+  it("clamps huge timeout without immediate 32-bit timer overflow", async () => {
+    const node = new CodeNode({
+      code: "await sleep(20); return { ok: true }",
+      timeout: 10_000_000
+    });
+    const r = await node.process();
+    expect(r).toEqual({ ok: true });
+  });
+
+  it("cancels process() when context.signal aborts", async () => {
+    const controller = new AbortController();
+    const ctx = { signal: controller.signal } as never;
+    const node = new CodeNode({
+      code: 'await sleep(10000); await output("done", true);',
+      timeout: 30
+    });
+    setTimeout(() => controller.abort(), 50);
+    await expect(node.process(ctx)).rejects.toThrow(/cancel/i);
+  });
+
+  it("cancels legacy return process() when context.signal aborts", async () => {
+    const controller = new AbortController();
+    const ctx = { signal: controller.signal } as never;
+    const node = new CodeNode({
+      code: "await sleep(10000); return { done: true };",
+      timeout: 30
+    });
+    setTimeout(() => controller.abort(), 50);
+    await expect(node.process(ctx)).rejects.toThrow(/cancel/i);
+  });
+
+  it("cancels legacy yield genProcess() when context.signal aborts", async () => {
+    const controller = new AbortController();
+    const ctx = { signal: controller.signal } as never;
+    const node = new CodeNode({
+      code: "await sleep(10000); yield({ done: true });",
+      timeout: 30
+    });
+    setTimeout(() => controller.abort(), 50);
+    await expect(async () => {
+      for await (const _ of node.genProcess(ctx)) {
+        // drain
+      }
+    }).rejects.toThrow(/cancel/i);
   });
 });
 

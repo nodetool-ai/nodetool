@@ -915,8 +915,9 @@ export class ChartGeneratorNode extends BaseNode {
 
   async process(context?: ProcessingContext): Promise<Record<string, unknown>> {
     const prompt = asText(this.prompt);
-    const rows = Array.isArray(this.data.rows) ? this.data.rows : [];
-    const keys = rows.length > 0 ? Object.keys(rows[0]) : [];
+    const rows = Array.isArray(this.data?.rows) ? this.data.rows : [];
+    const keys =
+      rows.length > 0 && isObjectLike(rows[0]) ? Object.keys(rows[0]) : [];
     const xKey = keys[0] ?? "x";
     const yKey = keys[1] ?? xKey;
 
@@ -930,7 +931,6 @@ export class ChartGeneratorNode extends BaseNode {
 The JSON must conform to the provided schema. Choose appropriate chart types (bar, line, scatter, pie, histogram, box, heatmap, etc.) based on the user's description.
 Use the data columns provided to set x_column, y_column, and label fields in the series array.
 Set a descriptive title, axis labels, and legend settings.`;
-      const userMessage = `${prompt}\n\n${dataSample}`;
 
       const chartSchema = {
         type: "object",
@@ -966,6 +966,16 @@ Set a descriptive title, axis labels, and legend settings.`;
         }
       };
 
+      // `generate_message` does not forward `response_format`, so embed the
+      // schema in the user prompt alongside the description and data sample.
+      const userMessage = [
+        `<JSON_SCHEMA>\n${JSON.stringify(chartSchema)}\n</JSON_SCHEMA>`,
+        prompt,
+        dataSample
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+
       const result = await runMeteredMessage(context, providerId, modelId, {
         model: modelId,
         messages: [
@@ -982,22 +992,24 @@ Set a descriptive title, axis labels, and legend settings.`;
         }
       });
 
-      const content = asText(
-        (result as { content?: unknown }).content ?? result
-      );
-      try {
-        const parsed = JSON.parse(content) as Record<string, unknown>;
+      const content =
+        isObjectLike(result) && "content" in result
+          ? messageText((result as { content?: unknown }).content)
+          : asText(result);
+      const parsed = extractJson(content);
+      if (parsed) {
+        const chartData: Record<string, unknown> = { type: "chart_data" };
+        if (isRecord(parsed.data)) {
+          Object.assign(chartData, parsed.data);
+        }
+        chartData.row = null;
+        chartData.col = null;
+        chartData.col_wrap = null;
         return {
           output: {
             type: "chart_config",
             ...parsed,
-            data: {
-              type: "chart_data",
-              ...((parsed.data as Record<string, unknown>) ?? {}),
-              row: null,
-              col: null,
-              col_wrap: null
-            },
+            data: chartData,
             height: null,
             aspect: null,
             x_lim: null,
@@ -1023,8 +1035,6 @@ Set a descriptive title, axis labels, and legend settings.`;
             square: false
           }
         };
-      } catch {
-        // Fall through to hardcoded fallback
       }
     }
 

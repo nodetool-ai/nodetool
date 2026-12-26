@@ -91,17 +91,24 @@ export function registerAppCommands(program: Command): void {
     )
     .option("--json", "Print the full AppDebugReport as JSON to stdout")
     .action(async (ref: string, opts: AppDebugCliOptions) => {
+      let dbOpened = false;
+      let closeLocalDb: (() => Promise<void>) | null = null;
+      let exitCode: number;
       try {
         const { Application, Workflow, WorkflowVersion, AppRunError, resolveAppInstanceApplicationId } =
           await import("@nodetool-ai/models");
+        const { isShortResourceId } = await import("@nodetool-ai/protocol");
         const { initMasterKey } = await import("@nodetool-ai/security");
-        const { setupLocalDb } = await import("@nodetool-ai/cli-local/local-db");
+        const localDb = await import("@nodetool-ai/cli-local/local-db");
+        const { setupLocalDb, LOCAL_USER_ID } = localDb;
+        closeLocalDb = localDb.closeLocalDb;
         const { runAppDebug } = await import("../app-debug/index.js");
         const { debugGraphOf } = await import("@nodetool-ai/execution/app-debug");
         type InteractionSteps =
           import("@nodetool-ai/execution/app-debug").InteractionStep[];
 
         await setupLocalDb({ unlockSecrets: false });
+        dbOpened = true;
         try {
           await initMasterKey();
         } catch {
@@ -128,22 +135,29 @@ export function registerAppCommands(program: Command): void {
         }
         const report = await runAppDebug(ref, debugOptions, {
           loadFromDb: async (id: string, version?: number) => {
-            const workflow = await Workflow.find("1", id);
+            const workflow = await loadScopedWorkflow(
+              Workflow,
+              LOCAL_USER_ID,
+              id,
+              isShortResourceId
+            );
             if (!workflow) { return null; }
-            const pinned = version === undefined ? null : await WorkflowVersion.findByVersion(id, version);
+            const pinned = version === undefined
+              ? null
+              : await WorkflowVersion.findByVersion(workflow.id, version);
             if (version !== undefined && (!pinned || pinned.user_id !== workflow.user_id)) { return null; }
             const graph = debugGraphOf(pinned?.graph ?? workflow.graph);
             return graph ? { graph, app_doc: workflow.app_doc } : null;
           },
           loadApplication: async (id: string) => {
             let applicationId: string;
-            try { applicationId = await resolveAppInstanceApplicationId("1", id); }
+            try { applicationId = await resolveAppInstanceApplicationId(LOCAL_USER_ID, id); }
             catch (error) {
               if (error instanceof AppRunError && error.code === "not_found") { return null; }
               throw error;
             }
             const application = await Application.findById(applicationId);
-            return application?.user_id === "1"
+            return application?.user_id === LOCAL_USER_ID
               ? {
                   id: application.id,
                   name: application.name,
@@ -160,10 +174,15 @@ export function registerAppCommands(program: Command): void {
         } else {
           printAppSummary(report);
         }
-        process.exit(report.verdict.ok ? 0 : 1);
+        exitCode = report.verdict.ok ? 0 : 1;
       } catch (e) {
-        process.exit(printCommandError(e, opts.json));
+        exitCode = printCommandError(e, opts.json);
+      } finally {
+        if (dbOpened && closeLocalDb) {
+          await closeLocalDb().catch(() => undefined);
+        }
       }
+      process.exit(exitCode);
     });
 
   const build = app
@@ -275,11 +294,12 @@ async function runAppBuild(
     { runOnServer },
     { defaultBuildOutDir, writeBuildBundle, writeRunMessages },
     { Workflow },
+    { isShortResourceId },
     { resolveLocalSecret },
-    { setupLocalDb },
+    { setupLocalDb, closeLocalDb, LOCAL_USER_ID },
     { initMasterKey },
     { getDefaultAssetsPath },
-    { ProcessingContext },
+    { ProcessingContext, listRegisteredProviderIds },
     { FileStorageAdapter }
   ] = await Promise.all([
     import("@nodetool-ai/agents"),
@@ -288,6 +308,7 @@ async function runAppBuild(
     import("@nodetool-ai/cli-execution/debug/server-runner"),
     import("../app-build/bundle.js"),
     import("@nodetool-ai/models"),
+    import("@nodetool-ai/protocol"),
     import("@nodetool-ai/cli-local/local-secrets"),
     import("@nodetool-ai/cli-local/local-db"),
     import("@nodetool-ai/security"),
@@ -298,124 +319,153 @@ async function runAppBuild(
 
   await setupLocalDb({ unlockSecrets: false });
   try {
-    await initMasterKey();
-  } catch {
-    // Secret decryption is best-effort; only nodes that need secrets care.
-  }
+    try {
+      await initMasterKey();
+    } catch {
+      // Secret decryption is best-effort; only nodes that need secrets care.
+    }
 
-  const buildId = `app-build-${Date.now()}`;
-  // In watch mode keep a stable bundle dir so each re-build overwrites rather
-  // than littering timestamped directories.
-  const outDir = opts.out
-    ? resolve(opts.out)
-    : opts.watch
-      ? resolve(`nodetool-debug/${watchSlug(ref)}-watch`)
-      : defaultBuildOutDir(ref);
+    const buildId = `app-build-${Date.now()}`;
+    // In watch mode keep a stable bundle dir so each re-build overwrites rather
+    // than littering timestamped directories.
+    const outDir = opts.out
+      ? resolve(opts.out)
+      : opts.watch
+        ? resolve(`nodetool-debug/${watchSlug(ref)}-watch`)
+        : defaultBuildOutDir(ref);
 
-  const provider = await createProviderStrict(opts.provider);
-  const providers = await buildConfiguredProviders();
-  const judge: BuildJudgeOptions =
-    opts.judge === false
-      ? { enabled: false }
-      : resolveJudge({
-          builder: provider,
-          builderModel: model,
-          explicit: opts.judgeModel,
-          providers,
-          resolveSpec: resolveJudgeModelSpec
-        });
-  if (judge.provider && !opts.json) {
-    console.error(`judge: ${judge.provider.provider}/${judge.model}`);
-  }
-  if (supervisorConfig && !opts.json) {
-    console.error(`supervisor: ${supervisorConfig.modelSpec}`);
-  }
+    const provider = await createProviderStrict(opts.provider);
+    const providers = await buildConfiguredProviders();
+    const judge: BuildJudgeOptions =
+      opts.judge === false
+        ? { enabled: false }
+        : resolveJudge({
+            builder: provider,
+            builderModel: model,
+            explicit: opts.judgeModel,
+            providers,
+            knownProviderIds: listRegisteredProviderIds(),
+            resolveSpec: resolveJudgeModelSpec
+          });
+    if (judge.provider && !opts.json) {
+      console.error(`judge: ${judge.provider.provider}/${judge.model}`);
+    }
+    if (supervisorConfig && !opts.json) {
+      console.error(`supervisor: ${supervisorConfig.modelSpec}`);
+    }
 
-  const registry = await buildFullRegistry();
-  const context = new ProcessingContext({
-    jobId: buildId,
-    workflowId: null,
-    userId: "1",
-    secretResolver: resolveLocalSecret,
-    storage: new FileStorageAdapter(getDefaultAssetsPath())
-  });
+    const registry = await buildFullRegistry();
+    const context = new ProcessingContext({
+      jobId: buildId,
+      workflowId: null,
+      userId: LOCAL_USER_ID,
+      secretResolver: resolveLocalSecret,
+      storage: new FileStorageAdapter(getDefaultAssetsPath())
+    });
 
-  context.set(PERMISSION_GATE_CONTEXT_KEY, headlessGate("CLI app build"));
+    context.set(PERMISSION_GATE_CONTEXT_KEY, headlessGate("CLI app build"));
 
-  const runOnce = async (): Promise<BuildReport> => {
-    const buildOptions: Parameters<typeof buildApp>[0] = {
-      provider,
-      model,
-      context,
-      registry,
-      providers,
-      judge,
-      // Supervision reaches the Run stage the way it reaches every other surface:
-      // as `ExecutionSessionOptions.supervisor`, configured inside the runner the
-      // build executes each interaction on. `buildApp` never sees a handle — it
-      // reads back what was decided from the run reports.
-      runOnServer: supervisorConfig
-        ? (input: Parameters<typeof runOnServer>[0]) =>
-            runOnServer({ ...input, supervisor: supervisorConfig })
-        : runOnServer,
-      loadWorkflow: async (id: string) => {
-        const workflow = await Workflow.get(id);
-        if (!workflow?.graph) return null;
-        type LoadedFields = {
-          graph: NonNullable<typeof workflow.graph>;
-          name?: string;
-        };
-        const loaded: LoadedFields = { graph: workflow.graph };
-        if (workflow.name) {
-          loaded.name = workflow.name;
-        }
-        return loaded;
-      },
-      ...bounds,
-      buildId,
-      ledger: { userId: "1" },
-      onLog: (line) => {
-        if (!opts.json) console.error(line.trimEnd());
-      },
-      onRunMessages: (interaction, runIndex, messages) =>
-        writeRunMessages(outDir, interaction, runIndex, messages)
+    const runOnce = async (): Promise<BuildReport> => {
+      const buildOptions: Parameters<typeof buildApp>[0] = {
+        provider,
+        model,
+        context,
+        registry,
+        providers,
+        judge,
+        // Supervision reaches the Run stage the way it reaches every other surface:
+        // as `ExecutionSessionOptions.supervisor`, configured inside the runner the
+        // build executes each interaction on. `buildApp` never sees a handle — it
+        // reads back what was decided from the run reports.
+        runOnServer: supervisorConfig
+          ? (input: Parameters<typeof runOnServer>[0]) =>
+              runOnServer({ ...input, supervisor: supervisorConfig })
+          : runOnServer,
+        loadWorkflow: async (id: string) => {
+          const workflow = await loadScopedWorkflow(
+            Workflow,
+            LOCAL_USER_ID,
+            id,
+            isShortResourceId
+          );
+          if (!workflow?.graph) return null;
+          type LoadedFields = {
+            graph: NonNullable<typeof workflow.graph>;
+            name?: string;
+          };
+          const loaded: LoadedFields = { graph: workflow.graph };
+          if (workflow.name) {
+            loaded.name = workflow.name;
+          }
+          return loaded;
+        },
+        ...bounds,
+        buildId,
+        ledger: { userId: LOCAL_USER_ID },
+        onLog: (line) => {
+          if (!opts.json) console.error(line.trimEnd());
+        },
+        onRunMessages: (interaction, runIndex, messages) =>
+          writeRunMessages(outDir, interaction, runIndex, messages)
+      };
+      if (isSpecFile) {
+        buildOptions.specPath = ref;
+      } else {
+        buildOptions.prompt = ref;
+      }
+      if (opts.workflow) {
+        buildOptions.pinnedWorkflowIds = opts.workflow;
+      }
+      const built = await buildApp(buildOptions);
+      await writeBuildBundle(outDir, built, renderBuildReportMarkdown(built));
+      return built;
     };
-    if (isSpecFile) {
-      buildOptions.specPath = ref;
+
+    const report = await runOnce();
+
+    if (opts.json) {
+      console.log(JSON.stringify(report, null, 2));
     } else {
-      buildOptions.prompt = ref;
+      printBuildSummary(report, outDir);
     }
-    if (opts.workflow) {
-      buildOptions.pinnedWorkflowIds = opts.workflow;
-    }
-    const built = await buildApp(buildOptions);
-    await writeBuildBundle(outDir, built, renderBuildReportMarkdown(built));
-    return built;
-  };
 
-  const report = await runOnce();
+    if (!opts.watch) return report.verdict.ok ? 0 : 1;
 
-  if (opts.json) {
-    console.log(JSON.stringify(report, null, 2));
-  } else {
-    printBuildSummary(report, outDir);
+    const [{ runWatchLoop }, { snapshotBuildReport }] = await Promise.all([
+      import("@nodetool-ai/cli-execution/debug/watch"),
+      import("../app-build/watch.js")
+    ]);
+    await runWatchLoop({
+      file: resolve(ref),
+      first: report,
+      run: runOnce,
+      snapshot: snapshotBuildReport,
+      statusLabel: "stage",
+      log: (line) => console.error(line)
+    });
+    return 0;
+  } finally {
+    await closeLocalDb().catch(() => undefined);
   }
+}
 
-  if (!opts.watch) return report.verdict.ok ? 0 : 1;
-
-  const [{ runWatchLoop }, { snapshotBuildReport }] = await Promise.all([
-    import("@nodetool-ai/cli-execution/debug/watch"),
-    import("../app-build/watch.js")
-  ]);
-  await runWatchLoop({
-    file: resolve(ref),
-    first: report,
-    run: runOnce,
-    snapshot: snapshotBuildReport,
-    statusLabel: "stage",
-    log: (line) => console.error(line)
-  });
-  return 0;
+/**
+ * Load a workflow within `userId`'s authorized scope, resolving exact
+ * 12-character prefixes strictly against rows owned by `userId`.
+ */
+export async function loadScopedWorkflow(
+  workflowModel: typeof import("@nodetool-ai/models").Workflow,
+  userId: string,
+  id: string,
+  isShortId: (value: string) => boolean
+): Promise<import("@nodetool-ai/models").Workflow | null> {
+  const owned = await workflowModel.getForUser<
+    import("@nodetool-ai/models").Workflow
+  >(userId, id);
+  if (owned) {
+    return owned;
+  }
+  return isShortId(id) ? null : workflowModel.find(userId, id);
 }
 
 /** Directory-safe slug for a watched target, mirroring `debug --watch`. */
@@ -426,24 +476,42 @@ function watchSlug(ref: string): string {
   return `app-build-${slug}`;
 }
 
+export interface ResolvedJudge {
+  provider: BaseProvider;
+  model: string;
+}
+
 /**
  * Which model judges the build. Availability is the set of configured
  * providers, so the default never picks a model this machine cannot reach; an
  * explicit `--judge-model` naming an unconfigured provider is an error rather
  * than a silent fallback to the builder grading itself.
  */
-function resolveJudge(init: {
+export function resolveJudge(init: {
   builder: BaseProvider;
   builderModel: string;
   explicit?: string;
   providers: Record<string, BaseProvider>;
+  knownProviderIds?: Iterable<string>;
+  env?: Record<string, string | undefined>;
   resolveSpec: typeof resolveJudgeModelSpec;
-}) {
+}): ResolvedJudge {
+  const known = new Set(
+    Array.from(init.knownProviderIds ?? [], (id) => id.toLowerCase())
+  );
+  const env = init.env ?? process.env;
+  const hasConfiguredSpec = Boolean(
+    init.explicit ?? env["NODETOOL_APP_JUDGE_MODEL"]
+  );
   const resolution = init.resolveSpec({
     explicit: init.explicit,
     builderProviderId: init.builder.provider,
     builderModel: init.builderModel,
-    isAvailable: (id) => id === init.builder.provider || id in init.providers
+    isAvailable: (id) =>
+      id === init.builder.provider ||
+      id in init.providers ||
+      (hasConfiguredSpec && known.has(id.toLowerCase())),
+    env
   });
   const provider =
     resolution.providerId === init.builder.provider

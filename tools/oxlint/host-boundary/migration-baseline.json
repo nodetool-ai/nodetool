@@ -25,7 +25,7 @@
     {
       "kind": "import",
       "target": "node:fs/promises",
-      "statement": "import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from \"node:fs/promises\";",
+      "statement": "import { lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from \"node:fs/promises\";",
       "count": 1
     }
   ],
@@ -49,13 +49,13 @@
     {
       "kind": "fetch",
       "target": "fetch",
-      "statement": "fetch(\"https://discord.com/api/v10/users/@me\", {\n      headers: { Authorization: `Bot ${token}` },\n      redirect: \"error\"\n    })",
+      "statement": "fetch(\"https://discord.com/api/v10/users/@me\", init)",
       "count": 1
     },
     {
       "kind": "fetch",
       "target": "fetch",
-      "statement": "fetch(`https://api.telegram.org/bot${token}/getMe`, {\n      redirect: \"error\"\n    })",
+      "statement": "fetch(`https://api.telegram.org/bot${token}/getMe`, init)",
       "count": 1
     }
   ],

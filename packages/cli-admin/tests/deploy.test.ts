@@ -71,6 +71,7 @@ const resetToken = vi.fn(async (username: string) => ({
 const removeUser = vi.fn(async (_u: string) => ({ message: "ok" }));
 
 const syncWorkflowMock = vi.fn(async () => true);
+const setupLocalDbMock = vi.fn(async () => {});
 
 const loadDeploymentConfig = vi.fn(async () => ({
   version: "2.0",
@@ -80,8 +81,21 @@ const loadDeploymentConfig = vi.fn(async () => ({
       type: "docker",
       enabled: true,
       host: "localhost",
+      ssh: { user: "root", password: "ssh-super-secret-password", port: 22 },
+      server_auth_token: "super-secret-server-auth-token",
+      server_url: "https://admin:url-secret@deploy.example.com",
       image: { name: "ghcr.io/nodetool-ai/nodetool", tag: "latest" },
-      container: { name: "nodetool-dev", port: 8000 },
+      container: {
+        name: "nodetool-dev",
+        port: 8000,
+        environment: {
+          SECRETS_MASTER_KEY: "super-secret-master-key",
+          OPENAI_API_KEY: "sk-secret-openai-key",
+          DATABASE_URL: "postgres://user:db-pass@db.internal:5432/nodetool",
+          REDIS_ENDPOINT: "redis://default:redis-pass@redis.internal:6379",
+          LOG_LEVEL: "INFO"
+        }
+      },
       paths: { workspace: "/tmp/ws", hf_cache: "/tmp/hf" },
       state: { status: "running", last_deployed: "2026-04-01" }
     }
@@ -94,6 +108,10 @@ const initDeploymentConfig = vi.fn(async () => ({
   deployments: {}
 }));
 const saveDeploymentConfig = vi.fn(async (_c: unknown) => {});
+
+vi.mock("@nodetool-ai/cli-local/local-db", () => ({
+  setupLocalDb: setupLocalDbMock
+}));
 
 vi.mock("@nodetool-ai/deploy", () => ({
   AdminHTTPClient: class {
@@ -232,6 +250,7 @@ beforeEach(() => {
     resetToken,
     removeUser,
     syncWorkflowMock,
+    setupLocalDbMock,
     loadDeploymentConfig,
     initDeploymentConfig,
     saveDeploymentConfig
@@ -282,11 +301,31 @@ describe("deploy list", () => {
 });
 
 describe("deploy show", () => {
-  it("prints YAML for an existing deployment", async () => {
+  it("prints YAML for an existing deployment with secrets redacted by default", async () => {
     await run(["deploy", "show", "dev"]);
     const { out } = captured();
     expect(out).toContain("dev");
     expect(out).toContain("docker");
+    expect(out).toContain("LOG_LEVEL");
+    expect(out).toContain("INFO");
+    expect(out).not.toContain("super-secret-server-auth-token");
+    expect(out).not.toContain("ssh-super-secret-password");
+    expect(out).not.toContain("super-secret-master-key");
+    expect(out).not.toContain("sk-secret-openai-key");
+    expect(out).not.toContain("db-pass");
+    expect(out).not.toContain("redis-pass");
+    expect(out).not.toContain("url-secret");
+    expect(out).toContain("[REDACTED]");
+  });
+
+  it("prints unredacted secrets when --show-secrets is passed", async () => {
+    await run(["deploy", "show", "dev", "--show-secrets"]);
+    const { out } = captured();
+    expect(out).toContain("super-secret-server-auth-token");
+    expect(out).toContain("ssh-super-secret-password");
+    expect(out).toContain("super-secret-master-key");
+    expect(out).toContain("sk-secret-openai-key");
+    expect(out).toContain("db-pass");
   });
 
   it("exits 1 when deployment is missing", async () => {
@@ -404,10 +443,24 @@ describe("deploy destroy", () => {
 });
 
 describe("deploy workflows sync", () => {
-  it("syncs workflow and exits 0 on success", async () => {
+  it("initializes the local DB before syncing workflow and exits 0 on success", async () => {
     process.env["NODETOOL_ADMIN_TOKEN"] = "test-token";
     await run(["deploy", "workflows", "sync", "dev", "wf1"]);
+    expect(setupLocalDbMock).toHaveBeenCalledWith({ unlockSecrets: false });
     expect(syncWorkflowMock).toHaveBeenCalledWith("wf1");
+    expect(setupLocalDbMock.mock.invocationCallOrder[0]).toBeLessThan(
+      syncWorkflowMock.mock.invocationCallOrder[0]!
+    );
+  });
+
+  it("exits 1 without syncing when local DB initialization fails", async () => {
+    process.env["NODETOOL_ADMIN_TOKEN"] = "test-token";
+    setupLocalDbMock.mockRejectedValueOnce(new Error("writer.lock busy"));
+    await expect(
+      run(["deploy", "workflows", "sync", "dev", "wf1"])
+    ).rejects.toThrow("__exit_1");
+    expect(syncWorkflowMock).not.toHaveBeenCalled();
+    expect(captured().err).toContain("writer.lock busy");
   });
 
   it("exits 1 when sync returns false", async () => {

@@ -1112,4 +1112,121 @@ describe("KieAINode API error handling", () => {
     expect(Object.hasOwn(body.input, "model_info")).toBe(false);
     expect(Object.hasOwn(body.input, "toString")).toBe(false);
   });
+
+  it("rejects YAML alias-expansion bombs and falls back to markdown parsing", () => {
+    const bombDocs = `
+| **Format** | \`flux/safe-fallback\` |
+
+### input Object Parameters
+
+#### prompt
+- **Type**: \`string\`
+- **Required**: Yes
+- **Description**: Prompt text
+---
+
+\`\`\`yaml
+a: &a ["lol","lol","lol","lol","lol","lol","lol","lol","lol"]
+b: &b [*a,*a,*a,*a,*a,*a,*a,*a,*a]
+c: &c [*b,*b,*b,*b,*b,*b,*b,*b,*b]
+d: &d [*c,*c,*c,*c,*c,*c,*c,*c,*c]
+e: &e [*d,*d,*d,*d,*d,*d,*d,*d,*d]
+f: &f [*e,*e,*e,*e,*e,*e,*e,*e,*e]
+g: &g [*f,*f,*f,*f,*f,*f,*f,*f,*f]
+h: &h [*g,*g,*g,*g,*g,*g,*g,*g,*g]
+\`\`\`
+`;
+    const start = Date.now();
+    const resolved = resolveKieDynamicSchema(bombDocs);
+    expect(Date.now() - start).toBeLessThan(1000);
+    expect(resolved.model_id).toBe("flux/safe-fallback");
+    expect(resolved.dynamic_inputs.prompt).toMatchObject({
+      type: "str",
+      optional: false
+    });
+  });
+
+  it("catches malformed YAML without crashing and falls back to markdown", () => {
+    const brokenYamlDocs = `
+| **Format** | \`flux/broken-yaml\` |
+
+### input Object Parameters
+
+#### prompt
+- **Type**: \`string\`
+- **Required**: Yes
+- **Description**: Prompt text
+---
+
+\`\`\`yaml
+paths:
+  /api/v1/jobs/createTask: [unclosed
+\`\`\`
+`;
+    const resolved = resolveKieDynamicSchema(brokenYamlDocs);
+    expect(resolved.model_id).toBe("flux/broken-yaml");
+    expect(resolved.dynamic_inputs.prompt).toBeDefined();
+
+    // Without markdown model ID, throws standard error instead of YAMLException.
+    expect(() =>
+      resolveKieDynamicSchema("```yaml\npaths: [unclosed\n```")
+    ).toThrow("Could not find model ID in documentation");
+  });
+
+  it("parses OpenAPI YAML with JSON_SCHEMA so dates stay strings and non-JSON tags fail closed", () => {
+    const dateYamlDocs = `
+\`\`\`yaml
+openapi: 3.0.1
+paths:
+  /api/v1/jobs/createTask:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                model:
+                  type: string
+                  enum:
+                    - flux/json-schema-model
+                input:
+                  type: object
+                  properties:
+                    release_date:
+                      type: string
+                      default: 2025-01-15
+\`\`\`
+`;
+    const resolved = resolveKieDynamicSchema(dateYamlDocs);
+    expect(resolved.model_id).toBe("flux/json-schema-model");
+    expect(resolved.dynamic_properties.release_date).toBe("2025-01-15");
+    expect(typeof resolved.dynamic_properties.release_date).toBe("string");
+
+    const binaryTagDocs = `
+| **Format** | \`flux/binary-tag\` |
+
+\`\`\`yaml
+openapi: 3.0.1
+paths:
+  /api/v1/jobs/createTask:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                input:
+                  type: object
+                  properties:
+                    payload:
+                      type: string
+                      default: !!binary R0lGODlhAQABAIAAAAUEBAAAACwAAAAAAQABAAACAkQBADs=
+\`\`\`
+`;
+    const fallback = resolveKieDynamicSchema(binaryTagDocs);
+    expect(fallback.model_id).toBe("flux/binary-tag");
+    expect(fallback.dynamic_inputs.payload).toBeUndefined();
+  });
 });

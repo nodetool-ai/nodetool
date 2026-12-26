@@ -1,9 +1,9 @@
 /** Apply each selected mutant, run its tests, and record the snapshot. */
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { formDigests, formKey, findForms, formSpans, sitesInFile } from "./forms.js";
 import { describeSite, type FormResult, type Outcome, type Site, type Status } from "./model.js";
-import { expandCommand, packageDirOf, relativeKey } from "./project.js";
+import { expandCommand, isWithin, packageDirOf, relativeKey } from "./project.js";
 import type { CommandRunner } from "./runner.js";
 import { applySite } from "./sites.js";
 import { belongsToShard, type MutationObserver, type MutationShard } from "./shards.js";
@@ -208,6 +208,17 @@ async function baselineFor(ctx: EngineContext, command: string, cwd: string): Pr
   return baseline;
 }
 
+function assertInsideWorker(worker: string, target: string): void {
+  if (lstatSync(target).isSymbolicLink()) {
+    throw new Error(`Refusing to mutate symlink ${target} inside worker`);
+  }
+  const realWorker = realpathSync(worker);
+  const realTarget = realpathSync(target);
+  if (!isWithin(realWorker, realTarget) || realTarget === realWorker) {
+    throw new Error(`Refusing to mutate ${target}: resolves outside worker overlay`);
+  }
+}
+
 async function runMutants(
   ctx: EngineContext,
   path: string,
@@ -221,10 +232,16 @@ async function runMutants(
   const unit = relativeKey(ctx.root, packageDir);
   const workers = ctx.pool.workers(unit, workerCount(selected.length, ctx.maxWorkers));
   const queue = [...selected];
-  const drain = async (worker: string) => {
+  let failed = false;
+  let firstError: unknown;
+  const drain = async (worker: string): Promise<void> => {
     const target = mappedPath(worker, ctx.root, path);
     const cwd = mappedPath(worker, ctx.root, packageDir);
-    for (let site = queue.shift(); site !== undefined; site = queue.shift()) {
+    while (!failed) {
+      const site = queue.shift();
+      if (site === undefined) {
+        break;
+      }
       if (source.slice(site.start, site.end) !== site.original) {
         ctx.log(`Skipped ${site.file}:${site.line} ${describeSite(site)}; source text moved`);
         outcomes.set(site.mutationId, "survived");
@@ -233,19 +250,37 @@ async function runMutants(
       if (ctx.runner.verbose) {
         ctx.log(`${site.file}:${site.line} ${describeSite(site)}`);
       }
-      writeFileSync(target, applySite(source, site));
       try {
-        ctx.observer?.started?.(site.mutationId, timeout);
-        const result = await ctx.runner.run(command, cwd, timeout);
-        const outcome = result.timedOut || result.code !== 0 ? "killed" : "survived";
-        outcomes.set(site.mutationId, outcome);
-        ctx.observer?.completed(site.mutationId, outcome, result.timedOut);
-      } finally {
-        writeFileSync(target, source);
+        assertInsideWorker(worker, target);
+        writeFileSync(target, applySite(source, site));
+        try {
+          ctx.observer?.started?.(site.mutationId, timeout);
+          const result = await ctx.runner.run(command, cwd, timeout);
+          if (failed) {
+            break;
+          }
+          const outcome = result.timedOut || result.code !== 0 ? "killed" : "survived";
+          outcomes.set(site.mutationId, outcome);
+          ctx.observer?.completed(site.mutationId, outcome, result.timedOut);
+        } finally {
+          assertInsideWorker(worker, target);
+          writeFileSync(target, source);
+        }
+      } catch (error) {
+        if (!failed) {
+          failed = true;
+          firstError = error;
+          queue.length = 0;
+          ctx.runner.dispose?.();
+        }
+        break;
       }
     }
   };
-  await Promise.all(workers.map(drain));
+  await Promise.allSettled(workers.map(drain));
+  if (failed) {
+    throw firstError;
+  }
 }
 
 /** Mutate one file and write its namespaces into `.metrics/mutate`. */

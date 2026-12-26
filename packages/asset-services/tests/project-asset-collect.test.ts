@@ -446,5 +446,90 @@ describe.each(["local", "storage"] as const)(
         collectLinkedAssets({ projectId: PROJECT, userId: USER })
       ).rejects.toBeInstanceOf(ProjectFolderUnavailableError);
     });
+
+    it("does not resurrect an asset deleted while its file is being copied", async () => {
+      const asset = await link("take.mp4", "the linked take");
+      const absorb = vi.spyOn(workspace, "absorbNew");
+      absorb.mockImplementationOnce(async (from, to, contentType) => {
+        absorb.mockRestore();
+        const written = await workspace.absorbNew(from, to, contentType);
+        await asset.delete();
+        return written;
+      });
+
+      const result = await collectLinkedAssets({ projectId: PROJECT, userId: USER });
+
+      expect(result.copied).toEqual([]);
+      expect(result.failed).toEqual([
+        {
+          id: asset.id,
+          name: "take.mp4",
+          reason: "The asset was relinked or deleted while it was copied"
+        }
+      ]);
+      expect(await Asset.find(USER, asset.id)).toBeNull();
+      expect(await files()).toEqual([]);
+    });
+
+    it("does not resurrect an asset deleted after recording collect_path", async () => {
+      const asset = await link("take.mp4", "the linked take");
+      const originalSave = Asset.prototype.saveIfMetadataMatches;
+      let recorded = false;
+      const saveSpy = vi
+        .spyOn(Asset.prototype, "saveIfMetadataMatches")
+        .mockImplementation(async function (this: Asset, expected) {
+          const ok = await originalSave.call(this, expected);
+          if (!recorded && ok) {
+            recorded = true;
+            await asset.delete();
+          }
+          return ok;
+        });
+
+      const result = await collectLinkedAssets({ projectId: PROJECT, userId: USER });
+      saveSpy.mockRestore();
+
+      expect(result.copied).toEqual([]);
+      expect(result.failed).toEqual([
+        {
+          id: asset.id,
+          name: "take.mp4",
+          reason: "The asset was relinked or deleted while it was copied"
+        }
+      ]);
+      expect(await Asset.find(USER, asset.id)).toBeNull();
+      expect(await files()).toEqual([]);
+    });
+
+    it("does not overwrite a relink made while its file is being copied", async () => {
+      const asset = await link("take.mp4", "the linked take");
+      const replacementPath = join(mediaDir, "replacement.mp4");
+      await writeFile(replacementPath, "replacement take");
+      const absorb = vi.spyOn(workspace, "absorbNew");
+      absorb.mockImplementationOnce(async (from, to, contentType) => {
+        absorb.mockRestore();
+        const written = await workspace.absorbNew(from, to, contentType);
+        const live = await Asset.find(USER, asset.id);
+        live!.external_path = replacementPath;
+        await live!.save();
+        return written;
+      });
+
+      const result = await collectLinkedAssets({ projectId: PROJECT, userId: USER });
+
+      expect(result.copied).toEqual([]);
+      expect(result.failed).toEqual([
+        {
+          id: asset.id,
+          name: "take.mp4",
+          reason: "The asset was relinked or deleted while it was copied"
+        }
+      ]);
+      const kept = await Asset.find(USER, asset.id);
+      expect(kept?.external_path).toBe(replacementPath);
+      expect(kept?.workspace_path).toBeNull();
+      expect(kept?.metadata).not.toHaveProperty(COLLECT_PATH_KEY);
+      expect(await files()).toEqual([]);
+    });
   }
 );
