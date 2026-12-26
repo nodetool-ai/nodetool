@@ -8,9 +8,9 @@
  *      `nodetool-realtime`, and `nodetool-mcp-relay` across 5 targets.
  *
  *   2. `@nodetool-ai/native-runtime-<target>` (hosted by `@nodetool-ai/native-runtime`)
- *      Bundles `nodetool-graph-runner` and `timeline-document-service` sharing
- *      one `lib/` directory across 4 targets. Platform-independent
- *      `modules/guest.js` ships once inside `@nodetool-ai/native-runtime`.
+ *      Bundles `nodetool-graph-runner` alongside its relocated `lib/` directory
+ *      across 4 targets. Platform-independent `modules/guest.js` ships once
+ *      inside `@nodetool-ai/native-runtime`.
  *
  * Platform packages are generated at release time rather than checked in as
  * workspaces so `npm ci` works on any checkout without fetching prior releases.
@@ -62,13 +62,12 @@ export const NATIVE_SERVICES = Object.freeze([
     platformsFile: "packages/native-runtime/platforms.json",
     repoDirectory: "native/graph-runner",
     executables: Object.freeze([
-      "nodetool-graph-runner",
-      "timeline-document-service"
+      "nodetool-graph-runner"
     ]),
     dataFiles: Object.freeze([NOTICES_FILE]),
-    description: target => `The native NodeTool graph runner and shared document service binaries for ${target}`,
-    readmeBody: "the `nodetool-graph-runner` and `timeline-document-service` executables sharing one runtime library directory. `@nodetool-ai/native-runtime` installs this package on a matching host.",
-    manifestExtras: Object.freeze({ protocolVersion: 2 })
+    description: target => `The native NodeTool graph runner binary for ${target}`,
+    readmeBody: "the `nodetool-graph-runner` executable and its runtime library directory. `@nodetool-ai/native-runtime` installs this package on a matching host.",
+    manifestExtras: Object.freeze({})
   })
 ]);
 

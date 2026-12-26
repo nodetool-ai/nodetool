@@ -21,6 +21,8 @@ import {
   Project,
   Script,
   Storyboard,
+  TimelineSequence,
+  TimelineSequenceVersion,
   Workflow,
   WorkflowCollaborator,
   assets,
@@ -1552,6 +1554,497 @@ describe.each([
         allowCrossUserUndo: true
       });
       expect(crossUndo.revision).toBe(baseRev + 10);
+    });
+  }
+);
+
+// ── 4. Phase 4 Timeline conformance across SQLite N-API, SQLite WASM, and PGlite Postgres ──
+
+describe.each([
+  {
+    label: "SQLite + native N-API",
+    dialect: "sqlite" as const,
+    forceWasm: false,
+    expectedBackend: "napi" as const
+  },
+  {
+    label: "SQLite + WASM fallback",
+    dialect: "sqlite" as const,
+    forceWasm: true,
+    expectedBackend: "wasm" as const
+  },
+  {
+    label: "PGlite PostgreSQL + native N-API",
+    dialect: "postgres" as const,
+    forceWasm: false,
+    expectedBackend: undefined
+  }
+])(
+  "Phase 4 timeline DocumentBackend conformance ($label)",
+  ({ dialect, forceWasm, expectedBackend }) => {
+    let nowMs = 0;
+    let bus: ResourceChangeBus;
+    let backend: WorkspaceDocumentBackend;
+    let uiHints: Array<{
+      resourceType: string;
+      id: string;
+      hintType: string;
+      payload: Readonly<Record<string, unknown>>;
+      writerInstance?: string;
+    }>;
+
+    beforeEach(async () => {
+      if (dialect === "sqlite") {
+        await initTestDb();
+      } else {
+        await initPgliteDb();
+      }
+      await Project.create<Project>({
+        id: PROJECT_ID,
+        user_id: OWNER_ID,
+        name: "Phase 4 Timeline Conformance Project"
+      });
+      await Project.create<Project>({
+        id: `personal:${STRANGER_ID}`,
+        user_id: STRANGER_ID,
+        name: "Stranger Project"
+      });
+      clearDocumentBackendResolver();
+      resetServerDocumentBackendDefaults();
+
+      const evaluator = createNativeDocumentCoreEvaluator({ forceWasm });
+      expect(evaluator.supportsKind("timeline")).toBe(true);
+      const activeBackend = await evaluator.getBackendKind();
+      if (expectedBackend !== undefined) {
+        expect(activeBackend).toBe(expectedBackend);
+      }
+
+      nowMs = Date.parse("2026-12-26T20:00:00.000Z");
+      bus = new ResourceChangeBus(`p4-conformance-${dialect}`);
+      uiHints = [];
+      bus.subscribe((signal) => {
+        if ("event" in signal && signal.event === "ui_hint" && signal.ui_hint) {
+          const change = signal as ResourceChange;
+          uiHints.push({
+            resourceType: change.resource_type,
+            id: String(change.resource["id"] ?? ""),
+            hintType: change.ui_hint.hintType,
+            payload: change.ui_hint.payload,
+            writerInstance: change.writer_instance
+          });
+        }
+      });
+
+      backend = createServerWorkspaceDocumentBackend({
+        evaluator,
+        bus,
+        now: () => nowMs,
+        workflowSaved: async () => undefined
+      });
+    });
+
+    afterEach(async () => {
+      clearDocumentBackendResolver();
+      resetServerDocumentBackendDefaults();
+      await closeDb();
+    });
+
+    it("timeline: applyOp, deterministic idSeed, applyBatch + failedIndex rollback, allowIndependent disjoint markers<->clips rebase + overlapping conflict, requiresMutationId, 500 ms groupId coalescing, undo/redo + getDeltasSince contiguity, checkpoint timeline_sequence_versions, emitUiHint, and DocumentCollaborator mayEdit", async () => {
+      const seq = await TimelineSequence.create<TimelineSequence>({
+        user_id: OWNER_ID,
+        project_id: PROJECT_ID,
+        name: "Phase 4 Timeline",
+        fps: 30,
+        width: 1920,
+        height: 1080,
+        duration_ms: 0,
+        document: JSON.stringify({
+          tracks: [],
+          clips: [],
+          markers: []
+        })
+      });
+
+      const snap0 = await backend.getSnapshot<{
+        tracks: Array<{ id: string; name: string; type: string }>;
+        clips: Array<{ id: string; trackId: string; startMs: number; durationMs: number; name?: string }>;
+        markers: Array<{ id: string; timeMs: number; label: string }>;
+      }>({
+        userId: OWNER_ID,
+        kind: "timeline",
+        id: seq.id
+      });
+      const baseRev = snap0.revision;
+      expect(baseRev).toBeGreaterThanOrEqual(0);
+      expect(snap0.document.tracks).toHaveLength(0);
+
+      // 1. applyOp with deterministic idSeed minting (createTrack)
+      const trackSeed = hexId(701);
+      const o1 = await backend.applyOp({
+        userId: OWNER_ID,
+        kind: "timeline",
+        id: seq.id,
+        op: { op: "createTrack", type: "video", name: "V1" },
+        expectedRevision: baseRev,
+        mutationId: hexId(702),
+        idSeed: trackSeed,
+        label: "Create V1"
+      });
+      const mintedTrackId = deriveDeterministicDocumentId(trackSeed, 0, 0);
+      expect(o1.revision).toBe(baseRev + 1);
+      expect(o1.idMap).toEqual({ track: mintedTrackId });
+
+      // 2. applyBatch with deterministic idSeed (addClip + markers.add)
+      const batchSeed = hexId(703);
+      const mutBatch = hexId(704);
+      const o2 = await backend.applyBatch({
+        userId: OWNER_ID,
+        kind: "timeline",
+        id: seq.id,
+        ops: [
+          {
+            op: "addClip",
+            clip: {
+              trackId: mintedTrackId,
+              name: "Intro",
+              mediaType: "video",
+              startMs: 0,
+              durationMs: 4000,
+              inPointMs: 0,
+              outPointMs: 4000
+            }
+          },
+          { op: "markers.add", timeMs: 1000, label: "Beat 1" }
+        ],
+        expectedRevision: baseRev + 1,
+        mutationId: mutBatch,
+        idSeed: batchSeed,
+        label: "Add clip and marker"
+      });
+      const mintedClipId = deriveDeterministicDocumentId(batchSeed, 0, 0);
+      const mintedMarkerId = deriveDeterministicDocumentId(batchSeed, 1, 0);
+      expect(o2.revision).toBe(baseRev + 2);
+      expect(o2.idMap?.["clip"]).toBe(mintedClipId);
+      expect(o2.idMap?.["marker"]).toBe(mintedMarkerId);
+
+      // 3. applyBatch failure -> atomic rollback with failedIndex = 1
+      await expect(
+        backend.applyBatch({
+          userId: OWNER_ID,
+          kind: "timeline",
+          id: seq.id,
+          ops: [
+            { op: "markers.add", id: "m_rollback", timeMs: 2500, label: "Rollback" },
+            { op: "removeTrack", trackId: "nonexistent_track" }
+          ],
+          expectedRevision: baseRev + 2,
+          mutationId: hexId(705)
+        })
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof DocumentValidationError && err.failedIndex === 1
+      );
+      const snapAfterRollback = await backend.getSnapshot<{
+        markers: Array<{ id: string }>;
+      }>({
+        userId: OWNER_ID,
+        kind: "timeline",
+        id: seq.id
+      });
+      expect(snapAfterRollback.revision).toBe(baseRev + 2);
+      expect(snapAfterRollback.document.markers.map((m) => m.id)).toEqual([
+        mintedMarkerId
+      ]);
+
+      // 4. allowIndependent: true disjoint markers <-> clips rebase + overlapping conflicts
+      const mutClipMove = hexId(706);
+      const clipMoved = await backend.applyOp({
+        userId: OWNER_ID,
+        kind: "timeline",
+        id: seq.id,
+        op: { op: "moveClips", clipId: mintedClipId, deltaMs: 500 },
+        expectedRevision: baseRev + 2,
+        mutationId: mutClipMove,
+        label: "Move clip"
+      });
+      expect(clipMoved.revision).toBe(baseRev + 3);
+
+      // Stale marker edit at baseRev + 2 rebases cleanly over the clips edit!
+      const mutMarkerRebased = hexId(707);
+      const markerRebased = await backend.applyOp({
+        userId: OWNER_ID,
+        kind: "timeline",
+        id: seq.id,
+        op: { op: "markers.add", id: "m_disjoint", timeMs: 2000, label: "Chorus" },
+        expectedRevision: baseRev + 2,
+        allowIndependent: true,
+        mutationId: mutMarkerRebased,
+        label: "Add chorus marker"
+      });
+      expect(markerRebased.baseRevision).toBe(baseRev + 3);
+      expect(markerRebased.revision).toBe(baseRev + 4);
+      expect(markerRebased.rebasedFrom).toBe(baseRev + 2);
+
+      // Reverse direction: stale clip trim at baseRev + 3 rebases cleanly over the markers edit!
+      const clipRebased = await backend.applyOp({
+        userId: OWNER_ID,
+        kind: "timeline",
+        id: seq.id,
+        op: { op: "trimClip", clipId: mintedClipId, edge: "end", deltaMs: -500 },
+        expectedRevision: baseRev + 3,
+        allowIndependent: true,
+        mutationId: hexId(708),
+        label: "Trim clip"
+      });
+      expect(clipRebased.baseRevision).toBe(baseRev + 4);
+      expect(clipRebased.revision).toBe(baseRev + 5);
+      expect(clipRebased.rebasedFrom).toBe(baseRev + 3);
+
+      // Overlapping domain (clips at stale baseRev + 4 where rev 5 was clips) MUST conflict!
+      await expect(
+        backend.applyOp({
+          userId: OWNER_ID,
+          kind: "timeline",
+          id: seq.id,
+          op: { op: "moveClips", clipId: mintedClipId, deltaMs: 100 },
+          expectedRevision: baseRev + 4,
+          allowIndependent: true,
+          mutationId: hexId(709)
+        })
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof DocumentConflictError &&
+          err.conflictCode === "revision_conflict"
+      );
+
+      // 5. requiresMutationId: fails when dependency absent, succeeds when dependency committed
+      await expect(
+        backend.applyOp({
+          userId: OWNER_ID,
+          kind: "timeline",
+          id: seq.id,
+          op: { op: "markers.update", ids: ["m_disjoint"], patch: { label: "Blocked" } },
+          expectedRevision: baseRev + 5,
+          mutationId: hexId(710),
+          requiresMutationId: hexId(9999)
+        })
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof DocumentConflictError &&
+          err.conflictCode === "dependency_failed"
+      );
+
+      const depOk = await backend.applyOp({
+        userId: OWNER_ID,
+        kind: "timeline",
+        id: seq.id,
+        op: {
+          op: "markers.update",
+          ids: ["m_disjoint"],
+          patch: { label: "Chorus v1" }
+        },
+        expectedRevision: baseRev + 5,
+        mutationId: hexId(711),
+        requiresMutationId: mutMarkerRebased,
+        groupId: "marker:m_disjoint:label",
+        editingInstance: "tab-tl-1",
+        label: "Rename marker"
+      });
+      expect(depOk.revision).toBe(baseRev + 6);
+      const depthBeforeCoalesce = depOk.history.undoDepth;
+
+      // 6. 500 ms groupId coalescing -> folds into 1 undo entry; undo reverts whole burst, redo restores final composed state
+      nowMs += 200;
+      const coalesced = await backend.applyOp({
+        userId: OWNER_ID,
+        kind: "timeline",
+        id: seq.id,
+        op: {
+          op: "markers.update",
+          ids: ["m_disjoint"],
+          patch: { label: "Chorus Final" }
+        },
+        expectedRevision: baseRev + 6,
+        mutationId: hexId(712),
+        groupId: "marker:m_disjoint:label",
+        editingInstance: "tab-tl-1",
+        label: "Rename marker"
+      });
+      expect(coalesced.revision).toBe(baseRev + 7);
+      expect(coalesced.history.undoDepth).toBe(depthBeforeCoalesce);
+
+      // 7. Undo + Redo + getDeltasSince contiguity
+      const u1 = await backend.undo({
+        userId: OWNER_ID,
+        kind: "timeline",
+        id: seq.id,
+        expectedRevision: baseRev + 7,
+        mutationId: hexId(713)
+      });
+      expect(u1.revision).toBe(baseRev + 8);
+      const snapAfterUndo = await backend.getSnapshot<{
+        markers: Array<{ id: string; label: string }>;
+      }>({
+        userId: OWNER_ID,
+        kind: "timeline",
+        id: seq.id
+      });
+      expect(
+        snapAfterUndo.document.markers.find((m) => m.id === "m_disjoint")?.label
+      ).toBe("Chorus");
+
+      const r1 = await backend.redo({
+        userId: OWNER_ID,
+        kind: "timeline",
+        id: seq.id,
+        expectedRevision: baseRev + 8,
+        mutationId: hexId(714)
+      });
+      expect(r1.revision).toBe(baseRev + 9);
+      const snapAfterRedo = await backend.getSnapshot<{
+        markers: Array<{ id: string; label: string }>;
+      }>({
+        userId: OWNER_ID,
+        kind: "timeline",
+        id: seq.id
+      });
+      expect(
+        snapAfterRedo.document.markers.find((m) => m.id === "m_disjoint")?.label
+      ).toBe("Chorus Final");
+
+      const deltasSince = await backend.getDeltasSince({
+        userId: OWNER_ID,
+        kind: "timeline",
+        id: seq.id,
+        fromRevision: baseRev
+      });
+      expect(deltasSince.fullReloadRequired).toBe(false);
+      expect(deltasSince.currentRevision).toBe(baseRev + 9);
+      expect(deltasSince.deltas.map((d) => d.revision)).toEqual([
+        baseRev + 1,
+        baseRev + 2,
+        baseRev + 3,
+        baseRev + 4,
+        baseRev + 5,
+        baseRev + 6,
+        baseRev + 7,
+        baseRev + 8,
+        baseRev + 9
+      ]);
+      expect(deltasSince.deltas.map((d) => d.transitionType)).toEqual([
+        "apply",
+        "apply",
+        "apply",
+        "apply",
+        "apply",
+        "apply",
+        "apply",
+        "undo",
+        "redo"
+      ]);
+
+      // 8. checkpoint creates a row in timeline_sequence_versions returning versionId
+      const cp = await backend.checkpoint({
+        userId: OWNER_ID,
+        kind: "timeline",
+        id: seq.id,
+        expectedRevision: baseRev + 9,
+        name: "Picture Lock v1",
+        saveType: "checkpoint"
+      });
+      expect(cp.revision).toBe(baseRev + 9);
+      expect(cp.versionId).toBeTruthy();
+      expect(cp.fileHash).toBeTruthy();
+      const versions = await TimelineSequenceVersion.listForTimeline(seq.id);
+      expect(versions).toHaveLength(1);
+      expect(versions[0]?.id).toBe(cp.versionId);
+      expect(versions[0]?.name).toBe("Picture Lock v1");
+
+      // 9. emitUiHint (timeline_seek) broadcasts without mutating revision
+      await backend.emitUiHint({
+        userId: OWNER_ID,
+        kind: "timeline",
+        id: seq.id,
+        hintType: "timeline_seek",
+        payload: { timeMs: 2000 },
+        editingInstance: "agent-tl"
+      });
+      expect(uiHints).toContainEqual({
+        resourceType: "timelinesequence",
+        id: seq.id,
+        hintType: "timeline_seek",
+        payload: { timeMs: 2000 },
+        writerInstance: "agent-tl"
+      });
+
+      // 10. DocumentCollaborator mayEdit (editor allowed, viewer read-only, stranger refused, cross-user undo guarded)
+      await DocumentCollaborator.upsert({
+        documentType: "timeline",
+        documentId: seq.id,
+        userId: COLLAB_EDITOR_ID,
+        role: "editor",
+        invitedBy: OWNER_ID
+      });
+      await DocumentCollaborator.upsert({
+        documentType: "timeline",
+        documentId: seq.id,
+        userId: COLLAB_VIEWER_ID,
+        role: "viewer",
+        invitedBy: OWNER_ID
+      });
+
+      const editorEdit = await backend.applyOp({
+        userId: COLLAB_EDITOR_ID,
+        kind: "timeline",
+        id: seq.id,
+        op: { op: "setTimelineMeta", name: "Collab Edit" },
+        expectedRevision: baseRev + 9,
+        mutationId: hexId(715)
+      });
+      expect(editorEdit.revision).toBe(baseRev + 10);
+
+      await expect(
+        backend.applyOp({
+          userId: COLLAB_VIEWER_ID,
+          kind: "timeline",
+          id: seq.id,
+          op: { op: "setTimelineMeta", name: "Viewer Denied" },
+          expectedRevision: baseRev + 10,
+          mutationId: hexId(716)
+        })
+      ).rejects.toBeInstanceOf(DocumentNotFoundError);
+
+      await expect(
+        backend.getSnapshot({
+          userId: STRANGER_ID,
+          kind: "timeline",
+          id: seq.id
+        })
+      ).rejects.toBeInstanceOf(DocumentNotFoundError);
+
+      await expect(
+        backend.undo({
+          userId: OWNER_ID,
+          kind: "timeline",
+          id: seq.id,
+          expectedRevision: baseRev + 10,
+          mutationId: hexId(717)
+        })
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof DocumentConflictError &&
+          err.conflictCode === "cross_user_undo_confirmation_required"
+      );
+
+      const crossUndo = await backend.undo({
+        userId: OWNER_ID,
+        kind: "timeline",
+        id: seq.id,
+        expectedRevision: baseRev + 10,
+        mutationId: hexId(718),
+        allowCrossUserUndo: true
+      });
+      expect(crossUndo.revision).toBe(baseRev + 11);
     });
   }
 );

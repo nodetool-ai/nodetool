@@ -30,6 +30,7 @@ import { wasWorkflowCreatedHere } from "./workflowsCreatedHere";
 import { dispatchWorkflowLiveResourceChange } from "./workflowLiveSession";
 import { dispatchScriptLiveResourceChange } from "./script/scriptLiveSession";
 import { dispatchStoryboardLiveResourceChange } from "./storyboard/storyboardLiveSession";
+import { dispatchTimelineLiveResourceChange } from "./timeline/timelineLiveSession";
 
 /**
  * Returns true when an open editor owns the workflow. The reloader then
@@ -357,6 +358,11 @@ export function handleResourceChange(update: ResourceChangeUpdate): void {
       dispatchScriptLiveResourceChange(update);
     } else if (resource_type === "storyboard") {
       dispatchStoryboardLiveResourceChange(update);
+    } else if (
+      resource_type === "timelinesequence" ||
+      resource_type === "timeline"
+    ) {
+      dispatchTimelineLiveResourceChange(update);
     }
     return;
   }
@@ -453,7 +459,9 @@ export function handleResourceChange(update: ResourceChangeUpdate): void {
           ? dispatchScriptLiveResourceChange(update)
           : resource_type === "storyboard"
             ? dispatchStoryboardLiveResourceChange(update)
-            : false;
+            : resource_type === "timelinesequence"
+              ? dispatchTimelineLiveResourceChange(update)
+              : false;
       if (handledByLiveSession) {
         return;
       }

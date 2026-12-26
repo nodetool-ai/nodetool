@@ -1,15 +1,10 @@
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, normalize, posix as posixPath, win32 as win32Path } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const GRAPH_RUNNER_EXECUTABLE_NAME =
   process.platform === "win32" ? "nodetool-graph-runner.exe" : "nodetool-graph-runner";
-
-export const DOCUMENT_SERVICE_EXECUTABLE_NAME =
-  process.platform === "win32" ? "timeline-document-service.exe" : "timeline-document-service";
-
-export const DOCUMENT_SERVICE_PROTOCOL_VERSION = 2;
 
 const PACKAGE_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -266,58 +261,6 @@ export function graphRunnerGuestBundle(
     if (exists(candidate)) {
       return candidate;
     }
-  }
-  return null;
-}
-
-/**
- * Locate `timeline-document-service`: explicit path,
- * `NODETOOL_DOCUMENT_SERVICE_PATH`, or the verified
- * `@nodetool-ai/native-runtime-<platform>-<arch>` package (requiring
- * `protocolVersion === 2` and matching version when `expectedVersion` is set).
- */
-export function documentServiceBinary(
-  explicitPath?: string,
-  options?: NativeRuntimeBinaryOptions
-): string | null {
-  if (explicitPath) {
-    return explicitPath;
-  }
-  const env = options?.env ?? process.env;
-  const fromEnv = env.NODETOOL_DOCUMENT_SERVICE_PATH?.trim();
-  if (fromEnv) {
-    return fromEnv;
-  }
-  const platform = options?.platform ?? process.platform;
-  const arch = options?.arch ?? process.arch;
-  const pkgName = nativeRuntimePlatformPackageName(platform, arch);
-  const pkgDir = nativeRuntimePackageDir(options);
-  if (pkgDir === null) {
-    return null;
-  }
-  const pathOps = pathOpsFor(platform);
-  const exists = options?.exists ?? existsSync;
-  const read = options?.readFile ?? ((file: string) => readFileSync(file, "utf8"));
-  const manifestPath = pathOps.join(pkgDir, "package.json");
-  if (!exists(manifestPath)) {
-    return null;
-  }
-  const metadata = JSON.parse(read(manifestPath)) as {
-    name?: string;
-    version?: string;
-    protocolVersion?: number;
-  };
-  if (
-    metadata.name !== pkgName ||
-    metadata.protocolVersion !== DOCUMENT_SERVICE_PROTOCOL_VERSION ||
-    (options?.expectedVersion !== undefined && metadata.version !== options.expectedVersion)
-  ) {
-    throw new Error("Incompatible document service package");
-  }
-  const exe = exeName("timeline-document-service", platform);
-  const inBin = pathOps.join(pkgDir, "bin", exe);
-  if (exists(inBin)) {
-    return inBin;
   }
   return null;
 }

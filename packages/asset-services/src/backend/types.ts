@@ -11,7 +11,11 @@ import type { CollectLinkedAssetsResult } from "../project-asset.js";
 import type { TextDocumentCause } from "../text-documents.js";
 import type { ThumbnailSource } from "../thumbnail.js";
 
-export type { AssetReferenceHit, AssetReferenceSourceKind } from "../asset-references.js";
+export type {
+  AssetReferenceHit,
+  AssetReferenceSourceKind,
+  UndoAssetReferenceDocument
+} from "../asset-references.js";
 export type { CollectLinkedAssetsResult } from "../project-asset.js";
 export type { TextDocumentCause } from "../text-documents.js";
 
@@ -54,21 +58,54 @@ export class AssetUnsupportedError extends AssetBackendError {
   }
 }
 
-/** Raised when deleting an asset or folder is refused because a surviving document, draft, or entity references it. */
+/** Structured reason codes attached to `AssetInUseError`. */
+export type AssetInUseReason = "undo_history_only";
+
+/** One document whose undo/redo history references a deleting asset. */
+export interface AssetInUseUndoDocument {
+  readonly kind: string;
+  readonly id: string;
+  readonly name: string | null;
+  readonly assetIds: readonly string[];
+}
+
+/** Raised when deleting an asset or folder is refused because a surviving document, draft, undo history, or entity references it. */
 export class AssetInUseError extends AssetBackendError {
   readonly references: readonly AssetReferenceHit[];
+  readonly reason?: AssetInUseReason;
+  readonly documents?: readonly AssetInUseUndoDocument[];
 
   constructor(
     message: string,
-    references: readonly AssetReferenceHit[] = []
+    references: readonly AssetReferenceHit[] = [],
+    options?: {
+      readonly reason?: AssetInUseReason;
+      readonly documents?: readonly AssetInUseUndoDocument[];
+    }
   ) {
+    const details: Record<string, unknown> = {};
+    if (references.length > 0) {
+      details["references"] = references;
+    }
+    if (options?.reason !== undefined) {
+      details["reason"] = options.reason;
+    }
+    if (options?.documents !== undefined) {
+      details["documents"] = options.documents;
+    }
     super(
       "in_use",
       message,
-      references.length > 0 ? { references } : undefined
+      Object.keys(details).length > 0 ? details : undefined
     );
     this.name = "AssetInUseError";
     this.references = references;
+    if (options?.reason !== undefined) {
+      this.reason = options.reason;
+    }
+    if (options?.documents !== undefined) {
+      this.documents = options.documents;
+    }
   }
 }
 
@@ -422,7 +459,12 @@ export interface AssetBackend {
 
   // Mutate / delete
   update(input: UpdateAssetInput): Promise<Asset>;
-  delete(args: { userId: string; id: string; force?: boolean }): Promise<{ deleted_asset_ids: string[] }>;
+  delete(args: {
+    userId: string;
+    id: string;
+    force?: boolean;
+    clearUndoReferences?: boolean;
+  }): Promise<{ deleted_asset_ids: string[] }>;
 
   // External & cross-project
   createExternal(input: CreateExternalAssetInput): Promise<Asset>;

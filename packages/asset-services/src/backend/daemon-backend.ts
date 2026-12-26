@@ -200,7 +200,8 @@ const ASSET_REFERENCE_SOURCE_KINDS: ReadonlySet<string> = new Set([
   "entity",
   "game",
   "draft",
-  "saved_document"
+  "saved_document",
+  "document_undo_entry"
 ]);
 
 function isAssetReferenceSourceKind(
@@ -442,11 +443,41 @@ export function mapDaemonError(
   const retryable = cause["retryable"] === true;
 
   switch (code) {
-    case "in_use":
+    case "in_use": {
+      const reason =
+        details?.["reason"] === "undo_history_only"
+          ? ("undo_history_only" as const)
+          : undefined;
+      const rawDocuments = details?.["documents"];
+      const documents = Array.isArray(rawDocuments)
+        ? rawDocuments.filter(isRecord).flatMap((doc) => {
+            const kind = doc["kind"];
+            const id = doc["id"];
+            if (!isString(kind) || !isString(id)) {
+              return [];
+            }
+            return [
+              {
+                kind,
+                id,
+                name: isString(doc["name"]) ? doc["name"] : null,
+                assetIds: Array.isArray(doc["assetIds"])
+                  ? doc["assetIds"].filter(isString)
+                  : context?.assetId
+                    ? [context.assetId]
+                    : []
+              }
+            ];
+          })
+        : undefined;
       throw new AssetInUseError(
         message,
-        parseReferenceHits(details, message, context?.assetId)
+        parseReferenceHits(details, message, context?.assetId),
+        reason !== undefined || documents !== undefined
+          ? { reason, documents }
+          : undefined
       );
+    }
     case "conflict":
     case "file_changed":
       throw new AssetConflictError(message, details);
@@ -1944,10 +1975,18 @@ export class DaemonAssetBackend implements AssetBackend {
     userId: string;
     id: string;
     force?: boolean;
+    clearUndoReferences?: boolean;
   }): Promise<{ deleted_asset_ids: string[] }> {
     this.assertOwnerOrNotFound(args.userId);
     try {
-      const reply = await this.callDaemon("assets.delete", { id: args.id });
+      const reply = await this.callDaemon(
+        "assets.delete",
+        defined({
+          id: args.id,
+          clearUndoReferences:
+            args.clearUndoReferences === true ? true : undefined
+        })
+      );
       const raw = replyBody(reply);
       if (
         !isRecord(raw) ||

@@ -59,10 +59,14 @@ import {
 } from "../asset-paths.js";
 import {
   AssetReferenceCheckUnavailableError,
+  deleteSelfOwnedAssetDocumentHistory,
   findSavedAssetReferences,
   findSavedDbAssetReferences,
   formatAssetInUseMessage,
-  scanSavedFilesystemAssetReferences
+  pruneDocumentUndoReferences,
+  scanSavedFilesystemAssetReferences,
+  undoHitsToAssetReferenceHits,
+  type UndoAssetReferenceDocument
 } from "../asset-references.js";
 import {
   AssetCopyError,
@@ -170,6 +174,30 @@ const EXTERNAL_OWNED_KEYS: readonly string[] = [
   COLLECT_PATH_KEY,
   PENDING_UPLOAD_METADATA_KEY
 ];
+
+function createUndoOnlyAssetInUseError(
+  undoHits: readonly UndoAssetReferenceDocument[]
+): AssetInUseError {
+  const references = undoHitsToAssetReferenceHits(undoHits);
+  const documents = undoHits.map((entry) => ({
+    kind: entry.kind,
+    id: entry.documentId,
+    name: entry.documentName,
+    assetIds: [...entry.assetIds]
+  }));
+  const summary = documents
+    .slice(0, 3)
+    .map((doc) =>
+      doc.name ? `${doc.kind} "${doc.name}"` : `${doc.kind} ${doc.id}`
+    )
+    .join(", ");
+  const extra = documents.length > 3 ? ` (+${documents.length - 3} more)` : "";
+  return new AssetInUseError(
+    `Asset is referenced only in document undo history (${summary}${extra}). Pass clearUndoReferences to prune those undo entries and delete it.`,
+    references,
+    { reason: "undo_history_only", documents }
+  );
+}
 
 /**
  * Strip server-owned pending-upload tokens from caller-supplied metadata so
@@ -1697,8 +1725,10 @@ export class WorkspaceAssetBackend implements AssetBackend {
     userId: string;
     id: string;
     force?: boolean;
+    clearUndoReferences?: boolean;
   }): Promise<{ deleted_asset_ids: string[] }> {
     const force = args.force === true;
+    const clearUndoReferences = args.clearUndoReferences === true;
     const directory = parseProjectDirectoryId(args.id);
     if (directory) {
       await requireOwnProject(args.userId, directory.projectId);
@@ -1706,7 +1736,8 @@ export class WorkspaceAssetBackend implements AssetBackend {
         const deleted = await this.deleteProjectDirectory(
           args.userId,
           directory,
-          force
+          force,
+          clearUndoReferences
         );
         return { deleted_asset_ids: [...deleted, args.id] };
       } catch (error) {
@@ -1730,7 +1761,8 @@ export class WorkspaceAssetBackend implements AssetBackend {
         const deleted = await this.deleteProjectDirectory(
           args.userId,
           { projectId: found.project_id, path },
-          force
+          force,
+          clearUndoReferences
         );
         return { deleted_asset_ids: deleted };
       }
@@ -1738,13 +1770,18 @@ export class WorkspaceAssetBackend implements AssetBackend {
         const deleted = await this.deleteLegacyFolderTree(
           args.userId,
           found.id,
-          force
+          force,
+          clearUndoReferences
         );
         return { deleted_asset_ids: deleted };
       }
 
       return await withAssetLock(args.userId, found.id, async () => {
-        const deletedId = await this.deleteAssetAtomically(found, force);
+        const deletedId = await this.deleteAssetAtomically(
+          found,
+          force,
+          clearUndoReferences
+        );
         return { deleted_asset_ids: [deletedId] };
       });
     } catch (error) {
@@ -2040,9 +2077,10 @@ export class WorkspaceAssetBackend implements AssetBackend {
           if (refs.length === 0) {
             await runInDbTransaction(async () => {
               const txDb = await findSavedDbAssetReferences(args.userId, [row.id]);
-              if (txDb.hits.length > 0) {
+              if (txDb.hits.length > 0 || txDb.undoHits.length > 0) {
                 return;
               }
+              await deleteSelfOwnedAssetDocumentHistory([row.id]);
               await TextDocumentVersion.deleteForAsset(row.id);
               await row.delete();
               pruned += 1;
@@ -2327,7 +2365,8 @@ export class WorkspaceAssetBackend implements AssetBackend {
 
   private async deleteAssetAtomically(
     asset: Asset,
-    force: boolean
+    force: boolean,
+    clearUndoReferences: boolean
   ): Promise<string> {
     let committedRow: Asset | null = null;
     await withLockedAssetRow(asset, async (current) => {
@@ -2351,6 +2390,9 @@ export class WorkspaceAssetBackend implements AssetBackend {
         );
         if (preFs.length > 0) {
           throw new AssetInUseError(formatAssetInUseMessage(preFs), preFs);
+        }
+        if (preDb.undoHits.length > 0 && !clearUndoReferences) {
+          throw createUndoOnlyAssetInUseError(preDb.undoHits);
         }
       }
 
@@ -2378,7 +2420,17 @@ export class WorkspaceAssetBackend implements AssetBackend {
                 txDb.hits
               );
             }
+            if (txDb.undoHits.length > 0) {
+              if (!clearUndoReferences) {
+                throw createUndoOnlyAssetInUseError(txDb.undoHits);
+              }
+              await pruneDocumentUndoReferences(
+                txCurrent.user_id,
+                txDb.undoHits
+              );
+            }
           }
+          await deleteSelfOwnedAssetDocumentHistory([txCurrent.id]);
           await TextDocumentVersion.deleteForAsset(txCurrent.id);
           await txCurrent.delete();
         });
@@ -2399,7 +2451,8 @@ export class WorkspaceAssetBackend implements AssetBackend {
   private async deleteProjectDirectory(
     userId: string,
     ref: ProjectDirectoryRef,
-    force: boolean
+    force: boolean,
+    clearUndoReferences: boolean
   ): Promise<string[]> {
     const { deleted, deletedAssets, hasWorkspace } = await withProjectFolderLock(
       userId,
@@ -2429,6 +2482,9 @@ export class WorkspaceAssetBackend implements AssetBackend {
           if (preFs.length > 0) {
             throw new AssetInUseError(formatAssetInUseMessage(preFs), preFs);
           }
+          if (preDb.undoHits.length > 0 && !clearUndoReferences) {
+            throw createUndoOnlyAssetInUseError(preDb.undoHits);
+          }
         }
 
         const stagedFiles: Array<{
@@ -2452,6 +2508,17 @@ export class WorkspaceAssetBackend implements AssetBackend {
                   txDb.hits
                 );
               }
+              if (txDb.undoHits.length > 0) {
+                if (!clearUndoReferences) {
+                  throw createUndoOnlyAssetInUseError(txDb.undoHits);
+                }
+                await pruneDocumentUndoReferences(userId, txDb.undoHits);
+              }
+            }
+            if (assets.length > 0) {
+              await deleteSelfOwnedAssetDocumentHistory(
+                assets.map((asset) => asset.id)
+              );
             }
             for (const asset of assets) {
               await TextDocumentVersion.deleteForAsset(asset.id);
@@ -2488,7 +2555,8 @@ export class WorkspaceAssetBackend implements AssetBackend {
   private async deleteLegacyFolderTree(
     userId: string,
     folderId: string,
-    force: boolean
+    force: boolean,
+    clearUndoReferences: boolean
   ): Promise<string[]> {
     const tree: Asset[] = [];
     const visited = new Set<string>();
@@ -2527,6 +2595,9 @@ export class WorkspaceAssetBackend implements AssetBackend {
       if (preFs.length > 0) {
         throw new AssetInUseError(formatAssetInUseMessage(preFs), preFs);
       }
+      if (preDb.undoHits.length > 0 && !clearUndoReferences) {
+        throw createUndoOnlyAssetInUseError(preDb.undoHits);
+      }
     }
 
     const stagedFiles: Array<{
@@ -2552,6 +2623,18 @@ export class WorkspaceAssetBackend implements AssetBackend {
               txDb.hits
             );
           }
+          if (txDb.undoHits.length > 0) {
+            if (!clearUndoReferences) {
+              throw createUndoOnlyAssetInUseError(txDb.undoHits);
+            }
+            await pruneDocumentUndoReferences(userId, txDb.undoHits);
+          }
+        }
+        const nonFolderIds = tree
+          .filter((member) => member.content_type !== "folder")
+          .map((member) => member.id);
+        if (nonFolderIds.length > 0) {
+          await deleteSelfOwnedAssetDocumentHistory(nonFolderIds);
         }
         for (const member of tree) {
           if (member.content_type !== "folder") {

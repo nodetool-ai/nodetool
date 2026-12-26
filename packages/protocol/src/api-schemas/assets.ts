@@ -384,7 +384,8 @@ export type CopyToProjectOutput = z.infer<typeof copyToProjectOutput>;
 // Cascading delete: folders remove all contents recursively. Response
 // carries every id that was deleted so clients can invalidate caches.
 export const deleteInput = z.object({
-  id: z.string().min(1)
+  id: z.string().min(1),
+  clearUndoReferences: z.boolean().optional()
 });
 export type DeleteInput = z.infer<typeof deleteInput>;
 

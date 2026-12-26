@@ -3,11 +3,11 @@
  * for `WorkspaceDocumentBackend` (D2 §1, D2 §2, D3 §2, D4 §1).
  *
  * Executes stateless per-call transitions through the shared Qt-free C++20
- * `nodetool_workflow_core`, `nodetool_script_core`, and `nodetool_storyboard_core`
- * via the native N-API v8 addon (with automatic or explicit `forceWasm: true`
- * fallback to `@nodetool-ai/document-cores-wasm`), eliminating TypeScript
- * reducer duplication while keeping zero resident per-tenant handles alive on
- * Cloud servers.
+ * `nodetool_workflow_core`, `nodetool_script_core`, `nodetool_storyboard_core`,
+ * and `nodetool_timeline_core` via the native N-API v8 addon (with automatic or
+ * explicit `forceWasm: true` fallback to `@nodetool-ai/document-cores-wasm`),
+ * eliminating TypeScript reducer duplication while keeping zero resident
+ * per-tenant handles alive on Cloud servers.
  */
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -16,15 +16,18 @@ import {
   NT_DOC_STATUS,
   loadScriptCore,
   loadStoryboardCore,
+  loadTimelineCore,
   loadWorkflowCore,
   tryLoadNapiScriptCore,
   tryLoadNapiStoryboardCore,
+  tryLoadNapiTimelineCore,
   tryLoadNapiWorkflowCore,
   type DocumentCoreBackendKind,
   type DocumentCoreCallResult,
   type LoadDocumentCoreOptions,
   type ScriptCoreModule,
   type StoryboardCoreModule,
+  type TimelineCoreModule,
   type WorkflowCoreModule
 } from "@nodetool-ai/document-cores";
 import type {
@@ -34,15 +37,19 @@ import type {
   DocumentCoreComposeForwardArgs,
   DocumentCoreEvaluator,
   DocumentCoreOpEvalArgs,
+  DocumentCoreRebaseOpArgs,
   DocumentCoreTransitionResult
 } from "@nodetool-ai/document-services/backend";
 import {
+  classifyTimelineDeltaDomain,
   documentConflictCodeSchema,
   isRecord,
   isString,
   type DocumentConflictCode,
   type DocumentDelta,
-  type LiveDocumentKind
+  type LiveDocumentKind,
+  type TimelineDocumentDelta,
+  type TimelineMutationDomain
 } from "@nodetool-ai/protocol";
 
 export interface NativeDocumentCoreEvaluatorOptions {
@@ -131,10 +138,15 @@ function extractIdMap(
   return count > 0 ? out : undefined;
 }
 
-type SupportedNativeKind = "workflow" | "script" | "storyboard";
+type SupportedNativeKind = "workflow" | "script" | "storyboard" | "timeline";
 
 function isSupportedNativeKind(kind: LiveDocumentKind): kind is SupportedNativeKind {
-  return kind === "workflow" || kind === "script" || kind === "storyboard";
+  return (
+    kind === "workflow" ||
+    kind === "script" ||
+    kind === "storyboard" ||
+    kind === "timeline"
+  );
 }
 
 function mapTransitionResult(
@@ -536,6 +548,231 @@ function composeStoryboardDeltas(
   return JSON.stringify(composed);
 }
 
+interface TimelineIndexedDeltaCollection {
+  removed: string[];
+  inserted: Array<Record<string, unknown>>;
+  order?: string[];
+  present?: boolean;
+}
+
+function mergeTimelineIndexedCollection(
+  earlierRemoved: unknown,
+  earlierInserted: unknown,
+  earlierOrder: unknown,
+  earlierPresent: unknown,
+  nextRemoved: unknown,
+  nextInserted: unknown,
+  nextOrder: unknown,
+  nextPresent: unknown,
+  itemKey: "clip" | "track" | "marker" | "mediaTrack"
+): TimelineIndexedDeltaCollection | undefined {
+  const hasEarlier =
+    Array.isArray(earlierRemoved) ||
+    Array.isArray(earlierInserted) ||
+    Array.isArray(earlierOrder) ||
+    typeof earlierPresent === "boolean";
+  const hasNext =
+    Array.isArray(nextRemoved) ||
+    Array.isArray(nextInserted) ||
+    Array.isArray(nextOrder) ||
+    typeof nextPresent === "boolean";
+  if (!hasEarlier && !hasNext) {
+    return undefined;
+  }
+
+  const removed = new Set<string>();
+  const addedOnly = new Set<string>();
+  const insertedById = new Map<
+    string,
+    { index: number; item: Record<string, unknown> }
+  >();
+
+  if (Array.isArray(earlierRemoved)) {
+    for (const id of earlierRemoved) {
+      if (isString(id)) {
+        removed.add(id);
+      }
+    }
+  }
+  if (Array.isArray(earlierInserted)) {
+    for (const entry of earlierInserted) {
+      if (
+        !isRecord(entry) ||
+        typeof entry["index"] !== "number" ||
+        !isRecord(entry[itemKey])
+      ) {
+        continue;
+      }
+      const item = entry[itemKey] as Record<string, unknown>;
+      const id = item["id"];
+      if (!isString(id)) continue;
+      if (!removed.has(id)) {
+        addedOnly.add(id);
+      }
+      insertedById.set(id, { index: entry["index"], item });
+    }
+  }
+
+  if (Array.isArray(nextRemoved)) {
+    for (const id of nextRemoved) {
+      if (!isString(id)) continue;
+      insertedById.delete(id);
+      if (addedOnly.has(id)) {
+        addedOnly.delete(id);
+      } else {
+        removed.add(id);
+      }
+    }
+  }
+  if (Array.isArray(nextInserted)) {
+    for (const entry of nextInserted) {
+      if (
+        !isRecord(entry) ||
+        typeof entry["index"] !== "number" ||
+        !isRecord(entry[itemKey])
+      ) {
+        continue;
+      }
+      const item = entry[itemKey] as Record<string, unknown>;
+      const id = item["id"];
+      if (!isString(id)) continue;
+      insertedById.set(id, { index: entry["index"], item });
+    }
+  }
+
+  const inserted = [...insertedById.values()]
+    .sort((a, b) => a.index - b.index)
+    .map(({ index, item }) => ({ index, [itemKey]: item }));
+
+  const order = Array.isArray(nextOrder)
+    ? nextOrder.filter(isString)
+    : Array.isArray(earlierOrder)
+      ? earlierOrder.filter(isString)
+      : undefined;
+  const present =
+    typeof nextPresent === "boolean"
+      ? nextPresent
+      : typeof earlierPresent === "boolean"
+        ? earlierPresent
+        : undefined;
+
+  if (
+    removed.size === 0 &&
+    inserted.length === 0 &&
+    order === undefined &&
+    present === undefined
+  ) {
+    return undefined;
+  }
+
+  return {
+    removed: [...removed],
+    inserted,
+    ...(order !== undefined && { order }),
+    ...(present !== undefined && { present })
+  };
+}
+
+function mergeTimelineNestedRowDelta(
+  earlier: unknown,
+  next: unknown,
+  itemKey: "track" | "marker" | "mediaTrack"
+): TimelineIndexedDeltaCollection | undefined {
+  const earlierObj = isRecord(earlier) ? earlier : null;
+  const nextObj = isRecord(next) ? next : null;
+  if (!earlierObj && !nextObj) {
+    return undefined;
+  }
+  return mergeTimelineIndexedCollection(
+    earlierObj?.["removed"],
+    earlierObj?.["inserted"],
+    earlierObj?.["order"],
+    earlierObj?.["present"],
+    nextObj?.["removed"],
+    nextObj?.["inserted"],
+    nextObj?.["order"],
+    nextObj?.["present"],
+    itemKey
+  );
+}
+
+/**
+ * Composes two sequential `TimelineDocumentDelta` payloads into a single net
+ * forward delta for 500 ms `groupId` undo coalescing.
+ */
+export function composeTimelineDeltas(
+  earlierForwardPayload: string,
+  nextForwardPayload: string
+): string {
+  const earlier = parseEnvelope(earlierForwardPayload);
+  const next = parseEnvelope(nextForwardPayload);
+  if (
+    !earlier ||
+    !next ||
+    earlier["kind"] !== "timeline" ||
+    next["kind"] !== "timeline"
+  ) {
+    return nextForwardPayload;
+  }
+
+  const composed: Record<string, unknown> = { kind: "timeline" };
+  const clips = mergeTimelineIndexedCollection(
+    earlier["removed"],
+    earlier["inserted"],
+    earlier["clipOrder"],
+    earlier["clipsPresent"],
+    next["removed"],
+    next["inserted"],
+    next["clipOrder"],
+    next["clipsPresent"],
+    "clip"
+  );
+  if (clips) {
+    if (clips.removed.length > 0) composed["removed"] = clips.removed;
+    if (clips.inserted.length > 0) composed["inserted"] = clips.inserted;
+    if (clips.order !== undefined) composed["clipOrder"] = clips.order;
+    if (clips.present !== undefined) composed["clipsPresent"] = clips.present;
+  }
+
+  const tracks = mergeTimelineNestedRowDelta(
+    earlier["tracks"],
+    next["tracks"],
+    "track"
+  );
+  if (tracks) composed["tracks"] = tracks;
+
+  const markers = mergeTimelineNestedRowDelta(
+    earlier["markers"],
+    next["markers"],
+    "marker"
+  );
+  if (markers) composed["markers"] = markers;
+
+  const mediaTracks = mergeTimelineNestedRowDelta(
+    earlier["mediaTracks"],
+    next["mediaTracks"],
+    "mediaTrack"
+  );
+  if (mediaTracks) composed["mediaTracks"] = mediaTracks;
+
+  const metadata = mergeMetaSection(earlier["metadata"], next["metadata"]);
+  if (metadata && (Object.keys(metadata.set).length > 0 || metadata.unset.length > 0)) {
+    composed["metadata"] = metadata;
+  }
+
+  return JSON.stringify(composed);
+}
+
+const TIMELINE_DOMAIN_REPRESENTATIVE_OP: Readonly<
+  Record<TimelineMutationDomain, string>
+> = {
+  markers: "markers.add",
+  clips: "moveClips",
+  tracks: "createTrack",
+  meta: "setTimelineMeta",
+  global: "replaceTimeline"
+};
+
 async function resolveCoreModule<T>(
   options: NativeDocumentCoreEvaluatorOptions,
   loadCore: (opts?: LoadDocumentCoreOptions) => Promise<T>,
@@ -586,9 +823,9 @@ async function resolveCoreModule<T>(
 
 /**
  * Create a `DocumentCoreEvaluator` backed by `@nodetool-ai/document-cores`
- * (C++20 `nodetool_workflow_core`, `nodetool_script_core`, and
- * `nodetool_storyboard_core` via N-API v8, with automatic or forced WASM
- * fallback).
+ * (C++20 `nodetool_workflow_core`, `nodetool_script_core`,
+ * `nodetool_storyboard_core`, and `nodetool_timeline_core` via N-API v8, with
+ * automatic or forced WASM fallback).
  */
 export function createNativeDocumentCoreEvaluator(
   options: NativeDocumentCoreEvaluatorOptions = {}
@@ -596,6 +833,7 @@ export function createNativeDocumentCoreEvaluator(
   let workflowCorePromise: Promise<WorkflowCoreModule> | null = null;
   let scriptCorePromise: Promise<ScriptCoreModule> | null = null;
   let storyboardCorePromise: Promise<StoryboardCoreModule> | null = null;
+  let timelineCorePromise: Promise<TimelineCoreModule> | null = null;
 
   const getWorkflowCore = (): Promise<WorkflowCoreModule> => {
     workflowCorePromise ??= resolveCoreModule(
@@ -622,6 +860,15 @@ export function createNativeDocumentCoreEvaluator(
       tryLoadNapiStoryboardCore
     );
     return storyboardCorePromise;
+  };
+
+  const getTimelineCore = (): Promise<TimelineCoreModule> => {
+    timelineCorePromise ??= resolveCoreModule(
+      options,
+      loadTimelineCore,
+      tryLoadNapiTimelineCore
+    );
+    return timelineCorePromise;
   };
 
   return {
@@ -667,8 +914,18 @@ export function createNativeDocumentCoreEvaluator(
         const res = core.evaluateScriptOp(docJson, opJson, idSeed, batchOpIndex);
         return mapTransitionResult(kind, res);
       }
-      const core = await getStoryboardCore();
-      const res = core.evaluateStoryboardOp(
+      if (kind === "storyboard") {
+        const core = await getStoryboardCore();
+        const res = core.evaluateStoryboardOp(
+          docJson,
+          opJson,
+          idSeed,
+          batchOpIndex
+        );
+        return mapTransitionResult(kind, res);
+      }
+      const core = await getTimelineCore();
+      const res = core.evaluateTimelineOp(
         docJson,
         opJson,
         idSeed,
@@ -708,8 +965,13 @@ export function createNativeDocumentCoreEvaluator(
         const res = core.evaluateScriptBatch(docJson, opsJson, idSeed);
         return mapTransitionResult(kind, res);
       }
-      const core = await getStoryboardCore();
-      const res = core.evaluateStoryboardBatch(docJson, opsJson, idSeed);
+      if (kind === "storyboard") {
+        const core = await getStoryboardCore();
+        const res = core.evaluateStoryboardBatch(docJson, opsJson, idSeed);
+        return mapTransitionResult(kind, res);
+      }
+      const core = await getTimelineCore();
+      const res = core.evaluateTimelineBatch(docJson, opsJson, idSeed);
       return mapTransitionResult(kind, res);
     },
 
@@ -741,9 +1003,12 @@ export function createNativeDocumentCoreEvaluator(
       } else if (kind === "script") {
         const core = await getScriptCore();
         res = core.applyScriptDelta(docJson, payload);
-      } else {
+      } else if (kind === "storyboard") {
         const core = await getStoryboardCore();
         res = core.applyStoryboardDelta(docJson, payload);
+      } else {
+        const core = await getTimelineCore();
+        res = core.applyTimelineDelta(docJson, payload);
       }
       const envelope = parseEnvelope(res.json);
       if (res.status !== NT_DOC_STATUS.OK || !envelope || envelope["ok"] !== true) {
@@ -763,6 +1028,56 @@ export function createNativeDocumentCoreEvaluator(
         nextDocumentJson: JSON.stringify(nextDocument),
         ...(appliedDelta !== null && { delta: appliedDelta as DocumentDelta })
       };
+    },
+
+    async tryRebaseIndependentOp({
+      kind,
+      document,
+      op,
+      idSeed,
+      batchOpIndex = 0,
+      allowIndependent,
+      interveningDeltas
+    }: DocumentCoreRebaseOpArgs): Promise<DocumentCoreTransitionResult | null> {
+      if (kind !== "timeline" || allowIndependent !== true) {
+        return null;
+      }
+      if (interveningDeltas.length === 0) {
+        return null;
+      }
+      const core = await getTimelineCore();
+      const opJson = JSON.stringify(op);
+      for (const entry of interveningDeltas) {
+        if (
+          entry.deltaOmitted ||
+          !entry.delta ||
+          entry.delta.kind !== "timeline"
+        ) {
+          return null;
+        }
+        const interveningDomain = classifyTimelineDeltaDomain(
+          entry.delta as TimelineDocumentDelta
+        );
+        const representativeOp =
+          TIMELINE_DOMAIN_REPRESENTATIVE_OP[interveningDomain];
+        const check = core.areTimelineOpsIndependent(opJson, representativeOp);
+        const envelope = parseEnvelope(check.json);
+        if (
+          check.status !== NT_DOC_STATUS.OK ||
+          !envelope ||
+          envelope["ok"] !== true ||
+          envelope["independent"] !== true
+        ) {
+          return null;
+        }
+      }
+      const res = core.evaluateTimelineOp(
+        JSON.stringify(document),
+        opJson,
+        idSeed,
+        batchOpIndex
+      );
+      return mapTransitionResult("timeline", res);
     },
 
     composeForwardPayload({
@@ -785,6 +1100,9 @@ export function createNativeDocumentCoreEvaluator(
           earlierForwardPayload,
           nextForwardPayload
         );
+      }
+      if (kind === "timeline") {
+        return composeTimelineDeltas(earlierForwardPayload, nextForwardPayload);
       }
       return nextForwardPayload;
     }

@@ -1,7 +1,7 @@
 {
   "name": "@nodetool-ai/service-runtime",
   "version": "0.8.21",
-  "description": "Node runtime client for shared native document sessions and daemon-backed asset drafts",
+  "description": "Node runtime helpers for connecting to nodetool-daemon and resolving native-runtime platform packages",
   "type": "module",
   "engines": {
     "node": ">=22.0.0"

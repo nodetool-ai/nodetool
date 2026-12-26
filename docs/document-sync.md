@@ -53,12 +53,14 @@ least five minutes old, and keeps the newest 20.
 
 ## Live operation sessions
 
-Server-backed workflows, scripts, and storyboards support live operation
-sessions through code-split `@nodetool-ai/document-cores-wasm` handles:
+Server-backed workflows, scripts, storyboards, and timelines support live
+operation sessions through code-split `@nodetool-ai/document-cores-wasm`
+handles:
 
 - Workflows: [`web/src/stores/workflowLiveSession.ts`](https://github.com/nodetool-ai/nodetool/blob/main/web/src/stores/workflowLiveSession.ts) (`workflow.wasm`). Offline scratch workflows stay local to `NodeStore.ts` and `workflowMerge.ts`.
 - Scripts: [`web/src/stores/script/scriptLiveSession.ts`](https://github.com/nodetool-ai/nodetool/blob/main/web/src/stores/script/scriptLiveSession.ts) (`script.wasm`, attached to `ScriptStore.ts`). Detached drafts stay local to `ScriptStore.ts` and `documentHistory.ts`.
 - Storyboards: [`web/src/stores/storyboard/storyboardLiveSession.ts`](https://github.com/nodetool-ai/nodetool/blob/main/web/src/stores/storyboard/storyboardLiveSession.ts) (`storyboard.wasm`, attached to `StoryboardStore.ts`). Detached drafts stay local to `StoryboardStore.ts` and `documentHistory.ts`.
+- Timelines: [`web/src/stores/timeline/timelineLiveSession.ts`](https://github.com/nodetool-ai/nodetool/blob/main/web/src/stores/timeline/timelineLiveSession.ts) (`timeline.wasm`, attached to `TimelineStore.ts`). Detached drafts stay local to `TimelineStore.ts` and its temporal undo store.
 
 When attached, local edits apply immediately against the lazy-loaded WASM
 handle and commit through the `documents.live.*` tRPC procedures (`getSnapshot`,

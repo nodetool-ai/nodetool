@@ -7,7 +7,6 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import {
-  documentServiceBinary,
   graphRunnerBinary,
   graphRunnerGuestBundle,
   isSupportedNativeRuntimePlatform,
@@ -34,7 +33,6 @@ describe("native-runtime binary and guest locators", () => {
     expect(graphRunnerBinary(undefined, { env: { NODETOOL_GRAPH_RUNNER: "/env/legacy" } })).toBe("/env/legacy");
     expect(graphRunnerGuestBundle("/custom/guest.js")).toBe("/custom/guest.js");
     expect(graphRunnerGuestBundle(undefined, { env: { NODETOOL_GUEST_BUNDLE: "/env/guest.js" } })).toBe("/env/guest.js");
-    expect(documentServiceBinary(undefined, { env: { NODETOOL_DOCUMENT_SERVICE_PATH: "/env/doc" } })).toBe("/env/doc");
   });
 
   it("falls back to guest.bin or guest.js beside runnerPath when package bundle is absent", () => {
@@ -67,14 +65,13 @@ describe("native-runtime binary and guest locators", () => {
     ).toBe("/build/guest.js");
   });
 
-  it("resolves graph-runner and document-service from @nodetool-ai/native-runtime-<target> and guest.js from host package", () => {
+  it("resolves graph-runner from @nodetool-ai/native-runtime-<target> and guest.js from host package", () => {
     const pkgDir = "/app/node_modules/@nodetool-ai/native-runtime-linux-x64";
     const runner = `${pkgDir}/bin/nodetool-graph-runner`;
-    const docSvc = `${pkgDir}/bin/timeline-document-service`;
     const manifest = `${pkgDir}/package.json`;
     const hostRoot = "/app/node_modules/@nodetool-ai/native-runtime";
     const guest = `${hostRoot}/modules/guest.js`;
-    const files = new Set([runner, docSvc, manifest, guest]);
+    const files = new Set([runner, manifest, guest]);
 
     expect(
       graphRunnerBinary(undefined, {
@@ -98,33 +95,6 @@ describe("native-runtime binary and guest locators", () => {
         resolvePackageDir: () => null
       })
     ).toBe(guest);
-
-    expect(
-      documentServiceBinary(undefined, {
-        platform: "linux",
-        arch: "x64",
-        env: {},
-        expectedVersion: "0.8.21",
-        exists: (p) => files.has(p),
-        readFile: () => JSON.stringify({ name: "@nodetool-ai/native-runtime-linux-x64", version: "0.8.21", protocolVersion: 2 }),
-        resolvePackageDir: (name) => (name === "@nodetool-ai/native-runtime-linux-x64" ? pkgDir : null)
-      })
-    ).toBe(docSvc);
-  });
-
-  it("rejects incompatible document-service protocolVersion or version", () => {
-    const pkgDir = "/app/node_modules/@nodetool-ai/native-runtime-darwin-arm64";
-    expect(() =>
-      documentServiceBinary(undefined, {
-        platform: "darwin",
-        arch: "arm64",
-        env: {},
-        expectedVersion: "0.8.21",
-        exists: () => true,
-        readFile: () => JSON.stringify({ name: "@nodetool-ai/native-runtime-darwin-arm64", version: "0.8.21", protocolVersion: 1 }),
-        resolvePackageDir: () => pkgDir
-      })
-    ).toThrow("Incompatible document service package");
   });
 
   it("uses .exe suffix on win32", () => {

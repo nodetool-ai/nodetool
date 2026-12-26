@@ -175,11 +175,7 @@ const VENDORED_BY_SERVICE = {
   daemon: [
     { name: "miniaudio", files: () => [join(GAME_LICENSES, "miniaudio-LICENSE")] }
   ],
-  "native-runtime": [
-    { name: "Yoga", files: () => [join(ROOT, "native/timeline-player/third_party/yoga/LICENSE")] },
-    { name: "miniaudio", files: () => [join(GAME_LICENSES, "miniaudio-LICENSE")] },
-    { name: "FilmCraft", files: () => [join(ROOT, "native/timeline/licenses/FilmCraft-MIT.txt")] }
-  ]
+  "native-runtime": []
 };
 
 /** Default CMake build directories per sub-target. */
@@ -187,14 +183,13 @@ export const DEFAULT_BUILD_DIRS = {
   daemon: "native/daemon/build-release",
   realtime: "native/realtime/build-release",
   "mcp-relay": "native/mcp/build-release",
-  "graph-runner": "native/graph-runner/build-release",
-  "document-service": "native/timeline/build-document-service"
+  "graph-runner": "native/graph-runner/build-release"
 };
 
 /** Default CMake build directory list inspected for each family. */
 export const DEFAULT_FAMILY_BUILD_DIRS = {
   daemon: [DEFAULT_BUILD_DIRS.daemon, DEFAULT_BUILD_DIRS.realtime, DEFAULT_BUILD_DIRS["mcp-relay"]],
-  "native-runtime": [DEFAULT_BUILD_DIRS["graph-runner"], DEFAULT_BUILD_DIRS["document-service"]]
+  "native-runtime": [DEFAULT_BUILD_DIRS["graph-runner"]]
 };
 
 /** Inspect CMake `_deps/*-src` folders in `build` and fail closed when missing or unknown. */

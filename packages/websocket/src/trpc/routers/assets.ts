@@ -866,7 +866,10 @@ export const assetsRouter = router({
       try {
         return await backend.delete({
           userId: ctx.userId,
-          id: input.id
+          id: input.id,
+          ...(input.clearUndoReferences !== undefined && {
+            clearUndoReferences: input.clearUndoReferences
+          })
         });
       } catch (error) {
         rethrowAssetBackendTrpcError(error);

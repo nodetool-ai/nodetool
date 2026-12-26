@@ -8,6 +8,8 @@ import {
   ImageDocument,
   Script,
   Storyboard,
+  TimelineSequence,
+  TimelineSequenceVersion,
   Workflow,
   WorkflowCollaborator,
   WorkflowVersion,
@@ -20,9 +22,12 @@ import {
   scripts,
   setScriptFileSync,
   setStoryboardFileSync,
+  setTimelineFileSync,
   storyboards,
+  timelineSequences,
   workflows
 } from "@nodetool-ai/models";
+import { AssetInUseError } from "@nodetool-ai/asset-services/backend";
 import {
   DaemonDocumentBackend,
   DocumentConflictError,
@@ -33,7 +38,14 @@ import {
   type DocumentCoreEvaluator,
   type DocumentDaemonClient
 } from "@nodetool-ai/document-services/backend";
-import { DOCUMENT_LIVE_REQUIRED_CAPABILITIES } from "@nodetool-ai/protocol";
+import {
+  areTimelineDomainsIndependent,
+  classifyTimelineDeltaDomain,
+  classifyTimelineOpDomain,
+  DOCUMENT_LIVE_REQUIRED_CAPABILITIES,
+  type TimelineDocumentDelta
+} from "@nodetool-ai/protocol";
+import { assetBackendErrorToHttpResponse } from "../src/lib/asset-backend.js";
 import {
   DrizzleDocumentPersistence,
   LOCAL_DAEMON_OWNER_ID,
@@ -70,6 +82,7 @@ function makeHexId(n: number): string {
 function createTestCoreEvaluator(): DocumentCoreEvaluator {
   const supported = new Set([
     "workflow",
+    "timeline",
     "script",
     "storyboard",
     "image_document",
@@ -259,6 +272,95 @@ function createTestCoreEvaluator(): DocumentCoreEvaluator {
         };
       }
 
+      if (kind === "timeline" && op.op === "markers.add") {
+        const markers = Array.isArray(next["markers"])
+          ? [...(next["markers"] as Array<Record<string, unknown>>)]
+          : [];
+        const markerId =
+          typeof op["id"] === "string" && op["id"].length > 0
+            ? op["id"]
+            : `m_${idSeed.slice(0, 8)}`;
+        const marker = {
+          id: markerId,
+          timeMs: Number(op["timeMs"] ?? 0),
+          ...(typeof op["label"] === "string" && { label: op["label"] })
+        };
+        markers.push(marker);
+        next["markers"] = markers;
+        const nextJson = JSON.stringify(next);
+        return {
+          ok: true,
+          changed: true,
+          nextDocument: next,
+          nextDocumentJson: nextJson,
+          payloadFormat: "delta",
+          forwardPayload: nextJson,
+          inversePayload: JSON.stringify(prev),
+          delta: {
+            kind: "timeline",
+            markers: {
+              removed: [],
+              inserted: [{ index: markers.length - 1, marker }]
+            }
+          },
+          idMap: { marker: markerId }
+        };
+      }
+
+      if (kind === "timeline" && op.op === "addClip") {
+        const clips = Array.isArray(next["clips"])
+          ? [...(next["clips"] as Array<Record<string, unknown>>)]
+          : [];
+        const rawClip = (op["clip"] ?? {}) as Record<string, unknown>;
+        const clipId =
+          typeof rawClip["id"] === "string" && rawClip["id"].length > 0
+            ? rawClip["id"]
+            : `c_${idSeed.slice(0, 8)}`;
+        const clip = { ...rawClip, id: clipId };
+        clips.push(clip);
+        next["clips"] = clips;
+        const nextJson = JSON.stringify(next);
+        return {
+          ok: true,
+          changed: true,
+          nextDocument: next,
+          nextDocumentJson: nextJson,
+          payloadFormat: "delta",
+          forwardPayload: nextJson,
+          inversePayload: JSON.stringify(prev),
+          delta: {
+            kind: "timeline",
+            removed: [],
+            inserted: [{ index: clips.length - 1, clip }]
+          },
+          idMap: { clip: clipId }
+        };
+      }
+
+      if (kind === "timeline" && op.op === "setTimelineMeta") {
+        const setFields: Record<string, unknown> = {};
+        for (const key of ["name", "fps", "width", "height", "durationMs"] as const) {
+          if (op[key] !== undefined) {
+            next[key] = op[key];
+            setFields[key] = op[key];
+          }
+        }
+        const nextJson = JSON.stringify(next);
+        return {
+          ok: true,
+          changed: true,
+          nextDocument: next,
+          nextDocumentJson: nextJson,
+          payloadFormat: "delta",
+          forwardPayload: nextJson,
+          inversePayload: JSON.stringify(prev),
+          delta: {
+            kind: "timeline",
+            metadata: { set: setFields, unset: [] }
+          }
+        };
+      }
+
       if (kind === "storyboard" && op.op === "assignShotMedia") {
         const shots = Array.isArray(next["shots"])
           ? (next["shots"] as Array<Record<string, unknown>>)
@@ -346,6 +448,32 @@ function createTestCoreEvaluator(): DocumentCoreEvaluator {
         delta: { kind, restored: true }
       };
     },
+    tryRebaseIndependentOp(args) {
+      if (args.kind !== "timeline") {
+        return null;
+      }
+      const incomingDomain = classifyTimelineOpDomain(args.op.op);
+      for (const entry of args.interveningDeltas) {
+        if (!entry.delta || entry.deltaOmitted) {
+          return null;
+        }
+        const interveningDomain = classifyTimelineDeltaDomain(
+          entry.delta as TimelineDocumentDelta
+        );
+        if (!areTimelineDomainsIndependent(incomingDomain, interveningDomain)) {
+          return null;
+        }
+      }
+      return this.applyOp({
+        kind: args.kind,
+        document: args.document,
+        op: args.op,
+        idSeed: args.idSeed,
+        batchOpIndex: args.batchOpIndex,
+        nodeTypeContracts: args.nodeTypeContracts,
+        allowIndependent: args.allowIndependent
+      });
+    },
     composeForwardPayload({ nextForwardPayload }) {
       return nextForwardPayload;
     }
@@ -375,6 +503,7 @@ describe("packages/websocket document-backend (R8, security, Drizzle SQLite pers
   afterEach(async () => {
     setScriptFileSync(null);
     setStoryboardFileSync(null);
+    setTimelineFileSync(null);
     clearDocumentBackendResolver();
     resetServerDocumentBackendDefaults();
     await closeDb();
@@ -1572,6 +1701,334 @@ describe("packages/websocket document-backend (R8, security, Drizzle SQLite pers
         fromRevision: initialRev + 4
       });
       expect(afterLegacyDeltas.fullReloadRequired).toBe(true);
+    });
+  });
+
+  describe("timeline Drizzle persistence, collaborator auth, allowIndependent rebase, requiresMutationId, checkpoint versions, and undo_history_only HTTP mapping", () => {
+    it("supports full live lifecycle for timeline (hydrated loadRow, DocumentCollaborator auth, checkSaveAttach/publishSave, allowIndependent disjoint rebase, requiresMutationId, undo/redo, sync file checkpoint + timeline_sequence_versions, ResourceChangeBus)", async () => {
+      await Asset.create<Asset>({
+        id: ASSET_A,
+        user_id: "owner_a",
+        name: "clip_owned.mp4",
+        content_type: "video/mp4"
+      });
+      await Asset.create<Asset>({
+        id: ASSET_C,
+        user_id: "other_user_c",
+        name: "clip_secret.mp4",
+        content_type: "video/mp4"
+      });
+
+      const seq = await TimelineSequence.create<TimelineSequence>({
+        user_id: "owner_a",
+        project_id: "personal:owner_a",
+        name: "Launch Edit",
+        fps: 30,
+        width: 1920,
+        height: 1080,
+        duration_ms: 0,
+        document: JSON.stringify({
+          tracks: [
+            {
+              id: "track_v1",
+              name: "V1",
+              type: "video",
+              index: 0,
+              muted: false,
+              locked: false,
+              visible: true,
+              heightPx: 64
+            }
+          ],
+          clips: [],
+          markers: []
+        })
+      });
+      const initialRev = seq.revision;
+
+      await DocumentCollaborator.upsert({
+        documentType: "timeline",
+        documentId: seq.id,
+        userId: "editor_b",
+        role: "editor",
+        invitedBy: "owner_a"
+      });
+      await DocumentCollaborator.upsert({
+        documentType: "timeline",
+        documentId: seq.id,
+        userId: "viewer_c",
+        role: "viewer",
+        invitedBy: "owner_a"
+      });
+
+      const syncedHashes: string[] = [];
+      setTimelineFileSync({
+        async saved(row) {
+          const fakeHash = `synced-timeline-hash-rev-${row.revision}`;
+          syncedHashes.push(fakeHash);
+          await TimelineSequence.setFileState(row.id, {
+            file_path: `Timelines/${row.name}.timeline.json`,
+            file_hash: fakeHash,
+            file_error: null
+          });
+        },
+        async deleted() {},
+        async deleting(_row, remove) {
+          return remove();
+        },
+        async hasOutsideEdit() {
+          return false;
+        }
+      });
+
+      const bus = new ResourceChangeBus("test-timeline-backend");
+      const signals: ResourceBusSignal[] = [];
+      bus.subscribe((signal) => signals.push(signal));
+
+      const backend = createServerWorkspaceDocumentBackend({
+        evaluator: createTestCoreEvaluator(),
+        bus
+      });
+
+      // 1. Hydrated loadRow exposes SQL columns (fps/width/height/durationMs/name) and enforces collaborator auth.
+      const viewerSnap = await backend.getSnapshot({
+        userId: "viewer_c",
+        kind: "timeline",
+        id: seq.id
+      });
+      expect(viewerSnap.document).toMatchObject({
+        name: "Launch Edit",
+        fps: 30,
+        width: 1920,
+        height: 1080,
+        durationMs: 0
+      });
+      await expect(
+        backend.applyOp({
+          userId: "viewer_c",
+          kind: "timeline",
+          id: seq.id,
+          op: { op: "markers.add", timeMs: 500, label: "Viewer" },
+          expectedRevision: initialRev,
+          mutationId: MUT_1
+        })
+      ).rejects.toBeInstanceOf(DocumentNotFoundError);
+      await expect(
+        backend.getSnapshot({
+          userId: "stranger_d",
+          kind: "timeline",
+          id: seq.id
+        })
+      ).rejects.toBeInstanceOf(DocumentNotFoundError);
+
+      // 2. checkSaveAttach refuses unauthorized third-party asset in a clip.
+      await expect(
+        backend.applyOp({
+          userId: "owner_a",
+          kind: "timeline",
+          id: seq.id,
+          op: {
+            op: "addClip",
+            clip: {
+              id: "c_bad",
+              trackId: "track_v1",
+              startMs: 0,
+              durationMs: 2000,
+              currentAssetId: ASSET_C
+            }
+          },
+          expectedRevision: initialRev,
+          mutationId: MUT_1
+        })
+      ).rejects.toBeInstanceOf(DocumentForbiddenError);
+
+      // 3. Owner adds a clip referencing owned ASSET_A -> publishes refs, updates duration_ms & file_hash=NULL.
+      const clipOp = await backend.applyOp({
+        userId: "owner_a",
+        kind: "timeline",
+        id: seq.id,
+        op: {
+          op: "addClip",
+          clip: {
+            id: "c_1",
+            trackId: "track_v1",
+            startMs: 500,
+            durationMs: 2500,
+            currentAssetId: ASSET_A
+          }
+        },
+        expectedRevision: initialRev,
+        mutationId: MUT_1,
+        editingInstance: "tl-tab-1",
+        label: "Add clip"
+      });
+      expect(clipOp.revision).toBe(initialRev + 1);
+      expect(await DocumentRefs.namesFile("timeline", seq.id, ASSET_A)).toBe(true);
+
+      const [rowAfterClip] = await getPortableDb()
+        .select()
+        .from(timelineSequences)
+        .where(eq(timelineSequences.id, seq.id));
+      expect(rowAfterClip.duration_ms).toBe(3000);
+      expect(rowAfterClip.file_hash).toBeNull();
+      expect(rowAfterClip.last_writer_instance).toBe("tl-tab-1");
+      // Stored document column stays clean TimelineDocument JSON (without SQL wrapper keys).
+      const storedDocJson = JSON.parse(rowAfterClip.document) as Record<string, unknown>;
+      expect(storedDocJson["fps"]).toBeUndefined();
+      expect(Array.isArray(storedDocJson["clips"])).toBe(true);
+
+      // 4. allowIndependent: true disjoint-domain rebase (`markers.add` at stale expectedRevision=initialRev rebases cleanly over `clips` edit!).
+      const rebasedMarker = await backend.applyOp({
+        userId: "editor_b",
+        kind: "timeline",
+        id: seq.id,
+        op: { op: "markers.add", id: "m_rebased", timeMs: 1000, label: "Beat 1" },
+        expectedRevision: initialRev,
+        allowIndependent: true,
+        mutationId: MUT_2,
+        editingInstance: "tl-tab-2",
+        label: "Add marker"
+      });
+      expect(rebasedMarker.baseRevision).toBe(initialRev + 1);
+      expect(rebasedMarker.revision).toBe(initialRev + 2);
+      expect(rebasedMarker.rebasedFrom).toBe(initialRev);
+
+      // Overlapping domain (`clips` at stale expectedRevision=initialRev) is refused even with allowIndependent: true!
+      await expect(
+        backend.applyOp({
+          userId: "editor_b",
+          kind: "timeline",
+          id: seq.id,
+          op: {
+            op: "addClip",
+            clip: { id: "c_conflict", trackId: "track_v1", startMs: 3000, durationMs: 1000 }
+          },
+          expectedRevision: initialRev,
+          allowIndependent: true,
+          mutationId: MUT_3
+        })
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof DocumentConflictError &&
+          err.conflictCode === "revision_conflict"
+      );
+
+      // 5. requiresMutationId fails with dependency_failed when absent, succeeds when committed!
+      const MISSING_MUT = makeHexId(999);
+      await expect(
+        backend.applyOp({
+          userId: "owner_a",
+          kind: "timeline",
+          id: seq.id,
+          op: { op: "setTimelineMeta", name: "Launch Cut 24fps", fps: 24, width: 3840, height: 2160 },
+          expectedRevision: initialRev + 2,
+          mutationId: MUT_3,
+          requiresMutationId: MISSING_MUT
+        })
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof DocumentConflictError &&
+          err.conflictCode === "dependency_failed"
+      );
+
+      const metaOp = await backend.applyOp({
+        userId: "owner_a",
+        kind: "timeline",
+        id: seq.id,
+        op: { op: "setTimelineMeta", name: "Launch Cut 24fps", fps: 24, width: 3840, height: 2160 },
+        expectedRevision: initialRev + 2,
+        mutationId: MUT_3,
+        requiresMutationId: MUT_2,
+        editingInstance: "tl-tab-1",
+        label: "Set timeline meta"
+      });
+      expect(metaOp.revision).toBe(initialRev + 3);
+
+      const [rowAfterMeta] = await getPortableDb()
+        .select()
+        .from(timelineSequences)
+        .where(eq(timelineSequences.id, seq.id));
+      expect(rowAfterMeta.name).toBe("Launch Cut 24fps");
+      expect(rowAfterMeta.fps).toBe(24);
+      expect(rowAfterMeta.width).toBe(3840);
+      expect(rowAfterMeta.height).toBe(2160);
+
+      // 6. Checkpoint flushes project-folder file synchronously AND inserts a draft version row into timeline_sequence_versions returning versionId!
+      syncedHashes.length = 0;
+      const ckpt = await backend.checkpoint({
+        userId: "owner_a",
+        kind: "timeline",
+        id: seq.id,
+        name: "Rough Cut v1",
+        saveType: "checkpoint"
+      });
+      expect(ckpt.revision).toBe(initialRev + 3);
+      expect(ckpt.versionId).toBeTruthy();
+      expect(ckpt.fileHash).toBe(`synced-timeline-hash-rev-${initialRev + 3}`);
+      expect(syncedHashes).toEqual([`synced-timeline-hash-rev-${initialRev + 3}`]);
+
+      const versions = await TimelineSequenceVersion.listForTimeline(seq.id);
+      expect(versions).toHaveLength(1);
+      expect(versions[0].id).toBe(ckpt.versionId);
+      expect(versions[0].name).toBe("Rough Cut v1");
+      expect(versions[0].fps).toBe(24);
+      expect(versions[0].width).toBe(3840);
+      expect(versions[0].height).toBe(2160);
+      expect(versions[0].duration_ms).toBe(3000);
+
+      // 7. ResourceChangeBus delta + timeline_seek ui_hint broadcast.
+      await backend.emitUiHint({
+        userId: "viewer_c",
+        kind: "timeline",
+        id: seq.id,
+        hintType: "timeline_seek",
+        payload: { timeMs: 1250 },
+        editingInstance: "mcp-agent"
+      });
+
+      const tlSignals = signals as ResourceChange[];
+      expect(tlSignals[0]).toMatchObject({
+        resource_type: "timelinesequence",
+        event: "updated",
+        owner_user_id: "owner_a",
+        revision: initialRev + 1,
+        base_revision: initialRev,
+        mutation_id: MUT_1
+      });
+      expect(tlSignals[tlSignals.length - 1]).toMatchObject({
+        resource_type: "timelinesequence",
+        event: "ui_hint",
+        writer_instance: "mcp-agent",
+        ui_hint: { hintType: "timeline_seek", payload: { timeMs: 1250 } }
+      });
+    });
+
+    it("serializes AssetInUseError reason=undo_history_only and documents on HTTP 409 responses", async () => {
+      const err = new AssetInUseError(
+        "Asset referenced only in undo history",
+        [
+          {
+            kind: "document_undo_entry",
+            sourceId: "tl_1",
+            sourceName: "Cut 1",
+            documentKind: "timeline",
+            assetIds: [ASSET_A]
+          }
+        ],
+        {
+          reason: "undo_history_only",
+          documents: [
+            { kind: "timeline", id: "tl_1", name: "Cut 1", assetIds: [ASSET_A] }
+          ]
+        }
+      );
+      const response = assetBackendErrorToHttpResponse(err);
+      expect(response?.status).toBe(409);
+      const body = (await response?.json()) as Record<string, unknown>;
+      expect(body["reason"]).toBe("undo_history_only");
+      expect(body["documents"]).toEqual([
+        { kind: "timeline", id: "tl_1", name: "Cut 1", assetIds: [ASSET_A] }
+      ]);
     });
   });
 });

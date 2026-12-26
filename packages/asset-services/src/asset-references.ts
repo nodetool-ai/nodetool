@@ -248,7 +248,8 @@ export type AssetReferenceSourceKind =
   | "entity"
   | "game"
   | "draft"
-  | "saved_document";
+  | "saved_document"
+  | "document_undo_entry";
 
 /** One surviving saved resource that references one or more target assets. */
 export interface AssetReferenceHit {
@@ -256,7 +257,48 @@ export interface AssetReferenceHit {
   readonly sourceId: string;
   readonly sourceName: string | null;
   readonly assetIds: readonly string[];
+  /** For `document_undo_entry` hits, the document kind stored in `document_undo_entries.kind`. */
+  readonly documentKind?: string;
 }
+
+/**
+ * Aggregated `document_undo_entries` reference summary for one `(kind, documentId)`
+ * (D3 §3, Testing Decisions §6). Carries the contiguous range bounds used when
+ * `clearUndoReferences: true` prunes unreachable undo/redo history with zero holes.
+ */
+export interface UndoAssetReferenceDocument {
+  readonly kind: string;
+  readonly documentId: string;
+  readonly documentName: string | null;
+  readonly assetIds: readonly string[];
+  /** Highest `seq` among referencing `state = 'applied'` rows, or `null` if none. */
+  readonly maxReferencingAppliedSeq: number | null;
+  /** Lowest `seq` among referencing `state = 'undone'` rows, or `null` if none. */
+  readonly minReferencingUndoneSeq: number | null;
+}
+
+/** Document kinds whose `document_id` IS an `nodetool_assets.id` row (D3 §3). */
+const SELF_OWNED_ASSET_DOCUMENT_KINDS: ReadonlySet<string> = new Set([
+  "model3d",
+  "text-document"
+]);
+
+/** Table/name lookup for resolving human-readable names of undo-referencing documents. */
+const UNDO_DOCUMENT_NAME_TABLES: Readonly<
+  Record<string, { readonly table: string; readonly nameCol: string }>
+> = {
+  workflow: { table: "nodetool_workflows", nameCol: "name" },
+  timeline: { table: "timeline_sequences", nameCol: "name" },
+  script: { table: "scripts", nameCol: "name" },
+  storyboard: { table: "storyboards", nameCol: "name" },
+  image_document: { table: "image_documents", nameCol: "name" },
+  sketch: { table: "image_documents", nameCol: "name" },
+  application: { table: "applications", nameCol: "name" },
+  jsscript: { table: "js_scripts", nameCol: "name" },
+  game: { table: "games", nameCol: "name" },
+  model3d: { table: "nodetool_assets", nameCol: "name" },
+  "text-document": { table: "nodetool_assets", nameCol: "name" }
+};
 
 const ENTITY_KINDS: ReadonlySet<string> = new Set([
   "character",
@@ -860,6 +902,7 @@ export function getGameWorkspaceResolver(): GameWorkspaceResolver | null {
 
 export interface SavedDbReferenceScanResult {
   readonly hits: AssetReferenceHit[];
+  readonly undoHits: readonly UndoAssetReferenceDocument[];
   readonly deleting: ReadonlySet<string>;
   readonly entities: ReadonlyMap<
     string,
@@ -867,6 +910,104 @@ export interface SavedDbReferenceScanResult {
   >;
   readonly markdownSources: readonly MarkdownScanSource[];
   readonly gameSources: readonly GameScanSource[];
+}
+
+/** Convert aggregated undo-entry references to `AssetReferenceHit` entries. */
+export function undoHitsToAssetReferenceHits(
+  undoHits: readonly UndoAssetReferenceDocument[]
+): AssetReferenceHit[] {
+  return undoHits.map((entry) => ({
+    kind: "document_undo_entry",
+    sourceId: entry.documentId,
+    sourceName: entry.documentName,
+    documentKind: entry.kind,
+    assetIds: entry.assetIds
+  }));
+}
+
+async function resolveUndoDocumentName(
+  kind: string,
+  documentId: string
+): Promise<string | null> {
+  const spec = UNDO_DOCUMENT_NAME_TABLES[kind];
+  if (!spec || !(await tableExists(spec.table))) {
+    return null;
+  }
+  const p1 = bindParam(1);
+  const { rows } = await executeRawQuery(
+    `SELECT ${spec.nameCol} AS name FROM ${spec.table} WHERE id = ${p1} LIMIT 1`,
+    [documentId]
+  );
+  const raw = rows[0]?.["name"];
+  return isString(raw) && raw.length > 0 ? raw : null;
+}
+
+/**
+ * Contiguous prefix/suffix range pruning on `document_undo_entries` (D1 §2,
+ * D3 §3, Testing Decisions §6). Must run inside the same delete transaction
+ * when `clearUndoReferences: true` and zero live/version references exist.
+ *
+ * For each affected `(kind, documentId)`:
+ * - Deletes `state = 'applied' AND seq <= maxReferencingAppliedSeq`
+ * - Deletes `state = 'undone' AND seq >= minReferencingUndoneSeq`
+ * Preserves strictly newer `'applied'` and strictly earlier `'undone'` entries
+ * with zero holes.
+ */
+export async function pruneDocumentUndoReferences(
+  userId: string,
+  undoHits: readonly UndoAssetReferenceDocument[]
+): Promise<void> {
+  if (undoHits.length === 0 || !(await tableExists("document_undo_entries"))) {
+    return;
+  }
+  const p1 = bindParam(1);
+  const p2 = bindParam(2);
+  const p3 = bindParam(3);
+  const p4 = bindParam(4);
+  for (const hit of undoHits) {
+    if (hit.maxReferencingAppliedSeq !== null) {
+      await executeRawQuery(
+        `DELETE FROM document_undo_entries WHERE user_id = ${p1} AND kind = ${p2} AND document_id = ${p3} AND state = 'applied' AND seq <= ${p4}`,
+        [userId, hit.kind, hit.documentId, hit.maxReferencingAppliedSeq]
+      );
+    }
+    if (hit.minReferencingUndoneSeq !== null) {
+      await executeRawQuery(
+        `DELETE FROM document_undo_entries WHERE user_id = ${p1} AND kind = ${p2} AND document_id = ${p3} AND state = 'undone' AND seq >= ${p4}`,
+        [userId, hit.kind, hit.documentId, hit.minReferencingUndoneSeq]
+      );
+    }
+  }
+}
+
+/**
+ * Cascade-delete self-owned live document history (`document_undo_entries`,
+ * `document_revision_deltas`, and `document_mutations`) when deleting an
+ * asset-backed `model3d` or `text-document` asset (D1 §2, D3 §3, Testing Decisions §6).
+ */
+export async function deleteSelfOwnedAssetDocumentHistory(
+  assetIds: readonly string[]
+): Promise<void> {
+  if (assetIds.length === 0) {
+    return;
+  }
+  const tables = [
+    "document_undo_entries",
+    "document_revision_deltas",
+    "document_mutations"
+  ] as const;
+  const p1 = bindParam(1);
+  for (const table of tables) {
+    if (!(await tableExists(table))) {
+      continue;
+    }
+    for (const assetId of assetIds) {
+      await executeRawQuery(
+        `DELETE FROM ${table} WHERE kind IN ('model3d', 'text-document') AND document_id = ${p1}`,
+        [assetId]
+      );
+    }
+  }
 }
 
 function matchDeletingIds(
@@ -925,6 +1066,7 @@ export async function findSavedDbAssetReferences(
   if (deleting.size === 0) {
     return {
       hits: [],
+      undoHits: [],
       deleting,
       entities: new Map(),
       markdownSources: [],
@@ -1202,7 +1344,104 @@ export async function findSavedDbAssetReferences(
     }
   }
 
-  return { hits, deleting, entities, markdownSources, gameSources };
+  // Scan `document_undo_entries` (`forward_payload` / `inverse_payload`),
+  // skipping self-owned rows where `kind IN ('model3d', 'text-document') AND
+  // document_id IN (deletedAssetIds)` (D3 §3, Testing Decisions §6).
+  const undoHits: UndoAssetReferenceDocument[] = [];
+  if (await tableExists("document_undo_entries")) {
+    const { rows: undoRows } = await executeRawQuery(
+      `SELECT kind, document_id, seq, state, forward_payload, inverse_payload FROM document_undo_entries WHERE user_id = ${p1}`,
+      [userId]
+    );
+    const byDoc = new Map<
+      string,
+      {
+        kind: string;
+        documentId: string;
+        assetIds: Set<string>;
+        maxApplied: number | null;
+        minUndone: number | null;
+      }
+    >();
+
+    for (const row of undoRows) {
+      const docKind = isString(row["kind"]) ? row["kind"] : "";
+      const docId = isString(row["document_id"]) ? row["document_id"] : "";
+      if (!docKind || !docId) {
+        continue;
+      }
+      if (SELF_OWNED_ASSET_DOCUMENT_KINDS.has(docKind) && deleting.has(docId)) {
+        continue;
+      }
+      const seq = Number(row["seq"]);
+      const state = isString(row["state"]) ? row["state"] : "";
+      if (!Number.isFinite(seq) || (state !== "applied" && state !== "undone")) {
+        continue;
+      }
+      const foundRefs = new Set<string>();
+      for (const col of ["forward_payload", "inverse_payload"] as const) {
+        const value = row[col];
+        if (value === null || value === undefined || value === "") {
+          continue;
+        }
+        if (isString(value) || isRecord(value) || Array.isArray(value)) {
+          for (const id of findDocumentAssetReferences(value, {
+            storyboard: docKind === "storyboard"
+          })) {
+            foundRefs.add(id);
+          }
+        }
+      }
+      const matched = matchDeletingIds(deleting, entities, foundRefs, true);
+      if (matched.length === 0) {
+        continue;
+      }
+      const key = `${docKind}\u0000${docId}`;
+      let agg = byDoc.get(key);
+      if (!agg) {
+        agg = {
+          kind: docKind,
+          documentId: docId,
+          assetIds: new Set<string>(),
+          maxApplied: null,
+          minUndone: null
+        };
+        byDoc.set(key, agg);
+      }
+      for (const id of matched) {
+        agg.assetIds.add(id);
+      }
+      if (state === "applied") {
+        agg.maxApplied =
+          agg.maxApplied === null ? seq : Math.max(agg.maxApplied, seq);
+      } else {
+        agg.minUndone =
+          agg.minUndone === null ? seq : Math.min(agg.minUndone, seq);
+      }
+    }
+
+    const sortedEntries = [...byDoc.values()].sort((a, b) =>
+      a.kind === b.kind
+        ? a.documentId.localeCompare(b.documentId)
+        : a.kind.localeCompare(b.kind)
+    );
+    for (const entry of sortedEntries) {
+      const documentName = await resolveUndoDocumentName(
+        entry.kind,
+        entry.documentId
+      );
+      undoHits.push({
+        kind: entry.kind,
+        documentId: entry.documentId,
+        documentName,
+        assetIds: [...entry.assetIds].sort(),
+        maxReferencingAppliedSeq: entry.maxApplied,
+        minReferencingUndoneSeq: entry.minUndone
+      });
+    }
+  }
+
+  return { hits, undoHits, deleting, entities, markdownSources, gameSources };
 }
 
 /**
@@ -1404,7 +1643,11 @@ export async function findSavedAssetReferences(
 ): Promise<AssetReferenceHit[]> {
   const dbScan = await findSavedDbAssetReferences(userId, assetIds);
   const fsHits = await scanSavedFilesystemAssetReferences(userId, dbScan);
-  return [...dbScan.hits, ...fsHits];
+  return [
+    ...dbScan.hits,
+    ...fsHits,
+    ...undoHitsToAssetReferenceHits(dbScan.undoHits)
+  ];
 }
 
 /** Human-readable summary describing why deleting one or more assets was refused. */

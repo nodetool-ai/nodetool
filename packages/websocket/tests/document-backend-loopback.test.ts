@@ -21,12 +21,17 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  AssetInUseError,
+  DaemonAssetBackend
+} from "@nodetool-ai/asset-services/backend";
+import {
   DaemonCapability,
   DaemonClient,
   LOCAL_USER_ID
 } from "@nodetool-ai/daemon-client";
 import {
   DaemonDocumentBackend,
+  DocumentConflictError,
   DocumentValidationError
 } from "@nodetool-ai/document-services/backend";
 import {
@@ -822,5 +827,568 @@ if (phase3Probe.supported) {
 } else {
   describe(`Phase 3 script & storyboard DaemonDocumentBackend (loopback) [skipped: ${phase3Probe.reason ?? "unavailable"}]`, () => {
     it.skip("requires nodetool-daemon built with Phase 3 script & storyboard live cores", () => {});
+  });
+}
+
+// ── Phase 4 timeline & undo_history_only asset-delete loopback ───────────────
+
+const LOOPBACK_PNG = Uint8Array.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+  0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+  0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00,
+  0x0a, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
+  0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49,
+  0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82
+]);
+
+interface Phase4DaemonLoopbackHarness {
+  readonly backend: DaemonDocumentBackend;
+  readonly assetBackend: DaemonAssetBackend;
+  readonly adminClient: DaemonClient;
+  readonly projectId: string;
+  readonly uiHints: readonly {
+    readonly kind: string;
+    readonly id: string;
+    readonly hintType: string;
+    readonly payload: Readonly<Record<string, unknown>>;
+    readonly writerInstance?: string;
+  }[];
+  seedTimeline(id?: string): Promise<string>;
+  cleanup(): Promise<void>;
+}
+
+let phase4Seq = 1;
+
+async function createPhase4DaemonLoopbackHarness(): Promise<Phase4DaemonLoopbackHarness> {
+  const dataDir = await mkdtemp(join(tempBaseDir(), "nodetool-p4-loopback-"));
+  const projectsParent = join(dataDir, "projects-root");
+  await mkdir(projectsParent, { recursive: true });
+
+  const daemonArgs = ["--idle-timeout-ms", "300"];
+  let adminClient: DaemonClient | undefined;
+  let docClient: DaemonClient | undefined;
+  let subClient: DaemonClient | undefined;
+  let unsubscribe: (() => Promise<void>) | undefined;
+  let daemonPid = 0;
+
+  try {
+    adminClient = await DaemonClient.connect({
+      dataDir,
+      identity: { kind: "trusted", name: "nodetool-p4-loopback-admin" },
+      daemonPath: DAEMON,
+      daemonArgs,
+      want: [
+        DaemonCapability.rowsRead,
+        DaemonCapability.changes,
+        DaemonCapability.projectsCreate,
+        DaemonCapability.storeGeneric,
+        DaemonCapability.sql,
+        DaemonCapability.assetsUnified,
+        DOCUMENT_LIVE_CAPABILITY
+      ]
+    });
+    daemonPid = adminClient.welcome.daemon.pid;
+
+    docClient = await DaemonClient.connect({
+      dataDir,
+      identity: { kind: "trusted", name: "nodetool-server-documents" },
+      daemonPath: DAEMON,
+      daemonArgs,
+      start: false,
+      want: [...DOCUMENT_LIVE_REQUIRED_CAPABILITIES]
+    });
+
+    subClient = await DaemonClient.connect({
+      dataDir,
+      identity: { kind: "trusted", name: "nodetool-p4-loopback-sub" },
+      daemonPath: DAEMON,
+      start: false,
+      want: [DaemonCapability.changes]
+    });
+
+    const uiHints: Array<{
+      kind: string;
+      id: string;
+      hintType: string;
+      payload: Readonly<Record<string, unknown>>;
+      writerInstance?: string;
+    }> = [];
+
+    const sub = await subClient.subscribe({
+      kinds: ["timeline"],
+      onEvent(event) {
+        const raw = event as unknown as Record<string, unknown>;
+        if (
+          raw["change"] === "ui_hint" ||
+          isRecord(raw["uiHint"]) ||
+          isRecord(raw["ui_hint"])
+        ) {
+          const hint = (isRecord(raw["uiHint"])
+            ? raw["uiHint"]
+            : raw["ui_hint"]) as Record<string, unknown> | undefined;
+          if (hint && typeof hint["hintType"] === "string") {
+            uiHints.push({
+              kind: event.kind,
+              id: event.id,
+              hintType: hint["hintType"],
+              payload: isRecord(hint["payload"]) ? hint["payload"] : {},
+              writerInstance: event.writerInstance
+            });
+          }
+        }
+      }
+    });
+    unsubscribe = () => sub.unsubscribe();
+
+    const reply = await adminClient.call("projects.create", {
+      name: "Phase 4 Loopback",
+      location: projectsParent
+    });
+    const proj = reply.payload
+      ? (JSON.parse(textDecoder.decode(reply.payload)) as Record<string, unknown>)
+      : {};
+    const projectId = String(proj["id"] ?? "");
+    if (!projectId) {
+      throw new Error("projects.create returned no project id");
+    }
+
+    const backend = new DaemonDocumentBackend(docClient);
+    const assetBackend = new DaemonAssetBackend(adminClient);
+
+    return {
+      backend,
+      assetBackend,
+      adminClient,
+      projectId,
+      uiHints,
+
+      async seedTimeline(explicitId?: string): Promise<string> {
+        const id = explicitId ?? makeHexId("71a00000", phase4Seq++);
+        const now = new Date().toISOString();
+        await adminClient!.sqlExec(
+          `INSERT INTO timeline_sequences (id, user_id, project_id, name, fps, width, height, duration_ms, document, schema_version, revision, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 30, 1920, 1080, 0, ?, 1, 0, ?, ?)`,
+          [
+            id,
+            LOCAL_USER_ID,
+            projectId,
+            "Daemon Loopback Timeline",
+            JSON.stringify({
+              tracks: [
+                {
+                  id: "v1",
+                  name: "V1",
+                  type: "video",
+                  index: 0,
+                  visible: true,
+                  locked: false
+                }
+              ],
+              clips: [],
+              markers: []
+            }),
+            now,
+            now
+          ]
+        );
+        return id;
+      },
+
+      async cleanup(): Promise<void> {
+        await unsubscribe?.().catch(() => undefined);
+        await Promise.all([
+          subClient?.close().catch(() => undefined),
+          docClient?.close().catch(() => undefined),
+          adminClient?.close().catch(() => undefined)
+        ]);
+        await waitForDaemonExit(dataDir, daemonPid);
+        await rm(dataDir, { recursive: true, force: true });
+      }
+    };
+  } catch (error) {
+    await unsubscribe?.().catch(() => undefined);
+    await Promise.all([
+      subClient?.close().catch(() => undefined),
+      docClient?.close().catch(() => undefined),
+      adminClient?.close().catch(() => undefined)
+    ]);
+    await waitForDaemonExit(dataDir, daemonPid);
+    await rm(dataDir, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+async function probeDaemonPhase4Support(): Promise<{
+  readonly timelineSupported: boolean;
+  readonly undoDeleteGuardSupported: boolean;
+  readonly reason?: string;
+}> {
+  if (!probe.supported) {
+    return {
+      timelineSupported: false,
+      undoDeleteGuardSupported: false,
+      reason: probe.reason
+    };
+  }
+  let harness: Phase4DaemonLoopbackHarness | undefined;
+  try {
+    harness = await createPhase4DaemonLoopbackHarness();
+    const timelineId = await harness.seedTimeline();
+    await harness.backend.applyOp({
+      userId: LOCAL_USER_ID,
+      kind: "timeline",
+      id: timelineId,
+      op: { op: "markers.add", timeMs: 500, label: "Probe" },
+      expectedRevision: 0,
+      mutationId: makeHexId("00000000", 9401)
+    });
+
+    // Probe whether assets.delete checks document_undo_entries for undo_history_only
+    let undoDeleteGuardSupported = false;
+    try {
+      const probeAsset = await harness.assetBackend.save({
+        userId: LOCAL_USER_ID,
+        projectId: harness.projectId,
+        name: "undo-guard-probe",
+        contentType: "image/png",
+        source: { kind: "bytes", bytes: LOOPBACK_PNG }
+      });
+      await harness.backend.applyOp({
+        userId: LOCAL_USER_ID,
+        kind: "timeline",
+        id: timelineId,
+        op: {
+          op: "addClip",
+          clip: {
+            id: "probe_c1",
+            trackId: "v1",
+            mediaType: "image",
+            currentAssetId: probeAsset.id,
+            startMs: 0,
+            durationMs: 1000
+          }
+        },
+        expectedRevision: 1,
+        mutationId: makeHexId("00000000", 9402)
+      });
+      await harness.backend.applyOp({
+        userId: LOCAL_USER_ID,
+        kind: "timeline",
+        id: timelineId,
+        op: { op: "deleteClips", clipId: "probe_c1" },
+        expectedRevision: 2,
+        mutationId: makeHexId("00000000", 9403)
+      });
+      try {
+        await harness.assetBackend.delete({
+          userId: LOCAL_USER_ID,
+          id: probeAsset.id
+        });
+      } catch (err) {
+        if (
+          err instanceof AssetInUseError &&
+          err.reason === "undo_history_only"
+        ) {
+          undoDeleteGuardSupported = true;
+        }
+      }
+    } catch {
+      undoDeleteGuardSupported = false;
+    }
+
+    return { timelineSupported: true, undoDeleteGuardSupported };
+  } catch (error) {
+    return {
+      timelineSupported: false,
+      undoDeleteGuardSupported: false,
+      reason: `daemon binary does not yet support Phase 4 timeline live ops: ${
+        error instanceof Error ? error.message : String(error)
+      }`
+    };
+  } finally {
+    await harness?.cleanup().catch(() => undefined);
+  }
+}
+
+const phase4Probe = await probeDaemonPhase4Support();
+
+if (phase4Probe.timelineSupported) {
+  describe("Phase 4 timeline DaemonDocumentBackend (loopback)", () => {
+    let harness: Phase4DaemonLoopbackHarness;
+
+    beforeEach(async () => {
+      harness = await createPhase4DaemonLoopbackHarness();
+    });
+
+    afterEach(async () => {
+      await harness.cleanup();
+    });
+
+    it("timeline: applyOp, idSeed, applyBatch + failedIndex rollback, allowIndependent disjoint rebase + conflict, requiresMutationId, undo/redo + getDeltasSince, checkpoint versionId, and uiHint", async () => {
+      const timelineId = await harness.seedTimeline();
+      const seed = makeHexId("00000000", 9501);
+
+      const o1 = await harness.backend.applyOp({
+        userId: LOCAL_USER_ID,
+        kind: "timeline",
+        id: timelineId,
+        op: {
+          op: "addClip",
+          clip: {
+            trackId: "v1",
+            name: "Shot 1",
+            mediaType: "video",
+            startMs: 0,
+            durationMs: 3000,
+            inPointMs: 0,
+            outPointMs: 3000
+          }
+        },
+        expectedRevision: 0,
+        mutationId: makeHexId("00000000", 9502),
+        idSeed: seed,
+        label: "Add clip"
+      });
+      const mintedClipId = deriveDeterministicDocumentId(seed, 0, 0);
+      expect(o1.revision).toBe(1);
+      expect(o1.idMap).toEqual({ clip: mintedClipId });
+
+      // allowIndependent: true disjoint marker edit at stale rev 0 rebases over clip edit!
+      const markerMut = makeHexId("00000000", 9503);
+      const rebased = await harness.backend.applyOp({
+        userId: LOCAL_USER_ID,
+        kind: "timeline",
+        id: timelineId,
+        op: { op: "markers.add", id: "m_loopback", timeMs: 1200, label: "Hook" },
+        expectedRevision: 0,
+        allowIndependent: true,
+        mutationId: markerMut,
+        label: "Add marker"
+      });
+      expect(rebased.baseRevision).toBe(1);
+      expect(rebased.revision).toBe(2);
+      expect(rebased.rebasedFrom).toBe(0);
+
+      // Overlapping domain conflict (markers at stale rev 1)
+      await expect(
+        harness.backend.applyOp({
+          userId: LOCAL_USER_ID,
+          kind: "timeline",
+          id: timelineId,
+          op: { op: "markers.add", id: "m_conflict", timeMs: 2000, label: "Conflict" },
+          expectedRevision: 1,
+          allowIndependent: true,
+          mutationId: makeHexId("00000000", 9504)
+        })
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof DocumentConflictError &&
+          err.conflictCode === "revision_conflict"
+      );
+
+      // requiresMutationId: fails when absent, succeeds when committed
+      await expect(
+        harness.backend.applyOp({
+          userId: LOCAL_USER_ID,
+          kind: "timeline",
+          id: timelineId,
+          op: { op: "moveClips", clipId: mintedClipId, deltaMs: 250 },
+          expectedRevision: 2,
+          mutationId: makeHexId("00000000", 9505),
+          requiresMutationId: makeHexId("00000000", 9999)
+        })
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof DocumentConflictError &&
+          err.conflictCode === "dependency_failed"
+      );
+
+      const batchOk = await harness.backend.applyBatch({
+        userId: LOCAL_USER_ID,
+        kind: "timeline",
+        id: timelineId,
+        ops: [
+          { op: "moveClips", clipId: mintedClipId, deltaMs: 250 },
+          { op: "markers.update", ids: ["m_loopback"], patch: { label: "Hook v2" } }
+        ],
+        expectedRevision: 2,
+        mutationId: makeHexId("00000000", 9506)
+      });
+      expect(batchOk.revision).toBe(3);
+
+      // Atomic batch failure rollback with failedIndex = 1
+      await expect(
+        harness.backend.applyBatch({
+          userId: LOCAL_USER_ID,
+          kind: "timeline",
+          id: timelineId,
+          ops: [
+            { op: "markers.add", id: "m_rb", timeMs: 900, label: "Rollback" },
+            { op: "removeTrack", trackId: "missing_track" }
+          ],
+          expectedRevision: 3,
+          mutationId: makeHexId("00000000", 9507)
+        })
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof DocumentValidationError && err.failedIndex === 1
+      );
+
+      const u1 = await harness.backend.undo({
+        userId: LOCAL_USER_ID,
+        kind: "timeline",
+        id: timelineId,
+        expectedRevision: 3,
+        mutationId: makeHexId("00000000", 9508)
+      });
+      expect(u1.revision).toBe(4);
+
+      const r1 = await harness.backend.redo({
+        userId: LOCAL_USER_ID,
+        kind: "timeline",
+        id: timelineId,
+        expectedRevision: 4,
+        mutationId: makeHexId("00000000", 9509)
+      });
+      expect(r1.revision).toBe(5);
+
+      const deltas = await harness.backend.getDeltasSince({
+        userId: LOCAL_USER_ID,
+        kind: "timeline",
+        id: timelineId,
+        fromRevision: 0
+      });
+      expect(deltas.fullReloadRequired).toBe(false);
+      expect(deltas.deltas.map((d) => d.revision)).toEqual([1, 2, 3, 4, 5]);
+
+      const cp = await harness.backend.checkpoint({
+        userId: LOCAL_USER_ID,
+        kind: "timeline",
+        id: timelineId,
+        expectedRevision: 5,
+        name: "Loopback Lock",
+        saveType: "checkpoint"
+      });
+      expect(cp.revision).toBe(5);
+      expect(cp.versionId).toBeTruthy();
+
+      const versionRows = await harness.adminClient.sqlQuery(
+        "SELECT id, name FROM timeline_sequence_versions WHERE timeline_id = ?",
+        [timelineId]
+      );
+      expect(versionRows.rows).toHaveLength(1);
+      expect(versionRows.rows[0]?.[0]).toBe(cp.versionId);
+
+      await harness.backend.emitUiHint({
+        userId: LOCAL_USER_ID,
+        kind: "timeline",
+        id: timelineId,
+        hintType: "timeline_seek",
+        payload: { timeMs: 1200 },
+        editingInstance: "loopback-tl"
+      });
+      await sleep(50);
+      expect(harness.uiHints).toContainEqual({
+        kind: "timeline",
+        id: timelineId,
+        hintType: "timeline_seek",
+        payload: { timeMs: 1200 },
+        writerInstance: "loopback-tl"
+      });
+    });
+
+    if (phase4Probe.undoDeleteGuardSupported) {
+      it("assets.delete returns structured 409 undo_history_only by default and runs contiguous prefix/suffix pruning with clearUndoReferences: true", async () => {
+        const timelineId = await harness.seedTimeline();
+        const asset = await harness.assetBackend.save({
+          userId: LOCAL_USER_ID,
+          projectId: harness.projectId,
+          name: "undo-protected-shot",
+          contentType: "image/png",
+          source: { kind: "bytes", bytes: LOOPBACK_PNG }
+        });
+
+        // seq 1: add unrelated marker (earlier applied entry -> must be pruned with prefix)
+        await harness.backend.applyOp({
+          userId: LOCAL_USER_ID,
+          kind: "timeline",
+          id: timelineId,
+          op: { op: "markers.add", id: "m_pre", timeMs: 100, label: "Pre" },
+          expectedRevision: 0,
+          mutationId: makeHexId("00000000", 9601)
+        });
+        // seq 2: attach asset to clip
+        await harness.backend.applyOp({
+          userId: LOCAL_USER_ID,
+          kind: "timeline",
+          id: timelineId,
+          op: {
+            op: "addClip",
+            clip: {
+              id: "c_asset",
+              trackId: "v1",
+              mediaType: "image",
+              currentAssetId: asset.id,
+              startMs: 0,
+              durationMs: 1000
+            }
+          },
+          expectedRevision: 1,
+          mutationId: makeHexId("00000000", 9602)
+        });
+        // seq 3: remove clip (asset now only in undo history!)
+        await harness.backend.applyOp({
+          userId: LOCAL_USER_ID,
+          kind: "timeline",
+          id: timelineId,
+          op: { op: "deleteClips", clipId: "c_asset" },
+          expectedRevision: 2,
+          mutationId: makeHexId("00000000", 9603)
+        });
+        // seq 4: newer applied entry (strictly newer than referencing seq -> MUST survive!)
+        await harness.backend.applyOp({
+          userId: LOCAL_USER_ID,
+          kind: "timeline",
+          id: timelineId,
+          op: { op: "markers.add", id: "m_post", timeMs: 900, label: "Post" },
+          expectedRevision: 3,
+          mutationId: makeHexId("00000000", 9604)
+        });
+
+        // Default assets.delete refuses with structured 409 undo_history_only
+        let caught: unknown;
+        try {
+          await harness.assetBackend.delete({
+            userId: LOCAL_USER_ID,
+            id: asset.id
+          });
+        } catch (err) {
+          caught = err;
+        }
+        expect(caught).toBeInstanceOf(AssetInUseError);
+        expect((caught as AssetInUseError).reason).toBe("undo_history_only");
+
+        // Deleting with clearUndoReferences: true succeeds and prunes unreachable prefix contiguously
+        const deleted = await harness.assetBackend.delete({
+          userId: LOCAL_USER_ID,
+          id: asset.id,
+          clearUndoReferences: true
+        });
+        expect(deleted.deleted_asset_ids).toEqual([asset.id]);
+
+        const remaining = await harness.adminClient.sqlQuery(
+          "SELECT seq, state FROM document_undo_entries WHERE kind = 'timeline' AND document_id = ? ORDER BY seq ASC",
+          [timelineId]
+        );
+        // seq 1..3 pruned; strictly newer seq 4 survives intact
+        expect(remaining.rows).toEqual([[4, "applied"]]);
+      });
+    } else {
+      it.skip("assets.delete undo_history_only + clearUndoReferences requires Phase 4 Wave 2A daemon binary", () => {});
+    }
+  });
+} else {
+  describe(`Phase 4 timeline DaemonDocumentBackend (loopback) [skipped: ${phase4Probe.reason ?? "unavailable"}]`, () => {
+    it.skip("requires nodetool-daemon built with Phase 4 timeline live core", () => {});
   });
 }

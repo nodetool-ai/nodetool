@@ -262,6 +262,140 @@ function extractWorkflowRowUpdate(
 }
 
 /**
+ * Extract the inner `timeline_sequences.document` JSON and optional SQL-column
+ * metadata (`name`, `fps`, `width`, `height`, `duration_ms`) from either a
+ * wrapped envelope (`{ document, name?, fps?, width?, height?, durationMs? }`)
+ * or a flat `TimelineDocument` / `TimelineSequenceResponse` payload.
+ * Recomputes `duration_ms` from `clips` when clips are present and no explicit
+ * `durationMs` was supplied.
+ */
+function computeTimelineClipsDurationMs(clips: unknown): number | undefined {
+  if (!Array.isArray(clips)) {
+    return undefined;
+  }
+  let end = 0;
+  for (const clip of clips) {
+    if (!isRecord(clip)) continue;
+    const start = Number(clip["startMs"]) || 0;
+    const length = Number(clip["durationMs"]) || 0;
+    const clipEnd = start + length;
+    if (clipEnd > end) {
+      end = clipEnd;
+    }
+  }
+  return Math.round(end);
+}
+
+function extractTimelineRowUpdate(
+  nextDocument: unknown,
+  nextDocumentJson: string,
+  prevDurationMs?: number
+): {
+  documentJson: string;
+  name?: string;
+  fps?: number;
+  width?: number;
+  height?: number;
+  duration_ms?: number;
+} {
+  const parsed = isRecord(nextDocument)
+    ? nextDocument
+    : parseJsonSafe(nextDocumentJson, {});
+  if (!isRecord(parsed)) {
+    return { documentJson: nextDocumentJson };
+  }
+  const out: {
+    documentJson: string;
+    name?: string;
+    fps?: number;
+    width?: number;
+    height?: number;
+    duration_ms?: number;
+  } = { documentJson: nextDocumentJson };
+
+  if (typeof parsed["name"] === "string") {
+    out.name = parsed["name"];
+  }
+  if (typeof parsed["fps"] === "number" && Number.isFinite(parsed["fps"]) && parsed["fps"] > 0) {
+    out.fps = Math.round(parsed["fps"]);
+  }
+  if (
+    typeof parsed["width"] === "number" &&
+    Number.isFinite(parsed["width"]) &&
+    parsed["width"] > 0
+  ) {
+    out.width = Math.round(parsed["width"]);
+  }
+  if (
+    typeof parsed["height"] === "number" &&
+    Number.isFinite(parsed["height"]) &&
+    parsed["height"] > 0
+  ) {
+    out.height = Math.round(parsed["height"]);
+  }
+  if (
+    typeof parsed["durationMs"] === "number" &&
+    Number.isFinite(parsed["durationMs"]) &&
+    parsed["durationMs"] >= 0
+  ) {
+    out.duration_ms = Math.round(parsed["durationMs"]);
+  } else if (
+    typeof parsed["duration_ms"] === "number" &&
+    Number.isFinite(parsed["duration_ms"]) &&
+    parsed["duration_ms"] >= 0
+  ) {
+    out.duration_ms = Math.round(parsed["duration_ms"]);
+  }
+
+  if (isRecord(parsed["document"]) && !Array.isArray(parsed["clips"])) {
+    const innerDoc = parsed["document"];
+    out.documentJson = JSON.stringify(innerDoc);
+    const computed = computeTimelineClipsDurationMs(innerDoc["clips"]);
+    if (
+      computed !== undefined &&
+      (out.duration_ms === undefined || out.duration_ms === prevDurationMs)
+    ) {
+      out.duration_ms = computed;
+    }
+    return out;
+  }
+
+  const computed = computeTimelineClipsDurationMs(parsed["clips"]);
+  if (
+    computed !== undefined &&
+    (out.duration_ms === undefined || out.duration_ms === prevDurationMs)
+  ) {
+    out.duration_ms = computed;
+  }
+
+  if (
+    "name" in parsed ||
+    "fps" in parsed ||
+    "width" in parsed ||
+    "height" in parsed ||
+    "durationMs" in parsed ||
+    "duration_ms" in parsed
+  ) {
+    const inner: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (
+        key === "name" ||
+        key === "fps" ||
+        key === "width" ||
+        key === "height" ||
+        key === "durationMs" ||
+        key === "duration_ms"
+      ) {
+        continue;
+      }
+      inner[key] = value;
+    }
+    out.documentJson = JSON.stringify(inner);
+  }
+  return out;
+}
+
+/**
  * Extract the inner `scripts.document` JSON and optional row-column metadata
  * (`name`, `timeline_id`, `storyboard_id`) from either a wrapped resource
  * envelope (`{ document, name?, timelineId?, storyboardId? }`) or a bare
@@ -511,6 +645,27 @@ export class DrizzleDocumentPersistence
           .where(eq(timelineSequences.id, id))
           .limit(1);
         if (!row) return null;
+        const parsedDoc = parseJsonSafe(row.document, {
+          tracks: [],
+          clips: [],
+          markers: []
+        });
+        const hydratedDoc = isRecord(parsedDoc)
+          ? {
+              tracks: [],
+              clips: [],
+              markers: [],
+              ...parsedDoc,
+              name: typeof parsedDoc["name"] === "string" ? parsedDoc["name"] : row.name,
+              fps: typeof parsedDoc["fps"] === "number" ? parsedDoc["fps"] : row.fps,
+              width: typeof parsedDoc["width"] === "number" ? parsedDoc["width"] : row.width,
+              height: typeof parsedDoc["height"] === "number" ? parsedDoc["height"] : row.height,
+              durationMs:
+                typeof parsedDoc["durationMs"] === "number"
+                  ? parsedDoc["durationMs"]
+                  : row.duration_ms
+            }
+          : parsedDoc;
         return {
           id: row.id,
           kind,
@@ -519,7 +674,7 @@ export class DrizzleDocumentPersistence
           revision: row.revision ?? 0,
           updatedAt: row.updated_at,
           schemaVersion: row.schema_version ?? 1,
-          document: parseJsonSafe(row.document, {}),
+          document: hydratedDoc,
           rawRow: new TimelineSequence(row as Record<string, unknown>)
         };
       }
@@ -1285,10 +1440,27 @@ export class DrizzleDocumentPersistence
         return;
       }
       case "timeline": {
+        const [existingRow] = await db
+          .select({ duration_ms: timelineSequences.duration_ms })
+          .from(timelineSequences)
+          .where(eq(timelineSequences.id, args.id))
+          .limit(1);
+        const update = extractTimelineRowUpdate(
+          args.nextDocument,
+          args.nextDocumentJson,
+          existingRow?.duration_ms
+        );
         await db
           .update(timelineSequences)
           .set({
-            document: args.nextDocumentJson,
+            document: update.documentJson,
+            ...(update.name !== undefined && { name: update.name }),
+            ...(update.fps !== undefined && { fps: update.fps }),
+            ...(update.width !== undefined && { width: update.width }),
+            ...(update.height !== undefined && { height: update.height }),
+            ...(update.duration_ms !== undefined && {
+              duration_ms: update.duration_ms
+            }),
             revision: nextRevision,
             updated_at: updatedAt,
             file_hash: null,
@@ -1746,6 +1918,10 @@ function buildAttachContentForKind(
   if (kind === "workflow") {
     return extractWorkflowRowUpdate(nextDocument, nextDocumentJson)
       .graph as DocumentContent;
+  }
+  if (kind === "timeline") {
+    return extractTimelineRowUpdate(nextDocument, nextDocumentJson)
+      .documentJson as DocumentContent;
   }
   if (kind === "script") {
     return extractScriptRowUpdate(nextDocument, nextDocumentJson)

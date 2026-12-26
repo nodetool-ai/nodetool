@@ -1,4 +1,3 @@
-import type { NativeDocumentSessionManager } from "./lib/native-document-sessions.js";
 import { getUserId } from "./lib/http-user-id.js";
 import {
   createServer,
@@ -123,8 +122,6 @@ export { getAssetFileName, getAssetStoragePath };
 type JsonObject = Record<string, unknown>;
 
 export interface HttpApiOptions {
-  /** Server-managed native document sessions (`timeline-document-service`) and draft asset protection. */
-  nativeDocumentSessions?: NativeDocumentSessionManager;
   metadataRoots?: string[];
   metadataMaxDepth?: number;
   userIdHeader?: string;

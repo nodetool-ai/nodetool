@@ -19,15 +19,14 @@ flowchart LR
     Routes["REST / tRPC / WS / MCP"]
     MediaHooks["withAssetMediaHooks\n(duration, thumbnails, proxies)"]
     AssetRes["AssetBackend Resolver\n(R8 single-user vs multi-tenant)"]
-    DocMgr["NativeDocumentSessionManager\n(protocol v2 + fallback)"]
+    DocRes["DocumentBackend Resolver\n(DaemonDocumentBackend vs\nWorkspaceDocumentBackend)"]
   end
 
   subgraph LocalRuntime["Local Native Runtime"]
-    Daemon["nodetool-daemon\n(resident single writer)"]
+    Daemon["nodetool-daemon\n(resident single writer +\ndocuments.live.v1 C++20 cores)"]
     Migrate["nodetool-migrate\n(schema child)"]
     Scheduler["nodetool-scheduler\n(triggers.v1 child)"]
     GraphRunner["nodetool-graph-runner\n+ guest.bin / guest.assets"]
-    DocSvc["timeline-document-service\n(live drafts, protocol v2)"]
     Helpers["On-demand & Desktop Helpers\n(realtime, mcp-relay, timeline-ops,\ntimeline-render, VstHost, account-helper)"]
   end
 
@@ -48,18 +47,17 @@ flowchart LR
   CLI --> AssetRes
   CLI --> Daemon
   NativeApps --> Daemon
-  NativeApps --> DocSvc
   NativeApps --> Helpers
 
   Routes --> MediaHooks
-  Routes --> DocMgr
+  Routes --> DocRes
   MediaHooks --> AssetRes
 
   AssetRes -->|"Local single-user\n(DaemonAssetBackend,\nnodetool-server-assets)"| Daemon
   AssetRes -->|"Cloud / Postgres /\nNODETOOL_DAEMON=0"| WorkspaceBackend
 
-  DocMgr -->|"Optional live session"| DocSvc
-  DocMgr -.->|"documents.draft-assets.v1"| Daemon
+  DocRes -->|"Local single-user\n(documents.live.v1)"| Daemon
+  DocRes -->|"Cloud / Postgres /\nNODETOOL_DAEMON=0\n(N-API / WASM cores)"| CloudDB
 
   Daemon --> Migrate
   Daemon --> Scheduler
@@ -76,7 +74,7 @@ On a local single-user host, `nodetool-daemon` holds `writer.lock` on `nodetool.
 
 ## Headless Native Binaries and Ownership Boundaries
 
-NodeTool builds eleven headless C++ binaries across two npm platform package families and three standalone or desktop-bundled targets.
+NodeTool builds ten headless C++ binaries across two npm platform package families and three standalone or desktop-bundled targets.
 
 | Binary | Source directory | npm distribution family | Launch mode | Protocol | Invoking surfaces |
 | --- | --- | --- | --- | --- | --- |
@@ -86,7 +84,6 @@ NodeTool builds eleven headless C++ binaries across two npm platform package fam
 | `nodetool-realtime` | `native/realtime/` | `@nodetool-ai/daemon-<target>` | One-shot CLI | JSON plan input, manifest + WAV output, `live bench` JSON report (`0`/`1`/`2`) | `@nodetool-ai/realtime-compiler/native`, CLI |
 | `nodetool-mcp-relay` | `native/mcp/` | `@nodetool-ai/daemon-<target>` | Stdio process owned by external MCP client | JSON-RPC MCP over stdio (relays to native app or Node sidecar) | External MCP clients configured via `@nodetool-ai/cli-mcp`, desktop bundles |
 | `nodetool-graph-runner` (+ `guest.bin` / `guest.js`) | `native/graph-runner/` | `@nodetool-ai/native-runtime-<target>` (assets in `@nodetool-ai/native-runtime`) | One-shot CLI or `module-serve` worker | NDJSON `ProcessingMessage` stream on stdout (`0`/`1`/`2`), NDJSON module RPC | `@nodetool-ai/native-runtime`, `nodetool-scheduler`, native `gr::ModuleRuntime` hosts |
-| `timeline-document-service` | `native/timeline/src/documentservice/` | `@nodetool-ai/native-runtime-<target>` | Private child (`--exit-on-stdin-close`) or detached `--shared` worker | First-line JSON endpoint with secret token, then newline-delimited JSON TCP (protocol v2) | `@nodetool-ai/service-runtime`, `@nodetool-ai/websocket` (`NativeDocumentSessionManager`), `nodetool-timeline` |
 | `timeline-ops` | `native/timeline/` (`CMakeLists.txt` target `timeline-ops`) | Standalone dev/CI conformance binary (not published to npm) | One-shot or `--jsonl` CLI | JSON / JSONL stdin and stdout over `timeline_edit_core` | `native/timeline/scripts/op-conformance.mjs`, Vitest differential suites |
 | `nodetool-timeline-render` | `native/timeline-render/` | Planned O1 addition to `@nodetool-ai/native-runtime-<target>` (desktop apps bundle CMake target directly) | One-shot CLI (`capabilities`, `probe`, `export`, `stills`, `render-audio`) or persistent `frame-server --stdio` | Versioned job manifest JSON, JSONL stderr progress, JSON stdout summary, exit codes `0`..`5` | Planned unified renderer for `nodetool-timeline`, `@nodetool-ai/cli-timeline`, `RenderTimeline`, `preview_timeline_frame` |
 | `NodeToolVstHost` | `native/vst-host/` | Desktop app bundle / standalone build (not in core npm families; JUCE AGPLv3/commercial) | On-demand child process (`--scan` spawns isolated scanner) | JSON-line stdin/stdout (`protocol: 1`) + file-backed `MAP_SHARED` audio/MIDI ring + Unix wakeup socket | Electron (`electron/src/vstHost.ts`), `nodetool-timeline`, `@nodetool-ai/agents` |
@@ -113,22 +110,14 @@ NodeTool manages ten document kinds split across eight dedicated document-table 
 
 Every save validates optimistic concurrency (`expectedUpdatedAt` and `mutationId`), writes the database row and project-folder file atomically (via `nodetool-daemon`'s `store.generic.v1` `rows.write` + `file_batch` under `writer.lock` on local hosts, or Drizzle + `Workspace` on cloud/no-daemon hosts), records autosave or checkpoint versions, and publishes a `ChangeEvent` carrying `writerInstance`.
 
-### Layer 2: Live Collaborative Draft Sessions (`timeline-document-service`)
+### Layer 2: Unified Live Document Sessions (`documents.live.v1` and C++20 Cores)
 
-For `timeline`, `script`, and `storyboard` documents, hosts can attach an optional live editing session backed by `timeline-document-service` (protocol v2):
+Live collaborative editing for `workflow`, `script`, `storyboard`, and `timeline` runs on Qt-free C++20 document cores under `native/document-cores/`, retiring both `timeline-document-service` and `documents.draft-assets.v1` (see [Unified Headless Document State (O1) — Specification](plans/unified-headless-document-state.md)):
 
-- **Private server-managed sessions (`packages/websocket/src/lib/native-document-sessions.ts`)**: Bound server-side to the authenticated `userId`, verified owner/editor role, and full 32-hex document ID. Callers never supply raw loopback ports or connection tokens. The server writes an immutable seed and `--state` checkpoint inside a private `0o700` per-session directory, launches the service with `--exit-on-stdin-close`, and removes the directory after confirmed child exit.
-- **Shared local sessions (`--shared --state CHECKPOINT SEED`)**: First process wins the discovery lock, writes a private endpoint file, listens on loopback, and exits three seconds after the final disconnect (or ten seconds with no connection). Never mix private and `--shared` modes for one live document.
-- **Protocol v2 mechanics**: Clients authenticate with `open` (`token`), receive a full `snapshot` (`revision`, `savedRevision`, `history`), and submit `edit`, `edit_batch` (1 to 32 atomic operations), `undo`, `redo`, and `save` requests. The service retains 64 shared undo entries and 128 mutation receipts for idempotent `replay` and `allowIndependent` conflict checks. Protocol v1 endpoints are rejected before attach.
-- **Open-draft asset protection (`documents.draft-assets.v1`)**: While a draft session is open on a daemon-backed host, the host registers the draft's referenced assets via `documents.draft.register` pinned to the client's `connectionGeneration()`. `nodetool-daemon` validates that referenced rows and files exist, refuses `assets.delete`, `rows.write` asset deletions, and `assets.rescan` pruning with `in_use` while the draft is live, and clears registrations on `documents.draft.release` or disconnect.
-- **Graceful fallback**: `NativeDocumentSessionManager` lazy-imports `@nodetool-ai/document-services/native-session`. When `timeline-document-service` is absent (such as Docker, cloud, or `linux-arm64`), sessions return `{ mode: "fallback" }` and edits save through Layer 1 directly. When the daemon does not advertise `documents.draft-assets.v1`, draft protection degrades to a no-op handle without blocking startup.
-
-For the planned consolidation of live document state onto one Qt-free C++20 document core (compiled to static native libraries for `nodetool-daemon` and Qt apps, a Node N-API addon with WASM fallback for Cloud `WorkspaceDocumentBackend`, and a browser WebAssembly module for optimistic local apply) with shared undo/redo, incremental deltas, and headless MCP, see [Unified Headless Document State (O1) — Specification](plans/unified-headless-document-state.md).
-
-Phase 0 of that consolidation provides the shared foundation:
-
-- **Qt-free C++20 core (`native/document-cores/common/`)**: Single `savejson` implementation (shared with `nodetool-daemon`), deterministic `idSeed` SHA-256 ID minting, and an exception-trapping C ABI (`c_abi.h`) compiled to static native libraries, a Node N-API v8 addon (`@nodetool-ai/document-cores`), and a WebAssembly fallback (`@nodetool-ai/document-cores-wasm`).
-- **Document backend and optimistic session (`packages/document-services/src/backend/`, `packages/document-services/src/optimistic/`)**: Shared `DocumentBackend` contract (`WorkspaceDocumentBackend`, `DaemonDocumentBackend`), `OptimisticDocumentSession` queue/rebase/undo state machine, and revisioned schema tables (`document_undo_entries`, `document_revision_deltas`).
+- **Three compiled targets from one C++20 reducer**: `native/document-cores/` builds static native libraries linked into `nodetool-daemon` and native Qt apps, a Node N-API v8 addon (`@nodetool-ai/document-cores`) with WebAssembly fallback for Cloud / `NODETOOL_DAEMON=0`, and code-split browser WebAssembly modules (`@nodetool-ai/document-cores-wasm`: `workflow.wasm`, `script.wasm`, `storyboard.wasm`, `timeline.wasm`) for optimistic local apply.
+- **Shared `DocumentBackend` contract (`packages/document-services/src/backend/`, `packages/websocket/src/lib/document-backend.ts`)**: `DaemonDocumentBackend` talks to `nodetool-daemon` over `documents.live.v1` RPCs (`documents.getSnapshot`, `documents.getDeltasSince`, `documents.applyOp`, `documents.applyBatch`, `documents.commitPatch`, `documents.undo`, `documents.redo`, `documents.checkpoint`, `documents.uiHint`). `WorkspaceDocumentBackend` runs the same reducers in Node over Drizzle SQLite/PostgreSQL.
+- **Persistent shared undo/redo and incremental deltas**: Every committed live mutation records `document_undo_entries` and `document_revision_deltas` rows, supports deterministic `idSeed` ID minting, idempotent `mutationId` replay, 500 ms `groupId` coalescing, disjoint-domain `allowIndependent` rebasing (`timeline` markers vs clips), and synchronous folder + version snapshots on `checkpoint`.
+- **Undo-history asset-delete protection**: Because edits commit live to SQLite/PostgreSQL rather than holding out-of-band drafts, `documents.draft-assets.v1` is retired. Both `DaemonAssetBackend.delete` and `WorkspaceAssetBackend.delete` scan `document_undo_entries` alongside live document rows and version snapshots: live/version references return hard `409` (`in_use`), while undo-only references return structured `409` `{ reason: "undo_history_only", documents }` and allow opt-in `clearUndoReferences: true` contiguous prefix/suffix pruning with zero sequence holes.
 
 ## Unified Asset Service (`AssetBackend`, O1)
 
@@ -155,7 +144,7 @@ All asset reads, uploads, generated outputs, metadata edits, byte replacements, 
 
 | Code | Invariant | Implementation |
 | --- | --- | --- |
-| **Q1** | Saved-document reference refusal on both backends | `DaemonAssetBackend.delete` runs `requireAssetsUnreferenced` (`native/daemon/server/asset_reference_store.cpp`) across saved document tables, versions, thumbnails, Markdown files, entities, and open drafts. `WorkspaceAssetBackend.delete` runs `findSavedAssetReferences` (`packages/asset-services/src/asset-references.ts`). Both reject referenced deletes with `AssetInUseError` (HTTP `409` / tRPC `CONFLICT`). |
+| **Q1** | Saved-document and undo-history reference refusal on both backends | `DaemonAssetBackend.delete` runs `requireAssetsUnreferenced` (`native/daemon/server/asset_reference_store.cpp`) across saved document tables, versions, thumbnails, Markdown files, entities, and `document_undo_entries`. `WorkspaceAssetBackend.delete` runs `findSavedAssetReferences` (`packages/asset-services/src/asset-references.ts`). Both reject referenced deletes with `AssetInUseError` (HTTP `409` / tRPC `CONFLICT`), returning `reason: "undo_history_only"` with opt-in `clearUndoReferences` contiguous range pruning when only undo history holds a reference. |
 | **Q2** | Full local folder reconciliation owned by C++ `assets.rescan` | `assets.rescan({ reconcile: true })` (`native/daemon/server/gap_store.cpp`) handles new-file discovery, hash-based move/rename matching, `workspace_offline` marking, and in-flux transfer exclusion. `reconcileProjectIndex` (`packages/project-services/src/project-index.ts`) delegates to `backend.rescan({ reconcile: true })` in daemon mode instead of mutating local folders from Node. |
 | **Q3** | Single capability gate (`assets.unified.v1`) and whole-backend fallback | `connectServerAssetBackend` requires `assets.unified.v1` and allows §6.5 `retire` upgrade handoff when an older daemon is running and a newer binary is installed. If no upgraded daemon binary is available and the handshake fails with `AssetUnsupportedError`, the server falls back as a whole to `WorkspaceAssetBackend` rather than splitting routes across two writers. |
 | **Q4** | Direct-to-`.part` multipart upload streaming | In `packages/websocket/src/lib/local-asset-upload.ts`, when `DaemonAssetBackend` is active and the `json`/`asset` metadata part precedes `file`, `POST /api/assets` and `POST /api/assets/replace` call `backend.stage(...)` and stream bytes directly into `.nodetool/staging/<handle>.part` via `openSafeStagingWriteStream` (one disk write). When `file` arrives first or on `WorkspaceAssetBackend`, uploads stage in `/tmp` before `save`/`update`. |
@@ -235,7 +224,6 @@ node parity/examples.mjs --check
 | `NODETOOL_SCHEDULER_PATH` | `nodetool-scheduler` | Override for the daemon-supervised scheduler binary |
 | `NODETOOL_GRAPH_RUNNER_PATH` | `nodetool-graph-runner` | Legacy alias `NODETOOL_GRAPH_RUNNER` is also read by `@nodetool-ai/native-runtime` |
 | `NODETOOL_GUEST_BUNDLE` | `guest.bin` or `guest.js` | Overrides guest bundle lookup (prefers `guest.bin` over `guest.js` when auto-discovered) |
-| `NODETOOL_DOCUMENT_SERVICE_PATH` | `timeline-document-service` | Validated against `protocolVersion: 2` |
 | `NODETOOL_REALTIME_PATH` | `nodetool-realtime` | Used by `@nodetool-ai/realtime-compiler/native` |
 | `NODETOOL_MCP_RELAY_PATH` | `nodetool-mcp-relay` | Used by `@nodetool-ai/cli-mcp` (skips ephemeral `npx`/`dlx` caches when persisting configs) |
 | `NODETOOL_VST_HOST` | `NodeToolVstHost` | Used by Electron (`electron/src/vstHost.ts`) and `nodetool-timeline` |
@@ -249,9 +237,9 @@ node parity/examples.mjs --check
 | Family | Host package | Targets (`platforms.json`) | Linux glibc / libstdc++ ceilings | Bundled payloads |
 | --- | --- | --- | --- | --- |
 | `@nodetool-ai/daemon-<target>` | `@nodetool-ai/daemon-client` | `darwin-arm64`, `darwin-x64`, `linux-arm64`, `linux-x64`, `win32-x64` | `GLIBC <= 2.28`, `GLIBCXX <= 3.4.25` | `nodetool-daemon`, `nodetool-scheduler`, `nodetool-migrate`, `nodetool-realtime`, `nodetool-mcp-relay`, `modules/descriptors.json`, `modules/migrate.bin` |
-| `@nodetool-ai/native-runtime-<target>` | `@nodetool-ai/native-runtime` | `darwin-arm64`, `darwin-x64`, `linux-x64`, `win32-x64` (`protocolVersion: 2`) | `GLIBC <= 2.34`, `GLIBCXX <= 3.4.29` | `nodetool-graph-runner`, `timeline-document-service`, and shared `bin/lib/`. Platform-independent `modules/guest.js` and `modules/guest.assets/` ship once in `@nodetool-ai/native-runtime` |
+| `@nodetool-ai/native-runtime-<target>` | `@nodetool-ai/native-runtime` | `darwin-arm64`, `darwin-x64`, `linux-x64`, `win32-x64` (`protocolVersion: 2`) | `GLIBC <= 2.34`, `GLIBCXX <= 3.4.29` | `nodetool-graph-runner` and shared `bin/lib/`. Platform-independent `modules/guest.js` and `modules/guest.assets/` ship once in `@nodetool-ai/native-runtime` |
 
-On `linux-arm64` (glibc), `@nodetool-ai/daemon-linux-arm64` resolves normally while `@nodetool-ai/native-runtime` is unavailable, so triggers remain on Node and document sessions use Layer 1 fallback.
+On `linux-arm64` (glibc), `@nodetool-ai/daemon-linux-arm64` resolves normally while `@nodetool-ai/native-runtime` is unavailable, so triggers remain on Node while live document sessions run through `nodetool-daemon` (`documents.live.v1`).
 
 ### Verification Commands
 
@@ -262,10 +250,10 @@ Run these commands from the repository root to verify each boundary rather than 
 npm test --workspace=@nodetool-ai/asset-services
 npm run test:loopback --workspace=@nodetool-ai/asset-services
 
-# Native C++ suites (daemon, graph-runner, document-service, affected targets)
+# Native C++ suites (document-cores, daemon, graph-runner, affected targets)
+ctest --test-dir native/document-cores/build --output-on-failure
 ctest --test-dir native/daemon/build --output-on-failure
 ctest --test-dir native/graph-runner/build --output-on-failure
-ctest --test-dir native/timeline/build --output-on-failure -R '^tst_timeline_document_'
 npm run test:affected:native
 
 # Packaging, boundary guards, bundled backend smoke, and docs prose check
@@ -280,7 +268,7 @@ npm run check
 
 - [Architecture & Lifecycle](architecture.md) -- Packages, actor-based workflow engine, job messages, providers, and API server modules
 - [Project folders](workspaces.md) -- Project directory layout, generated vs imported assets, and external edits
-- [Unified Headless Document State (O1) — Specification](plans/unified-headless-document-state.md) -- Planned consolidation of live document state onto one Qt-free C++20 document core (Native, N-API, WASM) with optimistic local apply, `DocumentBackend`, shared undo/redo, incremental deltas, and headless MCP
+- [Unified Headless Document State (O1) — Specification](plans/unified-headless-document-state.md) -- Unified Qt-free C++20 document cores (Native, N-API, WASM) with optimistic local apply, `DocumentBackend`, shared undo/redo, incremental deltas, and headless MCP
 - [Native Runtime and Binary Management Architecture](https://github.com/nodetool-ai/nodetool/blob/main/docs/plans/native-runtime-management.md) -- Unified locator plan (`@nodetool-ai/native-services`), process primitives, diagnostics, and rollout phases
 - [Native Service Distribution Architecture](https://github.com/nodetool-ai/nodetool/blob/main/docs/research/native-service-distribution-architecture.md) -- Platform package sizing, licensing boundaries, and distribution trade-offs
 - [Standalone Timeline Renderer Binary Architecture](https://github.com/nodetool-ai/nodetool/blob/main/docs/research/timeline-renderer-binary-architecture.md) -- `nodetool-timeline-render` extraction boundary, D2 codec matrix, and `A1`–`A6` gates

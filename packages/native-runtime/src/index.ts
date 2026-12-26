@@ -1,9 +1,6 @@
 export {
-  DOCUMENT_SERVICE_EXECUTABLE_NAME,
-  DOCUMENT_SERVICE_PROTOCOL_VERSION,
   GRAPH_RUNNER_EXECUTABLE_NAME,
   SUPPORTED_NATIVE_RUNTIME_PLATFORMS,
-  documentServiceBinary,
   graphRunnerBinary,
   graphRunnerGuestBundle,
   isSupportedNativeRuntimePlatform,

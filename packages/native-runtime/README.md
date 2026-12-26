@@ -1,12 +1,11 @@
 # @nodetool-ai/native-runtime
 
-Locates the prebuilt `nodetool-graph-runner` and `timeline-document-service`
-executables and the shared QuickJS `modules/guest.js` bundle, and provides a
-typed client for executing workflows with `nodetool-graph-runner`.
+Locates the prebuilt `nodetool-graph-runner` executable and the shared QuickJS
+`modules/guest.js` bundle, and provides a typed client for executing workflows
+with `nodetool-graph-runner`.
 
 ```ts
 import {
-  documentServiceBinary,
   graphRunnerBinary,
   graphRunnerGuestBundle,
   runGraph
@@ -14,7 +13,6 @@ import {
 
 const runner = graphRunnerBinary();
 const guest = graphRunnerGuestBundle();
-const docService = documentServiceBinary();
 
 const result = await runGraph({
   graph: { nodes: [], edges: [] },
@@ -39,12 +37,11 @@ const result = await runGraph({
 
 ## Platform packages
 
-`@nodetool-ai/native-runtime-<platform>-<arch>` ships both
-`nodetool-graph-runner` and `timeline-document-service` inside `bin/` next to
-one shared `bin/lib/` directory so ICU, OpenSSL, and GLib are not duplicated
-across packages. Platform-independent `modules/guest.js` (and its generated
-`modules/THIRD_PARTY_NOTICES.txt`) ships once inside `@nodetool-ai/native-runtime`
-rather than being duplicated in each OS tarball.
+`@nodetool-ai/native-runtime-<platform>-<arch>` ships `nodetool-graph-runner`
+inside `bin/` next to one shared `bin/lib/` directory. Platform-independent
+`modules/guest.js` (and its generated `modules/THIRD_PARTY_NOTICES.txt`) ships
+once inside `@nodetool-ai/native-runtime` rather than being duplicated in each
+OS tarball.
 
 [`platforms.json`](platforms.json) lists the published platforms. A release
 attaches them to `optionalDependencies` on this package. Checked-in manifests

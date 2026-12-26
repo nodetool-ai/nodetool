@@ -128,9 +128,6 @@ describe("native services npm platform packages (O2)", () => {
         expect(pkg.files).toContain("LICENSE");
         expect(existsSync(join(pkgDir, "LICENSE"))).toBe(true);
       }
-      if (service.id === "native-runtime") {
-        for (const pkg of platformManifests) { expect(pkg.protocolVersion).toBe(2); }
-      }
 
       resolveWorkspaceDeps(host, new Map(platformManifests.map(pkg => [pkg.name, pkg.version])));
       expect(host.optionalDependencies).toEqual(Object.fromEntries(platformManifests.map(pkg => [pkg.name, host.version])));
@@ -167,10 +164,9 @@ describe("native services npm platform packages (O2)", () => {
     const [{ files }] = JSON.parse(packed.stdout);
     const paths = files.map(entry => entry.path);
     expect(paths).toContain("bin/nodetool-graph-runner");
-    expect(paths).toContain("bin/timeline-document-service");
+    expect(paths).not.toContain("bin/timeline-document-service");
     expect(paths).toContain("bin/THIRD_PARTY_NOTICES.txt");
     expect(paths.some(p => p.includes("guest.js"))).toBe(false);
-    expect(statSync(join(dir, "bin/timeline-document-service")).mode & 0o111).toBe(0o111);
     expect(statSync(join(dir, "bin/nodetool-graph-runner")).mode & 0o111).toBe(0o111);
   });
 
@@ -241,7 +237,7 @@ describe("native services npm platform packages (O2)", () => {
     expect(calls[0].opts?.env?.CUSTOM_FLAG).toBe("yes");
   });
 
-  it("requires guest verification, --bench-load, and non-shared document handles in smoke probe (OP56-3)", () => {
+  it("requires guest verification and --bench-load in smoke probe (OP56-3)", () => {
     const src = probeSource(
       NATIVE_SERVICES.find(s => s.id === "native-runtime"),
       "@nodetool-ai/native-runtime-linux-x64",
@@ -249,7 +245,7 @@ describe("native services npm platform packages (O2)", () => {
     );
     expect(src).toContain("guest bundle is required");
     expect(src).toContain("--bench-load");
-    expect(src).toContain("openDocument({ file, state, shared: false })");
+    expect(src).not.toContain("timeline-document-service");
     const smokeScript = readFileSync(join(REPO, "scripts/release/smoke-native-service-package.mjs"), "utf8");
     expect(smokeScript).toMatch(/rmSync\(work,\s*\{\s*recursive:\s*true,\s*force:\s*true,\s*maxRetries:\s*5,\s*retryDelay:\s*200\s*\}\)/);
   });
@@ -424,17 +420,15 @@ describe("native services npm platform packages (O2)", () => {
   });
 
   it("targets macOS 15.0 consistently in CMake args for native-runtime targets (D5)", () => {
-    for (const targetId of ["graph-runner", "document-service"]) {
-      const mac = buildTargetCmakeArgs({
-        targetId,
-        sourceDir: "native/test",
-        buildDir: "native/test/build",
-        platform: "darwin",
-        arch: "arm64",
-        env: {}
-      });
-      expect(mac.configure).toContain("-DCMAKE_OSX_DEPLOYMENT_TARGET=15.0");
-    }
+    const mac = buildTargetCmakeArgs({
+      targetId: "graph-runner",
+      sourceDir: "native/test",
+      buildDir: "native/test/build",
+      platform: "darwin",
+      arch: "arm64",
+      env: {}
+    });
+    expect(mac.configure).toContain("-DCMAKE_OSX_DEPLOYMENT_TARGET=15.0");
   });
 
   it("strips non-target platform optionalDependencies before packing smoke host manifests (CB2-8)", () => {
@@ -763,53 +757,6 @@ describe("native services npm platform packages (O2)", () => {
     expect(rateLimitRetryDelayMs(2)).toBe(8000);
     expect(rateLimitRetryDelayMs(1, "Retry-After: 12")).toBe(12_000);
     expect(rateLimitRetryDelayMs(1, "Retry-After: 999")).toBe(60_000);
-  });
-
-  it("splits platform-delimited CMAKE_PREFIX_PATH entries into a CMake list for document-service", () => {
-    const mac = buildTargetCmakeArgs({
-      targetId: "document-service",
-      sourceDir: "native/timeline",
-      buildDir: "native/timeline/build-document-service",
-      platform: "darwin",
-      arch: "arm64",
-      env: {
-        QT_PREFIX: "/tmp/qt/6.12.0/macos",
-        CMAKE_PREFIX_PATH: "/tmp/deps:/tmp/ffmpeg:/opt/homebrew"
-      }
-    });
-    expect(mac.configure).toContain(
-      "-DCMAKE_PREFIX_PATH=/tmp/qt/6.12.0/macos;/tmp/deps;/tmp/ffmpeg;/opt/homebrew"
-    );
-
-    const linux = buildTargetCmakeArgs({
-      targetId: "document-service",
-      sourceDir: "native/timeline",
-      buildDir: "native/timeline/build-document-service",
-      platform: "linux",
-      arch: "x64",
-      env: {
-        QT_PREFIX: "/tmp/qt/6.12.0/gcc_64",
-        CMAKE_PREFIX_PATH: "/opt/deps:/opt/ffmpeg"
-      }
-    });
-    expect(linux.configure).toContain(
-      "-DCMAKE_PREFIX_PATH=/tmp/qt/6.12.0/gcc_64;/opt/deps;/opt/ffmpeg"
-    );
-
-    const win = buildTargetCmakeArgs({
-      targetId: "document-service",
-      sourceDir: "native/timeline",
-      buildDir: "native/timeline/build-document-service",
-      platform: "win32",
-      arch: "x64",
-      env: {
-        QT_PREFIX: "C:/qt/6.12.0/msvc2022_64",
-        CMAKE_PREFIX_PATH: "C:/vcpkg/installed/x64-windows;C:/extra"
-      }
-    });
-    expect(win.configure).toContain(
-      "-DCMAKE_PREFIX_PATH=C:/qt/6.12.0/msvc2022_64;C:/vcpkg/installed/x64-windows;C:/extra"
-    );
   });
 
   it("enforces D4, D5, D6, Windows source FFmpeg, pinning, and PR filter invariants across CI workflows and Dockerfile", () => {

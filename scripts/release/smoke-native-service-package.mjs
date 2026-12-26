@@ -27,16 +27,12 @@ const OVERRIDE_ENV_VARS = [
   "NODETOOL_DAEMON_PATH",
   "NODETOOL_REALTIME_PATH",
   "NODETOOL_MCP_RELAY_PATH",
-  "NODETOOL_DOCUMENT_SERVICE_PATH",
   "NODETOOL_GRAPH_RUNNER_PATH",
   "NODETOOL_GRAPH_RUNNER",
   "NODETOOL_GUEST_BUNDLE"
 ];
 
-function extraHostDirs(service) {
-  if (service.id === "native-runtime") {
-    return [join(ROOT, "packages/service-runtime")];
-  }
+function extraHostDirs() {
   return [];
 }
 
@@ -77,10 +73,8 @@ console.log("ok  daemon (" + binary + "), realtime, and mcp-relay verified: secr
     return `
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync } from "node:fs";
 import { graphRunnerBinary, graphRunnerGuestBundle } from "@nodetool-ai/native-runtime";
-import { documentBinary, openDocument, subscribe } from "@nodetool-ai/service-runtime";
 
 const runner = graphRunnerBinary();
 assert.ok(runner?.includes(${JSON.stringify(expectedFragment)}), "unexpected graph-runner: " + runner);
@@ -99,23 +93,7 @@ if (guest) {
   assert.ok(loadRes.stdout.includes("resident_bytes"), "unexpected --bench-load output: " + loadRes.stdout);
 }
 
-const docBin = documentBinary();
-assert.ok(docBin.includes(${JSON.stringify(expectedFragment)}), "unexpected document-service: " + docBin);
-const file = join(process.argv[1], "doc.json");
-const state = join(process.argv[1], "doc.checkpoint");
-writeFileSync(file, JSON.stringify({ id: "smoke", tracks: [{ id: "v", type: "video" }], clips: [{ id: "c1", trackId: "v", mediaType: "video", startMs: 0, durationMs: 2000 }] }));
-const handle = await openDocument({ file, state, shared: false });
-try {
-  const sub = await subscribe(handle.endpoint);
-  try {
-    sub.send({ op: "split_clip", clipId: "c1", atMs: 1000, expectedRevision: 0, mutationId: "smoke-split" });
-    const changed = await sub.next();
-    assert.equal(changed.type, "changed");
-    assert.equal(changed.revision, 1);
-  } finally { sub.close(); }
-} finally { await handle.release(); }
-
-console.log("ok  native-runtime verified: graph-runner=" + runner + ", document-service=" + docBin + (guest ? ", guest=" + guest : ""));
+console.log("ok  native-runtime verified: graph-runner=" + runner + (guest ? ", guest=" + guest : ""));
 `;
   }
   throw new Error(`No smoke probe defined for service: ${service.id}`);

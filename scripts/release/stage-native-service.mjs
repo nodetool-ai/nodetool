@@ -5,8 +5,8 @@
  *
  *   - `daemon`: `nodetool-daemon`, `nodetool-scheduler`, `nodetool-migrate`,
  *     `nodetool-realtime`, and `nodetool-mcp-relay` in one bundle.
- *   - `native-runtime`: `nodetool-graph-runner` and `timeline-document-service`
- *     in one bundle sharing a single `lib/` directory.
+ *   - `native-runtime`: `nodetool-graph-runner` in one bundle with its
+ *     relocated `lib/` directory.
  *
  * Also supports `--build-guest` to write platform-independent
  * `packages/native-runtime/modules/guest.js` once for the host package.
@@ -139,30 +139,6 @@ const TARGET_SPECS = {
         throw new Error(`Clean-env smoke for ${exePath} exited ${res.status} without usage banner:\n${combined.trim()}`);
       }
     }
-  },
-  "document-service": {
-    sourceDir: "native/timeline",
-    buildDir: DEFAULT_BUILD_DIRS["document-service"],
-    target: "timeline-document-service",
-    exeBase: "timeline-document-service",
-    osxDeploymentTarget: "15.0",
-    cmakeArgs: () => [
-      "-DNT_TIMELINE_DOCUMENT_SERVICE_ONLY=ON",
-      "-DNT_TIMELINE_DOCUMENT_SERVICE=ON",
-      "-DBUILD_TESTING=OFF"
-    ],
-    locate: (buildDir, exe) => [
-      path.join(buildDir, exe),
-      path.join(buildDir, "Release", exe)
-    ],
-    smokeCheck: (exePath, smokeEnv) => {
-      const res = spawnSync(exePath, ["--help"], { encoding: "utf8", env: smokeEnv });
-      assertCleanSpawn(exePath, res);
-      const combined = `${res.stdout ?? ""}\n${res.stderr ?? ""}`;
-      if (!/timeline-document-service|Usage:|Options:/i.test(combined)) {
-        throw new Error(`Unexpected clean-env output for ${exePath}:\n${combined.trim()}`);
-      }
-    }
   }
 };
 
@@ -218,14 +194,6 @@ export function buildTargetCmakeArgs({
   }
   if (env.CMAKE_TOOLCHAIN_FILE && env.VCPKG_DEFAULT_TRIPLET) {
     configure.push(`-DVCPKG_TARGET_TRIPLET=${env.VCPKG_DEFAULT_TRIPLET}`);
-  }
-  if (env.QT_PREFIX && targetId === "document-service") {
-    const delimiter = platform === "win32" ? ";" : ":";
-    const envPrefixes = env.CMAKE_PREFIX_PATH
-      ? env.CMAKE_PREFIX_PATH.split(delimiter).filter(Boolean)
-      : [];
-    const prefixes = [env.QT_PREFIX, ...envPrefixes].join(";");
-    configure.push(`-DCMAKE_PREFIX_PATH=${prefixes}`);
   }
   if (env.WASMTIME_ROOT && targetId === "graph-runner") {
     configure.push(`-DWASMTIME_ROOT=${env.WASMTIME_ROOT}`);
@@ -449,10 +417,10 @@ export function buildAndStageNativeService({
     }
   }
 
-  // `native-runtime`: build both `nodetool-graph-runner` and `timeline-document-service`
-  // into a fresh sibling temp directory so they share one relocated `lib/` directory,
-  // verify everything before touching an existing `stageDir`, then swap atomically.
-  const subTargets = ["graph-runner", "document-service"];
+  // `native-runtime`: build `nodetool-graph-runner` into a fresh sibling temp
+  // directory with its relocated `lib/` directory, verify everything before
+  // touching an existing `stageDir`, then swap atomically.
+  const subTargets = ["graph-runner"];
   const builtTargets = subTargets.map(targetId =>
     buildOrLocateTarget({ targetId, prebuiltDir, repoRoot, platform, arch, env, runner })
   );

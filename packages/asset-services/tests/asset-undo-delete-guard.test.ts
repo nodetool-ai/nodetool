@@ -1,0 +1,507 @@
+/**
+ * Asset-delete `document_undo_entries` guard and contiguous prefix/suffix
+ * range pruning tests on both SQLite and PostgreSQL (PGlite) (D3 §3, Testing
+ * Decisions §6).
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { and, asc, eq } from "drizzle-orm";
+import {
+  Asset,
+  Project,
+  TimelineSequence,
+  TimelineSequenceVersion,
+  Workflow,
+  closeDb,
+  createTimeOrderedUuid,
+  documentMutations,
+  documentRevisionDeltas,
+  documentUndoEntries,
+  getPortableDb,
+  initTestDb
+} from "@nodetool-ai/models";
+import { initPgliteDb } from "../../project-services/tests/_helpers/pglite-db.js";
+import { findSavedAssetReferences } from "../src/asset-references.js";
+import {
+  AssetInUseError,
+  DAEMON_ASSET_BACKEND_CAPABILITIES,
+  DaemonAssetBackend,
+  WorkspaceAssetBackend,
+  type AssetDaemonClient
+} from "../src/backend/index.js";
+
+const USER_ID = "user_undo_guard";
+const PROJECT_ID = `personal:${USER_ID}`;
+
+async function insertUndoEntry(args: {
+  kind: string;
+  documentId: string;
+  userId?: string;
+  seq: number;
+  state: "applied" | "undone";
+  forwardPayload: string;
+  inversePayload: string;
+}): Promise<void> {
+  const db = getPortableDb();
+  const now = new Date().toISOString();
+  await db.insert(documentUndoEntries).values({
+    id: createTimeOrderedUuid(),
+    kind: args.kind,
+    document_id: args.documentId,
+    user_id: args.userId ?? USER_ID,
+    actor_user_id: args.userId ?? USER_ID,
+    seq: args.seq,
+    state: args.state,
+    group_id: null,
+    mutation_id: createTimeOrderedUuid(),
+    base_revision: args.seq - 1,
+    result_revision: args.seq,
+    label: `Step ${args.seq}`,
+    actor_instance: "tab-1",
+    payload_format: "delta",
+    forward_payload: args.forwardPayload,
+    inverse_payload: args.inversePayload,
+    payload_bytes:
+      args.forwardPayload.length + args.inversePayload.length,
+    created_at: now
+  });
+}
+
+async function listUndoSeqStates(
+  kind: string,
+  documentId: string
+): Promise<Array<{ seq: number; state: string }>> {
+  const db = getPortableDb();
+  const rows = await db
+    .select({
+      seq: documentUndoEntries.seq,
+      state: documentUndoEntries.state
+    })
+    .from(documentUndoEntries)
+    .where(
+      and(
+        eq(documentUndoEntries.kind, kind),
+        eq(documentUndoEntries.document_id, documentId)
+      )
+    )
+    .orderBy(asc(documentUndoEntries.seq));
+  return rows;
+}
+
+describe.each([
+  ["SQLite", initTestDb],
+  ["PostgreSQL (PGlite)", initPgliteDb]
+] as const)("document_undo_entries asset-delete guard (%s)", (_label, setupDb) => {
+  let backend: WorkspaceAssetBackend;
+
+  beforeEach(async () => {
+    await setupDb();
+    await Project.create<Project>({
+      id: PROJECT_ID,
+      user_id: USER_ID,
+      name: "Undo Guard Project"
+    });
+    backend = new WorkspaceAssetBackend();
+  });
+
+  afterEach(async () => {
+    await closeDb();
+  });
+
+  it("blocks with hard 409 on live document rows and draft version snapshots even when clearUndoReferences is true", async () => {
+    const liveAsset = await Asset.create<Asset>({
+      user_id: USER_ID,
+      project_id: PROJECT_ID,
+      name: "live_clip.mp4",
+      content_type: "video/mp4"
+    });
+    const versionAsset = await Asset.create<Asset>({
+      user_id: USER_ID,
+      project_id: PROJECT_ID,
+      name: "snapshot_clip.mp4",
+      content_type: "video/mp4"
+    });
+
+    const seq = await TimelineSequence.create<TimelineSequence>({
+      user_id: USER_ID,
+      project_id: PROJECT_ID,
+      name: "Commercial Cut",
+      document: JSON.stringify({
+        tracks: [],
+        clips: [
+          {
+            id: "c_live",
+            trackId: "t1",
+            startMs: 0,
+            durationMs: 1000,
+            currentAssetId: liveAsset.id
+          }
+        ],
+        markers: []
+      })
+    });
+
+    // Also add an undo row referencing liveAsset to ensure clearUndoReferences does NOT prune it when a live ref exists.
+    await insertUndoEntry({
+      kind: "timeline",
+      documentId: seq.id,
+      seq: 1,
+      state: "applied",
+      forwardPayload: JSON.stringify({ assetId: liveAsset.id }),
+      inversePayload: JSON.stringify({ assetId: liveAsset.id })
+    });
+
+    await expect(
+      backend.delete({
+        userId: USER_ID,
+        id: liveAsset.id,
+        clearUndoReferences: true
+      })
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof AssetInUseError &&
+        err.reason === undefined &&
+        err.references.some((r) => r.kind === "timeline")
+    );
+    expect(await listUndoSeqStates("timeline", seq.id)).toEqual([
+      { seq: 1, state: "applied" }
+    ]);
+
+    // Now test a draft version snapshot reference (not in the live row, only in timeline_sequence_versions).
+    const seqWithVersion = await TimelineSequence.create<TimelineSequence>({
+      user_id: USER_ID,
+      project_id: PROJECT_ID,
+      name: "Snapshot Cut",
+      document: JSON.stringify({
+        tracks: [],
+        clips: [
+          {
+            id: "c_snap",
+            trackId: "t1",
+            startMs: 0,
+            durationMs: 1000,
+            currentAssetId: versionAsset.id
+          }
+        ],
+        markers: []
+      })
+    });
+    await TimelineSequenceVersion.snapshot(seqWithVersion, {
+      saveType: "manual",
+      name: "v1"
+    });
+    // Remove reference from live row so ONLY the draft version snapshot holds it.
+    seqWithVersion.document = JSON.stringify({ tracks: [], clips: [], markers: [] });
+    await seqWithVersion.save();
+
+    await expect(
+      backend.delete({
+        userId: USER_ID,
+        id: versionAsset.id,
+        clearUndoReferences: true
+      })
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof AssetInUseError &&
+        err.reason === undefined &&
+        err.references.some((r) => r.kind === "timeline_version")
+    );
+  });
+
+  it("skips self-owned model3d and text-document undo rows and cascades delete to own undo/delta/mutation rows without deadlock", async () => {
+    const modelAsset = await Asset.create<Asset>({
+      user_id: USER_ID,
+      project_id: PROJECT_ID,
+      name: "hero.glb",
+      content_type: "model/gltf-binary"
+    });
+    const textAsset = await Asset.create<Asset>({
+      user_id: USER_ID,
+      project_id: PROJECT_ID,
+      name: "notes.md",
+      content_type: "text/markdown"
+    });
+    const otherAsset = await Asset.create<Asset>({
+      user_id: USER_ID,
+      project_id: PROJECT_ID,
+      name: "texture.png",
+      content_type: "image/png"
+    });
+
+    const db = getPortableDb();
+    const now = new Date().toISOString();
+
+    // Self-owned undo, revision delta, and mutation rows for model3d and text-document referencing their own asset IDs.
+    await insertUndoEntry({
+      kind: "model3d",
+      documentId: modelAsset.id,
+      seq: 1,
+      state: "applied",
+      forwardPayload: JSON.stringify({ asset: `asset://${modelAsset.id}` }),
+      inversePayload: JSON.stringify({ asset: `asset://${modelAsset.id}` })
+    });
+    await db.insert(documentRevisionDeltas).values({
+      kind: "model3d",
+      document_id: modelAsset.id,
+      user_id: USER_ID,
+      revision: 1,
+      base_revision: 0,
+      transition_type: "apply",
+      mutation_id: createTimeOrderedUuid(),
+      actor_instance: "tab-1",
+      delta_json: "{}",
+      delta_omitted: 0,
+      delta_bytes: 2,
+      created_at: now
+    });
+    await db.insert(documentMutations).values({
+      id: createTimeOrderedUuid(),
+      kind: "model3d",
+      document_id: modelAsset.id,
+      mutation_id: createTimeOrderedUuid(),
+      result_updated_at: now,
+      schema_version: 1,
+      stripped_json: "[]",
+      left_file_json: null,
+      result_revision: 1,
+      request_hash: "abc",
+      outcome_json: "{}",
+      created_at: now
+    });
+
+    await insertUndoEntry({
+      kind: "text-document",
+      documentId: textAsset.id,
+      seq: 1,
+      state: "applied",
+      forwardPayload: `Edited asset://${textAsset.id} and asset://${otherAsset.id}`,
+      inversePayload: `Prior asset://${textAsset.id}`
+    });
+    await db.insert(documentRevisionDeltas).values({
+      kind: "text-document",
+      document_id: textAsset.id,
+      user_id: USER_ID,
+      revision: 1,
+      base_revision: 0,
+      transition_type: "apply",
+      mutation_id: createTimeOrderedUuid(),
+      actor_instance: "tab-1",
+      delta_json: "{}",
+      delta_omitted: 0,
+      delta_bytes: 2,
+      created_at: now
+    });
+
+    // Self-owned rows must NOT block findSavedAssetReferences for model3d / text-document.
+    expect(await findSavedAssetReferences(USER_ID, [modelAsset.id])).toEqual([]);
+    expect(await findSavedAssetReferences(USER_ID, [textAsset.id])).toEqual([]);
+
+    // Non-self undo reference (textAsset's undo row references otherAsset) MUST still block otherAsset!
+    await expect(
+      backend.delete({ userId: USER_ID, id: otherAsset.id })
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof AssetInUseError &&
+        err.reason === "undo_history_only" &&
+        err.documents?.some(
+          (doc) => doc.kind === "text-document" && doc.id === textAsset.id
+        ) === true
+    );
+
+    // Deleting modelAsset and textAsset succeeds directly without clearUndoReferences and cascades history rows.
+    const delModel = await backend.delete({ userId: USER_ID, id: modelAsset.id });
+    expect(delModel.deleted_asset_ids).toEqual([modelAsset.id]);
+    const delText = await backend.delete({ userId: USER_ID, id: textAsset.id });
+    expect(delText.deleted_asset_ids).toEqual([textAsset.id]);
+
+    expect(await listUndoSeqStates("model3d", modelAsset.id)).toEqual([]);
+    expect(await listUndoSeqStates("text-document", textAsset.id)).toEqual([]);
+
+    const modelDeltas = await db
+      .select()
+      .from(documentRevisionDeltas)
+      .where(eq(documentRevisionDeltas.document_id, modelAsset.id));
+    expect(modelDeltas).toEqual([]);
+    const modelMuts = await db
+      .select()
+      .from(documentMutations)
+      .where(eq(documentMutations.document_id, modelAsset.id));
+    expect(modelMuts).toEqual([]);
+    const textDeltas = await db
+      .select()
+      .from(documentRevisionDeltas)
+      .where(eq(documentRevisionDeltas.document_id, textAsset.id));
+    expect(textDeltas).toEqual([]);
+
+    // Once textAsset was deleted, otherAsset is now completely unreferenced and deletes cleanly.
+    const delOther = await backend.delete({ userId: USER_ID, id: otherAsset.id });
+    expect(delOther.deleted_asset_ids).toEqual([otherAsset.id]);
+  });
+
+  it("returns structured 409 undo_history_only by default and runs contiguous prefix/suffix range pruning with clearUndoReferences: true", async () => {
+    const assetA = await Asset.create<Asset>({
+      user_id: USER_ID,
+      project_id: PROJECT_ID,
+      name: "broll.mp4",
+      content_type: "video/mp4"
+    });
+    const unrelatedAsset = await Asset.create<Asset>({
+      user_id: USER_ID,
+      project_id: PROJECT_ID,
+      name: "keep.mp4",
+      content_type: "video/mp4"
+    });
+
+    const seq = await TimelineSequence.create<TimelineSequence>({
+      user_id: USER_ID,
+      project_id: PROJECT_ID,
+      name: "Main Timeline",
+      document: JSON.stringify({ tracks: [], clips: [], markers: [] })
+    });
+    const wf = await Workflow.create<Workflow>({
+      user_id: USER_ID,
+      project_id: PROJECT_ID,
+      name: "Promo Graph",
+      graph: { nodes: [], edges: [] }
+    });
+
+    const cleanPayload = JSON.stringify({ note: "unrelated", assetId: unrelatedAsset.id });
+    const refPayload = JSON.stringify({ uri: `asset://${assetA.id}` });
+
+    // Timeline undo stack:
+    //   applied: 1 (clean), 2 (refs A in inverse), 3 (clean), 4 (refs A in forward), 5 (clean), 6 (clean)
+    //   undone:  7 (clean), 8 (clean), 9 (refs A in forward), 10 (clean), 11 (refs A in inverse)
+    await insertUndoEntry({ kind: "timeline", documentId: seq.id, seq: 1, state: "applied", forwardPayload: cleanPayload, inversePayload: cleanPayload });
+    await insertUndoEntry({ kind: "timeline", documentId: seq.id, seq: 2, state: "applied", forwardPayload: cleanPayload, inversePayload: refPayload });
+    await insertUndoEntry({ kind: "timeline", documentId: seq.id, seq: 3, state: "applied", forwardPayload: cleanPayload, inversePayload: cleanPayload });
+    await insertUndoEntry({ kind: "timeline", documentId: seq.id, seq: 4, state: "applied", forwardPayload: refPayload, inversePayload: cleanPayload });
+    await insertUndoEntry({ kind: "timeline", documentId: seq.id, seq: 5, state: "applied", forwardPayload: cleanPayload, inversePayload: cleanPayload });
+    await insertUndoEntry({ kind: "timeline", documentId: seq.id, seq: 6, state: "applied", forwardPayload: cleanPayload, inversePayload: cleanPayload });
+    await insertUndoEntry({ kind: "timeline", documentId: seq.id, seq: 7, state: "undone", forwardPayload: cleanPayload, inversePayload: cleanPayload });
+    await insertUndoEntry({ kind: "timeline", documentId: seq.id, seq: 8, state: "undone", forwardPayload: cleanPayload, inversePayload: cleanPayload });
+    await insertUndoEntry({ kind: "timeline", documentId: seq.id, seq: 9, state: "undone", forwardPayload: refPayload, inversePayload: cleanPayload });
+    await insertUndoEntry({ kind: "timeline", documentId: seq.id, seq: 10, state: "undone", forwardPayload: cleanPayload, inversePayload: cleanPayload });
+    await insertUndoEntry({ kind: "timeline", documentId: seq.id, seq: 11, state: "undone", forwardPayload: cleanPayload, inversePayload: refPayload });
+
+    // Workflow undo stack (applied-only ref at seq=1, preserving seq=2 applied and seq=3 undone):
+    await insertUndoEntry({ kind: "workflow", documentId: wf.id, seq: 1, state: "applied", forwardPayload: refPayload, inversePayload: cleanPayload });
+    await insertUndoEntry({ kind: "workflow", documentId: wf.id, seq: 2, state: "applied", forwardPayload: cleanPayload, inversePayload: cleanPayload });
+    await insertUndoEntry({ kind: "workflow", documentId: wf.id, seq: 3, state: "undone", forwardPayload: cleanPayload, inversePayload: cleanPayload });
+
+    // 1. Default delete refuses with structured 409 undo_history_only.
+    let caught: unknown;
+    try {
+      await backend.delete({ userId: USER_ID, id: assetA.id });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(AssetInUseError);
+    const inUse = caught as AssetInUseError;
+    expect(inUse.code).toBe("in_use");
+    expect(inUse.reason).toBe("undo_history_only");
+    expect(inUse.documents).toEqual([
+      { kind: "timeline", id: seq.id, name: "Main Timeline", assetIds: [assetA.id] },
+      { kind: "workflow", id: wf.id, name: "Promo Graph", assetIds: [assetA.id] }
+    ]);
+    expect(inUse.details).toMatchObject({
+      reason: "undo_history_only",
+      documents: inUse.documents
+    });
+    // Nothing was deleted or pruned on refusal.
+    expect(await Asset.find(USER_ID, assetA.id)).not.toBeNull();
+    expect(await listUndoSeqStates("timeline", seq.id)).toHaveLength(11);
+    expect(await listUndoSeqStates("workflow", wf.id)).toHaveLength(3);
+
+    // 2. Delete with clearUndoReferences: true succeeds and runs contiguous range pruning with zero holes!
+    const deleted = await backend.delete({
+      userId: USER_ID,
+      id: assetA.id,
+      clearUndoReferences: true
+    });
+    expect(deleted.deleted_asset_ids).toEqual([assetA.id]);
+    expect(await Asset.find(USER_ID, assetA.id)).toBeNull();
+
+    // Timeline: applied <= 4 pruned, undone >= 9 pruned -> strictly contiguous [5, 6 (applied), 7, 8 (undone)].
+    expect(await listUndoSeqStates("timeline", seq.id)).toEqual([
+      { seq: 5, state: "applied" },
+      { seq: 6, state: "applied" },
+      { seq: 7, state: "undone" },
+      { seq: 8, state: "undone" }
+    ]);
+
+    // Workflow: applied <= 1 pruned, undone untouched -> strictly contiguous [2 (applied), 3 (undone)].
+    expect(await listUndoSeqStates("workflow", wf.id)).toEqual([
+      { seq: 2, state: "applied" },
+      { seq: 3, state: "undone" }
+    ]);
+
+    // Zero references to assetA remain anywhere.
+    expect(await findSavedAssetReferences(USER_ID, [assetA.id])).toEqual([]);
+  });
+});
+
+describe("DaemonAssetBackend clearUndoReferences forwarding & error mapping", () => {
+  it("forwards clearUndoReferences to assets.delete and maps undo_history_only details onto AssetInUseError", async () => {
+    const call = vi.fn(async (_method: string, params?: Record<string, unknown>) => {
+      if (params?.["clearUndoReferences"] === true) {
+        return { result: { deleted_asset_ids: ["asset_1"] } };
+      }
+      throw {
+        code: "in_use",
+        message: "Referenced only in undo history",
+        details: {
+          reason: "undo_history_only",
+          documents: [
+            {
+              kind: "timeline",
+              id: "tl_1",
+              name: "Cut 1",
+              assetIds: ["asset_1"]
+            }
+          ]
+        }
+      };
+    });
+
+    const client: AssetDaemonClient = {
+      welcome: {
+        owner: "1",
+        capabilities: [...DAEMON_ASSET_BACKEND_CAPABILITIES]
+      },
+      capabilities: new Set(DAEMON_ASSET_BACKEND_CAPABILITIES),
+      call
+    };
+
+    const daemonBackend = new DaemonAssetBackend(client);
+
+    let err: unknown;
+    try {
+      await daemonBackend.delete({ userId: "1", id: "asset_1" });
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(AssetInUseError);
+    expect((err as AssetInUseError).reason).toBe("undo_history_only");
+    expect((err as AssetInUseError).documents).toEqual([
+      { kind: "timeline", id: "tl_1", name: "Cut 1", assetIds: ["asset_1"] }
+    ]);
+    expect(call).toHaveBeenCalledWith(
+      "assets.delete",
+      { id: "asset_1" },
+      undefined,
+      expect.any(Object)
+    );
+
+    const res = await daemonBackend.delete({
+      userId: "1",
+      id: "asset_1",
+      clearUndoReferences: true
+    });
+    expect(res.deleted_asset_ids).toEqual(["asset_1"]);
+    expect(call).toHaveBeenLastCalledWith(
+      "assets.delete",
+      { id: "asset_1", clearUndoReferences: true },
+      undefined,
+      expect.any(Object)
+    );
+  });
+});
