@@ -134,6 +134,28 @@ describe("lean execution CLI", () => {
     expect(loadInstalledCommandFeature).toHaveBeenLastCalledWith(expect.any(String), "cli-workflow");
     expect(run).toHaveBeenCalledWith(argv.slice(2));
   });
+  it.each([
+    ["run", "--max-decisions", "5", "flow.mjs"],
+    ["run", "--supervise", "--supervisor-model", "anthropic/claude-sonnet-4-6", "flow.ts"],
+    ["run", "--unknown-flag", "value", "flow.mjs"],
+    ["--trace-file", "trace.json", "run", "--max-decisions", "5", "flow.mjs"]
+  ])("keeps authored-source %s with value flags before the file on `run` instead of `workflows run`", async (...args) => {
+    const run = vi.fn(async (_argv: readonly string[]) => {});
+    vi.mocked(loadInstalledCommandFeature).mockResolvedValueOnce({ run });
+    await runCli(["node", "nodetool", ...args]);
+    expect(loadInstalledCommandFeature).toHaveBeenLastCalledWith(expect.any(String), "cli-workflow");
+    expect(run).toHaveBeenCalledWith(args);
+  });
+  it.each([
+    ["--trace-file", "trace.json", "run", "--params", "{}", "workflow.json"],
+    ["--trace-file", "trace.json", "run", "--workspace", "/tmp/dir.mjs", "workflow.json"]
+  ])("still routes traced JSON workflow %s with leading value flags to `workflows run`", async (...args) => {
+    const run = vi.fn(async (_argv: readonly string[]) => {});
+    vi.mocked(loadInstalledCommandFeature).mockResolvedValueOnce({ run });
+    await runCli(["node", "nodetool", ...args]);
+    expect(loadInstalledCommandFeature).toHaveBeenLastCalledWith(expect.any(String), "cli-workflow");
+    expect(run).toHaveBeenCalledWith([args[0], args[1], "workflows", ...args.slice(2)]);
+  });
   it("reports missing authored-source feature before parsing its feature-specific flags", async () => {
     vi.mocked(loadInstalledCommandFeature).mockRejectedValueOnce(Object.assign(new Error("Install cli-workflow"), { code: "FEATURE_NOT_INSTALLED", featureIds: ["cli-workflow"] }));
     await expect(runCli(["node", "nodetool", "--api-url", "http://localhost:7777", "run", "not-present.mts", "--json"])).rejects.toMatchObject({ code: "FEATURE_NOT_INSTALLED", featureIds: ["cli-workflow"] });
@@ -167,6 +189,51 @@ describe("lean execution CLI", () => {
     await createProgram({ env: {}, argv }).parseAsync(argv);
     expect(loadInstalledCommandFeature).toHaveBeenLastCalledWith(expect.any(String), "cli-models");
     expect(run).toHaveBeenCalledWith(argv.slice(2));
+  });
+  it("normalizes -p and leading --api-url when delegating `models list` to cli-models", async () => {
+    const cases: Array<{ argv: string[]; expected: string[] }> = [
+      {
+        argv: ["node", "nodetool", "models", "list", "-p", "anthropic"],
+        expected: ["models", "list", "--provider", "anthropic"]
+      },
+      {
+        argv: ["node", "nodetool", "--api-url", "http://127.0.0.1:7777", "models", "list", "-p", "anthropic", "--json"],
+        expected: ["models", "list", "--provider", "anthropic", "--json", "--api-url", "http://127.0.0.1:7777"]
+      },
+      {
+        argv: ["node", "nodetool", "--api-url=http://127.0.0.1:8888", "models", "list", "--provider", "fal"],
+        expected: ["models", "list", "--provider", "fal", "--api-url", "http://127.0.0.1:8888"]
+      },
+      {
+        argv: ["node", "nodetool", "models", "list", "-p", "fal", "--api-url", "http://127.0.0.1:9999"],
+        expected: ["models", "list", "--provider", "fal", "--api-url", "http://127.0.0.1:9999"]
+      }
+    ];
+    for (const { argv, expected } of cases) {
+      const run = vi.fn(async (_argv: readonly string[]) => {});
+      vi.mocked(loadInstalledCommandFeature).mockResolvedValueOnce({ run });
+      await runCli(argv, {});
+      expect(loadInstalledCommandFeature).toHaveBeenLastCalledWith(expect.any(String), "cli-models");
+      expect(run).toHaveBeenCalledWith(expected);
+    }
+  });
+  it("does not inject --api-url into delegated `models list` when only NODETOOL_API_URL is set", async () => {
+    const run = vi.fn(async (_argv: readonly string[]) => {});
+    vi.mocked(loadInstalledCommandFeature).mockResolvedValueOnce({ run });
+    await runCli(["node", "nodetool", "models", "list", "-p", "anthropic"], { NODETOOL_API_URL: "http://127.0.0.1:7777" });
+    expect(run).toHaveBeenCalledWith(["models", "list", "--provider", "anthropic"]);
+  });
+  it("accepts --json on `providers info` for both native and delegated providers", async () => {
+    const run = vi.fn(async (_argv: readonly string[]) => {});
+    vi.mocked(loadInstalledCommandFeature).mockResolvedValueOnce({ run });
+    await runCli(["node", "nodetool", "providers", "info", "anthropic", "--json"], {});
+    expect(loadInstalledCommandFeature).toHaveBeenLastCalledWith(expect.any(String), "cli-models");
+    expect(run).toHaveBeenCalledWith(["providers", "info", "anthropic", "--json"]);
+
+    const stdout: string[] = [];
+    await createProgram({ env: { OPENAI_API_KEY: "private-key" }, stdout: text => stdout.push(text) })
+      .parseAsync(["node", "nodetool", "providers", "info", "openai", "--json"]);
+    expect(JSON.parse(stdout.join(""))).toMatchObject({ id: "openai", usable: true, source: "env" });
   });
   it.each([["providers", "list"], ["models", "providers"]])("lists every usable provider with %s %s, without secrets or network access", async (...command) => {
     const bin = await mkdtemp(join(tmpdir(), "nodetool-claude-bin-"));

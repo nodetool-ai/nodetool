@@ -732,6 +732,9 @@ export async function withLocalSecretStore<T>(options: LocalSecretStoreOptions &
       aliasDir: aliasMarkerExists ? aliasDir : null
     });
   }
+  if (!options.create && !targetSpec.transient && !existsSync(effectiveTarget) && pendingLegacy.length === 0) {
+    return null;
+  }
 
   if (usesDaemonLocalSecretStore(options.env, options.userId, options.daemonPath) && targetLocation) {
     const connectOptions: Parameters<typeof DaemonClient.connect>[0] = {
