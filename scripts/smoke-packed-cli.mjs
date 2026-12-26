@@ -29,7 +29,8 @@ import { inspectMinimalTree, installedPackageDirectories, assertNoRemovedAggrega
 const ROOT = resolve(import.meta.dirname, "..");
 const PACKAGE_ROOTS = ["packages", "reliability"];
 const CLI_NAME = "@nodetool-ai/cli";
-export const CORE_INSTALL_BUDGET_KIB = 150 * 1024;
+// Owner-approved 200 MiB budget (measured baseline: 70.02 MiB minimal / 115.51 MiB with macOS daemon bundle).
+export const CORE_INSTALL_BUDGET_KIB = 200 * 1024;
 export const REQUIRED_COMMANDS = ["info", "run", "validate", "workflows", "jobs", "assets", "secrets", "text", "serve", "packs", "models", "providers", "help"];
 export const FEATURE_REQUIRED_COMMANDS = {
   "cli-workflow": ["run", "validate", "debug", "node", "workflows", "jobs", "assets", "secrets", "settings", "runs", "generate", "generations", "projects", "collections", "search", "costs", "errors"],

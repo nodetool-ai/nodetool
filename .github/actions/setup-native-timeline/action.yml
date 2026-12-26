@@ -12,7 +12,7 @@ runs:
       shell: bash
       run: | # zizmor: ignore[github-env]
         # vips, webp and tesseract for native/graph-runner, which the app host builds.
-        brew install ninja pkgconf ffmpeg ffmpeg-full harfbuzz freetype lame openh264 opus libvpx ccache \
+        brew install ninja pkgconf ffmpeg ffmpeg-full harfbuzz freetype lame opus libvpx ccache \
           vips webp tesseract
         # The regular formula omits drawtext, which the numbered fixtures need.
         echo "$(brew --prefix ffmpeg-full)/bin" >> "$GITHUB_PATH"
@@ -48,7 +48,7 @@ runs:
       shell: bash
       run: |
         sudo apt-get update
-        sudo apt-get install -y gdb ccache ninja-build pkg-config nasm ffmpeg libmp3lame-dev libopenh264-dev libopus-dev libvpx-dev libva-dev libvulkan-dev \
+        sudo apt-get install -y gdb ccache ninja-build pkg-config nasm ffmpeg libmp3lame-dev libopus-dev libvpx-dev libva-dev libvulkan-dev \
           mesa-vulkan-drivers vulkan-tools libgl1-mesa-dev libxkbcommon-dev libfontconfig1-dev libegl1 \
           libasound2-dev libpulse-dev libharfbuzz-dev libfreetype-dev \
           libx11-dev libxext-dev libxinerama-dev libxrandr-dev libxcursor-dev \
@@ -72,9 +72,10 @@ runs:
         if [[ -f "$pre/lib/pkgconfig/libavcodec.pc" && -x "$pre/bin/ffmpeg" && -f "$pre/.version" \
               && "$(cat "$pre/.version")" == "$expected_version" ]] \
            && grep -qw libmp3lame "$pre/configure.log" \
-           && grep -qw libopenh264 "$pre/configure.log" \
            && grep -qw libopus "$pre/configure.log" \
-           && grep -qw libvpx "$pre/configure.log"; then
+           && grep -qw libvpx "$pre/configure.log" \
+           && ! grep -qw libopenh264 "$pre/configure.log" \
+           && ! grep -qE -- '--enable-(gpl|nonfree|libopenh264)' "$pre/configure.log"; then
           echo "preinstalled=true" >> "$GITHUB_OUTPUT"
           echo "Using preinstalled LGPL FFmpeg $expected_version at $pre"
           exit 0

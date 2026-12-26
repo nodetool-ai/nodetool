@@ -88,8 +88,14 @@ export async function packedConsumer(packageName, output, { guard = true, baseli
       const smokeScript = packageName === "@nodetool-ai/presets" ? "presets-packed-smoke.mjs" : packageName === "@nodetool-ai/cli" ? "minimal-cli-packed-smoke.mjs" : "minimal-packed-smoke.mjs";
       writeFileSync(smokePath, readFileSync(join(root, "scripts", smokeScript), "utf8"));
       if (scopedServices) { writeFileSync(join(consumer, "scoped-packed-smoke.mjs"), readFileSync(join(root, "scripts/minimal-scoped-packed-smoke.mjs"), "utf8")); }
-      const smoke = spawnSync(process.execPath, [smokePath, packageName, ...features], { cwd: consumer, encoding: "utf8", timeout: installPacks.length ? 300000 : 120000, env: { ...process.env,
-        ...(registryAddress ? { NODETOOL_PACK_FIXTURE_REGISTRY: registryAddress, NODETOOL_PACK_FIXTURE_MANIFEST: fixtureManifest, NODETOOL_PACK_FIXTURE_PINS: join(output, "registry-fixture-pins.json"), NODETOOL_PACK_FIXTURE_IDS: installPacks.join(",") } : {}) } });
+      const smokeEnv = { ...process.env };
+      if (registryAddress) {
+        smokeEnv.NODETOOL_PACK_FIXTURE_REGISTRY = registryAddress;
+        smokeEnv.NODETOOL_PACK_FIXTURE_MANIFEST = fixtureManifest;
+        smokeEnv.NODETOOL_PACK_FIXTURE_PINS = join(output, "registry-fixture-pins.json");
+        smokeEnv.NODETOOL_PACK_FIXTURE_IDS = installPacks.join(",");
+      }
+      const smoke = spawnSync(process.execPath, [smokePath, packageName, ...features], { cwd: consumer, encoding: "utf8", timeout: installPacks.length ? 300000 : 120000, env: smokeEnv });
       writeFileSync(join(output, "smoke.log"), `${smoke.stdout ?? ""}\n${smoke.stderr ?? ""}`);
       if (smoke.status !== 0) { throw new Error(`Packed runtime smoke failed (${smoke.status}):\n${smoke.stdout}\n${smoke.stderr}`); }
     }
@@ -103,16 +109,19 @@ export async function packedConsumer(packageName, output, { guard = true, baseli
     }
   }
   const sandboxOnly = features.length === 1 && features[0] === "@nodetool-ai/server-feature-sandbox";
+  const inspectOptions = { entryPackageName: packageName };
+  if (sandboxOnly) { inspectOptions.profile = "sandbox"; }
   const inspection = guard && (features.length === 0 || sandboxOnly) && installPacks.length === 0
-    ? inspectMinimalTree(directories, { entryPackageName: packageName, ...(sandboxOnly ? { profile: "sandbox" } : {}) }) : null;
+    ? inspectMinimalTree(directories, inspectOptions) : null;
   const sandboxRegression = guard && sandboxOnly ? sandboxPackedRegression(consumer) : null;
   const external = directories.filter((path) => !JSON.parse(readFileSync(join(path, "package.json"), "utf8")).name.startsWith("@nodetool-ai/"));
   const dependencyVersions = Object.fromEntries(["zod", "openai"].map(name => [name, [...new Set(directories.map(path => JSON.parse(readFileSync(join(path, "package.json"), "utf8"))).filter(manifest => manifest.name === name).map(manifest => manifest.version))].sort()]));
   const report = { sandboxRegression, dependencyVersions, packageName, platform: process.platform, arch: process.arch, nodeVersion: process.version, installScripts: true, consumer, logicalBytes: logicalBytes(join(consumer, "node_modules")), externalPackageInstances: external.length, workspacePackages: directories.length - external.length, packedWorkspaceArtifacts: selected.size, features, installPacks, optionalPackInstallPolicy: installPacks.length ? "Canonical pack manager applies the catalog lifecycle allowlist" : null, inspection };
   if (guard && features.length === 0 && installPacks.length === 0) {
     const baseline = baselineReport ? JSON.parse(readFileSync(baselineReport, "utf8")) : null;
-    report.proposedTargets = { maxLogicalBytes: 150 * 1024 * 1024, maxExternalPackageInstances: 250, minimumReductionPercent: 60 };
-    report.outcomes = { logicalBytesWithinTarget: report.logicalBytes <= 150 * 1024 * 1024, externalInstancesWithinTarget: external.length <= 250 };
+    // Owner-approved 200 MiB budget (measured baseline: 70.02 MiB minimal / 115.51 MiB with macOS daemon bundle).
+    report.proposedTargets = { maxLogicalBytes: 200 * 1024 * 1024, maxExternalPackageInstances: 250, minimumReductionPercent: 60 };
+    report.outcomes = { logicalBytesWithinTarget: report.logicalBytes <= 200 * 1024 * 1024, externalInstancesWithinTarget: external.length <= 250 };
     if (baseline) {
       report.reductionPercent = 100 * (1 - report.logicalBytes / baseline.logicalBytes);
       report.outcomes.reductionWithinTarget = report.reductionPercent >= 60;

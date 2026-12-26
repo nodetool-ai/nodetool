@@ -90,7 +90,7 @@ Rectangle {
     readonly property var notes: !live ? [] : liveNotes !== null ? liveNotes : controller.notes
     readonly property var controllers: !live ? [] : liveControllers !== null ? liveControllers : controller.controllers
     readonly property var selectedLane: laneList.find(lane => keyOf(lane) === selectedLaneKey) || null
-    readonly property var undoStack: controller.timeline ? controller.timeline.undoStack : null
+    readonly property var timelineHistory: controller.timeline
     signal repaintRequested
 
     readonly property string positionText: {
@@ -555,13 +555,13 @@ Rectangle {
         }
         switch (action) {
         case "undo":
-            if (undoStack) {
-                undoStack.undo();
+            if (timelineHistory) {
+                timelineHistory.undo();
             }
             return;
         case "redo":
-            if (undoStack) {
-                undoStack.redo();
+            if (timelineHistory) {
+                timelineHistory.redo();
             }
             return;
         case "selectAll":

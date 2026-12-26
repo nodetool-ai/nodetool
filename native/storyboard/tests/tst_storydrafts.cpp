@@ -271,7 +271,7 @@ private slots:
     }
     void storyboardQmlComponentsLoadWithoutTimeline() {
         QQmlEngine engine;
-        for (const char* type : {"StoryboardBoard", "ShotCard", "ShotMediaViewer", "ShotEditor", "LinkDocumentDialog"}) {
+        for (const char* type : {"StoryboardBoard", "StoryboardDocumentEditor", "ShotCard", "ShotMediaViewer", "ShotEditor", "LinkDocumentDialog"}) {
             QQmlComponent component(&engine);
             component.setData(QByteArray("import QtQuick\nimport NodeTool.Storyboard\nComponent { ") + type + " {} }\n", QUrl());
             QVERIFY2(component.isReady(), qPrintable(component.errorString()));

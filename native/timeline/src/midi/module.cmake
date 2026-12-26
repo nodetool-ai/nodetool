@@ -67,7 +67,7 @@ if(NOT MSVC)
         PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
 endif()
 nt_qml_sources(src/midi/NoteLayerItem.h src/midi/NoteLayerItem.cpp)
-nt_qml_sources(src/midi/PianoRollController.h src/midi/PianoRollController.cpp)
+nt_qml_sources(src/midi/PianoRollController.h src/midi/PianoRollController.cpp src/midi/MidiNoteRegistrations.cpp)
 nt_qml_sources(src/midi/StepEditorLaneModel.h src/midi/StepEditorLaneModel.cpp)
 nt_qml_sources(src/midi/StepSequencerController.h src/midi/StepSequencerController.cpp)
 nt_qml_sources(src/midi/WavetableCatalog.h src/midi/WavetableCatalog.cpp)
@@ -100,9 +100,12 @@ function(nt_midi_tests)
     add_test(NAME tst_jucedropout COMMAND tst_jucedropout)
     if(APPLE)
         set_tests_properties(tst_jucedropout PROPERTIES
+            RUN_SERIAL TRUE
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen;DYLD_INSERT_LIBRARIES=$<TARGET_FILE:nt_mutex_probe>")
     else()
-        set_tests_properties(tst_jucedropout PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        set_tests_properties(tst_jucedropout PROPERTIES
+            RUN_SERIAL TRUE
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     endif()
     nt_qt_test(tst_midinotes SOURCES src/midi/tst_midinotes.cpp LIBS timeline_core Qt6::Test)
     nt_qt_test(tst_patternops SOURCES src/midi/tst_patternops.cpp LIBS timeline_core Qt6::Test)
@@ -114,7 +117,9 @@ function(nt_midi_tests)
     set_tests_properties(tst_drumsampler PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_qt_test(tst_wavetablesynth SOURCES src/midi/tst_wavetablesynth.cpp
         LIBS nodetool_audio_io_test_support nodetool_timeline_playback_registrar timeline_core timeline_audio Qt6::Test)
-    set_tests_properties(tst_wavetablesynth PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    set_tests_properties(tst_wavetablesynth PROPERTIES
+        RUN_SERIAL TRUE
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_qt_test(tst_basssynth SOURCES src/midi/tst_basssynth.cpp
         LIBS nodetool_audio_io_test_support nodetool_timeline_playback_registrar timeline_core timeline_audio Qt6::Test)
     set_tests_properties(tst_basssynth PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

@@ -6,6 +6,13 @@
 #include "aiassist/StoryboardAssembly.h"
 #include "app/EditRegistry.h"
 #include "server/ServerSource.h"
+#include "server/GenerationTarget.h"
+#include "server/TimelineHost.h"
+#include "server/TimelineMediaHost.h"
+#if defined(NODETOOL_APP_HOST_DAEMON)
+#include <nodetool/daemon/client.h>
+#endif
+#include <cstring>
 #include <QThread>
 #include <utility>
 #include <algorithm>
@@ -35,6 +42,7 @@ AssistController::AssistController(QObject* parent)
 
 }
 AssistController::~AssistController() {
+    for (const auto& id : m_draftLeases.keys()) { releaseDraftAssets(id); }
     if (m_cancelled) { m_cancelled->store(true); }
     m_receiver.reset();
 }
@@ -306,18 +314,27 @@ bool AssistController::deleteWords(double startMs, double endMs) {
     return m_model && m_model->applyEdit("assist.deleteTranscriptRange", {{"startMs", startMs}, {"endMs", endMs}}) != 0;
 }
 bool AssistController::removeFillers() { return m_model && m_model->applyEdit("assist.removeFillers", {}) != 0; }
-bool AssistController::call(bool write, const QString& procedure, const QJsonObject& input) {
+bool AssistController::call(bool write, const QString& procedure, const QJsonObject& input, std::uint64_t draftGeneration) {
     if (write && (procedure == "scripts.update" || procedure == "storyboards.update" || procedure == "assets.update") &&
         input.value("id").toString() == m_result.toMap().value("id").toString() && m_resultScope != draftKey({})) {
         m_error = "The server identity changed. Reopen the document before saving. Your draft is retained."; emit changed(); return false;
     }
-    auto transport = m_call;
-    if (!transport) {
+    auto transport = draftGeneration == 0 ? m_call : Call{};
+    if (!transport && draftGeneration == 0) {
         if (const auto target = nt::server::serverSaveTarget()) {
             transport = [target](bool write, const QString& procedure, const QJsonObject& input) {
                 nt::server::SessionRpcClient server(target->server, target->token);
                 server.setExpectedInstance(target->expectedInstance);
                 return write ? server.mutate(procedure, input) : server.query(procedure, input);
+            };
+        }
+    }
+    if (!transport && m_model) {
+        const auto target = nt::server::generationTarget(m_model->timeline().document().idOr());
+        if (target && nt::server::isLocalTarget(*target)) {
+            transport = [target, draftGeneration](bool write, const QString& procedure, const QJsonObject& input) {
+                nt::server::TargetClient client(*target);
+                return write ? client.mutate(procedure, input, draftGeneration) : client.query(procedure, input);
             };
         }
     }
@@ -626,11 +643,126 @@ bool AssistController::scriptDirty() const {
         !m_scriptDrafts.value(draftKey(resource.value("id").toString())).isEmpty();
 }
 
+namespace {
+std::shared_ptr<nodetool::daemon::Client> activeDraftClient() {
+    const auto host = nt::server::activeTimelineHost();
+    return host && host->isLocal() ? host->appHost()->daemonClient() : nullptr;
+}
+
+#if defined(NODETOOL_APP_HOST_DAEMON)
+void releaseLease(nodetool::daemon::Client& client, std::uint64_t generation, const QString& id) {
+    if (generation != 0) {
+        (void)client.releaseDraftAssets(generation, id.toStdString()).forward([](auto) {});
+    }
+}
+
+// Passed from the daemon reply to the UI queue. A dropped delivery releases
+// the lease even if the workspace closed before learning its generation.
+struct DraftReplyLease {
+    DraftReplyLease(std::shared_ptr<nodetool::daemon::Client> owner, std::uint64_t epoch, QString draftId)
+        : client(std::move(owner)), generation(epoch), id(std::move(draftId)) {}
+    ~DraftReplyLease() { releaseLease(*client, generation.load(), id); }
+    // Shared with the controller and the daemon operation.
+    std::shared_ptr<nodetool::daemon::Client> client;
+    std::atomic_uint64_t generation;
+    QString id;
+};
+#endif
+}
+bool AssistController::protectsDraftAssets() const { return bool(activeDraftClient()); }
+
+bool AssistController::draftAssetsReady(const QString& draftId, const QByteArray& payload) const {
+#if defined(NODETOOL_APP_HOST_DAEMON)
+    const auto it = m_draftLeases.constFind(draftId);
+    return it != m_draftLeases.cend() && it->client == activeDraftClient() && !it->pending &&
+        it->generation != 0 && it->generation == it->client->connectionGeneration() && it->payload == payload;
+#else
+    Q_UNUSED(draftId);
+    Q_UNUSED(payload);
+    return false;
+#endif
+}
+
+bool AssistController::registerDraftAssets(const QString& draftId, const QString& kind, const QByteArray& payload) {
+#if defined(NODETOOL_APP_HOST_DAEMON)
+    const auto client = activeDraftClient();
+    if (!client) { return false; }
+    if (m_draftLeases.value(draftId).pending) { return false; }
+    auto& lease = m_draftLeases[draftId];
+    lease.client = client;
+    lease.pending = true;
+    const QPointer<AssistController> self(this);
+    const std::weak_ptr<nodetool::qt::Receiver> receiver = m_receiver;
+    auto registerOnConnection = [client, receiver, self, draftId, kind, payload](bool connected) {
+        const auto generation = connected ? client->connectionGeneration() : 0;
+        const auto finish = [client, receiver, self, draftId, payload, generation](QString error) {
+            const auto ui = receiver.lock();
+            if (!ui) {
+                if (error.isEmpty()) { releaseLease(*client, generation, draftId); }
+                return;
+            }
+            // Shared with the queued callback so a dropped callback cleans up independently.
+            auto replyLease = std::make_shared<DraftReplyLease>(client, error.isEmpty() ? generation : 0, draftId);
+            ui->post([client, self, draftId, payload, generation, replyLease, error = std::move(error)] {
+                if (!self || !self->m_draftLeases.contains(draftId) ||
+                    self->m_draftLeases.value(draftId).client != client) { return; }
+                auto& lease = self->m_draftLeases[draftId];
+                lease.pending = false;
+                if (error.isEmpty()) {
+                    lease.generation = generation;
+                    lease.payload = payload;
+                    replyLease->generation.store(0);
+                }
+                emit self->draftAssetsSettled(draftId, error);
+            });
+        };
+        if (generation == 0) { finish(QStringLiteral("Cannot protect this draft while the local daemon is disconnected.")); return; }
+        std::vector<std::byte> bytes(static_cast<std::size_t>(payload.size()));
+        std::memcpy(bytes.data(), payload.constData(), bytes.size());
+        (void)client->registerDraftAssets(generation, draftId.toStdString(), kind.toStdString(), nodetool::Bytes(std::move(bytes)))
+            .forward([finish](nodetool::Result<nodetool::daemon::Reply> result) {
+                finish(result ? QString{} : QString::fromStdString(result.error().message));
+            });
+    };
+    if (client->connectionGeneration() == 0) {
+        (void)client->call("daemon.status").forward([registerOnConnection](auto result) { registerOnConnection(bool(result)); });
+    } else {
+        registerOnConnection(true);
+    }
+    return true;
+#else
+    Q_UNUSED(draftId);
+    Q_UNUSED(kind);
+    Q_UNUSED(payload);
+    return false;
+#endif
+}
+
+bool AssistController::releaseDraftAssets(const QString& draftId) {
+    const auto lease = m_draftLeases.take(draftId);
+#if defined(NODETOOL_APP_HOST_DAEMON)
+    if (lease.client) { releaseLease(*lease.client, lease.generation, draftId); }
+#endif
+    return bool(lease.client);
+}
+
+bool AssistController::saveRegisteredDraft(const QJsonObject& resource, const QString& draftId) {
+    const auto document = resource.value(u"document").toObject();
+    if (!draftAssetsReady(draftId, QJsonDocument(document).toJson(QJsonDocument::Compact))) { return false; }
+    const auto procedure = document.contains(u"shots") ? QStringLiteral("storyboards.update") : QStringLiteral("scripts.update");
+    QJsonObject input{{"id", resource.value(u"id")}, {"document", document}, {"baseUpdatedAt", resource.value(u"updatedAt")}};
+    if (!resource.value(u"name").toString().trimmed().isEmpty()) { input.insert("name", resource.value(u"name")); }
+    return call(true, procedure, input, m_draftLeases.value(draftId).generation);
+}
+
 QString AssistController::draftScope() const {
     if (!m_model) { return {}; }
     QByteArray scope;
     if (const auto target = nt::server::serverSaveTarget()) {
         scope = target->server.toEncoded() + '\0' + target->token.toUtf8() + '\0' + target->expectedInstance.toUtf8();
+    }
+    if (const auto host = nt::server::activeTimelineHost(); host && host->isLocal()) {
+        scope += QByteArray::fromStdString(host->databasePath().string()) + '\0' + host->userId().toUtf8();
     }
     const auto& timeline = m_model->timeline().document();
     scope += '\0' + timeline.projectIdOr().toUtf8() + '\0' + timeline.idOr().toUtf8();

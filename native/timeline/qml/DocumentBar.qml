@@ -86,9 +86,9 @@ Rectangle {
             density: Ui.EditorButton.Compact
             variant: Ui.EditorButton.Flat
             text: bar.timeline.name
-            accessibleName: bar.timeline.readOnly ? bar.timeline.name : qsTr("Rename timeline %1").arg(bar.timeline.name)
-            description: bar.timeline.readOnly ? "" : qsTr("Click to rename timeline")
-            enabled: !bar.timeline.readOnly
+            accessibleName: (bar.timeline.readOnly || bar.timeline.documentServiceActive) ? bar.timeline.name : qsTr("Rename timeline %1").arg(bar.timeline.name)
+            description: (bar.timeline.readOnly || bar.timeline.documentServiceActive) ? "" : qsTr("Click to rename timeline")
+            enabled: !bar.timeline.readOnly && !bar.timeline.documentServiceActive
             onClicked: {
                 documentTitleEdit.text = bar.timeline.name
                 bar.editingTitle = true
@@ -135,25 +135,42 @@ Rectangle {
             message: visible ? "Read-only: " + bar.cloudDocument.readOnlyReason : ""
             status: Ui.Status.Info
         }
+        ToolButton {
+            objectName: "documentServiceStatus"
+            anchors.verticalCenter: parent.verticalCenter
+            visible: bar.timeline.documentServiceActive
+            label: bar.timeline.documentServicePending ? qsTr("Applying edit…")
+                : bar.timeline.documentServiceError !== "" ? bar.timeline.documentServiceError
+                : bar.timeline.documentServiceReady ? qsTr("Shared draft") : qsTr("Connecting…")
+            enabled: bar.timeline.documentServiceAutomationRetryAvailable
+                || (!bar.timeline.documentServiceReady && bar.timeline.documentServiceError !== "")
+            onClicked: bar.timeline.reconnectDocumentService()
+        }
+        ToolButton {
+            anchors.verticalCenter: parent.verticalCenter
+            visible: bar.timeline.documentServiceEditsRetained
+            label: qsTr("Discard retained edits")
+            onClicked: bar.timeline.discardDocumentServiceEdits()
+        }
         ToolbarDivider { anchors.verticalCenter: parent.verticalCenter }
         Row {
             anchors.verticalCenter: parent.verticalCenter
             spacing: Ui.Metrics.micro
             ToolButton {
                 objectName: "undoButton"
-                label: "Undo"
+                label: bar.timeline.undoText === "" ? qsTr("Undo") : qsTr("Undo %1").arg(bar.timeline.undoText)
                 iconOnly: true
                 iconName: "undo"
-                enabled: bar.timeline.undoStack.canUndo
-                onClicked: bar.timeline.undoStack.undo()
+                enabled: bar.timeline.canUndo
+                onClicked: bar.timeline.undo()
             }
             ToolButton {
                 objectName: "redoButton"
-                label: "Redo"
+                label: bar.timeline.redoText === "" ? qsTr("Redo") : qsTr("Redo %1").arg(bar.timeline.redoText)
                 iconOnly: true
                 iconName: "redo"
-                enabled: bar.timeline.undoStack.canRedo
-                onClicked: bar.timeline.undoStack.redo()
+                enabled: bar.timeline.canRedo
+                onClicked: bar.timeline.redo()
             }
         }
         Row {

@@ -33,14 +33,21 @@ endif()
 
 # GuiPrivate carries the include path of the semi-public QRhi API (<rhi/qrhi.h>),
 # which is only compatible within one Qt minor version.
+option(NT_TIMELINE_PLAYER_SCENE_ONLY "Build only nodetool_timeline_scene (Qt6::Core only, no GUI/FFmpeg/QML)" OFF)
 set(QT_NO_PRIVATE_MODULE_WARNING ON)
-find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui GuiPrivate Network WebSockets Qml Quick ShaderTools Test)
+if(NT_TIMELINE_PLAYER_SCENE_ONLY)
+    find_package(Qt6 6.12 REQUIRED COMPONENTS Core)
+else()
+    find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui GuiPrivate Network WebSockets Qml Quick ShaderTools Test)
+endif()
 if(Qt6_VERSION VERSION_GREATER_EQUAL 6.13)
     message(FATAL_ERROR "The timeline player is tested with Qt 6.12 (private QRhi API). Found ${Qt6_VERSION}.")
 endif()
-find_package(PkgConfig REQUIRED)
-if(NOT TARGET PkgConfig::FFMPEG)
-    pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET GLOBAL libavformat libavcodec libavutil libswscale libswresample)
+if(NOT NT_TIMELINE_PLAYER_SCENE_ONLY)
+    find_package(PkgConfig REQUIRED)
+    if(NOT TARGET PkgConfig::FFMPEG)
+        pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET GLOBAL libavformat libavcodec libavutil libswscale libswresample)
+    endif()
 endif()
 
 if(MSVC)
@@ -150,7 +157,9 @@ if(NT_PORTABLE)
 endif()
 # NodeTool.TimelinePlayer registers TimelineSource with QML_FOREIGN
 # (src/model/TimelineSourceQml.h), which reads these metatypes.
-qt_extract_metatypes(nodetool_timeline_scene)
+if(NOT NT_TIMELINE_PLAYER_SCENE_ONLY)
+    qt_extract_metatypes(nodetool_timeline_scene)
+endif()
 # The scene port computes what the web computes in JavaScript, one rounding
 # per operation: no fused multiply-add (Clang contracts by default).
 if(NOT MSVC)
@@ -159,6 +168,9 @@ if(NOT MSVC)
         src/scene/TextAnimation.cpp src/scene/TextBlock.cpp src/preview/SceneEval.cpp
         src/preview/transitions/TransitionResolver.cpp src/render3d/CameraMath.cpp
         PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
+endif()
+if(NT_TIMELINE_PLAYER_SCENE_ONLY)
+    return()
 endif()
 
 # Platforms. The hardware decode path is chosen at compile time

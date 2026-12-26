@@ -1,25 +1,35 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, URL } from "node:url";
 import { compileRealtimeGraph } from "@nodetool-ai/realtime-compiler";
+import { realtimeBinary, runRealtimeOffline } from "@nodetool-ai/realtime-compiler/native";
 import { mixedFixture } from "./fixtures/MixedGraph.ts";
 
 // RT-F47: a mixed plan must produce the same samples as its audio region alone and the
 // same pixels as its render region alone, with the shared analytic control in both domains.
-export function checkMixedPlans(executable, root) {
-  const run = (file, output) => spawnSync(executable, ["live", file, "--duration", "0.05", "--fps", "60", "--out", output, "--null-audio"],
-    { encoding: "utf8", timeout: 60000 });
-  const export_ = (name, plan) => {
+export async function checkMixedPlans(executable, root) {
+  const binaryPath = realtimeBinary(executable);
+  assert.ok(binaryPath, "Cannot resolve nodetool-realtime binary");
+  const run = (planPath, outputDir) =>
+    runRealtimeOffline({
+      binaryPath,
+      planPath,
+      outputDir,
+      duration: "0.05",
+      fps: "60",
+      nullAudio: true,
+      timeoutMs: 60_000
+    });
+  const export_ = async (name, plan) => {
     const file = join(root, `${name}.json`), output = join(root, name);
     writeFileSync(file, JSON.stringify(plan));
-    const result = run(file, output);
-    assert.ifError(result.error); assert.equal(result.status, 0, result.stderr);
+    const result = await run(file, output);
+    assert.equal(result.ok, true, result.stderr);
     return output;
   };
-  const stored = run(fileURLToPath(new URL("./fixtures/mixed-plan.json", import.meta.url)), join(root, "mixed-snapshot"));
-  assert.ifError(stored.error); assert.equal(stored.status, 0, stored.stderr);
+  const stored = await run(fileURLToPath(new URL("./fixtures/mixed-plan.json", import.meta.url)), join(root, "mixed-snapshot"));
+  assert.equal(stored.ok, true, stored.stderr);
   for (const level of ["constant", "time"]) {
     const input = mixedFixture(level);
     const compile = (outputs) => {
@@ -27,9 +37,9 @@ export function checkMixedPlans(executable, root) {
       assert.equal(result.status, "ok", JSON.stringify(result)); return result.plan;
     };
     const mixed = compile(["out", "audio-out"]);
-    const mixedOutput = export_(`mixed-${level}`, mixed);
-    const audioOutput = export_(`mixed-${level}-audio`, compile(["audio-out"]));
-    const renderOutput = export_(`mixed-${level}-render`, compile(["out"]));
+    const mixedOutput = await export_(`mixed-${level}`, mixed);
+    const audioOutput = await export_(`mixed-${level}-audio`, compile(["audio-out"]));
+    const renderOutput = await export_(`mixed-${level}-render`, compile(["out"]));
     const pcm = readFileSync(join(mixedOutput, "audio.wav"));
     assert.deepEqual(pcm, readFileSync(join(audioOutput, "audio.wav")), "Mixed audio differs from the audio-only plan");
     let signal = false;
@@ -45,8 +55,10 @@ export function checkMixedPlans(executable, root) {
     const invalid = { ...mixed, control: { ...mixed.control, ops: mixed.control.ops.map((op) => op.node === "level" ? { ...op, domain: "render" } : op) } };
     const invalidFile = join(root, `mixed-${level}-invalid.json`), invalidOutput = join(root, `mixed-${level}-invalid`);
     writeFileSync(invalidFile, JSON.stringify(invalid));
-    const rejected = run(invalidFile, invalidOutput);
-    assert.ifError(rejected.error); assert.equal(rejected.status, 1); assert.match(rejected.stderr, /^level\/register:/m);
+    const rejected = await run(invalidFile, invalidOutput);
+    assert.equal(rejected.ok, false);
+    assert.equal(rejected.exitCode, 1);
+    assert.match(rejected.stderr, /^level\/register:/m);
     assert.equal(existsSync(invalidOutput), false);
   }
 }

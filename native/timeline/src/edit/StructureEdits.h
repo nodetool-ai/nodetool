@@ -75,6 +75,8 @@ Work removeReleasingGroups(const Work& work, const IdSet& ids);
 
 // ── Split ──
 
+// Shared by the editor registry and the headless document session.
+app::EditResult splitAtTime(const schema::Root& root, const QJsonObject& payload);
 // splitClip refuses this clip at this time (a group, a time remap, a time outside the clip).
 bool splitRefused(const Clip& clip, double atMs);
 // splitClip.ts on one clip. Throws `OpError`.

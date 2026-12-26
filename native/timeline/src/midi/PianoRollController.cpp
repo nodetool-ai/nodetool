@@ -26,21 +26,6 @@ double roundGestureValue(double value) noexcept {
     return value - lower < 0.5 ? lower : lower + 1;
 }
 
-bool registerNotePatches() noexcept {
-    for (const auto* key : {"midi.moveNotes", "midi.resizeNotes", "midi.setNoteVelocities", "midi.addNotes", "midi.removeNotes", "midi.patchNotes"}) {
-        const QString name(key);
-        nt::app::registerEdit(name, nt::app::TypedEdit(
-            [name](const nt::schema::Root& before, const QJsonObject& payload) {
-                return nt::midi::patchTypedNotes(name, before, payload);
-            }));
-    }
-    return true;
-}
-const bool patchesRegistered = registerNotePatches();
-const bool setNotesRegistered = nt::app::registerEdit("midi.setNotes", nt::app::TypedEdit(&nt::midi::setTypedClipNotes));
-const bool setControllersRegistered = nt::app::registerEdit("midi.setControllers", nt::app::TypedEdit(&nt::midi::setTypedClipControllers));
-const bool setEventsRegistered = nt::app::registerEdit("midi.setEvents", nt::app::TypedEdit(&nt::midi::setTypedClipEvents));
-
 bool noteOnlyCoreFieldsDiffer(const nt::schema::MidiNote& a, const nt::schema::MidiNote& b) {
     return a.id == b.id &&
            a.muted() == b.muted() &&
@@ -749,6 +734,10 @@ bool PianoRollController::patchSelection(const QVariantList& values, const QStri
 }
 bool PianoRollController::moveSelection(const QStringList& ids, double deltaTick, double deltaPitch) {
     if (!editable() || ids.isEmpty()) { return false; }
+    if (m_timeline->documentServiceActive()) {
+        return applyPatch("midi.moveNotes", {{"noteIds", QJsonArray::fromStringList(ids)},
+            {"deltaTick", deltaTick}, {"deltaPitch", deltaPitch}});
+    }
     // The edit runs inside applyEdit and reads the row index of the current notes as a hint.
     const auto& rows = m_noteIndex;
     const auto clipId = m_clipId;
@@ -759,6 +748,10 @@ bool PianoRollController::moveSelection(const QStringList& ids, double deltaTick
 }
 bool PianoRollController::resizeSelection(const QStringList& ids, double deltaTick, double minTick) {
     if (!editable() || ids.isEmpty()) { return false; }
+    if (m_timeline->documentServiceActive()) {
+        return applyPatch("midi.resizeNotes", {{"noteIds", QJsonArray::fromStringList(ids)},
+            {"deltaTick", deltaTick}, {"minTick", minTick}});
+    }
     const auto& rows = m_noteIndex;
     const auto clipId = m_clipId;
     return m_timeline->applyEdit(QStringLiteral("midi.resizeNotes"), QJsonObject{{"clipId", clipId}},

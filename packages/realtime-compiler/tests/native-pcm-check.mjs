@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
-import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, URL } from "node:url";
 import { compileRealtimeGraph } from "@nodetool-ai/realtime-compiler";
+import { realtimeBinary, runRealtimeOffline } from "@nodetool-ai/realtime-compiler/native";
 import { pcmFixture, PCM_FIXTURE_HASH } from "./fixtures/PcmGraph.ts";
 
 function preparedPcm(frames, channels) {
@@ -16,9 +16,20 @@ function preparedPcm(frames, channels) {
   }
   return bytes;
 }
-export function checkPcmBoundaries(executable, root) {
-  const run = (file, output, slot, raw, fps = 60) => spawnSync(executable, ["live", file, "--duration", "0.01", "--fps", String(fps), "--out", output,
-    ...(slot ? ["--slot", `${slot}=${raw}`] : []), "--null-audio"], { encoding: "utf8", timeout: 60000 });
+export async function checkPcmBoundaries(executable, root) {
+  const binaryPath = realtimeBinary(executable);
+  assert.ok(binaryPath, "Cannot resolve nodetool-realtime binary");
+  const run = (planPath, outputDir, slot, raw, fps = 60) =>
+    runRealtimeOffline({
+      binaryPath,
+      planPath,
+      outputDir,
+      duration: "0.01",
+      fps: String(fps),
+      slots: slot ? { [slot]: raw } : undefined,
+      nullAudio: true,
+      timeoutMs: 60_000
+    });
   function checkWave(pcm, rate, channels, frames, source, gain) {
     const samples = rate / 100;
     assert.equal(pcm.length, 58 + samples * channels * 4);
@@ -47,14 +58,15 @@ export function checkPcmBoundaries(executable, root) {
           writeFileSync(file, JSON.stringify(compiled.plan)); writeFileSync(raw, bytes);
           const baseline = [];
           for (const fps of [60, 120, 2]) {
-            const output = join(root, `${name}-${fps}`); const result = run(file, output, slot, raw, fps);
-            assert.ifError(result.error); assert.equal(result.status, 0, result.stderr);
+            const output = join(root, `${name}-${fps}`);
+            const result = await run(file, output, slot, raw, fps);
+            assert.equal(result.ok, true, result.stderr);
             const names = compiled.plan.audio.sinks.map((sink, index) => index === 0 ? "audio.wav" : `audio-${index}.wav`);
             assert.deepEqual(readdirSync(output).sort(), ["manifest.json", ...names].sort());
-            const manifest = JSON.parse(readFileSync(join(output, "manifest.json"), "utf8"));
-            assert.deepEqual(manifest.audioFiles, names); assert.equal(manifest.sanitizedSamples, 0);
+            assert.deepEqual(result.manifest.audioFiles, names);
+            assert.equal(result.manifest.sanitizedSamples, 0);
             for (const [index, sink] of compiled.plan.audio.sinks.entries()) {
-              const pcm = readFileSync(join(output, names[index]));
+              const pcm = readFileSync(result.audioFilePaths[index]);
               if (fps !== 60) { assert.deepEqual(pcm, baseline[index], "PCM output changed with render frame rate"); continue; }
               const gain = sink.node === "out-source" ? 1 : sink.node === "out-b" ? 0.25 : 0.5;
               checkWave(pcm, sampleRate, count, frames, bytes, gain); baseline.push(pcm);
@@ -66,14 +78,17 @@ export function checkPcmBoundaries(executable, root) {
           const badPlanFile = join(root, "pcm-missing-slot.json"), badPlanOut = join(root, "pcm-missing-slot");
           writeFileSync(badPlanFile, JSON.stringify({ ...compiled.plan, audio: { ...compiled.plan.audio, nodes: compiled.plan.audio.nodes.map((node) =>
             node.kernel === "sample-player" ? { ...node, bufferSlot: "missing" } : node) } }));
-          const rejected = run(badPlanFile, badPlanOut);
-          assert.ifError(rejected.error); assert.equal(rejected.status, 1); assert.match(rejected.stderr, /^player\/buffer_slot:/m);
+          const rejected = await run(badPlanFile, badPlanOut);
+          assert.equal(rejected.ok, false);
+          assert.equal(rejected.exitCode, 1);
+          assert.match(rejected.stderr, /^player\/buffer_slot:/m);
           assert.equal(existsSync(badPlanOut), false);
           for (const [label, content] of [["partial", bytes.subarray(0, bytes.length - 1)], ["nonfinite", Buffer.from(bytes)]]) {
             if (label === "nonfinite") { content.writeFloatLE(NaN, 0); }
             const invalidRaw = join(root, `${label}.f32`), invalidOut = join(root, `pcm-${label}`); writeFileSync(invalidRaw, content);
-            const invalid = run(file, invalidOut, slot, invalidRaw);
-            assert.ifError(invalid.error); assert.equal(invalid.status, 1);
+            const invalid = await run(file, invalidOut, slot, invalidRaw);
+            assert.equal(invalid.ok, false);
+            assert.equal(invalid.exitCode, 1);
             assert.match(invalid.stderr, label === "partial" ? /expected planar float32 little-endian PCM/ : /non-finite PCM sample/);
             assert.equal(existsSync(invalidOut), false);
           }
@@ -84,8 +99,9 @@ export function checkPcmBoundaries(executable, root) {
   const bytes = preparedPcm(193, 2), raw = join(root, "snapshot-pcm.f32"); writeFileSync(raw, bytes);
   for (const name of ["pcm-plan", "pcm-multisink-plan"]) {
     const file = fileURLToPath(new URL(`./fixtures/${name}.json`, import.meta.url)); const plan = JSON.parse(readFileSync(file, "utf8"));
-    const output = join(root, `${name}-snapshot`); const result = run(file, output, plan.slots[0].id, raw);
-    assert.ifError(result.error); assert.equal(result.status, 0, result.stderr);
-    checkWave(readFileSync(join(output, "audio.wav")), 48000, 2, 193, bytes, 0.5);
+    const output = join(root, `${name}-snapshot`);
+    const result = await run(file, output, plan.slots[0].id, raw);
+    assert.equal(result.ok, true, result.stderr);
+    checkWave(readFileSync(result.audioFilePaths[0]), 48000, 2, 193, bytes, 0.5);
   }
 }

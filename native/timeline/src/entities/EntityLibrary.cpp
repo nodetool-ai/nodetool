@@ -7,6 +7,7 @@
 #include "assets/AssetImport.h"
 
 #include <nodetool/app_host/app_host.h>
+#include <nodetool/app_host/assets.h>
 
 #include <nodetool/protocol/generated/assets_codecs.h>
 #include <nodetool/rows/rows.h>
@@ -497,16 +498,21 @@ void EntityLibrary::write(const QVariantMap& draft, Write mode) {
             const auto row = rowsSvc->get(nodetool::rows::Kind::Asset, id.toStdString(), nodetool::Priority::Interactive).wait(workStop);
             return row ? Step{true, false, parseObject(row.value()), {}} : Step{false, false, {}, hostError(row.error())};
         };
-        const auto updateMetadata = [&](const QJsonValue& expected, const QJsonObject& next) -> Step {
+        const auto updateMetadata = [&](const QJsonValue& expected, const QJsonObject& next, bool clearMarker = false) -> Step {
             if (!localApp) {
                 const auto updated = client.mutate("assets.update", {{"id", id}, {"expected_metadata", expected}, {"metadata", next}});
                 if (updated.ok()) return {true, false, updated.data.toObject(), {}};
                 return {false, updated.error.code == "CONFLICT" || updated.error.apiCode == "ALREADY_EXISTS", {}, serverError(updated)};
             }
-            const QJsonObject params{{"id", id}, {"expectedMetadata", expected}, {"metadata", next}};
-            const auto updated =
-                localApp->call("assets.updateMetadata", QJsonDocument(params).toJson(QJsonDocument::Compact).toStdString()).wait(workStop);
-            if (updated) return {true, false, parseObject(updated.value()), {}};
+            const auto assets = localApp->assets();
+            if (!assets) return {false, false, {}, QStringLiteral("No asset host available.")};
+            const std::string before = expected.isNull() ? "null" :
+                QJsonDocument(expected.toObject()).toJson(QJsonDocument::Compact).toStdString();
+            auto op = clearMarker ? assets->removeEntityMarker(id.toStdString(), before) :
+                assets->updateMetadata(id.toStdString(), before,
+                    QJsonDocument(next).toJson(QJsonDocument::Compact).toStdString());
+            const auto updated = std::move(op).wait(workStop);
+            if (updated) return {true, false, QJsonDocument::fromJson(QByteArray::fromStdString(updated.value())).object(), {}};
             if (updated.error().code == nodetool::Errc::Conflict) return {false, true, {}, hostError(updated.error())};
             if (updated.error().code == nodetool::Errc::Offline && updated.error().subject == "outcome_unknown") {
                 // The connection was lost after the request left. The row tells
@@ -559,7 +565,7 @@ void EntityLibrary::write(const QVariantMap& draft, Write mode) {
                 else next.remove("reference_asset_id");
                 metadata.insert(markerKey, next);
             }
-            const auto updated = updateMetadata(previous, metadata);
+            const auto updated = updateMetadata(previous, metadata, mode == Write::Remove);
             if (!updated.ok) {
                 if (updated.conflict) {
                     if (attempt == 2) error = QStringLiteral("Asset metadata changed repeatedly. Reload and try again.");

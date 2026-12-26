@@ -258,6 +258,15 @@ const assetsRoutes: FastifyPluginAsync<RouteOptions> = async (app, opts) => {
     );
   });
 
+  // Use a distinct endpoint so an older server cannot interpret a replacement as an import.
+  app.post("/api/assets/replace", async (req, reply) => {
+    if (!localUploads || !req.isMultipart()) {
+      reply.status(415).send(apiError(ApiErrorCode.INVALID_INPUT, "Replacement requires a local multipart upload"));
+      return;
+    }
+    await handleLocalAssetUpload(req, reply, apiOptions);
+  });
+
   // Extract a video asset's audio track into a new audio asset.
   app.post("/api/assets/:id/extract-audio", async (req, reply) => {
     const { id } = req.params as { id: string };

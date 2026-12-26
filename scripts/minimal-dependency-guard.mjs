@@ -10,6 +10,7 @@ const SANDBOX_PACKAGES = new Set([
 ]);
 const FORBIDDEN_PACKAGES = new Set([
   "@hyzyla/pdfium", "@nodetool-ai/asset-services", "@nodetool-ai/document-services",
+  "@nodetool-ai/native-runtime", "@nodetool-ai/service-runtime",
   "@llamaindex/liteparse", "pdfjs-dist", "pdf-lib", "mammoth", "office-text-extractor", "epub2",
   "@nodetool-ai/document-processing", "@nodetool-ai/antigravity-cli",
   "ink", "@inkjs/ui", "react", "react-dom", "react-reconciler",
@@ -36,7 +37,7 @@ export function assertMinimalDependency(name, source, { entryPackageName, profil
   if ((name === "@nodetool-ai/cli" || name.startsWith("@nodetool-ai/cli/")) && entryPackageName === "@nodetool-ai/cli") { return; }
   const packageName = name.startsWith("@") ? name.split("/").slice(0, 2).join("/") : name.split("/")[0];
   if (profile === "sandbox" && SANDBOX_PACKAGES.has(packageName)) { return; }
-  if (!name.startsWith(".") && !name.startsWith("node:") && (packageName.startsWith("@nodetool-ai/cli-") || FORBIDDEN_PACKAGES.has(packageName) || FORBIDDEN.test(packageName) || BROAD_INTERNAL.test(name))) {
+  if (!name.startsWith(".") && !name.startsWith("node:") && (packageName.startsWith("@nodetool-ai/cli-") || packageName.startsWith("@nodetool-ai/native-runtime-") || FORBIDDEN_PACKAGES.has(packageName) || FORBIDDEN.test(packageName) || BROAD_INTERNAL.test(name))) {
     throw new Error(`Forbidden minimal dependency ${name} in ${source}`);
   }
 }

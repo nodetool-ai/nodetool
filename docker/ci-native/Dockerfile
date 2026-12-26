@@ -37,7 +37,7 @@ ARG FFMPEG_SHA256=b2751fccb6cc4c77708113cd78b561059b6fa904b24162fa0be2d60273d27b
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl xz-utils build-essential nasm pkg-config \
-      zlib1g-dev libmp3lame-dev libopenh264-dev libopus-dev libvpx-dev libva-dev \
+      zlib1g-dev libmp3lame-dev libopus-dev libvpx-dev libva-dev \
  && rm -rf /var/lib/apt/lists/*
 RUN set -eux; \
     mkdir -p /tmp/ffmpeg/src /tmp/ffmpeg/obj /opt/nt-ffmpeg-lgpl; \
@@ -46,16 +46,15 @@ RUN set -eux; \
       || curl -sSfL --retry 3 --retry-all-errors -o "$tarball" "https://ftp.osuosl.org/pub/blfs/conglomeration/ffmpeg/ffmpeg-${FFMPEG_VERSION}.tar.xz"; \
     echo "${FFMPEG_SHA256}  ${tarball}" | sha256sum -c -; \
     tar xf "$tarball" -C /tmp/ffmpeg/src; \
-    codec_cflags="$(pkg-config --cflags lame openh264 opus vpx) -I$(pkg-config --variable=includedir lame)"; \
-    codec_ldflags="$(pkg-config --libs-only-L lame openh264 opus vpx)"; \
+    codec_cflags="$(pkg-config --cflags lame opus vpx) -I$(pkg-config --variable=includedir lame)"; \
+    codec_ldflags="$(pkg-config --libs-only-L lame opus vpx)"; \
     cd /tmp/ffmpeg/obj; \
-    "../src/ffmpeg-${FFMPEG_VERSION}/configure" --prefix=/opt/nt-ffmpeg-lgpl \
-      --enable-shared --disable-static --disable-ffplay --disable-ffprobe \
-      --enable-zlib --enable-libmp3lame --enable-libopenh264 --enable-libopus --enable-libvpx \
-      --disable-doc --disable-avdevice --disable-network --enable-vaapi \
-      --extra-cflags="$codec_cflags" --extra-ldflags="$codec_ldflags" \
+    configure_args="--prefix=/opt/nt-ffmpeg-lgpl --enable-shared --disable-static --disable-ffplay --disable-ffprobe --enable-zlib --enable-libmp3lame --enable-libopus --enable-libvpx --disable-doc --disable-avdevice --disable-network --enable-vaapi"; \
+    { printf '%s\n' "$configure_args"; "../src/ffmpeg-${FFMPEG_VERSION}/configure" $configure_args \
+      --extra-cflags="$codec_cflags" --extra-ldflags="$codec_ldflags"; } \
       | tee /opt/nt-ffmpeg-lgpl/configure.log; \
     grep -q "^License: LGPL version 2.1 or later" /opt/nt-ffmpeg-lgpl/configure.log; \
+    if grep -qE -- '--enable-(gpl|nonfree|libopenh264)' /opt/nt-ffmpeg-lgpl/configure.log; then echo "error: disallowed FFmpeg configure option present" >&2; exit 1; fi; \
     make -j"$(nproc)"; \
     make install; \
     printf '%s\n' "${FFMPEG_VERSION}" > /opt/nt-ffmpeg-lgpl/.version; \
@@ -87,7 +86,7 @@ RUN set -eux; \
     echo "${WEBP_SHA256}  webp.tar.gz" | sha256sum -c -; \
     tar -xzf webp.tar.gz; \
     cmake -S "libwebp-${WEBP_VERSION}" -B webp-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-      -DCMAKE_INSTALL_PREFIX="$prefix" -DBUILD_SHARED_LIBS=ON \
+      -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_SHARED_LIBS=ON \
       -DWEBP_BUILD_ANIM_UTILS=OFF -DWEBP_BUILD_CWEBP=OFF -DWEBP_BUILD_DWEBP=OFF \
       -DWEBP_BUILD_GIF2WEBP=OFF -DWEBP_BUILD_IMG2WEBP=OFF -DWEBP_BUILD_VWEBP=OFF \
       -DWEBP_BUILD_WEBPINFO=OFF -DWEBP_BUILD_WEBPMUX=OFF -DWEBP_BUILD_EXTRAS=OFF; \
@@ -96,16 +95,19 @@ RUN set -eux; \
     echo "${VIPS_SHA256}  vips.tar.xz" | sha256sum -c -; \
     tar -xJf vips.tar.xz; \
     meson setup vips-build "vips-${VIPS_VERSION}" --prefix="$prefix" --libdir=lib \
-      --buildtype=release -Dintrospection=disabled -Dmodules=disabled -Dexamples=false; \
+      --buildtype=release -Dintrospection=disabled -Dmodules=disabled -Dexamples=false \
+      -Dcfitsio=disabled -Dexif=disabled -Dfftw=disabled -Dhighway=disabled \
+      -Dimagequant=disabled -Dlcms=disabled -Dmagick=disabled -Dpoppler=disabled -Draw=disabled; \
     meson install -C vips-build; \
     curl -sfL -o tesseract.tar.gz "https://github.com/tesseract-ocr/tesseract/archive/refs/tags/${TESSERACT_VERSION}.tar.gz"; \
     echo "${TESSERACT_SHA256}  tesseract.tar.gz" | sha256sum -c -; \
     tar -xzf tesseract.tar.gz; \
     cmake -S "tesseract-${TESSERACT_VERSION}" -B tess-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-      -DCMAKE_INSTALL_PREFIX="$prefix" -DBUILD_SHARED_LIBS=ON -DBUILD_TRAINING_TOOLS=OFF \
+      -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_SHARED_LIBS=ON \
+      -DBUILD_TRAINING_TOOLS=OFF \
       -DDISABLE_CURL=ON -DDISABLE_ARCHIVE=ON -DGRAPHICS_DISABLED=ON -DOPENMP_BUILD=OFF; \
     cmake --build tess-build && cmake --install tess-build; \
-    printf 'vips%s-webp%s-tess%s\n' "${VIPS_VERSION}" "${WEBP_VERSION}" "${TESSERACT_VERSION}" > "$prefix/.stamp"; \
+    printf 'v2-vips%s-webp%s-tess%s\n' "${VIPS_VERSION}" "${WEBP_VERSION}" "${TESSERACT_VERSION}" > "$prefix/.stamp"; \
     rm -rf /tmp/deps-src
 
 # Pinned Qt 6.12.0 SDK with the modules used by timeline, node-editor, ui_primitives, game and gpu-preview.
@@ -143,7 +145,7 @@ RUN apt-get update \
 # libraries Qt's xcb platform loads under Xvfb.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      ffmpeg libmp3lame-dev libopenh264-dev libopus-dev libvpx-dev libva-dev \
+      ffmpeg libmp3lame-dev libopus-dev libvpx-dev libva-dev \
       libvulkan-dev mesa-vulkan-drivers vulkan-tools libgl1-mesa-dev libegl1 libopengl0 \
       libxkbcommon-dev libfontconfig1-dev fontconfig fonts-dejavu-core fonts-noto-color-emoji \
       libasound2-dev libpulse-dev libharfbuzz-dev libfreetype-dev \

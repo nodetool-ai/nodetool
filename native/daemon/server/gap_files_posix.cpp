@@ -884,13 +884,14 @@ std::optional<std::vector<std::string>> PinnedDir::listEntryNames() const {
     return names;
 }
 
-std::optional<std::string> PinnedDir::readRegularFile(std::string_view name) const {
+std::optional<std::string> PinnedDir::readRegularFile(std::string_view name, std::size_t maxBytes) const {
     if (!valid() || !isPlainChildName(name)) return std::nullopt;
     const std::string fileName(name);
     const File in(::openat(static_cast<int>(m_handle), fileName.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC));
     if (!in.valid()) return std::nullopt;
     struct stat info {};
     if (::fstat(in.get(), &info) != 0 || !S_ISREG(info.st_mode)) return std::nullopt;
+    if (info.st_size < 0 || static_cast<std::uint64_t>(info.st_size) > maxBytes) return std::nullopt;
     std::string content;
     if (info.st_size > 0 && static_cast<std::uint64_t>(info.st_size) < (64ULL << 20U)) {
         content.reserve(static_cast<std::size_t>(info.st_size));
@@ -903,6 +904,7 @@ std::optional<std::string> PinnedDir::readRegularFile(std::string_view name) con
             return std::nullopt;
         }
         if (n == 0) break;
+        if (static_cast<std::size_t>(n) > maxBytes - content.size()) return std::nullopt;
         content.append(buffer.data(), static_cast<std::size_t>(n));
     }
     return content;

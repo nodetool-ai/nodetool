@@ -155,13 +155,11 @@ SplitOutcome splitAtTyped(const nt::schema::Root& root, const DocIndex& index, c
 
 TypedResult failure(const QString& error, bool unchanged = false) { return {{}, {}, error, unchanged}; }
 
-// rippleFrozenTrackIds of the app's targeting state.
-IdSet frozenOf(const DocIndex& index, const IdSet& edited) {
-    const auto& state = nt::targeting::TrackTargeting::current().state();
+IdSet frozenOf(const DocIndex& index, const IdSet& edited, const IdSet& syncLockOffTrackIds) {
     IdSet result;
     for (const auto& track : index.doc().tracks) {
         const auto id = track->idOr();
-        if (track->lockedOr() || (state.syncLockOffTrackIds.contains(id) && !edited.contains(id))) { result.insert(id); }
+        if (track->lockedOr() || (syncLockOffTrackIds.contains(id) && !edited.contains(id))) { result.insert(id); }
     }
     return result;
 }
@@ -217,7 +215,8 @@ TypedResult addFrameHoldTyped(const nt::schema::Root& root, const QStringList& i
     return {st::rootOf(root, split.work), heldIds, {}};
 }
 
-TypedResult insertFrameHoldSegmentTyped(const nt::schema::Root& root, const QString& id, double atMs, double durationMs) {
+TypedResult insertFrameHoldSegmentTyped(const nt::schema::Root& root, const QString& id, double atMs, double durationMs,
+                                        const std::optional<QStringList>& syncLockOffTrackIds) {
     if (!root) { return failure({}); }
     if (!std::isfinite(durationMs) || durationMs <= 0) { return failure("Enter a positive duration for the frame hold."); }
     const DocIndex index(root);
@@ -285,6 +284,9 @@ TypedResult insertFrameHoldSegmentTyped(const nt::schema::Root& root, const QStr
     const auto unresolved = work;
     const auto current = st::materialize(root, work);
     const DocIndex currentIndex(current);
+    const auto syncLockOff = syncLockOffTrackIds
+        ? IdSet(syncLockOffTrackIds->begin(), syncLockOffTrackIds->end())
+        : nt::targeting::TrackTargeting::current().state().syncLockOffTrackIds;
     const QString blocked = "A locked or linked clip is in the way. Unlock it or choose another position.";
     {
         const auto locked = currentIndex.lockedTargetIds();
@@ -292,7 +294,7 @@ TypedResult insertFrameHoldSegmentTyped(const nt::schema::Root& root, const QStr
         if (!locked.count(segmentId)) { moved.insert(segmentId); }
         if (!moved.empty()) {
             RippleOptions options;
-            options.lockedTrackIds = frozenOf(currentIndex, {segment.trackIdOr()});
+            options.lockedTrackIds = frozenOf(currentIndex, {segment.trackIdOr()}, syncLockOff);
             options.lockedClipIds = locked;
             options.bpm = st::tempoBpm(*root);
             options.gridOffsetMs = st::tempoOffsetMs(*root);
@@ -318,7 +320,7 @@ TypedResult insertFrameHoldSegmentTyped(const nt::schema::Root& root, const QStr
     const auto resolvedRoot = st::materialize(root, work);
     const DocIndex resolvedIndex(resolvedRoot);
     if (sameWork(work, unresolved)) {
-        const auto frozen = frozenOf(resolvedIndex, {segment.trackIdOr()});
+        const auto frozen = frozenOf(resolvedIndex, {segment.trackIdOr()}, syncLockOff);
         const auto locked = resolvedIndex.lockedTargetIds();
         for (const auto& box : work) {
             const auto& c = box.get();

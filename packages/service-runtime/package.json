@@ -1,0 +1,48 @@
+{
+  "name": "@nodetool-ai/service-runtime",
+  "version": "0.8.21",
+  "description": "Node runtime client for shared native document sessions and daemon-backed asset drafts",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.js",
+      "default": "./index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test runtime.test.mjs",
+    "lint": "node --check index.js"
+  },
+  "dependencies": {
+    "@nodetool-ai/native-runtime": "*"
+  },
+  "peerDependencies": {
+    "@nodetool-ai/daemon-client": "*"
+  },
+  "peerDependenciesMeta": {
+    "@nodetool-ai/daemon-client": {
+      "optional": true
+    }
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nodetool-ai/nodetool.git",
+    "directory": "packages/service-runtime"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

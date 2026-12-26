@@ -671,7 +671,8 @@ std::optional<std::string> fromBase64Url(const std::string& encoded) {
 
 Json listAssets(sqlite3* db, const Kind& kind, const std::string& userId, const Json& query, const std::optional<std::string>& project) {
     const auto contentType = truthy(query, "content_type");
-    const bool crossFolder = truthy(query, "workflow_id").has_value() || truthy(query, "node_id").has_value() ||
+    const auto search = truthy(query, "search");
+    const bool crossFolder = search.has_value() || truthy(query, "workflow_id").has_value() || truthy(query, "node_id").has_value() ||
                              truthy(query, "job_id").has_value() || truthy(query, "timeline_id").has_value() ||
                              flag(query, "favorite") || (contentType && *contentType != "folder");
     if (project && assetdirs::listsByDirectory(*project) && !crossFolder) {
@@ -679,7 +680,11 @@ Json listAssets(sqlite3* db, const Kind& kind, const std::string& userId, const 
     }
     Where where;
     where.equals("user_id", userId);
-    const bool home = !query.contains("parent_id") && !truthy(query, "content_type") && !truthy(query, "workflow_id") &&
+    if (search) {
+        where.add("instr(lower(name), lower(?)) > 0");
+        where.values.emplace_back(*search);
+    }
+    const bool home = !search && !query.contains("parent_id") && !truthy(query, "content_type") && !truthy(query, "workflow_id") &&
                       !truthy(query, "node_id") && !truthy(query, "job_id") && !truthy(query, "timeline_id") && !flag(query, "favorite") &&
                       !project;
     if (home || query.contains("parent_id")) {

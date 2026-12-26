@@ -235,6 +235,7 @@ struct GenericDocumentSaveState : std::enable_shared_from_this<GenericDocumentSa
     std::string mutationId;
     std::string writerId;
     std::string baseUpdatedAt;
+    std::uint64_t draftConnectionGeneration = 0;
     std::string nextUpdatedAt;
     Json baseSetFields = Json::object();
     std::optional<std::string> requestedName;
@@ -1095,6 +1096,7 @@ struct GenericDocumentSaveState : std::enable_shared_from_this<GenericDocumentSa
         auto self = shared_from_this();
         CallOptions writeOptions;
         writeOptions.priority = Priority::Interactive;
+        if (draftConnectionGeneration != 0) { writeOptions.connectionGeneration = draftConnectionGeneration; }
         writeOptions.requireCapabilities = {
             std::string(wire::capability::kStoreGeneric),
             std::string(wire::capability::kRowsReplaceRefs),
@@ -1453,6 +1455,7 @@ Op<SaveResult> saveDocumentViaRowsWrite(const std::shared_ptr<Client>& client, c
         !request.editingInstance.empty() ? std::move(request.editingInstance) : std::string(client->instanceId());
     state->writerId = spec->hasWriter ? (std::string(client->userId()) + ":" + rawInstance) : rawInstance;
     state->baseUpdatedAt = std::move(request.base.updatedAt);
+    state->draftConnectionGeneration = request.draftConnectionGeneration;
     state->nextUpdatedAt = nextIsoAfter(state->baseUpdatedAt);
     state->baseSetFields["updated_at"] = state->nextUpdatedAt;
 

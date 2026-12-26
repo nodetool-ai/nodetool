@@ -164,6 +164,9 @@
     "api",
     "realtime"
   ],
+  "optionalDependencies": {
+    "@nodetool-ai/service-runtime": "*"
+  },
   "peerDependencies": {
     "sharp": "^0.35.3"
   },

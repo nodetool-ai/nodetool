@@ -32,6 +32,9 @@
       "path": "../config"
     },
     {
+      "path": "../daemon-client"
+    },
+    {
       "path": "../core-nodes"
     },
     {

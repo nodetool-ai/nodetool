@@ -6,6 +6,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 import { runReleaseCommand } from "./commands.mjs";
+import { NATIVE_SERVICES, servicePackageName } from "./native-services.mjs";
 import { hasReleaseProvenance, RELEASE_REPOSITORY, RELEASE_WORKFLOW, stagingPins } from "./verify-staging.mjs";
 import { loadRegistryDist, loadRegistryJson, loadRegistryResponse, REGISTRY_READINESS_MS } from "./registry.mjs";
 
@@ -43,8 +44,8 @@ export function originalPublication(run, jobs) {
 
 export function sourcePackageNames(original, run = runReleaseCommand) {
   run("git", ["fetch", "--no-tags", "origin", original.sha], {});
-  const paths = run("git", ["ls-tree", "-r", "--name-only", original.sha, "packages", "reliability"], {})
-    .trim().split("\n").filter(path => /^(packages|reliability)\/[^/]+\/package\.json$/.test(path));
+  const tree = run("git", ["ls-tree", "-r", "--name-only", original.sha, "packages", "reliability"], {}).trim().split("\n");
+  const paths = tree.filter(path => /^(packages|reliability)\/[^/]+\/package\.json$/.test(path));
   const names = new Set();
   for (const path of paths) {
     const manifest = JSON.parse(run("git", ["show", `${original.sha}:${path}`], {}));
@@ -53,6 +54,14 @@ export function sourcePackageNames(original, run = runReleaseCommand) {
       throw new Error(`Invalid or duplicate original public package: ${path}`);
     }
     names.add(manifest.name);
+  }
+  // Native service platform packages have no checked-in manifest. Earlier releases lack the lists.
+  for (const service of NATIVE_SERVICES) {
+    if (tree.includes(service.platformsFile)) {
+      for (const target of JSON.parse(run("git", ["show", `${original.sha}:${service.platformsFile}`], {}))) {
+        names.add(servicePackageName(service, target));
+      }
+    }
   }
   if (!names.has("@nodetool-ai/cli") || !names.has("@nodetool-ai/node-catalog")) {
     throw new Error("Original source must contain the public CLI and catalog");

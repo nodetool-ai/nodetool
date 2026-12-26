@@ -5,7 +5,12 @@
 #include <QObject>
 #include <QPointer>
 #include <QVariant>
+#include <QTimer>
 #include <QtQmlIntegration/qqmlintegration.h>
+
+#include <memory>
+
+namespace nt::documentservice { class DocumentServiceClient; }
 
 // UI thread only.
 // Keeps unsubmitted edits only. The controller owns loaded resources, transport
@@ -23,13 +28,47 @@ class StoryWorkspace : public QObject {
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(QVariantList linkedResources READ linkedResources NOTIFY changed)
     Q_PROPERTY(QStringList entityIds READ entityIds NOTIFY changed)
+    Q_PROPERTY(bool serviceMode READ serviceMode NOTIFY changed)
+    Q_PROPERTY(bool serviceAvailable READ serviceAvailable NOTIFY changed)
+    Q_PROPERTY(bool serviceCanEdit READ serviceCanEdit NOTIFY changed)
+    Q_PROPERTY(bool hasScriptTextDrafts READ hasScriptTextDrafts NOTIFY changed)
+    Q_PROPERTY(QStringList orphanScriptDraftIds READ orphanScriptDraftIds NOTIFY changed)
+    Q_PROPERTY(int scriptTextDraftRevision READ scriptTextDraftRevision NOTIFY changed)
+    Q_PROPERTY(bool serviceEditsRetained READ serviceEditsRetained NOTIFY changed)
+    Q_PROPERTY(bool projectSaveEnabled READ projectSaveEnabled NOTIFY changed)
+    Q_PROPERTY(bool canUndo READ canUndo NOTIFY changed)
+    Q_PROPERTY(bool canRedo READ canRedo NOTIFY changed)
 public:
-    explicit StoryWorkspace(QObject* parent = nullptr) : QObject(parent) {}
+    explicit StoryWorkspace(QObject* parent = nullptr);
+    ~StoryWorkspace() override;
+    bool serviceMode() const { return bool(m_service); }
+    bool serviceAvailable() const;
+    bool serviceCanEdit() const;
+    bool canUndo() const;
+    bool projectSaveEnabled() const;
+    bool serviceEditsRetained() const;
+    Q_INVOKABLE void discardRetainedServiceEdits();
+    bool canRedo() const;
+    // A service-backed workspace remains attached to the same session until closed.
+    Q_INVOKABLE bool openDocumentService(int port, const QString& token);
+    Q_INVOKABLE bool reconnectDocumentService();
+    Q_INVOKABLE bool editScript(const QString& operation, const QJsonObject& payload);
+    QVariantMap scriptTextDrafts() const;
+    bool hasScriptTextDrafts() const { return !m_scriptTextDrafts.isEmpty(); }
+    QStringList orphanScriptDraftIds() const;
+    int scriptTextDraftRevision() const { return m_scriptTextDraftRevision; }
+    Q_INVOKABLE bool hasScriptTextDraft(const QString& lineId) const;
+    Q_INVOKABLE QString scriptTextDraft(const QString& lineId) const;
+    Q_INVOKABLE void stageScriptText(const QString& lineId, const QString& text);
+    Q_INVOKABLE bool submitScriptText(const QString& lineId);
+    Q_INVOKABLE void discardScriptText(const QString& lineId);
+    Q_INVOKABLE bool undo();
+    Q_INVOKABLE bool redo();
     QObject* controller() const { return m_controller; }
     void setController(QObject* controller);
     QVariantMap resource() const;
     bool dirty() const;
-    QString error() const { return m_error; }
+    QString error() const;
     QStringList entityIds() const;
     QVariantList linkedResources() const;
     Q_INVOKABLE bool patchShot(const QString& id, const QString& field, const QJsonValue& value);
@@ -60,15 +99,49 @@ signals:
     void resourceChanged();
 private slots:
     void observe();
+    void draftAssetsSettled(const QString& draftId, const QString& error);
 private:
     bool busy() const;
     QString controllerError() const;
     struct Draft { QJsonObject base; QJsonObject edited; };
     QString key() const;
     QJsonObject current() const;
+    QJsonObject controllerResource() const;
     bool retain(const QJsonObject& edited, const QString& error);
+    bool keepDraft(const QJsonObject& edited, const QJsonObject& base);
+    bool protectsDraftAssets() const;
+    bool requestDraftProtection(const QJsonObject& resource);
+    void refreshDraftProtection();
+    void releaseDraftProtection();
+    void attachConfiguredService();
+    bool connectDocumentService(quint16 port, const QString& token);
+    QString m_attachmentKey;
+    QString m_attachmentError;
+    QVariantMap m_localServiceLaunch;
+    bool m_relaunching = false;
+    bool m_projectWriteRequested = false;
+    bool m_projectBaseVerified = false;
+    QJsonObject m_projectBase;
+    QString m_serviceKey;
+    QTimer m_draftRefresh;
+    QString m_draftLeaseId;
+    QString m_draftLeaseKey;
+    QJsonObject m_pendingDraft;
+    QJsonObject m_pendingDraftBase;
+    bool m_pendingRegistration = false;
+    bool m_pendingSave = false;
+    qint64 m_pendingServiceSaveRevision = -1;
+    bool receiveServiceSnapshot(const QJsonObject& snapshot);
+    bool receiveServiceDelta(const QJsonObject& frame);
+    void serviceStateChanged();
     QPointer<QObject> m_controller;
+    std::unique_ptr<nt::documentservice::DocumentServiceClient> m_service;
+    QJsonObject m_serviceResource;
+    QJsonObject m_serviceObservedResource;
     QHash<QString, Draft> m_drafts;
+    struct ScriptTextDraft { QString base; QString text; };
+    QHash<QString, ScriptTextDraft> m_scriptTextDrafts;
+    int m_scriptTextDraftRevision = 0;
     struct JsonDraft { QString text; QString error; };
     QHash<QString, QHash<QString, JsonDraft>> m_jsonDrafts;
     QString m_submitting;

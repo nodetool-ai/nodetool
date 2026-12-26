@@ -18,6 +18,9 @@ Item {
     property var mediaBrowser: null
     property Component clipPlayer: null
     property bool readOnly: false
+    readonly property bool serviceMode: workspace.serviceMode
+    readonly property bool localEdits: !readOnly && !serviceMode
+    readonly property bool canMove: !readOnly && (!serviceMode || workspace.serviceCanEdit)
     // True when the host handles droppedFileResolveRequested: it resolves a Files-panel
     // or OS file drop into a library asset and assigns it to the shot.
     property bool resolvesDroppedFiles: false
@@ -101,7 +104,7 @@ Item {
         return (mediaBrowser.details[id] || {}).name || ""
     }
     // A committed act: write it into the draft and save at once.
-    function commit(changed) { if (changed) workspace.save(); return changed }
+    function commit(changed) { if (changed && localEdits) workspace.save(); return changed }
     function addShot(afterShotId) {
         const id = workspace.insertShot(afterShotId || "")
         if (id !== "") { selectedShotId = id; workspace.save() }
@@ -170,7 +173,7 @@ Item {
     }
     function dropDragged() {
         const target = shots.find(shot => shot.id === dropTargetId)
-        if (target && dragShotId !== "") {
+        if (canMove && target && dragShotId !== "") {
             const group = groups.find(entry => entry.shots.some(shot => shot.id === target.id))
             commit(workspace.moveShot(dragShotId, target.scene_id || "", group.shots.findIndex(shot => shot.id === target.id)))
         }
@@ -221,7 +224,7 @@ Item {
     }
     function handleCardMediaDrop(shotId, kind, assetId, uri, dragText, urls) {
         dropError = ""
-        if (readOnly || !shotId || (kind !== "image" && kind !== "video")) return
+        if (!localEdits || !shotId || (kind !== "image" && kind !== "video")) return
         if (assetId !== "") {
             if (commit(workspace.assignShotMedia(shotId, kind, assetId, uri))) {
                 if (mediaBrowser) mediaBrowser.requestThumbnail(assetId)
@@ -269,7 +272,7 @@ Item {
                 }
                 Ui.EditorButton {
                     objectName: "storyboardSettingsToggle"
-                    visible: !board.readOnly
+                    visible: board.localEdits
                     iconName: "tune"
                     variant: board.settingsOpen ? Ui.EditorButton.Primary : Ui.EditorButton.Default
                     text: "Board settings"
@@ -290,8 +293,42 @@ Item {
             }
             Flow {
                 Layout.fillWidth: true
-                visible: board.shots.length > 0 || !board.readOnly
+                visible: board.shots.length > 0 || board.localEdits || board.serviceMode
                 spacing: Ui.Metrics.md
+                Ui.EditorButton {
+                    objectName: "storyboardSaveProject"
+                    visible: board.workspace.projectSaveEnabled && !board.readOnly
+                    enabled: board.workspace.dirty && board.workspace.serviceCanEdit && !board.controller.busy
+                    text: "Save to project"
+                    onClicked: board.workspace.save()
+                }
+                Ui.EditorButton {
+                    objectName: "storyboardUndo"
+                    visible: board.serviceMode && !board.readOnly
+                    enabled: board.workspace.canUndo
+                    iconName: "undo"
+                    text: "Undo"
+                    onClicked: board.workspace.undo()
+                }
+                Ui.EditorButton {
+                    objectName: "storyboardRedo"
+                    visible: board.serviceMode && !board.readOnly
+                    enabled: board.workspace.canRedo
+                    iconName: "redo"
+                    text: "Redo"
+                    onClicked: board.workspace.redo()
+                }
+                Ui.EditorButton {
+                    objectName: "storyboardReconnect"
+                    visible: board.serviceMode && !board.workspace.serviceAvailable && board.workspace.error !== ""
+                    text: "Reconnect"
+                    onClicked: board.workspace.reconnectDocumentService()
+                }
+                Ui.EditorButton {
+                    visible: board.workspace.serviceEditsRetained
+                    text: "Discard unconfirmed edit"
+                    onClicked: board.workspace.discardRetainedServiceEdits()
+                }
                 Ui.EditorButton {
                     objectName: "storyboardSlideshow"
                     visible: board.shots.length > 0
@@ -302,7 +339,7 @@ Item {
                 }
                 Ui.EditorButton {
                     objectName: "storyboardRenderStills"
-                    visible: !board.readOnly
+                    visible: board.localEdits
                     iconName: "autoAwesome"
                     text: "Render stills"
                     enabled: board.pendingStills.length > 0 && !board.renders.busy && board.renderQueue.length === 0
@@ -310,7 +347,7 @@ Item {
                 }
                 Ui.EditorButton {
                     objectName: "storyboardRenderClips"
-                    visible: !board.readOnly
+                    visible: board.localEdits
                     iconName: "movieOutlined"
                     text: "Render clips"
                     enabled: board.pendingClips.length > 0 && !board.renders.busy && board.renderQueue.length === 0
@@ -318,7 +355,7 @@ Item {
                 }
                 Ui.EditorButton {
                     objectName: "storyboardSendToTimeline"
-                    visible: !board.readOnly && board.shots.length > 0
+                    visible: board.localEdits && board.shots.length > 0
                     iconName: "movieOutlined"
                     text: "Send to timeline"
                     enabled: !board.workspace.dirty && !board.controller.busy && !!board.resource.id
@@ -334,6 +371,13 @@ Item {
             }
             Ui.Text {
                 Layout.fillWidth: true
+                visible: board.serviceMode && !board.workspace.serviceAvailable && board.workspace.error === ""
+                text: "Connecting to the storyboard session…"
+                tone: Ui.Text.Secondary
+                role: Ui.Typography.SansLabel
+            }
+            Ui.Text {
+                Layout.fillWidth: true
                 visible: text !== ""
                 text: board.renders.error || board.workspace.error || ""
                 tone: Ui.Text.Error
@@ -345,7 +389,7 @@ Item {
             Rectangle {
                 objectName: "storyboardSettings"
                 Layout.fillWidth: true
-                visible: board.settingsOpen && !board.readOnly
+                visible: board.settingsOpen && board.localEdits
                 implicitHeight: settings.implicitHeight + 2 * Ui.Metrics.xl
                 radius: Ui.Metrics.radiusCard
                 color: Ui.Theme.surfacePanel
@@ -450,7 +494,7 @@ Item {
             Flow {
                 objectName: "storyboardShotToolbar"
                 Layout.fillWidth: true
-                visible: board.shots.length > 0 || !board.readOnly
+                visible: board.shots.length > 0 || board.localEdits
                 spacing: Ui.Metrics.md
                 Ui.TextField {
                     objectName: "storyboardSearch"
@@ -472,7 +516,7 @@ Item {
                 }
                 Ui.EditorButton {
                     objectName: "storyboardAddShot"
-                    visible: !board.readOnly
+                    visible: board.localEdits
                     iconName: "add"
                     text: "Add shot"
                     onClicked: board.addShot("")
@@ -517,7 +561,7 @@ Item {
                 Layout.fillWidth: true
                 visible: board.shots.length === 0
                 title: "No shots yet"
-                message: board.readOnly ? "This storyboard has no shots." : "Add a shot to start your storyboard."
+                message: !board.localEdits ? "This storyboard has no shots." : "Add a shot to start your storyboard."
             }
             Ui.EmptyState {
                 Layout.fillWidth: true
@@ -539,7 +583,7 @@ Item {
                 Keys.onRightPressed: board.step(1)
                 Keys.onUpPressed: board.step(-cards.columns)
                 Keys.onDownPressed: board.step(cards.columns)
-                Keys.onReturnPressed: if (board.selectedShotId !== "" && !board.readOnly) board.editShotRequested(board.selectedShotId)
+                Keys.onReturnPressed: if (board.selectedShotId !== "" && board.localEdits) board.editShotRequested(board.selectedShotId)
                 readonly property real charWidth: Ui.Typography.pixelSize(Ui.Typography.SansBody) * 0.55
                 readonly property real minCard: Math.min(width, board.cardSize * charWidth)
                 QtObject { id: cards; readonly property int columns: Math.max(1, Math.floor((grid.width + grid.spacing) / (grid.minCard + grid.spacing))) }
@@ -598,8 +642,9 @@ Item {
                                         clipPlayer: board.clipPlayer
                                         selected: board.selectedShotId === slot.modelData.id
                                         stillsOnly: board.stillsOnly
-                                        readOnly: board.readOnly
-                                        draggable: !board.readOnly && !board.searching
+                                        readOnly: !board.localEdits
+                                        reorderable: board.canMove
+                                        draggable: board.canMove && !board.searching
                                         dropTarget: board.dropTargetId === slot.modelData.id
                                         ratio: board.ratio
                                         Component.onCompleted: board.cardItems[slot.modelData.id] = shotCard
@@ -624,7 +669,7 @@ Item {
                                         anchors.horizontalCenterOffset: Ui.Metrics.md
                                         anchors.verticalCenter: parent.verticalCenter
                                         z: Ui.Metrics.layerOverlay
-                                        visible: !board.readOnly && !board.searching
+                                        visible: board.localEdits && !board.searching
                                         opacity: slotHover.hovered || activeFocus ? 1 : 0
                                         Behavior on opacity {
                                             enabled: !Ui.Theme.reducedMotion
@@ -692,14 +737,14 @@ Item {
                     }
                     Ui.EditorButton {
                         objectName: "shotInspectorEdit"
-                        visible: !board.readOnly
+                        visible: board.localEdits
                         variant: Ui.EditorButton.Primary
                         text: "Edit"
                         description: "Open this shot's fields, takes, and script lines"
                         onClicked: board.editShotRequested(inspector.shot.id)
                     }
                     Ui.EditorButton {
-                        visible: !board.readOnly
+                        visible: board.localEdits
                         variant: Ui.EditorButton.Flat
                         text: "Regenerate"
                         description: "Render a new still and choose its model"
@@ -709,7 +754,7 @@ Item {
                     }
                     Ui.EditorButton {
                         objectName: "shotInspectorDelete"
-                        visible: !board.readOnly
+                        visible: board.localEdits
                         variant: Ui.EditorButton.Flat
                         text: "Delete"
                         description: "Delete this shot"

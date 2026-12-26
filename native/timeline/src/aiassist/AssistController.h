@@ -9,6 +9,8 @@
 #include <atomic>
 #include <memory>
 #include <QtQmlIntegration/qqmlintegration.h>
+namespace nodetool::daemon { class Client; }
+
 // UI thread only. Background RPCs post results back through m_receiver.
 class AssistController : public nt::assets::TimelineMediaConsumer {
     Q_OBJECT
@@ -88,6 +90,11 @@ public:
     // The StoryWorkspace contract: drafts stay per server and timeline, and
     // the scripts and storyboards that clips on this timeline link.
     Q_INVOKABLE QString draftScope() const;
+    Q_INVOKABLE bool protectsDraftAssets() const;
+    Q_INVOKABLE bool draftAssetsReady(const QString& draftId, const QByteArray& payload) const;
+    Q_INVOKABLE bool registerDraftAssets(const QString& draftId, const QString& kind, const QByteArray& payload);
+    Q_INVOKABLE bool releaseDraftAssets(const QString& draftId);
+    Q_INVOKABLE bool saveRegisteredDraft(const QJsonObject& resource, const QString& draftId);
     Q_INVOKABLE QVariantList linkedResources() const;
     bool linkedResourcesActive() const { return m_linkedResourcesActive; }
     void setLinkedResourcesActive(bool active) {
@@ -102,9 +109,18 @@ public:
 signals:
     void changed();
     void scriptDraftsChanged();
+    void draftAssetsSettled(const QString& draftId, const QString& error);
 private:
     struct LineDraft { QString text; bool remove = false; };
-    bool call(bool write, const QString& procedure, const QJsonObject& input);
+    bool call(bool write, const QString& procedure, const QJsonObject& input, std::uint64_t draftGeneration = 0);
+    struct DraftLease {
+        // Shared with the active host and daemon operations.
+        std::shared_ptr<nodetool::daemon::Client> client;
+        QByteArray payload;
+        std::uint64_t generation = 0;
+        bool pending = false;
+    };
+    QHash<QString, DraftLease> m_draftLeases;
     void confirmScriptDrafts(const QJsonObject& submitted, const QJsonObject& confirmed);
     QPointer<TimelineModel> m_model;
     Call m_call;

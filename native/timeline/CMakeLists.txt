@@ -14,14 +14,146 @@ include(cmake/Hardening.cmake)
 include(cmake/Sanitizers.cmake)
 
 # GuiPrivate carries the include path of the semi-public QRhi API (<rhi/qrhi.h>).
+option(NT_TIMELINE_DOCUMENT_SERVICE_ONLY "Configure only the headless timeline-document-service executable (Qt6::Core + Qt6::Network)" OFF)
 set(QT_NO_PRIVATE_MODULE_WARNING ON)
-find_package(Qt6 6.12 REQUIRED COMPONENTS Svg Core Gui GuiPrivate Qml Quick QuickPrivate QuickControls2 ShaderTools Test QuickTest Network WebSockets)
+if(NT_TIMELINE_DOCUMENT_SERVICE_ONLY)
+    find_package(Qt6 6.12 REQUIRED COMPONENTS Core Network)
+else()
+    find_package(Qt6 6.12 REQUIRED COMPONENTS Svg Core Gui GuiPrivate Qml Quick QuickPrivate QuickControls2 ShaderTools Test QuickTest Network WebSockets)
+endif()
 # QRhi through GuiPrivate is only compatible within one Qt minor version, so
 # the build accepts the tested 6.12 only.
 if(Qt6_VERSION VERSION_GREATER_EQUAL 6.13)
     message(FATAL_ERROR "nodetool-timeline is tested with Qt 6.12 (private QRhi API). Found ${Qt6_VERSION}.")
 endif()
 qt_standard_project_setup(REQUIRES 6.12)
+
+if(NT_TIMELINE_DOCUMENT_SERVICE_ONLY)
+    if(MSVC)
+        set(NT_WARNINGS /W4 /permissive-)
+    else()
+        set(NT_WARNINGS -Wall -Wextra)
+    endif()
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
+        add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-fexperimental-library>)
+        add_link_options(-fexperimental-library)
+    endif()
+    include(../cmake/Immer.cmake)
+    set(NT_TIMELINE_PLAYER_SCENE_ONLY ON)
+    if(NOT TARGET nodetool_timeline_scene)
+        add_subdirectory(../timeline-player ${CMAKE_CURRENT_BINARY_DIR}/timeline-player)
+    endif()
+    unset(NT_TIMELINE_PLAYER_SCENE_ONLY)
+    if(NOT TARGET nodetool_document_service_client)
+        add_subdirectory(../document-client ${CMAKE_CURRENT_BINARY_DIR}/document-client)
+    endif()
+    set(NODETOOL_SCRIPT_AUTHORING_ONLY ON)
+    if(NOT TARGET nodetool_script_authoring)
+        add_subdirectory(../script ${CMAKE_CURRENT_BINARY_DIR}/script)
+    endif()
+    unset(NODETOOL_SCRIPT_AUTHORING_ONLY)
+    function(nt_sources group)
+        set_property(GLOBAL APPEND PROPERTY NT_${group} ${ARGN})
+    endfunction()
+    function(nt_qml_files)
+    endfunction()
+    function(nt_qml_sources)
+    endfunction()
+    function(nt_tests callback)
+    endfunction()
+    set(NT_DOCUMENT_SERVICE_MODULES
+        src/ai/catalog/module.cmake
+        src/ai/module.cmake
+        src/aiassist/module.cmake
+        src/app/Preferences/module.cmake
+        src/app/startup/module.cmake
+        src/assets/module.cmake
+        src/audio/automation/module.cmake
+        src/audio/vst/module.cmake
+        src/bench/module.cmake
+        src/edit/clipboard/module.cmake
+        src/edit/framehold/module.cmake
+        src/edit/groups/module.cmake
+        src/edit/keyframes/module.cmake
+        src/edit/module.cmake
+        src/edit/registry/module.cmake
+        src/edit/sourceEdit/module.cmake
+        src/edit/speed/module.cmake
+        src/edit/targeting/module.cmake
+        src/edit/tracks/module.cmake
+        src/edit/transitions/module.cmake
+        src/edit/trim/module.cmake
+        src/markers/module.cmake
+        src/midi/module.cmake
+        src/model/module.cmake
+        src/motion/gesture/module.cmake
+        src/music/module.cmake
+        src/preview/crop/module.cmake
+        src/preview/gizmo/module.cmake
+        src/remix/clip/module.cmake
+        src/scenedetect/module.cmake
+        src/server/blockout/module.cmake
+        src/takes/module.cmake
+        src/transcript/module.cmake
+        src/ui/Tempo/module.cmake
+        src/ui/module.cmake
+        src/wiring/module.cmake
+    )
+    foreach(module IN LISTS NT_DOCUMENT_SERVICE_MODULES)
+        include(${module})
+    endforeach()
+    cmake_language(DEFER GET_CALL_IDS _doc_service_deferred_calls)
+    foreach(call IN LISTS _doc_service_deferred_calls)
+        cmake_language(DEFER CANCEL_CALL ${call})
+    endforeach()
+    get_property(NT_core GLOBAL PROPERTY NT_core)
+    add_library(timeline_core STATIC ${NT_core})
+    target_include_directories(timeline_core PUBLIC src)
+    target_link_libraries(timeline_core PUBLIC nodetool_document_service_client nodetool_timeline_scene immer Qt6::Core Qt6::Network nodetool_script_authoring)
+    target_compile_options(timeline_core PRIVATE ${NT_WARNINGS})
+    include(src/documentservice/Registrars.cmake)
+    qt_add_executable(timeline-document-service ${NT_DOCUMENT_REGISTRARS}
+        src/documentservice/main.cpp src/documentservice/Session.h src/documentservice/Delta.h
+        src/documentservice/Storyboard.h ../storyboard/src/StoryDrafts.cpp
+        ../timeline-player/src/audio/effects/fable/FableDsp.cpp
+        ../timeline-player/src/audio/effects/fable/FableParametricEq.cpp
+        ../timeline-player/src/audio/effects/fable/FableDynamics.cpp
+        ../timeline-player/src/audio/effects/fable/FableDynamicsEffects.cpp
+        ../timeline-player/src/audio/effects/fable/FableColorTime.cpp
+        ../timeline-player/src/audio/effects/fable/FableColorTimeEffects.cpp)
+    target_include_directories(timeline-document-service PRIVATE ../storyboard/src)
+    set_target_properties(timeline-document-service PROPERTIES MACOSX_BUNDLE FALSE WIN32_EXECUTABLE FALSE)
+    target_compile_options(timeline-document-service PRIVATE ${NT_WARNINGS})
+    target_link_libraries(timeline-document-service PRIVATE timeline_core Qt6::Network)
+    if(BUILD_TESTING)
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        add_test(NAME tst_timeline_document_service COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/document_service.py $<TARGET_FILE:timeline-document-service>)
+        set_tests_properties(tst_timeline_document_service PROPERTIES TIMEOUT 30)
+        add_test(NAME tst_timeline_document_registry COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/document_registry.py $<TARGET_FILE:timeline-document-service>)
+        set_tests_properties(tst_timeline_document_registry PROPERTIES TIMEOUT 30)
+        add_test(NAME tst_timeline_document_contracts COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/document_contracts.py $<TARGET_FILE:timeline-document-service>)
+        set_tests_properties(tst_timeline_document_contracts PROPERTIES TIMEOUT 30)
+        add_test(NAME tst_timeline_document_semantics COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/document_semantics.py $<TARGET_FILE:timeline-document-service>)
+        set_tests_properties(tst_timeline_document_semantics PROPERTIES TIMEOUT 30)
+        add_test(NAME tst_document_storyboard COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/document_storyboard.py $<TARGET_FILE:timeline-document-service>)
+        set_tests_properties(tst_document_storyboard PROPERTIES TIMEOUT 30)
+        add_test(NAME tst_document_automation COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/document_automation.py $<TARGET_FILE:timeline-document-service>)
+        set_tests_properties(tst_document_automation PROPERTIES TIMEOUT 30)
+        add_test(NAME tst_document_script COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/document_script.py $<TARGET_FILE:timeline-document-service>)
+        set_tests_properties(tst_document_script PROPERTIES TIMEOUT 30)
+        add_test(NAME tst_document_persistence COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/document_persistence.py $<TARGET_FILE:timeline-document-service>)
+        set_tests_properties(tst_document_persistence PROPERTIES TIMEOUT 30)
+    endif()
+    return()
+endif()
 
 # FFmpeg through pkg-config. M1a only prints the versions; the decoder step
 # uses all four libraries.
@@ -318,6 +450,9 @@ if(NOT TARGET nodetool_provider_settings)
 endif()
 get_target_property(NT_PROVIDER_SETTINGS_IMPORT_PATH nodetool_provider_settings BINARY_DIR)
 
+if(NOT TARGET nodetool_document_service_client)
+    add_subdirectory(../document-client ${CMAKE_CURRENT_BINARY_DIR}/document-client)
+endif()
 option(NT_TIMELINE_SERVER_TESTS_ONLY "Configure the headless Host migration tests" OFF)
 if(NT_TIMELINE_SERVER_TESTS_ONLY)
     # Module callbacks below wire the application and its audio registrars.
@@ -329,7 +464,7 @@ if(NT_TIMELINE_SERVER_TESTS_ONLY)
     add_library(timeline_core STATIC ${NT_core})
     qt_extract_metatypes(timeline_core)
     target_include_directories(timeline_core PUBLIC src)
-    target_link_libraries(timeline_core PUBLIC nodetool_timeline_scene nodetool_timeline_media_io immer Qt6::Core nodetool_script_authoring)
+    target_link_libraries(timeline_core PUBLIC nodetool_document_service_client nodetool_timeline_scene nodetool_timeline_media_io immer Qt6::Core Qt6::Network nodetool_script_authoring)
     target_compile_options(timeline_core PRIVATE ${NT_WARNINGS})
     add_library(timeline_decode STATIC ${NT_decode})
     target_link_libraries(timeline_decode PUBLIC timeline_core nodetool_timeline_decode Qt6::Gui Qt6::GuiPrivate PkgConfig::FFMPEG)
@@ -435,7 +570,7 @@ include(../cmake/Immer.cmake)
 add_library(timeline_core STATIC ${NT_core})
 qt_extract_metatypes(timeline_core)
 target_include_directories(timeline_core PUBLIC src)
-target_link_libraries(timeline_core PUBLIC nodetool_timeline_scene nodetool_timeline_media_io immer Qt6::Core nodetool_script_authoring)
+target_link_libraries(timeline_core PUBLIC nodetool_document_service_client nodetool_timeline_scene nodetool_timeline_media_io immer Qt6::Core Qt6::Network nodetool_script_authoring)
 target_compile_options(timeline_core PRIVATE ${NT_WARNINGS})
 
 # The timeline's decode code over nodetool_timeline_decode: export
@@ -471,6 +606,45 @@ qt_add_executable(timeline-ops ${NT_ops})
 set_target_properties(timeline-ops PROPERTIES MACOSX_BUNDLE FALSE)
 target_compile_options(timeline-ops PRIVATE ${NT_WARNINGS})
 target_link_libraries(timeline-ops PRIVATE timeline_core)
+
+option(NT_TIMELINE_DOCUMENT_SERVICE "Build the experimental in-memory timeline service" OFF)
+if(NT_TIMELINE_DOCUMENT_SERVICE)
+    include(src/documentservice/Registrars.cmake)
+    qt_add_executable(timeline-document-service ${NT_DOCUMENT_REGISTRARS}
+        src/documentservice/main.cpp src/documentservice/Session.h src/documentservice/Delta.h
+        src/documentservice/Storyboard.h ../storyboard/src/StoryDrafts.cpp)
+    target_include_directories(timeline-document-service PRIVATE ../storyboard/src)
+    set_target_properties(timeline-document-service PROPERTIES MACOSX_BUNDLE FALSE WIN32_EXECUTABLE FALSE)
+    target_compile_options(timeline-document-service PRIVATE ${NT_WARNINGS})
+    target_link_libraries(timeline-document-service PRIVATE timeline_core nodetool_timeline_audio Qt6::Network)
+    if(BUILD_TESTING)
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        add_test(NAME tst_timeline_document_service COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/document_service.py $<TARGET_FILE:timeline-document-service>)
+        set_tests_properties(tst_timeline_document_service PROPERTIES TIMEOUT 30)
+        add_test(NAME tst_timeline_document_registry COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/document_registry.py $<TARGET_FILE:timeline-document-service>)
+        set_tests_properties(tst_timeline_document_registry PROPERTIES TIMEOUT 30)
+        add_test(NAME tst_timeline_document_contracts COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/document_contracts.py $<TARGET_FILE:timeline-document-service>)
+        set_tests_properties(tst_timeline_document_contracts PROPERTIES TIMEOUT 30)
+        add_test(NAME tst_timeline_document_semantics COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/document_semantics.py $<TARGET_FILE:timeline-document-service>)
+        set_tests_properties(tst_timeline_document_semantics PROPERTIES TIMEOUT 30)
+        add_test(NAME tst_document_storyboard COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/document_storyboard.py $<TARGET_FILE:timeline-document-service>)
+        set_tests_properties(tst_document_storyboard PROPERTIES TIMEOUT 30)
+        add_test(NAME tst_document_automation COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/document_automation.py $<TARGET_FILE:timeline-document-service>)
+        set_tests_properties(tst_document_automation PROPERTIES TIMEOUT 30)
+        add_test(NAME tst_document_script COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/document_script.py $<TARGET_FILE:timeline-document-service>)
+        set_tests_properties(tst_document_script PROPERTIES TIMEOUT 30)
+        add_test(NAME tst_document_persistence COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/document_persistence.py $<TARGET_FILE:timeline-document-service>)
+        set_tests_properties(tst_document_persistence PROPERTIES TIMEOUT 30)
+    endif()
+endif()
 # A .app bundle only for packaging (scripts/package-macos.sh); the checks
 # run the plain executable.
 option(NT_MACOS_BUNDLE "macOS: build nodetool-timeline as an .app bundle" OFF)
@@ -528,7 +702,7 @@ target_include_directories(timeline_qml PUBLIC src/model src/playback src/previe
 target_link_libraries(timeline_qml PRIVATE Qt6::QuickPrivate)
 target_link_libraries(timeline_qml PUBLIC nt_juce_editor nt_fablesynth_ui)
 target_link_libraries(timeline_qml PUBLIC nodetool_timeline_player timeline_core timeline_decode timeline_audio nodetool_dock nodetool_activity nodetool_code_editor nodetool_provider_settings
-    nodetool_model_picker nodetool_media nodetool_files nodetool_project_folder nodetool_entities nodetool_storyboard nodetool_chat nodetool_account_qt Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2 PkgConfig::FFMPEG)
+    nodetool_model_picker nodetool_media nodetool_files nodetool_project_folder nodetool_entities nodetool_storyboard nodetool_script nodetool_chat nodetool_account_qt Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2 PkgConfig::FFMPEG)
 
 function(nt_add_timeline_qml target)
     # OUTPUT_DIRECTORY belonged to the former per-executable module. Keep the
@@ -548,7 +722,7 @@ function(nt_add_timeline_qml target)
     nodetool_use_code_editor(${target})
     nodetool_use_provider_settings(${target})
     target_link_libraries(${target} PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,timeline_qml>"
-        nodetool_timeline_playerplugin nodetool_model_pickerplugin nodetool_mediaplugin nodetool_filesplugin nodetool_project_folderplugin nodetool_entitiesplugin nodetool_storyboardplugin nodetool_chatplugin)
+        nodetool_timeline_playerplugin nodetool_model_pickerplugin nodetool_mediaplugin nodetool_filesplugin nodetool_project_folderplugin nodetool_entitiesplugin nodetool_storyboardplugin nodetool_scriptplugin nodetool_chatplugin)
 endfunction()
 nt_add_timeline_qml(nodetool-timeline)
 # Compile-only check of the Linux hardware path on macOS: with a

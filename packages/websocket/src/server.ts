@@ -214,6 +214,9 @@ const LOCAL_USER_ID = "1";
 /** How long an MCP OAuth client nobody ever approved is kept before the
  * periodic cleanup deletes it. */
 const UNUSED_OAUTH_CLIENT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+import { createAssetConnection } from "@nodetool-ai/daemon-store/node";
+import { createNativeDocumentSessionManager } from "./lib/native-document-sessions.js";
+import type { AllProjectSaveModels, DocumentServiceSavedRow } from "@nodetool-ai/document-services/native-session";
 import type { SdkV1RouteApiOptions } from "./routes/sdk-v1.js";
 import { TRPC_MAX_BATCH_SIZE } from "@nodetool-ai/protocol";
 import { handleMcpHttpRequest } from "./mcp-server.js";
@@ -838,6 +841,31 @@ let closeDbPromise: Promise<void> | null = null;
 let pendingPostgresOpen: Promise<void> | null = null;
 let pendingDaemonConnect: Promise<DaemonClient | null> | null = null;
 let activeDaemonClient: DaemonClient | null = null;
+let assetConnection: ReturnType<typeof createAssetConnection> | null = null;
+const nativeDocumentSessions = createNativeDocumentSessionManager({
+  getDaemonClient: (userId) =>
+    usingDaemonDb && userId === LOCAL_DAEMON_OWNER_ID
+      ? activeDaemonClient
+      : null,
+  getProjectSaveModels: (userId) => {
+    if (!usingDaemonDb || userId !== LOCAL_DAEMON_OWNER_ID) {
+      return null;
+    }
+    const store = resolveSessionModelInterfaces(userId);
+    if (
+      store.updateTimelineSequence &&
+      store.updateScript &&
+      store.updateStoryboard
+    ) {
+      return {
+        updateTimelineSequence: store.updateTimelineSequence,
+        updateScript: store.updateScript,
+        updateStoryboard: store.updateStoryboard
+      } as AllProjectSaveModels<DocumentServiceSavedRow>;
+    }
+    return null;
+  }
+});
 let pendingDaemonChangeFeedOpen: Promise<DaemonChangeFeedBridge | null> | null = null;
 let daemonChangeFeedBridge: DaemonChangeFeedBridge | null = null;
 let daemonModelFlushBridge: DaemonModelFlushBridge | null = null;
@@ -1018,6 +1046,12 @@ const closeResourceChangeChannelIfAny = async (): Promise<void> => {
   }
 };
 const closeParentDb = (): Promise<void> => {
+  if (writerLockLost) {
+    // OP56-7: If a normal shutdown already started draining native document
+    // saves, abort save draining immediately so SQLite closes without waiting
+    // for late commits after writer.lock loss.
+    void nativeDocumentSessions.closeAll({ drainSaves: false }).catch(() => undefined);
+  }
   if (closeDbPromise) return closeDbPromise;
   // A1R7-3, A1R8-1, A1R8-12: Await any in-flight PostgreSQL connection or
   // ResourceChangeChannel open, close the channel cleanly BEFORE closing the
@@ -1028,6 +1062,8 @@ const closeParentDb = (): Promise<void> => {
     !pendingPostgresOpen &&
     !pendingDaemonConnect &&
     !activeDaemonClient &&
+    !assetConnection &&
+    nativeDocumentSessions.activeCount === 0 &&
     !pendingDaemonChangeFeedOpen &&
     !daemonChangeFeedBridge &&
     !daemonModelFlushBridge &&
@@ -1043,6 +1079,8 @@ const closeParentDb = (): Promise<void> => {
     !pendingPostgresOpen &&
     !pendingDaemonConnect &&
     !activeDaemonClient &&
+    !assetConnection &&
+    nativeDocumentSessions.activeCount === 0 &&
     !pendingDaemonChangeFeedOpen &&
     !daemonChangeFeedBridge &&
     !daemonModelFlushBridge &&
@@ -1067,6 +1105,53 @@ const closeParentDb = (): Promise<void> => {
     closeDbPromise = closing;
     return closing;
   }
+  // OP56-7: On unexpected `writer.lock` loss in SQLite mode with active native
+  // document sessions, tear down sessions without draining in-flight saves and
+  // initiate `closeDb()` synchronously on tick 0 so late saves cannot write
+  // after lock loss.
+  if (
+    writerLockLost &&
+    !pendingPostgresOpen &&
+    !pendingDaemonConnect &&
+    !activeDaemonClient &&
+    !assetConnection &&
+    !pendingDaemonChangeFeedOpen &&
+    !daemonChangeFeedBridge &&
+    !daemonModelFlushBridge &&
+    !pendingResourceChangeChannelOpen &&
+    !openedResourceChangeChannel
+  ) {
+    const closeNative = nativeDocumentSessions.closeAll({ drainSaves: false });
+    let rawClose: Promise<void>;
+    if (dbOpened) {
+      try {
+        rawClose = closeDb();
+      } catch (err) {
+        rawClose = Promise.reject(err);
+      }
+    } else {
+      rawClose = Promise.resolve();
+    }
+    const closing = (async () => {
+      let dbErr: unknown = null;
+      try {
+        await rawClose;
+        dbOpened = false;
+      } catch (err) {
+        dbErr = err;
+      }
+      await closeNative;
+      if (dbErr !== null) {
+        throw dbErr;
+      }
+    })().finally(() => {
+      if (closeDbPromise === closing) {
+        closeDbPromise = null;
+      }
+    });
+    closeDbPromise = closing;
+    return closing;
+  }
   const closing = (async () => {
     if (pendingPostgresOpen) {
       await pendingPostgresOpen.catch(() => undefined);
@@ -1074,6 +1159,10 @@ const closeParentDb = (): Promise<void> => {
     if (pendingDaemonConnect) {
       await pendingDaemonConnect.catch(() => undefined);
     }
+    await nativeDocumentSessions.closeAll({ drainSaves: !writerLockLost });
+    const assets = assetConnection;
+    assetConnection = null;
+    await assets?.close();
     await closeDaemonBridgesIfAny();
     await closeResourceChangeChannelIfAny();
     if (dbOpened) {
@@ -1643,6 +1732,12 @@ async function initializeDatabaseAndServices(
     activeDaemonClient = client;
     initDaemonDb(client, { ownsClient: true });
     dbOpened = true;
+    assetConnection = createAssetConnection(() => DaemonClient.connect({
+      database: effectiveDbPath,
+      identity: { kind: "trusted", name: "nodetool-server-assets" },
+      want: [DaemonCapability.rowsRead, DaemonCapability.changes],
+      start: false
+    }));
     usingDaemonDb = true;
     localTriggerOwnership = resolveDaemonTriggerOwnership(client);
     setActiveDaemonStoreClient(client);
@@ -3217,6 +3312,10 @@ const sdkModelDownloadService = createSdkV1ModelDownloadService({
 });
 
 const apiOptions: SdkV1RouteApiOptions = {
+  nativeAssets: (userId) => usingDaemonDb && assetConnection && userId === LOCAL_DAEMON_OWNER_ID
+    ? assetConnection.service()
+    : undefined,
+  nativeDocumentSessions,
   metadataRoots,
   registry,
   getPythonBridgeReady,

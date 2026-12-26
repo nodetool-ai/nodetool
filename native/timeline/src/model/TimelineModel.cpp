@@ -9,6 +9,8 @@
 #include "model/DocumentDiff.h"
 #include "model/DocumentEdit.h"
 #include "model/TimelineModel.h"
+#include "documentservice/ApplyDelta.h"
+#include "../../../document-client/documentservice/DocumentServiceClient.h"
 #include "model/DocumentFields.h"
 #include "audio/automation/AutomationRecorder.h"
 
@@ -34,6 +36,44 @@
 namespace {
 
 using namespace nt::schema;
+
+// A gesture's source, destination and ripple lanes are its dependencies.
+QSet<QString> gestureTracks(const nt::schema::Root& before, const nt::schema::Root& after) {
+    QHash<QString, const nt::schema::TimelineClip*> oldClips;
+    for (const auto& clip : before->clips) { oldClips.insert(clip->id, &clip.get()); }
+    QSet<QString> tracks;
+    for (const auto& clip : after->clips) {
+        const auto* old = oldClips.take(clip->id);
+        if (old == &clip.get()) { continue; }
+        if (old) { tracks.insert(old->trackIdOr()); }
+        tracks.insert(clip->trackIdOr());
+    }
+    for (const auto* clip : oldClips) { tracks.insert(clip->trackIdOr()); }
+    return tracks;
+}
+
+bool sameGestureTracks(const nt::schema::Root& before, const nt::schema::Root& current,
+                       const QSet<QString>& ids) {
+    if (before == current) { return true; }
+    if (!current || before->fpsOr() != current->fpsOr() ||
+        nt::doc::tempoBpm(*before) != nt::doc::tempoBpm(*current) ||
+        nt::doc::tempoOffsetMs(*before) != nt::doc::tempoOffsetMs(*current)) { return false; }
+    const auto clips = [&](const auto& root) {
+        QList<const nt::schema::TimelineClip*> result;
+        for (const auto& clip : root->clips) {
+            if (ids.contains(clip->trackIdOr())) { result.append(&clip.get()); }
+        }
+        return result;
+    };
+    const auto tracks = [&](const auto& root) {
+        QList<const nt::schema::TimelineTrack*> result;
+        for (const auto& track : root->tracks) {
+            if (ids.contains(track->idOr())) { result.append(&track.get()); }
+        }
+        return result;
+    };
+    return clips(before) == clips(current) && tracks(before) == tracks(current);
+}
 
 quint64 nextCommandToken() {
     // native-rules #14: static mutable revision counter
@@ -416,6 +456,10 @@ TimelineModel::TimelineModel(QObject* parent)
     connect(m_undo, &QUndoStack::indexChanged, this, [this] {
         if (!pushingCommand()) { clearMixerOverrides(); noteExternalEdit(); }
     });
+    connect(m_undo, &QUndoStack::canUndoChanged, this, &TimelineModel::historyChanged);
+    connect(m_undo, &QUndoStack::canRedoChanged, this, &TimelineModel::historyChanged);
+    connect(m_undo, &QUndoStack::undoTextChanged, this, &TimelineModel::historyChanged);
+    connect(m_undo, &QUndoStack::redoTextChanged, this, &TimelineModel::historyChanged);
     connect(this, &TimelineModel::previewChanged, this, &TimelineSource::sourceChanged);
     // A source change outside a pushed command is an external edit. notifyChanges and the
     // preview path count it before their receivers run, and this covers a direct emit.
@@ -528,7 +572,122 @@ void TimelineModel::setEffectMattePreview(const QString& clipId, const QString& 
     emit previewChanged();
 }
 
+bool TimelineModel::openDocumentService(quint16 port, const QString& token) {
+    if (m_documentService || m_hasDocument || m_undo->count() != 0 ||
+        port == 0 || token.isEmpty() || token.size() > 128) { return false; }
+    using Client = nt::documentservice::DocumentServiceClient;
+    const QPointer<TimelineModel> lifetime(this);
+    m_documentService = std::make_unique<Client>(port, token, [lifetime](Client::Frame frame, const QJsonObject& body) {
+        return lifetime && lifetime->installServiceDocument(body, frame == Client::Frame::Snapshot);
+    }, Client::EditPolicy::Ordered);
+    m_jsonView.clear();
+    m_jsonCache.clear();
+    m_clipInspectorMaps.clear();
+    connect(m_documentService.get(), &nt::documentservice::DocumentServiceClient::stateChanged,
+            this, &TimelineModel::documentServiceChanged);
+    connect(m_documentService.get(), &nt::documentservice::DocumentServiceClient::stateChanged,
+            this, &TimelineModel::readOnlyChanged);
+    connect(m_documentService.get(), &nt::documentservice::DocumentServiceClient::stateChanged,
+            this, &TimelineModel::historyChanged);
+    return m_documentService->reconnect();
+}
+
+bool TimelineModel::reconnectDocumentService() {
+    return m_documentService && m_documentService->reconnect();
+}
+
+void TimelineModel::discardDocumentServiceEdits() {
+    if (m_documentService) { m_documentService->discardRetainedEdits(); }
+}
+bool TimelineModel::documentServiceEditsRetained() const {
+    return m_documentService && m_documentService->editsRetained();
+}
+
+bool TimelineModel::documentServiceActive() const { return m_documentService != nullptr; }
+bool TimelineModel::documentServiceReady() const { return m_documentService && m_documentService->ready(); }
+bool TimelineModel::documentServicePending() const { return m_documentService && m_documentService->pending(); }
+QString TimelineModel::documentServiceError() const {
+    return m_documentService ? m_documentService->error() : QString{};
+}
+bool TimelineModel::documentServiceAutomationRetryAvailable() const {
+    return m_documentService && m_documentService->automationRetryAvailable();
+}
+
+bool TimelineModel::commitAutomationPass(const QJsonObject& payload) {
+    if (m_readOnly) { return false; }
+    if (!m_documentService) { return applyEdit(QStringLiteral("writeTrackAutomationPass"), payload) != 0; }
+    m_documentService->recordAutomation(payload);
+    return true;
+}
+
+qint64 TimelineModel::documentServiceRevision() const {
+    return m_documentService ? m_documentService->revision() : -1;
+}
+
+bool TimelineModel::canUndo() const {
+    if (!m_documentService) { return m_undo->canUndo(); }
+    return !readOnly() && !documentServicePending() && m_documentService->canUndo();
+}
+
+bool TimelineModel::canRedo() const {
+    if (!m_documentService) { return m_undo->canRedo(); }
+    return !readOnly() && !documentServicePending() && m_documentService->canRedo();
+}
+
+QString TimelineModel::undoText() const { return m_documentService ? m_documentService->undoText() : m_undo->undoText(); }
+QString TimelineModel::redoText() const { return m_documentService ? m_documentService->redoText() : m_undo->redoText(); }
+
+bool TimelineModel::undo() {
+    if (!canUndo()) { return false; }
+    if (m_documentService) { return m_documentService->undo(); }
+    m_undo->undo();
+    return true;
+}
+
+bool TimelineModel::redo() {
+    if (!canRedo()) { return false; }
+    if (m_documentService) { return m_documentService->redo(); }
+    m_undo->redo();
+    return true;
+}
+
+bool TimelineModel::installServiceDocument(const QJsonObject& frame, bool snapshot) {
+    const bool opening = !m_hasDocument;
+    Root next;
+    try {
+        if (snapshot) {
+            if (!frame.value(u"clips").isArray() || !frame.value(u"tracks").isArray()) { return false; }
+            auto decoded = nt::app::parseAndNormalizeDocument(frame); // json-boundary: service snapshot
+            if (!nt::documentservice::validIds(decoded) || !nt::app::validate(decoded).isEmpty()) { return false; }
+            auto fresh = std::make_shared<const Document>(std::move(decoded));
+            next = opening ? std::move(fresh) : nt::app::reconcile(m_root, fresh);
+        } else if (!opening) {
+            next = nt::documentservice::applyDocumentDelta(m_root, frame);
+        }
+    } catch (const std::exception&) {
+        return false;
+    }
+    if (!next) { return false; }
+    if (!opening && next == m_root) { return true; }
+
+    const QPointer<TimelineModel> lifetime(this);
+    emit beforeCommand();
+    if (!lifetime) { return false; }
+    // Marker and clip deltas leave the track and master mixer settings intact.
+    if (snapshot || next->tracks.identity() != m_root->tracks.identity() || next->master != m_root->master) {
+        clearMixerOverrides();
+    }
+    if (opening) {
+        m_hasDocument = true;
+        ++m_generation;
+    }
+    installRoot(next, opening);
+    if (lifetime && opening) { emit documentReplaced(); }
+    return !lifetime.isNull();
+}
+
 void TimelineModel::setTimeline(nt::Timeline timeline) {
+    if (m_documentService) { return; }
     installTimeline(std::move(timeline), nullptr);
 }
 
@@ -538,6 +697,7 @@ void TimelineModel::setMediaPlayhead(double timeMs) {
 }
 
 void TimelineModel::adoptExternalTimeline(nt::Timeline timeline, const HistoryRebase& rebase) {
+    if (m_documentService) { return; }
     installTimeline(std::move(timeline), &rebase);
 }
 
@@ -895,18 +1055,18 @@ double TimelineModel::contentEndMs() const {
 }
 
 QJsonArray TimelineModel::clipsJson() const {
-    return m_jsonView.clips(m_root);
+    if (!m_documentService) { return m_jsonView.clips(m_root); }
+    QJsonArray rows;
+    if (m_root) {
+        for (const auto& clip : m_root->clips) { rows.append(clip->toJson()); } // json-boundary: requested clip list
+    }
+    return rows;
 }
 
-TimelineModel::ClipInspectorEntry* TimelineModel::clipInspectorEntry(const QString& clipId) const {
-    const auto* clip = findClip(clipId);
-    if (!clip) { return nullptr; }
-    if (const auto cached = m_clipInspectorMaps.find(clipId);
-        cached != m_clipInspectorMaps.end() && &cached->node.get() == &clip->node.get()) {
-        return &*cached;
-    }
+namespace {
+QJsonObject inspectorFields(const TimelineClip& clip) {
     using Field = nt::schema::TimelineClip::Field;
-    auto header = clip->node.get();
+    auto header = clip;
     header.notes.reset();
     header.controllers.reset();
     if (!header.versions().empty()) { header.editCold([&](auto& cold) { cold.versions = {}; }); }
@@ -915,15 +1075,35 @@ TimelineModel::ClipInspectorEntry* TimelineModel::clipInspectorEntry(const QStri
     fields.remove(u"notes");
     fields.remove(u"controllers");
     fields.remove(u"versions");
-    return &*m_clipInspectorMaps.insert(clipId, {clip->node, std::move(fields), std::nullopt});
+    return fields;
+}
+} // namespace
+
+TimelineModel::ClipInspectorEntry* TimelineModel::clipInspectorEntry(const QString& clipId) const {
+    const auto* clip = findClip(clipId);
+    if (!clip) { return nullptr; }
+    if (const auto cached = m_clipInspectorMaps.find(clipId);
+        cached != m_clipInspectorMaps.end() && &cached->node.get() == &clip->node.get()) {
+        return &*cached;
+    }
+    return &*m_clipInspectorMaps.insert(clipId, {clip->node, inspectorFields(clip->node.get()), std::nullopt});
 }
 
 QJsonObject TimelineModel::clipInspectorObject(const QString& clipId) const {
+    if (m_documentService) {
+        const auto* clip = findSchemaClip(clipId);
+        return clip ? inspectorFields(*clip) : QJsonObject{};
+    }
     const auto* entry = clipInspectorEntry(clipId);
     return entry ? entry->object : QJsonObject{};
 }
 
 QVariantMap TimelineModel::clipInspectorMap(const QString& clipId) const {
+    if (m_documentService) {
+        const auto fields = clipInspectorObject(clipId);
+        crossing("ClipInspector.clip", [&fields] { return fields; });
+        return fields.toVariantMap();
+    }
     auto* entry = clipInspectorEntry(clipId);
     if (!entry) { return {}; }
     if (!entry->map) {
@@ -936,26 +1116,36 @@ QVariantMap TimelineModel::clipInspectorMap(const QString& clipId) const {
 
 QJsonArray TimelineModel::tracksJson() const {
     if (m_root && !m_root->has(nt::schema::Document::Field::Tracks)) { return m_root->extras.value(u"tracks").toArray(); }
-    return m_jsonView.tracks(m_root);
+    if (!m_documentService) { return m_jsonView.tracks(m_root); }
+    QJsonArray rows;
+    if (m_root) {
+        for (const auto& track : m_root->tracks) { rows.append(track->toJson()); } // json-boundary: requested track list
+    }
+    return rows;
 }
 
 QJsonObject TimelineModel::documentObject() const {
+    if (m_documentService) { return m_root ? m_root->toJson() : QJsonObject{}; } // json-boundary: requested document
     return m_jsonView.document(m_root);
 }
 
 QJsonObject TimelineModel::clipObject(const nt::Clip& clip) const {
+    if (m_documentService) { return clip.node->toJson(); } // json-boundary: requested clip
     return m_jsonView.clip(clip.node);
 }
 
 QJsonObject TimelineModel::trackObject(const nt::Track& track) const {
+    if (m_documentService) { return track.node->toJson(); } // json-boundary: requested track
     return m_jsonView.track(track.node);
 }
 
 QByteArray TimelineModel::documentJson() const {
+    if (m_documentService) { return QJsonDocument(documentObject()).toJson(QJsonDocument::Compact); }
     return m_jsonCache.serialize(m_root);
 }
 
 bool TimelineModel::replaceClips(const QJsonArray& clips) {
+    if (m_documentService) { return false; }
     const Measurement measurement(*this, "clip_diff");
     QJsonObject nextRaw = documentObject();
     nextRaw.insert(QStringLiteral("clips"), clips);
@@ -975,6 +1165,7 @@ bool TimelineModel::previewClips(const QJsonArray& changed) {
 }
 
 bool TimelineModel::replaceRoot(const Root& nextRoot, bool transient) {
+    if (m_documentService) { return false; }
     if (!nextRoot || nextRoot == m_root) { return false; }
     const ChangeSet pending = nt::app::diff(m_root, nextRoot);
     if (!nt::app::validate(*nextRoot, &pending).isEmpty()) { return false; }
@@ -982,6 +1173,7 @@ bool TimelineModel::replaceRoot(const Root& nextRoot, bool transient) {
 }
 
 bool TimelineModel::patch(const QJsonArray& changed, bool transient) {
+    if (m_documentService) { return false; }
     if (!m_root || changed.isEmpty()) { return false; }
     Document next = *m_root;
     bool any = false;
@@ -1033,6 +1225,7 @@ bool TimelineModel::patch(const QJsonArray& changed, bool transient) {
 }
 
 bool TimelineModel::previewTrackEffects(const QJsonArray& tracks) {
+    if (m_documentService) { return false; }
     if (tracks == m_jsonView.tracks(m_root) ||
         tracks.size() != qsizetype(m_root->tracks.size())) {
         return false;
@@ -1050,6 +1243,7 @@ bool TimelineModel::previewTrackEffects(const QJsonArray& tracks) {
 }
 
 bool TimelineModel::previewTrackHeight(const QString& trackId, double heightPx) {
+    if (m_documentService) { return false; }
     const auto* track = findSchemaTrack(trackId);
     if (!track) { return false; }
     if (track->heightPx.value_or(64.0) == heightPx) { return false; }
@@ -1093,6 +1287,7 @@ const nt::Clip* TimelineModel::findClip(const QString& clipId) const {
 }
 
 void TimelineModel::pushCommand(std::unique_ptr<QUndoCommand> command) {
+    if (m_documentService) { return; }
     if (m_stager && (m_stagingDepth > 0 || (!m_applyingEdit.isEmpty() && m_stageNext.contains(m_applyingEdit)))) {
         if (const auto* document = dynamic_cast<const DocumentCommand*>(command.get())) {
             m_stageNext.remove(m_applyingEdit);
@@ -1113,7 +1308,7 @@ quint64 TimelineModel::commitEdit(const QString& text, const QJsonArray& before,
                                   bool continuation) {
     const QJsonArray savedBefore = before;
     const QJsonArray savedAfter = after;
-    if (m_readOnly || savedBefore == savedAfter) { return 0; }
+    if (m_documentService || m_readOnly || savedBefore == savedAfter) { return 0; }
     const Measurement measurement(*this, "commit_edit");
     const auto liveBefore = clipsJson();
     { const Measurement fanout(*this, "before_command_fanout"); emit beforeCommand(); }
@@ -1148,7 +1343,7 @@ quint64 TimelineModel::commitEdit(const QString& text, const QJsonArray& before,
 
 quint64 TimelineModel::commitRoot(const QString& text, const Root& before, const Root& after, int mergeId,
                                   bool continuation) {
-    if (m_readOnly || !before || !after || before == after) { return 0; }
+    if (m_documentService || m_readOnly || !before || !after || before == after) { return 0; }
     const Measurement measurement(*this, "commit_edit");
     const Root liveBefore = m_root;
     const QPointer<TimelineModel> owner(this);
@@ -1203,6 +1398,7 @@ quint64 TimelineModel::commitRoot(const QString& text, const Root& before, const
 }
 
 bool TimelineModel::setName(const QString& name) {
+    if (m_documentService) { return false; }
     if (m_readOnly || !m_root) { return false; }
     const QString trimmed = name.trimmed();
     if (trimmed.isEmpty() || trimmed == m_root->nameOr()) { return false; }
@@ -1216,6 +1412,9 @@ bool TimelineModel::moveClip(const QString& clipId, double startMs) {
     if (!clip) { return false; }
     const double clamped = std::max(0.0, startMs);
     if (clip->startMs == clamped) { return false; }
+    if (m_documentService) {
+        return applyEdit(QStringLiteral("moveClip"), {{"clipId", clipId}, {"deltaMs", clamped - clip->startMs}}) != 0;
+    }
     const Root beforeRoot = m_root;
     const Root afterRoot = nt::app::updateClip(beforeRoot, clipId, [clamped](TimelineClip c) {
         return c.withStartMs(clamped);
@@ -1254,6 +1453,7 @@ QVariantList TimelineModel::markers() const {
 }
 
 bool TimelineModel::replaceMarkers(const QJsonArray& incoming) {
+    if (m_documentService) { return false; }
     const Measurement measurement(*this, "marker_replace");
     const QJsonArray markers = incoming;
     { const Measurement fanout(*this, "before_command_fanout"); emit beforeCommand(); }
@@ -1272,6 +1472,9 @@ bool TimelineModel::replaceMarkers(const QJsonArray& incoming) {
 QString TimelineModel::addMarker(double timeMs, const QString& label) {
     if (m_readOnly) { return {}; }
     const QString id = QUuid::createUuid().toString(QUuid::Id128);
+    if (m_documentService) {
+        return applyEdit(QStringLiteral("addMarker"), {{"id", id}, {"timeMs", timeMs}, {"label", label}}) ? id : QString{};
+    }
     TimelineMarker mk;
     mk = mk.withId(id)
            .withTimeMs(std::max(0.0, std::round(timeMs)))
@@ -1294,6 +1497,7 @@ QString TimelineModel::addMarker(double timeMs, const QString& label) {
 
 bool TimelineModel::deleteMarker(const QString& markerId) {
     if (m_readOnly || !m_root) { return false; }
+    if (m_documentService) { return applyEdit(QStringLiteral("deleteMarker"), {{"id", markerId}}) != 0; }
     const auto findIdx = [&](const Root& r) -> std::optional<std::size_t> {
         for (std::size_t i = 0; i < r->markers.size(); ++i) {
             if (r->markers[i].id == markerId) { return i; }
@@ -1319,6 +1523,7 @@ bool TimelineModel::deleteMarker(const QString& markerId) {
 }
 
 void TimelineModel::close() {
+    if (m_documentService) { return; }
     nt::Timeline empty;
     empty.name = m_timeline->name;
     empty.fps = m_timeline->fps;
@@ -1329,20 +1534,50 @@ void TimelineModel::close() {
     installTimeline(std::move(empty), nullptr);
 }
 
+bool TimelineModel::readOnly() const {
+    return m_readOnly || (m_documentService && (!documentServiceReady() || documentServiceEditsRetained()));
+}
+
 void TimelineModel::setReadOnly(bool readOnly) {
     if (m_readOnly == readOnly) { return; }
     m_readOnly = readOnly;
-    if (readOnly) { m_undo->clear(); }
+    if (readOnly && !m_documentService) { m_undo->clear(); }
     emit readOnlyChanged();
+    if (m_documentService) { emit historyChanged(); }
 }
 
 quint64 TimelineModel::applyEdit(const QString& name, const QJsonObject& payload) {
+    if (m_documentService) {
+        if (readOnly() || m_stagingDepth > 0 || !m_stageNext.isEmpty()) { return 0; }
+        return m_documentService->edit(name, payload) ? nextCommandToken() : 0;
+    }
     return applyEdit(name, payload, nt::app::findEdit(name));
+}
+
+quint64 TimelineModel::applyEditBatch(const QJsonArray& edits, const QString& label) {
+    return m_documentService && !readOnly() && m_stagingDepth == 0 && m_stageNext.isEmpty() &&
+           m_documentService->editBatch(edits, label) ? nextCommandToken() : 0;
+}
+
+quint64 TimelineModel::applyServiceGesture(const QJsonArray& edits, const QString& label,
+                                          const Root& before, const Root& after, std::function<void()> applied) {
+    if (!m_documentService || m_readOnly || m_stagingDepth > 0 || !m_stageNext.isEmpty() ||
+        edits.isEmpty() || !before || !after || before == after) { return 0; }
+    const QPointer<TimelineModel> timeline(this);
+    auto check = [timeline, before, tracks = gestureTracks(before, after)] {
+        return timeline && sameGestureTracks(before, timeline->root(), tracks);
+    };
+    const auto first = edits.first().toObject();
+    const bool queued = edits.size() == 1
+        ? m_documentService->edit(first.value(u"name").toString(), first.value(u"payload").toObject(),
+                                  std::move(check), std::move(applied))
+        : m_documentService->editBatch(edits, label, std::move(check), std::move(applied));
+    return queued ? nextCommandToken() : 0;
 }
 
 quint64 TimelineModel::applyEdit(const QString& name, const QJsonObject& payload,
                                  const nt::app::Edit& edit) {
-    if (m_readOnly || !edit) { return 0; }
+    if (m_documentService || m_readOnly || !edit) { return 0; }
     const Measurement measurement(*this, "apply_edit");
 
     const auto runEdit = [&](const Root& currentRoot) -> Root {
@@ -1352,10 +1587,7 @@ quint64 TimelineModel::applyEdit(const QString& name, const QJsonObject& payload
                 const Measurement fnScope(*this, "edit_function");
                 res = edit(currentRoot, payload);
             }
-            if (!res.root || res.root == currentRoot) { return {}; }
-            const ChangeSet pending = nt::app::diff(currentRoot, res.root);
-            if (!nt::app::validate(*res.root, &pending).isEmpty()) { return {}; }
-            return res.root;
+            return nt::app::validatedEdit(currentRoot, res);
         } catch (const std::exception& error) {
             qWarning("edit %s failed: %s", qPrintable(name), error.what());
             return {};
@@ -1413,6 +1645,7 @@ quint64 TimelineModel::applyEdit(const QString& name, const QJsonObject& payload
 }
 
 bool TimelineModel::setProjectId(const QString& projectId) {
+    if (m_documentService) { return false; }
     if (projectId.isEmpty() || this->projectId() == projectId) { return false; }
     const QPointer<TimelineModel> owner(this);
     { const Measurement fanout(*this, "before_command_fanout"); emit beforeCommand(); }
@@ -1534,6 +1767,7 @@ void TimelineModel::registerMatteMedia(const QString& assetId, const std::string
 }
 
 bool TimelineModel::settleDocument(const QJsonObject& document) {
+    if (m_documentService) { return false; }
     // Step 2: fromJson + validate
     Document parsedDoc;
     {
@@ -1572,6 +1806,7 @@ TimelineModel::LastCommand TimelineModel::lastCommand() const {
 }
 
 bool TimelineModel::settleCommand(quint64 token, const QJsonObject& document) {
+    if (m_documentService) { return false; }
     if (token == 0) { return false; }
     const auto findLastCommand = [&]() -> const DocumentCommand* {
         const int count = m_undo->count();

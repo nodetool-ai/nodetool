@@ -98,7 +98,7 @@ void audit() {
         const std::string_view m = rule.method;
         const bool user = m.starts_with("secrets.") || m.starts_with("session.") || m == "daemon.status" ||
                           m == "daemon.stop" || m == "changes.unsubscribe" || m.starts_with("triggers.") || m.starts_with("jobs.") ||
-                          m.starts_with("sql.") || m.starts_with("mutations.");
+                          m.starts_with("sql.") || m.starts_with("mutations.") || m.starts_with("documents.draft.");
         require((rule.cls == MethodClass::UserScoped) == user, std::string(m) + " is in the class of 5.4");
         if (rule.cls == MethodClass::ProjectScoped) ++projectScoped;
     }

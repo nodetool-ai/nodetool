@@ -25,6 +25,7 @@
 #include <QtQmlIntegration/qqmlintegration.h>
 
 class AutomationRecorder;
+namespace nt::documentservice { class DocumentServiceClient; }
 
 // Registers the UI-thread value without adding QML dependencies to timeline_core.
 struct ChangeSetForeign {
@@ -77,6 +78,17 @@ class TimelineModel : public TimelineSource {
     Q_PROPERTY(AutomationRecorder* automationRecorder READ automationRecorder CONSTANT)
     // The edit history (D10): one command per edit, one per gesture.
     Q_PROPERTY(QUndoStack* undoStack READ undoStack CONSTANT)
+    Q_PROPERTY(bool canUndo READ canUndo NOTIFY historyChanged)
+    Q_PROPERTY(bool canRedo READ canRedo NOTIFY historyChanged)
+    Q_PROPERTY(QString undoText READ undoText NOTIFY historyChanged)
+    Q_PROPERTY(QString redoText READ redoText NOTIFY historyChanged)
+    Q_PROPERTY(bool documentServiceActive READ documentServiceActive NOTIFY documentServiceChanged)
+    Q_PROPERTY(bool documentServiceReady READ documentServiceReady NOTIFY documentServiceChanged)
+    Q_PROPERTY(bool documentServicePending READ documentServicePending NOTIFY documentServiceChanged)
+    Q_PROPERTY(bool documentServiceEditsRetained READ documentServiceEditsRetained NOTIFY documentServiceChanged)
+    Q_PROPERTY(bool documentServiceAutomationRetryAvailable READ documentServiceAutomationRetryAvailable NOTIFY documentServiceChanged)
+    Q_PROPERTY(QString documentServiceError READ documentServiceError NOTIFY documentServiceChanged)
+    Q_PROPERTY(qint64 documentServiceRevision READ documentServiceRevision NOTIFY documentServiceChanged)
     // The document's `markers` ({id, timeMs, label, color?, note?}), in
     // document order.
     Q_PROPERTY(QVariantList markers READ markers NOTIFY markersChanged)
@@ -205,6 +217,25 @@ public:
     TrackListModel* tracks() const { return m_tracks; }
 
     QUndoStack* undoStack() const { return m_undo; }
+    bool canUndo() const;
+    bool canRedo() const;
+    QString undoText() const;
+    QString redoText() const;
+    Q_INVOKABLE bool undo();
+    Q_INVOKABLE bool redo();
+
+    // A service session opens into an empty model on the UI thread.
+    bool openDocumentService(quint16 port, const QString& token);
+    Q_INVOKABLE bool reconnectDocumentService();
+    Q_INVOKABLE void discardDocumentServiceEdits();
+    bool documentServiceEditsRetained() const;
+    bool documentServiceActive() const;
+    bool documentServiceReady() const;
+    bool documentServicePending() const;
+    QString documentServiceError() const;
+    bool documentServiceAutomationRetryAvailable() const;
+    bool commitAutomationPass(const QJsonObject& payload);
+    qint64 documentServiceRevision() const;
     // Initial command application preserves active automation gestures. History
     // navigation and source changes outside this scope invalidate them.
     bool pushingCommand() const { return m_pushingCommand; }
@@ -328,10 +359,16 @@ public:
                        int mergeId = 0, bool continuation = false);
 
     Q_INVOKABLE quint64 applyEdit(const QString& name, const QJsonObject& payload);
+    // In a service session the nonzero token means queued, with the document
+    // updated by the subsequent confirmed delta.
+    Q_INVOKABLE quint64 applyEditBatch(const QJsonArray& edits, const QString& label = {});
+    quint64 applyServiceGesture(const QJsonArray& edits, const QString& label,
+                                const nt::schema::Root& before, const nt::schema::Root& after,
+                                std::function<void()> applied);
     // Synchronous edit callable (accepts either a typed Edit or a legacy JSON Edit).
     quint64 applyEdit(const QString& label, const QJsonObject& payload, const nt::app::Edit& edit);
 
-    bool readOnly() const { return m_readOnly; }
+    bool readOnly() const;
     // False before the first document and after close(): there is nothing to save.
     bool hasDocument() const { return m_hasDocument; }
     void setReadOnly(bool readOnly);
@@ -385,6 +422,8 @@ signals:
     void documentReplaced();
     void markersChanged();
     void readOnlyChanged();
+    void historyChanged();
+    void documentServiceChanged();
     // A transient snapshot for the preview (previewClips).
     void previewChanged();
     void effectMatteChanged();
@@ -392,6 +431,7 @@ signals:
     void externalEdit();
 
 private:
+    bool installServiceDocument(const QJsonObject& frame, bool snapshot);
     bool installRoot(const nt::schema::Root& nextRoot, bool fullReplacement = false, bool transient = false);
     bool installFromHistory(const nt::schema::Root& targetRoot, bool notifyBefore = true);
     void notifyChanges(bool forceFullReplacement = false);
@@ -463,6 +503,8 @@ private:
     std::shared_ptr<const nt::Timeline> m_timeline;
     TrackListModel* m_tracks;
     QUndoStack* m_undo;
+    // Uniquely model-owned, with all socket and projection work on the UI thread.
+    std::unique_ptr<nt::documentservice::DocumentServiceClient> m_documentService;
     bool m_readOnly = false;
     bool m_hasDocument = false;
     bool m_closing = false;  // close() installs an empty document that is no document

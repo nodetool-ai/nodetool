@@ -2,7 +2,7 @@
 
 Shared storyboard UI, draft state management, and bidirectional storyboard Markdown codec for NodeTool's native Qt 6 apps. `native/timeline` embeds the full board, shot editor, media viewer, and document picker; `native/node-editor` opens standalone storyboard tabs through `StoryboardDocumentEditor`; `native/script` reuses `StoryWorkspace` for script draft state.
 
-The package depends only on `nodetool_ui_primitives`, `nodetool_media`, `nodetool_model_picker`, and Qt 6 (`Core`, `Qml`, `Quick`, `QuickControls2`). It never imports `NodeTool.Timeline`, `NodeTool.Chat`, `FFmpeg`, `Qt6::GuiPrivate`, `QRhi`, or web sources—hosts inject persistence (`controller`), rendering (`renders`), thumbnails (`mediaBrowser`), and video playback (`clipPlayer`).
+The package uses `nodetool_ui_primitives`, `nodetool_media`, `nodetool_model_picker`, and Qt 6 (`Core`, `Qml`, `Quick`, `QuickControls2`). The opt-in document service connection uses `nodetool_document_service_client` and Qt Network. It never imports `NodeTool.Timeline`, `NodeTool.Chat`, `FFmpeg`, `Qt6::GuiPrivate`, `QRhi`, or web sources—hosts inject persistence (`controller`), rendering (`renders`), thumbnails (`mediaBrowser`), and video playback (`clipPlayer`).
 
 ## Targets & Dependencies
 
@@ -104,6 +104,14 @@ Item {
 }
 ```
 
+### Shared storyboard and script sessions
+
+Start `timeline-document-service --storyboard board.json` or `timeline-document-service --script script.json`. Both editors accept the reported port and token through `openDocumentService(port, token)`. An editor with unsubmitted local edits keeps its draft and waits for it to be saved or discarded before attaching.
+
+For automatic attachment, the host controller can expose a `documentServiceEndpoint` map for its loaded document. A desktop launch can also set `NODETOOL_STORY_DOCUMENT_SERVICES` to a JSON object keyed by document ID. A map entry can identify a running local endpoint with `port`, `token`, `protocolVersion: 2` and `persistent`. To start or join a recoverable session, supply absolute `binary`, `input` and `state` paths instead. Set `projectSave: true` on a persistent mapping to enable **Save to project**. The first snapshot must match the loaded project document or carry its resource ID and revision. The project write uses the host's revision check. A rejected write leaves the shared draft available.
+
+The session owns all shared undo and redo. Storyboard provides shot moves, and the script editor provides line text and new lines. A lost connection keeps the latest visible document and exposes unconfirmed operations. Checkpoint sessions restore their draft and history on reopen. A project save writes the selected draft through the project controller while the service continues owning edit history.
+
 ## Build & Test
 
 Configure through a host project—`native/node-editor` with `-DNODETOOL_NODE_EDITOR_COMPONENTS_ONLY=ON` requires only Qt 6, while `native/timeline` builds the full timeline host.
@@ -127,6 +135,7 @@ ctest --test-dir build/storyboard-check \
   --output-on-failure
 ```
 
+- Run the shared storyboard integration test with `NODETOOL_STORYBOARD_TEST_SERVICE=/absolute/path/to/timeline-document-service ctest --test-dir build/storyboard-check -R ^tst_storyboard_service$ --output-on-failure` after building `tst_storyboard_service`.
 - `tst_storydrafts` sets `QT_QPA_PLATFORM=offscreen` and `QT_QUICK_BACKEND=software` via `set_tests_properties` so QML component checks run headless.
 - `storyboard_markdown_oracle` runs `node --import tsx` against `tests/storyboard-markdown.oracle.test.mjs`, requiring Node.js and the repo's `tsx` dependency.
 - Run dependency and design checks from the repo root:

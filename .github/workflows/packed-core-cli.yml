@@ -28,6 +28,7 @@ on:
       - '.github/actions/setup-build/**'
       - 'docker/ci/**'
       - '.github/workflows/packed-core-cli.yml'
+      - '.github/workflows/daemon-packages.yml'
   pull_request:
     paths:
       - 'packages/*/package.json'
@@ -48,6 +49,7 @@ on:
       - '.github/actions/setup-build/**'
       - 'docker/ci/**'
       - '.github/workflows/packed-core-cli.yml'
+      - '.github/workflows/daemon-packages.yml'
   workflow_dispatch:
 
 permissions:
@@ -259,8 +261,14 @@ jobs:
           path: ${{ runner.temp }}/chromium-crashes/upload/
           retention-days: 3
           if-no-files-found: warn
+  # The daemon a Linux x64 install of the CLI brings along (publish.yaml
+  # builds every platform).
+  daemon:
+    uses: ./.github/workflows/daemon-packages.yml
+    with:
+      targets: '["linux-x64"]'
   packed-install:
-    needs: ci-image
+    needs: [ci-image, daemon]
     runs-on: ubuntu-latest
     container:
       image: ${{ needs.ci-image.outputs.image }}
@@ -280,6 +288,14 @@ jobs:
       - uses: ./.github/actions/setup-build
         with:
           cache: off
+      - name: Download the native daemon bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          # A pattern that matches one artifact extracts without its folder.
+          name: nodetool-daemon-linux-x64
+          path: .daemon-bundles/nodetool-daemon-linux-x64
+      - name: Write the native daemon package
+        run: node scripts/release/daemon-packages.mjs --bundles .daemon-bundles --only linux-x64
       - name: Pin workspace versions in the test tarballs
         run: node scripts/prepare-publish.mjs
       - name: Pack and pin original release artifacts once

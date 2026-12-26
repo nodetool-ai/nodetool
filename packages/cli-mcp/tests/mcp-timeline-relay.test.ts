@@ -10,9 +10,12 @@ import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   findRelay,
+  mcpRelayBinary,
+  mcpRelayPlatformPackageName,
   readNativeRelayEntry,
   relayCandidates,
   removeNativeRelayEntry,
+  resolveRelay,
   writeNativeRelayEntry
 } from "../src/commands/timeline-relay.js";
 
@@ -24,13 +27,36 @@ vi.mock("@nodetool-ai/websocket/mcp-client-config", async (importOriginal) => ({
 const { registerMcpClientCommands } = await import("../src/commands/mcp.js");
 
 let home: string;
-const saved = { HOME: process.env["HOME"], USERPROFILE: process.env["USERPROFILE"], CODEX_HOME: process.env["CODEX_HOME"] };
+const saved = {
+  HOME: process.env["HOME"],
+  USERPROFILE: process.env["USERPROFILE"],
+  CODEX_HOME: process.env["CODEX_HOME"],
+  NODETOOL_MCP_RELAY_PATH: process.env["NODETOOL_MCP_RELAY_PATH"]
+};
 
-function fakeRelay(): string {
-  const path = join(home, "bin", "nodetool-mcp-relay");
-  mkdirSync(join(home, "bin"), { recursive: true });
-  writeFileSync(path, "#!/bin/sh\n");
-  chmodSync(path, 0o755);
+function writeFakeExecutable(filePath: string): void {
+  mkdirSync(join(filePath, ".."), { recursive: true });
+  writeFileSync(filePath, "#!/bin/sh\n");
+  chmodSync(filePath, 0o755);
+}
+
+function initFakeNodetoolCheckout(root: string): void {
+  mkdirSync(join(root, "packages", "cli-mcp"), { recursive: true });
+  writeFileSync(
+    join(root, "package.json"),
+    JSON.stringify({ name: "nodetool", workspaces: ["packages/cli-mcp"] }),
+    "utf8"
+  );
+  writeFileSync(
+    join(root, "packages", "cli-mcp", "package.json"),
+    JSON.stringify({ name: "@nodetool-ai/cli-mcp" }),
+    "utf8"
+  );
+}
+
+function fakeRelay(relPath = join("bin", "nodetool-mcp-relay")): string {
+  const path = join(home, relPath);
+  writeFakeExecutable(path);
   return path;
 }
 
@@ -50,6 +76,7 @@ beforeEach(() => {
   process.env["HOME"] = home;
   process.env["USERPROFILE"] = home;
   delete process.env["CODEX_HOME"];
+  delete process.env["NODETOOL_MCP_RELAY_PATH"];
   probeMcpLaunch.mockReset();
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -64,14 +91,91 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("mcpRelayBinary", () => {
+  it("computes the bundled daemon platform package name", () => {
+    expect(mcpRelayPlatformPackageName("darwin", "arm64")).toBe("@nodetool-ai/daemon-darwin-arm64");
+    expect(mcpRelayPlatformPackageName("linux", "x64")).toBe("@nodetool-ai/daemon-linux-x64");
+    expect(mcpRelayPlatformPackageName("win32", "x64")).toBe("@nodetool-ai/daemon-win32-x64");
+  });
+
+  it("resolves explicit, NODETOOL_MCP_RELAY_PATH, and bundled @nodetool-ai/daemon-<target> in order", () => {
+    const baseOptions = {
+      platform: "linux" as const,
+      arch: "x64",
+      env: {},
+      exists: (p: string) => p === "/pkg/bin/nodetool-mcp-relay",
+      resolvePackageDir: (name: string) =>
+        name === "@nodetool-ai/daemon-linux-x64" ? "/pkg" : null
+    };
+
+    expect(
+      mcpRelayBinary("/explicit/relay", {
+        ...baseOptions,
+        env: { NODETOOL_MCP_RELAY_PATH: "/env/relay" }
+      })
+    ).toBe("/explicit/relay");
+    expect(
+      mcpRelayBinary("  ", {
+        ...baseOptions,
+        env: { NODETOOL_MCP_RELAY_PATH: " /env/relay " }
+      })
+    ).toBe("/env/relay");
+    expect(mcpRelayBinary(undefined, baseOptions)).toBe("/pkg/bin/nodetool-mcp-relay");
+    expect(
+      mcpRelayBinary(undefined, {
+        ...baseOptions,
+        exists: () => false
+      })
+    ).toBeNull();
+  });
+
+  it("resolves nodetool-mcp-relay.exe from the bundled package on Windows", () => {
+    const winBin = "C:\\pkg\\bin\\nodetool-mcp-relay.exe";
+    expect(
+      mcpRelayBinary(undefined, {
+        platform: "win32",
+        arch: "x64",
+        env: {},
+        exists: (p) => p === winBin,
+        resolvePackageDir: (name) =>
+          name === "@nodetool-ai/daemon-win32-x64" ? "C:\\pkg" : null
+      })
+    ).toBe(winBin);
+  });
+});
+
 describe("relay search order", () => {
-  it("prefers --relay, then the macOS bundle, then a checkout build", () => {
+  it("prefers --relay, NODETOOL_MCP_RELAY_PATH, installed macOS app, bundled @nodetool-ai/daemon-<target> (bin and root), then checkout build (OP9/OP25)", () => {
     const list = relayCandidates({
       explicit: "/x/relay",
       home: "/h",
       platform: "darwin",
+      arch: "arm64",
+      env: { NODETOOL_MCP_RELAY_PATH: "/env/relay" },
       cwd: "/nowhere",
-      moduleDir: "/nowhere"
+      moduleDir: "/nowhere",
+      resolvePackageDir: (name) =>
+        name === "@nodetool-ai/daemon-darwin-arm64" ? "/pkg/daemon-darwin-arm64" : null
+    });
+    expect(list).toEqual([
+      "/x/relay",
+      "/env/relay",
+      "/Applications/NodeTool Timeline.app/Contents/Helpers/nodetool-mcp-relay",
+      "/h/Applications/NodeTool Timeline.app/Contents/Helpers/nodetool-mcp-relay",
+      "/pkg/daemon-darwin-arm64/bin/nodetool-mcp-relay",
+      "/pkg/daemon-darwin-arm64/nodetool-mcp-relay"
+    ]);
+  });
+
+  it("falls back cleanly to macOS app bundles when no bundled daemon package is installed", () => {
+    const list = relayCandidates({
+      explicit: "/x/relay",
+      home: "/h",
+      platform: "darwin",
+      env: {},
+      cwd: "/nowhere",
+      moduleDir: "/nowhere",
+      resolvePackageDir: () => null
     });
     expect(list).toEqual([
       "/x/relay",
@@ -80,36 +184,375 @@ describe("relay search order", () => {
     ]);
   });
 
-  it("uses the .exe name on Windows", () => {
+  it("uses the .exe name on Windows with installed app ahead of bundled package (OP9/OP25)", () => {
     const list = relayCandidates({
       home: "C:\\h",
       platform: "win32",
+      arch: "x64",
       env: { LOCALAPPDATA: "C:\\L" },
       cwd: "/nowhere",
-      moduleDir: "/nowhere"
+      moduleDir: "/nowhere",
+      resolvePackageDir: (name) =>
+        name === "@nodetool-ai/daemon-win32-x64" ? "C:\\pkg" : null
     });
-    expect(list.every((p) => p.endsWith("nodetool-mcp-relay.exe"))).toBe(true);
-    expect(list).toHaveLength(1);
+    expect(list).toEqual([
+      "C:\\L\\Programs\\NodeTool Timeline\\nodetool-mcp-relay.exe",
+      "C:\\pkg\\bin\\nodetool-mcp-relay.exe",
+      "C:\\pkg\\nodetool-mcp-relay.exe"
+    ]);
   });
 
-  it("finds a dev build from a checkout", () => {
-    const root = join(home, "repo");
-    mkdirSync(join(root, "native", "timeline", "build"), { recursive: true });
-    const exe = join(root, "native", "timeline", "build", "nodetool-mcp-relay");
-    writeFileSync(exe, "");
-    expect(
-      findRelay({ home, platform: "linux", cwd: join(root, "packages"), moduleDir: "/nowhere" })
-    ).toBe(exe);
-  });
+  it("skips ephemeral _npx cache paths for bundled daemon packages (OP9)", () => {
+    const posixList = relayCandidates({
+      home: "/h",
+      platform: "darwin",
+      arch: "arm64",
+      env: {},
+      cwd: "/nowhere",
+      moduleDir: "/nowhere",
+      resolvePackageDir: () =>
+        "/h/.npm/_npx/abcdef123456/node_modules/@nodetool-ai/daemon-darwin-arm64"
+    });
+    expect(posixList.some((p) => p.includes("_npx"))).toBe(false);
 
-  it("fails with a message that names --relay", () => {
+    const winList = relayCandidates({
+      home: "C:\\h",
+      platform: "win32",
+      arch: "x64",
+      env: { LOCALAPPDATA: "C:\\L" },
+      cwd: "/nowhere",
+      moduleDir: "/nowhere",
+      resolvePackageDir: () =>
+        "C:\\Users\\dev\\AppData\\Local\\npm-cache\\_npx\\1234\\node_modules\\@nodetool-ai\\daemon-win32-x64"
+    });
+    expect(winList.some((p) => p.includes("_npx"))).toBe(false);
+
     expect(() =>
-      findRelay({ home, platform: "linux", cwd: "/nonexistent-x", moduleDir: "/nonexistent-x" })
+      findRelay({
+        home,
+        platform: "linux",
+        arch: "x64",
+        env: {},
+        cwd: "/nowhere",
+        moduleDir: "/nowhere",
+        resolvePackageDir: () =>
+          join(home, ".npm", "_npx", "deadbeef", "node_modules", "@nodetool-ai", "daemon-linux-x64")
+      })
+    ).toThrow(/_npx/);
+  });
+
+  it("prefers bundled @nodetool-ai/daemon-<target> over dev checkout builds in findRelay and finds root-level package exe (OP25)", () => {
+    const pkgDir = join(home, "node_modules", "@nodetool-ai", "daemon-linux-x64");
+    const bundled = join(pkgDir, "bin", "nodetool-mcp-relay");
+    writeFakeExecutable(bundled);
+
+    const root = join(home, "repo");
+    initFakeNodetoolCheckout(root);
+    writeFakeExecutable(join(root, "native", "timeline", "build", "nodetool-mcp-relay"));
+
+    expect(
+      findRelay({
+        home,
+        platform: "linux",
+        arch: "x64",
+        env: {},
+        moduleDir: join(root, "packages"),
+        resolvePackageDir: (name) => (name === "@nodetool-ai/daemon-linux-x64" ? pkgDir : null)
+      })
+    ).toBe(bundled);
+
+    const rootPkgDir = join(home, "root-pkg");
+    const rootExe = join(rootPkgDir, "nodetool-mcp-relay");
+    writeFakeExecutable(rootExe);
+    expect(
+      findRelay({
+        home,
+        platform: "linux",
+        arch: "x64",
+        env: {},
+        moduleDir: "/nowhere",
+        resolvePackageDir: () => rootPkgDir
+      })
+    ).toBe(rootExe);
+  });
+
+  it("prefers NODETOOL_MCP_RELAY_PATH over bundled package in findRelay and errors when missing or non-executable (OP25)", () => {
+    const envRelay = fakeRelay(join("override", "nodetool-mcp-relay"));
+    const pkgDir = join(home, "pkg");
+    writeFakeExecutable(join(pkgDir, "bin", "nodetool-mcp-relay"));
+
+    expect(
+      findRelay({
+        home,
+        platform: "linux",
+        arch: "x64",
+        env: { NODETOOL_MCP_RELAY_PATH: envRelay },
+        cwd: "/nowhere",
+        moduleDir: "/nowhere",
+        resolvePackageDir: () => pkgDir
+      })
+    ).toBe(envRelay);
+
+    expect(() =>
+      findRelay({
+        home,
+        platform: "linux",
+        arch: "x64",
+        env: { NODETOOL_MCP_RELAY_PATH: join(home, "missing-env-relay") },
+        cwd: "/nowhere",
+        moduleDir: "/nowhere",
+        resolvePackageDir: () => pkgDir
+      })
+    ).toThrow(/NODETOOL_MCP_RELAY_PATH/);
+
+    if (process.platform !== "win32") {
+      const nonExec = join(home, "non-exec-relay");
+      writeFileSync(nonExec, "#!/bin/sh\n");
+      chmodSync(nonExec, 0o644);
+      expect(() =>
+        findRelay({
+          home,
+          platform: "linux",
+          arch: "x64",
+          env: { NODETOOL_MCP_RELAY_PATH: nonExec },
+          cwd: "/nowhere",
+          moduleDir: "/nowhere",
+          resolvePackageDir: () => pkgDir
+        })
+      ).toThrow(/not executable/i);
+    }
+  });
+
+  it("ignores untrusted cwd checkouts for dev build discovery (CA4)", () => {
+    const untrusted = join(home, "untrusted");
+    mkdirSync(join(untrusted, "native", "timeline", "build"), { recursive: true });
+    writeFileSync(join(untrusted, "native", "timeline", "build", "nodetool-mcp-relay"), "");
+    mkdirSync(join(untrusted, "native", "mcp", "build-release"), { recursive: true });
+    writeFileSync(join(untrusted, "native", "mcp", "build-release", "nodetool-mcp-relay"), "");
+
+    const list = relayCandidates({
+      home,
+      platform: "linux",
+      env: {},
+      cwd: join(untrusted, "packages"),
+      moduleDir: "/nowhere",
+      resolvePackageDir: () => null
+    });
+    expect(list).toEqual([]);
+
+    expect(() =>
+      findRelay({
+        home,
+        platform: "linux",
+        env: {},
+        cwd: join(untrusted, "packages"),
+        moduleDir: "/nowhere",
+        resolvePackageDir: () => null
+      })
     ).toThrow(/--relay/);
   });
 
+  it("finds a dev build from the CLI module checkout when bundled package is absent", () => {
+    const root = join(home, "repo");
+    initFakeNodetoolCheckout(root);
+    const exe = join(root, "native", "timeline", "build", "nodetool-mcp-relay");
+    writeFakeExecutable(exe);
+    expect(
+      findRelay({
+        home,
+        platform: "linux",
+        env: {},
+        cwd: "/nowhere",
+        moduleDir: join(root, "packages"),
+        resolvePackageDir: () => null
+      })
+    ).toBe(exe);
+
+    const standaloneRoot = join(home, "standalone");
+    initFakeNodetoolCheckout(standaloneRoot);
+    const standaloneExe = join(standaloneRoot, "native", "mcp", "build-release", "nodetool-mcp-relay");
+    writeFakeExecutable(standaloneExe);
+    expect(
+      findRelay({
+        home,
+        platform: "linux",
+        env: {},
+        cwd: "/nowhere",
+        moduleDir: join(standaloneRoot, "packages"),
+        resolvePackageDir: () => null
+      })
+    ).toBe(standaloneExe);
+  });
+
+  it("fails with a message that names --relay, NODETOOL_MCP_RELAY_PATH, and the platform package", () => {
+    expect(() =>
+      findRelay({
+        home,
+        platform: "linux",
+        arch: "x64",
+        env: {},
+        cwd: "/nonexistent-x",
+        moduleDir: "/nonexistent-x",
+        resolvePackageDir: () => null
+      })
+    ).toThrow(/--relay[\s\S]*NODETOOL_MCP_RELAY_PATH|@nodetool-ai\/daemon-linux-x64[\s\S]*--relay/);
+  });
+
   it("fails when an explicit path does not exist", () => {
-    expect(() => findRelay({ explicit: join(home, "nope"), home })).toThrow(/--relay/);
+    expect(() =>
+      findRelay({ explicit: join(home, "nope"), home, env: {}, resolvePackageDir: () => null })
+    ).toThrow(/--relay/);
+  });
+
+  it("stops dev checkout discovery at node_modules and requires NodeTool repo markers (CA2-14/CB2-16)", () => {
+    const untrustedRepo = join(home, "untrusted-parent");
+    mkdirSync(join(untrustedRepo, "packages", "cli-mcp"), { recursive: true });
+    writeFileSync(
+      join(untrustedRepo, "package.json"),
+      JSON.stringify({ name: "nodetool", workspaces: ["packages/cli-mcp"] }),
+      "utf8"
+    );
+    writeFileSync(
+      join(untrustedRepo, "packages", "cli-mcp", "package.json"),
+      JSON.stringify({ name: "@nodetool-ai/cli-mcp" }),
+      "utf8"
+    );
+    mkdirSync(join(untrustedRepo, "native", "timeline", "build"), { recursive: true });
+    const untrustedExe = join(untrustedRepo, "native", "timeline", "build", "nodetool-mcp-relay");
+    writeFileSync(untrustedExe, "#!/bin/sh\n");
+    chmodSync(untrustedExe, 0o755);
+
+    const installedModuleDir = join(
+      untrustedRepo,
+      "node_modules",
+      "@nodetool-ai",
+      "cli-mcp",
+      "dist",
+      "commands"
+    );
+    mkdirSync(installedModuleDir, { recursive: true });
+
+    expect(
+      relayCandidates({
+        home,
+        platform: "linux",
+        env: {},
+        moduleDir: installedModuleDir,
+        resolvePackageDir: () => null
+      })
+    ).toEqual([]);
+
+    const nonNodetoolRoot = join(home, "other-project");
+    mkdirSync(join(nonNodetoolRoot, "native", "timeline", "build"), { recursive: true });
+    const otherExe = join(nonNodetoolRoot, "native", "timeline", "build", "nodetool-mcp-relay");
+    writeFileSync(otherExe, "#!/bin/sh\n");
+    chmodSync(otherExe, 0o755);
+
+    expect(
+      relayCandidates({
+        home,
+        platform: "linux",
+        env: {},
+        moduleDir: join(nonNodetoolRoot, "packages", "cli-mcp", "dist", "commands"),
+        resolvePackageDir: () => null
+      })
+    ).toEqual([]);
+  });
+
+  it("requires executable permission for auto-discovered candidates and skips non-executable files (OP2-15/CB2-16/SOL2-11)", () => {
+    if (process.platform === "win32") {
+      return;
+    }
+    const pkgDir = join(home, "exec-check-pkg");
+    mkdirSync(join(pkgDir, "bin"), { recursive: true });
+    const nonExecBin = join(pkgDir, "bin", "nodetool-mcp-relay");
+    writeFileSync(nonExecBin, "#!/bin/sh\n");
+    chmodSync(nonExecBin, 0o644);
+
+    // Only a non-executable file exists: must not return it.
+    expect(() =>
+      resolveRelay({
+        home,
+        platform: "linux",
+        arch: "x64",
+        env: {},
+        moduleDir: "/nowhere",
+        resolvePackageDir: () => pkgDir
+      })
+    ).toThrow(/--relay/);
+
+    // Adding an executable lower-priority candidate (package root) lets discovery continue past bin/.
+    const execRoot = join(pkgDir, "nodetool-mcp-relay");
+    writeFileSync(execRoot, "#!/bin/sh\n");
+    chmodSync(execRoot, 0o755);
+    expect(
+      resolveRelay({
+        home,
+        platform: "linux",
+        arch: "x64",
+        env: {},
+        moduleDir: "/nowhere",
+        resolvePackageDir: () => pkgDir
+      })
+    ).toEqual({ path: execRoot, source: "bundled-package" });
+  });
+
+  it("skips pnpm dlx, bunx, and yarn dlx ephemeral cache paths (OP2-15/CB2-16)", () => {
+    const ephemeralCases: Array<{
+      platform: NodeJS.Platform;
+      arch: string;
+      pkgDir: string;
+      needle: string;
+    }> = [
+      {
+        platform: "linux",
+        arch: "x64",
+        pkgDir: "/h/.cache/pnpm/dlx/abcdef1234/192a/node_modules/@nodetool-ai/daemon-linux-x64",
+        needle: "pnpm/dlx"
+      },
+      {
+        platform: "win32",
+        arch: "x64",
+        pkgDir:
+          "C:\\Users\\dev\\AppData\\Local\\pnpm-cache\\dlx\\abcdef\\node_modules\\@nodetool-ai\\daemon-win32-x64",
+        needle: "pnpm-cache"
+      },
+      {
+        platform: "darwin",
+        arch: "arm64",
+        pkgDir: "/tmp/bunx-501-@nodetool-ai+cli-mcp@latest/node_modules/@nodetool-ai/daemon-darwin-arm64",
+        needle: "bunx-"
+      },
+      {
+        platform: "linux",
+        arch: "x64",
+        pkgDir: "/tmp/xfs-1234abcd/dlx-9876/node_modules/@nodetool-ai/daemon-linux-x64",
+        needle: "dlx-"
+      }
+    ];
+    for (const tc of ephemeralCases) {
+      const list = relayCandidates({
+        home: tc.platform === "win32" ? "C:\\h" : "/h",
+        platform: tc.platform,
+        arch: tc.arch,
+        env: {},
+        moduleDir: "/nowhere",
+        resolvePackageDir: () => tc.pkgDir
+      });
+      expect(list.some((p) => p.includes(tc.needle)), `should skip ${tc.pkgDir}`).toBe(false);
+    }
+
+    expect(() =>
+      findRelay({
+        home,
+        platform: "linux",
+        arch: "x64",
+        env: {},
+        moduleDir: "/nowhere",
+        resolvePackageDir: () =>
+          join(home, ".cache", "pnpm", "dlx", "deadbeef", "node_modules", "@nodetool-ai", "daemon-linux-x64")
+      })
+    ).toThrow(/ephemeral package runner cache/);
   });
 });
 
@@ -140,6 +583,19 @@ describe("entry writers", () => {
 });
 
 describe("nodetool-mcp install --timeline", () => {
+  it("documents bundled @nodetool-ai/daemon-<target>, env, app-bundle, and checkout fallback in --help", () => {
+    const program = new Command();
+    const mcp = program.command("mcp");
+    registerMcpClientCommands(mcp);
+    const install = mcp.commands.find((cmd) => cmd.name() === "install");
+    expect(install).toBeDefined();
+    const help = install!.helpInformation().replace(/\s+/g, " ");
+    expect(help).toContain("NODETOOL_MCP_RELAY_PATH");
+    expect(help).toContain("@nodetool-ai/daemon-<target>");
+    expect(help).toContain("installed app");
+    expect(help).toContain("dev checkout build");
+  });
+
   it("writes the relay entry to the selected client", async () => {
     const relay = fakeRelay();
     probeMcpLaunch.mockResolvedValue({ tools: ["a"], elapsedMs: 5 });
@@ -151,6 +607,18 @@ describe("nodetool-mcp install --timeline", () => {
     });
     expect(config.mcpServers["nodetool"]).toBeUndefined();
     expect(probeMcpLaunch).toHaveBeenCalledOnce();
+  });
+
+  it("resolves the relay from NODETOOL_MCP_RELAY_PATH when --relay is omitted", async () => {
+    const relay = fakeRelay();
+    process.env["NODETOOL_MCP_RELAY_PATH"] = relay;
+    probeMcpLaunch.mockResolvedValue({ tools: ["a"], elapsedMs: 3 });
+    expect(await run(["install", "--timeline", "--claude"])).toBeUndefined();
+    const config = JSON.parse(readFileSync(join(home, ".claude.json"), "utf8"));
+    expect(config.mcpServers["nodetool-timeline"]).toMatchObject({
+      command: relay,
+      args: ["--app", "timeline"]
+    });
   });
 
   it("exits 1 and writes nothing when the relay is not found", async () => {
@@ -182,32 +650,40 @@ describe("nodetool-mcp install --timeline", () => {
 });
 
 describe("nodetool-mcp install --node-editor", () => {
-  it("searches the NodeTool Node Editor bundle and dev builds", () => {
+  it("searches the bundled daemon package, NodeTool Node Editor bundle, and dev builds", () => {
     const list = relayCandidates({
       target: "node-editor",
       explicit: "/x/relay",
       home: "/h",
       platform: "darwin",
+      arch: "arm64",
+      env: {},
       cwd: "/nowhere",
-      moduleDir: "/nowhere"
+      moduleDir: "/nowhere",
+      resolvePackageDir: (name) =>
+        name === "@nodetool-ai/daemon-darwin-arm64" ? "/pkg" : null
     });
     expect(list).toEqual([
       "/x/relay",
       "/Applications/NodeTool Node Editor.app/Contents/Helpers/nodetool-mcp-relay",
-      "/h/Applications/NodeTool Node Editor.app/Contents/Helpers/nodetool-mcp-relay"
+      "/h/Applications/NodeTool Node Editor.app/Contents/Helpers/nodetool-mcp-relay",
+      "/pkg/bin/nodetool-mcp-relay",
+      "/pkg/nodetool-mcp-relay"
     ]);
 
     const root = join(home, "repo");
-    mkdirSync(join(root, "native", "node-editor", "build-release"), { recursive: true });
+    initFakeNodetoolCheckout(root);
     const exe = join(root, "native", "node-editor", "build-release", "nodetool-mcp-relay");
-    writeFileSync(exe, "");
+    writeFakeExecutable(exe);
     expect(
       findRelay({
         target: "node-editor",
         home,
         platform: "linux",
-        cwd: join(root, "packages"),
-        moduleDir: "/nowhere"
+        env: {},
+        cwd: "/nowhere",
+        moduleDir: join(root, "packages"),
+        resolvePackageDir: () => null
       })
     ).toBe(exe);
   });

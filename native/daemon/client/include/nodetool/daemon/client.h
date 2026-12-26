@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -78,6 +79,9 @@ struct CallOptions {
     // capability when retrying a previously transmitted write fails with
     // Offline ("outcome_unknown").
     std::vector<std::string> requireCapabilities = {};
+    // The generation from this Client. Fail if disconnected or replaced, and
+    // never replay after a disconnect. An unsent call reports "connection_changed".
+    std::optional<std::uint64_t> connectionGeneration = std::nullopt;
 };
 
 // Guarded read-only SQL query request over `sql.query` (sql.v1).
@@ -140,6 +144,13 @@ public:
     // sends `cancel`.
     Op<Reply> call(std::string method, nlohmann::json params = nlohmann::json::object(), Bytes payload = {},
                    CallOptions options = {});
+
+    // Current physical connection generation, or 0 while disconnected.
+    [[nodiscard]] std::uint64_t connectionGeneration() const;
+    // The selected generation must also pin requests that persist the draft.
+    // Success replaces the draft's references or releases them, respectively.
+    Op<Reply> registerDraftAssets(std::uint64_t generation, std::string draftId, std::string kind, Bytes document);
+    Op<Reply> releaseDraftAssets(std::uint64_t generation, std::string draftId);
 
     // Typed helper for `sql.query` (sql.v1), reusing `call()`. Queries without
     // `txId` are retried on reconnect; queries with `txId` fail with Offline

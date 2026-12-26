@@ -1,5 +1,6 @@
 #include "app/EditRegistry.h"
 #include "edit/EditActions.h"
+#include "edit/SplitSelectionEdit.h"
 #include "edit/StructureEdits.h"
 #include "edit/TimingEdits.h"
 #include "edit/TypedEdits.h"
@@ -15,33 +16,15 @@ using namespace nt::edit;
 nt::app::EditResult clipEdit(const QString& name, const nt::schema::Root& root, const QJsonObject& p) {
     namespace st = nt::edit::structural;
     if (!root) { return {}; }
+    if (name == u"splitClipAtTime") { return st::splitAtTime(root, p); }
+    if (name == u"splitSelectedAtPlayhead") { return st::splitSelectedAtPlayhead(root, p); }
     const DocIndex index(root);
     const auto work = st::workOf(root);
     const auto owners = st::mediaOwnerIds(*root);
     const auto selected = selectionIds(p);
     const IdSet selectedSet(selected.begin(), selected.end());
     st::Work out = work;
-    if (name == u"splitClipAtTime") {
-        const auto id = p.value(u"clipId").toString();
-        if (!index.editable(id, true, false)) { return {}; }
-        out = st::splitClipsLinkAware(work, p.value(u"atMs").toDouble(), {id}, owners, st::tempoBpm(*root),
-                                      p.value(u"crossing").toString(QStringLiteral("shorten")), 0);
-    } else if (name == u"splitSelectedAtPlayhead") {
-        const double timeMs = p.value(u"timeMs").toDouble();
-        QStringList requested;
-        for (std::size_t i = 0; i < index.clipCount(); ++i) {
-            const auto& c = index.clipAt(i);
-            const bool wanted = !selectedSet.empty() ? selectedSet.count(c.id) > 0 : !index.lockedTrackIds().count(c.trackIdOr());
-            if (wanted && timeMs > c.startMsOr() && timeMs < clipEndMs(c)) { requested.append(c.id); }
-        }
-        const IdSet targets = index.editableTargets(IdSet(requested.begin(), requested.end()), true, false);
-        QStringList targetList;
-        for (const auto& id : requested) {
-            if (targets.count(id)) { targetList.append(id); }
-        }
-        out = st::splitClipsLinkAware(work, timeMs, targetList, owners, st::tempoBpm(*root),
-                                      p.value(u"crossing").toString(QStringLiteral("shorten")), 0);
-    } else if (name == u"deleteSelected" || name == u"rippleDeleteSelected") {
+    if (name == u"deleteSelected" || name == u"rippleDeleteSelected") {
         const IdSet editable = index.editableTargets(st::withoutGroups(index, selectedSet), true, true);
         if (editable.empty()) { return {}; }
         if (name == u"deleteSelected") {

@@ -123,6 +123,7 @@ struct TrimResult {
     int appliedFrames = 0;
     // The first point's group stopped short of what was wanted.
     bool atLimit = false;
+    std::vector<EdgeRequest> requests;
 };
 // Trims each linked group once, in the order of `points`, clamping it on its
 // own and handing the document on to the next. `wantedMs` gives a group's
@@ -227,6 +228,7 @@ public:
     bool atLimit() const { return m_atLimit; }
     const ClipList& clips() const { return m_clips; }
     const ClipList& baseClips() const { return m_base.clips; }
+    const std::vector<EdgeRequest>& requests() const { return m_requests; }
     const EditPoints& points() const { return m_points; }
     // The primary edit's time in clips().
     std::optional<double> editTime() const;
@@ -240,6 +242,7 @@ private:
     EditPoints m_points;
     Env m_env;
     ClipList m_clips;
+    std::vector<EdgeRequest> m_requests;
     int m_offsetFrames = 0;
     int m_anchorOffset = 0;
     double m_anchorClockMs = 0;

@@ -1,0 +1,180 @@
+name: Daemon packages
+
+# Builds the native daemon bundle (`nodetool-daemon`, `nodetool-scheduler`,
+# `nodetool-migrate`, `nodetool-realtime`, and `nodetool-mcp-relay`) for the
+# npm packages @nodetool-ai/daemon-<platform>-<arch> and verifies them through
+# an installed @nodetool-ai/daemon-client. publish.yaml publishes the artifacts.
+#
+# Linux builds in the manylinux_2_28 image, so the daemon needs glibc 2.28, the
+# version the official Node.js builds need. A build on the runner itself would
+# need the glibc of Ubuntu 24.04 and fail on Debian 12 and Ubuntu 22.04.
+on:
+  workflow_call:
+    inputs:
+      targets:
+        description: JSON array of the platforms to build, from packages/daemon-client/platforms.json
+        type: string
+        default: ""
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/daemon-packages.yml"
+      - "electron/scripts/build-daemon.mjs"
+      - "electron/scripts/stage-daemon.mjs"
+      - "packages/daemon-client/package.json"
+      - "packages/daemon-client/platforms.json"
+      - "packages/daemon-client/src/launch.ts"
+      - "packages/realtime-compiler/src/native.ts"
+      - "packages/cli-mcp/src/commands/timeline-relay.ts"
+      - "native/daemon/licenses/**"
+      - "native/datastore/migrate/build.mjs"
+      - "native/realtime/CMakeLists.txt"
+      - "native/mcp/CMakeLists.txt"
+      - "scripts/release/daemon-notices.mjs"
+      - "scripts/release/daemon-packages.mjs"
+      - "scripts/release/native-services.mjs"
+      - "scripts/release/native-service-notices.mjs"
+      - "scripts/release/stage-native-service.mjs"
+      - "scripts/release/smoke-daemon-package.mjs"
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select the runner of each platform
+        id: plan
+        env:
+          TARGETS: ${{ inputs.targets }}
+        run: |
+          targets="${TARGETS:-$(cat packages/daemon-client/platforms.json)}"
+          matrix=$(jq -cn --argjson targets "$targets" '{
+            "darwin-arm64": {os: "macos-15"},
+            "darwin-x64": {os: "macos-15-intel"},
+            "linux-arm64": {os: "ubuntu-24.04-arm", image: "quay.io/pypa/manylinux_2_28_aarch64@sha256:1f465d74b21124b939ef162897c89b92d97d287e3e82480618edd5a9ae5126a6"},
+            "linux-x64": {os: "ubuntu-24.04", image: "quay.io/pypa/manylinux_2_28_x86_64@sha256:70ef1f19865cfe172f19bc340a8937d119f29a00822803ae3f1880a6e5ae4de7"},
+            "win32-x64": {os: "windows-2022"}
+          } as $runners | {include: [$targets[] | {target: ., image: ""} + ($runners[.] // error("no runner for \(.)"))]}')
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ matrix.target }}
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    # An empty image runs the job on the runner itself (macOS, Windows).
+    container: ${{ matrix.image }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ".nvmrc"
+          # The result is published, so no shared cache reaches this job.
+          package-manager-cache: false
+
+      - name: Select the newest Xcode (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          clang++ --version
+
+      # libsecret reads the master key that keytar stored in the desktop
+      # keyring. native/net needs a newer libcurl than AlmaLinux 8 has, so
+      # libcurl is built from pinned source and linked statically.
+      - name: Install the native build dependencies (Linux)
+        if: runner.os == 'Linux'
+        env:
+          CURL_VERSION: "8.16.0"
+          CURL_SHA256: 40c8cddbcb6cc6251c03dea423a472a6cea4037be654ba5cf5dec6eb2d22ff1d
+        run: | # zizmor: ignore[github-env]
+          set -euo pipefail
+          dnf install -y libsecret-devel openssl-devel zlib-devel
+          pipx install ninja==1.13.0
+          cd "$(mktemp -d)"
+          curl -sfL --retry 5 -o curl.tar.xz "https://github.com/curl/curl/releases/download/curl-${CURL_VERSION//./_}/curl-$CURL_VERSION.tar.xz"
+          echo "$CURL_SHA256  curl.tar.xz" | sha256sum -c -
+          tar -xJf curl.tar.xz
+          cmake -S "curl-$CURL_VERSION" -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/opt/nodetool-curl -DBUILD_SHARED_LIBS=OFF -DBUILD_CURL_EXE=OFF \
+            -DBUILD_LIBCURL_DOCS=OFF -DBUILD_MISC_DOCS=OFF -DENABLE_CURL_MANUAL=OFF -DBUILD_TESTING=OFF \
+            -DHTTP_ONLY=ON -DCURL_USE_OPENSSL=ON -DCURL_USE_LIBPSL=OFF -DCURL_USE_LIBSSH2=OFF \
+            -DUSE_NGHTTP2=OFF -DUSE_LIBIDN2=OFF -DCURL_BROTLI=OFF -DCURL_ZSTD=OFF
+          cmake --build build && cmake --install build
+          install -D -m 644 "curl-$CURL_VERSION/COPYING" /opt/nodetool-curl/share/curl/copyright
+          echo "CMAKE_PREFIX_PATH=/opt/nodetool-curl" >> "$GITHUB_ENV"
+          # Ubuntu's compiler passes this by default. It keeps unused libraries out of the bundle.
+          echo "LDFLAGS=-Wl,--as-needed" >> "$GITHUB_ENV"
+          # patchelf 0.18 and later pads a library to its segment alignment, 2 MiB for the
+          # x86_64 libraries of AlmaLinux 8, which doubles the size of the package.
+          # The image has a newer patchelf, so the pinned one goes first on PATH.
+          pipx install --suffix=-0.17.2 patchelf==0.17.2.4
+          mkdir /opt/nodetool-bin
+          ln -s "$(command -v patchelf-0.17.2)" /opt/nodetool-bin/patchelf
+          /opt/nodetool-bin/patchelf --version | grep -Fx "patchelf 0.17.2"
+          echo "/opt/nodetool-bin" >> "$GITHUB_PATH"
+
+      - name: Install the native build dependencies (Windows)
+        if: runner.os == 'Windows'
+        run: | # zizmor: ignore[github-env]
+          pipx install ninja==1.13.0
+          vcpkg install curl --triplet x64-windows
+          vcpkg_root="$VCPKG_INSTALLATION_ROOT/installed/x64-windows"
+          echo "CMAKE_PREFIX_PATH=$vcpkg_root" >> "$GITHUB_ENV"
+          echo "$vcpkg_root/bin" >> "$GITHUB_PATH"
+
+      - name: Set up MSVC (Windows)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      # migrate.bin bundles the migrations of @nodetool-ai/models.
+      - name: Build the TypeScript inputs
+        run: npx turbo run build --filter=@nodetool-ai/models... --filter=@nodetool-ai/daemon-client
+
+      - name: Build, bundle and verify the daemon family
+        env:
+          TARGET: ${{ matrix.target }}
+          NT_MACOS_MAX_MINOS: ${{ runner.os == 'macOS' && '11.0' || '' }}
+        run: node scripts/release/stage-native-service.mjs --service daemon --arch "${TARGET#*-}" --verify --out "$PWD/.daemon-bundles/nodetool-daemon-$TARGET"
+
+      - name: Write the third-party notices
+        env:
+          TARGET: ${{ matrix.target }}
+        run: node scripts/release/native-service-notices.mjs --service daemon --target "$TARGET" --bundle ".daemon-bundles/nodetool-daemon-$TARGET"
+
+      - name: Write the npm package
+        env:
+          TARGET: ${{ matrix.target }}
+        run: node scripts/release/daemon-packages.mjs --bundles .daemon-bundles --only "$TARGET"
+
+      - name: Install the package and start the daemon
+        run: node scripts/release/smoke-daemon-package.mjs
+
+      - name: Upload the daemon bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nodetool-daemon-${{ matrix.target }}
+          path: .daemon-bundles/nodetool-daemon-${{ matrix.target }}
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 1

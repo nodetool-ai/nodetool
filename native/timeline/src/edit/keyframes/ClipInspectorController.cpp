@@ -319,14 +319,17 @@ void ClipInspectorController::beginGesture() {
     }
     setGesturing(true);
     m_generation = m_timeline->documentGeneration();
-    m_before = m_timeline->clipsJson();
     m_beforeRoot = m_timeline->root();
-    m_preview = m_before;
+    if (!m_timeline->documentServiceActive()) {
+        m_before = m_timeline->clipsJson();
+        m_preview = m_before;
+    }
 }
 void ClipInspectorController::preview(const QVariantMap& value) {
     if (!m_gesturing || !m_timeline) {
         return;
     }
+    if (m_timeline->documentServiceActive()) { return; }
     if (m_generation != m_timeline->documentGeneration() || m_preview != m_timeline->clipsJson()) {
         m_ignoreCommit = true;
         setGesturing(false);
@@ -357,6 +360,19 @@ void ClipInspectorController::commit(const QVariantMap& value) {
         write(value);
         return;
     }
+    if (m_timeline && m_timeline->documentServiceActive()) {
+        const auto before = m_beforeRoot;
+        const auto request = payload(value);
+        cancelGesture();
+        if (locked() || !before) { return; }
+        const auto after = nt::keyframes::editTyped(before, request).root;
+        if (!after) { return; }
+        auto wire = request;
+        const auto name = QStringLiteral("keyframes.") + wire.take("action").toString();
+        m_timeline->applyServiceGesture(QJsonArray{QJsonObject{{"name", name}, {"payload", wire}}},
+                                       QStringLiteral("Inspector"), before, after, {});
+        return;
+    }
     preview(value);
     if (!m_gesturing || !m_timeline) {
         return;
@@ -372,7 +388,7 @@ void ClipInspectorController::cancelGesture() {
         return;
     }
     setGesturing(false);
-    if (m_timeline && m_generation == m_timeline->documentGeneration() && m_preview == m_timeline->clipsJson()) {
+    if (m_timeline && !m_timeline->documentServiceActive() && m_generation == m_timeline->documentGeneration() && m_preview == m_timeline->clipsJson()) {
         m_timeline->replaceClips(m_before);
     }
     m_before = {};

@@ -16,6 +16,7 @@
 // capability imports and writes metadata only.
 
 #include <nodetool/core/result.h>
+#include <nodetool/rows/rows.h>
 
 #include <cstdint>
 #include <functional>
@@ -23,6 +24,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace nodetool::session {
 class ServerSession;
@@ -30,7 +32,7 @@ class ServerSession;
 
 namespace nodetool::app {
 
-enum class AssetWrite : std::uint8_t { Import, Rename, Move, Favorite, Metadata, CreateFolder, Delete, Relink };
+enum class AssetWrite : std::uint8_t { Import, Rename, Move, Favorite, Metadata, CreateFolder, Delete, Relink, Replace };
 
 // One local file to import. Immutable value.
 struct AssetImport {
@@ -57,7 +59,16 @@ struct ImportedAsset {
 // asset row is its JSON text.
 class Assets {
 public:
+    explicit Assets(std::weak_ptr<rows::Rows> rows = {}) : m_rows(std::move(rows)) {}
     virtual ~Assets() = default;
+    Op<rows::RowPage> list(rows::ListOptions options = {}, Priority priority = Priority::Default);
+    // A case-insensitive literal name substring across the selected folders.
+    Op<rows::RowPage> search(std::string text, rows::ListOptions options = {}, Priority priority = Priority::Interactive);
+    Subscription watch(std::shared_ptr<Receiver> on, std::function<void(const rows::RowEvent&)> fn);
+    // Clears the marker using metadata CAS. The asset and its bytes are retained.
+    Op<std::string> removeEntityMarker(std::string id, std::string expectedMetadata);
+    // Replace bytes in place, keeping the asset id and metadata.
+    virtual Op<std::string> replaceFile(std::string id, AssetImport file);
     virtual bool supports(AssetWrite write) const = 0;
     virtual Op<ImportedAsset> importFile(AssetImport file) = 0;
     virtual Op<std::string> rename(std::string id, std::string name) = 0;
@@ -72,6 +83,10 @@ public:
     virtual Op<void> remove(std::string id) = 0;
     // Points an offline asset at its file's new place.
     virtual Op<std::string> relink(std::string id, std::string path) = 0;
+
+private:
+    // Borrow the host's read facade without extending its shutdown lifetime.
+    const std::weak_ptr<rows::Rows> m_rows;
 };
 
 namespace assets {
@@ -90,15 +105,15 @@ using DaemonCall = std::function<Op<Bytes>(std::string method, std::string param
 using Serves = std::function<bool(std::string_view method)>;
 
 // The Remote group.
-std::shared_ptr<Assets> server(Call call, Post post);
+std::shared_ptr<Assets> server(Call call, Post post, std::weak_ptr<rows::Rows> rows = {}, Post replace = {});
 // The Remote group over a shared session: its tRPC calls, and a streaming
 // upload that checks the server's instance as the session does.
-std::shared_ptr<Assets> server(std::shared_ptr<session::ServerSession> session);
+std::shared_ptr<Assets> server(std::shared_ptr<session::ServerSession> session, std::weak_ptr<rows::Rows> rows = {});
 // The Local group: assets.stage, assets.import, assets.discard,
 // assets.updateMetadata, and with assets.manage.v1 assets.createFolder,
 // assets.delete and assets.relinkExternal. A write the daemon does not
 // serve answers Unsupported.
-std::shared_ptr<Assets> local(DaemonCall call, Serves serves);
+std::shared_ptr<Assets> local(DaemonCall call, Serves serves, std::weak_ptr<rows::Rows> rows = {});
 
 // The MIME type of a file to import: from its name and its first bytes,
 // with glTF named. Reads the file.

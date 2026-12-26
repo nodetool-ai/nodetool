@@ -98,3 +98,17 @@ export {
   createAssetModelInterface,
   type CreateAssetArgs
 } from "./lib/asset-model-interface.js";
+export {
+  createNativeDocumentSessionManager,
+  DocumentSessionAccessError,
+  type FallbackDocumentSession,
+  type NativeDocumentSessionManager,
+  type NativeDocumentSessionManagerOptions,
+  type OpenedNativeDocumentSession,
+  type OpenServerDocumentSessionRequest,
+  type OpenServerDocumentSessionResult,
+  type OpenServerDraftProtectionOptions,
+  type SaveServerDocumentSessionOptions,
+  type SaveServerDocumentSessionResult,
+  type ServerDocumentSessionInfo
+} from "./lib/native-document-sessions.js";
