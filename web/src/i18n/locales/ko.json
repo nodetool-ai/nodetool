@@ -9486,6 +9486,10 @@
           "button": "bf16.ai API 키 받기",
           "tooltip": "API 키를 받으려면 bf16.ai 플랫폼으로 이동하세요."
         },
+        "KUNAVO_API_KEY": {
+          "button": "Kunavo API 키 받기",
+          "tooltip": "API 키를 받으려면 Kunavo 플랫폼으로 이동하세요."
+        },
         "API_ROUTE_API_KEY": {
           "button": "API 경로 키 가져오기",
           "tooltip": "API Route API 키 페이지로 이동"

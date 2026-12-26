@@ -5,9 +5,9 @@ description: "How to add a new OpenAI-compatible cloud provider (Groq, Mistral, 
 ---
 
 These providers share one implementation pattern:
-**Groq**, **Mistral**, **DeepSeek**, **Moonshot (Kimi)**, **Cerebras**, **Alibaba Cloud (Qwen)**, **Cohere**, **OpenRouter**, **Requesty**, **Opper**, **API Route**, **Cheaper Inference**, **Runcrate**, **Standard Compute**, **MartLLM**, **Morse**, **Atlara**, and **bf16.ai**.
+**Groq**, **Mistral**, **DeepSeek**, **Moonshot (Kimi)**, **Cerebras**, **Alibaba Cloud (Qwen)**, **Cohere**, **OpenRouter**, **Requesty**, **Opper**, **API Route**, **Cheaper Inference**, **Runcrate**, **Standard Compute**, **MartLLM**, **Morse**, **Atlara**, **bf16.ai**, and **Kunavo**.
 
-> **Runs:** cloud. **Needs:** one key per provider, for example `GROQ_API_KEY`, `MISTRAL_API_KEY`, `DEEPSEEK_API_KEY`, `KIMI_API_KEY` (Moonshot), `CEREBRAS_API_KEY`, `DASHSCOPE_API_KEY` (Alibaba Cloud), `COHERE_API_KEY`, `OPENROUTER_API_KEY`, `REQUESTY_API_KEY`, `OPPER_API_KEY`, `API_ROUTE_API_KEY`, `CHEAPER_INFERENCE_API_KEY`, `RUNCRATE_API_KEY`, `STANDARDCOMPUTE_API_KEY`, `UBERLLM_API_KEY`, `MORSE_API_KEY`, `ATLARA_API_KEY`, `BF16_API_KEY`. Each provider's `requiredSecrets()` names its key.
+> **Runs:** cloud. **Needs:** one key per provider, for example `GROQ_API_KEY`, `MISTRAL_API_KEY`, `DEEPSEEK_API_KEY`, `KIMI_API_KEY` (Moonshot), `CEREBRAS_API_KEY`, `DASHSCOPE_API_KEY` (Alibaba Cloud), `COHERE_API_KEY`, `OPENROUTER_API_KEY`, `REQUESTY_API_KEY`, `OPPER_API_KEY`, `API_ROUTE_API_KEY`, `CHEAPER_INFERENCE_API_KEY`, `RUNCRATE_API_KEY`, `STANDARDCOMPUTE_API_KEY`, `UBERLLM_API_KEY`, `MORSE_API_KEY`, `ATLARA_API_KEY`, `BF16_API_KEY`, `KUNAVO_API_KEY`. Each provider's `requiredSecrets()` names its key.
 {: .callout-note}
 
 ## No code needed: add an endpoint from Settings
@@ -200,6 +200,7 @@ Groq, Mistral, Cerebras, Moonshot, and Alibaba Cloud follow this pattern. Differ
 - **Morse** reads `/models` once and keeps the rows the shared `classifyListedModel` helper judges to be language models. It reads `supported_parameters` per model, and only a listed model without `tools` disables tools. `getContextWindow` answers the largest `tiers[].context_tokens` of the row, and the picker shows `label` when present.
 - **Atlara** reads `/models` once and keeps the rows the shared `classifyListedModel` helper judges to be language models, dropping embedding and speech-to-text ids. Its rows carry no tool or context metadata, so tools stay on and `getContextWindow` answers `null`. The picker shows `display_name` when present.
 - **bf16.ai** reads `/models` once and keeps the rows the shared `classifyListedModel` helper judges to be language models, using `output_modalities` when present. Tool support reads `supports_tools` when boolean and falls back to `supported_parameters` containing `tools`, defaulting to `true`. `getContextWindow` answers `context_length` (falling back to `context_window`), and the picker shows `name` when present.
+- **Kunavo** keeps rows where `kunavo.endpoint` is `chat`. It checks `kunavo.capabilities` for `function` to enable tool calls and reads `context_length`, falling back to `kunavo.context_window`. See the [model schema](https://kunavo.com/openapi.json).
 
 ## Add a brand-new OpenAI-compatible provider
 
@@ -267,7 +268,7 @@ A new upstream chat model appears in the model picker on the next call to `getAv
 
 ### Tool-support overrides
 
-`hasToolSupport(model: string)` controls whether the UI offers tool/function calling for a given model. Groq, Mistral, Cerebras, DeepSeek, Moonshot, and Cheaper Inference return `true` unconditionally. API Route does not override it and inherits `OpenAIProvider`, which returns `false` for ids starting with `o1` or `o3`. OpenRouter, Alibaba Cloud, Requesty, Opper, Runcrate, Standard Compute, MartLLM, Morse, Atlara, and bf16.ai decide per model. OpenRouter checks the model id:
+`hasToolSupport(model: string)` controls whether the UI offers tool/function calling for a given model. Groq, Mistral, Cerebras, DeepSeek, Moonshot, and Cheaper Inference return `true` unconditionally. API Route does not override it and inherits `OpenAIProvider`, which returns `false` for ids starting with `o1` or `o3`. OpenRouter, Alibaba Cloud, Requesty, Opper, Runcrate, Standard Compute, MartLLM, Morse, Atlara, bf16.ai, and Kunavo decide per model. OpenRouter checks the model id:
 
 ```ts
 // packages/runtime/src/providers/openrouter-provider.ts

@@ -367,6 +367,11 @@ registerBuiltinProvider(
   { BF16_API_KEY: "" }
 );
 registerBuiltinProvider(
+  PROVIDER_IDS.KUNAVO,
+  () => import("./kunavo-provider.js").then((m) => m.KunavoProvider),
+  { KUNAVO_API_KEY: "" }
+);
+registerBuiltinProvider(
   PROVIDER_IDS.TOGETHER,
   () => import("./together-provider.js").then((m) => m.TogetherProvider),
   { TOGETHER_API_KEY: "" }
