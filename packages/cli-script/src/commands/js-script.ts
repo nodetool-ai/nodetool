@@ -44,6 +44,51 @@ interface JsScriptDebugCliOptions {
   json?: boolean;
 }
 
+/**
+ * Write one line to stdout and wait for the underlying pipe to accept all
+ * bytes. `process.exit` drops buffered writes, which truncates piped `--json`
+ * payloads past the 64 KB pipe buffer.
+ */
+async function writeStdoutLine(text: string): Promise<void> {
+  await new Promise<void>((resolve) => {
+    process.stdout.write(`${text}\n`, () => resolve());
+  });
+}
+
+async function drainWritable(stream: NodeJS.WriteStream): Promise<void> {
+  if (
+    stream.destroyed ||
+    stream.writableEnded ||
+    (stream.writableLength === 0 && !stream.writableNeedDrain)
+  ) {
+    return;
+  }
+  await new Promise<void>((resolve) => {
+    const done = (): void => {
+      stream.off("drain", done);
+      stream.off("close", done);
+      stream.off("error", done);
+      resolve();
+    };
+    stream.once("drain", done);
+    stream.once("close", done);
+    stream.once("error", done);
+  });
+}
+
+async function cleanupBeforeExit(): Promise<void> {
+  try {
+    const { closeLocalDb } = await import("@nodetool-ai/cli-local/local-db");
+    await closeLocalDb();
+  } catch {
+    // Best-effort cleanup so DB teardown never masks the command's own result.
+  }
+  await Promise.all([
+    drainWritable(process.stdout),
+    drainWritable(process.stderr)
+  ]);
+}
+
 /** Read a `js_scripts` row through the local database. */
 async function scriptLoader(): Promise<
   (id: string) => Promise<JsScriptRecord | null>
@@ -152,6 +197,7 @@ export function registerJsScriptCommands(program: Command): void {
       "Exit non-zero when there are warnings (not just errors)"
     )
     .action(async (ref: string, opts: JsScriptValidateCliOptions) => {
+      let exitCode = 1;
       try {
         const { runJsScriptValidate } =
           await import("../js-script-debug/index.js");
@@ -160,18 +206,21 @@ export function registerJsScriptCommands(program: Command): void {
         });
 
         if (opts.json) {
-          console.log(JSON.stringify({ target, validation }, null, 2));
+          await writeStdoutLine(JSON.stringify({ target, validation }, null, 2));
         } else {
-          console.log(renderJsScriptValidation(validation).join("\n"));
+          await writeStdoutLine(renderJsScriptValidation(validation).join("\n"));
         }
 
         const failed =
           !validation.ok ||
           (opts.warningsAsErrors === true && validation.warnings.length > 0);
-        process.exit(failed ? 1 : 0);
+        exitCode = failed ? 1 : 0;
       } catch (e) {
-        process.exit(printCommandError(e, opts.json));
+        exitCode = printCommandError(e, opts.json);
+      } finally {
+        await cleanupBeforeExit();
       }
+      process.exit(exitCode);
     });
 
   jsscript
@@ -186,7 +235,7 @@ export function registerJsScriptCommands(program: Command): void {
     )
     .option("--json", "Print the run result as JSON")
     .action(async (ref: string, opts: JsScriptRunCliOptions) => {
-      let ok = false;
+      let exitCode = 1;
       try {
         const { runJsScriptOnce } = await import("../js-script-debug/index.js");
         const inputs = opts.inputs ? parseInputsOption(opts.inputs) : {};
@@ -201,25 +250,21 @@ export function registerJsScriptCommands(program: Command): void {
         );
 
         if (!result.ok && commandMissingRuntime(result)) {
-          process.exit(printCommandError(result, opts.json));
-        }
-
-        if (opts.json) {
-          // process.exit below drops what a pipe has not taken yet, so a
-          // result past the pipe buffer (64 KB) arrived cut off.
-          await new Promise<void>((resolve) =>
-            process.stdout.write(`${JSON.stringify(result, null, 2)}\n`, () =>
-              resolve()
-            )
-          );
+          exitCode = printCommandError(result, opts.json);
         } else {
-          printRunResult(result);
+          if (opts.json) {
+            await writeStdoutLine(JSON.stringify(result, null, 2));
+          } else {
+            printRunResult(result);
+          }
+          exitCode = result.ok ? 0 : 1;
         }
-        ok = result.ok;
       } catch (e) {
-        process.exit(printCommandError(e, opts.json));
+        exitCode = printCommandError(e, opts.json);
+      } finally {
+        await cleanupBeforeExit();
       }
-      process.exit(ok ? 0 : 1);
+      process.exit(exitCode);
     });
 
   jsscript
@@ -229,7 +274,7 @@ export function registerJsScriptCommands(program: Command): void {
     )
     .option("--json", "Print the grade report as JSON")
     .action(async (ref: string, opts: { json?: boolean }) => {
-      let ok = false;
+      let exitCode = 1;
       try {
         const { runJsScriptTests } =
           await import("../js-script-debug/index.js");
@@ -238,19 +283,21 @@ export function registerJsScriptCommands(program: Command): void {
         });
 
         if (!report.ok && commandMissingRuntime(report)) {
-          process.exit(printCommandError(report, opts.json));
-        }
-
-        if (opts.json) {
-          console.log(JSON.stringify(report, null, 2));
+          exitCode = printCommandError(report, opts.json);
         } else {
-          printTestReport(report);
+          if (opts.json) {
+            await writeStdoutLine(JSON.stringify(report, null, 2));
+          } else {
+            printTestReport(report);
+          }
+          exitCode = report.ok ? 0 : 1;
         }
-        ok = report.ok;
       } catch (e) {
-        process.exit(printCommandError(e, opts.json));
+        exitCode = printCommandError(e, opts.json);
+      } finally {
+        await cleanupBeforeExit();
       }
-      process.exit(ok ? 0 : 1);
+      process.exit(exitCode);
     });
 
   jsscript
@@ -268,6 +315,7 @@ export function registerJsScriptCommands(program: Command): void {
     )
     .option("--json", "Print the full JsScriptDebugReport as JSON to stdout")
     .action(async (ref: string, opts: JsScriptDebugCliOptions) => {
+      let exitCode = 1;
       try {
         const { parseInteractionScript, runJsScriptDebug } =
           await import("../js-script-debug/index.js");
@@ -292,7 +340,7 @@ export function registerJsScriptCommands(program: Command): void {
         );
 
         if (opts.json) {
-          console.log(JSON.stringify(report, null, 2));
+          await writeStdoutLine(JSON.stringify(report, null, 2));
         } else {
           printDebugSummary(report, bundleDir, {
             label: "script",
@@ -300,10 +348,13 @@ export function registerJsScriptCommands(program: Command): void {
             file: "jsscript.json"
           });
         }
-        process.exit(report.verdict.ok ? 0 : 1);
+        exitCode = report.verdict.ok ? 0 : 1;
       } catch (e) {
-        process.exit(printCommandError(e, opts.json));
+        exitCode = printCommandError(e, opts.json);
+      } finally {
+        await cleanupBeforeExit();
       }
+      process.exit(exitCode);
     });
 
   registerJsScriptVersionsCommands(jsscript);
