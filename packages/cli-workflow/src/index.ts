@@ -3,7 +3,7 @@ import { resolveWorkflowPacks } from "./workflow-packs.js";
 import { installLocalModelInterfaces } from "@nodetool-ai/cli-execution/local-model-interfaces";
 import { configureCliPackHost } from "@nodetool-ai/cli-execution/packs/host";
 import { initializeCliRuntime } from "@nodetool-ai/cli-common/runtime-env";
-import { setupLocalDb } from "@nodetool-ai/cli-local/local-db";
+import { closeLocalDb, setupLocalDb } from "@nodetool-ai/cli-local/local-db";
 import { resolveLocalSecret } from "@nodetool-ai/cli-local/local-secrets";
 import { Command as CommanderCommand, type Command } from "commander";
 import { createRequire } from "node:module";
@@ -90,6 +90,7 @@ import {
 const CLI_VERSION = (
   createRequire(import.meta.url)("../package.json") as { version: string }
 ).version;
+const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
 function trimTrailingSlashes(value: string): string {
   let end = value.length;
   while (end > 0 && value.charCodeAt(end - 1) === 47) {
@@ -118,6 +119,31 @@ export async function createProgram(): Promise<CommanderCommand> {
 
   async function setupDb(): Promise<void> {
     await setupLocalDb();
+  }
+
+  function createLocalDbCloser(): {
+    markAttempted: () => void;
+    closeIfOpen: () => Promise<void>;
+  } {
+    let attempted = false;
+    let released = false;
+    let releasePromise: Promise<void> | null = null;
+    return {
+      markAttempted: () => {
+        attempted = true;
+      },
+      closeIfOpen: async () => {
+        if (!attempted || released) return;
+        releasePromise ??= closeLocalDb()
+          .then(() => {
+            released = true;
+          })
+          .finally(() => {
+            releasePromise = null;
+          });
+        await releasePromise;
+      }
+    };
   }
 
   // ---------------------------------------------------------------------------
@@ -199,6 +225,7 @@ export async function createProgram(): Promise<CommanderCommand> {
         const direct = await storage.retrieve(`/api/storage/${raw}`);
         if (direct) return direct;
         const bareId = raw.replace(/\.[^.]+$/, "");
+        await ensureDb();
         const asset = await Asset.find(LOCAL_USER_ID, bareId);
         if (!asset) return null;
         const key = getAssetFileName(asset.id, asset.content_type);
@@ -307,6 +334,8 @@ export async function createProgram(): Promise<CommanderCommand> {
       dslFile: string,
       opts: { json?: boolean; installMissing?: boolean } & SupervisorCliOptions
     ) => {
+      const localDb = createLocalDbCloser();
+      let exitCode: number | null = null;
       try {
         const { resolve } = await import("node:path");
         const { runDslFile } =
@@ -325,6 +354,7 @@ export async function createProgram(): Promise<CommanderCommand> {
         if (supervisorConfig) {
           // The supervisor's provider key comes from the secret store, and its
           // spend is written to the local ledger — both need the DB.
+          localDb.markAttempted();
           await setupDb();
           const { runDslFileSupervised } =
             await import("@nodetool-ai/cli-execution/run-dsl-supervised");
@@ -356,14 +386,21 @@ export async function createProgram(): Promise<CommanderCommand> {
           }
         }
       } catch (e) {
-        const exit = await installMissingPacksAndReexec(e, {
-          command: "run",
-          installMissing: opts.installMissing
-        });
-        if (exit !== null) {
-          process.exit(exit);
+        if (commandMissingRuntime(e) || commandMissingPack(e)) {
+          await localDb.closeIfOpen();
+          const exit = await installMissingPacksAndReexec(e, {
+            command: "run",
+            installMissing: opts.installMissing
+          });
+          exitCode = exit !== null ? exit : printCommandError(e, opts.json);
+        } else {
+          exitCode = printCommandError(e, opts.json);
         }
-        process.exit(printCommandError(e, opts.json));
+      } finally {
+        await localDb.closeIfOpen();
+      }
+      if (exitCode !== null) {
+        process.exit(exitCode);
       }
     }
   );
@@ -414,8 +451,18 @@ export async function createProgram(): Promise<CommanderCommand> {
         installMissing?: boolean;
       } & SupervisorCliOptions
     ) => {
+      const localDb = createLocalDbCloser();
+      let supervisor: Awaited<ReturnType<typeof createSupervisorHandle>> | null =
+        null;
+      const closeSupervisor = (): void => {
+        const current = supervisor;
+        supervisor = null;
+        current?.handle.close();
+      };
+      let exitCode: number | null = null;
       try {
         const supervisorConfig = parseSupervisorFlags(opts);
+        localDb.markAttempted();
         await setupDb();
         let graph: RawGraphInput;
         let workflowId: string | null = null;
@@ -483,10 +530,10 @@ export async function createProgram(): Promise<CommanderCommand> {
             }
           }
         } else {
-          const wf = await Workflow.get(idOrFile);
+          const wf = await Workflow.get<Workflow>(idOrFile);
           if (!wf) throw new Error(`Workflow not found: ${idOrFile}`);
-          graph = (wf as any).graph;
-          workflowId = idOrFile;
+          graph = wf.graph;
+          workflowId = wf.id;
         }
 
         if (!graph?.nodes || !graph?.edges) {
@@ -512,6 +559,9 @@ export async function createProgram(): Promise<CommanderCommand> {
         const storedWorkflow = workflowId
           ? await Workflow.find(LOCAL_USER_ID, workflowId)
           : null;
+        if (storedWorkflow) {
+          workflowId = storedWorkflow.id;
+        }
         const runProjectId =
           storedWorkflow?.project_id ??
           (await ensurePersonalProject(LOCAL_USER_ID)).id;
@@ -559,7 +609,7 @@ export async function createProgram(): Promise<CommanderCommand> {
           workspace: runWorkspace
         });
 
-        const supervisor = supervisorConfig
+        supervisor = supervisorConfig
           ? await createSupervisorHandle({
               config: supervisorConfig,
               context
@@ -643,64 +693,73 @@ export async function createProgram(): Promise<CommanderCommand> {
           result.status === "failed" &&
           (commandMissingRuntime(result) || commandMissingPack(result))
         ) {
+          await interventionLines;
+          closeSupervisor();
+          await localDb.closeIfOpen();
           const exit = await installMissingPacksAndReexec(result, {
             command: "workflows-run",
             installMissing: opts.installMissing
           });
-          if (exit !== null) {
-            process.exit(exit);
-          }
-          process.exit(printCommandError(result, opts.json));
-        }
-        await interventionLines;
-        supervisor?.handle.close();
-
-        const interventions = result.interventions ?? [];
-        if (supervisor && interventions.length > 0) {
-          await recordSupervisorCost({
-            interventions,
-            jobId,
-            workflowId,
-            userId: "1",
-            providerId: supervisor.providerId,
-            model: supervisor.model
-          });
-        }
-
-        const { printRunJson, previewJson } =
-          await import("@nodetool-ai/cli-execution/run-json");
-        if (opts.json) {
-          await printRunJson(result, {
-            outputDir: resolve(process.cwd(), "nodetool-output", jobId)
-          });
+          exitCode = exit !== null ? exit : printCommandError(result, opts.json);
         } else {
-          console.log(`Status: ${result.status}`);
-          if (result.error) console.error(`Error: ${result.error}`);
-          for (const [nodeId, outputs] of Object.entries(
-            result.outputs ?? {}
-          )) {
-            if (Array.isArray(outputs) && outputs.length > 0) {
-              console.log(`\nNode ${nodeId}:`);
-              for (const out of outputs) {
-                console.log(`  ${previewJson(out, 200)}`);
+          await interventionLines;
+          const activeSupervisor = supervisor;
+          closeSupervisor();
+
+          const interventions = result.interventions ?? [];
+          if (activeSupervisor && interventions.length > 0) {
+            await recordSupervisorCost({
+              interventions,
+              jobId,
+              workflowId,
+              userId: "1",
+              providerId: activeSupervisor.providerId,
+              model: activeSupervisor.model
+            });
+          }
+
+          const { printRunJson, previewJson } =
+            await import("@nodetool-ai/cli-execution/run-json");
+          if (opts.json) {
+            await printRunJson(result, {
+              outputDir: resolve(process.cwd(), "nodetool-output", jobId)
+            });
+          } else {
+            console.log(`Status: ${result.status}`);
+            if (result.error) console.error(`Error: ${result.error}`);
+            for (const [nodeId, outputs] of Object.entries(
+              result.outputs ?? {}
+            )) {
+              if (Array.isArray(outputs) && outputs.length > 0) {
+                console.log(`\nNode ${nodeId}:`);
+                for (const out of outputs) {
+                  console.log(`  ${previewJson(out, 200)}`);
+                }
               }
             }
+            printSupervisedSummary(interventions);
           }
-          printSupervisedSummary(interventions);
-        }
 
-        await finishCliTelemetry();
-        process.exit(result.status === "completed" ? 0 : 1);
-      } catch (e) {
-        const exit = await installMissingPacksAndReexec(e, {
-          command: "workflows-run",
-          installMissing: opts.installMissing
-        });
-        if (exit !== null) {
-          process.exit(exit);
+          await finishCliTelemetry();
+          exitCode = result.status === "completed" ? 0 : 1;
         }
-        process.exit(printCommandError(e, opts.json));
+      } catch (e) {
+        closeSupervisor();
+        if (commandMissingRuntime(e) || commandMissingPack(e)) {
+          await localDb.closeIfOpen();
+          const exit = await installMissingPacksAndReexec(e, {
+            command: "workflows-run",
+            installMissing: opts.installMissing
+          });
+          exitCode = exit !== null ? exit : printCommandError(e, opts.json);
+        } else {
+          exitCode = printCommandError(e, opts.json);
+        }
+      } finally {
+        closeSupervisor();
+        await localDb.closeIfOpen();
       }
+      process.exit(exitCode ?? 1);
     }
   );
 
@@ -924,7 +983,7 @@ export async function createProgram(): Promise<CommanderCommand> {
             throw new Error("Workflow has no graph to export");
           }
 
-          const repoRoot = resolve(__dirname, "..", "..", "..");
+          const repoRoot = resolve(MODULE_DIR, "..", "..", "..");
           const baseNodesDir = join(
             repoRoot,
             "packages",
