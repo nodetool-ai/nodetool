@@ -40,7 +40,7 @@ describe("quality check matrix exit status", () => {
       expect(runs[0], check).toMatch(/--concurrency=2(?: |$)/);
     }
     const builtJob = source.slice(source.indexOf("\n  built:"));
-    expect(builtJob).toContain("NODETOOL_TEST_WORKERS: ${{ (matrix.check == 'harness-gate' || matrix.check == 'test-packages-core' || matrix.check == 'test-packages-cli' || matrix.check == 'test-packages-engine' || matrix.check == 'test-packages-game' || matrix.check == 'test-packages-agents') && '1' || '' }}");
+    expect(builtJob).toContain("NODETOOL_TEST_WORKERS: ${{ (matrix.check == 'harness-gate' || matrix.check == 'test-packages-core' || matrix.check == 'test-packages-cli' || matrix.check == 'test-packages-engine' || matrix.check == 'test-packages-game' || matrix.check == 'test-packages-agents' || matrix.check == 'test-packages-nodes') && '1' || '' }}");
   });
 
   it("bounds harness concurrency in both diff and full-run paths across all shards", () => {
@@ -50,7 +50,7 @@ describe("quality check matrix exit status", () => {
     const builtJob = source.slice(source.indexOf("\n  built:"));
     expect(builtJob).toContain("timeout-minutes: ${{ matrix.timeout }}");
     expect(source.match(/"check": "harness-gate",\n(?:\s+"[\w-]+": .+,\n)*?\s+"timeout": 50,/g)).toHaveLength(3);
-    expect(builtJob).toContain("NODETOOL_TEST_WORKERS: ${{ (matrix.check == 'harness-gate' || matrix.check == 'test-packages-core' || matrix.check == 'test-packages-cli' || matrix.check == 'test-packages-engine' || matrix.check == 'test-packages-game' || matrix.check == 'test-packages-agents') && '1' || '' }}");
+    expect(builtJob).toContain("NODETOOL_TEST_WORKERS: ${{ (matrix.check == 'harness-gate' || matrix.check == 'test-packages-core' || matrix.check == 'test-packages-cli' || matrix.check == 'test-packages-engine' || matrix.check == 'test-packages-game' || matrix.check == 'test-packages-agents' || matrix.check == 'test-packages-nodes') && '1' || '' }}");
     expect(builtJob).toContain("NODETOOL_HARNESS_INCLUDE_SUITES: ${{ inputs.skip-tests && '--include-suites' || '' }}");
     entries.forEach((entry, idx) => {
       const command = JSON.parse(entry[1]);
