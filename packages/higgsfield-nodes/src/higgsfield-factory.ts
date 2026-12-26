@@ -1,5 +1,5 @@
 import { loadPackageAssetJson } from "@nodetool-ai/config";
-import { applyContentCardBody, assetKindOf, BaseNode, classifyFields, defaultForPropType, isNumber, isRecord, propertyOf, registerDeclaredProperty } from "@nodetool-ai/node-sdk";
+import { applyContentCardBody, assetKindOf, BaseNode, classifyFields, coerceManifestScalar, defaultForPropType, isFiniteNumber, isRecord, propertyOf, registerDeclaredProperty } from "@nodetool-ai/node-sdk";
 import type { NodeClass, NodeValue, PropOptions } from "@nodetool-ai/node-sdk";
 import { PROVIDER_IDS } from "@nodetool-ai/protocol";
 import { higgsfieldOutputUrls } from "@nodetool-ai/runtime";
@@ -17,9 +17,8 @@ function mime(type: "image" | "video" | "audio"): string { return type === "vide
 function outputMime(type: "image" | "video", input: Record<string, NodeValue>): string {
   return type === "video" && input.output_format === "mov" ? "video/quicktime" : mime(type);
 }
-function scalar(value: NodeValue, type: HiggsfieldFieldType): NodeValue { if (type === "int" && isNumber(value)) return Math.trunc(value); return value; }
 function validateNumericRange(value: NodeValue, field: HiggsfieldField): void {
-  if (!isNumber(value)) return;
+  if (!isFiniteNumber(value)) throw new Error(`${field.name} must be a finite number`);
   if (field.min !== undefined && value < field.min) throw new Error(`${field.name} must be at least ${field.min}`);
   if (field.max !== undefined && value > field.max) throw new Error(`${field.name} must be at most ${field.max}`);
 }
@@ -35,18 +34,25 @@ export function createHiggsfieldNodeClass(spec: HiggsfieldManifestEntry): NodeCl
       const input: Record<string, NodeValue> = {};
       for (const field of spec.fields) {
         const value = propertyOf(this, field.name);
-        if (value === undefined || value === null || value === "" || isEmptyMediaRef(value) || (Array.isArray(value) && value.length === 0 && !field.required)) { if (field.required) throw new Error(`${spec.title}: ${field.name} is required`); continue; }
+        if (value === undefined || value === null || value === "" || isEmptyMediaRef(value) || (Array.isArray(value) && value.length === 0)) {
+          if (field.required) throw new Error(`${spec.title}: ${field.name} is required`);
+          continue;
+        }
         if (field.type === "image" || field.type === "video" || field.type === "audio") {
-          input[field.name] = await resolveHiggsfieldMedia(value, context, mime(field.type));
+          input[field.name] = await resolveHiggsfieldMedia(value, context, mime(field.type), context.signal);
         } else if (field.type === "list[image]" || field.type === "list[video]" || field.type === "list[audio]") {
           if (!Array.isArray(value)) throw new Error(`${spec.title}: ${field.name} must be a list`);
           if (field.maxItems !== undefined && value.length > field.maxItems) throw new Error(`${spec.title}: ${field.name} accepts at most ${field.maxItems} items`);
-          input[field.name] = await Promise.all(value.map((item) => resolveHiggsfieldMedia(item, context, mime(field.type === "list[video]" ? "video" : field.type === "list[audio]" ? "audio" : "image"))));
-        } else if (field.type === "enum" && field.values && !field.values.some((allowed) => allowed === value)) {
-          throw new Error(`${spec.title}: ${field.name} has an unsupported value`);
+          input[field.name] = await Promise.all(value.map((item) => resolveHiggsfieldMedia(item, context, mime(field.type === "list[video]" ? "video" : field.type === "list[audio]" ? "audio" : "image"), context.signal)));
         } else {
-          const normalized = scalar(value, field.type);
-          validateNumericRange(normalized, field);
+          const normalized = coerceManifestScalar(value, field.type, field.values);
+          if (field.type === "enum") {
+            if (field.values && !field.values.some((allowed) => allowed === normalized)) {
+              throw new Error(`${spec.title}: ${field.name} has an unsupported value`);
+            }
+          } else if (field.type === "int" || field.type === "float") {
+            validateNumericRange(normalized, field);
+          }
           input[field.name] = normalized;
         }
       }
@@ -57,6 +63,7 @@ export function createHiggsfieldNodeClass(spec: HiggsfieldManifestEntry): NodeCl
         input
       };
       if (this.__node_id) call.nodeId = this.__node_id;
+      if (context.signal) call.signal = context.signal;
       const result = await context.callProviderEndpoint(call);
       const mediaType = spec.outputType;
       const mediaMime = outputMime(mediaType, input);
@@ -64,7 +71,9 @@ export function createHiggsfieldNodeClass(spec: HiggsfieldManifestEntry): NodeCl
       const urls = higgsfieldOutputUrls(result.output as HiggsfieldStatus);
       if (urls.length === 0) throw new Error(`${spec.title}: completed without a media output`);
       const outputs = await Promise.all(urls.map(async (url, index) => {
-        const bytes = await context.downloadProviderMedia({ provider: PROVIDER_IDS.HIGGSFIELD, url });
+        const download: Parameters<ProcessingContext["downloadProviderMedia"]>[0] = { provider: PROVIDER_IDS.HIGGSFIELD, url };
+        if (context.signal) download.signal = context.signal;
+        const bytes = await context.downloadProviderMedia(download);
         if (context.storage?.store) {
           const uri = await context.storage.store(`higgsfield-${mediaType}-${result.requestId}-${index}`, bytes, mediaMime);
           return { type: mediaType, uri } satisfies MediaOutput;
@@ -87,9 +96,10 @@ export function createHiggsfieldNodeClass(spec: HiggsfieldManifestEntry): NodeCl
     if (field.values) options.values = field.values;
     if (field.min !== undefined) options.min = field.min;
     if (field.max !== undefined) options.max = field.max;
+    if (field.required) options.required = true;
     // Manifest fields say whether they are required. Without an explicit
     // `required: false`, node-sdk derives an empty media input as required.
-    if (assetKindOf(field.type) !== null) options.required = false;
+    else if (assetKindOf(field.type) !== null) options.required = false;
     registerDeclaredProperty(Node, field.name, options);
   }
   // SAFETY: nodeType, title and description are the NodeClass statics, installed above with defineProperties, which TypeScript does not see on the class expression.
