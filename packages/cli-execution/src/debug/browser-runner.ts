@@ -64,28 +64,20 @@ interface StageEntry {
 const GROUP_KILL_GRACE_MS = 5_000;
 
 /**
- * Kill the Playwright child on timeout. Playwright's webServer (Vite) and the
- * tsx e2e backend spawned by globalSetup are children of this process, not of
- * `child` itself, so a plain `child.kill()` orphans them holding ports
- * 3000/7777. On POSIX, `child` is spawned detached (its own process group), so
- * we can kill the whole group via the negative pid; on win32 (no process
- * groups, and no `shell: true` here) fall back to killing just the child.
+ * Send a signal to the Playwright child and, on POSIX where it runs in its own
+ * detached process group, every descendant in that group (Playwright's Vite
+ * webServer, the tsx e2e backend spawned by globalSetup, and Chromium).
  */
-function killChild(child: ChildProcess): void {
+function signalChildTree(
+  child: ChildProcess,
+  signal: "SIGTERM" | "SIGKILL"
+): void {
   if (process.platform !== "win32" && child.pid !== undefined) {
-    const pgid = child.pid;
     try {
-      process.kill(-pgid, "SIGTERM");
+      process.kill(-child.pid, signal);
     } catch {
       // Process group may already be gone.
     }
-    setTimeout(() => {
-      try {
-        process.kill(-pgid, "SIGKILL");
-      } catch {
-        // Process group may already be gone.
-      }
-    }, GROUP_KILL_GRACE_MS).unref();
     return;
   }
   try {
@@ -93,6 +85,191 @@ function killChild(child: ChildProcess): void {
   } catch {
     // Already exited.
   }
+}
+
+function isProcessGroupAlive(pid: number): boolean {
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+interface ChildTeardownHandle {
+  cancelGrace: () => void;
+  forceKill: () => void;
+}
+
+/**
+ * Tear down the Playwright child process group (SIGTERM followed by SIGKILL
+ * after `graceMs`). Returns handles to cancel the pending SIGKILL once the
+ * group is gone, or to escalate to SIGKILL immediately.
+ */
+function startChildTeardown(
+  child: ChildProcess,
+  graceMs = GROUP_KILL_GRACE_MS
+): ChildTeardownHandle {
+  signalChildTree(child, "SIGTERM");
+  let graceTimer: ReturnType<typeof setTimeout> | null = null;
+  if (process.platform !== "win32" && child.pid !== undefined) {
+    graceTimer = setTimeout(() => {
+      graceTimer = null;
+      signalChildTree(child, "SIGKILL");
+    }, graceMs);
+    graceTimer.unref();
+  }
+  return {
+    cancelGrace: () => {
+      if (graceTimer) {
+        clearTimeout(graceTimer);
+        graceTimer = null;
+      }
+    },
+    forceKill: () => {
+      if (graceTimer) {
+        clearTimeout(graceTimer);
+        graceTimer = null;
+      }
+      signalChildTree(child, "SIGKILL");
+    }
+  };
+}
+
+export interface BrowserChildOutcome {
+  exitCode: number;
+  interruptedBy: "SIGINT" | "SIGTERM" | null;
+}
+
+/**
+ * Wait for a spawned Playwright child while tying its lifetime to timeout and
+ * parent shutdown signals (`SIGINT`, `SIGTERM`, `exit`).
+ *
+ * On POSIX the child runs `detached: true` in its own process group so timeout
+ * teardown can kill Vite, Chromium, and the backend together. Because detaching
+ * shields that group from terminal Ctrl-C, forwarding `SIGINT`/`SIGTERM` here
+ * prevents interrupted runs from leaving orphaned servers and browsers behind.
+ */
+export function waitForBrowserChild(
+  child: ChildProcess,
+  options: {
+    timeoutMs: number;
+    graceMs?: number;
+    onLog?: (line: string) => void;
+    /** Injectable in tests so re-raising a signal does not terminate Vitest. */
+    reraiseSignal?: (signal: "SIGINT" | "SIGTERM") => void;
+  }
+): Promise<BrowserChildOutcome> {
+  const graceMs = options.graceMs ?? GROUP_KILL_GRACE_MS;
+  const reraise =
+    options.reraiseSignal ??
+    ((signal: "SIGINT" | "SIGTERM") => {
+      if (process.platform === "win32") {
+        process.exit(signal === "SIGINT" ? 130 : 143);
+      }
+      process.kill(process.pid, signal);
+    });
+
+  return new Promise<BrowserChildOutcome>((resolvePromise) => {
+    let settled = false;
+    let exited = false;
+    let interruptedSignal: "SIGINT" | "SIGTERM" | null = null;
+    let shouldReraise = false;
+    let teardown: ChildTeardownHandle | null = null;
+
+    const onChunk = (buf: Buffer) => options.onLog?.(buf.toString());
+    child.stdout?.on("data", onChunk);
+    child.stderr?.on("data", onChunk);
+
+    const onProcessExit = (): void => {
+      if (exited) return;
+      if (teardown) {
+        teardown.forceKill();
+      } else {
+        signalChildTree(child, "SIGKILL");
+      }
+    };
+
+    const removeSignalListeners = (): void => {
+      process.off("SIGINT", onSigint);
+      process.off("SIGTERM", onSigterm);
+    };
+
+    const removeAllListeners = (): void => {
+      removeSignalListeners();
+      process.off("exit", onProcessExit);
+    };
+
+    const finish = (outcome: BrowserChildOutcome): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      removeSignalListeners();
+      if (exited) {
+        process.off("exit", onProcessExit);
+      }
+      resolvePromise(outcome);
+      if (shouldReraise && interruptedSignal) {
+        reraise(interruptedSignal);
+      }
+    };
+
+    const handleSignal = (signal: "SIGINT" | "SIGTERM"): void => {
+      if (interruptedSignal !== null) {
+        teardown?.forceKill();
+        if (shouldReraise) {
+          removeAllListeners();
+          reraise(signal);
+        }
+        return;
+      }
+      interruptedSignal = signal;
+      clearTimeout(timer);
+      // Only re-raise when no other handler (such as `--watch` mode's SIGINT
+      // drain) is managing shutdown for this signal.
+      const otherListeners = process.listenerCount(signal) - 1;
+      shouldReraise = otherListeners <= 0;
+      teardown = startChildTeardown(child, graceMs);
+    };
+
+    const onSigint = (): void => handleSignal("SIGINT");
+    const onSigterm = (): void => handleSignal("SIGTERM");
+
+    process.on("SIGINT", onSigint);
+    process.on("SIGTERM", onSigterm);
+    process.on("exit", onProcessExit);
+
+    const timer = setTimeout(() => {
+      teardown = startChildTeardown(child, graceMs);
+      finish({ exitCode: 124, interruptedBy: null });
+    }, options.timeoutMs);
+
+    const onChildEnded = (fallbackExitCode: number): void => {
+      exited = true;
+      if (teardown) {
+        if (
+          process.platform !== "win32" &&
+          child.pid !== undefined &&
+          isProcessGroupAlive(child.pid)
+        ) {
+          // Leader exited after SIGTERM, but a descendant in its group survived.
+          teardown.forceKill();
+        } else {
+          teardown.cancelGrace();
+        }
+      }
+      removeAllListeners();
+      const exitCode = interruptedSignal
+        ? interruptedSignal === "SIGINT"
+          ? 130
+          : 143
+        : fallbackExitCode;
+      finish({ exitCode, interruptedBy: interruptedSignal });
+    };
+
+    child.on("error", () => onChildEnded(127));
+    child.on("exit", (code) => onChildEnded(code ?? 1));
+  });
 }
 
 function unavailable(reason: string): BrowserRunReport {
@@ -149,34 +326,24 @@ export async function runInBrowser(
       : DEFAULT_TIMEOUT_MS;
 
   const isWindows = process.platform === "win32";
-  const exitCode = await new Promise<number>((resolvePromise) => {
-    const child = spawn(playwrightBin, ["test", "-c", CONFIG_REL], {
-      cwd: webDir,
-      env,
-      stdio: ["ignore", "pipe", "pipe"],
-      // .bin/playwright is a shell shim on win32 (no .exe), so it needs a
-      // shell to resolve; shell mode has no process groups, so detach only
-      // on POSIX where killChild can use them for whole-tree teardown.
-      ...(isWindows ? { shell: true } : { detached: true })
-    });
-    const onChunk = (buf: Buffer) => input.onLog?.(buf.toString());
-    child.stdout?.on("data", onChunk);
-    child.stderr?.on("data", onChunk);
-    const timer = setTimeout(() => {
-      killChild(child);
-      resolvePromise(124);
-    }, killTimeoutMs);
-    child.on("error", () => {
-      clearTimeout(timer);
-      resolvePromise(127);
-    });
-    child.on("exit", (code) => {
-      clearTimeout(timer);
-      resolvePromise(code ?? 1);
-    });
+  const child = spawn(playwrightBin, ["test", "-c", CONFIG_REL], {
+    cwd: webDir,
+    env,
+    stdio: ["ignore", "pipe", "pipe"],
+    // .bin/playwright is a shell shim on win32 (no .exe), so it needs a
+    // shell to resolve; shell mode has no process groups, so detach only
+    // on POSIX where signalChildTree can use them for whole-tree teardown.
+    ...(isWindows ? { shell: true } : { detached: true })
   });
+  const outcome = await waitForBrowserChild(child, {
+    timeoutMs: killTimeoutMs,
+    onLog: input.onLog
+  });
+  if (outcome.interruptedBy) {
+    return unavailable(`Playwright run interrupted by ${outcome.interruptedBy}`);
+  }
 
-  return buildBrowserReport(input.outDir, exitCode);
+  return buildBrowserReport(input.outDir, outcome.exitCode);
 }
 
 /**
