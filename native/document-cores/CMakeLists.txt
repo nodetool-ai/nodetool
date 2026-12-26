@@ -69,6 +69,30 @@ if(NOT MSVC)
     target_compile_options(nodetool_workflow_core PRIVATE -Wall -Wextra -Werror)
 endif()
 
+# Qt-free C++20 script document core.
+add_library(nodetool_script_core STATIC
+    script/script_core.cpp
+    script/script_c_abi.cpp)
+target_include_directories(nodetool_script_core
+    PUBLIC "${CMAKE_CURRENT_LIST_DIR}")
+target_compile_features(nodetool_script_core PUBLIC cxx_std_20)
+target_link_libraries(nodetool_script_core PUBLIC nodetool_document_cores_common)
+if(NOT MSVC)
+    target_compile_options(nodetool_script_core PRIVATE -Wall -Wextra -Werror)
+endif()
+
+# Qt-free C++20 storyboard document core.
+add_library(nodetool_storyboard_core STATIC
+    storyboard/storyboard_core.cpp
+    storyboard/storyboard_c_abi.cpp)
+target_include_directories(nodetool_storyboard_core
+    PUBLIC "${CMAKE_CURRENT_LIST_DIR}")
+target_compile_features(nodetool_storyboard_core PUBLIC cxx_std_20)
+target_link_libraries(nodetool_storyboard_core PUBLIC nodetool_document_cores_common)
+if(NOT MSVC)
+    target_compile_options(nodetool_storyboard_core PRIVATE -Wall -Wextra -Werror)
+endif()
+
 if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
     add_executable(tst_document_cores_common tests/tst_document_cores_common.cpp)
     target_link_libraries(tst_document_cores_common PRIVATE nodetool_document_cores_common)
@@ -83,6 +107,20 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
         target_compile_options(tst_workflow_core PRIVATE -Wall -Wextra -Werror)
     endif()
     add_test(NAME workflow_core COMMAND tst_workflow_core)
+
+    add_executable(tst_script_core tests/tst_script_core.cpp)
+    target_link_libraries(tst_script_core PRIVATE nodetool_script_core)
+    if(NOT MSVC)
+        target_compile_options(tst_script_core PRIVATE -Wall -Wextra -Werror)
+    endif()
+    add_test(NAME script_core COMMAND tst_script_core)
+
+    add_executable(tst_storyboard_core tests/tst_storyboard_core.cpp)
+    target_link_libraries(tst_storyboard_core PRIVATE nodetool_storyboard_core)
+    if(NOT MSVC)
+        target_compile_options(tst_storyboard_core PRIVATE -Wall -Wextra -Werror)
+    endif()
+    add_test(NAME storyboard_core COMMAND tst_storyboard_core)
 endif()
 
 if(NODETOOL_DOCUMENT_CORES_BUILD_CLI)
@@ -96,6 +134,18 @@ if(NODETOOL_DOCUMENT_CORES_BUILD_CLI)
     target_link_libraries(document_cores_workflow_cli PRIVATE nodetool_workflow_core)
     if(NOT MSVC)
         target_compile_options(document_cores_workflow_cli PRIVATE -Wall -Wextra -Werror)
+    endif()
+
+    add_executable(document_cores_script_cli tests/script_cli.cpp)
+    target_link_libraries(document_cores_script_cli PRIVATE nodetool_script_core)
+    if(NOT MSVC)
+        target_compile_options(document_cores_script_cli PRIVATE -Wall -Wextra -Werror)
+    endif()
+
+    add_executable(document_cores_storyboard_cli tests/storyboard_cli.cpp)
+    target_link_libraries(document_cores_storyboard_cli PRIVATE nodetool_storyboard_core)
+    if(NOT MSVC)
+        target_compile_options(document_cores_storyboard_cli PRIVATE -Wall -Wextra -Werror)
     endif()
 endif()
 
@@ -119,7 +169,9 @@ if(NODETOOL_DOCUMENT_CORES_BUILD_NAPI)
     add_library(nodetool_document_cores_napi MODULE napi/document_cores_napi.cpp)
     target_link_libraries(nodetool_document_cores_napi PRIVATE
         nodetool_document_cores_common
-        nodetool_workflow_core)
+        nodetool_workflow_core
+        nodetool_script_core
+        nodetool_storyboard_core)
     target_include_directories(nodetool_document_cores_napi SYSTEM PRIVATE "${NODETOOL_NODE_INCLUDE_DIR}")
     set_target_properties(nodetool_document_cores_napi PROPERTIES
         PREFIX ""

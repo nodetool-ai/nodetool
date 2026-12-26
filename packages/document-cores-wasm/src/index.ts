@@ -87,6 +87,74 @@ export interface WorkflowCoreModule {
   analyzeCode(code: string): DocumentCoreCallResult;
 }
 
+export interface ScriptDocumentHandle {
+  applyOp(
+    opJson: string,
+    idSeed: string,
+    batchOpIndex?: number
+  ): DocumentCoreCallResult;
+  applyBatch(opsJson: string, idSeed: string): DocumentCoreCallResult;
+  applyDelta(deltaJson: string): DocumentCoreCallResult;
+  getSnapshot(indent?: number): DocumentCoreCallResult;
+  isDisposed(): boolean;
+  dispose(): void;
+}
+
+export interface ScriptCoreModule {
+  readonly backend: DocumentCoreBackendKind;
+  readonly abiVersion: number;
+  createScriptHandle(initialJson?: string): ScriptDocumentHandle;
+  evaluateScriptOp(
+    initialJson: string,
+    opJson: string,
+    idSeed: string,
+    batchOpIndex?: number
+  ): DocumentCoreCallResult;
+  evaluateScriptBatch(
+    initialJson: string,
+    opsJson: string,
+    idSeed: string
+  ): DocumentCoreCallResult;
+  applyScriptDelta(
+    initialJson: string,
+    deltaJson: string
+  ): DocumentCoreCallResult;
+}
+
+export interface StoryboardDocumentHandle {
+  applyOp(
+    opJson: string,
+    idSeed: string,
+    batchOpIndex?: number
+  ): DocumentCoreCallResult;
+  applyBatch(opsJson: string, idSeed: string): DocumentCoreCallResult;
+  applyDelta(deltaJson: string): DocumentCoreCallResult;
+  getSnapshot(indent?: number): DocumentCoreCallResult;
+  isDisposed(): boolean;
+  dispose(): void;
+}
+
+export interface StoryboardCoreModule {
+  readonly backend: DocumentCoreBackendKind;
+  readonly abiVersion: number;
+  createStoryboardHandle(initialJson?: string): StoryboardDocumentHandle;
+  evaluateStoryboardOp(
+    initialJson: string,
+    opJson: string,
+    idSeed: string,
+    batchOpIndex?: number
+  ): DocumentCoreCallResult;
+  evaluateStoryboardBatch(
+    initialJson: string,
+    opsJson: string,
+    idSeed: string
+  ): DocumentCoreCallResult;
+  applyStoryboardDelta(
+    initialJson: string,
+    deltaJson: string
+  ): DocumentCoreCallResult;
+}
+
 export interface LoadWasmCoreOptions {
   /** Optional pre-fetched `.wasm` bytes (for browsers or custom bundlers). */
   readonly wasmBinary?: Uint8Array;
@@ -166,6 +234,60 @@ interface EmscriptenWorkflowInstance extends EmscriptenMemoryRuntime {
   _nt_wf_last_output_len(handlePtr: number): number;
 }
 
+interface EmscriptenScriptInstance extends EmscriptenMemoryRuntime {
+  _nt_script_create(): number;
+  _nt_script_dispose(handlePtr: number): void;
+  _nt_script_destroy(handlePtr: number): void;
+  _nt_script_is_disposed(handlePtr: number): number;
+  _nt_script_init(handlePtr: number, jsonPtr: number, jsonLen: number): number;
+  _nt_script_apply_op(
+    handlePtr: number,
+    opPtr: number,
+    opLen: number,
+    seedPtr: number,
+    seedLen: number,
+    batchOpIndex: bigint
+  ): number;
+  _nt_script_apply_batch(
+    handlePtr: number,
+    opsPtr: number,
+    opsLen: number,
+    seedPtr: number,
+    seedLen: number
+  ): number;
+  _nt_script_apply_delta(handlePtr: number, deltaPtr: number, deltaLen: number): number;
+  _nt_script_get_snapshot(handlePtr: number, indent: number): number;
+  _nt_script_last_output_ptr(handlePtr: number): number;
+  _nt_script_last_output_len(handlePtr: number): number;
+}
+
+interface EmscriptenStoryboardInstance extends EmscriptenMemoryRuntime {
+  _nt_sb_create(): number;
+  _nt_sb_dispose(handlePtr: number): void;
+  _nt_sb_destroy(handlePtr: number): void;
+  _nt_sb_is_disposed(handlePtr: number): number;
+  _nt_sb_init(handlePtr: number, jsonPtr: number, jsonLen: number): number;
+  _nt_sb_apply_op(
+    handlePtr: number,
+    opPtr: number,
+    opLen: number,
+    seedPtr: number,
+    seedLen: number,
+    batchOpIndex: bigint
+  ): number;
+  _nt_sb_apply_batch(
+    handlePtr: number,
+    opsPtr: number,
+    opsLen: number,
+    seedPtr: number,
+    seedLen: number
+  ): number;
+  _nt_sb_apply_delta(handlePtr: number, deltaPtr: number, deltaLen: number): number;
+  _nt_sb_get_snapshot(handlePtr: number, indent: number): number;
+  _nt_sb_last_output_ptr(handlePtr: number): number;
+  _nt_sb_last_output_len(handlePtr: number): number;
+}
+
 type EmscriptenFactory<T> = (moduleArg?: {
   wasmBinary?: Uint8Array;
   locateFile?: (path: string) => string;
@@ -220,6 +342,24 @@ function readSmokeOutput(instance: EmscriptenSmokeInstance, handlePtr: number): 
 function readWorkflowOutput(instance: EmscriptenWorkflowInstance, handlePtr: number): string {
   const outPtr = instance._nt_wf_last_output_ptr(handlePtr);
   const outLen = instance._nt_wf_last_output_len(handlePtr);
+  if (outPtr === 0 || outLen === 0) {
+    return "";
+  }
+  return instance.UTF8ToString(outPtr, outLen);
+}
+
+function readScriptOutput(instance: EmscriptenScriptInstance, handlePtr: number): string {
+  const outPtr = instance._nt_script_last_output_ptr(handlePtr);
+  const outLen = instance._nt_script_last_output_len(handlePtr);
+  if (outPtr === 0 || outLen === 0) {
+    return "";
+  }
+  return instance.UTF8ToString(outPtr, outLen);
+}
+
+function readStoryboardOutput(instance: EmscriptenStoryboardInstance, handlePtr: number): string {
+  const outPtr = instance._nt_sb_last_output_ptr(handlePtr);
+  const outLen = instance._nt_sb_last_output_len(handlePtr);
   if (outPtr === 0 || outLen === 0) {
     return "";
   }
@@ -475,6 +615,208 @@ function createWorkflowWasmHandle(
   return handle;
 }
 
+function createScriptWasmHandle(
+  instance: EmscriptenScriptInstance,
+  initialJson?: string
+): ScriptDocumentHandle {
+  const ptr = instance._nt_script_create();
+  if (ptr === 0) {
+    throw new Error("Failed to allocate WASM script handle");
+  }
+
+  if (initialJson !== undefined && initialJson.length > 0) {
+    const initStatus = withUtf8Buffer(instance, initialJson, (jsonPtr, jsonLen) =>
+      instance._nt_script_init(ptr, jsonPtr, jsonLen)
+    );
+    if (initStatus !== NT_DOC_STATUS.OK) {
+      const errJson = readScriptOutput(instance, ptr);
+      instance._nt_script_destroy(ptr);
+      throw new Error(errJson);
+    }
+  }
+
+  const token: FinalizerToken = {
+    destroy: (p) => instance._nt_script_destroy(p),
+    ptr,
+  };
+
+  const handle: ScriptDocumentHandle = {
+    applyOp(opJson: string, idSeed: string, batchOpIndex = 0): DocumentCoreCallResult {
+      if (token.ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      const batchBig = toNonNegativeBigInt(batchOpIndex, "batchOpIndex");
+      return withUtf8Buffer(instance, opJson, (opPtr, opLen) =>
+        withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) => {
+          const status = instance._nt_script_apply_op(
+            token.ptr,
+            opPtr,
+            opLen,
+            seedPtr,
+            seedLen,
+            batchBig
+          );
+          return { status, json: readScriptOutput(instance, token.ptr) };
+        })
+      );
+    },
+
+    applyBatch(opsJson: string, idSeed: string): DocumentCoreCallResult {
+      if (token.ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, opsJson, (opsPtr, opsLen) =>
+        withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) => {
+          const status = instance._nt_script_apply_batch(
+            token.ptr,
+            opsPtr,
+            opsLen,
+            seedPtr,
+            seedLen
+          );
+          return { status, json: readScriptOutput(instance, token.ptr) };
+        })
+      );
+    },
+
+    applyDelta(deltaJson: string): DocumentCoreCallResult {
+      if (token.ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, deltaJson, (dPtr, dLen) => {
+        const status = instance._nt_script_apply_delta(token.ptr, dPtr, dLen);
+        return { status, json: readScriptOutput(instance, token.ptr) };
+      });
+    },
+
+    getSnapshot(indent = 0): DocumentCoreCallResult {
+      if (token.ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      const status = instance._nt_script_get_snapshot(token.ptr, indent);
+      return { status, json: readScriptOutput(instance, token.ptr) };
+    },
+
+    isDisposed(): boolean {
+      return token.ptr === 0 || instance._nt_script_is_disposed(token.ptr) !== 0;
+    },
+
+    dispose(): void {
+      if (token.ptr === 0) {
+        return;
+      }
+      const currentPtr = token.ptr;
+      token.ptr = 0;
+      handleRegistry?.unregister(token);
+      instance._nt_script_destroy(currentPtr);
+    },
+  };
+
+  handleRegistry?.register(handle, token, token);
+  return handle;
+}
+
+function createStoryboardWasmHandle(
+  instance: EmscriptenStoryboardInstance,
+  initialJson?: string
+): StoryboardDocumentHandle {
+  const ptr = instance._nt_sb_create();
+  if (ptr === 0) {
+    throw new Error("Failed to allocate WASM storyboard handle");
+  }
+
+  if (initialJson !== undefined && initialJson.length > 0) {
+    const initStatus = withUtf8Buffer(instance, initialJson, (jsonPtr, jsonLen) =>
+      instance._nt_sb_init(ptr, jsonPtr, jsonLen)
+    );
+    if (initStatus !== NT_DOC_STATUS.OK) {
+      const errJson = readStoryboardOutput(instance, ptr);
+      instance._nt_sb_destroy(ptr);
+      throw new Error(errJson);
+    }
+  }
+
+  const token: FinalizerToken = {
+    destroy: (p) => instance._nt_sb_destroy(p),
+    ptr,
+  };
+
+  const handle: StoryboardDocumentHandle = {
+    applyOp(opJson: string, idSeed: string, batchOpIndex = 0): DocumentCoreCallResult {
+      if (token.ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      const batchBig = toNonNegativeBigInt(batchOpIndex, "batchOpIndex");
+      return withUtf8Buffer(instance, opJson, (opPtr, opLen) =>
+        withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) => {
+          const status = instance._nt_sb_apply_op(
+            token.ptr,
+            opPtr,
+            opLen,
+            seedPtr,
+            seedLen,
+            batchBig
+          );
+          return { status, json: readStoryboardOutput(instance, token.ptr) };
+        })
+      );
+    },
+
+    applyBatch(opsJson: string, idSeed: string): DocumentCoreCallResult {
+      if (token.ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, opsJson, (opsPtr, opsLen) =>
+        withUtf8Buffer(instance, idSeed, (seedPtr, seedLen) => {
+          const status = instance._nt_sb_apply_batch(
+            token.ptr,
+            opsPtr,
+            opsLen,
+            seedPtr,
+            seedLen
+          );
+          return { status, json: readStoryboardOutput(instance, token.ptr) };
+        })
+      );
+    },
+
+    applyDelta(deltaJson: string): DocumentCoreCallResult {
+      if (token.ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      return withUtf8Buffer(instance, deltaJson, (dPtr, dLen) => {
+        const status = instance._nt_sb_apply_delta(token.ptr, dPtr, dLen);
+        return { status, json: readStoryboardOutput(instance, token.ptr) };
+      });
+    },
+
+    getSnapshot(indent = 0): DocumentCoreCallResult {
+      if (token.ptr === 0) {
+        return { status: NT_DOC_STATUS.ERR_DISPOSED, json: DISPOSED_JSON };
+      }
+      const status = instance._nt_sb_get_snapshot(token.ptr, indent);
+      return { status, json: readStoryboardOutput(instance, token.ptr) };
+    },
+
+    isDisposed(): boolean {
+      return token.ptr === 0 || instance._nt_sb_is_disposed(token.ptr) !== 0;
+    },
+
+    dispose(): void {
+      if (token.ptr === 0) {
+        return;
+      }
+      const currentPtr = token.ptr;
+      token.ptr = 0;
+      handleRegistry?.unregister(token);
+      instance._nt_sb_destroy(currentPtr);
+    },
+  };
+
+  handleRegistry?.register(handle, token, token);
+  return handle;
+}
+
 async function readDefaultWasmBinary(fileName: string): Promise<Uint8Array> {
   const wasmUrl = new URL(`../wasm/${fileName}`, import.meta.url);
   const isNode = Boolean(globalThis.process?.versions?.node);
@@ -496,6 +838,8 @@ async function readDefaultWasmBinary(fileName: string): Promise<Uint8Array> {
 
 let cachedSmokeInstancePromise: Promise<EmscriptenSmokeInstance> | null = null;
 let cachedWorkflowInstancePromise: Promise<EmscriptenWorkflowInstance> | null = null;
+let cachedScriptInstancePromise: Promise<EmscriptenScriptInstance> | null = null;
+let cachedStoryboardInstancePromise: Promise<EmscriptenStoryboardInstance> | null = null;
 
 async function instantiateWasm<T>(
   jsName: string,
@@ -693,4 +1037,234 @@ export async function applyWorkflowDelta(
 ): Promise<DocumentCoreCallResult> {
   const mod = await loadWorkflowWasmCore(options);
   return mod.applyWorkflowDelta(initialJson, deltaJson);
+}
+
+/**
+ * Loads the code-split Phase 3 script WebAssembly document core module (`script.wasm`).
+ * All stateless helpers create and dispose a transient handle inside `finally`
+ * so server WASM fallback never leaks resident handles in linear memory.
+ */
+export async function loadScriptWasmCore(
+  options?: LoadWasmCoreOptions
+): Promise<ScriptCoreModule> {
+  let instancePromise: Promise<EmscriptenScriptInstance>;
+  if (options?.wasmBinary) {
+    instancePromise = instantiateWasm<EmscriptenScriptInstance>("script.mjs", "script.wasm", options);
+  } else {
+    cachedScriptInstancePromise ??= instantiateWasm<EmscriptenScriptInstance>("script.mjs", "script.wasm");
+    instancePromise = cachedScriptInstancePromise;
+  }
+  const instance = await instancePromise;
+
+  return {
+    backend: "wasm",
+    abiVersion: 8,
+
+    createScriptHandle(initialJson?: string): ScriptDocumentHandle {
+      return createScriptWasmHandle(instance, initialJson);
+    },
+
+    evaluateScriptOp(
+      initialJson: string,
+      opJson: string,
+      idSeed: string,
+      batchOpIndex = 0
+    ): DocumentCoreCallResult {
+      const handle = createScriptWasmHandle(instance, initialJson.length > 0 ? initialJson : undefined);
+      try {
+        return handle.applyOp(opJson, idSeed, batchOpIndex);
+      } finally {
+        handle.dispose();
+      }
+    },
+
+    evaluateScriptBatch(
+      initialJson: string,
+      opsJson: string,
+      idSeed: string
+    ): DocumentCoreCallResult {
+      const handle = createScriptWasmHandle(instance, initialJson.length > 0 ? initialJson : undefined);
+      try {
+        return handle.applyBatch(opsJson, idSeed);
+      } finally {
+        handle.dispose();
+      }
+    },
+
+    applyScriptDelta(initialJson: string, deltaJson: string): DocumentCoreCallResult {
+      const handle = createScriptWasmHandle(instance, initialJson.length > 0 ? initialJson : undefined);
+      try {
+        return handle.applyDelta(deltaJson);
+      } finally {
+        handle.dispose();
+      }
+    },
+  };
+}
+
+export async function loadScriptCore(
+  options?: LoadWasmCoreOptions
+): Promise<ScriptCoreModule> {
+  return loadScriptWasmCore(options);
+}
+
+export async function createScriptHandle(
+  initialJson?: string,
+  options?: LoadWasmCoreOptions
+): Promise<ScriptDocumentHandle> {
+  const mod = await loadScriptWasmCore(options);
+  return mod.createScriptHandle(initialJson);
+}
+
+export async function evaluateScriptOp(
+  initialJson: string,
+  opJson: string,
+  idSeed: string,
+  batchOpIndex = 0,
+  options?: LoadWasmCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadScriptWasmCore(options);
+  return mod.evaluateScriptOp(initialJson, opJson, idSeed, batchOpIndex);
+}
+
+export async function evaluateScriptBatch(
+  initialJson: string,
+  opsJson: string,
+  idSeed: string,
+  options?: LoadWasmCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadScriptWasmCore(options);
+  return mod.evaluateScriptBatch(initialJson, opsJson, idSeed);
+}
+
+export async function applyScriptDelta(
+  initialJson: string,
+  deltaJson: string,
+  options?: LoadWasmCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadScriptWasmCore(options);
+  return mod.applyScriptDelta(initialJson, deltaJson);
+}
+
+/**
+ * Loads the code-split Phase 3 storyboard WebAssembly document core module (`storyboard.wasm`).
+ * All stateless helpers create and dispose a transient handle inside `finally`
+ * so server WASM fallback never leaks resident handles in linear memory.
+ */
+export async function loadStoryboardWasmCore(
+  options?: LoadWasmCoreOptions
+): Promise<StoryboardCoreModule> {
+  let instancePromise: Promise<EmscriptenStoryboardInstance>;
+  if (options?.wasmBinary) {
+    instancePromise = instantiateWasm<EmscriptenStoryboardInstance>(
+      "storyboard.mjs",
+      "storyboard.wasm",
+      options
+    );
+  } else {
+    cachedStoryboardInstancePromise ??= instantiateWasm<EmscriptenStoryboardInstance>(
+      "storyboard.mjs",
+      "storyboard.wasm"
+    );
+    instancePromise = cachedStoryboardInstancePromise;
+  }
+  const instance = await instancePromise;
+
+  return {
+    backend: "wasm",
+    abiVersion: 8,
+
+    createStoryboardHandle(initialJson?: string): StoryboardDocumentHandle {
+      return createStoryboardWasmHandle(instance, initialJson);
+    },
+
+    evaluateStoryboardOp(
+      initialJson: string,
+      opJson: string,
+      idSeed: string,
+      batchOpIndex = 0
+    ): DocumentCoreCallResult {
+      const handle = createStoryboardWasmHandle(
+        instance,
+        initialJson.length > 0 ? initialJson : undefined
+      );
+      try {
+        return handle.applyOp(opJson, idSeed, batchOpIndex);
+      } finally {
+        handle.dispose();
+      }
+    },
+
+    evaluateStoryboardBatch(
+      initialJson: string,
+      opsJson: string,
+      idSeed: string
+    ): DocumentCoreCallResult {
+      const handle = createStoryboardWasmHandle(
+        instance,
+        initialJson.length > 0 ? initialJson : undefined
+      );
+      try {
+        return handle.applyBatch(opsJson, idSeed);
+      } finally {
+        handle.dispose();
+      }
+    },
+
+    applyStoryboardDelta(initialJson: string, deltaJson: string): DocumentCoreCallResult {
+      const handle = createStoryboardWasmHandle(
+        instance,
+        initialJson.length > 0 ? initialJson : undefined
+      );
+      try {
+        return handle.applyDelta(deltaJson);
+      } finally {
+        handle.dispose();
+      }
+    },
+  };
+}
+
+export async function loadStoryboardCore(
+  options?: LoadWasmCoreOptions
+): Promise<StoryboardCoreModule> {
+  return loadStoryboardWasmCore(options);
+}
+
+export async function createStoryboardHandle(
+  initialJson?: string,
+  options?: LoadWasmCoreOptions
+): Promise<StoryboardDocumentHandle> {
+  const mod = await loadStoryboardWasmCore(options);
+  return mod.createStoryboardHandle(initialJson);
+}
+
+export async function evaluateStoryboardOp(
+  initialJson: string,
+  opJson: string,
+  idSeed: string,
+  batchOpIndex = 0,
+  options?: LoadWasmCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadStoryboardWasmCore(options);
+  return mod.evaluateStoryboardOp(initialJson, opJson, idSeed, batchOpIndex);
+}
+
+export async function evaluateStoryboardBatch(
+  initialJson: string,
+  opsJson: string,
+  idSeed: string,
+  options?: LoadWasmCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadStoryboardWasmCore(options);
+  return mod.evaluateStoryboardBatch(initialJson, opsJson, idSeed);
+}
+
+export async function applyStoryboardDelta(
+  initialJson: string,
+  deltaJson: string,
+  options?: LoadWasmCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadStoryboardWasmCore(options);
+  return mod.applyStoryboardDelta(initialJson, deltaJson);
 }

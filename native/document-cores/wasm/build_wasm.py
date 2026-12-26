@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build code-split wasm32 document cores (smoke and workflow) from native/document-cores/."""
+"""Build code-split wasm32 document cores (smoke, workflow, script, storyboard) from native/document-cores/."""
 import argparse
 import json
 import os
@@ -55,6 +55,52 @@ WORKFLOW_SOURCES = [
     "workflow/code_inference.cpp",
     "workflow/workflow_core.cpp",
     "workflow/workflow_c_abi.cpp",
+]
+
+SCRIPT_EXPORTED_FUNCTIONS = [
+    "_malloc",
+    "_free",
+    "_nt_script_create",
+    "_nt_script_dispose",
+    "_nt_script_destroy",
+    "_nt_script_is_disposed",
+    "_nt_script_init",
+    "_nt_script_apply_op",
+    "_nt_script_apply_batch",
+    "_nt_script_apply_delta",
+    "_nt_script_get_snapshot",
+    "_nt_script_last_output_ptr",
+    "_nt_script_last_output_len",
+]
+
+SCRIPT_SOURCES = [
+    "common/save_json.cpp",
+    "common/id_seed.cpp",
+    "script/script_core.cpp",
+    "script/script_c_abi.cpp",
+]
+
+STORYBOARD_EXPORTED_FUNCTIONS = [
+    "_malloc",
+    "_free",
+    "_nt_sb_create",
+    "_nt_sb_dispose",
+    "_nt_sb_destroy",
+    "_nt_sb_is_disposed",
+    "_nt_sb_init",
+    "_nt_sb_apply_op",
+    "_nt_sb_apply_batch",
+    "_nt_sb_apply_delta",
+    "_nt_sb_get_snapshot",
+    "_nt_sb_last_output_ptr",
+    "_nt_sb_last_output_len",
+]
+
+STORYBOARD_SOURCES = [
+    "common/save_json.cpp",
+    "common/id_seed.cpp",
+    "storyboard/storyboard_core.cpp",
+    "storyboard/storyboard_c_abi.cpp",
 ]
 
 COMPILE_FLAGS = [
@@ -171,7 +217,7 @@ def main() -> int:
     parser.add_argument("--nlohmann-include", type=Path, default=None, help="Include directory containing nlohmann/json.hpp")
     parser.add_argument(
         "--target",
-        choices=("all", "smoke", "workflow"),
+        choices=("all", "smoke", "workflow", "script", "storyboard"),
         default="all",
         help="Which code-split wasm module(s) to build (default: all)",
     )
@@ -213,6 +259,38 @@ def main() -> int:
             sources=WORKFLOW_SOURCES,
             exported_functions=WORKFLOW_EXPORTED_FUNCTIONS,
             manifest_name="workflow.build.json",
+            compiler=compiler,
+            env=env,
+            core_root=core_root,
+            nlohmann_inc=nlohmann_inc,
+            out_dir=out_dir,
+            version_line=version_line,
+        )
+        if rc != 0:
+            return rc
+
+    if args.target in ("all", "script"):
+        rc = build_target(
+            name="script",
+            sources=SCRIPT_SOURCES,
+            exported_functions=SCRIPT_EXPORTED_FUNCTIONS,
+            manifest_name="script.build.json",
+            compiler=compiler,
+            env=env,
+            core_root=core_root,
+            nlohmann_inc=nlohmann_inc,
+            out_dir=out_dir,
+            version_line=version_line,
+        )
+        if rc != 0:
+            return rc
+
+    if args.target in ("all", "storyboard"):
+        rc = build_target(
+            name="storyboard",
+            sources=STORYBOARD_SOURCES,
+            exported_functions=STORYBOARD_EXPORTED_FUNCTIONS,
+            manifest_name="storyboard.build.json",
             compiler=compiler,
             env=env,
             core_root=core_root,

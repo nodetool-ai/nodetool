@@ -2,6 +2,8 @@
 #include <node_api.h>
 
 #include "common/c_abi.h"
+#include "script/script_c_abi.h"
+#include "storyboard/storyboard_c_abi.h"
 #include "workflow/workflow_c_abi.h"
 
 #include <cstdint>
@@ -23,8 +25,22 @@ struct WorkflowHandleDeleter {
     }
 };
 
+struct ScriptHandleDeleter {
+    void operator()(nt_script_handle_t* handle) const noexcept {
+        nt_script_destroy(handle);
+    }
+};
+
+struct StoryboardHandleDeleter {
+    void operator()(nt_sb_handle_t* handle) const noexcept {
+        nt_sb_destroy(handle);
+    }
+};
+
 using UniqueDocHandle = std::unique_ptr<nt_doc_handle_t, DocHandleDeleter>;
 using UniqueWorkflowHandle = std::unique_ptr<nt_wf_handle_t, WorkflowHandleDeleter>;
+using UniqueScriptHandle = std::unique_ptr<nt_script_handle_t, ScriptHandleDeleter>;
+using UniqueStoryboardHandle = std::unique_ptr<nt_sb_handle_t, StoryboardHandleDeleter>;
 
 // Owned by the JS smoke handle wrapper via napi_wrap and reclaimed by finalizeHandleBox.
 // Thread affinity: Node-API JavaScript main/worker isolate thread only.
@@ -36,6 +52,18 @@ struct NapiHandleBox {
 // Thread affinity: Node-API JavaScript main/worker isolate thread only.
 struct NapiWorkflowHandleBox {
     UniqueWorkflowHandle handle;
+};
+
+// Owned by the JS script handle wrapper via napi_wrap and reclaimed by finalizeScriptHandleBox.
+// Thread affinity: Node-API JavaScript main/worker isolate thread only.
+struct NapiScriptHandleBox {
+    UniqueScriptHandle handle;
+};
+
+// Owned by the JS storyboard handle wrapper via napi_wrap and reclaimed by finalizeStoryboardHandleBox.
+// Thread affinity: Node-API JavaScript main/worker isolate thread only.
+struct NapiStoryboardHandleBox {
+    UniqueStoryboardHandle handle;
 };
 
 constexpr std::string_view kDisposedJson =
@@ -159,12 +187,34 @@ napi_value makeResultFromWorkflowHandle(napi_env env, nt_doc_status_t status, co
         std::string_view(nt_wf_last_output_ptr(handle), nt_wf_last_output_len(handle)));
 }
 
+napi_value makeResultFromScriptHandle(napi_env env, nt_doc_status_t status, const nt_script_handle_t* handle) {
+    return makeCallResult(
+        env,
+        status,
+        std::string_view(nt_script_last_output_ptr(handle), nt_script_last_output_len(handle)));
+}
+
+napi_value makeResultFromStoryboardHandle(napi_env env, nt_doc_status_t status, const nt_sb_handle_t* handle) {
+    return makeCallResult(
+        env,
+        status,
+        std::string_view(nt_sb_last_output_ptr(handle), nt_sb_last_output_len(handle)));
+}
+
 void finalizeHandleBox(napi_env /*env*/, void* finalizeData, void* /*finalizeHint*/) {
     std::unique_ptr<NapiHandleBox> owned(static_cast<NapiHandleBox*>(finalizeData));
 }
 
 void finalizeWorkflowHandleBox(napi_env /*env*/, void* finalizeData, void* /*finalizeHint*/) {
     std::unique_ptr<NapiWorkflowHandleBox> owned(static_cast<NapiWorkflowHandleBox*>(finalizeData));
+}
+
+void finalizeScriptHandleBox(napi_env /*env*/, void* finalizeData, void* /*finalizeHint*/) {
+    std::unique_ptr<NapiScriptHandleBox> owned(static_cast<NapiScriptHandleBox*>(finalizeData));
+}
+
+void finalizeStoryboardHandleBox(napi_env /*env*/, void* finalizeData, void* /*finalizeHint*/) {
+    std::unique_ptr<NapiStoryboardHandleBox> owned(static_cast<NapiStoryboardHandleBox*>(finalizeData));
 }
 
 NapiHandleBox* unwrapBox(napi_env env, napi_value thisArg) {
@@ -181,6 +231,22 @@ NapiWorkflowHandleBox* unwrapWorkflowBox(napi_env env, napi_value thisArg) {
         return nullptr;
     }
     return static_cast<NapiWorkflowHandleBox*>(raw);
+}
+
+NapiScriptHandleBox* unwrapScriptBox(napi_env env, napi_value thisArg) {
+    void* raw = nullptr;
+    if (napi_unwrap(env, thisArg, &raw) != napi_ok) {
+        return nullptr;
+    }
+    return static_cast<NapiScriptHandleBox*>(raw);
+}
+
+NapiStoryboardHandleBox* unwrapStoryboardBox(napi_env env, napi_value thisArg) {
+    void* raw = nullptr;
+    if (napi_unwrap(env, thisArg, &raw) != napi_ok) {
+        return nullptr;
+    }
+    return static_cast<NapiStoryboardHandleBox*>(raw);
 }
 
 // ── Phase 0 Smoke handle methods ────────────────────────────────────────────
@@ -849,6 +915,578 @@ napi_value statelessAnalyzeCode(napi_env env, napi_callback_info info) {
     return makeResultFromWorkflowHandle(env, status, handle.get());
 }
 
+// ── Phase 3 Script handle methods & stateless evaluators ────────────────────
+
+napi_value scriptHandleApplyOp(napi_env env, napi_callback_info info) {
+    size_t argc = 3;
+    napi_value argv[3] = {nullptr, nullptr, nullptr};
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, &argc, argv, &thisArg, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    NapiScriptHandleBox* box = unwrapScriptBox(env, thisArg);
+    if (box == nullptr || !box->handle) {
+        return makeCallResult(env, NT_DOC_ERR_DISPOSED, kDisposedJson);
+    }
+    if (argc < 2U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "applyOp(opJson, idSeed, batchOpIndex?) requires at least 2 arguments");
+        return nullptr;
+    }
+    std::string opJson;
+    std::string idSeed;
+    std::uint64_t batchOpIndex = 0;
+    if (!readUtf8String(env, argv[0], opJson) ||
+        !readUtf8String(env, argv[1], idSeed) ||
+        !readOptionalUint64(env, argc, argv, 2U, 0, batchOpIndex)) {
+        return nullptr;
+    }
+    const nt_doc_status_t status = nt_script_apply_op(
+        box->handle.get(),
+        opJson.data(), opJson.size(),
+        idSeed.data(), idSeed.size(),
+        batchOpIndex);
+    return makeResultFromScriptHandle(env, status, box->handle.get());
+}
+
+napi_value scriptHandleApplyBatch(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value argv[2] = {nullptr, nullptr};
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, &argc, argv, &thisArg, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    NapiScriptHandleBox* box = unwrapScriptBox(env, thisArg);
+    if (box == nullptr || !box->handle) {
+        return makeCallResult(env, NT_DOC_ERR_DISPOSED, kDisposedJson);
+    }
+    if (argc < 2U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "applyBatch(opsJson, idSeed) requires 2 arguments");
+        return nullptr;
+    }
+    std::string opsJson;
+    std::string idSeed;
+    if (!readUtf8String(env, argv[0], opsJson) ||
+        !readUtf8String(env, argv[1], idSeed)) {
+        return nullptr;
+    }
+    const nt_doc_status_t status = nt_script_apply_batch(
+        box->handle.get(),
+        opsJson.data(), opsJson.size(),
+        idSeed.data(), idSeed.size());
+    return makeResultFromScriptHandle(env, status, box->handle.get());
+}
+
+napi_value scriptHandleApplyDelta(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value argv[1] = {nullptr};
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, &argc, argv, &thisArg, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    NapiScriptHandleBox* box = unwrapScriptBox(env, thisArg);
+    if (box == nullptr || !box->handle) {
+        return makeCallResult(env, NT_DOC_ERR_DISPOSED, kDisposedJson);
+    }
+    if (argc < 1U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "applyDelta(deltaJson) requires 1 argument");
+        return nullptr;
+    }
+    std::string deltaJson;
+    if (!readUtf8String(env, argv[0], deltaJson)) {
+        return nullptr;
+    }
+    const nt_doc_status_t status = nt_script_apply_delta(
+        box->handle.get(), deltaJson.data(), deltaJson.size());
+    return makeResultFromScriptHandle(env, status, box->handle.get());
+}
+
+napi_value scriptHandleGetSnapshot(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value argv[1] = {nullptr};
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, &argc, argv, &thisArg, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    NapiScriptHandleBox* box = unwrapScriptBox(env, thisArg);
+    if (box == nullptr || !box->handle) {
+        return makeCallResult(env, NT_DOC_ERR_DISPOSED, kDisposedJson);
+    }
+    std::int32_t indent = 0;
+    if (!readInt32OrDefault(env, argc, argv, 0U, 0, indent)) {
+        return nullptr;
+    }
+    const nt_doc_status_t status = nt_script_get_snapshot(box->handle.get(), indent);
+    return makeResultFromScriptHandle(env, status, box->handle.get());
+}
+
+napi_value scriptHandleIsDisposed(napi_env env, napi_callback_info info) {
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, nullptr, nullptr, &thisArg, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    NapiScriptHandleBox* box = unwrapScriptBox(env, thisArg);
+    const bool disposed = (box == nullptr || !box->handle || nt_script_is_disposed(box->handle.get()) != 0);
+    napi_value result = nullptr;
+    (void)napi_get_boolean(env, disposed, &result);
+    return result;
+}
+
+napi_value scriptHandleDispose(napi_env env, napi_callback_info info) {
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, nullptr, nullptr, &thisArg, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    NapiScriptHandleBox* box = unwrapScriptBox(env, thisArg);
+    if (box != nullptr && box->handle) {
+        box->handle.reset();
+    }
+    napi_value undef = nullptr;
+    (void)napi_get_undefined(env, &undef);
+    return undef;
+}
+
+napi_value createScriptHandle(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value argv[1] = {nullptr};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    std::string initialJson;
+    if (!readOptionalUtf8String(env, argc, argv, 0U, initialJson)) {
+        return nullptr;
+    }
+    UniqueScriptHandle rawHandle(nt_script_create());
+    if (!rawHandle) {
+        napi_throw_error(env, "ERR_OUT_OF_MEMORY", "Failed to allocate native script handle");
+        return nullptr;
+    }
+    if (!initialJson.empty()) {
+        const nt_doc_status_t initStatus = nt_script_init(
+            rawHandle.get(), initialJson.data(), initialJson.size());
+        if (initStatus != NT_DOC_OK) {
+            const std::string errMsg(
+                nt_script_last_output_ptr(rawHandle.get()),
+                nt_script_last_output_len(rawHandle.get()));
+            napi_throw_error(env, "ERR_INVALID_DOCUMENT", errMsg.c_str());
+            return nullptr;
+        }
+    }
+
+    napi_value jsHandle = nullptr;
+    if (napi_create_object(env, &jsHandle) != napi_ok) {
+        return nullptr;
+    }
+    const napi_property_descriptor methods[] = {
+        {"applyOp", nullptr, scriptHandleApplyOp, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"applyBatch", nullptr, scriptHandleApplyBatch, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"applyDelta", nullptr, scriptHandleApplyDelta, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"getSnapshot", nullptr, scriptHandleGetSnapshot, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"isDisposed", nullptr, scriptHandleIsDisposed, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"dispose", nullptr, scriptHandleDispose, nullptr, nullptr, nullptr, napi_default, nullptr},
+    };
+    if (napi_define_properties(env, jsHandle, sizeof(methods) / sizeof(methods[0]), methods) != napi_ok) {
+        return nullptr;
+    }
+
+    auto box = std::make_unique<NapiScriptHandleBox>();
+    box->handle = std::move(rawHandle);
+    if (napi_wrap(env, jsHandle, box.get(), finalizeScriptHandleBox, nullptr, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    (void)box.release();
+    return jsHandle;
+}
+
+napi_value statelessEvaluateScriptOp(napi_env env, napi_callback_info info) {
+    size_t argc = 4;
+    napi_value argv[4] = {nullptr, nullptr, nullptr, nullptr};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    if (argc < 3U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "evaluateScriptOp(initialJson, opJson, idSeed, batchOpIndex?) requires at least 3 arguments");
+        return nullptr;
+    }
+    std::string initialJson;
+    std::string opJson;
+    std::string idSeed;
+    std::uint64_t batchOpIndex = 0;
+    if (!readUtf8String(env, argv[0], initialJson) ||
+        !readUtf8String(env, argv[1], opJson) ||
+        !readUtf8String(env, argv[2], idSeed) ||
+        !readOptionalUint64(env, argc, argv, 3U, 0, batchOpIndex)) {
+        return nullptr;
+    }
+    UniqueScriptHandle handle(nt_script_create());
+    if (!handle) {
+        return makeCallResult(env, NT_DOC_ERR_OUT_OF_MEMORY, kOomJson);
+    }
+    if (!initialJson.empty()) {
+        const nt_doc_status_t initStatus = nt_script_init(handle.get(), initialJson.data(), initialJson.size());
+        if (initStatus != NT_DOC_OK) {
+            return makeResultFromScriptHandle(env, initStatus, handle.get());
+        }
+    }
+    const nt_doc_status_t status = nt_script_apply_op(
+        handle.get(),
+        opJson.data(), opJson.size(),
+        idSeed.data(), idSeed.size(),
+        batchOpIndex);
+    return makeResultFromScriptHandle(env, status, handle.get());
+}
+
+napi_value statelessEvaluateScriptBatch(napi_env env, napi_callback_info info) {
+    size_t argc = 3;
+    napi_value argv[3] = {nullptr, nullptr, nullptr};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    if (argc < 3U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "evaluateScriptBatch(initialJson, opsJson, idSeed) requires 3 arguments");
+        return nullptr;
+    }
+    std::string initialJson;
+    std::string opsJson;
+    std::string idSeed;
+    if (!readUtf8String(env, argv[0], initialJson) ||
+        !readUtf8String(env, argv[1], opsJson) ||
+        !readUtf8String(env, argv[2], idSeed)) {
+        return nullptr;
+    }
+    UniqueScriptHandle handle(nt_script_create());
+    if (!handle) {
+        return makeCallResult(env, NT_DOC_ERR_OUT_OF_MEMORY, kOomJson);
+    }
+    if (!initialJson.empty()) {
+        const nt_doc_status_t initStatus = nt_script_init(handle.get(), initialJson.data(), initialJson.size());
+        if (initStatus != NT_DOC_OK) {
+            return makeResultFromScriptHandle(env, initStatus, handle.get());
+        }
+    }
+    const nt_doc_status_t status = nt_script_apply_batch(
+        handle.get(),
+        opsJson.data(), opsJson.size(),
+        idSeed.data(), idSeed.size());
+    return makeResultFromScriptHandle(env, status, handle.get());
+}
+
+napi_value statelessApplyScriptDelta(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value argv[2] = {nullptr, nullptr};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    if (argc < 2U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "applyScriptDelta(initialJson, deltaJson) requires 2 arguments");
+        return nullptr;
+    }
+    std::string initialJson;
+    std::string deltaJson;
+    if (!readUtf8String(env, argv[0], initialJson) ||
+        !readUtf8String(env, argv[1], deltaJson)) {
+        return nullptr;
+    }
+    UniqueScriptHandle handle(nt_script_create());
+    if (!handle) {
+        return makeCallResult(env, NT_DOC_ERR_OUT_OF_MEMORY, kOomJson);
+    }
+    if (!initialJson.empty()) {
+        const nt_doc_status_t initStatus = nt_script_init(handle.get(), initialJson.data(), initialJson.size());
+        if (initStatus != NT_DOC_OK) {
+            return makeResultFromScriptHandle(env, initStatus, handle.get());
+        }
+    }
+    const nt_doc_status_t status = nt_script_apply_delta(
+        handle.get(), deltaJson.data(), deltaJson.size());
+    return makeResultFromScriptHandle(env, status, handle.get());
+}
+
+// ── Phase 3 Storyboard handle methods & stateless evaluators ────────────────
+
+napi_value sbHandleApplyOp(napi_env env, napi_callback_info info) {
+    size_t argc = 3;
+    napi_value argv[3] = {nullptr, nullptr, nullptr};
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, &argc, argv, &thisArg, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    NapiStoryboardHandleBox* box = unwrapStoryboardBox(env, thisArg);
+    if (box == nullptr || !box->handle) {
+        return makeCallResult(env, NT_DOC_ERR_DISPOSED, kDisposedJson);
+    }
+    if (argc < 2U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "applyOp(opJson, idSeed, batchOpIndex?) requires at least 2 arguments");
+        return nullptr;
+    }
+    std::string opJson;
+    std::string idSeed;
+    std::uint64_t batchOpIndex = 0;
+    if (!readUtf8String(env, argv[0], opJson) ||
+        !readUtf8String(env, argv[1], idSeed) ||
+        !readOptionalUint64(env, argc, argv, 2U, 0, batchOpIndex)) {
+        return nullptr;
+    }
+    const nt_doc_status_t status = nt_sb_apply_op(
+        box->handle.get(),
+        opJson.data(), opJson.size(),
+        idSeed.data(), idSeed.size(),
+        batchOpIndex);
+    return makeResultFromStoryboardHandle(env, status, box->handle.get());
+}
+
+napi_value sbHandleApplyBatch(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value argv[2] = {nullptr, nullptr};
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, &argc, argv, &thisArg, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    NapiStoryboardHandleBox* box = unwrapStoryboardBox(env, thisArg);
+    if (box == nullptr || !box->handle) {
+        return makeCallResult(env, NT_DOC_ERR_DISPOSED, kDisposedJson);
+    }
+    if (argc < 2U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "applyBatch(opsJson, idSeed) requires 2 arguments");
+        return nullptr;
+    }
+    std::string opsJson;
+    std::string idSeed;
+    if (!readUtf8String(env, argv[0], opsJson) ||
+        !readUtf8String(env, argv[1], idSeed)) {
+        return nullptr;
+    }
+    const nt_doc_status_t status = nt_sb_apply_batch(
+        box->handle.get(),
+        opsJson.data(), opsJson.size(),
+        idSeed.data(), idSeed.size());
+    return makeResultFromStoryboardHandle(env, status, box->handle.get());
+}
+
+napi_value sbHandleApplyDelta(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value argv[1] = {nullptr};
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, &argc, argv, &thisArg, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    NapiStoryboardHandleBox* box = unwrapStoryboardBox(env, thisArg);
+    if (box == nullptr || !box->handle) {
+        return makeCallResult(env, NT_DOC_ERR_DISPOSED, kDisposedJson);
+    }
+    if (argc < 1U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "applyDelta(deltaJson) requires 1 argument");
+        return nullptr;
+    }
+    std::string deltaJson;
+    if (!readUtf8String(env, argv[0], deltaJson)) {
+        return nullptr;
+    }
+    const nt_doc_status_t status = nt_sb_apply_delta(
+        box->handle.get(), deltaJson.data(), deltaJson.size());
+    return makeResultFromStoryboardHandle(env, status, box->handle.get());
+}
+
+napi_value sbHandleGetSnapshot(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value argv[1] = {nullptr};
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, &argc, argv, &thisArg, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    NapiStoryboardHandleBox* box = unwrapStoryboardBox(env, thisArg);
+    if (box == nullptr || !box->handle) {
+        return makeCallResult(env, NT_DOC_ERR_DISPOSED, kDisposedJson);
+    }
+    std::int32_t indent = 0;
+    if (!readInt32OrDefault(env, argc, argv, 0U, 0, indent)) {
+        return nullptr;
+    }
+    const nt_doc_status_t status = nt_sb_get_snapshot(box->handle.get(), indent);
+    return makeResultFromStoryboardHandle(env, status, box->handle.get());
+}
+
+napi_value sbHandleIsDisposed(napi_env env, napi_callback_info info) {
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, nullptr, nullptr, &thisArg, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    NapiStoryboardHandleBox* box = unwrapStoryboardBox(env, thisArg);
+    const bool disposed = (box == nullptr || !box->handle || nt_sb_is_disposed(box->handle.get()) != 0);
+    napi_value result = nullptr;
+    (void)napi_get_boolean(env, disposed, &result);
+    return result;
+}
+
+napi_value sbHandleDispose(napi_env env, napi_callback_info info) {
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, nullptr, nullptr, &thisArg, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    NapiStoryboardHandleBox* box = unwrapStoryboardBox(env, thisArg);
+    if (box != nullptr && box->handle) {
+        box->handle.reset();
+    }
+    napi_value undef = nullptr;
+    (void)napi_get_undefined(env, &undef);
+    return undef;
+}
+
+napi_value createStoryboardHandle(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value argv[1] = {nullptr};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    std::string initialJson;
+    if (!readOptionalUtf8String(env, argc, argv, 0U, initialJson)) {
+        return nullptr;
+    }
+    UniqueStoryboardHandle rawHandle(nt_sb_create());
+    if (!rawHandle) {
+        napi_throw_error(env, "ERR_OUT_OF_MEMORY", "Failed to allocate native storyboard handle");
+        return nullptr;
+    }
+    if (!initialJson.empty()) {
+        const nt_doc_status_t initStatus = nt_sb_init(
+            rawHandle.get(), initialJson.data(), initialJson.size());
+        if (initStatus != NT_DOC_OK) {
+            const std::string errMsg(
+                nt_sb_last_output_ptr(rawHandle.get()),
+                nt_sb_last_output_len(rawHandle.get()));
+            napi_throw_error(env, "ERR_INVALID_DOCUMENT", errMsg.c_str());
+            return nullptr;
+        }
+    }
+
+    napi_value jsHandle = nullptr;
+    if (napi_create_object(env, &jsHandle) != napi_ok) {
+        return nullptr;
+    }
+    const napi_property_descriptor methods[] = {
+        {"applyOp", nullptr, sbHandleApplyOp, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"applyBatch", nullptr, sbHandleApplyBatch, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"applyDelta", nullptr, sbHandleApplyDelta, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"getSnapshot", nullptr, sbHandleGetSnapshot, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"isDisposed", nullptr, sbHandleIsDisposed, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"dispose", nullptr, sbHandleDispose, nullptr, nullptr, nullptr, napi_default, nullptr},
+    };
+    if (napi_define_properties(env, jsHandle, sizeof(methods) / sizeof(methods[0]), methods) != napi_ok) {
+        return nullptr;
+    }
+
+    auto box = std::make_unique<NapiStoryboardHandleBox>();
+    box->handle = std::move(rawHandle);
+    if (napi_wrap(env, jsHandle, box.get(), finalizeStoryboardHandleBox, nullptr, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    (void)box.release();
+    return jsHandle;
+}
+
+napi_value statelessEvaluateStoryboardOp(napi_env env, napi_callback_info info) {
+    size_t argc = 4;
+    napi_value argv[4] = {nullptr, nullptr, nullptr, nullptr};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    if (argc < 3U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "evaluateStoryboardOp(initialJson, opJson, idSeed, batchOpIndex?) requires at least 3 arguments");
+        return nullptr;
+    }
+    std::string initialJson;
+    std::string opJson;
+    std::string idSeed;
+    std::uint64_t batchOpIndex = 0;
+    if (!readUtf8String(env, argv[0], initialJson) ||
+        !readUtf8String(env, argv[1], opJson) ||
+        !readUtf8String(env, argv[2], idSeed) ||
+        !readOptionalUint64(env, argc, argv, 3U, 0, batchOpIndex)) {
+        return nullptr;
+    }
+    UniqueStoryboardHandle handle(nt_sb_create());
+    if (!handle) {
+        return makeCallResult(env, NT_DOC_ERR_OUT_OF_MEMORY, kOomJson);
+    }
+    if (!initialJson.empty()) {
+        const nt_doc_status_t initStatus = nt_sb_init(handle.get(), initialJson.data(), initialJson.size());
+        if (initStatus != NT_DOC_OK) {
+            return makeResultFromStoryboardHandle(env, initStatus, handle.get());
+        }
+    }
+    const nt_doc_status_t status = nt_sb_apply_op(
+        handle.get(),
+        opJson.data(), opJson.size(),
+        idSeed.data(), idSeed.size(),
+        batchOpIndex);
+    return makeResultFromStoryboardHandle(env, status, handle.get());
+}
+
+napi_value statelessEvaluateStoryboardBatch(napi_env env, napi_callback_info info) {
+    size_t argc = 3;
+    napi_value argv[3] = {nullptr, nullptr, nullptr};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    if (argc < 3U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "evaluateStoryboardBatch(initialJson, opsJson, idSeed) requires 3 arguments");
+        return nullptr;
+    }
+    std::string initialJson;
+    std::string opsJson;
+    std::string idSeed;
+    if (!readUtf8String(env, argv[0], initialJson) ||
+        !readUtf8String(env, argv[1], opsJson) ||
+        !readUtf8String(env, argv[2], idSeed)) {
+        return nullptr;
+    }
+    UniqueStoryboardHandle handle(nt_sb_create());
+    if (!handle) {
+        return makeCallResult(env, NT_DOC_ERR_OUT_OF_MEMORY, kOomJson);
+    }
+    if (!initialJson.empty()) {
+        const nt_doc_status_t initStatus = nt_sb_init(handle.get(), initialJson.data(), initialJson.size());
+        if (initStatus != NT_DOC_OK) {
+            return makeResultFromStoryboardHandle(env, initStatus, handle.get());
+        }
+    }
+    const nt_doc_status_t status = nt_sb_apply_batch(
+        handle.get(),
+        opsJson.data(), opsJson.size(),
+        idSeed.data(), idSeed.size());
+    return makeResultFromStoryboardHandle(env, status, handle.get());
+}
+
+napi_value statelessApplyStoryboardDelta(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value argv[2] = {nullptr, nullptr};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    if (argc < 2U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "applyStoryboardDelta(initialJson, deltaJson) requires 2 arguments");
+        return nullptr;
+    }
+    std::string initialJson;
+    std::string deltaJson;
+    if (!readUtf8String(env, argv[0], initialJson) ||
+        !readUtf8String(env, argv[1], deltaJson)) {
+        return nullptr;
+    }
+    UniqueStoryboardHandle handle(nt_sb_create());
+    if (!handle) {
+        return makeCallResult(env, NT_DOC_ERR_OUT_OF_MEMORY, kOomJson);
+    }
+    if (!initialJson.empty()) {
+        const nt_doc_status_t initStatus = nt_sb_init(handle.get(), initialJson.data(), initialJson.size());
+        if (initStatus != NT_DOC_OK) {
+            return makeResultFromStoryboardHandle(env, initStatus, handle.get());
+        }
+    }
+    const nt_doc_status_t status = nt_sb_apply_delta(
+        handle.get(), deltaJson.data(), deltaJson.size());
+    return makeResultFromStoryboardHandle(env, status, handle.get());
+}
+
 napi_value initAddon(napi_env env, napi_value exports) {
     napi_value abiVersionVal = nullptr;
     napi_value backendVal = nullptr;
@@ -869,6 +1507,14 @@ napi_value initAddon(napi_env env, napi_value exports) {
         {"evaluateWorkflowBatch", nullptr, statelessEvaluateWorkflowBatch, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"applyWorkflowDelta", nullptr, statelessApplyWorkflowDelta, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"analyzeCode", nullptr, statelessAnalyzeCode, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"createScriptHandle", nullptr, createScriptHandle, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"evaluateScriptOp", nullptr, statelessEvaluateScriptOp, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"evaluateScriptBatch", nullptr, statelessEvaluateScriptBatch, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"applyScriptDelta", nullptr, statelessApplyScriptDelta, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"createStoryboardHandle", nullptr, createStoryboardHandle, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"evaluateStoryboardOp", nullptr, statelessEvaluateStoryboardOp, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"evaluateStoryboardBatch", nullptr, statelessEvaluateStoryboardBatch, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"applyStoryboardDelta", nullptr, statelessApplyStoryboardDelta, nullptr, nullptr, nullptr, napi_default, nullptr},
     };
     if (napi_define_properties(env, exports, sizeof(props) / sizeof(props[0]), props) != napi_ok) {
         return nullptr;

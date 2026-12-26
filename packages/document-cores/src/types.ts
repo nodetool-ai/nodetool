@@ -87,6 +87,74 @@ export interface WorkflowCoreModule {
   analyzeCode(code: string): DocumentCoreCallResult;
 }
 
+export interface ScriptDocumentHandle {
+  applyOp(
+    opJson: string,
+    idSeed: string,
+    batchOpIndex?: number
+  ): DocumentCoreCallResult;
+  applyBatch(opsJson: string, idSeed: string): DocumentCoreCallResult;
+  applyDelta(deltaJson: string): DocumentCoreCallResult;
+  getSnapshot(indent?: number): DocumentCoreCallResult;
+  isDisposed(): boolean;
+  dispose(): void;
+}
+
+export interface ScriptCoreModule {
+  readonly backend: DocumentCoreBackendKind;
+  readonly abiVersion: number;
+  createScriptHandle(initialJson?: string): ScriptDocumentHandle;
+  evaluateScriptOp(
+    initialJson: string,
+    opJson: string,
+    idSeed: string,
+    batchOpIndex?: number
+  ): DocumentCoreCallResult;
+  evaluateScriptBatch(
+    initialJson: string,
+    opsJson: string,
+    idSeed: string
+  ): DocumentCoreCallResult;
+  applyScriptDelta(
+    initialJson: string,
+    deltaJson: string
+  ): DocumentCoreCallResult;
+}
+
+export interface StoryboardDocumentHandle {
+  applyOp(
+    opJson: string,
+    idSeed: string,
+    batchOpIndex?: number
+  ): DocumentCoreCallResult;
+  applyBatch(opsJson: string, idSeed: string): DocumentCoreCallResult;
+  applyDelta(deltaJson: string): DocumentCoreCallResult;
+  getSnapshot(indent?: number): DocumentCoreCallResult;
+  isDisposed(): boolean;
+  dispose(): void;
+}
+
+export interface StoryboardCoreModule {
+  readonly backend: DocumentCoreBackendKind;
+  readonly abiVersion: number;
+  createStoryboardHandle(initialJson?: string): StoryboardDocumentHandle;
+  evaluateStoryboardOp(
+    initialJson: string,
+    opJson: string,
+    idSeed: string,
+    batchOpIndex?: number
+  ): DocumentCoreCallResult;
+  evaluateStoryboardBatch(
+    initialJson: string,
+    opsJson: string,
+    idSeed: string
+  ): DocumentCoreCallResult;
+  applyStoryboardDelta(
+    initialJson: string,
+    deltaJson: string
+  ): DocumentCoreCallResult;
+}
+
 export interface LoadDocumentCoreOptions {
   /** Force a specific backend instead of N-API with WASM fallback. */
   readonly preferBackend?: DocumentCoreBackendKind;

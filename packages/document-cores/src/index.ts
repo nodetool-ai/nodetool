@@ -6,6 +6,10 @@ import type {
   DocumentCoreCallResult,
   DocumentCoreModule,
   LoadDocumentCoreOptions,
+  ScriptCoreModule,
+  ScriptDocumentHandle,
+  StoryboardCoreModule,
+  StoryboardDocumentHandle,
   WorkflowCoreModule,
   WorkflowDocumentHandle,
 } from "./types.js";
@@ -17,8 +21,12 @@ export {
   type DocumentCoreModule,
   type LoadDocumentCoreOptions,
   type NtDocStatus,
+  type ScriptCoreModule,
+  type ScriptDocumentHandle,
   type SmokeCallResult,
   type SmokeDocumentHandle,
+  type StoryboardCoreModule,
+  type StoryboardDocumentHandle,
   type WorkflowCoreModule,
   type WorkflowDocumentHandle,
 } from "./types.js";
@@ -36,6 +44,10 @@ const SUPPORTED_PLATFORM_TARGETS = new Set([
 interface WasmPackageModule {
   loadSmokeWasmCore(options?: { readonly wasmBinary?: Uint8Array }): Promise<DocumentCoreModule>;
   loadWorkflowWasmCore(options?: { readonly wasmBinary?: Uint8Array }): Promise<WorkflowCoreModule>;
+  loadScriptWasmCore(options?: { readonly wasmBinary?: Uint8Array }): Promise<ScriptCoreModule>;
+  loadStoryboardWasmCore(options?: {
+    readonly wasmBinary?: Uint8Array;
+  }): Promise<StoryboardCoreModule>;
 }
 
 /**
@@ -77,6 +89,14 @@ interface RawNapiAddonShape {
   readonly evaluateWorkflowBatch?: unknown;
   readonly applyWorkflowDelta?: unknown;
   readonly analyzeCode?: unknown;
+  readonly createScriptHandle?: unknown;
+  readonly evaluateScriptOp?: unknown;
+  readonly evaluateScriptBatch?: unknown;
+  readonly applyScriptDelta?: unknown;
+  readonly createStoryboardHandle?: unknown;
+  readonly evaluateStoryboardOp?: unknown;
+  readonly evaluateStoryboardBatch?: unknown;
+  readonly applyStoryboardDelta?: unknown;
 }
 
 function hasAddonShape(cause: unknown): cause is RawNapiAddonShape {
@@ -110,6 +130,34 @@ function isValidWorkflowCoreModule(cause: unknown): cause is WorkflowCoreModule 
     typeof cause.evaluateWorkflowBatch === "function" &&
     typeof cause.applyWorkflowDelta === "function" &&
     typeof cause.analyzeCode === "function"
+  );
+}
+
+function isValidScriptCoreModule(cause: unknown): cause is ScriptCoreModule {
+  if (!hasAddonShape(cause)) {
+    return false;
+  }
+  return (
+    (cause.backend === "napi" || cause.backend === "wasm") &&
+    typeof cause.abiVersion === "number" &&
+    typeof cause.createScriptHandle === "function" &&
+    typeof cause.evaluateScriptOp === "function" &&
+    typeof cause.evaluateScriptBatch === "function" &&
+    typeof cause.applyScriptDelta === "function"
+  );
+}
+
+function isValidStoryboardCoreModule(cause: unknown): cause is StoryboardCoreModule {
+  if (!hasAddonShape(cause)) {
+    return false;
+  }
+  return (
+    (cause.backend === "napi" || cause.backend === "wasm") &&
+    typeof cause.abiVersion === "number" &&
+    typeof cause.createStoryboardHandle === "function" &&
+    typeof cause.evaluateStoryboardOp === "function" &&
+    typeof cause.evaluateStoryboardBatch === "function" &&
+    typeof cause.applyStoryboardDelta === "function"
   );
 }
 
@@ -304,4 +352,200 @@ export async function applyWorkflowDelta(
 ): Promise<DocumentCoreCallResult> {
   const mod = await loadWorkflowCore(options);
   return mod.applyWorkflowDelta(initialJson, deltaJson);
+}
+
+/**
+ * Attempts to load the native N-API v8 script core addon. Returns `null`
+ * when no matching `.node` addon is installed on this host.
+ */
+export function tryLoadNapiScriptCore(
+  options?: Pick<LoadDocumentCoreOptions, "napiPath">
+): ScriptCoreModule | null {
+  const loaded = tryLoadRawNapiAddon(options);
+  if (loaded === null) {
+    return null;
+  }
+  if (!isValidScriptCoreModule(loaded)) {
+    if (options?.napiPath ?? process.env.NODETOOL_DOCUMENT_CORES_NAPI_PATH) {
+      throw new Error("Invalid N-API script core module");
+    }
+    return null;
+  }
+  return loaded;
+}
+
+/**
+ * Loads the code-split WebAssembly script document core (`script.wasm`).
+ */
+export async function loadScriptWasmCore(
+  options?: Pick<LoadDocumentCoreOptions, "wasmBinary">
+): Promise<ScriptCoreModule> {
+  const mod = await importWasmPackage();
+  return mod.loadScriptWasmCore(options);
+}
+
+export async function loadWasmScriptCore(
+  options?: Pick<LoadDocumentCoreOptions, "wasmBinary">
+): Promise<ScriptCoreModule> {
+  return loadScriptWasmCore(options);
+}
+
+/**
+ * Loads the Phase 3 script core module: uses the native N-API v8 addon when
+ * present on the host, falling back automatically to code-split `script.wasm`.
+ */
+export async function loadScriptCore(
+  options?: LoadDocumentCoreOptions
+): Promise<ScriptCoreModule> {
+  if (options?.preferBackend === "wasm") {
+    return loadScriptWasmCore({ wasmBinary: options.wasmBinary });
+  }
+
+  const nativeCore = tryLoadNapiScriptCore({ napiPath: options?.napiPath });
+  if (nativeCore !== null) {
+    return nativeCore;
+  }
+
+  if (options?.preferBackend === "napi") {
+    const pkg = resolvePlatformPackageName() ?? `${process.platform}-${process.arch}`;
+    throw new Error(`Native N-API script core is unavailable for ${pkg}`);
+  }
+
+  return loadScriptWasmCore({ wasmBinary: options?.wasmBinary });
+}
+
+export async function createScriptHandle(
+  initialJson?: string,
+  options?: LoadDocumentCoreOptions
+): Promise<ScriptDocumentHandle> {
+  const mod = await loadScriptCore(options);
+  return mod.createScriptHandle(initialJson);
+}
+
+export async function evaluateScriptOp(
+  initialJson: string,
+  opJson: string,
+  idSeed: string,
+  batchOpIndex = 0,
+  options?: LoadDocumentCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadScriptCore(options);
+  return mod.evaluateScriptOp(initialJson, opJson, idSeed, batchOpIndex);
+}
+
+export async function evaluateScriptBatch(
+  initialJson: string,
+  opsJson: string,
+  idSeed: string,
+  options?: LoadDocumentCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadScriptCore(options);
+  return mod.evaluateScriptBatch(initialJson, opsJson, idSeed);
+}
+
+export async function applyScriptDelta(
+  initialJson: string,
+  deltaJson: string,
+  options?: LoadDocumentCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadScriptCore(options);
+  return mod.applyScriptDelta(initialJson, deltaJson);
+}
+
+/**
+ * Attempts to load the native N-API v8 storyboard core addon. Returns `null`
+ * when no matching `.node` addon is installed on this host.
+ */
+export function tryLoadNapiStoryboardCore(
+  options?: Pick<LoadDocumentCoreOptions, "napiPath">
+): StoryboardCoreModule | null {
+  const loaded = tryLoadRawNapiAddon(options);
+  if (loaded === null) {
+    return null;
+  }
+  if (!isValidStoryboardCoreModule(loaded)) {
+    if (options?.napiPath ?? process.env.NODETOOL_DOCUMENT_CORES_NAPI_PATH) {
+      throw new Error("Invalid N-API storyboard core module");
+    }
+    return null;
+  }
+  return loaded;
+}
+
+/**
+ * Loads the code-split WebAssembly storyboard document core (`storyboard.wasm`).
+ */
+export async function loadStoryboardWasmCore(
+  options?: Pick<LoadDocumentCoreOptions, "wasmBinary">
+): Promise<StoryboardCoreModule> {
+  const mod = await importWasmPackage();
+  return mod.loadStoryboardWasmCore(options);
+}
+
+export async function loadWasmStoryboardCore(
+  options?: Pick<LoadDocumentCoreOptions, "wasmBinary">
+): Promise<StoryboardCoreModule> {
+  return loadStoryboardWasmCore(options);
+}
+
+/**
+ * Loads the Phase 3 storyboard core module: uses the native N-API v8 addon when
+ * present on the host, falling back automatically to code-split `storyboard.wasm`.
+ */
+export async function loadStoryboardCore(
+  options?: LoadDocumentCoreOptions
+): Promise<StoryboardCoreModule> {
+  if (options?.preferBackend === "wasm") {
+    return loadStoryboardWasmCore({ wasmBinary: options.wasmBinary });
+  }
+
+  const nativeCore = tryLoadNapiStoryboardCore({ napiPath: options?.napiPath });
+  if (nativeCore !== null) {
+    return nativeCore;
+  }
+
+  if (options?.preferBackend === "napi") {
+    const pkg = resolvePlatformPackageName() ?? `${process.platform}-${process.arch}`;
+    throw new Error(`Native N-API storyboard core is unavailable for ${pkg}`);
+  }
+
+  return loadStoryboardWasmCore({ wasmBinary: options?.wasmBinary });
+}
+
+export async function createStoryboardHandle(
+  initialJson?: string,
+  options?: LoadDocumentCoreOptions
+): Promise<StoryboardDocumentHandle> {
+  const mod = await loadStoryboardCore(options);
+  return mod.createStoryboardHandle(initialJson);
+}
+
+export async function evaluateStoryboardOp(
+  initialJson: string,
+  opJson: string,
+  idSeed: string,
+  batchOpIndex = 0,
+  options?: LoadDocumentCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadStoryboardCore(options);
+  return mod.evaluateStoryboardOp(initialJson, opJson, idSeed, batchOpIndex);
+}
+
+export async function evaluateStoryboardBatch(
+  initialJson: string,
+  opsJson: string,
+  idSeed: string,
+  options?: LoadDocumentCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadStoryboardCore(options);
+  return mod.evaluateStoryboardBatch(initialJson, opsJson, idSeed);
+}
+
+export async function applyStoryboardDelta(
+  initialJson: string,
+  deltaJson: string,
+  options?: LoadDocumentCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadStoryboardCore(options);
+  return mod.applyStoryboardDelta(initialJson, deltaJson);
 }
