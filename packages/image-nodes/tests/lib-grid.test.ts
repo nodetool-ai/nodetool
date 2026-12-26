@@ -161,4 +161,46 @@ describe("lib-grid slicing", () => {
       expect(cursor).toBe(10);
     }
   });
+
+  it("SliceImageGrid clamps extract bounds when columns > width or rows > height", async () => {
+    const img = await makeGradientImage(2, 2);
+    const result = await runNode(".SliceImageGrid", {
+      image: img,
+      columns: 5,
+      rows: 4
+    });
+    const tiles = result.output as Array<Record<string, unknown>>;
+    expect(tiles).toHaveLength(20);
+
+    for (const tile of tiles) {
+      const p = placementOf(tile);
+      expect(p.x).toBeGreaterThanOrEqual(0);
+      expect(p.y).toBeGreaterThanOrEqual(0);
+      expect(p.width).toBeGreaterThanOrEqual(1);
+      expect(p.height).toBeGreaterThanOrEqual(1);
+      expect(p.x + p.width).toBeLessThanOrEqual(2);
+      expect(p.y + p.height).toBeLessThanOrEqual(2);
+      const decoded = await refToRgba(tile);
+      expect(decoded.width).toBe(p.width);
+      expect(decoded.height).toBe(p.height);
+    }
+  });
+
+  it("SliceImageGrid handles a 1x1 image with default 3x3 grid without throwing", async () => {
+    const img = await makeGradientImage(1, 1);
+    const result = await runNode(".SliceImageGrid", {
+      image: img,
+      columns: 0,
+      rows: 0
+    });
+    const tiles = result.output as Array<Record<string, unknown>>;
+    expect(tiles).toHaveLength(9);
+    for (const tile of tiles) {
+      const p = placementOf(tile);
+      expect(p.x).toBe(0);
+      expect(p.y).toBe(0);
+      expect(p.width).toBe(1);
+      expect(p.height).toBe(1);
+    }
+  });
 });
