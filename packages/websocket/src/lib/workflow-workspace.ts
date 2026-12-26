@@ -6,11 +6,12 @@
  * which object store backs a virtual workspace.
  */
 import { createLogger } from "@nodetool-ai/config";
-import { Project, type Asset } from "@nodetool-ai/models";
+import { Project, Workspace as WorkspaceRow, type Asset } from "@nodetool-ai/models";
 import {
   setWorkspaceChangeNotifier,
   setWorkspaceCloudStorage,
   usesCloudWorkspaces,
+  workspaceFromRow,
   type WorkspaceFileChange
 } from "@nodetool-ai/execution/service";
 import {
@@ -22,6 +23,7 @@ import {
   onDocumentFileStateChange,
   type DocumentFileStateChange
 } from "@nodetool-ai/project-services/document-file-sync";
+import { setGameWorkspaceResolver } from "@nodetool-ai/asset-services/asset-references";
 import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import { discardVideoProxy, scheduleVideoProxy } from "./video-proxy.js";
 import { cancelThumbnailRepair } from "./thumbnail-repair.js";
@@ -48,6 +50,14 @@ export function initWorkspaceStorage(): void {
   if (!usesCloudWorkspaces()) return;
   setWorkspaceCloudStorage(getAssetAdapter());
 }
+
+// Resolve dedicated game workspaces (local or virtual/cloud) during saved-game
+// asset reference scans (`CARBON-ASSET-TS-2`).
+setGameWorkspaceResolver(async (userId, workspaceId) => {
+  const row = await WorkspaceRow.find(userId, workspaceId);
+  if (!row) return null;
+  return workspaceFromRow(row);
+});
 
 /**
  * How long writes are pooled before the browser is told, in ms.

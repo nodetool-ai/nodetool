@@ -871,4 +871,65 @@ describe("TS-22: workspace fallback routes session entity and asset search inter
     expect(deleted).toBe(true);
     expect(daemonCalls).toEqual([]);
   });
+
+  it("CARBON-ASSET-TS-4: listEntities includes shipped system style presets and upsertEntity enforces systemEntityRefusal", async () => {
+    const wsBackend = new WorkspaceAssetBackend();
+    setAssetBackendResolver(() => wsBackend);
+
+    const presetId = "a1".padEnd(32, "0");
+    await Asset.create({
+      id: presetId,
+      user_id: "1",
+      project_id: "default",
+      name: "Cyberpunk Neon.png",
+      content_type: "image/png",
+      metadata: {
+        [ENTITY_METADATA_KEY]: {
+          kind: "style",
+          name: "Cyberpunk Neon",
+          descriptor: "neon rain, cyan and magenta rim lighting",
+          system: true,
+          source: { kind: "preset", key: "style:cyberpunk-neon" }
+        }
+      }
+    });
+
+    const userPictureId = "b1".padEnd(32, "0");
+    await Asset.create({
+      id: userPictureId,
+      user_id: "1",
+      project_id: "default",
+      name: "override.png",
+      content_type: "image/png"
+    });
+
+    const port = resolveSessionModelInterfaces("1");
+    const listed = await port.listEntities!({ userId: "1", kind: "style" });
+    expect(listed.map((e) => e.id)).toContain(presetId);
+
+    // Colliding by source.key or (kind, name) hits the system preset and refuses overwrite.
+    await expect(
+      port.upsertEntity!({
+        userId: "1",
+        imageAssetId: userPictureId,
+        kind: "style",
+        name: "Cyberpunk Neon",
+        descriptor: "hijacked",
+        source: { kind: "preset", key: "style:cyberpunk-neon" }
+      })
+    ).rejects.toThrow(/shipped style preset/i);
+
+    await expect(
+      port.upsertEntity!({
+        userId: "1",
+        imageAssetId: userPictureId,
+        kind: "style",
+        name: "Cyberpunk Neon",
+        descriptor: "hijacked by name"
+      })
+    ).rejects.toThrow(/shipped style preset/i);
+
+    const untouched = await Asset.find("1", userPictureId);
+    expect(untouched?.metadata?.[ENTITY_METADATA_KEY]).toBeUndefined();
+  });
 });

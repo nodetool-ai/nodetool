@@ -828,8 +828,34 @@ interface GameScanSource {
   readonly id: string;
   readonly name: string | null;
   readonly projectId: string;
+  readonly workspaceId: string | null;
   readonly workspacePath: string | null;
   readonly candidatePaths: readonly string[];
+}
+
+/**
+ * Host resolver that opens a dedicated game `Workspace` by `(userId, workspaceId)`
+ * (local or cloud/virtual, backed by `Workspace.find` + `workspaceFromRow`).
+ */
+export type GameWorkspaceResolver = (
+  userId: string,
+  workspaceId: string
+) => Promise<Workspace | null>;
+
+let gameWorkspaceResolver: GameWorkspaceResolver | null = null;
+
+/**
+ * Install the process-wide resolver used by `scanSavedFilesystemAssetReferences`
+ * to open dedicated cloud/virtual game workspaces (`CARBON-ASSET-TS-2`).
+ */
+export function setGameWorkspaceResolver(
+  resolver: GameWorkspaceResolver | null
+): void {
+  gameWorkspaceResolver = resolver;
+}
+
+export function getGameWorkspaceResolver(): GameWorkspaceResolver | null {
+  return gameWorkspaceResolver;
 }
 
 export interface SavedDbReferenceScanResult {
@@ -1153,6 +1179,7 @@ export async function findSavedDbAssetReferences(
           id: gameId,
           name: gameName,
           projectId,
+          workspaceId: wsId || null,
           workspacePath: wsPath,
           candidatePaths: [...candidates]
         });
@@ -1190,7 +1217,8 @@ export async function scanSavedFilesystemAssetReferences(
   scan: Pick<
     SavedDbReferenceScanResult,
     "deleting" | "entities" | "markdownSources" | "gameSources"
-  >
+  >,
+  options: { resolveGameWorkspace?: GameWorkspaceResolver | null } = {}
 ): Promise<AssetReferenceHit[]> {
   if (
     scan.deleting.size === 0 ||
@@ -1253,22 +1281,57 @@ export async function scanSavedFilesystemAssetReferences(
   }
 
   const projectFolders = new Map<string, Workspace>();
+  const gameWorkspaces = new Map<string, Workspace>();
+  const resolveGameWs =
+    options.resolveGameWorkspace !== undefined
+      ? options.resolveGameWorkspace
+      : gameWorkspaceResolver;
+
   for (const game of scan.gameSources) {
     const label = `Saved game document "${game.name || game.id}"`;
-    const localWsPath =
-      game.workspacePath && isAbsolute(game.workspacePath)
-        ? game.workspacePath
-        : null;
-    let projectWorkspace: Workspace | null = null;
-    if (!localWsPath) {
+    let localWsPath: string | null = null;
+    let targetWorkspace: Workspace | null = null;
+
+    if (game.workspaceId) {
+      if (resolveGameWs) {
+        const cached = gameWorkspaces.get(game.workspaceId);
+        if (cached) {
+          targetWorkspace = cached;
+        } else {
+          let resolved: Workspace | null;
+          try {
+            resolved = await resolveGameWs(userId, game.workspaceId);
+          } catch (error) {
+            throw new AssetReferenceCheckUnavailableError(
+              `${label} could not be checked for asset references: ${
+                error instanceof Error ? error.message : String(error)
+              }`
+            );
+          }
+          if (!resolved) {
+            throw new AssetReferenceCheckUnavailableError(
+              `${label} could not be checked for asset references: game workspace ${game.workspaceId} is unavailable`
+            );
+          }
+          gameWorkspaces.set(game.workspaceId, resolved);
+          targetWorkspace = resolved;
+        }
+      } else if (game.workspacePath && isAbsolute(game.workspacePath)) {
+        localWsPath = game.workspacePath;
+      } else {
+        throw new AssetReferenceCheckUnavailableError(
+          `${label} could not be checked for asset references: game workspace ${game.workspaceId} cannot be resolved`
+        );
+      }
+    } else {
       const cached = projectFolders.get(game.projectId);
       if (cached) {
-        projectWorkspace = cached;
+        targetWorkspace = cached;
       } else {
         try {
           const resolved = await requireProjectFolder(game.projectId, userId);
           projectFolders.set(game.projectId, resolved.workspace);
-          projectWorkspace = resolved.workspace;
+          targetWorkspace = resolved.workspace;
         } catch (error) {
           throw new AssetReferenceCheckUnavailableError(
             `${label} could not be checked for asset references: ${
@@ -1289,9 +1352,9 @@ export async function scanSavedFilesystemAssetReferences(
           MAX_GAME_REFERENCE_BYTES,
           label
         );
-      } else if (projectWorkspace) {
+      } else if (targetWorkspace) {
         bytes = await readWorkspaceReferenceFileChecked(
-          projectWorkspace,
+          targetWorkspace,
           rel,
           MAX_GAME_REFERENCE_BYTES,
           label

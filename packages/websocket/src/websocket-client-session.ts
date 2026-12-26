@@ -67,6 +67,7 @@ import {
   encodeNativeAudioChunks,
   primaryTextOutputName
 } from "./session/asset-autosave.js";
+import { externalAssetsAvailable } from "./lib/external-assets.js";
 import { attachLocalPaths } from "./lib/local-paths.js";
 import {
   buildChatAgentSystemPrompt,
@@ -997,7 +998,7 @@ export class WebSocketClientSession implements ClientSession {
     message = encodeNativeAudioChunks(message);
 
     // A native client on this machine asked for the files behind media refs.
-    if (this.localPaths && this.userId) {
+    if (this.localPaths && this.userId && externalAssetsAvailable(this.userId)) {
       message = await attachLocalPaths(message, this.userId);
     }
 

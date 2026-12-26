@@ -292,10 +292,10 @@ describe("WebSocket local paths", () => {
   });
 
   function commandRouter(setLocalPaths: (enabled: boolean) => void): CommandRouter {
-    // SAFETY: set_local_paths reads only the session's app scope and the
+    // SAFETY: set_local_paths reads only the session's userId, app scope, and the
     // host's setter.
     return new CommandRouter({
-      session: { appSession: null },
+      session: { userId: "1", appSession: null },
       host: { setLocalPaths },
       jobs: { resolveJobControl: () => null, activeJobIds: () => [] }
     } as unknown as CommandRouterDeps);

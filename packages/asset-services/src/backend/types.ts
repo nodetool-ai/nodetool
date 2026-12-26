@@ -239,6 +239,8 @@ export interface ListAssetsInput {
   readonly search?: string;
   /** When true, return a flat project-wide list across all folders (omitting synthetic directory rows). */
   readonly flat?: boolean;
+  /** When true, include shipped system style preset entities (`isSystemEntityMetadata`). Defaults to false. */
+  readonly includeSystemEntities?: boolean;
   readonly cursor?: string;
   readonly pageSize?: number;
 }

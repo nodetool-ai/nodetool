@@ -313,6 +313,21 @@ function parseBodyValue<S extends z.ZodType>(
   return schema.parse(isRecord(raw) ? raw : {});
 }
 
+/**
+ * Strictly parse a JSON object against a Zod schema without throwing `ZodError`
+ * or coercing non-object values to `{}` (`CARBON-ASSET-TS-5`).
+ */
+function parseStrictObjectBody<S extends z.ZodType>(
+  raw: unknown,
+  schema: S
+): z.output<S> | null {
+  if (!isRecord(raw)) {
+    return null;
+  }
+  const parsed = schema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+}
+
 async function parseBody<S extends z.ZodType>(
   request: Request,
   schema: S
@@ -1192,7 +1207,7 @@ export async function handleAssetsRoot(
   let fileSize: number | null = null;
 
   if (staged) {
-    body = parseBodyValue(staged.metadata, assetCreateBodySchema);
+    body = parseStrictObjectBody(staged.metadata, assetCreateBodySchema);
     if (body === null) {
       return errorResponse(400, "Invalid asset metadata");
     }
@@ -1234,7 +1249,7 @@ export async function handleAssetsRoot(
         } catch {
           return errorResponse(400, "Invalid asset metadata JSON");
         }
-        body = parseBodyValue(parsedJson, assetCreateBodySchema);
+        body = parseStrictObjectBody(parsedJson, assetCreateBodySchema);
         if (body === null) {
           return errorResponse(400, "Invalid asset metadata");
         }
@@ -1261,7 +1276,10 @@ export async function handleAssetsRoot(
       return errorResponse(400, "Invalid multipart form data");
     }
   } else {
-    body = await parseBody(request, assetCreateBodySchema);
+    body = parseStrictObjectBody(
+      await readJsonBody(request),
+      assetCreateBodySchema
+    );
   }
 
   if (

@@ -65,6 +65,7 @@ import {
 import { handleAssetsRoot } from "../src/http-api.js";
 import { setExternalAssetsSingleUserLocal } from "../src/lib/external-assets.js";
 import { LOCAL_DAEMON_OWNER_ID } from "../src/lib/local-daemon-mode.js";
+import { CommandRouter } from "../src/session/commands.js";
 import { appRouter } from "../src/trpc/router.js";
 import { createCallerFactory } from "../src/trpc/index.js";
 import type { Context } from "../src/trpc/context.js";
@@ -809,6 +810,107 @@ describe("Phase 4 AssetBackend wiring (Q3, Q4, R8, replace)", () => {
         limit: 1
       });
       expect(capped).toHaveLength(1);
+    });
+
+    it("CARBON-ASSET-TS-5: handleAssetsRoot returns HTTP 400 on invalid JSON, rejects non-object FormData json, and accepts null optional fields", async () => {
+      const storageDir = join(tmpRoot, "storage-ts5");
+      const projectDir = join(tmpRoot, "project-ts5");
+      storageMocks.adapter = new FileStorageAdapter(storageDir);
+      setProjectFolderResolver(async () => ({
+        ok: true,
+        projectId: "proj-ts5",
+        workspace: createLocalWorkspace(projectDir)
+      }));
+      const workspaceBackend = new WorkspaceAssetBackend();
+      setAssetBackendResolver(() => workspaceBackend);
+
+      // 1. Malformed JSON field type returns HTTP 400 (not uncaught ZodError HTTP 500!).
+      const badJsonReq = new Request("http://localhost/api/assets", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-user-id": LOCAL_DAEMON_OWNER_ID
+        },
+        body: JSON.stringify({
+          name: 123,
+          content_type: "text/plain",
+          parent_id: LOCAL_DAEMON_OWNER_ID
+        })
+      });
+      const badJsonRes = await handleAssetsRoot(badJsonReq, {});
+      expect(badJsonRes.status).toBe(400);
+
+      // 2. Non-object FormData `json` field (`[1,2,3]`) returns HTTP 400 instead of coercing to `{}`.
+      const badFd = new FormData();
+      badFd.set("json", "[1,2,3]");
+      badFd.set("file", new File(["hello"], "note.txt", { type: "text/plain" }));
+      const badFdReq = new Request("http://localhost/api/assets", {
+        method: "POST",
+        headers: { "x-user-id": LOCAL_DAEMON_OWNER_ID },
+        body: badFd
+      });
+      const badFdRes = await handleAssetsRoot(badFdReq, {});
+      expect(badFdRes.status).toBe(400);
+
+      // 3. Valid `null` optional fields (`parent_id: null`, `content_type: null`, `directory: null`) succeed.
+      const nullFd = new FormData();
+      nullFd.set(
+        "json",
+        JSON.stringify({
+          name: "null-ok.txt",
+          parent_id: null,
+          content_type: null,
+          directory: null
+        })
+      );
+      nullFd.set("file", new File(["ok"], "null-ok.txt", { type: "text/plain" }));
+      const nullFdReq = new Request("http://localhost/api/assets", {
+        method: "POST",
+        headers: { "x-user-id": LOCAL_DAEMON_OWNER_ID },
+        body: nullFd
+      });
+      const nullFdRes = await handleAssetsRoot(nullFdReq, {});
+      expect(nullFdRes.status).toBe(200);
+      const created = (await nullFdRes.json()) as { name: string };
+      expect(created.name).toBe("null-ok.txt");
+    });
+
+    it("CARBON-ASSET-TS-7: WebSocket set_local_paths enforces externalAssetsAvailable(session.userId) for R8", async () => {
+      const storageDir = join(tmpRoot, "storage-ts7");
+      storageMocks.adapter = new FileStorageAdapter(storageDir);
+      setExternalAssetsSingleUserLocal(true);
+
+      const makeRouter = (userId: string) => {
+        let localPaths = false;
+        const router = new CommandRouter({
+          session: { userId, appSession: null } as never,
+          host: {
+            setLocalPaths: (enabled: boolean) => {
+              localPaths = enabled;
+            }
+          } as never,
+          jobs: { resolveJobControl: () => null, activeJobIds: () => [] } as never
+        } as never);
+        return { router, getLocalPaths: () => localPaths };
+      };
+
+      try {
+        const owner = makeRouter(LOCAL_DAEMON_OWNER_ID);
+        const ownerRes = await owner.router.handle("set_local_paths", {
+          enabled: true
+        });
+        expect(ownerRes).toMatchObject({ local_paths: true });
+        expect(owner.getLocalPaths()).toBe(true);
+
+        const nonOwner = makeRouter("user-2");
+        const nonOwnerRes = await nonOwner.router.handle("set_local_paths", {
+          enabled: true
+        });
+        expect(nonOwnerRes).toMatchObject({ local_paths: false });
+        expect(nonOwner.getLocalPaths()).toBe(false);
+      } finally {
+        setExternalAssetsSingleUserLocal(null);
+      }
     });
   });
 });

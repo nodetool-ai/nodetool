@@ -28,11 +28,13 @@ import {
 } from "@nodetool-ai/models";
 import {
   createLocalWorkspace,
+  createWorkspace,
   setProjectFolderResolver,
   type ProjectFolderResolution,
   type Workspace
 } from "@nodetool-ai/runtime";
 import { InMemoryStorageAdapter } from "@nodetool-ai/storage";
+import { setGameWorkspaceResolver } from "../src/asset-references.js";
 import { ProjectAssetStorageAdapter } from "../src/project-asset-storage.js";
 import {
   isLocalSqliteLockEnabled,
@@ -40,7 +42,10 @@ import {
   setLocalSqliteLockLocality
 } from "../src/local-sqlite-lock.js";
 import { getAssetAdapter } from "../src/storage.js";
-import { KEPT_AUTOSAVE_VERSIONS } from "../src/text-documents.js";
+import {
+  KEPT_AUTOSAVE_VERSIONS,
+  writeTextDocument
+} from "../src/text-documents.js";
 import {
   AssetConflictError,
   AssetForbiddenError,
@@ -1263,5 +1268,552 @@ describe("ASTRA-ASSET-TS regressions", () => {
       -1
     );
     expect(stageIdx).toBeGreaterThan(lastListIdx);
+  });
+
+  // ── CARBON-ASSET-TS Round 2 Regressions ──────────────────────────────────
+
+  it("CARBON-ASSET-TS-1: in-place project-file byte update and writeTextDocument never clobber live bytes when updated_at races before saveIfMatches", async () => {
+    const backend = new WorkspaceAssetBackend({ getAdapter: () => assetStore });
+    const created = await backend.save({
+      userId: USER_A,
+      projectId: PROJECT_A,
+      name: "race.txt",
+      contentType: "text/plain",
+      directory: "Imported",
+      source: { kind: "bytes", bytes: new TextEncoder().encode("v1-live") }
+    });
+    const staleUpdatedAt = created.updated_at;
+
+    // Simulate a cross-process writer mutating updated_at AFTER Asset.find / pre-check
+    // and right BEFORE saveIfMatches executes its SQL WHERE guard.
+    const origSaveIfMatches = Asset.prototype.saveIfMatches;
+    const raceSpy = vi
+      .spyOn(Asset.prototype, "saveIfMatches")
+      .mockImplementationOnce(async function (this: Asset, cond) {
+        await executeRawQuery(
+          "UPDATE nodetool_assets SET updated_at = ? WHERE id = ? AND user_id = ?",
+          ["2099-02-02T00:00:00.000Z", this.id, this.user_id]
+        );
+        return origSaveIfMatches.call(this, cond);
+      });
+    try {
+      await expect(
+        backend.update({
+          userId: USER_A,
+          id: created.id,
+          expectedUpdatedAt: staleUpdatedAt,
+          source: { kind: "bytes", bytes: new TextEncoder().encode("v2-loser") }
+        })
+      ).rejects.toBeInstanceOf(AssetConflictError);
+    } finally {
+      raceSpy.mockRestore();
+    }
+
+    const diskPath = join(rootDir, USER_A, PROJECT_A, created.workspace_path!);
+    expect(await readFile(diskPath, "utf8")).toBe("v1-live");
+
+    // Verify writeTextDocument also preserves live bytes on mid-flight CAS conflict.
+    const mdAsset = await backend.save({
+      userId: USER_A,
+      projectId: PROJECT_A,
+      name: "notes.md",
+      contentType: "text/markdown",
+      directory: "Documents",
+      source: { kind: "bytes", bytes: new TextEncoder().encode("# live-v1") }
+    });
+    const mdStaleAt = mdAsset.updated_at;
+    const mdSpy = vi
+      .spyOn(Asset.prototype, "saveIfMatches")
+      .mockImplementationOnce(async function (this: Asset, cond) {
+        await executeRawQuery(
+          "UPDATE nodetool_assets SET updated_at = ? WHERE id = ? AND user_id = ?",
+          ["2099-03-03T00:00:00.000Z", this.id, this.user_id]
+        );
+        return origSaveIfMatches.call(this, cond);
+      });
+    try {
+      await expect(
+        writeTextDocument(mdAsset, "# loser-v2", {
+          expectedUpdatedAt: mdStaleAt
+        })
+      ).rejects.toThrow(/changed since it was read/);
+    } finally {
+      mdSpy.mockRestore();
+    }
+    const mdDisk = join(rootDir, USER_A, PROJECT_A, mdAsset.workspace_path!);
+    expect(await readFile(mdDisk, "utf8")).toBe("# live-v1");
+  });
+
+  it("CARBON-ASSET-TS-2: saved-game reference check scans dedicated cloud/virtual game workspace and fails closed when unresolvable", async () => {
+    const cloudStore = new InMemoryStorageAdapter();
+    const gamePrefix = `workspaces/${USER_A}/projects/game-dedicated`;
+    const gameWs = createWorkspace(cloudStore, { prefix: gamePrefix });
+
+    const backend = new WorkspaceAssetBackend({ getAdapter: () => assetStore });
+    const target = await backend.save({
+      userId: USER_A,
+      projectId: PROJECT_A,
+      name: "hero-sprite.png",
+      contentType: "image/png",
+      directory: "Imported",
+      source: { kind: "bytes", bytes: new Uint8Array([1, 2, 3, 4]) }
+    });
+
+    // Write the game document ONLY inside the dedicated cloud game workspace
+    // (NOT in the project folder!).
+    const gameWorkspaceId = "ws-cloud-game-1";
+    await gameWs.write(
+      "games/cloud-quest/revisions/rev1/game.json",
+      JSON.stringify({
+        id: "game-cloud-1",
+        sprites: { hero: { assetId: target.id } }
+      }),
+      "application/json"
+    );
+
+    await executeRawQuery(
+      "INSERT INTO nodetool_workspaces (id, user_id, project_id, name, path, is_default, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?)",
+      [
+        gameWorkspaceId,
+        USER_A,
+        PROJECT_A,
+        "Game workspace",
+        gamePrefix,
+        "2026-04-01T00:00:00.000Z",
+        "2026-04-01T00:00:00.000Z"
+      ]
+    );
+    await getPortableDb().insert(games).values({
+      id: "game-cloud-1",
+      user_id: USER_A,
+      project_id: PROJECT_A,
+      workspace_id: gameWorkspaceId,
+      name: "Cloud Quest",
+      source_root: "games/cloud-quest",
+      current_revision: "rev1",
+      draft_base_revision: "rev1",
+      draft_version_id: "draft-1",
+      draft_updated_at: "2026-04-01T00:00:00.000Z",
+      created_at: "2026-04-01T00:00:00.000Z",
+      updated_at: "2026-04-01T00:00:00.000Z"
+    });
+
+    // Without a game workspace resolver, non-absolute virtual workspace fails CLOSED
+    // (AssetUnavailableError) instead of falling back to the project folder!
+    setGameWorkspaceResolver(null);
+    await expect(
+      backend.delete({ userId: USER_A, id: target.id })
+    ).rejects.toBeInstanceOf(AssetUnavailableError);
+    expect(await Asset.find(USER_A, target.id)).not.toBeNull();
+
+    // With the game workspace resolver installed, the cloud game reference blocks deletion.
+    setGameWorkspaceResolver(async (uid, wsId) =>
+      uid === USER_A && wsId === gameWorkspaceId ? gameWs : null
+    );
+    try {
+      await expect(
+        backend.delete({ userId: USER_A, id: target.id })
+      ).rejects.toBeInstanceOf(AssetInUseError);
+      expect(await Asset.find(USER_A, target.id)).not.toBeNull();
+    } finally {
+      setGameWorkspaceResolver(null);
+    }
+  });
+
+  it("CARBON-ASSET-TS-3: virtual/cloud WorkspaceAssetBackend.delete never buffers file bytes into RAM and deletes cloud objects only after DB commit", async () => {
+    const cloudAdapter = new InMemoryStorageAdapter();
+    const baseWs = createWorkspace(cloudAdapter, {
+      prefix: `workspaces/${USER_A}/${PROJECT_A}`
+    });
+    expect(baseWs.localDir).toBeNull();
+    const events: string[] = [];
+    const origRead = baseWs.read.bind(baseWs);
+    const origWsDelete = baseWs.delete.bind(baseWs);
+    const readSpy = vi.spyOn(baseWs, "read").mockImplementation(async (p) => {
+      events.push(`ws.read:${p}`);
+      return origRead(p);
+    });
+    const deleteSpy = vi.spyOn(baseWs, "delete").mockImplementation(async (p) => {
+      events.push(`ws.delete:${p}`);
+      return origWsDelete(p);
+    });
+    setProjectFolderResolver(async () => ({
+      ok: true,
+      projectId: PROJECT_A,
+      workspace: baseWs
+    }));
+
+    const backend = new WorkspaceAssetBackend({ getAdapter: () => assetStore });
+    const created = await backend.save({
+      userId: USER_A,
+      projectId: PROJECT_A,
+      name: "cloud-video.mp4",
+      contentType: "video/mp4",
+      directory: "Imported",
+      source: { kind: "bytes", bytes: new Uint8Array(64).fill(7) }
+    });
+    readSpy.mockClear();
+    deleteSpy.mockClear();
+    events.length = 0;
+
+    // 1. If DB delete fails, virtual workspace.read and workspace.delete MUST NOT run!
+    const dbFailSpy = vi
+      .spyOn(Asset.prototype, "delete")
+      .mockRejectedValueOnce(new Error("Simulated Postgres abort"));
+    try {
+      await expect(
+        backend.delete({ userId: USER_A, id: created.id })
+      ).rejects.toThrow("Simulated Postgres abort");
+    } finally {
+      dbFailSpy.mockRestore();
+    }
+    expect(readSpy).not.toHaveBeenCalled();
+    expect(deleteSpy).not.toHaveBeenCalled();
+    expect(await baseWs.exists(created.workspace_path!)).toBe(true);
+
+    // 2. On successful delete, DB commit runs BEFORE cloud object delete and read() is never called.
+    const origDelete = Asset.prototype.delete;
+    const dbTrackSpy = vi
+      .spyOn(Asset.prototype, "delete")
+      .mockImplementationOnce(async function (this: Asset) {
+        events.push(`db.delete:${this.id}`);
+        return origDelete.call(this);
+      });
+    try {
+      await backend.delete({ userId: USER_A, id: created.id });
+    } finally {
+      dbTrackSpy.mockRestore();
+    }
+    expect(readSpy).not.toHaveBeenCalled();
+    expect(events).toEqual([
+      `db.delete:${created.id}`,
+      `ws.delete:${created.workspace_path}`
+    ]);
+    expect(await baseWs.exists(created.workspace_path!)).toBe(false);
+  });
+
+  it("CARBON-ASSET-TS-6: DaemonAssetBackend.adoptWorkspaceFile rejects media files and serializes concurrent adoptions without duplicates", async () => {
+    const storedRows: Array<Record<string, unknown>> = [];
+    let writeCount = 0;
+    const client = makeFakeDaemonClient((method, params, payload) => {
+      if (method === "rows.list" && params?.["kind"] === "asset") {
+        const where = (params?.["where"] as Array<Record<string, unknown>> | undefined) ?? [];
+        const pathFilter = where.find((w) => w["column"] === "workspace_path")?.["value"];
+        const matched = pathFilter
+          ? storedRows.filter((r) => r["workspace_path"] === pathFilter)
+          : storedRows;
+        return { result: { rows: matched, next: null } };
+      }
+      if (method === "rows.write") {
+        writeCount += 1;
+        const decoded = JSON.parse(new TextDecoder().decode(payload!)) as {
+          ops: Array<{ put?: string; values?: Record<string, unknown> }>;
+        };
+        for (const op of decoded.ops) {
+          if (op.put === "asset" && op.values) {
+            storedRows.push(op.values);
+          }
+        }
+        return { result: { seq: writeCount } };
+      }
+      return { result: {} };
+    });
+
+    const backend = new DaemonAssetBackend(client);
+
+    // Media files must be indexed by daemon rescan, never adopted directly.
+    await expect(
+      backend.adoptWorkspaceFile({
+        userId: LOCAL_USER_ID,
+        projectId: PROJECT_A,
+        path: "Imported/deferred.png",
+        name: "deferred.png",
+        contentType: "image/png",
+        size: 10,
+        modifiedAt: 1000,
+        partialHash: "abc"
+      })
+    ).rejects.toBeInstanceOf(AssetValidationError);
+
+    // Concurrent adoptions for the same non-media path produce exactly one row.
+    const [a, b] = await Promise.all([
+      backend.adoptWorkspaceFile({
+        userId: LOCAL_USER_ID,
+        projectId: PROJECT_A,
+        path: "Docs/brief.md",
+        name: "brief.md",
+        contentType: "text/markdown",
+        size: 20,
+        modifiedAt: 2000,
+        partialHash: "def"
+      }),
+      backend.adoptWorkspaceFile({
+        userId: LOCAL_USER_ID,
+        projectId: PROJECT_A,
+        path: "Docs/brief.md",
+        name: "brief.md",
+        contentType: "text/markdown",
+        size: 20,
+        modifiedAt: 2000,
+        partialHash: "def"
+      })
+    ]);
+    expect(a.id).toBe(b.id);
+    expect(writeCount).toBe(1);
+    expect(storedRows).toHaveLength(1);
+  });
+
+  it("CARBON-ASSET-TS-8: WorkspaceAssetBackend strips caller-supplied pending_upload_id on creates and updates", async () => {
+    const backend = new WorkspaceAssetBackend({ getAdapter: () => assetStore });
+    const created = await backend.save({
+      userId: USER_A,
+      projectId: PROJECT_A,
+      name: "ordinary-meta.json",
+      contentType: "application/json",
+      source: null,
+      metadata: { pending_upload_id: "forged-token", note: "legit" }
+    });
+    expect(created.metadata?.["pending_upload_id"]).toBeUndefined();
+    expect(created.metadata?.["note"]).toBe("legit");
+
+    const updated = await backend.update({
+      userId: USER_A,
+      id: created.id,
+      metadata: { pending_upload_id: "forged-again", note: "updated" }
+    });
+    expect(updated.metadata?.["pending_upload_id"]).toBeUndefined();
+    expect(updated.metadata?.["note"]).toBe("updated");
+  });
+
+  it("CARBON-ASSET-TS-9: unscoped WorkspaceAssetBackend.list({ flat: true }) includes assets inside legacy folders", async () => {
+    const backend = new WorkspaceAssetBackend({ getAdapter: () => assetStore });
+    const folder = await Asset.create<Asset>({
+      user_id: USER_A,
+      project_id: "default",
+      parent_id: USER_A,
+      name: "Legacy Folder",
+      content_type: "folder"
+    });
+    const inHome = await Asset.create<Asset>({
+      user_id: USER_A,
+      project_id: "default",
+      parent_id: USER_A,
+      name: "home-file.txt",
+      content_type: "text/plain"
+    });
+    const inLegacyFolder = await Asset.create<Asset>({
+      user_id: USER_A,
+      project_id: "default",
+      parent_id: folder.id,
+      name: "nested-legacy.txt",
+      content_type: "text/plain"
+    });
+
+    const listed = await backend.list({
+      userId: USER_A,
+      flat: true,
+      pageSize: 50
+    });
+    const ids = listed.assets.map((a) => a.id);
+    expect(ids).toContain(inHome.id);
+    expect(ids).toContain(inLegacyFolder.id);
+  });
+
+  it("CARBON-ASSET-TS-11: withAssetMediaHooks.relink clears stale duration when duration probe returns null", async () => {
+    const updateCalls: Array<{ id: string; duration: number | null | undefined }> = [];
+    const inner: AssetBackend = {
+      kind: "daemon",
+      get: vi.fn(),
+      getMany: vi.fn(),
+      list: vi.fn(),
+      listRecursive: vi.fn(),
+      findByWorkspacePath: vi.fn(),
+      localPath: vi.fn(async () => "/tmp/relinked.mp4"),
+      readBytes: vi.fn(),
+      save: vi.fn(),
+      stage: vi.fn(),
+      commitStaged: vi.fn(),
+      discardStaged: vi.fn(),
+      createFolder: vi.fn(),
+      update: vi.fn(async (input) => {
+        updateCalls.push({ id: input.id, duration: input.duration });
+        return new Asset({
+          id: input.id,
+          user_id: input.userId,
+          project_id: PROJECT_A,
+          name: "clip.mp4",
+          content_type: "video/mp4",
+          duration: input.duration ?? null,
+          updated_at: "2026-04-01T00:00:02.000Z"
+        });
+      }),
+      delete: vi.fn(),
+      createExternal: vi.fn(),
+      relink: vi.fn(async () =>
+        new Asset({
+          id: "c".repeat(32),
+          user_id: LOCAL_USER_ID,
+          project_id: PROJECT_A,
+          name: "clip.mp4",
+          content_type: "video/mp4",
+          duration: 30,
+          updated_at: "2026-04-01T00:00:01.000Z"
+        })
+      ),
+      collectLinked: vi.fn(),
+      copyToProject: vi.fn(),
+      moveToProject: vi.fn(),
+      rescan: vi.fn(),
+      textDocuments: {} as AssetBackend["textDocuments"]
+    };
+
+    const hooked = withAssetMediaHooks(inner, {
+      probeDuration: async () => null,
+      refreshThumbnail: async () => undefined
+    });
+
+    const relinked = await hooked.relink({
+      userId: LOCAL_USER_ID,
+      id: "c".repeat(32),
+      path: "/tmp/relinked.mp4"
+    });
+    expect(updateCalls).toEqual([{ id: "c".repeat(32), duration: null }]);
+    expect(relinked.duration).toBeNull();
+  });
+
+  it("CARBON-ASSET-TS-12: DaemonTextDocuments chunks >256 autosave prunes <=200 ops/batch and DaemonAssetBackend replays row-only stable-ID conflict", async () => {
+    const assetId = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+    const partPath = join(rootDir, "doc-stage-chunk.part");
+    await writeFile(partPath, new Uint8Array(0));
+    const projDir = join(rootDir, USER_A, PROJECT_A);
+    await mkdir(join(projDir, "Documents"), { recursive: true });
+    await writeFile(join(projDir, "Documents", "huge-history.md"), "# initial");
+
+    // 450 historical autosaves -> 431 excess (> kMaxOps = 256!) -> must chunk <= 200 per rows.write.
+    const allAutosaves = Array.from({ length: 450 }, (_, i) => ({
+      id: `av-${450 - i}`,
+      asset_id: assetId,
+      version: 450 - i,
+      save_type: "autosave",
+      created_at: `2026-04-01T00:00:${String(i % 60).padStart(2, "0")}.000Z`
+    }));
+
+    const batches: Array<Array<Record<string, unknown>>> = [];
+    const client = makeFakeDaemonClient((method, params, payload) => {
+      if (method === "rows.get" && params?.["kind"] === "asset") {
+        return {
+          result: {
+            id: assetId,
+            user_id: LOCAL_USER_ID,
+            project_id: PROJECT_A,
+            parent_id: LOCAL_USER_ID,
+            name: "huge-history.md",
+            content_type: "text/markdown",
+            workspace_path: "Documents/huge-history.md",
+            updated_at: "2026-04-01T00:00:00.000Z"
+          }
+        };
+      }
+      if (method === "rows.get" && params?.["kind"] === "project") {
+        return {
+          result: {
+            id: PROJECT_A,
+            user_id: LOCAL_USER_ID,
+            folder: { path: projDir, is_accessible: true }
+          }
+        };
+      }
+      if (method === "rows.list" && params?.["kind"] === "text_document_version") {
+        const where = (params?.["where"] as Array<Record<string, unknown>> | undefined) ?? [];
+        const saveTypeClause = where.find((c) => c["column"] === "save_type");
+        const ltVersionClause = where.find(
+          (c) => c["column"] === "version" && c["op"] === "<"
+        );
+        const limit = typeof params?.["limit"] === "number" ? params["limit"] : 100;
+        if (!saveTypeClause) {
+          return {
+            result: {},
+            payload: new TextEncoder().encode(JSON.stringify([{ version: 500 }]))
+          };
+        }
+        const before =
+          typeof ltVersionClause?.["value"] === "number"
+            ? ltVersionClause["value"]
+            : Number.POSITIVE_INFINITY;
+        const page = allAutosaves.filter((r) => r.version < before).slice(0, limit);
+        return {
+          result: {},
+          payload: new TextEncoder().encode(JSON.stringify(page))
+        };
+      }
+      if (method === "assets.stage") {
+        return {
+          result: { handle: "h-chunk-1", assetId, path: partPath }
+        };
+      }
+      if (method === "rows.write") {
+        const decoded = JSON.parse(new TextDecoder().decode(payload!)) as {
+          ops: Array<Record<string, unknown>>;
+        };
+        batches.push(decoded.ops);
+        return { result: { seq: batches.length } };
+      }
+      return { result: {} };
+    });
+
+    const backend = new DaemonAssetBackend(client);
+    await backend.textDocuments.write({
+      userId: LOCAL_USER_ID,
+      assetId,
+      content: "# updated-chunked",
+      cause: { saveType: "autosave" }
+    });
+
+    // Every single rows.write batch stays strictly below kMaxOps = 256!
+    expect(batches.length).toBe(3);
+    for (const ops of batches) {
+      expect(ops.length).toBeLessThanOrEqual(202);
+    }
+    const totalDeletes = batches
+      .flat()
+      .filter((op) => op["delete"] === "text_document_version").length;
+    expect(totalDeletes).toBe(450 - (KEPT_AUTOSAVE_VERSIONS - 1));
+
+    // Concurrent stable-ID row-only save replays on conflict instead of throwing.
+    const stableId = "ffffffffffffffffffffffffffffffff";
+    let getCount = 0;
+    const raceClient = makeFakeDaemonClient((method, params) => {
+      if (method === "rows.get" && params?.["kind"] === "asset") {
+        getCount += 1;
+        if (getCount === 1) {
+          throw new DaemonError("not_found", "not found");
+        }
+        return {
+          result: {
+            id: stableId,
+            user_id: LOCAL_USER_ID,
+            project_id: "default",
+            parent_id: LOCAL_USER_ID,
+            name: "meta.json",
+            content_type: "application/json",
+            updated_at: "2026-04-01T00:00:00.000Z"
+          }
+        };
+      }
+      if (method === "rows.write") {
+        throw new DaemonError("conflict", "UNIQUE constraint failed: nodetool_assets.id");
+      }
+      return { result: {} };
+    });
+    const raceBackend = new DaemonAssetBackend(raceClient);
+    const saved = await raceBackend.saveDetailed({
+      userId: LOCAL_USER_ID,
+      id: stableId,
+      name: "meta.json",
+      contentType: "application/json",
+      source: null
+    });
+    expect(saved.replayed).toBe(true);
+    expect(saved.asset.id).toBe(stableId);
   });
 });
