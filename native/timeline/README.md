@@ -281,8 +281,9 @@ opening a device. See [Audio](#audio-m3).
 ### Headless UI control
 
 `scripts/ui-drive.mjs` runs the app in the local setup of `scripts/run.mjs`
-on the offscreen platform and drives its panels through the app's MCP
-server. It does not build: build the `nodetool-timeline` target first.
+on the offscreen platform and drives its panels through the internal UI
+remote-control server (`NT_UI_CONTROL=1`). It does not build: build the
+`nodetool-timeline` and `nodetool-mcp-relay` targets first.
 
 ```bash
 node scripts/ui-drive.mjs start --data-dir /tmp/nt-scratch [--timeline ID]
@@ -303,12 +304,11 @@ data folder. The preferences are always `build/ui-drive/preferences.ini`.
 as a quit. It then checks the processes the app started, such as the provider
 sidecar, and exits with 1 and names each one that still runs.
 
-With `NT_UI_CONTROL=1` (`src/mcp/TimelineMcpUi.h`), the MCP server also lists
+With `NT_UI_CONTROL=1` (`src/mcp/TimelineMcpUi.h`), `TimelineMcpUiServer` lists
 `ui_tree`, `ui_screenshot`, `ui_click`, `ui_type`, `ui_key`, `ui_scroll`,
 `ui_get`, `ui_set`, `ui_invoke` and `ui_wait`, and serves the MCP app name
-`timelineui`, so the relay of the normal app never reaches the process. The
-ui_* tools answer from the start, while the startup Timelines window shows,
-and the editor's MCP host takes the endpoint over when the editor opens.
+`timelineui`. The `ui_*` tools answer from the start across both the startup
+Timelines window and the editor window for internal dev/CI QA runners.
 The offscreen platform has no QRhi, so Qt Quick draws with the software
 renderer and every `QQuickRhiItem` stays empty: the Program monitor shows no
 frame. Test: `tst_timeline_mcp_ui`.

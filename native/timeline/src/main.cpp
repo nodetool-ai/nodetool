@@ -70,10 +70,7 @@
 #include "aiassist/AssistantSession.h"
 #include "local/LocalChat.h"
 #include "chat/TimelineChatHost.h"
-#include "mcp/TimelineMcpHost.h"
-#include "mcp/TimelineMcpRoutes.h"
 #include "mcp/TimelineMcpUi.h"
-#include "server/projectfolder/ProjectFolderState.h"
 #include "account/CloudTimelineSaver.h"
 #include "nodetool/account/account_session.h"
 #include <nodetool/app_host/quit_signals.h>
@@ -804,9 +801,8 @@ int main(int argc, char** argv) {
     // sidecar, and the save of unsaved edits after exec() runs.
     nodetool::app::quitOnTerminationSignals(app);
     nt::StillImageSource::prepareImagePlugins();
-    // NT_UI_CONTROL=1 (a test harness): the ui_* MCP tools answer from here
-    // on, so the startup Timelines window can be driven too. The editor's MCP
-    // host takes the endpoint over below.
+    // NT_UI_CONTROL=1 (internal dev/CI QA harness): serves the ui_* MCP tools
+    // for the startup Timelines window and the editor window.
     auto uiControl = nt::mcp::TimelineMcpUiServer::startIfEnabled(QStringLiteral("timeline"));
     // Shared with QML context, AutosaveController, and MediaHost for the window's lifetime.
     std::shared_ptr<nt::server::TimelineHost> activeHost;
@@ -1525,33 +1521,9 @@ int main(int argc, char** argv) {
         return 1;
     }
     assistantCommands.setEditor(view.rootObject());
-    // The MCP server: agents run the editor's commands through
-    // nodetool-mcp-relay. Declared after the chat objects it routes to, so it
-    // is destroyed first. Measured and teardown runs serve no agent.
-    uiControl.reset();
-    nt::mcp::TimelineMcpRoutes mcpRoutes(assistantCommands, chatHost, assistantTools, clock);
-    std::unique_ptr<nt::mcp::TimelineMcpHost> mcpHost;
-    if (!serviceMode && !bench && !parser.isSet(teardownOpt)) {
-        const QPointer folder = view.rootObject()->property("projectFolder").value<ProjectFolderState*>();
-        const auto projectInfo = [&model, folder] {
-            nt::mcp::TimelineMcpHost::ProjectInfo info{model.projectId(), {}};
-            if (folder && !folder->projectId().isEmpty()) {
-                info = {folder->projectId(), folder->projectName()};
-            }
-            return info;
-        };
-        nt::mcp::TimelineMcpStore::Services mcpServices{
-            .host = [] { return nt::server::activeTimelineHost(); },
-            .captureFrame = [&mcpRoutes](double atMs, std::function<void(nodetool::mcp::Json)> done) {
-                mcpRoutes.captureFrame(atMs, std::move(done));
-            },
-        };
-        mcpHost = std::make_unique<nt::mcp::TimelineMcpHost>(QStringLiteral("timeline"), model, mcpRoutes.dispatch(), projectInfo,
-                                                             std::move(mcpServices));
-        if (folder) {
-            QObject::connect(folder.get(), &ProjectFolderState::changed, mcpHost.get(), &nt::mcp::TimelineMcpHost::refreshPresence);
-        }
-        view.rootObject()->setProperty("mcpHost", QVariant::fromValue<QObject*>(mcpHost.get()));
+    // Measured and teardown runs serve no UI remote-control endpoint.
+    if (serviceMode || bench || parser.isSet(teardownOpt)) {
+        uiControl.reset();
     }
     view.resize(winW, winH);
     if (background) {
@@ -1852,6 +1824,8 @@ int main(int argc, char** argv) {
     // Unsaved server edits: save them (at most 5 s) or leave a recovery file;
     // exit code 4 when no folder took them.
     const int appRc = app.exec();
+    // Stop UI remote control (if NT_UI_CONTROL=1) before view/model teardown.
+    uiControl.reset();
     const int rc = nt::app::exitCodeAfterLocalSave(localSaver.get(),
         nt::server::exitCodeAfterQuit(session.autosaveController(), appRc, 5000));
     if (activeHost) {

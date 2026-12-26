@@ -308,8 +308,8 @@ if(NOT TARGET nodetool_app_host)
     add_subdirectory(../app-host ${CMAKE_CURRENT_BINARY_DIR}/app-host EXCLUDE_FROM_ALL)
     set(BUILD_TESTING "${_nt_saved_build_testing}")
 endif()
-# The app's MCP server: execute_code on gr_js, the local endpoint and the
-# nodetool-mcp-relay helper. Its tst_mcp_* suites build here.
+# Local MCP transport for internal NT_UI_CONTROL=1 UI QA harnesses
+# (TimelineMcpUiServer). Its tst_mcp_* suites build here when BUILD_TESTING=ON.
 add_subdirectory(../mcp ${CMAKE_CURRENT_BINARY_DIR}/mcp)
 # The provider settings dialog (NodeTool.ProviderSettings). Its timeline source
 # lives in src/providersettings.
@@ -528,11 +528,10 @@ if(COMMAND nodetool_app_host_ship_daemon)
 endif()
 # The provider sidecar of local chat, in the same `modules` folder.
 nodetool_chat_local_ship_sidecar(nodetool-timeline)
-# The app's MCP server (src/mcp), and nodetool-mcp-relay beside the app, which
-# the package scripts copy into Contents/Helpers like the daemon.
+# Internal dev/CI UI remote control (src/mcp/TimelineMcpUi.{h,cpp}), strictly
+# inactive unless NT_UI_CONTROL=1. nodetool-mcp-relay is no longer shipped.
 target_sources(nodetool-timeline PRIVATE ${NT_mcp})
-target_link_libraries(nodetool-timeline PRIVATE nodetool_mcp_code nodetool_mcp_local)
-nodetool_mcp_ship_relay(nodetool-timeline)
+target_link_libraries(nodetool-timeline PRIVATE nodetool_mcp_local)
 # The provider sidecar of local timelines (docs/plans/native-apps/sidecar.md,
 # step T6): packages/sidecar/dist/sidecar.mjs. The package scripts copy it to
 # backend/sidecar.mjs. A development run names it in NT_SIDECAR_SCRIPT.

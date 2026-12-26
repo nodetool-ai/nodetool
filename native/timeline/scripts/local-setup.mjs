@@ -22,8 +22,13 @@ export function timelineBinary() {
 }
 
 export function relayBinary() {
-  return [join(build, windows ? "nodetool-mcp-relay.exe" : "nodetool-mcp-relay"),
-    join(build, configuration, "nodetool-mcp-relay.exe")].find(existsSync);
+  const exe = windows ? "nodetool-mcp-relay.exe" : "nodetool-mcp-relay";
+  return [
+    join(build, "mcp", exe),
+    join(build, "mcp", configuration, exe),
+    join(build, exe),
+    join(build, configuration, exe)
+  ].find(existsSync);
 }
 
 // The environment of the local setup. A variable the shell sets wins.

@@ -78,11 +78,6 @@ app=$(cd "$app" && pwd -P)
     { echo "error: the build has no nodetool-scheduler in $build" >&2; exit 1; }
 [[ -s "$build/modules/descriptors.json" ]] ||
     { echo "error: the build has no descriptors.json in $build/modules" >&2; exit 1; }
-# nodetool-mcp-relay, the stdio MCP server an agent client starts
-# (nodetool_mcp_ship_relay). It sits beside the daemon, so a client config
-# names one stable path.
-[[ -x "$build/nodetool-mcp-relay" ]] ||
-    { echo "error: the build has no nodetool-mcp-relay in $build" >&2; exit 1; }
 # The provider sidecar of local chat (nodetool_chat_local_ship_sidecar).
 [[ -s "$build/modules/provider-sidecar.mjs" ]] ||
     { echo "error: the build has no provider sidecar in $build/modules" >&2; exit 1; }
@@ -98,7 +93,6 @@ cp "$build/nodetool-scheduler" "$app/Contents/Helpers/nodetool-scheduler"
 if [[ -x "$build/nodetool-graph-runner" ]]; then
     cp "$build/nodetool-graph-runner" "$app/Contents/Helpers/nodetool-graph-runner"
 fi
-cp "$build/nodetool-mcp-relay" "$app/Contents/Helpers/nodetool-mcp-relay"
 cp "$ffmpeg/bin/ffmpeg" "$app/Contents/Helpers/ffmpeg"
 rm -rf "$app/Contents/Resources/modules"
 cp -R "$build/modules" "$app/Contents/Resources/modules"

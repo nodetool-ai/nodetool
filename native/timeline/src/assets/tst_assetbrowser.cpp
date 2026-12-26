@@ -1089,7 +1089,7 @@ private slots:
         clipMedia.m_thread = &occupiedWorker;
         const auto clearWorker = qScopeGuard([&clipMedia] { clipMedia.m_thread.clear(); });
 
-        // Fold 3 video + linked audio pairs into one undo entry (as TimelineMcpHost::closeMacro does).
+        // Fold 3 video + linked audio pairs into one undo entry (as an atomic batch edit does).
         QJsonArray clips;
         for (int i = 0; i < 3; ++i) {
             const QString n = QString::number(i + 1);

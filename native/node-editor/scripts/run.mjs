@@ -1,8 +1,7 @@
 // Builds and starts the native node editor in the native daemon setup: the
 // daemon owns local data (NODETOOL_DAEMON=1), the provider sidecar handles
 // providers (NT_SIDECAR_SCRIPT, packages/sidecar/dist/sidecar.mjs, on this
-// Node), the graph runner guest bundle runs workflows in-process, and
-// nodetool-mcp-relay beside the app serves the editor's MCP tools.
+// Node), and the graph runner guest bundle runs workflows in-process.
 //
 //   node native/node-editor/scripts/run.mjs [--rebuild-guest] [--dev-server] [-- editor arguments]
 //
@@ -25,7 +24,6 @@ import {
   editorBinary,
   isMainModule,
   readBuildCache,
-  relayBinary,
   windowsPluginDirectories,
   windowsRuntimeDirectories
 } from "./build-config.mjs";
@@ -102,18 +100,13 @@ async function main() {
       `-DCMAKE_BUILD_TYPE=${configuration}`, "-DBUILD_TESTING=ON",
       ...(prefixes.length > 0 ? [`-DCMAKE_PREFIX_PATH=${prefixes.join(";")}`] : [])]);
   }
-  // nodetool-node-editor also builds nodetool-daemon and nodetool-mcp-relay,
-  // which ship beside it. The provider sidecar bundle is its own target.
+  // nodetool-node-editor also builds nodetool-daemon, which ships beside it.
+  // The provider sidecar bundle is its own target.
   run(cmake, ["--build", build, "--config", configuration, "--target", "nodetool-node-editor",
     ...(native ? ["nodetool_sidecar_bundle"] : [])]);
   const binary = editorBinary(build, configuration);
   if (!binary) {
     throw new Error(`No nodetool-node-editor binary in ${build}`);
-  }
-  const relay = relayBinary(build, configuration);
-  if (native && relay) {
-    console.log(`MCP server for agents: ${relay}`);
-    console.log(`  claude mcp add -s user nodetool-node-editor -- "${relay}" --app node-editor --title "NodeTool Node Editor"`);
   }
   const baseEnv = { ...process.env };
   if (windows) {

@@ -1,7 +1,6 @@
 // Builds and starts NodeTool Timeline in the native setup: the daemon owns
-// the local data (NODETOOL_DAEMON=1), the provider sidecar runs generations
-// (NT_SIDECAR_SCRIPT, packages/sidecar/dist/sidecar.mjs, on this Node), and
-// nodetool-mcp-relay beside the app serves the app's MCP tools.
+// the local data (NODETOOL_DAEMON=1) and the provider sidecar runs generations
+// (NT_SIDECAR_SCRIPT, packages/sidecar/dist/sidecar.mjs, on this Node).
 //
 //   node native/timeline/scripts/run.mjs [--dev-server] [-- app arguments]
 //
@@ -25,7 +24,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { createUsersDir, runApp, serverUrl, startServer, stopServer, waitForUsers } from "../../../scripts/dev-server-session.mjs";
-import { build, configuration, nativeEnv, relayBinary, root, timelineBinary, timelineSource } from "./local-setup.mjs";
+import { build, configuration, nativeEnv, root, timelineBinary, timelineSource } from "./local-setup.mjs";
 
 const usage = "Usage: run.mjs [--dev-server] [-- app arguments]";
 
@@ -78,18 +77,13 @@ async function main() {
     run("cmake", ["-S", timelineSource, "-B", build, "-G", "Ninja", `-DCMAKE_BUILD_TYPE=${configuration}`,
       ...(prefix ? [`-DCMAKE_PREFIX_PATH=${prefix}`] : [])]);
   }
-  // nodetool-timeline also builds nodetool-daemon and nodetool-mcp-relay,
-  // which ship beside it. The sidecar bundle is its own target.
+  // nodetool-timeline also builds nodetool-daemon, which ships beside it.
+  // The sidecar bundle is its own target.
   run("cmake", ["--build", build, "--config", configuration, "--target", "nodetool-timeline",
     ...(native ? ["nodetool_sidecar_bundle"] : [])]);
   const binary = timelineBinary();
   if (!binary) {
     throw new Error(`No nodetool-timeline binary in ${build}`);
-  }
-  const relay = relayBinary();
-  if (native && relay) {
-    console.log(`MCP server for agents: ${relay}`);
-    console.log(`  claude mcp add -s user nodetool-timeline -- "${relay}"`);
   }
   const server = wantServer ? await startServer(join(build, "server.log")) : undefined;
   // Only a server this script started has users to wait for.

@@ -53,8 +53,9 @@ target_link_libraries(nodetool_mcp PUBLIC nlohmann_json::nlohmann_json)
 add_library(nodetool_mcp_code STATIC src/code.cpp)
 target_link_libraries(nodetool_mcp_code PUBLIC nodetool_mcp PRIVATE gr_js Threads::Threads)
 
-# The same-user endpoints, the app records and the stdio relay, on the
-# daemon's transport, and nodetool-mcp-relay, the helper an MCP client starts.
+# The same-user endpoints, the app records and the dev/CI stdio relay (for
+# NT_UI_CONTROL=1 UI QA harnesses only; never shipped in release packages).
+option(NODETOOL_MCP_BUILD_RELAY "Build the dev/CI nodetool-mcp-relay helper for NT_UI_CONTROL=1 UI QA harnesses" ${BUILD_TESTING})
 set(_mcp_daemon_client_target "")
 if(TARGET nodetool_daemon_client_core)
     set(_mcp_daemon_client_target nodetool_daemon_client_core)
@@ -75,25 +76,13 @@ if(_mcp_daemon_client_target)
             target_link_libraries(nodetool_mcp_local PRIVATE ws2_32 bcrypt)
         endif()
     endif()
-    add_executable(nodetool-mcp-relay src/relay_main.cpp)
-    target_link_libraries(nodetool-mcp-relay PRIVATE nodetool_mcp_local)
-    target_compile_definitions(nodetool-mcp-relay PRIVATE NODETOOL_MCP_VERSION="${PROJECT_VERSION}")
-    set_target_properties(nodetool-mcp-relay PROPERTIES MACOSX_BUNDLE FALSE)
+    if(NODETOOL_MCP_BUILD_RELAY)
+        add_executable(nodetool-mcp-relay src/relay_main.cpp)
+        target_link_libraries(nodetool-mcp-relay PRIVATE nodetool_mcp_local)
+        target_compile_definitions(nodetool-mcp-relay PRIVATE NODETOOL_MCP_VERSION="${PROJECT_VERSION}")
+        set_target_properties(nodetool-mcp-relay PROPERTIES MACOSX_BUNDLE FALSE)
+    endif()
 endif()
-
-# Builds nodetool-mcp-relay with `target` and puts it beside that executable.
-# The macOS package copies it into Contents/Helpers, as it does the daemon.
-function(nodetool_mcp_ship_relay target)
-    if(NOT TARGET nodetool-mcp-relay)
-        return()
-    endif()
-    get_target_property(_ship_dir ${target} RUNTIME_OUTPUT_DIRECTORY)
-    if(NOT _ship_dir)
-        get_target_property(_ship_dir ${target} BINARY_DIR)
-    endif()
-    set_target_properties(nodetool-mcp-relay PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${_ship_dir}")
-    add_dependencies(${target} nodetool-mcp-relay)
-endfunction()
 
 if(NOT MSVC)
     foreach(_mcp_target nodetool_mcp nodetool_mcp_code nodetool_mcp_local nodetool-mcp-relay)
@@ -112,7 +101,7 @@ if(BUILD_TESTING)
     target_link_libraries(tst_mcp_code PRIVATE nodetool_mcp_code Threads::Threads)
     add_test(NAME tst_mcp_code COMMAND tst_mcp_code)
 
-    if(TARGET nodetool_mcp_local)
+    if(TARGET nodetool_mcp_local AND TARGET nodetool-mcp-relay)
         # Compile test-only relay observation hooks exclusively into the test
         # library so production nodetool-mcp-relay ships zero test hooks.
         add_library(nodetool_mcp_local_test STATIC ${_mcp_local_sources})
