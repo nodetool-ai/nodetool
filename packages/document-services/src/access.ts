@@ -303,7 +303,16 @@ interface SharedLoader<T> {
   getMany(ids: readonly string[]): Promise<T[]>;
 }
 
-const SHARED_LOADERS: { [K in SharedDocumentType]: SharedLoader<SharedDocumentRows[K]> } = {
+interface SharedLoaderMap {
+  storyboard: SharedLoader<Storyboard>;
+  script: SharedLoader<Script>;
+  timeline: SharedLoader<TimelineSequence>;
+  sketch: SharedLoader<ImageDocument>;
+  application: SharedLoader<Application>;
+  jsscript: SharedLoader<JsScript>;
+}
+
+const SHARED_LOADERS = {
   storyboard: {
     findById: (id) => Storyboard.findById(id),
     getExact: (id) => Storyboard.getExact<Storyboard>(id),
@@ -340,7 +349,7 @@ const SHARED_LOADERS: { [K in SharedDocumentType]: SharedLoader<SharedDocumentRo
     getForUser: (userId, id) => JsScript.getForUser<JsScript>(userId, id),
     getMany: (ids) => JsScript.getMany<JsScript>(ids)
   }
-};
+} satisfies SharedLoaderMap;
 
 function sharedLoader<K extends SharedDocumentType>(type: K): SharedLoader<SharedDocumentRows[K]> {
   // SAFETY: SHARED_LOADERS maps each SharedDocumentType K to SharedLoader<SharedDocumentRows[K]>.

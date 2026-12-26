@@ -158,9 +158,8 @@ function canonicalJson(value: unknown): string {
   if (value === null || typeof value !== "object") {
     return JSON.stringify(value) ?? "null";
   }
-  const withToJson = value as { toJSON?: unknown };
-  if (typeof withToJson.toJSON === "function") {
-    return canonicalJson((withToJson as { toJSON: () => unknown }).toJSON());
+  if ("toJSON" in value && typeof value.toJSON === "function") {
+    return canonicalJson(value.toJSON());
   }
   if (Array.isArray(value)) {
     const items = value.map((item) =>
