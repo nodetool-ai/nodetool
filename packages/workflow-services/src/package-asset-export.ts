@@ -310,13 +310,34 @@ export interface MaterializeResult {
   skipped: string[];
 }
 
+/** Disambiguate a derived flat filename against already-allocated names. */
+function uniqueAssetFileName(baseName: string, used: Set<string>): string {
+  const normalized = baseName.toLowerCase();
+  if (!used.has(normalized)) {
+    used.add(normalized);
+    return baseName;
+  }
+  const ext = extname(baseName);
+  const stem = ext ? baseName.slice(0, -ext.length) : baseName;
+  let suffix = 2;
+  let candidate = `${stem}-${suffix}${ext}`;
+  while (used.has(candidate.toLowerCase())) {
+    suffix += 1;
+    candidate = `${stem}-${suffix}${ext}`;
+  }
+  used.add(candidate.toLowerCase());
+  return candidate;
+}
+
 export async function materializeWorkflowConstantAssets(
   graph: WorkflowGraphLike,
   options: MaterializeOptions
 ): Promise<MaterializeResult> {
+  const usedFileNames = new Set<string>();
   const collectOptions: Parameters<typeof collectWorkflowAssets>[1] = {
     fetchAssetBytes: options.fetchAssetBytes,
-    fileNameFor: ({ source, refType }) => deriveFileName(source, refType),
+    fileNameFor: ({ source, refType }) =>
+      uniqueAssetFileName(deriveFileName(source, refType), usedFileNames),
     uriFor: (fileName) => buildPackageAssetUri(options.packageName, fileName)
   };
   if (options.includeRemote) {
