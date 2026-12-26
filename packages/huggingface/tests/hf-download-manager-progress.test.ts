@@ -1,15 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { asyncHfDownloadMock, listFilesMock, llamaDownloadMock } = vi.hoisted(
-  () => ({
-    asyncHfDownloadMock: vi.fn(),
-    listFilesMock: vi.fn(),
-    llamaDownloadMock: vi.fn()
-  })
-);
+const {
+  asyncHfDownloadMock,
+  isLlamaCppModelCachedMock,
+  listFilesMock,
+  llamaDownloadMock
+} = vi.hoisted(() => ({
+  asyncHfDownloadMock: vi.fn(),
+  isLlamaCppModelCachedMock: vi.fn(async () => false),
+  listFilesMock: vi.fn(),
+  llamaDownloadMock: vi.fn()
+}));
 
 vi.mock("../src/llama-cpp-download.js", () => ({
-  downloadLlamaCppModel: llamaDownloadMock
+  downloadLlamaCppModel: llamaDownloadMock,
+  isLlamaCppModelCached: isLlamaCppModelCachedMock
 }));
 
 vi.mock("@huggingface/hub", () => ({
@@ -31,6 +36,7 @@ import { DownloadManager } from "../src/hf-download-manager.js";
 describe("DownloadManager terminal progress", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    isLlamaCppModelCachedMock.mockResolvedValue(false);
   });
 
   it("snaps successful under-reported byte progress to the total", async () => {
