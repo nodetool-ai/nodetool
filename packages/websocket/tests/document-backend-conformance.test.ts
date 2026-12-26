@@ -16,8 +16,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { and, eq } from "drizzle-orm";
 import {
   Asset,
+  DocumentCollaborator,
   DocumentRefs,
   Project,
+  Script,
+  Storyboard,
   Workflow,
   WorkflowCollaborator,
   assets,
@@ -33,11 +36,15 @@ import {
   DocumentConflictError,
   DocumentForbiddenError,
   DocumentNotFoundError,
+  DocumentValidationError,
   WorkspaceDocumentBackend,
   clearDocumentBackendResolver,
   type DocumentDaemonClient
 } from "@nodetool-ai/document-services/backend";
-import { DOCUMENT_LIVE_REQUIRED_CAPABILITIES } from "@nodetool-ai/protocol";
+import {
+  DOCUMENT_LIVE_REQUIRED_CAPABILITIES,
+  deriveDeterministicDocumentId
+} from "@nodetool-ai/protocol";
 import {
   CONFORMANCE_NODE_TYPE_CONTRACTS,
   runDocumentBackendConformanceSuite,
@@ -810,6 +817,741 @@ describe.each([
         id: wf.id,
         revision: 3
       });
+    });
+  }
+);
+
+// ── 3. Phase 3 Script & Storyboard conformance across SQLite N-API, SQLite WASM, and PGlite Postgres ──
+
+describe.each([
+  {
+    label: "SQLite + native N-API",
+    dialect: "sqlite" as const,
+    forceWasm: false,
+    expectedBackend: "napi" as const
+  },
+  {
+    label: "SQLite + WASM fallback",
+    dialect: "sqlite" as const,
+    forceWasm: true,
+    expectedBackend: "wasm" as const
+  },
+  {
+    label: "PGlite PostgreSQL + native N-API",
+    dialect: "postgres" as const,
+    forceWasm: false,
+    expectedBackend: undefined
+  }
+])(
+  "Phase 3 script & storyboard DocumentBackend conformance ($label)",
+  ({ dialect, forceWasm, expectedBackend }) => {
+    let nowMs = 0;
+    let bus: ResourceChangeBus;
+    let backend: WorkspaceDocumentBackend;
+    let uiHints: Array<{
+      resourceType: string;
+      id: string;
+      hintType: string;
+      payload: Readonly<Record<string, unknown>>;
+      writerInstance?: string;
+    }>;
+
+    beforeEach(async () => {
+      if (dialect === "sqlite") {
+        await initTestDb();
+      } else {
+        await initPgliteDb();
+      }
+      await Project.create<Project>({
+        id: PROJECT_ID,
+        user_id: OWNER_ID,
+        name: "Phase 3 Conformance Project"
+      });
+      await Project.create<Project>({
+        id: `personal:${STRANGER_ID}`,
+        user_id: STRANGER_ID,
+        name: "Stranger Project"
+      });
+      clearDocumentBackendResolver();
+      resetServerDocumentBackendDefaults();
+
+      const evaluator = createNativeDocumentCoreEvaluator({ forceWasm });
+      expect(evaluator.supportsKind("script")).toBe(true);
+      expect(evaluator.supportsKind("storyboard")).toBe(true);
+      const activeBackend = await evaluator.getBackendKind();
+      if (expectedBackend !== undefined) {
+        expect(activeBackend).toBe(expectedBackend);
+      }
+
+      nowMs = Date.parse("2026-12-26T18:00:00.000Z");
+      bus = new ResourceChangeBus(`p3-conformance-${dialect}`);
+      uiHints = [];
+      bus.subscribe((signal) => {
+        if ("event" in signal && signal.event === "ui_hint" && signal.ui_hint) {
+          const change = signal as ResourceChange;
+          uiHints.push({
+            resourceType: change.resource_type,
+            id: String(change.resource["id"] ?? ""),
+            hintType: change.ui_hint.hintType,
+            payload: change.ui_hint.payload,
+            writerInstance: change.writer_instance
+          });
+        }
+      });
+
+      backend = createServerWorkspaceDocumentBackend({
+        evaluator,
+        bus,
+        now: () => nowMs,
+        workflowSaved: async () => undefined
+      });
+    });
+
+    afterEach(async () => {
+      clearDocumentBackendResolver();
+      resetServerDocumentBackendDefaults();
+      await closeDb();
+    });
+
+    it("script: applyOp, deterministic idSeed, applyBatch + failedIndex rollback, undo/redo + getDeltasSince contiguity, 500 ms groupId coalescing, checkpoint, emitUiHint, and DocumentCollaborator mayEdit", async () => {
+      const script = await Script.create<Script>({
+        user_id: OWNER_ID,
+        project_id: PROJECT_ID,
+        name: "Phase 3 Script",
+        document: JSON.stringify({
+          cast: [],
+          sections: [{ id: "sec_1", title: "Act I", lines: [] }]
+        })
+      });
+
+      const snap0 = await backend.getSnapshot<{
+        cast: Array<{ id: string; name: string }>;
+        sections: Array<{
+          id: string;
+          title?: string;
+          lines: Array<{ id: string; text: string }>;
+        }>;
+      }>({
+        userId: OWNER_ID,
+        kind: "script",
+        id: script.id
+      });
+      expect(snap0.revision).toBe(0);
+      expect(snap0.document.sections).toHaveLength(1);
+
+      // 1. applyOp with deterministic idSeed minting
+      const addLineSeed = hexId(501);
+      const o1 = await backend.applyOp({
+        userId: OWNER_ID,
+        kind: "script",
+        id: script.id,
+        op: { op: "addScriptLine", sectionId: "sec_1" },
+        expectedRevision: 0,
+        mutationId: hexId(502),
+        idSeed: addLineSeed,
+        label: "Add script line"
+      });
+      const mintedLineId = deriveDeterministicDocumentId(addLineSeed, 0, 0);
+      expect(o1.revision).toBe(1);
+      expect(o1.idMap).toEqual({ line: mintedLineId });
+
+      // 2. applyBatch with deterministic idSeed (speaker + patchLineText)
+      const batchSeed = hexId(503);
+      const o2 = await backend.applyBatch({
+        userId: OWNER_ID,
+        kind: "script",
+        id: script.id,
+        ops: [
+          { op: "addScriptSpeaker", name: "Narrator" },
+          { op: "patchScriptLineText", lineId: mintedLineId, text: "Opening." }
+        ],
+        expectedRevision: 1,
+        mutationId: hexId(504),
+        idSeed: batchSeed,
+        label: "Add speaker and text"
+      });
+      const mintedSpeakerId = deriveDeterministicDocumentId(batchSeed, 0, 0);
+      expect(o2.revision).toBe(2);
+      expect(o2.idMap?.["speaker"]).toBe(mintedSpeakerId);
+
+      // 3. applyBatch failure -> atomic rollback with failedIndex = 1
+      await expect(
+        backend.applyBatch({
+          userId: OWNER_ID,
+          kind: "script",
+          id: script.id,
+          ops: [
+            { op: "setScriptSectionTitle", sectionId: "sec_1", title: "Rolled Back" },
+            { op: "removeScriptLine", lineId: "nonexistent_line" }
+          ],
+          expectedRevision: 2,
+          mutationId: hexId(505)
+        })
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof DocumentValidationError && err.failedIndex === 1
+      );
+      const snapAfterRollback = await backend.getSnapshot<{
+        sections: Array<{ id: string; title?: string; lines: Array<{ id: string; text: string }> }>;
+      }>({
+        userId: OWNER_ID,
+        kind: "script",
+        id: script.id
+      });
+      expect(snapAfterRollback.revision).toBe(2);
+      expect(snapAfterRollback.document.sections[0]?.title).toBe("Act I");
+
+      // 4. 500 ms groupId coalescing -> 2 edits within 500 ms fold into 1 undo entry; 3rd edit after 600 ms creates a new entry
+      await backend.applyOp({
+        userId: OWNER_ID,
+        kind: "script",
+        id: script.id,
+        op: { op: "patchScriptLineText", lineId: mintedLineId, text: "Opening line" },
+        expectedRevision: 2,
+        mutationId: hexId(506),
+        groupId: `line:${mintedLineId}:text`,
+        editingInstance: "tab-script-1"
+      });
+      nowMs += 200;
+      const coalesced = await backend.applyOp({
+        userId: OWNER_ID,
+        kind: "script",
+        id: script.id,
+        op: { op: "patchScriptLineText", lineId: mintedLineId, text: "Opening line updated" },
+        expectedRevision: 3,
+        mutationId: hexId(507),
+        groupId: `line:${mintedLineId}:text`,
+        editingInstance: "tab-script-1"
+      });
+      expect(coalesced.revision).toBe(4);
+      // rev 1 (addLine) + rev 2 (batch) + rev 3-4 (coalesced) = 3 undo entries
+      expect(coalesced.history.undoDepth).toBe(3);
+
+      nowMs += 600;
+      const separate = await backend.applyOp({
+        userId: OWNER_ID,
+        kind: "script",
+        id: script.id,
+        op: { op: "patchScriptLineText", lineId: mintedLineId, text: "Opening line final" },
+        expectedRevision: 4,
+        mutationId: hexId(508),
+        groupId: `line:${mintedLineId}:text`,
+        editingInstance: "tab-script-1"
+      });
+      expect(separate.revision).toBe(5);
+      expect(separate.history.undoDepth).toBe(4);
+
+      // 5. Undo twice (rev 6 -> rev 7) then redo once (rev 8) + verify getDeltasSince contiguity
+      const u1 = await backend.undo({
+        userId: OWNER_ID,
+        kind: "script",
+        id: script.id,
+        expectedRevision: 5,
+        mutationId: hexId(509)
+      });
+      expect(u1.revision).toBe(6);
+
+      const u2 = await backend.undo({
+        userId: OWNER_ID,
+        kind: "script",
+        id: script.id,
+        expectedRevision: 6,
+        mutationId: hexId(510)
+      });
+      expect(u2.revision).toBe(7);
+
+      const snapUndone = await backend.getSnapshot<{
+        sections: Array<{ lines: Array<{ id: string; text: string }> }>;
+      }>({
+        userId: OWNER_ID,
+        kind: "script",
+        id: script.id
+      });
+      // Undoing the coalesced pair restored the text prior to the whole burst
+      expect(snapUndone.document.sections[0]?.lines[0]?.text).toBe("Opening.");
+
+      const r1 = await backend.redo({
+        userId: OWNER_ID,
+        kind: "script",
+        id: script.id,
+        expectedRevision: 7,
+        mutationId: hexId(511)
+      });
+      expect(r1.revision).toBe(8);
+
+      const snapRedone = await backend.getSnapshot<{
+        sections: Array<{ lines: Array<{ id: string; text: string }> }>;
+      }>({
+        userId: OWNER_ID,
+        kind: "script",
+        id: script.id
+      });
+      // Redoing the coalesced pair restored the final composed text in 1 step
+      expect(snapRedone.document.sections[0]?.lines[0]?.text).toBe(
+        "Opening line updated"
+      );
+
+      const deltasSince = await backend.getDeltasSince({
+        userId: OWNER_ID,
+        kind: "script",
+        id: script.id,
+        fromRevision: 0
+      });
+      expect(deltasSince.fullReloadRequired).toBe(false);
+      expect(deltasSince.currentRevision).toBe(8);
+      expect(deltasSince.deltas.map((d) => d.revision)).toEqual([
+        1, 2, 3, 4, 5, 6, 7, 8
+      ]);
+      expect(deltasSince.deltas.map((d) => d.transitionType)).toEqual([
+        "apply",
+        "apply",
+        "apply",
+        "apply",
+        "apply",
+        "undo",
+        "undo",
+        "redo"
+      ]);
+
+      // 6. checkpoint (script has no draft version table -> versionId omitted)
+      const cp = await backend.checkpoint({
+        userId: OWNER_ID,
+        kind: "script",
+        id: script.id,
+        expectedRevision: 8,
+        name: "Milestone 1"
+      });
+      expect(cp.revision).toBe(8);
+      expect(cp.fileHash).toBeTruthy();
+      expect(cp.versionId).toBeUndefined();
+
+      // 7. emitUiHint broadcasts without mutating revision
+      await backend.emitUiHint({
+        userId: OWNER_ID,
+        kind: "script",
+        id: script.id,
+        hintType: "switch_tab",
+        payload: { lineId: mintedLineId },
+        editingInstance: "agent-script"
+      });
+      expect(uiHints).toContainEqual({
+        resourceType: "script",
+        id: script.id,
+        hintType: "switch_tab",
+        payload: { lineId: mintedLineId },
+        writerInstance: "agent-script"
+      });
+
+      // 8. DocumentCollaborator mayEdit (editor allowed, viewer read-only, stranger refused, cross-user undo guarded)
+      await DocumentCollaborator.upsert({
+        documentType: "script",
+        documentId: script.id,
+        userId: COLLAB_EDITOR_ID,
+        role: "editor",
+        invitedBy: OWNER_ID
+      });
+      await DocumentCollaborator.upsert({
+        documentType: "script",
+        documentId: script.id,
+        userId: COLLAB_VIEWER_ID,
+        role: "viewer",
+        invitedBy: OWNER_ID
+      });
+
+      const editorEdit = await backend.applyOp({
+        userId: COLLAB_EDITOR_ID,
+        kind: "script",
+        id: script.id,
+        op: { op: "setScriptSectionTitle", sectionId: "sec_1", title: "Act I — Edited" },
+        expectedRevision: 8,
+        mutationId: hexId(512)
+      });
+      expect(editorEdit.revision).toBe(9);
+
+      const viewerSnap = await backend.getSnapshot({
+        userId: COLLAB_VIEWER_ID,
+        kind: "script",
+        id: script.id
+      });
+      expect(viewerSnap.revision).toBe(9);
+
+      await expect(
+        backend.applyOp({
+          userId: COLLAB_VIEWER_ID,
+          kind: "script",
+          id: script.id,
+          op: { op: "setScriptSectionTitle", sectionId: "sec_1", title: "Viewer Denied" },
+          expectedRevision: 9,
+          mutationId: hexId(513)
+        })
+      ).rejects.toBeInstanceOf(DocumentNotFoundError);
+
+      await expect(
+        backend.getSnapshot({
+          userId: STRANGER_ID,
+          kind: "script",
+          id: script.id
+        })
+      ).rejects.toBeInstanceOf(DocumentNotFoundError);
+
+      await expect(
+        backend.undo({
+          userId: OWNER_ID,
+          kind: "script",
+          id: script.id,
+          expectedRevision: 9,
+          mutationId: hexId(514)
+        })
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof DocumentConflictError &&
+          err.conflictCode === "cross_user_undo_confirmation_required"
+      );
+
+      const crossUndo = await backend.undo({
+        userId: OWNER_ID,
+        kind: "script",
+        id: script.id,
+        expectedRevision: 9,
+        mutationId: hexId(515),
+        allowCrossUserUndo: true
+      });
+      expect(crossUndo.revision).toBe(10);
+    });
+
+    it("storyboard: applyOp, deterministic idSeed, applyBatch + failedIndex rollback, undo/redo + getDeltasSince contiguity, 500 ms groupId coalescing, checkpoint, emitUiHint, and DocumentCollaborator mayEdit", async () => {
+      const board = await Storyboard.create<Storyboard>({
+        user_id: OWNER_ID,
+        project_id: PROJECT_ID,
+        name: "Phase 3 Storyboard",
+        document: JSON.stringify({
+          screenplay: null,
+          shots: [],
+          brief: "",
+          style: "",
+          entityIds: [],
+          aspectRatio: "16:9",
+          setupStage: "done",
+          genre: "",
+          directorModel: null,
+          imageModel: null,
+          videoModel: null
+        })
+      });
+
+      const snap0 = await backend.getSnapshot<{
+        shots: Array<{ id: string; index: number; action: string; scene_id?: string }>;
+        brief: string;
+      }>({
+        userId: OWNER_ID,
+        kind: "storyboard",
+        id: board.id
+      });
+      const baseRev = snap0.revision;
+      expect(baseRev).toBeGreaterThanOrEqual(0);
+      expect(snap0.document.shots).toHaveLength(0);
+
+      // 1. applyOp with deterministic idSeed minting
+      const addShotSeed = hexId(601);
+      const o1 = await backend.applyOp({
+        userId: OWNER_ID,
+        kind: "storyboard",
+        id: board.id,
+        op: { op: "addShot" },
+        expectedRevision: baseRev,
+        mutationId: hexId(602),
+        idSeed: addShotSeed,
+        label: "Add shot"
+      });
+      const mintedShot1 = deriveDeterministicDocumentId(addShotSeed, 0, 0);
+      expect(o1.revision).toBe(baseRev + 1);
+      expect(o1.idMap).toEqual({ shot: mintedShot1 });
+
+      // 2. applyBatch with deterministic idSeed (add second shot + moveShot + patchShotField)
+      const batchSeed = hexId(603);
+      const o2 = await backend.applyBatch({
+        userId: OWNER_ID,
+        kind: "storyboard",
+        id: board.id,
+        ops: [
+          { op: "addShot" },
+          {
+            op: "patchShotField",
+            shotId: mintedShot1,
+            field: "action",
+            value: "Wide establishing shot"
+          }
+        ],
+        expectedRevision: baseRev + 1,
+        mutationId: hexId(604),
+        idSeed: batchSeed,
+        label: "Add second shot and describe first"
+      });
+      const mintedShot2 = deriveDeterministicDocumentId(batchSeed, 0, 0);
+      expect(o2.revision).toBe(baseRev + 2);
+      expect(o2.idMap?.["shot"]).toBe(mintedShot2);
+
+      // 3. applyBatch failure -> atomic rollback with failedIndex = 1
+      await expect(
+        backend.applyBatch({
+          userId: OWNER_ID,
+          kind: "storyboard",
+          id: board.id,
+          ops: [
+            { op: "setBoardMeta", brief: "Must roll back" },
+            { op: "removeShot", shotId: "missing_shot_id" }
+          ],
+          expectedRevision: baseRev + 2,
+          mutationId: hexId(605)
+        })
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof DocumentValidationError && err.failedIndex === 1
+      );
+      const snapAfterRollback = await backend.getSnapshot<{ brief: string; shots: unknown[] }>({
+        userId: OWNER_ID,
+        kind: "storyboard",
+        id: board.id
+      });
+      expect(snapAfterRollback.revision).toBe(baseRev + 2);
+      expect(snapAfterRollback.document.brief).toBe("");
+      expect(snapAfterRollback.document.shots).toHaveLength(2);
+
+      // 4. 500 ms groupId coalescing on shot action typing burst
+      await backend.applyOp({
+        userId: OWNER_ID,
+        kind: "storyboard",
+        id: board.id,
+        op: {
+          op: "patchShotField",
+          shotId: mintedShot1,
+          field: "action",
+          value: "Wide establishing shot at dawn"
+        },
+        expectedRevision: baseRev + 2,
+        mutationId: hexId(606),
+        groupId: `shot:${mintedShot1}:action`,
+        editingInstance: "tab-sb-1"
+      });
+      nowMs += 250;
+      const coalesced = await backend.applyOp({
+        userId: OWNER_ID,
+        kind: "storyboard",
+        id: board.id,
+        op: {
+          op: "patchShotField",
+          shotId: mintedShot1,
+          field: "action",
+          value: "Wide establishing shot at dawn over harbor"
+        },
+        expectedRevision: baseRev + 3,
+        mutationId: hexId(607),
+        groupId: `shot:${mintedShot1}:action`,
+        editingInstance: "tab-sb-1"
+      });
+      expect(coalesced.revision).toBe(baseRev + 4);
+      expect(coalesced.history.undoDepth).toBe(3);
+
+      nowMs += 600;
+      const moved = await backend.applyOp({
+        userId: OWNER_ID,
+        kind: "storyboard",
+        id: board.id,
+        op: {
+          op: "moveShot",
+          shotId: mintedShot2,
+          sceneId: null,
+          position: 0
+        },
+        expectedRevision: baseRev + 4,
+        mutationId: hexId(608),
+        editingInstance: "tab-sb-1"
+      });
+      expect(moved.revision).toBe(baseRev + 5);
+      expect(moved.history.undoDepth).toBe(4);
+
+      // 5. Undo twice then redo once + verify getDeltasSince contiguity
+      const u1 = await backend.undo({
+        userId: OWNER_ID,
+        kind: "storyboard",
+        id: board.id,
+        expectedRevision: baseRev + 5,
+        mutationId: hexId(609)
+      });
+      expect(u1.revision).toBe(baseRev + 6);
+
+      const u2 = await backend.undo({
+        userId: OWNER_ID,
+        kind: "storyboard",
+        id: board.id,
+        expectedRevision: baseRev + 6,
+        mutationId: hexId(610)
+      });
+      expect(u2.revision).toBe(baseRev + 7);
+
+      const snapUndone = await backend.getSnapshot<{
+        shots: Array<{ id: string; action: string }>;
+      }>({
+        userId: OWNER_ID,
+        kind: "storyboard",
+        id: board.id
+      });
+      expect(snapUndone.document.shots[0]?.id).toBe(mintedShot1);
+      expect(snapUndone.document.shots[0]?.action).toBe("Wide establishing shot");
+
+      const r1 = await backend.redo({
+        userId: OWNER_ID,
+        kind: "storyboard",
+        id: board.id,
+        expectedRevision: baseRev + 7,
+        mutationId: hexId(611)
+      });
+      expect(r1.revision).toBe(baseRev + 8);
+
+      const snapRedone = await backend.getSnapshot<{
+        shots: Array<{ id: string; action: string }>;
+      }>({
+        userId: OWNER_ID,
+        kind: "storyboard",
+        id: board.id
+      });
+      expect(snapRedone.document.shots[0]?.action).toBe(
+        "Wide establishing shot at dawn over harbor"
+      );
+
+      const deltasSince = await backend.getDeltasSince({
+        userId: OWNER_ID,
+        kind: "storyboard",
+        id: board.id,
+        fromRevision: baseRev
+      });
+      expect(deltasSince.fullReloadRequired).toBe(false);
+      expect(deltasSince.currentRevision).toBe(baseRev + 8);
+      expect(deltasSince.deltas.map((d) => d.revision)).toEqual([
+        baseRev + 1,
+        baseRev + 2,
+        baseRev + 3,
+        baseRev + 4,
+        baseRev + 5,
+        baseRev + 6,
+        baseRev + 7,
+        baseRev + 8
+      ]);
+      expect(deltasSince.deltas.map((d) => d.transitionType)).toEqual([
+        "apply",
+        "apply",
+        "apply",
+        "apply",
+        "apply",
+        "undo",
+        "undo",
+        "redo"
+      ]);
+
+      // 6. checkpoint (storyboard has no draft version table -> versionId omitted)
+      const cp = await backend.checkpoint({
+        userId: OWNER_ID,
+        kind: "storyboard",
+        id: board.id,
+        expectedRevision: baseRev + 8,
+        name: "Board Milestone"
+      });
+      expect(cp.revision).toBe(baseRev + 8);
+      expect(cp.fileHash).toBeTruthy();
+      expect(cp.versionId).toBeUndefined();
+
+      // 7. emitUiHint broadcasts without mutating revision
+      await backend.emitUiHint({
+        userId: OWNER_ID,
+        kind: "storyboard",
+        id: board.id,
+        hintType: "switch_tab",
+        payload: { shotId: mintedShot1 },
+        editingInstance: "agent-sb"
+      });
+      expect(uiHints).toContainEqual({
+        resourceType: "storyboard",
+        id: board.id,
+        hintType: "switch_tab",
+        payload: { shotId: mintedShot1 },
+        writerInstance: "agent-sb"
+      });
+
+      // 8. DocumentCollaborator mayEdit (editor allowed, viewer read-only, stranger refused, cross-user undo guarded)
+      await DocumentCollaborator.upsert({
+        documentType: "storyboard",
+        documentId: board.id,
+        userId: COLLAB_EDITOR_ID,
+        role: "editor",
+        invitedBy: OWNER_ID
+      });
+      await DocumentCollaborator.upsert({
+        documentType: "storyboard",
+        documentId: board.id,
+        userId: COLLAB_VIEWER_ID,
+        role: "viewer",
+        invitedBy: OWNER_ID
+      });
+
+      const editorEdit = await backend.applyOp({
+        userId: COLLAB_EDITOR_ID,
+        kind: "storyboard",
+        id: board.id,
+        op: { op: "setBoardMeta", brief: "Collaborator brief" },
+        expectedRevision: baseRev + 8,
+        mutationId: hexId(612)
+      });
+      expect(editorEdit.revision).toBe(baseRev + 9);
+
+      const viewerSnap = await backend.getSnapshot({
+        userId: COLLAB_VIEWER_ID,
+        kind: "storyboard",
+        id: board.id
+      });
+      expect(viewerSnap.revision).toBe(baseRev + 9);
+
+      await expect(
+        backend.applyOp({
+          userId: COLLAB_VIEWER_ID,
+          kind: "storyboard",
+          id: board.id,
+          op: { op: "setBoardMeta", brief: "Viewer denied" },
+          expectedRevision: baseRev + 9,
+          mutationId: hexId(613)
+        })
+      ).rejects.toBeInstanceOf(DocumentNotFoundError);
+
+      await expect(
+        backend.getSnapshot({
+          userId: STRANGER_ID,
+          kind: "storyboard",
+          id: board.id
+        })
+      ).rejects.toBeInstanceOf(DocumentNotFoundError);
+
+      await expect(
+        backend.undo({
+          userId: OWNER_ID,
+          kind: "storyboard",
+          id: board.id,
+          expectedRevision: baseRev + 9,
+          mutationId: hexId(614)
+        })
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof DocumentConflictError &&
+          err.conflictCode === "cross_user_undo_confirmation_required"
+      );
+
+      const crossUndo = await backend.undo({
+        userId: OWNER_ID,
+        kind: "storyboard",
+        id: board.id,
+        expectedRevision: baseRev + 9,
+        mutationId: hexId(615),
+        allowCrossUserUndo: true
+      });
+      expect(crossUndo.revision).toBe(baseRev + 10);
     });
   }
 );

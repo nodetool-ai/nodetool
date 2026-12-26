@@ -18,8 +18,18 @@
 
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
-import { paceSpeed, type CreativeContext } from "@nodetool-ai/protocol";
+import {
+  EMPTY_DOCUMENT_HISTORY_SUMMARY,
+  paceSpeed,
+  type CreativeContext,
+  type DocumentCheckpointOutcome,
+  type DocumentHistorySummary,
+  type ScriptDocumentDelta,
+  type ScriptLinePatch,
+  type ScriptOperation
+} from "@nodetool-ai/protocol";
 import type { ScriptSetup } from "@nodetool-ai/protocol/api-schemas/scripts.js";
+import type { OptimisticApplyResult } from "@nodetool-ai/document-services/optimistic";
 import {
   pushHistory,
   undoHistory,
@@ -32,6 +42,13 @@ import {
 } from "../documentHistory";
 import { rebaseDocumentSnapshots } from "../documentMerge";
 import { scriptMergeAdapter, type ScriptMergeDoc } from "./merge";
+import {
+  applyScriptDeltaToDraft,
+  liveDocumentToScriptDraft,
+  type ScriptLiveDocument,
+  type ScriptLiveOpOptions,
+  type ScriptLiveSession
+} from "./scriptLiveSession";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -144,8 +161,40 @@ export interface ScriptStoreState {
   saveStatus: Record<string, ScriptSaveStatus>;
   /** Line ids currently generating a take — transient, not persisted. */
   voicingLineIds: Record<string, true>;
-  /** Per-script undo/redo checkpoints of the {@link ScriptDraft} document. */
+  /** Per-script undo/redo checkpoints of the {@link ScriptDraft} document (offline fallback). */
   history: HistoryMap<ScriptDraft>;
+  /** Attached live WASM + OptimisticDocumentSession controllers per script id. */
+  liveSessions: Record<string, ScriptLiveSession>;
+  liveHistories: Record<string, DocumentHistorySummary>;
+  liveRevisions: Record<string, number>;
+
+  attachLiveSession: (scriptId: string, session: ScriptLiveSession) => void;
+  detachLiveSession: (scriptId: string) => void;
+  applyLiveDelta: (scriptId: string, delta: ScriptDocumentDelta) => void;
+  applyLiveSnapshot: (
+    scriptId: string,
+    doc: ScriptLiveDocument,
+    revision: number
+  ) => void;
+  setLiveHistory: (scriptId: string, history: DocumentHistorySummary) => void;
+  setLiveRevision: (scriptId: string, revision: number) => void;
+  applyLiveOp: (
+    scriptId: string,
+    op: ScriptOperation,
+    options?: ScriptLiveOpOptions
+  ) => OptimisticApplyResult | null;
+  applyLiveBatch: (
+    scriptId: string,
+    ops: readonly ScriptOperation[],
+    options?: ScriptLiveOpOptions
+  ) => OptimisticApplyResult | null;
+  checkpoint: (
+    scriptId: string,
+    options?: {
+      readonly name?: string;
+      readonly saveType?: "autosave" | "manual" | "checkpoint";
+    }
+  ) => Promise<DocumentCheckpointOutcome | null>;
 
   /** Restore the previous document checkpoint for a script. */
   undo: (scriptId: string) => void;
@@ -352,7 +401,8 @@ const withScript = (
   const patch: Partial<ScriptStoreState> = {
     scripts: { ...state.scripts, [scriptId]: { ...next, updatedAt: now } }
   };
-  if (track !== false) {
+  const liveSession = state.liveSessions[scriptId];
+  if (track !== false && (!liveSession || liveSession.isDisposed())) {
     patch.history = pushHistory(
       state.history,
       scriptId,
@@ -363,6 +413,35 @@ const withScript = (
   }
   return patch;
 };
+
+/** Normalize optional `ScriptLine` patch fields (`undefined` -> `null` for core removal). */
+function toLiveLinePatch(
+  patch: Partial<Omit<ScriptLine, "id" | "takes">>
+): ScriptLinePatch {
+  const out: ScriptLinePatch = {};
+  if ("speakerId" in patch) {
+    out.speakerId = patch.speakerId ?? null;
+  }
+  if ("text" in patch && patch.text !== undefined) {
+    out.text = patch.text;
+  }
+  if ("direction" in patch) {
+    out.direction = patch.direction ?? null;
+  }
+  if ("pauseAfterMs" in patch) {
+    out.pauseAfterMs = patch.pauseAfterMs ?? null;
+  }
+  if ("targetDurationMs" in patch) {
+    out.targetDurationMs = patch.targetDurationMs ?? null;
+  }
+  if ("voiceOverride" in patch) {
+    out.voiceOverride = patch.voiceOverride ?? null;
+  }
+  if ("currentTakeId" in patch) {
+    out.currentTakeId = patch.currentTakeId ?? null;
+  }
+  return out;
+}
 
 /** Map every line in the script, returning the same script on a no-op. */
 const mapLine = (
@@ -405,637 +484,1153 @@ const keepUntracked = (
 
 // ── Store ────────────────────────────────────────────────────────────────────
 
-export const useScriptStore = create<ScriptStoreState>((set, get) => ({
-  scripts: {},
-  serverRevisions: {},
-  saveStatus: {},
-  voicingLineIds: {},
-  history: {},
+export const useScriptStore = create<ScriptStoreState>((set, get) => {
+  const getActiveSession = (scriptId: string): ScriptLiveSession | null => {
+    const session = get().liveSessions[scriptId];
+    return session && !session.isDisposed() ? session : null;
+  };
 
-  undo: (scriptId) =>
-    set((state) => {
-      const current = state.scripts[scriptId];
-      if (!current) return state;
-      const result = undoHistory(state.history, scriptId, current);
-      if (!result) return state;
-      return {
-        scripts: {
-          ...state.scripts,
-          [scriptId]: {
-            ...keepUntracked(result.restored, current),
-            updatedAt: Date.now()
-          }
+  const dispatchLiveOp = (
+    scriptId: string,
+    op: ScriptOperation,
+    options?: ScriptLiveOpOptions
+  ): { handled: boolean; result: OptimisticApplyResult | null } => {
+    const session = getActiveSession(scriptId);
+    if (!session) {
+      return { handled: false, result: null };
+    }
+    const wasReady = session.isReady();
+    const result = session.applyOp(op, options);
+    if (wasReady) {
+      return { handled: true, result };
+    }
+    return { handled: false, result: null };
+  };
+
+  return {
+    scripts: {},
+    serverRevisions: {},
+    saveStatus: {},
+    voicingLineIds: {},
+    history: {},
+    liveSessions: {},
+    liveHistories: {},
+    liveRevisions: {},
+
+    attachLiveSession: (scriptId, session) => {
+      const prev = get().liveSessions[scriptId];
+      if (prev && prev !== session) {
+        prev.dispose();
+      }
+      set((state) => ({
+        liveSessions: { ...state.liveSessions, [scriptId]: session },
+        liveHistories: {
+          ...state.liveHistories,
+          [scriptId]: session.getHistorySummary()
         },
-        history: result.history
-      };
-    }),
-
-  redo: (scriptId) =>
-    set((state) => {
-      const current = state.scripts[scriptId];
-      if (!current) return state;
-      const result = redoHistory(state.history, scriptId, current);
-      if (!result) return state;
-      return {
-        scripts: {
-          ...state.scripts,
-          [scriptId]: {
-            ...keepUntracked(result.restored, current),
-            updatedAt: Date.now()
-          }
+        liveRevisions: {
+          ...state.liveRevisions,
+          [scriptId]: session.getConfirmedRevision()
         },
-        history: result.history
-      };
-    }),
+        history: clearHistory(state.history, scriptId)
+      }));
+    },
 
-  setServerRevision: (scriptId, revision) =>
-    set((state) => {
-      const serverRevisions = { ...state.serverRevisions };
-      if (revision === null) delete serverRevisions[scriptId];
-      else serverRevisions[scriptId] = revision;
-      return { serverRevisions };
-    }),
-
-  setSaveStatus: (scriptId, status) =>
-    set((state) =>
-      state.saveStatus[scriptId] === status
-        ? state
-        : { saveStatus: { ...state.saveStatus, [scriptId]: status } }
-    ),
-
-  ensureScript: (id) =>
-    set((state) =>
-      state.scripts[id]
-        ? state
-        : { scripts: { ...state.scripts, [id]: emptyScript(id) } }
-    ),
-
-  setSectionLines: (scriptId, sectionId, lines) =>
-    set((state) =>
-      withScript(state, scriptId, (script) => {
-        const sections = script.sections.map((section) =>
-          section.id === sectionId ? { ...section, lines } : section
-        );
+    detachLiveSession: (scriptId) => {
+      const current = get().liveSessions[scriptId];
+      if (current) {
+        current.dispose();
+      }
+      set((state) => {
         if (
-          sections.every(
-            (section, i) => section === script.sections[i]
-          )
+          !(scriptId in state.liveSessions) &&
+          !(scriptId in state.liveHistories) &&
+          !(scriptId in state.liveRevisions)
         ) {
-          return null;
+          return state;
         }
-        return { ...script, sections };
-      })
-    ),
+        const liveSessions = { ...state.liveSessions };
+        delete liveSessions[scriptId];
+        const liveHistories = { ...state.liveHistories };
+        delete liveHistories[scriptId];
+        const liveRevisions = { ...state.liveRevisions };
+        delete liveRevisions[scriptId];
+        return { liveSessions, liveHistories, liveRevisions };
+      });
+    },
 
-  loadScript: (id, script, options) =>
-    set((state) => {
-      const prev = state.scripts[id];
-      const next = {
-        ...emptyScript(id),
-        ...script,
-        id,
-        updatedAt: Date.now()
-      };
-      const patch: Partial<ScriptStoreState> = {
-        scripts: { ...state.scripts, [id]: next }
-      };
-      if (options?.checkpoint && prev) {
-        patch.history = pushHistory(
-          state.history,
-          id,
-          prev,
-          null,
-          Date.now()
-        );
-      }
-      return patch;
-    }),
+    applyLiveDelta: (scriptId, delta) =>
+      set((state) => {
+        const current = state.scripts[scriptId];
+        if (!current) {
+          return state;
+        }
+        return {
+          scripts: {
+            ...state.scripts,
+            [scriptId]: applyScriptDeltaToDraft(current, delta)
+          }
+        };
+      }),
 
-  applyMerged: (id, script) =>
-    set((state) => {
-      const previous = state.scripts[id];
-      const rebase = previous
-        ? rebaseHistoryForMerge(state.history, id, (checkpoint) => {
-            // SAFETY: ScriptDraft and ScriptMergeDoc contain the same merged
-            // fields; the former retains store metadata alongside them.
-            const [rebased] = rebaseDocumentSnapshots(
-              [checkpoint as unknown as ScriptMergeDoc],
-              previous as unknown as ScriptMergeDoc,
-              script as unknown as ScriptMergeDoc,
-              scriptMergeAdapter
-            );
-            return rebased as unknown as ScriptDraft;
-          })
-        : state.history;
-      return {
+    applyLiveSnapshot: (scriptId, doc, revision) =>
+      set((state) => ({
         scripts: {
           ...state.scripts,
-          [id]: { ...script, id, updatedAt: Date.now() }
-        },
-        history: rebase
-      };
-    }),
-
-  removeScript: (id) =>
-    set((state) => {
-      // Clear all three maps if any still holds the id — a script entry can be
-      // gone while its revision/status linger (e.g. after a failed create).
-      if (
-        !(id in state.scripts) &&
-        !(id in state.serverRevisions) &&
-        !(id in state.saveStatus)
-      ) {
-        return state;
-      }
-      const scripts = { ...state.scripts };
-      delete scripts[id];
-      const serverRevisions = { ...state.serverRevisions };
-      delete serverRevisions[id];
-      const saveStatus = { ...state.saveStatus };
-      delete saveStatus[id];
-      return {
-        scripts,
-        serverRevisions,
-        saveStatus,
-        history: clearHistory(state.history, id)
-      };
-    }),
-
-  getScript: (id) => get().scripts[id],
-
-  setTitle: (scriptId, title) =>
-    set((state) =>
-      withScript(
-        state,
-        scriptId,
-        (s) => (s.title === title ? s : { ...s, title }),
-        { coalesceKey: "title" }
-      )
-    ),
-
-  setCreativeContext: (scriptId, creativeContext) =>
-    set((state) =>
-      withScript(
-        state,
-        scriptId,
-        (script) => {
-          if (
-            JSON.stringify(script.creativeContext ?? null) ===
-            JSON.stringify(creativeContext ?? null)
-          ) {
-            return script;
-          }
-          if (creativeContext === undefined) {
-            const next = { ...script };
-            delete next.creativeContext;
-            return next;
-          }
-          return { ...script, creativeContext };
-        },
-        { coalesceKey: "creative-context" }
-      )
-    ),
-
-  setSetup: (scriptId, patch) =>
-    set((state) =>
-      withScript(
-        state,
-        scriptId,
-        (s) => ({
-          ...s,
-          setup: { stage: "idea", brief: "", ...s.setup, ...patch }
-        }),
-        // Setup is where the creator is standing, not an authoring edit: an
-        // undo checkpoint per keystroke of the brief would bury the edits they
-        // actually want back.
-        false
-      )
-    ),
-
-  applyWrittenScript: (scriptId, written) =>
-    set((state) =>
-      withScript(state, scriptId, (script) => {
-        const heldLines = new Map(
-          script.sections.flatMap((section) =>
-            section.lines.map((line) => [line.id, line] as const)
+          [scriptId]: liveDocumentToScriptDraft(
+            scriptId,
+            doc,
+            state.scripts[scriptId]
           )
-        );
-        const heldSpeakers = new Map(
-          script.cast.map((speaker) => [speaker.id, speaker] as const)
-        );
+        },
+        liveRevisions: { ...state.liveRevisions, [scriptId]: revision }
+      })),
+
+    setLiveHistory: (scriptId, history) =>
+      set((state) => ({
+        liveHistories: { ...state.liveHistories, [scriptId]: history }
+      })),
+
+    setLiveRevision: (scriptId, revision) =>
+      set((state) =>
+        state.liveRevisions[scriptId] === revision
+          ? state
+          : {
+              liveRevisions: { ...state.liveRevisions, [scriptId]: revision }
+            }
+      ),
+
+    applyLiveOp: (scriptId, op, options) => {
+      const session = getActiveSession(scriptId);
+      if (!session) {
+        return null;
+      }
+      return session.applyOp(op, options);
+    },
+
+    applyLiveBatch: (scriptId, ops, options) => {
+      const session = getActiveSession(scriptId);
+      if (!session) {
+        return null;
+      }
+      return session.applyBatch(ops, options);
+    },
+
+    checkpoint: async (scriptId, options) => {
+      const session = getActiveSession(scriptId);
+      if (!session) {
+        return null;
+      }
+      return session.checkpoint(options);
+    },
+
+    undo: (scriptId) => {
+      const session = getActiveSession(scriptId);
+      if (session) {
+        session.undo();
+        return;
+      }
+      set((state) => {
+        const current = state.scripts[scriptId];
+        if (!current) return state;
+        const result = undoHistory(state.history, scriptId, current);
+        if (!result) return state;
         return {
-          ...script,
-          cast: written.cast.map((speaker) => {
-            const held = heldSpeakers.get(speaker.id);
-            return held ? { ...held, name: speaker.name } : { ...speaker };
-          }),
-          sections: written.sections.map((section) => ({
-            id: section.id,
-            title: section.title,
-            lines: section.lines.map((line) => {
-              const held = heldLines.get(line.id);
-              return {
-                ...held,
-                id: line.id,
-                speakerId: line.speakerId,
-                text: line.text,
-                direction: line.direction,
-                targetDurationMs: line.targetDurationMs,
-                takes: held?.takes ?? [],
-                currentTakeId: held?.currentTakeId ?? null
-              };
-            })
-          }))
+          scripts: {
+            ...state.scripts,
+            [scriptId]: {
+              ...keepUntracked(result.restored, current),
+              updatedAt: Date.now()
+            }
+          },
+          history: result.history
         };
-      })
-    ),
+      });
+    },
 
-  setTimelineLink: (scriptId, timelineId) =>
-    set((state) =>
-      withScript(
-        state,
-        scriptId,
-        (s) => (s.timelineId === timelineId ? s : { ...s, timelineId }),
-        // A timeline handoff isn't an authoring edit — keep it out of undo.
-        false
-      )
-    ),
+    redo: (scriptId) => {
+      const session = getActiveSession(scriptId);
+      if (session) {
+        session.redo();
+        return;
+      }
+      set((state) => {
+        const current = state.scripts[scriptId];
+        if (!current) return state;
+        const result = redoHistory(state.history, scriptId, current);
+        if (!result) return state;
+        return {
+          scripts: {
+            ...state.scripts,
+            [scriptId]: {
+              ...keepUntracked(result.restored, current),
+              updatedAt: Date.now()
+            }
+          },
+          history: result.history
+        };
+      });
+    },
 
-  setStoryboardLink: (scriptId, storyboardId) =>
-    set((state) =>
-      withScript(
-        state,
-        scriptId,
-        (s) => (s.storyboardId === storyboardId ? s : { ...s, storyboardId }),
-        // A link handoff isn't an authoring edit — keep it out of undo.
-        false
-      )
-    ),
+    setServerRevision: (scriptId, revision) =>
+      set((state) => {
+        const serverRevisions = { ...state.serverRevisions };
+        if (revision === null) delete serverRevisions[scriptId];
+        else serverRevisions[scriptId] = revision;
+        return { serverRevisions };
+      }),
 
-  clearStoryboardLink: (storyboardId) =>
-    set((state) => {
+    setSaveStatus: (scriptId, status) =>
+      set((state) =>
+        state.saveStatus[scriptId] === status
+          ? state
+          : { saveStatus: { ...state.saveStatus, [scriptId]: status } }
+      ),
+
+    ensureScript: (id) =>
+      set((state) =>
+        state.scripts[id]
+          ? state
+          : { scripts: { ...state.scripts, [id]: emptyScript(id) } }
+      ),
+
+    setSectionLines: (scriptId, sectionId, lines) => {
+      if (
+        dispatchLiveOp(scriptId, {
+          op: "setScriptSectionLines",
+          sectionId,
+          lines
+        }).handled
+      ) {
+        return;
+      }
+      set((state) =>
+        withScript(state, scriptId, (script) => {
+          const sections = script.sections.map((section) =>
+            section.id === sectionId ? { ...section, lines } : section
+          );
+          if (
+            sections.every(
+              (section, i) => section === script.sections[i]
+            )
+          ) {
+            return null;
+          }
+          return { ...script, sections };
+        })
+      );
+    },
+
+    loadScript: (id, script, options) =>
+      set((state) => {
+        const prev = state.scripts[id];
+        const next = {
+          ...emptyScript(id),
+          ...script,
+          id,
+          updatedAt: Date.now()
+        };
+        const patch: Partial<ScriptStoreState> = {
+          scripts: { ...state.scripts, [id]: next }
+        };
+        const liveSession = state.liveSessions[id];
+        if (
+          options?.checkpoint &&
+          prev &&
+          (!liveSession || liveSession.isDisposed())
+        ) {
+          patch.history = pushHistory(
+            state.history,
+            id,
+            prev,
+            null,
+            Date.now()
+          );
+        }
+        return patch;
+      }),
+
+    applyMerged: (id, script) =>
+      set((state) => {
+        const previous = state.scripts[id];
+        const liveSession = state.liveSessions[id];
+        const rebase =
+          previous && (!liveSession || liveSession.isDisposed())
+            ? rebaseHistoryForMerge(state.history, id, (checkpoint) => {
+                // SAFETY: ScriptDraft and ScriptMergeDoc contain the same merged
+                // fields; the former retains store metadata alongside them.
+                const [rebased] = rebaseDocumentSnapshots(
+                  [checkpoint as unknown as ScriptMergeDoc],
+                  previous as unknown as ScriptMergeDoc,
+                  script as unknown as ScriptMergeDoc,
+                  scriptMergeAdapter
+                );
+                return rebased as unknown as ScriptDraft;
+              })
+            : state.history;
+        return {
+          scripts: {
+            ...state.scripts,
+            [id]: { ...script, id, updatedAt: Date.now() }
+          },
+          history: rebase
+        };
+      }),
+
+    removeScript: (id) => {
+      const liveSession = get().liveSessions[id];
+      if (liveSession) {
+        liveSession.dispose();
+      }
+      set((state) => {
+        // Clear all maps if any still holds the id — a script entry can be
+        // gone while its revision/status/liveSession linger (e.g. after a failed create).
+        if (
+          !(id in state.scripts) &&
+          !(id in state.serverRevisions) &&
+          !(id in state.saveStatus) &&
+          !(id in state.liveSessions)
+        ) {
+          return state;
+        }
+        const scripts = { ...state.scripts };
+        delete scripts[id];
+        const serverRevisions = { ...state.serverRevisions };
+        delete serverRevisions[id];
+        const saveStatus = { ...state.saveStatus };
+        delete saveStatus[id];
+        const liveSessions = { ...state.liveSessions };
+        delete liveSessions[id];
+        const liveHistories = { ...state.liveHistories };
+        delete liveHistories[id];
+        const liveRevisions = { ...state.liveRevisions };
+        delete liveRevisions[id];
+        return {
+          scripts,
+          serverRevisions,
+          saveStatus,
+          liveSessions,
+          liveHistories,
+          liveRevisions,
+          history: clearHistory(state.history, id)
+        };
+      });
+    },
+
+    getScript: (id) => get().scripts[id],
+
+    setTitle: (scriptId, title) => {
+      if (
+        dispatchLiveOp(
+          scriptId,
+          { op: "setScriptMeta", name: title },
+          { groupId: "title", label: "Rename script" }
+        ).handled
+      ) {
+        return;
+      }
+      set((state) =>
+        withScript(
+          state,
+          scriptId,
+          (s) => (s.title === title ? s : { ...s, title }),
+          { coalesceKey: "title" }
+        )
+      );
+    },
+
+    setCreativeContext: (scriptId, creativeContext) => {
+      if (
+        dispatchLiveOp(
+          scriptId,
+          {
+            op: "setScriptMeta",
+            creative_context: creativeContext ?? null
+          },
+          { groupId: "creative-context", label: "Update creative context" }
+        ).handled
+      ) {
+        return;
+      }
+      set((state) =>
+        withScript(
+          state,
+          scriptId,
+          (script) => {
+            if (
+              JSON.stringify(script.creativeContext ?? null) ===
+              JSON.stringify(creativeContext ?? null)
+            ) {
+              return script;
+            }
+            if (creativeContext === undefined) {
+              const next = { ...script };
+              delete next.creativeContext;
+              return next;
+            }
+            return { ...script, creativeContext };
+          },
+          { coalesceKey: "creative-context" }
+        )
+      );
+    },
+
+    setSetup: (scriptId, patch) => {
+      if (
+        dispatchLiveOp(
+          scriptId,
+          { op: "setScriptSetup", patch },
+          { groupId: `setup:${Object.keys(patch).sort().join(",")}` }
+        ).handled
+      ) {
+        return;
+      }
+      set((state) =>
+        withScript(
+          state,
+          scriptId,
+          (s) => ({
+            ...s,
+            setup: { stage: "idea", brief: "", ...s.setup, ...patch }
+          }),
+          // Setup is where the creator is standing, not an authoring edit: an
+          // undo checkpoint per keystroke of the brief would bury the edits they
+          // actually want back.
+          false
+        )
+      );
+    },
+
+    applyWrittenScript: (scriptId, written) => {
+      if (
+        dispatchLiveOp(
+          scriptId,
+          {
+            op: "applyWrittenScript",
+            cast: written.cast.map((sp) => ({ id: sp.id, name: sp.name })),
+            sections: written.sections.map((sec) => ({
+              id: sec.id,
+              title: sec.title,
+              lines: sec.lines.map((l) => ({ ...l }))
+            }))
+          },
+          { label: "Apply written script" }
+        ).handled
+      ) {
+        return;
+      }
+      set((state) =>
+        withScript(state, scriptId, (script) => {
+          const heldLines = new Map(
+            script.sections.flatMap((section) =>
+              section.lines.map((line) => [line.id, line] as const)
+            )
+          );
+          const heldSpeakers = new Map(
+            script.cast.map((speaker) => [speaker.id, speaker] as const)
+          );
+          return {
+            ...script,
+            cast: written.cast.map((speaker) => {
+              const held = heldSpeakers.get(speaker.id);
+              return held ? { ...held, name: speaker.name } : { ...speaker };
+            }),
+            sections: written.sections.map((section) => ({
+              id: section.id,
+              title: section.title,
+              lines: section.lines.map((line) => {
+                const held = heldLines.get(line.id);
+                return {
+                  ...held,
+                  id: line.id,
+                  speakerId: line.speakerId,
+                  text: line.text,
+                  direction: line.direction,
+                  targetDurationMs: line.targetDurationMs,
+                  takes: held?.takes ?? [],
+                  currentTakeId: held?.currentTakeId ?? null
+                };
+              })
+            }))
+          };
+        })
+      );
+    },
+
+    setTimelineLink: (scriptId, timelineId) => {
+      if (
+        dispatchLiveOp(scriptId, { op: "setScriptMeta", timelineId }).handled
+      ) {
+        return;
+      }
+      set((state) =>
+        withScript(
+          state,
+          scriptId,
+          (s) => (s.timelineId === timelineId ? s : { ...s, timelineId }),
+          // A timeline handoff isn't an authoring edit — keep it out of undo.
+          false
+        )
+      );
+    },
+
+    setStoryboardLink: (scriptId, storyboardId) => {
+      if (
+        dispatchLiveOp(scriptId, { op: "setScriptMeta", storyboardId }).handled
+      ) {
+        return;
+      }
+      set((state) =>
+        withScript(
+          state,
+          scriptId,
+          (s) => (s.storyboardId === storyboardId ? s : { ...s, storyboardId }),
+          // A link handoff isn't an authoring edit — keep it out of undo.
+          false
+        )
+      );
+    },
+
+    clearStoryboardLink: (storyboardId) => {
+      const state = get();
       const linked = Object.values(state.scripts).filter(
         (script) => script.storyboardId === storyboardId
       );
       if (linked.length === 0) {
-        return state;
+        return;
       }
-      const scripts = { ...state.scripts };
+      const unattached: ScriptDraft[] = [];
       for (const script of linked) {
-        scripts[script.id] = {
-          ...script,
-          storyboardId: null,
-          updatedAt: Date.now()
-        };
+        if (
+          !dispatchLiveOp(script.id, {
+            op: "setScriptMeta",
+            storyboardId: null
+          }).handled
+        ) {
+          unattached.push(script);
+        }
       }
-      return { scripts };
-    }),
-
-  addSpeaker: (scriptId, speaker) =>
-    set((state) =>
-      withScript(state, scriptId, (s) => ({
-        ...s,
-        cast: [...s.cast, speaker]
-      }))
-    ),
-
-  updateSpeaker: (scriptId, speakerId, patch) =>
-    set((state) =>
-      withScript(state, scriptId, (s) => {
-        const cast = s.cast.map((sp) =>
-          sp.id === speakerId ? { ...sp, ...patch } : sp
-        );
-        return { ...s, cast };
-      })
-    ),
-
-  removeSpeaker: (scriptId, speakerId) =>
-    set((state) =>
-      withScript(state, scriptId, (s) => {
-        const cast = s.cast.filter((sp) => sp.id !== speakerId);
-        if (cast.length === s.cast.length) return s;
-        // Unassign the removed speaker from every line.
-        const sections = s.sections.map((section) => ({
-          ...section,
-          lines: section.lines.map((line) =>
-            line.speakerId === speakerId
-              ? { ...line, speakerId: null }
-              : line
-          )
-        }));
-        return { ...s, cast, sections };
-      })
-    ),
-
-  addSection: (scriptId, section) => {
-    const id = section?.id ?? uid("sec");
-    set((state) =>
-      withScript(state, scriptId, (s) => ({
-        ...s,
-        sections: [
-          ...s.sections,
-          { id, title: section?.title, lines: section?.lines ?? [] }
-        ]
-      }))
-    );
-    return id;
-  },
-
-  setSectionTitle: (scriptId, sectionId, title) =>
-    set((state) =>
-      withScript(
-        state,
-        scriptId,
-        (s) => ({
-          ...s,
-          sections: s.sections.map((section) =>
-            section.id === sectionId ? { ...section, title } : section
-          )
-        }),
-        { coalesceKey: `section:${sectionId}` }
-      )
-    ),
-
-  removeSection: (scriptId, sectionId) =>
-    set((state) =>
-      withScript(state, scriptId, (s) => {
-        const sections = s.sections.filter((sec) => sec.id !== sectionId);
-        return sections.length === s.sections.length
-          ? s
-          : { ...s, sections };
-      })
-    ),
-
-  addLine: (scriptId, sectionId) => {
-    const lineId = uid("line");
-    const newLine: ScriptLine = { id: lineId, text: "", takes: [] };
-    set((state) =>
-      withScript(state, scriptId, (s) => {
-        // No target section (or none exist yet): append to the last section,
-        // creating one when the script is empty.
-        let sections = s.sections;
-        if (sections.length === 0) {
-          sections = [{ id: uid("sec"), lines: [newLine] }];
-          return { ...s, sections };
+      if (unattached.length === 0) {
+        return;
+      }
+      set((s) => {
+        const scripts = { ...s.scripts };
+        for (const script of unattached) {
+          if (scripts[script.id]?.storyboardId === storyboardId) {
+            scripts[script.id] = {
+              ...scripts[script.id],
+              storyboardId: null,
+              updatedAt: Date.now()
+            };
+          }
         }
-        const targetId = sectionId ?? sections[sections.length - 1].id;
-        return {
+        return { scripts };
+      });
+    },
+
+    addSpeaker: (scriptId, speaker) => {
+      if (
+        dispatchLiveOp(
+          scriptId,
+          {
+            op: "addScriptSpeaker",
+            speakerId: speaker.id,
+            name: speaker.name,
+            ...(speaker.color !== undefined && { color: speaker.color }),
+            ...(speaker.voice !== undefined && { voice: speaker.voice }),
+            ...(speaker.entityId !== undefined && {
+              entityId: speaker.entityId
+            })
+          },
+          { label: "Add speaker" }
+        ).handled
+      ) {
+        return;
+      }
+      set((state) =>
+        withScript(state, scriptId, (s) => ({
           ...s,
-          sections: sections.map((section) =>
-            section.id === targetId
-              ? { ...section, lines: [...section.lines, newLine] }
-              : section
-          )
-        };
-      })
-    );
-    return lineId;
-  },
-
-  insertLine: (scriptId, sectionId, index) => {
-    const lineId = uid("line");
-    const newLine: ScriptLine = { id: lineId, text: "", takes: [] };
-    set((state) =>
-      withScript(state, scriptId, (s) => ({
-        ...s,
-        sections: s.sections.map((section) => {
-          if (section.id !== sectionId) return section;
-          const lines = [...section.lines];
-          const at = Math.max(0, Math.min(index, lines.length));
-          lines.splice(at, 0, newLine);
-          return { ...section, lines };
-        })
-      }))
-    );
-    return lineId;
-  },
-
-  duplicateLine: (scriptId, lineId) => {
-    const newId = uid("line");
-    let created = false;
-    set((state) =>
-      withScript(state, scriptId, (s) => {
-        let done = false;
-        const sections = s.sections.map((section) => {
-          if (done) return section;
-          const idx = section.lines.findIndex((l) => l.id === lineId);
-          if (idx < 0) return section;
-          const src = section.lines[idx];
-          const clone: ScriptLine = {
-            id: newId,
-            text: src.text,
-            speakerId: src.speakerId ?? null,
-            direction: src.direction,
-            pauseAfterMs: src.pauseAfterMs,
-            targetDurationMs: src.targetDurationMs,
-            voiceOverride: src.voiceOverride,
-            takes: [],
-            currentTakeId: null
-          };
-          const lines = [...section.lines];
-          lines.splice(idx + 1, 0, clone);
-          done = true;
-          created = true;
-          return { ...section, lines };
-        });
-        return done ? { ...s, sections } : s;
-      })
-    );
-    return created ? newId : null;
-  },
-
-  splitLine: (scriptId, lineId, before, after) => {
-    const newId = uid("line");
-    let created = false;
-    set((state) =>
-      withScript(state, scriptId, (s) => {
-        const sections = s.sections.map((section) => {
-          const idx = section.lines.findIndex((l) => l.id === lineId);
-          if (created || idx < 0) return section;
-          const src = section.lines[idx];
-          const head: ScriptLine = { ...src, text: before };
-          delete head.pauseAfterMs;
-          const tail: ScriptLine = {
-            id: newId,
-            text: after,
-            speakerId: src.speakerId ?? null,
-            direction: src.direction,
-            pauseAfterMs: src.pauseAfterMs,
-            voiceOverride: src.voiceOverride,
-            takes: [],
-            currentTakeId: null
-          };
-          const lines = [...section.lines];
-          lines.splice(idx, 1, head, tail);
-          created = true;
-          return { ...section, lines };
-        });
-        return created ? { ...s, sections } : s;
-      })
-    );
-    return created ? newId : null;
-  },
-
-  patchLine: (scriptId, lineId, patch) =>
-    set((state) => {
-      const keys = Object.keys(patch).sort();
-      return withScript(
-        state,
-        scriptId,
-        (s) =>
-          mapLine(s, lineId, (line) => {
-            const unchanged = keys.every((k) =>
-              Object.is(
-                line[k as keyof typeof patch],
-                patch[k as keyof typeof patch]
-              )
-            );
-            return unchanged ? line : { ...line, ...patch };
-          }),
-        // Fold a run of edits to the same field of the same line (typing) into
-        // one undo step.
-        { coalesceKey: `line:${lineId}:${keys.join(",")}` }
+          cast: [...s.cast, speaker]
+        }))
       );
-    }),
+    },
 
-  patchSection: (scriptId, sectionId, patch) =>
-    set((state) =>
-      withScript(state, scriptId, (s) => {
-        const sections = s.sections.map((section) =>
-          section.id === sectionId ? { ...section, ...patch } : section
-        );
-        if (sections.every((section, i) => section === s.sections[i])) {
-          return null;
-        }
-        return { ...s, sections };
-      })
-    ),
-
-  removeLine: (scriptId, lineId) =>
-    set((state) =>
-      withScript(state, scriptId, (s) => {
-        let changed = false;
-        const sections = s.sections.map((section) => {
-          const lines = section.lines.filter((l) => l.id !== lineId);
-          if (lines.length !== section.lines.length) changed = true;
-          return lines.length === section.lines.length
-            ? section
-            : { ...section, lines };
-        });
-        return changed ? { ...s, sections } : s;
-      })
-    ),
-
-  reorderLines: (scriptId, sectionId, orderedLineIds) =>
-    set((state) =>
-      withScript(state, scriptId, (s) => ({
-        ...s,
-        sections: s.sections.map((section) => {
-          if (section.id !== sectionId) return section;
-          const byId = new Map(section.lines.map((l) => [l.id, l]));
-          const lines = orderedLineIds
-            .map((id) => byId.get(id))
-            .filter((l): l is ScriptLine => !!l);
-          // Keep any lines the order list forgot (defensive).
-          for (const line of section.lines)
-            if (!orderedLineIds.includes(line.id)) lines.push(line);
-          return { ...section, lines };
+    updateSpeaker: (scriptId, speakerId, patch) => {
+      const livePatch: {
+        name?: string;
+        color?: string | null;
+        voice?: VoiceBinding | null;
+        entityId?: string | null;
+      } = {};
+      if ("name" in patch && patch.name !== undefined) {
+        livePatch.name = patch.name;
+      }
+      if ("color" in patch) {
+        livePatch.color = patch.color ?? null;
+      }
+      if ("voice" in patch) {
+        livePatch.voice = patch.voice ?? null;
+      }
+      if ("entityId" in patch) {
+        livePatch.entityId = patch.entityId ?? null;
+      }
+      const keys = Object.keys(patch).sort().join(",");
+      if (
+        dispatchLiveOp(
+          scriptId,
+          {
+            op: "updateScriptSpeaker",
+            speakerId,
+            patch: livePatch
+          },
+          {
+            groupId: `speaker:${speakerId}:${keys}`,
+            label: "Update speaker"
+          }
+        ).handled
+      ) {
+        return;
+      }
+      set((state) =>
+        withScript(state, scriptId, (s) => {
+          const cast = s.cast.map((sp) =>
+            sp.id === speakerId ? { ...sp, ...patch } : sp
+          );
+          return { ...s, cast };
         })
-      }))
-    ),
+      );
+    },
 
-  moveLine: (scriptId, lineId, targetSectionId, beforeLineId) =>
-    set((state) =>
-      withScript(state, scriptId, (s) => {
-        if (lineId === beforeLineId) return s;
-        let moved: ScriptLine | undefined;
-        const stripped = s.sections.map((section) => {
-          const idx = section.lines.findIndex((l) => l.id === lineId);
-          if (idx < 0) return section;
-          moved = section.lines[idx];
-          return {
+    removeSpeaker: (scriptId, speakerId) => {
+      if (
+        dispatchLiveOp(
+          scriptId,
+          { op: "removeScriptSpeaker", speakerId },
+          { label: "Remove speaker" }
+        ).handled
+      ) {
+        return;
+      }
+      set((state) =>
+        withScript(state, scriptId, (s) => {
+          const cast = s.cast.filter((sp) => sp.id !== speakerId);
+          if (cast.length === s.cast.length) return s;
+          // Unassign the removed speaker from every line.
+          const sections = s.sections.map((section) => ({
             ...section,
-            lines: section.lines.filter((l) => l.id !== lineId)
-          };
-        });
-        if (!moved) return s;
-        const line = moved;
-        let inserted = false;
-        const sections = stripped.map((section) => {
-          if (section.id !== targetSectionId) return section;
-          const lines = [...section.lines];
-          const at =
-            beforeLineId == null
-              ? lines.length
-              : (() => {
-                  const i = lines.findIndex((l) => l.id === beforeLineId);
-                  return i < 0 ? lines.length : i;
-                })();
-          lines.splice(at, 0, line);
-          inserted = true;
-          return { ...section, lines };
-        });
-        return inserted ? { ...s, sections } : s;
-      })
-    ),
-
-  appendTake: (scriptId, lineId, take) =>
-    set((state) =>
-      withScript(state, scriptId, (s) =>
-        mapLine(s, lineId, (line) => ({
-          ...line,
-          takes: [...line.takes, take],
-          currentTakeId: take.id
-        }))
-      )
-    ),
-
-  setCurrentTake: (scriptId, lineId, takeId) =>
-    set((state) =>
-      withScript(state, scriptId, (s) =>
-        mapLine(s, lineId, (line) =>
-          line.currentTakeId === takeId
-            ? line
-            : { ...line, currentTakeId: takeId }
-        )
-      )
-    ),
-
-  toggleTakeFavorite: (scriptId, lineId, takeId) =>
-    set((state) =>
-      withScript(state, scriptId, (s) =>
-        mapLine(s, lineId, (line) => ({
-          ...line,
-          takes: line.takes.map((t) =>
-            t.id === takeId ? { ...t, favorite: !t.favorite } : t
-          )
-        }))
-      )
-    ),
-
-  removeTake: (scriptId, lineId, takeId) =>
-    set((state) =>
-      withScript(state, scriptId, (s) =>
-        mapLine(s, lineId, (line) => {
-          const takes = line.takes.filter((t) => t.id !== takeId);
-          if (takes.length === line.takes.length) return line;
-          const currentTakeId =
-            line.currentTakeId === takeId
-              ? (takes[takes.length - 1]?.id ?? null)
-              : line.currentTakeId;
-          return { ...line, takes, currentTakeId };
+            lines: section.lines.map((line) =>
+              line.speakerId === speakerId
+                ? { ...line, speakerId: null }
+                : line
+            )
+          }));
+          return { ...s, cast, sections };
         })
-      )
-    ),
+      );
+    },
 
-  setVoicing: (lineId, voicing) =>
-    set((state) => {
-      const voicingLineIds = { ...state.voicingLineIds };
-      if (voicing) voicingLineIds[lineId] = true;
-      else delete voicingLineIds[lineId];
-      return { voicingLineIds };
-    })
-}));
+    addSection: (scriptId, section) => {
+      const id = section?.id ?? uid("sec");
+      if (
+        dispatchLiveOp(
+          scriptId,
+          {
+            op: "addScriptSection",
+            sectionId: id,
+            ...(section?.title !== undefined && { title: section.title }),
+            ...(section?.lines !== undefined && { lines: section.lines })
+          },
+          { label: "Add section" }
+        ).handled
+      ) {
+        return id;
+      }
+      set((state) =>
+        withScript(state, scriptId, (s) => ({
+          ...s,
+          sections: [
+            ...s.sections,
+            { id, title: section?.title, lines: section?.lines ?? [] }
+          ]
+        }))
+      );
+      return id;
+    },
+
+    setSectionTitle: (scriptId, sectionId, title) => {
+      if (
+        dispatchLiveOp(
+          scriptId,
+          { op: "setScriptSectionTitle", sectionId, title },
+          { groupId: `section:${sectionId}`, label: "Rename section" }
+        ).handled
+      ) {
+        return;
+      }
+      set((state) =>
+        withScript(
+          state,
+          scriptId,
+          (s) => ({
+            ...s,
+            sections: s.sections.map((section) =>
+              section.id === sectionId ? { ...section, title } : section
+            )
+          }),
+          { coalesceKey: `section:${sectionId}` }
+        )
+      );
+    },
+
+    removeSection: (scriptId, sectionId) => {
+      if (
+        dispatchLiveOp(
+          scriptId,
+          { op: "removeScriptSection", sectionId },
+          { label: "Remove section" }
+        ).handled
+      ) {
+        return;
+      }
+      set((state) =>
+        withScript(state, scriptId, (s) => {
+          const sections = s.sections.filter((sec) => sec.id !== sectionId);
+          return sections.length === s.sections.length
+            ? s
+            : { ...s, sections };
+        })
+      );
+    },
+
+    addLine: (scriptId, sectionId) => {
+      const lineId = uid("line");
+      const newSectionId =
+        (get().scripts[scriptId]?.sections.length ?? 0) === 0
+          ? uid("sec")
+          : undefined;
+      if (
+        dispatchLiveOp(
+          scriptId,
+          {
+            op: "addScriptLine",
+            lineId,
+            ...(sectionId !== undefined && { sectionId }),
+            ...(newSectionId !== undefined && { newSectionId })
+          },
+          { label: "Add line" }
+        ).handled
+      ) {
+        return lineId;
+      }
+      const newLine: ScriptLine = { id: lineId, text: "", takes: [] };
+      set((state) =>
+        withScript(state, scriptId, (s) => {
+          // No target section (or none exist yet): append to the last section,
+          // creating one when the script is empty.
+          let sections = s.sections;
+          if (sections.length === 0) {
+            sections = [{ id: newSectionId ?? uid("sec"), lines: [newLine] }];
+            return { ...s, sections };
+          }
+          const targetId = sectionId ?? sections[sections.length - 1].id;
+          return {
+            ...s,
+            sections: sections.map((section) =>
+              section.id === targetId
+                ? { ...section, lines: [...section.lines, newLine] }
+                : section
+            )
+          };
+        })
+      );
+      return lineId;
+    },
+
+    insertLine: (scriptId, sectionId, index) => {
+      const lineId = uid("line");
+      const clampedIndex = Math.max(0, Math.floor(index));
+      if (
+        dispatchLiveOp(
+          scriptId,
+          {
+            op: "insertScriptLine",
+            sectionId,
+            index: clampedIndex,
+            lineId
+          },
+          { label: "Insert line" }
+        ).handled
+      ) {
+        return lineId;
+      }
+      const newLine: ScriptLine = { id: lineId, text: "", takes: [] };
+      set((state) =>
+        withScript(state, scriptId, (s) => ({
+          ...s,
+          sections: s.sections.map((section) => {
+            if (section.id !== sectionId) return section;
+            const lines = [...section.lines];
+            const at = Math.max(0, Math.min(index, lines.length));
+            lines.splice(at, 0, newLine);
+            return { ...section, lines };
+          })
+        }))
+      );
+      return lineId;
+    },
+
+    duplicateLine: (scriptId, lineId) => {
+      const newId = uid("line");
+      const live = dispatchLiveOp(
+        scriptId,
+        { op: "duplicateScriptLine", lineId, newLineId: newId },
+        { label: "Duplicate line" }
+      );
+      if (live.handled) {
+        return live.result?.ok ? newId : null;
+      }
+      let created = false;
+      set((state) =>
+        withScript(state, scriptId, (s) => {
+          let done = false;
+          const sections = s.sections.map((section) => {
+            if (done) return section;
+            const idx = section.lines.findIndex((l) => l.id === lineId);
+            if (idx < 0) return section;
+            const src = section.lines[idx];
+            const clone: ScriptLine = {
+              id: newId,
+              text: src.text,
+              speakerId: src.speakerId ?? null,
+              direction: src.direction,
+              pauseAfterMs: src.pauseAfterMs,
+              targetDurationMs: src.targetDurationMs,
+              voiceOverride: src.voiceOverride,
+              takes: [],
+              currentTakeId: null
+            };
+            const lines = [...section.lines];
+            lines.splice(idx + 1, 0, clone);
+            done = true;
+            created = true;
+            return { ...section, lines };
+          });
+          return done ? { ...s, sections } : s;
+        })
+      );
+      return created ? newId : null;
+    },
+
+    splitLine: (scriptId, lineId, before, after) => {
+      const newId = uid("line");
+      const live = dispatchLiveOp(
+        scriptId,
+        {
+          op: "splitScriptLine",
+          lineId,
+          before,
+          after,
+          newLineId: newId
+        },
+        { label: "Split line" }
+      );
+      if (live.handled) {
+        return live.result?.ok ? newId : null;
+      }
+      let created = false;
+      set((state) =>
+        withScript(state, scriptId, (s) => {
+          const sections = s.sections.map((section) => {
+            const idx = section.lines.findIndex((l) => l.id === lineId);
+            if (created || idx < 0) return section;
+            const src = section.lines[idx];
+            const head: ScriptLine = { ...src, text: before };
+            delete head.pauseAfterMs;
+            const tail: ScriptLine = {
+              id: newId,
+              text: after,
+              speakerId: src.speakerId ?? null,
+              direction: src.direction,
+              pauseAfterMs: src.pauseAfterMs,
+              voiceOverride: src.voiceOverride,
+              takes: [],
+              currentTakeId: null
+            };
+            const lines = [...section.lines];
+            lines.splice(idx, 1, head, tail);
+            created = true;
+            return { ...section, lines };
+          });
+          return created ? { ...s, sections } : s;
+        })
+      );
+      return created ? newId : null;
+    },
+
+    patchLine: (scriptId, lineId, patch) => {
+      const keys = Object.keys(patch).sort();
+      const groupId = `line:${lineId}:${keys.join(",")}`;
+      const liveOp: ScriptOperation =
+        keys.length === 1 && keys[0] === "text" && typeof patch.text === "string"
+          ? { op: "patchScriptLineText", lineId, text: patch.text }
+          : { op: "patchScriptLine", lineId, patch: toLiveLinePatch(patch) };
+      if (
+        dispatchLiveOp(scriptId, liveOp, {
+          groupId,
+          label: "Edit line"
+        }).handled
+      ) {
+        return;
+      }
+      set((state) =>
+        withScript(
+          state,
+          scriptId,
+          (s) =>
+            mapLine(s, lineId, (line) => {
+              const unchanged = keys.every((k) =>
+                Object.is(
+                  line[k as keyof typeof patch],
+                  patch[k as keyof typeof patch]
+                )
+              );
+              return unchanged ? line : { ...line, ...patch };
+            }),
+          // Fold a run of edits to the same field of the same line (typing) into
+          // one undo step.
+          { coalesceKey: groupId }
+        )
+      );
+    },
+
+    patchSection: (scriptId, sectionId, patch) => {
+      const livePatch: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(patch)) {
+        livePatch[k] = v === undefined ? null : v;
+      }
+      if (
+        dispatchLiveOp(
+          scriptId,
+          { op: "patchScriptSection", sectionId, patch: livePatch },
+          { label: "Update section" }
+        ).handled
+      ) {
+        return;
+      }
+      set((state) =>
+        withScript(state, scriptId, (s) => {
+          const sections = s.sections.map((section) =>
+            section.id === sectionId ? { ...section, ...patch } : section
+          );
+          if (sections.every((section, i) => section === s.sections[i])) {
+            return null;
+          }
+          return { ...s, sections };
+        })
+      );
+    },
+
+    removeLine: (scriptId, lineId) => {
+      if (
+        dispatchLiveOp(
+          scriptId,
+          { op: "removeScriptLine", lineId },
+          { label: "Remove line" }
+        ).handled
+      ) {
+        return;
+      }
+      set((state) =>
+        withScript(state, scriptId, (s) => {
+          let changed = false;
+          const sections = s.sections.map((section) => {
+            const lines = section.lines.filter((l) => l.id !== lineId);
+            if (lines.length !== section.lines.length) changed = true;
+            return lines.length === section.lines.length
+              ? section
+              : { ...section, lines };
+          });
+          return changed ? { ...s, sections } : s;
+        })
+      );
+    },
+
+    reorderLines: (scriptId, sectionId, orderedLineIds) => {
+      if (
+        dispatchLiveOp(
+          scriptId,
+          { op: "reorderScriptLines", sectionId, orderedLineIds },
+          { label: "Reorder lines" }
+        ).handled
+      ) {
+        return;
+      }
+      set((state) =>
+        withScript(state, scriptId, (s) => ({
+          ...s,
+          sections: s.sections.map((section) => {
+            if (section.id !== sectionId) return section;
+            const byId = new Map(section.lines.map((l) => [l.id, l]));
+            const lines = orderedLineIds
+              .map((id) => byId.get(id))
+              .filter((l): l is ScriptLine => !!l);
+            // Keep any lines the order list forgot (defensive).
+            for (const line of section.lines)
+              if (!orderedLineIds.includes(line.id)) lines.push(line);
+            return { ...section, lines };
+          })
+        }))
+      );
+    },
+
+    moveLine: (scriptId, lineId, targetSectionId, beforeLineId) => {
+      if (
+        dispatchLiveOp(
+          scriptId,
+          {
+            op: "moveScriptLine",
+            lineId,
+            targetSectionId,
+            beforeLineId
+          },
+          { label: "Move line" }
+        ).handled
+      ) {
+        return;
+      }
+      set((state) =>
+        withScript(state, scriptId, (s) => {
+          if (lineId === beforeLineId) return s;
+          let moved: ScriptLine | undefined;
+          const stripped = s.sections.map((section) => {
+            const idx = section.lines.findIndex((l) => l.id === lineId);
+            if (idx < 0) return section;
+            moved = section.lines[idx];
+            return {
+              ...section,
+              lines: section.lines.filter((l) => l.id !== lineId)
+            };
+          });
+          if (!moved) return s;
+          const line = moved;
+          let inserted = false;
+          const sections = stripped.map((section) => {
+            if (section.id !== targetSectionId) return section;
+            const lines = [...section.lines];
+            const at =
+              beforeLineId == null
+                ? lines.length
+                : (() => {
+                    const i = lines.findIndex((l) => l.id === beforeLineId);
+                    return i < 0 ? lines.length : i;
+                  })();
+            lines.splice(at, 0, line);
+            inserted = true;
+            return { ...section, lines };
+          });
+          return inserted ? { ...s, sections } : s;
+        })
+      );
+    },
+
+    appendTake: (scriptId, lineId, take) => {
+      if (
+        dispatchLiveOp(
+          scriptId,
+          { op: "appendScriptTake", lineId, take },
+          { label: "Add take" }
+        ).handled
+      ) {
+        return;
+      }
+      set((state) =>
+        withScript(state, scriptId, (s) =>
+          mapLine(s, lineId, (line) => ({
+            ...line,
+            takes: [...line.takes, take],
+            currentTakeId: take.id
+          }))
+        )
+      );
+    },
+
+    setCurrentTake: (scriptId, lineId, takeId) => {
+      if (
+        dispatchLiveOp(
+          scriptId,
+          { op: "setScriptCurrentTake", lineId, takeId },
+          { label: "Select take" }
+        ).handled
+      ) {
+        return;
+      }
+      set((state) =>
+        withScript(state, scriptId, (s) =>
+          mapLine(s, lineId, (line) =>
+            line.currentTakeId === takeId
+              ? line
+              : { ...line, currentTakeId: takeId }
+          )
+        )
+      );
+    },
+
+    toggleTakeFavorite: (scriptId, lineId, takeId) => {
+      if (
+        dispatchLiveOp(
+          scriptId,
+          { op: "toggleScriptTakeFavorite", lineId, takeId },
+          { label: "Toggle favorite take" }
+        ).handled
+      ) {
+        return;
+      }
+      set((state) =>
+        withScript(state, scriptId, (s) =>
+          mapLine(s, lineId, (line) => ({
+            ...line,
+            takes: line.takes.map((t) =>
+              t.id === takeId ? { ...t, favorite: !t.favorite } : t
+            )
+          }))
+        )
+      );
+    },
+
+    removeTake: (scriptId, lineId, takeId) => {
+      if (
+        dispatchLiveOp(
+          scriptId,
+          { op: "removeScriptTake", lineId, takeId },
+          { label: "Remove take" }
+        ).handled
+      ) {
+        return;
+      }
+      set((state) =>
+        withScript(state, scriptId, (s) =>
+          mapLine(s, lineId, (line) => {
+            const takes = line.takes.filter((t) => t.id !== takeId);
+            if (takes.length === line.takes.length) return line;
+            const currentTakeId =
+              line.currentTakeId === takeId
+                ? (takes[takes.length - 1]?.id ?? null)
+                : line.currentTakeId;
+            return { ...line, takes, currentTakeId };
+          })
+        )
+      );
+    },
+
+    setVoicing: (lineId, voicing) =>
+      set((state) => {
+        const voicingLineIds = { ...state.voicingLineIds };
+        if (voicing) voicingLineIds[lineId] = true;
+        else delete voicingLineIds[lineId];
+        return { voicingLineIds };
+      })
+  };
+});
 
 // ── Selector hooks ───────────────────────────────────────────────────────────
 
@@ -1101,11 +1696,31 @@ export const useLineVoicing = (lineId: string): boolean =>
 
 /** Reactive "an undo step is available" flag for a script. */
 export const useScriptCanUndo = (scriptId: string): boolean =>
-  useScriptStore((state) => canUndo(state.history, scriptId));
+  useScriptStore((state) => {
+    const session = state.liveSessions[scriptId];
+    if (session && !session.isDisposed()) {
+      return state.liveHistories[scriptId]?.canUndo ?? false;
+    }
+    return canUndo(state.history, scriptId);
+  });
 
 /** Reactive "a redo step is available" flag for a script. */
 export const useScriptCanRedo = (scriptId: string): boolean =>
-  useScriptStore((state) => canRedo(state.history, scriptId));
+  useScriptStore((state) => {
+    const session = state.liveSessions[scriptId];
+    if (session && !session.isDisposed()) {
+      return state.liveHistories[scriptId]?.canRedo ?? false;
+    }
+    return canRedo(state.history, scriptId);
+  });
+
+/** Reactive live history summary for a script (falls back to empty when unattached). */
+export const useScriptLiveHistory = (
+  scriptId: string
+): DocumentHistorySummary =>
+  useScriptStore(
+    (state) => state.liveHistories[scriptId] ?? EMPTY_DOCUMENT_HISTORY_SUMMARY
+  );
 
 /**
  * Reactive autosave status for a script. Defaults to `saved` (idle) before the

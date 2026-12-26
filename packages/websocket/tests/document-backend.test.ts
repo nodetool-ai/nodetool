@@ -7,6 +7,7 @@ import {
   DocumentRefs,
   ImageDocument,
   Script,
+  Storyboard,
   Workflow,
   WorkflowCollaborator,
   WorkflowVersion,
@@ -16,6 +17,10 @@ import {
   documentUndoEntries,
   getPortableDb,
   initTestDb,
+  scripts,
+  setScriptFileSync,
+  setStoryboardFileSync,
+  storyboards,
   workflows
 } from "@nodetool-ai/models";
 import {
@@ -66,6 +71,7 @@ function createTestCoreEvaluator(): DocumentCoreEvaluator {
   const supported = new Set([
     "workflow",
     "script",
+    "storyboard",
     "image_document",
     "application"
   ]);
@@ -140,6 +146,152 @@ function createTestCoreEvaluator(): DocumentCoreEvaluator {
           forwardPayload: nextJson,
           inversePayload: JSON.stringify(prev),
           delta: { kind, set: { [key]: op["value"] } }
+        };
+      }
+
+      if (kind === "script" && op.op === "setScriptMeta") {
+        const wrapped: Record<string, unknown> = {
+          document: next
+        };
+        if (typeof op["name"] === "string") wrapped["name"] = op["name"];
+        if (typeof op["timelineId"] === "string" || op["timelineId"] === null) {
+          wrapped["timelineId"] = op["timelineId"];
+        }
+        if (
+          typeof op["storyboardId"] === "string" ||
+          op["storyboardId"] === null
+        ) {
+          wrapped["storyboardId"] = op["storyboardId"];
+        }
+        const nextJson = JSON.stringify(wrapped);
+        return {
+          ok: true,
+          changed: true,
+          nextDocument: wrapped,
+          nextDocumentJson: nextJson,
+          payloadFormat: "delta",
+          forwardPayload: nextJson,
+          inversePayload: JSON.stringify(prev),
+          delta: {
+            kind: "script",
+            meta: { set: { name: op["name"] }, unset: [] }
+          }
+        };
+      }
+
+      if (kind === "script" && op.op === "appendScriptTake") {
+        const sections = Array.isArray(next["sections"])
+          ? (next["sections"] as Array<Record<string, unknown>>)
+          : [];
+        const lineId = String(op["lineId"] ?? "");
+        const takeObj = (op["take"] ?? {}) as Record<string, unknown>;
+        for (const section of sections) {
+          const lines = Array.isArray(section["lines"])
+            ? (section["lines"] as Array<Record<string, unknown>>)
+            : [];
+          for (const line of lines) {
+            if (line["id"] === lineId) {
+              const takes = Array.isArray(line["takes"])
+                ? [...(line["takes"] as unknown[])]
+                : [];
+              takes.push(takeObj);
+              line["takes"] = takes;
+              line["currentTakeId"] = takeObj["id"] ?? null;
+            }
+          }
+        }
+        next["sections"] = sections;
+        const nextJson = JSON.stringify(next);
+        return {
+          ok: true,
+          changed: true,
+          nextDocument: next,
+          nextDocumentJson: nextJson,
+          payloadFormat: "delta",
+          forwardPayload: nextJson,
+          inversePayload: JSON.stringify(prev),
+          delta: {
+            kind: "script",
+            lines: {
+              fields: [
+                {
+                  id: lineId,
+                  set: { currentTakeId: takeObj["id"] ?? null },
+                  unset: []
+                }
+              ]
+            }
+          }
+        };
+      }
+
+      if (kind === "storyboard" && op.op === "setBoardMeta") {
+        if (typeof op["brief"] === "string") next["brief"] = op["brief"];
+        if (typeof op["style"] === "string") next["style"] = op["style"];
+        if (typeof op["aspectRatio"] === "string") {
+          next["aspectRatio"] = op["aspectRatio"];
+        }
+        const hasEnvelopeFields =
+          typeof op["name"] === "string" ||
+          typeof op["timelineId"] === "string" ||
+          op["timelineId"] === null;
+        const outDoc: Record<string, unknown> = hasEnvelopeFields
+          ? {
+              document: next,
+              ...(typeof op["name"] === "string" && { name: op["name"] }),
+              ...((typeof op["timelineId"] === "string" ||
+                op["timelineId"] === null) && { timelineId: op["timelineId"] })
+            }
+          : next;
+        const nextJson = JSON.stringify(outDoc);
+        return {
+          ok: true,
+          changed: true,
+          nextDocument: outDoc,
+          nextDocumentJson: nextJson,
+          payloadFormat: "delta",
+          forwardPayload: nextJson,
+          inversePayload: JSON.stringify(prev),
+          delta: {
+            kind: "storyboard",
+            meta: { set: { brief: next["brief"] }, unset: [] }
+          }
+        };
+      }
+
+      if (kind === "storyboard" && op.op === "assignShotMedia") {
+        const shots = Array.isArray(next["shots"])
+          ? (next["shots"] as Array<Record<string, unknown>>)
+          : [];
+        const shotId = String(op["shotId"] ?? "");
+        const assetId = String(op["assetId"] ?? "");
+        const key = op["mediaKind"] === "video" ? "clip" : "keyframe";
+        const ref = {
+          type: op["mediaKind"] === "video" ? "video" : "image",
+          asset_id: assetId,
+          uri: `asset://${assetId}`
+        };
+        for (const shot of shots) {
+          if (shot["id"] === shotId) {
+            shot[key] = ref;
+          }
+        }
+        next["shots"] = shots;
+        const nextJson = JSON.stringify(next);
+        return {
+          ok: true,
+          changed: true,
+          nextDocument: next,
+          nextDocumentJson: nextJson,
+          payloadFormat: "delta",
+          forwardPayload: nextJson,
+          inversePayload: JSON.stringify(prev),
+          delta: {
+            kind: "storyboard",
+            shots: {
+              fields: [{ id: shotId, set: { [key]: ref }, unset: [] }]
+            }
+          }
         };
       }
 
@@ -221,6 +373,8 @@ describe("packages/websocket document-backend (R8, security, Drizzle SQLite pers
   });
 
   afterEach(async () => {
+    setScriptFileSync(null);
+    setStoryboardFileSync(null);
     clearDocumentBackendResolver();
     resetServerDocumentBackendDefaults();
     await closeDb();
@@ -842,6 +996,582 @@ describe("packages/websocket document-backend (R8, security, Drizzle SQLite pers
       });
       expect(prunedDeltas.fullReloadRequired).toBe(true);
       expect(prunedDeltas.deltas).toEqual([]);
+    });
+  });
+
+  describe("script & storyboard Drizzle persistence, auth, checkpoint file flush, attach rules, and ResourceChangeBus", () => {
+    it("supports full live lifecycle for script (collaborator auth, checkSaveAttach/publishSave, batch, undo/redo, deltas, sync file checkpoint without draft versions, uiHint, saveLegacy)", async () => {
+      await Asset.create<Asset>({
+        id: ASSET_A,
+        user_id: "owner_a",
+        name: "take_owned.wav",
+        content_type: "audio/wav"
+      });
+      await Asset.create<Asset>({
+        id: ASSET_C,
+        user_id: "other_user_c",
+        name: "take_secret.wav",
+        content_type: "audio/wav"
+      });
+
+      const script = await Script.create<Script>({
+        user_id: "owner_a",
+        project_id: "personal:owner_a",
+        name: "Episode 1",
+        document: JSON.stringify({
+          cast: [{ id: "spk_1", name: "Host", voice: null }],
+          sections: [
+            {
+              id: "sec_1",
+              title: "Intro",
+              lines: [{ id: "line_1", text: "Welcome", takes: [] }]
+            }
+          ]
+        })
+      });
+
+      await DocumentCollaborator.upsert({
+        documentType: "script",
+        documentId: script.id,
+        userId: "editor_b",
+        role: "editor",
+        invitedBy: "owner_a"
+      });
+      await DocumentCollaborator.upsert({
+        documentType: "script",
+        documentId: script.id,
+        userId: "viewer_c",
+        role: "viewer",
+        invitedBy: "owner_a"
+      });
+
+      const syncedHashes: string[] = [];
+      setScriptFileSync({
+        async saved(row) {
+          const fakeHash = `synced-script-hash-rev-${row.revision}`;
+          syncedHashes.push(fakeHash);
+          await Script.setFileState(row.id, {
+            file_path: `Scripts/${row.name}.script.json`,
+            file_hash: fakeHash,
+            file_error: null
+          });
+        },
+        async deleted() {},
+        async deleting(_row, remove) {
+          return remove();
+        },
+        async hasOutsideEdit() {
+          return false;
+        }
+      });
+
+      const bus = new ResourceChangeBus("test-script-backend");
+      const signals: ResourceBusSignal[] = [];
+      bus.subscribe((signal) => signals.push(signal));
+
+      const backend = createServerWorkspaceDocumentBackend({
+        evaluator: createTestCoreEvaluator(),
+        bus
+      });
+
+      // Viewer can read snapshot, refused on edit; stranger refused on both.
+      const viewerSnap = await backend.getSnapshot({
+        userId: "viewer_c",
+        kind: "script",
+        id: script.id
+      });
+      expect(viewerSnap.revision).toBe(0);
+      await expect(
+        backend.applyOp({
+          userId: "viewer_c",
+          kind: "script",
+          id: script.id,
+          op: { op: "setScriptMeta", name: "Viewer Rename" },
+          expectedRevision: 0,
+          mutationId: MUT_1
+        })
+      ).rejects.toBeInstanceOf(DocumentNotFoundError);
+      await expect(
+        backend.getSnapshot({
+          userId: "stranger_d",
+          kind: "script",
+          id: script.id
+        })
+      ).rejects.toBeInstanceOf(DocumentNotFoundError);
+
+      // checkSaveAttach refuses unauthorized third-party assetId in a script take.
+      await expect(
+        backend.applyOp({
+          userId: "owner_a",
+          kind: "script",
+          id: script.id,
+          op: {
+            op: "appendScriptTake",
+            lineId: "line_1",
+            take: {
+              id: "t_bad",
+              assetId: ASSET_C,
+              durationMs: 1000,
+              words: [],
+              textSnapshot: "Welcome",
+              voiceSnapshot: null,
+              createdAt: "2026-12-26T12:00:00.000Z"
+            }
+          },
+          expectedRevision: 0,
+          mutationId: MUT_1
+        })
+      ).rejects.toBeInstanceOf(DocumentForbiddenError);
+
+      // Owner attaches owned asset take via applyOp -> publishes refs + clears file_hash + broadcasts ResourceChangeBus delta.
+      const op1 = await backend.applyOp({
+        userId: "owner_a",
+        kind: "script",
+        id: script.id,
+        op: {
+          op: "appendScriptTake",
+          lineId: "line_1",
+          take: {
+            id: "t_ok",
+            assetId: ASSET_A,
+            durationMs: 1200,
+            words: [],
+            textSnapshot: "Welcome",
+            voiceSnapshot: null,
+            createdAt: "2026-12-26T12:00:00.000Z"
+          }
+        },
+        expectedRevision: 0,
+        mutationId: MUT_1,
+        editingInstance: "script-tab-1",
+        label: "Record take"
+      });
+      expect(op1.revision).toBe(1);
+      expect(await DocumentRefs.namesFile("script", script.id, ASSET_A)).toBe(
+        true
+      );
+
+      // Editor applies batch including metadata column update (`name`, `timelineId`, `storyboardId`).
+      const batch = await backend.applyBatch({
+        userId: "editor_b",
+        kind: "script",
+        id: script.id,
+        ops: [
+          {
+            op: "setScriptMeta",
+            name: "Episode 1 Revised",
+            timelineId: "tl_linked_1",
+            storyboardId: "sb_linked_1"
+          }
+        ],
+        expectedRevision: 1,
+        mutationId: MUT_2,
+        editingInstance: "script-tab-2",
+        label: "Update script meta"
+      });
+      expect(batch.revision).toBe(2);
+
+      const [scriptRowAfterBatch] = await getPortableDb()
+        .select()
+        .from(scripts)
+        .where(eq(scripts.id, script.id));
+      expect(scriptRowAfterBatch.name).toBe("Episode 1 Revised");
+      expect(scriptRowAfterBatch.timeline_id).toBe("tl_linked_1");
+      expect(scriptRowAfterBatch.storyboard_id).toBe("sb_linked_1");
+      expect(scriptRowAfterBatch.file_hash).toBeNull();
+
+      // Cross-user undo by owner_a on editor_b's entry requires confirmation.
+      await expect(
+        backend.undo({
+          userId: "owner_a",
+          kind: "script",
+          id: script.id,
+          expectedRevision: 2,
+          mutationId: MUT_3
+        })
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof DocumentConflictError &&
+          err.conflictCode === "cross_user_undo_confirmation_required"
+      );
+
+      const undone = await backend.undo({
+        userId: "owner_a",
+        kind: "script",
+        id: script.id,
+        expectedRevision: 2,
+        mutationId: MUT_3,
+        allowCrossUserUndo: true
+      });
+      expect(undone.revision).toBe(3);
+
+      const redone = await backend.redo({
+        userId: "owner_a",
+        kind: "script",
+        id: script.id,
+        expectedRevision: 3,
+        mutationId: MUT_4
+      });
+      expect(redone.revision).toBe(4);
+
+      const deltas = await backend.getDeltasSince({
+        userId: "owner_a",
+        kind: "script",
+        id: script.id,
+        fromRevision: 0
+      });
+      expect(deltas.fullReloadRequired).toBe(false);
+      expect(
+        deltas.deltas.map((d) => [d.baseRevision, d.revision, d.transitionType])
+      ).toEqual([
+        [0, 1, "apply"],
+        [1, 2, "apply"],
+        [2, 3, "undo"],
+        [3, 4, "redo"]
+      ]);
+
+      // Checkpoint flushes project-folder file synchronously via DocumentFileSync,
+      // writes no draft version row (`versionId === undefined`), and returns real fileHash.
+      syncedHashes.length = 0;
+      const ckpt = await backend.checkpoint({
+        userId: "owner_a",
+        kind: "script",
+        id: script.id,
+        saveType: "checkpoint"
+      });
+      expect(ckpt.revision).toBe(4);
+      expect(ckpt.versionId).toBeUndefined();
+      expect(ckpt.fileHash).toBe("synced-script-hash-rev-4");
+      expect(syncedHashes).toEqual(["synced-script-hash-rev-4"]);
+
+      // emitUiHint broadcasts on ResourceChangeBus without advancing revision.
+      await backend.emitUiHint({
+        userId: "viewer_c",
+        kind: "script",
+        id: script.id,
+        hintType: "switch_tab",
+        payload: { tab: "script" },
+        editingInstance: "agent-1"
+      });
+
+      const scriptSignals = signals as ResourceChange[];
+      expect(scriptSignals[0]).toMatchObject({
+        resource_type: "script",
+        event: "updated",
+        owner_user_id: "owner_a",
+        revision: 1,
+        base_revision: 0,
+        mutation_id: MUT_1
+      });
+      expect(scriptSignals[scriptSignals.length - 1]).toMatchObject({
+        resource_type: "script",
+        event: "ui_hint",
+        writer_instance: "agent-1",
+        ui_hint: { hintType: "switch_tab", payload: { tab: "script" } }
+      });
+
+      // saveLegacy increments revision monotonically and appends legacy_save delta_omitted=1.
+      const legacyRes = await backend.saveLegacy({
+        kind: "script",
+        id: script.id,
+        userId: "owner_a",
+        body: { name: "Legacy Saved Script" }
+      });
+      expect(legacyRes.row.revision).toBe(5);
+      const afterLegacyDeltas = await backend.getDeltasSince({
+        userId: "owner_a",
+        kind: "script",
+        id: script.id,
+        fromRevision: 4
+      });
+      expect(afterLegacyDeltas.fullReloadRequired).toBe(true);
+    });
+
+    it("supports full live lifecycle for storyboard (collaborator auth, checkSaveAttach/publishSave, batch, undo/redo, deltas, sync file checkpoint without draft versions, uiHint, saveLegacy)", async () => {
+      await Asset.create<Asset>({
+        id: ASSET_A,
+        user_id: "owner_a",
+        name: "still_owned.png",
+        content_type: "image/png"
+      });
+      await Asset.create<Asset>({
+        id: ASSET_C,
+        user_id: "other_user_c",
+        name: "still_secret.png",
+        content_type: "image/png"
+      });
+
+      const board = await Storyboard.create<Storyboard>({
+        user_id: "owner_a",
+        project_id: "personal:owner_a",
+        name: "Commercial Board",
+        document: JSON.stringify({
+          screenplay: null,
+          shots: [
+            {
+              type: "shot",
+              id: "shot_1",
+              index: 0,
+              action: "Hero product reveal",
+              status: "planned"
+            }
+          ],
+          brief: "Launch spot",
+          style: "clean",
+          entityIds: [],
+          aspectRatio: "16:9",
+          setupStage: "done",
+          genre: "commercial",
+          directorModel: null,
+          imageModel: null,
+          videoModel: null
+        })
+      });
+      const initialRev = board.revision; // Storyboard.beforeSave starts at 1
+
+      await DocumentCollaborator.upsert({
+        documentType: "storyboard",
+        documentId: board.id,
+        userId: "editor_b",
+        role: "editor",
+        invitedBy: "owner_a"
+      });
+      await DocumentCollaborator.upsert({
+        documentType: "storyboard",
+        documentId: board.id,
+        userId: "viewer_c",
+        role: "viewer",
+        invitedBy: "owner_a"
+      });
+
+      const syncedHashes: string[] = [];
+      setStoryboardFileSync({
+        async saved(row) {
+          const fakeHash = `synced-board-hash-rev-${row.revision}`;
+          syncedHashes.push(fakeHash);
+          await Storyboard.setFileState(row.id, {
+            file_path: `Storyboards/${row.name}.storyboard.json`,
+            file_hash: fakeHash,
+            file_error: null
+          });
+        },
+        async deleted() {},
+        async deleting(_row, remove) {
+          return remove();
+        },
+        async hasOutsideEdit() {
+          return false;
+        }
+      });
+
+      const bus = new ResourceChangeBus("test-storyboard-backend");
+      const signals: ResourceBusSignal[] = [];
+      bus.subscribe((signal) => signals.push(signal));
+
+      const backend = createServerWorkspaceDocumentBackend({
+        evaluator: createTestCoreEvaluator(),
+        bus
+      });
+
+      // Viewer reads snapshot, refused on write; stranger refused on read.
+      const viewerSnap = await backend.getSnapshot({
+        userId: "viewer_c",
+        kind: "storyboard",
+        id: board.id
+      });
+      expect(viewerSnap.revision).toBe(initialRev);
+      await expect(
+        backend.applyOp({
+          userId: "viewer_c",
+          kind: "storyboard",
+          id: board.id,
+          op: { op: "setBoardMeta", brief: "Unauthorized" },
+          expectedRevision: initialRev,
+          mutationId: MUT_1
+        })
+      ).rejects.toBeInstanceOf(DocumentNotFoundError);
+      await expect(
+        backend.getSnapshot({
+          userId: "stranger_d",
+          kind: "storyboard",
+          id: board.id
+        })
+      ).rejects.toBeInstanceOf(DocumentNotFoundError);
+
+      // checkSaveAttach refuses third-party asset assigned to shot keyframe.
+      await expect(
+        backend.applyOp({
+          userId: "owner_a",
+          kind: "storyboard",
+          id: board.id,
+          op: {
+            op: "assignShotMedia",
+            shotId: "shot_1",
+            mediaKind: "image",
+            assetId: ASSET_C
+          },
+          expectedRevision: initialRev,
+          mutationId: MUT_1
+        })
+      ).rejects.toBeInstanceOf(DocumentForbiddenError);
+
+      // Owner attaches owned still asset via applyOp -> publishes refs + clears file_hash + broadcasts delta.
+      const op1 = await backend.applyOp({
+        userId: "owner_a",
+        kind: "storyboard",
+        id: board.id,
+        op: {
+          op: "assignShotMedia",
+          shotId: "shot_1",
+          mediaKind: "image",
+          assetId: ASSET_A
+        },
+        expectedRevision: initialRev,
+        mutationId: MUT_1,
+        editingInstance: "board-tab-1",
+        label: "Assign still"
+      });
+      expect(op1.revision).toBe(initialRev + 1);
+      expect(
+        await DocumentRefs.namesFile("storyboard", board.id, ASSET_A)
+      ).toBe(true);
+
+      // Editor runs applyBatch updating board metadata + SQL columns (`name`, `timeline_id`).
+      const batch = await backend.applyBatch({
+        userId: "editor_b",
+        kind: "storyboard",
+        id: board.id,
+        ops: [
+          {
+            op: "setBoardMeta",
+            name: "Commercial Board v2",
+            brief: "Updated launch brief",
+            timelineId: "tl_board_1"
+          }
+        ],
+        expectedRevision: initialRev + 1,
+        mutationId: MUT_2,
+        editingInstance: "board-tab-2",
+        label: "Update board meta"
+      });
+      expect(batch.revision).toBe(initialRev + 2);
+
+      const [boardRowAfterBatch] = await getPortableDb()
+        .select()
+        .from(storyboards)
+        .where(eq(storyboards.id, board.id));
+      expect(boardRowAfterBatch.name).toBe("Commercial Board v2");
+      expect(boardRowAfterBatch.timeline_id).toBe("tl_board_1");
+      expect(boardRowAfterBatch.file_hash).toBeNull();
+
+      // Cross-user undo requires explicit confirmation.
+      await expect(
+        backend.undo({
+          userId: "owner_a",
+          kind: "storyboard",
+          id: board.id,
+          expectedRevision: initialRev + 2,
+          mutationId: MUT_3
+        })
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof DocumentConflictError &&
+          err.conflictCode === "cross_user_undo_confirmation_required"
+      );
+
+      const undone = await backend.undo({
+        userId: "owner_a",
+        kind: "storyboard",
+        id: board.id,
+        expectedRevision: initialRev + 2,
+        mutationId: MUT_3,
+        allowCrossUserUndo: true
+      });
+      expect(undone.revision).toBe(initialRev + 3);
+
+      const redone = await backend.redo({
+        userId: "owner_a",
+        kind: "storyboard",
+        id: board.id,
+        expectedRevision: initialRev + 3,
+        mutationId: MUT_4
+      });
+      expect(redone.revision).toBe(initialRev + 4);
+
+      const deltas = await backend.getDeltasSince({
+        userId: "owner_a",
+        kind: "storyboard",
+        id: board.id,
+        fromRevision: initialRev
+      });
+      expect(deltas.fullReloadRequired).toBe(false);
+      expect(
+        deltas.deltas.map((d) => [d.baseRevision, d.revision, d.transitionType])
+      ).toEqual([
+        [initialRev, initialRev + 1, "apply"],
+        [initialRev + 1, initialRev + 2, "apply"],
+        [initialRev + 2, initialRev + 3, "undo"],
+        [initialRev + 3, initialRev + 4, "redo"]
+      ]);
+
+      // Checkpoint flushes project-folder file synchronously via DocumentFileSync
+      // without writing any draft version row.
+      syncedHashes.length = 0;
+      const ckpt = await backend.checkpoint({
+        userId: "owner_a",
+        kind: "storyboard",
+        id: board.id,
+        saveType: "checkpoint"
+      });
+      expect(ckpt.revision).toBe(initialRev + 4);
+      expect(ckpt.versionId).toBeUndefined();
+      expect(ckpt.fileHash).toBe(`synced-board-hash-rev-${initialRev + 4}`);
+      expect(syncedHashes).toEqual([`synced-board-hash-rev-${initialRev + 4}`]);
+
+      // Advisory uiHint broadcasts on ResourceChangeBus.
+      await backend.emitUiHint({
+        userId: "viewer_c",
+        kind: "storyboard",
+        id: board.id,
+        hintType: "switch_tab",
+        payload: { tab: "storyboard", shotId: "shot_1" },
+        editingInstance: "agent-2"
+      });
+
+      const boardSignals = signals as ResourceChange[];
+      expect(boardSignals[0]).toMatchObject({
+        resource_type: "storyboard",
+        event: "updated",
+        owner_user_id: "owner_a",
+        revision: initialRev + 1,
+        base_revision: initialRev,
+        mutation_id: MUT_1
+      });
+      expect(boardSignals[boardSignals.length - 1]).toMatchObject({
+        resource_type: "storyboard",
+        event: "ui_hint",
+        writer_instance: "agent-2",
+        ui_hint: {
+          hintType: "switch_tab",
+          payload: { tab: "storyboard", shotId: "shot_1" }
+        }
+      });
+
+      // saveLegacy advances revision by exactly +1 (no double bump) and records delta_omitted=1.
+      const legacyRes = await backend.saveLegacy({
+        kind: "storyboard",
+        id: board.id,
+        userId: "owner_a",
+        body: { name: "Legacy Saved Board" }
+      });
+      expect(legacyRes.row.revision).toBe(initialRev + 5);
+      const afterLegacyDeltas = await backend.getDeltasSince({
+        userId: "owner_a",
+        kind: "storyboard",
+        id: board.id,
+        fromRevision: initialRev + 4
+      });
+      expect(afterLegacyDeltas.fullReloadRequired).toBe(true);
     });
   });
 });

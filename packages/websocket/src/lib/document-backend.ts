@@ -18,6 +18,7 @@
  * - R8 process-wide resolver (`installServerDocumentBackendResolver`,
  *   `getServerDocumentBackend`) and injectable `DocumentCoreEvaluator`.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { basename, dirname } from "node:path";
 import { and, asc, desc, eq, gt, inArray, max } from "drizzle-orm";
@@ -103,9 +104,11 @@ import {
   lockDocumentRow as modelsLockDocumentRow,
   scripts,
   storyboards,
+  syncCommittedDocumentFile,
   timelineSequences,
   withHeldEffects,
-  workflows
+  workflows,
+  type FolderLockOps
 } from "@nodetool-ai/models";
 import { forUpdate } from "@nodetool-ai/models/documents";
 import {
@@ -258,6 +261,115 @@ function extractWorkflowRowUpdate(
   return { graph: { nodes: [], edges: [] } };
 }
 
+/**
+ * Extract the inner `scripts.document` JSON and optional row-column metadata
+ * (`name`, `timeline_id`, `storyboard_id`) from either a wrapped resource
+ * envelope (`{ document, name?, timelineId?, storyboardId? }`) or a bare
+ * `ScriptDocument` payload, preserving `nextDocumentJson` verbatim when no
+ * row-column wrapper fields are present.
+ */
+function extractScriptRowUpdate(
+  nextDocument: unknown,
+  nextDocumentJson: string
+): {
+  documentJson: string;
+  name?: string;
+  timeline_id?: string | null;
+  storyboard_id?: string | null;
+} {
+  const parsed = isRecord(nextDocument) ? nextDocument : parseJsonSafe(nextDocumentJson, {});
+  if (!isRecord(parsed)) {
+    return { documentJson: nextDocumentJson };
+  }
+  const out: {
+    documentJson: string;
+    name?: string;
+    timeline_id?: string | null;
+    storyboard_id?: string | null;
+  } = { documentJson: nextDocumentJson };
+
+  if (typeof parsed["name"] === "string") {
+    out.name = parsed["name"];
+  }
+  if (typeof parsed["timelineId"] === "string" || parsed["timelineId"] === null) {
+    out.timeline_id = parsed["timelineId"];
+  }
+  if (typeof parsed["storyboardId"] === "string" || parsed["storyboardId"] === null) {
+    out.storyboard_id = parsed["storyboardId"];
+  }
+
+  if (isRecord(parsed["document"]) && !Array.isArray(parsed["sections"])) {
+    out.documentJson = JSON.stringify(parsed["document"]);
+    return out;
+  }
+
+  if (
+    out.name !== undefined ||
+    out.timeline_id !== undefined ||
+    out.storyboard_id !== undefined
+  ) {
+    const inner: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (key === "name" || key === "timelineId" || key === "storyboardId") {
+        continue;
+      }
+      inner[key] = value;
+    }
+    out.documentJson = JSON.stringify(inner);
+  }
+  return out;
+}
+
+/**
+ * Extract the inner `storyboards.document` JSON and optional row-column
+ * metadata (`name`, `timeline_id`) from either a wrapped resource envelope
+ * (`{ document, name?, timelineId? }`) or a bare `StoryboardDocument` payload,
+ * preserving `nextDocumentJson` verbatim when no row-column wrapper fields are
+ * present.
+ */
+function extractStoryboardRowUpdate(
+  nextDocument: unknown,
+  nextDocumentJson: string
+): {
+  documentJson: string;
+  name?: string;
+  timeline_id?: string | null;
+} {
+  const parsed = isRecord(nextDocument) ? nextDocument : parseJsonSafe(nextDocumentJson, {});
+  if (!isRecord(parsed)) {
+    return { documentJson: nextDocumentJson };
+  }
+  const out: {
+    documentJson: string;
+    name?: string;
+    timeline_id?: string | null;
+  } = { documentJson: nextDocumentJson };
+
+  if (typeof parsed["name"] === "string") {
+    out.name = parsed["name"];
+  }
+  if (typeof parsed["timelineId"] === "string" || parsed["timelineId"] === null) {
+    out.timeline_id = parsed["timelineId"];
+  }
+
+  if (isRecord(parsed["document"]) && !Array.isArray(parsed["shots"])) {
+    out.documentJson = JSON.stringify(parsed["document"]);
+    return out;
+  }
+
+  if (out.name !== undefined || out.timeline_id !== undefined) {
+    const inner: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (key === "name" || key === "timelineId") {
+        continue;
+      }
+      inner[key] = value;
+    }
+    out.documentJson = JSON.stringify(inner);
+  }
+  return out;
+}
+
 function asPayloadFormat(raw: string): DocumentUndoPayloadFormat {
   if (raw === "delta" || raw === "patch" || raw === "snapshot_ref") {
     return raw;
@@ -306,6 +418,8 @@ export interface DrizzleDocumentPersistenceOptions {
   readonly deltaLogLimit?: number;
   /** Maximum idempotency mutation records kept per document (defaults to 128). */
   readonly mutationRecordLimit?: number;
+  /** Optional host filesystem folder-lock primitives for synchronous `checkpoint` file flush. */
+  readonly folderLockOps?: FolderLockOps;
 }
 
 interface CommittedRowBroadcastMeta {
@@ -328,7 +442,11 @@ export class DrizzleDocumentPersistence
   private readonly undoByteBudget: number;
   private readonly deltaLogLimit: number;
   private readonly mutationRecordLimit: number;
+  private readonly folderLockOps?: FolderLockOps;
   private readonly recentRowMeta = new Map<string, CommittedRowBroadcastMeta>();
+  private readonly txPostCommit = new AsyncLocalStorage<
+    Array<() => Promise<void>>
+  >();
 
   constructor(options: DrizzleDocumentPersistenceOptions = {}) {
     this.now = options.now ?? (() => Date.now());
@@ -336,6 +454,7 @@ export class DrizzleDocumentPersistence
     this.deltaLogLimit = options.deltaLogLimit ?? MAX_DELTA_LOG_ENTRIES;
     this.mutationRecordLimit =
       options.mutationRecordLimit ?? MAX_MUTATION_RECORDS;
+    this.folderLockOps = options.folderLockOps;
   }
 
   /** Retrieve metadata captured on the latest commit for `ResourceChangeBus` fanout. */
@@ -350,7 +469,13 @@ export class DrizzleDocumentPersistence
   }
 
   async withTransaction<T>(run: () => Promise<T>): Promise<T> {
-    const { result } = await withHeldEffects(run);
+    const postCommit: Array<() => Promise<void>> = [];
+    const { result } = await this.txPostCommit.run(postCommit, () =>
+      withHeldEffects(run)
+    );
+    for (const task of postCommit) {
+      await task();
+    }
     return result;
   }
 
@@ -413,7 +538,7 @@ export class DrizzleDocumentPersistence
           revision: row.revision ?? 0,
           updatedAt: row.updated_at,
           schemaVersion: 1,
-          document: parseJsonSafe(row.document, {}),
+          document: parseJsonSafe(row.document, { cast: [], sections: [] }),
           rawRow: new Script(row as Record<string, unknown>)
         };
       }
@@ -432,7 +557,7 @@ export class DrizzleDocumentPersistence
           revision: row.revision ?? 0,
           updatedAt: row.updated_at,
           schemaVersion: 1,
-          document: parseJsonSafe(row.document, {}),
+          document: parseJsonSafe(row.document, { shots: [] }),
           rawRow: new Storyboard(row as Record<string, unknown>)
         };
       }
@@ -951,27 +1076,66 @@ export class DrizzleDocumentPersistence
       );
     }
 
-    const fileHash =
+    const fallbackHash =
       args.materializedFileHash ??
       (args.materializedFileBytes
         ? sha256HexBytes(args.materializedFileBytes)
         : sha256HexBytes(JSON.stringify(row.document)));
-
-    await this.updateDocumentFileHash(args.kind, args.id, fileHash);
 
     let versionId: string | undefined;
     if (isDraftVersionedKind(args.kind)) {
       versionId = await this.createDraftVersionRow(row, args);
     }
 
-    return {
+    const outcome: {
+      kind: LiveDocumentKind;
+      id: string;
+      revision: number;
+      updatedAt: string;
+      fileHash?: string;
+      versionId?: string;
+    } = {
       kind: args.kind,
       id: args.id,
       revision: row.revision,
       updatedAt: row.updatedAt,
-      fileHash,
+      fileHash: fallbackHash,
       ...(versionId !== undefined && { versionId })
     };
+
+    const flushFile = async (): Promise<void> => {
+      const refKind = toRefDocumentKind(args.kind);
+      if (
+        refKind !== null &&
+        args.materializedFileBytes === undefined &&
+        args.materializedFileHash === undefined
+      ) {
+        await syncCommittedDocumentFile(
+          refKind,
+          args.id,
+          null,
+          this.folderLockOps
+        );
+        const syncedHash = await this.readDocumentFileHash(args.kind, args.id);
+        if (syncedHash !== null) {
+          outcome.fileHash = syncedHash;
+          return;
+        }
+      }
+      await this.updateDocumentFileHash(args.kind, args.id, fallbackHash);
+      outcome.fileHash = fallbackHash;
+    };
+
+    const postCommit = this.txPostCommit.getStore();
+    if (postCommit) {
+      // Run outside `withHeldEffects` before `withTransaction` resolves so
+      // `DocumentFileBinding.saved` flushes project-folder files synchronously.
+      postCommit.push(flushFile);
+    } else {
+      await flushFile();
+    }
+
+    return outcome;
   }
 
   /**
@@ -1134,10 +1298,21 @@ export class DrizzleDocumentPersistence
         return;
       }
       case "script": {
+        const update = extractScriptRowUpdate(
+          args.nextDocument,
+          args.nextDocumentJson
+        );
         await db
           .update(scripts)
           .set({
-            document: args.nextDocumentJson,
+            document: update.documentJson,
+            ...(update.name !== undefined && { name: update.name }),
+            ...(update.timeline_id !== undefined && {
+              timeline_id: update.timeline_id
+            }),
+            ...(update.storyboard_id !== undefined && {
+              storyboard_id: update.storyboard_id
+            }),
             revision: nextRevision,
             updated_at: updatedAt,
             file_hash: null
@@ -1146,10 +1321,18 @@ export class DrizzleDocumentPersistence
         return;
       }
       case "storyboard": {
+        const update = extractStoryboardRowUpdate(
+          args.nextDocument,
+          args.nextDocumentJson
+        );
         await db
           .update(storyboards)
           .set({
-            document: args.nextDocumentJson,
+            document: update.documentJson,
+            ...(update.name !== undefined && { name: update.name }),
+            ...(update.timeline_id !== undefined && {
+              timeline_id: update.timeline_id
+            }),
             revision: nextRevision,
             updated_at: updatedAt,
             file_hash: null
@@ -1218,6 +1401,82 @@ export class DrizzleDocumentPersistence
           })
           .where(eq(assets.id, args.id));
       }
+    }
+  }
+
+  private async readDocumentFileHash(
+    kind: LiveDocumentKind,
+    id: string
+  ): Promise<string | null> {
+    const db = getPortableDb();
+    switch (kind) {
+      case "workflow": {
+        const [row] = await db
+          .select({ file_hash: workflows.file_hash })
+          .from(workflows)
+          .where(eq(workflows.id, id))
+          .limit(1);
+        return row?.file_hash ?? null;
+      }
+      case "timeline": {
+        const [row] = await db
+          .select({ file_hash: timelineSequences.file_hash })
+          .from(timelineSequences)
+          .where(eq(timelineSequences.id, id))
+          .limit(1);
+        return row?.file_hash ?? null;
+      }
+      case "script": {
+        const [row] = await db
+          .select({ file_hash: scripts.file_hash })
+          .from(scripts)
+          .where(eq(scripts.id, id))
+          .limit(1);
+        return row?.file_hash ?? null;
+      }
+      case "storyboard": {
+        const [row] = await db
+          .select({ file_hash: storyboards.file_hash })
+          .from(storyboards)
+          .where(eq(storyboards.id, id))
+          .limit(1);
+        return row?.file_hash ?? null;
+      }
+      case "image_document": {
+        const [row] = await db
+          .select({ file_hash: imageDocuments.file_hash })
+          .from(imageDocuments)
+          .where(eq(imageDocuments.id, id))
+          .limit(1);
+        return row?.file_hash ?? null;
+      }
+      case "application": {
+        const [row] = await db
+          .select({ file_hash: applications.file_hash })
+          .from(applications)
+          .where(eq(applications.id, id))
+          .limit(1);
+        return row?.file_hash ?? null;
+      }
+      case "jsscript": {
+        const [row] = await db
+          .select({ file_hash: jsScripts.file_hash })
+          .from(jsScripts)
+          .where(eq(jsScripts.id, id))
+          .limit(1);
+        return row?.file_hash ?? null;
+      }
+      case "model3d":
+      case "text-document": {
+        const [row] = await db
+          .select({ content_hash: assets.content_hash })
+          .from(assets)
+          .where(eq(assets.id, id))
+          .limit(1);
+        return row?.content_hash ?? null;
+      }
+      case "game":
+        return null;
     }
   }
 
@@ -1488,6 +1747,14 @@ function buildAttachContentForKind(
     return extractWorkflowRowUpdate(nextDocument, nextDocumentJson)
       .graph as DocumentContent;
   }
+  if (kind === "script") {
+    return extractScriptRowUpdate(nextDocument, nextDocumentJson)
+      .documentJson as DocumentContent;
+  }
+  if (kind === "storyboard") {
+    return extractStoryboardRowUpdate(nextDocument, nextDocumentJson)
+      .documentJson as DocumentContent;
+  }
   if (kind === "image_document") {
     const img = row.rawRow as ImageDocument | undefined;
     return {
@@ -1523,7 +1790,10 @@ export interface CreateServerWorkspaceDocumentBackendOptions
 export function createServerWorkspaceDocumentBackend(
   options: CreateServerWorkspaceDocumentBackendOptions = {}
 ): WorkspaceDocumentBackend {
-  const persistence = new DrizzleDocumentPersistence(options);
+  const persistence = new DrizzleDocumentPersistence({
+    ...options,
+    folderLockOps: options.folderLockOps ?? documentSaveHost.folderLockOps
+  });
   const bus = options.bus ?? resourceChangeBus;
 
   const publishLiveChange = async (event: DocumentChangeEvent): Promise<void> => {

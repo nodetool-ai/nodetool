@@ -1,22 +1,30 @@
 /**
  * Native N-API / WASM `DocumentCoreEvaluator` wrapping `@nodetool-ai/document-cores`
- * for `WorkspaceDocumentBackend` (D2 §1, D2 §2, D4 §1).
+ * for `WorkspaceDocumentBackend` (D2 §1, D2 §2, D3 §2, D4 §1).
  *
  * Executes stateless per-call transitions through the shared Qt-free C++20
- * `nodetool_workflow_core` via the native N-API v8 addon (with automatic or
- * explicit `forceWasm: true` fallback to `@nodetool-ai/document-cores-wasm`),
- * eliminating TypeScript workflow reducer duplication while keeping zero
- * resident per-tenant handles alive on Cloud servers.
+ * `nodetool_workflow_core`, `nodetool_script_core`, and `nodetool_storyboard_core`
+ * via the native N-API v8 addon (with automatic or explicit `forceWasm: true`
+ * fallback to `@nodetool-ai/document-cores-wasm`), eliminating TypeScript
+ * reducer duplication while keeping zero resident per-tenant handles alive on
+ * Cloud servers.
  */
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   NT_DOC_STATUS,
+  loadScriptCore,
+  loadStoryboardCore,
   loadWorkflowCore,
+  tryLoadNapiScriptCore,
+  tryLoadNapiStoryboardCore,
   tryLoadNapiWorkflowCore,
   type DocumentCoreBackendKind,
   type DocumentCoreCallResult,
+  type LoadDocumentCoreOptions,
+  type ScriptCoreModule,
+  type StoryboardCoreModule,
   type WorkflowCoreModule
 } from "@nodetool-ai/document-cores";
 import type {
@@ -123,7 +131,14 @@ function extractIdMap(
   return count > 0 ? out : undefined;
 }
 
+type SupportedNativeKind = "workflow" | "script" | "storyboard";
+
+function isSupportedNativeKind(kind: LiveDocumentKind): kind is SupportedNativeKind {
+  return kind === "workflow" || kind === "script" || kind === "storyboard";
+}
+
 function mapTransitionResult(
+  kind: SupportedNativeKind,
   res: DocumentCoreCallResult
 ): DocumentCoreTransitionResult {
   const envelope = parseEnvelope(res.json);
@@ -136,7 +151,7 @@ function mapTransitionResult(
     : undefined;
   const inverseDelta = isRecord(envelope["inverseDelta"])
     ? envelope["inverseDelta"]
-    : { kind: "workflow" };
+    : { kind };
   const idMap = extractIdMap(envelope["idMap"]);
 
   return {
@@ -145,7 +160,7 @@ function mapTransitionResult(
     nextDocument,
     nextDocumentJson: JSON.stringify(nextDocument),
     payloadFormat: "delta",
-    forwardPayload: JSON.stringify(delta ?? { kind: "workflow" }),
+    forwardPayload: JSON.stringify(delta ?? { kind }),
     inversePayload: JSON.stringify(inverseDelta),
     ...(delta !== undefined && { delta }),
     ...(idMap !== undefined && { idMap })
@@ -267,22 +282,278 @@ function composeWorkflowDeltas(
   return JSON.stringify(composed);
 }
 
-async function resolveWorkflowCoreModule(
-  options: NativeDocumentCoreEvaluatorOptions
-): Promise<WorkflowCoreModule> {
+function mergeObjectDelta(
+  earlier: unknown,
+  next: unknown
+): { set: Record<string, unknown>; unset: string[]; present?: boolean } | undefined {
+  const earlierObj = isRecord(earlier) ? earlier : null;
+  const nextObj = isRecord(next) ? next : null;
+  if (!earlierObj && !nextObj) {
+    return undefined;
+  }
+
+  let set: Record<string, unknown> = {};
+  const unset = new Set<string>();
+  let present: boolean | undefined;
+
+  const applyObject = (obj: Record<string, unknown> | null): void => {
+    if (!obj) return;
+    if (obj["present"] === false) {
+      set = {};
+      unset.clear();
+      present = false;
+      return;
+    }
+    if (typeof obj["present"] === "boolean") {
+      present = obj["present"];
+    }
+    if (Array.isArray(obj["unset"])) {
+      for (const key of obj["unset"]) {
+        if (isString(key)) {
+          delete set[key];
+          unset.add(key);
+        }
+      }
+    }
+    if (isRecord(obj["set"])) {
+      for (const [key, value] of Object.entries(obj["set"])) {
+        unset.delete(key);
+        set[key] = value;
+      }
+    }
+  };
+
+  applyObject(earlierObj);
+  applyObject(nextObj);
+
+  return {
+    set,
+    unset: [...unset],
+    ...(present !== undefined && { present })
+  };
+}
+
+function mergeRowCollectionDelta(
+  earlier: unknown,
+  next: unknown
+): Record<string, unknown> | undefined {
+  const earlierObj = isRecord(earlier) ? earlier : null;
+  const nextObj = isRecord(next) ? next : null;
+  if (!earlierObj && !nextObj) {
+    return undefined;
+  }
+
+  const removed = new Set<string>();
+  const fields = new Map<
+    string,
+    { set: Record<string, unknown>; unset: Set<string> }
+  >();
+  let order: unknown[] | undefined;
+  let orderIds: unknown[] | undefined;
+  let present: boolean | undefined;
+
+  const applyCollection = (col: Record<string, unknown> | null): void => {
+    if (!col) return;
+    if (Array.isArray(col["removed"])) {
+      for (const id of col["removed"]) {
+        if (isString(id)) {
+          fields.delete(id);
+          removed.add(id);
+        }
+      }
+    }
+    if (Array.isArray(col["fields"])) {
+      for (const entry of col["fields"]) {
+        if (!isRecord(entry) || !isString(entry["id"])) {
+          continue;
+        }
+        const id = entry["id"];
+        const current = fields.get(id) ?? {
+          set: {},
+          unset: new Set<string>()
+        };
+        if (Array.isArray(entry["unset"])) {
+          for (const key of entry["unset"]) {
+            if (isString(key)) {
+              delete current.set[key];
+              current.unset.add(key);
+            }
+          }
+        }
+        if (isRecord(entry["set"])) {
+          for (const [key, value] of Object.entries(entry["set"])) {
+            current.unset.delete(key);
+            current.set[key] = value;
+          }
+        }
+        fields.set(id, current);
+      }
+    }
+    if (Array.isArray(col["order"])) {
+      order = col["order"];
+    }
+    if (Array.isArray(col["orderIds"])) {
+      orderIds = col["orderIds"];
+    }
+    if (typeof col["present"] === "boolean") {
+      present = col["present"];
+    }
+  };
+
+  applyCollection(earlierObj);
+  applyCollection(nextObj);
+
+  const out: Record<string, unknown> = {};
+  if (removed.size > 0) {
+    out["removed"] = [...removed];
+  }
+  if (fields.size > 0) {
+    out["fields"] = [...fields.entries()].map(([id, entry]) => ({
+      id,
+      set: entry.set,
+      unset: [...entry.unset]
+    }));
+  }
+  if (order !== undefined) {
+    out["order"] = order;
+  }
+  if (orderIds !== undefined) {
+    out["orderIds"] = orderIds;
+  }
+  if (present !== undefined) {
+    out["present"] = present;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function mergeScriptLineOrder(
+  earlier: unknown,
+  next: unknown
+): Array<{ sectionId: string; ids: string[] }> | undefined {
+  const earlierArr = Array.isArray(earlier) ? earlier : null;
+  const nextArr = Array.isArray(next) ? next : null;
+  if (!earlierArr && !nextArr) {
+    return undefined;
+  }
+  const bySection = new Map<string, string[]>();
+  const applyOrder = (arr: unknown[] | null): void => {
+    if (!arr) return;
+    for (const entry of arr) {
+      if (
+        isRecord(entry) &&
+        isString(entry["sectionId"]) &&
+        Array.isArray(entry["ids"])
+      ) {
+        bySection.set(
+          entry["sectionId"],
+          entry["ids"].filter((id): id is string => isString(id))
+        );
+      }
+    }
+  };
+  applyOrder(earlierArr);
+  applyOrder(nextArr);
+  if (bySection.size === 0) {
+    return undefined;
+  }
+  return [...bySection.entries()].map(([sectionId, ids]) => ({
+    sectionId,
+    ids
+  }));
+}
+
+function composeScriptDeltas(
+  earlierForwardPayload: string,
+  nextForwardPayload: string
+): string {
+  const earlier = parseEnvelope(earlierForwardPayload);
+  const next = parseEnvelope(nextForwardPayload);
+  if (
+    !earlier ||
+    !next ||
+    earlier["kind"] !== "script" ||
+    next["kind"] !== "script"
+  ) {
+    return nextForwardPayload;
+  }
+
+  const composed: Record<string, unknown> = { kind: "script" };
+  const sections = mergeRowCollectionDelta(
+    earlier["sections"],
+    next["sections"]
+  );
+  if (sections) composed["sections"] = sections;
+  const lines = mergeRowCollectionDelta(earlier["lines"], next["lines"]);
+  if (lines) composed["lines"] = lines;
+  const cast = mergeRowCollectionDelta(earlier["cast"], next["cast"]);
+  if (cast) composed["cast"] = cast;
+  const lineOrder = mergeScriptLineOrder(
+    earlier["lineOrder"],
+    next["lineOrder"]
+  );
+  if (lineOrder) composed["lineOrder"] = lineOrder;
+  const meta = mergeMetaSection(earlier["meta"], next["meta"]);
+  if (meta) composed["meta"] = meta;
+
+  return JSON.stringify(composed);
+}
+
+function composeStoryboardDeltas(
+  earlierForwardPayload: string,
+  nextForwardPayload: string
+): string {
+  const earlier = parseEnvelope(earlierForwardPayload);
+  const next = parseEnvelope(nextForwardPayload);
+  if (
+    !earlier ||
+    !next ||
+    earlier["kind"] !== "storyboard" ||
+    next["kind"] !== "storyboard"
+  ) {
+    return nextForwardPayload;
+  }
+
+  const composed: Record<string, unknown> = { kind: "storyboard" };
+  const shots = mergeRowCollectionDelta(earlier["shots"], next["shots"]);
+  if (shots) composed["shots"] = shots;
+  const scenes = mergeRowCollectionDelta(earlier["scenes"], next["scenes"]);
+  if (scenes) composed["scenes"] = scenes;
+  const beats = mergeRowCollectionDelta(earlier["beats"], next["beats"]);
+  if (beats) composed["beats"] = beats;
+  const sceneClips = mergeRowCollectionDelta(
+    earlier["sceneClips"],
+    next["sceneClips"]
+  );
+  if (sceneClips) composed["sceneClips"] = sceneClips;
+  const screenplay = mergeObjectDelta(
+    earlier["screenplay"],
+    next["screenplay"]
+  );
+  if (screenplay) composed["screenplay"] = screenplay;
+  const meta = mergeObjectDelta(earlier["meta"], next["meta"]);
+  if (meta) composed["meta"] = meta;
+
+  return JSON.stringify(composed);
+}
+
+async function resolveCoreModule<T>(
+  options: NativeDocumentCoreEvaluatorOptions,
+  loadCore: (opts?: LoadDocumentCoreOptions) => Promise<T>,
+  tryLoadNapi: (opts?: Pick<LoadDocumentCoreOptions, "napiPath">) => T | null
+): Promise<T> {
   const preferBackend: DocumentCoreBackendKind | undefined = options.forceWasm
     ? "wasm"
     : options.preferBackend;
 
   if (preferBackend === "wasm") {
-    return loadWorkflowCore({
+    return loadCore({
       preferBackend: "wasm",
       wasmBinary: options.wasmBinary
     });
   }
 
   if (options.napiPath || process.env["NODETOOL_DOCUMENT_CORES_NAPI_PATH"]) {
-    return loadWorkflowCore({
+    return loadCore({
       preferBackend,
       napiPath: options.napiPath,
       wasmBinary: options.wasmBinary
@@ -290,7 +561,7 @@ async function resolveWorkflowCoreModule(
   }
 
   // Try installed optional platform package (`@nodetool-ai/document-cores-<target>`).
-  const installedNative = tryLoadNapiWorkflowCore();
+  const installedNative = tryLoadNapi();
   if (installedNative !== null) {
     return installedNative;
   }
@@ -299,7 +570,7 @@ async function resolveWorkflowCoreModule(
   // the locally built C++20 N-API addon when present.
   const devAddonPath = findDevNapiAddonPath();
   if (devAddonPath !== undefined) {
-    const devNative = tryLoadNapiWorkflowCore({ napiPath: devAddonPath });
+    const devNative = tryLoadNapi({ napiPath: devAddonPath });
     if (devNative !== null) {
       return devNative;
     }
@@ -307,7 +578,7 @@ async function resolveWorkflowCoreModule(
 
   // Fall back automatically to `@nodetool-ai/document-cores-wasm` (unless caller
   // explicitly pinned `preferBackend: "napi"`).
-  return loadWorkflowCore({
+  return loadCore({
     preferBackend,
     wasmBinary: options.wasmBinary
   });
@@ -315,26 +586,51 @@ async function resolveWorkflowCoreModule(
 
 /**
  * Create a `DocumentCoreEvaluator` backed by `@nodetool-ai/document-cores`
- * (C++20 `nodetool_workflow_core` via N-API v8, with automatic or forced WASM
+ * (C++20 `nodetool_workflow_core`, `nodetool_script_core`, and
+ * `nodetool_storyboard_core` via N-API v8, with automatic or forced WASM
  * fallback).
  */
 export function createNativeDocumentCoreEvaluator(
   options: NativeDocumentCoreEvaluatorOptions = {}
 ): NativeDocumentCoreEvaluator {
-  let corePromise: Promise<WorkflowCoreModule> | null = null;
+  let workflowCorePromise: Promise<WorkflowCoreModule> | null = null;
+  let scriptCorePromise: Promise<ScriptCoreModule> | null = null;
+  let storyboardCorePromise: Promise<StoryboardCoreModule> | null = null;
 
-  const getCore = (): Promise<WorkflowCoreModule> => {
-    corePromise ??= resolveWorkflowCoreModule(options);
-    return corePromise;
+  const getWorkflowCore = (): Promise<WorkflowCoreModule> => {
+    workflowCorePromise ??= resolveCoreModule(
+      options,
+      loadWorkflowCore,
+      tryLoadNapiWorkflowCore
+    );
+    return workflowCorePromise;
+  };
+
+  const getScriptCore = (): Promise<ScriptCoreModule> => {
+    scriptCorePromise ??= resolveCoreModule(
+      options,
+      loadScriptCore,
+      tryLoadNapiScriptCore
+    );
+    return scriptCorePromise;
+  };
+
+  const getStoryboardCore = (): Promise<StoryboardCoreModule> => {
+    storyboardCorePromise ??= resolveCoreModule(
+      options,
+      loadStoryboardCore,
+      tryLoadNapiStoryboardCore
+    );
+    return storyboardCorePromise;
   };
 
   return {
     supportsKind(kind: LiveDocumentKind): boolean {
-      return kind === "workflow";
+      return isSupportedNativeKind(kind);
     },
 
     async getBackendKind(): Promise<DocumentCoreBackendKind> {
-      const core = await getCore();
+      const core = await getWorkflowCore();
       return core.backend;
     },
 
@@ -346,22 +642,39 @@ export function createNativeDocumentCoreEvaluator(
       batchOpIndex = 0,
       nodeTypeContracts
     }: DocumentCoreOpEvalArgs): Promise<DocumentCoreTransitionResult> {
-      if (kind !== "workflow") {
+      if (!isSupportedNativeKind(kind)) {
         return {
           ok: false,
           errorCode: "validation",
           message: `Native document core does not yet support kind "${kind}"`
         };
       }
-      const core = await getCore();
-      const res = core.evaluateWorkflowOp(
-        JSON.stringify(document),
-        JSON.stringify(op),
+      const docJson = JSON.stringify(document);
+      const opJson = JSON.stringify(op);
+      if (kind === "workflow") {
+        const core = await getWorkflowCore();
+        const res = core.evaluateWorkflowOp(
+          docJson,
+          opJson,
+          idSeed,
+          batchOpIndex,
+          nodeTypeContracts ? JSON.stringify(nodeTypeContracts) : ""
+        );
+        return mapTransitionResult(kind, res);
+      }
+      if (kind === "script") {
+        const core = await getScriptCore();
+        const res = core.evaluateScriptOp(docJson, opJson, idSeed, batchOpIndex);
+        return mapTransitionResult(kind, res);
+      }
+      const core = await getStoryboardCore();
+      const res = core.evaluateStoryboardOp(
+        docJson,
+        opJson,
         idSeed,
-        batchOpIndex,
-        nodeTypeContracts ? JSON.stringify(nodeTypeContracts) : ""
+        batchOpIndex
       );
-      return mapTransitionResult(res);
+      return mapTransitionResult(kind, res);
     },
 
     async applyBatch({
@@ -371,21 +684,33 @@ export function createNativeDocumentCoreEvaluator(
       idSeed,
       nodeTypeContracts
     }: DocumentCoreBatchEvalArgs): Promise<DocumentCoreTransitionResult> {
-      if (kind !== "workflow") {
+      if (!isSupportedNativeKind(kind)) {
         return {
           ok: false,
           errorCode: "validation",
           message: `Native document core does not yet support kind "${kind}"`
         };
       }
-      const core = await getCore();
-      const res = core.evaluateWorkflowBatch(
-        JSON.stringify(document),
-        JSON.stringify(ops),
-        idSeed,
-        nodeTypeContracts ? JSON.stringify(nodeTypeContracts) : ""
-      );
-      return mapTransitionResult(res);
+      const docJson = JSON.stringify(document);
+      const opsJson = JSON.stringify(ops);
+      if (kind === "workflow") {
+        const core = await getWorkflowCore();
+        const res = core.evaluateWorkflowBatch(
+          docJson,
+          opsJson,
+          idSeed,
+          nodeTypeContracts ? JSON.stringify(nodeTypeContracts) : ""
+        );
+        return mapTransitionResult(kind, res);
+      }
+      if (kind === "script") {
+        const core = await getScriptCore();
+        const res = core.evaluateScriptBatch(docJson, opsJson, idSeed);
+        return mapTransitionResult(kind, res);
+      }
+      const core = await getStoryboardCore();
+      const res = core.evaluateStoryboardBatch(docJson, opsJson, idSeed);
+      return mapTransitionResult(kind, res);
     },
 
     async applyUndoPayload({
@@ -394,7 +719,7 @@ export function createNativeDocumentCoreEvaluator(
       payloadFormat,
       payload
     }: DocumentCoreApplyPayloadArgs): Promise<DocumentCoreApplyPayloadResult> {
-      if (kind !== "workflow") {
+      if (!isSupportedNativeKind(kind)) {
         return {
           ok: false,
           errorCode: "validation",
@@ -405,11 +730,21 @@ export function createNativeDocumentCoreEvaluator(
         return {
           ok: false,
           errorCode: "validation",
-          message: `Workflow core expects payloadFormat "delta" (got "${payloadFormat}")`
+          message: `Native ${kind} core expects payloadFormat "delta" (got "${payloadFormat}")`
         };
       }
-      const core = await getCore();
-      const res = core.applyWorkflowDelta(JSON.stringify(document), payload);
+      const docJson = JSON.stringify(document);
+      let res: DocumentCoreCallResult;
+      if (kind === "workflow") {
+        const core = await getWorkflowCore();
+        res = core.applyWorkflowDelta(docJson, payload);
+      } else if (kind === "script") {
+        const core = await getScriptCore();
+        res = core.applyScriptDelta(docJson, payload);
+      } else {
+        const core = await getStoryboardCore();
+        res = core.applyStoryboardDelta(docJson, payload);
+      }
       const envelope = parseEnvelope(res.json);
       if (res.status !== NT_DOC_STATUS.OK || !envelope || envelope["ok"] !== true) {
         const mapped = mapNativeError(res, envelope);
@@ -436,8 +771,20 @@ export function createNativeDocumentCoreEvaluator(
       earlierForwardPayload,
       nextForwardPayload
     }: DocumentCoreComposeForwardArgs): string {
-      if (kind === "workflow" && payloadFormat === "delta") {
+      if (payloadFormat !== "delta") {
+        return nextForwardPayload;
+      }
+      if (kind === "workflow") {
         return composeWorkflowDeltas(earlierForwardPayload, nextForwardPayload);
+      }
+      if (kind === "script") {
+        return composeScriptDeltas(earlierForwardPayload, nextForwardPayload);
+      }
+      if (kind === "storyboard") {
+        return composeStoryboardDeltas(
+          earlierForwardPayload,
+          nextForwardPayload
+        );
       }
       return nextForwardPayload;
     }

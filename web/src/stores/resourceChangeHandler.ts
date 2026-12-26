@@ -28,6 +28,8 @@ import {
 } from "./WorkspaceTabsStore";
 import { wasWorkflowCreatedHere } from "./workflowsCreatedHere";
 import { dispatchWorkflowLiveResourceChange } from "./workflowLiveSession";
+import { dispatchScriptLiveResourceChange } from "./script/scriptLiveSession";
+import { dispatchStoryboardLiveResourceChange } from "./storyboard/storyboardLiveSession";
 
 /**
  * Returns true when an open editor owns the workflow. The reloader then
@@ -351,6 +353,10 @@ export function handleResourceChange(update: ResourceChangeUpdate): void {
   if (event === "ui_hint") {
     if (resource_type === "workflow") {
       dispatchWorkflowLiveResourceChange(update);
+    } else if (resource_type === "script") {
+      dispatchScriptLiveResourceChange(update);
+    } else if (resource_type === "storyboard") {
+      dispatchStoryboardLiveResourceChange(update);
     }
     return;
   }
@@ -440,6 +446,17 @@ export function handleResourceChange(update: ResourceChangeUpdate): void {
     invalidateDocumentIndex();
     for (const procedure of DOCUMENT_EXTRA_PROCEDURES[resource_type] ?? []) {
       invalidateTrpcProcedure(trpcRouter, procedure);
+    }
+    if (event === "updated") {
+      const handledByLiveSession =
+        resource_type === "script"
+          ? dispatchScriptLiveResourceChange(update)
+          : resource_type === "storyboard"
+            ? dispatchStoryboardLiveResourceChange(update)
+            : false;
+      if (handledByLiveSession) {
+        return;
+      }
     }
     handleDocumentResourceChange(resource_type, {
       event,
