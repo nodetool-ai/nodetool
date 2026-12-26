@@ -24097,6 +24097,11 @@ export const templateEntries: TemplateEntry[] = [
     "category": "Audio & Music",
     "nodeTypes": [
       {
+        "type": "nodetool.control.Collect",
+        "label": "Collect",
+        "count": 5
+      },
+      {
         "type": "nodetool.control.FilterCode",
         "label": "Filter Code",
         "count": 5
@@ -24125,16 +24130,6 @@ export const templateEntries: TemplateEntry[] = [
         "type": "nodetool.audio.TextToMusic",
         "label": "Text To Music",
         "count": 2
-      },
-      {
-        "type": "nodetool.control.Collect",
-        "label": "Collect",
-        "count": 1
-      },
-      {
-        "type": "nodetool.control.ForEach",
-        "label": "For Each",
-        "count": 1
       },
       {
         "type": "nodetool.game.LoadGameTemplate",
@@ -24172,7 +24167,7 @@ export const templateEntries: TemplateEntry[] = [
         "count": 1
       }
     ],
-    "nodeCount": 29,
+    "nodeCount": 32,
     "thumbnail": null,
     "graph": {
       "nodes": [
@@ -24394,26 +24389,50 @@ export const templateEntries: TemplateEntry[] = [
           "width": 220
         },
         {
-          "id": "each_fill",
-          "type": "nodetool.control.ForEach",
-          "title": "For Each",
+          "id": "sheet_fills",
+          "type": "nodetool.control.Collect",
+          "title": "Collect",
           "x": 1960,
-          "y": 1003,
+          "y": 366,
           "width": 220
         },
         {
-          "id": "fills",
+          "id": "tile_fills",
           "type": "nodetool.control.Collect",
           "title": "Collect",
-          "x": 2280,
-          "y": 985,
+          "x": 1960,
+          "y": 738,
+          "width": 220
+        },
+        {
+          "id": "image_fills",
+          "type": "nodetool.control.Collect",
+          "title": "Collect",
+          "x": 1960,
+          "y": 1110,
+          "width": 220
+        },
+        {
+          "id": "sfx_fills",
+          "type": "nodetool.control.Collect",
+          "title": "Collect",
+          "x": 1960,
+          "y": 1300,
+          "width": 220
+        },
+        {
+          "id": "music_fills",
+          "type": "nodetool.control.Collect",
+          "title": "Collect",
+          "x": 1960,
+          "y": 1490,
           "width": 220
         },
         {
           "id": "export",
           "type": "nodetool.game.StageGameAssets",
           "title": "Stage Game Assets",
-          "x": 2600,
+          "x": 2280,
           "y": 860,
           "width": 240
         }
@@ -24660,47 +24679,68 @@ export const templateEntries: TemplateEntry[] = [
         {
           "source": "sheet_check",
           "sourceHandle": "output",
-          "target": "each_fill",
-          "targetHandle": "input_list",
+          "target": "sheet_fills",
+          "targetHandle": "input_item",
           "color": "any"
         },
         {
           "source": "tile_check",
           "sourceHandle": "output",
-          "target": "each_fill",
-          "targetHandle": "input_list",
+          "target": "tile_fills",
+          "targetHandle": "input_item",
           "color": "any"
         },
         {
           "source": "image_check",
           "sourceHandle": "output",
-          "target": "each_fill",
-          "targetHandle": "input_list",
+          "target": "image_fills",
+          "targetHandle": "input_item",
           "color": "any"
         },
         {
           "source": "sfx_check",
           "sourceHandle": "output",
-          "target": "each_fill",
-          "targetHandle": "input_list",
+          "target": "sfx_fills",
+          "targetHandle": "input_item",
           "color": "any"
         },
         {
           "source": "music_check",
           "sourceHandle": "output",
-          "target": "each_fill",
-          "targetHandle": "input_list",
-          "color": "any"
-        },
-        {
-          "source": "each_fill",
-          "sourceHandle": "output",
-          "target": "fills",
+          "target": "music_fills",
           "targetHandle": "input_item",
           "color": "any"
         },
         {
-          "source": "fills",
+          "source": "sheet_fills",
+          "sourceHandle": "output",
+          "target": "export",
+          "targetHandle": "fills",
+          "color": "any"
+        },
+        {
+          "source": "tile_fills",
+          "sourceHandle": "output",
+          "target": "export",
+          "targetHandle": "fills",
+          "color": "any"
+        },
+        {
+          "source": "image_fills",
+          "sourceHandle": "output",
+          "target": "export",
+          "targetHandle": "fills",
+          "color": "any"
+        },
+        {
+          "source": "sfx_fills",
+          "sourceHandle": "output",
+          "target": "export",
+          "targetHandle": "fills",
+          "color": "any"
+        },
+        {
+          "source": "music_fills",
           "sourceHandle": "output",
           "target": "export",
           "targetHandle": "fills",

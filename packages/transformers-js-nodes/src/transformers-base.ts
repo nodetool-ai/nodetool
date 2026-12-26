@@ -489,6 +489,49 @@ async function decodeToMonoSamples(
   }
 }
 
+function assertValidWavHeader(bytes: Uint8Array): void {
+  if (bytes.length < 12) {
+    return;
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (
+    view.getUint8(0) !== 0x52 ||
+    view.getUint8(1) !== 0x49 ||
+    view.getUint8(2) !== 0x46 ||
+    view.getUint8(3) !== 0x46 ||
+    view.getUint8(8) !== 0x57 ||
+    view.getUint8(9) !== 0x41 ||
+    view.getUint8(10) !== 0x56 ||
+    view.getUint8(11) !== 0x45
+  ) {
+    return;
+  }
+
+  let offset = 12;
+  while (offset + 8 <= bytes.length) {
+    const chunkId = String.fromCharCode(
+      view.getUint8(offset),
+      view.getUint8(offset + 1),
+      view.getUint8(offset + 2),
+      view.getUint8(offset + 3)
+    );
+    const chunkSize = view.getUint32(offset + 4, true);
+    const body = offset + 8;
+    if (chunkId === "fmt " && chunkSize >= 16 && body + 16 <= bytes.length) {
+      const numChannels = view.getUint16(body + 2, true);
+      const sampleRate = view.getUint32(body + 4, true);
+      if (sampleRate <= 0) {
+        throw new Error(`Invalid WAV sample rate: ${sampleRate}`);
+      }
+      if (numChannels <= 0) {
+        throw new Error(`Invalid WAV channel count: ${numChannels}`);
+      }
+      return;
+    }
+    offset = body + chunkSize + (chunkSize & 1);
+  }
+}
+
 /**
  * Resolve an audio ref into a mono Float32Array sampled at the requested
  * rate.
@@ -519,6 +562,7 @@ export async function decodeAudioBytesToSamples(
     throw new Error(`Invalid target sample rate: ${samplingRate}`);
   }
 
+  assertValidWavHeader(bytes);
   const wav = parseWavBytes(bytes);
   if (!wav) return decodeToMonoSamples(bytes, samplingRate);
   if (!Number.isFinite(wav.sampleRate) || wav.sampleRate <= 0) {

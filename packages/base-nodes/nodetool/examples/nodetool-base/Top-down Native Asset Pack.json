@@ -21,7 +21,7 @@
         "id": "intro-comment",
         "type": "nodetool.workflows.base_node.Comment",
         "data": {
-          "comment": "# Top-down Native Asset Pack\n\nGenerates sprite sheets, tilesets, images, sound effects and music for a top-down game. Checked assets are staged so you can install them into a game revision.\n\n**How it works:** \"1 Template slots\" streams every slot. Five filters split them by kind, and each branch builds a \"Prompt\" from the slot, \"2 Style entity\" and \"3 Cast entity\", runs \"Generate\", then checks the result. \"27 Every checked fill\" and \"28 One list of fills\" gather everything for \"29 Stage game assets\".\n\nSet \"Game ID\" on \"29 Stage game assets\" to the game that should receive the assets before you run it.\n\n**Try this:** Fill in \"2 Style entity\" and \"3 Cast entity\", and swap the model on any \"Generate\" node."
+          "comment": "# Top-down Native Asset Pack\n\nGenerates sprite sheets, tilesets, images, sound effects and music for a top-down game. Checked assets are staged so you can install them into a game revision.\n\n**How it works:** \"1 Template slots\" streams every slot. Five filters split them by kind, and each branch builds a \"Prompt\" from the slot, \"2 Style entity\" and \"3 Cast entity\", runs \"Generate\", checks the result, and collects its checked fills into \"32 Stage game assets\".\n\nSet \"Game ID\" on \"32 Stage game assets\" to the game that should receive the assets before you run it.\n\n**Try this:** Fill in \"2 Style entity\" and \"3 Cast entity\", and swap the model on any \"Generate\" node."
         },
         "ui_properties": {
           "position": {
@@ -560,35 +560,86 @@
         "dynamic_outputs": {}
       },
       {
-        "id": "each_fill",
-        "type": "nodetool.control.ForEach",
+        "id": "sheet_fills",
+        "type": "nodetool.control.Collect",
         "data": {},
         "ui_properties": {
           "position": {
             "x": 1960,
-            "y": 1003
+            "y": 366
           },
           "zIndex": 0,
           "width": 220,
           "selectable": true,
-          "title": "27  Every checked fill"
+          "title": "27  Collect sprite sheets"
         },
         "dynamic_properties": {},
         "dynamic_outputs": {}
       },
       {
-        "id": "fills",
+        "id": "tile_fills",
         "type": "nodetool.control.Collect",
         "data": {},
         "ui_properties": {
           "position": {
-            "x": 2280,
-            "y": 985
+            "x": 1960,
+            "y": 738
           },
           "zIndex": 0,
           "width": 220,
           "selectable": true,
-          "title": "28  One list of fills"
+          "title": "28  Collect tilesets"
+        },
+        "dynamic_properties": {},
+        "dynamic_outputs": {}
+      },
+      {
+        "id": "image_fills",
+        "type": "nodetool.control.Collect",
+        "data": {},
+        "ui_properties": {
+          "position": {
+            "x": 1960,
+            "y": 1110
+          },
+          "zIndex": 0,
+          "width": 220,
+          "selectable": true,
+          "title": "29  Collect images"
+        },
+        "dynamic_properties": {},
+        "dynamic_outputs": {}
+      },
+      {
+        "id": "sfx_fills",
+        "type": "nodetool.control.Collect",
+        "data": {},
+        "ui_properties": {
+          "position": {
+            "x": 1960,
+            "y": 1300
+          },
+          "zIndex": 0,
+          "width": 220,
+          "selectable": true,
+          "title": "30  Collect sound effects"
+        },
+        "dynamic_properties": {},
+        "dynamic_outputs": {}
+      },
+      {
+        "id": "music_fills",
+        "type": "nodetool.control.Collect",
+        "data": {},
+        "ui_properties": {
+          "position": {
+            "x": 1960,
+            "y": 1490
+          },
+          "zIndex": 0,
+          "width": 220,
+          "selectable": true,
+          "title": "31  Collect music"
         },
         "dynamic_properties": {},
         "dynamic_outputs": {}
@@ -602,13 +653,13 @@
         },
         "ui_properties": {
           "position": {
-            "x": 2600,
+            "x": 2280,
             "y": 860
           },
           "zIndex": 0,
           "width": 240,
           "selectable": true,
-          "title": "29  Stage game assets"
+          "title": "32  Stage game assets"
         },
         "dynamic_properties": {},
         "dynamic_outputs": {}
@@ -857,47 +908,68 @@
         "id": "x1",
         "source": "sheet_check",
         "sourceHandle": "output",
-        "target": "each_fill",
-        "targetHandle": "input_list"
+        "target": "sheet_fills",
+        "targetHandle": "input_item"
       },
       {
         "id": "x2",
         "source": "tile_check",
         "sourceHandle": "output",
-        "target": "each_fill",
-        "targetHandle": "input_list"
+        "target": "tile_fills",
+        "targetHandle": "input_item"
       },
       {
         "id": "x3",
         "source": "image_check",
         "sourceHandle": "output",
-        "target": "each_fill",
-        "targetHandle": "input_list"
+        "target": "image_fills",
+        "targetHandle": "input_item"
       },
       {
         "id": "x4",
         "source": "sfx_check",
         "sourceHandle": "output",
-        "target": "each_fill",
-        "targetHandle": "input_list"
+        "target": "sfx_fills",
+        "targetHandle": "input_item"
       },
       {
         "id": "x5",
         "source": "music_check",
         "sourceHandle": "output",
-        "target": "each_fill",
-        "targetHandle": "input_list"
-      },
-      {
-        "id": "x6",
-        "source": "each_fill",
-        "sourceHandle": "output",
-        "target": "fills",
+        "target": "music_fills",
         "targetHandle": "input_item"
       },
       {
+        "id": "x6",
+        "source": "sheet_fills",
+        "sourceHandle": "output",
+        "target": "export",
+        "targetHandle": "fills"
+      },
+      {
         "id": "x7",
-        "source": "fills",
+        "source": "tile_fills",
+        "sourceHandle": "output",
+        "target": "export",
+        "targetHandle": "fills"
+      },
+      {
+        "id": "x8",
+        "source": "image_fills",
+        "sourceHandle": "output",
+        "target": "export",
+        "targetHandle": "fills"
+      },
+      {
+        "id": "x9",
+        "source": "sfx_fills",
+        "sourceHandle": "output",
+        "target": "export",
+        "targetHandle": "fills"
+      },
+      {
+        "id": "x10",
+        "source": "music_fills",
         "sourceHandle": "output",
         "target": "export",
         "targetHandle": "fills"
