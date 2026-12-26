@@ -318,6 +318,10 @@ public:
     // Returns true if removed or already absent; false on failure or if entry is a directory.
     [[nodiscard]] bool unlinkEntry(std::string_view name) const noexcept;
 
+    // Removes an empty direct child directory without following symlinks/reparse points.
+    // Returns true if removed or already absent; false if non-empty, symlink/non-directory, or failed.
+    [[nodiscard]] bool removeEmptyChildDir(std::string_view name) const noexcept;
+
     // Walks relative parent components via no-follow handles and unlinks the leaf entry
     // if it is not a directory (never following symlinks in parents or leaf).
     [[nodiscard]] bool unlinkRelativeNoFollow(const std::filesystem::path& relative) const;

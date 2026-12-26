@@ -148,7 +148,9 @@ bool readChunks(const fs::path& path, const std::function<void(const char*, std:
 }
 
 Created createExclusive(const fs::path& path) {
-    const Win file = openFile(path, GENERIC_WRITE, CREATE_NEW);
+    // CARBON-ASSET-CPP-5: FILE_FLAG_OPEN_REPARSE_POINT prevents NTFS CREATE_NEW from following dangling leaf symlinks.
+    const Win file = openFile(path, GENERIC_WRITE, CREATE_NEW,
+                              FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT);
     if (file.valid()) return Created::Done;
     const DWORD err = GetLastError();
     return err == ERROR_FILE_EXISTS || err == ERROR_ALREADY_EXISTS ? Created::Exists : Created::Failed;
@@ -179,14 +181,13 @@ bool copyBytes(const fs::path& from, const fs::path& to) {
 }
 
 bool fillFrom(const fs::path& source, const fs::path& staging) {
-    // CopyFileW clones blocks on ReFS and copies on NTFS. It replaces the empty staging file.
-    const std::wstring sourceWin = winApiPath(source);
-    const std::wstring stagingWin = winApiPath(staging);
-    if (CopyFileW(sourceWin.c_str(), stagingWin.c_str(), FALSE) == 0) return false;
-    // The copy takes the attributes of the source. The staging file must be writable for the rename.
-    (void)SetFileAttributesW(stagingWin.c_str(), FILE_ATTRIBUTE_NORMAL);
-    const Win out = openFile(staging, GENERIC_WRITE, OPEN_EXISTING);
-    return out.valid() && FlushFileBuffers(out.get()) != 0;
+    // CARBON-ASSET-CPP-4: open existing staging regular file with FILE_FLAG_OPEN_REPARSE_POINT
+    // so a reparse point / symlink cannot redirect writes outside staging.
+    const Win out = openFile(staging, GENERIC_WRITE, TRUNCATE_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT);
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (!out.valid() || GetFileInformationByHandle(out.get(), &info) == 0) return false;
+    if ((info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) != 0) return false;
+    return copyInto(source, out.get());
 }
 
 bool writeFileAtomic(const fs::path& path, const std::string& text) {
@@ -194,7 +195,8 @@ bool writeFileAtomic(const fs::path& path, const std::string& text) {
     fs::path temp = path;
     temp += "." + transport::randomHex32() + ".tmp";
     {
-        const Win file = openFile(temp, GENERIC_WRITE, CREATE_NEW);
+        const Win file = openFile(temp, GENERIC_WRITE, CREATE_NEW,
+                                  FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT);
         if (!file.valid()) return false;
         if (!writeAll(file.get(), text.data(), text.size()) || FlushFileBuffers(file.get()) == 0) {
             removeFile(temp);
@@ -222,11 +224,68 @@ bool syncDirectory(const fs::path& dir) {
 
 bool probeDirectorySync(const fs::path& dir) { return syncDirectory(dir); }
 
+namespace {
+
+// CARBON-ASSET-CPP-1: captures ERROR_NOT_SAME_DEVICE directly before RAII destructors
+// (~vector / ~Win) can clobber GetLastError(), and preserves PlaceResult::SyncFailed.
+PlaceResult replaceFileDurableImpl(const fs::path& from, const fs::path& to, bool* outCrossDevice) {
+    if (outCrossDevice != nullptr) *outCrossDevice = false;
+    const std::wstring fromWin = winApiPath(from);
+    const std::wstring toWin = winApiPath(to);
+    bool moved = false;
+    {
+        const Win file = openFile(from, DELETE | SYNCHRONIZE, OPEN_EXISTING);
+        if (!file.valid()) {
+            const DWORD openErr = GetLastError();
+            return (openErr == ERROR_FILE_NOT_FOUND || openErr == ERROR_PATH_NOT_FOUND)
+                ? PlaceResult::Missing
+                : PlaceResult::Failed;
+        }
+        const std::size_t nameBytes = toWin.size() * sizeof(wchar_t);
+        std::vector<std::byte> buffer(offsetof(RenameInformation, fileName) + nameBytes + sizeof(wchar_t));
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): the layout of the buffer
+        auto* info = reinterpret_cast<RenameInformation*>(buffer.data());
+        info->flags = kRenameReplaceIfExists | kRenamePosixSemantics;
+        info->rootDirectory = nullptr;
+        info->fileNameLength = static_cast<DWORD>(nameBytes);
+        std::memcpy(info->fileName, toWin.data(), nameBytes);
+        if (SetFileInformationByHandle(file.get(), static_cast<FILE_INFO_BY_HANDLE_CLASS>(kFileRenameInfoEx), info,
+                                       static_cast<DWORD>(buffer.size())) != 0) {
+            moved = true;
+        } else {
+            const DWORD err = GetLastError();
+            if (err == ERROR_NOT_SAME_DEVICE && outCrossDevice != nullptr) {
+                *outCrossDevice = true;
+            }
+            if (err != ERROR_INVALID_PARAMETER && err != ERROR_INVALID_FUNCTION && err != ERROR_NOT_SUPPORTED) {
+                return PlaceResult::Failed;
+            }
+        }
+    }
+    if (!moved) {
+        if (MoveFileExW(fromWin.c_str(), toWin.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == 0) {
+            const DWORD err = GetLastError();
+            if (err == ERROR_NOT_SAME_DEVICE && outCrossDevice != nullptr) {
+                *outCrossDevice = true;
+            }
+            return PlaceResult::Failed;
+        }
+    }
+    const fs::path toParent = to.parent_path();
+    const fs::path fromParent = from.parent_path();
+    if (!syncDirectory(toParent)) return PlaceResult::SyncFailed;
+    if (fromParent != toParent && !syncDirectory(fromParent)) return PlaceResult::SyncFailed;
+    return PlaceResult::Done;
+}
+
+} // namespace
+
 bool writeFileDurable(const fs::path& path, std::string_view data) {
     fs::path temp = path;
     temp += "." + transport::randomHex32() + ".tmp";
     {
-        const Win file = openFile(temp, GENERIC_WRITE, CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH);
+        const Win file = openFile(temp, GENERIC_WRITE, CREATE_NEW,
+                                  FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH | FILE_FLAG_OPEN_REPARSE_POINT);
         if (!file.valid()) return false;
         if (!writeAll(file.get(), data.data(), data.size()) || FlushFileBuffers(file.get()) == 0) {
             removeFile(temp);
@@ -244,18 +303,21 @@ PlaceResult copyFileDurableChecked(const fs::path& from, const fs::path& to) {
     fs::path temp = to;
     temp += "." + transport::randomHex32() + ".tmp";
     {
-        const Win file = openFile(temp, GENERIC_WRITE, CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH);
+        const Win file = openFile(temp, GENERIC_WRITE, CREATE_NEW,
+                                  FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH | FILE_FLAG_OPEN_REPARSE_POINT);
         if (!file.valid()) return PlaceResult::Failed;
         if (!copyInto(from, file.get())) {
             removeFile(temp);
             return PlaceResult::Failed;
         }
     }
-    if (!replaceFile(temp, to)) {
+    // CARBON-ASSET-CPP-1: call replaceFileDurableImpl directly so post-rename SyncFailed is
+    // preserved (never collapsed into Failed) and temp is only unlinked on pre-rename failure.
+    const PlaceResult res = replaceFileDurableImpl(temp, to, nullptr);
+    if (res != PlaceResult::Done && res != PlaceResult::SyncFailed) {
         removeFile(temp);
-        return PlaceResult::Failed;
     }
-    return syncDirectory(to.parent_path()) ? PlaceResult::Done : PlaceResult::SyncFailed;
+    return res;
 }
 
 bool copyFileDurable(const fs::path& from, const fs::path& to) {
@@ -293,7 +355,7 @@ StageCopyResult stageFileCopyToPathDurable(const fs::path& from, const fs::path&
     StageCopyResult result;
     {
         const Win out = openFile(stagePath, GENERIC_WRITE | FILE_READ_ATTRIBUTES, CREATE_NEW,
-                                 FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH);
+                                 FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH | FILE_FLAG_OPEN_REPARSE_POINT);
         if (!out.valid()) {
             const DWORD err = GetLastError();
             result.status = (err == ERROR_FILE_EXISTS || err == ERROR_ALREADY_EXISTS)
@@ -585,7 +647,8 @@ std::optional<std::string> copyConfinedFileDurable(const ConfinedRoot& root, con
     const std::uint64_t size = (static_cast<std::uint64_t>(info.nFileSizeHigh) << 32U) | info.nFileSizeLow;
     if (size < (64ULL << 20U)) content.reserve(static_cast<std::size_t>(size));
     {
-        const Win out = openFile(temp, GENERIC_WRITE, CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH);
+        const Win out = openFile(temp, GENERIC_WRITE, CREATE_NEW,
+                                 FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH | FILE_FLAG_OPEN_REPARSE_POINT);
         if (!out.valid()) return std::nullopt;
         std::vector<char> buffer(1U << 16U);
         while (true) {
@@ -678,46 +741,7 @@ Renamed renameExclusive(const fs::path& from, const fs::path& to) {
 }
 
 PlaceResult replaceFileDurable(const fs::path& from, const fs::path& to) {
-    const std::wstring fromWin = winApiPath(from);
-    const std::wstring toWin = winApiPath(to);
-    bool moved = false;
-    {
-        const Win file = openFile(from, DELETE | SYNCHRONIZE, OPEN_EXISTING);
-        if (!file.valid()) {
-            const DWORD openErr = GetLastError();
-            return (openErr == ERROR_FILE_NOT_FOUND || openErr == ERROR_PATH_NOT_FOUND)
-                ? PlaceResult::Missing
-                : PlaceResult::Failed;
-        }
-        const std::size_t nameBytes = toWin.size() * sizeof(wchar_t);
-        std::vector<std::byte> buffer(offsetof(RenameInformation, fileName) + nameBytes + sizeof(wchar_t));
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): the layout of the buffer
-        auto* info = reinterpret_cast<RenameInformation*>(buffer.data());
-        info->flags = kRenameReplaceIfExists | kRenamePosixSemantics;
-        info->rootDirectory = nullptr;
-        info->fileNameLength = static_cast<DWORD>(nameBytes);
-        std::memcpy(info->fileName, toWin.data(), nameBytes);
-        if (SetFileInformationByHandle(file.get(), static_cast<FILE_INFO_BY_HANDLE_CLASS>(kFileRenameInfoEx), info,
-                                       static_cast<DWORD>(buffer.size())) != 0) {
-            moved = true;
-        } else {
-            const DWORD err = GetLastError();
-            if (err != ERROR_INVALID_PARAMETER && err != ERROR_INVALID_FUNCTION && err != ERROR_NOT_SUPPORTED) {
-                SetLastError(err);
-                return PlaceResult::Failed;
-            }
-        }
-    }
-    if (!moved) {
-        if (MoveFileExW(fromWin.c_str(), toWin.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == 0) {
-            return PlaceResult::Failed;
-        }
-    }
-    const fs::path toParent = to.parent_path();
-    const fs::path fromParent = from.parent_path();
-    if (!syncDirectory(toParent)) return PlaceResult::SyncFailed;
-    if (fromParent != toParent && !syncDirectory(fromParent)) return PlaceResult::SyncFailed;
-    return PlaceResult::Done;
+    return replaceFileDurableImpl(from, to, nullptr);
 }
 
 bool replaceFile(const fs::path& from, const fs::path& to) {
@@ -1074,7 +1098,8 @@ bool PinnedDir::copyRegularEntryToFile(std::string_view srcName, const PinnedDir
     fs::path temp = destPath;
     temp += "." + transport::randomHex32() + ".tmp";
     {
-        const Win out = openFile(temp, GENERIC_WRITE, CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH);
+        const Win out = openFile(temp, GENERIC_WRITE, CREATE_NEW,
+                                 FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH | FILE_FLAG_OPEN_REPARSE_POINT);
         if (!out.valid()) return false;
         bool writeOk = true;
         const bool readOk = readRegularFileChunks(srcName, [&](const char* data, std::size_t count) {
@@ -1135,11 +1160,7 @@ PlaceResult PinnedDir::moveFromPinnedReplace(const PinnedDir& srcDir, std::strin
     const FileFactsResult existing = factsOfChecked(dstPath);
     if (existing.status == FileFactsStatus::Ok && !existing.facts.regular) return PlaceResult::Failed;
     if (existing.status == FileFactsStatus::Error) return PlaceResult::Failed;
-    const PlaceResult res = replaceFileDurable(srcPath, dstPath);
-    if (res == PlaceResult::Failed && GetLastError() == ERROR_NOT_SAME_DEVICE && outCrossDevice != nullptr) {
-        *outCrossDevice = true;
-    }
-    return res;
+    return replaceFileDurableImpl(srcPath, dstPath, outCrossDevice);
 }
 
 Renamed PinnedDir::renameFromPinnedExclusive(const PinnedDir& srcDir, std::string_view srcName,
@@ -1262,6 +1283,30 @@ bool PinnedDir::unlinkEntry(std::string_view name) const noexcept {
         }
         if ((attrs & FILE_ATTRIBUTE_DIRECTORY) != 0) return false;
         return unlinkFile(target);
+    } catch (...) {
+        return false;
+    }
+}
+
+bool PinnedDir::removeEmptyChildDir(std::string_view name) const noexcept {
+    if (!valid() || !isPlainChildNameWin(name)) return false;
+    try {
+        const auto dirFinal = finalPathOfHandle(reinterpret_cast<HANDLE>(m_handle));
+        if (!dirFinal) return false;
+        const fs::path target = fs::path(*dirFinal) / wire::pathFromUtf8(name);
+        const std::wstring targetWin = winApiPath(target);
+        const DWORD attrs = GetFileAttributesW(targetWin.c_str());
+        if (attrs == INVALID_FILE_ATTRIBUTES) {
+            const DWORD err = GetLastError();
+            return err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND;
+        }
+        if ((attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0 || (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0) return false;
+        if (RemoveDirectoryW(targetWin.c_str()) != 0) {
+            (void)syncDirectory(fs::path(*dirFinal));
+            return true;
+        }
+        const DWORD err = GetLastError();
+        return err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND;
     } catch (...) {
         return false;
     }

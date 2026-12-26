@@ -16,6 +16,7 @@
 
 #if !defined(_WIN32)
 #include <sys/resource.h>
+#include <unistd.h>
 #endif
 
 using namespace dt;
@@ -2442,13 +2443,23 @@ void astraReviewRegressions() {
     require(upReplay.result.at("replayed") == true && payloadOf(upReplay).at("id") == exactAssetId,
             "CPP-10: exact-path upsert replay returns committed existing asset with replayed=true");
 #if defined(__APPLE__) || defined(_WIN32)
-    // CPP-4: case-folded exact-path alias resolves to existing owner row instead of creating a duplicate.
+    // CPP-4 / CARBON-ASSET-CPP-6: case-folded exact-path alias resolves to existing owner row
+    // on case-insensitive volumes, and creates a distinct asset on Case-Sensitive APFS volumes.
     const Json exCase = okValue(
         client->call("assets.stage", {{"projectId", project}, {"name", "replay.txt"}, {"contentType", "text/plain"}, {"path", "Custom/replay.txt"}}).wait(),
         "CPP-4 stage case alias").result;
     writeFile(exCase.at("path").get<std::string>(), "replay-v3-case");
     const Json caseRow = payloadOf(okValue(client->call("assets.import", {{"handle", exCase.at("handle")}}).wait(), "CPP-4 import case alias"));
-    require(caseRow.at("id") == exactAssetId, "CPP-4: case-folded exact-path updated existing row instead of duplicating");
+#if defined(__APPLE__) && defined(_PC_CASE_SENSITIVE)
+    const bool isCaseInsensitiveVol = (::pathconf(f.folder().c_str(), _PC_CASE_SENSITIVE) == 0);
+#else
+    const bool isCaseInsensitiveVol = true;
+#endif
+    if (isCaseInsensitiveVol) {
+        require(caseRow.at("id") == exactAssetId, "CPP-4: case-folded exact-path updated existing row instead of duplicating");
+    } else {
+        require(caseRow.at("id") != exactAssetId, "CARBON-ASSET-CPP-6: Case-Sensitive APFS kept distinct case-differing asset row");
+    }
 #endif
 
     // CPP-5: staging handle bound to replaceAssetId A cannot be consumed to replace a different asset B.
@@ -2696,6 +2707,342 @@ void astraReviewRegressions() {
     finish(f);
 }
 
+// Targeted regression coverage for Round 2 C++ findings (CARBON-ASSET-CPP-2..11).
+void carbonReviewRegressions() {
+    // CARBON-ASSET-CPP-2, CPP-10, CPP-11: startup recovery of crashed copy_project / moving_project
+    // journals (both with (dev, ino, sha256) and hash-only cross-device fallback), orphan sweep for
+    // collect-<32-hex>.part & Windows <leaf>.<32-hex>.tmp, and document_mutations receipt/op pruning.
+    {
+        const Fixture f = makeFixture("gaps-carbon-recover");
+        const std::string project = f.users.at("1").at("projectId");
+        const fs::path staging = f.folder() / ".nodetool" / "staging";
+        const fs::path importedDir = f.folder() / "Imported";
+        fs::create_directories(staging);
+        fs::create_directories(importedDir);
+
+        // (CPP-2) Uncommitted copy_project with hash-only fallback entry + stagingPart + divergent file guard.
+        const std::string copyPayload = "uncommitted-copy-payload-non-empty";
+        writeFile(importedDir / "crashed-copy-hashonly.txt", copyPayload);
+        const auto copyHash = server::gapfiles::sha256File(importedDir / "crashed-copy-hashonly.txt");
+        if (!copyHash.has_value()) throw std::runtime_error("CARBON-CPP-2 hashed crashed copy");
+        writeFile(importedDir / "divergent-keep.txt", "unrelated-user-content");
+        const std::string copyPart = hex32() + ".part";
+        writeFile(staging / copyPart, "leftover-copy-stage");
+        const std::string copyOpId = hex32();
+        const Json copyJournal = {
+            {"state", "copy_project"},
+            {"opId", copyOpId},
+            {"hasCommitMarker", true},
+            {"userId", "1"},
+            {"destProjectId", project},
+            {"destFolder", f.folder().string()},
+            {"entries",
+             Json::array({{{"assetId", hex32()}, {"target", "Imported/crashed-copy-hashonly.txt"}, {"sha256", *copyHash}, {"stagingPart", copyPart}},
+                          {{"assetId", hex32()}, {"target", "Imported/divergent-keep.txt"}, {"sha256", std::string(64, '0')}}})},
+        };
+        writeFile(staging / (copyOpId + ".json"), copyJournal.dump());
+
+        // (CPP-2) Uncommitted moving_project with hash-only cross-device fallback + stagingPart.
+        const std::string movePayload = "uncommitted-move-payload-non-empty";
+        writeFile(importedDir / "crashed-move-hashonly.txt", movePayload);
+        const auto moveHash = server::gapfiles::sha256File(importedDir / "crashed-move-hashonly.txt");
+        if (!moveHash.has_value()) throw std::runtime_error("CARBON-CPP-2 hashed crashed move");
+        const std::string moveOpId = hex32();
+        const std::string movePart = moveOpId + ".part";
+        writeFile(staging / movePart, "leftover-move-stage");
+        const Json moveJournal = {
+            {"state", "moving_project"},
+            {"opId", moveOpId},
+            {"hasCommitMarker", true},
+            {"userId", "1"},
+            {"assetId", hex32()},
+            {"srcProjectId", project},
+            {"srcFolder", f.folder().string()},
+            {"oldTarget", "Imported/source.txt"},
+            {"oldSha256", *moveHash},
+            {"destProjectId", project},
+            {"destFolder", f.folder().string()},
+            {"target", "Imported/crashed-move-hashonly.txt"},
+            {"sha256", *moveHash},
+            {"stagingPart", movePart},
+        };
+        writeFile(staging / (moveOpId + ".json"), moveJournal.dump());
+
+        // (CPP-10) Orphan staging files: collect-<32-hex>.part + Windows non-dot-prefixed .tmp + unrelated user file.
+        const std::string collectOrphan = "collect-" + hex32() + ".part";
+        const std::string winBakTmp = hex32() + ".bak." + hex32() + ".tmp";
+        const std::string winCollectTmp = "collect-" + hex32() + ".part." + hex32() + ".tmp";
+        const std::string unrelatedFile = "user-keep.txt";
+        writeFile(staging / collectOrphan, "stale-collect");
+        writeFile(staging / winBakTmp, "stale-win-bak-tmp");
+        writeFile(staging / winCollectTmp, "stale-win-collect-tmp");
+        writeFile(staging / unrelatedFile, "do-not-delete");
+
+        // (CPP-11) Seed 270 __asset_import_receipt__ rows + 3 stale __asset_op_commit__ rows.
+        for (int i = 0; i < 270; ++i) {
+            const std::string mid = hex32();
+            const std::string ts = std::string("2026-01-01T00:") + (i / 60 < 10 ? "0" : "") + std::to_string(i / 60) + ":" +
+                                   (i % 60 < 10 ? "0" : "") + std::to_string(i % 60) + ".000Z";
+            sql(f.database,
+                "INSERT INTO document_mutations (id, kind, document_id, mutation_id, result_updated_at, schema_version, "
+                "stripped_json, left_file_json, created_at) VALUES ('" + hex32() + "', '__asset_import_receipt__', '1', '" +
+                    mid + "', '" + ts + "', 1, '[]', '{\"assetId\":\"" + mid + "\",\"projectId\":\"" + project + "\"}', '" + ts + "')");
+        }
+        for (int i = 0; i < 3; ++i) {
+            const std::string mid = hex32();
+            sql(f.database,
+                "INSERT INTO document_mutations (id, kind, document_id, mutation_id, result_updated_at, schema_version, "
+                "stripped_json, left_file_json, created_at) VALUES ('" + hex32() + "', '__asset_op_commit__', '1', '" +
+                    mid + "', '2026-01-01T00:00:00.000Z', 1, '[]', '{}', '2026-01-01T00:00:00.000Z')");
+        }
+
+        auto client = connect(f.database);
+        (void)okValue(client->call("daemon.status").wait(), "CARBON recover daemon started");
+
+        // Verify CPP-2 recovery cleaned non-empty hash-only orphans + staging parts + journals, kept divergent file.
+        require(!fs::exists(importedDir / "crashed-copy-hashonly.txt"), "CARBON-CPP-2: crashed copy_project non-empty orphan removed");
+        require(!fs::exists(staging / copyPart), "CARBON-CPP-2: copy_project stagingPart removed");
+        require(!fs::exists(staging / (copyOpId + ".json")), "CARBON-CPP-2: copy_project journal removed");
+        require(readFile(importedDir / "divergent-keep.txt") == "unrelated-user-content",
+                "CARBON-CPP-2: divergent file preserved during copy_project recovery");
+        require(!fs::exists(importedDir / "crashed-move-hashonly.txt"), "CARBON-CPP-2: crashed moving_project non-empty orphan removed");
+        require(!fs::exists(staging / movePart), "CARBON-CPP-2: moving_project stagingPart removed");
+        require(!fs::exists(staging / (moveOpId + ".json")), "CARBON-CPP-2: moving_project journal removed");
+
+        // Verify CPP-10 orphan sweep.
+        require(!fs::exists(staging / collectOrphan), "CARBON-CPP-10: collect-<32-hex>.part swept on startup");
+        require(!fs::exists(staging / winBakTmp), "CARBON-CPP-10: Windows <32-hex>.bak.<32-hex>.tmp swept on startup");
+        require(!fs::exists(staging / winCollectTmp), "CARBON-CPP-10: Windows collect-*.part.<32-hex>.tmp swept on startup");
+        require(readFile(staging / unrelatedFile) == "do-not-delete", "CARBON-CPP-10: non-daemon file preserved");
+
+        // Verify CPP-11 pruning on startup AND on subsequent import.
+        const std::string receiptsAfterBoot =
+            sqlText(f.database, "SELECT count(*) FROM document_mutations WHERE kind = '__asset_import_receipt__' AND document_id = '1'");
+        const std::string commitsAfterBoot =
+            sqlText(f.database, "SELECT count(*) FROM document_mutations WHERE kind = '__asset_op_commit__'");
+        require(receiptsAfterBoot == "256", "CARBON-CPP-11: startup pruned import receipts to 256, got " + receiptsAfterBoot);
+        require(commitsAfterBoot == "0", "CARBON-CPP-11: startup pruned stale __asset_op_commit__ rows, got " + commitsAfterBoot);
+
+        const Json sNew = stage(*client, f, "prune-check.txt", "prune-bytes");
+        (void)okValue(client->call("assets.import", {{"handle", sNew.at("handle")}}).wait(), "CARBON-CPP-11 import");
+        const std::string receiptsAfterImport =
+            sqlText(f.database, "SELECT count(*) FROM document_mutations WHERE kind = '__asset_import_receipt__' AND document_id = '1'");
+        require(receiptsAfterImport == "256", "CARBON-CPP-11: import kept receipt count bounded at 256, got " + receiptsAfterImport);
+
+        close(client);
+        finish(f);
+    }
+
+    // CARBON-ASSET-CPP-3, CPP-4, CPP-6, CPP-7, CPP-8, CPP-9: confinement, pathconf, metadata stripping, rescan safety.
+    {
+        const Fixture f = makeFixture("gaps-carbon-confinement");
+        const std::string project = f.users.at("1").at("projectId");
+        auto client = connect(f.database);
+        const auto getRow = [&](const std::string& id) {
+            return payloadOf(okValue(client->call("rows.get", {{"kind", "asset"}, {"id", id}}).wait(), "rows.get " + id));
+        };
+
+        // (CPP-6) Case-sensitivity check matches actual volume pathconf + Unicode non-ASCII case folding.
+#if defined(__APPLE__) && defined(_PC_CASE_SENSITIVE)
+        const bool expectedCi = (::pathconf(f.folder().c_str(), _PC_CASE_SENSITIVE) == 0);
+        require(server::gapnames::isSameProjectPathAlias(f.folder(), "Shots/Hero.png", "Shots/hero.png") == expectedCi,
+                "CARBON-CPP-6: isSameProjectPathAlias matches pathconf(_PC_CASE_SENSITIVE)");
+#endif
+        require(server::gapfiles::foldPathCaseInsensitive("Shots/\xC3\x89t\xC3\xA9.png") ==
+                    server::gapfiles::foldPathCaseInsensitive("Shots/\xC3\xA9t\xC3\xA9.png"),
+                "CARBON-CPP-6: foldPathCaseInsensitive folds non-ASCII Unicode letters");
+
+        // (CPP-7) Metadata-only updateMetadata must strip collect_path/external_size/external_mtime from
+        // workspace assets and workspace_move_target from external assets so rescan inFluxPaths is not poisoned.
+        const Json wStaged = stage(*client, f, "ws-asset.txt", "ws-bytes");
+        const std::string wsId =
+            payloadOf(okValue(client->call("assets.import", {{"handle", wStaged.at("handle")}}).wait(), "CPP-7 import ws"))
+                .at("id").get<std::string>();
+        const Json wsUpdated = payloadOf(okValue(
+            client->call("assets.updateMetadata",
+                         {{"id", wsId},
+                          {"expectedMetadata", getRow(wsId).at("metadata")},
+                          {"metadata",
+                           {{"user_tag", "ok"},
+                            {"collect_path", "Media/poison1.png"},
+                            {"external_size", 123},
+                            {"external_mtime", 456},
+                            {"workspace_move_target", "Media/poison2.png"}}}})
+                .wait(),
+            "CPP-7 update workspace metadata"));
+        const Json& wsMeta = wsUpdated.at("metadata");
+        require(wsMeta.at("user_tag") == "ok" && !wsMeta.contains("collect_path") &&
+                    !wsMeta.contains("external_size") && !wsMeta.contains("external_mtime") &&
+                    !wsMeta.contains("workspace_move_target"),
+                "CARBON-CPP-7: workspace updateMetadata stripped reservation/external keys: " + wsMeta.dump());
+
+        const fs::path extFile = f.work / "cpp7-ext.png";
+        writeFile(extFile, "ext-bytes");
+        const std::string extId = payloadOf(okValue(
+            client->call("assets.createExternal", {{"path", extFile.string()}, {"projectId", project}}).wait(),
+            "CPP-7 create external")).at("id").get<std::string>();
+        const Json extUpdated = payloadOf(okValue(
+            client->call("assets.updateMetadata",
+                         {{"id", extId},
+                          {"expectedMetadata", getRow(extId).at("metadata")},
+                          {"metadata",
+                           {{"user_note", "ok2"},
+                            {"workspace_move_target", "Media/poison3.png"},
+                            {"collect_path", "Media/poison4.png"}}}})
+                .wait(),
+            "CPP-7 update external metadata"));
+        const Json& extMeta = extUpdated.at("metadata");
+        require(extMeta.at("user_note") == "ok2" && extMeta.contains("external_size") &&
+                    !extMeta.contains("workspace_move_target") && !extMeta.contains("collect_path"),
+                "CARBON-CPP-7: external updateMetadata stripped workspace_move_target & collect_path: " + extMeta.dump());
+
+        fs::create_directories(f.folder() / "Media");
+        writeFile(f.folder() / "Media" / "poison1.png", "poison1-bytes");
+        writeFile(f.folder() / "Media" / "poison3.png", "poison3-bytes");
+        const Reply rec7 = okValue(client->call("assets.rescan", {{"projectId", project}, {"reconcile", true}}).wait(), "CPP-7 rescan");
+        require(rec7.result.at("created").get<int>() >= 2,
+                "CARBON-CPP-7: rescan discovered Media/poison1.png & Media/poison3.png unpoisoned: " + rec7.result.dump());
+
+#if !defined(_WIN32)
+        // (CPP-3) removeEmptyDirectory & relink must never traverse symlinked parent directories or leaf symlinks.
+        const fs::path outsideTree = f.work / "cpp3-outside";
+        fs::create_directories(outsideTree / "TargetTree" / "EmptySub");
+        writeFile(outsideTree / "secret.png", "outside-secret-png");
+        fs::create_directory_symlink(outsideTree, f.folder() / "SymParent");
+        (void)okValue(client->call("assets.delete", {{"id", "dir:" + project + ":SymParent%2FTargetTree"}}).wait(),
+                      "CPP-3 delete dir through symlink parent");
+        require(fs::exists(outsideTree / "TargetTree" / "EmptySub"),
+                "CARBON-CPP-3: removeEmptyDirectory did not delete empty directory tree outside project root");
+
+        const Json relinkStaged = okValue(
+            client->call("assets.stage", {{"projectId", project}, {"name", "relink-orig.png"}, {"contentType", "image/png"}}).wait(),
+            "CPP-3 stage relink asset").result;
+        writeFile(relinkStaged.at("path").get<std::string>(), "orig-png-bytes");
+        const std::string relinkId =
+            payloadOf(okValue(client->call("assets.import", {{"handle", relinkStaged.at("handle")}}).wait(), "CPP-3 import relink asset"))
+                .at("id").get<std::string>();
+        refused(client->call("assets.relinkExternal", {{"id", relinkId}, {"path", "SymParent/secret.png"}}).wait(),
+                Errc::Invalid, "No file at", "CARBON-CPP-3: relink refused symlinked parent directory");
+        fs::create_symlink(outsideTree / "secret.png", f.folder() / "leaf-sym.png");
+        refused(client->call("assets.relinkExternal", {{"id", relinkId}, {"path", "leaf-sym.png"}}).wait(),
+                Errc::Invalid, "No file at", "CARBON-CPP-3: relink refused leaf symlink");
+        fs::remove(f.folder() / "leaf-sym.png");
+        fs::remove(f.folder() / "SymParent");
+
+        // (CPP-4) dropHandleFiles (discard & connectionClosed) and fillFrom must not follow symlinked staging dir or leaf.
+        const fs::path outsideStaging = f.work / "cpp4-outside-staging";
+        fs::create_directories(outsideStaging);
+        const Json sDiscard = okValue(
+            client->call("assets.stage", {{"projectId", project}, {"name", "d1.txt"}, {"contentType", "text/plain"}}).wait(),
+            "CPP-4 stage discard").result;
+        const std::string hDiscard = sDiscard.at("handle").get<std::string>();
+        writeFile(outsideStaging / (hDiscard + ".part"), "keep-outside-part");
+        writeFile(outsideStaging / (hDiscard + ".json"), "keep-outside-json");
+        const fs::path realStaging = f.folder() / ".nodetool" / "staging";
+        const fs::path savedStaging = f.work / "cpp4-saved-staging";
+        fs::rename(realStaging, savedStaging);
+        fs::create_directory_symlink(outsideStaging, realStaging);
+        (void)okValue(client->call("assets.discard", {{"handle", hDiscard}}).wait(), "CPP-4 discard with symlinked staging");
+        require(fs::exists(outsideStaging / (hDiscard + ".part")) && fs::exists(outsideStaging / (hDiscard + ".json")),
+                "CARBON-CPP-4: discard did not follow symlinked .nodetool/staging");
+        fs::remove(realStaging);
+        fs::rename(savedStaging, realStaging);
+
+        // fill / fillFrom against a leaf symlink target in staging.
+        const fs::path hostSrc = f.work / "cpp4-host-src.txt";
+        const fs::path outsideFillTarget = f.work / "cpp4-outside-fill-target.txt";
+        writeFile(hostSrc, "overwrite-attempt");
+        writeFile(outsideFillTarget, "must-remain-untouched");
+        const Json sFill = okValue(
+            client->call("assets.stage", {{"projectId", project}, {"name", "f1.txt"}, {"contentType", "text/plain"}}).wait(),
+            "CPP-4 stage fill").result;
+        const std::string hFill = sFill.at("handle").get<std::string>();
+        fs::remove(realStaging / (hFill + ".part"));
+        fs::create_symlink(outsideFillTarget, realStaging / (hFill + ".part"));
+        const auto fillRes = client->call("assets.import", {{"handle", hFill}, {"source", hostSrc.string()}}).wait();
+        require(!fillRes, "CARBON-CPP-4: import with source refused leaf symlink in staging");
+        require(readFile(outsideFillTarget) == "must-remain-untouched",
+                "CARBON-CPP-4: fill did not overwrite external symlink target");
+        require(!server::gapfiles::fillFrom(hostSrc, realStaging / (hFill + ".part")),
+                "CARBON-CPP-4: gapfiles::fillFrom directly refused leaf symlink");
+        require(readFile(outsideFillTarget) == "must-remain-untouched",
+                "CARBON-CPP-4: gapfiles::fillFrom left external symlink target untouched");
+        (void)client->call("assets.discard", {{"handle", hFill}}).wait();
+
+        // (CPP-8) fileInsideChecked must classify symlinked/non-dir intermediate parents as Outside/Error,
+        // NOT confirmed NotFound, so pruneMissing=true preserves the asset row and text_document_versions!
+        const fs::path cpp8Loc = f.work / "cpp8-proj";
+        fs::create_directories(cpp8Loc);
+        const std::string cpp8Proj = payloadOf(okValue(
+            client->call("projects.create", {{"name", "CPP8Proj"}, {"location", cpp8Loc.string()}}).wait(),
+            "CPP-8 create project")).at("id").get<std::string>();
+        const fs::path cpp8Folder = wire::pathFromUtf8(sqlText(f.database,
+            "SELECT w.path FROM projects p JOIN nodetool_workspaces w ON w.id = p.workspace_id WHERE p.id = '" + cpp8Proj + "'"));
+        const std::string docAssetId = hex32();
+        sql(f.database,
+            "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, workspace_path, size, favorite, created_at, updated_at) "
+            "VALUES ('" + docAssetId + "', '1', '" + cpp8Proj + "', '1', 'notes.md', 'text/markdown', 'NotesDir/notes.md', 5, 0, "
+            "'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')");
+        // Case A: intermediate parent replaced by dangling symlink to unmounted external drive.
+        fs::create_directory_symlink(f.work / "unmounted-ext-drive-absent", cpp8Folder / "NotesDir");
+        const Reply r8a = okValue(client->call("assets.rescan", {{"projectId", cpp8Proj}, {"pruneMissing", true}}).wait(), "CPP-8a v1");
+        const Reply r8b = okValue(client->call("assets.rescan", {{"projectId", cpp8Proj}, {"reconcile", true}, {"pruneMissing", true}}).wait(), "CPP-8a reconcile");
+        require(r8a.result.at("pruned").get<int>() == 0 && r8b.result.at("pruned").get<int>() == 0 && rowCount(f, docAssetId) == "1",
+                "CARBON-CPP-8: symlinked dangling intermediate parent NOT pruned: " + r8a.result.dump() + " / " + r8b.result.dump());
+        // Case B: intermediate parent replaced by a regular file (ENOTDIR).
+        fs::remove(cpp8Folder / "NotesDir");
+        writeFile(cpp8Folder / "NotesDir", "regular-file-not-a-dir");
+        const Reply r8c = okValue(client->call("assets.rescan", {{"projectId", cpp8Proj}, {"pruneMissing", true}}).wait(), "CPP-8b v1");
+        const Reply r8d = okValue(client->call("assets.rescan", {{"projectId", cpp8Proj}, {"reconcile", true}, {"pruneMissing", true}}).wait(), "CPP-8b reconcile");
+        require(r8c.result.at("pruned").get<int>() == 0 && r8d.result.at("pruned").get<int>() == 0 && rowCount(f, docAssetId) == "1",
+                "CARBON-CPP-8: non-directory intermediate parent NOT pruned: " + r8c.result.dump() + " / " + r8d.result.dump());
+        // Case C: genuine deletion of NotesDir -> confirmed NotFound -> pruned.
+        fs::remove(cpp8Folder / "NotesDir");
+        const Reply r8e = okValue(client->call("assets.rescan", {{"projectId", cpp8Proj}, {"pruneMissing", true}}).wait(), "CPP-8c genuine prune");
+        require(r8e.result.at("pruned").get<int>() == 1 && rowCount(f, docAssetId) == "0",
+                "CARBON-CPP-8: genuinely absent file IS pruned: " + r8e.result.dump());
+
+        // (CPP-9) copyToProject must refuse reading a nested child project's file through an in-project symlink Alias -> ChildProj.
+        const fs::path cpp9DestLoc = f.work / "cpp9-dest";
+        fs::create_directories(cpp9DestLoc);
+        const std::string cpp9DestProj = payloadOf(okValue(
+            client->call("projects.create", {{"name", "CPP9Dest"}, {"location", cpp9DestLoc.string()}}).wait(),
+            "CPP-9 create dest project")).at("id").get<std::string>();
+        fs::create_directories(f.folder() / "ChildProj" / ".nodetool");
+        writeFile(f.folder() / "ChildProj" / "shot.png", "child-project-secret");
+        fs::create_directory_symlink(f.folder() / "ChildProj", f.folder() / "Alias");
+        const std::string aliasAssetId = hex32();
+        sql(f.database,
+            "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, workspace_path, size, favorite, created_at, updated_at) "
+            "VALUES ('" + aliasAssetId + "', '1', '" + project + "', '1', 'shot.png', 'image/png', 'Alias/shot.png', 20, 0, "
+            "'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')");
+        refused(client->call("assets.copyToProject", {{"assetId", aliasAssetId}, {"projectId", cpp9DestProj}}).wait(),
+                Errc::Invalid, "folder of another project",
+                "CARBON-CPP-9: copyToProject refused nested child-project file reached through in-project symlink");
+        fs::remove(f.folder() / "Alias");
+#endif
+
+        // (CPP-2) End-to-end live copyToProject + moveToProject with staged-then-rename flow leaves staging empty.
+        const fs::path cpp2DestLoc = f.work / "cpp2-live-dest";
+        fs::create_directories(cpp2DestLoc);
+        const std::string cpp2DestProj = payloadOf(okValue(
+            client->call("projects.create", {{"name", "CPP2LiveDest"}, {"location", cpp2DestLoc.string()}}).wait(),
+            "CPP-2 live dest project")).at("id").get<std::string>();
+        const Json liveCopy = payloadOf(okValue(
+            client->call("assets.copyToProject", {{"assetId", wsId}, {"projectId", cpp2DestProj}}).wait(),
+            "CPP-2 live copyToProject"));
+        require(liveCopy.at("project_id") == cpp2DestProj, "CARBON-CPP-2: live copyToProject succeeded");
+        const Json liveMoved = payloadOf(okValue(
+            client->call("assets.moveToProject", {{"assetId", wsId}, {"projectId", cpp2DestProj}}).wait(),
+            "CPP-2 live moveToProject"));
+        require(liveMoved.at("project_id") == cpp2DestProj && getRow(wsId).at("project_id") == cpp2DestProj,
+                "CARBON-CPP-2: live moveToProject succeeded");
+
+        close(client);
+        finish(f);
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -2737,7 +3084,8 @@ int main(int argc, char** argv) try {
                      {"unifiedCopyAndMoveProjects", unifiedCopyAndMoveProjects},
                      {"unifiedDirectoryPaginationAndFolderLock", unifiedDirectoryPaginationAndFolderLock},
                      {"unifiedRescanReconcile", unifiedRescanReconcile},
-                     {"astraReviewRegressions", astraReviewRegressions}});
+                     {"astraReviewRegressions", astraReviewRegressions},
+                     {"carbonReviewRegressions", carbonReviewRegressions}});
 } catch (...) {
     return EXIT_FAILURE;
 }

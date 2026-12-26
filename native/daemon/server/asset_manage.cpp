@@ -224,13 +224,6 @@ Refusal keyRefusal(const std::string& path) {
                                                   : "Path '" + path + "' is outside the workspace");
 }
 
-// The path of the key `key` under `root`. A key that leaves the folder is refused.
-fs::path underRoot(const fs::path& root, const std::string& key) {
-    auto path = gapnames::pathUnder(root, key);
-    if (!path) throw keyRefusal(key);
-    return std::move(*path);
-}
-
 // splitPath of project-asset.ts.
 struct SplitPath {
     std::string directory;
@@ -1079,35 +1072,66 @@ void Write::requireDeletable(const Asset& asset) const {
     }
 }
 
-// removeEmptyProjectDirectory: the directory leaves when no file is left in
-// it. The .nodetool directory and the folder of another project below it are
-// not its own, so their files do not count and they stay.
+// removeEmptyProjectDirectory (CARBON-ASSET-CPP-3): walks strictly through pinned no-follow
+// directory handles so symlinked ancestors or child symlinks can never escape the project root.
+// Any non-directory entry keeps the directory intact; `.nodetool` and nested child projects stay.
 void Write::removeEmptyDirectory(const Index& index, const std::string& path) const {
     if (path.empty() || !index.root || covers(index, path)) return;
-    const auto start = gapnames::pathUnder(index.folder(), path);
-    std::error_code ec;
-    if (!start || !fs::is_directory(fs::symlink_status(*start, ec))) return;
-    std::vector<fs::path> directories{*start};
-    for (auto it = fs::recursive_directory_iterator(*start, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-        const auto status = it->symlink_status(ec);
-        if (!fs::is_directory(status)) return;  // a file the browser does not index keeps the directory
-        const std::string name = gapnames::lower(wire::pathUtf8(it->path().filename()));
-        const std::string key = wire::pathUtf8(it->path().lexically_relative(index.folder()).generic_string());
-        if (name == ".nodetool" || isNested(index, key)) {
-            it.disable_recursion_pending();
-            continue;
+    const auto rootDir = gapfiles::PinnedDir::openNoFollow(index.folder());
+    if (!rootDir) return;
+    const std::string parentRel = parentDirectory(path);
+    const std::string leafName = directoryName(path);
+    const auto startParent = rootDir->openRelativeDir(parentRel.empty() ? fs::path() : wire::pathFromUtf8(parentRel));
+    if (!startParent) return;
+    auto startDir = startParent->openChildDir(leafName);
+    if (!startDir) return;
+
+    struct DirNode {
+        gapfiles::PinnedDir parent;
+        std::string name;
+        std::string relKey;
+    };
+    struct WalkFrame {
+        gapfiles::PinnedDir dir;
+        std::string relKey;
+    };
+    std::vector<DirNode> removalOrder;
+    std::vector<WalkFrame> stack;
+    stack.push_back(WalkFrame{std::move(*startDir), path});
+    while (!stack.empty()) {
+        WalkFrame cur = std::move(stack.back());
+        stack.pop_back();
+        const auto entries = cur.dir.listEntryNames();
+        if (!entries) return;
+        for (const std::string& entryName : *entries) {
+            const auto st = cur.dir.statEntry(entryName);
+            if (st.status != gapfiles::FileFactsStatus::Ok) return;
+            auto childDir = cur.dir.openChildDir(entryName);
+            if (!childDir) {
+                // Any non-directory or symlink inside the tree keeps the directory.
+                return;
+            }
+            const std::string childKey = joinDirectory(cur.relKey, entryName);
+            const bool isNestedChild = index.declared.contains(gapnames::lower(childKey)) ||
+                                       childDir->statEntry(".nodetool").status == gapfiles::FileFactsStatus::Ok;
+            if (gapnames::lower(entryName) == ".nodetool" || isNestedChild) {
+                continue;
+            }
+            auto parentDup = cur.dir.duplicate();
+            if (!parentDup) return;
+            removalOrder.push_back(DirNode{std::move(*parentDup), entryName, childKey});
+            stack.push_back(WalkFrame{std::move(*childDir), childKey});
         }
-        directories.push_back(it->path());
     }
-    if (ec) return;
     // Deepest first. A directory that still holds a kept one is not empty and stays.
-    std::sort(directories.begin(), directories.end(), [](const fs::path& a, const fs::path& b) {
-        return std::distance(a.begin(), a.end()) > std::distance(b.begin(), b.end());
+    std::sort(removalOrder.begin(), removalOrder.end(), [](const DirNode& a, const DirNode& b) {
+        return std::count(a.relKey.begin(), a.relKey.end(), '/') >
+               std::count(b.relKey.begin(), b.relKey.end(), '/');
     });
-    for (const fs::path& dir : directories) {
-        std::error_code ignored;
-        (void)fs::remove(dir, ignored);
+    for (const DirNode& node : removalOrder) {
+        (void)node.parent.removeEmptyChildDir(node.name);
     }
+    (void)startParent->removeEmptyChildDir(leafName);
 }
 
 // deleteProjectDirectory of the router: every asset under the directory with
@@ -1160,9 +1184,17 @@ std::vector<std::string> Write::deleteProjectDirectory(const DirectoryRef& ref) 
         event(*row, wire::Change::Deleted, {});
     }
     removeEmptyDirectory(index, ref.path);
-    const auto path = index.root ? gapnames::pathUnder(index.folder(), ref.path) : std::nullopt;
-    std::error_code ec;
-    if (!path || !fs::exists(fs::symlink_status(*path, ec))) {
+    bool stillExists = false;
+    if (index.root) {
+        if (const auto rootDir = gapfiles::PinnedDir::openNoFollow(index.folder())) {
+            const std::string parentRel = parentDirectory(ref.path);
+            const std::string leafName = directoryName(ref.path);
+            if (const auto pDir = rootDir->openRelativeDir(parentRel.empty() ? fs::path() : wire::pathFromUtf8(parentRel))) {
+                stillExists = (pDir->statEntry(leafName).status == gapfiles::FileFactsStatus::Ok);
+            }
+        }
+    }
+    if (!stillExists) {
         directoryEvent(ref.projectId, ref.path, wire::Change::Deleted);
     }
     return deleted;
@@ -1361,11 +1393,13 @@ GapOutcome Write::update() {
         }
         for (const auto& [key, value] : sent.items()) if (!ordered.contains(key)) ordered[key] = value;
         if (asset.isExternal()) {
+            // CARBON-ASSET-CPP-7: strip all 12 server-owned keys (including workspace_move_target)
+            // before restoring external server keys from `current`.
+            Ordered cleaned = gapnames::stripServerOwnedKeys(ordered);
             for (const char* key : {"external_size", "external_mtime", "collect_path"}) {
-                ordered.erase(key);
-                if (current.is_object() && current.contains(key)) ordered[key] = current[key];
+                if (current.is_object() && current.contains(key)) cleaned[key] = current[key];
             }
-            metadata = std::move(ordered);
+            metadata = std::move(cleaned);
         } else {
             metadata = gapnames::keepOwned(ordered, current, asset.hasProjectFile());
         }
@@ -1658,27 +1692,34 @@ GapOutcome Write::relink() {
         if (!index.root) throw refuse(ErrorCode::Unavailable, std::string(kFolderUnreachable));
         index.declared = declaredNested(index.folder());
         std::string to;
-        fs::path hashed;
+        const auto rootDir = gapfiles::PinnedDir::openNoFollow(index.folder());
+        if (!rootDir) throw refuse(ErrorCode::GrantDenied, "The project folder cannot be opened safely without symlinks");
+        gapfiles::FileFacts placedFacts{};
+        std::optional<gapnames::Hashes> placedHashes;
         if (inFolder) {
             const auto key = workspaceKey(*inFolder);
             if (!key) throw keyRefusal(*inFolder);
             to = *key;
             if (holds(index, to)) throw refuse(ErrorCode::Validation, "The file " + to + " is in the folder of another project");
-            const auto file = gapnames::pathUnder(index.folder(), to);
-            const auto facts = file ? gapfiles::factsOf(*file) : std::nullopt;
-            std::error_code ec;
-            if (!facts || fs::is_directory(fs::status(*file, ec))) throw refuse(ErrorCode::Validation, "No file at " + to + " in the project folder");
+            // CARBON-ASSET-CPP-3: walk parent segments via PinnedDir no-follow and require a regular leaf file.
+            const std::string targetParentRel = parentDirectory(to);
+            const std::string targetLeaf = directoryName(to);
+            const auto targetParent =
+                rootDir->openRelativeDir(targetParentRel.empty() ? fs::path() : wire::pathFromUtf8(targetParentRel));
+            if (!targetParent) throw refuse(ErrorCode::Validation, "No file at " + to + " in the project folder");
+            const auto st = targetParent->statEntry(targetLeaf);
+            if (st.status != gapfiles::FileFactsStatus::Ok || !st.facts.regular) {
+                throw refuse(ErrorCode::Validation, "No file at " + to + " in the project folder");
+            }
             if (projectHasPathOwner(asset.projectId, index.folder(), to, asset.id)) {
                 throw refuse(ErrorCode::Validation, "The file " + to + " already belongs to another asset");
             }
-            hashed = *file;
+            placedHashes = gapnames::hashesOfEntry(*targetParent, targetLeaf, &placedFacts);
         } else {
             const std::string directory = holds(index, asset.file()) ? std::string(kImportedDir) : splitPath(asset.file()).directory;
             const std::string fileName = baseName(wire::pathUtf8(outside->path));
             const SplitPath named = splitPath(fileName);
             const auto sameName = workspaceKey(joinDirectory(directory, fileName));
-            const auto rootDir = gapfiles::PinnedDir::openNoFollow(index.folder());
-            if (!rootDir) throw refuse(ErrorCode::GrantDenied, "The project folder cannot be opened safely without symlinks");
             bool placedOwnName = false;
             gapfiles::FileFacts copiedFacts{};
             if (sameName && *sameName == asset.file()) {
@@ -1700,15 +1741,17 @@ GapOutcome Write::relink() {
             }
             // Only a copy this call made is removed when the row is not saved. The old file always stays.
             copies.add(std::nullopt, PinnedFileRef{index.folder(), to, copiedFacts, {}});
-            hashed = outside->path;
+            const std::string targetParentRel = parentDirectory(to);
+            const std::string targetLeaf = directoryName(to);
+            if (const auto targetParent =
+                    rootDir->openRelativeDir(targetParentRel.empty() ? fs::path() : wire::pathFromUtf8(targetParentRel))) {
+                placedHashes = gapnames::hashesOfEntry(*targetParent, targetLeaf, &placedFacts);
+            }
         }
-        const fs::path placed = underRoot(index.folder(), to);
-        const auto facts = gapfiles::factsOf(placed);
-        const auto hashes = facts ? gapnames::hashesOf(hashed, facts->size) : std::nullopt;
-        if (!facts || !hashes) throw refuse(ErrorCode::Internal, "cannot read the file " + to);
+        if (!placedHashes || !placedFacts.regular) throw refuse(ErrorCode::Internal, "cannot read the file " + to);
         asset.workspacePath = to;
-        size = static_cast<std::int64_t>(facts->size);
-        metadata = gapnames::withFingerprint(metadata, *facts, hashes->partial);
+        size = static_cast<std::int64_t>(placedFacts.size);
+        metadata = gapnames::withFingerprint(metadata, placedFacts, placedHashes->partial);
         if (withDuration) {
             execute(m_db,
                     "UPDATE nodetool_assets SET workspace_path = ?, size = ?, duration = ?, metadata = ?, content_hash = NULL, updated_at = ? "
@@ -1884,13 +1927,32 @@ std::optional<fs::path> Write::locateSourceBytes(const Asset& source) const {
             srcIndex.projectId = folder->projectId;
             srcIndex.root = folder->folder;
             srcIndex.declared = declaredNested(srcIndex.folder());
-            // CPP-6: refuse reading files belonging to a nested child project inside this folder.
+            // CPP-6 / CARBON-ASSET-CPP-9: refuse reading files belonging to a nested child project
+            // both lexically and after canonical/symlink resolution.
             if (holds(srcIndex, source.file())) {
                 throw refuse(ErrorCode::Validation,
                              "The file " + source.file() + " is in the folder of another project");
             }
             if (const auto stored = gapnames::pathUnder(folder->folder, source.file())) {
-                if (auto real = gapnames::fileInside(folder->folder, *stored)) return real;
+                std::error_code canEc;
+                const fs::path canon = fs::canonical(*stored, canEc);
+                if (!canEc) {
+                    const fs::path canonRel = canon.lexically_relative(folder->folder);
+                    if (!canonRel.empty() && canonRel != "." && *canonRel.begin() != ".." &&
+                        covers(srcIndex, wire::pathUtf8(canonRel.generic_string()))) {
+                        throw refuse(ErrorCode::Validation,
+                                     "The file " + source.file() + " is in the folder of another project");
+                    }
+                }
+                if (auto real = gapnames::fileInside(folder->folder, *stored)) {
+                    const fs::path realRel = real->lexically_relative(folder->folder);
+                    if (realRel.empty() || realRel == "." || *realRel.begin() == ".." ||
+                        covers(srcIndex, wire::pathUtf8(realRel.generic_string()))) {
+                        throw refuse(ErrorCode::Validation,
+                                     "The file " + source.file() + " is in the folder of another project");
+                    }
+                    return real;
+                }
             }
         }
     }
@@ -2127,6 +2189,8 @@ GapOutcome Write::copyToProject() {
     };
 
     FileChanges changes;
+    std::string activeStagingPart;
+    bool keepJournalOnError = false;
     try {
         // Resolve canonical dependency IDs for entity remapping.
         const auto resolveTargetId = [&](const std::string& depInput) -> std::string {
@@ -2137,6 +2201,12 @@ GapOutcome Write::copyToProject() {
             if (const auto it = completed.find(depInput); it != completed.end()) return it->second.targetId;
             return depInput;
         };
+
+        const auto importedDir = destRootDir->openOrCreateRelativeDir(wire::pathFromUtf8(kImportedDir));
+        if (!importedDir) {
+            throw refuse(ErrorCode::Validation,
+                         "Destination directory 'Imported' traverses a symlink or cannot be created safely");
+        }
 
         std::set<std::string> reservedNames;
         for (CopyNodePlan& plan : copyOrder) {
@@ -2152,30 +2222,108 @@ GapOutcome Write::copyToProject() {
             plan.cleanedMeta["copied_from_asset_id"] = plan.source.id;
             plan.cleanedMeta["copied_from_hash"] = plan.partialHash;
 
+            // CARBON-ASSET-CPP-2: stage into .nodetool/staging/<newId>.part first, verify hash &
+            // (device, inode), record (target, device, inode, sha256) in the journal BEFORE publishing
+            // via renameFromPinnedExclusive so a crash at any point leaves zero unindexed orphans.
+            activeStagingPart = plan.newId + ".part";
+            gapfiles::FileFacts stagedCopyFacts{};
+            if (destStagingDir->copyFileExclusive(plan.sourceFile, activeStagingPart, &stagedCopyFacts) !=
+                gapfiles::PlaceResult::Done) {
+                (void)destStagingDir->unlinkEntry(activeStagingPart);
+                activeStagingPart.clear();
+                throw refuse(ErrorCode::Internal, "cannot stage copied file: " + gapfiles::lastError());
+            }
+            gapfiles::FileFacts stagedFacts{};
+            const auto stagedHashes = gapnames::hashesOfEntry(*destStagingDir, activeStagingPart, &stagedFacts);
+            if (!stagedHashes || !stagedFacts.regular || stagedHashes->full != plan.fullHash) {
+                (void)destStagingDir->unlinkEntry(activeStagingPart);
+                activeStagingPart.clear();
+                throw refuse(ErrorCode::Internal, "staged copy does not match source asset");
+            }
+
             const std::string stem = gapnames::fileStem(plan.source.name, plan.source.contentType);
             const std::string ext = gapnames::fileExtension(plan.source.contentType);
-            const std::string plannedRel =
-                chooseFreeFilePath(destIndex, destIndex.projectId, std::string(kImportedDir), stem, ext, reservedNames);
-            reservedNames.insert(directoryName(plannedRel));
-            // Journal the planned target BEFORE placing visible bytes so crash/reconcile sees it in-flux.
             const std::size_t entryIdx = journalEntries.size();
-            journalEntries.push_back({{"assetId", plan.newId}, {"target", plannedRel}});
-            writeCopyJournal();
+            journalEntries.push_back(Json::object());
 
-            const ClaimedFile claimed =
-                claimFile(destIndex, destIndex.projectId, std::string(kImportedDir), stem, ext, plan.sourceFile);
-            plan.claimedRel = claimed.relPath;
-            plan.placedFacts = claimed.facts;
-            reservedNames.insert(directoryName(claimed.relPath));
-            changes.add(std::nullopt, PinnedFileRef{destIndex.folder(), claimed.relPath, claimed.facts, plan.fullHash});
-            journalEntries[entryIdx] = {
-                {"assetId", plan.newId},
-                {"target", claimed.relPath},
-                {"device", claimed.facts.device},
-                {"inode", claimed.facts.inode},
-                {"sha256", plan.fullHash},
-            };
-            writeCopyJournal();
+            std::string placedRel;
+            gapfiles::FileFacts placedFacts{};
+            for (int attempt = 0; attempt < 64 && placedRel.empty(); ++attempt) {
+                const std::string candidateRel =
+                    chooseFreeFilePath(destIndex, destIndex.projectId, std::string(kImportedDir), stem, ext, reservedNames);
+                const std::string leaf = directoryName(candidateRel);
+                reservedNames.insert(leaf);
+
+                journalEntries[entryIdx] = {
+                    {"assetId", plan.newId},
+                    {"target", candidateRel},
+                    {"device", stagedFacts.device},
+                    {"inode", stagedFacts.inode},
+                    {"sha256", plan.fullHash},
+                    {"stagingPart", activeStagingPart},
+                };
+                writeCopyJournal();
+
+                const gapfiles::Renamed renamed =
+                    importedDir->renameFromPinnedExclusive(*destStagingDir, activeStagingPart, leaf, false);
+                if (renamed == gapfiles::Renamed::Done) {
+                    if (!importedDir->sync() || !destStagingDir->sync()) {
+                        const auto disposed =
+                            importedDir->unlinkIfIdentityMatches(leaf, stagedFacts.device, stagedFacts.inode, plan.fullHash);
+                        if (disposed != gapfiles::DisposeResult::Clean) keepJournalOnError = true;
+                        activeStagingPart.clear();
+                        throw refuse(ErrorCode::Internal, "cannot sync destination directory for " + candidateRel);
+                    }
+                    activeStagingPart.clear();
+                    const auto st = importedDir->statEntry(leaf);
+                    placedFacts = (st.status == gapfiles::FileFactsStatus::Ok && st.facts.regular) ? st.facts : stagedFacts;
+                    placedRel = candidateRel;
+                    break;
+                }
+                if (renamed == gapfiles::Renamed::Exists) continue;
+
+                // Cross-device / unsupported exclusive rename fallback: keep sha256 in journal
+                // without stale (device, inode) before copyFileExclusive so recover() verifies by sha256.
+                journalEntries[entryIdx] = {
+                    {"assetId", plan.newId},
+                    {"target", candidateRel},
+                    {"sha256", plan.fullHash},
+                    {"stagingPart", activeStagingPart},
+                };
+                writeCopyJournal();
+
+                const gapfiles::PlaceResult copyRes =
+                    importedDir->copyFileExclusive(destStagingDir->path() / wire::pathFromUtf8(activeStagingPart),
+                                                   leaf, &placedFacts);
+                if (copyRes == gapfiles::PlaceResult::Exists) continue;
+                if (copyRes == gapfiles::PlaceResult::SyncFailed) {
+                    const auto disposed =
+                        importedDir->unlinkIfIdentityMatches(leaf, placedFacts.device, placedFacts.inode, plan.fullHash);
+                    if (disposed != gapfiles::DisposeResult::Clean) keepJournalOnError = true;
+                    throw refuse(ErrorCode::Internal, "cannot sync destination directory for " + candidateRel);
+                }
+                if (copyRes != gapfiles::PlaceResult::Done) {
+                    throw refuse(ErrorCode::Internal, "cannot copy into " + candidateRel + ": " + gapfiles::lastError());
+                }
+                (void)destStagingDir->unlinkEntry(activeStagingPart);
+                activeStagingPart.clear();
+                placedRel = candidateRel;
+                journalEntries[entryIdx] = {
+                    {"assetId", plan.newId},
+                    {"target", placedRel},
+                    {"device", placedFacts.device},
+                    {"inode", placedFacts.inode},
+                    {"sha256", plan.fullHash},
+                };
+                writeCopyJournal();
+                break;
+            }
+            if (placedRel.empty()) {
+                throw refuse(ErrorCode::InUse, "No free file name in Imported/ for copied asset");
+            }
+            plan.claimedRel = placedRel;
+            plan.placedFacts = placedFacts;
+            changes.add(std::nullopt, PinnedFileRef{destIndex.folder(), placedRel, placedFacts, plan.fullHash});
         }
 
         std::vector<wire::ChangeEvent> createdEvents;
@@ -2211,9 +2359,10 @@ GapOutcome Write::copyToProject() {
         answerRow(rootResult.targetId);
         return std::move(m_out);
     } catch (...) {
+        if (!activeStagingPart.empty()) (void)destStagingDir->unlinkEntry(activeStagingPart);
         // CPP-16: remove placed copies first; only drop the copy_project journal when cleanup succeeded,
         // otherwise keep the journal so startup recovery finishes removing uncommitted copies.
-        if (changes.rollback()) {
+        if (changes.rollback() && !keepJournalOnError) {
             (void)destStagingDir->unlinkEntry(journalName);
         }
         throw;
@@ -2321,13 +2470,39 @@ GapOutcome Write::moveToProject() {
     }
 
     const SplitPath at = splitPath(oldPath);
-    const std::string plannedRel = chooseFreeFilePath(destIndex, destFolder->projectId, at.directory, at.stem, at.extension);
+    if (!at.directory.empty() && covers(destIndex, at.directory)) {
+        throw refuse(ErrorCode::Validation,
+                     "Path '" + at.directory + "' is in the folder of another project inside this one.");
+    }
+    const auto destParentDir =
+        destRootDir->openOrCreateRelativeDir(at.directory.empty() ? fs::path() : wire::pathFromUtf8(at.directory));
+    if (!destParentDir) {
+        throw refuse(ErrorCode::Validation,
+                     "Destination directory '" + at.directory + "' traverses a symlink or cannot be created safely");
+    }
+
     const std::string opId = transport::randomHex32();
     const std::string journalName = opId + ".json";
+    const std::string stagingPartName = opId + ".part";
     const bool commitMarker = gapnames::hasDocumentMutationsTable(m_db);
     const std::string updatedAt = store::nextIsoAfter(asset.updatedAt);
 
-    // CPP-16: write durable move_project journal BEFORE placing destination bytes.
+    // CARBON-ASSET-CPP-2: stage source bytes in dest .nodetool/staging/<opId>.part first,
+    // verify identity + SHA-256, then durably write (target, device, inode, sha256) in the
+    // moving_project journal BEFORE publishing into the destination project directory.
+    gapfiles::FileFacts stagedCopyFacts{};
+    if (destStagingDir->copyFileExclusive(*srcReal, stagingPartName, &stagedCopyFacts) !=
+        gapfiles::PlaceResult::Done) {
+        (void)destStagingDir->unlinkEntry(stagingPartName);
+        throw refuse(ErrorCode::Internal, "cannot stage moved asset file: " + gapfiles::lastError());
+    }
+    gapfiles::FileFacts stagedFacts{};
+    const auto stagedHashes = gapnames::hashesOfEntry(*destStagingDir, stagingPartName, &stagedFacts);
+    if (!stagedHashes || !stagedFacts.regular || stagedHashes->full != oldHashes->full) {
+        (void)destStagingDir->unlinkEntry(stagingPartName);
+        throw refuse(ErrorCode::Internal, "staged move copy does not match source asset");
+    }
+
     Json moveJournal = {
         {"state", "moving_project"},
         {"opId", opId},
@@ -2342,20 +2517,81 @@ GapOutcome Write::moveToProject() {
         {"oldSha256", oldHashes->full},
         {"destProjectId", destFolder->projectId},
         {"destFolder", wire::pathUtf8(destFolder->folder)},
-        {"target", plannedRel},
+        {"sha256", oldHashes->full},
+        {"stagingPart", stagingPartName},
         {"prevUpdatedAt", originalUpdatedAt},
         {"nextUpdatedAt", updatedAt},
     };
-    if (!destStagingDir->writeRelativeDurable(wire::pathFromUtf8(journalName), moveJournal.dump())) {
-        throw refuse(ErrorCode::Internal, "cannot write move_project recovery journal");
-    }
 
-    // Place copy durably via PinnedDir (with full file sync + dest dir sync).
     ClaimedFile claimed;
+    std::string activeMoveStage = stagingPartName;
+    bool keepJournalOnPlaceErr = false;
     try {
-        claimed = claimFile(destIndex, destFolder->projectId, at.directory, at.stem, at.extension, *srcReal);
+        std::set<std::string> tried;
+        for (int attempt = 0; attempt < 64 && claimed.relPath.empty(); ++attempt) {
+            const std::string candidateRel =
+                chooseFreeFilePath(destIndex, destFolder->projectId, at.directory, at.stem, at.extension, tried);
+            const std::string leaf = directoryName(candidateRel);
+            tried.insert(leaf);
+
+            moveJournal["target"] = candidateRel;
+            moveJournal["device"] = stagedFacts.device;
+            moveJournal["inode"] = stagedFacts.inode;
+            if (!destStagingDir->writeRelativeDurable(wire::pathFromUtf8(journalName), moveJournal.dump())) {
+                throw refuse(ErrorCode::Internal, "cannot write move_project recovery journal");
+            }
+
+            const gapfiles::Renamed renamed =
+                destParentDir->renameFromPinnedExclusive(*destStagingDir, activeMoveStage, leaf, false);
+            if (renamed == gapfiles::Renamed::Done) {
+                if (!destParentDir->sync() || !destStagingDir->sync()) {
+                    const auto disposed =
+                        destParentDir->unlinkIfIdentityMatches(leaf, stagedFacts.device, stagedFacts.inode, oldHashes->full);
+                    if (disposed != gapfiles::DisposeResult::Clean) keepJournalOnPlaceErr = true;
+                    activeMoveStage.clear();
+                    throw refuse(ErrorCode::Internal, "cannot sync destination directory for " + candidateRel);
+                }
+                activeMoveStage.clear();
+                const auto st = destParentDir->statEntry(leaf);
+                claimed.relPath = candidateRel;
+                claimed.facts = (st.status == gapfiles::FileFactsStatus::Ok && st.facts.regular) ? st.facts : stagedFacts;
+                break;
+            }
+            if (renamed == gapfiles::Renamed::Exists) continue;
+
+            // Cross-device / unsupported exclusive rename fallback: erase stale (device, inode)
+            // while keeping sha256 durably journaled before copyFileExclusive.
+            moveJournal.erase("device");
+            moveJournal.erase("inode");
+            if (!destStagingDir->writeRelativeDurable(wire::pathFromUtf8(journalName), moveJournal.dump())) {
+                throw refuse(ErrorCode::Internal, "cannot write move_project recovery journal");
+            }
+            gapfiles::FileFacts placedFacts{};
+            const gapfiles::PlaceResult copyRes =
+                destParentDir->copyFileExclusive(destStagingDir->path() / wire::pathFromUtf8(activeMoveStage),
+                                                 leaf, &placedFacts);
+            if (copyRes == gapfiles::PlaceResult::Exists) continue;
+            if (copyRes == gapfiles::PlaceResult::SyncFailed) {
+                const auto disposed =
+                    destParentDir->unlinkIfIdentityMatches(leaf, placedFacts.device, placedFacts.inode, oldHashes->full);
+                if (disposed != gapfiles::DisposeResult::Clean) keepJournalOnPlaceErr = true;
+                throw refuse(ErrorCode::Internal, "cannot sync destination directory for " + candidateRel);
+            }
+            if (copyRes != gapfiles::PlaceResult::Done) {
+                throw refuse(ErrorCode::Internal, "cannot copy into " + candidateRel + ": " + gapfiles::lastError());
+            }
+            (void)destStagingDir->unlinkEntry(activeMoveStage);
+            activeMoveStage.clear();
+            claimed.relPath = candidateRel;
+            claimed.facts = placedFacts;
+            break;
+        }
+        if (claimed.relPath.empty()) {
+            throw refuse(ErrorCode::InUse, "No free file name for moved asset");
+        }
     } catch (...) {
-        (void)destStagingDir->unlinkEntry(journalName);
+        if (!activeMoveStage.empty()) (void)destStagingDir->unlinkEntry(activeMoveStage);
+        if (!keepJournalOnPlaceErr) (void)destStagingDir->unlinkEntry(journalName);
         throw;
     }
     const std::string& newPath = claimed.relPath;
@@ -2367,6 +2603,7 @@ GapOutcome Write::moveToProject() {
     moveJournal["device"] = claimed.facts.device;
     moveJournal["inode"] = claimed.facts.inode;
     moveJournal["sha256"] = oldHashes->full;
+    moveJournal.erase("stagingPart");
     (void)destStagingDir->writeRelativeDurable(wire::pathFromUtf8(journalName), moveJournal.dump());
 
     Ordered metadata = metadataOf(asset.metadata);
