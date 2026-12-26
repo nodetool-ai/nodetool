@@ -1,5 +1,6 @@
 #pragma once
 
+#include "folder_lock.h"
 #include "gap_files.h"
 
 #include "nodetool/daemon/wire/messages.h"
@@ -8,8 +9,11 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 // The names, fingerprints and file paths of the gap store (gap_store.cpp)
@@ -24,8 +28,12 @@ std::string isoOf(std::int64_t ms);
 std::string normalizeContentType(const std::string& contentType, const std::string& fileName);
 // The file extension of a content type, "bin" for an unknown one.
 std::string fileExtension(const std::string& contentType);
-// projectAssetFileStem of project-asset.ts.
+// projectAssetFileStem of project-asset.ts (with Unicode NFC normalization).
 std::string fileStem(const std::string& name, const std::string& contentType);
+// Whether metadata marks a shipped system entity (top-level or under nodetool_entity).
+bool isSystemEntityMetadata(const nlohmann::ordered_json& metadata);
+// Workspace.key of runtime-core: normalized project-relative path, or nullopt if escaping or inside .nodetool.
+std::optional<std::string> workspaceKey(const std::string& path);
 
 struct Hashes {
     std::string full;     // SHA-256 of every byte
@@ -46,8 +54,35 @@ wire::ChangeEvent eventOf(std::string kind, std::string id, std::string projectI
 std::optional<std::filesystem::path> pathUnder(const std::filesystem::path& folder, const std::string& stored);
 // `path` with every link resolved, while it is a regular file inside `folder`.
 std::optional<std::filesystem::path> fileInside(const std::filesystem::path& folder, const std::filesystem::path& path);
+// verifiedExternalPath of external-asset-lookup.ts: canonical regular file matching recorded external_size/external_mtime.
+std::optional<std::filesystem::path> verifiedExternalPath(const std::string& externalPath, const nlohmann::ordered_json& metadata);
 // The stored files of an old server asset under <data folder>/assets.
 std::vector<std::filesystem::path> legacyFiles(const std::filesystem::path& assets, const std::string& userId, const std::string& id,
                                                const std::string& contentType);
+// Best-effort removal of stale derived files (<id>_thumb.jpg, <id>_proxy.{mp4,webm,json}), plus legacy bytes when `withStoredBytes`.
+void deleteDerivedFiles(const std::filesystem::path& assetsDir, const std::string& userId, const std::string& id,
+                        const std::string& contentType, bool withStoredBytes);
+
+// RAII set of savefiles::FolderLock guards acquired in deterministic sorted (userId, projectId)
+// order so multi-project operations (copyToProject, moveToProject) cannot deadlock.
+// Owning worker thread only; releases locks in reverse order on destruction.
+class FolderLockSet {
+public:
+    FolderLockSet() = default;
+    FolderLockSet(const FolderLockSet&) = delete;
+    FolderLockSet& operator=(const FolderLockSet&) = delete;
+    FolderLockSet(FolderLockSet&&) noexcept = default;
+    FolderLockSet& operator=(FolderLockSet&&) noexcept = default;
+    ~FolderLockSet() {
+        while (!m_locks.empty()) m_locks.pop_back();
+    }
+
+    // Acquires locks for all unique (userId, projectId) pairs in sorted order.
+    // Returns false (releasing any acquired locks) if any lock times out.
+    bool acquire(const std::filesystem::path& database, const std::set<std::pair<std::string, std::string>>& targets);
+
+private:
+    std::vector<std::unique_ptr<savefiles::FolderLock>> m_locks;
+};
 
 } // namespace nodetool::daemon::server::gapnames

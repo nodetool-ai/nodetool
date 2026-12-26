@@ -91,6 +91,79 @@ std::string directoryName(const std::string& path) {
 
 std::string joinDirectory(const std::string& directory, const std::string& name) { return directory.empty() ? name : directory + "/" + name; }
 
+bool isWithinDirectory(const std::string& path, const std::string& directory) {
+    return directory.empty() || path == directory || path.starts_with(directory + "/");
+}
+
+constexpr std::string_view kBase64Url = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+std::string toBase64Url(const std::string& bytes) {
+    std::string out;
+    std::uint32_t buffer = 0;
+    int bits = 0;
+    for (const char c : bytes) {
+        buffer = (buffer << 8U) | static_cast<unsigned char>(c);
+        bits += 8;
+        while (bits >= 6) {
+            bits -= 6;
+            out.push_back(kBase64Url.at((buffer >> static_cast<unsigned>(bits)) & 0x3FU));
+        }
+    }
+    if (bits > 0) out.push_back(kBase64Url.at((buffer << static_cast<unsigned>(6 - bits)) & 0x3FU));
+    return out;
+}
+
+std::optional<std::string> fromBase64Url(const std::string& encoded) {
+    std::string out;
+    std::uint32_t buffer = 0;
+    int bits = 0;
+    for (const char c : encoded) {
+        const auto index = kBase64Url.find(c);
+        if (index == std::string_view::npos) return std::nullopt;
+        buffer = (buffer << 6U) | static_cast<std::uint32_t>(index);
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            out.push_back(static_cast<char>((buffer >> static_cast<unsigned>(bits)) & 0xFFU));
+        }
+    }
+    return out;
+}
+
+struct TreeCursor {
+    std::string createdAt;
+    std::string id;
+};
+
+std::string encodeTreeCursor(const Row& row) {
+    return toBase64Url(Json::array({savesql::textOf(row, "created_at"), savesql::textOf(row, "id")}).dump());
+}
+
+TreeCursor decodeTreeCursor(const std::string& cursor) {
+    const auto decoded = fromBase64Url(cursor);
+    if (!decoded) throw store::refuse(ErrorCode::Validation, "Invalid cursor");
+    const Json parsed = Json::parse(*decoded, nullptr, false);
+    if (!parsed.is_array() || parsed.size() != 2U || !parsed[0].is_string() || !parsed[1].is_string()) {
+        throw store::refuse(ErrorCode::Validation, "Invalid cursor");
+    }
+    return {parsed[0].get<std::string>(), parsed[1].get<std::string>()};
+}
+
+bool isSystemEntityMetadataText(const std::optional<std::string>& stored) {
+    if (!stored || stored->empty()) return false;
+    const Json parsed = Json::parse(*stored, nullptr, false);
+    if (!parsed.is_object()) return false;
+    if (const auto top = parsed.find("system"); top != parsed.end() && top->is_boolean() && top->get<bool>()) {
+        return true;
+    }
+    if (const auto marker = parsed.find("nodetool_entity"); marker != parsed.end() && marker->is_object()) {
+        if (const auto sys = marker->find("system"); sys != marker->end() && sys->is_boolean() && sys->get<bool>()) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool windowsDeviceName(const std::string& head) {
     const std::string name = gapnames::lower(head);
     if (name == "con" || name == "prn" || name == "aux" || name == "nul") return true;
@@ -246,7 +319,7 @@ Index loadIndex(sqlite3* db, const std::string& userId, const std::string& proje
             if (savesql::textOf(row, "content_type") == "folder") {
                 std::set<std::string> seen;
                 index.folderPaths.push_back(pathOfFolder(index, savesql::textOf(row, "id"), seen));
-            } else {
+            } else if (!isSystemEntityMetadataText(savesql::optionalText(row, "metadata"))) {
                 index.assets.push_back(std::move(row));
             }
         }
@@ -395,22 +468,75 @@ Json listProjectDirectoryAssets(sqlite3* db, const std::string& userId, const st
     const auto parentId =
         query.contains("parent_id") && query["parent_id"].is_string() ? std::optional<std::string>(query["parent_id"].get<std::string>())
                                                                       : std::nullopt;
+    const auto cursor =
+        query.contains("cursor") && query["cursor"].is_string() && !query["cursor"].get_ref<const std::string&>().empty()
+            ? std::optional<std::string>(query["cursor"].get<std::string>())
+            : std::nullopt;
+    const bool recursive = query.contains("recursive") && query["recursive"].is_boolean() && query["recursive"].get<bool>();
     const std::string path = directoryOfParent(index, parentId);
-    std::vector<std::string> directFromRows;
-    for (const std::string& dir : rowDirectories(index)) {
-        if (parentDirectory(dir) == path) directFromRows.push_back(dir);
+
+    std::vector<std::size_t> fileIndices;
+    for (std::size_t i = 0; i < index.assets.size(); ++i) {
+        const std::string rowDir = directoryOfRow(index, index.assets[i]);
+        if (recursive ? isWithinDirectory(rowDir, path) : (rowDir == path)) {
+            fileIndices.push_back(i);
+        }
     }
-    const std::vector<Directory> directories = mergeDirectories(diskSubdirectories(index, path), directFromRows);
+    std::sort(fileIndices.begin(), fileIndices.end(), [&index](std::size_t a, std::size_t b) {
+        const std::string ca = savesql::textOf(index.assets[a], "created_at");
+        const std::string cb = savesql::textOf(index.assets[b], "created_at");
+        if (ca != cb) return ca > cb;
+        return savesql::textOf(index.assets[a], "id") > savesql::textOf(index.assets[b], "id");
+    });
+
+    std::size_t start = 0;
+    if (cursor) {
+        const TreeCursor key = decodeTreeCursor(*cursor);
+        start = fileIndices.size();
+        for (std::size_t i = 0; i < fileIndices.size(); ++i) {
+            const Row& row = index.assets[fileIndices[i]];
+            const std::string created = savesql::textOf(row, "created_at");
+            const std::string id = savesql::textOf(row, "id");
+            if (created < key.createdAt || (created == key.createdAt && id < key.id)) {
+                start = i;
+                break;
+            }
+        }
+    }
+
     Json assets = Json::array();
-    for (const Directory& dir : directories) assets.push_back(directoryFolderEntry(userId, projectId, dir.path, dir.modifiedMs));
-    std::int64_t added = 0;
-    for (const Row& row : index.assets) {
-        if (added >= limit) break;
-        if (directoryOfRow(index, row) != path) continue;
-        assets.push_back(formatAsset(row));
-        ++added;
+    if (!cursor) {
+        std::vector<Directory> directories;
+        if (recursive) {
+            const std::set<std::string> fromRows = rowDirectories(index);
+            for (Directory& dir : mergeDirectories(allDiskDirectories(index),
+                                                   std::vector<std::string>(fromRows.begin(), fromRows.end()))) {
+                if (dir.path != path && isWithinDirectory(dir.path, path)) {
+                    directories.push_back(std::move(dir));
+                }
+            }
+        } else {
+            std::vector<std::string> directFromRows;
+            for (const std::string& dir : rowDirectories(index)) {
+                if (parentDirectory(dir) == path) directFromRows.push_back(dir);
+            }
+            directories = mergeDirectories(diskSubdirectories(index, path), directFromRows);
+        }
+        for (const Directory& dir : directories) {
+            assets.push_back(directoryFolderEntry(userId, projectId, dir.path, dir.modifiedMs));
+        }
     }
-    return {{"assets", std::move(assets)}, {"next", nullptr}};
+
+    const std::size_t pageLimit = limit > 0 ? static_cast<std::size_t>(limit) : 0U;
+    const std::size_t end = std::min(fileIndices.size(), start + pageLimit);
+    for (std::size_t i = start; i < end; ++i) {
+        assets.push_back(formatAsset(index.assets[fileIndices[i]]));
+    }
+    Json next = nullptr;
+    if (pageLimit > 0U && end < fileIndices.size() && end > start) {
+        next = encodeTreeCursor(index.assets[fileIndices[end - 1U]]);
+    }
+    return {{"assets", std::move(assets)}, {"next", std::move(next)}};
 }
 
 } // namespace nodetool::daemon::server::assetdirs

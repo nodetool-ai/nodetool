@@ -114,6 +114,7 @@ void verifyDelete(bool stdio) {
         CREATE TABLE storyboards (id TEXT, user_id TEXT, document TEXT);
         CREATE TABLE text_document_versions (asset_id TEXT, user_id TEXT, content TEXT);
         CREATE TABLE timeline_sequence_versions (user_id TEXT, document TEXT);
+        CREATE TABLE games (id TEXT, user_id TEXT, project_id TEXT, workspace_id TEXT, name TEXT, source_root TEXT, current_revision TEXT, draft_version_id TEXT);
         INSERT INTO projects VALUES ('project', 'owner', 'workspace', NULL, 'project', '');
     )");
     savesql::Statement workspace(raw, "INSERT INTO nodetool_workspaces VALUES ('workspace', 'owner', ?)");
@@ -306,6 +307,38 @@ void verifyDelete(bool stdio) {
     check(timelineVersion.text(R"({"clips":[{"asset_id":")" + image + R"("}]})").done(), "persist timeline version");
     blocked(remove(image), "document");
     sql(raw, "DELETE FROM timeline_sequence_versions");
+
+    // Games table asset reference protection: web game revision, web game draft, and native game snapshot.
+    fs::create_directories(project / "games" / "g1" / "revisions" / "rev1");
+    fs::create_directories(project / "games" / "g1" / "drafts");
+    fs::create_directories(project / "games" / "g2" / "native");
+    {
+        std::ofstream gRev(project / "games" / "g1" / "revisions" / "rev1" / "game.json");
+        gRev << R"({"id":"g1","assets":[{"asset_id":")" << image << R"("}]})";
+        check(bool(gRev), "write web game revision");
+    }
+    sql(raw, "INSERT INTO games VALUES ('g1', 'owner', 'project', 'workspace', 'WebGame', 'games/g1', 'rev1', 'd1')");
+    blocked(remove(image), "saved document");
+    fs::remove(project / "games" / "g1" / "revisions" / "rev1" / "game.json");
+    {
+        std::ofstream gDraft(project / "games" / "g1" / "drafts" / "d1.json");
+        gDraft << R"({"id":"g1","sprite":"asset://)" << image << R"(.png"})";
+        check(bool(gDraft), "write web game draft");
+    }
+    blocked(remove(image), "saved document");
+    fs::remove(project / "games" / "g1" / "drafts" / "d1.json");
+    sql(raw, "DELETE FROM games WHERE id = 'g1'");
+
+    {
+        std::ofstream gNative(project / "games" / "g2" / "native" / "initial.json");
+        gNative << R"({"id":"g2","mesh":{"asset_id":")" << image << R"("}})";
+        check(bool(gNative), "write native game document");
+    }
+    sql(raw, "INSERT INTO games VALUES ('g2', 'owner', 'project', 'workspace', 'NativeGame', 'games/g2', '1', '')");
+    blocked(remove(image), "saved document");
+    fs::remove(project / "games" / "g2" / "native" / "initial.json");
+    sql(raw, "DELETE FROM games WHERE id = 'g2'");
+
     const auto removed = remove("dir:project:Takes");
     check(!removed.error && removed.events.size() == 3, "unreferenced folder can be deleted");
     check(!hasAsset(raw, image) && !hasAsset(raw, unrelated) && !fs::exists(thumbnail), "unreferenced directory is removed");

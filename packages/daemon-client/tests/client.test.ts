@@ -6,7 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ClientErrorCode, DaemonClient, DaemonError, type ConnectOptions, type Priority } from "../src/index.js";
+import { ClientErrorCode, DaemonCapability, DaemonClient, DaemonError, type ConnectOptions, type Priority } from "../src/index.js";
 import { boundsAfterWelcome, encodeFrame, FrameType, MAX_PAYLOAD_BYTES_LIMIT } from "../src/frame.js";
 import { makeDataDir, startFakeDaemon, type FakeDaemon, type FakeOptions, type FakeRequest } from "./fake-daemon.js";
 
@@ -1203,6 +1203,71 @@ describe("DaemonClient start on demand", () => {
       expect(retired2).toHaveLength(2);
     } finally {
       if (activeV1) await (activeV1 as FakeDaemon).close();
+    }
+  });
+
+  it("advertises DaemonCapability.assetsUnified and classifies new unified asset RPCs", async () => {
+    expect(DaemonCapability.assetsUnified).toBe("assets.unified.v1");
+    expect("assetsText" in DaemonCapability).toBe(false);
+
+    // All new unified asset write RPCs must NOT retry on disconnect (reject with offline/outcome_unknown),
+    // and copy/move/collect/rescan RPCs use the 60s save deadline instead of the 30s request deadline.
+    for (const method of ["assets.createExternal", "assets.copyToProject", "assets.moveToProject", "assets.collectLinked", "assets.rescan"]) {
+      let dropped = false;
+      const daemon = await fake({
+        capabilities: [DaemonCapability.rowsRead, DaemonCapability.assetsUnified],
+        onRequest: (request, connection) => {
+          if (!dropped) {
+            dropped = true;
+            connection.socket.destroy();
+            return;
+          }
+          connection.respond(request.id, { ok: true });
+        }
+      });
+      const client = await connect(daemon, { want: [DaemonCapability.assetsUnified] });
+      expect(client.capabilities.has(DaemonCapability.assetsUnified)).toBe(true);
+      const err = await failure(client.call(method, { projectId: "p1" }));
+      expect(err.code).toBe("offline");
+      expect(err.details).toEqual({ subject: "outcome_unknown" });
+      expect(daemon.frames().filter((f) => f.type === FrameType.request && f.header.method === method)).toHaveLength(1);
+    }
+
+    // Verify 60s deadline on assets.copyToProject, assets.moveToProject, assets.collectLinked (vs 30s on assets.createExternal).
+    vi.useFakeTimers();
+    try {
+      const daemon = await fake({
+        capabilities: [DaemonCapability.rowsRead, DaemonCapability.assetsUnified],
+        onRequest: () => undefined
+      });
+      const client = await connect(daemon, { want: [DaemonCapability.assetsUnified] });
+      const calls = [
+        { method: "assets.createExternal", expectedMs: 30_000 },
+        { method: "assets.copyToProject", expectedMs: 60_000 },
+        { method: "assets.moveToProject", expectedMs: 60_000 },
+        { method: "assets.collectLinked", expectedMs: 60_000 }
+      ];
+      const settled = new Map<string, string>();
+      const promises = calls.map(({ method }) =>
+        client
+          .call(method, { projectId: "p1" })
+          .then(() => settled.set(method, "ok"))
+          .catch((error: DaemonError) => settled.set(method, error.code))
+      );
+
+      await vi.advanceTimersByTimeAsync(30_001);
+      expect(settled.get("assets.createExternal")).toBe("timeout");
+      expect(settled.has("assets.copyToProject")).toBe(false);
+      expect(settled.has("assets.moveToProject")).toBe(false);
+      expect(settled.has("assets.collectLinked")).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      await Promise.all(promises);
+      expect(settled.get("assets.copyToProject")).toBe("timeout");
+      expect(settled.get("assets.moveToProject")).toBe("timeout");
+      expect(settled.get("assets.collectLinked")).toBe("timeout");
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

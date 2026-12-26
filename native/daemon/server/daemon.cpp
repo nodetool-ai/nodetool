@@ -481,6 +481,7 @@ public:
             m_capabilities.emplace_back(wire::capability::kAssetsDiscard);
             m_capabilities.emplace_back(wire::capability::kAssetsLocalPath);
             m_capabilities.emplace_back(wire::capability::kAssetsManage);
+            m_capabilities.emplace_back(wire::capability::kAssetsUnified);
             m_capabilities.emplace_back(wire::capability::kProjectsCreate);
         }
         if (parts.secrets) startSecrets(std::move(parts.secrets));
@@ -1596,8 +1597,12 @@ void Daemon::acceptRead(Connection& conn, const wire::Request& request) {
                     return refuseWith(ErrorCode::Validation, "where, order and columns need a kind of rows.generic.v1, not " + job.kind);
                 }
                 const auto query = params.find("query");
+                Json queryObj = query != params.end() && query->is_object() ? *query : Json::object();
+                if (params.contains("recursive") && params["recursive"].is_boolean() && !queryObj.contains("recursive")) {
+                    queryObj["recursive"] = params["recursive"];
+                }
                 job.procedure = std::string(prefix) + ".list";
-                job.input = Json{{"query", query != params.end() && query->is_object() ? *query : Json::object()}}.dump();
+                job.input = Json{{"query", std::move(queryObj)}}.dump();
             } else {
                 return refuseWith(ErrorCode::Unsupported, "unknown method " + method, {{"capability", nullptr}});
             }
@@ -1659,7 +1664,9 @@ void Daemon::acceptGap(Connection& conn, const wire::Request& request, std::stri
     }
     job.priority = request.priority;
     job.payloadOperation = method == "assets.updateMetadata" || method == "assets.import" || method == "assets.replaceBytes" ||
-                           method == "assets.createFolder" || method == "assets.relinkExternal" || method == "projects.create";
+                           method == "assets.createFolder" || method == "assets.relinkExternal" ||
+                           method == "assets.createExternal" || method == "assets.copyToProject" ||
+                           method == "assets.moveToProject" || method == "projects.create";
     job.method = method;
     job.procedure = std::string(kGapProcedure);
     job.userId = conn.hello.userId;

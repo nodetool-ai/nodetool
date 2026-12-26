@@ -9,6 +9,8 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <set>
+#include <vector>
 
 namespace nodetool::daemon::server::assetmanage {
 namespace {
@@ -146,6 +148,96 @@ void requireAssetsUnreferenced(sqlite3* db, const std::string& userId, const Ass
     scan("js_script_versions", "document");
     scan("application_versions", "document, workflow_graphs");
     scan("text_document_versions", "asset_id, content", true);
+
+    // Games store their saved JSON documents in workspace files under `source_root`
+    // (web revisions/drafts and native C++ game snapshots), or in a `document` column
+    // when present in minimal test schemas.
+    if (tableExists(db, "games")) {
+        std::set<std::string> gameCols;
+        {
+            Statement pragma(db, "PRAGMA table_info(games)");
+            while (pragma.row()) {
+                const auto row = pragma.all();
+                gameCols.insert(savesql::textOf(row, "name"));
+            }
+            store::requireOk(db, pragma, "games table schema");
+        }
+        if (gameCols.contains("document")) {
+            scan("games", "document");
+        }
+        if (gameCols.contains("source_root")) {
+            std::string selectCols = "id, project_id, source_root";
+            if (gameCols.contains("workspace_id")) selectCols += ", workspace_id";
+            if (gameCols.contains("current_revision")) selectCols += ", current_revision";
+            if (gameCols.contains("draft_version_id")) selectCols += ", draft_version_id";
+            Statement gamesStmt(db, "SELECT " + selectCols + " FROM games WHERE user_id = ?");
+            gamesStmt.text(userId);
+            std::map<std::string, std::optional<fs::path>> wsRoots;
+            std::map<std::string, std::optional<fs::path>> projRoots;
+            while (gamesStmt.row()) {
+                const auto row = gamesStmt.all();
+                const std::string sourceRoot = savesql::textOf(row, "source_root");
+                if (sourceRoot.empty()) continue;
+                std::optional<fs::path> root;
+                if (gameCols.contains("workspace_id")) {
+                    const std::string wsId = savesql::textOf(row, "workspace_id");
+                    if (!wsId.empty()) {
+                        auto [it, inserted] = wsRoots.try_emplace(wsId);
+                        if (inserted) {
+                            Statement ws(db, "SELECT path FROM nodetool_workspaces WHERE id = ? AND user_id = ?");
+                            if (ws.text(wsId).text(userId).row()) {
+                                std::error_code ec;
+                                const fs::path p = fs::canonical(wire::pathFromUtf8(savesql::textOf(ws.all(), "path")), ec);
+                                if (!ec && fs::is_directory(p, ec)) it->second = p;
+                            }
+                            store::requireOk(db, ws, "game workspace lookup");
+                        }
+                        root = it->second;
+                    }
+                }
+                if (!root) {
+                    const std::string proj = savesql::textOf(row, "project_id");
+                    auto [it, inserted] = projRoots.try_emplace(proj);
+                    if (inserted) {
+                        if (const auto folder = store::folderOf(db, userId, proj)) it->second = folder->folder;
+                    }
+                    root = it->second;
+                }
+                if (!root) continue;
+
+                std::vector<std::string> candidates;
+                const std::string rev = gameCols.contains("current_revision") ? savesql::textOf(row, "current_revision") : std::string();
+                const std::string draftVer = gameCols.contains("draft_version_id") ? savesql::textOf(row, "draft_version_id") : std::string();
+                if (!rev.empty()) candidates.push_back(sourceRoot + "/revisions/" + rev + "/game.json");
+                candidates.push_back(sourceRoot + "/draft.json");
+                if (!draftVer.empty()) {
+                    candidates.push_back(sourceRoot + "/drafts/" + draftVer + ".json");
+                    if (const auto dot = draftVer.find('.'); dot != std::string::npos && dot > 0) {
+                        candidates.push_back(sourceRoot + "/drafts/" + draftVer.substr(0, dot) + ".json");
+                    }
+                }
+                candidates.push_back(sourceRoot + "/native/" + (draftVer.empty() ? std::string("initial") : draftVer) + ".json");
+
+                constexpr std::size_t maxGameBytes = std::size_t{16} * 1024U * 1024U;
+                for (const std::string& rel : candidates) {
+                    const auto full = gapnames::pathUnder(*root, rel);
+                    if (!full) continue;
+                    const auto facts = gapfiles::factsOfChecked(*full);
+                    if (facts.status == gapfiles::FileFactsStatus::NotFound ||
+                        (facts.status == gapfiles::FileFactsStatus::Ok && !facts.facts.regular)) {
+                        continue;
+                    }
+                    const auto parent = gapfiles::PinnedDir::openNoFollow(full->parent_path());
+                    const auto text = parent ? parent->readRegularFile(wire::pathUtf8(full->filename()), maxGameBytes) : std::nullopt;
+                    if (!text) throw refuse(ErrorCode::Unavailable, "A saved game document could not be checked for asset references");
+                    if (references.documentReferences(*text)) {
+                        throw refuse(ErrorCode::InUse, "An asset is referenced by a saved document");
+                    }
+                }
+            }
+            store::requireOk(db, gamesStmt, "asset references from games");
+        }
+    }
 
     // A Markdown save can leave the newest content only in its project file.
     Statement markdown(db, "SELECT id, project_id, workspace_path FROM nodetool_assets WHERE user_id = ? AND "
