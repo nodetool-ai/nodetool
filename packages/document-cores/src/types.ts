@@ -193,6 +193,64 @@ export interface TimelineCoreModule {
   ): DocumentCoreCallResult;
 }
 
+export type ExtraDocumentKindInput =
+  | "image_document"
+  | "sketch"
+  | "application"
+  | "jsscript"
+  | "game"
+  | "model3d"
+  | "text-document";
+
+export interface ExtraDocumentHandle {
+  applyOp(
+    opJson: string,
+    idSeed: string,
+    batchOpIndex?: number
+  ): DocumentCoreCallResult;
+  applyBatch(opsJson: string, idSeed: string): DocumentCoreCallResult;
+  applyDelta(deltaJson: string): DocumentCoreCallResult;
+  getSnapshot(indent?: number): DocumentCoreCallResult;
+  isDisposed(): boolean;
+  dispose(): void;
+}
+
+export interface ExtraCoreModule {
+  readonly backend: DocumentCoreBackendKind;
+  readonly abiVersion: number;
+  createExtraHandle(
+    kind: ExtraDocumentKindInput,
+    initialJson?: string
+  ): ExtraDocumentHandle;
+  evaluateExtraOp(
+    kind: ExtraDocumentKindInput,
+    initialJson: string,
+    opJson: string,
+    idSeed: string,
+    batchOpIndex?: number
+  ): DocumentCoreCallResult;
+  evaluateExtraBatch(
+    kind: ExtraDocumentKindInput,
+    initialJson: string,
+    opsJson: string,
+    idSeed: string
+  ): DocumentCoreCallResult;
+  applyExtraDelta(
+    kind: ExtraDocumentKindInput,
+    initialJson: string,
+    deltaJson: string
+  ): DocumentCoreCallResult;
+  applyJsonPatch(docJson: string, patchJson: string): DocumentCoreCallResult;
+  computeJsonPatch(beforeJson: string, afterJson: string): DocumentCoreCallResult;
+  applyUnifiedDiff(beforeText: string, diffText: string): DocumentCoreCallResult;
+  computeUnifiedDiff(
+    beforeText: string,
+    afterText: string,
+    contextLines?: number
+  ): DocumentCoreCallResult;
+  invertUnifiedDiff(diffText: string): DocumentCoreCallResult;
+}
+
 export interface LoadDocumentCoreOptions {
   /** Force a specific backend instead of N-API with WASM fallback. */
   readonly preferBackend?: DocumentCoreBackendKind;

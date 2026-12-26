@@ -2,6 +2,7 @@
 #include <node_api.h>
 
 #include "common/c_abi.h"
+#include "extras/extras_c_abi.h"
 #include "script/script_c_abi.h"
 #include "storyboard/storyboard_c_abi.h"
 #include "timeline/timeline_c_abi.h"
@@ -44,11 +45,18 @@ struct TimelineHandleDeleter {
     }
 };
 
+struct ExtraHandleDeleter {
+    void operator()(nt_extra_handle_t* handle) const noexcept {
+        nt_extra_destroy(handle);
+    }
+};
+
 using UniqueDocHandle = std::unique_ptr<nt_doc_handle_t, DocHandleDeleter>;
 using UniqueWorkflowHandle = std::unique_ptr<nt_wf_handle_t, WorkflowHandleDeleter>;
 using UniqueScriptHandle = std::unique_ptr<nt_script_handle_t, ScriptHandleDeleter>;
 using UniqueStoryboardHandle = std::unique_ptr<nt_sb_handle_t, StoryboardHandleDeleter>;
 using UniqueTimelineHandle = std::unique_ptr<nt_tl_handle_t, TimelineHandleDeleter>;
+using UniqueExtraHandle = std::unique_ptr<nt_extra_handle_t, ExtraHandleDeleter>;
 
 // Owned by the JS smoke handle wrapper via napi_wrap and reclaimed by finalizeHandleBox.
 // Thread affinity: Node-API JavaScript main/worker isolate thread only.
@@ -78,6 +86,12 @@ struct NapiStoryboardHandleBox {
 // Thread affinity: Node-API JavaScript main/worker isolate thread only.
 struct NapiTimelineHandleBox {
     UniqueTimelineHandle handle;
+};
+
+// Owned by the JS extra handle wrapper via napi_wrap and reclaimed by finalizeExtraHandleBox.
+// Thread affinity: Node-API JavaScript main/worker isolate thread only.
+struct NapiExtraHandleBox {
+    UniqueExtraHandle handle;
 };
 
 constexpr std::string_view kDisposedJson =
@@ -222,6 +236,13 @@ napi_value makeResultFromTimelineHandle(napi_env env, nt_doc_status_t status, co
         std::string_view(nt_tl_last_output_ptr(handle), nt_tl_last_output_len(handle)));
 }
 
+napi_value makeResultFromExtraHandle(napi_env env, nt_doc_status_t status, const nt_extra_handle_t* handle) {
+    return makeCallResult(
+        env,
+        status,
+        std::string_view(nt_extra_last_output_ptr(handle), nt_extra_last_output_len(handle)));
+}
+
 void finalizeHandleBox(napi_env /*env*/, void* finalizeData, void* /*finalizeHint*/) {
     std::unique_ptr<NapiHandleBox> owned(static_cast<NapiHandleBox*>(finalizeData));
 }
@@ -240,6 +261,10 @@ void finalizeStoryboardHandleBox(napi_env /*env*/, void* finalizeData, void* /*f
 
 void finalizeTimelineHandleBox(napi_env /*env*/, void* finalizeData, void* /*finalizeHint*/) {
     std::unique_ptr<NapiTimelineHandleBox> owned(static_cast<NapiTimelineHandleBox*>(finalizeData));
+}
+
+void finalizeExtraHandleBox(napi_env /*env*/, void* finalizeData, void* /*finalizeHint*/) {
+    std::unique_ptr<NapiExtraHandleBox> owned(static_cast<NapiExtraHandleBox*>(finalizeData));
 }
 
 NapiHandleBox* unwrapBox(napi_env env, napi_value thisArg) {
@@ -280,6 +305,14 @@ NapiTimelineHandleBox* unwrapTimelineBox(napi_env env, napi_value thisArg) {
         return nullptr;
     }
     return static_cast<NapiTimelineHandleBox*>(raw);
+}
+
+NapiExtraHandleBox* unwrapExtraBox(napi_env env, napi_value thisArg) {
+    void* raw = nullptr;
+    if (napi_unwrap(env, thisArg, &raw) != napi_ok) {
+        return nullptr;
+    }
+    return static_cast<NapiExtraHandleBox*>(raw);
 }
 
 // ── Phase 0 Smoke handle methods ────────────────────────────────────────────
@@ -1831,6 +1864,429 @@ napi_value statelessAreTimelineOpsIndependent(napi_env env, napi_callback_info i
     return makeResultFromTimelineHandle(env, status, handle.get());
 }
 
+// ── Phase 5 Extra Document Cores (sketch/image_document, application, jsscript, game, model3d, text-document) ──
+
+napi_value extraHandleApplyOp(napi_env env, napi_callback_info info) {
+    size_t argc = 3;
+    napi_value argv[3] = {nullptr, nullptr, nullptr};
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, &argc, argv, &thisArg, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    NapiExtraHandleBox* box = unwrapExtraBox(env, thisArg);
+    if (box == nullptr || !box->handle) {
+        return makeCallResult(env, NT_DOC_ERR_DISPOSED, kDisposedJson);
+    }
+    if (argc < 2U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "applyOp(opJson, idSeed, batchOpIndex?) requires at least 2 arguments");
+        return nullptr;
+    }
+    std::string opJson;
+    std::string idSeed;
+    std::uint64_t batchOpIndex = 0;
+    if (!readUtf8String(env, argv[0], opJson) ||
+        !readUtf8String(env, argv[1], idSeed) ||
+        !readOptionalUint64(env, argc, argv, 2U, 0, batchOpIndex)) {
+        return nullptr;
+    }
+    const nt_doc_status_t status = nt_extra_apply_op(
+        box->handle.get(),
+        opJson.data(), opJson.size(),
+        idSeed.data(), idSeed.size(),
+        batchOpIndex);
+    return makeResultFromExtraHandle(env, status, box->handle.get());
+}
+
+napi_value extraHandleApplyBatch(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value argv[2] = {nullptr, nullptr};
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, &argc, argv, &thisArg, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    NapiExtraHandleBox* box = unwrapExtraBox(env, thisArg);
+    if (box == nullptr || !box->handle) {
+        return makeCallResult(env, NT_DOC_ERR_DISPOSED, kDisposedJson);
+    }
+    if (argc < 2U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "applyBatch(opsJson, idSeed) requires 2 arguments");
+        return nullptr;
+    }
+    std::string opsJson;
+    std::string idSeed;
+    if (!readUtf8String(env, argv[0], opsJson) ||
+        !readUtf8String(env, argv[1], idSeed)) {
+        return nullptr;
+    }
+    const nt_doc_status_t status = nt_extra_apply_batch(
+        box->handle.get(),
+        opsJson.data(), opsJson.size(),
+        idSeed.data(), idSeed.size());
+    return makeResultFromExtraHandle(env, status, box->handle.get());
+}
+
+napi_value extraHandleApplyDelta(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value argv[1] = {nullptr};
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, &argc, argv, &thisArg, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    NapiExtraHandleBox* box = unwrapExtraBox(env, thisArg);
+    if (box == nullptr || !box->handle) {
+        return makeCallResult(env, NT_DOC_ERR_DISPOSED, kDisposedJson);
+    }
+    if (argc < 1U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "applyDelta(deltaJson) requires 1 argument");
+        return nullptr;
+    }
+    std::string deltaJson;
+    if (!readUtf8String(env, argv[0], deltaJson)) {
+        return nullptr;
+    }
+    const nt_doc_status_t status = nt_extra_apply_delta(
+        box->handle.get(), deltaJson.data(), deltaJson.size());
+    return makeResultFromExtraHandle(env, status, box->handle.get());
+}
+
+napi_value extraHandleGetSnapshot(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value argv[1] = {nullptr};
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, &argc, argv, &thisArg, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    NapiExtraHandleBox* box = unwrapExtraBox(env, thisArg);
+    if (box == nullptr || !box->handle) {
+        return makeCallResult(env, NT_DOC_ERR_DISPOSED, kDisposedJson);
+    }
+    std::int32_t indent = 0;
+    if (!readInt32OrDefault(env, argc, argv, 0U, 0, indent)) {
+        return nullptr;
+    }
+    const nt_doc_status_t status = nt_extra_get_snapshot(box->handle.get(), indent);
+    return makeResultFromExtraHandle(env, status, box->handle.get());
+}
+
+napi_value extraHandleIsDisposed(napi_env env, napi_callback_info info) {
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, nullptr, nullptr, &thisArg, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    NapiExtraHandleBox* box = unwrapExtraBox(env, thisArg);
+    const bool disposed = (box == nullptr || !box->handle || nt_extra_is_disposed(box->handle.get()) != 0);
+    napi_value result = nullptr;
+    (void)napi_get_boolean(env, disposed, &result);
+    return result;
+}
+
+napi_value extraHandleDispose(napi_env env, napi_callback_info info) {
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, nullptr, nullptr, &thisArg, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    NapiExtraHandleBox* box = unwrapExtraBox(env, thisArg);
+    if (box != nullptr && box->handle) {
+        box->handle.reset();
+    }
+    napi_value undef = nullptr;
+    (void)napi_get_undefined(env, &undef);
+    return undef;
+}
+
+napi_value createExtraHandle(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value argv[2] = {nullptr, nullptr};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    if (argc < 1U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "createExtraHandle(kind, initialJson?) requires kind");
+        return nullptr;
+    }
+    std::string kind;
+    std::string initialJson;
+    if (!readUtf8String(env, argv[0], kind) ||
+        !readOptionalUtf8String(env, argc, argv, 1U, initialJson)) {
+        return nullptr;
+    }
+    UniqueExtraHandle rawHandle(nt_extra_create(kind.data(), kind.size()));
+    if (!rawHandle) {
+        napi_throw_error(env, "ERR_INVALID_KIND", "Unsupported extra document kind or allocation failure");
+        return nullptr;
+    }
+    if (!initialJson.empty()) {
+        const nt_doc_status_t initStatus = nt_extra_init(
+            rawHandle.get(), initialJson.data(), initialJson.size());
+        if (initStatus != NT_DOC_OK) {
+            const std::string errMsg(
+                nt_extra_last_output_ptr(rawHandle.get()),
+                nt_extra_last_output_len(rawHandle.get()));
+            napi_throw_error(env, "ERR_INVALID_DOCUMENT", errMsg.c_str());
+            return nullptr;
+        }
+    }
+
+    napi_value jsHandle = nullptr;
+    if (napi_create_object(env, &jsHandle) != napi_ok) {
+        return nullptr;
+    }
+    const napi_property_descriptor methods[] = {
+        {"applyOp", nullptr, extraHandleApplyOp, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"applyBatch", nullptr, extraHandleApplyBatch, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"applyDelta", nullptr, extraHandleApplyDelta, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"getSnapshot", nullptr, extraHandleGetSnapshot, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"isDisposed", nullptr, extraHandleIsDisposed, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"dispose", nullptr, extraHandleDispose, nullptr, nullptr, nullptr, napi_default, nullptr},
+    };
+    if (napi_define_properties(env, jsHandle, sizeof(methods) / sizeof(methods[0]), methods) != napi_ok) {
+        return nullptr;
+    }
+
+    auto box = std::make_unique<NapiExtraHandleBox>();
+    box->handle = std::move(rawHandle);
+    if (napi_wrap(env, jsHandle, box.get(), finalizeExtraHandleBox, nullptr, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    (void)box.release();
+    return jsHandle;
+}
+
+napi_value statelessEvaluateExtraOp(napi_env env, napi_callback_info info) {
+    size_t argc = 5;
+    napi_value argv[5] = {nullptr, nullptr, nullptr, nullptr, nullptr};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    if (argc < 4U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "evaluateExtraOp(kind, initialJson, opJson, idSeed, batchOpIndex?) requires at least 4 arguments");
+        return nullptr;
+    }
+    std::string kind;
+    std::string initialJson;
+    std::string opJson;
+    std::string idSeed;
+    std::uint64_t batchOpIndex = 0;
+    if (!readUtf8String(env, argv[0], kind) ||
+        !readUtf8String(env, argv[1], initialJson) ||
+        !readUtf8String(env, argv[2], opJson) ||
+        !readUtf8String(env, argv[3], idSeed) ||
+        !readOptionalUint64(env, argc, argv, 4U, 0, batchOpIndex)) {
+        return nullptr;
+    }
+    UniqueExtraHandle handle(nt_extra_create(kind.data(), kind.size()));
+    if (!handle) {
+        return makeCallResult(env, NT_DOC_ERR_INVALID_ARGUMENT, R"({"ok":false,"error":{"code":"invalid_kind","message":"Unsupported extra document kind"}})");
+    }
+    if (!initialJson.empty()) {
+        const nt_doc_status_t initStatus = nt_extra_init(handle.get(), initialJson.data(), initialJson.size());
+        if (initStatus != NT_DOC_OK) {
+            return makeResultFromExtraHandle(env, initStatus, handle.get());
+        }
+    }
+    const nt_doc_status_t status = nt_extra_apply_op(
+        handle.get(),
+        opJson.data(), opJson.size(),
+        idSeed.data(), idSeed.size(),
+        batchOpIndex);
+    return makeResultFromExtraHandle(env, status, handle.get());
+}
+
+napi_value statelessEvaluateExtraBatch(napi_env env, napi_callback_info info) {
+    size_t argc = 4;
+    napi_value argv[4] = {nullptr, nullptr, nullptr, nullptr};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    if (argc < 4U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "evaluateExtraBatch(kind, initialJson, opsJson, idSeed) requires 4 arguments");
+        return nullptr;
+    }
+    std::string kind;
+    std::string initialJson;
+    std::string opsJson;
+    std::string idSeed;
+    if (!readUtf8String(env, argv[0], kind) ||
+        !readUtf8String(env, argv[1], initialJson) ||
+        !readUtf8String(env, argv[2], opsJson) ||
+        !readUtf8String(env, argv[3], idSeed)) {
+        return nullptr;
+    }
+    UniqueExtraHandle handle(nt_extra_create(kind.data(), kind.size()));
+    if (!handle) {
+        return makeCallResult(env, NT_DOC_ERR_INVALID_ARGUMENT, R"({"ok":false,"error":{"code":"invalid_kind","message":"Unsupported extra document kind"}})");
+    }
+    if (!initialJson.empty()) {
+        const nt_doc_status_t initStatus = nt_extra_init(handle.get(), initialJson.data(), initialJson.size());
+        if (initStatus != NT_DOC_OK) {
+            return makeResultFromExtraHandle(env, initStatus, handle.get());
+        }
+    }
+    const nt_doc_status_t status = nt_extra_apply_batch(
+        handle.get(),
+        opsJson.data(), opsJson.size(),
+        idSeed.data(), idSeed.size());
+    return makeResultFromExtraHandle(env, status, handle.get());
+}
+
+napi_value statelessApplyExtraDelta(napi_env env, napi_callback_info info) {
+    size_t argc = 3;
+    napi_value argv[3] = {nullptr, nullptr, nullptr};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    if (argc < 3U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "applyExtraDelta(kind, initialJson, deltaJson) requires 3 arguments");
+        return nullptr;
+    }
+    std::string kind;
+    std::string initialJson;
+    std::string deltaJson;
+    if (!readUtf8String(env, argv[0], kind) ||
+        !readUtf8String(env, argv[1], initialJson) ||
+        !readUtf8String(env, argv[2], deltaJson)) {
+        return nullptr;
+    }
+    UniqueExtraHandle handle(nt_extra_create(kind.data(), kind.size()));
+    if (!handle) {
+        return makeCallResult(env, NT_DOC_ERR_INVALID_ARGUMENT, R"({"ok":false,"error":{"code":"invalid_kind","message":"Unsupported extra document kind"}})");
+    }
+    if (!initialJson.empty()) {
+        const nt_doc_status_t initStatus = nt_extra_init(handle.get(), initialJson.data(), initialJson.size());
+        if (initStatus != NT_DOC_OK) {
+            return makeResultFromExtraHandle(env, initStatus, handle.get());
+        }
+    }
+    const nt_doc_status_t status = nt_extra_apply_delta(
+        handle.get(), deltaJson.data(), deltaJson.size());
+    return makeResultFromExtraHandle(env, status, handle.get());
+}
+
+napi_value statelessApplyJsonPatch(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value argv[2] = {nullptr, nullptr};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    if (argc < 2U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "applyJsonPatch(docJson, patchJson) requires 2 arguments");
+        return nullptr;
+    }
+    std::string docJson;
+    std::string patchJson;
+    if (!readUtf8String(env, argv[0], docJson) ||
+        !readUtf8String(env, argv[1], patchJson)) {
+        return nullptr;
+    }
+    UniqueExtraHandle handle(nt_extra_create("application", 11));
+    if (!handle) {
+        return makeCallResult(env, NT_DOC_ERR_OUT_OF_MEMORY, kOomJson);
+    }
+    const nt_doc_status_t status = nt_extra_apply_json_patch(
+        handle.get(), docJson.data(), docJson.size(), patchJson.data(), patchJson.size());
+    return makeResultFromExtraHandle(env, status, handle.get());
+}
+
+napi_value statelessComputeJsonPatch(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value argv[2] = {nullptr, nullptr};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    if (argc < 2U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "computeJsonPatch(beforeJson, afterJson) requires 2 arguments");
+        return nullptr;
+    }
+    std::string beforeJson;
+    std::string afterJson;
+    if (!readUtf8String(env, argv[0], beforeJson) ||
+        !readUtf8String(env, argv[1], afterJson)) {
+        return nullptr;
+    }
+    UniqueExtraHandle handle(nt_extra_create("application", 11));
+    if (!handle) {
+        return makeCallResult(env, NT_DOC_ERR_OUT_OF_MEMORY, kOomJson);
+    }
+    const nt_doc_status_t status = nt_extra_compute_json_patch(
+        handle.get(), beforeJson.data(), beforeJson.size(), afterJson.data(), afterJson.size());
+    return makeResultFromExtraHandle(env, status, handle.get());
+}
+
+napi_value statelessApplyUnifiedDiff(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value argv[2] = {nullptr, nullptr};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    if (argc < 2U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "applyUnifiedDiff(beforeText, diffText) requires 2 arguments");
+        return nullptr;
+    }
+    std::string beforeText;
+    std::string diffText;
+    if (!readUtf8String(env, argv[0], beforeText) ||
+        !readUtf8String(env, argv[1], diffText)) {
+        return nullptr;
+    }
+    UniqueExtraHandle handle(nt_extra_create("text-document", 13));
+    if (!handle) {
+        return makeCallResult(env, NT_DOC_ERR_OUT_OF_MEMORY, kOomJson);
+    }
+    const nt_doc_status_t status = nt_extra_apply_unified_diff(
+        handle.get(), beforeText.data(), beforeText.size(), diffText.data(), diffText.size());
+    return makeResultFromExtraHandle(env, status, handle.get());
+}
+
+napi_value statelessComputeUnifiedDiff(napi_env env, napi_callback_info info) {
+    size_t argc = 3;
+    napi_value argv[3] = {nullptr, nullptr, nullptr};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    if (argc < 2U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "computeUnifiedDiff(beforeText, afterText, contextLines?) requires at least 2 arguments");
+        return nullptr;
+    }
+    std::string beforeText;
+    std::string afterText;
+    std::int32_t contextLines = 3;
+    if (!readUtf8String(env, argv[0], beforeText) ||
+        !readUtf8String(env, argv[1], afterText) ||
+        !readInt32OrDefault(env, argc, argv, 2U, 3, contextLines)) {
+        return nullptr;
+    }
+    UniqueExtraHandle handle(nt_extra_create("text-document", 13));
+    if (!handle) {
+        return makeCallResult(env, NT_DOC_ERR_OUT_OF_MEMORY, kOomJson);
+    }
+    const nt_doc_status_t status = nt_extra_compute_unified_diff(
+        handle.get(), beforeText.data(), beforeText.size(), afterText.data(), afterText.size(), contextLines);
+    return makeResultFromExtraHandle(env, status, handle.get());
+}
+
+napi_value statelessInvertUnifiedDiff(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value argv[1] = {nullptr};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return nullptr;
+    }
+    if (argc < 1U) {
+        napi_throw_type_error(env, "ERR_MISSING_ARGS", "invertUnifiedDiff(diffText) requires 1 argument");
+        return nullptr;
+    }
+    std::string diffText;
+    if (!readUtf8String(env, argv[0], diffText)) {
+        return nullptr;
+    }
+    UniqueExtraHandle handle(nt_extra_create("text-document", 13));
+    if (!handle) {
+        return makeCallResult(env, NT_DOC_ERR_OUT_OF_MEMORY, kOomJson);
+    }
+    const nt_doc_status_t status = nt_extra_invert_unified_diff(
+        handle.get(), diffText.data(), diffText.size());
+    return makeResultFromExtraHandle(env, status, handle.get());
+}
+
 napi_value initAddon(napi_env env, napi_value exports) {
     napi_value abiVersionVal = nullptr;
     napi_value backendVal = nullptr;
@@ -1864,6 +2320,15 @@ napi_value initAddon(napi_env env, napi_value exports) {
         {"evaluateTimelineBatch", nullptr, statelessEvaluateTimelineBatch, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"applyTimelineDelta", nullptr, statelessApplyTimelineDelta, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"areTimelineOpsIndependent", nullptr, statelessAreTimelineOpsIndependent, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"createExtraHandle", nullptr, createExtraHandle, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"evaluateExtraOp", nullptr, statelessEvaluateExtraOp, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"evaluateExtraBatch", nullptr, statelessEvaluateExtraBatch, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"applyExtraDelta", nullptr, statelessApplyExtraDelta, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"applyJsonPatch", nullptr, statelessApplyJsonPatch, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"computeJsonPatch", nullptr, statelessComputeJsonPatch, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"applyUnifiedDiff", nullptr, statelessApplyUnifiedDiff, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"computeUnifiedDiff", nullptr, statelessComputeUnifiedDiff, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"invertUnifiedDiff", nullptr, statelessInvertUnifiedDiff, nullptr, nullptr, nullptr, napi_default, nullptr},
     };
     if (napi_define_properties(env, exports, sizeof(props) / sizeof(props[0]), props) != napi_ok) {
         return nullptr;

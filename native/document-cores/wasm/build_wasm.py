@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build code-split wasm32 document cores (smoke, workflow, script, storyboard, timeline) from native/document-cores/."""
+"""Build code-split wasm32 document cores (smoke, workflow, script, storyboard, timeline, extras) from native/document-cores/."""
 import argparse
 import json
 import os
@@ -127,6 +127,41 @@ TIMELINE_SOURCES = [
     "timeline/timeline_c_abi.cpp",
 ]
 
+EXTRAS_EXPORTED_FUNCTIONS = [
+    "_malloc",
+    "_free",
+    "_nt_extra_create",
+    "_nt_extra_dispose",
+    "_nt_extra_destroy",
+    "_nt_extra_is_disposed",
+    "_nt_extra_init",
+    "_nt_extra_apply_op",
+    "_nt_extra_apply_batch",
+    "_nt_extra_apply_delta",
+    "_nt_extra_get_snapshot",
+    "_nt_extra_apply_json_patch",
+    "_nt_extra_compute_json_patch",
+    "_nt_extra_apply_unified_diff",
+    "_nt_extra_compute_unified_diff",
+    "_nt_extra_invert_unified_diff",
+    "_nt_extra_last_output_ptr",
+    "_nt_extra_last_output_len",
+]
+
+EXTRAS_SOURCES = [
+    "common/save_json.cpp",
+    "common/id_seed.cpp",
+    "common/patch_engine.cpp",
+    "extras/sketch_core.cpp",
+    "extras/application_core.cpp",
+    "extras/jsscript_core.cpp",
+    "extras/game_core.cpp",
+    "extras/model3d_core.cpp",
+    "extras/text_document_core.cpp",
+    "extras/extras_core.cpp",
+    "extras/extras_c_abi.cpp",
+]
+
 COMPILE_FLAGS = [
     "-std=c++20",
     "-O2",
@@ -241,7 +276,7 @@ def main() -> int:
     parser.add_argument("--nlohmann-include", type=Path, default=None, help="Include directory containing nlohmann/json.hpp")
     parser.add_argument(
         "--target",
-        choices=("all", "smoke", "workflow", "script", "storyboard", "timeline"),
+        choices=("all", "smoke", "workflow", "script", "storyboard", "timeline", "extras"),
         default="all",
         help="Which code-split wasm module(s) to build (default: all)",
     )
@@ -331,6 +366,22 @@ def main() -> int:
             sources=TIMELINE_SOURCES,
             exported_functions=TIMELINE_EXPORTED_FUNCTIONS,
             manifest_name="timeline.build.json",
+            compiler=compiler,
+            env=env,
+            core_root=core_root,
+            nlohmann_inc=nlohmann_inc,
+            out_dir=out_dir,
+            version_line=version_line,
+        )
+        if rc != 0:
+            return rc
+
+    if args.target in ("all", "extras"):
+        rc = build_target(
+            name="extras",
+            sources=EXTRAS_SOURCES,
+            exported_functions=EXTRAS_EXPORTED_FUNCTIONS,
+            manifest_name="extras.build.json",
             compiler=compiler,
             env=env,
             core_root=core_root,

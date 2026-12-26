@@ -5,6 +5,9 @@ import { resolve } from "node:path";
 import type {
   DocumentCoreCallResult,
   DocumentCoreModule,
+  ExtraCoreModule,
+  ExtraDocumentHandle,
+  ExtraDocumentKindInput,
   LoadDocumentCoreOptions,
   ScriptCoreModule,
   ScriptDocumentHandle,
@@ -21,6 +24,9 @@ export {
   type DocumentCoreBackendKind,
   type DocumentCoreCallResult,
   type DocumentCoreModule,
+  type ExtraCoreModule,
+  type ExtraDocumentHandle,
+  type ExtraDocumentKindInput,
   type LoadDocumentCoreOptions,
   type NtDocStatus,
   type ScriptCoreModule,
@@ -55,6 +61,9 @@ interface WasmPackageModule {
   loadTimelineWasmCore(options?: {
     readonly wasmBinary?: Uint8Array;
   }): Promise<TimelineCoreModule>;
+  loadExtraWasmCore(options?: {
+    readonly wasmBinary?: Uint8Array;
+  }): Promise<ExtraCoreModule>;
 }
 
 /**
@@ -109,6 +118,15 @@ interface RawNapiAddonShape {
   readonly evaluateTimelineBatch?: unknown;
   readonly applyTimelineDelta?: unknown;
   readonly areTimelineOpsIndependent?: unknown;
+  readonly createExtraHandle?: unknown;
+  readonly evaluateExtraOp?: unknown;
+  readonly evaluateExtraBatch?: unknown;
+  readonly applyExtraDelta?: unknown;
+  readonly applyJsonPatch?: unknown;
+  readonly computeJsonPatch?: unknown;
+  readonly applyUnifiedDiff?: unknown;
+  readonly computeUnifiedDiff?: unknown;
+  readonly invertUnifiedDiff?: unknown;
 }
 
 function hasAddonShape(cause: unknown): cause is RawNapiAddonShape {
@@ -185,6 +203,25 @@ function isValidTimelineCoreModule(cause: unknown): cause is TimelineCoreModule 
     typeof cause.evaluateTimelineBatch === "function" &&
     typeof cause.applyTimelineDelta === "function" &&
     typeof cause.areTimelineOpsIndependent === "function"
+  );
+}
+
+function isValidExtraCoreModule(cause: unknown): cause is ExtraCoreModule {
+  if (!hasAddonShape(cause)) {
+    return false;
+  }
+  return (
+    (cause.backend === "napi" || cause.backend === "wasm") &&
+    typeof cause.abiVersion === "number" &&
+    typeof cause.createExtraHandle === "function" &&
+    typeof cause.evaluateExtraOp === "function" &&
+    typeof cause.evaluateExtraBatch === "function" &&
+    typeof cause.applyExtraDelta === "function" &&
+    typeof cause.applyJsonPatch === "function" &&
+    typeof cause.computeJsonPatch === "function" &&
+    typeof cause.applyUnifiedDiff === "function" &&
+    typeof cause.computeUnifiedDiff === "function" &&
+    typeof cause.invertUnifiedDiff === "function"
   );
 }
 
@@ -682,4 +719,152 @@ export async function areTimelineOpsIndependent(
 ): Promise<DocumentCoreCallResult> {
   const mod = await loadTimelineCore(options);
   return mod.areTimelineOpsIndependent(opA, opB);
+}
+
+/**
+ * Attempts to load the native N-API v8 extra cores addon. Returns `null`
+ * when no matching `.node` addon is installed on this host.
+ */
+export function tryLoadNapiExtraCore(
+  options?: Pick<LoadDocumentCoreOptions, "napiPath">
+): ExtraCoreModule | null {
+  const loaded = tryLoadRawNapiAddon(options);
+  if (loaded === null) {
+    return null;
+  }
+  if (!isValidExtraCoreModule(loaded)) {
+    if (options?.napiPath ?? process.env.NODETOOL_DOCUMENT_CORES_NAPI_PATH) {
+      throw new Error("Invalid N-API extra core module");
+    }
+    return null;
+  }
+  return loaded;
+}
+
+/**
+ * Loads the code-split WebAssembly extra document cores (`extras.wasm`).
+ */
+export async function loadExtraWasmCore(
+  options?: Pick<LoadDocumentCoreOptions, "wasmBinary">
+): Promise<ExtraCoreModule> {
+  const mod = await importWasmPackage();
+  return mod.loadExtraWasmCore(options);
+}
+
+export async function loadWasmExtraCore(
+  options?: Pick<LoadDocumentCoreOptions, "wasmBinary">
+): Promise<ExtraCoreModule> {
+  return loadExtraWasmCore(options);
+}
+
+/**
+ * Loads the Phase 5 extra document cores module (`image_document`/`sketch`,
+ * `application`, `jsscript`, `game`, `model3d`, `text-document`): uses the
+ * native N-API v8 addon when present, falling back to code-split `extras.wasm`.
+ */
+export async function loadExtraCore(
+  options?: LoadDocumentCoreOptions
+): Promise<ExtraCoreModule> {
+  if (options?.preferBackend === "wasm") {
+    return loadExtraWasmCore({ wasmBinary: options.wasmBinary });
+  }
+
+  const nativeCore = tryLoadNapiExtraCore({ napiPath: options?.napiPath });
+  if (nativeCore !== null) {
+    return nativeCore;
+  }
+
+  if (options?.preferBackend === "napi") {
+    const pkg = resolvePlatformPackageName() ?? `${process.platform}-${process.arch}`;
+    throw new Error(`Native N-API extra core is unavailable for ${pkg}`);
+  }
+
+  return loadExtraWasmCore({ wasmBinary: options?.wasmBinary });
+}
+
+export async function createExtraHandle(
+  kind: ExtraDocumentKindInput,
+  initialJson?: string,
+  options?: LoadDocumentCoreOptions
+): Promise<ExtraDocumentHandle> {
+  const mod = await loadExtraCore(options);
+  return mod.createExtraHandle(kind, initialJson);
+}
+
+export async function evaluateExtraOp(
+  kind: ExtraDocumentKindInput,
+  initialJson: string,
+  opJson: string,
+  idSeed: string,
+  batchOpIndex = 0,
+  options?: LoadDocumentCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadExtraCore(options);
+  return mod.evaluateExtraOp(kind, initialJson, opJson, idSeed, batchOpIndex);
+}
+
+export async function evaluateExtraBatch(
+  kind: ExtraDocumentKindInput,
+  initialJson: string,
+  opsJson: string,
+  idSeed: string,
+  options?: LoadDocumentCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadExtraCore(options);
+  return mod.evaluateExtraBatch(kind, initialJson, opsJson, idSeed);
+}
+
+export async function applyExtraDelta(
+  kind: ExtraDocumentKindInput,
+  initialJson: string,
+  deltaJson: string,
+  options?: LoadDocumentCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadExtraCore(options);
+  return mod.applyExtraDelta(kind, initialJson, deltaJson);
+}
+
+export async function applyJsonPatch(
+  docJson: string,
+  patchJson: string,
+  options?: LoadDocumentCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadExtraCore(options);
+  return mod.applyJsonPatch(docJson, patchJson);
+}
+
+export async function computeJsonPatch(
+  beforeJson: string,
+  afterJson: string,
+  options?: LoadDocumentCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadExtraCore(options);
+  return mod.computeJsonPatch(beforeJson, afterJson);
+}
+
+export async function applyUnifiedDiff(
+  beforeText: string,
+  diffText: string,
+  options?: LoadDocumentCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadExtraCore(options);
+  return mod.applyUnifiedDiff(beforeText, diffText);
+}
+
+export async function computeUnifiedDiff(
+  beforeText: string,
+  afterText: string,
+  contextLines = 3,
+  options?: LoadDocumentCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadExtraCore(options);
+  return mod.computeUnifiedDiff(beforeText, afterText, contextLines);
+}
+
+export async function invertUnifiedDiff(
+  diffText: string,
+  options?: LoadDocumentCoreOptions
+): Promise<DocumentCoreCallResult> {
+  const mod = await loadExtraCore(options);
+  return mod.invertUnifiedDiff(diffText);
 }

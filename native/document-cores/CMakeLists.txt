@@ -46,6 +46,7 @@ endif()
 add_library(nodetool_document_cores_common STATIC
     common/save_json.cpp
     common/id_seed.cpp
+    common/patch_engine.cpp
     common/smoke_core.cpp
     common/c_abi.cpp)
 target_include_directories(nodetool_document_cores_common
@@ -105,6 +106,25 @@ if(NOT MSVC)
     target_compile_options(nodetool_timeline_core PRIVATE -Wall -Wextra -Werror)
 endif()
 
+# Qt-free, codec-free, zip-free, Blender-free, Jolt-free C++20 extra document cores
+# (image_document/sketch, application, jsscript, game, model3d, text-document).
+add_library(nodetool_extra_cores STATIC
+    extras/sketch_core.cpp
+    extras/application_core.cpp
+    extras/jsscript_core.cpp
+    extras/game_core.cpp
+    extras/model3d_core.cpp
+    extras/text_document_core.cpp
+    extras/extras_core.cpp
+    extras/extras_c_abi.cpp)
+target_include_directories(nodetool_extra_cores
+    PUBLIC "${CMAKE_CURRENT_LIST_DIR}")
+target_compile_features(nodetool_extra_cores PUBLIC cxx_std_20)
+target_link_libraries(nodetool_extra_cores PUBLIC nodetool_document_cores_common)
+if(NOT MSVC)
+    target_compile_options(nodetool_extra_cores PRIVATE -Wall -Wextra -Werror)
+endif()
+
 if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
     add_executable(tst_document_cores_common tests/tst_document_cores_common.cpp)
     target_link_libraries(tst_document_cores_common PRIVATE nodetool_document_cores_common)
@@ -140,6 +160,13 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
         target_compile_options(tst_timeline_core PRIVATE -Wall -Wextra -Werror)
     endif()
     add_test(NAME timeline_core COMMAND tst_timeline_core)
+
+    add_executable(tst_extra_cores tests/tst_extra_cores.cpp)
+    target_link_libraries(tst_extra_cores PRIVATE nodetool_extra_cores)
+    if(NOT MSVC)
+        target_compile_options(tst_extra_cores PRIVATE -Wall -Wextra -Werror)
+    endif()
+    add_test(NAME extra_cores COMMAND tst_extra_cores)
 endif()
 
 if(NODETOOL_DOCUMENT_CORES_BUILD_CLI)
@@ -172,6 +199,12 @@ if(NODETOOL_DOCUMENT_CORES_BUILD_CLI)
     if(NOT MSVC)
         target_compile_options(document_cores_timeline_cli PRIVATE -Wall -Wextra -Werror)
     endif()
+
+    add_executable(document_cores_extra_cli tests/extra_cli.cpp)
+    target_link_libraries(document_cores_extra_cli PRIVATE nodetool_extra_cores)
+    if(NOT MSVC)
+        target_compile_options(document_cores_extra_cli PRIVATE -Wall -Wextra -Werror)
+    endif()
 endif()
 
 if(NODETOOL_DOCUMENT_CORES_BUILD_NAPI)
@@ -197,7 +230,8 @@ if(NODETOOL_DOCUMENT_CORES_BUILD_NAPI)
         nodetool_workflow_core
         nodetool_script_core
         nodetool_storyboard_core
-        nodetool_timeline_core)
+        nodetool_timeline_core
+        nodetool_extra_cores)
     target_include_directories(nodetool_document_cores_napi SYSTEM PRIVATE "${NODETOOL_NODE_INCLUDE_DIR}")
     set_target_properties(nodetool_document_cores_napi PROPERTIES
         PREFIX ""
