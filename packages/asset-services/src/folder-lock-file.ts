@@ -62,7 +62,6 @@ import { hostname, uptime } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { createLogger } from "@nodetool-ai/config";
-import { isCallable } from "@nodetool-ai/protocol";
 import {
   getDbType,
   getFolderLockOps,
@@ -569,13 +568,14 @@ class LockFile {
       (info.ino === expected.ino && info.dev === expected.dev);
     if (info.isDirectory()) {
       const removeEmptyDir = async (dir: string): Promise<void> => {
-        if (!isCallable(this.ops.rmdir)) {
+        const rmdir: FolderLockOps["rmdir"] | undefined = this.ops.rmdir;
+        if (!rmdir) {
           log.warn("Preserving legacy folder lock guard directory because FolderLockOps.rmdir is unavailable", {
             path: dir
           });
           return;
         }
-        await this.ops.rmdir(dir);
+        await rmdir(dir);
       };
       if (expected.directory && sameFile) {
         await removeEmptyDir(removed).catch(() => undefined);
