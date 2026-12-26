@@ -62,6 +62,12 @@ target_link_libraries(nodetool-daemon PRIVATE nodetool_daemon_server)
 if(NOT MSVC)
     target_compile_options(nodetool-daemon PRIVATE -Wall -Wextra)
 endif()
+if(UNIX AND NOT APPLE)
+    set_target_properties(nodetool-daemon PROPERTIES
+        BUILD_RPATH "$ORIGIN/lib"
+        INSTALL_RPATH "$ORIGIN/lib"
+        BUILD_WITH_INSTALL_RPATH ON)
+endif()
 
 # Runtime table descriptors and migration list (T1): staged beside migrate.bin
 # without relinking the daemon.

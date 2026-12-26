@@ -525,10 +525,14 @@ void testWriterLockSymlink(const fs::path& dir) {
         CHECK(held.has_value() && std::holds_alternative<WriterLock>(held.value()));
         const auto active = WriterLock::readActiveHolder(dir);
         CHECK(active.has_value() && active.value().has_value());
-        if (active && active.value()) {
-            CHECK(active.value()->pid == currentPid());
-            CHECK(active.value()->instanceId == "live-inst");
-            CHECK(active.value()->database == "nodetool.sqlite3");
+        if (active) {
+            const auto& maybeHolder = active.value();
+            if (maybeHolder.has_value()) {
+                const auto& holder = *maybeHolder;
+                CHECK(holder.pid == currentPid());
+                CHECK(holder.instanceId == "live-inst");
+                CHECK(holder.database == "nodetool.sqlite3");
+            }
         }
     }
 }

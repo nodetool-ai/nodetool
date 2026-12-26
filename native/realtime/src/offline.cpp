@@ -514,14 +514,26 @@ OfflineResult runOffline(std::string_view json, const OfflineOptions& options) {
             const auto& value = parameter["value"];
             snapshot.push_back(value.is_boolean() ? (value.get<bool>() ? 1.0f : 0.0f) : value.get<float>());
         }
-        // Export only device audio sinks; analysis tap sinks feed AnalysisProcessor
-        // directly and do not produce standalone WAV tracks.
-        std::vector<unsigned> deviceSinks;
+        // Export every audio sink that is not dedicated to an analysis tap
+        // (device, record, and non-analysis tap sinks all produce WAV tracks;
+        // sinks referenced by plan["analysis"] entries feed AnalysisProcessor
+        // directly).
+        std::vector<unsigned> analysisTapSinks;
+        if (plan.contains("analysis") && plan["analysis"].is_array()) {
+            for (const auto& entry : plan["analysis"]) {
+                if (entry.contains("tap") && entry["tap"].is_number_unsigned()) {
+                    analysisTapSinks.push_back(entry["tap"].get<unsigned>());
+                }
+            }
+        }
+        std::vector<unsigned> exportSinks;
         const auto& sinks = plan["audio"]["sinks"];
         for (unsigned i = 0; i < sinks.size(); ++i) {
-            if (sinks[i]["kind"] == "device") { deviceSinks.push_back(i); }
+            if (std::find(analysisTapSinks.begin(), analysisTapSinks.end(), i) == analysisTapSinks.end()) {
+                exportSinks.push_back(i);
+            }
         }
-        const auto exportTrackCount = std::max<unsigned>(1u, static_cast<unsigned>(deviceSinks.size()));
+        const auto exportTrackCount = std::max<unsigned>(1u, static_cast<unsigned>(exportSinks.size()));
         if (isCancelled()) { throw OfflineCancelled{}; }
         // A control-only graph exports a silent session-layout track.
         std::array<float, 256> silence{};
@@ -632,11 +644,11 @@ OfflineResult runOffline(std::string_view json, const OfflineOptions& options) {
                 tick(*renderControl.executor, seconds, seconds - lastRenderTime, frame, width, height, signalBank, false);
                 lastRenderTime = seconds;
                 const unsigned exported = clock->exportedSamples(quantum);
-                if (deviceSinks.empty()) {
+                if (exportSinks.empty()) {
                     waves[0].writer->append(std::span<const float>(silence).first(static_cast<std::size_t>(channels) * 128), exported);
                 } else {
-                    for (std::size_t i = 0; i < deviceSinks.size(); ++i) {
-                        waves[i].writer->append(audio.executor->sink(deviceSinks[i]), exported);
+                    for (std::size_t i = 0; i < exportSinks.size(); ++i) {
+                        waves[i].writer->append(audio.executor->sink(exportSinks[i]), exported);
                     }
                 }
                 ++quantum;

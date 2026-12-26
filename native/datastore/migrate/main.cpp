@@ -964,8 +964,9 @@ std::string refusal(const fs::path& database, const std::string& instanceId, std
     for (;;) {
         const auto active = nodetool::datastore::WriterLock::readActiveHolder(dir);
         if (!active) return "writer.lock has no holder record: " + active.error().message;
-        if (!active.value().has_value()) return "writer.lock is not held";
-        const auto& holder = active.value().value();
+        const auto& maybeHolder = active.value();
+        if (!maybeHolder.has_value()) return "writer.lock is not held";
+        const auto& holder = *maybeHolder;
         if (holder.pid == 0) {
             if (Clock::now() >= deadline) {
                 return "writer.lock names process 0, and the parent is " + std::to_string(parent);

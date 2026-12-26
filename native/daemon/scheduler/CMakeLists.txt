@@ -39,3 +39,9 @@ endif()
 if(NOT MSVC)
     target_compile_options(nodetool-scheduler PRIVATE -Wall -Wextra)
 endif()
+if(UNIX AND NOT APPLE)
+    set_target_properties(nodetool-scheduler PROPERTIES
+        BUILD_RPATH "$ORIGIN/lib"
+        INSTALL_RPATH "$ORIGIN/lib"
+        BUILD_WITH_INSTALL_RPATH ON)
+endif()

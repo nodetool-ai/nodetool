@@ -123,7 +123,7 @@ void verifyOpenModelRepositoryWalCancel(const std::filesystem::path& parentRoot,
   });
 
   std::string waitResult;
-  const auto t0 = std::chrono::steady_clock::now();
+  std::chrono::milliseconds::rep elapsedMs = 0;
   try {
     auto engine = gr::js::createQuickJsEngine();
     engine->set(engine->global(), "__modelRoot", engine->string(root.string()));
@@ -139,10 +139,16 @@ void verifyOpenModelRepositoryWalCancel(const std::filesystem::path& parentRoot,
     gr::Guest guest(*engine, waitOpts);
     guest.load(std::vector<uint8_t>(bundleSource.begin(), bundleSource.end()), bundleName);
     engine->set(engine->global(), "__walCancelDbPath", engine->string(dbPath));
+    // Measure only the interrupted openModelRepository call, excluding QuickJS
+    // startup and bundle compilation time on busy CI runners.
+    const auto t0 = std::chrono::steady_clock::now();
     waitResult = engine->toString(engine->evaluateScript(
         "(() => { try { globalThis.__openModelRepository(globalThis.__walCancelDbPath, 'alice'); return 'unexpected'; } "
         "catch (e) { return (e.code || '') + ':' + (e.errstr || '') + ':' + (e.message || ''); } })()",
         "open-model-cancel.js"));
+    elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now() - t0)
+                    .count();
   } catch (...) {
     {
       std::lock_guard lock(cancelMu);
@@ -158,8 +164,6 @@ void verifyOpenModelRepositoryWalCancel(const std::filesystem::path& parentRoot,
     reader.join();
     throw;
   }
-  const auto elapsedMs =
-      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
   {
     std::lock_guard lock(cancelMu);
     cancelAborted = true;
@@ -174,7 +178,13 @@ void verifyOpenModelRepositoryWalCancel(const std::filesystem::path& parentRoot,
   reader.join();
 
   if (!enteredBusyWait || !interruptDone || busyHits.load() < 1 || elapsedMs >= 3000) {
-    throw std::runtime_error("openModelRepository did not interrupt pending busyWait promptly");
+    throw std::runtime_error(
+        "openModelRepository did not interrupt pending busyWait promptly (elapsedMs=" +
+        std::to_string(elapsedMs) +
+        ", enteredBusyWait=" + std::string(enteredBusyWait ? "true" : "false") +
+        ", interruptDone=" + std::string(interruptDone ? "true" : "false") +
+        ", busyHits=" + std::to_string(busyHits.load()) +
+        ", waitResult=" + waitResult + ")");
   }
   if (waitResult.find("SQLITE_INTERRUPT") == std::string::npos &&
       waitResult.find("SQLITE_BUSY") == std::string::npos) {

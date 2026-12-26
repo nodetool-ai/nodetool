@@ -1269,6 +1269,13 @@ struct Input {
       if (r == AVERROR_EOF)
         return {};
       if (r >= 0) {
+        if (codec->codec_type == AVMEDIA_TYPE_AUDIO &&
+            f->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC &&
+            f->ch_layout.nb_channels > 0) {
+          const int n = f->ch_layout.nb_channels;
+          av_channel_layout_uninit(&f->ch_layout);
+          av_channel_layout_default(&f->ch_layout, n);
+        }
         const auto tb = format->streams[stream]->time_base;
         f->time_base = tb;
         f->pts = f->best_effort_timestamp;
@@ -4669,9 +4676,11 @@ void installMedia(js::Engine &e, const js::Value &object,
     auto filter = opts.at("filter");
     std::string label = filter.value("output", "out");
     std::string graph = filter.at("graph");
-    graph += ";[" + label + "]aresample=" + std::to_string(spec.sampleRate) +
-             ",aformat=sample_fmts=" +
-             std::string(av_get_sample_fmt_name(spec.sampleFmt)) +
+    const std::string fmtName(av_get_sample_fmt_name(spec.sampleFmt));
+    graph += ";[" + label + "]aresample=osr=" +
+             std::to_string(spec.sampleRate) +
+             ":ochl=" + spec.channelLayout + ":osf=" + fmtName +
+             ",aformat=sample_fmts=" + fmtName +
              ":sample_rates=" + std::to_string(spec.sampleRate) +
              ":channel_layouts=" + spec.channelLayout +
              "[native_audio]";
@@ -4742,9 +4751,11 @@ void installMedia(js::Engine &e, const js::Value &object,
     auto filter = opts.at("filter");
     std::string label = filter.value("output", "out");
     std::string graph = filter.at("graph").get<std::string>();
-    graph += ";[" + label + "]aresample=" + std::to_string(spec.sampleRate) +
-             ",aformat=sample_fmts=" +
-             std::string(av_get_sample_fmt_name(spec.sampleFmt)) +
+    const std::string fmtName(av_get_sample_fmt_name(spec.sampleFmt));
+    graph += ";[" + label + "]aresample=osr=" +
+             std::to_string(spec.sampleRate) +
+             ":ochl=" + spec.channelLayout + ":osf=" + fmtName +
+             ",aformat=sample_fmts=" + fmtName +
              ":sample_rates=" + std::to_string(spec.sampleRate) +
              ":channel_layouts=" + spec.channelLayout +
              "[native_audio]";
