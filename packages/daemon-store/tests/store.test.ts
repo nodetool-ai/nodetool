@@ -21,8 +21,10 @@ import {
   type DaemonStoreOptions,
   type SketchFileCodec
 } from "../src/index.js";
+import { pageOf } from "../src/models.js";
 import { daemonStoreOf } from "../src/node.js";
 import { decodeSketchOra, encodeSketchOra } from "../src/sketch-ora.js";
+import { nextIsoAfter } from "../src/wire.js";
 import { FakeDaemon, OWNER, type Row } from "./fake-daemon.js";
 
 type MethodName = keyof ProcessingContextModelInterfaces;
@@ -5859,3 +5861,240 @@ describe("Wave-3 T6 generic rows.* & Task 4 port methods", () => {
     expect(decoded.document.sketch.layers[2]?.data).toBe(webpUrl);
   });
 });
+
+describe("regression tests for wire queries, nextIsoAfter, and run trace parents", () => {
+  it("findRecastStoryboard sends query.recastOf and hydrates summary rows via documents.load", async () => {
+    const calls: Array<{ method: string; params: Record<string, unknown> | undefined }> = [];
+    const fullBoard = {
+      id: "sb-recast-1",
+      projectId: "proj-1",
+      name: "Recast Copy",
+      document: { templateId: "tpl-1", recastKey: "sku-a", shots: [{ id: "s1" }] },
+      updatedAt: "2026-04-01T10:00:00.000Z"
+    };
+    const call: DaemonCall = async (method, params) => {
+      calls.push({ method, params });
+      if (method === "rows.list") {
+        const query = isRecord(params?.query) ? params.query : {};
+        const recastOf = isRecord(query.recastOf) ? query.recastOf : null;
+        if (recastOf?.templateId === "tpl-1" && recastOf?.recastKey === "sku-a") {
+          return {
+            result: {},
+            payload: [
+              {
+                id: fullBoard.id,
+                projectId: fullBoard.projectId,
+                name: fullBoard.name,
+                shotCount: 1,
+                updatedAt: fullBoard.updatedAt
+              }
+            ]
+          };
+        }
+        return { result: {}, payload: [] };
+      }
+      if (method === "documents.load" && params?.kind === "storyboard" && params?.id === fullBoard.id) {
+        return { result: { revision: { updatedAt: fullBoard.updatedAt } }, payload: fullBoard };
+      }
+      throw new Error(`unexpected call: ${method}`);
+    };
+
+    const store = createDaemonStore(call, OWNER);
+    const findRecastStoryboard = required(store.findRecastStoryboard, "findRecastStoryboard");
+
+    const found = await findRecastStoryboard({
+      userId: OWNER,
+      projectId: "proj-1",
+      templateId: "tpl-1",
+      recastKey: "sku-a"
+    });
+    expect(found).toEqual(fullBoard);
+    expect(calls).toEqual([
+      {
+        method: "rows.list",
+        params: {
+          kind: "storyboard",
+          query: { projectId: "proj-1", recastOf: { templateId: "tpl-1", recastKey: "sku-a" } }
+        }
+      },
+      {
+        method: "documents.load",
+        params: { kind: "storyboard", id: fullBoard.id }
+      }
+    ]);
+
+    const missing = await findRecastStoryboard({
+      userId: OWNER,
+      projectId: "proj-1",
+      templateId: "tpl-1",
+      recastKey: "sku-missing"
+    });
+    expect(missing).toBeNull();
+  });
+
+  it("listJobs sends start_key instead of cursor and pageOf reads next_start_key", async () => {
+    const sentQueries: Array<Record<string, unknown>> = [];
+    const call: DaemonCall = async (method, params) => {
+      if (method !== "rows.list" || params?.kind !== "job") {
+        throw new Error(`unexpected call: ${method}`);
+      }
+      const query = isRecord(params.query) ? params.query : {};
+      sentQueries.push(query);
+      if (!query.start_key) {
+        return {
+          result: {},
+          payload: { jobs: [{ id: "job-1" }], next_start_key: "cursor-page-2" }
+        };
+      }
+      if (query.start_key === "cursor-page-2") {
+        return {
+          result: {},
+          payload: { jobs: [{ id: "job-2" }], next_start_key: null }
+        };
+      }
+      throw new Error(`unexpected start_key: ${String(query.start_key)}`);
+    };
+
+    expect(pageOf({ result: {}, payload: { jobs: [{ id: "j1" }], next_start_key: "k2" } })).toEqual({
+      rows: [{ id: "j1" }],
+      next: "k2"
+    });
+
+    const store = createDaemonStore(call, OWNER);
+    const listJobs = required(store.listJobs, "listJobs");
+
+    const page1 = await listJobs({ userId: OWNER, projectId: "proj-1", query: { limit: 1 } });
+    expect(page1).toEqual({ rows: [{ id: "job-1" }], next: "cursor-page-2" });
+
+    const page2 = await listJobs({
+      userId: OWNER,
+      projectId: "proj-1",
+      query: { limit: 1 },
+      cursor: page1.next
+    });
+    expect(page2).toEqual({ rows: [{ id: "job-2" }], next: null });
+
+    expect(sentQueries).toEqual([
+      { project_id: "proj-1", limit: 1 },
+      { project_id: "proj-1", limit: 1, start_key: "cursor-page-2" }
+    ]);
+    expect(sentQueries[1]).not.toHaveProperty("cursor");
+  });
+
+  it("listScripts sends camelCase timelineId instead of timeline_id", async () => {
+    const sentQueries: Array<Record<string, unknown>> = [];
+    const call: DaemonCall = async (method, params) => {
+      if (method !== "rows.list" || params?.kind !== "script") {
+        throw new Error(`unexpected call: ${method}`);
+      }
+      sentQueries.push(isRecord(params.query) ? params.query : {});
+      return { result: {}, payload: [{ id: "sc-1", name: "Intro" }] };
+    };
+
+    const store = createDaemonStore(call, OWNER);
+    const listScripts = required(store.listScripts, "listScripts");
+
+    const rows = await listScripts({
+      userId: OWNER,
+      projectId: "proj-1",
+      timelineId: "tl-42",
+      limit: 10
+    });
+    expect(rows).toEqual([{ id: "sc-1", name: "Intro" }]);
+    expect(sentQueries).toEqual([{ projectId: "proj-1", limit: 10, timelineId: "tl-42" }]);
+    expect(sentQueries[0]).not.toHaveProperty("timeline_id");
+  });
+
+  it("nextIsoAfter handles non-ISO timestamps without throwing RangeError or jumping backwards", () => {
+    const fixedNow = () => new Date("2026-04-01T10:00:00.250Z");
+
+    expect(nextIsoAfter("legacy", fixedNow)).toBe("2026-04-01T10:00:00.250Z");
+    expect(nextIsoAfter("zzz-not-a-date", fixedNow)).toBe("2026-04-01T10:00:00.250Z");
+    expect(nextIsoAfter("Thu, 01 Jan 2026 00:00:00 GMT", fixedNow)).toBe("2026-04-01T10:00:00.250Z");
+    expect(nextIsoAfter("2026-04-01T10:00:00Z", fixedNow)).toBe("2026-04-01T10:00:01.000Z");
+    expect(nextIsoAfter("2026-04-01T10:00:00.250Z", fixedNow)).toBe("2026-04-01T10:00:00.251Z");
+  });
+
+  it("registerRunTraceParents updates all rows in a trace atomically inside a sql.tx transaction", async () => {
+    const daemon = new FakeDaemon();
+    const now = new Date("2026-04-01T10:00:00.000Z");
+    let seq = 0;
+    const store = createDaemonStore(daemon.call, OWNER, {
+      newId: () => (++seq).toString(16).padStart(32, "0"),
+      now: () => now,
+      capabilities: new Set(["sql.v1"])
+    });
+    const registerRunTrace = required(store.registerRunTrace, "registerRunTrace");
+    const getRunTrace = required(store.getRunTrace, "getRunTrace");
+    const registerRunTraceParents = required(store.registerRunTraceParents, "registerRunTraceParents");
+
+    daemon.seedSql(
+      "INSERT INTO nodetool_messages (id, user_id, thread_id, role, content, created_at) VALUES (?, ?, ?, 'user', 'hi', ?)",
+      ["msg-trace-1", OWNER, "t-trace-1", now.toISOString()]
+    );
+    daemon.seedSql(
+      "INSERT INTO nodetool_jobs (id, user_id, workflow_id, project_id, status, created_at, updated_at) VALUES (?, ?, ?, 'p1', 'running', ?, ?)",
+      ["job-trace-1", OWNER, "wf-trace-1", now.toISOString(), now.toISOString()]
+    );
+
+    const root = await registerRunTrace({
+      userId: OWNER,
+      run: {
+        kind: "chat",
+        sourceId: "msg-trace-1",
+        origin: "agent",
+        parents: [{ kind: "thread", id: "t-trace-1" }]
+      }
+    });
+    const child = await registerRunTrace({
+      userId: OWNER,
+      run: {
+        kind: "workflow",
+        sourceId: "job-trace-1",
+        parentRunId: root.id,
+        origin: "agent",
+        parents: []
+      }
+    });
+
+    const beforeCallCount = daemon.calls.length;
+    await registerRunTraceParents({
+      userId: OWNER,
+      runId: child.id,
+      parents: [
+        { kind: "project", id: "p-shared" },
+        { kind: "thread", id: "t-trace-1" }
+      ]
+    });
+
+    const txMethods = daemon.calls.slice(beforeCallCount).map((entry) => entry.method);
+    expect(txMethods[0]).toBe("sql.tx.begin");
+    expect(txMethods.at(-1)).toBe("sql.tx.commit");
+    expect(txMethods).toContain("sql.exec");
+
+    const updatedRoot = await getRunTrace({ userId: OWNER, runId: root.id });
+    const updatedChild = await getRunTrace({ userId: OWNER, runId: child.id });
+    const expectedParents = expect.arrayContaining([
+      { kind: "thread", id: "t-trace-1" },
+      { kind: "message", id: "msg-trace-1" },
+      { kind: "workflow", id: "wf-trace-1" },
+      { kind: "job", id: "job-trace-1" },
+      { kind: "project", id: "p-shared" }
+    ]);
+    expect(updatedRoot?.parents).toEqual(expectedParents);
+    expect(updatedChild?.parents).toEqual(expectedParents);
+    expect(updatedRoot?.parents).toHaveLength(5);
+    expect(updatedChild?.parents).toHaveLength(5);
+
+    // Missing run rolls back the transaction cleanly without throwing.
+    const beforeMissingCount = daemon.calls.length;
+    await registerRunTraceParents({
+      userId: OWNER,
+      runId: "f".repeat(32),
+      parents: [{ kind: "project", id: "p-missing" }]
+    });
+    const missingMethods = daemon.calls.slice(beforeMissingCount).map((entry) => entry.method);
+    expect(missingMethods).toEqual(["sql.tx.begin", "sql.query", "sql.tx.rollback"]);
+  });
+});
+
