@@ -42,11 +42,31 @@ describe("ExecutionSession — node types nothing resolves", () => {
     ).rejects.toThrow("Unknown node type: test.execution.DoesNotExist");
   });
 
-  it("leaves a type the Python bridge serves to the bridge", async () => {
+  it("keeps and executes a Python bridge node and its edges when resolveNodeType is provided", async () => {
     const registry = buildTestRegistry();
-    // Every other bridge call (job lifecycle, close) is a no-op here.
+    const executed: Array<{ nodeType: string; inputs: Record<string, unknown> }> = [];
     const bridge = new Proxy(
-      { hasNodeType: (type: string) => type === "test.python.Served" },
+      {
+        isConnected: true,
+        hasNodeType: (type: string) => type === "test.python.Served",
+        getNodeMetadata: () => [
+          {
+            node_type: "test.python.Served",
+            title: "Served",
+            description: "Python node served by bridge",
+            properties: [{ name: "value", type: { type: "int" } }],
+            outputs: [{ name: "output", type: { type: "int" } }],
+            required_settings: []
+          }
+        ],
+        execute: async (
+          nodeType: string,
+          inputs: Record<string, unknown>
+        ) => {
+          executed.push({ nodeType, inputs });
+          return { outputs: { output: Number(inputs["value"]) * 2 }, blobs: {} };
+        }
+      },
       {
         get: (target, key) =>
           key in target
@@ -56,14 +76,30 @@ describe("ExecutionSession — node types nothing resolves", () => {
               : () => undefined
       }
     ) as unknown as PythonBridgeBase;
+
     const session = await ExecutionSession.create({
       graph: graphWith("test.python.Served"),
       registry,
       resolveNodeType: createGraphNodeTypeResolver(registry).resolveNodeType,
       bridgeFactory: async () => bridge,
-      params: { a: 1 }
+      params: { a: 21 }
     });
-    session.cancel("test");
-    await session.result;
+
+    expect(session.graph.nodes.map((node) => node.id)).toEqual(["a", "missing"]);
+    expect(session.graph.edges).toHaveLength(1);
+    expect(session.graph.edges[0]).toMatchObject({
+      source: "a",
+      target: "missing",
+      targetHandle: "value"
+    });
+    const pyNode = session.graph.nodes.find((node) => node.id === "missing");
+    expect(pyNode?.propertyTypes).toMatchObject({ value: "int" });
+    expect(pyNode?.outputs).toMatchObject({ output: "int" });
+
+    const result = await session.result;
+    expect(result.status).toBe("completed");
+    expect(executed).toEqual([
+      { nodeType: "test.python.Served", inputs: { value: 21 } }
+    ]);
   });
 });
