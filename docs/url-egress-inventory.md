@@ -111,6 +111,7 @@ Everything here fetches a URL somebody else chose, through the protected fetch.
 | Apify run artifacts → assets | `packages/agents/src/apify/assets.ts` | provider response |
 | `render_sketch` / `nodetool sketch render` layer images | `packages/agents/src/capabilities/sketches.ts`, `packages/cli-sketch/src/commands/sketch-render.ts` | sketch document |
 | Google Fonts family resolution (timeline) | `packages/timeline/src/fonts/google-fonts-fetch.ts` | workflow |
+| SpeechT5 speaker embeddings | `packages/transformers-js-nodes/src/nodes/text-to-speech.ts` | workflow |
 | Reve reference image | `packages/reve-nodes/src/reve-base.ts` | workflow |
 | HF pipeline media input | `packages/huggingface-nodes/src/huggingface-base.ts` | workflow |
 | FAL media upload | `packages/fal-nodes/src/fal-base.ts` | workflow |
