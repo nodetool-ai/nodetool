@@ -15,12 +15,23 @@ import {
   currentRenderInputs,
   entitiesForShot,
   injectEntities,
+  isFullResourceId,
+  isShortResourceId,
+  isString,
   keyframePrompt,
   clipPromptFor,
   sceneForShot,
   sha256Hex
 } from "@nodetool-ai/protocol";
-import type { Entity, Screenplay, Shot } from "@nodetool-ai/protocol";
+import type {
+  CreativeContext,
+  Entity,
+  ImageRef,
+  ProductionReferenceBinding,
+  ProductionRequirement,
+  Screenplay,
+  Shot
+} from "@nodetool-ai/protocol";
 import type { StoryboardDocument } from "./document.js";
 import { boardRenderContext } from "./render-plan.js";
 
@@ -98,6 +109,28 @@ interface ResolvedTargets {
  * Anything else — two candidates, none, or two applicants for one seat — is an
  * append, and renames nothing.
  */
+function resolveExplicitTarget(
+  boardEntities: readonly Entity[],
+  wanted: string
+): Entity | undefined {
+  const exact = boardEntities.find((e) => e.id === wanted);
+  if (exact) return exact;
+  if (isShortResourceId(wanted)) {
+    const matches = boardEntities.filter(
+      (e) => isFullResourceId(e.id) && e.id.startsWith(wanted) // key-boundary-ok: wanted is an exact 12-char short id and more than one match is refused below.
+    );
+    if (matches.length > 1) {
+      throw new Error(
+        `Entity id prefix "${wanted}" matches more than one board entity; pass the full id.`
+      );
+    }
+    if (matches.length === 1) {
+      return matches[0];
+    }
+  }
+  return boardEntities.find((e) => lower(e.name) === wanted.toLowerCase());
+}
+
 function resolveTargets(
   boardEntities: readonly Entity[],
   cast: readonly RecastCastEntry[]
@@ -108,9 +141,7 @@ function resolveTargets(
   for (const entry of cast) {
     const wanted = trimmed(entry.replaces);
     if (!wanted) continue;
-    const match =
-      boardEntities.find((e) => e.id === wanted) ??
-      boardEntities.find((e) => lower(e.name) === wanted.toLowerCase());
+    const match = resolveExplicitTarget(boardEntities, wanted);
     if (!match || claimed.has(match.id)) continue;
     claimed.add(match.id);
     targetOf.set(entry, match);
@@ -209,11 +240,155 @@ const remapIds = (
   return out;
 };
 
+function imageAssetId(image: ImageRef): string | undefined {
+  if (image.asset_id) {
+    return image.asset_id;
+  }
+  if (!image.uri?.startsWith("asset://")) {
+    return undefined;
+  }
+  const locator = image.uri.slice("asset://".length);
+  const extension = locator.lastIndexOf(".");
+  return extension > 0 ? locator.slice(0, extension) : locator || undefined;
+}
+
+function entityReferenceAssetIds(entity: Entity): string[] {
+  return (entity.reference_images ?? [])
+    .map(imageAssetId)
+    .filter((id): id is string => isString(id) && id.length > 0);
+}
+
+interface ReferenceBindingRemapper {
+  subByEntityId: ReadonlyMap<string, EntitySubstitution>;
+  subByAssetId: ReadonlyMap<
+    string,
+    { sub: EntitySubstitution; index: number } | null
+  >;
+}
+
+function buildReferenceBindingRemapper(
+  substitutions: readonly EntitySubstitution[]
+): ReferenceBindingRemapper {
+  const subByEntityId = new Map<string, EntitySubstitution>();
+  const subByAssetId = new Map<
+    string,
+    { sub: EntitySubstitution; index: number } | null
+  >();
+  for (const sub of substitutions) {
+    subByEntityId.set(sub.from.id, sub);
+    const fromAssets = entityReferenceAssetIds(sub.from);
+    for (const [index, assetId] of fromAssets.entries()) {
+      const existing = subByAssetId.get(assetId);
+      if (existing === undefined) {
+        subByAssetId.set(assetId, { sub, index });
+      } else if (existing !== null && existing.sub.from.id !== sub.from.id) {
+        subByAssetId.set(assetId, null);
+      }
+    }
+  }
+  return { subByEntityId, subByAssetId };
+}
+
+function remapReferenceBindings(
+  bindings: readonly ProductionReferenceBinding[] | undefined,
+  remapper: ReferenceBindingRemapper,
+  rename: ((text: string) => string) | null
+): ProductionReferenceBinding[] | undefined {
+  if (bindings === undefined) return undefined;
+  const out: ProductionReferenceBinding[] = [];
+  for (const binding of bindings) {
+    const label = renameField(binding.label, rename);
+    if (binding.entity_id !== undefined) {
+      const sub = remapper.subByEntityId.get(binding.entity_id);
+      if (sub) {
+        const fromAssets = entityReferenceAssetIds(sub.from);
+        const toAssets = entityReferenceAssetIds(sub.to);
+        const fromIndex = fromAssets.indexOf(binding.asset_id);
+        if (toAssets.length > 0) {
+          const nextAssetId =
+            (fromIndex >= 0 ? toAssets[fromIndex] : undefined) ?? toAssets[0];
+          const nextBinding: ProductionReferenceBinding = {
+            ...binding,
+            entity_id: sub.to.id,
+            asset_id: nextAssetId
+          };
+          if (label !== undefined) nextBinding.label = label;
+          out.push(nextBinding);
+        } else if (fromIndex === -1) {
+          const nextBinding: ProductionReferenceBinding = {
+            ...binding,
+            entity_id: sub.to.id
+          };
+          if (label !== undefined) nextBinding.label = label;
+          out.push(nextBinding);
+        }
+        continue;
+      }
+    } else {
+      const assetMatch = remapper.subByAssetId.get(binding.asset_id);
+      if (assetMatch) {
+        const toAssets = entityReferenceAssetIds(assetMatch.sub.to);
+        if (toAssets.length > 0) {
+          const nextAssetId = toAssets[assetMatch.index] ?? toAssets[0];
+          const nextBinding: ProductionReferenceBinding = {
+            ...binding,
+            asset_id: nextAssetId
+          };
+          if (label !== undefined) nextBinding.label = label;
+          out.push(nextBinding);
+        }
+        continue;
+      }
+    }
+    const nextBinding: ProductionReferenceBinding = { ...binding };
+    if (label !== undefined) nextBinding.label = label;
+    out.push(nextBinding);
+  }
+  return out;
+}
+
+function deriveProduction(
+  production: ProductionRequirement | undefined,
+  rename: ((text: string) => string) | null,
+  remapper: ReferenceBindingRemapper
+): ProductionRequirement | undefined {
+  if (!production) return production;
+  const next: ProductionRequirement = { ...production };
+  const localDirection = renameField(production.local_direction, rename);
+  if (localDirection !== undefined) next.local_direction = localDirection;
+  const bindings = remapReferenceBindings(
+    production.reference_bindings,
+    remapper,
+    rename
+  );
+  if (bindings !== undefined) next.reference_bindings = bindings;
+  return next;
+}
+
+function deriveCreativeContext(
+  creativeContext: CreativeContext | undefined,
+  rename: ((text: string) => string) | null,
+  remapper: ReferenceBindingRemapper
+): CreativeContext | undefined {
+  if (!creativeContext || creativeContext.reference_bindings === undefined) {
+    return creativeContext;
+  }
+  return {
+    ...creativeContext,
+    reference_bindings: remapReferenceBindings(
+      creativeContext.reference_bindings,
+      remapper,
+      rename
+    )
+  };
+}
+
 /** The template shot as it reads for the new cast: names rewritten, ids remapped. */
 function deriveShot(
   shot: Shot,
   rename: ((text: string) => string) | null,
-  idMap: ReadonlyMap<string, string>
+  idMap: ReadonlyMap<string, string>,
+  remapper: ReferenceBindingRemapper
 ): Shot {
   const next: Shot = {
     ...shot,
@@ -232,6 +407,8 @@ function deriveShot(
   if (shot.location_id) {
     next.location_id = idMap.get(shot.location_id) ?? shot.location_id;
   }
+  const production = deriveProduction(shot.production, rename, remapper);
+  if (production !== undefined) next.production = production;
   return next;
 }
 
@@ -280,6 +457,18 @@ const injectedPrompt = (
   ).prompt;
 };
 
+function productionReferenceAssetIds(
+  shot: Shot,
+  doc: StoryboardDocument
+): string[] {
+  return [
+    ...(doc.creative_context?.reference_bindings ?? []),
+    ...(shot.production?.reference_bindings ?? [])
+  ]
+    .map((binding) => binding.asset_id.trim())
+    .filter((id) => id.length > 0);
+}
+
 /**
  * What this shot would render from, on this board, with this cast.
  *
@@ -298,23 +487,28 @@ function promptHashes(
     scene: sceneForShot(shot, doc.screenplay?.scenes),
     style: doc.style
   };
+  const clipText = [
+    clipPromptFor(shot, context),
+    shot.production?.local_direction
+  ]
+    .filter((value): value is string => Boolean(value?.trim()))
+    .join("\n\n");
+  const injectedClip = injectedPrompt(clipText, shot, entities);
+  const clipBindings = productionReferenceAssetIds(shot, doc);
   return {
     keyframe: sha256Hex(
       injectedPrompt(keyframePrompt(shot, context), shot, entities)
     ),
-    clip: sha256Hex(
-      injectedPrompt(clipPromptFor(shot, context), shot, entities)
-    )
+    clip: sha256Hex(JSON.stringify([injectedClip, clipBindings]))
   };
 }
 
-/** The hash the render path recorded for the take this shot carries. */
-const recordedPromptHash = (
+/** The render record the render path recorded for the take this shot carries. */
+const recordedRenderInputs = (
   shot: Shot,
   kind: "keyframe" | "clip"
-): string | undefined =>
-  (kind === "keyframe" ? shot.keyframe : shot.clip)?.render_inputs
-    ?.prompt_hash;
+): NonNullable<Shot["keyframe"]>["render_inputs"] =>
+  (kind === "keyframe" ? shot.keyframe : shot.clip)?.render_inputs;
 
 /**
  * The hash the render path would record for this shot on this board.
@@ -332,9 +526,42 @@ const currentPromptHash = (
   currentRenderInputs(shot, boardRenderContext(doc, entities), kind)
     .prompt_hash;
 
+function sameStringList(
+  left: readonly string[],
+  right: readonly string[]
+): boolean {
+  return (
+    left.length === right.length &&
+    left.every((value, index) => value === right[index])
+  );
+}
+
+function hasClipReferenceBindingDrift(
+  recordedRefIds: readonly string[] | undefined,
+  previous: Shot,
+  existingDoc: StoryboardDocument,
+  carried: Shot,
+  copy: StoryboardDocument,
+  castEntities: readonly Entity[]
+): boolean {
+  const previousBindings = productionReferenceAssetIds(previous, existingDoc);
+  const currentBindings = productionReferenceAssetIds(carried, copy);
+  if (previousBindings.length === 0 && currentBindings.length === 0) {
+    return false;
+  }
+  const applied = entitiesForShot(carried, [...castEntities]);
+  const shotBoard = {
+    ...boardRenderContext(copy, castEntities),
+    reference_asset_ids: applied.flatMap(entityReferenceAssetIds)
+  };
+  const expectedRefIds =
+    currentRenderInputs(carried, shotBoard, "clip").reference_asset_ids ?? [];
+  return !sameStringList(recordedRefIds ?? [], expectedRefIds);
+}
+
 /** The status a shot with these takes sits at. */
 const statusFor = (shot: Shot): Shot["status"] => {
-  if (shot.clip) return "rendered";
+  if (shot.clip || shot.covered_by) return "rendered";
   if (shot.keyframe) return "keyframe_ready";
   return "planned";
 };
@@ -343,7 +570,7 @@ const statusFor = (shot: Shot): Shot["status"] => {
 const hasTake = (shot: Shot, kind: "keyframe" | "clip"): boolean =>
   kind === "keyframe"
     ? !!shot.keyframe || !!shot.keyframe_versions?.length
-    : !!shot.clip || !!shot.clip_versions?.length;
+    : !!shot.clip || !!shot.clip_versions?.length || !!shot.covered_by;
 
 interface InvalidationResult {
   shot: Shot;
@@ -468,9 +695,18 @@ export function recastStoryboard(input: RecastInput): RecastResult {
     ...appended
   ];
 
-  const derived = document.shots.map((shot) => deriveShot(shot, rename, idMap));
+  const remapper = buildReferenceBindingRemapper(substitutions);
+  const derived = document.shots.map((shot) =>
+    deriveShot(shot, rename, idMap, remapper)
+  );
+  const creativeContext = deriveCreativeContext(
+    document.creative_context,
+    rename,
+    remapper
+  );
   const copy: DocumentWithTimelineRow = {
     ...document,
+    ...(creativeContext !== undefined && { creative_context: creativeContext }),
     shots: derived,
     entityIds,
     screenplay: deriveScreenplay(
@@ -492,10 +728,9 @@ export function recastStoryboard(input: RecastInput): RecastResult {
   const existingById = new Map(
     (existing?.shots ?? []).map((shot) => [shot.id, shot])
   );
-  const invalidatedShotIds: string[] = [];
-  const keptShotIds: string[] = [];
+  const invalidatedSet = new Set<string>();
 
-  copy.shots = copy.shots.map((shot, index) => {
+  const settledShots = copy.shots.map((shot, index) => {
     const template = document.shots[index];
     const previous = existingById.get(shot.id);
     // What produced the takes this shot carries: the previous copy when there
@@ -510,16 +745,68 @@ export function recastStoryboard(input: RecastInput): RecastResult {
       : promptHashes(template, document, boardEntities);
     const after = promptHashes(carried, copy, castEntities);
     const moved = (kind: "keyframe" | "clip"): boolean => {
-      const recorded = previous ? recordedPromptHash(carried, kind) : undefined;
+      const recorded = previous
+        ? recordedRenderInputs(carried, kind)
+        : undefined;
       if (recorded !== undefined) {
-        return recorded !== currentPromptHash(carried, copy, castEntities, kind);
+        if (
+          recorded.prompt_hash !==
+          currentPromptHash(carried, copy, castEntities, kind)
+        ) {
+          return true;
+        }
+        if (
+          kind === "clip" &&
+          previous &&
+          hasClipReferenceBindingDrift(
+            recorded.reference_asset_ids,
+            previous,
+            existingDoc,
+            carried,
+            copy,
+            castEntities
+          )
+        ) {
+          return true;
+        }
+        return false;
       }
       return before[kind] !== after[kind];
     };
     const { shot: settled, invalidated } = applyInvalidation(carried, moved);
-    (invalidated ? invalidatedShotIds : keptShotIds).push(settled.id);
+    if (invalidated) {
+      invalidatedSet.add(settled.id);
+    }
     return settled;
   });
+
+  // Coverage pointing at a shot that lost its clip or was dropped from the
+  // template would leave a follower reading as rendered with nothing to play.
+  const ownersWithClip = new Set(
+    settledShots.filter((shot) => Boolean(shot.clip)).map((shot) => shot.id)
+  );
+  copy.shots = settledShots.map((shot) => {
+    if (
+      !shot.covered_by ||
+      (ownersWithClip.has(shot.covered_by.shot_id) &&
+        shot.covered_by.shot_id !== shot.id)
+    ) {
+      return shot;
+    }
+    const next: Shot = { ...shot };
+    delete next.covered_by;
+    next.status = statusFor(next);
+    invalidatedSet.add(next.id);
+    return next;
+  });
+
+  const invalidatedShotIds: string[] = [];
+  const keptShotIds: string[] = [];
+  for (const shot of copy.shots) {
+    (invalidatedSet.has(shot.id) ? invalidatedShotIds : keptShotIds).push(
+      shot.id
+    );
+  }
   if (copy.screenplay) {
     copy.screenplay = { ...copy.screenplay, shots: copy.shots };
   }
