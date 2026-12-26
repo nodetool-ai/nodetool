@@ -480,35 +480,48 @@ export class WorkerManager {
     for (const target of targets) {
       const provider = await this.resolveProvider(target);
       const live = await provider.list();
-      const liveRefs = new Set(live.map((l) => l.providerRef));
+      const liveByRef = new Map(live.map((entry) => [entry.providerRef, entry]));
       const tracked = instances.filter((i) => i.target === target);
-      const trackedRefs = new Set(tracked.map((i) => i.provider_ref));
+      const activeTrackedRefs = new Set<string>();
 
-      // Tracked-but-dead: running/attached instances missing from the live
-      // list died/were killed out-of-band. The survivors count toward the
-      // live summary; already-stopped rows are skipped entirely.
+      // Tracked-but-dead: running/attached instances absent from the provider
+      // or reported stopped/terminated/error died or were paused out-of-band.
+      // Survivors count toward the live summary; stopped/terminated/error rows
+      // are left untouched in the DB and excluded from `activeTrackedRefs` so a
+      // live provider worker behind them is still surfaced as a billing orphan.
       for (const instance of tracked) {
+        if (
+          instance.status === "provisioning" ||
+          instance.status === "stopping"
+        ) {
+          activeTrackedRefs.add(instance.provider_ref);
+          continue;
+        }
         if (instance.status !== "running" && instance.status !== "attached") {
           continue;
         }
-        if (liveRefs.has(instance.provider_ref)) {
+        const entry = liveByRef.get(instance.provider_ref);
+        if (entry && isProviderLiveStatus(entry.status)) {
+          activeTrackedRefs.add(instance.provider_ref);
           liveCount += 1;
           estimatedCostUsd += instance.estimated_cost_usd ?? 0;
         } else {
           await this.clearActivePointerIfMatches(instance.id);
           await this.deps.updateWorkerInstance(instance.id, {
-            status: "stopped",
+            status:
+              entry?.status === "terminated" || entry?.status === "error"
+                ? entry.status
+                : "stopped",
           });
         }
       }
 
-      // Live-but-untracked: provider workers with no matching instance row.
-      // Only running/attached entries are cost orphans — a stopped/paused or
-      // terminated provider entry isn't burning GPU billing, so don't surface
-      // it for one-click stop-all.
+      // Live-but-untracked: provider workers with no actively-tracked instance
+      // row. Only active entries are cost orphans — a stopped/paused,
+      // terminated, or errored provider entry isn't burning live GPU compute.
       for (const entry of live) {
-        if (trackedRefs.has(entry.providerRef)) continue;
-        if (entry.status === "stopped" || entry.status === "terminated") {
+        if (activeTrackedRefs.has(entry.providerRef)) continue;
+        if (!isProviderLiveStatus(entry.status)) {
           continue;
         }
         orphans.push({
@@ -539,6 +552,12 @@ export class WorkerManager {
           "bridge, so it cannot attach. Use its endpoint in lib.comfy.RunWorkflow."
       );
     }
+    if (instance.status !== "running" && instance.status !== "attached") {
+      throw new Error(
+        `Worker instance '${instance.id}' is '${instance.status}' and cannot attach.`
+      );
+    }
+    const previous = await this.getActiveWorker();
     await this.deps.setSetting(ACTIVE_WORKER_KEY, instance.id);
     // Attaching is itself activity: reset the idle clock alongside the status.
     // A worker whose provision + attach outran its idle window still carries a
@@ -549,6 +568,13 @@ export class WorkerManager {
       status: "attached",
       last_activity_at: new Date().toISOString(),
     });
+    if (
+      previous &&
+      previous.id !== instance.id &&
+      previous.status === "attached"
+    ) {
+      await this.deps.updateWorkerInstance(previous.id, { status: "running" });
+    }
     return { wsUrl: instance.ws_url, token: instance.token };
   }
 
@@ -590,7 +616,8 @@ export class WorkerManager {
     if (
       !instance ||
       instance.status === "stopped" ||
-      instance.status === "terminated"
+      instance.status === "terminated" ||
+      instance.status === "error"
     ) {
       await this.deps.deleteSetting(ACTIVE_WORKER_KEY);
       return null;
@@ -752,6 +779,11 @@ function isStringRecord(value: unknown): value is Record<string, string> {
     value !== null &&
     Object.values(value).every((v) => typeof v === "string")
   );
+}
+
+/** Whether a provider-reported worker status represents a live, active worker. */
+function isProviderLiveStatus(status: WorkerStatus): boolean {
+  return status !== "stopped" && status !== "terminated" && status !== "error";
 }
 
 /** Generate a high-entropy worker bearer token. */

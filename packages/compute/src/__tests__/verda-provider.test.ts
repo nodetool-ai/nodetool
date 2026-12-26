@@ -232,6 +232,43 @@ describe("VerdaProvider.provision", () => {
     expect(deletes[0].delete_permanently).toBe(true);
   });
 
+  it("omits volume_ids and deletes permanently when teardown sees no volume ids yet", async () => {
+    mockFetch
+      .mockResolvedValueOnce(tokenResponse())
+      .mockResolvedValueOnce(response(OS_IMAGES))
+      .mockResolvedValueOnce(response(AVAILABILITY))
+      .mockResolvedValueOnce(response({ id: "script-1" }, 201))
+      .mockResolvedValueOnce(response({ id: "inst-1" }, 202))
+      .mockResolvedValueOnce(
+        response(runningInstance({ id: "inst-1", status: "error", os_volume_id: "" }))
+      )
+      // Instance has not reported os_volume_id or volume_ids yet.
+      .mockResolvedValueOnce(
+        response(
+          runningInstance({
+            id: "inst-1",
+            status: "error",
+            os_volume_id: undefined,
+            volume_ids: [],
+          })
+        )
+      )
+      .mockResolvedValueOnce(response(null, 202));
+
+    await expect(newProvider().provision(baseSpec())).rejects.toThrow(
+      /terminal status/
+    );
+
+    const deletes = bodiesFor("/v1/instances").filter(
+      (body) => body.action === "delete"
+    );
+    expect(deletes).toHaveLength(1);
+    expect(deletes[0].id).toBe("inst-1");
+    // Must omit volume_ids (NOT send []) so Verda deletes the OS volume.
+    expect(deletes[0].volume_ids).toBeUndefined();
+    expect(deletes[0].delete_permanently).toBe(true);
+  });
+
   it("writes a rerun-safe bootstrap script that publishes the worker port", async () => {
     queueProvision();
     await newProvider().provision(baseSpec({ env: { EXTRA: "value" } }));
@@ -378,6 +415,31 @@ describe("VerdaProvider.terminate", () => {
       id: "22222222-2222-2222-2222-222222222222",
       is_permanent: true,
     });
+  });
+
+  it("throws when PUT /v1/volumes answers HTTP 207 (partial/bulk failure)", async () => {
+    queueProvision();
+    const provider = newProvider();
+    const { providerRef } = await provider.provision(baseSpec());
+
+    mockFetch
+      .mockResolvedValueOnce(response(runningInstance({ status: "notfound" })))
+      .mockResolvedValueOnce(
+        response(
+          [
+            {
+              id: "22222222-2222-2222-2222-222222222222",
+              status: "error",
+              message: "volume is still attached",
+            },
+          ],
+          207
+        )
+      );
+
+    await expect(provider.terminate(providerRef)).rejects.toThrow(
+      /volume is still attached/
+    );
   });
 });
 
