@@ -325,4 +325,30 @@ describe("CodeNode — early termination", () => {
 
     expect(seen).toEqual([0, 1, 2]);
   });
+
+  it("cancels mid-stream when context.signal aborts and drops finals", async () => {
+    const controller = new AbortController();
+    const context = {
+      workflowId: "wf-test",
+      signal: controller.signal,
+      postMessage: () => {}
+    } as unknown as ProcessingContext;
+
+    const node = new CodeNode({
+      code: `await emit("out", 1);
+             await sleep(10000);
+             await output("final", true);`,
+      timeout: 30
+    });
+
+    const bags: Record<string, unknown>[] = [];
+    await expect(async () => {
+      for await (const bag of node.genProcess(context)) {
+        bags.push(bag);
+        controller.abort();
+      }
+    }).rejects.toThrow(/cancel/i);
+
+    expect(bags).toEqual([{ out: 1 }]);
+  });
 });
