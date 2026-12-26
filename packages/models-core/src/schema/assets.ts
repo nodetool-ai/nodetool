@@ -40,6 +40,9 @@ export const assets = sqliteTable(
     content_hash: text("content_hash"),
     // The user starred this asset. Drives the asset browser's Favorites view.
     favorite: integer("favorite", { mode: "boolean" }).notNull().default(false),
+    // Monotonic live revision counter, bumped only on content-changing writes
+    // for asset-backed document kinds (`model3d` and `text-document`).
+    revision: integer("revision").notNull().default(0),
     created_at: text("created_at").notNull(),
     updated_at: text("updated_at").notNull()
   },

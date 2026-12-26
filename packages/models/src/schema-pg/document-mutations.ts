@@ -19,6 +19,9 @@ export const documentMutations = pgTable(
     schema_version: integer("schema_version").notNull(),
     stripped_json: text("stripped_json").notNull(),
     left_file_json: text("left_file_json"),
+    result_revision: integer("result_revision").notNull().default(0),
+    request_hash: text("request_hash"),
+    outcome_json: text("outcome_json"),
     created_at: text("created_at").notNull()
   },
   (table) => [

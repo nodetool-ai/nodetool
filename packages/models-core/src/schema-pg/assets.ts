@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, real, index } from "drizzle-orm/pg-core";
+import { pgTable, text, real, integer, index } from "drizzle-orm/pg-core";
 import { integerBoolean, jsonText } from "./helpers.js";
 
 export const assets = pgTable(
@@ -33,6 +33,8 @@ export const assets = pgTable(
     content_hash: text("content_hash"),
     // Starred by the user — see schema/assets.ts.
     favorite: integerBoolean("favorite").notNull().default(sql`0`),
+    // Monotonic live revision counter — see schema/assets.ts.
+    revision: integer("revision").notNull().default(0),
     created_at: text("created_at").notNull(),
     updated_at: text("updated_at").notNull()
   },

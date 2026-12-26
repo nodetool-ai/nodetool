@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   ASSET_CONTENT_HASH_DDL,
   ASSET_FAVORITE_DDL,
+  ASSET_REVISION_DDL,
   ASSET_WORKSPACE_PATH_DDL,
   AmbiguousResourceIdError,
   JOB_TRACE_MARKER_DDL,
@@ -14,6 +15,7 @@ import {
   WORKFLOW_FILE_HASH_DDL,
   WORKFLOW_FILE_PATH_DDL,
   WORKFLOW_LAST_WRITER_DDL,
+  WORKFLOW_REVISION_DDL,
   WORKFLOW_SCHEMA_VERSION_DDL
 } from "../src/index.js";
 import {
@@ -69,11 +71,13 @@ function createFakeDaemonSqlClient(withSecretsRpc = true): FakeClientHandle {
   sqlite.exec(ASSET_FAVORITE_DDL);
   sqlite.exec(ASSET_WORKSPACE_PATH_DDL);
   sqlite.exec(ASSET_CONTENT_HASH_DDL);
+  sqlite.exec(ASSET_REVISION_DDL);
   sqlite.exec(WORKFLOW_FILE_PATH_DDL);
   sqlite.exec(WORKFLOW_FILE_HASH_DDL);
   sqlite.exec(WORKFLOW_FILE_ERROR_DDL);
   sqlite.exec(WORKFLOW_LAST_WRITER_DDL);
   sqlite.exec(WORKFLOW_SCHEMA_VERSION_DDL);
+  sqlite.exec(WORKFLOW_REVISION_DDL);
 
   const calls: FakeClientHandle["calls"] = [];
   const secretsMap = new Map<string, string>();

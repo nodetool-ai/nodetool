@@ -34,6 +34,8 @@ export const workflows = pgTable(
     // Editing instance and document schema version — see schema/workflows.ts.
     last_writer_instance: text("last_writer_instance"),
     schema_version: integer("schema_version").notNull().default(1),
+    // Monotonic live revision counter — see schema/workflows.ts.
+    revision: integer("revision").notNull().default(0),
     created_at: text("created_at").notNull(),
     updated_at: text("updated_at").notNull()
   },

@@ -12,7 +12,7 @@ import {
   createTimeOrderedUuid,
   nextUpdatedAtAfter
 } from "./base-model.js";
-import { getPortableDb } from "./db-runtime.js";
+import { getPortableDb, withTransaction } from "./db-runtime.js";
 import { imageDocuments } from "./schema/image-documents.js";
 import { ImageDocumentVersion } from "./image-document-version.js";
 import { removeDocumentSharing } from "./document-sharing.js";
@@ -22,7 +22,10 @@ import {
   etagWithoutFileState,
   type DocumentFileFields
 } from "./document-file-binding.js";
-import { DocumentMutations } from "./document-mutations.js";
+import {
+  DocumentMutations,
+  removeDocumentLiveHistory
+} from "./document-mutations.js";
 import type {
   DocumentFileLocation,
   DocumentFileSync
@@ -159,8 +162,14 @@ export class ImageDocument extends DBModel {
 
   override async delete(): Promise<void> {
     await imageDocumentFiles.deleting(this, async () => {
-      await super.delete();
-      await DocumentMutations.removeDocument("sketch", this.id);
+      await withTransaction(async () => {
+        await getPortableDb()
+          .delete(imageDocuments)
+          .where(eq(imageDocuments.id, this.id));
+        await DocumentMutations.removeDocument("sketch", this.id);
+        await removeDocumentLiveHistory("image_document", this.id);
+      });
+      ModelObserver.notify(this, ModelChangeEvent.DELETED);
       return this;
     });
   }

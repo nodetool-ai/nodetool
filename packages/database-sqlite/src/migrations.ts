@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { SQLITE_CORE_BASELINE_SQL, JOB_TRACE_MARKER_DDL, ASSET_FAVORITE_DDL, ASSET_WORKSPACE_PATH_DDL, ASSET_CONTENT_HASH_DDL, WORKFLOW_FILE_PATH_DDL, WORKFLOW_FILE_HASH_DDL, WORKFLOW_FILE_ERROR_DDL, WORKFLOW_LAST_WRITER_DDL, WORKFLOW_SCHEMA_VERSION_DDL } from "@nodetool-ai/models-core";
+import { SQLITE_CORE_BASELINE_SQL, JOB_TRACE_MARKER_DDL, ASSET_FAVORITE_DDL, ASSET_WORKSPACE_PATH_DDL, ASSET_CONTENT_HASH_DDL, ASSET_REVISION_DDL, WORKFLOW_FILE_PATH_DDL, WORKFLOW_FILE_HASH_DDL, WORKFLOW_FILE_ERROR_DDL, WORKFLOW_LAST_WRITER_DDL, WORKFLOW_SCHEMA_VERSION_DDL, WORKFLOW_REVISION_DDL } from "@nodetool-ai/models-core";
 import { runSqliteTransaction, sqlitePragma } from "@nodetool-ai/models-core/node-sqlite";
 
 interface ColumnInfo {
@@ -119,6 +119,20 @@ export function migrateSqliteCore(sqlite: DatabaseSync): void {
         version: "20261128_000001",
         up() {
           if (!hasColumn(sqlite, "nodetool_workflows", "schema_version")) { sqlite.exec(WORKFLOW_SCHEMA_VERSION_DDL); }
+        }
+      },
+      {
+        // Monotonic live revision counter for workflow documents.
+        version: "20261214_000001",
+        up() {
+          if (!hasColumn(sqlite, "nodetool_workflows", "revision")) { sqlite.exec(WORKFLOW_REVISION_DDL); }
+        }
+      },
+      {
+        // Monotonic live revision counter for asset-backed documents.
+        version: "20261214_000002",
+        up() {
+          if (!hasColumn(sqlite, "nodetool_assets", "revision")) { sqlite.exec(ASSET_REVISION_DDL); }
         }
       }
     ];

@@ -96,6 +96,9 @@ export {
   games,
   scripts,
   jsScripts,
+  documentMutations,
+  documentUndoEntries,
+  documentRevisionDeltas,
   searchItems,
   searchChunks,
   searchLeases
@@ -242,6 +245,9 @@ export {
   DocumentMutations,
   DOCUMENT_MUTATION_LIMIT,
   DOCUMENT_MUTATION_MAX_AGE_MS,
+  canonicalLiveDocumentKind,
+  removeDocumentLiveHistory,
+  removeAssetLiveHistory,
   type DocumentMutationResult
 } from "./document-mutations.js";
 export {

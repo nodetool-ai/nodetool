@@ -37,7 +37,10 @@ import {
   type DbTransaction,
   forUpdate
 } from "./db-runtime.js";
-import { DocumentMutations } from "./document-mutations.js";
+import {
+  DocumentMutations,
+  removeDocumentLiveHistory
+} from "./document-mutations.js";
 import {
   applications,
   applicationVersions
@@ -233,6 +236,8 @@ export class Application extends DBModel {
   declare name: string;
   declare description: string;
   declare document: string;
+  /** Monotonic live revision counter incremented on accepted edits. */
+  declare revision: number;
   /** The app's file, relative to its project's folder. */
   declare file_path: string | null;
   /**
@@ -253,6 +258,7 @@ export class Application extends DBModel {
     this.name ??= "Untitled app";
     this.description ??= "";
     this.document ??= JSON.stringify(createEmptyDocument());
+    this.revision ??= 0;
     this.created_at ??= now;
     this.file_path ??= null;
     this.file_hash ??= null;
@@ -457,6 +463,7 @@ export class Application extends DBModel {
               )
             );
         }
+        await removeDocumentLiveHistory("application", id);
         await tx.delete(applications).where(eq(applications.id, id));
       });
       return this;

@@ -46,6 +46,8 @@ import {
   applicationVersions,
   documentRefs,
   documentRefSets,
+  documentRevisionDeltas,
+  documentUndoEntries,
   jsScriptVersions,
   skills,
   textDocumentVersions
@@ -138,14 +140,22 @@ export const POLICY = [
 const CRUD_OPS = ["get", "list", "put", "patch", "delete"];
 const GENERIC_V1_OPS = ["get", "list", "put", "patch"];
 
-function documentCommonChildren(documentType) {
+function liveHistoryChildren(liveKind) {
+  return [
+    { table: "document_undo_entries", column: "document_id", filterColumn: "kind", filterValue: liveKind },
+    { table: "document_revision_deltas", column: "document_id", filterColumn: "kind", filterValue: liveKind }
+  ];
+}
+
+function documentCommonChildren(documentType, liveKind = documentType) {
   return [
     { table: "nodetool_document_collaborators", column: "document_id", filterColumn: "document_type", filterValue: documentType },
     { table: "nodetool_document_shares", column: "document_id", filterColumn: "document_type", filterValue: documentType },
     { table: "nodetool_share_role_limits", column: "document_id", filterColumn: "document_type", filterValue: documentType },
     { table: "nodetool_document_refs", column: "document_id", filterColumn: "document_type", filterValue: documentType },
     { table: "nodetool_document_ref_sets", column: "document_id", filterColumn: "document_type", filterValue: documentType },
-    { table: "nodetool_document_admitted_files", column: "document_id", filterColumn: "document_type", filterValue: documentType }
+    { table: "nodetool_document_admitted_files", column: "document_id", filterColumn: "document_type", filterValue: documentType },
+    ...liveHistoryChildren(liveKind)
   ];
 }
 
@@ -168,6 +178,7 @@ export const RUNTIME_POLICY = [
     fixed: ["id", "user_id"],
     shortText: ["id", "user_id", "project_id", "timeline_id", "storyboard_id", "created_at", "updated_at"],
     revision: "updated_at",
+    liveRevisionColumn: "revision",
     children: documentCommonChildren("script")
   },
   {
@@ -177,6 +188,7 @@ export const RUNTIME_POLICY = [
     fixed: ["id", "user_id"],
     shortText: ["id", "user_id", "project_id", "workflow_id", "last_writer_instance", "created_at", "updated_at"],
     revision: "updated_at",
+    liveRevisionColumn: "revision",
     schemaVersion: "schema_version",
     writer: "last_writer_instance",
     versions: {
@@ -195,6 +207,7 @@ export const RUNTIME_POLICY = [
     fixed: ["id", "user_id"],
     shortText: ["id", "user_id", "project_id", "timeline_id", "created_at", "updated_at"],
     revision: "updated_at",
+    liveRevisionColumn: "revision",
     children: documentCommonChildren("storyboard")
   },
   {
@@ -204,6 +217,7 @@ export const RUNTIME_POLICY = [
     fixed: ["id", "user_id"],
     shortText: ["id", "user_id", "project_id", "workflow_id", "thumbnail_asset_id", "created_at", "updated_at"],
     revision: "updated_at",
+    liveRevisionColumn: "revision",
     versions: {
       table: "image_document_versions",
       foreignKey: "image_document_id",
@@ -211,7 +225,7 @@ export const RUNTIME_POLICY = [
       minIntervalMs: 300000,
       maxKeep: 20
     },
-    children: [{ table: "image_document_versions", column: "image_document_id" }, ...documentCommonChildren("sketch")]
+    children: [{ table: "image_document_versions", column: "image_document_id" }, ...documentCommonChildren("sketch", "image_document")]
   },
   {
     kind: "jsscript",
@@ -220,6 +234,7 @@ export const RUNTIME_POLICY = [
     fixed: ["id", "user_id"],
     shortText: ["id", "user_id", "project_id", "created_at", "updated_at"],
     revision: "updated_at",
+    liveRevisionColumn: "revision",
     versions: {
       table: "js_script_versions",
       foreignKey: "js_script_id",
@@ -236,6 +251,7 @@ export const RUNTIME_POLICY = [
     fixed: ["id", "user_id"],
     shortText: ["id", "user_id", "project_id", "created_at", "updated_at"],
     revision: "updated_at",
+    liveRevisionColumn: "revision",
     children: [{ table: "application_versions", column: "application_id" }, ...documentCommonChildren("application")]
   },
   {
@@ -245,6 +261,7 @@ export const RUNTIME_POLICY = [
     fixed: ["id", "user_id"],
     shortText: ["id", "user_id", "project_id", "workspace_id", "run_mode", "access", "last_writer_instance", "created_at", "updated_at"],
     revision: "updated_at",
+    liveRevisionColumn: "revision",
     schemaVersion: "schema_version",
     writer: "last_writer_instance",
     versions: {
@@ -262,7 +279,8 @@ export const RUNTIME_POLICY = [
       { table: "nodetool_share_role_limits", column: "document_id", filterColumn: "document_type", filterValue: "workflow" },
       { table: "nodetool_document_refs", column: "document_id", filterColumn: "document_type", filterValue: "workflow" },
       { table: "nodetool_document_ref_sets", column: "document_id", filterColumn: "document_type", filterValue: "workflow" },
-      { table: "nodetool_document_admitted_files", column: "document_id", filterColumn: "document_type", filterValue: "workflow" }
+      { table: "nodetool_document_admitted_files", column: "document_id", filterColumn: "document_type", filterValue: "workflow" },
+      ...liveHistoryChildren("workflow")
     ]
   },
   {
@@ -321,7 +339,12 @@ export const RUNTIME_POLICY = [
     operations: CRUD_OPS,
     fixed: ["id", "user_id"],
     shortText: ["id", "user_id", "project_id", "parent_id", "content_type", "created_at", "updated_at"],
-    children: [{ table: "text_document_versions", column: "asset_id" }]
+    liveRevisionColumn: "revision",
+    children: [
+      { table: "text_document_versions", column: "asset_id" },
+      ...liveHistoryChildren("model3d"),
+      ...liveHistoryChildren("text-document")
+    ]
   },
   {
     kind: "memory",
@@ -356,7 +379,9 @@ export const RUNTIME_POLICY = [
       "created_at",
       "updated_at"
     ],
-    revision: "updated_at"
+    revision: "updated_at",
+    liveRevisionColumn: "revision",
+    children: liveHistoryChildren("game")
   },
   {
     kind: "thread",
@@ -406,6 +431,40 @@ export const RUNTIME_POLICY = [
     operations: CRUD_OPS,
     fixed: ["id"],
     shortText: ["id", "document_type", "document_id", "version_id", "content_hash", "written_at"]
+  },
+  {
+    kind: "document_undo_entry",
+    table: documentUndoEntries,
+    operations: CRUD_OPS,
+    fixed: ["id", "kind", "document_id", "user_id", "actor_user_id"],
+    shortText: [
+      "id",
+      "kind",
+      "document_id",
+      "user_id",
+      "actor_user_id",
+      "state",
+      "group_id",
+      "mutation_id",
+      "actor_instance",
+      "payload_format",
+      "created_at"
+    ]
+  },
+  {
+    kind: "document_revision_delta",
+    table: documentRevisionDeltas,
+    operations: ["get", "list", "put", "delete"],
+    fixed: ["kind", "document_id", "user_id", "revision"],
+    shortText: [
+      "kind",
+      "document_id",
+      "user_id",
+      "transition_type",
+      "mutation_id",
+      "actor_instance",
+      "created_at"
+    ]
   },
   {
     kind: "trigger_registration",
@@ -632,6 +691,7 @@ export function describeRuntime(entry) {
     ...shortText,
     ...(entry.link ? [entry.link.column] : []),
     ...(entry.revision ? [entry.revision] : []),
+    ...(entry.liveRevisionColumn ? [entry.liveRevisionColumn] : []),
     ...(entry.schemaVersion ? [entry.schemaVersion] : []),
     ...(entry.writer ? [entry.writer] : [])
   ];
@@ -688,6 +748,7 @@ export function describeRuntime(entry) {
     columns
   };
   if (entry.revision) out.revision = entry.revision;
+  if (entry.liveRevisionColumn) out.liveRevisionColumn = entry.liveRevisionColumn;
   if (entry.schemaVersion) out.schemaVersion = entry.schemaVersion;
   if (entry.writer) out.writer = entry.writer;
   if (entry.versions) out.versions = entry.versions;

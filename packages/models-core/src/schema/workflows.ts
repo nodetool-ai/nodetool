@@ -45,6 +45,8 @@ export const workflows = sqliteTable(
     // The document schema version the stored graph was written in. A save in
     // a lower version is refused, so an older client cannot reduce it.
     schema_version: integer("schema_version").notNull().default(1),
+    // Monotonic live revision counter incremented on accepted live edits.
+    revision: integer("revision").notNull().default(0),
     created_at: text("created_at").notNull(),
     updated_at: text("updated_at").notNull()
   },

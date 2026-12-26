@@ -14,6 +14,10 @@ import {
 } from "./base-model.js";
 import { lockAssetReferencesShared } from "./committed-document.js";
 import { getPortableDb, withTransaction } from "./db-runtime.js";
+import {
+  DocumentMutations,
+  removeDocumentLiveHistory
+} from "./document-mutations.js";
 import { games } from "./schema/games.js";
 import { gameDraftChanges } from "./schema/game-draft-changes.js";
 import { gameRevisionMessages } from "./schema/game-revision-messages.js";
@@ -155,6 +159,8 @@ export class Game extends DBModel {
   declare draft_updated_at: string;
   declare draft_base_revision: string;
   declare draft_version_id: string;
+  /** Monotonic live revision counter incremented on accepted draft edits. */
+  declare revision: number;
   declare created_at: string;
   declare updated_at: string;
 
@@ -168,6 +174,16 @@ export class Game extends DBModel {
     this.draft_updated_at ||= this.updated_at;
     this.draft_base_revision ||= this.current_revision;
     this.draft_version_id ??= "";
+    this.revision ??= 0;
+  }
+
+  override async delete(): Promise<void> {
+    await withTransaction(async () => {
+      await removeDocumentLiveHistory("game", this.id);
+      await DocumentMutations.removeDocument("game", this.id);
+      await getPortableDb().delete(games).where(eq(games.id, this.id));
+    });
+    ModelObserver.notify(this, ModelChangeEvent.DELETED);
   }
 
   static async insertNew(data: {

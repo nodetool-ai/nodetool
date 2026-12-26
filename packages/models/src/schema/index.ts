@@ -19,6 +19,8 @@ export {
   documentAdmittedFiles
 } from "./document-refs.js";
 export { documentMutations } from "./document-mutations.js";
+export { documentUndoEntries } from "./document-undo-entries.js";
+export { documentRevisionDeltas } from "./document-revision-deltas.js";
 export { oauthCredentials } from "./oauth-credentials.js";
 export { predictions } from "./predictions.js";
 export { runEvents } from "./run-events.js";

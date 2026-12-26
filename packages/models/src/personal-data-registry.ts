@@ -418,6 +418,24 @@ export const PERSONAL_DATA_REGISTRY: readonly PersonalDataEntry[] = [
     justification:
       "Results of recent document saves: a document kind and id, a random mutation id, the revision and the names of dropped input fields. No column names a person, and rows expire after 24 hours."
   },
+  {
+    table: "document_undo_entries",
+    schemaExport: "documentUndoEntries",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    exported: false,
+    justification:
+      "Shared live undo/redo stack entries for documents owned by this person, holding forward and inverse edit payloads and actor attribution. Deleted with the account; not exported because the current documents and version snapshots carry the portable content."
+  },
+  {
+    table: "document_revision_deltas",
+    schemaExport: "documentRevisionDeltas",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    exported: false,
+    justification:
+      "Short-lived append-only catch-up delta log for documents owned by this person, bounded to the newest 64 revisions per document. Deleted with the account; not exported because it is operational sync state derived from the exported documents."
+  },
 
   // ── Runs, jobs and their exhaust ───────────────────────────────────
 

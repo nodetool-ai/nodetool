@@ -1,4 +1,4 @@
-import { pgTable, text, index } from "drizzle-orm/pg-core";
+import { pgTable, text, integer, index } from "drizzle-orm/pg-core";
 
 export const jsScripts = pgTable(
   "js_scripts",
@@ -8,6 +8,8 @@ export const jsScripts = pgTable(
     project_id: text("project_id").notNull(),
     name: text("name").notNull(),
     document: text("document").notNull(),
+    /** Monotonic live revision counter — see schema/js-scripts.ts. */
+    revision: integer("revision").notNull().default(0),
     // File in the project folder and the hash last synced — see
     // schema/js-scripts.ts.
     file_path: text("file_path"),

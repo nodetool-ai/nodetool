@@ -17,6 +17,8 @@ import { createTimeOrderedUuid } from "./base-model.js";
 import { callDaemonInTx, getPortableDb, isDaemonDb } from "./db-runtime.js";
 import type { DocumentFileLocation } from "./document-file-sync.js";
 import { documentMutations } from "./schema/document-mutations.js";
+import { documentUndoEntries } from "./schema/document-undo-entries.js";
+import { documentRevisionDeltas } from "./schema/document-revision-deltas.js";
 
 /** How many results a document keeps. */
 export const DOCUMENT_MUTATION_LIMIT = 32;
@@ -196,3 +198,66 @@ export const DocumentMutations = {
     }
   }
 };
+
+const ASSET_DOCUMENT_KINDS = ["model3d", "text-document"] as const;
+
+/** Normalize legacy `"sketch"` kind aliases to canonical `"image_document"`. */
+export function canonicalLiveDocumentKind(kind: string): string {
+  return kind === "sketch" ? "image_document" : kind;
+}
+
+/**
+ * Remove live undo entries and revision deltas belonging to a deleted document.
+ * Call inside the document delete transaction so history never outlives its row.
+ */
+export async function removeDocumentLiveHistory(
+  kind: string,
+  documentId: string
+): Promise<void> {
+  const canonical = canonicalLiveDocumentKind(kind);
+  const db = getPortableDb();
+  await db
+    .delete(documentUndoEntries)
+    .where(
+      and(
+        eq(documentUndoEntries.kind, canonical),
+        eq(documentUndoEntries.document_id, documentId)
+      )
+    );
+  await db
+    .delete(documentRevisionDeltas)
+    .where(
+      and(
+        eq(documentRevisionDeltas.kind, canonical),
+        eq(documentRevisionDeltas.document_id, documentId)
+      )
+    );
+}
+
+/**
+ * Remove live undo entries and revision deltas belonging to deleted
+ * asset-backed documents (`model3d` and `text-document`).
+ */
+export async function removeAssetLiveHistory(
+  assetIds: string | readonly string[]
+): Promise<void> {
+  const ids = typeof assetIds === "string" ? [assetIds] : assetIds;
+  if (ids.length === 0) return;
+  const db = getPortableDb();
+  await db
+    .delete(documentUndoEntries)
+    .where(
+      and(
+        inArray(documentUndoEntries.kind, [...ASSET_DOCUMENT_KINDS]),
+        inArray(documentUndoEntries.document_id, [...ids])
+      )
+    );
+  await db
+    .delete(documentRevisionDeltas)
+    .where(
+      and(
+        inArray(documentRevisionDeltas.kind, [...ASSET_DOCUMENT_KINDS]),
+        inArray(documentRevisionDeltas.document_id, [...ids])
+      )
+    );
+}
