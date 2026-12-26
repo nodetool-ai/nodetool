@@ -152,6 +152,24 @@ describe("join_clips", () => {
     expect(joined.fadeOutMs).toBe(200);
   });
 
+  it("updates head.outPointMs when the last joined audio clip omits outPointMs", async () => {
+    const out = await run(
+      state([
+        audio("a", 0, 0, { durationMs: 1000, outPointMs: 2000, speedMultiplier: 2 }),
+        audio("b", 1000, 2000, {
+          durationMs: 1500,
+          outPointMs: undefined,
+          speedMultiplier: 2
+        })
+      ]),
+      { clips: ["a", "b"] }
+    );
+    const joined = out.state.clips[0]!;
+    expect(joined.durationMs).toBe(2500);
+    expect(joined.inPointMs).toBe(0);
+    expect(joined.outPointMs).toBe(5000);
+  });
+
   it("refuses other audio joins with needs bounce", async () => {
     await expect(
       run(state([audio("a", 0, 0), audio("b", 1000, 5000)]), { clips: ["a", "b"] })

@@ -243,3 +243,68 @@ describe("trimClip caption words", () => {
     expect(restored.caption!.words).toEqual(clip.caption!.words);
   });
 });
+
+describe("trimClip ending an active loop", () => {
+  it("recomputes outPointMs even when the looped clip had outPointMs undefined", () => {
+    const looped: TimelineClip = {
+      ...makeBaseClip(),
+      startMs: 0,
+      durationMs: 4000,
+      inPointMs: 200,
+      outPointMs: undefined,
+      loopLengthMs: 1000,
+      speedMultiplier: 2
+    };
+
+    const trimmed = trimClip(looped, "end", -3500);
+    expect(trimmed.durationMs).toBe(500);
+    expect(trimmed.loopLengthMs).toBeUndefined();
+    expect(trimmed.inPointMs).toBe(200);
+    expect(trimmed.outPointMs).toBe(1200);
+  });
+
+  it("reslices source-anchored animations onto the shortened window when end-trim ends a loop", () => {
+    const looped: TimelineClip = {
+      ...makeBaseClip(),
+      startMs: 0,
+      durationMs: 4000,
+      inPointMs: 0,
+      outPointMs: 1000,
+      loopLengthMs: 1000,
+      animations: [
+        {
+          id: "anim-source",
+          role: "emphasis",
+          preset: "custom",
+          durationMs: 4000,
+          delayMs: 0,
+          custom: {
+            timeBase: "source",
+            curves: [
+              {
+                property: "offsetY",
+                keyframes: [
+                  { t: 0, sourceMs: 0, value: 0 },
+                  { t: 0.5, sourceMs: 500, value: 50 },
+                  { t: 1, sourceMs: 1000, value: 100 }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    };
+
+    const trimmed = trimClip(looped, "end", -3500);
+    expect(trimmed.durationMs).toBe(500);
+    expect(trimmed.loopLengthMs).toBeUndefined();
+    expect(trimmed.outPointMs).toBe(500);
+    const keyframes = trimmed.animations?.[0]?.custom?.curves[0]?.keyframes ?? [];
+    expect(keyframes[0]).toMatchObject({ t: 0, sourceMs: 0, value: 0 });
+    expect(keyframes[keyframes.length - 1]).toMatchObject({
+      t: 1,
+      sourceMs: 500,
+      value: 50
+    });
+  });
+});
