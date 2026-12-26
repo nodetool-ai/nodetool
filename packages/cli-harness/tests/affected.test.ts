@@ -44,6 +44,18 @@ const PKGS: PackageInfo[] = [
 ];
 
 describe("computeAffected", () => {
+  it("selects only the owning package for a changed test file", () => {
+    const r = computeAffected(["packages/protocol/tests/schema.test.ts"], PKGS);
+    expect(r.changed).toEqual(["@nodetool-ai/protocol"]);
+    expect(r.affected).toEqual(["@nodetool-ai/protocol"]);
+  });
+
+  it("keeps the downstream closure for a test helper or a source change", () => {
+    for (const files of [["packages/protocol/tests/helpers.ts"], ["packages/protocol/src/a.ts", "packages/protocol/tests/a.test.ts"]]) {
+      expect(computeAffected(files, PKGS).affected, files.join(", ")).toContain("@nodetool-ai/runtime");
+    }
+  });
+
   it("maps a changed file to its owning package", () => {
     const r = computeAffected(["packages/cli-harness/src/nodetool.ts"], PKGS);
     expect(r.changed).toEqual(["@nodetool-ai/cli-harness"]);
