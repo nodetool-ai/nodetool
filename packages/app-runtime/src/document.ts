@@ -677,10 +677,21 @@ const parseScriptTarget = (
   return { kind: "script", scriptId, scriptVersion };
 };
 
-/** The workflow id a stored `target` names, when it names one. */
-const targetWorkflowId = (value: unknown): string | null => {
+/** The explicit workflow target a stored `target` names, when it names one. */
+const parseWorkflowTarget = (
+  value: unknown
+): Extract<OperationTarget, { kind: "workflow" }> | null => {
   if (!isRecord(value) || value.kind !== "workflow") return null;
-  return isString(value.workflowId) ? value.workflowId : null;
+  if (!isString(value.workflowId)) return null;
+  type TargetFields = Mutable<Extract<OperationTarget, { kind: "workflow" }>>;
+  const target: TargetFields = {
+    kind: "workflow",
+    workflowId: value.workflowId
+  };
+  if (isFiniteNumber(value.workflowVersion)) {
+    target.workflowVersion = value.workflowVersion;
+  }
+  return target;
 };
 
 const parseOperation = (
@@ -691,14 +702,17 @@ const parseOperation = (
   const { id, name, policy } = value;
   if (!isString(id)) return null;
   const script = parseScriptTarget(value.target);
+  const explicitWorkflow = parseWorkflowTarget(value.target);
   // v3 stored only `workflowId`; v4 may carry an explicit workflow target
-  // instead. Either way the workflow id ends up in one place.
-  const workflowId = isString(value.workflowId)
-    ? value.workflowId
-    : targetWorkflowId(value.target);
+  // instead. When present, the explicit target takes precedence so parsing
+  // agrees with `operationTarget`.
+  const workflowId = explicitWorkflow
+    ? explicitWorkflow.workflowId
+    : isString(value.workflowId)
+      ? value.workflowId
+      : null;
   if (!script && workflowId === null) return null;
   type BindingFields = Mutable<OperationBinding>;
-  const targetVersion = isRecord(value.target) && value.target.kind === "workflow" ? value.target.workflowVersion : undefined;
   const binding: BindingFields = {
     id,
     name: isString(name) ? name : id,
@@ -706,9 +720,13 @@ const parseOperation = (
     // until it is installed — binds to whatever workflow hosts it. A script
     // operation binds no workflow at all.
     workflowId: script ? "" : workflowId || hostWorkflowId || "",
-    workflowVersion: isFiniteNumber(value.workflowVersion)
-      ? value.workflowVersion
-      : isFiniteNumber(targetVersion) ? targetVersion : undefined,
+    workflowVersion: script
+      ? undefined
+      : explicitWorkflow
+        ? explicitWorkflow.workflowVersion
+        : isFiniteNumber(value.workflowVersion)
+          ? value.workflowVersion
+          : undefined,
     inputs: parseMappings(value.inputs, parseInputMapping),
     outputs: parseMappings(value.outputs, parseOutputMapping),
     policy: policy === "parallel" || policy === "queue" ? policy : "replace",
