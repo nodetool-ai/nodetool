@@ -224,6 +224,13 @@ import {
   installServerAssetBackendResolver,
   type ServerAssetBackendHandle
 } from "./lib/asset-backend.js";
+import {
+  clearServerDocumentBackendResolver,
+  connectServerDocumentBackend,
+  createServerWorkspaceDocumentBackend,
+  installServerDocumentBackendResolver,
+  type ServerDocumentBackendHandle
+} from "./lib/document-backend.js";
 import type { SdkV1RouteApiOptions } from "./routes/sdk-v1.js";
 import { TRPC_MAX_BATCH_SIZE } from "@nodetool-ai/protocol";
 import { handleMcpHttpRequest } from "./mcp-server.js";
@@ -849,6 +856,7 @@ let pendingPostgresOpen: Promise<void> | null = null;
 let pendingDaemonConnect: Promise<DaemonClient | null> | null = null;
 let activeDaemonClient: DaemonClient | null = null;
 let assetBackendHandle: ServerAssetBackendHandle | null = null;
+let documentBackendHandle: ServerDocumentBackendHandle | null = null;
 let pendingDaemonChangeFeedOpen: Promise<DaemonChangeFeedBridge | null> | null = null;
 let daemonChangeFeedBridge: DaemonChangeFeedBridge | null = null;
 let daemonModelFlushBridge: DaemonModelFlushBridge | null = null;
@@ -1040,6 +1048,7 @@ const closeParentDb = (): Promise<void> => {
     !pendingDaemonConnect &&
     !activeDaemonClient &&
     !assetBackendHandle &&
+    !documentBackendHandle &&
     !pendingDaemonChangeFeedOpen &&
     !daemonChangeFeedBridge &&
     !daemonModelFlushBridge &&
@@ -1056,6 +1065,7 @@ const closeParentDb = (): Promise<void> => {
     !pendingDaemonConnect &&
     !activeDaemonClient &&
     !assetBackendHandle &&
+    !documentBackendHandle &&
     !pendingDaemonChangeFeedOpen &&
     !daemonChangeFeedBridge &&
     !daemonModelFlushBridge &&
@@ -1064,6 +1074,7 @@ const closeParentDb = (): Promise<void> => {
   ) {
     let rawClose: Promise<void>;
     clearAssetBackendResolver();
+    clearServerDocumentBackendResolver();
     try {
       rawClose = closeDb();
     } catch (err) {
@@ -1091,9 +1102,13 @@ const closeParentDb = (): Promise<void> => {
     const assets = assetBackendHandle;
     assetBackendHandle = null;
     clearAssetBackendResolver();
+    const documents = documentBackendHandle;
+    documentBackendHandle = null;
+    clearServerDocumentBackendResolver();
     setExternalAssetsSingleUserLocal(null);
     setLocalSqliteLockLocality(null);
     await assets?.close().catch(() => undefined);
+    await documents?.close().catch(() => undefined);
     await closeDaemonBridgesIfAny();
     await closeResourceChangeChannelIfAny();
     if (dbOpened) {
@@ -1568,6 +1583,15 @@ async function initializeDatabaseAndServices(
       usingDaemonDb: () => false,
       daemonBackend: null
     });
+    installServerDocumentBackendResolver({
+      usingDaemonDb: () => false,
+      daemonBackend: null,
+      daemonDisabled: () => process.env["NODETOOL_DAEMON"] === "0",
+      enforceAuth: () => enforceAuth,
+      isMultiTenant: () => !singleUserLocal,
+      authProvider: () =>
+        supabaseMode ? "supabase" : oidcMode ? "oidc" : undefined
+    });
     if (getInstanceId()) {
       assertWriterLockHealthy("before opening resource change channel");
       const rawChannelOpen = openResourceChangeChannelWithFallback(
@@ -1640,17 +1664,46 @@ async function initializeDatabaseAndServices(
       reason: backendDecision.reason,
       expectedVectorDbPath
     });
-    // Connect the capability-gated asset backend FIRST with `start: true` so
-    // an older running daemon lacking `assets.unified.v1` gets the §6.5 `retire`
-    // upgrade handoff when a newer binary is installed, falling back cleanly to
-    // `WorkspaceAssetBackend` only when no upgraded binary exists (`TS-21`).
-    const connectedAssets = await connectServerAssetBackend({
+    // Connect the capability-gated document backend FIRST with `start: true`
+    // (requiring `documents.live.v1`) so an older running daemon gets the §6.5
+    // `retire` upgrade handoff before any other client holds a socket open,
+    // falling back cleanly to `WorkspaceDocumentBackend` only when no upgraded
+    // binary exists.
+    const connectedDocuments = await connectServerDocumentBackend({
       database: effectiveDbPath,
       start: true,
       daemonArgs: ["--vector-db", expectedVectorDbPath]
     });
     if (isTeardownActive()) {
+      await connectedDocuments.close().catch(() => undefined);
+      throw new Error("Server shutting down after connecting document backend");
+    }
+    documentBackendHandle = connectedDocuments;
+
+    // Connect the capability-gated asset backend with `start: true` so an older
+    // running daemon lacking `assets.unified.v1` gets the §6.5 `retire` upgrade
+    // handoff when a newer binary is installed, falling back cleanly to
+    // `WorkspaceAssetBackend` only when no upgraded binary exists (`TS-21`).
+    let connectedAssets: ServerAssetBackendHandle;
+    try {
+      connectedAssets = await connectServerAssetBackend({
+        database: effectiveDbPath,
+        start: true,
+        daemonArgs: ["--vector-db", expectedVectorDbPath]
+      });
+    } catch (error) {
+      if (documentBackendHandle === connectedDocuments) {
+        documentBackendHandle = null;
+      }
+      await connectedDocuments.close().catch(() => undefined);
+      throw error;
+    }
+    if (isTeardownActive()) {
+      if (documentBackendHandle === connectedDocuments) {
+        documentBackendHandle = null;
+      }
       await connectedAssets.close().catch(() => undefined);
+      await connectedDocuments.close().catch(() => undefined);
       throw new Error("Server shutting down after connecting asset backend");
     }
     assetBackendHandle = connectedAssets;
@@ -1681,7 +1734,11 @@ async function initializeDatabaseAndServices(
       if (assetBackendHandle === connectedAssets) {
         assetBackendHandle = null;
       }
+      if (documentBackendHandle === connectedDocuments) {
+        documentBackendHandle = null;
+      }
       await connectedAssets.close().catch(() => undefined);
+      await connectedDocuments.close().catch(() => undefined);
       throw error;
     } finally {
       if (pendingDaemonConnect === trackedConnect) {
@@ -1695,7 +1752,11 @@ async function initializeDatabaseAndServices(
       if (assetBackendHandle === connectedAssets) {
         assetBackendHandle = null;
       }
+      if (documentBackendHandle === connectedDocuments) {
+        documentBackendHandle = null;
+      }
       await connectedAssets.close().catch(() => undefined);
+      await connectedDocuments.close().catch(() => undefined);
       await client.close().catch(() => undefined);
       throw new Error("Server shutting down after connecting to nodetool-daemon");
     }
@@ -1707,6 +1768,16 @@ async function initializeDatabaseAndServices(
       usingDaemonDb: () => usingDaemonDb,
       daemonBackend: connectedAssets.daemonBackend,
       workspaceBackend: connectedAssets.workspaceBackend
+    });
+    installServerDocumentBackendResolver({
+      usingDaemonDb: () => usingDaemonDb,
+      daemonBackend: connectedDocuments.daemonBackend,
+      workspaceBackend: connectedDocuments.workspaceBackend,
+      daemonDisabled: () => process.env["NODETOOL_DAEMON"] === "0",
+      enforceAuth: () => enforceAuth,
+      isMultiTenant: () => !singleUserLocal,
+      authProvider: () =>
+        supabaseMode ? "supabase" : oidcMode ? "oidc" : undefined
     });
     localTriggerOwnership = resolveDaemonTriggerOwnership(client);
     setActiveDaemonStoreClient(client);
@@ -1886,6 +1957,15 @@ async function initializeDatabaseAndServices(
       usingDaemonDb: () => false,
       daemonBackend: null
     });
+    installServerDocumentBackendResolver({
+      usingDaemonDb: () => false,
+      daemonBackend: null,
+      daemonDisabled: () => process.env["NODETOOL_DAEMON"] === "0",
+      enforceAuth: () => enforceAuth,
+      isMultiTenant: () => !singleUserLocal,
+      authProvider: () =>
+        supabaseMode ? "supabase" : oidcMode ? "oidc" : undefined
+    });
     log.info(`SQLite database ready [${startupMs()}]`, { path: effectiveDbPath });
   }
 
@@ -1898,6 +1978,18 @@ async function initializeDatabaseAndServices(
       usingDaemonDb: () => usingDaemonDb,
       daemonBackend: null,
       workspaceBackend: createServerWorkspaceAssetBackend()
+    });
+  }
+  if (!documentBackendHandle) {
+    installServerDocumentBackendResolver({
+      usingDaemonDb: () => usingDaemonDb,
+      daemonBackend: null,
+      workspaceBackend: createServerWorkspaceDocumentBackend(),
+      daemonDisabled: () => process.env["NODETOOL_DAEMON"] === "0",
+      enforceAuth: () => enforceAuth,
+      isMultiTenant: () => !singleUserLocal,
+      authProvider: () =>
+        supabaseMode ? "supabase" : oidcMode ? "oidc" : undefined
     });
   }
 

@@ -48,6 +48,7 @@ import useErrorStore from "../ErrorStore";
 import useResultsStore from "../ResultsStore";
 import {
   WasmWorkflowOptimisticHandle,
+  buildNodeTypeContract,
   createWorkflowLiveSession,
   dispatchWorkflowLiveResourceChange,
   mapTrpcLiveError,
@@ -794,5 +795,131 @@ describe("WorkflowLiveSession + NodeStore WASM optimistic integration", () => {
       })
     );
     expect(unavailable).toBeInstanceOf(DocumentUnavailableError);
+  });
+
+  test("buildNodeTypeContract cleanly serializes array/object defaults (secrets: [], script: {}) and workflow.wasm addNode accepts them", async () => {
+    const core = await loadWorkflowWasmCore();
+    const circularObj: Record<string, unknown> = { label: "ok" };
+    circularObj.self = circularObj;
+
+    const codeMeta: NodeMetadata = {
+      title: "Code",
+      description: "Run JS code",
+      namespace: "nodetool.code",
+      node_type: "nodetool.code.Code",
+      layout: "default",
+      properties: [
+        {
+          name: "secrets",
+          type: {
+            type: "list",
+            optional: false,
+            values: null,
+            type_args: [
+              {
+                type: "str",
+                optional: false,
+                values: null,
+                type_args: [],
+                type_name: null
+              }
+            ],
+            type_name: null
+          },
+          default: [],
+          title: "Secrets",
+          description: "Secrets",
+          required: false
+        },
+        {
+          name: "script",
+          type: {
+            type: "dict",
+            optional: false,
+            values: null,
+            type_args: [],
+            type_name: null
+          },
+          default: {},
+          title: "Script",
+          description: "Script",
+          required: false
+        },
+        {
+          name: "nested",
+          type: {
+            type: "dict",
+            optional: false,
+            values: null,
+            type_args: [],
+            type_name: null
+          },
+          default: circularObj,
+          title: "Nested",
+          description: "Nested",
+          required: false
+        }
+      ],
+      outputs: [
+        {
+          name: "output",
+          type: {
+            type: "any",
+            optional: false,
+            values: null,
+            type_args: [],
+            type_name: null
+          },
+          stream: false
+        }
+      ],
+      recommended_models: [],
+      supports_dynamic_inputs: true,
+      supports_dynamic_outputs: true,
+      is_streaming_output: false,
+      required_settings: []
+    };
+
+    const contract = buildNodeTypeContract(codeMeta);
+    const serialized = JSON.stringify({ "nodetool.code.Code": contract });
+    expect(serialized).not.toContain("[Circular]");
+    expect(JSON.parse(serialized)["nodetool.code.Code"]).toMatchObject({
+      type: "nodetool.code.Code",
+      properties: [
+        expect.objectContaining({ name: "secrets", default: [] }),
+        expect.objectContaining({ name: "script", default: {} }),
+        expect.objectContaining({ name: "nested", default: { label: "ok" } })
+      ]
+    });
+
+    const handle = new WasmWorkflowOptimisticHandle(core, makeWorkflow());
+    try {
+      const res = handle.applyOptimisticMutation({
+        kind: "op",
+        op: {
+          op: "addNode",
+          node: {
+            type: "nodetool.code.Code",
+            ui_properties: { position: { x: 40, y: 80 } },
+            data: {}
+          }
+        },
+        idSeed: "code-defaults-seed",
+        nodeTypeContracts: { "nodetool.code.Code": contract }
+      });
+      expect(res.ok).toBe(true);
+      const doc = handle.getOptimisticDoc();
+      const added = doc.graph?.nodes?.find(
+        (n) => n.type === "nodetool.code.Code"
+      );
+      expect(added).toBeDefined();
+      expect(added?.data).toMatchObject({
+        secrets: [],
+        script: {},
+        nested: { label: "ok" }
+      });
+    } finally {
+      handle.dispose();
+    }
   });
 });

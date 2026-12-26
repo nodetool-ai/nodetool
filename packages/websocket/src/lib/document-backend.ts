@@ -44,6 +44,7 @@ import {
   DocumentUnsupportedError,
   DocumentValidationError,
   WorkspaceDocumentBackend,
+  clearDocumentBackendResolver,
   connectDaemonDocumentBackendWithFallback,
   hasDocumentBackendResolver,
   resolveDocumentBackend,
@@ -2942,6 +2943,12 @@ export function getServerDocumentBackend(userId: string): DocumentBackend {
     evaluator: getServerDocumentCoreEvaluator()
   });
   return defaultServerWorkspaceDocumentBackend;
+}
+
+/** Clear both the process-wide `DocumentBackend` resolver and the agent port resolver (shutdown/tests). */
+export function clearServerDocumentBackendResolver(): void {
+  clearDocumentBackendResolver();
+  setDocumentBackendPortResolver(null);
 }
 
 /** Reset lazy default workspace backend and evaluator overrides (for tests). */

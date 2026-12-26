@@ -105,22 +105,81 @@ export async function loadWorkflowWasmModule(): Promise<WorkflowCoreModule> {
 
 // ── NodeTypeContract Construction from MetadataStore ────────────────────────
 
+function cloneJsonSafeValue(
+  value: unknown,
+  ancestors: Set<object> = new Set()
+): unknown {
+  if (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "boolean"
+  ) {
+    return value;
+  }
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value !== "object") {
+    return undefined;
+  }
+  if (ancestors.has(value)) {
+    return undefined;
+  }
+  ancestors.add(value);
+  try {
+    if (Array.isArray(value)) {
+      const result: unknown[] = [];
+      for (const item of value) {
+        const cloned = cloneJsonSafeValue(item, ancestors);
+        result.push(cloned === undefined ? null : cloned);
+      }
+      return result;
+    }
+    const result: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(
+      value as Record<string, unknown>
+    )) {
+      const cloned = cloneJsonSafeValue(entry, ancestors);
+      if (cloned !== undefined) {
+        result[key] = cloned;
+      }
+    }
+    return result;
+  } finally {
+    ancestors.delete(value);
+  }
+}
+
 /**
  * Converts a client `NodeMetadata` entry into the compact `NodeTypeContract`
  * expected by `nodetool_workflow_core` for metadata-dependent ops.
  */
 export function buildNodeTypeContract(meta: NodeMetadata): NodeTypeContract {
-  const properties = (meta.properties ?? []).map((prop) => ({
-    name: prop.name,
-    type: prop.type as unknown as Record<string, unknown>,
-    ...(prop.default !== undefined && { default: prop.default }),
-    collectsEdges: isCollectType(prop.type)
-  }));
+  const properties = (meta.properties ?? []).map((prop) => {
+    const clonedDefault =
+      prop.default !== undefined
+        ? cloneJsonSafeValue(prop.default)
+        : undefined;
+    const clonedType = cloneJsonSafeValue(prop.type);
+    return {
+      name: prop.name,
+      type: (isRecord(clonedType) || isString(clonedType)
+        ? clonedType
+        : {}) as Record<string, unknown>,
+      ...(clonedDefault !== undefined && { default: clonedDefault }),
+      collectsEdges: isCollectType(prop.type)
+    };
+  });
 
-  const outputs = (meta.outputs ?? []).map((out) => ({
-    name: out.name,
-    type: out.type as unknown as Record<string, unknown>
-  }));
+  const outputs = (meta.outputs ?? []).map((out) => {
+    const clonedType = cloneJsonSafeValue(out.type);
+    return {
+      name: out.name,
+      type: (isRecord(clonedType) || isString(clonedType)
+        ? clonedType
+        : {}) as Record<string, unknown>
+    };
+  });
 
   const loopFeedbackPorts = properties
     .map((p) => p.name)

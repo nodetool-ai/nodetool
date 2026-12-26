@@ -560,6 +560,50 @@ export const createWorkflowManagerStore = (queryClient: QueryClient) => {
       };
     };
 
+    const attachLiveSessionIfEligible = (
+      workflowId: string,
+      storeForWorkflow: NodeStore,
+      initialWorkflow: Workflow
+    ): void => {
+      const liveTrpcClient = (
+        trpcClient as unknown as {
+          documents?: { live?: DocumentsLiveTrpcClient };
+        }
+      ).documents?.live;
+      if (
+        workflowId.length === 0 ||
+        get().unsavedWorkflowIds[workflowId] ||
+        !liveTrpcClient ||
+        typeof storeForWorkflow.getState().attachLiveSession !== "function"
+      ) {
+        return;
+      }
+      const existingSession = storeForWorkflow.getState().liveSession;
+      if (existingSession && !existingSession.isDisposed()) {
+        return;
+      }
+      const liveSession = createWorkflowLiveSession({
+        workflowId,
+        initialWorkflow,
+        trpcLiveClient: liveTrpcClient,
+        fetchInitialSnapshot: true,
+        getNodes: () => storeForWorkflow.getState().nodes,
+        onDelta: (delta) => {
+          storeForWorkflow.getState().applyLiveDelta(delta);
+        },
+        onSnapshotReset: (doc, revision) => {
+          storeForWorkflow.getState().applyLiveSnapshot(doc, revision);
+        },
+        onHistoryChange: (history) => {
+          storeForWorkflow.getState().setLiveHistory(history);
+        },
+        onRevisionChange: (revision) => {
+          storeForWorkflow.getState().setLiveRevision(revision);
+        }
+      });
+      storeForWorkflow.getState().attachLiveSession(liveSession);
+    };
+
     /** Sends one manual save and returns the etag the server assigned. */
     const performSave = async (
       { workflow: requested, nodeStoreBefore, stateBefore, snapshot }: SaveInput,
@@ -685,6 +729,7 @@ export const createWorkflowManagerStore = (queryClient: QueryClient) => {
         window.api.onUpdateWorkflow(persistedWorkflow);
       }
 
+      let shouldAttachLiveSession = false;
       set((state) => {
         const nodeStore = state.nodeStores[persistedWorkflow.id];
         if (nodeStore) {
@@ -701,6 +746,8 @@ export const createWorkflowManagerStore = (queryClient: QueryClient) => {
           if (!editedDuringSave) {
             nodeStore.getState().adoptSavedWorkflow(persistedWorkflow);
             nodeStore.getState().setWorkflowDirty(false);
+            shouldAttachLiveSession =
+              !current.liveSession || current.liveSession.isDisposed();
           } else {
             // The save itself succeeded, so the server row now carries this
             // response's updated_at and etag. Adopt both as the concurrency
@@ -727,6 +774,16 @@ export const createWorkflowManagerStore = (queryClient: QueryClient) => {
           openWorkflows: newWorkflows
         };
       });
+
+      if (shouldAttachLiveSession) {
+        const persistedStore = get().nodeStores[persistedWorkflow.id];
+        if (persistedStore) {
+          attachLiveSessionIfEligible(persistedWorkflow.id, persistedStore, {
+            ...persistedWorkflow,
+            graph: persistedWorkflow.graph ?? workflow.graph
+          });
+        }
+      }
 
       get().queryClient?.setQueryData(
         workflowQueryKey(persistedWorkflow.id),
@@ -824,13 +881,16 @@ export const createWorkflowManagerStore = (queryClient: QueryClient) => {
        */
       createNew: async (projectId, init) => {
         const workflow = { ...get().newWorkflow(projectId), ...init };
-        get().addWorkflow(workflow);
+        // Mark the workflow unsaved BEFORE addWorkflow so it does not attach a
+        // live session and fire a doomed 404 documents.live.getSnapshot/applyOp
+        // before the first save persists the row on the server.
         set((state) => ({
           unsavedWorkflowIds: {
             ...state.unsavedWorkflowIds,
             [workflow.id]: true
           }
         }));
+        get().addWorkflow(workflow);
         get().setCurrentWorkflowId(workflow.id);
         trackProductEvent({ event: "workflow_created", properties: {} });
         return workflow;
@@ -1182,38 +1242,7 @@ export const createWorkflowManagerStore = (queryClient: QueryClient) => {
         mergeBases.set(workflow.id, workflow);
 
         const newStore = createNodeStore(workflow);
-        const liveTrpcClient = (
-          trpcClient as unknown as {
-            documents?: { live?: DocumentsLiveTrpcClient };
-          }
-        ).documents?.live;
-        if (
-          workflow.id.length > 0 &&
-          !get().unsavedWorkflowIds[workflow.id] &&
-          liveTrpcClient &&
-          typeof newStore.getState().attachLiveSession === "function"
-        ) {
-          const liveSession = createWorkflowLiveSession({
-            workflowId: workflow.id,
-            initialWorkflow: workflow,
-            trpcLiveClient: liveTrpcClient,
-            fetchInitialSnapshot: true,
-            getNodes: () => newStore.getState().nodes,
-            onDelta: (delta) => {
-              newStore.getState().applyLiveDelta(delta);
-            },
-            onSnapshotReset: (doc, revision) => {
-              newStore.getState().applyLiveSnapshot(doc, revision);
-            },
-            onHistoryChange: (history) => {
-              newStore.getState().setLiveHistory(history);
-            },
-            onRevisionChange: (revision) => {
-              newStore.getState().setLiveRevision(revision);
-            }
-          });
-          newStore.getState().attachLiveSession(liveSession);
-        }
+        attachLiveSessionIfEligible(workflow.id, newStore, workflow);
         const workflowAttributes = omit(workflow, "graph");
         const newOpenWorkflows = [...get().openWorkflows, workflowAttributes];
 
