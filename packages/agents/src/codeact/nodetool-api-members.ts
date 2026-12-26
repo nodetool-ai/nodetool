@@ -532,7 +532,9 @@ export const NODETOOL_API_MEMBER_SOURCES: Readonly<Record<string, string>> = {
       list: (opts) => __need("list_models")(__merge(opts)),
       /** One provider's own catalog. */
       forProvider: (provider, opts) =>
-        __need("list_provider_models")(__merge(opts, { provider: provider })),
+        __need(__has("list_provider_models") ? "list_provider_models" : "list_models")(
+          __merge(opts, { provider: provider })
+        ),
       /** Configured providers, with the capabilities and tools each serves. */
       providers: (opts) => __need("list_providers")(__merge(opts)),
       /** One language-model roundtrip, with optional image references. */

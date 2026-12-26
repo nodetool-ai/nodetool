@@ -816,3 +816,46 @@ describe("shot target admission", () => {
     expect(await reread(board.id)).toEqual(before);
   });
 });
+
+describe("op shapes callers write by habit", () => {
+  it("reads one op written beside storyboard_id as a one-op batch", async () => {
+    const context = ctx();
+    const board = await makeBoard();
+    const result = (await run(context).invoke("edit_storyboard", {
+      storyboard_id: board.id,
+      op: "add_shot",
+      action: "The keeper climbs the stairs"
+    })) as EditResult;
+    expect(result.failed).toBe(0);
+    const doc = await reread(board.id);
+    expect(doc.shots.map((s) => s.action)).toContain(
+      "The keeper climbs the stairs"
+    );
+  });
+
+  it("lifts add_shot fields nested under shot", async () => {
+    const context = ctx();
+    const board = await makeBoard();
+    const result = await edit(context, board.id, [
+      {
+        op: "add_shot",
+        shot: { action: "The lamp gutters", duration_seconds: 3 }
+      }
+    ]);
+    expect(result.failed).toBe(0);
+    const added = (await reread(board.id)).shots.find(
+      (s) => s.action === "The lamp gutters"
+    );
+    expect(added?.duration_seconds).toBe(3);
+  });
+
+  it("still refuses a nested shot whose fields clash with the op's own", async () => {
+    const context = ctx();
+    const board = await makeBoard();
+    const result = await edit(context, board.id, [
+      { op: "add_shot", action: "A", shot: { action: "B" } }
+    ]);
+    expect(result.failed).toBe(1);
+    expect(result.ops[0]?.error).toContain("does not take `shot`");
+  });
+});

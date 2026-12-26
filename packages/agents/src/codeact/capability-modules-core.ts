@@ -146,8 +146,8 @@ export interface MountCapabilityModulesOptions {
    * failure carries its signature once per action, like a belt tool's.
    */
   disclosure?: SignatureDisclosure;
-  /** Told the name of each registry capability call that completed. */
-  onCallCompleted?: (name: string) => void;
+  /** Told the name and result of each registry capability call that completed. */
+  onCallCompleted?: (name: string, result: unknown) => void;
 }
 
 /**
@@ -294,8 +294,9 @@ export async function mountCapabilityModulesCore(
       );
     }
     const result = await dispatcher.call(moduleKey, exportName, args);
-    options.onCallCompleted?.(exportName);
-    return withoutPixels(result);
+    const visible = withoutPixels(result);
+    options.onCallCompleted?.(exportName, visible);
+    return visible;
   };
   return { ok: true, mount: { facades, call } };
 }

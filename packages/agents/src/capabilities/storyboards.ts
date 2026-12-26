@@ -2427,9 +2427,43 @@ function parseBoardOps(raw: unknown): ParsedBoardOp[] | ToolError {
         error: `ops[${index}] names "${String(op)}"; expected one of ${BOARD_OPS.join(", ")}.`
       };
     }
-    parsed.push({ op: resolved, args });
+    parsed.push({ op: resolved, args: withShotFieldsFlattened(resolved, args) });
   }
   return parsed;
+}
+
+/**
+ * `{op: "add_shot", shot: {action, ...}}` nests the shot's fields the way a
+ * shot record reads. When no nested field clashes with one beside `op`, lift
+ * them up, which is what the op means.
+ */
+function withShotFieldsFlattened(
+  op: BoardOpName,
+  args: Record<string, unknown>
+): Record<string, unknown> {
+  if (op !== "add_shot" && op !== "update_shot") return args;
+  const { shot, ...rest } = args;
+  if (!isRecord(shot)) return args;
+  if (Object.keys(shot).some((key) => key in rest)) return args;
+  return { ...rest, ...shot };
+}
+
+/**
+ * The params of an edit_storyboard call. One op written beside storyboard_id,
+ * `{storyboard_id, op: "add_shot", action}`, is read as a one-op batch.
+ */
+function withSingleOp(
+  params: Record<string, unknown>
+): Record<string, unknown> {
+  if (params["ops"] !== undefined || !isString(params["op"])) return params;
+  const top: Record<string, unknown> = {};
+  const op: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(params)) {
+    const isTop =
+      key === "storyboard_id" || key === "expected_revision" || key === "name";
+    (isTop ? top : op)[key] = value;
+  }
+  return { ...top, ops: [op] };
 }
 
 /** Renumber `index` to the array order — the field the editor sorts on. */
@@ -3838,7 +3872,8 @@ async function resolveStoryboardEditSources(run: CapabilityRun, ops: readonly Pa
 
 const editStoryboard: CapabilityExport = {
   spec: editStoryboardSpec,
-  impl: async (run, params) => {
+  impl: async (run, raw) => {
+    const params = withSingleOp(raw);
     const name = parseRename(params["name"]);
     if (isToolError(name)) return name;
     return editWithRename({

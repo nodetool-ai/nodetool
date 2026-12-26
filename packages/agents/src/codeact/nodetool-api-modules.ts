@@ -168,6 +168,20 @@ const __GUEST_GLOBALS = {
   fetch: "The network is the \`fetch\` global, or \`nodetool.web.fetch\`."
 };
 
+// A capability module whose name the model used as a namespace, such as
+// \`nodetool.entities\`: name the import that serves it.
+const __moduleHint = (prop) => {
+  if (typeof __toolModules !== "object" || __toolModules === null) return "";
+  const names = Object.keys(__toolModules)
+    .filter((name) => __toolModules[name] === prop)
+    .sort();
+  if (names.length === 0) return "";
+  return ". \`" + prop + "\` is a capability module, not a nodetool namespace: " +
+    "import { " + names.slice(0, 6).join(", ") + " } from " +
+    '"@nodetool-ai/sandbox-nodetool/' + prop + '"' +
+    (names.length > 6 ? " (" + names.length + " exports)" : "") + ".";
+};
+
 const __missing = (message) =>
   new Proxy(function () {}, {
     apply() {
@@ -219,9 +233,12 @@ export const __guard = (path, obj, knownNames) => {
       }
       const nearest = __nearest(prop, names);
       const global = path === "nodetool" ? __GUEST_GLOBALS[prop] : undefined;
+      const module = path === "nodetool" && !global ? __moduleHint(prop) : "";
       return __missing(
         path + "." + prop + " does not exist" +
-          (global
+          (module
+            ? module
+            : global
             ? ". \`" + prop + "\` is a global in this sandbox — call \`" +
               prop + ".*\` with no \`nodetool.\` prefix. " + global
             : nearest

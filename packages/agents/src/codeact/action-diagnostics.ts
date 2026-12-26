@@ -43,10 +43,46 @@ export function annotateFailure(
   const collision =
     reservedRedeclaration(error) ?? reservedDeclarationInAction(error, code);
   if (collision !== undefined) return { error: collision };
+  const uiTool = missingUiTool(error);
+  if (uiTool !== undefined) return { error: uiTool };
   const reparsed = reparseSyntaxError(error, code);
   if (reparsed !== undefined) return reparsed;
   if (!stack) return { error };
   return { error, stack: annotateActionStack(stack, prelude, code).stack };
+}
+
+/** Editor surfaces whose `ui_` tools have a server-side `nodetool.*` twin. */
+const UI_SURFACE_NAMESPACES: Readonly<Record<string, string>> = {
+  storyboard: "storyboards",
+  timeline: "timelines",
+  sketch: "sketches",
+  script: "scripts",
+  workflow: "workflows",
+  app: "apps",
+  game: "games"
+};
+
+/**
+ * A `ui_` tool called while its editor is closed is not defined in the
+ * sandbox, and QuickJS says only "'ui_storyboard_get_state' is not defined".
+ * Say why, and name the server-side namespace that reads and edits the saved
+ * document without an editor.
+ */
+function missingUiTool(error: string | undefined): string | undefined {
+  if (error === undefined || !error.includes("ReferenceError")) return undefined;
+  const match = /['"`]?(ui_([a-z0-9]+)_\w*)['"`]? is not defined/.exec(error);
+  const name = match?.[1];
+  const surface = match?.[2];
+  if (name === undefined || surface === undefined) return undefined;
+  const namespace = UI_SURFACE_NAMESPACES[surface];
+  return (
+    `${error}\n\`${name}\` is an editor tool. It exists only while that ` +
+    "editor is open in the app, and none is open in this chat." +
+    (namespace === undefined
+      ? " Use the server-side tools instead: nodetool.searchTools() lists them."
+      : ` Use \`nodetool.${namespace}\` instead, which ` +
+        "works on the saved document without an editor.")
+  );
 }
 
 /**

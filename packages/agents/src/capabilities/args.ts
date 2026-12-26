@@ -67,7 +67,10 @@ export function coerceCapabilityArgs(
     return {};
   }
   if (isRecord(first) && args.length === 1) {
-    return checked(spec, withIdAlias(spec, withSnakeCaseAliases(first)));
+    return checked(
+      spec,
+      withKeyAliases(spec, withIdAlias(spec, withSnakeCaseAliases(first)))
+    );
   }
   if (isString(first)) {
     const key = firstRequiredStringKey(spec.inputSchema);
@@ -83,7 +86,10 @@ export function coerceCapabilityArgs(
   if (isRecord(first) && args.length === 2 && isRecord(args[1])) {
     return checked(
       spec,
-      withIdAlias(spec, withSnakeCaseAliases({ ...first, ...args[1] }))
+      withKeyAliases(
+        spec,
+        withIdAlias(spec, withSnakeCaseAliases({ ...first, ...args[1] }))
+      )
     );
   }
   throw new Error(oneObjectMessage(spec));
@@ -111,6 +117,42 @@ function withIdAlias(
   if (key === undefined || rest.length > 0) return args;
   if (args[key] !== undefined && args[key] !== null) return args;
   return { ...args, [key]: id };
+}
+
+/** Keys callers pass for a required key, by habit from other APIs. */
+const KEY_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  name: ["title"],
+  model: ["model_id"]
+};
+
+/**
+ * Copy `title` onto a required `name`, and `model_id` onto a required
+ * `model`, when the required key is absent and the schema declares no
+ * property under the alias, so the alias cannot mean anything else.
+ * `create_storyboard({ title })` and `generate_image({ provider, model_id })`
+ * are the calls this covers.
+ */
+function withKeyAliases(
+  spec: CapabilityArgSpec,
+  args: Record<string, unknown>
+): Record<string, unknown> {
+  const properties = isRecord(spec.inputSchema.properties)
+    ? spec.inputSchema.properties
+    : {};
+  let out = args;
+  for (const key of requiredKeys(spec.inputSchema)) {
+    if (out[key] !== undefined && out[key] !== null) continue;
+    for (const alias of KEY_ALIASES[key] ?? []) {
+      const value = out[alias];
+      if (value === undefined || value === null || alias in properties) {
+        continue;
+      }
+      out = { ...out, [key]: value };
+      delete out[alias];
+      break;
+    }
+  }
+  return out;
 }
 
 /**
@@ -303,7 +345,14 @@ function firstRequiredStringKey(schema: JsonSchema): string | undefined {
   const properties = schema.properties;
   for (const key of requiredKeys(schema)) {
     const field = isRecord(properties) ? properties[key] : undefined;
-    if (isRecord(field) && field.type === "string") {
+    if (!isRecord(field)) continue;
+    // An array of strings takes one string as a single item, as
+    // search_nodes("image resize") means.
+    const items = field.items;
+    if (
+      field.type === "string" ||
+      (field.type === "array" && isRecord(items) && items.type === "string")
+    ) {
       return key;
     }
   }

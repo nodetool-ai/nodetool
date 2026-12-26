@@ -281,6 +281,47 @@ export function completedCallsNote(completed: readonly string[]): string | null 
 }
 
 /**
+ * One line naming a value's shape: `object {assets: array(3), next: null}`.
+ * Values one level down are named by type only.
+ */
+export function describeResultShape(value: unknown): string {
+  const kind = (v: unknown): string => {
+    if (v === null) return "null";
+    if (Array.isArray(v)) return `array(${v.length})`;
+    return typeof v === "object" ? "object" : typeof v;
+  };
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return kind(value);
+  }
+  const entries = Object.entries(value as Record<string, unknown>);
+  const shown = entries
+    .slice(0, 8)
+    .map(([key, v]) => `${key}: ${kind(v)}`)
+    .join(", ");
+  return `object {${shown}${entries.length > 8 ? ", …" : ""}}`;
+}
+
+const RESULT_SHAPE_ERROR =
+  /not a function|cannot read propert|is not iterable|undefined is not an object|of undefined|not an array/i;
+
+/**
+ * A type error after tool calls usually means the code assumed the wrong
+ * result shape, such as calling `.map` on `{ assets, next }`. Name the shape
+ * each call actually returned, so the retry reads the right field.
+ */
+export function resultShapesNote(
+  error: string | undefined,
+  shapes: ReadonlyMap<string, string>
+): string | null {
+  if (shapes.size === 0 || error === undefined) return null;
+  if (!RESULT_SHAPE_ERROR.test(error)) return null;
+  const list = [...shapes.entries()]
+    .map(([name, shape]) => `${name} → ${shape}`)
+    .join("; ");
+  return `Result shapes in this action: ${list}. Use the field that holds the data.`;
+}
+
+/**
  * What the router returns is transcript-shaped (JSON strings, content
  * blocks); the guest wants values. Parse JSON strings and flatten
  * `MessageContent[]` to their text.
@@ -500,6 +541,7 @@ export function createChatCodeActSessionCore(
         calls: number;
         disclosure: SignatureDisclosure;
         completed: string[];
+        shapes: Map<string, string>;
       },
       actionSignal?: AbortSignal
     ): CallTool =>
@@ -559,6 +601,7 @@ export function createChatCodeActSessionCore(
           return { ok: false, error: `tools.${name}: ${message}` };
         }
         action.completed.push(name);
+        action.shapes.set(name, describeResultShape(value));
         return { ok: true, result: toTransferable(value) };
       } catch (e) {
         const message = e instanceof Error ? e.message : String(e);
@@ -761,13 +804,17 @@ export function createChatCodeActSessionCore(
       const action = {
         calls: 0,
         disclosure: createSignatureDisclosure(),
-        completed: [] as string[]
+        completed: [] as string[],
+        shapes: new Map<string, string>()
       };
       const callTool = callToolFor(action, effectiveSignal);
       const sessionModules = sessionModulesFor(callTool);
       const mountOptions: MountCapabilityModulesOptions = {
         disclosure: action.disclosure,
-        onCallCompleted: (name) => action.completed.push(name)
+        onCallCompleted: (name, result) => {
+          action.completed.push(name);
+          action.shapes.set(name, describeResultShape(result));
+        }
       };
       if (effectiveSignal !== undefined) mountOptions.signal = effectiveSignal;
       if (sessionModules.length > 0) mountOptions.session = sessionModules;
@@ -888,6 +935,10 @@ export function createChatCodeActSessionCore(
         );
         const ran = completedCallsNote(action.completed);
         if (ran !== null) observation.error = `${observation.error ?? ""}\n${ran}`;
+        const shapes = resultShapesNote(outcome.error, action.shapes);
+        if (shapes !== null) {
+          observation.error = `${observation.error ?? ""}\n${shapes}`;
+        }
       }
       if (outcome.logs && outcome.logs.length > 0) {
         observation.logs = outcome.logs;
