@@ -1,9 +1,11 @@
 #include "generic_write_store.h"
 
+#include "document_live_store.h"
 #include "generic_write.h"
 #include "row_generic.h"
 #include "save_sql.h"
 
+#include <condition_variable>
 #include <mutex>
 #include <thread>
 #include <utility>
@@ -130,19 +132,7 @@ void GenericWriteStore::submit(RowWriteRequest request, std::function<void(RowWr
     m_worker->post([database = m_database, registry = m_registry, roots = m_roots, stagedRegistry = m_stagedRegistry,
                     fileHooks = m_fileHooks, testHooks = m_testHooks, pruneState = m_pruneState, request = std::move(request),
                     done = std::move(done)](sqlite3* db) {
-        if (request.method == "rows.write") {
-            if (!registry) {
-                RowWriteOutcome out;
-                out.error = wire::WireError::make(wire::ErrorCode::Internal, "descriptor registry is not initialized");
-                done(std::move(out));
-                return;
-            }
-            const FolderRoots emptyRoots;
-            const FolderRoots& activeRoots = roots ? *roots : emptyRoots;
-            RowWriteOutcome out = genericwrite::run(
-                db, database, *registry, activeRoots,
-                genericwrite::Request{request.userId, request.writerInstance, request.input, request.maxReplyBytes, request.drafts},
-                stagedRegistry, fileHooks, pruneState.get());
+        const auto runPostCommitTestHooks = [&](const RowWriteOutcome& out) {
 #if defined(NODETOOL_DAEMON_TEST_HOOKS)
             if (!out.error && !out.replayed) {
                 std::uint32_t pauseMs = 0;
@@ -164,13 +154,95 @@ void GenericWriteStore::submit(RowWriteRequest request, std::function<void(RowWr
                 }
             }
 #else
+            (void)out;
             (void)testHooks;
 #endif
+        };
+
+        if (request.method == genericstore::kFlushDirtyJson) {
+            RowWriteOutcome out;
+            const auto parsed = nlohmann::json::parse(request.input, nullptr, false);
+            if (parsed.is_object()) {
+                const std::string kind = store::stringOf(parsed, "kind");
+                const std::string id = store::stringOf(parsed, "id");
+                const FolderRoots emptyRoots;
+                const FolderRoots& activeRoots = roots ? *roots : emptyRoots;
+                if (auto err = documentlive::flushDirtyJsonRow(db, database, activeRoots, request.userId, kind, id,
+                                                               stagedRegistry, fileHooks)) {
+                    out.fileFailure = std::move(*err);
+                }
+            }
+            done(std::move(out));
+            return;
+        }
+        if (documentlive::servesWrite(request.method)) {
+            if (!registry) {
+                RowWriteOutcome out;
+                out.error = wire::WireError::make(wire::ErrorCode::Internal, "descriptor registry is not initialized");
+                done(std::move(out));
+                return;
+            }
+            const FolderRoots emptyRoots;
+            const FolderRoots& activeRoots = roots ? *roots : emptyRoots;
+            RowWriteOutcome out = documentlive::runWrite(
+                db, database, *registry, activeRoots,
+                documentlive::WriteRequest{request.method, request.userId, request.writerInstance, request.input,
+                                           request.binaryPayload, request.maxReplyBytes},
+                stagedRegistry, fileHooks);
+            runPostCommitTestHooks(out);
+            done(std::move(out));
+            return;
+        }
+        if (request.method == "rows.write") {
+            if (!registry) {
+                RowWriteOutcome out;
+                out.error = wire::WireError::make(wire::ErrorCode::Internal, "descriptor registry is not initialized");
+                done(std::move(out));
+                return;
+            }
+            const FolderRoots emptyRoots;
+            const FolderRoots& activeRoots = roots ? *roots : emptyRoots;
+            RowWriteOutcome out = genericwrite::run(
+                db, database, *registry, activeRoots,
+                genericwrite::Request{request.userId, request.writerInstance, request.input, request.maxReplyBytes, request.drafts},
+                stagedRegistry, fileHooks, pruneState.get());
+            runPostCommitTestHooks(out);
             done(std::move(out));
             return;
         }
         done(genericstore::run(db, request, registry.get()));
     });
+}
+
+bool GenericWriteStore::flushAllDirtyJsonRows(std::chrono::steady_clock::time_point deadline, std::vector<std::string>* warnings) {
+    struct FlushState {
+        std::mutex mutex;
+        std::condition_variable cv;
+        bool finished = false;           // guarded by mutex
+        std::vector<std::string> warns;  // guarded by mutex
+    };
+    auto state = std::make_shared<FlushState>();
+    m_worker->post([database = m_database, roots = m_roots, stagedRegistry = m_stagedRegistry,
+                    fileHooks = m_fileHooks, state](sqlite3* db) {
+        const FolderRoots emptyRoots;
+        const FolderRoots& activeRoots = roots ? *roots : emptyRoots;
+        std::vector<std::string> localWarns;
+        (void)documentlive::flushAllDirtyJsonRows(db, database, activeRoots, stagedRegistry, fileHooks, &localWarns);
+        {
+            std::lock_guard lock(state->mutex);
+            state->warns = std::move(localWarns);
+            state->finished = true;
+        }
+        state->cv.notify_all();
+    });
+    std::unique_lock lock(state->mutex);
+    if (!state->cv.wait_until(lock, deadline, [&] { return state->finished; })) {
+        return false;
+    }
+    if (warnings != nullptr) {
+        warnings->insert(warnings->end(), state->warns.begin(), state->warns.end());
+    }
+    return true;
 }
 
 ShutdownStatus GenericWriteStore::shutdown(std::chrono::steady_clock::time_point deadline) { return m_worker->shutdown(deadline); }

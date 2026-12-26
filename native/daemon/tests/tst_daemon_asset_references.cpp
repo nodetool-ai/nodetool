@@ -116,6 +116,8 @@ void verifyDelete(bool stdio) {
         CREATE TABLE timeline_sequence_versions (user_id TEXT, document TEXT);
         CREATE TABLE games (id TEXT, user_id TEXT, project_id TEXT, workspace_id TEXT, name TEXT, source_root TEXT, current_revision TEXT, draft_version_id TEXT);
         CREATE TABLE game_draft_changes (id TEXT, game_id TEXT, user_id TEXT, before_digest TEXT, after_digest TEXT);
+        CREATE TABLE document_undo_entries (document_id TEXT, kind TEXT);
+        CREATE TABLE document_revision_deltas (document_id TEXT, kind TEXT);
         INSERT INTO projects VALUES ('project', 'owner', 'workspace', NULL, 'project', '');
     )");
     savesql::Statement workspace(raw, "INSERT INTO nodetool_workspaces VALUES ('workspace', 'owner', ?)");

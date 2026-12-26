@@ -228,6 +228,7 @@ Result<DescriptorRegistry> DescriptorRegistry::parse(std::string_view jsonText) 
             return {};
         };
         if (auto ok = checkOptCol("revision", desc.revision); !ok) return ok.error();
+        if (auto ok = checkOptCol("liveRevisionColumn", desc.liveRevisionColumn); !ok) return ok.error();
         if (auto ok = checkOptCol("schemaVersion", desc.schemaVersion); !ok) return ok.error();
         if (auto ok = checkOptCol("writer", desc.writer); !ok) return ok.error();
         if (desc.link && desc.findColumn(desc.link->column) == nullptr) {

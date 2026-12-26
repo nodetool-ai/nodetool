@@ -68,6 +68,7 @@ struct TableDescriptor {
     std::optional<LinkDescriptor> link;
     std::vector<ColumnDescriptor> columns;
     std::optional<std::string> revision;
+    std::optional<std::string> liveRevisionColumn;
     std::optional<std::string> schemaVersion;
     std::optional<std::string> writer;
     std::optional<VersionPolicy> versions;
