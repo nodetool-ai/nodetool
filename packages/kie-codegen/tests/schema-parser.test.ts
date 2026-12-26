@@ -810,3 +810,127 @@ describe("parseKieSchema value arrays", () => {
     ]);
   });
 });
+
+describe("parseKieSchema bounds and null defaults", () => {
+  const parse = (yamlProperties: string) =>
+    parseKieSchema(
+      `# Bounds Test\n\n\`\`\`yaml\nopenapi: 3.0.1\npaths:\n  /api/v1/jobs/createTask:\n    post:\n      operationId: bounds-test\n      requestBody:\n        content:\n          application/json:\n            schema:\n              type: object\n              properties:\n                model:\n                  type: string\n                  enum:\n                    - test/bounds\n                input:\n                  type: object\n                  properties:\n${yamlProperties}\`\`\`\n`,
+      {
+        category: "Video Models",
+        title: "Bounds Test",
+        url: "https://docs.kie.ai/market/test/bounds.md",
+        summary: "Bounds Test"
+      }
+    );
+
+  it("does not scrape prose bounds onto non-numeric, media, or list fields", () => {
+    const node = parse(`                    image_url:
+                      type: string
+                      format: uri
+                      description: "Source image. Total pixel range 262,144 - 16,777,216."
+                    audio_url:
+                      type: string
+                      format: uri
+                      description: "Audio URL. Duration: [4, 300] seconds."
+                    video_urls:
+                      type: array
+                      maxItems: 1
+                      items:
+                        type: string
+                        format: uri
+                      description: "Single video URL. The duration must be between 3 to 30 seconds."
+                    negative_prompt:
+                      type: string
+                      maxLength: 2496
+                      description: "Negative prompt (Max length: 2,496 characters)."
+                    duration_mode:
+                      type: string
+                      enum:
+                        - short
+                        - long
+                      description: "Duration range 5-10 seconds."
+`);
+
+    const field = (name: string) =>
+      node?.fields.find((item) => item.name === name);
+
+    expect(field("image")?.min).toBeUndefined();
+    expect(field("image")?.max).toBeUndefined();
+    expect(field("audio")?.min).toBeUndefined();
+    expect(field("audio")?.max).toBeUndefined();
+    expect(field("videos")).toMatchObject({ type: "list[video]", max: 1 });
+    expect(field("videos")?.min).toBeUndefined();
+    expect(field("negative_prompt")).toMatchObject({ type: "str", max: 2496 });
+    expect(field("negative_prompt")?.min).toBeUndefined();
+    expect(field("duration_mode")?.min).toBeUndefined();
+    expect(field("duration_mode")?.max).toBeUndefined();
+  });
+
+  it("parses comma-formatted numeric prose bounds and rejects inverted ranges", () => {
+    const node = parse(`                    pixel_count:
+                      type: integer
+                      description: "Total pixel range 262,144 - 16,777,216."
+                    seed:
+                      type: integer
+                      description: "Seed range [0, 2,147,483,647]."
+                    steps:
+                      type: integer
+                      description: "Minimum: 1,000. Maximum: 5,000."
+                    single_comma:
+                      type: integer
+                      description: "Max length: 2,496 characters."
+                    inverted:
+                      type: integer
+                      description: "Duration 30 to 5 seconds."
+                    conflicting_max:
+                      type: integer
+                      maximum: 5
+                      description: "Duration 10-30 seconds."
+`);
+
+    const field = (name: string) =>
+      node?.fields.find((item) => item.name === name);
+
+    expect(field("pixel_count")).toMatchObject({ min: 262144, max: 16777216 });
+    expect(field("seed")).toMatchObject({ min: 0, max: 2147483647 });
+    expect(field("steps")).toMatchObject({ min: 1000, max: 5000 });
+    expect(field("single_comma")?.min).toBeUndefined();
+    expect(field("single_comma")?.max).toBeUndefined();
+    expect(field("inverted")?.min).toBeUndefined();
+    expect(field("inverted")?.max).toBeUndefined();
+    expect(field("conflicting_max")).toMatchObject({ max: 5 });
+    expect(field("conflicting_max")?.min).toBeUndefined();
+  });
+
+  it("treats null schema defaults as unset and falls back to typed defaults", () => {
+    const node = parse(`                    soundTempo:
+                      type: integer
+                      minimum: 1
+                      maximum: 300
+                      default: null
+                    scale:
+                      type: number
+                      default: null
+                    enabled:
+                      type: boolean
+                      default: null
+                    label:
+                      type: string
+                      default: null
+`);
+
+    const field = (name: string) =>
+      node?.fields.find((item) => item.name === name);
+
+    expect(field("soundTempo")).toMatchObject({
+      type: "int",
+      min: 1,
+      max: 300,
+      default: 0
+    });
+    expect(field("scale")).toMatchObject({ type: "float", default: 0 });
+    expect(field("enabled")).toMatchObject({ type: "bool", default: false });
+    expect(field("label")).toMatchObject({ type: "str", default: "" });
+  });
+});
+
