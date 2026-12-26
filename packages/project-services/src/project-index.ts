@@ -65,6 +65,7 @@ import { normalizeAssetContentType } from "@nodetool-ai/asset-services/asset-pat
 import {
   AssetNotFoundError,
   AssetUnavailableError,
+  assertConfinedRegularFile,
   resolveAssetBackend,
   type RescanAssetsResult
 } from "@nodetool-ai/asset-services/backend";
@@ -974,6 +975,12 @@ export async function ensureAssetForPath(
       path: key
     });
     if (existing) return existing;
+    if (workspace.localDir) {
+      const confined = await assertConfinedRegularFile(workspace.localDir, key);
+      if (!confined) {
+        throw new Error(`No file at ${key} in the project folder`);
+      }
+    }
     const file = await statFile(workspace, key);
     if (!file) throw new Error(`No file at ${key} in the project folder`);
 
@@ -988,8 +995,38 @@ export async function ensureAssetForPath(
     });
     if (afterRescan) return afterRescan;
 
-    // 2. For non-media files left unindexed until first use, fingerprint and
-    //    insert the asset row in-place without writing or staging file bytes.
+    // Respect in-flight asset moves, pending collect reservations, and cloud
+    // transfer placements so we never create a conflicting second row (`CARBON-ASSET-TS-6`).
+    const [moving] = await Asset.findMovingTo(userId, project, key);
+    if (moving) return moving;
+    const collecting = (await pendingCollectReservations(userId, project)).get(key);
+    if (collecting) return collecting;
+    if (
+      isProjectAssetPathInFlux(userId, project, key) ||
+      (await pendingPlacementPaths(project)).has(key)
+    ) {
+      throw new Error(`The file ${key} is currently in flux and cannot be adopted yet`);
+    }
+
+    // Media files are indexed strictly by `backend.rescan`; if rescan skipped a
+    // media file (COPY_GRACE_MS copy window, daemon in-flux reservation, or
+    // PinnedDir symlink refusal), never adopt it around rescan (`CARBON-ASSET-TS-6`).
+    const contentType = contentTypeOfFile(key);
+    if (INDEXED_MEDIA.test(contentType)) {
+      throw new Error(
+        `Media file ${key} was deferred or skipped by project rescan and cannot be adopted directly`
+      );
+    }
+
+    // 2. For non-media files left unindexed until first use, re-verify
+    //    confinement, fingerprint, and insert the asset row in-place without
+    //    writing or staging file bytes.
+    if (workspace.localDir) {
+      const stillConfined = await assertConfinedRegularFile(workspace.localDir, key);
+      if (!stillConfined) {
+        throw new Error(`No file at ${key} in the project folder`);
+      }
+    }
     const latestFile = await statFile(workspace, key);
     if (!latestFile) throw new Error(`No file at ${key} in the project folder`);
     const hash = await hashFile(workspace, key);
@@ -1000,7 +1037,7 @@ export async function ensureAssetForPath(
         projectId: project,
         path: key,
         name: fileName(key),
-        contentType: contentTypeOfFile(key),
+        contentType,
         size: latestFile.size,
         modifiedAt: latestFile.modifiedAt,
         partialHash: hash

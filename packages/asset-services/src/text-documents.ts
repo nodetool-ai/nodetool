@@ -14,7 +14,10 @@
 import {
   Asset,
   TextDocumentVersion,
+  getDbType,
+  lockAssetRowForUpdate,
   textDocumentContentHash,
+  withTransaction,
   type TextDocumentSaveType
 } from "@nodetool-ai/models";
 
@@ -248,6 +251,33 @@ export async function writeTextDocument(
   const change = await replaceProjectAssetBytes(asset, bytes);
   if (!change) {
     throw new TextDocumentError(`${asset.name} has no file to write to.`);
+  }
+  let pgDialect: boolean;
+  try {
+    pgDialect = getDbType() === "postgres";
+  } catch {
+    pgDialect = false;
+  }
+  if (pgDialect) {
+    try {
+      await withTransaction(async () => {
+        const locked = await lockAssetRowForUpdate(asset.user_id, asset.id);
+        if (
+          options.expectedUpdatedAt !== undefined &&
+          (!locked || locked.updated_at !== options.expectedUpdatedAt)
+        ) {
+          throw new TextDocumentError(
+            `${asset.name} changed since it was read. Read it again and repeat the edit.`
+          );
+        }
+        await persistAsset();
+        await change.commit();
+      });
+    } catch (error) {
+      await change.undo();
+      throw error;
+    }
+    return asset;
   }
   try {
     await persistAsset();

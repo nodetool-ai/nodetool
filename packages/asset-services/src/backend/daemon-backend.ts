@@ -42,6 +42,7 @@ import {
   videoProxyFileNames
 } from "../asset-paths.js";
 import type { AssetReferenceHit } from "../asset-references.js";
+import { PENDING_UPLOAD_METADATA_KEY } from "../project-asset-file.js";
 import { thumbnailKey } from "../thumbnail.js";
 import { createDaemonTextDocumentBackend } from "./daemon-text-documents.js";
 import {
@@ -132,6 +133,35 @@ interface StagedHandleMeta {
 
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
 const utf8Encoder = new TextEncoder();
+
+/** Media content types indexed exclusively by daemon `assets.rescan` (`CARBON-ASSET-TS-6`). */
+const INDEXED_MEDIA_CONTENT_TYPE = /^(image|video|audio|model)\//;
+
+const adoptQueues = new Map<string, Promise<unknown>>();
+
+function withAdoptLock<T>(key: string, task: () => Promise<T>): Promise<T> {
+  const previous = adoptQueues.get(key) ?? Promise.resolve();
+  const next = previous.then(task, task);
+  const settled = next.catch(() => undefined);
+  adoptQueues.set(key, settled);
+  void settled.then(() => {
+    if (adoptQueues.get(key) === settled) {
+      adoptQueues.delete(key);
+    }
+  });
+  return next;
+}
+
+function stripPendingUploadMeta(
+  metadata: Record<string, unknown> | null | undefined
+): Record<string, unknown> | null | undefined {
+  if (!metadata || !(PENDING_UPLOAD_METADATA_KEY in metadata)) {
+    return metadata;
+  }
+  const cleaned: Record<string, unknown> = { ...metadata };
+  delete cleaned[PENDING_UPLOAD_METADATA_KEY];
+  return cleaned;
+}
 
 function defined<T extends Record<string, unknown>>(obj: T): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -908,7 +938,10 @@ export class DaemonAssetBackend implements AssetBackend {
             : null;
         for (const row of rawRows) {
           const asset = toAsset(row, this.ownerUserId);
-          if (isSystemEntityMetadata(asset.metadata)) {
+          if (
+            !args.includeSystemEntities &&
+            isSystemEntityMetadata(asset.metadata)
+          ) {
             continue;
           }
           if (
@@ -971,7 +1004,11 @@ export class DaemonAssetBackend implements AssetBackend {
 
     const assets = body["assets"]
       .map((row) => toAsset(isRecord(row) ? row : null, this.ownerUserId))
-      .filter((asset) => !isSystemEntityMetadata(asset.metadata));
+      .filter(
+        (asset) =>
+          args.includeSystemEntities === true ||
+          !isSystemEntityMetadata(asset.metadata)
+      );
     const next = isString(body["next"]) ? body["next"] : null;
     return { assets, next };
   }
@@ -1369,78 +1406,152 @@ export class DaemonAssetBackend implements AssetBackend {
     partialHash: string;
   }): Promise<Asset> {
     this.assertOwnerOrForbidden(args.userId);
-    const existing = await this.findByWorkspacePath({
-      userId: args.userId,
-      projectId: args.projectId,
-      path: args.path
-    });
-    if (existing) {
-      return existing;
+    const normalizedPath = args.path
+      .replaceAll("\\", "/")
+      .replace(/^(\.\/)+/, "")
+      .replace(/^\/+/, "");
+    if (!normalizedPath || normalizedPath.split("/").includes("..")) {
+      throw new AssetValidationError(`Invalid workspace path: ${args.path}`);
     }
-    const id = createTimeOrderedUuid();
-    const now = new Date().toISOString();
     const contentType = normalizeAssetContentType(args.contentType, args.name);
-    const projectId = answeredProject(this.ownerUserId, args.projectId);
-    const rowValues: Record<string, unknown> = {
-      id,
-      user_id: this.ownerUserId,
-      parent_id: this.ownerUserId,
-      file_id: null,
-      name: args.name,
-      content_type: contentType,
-      size: args.size,
-      duration: null,
-      metadata: {
-        workspace_size: args.size,
-        workspace_mtime: args.modifiedAt,
-        workspace_hash: args.partialHash
-      },
-      sketch_document_id: null,
-      workflow_id: null,
-      node_id: null,
-      job_id: null,
-      timeline_id: null,
-      project_id: projectId,
-      external_path: null,
-      workspace_path: args.path,
-      content_hash: null,
-      favorite: false,
-      created_at: now,
-      updated_at: now
-    };
-    const mutationId = randomBytes(16).toString("hex");
-    const body = {
-      mutationId,
-      ops: [{ put: "asset", values: rowValues }],
-      events: [
-        {
-          kind: "asset",
-          id,
-          projectId,
-          change: "created",
-          revision: { updatedAt: now }
-        } satisfies WriteEvent
-      ]
-    };
-    try {
-      await this.callDaemon(
-        "rows.write",
-        { mutationId },
-        utf8Encoder.encode(JSON.stringify(body)),
-        { requireCapabilities: [DaemonCapability.storeGeneric] }
+    if (INDEXED_MEDIA_CONTENT_TYPE.test(contentType)) {
+      throw new AssetValidationError(
+        `Media file ${normalizedPath} must be indexed by rescan, not adopted directly`
       );
-    } catch (error) {
-      const raced = await this.findByWorkspacePath({
+    }
+    const projectId = answeredProject(this.ownerUserId, args.projectId);
+    const lockKey = `${this.ownerUserId}\u0000${projectId}\u0000${normalizedPath}`;
+
+    return withAdoptLock(lockKey, async () => {
+      const existing = await this.findByWorkspacePath({
         userId: args.userId,
         projectId: args.projectId,
-        path: args.path
-      }).catch(() => null);
-      if (raced) {
-        return raced;
+        path: normalizedPath
+      });
+      if (existing) {
+        return existing;
       }
-      mapDaemonError(error, { assetId: id });
-    }
-    return toAsset(rowValues, this.ownerUserId);
+      const id = createTimeOrderedUuid();
+      const now = new Date().toISOString();
+      const rowValues: Record<string, unknown> = {
+        id,
+        user_id: this.ownerUserId,
+        parent_id: this.ownerUserId,
+        file_id: null,
+        name: args.name,
+        content_type: contentType,
+        size: args.size,
+        duration: null,
+        metadata: {
+          workspace_size: args.size,
+          workspace_mtime: args.modifiedAt,
+          workspace_hash: args.partialHash
+        },
+        sketch_document_id: null,
+        workflow_id: null,
+        node_id: null,
+        job_id: null,
+        timeline_id: null,
+        project_id: projectId,
+        external_path: null,
+        workspace_path: normalizedPath,
+        content_hash: null,
+        favorite: false,
+        created_at: now,
+        updated_at: now
+      };
+      const mutationId = randomBytes(16).toString("hex");
+      const body = {
+        mutationId,
+        ops: [{ put: "asset", values: rowValues }],
+        events: [
+          {
+            kind: "asset",
+            id,
+            projectId,
+            change: "created",
+            revision: { updatedAt: now }
+          } satisfies WriteEvent
+        ]
+      };
+      try {
+        await this.callDaemon(
+          "rows.write",
+          { mutationId },
+          utf8Encoder.encode(JSON.stringify(body)),
+          { requireCapabilities: [DaemonCapability.storeGeneric] }
+        );
+      } catch (error) {
+        const raced = await this.findByWorkspacePath({
+          userId: args.userId,
+          projectId: args.projectId,
+          path: normalizedPath
+        }).catch(() => null);
+        if (raced) {
+          return raced;
+        }
+        mapDaemonError(error, { assetId: id });
+      }
+
+      // Cross-process deduplication: if another client concurrently adopted the
+      // same `(project_id, workspace_path)` without a SQL UNIQUE constraint,
+      // deterministically keep the earliest row and remove our duplicate (`CARBON-ASSET-TS-6`).
+      try {
+        const listed = replyBody(
+          await this.callDaemon(
+            "rows.list",
+            {
+              kind: "asset",
+              where: [
+                { column: "project_id", op: "=", value: projectId },
+                { column: "workspace_path", op: "=", value: normalizedPath }
+              ],
+              order: [
+                { column: "created_at", direction: "asc" },
+                { column: "id", direction: "asc" }
+              ],
+              limit: 10
+            },
+            undefined,
+            { requireCapabilities: [DaemonCapability.storeGeneric] }
+          )
+        );
+        const matches =
+          isRecord(listed) && Array.isArray(listed["rows"])
+            ? listed["rows"].filter(isRecord)
+            : Array.isArray(listed)
+              ? listed.filter(isRecord)
+              : [];
+        if (matches.length > 1) {
+          const winner = toAsset(matches[0]!, this.ownerUserId);
+          if (winner.id !== id) {
+            const cleanupMutationId = randomBytes(16).toString("hex");
+            const cleanupBody = {
+              mutationId: cleanupMutationId,
+              ops: [{ delete: "asset", id, expect: { id } }],
+              events: [
+                {
+                  kind: "asset",
+                  id,
+                  projectId,
+                  change: "deleted"
+                } satisfies WriteEvent
+              ]
+            };
+            await this.callDaemon(
+              "rows.write",
+              { mutationId: cleanupMutationId },
+              utf8Encoder.encode(JSON.stringify(cleanupBody)),
+              { requireCapabilities: [DaemonCapability.storeGeneric] }
+            ).catch(() => undefined);
+            return winner;
+          }
+        }
+      } catch {
+        // Best-effort cross-process dedupe; our inserted row is already valid.
+      }
+      return toAsset(rowValues, this.ownerUserId);
+    });
   }
 
   async save(input: SaveAssetInput): Promise<Asset> {
@@ -1483,7 +1594,7 @@ export class DaemonAssetBackend implements AssetBackend {
         content_type: contentType,
         size: input.size ?? null,
         duration: input.duration ?? null,
-        metadata: input.metadata ?? null,
+        metadata: stripPendingUploadMeta(input.metadata) ?? null,
         sketch_document_id: input.provenance?.sketch_document_id ?? null,
         workflow_id: input.provenance?.workflow_id ?? null,
         node_id: input.provenance?.node_id ?? null,
@@ -1519,6 +1630,15 @@ export class DaemonAssetBackend implements AssetBackend {
           { requireCapabilities: [DaemonCapability.storeGeneric] }
         );
       } catch (error) {
+        if (input.id !== undefined) {
+          const existing = await this.get({
+            userId: input.userId,
+            id: input.id
+          }).catch(() => null);
+          if (existing) {
+            return { asset: existing, replayed: true };
+          }
+        }
         mapDaemonError(error, { assetId: id });
       }
       return { asset: toAsset(rowValues, this.ownerUserId), replayed: false };
@@ -1698,7 +1818,7 @@ export class DaemonAssetBackend implements AssetBackend {
         parentId: normalizedParentId,
         favorite: input.favorite,
         tags: input.tags !== undefined ? [...input.tags] : undefined,
-        metadata: input.metadata,
+        metadata: stripPendingUploadMeta(input.metadata) ?? undefined,
         expectedMetadata,
         expectedUpdatedAt: input.expectedUpdatedAt,
         contentType: input.contentType,

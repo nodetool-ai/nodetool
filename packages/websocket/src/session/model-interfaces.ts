@@ -211,6 +211,7 @@ function assetBackendEntityAndSearchInterfaces(): Pick<
           projectId,
           contentType: "image/",
           flat: true,
+          includeSystemEntities: true,
           pageSize: ENTITY_PAGE_SIZE,
           cursor
         });
@@ -270,6 +271,7 @@ function assetBackendEntityAndSearchInterfaces(): Pick<
           projectId: args.projectId,
           contentType: "image/",
           flat: true,
+          includeSystemEntities: true,
           pageSize: ENTITY_PAGE_SIZE,
           cursor
         });

@@ -299,13 +299,20 @@ export function createDaemonTextDocumentBackend(
   }
 
   /**
-   * Paginate all `autosave` versions in descending version order so pruning
-   * stays accurate even when >100 manual/other versions sit between autosaves (`TS-32`).
+   * Maximum autosave delete ops included in a single `rows.write` batch,
+   * staying strictly below the daemon's `kMaxOps = 256` limit (`CARBON-ASSET-TS-12`).
    */
-  async function collectAutosavePruneOps(
+  const MAX_AUTOSAVE_PRUNE_OPS_PER_BATCH = 200;
+
+  /**
+   * Paginate all `autosave` versions in descending version order and partition
+   * excess deletions (oldest first) into batches strictly `<= 200` ops so no
+   * `rows.write` ever exceeds `kMaxOps = 256` (`TS-32`, `CARBON-ASSET-TS-12`).
+   */
+  async function collectAutosavePruneBatches(
     assetId: string,
     keepAfterInsert: number
-  ): Promise<RowsWriteOp[]> {
+  ): Promise<RowsWriteOp[][]> {
     const autosaveIdsNewestFirst: string[] = [];
     let beforeVersion: number | undefined;
     const pageLimit = 100;
@@ -347,18 +354,47 @@ export function createDaemonTextDocumentBackend(
       beforeVersion = minVersion;
     }
     const allowedExisting = Math.max(0, keepAfterInsert - 1);
-    const ops: RowsWriteOp[] = [];
-    for (let i = allowedExisting; i < autosaveIdsNewestFirst.length; i += 1) {
+    const excessOldestFirst: RowsWriteOp[] = [];
+    for (let i = autosaveIdsNewestFirst.length - 1; i >= allowedExisting; i -= 1) {
       const id = autosaveIdsNewestFirst[i];
       if (id) {
-        ops.push({
+        excessOldestFirst.push({
           delete: "text_document_version",
           id,
           expect: { id }
         });
       }
     }
-    return ops;
+    const batches: RowsWriteOp[][] = [];
+    for (
+      let start = 0;
+      start < excessOldestFirst.length;
+      start += MAX_AUTOSAVE_PRUNE_OPS_PER_BATCH
+    ) {
+      batches.push(
+        excessOldestFirst.slice(start, start + MAX_AUTOSAVE_PRUNE_OPS_PER_BATCH)
+      );
+    }
+    return batches;
+  }
+
+  async function flushExtraAutosavePruneBatches(
+    batches: readonly RowsWriteOp[][]
+  ): Promise<void> {
+    for (const batch of batches) {
+      if (batch.length === 0) {
+        continue;
+      }
+      try {
+        await sendRowsWrite({
+          mutationId: randomHex32(),
+          ops: batch
+        });
+      } catch {
+        // Primary write already succeeded; remaining historical excess will drain on the next save.
+        break;
+      }
+    }
   }
 
   return {
@@ -452,6 +488,7 @@ export function createDaemonTextDocumentBackend(
       baseMeta["workspace_hash"] = pHash;
 
       const nextAt = nextIsoAfter(baseAt);
+      let extraPruneBatches: RowsWriteOp[][] = [];
       const ops: RowsWriteOp[] = [
         {
           patch: "asset",
@@ -519,12 +556,14 @@ export function createDaemonTextDocumentBackend(
               }
             });
             if (args.cause.saveType === "autosave") {
-              ops.push(
-                ...(await collectAutosavePruneOps(
-                  asset.id,
-                  KEPT_AUTOSAVE_VERSIONS
-                ))
+              const pruneBatches = await collectAutosavePruneBatches(
+                asset.id,
+                KEPT_AUTOSAVE_VERSIONS
               );
+              if (pruneBatches[0]) {
+                ops.push(...pruneBatches[0]);
+              }
+              extraPruneBatches = pruneBatches.slice(1);
             }
           }
         }
@@ -577,6 +616,9 @@ export function createDaemonTextDocumentBackend(
           await discardQuietly(handle);
         }
         throw error;
+      }
+      if (extraPruneBatches.length > 0) {
+        await flushExtraAutosavePruneBatches(extraPruneBatches);
       }
 
       const refreshed = await ctx.getAsset({
@@ -673,16 +715,25 @@ export function createDaemonTextDocumentBackend(
       const ops: RowsWriteOp[] = [
         { put: "text_document_version", values: verRow }
       ];
+      let extraPruneBatches: RowsWriteOp[][] = [];
       if (args.cause.saveType === "autosave") {
-        ops.push(
-          ...(await collectAutosavePruneOps(asset.id, KEPT_AUTOSAVE_VERSIONS))
+        const pruneBatches = await collectAutosavePruneBatches(
+          asset.id,
+          KEPT_AUTOSAVE_VERSIONS
         );
+        if (pruneBatches[0]) {
+          ops.push(...pruneBatches[0]);
+        }
+        extraPruneBatches = pruneBatches.slice(1);
       }
 
       await sendRowsWrite({
         mutationId: randomHex32(),
         ops
       });
+      if (extraPruneBatches.length > 0) {
+        await flushExtraAutosavePruneBatches(extraPruneBatches);
+      }
       return versionFromRow(verRow);
     },
 

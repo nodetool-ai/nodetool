@@ -379,3 +379,109 @@ export async function readConfinedRegularFile(
     await handle.close();
   }
 }
+
+/**
+ * Verify that `relativePath` under `rootDir` is a confined regular file with no
+ * symlink component anywhere along the path (`TS-6`, `TS-18`). Throws
+ * `AssetForbiddenError` on symlinks, non-regular files, or root escapes, and
+ * returns `false` when the path does not exist.
+ */
+export async function assertConfinedRegularFile(
+  rootDir: string,
+  relativePath: string
+): Promise<boolean> {
+  const normalized = relativePath.replaceAll("\\", "/").replace(/^\/+/, "");
+  if (!normalized || normalized.includes("\0")) {
+    throw new AssetForbiddenError("Invalid project file path");
+  }
+  const relSegments = normalized.split("/");
+  const realRoot = await realpath(rootDir).catch((error) => {
+    if (errnoCode(error) === "ENOENT") {
+      return null;
+    }
+    throw error;
+  });
+  if (!realRoot) {
+    return false;
+  }
+
+  let cursor = realRoot;
+  for (let i = 0; i < relSegments.length; i += 1) {
+    const segment = relSegments[i];
+    if (
+      !segment ||
+      segment === "." ||
+      segment === ".." ||
+      segment.includes("/") ||
+      segment.includes("\\") ||
+      segment.includes("\0")
+    ) {
+      throw new AssetForbiddenError("Invalid project file path segment");
+    }
+    cursor = join(cursor, segment);
+    const info = await lstat(cursor).catch((error) => {
+      const code = errnoCode(error);
+      if (code === "ENOENT" || code === "ENOTDIR") {
+        return null;
+      }
+      throw error;
+    });
+    if (info === null) {
+      return false;
+    }
+    if (info.isSymbolicLink()) {
+      throw new AssetForbiddenError(
+        "Refusing to adopt a symlinked path inside project folder"
+      );
+    }
+    if (i < relSegments.length - 1) {
+      if (!info.isDirectory()) {
+        return false;
+      }
+    } else if (!info.isFile()) {
+      throw new AssetForbiddenError("Project path is not a regular file");
+    }
+  }
+
+  const noFollowFlag = constants.O_NOFOLLOW ?? 0;
+  let handle: FileHandle;
+  try {
+    handle = await open(cursor, constants.O_RDONLY | noFollowFlag);
+  } catch (error) {
+    const code = errnoCode(error);
+    if (code === "ENOENT" || code === "ENOTDIR") {
+      return false;
+    }
+    if (code === "ELOOP") {
+      throw new AssetForbiddenError(
+        "Refusing to adopt a symlinked path inside project folder"
+      );
+    }
+    throw error;
+  }
+
+  try {
+    const fdStat = await handle.stat();
+    if (!fdStat.isFile()) {
+      throw new AssetForbiddenError("Project path is not a regular file");
+    }
+    const parentReal = await realpath(dirname(cursor));
+    const expectedPrefix = realRoot.endsWith(sep) ? realRoot : realRoot + sep;
+    if (parentReal !== realRoot && !parentReal.startsWith(expectedPrefix)) {
+      throw new AssetForbiddenError("Project file escaped project root");
+    }
+    const leafCheck = await lstat(cursor);
+    if (
+      leafCheck.isSymbolicLink() ||
+      leafCheck.dev !== fdStat.dev ||
+      leafCheck.ino !== fdStat.ino
+    ) {
+      throw new AssetForbiddenError(
+        "Project file changed during confined open verification"
+      );
+    }
+    return true;
+  } finally {
+    await handle.close();
+  }
+}

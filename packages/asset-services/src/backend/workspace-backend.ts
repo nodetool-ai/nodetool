@@ -19,6 +19,8 @@ import {
   executeRawQuery,
   getDatabase,
   getDbType,
+  lockAssetReferencesForDelete,
+  lockAssetRowForUpdate,
   moveTargetOf,
   withTransaction
 } from "@nodetool-ai/models";
@@ -100,6 +102,7 @@ import {
   removeEmptyProjectDirectory
 } from "../project-asset-directories.js";
 import {
+  PENDING_UPLOAD_METADATA_KEY,
   ProjectFolderUnavailableError,
   WORKSPACE_MOVE_KEYS,
   WORKSPACE_SERVER_KEYS,
@@ -164,8 +167,25 @@ const RECURSIVE_PAGE_LIMIT = 10_000;
 const MAX_COMMITTED_HANDLE_HISTORY = 1000;
 const EXTERNAL_OWNED_KEYS: readonly string[] = [
   ...EXTERNAL_FINGERPRINT_KEYS,
-  COLLECT_PATH_KEY
+  COLLECT_PATH_KEY,
+  PENDING_UPLOAD_METADATA_KEY
 ];
+
+/**
+ * Strip server-owned pending-upload tokens from caller-supplied metadata so
+ * ordinary asset creates/updates can never forge pending direct-upload state
+ * (`CARBON-ASSET-TS-8`).
+ */
+function stripPendingUploadMetadata(
+  metadata: Record<string, unknown> | null | undefined
+): Record<string, unknown> | null | undefined {
+  if (!metadata || !(PENDING_UPLOAD_METADATA_KEY in metadata)) {
+    return metadata;
+  }
+  const cleaned: Record<string, unknown> = { ...metadata };
+  delete cleaned[PENDING_UPLOAD_METADATA_KEY];
+  return cleaned;
+}
 
 export interface WorkspaceAssetBackendOptions {
   /** Override the storage adapter (defaults to `getAssetAdapter()`). */
@@ -654,7 +674,7 @@ export class WorkspaceAssetBackend implements AssetBackend {
         }
       );
       const filtered = found.filter((asset) => {
-        if (isSystemEntityMetadata(asset.metadata)) {
+        if (!args.includeSystemEntities && isSystemEntityMetadata(asset.metadata)) {
           return false;
         }
         if (args.workflowId && asset.workflow_id !== args.workflowId) {
@@ -717,6 +737,7 @@ export class WorkspaceAssetBackend implements AssetBackend {
     }
 
     const effectiveParentId =
+      !args.flat &&
       args.parentId === undefined &&
       !args.contentType &&
       !args.workflowId &&
@@ -745,9 +766,9 @@ export class WorkspaceAssetBackend implements AssetBackend {
         startKey: cursor,
         limit: remaining
       });
-      const visible = page.filter(
-        (asset) => !isSystemEntityMetadata(asset.metadata)
-      );
+      const visible = args.includeSystemEntities
+        ? page
+        : page.filter((asset) => !isSystemEntityMetadata(asset.metadata));
       collected.push(...visible);
       nextCursor = rawNext || null;
       const filteredAny = visible.length < page.length;
@@ -954,7 +975,7 @@ export class WorkspaceAssetBackend implements AssetBackend {
         job_id: provenance.job_id ?? null,
         timeline_id: provenance.timeline_id ?? null,
         sketch_document_id: provenance.sketch_document_id ?? null,
-        metadata: input.metadata ?? null
+        metadata: stripPendingUploadMetadata(input.metadata) ?? null
       });
       if (input.id !== undefined) {
         // Insert-only for caller-supplied stable IDs so a PK conflict can never
@@ -1091,7 +1112,9 @@ export class WorkspaceAssetBackend implements AssetBackend {
         ...(input.path !== undefined && { path: input.path }),
         parentId: input.parentId ?? input.userId,
         ...(input.provenance !== undefined && { provenance: input.provenance }),
-        ...(input.metadata !== undefined && { metadata: input.metadata }),
+        ...(input.metadata !== undefined && {
+          metadata: stripPendingUploadMetadata(input.metadata)
+        }),
         ...(input.id !== undefined && { id: input.id }),
         ...(existingAsset !== undefined && { asset: existingAsset }),
         duration: input.duration ?? null,
@@ -1249,7 +1272,9 @@ export class WorkspaceAssetBackend implements AssetBackend {
         ...(entry.path !== undefined && { path: entry.path }),
         parentId: input.parentId ?? entry.userId,
         ...(input.provenance !== undefined && { provenance: input.provenance }),
-        ...(input.metadata !== undefined && { metadata: input.metadata }),
+        ...(input.metadata !== undefined && {
+          metadata: stripPendingUploadMetadata(input.metadata)
+        }),
         id: entry.assetId,
         duration: input.duration ?? null,
         skipMediaDerivation: true,
@@ -1418,10 +1443,17 @@ export class WorkspaceAssetBackend implements AssetBackend {
       const normalizedParentId =
         input.parentId === null ? input.userId : input.parentId;
       if (normalizedParentId !== undefined) {
-        targetDirectory = listsByDirectory(asset.project_id)
+        const parsedParentDir = parseProjectDirectoryId(normalizedParentId);
+        const personalProjectId = `personal:${input.userId}`;
+        const effectiveDirProjectId =
+          asset.project_id === "default" &&
+          parsedParentDir?.projectId === personalProjectId
+            ? personalProjectId
+            : asset.project_id;
+        targetDirectory = listsByDirectory(effectiveDirProjectId)
           ? await directoryOfNewParent(
               input.userId,
-              asset.project_id,
+              effectiveDirProjectId,
               normalizedParentId
             )
           : null;
@@ -1434,11 +1466,11 @@ export class WorkspaceAssetBackend implements AssetBackend {
         } else if (!hasProjectFile) {
           asset.parent_id = directoryFolderId(
             input.userId,
-            asset.project_id,
+            effectiveDirProjectId,
             targetDirectory
           );
         } else {
-          asset.parent_id = parseProjectDirectoryId(normalizedParentId)
+          asset.parent_id = parsedParentDir
             ? input.userId
             : await resolveValidParent(
                 input.userId,
@@ -1559,10 +1591,14 @@ export class WorkspaceAssetBackend implements AssetBackend {
       }
 
       const fileChanges: ProjectAssetFileChange[] = [];
+      const isPostgres = isDatabaseInitialized() && getDbType() === "postgres";
+      let committedInTx = false;
       try {
         if (bytes !== null) {
           const replaced = await replaceProjectAssetBytes(asset, bytes, {
-            skipThumbnail: true
+            skipThumbnail: true,
+            ...(targetDirectory !== null && { directory: targetDirectory }),
+            ...(input.name !== undefined && { name: input.name })
           });
           if (!replaced) {
             throw new AssetUnavailableError(
@@ -1570,43 +1606,85 @@ export class WorkspaceAssetBackend implements AssetBackend {
             );
           }
           fileChanges.push(replaced);
-        }
-        if (targetDirectory !== null && asset.workspace_path) {
-          const moved = await moveProjectAssetToDirectory(asset, targetDirectory);
-          if (moved) {
-            fileChanges.push(moved);
+        } else {
+          if (targetDirectory !== null && asset.workspace_path) {
+            const moved = await moveProjectAssetToDirectory(
+              asset,
+              targetDirectory
+            );
+            if (moved) {
+              fileChanges.push(moved);
+            }
           }
-        }
-        if (input.name !== undefined && asset.workspace_path) {
-          const renamed = await renameProjectAssetFile(asset, input.name);
-          if (renamed) {
-            fileChanges.push(renamed);
+          if (input.name !== undefined && asset.workspace_path) {
+            const renamed = await renameProjectAssetFile(asset, input.name);
+            if (renamed) {
+              fileChanges.push(renamed);
+            }
           }
         }
 
-        if (moveTargetOf(asset) === null) {
-          await saveRow();
-        } else {
-          await withLockedAssetRow(asset, async (current) => {
-            if (!current) {
+        const persistRow = async (): Promise<void> => {
+          if (moveTargetOf(asset) === null) {
+            await saveRow();
+          } else {
+            await withLockedAssetRow(asset, async (current) => {
+              if (!current) {
+                throw new AssetNotFoundError("Asset not found");
+              }
+              asset.metadata = keepFingerprint(
+                asset.metadata ?? {},
+                current.metadata,
+                WORKSPACE_MOVE_KEYS
+              );
+              await saveRow();
+            });
+          }
+        };
+
+        if (isPostgres && bytes !== null) {
+          await runInDbTransaction(async () => {
+            const locked = await lockAssetRowForUpdate(asset.user_id, asset.id);
+            if (!locked) {
               throw new AssetNotFoundError("Asset not found");
             }
-            asset.metadata = keepFingerprint(
-              asset.metadata ?? {},
-              current.metadata,
-              WORKSPACE_MOVE_KEYS
-            );
-            await saveRow();
+            if (
+              input.expectedUpdatedAt !== undefined &&
+              locked.updated_at !== input.expectedUpdatedAt
+            ) {
+              throw new AssetConflictError(
+                "Asset was modified since last read (optimistic concurrency conflict)"
+              );
+            }
+            if (
+              input.expectedMetadata !== undefined &&
+              !isDeepStrictEqual(locked.metadata, input.expectedMetadata)
+            ) {
+              throw new AssetConflictError(
+                "Asset metadata changed. Reload it and try again."
+              );
+            }
+            await persistRow();
+            for (const change of fileChanges) {
+              await change.commit();
+            }
+            committedInTx = true;
           });
+        } else {
+          await persistRow();
         }
       } catch (error) {
-        for (const change of fileChanges.reverse()) {
-          await change.undo();
+        if (!committedInTx) {
+          for (const change of fileChanges.reverse()) {
+            await change.undo();
+          }
         }
         mapFolderError(error);
       }
-      for (const change of fileChanges) {
-        await change.commit();
+      if (!committedInTx) {
+        for (const change of fileChanges) {
+          await change.commit();
+        }
       }
       if (bytes !== null) {
         await this.deleteDerivedObjects(asset);
@@ -1724,7 +1802,7 @@ export class WorkspaceAssetBackend implements AssetBackend {
       duration: input.duration ?? null,
       external_path: file.path,
       metadata: {
-        ...(input.metadata ?? {}),
+        ...(stripPendingUploadMetadata(input.metadata) ?? {}),
         external_size: file.size,
         external_mtime: file.mtimeMs
       }
@@ -2213,20 +2291,38 @@ export class WorkspaceAssetBackend implements AssetBackend {
         }
       };
     }
-    const previous = await file.workspace.read(file.path);
-    if (previous === null) {
-      return {
-        commit: async () => undefined,
-        undo: async () => undefined
-      };
-    }
-    await file.workspace.delete(file.path);
+    // Virtual/cloud workspaces (`CARBON-ASSET-TS-3`): never buffer whole cloud
+    // files into RAM or unlink live S3 objects before the DB transaction commits.
+    // Delete the cloud object post-commit (idempotent / best-effort).
     return {
-      commit: async () => undefined,
-      undo: async () => {
-        await file.workspace.write(file.path, previous).catch(() => undefined);
-      }
+      commit: async () => {
+        try {
+          await file.workspace.delete(file.path);
+        } catch (error) {
+          log.warn("virtual asset file delete failed post-commit", {
+            path: file.path,
+            error: String(error)
+          });
+        }
+      },
+      undo: async () => undefined
     };
+  }
+
+  private async commitStagedDeletes(
+    stagedFiles: ReadonlyArray<{ commit(): Promise<void> }>
+  ): Promise<void> {
+    for (
+      let start = 0;
+      start < stagedFiles.length;
+      start += OBJECT_DELETE_CONCURRENCY
+    ) {
+      await Promise.all(
+        stagedFiles
+          .slice(start, start + OBJECT_DELETE_CONCURRENCY)
+          .map((staged) => staged.commit())
+      );
+    }
   }
 
   private async deleteAssetAtomically(
@@ -2264,6 +2360,9 @@ export class WorkspaceAssetBackend implements AssetBackend {
         : null;
       try {
         await runInDbTransaction(async () => {
+          if (!force && isDatabaseInitialized()) {
+            await lockAssetReferencesForDelete(current.user_id);
+          }
           const txCurrent = await Asset.find(current.user_id, current.id);
           if (!txCurrent) {
             throw new AssetNotFoundError("Asset not found");
@@ -2345,6 +2444,7 @@ export class WorkspaceAssetBackend implements AssetBackend {
           }
           await runInDbTransaction(async () => {
             if (!force && deletingIds.length > 0 && isDatabaseInitialized()) {
+              await lockAssetReferencesForDelete(userId);
               const txDb = await findSavedDbAssetReferences(userId, deletingIds);
               if (txDb.hits.length > 0) {
                 throw new AssetInUseError(
@@ -2367,9 +2467,7 @@ export class WorkspaceAssetBackend implements AssetBackend {
           }
           throw error;
         }
-        for (const staged of stagedFiles) {
-          await staged.commit();
-        }
+        await this.commitStagedDeletes(stagedFiles);
         return {
           deleted: deletingIds,
           deletedAssets: assets,
@@ -2446,6 +2544,7 @@ export class WorkspaceAssetBackend implements AssetBackend {
       }
       await runInDbTransaction(async () => {
         if (!force && deletingIds.length > 0 && isDatabaseInitialized()) {
+          await lockAssetReferencesForDelete(userId);
           const txDb = await findSavedDbAssetReferences(userId, deletingIds);
           if (txDb.hits.length > 0) {
             throw new AssetInUseError(
@@ -2467,9 +2566,7 @@ export class WorkspaceAssetBackend implements AssetBackend {
       }
       throw error;
     }
-    for (const staged of stagedFiles) {
-      await staged.commit();
-    }
+    await this.commitStagedDeletes(stagedFiles);
     for (const member of tree) {
       if (member.content_type !== "folder") {
         await this.deleteAssetObjects(member);

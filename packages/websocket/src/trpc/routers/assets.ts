@@ -16,7 +16,8 @@ import {
   AmbiguousResourceIdError,
   Asset,
   Project,
-  createTimeOrderedUuid
+  createTimeOrderedUuid,
+  getDatabase
 } from "@nodetool-ai/models";
 import type { Asset as AssetModel } from "@nodetool-ai/models";
 import { createLogger } from "@nodetool-ai/config";
@@ -30,6 +31,10 @@ import {
   getAssetStorageKey,
   normalizeAssetContentType
 } from "@nodetool-ai/asset-services/asset-paths";
+import {
+  findSavedAssetReferences,
+  formatAssetInUseMessage
+} from "@nodetool-ai/asset-services/asset-references";
 import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import {
   directoryOfParentId,
@@ -156,6 +161,15 @@ function readResponseOptions(ctx: {
   return { localPath: ctx.localPaths === true && externalAssetsAvailable(ctx.userId) };
 }
 
+function isDatabaseInitialized(): boolean {
+  try {
+    getDatabase();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Delete the row of a client-direct upload that is still pending, then run
  * `afterDelete`. Runs under the project folder lock so a row whose bytes the
@@ -166,6 +180,16 @@ function removePendingUpload(
   afterDelete?: () => Promise<void>
 ): Promise<AssetModel | null> {
   return withProjectFolderLock(asset.user_id, asset.project_id, async () => {
+    if (isDatabaseInitialized()) {
+      const refs = await findSavedAssetReferences(asset.user_id, [asset.id]);
+      if (refs.length > 0) {
+        throwApiError(
+          ApiErrorCode.ALREADY_EXISTS,
+          formatAssetInUseMessage(refs),
+          "CONFLICT"
+        );
+      }
+    }
     if (await asset.deleteIfPendingUpload()) {
       await afterDelete?.();
       return null;

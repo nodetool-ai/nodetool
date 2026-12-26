@@ -547,7 +547,9 @@ export class CommandRouter {
       }
       // The same rule as `storage.localPaths`. A deployed app's visitor never
       // reaches this command: it is not on the app-session allowlist.
-      const enabled = data.enabled && externalAssetsAvailable();
+      const userId = this.deps.session.userId;
+      const enabled =
+        data.enabled && Boolean(userId) && externalAssetsAvailable(userId ?? undefined);
       this.deps.host.setLocalPaths(enabled);
       return {
         message: enabled ? "Local paths on" : "Local paths off",

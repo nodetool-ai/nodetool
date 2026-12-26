@@ -723,15 +723,17 @@ export function withAssetMediaHooks(
     }): Promise<Asset> {
       // Authorize and canonicalize via the backend FIRST before probing (`TS-3`).
       let asset = await backend.relink(args);
-      if (args.duration === undefined && isTimedMedia(asset.content_type)) {
+      if (args.duration === undefined) {
         const expectedUpdatedAt = asset.updated_at;
-        const duration = await probeAuthorizedAssetDuration(
-          backend,
-          probe,
-          args.userId,
-          asset
-        );
-        if (duration !== null && duration !== asset.duration) {
+        const duration = isTimedMedia(asset.content_type)
+          ? await probeAuthorizedAssetDuration(
+              backend,
+              probe,
+              args.userId,
+              asset
+            )
+          : null;
+        if (duration !== (asset.duration ?? null)) {
           try {
             asset = await backend.update({
               userId: args.userId,

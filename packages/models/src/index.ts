@@ -245,6 +245,9 @@ export {
   type DocumentMutationResult
 } from "./document-mutations.js";
 export {
+  lockAssetReferencesForDelete,
+  lockAssetReferencesShared,
+  lockAssetRowForUpdate,
   lockDocumentRow,
   syncCommittedDocumentFile
 } from "./committed-document.js";

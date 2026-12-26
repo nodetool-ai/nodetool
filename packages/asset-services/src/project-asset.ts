@@ -11,8 +11,15 @@
  * leaves a row pointing at nothing: a new file is written before the row
  * that names it, and an old file is removed only after the row has moved on.
  */
+import { lstat, mkdir, open, rename, rm, stat } from "node:fs/promises";
+import { join } from "node:path";
 import { createLogger } from "@nodetool-ai/config";
-import { Asset, moveTargetOf, setAssetFileMover } from "@nodetool-ai/models/documents";
+import {
+  Asset,
+  createTimeOrderedUuid,
+  moveTargetOf,
+  setAssetFileMover
+} from "@nodetool-ai/models/documents";
 import {
   WORKSPACE_MOVE_SOURCE_KEY,
   WORKSPACE_MOVE_TARGET_KEY,
@@ -21,6 +28,7 @@ import {
 } from "@nodetool-ai/protocol";
 import { NestedFolders, type Workspace } from "@nodetool-ai/runtime/workspace";
 import { probeAssetDurationSeconds } from "./asset-duration.js";
+import { writeBytesToSafeStagingFile } from "./backend/safe-staging.js";
 import {
   holdPaths,
   isProjectAssetPathInFlux,
@@ -844,37 +852,6 @@ function relocateProjectAssetFile(
   );
 }
 
-/** Maximum existing file size backed up in memory for in-place rollback. */
-const MAX_IN_PLACE_ROLLBACK_BYTES = 32 * 1024 * 1024;
-
-async function restoreInPlaceFile(
-  workspace: Workspace,
-  path: string,
-  contentType: string,
-  priorBytes: Uint8Array | null,
-  priorExisted: boolean
-): Promise<void> {
-  if (priorBytes !== null) {
-    try {
-      await workspace.write(path, priorBytes, contentType);
-    } catch (error) {
-      log.warn(
-        "Could not restore the previous file of an asset whose update was not saved",
-        {
-          path,
-          error: error instanceof Error ? error.message : String(error)
-        }
-      );
-    }
-  } else if (!priorExisted) {
-    await removeFile(
-      workspace,
-      path,
-      "Could not remove the file of an asset whose update was not saved"
-    );
-  }
-}
-
 /**
  * Write new bytes to the file of `asset`. Null when the asset keeps no file
  * in a project folder, and the caller then stores the bytes under the asset
@@ -896,14 +873,20 @@ async function restoreInPlaceFile(
 export async function replaceProjectAssetBytes(
   asset: Asset,
   bytes: Uint8Array,
-  options: { under?: FolderLockHold; thumbnail?: boolean; skipThumbnail?: boolean } = {}
+  options: {
+    under?: FolderLockHold;
+    thumbnail?: boolean;
+    skipThumbnail?: boolean;
+    directory?: string;
+    name?: string;
+  } = {}
 ): Promise<ProjectAssetFileChange | null> {
   const file = await locateProjectAssetFile(asset);
   if (!file) return null;
   const change = await withProjectFolderLock(
     asset.user_id,
     asset.project_id,
-    () => replaceFileBytes(asset, file.workspace, file.path, bytes),
+    () => replaceFileBytes(asset, file.workspace, file.path, bytes, options),
     options.under ? { under: options.under } : undefined
   );
   if (!options.skipThumbnail && options.thumbnail !== false) {
@@ -915,55 +898,82 @@ export async function replaceProjectAssetBytes(
   return change;
 }
 
+async function ensureReplaceStagingDir(localDir: string): Promise<string> {
+  const nodetoolDir = join(localDir, ".nodetool");
+  const stagingDir = join(nodetoolDir, "staging");
+  for (const dir of [nodetoolDir, stagingDir]) {
+    const info = await lstat(dir).catch(() => null);
+    if (info?.isSymbolicLink()) {
+      throw new Error("Project staging directory cannot be a symlink");
+    }
+  }
+  await mkdir(stagingDir, { recursive: true });
+  for (const dir of [nodetoolDir, stagingDir]) {
+    const info = await lstat(dir).catch(() => null);
+    if (info?.isSymbolicLink()) {
+      throw new Error("Project staging directory cannot be a symlink");
+    }
+  }
+  return stagingDir;
+}
+
 /**
  * The work of {@link replaceProjectAssetBytes} on the file at `path`, for a
  * caller that holds the project's folder lock. No thumbnail is made.
+ *
+ * Never mutates the live file bytes before `commit()` so a losing optimistic
+ * concurrency check (`saveIfMatches`) cannot clobber live storage (`CARBON-ASSET-TS-1`).
  */
 async function replaceFileBytes(
   asset: Asset,
   workspace: Workspace,
   path: string,
-  bytes: Uint8Array
+  bytes: Uint8Array,
+  options: { directory?: string; name?: string } = {}
 ): Promise<ProjectAssetFileChange> {
   const wanted = assetFileExtension(asset.content_type);
   const foreign = await new NestedFolders(workspace).holds(path);
   // The file to replace, or null when the row names no file of its own.
   const from = foreign ? null : path;
-  const { directory, stem, extension } = foreign
+  const current = foreign
     ? {
         directory: IMPORTED_DIRECTORY,
         stem: projectAssetFileStem(asset.name, asset.content_type),
         extension: ""
       }
     : splitPath(path);
+  const targetDirectory =
+    options.directory !== undefined
+      ? options.directory
+        ? workspace.key(options.directory)
+        : ""
+      : current.directory;
+  const targetStem =
+    options.name !== undefined
+      ? projectAssetFileStem(options.name, asset.content_type)
+      : current.stem;
 
-  const moves = from === null || extension.toLowerCase() !== wanted;
+  const moves =
+    from === null ||
+    current.extension.toLowerCase() !== wanted ||
+    targetDirectory !== current.directory ||
+    targetStem !== current.stem;
   let to = from ?? "";
-  let priorBytes: Uint8Array | null = null;
-  let priorExisted = false;
   if (moves) {
     to = await claimFile(
       workspace,
       { userId: asset.user_id, projectId: asset.project_id },
-      directory,
-      stem,
+      targetDirectory,
+      targetStem,
       wanted,
       bytes,
       asset.content_type
     );
-  } else {
-    const existing = await workspace.stat(to);
-    if (existing && !existing.isDirectory) {
-      priorExisted = true;
-      if (existing.size <= MAX_IN_PLACE_ROLLBACK_BYTES) {
-        priorBytes = await workspace.read(to);
-      }
-    }
   }
   const release = holdPaths(
     asset.user_id,
     asset.project_id,
-    moves ? (from === null ? [to] : [from, to]) : []
+    moves ? (from === null ? [to] : [from, to]) : [to]
   );
   const previous = {
     path: asset.workspace_path,
@@ -971,37 +981,57 @@ async function replaceFileBytes(
     size: asset.size,
     contentHash: asset.content_hash
   };
-  let wroteInPlace = false;
+  let stagedLocalPath: string | null = null;
+  let liveLocalAbsPath: string | null = null;
   try {
-    // The asset's own file, replaced in place.
-    if (!moves) {
-      await workspace.write(to, bytes, asset.content_type);
-      wroteInPlace = true;
+    let fingerprint: WorkspaceFingerprint;
+    if (moves) {
+      fingerprint = await fingerprintOf(
+        workspace,
+        to,
+        partialContentHash(bytes)
+      );
+    } else if (workspace.localDir && (await workspace.exists(to))) {
+      // Stage replacement bytes into `.nodetool/staging/` so live bytes at `to`
+      // stay untouched until `commit()` runs after SQL CAS succeeds.
+      liveLocalAbsPath = await workspace.materialize(to);
+      const stagingDir = await ensureReplaceStagingDir(workspace.localDir);
+      stagedLocalPath = join(
+        stagingDir,
+        `.replace-${createTimeOrderedUuid()}.tmp`
+      );
+      const created = await open(stagedLocalPath, "wx", 0o600);
+      await created.close();
+      await writeBytesToSafeStagingFile(stagedLocalPath, bytes);
+      const st = await stat(stagedLocalPath);
+      fingerprint = {
+        workspace_size: st.size,
+        workspace_mtime: st.mtimeMs,
+        workspace_hash: partialContentHash(bytes)
+      };
+    } else {
+      // Virtual/cloud workspace (or missing target file): defer `workspace.write`
+      // to `commit()` so a failed CAS check never overwrites the live object.
+      fingerprint = {
+        workspace_size: bytes.byteLength,
+        workspace_mtime: Date.now(),
+        workspace_hash: partialContentHash(bytes)
+      };
     }
-    const fingerprint = await fingerprintOf(
-      workspace,
-      to,
-      partialContentHash(bytes)
-    );
     asset.workspace_path = to;
     asset.size = fingerprint.workspace_size;
     asset.metadata = withWorkspaceFingerprint(asset.metadata, fingerprint);
     asset.content_hash = null;
   } catch (error) {
+    if (stagedLocalPath) {
+      await rm(stagedLocalPath, { force: true }).catch(() => undefined);
+    }
     if (moves) {
       await removeFile(
         workspace,
         to,
-        "Could not remove the new file of an asset after a failed replacement"
-      );
-    } else if (wroteInPlace) {
-      await restoreInPlaceFile(
-        workspace,
-        to,
-        asset.content_type,
-        priorBytes,
-        priorExisted
-      );
+        "Could not remove the new file of an asset whose update failed"
+      ).catch(() => undefined);
     }
     release();
     throw error;
@@ -1009,12 +1039,18 @@ async function replaceFileBytes(
   return {
     commit: async () => {
       try {
-        if (moves && from !== null) {
-          await removeFile(
-            workspace,
-            from,
-            "Could not remove an asset's file of the previous type"
-          );
+        if (moves) {
+          if (from !== null) {
+            await removeFile(
+              workspace,
+              from,
+              "Could not remove an asset's file of the previous type"
+            );
+          }
+        } else if (stagedLocalPath && liveLocalAbsPath) {
+          await rename(stagedLocalPath, liveLocalAbsPath);
+        } else {
+          await workspace.write(to, bytes, asset.content_type);
         }
       } finally {
         release();
@@ -1032,14 +1068,8 @@ async function replaceFileBytes(
             to,
             "Could not remove the new file of an asset whose update was not saved"
           );
-        } else {
-          await restoreInPlaceFile(
-            workspace,
-            to,
-            asset.content_type,
-            priorBytes,
-            priorExisted
-          );
+        } else if (stagedLocalPath) {
+          await rm(stagedLocalPath, { force: true }).catch(() => undefined);
         }
       } finally {
         release();

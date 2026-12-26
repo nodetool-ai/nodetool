@@ -12,6 +12,7 @@ import {
   createTimeOrderedUuid,
   nextUpdatedAtAfter
 } from "./base-model.js";
+import { lockAssetReferencesShared } from "./committed-document.js";
 import { getPortableDb, withTransaction } from "./db-runtime.js";
 import { games } from "./schema/games.js";
 import { gameDraftChanges } from "./schema/game-draft-changes.js";
@@ -473,6 +474,7 @@ export class Game extends DBModel {
     };
     const condition = and(eq(games.id, game.id), eq(games.user_id, userId), eq(games.draft_updated_at, beforeUpdatedAt));
     const row = await withTransaction(async () => {
+      await lockAssetReferencesShared(userId);
       const tx = getPortableDb();
       const rows = await tx.update(games).set({ draft_updated_at: now, draft_version_id: versionId, updated_at: now }).where(condition).returning();
       if (!rows[0]) return null;
@@ -635,6 +637,7 @@ export class Game extends DBModel {
     );
     const revisionMessage = { revision, game_id: id, message: message?.trim() || null, created_at: publishedAt };
     const row = await withTransaction(async () => {
+      await lockAssetReferencesShared(userId);
       const tx = getPortableDb();
       const rows = await tx.update(games).set(fields).where(condition).returning();
       if (!rows[0]) return null;
