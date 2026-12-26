@@ -26,10 +26,14 @@ import isEqual from "../utils/isEqual";
 
 import { Node as GraphNode, Edge as GraphEdge } from "./ApiTypes";
 import {
+  EMPTY_DOCUMENT_HISTORY_SUMMARY,
   addGraphLink,
   migrateGraphNodeTypes,
   pruneGraphLinks,
-  type GraphLink
+  type DocumentHistorySummary,
+  type GraphLink,
+  type WorkflowDocumentDelta,
+  type WorkflowOperation
 } from "@nodetool-ai/protocol";
 import { autoLayout } from "../core/graph";
 import { isConnectable, isCollectType } from "../utils/TypeHandler";
@@ -65,6 +69,11 @@ import { edgesFrom, edgesTargeting } from "../hooks/nodes/edgeIndex";
 import { isFunction, isString } from "../utils/typePredicates";
 import { rebaseDocumentSnapshots } from "./documentMerge";
 import { workflowMergeAdapter, type WorkflowMergeDoc } from "./workflowMerge";
+import {
+  applyWorkflowDeltaToState,
+  type WorkflowLiveOpOptions,
+  type WorkflowLiveSession
+} from "./workflowLiveSession";
 
 // Preserve node object identity when the class doesn't actually change.
 // React Flow skips re-adopting a node whose object identity is unchanged
@@ -154,6 +163,37 @@ export interface NodeStoreState {
   nodes: Node<NodeData>[];
   viewport: Viewport | null;
   setViewport: (viewport: Viewport) => void;
+  /**
+   * Transient local drag overlay positions updated at 60–120 FPS while
+   * `dragging === true` with zero RPCs and zero WASM handle mutations.
+   * Flushed as one atomic `moveNodes` op on pointer-up.
+   */
+  draftPositions: Record<string, XYPosition>;
+  setDraftPositions: (positions: Record<string, XYPosition>) => void;
+  commitDragPositions: (label?: string) => void;
+  clearDraftPositions: () => void;
+  /** Attached live WASM + OptimisticDocumentSession controller for server-backed workflows. */
+  liveSession: WorkflowLiveSession | null;
+  liveHistory: DocumentHistorySummary;
+  liveRevision: number | null;
+  attachLiveSession: (session: WorkflowLiveSession) => void;
+  detachLiveSession: () => void;
+  applyLiveDelta: (delta: WorkflowDocumentDelta) => void;
+  applyLiveSnapshot: (workflow: Workflow, revision: number) => void;
+  setLiveHistory: (history: DocumentHistorySummary) => void;
+  setLiveRevision: (revision: number) => void;
+  applyLiveOp: (
+    op: WorkflowOperation,
+    options?: WorkflowLiveOpOptions
+  ) => void;
+  applyLiveBatch: (
+    ops: readonly WorkflowOperation[],
+    options?: WorkflowLiveOpOptions
+  ) => void;
+  undo: () => void;
+  redo: () => void;
+  canUndo: () => boolean;
+  canRedo: () => boolean;
   hoveredNodes: string[];
   setHoveredNodes: (ids: string[]) => void;
   edges: Edge[];
@@ -381,6 +421,208 @@ export const createNodeStore = (
           });
         };
 
+        // Saved original temporal methods while a server-backed liveSession
+        // bypasses local zundo history and delegates undo/redo to WASM + server.
+        let savedTemporalMethods: Pick<
+          TemporalState<PartializedNodeStore>,
+          "undo" | "redo" | "pause" | "resume" | "beginGroup" | "endGroup"
+        > | null = null;
+        const resizingNodeIds = new Set<string>();
+
+        const dispatchLiveOp = (
+          op: WorkflowOperation,
+          options?: WorkflowLiveOpOptions
+        ): boolean => {
+          const session = get().liveSession;
+          if (!session || session.isDisposed()) {
+            return false;
+          }
+          const wasReady = session.isReady();
+          const result = session.applyOp(op, options);
+          if (wasReady && result?.ok) {
+            return true;
+          }
+          return false;
+        };
+
+        const dispatchLiveBatch = (
+          ops: readonly WorkflowOperation[],
+          options?: WorkflowLiveOpOptions
+        ): boolean => {
+          if (ops.length === 0) {
+            return false;
+          }
+          if (ops.length === 1) {
+            return dispatchLiveOp(ops[0], options);
+          }
+          const session = get().liveSession;
+          if (!session || session.isDisposed()) {
+            return false;
+          }
+          const wasReady = session.isReady();
+          const result = session.applyBatch(ops, options);
+          if (wasReady && result?.ok) {
+            return true;
+          }
+          return false;
+        };
+
+        const buildNodeDataOps = (
+          existing: Node<NodeData>,
+          data: Partial<NodeData>
+        ): {
+          ops: WorkflowOperation[];
+          groupId?: string;
+          label: string;
+        } => {
+          const ops: WorkflowOperation[] = [];
+          let groupId: string | undefined;
+          let label = "Update node";
+
+          if ("title" in data) {
+            ops.push({
+              op: "renameNode",
+              id: existing.id,
+              title: data.title ?? ""
+            });
+            groupId = `title:${existing.id}`;
+            label = "Rename node";
+          }
+
+          if ("color" in data) {
+            const colorVal = data.color ?? null;
+            if (existing.type === COMMENT_NODE_TYPE) {
+              ops.push({
+                op: "setCommentColor",
+                id: existing.id,
+                value: colorVal
+              });
+              label = "Change comment color";
+            } else if (existing.type === GROUP_NODE_TYPE) {
+              ops.push({
+                op: "setGroupColor",
+                id: existing.id,
+                value: colorVal
+              });
+              label = "Change group color";
+            }
+          }
+
+          if ("bypassed" in data) {
+            ops.push({
+              op: "setDisabled",
+              ids: [existing.id],
+              disabled: Boolean(data.bypassed)
+            });
+            label = "Toggle bypass";
+          }
+
+          if (data.properties) {
+            const prevProps = existing.data.properties ?? {};
+            const changedKeys = Object.keys(data.properties).filter(
+              (key) => !isEqual(prevProps[key], data.properties![key])
+            );
+            for (const key of changedKeys) {
+              const value = data.properties[key];
+              if (
+                existing.type === COMMENT_NODE_TYPE &&
+                key === "comment" &&
+                (typeof value === "string" ||
+                  (typeof value === "object" &&
+                    value !== null &&
+                    "root" in value))
+              ) {
+                ops.push({
+                  op: "setComment",
+                  id: existing.id,
+                  value: value as string | { root: Record<string, unknown> }
+                });
+              } else {
+                ops.push({
+                  op: "setProperty",
+                  id: existing.id,
+                  name: key,
+                  value,
+                  storage: "data"
+                });
+              }
+            }
+            if (changedKeys.length === 1 && ops.length === 1) {
+              groupId = `prop:${existing.id}:${changedKeys[0]}`;
+              label = "Edit property";
+            }
+          }
+
+          if (data.dynamic_properties !== undefined) {
+            ops.push({
+              op: "setNodeField",
+              id: existing.id,
+              field: "dynamic_properties",
+              value: data.dynamic_properties
+            });
+          }
+
+          if (data.dynamic_inputs !== undefined) {
+            ops.push({
+              op: "setNodeField",
+              id: existing.id,
+              field: "dynamic_inputs",
+              value: normalizeDynamicSlots(data.dynamic_inputs)
+            });
+          }
+
+          if (data.dynamic_outputs !== undefined) {
+            ops.push({
+              op: "setNodeField",
+              id: existing.id,
+              field: "dynamic_outputs",
+              value: data.dynamic_outputs
+            });
+          }
+
+          if (data.dynamic_output_correlation !== undefined) {
+            ops.push({
+              op: "setNodeField",
+              id: existing.id,
+              field: "dynamic_output_correlation",
+              value: data.dynamic_output_correlation
+            });
+          }
+
+          const hasUiMetaKeys =
+            "collapsed" in data ||
+            "exposedInputs" in data ||
+            "exposedInputsLabeled" in data ||
+            "exposedInputsHidden" in data ||
+            "model_id" in data ||
+            "endpoint_id" in data ||
+            "selected_generation" in data ||
+            "selected_generations" in data ||
+            "setupStepId" in data ||
+            ("color" in data &&
+              existing.type !== COMMENT_NODE_TYPE &&
+              existing.type !== GROUP_NODE_TYPE);
+          if (hasUiMetaKeys) {
+            const mergedNode: Node<NodeData> = {
+              ...existing,
+              data: { ...existing.data, ...data }
+            };
+            const graphNode = reactFlowNodeToGraphNode(mergedNode);
+            ops.push({
+              op: "setNodeField",
+              id: existing.id,
+              field: "ui_properties",
+              value: graphNode.ui_properties
+            });
+          }
+
+          return {
+            ops,
+            groupId: ops.length === 1 ? groupId : undefined,
+            label
+          };
+        };
+
         const connectEdge = (connection: Connection): void => {
           const { source, target, sourceHandle, targetHandle } = connection;
           if (!targetHandle) {
@@ -459,6 +701,18 @@ export const createNodeStore = (
           if (isControlEdge) {
             newEdge.type = "control";
             newEdge.data = { edge_type: "control" };
+          }
+
+          if (
+            dispatchLiveOp(
+              {
+                op: "addEdge",
+                edge: reactFlowEdgeToGraphEdge(newEdge)
+              },
+              { label: "Connect nodes" }
+            )
+          ) {
+            return;
           }
 
           // Edge comparison and serialization expect null, not undefined.
@@ -617,6 +871,238 @@ export const createNodeStore = (
 
         return {
           viewport: null,
+          draftPositions: {},
+          setDraftPositions: (positions: Record<string, XYPosition>): void => {
+            withoutHistory(() => {
+              set({ draftPositions: positions });
+            });
+          },
+          clearDraftPositions: (): void => {
+            if (Object.keys(get().draftPositions).length === 0) {
+              return;
+            }
+            withoutHistory(() => {
+              set({ draftPositions: {} });
+            });
+          },
+          commitDragPositions: (label = "Move nodes"): void => {
+            const draft = get().draftPositions;
+            const entries = Object.entries(draft);
+            if (entries.length === 0) {
+              return;
+            }
+            const positions: Record<string, XYPosition> = {};
+            for (const [id, pos] of entries) {
+              positions[id] = { x: pos.x, y: pos.y };
+            }
+            withoutHistory(() => {
+              set({ draftPositions: {} });
+            });
+            dispatchLiveOp(
+              {
+                op: "moveNodes",
+                positions,
+                space: "relative"
+              },
+              { label }
+            );
+          },
+          liveSession: null,
+          liveHistory: { ...EMPTY_DOCUMENT_HISTORY_SUMMARY },
+          liveRevision: null,
+          attachLiveSession: (session: WorkflowLiveSession): void => {
+            const prev = get().liveSession;
+            if (prev && prev !== session) {
+              prev.dispose();
+            }
+            const temporalApi = getTemporalApi();
+            if (temporalApi) {
+              const tState = temporalApi.getState();
+              if (!savedTemporalMethods) {
+                savedTemporalMethods = {
+                  undo: tState.undo,
+                  redo: tState.redo,
+                  pause: tState.pause,
+                  resume: tState.resume,
+                  beginGroup: tState.beginGroup,
+                  endGroup: tState.endGroup
+                };
+              }
+              tState.pause();
+              tState.clear();
+              const noop = (): void => {};
+              temporalApi.setState({
+                isTracking: false,
+                pastStates: [],
+                futureStates: [],
+                undo: () => {
+                  const active = get().liveSession;
+                  if (active && !active.isDisposed()) {
+                    active.undo();
+                  }
+                },
+                redo: () => {
+                  const active = get().liveSession;
+                  if (active && !active.isDisposed()) {
+                    active.redo();
+                  }
+                },
+                pause: noop,
+                resume: noop,
+                beginGroup: noop,
+                endGroup: noop
+              });
+            }
+            set({
+              liveSession: session,
+              liveHistory: session.getHistorySummary(),
+              liveRevision: session.getConfirmedRevision()
+            });
+          },
+          detachLiveSession: (): void => {
+            const current = get().liveSession;
+            if (current) {
+              current.dispose();
+            }
+            const temporalApi = getTemporalApi();
+            if (temporalApi && savedTemporalMethods) {
+              temporalApi.setState({
+                ...savedTemporalMethods,
+                isTracking: true
+              });
+              savedTemporalMethods = null;
+            }
+            if (current !== null) {
+              set({
+                liveSession: null,
+                liveHistory: { ...EMPTY_DOCUMENT_HISTORY_SUMMARY },
+                liveRevision: null
+              });
+            }
+          },
+          applyLiveDelta: (delta: WorkflowDocumentDelta): void => {
+            const current = get();
+            const patched = applyWorkflowDeltaToState(
+              {
+                workflow: current.workflow,
+                nodes: current.nodes,
+                edges: current.edges,
+                links: current.links,
+                draftPositions: current.draftPositions
+              },
+              delta
+            );
+            withoutHistory(() => {
+              set({
+                workflow: patched.workflow,
+                nodes: syncAllReactFlowNodeChromeClass(patched.nodes),
+                edges: patched.edges,
+                links: patched.links
+              });
+            });
+          },
+          applyLiveSnapshot: (
+            nextWorkflow: Workflow,
+            revision: number
+          ): void => {
+            const migrated = nextWorkflow.graph
+              ? migrateGraphNodeTypes(nextWorkflow.graph)
+              : undefined;
+            const rawNodes = (migrated?.nodes ?? []).map((n: GraphNode) =>
+              graphNodeToReactFlowNode(nextWorkflow, n)
+            );
+            const rawEdges = (migrated?.edges ?? []).map((e: GraphEdge) =>
+              graphEdgeToReactFlowEdge(e)
+            );
+            const currentNodesById = new Map(
+              get().nodes.map((n) => [n.id, n])
+            );
+            const draftPositions = get().draftPositions;
+            const mergedNodes = rawNodes.map((n) => {
+              const prev = currentNodesById.get(n.id);
+              const draftPos = draftPositions[n.id];
+              return prev
+                ? {
+                    ...n,
+                    selected: prev.selected,
+                    dragging: prev.dragging,
+                    resizing: prev.resizing,
+                    measured: prev.measured,
+                    position: draftPos ?? n.position
+                  }
+                : draftPos
+                  ? { ...n, position: draftPos }
+                  : n;
+            });
+            const meta = useMetadataStore.getState().metadata;
+            const { nodes: nextSanitizedNodes, edges: nextSanitizedEdges } =
+              sanitizeGraph(mergedNodes, rawEdges, meta);
+            const nextLinks = pruneGraphLinks(
+              new Set(nextSanitizedNodes.map((n) => n.id)),
+              migrated?.links ?? []
+            );
+            withoutHistory(() => {
+              set({
+                workflow: nextWorkflow,
+                nodes: syncAllReactFlowNodeChromeClass(nextSanitizedNodes),
+                edges: nextSanitizedEdges,
+                links: nextLinks,
+                liveRevision: revision
+              });
+            });
+          },
+          setLiveHistory: (history: DocumentHistorySummary): void => {
+            withoutHistory(() => {
+              set({ liveHistory: history });
+            });
+          },
+          setLiveRevision: (revision: number): void => {
+            withoutHistory(() => {
+              set({ liveRevision: revision });
+            });
+          },
+          applyLiveOp: (
+            op: WorkflowOperation,
+            options?: WorkflowLiveOpOptions
+          ): void => {
+            dispatchLiveOp(op, options);
+          },
+          applyLiveBatch: (
+            ops: readonly WorkflowOperation[],
+            options?: WorkflowLiveOpOptions
+          ): void => {
+            dispatchLiveBatch(ops, options);
+          },
+          undo: (): void => {
+            const session = get().liveSession;
+            if (session && !session.isDisposed()) {
+              session.undo();
+              return;
+            }
+            getTemporalApi()?.getState().undo();
+          },
+          redo: (): void => {
+            const session = get().liveSession;
+            if (session && !session.isDisposed()) {
+              session.redo();
+              return;
+            }
+            getTemporalApi()?.getState().redo();
+          },
+          canUndo: (): boolean => {
+            const session = get().liveSession;
+            if (session && !session.isDisposed()) {
+              return get().liveHistory.canUndo;
+            }
+            return (getTemporalApi()?.getState().pastStates.length ?? 0) > 0;
+          },
+          canRedo: (): boolean => {
+            const session = get().liveSession;
+            if (session && !session.isDisposed()) {
+              return get().liveHistory.canRedo;
+            }
+            return (getTemporalApi()?.getState().futureStates.length ?? 0) > 0;
+          },
           workflow: workflow
             ? workflow
             : {
@@ -649,17 +1135,64 @@ export const createNodeStore = (
               return null;
             }
             if (result.value.links.length !== get().links.length) {
+              if (
+                dispatchLiveOp(
+                  {
+                    op: "addLink",
+                    link: {
+                      id: result.value.link.id,
+                      source: result.value.link.source,
+                      target: result.value.link.target,
+                      label: result.value.link.label ?? null,
+                      kind: result.value.link.kind ?? null
+                    }
+                  },
+                  { label: "Link nodes" }
+                )
+              ) {
+                return result.value.link;
+              }
               set({ links: result.value.links });
               get().setWorkflowDirty(true);
             }
             return result.value.link;
           },
           setLinks: (links: GraphLink[]): void => {
+            const pruned = pruneGraphLinks(
+              new Set(get().nodes.map((node) => node.id)),
+              links
+            );
+            const currentLinks = get().links;
+            const currentIds = new Set(currentLinks.map((l) => l.id));
+            const nextIds = new Set(pruned.map((l) => l.id));
+            const linkOps: WorkflowOperation[] = [];
+            for (const link of currentLinks) {
+              if (!nextIds.has(link.id)) {
+                linkOps.push({ op: "removeLink", id: link.id });
+              }
+            }
+            for (const link of pruned) {
+              if (!currentIds.has(link.id)) {
+                linkOps.push({
+                  op: "addLink",
+                  link: {
+                    id: link.id,
+                    source: link.source,
+                    target: link.target,
+                    label: link.label ?? null,
+                    kind: link.kind ?? null
+                  }
+                });
+              }
+            }
+            if (
+              linkOps.length > 0 &&
+              dispatchLiveBatch(linkOps, { label: "Update links" })
+            ) {
+              return;
+            }
             set({
-              links: pruneGraphLinks(
-                new Set(get().nodes.map((node) => node.id)),
-                links
-              )
+              links: pruned
             });
             get().setWorkflowDirty(true);
           },
@@ -811,6 +1344,10 @@ export const createNodeStore = (
           setEdgeUpdateSuccessful: (value: boolean): void =>
             set({ edgeUpdateSuccessful: value }),
           onNodesChange: (changes: NodeChange<Node<NodeData>>[]): void => {
+            const liveSession = get().liveSession;
+            const hasLiveSession =
+              liveSession !== null && !liveSession.isDisposed();
+
             // `resizing: true` is React Flow's signal for an active user resize
             // via NodeResizer/NodeResizeControl. The `setAttributes` field is
             // unreliable here because it also fires on initial measurement when
@@ -845,6 +1382,11 @@ export const createNodeStore = (
             // to avoid O(N) allocation on hot paths like dragging.
             let lazyNodeMap: Map<string, Node<NodeData>> | null = null;
 
+            const removedIds: string[] = [];
+            const dragActiveUpdates: Record<string, XYPosition> = {};
+            const dragEndedIds: string[] = [];
+            const resizeEndedIds: string[] = [];
+
             const filteredChanges = changes.filter((change) => {
               if (change.type === "select" && change.selected) {
                 if (!lazyNodeMap) {
@@ -861,25 +1403,164 @@ export const createNodeStore = (
                   return false;
                 }
               }
+              if (change.type === "position") {
+                if (change.dragging === true && change.position) {
+                  dragActiveUpdates[change.id] = {
+                    x: change.position.x,
+                    y: change.position.y
+                  };
+                } else if (change.dragging === false) {
+                  if (change.position) {
+                    dragActiveUpdates[change.id] = {
+                      x: change.position.x,
+                      y: change.position.y
+                    };
+                  }
+                  dragEndedIds.push(change.id);
+                }
+              } else if (change.type === "dimensions" && "resizing" in change) {
+                if (change.resizing === true) {
+                  resizingNodeIds.add(change.id);
+                } else if (
+                  change.resizing === false &&
+                  resizingNodeIds.has(change.id)
+                ) {
+                  resizingNodeIds.delete(change.id);
+                  resizeEndedIds.push(change.id);
+                }
+              } else if (hasLiveSession && change.type === "remove") {
+                removedIds.push(change.id);
+                return false;
+              }
               return true;
             });
 
-            const rawNodes = applyNodeChanges(filteredChanges, currentNodes);
+            const rawNodes =
+              filteredChanges.length > 0
+                ? applyNodeChanges(filteredChanges, currentNodes)
+                : currentNodes;
             const nodes = syncAllReactFlowNodeChromeClass(
               rawNodes ?? currentNodes
             );
-            set({ nodes });
+
+            // Track 60–120 FPS interactive drag overlay in `draftPositions`
+            // with zero RPCs and zero DocumentHandle mutations until pointer-up.
+            const hasDragActive = Object.keys(dragActiveUpdates).length > 0;
+            if (hasDragActive && dragEndedIds.length === 0) {
+              const nextDraft = {
+                ...get().draftPositions,
+                ...dragActiveUpdates
+              };
+              if (hasLiveSession) {
+                withoutHistory(() => {
+                  set({ nodes, draftPositions: nextDraft });
+                });
+              } else {
+                set({ nodes, draftPositions: nextDraft });
+              }
+            } else if (dragEndedIds.length > 0) {
+              const nextDraft = {
+                ...get().draftPositions,
+                ...dragActiveUpdates
+              };
+              // Ensure every ended node ID carries its final ReactFlow position.
+              for (const id of dragEndedIds) {
+                if (!nextDraft[id]) {
+                  const endedNode = nodes.find((n) => n.id === id);
+                  if (endedNode) {
+                    nextDraft[id] = {
+                      x: endedNode.position.x,
+                      y: endedNode.position.y
+                    };
+                  }
+                }
+              }
+              if (hasLiveSession) {
+                withoutHistory(() => {
+                  set({ nodes, draftPositions: {} });
+                });
+                if (Object.keys(nextDraft).length > 0) {
+                  dispatchLiveOp(
+                    {
+                      op: "moveNodes",
+                      positions: nextDraft,
+                      space: "relative"
+                    },
+                    { label: "Move nodes" }
+                  );
+                }
+              } else {
+                set({ nodes, draftPositions: {} });
+              }
+            } else if (filteredChanges.length > 0) {
+              if (hasLiveSession) {
+                withoutHistory(() => {
+                  set({ nodes });
+                });
+              } else {
+                set({ nodes });
+              }
+            }
+
+            if (hasLiveSession && resizeEndedIds.length > 0) {
+              const resizeOps: WorkflowOperation[] = [];
+              for (const id of resizeEndedIds) {
+                const resized = get().nodes.find((n) => n.id === id);
+                if (resized) {
+                  const graphNode = reactFlowNodeToGraphNode(resized);
+                  resizeOps.push({
+                    op: "setNodeField",
+                    id,
+                    field: "ui_properties",
+                    value: graphNode.ui_properties
+                  });
+                }
+              }
+              if (resizeOps.length > 0) {
+                dispatchLiveBatch(resizeOps, { label: "Resize node" });
+              }
+            }
+
+            if (hasLiveSession && removedIds.length > 0) {
+              get().deleteNodes(removedIds);
+            }
 
             // Only mark as dirty if there are actual user changes, not just internal React Flow updates
-            if (!isOnlyInternalChanges) {
+            if (!isOnlyInternalChanges && !hasLiveSession) {
               get().setWorkflowDirty(true);
             }
           },
           onEdgesChange: (changes: EdgeChange[]): void => {
+            const liveSession = get().liveSession;
+            const hasLiveSession =
+              liveSession !== null && !liveSession.isDisposed();
+
             // Check if changes are only selection-related
             const isOnlySelectionChanges = changes.every(
               (change) => change.type === "select"
             );
+
+            if (hasLiveSession) {
+              const removedIds: string[] = [];
+              const localChanges = changes.filter((change) => {
+                if (change.type === "remove") {
+                  removedIds.push(change.id);
+                  return false;
+                }
+                return true;
+              });
+              if (localChanges.length > 0) {
+                withoutHistory(() => {
+                  set({
+                    edges: applyEdgeChanges(localChanges, get().edges)
+                  });
+                });
+              }
+              if (removedIds.length > 0) {
+                get().deleteEdges(removedIds);
+              }
+              return;
+            }
 
             set({
               edges: applyEdgeChanges(changes, get().edges)
@@ -952,6 +1633,25 @@ export const createNodeStore = (
                   sourceHandle: newConnection.sourceHandle || null,
                   targetHandle: newConnection.targetHandle || null
                 };
+                if (
+                  newEdge.sourceHandle &&
+                  newEdge.targetHandle &&
+                  dispatchLiveOp(
+                    {
+                      op: "reconnectEdge",
+                      id: oldEdge.id,
+                      connection: {
+                        source: newEdge.source,
+                        sourceHandle: newEdge.sourceHandle,
+                        target: newEdge.target,
+                        targetHandle: newEdge.targetHandle
+                      }
+                    },
+                    { label: "Reconnect edge" }
+                  )
+                ) {
+                  return;
+                }
                 // Same replacement rule as onConnect: only a collect handle
                 // (list[T]) keeps the edges already landing on it.
                 const isControlEdge =
@@ -1012,6 +1712,17 @@ export const createNodeStore = (
               expandParent: true,
               data: { ...node.data, workflow_id: get().workflow.id }
             };
+            if (
+              dispatchLiveOp(
+                {
+                  op: "addNode",
+                  node: reactFlowNodeToGraphNode(newNode)
+                },
+                { label: "Add node" }
+              )
+            ) {
+              return;
+            }
             set({
               nodes: [...get().nodes, syncReactFlowNodeChromeClass(newNode)]
             });
@@ -1039,6 +1750,76 @@ export const createNodeStore = (
                 MEASUREMENT_RESET_KEYS.has(key) &&
                 (nodeUpdate as Record<string, unknown>)[key] === undefined
             );
+
+            if (!isOnlySelectionChange && !isOnlyMeasurementReset) {
+              const existing = get().findNode(id);
+              const session = get().liveSession;
+              if (existing && session && !session.isDisposed()) {
+                const ops: WorkflowOperation[] = [];
+                let groupId: string | undefined;
+                let label = "Update node";
+
+                if ("parentId" in nodeUpdate) {
+                  ops.push({
+                    op: "setNodeField",
+                    id,
+                    field: "parent_id",
+                    value: nodeUpdate.parentId ?? null
+                  });
+                }
+                if (nodeUpdate.position) {
+                  ops.push({
+                    op: "moveNodes",
+                    positions: {
+                      [id]: {
+                        x: nodeUpdate.position.x,
+                        y: nodeUpdate.position.y
+                      }
+                    },
+                    space: "relative"
+                  });
+                  label = "Move node";
+                }
+                if (nodeUpdate.data) {
+                  const built = buildNodeDataOps(existing, nodeUpdate.data);
+                  ops.push(...built.ops);
+                  if (ops.length === built.ops.length) {
+                    groupId = built.groupId;
+                    label = built.label;
+                  }
+                }
+                if (
+                  "width" in nodeUpdate ||
+                  "height" in nodeUpdate ||
+                  "style" in nodeUpdate ||
+                  "zIndex" in nodeUpdate
+                ) {
+                  const merged: Node<NodeData> = {
+                    ...existing,
+                    ...nodeUpdate,
+                    data: nodeUpdate.data
+                      ? { ...existing.data, ...nodeUpdate.data }
+                      : existing.data
+                  };
+                  const graphNode = reactFlowNodeToGraphNode(merged);
+                  ops.push({
+                    op: "setNodeField",
+                    id,
+                    field: "ui_properties",
+                    value: graphNode.ui_properties
+                  });
+                }
+                if (
+                  ops.length > 0 &&
+                  dispatchLiveBatch(ops, {
+                    label,
+                    groupId: ops.length === 1 ? groupId : undefined
+                  })
+                ) {
+                  return;
+                }
+              }
+            }
 
             const applyUpdate = (): void => set((state) => {
               const nodeIndex = state.nodes.findIndex((n) => n.id === id);
@@ -1100,6 +1881,23 @@ export const createNodeStore = (
             data: Partial<NodeData>,
             options?: { quiet?: boolean }
           ): void => {
+            if (!options?.quiet) {
+              const existing = get().findNode(id);
+              const session = get().liveSession;
+              if (existing && session && !session.isDisposed()) {
+                const { ops, groupId, label } = buildNodeDataOps(
+                  existing,
+                  data
+                );
+                if (
+                  ops.length > 0 &&
+                  dispatchLiveBatch(ops, { label, groupId })
+                ) {
+                  return;
+                }
+              }
+            }
+
             set((state) => {
               const index = state.nodes.findIndex((n) => n.id === id);
               if (index === -1) {
@@ -1123,6 +1921,47 @@ export const createNodeStore = (
             id: string,
             properties: Record<string, unknown>
           ): void => {
+            const existing = get().findNode(id);
+            const session = get().liveSession;
+            if (existing && session && !session.isDisposed()) {
+              const keys = Object.keys(properties);
+              const ops: WorkflowOperation[] = keys.map((key) => {
+                const value = properties[key];
+                if (
+                  existing.type === COMMENT_NODE_TYPE &&
+                  key === "comment" &&
+                  (typeof value === "string" ||
+                    (typeof value === "object" &&
+                      value !== null &&
+                      "root" in value))
+                ) {
+                  return {
+                    op: "setComment",
+                    id,
+                    value: value as string | { root: Record<string, unknown> }
+                  };
+                }
+                return {
+                  op: "setProperty",
+                  id,
+                  name: key,
+                  value,
+                  storage: "data"
+                };
+              });
+              const groupId =
+                keys.length === 1 ? `prop:${id}:${keys[0]}` : undefined;
+              if (
+                ops.length > 0 &&
+                dispatchLiveBatch(ops, {
+                  label: "Edit property",
+                  groupId
+                })
+              ) {
+                return;
+              }
+            }
+
             const workflow_id = get().workflow.id;
             set((state) => {
               const index = state.nodes.findIndex((n) => n.id === id);
@@ -1153,6 +1992,30 @@ export const createNodeStore = (
             if (ids.length === 0) {
               return;
             }
+            const session = get().liveSession;
+            if (session && !session.isDisposed()) {
+              const keys = Object.keys(properties);
+              const ops: WorkflowOperation[] = [];
+              for (const id of ids) {
+                if (!get().findNode(id)) continue;
+                for (const key of keys) {
+                  ops.push({
+                    op: "setProperty",
+                    id,
+                    name: key,
+                    value: properties[key],
+                    storage: "data"
+                  });
+                }
+              }
+              if (
+                ops.length > 0 &&
+                dispatchLiveBatch(ops, { label: "Update properties" })
+              ) {
+                return;
+              }
+            }
+
             const idsToUpdate = new Set(ids);
             const workflow_id = get().workflow.id;
             let changed = false;
@@ -1199,6 +2062,25 @@ export const createNodeStore = (
               return;
             }
 
+            // Results stay: undoing the delete brings the node back with its
+            // output. Node ids are never reused, so nothing else reads them.
+            useErrorStore
+              .getState()
+              .clearErrors(get().workflow.id, new Set(foundIds));
+
+            if (
+              dispatchLiveOp(
+                {
+                  op: "removeNodes",
+                  ids,
+                  cascadeChildren: true
+                },
+                { label: "Delete nodes" }
+              )
+            ) {
+              return;
+            }
+
             // Note: the Delete/Backspace-while-typing guard lives in the
             // keyboard layer (KeyPressedStore suppresses those combos when an
             // editable element is focused), so programmatic callers (ui tools,
@@ -1207,12 +2089,6 @@ export const createNodeStore = (
             const nodes = existingNodes.filter(
               (node) => !foundIdSet.has(node.id)
             );
-
-            // Results stay: undoing the delete brings the node back with its
-            // output. Node ids are never reused, so nothing else reads them.
-            useErrorStore
-              .getState()
-              .clearErrors(get().workflow.id, new Set(foundIds));
 
             const remainingIds = new Set(nodes.map((node) => node.id));
             set({
@@ -1236,6 +2112,36 @@ export const createNodeStore = (
             }
             const idSet = new Set(ids);
             const { edges, links, selectedLinkIds } = get();
+
+            const session = get().liveSession;
+            if (session && !session.isDisposed()) {
+              const ops: WorkflowOperation[] = [];
+              for (const edge of edges) {
+                if (idSet.has(edge.id)) {
+                  ops.push({ op: "removeEdge", id: edge.id });
+                }
+              }
+              for (const link of links) {
+                if (idSet.has(link.id)) {
+                  ops.push({ op: "removeLink", id: link.id });
+                }
+              }
+              if (
+                ops.length > 0 &&
+                dispatchLiveBatch(ops, { label: "Delete connections" })
+              ) {
+                const nextSelectedLinks = selectedLinkIds.filter(
+                  (id) => !idSet.has(id)
+                );
+                if (nextSelectedLinks.length !== selectedLinkIds.length) {
+                  withoutHistory(() => {
+                    set({ selectedLinkIds: nextSelectedLinks });
+                  });
+                }
+                return;
+              }
+            }
+
             const nextLinks = links.filter((link) => !idSet.has(link.id));
             // One `set`, so a delete is one undo step.
             const next: Partial<NodeStoreState> = {
@@ -1281,10 +2187,41 @@ export const createNodeStore = (
               targetHandle: edge.targetHandle || null
             };
 
+            if (
+              dispatchLiveOp(
+                {
+                  op: "addEdge",
+                  edge: reactFlowEdgeToGraphEdge(sanitizedEdge)
+                },
+                { label: "Add edge" }
+              )
+            ) {
+              return;
+            }
+
             set({ edges: [...get().edges, sanitizedEdge] });
             get().setWorkflowDirty(true);
           },
           updateEdge: (edge: Edge): void => {
+            if (
+              edge.sourceHandle &&
+              edge.targetHandle &&
+              dispatchLiveOp(
+                {
+                  op: "reconnectEdge",
+                  id: edge.id,
+                  connection: {
+                    source: edge.source,
+                    sourceHandle: edge.sourceHandle,
+                    target: edge.target,
+                    targetHandle: edge.targetHandle
+                  }
+                },
+                { label: "Update edge" }
+              )
+            ) {
+              return;
+            }
             set({
               edges: [...get().edges.filter((e) => e.id !== edge.id), edge]
             });
@@ -1295,6 +2232,34 @@ export const createNodeStore = (
             oldHandle: string,
             newHandle: string
           ): void => {
+            const session = get().liveSession;
+            if (session && !session.isDisposed()) {
+              const ops: WorkflowOperation[] = [];
+              for (const edge of get().edges) {
+                if (
+                  edge.target === nodeId &&
+                  edge.targetHandle === oldHandle &&
+                  edge.sourceHandle
+                ) {
+                  ops.push({
+                    op: "reconnectEdge",
+                    id: edge.id,
+                    connection: {
+                      source: edge.source,
+                      sourceHandle: edge.sourceHandle,
+                      target: edge.target,
+                      targetHandle: newHandle
+                    }
+                  });
+                }
+              }
+              if (
+                ops.length > 0 &&
+                dispatchLiveBatch(ops, { label: "Update edge handle" })
+              ) {
+                return;
+              }
+            }
             set({
               edges: get().edges.map((edge) =>
                 edge.target === nodeId && edge.targetHandle === oldHandle
@@ -1307,38 +2272,10 @@ export const createNodeStore = (
           getWorkflow: (): Workflow => {
             const workflow = get().workflow;
             const edges = get().edges;
-
-            // Optimization: Build a set of connected handles for O(1) lookups
-            // instead of checking all edges for each property (O(n*m*e) -> O(n*m))
-            const connectedHandles = new Set<string>();
-            for (const edge of edges) {
-              if (edge.target && edge.targetHandle) {
-                connectedHandles.add(`${edge.target}:${edge.targetHandle}`);
-              }
-            }
-
-            const isHandleConnected = (nodeId: string, handle: string) => {
-              return connectedHandles.has(`${nodeId}:${handle}`);
-            };
-
-            const unconnectedProperties = (node: Node<NodeData>) => {
-              const properties: Record<string, unknown> = {};
-              for (const name in node.data.properties) {
-                if (!isHandleConnected(node.id, name)) {
-                  properties[name] = node.data.properties[name];
-                }
-              }
-              return properties;
-            };
-            const nodes = get().nodes.map((node) => {
-              return {
-                ...node,
-                data: {
-                  ...node.data,
-                  properties: unconnectedProperties(node)
-                }
-              };
-            });
+            // Preserve inline `node.data[prop]` values even on connected inputs
+            // so disconnecting restores the prior value consistently across
+            // Web, Native, and agents (D4 §1).
+            const nodes = get().nodes;
             const settings = workflow.settings || {};
             const links = pruneGraphLinks(
               new Set(nodes.map((node) => node.id)),
@@ -1554,6 +2491,42 @@ export const createNodeStore = (
                 : laidOut;
             });
 
+            const session = get().liveSession;
+            if (session && !session.isDisposed()) {
+              const positions: Record<string, XYPosition> = {};
+              const layoutOps: WorkflowOperation[] = [];
+              for (const node of updatedNodes) {
+                if (!layoutedNodeMap.has(node.id)) continue;
+                positions[node.id] = {
+                  x: node.position.x,
+                  y: node.position.y
+                };
+                if (resizedGroupIds.has(node.id)) {
+                  const graphNode = reactFlowNodeToGraphNode(node);
+                  layoutOps.push({
+                    op: "setNodeField",
+                    id: node.id,
+                    field: "ui_properties",
+                    value: graphNode.ui_properties
+                  });
+                }
+              }
+              if (Object.keys(positions).length > 0) {
+                layoutOps.unshift({
+                  op: "moveNodes",
+                  positions,
+                  space: "relative"
+                });
+              }
+              if (
+                layoutOps.length > 0 &&
+                dispatchLiveBatch(layoutOps, { label: "Auto layout" })
+              ) {
+                set({ shouldFitToScreen: true });
+                return;
+              }
+            }
+
             get().setNodes(updatedNodes);
             set({ shouldFitToScreen: true });
           },
@@ -1565,18 +2538,30 @@ export const createNodeStore = (
               | Node<NodeData>[]
               | ((nodes: Node<NodeData>[]) => Node<NodeData>[])
           ): void => {
-            if (isFunction(nodesOrCallback)) {
-              set((state) => {
-                const next = nodesOrCallback(state.nodes);
-                return {
-                  nodes: syncAllReactFlowNodeChromeClass(next ?? state.nodes)
-                };
-              });
-            } else {
-              set({
-                nodes: syncAllReactFlowNodeChromeClass(nodesOrCallback)
-              });
+            const nextNodes = isFunction(nodesOrCallback)
+              ? syncAllReactFlowNodeChromeClass(
+                  nodesOrCallback(get().nodes) ?? get().nodes
+                )
+              : syncAllReactFlowNodeChromeClass(nodesOrCallback);
+            const session = get().liveSession;
+            if (session && !session.isDisposed()) {
+              const nextNodeIds = new Set(nextNodes.map((n) => n.id));
+              const links = pruneGraphLinks(nextNodeIds, get().links);
+              const graph: Workflow["graph"] = {
+                nodes: nextNodes.map(reactFlowNodeToGraphNode),
+                edges: get().edges.map(reactFlowEdgeToGraphEdge),
+                ...(links.length > 0 && { links })
+              };
+              if (
+                dispatchLiveOp(
+                  { op: "replaceGraph", graph },
+                  { label: "Update graph" }
+                )
+              ) {
+                return;
+              }
             }
+            set({ nodes: nextNodes });
             get().setWorkflowDirty(true);
           },
           setEdges: (edges: Edge[]): void => {
@@ -1584,17 +2569,33 @@ export const createNodeStore = (
             const nodes = get().nodes;
 
             // Only sanitize if metadata is available and edges have actually changed
-            if (Object.keys(metadata).length > 0) {
-              const { edges: sanitizedEdges } = sanitizeGraph(
-                nodes,
-                edges,
-                metadata
+            const nextEdges =
+              Object.keys(metadata).length > 0
+                ? sanitizeGraph(nodes, edges, metadata).edges
+                : edges;
+
+            const session = get().liveSession;
+            if (session && !session.isDisposed()) {
+              const links = pruneGraphLinks(
+                new Set(nodes.map((n) => n.id)),
+                get().links
               );
-              set({ edges: sanitizedEdges });
-            } else {
-              set({ edges });
+              const graph: Workflow["graph"] = {
+                nodes: nodes.map(reactFlowNodeToGraphNode),
+                edges: nextEdges.map(reactFlowEdgeToGraphEdge),
+                ...(links.length > 0 && { links })
+              };
+              if (
+                dispatchLiveOp(
+                  { op: "replaceGraph", graph },
+                  { label: "Update edges" }
+                )
+              ) {
+                return;
+              }
             }
 
+            set({ edges: nextEdges });
             get().setWorkflowDirty(true);
           },
           validateConnection: (
@@ -1813,13 +2814,29 @@ export const createNodeStore = (
             }
           },
           toggleBypass: (nodeId: string): void => {
+            const existing = get().findNode(nodeId);
+            if (!existing) {
+              return;
+            }
+            const newBypassed = !existing.data.bypassed;
+            if (
+              dispatchLiveOp(
+                {
+                  op: "setDisabled",
+                  ids: [nodeId],
+                  disabled: newBypassed
+                },
+                { label: "Toggle bypass" }
+              )
+            ) {
+              return;
+            }
             set((state) => {
               const index = state.nodes.findIndex((n) => n.id === nodeId);
               if (index === -1) {
                 return state;
               }
               const node = state.nodes[index];
-              const newBypassed = !node.data.bypassed;
               const newNodes = [...state.nodes];
               newNodes[index] = {
                 ...node,
@@ -1834,6 +2851,21 @@ export const createNodeStore = (
             get().setWorkflowDirty(true);
           },
           setBypass: (nodeId: string, bypassed: boolean): void => {
+            if (!get().findNode(nodeId)) {
+              return;
+            }
+            if (
+              dispatchLiveOp(
+                {
+                  op: "setDisabled",
+                  ids: [nodeId],
+                  disabled: bypassed
+                },
+                { label: bypassed ? "Disable node" : "Enable node" }
+              )
+            ) {
+              return;
+            }
             set((state) => {
               const index = state.nodes.findIndex((n) => n.id === nodeId);
               if (index === -1) {
@@ -1871,6 +2903,19 @@ export const createNodeStore = (
             ).length;
             const shouldBypass = bypassedCount < selectedNodes.length / 2;
 
+            if (
+              dispatchLiveOp(
+                {
+                  op: "setDisabled",
+                  ids: selectedNodes.map((n) => n.id),
+                  disabled: shouldBypass
+                },
+                { label: "Toggle bypass" }
+              )
+            ) {
+              return;
+            }
+
             set((state) => ({
               nodes: state.nodes.map((n) =>
                 n.selected && isBypassable(n)
@@ -1892,6 +2937,7 @@ export const createNodeStore = (
               unsubscribeMetadata();
               unsubscribeMetadata = null;
             }
+            get().detachLiveSession();
           },
           setViewport: (viewport: Viewport): void => {
             set({ viewport: viewport });

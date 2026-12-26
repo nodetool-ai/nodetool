@@ -11,7 +11,7 @@ import { NodeData } from "../../stores/NodeData";
 import { useAddToGroup } from "../nodes/useAddToGroup";
 import { useRemoveFromGroup } from "../nodes/useRemoveFromGroup";
 import { useIsGroupable } from "../nodes/useIsGroupable";
-import { useNodes, useTemporalNodes } from "../../contexts/NodeContext";
+import { useNodes, useNodeStoreRef, useTemporalNodes } from "../../contexts/NodeContext";
 import { shallow } from "zustand/shallow";
 
 // Throttle interval for intersection checks (ms)
@@ -52,6 +52,7 @@ export default function useDragHandlers() {
     resume: state.resume
   }));
 
+  const nodeStore = useNodeStoreRef();
   const { setHoveredNodes, findNode } =
     useNodes((state) => ({
       setHoveredNodes: state.setHoveredNodes,
@@ -154,6 +155,7 @@ export default function useDragHandlers() {
           lastParentNode
         );
       }
+      nodeStore.getState().commitDragPositions("Move nodes");
       resume(); // Resume history
       draggedNodesRef.current = new Set();
       setHoveredNodes([]);
@@ -161,7 +163,7 @@ export default function useDragHandlers() {
       resetWiggleDetection();
       lastHoveredIdsRef.current = "";
     },
-    [addToGroup, lastParentNode, resume, setHoveredNodes]
+    [addToGroup, lastParentNode, nodeStore, resume, setHoveredNodes]
   );
 
   /* SELECTION DRAG START */
@@ -188,6 +190,15 @@ export default function useDragHandlers() {
       // records the pre-drag undo step. Pausing here (as onNodeDrag does)
       // keeps the rest of the drag out of history until drag stop.
       pause();
+      if (nodeStore.getState().liveSession && nodes.length > 0) {
+        const draft: Record<string, { x: number; y: number }> = {
+          ...nodeStore.getState().draftPositions
+        };
+        for (const n of nodes) {
+          draft[n.id] = { x: n.position.x, y: n.position.y };
+        }
+        nodeStore.getState().setDraftPositions(draft);
+      }
       // Add movement to wiggle detection
       addWiggleMovement(event.clientX, event.clientY);
 
@@ -242,6 +253,7 @@ export default function useDragHandlers() {
     },
     [
       pause,
+      nodeStore,
       reactFlow,
       setHoveredNodes,
       isGroup,
@@ -266,6 +278,7 @@ export default function useDragHandlers() {
         );
       }
 
+      nodeStore.getState().commitDragPositions("Move nodes");
       resume(); // Resume history
       draggedNodesRef.current = new Set();
       setHoveredNodes([]);
@@ -273,7 +286,7 @@ export default function useDragHandlers() {
       resetWiggleDetection();
       lastHoveredIdsRef.current = "";
     },
-    [addToGroup, lastParentNode, resume, setHoveredNodes]
+    [addToGroup, lastParentNode, nodeStore, resume, setHoveredNodes]
   );
 
   /* SELECTION START */

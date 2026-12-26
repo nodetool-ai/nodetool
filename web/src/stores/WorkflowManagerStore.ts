@@ -50,6 +50,10 @@ import { shouldApplyWorkflowRefresh } from "./workflowRefreshPolicy";
 import { isString } from "../utils/typePredicates";
 import { mergeGraphLinks, type DocumentOp } from "@nodetool-ai/protocol";
 import { mergeWorkflowDocuments } from "./workflowMerge";
+import {
+  createWorkflowLiveSession,
+  type DocumentsLiveTrpcClient
+} from "./workflowLiveSession";
 import { graphNodeToReactFlowNode } from "./graphNodeToReactFlowNode";
 import { graphEdgeToReactFlowEdge } from "./graphEdgeToReactFlowEdge";
 import { orderParentsFirst } from "../core/workflow/graphMapping";
@@ -579,6 +583,26 @@ export const createWorkflowManagerStore = (queryClient: QueryClient) => {
       // create-on-first-save upsert with "Workflow not found".
       const neverPersisted = Boolean(get().unsavedWorkflowIds[workflow.id]);
 
+      // Server-backed workflows attached to a live WASM OptimisticDocumentSession
+      // commit edits incrementally via `documents.live.*`, so Save flushes the
+      // optimistic queue and records a checkpoint rather than overwriting the
+      // whole graph with `workflows.update` + `workflowMerge.ts`.
+      const liveStore = get().nodeStores[workflow.id];
+      const activeLiveSession = liveStore?.getState().liveSession;
+      if (!neverPersisted && activeLiveSession && !activeLiveSession.isDisposed()) {
+        const outcome = await activeLiveSession.checkpoint({
+          name: workflow.name,
+          saveType: snapshot ? "manual" : "autosave"
+        });
+        liveStore.getState().setWorkflowUpdatedAt(outcome.updatedAt);
+        liveStore.getState().setLiveRevision(outcome.revision);
+        liveStore.getState().setWorkflowDirty(false);
+        get().queryClient?.invalidateQueries({
+          queryKey: ["workflow", workflow.id, "versions"]
+        });
+        return undefined;
+      }
+
       let data: Workflow;
       try {
         const graph = workflow.graph ?? { nodes: [], edges: [] };
@@ -1000,6 +1024,13 @@ export const createWorkflowManagerStore = (queryClient: QueryClient) => {
         const storeBefore = get().nodeStores[workflowId];
         if (!storeBefore) return;
 
+        // Live-session server-backed workflows reconcile incremental deltas
+        // directly through `OptimisticDocumentSession` without `workflowMerge.ts`.
+        const activeSession = storeBefore.getState().liveSession;
+        if (activeSession && !activeSession.isDisposed()) {
+          return;
+        }
+
         // Read the merge base before the first await. Anything read after the
         // await may already be the server copy. While this store is open the
         // notice leaves the workflow query to this function, which keeps it
@@ -1151,6 +1182,38 @@ export const createWorkflowManagerStore = (queryClient: QueryClient) => {
         mergeBases.set(workflow.id, workflow);
 
         const newStore = createNodeStore(workflow);
+        const liveTrpcClient = (
+          trpcClient as unknown as {
+            documents?: { live?: DocumentsLiveTrpcClient };
+          }
+        ).documents?.live;
+        if (
+          workflow.id.length > 0 &&
+          !get().unsavedWorkflowIds[workflow.id] &&
+          liveTrpcClient &&
+          typeof newStore.getState().attachLiveSession === "function"
+        ) {
+          const liveSession = createWorkflowLiveSession({
+            workflowId: workflow.id,
+            initialWorkflow: workflow,
+            trpcLiveClient: liveTrpcClient,
+            fetchInitialSnapshot: true,
+            getNodes: () => newStore.getState().nodes,
+            onDelta: (delta) => {
+              newStore.getState().applyLiveDelta(delta);
+            },
+            onSnapshotReset: (doc, revision) => {
+              newStore.getState().applyLiveSnapshot(doc, revision);
+            },
+            onHistoryChange: (history) => {
+              newStore.getState().setLiveHistory(history);
+            },
+            onRevisionChange: (revision) => {
+              newStore.getState().setLiveRevision(revision);
+            }
+          });
+          newStore.getState().attachLiveSession(liveSession);
+        }
         const workflowAttributes = omit(workflow, "graph");
         const newOpenWorkflows = [...get().openWorkflows, workflowAttributes];
 

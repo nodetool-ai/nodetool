@@ -27,6 +27,7 @@ import {
   useWorkspaceTabsStore
 } from "./WorkspaceTabsStore";
 import { wasWorkflowCreatedHere } from "./workflowsCreatedHere";
+import { dispatchWorkflowLiveResourceChange } from "./workflowLiveSession";
 
 /**
  * Returns true when an open editor owns the workflow. The reloader then
@@ -345,6 +346,15 @@ export function handleResourceChange(update: ResourceChangeUpdate): void {
     etag: resource.etag
   });
 
+  // Ephemeral advisory ui_hint events bypass query invalidation and route
+  // directly to active live document sessions.
+  if (event === "ui_hint") {
+    if (resource_type === "workflow") {
+      dispatchWorkflowLiveResourceChange(update);
+    }
+    return;
+  }
+
   // Special handling for metadata changes (e.g. Python bridge nodes registered)
   if (resource_type === "metadata") {
     console.info("[ResourceChange] Reloading node metadata");
@@ -508,15 +518,18 @@ export function handleResourceChange(update: ResourceChangeUpdate): void {
       }
       let editorOwnsWorkflow = false;
       if (event === "updated") {
-        // Merge against the cached base BEFORE invalidation. An observer
-        // refetch that lands first would make base == server and drop the
-        // external change silently.
-        editorOwnsWorkflow =
-          workflowResourceReloader?.(
-            resource.id,
-            isString(resource.etag) ? resource.etag : undefined,
-            update.ops
-          ) ?? false;
+        // Server-backed workflows using WASM `OptimisticDocumentSession` patch
+        // incremental deltas in place without full-graph reloads or 3-way merge.
+        editorOwnsWorkflow = dispatchWorkflowLiveResourceChange(update);
+        if (!editorOwnsWorkflow) {
+          // Offline/unattached fallback: merge against cached base before invalidation.
+          editorOwnsWorkflow =
+            workflowResourceReloader?.(
+              resource.id,
+              isString(resource.etag) ? resource.etag : undefined,
+              update.ops
+            ) ?? false;
+        }
       }
       if (!editorOwnsWorkflow) {
         invalidateQueryKey(["workflow", resource.id]);
