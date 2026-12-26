@@ -3038,7 +3038,193 @@ void carbonReviewRegressions() {
         require(liveMoved.at("project_id") == cpp2DestProj && getRow(wsId).at("project_id") == cpp2DestProj,
                 "CARBON-CPP-2: live moveToProject succeeded");
 
+        // (CARBON-ASSET-R3-CPP-2) Cross-platform nested empty directory tree deletion via assets.delete:
+        // removes multi-level directories (Outer/Mid/Inner + Outer/Sibling) without holding open parent
+        // PinnedDir handles across child/leaf removal, and emits wire::Change::Deleted for Outer.
+        fs::create_directories(f.folder() / "Outer" / "Mid" / "Inner");
+        fs::create_directories(f.folder() / "Outer" / "Sibling");
+        const std::string nestedAssetId = hex32();
+        writeFile(f.folder() / "Outer" / "Mid" / "Inner" / "clip.txt", "nested-asset-bytes");
+        sql(f.database,
+            "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, workspace_path, size, favorite, created_at, updated_at) "
+            "VALUES ('" + nestedAssetId + "', '1', '" + project + "', '1', 'clip.txt', 'text/plain', 'Outer/Mid/Inner/clip.txt', 18, 0, "
+            "'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')");
+        Watch outerWatch;
+        outerWatch.attach(*client, "asset", "dir:" + project + ":Outer");
+        (void)okValue(client->call("assets.delete", {{"id", "dir:" + project + ":Outer"}}).wait(),
+                      "R3-CPP-2 delete nested directory Outer");
+        require(!fs::exists(f.folder() / "Outer"),
+                "CARBON-R3-CPP-2: nested directory tree Outer/Mid/Inner + Outer/Sibling fully removed");
+        require(waitChange(outerWatch, wire::Change::Deleted, 1),
+                "CARBON-R3-CPP-2: wire::Change::Deleted event emitted for Outer: " + outerWatch.dump());
+
+        // Also verify a nested tree containing a child project removes empty subtrees while preserving the child project.
+        fs::create_directories(f.folder() / "KeepTree" / "SubEmpty" / "LeafEmpty");
+        fs::create_directories(f.folder() / "KeepTree" / "ChildProj2" / ".nodetool");
+        (void)okValue(client->call("assets.delete", {{"id", "dir:" + project + ":KeepTree"}}).wait(),
+                      "R3-CPP-2 delete KeepTree with nested child project");
+        require(!fs::exists(f.folder() / "KeepTree" / "SubEmpty"),
+                "CARBON-R3-CPP-2: empty subtree SubEmpty/LeafEmpty removed inside kept parent");
+        require(fs::exists(f.folder() / "KeepTree" / "ChildProj2" / ".nodetool"),
+                "CARBON-R3-CPP-2: nested child project preserved inside KeepTree");
+        fs::remove_all(f.folder() / "KeepTree");
+
         close(client);
+        finish(f);
+    }
+
+    // CARBON-ASSET-R3-CPP-1: startup recover() must not prune __asset_op_commit__ rows when any workspace
+    // folder is unmounted or unreadable in Pass 1, so remount recovery honors committed operations.
+    {
+        const Fixture f = makeFixture("gaps-carbon-r3-unmounted");
+        const fs::path extParent = f.work / "ext-mount-parent";
+        fs::create_directories(extParent);
+        std::string extProj;
+        fs::path extFolder;
+        {
+            auto client = connect(f.database);
+            extProj = payloadOf(okValue(
+                client->call("projects.create", {{"name", "ExtVolProj"}, {"location", extParent.string()}}).wait(),
+                "R3-CPP-1 create external project")).at("id").get<std::string>();
+            extFolder = wire::pathFromUtf8(sqlText(f.database,
+                "SELECT w.path FROM projects p JOIN nodetool_workspaces w ON w.id = p.workspace_id WHERE p.id = '" + extProj + "'"));
+            close(client);
+            stopDaemon(f.database);
+        }
+
+        // Seed a committed replaceBytes journal + backup + committed file + __asset_op_commit__ marker on extFolder.
+        const fs::path extStaging = extFolder / ".nodetool" / "staging";
+        fs::create_directories(extStaging);
+        const std::string committedBytes = "committed-new-hero-bytes";
+        const std::string staleBackupBytes = "stale-old-hero-backup";
+        const fs::path heroPath = extFolder / "hero.txt";
+        writeFile(heroPath, committedBytes);
+        const auto heroFacts = server::gapfiles::factsOf(heroPath);
+        const auto heroSha = server::gapfiles::sha256File(heroPath);
+        if (!heroFacts.has_value() || !heroSha.has_value()) throw std::runtime_error("R3-CPP-1 hero facts/hash");
+        const std::string opId = hex32();
+        const std::string assetId = hex32();
+        const std::string backupName = opId + ".bak";
+        writeFile(extStaging / backupName, staleBackupBytes);
+        const auto origSha = server::gapfiles::sha256File(extStaging / backupName);
+        if (!origSha.has_value()) throw std::runtime_error("R3-CPP-1 backup hash");
+        const Json journal = {
+            {"state", "replaced"},
+            {"opId", opId},
+            {"hasCommitMarker", true},
+            {"userId", "1"},
+            {"projectId", extProj},
+            {"assetId", assetId},
+            {"target", "hero.txt"},
+            {"backup", backupName},
+            {"existedBefore", true},
+            {"newSha256", *heroSha},
+            {"origSha256", *origSha},
+            {"device", heroFacts->device},
+            {"inode", heroFacts->inode},
+            {"nextUpdatedAt", "2026-01-01T00:00:05.000Z"},
+        };
+        writeFile(extStaging / (opId + ".json"), journal.dump());
+        sql(f.database,
+            "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, workspace_path, size, favorite, created_at, updated_at) "
+            "VALUES ('" + assetId + "', '1', '" + extProj + "', '1', 'hero.txt', 'text/plain', 'hero.txt', " +
+            std::to_string(committedBytes.size()) + ", 0, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:05.000Z')");
+        sql(f.database,
+            "INSERT INTO document_mutations (id, kind, document_id, mutation_id, result_updated_at, schema_version, "
+            "stripped_json, left_file_json, created_at) VALUES ('" + hex32() + "', '__asset_op_commit__', '1', '" +
+            opId + "', '2026-01-01T00:00:05.000Z', 1, '[]', '{}', '2026-01-01T00:00:05.000Z')");
+
+        // Unmount extFolder, boot daemon, and verify __asset_op_commit__ is NOT pruned while unmounted.
+        const fs::path extUnmounted = f.work / "ext-mount-offline";
+        fs::rename(extFolder, extUnmounted);
+        {
+            auto client = connect(f.database);
+            (void)okValue(client->call("daemon.status").wait(), "R3-CPP-1 daemon boot while unmounted");
+            close(client);
+            stopDaemon(f.database);
+        }
+        const std::string commitsWhileUnmounted =
+            sqlText(f.database, "SELECT count(*) FROM document_mutations WHERE kind = '__asset_op_commit__' AND mutation_id = '" + opId + "'");
+        require(commitsWhileUnmounted == "1",
+                "CARBON-R3-CPP-1: __asset_op_commit__ preserved while workspace unmounted, got " + commitsWhileUnmounted);
+
+        // Remount extFolder, boot daemon, and verify committed bytes stay intact and journal/commit marker clean up.
+        fs::rename(extUnmounted, extFolder);
+        {
+            auto client = connect(f.database);
+            (void)okValue(client->call("daemon.status").wait(), "R3-CPP-1 daemon boot after remount");
+            close(client);
+            stopDaemon(f.database);
+        }
+        require(readFile(heroPath) == committedBytes,
+                "CARBON-R3-CPP-1: remount recovery preserved committed bytes instead of rolling back to stale backup");
+        require(!fs::exists(extStaging / (opId + ".json")) && !fs::exists(extStaging / backupName),
+                "CARBON-R3-CPP-1: remount recovery cleaned journal and backup after confirming commit");
+        const std::string commitsAfterRemount =
+            sqlText(f.database, "SELECT count(*) FROM document_mutations WHERE kind = '__asset_op_commit__'");
+        require(commitsAfterRemount == "0",
+                "CARBON-R3-CPP-1: __asset_op_commit__ pruned once all folders recovered, got " + commitsAfterRemount);
+
+        // Non-NotFound .nodetool / staging open failures in Pass 1 must also retain __asset_op_commit__ rows.
+        const std::string guardOpId = hex32();
+        sql(f.database,
+            "INSERT INTO document_mutations (id, kind, document_id, mutation_id, result_updated_at, schema_version, "
+            "stripped_json, left_file_json, created_at) VALUES ('" + hex32() + "', '__asset_op_commit__', '1', '" +
+            guardOpId + "', '2026-01-01T00:00:06.000Z', 1, '[]', '{}', '2026-01-01T00:00:06.000Z')");
+        // Case A: .nodetool/staging replaced with a regular file (stat != NotFound, openChildDir fails).
+        fs::remove_all(extStaging);
+        writeFile(extStaging, "not-a-directory");
+        {
+            auto client = connect(f.database);
+            (void)okValue(client->call("daemon.status").wait(), "R3-CPP-1 boot with non-dir staging");
+            close(client);
+            stopDaemon(f.database);
+        }
+        require(sqlText(f.database, "SELECT count(*) FROM document_mutations WHERE kind = '__asset_op_commit__' AND mutation_id = '" + guardOpId + "'") == "1",
+                "CARBON-R3-CPP-1: __asset_op_commit__ preserved when .nodetool/staging is non-directory");
+        fs::remove(extStaging);
+
+        // Case B: .nodetool replaced with a regular file (stat != NotFound, openChildDir fails).
+        fs::remove_all(extFolder / ".nodetool");
+        writeFile(extFolder / ".nodetool", "not-a-directory");
+        {
+            auto client = connect(f.database);
+            (void)okValue(client->call("daemon.status").wait(), "R3-CPP-1 boot with non-dir .nodetool");
+            close(client);
+            stopDaemon(f.database);
+        }
+        require(sqlText(f.database, "SELECT count(*) FROM document_mutations WHERE kind = '__asset_op_commit__' AND mutation_id = '" + guardOpId + "'") == "1",
+                "CARBON-R3-CPP-1: __asset_op_commit__ preserved when .nodetool is non-directory");
+        fs::remove(extFolder / ".nodetool");
+
+#if !defined(_WIN32)
+        // Case C: unreadable .nodetool/staging directory (chmod 0000 -> openChildDir/listEntryNames failure).
+        if (::geteuid() != 0) {
+            fs::create_directories(extStaging);
+            std::error_code permEc;
+            fs::permissions(extStaging, fs::perms::none, fs::perm_options::replace, permEc);
+            {
+                auto client = connect(f.database);
+                (void)okValue(client->call("daemon.status").wait(), "R3-CPP-1 boot with unreadable staging");
+                close(client);
+                stopDaemon(f.database);
+            }
+            fs::permissions(extStaging, fs::perms::owner_all, fs::perm_options::replace, permEc);
+            require(sqlText(f.database, "SELECT count(*) FROM document_mutations WHERE kind = '__asset_op_commit__' AND mutation_id = '" + guardOpId + "'") == "1",
+                    "CARBON-R3-CPP-1: __asset_op_commit__ preserved when .nodetool/staging is unreadable");
+        }
+#endif
+
+        // Once restored to healthy state, stale guardOpId is cleanly pruned on next boot.
+        {
+            auto client = connect(f.database);
+            (void)okValue(client->call("daemon.status").wait(), "R3-CPP-1 boot after restoring healthy state");
+            close(client);
+            stopDaemon(f.database);
+        }
+        require(sqlText(f.database, "SELECT count(*) FROM document_mutations WHERE kind = '__asset_op_commit__'") == "0",
+                "CARBON-R3-CPP-1: stale __asset_op_commit__ pruned after workspace restored");
+
         finish(f);
     }
 }

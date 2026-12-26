@@ -1098,6 +1098,7 @@ void Write::removeEmptyDirectory(const Index& index, const std::string& path) co
     std::vector<DirNode> removalOrder;
     std::vector<WalkFrame> stack;
     stack.push_back(WalkFrame{std::move(*startDir), path});
+    startDir.reset();
     while (!stack.empty()) {
         WalkFrame cur = std::move(stack.back());
         stack.pop_back();
@@ -1124,13 +1125,18 @@ void Write::removeEmptyDirectory(const Index& index, const std::string& path) co
         }
     }
     // Deepest first. A directory that still holds a kept one is not empty and stays.
+    // CARBON-ASSET-R3-CPP-2: close each DirNode::parent handle immediately after removing
+    // its child and clear removalOrder before removing leafName so no open no-FILE_SHARE_DELETE
+    // PinnedDir handle on Windows blocks RemoveDirectoryW with ERROR_SHARING_VIOLATION.
     std::sort(removalOrder.begin(), removalOrder.end(), [](const DirNode& a, const DirNode& b) {
         return std::count(a.relKey.begin(), a.relKey.end(), '/') >
                std::count(b.relKey.begin(), b.relKey.end(), '/');
     });
-    for (const DirNode& node : removalOrder) {
+    for (DirNode& node : removalOrder) {
         (void)node.parent.removeEmptyChildDir(node.name);
+        node = DirNode{};
     }
+    removalOrder.clear();
     (void)startParent->removeEmptyChildDir(leafName);
 }
 
