@@ -13,6 +13,7 @@
 #include <nodetool/core/result.h>
 #include <nodetool/documents/documents.h>
 #include <nodetool/qt/receiver.h>
+#include "document/OptimisticWorkflowSession.h"
 #include "document/WorkflowMerge.h"
 
 namespace nodetool::node_editor {
@@ -84,6 +85,9 @@ public:
   // saved, unsaved, saving, conflict, deleted, reloaded or error.
   QString state() const { return m_state; }
   QString error() const { return m_error; }
+  bool isLiveMode() const noexcept { return m_liveSession && m_liveSession->isOpen(); }
+  OptimisticWorkflowSession *liveSession() noexcept { return m_liveSession.get(); }
+  const OptimisticWorkflowSession *liveSession() const noexcept { return m_liveSession.get(); }
 
 signals:
   void opened();
@@ -95,6 +99,9 @@ signals:
   void openFailed();
   // An ops merge produced this snapshot. The caller applies its graph.
   void merged(QJsonObject snapshot); // json-boundary: workflow snapshot
+  // Live-op delta emitted by OptimisticWorkflowSession for in-place patching
+  // (preserves canvas viewport, selection, and in-flight drag overlays).
+  void liveDelta(QJsonObject optimisticSnapshot, QByteArray deltaJson, bool fullReplace); // json-boundary: live workflow delta
 
 private:
   void submit(nodetool::documents::SaveOptions options, std::function<void(bool)> done);
@@ -148,7 +155,9 @@ private:
   // Owned. Delivers Documents completions and events on this object's thread.
   std::shared_ptr<nodetool::qt::Receiver> m_receiver = nodetool::qt::Receiver::create(this);
   // Declared after m_receiver, so destroyed first.
+  std::unique_ptr<OptimisticWorkflowSession> m_liveSession;
   nodetool::Task m_load;
+  nodetool::Task m_liveLoad;
   nodetool::Task m_save;
   nodetool::Task m_remoteRead;
   nodetool::Task m_create;

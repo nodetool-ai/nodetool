@@ -1116,8 +1116,9 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
         connect.instanceId = options.instanceId;
         connect.appManifest = options.appManifest;
         connect.appId = options.appId;
-        // T13 (v2): generic store + read + change feed capabilities.
-        connect.want = {"store.generic.v1", "rows.replace_refs.v1", "rows.read.v1", "changes.v1", "documents.draft-assets.v1"};
+        // T13 (v2): generic store + read + change feed + live documents capabilities.
+        connect.want = {"store.generic.v1", "rows.replace_refs.v1", "rows.read.v1", "changes.v1",
+                        "documents.draft-assets.v1", "documents.live.v1"};
         auto connected = nodetool::daemon::Client::connect(std::move(connect));
         if (!connected) {
             auto err = connected.error();

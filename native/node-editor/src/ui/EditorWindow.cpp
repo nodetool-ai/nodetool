@@ -1073,6 +1073,23 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     session_.setGraphApplier([this](const QJsonObject &graph) { // json-boundary: document replaceGraph command
         return document_.applyCommand({{"op", "replaceGraph"}, {"graph", graph}}, tr("Merge server changes")).ok;
     });
+    connect(&session_, &node_editor::WorkflowSession::workflowOpened, this, [this] {
+        document_.setLiveSession(session_.isLiveMode() ? session_.liveSession() : nullptr);
+    });
+    connect(&session_, &node_editor::WorkflowSession::liveDelta, this,
+            [this](const QJsonObject &optimisticSnapshot, const QByteArray &deltaJson, bool fullReplace) {
+                (void)optimisticSnapshot;
+                if (fullReplace) {
+                    document_.setLiveSession(session_.isLiveMode() ? session_.liveSession() : nullptr);
+                    return;
+                }
+                if (deltaJson.isEmpty()) { return; }
+                const bool prevSyncing = syncingSession_;
+                syncingSession_ = true;
+                (void)document_.applyDeltaJson(
+                    std::string_view(deltaJson.constData(), static_cast<std::size_t>(deltaJson.size())));
+                syncingSession_ = prevSyncing;
+            });
     connect(&document_, &node_editor::WorkflowDocument::changed, this, [this] {
         sendLiveEdits();
         if (liveController_ && liveController_->isActive()) {

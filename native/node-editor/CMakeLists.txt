@@ -210,10 +210,9 @@ foreach(part_target IN ITEMS nodetool_app_host nodetool_qt_bridge)
         set(BUILD_TESTING "${_editor_saved_build_testing}")
     endif()
 endforeach()
-# The app's MCP server: execute_code on gr_js, the local endpoint and nodetool-mcp-relay.
-if(NOT TARGET nodetool_mcp)
-    add_subdirectory(../mcp ${CMAKE_CURRENT_BINARY_DIR}/mcp)
-endif()
+# Ensure the Qt-free C++20 workflow document core is available statically (zero Node/QuickJS).
+include(cmake/CodeInference.cmake)
+node_editor_ensure_workflow_core()
 # The project folder notice, file banner and folder model (native/project-folder).
 # It comes after the row and Qt bridge targets, which its model and test need.
 add_subdirectory(../project-folder project-folder)
@@ -298,6 +297,7 @@ add_library(node_editor_core STATIC
  src/layout/AutoLayout.cpp src/layout/AutoLayout.h
  src/layout/SelectionLayout.cpp src/layout/SelectionLayout.h
  src/document/GroupIntoSubgraph.cpp src/document/GroupIntoSubgraph.h
+ src/document/OptimisticWorkflowSession.cpp src/document/OptimisticWorkflowSession.h
  src/document/WorkflowDocument.cpp src/document/WorkflowDocument.h
  src/document/WorkflowMerge.cpp src/document/WorkflowMerge.h
  src/server/WorkflowVersions.cpp src/server/WorkflowVersions.h
@@ -353,8 +353,6 @@ add_library(node_editor_core STATIC
  src/ui/LivePicturePanel.cpp src/ui/LivePicturePanel.h
  src/media/MediaResolver.cpp src/media/MediaResolver.h
  src/ui/EditorChatTools.cpp src/ui/EditorChatSearch.cpp src/ui/EditorChatSearch.h
- src/mcp/EditorMcpJson.h src/mcp/EditorMcpProxy.cpp src/mcp/EditorMcpProxy.h
- src/mcp/EditorMcpHost.cpp src/mcp/EditorMcpHost.h
  src/ui/EditorWindow.cpp src/ui/EditorTabs.cpp src/ui/ChildSourceLoader.cpp src/ui/ChildSourceLoader.h src/ui/EditorChildSources.cpp src/ui/EditorComfy.cpp src/ui/CompositorLayoutDialog.cpp src/ui/CodeEditorDialog.cpp src/ui/TriggerTestDialog.cpp src/ui/AudioSettingsDialog.cpp src/ui/EditorAppMenu.cpp src/ui/AccountMenu.cpp src/ui/AccountMenu.h src/ui/EditorWindow.h src/ui/CommandScore.h src/ui/EditorMenus.cpp src/ui/EditorViewport.cpp src/ui/EditorPanels.cpp src/ui/EditorPriceChip.cpp
  src/host/PanelBindings.cpp src/host/PanelBindings.h
  src/library/LocalAssetPreviews.cpp src/library/LocalAssetPreviews.h
@@ -377,7 +375,7 @@ if(APPLE)
     set_source_files_properties(src/ui/LiveSurfaceMac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     target_link_libraries(node_editor_core PRIVATE "-framework AppKit" "-framework QuartzCore")
 endif()
-target_link_libraries(node_editor_core PUBLIC node_editor_run node_editor_host nodetool_core nodetool_net nodetool_server_session nodetool_qt_bridge nodetool_app_host nodetool_mcp_code nodetool_mcp_local)
+target_link_libraries(node_editor_core PUBLIC node_editor_run node_editor_host nodetool_core nodetool_net nodetool_server_session nodetool_qt_bridge nodetool_app_host nodetool_workflow_core)
 target_link_libraries(node_editor_core PUBLIC node_editor_schema nodetool_model_picker nodetool_model_picker_host nodetool_model_pickerplugin nodetool_media nodetool_mediaplugin nodetool_files nodetool_filesplugin nodetool_workers nodetool_workersplugin nodetool_run_trace nodetool_run_traceplugin nodetool_storyboard nodetool_storyboardplugin nodetool_script nodetool_scriptplugin nodetool_media_player nodetool_media_playerplugin nodetool_output_views nodetool_output_viewsplugin Qt6::Widgets Qt6::QuickWidgets Qt6::Svg Qt6::Multimedia)
 qt_add_executable(nodetool-node-editor src/main.cpp)
 option(NT_MACOS_BUNDLE "macOS: build nodetool-node-editor as an .app bundle" OFF)
@@ -390,7 +388,6 @@ nodetool_stage_graph_runner_runtime(nodetool-node-editor)
 if(COMMAND nodetool_app_host_ship_daemon)
     nodetool_app_host_ship_daemon(nodetool-node-editor)
 endif()
-nodetool_mcp_ship_relay(nodetool-node-editor)
 # The provider sidecar bundle (packages/sidecar/dist/sidecar.mjs) used for providers in daemon mode.
 if(NOT TARGET nodetool_sidecar_bundle)
     # On Windows `npm` is a POSIX shell script that execute_process cannot start,
@@ -897,7 +894,7 @@ if(BUILD_TESTING)
  set_tests_properties(node_editor_image_comparison PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 endif()
 
-qt_add_resources(node_editor_core code_parser PREFIX /editor/code BASE resources/code FILES resources/code/acorn.js resources/code/inference.js resources/code/snippets.json)
+qt_add_resources(node_editor_core code_parser PREFIX /editor/code BASE resources/code FILES resources/code/snippets.json)
 qt_add_resources(node_editor_core chat_tool_manifest PREFIX /editor/chat BASE resources/chat FILES resources/chat/tool-manifest.json)
 # The FAL and KIE list prices by node type, as the web bundles them (attachBundle*UnitPricing.ts).
 qt_add_resources(node_editor_core provider_pricing PREFIX /editor/pricing BASE ${CMAKE_CURRENT_SOURCE_DIR}/../../packages FILES
@@ -1002,16 +999,6 @@ if(BUILD_TESTING)
     nodetool_use_ui_primitives(node_editor_subgraph_card_tests)
     add_test(NAME node_editor_subgraph_card COMMAND node_editor_subgraph_card_tests)
     set_tests_properties(node_editor_subgraph_card PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
-endif()
-
-if(BUILD_TESTING)
-    qt_add_executable(node_editor_mcp_tests tests/ui/EditorMcpTest.cpp)
-    target_link_libraries(node_editor_mcp_tests PRIVATE node_editor_core Qt6::Test)
-    target_compile_definitions(node_editor_mcp_tests PRIVATE NT_MCP_RELAY="$<TARGET_FILE:nodetool-mcp-relay>")
-    nodetool_use_ui_primitives(node_editor_mcp_tests)
-    add_dependencies(node_editor_mcp_tests nodetool-mcp-relay)
-    add_test(NAME node_editor_mcp COMMAND node_editor_mcp_tests)
-    set_tests_properties(node_editor_mcp PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 120)
 endif()
 
 if(BUILD_TESTING)

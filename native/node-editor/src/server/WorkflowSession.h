@@ -204,6 +204,8 @@ public:
   // Consecutive attempts since the last open socket. Zero while connected.
   int reconnectAttempt() const { return m_reconnectAttempt; }
   RunController *runController() { return &m_runs; }
+  bool isLiveMode() const noexcept { return m_store.isLiveMode(); }
+  OptimisticWorkflowSession *liveSession() noexcept { return m_store.liveSession(); }
   // True once the policy's limit or a close code that retrying cannot fix ended the retries.
   bool gaveUp() const { return m_gaveUp; }
   // The schedule of automatic reconnects. The default is the web's.
@@ -223,6 +225,7 @@ signals:
   void workflowChanged();
   void generationsChanged();
   void workflowOpened();
+  void liveDelta(QJsonObject optimisticSnapshot, QByteArray deltaJson, bool fullReplace); // json-boundary: live workflow delta
   void catalogChanged();
   void stateChanged();
   // A Connect or a disconnect changed serverUrl(), token() and userId().

@@ -22,6 +22,16 @@ std::optional<DocumentKind> documentKindFromName(std::string_view name) noexcept
     return std::nullopt;
 }
 
+std::string_view normalizeLiveDocumentKind(std::string_view kind) noexcept {
+    if (kind == "sketch") return "image_document";
+    if (kind == "workflow" || kind == "timeline" || kind == "script" || kind == "storyboard" ||
+        kind == "image_document" || kind == "application" || kind == "jsscript" || kind == "game" ||
+        kind == "model3d" || kind == "text-document") {
+        return kind;
+    }
+    return {};
+}
+
 std::string_view saveKindName(DocumentKind kind) noexcept {
     switch (kind) {
     case DocumentKind::Workflow: return "workflow";

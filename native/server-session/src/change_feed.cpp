@@ -1023,6 +1023,39 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
             opsIt != parsed->end() && opsIt->is_array() && !opsIt->empty()) {
             ev.ops = copyJsonBytes(*opsIt);
         }
+        if (const auto revIt = parsed->find("revision"); revIt != parsed->end() && revIt->is_number_integer()) {
+            ev.revision = revIt->get<std::int64_t>();
+        }
+        if (const auto baseIt = parsed->find("base_revision");
+            baseIt != parsed->end() && baseIt->is_number_integer()) {
+            ev.baseRevision = baseIt->get<std::int64_t>();
+        } else if (const auto baseCamel = parsed->find("baseRevision");
+                   baseCamel != parsed->end() && baseCamel->is_number_integer()) {
+            ev.baseRevision = baseCamel->get<std::int64_t>();
+        }
+        ev.mutationId = jsonString(*parsed, "mutation_id");
+        if (ev.mutationId.empty()) {
+            ev.mutationId = jsonString(*parsed, "mutationId");
+        }
+        if (const auto deltaIt = parsed->find("delta"); deltaIt != parsed->end() && !deltaIt->is_null()) {
+            ev.deltaJson = deltaIt->is_string() ? deltaIt->get<std::string>() : deltaIt->dump();
+        }
+        if (const auto omittedIt = parsed->find("delta_omitted");
+            omittedIt != parsed->end() && omittedIt->is_boolean()) {
+            ev.deltaOmitted = omittedIt->get<bool>();
+        } else if (const auto omittedCamel = parsed->find("deltaOmitted");
+                   omittedCamel != parsed->end() && omittedCamel->is_boolean()) {
+            ev.deltaOmitted = omittedCamel->get<bool>();
+        }
+        if (const auto histIt = parsed->find("history"); histIt != parsed->end() && histIt->is_object()) {
+            ev.historyJson = histIt->dump();
+        }
+        if (const auto hintIt = parsed->find("ui_hint"); hintIt != parsed->end() && hintIt->is_object()) {
+            ev.uiHintJson = hintIt->dump();
+        } else if (const auto hintCamel = parsed->find("uiHint");
+                   hintCamel != parsed->end() && hintCamel->is_object()) {
+            ev.uiHintJson = hintCamel->dump();
+        }
 
         deliver(std::move(ev));
     }

@@ -1,12 +1,24 @@
-# WorkflowDocument uses shared Code and child-graph port derivation. Standalone
-# document targets need both helpers, the parser resources and QJSEngine.
-find_package(Qt6 REQUIRED COMPONENTS Qml)
+# WorkflowDocument uses shared Code and child-graph port derivation backed by
+# the Qt-free C++20 nodetool_workflow_core library (zero QJSEngine/acorn.js).
 include("${CMAKE_CURRENT_LIST_DIR}/Schema.cmake")
+function(node_editor_ensure_workflow_core)
+  if(NOT TARGET nodetool_workflow_core)
+    set(_saved_napi "${NODETOOL_DOCUMENT_CORES_BUILD_NAPI}")
+    set(_saved_cli "${NODETOOL_DOCUMENT_CORES_BUILD_CLI}")
+    set(_saved_testing "${BUILD_TESTING}")
+    set(NODETOOL_DOCUMENT_CORES_BUILD_NAPI OFF CACHE BOOL "" FORCE)
+    set(NODETOOL_DOCUMENT_CORES_BUILD_CLI OFF CACHE BOOL "" FORCE)
+    set(BUILD_TESTING OFF)
+    add_subdirectory("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../document-cores"
+                     "${CMAKE_BINARY_DIR}/document-cores" EXCLUDE_FROM_ALL)
+    set(BUILD_TESTING "${_saved_testing}")
+    set(NODETOOL_DOCUMENT_CORES_BUILD_NAPI "${_saved_napi}" CACHE BOOL "" FORCE)
+    set(NODETOOL_DOCUMENT_CORES_BUILD_CLI "${_saved_cli}" CACHE BOOL "" FORCE)
+  endif()
+endfunction()
 function(node_editor_use_code_inference target)
   set(root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/..")
+  node_editor_ensure_workflow_core()
   target_sources(${target} PRIVATE "${root}/src/document/ChildPorts.cpp" "${root}/src/document/ChildPorts.h" "${root}/src/properties/CodeInference.cpp" "${root}/src/properties/CodeInference.h")
-  target_link_libraries(${target} PUBLIC node_editor_schema)
-  target_link_libraries(${target} PRIVATE Qt6::Qml)
-  qt_add_resources(${target} code_parser PREFIX /editor/code BASE "${root}/resources/code"
-    FILES "${root}/resources/code/acorn.js" "${root}/resources/code/inference.js")
+  target_link_libraries(${target} PUBLIC node_editor_schema nodetool_workflow_core)
 endfunction()
