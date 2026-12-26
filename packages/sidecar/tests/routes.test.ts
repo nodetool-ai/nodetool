@@ -224,4 +224,11 @@ describe("the model picker routes", () => {
     expect((recovered.body.result.data as Array<{ id: string }>).map((m) => m.id)).toEqual(["gpt-5"]);
     expect(attempts).toBe(2);
   });
+
+  it("answers 400 BAD_REQUEST for malformed percent-encoding in /trpc/ paths", async () => {
+    const response = await realFetch(`http://127.0.0.1:${sidecar.port}/trpc/%ZZ`, { headers: bearer });
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as { error?: { data?: { code?: string; httpStatus?: number; path?: string } } };
+    expect(body.error?.data).toMatchObject({ code: "BAD_REQUEST", httpStatus: 400, path: "%ZZ" });
+  });
 });

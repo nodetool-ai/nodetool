@@ -672,6 +672,16 @@ export class ProviderWsBridge {
     this.streams.set(cursor, controller);
     let socket: ProviderWebSocket | null = null;
     let replied = false;
+    let releaseOutbound: () => void = () => undefined;
+    let onAbort: (() => void) | null = null;
+    const closeSocket = (target: ProviderWebSocket | null): void => {
+      if (!target) return;
+      try {
+        target.close();
+      } catch {
+        // Ignore close errors during abort or teardown.
+      }
+    };
     try {
       const hydratedArgs = (await hydrateWireArgs(strippedArgs, this.context)) as Record<string, unknown>;
       const resolved = (await this.context.resolveProvider(providerId, this.context.userId)) as BaseProvider & {
@@ -680,91 +690,149 @@ export class ProviderWsBridge {
       if (typeof resolved.openWebSocket !== "function") {
         throw new Error(`Provider '${providerId}' does not support WebSocket sessions`);
       }
+      if (controller.signal.aborted || this.closed) {
+        return;
+      }
       socket = await resolved.openWebSocket(hydratedArgs);
+
+      let opening = socket.readyState === 0;
+      let ended = false;
+      let frameFailed = false;
+
+      let resolveOpen!: () => void;
+      let rejectOpen!: (error: Error) => void;
+      const openPromise = new Promise<void>((resolve, reject) => {
+        resolveOpen = resolve;
+        rejectOpen = reject;
+      });
+      // Prevent an unhandled rejection if abort or error settles openPromise before it is awaited.
+      openPromise.catch(() => undefined);
+
+      let resolveDone!: () => void;
+      const donePromise = new Promise<void>((resolve) => {
+        resolveDone = resolve;
+      });
+
+      const outboundGate = new Promise<void>((resolve) => {
+        releaseOutbound = resolve;
+      });
+
+      const finish = (): void => {
+        if (ended) return;
+        ended = true;
+        resolveDone();
+      };
+
+      // Forward upstream messages sequentially until close or error, gated until
+      // provider_reply has been sent so early frames arrive in order.
+      let outbound: Promise<void> = outboundGate;
+      const enqueue = (build: () => Promise<Record<string, unknown>>): void => {
+        outbound = outbound.then(async () => {
+          if (!replied || frameFailed || controller.signal.aborted || this.closed) return;
+          try {
+            const message = await build();
+            await this.safeSend(message);
+          } catch (error) {
+            frameFailed = true;
+            if (!controller.signal.aborted && !this.closed) {
+              this.logError(`Provider WS socket '${providerId}' frame failed`, error);
+              await this.safeSend({ type: "provider_error", cursor, error: messageOf(error) });
+            }
+            finish();
+            closeSocket(socket);
+          }
+        });
+      };
+
+      // Attach listeners before any close() so cancelling while CONNECTING never
+      // emits an unhandled 'error', and early frames/closes right after open are captured.
+      socket.on("open", () => {
+        if (!opening) return;
+        opening = false;
+        resolveOpen();
+      });
+      socket.on("message", (data, isBinary) => {
+        if (ended || controller.signal.aborted || this.closed) return;
+        let value: string | Uint8Array;
+        if (typeof data === "string") {
+          value = data;
+        } else if (isBinary) {
+          value = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+        } else {
+          value = Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString("utf8");
+        }
+        enqueue(async () => ({
+          type: "provider_chunk",
+          cursor,
+          value: await dehydrateWireValue(value, scratchDir)
+        }));
+      });
+      socket.on("error", (err: Error) => {
+        if (opening) {
+          opening = false;
+          ended = true;
+          rejectOpen(err);
+          resolveDone();
+          return;
+        }
+        if (ended) return;
+        ended = true;
+        if (!controller.signal.aborted && !this.closed) {
+          enqueue(async () => ({ type: "provider_error", cursor, error: messageOf(err) }));
+        }
+        resolveDone();
+      });
+      socket.on("close", () => {
+        if (opening) {
+          opening = false;
+          ended = true;
+          rejectOpen(new Error("Upstream WebSocket closed before opening"));
+          resolveDone();
+          return;
+        }
+        if (ended) return;
+        ended = true;
+        if (!controller.signal.aborted && !this.closed) {
+          enqueue(async () => ({ type: "provider_end", cursor }));
+        }
+        resolveDone();
+      });
+
       this.sockets.set(cursor, socket);
       if (controller.signal.aborted || this.closed) {
-        socket.close();
+        closeSocket(socket);
         return;
       }
 
+      onAbort = (): void => {
+        if (opening) {
+          opening = false;
+          ended = true;
+          rejectOpen(new Error("WebSocket open cancelled"));
+          resolveDone();
+        } else {
+          finish();
+        }
+        closeSocket(socket);
+      };
+      controller.signal.addEventListener("abort", onAbort, { once: true });
+
       // Wait until the upstream socket opens (or fails before opening).
-      if (socket.readyState !== 1) {
-        await new Promise<void>((resolve, reject) => {
-          const onAbort = () => reject(new Error("WebSocket open cancelled"));
-          controller.signal.addEventListener("abort", onAbort, { once: true });
-          socket?.on("open", () => {
-            controller.signal.removeEventListener("abort", onAbort);
-            resolve();
-          });
-          socket?.on("error", (err: Error) => {
-            controller.signal.removeEventListener("abort", onAbort);
-            reject(err);
-          });
-          socket?.on("close", () => {
-            controller.signal.removeEventListener("abort", onAbort);
-            reject(new Error("Upstream WebSocket closed before opening"));
-          });
-        });
+      if (socket.readyState === 0) {
+        await openPromise;
+      } else if (socket.readyState !== 1) {
+        throw new Error("Upstream WebSocket closed before opening");
+      }
+
+      if (controller.signal.aborted || this.closed) {
+        return;
       }
 
       replied = true;
       await this.safeSend({ type: "provider_reply", id, ok: true, value: cursor });
+      releaseOutbound();
 
-      // Forward upstream messages sequentially until close or error.
-      let outbound = Promise.resolve();
-      const enqueue = (build: () => Promise<Record<string, unknown>>): void => {
-        outbound = outbound.then(async () => {
-          const message = await build();
-          await this.safeSend(message);
-        });
-      };
-      await new Promise<void>((resolve) => {
-        let settled = false;
-        const finish = (): void => {
-          if (settled) return;
-          settled = true;
-          resolve();
-        };
-        const onAbort = (): void => {
-          try {
-            socket?.close();
-          } catch {
-            // Ignore close errors during abort.
-          }
-          finish();
-        };
-        controller.signal.addEventListener("abort", onAbort, { once: true });
-        socket?.on("message", (data, isBinary) => {
-          if (controller.signal.aborted || this.closed) return;
-          let value: string | Uint8Array;
-          if (typeof data === "string") {
-            value = data;
-          } else if (isBinary) {
-            value = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-          } else {
-            value = Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString("utf8");
-          }
-          enqueue(async () => ({
-            type: "provider_chunk",
-            cursor,
-            value: await dehydrateWireValue(value, scratchDir)
-          }));
-        });
-        socket?.on("error", (err: Error) => {
-          controller.signal.removeEventListener("abort", onAbort);
-          if (!controller.signal.aborted && !this.closed) {
-            enqueue(async () => ({ type: "provider_error", cursor, error: messageOf(err) }));
-          }
-          finish();
-        });
-        socket?.on("close", () => {
-          controller.signal.removeEventListener("abort", onAbort);
-          if (!controller.signal.aborted && !this.closed) {
-            enqueue(async () => ({ type: "provider_end", cursor }));
-          }
-          finish();
-        });
-      });
+      await donePromise;
       await outbound;
     } catch (error) {
       if (!controller.signal.aborted && !this.closed) {
@@ -776,16 +844,14 @@ export class ProviderWsBridge {
         }
       }
     } finally {
+      if (onAbort) {
+        controller.signal.removeEventListener("abort", onAbort);
+      }
+      releaseOutbound();
       this.streams.delete(cursor);
       const activeSocket = this.sockets.get(cursor);
       this.sockets.delete(cursor);
-      if (activeSocket) {
-        try {
-          activeSocket.close();
-        } catch {
-          // Ignore close errors in cleanup.
-        }
-      }
+      closeSocket(activeSocket ?? socket);
     }
   }
 
