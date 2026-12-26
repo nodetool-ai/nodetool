@@ -154,8 +154,40 @@ export function createStableUuid(namespace: string, key: string): string {
     .slice(0, 32);
 }
 
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value) ?? "null";
+  }
+  const withToJson = value as { toJSON?: unknown };
+  if (typeof withToJson.toJSON === "function") {
+    return canonicalJson((withToJson as { toJSON: () => unknown }).toJSON());
+  }
+  if (Array.isArray(value)) {
+    const items = value.map((item) =>
+      item === undefined || typeof item === "function" || typeof item === "symbol"
+        ? "null"
+        : canonicalJson(item)
+    );
+    return `[${items.join(",")}]`;
+  }
+  const obj = value as Record<string, unknown>;
+  const pairs: string[] = [];
+  for (const key of Object.keys(obj).sort()) {
+    const entry = obj[key];
+    if (
+      entry === undefined ||
+      typeof entry === "function" ||
+      typeof entry === "symbol"
+    ) {
+      continue;
+    }
+    pairs.push(`${JSON.stringify(key)}:${canonicalJson(entry)}`);
+  }
+  return `{${pairs.join(",")}}`;
+}
+
 export function computeEtag(data: Record<string, unknown>): string {
-  const raw = JSON.stringify(data, Object.keys(data).sort());
+  const raw = canonicalJson(data);
   return createHash("sha256").update(raw).digest("hex").slice(0, 32);
 }
 
@@ -259,6 +291,22 @@ export abstract class DBModel {
     }
     const match = matches[0];
     return match ? (new this(match as Record<string, unknown>) as T) : null;
+  }
+
+  /**
+   * Look up a row by exact primary key only, without 12-char short-id prefix
+   * matching across tenants.
+   */
+  static async getExact<T extends DBModel>(
+    this: ModelConstructor<T>,
+    key: string | number
+  ): Promise<T | null> {
+    const db = getPortableDb();
+    const table = this.table as DrizzleTable;
+    const pkCol = getTableColumn(table, this.primaryKey);
+    const rows = await db.select().from(table).where(eq(pkCol, key)).limit(1);
+    const row = rows[0];
+    return row ? (new this(row as Record<string, unknown>) as T) : null;
   }
 
   /**

@@ -16,6 +16,7 @@
  */
 
 import {
+  AmbiguousResourceIdError,
   Application,
   DocumentCollaborator,
   DocumentShare,
@@ -30,6 +31,7 @@ import {
   type ShareOptions,
   type SharedDocumentType
 } from "@nodetool-ai/models/reads";
+import { isShortResourceId } from "@nodetool-ai/protocol";
 import type {
   AccessGrantItem,
   EffectiveAccessItem
@@ -214,14 +216,18 @@ export async function grantsOn(
 /** Load the row of any kind that carries grants. */
 export async function loadAccessDocument(
   kind: AccessKind,
-  id: string
+  id: string,
+  userId?: string
 ): Promise<(AccessDocument & { access?: string | null }) | null> {
   if (kind === "workflow") {
+    if (userId !== undefined) {
+      return Workflow.find(userId, id);
+    }
     // SAFETY: Workflow.get returns a Workflow row or null.
     const workflow = (await Workflow.get(id)) as Workflow | null;
     return workflow ?? null;
   }
-  return loadSharedDocument(kind, id);
+  return loadSharedDocument(kind, id, userId);
 }
 
 /**
@@ -234,7 +240,7 @@ export async function effectiveAccess(
   kind: AccessKind,
   id: string
 ): Promise<EffectiveAccessItem | null> {
-  const document = await loadAccessDocument(kind, id);
+  const document = await loadAccessDocument(kind, id, userId);
   if (!document) return null;
   return combineGrants(await grantsOn(kind, document, userId));
 }
@@ -249,7 +255,7 @@ export async function grantedAccess(
   kind: AccessKind,
   id: string
 ): Promise<EffectiveAccessItem | null> {
-  const document = await loadAccessDocument(kind, id);
+  const document = await loadAccessDocument(kind, id, userId);
   if (!document) return null;
   const grants = await grantsOn(kind, document, userId);
   return combineGrants(grants.filter((grant) => grant.source !== "public"));
@@ -281,21 +287,119 @@ export async function hasDocumentRole(
   return grant !== null && ROLE_RANK[grant.role] >= ROLE_RANK[minimum];
 }
 
-const LOADERS = {
-  storyboard: (id) => Storyboard.findById(id),
-  script: (id) => Script.findById(id),
-  timeline: (id) => TimelineSequence.findById(id),
-  sketch: (id) => ImageDocument.findById(id),
-  application: (id) => Application.findById(id),
-  jsscript: (id) => JsScript.findById(id)
-} satisfies Record<SharedDocumentType, (id: string) => Promise<SharedDocumentRow | null>>;
+export interface SharedDocumentRows {
+  storyboard: Storyboard;
+  script: Script;
+  timeline: TimelineSequence;
+  sketch: ImageDocument;
+  application: Application;
+  jsscript: JsScript;
+}
 
-/** Load any shared document row by kind and full id. */
-export function loadSharedDocument(
-  type: SharedDocumentType,
+interface SharedLoader<T> {
+  findById(id: string): Promise<T | null>;
+  getExact(id: string): Promise<T | null>;
+  getForUser(userId: string, id: string): Promise<T | null>;
+  getMany(ids: readonly string[]): Promise<T[]>;
+}
+
+const SHARED_LOADERS: { [K in SharedDocumentType]: SharedLoader<SharedDocumentRows[K]> } = {
+  storyboard: {
+    findById: (id) => Storyboard.findById(id),
+    getExact: (id) => Storyboard.getExact<Storyboard>(id),
+    getForUser: (userId, id) => Storyboard.getForUser<Storyboard>(userId, id),
+    getMany: (ids) => Storyboard.getMany<Storyboard>(ids)
+  },
+  script: {
+    findById: (id) => Script.findById(id),
+    getExact: (id) => Script.getExact<Script>(id),
+    getForUser: (userId, id) => Script.getForUser<Script>(userId, id),
+    getMany: (ids) => Script.getMany<Script>(ids)
+  },
+  timeline: {
+    findById: (id) => TimelineSequence.findById(id),
+    getExact: (id) => TimelineSequence.getExact<TimelineSequence>(id),
+    getForUser: (userId, id) => TimelineSequence.getForUser<TimelineSequence>(userId, id),
+    getMany: (ids) => TimelineSequence.getMany<TimelineSequence>(ids)
+  },
+  sketch: {
+    findById: (id) => ImageDocument.findById(id),
+    getExact: (id) => ImageDocument.getExact<ImageDocument>(id),
+    getForUser: (userId, id) => ImageDocument.getForUser<ImageDocument>(userId, id),
+    getMany: (ids) => ImageDocument.getMany<ImageDocument>(ids)
+  },
+  application: {
+    findById: (id) => Application.findById(id),
+    getExact: (id) => Application.getExact<Application>(id),
+    getForUser: (userId, id) => Application.getForUser<Application>(userId, id),
+    getMany: (ids) => Application.getMany<Application>(ids)
+  },
+  jsscript: {
+    findById: (id) => JsScript.findById(id),
+    getExact: (id) => JsScript.getExact<JsScript>(id),
+    getForUser: (userId, id) => JsScript.getForUser<JsScript>(userId, id),
+    getMany: (ids) => JsScript.getMany<JsScript>(ids)
+  }
+};
+
+function sharedLoader<K extends SharedDocumentType>(type: K): SharedLoader<SharedDocumentRows[K]> {
+  // SAFETY: SHARED_LOADERS maps each SharedDocumentType K to SharedLoader<SharedDocumentRows[K]>.
+  return SHARED_LOADERS[type] as SharedLoader<SharedDocumentRows[K]>;
+}
+
+/**
+ * Load a shared document row by exact id without prefix matching.
+ */
+export function loadSharedDocumentExact<K extends SharedDocumentType>(
+  type: K,
   id: string
-): Promise<SharedDocumentRow | null> {
-  return LOADERS[type](id);
+): Promise<SharedDocumentRows[K] | null> {
+  return sharedLoader(type).getExact(id);
+}
+
+/**
+ * Load any shared document row by kind and id. When `userId` is provided,
+ * 12-char short-id resolution is scoped to rows the caller owns or holds a
+ * collaborator grant on so colliding prefixes across tenants never leak or
+ * trigger `AmbiguousResourceIdError`.
+ */
+export async function loadSharedDocument<K extends SharedDocumentType>(
+  type: K,
+  id: string,
+  userId?: string
+): Promise<SharedDocumentRows[K] | null> {
+  const loader = sharedLoader(type);
+  if (userId === undefined) {
+    return loader.findById(id);
+  }
+  const exact = await loader.getExact(id);
+  if (exact) return exact;
+  if (!isShortResourceId(id)) return null;
+
+  const owned = await loader.getForUser(userId, id);
+  const grants = await DocumentCollaborator.listForUser(userId);
+  const grantedIds = [
+    ...new Set(
+      grants
+        .filter(
+          (grant) =>
+            grant.document_type === type &&
+            grant.document_id.startsWith(id) &&
+            grant.document_id !== owned?.id
+        )
+        .map((grant) => grant.document_id)
+    )
+  ];
+  if (grantedIds.length === 0) return owned;
+  const grantedRows = await loader.getMany(grantedIds);
+  const totalMatches = (owned ? 1 : 0) + grantedRows.length;
+  if (totalMatches > 1) {
+    throw new AmbiguousResourceIdError(
+      id,
+      `short id "${id}" matches more than one row; use the full id`
+    );
+  }
+  return owned ?? grantedRows[0] ?? null;
 }
 
 const MANY_LOADERS = {
