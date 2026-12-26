@@ -125,6 +125,11 @@ For `timeline`, `script`, and `storyboard` documents, hosts can attach an option
 
 For the planned consolidation of live document state onto one Qt-free C++20 document core (compiled to static native libraries for `nodetool-daemon` and Qt apps, a Node N-API addon with WASM fallback for Cloud `WorkspaceDocumentBackend`, and a browser WebAssembly module for optimistic local apply) with shared undo/redo, incremental deltas, and headless MCP, see [Unified Headless Document State (O1) — Specification](plans/unified-headless-document-state.md).
 
+Phase 0 of that consolidation provides the shared foundation:
+
+- **Qt-free C++20 core (`native/document-cores/common/`)**: Single `savejson` implementation (shared with `nodetool-daemon`), deterministic `idSeed` SHA-256 ID minting, and an exception-trapping C ABI (`c_abi.h`) compiled to static native libraries, a Node N-API v8 addon (`@nodetool-ai/document-cores`), and a WebAssembly fallback (`@nodetool-ai/document-cores-wasm`).
+- **Document backend and optimistic session (`packages/document-services/src/backend/`, `packages/document-services/src/optimistic/`)**: Shared `DocumentBackend` contract (`WorkspaceDocumentBackend`, `DaemonDocumentBackend`), `OptimisticDocumentSession` queue/rebase/undo state machine, and revisioned schema tables (`document_undo_entries`, `document_revision_deltas`).
+
 ## Unified Asset Service (`AssetBackend`, O1)
 
 All asset reads, uploads, generated outputs, metadata edits, byte replacements, deletes, external links, cross-project transfers, folder rescans, and Markdown text-document versions run through one `AssetBackend` interface exported from `@nodetool-ai/asset-services/backend` (`packages/asset-services/src/backend/index.ts`).
