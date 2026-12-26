@@ -240,7 +240,7 @@ export function stepScripts3D(context: GameSystemContext3D): void {
               break;
             }
             const animator = state.definition.animator3d;
-            const clipId = animator?.clips[command.clip];
+            const clipId = animator && Object.hasOwn(animator.clips, command.clip) ? animator.clips[command.clip] : undefined;
             if (!animator || !clipId) {
               throw new Error(`Unknown animation ${command.clip} for ${result.entityId}`);
             }
