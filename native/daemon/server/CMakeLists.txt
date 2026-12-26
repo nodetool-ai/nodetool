@@ -2,6 +2,15 @@
 # nodetool_daemon_server holds everything but main(), so tests can link the
 # scheduler, the feed and the schema check.
 # The status channel and the record file have a file per platform (start.h).
+if(NOT TARGET nodetool_document_cores_common)
+    set(_daemon_dc_saved_build_testing "${BUILD_TESTING}")
+    set(BUILD_TESTING OFF)
+    set(NODETOOL_DOCUMENT_CORES_BUILD_NAPI OFF CACHE BOOL "" FORCE)
+    set(NODETOOL_DOCUMENT_CORES_BUILD_CLI OFF CACHE BOOL "" FORCE)
+    add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../../document-cores ${CMAKE_CURRENT_BINARY_DIR}/document_cores EXCLUDE_FROM_ALL)
+    set(BUILD_TESTING "${_daemon_dc_saved_build_testing}")
+endif()
+
 if(WIN32)
     set(_daemon_server_platform start_win.cpp gap_files_win.cpp migrate_helper_win.cpp)
 else()
@@ -29,7 +38,6 @@ add_library(nodetool_daemon_server STATIC
     grants.cpp
     read_store.cpp
     row_generic.cpp
-    save_json.cpp
     store_common.cpp
     unicode_nfc.cpp
     secrets_store.cpp
@@ -42,7 +50,7 @@ target_compile_features(nodetool_daemon_server PUBLIC cxx_std_20)
 # nodetool_writer_lock is WriterLock alone. The daemon links no Datastore, no
 # graph runner, no libvips and no JavaScript engine (Q24, T13).
 target_link_libraries(nodetool_daemon_server
-    PUBLIC nodetool_daemon_wire nodetool_daemon_client_core nodetool_writer_lock nodetool_core nodetool_trigger_cron
+    PUBLIC nodetool_daemon_wire nodetool_daemon_client_core nodetool_writer_lock nodetool_core nodetool_trigger_cron nodetool_document_cores_common
     PRIVATE gr_sqlite nodetool_secret_crypto nodetool_protocol Threads::Threads)
 if(APPLE)
     target_link_libraries(nodetool_daemon_server PRIVATE "-framework CoreFoundation")

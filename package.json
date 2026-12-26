@@ -125,6 +125,8 @@
     "packages/asset-services",
     "packages/service-module",
     "packages/document-services",
+    "packages/document-cores-wasm",
+    "packages/document-cores",
     "packages/search-services",
     "packages/pack-host",
     "packages/workflow-services",

@@ -180,6 +180,10 @@ const COMMON_EXTERNAL_PACKAGES = [
   // preserves import.meta.url so emscripten-module.wasm resolves next to the
   // package's own JS instead of next to backend/server.mjs.
   "@jitl/quickjs-ng-wasmfile-release-sync",
+  // Qt-free C++20 document cores (N-API platform addon + WASM fallback).
+  // Keeping both external preserves package-relative .node and .wasm loading.
+  "@nodetool-ai/document-cores",
+  "@nodetool-ai/document-cores-wasm",
   // 1Password SDK, lazy-imported for op:// secret references. Its core reads
   // core_bg.wasm from its own __dirname, so it must keep its package layout.
   "@1password/sdk",
