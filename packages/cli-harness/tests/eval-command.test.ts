@@ -6,12 +6,15 @@
  * each suite exposes the full option surface. Heavy deps are imported lazily
  * inside the action, so registration is testable without them.
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Command } from "commander";
+import type { BaseProvider } from "@nodetool-ai/runtime";
+import type { NodeRegistry } from "@nodetool-ai/node-sdk";
 import {
   registerEvalCommand,
   EVAL_SUITES,
-  evalGateFailures
+  evalGateFailures,
+  type EvalDeps
 } from "../src/commands/eval.js";
 
 function evalCommand() {
@@ -62,6 +65,176 @@ describe("registerEvalCommand", () => {
         ])
       );
     }
+  });
+});
+
+describe("eval lifecycle setup and teardown", () => {
+  const originalExitCode = process.exitCode;
+
+  afterEach(() => {
+    process.exitCode = originalExitCode;
+    vi.restoreAllMocks();
+  });
+
+  it("calls setupCliDb before resolving providers and closes Python providers and local DB before exiting", async () => {
+    const events: string[] = [];
+    const deps: EvalDeps = {
+      loadLocalDb: async () => ({
+        setupCliDb: async () => {
+          events.push("setupCliDb");
+        },
+        closeLocalDb: async () => {
+          events.push("closeLocalDb");
+        }
+      }),
+      loadProviders: async () => ({
+        createProviderStrict: async () => {
+          events.push("createProviderStrict");
+          throw new Error("stop after provider");
+        },
+        buildConfiguredProviders: async () => ({}),
+        closePythonProviders: () => {
+          events.push("closePythonProviders");
+        }
+      }),
+      loadRegistry: async () => ({
+        buildFullRegistry: async () => ({}) as NodeRegistry
+      })
+    };
+
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(process, "exit").mockImplementation(((code?: number) => {
+      events.push(`exit:${code ?? 0}`);
+      return undefined as never;
+    }) as never);
+
+    const program = new Command();
+    program.exitOverride();
+    registerEvalCommand(program, deps);
+
+    await program.parseAsync(
+      [
+        "eval",
+        "graph-planner",
+        "--provider",
+        "openai",
+        "--model",
+        "test",
+        "--no-find-model"
+      ],
+      { from: "user" }
+    );
+
+    expect(events).toEqual([
+      "setupCliDb",
+      "createProviderStrict",
+      "closePythonProviders",
+      "closeLocalDb",
+      "exit:1"
+    ]);
+  });
+
+  it("cleans up local DB and Python providers when provider setup succeeds and suite runs", async () => {
+    const events: string[] = [];
+    const deps: EvalDeps = {
+      loadLocalDb: async () => ({
+        setupCliDb: async () => {
+          events.push("setupCliDb");
+        },
+        closeLocalDb: async () => {
+          events.push("closeLocalDb");
+        }
+      }),
+      loadProviders: async () => ({
+        createProviderStrict: async () => {
+          events.push("createProviderStrict");
+          return {} as BaseProvider;
+        },
+        buildConfiguredProviders: async () => {
+          events.push("buildConfiguredProviders");
+          return {};
+        },
+        closePythonProviders: () => {
+          events.push("closePythonProviders");
+        }
+      }),
+      loadRegistry: async () => ({
+        buildFullRegistry: async () => {
+          events.push("buildFullRegistry");
+          return {} as NodeRegistry;
+        }
+      })
+    };
+
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(process, "exit").mockImplementation(((code?: number) => {
+      events.push(`exit:${code ?? 0}`);
+      return undefined as never;
+    }) as never);
+
+    const program = new Command();
+    program.exitOverride();
+    registerEvalCommand(program, deps);
+
+    await program.parseAsync(
+      [
+        "eval",
+        "graph-examples",
+        "--provider",
+        "openai",
+        "--model",
+        "test",
+        "--split",
+        "invalid"
+      ],
+      { from: "user" }
+    );
+
+    expect(events).toEqual([
+      "setupCliDb",
+      "createProviderStrict",
+      "buildFullRegistry",
+      "buildConfiguredProviders",
+      "closePythonProviders",
+      "closeLocalDb",
+      "exit:1"
+    ]);
+  });
+
+  it("does not initialize the local DB when required flags are missing", async () => {
+    const setupCliDb = vi.fn(async () => {});
+    const closeLocalDb = vi.fn(async () => {});
+    const deps: EvalDeps = {
+      loadLocalDb: async () => ({ setupCliDb, closeLocalDb }),
+      loadProviders: async () => ({
+        createProviderStrict: async () => ({}) as BaseProvider,
+        buildConfiguredProviders: async () => ({}),
+        closePythonProviders: () => {}
+      }),
+      loadRegistry: async () => ({
+        buildFullRegistry: async () => ({}) as NodeRegistry
+      })
+    };
+
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const exitSpy = vi
+      .spyOn(process, "exit")
+      .mockImplementation((() => undefined) as never);
+
+    const program = new Command();
+    program.exitOverride();
+    registerEvalCommand(program, deps);
+
+    await program.parseAsync(["eval", "graph-planner", "--json"], {
+      from: "user"
+    });
+
+    expect(setupCliDb).not.toHaveBeenCalled();
+    expect(closeLocalDb).not.toHaveBeenCalled();
+    expect(exitSpy).toHaveBeenCalledWith(1);
   });
 });
 
