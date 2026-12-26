@@ -562,8 +562,8 @@ sec(
 );
 sec(
   "UBERLLM_API_KEY",
-  "UberLLM",
-  "UberLLM API key for chat and image models through an OpenAI-compatible gateway. Get yours at https://uberllm.dev/signup"
+  "MartLLM",
+  "MartLLM (formerly UberLLM) API key for chat and image models through an OpenAI-compatible gateway. Get yours at https://martllm.com/signup?ref=agent:nodetool&next=/dashboard/keys"
 );
 sec(
   "MORSE_API_KEY",

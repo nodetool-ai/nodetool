@@ -124,7 +124,7 @@ const PROVIDER_ALIAS_NAMES: Record<string, string> = {
   api_route: "API Route",
   toapis: "ToAPIs",
   standardcompute: "Standard Compute",
-  uberllm: "UberLLM",
+  uberllm: "MartLLM",
   bf16: "bf16.ai",
   cheaperinference: "Cheaper Inference",
   atlascloud: "AtlasCloud",

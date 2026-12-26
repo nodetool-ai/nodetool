@@ -9612,8 +9612,8 @@
           "tooltip": "Acesse a plataforma Standard Compute para obter sua chave API"
         },
         "UBERLLM_API_KEY": {
-          "button": "Obtenha a chave da API UberLLM",
-          "tooltip": "Acesse a plataforma UberLLM para obter sua chave API"
+          "button": "Obtenha a chave da API MartLLM",
+          "tooltip": "Acesse a plataforma MartLLM para obter sua chave API"
         },
         "MORSE_API_KEY": {
           "button": "Obtenha a chave da API Morse",

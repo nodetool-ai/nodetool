@@ -9471,8 +9471,8 @@
           "tooltip": "Gå till Standard Compute-plattformen för att få din API-nyckel"
         },
         "UBERLLM_API_KEY": {
-          "button": "Hämta UberLLM API-nyckel",
-          "tooltip": "Gå till UberLLM-plattformen för att få din API-nyckel"
+          "button": "Hämta MartLLM API-nyckel",
+          "tooltip": "Gå till MartLLM-plattformen för att få din API-nyckel"
         },
         "MORSE_API_KEY": {
           "button": "Hämta Morse API-nyckel",
