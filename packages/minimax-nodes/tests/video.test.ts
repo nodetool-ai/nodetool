@@ -184,4 +184,24 @@ describe("MinimaxImageToVideoNode", () => {
     });
     await expect(node.process()).rejects.toThrow("input image is required");
   });
+
+  it("throws a clear error instead of crashing when image is null", async () => {
+    const node = new MinimaxImageToVideoNode({
+      image: null
+    });
+    await expect(node.process()).rejects.toThrow("An input image is required");
+  });
+
+  it("ignores a null end_image without crashing", async () => {
+    const { provider, context } = scriptedVideo();
+    await new MinimaxImageToVideoNode({
+      image: { type: "image", data: imageB64 },
+      end_image: null,
+      prompt: "steady pan"
+    }).process(context);
+
+    const input = provider.endpointCalls[0].input;
+    expect(input.last_frame_image).toBeUndefined();
+    expect(String(input.first_frame_image)).toContain("base64,");
+  });
 });
