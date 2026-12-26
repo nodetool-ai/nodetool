@@ -232,6 +232,16 @@ describe("Embedding (Mistral)", () => {
     expect(data[0]).toBe(2.0); // (1+3)/2
     expect(data[1]).toBe(3.0); // (2+4)/2
   });
+
+  it("rejects chunk_size <= 0 or NaN instead of hanging", async () => {
+    for (const badSize of [0, -4, Number.NaN]) {
+      const node = new Embedding();
+      node.assign({ input: "hello", chunk_size: badSize });
+      node.setDynamic("_secrets", { MISTRAL_API_KEY: "k" });
+      await expect(node.process()).rejects.toThrow(/positive integer/i);
+    }
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
 });
 
 // ---------------------------------------------------------------------------
