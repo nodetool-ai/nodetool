@@ -503,26 +503,10 @@ export function premiereToTimeline(
   const newId = options.newId;
   const ms = (frames: number): number => Math.round(frames * sequence.frameMs);
   const files = new Map(sequence.files.map((file) => [file.id, file]));
-  const byId = new Map(sequence.clips.map((clip) => [clip.id, clip]));
-
-  // A Premiere video clip's own sound arrives as a linked audio clip of the
-  // same file. NodeTool plays a video's sound from the video clip, so that
-  // audio clip folds into it rather than playing twice.
-  const folded = new Map<string, PremiereClip>();
-  for (const clip of sequence.clips) {
-    if (clip.kind !== "audio") continue;
-    const picture = clip.links
-      .map((id) => byId.get(id))
-      .find((other) => other?.kind === "video" && other.fileId === clip.fileId && other.start === clip.start
-        && other.end === clip.end && other.in === clip.in && (other.speed ?? 1) === (clip.speed ?? 1)
-        && !!other.reverse === !!clip.reverse);
-    if (picture && !folded.has(picture.id)) folded.set(picture.id, clip);
-  }
-  const foldedAudio = new Set([...folded.values()].map((clip) => clip.id));
 
   const usedTracks = new Set<string>();
   for (const clip of sequence.clips) {
-    if (!foldedAudio.has(clip.id)) { usedTracks.add(`${clip.kind}:${clip.trackIndex}`); }
+    usedTracks.add(`${clip.kind}:${clip.trackIndex}`);
   }
   const trackIds = new Map<string, string>();
   const tracks: TimelineTrack[] = [];
@@ -553,7 +537,6 @@ export function premiereToTimeline(
   let missingClips = 0;
   const missingFiles = new Set<string>();
   for (const source of sequence.clips) {
-    if (foldedAudio.has(source.id)) continue;
     const file = files.get(source.fileId)!;
     const assetId = options.resolveFile(file);
     if (!assetId) {
@@ -597,39 +580,37 @@ export function premiereToTimeline(
       if (file.width !== undefined && file.height !== undefined) context.picture = { width: file.width, height: file.height };
       return context;
     };
-    if (source.kind === "video") applyVisualMotion(clip, source.motion ?? {}, contextFor(source));
-    const sound = source.kind === "audio" ? source : folded.get(source.id);
-    if (sound?.level) {
-      const level = levelFromParam(sound.level, contextFor(sound));
-      if (level) {
-        clip.volumeDb = level.gain > 0 ? Number((20 * Math.log10(level.gain)).toFixed(2)) : -60;
-        if (level.fadeInMs) {
-          clip.fadeInMs = level.fadeInMs;
-          if (level.fadeInShape && level.fadeInShape !== "linear") clip.fadeInShape = level.fadeInShape;
-        }
-        if (level.fadeOutMs) {
-          clip.fadeOutMs = level.fadeOutMs;
-          if (level.fadeOutShape && level.fadeOutShape !== "linear") clip.fadeOutShape = level.fadeOutShape;
+    if (source.kind === "video") {
+      applyVisualMotion(clip, source.motion ?? {}, contextFor(source));
+    } else {
+      if (source.level) {
+        const level = levelFromParam(source.level, contextFor(source));
+        if (level) {
+          clip.volumeDb = level.gain > 0 ? Number((20 * Math.log10(level.gain)).toFixed(2)) : -60;
+          if (level.fadeInMs) {
+            clip.fadeInMs = level.fadeInMs;
+            if (level.fadeInShape && level.fadeInShape !== "linear") clip.fadeInShape = level.fadeInShape;
+          }
+          if (level.fadeOutMs) {
+            clip.fadeOutMs = level.fadeOutMs;
+            if (level.fadeOutShape && level.fadeOutShape !== "linear") clip.fadeOutShape = level.fadeOutShape;
+          }
         }
       }
+      if (source.panned) warnings.push(`${source.name}: audio pan was not imported.`);
     }
-    if (sound?.panned) warnings.push(`${sound.name}: audio pan was not imported.`);
     if (!source.enabled) {
       if (source.kind === "video") clip.hidden = true;
       else clip.muted = true;
-    }
-    if (sound && sound !== source && (!sound.enabled || !sequence.audioTracks[sound.trackIndex]?.enabled)) clip.muted = true;
-    // The file has sound the Premiere cut did not use: keep it silent here.
-    if (source.kind === "video" && !sound && file.hasAudio) {
-      clip.muted = true;
     }
     importedBySource.set(source.id, clip);
     clips.push(clip);
   }
 
-  // Remaining links pair a picture with sound from another file: share a
-  // linkId so they move together and the picture's own sound stays silent.
+  // Pair linked picture and audio clips with a shared linkId so they move and
+  // trim together, matching NodeTool's Premiere/Resolve audio-track model.
   const linked = new Set<string>();
+  const linkedAudioLinkIds = new Set<string>();
   for (const source of sequence.clips) {
     const imported = importedBySource.get(source.id);
     if (!imported || linked.has(source.id)) continue;
@@ -639,7 +620,19 @@ export function premiereToTimeline(
     for (const id of group) {
       linked.add(id);
       const member = importedBySource.get(id);
-      if (member) { member.linkId = linkId; }
+      if (member) {
+        member.linkId = linkId;
+        if (member.mediaType === "audio") linkedAudioLinkIds.add(linkId);
+      }
+    }
+  }
+  // The file has sound the Premiere cut did not import onto an audio track: keep it marked silent.
+  for (const source of sequence.clips) {
+    if (source.kind !== "video") continue;
+    const imported = importedBySource.get(source.id);
+    if (!imported || !files.get(source.fileId)?.hasAudio) continue;
+    if (!imported.linkId || !linkedAudioLinkIds.has(imported.linkId)) {
+      imported.muted = true;
     }
   }
 

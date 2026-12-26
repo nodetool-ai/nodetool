@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   RATE_STRETCH_MAX_SPEED,
   RATE_STRETCH_MIN_SPEED,
-  rateStretchClips
+  rateStretchClips,
+  retimeClipSpeed
 } from "../src/clipSpeed.js";
 import type { TimelineClip } from "../src/types.js";
 
@@ -114,5 +115,78 @@ describe("rateStretchClips", () => {
     });
     const out = rateStretchClips([remapped], new Set(["a"]), "a", "end", 2000);
     expect(byId(out, "a")).toBe(remapped);
+  });
+
+  it("unbakes speedBaked clips and scales from effective sourceRate 1", () => {
+    const baked = clip("a", 0, 2000, {
+      inPointMs: 0,
+      outPointMs: 2000,
+      speedMultiplier: 2,
+      speedBaked: true,
+      loopLengthMs: 1000,
+      caption: { words: [{ word: "hi", startMs: 0, endMs: 1000 }] }
+    });
+    const [out] = rateStretchClips([baked], new Set(["a"]), "a", "end", 4000);
+    expect(out).toMatchObject({
+      durationMs: 4000,
+      speedMultiplier: 0.5,
+      speedBaked: false,
+      loopLengthMs: 2000
+    });
+    expect(out!.caption!.words).toEqual([{ word: "hi", startMs: 0, endMs: 2000 }]);
+  });
+});
+
+describe("retimeClipSpeed regressions", () => {
+  it("preserves loop window outPointMs when a clamped clip remains looped", () => {
+    const looped = clip("a", 0, 4000, {
+      mediaType: "audio",
+      inPointMs: 100,
+      outPointMs: 1100,
+      loopLengthMs: 1000
+    });
+    const neighbor = clip("b", 5000, 1000, { mediaType: "audio" });
+    const out = retimeClipSpeed([looped, neighbor], new Set(["a"]), 0.5);
+    expect(byId(out, "a")).toMatchObject({
+      durationMs: 5000,
+      speedMultiplier: 0.5,
+      loopLengthMs: 2000,
+      inPointMs: 100,
+      outPointMs: 1100
+    });
+  });
+
+  it("drops loopLengthMs and updates outPointMs when clamping shortens past one repeat", () => {
+    const looped = clip("a", 0, 4000, {
+      mediaType: "audio",
+      inPointMs: 100,
+      outPointMs: 3100,
+      loopLengthMs: 3000
+    });
+    const neighbor = clip("b", 4500, 1000, { mediaType: "audio" });
+    const out = retimeClipSpeed([looped, neighbor], new Set(["a"]), 0.5);
+    const retimed = byId(out, "a");
+    expect(retimed.durationMs).toBe(4500);
+    expect(retimed.loopLengthMs).toBeUndefined();
+    expect(retimed.outPointMs).toBe(2350);
+  });
+
+  it("unbakes speedBaked clips and scales duration, loop, and captions from rate 1", () => {
+    const baked = clip("a", 0, 2000, {
+      inPointMs: 0,
+      outPointMs: 2000,
+      speedMultiplier: 2,
+      speedBaked: true,
+      loopLengthMs: 500,
+      caption: { words: [{ word: "go", startMs: 0, endMs: 1000 }] }
+    });
+    const [out] = retimeClipSpeed([baked], new Set(["a"]), 0.5);
+    expect(out).toMatchObject({
+      durationMs: 4000,
+      speedMultiplier: 0.5,
+      speedBaked: false,
+      loopLengthMs: 1000
+    });
+    expect(out!.caption!.words).toEqual([{ word: "go", startMs: 0, endMs: 2000 }]);
   });
 });

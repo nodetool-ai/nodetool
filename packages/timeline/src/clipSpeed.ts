@@ -9,6 +9,7 @@
  */
 
 import { isGroupClip } from "./group.js";
+import { activeLoopMs } from "./loopWindow.js";
 import { sourceRate } from "./sourceRate.js";
 import { hasTimeRemap } from "./timeRemap.js";
 import { retimeCaption } from "./trimClip.js";
@@ -41,8 +42,9 @@ export function retimeClipSpeed(
     }
   }
   const planned = members.map((m) => {
-    const newRate = sourceRate({ ...m, speedMultiplier });
-    const targetMs = (m.durationMs * sourceRate(m)) / newRate;
+    const oldRate = sourceRate(m);
+    const newRate = sourceRate({ speedMultiplier, speedBaked: false });
+    const targetMs = (m.durationMs * oldRate) / newRate;
     const nextStartMs = clips.reduce(
       (min, c) =>
         c.trackId === m.trackId && !memberIds.has(c.id) && c.startMs > m.startMs
@@ -51,24 +53,34 @@ export function retimeClipSpeed(
       Number.POSITIVE_INFINITY
     );
     const allowedMs = Math.max(m.durationMs, nextStartMs - m.startMs);
-    return { m, newRate, targetMs, overflowMs: targetMs - allowedMs };
+    return { m, oldRate, newRate, targetMs, overflowMs: targetMs - allowedMs };
   });
   const overflowMs = Math.max(0, ...planned.map((p) => p.overflowMs));
   const next = new Map<string, TimelineClip>();
-  for (const { m, newRate, targetMs } of planned) {
+  for (const { m, oldRate, newRate, targetMs } of planned) {
     const durationMs = Math.max(1, targetMs - overflowMs);
     const retimed: TimelineClip = { ...m, speedMultiplier, durationMs };
+    if (retimed.speedBaked) {
+      retimed.speedBaked = false;
+    }
     // The loop window keeps its source length, so it scales like the clip.
     if (m.loopLengthMs !== undefined) {
-      retimed.loopLengthMs = (m.loopLengthMs * sourceRate(m)) / newRate;
+      retimed.loopLengthMs = (m.loopLengthMs * oldRate) / newRate;
+      if (activeLoopMs(retimed) === undefined) {
+        delete retimed.loopLengthMs;
+      }
     }
-    if (overflowMs > 0 && m.outPointMs !== undefined) {
+    if (
+      overflowMs > 0 &&
+      m.outPointMs !== undefined &&
+      activeLoopMs(retimed) === undefined
+    ) {
       retimed.outPointMs = (m.inPointMs ?? 0) + durationMs * newRate;
     }
     // Words are timed on the clip's clock, which the new speed stretches by
     // the same factor as the clip.
     if (m.caption) {
-      retimed.caption = retimeCaption(m.caption, 0, sourceRate(m) / newRate);
+      retimed.caption = retimeCaption(m.caption, 0, oldRate / newRate);
     }
     next.set(m.id, retimed);
   }
@@ -121,15 +133,16 @@ export function rateStretchClips(
     }
     maxRatio = Math.min(maxRatio, Math.max(1, roomMs / m.durationMs));
   }
-  const speed = primary.speedMultiplier ?? 1;
+  const speed = sourceRate(primary);
   const minRatio = speed / RATE_STRETCH_MAX_SPEED;
   const ratioCap = Math.min(maxRatio, speed / RATE_STRETCH_MIN_SPEED);
   const ratio = Math.min(ratioCap, Math.max(minRatio, durationMs / primary.durationMs));
   if (Math.abs(ratio - 1) < 1e-9) return [...clips];
   const next = new Map<string, TimelineClip>();
   for (const m of members) {
-    const speedMultiplier = (m.speedMultiplier ?? 1) / ratio;
-    const newRate = sourceRate({ ...m, speedMultiplier });
+    const oldRate = sourceRate(m);
+    const speedMultiplier = oldRate / ratio;
+    const newRate = sourceRate({ speedMultiplier, speedBaked: false });
     const nextDurationMs = Math.max(1, m.durationMs * ratio);
     const retimed: TimelineClip = {
       ...m,
@@ -138,11 +151,14 @@ export function rateStretchClips(
       startMs:
         edge === "start" ? m.startMs + m.durationMs - nextDurationMs : m.startMs
     };
+    if (retimed.speedBaked) {
+      retimed.speedBaked = false;
+    }
     if (m.loopLengthMs !== undefined) {
       retimed.loopLengthMs = m.loopLengthMs * ratio;
     }
     if (m.caption) {
-      retimed.caption = retimeCaption(m.caption, 0, sourceRate(m) / newRate);
+      retimed.caption = retimeCaption(m.caption, 0, oldRate / newRate);
     }
     next.set(m.id, retimed);
   }
