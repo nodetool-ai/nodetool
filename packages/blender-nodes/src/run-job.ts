@@ -28,7 +28,8 @@ import {
   withOptionalSpan,
   type BlenderRunner,
   type BlenderRunOptions,
-  type BlenderRunResult
+  type BlenderRunResult,
+  type WorkerBlenderRunnerOptions
 } from "./runner.js";
 
 /** File name the model bytes are staged under. The extension selects import. */
@@ -38,6 +39,7 @@ export interface ResolveBlenderRunnerOptions {
   signal?: AbortSignal;
   timeoutMs?: number;
   workerUrl?: string | null;
+  workerToken?: string | null;
 }
 
 /**
@@ -68,7 +70,11 @@ export async function resolveBlenderRunner(
   if (!workerUrl) {
     return new LocalBlenderRunner({ binaryPath: blenderPath ?? undefined });
   }
-  const runner = new WorkerBlenderRunner();
+  const workerOptions: WorkerBlenderRunnerOptions = { workerUrl };
+  if ("workerToken" in options) {
+    workerOptions.workerToken = options.workerToken;
+  }
+  const runner = new WorkerBlenderRunner(workerOptions);
   await runner.assertAvailable(options);
   return runner;
 }
@@ -165,13 +171,20 @@ export async function runBlenderJob(
     job: op
   };
   // A stored path is executable configuration. The hosted cloud profile must
-  // never execute a user-supplied host path.
+  // never execute a user-supplied host path, even on an isolated context
+  // (`inheritHostDefaults: false`) whose `environment` omits host env vars.
+  const hostEnv = safeProcessEnv();
+  const cloudProfile =
+    isCloudProfileActive(
+      hostEnv["NODETOOL_NODE_PROFILE"],
+      hostEnv["NODETOOL_ENV"]
+    ) ||
+    isCloudProfileActive(
+      context?.environment?.["NODETOOL_NODE_PROFILE"],
+      context?.environment?.["NODETOOL_ENV"]
+    );
   const blenderPath =
-    context &&
-    !isCloudProfileActive(
-      context.environment?.["NODETOOL_NODE_PROFILE"],
-      context.environment?.["NODETOOL_ENV"]
-    )
+    context && !cloudProfile
       ? await readOptionalSetting(context, "BLENDER_PATH")
       : null;
   const runnerOptions: ResolveBlenderRunnerOptions = {
@@ -180,6 +193,7 @@ export async function runBlenderJob(
   };
   if (context) {
     runnerOptions.workerUrl = context.environment?.["NODETOOL_WORKER_URL"];
+    runnerOptions.workerToken = context.environment?.["NODETOOL_WORKER_TOKEN"];
   }
   const runner = await resolveBlenderRunner(blenderPath, runnerOptions);
   const binary = testRunner

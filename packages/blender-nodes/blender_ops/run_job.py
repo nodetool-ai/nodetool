@@ -17,6 +17,7 @@ import error also lands in `result.json` instead of only on stderr.
 
 import json
 import os
+import re
 import sys
 import traceback
 
@@ -25,6 +26,18 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from errors import BlenderOpError  # noqa: E402 — stdlib-only, cannot fail
 
 JOB_VERSION = 1
+
+_JOB_FILE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_RESERVED_CONTROL_FILES = frozenset({"job.json", "result.json"})
+
+
+def _validate_file_name(name, label):
+    if (
+        not isinstance(name, str)
+        or not _JOB_FILE_NAME_RE.match(name)
+        or name.lower() in _RESERVED_CONTROL_FILES
+    ):
+        raise BlenderOpError("invalid %s file name %r" % (label, name), "bad_job")
 
 
 def _result_path():
@@ -101,6 +114,18 @@ def main():
             "unknown op %r: this run_job.py serves %s" % (op_name, sorted(DISPATCH)),
             "bad_job",
         )
+
+    inputs = job.get("inputs")
+    if not isinstance(inputs, dict) or "model" not in inputs:
+        raise BlenderOpError("job carries no model input", "bad_job")
+    for input_key, file_name in inputs.items():
+        _validate_file_name(file_name, "input %r" % (input_key,))
+
+    outputs = job.get("outputs")
+    if not isinstance(outputs, dict):
+        raise BlenderOpError("job carries invalid outputs", "bad_job")
+    for output_key, file_name in outputs.items():
+        _validate_file_name(file_name, "output %r" % (output_key,))
 
     produced, stats = run(job, os.getcwd())
     _write_result({"ok": True, "produced": produced, "stats": stats})
