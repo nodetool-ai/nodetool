@@ -89,8 +89,9 @@ export type WorkletToMainMessage =
       readonly ok: boolean;
       readonly error?: string;
       readonly report?: PlanLoadReport;
+      readonly paramEpoch?: number;
     }
-  | { readonly type: "reset-done"; readonly requestId: number }
+  | { readonly type: "reset-done"; readonly requestId: number; readonly paramEpoch?: number }
   | { readonly type: "stats"; readonly requestId: number; readonly stats: BrowserAudioStats }
   | { readonly type: "error"; readonly message: string };
 
