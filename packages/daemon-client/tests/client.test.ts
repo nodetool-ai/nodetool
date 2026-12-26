@@ -1068,7 +1068,7 @@ describe("DaemonClient start on demand", () => {
       await newerDaemon.close();
     }
 
-    // 3. Compatible older daemon (0.2.0) is retired by a newer client (0.2.1), then replaced cleanly.
+    // 3. Compatible older daemon (0.2.0) is retired by a newer client (0.2.2), then replaced cleanly.
     const compatRetires: Record<string, unknown>[] = [];
     let compatReplacement: FakeDaemon | null = null;
     const oldCompat = await startFakeDaemon({
@@ -1078,7 +1078,7 @@ describe("DaemonClient start on demand", () => {
         void oldCompat.stop().then(async () => {
           compatReplacement = await startFakeDaemon({
             dataDir: oldCompat.dataDir,
-            welcome: { daemon: { version: "0.2.1", pid: process.pid, instanceId: "cccccccccccccccccccccccccccccccc" } }
+            welcome: { daemon: { version: "0.2.2", pid: process.pid, instanceId: "cccccccccccccccccccccccccccccccc" } }
           });
           conn.socket.end();
         });
@@ -1091,8 +1091,8 @@ describe("DaemonClient start on demand", () => {
         daemonPath: binary
       });
       clients.push(upgraded);
-      expect(compatRetires).toEqual([{ reason: "upgrade", successorVersion: "0.2.1" }]);
-      expect(upgraded.welcome.daemon.version).toBe("0.2.1");
+      expect(compatRetires).toEqual([{ reason: "upgrade", successorVersion: "0.2.2" }]);
+      expect(upgraded.welcome.daemon.version).toBe("0.2.2");
       expect(upgraded.welcome.daemon.instanceId).toBe("cccccccccccccccccccccccccccccccc");
     } finally {
       await oldCompat.stop();
@@ -1210,9 +1210,10 @@ describe("DaemonClient start on demand", () => {
     expect(DaemonCapability.assetsUnified).toBe("assets.unified.v1");
     expect("assetsText" in DaemonCapability).toBe(false);
 
-    // All new unified asset write RPCs must NOT retry on disconnect (reject with offline/outcome_unknown),
-    // and copy/move/collect/rescan RPCs use the 60s save deadline instead of the 30s request deadline.
-    for (const method of ["assets.createExternal", "assets.copyToProject", "assets.moveToProject", "assets.collectLinked", "assets.rescan"]) {
+    // All new unified asset write RPCs (plus assets.replaceBytes) must NOT retry on disconnect
+    // (reject with offline/outcome_unknown), and copy/move/collect/rescan/replaceBytes RPCs use
+    // the 60s save deadline instead of the 30s request deadline (CPP-28).
+    for (const method of ["assets.createExternal", "assets.replaceBytes", "assets.copyToProject", "assets.moveToProject", "assets.collectLinked", "assets.rescan"]) {
       let dropped = false;
       const daemon = await fake({
         capabilities: [DaemonCapability.rowsRead, DaemonCapability.assetsUnified],
@@ -1233,7 +1234,7 @@ describe("DaemonClient start on demand", () => {
       expect(daemon.frames().filter((f) => f.type === FrameType.request && f.header.method === method)).toHaveLength(1);
     }
 
-    // Verify 60s deadline on assets.copyToProject, assets.moveToProject, assets.collectLinked (vs 30s on assets.createExternal).
+    // Verify 60s deadline on assets.replaceBytes, assets.copyToProject, assets.moveToProject, assets.collectLinked (vs 30s on assets.createExternal).
     vi.useFakeTimers();
     try {
       const daemon = await fake({
@@ -1243,6 +1244,7 @@ describe("DaemonClient start on demand", () => {
       const client = await connect(daemon, { want: [DaemonCapability.assetsUnified] });
       const calls = [
         { method: "assets.createExternal", expectedMs: 30_000 },
+        { method: "assets.replaceBytes", expectedMs: 60_000 },
         { method: "assets.copyToProject", expectedMs: 60_000 },
         { method: "assets.moveToProject", expectedMs: 60_000 },
         { method: "assets.collectLinked", expectedMs: 60_000 }
@@ -1257,12 +1259,14 @@ describe("DaemonClient start on demand", () => {
 
       await vi.advanceTimersByTimeAsync(30_001);
       expect(settled.get("assets.createExternal")).toBe("timeout");
+      expect(settled.has("assets.replaceBytes")).toBe(false);
       expect(settled.has("assets.copyToProject")).toBe(false);
       expect(settled.has("assets.moveToProject")).toBe(false);
       expect(settled.has("assets.collectLinked")).toBe(false);
 
       await vi.advanceTimersByTimeAsync(30_000);
       await Promise.all(promises);
+      expect(settled.get("assets.replaceBytes")).toBe("timeout");
       expect(settled.get("assets.copyToProject")).toBe("timeout");
       expect(settled.get("assets.moveToProject")).toBe("timeout");
       expect(settled.get("assets.collectLinked")).toBe("timeout");
@@ -1270,4 +1274,171 @@ describe("DaemonClient start on demand", () => {
       vi.useRealTimers();
     }
   });
+
+  it("TS-21: retires an older daemon lacking a requested capability via section 6.5 handoff, and fails cleanly when un-upgradeable", async () => {
+    const { binary } = await fakeBinary('echo \'{"result":"serving"}\' >&3');
+
+    // 1. Older daemon refuses hello with unsupported { capability: assets.unified.v1 } ->
+    //    client sends retire { reason: "upgrade", successorVersion: "0.2.2" } and connects to upgraded replacement.
+    const retireHeaders: Record<string, unknown>[] = [];
+    let replacement: FakeDaemon | null = null;
+    const oldMissingCap = await startFakeDaemon({
+      goodbye: {
+        code: "unsupported",
+        message: "this daemon lacks assets.unified.v1",
+        retryable: false,
+        data: { capability: DaemonCapability.assetsUnified }
+      },
+      onRetire: (header, conn) => {
+        retireHeaders.push(header);
+        void oldMissingCap.stop().then(async () => {
+          replacement = await startFakeDaemon({
+            dataDir: oldMissingCap.dataDir,
+            capabilities: [DaemonCapability.rowsRead, DaemonCapability.assetsUnified],
+            welcome: { daemon: { version: "0.2.2", pid: process.pid, instanceId: "dddddddddddddddddddddddddddddddd" } }
+          });
+          conn.socket.end();
+        });
+      }
+    });
+    try {
+      const upgraded = await DaemonClient.connect({
+        dataDir: oldMissingCap.dataDir,
+        identity: { kind: "trusted", name: "sidecar" },
+        want: [DaemonCapability.assetsUnified],
+        daemonPath: binary
+      });
+      clients.push(upgraded);
+      expect(retireHeaders).toEqual([{ reason: "upgrade", successorVersion: "0.2.2" }]);
+      expect(upgraded.capabilities.has(DaemonCapability.assetsUnified)).toBe(true);
+      expect(upgraded.welcome.daemon.version).toBe("0.2.2");
+    } finally {
+      await oldMissingCap.stop();
+      if (replacement) await (replacement as FakeDaemon).close();
+    }
+
+    // 2. Running daemon already rejects retire (e.g. same/newer version lacking capability) ->
+    //    fails cleanly with missing_capability (preserving original capability error, not incompatible).
+    const refusedRetires: Record<string, unknown>[] = [];
+    const unupgradeable = await startFakeDaemon({
+      goodbye: {
+        code: "unsupported",
+        message: "this daemon lacks assets.unified.v1",
+        retryable: false,
+        data: { capability: DaemonCapability.assetsUnified }
+      },
+      onRetire: (header, conn) => {
+        refusedRetires.push(header);
+        conn.reply(
+          { code: "incompatible", message: "successorVersion 0.2.2 is not newer than daemon 0.2.2", retryable: false },
+          undefined,
+          FrameType.goodbye
+        );
+        conn.socket.end();
+      }
+    });
+    try {
+      const err = await failure(
+        DaemonClient.connect({
+          dataDir: unupgradeable.dataDir,
+          identity: { kind: "trusted", name: "sidecar" },
+          want: [DaemonCapability.assetsUnified],
+          daemonPath: binary
+        })
+      );
+      expect(err.code).toBe("missing_capability");
+      expect(err.details).toEqual({ capability: DaemonCapability.assetsUnified });
+      expect(refusedRetires).toHaveLength(1);
+    } finally {
+      await unupgradeable.close();
+    }
+
+    // 3. Installed binary itself launches a daemon that still lacks the capability ->
+    //    fails cleanly with missing_capability after one retire + one launch without looping.
+    const selfRetires: Record<string, unknown>[] = [];
+    let staleReplacement: FakeDaemon | null = null;
+    const oldToStale = await startFakeDaemon({
+      goodbye: {
+        code: "unsupported",
+        message: "this daemon lacks assets.unified.v1",
+        retryable: false,
+        data: { capability: DaemonCapability.assetsUnified }
+      },
+      onRetire: (header, conn) => {
+        selfRetires.push(header);
+        void oldToStale.stop().then(() => {
+          conn.socket.end();
+        });
+      }
+    });
+    const staleLaunched = join(oldToStale.dataDir, "stale-launched");
+    const staleReady = join(oldToStale.dataDir, "stale-ready");
+    const { binary: staleBinary } = await fakeBinary(
+      `touch "${staleLaunched}"; while [ ! -f "${staleReady}" ]; do sleep 0.01; done; echo '{"result":"serving"}' >&3`
+    );
+    const spawnStale = (async () => {
+      await until(() => existsSync(staleLaunched), 5000);
+      staleReplacement = await startFakeDaemon({
+        dataDir: oldToStale.dataDir,
+        goodbye: {
+          code: "unsupported",
+          message: "this daemon lacks assets.unified.v1",
+          retryable: false,
+          data: { capability: DaemonCapability.assetsUnified }
+        },
+        onRetire: (h, c) => {
+          selfRetires.push(h);
+          c.socket.end();
+        }
+      });
+      await writeFile(staleReady, "ok");
+    })();
+    try {
+      const err = await failure(
+        DaemonClient.connect({
+          dataDir: oldToStale.dataDir,
+          identity: { kind: "trusted", name: "sidecar" },
+          want: [DaemonCapability.assetsUnified],
+          daemonPath: staleBinary
+        })
+      );
+      await spawnStale;
+      expect(err.code).toBe("missing_capability");
+      expect(err.details).toEqual({ capability: DaemonCapability.assetsUnified });
+      expect(selfRetires).toHaveLength(1);
+    } finally {
+      await oldToStale.stop();
+      if (staleReplacement) await (staleReplacement as FakeDaemon).close();
+    }
+
+    // 4. start: false never sends retire and fails immediately with missing_capability.
+    const noStartRetires: Record<string, unknown>[] = [];
+    const noStartDaemon = await startFakeDaemon({
+      goodbye: {
+        code: "unsupported",
+        message: "this daemon lacks assets.unified.v1",
+        retryable: false,
+        data: { capability: DaemonCapability.assetsUnified }
+      },
+      onRetire: (h, c) => {
+        noStartRetires.push(h);
+        c.socket.end();
+      }
+    });
+    try {
+      const err = await failure(
+        DaemonClient.connect({
+          dataDir: noStartDaemon.dataDir,
+          identity: { kind: "trusted", name: "sidecar" },
+          want: [DaemonCapability.assetsUnified],
+          start: false,
+          daemonPath: binary
+        })
+      );
+      expect(err.code).toBe("missing_capability");
+      expect(noStartRetires).toHaveLength(0);
+    } finally {
+      await noStartDaemon.close();
+    }
+  }, 30_000);
 });

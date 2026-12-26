@@ -454,6 +454,64 @@ void projectScope() {
     require(denied(ask(app, "assets.updateMetadata",
                        {{"id", g.b.at("assetIds")[0]}, {"expectedMetadata", nullptr}, {"metadata", {{"note", "out-of-scope"}}}})),
             "assets.updateMetadata outside scope is denied");
+
+    // CPP-1 & TS-19: exact-path overwrite requires assets.write "bytes" grant, and combined
+    // metadata on assets.replaceBytes requires assets.write "metadata" grant.
+    {
+        Raw importOnlyApp = mini(g, writeManifest(g, "app-import-only",
+                                                  {{"projects", "session"},
+                                                   {"rows", {{"read", {"asset"}}}},
+                                                   {"assets", {{"write", {"import"}}}}}),
+                                 projectA);
+        const auto s1 = ask(importOnlyApp, "assets.stage",
+                            {{"projectId", projectA}, {"name", "cpp1.txt"}, {"contentType", "text/plain"}, {"path", "Custom/cpp1.txt"}});
+        require(s1.ok(), "import-only mini app can stage exact-path new file: " + why(s1));
+        {
+            std::ofstream out(wire::pathFromUtf8(s1.result.at("path").get<std::string>()), std::ios::binary);
+            out << "v1";
+        }
+        require(ask(importOnlyApp, "assets.import", {{"handle", s1.result.at("handle")}}).ok(),
+                "import-only mini app can create new exact-path file");
+        // Overwriting the existing exact path without "bytes" grant MUST be refused with grant_denied!
+        const auto s2 = ask(importOnlyApp, "assets.stage",
+                            {{"projectId", projectA}, {"name", "cpp1.txt"}, {"contentType", "text/plain"}, {"path", "Custom/cpp1.txt"}});
+        require(denied(s2), "CPP-1: exact-path overwrite refused at stage without bytes grant: " + why(s2));
+
+        // Bytes-only mini app can replaceBytes without metadata, but CANNOT mutate metadata via replaceBytes (TS-19).
+        Raw bytesOnlyApp = mini(g, writeManifest(g, "app-bytes-only",
+                                                 {{"projects", "session"},
+                                                  {"rows", {{"read", {"asset"}}}},
+                                                  {"assets", {{"write", {"bytes"}}}}}),
+                                projectA);
+        const auto s3 = ask(bytesOnlyApp, "assets.stage",
+                            {{"projectId", projectA}, {"name", "cpp1.txt"}, {"contentType", "text/plain"}, {"path", "Custom/cpp1.txt"}});
+        require(s3.ok(), "bytes-only mini app can stage exact-path overwrite: " + why(s3));
+        const auto sRep = ask(bytesOnlyApp, "assets.stage",
+                              {{"name", "cpp1.txt"}, {"contentType", "text/plain"}, {"replaceAssetId", g.a.at("assetIds")[0]}});
+        require(sRep.ok(), "bytes-only mini app can stage replaceBytes: " + why(sRep));
+        {
+            std::ofstream out(wire::pathFromUtf8(sRep.result.at("path").get<std::string>()), std::ios::binary);
+            out << "replaced-bytes";
+        }
+        const auto deniedMeta = ask(bytesOnlyApp, "assets.replaceBytes",
+                                    {{"id", g.a.at("assetIds")[0]}, {"handle", sRep.result.at("handle")}, {"favorite", true}});
+        require(denied(deniedMeta), "TS-19: replaceBytes with metadata fields requires metadata grant: " + why(deniedMeta));
+        // CPP-5: bytes-only mini app scoped to project A CANNOT consume a staging handle staged in project B.
+        const auto sForeign = ask(trusted, "assets.stage",
+                                  {{"projectId", projectB}, {"name", "foreign.txt"}, {"contentType", "text/plain"}});
+        require(sForeign.ok(), "CPP-5: trusted stages handle in project B: " + why(sForeign));
+        {
+            std::ofstream out(wire::pathFromUtf8(sForeign.result.at("path").get<std::string>()), std::ios::binary);
+            out << "foreign-project-bytes";
+        }
+        const auto deniedCrossProj = ask(bytesOnlyApp, "assets.replaceBytes",
+                                         {{"id", g.a.at("assetIds")[0]}, {"handle", sForeign.result.at("handle")}});
+        require(denied(deniedCrossProj), "CPP-5: replaceBytes refuses staging handle outside session project scope: " + why(deniedCrossProj));
+        (void)ask(trusted, "assets.discard", {{"handle", sForeign.result.at("handle")}});
+        // Clean up staged handles from s3 & sRep.
+        (void)ask(bytesOnlyApp, "assets.discard", {{"handle", s3.result.at("handle")}});
+        (void)ask(bytesOnlyApp, "assets.discard", {{"handle", sRep.result.at("handle")}});
+    }
     close(keeper);
     finishGrounds(g);
 }

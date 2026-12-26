@@ -858,13 +858,26 @@ void Daemon::sendResponse(std::uint64_t connection, wire::Response response, std
         conn.closing = true;
         return;
     }
+    const auto bounds = wire::FrameBounds::afterWelcome(m_options.limits.maxPayloadBytes);
     if (payload.size() > m_options.limits.maxPayloadBytes) {
         response.result = nullptr;
         response.error = WireError::make(ErrorCode::TooLarge, "the result is above the payload limit",
                                          {{"limit", m_options.limits.maxPayloadBytes}});
         payload = {};
     }
-    queue(conn, wire::FrameType::Response, wire::toJson(response), payload);
+    auto encoded = wire::encodeFrame(wire::FrameType::Response, wire::toJson(response), payload, bounds);
+    if (!encoded) {
+        m_log.line("warn", "response frame encoding failed (" + encoded.error().message + "); sending bounded too_large error");
+        wire::Response fallback{response.id, nullptr,
+                                WireError::make(ErrorCode::TooLarge, "the response exceeds the wire frame limit",
+                                                {{"limit", m_options.limits.maxPayloadBytes}})};
+        encoded = wire::encodeFrame(wire::FrameType::Response, wire::toJson(fallback), {}, bounds);
+        if (!encoded) {
+            m_log.line("error", "cannot encode bounded fallback response: " + encoded.error().message);
+            return;
+        }
+    }
+    queueEncoded(conn, std::move(encoded).value());
 }
 
 void Daemon::respond(std::uint64_t connection, std::uint64_t requestId, Json result, std::span<const std::byte> payload) {
@@ -1666,7 +1679,8 @@ void Daemon::acceptGap(Connection& conn, const wire::Request& request, std::stri
     job.payloadOperation = method == "assets.updateMetadata" || method == "assets.import" || method == "assets.replaceBytes" ||
                            method == "assets.createFolder" || method == "assets.relinkExternal" ||
                            method == "assets.createExternal" || method == "assets.copyToProject" ||
-                           method == "assets.moveToProject" || method == "projects.create";
+                           method == "assets.moveToProject" || method == "assets.collectLinked" ||
+                           method == "assets.rescan" || method == "projects.create";
     job.method = method;
     job.procedure = std::string(kGapProcedure);
     job.userId = conn.hello.userId;
@@ -1677,6 +1691,8 @@ void Daemon::acceptGap(Connection& conn, const wire::Request& request, std::stri
     job.input = input.dump();
     job.writerInstance = conn.hello.instance;
     job.trusted = conn.grants.isTrusted();
+    job.canWriteBytes = conn.grants.writesAsset("bytes");
+    job.canWriteMetadata = conn.grants.writesAsset("metadata");
     (void)m_scheduler.enqueue(std::move(job));
 }
 
@@ -2302,7 +2318,8 @@ void Daemon::onGapDone(GapOutcome outcome) {
         return;
     }
     if (outcome.payloadProcedure.empty()) {
-        finishGap(std::move(outcome), {});
+        const std::string body = std::move(outcome.responsePayload);
+        finishGap(std::move(outcome), std::as_bytes(std::span<const char>(body.data(), body.size())));
         return;
     }
     // The response payload is the row as rows.get returns it.
@@ -2499,7 +2516,7 @@ void Daemon::releaseRunning() {
         if (!m_crashAtGap.empty() && m_running->method == m_crashAtGap) ::_exit(70);
 #endif
         m_gap->submit(GapRequest{m_running->connection, m_running->method, m_running->userId, Json::parse(m_running->input, nullptr, false),
-                                 m_running->trusted, {}, std::move(m_running->payload)},
+                                 m_running->trusted, {}, std::move(m_running->payload), m_running->canWriteBytes, m_running->canWriteMetadata},
                       [mailbox = m_mailbox](GapOutcome outcome) {
                           mailbox->post([outcome = std::move(outcome)](Daemon& self) mutable { self.onGapDone(std::move(outcome)); });
                       });
@@ -2892,6 +2909,7 @@ Json Daemon::status() const {
             {"connections", std::move(connections)},
             {"subscriptions", m_feed.subscriptions()},
             {"writesWaiting", m_scheduler.waiting() + m_vectorScheduler.waiting()},
+            {"writeRunning", m_running.has_value()},
             {"readsWaiting", m_reads.size()},
             {"foldersReads", m_foldersReads},
             {"foldersReadMs", m_foldersMs},

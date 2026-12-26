@@ -65,15 +65,22 @@ void DraftAssetReferences::replace(sqlite3* db, const fs::path& assetsDir, std::
         release(connection, draftId);
         return;
     }
-    std::lock_guard lock(m_mutex);
-    const Draft* previous = nullptr;
-    if (const auto conn = m_connections.find(connection); conn != m_connections.end()) {
-        if (const auto old = conn->second.find(draftId); old != conn->second.end()) previous = &old->second;
+    // Snapshot already-verified IDs under the leaf mutex, then perform SQLite and filesystem
+    // validation outside the mutex so m_mutex is never held across I/O (Rule 16 / CPP-32).
+    AssetReferenceCheck::Ids alreadyVerified;
+    {
+        std::lock_guard lock(m_mutex);
+        if (const auto conn = m_connections.find(connection); conn != m_connections.end()) {
+            if (const auto old = conn->second.find(draftId); old != conn->second.end() && old->second.userId == userId) {
+                alreadyVerified = old->second.ids;
+            }
+        }
     }
     for (const auto& id : ids) {
-        if (previous && previous->userId == userId && previous->ids.contains(id)) continue;
+        if (alreadyVerified.contains(id)) continue;
         requireDraftAsset(db, assetsDir, userId, id);
     }
+    std::lock_guard lock(m_mutex);
     m_connections[connection].insert_or_assign(draftId, Draft{userId, std::move(ids)});
 }
 
@@ -170,12 +177,14 @@ void requireAssetsUnreferenced(sqlite3* db, const std::string& userId, const Ass
             if (gameCols.contains("workspace_id")) selectCols += ", workspace_id";
             if (gameCols.contains("current_revision")) selectCols += ", current_revision";
             if (gameCols.contains("draft_version_id")) selectCols += ", draft_version_id";
+            const bool hasDraftChangesTable = tableExists(db, "game_draft_changes");
             Statement gamesStmt(db, "SELECT " + selectCols + " FROM games WHERE user_id = ?");
             gamesStmt.text(userId);
             std::map<std::string, std::optional<fs::path>> wsRoots;
             std::map<std::string, std::optional<fs::path>> projRoots;
             while (gamesStmt.row()) {
                 const auto row = gamesStmt.all();
+                const std::string gameId = savesql::textOf(row, "id");
                 const std::string sourceRoot = savesql::textOf(row, "source_root");
                 if (sourceRoot.empty()) continue;
                 std::optional<fs::path> root;
@@ -205,18 +214,33 @@ void requireAssetsUnreferenced(sqlite3* db, const std::string& userId, const Ass
                 }
                 if (!root) continue;
 
-                std::vector<std::string> candidates;
+                std::set<std::string> candidates;
                 const std::string rev = gameCols.contains("current_revision") ? savesql::textOf(row, "current_revision") : std::string();
                 const std::string draftVer = gameCols.contains("draft_version_id") ? savesql::textOf(row, "draft_version_id") : std::string();
-                if (!rev.empty()) candidates.push_back(sourceRoot + "/revisions/" + rev + "/game.json");
-                candidates.push_back(sourceRoot + "/draft.json");
+                if (!rev.empty()) candidates.insert(sourceRoot + "/revisions/" + rev + "/game.json");
+                candidates.insert(sourceRoot + "/draft.json");
                 if (!draftVer.empty()) {
-                    candidates.push_back(sourceRoot + "/drafts/" + draftVer + ".json");
+                    candidates.insert(sourceRoot + "/drafts/" + draftVer + ".json");
                     if (const auto dot = draftVer.find('.'); dot != std::string::npos && dot > 0) {
-                        candidates.push_back(sourceRoot + "/drafts/" + draftVer.substr(0, dot) + ".json");
+                        candidates.insert(sourceRoot + "/drafts/" + draftVer.substr(0, dot) + ".json");
                     }
                 }
-                candidates.push_back(sourceRoot + "/native/" + (draftVer.empty() ? std::string("initial") : draftVer) + ".json");
+                candidates.insert(sourceRoot + "/native/" + (draftVer.empty() ? std::string("initial") : draftVer) + ".json");
+                // CPP-22: scan retained undo draft versions referenced by game_draft_changes.before_digest.
+                if (hasDraftChangesTable && !gameId.empty()) {
+                    Statement changesStmt(db, "SELECT DISTINCT before_digest FROM game_draft_changes "
+                                              "WHERE game_id = ? AND before_digest IS NOT NULL AND before_digest != ''");
+                    changesStmt.text(gameId);
+                    while (changesStmt.row()) {
+                        const std::string beforeDigest = savesql::textOf(changesStmt.all(), "before_digest");
+                        if (beforeDigest.empty()) continue;
+                        candidates.insert(sourceRoot + "/drafts/" + beforeDigest + ".json");
+                        if (const auto dot = beforeDigest.find('.'); dot != std::string::npos && dot > 0) {
+                            candidates.insert(sourceRoot + "/drafts/" + beforeDigest.substr(0, dot) + ".json");
+                        }
+                    }
+                    store::requireOk(db, changesStmt, "game draft change lookup");
+                }
 
                 constexpr std::size_t maxGameBytes = std::size_t{16} * 1024U * 1024U;
                 for (const std::string& rel : candidates) {

@@ -199,6 +199,7 @@ type Repeat = "read" | "save" | "import" | "write" | "internal";
 const SAVE_TIMEOUT_METHODS = new Set([
   "documents.save",
   "assets.import",
+  "assets.replaceBytes",
   "rows.write",
   "assets.copyToProject",
   "assets.moveToProject",

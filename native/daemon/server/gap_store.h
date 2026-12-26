@@ -35,6 +35,9 @@ struct GapRequest {
     bool trusted = false;
     std::shared_ptr<assetmanage::DraftAssetReferences> drafts;
     std::string payload;
+    // Session asset-write part grants for untrusted sessions (trusted sessions implicitly hold both).
+    bool canWriteBytes = false;
+    bool canWriteMetadata = false;
 };
 
 // What a gap operation ended with. A value, built on the store's worker and
@@ -43,9 +46,11 @@ struct GapOutcome {
     std::optional<wire::WireError> error;
     nlohmann::json result = nlohmann::json::object();
     // A read procedure whose answer is the response payload: the row as
-    // rows.get returns it. Empty: no payload.
+    // rows.get returns it. Empty: no read lookup; `responsePayload` (if non-empty)
+    // is sent directly as the response payload bytes.
     std::string payloadProcedure;
     std::string payloadInput;
+    std::string responsePayload;
     // The events of the commit. The daemon stamps the writer.
     std::vector<wire::ChangeEvent> events;
     // documents.rename: the lane's `save` runs with this base revision.

@@ -142,6 +142,7 @@ struct HandshakeOutcome {
     std::optional<Connected> connected;
     Error error;
     bool incompatible = false;
+    bool missingCapability = false;
     std::string daemonVersion;
 };
 
@@ -190,10 +191,15 @@ HandshakeOutcome handshakeDetailed(const DiscoveryInput& input) {
                 result.error = Error{Errc::Internal, "bad goodbye: " + goodbye.error().message, {}};
                 return result;
             }
-            if (goodbye.value().error && goodbye.value().error->code == wire::ErrorCode::Incompatible) {
-                result.incompatible = true;
-                if (goodbye.value().error->data.is_object()) {
-                    result.daemonVersion = text(goodbye.value().error->data, "daemonVersion");
+            if (const auto& byeErr = goodbye.value().error; byeErr.has_value()) {
+                if (byeErr->code == wire::ErrorCode::Incompatible) {
+                    result.incompatible = true;
+                    if (byeErr->data.is_object()) {
+                        result.daemonVersion = text(byeErr->data, "daemonVersion");
+                    }
+                } else if (byeErr->code == wire::ErrorCode::Unsupported && byeErr->data.is_object() &&
+                           !text(byeErr->data, "capability").empty()) {
+                    result.missingCapability = true;
                 }
             }
             result.error = goodbyeError(goodbye.value());
@@ -327,6 +333,7 @@ Result<Connected> handshake(const DiscoveryInput& input) {
 Result<Connected> discover(const DiscoveryInput& input) {
     auto deadline = Clock::now() + input.options.startTimeout;
     int launches = 0;
+    bool servedBySelf = false;
     int retireAttempts = 0;
     std::string lastWinner;
     Error last{Errc::Offline, "no NodeTool daemon serves " + wire::pathUtf8(input.endpoint.database), "no_daemon", true};
@@ -339,6 +346,30 @@ Result<Connected> discover(const DiscoveryInput& input) {
         pendingOutcome.reset();
         if (attempt.connected) {
             Connected session = std::move(*attempt.connected);
+            std::optional<std::string> missingWant;
+            for (const auto& cap : input.hello.want) {
+                if (std::find(session.welcome.capabilities.begin(), session.welcome.capabilities.end(), cap) ==
+                    session.welcome.capabilities.end()) {
+                    missingWant = cap;
+                    break;
+                }
+            }
+            if (missingWant) {
+                const bool canRetire = allowStart && !servedBySelf && !shippedVersion.empty() &&
+                                       !daemonBinary(input.options).empty() && retireAttempts < kMaxRetireAttempts;
+                if (canRetire) {
+                    ++retireAttempts;
+                    const auto drainStart = Clock::now();
+                    const auto bounds = wire::FrameBounds::afterWelcome(session.welcome.limits.maxPayloadBytes);
+                    const RetireOutcome retired = waitRetire(session.fd, session.decoder, shippedVersion, bounds, input.stop);
+                    deadline += Clock::now() - drainStart;
+                    session.fd.reset();
+                    if (retired.status == RetireStatus::Cancelled) return cancelled();
+                    if (retired.status == RetireStatus::Retired) continue;
+                }
+                session.fd.reset();
+                return Error{Errc::Unsupported, "this daemon lacks " + *missingWant, *missingWant, false};
+            }
             const bool newerShipped = allowStart && !shippedVersion.empty() && !daemonBinary(input.options).empty() &&
                                       isVersionNewer(shippedVersion, session.welcome.daemon.version);
             if (newerShipped && retireAttempts < kMaxRetireAttempts) {
@@ -372,6 +403,25 @@ Result<Connected> discover(const DiscoveryInput& input) {
             if (retired.status == RetireStatus::Rejected) return retired.error;
             continue;
         }
+        if (attempt.missingCapability) {
+            // TS-21: older running daemon lacks a requested capability; attempt section 6.5
+            // retire handoff when a newer daemon binary can be started, otherwise return
+            // the original missing-capability error cleanly.
+            const bool canRetire = allowStart && !servedBySelf && !shippedVersion.empty() &&
+                                   !daemonBinary(input.options).empty() && retireAttempts < kMaxRetireAttempts;
+            if (!canRetire) {
+                return failure;
+            }
+            ++retireAttempts;
+            const auto drainStart = Clock::now();
+            const RetireOutcome retired = retireOverNewConnection(input, shippedVersion);
+            deadline += Clock::now() - drainStart;
+            if (retired.status == RetireStatus::Cancelled) return cancelled();
+            if (retired.status == RetireStatus::Retired || retired.status == RetireStatus::NotFound) {
+                continue;
+            }
+            return failure;
+        }
         // Nothing listens, or EOF before welcome: start a daemon. Anything else is the answer.
         if (failure.code != Errc::NotFound && !(failure.code == Errc::Offline && failure.retryable)) return failure;
         if (!allowStart) return last;
@@ -398,7 +448,10 @@ Result<Connected> discover(const DiscoveryInput& input) {
         const std::string kind = text(result, "result");
         // The statistic counts the launches that could have become the daemon.
         if (!(kind == "lost_race" && result.value("draining", false))) input.launches.fetch_add(1);
-        if (kind == "serving") continue;
+        if (kind == "serving") {
+            servedBySelf = true;
+            continue;
+        }
         if (kind == "lost_race") {
             const bool draining = result.value("draining", false);
             if (!draining) {
@@ -418,7 +471,7 @@ Result<Connected> discover(const DiscoveryInput& input) {
                 const auto graceUntil = Clock::now() + kLostRaceWindow;
                 while (Clock::now() < deadline) {
                     HandshakeOutcome raced = handshakeDetailed(input);
-                    if (raced.connected || raced.incompatible) {
+                    if (raced.connected || raced.incompatible || raced.missingCapability) {
                         pendingOutcome = std::move(raced);
                         break;
                     }

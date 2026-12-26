@@ -676,20 +676,25 @@ std::optional<std::string> fromBase64Url(const std::string& encoded) {
 Json listAssets(sqlite3* db, const Kind& kind, const std::string& userId, const Json& query, const std::optional<std::string>& project,
                 const Scope& scope) {
     std::optional<std::string> effectiveProject = project;
-    if (!effectiveProject) {
-        if (const auto parent = truthy(query, "parent_id")) {
-            if (const auto dir = assetdirs::parseDirectoryId(*parent)) {
+    bool hasDirParent = false;
+    if (const auto parent = truthy(query, "parent_id")) {
+        if (const auto dir = assetdirs::parseDirectoryId(*parent)) {
+            hasDirParent = true;
+            if (!effectiveProject) {
                 if (!scope.all && !scope.covers(userId, dir->projectId)) throw outside(kind);
                 effectiveProject = dir->projectId;
             }
         }
     }
+    const bool recursive = flag(query, "recursive");
     const auto contentType = truthy(query, "content_type");
     const auto search = truthy(query, "search");
     const bool crossFolder = search.has_value() || truthy(query, "workflow_id").has_value() || truthy(query, "node_id").has_value() ||
                              truthy(query, "job_id").has_value() || truthy(query, "timeline_id").has_value() ||
                              flag(query, "favorite") || (contentType && *contentType != "folder");
-    if (effectiveProject && assetdirs::listsByDirectory(*effectiveProject) && !crossFolder) {
+    // CPP-27: preserve directory-tree routing whenever recursive or a synthetic dir: parent is requested,
+    // applying filters inside listProjectDirectoryAssets before TreeCursor pagination.
+    if (effectiveProject && assetdirs::listsByDirectory(*effectiveProject) && (!crossFolder || recursive || hasDirParent)) {
         return assetdirs::listProjectDirectoryAssets(db, userId, *effectiveProject, query, limitOf(query, "page_size", 10000), assetOf);
     }
     Where where;

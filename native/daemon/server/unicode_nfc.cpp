@@ -1016,6 +1016,11 @@ std::string encodeUtf8(const std::vector<std::uint32_t>& cps) {
 } // namespace
 
 std::string normalizeNfc(std::string_view utf8) {
+    // Bound input size so pathological multi-hundred-KiB combining sequences cannot
+    // stall the gap worker or trigger large temporary allocations.
+    constexpr std::size_t kMaxNfcInputBytes = 65536U;
+    if (utf8.size() > kMaxNfcInputBytes) return std::string(utf8);
+
     bool asciiOnly = true;
     for (const char ch : utf8) {
         if ((static_cast<unsigned char>(ch) & 0x80U) != 0U) {
@@ -1033,7 +1038,10 @@ std::string normalizeNfc(std::string_view utf8) {
     buf.reserve(input.size() * 2U);
     for (const std::uint32_t cp : input) appendDecomposed(cp, buf);
 
-    // Step 2: Canonical Ordering Algorithm.
+    // Step 2: Canonical Ordering Algorithm — O(N) stable 256-bucket counting sort
+    // on non-zero canonical combining classes (1..254) for large runs, avoiding
+    // quadratic worst-case insertion shifts.
+    std::vector<std::uint32_t> scratch;
     std::size_t i = 0;
     while (i < buf.size()) {
         if (combiningClass(buf[i]) == 0U) {
@@ -1042,15 +1050,35 @@ std::string normalizeNfc(std::string_view utf8) {
         }
         std::size_t j = i + 1U;
         while (j < buf.size() && combiningClass(buf[j]) != 0U) ++j;
-        for (std::size_t a = i + 1U; a < j; ++a) {
-            const std::uint32_t key = buf[a];
-            const std::uint8_t keyCcc = combiningClass(key);
-            std::size_t b = a;
-            while (b > i && combiningClass(buf[b - 1U]) > keyCcc) {
-                buf[b] = buf[b - 1U];
-                --b;
+        const std::size_t runLen = j - i;
+        if (runLen <= 16U) {
+            for (std::size_t a = i + 1U; a < j; ++a) {
+                const std::uint32_t key = buf[a];
+                const std::uint8_t keyCcc = combiningClass(key);
+                std::size_t b = a;
+                while (b > i && combiningClass(buf[b - 1U]) > keyCcc) {
+                    buf[b] = buf[b - 1U];
+                    --b;
+                }
+                buf[b] = key;
             }
-            buf[b] = key;
+        } else {
+            std::array<std::size_t, 256> counts{};
+            for (std::size_t a = i; a < j; ++a) {
+                ++counts[combiningClass(buf[a])];
+            }
+            std::size_t total = 0;
+            for (std::size_t& c : counts) {
+                const std::size_t prev = c;
+                c = total;
+                total += prev;
+            }
+            scratch.resize(runLen);
+            for (std::size_t a = i; a < j; ++a) {
+                const std::uint32_t cp = buf[a];
+                scratch[counts[combiningClass(cp)]++] = cp;
+            }
+            std::copy(scratch.begin(), scratch.end(), buf.begin() + static_cast<std::ptrdiff_t>(i));
         }
         i = j;
     }
@@ -1082,6 +1110,169 @@ std::string normalizeNfc(std::string_view utf8) {
     }
     buf.resize(writePos);
     return encodeUtf8(buf);
+}
+
+struct LowerRange {
+    std::uint32_t start;
+    std::uint32_t end;
+    std::uint32_t step;
+    std::int32_t delta;
+};
+
+constexpr std::array<LowerRange, 185> kLowerRanges{{
+    {0x41U, 0x5AU, 1U, 32}, {0xC0U, 0xD6U, 1U, 32}, {0xD8U, 0xDEU, 1U, 32}, {0x100U, 0x12EU, 2U, 1},
+    {0x132U, 0x136U, 2U, 1}, {0x139U, 0x147U, 2U, 1}, {0x14AU, 0x176U, 2U, 1}, {0x178U, 0x178U, 1U, -121},
+    {0x179U, 0x17DU, 2U, 1}, {0x181U, 0x181U, 1U, 210}, {0x182U, 0x184U, 2U, 1}, {0x186U, 0x186U, 1U, 206},
+    {0x187U, 0x187U, 1U, 1}, {0x189U, 0x18AU, 1U, 205}, {0x18BU, 0x18BU, 1U, 1}, {0x18EU, 0x18EU, 1U, 79},
+    {0x18FU, 0x18FU, 1U, 202}, {0x190U, 0x190U, 1U, 203}, {0x191U, 0x191U, 1U, 1}, {0x193U, 0x193U, 1U, 205},
+    {0x194U, 0x194U, 1U, 207}, {0x196U, 0x196U, 1U, 211}, {0x197U, 0x197U, 1U, 209}, {0x198U, 0x198U, 1U, 1},
+    {0x19CU, 0x19CU, 1U, 211}, {0x19DU, 0x19DU, 1U, 213}, {0x19FU, 0x19FU, 1U, 214}, {0x1A0U, 0x1A4U, 2U, 1},
+    {0x1A6U, 0x1A6U, 1U, 218}, {0x1A7U, 0x1A7U, 1U, 1}, {0x1A9U, 0x1A9U, 1U, 218}, {0x1ACU, 0x1ACU, 1U, 1},
+    {0x1AEU, 0x1AEU, 1U, 218}, {0x1AFU, 0x1AFU, 1U, 1}, {0x1B1U, 0x1B2U, 1U, 217}, {0x1B3U, 0x1B5U, 2U, 1},
+    {0x1B7U, 0x1B7U, 1U, 219}, {0x1B8U, 0x1B8U, 1U, 1}, {0x1BCU, 0x1BCU, 1U, 1}, {0x1C4U, 0x1C4U, 1U, 2},
+    {0x1C5U, 0x1C5U, 1U, 1}, {0x1C7U, 0x1C7U, 1U, 2}, {0x1C8U, 0x1C8U, 1U, 1}, {0x1CAU, 0x1CAU, 1U, 2},
+    {0x1CBU, 0x1DBU, 2U, 1}, {0x1DEU, 0x1EEU, 2U, 1}, {0x1F1U, 0x1F1U, 1U, 2}, {0x1F2U, 0x1F4U, 2U, 1},
+    {0x1F6U, 0x1F6U, 1U, -97}, {0x1F7U, 0x1F7U, 1U, -56}, {0x1F8U, 0x21EU, 2U, 1}, {0x220U, 0x220U, 1U, -130},
+    {0x222U, 0x232U, 2U, 1}, {0x23AU, 0x23AU, 1U, 10795}, {0x23BU, 0x23BU, 1U, 1}, {0x23DU, 0x23DU, 1U, -163},
+    {0x23EU, 0x23EU, 1U, 10792}, {0x241U, 0x241U, 1U, 1}, {0x243U, 0x243U, 1U, -195}, {0x244U, 0x244U, 1U, 69},
+    {0x245U, 0x245U, 1U, 71}, {0x246U, 0x24EU, 2U, 1}, {0x370U, 0x372U, 2U, 1}, {0x376U, 0x376U, 1U, 1},
+    {0x37FU, 0x37FU, 1U, 116}, {0x386U, 0x386U, 1U, 38}, {0x388U, 0x38AU, 1U, 37}, {0x38CU, 0x38CU, 1U, 64},
+    {0x38EU, 0x38FU, 1U, 63}, {0x391U, 0x3A1U, 1U, 32}, {0x3A3U, 0x3ABU, 1U, 32}, {0x3CFU, 0x3CFU, 1U, 8},
+    {0x3D8U, 0x3EEU, 2U, 1}, {0x3F4U, 0x3F4U, 1U, -60}, {0x3F7U, 0x3F7U, 1U, 1}, {0x3F9U, 0x3F9U, 1U, -7},
+    {0x3FAU, 0x3FAU, 1U, 1}, {0x3FDU, 0x3FFU, 1U, -130}, {0x400U, 0x40FU, 1U, 80}, {0x410U, 0x42FU, 1U, 32},
+    {0x460U, 0x480U, 2U, 1}, {0x48AU, 0x4BEU, 2U, 1}, {0x4C0U, 0x4C0U, 1U, 15}, {0x4C1U, 0x4CDU, 2U, 1},
+    {0x4D0U, 0x52EU, 2U, 1}, {0x531U, 0x556U, 1U, 48}, {0x10A0U, 0x10C5U, 1U, 7264}, {0x10C7U, 0x10C7U, 1U, 7264},
+    {0x10CDU, 0x10CDU, 1U, 7264}, {0x13A0U, 0x13EFU, 1U, 38864}, {0x13F0U, 0x13F5U, 1U, 8}, {0x1C89U, 0x1C89U, 1U, 1},
+    {0x1C90U, 0x1CBAU, 1U, -3008}, {0x1CBDU, 0x1CBFU, 1U, -3008}, {0x1E00U, 0x1E94U, 2U, 1}, {0x1E9EU, 0x1E9EU, 1U, -7615},
+    {0x1EA0U, 0x1EFEU, 2U, 1}, {0x1F08U, 0x1F0FU, 1U, -8}, {0x1F18U, 0x1F1DU, 1U, -8}, {0x1F28U, 0x1F2FU, 1U, -8},
+    {0x1F38U, 0x1F3FU, 1U, -8}, {0x1F48U, 0x1F4DU, 1U, -8}, {0x1F59U, 0x1F5FU, 2U, -8}, {0x1F68U, 0x1F6FU, 1U, -8},
+    {0x1F88U, 0x1F8FU, 1U, -8}, {0x1F98U, 0x1F9FU, 1U, -8}, {0x1FA8U, 0x1FAFU, 1U, -8}, {0x1FB8U, 0x1FB9U, 1U, -8},
+    {0x1FBAU, 0x1FBBU, 1U, -74}, {0x1FBCU, 0x1FBCU, 1U, -9}, {0x1FC8U, 0x1FCBU, 1U, -86}, {0x1FCCU, 0x1FCCU, 1U, -9},
+    {0x1FD8U, 0x1FD9U, 1U, -8}, {0x1FDAU, 0x1FDBU, 1U, -100}, {0x1FE8U, 0x1FE9U, 1U, -8}, {0x1FEAU, 0x1FEBU, 1U, -112},
+    {0x1FECU, 0x1FECU, 1U, -7}, {0x1FF8U, 0x1FF9U, 1U, -128}, {0x1FFAU, 0x1FFBU, 1U, -126}, {0x1FFCU, 0x1FFCU, 1U, -9},
+    {0x2126U, 0x2126U, 1U, -7517}, {0x212AU, 0x212AU, 1U, -8383}, {0x212BU, 0x212BU, 1U, -8262}, {0x2132U, 0x2132U, 1U, 28},
+    {0x2160U, 0x216FU, 1U, 16}, {0x2183U, 0x2183U, 1U, 1}, {0x24B6U, 0x24CFU, 1U, 26}, {0x2C00U, 0x2C2FU, 1U, 48},
+    {0x2C60U, 0x2C60U, 1U, 1}, {0x2C62U, 0x2C62U, 1U, -10743}, {0x2C63U, 0x2C63U, 1U, -3814}, {0x2C64U, 0x2C64U, 1U, -10727},
+    {0x2C67U, 0x2C6BU, 2U, 1}, {0x2C6DU, 0x2C6DU, 1U, -10780}, {0x2C6EU, 0x2C6EU, 1U, -10749}, {0x2C6FU, 0x2C6FU, 1U, -10783},
+    {0x2C70U, 0x2C70U, 1U, -10782}, {0x2C72U, 0x2C72U, 1U, 1}, {0x2C75U, 0x2C75U, 1U, 1}, {0x2C7EU, 0x2C7FU, 1U, -10815},
+    {0x2C80U, 0x2CE2U, 2U, 1}, {0x2CEBU, 0x2CEDU, 2U, 1}, {0x2CF2U, 0x2CF2U, 1U, 1}, {0xA640U, 0xA66CU, 2U, 1},
+    {0xA680U, 0xA69AU, 2U, 1}, {0xA722U, 0xA72EU, 2U, 1}, {0xA732U, 0xA76EU, 2U, 1}, {0xA779U, 0xA77BU, 2U, 1},
+    {0xA77DU, 0xA77DU, 1U, -35332}, {0xA77EU, 0xA786U, 2U, 1}, {0xA78BU, 0xA78BU, 1U, 1}, {0xA78DU, 0xA78DU, 1U, -42280},
+    {0xA790U, 0xA792U, 2U, 1}, {0xA796U, 0xA7A8U, 2U, 1}, {0xA7AAU, 0xA7AAU, 1U, -42308}, {0xA7ABU, 0xA7ABU, 1U, -42319},
+    {0xA7ACU, 0xA7ACU, 1U, -42315}, {0xA7ADU, 0xA7ADU, 1U, -42305}, {0xA7AEU, 0xA7AEU, 1U, -42308}, {0xA7B0U, 0xA7B0U, 1U, -42258},
+    {0xA7B1U, 0xA7B1U, 1U, -42282}, {0xA7B2U, 0xA7B2U, 1U, -42261}, {0xA7B3U, 0xA7B3U, 1U, 928}, {0xA7B4U, 0xA7C2U, 2U, 1},
+    {0xA7C4U, 0xA7C4U, 1U, -48}, {0xA7C5U, 0xA7C5U, 1U, -42307}, {0xA7C6U, 0xA7C6U, 1U, -35384}, {0xA7C7U, 0xA7C9U, 2U, 1},
+    {0xA7CBU, 0xA7CBU, 1U, -42343}, {0xA7CCU, 0xA7DAU, 2U, 1}, {0xA7DCU, 0xA7DCU, 1U, -42561}, {0xA7F5U, 0xA7F5U, 1U, 1},
+    {0xFF21U, 0xFF3AU, 1U, 32}, {0x10400U, 0x10427U, 1U, 40}, {0x104B0U, 0x104D3U, 1U, 40}, {0x10570U, 0x1057AU, 1U, 39},
+    {0x1057CU, 0x1058AU, 1U, 39}, {0x1058CU, 0x10592U, 1U, 39}, {0x10594U, 0x10595U, 1U, 39}, {0x10C80U, 0x10CB2U, 1U, 64},
+    {0x10D50U, 0x10D65U, 1U, 32}, {0x118A0U, 0x118BFU, 1U, 32}, {0x16E40U, 0x16E5FU, 1U, 32}, {0x16EA0U, 0x16EB8U, 1U, 27},
+    {0x1E900U, 0x1E921U, 1U, 34}
+}};
+
+bool isUnicodeWhitespace(std::uint32_t cp) noexcept {
+    if (cp <= 0x20U) return cp == 0x20U || (cp >= 0x09U && cp <= 0x0DU);
+    if (cp < 0xA0U) return false;
+    return cp == 0x00A0U || cp == 0x1680U || (cp >= 0x2000U && cp <= 0x200AU) ||
+           cp == 0x2028U || cp == 0x2029U || cp == 0x202FU || cp == 0x205FU ||
+           cp == 0x3000U || cp == 0xFEFFU;
+}
+
+std::string trimUnicode(std::string_view utf8) {
+    std::vector<std::uint32_t> cps;
+    if (!decodeUtf8(utf8, cps)) {
+        std::size_t begin = 0;
+        std::size_t end = utf8.size();
+        while (begin < end && isUnicodeWhitespace(static_cast<unsigned char>(utf8[begin]))) ++begin;
+        while (end > begin && isUnicodeWhitespace(static_cast<unsigned char>(utf8[end - 1U]))) --end;
+        return std::string(utf8.substr(begin, end - begin));
+    }
+    std::size_t begin = 0;
+    std::size_t end = cps.size();
+    while (begin < end && isUnicodeWhitespace(cps[begin])) ++begin;
+    while (end > begin && isUnicodeWhitespace(cps[end - 1U])) --end;
+    if (begin == 0 && end == cps.size()) return std::string(utf8);
+    std::vector<std::uint32_t> sliced(cps.begin() + static_cast<std::ptrdiff_t>(begin),
+                                      cps.begin() + static_cast<std::ptrdiff_t>(end));
+    return encodeUtf8(sliced);
+}
+
+std::string replaceUnicodeWhitespaceWithDash(std::string_view utf8) {
+    std::vector<std::uint32_t> cps;
+    if (!decodeUtf8(utf8, cps)) {
+        std::string out;
+        out.reserve(utf8.size());
+        bool inSpace = false;
+        for (const char ch : utf8) {
+            if (isUnicodeWhitespace(static_cast<unsigned char>(ch))) {
+                if (!inSpace) {
+                    out.push_back('-');
+                    inSpace = true;
+                }
+            } else {
+                out.push_back(ch);
+                inSpace = false;
+            }
+        }
+        return out;
+    }
+    std::vector<std::uint32_t> out;
+    out.reserve(cps.size());
+    bool inSpace = false;
+    for (const std::uint32_t cp : cps) {
+        if (isUnicodeWhitespace(cp)) {
+            if (!inSpace) {
+                out.push_back(static_cast<std::uint32_t>('-'));
+                inSpace = true;
+            }
+        } else {
+            out.push_back(cp);
+            inSpace = false;
+        }
+    }
+    return encodeUtf8(out);
+}
+
+std::string toLowerUnicode(std::string_view utf8) {
+    bool asciiOnly = true;
+    for (const char ch : utf8) {
+        if ((static_cast<unsigned char>(ch) & 0x80U) != 0U) {
+            asciiOnly = false;
+            break;
+        }
+    }
+    if (asciiOnly) {
+        std::string out(utf8);
+        for (char& ch : out) {
+            if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch + ('a' - 'A'));
+        }
+        return out;
+    }
+    std::vector<std::uint32_t> cps;
+    if (!decodeUtf8(utf8, cps)) {
+        std::string out(utf8);
+        for (char& ch : out) {
+            if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch + ('a' - 'A'));
+        }
+        return out;
+    }
+    std::vector<std::uint32_t> out;
+    out.reserve(cps.size());
+    for (const std::uint32_t cp : cps) {
+        if (cp == 0x0130U) {
+            // U+0130 LATIN CAPITAL LETTER I WITH DOT ABOVE -> "i\u0307"
+            out.push_back(0x0069U);
+            out.push_back(0x0307U);
+            continue;
+        }
+        const auto it = std::lower_bound(kLowerRanges.begin(), kLowerRanges.end(), cp,
+                                         [](const LowerRange& r, std::uint32_t target) { return r.end < target; });
+        if (it != kLowerRanges.end() && cp >= it->start && cp <= it->end && ((cp - it->start) % it->step) == 0U) {
+            out.push_back(static_cast<std::uint32_t>(static_cast<std::int64_t>(cp) + it->delta));
+        } else {
+            out.push_back(cp);
+        }
+    }
+    return encodeUtf8(out);
 }
 
 } // namespace nodetool::daemon::server::unicode
