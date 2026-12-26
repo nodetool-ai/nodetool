@@ -236,10 +236,50 @@ const declined = (reason: string): ModelParamPrice => ({
 });
 
 /**
+ * The base-spec row this entry represents inside its offering's `variants[]`.
+ *
+ * A `variant`- or `alias`-matched entry was already pinned to a specific
+ * offering row whose price, unit class, tier, and resolution live on the entry
+ * itself; `is_base` marks the parent offering's default row, which may belong
+ * to a sibling endpoint or another tier.
+ */
+function findBaseRow(
+  entry: GenspendPrice,
+  rows: GenspendVariant[]
+): GenspendVariant | null {
+  const nonVideo = rows.filter((row) => row.video_input !== true);
+  if (entry.match === "variant" || entry.match === "alias") {
+    const entryRes = normalizeResolution(entry.resolution);
+    const pinned = nonVideo.filter(
+      (row) =>
+        row.price_usd === entry.unit_price &&
+        row.unit_class === entry.unit_class &&
+        (entry.tier === undefined || row.tier === entry.tier) &&
+        (entry.resolution === undefined ||
+          (entryRes !== null
+            ? normalizeResolution(row.resolution) === entryRes
+            : row.resolution === entry.resolution))
+    );
+    if (pinned.length > 0) {
+      return pinned.find((row) => row.is_base) ?? pinned[0];
+    }
+    if (
+      entry.match === "variant" ||
+      entry.tier !== undefined ||
+      entry.resolution !== undefined
+    ) {
+      return null;
+    }
+  }
+  return nonVideo.find((row) => row.is_base) ?? null;
+}
+
+/**
  * Narrow the published grid to the row the job actually bills at, one axis at a
  * time. Returns the row, or a decline when a *stated* resolution has no rung.
  */
 function selectRow(
+  entry: GenspendPrice,
   rows: GenspendVariant[],
   baseRow: GenspendVariant | null,
   params: ModelPriceParams,
@@ -251,6 +291,7 @@ function selectRow(
   // billing axis, handled by the re-rate below.
   let candidates = rows.filter((row) => row.video_input !== true);
 
+  const baseResolution = entry.resolution ?? baseRow?.resolution ?? null;
   const laddered = candidates.filter((row) => row.resolution);
   if (laddered.length > 0) {
     if (resolution) {
@@ -260,12 +301,22 @@ function selectRow(
       if (candidates.length === 0) {
         return { declined: `no published price at ${resolution}` };
       }
-    } else if (baseRow?.resolution) {
-      candidates = laddered.filter(
-        (row) => row.resolution === baseRow.resolution
+    } else if (baseResolution) {
+      const baseNorm = normalizeResolution(baseResolution);
+      candidates = laddered.filter((row) =>
+        baseNorm !== null
+          ? normalizeResolution(row.resolution) === baseNorm
+          : row.resolution === baseResolution
       );
       assumptions.push(
-        `resolution not set on the node — priced at the base spec ${baseRow.resolution}`
+        `resolution not set on the node — priced at the base spec ${baseResolution}`
+      );
+    } else {
+      // No base-spec row carries a resolution, so the base spec is the entry
+      // itself (or any unladdered row), not an arbitrary non-base rung.
+      candidates = candidates.filter((row) => !row.resolution);
+      assumptions.push(
+        "resolution not set on the node — priced at the base spec"
       );
     }
   }
@@ -279,6 +330,8 @@ function selectRow(
       if (candidates.length === 0) {
         return { declined: `no published price at ${seconds}s` };
       }
+    } else if (baseRow && timed.includes(baseRow)) {
+      candidates = [baseRow];
     } else {
       const based = timed.filter((row) => row.is_base);
       candidates = based.length > 0 ? based : timed;
@@ -293,12 +346,30 @@ function selectRow(
     if (audio.length > 0) candidates = audio;
   }
 
-  // Tier is the same shape of axis: a provider selling Standard and Pro under
-  // one id delivers the base spec's tier unless the caller says otherwise.
-  const wantTier = params.tier ?? baseRow?.tier ?? null;
+  // Tier is the same shape of axis: an entry pinned to a tier keeps that tier
+  // unless the caller asks for another; otherwise default to the base spec.
+  const wantTier = params.tier ?? entry.tier ?? baseRow?.tier ?? null;
   if (wantTier) {
     const tiered = candidates.filter((row) => row.tier === wantTier);
-    if (tiered.length > 0) candidates = tiered;
+    if (tiered.length > 0) {
+      candidates = tiered;
+    } else if (params.tier === undefined && entry.tier !== undefined) {
+      return { row: null };
+    }
+  }
+
+  if (baseRow && candidates.includes(baseRow)) {
+    return { row: baseRow };
+  }
+  if (
+    (entry.match === "variant" || entry.match === "alias") &&
+    !baseRow &&
+    resolution === null &&
+    seconds === null &&
+    params.withAudio === undefined &&
+    params.tier === undefined
+  ) {
+    return { row: null };
   }
 
   return { row: candidates.find((r) => r.is_base) ?? candidates[0] ?? null };
@@ -356,8 +427,9 @@ export function priceGenspendEntry(
   }
 
   const rows = entry.variants ?? [];
-  const baseRow = rows.find((row) => row.is_base) ?? null;
+  const baseRow = findBaseRow(entry, rows);
   const selected = selectRow(
+    entry,
     rows,
     baseRow,
     params,
@@ -442,11 +514,15 @@ export function priceGenspendEntry(
     ? statedRefVideoSeconds
     : 0;
   if (refVideoSeconds > 0) {
+    const pricedResolution =
+      resolution ?? normalizeResolution(row?.resolution ?? entry.resolution);
     const rates = surcharges.filter((s) => s.kind === "input_video_second");
     const rate =
       rates.find((s) => !s.spec) ??
       rates.find(
-        (s) => resolution && normalizeResolution(s.spec) === resolution
+        (s) =>
+          pricedResolution !== null &&
+          normalizeResolution(s.spec) === pricedResolution
       ) ??
       null;
     if (rate) {
